@@ -375,6 +375,126 @@ private:
 };
 
 //==============================================================================
+/*  "Dial in a song" (see SongTone.h). The engine's dialer reports what it is doing as a var; everything here
+    reads that once into plain values, so the screens never trust its shape.
+*/
+namespace songui
+{
+/** What a guitarist or bassist is told about tuning for a song. */
+struct TuningNote
+{
+    String text;            // a sentence or two, or just "Standard tuning"
+    bool action = false;    // true when the player has something to do or know before playing
+};
+
+/** Builds the tuning sentence from a rig's tuning fields (SongTone.h, TUNING). The one place the wording lives:
+      tuneTo "Drop D", transpose -2, record "Drop C"   "Tune to drop D. The plugin is shifting you down 2 semitones, so you'll sound in drop C."
+      tuneTo "Standard", transpose -1, record "E flat standard"   "Stay in standard tuning. The plugin is shifting you down 1 semitone (E flat standard)."
+      capo 2                                            "Put a capo on fret 2."
+      other "Open G: D G D G B D"                       "This song is in Open G: D G D G B D. Retune to play it as recorded; nothing is being shifted for you."
+      nothing to do                                     "Standard tuning"  (action is false)
+*/
+TuningNote tuningNote (const String& record, const String& tuneTo, int transpose, int capo, const String& other, bool retune);
+
+/** The dialer's status, checked and tidied. */
+struct Status
+{
+    enum class State { idle, working, done, failed };
+
+    struct Rig
+    {
+        String who, what;          // "Anna", "Guitar"
+        String plugin, preset, why;
+        StringArray changes;
+        bool hasTuning = false;    // guitars and basses
+        TuningNote tuning;
+    };
+
+    State state = State::idle;
+    String song;                   // what was typed
+    String stage, error;
+    bool canUndo = false;
+    String title, artist;          // the record it matched (the title falls back to what was typed)
+    String confidence, summary;
+    Array<Rig> rigs;
+    String signature;              // differs from one result to the next
+
+    String sceneName() const;      // "Everlong - Foo Fighters", with a proper dash
+};
+
+Status readStatus (const var& dialerStatus);
+}
+
+//==============================================================================
+/** Where a song is typed, at the right-hand end of the setlist bar. While the song is being worked out it turns
+    into a read-out of what is going on, with a Cancel; afterwards a Result button brings the panel back.
+*/
+class SongBox final : public Component,
+                      private Timer
+{
+public:
+    SongBox();
+
+    void paint (Graphics&) override;
+    void resized() override;
+    void setStatus (const songui::Status&);
+    void focusField();                 // puts the cursor in the box, ready to type
+
+    std::function<void (const String& song)> onStart;
+    std::function<void()> onCancel, onToggleResult;
+
+    static constexpr int width = 293;  // a hairline and a margin, the 264-wide box, and the window's edge margin
+
+private:
+    void timerCallback() override      { repaint (readout); }
+    void leaveField();
+
+    TextEditor field;
+    TextButton cancelButton { "Cancel" }, resultButton { "Result" };
+    songui::Status::State state = songui::Status::State::idle;
+    String stage, song;
+    Rectangle<int> readout;
+};
+
+//==============================================================================
+/** What came of dialling in a song: the record it matched, what each player must do about tuning, and what
+    was set on each instrument. It sits over the right of the room without blocking it, and can be closed and
+    brought back. While a song is being worked out, or if that failed, it says so instead.
+*/
+class SongPanel final : public Component
+{
+public:
+    SongPanel();
+    ~SongPanel() override;
+
+    void paint (Graphics&) override;
+    void resized() override;
+    bool hitTest (int x, int y) override;
+    void setStatus (const songui::Status&);
+    void setSceneSaved (bool saved);   // once saved as a scene, that isn't offered again for the same result
+    void showAllChanges();             // developer aid: unfolds every list of changed settings, for a screenshot
+    int idealHeight (int availableHeight);   // as tall as its contents, up to what there is room for
+
+    std::function<void()> onClose, onSaveScene, onUndo, onRetry, onCancel;
+
+    static constexpr int width = 392, margin = 16;   // the margin is room for its shadow
+
+private:
+    struct Content;
+    struct CloseButton;
+    Rectangle<int> cardArea() const   { return getLocalBounds().reduced (margin); }
+    int headerHeight() const;
+    void updateButtons();
+
+    songui::Status status;
+    bool sceneSaved = false;
+    Viewport viewport;
+    std::unique_ptr<Content> content;
+    std::unique_ptr<Button> closeButton;
+    TextButton saveButton { "Save as Scene" }, undoButton { "Put It Back" }, retryButton { "Try Again" }, cancelButton { "Cancel" };
+};
+
+//==============================================================================
 class MainComponent final : public Component,
                             private ChangeListener,
                             private Timer
@@ -401,6 +521,9 @@ private:
     void showAudioSettings();
     void showSettingsMenu();           // everything that is set up once and then left alone
     void updateTransportButton();
+    void songStatusChanged();          // the dialer (see SongTone.h) started, finished or failed, here or from a phone
+    void showSongPanel (bool show);
+    void layoutSongPanel();
     void setStatus (const String&);
     static constexpr int topBarHeight = 54;
     void showPluginMenu (int memberId, Component* target, bool includeMemberActions);
@@ -410,6 +533,10 @@ private:
     MemberStrip strip { engine, room };
     MasterControls masterControls { engine };
     SetlistBar setlist { engine };
+    SongBox songBox;                   // "Dial in a song": where it is typed...
+    SongPanel songPanel;               // ...and what came of it
+    songui::Status songStatus;
+    String savedSongSignature;         // the result that has already been saved as a scene, if any
     TextButton transportButton { "Transport" };   // opens the transport panel, and shows at a glance what it is doing
     MixerPanel mixer { engine };
     Remote remote { engine };
