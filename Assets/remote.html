@@ -111,6 +111,85 @@
   .pickpreset button.mute { padding:0 12px; font-size:15px; }
   .sub { color:var(--dim); margin:-2px 0 6px; font-size:14px; }
 
+  /* ---- Dial in a song: one line on the page that says where it stands, a sheet to ask and to read the answer, a note when it lands ---- */
+  .dl-bar { display:flex; width:100%; align-items:center; gap:12px; text-align:left; background:var(--card); border-radius:14px; min-height:52px; padding:8px 12px 8px 14px; margin:10px 0 0; }
+  .dl-bar.below { margin-top:22px; }
+  .dl-ico { flex:none; width:22px; height:22px; color:var(--accent); display:flex; align-items:center; justify-content:center; }
+  .dl-ico svg { display:block; width:22px; height:22px; }
+  .dl-bar .dl-t { flex:1; min-width:0; line-height:1.25; }
+  .dl-bar .dl-t b, .dl-bar .dl-t span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dl-bar .dl-t b { font-size:16px; font-weight:600; }
+  .dl-bar .dl-t span { font-size:13px; color:var(--dim); margin-top:1px; }
+  .dl-bar .dl-t span.act { color:var(--accent); font-weight:600; white-space:normal; overflow-wrap:anywhere; }
+  .dl-bar .go { flex:none; color:var(--dim); font-size:22px; line-height:1; }
+  .dl-spin { display:block; width:20px; height:20px; border-radius:50%; border:2.5px solid rgba(232,163,61,.25); border-top-color:var(--accent); animation:dl-spin .9s linear infinite; }
+  @keyframes dl-spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion:reduce) { .dl-spin { animation-duration:2.4s; } .dl-run i { animation:none; width:100%; opacity:.35; } }
+  .dl-form { display:flex; gap:8px; margin:8px 0 0; }
+  .dl-form input.pass { flex:1; min-width:0; min-height:48px; font-size:17px; }
+  .dl-form input.pass:focus { outline:0; border-color:var(--accent); }
+  .dl-form button { flex:none; width:72px; min-height:48px; }
+  .dl-form button:disabled, .dl-btns button:disabled { opacity:.5; }
+  .dl-lead { margin:12px 2px 0; }
+  .dl-form + div > h2:first-child, .dl-lead + h2 { margin-top:20px; }
+  .dl-recent { width:100%; display:flex; align-items:center; text-align:left; background:var(--card); border-radius:12px; min-height:48px; padding:0 14px; margin-bottom:6px; font-size:16px; }
+  .dl-recent span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dl-work { margin-top:8px; padding:18px 16px 16px; }
+  .dl-work .dl-k, .dl-rec .dl-k, .dl-tune .dl-k { font-size:11px; letter-spacing:.14em; text-transform:uppercase; font-weight:700; color:var(--dim); }
+  .dl-work .dl-head { display:flex; align-items:center; gap:10px; }
+  .dl-work .dl-head .dl-k { flex:1; }
+  .dl-work .dl-head time { font-size:13px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .dl-name { font-size:22px; font-weight:700; line-height:1.2; margin:10px 0 0; overflow-wrap:anywhere; }
+  .dl-stage { margin:6px 0 0; font-size:15px; color:var(--text); min-height:20px; overflow-wrap:anywhere; }
+  .dl-run { height:4px; border-radius:2px; background:#0f1014; overflow:hidden; margin:14px 0 12px; }
+  .dl-run i { display:block; height:100%; width:38%; border-radius:2px; background:var(--accent); animation:dl-run 1.5s ease-in-out infinite; }
+  @keyframes dl-run { from { transform:translateX(-100%); } to { transform:translateX(265%); } }
+  .dl-work .note { margin:0; }
+  .dl-rec { margin:22px 2px 14px; }
+  .dl-rec .dl-name { margin-top:6px; font-size:24px; }
+  .dl-rec .dl-artist { color:var(--dim); font-size:16px; margin-top:2px; overflow-wrap:anywhere; }
+  .dl-rec .dl-sum { margin:10px 0 0; font-size:15px; line-height:1.45; overflow-wrap:anywhere; }
+  .dl-conf { display:flex; gap:8px; align-items:baseline; margin:10px 0 0; font-size:13px; color:var(--dim); }
+  .dl-conf::before { content:""; flex:none; width:7px; height:7px; border-radius:50%; border:1.5px solid var(--dim); transform:translateY(-1px); }
+  .dl-rig { padding:14px 14px 6px; }
+  .dl-rig .dl-who { font-size:17px; font-weight:600; color:var(--dim); overflow-wrap:anywhere; }
+  .dl-rig .dl-who em { font-style:normal; color:var(--text); }
+  .dl-rig .dl-gear { font-size:12px; color:var(--dim); margin-top:1px; overflow-wrap:anywhere; }
+  .dl-tune { margin:12px 0 2px; padding:11px 12px 12px; border-radius:10px; background:rgba(232,163,61,.11); border:1px solid rgba(232,163,61,.6); }
+  .dl-tune .dl-k { color:var(--accent); }
+  .dl-tune b { display:block; font-size:18px; line-height:1.25; font-weight:700; margin-top:4px; overflow-wrap:anywhere; }
+  .dl-tune span { display:block; font-size:14.5px; line-height:1.4; margin-top:4px; overflow-wrap:anywhere; }
+  .dl-std { font-size:13px; color:var(--dim); margin:8px 0 0; overflow-wrap:anywhere; }
+  .dl-kv { display:flex; gap:10px; align-items:baseline; margin-top:12px; }
+  .dl-kv span { flex:none; width:52px; font-size:13px; color:var(--dim); }
+  .dl-kv b { flex:1; min-width:0; font-size:15px; font-weight:600; overflow-wrap:anywhere; }
+  .dl-why { margin:10px 0 0; font-size:14.5px; line-height:1.45; overflow-wrap:anywhere; }
+  .dl-more { display:flex; align-items:center; gap:8px; width:100%; min-height:44px; margin-top:10px; padding:0; background:transparent; color:var(--dim); font-size:13px; text-align:left; border-top:1px solid var(--line); border-radius:0; }
+  .dl-more i { width:7px; height:7px; margin:0 4px 3px auto; border-right:1.5px solid var(--dim); border-bottom:1.5px solid var(--dim); transform:rotate(45deg); }
+  .dl-more.open i { transform:rotate(225deg); margin-bottom:-4px; }
+  .dl-ch { list-style:none; margin:0; padding:0 0 8px; font-size:13px; font-variant-numeric:tabular-nums; }
+  .dl-ch li { padding:7px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+  .dl-ch li:first-child { border-top:0; padding-top:2px; }
+  .dl-rig .dl-end { height:8px; }
+  .dl-fail { margin-top:14px; border-left:3px solid var(--red); border-radius:4px 14px 14px 4px; }
+  .dl-fail b { display:block; font-size:16px; overflow-wrap:anywhere; }
+  .dl-fail p { margin:6px 0 0; font-size:15px; line-height:1.45; overflow-wrap:anywhere; }
+  .dl-btns { display:flex; gap:8px; margin-top:12px; }
+  .dl-btns button { flex:1; min-width:0; }
+  .dl-undo { margin:18px 0 0; }
+  .dl-undo button.wide { margin-top:0; }
+  .dl-undo .note { margin:0 2px 8px; font-size:14px; color:var(--text); }
+  #dl-toast { position:fixed; left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom) + 12px); z-index:25; max-width:536px; margin:0 auto; display:flex; align-items:stretch; background:#2a2e38; border:1px solid var(--line); border-radius:14px;
+              box-shadow:0 10px 28px rgba(0,0,0,.55); transform:translateY(140%); opacity:0; transition:transform .22s ease, opacity .22s ease; pointer-events:none; }
+  #dl-toast.show { transform:none; opacity:1; pointer-events:auto; }
+  #dl-toast.act { border-color:rgba(232,163,61,.75); }
+  #dl-toast .dl-open { flex:1; min-width:0; display:flex; align-items:center; gap:12px; text-align:left; background:transparent; border-radius:14px 0 0 14px; padding:10px 4px 10px 14px; min-height:56px; }
+  #dl-toast .dl-t { flex:1; min-width:0; line-height:1.3; }
+  #dl-toast .dl-t b { display:block; font-size:15px; font-weight:600; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere; }
+  #dl-toast .dl-t span { display:block; font-size:13px; color:var(--dim); margin-top:1px; overflow-wrap:anywhere; }
+  #dl-toast.act .dl-t span { color:var(--accent); font-weight:600; }
+  #dl-toast .dl-x { flex:none; width:48px; min-height:56px; padding:0; background:transparent; color:var(--dim); font-size:22px; border-radius:0 14px 14px 0; border-left:1px solid var(--line); }
+
   /* ---- Plugin screens of their own: controls that look like the gear they move ---- */
   .gear { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
   /* One set of rules for every made-to-measure screen. Type: section titles 12px caps; control labels 10.5px caps; values 12px; row labels 14px; hints 13px.
@@ -1054,6 +1133,7 @@ function showPicker() {
   const add = el('button', 'wide', '+ Add a member');
   add.addEventListener('click', chooseNewMember);
   app.append(add);
+  app.append(dialBar('below'));
   app.append(otherRooms('Other rooms on this network'));
 }
 
@@ -1150,6 +1230,7 @@ function showPerson(p) {
     if (typed !== null && typed.trim()) post({ a: 'renameMember', owner: p.id, name: typed.trim() });
   });
   app.append(title);
+  app.append(dialBar());
 
   app.append(el('h2', '', 'My sound'));
   for (const r of p.rig) app.append(rigCard(p, r));
@@ -1336,6 +1417,353 @@ function openPresets(current, choose) {
   let marked = stamp();
   sheet = { box, mark: () => { if (stamp() !== marked) { marked = stamp(); draw(); } } };
   draw();
+}
+
+//---------------------------------------------------------------------------------------------
+// Dial in a song. Someone names a song; Live Room works out how the record sounds and sets every guitar, bass
+// and drum plugin in the band to match. It is the whole band's, so every phone shows the same thing: one line
+// on the page saying where it stands, a sheet to ask and to read the answer, and a small note when an answer
+// lands while the sheet is shut. A Live Room too old to know about it sends no "dial", and none of this shows.
+// Everything the server says here (song, reasons, changes, errors) is written as text, never as markup.
+let dialSheet = null, dialSeen = null, dialAsked = '', dialSending = false, dialSince = 0, dialNote = null;
+const dialOpened = new Set();   // the instruments whose list of changes is open
+
+const dialNow = () => (band && band.dial && typeof band.dial === 'object' && typeof band.dial.state === 'string') ? band.dial : null;
+const dialWords = (v, most) => (typeof v === 'string' || typeof v === 'number') ? String(v).replace(/\s+/g, ' ').trim().slice(0, most || 600) : '';
+const dialRigs = d => (d && d.result && Array.isArray(d.result.rigs)) ? d.result.rigs.filter(r => r && typeof r === 'object') : [];
+const dialMine = r => { const p = person(); return !!(p && p.rig.some(x => x.id === r.rig)); };
+const DIAL_ICON = '<svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8.2"/><path d="M11 11l3.6-4.6"/></svg>';
+
+/*  A tuning, in words for the player. Players are only ever asked to be in standard or drop D; the plugin
+    shifts the rest. Returns { retune, action, detail }: when retune is true, `action` is the thing to do
+    and `detail` what else to know; when false, `action` is one quiet line. null when there is no tuning (drums). */
+function dialTuning(t) {
+  if (!t || typeof t !== 'object') return null;
+  const dropD = /drop\s*d\b/i.test(dialWords(t.tuneTo)), home = dropD ? 'drop D' : 'standard';
+  const n = Math.max(-24, Math.min(24, Math.round(+t.transpose || 0)));
+  const capo = Math.max(0, Math.min(24, Math.round(+t.capo || 0)));
+  // ("Open G: D G D G B D": the notes are kept on one line where they fit)
+  const other = dialWords(t.other, 120).replace(/[.\s]+$/, '').replace(/:\s*(.{1,26})$/, (m, notes) => ': ' + notes.replace(/ /g, '\u00a0'));
+  const lower = s => s.replace(/^(Drop|Standard)\b/, w => w.toLowerCase());
+  const record = lower(dialWords(t.record, 80).replace(/[.\s]+$/, ''));
+  const elsewhere = record && record.toLowerCase() !== home.toLowerCase() && record.toLowerCase() !== home.toLowerCase() + ' tuning';
+  const size = Math.abs(n) === 12 ? '12 semitones (an octave)' : Math.abs(n) + (Math.abs(n) === 1 ? ' semitone' : ' semitones');
+  const shift = 'The plugin is shifting you ' + (n < 0 ? 'down ' : 'up ') + size;
+  const none = 'nothing is being shifted for you.', None = 'Nothing is being shifted for you.';
+  const capoOn = 'Put a capo on fret ' + capo + '.';
+
+  if (!(t.retune === true || dropD || n || capo || other))
+    return { retune: false, action: 'Standard tuning', detail: elsewhere ? 'The record is in ' + record + '; ' + none : '' };
+
+  if (other)
+    return { retune: true, action: 'This song is in ' + other + '.',
+             detail: (n ? 'Retune to play it as recorded. ' + shift + '.' : 'Retune to play it as recorded; ' + none) + (capo ? ' ' + capoOn : '') };
+
+  if (capo) {
+    const moved = n ? shift + (elsewhere ? ' to match the record (' + record + ').' : '.') : '';
+    if (dropD) return { retune: true, action: 'Tune to drop D and put a capo on fret ' + capo + '.', detail: moved || None };
+    return { retune: true, action: capoOn, detail: n ? 'Stay in standard tuning. ' + moved : 'Stay in standard tuning; ' + none };
+  }
+
+  return { retune: true, action: dropD ? 'Tune to drop D.' : 'Stay in standard tuning.',
+           detail: n ? shift + (elsewhere ? ', so you’ll sound in ' + record + '.' : '.')
+                     : elsewhere ? 'The record is in ' + record + '; ' + none : (dropD ? None : '') };
+}
+
+// What the signed-in player has to do before playing, in a line (for the bar on the page and the note).
+function dialMyTuning(d) {
+  const mine = dialRigs(d).filter(dialMine).map(r => ({ r, t: dialTuning(r.tuning) })).filter(x => x.t && x.t.retune);
+  if (!mine.length) return '';
+  const p = person(), several = p && p.rig.filter(x => !x.mic).length > 1;
+  if (mine.length === 1) return (several ? (dialWords(mine[0].r.label, 40) || 'Your instrument') + ': ' : '') + mine[0].t.action;
+  return 'Check the tuning for ' + mine.map(x => dialWords(x.r.label, 40) || 'your instrument').join(' and ') + '.';
+}
+
+const dialSongs = () => { try { const a = JSON.parse(kept('songs') || '[]'); return Array.isArray(a) ? a.filter(s => typeof s === 'string' && s.trim()).slice(0, 5) : []; } catch (e) { return []; } };
+function dialRemember(song) {
+  const s = dialWords(song, 120);
+  if (s) keep('songs', JSON.stringify([s].concat(dialSongs().filter(x => x.toLowerCase() !== s.toLowerCase())).slice(0, 5)));
+}
+
+async function dialSend(cmd) {
+  try { const answer = await api('/cmd', { method: 'POST', body: JSON.stringify(cmd) }); return answer.ok; } catch (e) { return false; }
+}
+
+// Ask for a song. One at a time: the button is spent until Live Room says it has started (or has not).
+async function dialGo(song) {
+  const s = dialWords(song, 120), d = dialNow();
+  if (!s || dialSending || !d || d.state === 'working') return;
+  dialSending = true;
+  dialAsked = s;
+  if (dialSheet) { dialSheet.said = ''; dialSheet.good = ''; dialSheet.typing = false; dialSheet.field.blur(); dialSheet.stamp = ''; dialDraw(); }
+  const ok = await dialSend({ a: 'dial', song: s });
+  if (!ok) { dialAsked = ''; if (dialSheet) dialSheet.said = 'Couldn’t reach Live Room. Try again.'; }
+  setTimeout(() => { dialSending = false; if (dialSheet) { dialSheet.stamp = ''; dialDraw(); } }, ok ? 1500 : 0);
+}
+
+function closeDial() {
+  if (!dialSheet) return;
+  clearTimeout(dialSheet.armed);
+  dialSheet.box.remove();
+  dialSheet = null;
+  if (!sheet && !windowView && !choices) document.body.style.overflow = '';   // (it can be opened over another sheet, from the note)
+}
+
+function openDial() {
+  const d = dialNow();
+  if (!d) return;
+  closeDial(); closeChoices(); dialNoteHide();
+  const box = el('div', 'sheet'), head = el('div', 'sheethead'), list = el('div', 'sheetlist'), done = el('button', 'on', 'Done');
+  head.append(el('span'), el('div', 'sheettitle', 'Dial in a song'), done);
+
+  const form = el('form', 'dl-form'), field = el('input', 'pass'), go = el('button', 'on', 'Go');
+  field.type = 'text'; field.placeholder = 'Song name'; field.maxLength = 120;
+  field.autocomplete = 'off'; field.spellcheck = false; field.enterKeyHint = 'go';
+  field.setAttribute('autocorrect', 'off'); field.setAttribute('autocapitalize', 'words'); field.setAttribute('aria-label', 'Song name');
+  go.type = 'submit';
+  form.append(field, go);
+  const body = el('div');
+  list.append(form, body);
+  box.append(head, list);
+  document.body.append(box);
+  document.body.style.overflow = 'hidden';
+
+  dialSheet = { box, list, form, field, go, body, stamp: '', said: '', good: '', typing: false, undo: false, armed: 0 };
+  form.addEventListener('submit', e => { e.preventDefault(); dialGo(field.value); });   // Return on the keyboard is Go
+  field.addEventListener('focus', () => { if (dialSheet && !dialSheet.typing) { dialSheet.typing = true; dialSheet.stamp = ''; dialDraw(); } });
+  field.addEventListener('input', () => { go.disabled = dialSending || !field.value.trim(); });
+  done.addEventListener('click', closeDial);
+  dialDraw();
+  if (d.state === 'idle' || d.state === 'failed') { if (d.state === 'failed') field.value = dialWords(d.song, 120); try { field.focus(); } catch (e) {} dialDraw(); }
+}
+
+function dialRigCard(r) {
+  const card = el('div', 'card dl-rig'), who = el('div', 'dl-who'), mine = dialMine(r);
+  const label = dialWords(r.label, 60), kind = dialWords(r.instrument, 30), player = dialWords(r.player, 60);
+  who.append(el('em', '', mine ? 'Me' : (player || kind || 'Instrument')));
+  if (label || kind) who.append(' · ' + (label || kind));
+  card.append(who);
+  const gear = [kind && kind !== label ? kind : '', dialWords(r.plugin, 80)].filter(Boolean).join(' · ');
+  if (gear) card.append(el('div', 'dl-gear', gear));
+
+  const t = dialTuning(r.tuning);
+  if (t && t.retune) {
+    const call = el('div', 'dl-tune');
+    call.append(el('div', 'dl-k', 'Before you play'), el('b', '', t.action));
+    if (t.detail) call.append(el('span', '', t.detail));
+    card.append(call);
+  }
+
+  const preset = dialWords(r.preset, 120), why = dialWords(r.why, 700);
+  const changes = Array.isArray(r.changes) ? r.changes.map(c => dialWords(c, 200)).filter(Boolean) : [];
+  if (preset) { const kv = el('div', 'dl-kv'); kv.append(el('span', '', 'Preset'), el('b', '', preset)); card.append(kv); }
+  if (why) card.append(el('p', 'dl-why', why));
+  if (!preset && !why && !changes.length) card.append(el('p', 'dl-why', 'Left as it was.'));
+  if (t && !t.retune) card.append(el('div', 'dl-std', t.action + (t.detail ? '. ' + t.detail : '')));
+
+  if (changes.length) {
+    const more = el('button', 'dl-more'), text = el('span'), ul = el('ul', 'dl-ch'), key = r.rig;
+    more.type = 'button';
+    more.append(text, el('i'));
+    for (const c of changes) ul.append(el('li', '', c));
+    const show = () => {
+      const open = dialOpened.has(key);
+      more.classList.toggle('open', open);
+      more.setAttribute('aria-expanded', open ? 'true' : 'false');
+      text.textContent = open ? 'Hide the changes' : changes.length === 1 ? 'Show the 1 change' : 'Show the ' + changes.length + ' changes';
+      ul.style.display = open ? '' : 'none';
+    };
+    more.addEventListener('click', () => { if (dialOpened.has(key)) dialOpened.delete(key); else dialOpened.add(key); show(); });
+    show();
+    card.append(more, ul);
+  } else card.append(el('div', 'dl-end'));
+
+  return card;
+}
+
+// The sheet is drawn again only when what it says has changed, so a list that is open stays where it was
+// and the song box is never taken from under a thumb. While working, only the stage line and clock move.
+function dialDraw() {
+  const s = dialSheet, d = dialNow();
+  if (!s) return;
+  if (!d) { closeDial(); return; }
+  const working = d.state === 'working' || dialSending;
+  if (d.state === 'working') { if (!dialSince) dialSince = Date.now(); } else dialSince = 0;
+
+  const stamp = JSON.stringify([d.state, d.song, d.error, d.canUndo, d.result, me, dialSending, s.typing, s.said, s.good, s.undo, working ? '' : kept('songs')]);
+  if (stamp !== s.stamp) {
+    s.stamp = stamp;
+    s.form.style.display = working ? 'none' : '';
+    s.go.disabled = dialSending || !s.field.value.trim();
+    s.body.replaceChildren();
+    s.stage = s.clock = null;
+    const rigs = dialRigs(d), has = d.state === 'done' && d.result && typeof d.result === 'object';
+
+    if (working) {
+      const card = el('div', 'card dl-work'), top = el('div', 'dl-head'), spin = el('i', 'dl-spin'), run = el('div', 'dl-run');
+      s.clock = el('time');
+      top.append(spin, el('div', 'dl-k', 'Dialling in'), s.clock);
+      run.append(el('i'));
+      s.stage = el('p', 'dl-stage');
+      const stop = el('button', 'wide', 'Cancel');
+      stop.addEventListener('click', async () => { stop.disabled = true; dialAsked = ''; if (await dialSend({ a: 'dialCancel' })) s.good = 'Cancelled. Nothing was changed.'; dialSending = false; });
+      card.append(top, el('div', 'dl-name', dialWords(d.state === 'working' ? d.song : dialAsked, 120)), s.stage, run,
+                  el('p', 'note', 'This usually takes under a minute. Nothing changes until it’s ready, so you can press Done and carry on; you’ll be told when it lands.'), stop);
+      s.body.append(card);
+    } else {
+      if (s.said) s.body.append(el('p', 'note bad dl-lead', s.said));
+      else if (s.good && d.state === 'idle') s.body.append(el('p', 'note dl-lead', s.good));
+
+      if (d.state === 'failed') {
+        const card = el('div', 'card dl-fail'), again = el('button', 'wide', 'Try again'), song = dialWords(d.song, 120);
+        card.append(el('b', '', song ? 'Couldn’t dial in “' + song + '”' : 'That didn’t work'),
+                    el('p', '', dialWords(d.error, 600) || 'Live Room didn’t say why.'));
+        if (song) { again.addEventListener('click', () => dialGo(song)); card.append(again); }
+        s.body.append(card);
+      }
+
+      const songs = dialSongs();
+      if (!has && d.state !== 'failed' && !songs.length)
+        s.body.append(el('p', 'hint dl-lead', 'Type a song, and the band if it could be mistaken for another. Live Room works out how the guitar, bass and drums sound on the record and sets everyone’s plugins to match.'));
+
+      if (songs.length && (!has || s.typing)) {
+        s.body.append(el('h2', '', 'Recent'));
+        for (const song of songs) {
+          const row = el('button', 'dl-recent');
+          row.type = 'button';
+          row.append(el('span', '', song));
+          row.addEventListener('click', () => { s.field.value = song; dialGo(song); });
+          s.body.append(row);
+        }
+      }
+
+      if (has) {
+        const r = d.result, rec = el('div', 'dl-rec'), artist = dialWords(r.artist, 120), sum = dialWords(r.summary, 700), sure = dialWords(r.confidence, 20).toLowerCase();
+        rec.append(el('div', 'dl-k', 'Now set for'), el('div', 'dl-name', dialWords(r.song, 160) || dialWords(d.song, 160) || 'This song'));
+        if (artist) rec.append(el('div', 'dl-artist', artist));
+        if (sum) rec.append(el('p', 'dl-sum', sum));
+        if (sure === 'medium') rec.append(el('div', 'dl-conf', 'Fairly sure about this one. Trust your ears.'));
+        if (sure === 'low') rec.append(el('div', 'dl-conf', 'Not sure about this one. Treat it as a starting point.'));
+        s.body.append(rec);
+
+        const mine = rigs.filter(dialMine), rest = rigs.filter(x => !dialMine(x));
+        if (mine.length && rest.length) s.body.append(el('h2', '', mine.length > 1 ? 'My instruments' : 'My instrument'));
+        for (const x of mine) s.body.append(dialRigCard(x));
+        if (mine.length && rest.length) s.body.append(el('h2', '', 'The rest of the band'));
+        for (const x of rest) s.body.append(dialRigCard(x));
+        if (!rigs.length) s.body.append(el('p', 'hint', 'Nothing in the room has a guitar, bass or drum plugin to set.'));
+      }
+
+      if (d.canUndo) {
+        const box = el('div', 'dl-undo');
+        if (s.undo) {
+          const row = el('div', 'dl-btns'), yes = el('button', 'mute on', 'Put it back'), no = el('button', '', 'Keep it');
+          yes.addEventListener('click', async () => { yes.disabled = true; clearTimeout(s.armed); const ok = await dialSend({ a: 'dialUndo' }); s.undo = false; s.said = ok ? '' : 'Couldn’t reach Live Room. Try again.'; s.good = ok ? 'Everyone’s sound is back as it was.' : ''; s.stamp = ''; });
+          no.addEventListener('click', () => { clearTimeout(s.armed); s.undo = false; dialDraw(); });
+          row.append(no, yes);
+          box.append(el('p', 'note', 'Put everyone’s sound back to how it was before' + (has ? ' this song?' : ' the last song?')), row);
+        } else {
+          const b = el('button', 'wide', 'Put it back as it was');
+          b.addEventListener('click', () => {
+            s.undo = true;
+            clearTimeout(s.armed);
+            s.armed = setTimeout(() => { if (dialSheet === s && s.undo) { s.undo = false; dialDraw(); } }, 8000);
+            dialDraw();
+            s.list.scrollTop = s.list.scrollHeight;   // the question is the last thing on the sheet: bring all of it into view
+          });
+          box.append(b);
+        }
+        s.body.append(box);
+      }
+    }
+  }
+
+  if (s.stage) s.stage.textContent = dialWords(d.stage, 200) || 'Starting…';
+  if (s.clock) { const sec = dialSince ? Math.floor((Date.now() - dialSince) / 1000) : 0; s.clock.textContent = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
+}
+
+// The line on the page: where to start, and where it stands for everyone.
+function dialBar(cls) {
+  const b = el('button', 'dl-bar' + (cls ? ' ' + cls : '')), ico = el('span', 'dl-ico'), text = el('span', 'dl-t'), title = el('b'), sub = el('span');
+  text.append(title, sub);
+  b.append(ico, text, el('span', 'go', '›'));
+  b.addEventListener('click', openDial);
+  let shown = null, spinning = null;
+  updaters.push(() => {
+    const d = dialNow();
+    b.style.display = d ? '' : 'none';
+    if (!d) return;
+    const mine = d.state === 'done' ? dialMyTuning(d) : '', r = d.result || {};
+    const next = d.state === 'working' ? ['Dialling in “' + dialWords(d.song, 120) + '”', dialWords(d.stage, 200) || 'Starting…', '']
+               : d.state === 'done' ? [[dialWords(r.song, 160) || dialWords(d.song, 160), dialWords(r.artist, 120)].filter(Boolean).join(' · ') || 'Song dialled in', mine || 'The band is set for this song', mine ? 'act' : '']
+               : ['Dial in a song', d.state === 'failed' ? 'The last one didn’t work. Tap to see why.' : 'Match the band to a record', ''];
+    const stamp = next.join('\n');
+    if (stamp === shown) return;
+    shown = stamp;
+    title.textContent = next[0]; sub.textContent = next[1]; sub.className = next[2];
+    const busy = d.state === 'working';
+    if (busy !== spinning) { spinning = busy; if (busy) ico.replaceChildren(el('i', 'dl-spin')); else ico.innerHTML = DIAL_ICON; }
+  });
+  return b;
+}
+
+// A small note along the bottom when the band's sound has just been changed and the sheet is shut.
+function dialNoteHide() {
+  if (!dialNote) return;
+  clearTimeout(dialNote.timer);
+  dialNote.box.classList.remove('show');
+}
+
+function dialNoteShow(title, sub, urgent) {
+  if (!dialNote) {
+    const box = el('div'), open = el('button', 'dl-open'), ico = el('span', 'dl-ico'), text = el('span', 'dl-t'), b = el('b'), span = el('span'), x = el('button', 'dl-x', '×');
+    box.id = 'dl-toast';
+    box.setAttribute('role', 'status');
+    ico.innerHTML = DIAL_ICON;
+    text.append(b, span);
+    open.append(ico, text);
+    x.setAttribute('aria-label', 'Dismiss');
+    box.append(open, x);
+    document.body.append(box);
+    open.addEventListener('click', () => { dialNoteHide(); openDial(); });
+    x.addEventListener('click', dialNoteHide);
+    dialNote = { box, b, span, timer: 0 };
+    void box.offsetWidth;
+  }
+  dialNote.b.textContent = title;
+  dialNote.span.textContent = sub;
+  dialNote.span.style.display = sub ? '' : 'none';
+  dialNote.box.classList.toggle('act', !!urgent);
+  dialNote.box.classList.add('show');
+  clearTimeout(dialNote.timer);
+  if (!urgent) dialNote.timer = setTimeout(dialNoteHide, 12000);   // something to do before playing stays until it is seen
+}
+
+// Called with every answer from Live Room: keeps the sheet and the note in step with the band's one status.
+function dialRefresh() {
+  const d = dialNow();
+  if (!d) { closeDial(); dialNoteHide(); dialSeen = null; return; }
+  const sig = d.state + '|' + (d.error || '') + '|' + JSON.stringify(d.result || null);
+
+  if (dialSeen && dialSeen.room === memoryOf && dialSeen.sig !== sig) {
+    const mine = d.state === 'done' ? dialMyTuning(d) : '', r = d.result || {};
+    if (d.state === 'working') dialNoteHide();
+    else if (d.state === 'done') {
+      if (dialAsked && dialWords(d.song, 120).toLowerCase() === dialAsked.toLowerCase()) dialRemember(dialAsked);
+      dialAsked = '';
+      dialOpened.clear();
+      if (dialSheet) { dialSheet.typing = false; dialSheet.field.value = ''; dialSheet.list.scrollTop = 0; }
+      else dialNoteShow('Sounds set for ' + (dialWords(r.song, 160) || dialWords(d.song, 160) || 'the song'), mine || 'Tap to see what changed', !!mine);
+    }
+    else if (d.state === 'failed') {
+      if (dialAsked && !dialSheet) dialNoteShow('Couldn’t dial in “' + dialAsked + '”', 'Tap to see why', false);
+      dialAsked = '';
+    }
+    else if (dialSeen.state === 'done' && !dialSheet) dialNoteShow('Everyone’s sound was put back as it was', '', false);
+  }
+
+  dialSeen = { sig, state: d.state, room: memoryOf };
+  dialDraw();
 }
 
 //---------------------------------------------------------------------------------------------
@@ -3860,6 +4288,7 @@ function render() {
   if (needKey) {
     const next = 'lock|' + JSON.stringify(room || {});
     if (next !== shape && !(document.activeElement && document.activeElement.tagName === 'INPUT')) { shape = next; updaters = []; closeChoices(); showLock(); }
+    closeDial(); dialNoteHide();
     return;
   }
 
@@ -3877,6 +4306,7 @@ function render() {
 
   for (const u of updaters) u();
   hudRefresh();
+  dialRefresh();
 }
 
 async function poll() {
