@@ -1166,6 +1166,7 @@ void Engine::clearPlugin (Member& m)
     m.plugin.reset();
     m.nollySource = nullptr;   // its parameters are about to go away
     m.nollyAmpParam = m.nollyCabParam = m.nollyLinkParam = nullptr;
+    m.darkglassPedalParam = m.darkglassCabParam = nullptr;
 
     if (m.pluginNode != nullptr)
     {

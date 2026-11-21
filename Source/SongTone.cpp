@@ -83,12 +83,12 @@ String levelText (float db)
     return (rounded > 0.0 ? "+" : "") + String (rounded, 1) + " dB";
 }
 
-/*  Some parameters are of no use in getting a sound (and could only do harm if an adviser turned them):
-    the tuner, the metronome, the plugin's own bypass, and so on.
+/*  Some parameters are not for an adviser to turn: the buttons that step to the next preset, the tuner,
+    the plugin's own bypass. Transpose is set too, but only from a recipe's tuning (see below), never as a knob.
 */
 bool isToneParameter (const ShownParameter& item)
 {
-    static const StringArray unhelpful { "Bypass", "Tuner", "Metronome", "Transpose", "Doubler" };
+    static const StringArray unhelpful { "Bypass", "Tuner", "Metronome", "Transpose", "Preset Previous", "Preset Next" };
     const auto name = item.parameter->getName (80);
 
     for (const auto& word : unhelpful)
@@ -132,6 +132,100 @@ var describeParameter (const ShownParameter& item)
 
     return o;
 }
+
+//==============================================================================
+/*  A plugin's Transpose control, and where each number of semitones sits on it. The positions are found by
+    reading the plugin's own text for each one ("-2 st"), not by assuming a range.
+*/
+struct Transposer
+{
+    AudioProcessorParameter* parameter = nullptr;
+    std::map<int, float> positions;   // semitones -> the parameter's value there
+
+    explicit Transposer (AudioProcessor& processor)
+    {
+        for (const auto& item : shownParameters (processor))
+            if (item.parameter->getName (80).trim().equalsIgnoreCase ("Transpose"))
+            {
+                // A plugin may call it a stepped control or a smooth one. Either way: walk along it, and for each
+                // number of semitones it reads, take the middle of the stretch that reads so.
+                const auto count = positionsOf (*item.parameter);
+                const auto places = count >= 2 && count <= 200 ? count : 2401;
+                std::map<int, std::pair<float, float>> stretches;
+
+                for (int step = 0; step < places; ++step)
+                {
+                    const auto value = (float) step / (float) (places - 1);
+                    const auto text = textAt (*item.parameter, value).replace (String::fromUTF8 ("\xe2\x88\x92"), "-");   // a proper minus sign
+
+                    if (! text.containsAnyOf ("0123456789"))
+                        continue;
+
+                    const auto number = text.retainCharacters ("-0123456789").getIntValue();
+
+                    if (const auto found = stretches.find (number); found != stretches.end())
+                        found->second.second = value;
+                    else
+                        stretches[number] = { value, value };
+                }
+
+                // Where the numbers run evenly from one end to the other (-12 to 12, say) each has an exact place,
+                // and that is used if the plugin agrees it reads so; otherwise the middle of its stretch.
+                const auto semitonesAt = [&item] (float value)
+                {
+                    return textAt (*item.parameter, value).replace (String::fromUTF8 ("\xe2\x88\x92"), "-")
+                                                          .retainCharacters ("-0123456789").getIntValue();
+                };
+
+                for (const auto& [number, stretch] : stretches)
+                {
+                    const auto lowest = stretches.begin()->first, highest = stretches.rbegin()->first;
+                    const auto exact = highest > lowest ? (float) (number - lowest) / (float) (highest - lowest) : 0.5f;
+                    const auto inStretch = exact >= stretch.first - 1.0e-4f && exact <= stretch.second + 1.0e-4f;
+                    positions[number] = inStretch && semitonesAt (exact) == number ? exact : (stretch.first + stretch.second) * 0.5f;
+                }
+
+                if (! positions.empty())
+                    parameter = item.parameter;
+
+                return;
+            }
+    }
+
+    /*  How many semitones it is set to now (0 if the plugin has no such control). */
+    int semitones() const
+    {
+        auto nearest = 0;
+        auto distance = 10.0f;
+
+        for (const auto& [number, value] : positions)
+            if (const auto d = std::abs (value - (parameter != nullptr ? parameter->getValue() : 0.0f)); d < distance)
+            {
+                distance = d;
+                nearest = number;
+            }
+
+        return nearest;
+    }
+
+    /*  Sets it, to the nearest the plugin offers. Returns true if it had to move. */
+    bool set (int wanted)
+    {
+        if (parameter == nullptr)
+            return false;
+
+        wanted = jlimit (positions.begin()->first, positions.rbegin()->first, wanted);
+        const auto at = positions.find (wanted);
+
+        if (at == positions.end() || std::abs (parameter->getValue() - at->second) < 1.0e-5f)
+            return false;
+
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost (at->second);
+        parameter->endChangeGesture();
+        return true;
+    }
+};
 
 /*  Identifies the plugin a member has, so a recipe or an undo made for one plugin is never used on another. */
 String pluginKey (const Member& m)
@@ -201,7 +295,7 @@ struct Dialer::Work
         if (w.job != from || from->stop)
             return;   // cancelled meanwhile
 
-        if (! advice.ok || ! advice.recipe.isObject())
+        if (! advice.ok || advice.recipe.getDynamicObject() == nullptr)
         {
             w.job.reset();
             fail (d, advice.error.isNotEmpty() ? advice.error : String ("Couldn't work out the sounds for that song"));
@@ -209,7 +303,7 @@ struct Dialer::Work
         }
 
         // The answer can take a minute and a half: leave out any instrument that has gone, or changed plugin, since it was asked.
-        auto recipe = var (advice.recipe.getDynamicObject()->clone().get());
+        auto recipe = var (advice.recipe.getDynamicObject()->clone().release());   // (the var now owns the copy)
         Array<var> rigs;
 
         if (const auto* listed = advice.recipe["rigs"].getArray())
@@ -265,7 +359,10 @@ void Dialer::start (const String& typed)
     if (work->state == Work::State::working)
         return;
 
-    const auto song = typed.replaceCharacters ("\r\n\t", "   ").trim().substring (0, longestSong).trim();
+    // tidied: one line, single spaces, and no longer than a song's name could sensibly be
+    auto words = StringArray::fromTokens (typed, " \t\r\n", "");
+    words.removeEmptyStrings();
+    const auto song = words.joinIntoString (" ").substring (0, longestSong).trim();
 
     if (song.isEmpty())
         return;
@@ -478,7 +575,7 @@ void Dialer::apply (const var& recipe)
     auto& w = *work;
     w.dropJob();   // if a song was being asked about, this takes its place
 
-    if (! recipe.isObject())
+    if (recipe.getDynamicObject() == nullptr)
     {
         Work::fail (*this, "The answer about that song couldn't be read");
         return;
@@ -547,6 +644,9 @@ void Dialer::apply (const var& recipe)
                         }
                 }
 
+            Transposer transposer (processor);   // (empty for the drums, and for a plugin with no Transpose)
+            const auto transposeWas = transposer.parameter != nullptr ? textWithUnit (*transposer.parameter, transposer.parameter->getValue()) : String();
+
             auto changedHere = false;
             String presetName;
             StringArray changes;
@@ -588,6 +688,40 @@ void Dialer::apply (const var& recipe)
 
                 if (const auto is = textWithUnit (p, p.getValue()); is != item.was)
                     changes.add (p.getName (80) + " " + item.was + arrow() + is);
+            }
+
+            // --- guitars and basses: the plugin's Transpose, from the recipe's tuning. It is always set, last of
+            //     all: to 0 when no shift is asked for, so one left on by the last song (or carried in by the
+            //     preset) never stays.
+            var tuning;
+
+            if (! drums)
+            {
+                const auto& asked = rig["tuning"];
+                const auto tuneTo = asked["tuneTo"].toString() == "Drop D" ? String ("Drop D") : String ("Standard");
+                const auto record = shortText (asked["record"], 40);
+
+                // A capo is only a note for the player. A tuning of another shape altogether (open G, DADGAD...)
+                // can't be reached by shifting, so the player is told its notes and nothing is shifted.
+                const auto capo = isWholeNumber (asked["capo"]) ? jlimit (0, 12, (int) asked["capo"]) : 0;
+                const auto other = shortText (asked["other"], 60);
+                const auto semitones = other.isEmpty() && isWholeNumber (asked["transpose"]) ? jlimit (-12, 12, (int) asked["transpose"]) : 0;
+
+                if (transposer.set (semitones))
+                    changedHere = true;
+
+                if (transposer.parameter != nullptr)
+                    if (const auto is = textWithUnit (*transposer.parameter, transposer.parameter->getValue()); is != transposeWas)
+                        changes.add ("Transpose " + transposeWas + arrow() + is);
+
+                const auto really = transposer.semitones();   // what the plugin was really set to
+                tuning = object();
+                set (tuning, "record", record.isNotEmpty() ? record : tuneTo);
+                set (tuning, "tuneTo", tuneTo);
+                set (tuning, "transpose", really);
+                set (tuning, "capo", capo);
+                set (tuning, "other", other);
+                set (tuning, "retune", tuneTo == "Drop D" || really != 0 || capo > 0 || other.isNotEmpty());
             }
 
             // --- drums: the levels of the drums in the kit, all written in one go
@@ -647,9 +781,19 @@ void Dialer::apply (const var& recipe)
                 lines.add (line);
 
             set (o, "changes", lines);
+
+            if (tuning.isObject())
+                set (o, "tuning", tuning);
+
             set (o, "why", shortText (rig["why"], 400));
             done.add (o);
         }
+
+    if (done.isEmpty())
+    {
+        Work::fail (*this, "Nothing came back that fits the instruments in the room. Nothing has been changed.");
+        return;
+    }
 
     const auto confidence = shortText (recipe["confidence"], 10).toLowerCase();
     auto result = object();
