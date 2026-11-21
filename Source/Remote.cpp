@@ -1,0 +1,1229 @@
+#include "Remote.h"
+#include "Art.h"
+#include "Presets.h"
+#include "PluginParameters.h"
+#include "SongTone.h"
+#include "SuperiorState.h"
+#include <csignal>
+#include <CommonCrypto/CommonDigest.h>
+#include <sys/socket.h>
+
+namespace
+{
+constexpr int firstPort = 8750, portsToTry = 10;
+constexpr int roomBroadcastPort = 8749;              // where rooms on the network announce themselves to each other
+const char* const roomService = "liveroom-room";
+constexpr float quietestDb = -60.0f, loudestDb = 12.0f;
+
+var object()   { return var (new DynamicObject()); }
+
+/*  A one-way scramble of some text (SHA-256, as hex), so a password need never be kept or compared as itself. */
+String sha256 (const String& text)
+{
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256 (text.toRawUTF8(), (CC_LONG) text.getNumBytesAsUTF8(), digest);
+    return String::toHexString (digest, (int) sizeof (digest), 0);
+}
+
+void set (var& o, const char* name, const var& value)   { o.getDynamicObject()->setProperty (name, value); }
+
+/*  Reads one HTTP request: the first line's method and path, and the body if it has one. */
+bool readRequest (StreamingSocket& socket, String& method, String& path, String& query, String& body, String& key)
+{
+    std::string data;
+    char chunk[2048];
+    auto headerEnd = std::string::npos;
+    size_t bodyLength = 0;
+    const auto deadline = Time::getMillisecondCounter() + 2500;
+
+    while (headerEnd == std::string::npos || data.size() < headerEnd + 4 + bodyLength)
+    {
+        if (Time::getMillisecondCounter() > deadline || data.size() > 65536)
+            return false;
+
+        const auto ready = socket.waitUntilReady (true, 500);
+
+        if (ready < 0)   return false;
+        if (ready == 0)  continue;
+
+        const auto got = socket.read (chunk, (int) sizeof (chunk), false);
+
+        if (got <= 0)
+            return false;
+
+        data.append (chunk, (size_t) got);
+
+        if (headerEnd == std::string::npos)
+        {
+            headerEnd = data.find ("\r\n\r\n");
+
+            if (headerEnd != std::string::npos)
+            {
+                const auto headers = String (data.substr (0, headerEnd)).toLowerCase();
+                const auto at = headers.indexOf ("content-length:");
+
+                if (at >= 0)
+                    bodyLength = (size_t) jlimit (0, 65536, headers.substring (at + 15).trimStart().getIntValue());
+
+                // what a phone shows to prove it has been let into a room with a password
+                if (const auto keyAt = headers.indexOf ("x-room-key:"); keyAt >= 0)
+                    key = headers.substring (keyAt + 11).upToFirstOccurrenceOf ("\r", false, false).trim();
+            }
+        }
+    }
+
+    const auto firstLine = String (data.substr (0, data.find ("\r\n")));
+    method = firstLine.upToFirstOccurrenceOf (" ", false, false);
+    const auto target = firstLine.fromFirstOccurrenceOf (" ", false, false).upToFirstOccurrenceOf (" ", false, false);
+    path = target.upToFirstOccurrenceOf ("?", false, false);
+    query = target.fromFirstOccurrenceOf ("?", false, false);
+    body = String::fromUTF8 (data.data() + headerEnd + 4, (int) bodyLength);
+
+    // a picture is asked for by address alone, so there the key rides in the address
+    for (const auto& part : StringArray::fromTokens (query, "&", ""))
+        if (key.isEmpty() && part.startsWith ("k="))
+            key = part.substring (2).toLowerCase();
+
+    return true;
+}
+
+/*  Sends every byte, however long that takes within reason. One call to write() can stop short when the
+    connection's outgoing buffer is full (a big page or picture, or a slow phone): then this waits for room
+    and carries on, rather than giving up and leaving the phone with half a reply.
+*/
+bool sendAll (StreamingSocket& socket, const void* content, size_t size)
+{
+    const auto deadline = Time::getMillisecondCounter() + 15000;
+
+    for (size_t sent = 0; sent < size;)
+    {
+        const auto wrote = socket.write (static_cast<const char*> (content) + sent, (int) jmin (size - sent, (size_t) 16384));
+
+        if (wrote > 0)
+        {
+            sent += (size_t) wrote;
+            continue;
+        }
+
+        if (Time::getMillisecondCounter() > deadline || socket.waitUntilReady (false, 1000) < 0)
+            return false;
+    }
+
+    return true;
+}
+
+void reply (StreamingSocket& socket, const char* status, const char* type, const void* content, size_t size)
+{
+    String head;
+    head << "HTTP/1.1 " << status << "\r\nContent-Type: " << type << "\r\nContent-Length: " << String (size)
+         << "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+
+    if (sendAll (socket, head.toRawUTF8(), head.getNumBytesAsUTF8()))
+        sendAll (socket, content, size);
+}
+
+/*  Runs something on the message thread (the only place the engine and plugins may be touched) and waits
+    for its answer, giving up after a few seconds if the app is busy (loading a drum kit can hold it for three or four).
+*/
+String askMessageThread (std::function<String()> question)
+{
+    struct Answer { WaitableEvent done; CriticalSection lock; String text; };
+    auto answer = std::make_shared<Answer>();
+
+    MessageManager::callAsync ([answer, ask = std::move (question)]
+    {
+        auto text = ask();
+        { const ScopedLock sl (answer->lock); answer->text = std::move (text); }
+        answer->done.signal();
+    });
+
+    if (! answer->done.wait (8000))
+        return {};
+
+    const ScopedLock sl (answer->lock);
+    return answer->text;
+}
+
+int idIn (const String& query)
+{
+    for (const auto& part : StringArray::fromTokens (query, "&", ""))
+        if (part.startsWith ("id="))
+            return part.substring (3).getIntValue();
+
+    return 0;
+}
+
+void replyText (StreamingSocket& socket, const char* status, const char* type, const String& text)
+{
+    reply (socket, status, type, text.toRawUTF8(), text.getNumBytesAsUTF8());
+}
+}
+
+//==============================================================================
+Remote::Remote (Engine& e) : Thread ("Live Room remote"), engine (e)
+{
+    // A phone that drops off the network mid-reply must not take the app down with it: by default,
+    // writing to a connection the other end has closed ends the whole program.
+    std::signal (SIGPIPE, SIG_IGN);
+    superior::startIndexingPresets();
+
+    for (int port = firstPort; port < firstPort + portsToTry && boundPort == 0; ++port)
+        if (listener.createListener (port))
+            boundPort = port;
+
+    loadRoom();
+
+    if (boundPort != 0)
+    {
+        rooms = std::make_unique<NetworkServiceDiscovery::AvailableServiceList> (roomService, roomBroadcastPort);
+        announce();
+        timerCallback();
+        startTimerHz (10);
+        startThread();
+    }
+}
+
+Remote::~Remote()
+{
+    stopTimer();
+    signalThreadShouldExit();
+    listener.close();
+    stopThread (2000);
+    pool.removeAllJobs (true, 3000);
+}
+
+String Remote::address() const
+{
+    if (boundPort == 0)
+        return {};
+
+    String best;
+
+    for (const auto& ip : IPAddress::getAllAddresses (false))
+    {
+        const auto text = ip.toString();
+
+        if (text.startsWith ("127.") || text.startsWith ("169.254."))
+            continue;
+
+        if (best.isEmpty() || text.startsWith ("192.168."))
+            best = text;
+    }
+
+    return best.isEmpty() ? String() : "http://" + best + ":" + String (boundPort);
+}
+
+//==============================================================================
+void Remote::loadRoom()
+{
+    const ScopedLock sl (roomLock);
+    roomTitle = SystemStats::getComputerName();
+
+    if (roomTitle.isEmpty())
+        roomTitle = "Live Room";
+
+    if (const auto xml = parseXML (roomFile()))
+    {
+        roomTitle = xml->getStringAttribute ("name", roomTitle);
+        listed = xml->getBoolAttribute ("listed", true);
+        salt = xml->getStringAttribute ("salt");
+        roomId = xml->getStringAttribute ("id");
+        passwordHash = xml->getStringAttribute ("password");
+    }
+
+    if (salt.isEmpty())
+        salt = Uuid().toString();
+
+    if (roomId.isEmpty())   // a room met for the first time: give it its identity and write it down
+    {
+        roomId = Uuid().toString();
+        XmlElement xml ("Room");
+        xml.setAttribute ("id", roomId);
+        xml.setAttribute ("name", roomTitle);
+        xml.setAttribute ("listed", listed);
+        xml.setAttribute ("salt", salt);
+        xml.setAttribute ("password", passwordHash);
+        xml.writeTo (roomFile());
+    }
+}
+
+void Remote::saveRoom() const
+{
+    XmlElement xml ("Room");
+    {
+        const ScopedLock sl (roomLock);
+        xml.setAttribute ("id", roomId);
+        xml.setAttribute ("name", roomTitle);
+        xml.setAttribute ("listed", listed);
+        xml.setAttribute ("salt", salt);
+        xml.setAttribute ("password", passwordHash);   // never the password itself, only a scrambled form of it
+    }
+    xml.writeTo (roomFile());
+}
+
+String Remote::roomName() const      { const ScopedLock sl (roomLock); return roomTitle; }
+bool Remote::isListed() const        { const ScopedLock sl (roomLock); return listed; }
+bool Remote::hasPassword() const     { const ScopedLock sl (roomLock); return passwordHash.isNotEmpty(); }
+
+String Remote::keyFor (const String& password) const
+{
+    const ScopedLock sl (roomLock);
+    const auto hash = sha256 (salt + ":" + password);
+    return hash == passwordHash ? sha256 ("key:" + hash) : String();
+}
+
+bool Remote::keyIsGood (const String& key) const
+{
+    const ScopedLock sl (roomLock);
+    return passwordHash.isEmpty() || key == sha256 ("key:" + passwordHash);
+}
+
+void Remote::setRoomName (const String& text)
+{
+    {
+        const ScopedLock sl (roomLock);
+        roomTitle = text.trim().substring (0, 40);
+
+        if (roomTitle.isEmpty())
+            roomTitle = "Live Room";
+    }
+
+    saveRoom();
+    announce();
+}
+
+void Remote::setListed (bool shouldBeListed)
+{
+    { const ScopedLock sl (roomLock); listed = shouldBeListed; }
+    saveRoom();
+    announce();
+}
+
+void Remote::setPassword (const String& password)
+{
+    {
+        const ScopedLock sl (roomLock);
+        salt = Uuid().toString();   // a fresh one each time, so every phone must be let in again
+        passwordHash = password.isEmpty() ? String() : sha256 (salt + ":" + password);
+    }
+
+    saveRoom();
+    announce();
+}
+
+void Remote::announce()
+{
+    advertiser.reset();
+
+    if (boundPort == 0 || ! isListed())
+        return;   // a private room says nothing: it is reached only by its address or QR code
+
+    // what the other rooms hear: this room's name, and whether it asks for a password
+    advertiser = std::make_unique<NetworkServiceDiscovery::Advertiser> (roomService, roomName() + "\t" + (hasPassword() ? "1" : "0"),
+                                                                        roomBroadcastPort, boundPort, RelativeTime::seconds (1.5));
+}
+
+Array<Remote::OtherRoom> Remote::otherRooms() const
+{
+    Array<OtherRoom> others;
+
+    if (rooms == nullptr)
+        return others;
+
+    StringArray mine;
+
+    for (const auto& ip : IPAddress::getAllAddresses (false))
+        mine.add (ip.toString());
+
+    for (const auto& service : rooms->getServices())
+    {
+        if (service.port == boundPort && mine.contains (service.address.toString()))
+            continue;   // this room itself
+
+        OtherRoom room;
+        room.name = service.description.upToFirstOccurrenceOf ("\t", false, false);
+        room.locked = service.description.fromFirstOccurrenceOf ("\t", false, false) == "1";
+        room.url = "http://" + service.address.toString() + ":" + String (service.port) + "/";
+        others.add (room);
+    }
+
+    return others;
+}
+
+String Remote::describeRoom() const
+{
+    auto root = object();
+    { const ScopedLock sl (roomLock); set (root, "id", roomId); }
+    set (root, "name", roomName());
+    set (root, "locked", hasPassword());
+    set (root, "listed", isListed());
+    Array<var> list;
+
+    for (const auto& other : otherRooms())
+    {
+        auto o = object();
+        set (o, "name", other.name);
+        set (o, "url", other.url);
+        set (o, "locked", other.locked);
+        list.add (o);
+    }
+
+    set (root, "others", list);
+    return JSON::toString (root, true);
+}
+
+void Remote::run()
+{
+    while (! threadShouldExit())
+    {
+        std::shared_ptr<StreamingSocket> connection (listener.waitForNextConnection());
+
+        if (connection == nullptr)
+        {
+            if (! threadShouldExit())
+                wait (50);
+
+            continue;
+        }
+
+        const int on = 1;
+        setsockopt (connection->getRawSocketHandle(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof (on));
+
+        // never wait long on a phone that has gone quiet, so stalled phones can't use up every server thread
+        timeval patience { 3, 0 };
+        setsockopt (connection->getRawSocketHandle(), SOL_SOCKET, SO_SNDTIMEO, &patience, sizeof (patience));
+
+        pool.addJob ([this, connection] { serve (*connection); });
+    }
+}
+
+void Remote::serve (StreamingSocket& socket)
+{
+    answer (socket);
+
+    // Finish politely: say we have nothing more to send, then wait for the phone to hang up, so a long
+    // reply isn't cut short on a slow connection by closing while it is still on its way.
+    ::shutdown (socket.getRawSocketHandle(), SHUT_WR);
+    char rest[512];
+    const auto deadline = Time::getMillisecondCounter() + 2000;
+
+    while (Time::getMillisecondCounter() < deadline && socket.waitUntilReady (true, 250) >= 0)
+        if (socket.waitUntilReady (true, 0) == 1 && socket.read (rest, (int) sizeof (rest), false) <= 0)
+            break;
+}
+
+void Remote::answer (StreamingSocket& socket)
+{
+    String method, path, query, body, key;
+
+    const auto who = socket.getHostName();
+
+    if (! readRequest (socket, method, path, query, body, key))
+    {
+        note (who + "  (connected but sent nothing)");
+        return;
+    }
+
+    if (path != "/state" && path != "/values" && path != "/log")
+        note (who + "  " + method + " " + path);
+    else if (path != "/log")
+        seen (who);
+
+    // Anyone may fetch the page, ask what this room is and which others there are, and try a password.
+    // Everything else in a room with a password needs the key that the right password earns.
+    if (method == "GET" && path == "/room")
+    {
+        replyText (socket, "200 OK", "application/json", describeRoom());
+        return;
+    }
+
+    if (method == "POST" && path == "/unlock")
+    {
+        const auto earned = keyFor (JSON::parse (body)["password"].toString());
+
+        if (earned.isEmpty())
+            Thread::sleep (700);   // makes guessing slow
+
+        replyText (socket, earned.isEmpty() ? "401 Unauthorized" : "200 OK", "application/json",
+                   earned.isEmpty() ? String ("{\"ok\":false}") : "{\"ok\":true,\"key\":\"" + earned + "\"}");
+        return;
+    }
+
+    const auto open = (method == "GET" && (path == "/" || path == "/index.html" || path.startsWith ("/art/")))
+                      || (method == "POST" && path == "/cmd" && JSON::parse (body)["a"].toString() == "trouble");
+
+    if (! open && ! keyIsGood (key))
+    {
+        replyText (socket, "401 Unauthorized", "application/json", "{\"locked\":true}");
+        return;
+    }
+
+    if (method == "GET" && (path == "/" || path == "/index.html"))
+    {
+        // While the page is being worked on, LIVEROOM_REMOTE_PAGE names a file to serve in place of the built-in one.
+        const auto override = SystemStats::getEnvironmentVariable ("LIVEROOM_REMOTE_PAGE", {});
+
+        if (override.isNotEmpty() && File (override).existsAsFile())
+            replyText (socket, "200 OK", "text/html; charset=utf-8", File (override).loadFileAsString());
+        else
+            reply (socket, "200 OK", "text/html; charset=utf-8", BinaryData::remote_html, (size_t) BinaryData::remote_htmlSize);
+    }
+    else if (method == "GET" && path == "/state")
+    {
+        String copy;
+
+        {
+            const ScopedLock sl (stateLock);
+            copy = state;
+        }
+
+        replyText (socket, "200 OK", "application/json", copy);
+    }
+    else if (method == "GET" && path.startsWith ("/art/") && path.endsWith (".png"))
+    {
+        // the app's own pictures (amps, instruments), e.g. /art/toneking_cream.png
+        const auto name = path.substring (5).replaceCharacter ('.', '_').retainCharacters ("abcdefghijklmnopqrstuvwxyz0123456789_");
+        int size = 0;
+
+        if (const auto* data = BinaryData::getNamedResource (name.toRawUTF8(), size); data != nullptr && size > 0)
+        {
+            String head;
+            head << "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: " << size
+                 << "\r\nCache-Control: max-age=86400\r\nConnection: close\r\n\r\n";
+            if (sendAll (socket, head.toRawUTF8(), head.getNumBytesAsUTF8()))
+                sendAll (socket, data, (size_t) size);
+        }
+        else
+        {
+            replyText (socket, "404 Not Found", "text/plain", "Not found");
+        }
+    }
+    else if (method == "GET" && (path == "/params" || path == "/values"))
+    {
+        // One plugin's controls: /params describes them all (asked once), /values is just where they are now.
+        const auto text = askMessageThread ([weak = WeakReference<Engine> (&engine), id = idIn (query), full = path == "/params"]
+        {
+            auto* target = weak.get();
+            return target != nullptr ? describePlugin (*target, id, full) : String();
+        });
+
+        replyText (socket, text.isEmpty() ? "503 Service Unavailable" : "200 OK", "application/json", text.isEmpty() ? String ("{}") : text);
+    }
+    else if (method == "GET" && path == "/catalogue")
+    {
+        // what "dial in a song" tells the adviser about the band's plugins (see SongTone.h)
+        const auto text = askMessageThread ([weak = WeakReference<Engine> (&engine)]
+        {
+            auto* target = weak.get();
+            return target != nullptr ? JSON::toString (target->dialer().catalogue(), true) : String();
+        });
+
+        replyText (socket, text.isEmpty() ? "503 Service Unavailable" : "200 OK", "application/json", text.isEmpty() ? String ("{}") : text);
+    }
+    else if (method == "GET" && path == "/shot")
+    {
+        // a picture of a plugin's own window as it is on the computer's screen right now (empty if it isn't open)
+        const auto encoded = askMessageThread ([weak = WeakReference<Engine> (&engine), id = idIn (query)]
+        {
+            auto* target = weak.get();
+            auto* m = target != nullptr ? target->find (id) : nullptr;
+            auto* peer = m != nullptr && m->window != nullptr ? m->window->getPeer() : nullptr;
+
+            if (peer == nullptr)
+                return String();
+
+            auto image = captureNativeView (peer->getNativeHandle());
+
+            if (! image.isValid())
+                return String();
+
+            // small enough to send to a phone about once a second
+            if (image.getWidth() > 1400)
+                image = image.rescaled (1400, roundToInt (1400.0 * image.getHeight() / image.getWidth()), Graphics::mediumResamplingQuality);
+
+            MemoryOutputStream jpeg;
+            JPEGImageFormat format;
+            format.setQuality (0.72f);
+
+            if (format.writeImageToStream (image.convertedToFormat (Image::RGB), jpeg))
+                return Base64::toBase64 (jpeg.getData(), jpeg.getDataSize());
+
+            return String();
+        });
+
+        MemoryOutputStream bytes;
+
+        if (encoded.isNotEmpty() && Base64::convertFromBase64 (bytes, encoded))
+            reply (socket, "200 OK", "image/jpeg", bytes.getData(), bytes.getDataSize());
+        else
+            replyText (socket, "404 Not Found", "text/plain", "That plugin's window is not open");
+    }
+    else if (method == "GET" && path == "/kitchoices")
+    {
+        // the other drums Superior Drummer offers for one place in the kit: /kitchoices?id=3&box=1
+        auto box = 0;
+
+        for (const auto& part : StringArray::fromTokens (query, "&", ""))
+            if (part.startsWith ("box="))
+                box = part.substring (4).getIntValue();
+
+        const auto text = askMessageThread ([weak = WeakReference<Engine> (&engine), id = idIn (query), box]
+        {
+            auto* target = weak.get();
+            auto* m = target != nullptr ? target->find (id) : nullptr;
+            auto root = object();
+            Array<var> list;
+
+            if (m != nullptr && m->processor() != nullptr && isSuperior (*m))
+                for (const auto& piece : superior::describe (superior::read (*m->processor())).pieces)
+                    if (piece.box == box)
+                    {
+                        set (root, "label", piece.label);
+
+                        for (const auto& choice : superior::choicesFor (piece))
+                        {
+                            auto o = object();
+                            set (o, "drum", choice.drum);
+                            set (o, "name", choice.name);
+                            set (o, "maker", choice.maker);
+                            set (o, "current", choice.drum == piece.drum);
+                            list.add (o);
+                        }
+                    }
+
+            set (root, "box", box);
+            set (root, "choices", list);
+            return JSON::toString (root, true);
+        });
+
+        replyText (socket, text.isEmpty() ? "503 Service Unavailable" : "200 OK", "application/json", text.isEmpty() ? String ("{}") : text);
+    }
+    else if (method == "GET" && path == "/drumstate")
+    {
+        // Superior Drummer's own settings text (a developer aid while its screen is being built)
+        const auto text = askMessageThread ([weak = WeakReference<Engine> (&engine), id = idIn (query)]
+        {
+            auto* target = weak.get();
+            auto* m = target != nullptr ? target->find (id) : nullptr;
+            return m != nullptr && m->processor() != nullptr ? superior::read (*m->processor()) : String();
+        });
+
+        replyText (socket, text.isEmpty() ? "404 Not Found" : "200 OK", "text/plain; charset=utf-8", text);
+    }
+    else if (method == "GET" && path == "/log")
+    {
+        // who has been in touch lately, for working out why a phone can't connect
+        String text;
+        const ScopedLock sl (logLock);
+        const auto now = Time::getCurrentTime();
+
+        text << "Devices polling (seconds since last heard):\n";
+
+        for (const auto& [address, when] : lastSeen)
+            text << "  " << address << "  " << String ((now - when).inSeconds(), 1) << "\n";
+
+        text << "\nRecent requests:\n" << recent.joinIntoString ("\n") << "\n";
+        replyText (socket, "200 OK", "text/plain; charset=utf-8", text);
+    }
+    else if (method == "POST" && path == "/cmd")
+    {
+        const auto command = JSON::parse (body);
+
+        if (command["a"].toString() == "trouble")
+            note (who + "  PAGE ERROR: " + command["text"].toString().substring (0, 300));
+        else if (command.isObject())
+            MessageManager::callAsync ([weak = WeakReference<Engine> (&engine), command]
+            {
+                if (auto* target = weak.get())
+                    apply (*target, command);
+            });
+
+        replyText (socket, "200 OK", "application/json", "{\"ok\":true}");
+    }
+    else
+    {
+        replyText (socket, "404 Not Found", "text/plain", "Not found");
+    }
+}
+
+void Remote::note (const String& line)
+{
+    const ScopedLock sl (logLock);
+    recent.add (Time::getCurrentTime().toString (false, true) + "  " + line);
+
+    while (recent.size() > 60)
+        recent.remove (0);
+}
+
+void Remote::seen (const String& address)
+{
+    const ScopedLock sl (logLock);
+    lastSeen[address] = Time::getCurrentTime();
+}
+
+void Remote::timerCallback()
+{
+    auto next = describeBand();
+    const ScopedLock sl (stateLock);
+    state.swapWith (next);
+}
+
+//==============================================================================
+String Remote::describeBand() const
+{
+    auto root = object();
+
+    Array<var> inputs, outputs, people;
+
+    for (const auto& name : engine.inputChannelNames())
+        inputs.add (name);
+
+    for (const auto code : engine.outputChoices())
+    {
+        auto o = object();
+        set (o, "code", code);
+        set (o, "name", Engine::outputName (code));
+        outputs.add (o);
+    }
+
+    auto plugins = object();
+
+    for (const auto type : allInstrumentTypes())
+    {
+        Array<var> names;
+
+        auto madeFor = 0;
+        const auto choices = engine.pluginChoices (type, &madeFor);
+
+        for (int i = 0; i < choices.size(); ++i)   // those not made for the instrument (the advanced option) are marked as such
+            names.add (choices.getReference (i).name + (i >= madeFor ? "\t" : ""));
+
+        set (plugins, instrumentLabel (type).toRawUTF8(), names);
+    }
+
+    // every instrument and microphone in the band, in the order the mixer shows them
+    Array<Member*> channels;
+
+    for (auto* m : engine.members)
+        if (m->ownerId == 0)
+        {
+            channels.add (m);
+            channels.addArray (engine.attachmentsOf (m->id));
+        }
+
+    for (auto* owner : engine.members)
+    {
+        if (owner->ownerId != 0)
+            continue;
+
+        auto person = object();
+        set (person, "id", owner->id);
+        set (person, "name", owner->name);
+        set (person, "what", instrumentLabel (owner->type));
+        set (person, "canAddMic", owner->type != InstrumentType::vocals && engine.micOf (owner->id) == nullptr);
+        set (person, "saved", engine.isSaved (*owner));
+
+        Array<Member*> things;
+        things.add (owner);
+        things.addArray (engine.attachmentsOf (owner->id));
+        auto* live = engine.activeInstrument (*owner);
+
+        Array<var> rig;
+
+        for (auto* m : things)
+        {
+            auto row = object();
+            set (row, "id", m->id);
+            set (row, "label", engine.instrumentName (*m));
+            set (row, "type", instrumentLabel (m->type));
+            set (row, "mic", m->type == InstrumentType::vocals);
+            set (row, "live", m->type == InstrumentType::vocals || m == live);
+            set (row, "db", m->gainDb);
+            set (row, "muted", m->muted);
+            set (row, "level", m->level);
+            set (row, "input", m->inputChannel);
+            set (row, "plugin", m->plugin ? m->plugin->name : String());
+            set (row, "loading", m->loading);
+            set (row, "error", m->loadError);
+
+            const auto stringed = m->type == InstrumentType::guitar || m->type == InstrumentType::bass;
+            set (row, "ampKind", ! stringed ? "" : m->followsToneKing() ? "toneking" : (m->followsNolly() || m->followsDarkglass()) ? "nolly" : "");
+            set (row, "amp", m->amp == noAmp ? -1 : m->followsToneKing() ? jlimit (0, 3, m->toneKingColour) : 0);
+            rig.add (row);
+        }
+
+        set (person, "rig", rig);
+
+        auto mix = object();
+        set (mix, "output", owner->mixOutput);
+        set (mix, "outputName", Engine::outputName (owner->mixOutput));
+        set (mix, "db", owner->mixLevelDb);
+        set (mix, "click", owner->mixClick);
+        set (mix, "level", owner->mixMeter);
+        set (mix, "available", owner->mixIndex >= 0);
+
+        Array<var> sharers;
+
+        for (const auto& name : engine.sharersOf (owner->id))
+            sharers.add (name);
+
+        set (mix, "sharers", sharers);
+
+        Array<var> sends;
+
+        for (auto* m : channels)
+        {
+            auto* holder = m->ownerId != 0 ? engine.find (m->ownerId) : m;
+            auto s = object();
+            set (s, "id", m->id);
+            set (s, "who", holder != nullptr ? holder->name : m->name);
+            set (s, "label", engine.instrumentName (*m));
+            set (s, "mine", holder == owner);
+            set (s, "db", engine.sendDb (*owner, m->id));
+            set (s, "level", m->level);
+            sends.add (s);
+        }
+
+        set (mix, "sends", sends);
+        set (person, "mix", mix);
+        people.add (person);
+    }
+
+    Array<var> savedList;
+
+    for (const auto& saved : engine.savedMembers())   // people who can be brought back into the room
+    {
+        auto o = object();
+        set (o, "uid", saved.uid);
+        set (o, "name", saved.name);
+        set (o, "summary", saved.summary);
+        savedList.add (o);
+    }
+
+    set (root, "saved", savedList);
+    set (root, "inputs", inputs);
+    set (root, "outputs", outputs);
+    set (root, "plugins", plugins);
+    set (root, "members", people);
+    set (root, "dial", engine.dialer().status());   // "dial in a song": idle, working, done or failed
+    return JSON::toString (root, true);
+}
+
+//==============================================================================
+String Remote::describePlugin (Engine& engine, int memberId, bool full)
+{
+    auto root = object();
+    auto* m = engine.find (memberId);
+    auto* processor = m != nullptr ? m->processor() : nullptr;
+    set (root, "id", memberId);
+    set (root, "plugin", m != nullptr && m->plugin && processor != nullptr ? m->plugin->name : String());
+
+    if (processor == nullptr)
+        return JSON::toString (root, true);
+
+    const auto shown = shownParameters (*processor);
+
+    if (full)
+    {
+        Array<var> list;
+
+        for (const auto& item : shown)
+        {
+            auto* p = item.parameter;
+            auto o = object();
+            const auto steps = p->getNumSteps();
+            const auto fewSteps = p->isDiscrete() && steps >= 2 && steps <= 64;
+            set (o, "i", p->getParameterIndex());
+            set (o, "name", p->getName (80));
+            set (o, "group", item.group);
+            set (o, "unit", p->getLabel());
+            set (o, "kind", p->isBoolean() || (fewSteps && steps == 2) ? "switch" : fewSteps ? "choice" : "knob");
+            set (o, "default", p->getDefaultValue());
+
+            if (fewSteps)
+            {
+                Array<var> options;
+
+                for (int step = 0; step < steps; ++step)
+                    options.add (p->getText ((float) step / (float) (steps - 1), 40));
+
+                set (o, "options", options);
+            }
+
+            list.add (o);
+        }
+
+        set (root, "params", list);
+
+        Array<var> programs;
+
+        if (processor->getNumPrograms() > 1)
+            for (int i = 0; i < jmin (512, processor->getNumPrograms()); ++i)
+                programs.add (processor->getProgramName (i));
+
+        set (root, "programs", programs);
+    }
+
+    // Superior Drummer: its kit (read from its settings text) and the kit presets of its sound libraries
+    if (isSuperior (*m))
+    {
+        const auto kit = superior::describe (superior::read (*processor));
+        const auto& kits = superior::kitPresets();
+
+        if (full)
+        {
+            Array<var> names;
+
+            for (const auto& preset : kits)
+            {
+                auto o = object();
+                set (o, "name", preset.name);
+                set (o, "group", preset.group);
+                names.add (o);
+            }
+
+            set (root, "presets", names);
+        }
+
+        Array<var> pieces;
+
+        for (const auto& piece : kit.pieces)
+        {
+            auto o = object();
+            set (o, "box", piece.box);
+            set (o, "label", piece.label);
+            set (o, "kind", piece.kind);
+            set (o, "position", piece.position);
+            set (o, "name", piece.name);
+            set (o, "maker", piece.maker);
+            set (o, "tool", piece.tool);
+            set (o, "db", roundToInt (piece.levelDb * 10.0f) / 10.0);
+            set (o, "empty", piece.empty);
+            pieces.add (o);
+        }
+
+        set (root, "kit", pieces);
+        set (root, "kitValid", kit.valid);
+        set (root, "presetCount", kits.size());
+        set (root, "preset", superior::currentPreset (kit));
+        set (root, "presetName", kit.preset);
+        set (root, "presetEdited", kit.altered);
+    }
+
+    // presets the plugin keeps as files (Neural DSP): the list once, and which one is loaded every time
+    const auto onDisk = isSuperior (*m) ? Array<presets::Preset>() : presets::listFor (m->plugin ? m->plugin->name : String());
+
+    if (full && ! isSuperior (*m))
+    {
+        Array<var> names;
+
+        for (const auto& preset : onDisk)
+        {
+            auto o = object();
+            set (o, "name", preset.name);
+            set (o, "group", preset.group);
+            names.add (o);
+        }
+
+        set (root, "presets", names);
+    }
+
+    if (! isSuperior (*m))
+    {
+        set (root, "presetCount", onDisk.size());
+        const auto loaded = presets::statusOf (*processor, onDisk);
+        set (root, "preset", loaded.index);
+        set (root, "presetEdited", loaded.edited);
+    }
+
+    Array<var> values, texts;
+
+    for (const auto& item : shown)
+    {
+        const auto value = item.parameter->getValue();
+        values.add (roundToInt (value * 10000.0f) / 10000.0);
+        texts.add (item.parameter->getText (value, 24));
+    }
+
+    set (root, "windowOpen", m->window != nullptr);
+    set (root, "count", shown.size());
+    set (root, "v", values);
+    set (root, "t", texts);
+    set (root, "program", processor->getNumPrograms() > 1 ? processor->getCurrentProgram() : -1);
+    return JSON::toString (root, true);
+}
+
+//==============================================================================
+void Remote::apply (Engine& engine, const var& command)
+{
+    const auto action = command["a"].toString();
+    auto* owner = engine.find ((int) command["owner"]);
+    auto* thing = engine.find ((int) command["id"]);
+    const auto db = jlimit (quietestDb, loudestDb, (float) (double) command["db"]);
+    const auto on = (bool) command["on"];
+
+    // A phone only ever changes things that belong to a band member, never the extras directly as owners.
+    if (owner != nullptr && owner->ownerId != 0)
+        owner = nullptr;
+
+    if (action == "live" && owner != nullptr)
+    {
+        const auto id = (int) command["id"];
+
+        if (id < 0 || (thing != nullptr && (thing == owner || thing->ownerId == owner->id) && thing->type != InstrumentType::vocals))
+            engine.setActive (*owner, id < 0 ? -1 : id);
+    }
+    else if (action == "rename" && thing != nullptr)
+    {
+        engine.setInstrumentName (*thing, command["name"].toString());   // the player's own name for an instrument
+    }
+    else if (action == "volume" && thing != nullptr)
+    {
+        engine.setGainDb (*thing, db);
+        engine.sendChangeMessage();
+    }
+    else if (action == "mute" && thing != nullptr)
+    {
+        engine.setMuted (*thing, on);
+    }
+    else if (action == "input" && thing != nullptr)
+    {
+        engine.setInput (*thing, jlimit (-1, jmax (0, engine.inputChannelNames().size() - 1), (int) command["ch"]));
+        engine.sendChangeMessage();
+    }
+    else if (action == "plugin" && thing != nullptr)
+    {
+        const auto name = command["name"].toString();
+
+        if (name.isEmpty())
+        {
+            engine.clearPlugin (*thing);
+        }
+        else
+        {
+            for (const auto& choice : engine.pluginChoices (thing->type))
+                if (choice.name == name)
+                {
+                    if (! (thing->plugin && thing->plugin->name == name))
+                        engine.assignPlugin (*thing, choice);
+
+                    break;
+                }
+        }
+
+        engine.touch();
+    }
+    else if (action == "amp" && thing != nullptr)
+    {
+        const auto choice = (int) command["choice"];   // -1 hides the amp; 0-3 are the Tone King's colours
+        thing->amp = choice < 0 ? noAmp : 0;
+
+        if (choice >= 0 && thing->followsToneKing())
+            thing->toneKingColour = jlimit (0, 3, choice);
+
+        engine.touch();
+    }
+    else if (action == "window" && thing != nullptr && thing->processor() != nullptr)
+    {
+        engine.openEditor (*thing);   // shows the plugin's own window on the computer
+    }
+    else if (action == "addMember" || action == "attach")
+    {
+        // a new member for the band, or another instrument (or a microphone) for someone already in it
+        const auto kind = command["type"].toString();
+        const auto acoustic = (bool) command["acoustic"];
+        auto known = false;
+        auto type = InstrumentType::guitar;
+
+        for (const auto candidate : allInstrumentTypes())
+            if (instrumentLabel (candidate).equalsIgnoreCase (kind))
+            {
+                type = candidate;
+                known = true;
+            }
+
+        if (known && action == "addMember")
+            engine.addMember (type, acoustic);
+        else if (known && owner != nullptr
+                 && (type != InstrumentType::vocals || (owner->type != InstrumentType::vocals && engine.micOf (owner->id) == nullptr)))
+            engine.attach (*owner, type, acoustic);
+    }
+    else if (action == "addSaved")
+    {
+        engine.addSavedMember (command["uid"].toString());
+    }
+    else if (action == "renameMember" && owner != nullptr)
+    {
+        if (const auto name = command["name"].toString().trim().substring (0, 40); name.isNotEmpty())
+        {
+            owner->name = name;
+            engine.touch();
+        }
+    }
+    else if (action == "saveMember" && owner != nullptr)
+    {
+        engine.saveMember (owner->id);
+    }
+    else if (action == "removeMember" && owner != nullptr)
+    {
+        if ((bool) command["save"])
+            engine.saveMember (owner->id);
+
+        engine.removeMember (owner->id);
+    }
+    else if (action == "detach" && thing != nullptr && thing->ownerId != 0)
+    {
+        engine.removeMember (thing->id);   // one of someone's extra instruments, or their microphone
+    }
+    else if (action == "drumWriteFile" && thing != nullptr && thing->processor() != nullptr
+             && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: replaces Superior Drummer's whole settings text with a file's contents
+        const File file (command["file"].toString());
+
+        if (file.existsAsFile())
+            superior::write (*thing->processor(), file.loadFileAsString());
+    }
+    else if (action == "dial")
+    {
+        engine.dialer().start (command["song"].toString());   // "dial in a song": see SongTone.h
+    }
+    else if (action == "dialUndo")
+    {
+        engine.dialer().undo();
+    }
+    else if (action == "dialCancel")
+    {
+        engine.dialer().cancel();
+    }
+    else if (action == "dialApply" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: applies a recipe written by hand, without asking the adviser
+        engine.dialer().apply (command["recipe"]);
+    }
+    else if (action == "windowClose" && thing != nullptr)
+    {
+        if (thing->window != nullptr)
+        {
+            thing->window.reset();
+            engine.sendChangeMessage();
+        }
+    }
+    else if (action == "analyse" && thing != nullptr && thing->processor() != nullptr)
+    {
+        // Mantra's Sculpt has to listen to the voice before it can work, and offers that only as a button in
+        // its own window. So: open the window, and if the blue "Start analysis" button is showing where it
+        // normally sits, press it (checking it went, and pressing once more if not).
+        engine.openEditor (*thing);
+        static constexpr float startX = 0.4967f, startY = 0.579f;   // where the button sits, as a fraction of the window
+
+        struct Press
+        {
+            static bool buttonShowing (Member& m)
+            {
+                auto* peer = m.window != nullptr ? m.window->getPeer() : nullptr;
+
+                if (peer == nullptr)
+                    return false;
+
+                const auto image = captureNativeView (peer->getNativeHandle());
+
+                if (! image.isValid())
+                    return false;
+
+                const auto c = image.getPixelAt (roundToInt (startX * (float) image.getWidth()) - image.getWidth() / 24,
+                                                 roundToInt (startY * (float) image.getHeight()));
+                return c.getBlue() > 170 && c.getRed() < 110 && c.getGreen() < 150;   // the button's blue, left of its lettering
+            }
+
+            static void attempt (WeakReference<Engine> weak, int id, int triesLeft)
+            {
+                auto* target = weak.get();
+                auto* m = target != nullptr ? target->find (id) : nullptr;
+
+                if (m == nullptr || m->window == nullptr || ! buttonShowing (*m))
+                    return;
+
+                target->clickEditor (*m, startX, startY);
+
+                if (triesLeft > 0)
+                    Timer::callAfterDelay (900, [weak, id, triesLeft] { attempt (weak, id, triesLeft - 1); });
+            }
+        };
+
+        Timer::callAfterDelay (1500, [weak = WeakReference<Engine> (&engine), id = thing->id] { Press::attempt (weak, id, 2); });
+    }
+    else if (action == "click" && thing != nullptr && thing->window != nullptr)
+    {
+        // presses a point in the plugin's own window, for the things a plugin offers only as a button there
+        engine.clickEditor (*thing, jlimit (0.0f, 1.0f, (float) (double) command["x"]), jlimit (0.0f, 1.0f, (float) (double) command["y"]));
+    }
+    else if (action == "param" && thing != nullptr && thing->processor() != nullptr)
+    {
+        const auto& all = thing->processor()->getParameters();
+        const auto index = (int) command["i"];
+
+        if (isPositiveAndBelow (index, all.size()) && all[index]->isAutomatable())
+        {
+            all[index]->setValueNotifyingHost (jlimit (0.0f, 1.0f, (float) (double) command["v"]));
+            engine.touch();   // plugin settings are part of the saved band
+        }
+    }
+    else if ((action == "kitLevel" || action == "kitDrum" || (action == "preset" && thing != nullptr && isSuperior (*thing)))
+             && thing != nullptr && thing->processor() != nullptr && isSuperior (*thing))
+    {
+        // Superior Drummer: each of these edits its settings text and hands it back (about a second's work)
+        const auto text = superior::read (*thing->processor());
+        String changed;
+
+        if (action == "kitLevel")
+            changed = superior::withLevel (text, (int) command["box"], db);
+        else if (action == "kitDrum")
+            changed = superior::withDrum (text, (int) command["box"], command["drum"].toString());
+        else if (isPositiveAndBelow ((int) command["n"], superior::kitPresets().size()))
+        {
+            if (superior::loadPreset (*thing->processor(), superior::kitPresets().getReference ((int) command["n"])))
+                engine.touch();
+        }
+
+        if (changed.isNotEmpty() && changed != text && superior::write (*thing->processor(), changed))
+            engine.touch();
+    }
+    else if (action == "preset" && thing != nullptr && thing->processor() != nullptr && thing->plugin)
+    {
+        const auto onDisk = presets::listFor (thing->plugin->name);
+        const auto index = (int) command["n"];
+
+        if (isPositiveAndBelow (index, onDisk.size()) && presets::load (*thing->processor(), onDisk.getReference (index)))
+            engine.touch();
+    }
+    else if (action == "program" && thing != nullptr && thing->processor() != nullptr)
+    {
+        if (isPositiveAndBelow ((int) command["n"], thing->processor()->getNumPrograms()))
+        {
+            thing->processor()->setCurrentProgram ((int) command["n"]);
+            engine.touch();
+        }
+    }
+    else if (action == "send" && owner != nullptr && thing != nullptr)
+    {
+        engine.setSendDb (*owner, thing->id, db);
+        engine.sendChangeMessage();
+    }
+    else if (action == "mixLevel" && owner != nullptr)
+    {
+        engine.setMixLevelDb (*owner, db);
+        engine.sendChangeMessage();
+    }
+    else if (action == "mixClick" && owner != nullptr)
+    {
+        engine.setMixClick (*owner, on);
+    }
+    else if (action == "mixOutput" && owner != nullptr)
+    {
+        const auto code = (int) command["code"];
+
+        if (code < 0 || engine.outputChoices().contains (code))
+            engine.setMixOutput (*owner, code < 0 ? -1 : code);
+    }
+}

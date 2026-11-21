@@ -1,0 +1,2267 @@
+#include "Engine.h"
+#include "SongTone.h"
+
+String instrumentLabel (InstrumentType t)
+{
+    switch (t)
+    {
+        case InstrumentType::drums:   return "Drums";
+        case InstrumentType::guitar:  return "Guitar";
+        case InstrumentType::bass:    return "Bass";
+        case InstrumentType::keys:    return "Keys";
+        case InstrumentType::vocals:  return "Vocals";
+    }
+    return {};
+}
+
+String defaultMemberName (InstrumentType t)
+{
+    switch (t)
+    {
+        case InstrumentType::drums:   return "Drummer";
+        case InstrumentType::guitar:  return "Guitarist";
+        case InstrumentType::bass:    return "Bassist";
+        case InstrumentType::keys:    return "Keys";
+        case InstrumentType::vocals:  return "Vocalist";
+    }
+    return {};
+}
+
+//==============================================================================
+bool RecorderTap::start (const File& file, double sampleRate, TimeSliceThread& writerThread)
+{
+    stop();
+    file.deleteFile();
+
+    if (std::unique_ptr<OutputStream> stream { file.createOutputStream() })
+    {
+        WavAudioFormat wav;
+
+        if (auto fileWriter = wav.createWriterFor (stream, AudioFormatWriterOptions{}.withSampleRate (sampleRate)
+                                                                                    .withNumChannels (2)
+                                                                                    .withBitsPerSample (24)))
+        {
+            auto threaded = std::make_unique<AudioFormatWriter::ThreadedWriter> (fileWriter.release(), writerThread, 1 << 16);
+            const SpinLock::ScopedLockType guard (lock);
+            writer = std::move (threaded);
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void RecorderTap::stop()
+{
+    std::unique_ptr<AudioFormatWriter::ThreadedWriter> finished;
+
+    {
+        const SpinLock::ScopedLockType guard (lock);
+        finished = std::move (writer);
+    }
+
+    finished.reset();   // writes out whatever is still buffered and closes the file
+}
+
+void RecorderTap::write (const AudioBuffer<float>& buffer)
+{
+    const SpinLock::ScopedTryLockType guard (lock);
+
+    if (guard.isLocked() && writer != nullptr && buffer.getNumChannels() >= 2)
+        writer->write (buffer.getArrayOfReadPointers(), buffer.getNumSamples());
+}
+
+//==============================================================================
+String MidiLog::describe (const MidiMessage& m)
+{
+    const auto channel = "ch " + String (m.getChannel()) + "  ";
+    const auto note = [&m] { return String (m.getNoteNumber()) + " (" + MidiMessage::getMidiNoteName (m.getNoteNumber(), true, true, 3) + ")"; };
+
+    if (m.isNoteOn())            return channel + "Note on   " + note() + "  velocity " + String ((int) m.getVelocity());
+    if (m.isNoteOff())           return channel + "Note off  " + note();
+    if (m.isAftertouch())        return channel + "Poly aftertouch  " + note() + "  value " + String (m.getAfterTouchValue()) + "   <- cymbal choke";
+    if (m.isChannelPressure())   return channel + "Channel pressure  value " + String (m.getChannelPressureValue());
+    if (m.isController())        return channel + "Controller " + String (m.getControllerNumber()) + "  value " + String (m.getControllerValue());
+    if (m.isProgramChange())     return channel + "Program change " + String (m.getProgramChangeNumber());
+    if (m.isPitchWheel())        return channel + "Pitch bend " + String (m.getPitchWheelValue());
+    if (m.isSysEx())             return "System exclusive, " + String (m.getSysExDataSize()) + " bytes";
+
+    return "Other: " + String::toHexString (m.getRawData(), m.getRawDataSize());
+}
+
+void MidiLog::handleIncomingMidiMessage (MidiInput* source, const MidiMessage& m)
+{
+    if (m.isActiveSense() || m.isMidiClock())   // constant housekeeping messages would drown everything else
+        return;
+
+    const auto line = Time::getCurrentTime().formatted ("%H:%M:%S") + "." + String (Time::getCurrentTime().getMilliseconds()).paddedLeft ('0', 3)
+                    + "   " + (source != nullptr ? source->getName() : String ("?")).substring (0, 22).paddedRight (' ', 22) + "  " + describe (m);
+
+    const ScopedLock guard (lock);
+    lines.add (line);
+
+    if (lines.size() > 400)
+        lines.removeRange (0, lines.size() - 400);
+
+    ++count;
+}
+
+StringArray MidiLog::recent() const
+{
+    const ScopedLock guard (lock);
+    return lines;
+}
+
+void MidiLog::clear()
+{
+    const ScopedLock guard (lock);
+    lines.clear();
+}
+
+//==============================================================================
+GainProcessor::GainProcessor()
+    : AudioProcessor (BusesProperties().withInput ("In", AudioChannelSet::stereo())
+                                       .withOutput ("Out", AudioChannelSet::stereo())
+                                       .withOutput ("Send", AudioChannelSet::stereo()))
+{
+}
+
+void GainProcessor::prepareToPlay (double sampleRate, int)
+{
+    smoothed.reset (sampleRate, 0.03);
+    smoothed.setCurrentAndTargetValue (muted.load() ? 0.0f : gain.load());
+    gate.reset (sampleRate, 0.03);
+    gate.setCurrentAndTargetValue (muted.load() ? 0.0f : 1.0f);
+}
+
+void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
+{
+    const auto n = buffer.getNumSamples();
+    const auto isMuted = muted.load();
+
+    // the monitor-mix feed: a copy taken before the volume, silenced only by mute
+    gate.setTargetValue (isMuted ? 0.0f : 1.0f);
+    const auto gateStart = gate.getCurrentValue();
+    const auto gateEnd = gate.skip (n);
+
+    if (buffer.getNumChannels() >= 4)
+        for (int ch = 0; ch < 2; ++ch)
+            buffer.copyFromWithRamp (ch + 2, 0, buffer.getReadPointer (ch), n, gateStart, gateEnd);
+
+    smoothed.setTargetValue (isMuted ? 0.0f : gain.load());
+    const auto start = smoothed.getCurrentValue();
+    const auto end = smoothed.skip (n);
+
+    auto pk = 0.0f;
+
+    for (int ch = 0; ch < jmin (2, buffer.getNumChannels()); ++ch)
+    {
+        buffer.applyGainRamp (ch, 0, n, start, end);
+        pk = jmax (pk, buffer.getMagnitude (ch, 0, n));
+    }
+
+    if (pk > peak.load())
+        peak.store (pk);
+
+    tap.write (buffer);
+}
+
+//==============================================================================
+Optional<AudioPlayHead::PositionInfo> Transport::getPosition() const
+{
+    const auto position = beats.load();
+    const auto perBar = (double) beatsPerBar.load();
+    const auto count = samples.load();
+
+    PositionInfo info;
+    info.setBpm (bpm.load());
+    info.setTimeSignature (TimeSignature { beatsPerBar.load(), 4 });
+    info.setTimeInSamples (count);
+    info.setTimeInSeconds ((double) count / sampleRate.load());
+    info.setPpqPosition (position);
+    info.setPpqPositionOfLastBarStart (std::floor (position / perBar) * perBar);
+    info.setIsPlaying (playing.load());
+    info.setIsRecording (false);
+    info.setIsLooping (false);
+    return info;
+}
+
+//==============================================================================
+MasterProcessor::MasterProcessor (Transport& t)
+    : AudioProcessor (BusesProperties().withInput ("Main", AudioChannelSet::stereo())
+                                       .withInput ("Sends", AudioChannelSet::discreteChannels (maxSlots * 2))
+                                       .withOutput ("Main", AudioChannelSet::stereo())
+                                       .withOutput ("Mixes", AudioChannelSet::discreteChannels (maxMixes * 2))),
+      transport (t)
+{
+    mixEnvelope.fill (1.0f);
+}
+
+void MasterProcessor::setMix (int mix, bool active, float gain, bool click, bool mono)
+{
+    mixMono[(size_t) mix].store (mono);
+    mixActive[(size_t) mix].store (active);
+    mixGains[(size_t) mix].store (gain);
+    mixClick[(size_t) mix].store (click);
+}
+
+void MasterProcessor::prepareToPlay (double sampleRate, int blockSize)
+{
+    sends.setSize (maxSlots * 2, jmax (16, blockSize));
+    clickSignal.assign ((size_t) jmax (16, blockSize), 0.0f);
+    mixEnvelope.fill (1.0f);
+    smoothed.reset (sampleRate, 0.03);
+    smoothed.setCurrentAndTargetValue (gain.load());
+    release = 1.0f - std::exp (-1.0f / (float) (sampleRate * 0.12));   // the limiter lets go over about 120 ms
+    envelope = 1.0f;
+    clickDecay = std::exp (-1.0f / (float) (sampleRate * 0.012));       // each click dies away in a few hundredths of a second
+    clickLevel = 0.0f;
+    transport.sampleRate.store (sampleRate);
+}
+
+void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
+{
+    const auto n = buffer.getNumSamples();
+    auto* left = buffer.getNumChannels() > 0 ? buffer.getWritePointer (0) : nullptr;
+    auto* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+    smoothed.setTargetValue (gain.load());
+
+    if (left == nullptr)
+        return;
+
+    // Keep a private copy of every slot's signal: the monitor mixes are written over the same channels later.
+    const auto hasSends = buffer.getNumChannels() >= firstSendChannel + maxSlots * 2;
+
+    if (n > sends.getNumSamples())   // an unusually large block: make room (rare)
+    {
+        sends.setSize (maxSlots * 2, n);
+        clickSignal.assign ((size_t) n, 0.0f);
+    }
+
+    if (hasSends)
+        for (int ch = 0; ch < maxSlots * 2; ++ch)
+            sends.copyFrom (ch, 0, buffer, firstSendChannel + ch, 0, n);
+
+    // Transport: where this block starts, and how far each sample moves it on.
+    const auto playing = transport.playing.load();
+    const auto sampleRate = transport.sampleRate.load();
+    const auto beatsPerSample = (double) transport.bpm.load() / 60.0 / sampleRate;
+    const auto beatsPerBar = jmax (1, transport.beatsPerBar.load());
+    const auto clickOn = transport.clickOn.load();
+
+    if (transport.restart.exchange (false))
+    {
+        transport.beats.store (0.0);
+        transport.samples.store (0);
+        lastBeat = -1;
+    }
+
+    auto position = transport.beats.load();
+    auto loudest = 0.0f, hardest = 1.0f;
+
+    for (int i = 0; i < n; ++i)
+    {
+        const auto g = smoothed.getNextValue();
+        auto l = left[i] * g, r = right != nullptr ? right[i] * g : 0.0f;
+
+        if (playing)
+        {
+            if (const auto beat = (int64) std::floor (position); beat != lastBeat)   // a new beat starts on this sample
+            {
+                lastBeat = beat;
+                const auto first = beat % beatsPerBar == 0;
+                transport.beatInBar.store ((int) (beat % beatsPerBar));
+                clickLevel = clickOn ? (first ? 0.4f : 0.28f) : 0.0f;
+                clickPhase = 0.0f;
+                clickStep = MathConstants<float>::twoPi * (first ? 1760.0f : 1175.0f) / (float) sampleRate;
+            }
+
+            position += beatsPerSample;
+        }
+
+        auto click = 0.0f;
+
+        if (clickLevel > 0.0005f)   // the click is added after the master volume, so it stays audible when the band is turned down
+        {
+            click = clickLevel * std::sin (clickPhase);
+            clickPhase += clickStep;
+            clickLevel *= clickDecay;
+            l += click;
+            r += click;
+        }
+
+        clickSignal[(size_t) i] = click;
+
+        if (! (std::isfinite (l) && std::isfinite (r)))   // a misbehaving plugin must never reach the speakers
+            l = r = 0.0f;
+
+        // Clamp down instantly on anything over the ceiling, then recover gradually.
+        const auto level = jmax (std::abs (l), std::abs (r));
+        const auto needed = level > ceiling ? ceiling / level : 1.0f;
+        envelope = needed < envelope ? needed : envelope + (1.0f - envelope) * release;
+
+        left[i] = l * envelope;
+
+        if (right != nullptr)
+            right[i] = r * envelope;
+
+        loudest = jmax (loudest, level * envelope);
+        hardest = jmin (hardest, envelope);
+    }
+
+    if (playing)
+    {
+        transport.beats.store (position);
+        transport.samples.fetch_add (n);
+    }
+    else
+    {
+        transport.beatInBar.store (-1);
+    }
+
+    if (loudest > peak.load())
+        peak.store (loudest);
+
+    if (hardest < reduction.load())
+        reduction.store (hardest);
+
+    tap.write (buffer);   // recordings keep the main mix in stereo, whatever it is played from
+
+    if (mainMono.load() && right != nullptr)
+        for (int i = 0; i < n; ++i)
+            left[i] = right[i] = 0.5f * (left[i] + right[i]);
+
+    // Personal monitor mixes: each one is its own balance of the slots, plus the click, through its own limiter.
+    for (int mix = 0; mix < maxMixes; ++mix)
+    {
+        const auto outChannel = firstMixChannel + mix * 2;
+
+        if (buffer.getNumChannels() < outChannel + 2)
+            break;
+
+        buffer.clear (outChannel, 0, n);
+        buffer.clear (outChannel + 1, 0, n);
+        auto* nowGains = &sendNow[(size_t) (mix * maxSlots)];
+        const auto k = (size_t) mix;
+
+        if (! (hasSends && mixActive[k].load()))
+        {
+            for (int slot = 0; slot < maxSlots; ++slot)
+                nowGains[slot] = 0.0f;
+
+            mixGainNow[k] = mixGains[k].load();
+            continue;
+        }
+
+        for (int slot = 0; slot < maxSlots; ++slot)
+        {
+            const auto target = sendTargets[(size_t) (mix * maxSlots + slot)].load();
+
+            if (target > 0.0f || nowGains[slot] > 0.0f)   // fade to the new level across the block, so fader moves don't click
+            {
+                buffer.addFromWithRamp (outChannel, 0, sends.getReadPointer (slot * 2), n, nowGains[slot], target);
+                buffer.addFromWithRamp (outChannel + 1, 0, sends.getReadPointer (slot * 2 + 1), n, nowGains[slot], target);
+                nowGains[slot] = target;
+            }
+        }
+
+        auto* outL = buffer.getWritePointer (outChannel);
+        auto* outR = buffer.getWritePointer (outChannel + 1);
+        const auto gainTarget = mixGains[k].load();
+        const auto gainStep = (gainTarget - mixGainNow[k]) / (float) n;
+        const auto withClick = mixClick[k].load();
+        const auto mono = mixMono[k].load();
+        auto g = mixGainNow[k], env = mixEnvelope[k], mixLoudest = 0.0f;
+
+        for (int i = 0; i < n; ++i)
+        {
+            g += gainStep;
+            auto l = outL[i] * g, r = outR[i] * g;
+
+            if (mono)   // going to a single output: both sides of every instrument, at equal strength
+                l = r = 0.5f * (l + r);
+
+            if (withClick)
+            {
+                l += clickSignal[(size_t) i];
+                r += clickSignal[(size_t) i];
+            }
+
+            if (! (std::isfinite (l) && std::isfinite (r)))
+                l = r = 0.0f;
+
+            const auto level = jmax (std::abs (l), std::abs (r));
+            const auto needed = level > ceiling ? ceiling / level : 1.0f;
+            env = needed < env ? needed : env + (1.0f - env) * release;
+            outL[i] = l * env;
+            outR[i] = r * env;
+            mixLoudest = jmax (mixLoudest, level * env);
+        }
+
+        mixGainNow[k] = gainTarget;
+        mixEnvelope[k] = env;
+
+        if (mixLoudest > mixPeaks[k].load())
+            mixPeaks[k].store (mixLoudest);
+    }
+}
+
+//==============================================================================
+namespace
+{
+struct PluginWindow final : public DocumentWindow
+{
+    PluginWindow (const String& title, AudioProcessor& p, std::function<void()> onCloseIn)
+        : DocumentWindow (title, Colour (0xff15171c), DocumentWindow::closeButton | DocumentWindow::minimiseButton),
+          onClose (std::move (onCloseIn))
+    {
+        setUsingNativeTitleBar (true);
+
+        AudioProcessorEditor* editor = p.hasEditor() ? p.createEditorIfNeeded() : nullptr;
+
+        if (editor == nullptr)
+            editor = new GenericAudioProcessorEditor (p);
+
+        setContentOwned (editor, true);
+        setResizable (editor->isResizable(), false);
+        centreWithSize (getWidth(), getHeight());
+        setVisible (true);
+    }
+
+    ~PluginWindow() override   { clearContentComponent(); }
+
+    void closeButtonPressed() override
+    {
+        auto f = onClose;   // the callback deletes this window
+        f();
+    }
+
+    std::function<void()> onClose;
+};
+
+Point<float> pickSpot (InstrumentType type, const OwnedArray<Member>& members)
+{
+    using P = Point<float>;
+    Array<P> spots;
+
+    switch (type)
+    {
+        case InstrumentType::drums:   spots = { P (0.50f, 0.60f), P (0.30f, 0.60f), P (0.70f, 0.60f) }; break;
+        case InstrumentType::guitar:  spots = { P (0.18f, 0.74f), P (0.66f, 0.84f), P (0.34f, 0.84f) }; break;
+        case InstrumentType::bass:    spots = { P (0.82f, 0.74f), P (0.18f, 0.74f) }; break;
+        case InstrumentType::keys:    spots = { P (0.30f, 0.60f), P (0.72f, 0.60f) }; break;
+        case InstrumentType::vocals:  spots = { P (0.56f, 0.84f), P (0.44f, 0.84f), P (0.50f, 0.86f) }; break;
+    }
+
+    for (auto s : spots)
+    {
+        auto taken = false;
+
+        for (auto* m : members)
+            taken = taken || m->pos.getDistanceFrom (s) < 0.09f;
+
+        if (! taken)
+            return s;
+    }
+
+    auto& r = Random::getSystemRandom();
+    return { 0.15f + 0.7f * r.nextFloat(), 0.6f + 0.3f * r.nextFloat() };
+}
+}
+
+//==============================================================================
+Engine::Engine()
+{
+    const auto overrideDir = SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {});
+    dataDir = overrideDir.isNotEmpty() ? File (overrideDir)
+                                       : File::getSpecialLocation (File::userApplicationDataDirectory)
+                                             .getChildFile ("Application Support").getChildFile ("LiveRoom");
+
+    // The app used to be called Band Room: carry its saved band and settings over the first time.
+    if (overrideDir.isEmpty() && ! dataDir.exists())
+        if (const auto old = dataDir.getSiblingFile ("Band" "Room"); old.isDirectory())
+            old.moveFileTo (dataDir);
+
+    dataDir.createDirectory();
+
+    auto format = std::make_unique<VST3PluginFormat>();
+    vst3 = format.get();
+    formatManager.addFormat (std::move (format));
+
+    using IO = AudioProcessorGraph::AudioGraphIOProcessor;
+    audioIn  = graph.addNode (std::make_unique<IO> (IO::audioInputNode));
+    audioOut = graph.addNode (std::make_unique<IO> (IO::audioOutputNode));
+    midiIn   = graph.addNode (std::make_unique<IO> (IO::midiInputNode));
+    master   = graph.addNode (std::make_unique<MasterProcessor> (transport));
+    graph.setPlayHead (&transport);
+
+    auto savedDevice = parseXML (dataDir.getChildFile ("audio.xml"));
+    deviceManager.initialise (256, 256, savedDevice.get(), true);
+
+    if (savedDevice == nullptr)
+    {
+        // First run: ask for a small buffer so playing through amp sims feels immediate.
+        auto setup = deviceManager.getAudioDeviceSetup();
+        setup.bufferSize = 128;
+        deviceManager.setAudioDeviceSetup (setup, true);
+    }
+
+    updateMixer();   // wires the main mix to its outputs
+    player.setProcessor (&graph);
+    deviceManager.addAudioCallback (&player);
+    deviceManager.addMidiInputDeviceCallback ({}, &player);
+    deviceManager.addMidiInputDeviceCallback ({}, &midiLog);
+    deviceManager.addChangeListener (this);
+
+    enableMidiInputs();
+    midiListConnection = MidiDeviceListConnection::make ([this] { enableMidiInputs(); });
+
+    if (auto xml = parseXML (dataDir.getChildFile ("plugins.xml")))
+        knownPlugins.recreateFromXml (*xml);
+
+    load();
+    songDialer = std::make_unique<songtone::Dialer> (*this);
+
+    if (knownPlugins.getNumTypes() == 0)
+        startScan();
+}
+
+Engine::~Engine()
+{
+    songDialer.reset();   // first, while the plugins it may be asked about are all still here
+    stopRecording();
+    stopTimer();
+    scanner.reset();
+    save();
+
+    for (auto* m : members)
+        m->window.reset();
+
+    deviceManager.removeChangeListener (this);
+    deviceManager.removeMidiInputDeviceCallback ({}, &midiLog);
+    deviceManager.removeMidiInputDeviceCallback ({}, &player);
+    deviceManager.removeAudioCallback (&player);
+    player.setProcessor (nullptr);
+    graph.clear();
+}
+
+void Engine::enableMidiInputs()
+{
+    // Every connected MIDI device (e-kit, keyboard...) feeds every instrument plugin.
+    for (auto& d : MidiInput::getAvailableDevices())
+        if (! deviceManager.isMidiInputDeviceEnabled (d.identifier))
+            deviceManager.setMidiInputDeviceEnabled (d.identifier, true);
+}
+
+//==============================================================================
+Member* Engine::find (int id) const
+{
+    for (auto* m : members)
+        if (m->id == id)
+            return m;
+
+    return nullptr;
+}
+
+int Engine::pickPicture (InstrumentType type, bool acoustic) const
+{
+    // The pictures a new instrument may get: any electric guitar, the one acoustic, any bass, either kit.
+    Array<int> candidates;
+
+    if (type == InstrumentType::guitar)
+    {
+        if (acoustic)
+            candidates.add (acousticModel);
+        else
+            for (int i = 0; i < guitarModels; ++i)
+                if (i != acousticModel)
+                    candidates.add (i);
+    }
+    else if (type == InstrumentType::bass)    candidates = { 0, 1, 2 };
+    else if (type == InstrumentType::drums)   candidates = { 0, 1 };
+    else                                      candidates = { 0 };
+
+    // Prefer one nobody in the band has yet, so two guitars can be told apart at a glance.
+    Array<int> unused = candidates;
+
+    for (auto* other : members)
+        if (other->type == type)
+            unused.removeAllInstancesOf (other->model);
+
+    const auto& from = unused.isEmpty() ? candidates : unused;
+    return from[Random::getSystemRandom().nextInt (from.size())];
+}
+
+static String usualName (const Member& m)
+{
+    switch (m.type)
+    {
+        case InstrumentType::guitar:  return m.isAcoustic() ? "Acoustic" : "Electric";
+        case InstrumentType::bass:    return "Bass";
+        case InstrumentType::drums:   return "Drums";
+        case InstrumentType::keys:    return "Keys";
+        case InstrumentType::vocals:  return m.ownerId != 0 ? "Mic" : "Vocals";
+    }
+
+    return {};
+}
+
+String Engine::instrumentName (const Member& m) const
+{
+    if (m.label.isNotEmpty())
+        return m.label;
+
+    // Count the same kind of thing among everything this person has, in order: the second is "Electric 2".
+    const auto usual = usualName (m);
+    const auto holderId = m.ownerId != 0 ? m.ownerId : m.id;
+    auto number = 0;
+
+    for (auto* other : members)
+        if ((other->id == holderId || other->ownerId == holderId) && usualName (*other) == usual)
+        {
+            ++number;
+
+            if (other == &m)
+                break;
+        }
+
+    return number > 1 ? usual + " " + String (number) : usual;
+}
+
+void Engine::setInstrumentName (Member& m, const String& text)
+{
+    const auto wanted = text.trim().substring (0, 40);
+    m.label.clear();
+    m.label = wanted == instrumentName (m) ? String() : wanted;   // typing the usual name back means "no name of its own"
+    touch();
+}
+
+Member& Engine::addMember (InstrumentType type, bool acoustic)
+{
+    auto* m = new Member();
+    m->id = nextId++;
+    m->type = type;
+    m->pos = pickSpot (type, members);
+
+    auto count = 1;
+
+    for (auto* other : members)
+        count += (other->type == type && other->ownerId == 0) ? 1 : 0;
+
+    m->name = defaultMemberName (type) + (count > 1 ? " " + String (count) : String());
+    m->uid = Uuid().toString();
+    m->model = pickPicture (type, acoustic);   // only a picture: one the band isn't using yet, where there is one
+    m->inputChannel = -1;   // nothing is heard straight through until an input is chosen (or a plugin assigned)
+    m->slot = freeSlot();
+    m->gainNode = graph.addNode (std::make_unique<GainProcessor>());
+    members.add (m);
+
+    rewire (*m);
+    touch();
+    return *m;
+}
+
+Array<Member*> Engine::attachmentsOf (int ownerId) const
+{
+    Array<Member*> result;
+
+    for (auto* m : members)
+        if (m->ownerId == ownerId && ownerId != 0)
+            result.add (m);
+
+    return result;
+}
+
+Member* Engine::micOf (int ownerId) const
+{
+    for (auto* m : attachmentsOf (ownerId))
+        if (m->type == InstrumentType::vocals)
+            return m;
+
+    return nullptr;
+}
+
+Array<Member*> Engine::instrumentsOf (const Member& owner) const
+{
+    Array<Member*> result;
+
+    if (owner.type != InstrumentType::vocals)
+        result.add (find (owner.id));
+
+    for (auto* m : attachmentsOf (owner.id))
+        if (m->type != InstrumentType::vocals)
+            result.add (m);
+
+    return result;
+}
+
+Member* Engine::activeInstrument (const Member& owner) const
+{
+    if (owner.activeId < 0)   // they have switched everything off
+        return nullptr;
+
+    const auto instruments = instrumentsOf (owner);
+
+    for (auto* m : instruments)
+        if (m->id == owner.activeId)
+            return m;
+
+    return instruments.isEmpty() ? nullptr : instruments.getFirst();
+}
+
+void Engine::setActive (Member& owner, int instrumentId)
+{
+    owner.activeId = instrumentId;
+    updateStandby();
+    touch();
+}
+
+void Engine::updateStandby()
+{
+    // Whatever a member isn't currently playing goes quiet (they can switch everything off); microphones never do.
+    for (auto* m : members)
+        m->standby = false;
+
+    for (auto* owner : members)
+    {
+        if (owner->ownerId != 0)
+            continue;
+
+        auto* active = activeInstrument (*owner);
+
+        if (active != nullptr)
+            owner->activeId = active->id;
+
+        for (auto* m : instrumentsOf (*owner))
+            m->standby = m != active;
+    }
+
+    for (auto* m : members)
+        applyMute (*m);
+}
+
+void Engine::applyMute (Member& m)
+{
+    static_cast<GainProcessor*> (m.gainNode->getProcessor())->setMuted (m.muted || m.standby);
+}
+
+Member& Engine::attach (Member& owner, InstrumentType type, bool acoustic)
+{
+    const auto ownerId = owner.id;
+    const auto ownerName = owner.name;
+    const auto ownerPos = owner.pos;
+    const auto alreadyAttached = attachmentsOf (ownerId).size();
+
+    auto& extra = addMember (type, acoustic);
+    extra.ownerId = ownerId;
+    extra.name = ownerName + (type == InstrumentType::vocals ? " mic" : " " + instrumentLabel (type).toLowerCase());
+    extra.amp = 0;                                  // every guitar and bass brings its own amp
+
+    // Stand it beside them, on the side nearer the middle of the stage.
+    const auto side = ownerPos.x < 0.5f ? 1.0f : -1.0f;
+    extra.pos = ownerPos + Point<float> (side * 0.065f * (float) (alreadyAttached + 1), 0.02f);
+
+    updateStandby();
+    touch();
+    return extra;
+}
+
+void Engine::updateBackline()
+{
+    // Each amp stands on the same side of the room as whoever plays through it, in the row of amps
+    // behind the band. It only moves when its owner crosses to the other side of the room.
+    for (auto* m : members)
+    {
+        if (! m->usesAmp())
+        {
+            m->ampX = -1.0f;        // an acoustic, or "No amp": its place in the row is free again
+            m->ampSide = 0;
+            continue;
+        }
+
+        auto* owner = m->ownerId != 0 ? find (m->ownerId) : m;
+        const auto x = owner != nullptr ? owner->pos.x : 0.5f;
+        const auto side = x < 0.49f ? -1 : x > 0.51f ? 1 : (m->type == InstrumentType::bass ? 1 : -1);
+
+        if (m->ampX < 0.0f || m->ampSide == 0)
+        {
+            m->ampSide = side;
+            placeAmp (*m);
+        }
+        else if (side != m->ampSide && std::abs (x - 0.5f) > 0.04f)   // clearly on the other side now
+        {
+            m->ampSide = side;
+            m->ampX = -1.0f;
+            placeAmp (*m);
+        }
+    }
+}
+
+void Engine::placeAmp (Member& m)
+{
+    // Spots work outwards from the drums on the amp's side of the room; if that side is full, the other.
+    const auto side = (float) (m.ampSide != 0 ? m.ampSide : -1);
+
+    auto isFree = [this, &m] (float x)
+    {
+        for (auto* other : members)
+            if (other != &m && other->ampX >= 0.0f && std::abs (other->ampX - x) < 0.07f)
+                return false;
+
+        return true;
+    };
+
+    for (auto direction : { side, -side })
+        for (auto step : { 0.21f, 0.31f, 0.41f })
+            if (const auto x = 0.5f + direction * step; isFree (x))
+            {
+                m.ampX = x;
+                return;
+            }
+
+    m.ampX = 0.5f + side * 0.46f;
+}
+
+void Engine::rememberLevels()
+{
+    for (auto* listener : members)
+        if (listener->ownerId == 0)
+            for (const auto& [channelId, db] : listener->sends)
+                if (auto* source = find (channelId))
+                    if (const auto key = metKey (*listener, *source); metLevels.find (key) == metLevels.end() || ! approximatelyEqual (metLevels[key], db))
+                    {
+                        metLevels[key] = db;
+                        metLevelsChanged = true;
+                    }
+}
+
+void Engine::recallLevels (const Array<Member*>& arrivals)
+{
+    // For every pairing that involves someone who has just come in: if those two have met, the level is the
+    // one last used between them; if not, whatever the arrival brought with them stands (or the usual level).
+    for (auto* listener : members)
+        if (listener->ownerId == 0)
+            for (auto* source : members)
+                if (arrivals.contains (listener) || arrivals.contains (source))
+                    if (const auto found = metLevels.find (metKey (*listener, *source)); found != metLevels.end())
+                        listener->sends[source->id] = found->second;
+}
+
+void Engine::removeMember (int id)
+{
+    rememberLevels();   // before anyone goes, note how everyone had everyone
+
+    for (int i = members.size(); --i >= 0;)
+        if (members[i]->ownerId == id && id != 0)
+            removeMember (members[i]->id);
+
+    if (auto* m = find (id))
+    {
+        clearPlugin (*m);
+        pictureFile (*m).deleteFile();
+        recordingTaps.removeAllInstancesOf (static_cast<GainProcessor*> (m->gainNode->getProcessor()));
+        static_cast<GainProcessor*> (m->gainNode->getProcessor())->tap.stop();
+        graph.removeNode (m->gainNode.get());
+        members.removeObject (m);
+        updateStandby();
+        touch();
+    }
+}
+
+//==============================================================================
+XmlElement& Engine::library() const
+{
+    if (savedLibrary == nullptr)
+    {
+        savedLibrary = parseXML (libraryFile());
+
+        if (savedLibrary == nullptr || ! savedLibrary->hasTagName ("SavedMembers"))
+            savedLibrary = std::make_unique<XmlElement> ("SavedMembers");
+    }
+
+    return *savedLibrary;
+}
+
+void Engine::saveLibrary() const
+{
+    library().writeTo (libraryFile());
+}
+
+Array<Engine::SavedMember> Engine::savedMembers() const
+{
+    Array<SavedMember> list;
+
+    for (auto* saved : library().getChildWithTagNameIterator ("SavedMember"))
+    {
+        const auto uid = saved->getStringAttribute ("uid");
+        auto inRoom = false;
+
+        for (auto* m : members)
+            inRoom = inRoom || (m->ownerId == 0 && m->uid == uid);
+
+        if (! inRoom)
+            list.add ({ uid, saved->getStringAttribute ("name"), saved->getStringAttribute ("summary") });
+    }
+
+    return list;
+}
+
+bool Engine::isSaved (const Member& m) const
+{
+    for (auto* saved : library().getChildWithTagNameIterator ("SavedMember"))
+        if (m.uid.isNotEmpty() && saved->getStringAttribute ("uid") == m.uid)
+            return true;
+
+    return false;
+}
+
+void Engine::saveMember (int id)
+{
+    if (auto* owner = find (id); owner != nullptr && owner->ownerId == 0)
+    {
+        // An earlier save of them is replaced with how they are now.
+        if (owner->uid.isEmpty())
+            owner->uid = Uuid().toString();
+
+        for (auto* old : library().getChildWithTagNameIterator ("SavedMember"))
+            if (old->getStringAttribute ("uid") == owner->uid)
+            {
+                library().removeChildElement (old, true);
+                break;
+            }
+
+        auto* saved = library().createNewChildElement ("SavedMember");
+        saved->setAttribute ("uid", owner->uid);
+        saved->setAttribute ("name", owner->name);
+
+        StringArray things;
+        writeMember (*owner, *saved->createNewChildElement ("Member"));
+        things.add (instrumentName (*owner));
+
+        for (auto* extra : attachmentsOf (id))
+        {
+            writeMember (*extra, *saved->createNewChildElement ("Member"));
+            things.add (instrumentName (*extra));
+        }
+
+        saved->setAttribute ("summary", things.joinIntoString (", "));
+        saveLibrary();
+
+        notice = "Saved " + owner->name + ". They can be added back from Add Member.";
+        noticeUntil = Time::getMillisecondCounterHiRes() + 5000.0;
+        sendChangeMessage();
+    }
+}
+
+Member* Engine::addSavedMember (const String& uid)
+{
+    XmlElement* saved = nullptr;
+
+    for (auto* candidate : library().getChildWithTagNameIterator ("SavedMember"))
+        if (candidate->getStringAttribute ("uid") == uid)
+            saved = candidate;
+
+    if (saved == nullptr)
+        return nullptr;
+
+    for (auto* m : members)   // already here
+        if (m->ownerId == 0 && m->uid == uid)
+            return m;
+
+    // They come back with new numbers (the old ones may have been reused since), so anything that refers
+    // to one of their own things by number is renumbered to match.
+    std::map<int, int> renumbered;
+
+    for (auto* e : saved->getChildWithTagNameIterator ("Member"))
+        renumbered[e->getIntAttribute ("id")] = nextId++;
+
+    auto newIdOf = [&] (int old) { const auto found = renumbered.find (old); return found != renumbered.end() ? found->second : 0; };
+
+    XmlElement asNow ("Band");   // saved with today's meanings for inputs and outputs
+    asNow.setAttribute ("directInputs", true);
+    asNow.setAttribute ("outputCodes", true);
+    Member* owner = nullptr;
+    Array<Member*> arrivals;
+
+    for (auto* e : saved->getChildWithTagNameIterator ("Member"))
+    {
+        XmlElement copy (*e);
+        const auto oldActive = e->getIntAttribute ("active", 0);
+        copy.setAttribute ("owner", newIdOf (e->getIntAttribute ("owner", 0)));
+        copy.setAttribute ("active", oldActive < 0 ? -1 : newIdOf (oldActive));
+
+        // Their balance of their own things follows the new numbers; their balance of anyone still in the room
+        // is kept as it was (numbers are never reused); for anyone who has gone, it is dropped.
+        for (int i = copy.getNumChildElements(); --i >= 0;)
+            if (auto* send = copy.getChildElement (i); send->hasTagName ("Send"))
+            {
+                const auto old = send->getIntAttribute ("to");
+
+                if (const auto to = newIdOf (old); to != 0)
+                    send->setAttribute ("to", to);
+                else if (find (old) == nullptr)
+                    copy.removeChildElement (send, true);
+            }
+
+        auto* m = new Member();
+        m->id = newIdOf (e->getIntAttribute ("id"));
+        m->type = (InstrumentType) jlimit (0, 4, e->getIntAttribute ("type"));
+        m->slot = freeSlot();
+        m->gainNode = graph.addNode (std::make_unique<GainProcessor>());
+        members.add (m);
+        readMember (*m, copy, asNow);
+        arrivals.add (m);
+
+        if (m->ownerId == 0)
+            owner = m;
+    }
+
+    recallLevels (arrivals);
+    updateStandby();
+    touch();
+    return owner;
+}
+
+void Engine::forgetSavedMember (const String& uid)
+{
+    for (auto* saved : library().getChildWithTagNameIterator ("SavedMember"))
+        if (saved->getStringAttribute ("uid") == uid)
+        {
+            library().removeChildElement (saved, true);
+            saveLibrary();
+            sendChangeMessage();
+            return;
+        }
+}
+
+/** Which plugins each kind of band member is offered, by (part of) the plugin's name.
+    An empty list means that instrument has no plugins yet.
+*/
+static StringArray pluginsFor (InstrumentType type)
+{
+    switch (type)
+    {
+        case InstrumentType::guitar:  return { "Nolly", "Tone King" };
+        case InstrumentType::bass:    return { "Darkglass" };
+        case InstrumentType::vocals:  return { "Mantra" };
+        case InstrumentType::drums:
+        case InstrumentType::keys:    return { "Superior Drummer" };   // the MIDI instruments
+    }
+
+    return {};
+}
+
+Array<PluginDescription> Engine::pluginChoices (InstrumentType type, int* madeFor) const
+{
+    const auto wanted = pluginsFor (type);
+    const auto playsMidi = type == InstrumentType::drums || type == InstrumentType::keys;
+    Array<PluginDescription> made, others;
+
+    for (const auto& d : knownPlugins.getTypes())
+    {
+        auto isMade = false;
+
+        for (auto& w : wanted)
+            isMade = isMade || d.name.containsIgnoreCase (w);
+
+        if (isMade)
+            made.add (d);
+        else if (anyPlugin && ! playsMidi && ! d.isInstrument)   // advanced: the other amps and effects, never a MIDI instrument
+            others.add (d);
+    }
+
+    const auto byName = [] (const auto& a, const auto& b) { return a.name.compareIgnoreCase (b.name) < 0; };
+    std::sort (made.begin(), made.end(), byName);
+    std::sort (others.begin(), others.end(), byName);
+
+    if (madeFor != nullptr)
+        *madeFor = made.size();
+
+    made.addArray (others);
+    return made;
+}
+
+void Engine::setAnyPlugin (bool allowed)
+{
+    anyPlugin = allowed;
+    touch();
+}
+
+/** The colour Tone King itself is currently set to (it keeps one colour, shared by every copy of the plugin,
+    in its own settings file), or -1 if that can't be read.
+*/
+static int toneKingPluginColour()
+{
+    const auto file = File::getSpecialLocation (File::userApplicationDataDirectory)
+                          .getChildFile ("Application Support/Neural DSP/Tone King Imperial MKII X/plugin.settings");
+    const auto name = file.loadFileAsString().fromFirstOccurrenceOf ("pluginSkin=\"", false, false).upToFirstOccurrenceOf ("\"", false, false);
+    return StringArray { "Turquoise", "Red", "Brown", "Cream" }.indexOf (name);
+}
+
+void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock state)
+{
+    clearPlugin (m);
+
+    if (m.inputChannel < 0 && ! desc.isInstrument)
+        m.inputChannel = 0;   // an amp or effect plugin needs something to work on: start with the first input
+
+    // A newly assigned Tone King starts in the colour the plugin is showing; after that each member's amp
+    // colour in the room is their own choice (the plugin can only show one colour for all its copies).
+    if (desc.name.containsIgnoreCase ("Tone King") && ! (m.plugin && m.plugin->name.containsIgnoreCase ("Tone King")) && state.isEmpty())
+        if (const auto colour = toneKingPluginColour(); colour >= 0)
+            m.toneKingColour = colour;
+
+    m.plugin = desc;
+    m.loading = true;
+    rewire (m);   // nothing is heard from this instrument until its plugin has loaded
+    m.pendingState = state;
+    const auto serial = ++m.loadSerial;
+    const auto id = m.id;
+
+    auto* device = deviceManager.getCurrentAudioDevice();
+    const auto sampleRate = device != nullptr ? device->getCurrentSampleRate() : 48000.0;
+    const auto blockSize  = device != nullptr ? device->getCurrentBufferSizeSamples() : 512;
+
+    formatManager.createPluginInstanceAsync (desc, sampleRate, blockSize,
+        [weak = WeakReference<Engine> (this), id, serial] (std::unique_ptr<AudioPluginInstance> instance, const String& error)
+        {
+            if (weak == nullptr)
+                return;
+
+            auto* member = weak->find (id);
+
+            if (member == nullptr || member->loadSerial != serial)
+                return;   // removed or re-assigned while loading
+
+            member->loading = false;
+
+            if (instance == nullptr)
+            {
+                member->loadError = error.isNotEmpty() ? error : "Couldn't load plugin";
+            }
+            else
+            {
+                if (! member->pendingState.isEmpty())
+                    instance->setStateInformation (member->pendingState.getData(), (int) member->pendingState.getSize());
+
+                member->pendingState.reset();
+                instance->setPlayHead (&weak->transport);   // so it can follow the band's tempo and play/stop
+                member->pluginNode = weak->graph.addNode (std::move (instance));
+                weak->rewire (*member);
+            }
+
+            weak->touch();
+        });
+
+    touch();
+}
+
+void Engine::clearPlugin (Member& m)
+{
+    m.window.reset();
+    ++m.loadSerial;
+    m.loading = false;
+    m.loadError.clear();
+    m.pendingState.reset();
+    m.plugin.reset();
+    m.nollySource = nullptr;   // its parameters are about to go away
+    m.nollyAmpParam = m.nollyCabParam = m.nollyLinkParam = nullptr;
+
+    if (m.pluginNode != nullptr)
+    {
+        graph.removeNode (m.pluginNode.get());
+        m.pluginNode = nullptr;
+    }
+
+    rewire (m);   // with no plugin, the input is heard straight through
+    touch();
+}
+
+void Engine::openEditor (Member& m)
+{
+    if (m.window != nullptr)
+    {
+        m.window->toFront (true);
+        return;
+    }
+
+    if (auto* p = m.processor())
+    {
+        const auto id = m.id;
+        m.window = std::make_unique<PluginWindow> (m.name + " - " + p->getName(), *p,
+                                                   [this, id]
+                                                   {
+                                                       if (auto* member = find (id))
+                                                           member->window.reset();
+
+                                                       sendChangeMessage();
+                                                   });
+
+        sendChangeMessage();
+    }
+}
+
+File Engine::pictureFile (const Member& m) const
+{
+    return dataDir.getChildFile ("picture_" + String (m.id) + ".png");
+}
+
+bool Engine::capturePicture (Member& m)
+{
+    if (m.window == nullptr)
+        return false;
+
+    auto* content = m.window->getContentComponent();
+    auto* peer = m.window->getPeer();
+
+    if (content == nullptr || peer == nullptr)
+        return false;
+
+    auto image = captureNativeView (peer->getNativeHandle());
+
+    if (! image.isValid())
+        return false;
+
+    // Trim the window chrome so only the plugin's own view is left.
+    const auto scale = (float) image.getWidth() / (float) jmax (1, m.window->getWidth());
+    const auto area = (m.window->getLocalArea (content, content->getLocalBounds()).toFloat() * scale)
+                          .toNearestInt().getIntersection (image.getBounds());
+
+    if (area.isEmpty())
+        return false;
+
+    auto picture = image.getClippedImage (area);
+
+    // Superior Drummer: keep just the kit view, without the menus, side panel and song track.
+    if (m.plugin && m.plugin->name.containsIgnoreCase ("Superior Drummer"))
+        picture = picture.getClippedImage (picture.getBounds().toFloat().getProportion (Rectangle<float> (0.0f, 0.092f, 0.82f, 0.70f)).toNearestInt());
+
+    // Plugins that draw straight to the GPU come back as a flat, empty image.
+    auto blank = true;
+    const auto reference = picture.getPixelAt (picture.getWidth() / 2, picture.getHeight() / 2);
+
+    for (int i = 1; i < 20 && blank; ++i)
+        for (int j = 1; j < 20 && blank; ++j)
+            blank = picture.getPixelAt (picture.getWidth() * i / 20, picture.getHeight() * j / 20) == reference;
+
+    if (blank)
+        return false;
+
+    m.picture = picture.createCopy();
+
+    FileOutputStream out (pictureFile (m));
+
+    if (out.openedOk())
+    {
+        out.setPosition (0);
+        out.truncate();
+        PNGImageFormat().writeImageToStream (m.picture, out);
+    }
+
+    touch();
+    return true;
+}
+
+void Engine::clickEditor (Member& m, float xFraction, float yFraction)
+{
+    if (m.window != nullptr)
+        if (auto* peer = m.window->getPeer())
+            clickNativeView (peer->getNativeHandle(), xFraction, yFraction);
+}
+
+void Engine::clearPicture (Member& m)
+{
+    m.picture = {};
+    pictureFile (m).deleteFile();
+    touch();
+}
+
+void Engine::setInput (Member& m, int channel)
+{
+    m.inputChannel = channel;
+    rewire (m);
+    touch();
+}
+
+void Engine::setGainDb (Member& m, float db)
+{
+    m.gainDb = db;
+    static_cast<GainProcessor*> (m.gainNode->getProcessor())->setGain (Decibels::decibelsToGain (db, -60.0f));
+    dirty = true;
+}
+
+void Engine::setMuted (Member& m, bool muted)
+{
+    m.muted = muted;
+    applyMute (m);
+    touch();
+}
+
+//==============================================================================
+void Engine::rewire (Member& m)
+{
+    using Graph = AudioProcessorGraph;
+    const auto gainId = m.gainNode->nodeID;
+
+    for (auto& c : graph.getConnections())
+        if (c.source.nodeID == gainId || c.destination.nodeID == gainId
+            || (m.pluginNode != nullptr && (c.source.nodeID == m.pluginNode->nodeID || c.destination.nodeID == m.pluginNode->nodeID)))
+            graph.removeConnection (c);
+
+    for (int ch = 0; ch < 2; ++ch)   // every member feeds the master stage, which feeds the speakers
+        graph.addConnection ({ { gainId, ch }, { master->nodeID, ch } });
+
+    if (m.slot >= 0)                 // ...and, before its volume, its own slot in the monitor mixer
+        for (int ch = 0; ch < 2; ++ch)
+            graph.addConnection ({ { gainId, ch + 2 }, { master->nodeID, MasterProcessor::firstSendChannel + m.slot * 2 + ch } });
+
+    auto* p = m.processor();
+
+    if (p == nullptr)
+    {
+        // No plugin assigned: the instrument goes straight in. Its input feeds its volume control directly,
+        // so it is heard clean. (A plugin that is still loading, or failed to load, stays silent instead.)
+        if (! m.plugin && m.inputChannel >= 0)
+            for (int ch = 0; ch < 2; ++ch)
+                graph.addConnection ({ { audioIn->nodeID, m.inputChannel }, { gainId, ch } });
+
+        return;
+    }
+
+    const auto pluginId = m.pluginNode->nodeID;
+    const auto numIns = p->getTotalNumInputChannels();
+    const auto numOuts = p->getTotalNumOutputChannels();
+
+    // Guitar/bass/mic style plugins get the member's (mono) device input on both sides.
+    if (! m.isInstrumentPlugin() && m.inputChannel >= 0)
+        for (int ch = 0; ch < jmin (2, numIns); ++ch)
+            graph.addConnection ({ { audioIn->nodeID, m.inputChannel }, { pluginId, ch } });
+
+    if (p->acceptsMidi())
+        graph.addConnection ({ { midiIn->nodeID, Graph::midiChannelIndex }, { pluginId, Graph::midiChannelIndex } });
+
+    if (numOuts == 1)
+    {
+        graph.addConnection ({ { pluginId, 0 }, { gainId, 0 } });
+        graph.addConnection ({ { pluginId, 0 }, { gainId, 1 } });
+    }
+    else if (numOuts >= 2)
+    {
+        graph.addConnection ({ { pluginId, 0 }, { gainId, 0 } });
+        graph.addConnection ({ { pluginId, 1 }, { gainId, 1 } });
+    }
+}
+
+void Engine::setMasterDb (float db)
+{
+    masterDb = db;
+    static_cast<MasterProcessor*> (master->getProcessor())->setGain (Decibels::decibelsToGain (db, -60.0f));
+    dirty = true;
+}
+
+File Engine::recordingsFolder() const
+{
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+        return dataDir.getChildFile ("Recordings");   // keep test runs out of the Music folder
+
+    return File::getSpecialLocation (File::userMusicDirectory).getChildFile ("Live Room");
+}
+
+double Engine::recordingSeconds() const
+{
+    return recording ? (Time::getMillisecondCounterHiRes() - recordingStarted) * 0.001 : 0.0;
+}
+
+void Engine::startRecording()
+{
+    auto* device = deviceManager.getCurrentAudioDevice();
+
+    if (recording || device == nullptr)
+        return;
+
+    // One folder per take, named by date and time (and by the scene, if one is selected).
+    auto name = Time::getCurrentTime().formatted ("%Y-%m-%d %H.%M.%S");
+
+    if (auto* scene = scenes[currentScene])
+        name << " - " << File::createLegalFileName (scene->name);
+
+    currentRecording = recordingsFolder().getChildFile (name);
+
+    if (! currentRecording.createDirectory())
+    {
+        notice = "Couldn't create " + currentRecording.getFullPathName();
+        noticeUntil = Time::getMillisecondCounterHiRes() + 8000.0;
+        sendChangeMessage();
+        return;
+    }
+
+    const auto sampleRate = device->getCurrentSampleRate();
+    recordThread.startThread();
+    static_cast<MasterProcessor*> (master->getProcessor())->tap.start (currentRecording.getChildFile ("Mix.wav"), sampleRate, recordThread);
+
+    if (recordStems)
+    {
+        for (auto* m : members)
+        {
+            if (m->processor() == nullptr)
+                continue;
+
+            auto* stage = static_cast<GainProcessor*> (m->gainNode->getProcessor());
+            const auto file = currentRecording.getChildFile (File::createLegalFileName (m->name) + ".wav").getNonexistentSibling();
+
+            if (stage->tap.start (file, sampleRate, recordThread))
+                recordingTaps.add (stage);
+        }
+    }
+
+    recording = true;
+    recordingStarted = Time::getMillisecondCounterHiRes();
+    sendChangeMessage();
+}
+
+void Engine::stopRecording()
+{
+    if (! recording)
+        return;
+
+    static_cast<MasterProcessor*> (master->getProcessor())->tap.stop();
+
+    for (auto* stage : recordingTaps)
+        stage->tap.stop();
+
+    recordingTaps.clear();
+    recording = false;
+    notice = "Recording saved in " + currentRecording.getParentDirectory().getFileName() + " / " + currentRecording.getFileName();
+    noticeUntil = Time::getMillisecondCounterHiRes() + 8000.0;
+    sendChangeMessage();
+}
+
+void Engine::setPlaying (bool shouldPlay)
+{
+    if (shouldPlay)
+        transport.restart.store (true);   // always start from the top of a bar
+
+    transport.playing.store (shouldPlay);
+    sendChangeMessage();
+}
+
+void Engine::setBpm (float bpm)
+{
+    transport.bpm.store (jlimit (30.0f, 300.0f, bpm));
+    touch();
+}
+
+void Engine::setBeatsPerBar (int beats)
+{
+    transport.beatsPerBar.store (jlimit (1, 12, beats));
+    touch();
+}
+
+void Engine::setClick (bool on)
+{
+    transport.clickOn.store (on);
+    touch();
+}
+
+void Engine::tapTempo()
+{
+    const auto now = Time::getMillisecondCounterHiRes() * 0.001;
+
+    if (! tapTimes.isEmpty() && now - tapTimes.getLast() > 2.0)   // a long pause starts a fresh count
+        tapTimes.clear();
+
+    tapTimes.add (now);
+
+    while (tapTimes.size() > 5)
+        tapTimes.remove (0);
+
+    if (tapTimes.size() >= 2)
+        setBpm ((float) roundToInt (60.0 * (tapTimes.size() - 1) / (tapTimes.getLast() - tapTimes.getFirst())));
+}
+
+void Engine::touch()
+{
+    updateBackline();
+    updateMixer();
+    dirty = true;
+    sendChangeMessage();
+}
+
+int Engine::freeSlot() const
+{
+    for (int slot = 0; slot < maxSlots; ++slot)
+    {
+        auto taken = false;
+
+        for (auto* m : members)
+            taken = taken || m->slot == slot;
+
+        if (! taken)
+            return slot;
+    }
+
+    return -1;   // the mixer is full: this one still plays in the main mix, but not in the monitor mixes
+}
+
+float Engine::sendDb (const Member& owner, int channelId) const
+{
+    const auto found = owner.sends.find (channelId);
+    return found != owner.sends.end() ? found->second : 0.0f;
+}
+
+void Engine::setSendDb (Member& owner, int channelId, float db)
+{
+    owner.sends[channelId] = db;
+
+    if (auto* source = find (channelId))   // remembered by who they are, for when they next share a room
+    {
+        metLevels[metKey (owner, *source)] = db;
+        metLevelsChanged = true;
+    }
+
+    updateMixer();
+    dirty = true;
+}
+
+void Engine::setMixLevelDb (Member& owner, float db)
+{
+    owner.mixLevelDb = db;
+    updateMixer();
+    dirty = true;
+}
+
+void Engine::setMainOutput (int outputCode)
+{
+    mainOutput = outputCode;
+    touch();
+}
+
+void Engine::setMixOutput (Member& owner, int outputCode)
+{
+    owner.mixOutput = outputCode;
+    touch();
+}
+
+void Engine::setMixClick (Member& owner, bool on)
+{
+    owner.mixClick = on;
+    touch();
+}
+
+String Engine::outputName (int code)
+{
+    if (code < 0)
+        return "Off";
+
+    const auto first = firstChannelOf (code) + 1;
+    return isStereoOutput (code) ? "Outputs " + String (first) + "-" + String (first + 1) + " (stereo)" : "Output " + String (first);
+}
+
+Array<int> Engine::outputChoices() const
+{
+    Array<int> codes;
+
+    if (auto* device = deviceManager.getCurrentAudioDevice())
+    {
+        const auto channels = device->getActiveOutputChannels().countNumberOfSetBits();
+
+        for (int ch = 0; ch < channels; ++ch)
+            codes.add (ch);
+
+        for (int pair = 0; pair * 2 + 1 < channels; ++pair)
+            codes.add (stereoOutput + pair);
+    }
+
+    return codes;
+}
+
+StringArray Engine::sharersOf (int mixOwnerId) const
+{
+    // Two mixes sent to the same output are simply added together there, which is rarely what anyone wants.
+    auto channelsOf = [] (int code)
+    {
+        Array<int> channels;
+
+        if (code >= 0)
+        {
+            channels.add (firstChannelOf (code));
+
+            if (isStereoOutput (code))
+                channels.add (firstChannelOf (code) + 1);
+        }
+
+        return channels;
+    };
+
+    auto* self = find (mixOwnerId);
+    const auto mine = channelsOf (mixOwnerId == 0 ? mainOutput : self != nullptr ? self->mixOutput : -1);
+    StringArray names;
+
+    auto overlaps = [&mine, &channelsOf] (int code)
+    {
+        for (auto ch : channelsOf (code))
+            if (mine.contains (ch))
+                return true;
+
+        return false;
+    };
+
+    if (mixOwnerId != 0 && overlaps (mainOutput))
+        names.add ("the main mix");
+
+    for (auto* m : members)
+        if (m->ownerId == 0 && m->id != mixOwnerId && m->mixIndex >= 0 && overlaps (m->mixOutput))
+            names.add (m->name);
+
+    return names;
+}
+
+void Engine::updateMixer()
+{
+    if (master == nullptr)
+        return;
+
+    auto* stage = static_cast<MasterProcessor*> (master->getProcessor());
+
+    // Personal mixes belong to band members, not to the extra things they carry.
+    auto next = 0;
+
+    for (auto* m : members)
+        m->mixIndex = (m->ownerId == 0 && next < maxMixes) ? next++ : -1;
+
+    stage->setMainMono (mainOutput >= 0 && ! isStereoOutput (mainOutput));
+    String routing;
+    routing << "main>" << mainOutput << ";";
+
+    for (int mix = 0; mix < maxMixes; ++mix)
+    {
+        Member* owner = nullptr;
+
+        for (auto* m : members)
+            if (m->mixIndex == mix)
+                owner = m;
+
+        const auto active = owner != nullptr && owner->mixOutput >= 0;
+        stage->setMix (mix, active, active ? Decibels::decibelsToGain (owner->mixLevelDb, -60.0f) : 0.0f, active && owner->mixClick,
+                       active && ! isStereoOutput (owner->mixOutput));
+
+        for (int slot = 0; slot < maxSlots; ++slot)
+        {
+            auto gain = 0.0f;
+
+            if (active)
+                for (auto* m : members)
+                    if (m->slot == slot)
+                        gain = Decibels::decibelsToGain (sendDb (*owner, m->id), -60.0f);
+
+            stage->setSend (mix, slot, gain);
+        }
+
+        if (active)
+            routing << mix << ">" << owner->mixOutput << ";";
+    }
+
+    if (routing != mixRouting)   // only touch the wiring when a mix moved to different outputs
+    {
+        mixRouting = routing;
+
+        for (auto& c : graph.getConnections())
+            if (c.source.nodeID == master->nodeID)
+                graph.removeConnection (c);
+
+        // A mix on a stereo pair sends its left and right there; on a single output it has already been
+        // folded to mono, so its left channel alone carries everything.
+        auto connect = [this] (int firstSourceChannel, int code)
+        {
+            if (code < 0)
+                return;
+
+            for (int ch = 0; ch < (isStereoOutput (code) ? 2 : 1); ++ch)
+                graph.addConnection ({ { master->nodeID, firstSourceChannel + ch }, { audioOut->nodeID, firstChannelOf (code) + ch } });
+        };
+
+        connect (0, mainOutput);
+
+        for (auto* m : members)
+            if (m->mixIndex >= 0)
+                connect (MasterProcessor::firstMixChannel + m->mixIndex * 2, m->mixOutput);
+    }
+}
+
+void Engine::rewireAll()
+{
+    mixRouting = "?";   // the outputs may have changed, so wire the monitor mixes up afresh
+    updateMixer();
+
+    for (auto* m : members)
+        rewire (*m);
+}
+
+void Engine::changeListenerCallback (ChangeBroadcaster*)
+{
+    // The audio device changed: channel counts may differ, so rebuild the routing.
+    stopRecording();   // the sample rate may have changed too, so finish the take cleanly
+    rewireAll();
+    dirty = true;
+    sendChangeMessage();
+}
+
+StringArray Engine::inputChannelNames() const
+{
+    StringArray names;
+
+    if (auto* device = deviceManager.getCurrentAudioDevice())
+    {
+        const auto all = device->getInputChannelNames();
+        const auto active = device->getActiveInputChannels();
+
+        for (int i = 0; i < all.size(); ++i)
+            if (active[i])
+                names.add (all[i].containsOnly ("0123456789") ? "Input " + all[i] : all[i]);
+    }
+
+    return names;
+}
+
+String Engine::deviceSummary() const
+{
+    if (auto* device = deviceManager.getCurrentAudioDevice())
+    {
+        const auto sr = device->getCurrentSampleRate();
+        const auto latencyMs = sr > 0 ? 1000.0 * (device->getCurrentBufferSizeSamples() + device->getInputLatencyInSamples()
+                                                  + device->getOutputLatencyInSamples()) / sr
+                                      : 0.0;
+
+        return device->getName() + "  |  " + String (sr / 1000.0, 1) + " kHz  |  "
+             + String (device->getCurrentBufferSizeSamples()) + " samples  |  ~" + String (latencyMs, 1) + " ms";
+    }
+
+    return "No audio device - open Audio Settings";
+}
+
+void Engine::playTestNote (int midiNote)
+{
+    auto& collector = player.getMidiMessageCollector();
+    const auto now = Time::getMillisecondCounterHiRes() * 0.001;
+    collector.addMessageToQueue (MidiMessage::noteOn (1, midiNote, (uint8) 110).withTimeStamp (now));
+    collector.addMessageToQueue (MidiMessage::noteOff (1, midiNote).withTimeStamp (now + 0.2));
+}
+
+String Engine::describeLevels() const
+{
+    String text;
+
+    for (auto* m : members)
+        text << m->name << (m->processor() != nullptr ? "" : " (no plugin)") << ": "
+             << String (Decibels::gainToDecibels (m->level, -100.0f), 1) << " dB,  ";
+
+    for (auto* m : members)
+        if (m->mixIndex >= 0 && m->mixOutput >= 0)
+            text << m->name << "'s mix: " << String (Decibels::gainToDecibels (m->mixMeter, -100.0f), 1) << " dB,  ";
+
+    return text << "master: " << String (Decibels::gainToDecibels (masterLevel, -100.0f), 1) << " dB,  limiter: "
+                << String (limiterDb, 1) << " dB,  connections: " << (int) graph.getConnections().size();
+}
+
+void Engine::followPluginAmps()
+{
+    auto changed = false;
+
+    for (auto* m : members)
+    {
+        auto* p = (m->followsNolly() || m->followsDarkglass()) ? m->processor() : nullptr;
+
+        if (p != m->nollySource)   // a different plugin instance (or none): look its parameters up afresh
+        {
+            m->nollySource = p;
+            m->nollyAmpParam = m->nollyCabParam = m->nollyLinkParam = nullptr;
+            m->darkglassPedalParam = m->darkglassCabParam = nullptr;
+
+            if (p != nullptr && m->followsDarkglass())
+                for (auto* parameter : p->getParameters())
+                {
+                    const auto name = parameter->getName (64);
+
+                    if (name == "Preamp Model")    m->darkglassPedalParam = parameter;
+                    else if (name == "Cab Type")   m->darkglassCabParam = parameter;
+                }
+
+            if (p != nullptr && m->followsNolly())
+            {
+                for (auto* parameter : p->getParameters())
+                {
+                    const auto name = parameter->getName (64);
+
+                    if (name == "Amp Type")                    m->nollyAmpParam = parameter;
+                    else if (name == "Cab Type (Unlinked)")    m->nollyCabParam = parameter;
+                    else if (name == "Amp/Cab Linked")         m->nollyLinkParam = parameter;
+                }
+            }
+        }
+
+        if (m->darkglassPedalParam != nullptr || m->darkglassCabParam != nullptr)
+        {
+            const auto pedal = m->darkglassPedalParam != nullptr && m->darkglassPedalParam->getValue() > 0.5f ? 1 : 0;
+            const auto cab = m->darkglassCabParam != nullptr && m->darkglassCabParam->getValue() > 0.5f ? 1 : 0;
+
+            if (pedal != m->darkglassPedal || cab != m->darkglassCab)
+            {
+                m->darkglassPedal = pedal;
+                m->darkglassCab = cab;
+                changed = true;
+            }
+        }
+
+        if (m->nollyAmpParam == nullptr)
+            continue;
+
+        const auto head = jlimit (0, 3, roundToInt (m->nollyAmpParam->getValue() * 3.0f));
+        // Despite its name, the plugin's "Amp/Cab Linked" parameter is at its low setting when the cab follows
+        // the amp, and at its high setting when the cab is chosen separately.
+        const auto linked = m->nollyLinkParam == nullptr || m->nollyLinkParam->getValue() < 0.5f;
+        const auto cab = linked || m->nollyCabParam == nullptr ? head : jlimit (0, 3, roundToInt (m->nollyCabParam->getValue() * 3.0f));
+
+        if (head != m->nollyHead || cab != m->nollyCab)
+        {
+            m->nollyHead = head;
+            m->nollyCab = cab;
+            changed = true;
+        }
+    }
+
+    if (changed)
+        sendChangeMessage();
+}
+
+void Engine::updateMeters()
+{
+    auto* out = static_cast<MasterProcessor*> (master->getProcessor());
+    masterLevel = jmax (out->readPeak(), masterLevel * 0.85f);
+
+    for (auto* m : members)
+        if (m->mixIndex >= 0)
+            m->mixMeter = jmax (out->readMixPeak (m->mixIndex), m->mixMeter * 0.85f);
+    limiterDb = jmax (-Decibels::gainToDecibels (out->readReduction(), -60.0f), limiterDb * 0.8f);
+
+    if (masterLevel < 0.0005f)   masterLevel = 0.0f;
+    if (limiterDb < 0.05f)       limiterDb = 0.0f;
+
+    for (auto* m : members)
+    {
+        const auto pk = static_cast<GainProcessor*> (m->gainNode->getProcessor())->readPeak();
+        m->level = jmax (pk, m->level * 0.85f);
+
+        if (m->level < 0.0005f)
+            m->level = 0.0f;
+    }
+}
+
+//==============================================================================
+void Engine::startScan()
+{
+    if (scanner != nullptr)
+        return;
+
+    scanner = std::make_unique<PluginDirectoryScanner> (knownPlugins, *vst3, vst3->getDefaultLocationsToSearch(),
+                                                        true, dataDir.getChildFile ("crashed-plugins.txt"), false);
+    scanStatus = "Scanning plugins...";
+    startTimer (30);
+    sendChangeMessage();
+}
+
+void Engine::timerCallback()
+{
+    String next;
+    const auto more = scanner->scanNextFile (true, next);
+
+    if (more)
+    {
+        scanStatus = "Scanning " + File::createFileWithoutCheckingPath (next).getFileNameWithoutExtension() + "...";
+    }
+    else
+    {
+        stopTimer();
+        scanner.reset();
+        scanStatus.clear();
+
+        if (auto xml = knownPlugins.createXml())
+            xml->writeTo (dataDir.getChildFile ("plugins.xml"));
+    }
+
+    sendChangeMessage();
+}
+
+//==============================================================================
+/*  Everything about one instrument or microphone, as it is saved: in a band, in a scene, or in the
+    library of saved members.
+*/
+void Engine::writeMember (const Member& m, XmlElement& element) const
+{
+    auto* e = &element;
+    e->setAttribute ("id", m.id);
+    e->setAttribute ("type", (int) m.type);
+    e->setAttribute ("name", m.name);
+    e->setAttribute ("model", m.model);
+
+    if (m.label.isNotEmpty())
+        e->setAttribute ("label", m.label);
+
+    e->setAttribute ("amp", m.amp);
+    e->setAttribute ("ampX", m.ampX);
+    e->setAttribute ("toneKingColour", m.toneKingColour);
+    e->setAttribute ("ampSide", m.ampSide);
+    e->setAttribute ("owner", m.ownerId);
+    e->setAttribute ("active", m.activeId);
+    e->setAttribute ("x", m.pos.x);
+    e->setAttribute ("y", m.pos.y);
+    e->setAttribute ("input", m.inputChannel);
+    e->setAttribute ("gainDb", m.gainDb);
+    e->setAttribute ("muted", m.muted);
+
+    if (m.ownerId == 0)   // their personal monitor mix
+    {
+        e->setAttribute ("mixOutput", m.mixOutput);
+        e->setAttribute ("mixLevelDb", m.mixLevelDb);
+        e->setAttribute ("mixClick", m.mixClick);
+
+        for (auto& [channelId, db] : m.sends)
+        {
+            auto* send = e->createNewChildElement ("Send");
+            send->setAttribute ("to", channelId);
+            send->setAttribute ("db", db);
+        }
+    }
+
+    if (m.plugin)
+    {
+        e->addChildElement (m.plugin->createXml().release());
+
+        MemoryBlock state;
+
+        if (auto* p = m.processor())
+            p->getStateInformation (state);
+        else
+            state = m.pendingState;
+
+        e->setAttribute ("state", state.toBase64Encoding());
+    }
+
+    if (m.uid.isNotEmpty())
+        e->setAttribute ("uid", m.uid);
+}
+
+std::unique_ptr<XmlElement> Engine::createBandXml (const String& tag) const
+{
+    auto band = std::make_unique<XmlElement> (tag);
+    band->setAttribute ("masterDb", masterDb);
+    band->setAttribute ("directInputs", true);
+    band->setAttribute ("mainOutput", mainOutput);
+    band->setAttribute ("outputCodes", true);   // mix outputs are saved as output codes, not the older pair numbers   // saved by a version where "no plugin" means the input is heard straight through
+    band->setAttribute ("bpm", transport.bpm.load());
+    band->setAttribute ("beatsPerBar", transport.beatsPerBar.load());
+    band->setAttribute ("click", transport.clickOn.load());
+
+    for (auto* m : members)
+        writeMember (*m, *band->createNewChildElement ("Member"));
+
+    return band;
+}
+
+/*  Sets one instrument or microphone up from its saved form (see writeMember). A plugin that is already
+    running and is the right one is kept and only handed its settings.
+*/
+void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band)
+{
+    const auto type = m.type;
+    // Who this is stays fixed. Forms saved before members had identities carry none: then whoever is already
+    // here under that number keeps theirs, and anyone newly made gets one (to be saved from now on).
+    if (const auto saved = e.getStringAttribute ("uid"); saved.isNotEmpty())
+        m.uid = saved;
+
+    if (m.uid.isEmpty())
+    {
+        m.uid = Uuid().toString();
+        madeUids = true;
+    }
+
+    m.name = e.getStringAttribute ("name", defaultMemberName (type));
+    m.pos = { (float) e.getDoubleAttribute ("x", 0.5), (float) e.getDoubleAttribute ("y", 0.7) };
+    m.model = e.getIntAttribute ("model", 0);
+    m.label = e.getStringAttribute ("label");
+    m.amp = e.getIntAttribute ("amp", 0);
+    m.ampX = (float) e.getDoubleAttribute ("ampX", -1.0);
+    m.toneKingColour = jlimit (0, 3, e.getIntAttribute ("toneKingColour", 3));
+    m.ampSide = e.getIntAttribute ("ampSide", 0);
+    m.ownerId = e.getIntAttribute ("owner", 0);
+    m.activeId = e.getIntAttribute ("active", 0);
+    m.inputChannel = e.getIntAttribute ("input", 0);
+
+    // Bands saved before direct inputs existed had silent, plugin-less members with an input selected.
+    // Those must not suddenly go live (a microphone into speakers would howl), so they start with no input.
+    if (! band.hasAttribute ("directInputs") && e.getChildByName ("PLUGIN") == nullptr)
+        m.inputChannel = -1;
+
+    m.muted = e.getBoolAttribute ("muted");
+    m.mixOutput = e.getIntAttribute ("mixOutput", -1);
+
+    if (m.mixOutput >= 0 && ! band.hasAttribute ("outputCodes"))   // saved when mixes could only use stereo pairs
+        m.mixOutput += stereoOutput;
+    m.mixLevelDb = (float) e.getDoubleAttribute ("mixLevelDb", 0.0);
+    m.mixClick = e.getBoolAttribute ("mixClick", true);
+    m.sends.clear();
+
+    for (auto* send : e.getChildWithTagNameIterator ("Send"))
+        m.sends[send->getIntAttribute ("to")] = (float) send->getDoubleAttribute ("db", 0.0);
+
+    setGainDb (m, (float) e.getDoubleAttribute ("gainDb", 0.0));
+    rewire (m);
+
+    PluginDescription desc;
+    MemoryBlock state;
+    auto* pluginXml = e.getChildByName ("PLUGIN");
+    const auto hasPlugin = pluginXml != nullptr && desc.loadFromXml (*pluginXml);
+    state.fromBase64Encoding (e.getStringAttribute ("state"));
+
+    if (! hasPlugin)
+    {
+        if (m.plugin)
+            clearPlugin (m);
+    }
+    else if (m.plugin && m.loadError.isEmpty() && m.plugin->createIdentifierString() == desc.createIdentifierString())
+    {
+        // Same plugin as now: keep it running and just hand it the scene's settings, if they differ.
+        if (auto* p = m.processor())
+        {
+            MemoryBlock current;
+            p->getStateInformation (current);
+
+            if (! state.isEmpty() && current != state)
+                p->setStateInformation (state.getData(), (int) state.getSize());
+        }
+        else
+        {
+            m.pendingState = state;   // still loading: it will pick this up when it arrives
+        }
+    }
+    else
+    {
+        const auto savedColour = m.toneKingColour;
+        assignPlugin (m, desc, state);
+        m.toneKingColour = savedColour;   // a saved band keeps each member's own amp colour
+    }
+}
+
+/** Makes the band match a snapshot. Members and plugins that are already in place are kept running
+    and only have their settings changed, so recalling a scene doesn't reload everything.
+*/
+void Engine::applyBandXml (const XmlElement& band)
+{
+    setMasterDb ((float) band.getDoubleAttribute ("masterDb", 0.0));
+    transport.bpm.store (jlimit (30.0f, 300.0f, (float) band.getDoubleAttribute ("bpm", transport.bpm.load())));
+    transport.beatsPerBar.store (jlimit (1, 12, band.getIntAttribute ("beatsPerBar", transport.beatsPerBar.load())));
+    transport.clickOn.store (band.getBoolAttribute ("click", transport.clickOn.load()));
+
+    mainOutput = band.getIntAttribute ("mainOutput", stereoOutput);
+
+    Array<int> wanted, unwanted;
+
+    for (auto* e : band.getChildWithTagNameIterator ("Member"))
+        wanted.add (e->getIntAttribute ("id"));
+
+    for (auto* m : members)
+        if (! wanted.contains (m->id))
+            unwanted.add (m->id);
+
+    for (auto id : unwanted)
+        removeMember (id);
+
+    for (auto* e : band.getChildWithTagNameIterator ("Member"))
+    {
+        const auto id = e->getIntAttribute ("id", nextId);
+        const auto type = (InstrumentType) jlimit (0, 4, e->getIntAttribute ("type"));
+        auto* m = find (id);
+
+        if (m != nullptr && m->type != type)
+        {
+            removeMember (id);
+            m = nullptr;
+        }
+
+        if (m == nullptr)
+        {
+            m = new Member();
+            m->id = id;
+            m->type = type;
+            m->slot = freeSlot();
+            m->gainNode = graph.addNode (std::make_unique<GainProcessor>());
+            members.add (m);
+        }
+
+        nextId = jmax (nextId, id + 1);
+        readMember (*m, *e, band);
+    }
+
+    // Bands saved before amps had their own place in the room: give each guitar and bass an amp and a spot.
+    for (auto* m : members)
+    {
+        if (m->ampX < 0.0f && m->ownerId != 0 && m->amp == noAmp
+            && (m->type == InstrumentType::guitar || m->type == InstrumentType::bass))
+            m->amp = 0;
+    }
+
+    updateStandby();
+    touch();
+}
+
+//==============================================================================
+int Engine::addScene()
+{
+    StringArray taken;
+
+    for (auto* scene : scenes)
+        taken.add (scene->name);
+
+    auto number = scenes.size() + 1;
+
+    while (taken.contains ("Scene " + String (number)))
+        ++number;
+
+    auto* scene = scenes.add (new Scene());
+    scene->name = "Scene " + String (number);
+    scene->band = createBandXml ("Band");
+    currentScene = scenes.size() - 1;
+    touch();
+    return currentScene;
+}
+
+void Engine::updateScene (int index)
+{
+    if (auto* scene = scenes[index])
+    {
+        scene->band = createBandXml ("Band");
+        currentScene = index;
+        touch();
+    }
+}
+
+void Engine::recallScene (int index)
+{
+    if (auto* scene = scenes[index])
+    {
+        currentScene = index;
+        applyBandXml (*scene->band);
+    }
+}
+
+void Engine::stepScene (int delta)
+{
+    if (scenes.isEmpty())
+        return;
+
+    const auto next = currentScene < 0 ? 0 : jlimit (0, scenes.size() - 1, currentScene + delta);
+
+    if (next != currentScene)
+        recallScene (next);
+}
+
+void Engine::renameScene (int index, const String& name)
+{
+    if (auto* scene = scenes[index]; scene != nullptr && name.trim().isNotEmpty())
+    {
+        scene->name = name.trim();
+        touch();
+    }
+}
+
+void Engine::deleteScene (int index)
+{
+    if (isPositiveAndBelow (index, scenes.size()))
+    {
+        scenes.remove (index);
+        currentScene = currentScene == index ? -1 : currentScene > index ? currentScene - 1 : currentScene;
+        touch();
+    }
+}
+
+void Engine::moveScene (int index, int delta)
+{
+    const auto target = index + delta;
+
+    if (isPositiveAndBelow (index, scenes.size()) && isPositiveAndBelow (target, scenes.size()))
+    {
+        scenes.swap (index, target);
+        currentScene = currentScene == index ? target : currentScene == target ? index : currentScene;
+        touch();
+    }
+}
+
+//==============================================================================
+void Engine::save()
+{
+    auto root = createBandXml ("LiveRoom");
+    root->setAttribute ("currentScene", currentScene);
+    root->setAttribute ("recordStems", recordStems);
+    root->setAttribute ("anyPlugin", anyPlugin);
+
+    for (auto* scene : scenes)
+    {
+        auto* e = root->createNewChildElement ("Scene");
+        e->setAttribute ("name", scene->name);
+        e->addChildElement (new XmlElement (*scene->band));
+    }
+
+    root->writeTo (dataDir.getChildFile ("session.xml"));
+
+    if (auto device = deviceManager.createStateXml())
+        device->writeTo (dataDir.getChildFile ("audio.xml"));
+
+    rememberLevels();
+
+    if (metLevelsChanged)
+    {
+        XmlElement levels ("Levels");
+
+        for (const auto& [key, db] : metLevels)
+        {
+            auto* e = levels.createNewChildElement ("Level");
+            e->setAttribute ("between", key);
+            e->setAttribute ("db", db);
+        }
+
+        levels.writeTo (metLevelsFile());
+        metLevelsChanged = false;
+    }
+
+    dirty = false;
+}
+
+void Engine::load()
+{
+    if (const auto levels = parseXML (metLevelsFile()))
+        for (auto* e : levels->getChildWithTagNameIterator ("Level"))
+            metLevels[e->getStringAttribute ("between")] = (float) e->getDoubleAttribute ("db", 0.0);
+
+    auto root = parseXML (dataDir.getChildFile ("session.xml"));
+
+    if (root == nullptr)
+        return;
+
+    madeUids = false;
+    applyBandXml (*root);
+
+    for (auto* e : root->getChildWithTagNameIterator ("Scene"))
+    {
+        if (auto* band = e->getChildByName ("Band"))
+        {
+            auto* scene = scenes.add (new Scene());
+            scene->name = e->getStringAttribute ("name", "Scene " + String (scenes.size()));
+            scene->band = std::make_unique<XmlElement> (*band);
+        }
+    }
+
+    currentScene = jlimit (-1, scenes.size() - 1, root->getIntAttribute ("currentScene", -1));
+    recordStems = root->getBoolAttribute ("recordStems", true);
+    anyPlugin = root->getBoolAttribute ("anyPlugin", false);
+    dirty = madeUids;   // identities given to members saved before they had them must be written down, or they would change every launch
+    rememberLevels();
+}

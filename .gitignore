@@ -1,0 +1,5 @@
+build*/
+dist/
+backups/
+third_party/
+.DS_Store

@@ -1,0 +1,673 @@
+#include "SongTone.h"
+#include "PluginParameters.h"
+#include "Presets.h"
+#include "SuperiorState.h"
+
+namespace songtone
+{
+namespace
+{
+constexpr int longestSong = 120;                        // characters of a song's name that are kept
+constexpr int mostChoices = 24;                         // a parameter with more positions than this is described by a scale instead
+constexpr float quietestDb = -60.0f, loudestDb = 12.0f; // the range a drum's level can be set in (as on the phone)
+constexpr int textLength = 24;                          // how much of a parameter's value text is kept
+
+var object()   { return var (new DynamicObject()); }
+void set (var& o, const char* name, const var& value)   { o.getDynamicObject()->setProperty (name, value); }
+
+String arrow()   { return String::fromUTF8 (" \xe2\x86\x92 "); }   // " → "
+
+/*  A recipe comes from outside and can hold anything, so every number in it is checked before use. */
+bool isNumber (const var& v)   { return v.isInt() || v.isInt64() || v.isDouble(); }
+
+bool isWholeNumber (const var& v)
+{
+    if (v.isInt() || v.isInt64())
+        return true;
+
+    const auto d = (double) v;
+    return v.isDouble() && std::isfinite (d) && std::abs (d) < 1.0e6 && d == std::floor (d);
+}
+
+String shortText (const var& v, int most)
+{
+    return v.isString() ? v.toString().trim().substring (0, most) : String();
+}
+
+bool isRigType (InstrumentType type)
+{
+    return type == InstrumentType::guitar || type == InstrumentType::bass || type == InstrumentType::drums;
+}
+
+/*  The instruments a song can be dialled into: guitars, basses and drums whose plugin is up and running
+    (a player's spare instruments too, so they are ready when switched to).
+*/
+bool isRig (const Member& m)
+{
+    return isRigType (m.type) && m.plugin && m.processor() != nullptr;
+}
+
+String playerOf (const Engine& engine, const Member& m)
+{
+    auto* owner = m.ownerId != 0 ? engine.find (m.ownerId) : nullptr;
+    return owner != nullptr ? owner->name : m.name;
+}
+
+/*  How many positions a parameter has, or 0 for a knob that turns smoothly. */
+int positionsOf (const AudioProcessorParameter& p)
+{
+    if (p.isBoolean())
+        return 2;
+
+    const auto steps = p.getNumSteps();
+    return p.isDiscrete() && steps >= 2 && steps <= 100000 ? steps : 0;
+}
+
+/*  What the plugin itself would show for a parameter at some position, without moving it. */
+String textAt (const AudioProcessorParameter& p, float value)
+{
+    return p.getText (value, textLength).trim();
+}
+
+/*  The same, with the parameter's unit when the plugin keeps that apart from the number ("4.5" and "dB"). */
+String textWithUnit (const AudioProcessorParameter& p, float value)
+{
+    const auto text = textAt (p, value);
+    const auto unit = p.getLabel().trim();
+    return unit.isEmpty() || text.endsWithIgnoreCase (unit) ? text : text + " " + unit;
+}
+
+String levelText (float db)
+{
+    const auto rounded = roundToInt (db * 10.0f) / 10.0;
+    return (rounded > 0.0 ? "+" : "") + String (rounded, 1) + " dB";
+}
+
+/*  Some parameters are of no use in getting a sound (and could only do harm if an adviser turned them):
+    the tuner, the metronome, the plugin's own bypass, and so on.
+*/
+bool isToneParameter (const ShownParameter& item)
+{
+    static const StringArray unhelpful { "Bypass", "Tuner", "Metronome", "Transpose", "Doubler" };
+    const auto name = item.parameter->getName (80);
+
+    for (const auto& word : unhelpful)
+        if (name.equalsIgnoreCase (word) || item.group.equalsIgnoreCase (word))
+            return false;
+
+    return true;
+}
+
+var describeParameter (const ShownParameter& item)
+{
+    auto& p = *item.parameter;
+    const auto positions = positionsOf (p);
+    const auto now = p.getValue();
+    auto o = object();
+    set (o, "i", p.getParameterIndex());
+    set (o, "name", p.getName (80));
+
+    if (item.group.isNotEmpty())
+        set (o, "group", item.group);
+
+    set (o, "now", roundToInt (now * 10000.0f) / 10000.0);
+    set (o, "nowText", textWithUnit (p, now));
+    set (o, "steps", positions);
+    Array<var> texts;
+
+    if (positions >= 2 && positions <= mostChoices)
+    {
+        for (int step = 0; step < positions; ++step)
+            texts.add (textAt (p, (float) step / (float) (positions - 1)));
+
+        set (o, "choices", texts);
+    }
+    else
+    {
+        for (const auto at : { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f })
+            texts.add (textAt (p, at));
+
+        set (o, "scale", texts);
+    }
+
+    return o;
+}
+
+/*  Identifies the plugin a member has, so a recipe or an undo made for one plugin is never used on another. */
+String pluginKey (const Member& m)
+{
+    return m.uid + "|" + (m.plugin ? m.plugin->createIdentifierString() : String());
+}
+}
+
+//==============================================================================
+/*  One request to the adviser, shared between the dialer and the background thread that waits for the
+    answer. The thread keeps it alive for as long as it runs, so the dialer can go away without waiting.
+*/
+struct Job
+{
+    String song;
+    var catalogue;
+    std::map<int, String> plugins;        // which plugin each instrument in the catalogue had, by the instrument's id
+    std::atomic<bool> stop { false };     // set when the answer is no longer wanted
+    WaitableEvent finished { true };      // signalled as the thread ends
+    WeakReference<Dialer> dialer;
+};
+
+struct Dialer::Work
+{
+    enum class State { idle, working, done, failed };
+
+    State state = State::idle;
+    String song, stage, error;
+    var result;
+    std::shared_ptr<Job> job;             // the request under way, if there is one
+
+    // what undo() puts back: the whole state of every plugin the last recipe changed
+    struct Kept { int id = 0; String plugin; MemoryBlock state; };
+    std::vector<Kept> before;
+
+    //==============================================================================
+    static void changed (Dialer& d)
+    {
+        if (d.onChange != nullptr)
+            d.onChange();
+    }
+
+    static void fail (Dialer& d, const String& why)
+    {
+        auto& w = *d.work;
+        w.state = State::failed;
+        w.error = why;
+        w.stage.clear();
+        w.result = var();
+        changed (d);
+    }
+
+    /*  Lets go of the request under way: its thread is told to give up and its answer will be ignored. */
+    void dropJob()
+    {
+        if (job != nullptr)
+            job->stop = true;
+
+        job.reset();
+    }
+
+    /*  Called on the message thread with what the adviser said. */
+    static void answered (Dialer& d, const std::shared_ptr<Job>& from, const Advice& advice)
+    {
+        auto& w = *d.work;
+
+        if (w.job != from || from->stop)
+            return;   // cancelled meanwhile
+
+        if (! advice.ok || ! advice.recipe.isObject())
+        {
+            w.job.reset();
+            fail (d, advice.error.isNotEmpty() ? advice.error : String ("Couldn't work out the sounds for that song"));
+            return;
+        }
+
+        // The answer can take a minute and a half: leave out any instrument that has gone, or changed plugin, since it was asked.
+        auto recipe = var (advice.recipe.getDynamicObject()->clone().get());
+        Array<var> rigs;
+
+        if (const auto* listed = advice.recipe["rigs"].getArray())
+            for (const auto& rig : *listed)
+            {
+                auto* m = isWholeNumber (rig["rig"]) ? d.engine.find ((int) rig["rig"]) : nullptr;
+                const auto asked = from->plugins.find (m != nullptr ? m->id : 0);
+
+                if (m != nullptr && asked != from->plugins.end() && asked->second == pluginKey (*m))
+                    rigs.add (rig);
+            }
+
+        set (recipe, "rigs", rigs);
+
+        // Setting the plugins holds the app up for a few seconds (the drums most of all), so say so first
+        // and give the screen and the phones a moment to show it.
+        w.stage = "Setting the amps and drums...";
+        changed (d);
+
+        Timer::callAfterDelay (250, [weak = WeakReference<Dialer> (&d), from, recipe]
+        {
+            auto* dialer = weak.get();
+
+            if (dialer == nullptr || dialer->work->job != from || from->stop)
+                return;
+
+            dialer->work->job.reset();
+            dialer->apply (recipe);
+        });
+    }
+};
+
+//==============================================================================
+Dialer::Dialer (Engine& e) : work (std::make_unique<Work>()), engine (e)
+{
+}
+
+Dialer::~Dialer()
+{
+    // A request still out is told to stop. Its thread touches nothing of ours, so it is given a few
+    // seconds to finish tidily and is otherwise left to end by itself.
+    if (auto job = work->job)
+    {
+        job->stop = true;
+        job->finished.wait (4000);
+    }
+
+    masterReference.clear();
+}
+
+void Dialer::start (const String& typed)
+{
+    if (work->state == Work::State::working)
+        return;
+
+    const auto song = typed.replaceCharacters ("\r\n\t", "   ").trim().substring (0, longestSong).trim();
+
+    if (song.isEmpty())
+        return;
+
+    work->song = song;
+    work->error.clear();
+    work->result = var();
+
+    auto job = std::make_shared<Job>();
+    job->song = song;
+    job->catalogue = catalogue();
+    job->dialer = this;
+
+    for (auto* m : engine.members)
+        if (isRig (*m))
+            job->plugins[m->id] = pluginKey (*m);
+
+    if (job->plugins.empty())
+    {
+        Work::fail (*this, "No guitar, bass or drums with a plugin to set");
+        return;
+    }
+
+    work->job = job;
+    work->state = Work::State::working;
+    work->stage = "Thinking about the song...";
+    Work::changed (*this);
+
+    // The adviser can take a minute and a half, so it is asked on a thread of its own. That thread holds
+    // only the job: everything it has to say is passed back to the message thread.
+    Thread::launch ([job]
+    {
+        const auto advice = ask (job->song, job->catalogue,
+                                 [job] (const String& stage)
+                                 {
+                                     if (! job->stop)
+                                         MessageManager::callAsync ([job, stage]
+                                         {
+                                             auto* d = job->dialer.get();
+
+                                             if (d != nullptr && d->work->job == job && ! job->stop && d->work->stage != stage)
+                                             {
+                                                 d->work->stage = stage;
+                                                 Work::changed (*d);
+                                             }
+                                         });
+                                 },
+                                 [job] { return job->stop.load(); });
+
+        if (! job->stop)
+            MessageManager::callAsync ([job, advice]
+            {
+                if (auto* d = job->dialer.get())
+                    Work::answered (*d, job, advice);
+            });
+
+        job->finished.signal();
+    });
+}
+
+void Dialer::cancel()
+{
+    if (work->state != Work::State::working)
+        return;
+
+    work->dropJob();
+    work->state = Work::State::idle;
+    work->stage.clear();
+    work->song.clear();
+    Work::changed (*this);
+}
+
+bool Dialer::canUndo() const
+{
+    return ! work->before.empty();
+}
+
+void Dialer::undo()
+{
+    if (work->state == Work::State::working || work->before.empty())
+        return;
+
+    for (const auto& kept : work->before)
+    {
+        auto* m = engine.find (kept.id);
+
+        // only if that instrument still has the plugin these settings were taken from
+        if (m != nullptr && isRig (*m) && pluginKey (*m) == kept.plugin)
+            m->processor()->setStateInformation (kept.state.getData(), (int) kept.state.getSize());
+    }
+
+    work->before.clear();
+    work->state = Work::State::idle;
+    work->song.clear();
+    work->stage.clear();
+    work->error.clear();
+    work->result = var();
+    engine.touch();
+    Work::changed (*this);
+}
+
+var Dialer::status() const
+{
+    const auto& w = *work;
+    auto o = object();
+    set (o, "state", w.state == Work::State::working ? "working" : w.state == Work::State::done ? "done"
+                   : w.state == Work::State::failed ? "failed" : "idle");
+    set (o, "song", w.song);
+
+    if (w.state == Work::State::working)   set (o, "stage", w.stage);
+    if (w.state == Work::State::failed)    set (o, "error", w.error);
+
+    set (o, "canUndo", canUndo());
+
+    if (w.state == Work::State::done && w.result.isObject())
+        set (o, "result", w.result);
+
+    return o;
+}
+
+//==============================================================================
+var Dialer::catalogue() const
+{
+    Array<var> rigs;
+
+    for (auto* m : engine.members)
+    {
+        if (! isRig (*m))
+            continue;
+
+        auto& processor = *m->processor();
+        auto rig = object();
+        set (rig, "rig", m->id);
+        set (rig, "instrument", instrumentLabel (m->type));
+        set (rig, "label", engine.instrumentName (*m));
+        set (rig, "player", playerOf (engine, *m));
+        set (rig, "plugin", m->plugin->name);
+        Array<var> names;
+
+        if (isSuperior (*m))
+        {
+            // Superior Drummer: the kit presets of its sound libraries, and the drums in the kit with their levels
+            const auto kit = superior::describe (superior::read (processor));
+            const auto& kits = superior::kitPresets();
+            set (rig, "currentPreset", superior::currentPreset (kit));
+
+            for (int i = 0; i < kits.size(); ++i)
+            {
+                auto o = object();
+                set (o, "i", i);
+                set (o, "name", kits.getReference (i).name);
+                set (o, "group", kits.getReference (i).group);
+                names.add (o);
+            }
+
+            set (rig, "presets", names);
+            Array<var> pieces;
+
+            for (const auto& piece : kit.pieces)
+            {
+                if (piece.empty)
+                    continue;
+
+                auto o = object();
+                set (o, "box", piece.box);
+                set (o, "label", piece.label);
+                set (o, "name", piece.name);
+                set (o, "db", roundToInt (piece.levelDb * 10.0f) / 10.0);
+                pieces.add (o);
+            }
+
+            set (rig, "kit", pieces);
+        }
+        else
+        {
+            // the presets the plugin keeps as files (Neural DSP), then its knobs and switches
+            const auto onDisk = presets::listFor (m->plugin->name);
+            set (rig, "currentPreset", presets::statusOf (processor, onDisk).index);
+
+            for (int i = 0; i < onDisk.size(); ++i)
+            {
+                auto o = object();
+                set (o, "i", i);
+                set (o, "name", onDisk.getReference (i).name);
+                set (o, "group", onDisk.getReference (i).group);
+                names.add (o);
+            }
+
+            set (rig, "presets", names);
+            Array<var> params;
+
+            for (const auto& item : shownParameters (processor))
+                if (isToneParameter (item))
+                    params.add (describeParameter (item));
+
+            set (rig, "params", params);
+        }
+
+        rigs.add (rig);
+    }
+
+    auto root = object();
+    set (root, "rigs", rigs);
+    return root;
+}
+
+//==============================================================================
+void Dialer::apply (const var& recipe)
+{
+    auto& w = *work;
+    w.dropJob();   // if a song was being asked about, this takes its place
+
+    if (! recipe.isObject())
+    {
+        Work::fail (*this, "The answer about that song couldn't be read");
+        return;
+    }
+
+    if (const auto song = shortText (recipe["song"], longestSong); w.song.isEmpty() && song.isNotEmpty())
+        w.song = song;
+
+    if (recipe["known"].isBool() && ! (bool) recipe["known"])
+    {
+        Work::fail (*this, "I don't know that song well enough to set its sounds. Nothing has been changed.");
+        return;
+    }
+
+    std::vector<Work::Kept> before;
+    Array<var> done;
+    Array<int> seen;
+    auto anyChange = false;
+
+    if (const auto* rigs = recipe["rigs"].getArray())
+        for (const auto& rig : *rigs)
+        {
+            // --- whose it is: anything that doesn't match the band as it is now is passed over
+            auto* m = isWholeNumber (rig["rig"]) ? engine.find ((int) rig["rig"]) : nullptr;
+
+            if (m == nullptr || ! isRig (*m) || seen.contains (m->id))
+                continue;
+
+            seen.add (m->id);
+            auto& processor = *m->processor();
+            const auto drums = isSuperior (*m);
+            const auto shown = drums ? Array<ShownParameter>() : shownParameters (processor);
+
+            // the whole plugin as it is now, so undo() can put it back
+            Work::Kept kept;
+            kept.id = m->id;
+            kept.plugin = pluginKey (*m);
+            processor.getStateInformation (kept.state);
+
+            // what each setting asked for reads now, before anything moves (for "Gain 4.2 → 6.5")
+            struct Wanted { AudioProcessorParameter* parameter; float value; String was; };
+            Array<Wanted> wanted;
+
+            if (const auto* settings = rig["set"].getArray())
+                for (const auto& setting : *settings)
+                {
+                    if (! isWholeNumber (setting["i"]) || ! isNumber (setting["value"]))
+                        continue;
+
+                    const auto index = (int) setting["i"];
+                    auto value = (float) (double) setting["value"];
+
+                    // a value outside 0..1 is a mistake (a 7 meant as "7 out of 10"?): safer left alone than guessed at
+                    if (! std::isfinite (value) || value < 0.0f || value > 1.0f)
+                        continue;
+
+                    for (const auto& item : shown)
+                        if (item.parameter->getParameterIndex() == index && isToneParameter (item))
+                        {
+                            // a switch or a choice goes to the nearest of its positions
+                            if (const auto positions = positionsOf (*item.parameter); positions >= 2)
+                                value = (float) roundToInt (value * (float) (positions - 1)) / (float) (positions - 1);
+
+                            wanted.add ({ item.parameter, value, textWithUnit (*item.parameter, item.parameter->getValue()) });
+                            break;
+                        }
+                }
+
+            auto changedHere = false;
+            String presetName;
+            StringArray changes;
+
+            // --- the preset to start from
+            if (const auto index = isWholeNumber (rig["preset"]) ? (int) rig["preset"] : -1; index >= 0)
+            {
+                if (drums)
+                {
+                    const auto& kits = superior::kitPresets();
+
+                    if (isPositiveAndBelow (index, kits.size()) && superior::loadPreset (processor, kits.getReference (index)))
+                        presetName = kits.getReference (index).name;
+                }
+                else
+                {
+                    const auto onDisk = presets::listFor (m->plugin->name);
+
+                    if (isPositiveAndBelow (index, onDisk.size()) && presets::load (processor, onDisk.getReference (index)))
+                        presetName = onDisk.getReference (index).name;
+                }
+
+                changedHere = presetName.isNotEmpty();
+            }
+
+            // --- then the settings to change from there. (Loading a preset is done by the time load() returns:
+            //     the plugin's parameters already read as the preset has them, so these land on top of it.)
+            for (const auto& item : wanted)
+            {
+                auto& p = *item.parameter;
+
+                if (std::abs (p.getValue() - item.value) > 1.0e-5f)
+                {
+                    p.beginChangeGesture();
+                    p.setValueNotifyingHost (item.value);
+                    p.endChangeGesture();
+                    changedHere = true;
+                }
+
+                if (const auto is = textWithUnit (p, p.getValue()); is != item.was)
+                    changes.add (p.getName (80) + " " + item.was + arrow() + is);
+            }
+
+            // --- drums: the levels of the drums in the kit, all written in one go
+            if (const auto* levels = drums ? rig["kitLevels"].getArray() : nullptr)
+            {
+                const auto text = superior::read (processor);
+                const auto kit = superior::describe (text);
+                auto edited = text;
+                Array<int> boxes;
+
+                for (const auto& level : *levels)
+                {
+                    if (! isWholeNumber (level["box"]) || ! isNumber (level["db"]))
+                        continue;
+
+                    const auto box = (int) level["box"];
+                    const auto db = (float) (double) level["db"];
+
+                    if (! std::isfinite (db) || db < quietestDb || db > loudestDb || boxes.contains (box))
+                        continue;
+
+                    for (const auto& piece : kit.pieces)
+                        if (piece.box == box && ! piece.empty)
+                        {
+                            boxes.add (box);
+
+                            if (levelText (piece.levelDb) != levelText (db))
+                            {
+                                edited = superior::withLevel (edited, box, db);
+                                changes.add (piece.label + " " + levelText (piece.levelDb) + arrow() + levelText (db));
+                            }
+
+                            break;
+                        }
+                }
+
+                if (edited != text && superior::write (processor, edited))
+                    changedHere = true;
+            }
+
+            if (changedHere)
+            {
+                before.push_back (std::move (kept));
+                anyChange = true;
+            }
+
+            auto o = object();
+            set (o, "rig", m->id);
+            set (o, "player", playerOf (engine, *m));
+            set (o, "instrument", instrumentLabel (m->type));
+            set (o, "label", engine.instrumentName (*m));
+            set (o, "plugin", m->plugin->name);
+            set (o, "preset", presetName);
+            Array<var> lines;
+
+            for (const auto& line : changes)
+                lines.add (line);
+
+            set (o, "changes", lines);
+            set (o, "why", shortText (rig["why"], 400));
+            done.add (o);
+        }
+
+    const auto confidence = shortText (recipe["confidence"], 10).toLowerCase();
+    auto result = object();
+    set (result, "song", shortText (recipe["song"], longestSong).isNotEmpty() ? shortText (recipe["song"], longestSong) : w.song);
+    set (result, "artist", shortText (recipe["artist"], longestSong));
+    set (result, "confidence", confidence == "high" || confidence == "medium" ? confidence : String ("low"));
+    set (result, "summary", shortText (recipe["summary"], 600));
+    set (result, "rigs", done);
+
+    w.before = std::move (before);   // undo now belongs to this song
+    w.result = result;
+    w.state = Work::State::done;
+    w.stage.clear();
+    w.error.clear();
+
+    if (anyChange)
+        engine.touch();   // plugin settings are part of the saved band
+
+    Work::changed (*this);
+}
+}

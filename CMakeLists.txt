@@ -1,0 +1,77 @@
+cmake_minimum_required(VERSION 3.22)
+
+set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "")
+project(LiveRoom VERSION 0.1.0 LANGUAGES C CXX OBJCXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_subdirectory(third_party/JUCE)
+
+juce_add_gui_app(LiveRoom
+    PRODUCT_NAME                    "Live Room"
+    BUNDLE_ID                       com.local.liveroom
+    MICROPHONE_PERMISSION_ENABLED   TRUE
+    MICROPHONE_PERMISSION_TEXT      "Live Room needs audio input so your guitar, bass and mics can be routed through your plugins."
+    NEEDS_WEB_BROWSER               FALSE
+    NEEDS_CURL                      FALSE)
+
+juce_generate_juce_header(LiveRoom)
+
+target_sources(LiveRoom PRIVATE
+    Source/Main.cpp
+    Source/Engine.cpp
+    Source/MainComponent.cpp
+    Source/Remote.cpp
+    Source/Presets.cpp
+    Source/SuperiorState.cpp
+    Source/SongTone.cpp
+    Source/SongAdvisor.cpp
+    Source/Snapshot.mm)
+
+# Artwork rendered by art/render.py
+juce_add_binary_data(LiveRoomAssets SOURCES
+    Assets/room.jpg
+    Assets/drums_blue.png
+    Assets/drums_black.png
+    Assets/toneking_turquoise.png
+    Assets/toneking_red.png
+    Assets/toneking_brown.png
+    Assets/toneking_cream.png
+    Assets/nolly_head_clean.png
+    Assets/nolly_cab_clean.png
+    Assets/nolly_head_crunch.png
+    Assets/nolly_cab_crunch.png
+    Assets/nolly_head_rhythm.png
+    Assets/nolly_cab_rhythm.png
+    Assets/nolly_head_lead.png
+    Assets/nolly_cab_lead.png
+    Assets/darkglass_cab_2x10.png
+    Assets/darkglass_cab_8x10.png
+    Assets/darkglass_pedal_b7k.png
+    Assets/darkglass_pedal_vdu.png
+    Assets/guitar_strat.png
+    Assets/guitar_lespaul.png
+    Assets/guitar_es335.png
+    Assets/guitar_acoustic.png
+    Assets/bass_pbass.png
+    Assets/bass_pjbass.png
+    Assets/bass_ric4001.png
+    Assets/keys.png
+    Assets/vocals.png
+    Assets/remote.html)
+
+target_compile_definitions(LiveRoom PRIVATE
+    JUCE_PLUGINHOST_VST3=1
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:LiveRoom,JUCE_PRODUCT_NAME>"
+    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:LiveRoom,JUCE_VERSION>")
+
+target_link_libraries(LiveRoom PRIVATE
+    LiveRoomAssets
+    juce::juce_audio_utils
+    "-framework CoreImage"
+    sqlite3
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)

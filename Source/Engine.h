@@ -1,0 +1,473 @@
+#pragma once
+
+#include <JuceHeader.h>
+
+namespace songtone { class Dialer; }   // "Dial in a song" (SongTone.h)
+
+enum class InstrumentType { drums, guitar, bass, keys, vocals };
+constexpr int noAmp = 3;   // the value of Member::amp that means "show no amp"
+constexpr int guitarModels = 4, acousticModel = 3;   // the acoustic is the last guitar model, and plays without an amp
+constexpr int maxSlots = 24;   // how many instruments and microphones the mixer can carry at once
+constexpr int maxMixes = 8;    // how many band members can have a personal monitor mix
+
+inline const Array<InstrumentType>& allInstrumentTypes()
+{
+    static const Array<InstrumentType> types { InstrumentType::drums, InstrumentType::guitar, InstrumentType::bass,
+                                               InstrumentType::keys, InstrumentType::vocals };
+    return types;
+}
+
+String instrumentLabel (InstrumentType);   // "Drums", "Guitar", ...
+String defaultMemberName (InstrumentType); // "Drummer", "Guitarist", ...
+
+/** Captures the pixels of a native view (used to grab a plugin's own UI as a member's picture). */
+Image captureNativeView (void* nsView);
+
+/** Clicks inside a native view at a fraction of its size from the top left (a developer aid). */
+void clickNativeView (void* nsView, float xFraction, float yFraction);
+
+//==============================================================================
+/** Records whatever passes one point in the signal chain to a WAV file. The audio thread only hands
+    samples over; a background thread does the writing, so recording never holds up the sound.
+*/
+class RecorderTap final
+{
+public:
+    bool start (const File&, double sampleRate, TimeSliceThread& writerThread);
+    void stop();
+    void write (const AudioBuffer<float>&);   // called on the audio thread
+
+private:
+    SpinLock lock;
+    std::unique_ptr<AudioFormatWriter::ThreadedWriter> writer;
+};
+
+//==============================================================================
+/** Stereo volume/mute stage with a peak meter, placed after each member's plugin. */
+class GainProcessor final : public AudioProcessor
+{
+public:
+    GainProcessor();
+
+    RecorderTap tap;              // this member's own track, when recording separate files
+
+    void setGain (float linear)   { gain.store (linear); }
+    void setMuted (bool m)        { muted.store (m); }
+    float readPeak()              { return peak.exchange (0.0f); }
+
+    /*  Channels 0-1 carry the signal after this member's volume, for the main mix.
+        Channels 2-3 carry it before the volume (but still silenced by mute), for the personal
+        monitor mixes, so each musician's own balance is independent of the main one.
+    */
+
+    const String getName() const override                 { return "Gain"; }
+    void prepareToPlay (double sampleRate, int) override;
+    void releaseResources() override                      {}
+    void processBlock (AudioBuffer<float>&, MidiBuffer&) override;
+    double getTailLengthSeconds() const override          { return 0.0; }
+    bool acceptsMidi() const override                     { return false; }
+    bool producesMidi() const override                    { return false; }
+    AudioProcessorEditor* createEditor() override         { return nullptr; }
+    bool hasEditor() const override                       { return false; }
+    int getNumPrograms() override                         { return 1; }
+    int getCurrentProgram() override                      { return 0; }
+    void setCurrentProgram (int) override                 {}
+    const String getProgramName (int) override            { return {}; }
+    void changeProgramName (int, const String&) override  {}
+    void getStateInformation (MemoryBlock&) override      {}
+    void setStateInformation (const void*, int) override  {}
+
+private:
+    std::atomic<float> gain { 1.0f }, peak { 0.0f };
+    std::atomic<bool> muted { false };
+    SmoothedValue<float> smoothed { 1.0f }, gate { 1.0f };
+};
+
+//==============================================================================
+/** The band's clock: tempo, time signature and play/stop. Plugins read it as their host transport
+    (so Superior Drummer's grooves can follow it), and the click is generated from it.
+*/
+class Transport final : public AudioPlayHead
+{
+public:
+    Optional<PositionInfo> getPosition() const override;
+
+    std::atomic<float> bpm { 120.0f };
+    std::atomic<int> beatsPerBar { 4 };
+    std::atomic<bool> playing { false }, clickOn { true };
+    std::atomic<bool> restart { false };        // set when play is pressed: start again from the top
+    std::atomic<double> sampleRate { 48000.0 };
+    std::atomic<double> beats { 0.0 };          // position in quarter notes since play was pressed
+    std::atomic<int64> samples { 0 };           // the same position in samples
+    std::atomic<int> beatInBar { -1 };          // which beat is sounding (0 = first of the bar), for the beat lights
+};
+
+//==============================================================================
+/** The last stage before the speakers: adds the click, then master volume and a safety limiter, with meters.
+    It also moves the transport forward, once per block.
+*/
+class MasterProcessor final : public AudioProcessor
+{
+public:
+    explicit MasterProcessor (Transport&);
+
+    RecorderTap tap;              // the finished mix, exactly as it goes to the speakers
+
+    void setGain (float linear)   { gain.store (linear); }
+    float readPeak()              { return peak.exchange (0.0f); }       // output level since the last call
+    float readReduction()         { return reduction.exchange (1.0f); }  // lowest limiter gain since the last call (1 = idle)
+
+    /*  Personal monitor mixes. Input channels 0-1 are the main mix; after them come a stereo pair for
+        every mixer slot (one per instrument or microphone). Output channels 0-1 are the main mix;
+        after them come a stereo pair for every monitor mix, each with its own balance, level and limiter.
+    */
+    static constexpr int firstSendChannel = 2, firstMixChannel = 2;
+    void setSend (int mix, int slot, float level)  { sendTargets[(size_t) (mix * maxSlots + slot)].store (level); }
+    void setMix (int mix, bool active, float gain, bool click, bool mono);
+    void setMainMono (bool mono)                   { mainMono.store (mono); }   // fold the main mix to one channel on its way out
+    float readMixPeak (int mix)                    { return mixPeaks[(size_t) mix].exchange (0.0f); }
+
+    const String getName() const override                 { return "Master"; }
+    void prepareToPlay (double sampleRate, int) override;
+    void releaseResources() override                      {}
+    void processBlock (AudioBuffer<float>&, MidiBuffer&) override;
+    double getTailLengthSeconds() const override          { return 0.0; }
+    bool acceptsMidi() const override                     { return false; }
+    bool producesMidi() const override                    { return false; }
+    AudioProcessorEditor* createEditor() override         { return nullptr; }
+    bool hasEditor() const override                       { return false; }
+    int getNumPrograms() override                         { return 1; }
+    int getCurrentProgram() override                      { return 0; }
+    void setCurrentProgram (int) override                 {}
+    const String getProgramName (int) override            { return {}; }
+    void changeProgramName (int, const String&) override  {}
+    void getStateInformation (MemoryBlock&) override      {}
+    void setStateInformation (const void*, int) override  {}
+
+    static constexpr float ceiling = 0.891f;   // -1 dBFS: nothing leaves the app louder than this
+
+private:
+    Transport& transport;
+    std::atomic<float> gain { 1.0f }, peak { 0.0f }, reduction { 1.0f };
+    SmoothedValue<float> smoothed { 1.0f };
+    float envelope = 1.0f, release = 0.001f;
+
+    // click: a short decaying beep, higher on the first beat of each bar
+    int64 lastBeat = -1;
+    float clickLevel = 0.0f, clickPhase = 0.0f, clickStep = 0.0f, clickDecay = 0.999f;
+
+    // monitor mixes
+    std::array<std::atomic<float>, maxMixes * maxSlots> sendTargets {};
+    std::array<float, maxMixes * maxSlots> sendNow {};
+    std::array<std::atomic<float>, maxMixes> mixGains {}, mixPeaks {};
+    std::array<std::atomic<bool>, maxMixes> mixActive {}, mixClick {}, mixMono {};
+    std::atomic<bool> mainMono { false };
+    std::array<float, maxMixes> mixGainNow {}, mixEnvelope {};
+    AudioBuffer<float> sends;            // a private copy of every slot's signal for this block
+    std::vector<float> clickSignal;      // the click, so every mix can have it too
+};
+
+//==============================================================================
+/** Keeps a short, readable log of the MIDI arriving from every device, for the MIDI monitor. */
+class MidiLog final : public MidiInputCallback
+{
+public:
+    void handleIncomingMidiMessage (MidiInput* source, const MidiMessage&) override;
+    StringArray recent() const;        // newest last
+    void clear();
+    int total() const                  { return count.load(); }
+
+    static String describe (const MidiMessage&);
+
+private:
+    CriticalSection lock;
+    StringArray lines;
+    std::atomic<int> count { 0 };
+};
+
+//==============================================================================
+struct Member
+{
+    int id = 0;
+    InstrumentType type = InstrumentType::guitar;
+    String name;
+    String uid;                          // stays the same for as long as this member exists, in the room or saved away
+    String label;                        // what its player calls this instrument ("Tele", "Drop D"); empty for the usual name
+    int model = 0;                       // which picture stands for it in the room (index into art::models for the type): only a picture
+    int ownerId = 0;                     // set on a microphone or extra instrument that belongs to another member
+    int activeId = 0;                    // on an owner: which of their instruments is the one being played (-1 = none: all switched off)
+    bool standby = false;                // an instrument its owner has switched away from (kept loaded, but silent)
+    float ampX = -1.0f;                  // where this instrument's amp stands across the room (fraction of its width), or -1
+    int ampSide = 0;                     // which side of the room it was placed on (-1 left, 1 right), to notice its owner changing sides
+    int amp = 0;                         // noAmp hides this instrument's amp; anything else shows the one its plugin has
+    Point<float> pos { 0.5f, 0.7f };     // where the member stands, as a fraction of the room
+
+    std::optional<PluginDescription> plugin;
+    bool loading = false;
+    String loadError;
+    int loadSerial = 0;
+    MemoryBlock pendingState;            // plugin state kept while the plugin isn't instantiated
+
+    int inputChannel = 0;                // device input feeding the plugin, -1 for none
+    float gainDb = 0.0f;
+    bool muted = false;
+
+    Image picture;                       // optional snapshot of the plugin UI shown instead of the drawing
+
+    int slot = -1;                       // which mixer slot this instrument or microphone feeds
+
+    // A band member's personal monitor mix (unused on the extra things they carry)
+    int mixIndex = -1;                   // which of the monitor mixes is theirs, or -1
+    int mixOutput = -1;                  // where it plays from: an output code (see Engine::outputChoices), or -1 for off
+    float mixLevelDb = 0.0f;
+    bool mixClick = true;                // whether they hear the click
+    std::map<int, float> sends;          // their level for each instrument, by its id, in dB (0 if not listed)
+    float mixMeter = 0.0f;
+
+    AudioProcessorGraph::Node::Ptr pluginNode, gainNode;
+    std::unique_ptr<DocumentWindow> window;
+    float level = 0.0f;                  // smoothed meter value for the UI
+
+    bool isInstrumentPlugin() const      { return plugin && plugin->isInstrument; }
+
+    /** Archetype Nolly has four amps and four cabs of its own. When it is this instrument's plugin (and the
+        instrument is a guitar or bass, acoustic included), the amp in the room is whichever head and cab the plugin is set to.
+    */
+    bool followsNolly() const            { return plugin && plugin->name.containsIgnoreCase ("Nolly"); }
+
+    /** The Tone King Imperial plugin is a combo that comes in four colours. Each member chooses their own
+        colour for the amp in the room (the plugin itself shares one colour between all its copies).
+    */
+    bool followsToneKing() const         { return plugin && plugin->name.containsIgnoreCase ("Tone King"); }
+    /** Darkglass Ultimate is a bass rig: one of two cabinets, with one of two preamp pedals. The room shows
+        whichever the plugin is set to, the pedal standing on the cabinet.
+    */
+    bool followsDarkglass() const        { return plugin && plugin->name.containsIgnoreCase ("Darkglass"); }
+    bool followsPlugin() const           { return followsNolly() || followsToneKing() || followsDarkglass(); }
+    int darkglassPedal = 0, darkglassCab = 0;   // 0 B7K / 1 Vintage Ultra; 0 2x10 / 1 8x10: read from the plugin as it changes
+    AudioProcessorParameter* darkglassPedalParam = nullptr;
+    AudioProcessorParameter* darkglassCabParam = nullptr;
+    int toneKingColour = 3;              // 0 turquoise, 1 red, 2 brown, 3 cream
+
+    int nollyHead = 2, nollyCab = 2;     // 0 clean, 1 crunch, 2 rhythm, 3 lead: read from the plugin as it changes
+    AudioProcessor* nollySource = nullptr;
+    AudioProcessorParameter* nollyAmpParam = nullptr;
+    AudioProcessorParameter* nollyCabParam = nullptr;
+    AudioProcessorParameter* nollyLinkParam = nullptr;
+    bool isAcoustic() const              { return type == InstrumentType::guitar && ((model % guitarModels) + guitarModels) % guitarModels == acousticModel; }
+
+    /** An amp stands in the room only for a guitar or bass whose plugin has amps of its own (Archetype Nolly
+        or Tone King): the amp is the picture of that plugin. Anything else has no amp.
+    */
+    bool usesAmp() const                 { return (type == InstrumentType::guitar || type == InstrumentType::bass) && amp != noAmp && followsPlugin(); }
+    AudioProcessor* processor() const    { return pluginNode != nullptr ? pluginNode->getProcessor() : nullptr; }
+};
+
+//==============================================================================
+class Engine final : public ChangeBroadcaster,
+                     private ChangeListener,
+                     private Timer
+{
+public:
+    Engine();
+    ~Engine() override;
+
+    AudioDeviceManager deviceManager;
+    MidiLog midiLog;
+    Transport transport;
+
+    void setPlaying (bool);
+    void setBpm (float);
+    void setBeatsPerBar (int);
+    void setClick (bool on);
+    void tapTempo();                     // call on each tap; sets the tempo from the last few taps
+    OwnedArray<Member> members;
+
+    Member* find (int id) const;
+    Member& addMember (InstrumentType, bool acoustic = false);   // a guitar is electric unless told otherwise
+    void removeMember (int id);          // also removes any microphone that belongs to them
+
+    /*  Saved members. A member can be saved (their instruments, plugins and settings as they are at that
+        moment) so they can be brought back later, in this band or after others have come and gone. Saving is
+        always asked for: removing a member does not save them.
+    */
+    struct SavedMember { String uid, name, summary; };
+    Array<SavedMember> savedMembers() const;         // those not in the room at the moment
+    void saveMember (int id);                        // saves the member as they are now (replacing an earlier save)
+    bool isSaved (const Member&) const;
+    Member* addSavedMember (const String& uid);      // brings one back; nullptr if there is no such member
+    void forgetSavedMember (const String& uid);
+
+    // A member can carry more than their main instrument: a microphone, and extra instruments to switch between.
+    // Only one of a member's instruments sounds at a time; their microphone is always live.
+    Member& attach (Member& owner, InstrumentType, bool acoustic = false);
+
+    /*  What an instrument is called, for its player: the name they gave it, or else "Electric", "Acoustic",
+        "Bass"... with a number from the second of a kind that one person has ("Electric 2").
+        The picture in the room is only a picture, chosen for it at random when it is added.
+    */
+    String instrumentName (const Member&) const;
+    void setInstrumentName (Member&, const String&);   // empty goes back to the usual name
+    Array<Member*> attachmentsOf (int ownerId) const;
+    Member* micOf (int ownerId) const;
+    Array<Member*> instrumentsOf (const Member& owner) const;   // everything of theirs except microphones
+    Member* activeInstrument (const Member& owner) const;
+    void setActive (Member& owner, int instrumentId);   // -1 switches all of their instruments off
+
+    /*  The plugins offered for an instrument: first those made for it (a bass gets Darkglass, a guitar Nolly
+        and Tone King, a voice Mantra), then, only if the advanced option is on, the other amp and effect
+        plugins too. `madeFor` is given how many of the list are the first kind. Superior Drummer is a
+        MIDI instrument: it is offered to the MIDI instruments (drums and keys) and never to the others.
+    */
+    Array<PluginDescription> pluginChoices (InstrumentType, int* madeFor = nullptr) const;
+    bool anyPlugin = false;              // the advanced option: any amp or effect plugin on any guitar, bass or voice
+    void setAnyPlugin (bool);
+    void assignPlugin (Member&, const PluginDescription&, MemoryBlock state = {});
+    void clearPlugin (Member&);
+    void openEditor (Member&);
+    bool capturePicture (Member&);       // grabs the open plugin editor as the member's picture
+    void clickEditor (Member&, float xFraction, float yFraction);   // developer aid: clicks in the open plugin window
+    void clearPicture (Member&);
+
+    void setInput (Member&, int channel);
+    void setGainDb (Member&, float db);
+    void setMuted (Member&, bool);
+
+    // Recording: the full mix, plus (optionally) a separate file for every member who has a plugin.
+    void startRecording();
+    void stopRecording();
+    bool isRecording() const             { return recording; }
+    double recordingSeconds() const;
+    File recordingsFolder() const;
+    bool recordStems = true;
+    String notice;                       // a short message for the status line (e.g. where a recording was saved)
+    double noticeUntil = 0.0;
+
+    void setMasterDb (float db);
+    float masterDb = 0.0f;
+    float masterLevel = 0.0f;            // smoothed output level for the UI (linear, after the limiter)
+    float limiterDb = 0.0f;              // how hard the limiter is working right now, in dB of reduction
+    void touch();
+
+    /*  "Dial in a song": sets the guitars, bass and drums to sound like a record (see SongTone.h). There is
+        one for the app, used by the screen and the phones alike.
+    */
+    songtone::Dialer& dialer()           { return *songDialer; }
+
+    // Personal monitor mixes: each band member's own balance of everything, on their own output pair.
+    float sendDb (const Member& owner, int channelId) const;
+    void setSendDb (Member& owner, int channelId, float db);
+    void setMixOutput (Member& owner, int outputCode);
+
+    /*  Where a mix plays from is stored as an output code: -1 is off; 0, 1, 2... is a single output
+        (the mix is folded to mono); stereoOutput + n is the pair of outputs 2n+1 and 2n+2.
+    */
+    static constexpr int stereoOutput = 1000;
+    static bool isStereoOutput (int code)        { return code >= stereoOutput; }
+    static int firstChannelOf (int code)         { return isStereoOutput (code) ? (code - stereoOutput) * 2 : code; }
+    static String outputName (int code);
+    Array<int> outputChoices() const;            // every single output, then every stereo pair, the device offers
+    int mainOutput = stereoOutput;               // where the main mix plays from (outputs 1-2 unless changed)
+    void setMainOutput (int outputCode);
+    StringArray sharersOf (int mixOwnerId) const;   // which other mixes play from an output this one uses (0 = the main mix)
+    void setMixLevelDb (Member& owner, float db);
+    void setMixClick (Member& owner, bool on);
+
+
+    StringArray inputChannelNames() const;
+    String deviceSummary() const;
+
+    void startScan();
+    bool isScanning() const              { return scanner != nullptr; }
+    String scanStatus;
+
+    void updateMeters();
+    void followPluginAmps();             // keeps plugin-specific amps in the room matching what the plugin itself shows
+    void playTestNote (int midiNote);    // developer aid: sends one note to every instrument plugin
+    String describeLevels() const;       // developer aid: each member's output level and the master's
+    void saveIfDirty()                   { if (dirty) save(); }
+    File dataFolder() const              { return dataDir; }   // where this copy keeps its settings
+    void save();
+
+    /** A scene is a named snapshot of the whole band: who is in it, what each of them is playing,
+        their plugins and settings, and the master volume. The list of scenes, in order, is the setlist.
+    */
+    struct Scene
+    {
+        String name;
+        std::unique_ptr<XmlElement> band;
+    };
+
+    OwnedArray<Scene> scenes;
+    int currentScene = -1;               // the scene last recalled or saved, or -1
+
+    int addScene();                      // snapshots the band as a new scene at the end of the setlist
+    void updateScene (int index);        // overwrites a scene with the band as it is now
+    void recallScene (int index);
+    void stepScene (int delta);          // next (+1) or previous (-1) scene in the setlist
+    void renameScene (int index, const String& name);
+    void deleteScene (int index);
+    void moveScene (int index, int delta);
+
+private:
+    void load();
+    std::unique_ptr<XmlElement> createBandXml (const String& tag) const;
+    void writeMember (const Member&, XmlElement&) const;
+    void readMember (Member&, const XmlElement& saved, const XmlElement& band);
+    File libraryFile() const             { return dataDir.getChildFile ("members.xml"); }
+    XmlElement& library() const;         // the saved members, read from disk the first time it is wanted
+    void saveLibrary() const;
+    mutable std::unique_ptr<XmlElement> savedLibrary;
+
+    /*  Who has had whom at what level. A monitor mix is kept per member by number, which is lost when someone
+        leaves the room; this keeps every level ever set, by who they are (see Member::uid), so that when two
+        people are in the room together again each hears the other as they last had them. People who have
+        never met start at the usual level.
+    */
+    std::map<String, float> metLevels;   // "listener's uid|instrument's uid" -> dB
+    bool metLevelsChanged = false, madeUids = false;
+    static String metKey (const Member& listener, const Member& source)   { return listener.uid + "|" + source.uid; }
+    void rememberLevels();                           // notes every level set in the room as it stands
+    void recallLevels (const Array<Member*>& arrivals);   // gives arrivals, and those hearing them, the levels last used
+    File metLevelsFile() const           { return dataDir.getChildFile ("levels.xml"); }
+    void applyBandXml (const XmlElement&);
+    int pickPicture (InstrumentType, bool acoustic) const;   // one the band isn't already using, if there is one
+    void rewire (Member&);
+    void rewireAll();
+    void updateMixer();
+    void placeAmp (Member&);             // finds a free spot in the backline for a guitar or bass amp
+    void updateBackline();               // gives every amp in use a spot, and frees the spots of amps no longer used
+    int freeSlot() const;
+    void updateStandby();
+    void applyMute (Member&);
+    void enableMidiInputs();
+    void changeListenerCallback (ChangeBroadcaster*) override;
+    void timerCallback() override;
+    File pictureFile (const Member&) const;
+
+    File dataDir;
+    AudioPluginFormatManager formatManager;
+    VST3PluginFormat* vst3 = nullptr;
+    KnownPluginList knownPlugins;
+    std::unique_ptr<PluginDirectoryScanner> scanner;
+
+    AudioProcessorGraph graph;
+    AudioProcessorPlayer player;
+    AudioProcessorGraph::Node::Ptr audioIn, audioOut, midiIn, master;
+    MidiDeviceListConnection midiListConnection;
+
+    TimeSliceThread recordThread { "Live Room recorder" };
+    Array<GainProcessor*> recordingTaps;
+    bool recording = false;
+    double recordingStarted = 0.0;
+    File currentRecording;
+
+    int nextId = 1;
+    Array<double> tapTimes;
+    String mixRouting;                   // which monitor mix is wired to which outputs, to spot changes
+    bool dirty = false;
+    std::unique_ptr<songtone::Dialer> songDialer;
+
+    JUCE_DECLARE_WEAK_REFERENCEABLE (Engine)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Engine)
+};
