@@ -1,5 +1,4 @@
 #include "Engine.h"
-#include "SongTone.h"
 
 String instrumentLabel (InstrumentType t)
 {
@@ -520,7 +519,6 @@ Engine::Engine()
         knownPlugins.recreateFromXml (*xml);
 
     load();
-    songDialer = std::make_unique<songtone::Dialer> (*this);
 
     if (knownPlugins.getNumTypes() == 0)
         startScan();
@@ -528,7 +526,6 @@ Engine::Engine()
 
 Engine::~Engine()
 {
-    songDialer.reset();   // first, while the plugins it may be asked about are all still here
     stopRecording();
     stopTimer();
     scanner.reset();
@@ -2151,12 +2148,6 @@ void Engine::recallScene (int index)
     {
         currentScene = index;
         applyBandXml (*scene->band);
-
-        // The band has just been replaced as a whole: what "dial in a song" did last no longer describes it,
-        // and putting that back would write old settings over the scene. (Not done when the saved band is
-        // first loaded, nor when someone merely joins it.)
-        if (songDialer != nullptr)
-            songDialer->forget();
     }
 }
 

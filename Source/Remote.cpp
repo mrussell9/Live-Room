@@ -2,7 +2,6 @@
 #include "Art.h"
 #include "Presets.h"
 #include "PluginParameters.h"
-#include "SongTone.h"
 #include "SuperiorState.h"
 #include <csignal>
 #include <CommonCrypto/CommonDigest.h>
@@ -509,17 +508,6 @@ void Remote::answer (StreamingSocket& socket)
 
         replyText (socket, text.isEmpty() ? "503 Service Unavailable" : "200 OK", "application/json", text.isEmpty() ? String ("{}") : text);
     }
-    else if (method == "GET" && path == "/catalogue")
-    {
-        // what "dial in a song" tells the adviser about the band's plugins (see SongTone.h)
-        const auto text = askMessageThread ([weak = WeakReference<Engine> (&engine)]
-        {
-            auto* target = weak.get();
-            return target != nullptr ? JSON::toString (target->dialer().catalogue(), true) : String();
-        });
-
-        replyText (socket, text.isEmpty() ? "503 Service Unavailable" : "200 OK", "application/json", text.isEmpty() ? String ("{}") : text);
-    }
     else if (method == "GET" && path == "/shot")
     {
         // a picture of a plugin's own window as it is on the computer's screen right now (empty if it isn't open)
@@ -805,7 +793,6 @@ String Remote::describeBand() const
     set (root, "outputs", outputs);
     set (root, "plugins", plugins);
     set (root, "members", people);
-    set (root, "dial", engine.dialer().status());   // "dial in a song": idle, working, done or failed
     return JSON::toString (root, true);
 }
 
@@ -1083,31 +1070,6 @@ void Remote::apply (Engine& engine, const var& command)
 
         if (file.existsAsFile())
             superior::write (*thing->processor(), file.loadFileAsString());
-    }
-    else if (action == "dial")
-    {
-        engine.dialer().start (command["song"].toString());   // "dial in a song": see SongTone.h
-    }
-    else if (action == "dialUndo")
-    {
-        engine.dialer().undo();
-    }
-    else if (action == "dialCancel")
-    {
-        engine.dialer().cancel();
-    }
-    else if (action == "dialApply" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
-    {
-        // developer aid, only in a test copy: applies a recipe written by hand, without asking the adviser
-        engine.dialer().apply (command["recipe"]);
-    }
-    else if ((action == "sceneAdd" || action == "sceneRecall") && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
-    {
-        // developer aid, only in a test copy: saves the band as a scene, or recalls one by its place in the setlist
-        if (action == "sceneAdd")
-            engine.addScene();
-        else if (isPositiveAndBelow ((int) command["n"], engine.scenes.size()))
-            engine.recallScene ((int) command["n"]);
     }
     else if (action == "windowClose" && thing != nullptr)
     {

@@ -2,9 +2,7 @@
 
 #include "Engine.h"
 
-/** What Live Room shows of a plugin's parameters, wherever it shows them: on the phone (Remote.cpp) and
-    in the catalogue the song adviser is given (SongTone.cpp).
-*/
+/** What Live Room shows of a plugin's parameters on the phone (used by Remote.cpp). */
 
 /*  The parameters of a plugin worth showing to a person, each with the group the plugin files it under. */
 struct ShownParameter { AudioProcessorParameter* parameter; String group; };

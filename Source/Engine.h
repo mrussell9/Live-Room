@@ -2,8 +2,6 @@
 
 #include <JuceHeader.h>
 
-namespace songtone { class Dialer; }   // "Dial in a song" (SongTone.h)
-
 enum class InstrumentType { drums, guitar, bass, keys, vocals };
 constexpr int noAmp = 3;   // the value of Member::amp that means "show no amp"
 constexpr int guitarModels = 4, acousticModel = 3;   // the acoustic is the last guitar model, and plays without an amp
@@ -349,10 +347,6 @@ public:
     float limiterDb = 0.0f;              // how hard the limiter is working right now, in dB of reduction
     void touch();
 
-    /*  "Dial in a song": sets the guitars, bass and drums to sound like a record (see SongTone.h). There is
-        one for the app, used by the screen and the phones alike.
-    */
-    songtone::Dialer& dialer()           { return *songDialer; }
 
     // Personal monitor mixes: each band member's own balance of everything, on their own output pair.
     float sendDb (const Member& owner, int channelId) const;
@@ -466,7 +460,6 @@ private:
     Array<double> tapTimes;
     String mixRouting;                   // which monitor mix is wired to which outputs, to spot changes
     bool dirty = false;
-    std::unique_ptr<songtone::Dialer> songDialer;
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (Engine)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Engine)
