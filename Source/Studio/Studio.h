@@ -1,0 +1,90 @@
+#pragma once
+
+#include "Project.h"
+
+class Engine;
+
+/** The Studio: Live Room's recorder and timeline. It plays a Project (Project.h) through the same band,
+    plugins and mixer as the live room, and records the band into it.
+
+    HOW IT FITS THE LIVE ROOM
+      - The band keeps playing live exactly as before; the Studio adds recorded tracks beside them.
+      - A "wet" audio track plays into the main mix and every monitor mix like one more instrument.
+      - A "dry" audio track and a "midi" track play through their member's plugin, in place of that member's
+        live input while the timeline is playing (so a recorded bare guitar can be given a new sound, and a
+        recorded drum performance a new kit). A member whose dry or midi track is ARMED plays live instead.
+      - The timeline has a position. Plugins see it as their host transport (Superior Drummer's grooves, tempo
+        delays), and the click follows it.
+
+    WHAT RECORDING CAPTURES, for every armed track, all at once and sample-aligned:
+      wet track    the member's sound after their plugin and before their volume
+      dry track    the member's bare input, before their plugin
+      midi track   what the member's MIDI instrument (the e-drums) sent
+    Recording a member for the first time makes their tracks. Recording over existing clips makes a new take
+    and keeps the old ones beneath it (Project: take groups). Latency is compensated: what is recorded lines
+    up with what the player heard.
+
+    Everything here is called on the message thread. The audio thread reads a snapshot of the project that is
+    rebuilt whenever the project changes: it never touches the ValueTree, takes a lock or reads a file itself.
+*/
+namespace studio
+{
+class Studio final : public ChangeBroadcaster   // tells listeners when play/record state or the open project changes
+{
+public:
+    explicit Studio (Engine&);
+    ~Studio() override;
+
+    // ---- the open project (there is always one; it may be new and unsaved)
+    Project& project();
+    File projectsFolder() const;                 // <data folder>/Projects
+    bool newProject (const String& name);        // at the audio device's sample rate and the band's tempo
+    bool openProject (const String& name);
+    void saveProject();                          // also happens by itself after edits, and when recording stops
+
+    // ---- transport
+    void play();                                 // from the current position
+    void stop();                                 // stops playing or recording; a second stop returns to where play began
+    void record();                               // records every armed track, after the count-in if there is one
+    bool isPlaying() const;
+    bool isRecording() const;
+    bool isCountingIn() const;
+    int64 position() const;                      // the playhead, in samples (safe to call at screen refresh rate)
+    void locate (int64 position);                // works while stopped or playing
+    void setCountInBars (int bars);              // 0..4
+    int countInBars() const;
+
+    /** Punch: with a range set, record() plays from a little before it and records only inside it. */
+    void setPunch (int64 from, int64 to, bool on);
+    bool punchOn() const;
+    int64 punchStart() const;
+    int64 punchEnd() const;
+
+    // ---- tracks and the band
+    /** Makes sure this member's instrument has its tracks (wet and dry for a guitar, bass or voice; wet and midi
+        for a MIDI instrument) and returns them. Used when arming someone for the first time.
+    */
+    Array<ValueTree> tracksFor (int memberId);
+    void armMember (int memberId, bool armed);   // arms or disarms all of that member's tracks
+    float trackLevel (int trackId) const;        // 0..1 peak since last asked, for the meters
+
+    // ---- pictures of the audio
+    AudioThumbnailCache& thumbnails();
+    AudioFormatManager& formats();
+
+    // ---- export
+    /** Renders a stretch of the timeline to WAV files faster than real time, exactly as it would play: the mix,
+        and optionally a file per track. `progress` is called on the message thread with 0..1; returning false
+        from it cancels. Returns false if it could not start (already exporting, or recording).
+    */
+    bool exportMix (const File& folder, int64 from, int64 to, bool stemsToo,
+                    std::function<bool (double)> progress, std::function<void (bool ok, String message)> finished);
+    bool isExporting() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Studio)
+};
+}

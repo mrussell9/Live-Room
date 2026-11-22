@@ -25,6 +25,8 @@ target_sources(LiveRoom PRIVATE
     Source/Remote.cpp
     Source/Presets.cpp
     Source/SuperiorState.cpp
+    Source/Studio/Project.cpp
+    Source/Studio/Studio.cpp
     Source/Snapshot.mm)
 
 # Artwork rendered by art/render.py

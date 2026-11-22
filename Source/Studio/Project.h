@@ -1,0 +1,139 @@
+#pragma once
+
+#include <JuceHeader.h>
+
+/** A Studio project: what the band has recorded and how it is arranged on the timeline.
+
+    It is a juce::ValueTree, so every screen can listen to it and every edit can be undone. Nothing here
+    touches audio hardware or plugins: the timeline engine (Studio.h) reads a project and plays it.
+
+    ON DISK   <Live Room's data folder>/Projects/<name>/project.xml      this tree
+                                                       /media/*.wav       the recordings its clips play
+              Recordings are never altered or deleted by an edit: a clip is a window onto a file. So every
+              edit is instant, undoable and safe.
+
+    TIME      Every position and length is in samples at the project's sample rate (int64). Bars and beats
+              are worked out from the project's tempo for display and snapping.
+
+    THE TREE
+      PROJECT    name, sampleRate, bpm, beatsPerBar, loopStart, loopEnd, loopOn, nextId
+        TRACK    id, name, kind ("audio" | "midi"), colour,
+                 member        the uid of the band member's instrument this track belongs to (Member::uid), or ""
+                 source        "wet"  recorded after the instrument's plugin: plays straight into the mix
+                               "dry"  recorded before it (the bare guitar or bass): plays THROUGH that member's
+                                      plugin as it is set now, so the sound can be changed after recording
+                               (a "midi" track always plays through its member's instrument plugin)
+                 gainDb, pan (-1..1), mute, solo, armed, height
+          CLIP   id, name, start, length,
+                 file          audio: the recording's file name inside media/
+                 offset        audio: where in that file the clip begins. midi: how much of its own start is trimmed
+                 gainDb, fadeIn, fadeOut (samples), mute,
+                 take          clips recorded over the same stretch share a take group (an id); one of a group
+                               is heard, the others are kept muted beneath it
+            NOTE   t, length (samples from the clip's untrimmed start), note (0..127), velocity (1..127)   midi clips only
+            CC     t, number, value                                                                        midi clips only
+          AUTOMATION   parameter ("gain" | "pan")
+            POINT      t (timeline samples), value (gain: dB, pan: -1..1)
+        MARKER   id, t, name
+*/
+namespace studio
+{
+namespace ids
+{
+    #define STUDIO_ID(name) inline const Identifier name { #name };
+    STUDIO_ID (PROJECT) STUDIO_ID (TRACK) STUDIO_ID (CLIP) STUDIO_ID (NOTE) STUDIO_ID (CC)
+    STUDIO_ID (AUTOMATION) STUDIO_ID (POINT) STUDIO_ID (MARKER)
+    STUDIO_ID (id) STUDIO_ID (name) STUDIO_ID (sampleRate) STUDIO_ID (bpm) STUDIO_ID (beatsPerBar)
+    STUDIO_ID (loopStart) STUDIO_ID (loopEnd) STUDIO_ID (loopOn) STUDIO_ID (nextId)
+    STUDIO_ID (kind) STUDIO_ID (colour) STUDIO_ID (member) STUDIO_ID (source)
+    STUDIO_ID (gainDb) STUDIO_ID (pan) STUDIO_ID (mute) STUDIO_ID (solo) STUDIO_ID (armed) STUDIO_ID (height)
+    STUDIO_ID (start) STUDIO_ID (length) STUDIO_ID (file) STUDIO_ID (offset)
+    STUDIO_ID (fadeIn) STUDIO_ID (fadeOut) STUDIO_ID (take)
+    STUDIO_ID (t) STUDIO_ID (note) STUDIO_ID (velocity) STUDIO_ID (number) STUDIO_ID (value) STUDIO_ID (parameter)
+    #undef STUDIO_ID
+}
+
+//==============================================================================
+class Project final
+{
+public:
+    Project();   // an empty, unsaved project at 48 kHz, 120 bpm, 4 beats to the bar
+
+    /** Projects live side by side in one folder. `create` makes a new one (adding a number to the name if it
+        is taken); `open` reads one. Both return false, leaving this project as it was, if that can't be done.
+    */
+    static StringArray namesIn (const File& projectsFolder);
+    bool create (const File& projectsFolder, const String& name, double sampleRate, double bpm, int beatsPerBar);
+    bool open (const File& projectFolder);
+    bool save();                         // writes project.xml (safely: a failed write never loses the last good one)
+    bool isDirty() const;                // changed since it was last saved or opened
+    File folder() const;                 // empty until created or opened
+    File mediaFolder() const;
+    File mediaFile (const String& fileName) const;
+    File newMediaFile (const String& wantedName) const;   // a name in media/ that isn't in use ("John - Bass 3.wav")
+
+    ValueTree tree;                      // the PROJECT. Listen to it; change it only through the functions below,
+    UndoManager undo;                    // so that every change can be undone and ids stay unique.
+
+    String name() const;
+    double sampleRate() const;
+    double bpm() const;
+    int beatsPerBar() const;
+    void setTempo (double bpm, int beatsPerBar);
+    int64 length() const;                // the end of the last clip
+    double samplesPerBeat() const;
+    int64 snapToBeat (int64 position, double fractionOfBeat = 1.0) const;   // the nearest grid line
+    String barsBeats (int64 position) const;                                // "12.3" (bar.beat), counting from 1
+    void setLoop (int64 from, int64 to, bool on);
+
+    /** Each group of calls made for one action by the user starts with this, so one undo takes it all back. */
+    void beginEdit (const String& whatItIs);
+
+    // ---- tracks
+    int numTracks() const;
+    ValueTree track (int index) const;
+    ValueTree trackWithId (int id) const;
+    ValueTree addTrack (const String& name, const String& kind, const String& memberUid, const String& source, int atIndex = -1);
+    void removeTrack (const ValueTree& track);
+    void moveTrack (const ValueTree& track, int toIndex);
+    ValueTree trackFor (const String& memberUid, const String& kind, const String& source) const;   // the first such, or invalid
+
+    // ---- clips. Every function keeps a clip inside its file (audio) and its length above zero.
+    ValueTree addAudioClip (const ValueTree& track, const String& fileName, int64 start, int64 length, int64 offset = 0);
+    ValueTree addMidiClip (const ValueTree& track, int64 start, int64 length);
+    ValueTree clipWithId (int id) const;
+    void removeClip (const ValueTree& clip);
+    void moveClip (const ValueTree& clip, int64 newStart, const ValueTree& toTrack = {});   // to a track of the same kind only
+    void trimClip (const ValueTree& clip, int64 newStart, int64 newEnd);   // moves an edge without moving what is heard
+    ValueTree splitClip (const ValueTree& clip, int64 at);                 // returns the new right-hand part (invalid if `at` is outside)
+    ValueTree duplicateClip (const ValueTree& clip, int64 newStart);
+    void setFades (const ValueTree& clip, int64 fadeIn, int64 fadeOut);
+    Array<ValueTree> clipsOverlapping (const ValueTree& track, int64 from, int64 to) const;
+
+    // ---- takes
+    int newTakeGroup();
+    Array<ValueTree> takesOf (const ValueTree& clip) const;                // every clip of its group, itself included
+    void chooseTake (const ValueTree& clip);                               // this one is heard, the rest of its group muted
+
+    // ---- midi
+    ValueTree addNote (const ValueTree& clip, int64 t, int64 length, int note, int velocity);
+    void removeNote (const ValueTree& note);
+
+    // ---- automation
+    ValueTree automation (const ValueTree& track, const String& parameter, bool createIfMissing);
+    ValueTree addPoint (const ValueTree& automation, int64 t, double value);   // kept in order of time
+    double valueAt (const ValueTree& automation, int64 t, double valueIfEmpty) const;   // straight lines between points
+
+    // ---- markers
+    ValueTree addMarker (int64 t, const String& name);
+
+private:
+    int takeId();
+    File projectFolder;
+    bool dirty = false;
+    struct Watcher;
+    std::unique_ptr<Watcher> watcher;    // notes changes, for isDirty()
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Project)
+};
+}
