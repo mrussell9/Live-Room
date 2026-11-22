@@ -308,6 +308,7 @@ StringArray claudeCommand (const File& claude, const char* model, const String& 
              "--json-schema", schema,
              "--system-prompt", systemPrompt,
              "--model", model,
+             "--effort", "low",   // measured: the same tunings as the slow way, in a quarter of the time
              "--tools", "",
              "--strict-mcp-config",
              "--setting-sources", "",
@@ -633,7 +634,7 @@ Fields:
 - song, artist: the proper title and the performer of the recording you are describing.
 - confidence: "high" when you know the record and its sound well; "medium" when you know the song but are unsure of details or of which version is meant; "low" when you barely know it.
 - summary: one or two plain sentences for the band about the sound of the record.
-- guitar, bass, drums: three or four dense sentences each, written for a sound engineer who will dial the tone in without hearing the record. Describe the main sound the player needs for most of the song, and mention a clearly different section (clean verse, loud chorus) in a clause.
+- guitar, bass, drums: at most two dense sentences each, written for a sound engineer who will dial the tone in without hearing the record: how much gain, how bright, which effects and how much room. Describe the main sound the player needs for most of the song, and mention a clearly different section (clean verse, loud chorus) in a clause. Be brief throughout: the band is waiting.
   guitar: the guitar and amp used if you know them; how clean or driven it is (clean, edge of breakup, crunch, high gain, fuzz); its EQ character (bright, dark, scooped, mid-heavy); which effects are audibly on (chorus, delay and roughly how long, reverb, tremolo, wah, compression) and that it is dry if it is.
   bass: picked or fingered; clean, gritty or distorted; round and deep, or clanky and bright; any effect (chorus, fuzz, octave, envelope filter).
   drums: the character of the kit and recording (tight dry 70s, big roomy rock, punchy modern rock, metal with a clicky kick, loose vintage, jazz or brushes, electronic or programmed); how the snare and kick are tuned and damped; how much room is heard.
@@ -641,7 +642,7 @@ Fields:
 
 Tuning (guitarTuning for the guitar, bassTuning for the bass guitar; the bass may differ from the guitar)
 A wrong tuning is heard at once, so take care here. The players are only ever asked to be in standard tuning or in drop D. A record whose tuning is one of those two moved down or up as a whole is reached by a pitch shifter set in semitones (transpose), from whichever of the two has the same shape.
-- evidence: fill this in first, as working notes of a sentence or two: the key the song sounds in on the record, the lowest note the main riff or chords reach and where it is fretted, any open strings that ring, and what this band tuned to on this album. Work the tuning out from that rather than from habit. Remember that many bands tune every string down a half step or a whole step as a matter of course, that a studio recording and the band's live versions often differ, and that a part may be capoed.
+- evidence: fill this in first, as working notes of one short sentence: the key the song sounds in on the record, the lowest note the main riff or chords reach and where it is fretted, any open strings that ring, and what this band tuned to on this album. Work the tuning out from that rather than from habit. Remember that many bands tune every string down a half step or a whole step as a matter of course, that a studio recording and the band's live versions often differ, and that a part may be capoed.
 - record: what the record is played in, in a few words for the player ("Standard", "Drop D", "E flat standard", "D standard", "Drop C", "Standard, capo 2", "Open G").
 - tuneTo: "Standard" or "Drop D": what the player should have the instrument in.
 - transpose: whole semitones, negative for lower. 0 when none is needed.
