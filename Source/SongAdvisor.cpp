@@ -42,6 +42,9 @@ constexpr auto rigModel   = "sonnet";   // turns that description into a preset 
 
 constexpr double overallSeconds = 90.0;   // the longest ask() may take altogether
 constexpr double briefSeconds   = 45.0;   // and the longest the first round may take of that
+constexpr size_t maxAnswerBytes = 4 * 1024 * 1024;   // an answer is a few KB; anything like this is a runaway
+constexpr int maxKitLevels = 3;           // what the drum question promises: a nudge to a few pieces, no more
+constexpr double maxKitLevelDb = 4.0;
 constexpr int maxSongLength = 200;
 constexpr int maxSettings = 40;           // it is asked for 24 at most; the "Off" switches that keep a preset's
                                           // effects out tend to come last, so a few over are let through
@@ -64,7 +67,7 @@ public:
 
     bool start (const StringArray& commandLine, const String& input, const File& folder)
     {
-        inputFile = folder.getChildFile ("ask-" + String::toHexString (Random::getSystemRandom().nextInt64()) + ".txt");
+        const auto inputFile = folder.getChildFile ("ask-" + String::toHexString (Random::getSystemRandom().nextInt64()) + ".txt");
 
         if (! inputFile.replaceWithText (input, false, false, "\n"))
             return false;
@@ -111,11 +114,11 @@ public:
         posix_spawn_file_actions_destroy (&actions);
         posix_spawnattr_destroy (&attributes);
         ::close (ends[1]);
+        inputFile.deleteFile();   // the program has it open by now, which is all it needs: nothing is left behind
 
         if (failed != 0)
         {
             ::close (ends[0]);
-            inputFile.deleteFile();
             return false;
         }
 
@@ -128,24 +131,37 @@ public:
     bool running() const    { return readEnd >= 0; }
     int descriptor() const  { return readEnd; }
 
-    /*  Takes whatever the program has written so far, without waiting for more. Once it has closed its
-        output there is nothing further wanted from it.
+    /*  Takes some of what the program has written so far, without waiting for more: one piece per call, so
+        that whoever is waiting always gets back to checking the clock and the Stop button even if the
+        program never stops writing. Once it has closed its output there is nothing further wanted from it;
+        and one that writes far more than any answer could be is stopped, and what it wrote thrown away.
     */
     void collect()
     {
-        while (readEnd >= 0)
-        {
-            char buffer[8192];
-            const auto got = ::read (readEnd, buffer, sizeof (buffer));
+        if (readEnd < 0)
+            return;
 
-            if (got > 0)
-                written.append (buffer, (size_t) got);
-            else if (got == 0 || (errno != EAGAIN && errno != EINTR))
+        char buffer[65536];
+        const auto got = ::read (readEnd, buffer, sizeof (buffer));
+
+        if (got > 0)
+        {
+            written.append (buffer, (size_t) got);
+
+            if (written.size() > maxAnswerBytes)
+            {
+                overflowed = true;
+                written = {};
                 stop();
-            else
-                break;
+            }
+        }
+        else if (got == 0 || (errno != EAGAIN && errno != EINTR))
+        {
+            stop();
         }
     }
+
+    bool wroteTooMuch() const   { return overflowed; }
 
     void stop()
     {
@@ -165,8 +181,6 @@ public:
 
             pid = 0;
         }
-
-        inputFile.deleteFile();
     }
 
     String output() const   { return String::fromUTF8 (written.data(), (int) written.size()); }
@@ -197,8 +211,8 @@ private:
 
     pid_t pid = 0;
     int readEnd = -1;
+    bool overflowed = false;
     std::string written;
-    File inputFile;
 
     JUCE_DECLARE_NON_COPYABLE (Child)
 };
@@ -258,7 +272,7 @@ bool canRun (const File& f)   { return f.existsAsFile() && ::access (f.getFullPa
     this looks in the places it is normally installed, and failing that asks a login shell.
     (LIVEROOM_CLAUDE names another program to run instead: that is how this file is tested.)
 */
-File findClaude()
+File findClaude (const std::function<bool()>& shouldStop)
 {
     if (const auto named = SystemStats::getEnvironmentVariable ("LIVEROOM_CLAUDE", {}); named.isNotEmpty())
         return canRun (File (named)) ? File (named) : File();
@@ -274,7 +288,7 @@ File findClaude()
 
     if (shell.start ({ "/bin/zsh", "-lc", "command -v claude" }, {}, workFolder()))
     {
-        waitFor ({ &shell }, secondsNow() + 8.0, {});
+        waitFor ({ &shell }, secondsNow() + 8.0, shouldStop);
         const auto lines = StringArray::fromLines (shell.output().trim());
 
         if (const auto last = lines[lines.size() - 1].trim(); last.startsWithChar ('/') && canRun (File (last)))
@@ -346,8 +360,14 @@ Reply readReply (const String& printed)
 
     if (! report.isObject())
     {
-        reply.error = printed.trim().isEmpty() ? String ("Claude gave no answer. Try again.")
-                                               : inPlainWords (printed.trim());
+        // Not the report it should be. If it is a short plain message ("Not logged in"), pass on what it
+        // means; anything else (a cut-off or mangled report) isn't worth showing anyone.
+        const auto text = printed.trim();
+        const auto message = text.length() < 300 && ! text.startsWithChar ('{') && ! text.startsWithChar ('[');
+
+        reply.error = text.isEmpty() ? String ("Claude gave no answer. Try again.")
+                    : message        ? inPlainWords (text)
+                                     : String ("Claude's answer couldn't be read. Try again.");
         return reply;
     }
 
@@ -377,6 +397,18 @@ Reply readReply (const String& printed)
     return reply;
 }
 
+Reply replyOf (const Child& child)
+{
+    if (child.wroteTooMuch())
+    {
+        Reply reply;
+        reply.error = "Claude's answer couldn't be read. Try again.";
+        return reply;
+    }
+
+    return readReply (child.output());
+}
+
 //==============================================================================
 // The catalogue, read into plain structures (it is checked too: it arrives as JSON like everything else).
 
@@ -401,7 +433,10 @@ struct Rig
     Array<Setting> settings;
     Array<Piece> kit;
 
+    bool acoustic = false;   // an acoustic guitar: its sound is left alone, only its tuning is said
+
     bool isDrums() const   { return instrument == "Drums"; }
+    bool isAsked() const   { return ! acoustic && (presets.size() > 0 || settings.size() > 0); }   // gets a question of its own
 
     const PresetName* preset (int index) const
     {
@@ -437,6 +472,11 @@ String oneLine (const var& v, int longest)
     return v.toString().replaceCharacters ("\r\n\t", "   ").trim().substring (0, longest);
 }
 
+/*  A text from an answer: only if it really is one (a list or a number where a sentence should be is
+    nothing, not "[Array]").
+*/
+String answerText (const var& v, int longest)   { return v.isString() ? oneLine (v, longest) : String(); }
+
 StringArray texts (const var& list, int longest)
 {
     StringArray result;
@@ -449,7 +489,8 @@ StringArray texts (const var& list, int longest)
 }
 
 /*  Settings that have nothing to do with how a song sounds, or that would do harm if moved: stepping to
-    the next preset, bypassing the plugin, retuning it, its overall level (the mixer's job), the noise gate
+    the next preset, bypassing the plugin, retuning it, its overall level (the mixer's job: a hostile or
+    careless answer must not be able to make an instrument much louder), the noise gate
     (which depends on the player's guitar, not the song), and the fine detail of microphones on the cabinet
     (which the preset has already chosen well, and where "Custom IR" with no file loaded means silence).
     Left out of what the adviser is shown, and so refused if it names one anyway.
@@ -457,6 +498,11 @@ StringArray texts (const var& list, int longest)
 bool worthOffering (const String& name)
 {
     if (name == "Bypass")
+        return false;
+
+    // how loud the cabinet or the amp comes out, after everything that shapes the tone ("Cab L Level",
+    // "Clean Amp Output"): turning these up only makes the instrument louder in the room
+    if ((name.startsWithIgnoreCase ("Cab ") && name.endsWithIgnoreCase (" Level")) || name.endsWithIgnoreCase (" Output"))
         return false;
 
     for (const auto* part : { "Preset Previous", "Preset Next", "Macro Parameter", "Transpose", "Input Gain", "Output Gain",
@@ -496,6 +542,7 @@ Array<Rig> rigsIn (const var& catalogue)
         rig.player = oneLine (item["player"], 60);
         rig.plugin = oneLine (item["plugin"], 80);
         rig.currentPreset = wholeNumber (item["currentPreset"], -1);
+        rig.acoustic = item["acoustic"].isBool() && (bool) item["acoustic"] && rig.instrument == "Guitar";
 
         if (rig.id < 0 || ! (rig.instrument == "Guitar" || rig.instrument == "Bass" || rig.instrument == "Drums"))
             continue;
@@ -535,7 +582,8 @@ Array<Rig> rigsIn (const var& catalogue)
                     rig.kit.add (piece);
             }
 
-        if (rig.presets.size() > 0 || rig.settings.size() > 0)
+        // a guitar or bass is kept even with nothing to choose from: its tuning still has to be said
+        if (rig.isAsked() || ! rig.isDrums())
             rigs.add (rig);
     }
 
@@ -663,31 +711,51 @@ void set (var& o, const char* name, const var& value)   { o.getDynamicObject()->
 /*  The brief's tuning for this guitar or bass, held to what the contract allows: the player is asked for
     standard or drop D and nothing else, the shift is whole semitones within an octave, a capo is a fret
     from 0 to 12, and a tuning that can't be had by shifting (an open tuning, say) is only ever told to the
-    player, never shifted towards.
+    player, never shifted towards. "unsure" is how a guess is kept from passing as fact: a wrong tuning is
+    heard at once, and the screens say "best guess" beside it.
 */
 var checkedTuning (const Rig& rig, const var& brief)
 {
-    const auto& said = brief[rig.instrument == "Bass" ? "bassTuning" : "guitarTuning"];
-    const auto other = oneLine (said["other"], 60);
-    auto record = oneLine (said["record"], 60);
+    const auto isBass = rig.instrument == "Bass";
+    const auto& said = brief[isBass ? "bassTuning" : "guitarTuning"];
+    const auto other = answerText (said["other"], 60);
+    auto record = answerText (said["record"], 60);
 
     if (record.isEmpty())
         record = other.isNotEmpty() ? other.upToFirstOccurrenceOf (":", false, false).trim() : String ("Standard");
 
+    const auto dropD = other.isEmpty() && said["tuneTo"].toString().trim().equalsIgnoreCase ("Drop D");
+    const auto transpose = other.isEmpty() ? jlimit (-12, 12, wholeNumber (said["transpose"], 0)) : 0;
+
+    // Unsure when it says so itself; and when what it calls the tuning doesn't agree with what it tells
+    // the player to do about it, since one of the two is wrong.
+    auto unsure = ! (said["sure"].isBool() && (bool) said["sure"]);
+
+    if (other.isEmpty())
+    {
+        const auto name = record.toLowerCase();
+        const auto namesDrop = name.contains ("drop");
+        auto namesShift = namesDrop && ! name.contains ("drop d");   // drop C, drop B...: drop D moved down
+
+        for (const auto* sign : { "flat", "sharp", "d standard", "c standard", "b standard", "half step", "half-step", "whole step",
+                                  "whole-step", "semitone", "step down", "tuned down", "\xe2\x99\xad", "#" })
+            namesShift = namesShift || name.contains (String::fromUTF8 (sign));
+
+        for (const auto* note : { "eb", "db", "ab", "bb", "gb" })
+            namesShift = namesShift || name.containsWholeWord (note);
+
+        if ((namesDrop && ! dropD) || (namesShift && transpose == 0))
+            unsure = true;
+    }
+
     auto tuning = object();
     set (tuning, "record", record);
-    set (tuning, "tuneTo", other.isEmpty() && said["tuneTo"].toString().trim().equalsIgnoreCase ("Drop D") ? "Drop D" : "Standard");
-    set (tuning, "transpose", other.isEmpty() ? jlimit (-12, 12, wholeNumber (said["transpose"], 0)) : 0);
-    set (tuning, "capo", jlimit (0, 12, wholeNumber (said["capo"], 0)));
+    set (tuning, "tuneTo", dropD ? "Drop D" : "Standard");
+    set (tuning, "transpose", transpose);
+    set (tuning, "capo", isBass ? 0 : jlimit (0, 12, wholeNumber (said["capo"], 0)));   // nobody capos a bass
+    set (tuning, "unsure", unsure);
     set (tuning, "other", other);
     return tuning;
-}
-
-/*  False when the brief says it is estimating this instrument's tuning rather than recalling it. */
-bool tuningIsSure (const Rig& rig, const var& brief)
-{
-    const auto& sure = brief[rig.instrument == "Bass" ? "bassTuning" : "guitarTuning"]["sure"];
-    return sure.isBool() && (bool) sure;
 }
 
 String tuningInWords (const var& tuning)
@@ -713,7 +781,7 @@ String briefQuestion (const String& song, const Array<Rig>& rigs)
     StringArray instruments;
 
     for (const auto& rig : rigs)
-        instruments.add (rig.instrument + " (" + rig.plugin + ")");
+        instruments.add (rig.instrument + " (" + (rig.acoustic ? String ("acoustic") : rig.plugin) + ")");
 
     return "<song>" + song + "</song>\n\nThe band's instruments: " + instruments.joinIntoString (", ") + "\n";
 }
@@ -784,9 +852,9 @@ String settingLines (const Rig& rig)
 String rigQuestion (const Rig& rig, const var& brief)
 {
     String text;
-    text << "SONG: \"" << oneLine (brief["song"], 120) << "\" by " << oneLine (brief["artist"], 120) << "\n"
-         << "THE RECORD: " << oneLine (brief["summary"], 600) << "\n"
-         << "THE " << rig.instrument.toUpperCase() << " ON THE RECORD: " << oneLine (brief[Identifier (rig.instrument.toLowerCase())], 1200) << "\n\n"
+    text << "SONG: \"" << answerText (brief["song"], 120) << "\" by " << answerText (brief["artist"], 120) << "\n"
+         << "THE RECORD: " << answerText (brief["summary"], 600) << "\n"
+         << "THE " << rig.instrument.toUpperCase() << " ON THE RECORD: " << answerText (brief[Identifier (rig.instrument.toLowerCase())], 1200) << "\n\n"
          << (rig.isDrums() ? String() : "TUNING: " + tuningInWords (checkedTuning (rig, brief)) + "\n\n")
          << "THE PLUGIN: " << rig.plugin << " (" << rig.instrument << ")\n"
          << "PRESET LOADED NOW: ";
@@ -873,12 +941,12 @@ var checkedRig (const Rig& rig, const var& answer, const var& brief)
                 for (const auto& piece : rig.kit)
                     inKit = inKit || piece.box == box;
 
-                if (! inKit || boxes.contains (box) || ! isNumber (item["db"]))
+                if (! inKit || boxes.contains (box) || ! isNumber (item["db"]) || levels.size() >= maxKitLevels)
                     continue;
 
                 auto entry = object();
                 set (entry, "box", box);
-                set (entry, "db", jlimit (-12.0, 6.0, (double) item["db"]));
+                set (entry, "db", jlimit (-maxKitLevelDb, maxKitLevelDb, (double) item["db"]));
                 levels.add (entry);
                 boxes.add (box);
             }
@@ -886,16 +954,24 @@ var checkedRig (const Rig& rig, const var& answer, const var& brief)
         set (result, "kitLevels", levels);
     }
 
-    auto why = oneLine (answer["why"], 300);
-
     if (! rig.isDrums())
-    {
         set (result, "tuning", checkedTuning (rig, brief));
 
-        if (! tuningIsSure (rig, brief))   // a wrong tuning is heard at once: never pass a guess off as fact
-            why << (why.isEmpty() ? "" : " ") << "The tuning is a best guess: check it against the record.";
-    }
+    set (result, "why", answerText (answer["why"], 300));
+    return result;
+}
 
+/*  A guitar's or bass's part of the recipe when no sound was chosen for it: its sound is left as it is, but
+    it is still there with its tuning, so that the band is never left with some instruments shifted for
+    the last song and some for this one.
+*/
+var tuningOnlyRig (const Rig& rig, const var& brief, const String& why)
+{
+    auto result = object();
+    set (result, "rig", rig.id);
+    set (result, "preset", -1);
+    set (result, "set", Array<var>());
+    set (result, "tuning", checkedTuning (rig, brief));
     set (result, "why", why);
     return result;
 }
@@ -947,7 +1023,10 @@ Advice ask (const String& typed, const var& catalogue,
         return advice;
     }
 
-    const auto claude = findClaude();
+    const auto claude = findClaude (shouldStop);
+
+    if (shouldStop != nullptr && shouldStop())
+        return gaveUp (Wait::stopped);
 
     if (claude == File())
     {
@@ -973,7 +1052,7 @@ Advice ask (const String& typed, const var& catalogue,
         if (const auto how = waitFor ({ &child }, jmin (deadline, secondsNow() + briefSeconds), shouldStop); how != Wait::finished)
             return gaveUp (how);
 
-        const auto reply = readReply (child.output());
+        const auto reply = replyOf (child);
 
         if (! reply.ok)
         {
@@ -984,20 +1063,26 @@ Advice ask (const String& typed, const var& catalogue,
         brief = reply.answer;
     }
 
-    const auto known = brief["known"].isBool() && (bool) brief["known"] && oneLine (brief["song"], 120).isNotEmpty();
+    const auto known = brief["known"].isBool() && (bool) brief["known"];
+
+    if (known && answerText (brief["song"], 120).isEmpty())   // says it knows the song but doesn't name it
+    {
+        advice.error = "Claude's answer couldn't be read. Try again.";
+        return advice;
+    }
 
     advice.recipe = object();
-    set (advice.recipe, "song", known ? oneLine (brief["song"], 120) : song);
-    set (advice.recipe, "artist", known ? oneLine (brief["artist"], 120) : String());
+    set (advice.recipe, "song", known ? answerText (brief["song"], 120) : song);
+    set (advice.recipe, "artist", known ? answerText (brief["artist"], 120) : String());
     set (advice.recipe, "known", known);
     auto confidence = known ? confidenceWord (brief["confidence"]) : String ("low");
 
     for (const auto& rig : rigs)
-        if (known && ! rig.isDrums() && ! tuningIsSure (rig, brief) && confidence == "high")
+        if (known && ! rig.isDrums() && (bool) checkedTuning (rig, brief)["unsure"] && confidence == "high")
             confidence = "medium";   // sure of the song but not of how an instrument is tuned
 
     set (advice.recipe, "confidence", confidence);
-    set (advice.recipe, "summary", known ? oneLine (brief["summary"], 600) : String());
+    set (advice.recipe, "summary", known ? answerText (brief["summary"], 600) : String());
     set (advice.recipe, "rigs", Array<var>());
 
     if (! known)   // not a song it recognises: say so rather than guess, and change nothing
@@ -1006,17 +1091,22 @@ Advice ask (const String& typed, const var& catalogue,
         return advice;
     }
 
-    // 2. every instrument at once: which preset, and which settings on top?
-    std::vector<std::unique_ptr<Child>> children;
+    // 2. every instrument that has something to choose, at once: which preset, and which settings on top?
+    std::vector<std::unique_ptr<Child>> children;   // one for each rig, in step with rigs; idle where none is asked
     std::vector<Child*> waitingOn;
 
     for (const auto& rig : rigs)
     {
         auto child = std::make_unique<Child>();
-        child->start (claudeCommand (claude, rigModel, rig.isDrums() ? drumSystemPrompt : ampSystemPrompt,
-                                     rig.isDrums() ? drumSchema : ampSchema),
-                      rigQuestion (rig, brief), folder);
-        waitingOn.push_back (child.get());
+
+        if (rig.isAsked())
+        {
+            child->start (claudeCommand (claude, rigModel, rig.isDrums() ? drumSystemPrompt : ampSystemPrompt,
+                                         rig.isDrums() ? drumSchema : ampSchema),
+                          rigQuestion (rig, brief), folder);
+            waitingOn.push_back (child.get());
+        }
+
         children.push_back (std::move (child));
     }
 
@@ -1037,20 +1127,42 @@ Advice ask (const String& typed, const var& catalogue,
     if (const auto how = waitFor (waitingOn, deadline, shouldStop, progress); how != Wait::finished)
         return gaveUp (how);
 
+    /*  Every guitar and bass gets its part, whatever happened to its question: a sound if one was chosen,
+        and its tuning regardless. (Drums have no tuning to say, so a drum kit with no answer is left out.)
+    */
     Array<var> chosen;
     String firstError;
+    int asked = 0, answered = 0;
 
     for (int i = 0; i < rigs.size(); ++i)
     {
-        const auto reply = readReply (children[(size_t) i]->output());
+        const auto& rig = rigs.getReference (i);
+
+        if (! rig.isAsked())
+        {
+            chosen.add (tuningOnlyRig (rig, brief, rig.acoustic ? "Acoustic: its sound is left as it is."
+                                                                 : "Nothing to choose from here; its tuning has been set."));
+            continue;
+        }
+
+        ++asked;
+        const auto reply = replyOf (*children[(size_t) i]);
 
         if (reply.ok)
-            chosen.add (checkedRig (rigs.getReference (i), reply.answer, brief));
-        else if (firstError.isEmpty())
+        {
+            ++answered;
+            chosen.add (checkedRig (rig, reply.answer, brief));
+            continue;
+        }
+
+        if (firstError.isEmpty())
             firstError = reply.error;
+
+        if (! rig.isDrums())
+            chosen.add (tuningOnlyRig (rig, brief, "Couldn't choose a sound for this one; its tuning has been set."));
     }
 
-    if (chosen.isEmpty())   // an instrument or two missing is still worth having; none at all is a failure
+    if (asked > 0 && answered == 0)   // not one sound chosen: that is a failure, and nothing at all is changed
     {
         advice.recipe = var();
         advice.error = firstError;

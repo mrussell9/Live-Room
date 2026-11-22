@@ -1437,7 +1437,14 @@ const DIAL_ICON = '<svg viewBox="0 0 22 22" fill="none" stroke="currentColor" st
 /*  A tuning, in words for the player. Players are only ever asked to be in standard or drop D; the plugin
     shifts the rest. Returns { retune, action, detail }: when retune is true, `action` is the thing to do
     and `detail` what else to know; when false, `action` is one quiet line. null when there is no tuning (drums). */
+// When Live Room isn't sure of a tuning it says so, right beside the instruction.
 function dialTuning(t) {
+  const said = dialTuningSure(t);
+  if (said && t.unsure === true) said.detail = (said.detail ? said.detail + ' ' : '') + 'This tuning is a best guess: check it against the record.';
+  return said;
+}
+
+function dialTuningSure(t) {
   if (!t || typeof t !== 'object') return null;
   const dropD = /drop\s*d\b/i.test(dialWords(t.tuneTo)), home = dropD ? 'drop D' : 'standard';
   const n = Math.max(-24, Math.min(24, Math.round(+t.transpose || 0)));

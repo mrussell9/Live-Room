@@ -1101,6 +1101,14 @@ void Remote::apply (Engine& engine, const var& command)
         // developer aid, only in a test copy: applies a recipe written by hand, without asking the adviser
         engine.dialer().apply (command["recipe"]);
     }
+    else if ((action == "sceneAdd" || action == "sceneRecall") && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: saves the band as a scene, or recalls one by its place in the setlist
+        if (action == "sceneAdd")
+            engine.addScene();
+        else if (isPositiveAndBelow ((int) command["n"], engine.scenes.size()))
+            engine.recallScene ((int) command["n"]);
+    }
     else if (action == "windowClose" && thing != nullptr)
     {
         if (thing->window != nullptr)

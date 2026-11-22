@@ -2227,6 +2227,11 @@ Status readStatus (const var& from)
                 r.tuning = tuningNote (textIn (tuning, "record", 60), textIn (tuning, "tuneTo", 60),
                                        numberIn (tuning, "transpose", -24, 24), numberIn (tuning, "capo", 0, 24),
                                        textIn (tuning, "other", 120), tuning["retune"].isBool() && (bool) tuning["retune"]);
+
+                // When the adviser isn't sure of the tuning, that is said right beside the instruction.
+                if (tuning["unsure"].isBool() && (bool) tuning["unsure"])
+                    r.tuning.text << (r.tuning.text.endsWithChar ('.') ? " " : ". ")
+                                  << "This tuning is a best guess: check it against the record.";
             }
 
             s.rigs.add (r);

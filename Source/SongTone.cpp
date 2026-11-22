@@ -9,7 +9,8 @@ namespace
 {
 constexpr int longestSong = 120;                        // characters of a song's name that are kept
 constexpr int mostChoices = 24;                         // a parameter with more positions than this is described by a scale instead
-constexpr float quietestDb = -60.0f, loudestDb = 12.0f; // the range a drum's level can be set in (as on the phone)
+constexpr float gentlestNudgeDb = 4.0f;                 // a drum's level is only ever set within this much of 0 dB
+constexpr int mostKitLevels = 3;                        // ...and for no more than this many drums in a recipe
 constexpr int textLength = 24;                          // how much of a parameter's value text is kept
 
 var object()   { return var (new DynamicObject()); }
@@ -83,19 +84,59 @@ String levelText (float db)
     return (rounded > 0.0 ? "+" : "") + String (rounded, 1) + " dB";
 }
 
-/*  Some parameters are not for an adviser to turn: the buttons that step to the next preset, the tuner,
-    the plugin's own bypass. Transpose is set too, but only from a recipe's tuning (see below), never as a knob.
+/*  A player's own level and noise gate: the plugin's Input Gain and Output Gain, and its gate. They are set
+    for that player's instrument and place in the mix, not for a song, yet the plugins' presets carry them.
+    So they are never offered or accepted as settings, and are put back after a preset has been loaded.
+*/
+bool isLevelOrGate (const String& name)
+{
+    return name.containsIgnoreCase ("Input Gain") || name.containsIgnoreCase ("Output Gain")
+        || name.startsWithIgnoreCase ("Gate ") || name.containsIgnoreCase (" Gate ") || name.containsIgnoreCase ("Noise Gate");
+}
+
+/*  The parameters a recipe may set. Everything else is left out of the catalogue and refused in a recipe,
+    whatever the adviser was or wasn't shown:
+      - the player's level and gate (above), and the levels of the cabinet's microphones (the mixer's job);
+      - the fine detail of microphones on the cabinet (the preset has chosen it well, and "Custom IR" with
+        no file loaded means silence);
+      - anything to do with tempo and sync (that follows the band's clock);
+      - the buttons that step to the next preset, the tuner, the plugin's own bypass;
+      - Transpose, which is set only from a recipe's tuning (see below), never as a knob.
 */
 bool isToneParameter (const ShownParameter& item)
 {
-    static const StringArray unhelpful { "Bypass", "Tuner", "Metronome", "Transpose", "Preset Previous", "Preset Next" };
-    const auto name = item.parameter->getName (80);
+    const auto name = item.parameter->getName (80).trim();
 
-    for (const auto& word : unhelpful)
-        if (name.equalsIgnoreCase (word) || item.group.equalsIgnoreCase (word))
+    for (const auto* whole : { "Bypass", "Tuner", "Metronome" })
+        if (name.equalsIgnoreCase (whole) || item.group.equalsIgnoreCase (whole))
             return false;
 
-    return true;
+    if (isLevelOrGate (name))
+        return false;
+
+    for (const auto* part : { "Preset Previous", "Preset Next", "Macro Parameter", "Transpose", " Mic ", "Room L ", "Room R ",
+                              " Tweeter", "Tempo", "Sync" })
+        if (name.containsIgnoreCase (part))
+            return false;
+
+    if (name.endsWithIgnoreCase (" Note"))   // a delay's note length, which goes with its sync
+        return false;
+
+    // a cabinet side's own level ("Cab L Level")
+    return ! (name.startsWithIgnoreCase ("Cab ") && name.endsWithIgnoreCase (" Level"));
+}
+
+/*  The number of semitones in a plugin's text for its Transpose ("-2 st", "+3", "-2.0 st"), if there is one. */
+std::optional<int> semitonesIn (const String& shown)
+{
+    const auto text = shown.replace (String::fromUTF8 ("\xe2\x88\x92"), "-");   // a proper minus sign
+    const auto at = text.indexOfAnyOf ("0123456789");
+
+    if (at < 0)
+        return {};
+
+    const auto number = roundToInt (text.substring (at).getDoubleValue());
+    return at > 0 && text[at - 1] == '-' ? -number : number;
 }
 
 var describeParameter (const ShownParameter& item)
@@ -156,25 +197,22 @@ struct Transposer
                 for (int step = 0; step < places; ++step)
                 {
                     const auto value = (float) step / (float) (places - 1);
-                    const auto text = textAt (*item.parameter, value).replace (String::fromUTF8 ("\xe2\x88\x92"), "-");   // a proper minus sign
+                    const auto number = semitonesIn (textAt (*item.parameter, value));
 
-                    if (! text.containsAnyOf ("0123456789"))
+                    if (! number.has_value())
                         continue;
 
-                    const auto number = text.retainCharacters ("-0123456789").getIntValue();
-
-                    if (const auto found = stretches.find (number); found != stretches.end())
+                    if (const auto found = stretches.find (*number); found != stretches.end())
                         found->second.second = value;
                     else
-                        stretches[number] = { value, value };
+                        stretches[*number] = { value, value };
                 }
 
                 // Where the numbers run evenly from one end to the other (-12 to 12, say) each has an exact place,
                 // and that is used if the plugin agrees it reads so; otherwise the middle of its stretch.
                 const auto semitonesAt = [&item] (float value)
                 {
-                    return textAt (*item.parameter, value).replace (String::fromUTF8 ("\xe2\x88\x92"), "-")
-                                                          .retainCharacters ("-0123456789").getIntValue();
+                    return semitonesIn (textAt (*item.parameter, value)).value_or (1000);
                 };
 
                 for (const auto& [number, stretch] : stretches)
@@ -435,6 +473,23 @@ void Dialer::cancel()
     Work::changed (*this);
 }
 
+void Dialer::forget()
+{
+    auto& w = *work;
+
+    if (w.state == Work::State::idle && w.before.empty() && w.job == nullptr)
+        return;   // nothing to forget
+
+    w.dropJob();
+    w.before.clear();
+    w.result = var();
+    w.state = Work::State::idle;
+    w.song.clear();
+    w.stage.clear();
+    w.error.clear();
+    Work::changed (*this);
+}
+
 bool Dialer::canUndo() const
 {
     return ! work->before.empty();
@@ -498,11 +553,21 @@ var Dialer::catalogue() const
         set (rig, "rig", m->id);
         set (rig, "instrument", instrumentLabel (m->type));
         set (rig, "label", engine.instrumentName (*m));
+
+        if (m->isAcoustic())
+            set (rig, "acoustic", true);
+
         set (rig, "player", playerOf (engine, *m));
         set (rig, "plugin", m->plugin->name);
         Array<var> names;
 
-        if (isSuperior (*m))
+        if (m->isAcoustic())
+        {
+            // An acoustic guitar's sound is left alone: it is listed only so that its tuning is given.
+            set (rig, "currentPreset", -1);
+            set (rig, "presets", names);
+        }
+        else if (isSuperior (*m))
         {
             // Superior Drummer: the kit presets of its sound libraries, and the drums in the kit with their levels
             const auto kit = superior::describe (superior::read (processor));
@@ -607,6 +672,8 @@ void Dialer::apply (const var& recipe)
             seen.add (m->id);
             auto& processor = *m->processor();
             const auto drums = isSuperior (*m);
+            const auto stringed = m->type != InstrumentType::drums;   // a guitar or a bass: it has a tuning
+            const auto acoustic = m->isAcoustic();                    // gets its tuning and nothing else, whatever the recipe says
             const auto shown = drums ? Array<ShownParameter>() : shownParameters (processor);
 
             // the whole plugin as it is now, so undo() can put it back
@@ -619,7 +686,7 @@ void Dialer::apply (const var& recipe)
             struct Wanted { AudioProcessorParameter* parameter; float value; String was; };
             Array<Wanted> wanted;
 
-            if (const auto* settings = rig["set"].getArray())
+            if (const auto* settings = acoustic ? nullptr : rig["set"].getArray())
                 for (const auto& setting : *settings)
                 {
                     if (! isWholeNumber (setting["i"]) || ! isNumber (setting["value"]))
@@ -651,8 +718,16 @@ void Dialer::apply (const var& recipe)
             String presetName;
             StringArray changes;
 
+            // The player's own level and gate, as they are now: a preset would bring its own, so they are put back after it.
+            struct Held { AudioProcessorParameter* parameter; float value; };
+            Array<Held> held;
+
+            for (const auto& item : shown)
+                if (isLevelOrGate (item.parameter->getName (80).trim()))
+                    held.add ({ item.parameter, item.parameter->getValue() });
+
             // --- the preset to start from
-            if (const auto index = isWholeNumber (rig["preset"]) ? (int) rig["preset"] : -1; index >= 0)
+            if (const auto index = isWholeNumber (rig["preset"]) && ! acoustic ? (int) rig["preset"] : -1; index >= 0)
             {
                 if (drums)
                 {
@@ -670,6 +745,15 @@ void Dialer::apply (const var& recipe)
                 }
 
                 changedHere = presetName.isNotEmpty();
+
+                if (changedHere)
+                    for (const auto& item : held)
+                        if (std::abs (item.parameter->getValue() - item.value) > 1.0e-6f)
+                        {
+                            item.parameter->beginChangeGesture();
+                            item.parameter->setValueNotifyingHost (item.value);
+                            item.parameter->endChangeGesture();
+                        }
             }
 
             // --- then the settings to change from there. (Loading a preset is done by the time load() returns:
@@ -695,7 +779,7 @@ void Dialer::apply (const var& recipe)
             //     preset) never stays.
             var tuning;
 
-            if (! drums)
+            if (stringed)
             {
                 const auto& asked = rig["tuning"];
                 const auto tuneTo = asked["tuneTo"].toString() == "Drop D" ? String ("Drop D") : String ("Standard");
@@ -721,7 +805,10 @@ void Dialer::apply (const var& recipe)
                 set (tuning, "transpose", really);
                 set (tuning, "capo", capo);
                 set (tuning, "other", other);
-                set (tuning, "retune", tuneTo == "Drop D" || really != 0 || capo > 0 || other.isNotEmpty());
+                set (tuning, "unsure", asked["unsure"].isBool() && (bool) asked["unsure"]);
+
+                // the player has something to do or to know (and must be told if the plugin couldn't be shifted as asked)
+                set (tuning, "retune", tuneTo == "Drop D" || really != 0 || capo > 0 || other.isNotEmpty() || really != semitones);
             }
 
             // --- drums: the levels of the drums in the kit, all written in one go
@@ -740,7 +827,9 @@ void Dialer::apply (const var& recipe)
                     const auto box = (int) level["box"];
                     const auto db = (float) (double) level["db"];
 
-                    if (! std::isfinite (db) || db < quietestDb || db > loudestDb || boxes.contains (box))
+                    // Only a touch, and only on a few drums: a song is a reason to nudge the kick or the snare,
+                    // not to remix the kit. Anything more than that in a recipe is passed over.
+                    if (! std::isfinite (db) || db < -gentlestNudgeDb || db > gentlestNudgeDb || boxes.contains (box) || boxes.size() >= mostKitLevels)
                         continue;
 
                     for (const auto& piece : kit.pieces)

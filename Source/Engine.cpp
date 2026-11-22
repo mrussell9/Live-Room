@@ -2151,6 +2151,12 @@ void Engine::recallScene (int index)
     {
         currentScene = index;
         applyBandXml (*scene->band);
+
+        // The band has just been replaced as a whole: what "dial in a song" did last no longer describes it,
+        // and putting that back would write old settings over the scene. (Not done when the saved band is
+        // first loaded, nor when someone merely joins it.)
+        if (songDialer != nullptr)
+            songDialer->forget();
     }
 }
 

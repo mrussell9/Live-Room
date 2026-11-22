@@ -22,6 +22,8 @@
       rig = { "rig": 7,                       the instrument's id (Member::id)
               "instrument": "Bass",           "Guitar" | "Bass" | "Drums"
               "label": "Bass",                Engine::instrumentName
+              "acoustic": true,               only on an acoustic guitar. Its sound is left alone (no preset, nothing
+                                              set): the adviser answers for it with the tuning and nothing else.
               "player": "John",
               "plugin": "Darkglass Ultimate",
               "currentPreset": 12,            index into presets, or -1
@@ -61,6 +63,8 @@
                  "capo": 0,                   the fret a capo goes on, when the record uses one over standard or drop D
                                               (0 for none). A capo is only ever noted for the player: it is never
                                               turned into a transpose.
+                 "unsure": false,             true when the adviser isn't confident of this tuning. The screens say so
+                                              right beside the instruction ("Best guess: check it against the record").
                  "other": "" }                when the record is in a tuning that is neither standard nor drop D
                                               moved up or down as a whole (an open tuning, DADGAD, seven strings...):
                                               its name and the notes, low to high ("Open G: D G D G B D"). Then the
@@ -83,12 +87,17 @@
                                           "changes": [ "Gain 4.2 → 6.5", ... ],
                                           "tuning": { "record": "Drop C", "tuneTo": "Drop D",
                                                       "transpose": -2,          what the plugin was really set to
-                                                      "capo": 0, "other": "",
+                                                      "capo": 0, "other": "", "unsure": false,
                                                       "retune": true },         shown as a prompt: see below
                                           "why": "..." } ] } }
 
                 "tuning" is there for every guitar and bass in the result. "retune" is true when the player
-                has something to do or to know: tuneTo is "Drop D", transpose isn't 0, there is a capo, or "other" is set. The screens put it
+                has something to do or to know: tuneTo is "Drop D", transpose isn't 0, there is a capo, "other" is set, or
+                the plugin could not be set to the transpose the recipe asked for.
+
+                Every guitar and bass in the catalogue gets a rig in the recipe, even when the adviser could not
+                choose it a sound (then preset is -1 and "set" is empty): the band must never be left with some
+                instruments shifted for the last song and some for this one. The screens put it
                 in front of the player ("Tune to drop D. The plugin is shifting you down 2 semitones to drop C.").
 
     PHONE       POST /cmd  {"a":"dial","song":"..."}   {"a":"dialUndo"}   {"a":"dialCancel"}
@@ -125,6 +134,8 @@ public:
     void cancel();
     bool canUndo() const;
     void undo();                        // puts every plugin it changed back as it was before the last song
+    void forget();                      // the band has been changed some other way (a scene recalled): the last
+                                        // result no longer describes it and must not be undone. Back to idle.
 
     var status() const;                 // as above
     std::function<void()> onChange;     // called (message thread) whenever status() would read differently
