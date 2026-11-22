@@ -8,7 +8,7 @@
     touches audio hardware or plugins: the timeline engine (Studio.h) reads a project and plays it.
 
     ON DISK   <Live Room's data folder>/Projects/<name>/project.xml      this tree
-                                                       /media/*.wav       the recordings its clips play
+                                                       media/<name>.wav   the recordings its clips play
               Recordings are never altered or deleted by an edit: a clip is a window onto a file. So every
               edit is instant, undoable and safe.
 
@@ -58,6 +58,7 @@ class Project final
 {
 public:
     Project();   // an empty, unsaved project at 48 kHz, 120 bpm, 4 beats to the bar
+    ~Project();
 
     /** Projects live side by side in one folder. `create` makes a new one (adding a number to the name if it
         is taken); `open` reads one. Both return false, leaving this project as it was, if that can't be done.
@@ -89,6 +90,13 @@ public:
     /** Each group of calls made for one action by the user starts with this, so one undo takes it all back. */
     void beginEdit (const String& whatItIs);
 
+    /** Sets one property of a track, clip, note, point or marker, undoably and checked: a track's name, gainDb,
+        pan, mute, solo, armed, height or colour; a clip's name, gainDb or mute; a marker's name or t. Anything
+        that has its own function below (a clip's start, length, offset, fades, take...) is refused here, as is
+        any property the node doesn't have. Returns false if refused.
+    */
+    bool set (const ValueTree& node, const Identifier& property, const var& value);
+
     // ---- tracks
     int numTracks() const;
     ValueTree track (int index) const;
@@ -113,19 +121,26 @@ public:
     // ---- takes
     int newTakeGroup();
     Array<ValueTree> takesOf (const ValueTree& clip) const;                // every clip of its group, itself included
-    void chooseTake (const ValueTree& clip);                               // this one is heard, the rest of its group muted
+    void chooseTake (const ValueTree& clip);                               // this one is heard; those of its group that overlap it are muted
+    void setTakeGroup (const ValueTree& clip, int group);                  // puts a clip in a group (used when recording over something)
 
     // ---- midi
     ValueTree addNote (const ValueTree& clip, int64 t, int64 length, int note, int velocity);
     void removeNote (const ValueTree& note);
+    void moveNote (const ValueTree& note, int64 t, int64 length, int noteNumber, int velocity);
+    ValueTree addCC (const ValueTree& clip, int64 t, int number, int value);
+    void removeCC (const ValueTree& cc);
 
     // ---- automation
     ValueTree automation (const ValueTree& track, const String& parameter, bool createIfMissing);
     ValueTree addPoint (const ValueTree& automation, int64 t, double value);   // kept in order of time
     double valueAt (const ValueTree& automation, int64 t, double valueIfEmpty) const;   // straight lines between points
+    void movePoint (const ValueTree& point, int64 t, double value);            // kept in order of time
+    void removePoint (const ValueTree& point);
 
     // ---- markers
     ValueTree addMarker (int64 t, const String& name);
+    void removeMarker (const ValueTree& marker);
 
 private:
     int takeId();

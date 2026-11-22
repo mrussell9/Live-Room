@@ -1,0 +1,1325 @@
+#include "Timeline.h"
+#include "../Engine.h"
+
+namespace studio
+{
+namespace
+{
+/** Moves a value towards a target by no more than `most`. */
+float towards (float value, float target, float most) noexcept
+{
+    return target > value ? jmin (target, value + most) : jmax (target, value - most);
+}
+
+/** Track volume and pan as the gain of each side. Centre is full on both sides, so a recording plays back
+    at the level it was made.
+*/
+void sideGains (const TrackPlan& track, int64 t, float& left, float& right) noexcept
+{
+    const auto gain = Decibels::decibelsToGain (track.gainDb.at (t), -90.0f);
+    const auto pan = jlimit (-1.0f, 1.0f, track.pan.at (t));
+    left = gain * jmin (1.0f, 1.0f - pan);
+    right = gain * jmin (1.0f, 1.0f + pan);
+}
+
+bool silencedByRecording (const TrackPlan& track, const Timeline::Block& b) noexcept
+{
+    return track.armed && b.recordPass && b.pos >= b.muteFrom && b.pos < b.muteTo;
+}
+}
+
+//==============================================================================
+Source::Source (const File& f, AudioFormatManager& formats, double projectRate) : file (f)
+{
+    reader.reset (formats.createReaderFor (file));
+
+    if (reader == nullptr || reader->lengthInSamples <= 0 || reader->sampleRate <= 0.0 || reader->numChannels == 0)
+        return;
+
+    channels = jmin (2, (int) reader->numChannels);
+    ratio = reader->sampleRate / projectRate;
+    resampled = std::abs (ratio - 1.0) > 1.0e-9;
+    length = resampled ? (int64) std::floor ((double) reader->lengthInSamples / ratio) : reader->lengthInSamples;
+
+    const auto pieces = (size_t) ((length + chunkFrames - 1) / chunkFrames);
+    table = std::vector<std::atomic<Chunk*>> (pieces);
+
+    for (auto& entry : table)
+        entry.store (nullptr);
+
+    wantedAt.assign (pieces, 0);
+    usable = length > 0;
+}
+
+Source::~Source()
+{
+    for (auto& entry : table)
+        delete entry.load();
+}
+
+bool Source::fetch (int64 from, int n, float* left, float* right) const noexcept
+{
+    auto complete = true;
+    auto done = 0;
+
+    while (done < n)
+    {
+        const auto at = from + done;
+
+        if (at < 0 || at >= length)   // outside the recording: silence, and nothing to wait for
+        {
+            const auto count = at < 0 ? (int) jmin ((int64) (n - done), -at) : n - done;
+            FloatVectorOperations::clear (left + done, count);
+            FloatVectorOperations::clear (right + done, count);
+            done += count;
+            continue;
+        }
+
+        const auto index = (size_t) (at / chunkFrames);
+        const auto within = (int) (at % chunkFrames);
+        const auto count = jmin (n - done, chunkFrames - within);
+
+        if (const auto* chunk = table[index].load (std::memory_order_acquire))
+        {
+            const auto* data = chunk->data.get();
+            FloatVectorOperations::copy (left + done, data + within, count);
+            FloatVectorOperations::copy (right + done, data + (channels > 1 ? chunkFrames : 0) + within, count);
+        }
+        else
+        {
+            FloatVectorOperations::clear (left + done, count);
+            FloatVectorOperations::clear (right + done, count);
+            complete = false;
+        }
+
+        done += count;
+    }
+
+    return complete;
+}
+
+bool Source::load (int index)
+{
+    const ScopedLock guard (readLock);
+
+    if (! usable || ! isPositiveAndBelow (index, numChunks()))
+        return false;
+
+    if (isLoaded (index))
+        return true;
+
+    auto chunk = std::make_unique<Chunk>();
+    chunk->data.calloc ((size_t) (channels * chunkFrames));
+    float* sides[2] = { chunk->data.get(), chunk->data.get() + chunkFrames };
+    const auto first = (int64) index * chunkFrames;
+
+    if (! resampled)
+    {
+        AudioBuffer<float> view (sides, channels, chunkFrames);
+        const auto count = (int) jmin ((int64) chunkFrames, reader->lengthInSamples - first);
+
+        if (! reader->read (&view, 0, count, first, true, true))
+            return false;
+    }
+    else
+    {
+        // Made at another sample rate: each project sample is worked out from the four file samples around
+        // where it falls (a smooth curve through them). Good enough to play; not a mastering-grade conversion.
+        const auto sourceFirst = (int64) std::floor ((double) first * ratio) - 1;
+        const auto sourceCount = (int) std::ceil ((double) chunkFrames * ratio) + 4;
+        scratch.setSize (channels, sourceCount, false, false, true);
+        scratch.clear();
+
+        const auto readFrom = jmax ((int64) 0, sourceFirst);
+        const auto readCount = (int) jmin ((int64) sourceCount - (readFrom - sourceFirst), reader->lengthInSamples - readFrom);
+
+        if (readCount > 0 && ! reader->read (&scratch, (int) (readFrom - sourceFirst), readCount, readFrom, true, true))
+            return false;
+
+        for (int ch = 0; ch < channels; ++ch)
+        {
+            const auto* in = scratch.getReadPointer (ch);
+
+            for (int i = 0; i < chunkFrames; ++i)
+            {
+                const auto where = (double) (first + i) * ratio - (double) sourceFirst;
+                const auto k = (int) where;
+                const auto f = (float) (where - (double) k);
+                const auto a = in[k - 1], b = in[k], c = in[jmin (k + 1, sourceCount - 1)], d = in[jmin (k + 2, sourceCount - 1)];
+                sides[ch][i] = b + 0.5f * f * (c - a + f * (2.0f * a - 5.0f * b + 4.0f * c - d + f * (3.0f * (b - c) + d - a)));
+            }
+        }
+    }
+
+    table[(size_t) index].store (chunk.release(), std::memory_order_release);
+    loaded.push_back (index);
+    return true;
+}
+
+Source::Chunk* Source::unload (int index)
+{
+    const ScopedLock guard (readLock);
+    loaded.erase (std::remove (loaded.begin(), loaded.end(), index), loaded.end());
+    return table[(size_t) index].exchange (nullptr);
+}
+
+//==============================================================================
+CaptureSink::CaptureSink (int numChannels, int capacityFrames)
+    : channels (numChannels), fifo (capacityFrames), store (numChannels, capacityFrames)
+{
+    store.clear();
+}
+
+void CaptureSink::push (const float* const* data, int numAvailable, int n) noexcept
+{
+    if ((gate != nullptr && ! *gate) || numAvailable <= 0)
+        return;
+
+    auto from = 0;
+
+    if (const auto toSkip = skip.load (std::memory_order_relaxed); toSkip > 0)
+    {
+        from = (int) jmin ((int64) n, toSkip);
+        skip.store (toSkip - from, std::memory_order_relaxed);
+        n -= from;
+    }
+
+    const auto left = remaining.load (std::memory_order_relaxed);
+    n = (int) jmin ((int64) n, left);
+
+    if (n <= 0)
+        return;
+
+    remaining.store (left - n, std::memory_order_relaxed);
+
+    int start1, size1, start2, size2;
+    fifo.prepareToWrite (n, start1, size1, start2, size2);
+    auto loudest = 0.0f;
+
+    for (int ch = 0; ch < channels; ++ch)
+    {
+        const auto* source = data[jmin (ch, numAvailable - 1)] + from;
+        FloatVectorOperations::copy (store.getWritePointer (ch, start1), source, size1);
+
+        if (size2 > 0)
+            FloatVectorOperations::copy (store.getWritePointer (ch, start2), source + size1, size2);
+
+        const auto range = FloatVectorOperations::findMinAndMax (source, n);
+        loudest = jmax (loudest, -range.getStart(), range.getEnd());
+    }
+
+    fifo.finishedWrite (size1 + size2);
+    taken.fetch_add (size1 + size2, std::memory_order_relaxed);
+
+    if (size1 + size2 < n)
+        dropped.fetch_add (n - size1 - size2, std::memory_order_relaxed);
+
+    if (loudest > peak.load (std::memory_order_relaxed))
+        peak.store (loudest, std::memory_order_relaxed);
+}
+
+int CaptureSink::pull (AudioBuffer<float>& dest)
+{
+    const auto count = fifo.getNumReady();
+    dest.setSize (channels, jmax (1, count), false, false, true);
+
+    int start1, size1, start2, size2;
+    fifo.prepareToRead (count, start1, size1, start2, size2);
+
+    for (int ch = 0; ch < channels; ++ch)
+    {
+        dest.copyFrom (ch, 0, store, ch, start1, size1);
+
+        if (size2 > 0)
+            dest.copyFrom (ch, size1, store, ch, start2, size2);
+    }
+
+    fifo.finishedRead (size1 + size2);
+    return size1 + size2;
+}
+
+void MidiSink::push (int64 at, const MidiMessage& m) noexcept
+{
+    if ((gate != nullptr && ! *gate) || m.getRawDataSize() > 3 || m.getRawDataSize() < 1)
+        return;
+
+    int start1, size1, start2, size2;
+    fifo.prepareToWrite (1, start1, size1, start2, size2);
+
+    if (size1 + size2 < 1)
+    {
+        ++dropped;
+        return;
+    }
+
+    auto& e = store[(size_t) (size1 > 0 ? start1 : start2)];
+    e.at = at;
+    e.bytes[0] = e.bytes[1] = e.bytes[2] = 0;
+    std::memcpy (e.bytes, m.getRawData(), (size_t) m.getRawDataSize());
+    fifo.finishedWrite (1);
+
+    if (m.isNoteOn())
+        peak.store (jmax (peak.load(), m.getFloatVelocity()));
+}
+
+void MidiSink::pull (std::vector<Event>& dest)
+{
+    int start1, size1, start2, size2;
+    fifo.prepareToRead (fifo.getNumReady(), start1, size1, start2, size2);
+
+    for (int i = 0; i < size1; ++i)   dest.push_back (store[(size_t) (start1 + i)]);
+    for (int i = 0; i < size2; ++i)   dest.push_back (store[(size_t) (start2 + i)]);
+
+    fifo.finishedRead (size1 + size2);
+}
+
+//==============================================================================
+float Curve::at (int64 t) const noexcept
+{
+    if (points.empty())
+        return fixed;
+
+    if (t <= points.front().first)   return points.front().second;
+    if (t >= points.back().first)    return points.back().second;
+
+    const auto next = std::upper_bound (points.begin(), points.end(), t, [] (int64 value, const auto& p) { return value < p.first; });
+    const auto& a = *(next - 1);
+    const auto& b = *next;
+    return a.second + (b.second - a.second) * (float) ((double) (t - a.first) / (double) (b.first - a.first));
+}
+
+bool renderClips (const TrackPlan& track, int64 pos, int n, float* left, float* right, float* spareL, float* spareR) noexcept
+{
+    FloatVectorOperations::clear (left, n);
+    FloatVectorOperations::clear (right, n);
+    auto complete = true;
+
+    for (const auto& clip : track.clips)
+    {
+        if (clip.end <= pos || clip.start >= pos + n || clip.source == nullptr)
+            continue;
+
+        const auto from = jmax (pos, clip.start), to = jmin (pos + n, clip.end);
+        const auto count = (int) (to - from), offset = (int) (from - pos);
+
+        complete = clip.source->fetch (clip.fileStart + (from - clip.start), count, spareL, spareR) && complete;
+
+        const auto fadingIn = clip.fadeIn > 0 && from < clip.start + clip.fadeIn;
+        const auto fadingOut = clip.fadeOut > 0 && to > clip.end - clip.fadeOut;
+
+        if (! (fadingIn || fadingOut))
+        {
+            FloatVectorOperations::addWithMultiply (left + offset, spareL, clip.gain, count);
+            FloatVectorOperations::addWithMultiply (right + offset, spareR, clip.gain, count);
+            continue;
+        }
+
+        for (int i = 0; i < count; ++i)
+        {
+            const auto t = from + i;
+            auto gain = clip.gain;
+
+            if (fadingIn && t < clip.start + clip.fadeIn)      gain *= (float) (t - clip.start) / (float) clip.fadeIn;
+            if (fadingOut && t >= clip.end - clip.fadeOut)     gain *= (float) (clip.end - t) / (float) clip.fadeOut;
+
+            left[offset + i] += spareL[i] * gain;
+            right[offset + i] += spareR[i] * gain;
+        }
+    }
+
+    return complete;
+}
+
+//==============================================================================
+Timeline::Timeline (Transport& t) : Thread ("Live Room studio loader"), transport (t)
+{
+    inputPointers.resize (256);
+    outputPointers.resize (256);
+    startThread();
+}
+
+Timeline::~Timeline()
+{
+    stopThread (4000);
+    collect (true);
+}
+
+void Timeline::attach (AudioProcessorPlayer& p, AudioProcessorGraph& g)
+{
+    player = &p;
+    graph = &g;
+}
+
+double Timeline::beatsAt (int64 position) const
+{
+    return (double) position * (double) transport.bpm.load() / (60.0 * sampleRate);
+}
+
+int64 Timeline::position() const
+{
+    const auto asked = locating.load();
+    return asked >= 0 ? asked : shownPos.load();
+}
+
+//==============================================================================
+void Timeline::send (const Command& c)
+{
+    const ScopedLock guard (commandLock);
+    int start1, size1, start2, size2;
+    commandFifo.prepareToWrite (1, start1, size1, start2, size2);
+
+    if (size1 + size2 > 0)
+    {
+        commands[(size_t) (size1 > 0 ? start1 : start2)] = c;
+        commandFifo.finishedWrite (1);
+    }
+    else if (c.type == Command::start)
+    {
+        --pendingStarts;   // the queue is full (the device has stopped calling): the request is dropped
+    }
+}
+
+void Timeline::go (const Start& what)
+{
+    Command c;
+    c.type = Command::start;
+    c.what = what;
+    c.serial = nextSerial++;
+    ++pendingStarts;
+
+    if (what.pos >= 0)
+        locating.store (what.pos);   // also tells the loader to keep that place in memory
+
+    {
+        const ScopedLock guard (startLock);
+        waitingStarts.push_back (c);
+    }
+
+    notify();   // the loader reads in what will be heard there, then passes the command on
+}
+
+void Timeline::stop()
+{
+    Command c;
+    c.type = Command::halt;
+    c.serial = nextSerial++;
+    send (c);
+}
+
+void Timeline::takeCommands()
+{
+    while (commandFifo.getNumReady() > 0)
+    {
+        int start1, size1, start2, size2;
+        commandFifo.prepareToRead (1, start1, size1, start2, size2);
+        const auto c = commands[(size_t) (size1 > 0 ? start1 : start2)];
+        commandFifo.finishedRead (1);
+
+        if (c.type == Command::halt)
+        {
+            haltSerial = c.serial;
+
+            if (state == 2)   // still counting in: nothing has sounded yet
+            {
+                state = 0;
+                flushNext = true;
+            }
+            else if (state == 1)
+            {
+                if (afterFade == After::jump)   // a jump was on its way: stop first, and end up where it was going
+                    relocate = jumpTo.pos;
+
+                afterFade = After::stop;
+            }
+        }
+        else
+        {
+            --pendingStarts;
+
+            if (state == 1 && c.what.pos >= 0)   // playing: fade out, then jump there
+            {
+                if (afterFade == After::stop && ! (c.what.play && c.serial > haltSerial))
+                {
+                    relocate = c.what.pos;   // already stopping: just end up there
+                }
+                else
+                {
+                    afterFade = After::jump;
+                    jumpTo = c.what;
+                    jumpSerial = c.serial;
+                    relocate = -1;
+                }
+            }
+            else
+            {
+                apply (c.what, c.serial);
+            }
+        }
+    }
+
+    // A recording that was armed but never reached (stopped during the count-in or the run-up) is over.
+    if (state == 0 && captureArmed && ! captureInRange && captureTailLeft == 0 && captureCount == 0)
+    {
+        captureArmed = false;
+        captureStartPos.store (pos);
+        captureEndPos.store (pos);
+        captureSerial.fetch_add (1);
+    }
+}
+
+void Timeline::apply (const Start& s, uint32 serial)
+{
+    const auto wasRolling = state == 1;
+
+    if (s.pos >= 0)
+    {
+        pos = s.pos;
+        flushNext = true;
+        auto expected = s.pos;
+        locating.compare_exchange_strong (expected, -1);
+    }
+
+    const auto play = s.play && serial > haltSerial;   // a stop pressed after this play was asked for wins
+
+    if (play && s.capture && ! captureArmed && captureTailLeft == 0)
+    {
+        captureArmed = true;
+        captureInRange = false;
+        captureFrom = s.pos >= 0 ? s.captureFrom : pos;
+        captureTo = s.captureTo;
+        muteFrom = s.pos >= 0 ? s.muteFrom : pos;
+        muteTo = s.muteTo;
+        captureTail = s.captureTail;
+        captureCount = 0;
+    }
+
+    if (wasRolling)
+    {
+        if (s.pos >= 0)   // a jump while playing: carry on from the new place
+        {
+            fade = 0.0f;
+            transport.beats.store (beatsAt (pos));
+            transport.resync.store (true);
+        }
+    }
+    else if (play)
+    {
+        fade = 0.0f;
+
+        if (s.countIn > 0)
+        {
+            state = 2;
+            countInLeft = s.countIn;
+            transport.beats.store (beatsAt (pos) - (double) s.countIn * (double) transport.bpm.load() / (60.0 * sampleRate));
+        }
+        else
+        {
+            state = 1;
+            transport.beats.store (beatsAt (pos));
+        }
+
+        transport.resync.store (true);
+    }
+    else
+    {
+        transport.beats.store (beatsAt (pos));
+    }
+}
+
+//==============================================================================
+struct Timeline::Render
+{
+    virtual ~Render() = default;
+    virtual void render (int offset, int numSamples) = 0;
+};
+
+void Timeline::makeBlocks (int numSamples, Render& render)
+{
+    const auto* snapshot = liveSnapshot.load (std::memory_order_acquire);
+    const auto latency = graph != nullptr ? graph->getLatencySamples() : 0;
+    transport.clickDelay.store (latency);
+
+    if (! offline)
+        takeCommands();
+
+    auto remaining = numSamples, offset = 0;
+
+    while (remaining > 0)
+    {
+        auto chunk = remaining;
+        auto step = 0.0f;
+        auto inLoopTail = false;
+
+        // The loop is honoured only if it is long enough to fade out of and into, and never while recording.
+        const auto looping = snapshot != nullptr && snapshot->loopOn && ! offline && ! (captureArmed || captureTailLeft > 0)
+                             && snapshot->loopEnd - snapshot->loopStart >= 4 * fadeLength;
+
+        if (state == 2)
+        {
+            chunk = (int) jmin ((int64) chunk, countInLeft);
+        }
+        else if (state == 1)
+        {
+            if (looping && pos < snapshot->loopEnd)
+            {
+                const auto fadeFrom = snapshot->loopEnd - fadeLength;
+                inLoopTail = pos >= fadeFrom;
+                chunk = (int) jmin ((int64) chunk, (inLoopTail ? snapshot->loopEnd : fadeFrom) - pos);
+            }
+
+            const auto target = (afterFade != After::nothing || inLoopTail) ? 0.0f : 1.0f;
+
+            if (fade != target)
+            {
+                step = (target > fade ? 1.0f : -1.0f) / (float) fadeLength;
+                chunk = jmin (chunk, jmax (1, (int) std::ceil (std::abs (target - fade) * (float) fadeLength - 1.0e-3f)));
+            }
+
+            if (captureArmed)
+            {
+                if (pos < captureFrom)       chunk = (int) jmin ((int64) chunk, captureFrom - pos);
+                else if (pos < captureTo)    chunk = (int) jmin ((int64) chunk, captureTo - pos);
+            }
+        }
+
+        // Recording: the taps run while the playhead is inside the stretch being recorded, and then for a
+        // little longer, because what the player did at the end is still on its way in.
+        const auto inRange = state == 1 && captureArmed && pos >= captureFrom && pos < captureTo;
+
+        if (inRange && ! captureInRange)
+        {
+            if (captureCount == 0)
+                captureStartPos.store (pos);
+
+            captureActive.store (true);
+        }
+        else if (captureInRange && ! inRange)
+        {
+            captureEndPos.store (pos);
+            captureArmed = false;
+            captureTailLeft = jmax ((int64) 1, captureTail);
+        }
+
+        captureInRange = inRange;
+
+        if (! inRange && captureTailLeft > 0)
+            chunk = (int) jmin ((int64) chunk, captureTailLeft);
+
+        now.snapshot = snapshot;
+        now.pos = pos;
+        now.rolling = state == 1;
+        now.flush = flushNext;
+        now.capturing = inRange || captureTailLeft > 0;
+        now.captureIndex = captureCount;
+        now.recordPass = captureArmed || captureTailLeft > 0;
+        now.muteFrom = muteFrom;
+        now.muteTo = muteTo;
+        now.fade = fade;
+        now.fadeStep = step;
+        now.offline = offline;
+        now.graphLatency = latency;
+        flushNext = false;
+
+        transport.samples.store (pos);
+        transport.drive.store (state);
+        transport.recording.store (now.capturing);
+        shownPos.store (pos);
+        mode.store (state);
+
+        render.render (offset, chunk);
+
+        if (now.capturing)
+        {
+            captureCount += chunk;
+
+            if (! inRange && (captureTailLeft -= chunk) <= 0)
+            {
+                captureTailLeft = 0;
+                captureActive.store (false);
+                captureSerial.fetch_add (1);
+            }
+        }
+
+        if (state == 2)
+        {
+            if ((countInLeft -= chunk) <= 0)
+            {
+                state = 1;
+                fade = 0.0f;
+                transport.beats.store (beatsAt (pos));   // the count-in ends exactly on the place it led up to
+            }
+        }
+        else if (state == 1)
+        {
+            pos += chunk;
+            fade = jlimit (0.0f, 1.0f, fade + step * (float) chunk);
+
+            if (fade < 1.0e-4f)          fade = 0.0f;
+            if (fade > 1.0f - 1.0e-4f)   fade = 1.0f;
+
+            if (afterFade != After::nothing && fade <= 0.0f)
+            {
+                const auto what = std::exchange (afterFade, After::nothing);
+
+                if (what == After::stop)
+                {
+                    state = 0;
+                    flushNext = true;
+
+                    if (const auto goTo = std::exchange (relocate, (int64) -1); goTo >= 0)
+                    {
+                        pos = goTo;
+                        auto expected = goTo;
+                        locating.compare_exchange_strong (expected, -1);
+                        transport.beats.store (beatsAt (pos));
+                    }
+                }
+                else
+                {
+                    apply (jumpTo, jumpSerial);
+                }
+            }
+            else if (inLoopTail && pos >= snapshot->loopEnd && fade <= 0.0f)
+            {
+                pos = snapshot->loopStart;
+                flushNext = true;
+                transport.beats.store (beatsAt (pos));
+                transport.resync.store (true);
+            }
+        }
+
+        offset += chunk;
+        remaining -= chunk;
+    }
+
+    transport.samples.store (pos);
+    transport.drive.store (state);
+    shownPos.store (pos);
+    mode.store (state);
+}
+
+//==============================================================================
+void Timeline::audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs,
+                                                 int numSamples, const AudioIODeviceCallbackContext& context)
+{
+    blockCount.fetch_add (1);   // odd: a block is being made
+    const auto started = Time::getHighResolutionTicks();
+    studioTicks = 0;
+
+    struct DeviceRender final : Render
+    {
+        void render (int offset, int n) override
+        {
+            for (int i = 0; i < numIns; ++i)    owner->inputPointers[(size_t) i] = ins[i] + offset;
+            for (int i = 0; i < numOuts; ++i)   owner->outputPointers[(size_t) i] = outs[i] + offset;
+
+            owner->player->audioDeviceIOCallbackWithContext (owner->inputPointers.data(), numIns, owner->outputPointers.data(), numOuts, n, *context);
+        }
+
+        Timeline* owner = nullptr;
+        const float* const* ins = nullptr;
+        float* const* outs = nullptr;
+        int numIns = 0, numOuts = 0;
+        const AudioIODeviceCallbackContext* context = nullptr;
+    };
+
+    if (player != nullptr && numInputs <= (int) inputPointers.size() && numOutputs <= (int) outputPointers.size())
+    {
+        DeviceRender render;
+        render.owner = this;
+        render.ins = inputs;
+        render.outs = outputs;
+        render.numIns = numInputs;
+        render.numOuts = numOutputs;
+        render.context = &context;
+        makeBlocks (numSamples, render);
+    }
+
+    if (muteOutput || player == nullptr)
+        for (int i = 0; i < numOutputs; ++i)
+            FloatVectorOperations::clear (outputs[i], numSamples);
+
+    const auto micros = (int) (Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - started) * 1.0e6);
+
+    blockMicros.fetch_add (micros, std::memory_order_relaxed);
+
+    if (micros > slowestBlockMicros.load (std::memory_order_relaxed))
+        slowestBlockMicros.store (micros, std::memory_order_relaxed);
+
+    if ((double) micros > 1.0e6 * (double) numSamples / sampleRate)
+        lateBlocks.fetch_add (1, std::memory_order_relaxed);
+
+    const auto ours = (int) (Time::highResolutionTicksToSeconds (studioTicks) * 1.0e6);
+    studioMicros.fetch_add (ours, std::memory_order_relaxed);
+
+    if (ours > slowestStudioMicros.load (std::memory_order_relaxed))
+        slowestStudioMicros.store (ours, std::memory_order_relaxed);
+
+    blocksMade.fetch_add (1, std::memory_order_relaxed);
+    blockCount.fetch_add (1);   // even: done
+}
+
+void Timeline::audioDeviceAboutToStart (AudioIODevice* device)
+{
+    sampleRate = device->getCurrentSampleRate() > 0.0 ? device->getCurrentSampleRate() : 48000.0;
+    fadeLength = jmax (16, roundToInt (sampleRate * jumpFadeSeconds));
+
+    if (player != nullptr)
+        player->audioDeviceAboutToStart (device);
+}
+
+void Timeline::audioDeviceStopped()
+{
+    if (player != nullptr)
+        player->audioDeviceStopped();
+}
+
+void Timeline::audioDeviceError (const String& message)
+{
+    if (player != nullptr)
+        player->audioDeviceError (message);
+}
+
+//==============================================================================
+void Timeline::beginOffline (int64 from, double rate, int blockSize)
+{
+    // The device is not calling while this is used, so the audio thread's state is ours to set.
+    sampleRate = rate;
+    fadeLength = jmax (16, roundToInt (sampleRate * jumpFadeSeconds));
+    offline = true;
+    state = 1;
+    pos = from;
+    fade = 1.0f;
+    afterFade = After::nothing;
+    captureArmed = captureInRange = false;
+    captureTailLeft = 0;
+    flushNext = true;
+    locating.store (-1);
+    shownPos.store (from);
+    transport.beats.store (beatsAt (from));
+    transport.resync.store (true);
+
+    const auto channels = graph != nullptr ? jmax (2, graph->getTotalNumInputChannels(), graph->getTotalNumOutputChannels()) : 2;
+    offlineBuffer.setSize (channels, blockSize);
+    offlineMidi.ensureSize (2048);
+}
+
+void Timeline::renderOffline (int numSamples)
+{
+    struct OfflineRender final : Render
+    {
+        void render (int, int n) override
+        {
+            AudioBuffer<float> view (owner->offlineBuffer.getArrayOfWritePointers(), owner->offlineBuffer.getNumChannels(), n);
+            view.clear();
+            owner->offlineMidi.clear();
+            owner->graph->processBlock (view, owner->offlineMidi);
+        }
+
+        Timeline* owner = nullptr;
+    };
+
+    blockCount.fetch_add (1);
+    OfflineRender render;
+    render.owner = this;
+    makeBlocks (jmin (numSamples, offlineBuffer.getNumSamples()), render);
+    blockCount.fetch_add (1);
+}
+
+void Timeline::endOffline()
+{
+    offline = false;
+    state = 0;
+    fade = 1.0f;
+    flushNext = true;
+    mode.store (0);
+    transport.drive.store (0);
+}
+
+//==============================================================================
+void Timeline::setSnapshot (std::shared_ptr<const Snapshot> next)
+{
+    std::shared_ptr<const Snapshot> old;
+
+    {
+        const ScopedLock guard (snapshotLock);
+        old = std::exchange (heldSnapshot, next);
+    }
+
+    liveSnapshot.store (next.get(), std::memory_order_release);
+    retire (std::const_pointer_cast<Snapshot> (old));
+    notify();
+}
+
+std::shared_ptr<const Snapshot> Timeline::snapshot() const
+{
+    const ScopedLock guard (snapshotLock);
+    return heldSnapshot;
+}
+
+void Timeline::retire (std::shared_ptr<void> thing)
+{
+    if (thing == nullptr)
+        return;
+
+    const ScopedLock guard (retireLock);
+    retired.push_back ({ std::move (thing), blockCount.load() });
+}
+
+void Timeline::collect (bool everything)
+{
+    std::vector<Retired> finished;
+
+    {
+        const ScopedLock guard (retireLock);
+
+        for (size_t i = retired.size(); i-- > 0;)
+            if (everything || passed (retired[i].stamp))
+            {
+                finished.push_back (std::move (retired[i]));
+                retired.erase (retired.begin() + (std::ptrdiff_t) i);
+            }
+    }
+}   // freed here, outside the lock
+
+void Timeline::waitForAudioThread() const
+{
+    const auto stamp = blockCount.load();
+
+    for (int i = 0; i < 2000 && ! passed (stamp); ++i)   // two seconds at most: a device that has hung must not hang the app
+        Thread::sleep (1);
+}
+
+//==============================================================================
+bool Timeline::loadFor (const Snapshot& snap, int64 from, int64 to, uint32 pass, bool mayStop)
+{
+    auto budget = 24;   // at most this many pieces before looking again at where the playhead is
+
+    for (const auto& track : snap.tracks)
+        for (const auto& clip : track.clips)
+        {
+            if (clip.source == nullptr || ! clip.source->usable || clip.end <= from || clip.start >= to)
+                continue;
+
+            auto& source = *clip.source;
+            const auto fileFrom = clip.fileStart + (jmax (from, clip.start) - clip.start);
+            const auto fileTo = clip.fileStart + (jmin (to, clip.end) - clip.start);
+            const auto first = (int) jlimit ((int64) 0, (int64) source.numChunks() - 1, fileFrom / Source::chunkFrames);
+            const auto last = (int) jlimit ((int64) 0, (int64) source.numChunks() - 1, (fileTo - 1) / Source::chunkFrames);
+
+            for (int i = first; i <= last; ++i)
+            {
+                source.wantedAt[(size_t) i] = pass;
+
+                if (! source.isLoaded (i) && (! mayStop || budget > 0))
+                {
+                    source.load (i);
+                    --budget;
+                }
+            }
+        }
+
+    return budget > 0;
+}
+
+static CriticalSection& loadingLock()
+{
+    static CriticalSection lock;   // one thread at a time decides what is loaded
+    return lock;
+}
+
+bool Timeline::ensureLoaded (int64 from, int64 to)
+{
+    const auto snap = snapshot();
+
+    if (snap == nullptr)
+        return true;
+
+    const ScopedLock guard (loadingLock());
+    return loadFor (*snap, from, to, loaderPass, false);
+}
+
+void Timeline::keepLoaded()
+{
+    const auto snap = snapshot();
+
+    if (snap == nullptr)
+        return;
+
+    const ScopedLock guard (loadingLock());
+    const auto pass = ++loaderPass;
+    const auto ahead = (int64) (sampleRate * readAheadSeconds), behind = (int64) (sampleRate * 0.25);
+
+    // What must be in memory: around the playhead, and wherever playback may suddenly go next.
+    std::array<int64, 4> anchors { shownPos.load(), locating.load(), snap->loopOn ? snap->loopStart : -1, home.load() };
+    auto finished = true;
+
+    for (const auto anchor : anchors)
+        if (anchor >= 0)
+            finished = loadFor (*snap, anchor - behind, anchor + ahead, pass, true) && finished;
+
+    if (! finished)
+    {
+        notify();   // more to read: come straight back
+        return;
+    }
+
+    for (const auto& source : snap->sources)
+    {
+        const auto held = source->loaded;
+
+        for (const auto index : held)
+            if (source->wantedAt[(size_t) index] != pass)
+                retire (std::shared_ptr<Source::Chunk> (source->unload (index)));
+    }
+}
+
+void Timeline::run()
+{
+    while (! threadShouldExit())
+    {
+        std::vector<Command> starts;
+
+        {
+            const ScopedLock guard (startLock);
+            starts.swap (waitingStarts);
+        }
+
+        for (const auto& c : starts)
+        {
+            if (c.what.pos >= 0)
+                ensureLoaded (c.what.pos, c.what.pos + (int64) (sampleRate * 1.0));
+
+            send (c);
+        }
+
+        keepLoaded();
+        collect (false);
+        wait (20);
+    }
+}
+
+//==============================================================================
+StudioMix::StudioMix (Timeline& t)
+    : AudioProcessor (BusesProperties().withOutput ("Out", AudioChannelSet::stereo())),
+      timeline (t)
+{
+}
+
+void StudioMix::prepareToPlay (double, int blockSize)
+{
+    scratch.setSize (4, jmax (8192, blockSize));
+}
+
+void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
+{
+    const Timeline::Stopwatch watch (timeline);
+    const auto n = buffer.getNumSamples();
+    buffer.clear();
+    const auto& b = timeline.now;
+
+    if (! b.rolling || b.snapshot == nullptr || n > scratch.getNumSamples() || buffer.getNumChannels() < 2)
+        return;
+
+    auto* outL = buffer.getWritePointer (0);
+    auto* outR = buffer.getWritePointer (1);
+    auto* left = scratch.getWritePointer (0);
+    auto* right = scratch.getWritePointer (1);
+    const auto gateMove = (float) n / (float) jmax (1.0, getSampleRate() * jumpFadeSeconds);
+
+    for (const auto& track : b.snapshot->tracks)
+    {
+        if (track.kind != TrackPlan::Kind::wet)
+            continue;
+
+        auto& st = *track.state;
+        const auto heard = track.audible && ! silencedByRecording (track, b);
+        const auto gateStart = st.gate;
+        const auto gateEnd = towards (gateStart, heard ? 1.0f : 0.0f, gateMove);
+        st.gate = gateEnd;
+
+        if (gateStart == 0.0f && gateEnd == 0.0f)
+        {
+            st.primed = false;
+            continue;
+        }
+
+        if (! renderClips (track, b.pos, n, left, right, scratch.getWritePointer (2), scratch.getWritePointer (3)))
+            timeline.underruns.fetch_add (1, std::memory_order_relaxed);
+
+        float endL, endR;
+        sideGains (track, b.pos + n, endL, endR);
+
+        if (! st.primed || b.flush)
+        {
+            sideGains (track, b.pos, st.gainL, st.gainR);
+            st.primed = true;
+        }
+
+        const auto stepL = (endL - st.gainL) / (float) n, stepR = (endR - st.gainR) / (float) n;
+        const auto gateStep = (gateEnd - gateStart) / (float) n;
+        auto loudest = 0.0f;
+
+        for (int i = 0; i < n; ++i)
+        {
+            const auto shape = (b.fade + (float) i * b.fadeStep) * (gateStart + (float) i * gateStep);
+            left[i] *= (st.gainL + (float) i * stepL) * shape;
+            right[i] *= (st.gainR + (float) i * stepR) * shape;
+            loudest = jmax (loudest, std::abs (left[i]), std::abs (right[i]));
+        }
+
+        st.gainL = endL;
+        st.gainR = endR;
+
+        if (loudest > st.peak.load (std::memory_order_relaxed))
+            st.peak.store (loudest, std::memory_order_relaxed);
+
+        if (auto* stem = st.stem.load (std::memory_order_acquire))
+        {
+            const float* both[2] = { left, right };
+            stem->push (both, 2, n);
+        }
+
+        FloatVectorOperations::add (outL, left, n);
+        FloatVectorOperations::add (outR, right, n);
+    }
+}
+
+//==============================================================================
+MemberFeed::MemberFeed (Timeline& t, int id)
+    : AudioProcessor (BusesProperties().withInput ("In", AudioChannelSet::stereo())
+                                       .withOutput ("Out", AudioChannelSet::stereo())),
+      timeline (t), memberId (id)
+{
+}
+
+void MemberFeed::prepareToPlay (double, int blockSize)
+{
+    scratch.setSize (5, jmax (8192, blockSize));
+    outgoing.ensureSize (4096);
+}
+
+void MemberFeed::setTestNotes (Timeline& t, std::shared_ptr<const TestNotes> notes)
+{
+    testNotes.store (notes.get());
+    t.retire (std::const_pointer_cast<TestNotes> (std::exchange (heldTestNotes, notes)));
+}
+
+void MemberFeed::log (int64 at, const uint8* bytes, bool fromTrack) noexcept
+{
+    if (const auto index = numSent.load (std::memory_order_relaxed); index < logSize)
+    {
+        sent[(size_t) index] = { at, { bytes[0], bytes[1], bytes[2] }, fromTrack };
+        numSent.store (index + 1, std::memory_order_release);
+    }
+}
+
+void MemberFeed::endNotes (MidiBuffer& out)
+{
+    // Every note the track started is ended by name (not every instrument obeys "all notes off"), then the
+    // sustain pedal is let go and "all notes off" sent for good measure.
+    for (int note = 0; note < 128; ++note)
+        if (sounding[(size_t) note])
+            out.addEvent (MidiMessage::noteOff (1, note), 0);
+
+    sounding.reset();
+    out.addEvent (MidiMessage::controllerEvent (1, 64, 0), 0);
+    out.addEvent (MidiMessage::allNotesOff (1), 0);
+}
+
+void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
+{
+    const Timeline::Stopwatch watch (timeline);
+    const auto n = buffer.getNumSamples();
+    const auto& b = timeline.now;
+
+    if (buffer.getNumChannels() < 2 || n <= 0)
+        return;
+
+    auto* in = buffer.getWritePointer (0);
+
+    // Test aid: a made-up signal in place of the real input.
+    if (const auto testMode = test.mode.load (std::memory_order_relaxed); testMode != TestSignal::off)
+    {
+        FloatVectorOperations::clear (in, n);
+        const auto level = test.level.load();
+
+        if (testMode == TestSignal::impulses && b.rolling)
+        {
+            const auto period = jmax ((int64) 1, test.period.load());
+            const auto first = b.pos - test.delay.load();   // the timeline position this block's first sample stands for
+
+            for (auto t = ((first + period - 1) / period) * period; t < first + n; t += period)
+                if (t >= first && t >= 0)
+                    in[(int) (t - first)] = level;
+        }
+        else if (testMode == TestSignal::sine)
+        {
+            const auto step = MathConstants<double>::twoPi * (double) test.frequency.load() / getSampleRate();
+
+            for (int i = 0; i < n; ++i, sinePhase += step)
+                in[i] = level * (float) std::sin (sinePhase);
+
+            sinePhase = std::fmod (sinePhase, MathConstants<double>::twoPi);
+        }
+    }
+
+    // The recording tap for the bare input.
+    if (auto* sink = drySink.load (std::memory_order_acquire))
+    {
+        const float* one[1] = { in };
+        sink->push (one, 1, n);
+    }
+
+    // Which of this member's tracks play through their plugin in this block.
+    const TrackPlan* midiTrack = nullptr;
+    const TrackPlan* leading = nullptr;   // the track whose volume and pan the member's output is given
+    auto playDry = false;
+    auto* tracks = scratch.getWritePointer (0);
+
+    if (b.snapshot != nullptr && b.rolling && n <= scratch.getNumSamples())
+    {
+        for (const auto& track : b.snapshot->tracks)
+        {
+            if (track.memberId != memberId || track.kind == TrackPlan::Kind::wet || ! track.audible || track.armed)
+                continue;
+
+            if (track.kind == TrackPlan::Kind::midi)
+            {
+                if (midiTrack == nullptr && ! track.events.empty())
+                    midiTrack = &track;
+            }
+            else if (! track.clips.empty())
+            {
+                auto* left = scratch.getWritePointer (1);
+                auto* right = scratch.getWritePointer (2);
+
+                if (! renderClips (track, b.pos, n, left, right, scratch.getWritePointer (3), scratch.getWritePointer (4)))
+                    timeline.underruns.fetch_add (1, std::memory_order_relaxed);
+
+                if (! playDry)
+                    FloatVectorOperations::clear (tracks, n);
+
+                auto loudest = 0.0f;
+
+                for (int i = 0; i < n; ++i)
+                {
+                    const auto mono = 0.5f * (left[i] + right[i]);
+                    tracks[i] += mono;
+                    loudest = jmax (loudest, std::abs (mono));
+                }
+
+                if (loudest > track.state->peak.load (std::memory_order_relaxed))
+                    track.state->peak.store (loudest, std::memory_order_relaxed);
+
+                playDry = true;
+            }
+
+            if (leading == nullptr && (midiTrack == &track || playDry))
+                leading = &track;
+        }
+    }
+
+    // Cross from the live input to the track (or back) over a few milliseconds.
+    const auto driveStart = drive;
+    const auto driveEnd = towards (drive, playDry ? 1.0f : 0.0f, (float) n / (float) jmax (1.0, getSampleRate() * jumpFadeSeconds));
+    drive = driveEnd;
+
+    if (driveStart > 0.0f || driveEnd > 0.0f)
+    {
+        const auto driveStep = (driveEnd - driveStart) / (float) n;
+
+        for (int i = 0; i < n; ++i)
+        {
+            const auto d = driveStart + (float) i * driveStep;
+            const auto fromTrack = playDry ? tracks[i] * (b.fade + (float) i * b.fadeStep) : 0.0f;
+            in[i] = in[i] * (1.0f - d) + fromTrack * d;
+        }
+    }
+
+    buffer.copyFrom (1, 0, in, n);
+
+    // The track's own volume and pan are applied after the plugin, in the member's volume stage.
+    if (gainNode != nullptr)
+    {
+        auto trimL = 1.0f, trimR = 1.0f;
+
+        if (leading != nullptr)
+            sideGains (*leading, b.pos + n, trimL, trimR);
+
+        static_cast<GainProcessor*> (gainNode->getProcessor())->setTrim (trimL, trimR);
+    }
+
+    // ---- MIDI
+    if (const auto* notes = testNotes.load (std::memory_order_acquire); notes != nullptr && b.rolling)   // test aid: as if played live
+    {
+        const auto first = std::lower_bound (notes->events.begin(), notes->events.end(), b.pos,
+                                             [] (const MidiEvent& e, int64 t) { return e.t < t; });
+
+        for (auto e = first; e != notes->events.end() && e->t < b.pos + n; ++e)
+            midi.addEvent (e->bytes, 3, (int) (e->t - b.pos));
+    }
+
+    if (auto* sink = midiSink.load (std::memory_order_acquire))
+        for (const auto meta : midi)
+            sink->push (b.captureIndex + meta.samplePosition, meta.getMessage());
+
+    const auto changed = b.snapshot != lastSnapshot;
+    lastSnapshot = b.snapshot;
+    const auto wasDriven = midiDriven;
+
+    if (midiTrack != nullptr)
+    {
+        // The track plays the plugin; what arrives live is set aside.
+        outgoing.clear();
+
+        if (! midiDriven || b.flush || changed)
+            endNotes (outgoing);
+
+        const auto& events = midiTrack->events;
+        const auto first = std::lower_bound (events.begin(), events.end(), b.pos, [] (const MidiEvent& e, int64 t) { return e.t < t; });
+        auto loudest = 0.0f;
+
+        for (auto e = first; e != events.end() && e->t < b.pos + n; ++e)
+        {
+            outgoing.addEvent (e->bytes, 3, (int) (e->t - b.pos));
+            const auto status = e->bytes[0] & 0xf0;
+
+            if (status == 0x90 && e->bytes[2] > 0)
+            {
+                sounding.set (e->bytes[1]);
+                loudest = jmax (loudest, (float) e->bytes[2] / 127.0f);
+            }
+            else if (status == 0x80 || status == 0x90)
+            {
+                sounding.reset (e->bytes[1]);
+            }
+        }
+
+        if (loudest > midiTrack->state->peak.load (std::memory_order_relaxed))
+            midiTrack->state->peak.store (loudest, std::memory_order_relaxed);
+
+        midi.clear();   // (copied, not swapped: `outgoing` keeps the room it was given, so nothing is allocated here)
+        midi.addEvents (outgoing, 0, n, 0);
+        midiDriven = true;
+    }
+    else if (midiDriven)
+    {
+        // The track has let go (stopped, muted, armed...): end its notes, then the live MIDI carries on.
+        outgoing.clear();
+        endNotes (outgoing);
+        outgoing.addEvents (midi, 0, n, 0);
+        midi.clear();
+        midi.addEvents (outgoing, 0, n, 0);
+        midiDriven = false;
+    }
+
+    if (b.rolling || wasDriven)
+        for (const auto meta : midi)
+            if (meta.numBytes <= 3)
+            {
+                const uint8 bytes[3] = { meta.data[0], meta.numBytes > 1 ? meta.data[1] : (uint8) 0, meta.numBytes > 2 ? meta.data[2] : (uint8) 0 };
+                log (b.pos + meta.samplePosition, bytes, midiDriven || wasDriven);
+            }
+}
+}

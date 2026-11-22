@@ -793,6 +793,10 @@ String Remote::describeBand() const
     set (root, "outputs", outputs);
     set (root, "plugins", plugins);
     set (root, "members", people);
+
+    if (engine.timeline.describe != nullptr)   // the Studio: its project, transport and tracks
+        set (root, "studio", engine.timeline.describe());
+
     return JSON::toString (root, true);
 }
 
@@ -1070,6 +1074,23 @@ void Remote::apply (Engine& engine, const var& command)
 
         if (file.existsAsFile())
             superior::write (*thing->processor(), file.loadFileAsString());
+    }
+    else if (action == "studio" && engine.timeline.command != nullptr
+             && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: drives the Studio's engine (see Studio.cpp, Impl::command)
+        engine.timeline.command (command);
+    }
+    else if (action == "plainMember" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: a member with no plugin and no input, for measuring the engine itself
+        engine.addMember (InstrumentType::vocals);
+    }
+    else if (action == "scene" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: {n: -1} keeps the band as a new scene, {n: 0...} recalls one
+        if ((int) command["n"] < 0)   engine.addScene();
+        else                          engine.recallScene ((int) command["n"]);
     }
     else if (action == "windowClose" && thing != nullptr)
     {

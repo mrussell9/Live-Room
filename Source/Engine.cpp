@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "Studio/Studio.h"
 
 String instrumentLabel (InstrumentType t)
 {
@@ -138,6 +139,20 @@ void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     const auto n = buffer.getNumSamples();
     const auto isMuted = muted.load();
 
+    // The Studio records this member's sound here: after their plugin, before any volume.
+    if (auto* sink = wetSink.load (std::memory_order_acquire))
+        sink->push (buffer.getArrayOfReadPointers(), jmin (2, buffer.getNumChannels()), n);
+
+    // A recorded track playing through this member's plugin has a volume and pan of its own.
+    if (const auto wantL = trimL.load (std::memory_order_relaxed), wantR = trimR.load (std::memory_order_relaxed);
+        (wantL != 1.0f || wantR != 1.0f || trimNowL != 1.0f || trimNowR != 1.0f) && buffer.getNumChannels() >= 2)
+    {
+        buffer.applyGainRamp (0, 0, n, trimNowL, wantL);
+        buffer.applyGainRamp (1, 0, n, trimNowR, wantR);
+        trimNowL = wantL;
+        trimNowR = wantR;
+    }
+
     // the monitor-mix feed: a copy taken before the volume, silenced only by mute
     gate.setTargetValue (isMuted ? 0.0f : 1.0f);
     const auto gateStart = gate.getCurrentValue();
@@ -163,6 +178,9 @@ void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         peak.store (pk);
 
     tap.write (buffer);
+
+    if (auto* sink = stemSink.load (std::memory_order_acquire))
+        sink->push (buffer.getArrayOfReadPointers(), jmin (2, buffer.getNumChannels()), n);
 }
 
 //==============================================================================
@@ -179,8 +197,8 @@ Optional<AudioPlayHead::PositionInfo> Transport::getPosition() const
     info.setTimeInSeconds ((double) count / sampleRate.load());
     info.setPpqPosition (position);
     info.setPpqPositionOfLastBarStart (std::floor (position / perBar) * perBar);
-    info.setIsPlaying (playing.load());
-    info.setIsRecording (false);
+    info.setIsPlaying (drive.load() < 0 ? playing.load() : drive.load() == 1);   // not during a count-in
+    info.setIsRecording (recording.load());
     info.setIsLooping (false);
     return info;
 }
@@ -215,6 +233,8 @@ void MasterProcessor::prepareToPlay (double sampleRate, int blockSize)
     envelope = 1.0f;
     clickDecay = std::exp (-1.0f / (float) (sampleRate * 0.012));       // each click dies away in a few hundredths of a second
     clickLevel = 0.0f;
+    clickLine.assign (1 << 15, 0.0f);
+    clickLinePos = 0;
     transport.sampleRate.store (sampleRate);
 }
 
@@ -242,7 +262,11 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
             sends.copyFrom (ch, 0, buffer, firstSendChannel + ch, 0, n);
 
     // Transport: where this block starts, and how far each sample moves it on.
-    const auto playing = transport.playing.load();
+    // With the Studio's timeline driving, it says whether the clock runs in this block (and whether this is
+    // a count-in: the click runs, but the playhead waits). Without it, the play button alone decides.
+    const auto mode = transport.drive.load();
+    const auto playing = mode < 0 ? transport.playing.load() : mode > 0;
+    const auto countingIn = mode == 2;
     const auto sampleRate = transport.sampleRate.load();
     const auto beatsPerSample = (double) transport.bpm.load() / 60.0 / sampleRate;
     const auto beatsPerBar = jmax (1, transport.beatsPerBar.load());
@@ -258,6 +282,19 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     auto position = transport.beats.load();
     auto loudest = 0.0f, hardest = 1.0f;
 
+    if (transport.resync.exchange (false))
+    {
+        // The timeline has started or jumped. If it landed on a beat, that beat clicks; if it landed between
+        // two, the next click is the next beat's.
+        const auto whole = std::floor (position);
+        lastBeat = (int64) whole - (position - whole < 2.0 * beatsPerSample ? 1 : 0);
+        clickLevel = 0.0f;
+    }
+
+    // The plugins' delay compensation makes everything on the timeline arrive a little late: the click waits for it.
+    const auto clickLag = jlimit (0, jmax (0, (int) clickLine.size() - 1), transport.clickDelay.load());
+    const auto lineMask = (int) clickLine.size() - 1;
+
     for (int i = 0; i < n; ++i)
     {
         const auto g = smoothed.getNextValue();
@@ -268,9 +305,10 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
             if (const auto beat = (int64) std::floor (position); beat != lastBeat)   // a new beat starts on this sample
             {
                 lastBeat = beat;
-                const auto first = beat % beatsPerBar == 0;
-                transport.beatInBar.store ((int) (beat % beatsPerBar));
-                clickLevel = clickOn ? (first ? 0.4f : 0.28f) : 0.0f;
+                const auto inBar = (int) (((beat % beatsPerBar) + beatsPerBar) % beatsPerBar);   // a count-in runs up from below zero
+                const auto first = inBar == 0;
+                transport.beatInBar.store (inBar);
+                clickLevel = (clickOn || countingIn) ? (first ? 0.4f : 0.28f) : 0.0f;   // a count-in is always heard
                 clickPhase = 0.0f;
                 clickStep = MathConstants<float>::twoPi * (first ? 1760.0f : 1175.0f) / (float) sampleRate;
             }
@@ -285,10 +323,17 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
             click = clickLevel * std::sin (clickPhase);
             clickPhase += clickStep;
             clickLevel *= clickDecay;
-            l += click;
-            r += click;
         }
 
+        if (! clickLine.empty())
+        {
+            clickLine[(size_t) clickLinePos] = click;
+            click = clickLine[(size_t) ((clickLinePos - clickLag) & lineMask)];
+            clickLinePos = (clickLinePos + 1) & lineMask;
+        }
+
+        l += click;
+        r += click;
         clickSignal[(size_t) i] = click;
 
         if (! (std::isfinite (l) && std::isfinite (r)))   // a misbehaving plugin must never reach the speakers
@@ -311,7 +356,9 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     if (playing)
     {
         transport.beats.store (position);
-        transport.samples.fetch_add (n);
+
+        if (! countingIn)
+            transport.samples.fetch_add (n);
     }
     else
     {
@@ -325,6 +372,9 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         reduction.store (hardest);
 
     tap.write (buffer);   // recordings keep the main mix in stereo, whatever it is played from
+
+    if (auto* sink = mixSink.load (std::memory_order_acquire))
+        sink->push (buffer.getArrayOfReadPointers(), jmin (2, buffer.getNumChannels()), n);
 
     if (mainMono.load() && right != nullptr)
         for (int i = 0; i < n; ++i)
@@ -494,6 +544,15 @@ Engine::Engine()
     master   = graph.addNode (std::make_unique<MasterProcessor> (transport));
     graph.setPlayHead (&transport);
 
+    // The Studio's recorded tracks: into the main mix, and into their own slot of the monitor mixer.
+    studioMix = graph.addNode (std::make_unique<studio::StudioMix> (timeline));
+
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        graph.addConnection ({ { studioMix->nodeID, ch }, { master->nodeID, ch } });
+        graph.addConnection ({ { studioMix->nodeID, ch }, { master->nodeID, MasterProcessor::firstSendChannel + studioSlot * 2 + ch } });
+    }
+
     auto savedDevice = parseXML (dataDir.getChildFile ("audio.xml"));
     deviceManager.initialise (256, 256, savedDevice.get(), true);
 
@@ -507,7 +566,9 @@ Engine::Engine()
 
     updateMixer();   // wires the main mix to its outputs
     player.setProcessor (&graph);
-    deviceManager.addAudioCallback (&player);
+    timeline.attach (player, graph);
+    timeline.muteOutput = overrideDir.isNotEmpty() && SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_SILENT", {}).isNotEmpty();
+    deviceManager.addAudioCallback (&timeline);   // the timeline runs the player, block by block
     deviceManager.addMidiInputDeviceCallback ({}, &player);
     deviceManager.addMidiInputDeviceCallback ({}, &midiLog);
     deviceManager.addChangeListener (this);
@@ -522,10 +583,13 @@ Engine::Engine()
 
     if (knownPlugins.getNumTypes() == 0)
         startScan();
+
+    studioPtr = std::make_unique<studio::Studio> (*this);
 }
 
 Engine::~Engine()
 {
+    studioPtr.reset();   // finishes any recording it is making, and saves its project
     stopRecording();
     stopTimer();
     scanner.reset();
@@ -537,7 +601,7 @@ Engine::~Engine()
     deviceManager.removeChangeListener (this);
     deviceManager.removeMidiInputDeviceCallback ({}, &midiLog);
     deviceManager.removeMidiInputDeviceCallback ({}, &player);
-    deviceManager.removeAudioCallback (&player);
+    deviceManager.removeAudioCallback (&timeline);
     player.setProcessor (nullptr);
     graph.clear();
 }
@@ -651,6 +715,7 @@ Member& Engine::addMember (InstrumentType type, bool acoustic)
     m->inputChannel = -1;   // nothing is heard straight through until an input is chosen (or a plugin assigned)
     m->slot = freeSlot();
     m->gainNode = graph.addNode (std::make_unique<GainProcessor>());
+    m->feedNode = makeFeed (*m);
     members.add (m);
 
     rewire (*m);
@@ -844,8 +909,18 @@ void Engine::recallLevels (const Array<Member*>& arrivals)
                         listener->sends[source->id] = found->second;
 }
 
+AudioProcessorGraph::Node::Ptr Engine::makeFeed (Member& m)
+{
+    auto feed = std::make_unique<studio::MemberFeed> (timeline, m.id);
+    feed->gainNode = m.gainNode;
+    return graph.addNode (std::move (feed));
+}
+
 void Engine::removeMember (int id)
 {
+    if (onBandChanging != nullptr && find (id) != nullptr)
+        onBandChanging (id);   // the Studio stops recording them before they go
+
     rememberLevels();   // before anyone goes, note how everyone had everyone
 
     for (int i = members.size(); --i >= 0;)
@@ -859,6 +934,10 @@ void Engine::removeMember (int id)
         recordingTaps.removeAllInstancesOf (static_cast<GainProcessor*> (m->gainNode->getProcessor()));
         static_cast<GainProcessor*> (m->gainNode->getProcessor())->tap.stop();
         graph.removeNode (m->gainNode.get());
+
+        if (m->feedNode != nullptr)
+            graph.removeNode (m->feedNode.get());
+
         members.removeObject (m);
         updateStandby();
         touch();
@@ -1005,6 +1084,7 @@ Member* Engine::addSavedMember (const String& uid)
         m->type = (InstrumentType) jlimit (0, 4, e->getIntAttribute ("type"));
         m->slot = freeSlot();
         m->gainNode = graph.addNode (std::make_unique<GainProcessor>());
+        m->feedNode = makeFeed (*m);
         members.add (m);
         readMember (*m, copy, asNow);
         arrivals.add (m);
@@ -1167,6 +1247,9 @@ void Engine::clearPlugin (Member& m)
 
     if (m.pluginNode != nullptr)
     {
+        if (onBandChanging != nullptr)
+            onBandChanging (m.id);   // the Studio stops recording through it first
+
         graph.removeNode (m.pluginNode.get());
         m.pluginNode = nullptr;
     }
@@ -1300,9 +1383,11 @@ void Engine::rewire (Member& m)
 {
     using Graph = AudioProcessorGraph;
     const auto gainId = m.gainNode->nodeID;
+    const auto feedId = m.feedNode->nodeID;
 
     for (auto& c : graph.getConnections())
         if (c.source.nodeID == gainId || c.destination.nodeID == gainId
+            || c.source.nodeID == feedId || c.destination.nodeID == feedId
             || (m.pluginNode != nullptr && (c.source.nodeID == m.pluginNode->nodeID || c.destination.nodeID == m.pluginNode->nodeID)))
             graph.removeConnection (c);
 
@@ -1313,15 +1398,22 @@ void Engine::rewire (Member& m)
         for (int ch = 0; ch < 2; ++ch)
             graph.addConnection ({ { gainId, ch + 2 }, { master->nodeID, MasterProcessor::firstSendChannel + m.slot * 2 + ch } });
 
+    // The member's (mono) device input and the MIDI arrive through their feed, which passes both straight on
+    // unless the Studio is playing one of their recorded tracks in their place (see Studio/Timeline.h).
+    if (m.inputChannel >= 0)
+        graph.addConnection ({ { audioIn->nodeID, m.inputChannel }, { feedId, 0 } });
+
+    graph.addConnection ({ { midiIn->nodeID, Graph::midiChannelIndex }, { feedId, Graph::midiChannelIndex } });
+
     auto* p = m.processor();
 
     if (p == nullptr)
     {
         // No plugin assigned: the instrument goes straight in. Its input feeds its volume control directly,
         // so it is heard clean. (A plugin that is still loading, or failed to load, stays silent instead.)
-        if (! m.plugin && m.inputChannel >= 0)
+        if (! m.plugin)
             for (int ch = 0; ch < 2; ++ch)
-                graph.addConnection ({ { audioIn->nodeID, m.inputChannel }, { gainId, ch } });
+                graph.addConnection ({ { feedId, ch }, { gainId, ch } });
 
         return;
     }
@@ -1330,13 +1422,13 @@ void Engine::rewire (Member& m)
     const auto numIns = p->getTotalNumInputChannels();
     const auto numOuts = p->getTotalNumOutputChannels();
 
-    // Guitar/bass/mic style plugins get the member's (mono) device input on both sides.
-    if (! m.isInstrumentPlugin() && m.inputChannel >= 0)
+    // Guitar/bass/mic style plugins get the member's input on both sides.
+    if (! m.isInstrumentPlugin())
         for (int ch = 0; ch < jmin (2, numIns); ++ch)
-            graph.addConnection ({ { audioIn->nodeID, m.inputChannel }, { pluginId, ch } });
+            graph.addConnection ({ { feedId, ch }, { pluginId, ch } });
 
     if (p->acceptsMidi())
-        graph.addConnection ({ { midiIn->nodeID, Graph::midiChannelIndex }, { pluginId, Graph::midiChannelIndex } });
+        graph.addConnection ({ { feedId, Graph::midiChannelIndex }, { pluginId, Graph::midiChannelIndex } });
 
     if (numOuts == 1)
     {
@@ -1436,8 +1528,23 @@ void Engine::stopRecording()
 
 void Engine::setPlaying (bool shouldPlay)
 {
-    if (shouldPlay)
-        transport.restart.store (true);   // always start from the top of a bar
+    // The band's play button is the Studio's timeline. As it always has, it starts from the top of a bar
+    // (the one the playhead is in: the very first, unless the Studio has moved it), and stopping goes back there.
+    if (studioPtr != nullptr)
+    {
+        if (shouldPlay)
+        {
+            const auto perBar = transport.sampleRate.load() * 60.0 / (double) transport.bpm.load() * (double) transport.beatsPerBar.load();
+            const auto bar = std::floor (((double) studioPtr->position() + 1.0) / perBar);
+            studioPtr->locate ((int64) std::llround (bar * perBar));
+            studioPtr->play();
+        }
+        else
+        {
+            studioPtr->stop();
+            studioPtr->stop();   // the second returns to where play began
+        }
+    }
 
     transport.playing.store (shouldPlay);
     sendChangeMessage();
@@ -1487,7 +1594,7 @@ void Engine::touch()
 
 int Engine::freeSlot() const
 {
-    for (int slot = 0; slot < maxSlots; ++slot)
+    for (int slot = 0; slot < studioSlot; ++slot)   // (the last slot is the Studio's)
     {
         auto taken = false;
 
@@ -1652,6 +1759,9 @@ void Engine::updateMixer()
                     if (m->slot == slot)
                         gain = Decibels::decibelsToGain (sendDb (*owner, m->id), -60.0f);
 
+            if (active && slot == studioSlot)   // the Studio's recorded tracks, heard like one more instrument
+                gain = Decibels::decibelsToGain (sendDb (*owner, studioChannelId), -60.0f);
+
             stage->setSend (mix, slot, gain);
         }
 
@@ -1698,6 +1808,9 @@ void Engine::rewireAll()
 void Engine::changeListenerCallback (ChangeBroadcaster*)
 {
     // The audio device changed: channel counts may differ, so rebuild the routing.
+    if (onBandChanging != nullptr)
+        onBandChanging (0);   // the Studio finishes any recording, and stops
+
     stopRecording();   // the sample rate may have changed too, so finish the take cleanly
     rewireAll();
     dirty = true;
@@ -2092,6 +2205,7 @@ void Engine::applyBandXml (const XmlElement& band)
             m->type = type;
             m->slot = freeSlot();
             m->gainNode = graph.addNode (std::make_unique<GainProcessor>());
+            m->feedNode = makeFeed (*m);
             members.add (m);
         }
 

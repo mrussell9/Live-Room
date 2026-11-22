@@ -1,6 +1,9 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "Studio/Timeline.h"
+
+namespace studio { class Studio; }
 
 enum class InstrumentType { drums, guitar, bass, keys, vocals };
 constexpr int noAmp = 3;   // the value of Member::amp that means "show no amp"
@@ -53,6 +56,13 @@ public:
     void setMuted (bool m)        { muted.store (m); }
     float readPeak()              { return peak.exchange (0.0f); }
 
+    /*  For the Studio. `wetSink` records what comes in (after the plugin, before any volume); `stemSink` takes
+        what goes out, when the timeline is exported track by track. The trim is the volume and pan of the
+        recorded track that is playing through this member's plugin (1, 1 when none is).
+    */
+    std::atomic<studio::CaptureSink*> wetSink { nullptr }, stemSink { nullptr };
+    void setTrim (float left, float right)   { trimL.store (left, std::memory_order_relaxed); trimR.store (right, std::memory_order_relaxed); }
+
     /*  Channels 0-1 carry the signal after this member's volume, for the main mix.
         Channels 2-3 carry it before the volume (but still silenced by mute), for the personal
         monitor mixes, so each musician's own balance is independent of the main one.
@@ -79,11 +89,17 @@ private:
     std::atomic<float> gain { 1.0f }, peak { 0.0f };
     std::atomic<bool> muted { false };
     SmoothedValue<float> smoothed { 1.0f }, gate { 1.0f };
+    std::atomic<float> trimL { 1.0f }, trimR { 1.0f };
+    float trimNowL = 1.0f, trimNowR = 1.0f;
 };
 
 //==============================================================================
 /** The band's clock: tempo, time signature and play/stop. Plugins read it as their host transport
     (so Superior Drummer's grooves can follow it), and the click is generated from it.
+
+    It is also the Studio's timeline: `samples` is the playhead. The Studio's Timeline (Studio/Timeline.h)
+    decides where the playhead is at the start of every block of sound and writes it here; the master stage
+    then moves it on through the block, as it always has.
 */
 class Transport final : public AudioPlayHead
 {
@@ -98,6 +114,12 @@ public:
     std::atomic<double> beats { 0.0 };          // position in quarter notes since play was pressed
     std::atomic<int64> samples { 0 };           // the same position in samples
     std::atomic<int> beatInBar { -1 };          // which beat is sounding (0 = first of the bar), for the beat lights
+
+    // Written by the Studio's Timeline on the audio thread.
+    std::atomic<int> drive { -1 };              // -1: no timeline is driving (then `playing` alone decides). 0 stopped, 1 rolling, 2 counting in
+    std::atomic<bool> resync { false };         // `beats` was just set to a new place: the click starts afresh from there
+    std::atomic<bool> recording { false };
+    std::atomic<int> clickDelay { 0 };          // samples: how late the graph delivers the timeline, so the click can match it
 };
 
 //==============================================================================
@@ -110,6 +132,7 @@ public:
     explicit MasterProcessor (Transport&);
 
     RecorderTap tap;              // the finished mix, exactly as it goes to the speakers
+    std::atomic<studio::CaptureSink*> mixSink { nullptr };   // the same, for the Studio (export, and test captures)
 
     void setGain (float linear)   { gain.store (linear); }
     float readPeak()              { return peak.exchange (0.0f); }       // output level since the last call
@@ -163,6 +186,8 @@ private:
     std::array<float, maxMixes> mixGainNow {}, mixEnvelope {};
     AudioBuffer<float> sends;            // a private copy of every slot's signal for this block
     std::vector<float> clickSignal;      // the click, so every mix can have it too
+    std::vector<float> clickLine;        // the click on its way out, when it has to wait for the plugins' delay
+    int clickLinePos = 0;
 };
 
 //==============================================================================
@@ -223,6 +248,7 @@ struct Member
     float mixMeter = 0.0f;
 
     AudioProcessorGraph::Node::Ptr pluginNode, gainNode;
+    AudioProcessorGraph::Node::Ptr feedNode;   // stands between the input and the plugin: the Studio's way in (Studio/Timeline.h)
     std::unique_ptr<DocumentWindow> window;
     float level = 0.0f;                  // smoothed meter value for the UI
 
@@ -273,6 +299,20 @@ public:
     AudioDeviceManager deviceManager;
     MidiLog midiLog;
     Transport transport;
+
+    /*  The Studio (Studio/Studio.h): the recorder and timeline. `timeline` is its audio-thread half, which
+        the audio device calls; it runs the graph. Play and stop here are the timeline's play and stop.
+    */
+    studio::Timeline timeline { transport };
+    studio::Studio& studio()             { return *studioPtr; }
+    static constexpr int studioSlot = maxSlots - 1;   // the mixer slot that carries the Studio's recorded tracks to the monitor mixes
+    static constexpr int studioChannelId = -2;        // its "member id" in a monitor mix's send levels
+    AudioProcessorGraph& audioGraph()    { return graph; }
+    MasterProcessor& masterStage()       { return *static_cast<MasterProcessor*> (master->getProcessor()); }
+    /** Called just before a member's plugin or the member itself is taken out of the graph, a scene is
+        recalled or the audio device changes (member id 0 = anything might), so a recording can be finished first.
+    */
+    std::function<void (int memberId)> onBandChanging;
 
     void setPlaying (bool);
     void setBpm (float);
@@ -447,7 +487,9 @@ private:
 
     AudioProcessorGraph graph;
     AudioProcessorPlayer player;
-    AudioProcessorGraph::Node::Ptr audioIn, audioOut, midiIn, master;
+    AudioProcessorGraph::Node::Ptr audioIn, audioOut, midiIn, master, studioMix;
+    std::unique_ptr<studio::Studio> studioPtr;
+    AudioProcessorGraph::Node::Ptr makeFeed (Member&);
     MidiDeviceListConnection midiListConnection;
 
     TimeSliceThread recordThread { "Live Room recorder" };
