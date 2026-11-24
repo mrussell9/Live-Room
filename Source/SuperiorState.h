@@ -59,4 +59,46 @@ const Array<KitPreset>& kitPresets();    // empty until that has finished (a few
 int currentPreset (const Kit&);                             // index into kitPresets(), or -1
 String withPreset (const String& text, const KitPreset&);   // empty if the preset can't be read
 bool loadPreset (AudioProcessor&, const KitPreset&);        // loads either kind into the running plugin
+
+//==============================================================================
+/** Which MIDI notes play each way of hitting each drum, and how hard a hit counts.
+
+    Each drum has several "pads" in the plugin's words: the snare's centre, its rimshot, its sidestick...
+    A line `alias <pad> <notes>` says which notes play one. A pad can also carry a velocity curve (the one in
+    the plugin's own "Velocity Curve" box): how hard the plugin takes a hit to be, for how hard it arrived.
+*/
+struct Articulation
+{
+    String pad;                    // the plugin's name for it ("snareSL")
+    String label;                  // the same for a person ("Sidestick")
+    Array<int> notes;              // the notes that play it, 0..127
+    StringArray controllers;       // "CC4"...: it follows a pedal or a zone sensor, and isn't something to remap here
+    Array<Point<float>> curve;     // x: velocity in, y: velocity out, both 0..1. Empty means straight through
+    bool curveOff = false;         // it has a curve, but switched off in the plugin
+    bool smooth = false;           // the plugin draws this curve rounded rather than as straight pieces
+    bool isControl() const         { return ! controllers.isEmpty() || pad.endsWith ("Ctrl"); }
+};
+
+struct PieceMap
+{
+    int box = 0;
+    Array<Articulation> pads;
+};
+
+Array<PieceMap> mapping (const String& text);
+bool sameMapping (const String& a, const String& b);   // whether two settings texts map and shape hits alike
+
+/** Each returns an edited copy of the settings text, or nothing at all (and says why in `problem`) if what
+    was asked for isn't sound: nothing is ever half done.
+
+    withNotes: the notes for one pad. A note another pad already answers is a clash, reported by name,
+                unless takeFromOthers says to move it here.
+    withCurve: one velocity curve for every pad of a drum you hit (box -1: of the whole kit). Points run
+                left to right from x = 0 to x = 1. A straight line from corner to corner removes the curve.
+    withKitDefaults: back to what the kit preset says (box -1: the whole kit; notes are only ever reset
+                for the whole kit, so two drums can't be left sharing one).
+*/
+String withNotes (const String& text, int box, const String& pad, const Array<int>& notes, bool takeFromOthers, String& problem);
+String withCurve (const String& text, int box, const Array<Point<float>>& points, String& problem);
+String withKitDefaults (const String& text, const KitPreset* preset, bool notes, bool curves, int box, String& problem);
 }

@@ -166,7 +166,11 @@ Remote::Remote (Engine& e) : Thread ("Live Room remote"), engine (e)
     std::signal (SIGPIPE, SIG_IGN);
     superior::startIndexingPresets();
 
-    for (int port = firstPort; port < firstPort + portsToTry && boundPort == 0; ++port)
+    // A test copy (one given its own data folder) never takes the real app's port, even when the real app
+    // isn't running: phones in the room must only ever find the real band there.
+    const auto testCopy = SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty();
+
+    for (int port = firstPort + (testCopy ? 1 : 0); port < firstPort + portsToTry && boundPort == 0; ++port)
         if (listener.createListener (port))
             boundPort = port;
 
