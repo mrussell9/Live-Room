@@ -31,6 +31,7 @@ target_sources(LiveRoom PRIVATE
     Source/Studio/Arrange.cpp
     Source/Studio/Lanes.cpp
     Source/Studio/Peaks.cpp
+    Source/Studio/PianoRoll.cpp
     Source/Studio/Ruler.cpp
     Source/Studio/StudioSheets.cpp
     Source/Studio/StudioTest.cpp

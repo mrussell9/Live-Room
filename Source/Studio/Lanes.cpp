@@ -188,6 +188,7 @@ void Lanes::paint (Graphics& g)
         }
 
         drawLiveTake (g, row, clip);
+        drawSubLanes (g, row, clip);
     }
 
     if (dragging)
@@ -611,6 +612,264 @@ void Lanes::drawLiveTake (Graphics& g, const TrackRow& row, Rectangle<int> clipB
 }
 
 //==============================================================================
+// THE LANES BENEATH THE CLIPS: TAKES AND AUTOMATION
+Rectangle<int> Lanes::subRect (const TrackRow& row, const SubLane& lane) const
+{
+    return { 0, row.y - a.scrollY + lane.y, getWidth(), lane.height };
+}
+
+float Lanes::valueToY (SubLane::Kind kind, double value, Rectangle<int> lane)
+{
+    // volume runs on the same scale as the track's fader (0 dB well up the lane); pan runs left at the top to right at the bottom
+    const auto area = lane.toFloat().reduced (0.0f, 7.0f);
+    const auto p = kind == SubLane::Kind::pan ? 1.0 - (jlimit (-1.0, 1.0, value) + 1.0) * 0.5
+                                              : std::pow (jlimit (0.0, 1.0, (value + 60.0) / 66.0), 2.0);
+    return area.getBottom() - area.getHeight() * (float) p;
+}
+
+double Lanes::yToValue (SubLane::Kind kind, float y, Rectangle<int> lane)
+{
+    const auto area = lane.toFloat().reduced (0.0f, 7.0f);
+    const auto p = jlimit (0.0, 1.0, (double) ((area.getBottom() - y) / area.getHeight()));
+
+    if (kind == SubLane::Kind::pan)
+    {
+        const auto pan = std::round ((1.0 - p) * 200.0 - 100.0) / 100.0;
+        return std::abs (pan) < 0.04 ? 0.0 : pan;   // the middle is easy to find
+    }
+
+    const auto db = std::round ((std::sqrt (p) * 66.0 - 60.0) * 10.0) / 10.0;
+    return std::abs (db) < 0.6 ? 0.0 : db;   // 0 dB is easy to find
+}
+
+int Lanes::pointAt (const TrackRow& row, const SubLane& lane, Point<int> p) const
+{
+    const auto points = a.project.automation (row.node, lane.kind == SubLane::Kind::pan ? "pan" : "gain", false);
+    const auto area = subRect (row, lane);
+
+    for (int i = 0; i < points.getNumChildren(); ++i)
+    {
+        const auto x = (float) a.xOf (numberIn (points.getChild (i), ids::t));
+        const auto y = valueToY (lane.kind, (double) points.getChild (i).getProperty (ids::value), area);
+
+        if (std::abs (x - (float) p.x) <= 7.0f && std::abs (y - (float) p.y) <= 7.0f)
+            return i;
+    }
+
+    return -1;
+}
+
+void Lanes::drawSubLanes (Graphics& g, const TrackRow& row, Rectangle<int> clipBounds)
+{
+    for (const auto& lane : row.subs)
+    {
+        const auto area = subRect (row, lane);
+
+        if (! area.intersects (clipBounds))
+            continue;
+
+        g.setColour (Colours::black.withAlpha (0.22f));
+        g.fillRect (area.getIntersection (clipBounds).withTrimmedBottom (lane.y + lane.height == row.height ? 1 : 0));
+        g.setColour (Colours::black.withAlpha (0.35f));
+        g.fillRect (clipBounds.getX(), area.getY(), clipBounds.getWidth(), 1);
+
+        if (lane.kind == SubLane::Kind::take)
+        {
+            // Every piece of this take. The pieces that are heard are solid and bright; the rest are dim outlines.
+            if (! isPositiveAndBelow (lane.pass - 1, (int) row.takes.size()))
+                continue;
+
+            for (const auto& piece : row.takes[(size_t) lane.pass - 1].pieces)
+            {
+                const auto x1 = (int) std::floor (jlimit (-1.0e7, 1.0e7, a.xOf (piece.start))), x2 = (int) std::floor (jlimit (-1.0e7, 1.0e7, a.xOf (piece.end())));
+                const Rectangle<int> r (x1, area.getY() + 3, jmax (2, x2 - x1 - 1), area.getHeight() - 6);
+
+                if (! r.intersects (clipBounds))
+                    continue;
+
+                const auto colour = piece.heard ? row.colour : row.colour.withMultipliedSaturation (0.35f).withMultipliedBrightness (0.6f);
+                g.setColour (look::lanes.interpolatedWith (colour, piece.heard ? 0.42f : 0.1f));
+                g.fillRoundedRectangle (r.toFloat(), 2.0f);
+                const auto ink = piece.heard ? colour.interpolatedWith (Colours::white, 0.35f) : colour.withAlpha (0.75f);
+
+                if (row.midi)   drawNotes (g, piece, r.reduced (0, 2), ink, clipBounds);
+                else            drawWave (g, piece, r.reduced (0, 1), ink, clipBounds);
+
+                g.setColour (piece.heard ? Colours::white.withAlpha (0.75f) : colour.withAlpha (0.5f));
+                g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 2.0f, 1.0f);
+            }
+
+            // the stretch being swept out
+            if (drag == Drag::comp && subMoved && subTrack == row.id && subDown.pass == lane.pass)
+            {
+                const auto x1 = roundToInt (a.xOf (jmin (compFrom, compTo))), x2 = roundToInt (a.xOf (jmax (compFrom, compTo)));
+                g.setColour (ui::accent.withAlpha (0.28f));
+                g.fillRect (x1, area.getY() + 1, x2 - x1, area.getHeight() - 1);
+                g.setColour (ui::accent);
+                g.fillRect (x1, row.y - a.scrollY, 1, area.getBottom() - (row.y - a.scrollY));
+                g.fillRect (x2 - 1, row.y - a.scrollY, 1, area.getBottom() - (row.y - a.scrollY));
+            }
+
+            continue;
+        }
+
+        // an automation lane: the resting line (0 dB, or the middle), then the curve through the points
+        const auto pan = lane.kind == SubLane::Kind::pan;
+        const auto restY = valueToY (lane.kind, 0.0, area);
+        g.setColour (Colours::white.withAlpha (0.07f));
+        g.fillRect ((float) clipBounds.getX(), restY, (float) clipBounds.getWidth(), 1.0f);
+
+        struct Dot { float x, y; bool lit; };
+        std::vector<Dot> dots;
+        const auto points = a.project.automation (row.node, pan ? "pan" : "gain", false);
+        const auto dragging = drag == Drag::point && subTrack == row.id && subDown.kind == lane.kind;
+
+        for (int i = 0; i < points.getNumChildren(); ++i)
+        {
+            if (dragging && i == pointIndex)
+                continue;
+
+            dots.push_back ({ (float) jlimit (-1.0e6, 1.0e6, a.xOf (numberIn (points.getChild (i), ids::t))),
+                              valueToY (lane.kind, (double) points.getChild (i).getProperty (ids::value), area), false });
+        }
+
+        if (dragging)
+            dots.push_back ({ (float) a.xOf (pointT), valueToY (lane.kind, pointValue, area), true });
+
+        std::sort (dots.begin(), dots.end(), [] (const Dot& l, const Dot& r) { return l.x < r.x; });
+        const auto colour = row.colour.interpolatedWith (Colours::white, 0.25f);
+        Path curve;
+
+        if (dots.empty())
+        {
+            // no points: the track's own fader or pan knob decides, shown as a quiet level line
+            const auto y = valueToY (lane.kind, (double) row.node.getProperty (pan ? ids::pan : ids::gainDb), area);
+            g.setColour (colour.withAlpha (0.45f));
+            g.fillRect ((float) clipBounds.getX(), y - 0.5f, (float) clipBounds.getWidth(), 1.0f);
+        }
+        else
+        {
+            curve.startNewSubPath ((float) jmin (clipBounds.getX(), (int) dots.front().x) - 2.0f, dots.front().y);
+
+            for (const auto& dot : dots)
+                curve.lineTo (dot.x, dot.y);
+
+            curve.lineTo ((float) jmax (clipBounds.getRight(), (int) dots.back().x) + 2.0f, dots.back().y);
+            auto under = curve;
+            under.lineTo ((float) jmax (clipBounds.getRight(), (int) dots.back().x) + 2.0f, pan ? restY : (float) area.getBottom());
+            under.lineTo ((float) jmin (clipBounds.getX(), (int) dots.front().x) - 2.0f, pan ? restY : (float) area.getBottom());
+            under.closeSubPath();
+            g.setColour (colour.withAlpha (0.1f));
+            g.fillPath (under);
+            g.setColour (colour);
+            g.strokePath (curve, PathStrokeType (1.5f));
+
+            for (const auto& dot : dots)
+                if (dot.x > (float) clipBounds.getX() - 8.0f && dot.x < (float) clipBounds.getRight() + 8.0f)
+                {
+                    g.setColour (look::lanes);
+                    g.fillEllipse (dot.x - 4.5f, dot.y - 4.5f, 9.0f, 9.0f);
+                    g.setColour (dot.lit ? ui::accent : colour);
+                    g.fillEllipse (dot.x - 3.0f, dot.y - 3.0f, 6.0f, 6.0f);
+
+                    if (dot.lit)   // the value, beside the point being dragged
+                    {
+                        const auto text = pan ? look::panText (pointValue) : look::decibels (pointValue);
+                        const Rectangle<float> label (dot.x + 8.0f, jlimit ((float) area.getY() + 2.0f, (float) area.getBottom() - 17.0f, dot.y - 8.0f), 58.0f, 15.0f);
+                        g.setColour (Colour (0xff0d0f13).withAlpha (0.9f));
+                        g.fillRoundedRectangle (label, 3.0f);
+                        g.setColour (ui::accent);
+                        g.setFont (ui::font (9.5f, ui::Weight::medium));
+                        g.drawText (text, label, Justification::centred, false);
+                    }
+                }
+        }
+    }
+}
+
+bool Lanes::subLaneDown (const MouseEvent& e)
+{
+    const auto rowIndex = a.rowAt (e.y);
+
+    if (rowIndex < 0 || a.splitTool)
+        return false;
+
+    const auto& row = a.rows()[(size_t) rowIndex];
+    const auto* lane = row.subAt (e.y - (row.y - a.scrollY));
+
+    if (lane == nullptr)
+        return false;
+
+    subTrack = row.id;
+    subDown = *lane;
+    subMoved = false;
+    const auto at = a.snapped (downSample, e.mods.isShiftDown());
+
+    if (lane->kind == SubLane::Kind::take)
+    {
+        if (e.mods.isPopupMenu())
+        {
+            showTakeMenu (a, row.id, lane->pass);
+            return true;
+        }
+
+        downPiece = 0;
+
+        if (isPositiveAndBelow (lane->pass - 1, (int) row.takes.size()))
+            for (const auto& piece : row.takes[(size_t) lane->pass - 1].pieces)
+                if (downSample >= piece.start && downSample < piece.end())
+                    downPiece = piece.id;
+
+        compFrom = compTo = at;
+        drag = Drag::comp;
+        return true;
+    }
+
+    const auto pan = lane->kind == SubLane::Kind::pan;
+    pointIndex = pointAt (row, *lane, e.getPosition());
+
+    if (pointIndex >= 0 && (e.mods.isPopupMenu() || e.mods.isAltDown()))
+    {
+        a.removeAutomationPoint (row.id, pan, pointIndex);   // right-click or alt-click a point: it goes
+        return true;
+    }
+
+    if (e.mods.isPopupMenu())
+        return true;
+
+    const auto points = a.project.automation (row.node, pan ? "pan" : "gain", false);
+    pointT = pointIndex >= 0 ? numberIn (points.getChild (pointIndex), ids::t) : at;
+    pointValue = pointIndex >= 0 ? (double) points.getChild (pointIndex).getProperty (ids::value)
+                                 : yToValue (lane->kind, e.position.y, subRect (row, *lane));
+    drag = Drag::point;
+    repaint();
+    return true;
+}
+
+void showTakeMenu (Arrange& a, int trackId, int pass)
+{
+    enum { whole = 1, renameIt, remove, flatten, hide };
+    PopupMenu menu;
+    menu.addSectionHeader ("Take " + String (pass));
+    menu.addItem (whole, "Use this take throughout");
+    menu.addItem (renameIt, "Name this take...");
+    menu.addItem (remove, "Delete this take");
+    menu.addSeparator();
+    menu.addItem (flatten, "Flatten: keep only what is heard");
+    menu.addItem (hide, "Hide the take lanes");
+
+    menu.showMenuAsync (PopupMenu::Options(), [&a, trackId, pass] (int result)
+    {
+        if (result == whole)           a.useWholeTake (trackId, pass);
+        else if (result == remove)     a.deleteTake (trackId, pass);
+        else if (result == flatten)    a.flattenTakes (trackId);
+        else if (result == hide)       a.showTakes (trackId, false);
+        else if (result == renameIt && a.askName != nullptr)
+            a.askName ("Name take " + String (pass), "Take " + String (pass), [&a, trackId, pass] (const String& name) { a.renameTake (trackId, pass, name); });
+    });
+}
+
+//==============================================================================
 // THE MOUSE
 Lanes::Hit Lanes::hitAt (Point<int> p)
 {
@@ -714,6 +973,16 @@ void Lanes::mouseMove (const MouseEvent& e)
     const auto hit = hitAt (e.getPosition());
     setHover (hit);
     updateCursor (hit, e.mods);
+
+    // in a lane beneath the clips: a take lane is swept sideways, an automation point is picked up
+    if (const auto rowIndex = a.rowAt (e.y); rowIndex >= 0 && ! a.splitTool)
+    {
+        const auto& row = a.rows()[(size_t) rowIndex];
+
+        if (const auto* lane = row.subAt (e.y - (row.y - a.scrollY)))
+            setMouseCursor (lane->kind == SubLane::Kind::take ? MouseCursor::IBeamCursor
+                            : pointAt (row, *lane, e.getPosition()) >= 0 ? MouseCursor::DraggingHandCursor : MouseCursor::CrosshairCursor);
+    }
 }
 
 void Lanes::mouseExit (const MouseEvent&)
@@ -743,6 +1012,9 @@ void Lanes::mouseDown (const MouseEvent& e)
     dragRows = 0;
     dragCopy = false;
     dragGain = 0.0;
+
+    if (subLaneDown (e))
+        return;
 
     if (e.mods.isPopupMenu())
     {
@@ -878,6 +1150,25 @@ void Lanes::mouseDrag (const MouseEvent& e)
         // a tenth of a decibel for every pixel; shift makes it finer
         dragGain = std::round ((double) (downAt.y - e.y) * (bypass ? 0.25 : 1.0)) * 0.1;
     }
+    else if (drag == Drag::comp)
+    {
+        subMoved = subMoved || std::abs (e.getDistanceFromDragStartX()) >= 4;
+        compTo = a.snapped (here, bypass);
+    }
+    else if (drag == Drag::point)
+    {
+        subMoved = subMoved || e.getDistanceFromDragStart() >= 3;
+
+        for (const auto& row : a.rows())
+            if (row.id == subTrack)
+            {
+                const auto lane = subRect (row, subDown);
+                pointT = a.snapped (here, bypass);
+                pointValue = yToValue (subDown.kind, e.position.y, lane);
+                a.say ((subDown.kind == SubLane::Kind::pan ? "Pan " + look::panText (pointValue) : "Volume " + look::decibels (pointValue))
+                       + " at " + a.project.barsBeats (pointT));
+            }
+    }
     else if (drag == Drag::band)
     {
         band = Rectangle<int> (downAt, e.getPosition());
@@ -911,6 +1202,18 @@ void Lanes::mouseUp (const MouseEvent& e)
         auto now = a.selected;
         now.erase (grabbed.clipId);
         a.select (now);
+    }
+    else if (was == Drag::comp)
+    {
+        if (subMoved)               a.comp (subTrack, subDown.pass, compFrom, compTo);
+        else if (downPiece != 0)    a.chooseTake (downPiece);   // a click on a piece: that piece is heard
+    }
+    else if (was == Drag::point)
+    {
+        const auto pan = subDown.kind == SubLane::Kind::pan;
+
+        if (pointIndex < 0)     a.addAutomationPoint (subTrack, pan, pointT, pointValue);
+        else if (subMoved)      a.moveAutomationPoint (subTrack, pan, pointIndex, pointT, pointValue);
     }
     else if (was == Drag::band)
     {
@@ -959,6 +1262,21 @@ void Lanes::mouseDoubleClick (const MouseEvent& e)
     if (a.splitTool)
         return;
 
+    if (const auto rowIndex = a.rowAt (e.y); rowIndex >= 0)
+    {
+        // double-click an automation point: it is taken away
+        const auto& row = a.rows()[(size_t) rowIndex];
+
+        if (const auto* lane = row.subAt (e.y - (row.y - a.scrollY)))
+        {
+            if (lane->kind != SubLane::Kind::take)
+                if (const auto index = pointAt (row, *lane, e.getPosition()); index >= 0)
+                    a.removeAutomationPoint (row.id, lane->kind == SubLane::Kind::pan, index);
+
+            return;
+        }
+    }
+
     if (hit.clipId == 0)
     {
         a.daw.locate (a.snapped (a.sampleAt (e.position.x), e.mods.isShiftDown()));   // double-click an empty lane: the playhead goes there
@@ -970,7 +1288,8 @@ void Lanes::mouseDoubleClick (const MouseEvent& e)
     if (hit.zone == Zone::gain)        a.resetGainOfSelected();
     else if (hit.zone == Zone::fadeIn)   a.fadeSelected (true, 0);
     else if (hit.zone == Zone::fadeOut)  a.fadeSelected (false, 0);
-    else                               startRename (hit.clipId);   // (a MIDI clip's piano roll would open here in a later pass)
+    else if (hit.row >= 0 && a.rows()[(size_t) hit.row].midi && a.openMidiClip != nullptr)   a.openMidiClip (hit.clipId);   // a MIDI clip opens in the piano roll
+    else                               startRename (hit.clipId);
 }
 
 void Lanes::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& wheel)
@@ -1025,32 +1344,42 @@ void Lanes::finishRename (bool keep)
         a.wantFocus();
 }
 
-String Lanes::takeName (const Array<int>& takes, int index)
+void Lanes::addTakeItems (PopupMenu& menu, const ClipBox& clip, int firstId)
 {
-    // "Take 2  ·  12.1 to 14.3": where it lies is said too, since a take can cover only part of the clip
-    const auto node = a.project.clipWithId (takes[index]);
-    const auto start = numberIn (node, ids::start);
-    return "Take " + String (index + 1) + String::fromUTF8 ("  \xc2\xb7  ") + a.project.barsBeats (start) + " to "
-         + a.project.barsBeats (start + numberIn (node, ids::length)) + (index == takes.size() - 1 ? "  (newest)" : "");
+    // one line for each take that has something under this clip (not one for every piece it has been cut into)
+    auto rowIndex = 0;
+
+    if (a.find (clip.id, &rowIndex) == nullptr)
+        return;
+
+    for (const auto& take : a.rows()[(size_t) rowIndex].takes)
+        for (const auto& piece : take.pieces)
+            if (clip.takes.contains (piece.id))
+            {
+                menu.addItem (firstId + take.number, "Take " + String (take.number) + (take.name.isNotEmpty() ? "  " + take.name : String()), true, take.number == clip.pass);
+                break;
+            }
 }
 
 void Lanes::showTakesMenu (int clipId)
 {
-    const auto* clip = a.find (clipId);
+    auto rowIndex = 0;
+    const auto* clip = a.find (clipId, &rowIndex);
 
     if (clip == nullptr)
         return;
 
+    const auto trackId = a.rows()[(size_t) rowIndex].id;
     PopupMenu menu;
     menu.addSectionHeader ("Takes of this part");
+    addTakeItems (menu, *clip, 0);
+    menu.addSeparator();
+    menu.addItem (1000, "Show the takes as lanes", true, a.takesOpen.count (trackId) != 0);
 
-    for (int i = 0; i < clip->takes.size(); ++i)
-        menu.addItem (i + 1, takeName (clip->takes, i), true, clip->takes[i] == clipId);
-
-    menu.showMenuAsync (PopupMenu::Options(), [this, takes = clip->takes, clipId] (int result)
+    menu.showMenuAsync (PopupMenu::Options(), [this, trackId, from = clip->start, to = clip->end(), heard = clip->pass] (int result)
     {
-        if (result > 0 && takes[result - 1] != clipId)
-            a.chooseTake (takes[result - 1]);
+        if (result == 1000)                        a.showTakes (trackId, a.takesOpen.count (trackId) == 0);
+        else if (result > 0 && result != heard)    a.comp (trackId, result, from, to);
     });
 }
 
@@ -1085,11 +1414,8 @@ void Lanes::showClipMenu (int clipId, int64 at)
     if (clip->takes.size() > 1 && ! many)
     {
         PopupMenu takes;
-
-        for (int i = 0; i < clip->takes.size(); ++i)
-            takes.addItem (firstTake + i, takeName (clip->takes, i), true, clip->takes[i] == clipId);
-
-        menu.addSubMenu ("Takes  (" + String (clip->takes.size()) + ")", takes);
+        addTakeItems (takes, *clip, firstTake);
+        menu.addSubMenu ("Takes  (" + String (clip->takeDepth) + ")", takes);
     }
 
     menu.addSeparator();
@@ -1098,7 +1424,7 @@ void Lanes::showClipMenu (int clipId, int64 at)
     menu.addSeparator();
     menu.addItem (remove, many ? "Delete " + String ((int) a.selected.size()) + " clips" : String ("Delete"));
 
-    menu.showMenuAsync (PopupMenu::Options(), [this, clipId, at, takes = clip->takes] (int result)
+    menu.showMenuAsync (PopupMenu::Options(), [this, clipId, at, from = clip->start, to = clip->end(), heard = clip->pass] (int result)
     {
         if (result == split)            a.splitClipAt (clipId, at);
         else if (result == duplicate)   a.duplicateSelected();
@@ -1111,8 +1437,13 @@ void Lanes::showClipMenu (int clipId, int64 at)
         else if (result == noFades)     a.removeFadesOfSelected();
         else if (result == loopToIt)    a.setLoopToSelection();
         else if (result == zoomToIt)    a.zoomToSelection();
-        else if (result >= firstTake && isPositiveAndBelow (result - firstTake, takes.size()) && takes[result - firstTake] != clipId)
-            a.chooseTake (takes[result - firstTake]);
+        else if (result > firstTake && result - firstTake != heard)
+        {
+            auto rowIndex = 0;
+
+            if (a.find (clipId, &rowIndex) != nullptr)
+                a.comp (a.rows()[(size_t) rowIndex].id, result - firstTake, from, to);
+        }
     });
 }
 

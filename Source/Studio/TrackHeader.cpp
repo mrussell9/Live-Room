@@ -62,7 +62,7 @@ void MiniSlider::paint (Graphics& g)
 
     g.setColour (Colours::black.withAlpha (0.5f));
     g.fillRoundedRectangle (x - 3.0f, area.getCentreY() - 7.0f, 6.0f, 14.0f, 2.0f);
-    g.setColour (over ? Colours::white : ui::text);
+    g.setColour (automated ? ui::accent : over ? Colours::white : ui::text);
     g.fillRoundedRectangle (x - 2.0f, area.getCentreY() - 6.0f, 4.0f, 12.0f, 1.5f);
 }
 
@@ -168,6 +168,16 @@ TrackHeader::TrackHeader (Arrange& arrange, const ValueTree& t)  : track (t), a 
     muteButton.onClick = [this] { const auto on = ! flagIn (track, ids::mute); setOnTrack (ids::mute, on, on ? "Mute track" : "Unmute track"); };
     soloButton.onClick = [this] { const auto on = ! flagIn (track, ids::solo); setOnTrack (ids::solo, on, on ? "Solo track" : "Unsolo track"); };
 
+    for (auto* b : { &takesButton, &autoButton })
+    {
+        addAndMakeVisible (b);
+        b->iconSize = 12.0f;
+        b->quiet = true;
+    }
+
+    takesButton.onClick = [this] { a.showTakes ((int) numberIn (track, ids::id), a.takesOpen.count ((int) numberIn (track, ids::id)) == 0); };
+    autoButton.onClick = [this] { showAutomationMenu(); };
+
     addAndMakeVisible (volume);
     volume.skew = 2.0;
     volume.setTooltip ("Track volume (double-click for 0 dB)");
@@ -180,6 +190,31 @@ TrackHeader::TrackHeader (Arrange& arrange, const ValueTree& t)  : track (t), a 
     pan.onDrag = [this] { a.project.set (track, ids::pan, pan.value); a.say ("Pan " + look::panText (pan.value)); };
 
     refresh();
+}
+
+const TrackRow* TrackHeader::row() const
+{
+    for (const auto& r : a.rows())
+        if (r.node == track)
+            return &r;
+
+    return nullptr;
+}
+
+void TrackHeader::showAutomationMenu()
+{
+    const auto id = (int) numberIn (track, ids::id);
+    const auto bits = a.automationOpen[id];
+    PopupMenu menu;
+    menu.addSectionHeader ("Automation lanes");
+    menu.addItem (1, "Volume", true, (bits & 1) != 0);
+    menu.addItem (2, "Pan", true, (bits & 2) != 0);
+
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (autoButton), [this, id, bits] (int result)
+    {
+        if (result > 0)
+            a.showAutomation (id, result == 2, (bits & result) == 0);
+    });
 }
 
 Member* TrackHeader::member() const
@@ -242,6 +277,13 @@ void TrackHeader::refresh()
     volume.setValue ((double) track.getProperty (ids::gainDb));
     pan.setValue ((double) track.getProperty (ids::pan));
 
+    const auto id = (int) numberIn (track, ids::id);
+    const auto* r = row();
+    takesButton.setVisible (r != nullptr && ! r->takes.empty());
+    takesButton.setToggleState (a.takesOpen.count (id) != 0, dontSendNotification);
+    const auto found = a.automationOpen.find (id);
+    autoButton.setToggleState (found != a.automationOpen.end() && found->second != 0, dontSendNotification);
+
     // The full story of what kind of track this is, for anyone who rests the pointer on it.
     const auto story = midi ? "MIDI: the notes that were played. They play the instrument's plugin as it is set now, so the kit or sound can still be changed. "
                               "Muted to begin with, because the wet track already holds the sound as it was recorded."
@@ -255,7 +297,7 @@ void TrackHeader::refresh()
 
 void TrackHeader::resized()
 {
-    const auto w = getWidth(), h = getHeight();
+    const auto w = getWidth(), h = jmin (getHeight(), mainHeight);
     const auto left = 14, right = w - 20;
     meterArea = { w - 12, 7, 5, jmax (4, h - 15) };
     const auto compact = h < 50;        // one line: name, then the three buttons
@@ -278,10 +320,16 @@ void TrackHeader::resized()
 
         volume.setVisible (false);
         pan.setVisible (false);
+        takesButton.setBounds ({});
+        autoButton.setBounds ({});
         return;
     }
 
-    name.setBounds (left, roomy ? 7 : 4, badgeArea.getX() - left - 6, 18);
+    // the two small switches for the lanes beneath the clips sit before the kind badge
+    auto switches = Rectangle<int> (badgeArea.getX() - 50, badgeArea.getY() - 2, 46, 19);
+    autoButton.setBounds (switches.removeFromRight (22));
+    takesButton.setBounds (switches.removeFromRight (22));
+    name.setBounds (left, roomy ? 7 : 4, badgeArea.getX() - left - 6 - 48, 18);
     const auto y = h - 9 - 22;
     auto x = left;
 
@@ -306,6 +354,43 @@ void TrackHeader::paint (Graphics& g)
     const auto colour = look::colourOf (track);
 
     g.fillAll (ui::panel);
+
+    // the lanes open beneath the clips, each named here
+    if (const auto* r = row())
+        for (const auto& lane : r->subs)
+        {
+            g.setColour (Colours::black.withAlpha (0.22f));
+            g.fillRect (4, lane.y, getWidth() - 4, lane.height);
+            g.setColour (Colours::black.withAlpha (0.35f));
+            g.fillRect (4, lane.y, getWidth() - 4, 1);
+            const auto area = Rectangle<int> (26, lane.y, getWidth() - 44, lane.height);
+            g.setFont (ui::font (10.5f, ui::Weight::medium));
+
+            if (lane.kind == SubLane::Kind::take && isPositiveAndBelow (lane.pass - 1, (int) r->takes.size()))
+            {
+                const auto& take = r->takes[(size_t) lane.pass - 1];
+                auto heard = false;
+
+                for (const auto& piece : take.pieces)
+                    heard = heard || piece.heard;
+
+                g.setColour (heard ? colour.interpolatedWith (Colours::white, 0.3f) : ui::dimText);
+                icons::draw (g, icons::layers(), Rectangle<float> (10.0f, (float) lane.y, 12.0f, (float) lane.height), 10.0f);
+                g.setColour (heard ? ui::text.withAlpha (0.92f) : ui::dimText);
+                g.drawText ("Take " + String (take.number) + (take.name.isNotEmpty() ? String::fromUTF8 ("  \xc2\xb7  ") + take.name : String()),
+                            area, Justification::centredLeft, true);
+            }
+            else if (lane.kind != SubLane::Kind::take)
+            {
+                const auto isPan = lane.kind == SubLane::Kind::pan;
+                const auto now = a.automatedValue (track, isPan, a.daw.position());
+                g.setColour (ui::dimText.brighter (0.3f));
+                icons::draw (g, icons::curve(), Rectangle<float> (10.0f, (float) lane.y, 12.0f, (float) lane.height), 10.0f);
+                g.drawText (isPan ? "Pan" : "Volume", area, Justification::centredLeft, true);
+                g.setColour (a.hasAutomation (track, isPan) ? ui::accent : ui::dimText);
+                g.drawText (isPan ? look::panText (now) : look::decibels (now), area, Justification::centredRight, true);
+            }
+        }
 
     if (flagIn (track, ids::armed))
     {
@@ -374,6 +459,33 @@ void TrackHeader::tick()
 
     if (std::abs (meterPosition (level) - meterPosition (shownLevel)) > 0.004f)
         repaint (meterArea);
+
+    // With automation, the fader and pan show the value at the playhead and move with it.
+    const auto position = a.daw.position();
+
+    for (const auto isPan : { false, true })
+    {
+        auto& slider = isPan ? pan : volume;
+        const auto automatedNow = a.hasAutomation (track, isPan);
+
+        if (automatedNow != slider.automated)
+        {
+            slider.automated = automatedNow;
+            slider.repaint();
+        }
+
+        if (automatedNow)
+        {
+            const auto before = slider.value;
+            slider.setValue (a.automatedValue (track, isPan, position));
+
+            if (! approximatelyEqual (before, slider.value))
+                if (const auto* r = row())
+                    for (const auto& lane : r->subs)
+                        if (lane.kind == (isPan ? SubLane::Kind::pan : SubLane::Kind::gain))
+                            repaint (0, lane.y, getWidth(), lane.height);   // the read-out beside the lane
+        }
+    }
 }
 
 void TrackHeader::mouseMove (const MouseEvent& e)
@@ -385,6 +497,14 @@ void TrackHeader::mouseDown (const MouseEvent& e)
 {
     if (e.mods.isPopupMenu())
     {
+        // on a take's name: that take's menu
+        if (const auto* r = row(); r != nullptr && e.eventComponent == this)
+            if (const auto* lane = r->subAt (e.y); lane != nullptr && lane->kind == SubLane::Kind::take)
+            {
+                showTakeMenu (a, r->id, lane->pass);
+                return;
+            }
+
         showMenu();
         return;
     }
@@ -393,7 +513,7 @@ void TrackHeader::mouseDown (const MouseEvent& e)
     {
         // the bottom edge: drag it to make the track taller or shorter
         resizing = true;
-        heightAtDown = getHeight();
+        heightAtDown = mainHeight;
         a.project.beginEdit ("Resize track");
     }
 }
@@ -508,7 +628,11 @@ void HeaderList::layOut()
     const auto& rows = a.rows();
 
     for (int i = 0; i < headers.size() && i < (int) rows.size(); ++i)
+    {
+        headers[i]->mainHeight = rows[(size_t) i].laneHeight;
         headers[i]->setBounds (0, rows[(size_t) i].y - a.scrollY, getWidth(), rows[(size_t) i].height);
+        headers[i]->resized();
+    }
 }
 
 void HeaderList::tick()

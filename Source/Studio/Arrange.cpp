@@ -162,6 +162,17 @@ int64 Arrange::snapped (int64 position, bool bypass) const
     return project.snapToBeat (position, fraction);
 }
 
+int64 Arrange::snapToGridBefore (int64 position, bool bypass) const
+{
+    position = jmax ((int64) 0, position);
+
+    if (! snapOn || bypass)
+        return position;
+
+    const auto step = project.samplesPerBeat() * (grid == Grid::bar ? (double) project.beatsPerBar() : grid == Grid::beat ? 1.0 : grid == Grid::half ? 0.5 : 0.25);
+    return step >= 1.0 ? (int64) std::llround (std::floor (((double) position + 0.5) / step) * step) : position;
+}
+
 String Arrange::gridName (Grid g)
 {
     return g == Grid::bar ? "Bar" : g == Grid::beat ? "Beat" : g == Grid::half ? "1/2 beat" : "1/4 beat";
@@ -255,7 +266,6 @@ void Arrange::layOut()
         row.y = y;
         row.height = jmax (smallestRow, roundToInt ((double) jmax ((int64) 8, numberIn (track, ids::height)) * heightScale));
         row.laneHeight = row.height;
-        y += row.height;
 
         std::vector<ClipBox> all;
 
@@ -336,33 +346,124 @@ void Arrange::layOut()
             (hidden ? row.beneath : row.clips).push_back (clip);
         }
 
-        for (auto& clip : row.clips)
+        // Which recording pass each piece of a take group came from. Recording again over a stretch makes a new
+        // pass; cutting a pass up for comping leaves its pieces in the same pass. Audio pieces of one pass share
+        // a recording file. MIDI pieces have no file, so they are sorted into as few passes as will hold them
+        // without two pieces of one pass overlapping.
         {
-            clip.takes.add (clip.id);
+            std::vector<ClipBox*> grouped;
 
-            if (clip.takeGroup > 0)
-                for (const auto& other : row.beneath)
-                    if (other.takeGroup == clip.takeGroup && other.start < clip.end() && other.end() > clip.start)
-                        clip.takes.add (other.id);
-
-            clip.takes.sort();   // ids are given out in order, so this is oldest first
-
-            // how many takes lie on top of one another here: counted where each one begins
-            for (const auto& first : row.beneath)
-                if (clip.takes.contains (first.id))
+            for (auto* list : { &row.clips, &row.beneath })
+                for (auto& clip : *list)
                 {
-                    auto depth = first.start >= clip.start ? 2 : 1;   // (itself, and the clip if it is over this point)
+                    clip.heard = list == &row.clips;
 
-                    for (const auto& other : row.beneath)
-                        if (other.id != first.id && clip.takes.contains (other.id) && other.start <= first.start && other.end() > first.start)
-                            ++depth;
-
-                    clip.takeDepth = jmax (clip.takeDepth, depth);
+                    if (clip.takeGroup > 0)
+                        grouped.push_back (&clip);
                 }
-            stillThere.insert (clip.id);
+
+            std::sort (grouped.begin(), grouped.end(), [] (const ClipBox* l, const ClipBox* r) { return l->id < r->id; });
+            std::map<int, StringArray> keysOf;                                       // by take group, oldest pass first
+            std::map<int, std::vector<std::vector<std::pair<int64, int64>>>> packed;  // midi: what each pass holds so far
+
+            for (auto* clip : grouped)
+            {
+                auto key = clip->file;
+
+                if (row.midi)
+                {
+                    auto& passes = packed[clip->takeGroup];
+                    size_t index = 0;
+
+                    for (; index < passes.size(); ++index)
+                    {
+                        auto clash = false;
+
+                        for (const auto& held : passes[index])
+                            clash = clash || (held.first < clip->end() - compFade * 2 && held.second > clip->start + compFade * 2);
+
+                        if (! clash)
+                            break;
+                    }
+
+                    if (index == passes.size())
+                        passes.push_back ({});
+
+                    passes[index].push_back ({ clip->start, clip->end() });
+                    key = String ((int) index);
+                }
+
+                auto& keys = keysOf[clip->takeGroup];
+                keys.addIfNotAlreadyThere (key);
+                clip->pass = keys.indexOf (key) + 1;
+            }
+
+            size_t most = 0;
+
+            for (auto* clip : grouped)
+            {
+                if (keysOf[clip->takeGroup].size() < 2)
+                    clip->pass = 0;   // never recorded over: not a take of anything
+
+                most = jmax (most, (size_t) clip->pass);
+            }
+
+            row.takes.resize (most);
+            const auto trackName = textIn (track, ids::name);
+
+            for (auto* clip : grouped)
+                if (clip->pass > 0)
+                {
+                    auto& take = row.takes[(size_t) clip->pass - 1];
+                    take.number = clip->pass;
+                    const auto given = textIn (clip->node, ids::name);
+
+                    if (take.name.isEmpty() && given.isNotEmpty() && given != trackName && clip->file.upToLastOccurrenceOf (".", false, false) != given)
+                        take.name = given;
+                }
+
+            // what lies under each clip that is seen
+            for (auto& clip : row.clips)
+            {
+                clip.takes.add (clip.id);
+                std::set<int> passes { clip.pass };
+
+                if (clip.takeGroup > 0)
+                    for (const auto& other : row.beneath)
+                        if (other.takeGroup == clip.takeGroup && other.start < clip.end() - compFade * 2 && other.end() > clip.start + compFade * 2)
+                        {
+                            clip.takes.add (other.id);
+                            passes.insert (other.pass);
+                        }
+
+                clip.takes.sort();   // ids are given out in order, so this is oldest first
+                clip.takeDepth = (int) passes.size();
+                stillThere.insert (clip.id);
+            }
+
+            for (auto* clip : grouped)
+                if (clip->pass > 0)
+                    row.takes[(size_t) clip->pass - 1].pieces.push_back (*clip);
         }
 
+        // the lanes open beneath the clips: takes (newest on top), then volume, then pan
+        if (takesOpen.count (row.id) != 0)
+            for (auto pass = (int) row.takes.size(); pass >= 1; --pass)
+            {
+                row.subs.push_back ({ SubLane::Kind::take, row.height, 38, pass });
+                row.height += 38;
+            }
+
+        if (const auto found = automationOpen.find (row.id); found != automationOpen.end())
+            for (const auto pan : { false, true })
+                if ((found->second & (pan ? 2 : 1)) != 0)
+                {
+                    row.subs.push_back ({ pan ? SubLane::Kind::pan : SubLane::Kind::gain, row.height, 58, 0 });
+                    row.height += 58;
+                }
+
         std::sort (row.clips.begin(), row.clips.end(), [] (const ClipBox& l, const ClipBox& r) { return l.start < r.start; });
+        y += row.height;
         laidOut.push_back (std::move (row));
     }
 
@@ -769,6 +870,219 @@ void Arrange::redo()
         say ("Redid: " + (what.isEmpty() ? String ("last change") : what));
     else
         say ("Nothing to redo");
+}
+
+//==============================================================================
+// TAKES AND COMPING
+void Arrange::showTakes (int trackId, bool show)
+{
+    if (show)   takesOpen.insert (trackId);
+    else        takesOpen.erase (trackId);
+
+    stale = true;
+    changed (view | tracks);
+}
+
+void Arrange::comp (int trackId, int pass, int64 from, int64 to)
+{
+    if (to < from)
+        std::swap (from, to);
+
+    struct Piece { ValueTree node; int pass; int64 start, end; };
+    std::vector<Piece> pieces;
+    auto audio = false;
+
+    for (const auto& row : rows())
+        if (row.id == trackId)
+        {
+            audio = ! row.midi;
+
+            for (const auto& take : row.takes)
+                for (const auto& piece : take.pieces)
+                    pieces.push_back ({ piece.node, piece.pass, piece.start, piece.end() });
+        }
+
+    if (pieces.empty() || to - from < compFade * 4)
+        return;
+
+    project.beginEdit ("Comp: take " + String (pass));
+
+    // Every take is cut at both ends of the stretch, so that this stretch can be chosen by itself. (A cut is
+    // not made right beside an edge: that would only shave off the crossfade of an earlier comp.)
+    for (const auto at : { from, to })
+        for (size_t i = 0, count = pieces.size(); i < count; ++i)
+            if (at > pieces[i].start + compFade * 2 && at < pieces[i].end - compFade * 2)
+            {
+                const auto right = project.splitClip (pieces[i].node, at);
+
+                if (right.isValid())
+                {
+                    pieces.push_back ({ right, pieces[i].pass, at, pieces[i].end });
+                    pieces[i].end = at;
+                }
+            }
+
+    auto chosen = 0;
+
+    for (const auto& piece : pieces)
+        if (piece.pass == pass && piece.start >= from - compFade * 2 && piece.end <= to + compFade * 2)
+        {
+            project.chooseTake (piece.node);
+            ++chosen;
+
+            // Audio hands over with a short crossfade: the chosen piece reaches a little past each end and fades.
+            if (audio)
+            {
+                project.trimClip (piece.node, jmax ((int64) 0, piece.start - compFade), piece.end + compFade);
+                project.setFades (piece.node, compFade, compFade);
+            }
+        }
+
+    stale = true;
+    say (chosen > 0 ? "Take " + String (pass) + " is heard from " + project.barsBeats (from) + " to " + project.barsBeats (to)
+                    : "Take " + String (pass) + " has nothing there");
+}
+
+void Arrange::useWholeTake (int trackId, int pass)
+{
+    for (const auto& row : rows())
+        if (row.id == trackId && isPositiveAndBelow (pass - 1, (int) row.takes.size()))
+        {
+            Array<ValueTree> nodes;
+
+            for (const auto& piece : row.takes[(size_t) pass - 1].pieces)
+                nodes.add (piece.node);
+
+            project.beginEdit ("Use take " + String (pass));
+
+            for (const auto& node : nodes)
+                project.chooseTake (node);
+
+            stale = true;
+            say ("Take " + String (pass) + " is heard throughout");
+            return;
+        }
+}
+
+void Arrange::deleteTake (int trackId, int pass)
+{
+    for (const auto& row : rows())
+        if (row.id == trackId && isPositiveAndBelow (pass - 1, (int) row.takes.size()))
+        {
+            Array<ValueTree> nodes;
+
+            for (const auto& piece : row.takes[(size_t) pass - 1].pieces)
+                nodes.add (piece.node);
+
+            project.beginEdit ("Delete take " + String (pass));
+
+            for (const auto& node : nodes)
+                project.removeClip (node);   // (the recording itself stays in the project's media folder)
+
+            stale = true;
+            say ("Deleted take " + String (pass) + ". Its recording is still in the project's folder");
+            return;
+        }
+}
+
+void Arrange::renameTake (int trackId, int pass, const String& name)
+{
+    for (const auto& row : rows())
+        if (row.id == trackId && isPositiveAndBelow (pass - 1, (int) row.takes.size()) && name.trim().isNotEmpty())
+        {
+            Array<ValueTree> nodes;
+
+            for (const auto& piece : row.takes[(size_t) pass - 1].pieces)
+                nodes.add (piece.node);
+
+            project.beginEdit ("Rename take");
+
+            for (const auto& node : nodes)
+                project.set (node, ids::name, name.trim());
+
+            return;
+        }
+}
+
+void Arrange::flattenTakes (int trackId)
+{
+    for (const auto& row : rows())
+        if (row.id == trackId)
+        {
+            Array<ValueTree> nodes;
+
+            for (const auto& clip : row.beneath)
+                nodes.add (clip.node);
+
+            if (nodes.isEmpty())
+                return;
+
+            project.beginEdit ("Flatten takes");
+
+            for (const auto& node : nodes)
+                project.removeClip (node);
+
+            takesOpen.erase (trackId);
+            stale = true;
+            say ("Kept only what is heard (" + countOf (nodes.size(), "piece") + " removed)");
+            changed (tracks | view);
+            return;
+        }
+}
+
+//==============================================================================
+// AUTOMATION
+void Arrange::showAutomation (int trackId, bool pan, bool show)
+{
+    auto& bits = automationOpen[trackId];
+    bits = show ? (bits | (pan ? 2 : 1)) : (bits & ~(pan ? 2 : 1));
+    stale = true;
+    changed (view | tracks);
+}
+
+bool Arrange::hasAutomation (const ValueTree& track, bool pan) const
+{
+    return project.automation (track, pan ? "pan" : "gain", false).getNumChildren() > 0;
+}
+
+double Arrange::automatedValue (const ValueTree& track, bool pan, int64 t) const
+{
+    const auto resting = (double) track.getProperty (pan ? ids::pan : ids::gainDb);
+    const auto lane = project.automation (track, pan ? "pan" : "gain", false);
+    return lane.isValid() ? project.valueAt (lane, t, resting) : resting;
+}
+
+void Arrange::addAutomationPoint (int trackId, bool pan, int64 t, double value)
+{
+    const auto track = project.trackWithId (trackId);
+
+    if (! track.isValid())
+        return;
+
+    project.beginEdit (pan ? "Add pan point" : "Add volume point");
+    project.addPoint (project.automation (track, pan ? "pan" : "gain", true), jmax ((int64) 0, t), value);
+}
+
+void Arrange::moveAutomationPoint (int trackId, bool pan, int index, int64 t, double value)
+{
+    const auto lane = project.automation (project.trackWithId (trackId), pan ? "pan" : "gain", false);
+
+    if (isPositiveAndBelow (index, lane.getNumChildren()))
+    {
+        project.beginEdit (pan ? "Move pan point" : "Move volume point");
+        project.movePoint (lane.getChild (index), jmax ((int64) 0, t), value);
+    }
+}
+
+void Arrange::removeAutomationPoint (int trackId, bool pan, int index)
+{
+    const auto lane = project.automation (project.trackWithId (trackId), pan ? "pan" : "gain", false);
+
+    if (isPositiveAndBelow (index, lane.getNumChildren()))
+    {
+        project.beginEdit (pan ? "Delete pan point" : "Delete volume point");
+        project.removePoint (lane.getChild (index));
+    }
 }
 
 //==============================================================================

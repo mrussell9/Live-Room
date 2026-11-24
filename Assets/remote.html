@@ -560,8 +560,8 @@
 
   /* ---- Superior Drummer 3: the kit seen from above. Cool slate greys, steel hardware, one cyan-blue accent as in the plugin ---- */
   body.sd-on { --accent:#3fb6f0; --ink:#04131d; }
-  .chips.sdtabs { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; overflow:visible; }
-  .chips.sdtabs button, .chips.sdtabs button.on { min-height:42px; padding:0 4px; border-radius:10px; font-size:12px; font-weight:700; letter-spacing:.14em; text-transform:uppercase;
+  .chips.sdtabs { display:flex; gap:5px; overflow:visible; }   /* five tabs share the row by the length of their names */
+  .chips.sdtabs button, .chips.sdtabs button.on { flex:1 1 auto; min-width:0; min-height:42px; padding:0 5px; border-radius:10px; font-size:11px; font-weight:700; letter-spacing:.1em; text-transform:uppercase;
           color:var(--dim); background:#1a1e25; box-shadow:inset 0 0 0 1px rgba(255,255,255,.05); }
   .chips.sdtabs button.on { color:#fff; background:#2a313c; box-shadow:inset 0 0 0 1px rgba(255,255,255,.1), inset 0 -2px 0 var(--accent); }
   .sd3 { --slate:#1b1f27; --well:#12151a; --rim:rgba(255,255,255,.06); --steel:#98a3b2; }
@@ -644,6 +644,84 @@
   .sheetrow.sdrow .rn b { font-size:16px; font-weight:600; line-height:1.25; overflow-wrap:anywhere; }
   .sheetrow.sdrow .rn small { font-size:13px; font-weight:400; color:var(--dim); }
   .sheetlist > p.hint { margin:8px 2px 12px; }
+  @media (max-width:350px) { .chips.sdtabs { gap:4px; } .chips.sdtabs button, .chips.sdtabs button.on { padding:0 3px; font-size:10px; letter-spacing:.05em; } }
+
+  /* pads and notes: the kit to pick a drum from, then each way of hitting it with the notes that play it */
+  .sd-map { padding:14px 2px 2px; }
+  .sd-map > p.hint { margin:10px 0 2px; }
+  .sd-arts { margin-top:8px; }
+  .sd-art, .sd-art.on { display:flex; width:100%; align-items:center; gap:10px; min-height:52px; padding:7px 0 7px 2px; border-radius:0; background:transparent; text-align:left; border-top:1px solid rgba(255,255,255,.06); }
+  .sd-art .an { flex:1 1 38%; min-width:0; font-size:15px; line-height:1.25; color:#dfe3e9; overflow-wrap:anywhere; }
+  .sd-art .an small { display:block; font-size:12px; color:var(--dim); }
+  .sd-art .nn { flex:0 1 auto; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:5px; min-width:0; }
+  .sd-art > i { flex:none; font-style:normal; font-size:20px; line-height:1; color:var(--dim); padding-bottom:2px; }
+  .sd-art.none .an { color:var(--dim); }
+  .sd-art.ctl { pointer-events:none; }
+  .sd-art.ctl > i { visibility:hidden; }
+  .sd-note { padding:5px 9px; border-radius:8px; background:var(--well); box-shadow:inset 0 0 0 1px var(--rim); font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; color:var(--text); }
+  .sd-note small { font-size:12px; font-weight:500; color:var(--dim); }
+  .sd-note.dim { color:var(--dim); font-weight:500; }
+  .sd-sub { margin:18px 2px 6px; font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; font-weight:600; color:var(--dim); }
+  .sd3 button.sd-reset { display:block; width:100%; min-height:46px; margin:0 0 12px; border-radius:10px; background:transparent; box-shadow:inset 0 0 0 1px rgba(255,255,255,.12); color:#c9ced6; font-size:14px; font-weight:600; }
+  .sd3 button.sd-reset.sure { box-shadow:inset 0 0 0 1.5px var(--red); color:#f0a59f; }
+  .sd-msg { margin:10px 0 0; padding:10px 12px; border-radius:10px; background:rgba(217,83,74,.14); color:#f3b1ab; font-size:13.5px; line-height:1.35; }
+
+  /* the sheet for one pad: its notes, each to nudge or take away; learn one from the kit; add one by number */
+  .sdn-row { display:flex; align-items:center; gap:6px; background:var(--card); border-radius:12px; min-height:62px; padding:8px 8px 8px 16px; margin-bottom:8px; }
+  .sdn-row .v { flex:1; min-width:0; }
+  .sdn-row .v b { display:block; font-size:19px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .sdn-row .v b span { font-weight:500; color:var(--dim); }
+  .sdn-row .v small { display:block; font-size:12.5px; line-height:1.3; color:#e8b765; }
+  .sdn-row button { flex:none; }
+  .sdn-row .st { width:44px; padding:0 0 2px; font-size:20px; background:#12151a; box-shadow:inset 0 0 0 1px rgba(255,255,255,.06); }
+  .sdn-row .rm { padding:0 10px; background:transparent; color:#ee857d; font-size:14px; font-weight:600; }
+  .sdn-row .add { min-width:68px; background:#2a313c; font-weight:600; }
+  .sdn-learn, .sdn-learn.on { display:flex; width:100%; align-items:center; justify-content:center; gap:10px; min-height:56px; margin:4px 0 0; border-radius:12px; background:#2a313c; font-size:16px; font-weight:600; }
+  .sdn-learn::before { content:""; width:9px; height:9px; border-radius:50%; box-shadow:inset 0 0 0 1.5px currentColor; }
+  .sdn-learn.on { background:var(--accent); color:var(--ink); }
+  .sdn-learn.on::before { background:currentColor; animation:sdpulse 1s ease-in-out infinite; }
+  .sdn-heard { min-height:20px; margin:8px 2px 0; font-size:13px; color:var(--dim); text-align:center; }
+  .sheetlist .sd-msg { margin:0 0 10px; }
+  .sd-msg button { display:block; width:100%; margin-top:10px; background:rgba(255,255,255,.1); color:#fff; font-weight:600; }
+  .sheethead button.on[disabled] { opacity:.4; }
+  .sheethead.sdn-head { grid-template-columns:auto minmax(0, 1fr) auto; }
+  .sheethead.sdn-head .sheetback { overflow:visible; padding-right:4px; }
+  .sheethead.sdn-head .sheettitle { max-width:none; line-height:1.2; }
+  .sheethead.sdn-head .sheettitle small { display:block; font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; font-weight:600; color:var(--dim); }
+  .sheethead.sdn-head .on { width:76px; }
+
+  /* the velocity curve: how hard you hit along the bottom, how hard it plays up the side; white handles to drag, recent hits as dots */
+  .sd-pick { display:flex; gap:6px; overflow-x:auto; margin:10px -12px 0; padding:0 12px 2px; scrollbar-width:none; }
+  .sd-pick::-webkit-scrollbar { display:none; }
+  .sd-pick button, .sd-pick button.on { flex:none; min-height:40px; padding:0 13px; border-radius:10px; background:var(--well); box-shadow:inset 0 0 0 1px var(--rim); color:#c9ced6; font-size:14px; font-weight:600; white-space:nowrap; }
+  .sd-pick button.on { background:#2a313c; color:#fff; box-shadow:inset 0 0 0 1.5px var(--accent); }
+  .sd3 .panel .two { background:var(--well); box-shadow:inset 0 0 0 1px var(--rim); }
+  .sd-cv { position:relative; margin:12px 0 0; border-radius:12px; background:radial-gradient(120% 90% at 50% 42%, #1a1f27, #0f1216); box-shadow:inset 0 0 0 1px var(--rim); touch-action:pan-y; }
+  .sd-cv svg { display:block; width:100%; height:auto; }
+  .sd-cv .grid { fill:none; stroke:rgba(255,255,255,.06); stroke-width:1; }
+  .sd-cv .frame { fill:rgba(0,0,0,.18); stroke:rgba(255,255,255,.1); stroke-width:1; }
+  .sd-cv .diag { fill:none; stroke:rgba(255,255,255,.2); stroke-width:1; stroke-dasharray:3 5; }
+  .sd-cv .area { fill:var(--accent); opacity:.1; }
+  .sd-cv .line { fill:none; stroke:var(--accent); stroke-width:2.6; stroke-linejoin:round; stroke-linecap:round; }
+  .sd-cv text { fill:var(--dim); font-size:9.5px; font-weight:600; letter-spacing:.1em; text-anchor:middle; }
+  .sd-cv text.n { letter-spacing:0; font-size:9.5px; font-weight:500; font-variant-numeric:tabular-nums; }
+  .sd-cv .dot { fill:#ffd27a; }
+  .sd-cv .cross { fill:none; stroke:#ffd27a; stroke-width:1; stroke-dasharray:2 3; }
+  .sd-cv .last { fill:none; stroke:#ffd27a; stroke-width:1.6; }
+  .sd-h { position:absolute; width:44px; height:44px; margin:-22px 0 0 -22px; border-radius:50%; touch-action:none; cursor:grab; outline:0; }
+  .sd-h::after { content:""; position:absolute; left:50%; top:50%; width:20px; height:20px; margin:-10px 0 0 -10px; border-radius:50%; background:#14171c; border:3px solid #eef2f6; box-shadow:0 2px 5px rgba(0,0,0,.55); box-sizing:border-box; transition:box-shadow .12s; }
+  .sd-h.grab::after { box-shadow:0 0 0 7px rgba(63,182,240,.28), 0 2px 5px rgba(0,0,0,.55); }
+  .sd-h:focus-visible::after { box-shadow:0 0 0 2px var(--accent); }
+  .sd-read { display:flex; justify-content:space-between; align-items:baseline; gap:10px; min-height:22px; margin:10px 2px 12px; }
+  .sd-read span { font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; font-weight:600; color:var(--dim); white-space:nowrap; }
+  .sd-read b { font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sd-read b small { margin-right:10px; font-size:13px; font-weight:500; color:var(--dim); }
+  .sd-read b.none { font-size:13px; font-weight:400; color:var(--dim); }
+  .sd3 .tiles { margin:0; }
+  .sd3 .tiles + p.hint { margin:12px 2px 0; }
+  .sd3 .panel > .sd-msg { margin-top:12px; }
+  .sd3 .tile { background:var(--well); box-shadow:inset 0 0 0 1px var(--rim); }
+  .sd3 .tile.on { background:#2a313c; color:#fff; box-shadow:inset 0 0 0 1.5px var(--accent); }
 
   /* ---- Darkglass Ultimate: a bass rig. Near-black and restrained, white ink, blue lamps; the preamp pedal is the centrepiece
           (black for the B7K, brushed silver for the Vintage Ultra), the effects are pale stompboxes, the EQ a black rack lit violet ---- */
@@ -2967,8 +3045,9 @@ function drawMantra(tab) {
 const SD_MIN = -24, SD_MAX = 12, SD_W = 340;
 const sdKit = () => (vals && vals.kit) || (desc && desc.kit) || [];
 const sdValid = () => { const ok = vals && vals.kitValid !== undefined ? vals.kitValid : desc && desc.kitValid; return ok !== false && sdKit().length > 0; };
-const sdShape = () => sdValid() + ':' + sdKit().map(k => [k.box, k.kind, k.label, k.position].join(',')).join(';');
-const sdState = () => view.sd || (view.sd = { sel: null, page: 0, want: {}, swap: {}, defer: {}, queue: [], busy: null, note: null });
+const sdShape = () => sdValid() + ':' + sdKit().map(k => [k.box, k.kind, k.label, k.position].join(',')).join(';') + sdMapShape();
+const sdState = () => view.sd || (view.sd = { sel: null, page: 0, want: {}, swap: {}, defer: {}, queue: [], busy: null, note: null,
+                                              map: null, mapAt: 0, mapBusy: 0, cv: { all: true, box: null, note: null }, hits: [] });
 const sdName = t => String(t || '').replace(/(\d)\s*x\s*(\d)/g, '$1×$2');
 const sdWaiting = (st, box) => !!(st.busy && st.busy.box === box) || st.queue.some(q => q.box === box) || st.defer[box] !== undefined;
 const sdNumber = v => (v > 0.04 ? '+' : v < -0.04 ? '−' : '') + Math.abs(v).toFixed(1);
@@ -3191,6 +3270,368 @@ function openKitChoices(st, box) {
   load();
 }
 
+// The kit seen from above, to pick a piece from by tapping it (the Kit and Notes pages share it and what is picked).
+function sdStage(st, kit) {
+  const stage = el('div', 'sd-stage'), marks = [];
+  stage.innerHTML = sdDrawKit(sdLayout(kit));
+  stage.querySelectorAll('.pc').forEach(g => {
+    const box = +g.getAttribute('data-box'), ring = stage.querySelector('[data-ring="' + box + '"]');
+    const choose = () => { st.sel = box; render(); };
+    g.addEventListener('click', choose);
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
+    marks.push({ box, g, ring });
+  });
+  updaters.push(() => {
+    for (const m of marks) {
+      const pc = sdKit().find(k => k.box === m.box);
+      if (!pc) continue;
+      m.g.classList.toggle('empty', !!pc.empty && !st.swap[m.box]);
+      m.ring.setAttribute('class', 'rg' + (m.box === st.sel ? ' sel' : '') + (sdWaiting(st, m.box) ? ' busy' : ''));
+      m.g.setAttribute('aria-label', pc.label + (pc.empty ? ', empty' : ', ' + pc.name));
+      m.g.setAttribute('aria-pressed', m.box === st.sel);
+    }
+  });
+  return stage;
+}
+
+//---------------------------------------------------------------------------------------------
+// Superior Drummer's notes and velocity curves. Live Room reads them out of the plugin's set-up (/drummap) and
+// writes changes back: which notes play each way of hitting a drum, and how hard a hit counts for how hard it landed.
+const SD_NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const sdNoteName = n => SD_NOTES[n % 12] + (Math.floor(n / 12) - 2);     // 36 is C1, as Superior Drummer counts
+const sdVel = u => Math.max(1, Math.min(127, Math.round(u * 127)));
+const sdSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// What on the Notes and Velocity pages has to be drawn afresh when it changes (a value on them is just updated).
+function sdMapShape() {
+  const st = view && view.sd, map = st && st.map;
+  if (!st) return '';
+  if (section === 'Notes') return '|n' + st.sel + ':' + (map ? JSON.stringify(map.pieces.map(p => [p.box, p.empty, p.pads.map(a => [a.pad, a.notes, a.cc])])) : '');
+  if (section === 'Velocity') return '|v' + st.cv.all + ':' + st.cv.box + ':' + (map ? map.pieces.map(p => [p.box, p.label, p.empty]).join(';') : '');
+  return '';
+}
+
+function sdNoteChip(n) {
+  const chip = el('span', 'sd-note', n + ' · ');
+  chip.append(el('small', '', sdNoteName(n)));
+  return chip;
+}
+
+// Reads the notes and curves. Given a tag, it waits for Live Room to say how the change carrying that tag went.
+function sdFetchMap(st, tag, tries) {
+  const id = view.id;
+  return api('/drummap?id=' + id, { cache: 'no-store' }).then(r => r.json()).then(d => {
+    if (!view || view.sd !== st || !d.pieces) throw new Error('gone');
+    if (tag && (!d.result || d.result.tag !== tag)) {
+      if (tries >= 8) throw new Error('late');
+      return new Promise(done => setTimeout(done, 400)).then(() => sdFetchMap(st, tag, tries + 1));
+    }
+    st.map = d;
+    st.mapAt = Date.now();
+    return d.result || { ok: true };
+  });
+}
+
+function sdLoadMap(st) {
+  if (st.mapLoading || st.mapBusy) return;
+  st.mapLoading = true;
+  sdFetchMap(st, 0, 0).catch(() => { st.mapAt = Date.now() - 2500; }).then(() => { st.mapLoading = false; if (view && view.sd === st) render(); });
+}
+
+// Sends one change and hands back how it went: { ok, message }. A change the plugin refuses leaves everything as it was.
+function sdChange(st, cmd) {
+  const tag = 1 + Math.floor(Math.random() * 1e9);
+  st.mapBusy++;
+  return api('/cmd', { method: 'POST', body: JSON.stringify(Object.assign({ id: view.id, tag }, cmd)) })
+    .then(r => { if (!r.ok) throw new Error('refused'); return sdFetchMap(st, tag, 0); })
+    .catch(() => ({ ok: false, message: 'Live Room did not answer, so nothing may have changed.' }))
+    .then(result => { st.mapBusy--; if (view && view.sd === st) render(); return result; });
+}
+
+// Asks a few times a second which notes have arrived from the kit, while a page that shows them is open.
+function sdListen(st) {
+  if (st.listening) return;
+  st.listening = true;
+  const again = () => {
+    if (!view || view.sd !== st || !(st.onHit || section === 'Velocity')) { st.listening = false; return; }
+    api('/drumhits?after=' + (st.hitSeq === undefined ? 1e9 : st.hitSeq), { cache: 'no-store' }).then(r => r.json()).then(d => {
+      if (!view || view.sd !== st) return;
+      if (st.hitSeq !== undefined && d.seq >= st.hitSeq)
+        for (const h of d.hits || []) {
+          const hit = { note: h[1], vel: h[2], at: Date.now() };
+          st.hits.push(hit);
+          if (st.onHit) st.onHit(hit);
+        }
+      st.hitSeq = d.seq;
+      st.hits = st.hits.slice(-24);
+      if (st.onDots) st.onDots();
+    }).catch(() => {}).then(() => setTimeout(again, document.hidden ? 1000 : 180));
+  };
+  again();
+}
+
+// The notes of one pad: nudge or remove each, learn one by hitting the kit, or add one by number. Nothing is
+// sent until Save. A note that already plays something else is pointed out, and only moves here if you say so.
+function openPadNotes(st, box, padName) {
+  closePresets();
+  const pieceOf = b => st.map && st.map.pieces.find(p => p.box === b);
+  const piece = pieceOf(box), pad = piece && piece.pads.find(a => a.pad === padName);
+  if (!pad) return;
+  const was = pad.notes.slice();
+  let notes = was.slice(), problem = '', canMove = false, saving = false, heard = '', pick = 0;
+
+  const cover = el('div', 'sheet'), head = el('div', 'sheethead'), list = el('div', 'sheetlist');
+  const cancel = el('button', 'sheetback', 'Cancel'), save = el('button', 'on', 'Save');
+  const title = el('div', 'sheettitle');
+  title.append(el('small', '', piece.label || 'Drum'), pad.label);
+  head.classList.add('sdn-head');
+  head.append(cancel, title, save);
+  cover.append(head, list);
+  document.body.append(cover);
+  document.body.style.overflow = 'hidden';
+  const open = () => !!sheet && sheet.box === cover;
+  const stop = () => { if (st.onHit === hear) st.onHit = null; };
+  sheet = { box: cover, mark: () => { if (!open()) stop(); } };
+
+  // which other pad a note already plays, by name
+  const owner = n => {
+    for (const p of (st.map ? st.map.pieces : []))
+      for (const a of p.pads)
+        if (!(p.box === box && a.pad === padName) && a.notes.includes(n)) return (p.label || 'Drum') + ' · ' + a.label;
+    return '';
+  };
+  const text = n => n + ' · ' + sdNoteName(n);
+  const free = (from, by) => { for (let n = from + by; n >= 0 && n <= 127; n += by) if (!notes.includes(n)) return n; return from; };
+  const changed = () => !sdSame(notes, was);
+  // start the "add" stepper on a note nothing answers yet: the nearest one above, or failing that below
+  const spare = n => !notes.includes(n) && !owner(n), from = was.length ? was[was.length - 1] : 36;
+  for (pick = from; pick < 127 && !spare(pick); pick++);
+  if (!spare(pick)) for (pick = from; pick > 0 && !spare(pick); pick--);
+
+  function hear(hit) {
+    if (!open()) { stop(); return; }
+    heard = 'Heard ' + text(hit.note) + ' at velocity ' + hit.vel + (notes.includes(hit.note) ? ': already here' : '');
+    if (!notes.includes(hit.note)) notes.push(hit.note);
+    stop();
+    draw();
+  }
+
+  const send = take => {
+    saving = true; problem = ''; stop(); draw();
+    sdChange(st, { a: 'padNotes', box, pad: padName, notes, take }).then(result => {
+      if (!open()) return;
+      saving = false;
+      if (result.ok) { closePresets(); render(); return; }
+      problem = result.message || 'That could not be saved.';
+      canMove = /already plays/.test(problem);
+      draw();
+    });
+  };
+
+  const draw = () => {
+    const learning = st.onHit === hear, kept = list.scrollTop;
+    list.replaceChildren();
+    if (problem) {
+      const box = el('div', 'sd-msg', problem);
+      if (canMove) { const move = el('button', '', 'Move it here'); move.addEventListener('click', () => send(true)); box.append(move); }
+      list.append(box);
+    }
+    list.append(el('h2', '', notes.length === 1 ? 'Played by this note' : 'Played by these notes'));
+    if (!notes.length) list.append(el('p', 'hint', 'No note plays this yet. Learn one from the kit, or add one by number.'));
+    notes.forEach((n, k) => {
+      const row = el('div', 'sdn-row'), v = el('div', 'v'), name = el('b', '', n + ' · '), also = owner(n);
+      name.append(el('span', '', sdNoteName(n)));
+      v.append(name);
+      if (also) v.append(el('small', '', 'Already plays ' + also));
+      const step = (label, by, say) => {
+        const b = el('button', 'st', label);
+        b.setAttribute('aria-label', say);
+        b.addEventListener('click', () => { notes[k] = free(n, by); problem = ''; draw(); });
+        return b;
+      };
+      const remove = el('button', 'rm', 'Remove');
+      remove.addEventListener('click', () => { notes.splice(k, 1); problem = ''; draw(); });
+      row.append(v, step('−', -1, 'One note lower'), step('+', 1, 'One note higher'), remove);
+      list.append(row);
+    });
+
+    list.append(el('h2', '', 'Add a note'));
+    const learn = el('button', 'sdn-learn' + (learning ? ' on' : ''), learning ? 'Hit the pad now…' : 'Learn from the kit');
+    learn.addEventListener('click', () => {
+      if (st.onHit === hear) stop(); else { heard = ''; st.onHit = hear; sdListen(st); }
+      draw();
+    });
+    list.append(learn, el('div', 'sdn-heard', learning ? 'Listening for the next note from any MIDI device. Tap again to stop.' : heard));
+
+    const row = el('div', 'sdn-row'), v = el('div', 'v'), name = el('b', '', pick + ' · '), add = el('button', 'add', 'Add');
+    name.append(el('span', '', sdNoteName(pick)));
+    v.append(name);
+    const also = owner(pick);
+    if (also) v.append(el('small', '', 'Already plays ' + also));
+    const step = (label, by, say) => {
+      const b = el('button', 'st', label);
+      b.setAttribute('aria-label', say);
+      b.addEventListener('click', () => { pick = free(pick, by); draw(); });
+      return b;
+    };
+    add.addEventListener('click', () => { if (!notes.includes(pick)) notes.push(pick); pick = free(pick, 1); problem = ''; draw(); });
+    row.append(v, step('−', -1, 'One note lower'), step('+', 1, 'One note higher'), add);
+    list.append(row, el('p', 'hint', 'Saving can interrupt the drums for a moment, so do it between songs.'));
+
+    save.disabled = saving || !changed();
+    save.textContent = saving ? 'Saving…' : 'Save';
+    list.scrollTop = kept;
+  };
+
+  cancel.addEventListener('click', () => { stop(); closePresets(); });
+  save.addEventListener('click', () => {
+    if (saving || !changed()) return;
+    // a clash this phone can already see is put to you first, rather than sent to be refused
+    const clash = notes.find(n => !was.includes(n) && owner(n));
+    if (clash !== undefined) { problem = 'Note ' + text(clash) + ' already plays ' + owner(clash) + '.'; canMove = true; draw(); list.scrollTop = 0; return; }
+    send(false);
+  });
+  draw();
+}
+
+// The velocity curve itself. Across: how hard the hit landed. Up: how hard Superior Drummer takes it to be.
+// Drag a white handle to bend it; tap the line for another handle; double-tap one to take it away. What you
+// set is sent when the finger lifts. Each hit that arrives from the kit shows as a dot where it met the curve.
+const SD_CV = { w: 320, h: 300, x0: 40, x1: 306, y0: 14, y1: 260 };
+const SD_CURVES = [['Linear', [[0, 0], [1, 1]]], ['Softer', [[0, 0], [0.35, 0.16], [0.7, 0.5], [1, 1]]],
+                   ['Harder', [[0, 0], [0.3, 0.5], [0.65, 0.84], [1, 1]]], ['Even', [[0, 0.3], [0.5, 0.64], [1, 0.9]]]];
+const sdCurveAt = (pts, x) => {
+  for (let k = 1; k < pts.length; k++)
+    if (x <= pts[k][0]) { const a = pts[k - 1], b = pts[k]; return a[1] + (b[1] - a[1]) * (b[0] > a[0] ? (x - a[0]) / (b[0] - a[0]) : 1); }
+  return pts[pts.length - 1][1];
+};
+
+function sdCurvePad(st, read, send, notesOf) {
+  const C = SD_CV, px = x => C.x0 + (C.x1 - C.x0) * x, py = y => C.y1 - (C.y1 - C.y0) * y, f = v => (+v).toFixed(1);
+  const box = el('div', 'sd-cv'), readout = el('div', 'sd-read'), value = el('b');
+  let grid = '';
+  for (const q of [0.25, 0.5, 0.75]) grid += 'M ' + f(px(q)) + ' ' + C.y0 + ' V ' + C.y1 + ' M ' + C.x0 + ' ' + f(py(q)) + ' H ' + C.x1 + ' ';
+  box.innerHTML = '<svg viewBox="0 0 ' + C.w + ' ' + C.h + '" role="img" aria-label="Velocity curve">' +
+    '<rect class="frame" x="' + C.x0 + '" y="' + C.y0 + '" width="' + (C.x1 - C.x0) + '" height="' + (C.y1 - C.y0) + '" rx="3"/><path class="grid" d="' + grid + '"/>' +
+    '<path class="diag" d="M ' + C.x0 + ' ' + C.y1 + ' L ' + C.x1 + ' ' + C.y0 + '"/><path class="area"/><path class="cross"/><path class="line"/><g class="dots"></g><circle class="last" r="7" visibility="hidden"/>' +
+    '<text x="' + f((C.x0 + C.x1) / 2) + '" y="' + (C.h - 8) + '">HOW HARD YOU HIT</text><text class="n" x="' + (C.x1 - 9) + '" y="' + (C.y1 + 14) + '">127</text>' +
+    '<text transform="translate(13 ' + f((C.y0 + C.y1) / 2) + ') rotate(-90)">HOW HARD IT PLAYS</text><text class="n" x="' + (C.x0 - 14) + '" y="' + (C.y0 + 9) + '">127</text></svg>';
+  const svg = box.firstChild, area = svg.querySelector('.area'), line = svg.querySelector('.line'), dots = svg.querySelector('.dots'), cross = svg.querySelector('.cross'), last = svg.querySelector('.last');
+  readout.append(el('span', '', 'Last hit'), value);
+
+  let pts = null, handles = [], held = 0, sending = false, queued = false;
+  const settled = () => !held && !sending && !queued;
+
+  const place = () => {
+    let d = '';
+    pts.forEach((p, k) => {
+      d += (k ? ' L ' : 'M ') + f(px(p[0])) + ' ' + f(py(p[1]));
+      handles[k].style.left = (px(p[0]) / C.w * 100).toFixed(2) + '%';
+      handles[k].style.top = (py(p[1]) / C.h * 100).toFixed(2) + '%';
+      handles[k].setAttribute('aria-valuetext', 'a hit of ' + sdVel(p[0]) + ' plays as ' + sdVel(p[1]));
+    });
+    line.setAttribute('d', d);
+    area.setAttribute('d', d + ' L ' + C.x1 + ' ' + C.y1 + ' L ' + C.x0 + ' ' + C.y1 + ' Z');
+    drawHits();
+  };
+
+  const commit = () => {
+    if (sending) { queued = true; return; }
+    sending = true;
+    st.cv.note = null;
+    send(pts.map(p => [+p[0].toFixed(4), +p[1].toFixed(4)])).then(result => {
+      sending = false;
+      if (!result.ok) { st.cv.note = result.message || 'That could not be applied.'; queued = false; pts = null; }
+      if (queued) { queued = false; commit(); }
+      render();
+    });
+  };
+
+  const build = () => {
+    for (const h of handles) h.remove();
+    handles = pts.map((unused, k) => {
+      const h = el('b', 'sd-h'), ends = k === 0 || k === pts.length - 1;
+      let from = null;
+      h.tabIndex = 0;
+      h.setAttribute('role', 'slider');
+      h.setAttribute('aria-label', ends ? (k ? 'Hardest hit' : 'Softest hit') : 'Curve point ' + k);
+      drag(h, {
+        start: () => { held++; from = pts[k].slice(); hudShow('Hit ' + sdVel(pts[k][0]) + ' plays as', () => String(sdVel(pts[k][1]))); },
+        move: (dx, dy) => {
+          const scale = box.clientWidth / C.w;
+          const x = ends ? from[0] : Math.max(pts[k - 1][0] + 0.03, Math.min(pts[k + 1][0] - 0.03, from[0] + dx / scale / (C.x1 - C.x0)));
+          pts[k] = [Math.round(x * 200) / 200, Math.round(clamp01(from[1] - dy / scale / (C.y1 - C.y0)) * 200) / 200];
+          hudShow('Hit ' + sdVel(pts[k][0]) + ' plays as', () => String(sdVel(pts[k][1])));
+          place();
+        },
+        twice: () => { if (!ends && from) { pts.splice(k, 1); from = null; build(); commit(); } },   // double-tap: take the point away
+        end: () => { held = Math.max(0, held - 1); hudHide(); if (from && !sdSame(from, pts[k])) commit(); }
+      });
+      h.addEventListener('keydown', e => {
+        const by = { ArrowUp: [0, 0.02], ArrowDown: [0, -0.02], ArrowLeft: [-0.02, 0], ArrowRight: [0.02, 0] }[e.key];
+        if (!by) return;
+        e.preventDefault();
+        const x = ends ? pts[k][0] : Math.max(pts[k - 1][0] + 0.03, Math.min(pts[k + 1][0] - 0.03, pts[k][0] + by[0]));
+        pts[k] = [x, clamp01(pts[k][1] + by[1])];
+        place();
+        commit();
+      });
+      box.append(h);
+      return h;
+    });
+    place();
+  };
+
+  // a tap on the plot puts a new handle on the line there, to drag
+  svg.addEventListener('click', e => {
+    if (!pts || pts.length >= 8) return;
+    const r = svg.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width * C.w - C.x0) / (C.x1 - C.x0);
+    if (x < 0.05 || x > 0.95 || pts.some(p => Math.abs(p[0] - x) < 0.07)) return;
+    const at = pts.findIndex(p => p[0] > x), nx = Math.round(x * 200) / 200;
+    pts.splice(at, 0, [nx, Math.round(sdCurveAt(pts, nx) * 200) / 200]);
+    build();
+    commit();
+  });
+
+  function drawHits() {
+    if (!pts) return;
+    const now = Date.now(), mine = notesOf(), shown = st.hits.filter(h => now - h.at < 6000 && (!mine || mine.includes(h.note)));
+    while (dots.firstChild) dots.firstChild.remove();
+    for (const h of shown) {
+      const x = h.vel / 127, c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('class', 'dot');
+      c.setAttribute('r', 3.2);
+      c.setAttribute('cx', f(px(x)));
+      c.setAttribute('cy', f(py(sdCurveAt(pts, x))));
+      c.setAttribute('opacity', Math.max(0.12, 1 - (now - h.at) / 6000).toFixed(2));
+      dots.append(c);
+    }
+    const h = shown[shown.length - 1];
+    if (h) {
+      const x = h.vel / 127, y = sdCurveAt(pts, x), fresh = now - h.at < 2500;
+      cross.setAttribute('d', fresh ? 'M ' + f(px(x)) + ' ' + C.y1 + ' V ' + f(py(y)) + ' H ' + C.x0 : '');
+      last.setAttribute('cx', f(px(x)));
+      last.setAttribute('cy', f(py(y)));
+      last.setAttribute('visibility', fresh ? 'visible' : 'hidden');
+      value.className = '';
+      value.replaceChildren(el('small', '', h.note + ' · ' + sdNoteName(h.note)), h.vel + ' plays as ' + sdVel(y));
+    } else {
+      cross.setAttribute('d', '');
+      last.setAttribute('visibility', 'hidden');
+      value.className = 'none';
+      value.textContent = 'Hit a drum to see it here';
+    }
+  }
+
+  st.onDots = drawHits;
+  updaters.push(() => {
+    const server = read();
+    if (settled() && server && !sdSame(server, pts)) { const fresh = !pts || server.length !== pts.length; pts = server.map(p => p.slice()); if (fresh) build(); else place(); }
+    else drawHits();
+  });
+  return { box, readout, points: () => pts, set: next => { pts = next.map(p => p.slice()); build(); commit(); } };
+}
+
 function drawSuperior(tab) {
   const root = el('div', 'gear sd3'), st = sdState(), kit = sdKit();
   const add = (...nodes) => root.append(...nodes.filter(Boolean));
@@ -3237,26 +3678,7 @@ function drawSuperior(tab) {
 
   if (tab === 'Kit') {
     if (!kit.some(k => k.box === st.sel)) st.sel = (kit.find(k => !k.empty) || kit[0]).box;
-    const card = el('div', 'panel'), stage = el('div', 'sd-stage');
-    stage.innerHTML = sdDrawKit(sdLayout(kit));
-    const marks = [];
-    stage.querySelectorAll('.pc').forEach(g => {
-      const box = +g.getAttribute('data-box'), ring = stage.querySelector('[data-ring="' + box + '"]');
-      const choose = () => { st.sel = box; render(); };
-      g.addEventListener('click', choose);
-      g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
-      marks.push({ box, g, ring });
-    });
-    updaters.push(() => {
-      for (const m of marks) {
-        const pc = pieceOf(m.box);
-        if (!pc) continue;
-        m.g.classList.toggle('empty', !!pc.empty && !st.swap[m.box]);
-        m.ring.setAttribute('class', 'rg' + (m.box === st.sel ? ' sel' : '') + (sdWaiting(st, m.box) ? ' busy' : ''));
-        m.g.setAttribute('aria-label', pc.label + (pc.empty ? ', empty' : ', ' + pc.name));
-        m.g.setAttribute('aria-pressed', m.box === st.sel);
-      }
-    });
+    const card = el('div', 'panel'), stage = sdStage(st, kit);
 
     const info = el('div', 'sd-pc'), headRow = el('div', 'sd-pch'), title = el('h3'), status = el('span', 'sd-st'), name = el('div', 'sd-name'), maker = el('div', 'sd-maker');
     const level = el('div', 'sd-lv'), levelHead = el('div', 'sd-lvh'), value = el('b'), levelRow = el('div', 'sd-lvr');
@@ -3307,6 +3729,123 @@ function drawSuperior(tab) {
       card.append(row);
     }
     add(card, el('p', 'hint', 'Slide sideways to set a level. It is sent when you let go and takes a couple of seconds. Double-tap for 0 dB.'));
+  }
+
+  if (tab === 'Notes' || tab === 'Velocity') {
+    if (!st.map || Date.now() - st.mapAt > 4000) sdLoadMap(st);
+    updaters.push(() => { if (Date.now() - st.mapAt > 4000 && !dragging && !sheet) sdLoadMap(st); });   // keeps up with changes made in the plugin itself
+  }
+
+  if (tab === 'Notes') {
+    if (!kit.some(k => k.box === st.sel)) st.sel = (kit.find(k => !k.empty) || kit[0]).box;
+    const card = el('div', 'panel'), body = el('div', 'sd-map'), pc = pieceOf(st.sel), pm = st.map && st.map.pieces.find(p => p.box === st.sel);
+    const headRow = el('div', 'sd-pch'), status = el('span', 'sd-st');
+    headRow.append(el('h3', '', pc.label), status);
+    updaters.push(() => { const t = st.mapBusy ? 'Saving' : ''; if (status.textContent !== t) status.textContent = t; });
+    body.append(headRow);
+
+    if (!st.map) body.append(el('p', 'hint', 'Reading the notes from Superior Drummer…'));
+    else if (!pm || pc.empty || !pm.pads.length) body.append(el('p', 'hint', 'Nothing is set up in this place of the kit.'));
+    else {
+      const rows = el('div', 'sd-arts'), row = a => {
+        const b = el('button', 'sd-art' + (a.control ? ' ctl' : a.notes.length ? '' : ' none')), name = el('span', 'an', a.label), right = el('span', 'nn');
+        if (a.control) { name.append(el('small', '', 'Follows a pedal or sensor')); for (const c of a.cc) right.append(el('span', 'sd-note dim', c.replace('CC', 'CC ')));  }
+        else if (a.notes.length) for (const n of a.notes) right.append(sdNoteChip(n));
+        else right.append(el('span', 'sd-note dim', 'No note'));
+        b.append(name, right, el('i', '', '›'));
+        if (a.control) b.tabIndex = -1; else b.addEventListener('click', () => openPadNotes(st, st.sel, a.pad));
+        return b;
+      };
+      const pads = pm.pads.slice().reverse();   // the plugin lists them back to front: the plain hit comes last
+      const set = pads.filter(a => !a.control && a.notes.length), bare = pads.filter(a => !a.control && !a.notes.length), ctl = pads.filter(a => a.control);
+      for (const a of set.concat(ctl)) rows.append(row(a));
+      body.append(rows);
+      if (bare.length) {
+        const more = el('div', 'sd-arts');
+        for (const a of bare) more.append(row(a));
+        body.append(el('div', 'sd-sub', 'Not played by any note'), more);
+      }
+    }
+    if (st.mapNote) body.append(el('div', 'sd-msg', st.mapNote));
+    card.append(sdStage(st, kit), body);
+
+    const reset = el('button', 'sd-reset', 'Reset every note to this kit’s own');
+    let sure = 0;
+    reset.addEventListener('click', () => {
+      if (Date.now() - sure > 4000) { sure = Date.now(); reset.classList.add('sure'); reset.textContent = 'Tap again to reset the notes of every drum'; setTimeout(() => { if (reset.classList.contains('sure')) { reset.classList.remove('sure'); reset.textContent = 'Reset every note to this kit’s own'; } }, 4000); return; }
+      sure = 0;
+      st.mapNote = '';
+      sdChange(st, { a: 'padDefaults', what: 'notes' }).then(result => { st.mapNote = result.ok ? '' : result.message; shape = ''; render(); });
+    });
+    add(card, el('p', 'hint', 'Tap a piece of the kit, then the way of hitting it you want to change. Each shows the notes that play it: the number your kit sends, and its name.'), reset);
+  }
+
+  if (tab === 'Velocity') {
+    sdListen(st);
+    const cv = st.cv, card = el('div', 'panel'), head = el('div', 'sec'), status = el('span', 'sd-st');
+    const pieces = st.map ? st.map.pieces.filter(p => !p.empty && p.curve) : [];
+    head.append(el('h3', '', 'Velocity curve'), status);
+    card.append(head);
+
+    if (!st.map) { card.append(el('p', 'hint', 'Reading the curve from Superior Drummer…')); add(card); return; }
+    if (!pieces.length) { card.append(el('p', 'hint', 'This kit has no drums to shape.')); add(card); return; }
+    if (!pieces.some(p => p.box === cv.box)) cv.box = (pieces.find(p => p.box === st.sel) || pieces[0]).box;
+
+    const scope = el('div', 'two'), lever = el('i');
+    lever.style.transform = 'translateX(' + (cv.all ? 0 : 100) + '%)';
+    scope.append(lever);
+    [['Whole kit', true], ['One drum', false]].forEach(([name, all]) => {
+      const b = el('button', all === cv.all ? 'on' : '', name);
+      b.addEventListener('click', () => { cv.all = all; cv.note = null; render(); });
+      scope.append(b);
+    });
+    card.append(scope);
+
+    if (!cv.all) {
+      const pick = el('div', 'sd-pick');
+      for (const p of pieces) {
+        const b = el('button', p.box === cv.box ? 'on' : '', p.label);
+        b.addEventListener('click', () => { cv.box = p.box; st.sel = p.box; cv.note = null; render(); });
+        pick.append(b);
+      }
+      card.append(pick);
+      const on = pick.querySelector('.on');
+      if (on) setTimeout(() => { pick.scrollLeft = Math.max(0, on.offsetLeft - 60); }, 0);
+    }
+
+    const live = () => (st.map ? st.map.pieces.filter(p => !p.empty && p.curve) : []);
+    const mine = () => live().find(p => p.box === cv.box);
+    const read = () => { const p = cv.all ? live()[0] : mine(); return p ? p.curve : null; };
+    const pad = sdCurvePad(st, read,
+      points => sdChange(st, { a: 'padCurve', box: cv.all ? -1 : cv.box, points }),
+      () => { const p = !cv.all && mine(); return p ? [].concat(...p.pads.map(a => a.notes)) : null; });
+
+    const presets = tiles(SD_CURVES.map(c => c[0]), (name, n) => {
+      const d = SD_CURVES[n][1].map((p, k) => (k ? 'L ' : 'M ') + (6 + 32 * p[0]).toFixed(1) + ' ' + (24 - 20 * p[1]).toFixed(1)).join(' ');
+      return '<svg viewBox="0 0 44 28"><path d="M 6 24 L 38 4" stroke-dasharray="1.5 3" opacity=".45"/><path d="' + d + '" stroke-width="2"/></svg>';
+    }, 'Curve', n => { cv.note = null; pad.set(SD_CURVES[n][1]); });
+
+    const differs = el('p', 'hint'), problem = el('div', 'sd-msg');
+    const reset = el('button', 'sd-reset', cv.all ? 'Reset to the kit’s own curves' : 'Reset this drum to the kit’s own curve');
+    reset.addEventListener('click', () => {
+      cv.note = null;
+      sdChange(st, { a: 'padDefaults', what: 'curve', box: cv.all ? -1 : cv.box }).then(result => { if (!result.ok) cv.note = result.message; render(); });
+    });
+    updaters.push(() => {
+      const t = st.mapBusy ? 'Applying' : '';
+      if (status.textContent !== t) status.textContent = t;
+      const pts = pad.points();
+      presets.show(pts ? SD_CURVES.findIndex(c => sdSame(c[1], pts)) : -1);
+      const all = live(), one = mine();
+      const why = cv.all ? (all.some(p => p.mixed || !sdSame(p.curve, all[0].curve)) ? 'The drums of this kit don’t all share one curve at the moment. This shows the ' + String(all[0].label).toLowerCase() + '’s; changing it here gives every drum the same one.' : '')
+                         : (one && one.mixed ? 'The ways of hitting this drum have curves of their own at the moment. Changing it here gives them all this one.' : '');
+      if (differs.textContent !== why) differs.textContent = why;
+      differs.style.display = why ? '' : 'none';
+      if (problem.textContent !== (cv.note || '')) problem.textContent = cv.note || '';
+      problem.style.display = cv.note ? '' : 'none';
+    });
+    card.append(pad.box, pad.readout, presets.box, differs, problem);
+    add(card, el('p', 'hint', 'Drag a handle to bend the curve. Tap the line for another handle; double-tap one to remove it. It is sent to Superior Drummer when you let go, which can interrupt the drums for a moment, so set it between songs.'), reset);
   }
 }
 
@@ -3670,7 +4209,7 @@ const SCREENS = [
   { test: /tone\s*king.*imperial/i, tabs: ['Utility', 'Amp', 'Pedals', 'Cab', 'EQ', 'Post FX'], draw: drawToneKing },
   { test: /archetype\s*nolly/i, tabs: ['Utility', 'Amp', 'Pedals', 'Cab', 'EQ', 'Post FX'], draw: drawNolly, chips: 'mono' },
   { test: /^\s*mantra\b/i, tabs: ['Correction', 'Harmonies', 'FX', 'Setup'], draw: drawMantra, chips: 'mtabs', icon: MANTRA_ICON },
-  { test: /superior\s*drummer/i, tabs: ['Kit', 'Levels', 'Macros'], draw: drawSuperior, chips: 'sdtabs', shape: sdShape },
+  { test: /superior\s*drummer/i, tabs: ['Kit', 'Levels', 'Notes', 'Velocity', 'Macros'], draw: drawSuperior, chips: 'sdtabs', shape: sdShape },
   { test: /darkglass/i, tabs: DG_TABS, home: 'Preamp', draw: drawDarkglass, chips: 'dgtabs', icon: DG_ICON }
 ];
 const screenFor = d => (d && d.all && SCREENS.find(s => s.test.test(d.plugin))) || null;

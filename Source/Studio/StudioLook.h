@@ -201,6 +201,20 @@ namespace icons
         return p;
     }
 
+    inline Path curve()
+    {
+        // a line through three points: automation
+        Path line;
+        line.startNewSubPath (2.0f, 11.5f);
+        line.lineTo (6.0f, 5.0f);
+        line.lineTo (10.0f, 9.0f);
+        line.lineTo (14.0f, 3.5f);
+        auto p = stroked (line, 1.3f);
+        p.addEllipse (4.4f, 3.4f, 3.2f, 3.2f);
+        p.addEllipse (8.4f, 7.4f, 3.2f, 3.2f);
+        return p;
+    }
+
     inline Path plus()
     {
         Path p;

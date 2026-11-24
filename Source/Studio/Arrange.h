@@ -39,8 +39,27 @@ struct ClipBox
     int lowestNote = 48, highestNote = 72;
     Array<int> takes;                  // the ids of every take of this stretch, this one included, oldest first
     int takeDepth = 1;                 // how many takes deep it is at its deepest (a take may lie under only part of it)
+    int pass = 0;                      // which recording pass it came from ("Take 2"), counted within its take group; 0 if it has no rivals
+    bool heard = true;                 // false for a take lying beneath another
 
     int64 end() const   { return start + length; }
+};
+
+/** A lane under a track's clips: one of its takes, or the curve of its volume or pan. */
+struct SubLane
+{
+    enum class Kind { take, gain, pan };
+    Kind kind = Kind::take;
+    int y = 0, height = 0;             // from the top of the row
+    int pass = 0;                      // take lanes: which take
+};
+
+/** One take of a track: every piece that came from the same recording pass, however it has since been cut up. */
+struct TakePass
+{
+    int number = 0;
+    String name;                       // what the user called it, if anything
+    std::vector<ClipBox> pieces;
 };
 
 /** One track as it is drawn: where its row is, and its clips. */
@@ -53,6 +72,17 @@ struct TrackRow
     int y = 0, height = 80, laneHeight = 80;
     std::vector<ClipBox> clips;        // what is seen: every clip except takes lying beneath another
     std::vector<ClipBox> beneath;      // those takes
+    std::vector<TakePass> takes;       // its takes, oldest first (empty if nothing was ever recorded over)
+    std::vector<SubLane> subs;         // the lanes open beneath the clips, top to bottom
+
+    const SubLane* subAt (int yInRow) const
+    {
+        for (const auto& s : subs)
+            if (yInRow >= s.y && yInRow < s.y + s.height)
+                return &s;
+
+        return nullptr;
+    }
 };
 
 //==============================================================================
@@ -71,6 +101,7 @@ public:
     /** What changed, for whoever draws it (the flags can be combined). */
     enum { view = 1, content = 2, tracks = 4, selection = 8, status = 16 };
     std::function<void (int)> onChange;
+    std::function<void (int clipId)> openMidiClip;   // opens the piano roll on that clip
     std::function<void()> wantFocus;     // gives the keyboard back to the Studio (after a click in the lanes, or typing a name)
 
     //==========================================================================
@@ -110,6 +141,7 @@ public:
     bool snapOn = true;
     Grid grid = Grid::beat;
     int64 snapped (int64 position, bool bypass) const;
+    int64 snapToGridBefore (int64 position, bool bypass) const;   // the grid line at or before: where a new note begins
     static String gridName (Grid);
 
     struct GridLines { double samplesPerBeat = 24000.0; int beatsPerBar = 4, barStep = 1; bool beats = false; };
@@ -146,6 +178,28 @@ public:
     void resetGainOfSelected();
     void removeFadesOfSelected();
     void chooseTake (int clipId);
+
+    // takes and comping (a take is every piece from one recording pass: see TakePass)
+    std::set<int> takesOpen;             // the tracks whose take lanes are showing, by id
+    void showTakes (int trackId, bool show);
+    void comp (int trackId, int pass, int64 from, int64 to);   // that stretch of that take becomes what is heard
+    void useWholeTake (int trackId, int pass);
+    void deleteTake (int trackId, int pass);
+    void renameTake (int trackId, int pass, const String& name);
+    void flattenTakes (int trackId);     // keeps only what is heard
+    static constexpr int64 compFade = 480;   // samples: the crossfade where one take hands over to another
+
+    // automation lanes
+    std::map<int, int> automationOpen;   // by track id: 1 = volume showing, 2 = pan, 3 = both
+    void showAutomation (int trackId, bool pan, bool show);
+    void addAutomationPoint (int trackId, bool pan, int64 t, double value);
+    void moveAutomationPoint (int trackId, bool pan, int index, int64 t, double value);
+    void removeAutomationPoint (int trackId, bool pan, int index);
+    double automatedValue (const ValueTree& track, bool pan, int64 t) const;   // what the track's volume or pan is at that moment
+    bool hasAutomation (const ValueTree& track, bool pan) const;
+
+    /** Asks the user for a name (the Studio shows its name panel) and hands back what they typed. */
+    std::function<void (const String& title, const String& initial, std::function<void (const String&)>)> askName;
     void setLoop (int64 from, int64 to, bool on);
     void setLoopToSelection();
     void undo();
@@ -228,6 +282,9 @@ class Lanes final : public Component
 public:
     explicit Lanes (Arrange&);
 
+    static float valueToY (SubLane::Kind, double value, Rectangle<int> lane);
+    static double yToValue (SubLane::Kind, float y, Rectangle<int> lane);
+
     void paint (Graphics&) override;
     void mouseMove (const MouseEvent&) override;
     void mouseExit (const MouseEvent&) override;
@@ -252,7 +309,7 @@ public:
 private:
     enum class Zone { none, body, trimStart, trimEnd, fadeIn, fadeOut, gain, takes };
     struct Hit { int clipId = 0; int row = -1; Zone zone = Zone::none; };
-    enum class Drag { none, pending, move, trimStart, trimEnd, fadeIn, fadeOut, gain, band };
+    enum class Drag { none, pending, move, trimStart, trimEnd, fadeIn, fadeOut, gain, band, comp, point };
 
     Hit hitAt (Point<int>);
     void setHover (Hit);
@@ -260,7 +317,7 @@ private:
     void showClipMenu (int clipId, int64 at);
     void showLaneMenu (int64 at);
     void showTakesMenu (int clipId);
-    String takeName (const Array<int>& takes, int index);
+    void addTakeItems (PopupMenu&, const ClipBox&, int firstId);
     void finishRename (bool keep);
     Rectangle<int> gainBadge (Rectangle<int> clipRect) const;
     Rectangle<int> takesBadge (Rectangle<int> clipRect, const ClipBox&) const;
@@ -271,6 +328,10 @@ private:
     void drawWave (Graphics&, const ClipBox&, Rectangle<int> body, Colour, Rectangle<int> clipBounds);
     void drawNotes (Graphics&, const ClipBox&, Rectangle<int> body, Colour, Rectangle<int> clipBounds);
     void drawLiveTake (Graphics&, const TrackRow&, Rectangle<int> clipBounds);
+    void drawSubLanes (Graphics&, const TrackRow&, Rectangle<int> clipBounds);
+    Rectangle<int> subRect (const TrackRow&, const SubLane&) const;
+    bool subLaneDown (const MouseEvent&);        // a press in a take or automation lane: true if it was one
+    int pointAt (const TrackRow&, const SubLane&, Point<int>) const;   // the automation point under the pointer, or -1
     ClipBox preview (const ClipBox&) const;   // a selected clip as the drag in progress would leave it
 
     Arrange& a;
@@ -285,6 +346,16 @@ private:
     int64 dragFade = 0;
     double dragGain = 0.0;
     Rectangle<int> band;                 // the rubber band
+
+    // a press in a lane beneath the clips
+    int subTrack = 0;                    // the track's id
+    SubLane subDown;
+    int downPiece = 0;                   // comping: the piece of a take that was pressed, if any
+    int64 compFrom = 0, compTo = 0;      // comping: the stretch swept so far
+    int pointIndex = -1;                 // automation: the point being dragged (-1: a new one)
+    int64 pointT = 0;
+    double pointValue = 0.0;
+    bool subMoved = false;
     std::set<int> selectedBeforeBand;
     bool deselectOnUp = false;           // a plain click on one clip of a selection leaves only that clip selected
     bool removeOnUp = false;             // a shift-click on a selected clip takes it out of the selection
@@ -294,6 +365,9 @@ private:
 };
 
 //==============================================================================
+/** The menu for one take of a track: use it throughout, name it, delete it, flatten. */
+void showTakeMenu (Arrange&, int trackId, int pass);
+
 /** A small flat slider for a track's volume or pan: drag sideways, double-click to put it back. */
 class MiniSlider final : public Component,
                          public SettableTooltipClient
@@ -312,6 +386,7 @@ public:
     std::function<void()> onDragStart, onDrag, onDragEnd;   // one undo step from start to end
     std::function<String (double)> textFor;
     double skew = 1.0;                   // above 1 gives the upper part of the range more room
+    bool automated = false;              // it is following an automation curve: its thumb is amber
 
 private:
     double proportion() const;
@@ -340,6 +415,7 @@ public:
     void tick();                         // redraws the meter if the level changed
 
     ValueTree track;
+    int mainHeight = 80;                 // the part beside the clips; lanes open beneath it make the header taller
 
 private:
     Member* member() const;
@@ -350,6 +426,10 @@ private:
     Arrange& a;
     Label name;
     IconButton armButton { "R", {} }, muteButton { "M", {} }, soloButton { "S", {} };
+    IconButton takesButton { "Takes", icons::layers(), "Show this track's takes as lanes: sweep across a take to make that stretch the one that is heard" },
+               autoButton { "Automation", icons::curve(), "Show the volume or pan curve under the clips" };
+    const TrackRow* row() const;
+    void showAutomationMenu();
     MiniSlider volume { -60.0, 6.0, 0.0, false }, pan { -1.0, 1.0, 0.0, true };
     Rectangle<int> meterArea, badgeArea, subtitleArea;
     float shownLevel = -1.0f;

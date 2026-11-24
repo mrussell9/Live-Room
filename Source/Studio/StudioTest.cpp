@@ -72,6 +72,7 @@ private:
         if (name == "lanes")     return &view.lanes;
         if (name == "ruler")     return &view.ruler;
         if (name == "headers")   return &view.headers;
+        if (name == "piano")     return &view.pianoRoll;
         return &view;
     }
 
@@ -217,6 +218,15 @@ private:
             else if (verb == "scroll")       a.setScroll (number (2), (int) number (3));
             else if (verb == "take")         a.chooseTake ((int) number (2));
             else if (verb == "rename")       a.rename ((int) number (2), line.fromFirstOccurrenceOf (words[2] + " ", false, false));
+            else if (verb == "piano")        view.openPianoRoll ((int) number (2));
+            else if (verb == "strength")     view.pianoRoll.strength = number (2) / 100.0;
+            else if (verb == "grid")         { a.grid = words[2] == "bar" ? Arrange::Grid::bar : words[2] == "half" ? Arrange::Grid::half : words[2] == "quarter" ? Arrange::Grid::quarter : Arrange::Grid::beat; a.onChange (Arrange::view); }
+            else if (verb == "takes")        a.showTakes ((int) number (2), words[3] != "off");
+            else if (verb == "automation")   a.showAutomation ((int) number (2), words[3] == "pan", words[4] != "off");
+            else if (verb == "usetake")      a.useWholeTake ((int) number (2), (int) number (3));
+            else if (verb == "deletetake")   a.deleteTake ((int) number (2), (int) number (3));
+            else if (verb == "nametake")     a.renameTake ((int) number (2), (int) number (3), line.fromFirstOccurrenceOf (words[3] + " ", false, false));
+            else if (verb == "flatten")      a.flattenTakes ((int) number (2));
             else if (verb == "tool" || verb == "snap")
             {
                 (verb == "tool" ? a.splitTool : a.snapOn) = words[2] == "split" || words[2] == "on";
@@ -276,6 +286,44 @@ private:
             r->setProperty ("height", row.height);
             r->setProperty ("midi", row.midi);
             r->setProperty ("beneath", (int) row.beneath.size());
+            r->setProperty ("laneHeight", row.laneHeight);
+            r->setProperty ("gainNow", a.automatedValue (row.node, false, a.daw.position()));
+            r->setProperty ("panNow", a.automatedValue (row.node, true, a.daw.position()));
+            Array<var> subs, takes;
+
+            for (const auto& lane : row.subs)
+            {
+                auto* l = new DynamicObject();
+                l->setProperty ("kind", lane.kind == SubLane::Kind::take ? "take" : lane.kind == SubLane::Kind::pan ? "pan" : "gain");
+                l->setProperty ("y", row.y - a.scrollY + lane.y);
+                l->setProperty ("height", lane.height);
+                l->setProperty ("pass", lane.pass);
+                subs.add (var (l));
+            }
+
+            for (const auto& take : row.takes)
+            {
+                auto* t = new DynamicObject();
+                t->setProperty ("number", take.number);
+                t->setProperty ("name", take.name);
+                Array<var> pieces;
+
+                for (const auto& piece : take.pieces)
+                {
+                    auto* p = new DynamicObject();
+                    p->setProperty ("id", piece.id);
+                    p->setProperty ("start", piece.start);
+                    p->setProperty ("end", piece.end());
+                    p->setProperty ("heard", piece.heard);
+                    pieces.add (var (p));
+                }
+
+                t->setProperty ("pieces", pieces);
+                takes.add (var (t));
+            }
+
+            r->setProperty ("subs", subs);
+            r->setProperty ("takes", takes);
             Array<var> clips;
 
             for (const auto& clip : row.clips)
@@ -291,6 +339,7 @@ private:
                 c->setProperty ("length", clip.length);
                 c->setProperty ("takes", clip.takes.size());
                 c->setProperty ("takeDepth", clip.takeDepth);
+                c->setProperty ("pass", clip.pass);
                 c->setProperty ("picture", clip.peaks == nullptr ? "none" : clip.peaks->state.load() == PeakFile::State::ready ? "ready"
                                                                  : clip.peaks->state.load() == PeakFile::State::missing ? "missing" : "loading");
                 clips.add (var (c));
@@ -301,6 +350,7 @@ private:
         }
 
         root->setProperty ("rows", rows);
+        root->setProperty ("piano", view.pianoRoll.isVisible() ? view.pianoRoll.describe() : var());
         return var (root);
     }
 

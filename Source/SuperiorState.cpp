@@ -1132,4 +1132,601 @@ bool loadPreset (AudioProcessor& processor, const KitPreset& preset)
     write (processor, out.joinIntoString ("\n"));
     return true;
 }
+
+//==============================================================================
+/*  Notes and velocity curves. Inside each instrument box:
+
+        pads {
+        pad snareR {
+        ...
+        veltrafooff            <- only if the curve below is switched off
+        curve {
+        0 0 0                  <- a point: its number, velocity OUT, velocity IN (each 0..1)
+        1 0.6 0.25
+        2 1 1
+        }
+        }
+        alias snareR 38 70     <- the notes that play the pad ("CC4" is a controller, not a note)
+        }
+
+    All of this was settled by changing it and measuring what the plugin then played.
+*/
+namespace
+{
+struct PadAt
+{
+    String name;
+    int first = -1, last = -1;              // the "pad x {" line and its closing brace
+    int curveFirst = -1, curveLast = -1;    // "curve {" and its closing brace, if it has one
+    int offLine = -1;                       // "veltrafooff"
+};
+
+struct PadsAt
+{
+    Array<PadAt> pads;
+    std::map<String, int> aliasLine;
+    int close = -1;                         // the brace that ends "pads {": new alias lines go just before it
+};
+
+PadsAt padsIn (const StringArray& lines, const Box& box)
+{
+    PadsAt found;
+    auto inPads = false, inPad = false;
+    auto depth = 0;
+
+    for (int i = box.first; i <= box.last; ++i)
+    {
+        const auto line = lines[i].trim();
+
+        if (! inPads)
+        {
+            inPads = line == "pads {";
+            continue;
+        }
+
+        if (depth == 0)
+        {
+            if (line == "}")
+            {
+                found.close = i;
+                break;
+            }
+
+            if (line.startsWith ("alias "))
+                found.aliasLine[firstWord (line.substring (6).trim())] = i;
+
+            inPad = line.startsWith ("pad ") && line.endsWith ("{");
+
+            if (inPad)
+            {
+                PadAt pad;
+                pad.name = firstWord (line.substring (4).trim());
+                pad.first = i;
+                found.pads.add (pad);
+            }
+        }
+        else if (inPad && depth == 1)
+        {
+            auto& pad = found.pads.getReference (found.pads.size() - 1);
+
+            if (line == "curve {")           pad.curveFirst = i;
+            else if (line == "veltrafooff")  pad.offLine = i;
+        }
+
+        const auto before = depth;
+
+        for (const auto c : line)
+            depth += c == '{' ? 1 : c == '}' ? -1 : 0;
+
+        if (inPad && depth < before && line == "}")
+        {
+            auto& pad = found.pads.getReference (found.pads.size() - 1);
+
+            if (depth == 1 && pad.curveFirst >= 0 && pad.curveLast < 0)   pad.curveLast = i;
+            else if (depth == 0)                                          pad.last = i;
+        }
+    }
+
+    // a pad or a curve that never closed means the text isn't as expected: have nothing to do with it
+    for (const auto& pad : found.pads)
+        if (pad.last < 0 || (pad.curveFirst >= 0 && pad.curveLast < 0))
+            return {};
+
+    return found.close >= 0 ? found : PadsAt();
+}
+
+StringArray wordsOf (const String& line)
+{
+    auto words = StringArray::fromTokens (line.trim(), " \t", "\"");
+    words.removeEmptyStrings();
+    return words;
+}
+
+/*  The words after "alias <pad>": notes, and controllers (written "CC4", or as 128 + the controller's number). */
+void readAlias (const String& line, Array<int>& notes, StringArray& controllers)
+{
+    const auto words = wordsOf (line);
+
+    for (int w = 2; w < words.size(); ++w)
+    {
+        const auto& word = words[w];
+
+        if (word.startsWithIgnoreCase ("CC"))                     controllers.add (word.toUpperCase());
+        else if (! word.containsOnly ("0123456789"))              continue;
+        else if (word.getIntValue() >= 128)                       controllers.add ("CC" + String (word.getIntValue() - 128));
+        else                                                      notes.addIfNotAlreadyThere (word.getIntValue());
+    }
+}
+
+/*  What each pad is called, from the lists the sound libraries keep ("snareSL  SS_R  Sidestick"). The names
+    are the same from one library to the next, so they are all read into one list, once.
+*/
+String padLabel (const String& pad)
+{
+    static std::map<String, String> known;
+    static bool read = false;
+
+    if (! read)
+    {
+        read = true;
+
+        for (const auto* root : { "/Library/Application Support/Superior Drummer", "/Library/Application Support/EZDrummer" })
+            for (const auto& folder : File (root).findChildFiles (File::findDirectories, false))
+            {
+                auto inPads = false;
+
+                for (const auto& raw : StringArray::fromLines (folder.getChildFile ("uberconf").loadFileAsString()))
+                {
+                    const auto line = raw.trim();
+
+                    if (line == "pads {")   inPads = true;
+                    else if (line == "}")   inPads = false;
+                    else if (inPads)
+                        if (const auto words = wordsOf (line); words.size() >= 3 && known.find (words[0]) == known.end())
+                            known[words[0]] = words[2].unquoted().trim();
+                }
+            }
+    }
+
+    auto found = known.find (pad);
+
+    if (found == known.end())   // the cymbals are listed once for all of them, as "crash$1RT" for crash1RT, crash2RT...
+    {
+        const auto digits = pad.indexOfAnyOf ("0123456789");
+        const auto tail = digits >= 0 ? pad.substring (digits).trimCharactersAtStart ("0123456789") : String();
+        found = digits >= 0 ? known.find (pad.substring (0, digits) + "$1" + tail) : found;
+    }
+
+    return found != known.end() && found->second.isNotEmpty() ? found->second : pad;
+}
+
+String noteName (int note)   { return String (note) + " (" + MidiMessage::getMidiNoteName (note, true, true, 3) + ")"; }
+
+/*  A number between 0 and 1 as the plugin writes them: up to six decimals, no trailing noughts. */
+String fraction (float value)
+{
+    auto text = String (jlimit (0.0f, 1.0f, value), 6);
+
+    while (text.contains (".") && text.endsWithChar ('0'))
+        text = text.dropLastCharacters (1);
+
+    return text.endsWithChar ('.') ? text.dropLastCharacters (1) : text;
+}
+
+bool isControlPad (const PadsAt& pads, const PadAt& pad, const StringArray& lines)
+{
+    Array<int> notes;
+    StringArray controllers;
+
+    if (const auto alias = pads.aliasLine.find (pad.name); alias != pads.aliasLine.end())
+        readAlias (lines[alias->second], notes, controllers);
+
+    return ! controllers.isEmpty() || pad.name.endsWith ("Ctrl");
+}
+
+/*  Takes a pad's curve (and its "switched off" line) out and, if `curve` has lines, puts those in instead.
+    Only touches lines at or after the pad's first, so pads are done from the last to the first.
+*/
+void replaceCurve (StringArray& lines, const PadAt& pad, const StringArray& curve)
+{
+    for (int k = curve.size(); --k >= 0;)
+        lines.insert (pad.last, curve[k]);
+
+    // whichever sits lower in the text goes first, so the other's line number is still right
+    if (pad.offLine > pad.curveLast && pad.offLine >= 0)
+        lines.remove (pad.offLine);
+
+    if (pad.curveFirst >= 0)
+        lines.removeRange (pad.curveFirst, pad.curveLast - pad.curveFirst + 1);
+
+    if (pad.offLine >= 0 && pad.offLine < pad.curveLast)
+        lines.remove (pad.offLine);
+}
+
+/*  Sets, adds or (given no words) removes one pad's alias line. */
+void replaceAlias (StringArray& lines, const PadsAt& pads, const String& pad, const String& notesAndControllers)
+{
+    const auto line = "alias " + pad + " " + notesAndControllers.trim();
+    const auto at = pads.aliasLine.find (pad);
+
+    if (at == pads.aliasLine.end())
+    {
+        if (notesAndControllers.trim().isNotEmpty())
+            lines.insert (pads.close, line);
+    }
+    else if (notesAndControllers.trim().isEmpty())   lines.remove (at->second);
+    else                                             lines.set (at->second, line);
+}
+}
+
+Array<PieceMap> mapping (const String& text)
+{
+    Array<PieceMap> pieces;
+    const auto lines = StringArray::fromLines (text);
+
+    for (const auto& box : boxesIn (lines))
+    {
+        PieceMap piece;
+        piece.box = box.number;
+        const auto pads = padsIn (lines, box);
+
+        for (const auto& at : pads.pads)
+        {
+            Articulation a;
+            a.pad = at.name;
+            a.label = padLabel (at.name);
+            a.curveOff = at.offLine >= 0;
+
+            if (const auto alias = pads.aliasLine.find (at.name); alias != pads.aliasLine.end())
+                readAlias (lines[alias->second], a.notes, a.controllers);
+
+            for (int i = at.curveFirst + 1; at.curveFirst >= 0 && i < at.curveLast; ++i)
+            {
+                const auto words = wordsOf (lines[i]);
+
+                if (words.size() == 2 && words[0] == "linear")   a.smooth = words[1].getIntValue() == 0;
+                else if (words.size() == 3)                      a.curve.add ({ words[2].getFloatValue(), words[1].getFloatValue() });
+            }
+
+            piece.pads.add (a);
+        }
+
+        pieces.add (piece);
+    }
+
+    return pieces;
+}
+
+bool sameMapping (const String& a, const String& b)
+{
+    const auto one = mapping (a), other = mapping (b);
+
+    if (one.size() != other.size())
+        return false;
+
+    for (int p = 0; p < one.size(); ++p)
+    {
+        const auto& x = one.getReference (p);
+        const auto& y = other.getReference (p);
+
+        if (x.box != y.box || x.pads.size() != y.pads.size())
+            return false;
+
+        for (int k = 0; k < x.pads.size(); ++k)
+        {
+            const auto& m = x.pads.getReference (k);
+            const auto& n = y.pads.getReference (k);
+            auto mine = m.notes, theirs = n.notes;
+            mine.sort();
+            theirs.sort();
+
+            if (m.pad != n.pad || mine != theirs || m.controllers != n.controllers
+                 || m.curveOff != n.curveOff || m.curve.size() != n.curve.size())
+                return false;
+
+            for (int i = 0; i < m.curve.size(); ++i)
+                if (m.curve[i].getDistanceFrom (n.curve[i]) > 0.0005f)
+                    return false;
+        }
+    }
+
+    return true;
+}
+
+String withNotes (const String& text, int boxNumber, const String& padName, const Array<int>& notes, bool takeFromOthers, String& problem)
+{
+    problem.clear();
+    auto lines = StringArray::fromLines (text);
+    const auto boxes = boxesIn (lines);
+    Array<int> wanted;
+
+    for (const auto note : notes)
+    {
+        if (! isPositiveAndBelow (note, 128))
+        {
+            problem = "A note has to be between 0 and 127.";
+            return {};
+        }
+
+        wanted.addIfNotAlreadyThere (note);
+    }
+
+    // find the pad, and anything else in the kit that already answers one of these notes
+    struct Other { int box; String pad; Array<int> keeps; StringArray controllers; };
+    Array<Other> others;
+    auto found = false;
+    String clash;
+    const auto kit = describe (text);
+
+    for (const auto& box : boxes)
+    {
+        const auto pads = padsIn (lines, box);
+
+        for (const auto& at : pads.pads)
+        {
+            Array<int> has;
+            StringArray controllers;
+
+            if (const auto alias = pads.aliasLine.find (at.name); alias != pads.aliasLine.end())
+                readAlias (lines[alias->second], has, controllers);
+
+            if (box.number == boxNumber && at.name == padName)
+            {
+                found = true;
+
+                if (isControlPad (pads, at, lines))
+                {
+                    problem = padLabel (padName) + " follows a controller, not a note.";
+                    return {};
+                }
+
+                continue;
+            }
+
+            Other other { box.number, at.name, {}, controllers };
+
+            for (const auto note : has)
+            {
+                if (! wanted.contains (note))
+                {
+                    other.keeps.add (note);
+                }
+                else if (clash.isEmpty())
+                {
+                    String piece;
+
+                    for (const auto& p : kit.pieces)
+                        if (p.box == box.number)
+                            piece = p.label;
+
+                    clash = "Note " + noteName (note) + " already plays " + piece + (piece.isNotEmpty() ? ": " : "") + padLabel (at.name) + ".";
+                }
+            }
+
+            if (other.keeps.size() != has.size())
+                others.add (other);
+        }
+    }
+
+    if (! found)
+    {
+        problem = "That drum is no longer in the kit.";
+        return {};
+    }
+
+    if (clash.isNotEmpty() && ! takeFromOthers)
+    {
+        problem = clash;
+        return {};
+    }
+
+    const auto written = [] (const Array<int>& list, const StringArray& controllers)
+    {
+        StringArray words (controllers);
+
+        for (const auto note : list)
+            words.add (String (note));
+
+        return words.joinIntoString (" ");
+    };
+
+    for (int b = boxes.size(); --b >= 0;)   // from the last, so earlier line numbers stay right
+    {
+        const auto& box = boxes.getReference (b);
+        const auto pads = padsIn (lines, box);
+
+        // within a box too: a line put in at the end first, then the existing lines from the lowest up
+        std::map<int, std::pair<String, String>, std::greater<int>> edits;   // line number (or the end) -> pad, words
+        const auto plan = [&] (const String& pad, const String& words)
+        {
+            const auto at = pads.aliasLine.find (pad);
+            edits[at != pads.aliasLine.end() ? at->second : pads.close + 1 + (int) edits.size()] = { pad, words };
+        };
+
+        if (box.number == boxNumber)
+            plan (padName, written (wanted, {}));
+
+        for (const auto& other : others)
+            if (other.box == box.number)
+                plan (other.pad, written (other.keeps, other.controllers));
+
+        for (const auto& edit : edits)
+            replaceAlias (lines, pads, edit.second.first, edit.second.second);
+    }
+
+    setValue (lines, "PresetAltered", "1");
+    return lines.joinIntoString ("\n");
+}
+
+String withCurve (const String& text, int boxNumber, const Array<Point<float>>& points, String& problem)
+{
+    problem.clear();
+
+    // left to right from one edge to the other, every point inside the square
+    auto sound = points.size() >= 2 && points.size() <= 16;
+
+    for (int i = 0; sound && i < points.size(); ++i)
+    {
+        const auto p = points[i];
+        sound = p.x >= 0.0f && p.x <= 1.0f && p.y >= 0.0f && p.y <= 1.0f               // (which also turns away anything that isn't a number)
+                && (i == 0 ? p.x < 0.0005f : p.x > points[i - 1].x + 0.001f)
+                && (i < points.size() - 1 || p.x > 0.9995f);
+    }
+
+    if (! sound)
+    {
+        problem = "That is not a curve Live Room can use.";
+        return {};
+    }
+
+    StringArray curve;
+    const auto straight = points.size() == 2 && points[0].y < 0.0005f && points[1].y > 0.9995f;
+
+    if (! straight)   // straight through is how a pad is with no curve at all
+    {
+        curve.add ("curve {");
+
+        for (int i = 0; i < points.size(); ++i)
+            curve.add (String (i) + " " + fraction (points[i].y) + " " + fraction (i == 0 ? 0.0f : i == points.size() - 1 ? 1.0f : points[i].x));
+
+        curve.add ("}");
+    }
+
+    auto lines = StringArray::fromLines (text);
+    const auto boxes = boxesIn (lines);
+    auto found = false;
+
+    for (int b = boxes.size(); --b >= 0;)
+    {
+        const auto& box = boxes.getReference (b);
+
+        if (boxNumber >= 0 && box.number != boxNumber)
+            continue;
+
+        const auto pads = padsIn (lines, box);
+
+        for (int k = pads.pads.size(); --k >= 0;)
+            if (const auto& pad = pads.pads.getReference (k); ! isControlPad (pads, pad, lines))
+            {
+                replaceCurve (lines, pad, curve);
+                found = true;
+            }
+    }
+
+    if (! found)
+    {
+        problem = "That drum is no longer in the kit.";
+        return {};
+    }
+
+    setValue (lines, "PresetAltered", "1");
+    return lines.joinIntoString ("\n");
+}
+
+String withKitDefaults (const String& text, const KitPreset* preset, bool notes, bool curves, int boxNumber, String& problem)
+{
+    problem.clear();
+
+    // What the kit preset says. The newer kind is written like the settings themselves, drum by drum; the older
+    // kind says nothing about notes or curves, and its library's own note map stands in.
+    const auto block = preset != nullptr && ! preset->compound ? readBlock (*preset) : String();
+    const auto presetLines = StringArray::fromLines (block);
+    const auto presetBoxes = boxesIn (presetLines);
+    const auto presetHasNotes = block.contains ("\nalias ");
+    const auto libraryNotes = preset != nullptr ? defaultNotes (preset->file) : std::map<String, String>();
+
+    if (notes && ! presetHasNotes && libraryNotes.empty())
+    {
+        problem = "Live Room can't tell which kit preset this is, so it doesn't know its usual notes.";
+        return {};
+    }
+
+    auto lines = StringArray::fromLines (text);
+    const auto boxes = boxesIn (lines);
+
+    for (int b = boxes.size(); --b >= 0;)
+    {
+        const auto& box = boxes.getReference (b);
+        const auto pads = padsIn (lines, box);
+        PadsAt usual;
+
+        for (const auto& candidate : presetBoxes)
+            if (candidate.number == box.number)
+                usual = padsIn (presetLines, candidate);
+
+        const auto usualPad = [&usual] (const String& name) -> const PadAt*
+        {
+            for (const auto& pad : usual.pads)
+                if (pad.name == name)
+                    return &pad;
+
+            return nullptr;
+        };
+
+        if (notes)   // always the whole kit
+        {
+            std::map<int, std::pair<String, String>, std::greater<int>> edits;
+
+            for (const auto& pad : pads.pads)
+            {
+                String words;
+                auto known = false;
+
+                if (presetHasNotes && usualPad (pad.name) != nullptr)
+                {
+                    known = true;
+
+                    if (const auto alias = usual.aliasLine.find (pad.name); alias != usual.aliasLine.end())
+                        words = wordsOf (presetLines[alias->second]).joinIntoString (" ", 2);
+                }
+                else if (const auto fromLibrary = libraryNotes.find (pad.name); fromLibrary != libraryNotes.end())
+                {
+                    known = true;
+                    words = fromLibrary->second;
+                }
+
+                if (known)
+                {
+                    const auto at = pads.aliasLine.find (pad.name);
+                    edits[at != pads.aliasLine.end() ? at->second : pads.close + 1 + (int) edits.size()] = { pad.name, words };
+                }
+            }
+
+            for (const auto& edit : edits)
+                replaceAlias (lines, pads, edit.second.first, edit.second.second);
+        }
+
+        if (curves && (boxNumber < 0 || box.number == boxNumber))
+        {
+            // the notes may just have added or taken away lines, so find this box's pads afresh
+            const auto now = padsIn (lines, boxesIn (lines).getReference (b));
+
+            for (int k = now.pads.size(); --k >= 0;)
+                if (const auto& pad = now.pads.getReference (k); ! isControlPad (now, pad, lines))
+                {
+                    StringArray curve;
+
+                    if (const auto* was = usualPad (pad.name); was != nullptr && was->curveFirst >= 0)
+                    {
+                        if (was->offLine >= 0)
+                            curve.add ("veltrafooff");
+
+                        for (int i = was->curveFirst; i <= was->curveLast; ++i)
+                            curve.add (presetLines[i]);
+                    }
+
+                    replaceCurve (lines, pad, curve);
+                }
+        }
+    }
+
+    const auto changed = lines.joinIntoString ("\n");
+
+    if (sameMapping (changed, text))
+        return text;   // already as the kit has it
+
+    lines = StringArray::fromLines (changed);
+    setValue (lines, "PresetAltered", "1");
+    return lines.joinIntoString ("\n");
+}
 }

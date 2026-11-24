@@ -1,6 +1,7 @@
 #pragma once
 
 #include "TransportBar.h"
+#include "PianoRoll.h"
 
 /** The Studio tab: Live Room's arrange view.
 
@@ -51,6 +52,8 @@ public:
     Ruler ruler { arrange };
     Lanes lanes { arrange };
     HeaderList headers { arrange };
+    PianoRoll pianoRoll { arrange };     // the pane under the lanes, while a MIDI clip is open in it
+    void openPianoRoll (int clipId);     // 0 closes it
     ScrollBar acrossBar { false }, downBar { true };
     int64 shownPosition() const                   { return playheadAt; }
 
@@ -102,6 +105,7 @@ private:
     double reportedTime = 0.0;
     int liveDrawnTo = 0;
     bool lanesHeld = false, turningPage = false;
+    bool pianoActive = false;            // the piano roll was the last pane clicked in: the keys are its
     uint32 lanesChangedAt = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StudioView)

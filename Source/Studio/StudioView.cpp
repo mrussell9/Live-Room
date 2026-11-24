@@ -246,6 +246,13 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
         s->addListener (this);
     }
 
+    addChildComponent (pianoRoll);
+    pianoRoll.onWheel = [this] (const MouseEvent& ev, const MouseWheelDetails& w) { wheel (ev, w, lanes); };
+    pianoRoll.onMagnify = [this] (const MouseEvent& ev, float scale) { magnify (ev, scale, lanes); };
+    pianoRoll.onClose = [this] { openPianoRoll (0); };
+    pianoRoll.onActive = [this] { grabKeyboardFocus(); pianoActive = true; };
+    arrange.openMidiClip = [this] (int id) { openPianoRoll (id); };
+
     emptyState = std::make_unique<EmptyState> (*this);
     addChildComponent (*emptyState);
 
@@ -259,7 +266,11 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     lanes.onMagnify = [this] (const MouseEvent& ev, float scale) { magnify (ev, scale, lanes); };
 
     arrange.onChange = [this] (int what) { arrangeChanged (what); };
-    arrange.wantFocus = [this] { grabKeyboardFocus(); };
+    arrange.wantFocus = [this] { grabKeyboardFocus(); pianoActive = false; };
+    arrange.askName = [this] (const String& title, const String& initial, std::function<void (const String&)> use)
+    {
+        showSheet (makeNameCard (title, {}, initial, "OK", [use] (const String& name) { use (name); return String(); }, [this] { closeSheet(); }));
+    };
 
     engine.addChangeListener (this);
     arrange.daw.addChangeListener (this);
@@ -297,6 +308,9 @@ void StudioView::resized()
     zoomFitButton.setBounds (zoom.removeFromRight (24).withSizeKeepingCentre (24, 20));
 
     emptyState->setBounds (area);
+
+    if (pianoRoll.isVisible())   // the piano roll takes the lower part, under the tracks
+        pianoRoll.setBounds (area.removeFromBottom (jlimit (220, 460, area.getHeight() * 46 / 100)));
 
     auto left = area.removeFromLeft (look::headerWidth);
     cornerArea = left.removeFromTop (look::rulerHeight);
@@ -481,6 +495,12 @@ void StudioView::arrangeChanged (int what)
         lanes.repaint();
     }
 
+    if (pianoRoll.isVisible())
+    {
+        if ((what & (Arrange::content | Arrange::tracks)) != 0)   pianoRoll.refresh();
+        else if ((what & Arrange::view) != 0)                     pianoRoll.repaint();
+    }
+
     if ((what & (Arrange::content | Arrange::view)) != 0)
     {
         ruler.repaint();
@@ -641,8 +661,26 @@ void StudioView::frame()
     frameStats.slowestMs = jmax (frameStats.slowestMs, ms);
 }
 
+void StudioView::openPianoRoll (int clipId)
+{
+    pianoRoll.setVisible (clipId != 0);
+    pianoActive = clipId != 0;
+    resized();
+    pianoRoll.open (clipId);
+
+    if (clipId != 0)
+        arrange.select ({ clipId });
+
+    pianoRoll.setPlayhead (playheadAt);
+    repaint();
+}
+
 void StudioView::movePlayhead()
 {
+    if (pianoRoll.isVisible())
+        pianoRoll.setPlayhead (playheadAt);
+
+
     const auto x = arrange.xOf (playheadAt);
 
     if (x < -1.0 || x > (double) arrange.viewWidth + 1.0)
@@ -726,6 +764,9 @@ bool StudioView::keyPressed (const KeyPress& key)
 
         return true;
     }
+
+    if (pianoRoll.isVisible() && pianoActive && pianoRoll.keyPressed (key))
+        return true;
 
     const auto mods = key.getModifiers();
     const auto cmd = mods.isCommandDown();
