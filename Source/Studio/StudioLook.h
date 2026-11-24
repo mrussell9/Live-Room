@@ -294,6 +294,7 @@ public:
     bool quiet = false;           // while on it is only raised, with its icon in amber: for switches that are usually on
     Colour dot;                   // a small light before the label, if not transparent
     float iconSize = 16.0f;
+    bool heading = false;         // its word is drawn larger and bolder: for the project's name
 
     void paintButton (Graphics& g, bool over, bool down) override
     {
@@ -358,7 +359,7 @@ public:
             if (! on && ! tint.isTransparent())   // (a tint colours the icon only)
                 g.setColour (ui::text.withAlpha (over ? 1.0f : 0.88f).withMultipliedAlpha (alpha));
 
-            g.setFont (wordOnly && getWidth() < 30 ? ui::font (10.5f, ui::Weight::bold) : ui::strong());
+            g.setFont (heading ? ui::font (13.5f, ui::Weight::bold) : wordOnly && getWidth() < 30 ? ui::font (10.5f, ui::Weight::bold) : ui::strong());
             g.drawText (label, content, wordOnly ? Justification::centred : Justification::centredLeft, ! wordOnly);
         }
     }

@@ -102,14 +102,16 @@ private:
     Note grabbed;
     int64 dragT = 0;                     // move: how far in time. resize: how much longer
     int dragRows = 0, dragVelocity = 0;
-    bool dragCopy = false;
+    bool dragCopy = false, removeOnUp = false, shiftAtDown = false;
     Rectangle<int> band;
     Array<ValueTree> selectedBeforeBand;
     int64 eventT = 0;
 
     IconButton quantiseButton { "Quantise", {}, "Move the selected notes (or all of them) onto the grid (Q)" },
                strengthButton { "Strength", {}, "How far Quantise moves a note towards the grid" },
-               closeButton { "Close", icons::minus(), "Close the piano roll (Escape)" };
+               closeButton { "Close", icons::minus(), "Close the piano roll (Escape)" },
+               foldButton { "Fold", {}, "Show a row for every drum in the kit, or only for the drums this clip plays" };
+    bool fold = true;                    // a kit shows only the drums the clip plays
     struct Line;                         // the playhead: a sliver of a component, moved without repainting the notes
     std::unique_ptr<Component> line;
 };

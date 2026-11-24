@@ -128,6 +128,8 @@ void Ruler::mouseDown (const MouseEvent& e)
     if (e.mods.isPopupMenu())
     {
         drag = Drag::none;
+        menuAt = a.snapped (a.sampleAt (e.position.x), e.mods.isShiftDown());
+        menuMarker = a.markerAt (e.position.x);
         showMenu();
         return;
     }
@@ -208,7 +210,7 @@ void Ruler::mouseUp (const MouseEvent&)
 
 void Ruler::showMenu()
 {
-    enum { loopOnOff = 1, loopToSelection, punchOnOff, punchToLoop, punchToSelection, clearPunch };
+    enum { loopOnOff = 1, loopToSelection, punchOnOff, punchToLoop, punchToSelection, clearPunch, addMarker, renameMarker, deleteMarker };
     const auto loop = a.loopShown();
     const auto punch = a.punchShown();
     const auto range = a.selectedRange();
@@ -225,8 +227,25 @@ void Ruler::showMenu()
     menu.addItem (punchToSelection, "Set punch range to selection", hasSelection);
     menu.addItem (clearPunch, "Clear punch range", punch.second > punch.first);
 
+    menu.addSeparator();
+    menu.addSectionHeader ("Markers");
+    menu.addItem (addMarker, "Add a marker at " + a.project.barsBeats (menuAt) + "...");
+    menu.addItem (renameMarker, "Rename this marker...", menuMarker >= 0);
+    menu.addItem (deleteMarker, "Delete this marker", menuMarker >= 0);
+
     menu.showMenuAsync (PopupMenu::Options(), [this, loop, punch, range] (int result)
     {
+        if (result == deleteMarker)
+            a.removeMarker (menuMarker);
+        else if ((result == addMarker || result == renameMarker) && a.askName != nullptr)
+            a.askName (result == addMarker ? "New marker" : "Rename marker",
+                       result == addMarker ? "Marker " + String (a.markers().size() + 1) : textIn (a.markers()[menuMarker], ids::name),
+                       [this, adding = result == addMarker] (const String& name)
+                       {
+                           if (adding)   a.addMarker (menuAt, name);
+                           else          a.renameMarker (menuMarker, name);
+                       });
+
         if (result == loopOnOff)               a.setLoop (loop.first, loop.second, ! a.loopOn());
         else if (result == loopToSelection)    a.setLoopToSelection();
         else if (result == punchOnOff)         a.daw.setPunch (punch.first, punch.second, ! a.daw.punchOn());

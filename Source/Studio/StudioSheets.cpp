@@ -333,6 +333,57 @@ private:
 };
 }
 
+namespace
+{
+class ConfirmCard final : public Component
+{
+public:
+    ConfirmCard (const String& titleText, const String& bodyText, const String& okText, std::function<void()> confirmedIt, std::function<void()> closeIt)
+        : title (titleText), body (bodyText), confirmed (std::move (confirmedIt)), close (std::move (closeIt)), okButton (okText)
+    {
+        addAndMakeVisible (okButton);
+        addAndMakeVisible (cancelButton);
+        ui::setStyle (okButton, "primary");
+        ui::setStyle (cancelButton, "ghost");
+        okButton.onClick = [this] { const auto go = confirmed; close(); go(); };
+        cancelButton.onClick = [this] { close(); };
+        setSize (440, 210);
+    }
+
+    void resized() override
+    {
+        auto buttons = getLocalBounds().reduced (22, 20).removeFromBottom (ui::controlHeight);
+        okButton.setBounds (buttons.removeFromRight (124));
+        buttons.removeFromRight (ui::gap);
+        cancelButton.setBounds (buttons.removeFromRight (84));
+    }
+
+    void paint (Graphics& g) override
+    {
+        paintCard (g, getLocalBounds());
+        auto area = getLocalBounds().reduced (22, 20);
+        g.setColour (ui::text);
+        g.setFont (ui::title());
+        g.drawText (title, area.removeFromTop (24), Justification::centredLeft);
+        area.removeFromTop (8);
+        g.setColour (ui::dimText.brighter (0.4f));
+        g.setFont (ui::body());
+        g.drawFittedText (body, area.withTrimmedBottom (ui::controlHeight + 12), Justification::topLeft, 6, 1.0f);
+    }
+
+private:
+    String title, body;
+    std::function<void()> confirmed, close;
+    TextButton okButton, cancelButton { "Cancel" };
+};
+}
+
+std::unique_ptr<Component> makeConfirmCard (const String& title, const String& text, const String& okText,
+                                            std::function<void()> confirmed, std::function<void()> close)
+{
+    return std::make_unique<ConfirmCard> (title, text, okText, std::move (confirmed), std::move (close));
+}
+
 std::unique_ptr<Component> makeExportCard (Arrange& a, std::function<void()> close)
 {
     return std::make_unique<ExportCard> (a, std::move (close));

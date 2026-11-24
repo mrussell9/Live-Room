@@ -1031,6 +1031,219 @@ void Arrange::flattenTakes (int trackId)
 }
 
 //==============================================================================
+// MARKERS, AND MOVING TRACKS
+Array<ValueTree> Arrange::markers() const
+{
+    Array<ValueTree> found;
+
+    for (const auto& child : project.tree)
+        if (child.hasType (ids::MARKER))
+            found.add (child);
+
+    std::stable_sort (found.begin(), found.end(), [] (const ValueTree& l, const ValueTree& r) { return numberIn (l, ids::t) < numberIn (r, ids::t); });
+    return found;
+}
+
+int Arrange::markerAt (double x) const
+{
+    const auto all = markers();
+
+    for (int i = all.size(); --i >= 0;)
+        if (const auto mx = xOf (numberIn (all[i], ids::t)); x >= mx - 3.0 && x <= mx + 70.0)
+            return i;
+
+    return -1;
+}
+
+void Arrange::addMarker (int64 t, const String& name)
+{
+    project.beginEdit ("Add marker");
+    project.addMarker (jmax ((int64) 0, t), name.trim().isNotEmpty() ? name.trim() : "Marker " + String (markers().size() + 1));
+    say ("Marker at " + project.barsBeats (t));
+}
+
+void Arrange::renameMarker (int index, const String& name)
+{
+    if (const auto all = markers(); isPositiveAndBelow (index, all.size()) && name.trim().isNotEmpty())
+    {
+        project.beginEdit ("Rename marker");
+        project.set (all[index], ids::name, name.trim());
+    }
+}
+
+void Arrange::removeMarker (int index)
+{
+    if (const auto all = markers(); isPositiveAndBelow (index, all.size()))
+    {
+        project.beginEdit ("Delete marker");
+        project.removeMarker (all[index]);
+    }
+}
+
+void Arrange::jumpToMarker (int direction)
+{
+    const auto all = markers();
+    const auto now = daw.position();
+    ValueTree target;
+
+    for (const auto& marker : all)
+    {
+        const auto t = numberIn (marker, ids::t);
+
+        if (direction > 0 && t > now + 480 && ! target.isValid())   target = marker;
+        if (direction < 0 && t < now - 480)                          target = marker;
+    }
+
+    if (target.isValid())
+    {
+        daw.locate (numberIn (target, ids::t));
+        reveal (numberIn (target, ids::t));
+        say (textIn (target, ids::name));
+    }
+    else
+    {
+        say (all.isEmpty() ? "No markers yet: right-click the ruler to add one" : direction > 0 ? "No marker after here" : "No marker before here");
+    }
+}
+
+void Arrange::moveTrackTo (int trackId, int index)
+{
+    const auto track = project.trackWithId (trackId);
+
+    if (track.isValid())
+    {
+        project.beginEdit ("Move track");
+        project.moveTrack (track, jlimit (0, jmax (0, project.numTracks() - 1), index));
+    }
+}
+
+//==============================================================================
+// TEMPO
+void Arrange::requestTempo (double bpm)
+{
+    bpm = jlimit (30.0, 300.0, bpm);
+
+    if (std::abs (bpm - project.bpm()) < 1.0e-6)
+        return;
+
+    auto audio = false;
+
+    for (const auto& row : rows())
+        audio = audio || (! row.midi && ! (row.clips.empty() && row.beneath.empty()));
+
+    if (audio && askConfirm != nullptr)
+        askConfirm ("Change the tempo to " + String (bpm, 1).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + " bpm?",
+                    "Recorded audio can't follow a change of tempo: it stays where it is in time, so it will no longer line up with the bars. "
+                    "MIDI clips, automation, markers and the loop keep their bars and beats. One undo puts everything back.",
+                    "Change tempo", [this, bpm] { applyTempo (bpm); });
+    else
+        applyTempo (bpm);
+}
+
+void Arrange::applyTempo (double bpm)
+{
+    bpm = jlimit (30.0, 300.0, bpm);
+    const auto ratio = project.bpm() / bpm;   // how much longer a beat becomes, in samples
+
+    if (std::abs (ratio - 1.0) < 1.0e-9)
+        return;
+
+    const auto scaled = [ratio] (int64 t) { return (int64) std::llround ((double) t * ratio); };
+    project.beginEdit ("Tempo " + String (bpm, 1) + " bpm");
+
+    for (const auto& track : project.tree)
+    {
+        if (! track.hasType (ids::TRACK))
+            continue;
+
+        if (textIn (track, ids::kind) == "midi")
+        {
+            Array<ValueTree> midiClips;
+
+            for (const auto& clip : track)
+                if (clip.hasType (ids::CLIP))
+                    midiClips.add (clip);
+
+            for (const auto& clip : midiClips)
+            {
+                // what is inside it, counted from the clip's own beginning
+                Array<ValueTree> inside;
+
+                for (const auto& child : clip)
+                    inside.add (child);
+
+                for (const auto& child : inside)
+                {
+                    const auto t = numberIn (child, ids::t);
+                    const auto channel = child.hasProperty (ids::channel) ? (int) numberIn (child, ids::channel) : 1;
+
+                    if (child.hasType (ids::NOTE))
+                    {
+                        project.moveNote (child, scaled (t), jmax ((int64) 1, scaled (numberIn (child, ids::length))),
+                                          (int) numberIn (child, ids::note), (int) numberIn (child, ids::velocity));
+                    }
+                    else if (child.hasType (ids::CC))
+                    {
+                        const auto number = (int) numberIn (child, ids::number), value = (int) numberIn (child, ids::value);
+                        project.removeCC (child);
+                        project.addCC (clip, scaled (t), number, value, channel);
+                    }
+                    else if (child.hasType (ids::EVENT))
+                    {
+                        const auto status = textIn (child, ids::status);
+                        const auto d1 = (int) numberIn (child, ids::d1), d2 = (int) numberIn (child, ids::d2);
+                        project.removeEvent (child);
+                        project.addEvent (clip, scaled (t), status, d1, d2, channel);
+                    }
+                }
+
+                // then the clip itself: where it starts, how much of its beginning is trimmed off, how long it is
+                const auto start = numberIn (clip, ids::start), length = numberIn (clip, ids::length), offset = numberIn (clip, ids::offset);
+                const auto newStart = scaled (start);
+                project.moveClip (clip, newStart);
+
+                if (const auto more = scaled (offset) - offset; more != 0)
+                {
+                    project.trimClip (clip, newStart + more, jmax (newStart + more + 1, newStart + length));
+                    project.moveClip (clip, newStart);
+                }
+
+                project.trimClip (clip, newStart, newStart + jmax ((int64) 1, scaled (length)));
+            }
+        }
+
+        for (const auto& lane : track)
+            if (lane.hasType (ids::AUTOMATION))
+            {
+                Array<ValueTree> points;
+
+                for (const auto& point : lane)
+                    points.add (point);
+
+                // (from whichever end keeps them from passing one another on the way)
+                for (int i = 0; i < points.size(); ++i)
+                {
+                    const auto& point = points.getReference (ratio > 1.0 ? points.size() - 1 - i : i);
+                    project.movePoint (point, scaled (numberIn (point, ids::t)), (double) point.getProperty (ids::value));
+                }
+            }
+    }
+
+    for (const auto& marker : project.tree)
+        if (marker.hasType (ids::MARKER))
+            project.set (marker, ids::t, scaled (numberIn (marker, ids::t)));
+
+    project.setLoop (scaled (numberIn (project.tree, ids::loopStart)), scaled (numberIn (project.tree, ids::loopEnd)), loopOn());
+    project.setTempo (bpm, project.beatsPerBar());
+
+    if (daw.punchEnd() > daw.punchStart())
+        daw.setPunch (scaled (daw.punchStart()), scaled (daw.punchEnd()), daw.punchOn());
+
+    stale = true;
+    say ("Tempo " + String (bpm, 1) + " bpm. Audio stayed in time; MIDI, automation, markers and the loop kept their bars");
+}
+
+//==============================================================================
 // AUTOMATION
 void Arrange::showAutomation (int trackId, bool pan, bool show)
 {

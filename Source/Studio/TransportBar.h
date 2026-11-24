@@ -33,7 +33,7 @@ private:
     String barText, timeText, tempoText, signatureText;
     int state = 0;                       // 0 stopped, 1 playing, 2 recording, 3 counting in
     bool draggingTempo = false;
-    double tempoAtDown = 120.0;
+    double tempoAtDown = 120.0, pendingTempo = 0.0;
     std::unique_ptr<TextEditor> tempoBox;
 };
 

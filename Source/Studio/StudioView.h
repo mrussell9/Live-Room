@@ -85,14 +85,17 @@ private:
     IconButton addButton { "Add", icons::plus(), "Record a band member, or add an empty track" },
                zoomOutButton { "Zoom out", icons::minus(), "Zoom out (Cmd and minus, or pinch)" },
                zoomInButton { "Zoom in", icons::plus(), "Zoom in (Cmd and plus, or pinch)" },
-               zoomFitButton { "Fit", icons::fit(), "Zoom to the selection, or to everything (Z)" };
+               zoomFitButton { "Fit", icons::fit(), "Zoom to the selection, or to everything (Z)" },
+               shorterButton { "Shorter", icons::minus(), "Shorter tracks (Alt-Cmd-scroll)" },
+               tallerButton { "Taller", icons::plus(), "Taller tracks (Alt-Cmd-scroll)" };
     std::unique_ptr<Playhead> playhead;
     std::unique_ptr<EmptyState> emptyState;
     std::unique_ptr<Sheet> sheet;
     std::unique_ptr<VBlankAttachment> vblank;
     std::unique_ptr<Timer> testDriver;   // only in a test copy: see StudioTest.cpp
 
-    Rectangle<int> bannerArea, cornerArea, statusArea;
+    Rectangle<int> bannerArea, cornerArea, statusArea, widthCaption, heightCaption;
+    int statusRightEdge = 0;
     String message;                      // what the engine has to say (a sample-rate mismatch, a file it can't read)
     String shownFolder;
     bool messageStale = true, settingBars = false, fitWhenSized = true;

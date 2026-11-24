@@ -521,12 +521,54 @@ void TrackHeader::mouseDown (const MouseEvent& e)
 void TrackHeader::mouseDrag (const MouseEvent& e)
 {
     if (resizing)
+    {
         a.project.set (track, ids::height, jlimit (30.0, 400.0, (double) (heightAtDown + e.getDistanceFromDragStartY()) / a.heightScale));
+        return;
+    }
+
+    // Dragged up or down by its body: the track is being moved to another place in the list. A line shows where.
+    if (e.mods.isPopupMenu() || (! reordering && std::abs (e.getDistanceFromDragStartY()) < 8))
+        return;
+
+    reordering = true;
+    setMouseCursor (MouseCursor::DraggingHandCursor);
+    const auto y = e.getEventRelativeTo (getParentComponent()).y + a.scrollY;
+    const auto& rows = a.rows();
+    auto line = (int) rows.size();
+
+    for (size_t i = 0; i < rows.size(); ++i)
+        if (y < rows[i].y + rows[i].height / 2)
+        {
+            line = (int) i;
+            break;
+        }
+
+    if (line != a.dropLine)
+    {
+        a.dropLine = line;
+        getParentComponent()->repaint();
+    }
 }
 
 void TrackHeader::mouseUp (const MouseEvent&)
 {
     resizing = false;
+
+    if (std::exchange (reordering, false))
+    {
+        const auto line = std::exchange (a.dropLine, -1);
+        const auto from = a.project.tree.indexOf (track);
+        auto tracksBefore = 0;   // (the project's children are not only tracks)
+
+        for (int i = 0; i < from; ++i)
+            tracksBefore += a.project.tree.getChild (i).hasType (ids::TRACK) ? 1 : 0;
+
+        setMouseCursor (MouseCursor::NormalCursor);
+        getParentComponent()->repaint();
+
+        if (line >= 0 && line != tracksBefore && line != tracksBefore + 1)
+            a.moveTrackTo ((int) numberIn (track, ids::id), line > tracksBefore ? line - 1 : line);
+    }
 }
 
 void TrackHeader::mouseDoubleClick (const MouseEvent& e)
@@ -595,6 +637,17 @@ HeaderList::HeaderList (Arrange& arrange)  : a (arrange)
 void HeaderList::paint (Graphics& g)
 {
     g.fillAll (ui::panel);
+}
+
+void HeaderList::paintOverChildren (Graphics& g)
+{
+    if (a.dropLine < 0)
+        return;
+
+    const auto& rows = a.rows();
+    const auto y = (a.dropLine < (int) rows.size() ? rows[(size_t) a.dropLine].y : a.contentHeight()) - a.scrollY;
+    g.setColour (ui::accent);
+    g.fillRect (0, y - 1, getWidth(), 3);
 }
 
 void HeaderList::rebuild()

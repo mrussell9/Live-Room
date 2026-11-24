@@ -198,6 +198,27 @@ public:
     double automatedValue (const ValueTree& track, bool pan, int64 t) const;   // what the track's volume or pan is at that moment
     bool hasAutomation (const ValueTree& track, bool pan) const;
 
+    // markers
+    void addMarker (int64 t, const String& name);
+    void renameMarker (int index, const String& name);     // index: among the markers, in order of time
+    void removeMarker (int index);
+    void jumpToMarker (int direction);                      // -1: the one before the playhead, 1: the one after
+    Array<ValueTree> markers() const;                       // in order of time
+    int markerAt (double x) const;                          // the marker whose flag is at this place in the ruler, or -1
+
+    // dragging a track to another place in the list
+    void moveTrackTo (int trackId, int index);
+    int dropLine = -1;                   // while a track is being dragged: the row it would land before (-1: none)
+
+    /** Tempo. Recorded audio can't follow a change of tempo, so it stays where it is in time. Everything that is
+        written in bars and beats does follow: MIDI clips and their notes, automation, markers, the loop and the
+        punch range keep their musical positions. With audio in the project the user is told that first
+        (requestTempo); applyTempo makes the change, as one undo step.
+    */
+    void requestTempo (double bpm);
+    void applyTempo (double bpm);
+    std::function<void (const String& title, const String& text, const String& okText, std::function<void()>)> askConfirm;
+
     /** Asks the user for a name (the Studio shows its name panel) and hands back what they typed. */
     std::function<void (const String& title, const String& initial, std::function<void (const String&)>)> askName;
     void setLoop (int64 from, int64 to, bool on);
@@ -271,7 +292,8 @@ private:
 
     Arrange& a;
     Drag drag = Drag::none;
-    int64 anchor = 0, loopStartAtDown = 0, loopEndAtDown = 0;
+    int64 anchor = 0, loopStartAtDown = 0, loopEndAtDown = 0, menuAt = 0;
+    int menuMarker = -1;
     bool moved = false;
 };
 
@@ -411,6 +433,7 @@ public:
     void mouseUp (const MouseEvent&) override;
     void mouseMove (const MouseEvent&) override;
     void mouseDoubleClick (const MouseEvent&) override;
+    bool reordering = false;             // being dragged up or down the list
     void refresh();                      // after the track or the band changed
     void tick();                         // redraws the meter if the level changed
 
@@ -444,6 +467,7 @@ public:
     explicit HeaderList (Arrange&);
 
     void paint (Graphics&) override;
+    void paintOverChildren (Graphics&) override;   // the line that shows where a dragged track would land
     void resized() override               { layOut(); }
     void mouseWheelMove (const MouseEvent&, const MouseWheelDetails&) override;
     void rebuild();                      // the list of tracks changed

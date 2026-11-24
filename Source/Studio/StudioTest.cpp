@@ -218,6 +218,11 @@ private:
             else if (verb == "scroll")       a.setScroll (number (2), (int) number (3));
             else if (verb == "take")         a.chooseTake ((int) number (2));
             else if (verb == "rename")       a.rename ((int) number (2), line.fromFirstOccurrenceOf (words[2] + " ", false, false));
+            else if (verb == "marker")       a.addMarker ((int64) number (2), line.fromFirstOccurrenceOf (words[2] + " ", false, false));
+            else if (verb == "renamemarker") a.renameMarker ((int) number (2), line.fromFirstOccurrenceOf (words[2] + " ", false, false));
+            else if (verb == "deletemarker") a.removeMarker ((int) number (2));
+            else if (verb == "tempo")        a.applyTempo (number (2));
+            else if (verb == "asktempo")     a.requestTempo (number (2));
             else if (verb == "piano")        view.openPianoRoll ((int) number (2));
             else if (verb == "strength")     view.pianoRoll.strength = number (2) / 100.0;
             else if (verb == "grid")         { a.grid = words[2] == "bar" ? Arrange::Grid::bar : words[2] == "half" ? Arrange::Grid::half : words[2] == "quarter" ? Arrange::Grid::quarter : Arrange::Grid::beat; a.onChange (Arrange::view); }
@@ -270,6 +275,13 @@ private:
         root->setProperty ("snap", a.snapOn);
         root->setProperty ("splitTool", a.splitTool);
         root->setProperty ("sheet", view.sheetOpen());
+        root->setProperty ("heightScale", a.heightScale);
+        Array<var> markerList;
+
+        for (const auto& marker : a.markers())
+            markerList.add (textIn (marker, ids::name) + " @ " + String (numberIn (marker, ids::t)));
+
+        root->setProperty ("markers", markerList);
         Array<var> selected;
 
         for (const auto id : a.selected)

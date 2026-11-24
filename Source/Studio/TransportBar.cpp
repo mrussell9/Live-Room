@@ -87,7 +87,7 @@ void PositionDisplay::tick (int64 position)
     const auto newState = a.daw.isCountingIn() ? 3 : a.daw.isRecording() ? 2 : a.daw.isPlaying() ? 1 : 0;
     const auto bar = a.project.barsBeats (position);
     const auto time = timeString ((double) position / a.rate());
-    const auto tempo = tempoString (a.project.bpm());
+    const auto tempo = tempoString (draggingTempo && pendingTempo > 0.0 ? pendingTempo : a.project.bpm());
     const auto signature = String (a.project.beatsPerBar()) + "/4";
 
     if (newState != state)
@@ -116,7 +116,7 @@ void PositionDisplay::mouseDown (const MouseEvent& e)
     {
         draggingTempo = true;
         tempoAtDown = a.project.bpm();
-        a.project.beginEdit ("Tempo");
+        pendingTempo = 0.0;
     }
     else if (signatureCell.contains (e.getPosition()))
     {
@@ -146,13 +146,15 @@ void PositionDisplay::mouseDrag (const MouseEvent& e)
     const auto step = e.mods.isShiftDown() ? 0.1 : 1.0;
     const auto bpm = jlimit (30.0, 300.0, std::round ((tempoAtDown - (double) e.getDistanceFromDragStartY() / 3.0 * step) / step) * step);
 
-    if (std::abs (bpm - a.project.bpm()) > 1.0e-6)
-        a.project.setTempo (bpm, a.project.beatsPerBar());
+    pendingTempo = bpm;   // shown while dragging; made the project's tempo when the mouse is let go
 }
 
 void PositionDisplay::mouseUp (const MouseEvent&)
 {
-    draggingTempo = false;
+    if (std::exchange (draggingTempo, false) && pendingTempo > 0.0)
+        a.requestTempo (pendingTempo);
+
+    pendingTempo = 0.0;
 }
 
 void PositionDisplay::mouseDoubleClick (const MouseEvent& e)
@@ -180,11 +182,8 @@ void PositionDisplay::typeTempo()
         const auto box = std::move (tempoBox);
         const auto bpm = box->getText().getDoubleValue();
 
-        if (keep && bpm >= 30.0 && bpm <= 300.0 && std::abs (bpm - a.project.bpm()) > 1.0e-6)
-        {
-            a.project.beginEdit ("Tempo");
-            a.project.setTempo (bpm, a.project.beatsPerBar());
-        }
+        if (keep && bpm >= 30.0 && bpm <= 300.0)
+            a.requestTempo (bpm);
 
         if (a.wantFocus != nullptr)
             a.wantFocus();
@@ -205,6 +204,7 @@ TransportBar::TransportBar (Arrange& arrange)  : a (arrange), display (arrange)
     addAndMakeVisible (display);
 
     projectButton.outlined = true;
+    projectButton.heading = true;
     projectButton.chevron = true;
     projectButton.setTooltip ("This project: new, open, rename, show its files");
     projectButton.onClick = [this] { if (onProjectMenu != nullptr) onProjectMenu(); };

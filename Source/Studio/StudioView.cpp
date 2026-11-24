@@ -223,8 +223,12 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     timeline.setInterceptsMouseClicks (false, true);
 
 
-    for (auto* b : { &addButton, &zoomOutButton, &zoomInButton, &zoomFitButton })
+    for (auto* b : { &addButton, &zoomOutButton, &zoomInButton, &zoomFitButton, &shorterButton, &tallerButton })
         addAndMakeVisible (b);
+
+    shorterButton.iconSize = tallerButton.iconSize = 12.0f;
+    shorterButton.onClick = [this] { arrange.setHeightScale (arrange.heightScale / 1.25); };
+    tallerButton.onClick = [this] { arrange.setHeightScale (arrange.heightScale * 1.25); };
 
     addButton.label = "Track";
     addButton.outlined = true;
@@ -267,6 +271,10 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
 
     arrange.onChange = [this] (int what) { arrangeChanged (what); };
     arrange.wantFocus = [this] { grabKeyboardFocus(); pianoActive = false; };
+    arrange.askConfirm = [this] (const String& title, const String& text, const String& okText, std::function<void()> go)
+    {
+        showSheet (makeConfirmCard (title, text, okText, std::move (go), [this] { closeSheet(); }));
+    };
     arrange.askName = [this] (const String& title, const String& initial, std::function<void (const String&)> use)
     {
         showSheet (makeNameCard (title, {}, initial, "OK", [use] (const String& name) { use (name); return String(); }, [this] { closeSheet(); }));
@@ -306,6 +314,11 @@ void StudioView::resized()
     zoomInButton.setBounds (zoom.removeFromRight (24).withSizeKeepingCentre (24, 20));
     zoomOutButton.setBounds (zoom.removeFromRight (24).withSizeKeepingCentre (24, 20));
     zoomFitButton.setBounds (zoom.removeFromRight (24).withSizeKeepingCentre (24, 20));
+    widthCaption = zoom.removeFromRight (44);
+    tallerButton.setBounds (zoom.removeFromRight (24).withSizeKeepingCentre (24, 20));
+    shorterButton.setBounds (zoom.removeFromRight (24).withSizeKeepingCentre (24, 20));
+    heightCaption = zoom.removeFromRight (48);
+    statusRightEdge = zoom.getRight() - 6;
 
     emptyState->setBounds (area);
 
@@ -373,7 +386,9 @@ void StudioView::paint (Graphics& g)
     g.setColour (ui::dimText.brighter (0.3f));
     g.drawText (statusLeft, statusArea.withTrimmedLeft (14).withWidth (getWidth() / 2), Justification::centredLeft, true);
     g.setColour (ui::dimText);
-    g.drawText (statusRight, statusArea.withTrimmedRight (100).withTrimmedLeft (getWidth() / 2), Justification::centredRight, true);
+    g.drawText (statusRight, statusArea.withRight (statusRightEdge).withTrimmedLeft (getWidth() / 2), Justification::centredRight, true);
+    look::drawCaption (g, "Width", widthCaption, Justification::centredRight);
+    look::drawCaption (g, "Height", heightCaption, Justification::centredRight);
 }
 
 void StudioView::paintOverChildren (Graphics& g)
@@ -803,11 +818,11 @@ bool StudioView::keyPressed (const KeyPress& key)
         return true;
     }
 
-    if (key == KeyPress::leftKey || key == KeyPress::rightKey)
+    if ((key.isKeyCode (KeyPress::leftKey) || key.isKeyCode (KeyPress::rightKey)) && ! cmd)
     {
         // the playhead steps along the grid
         const auto step = (int64) (arrange.project.samplesPerBeat() * (shift ? arrange.project.beatsPerBar() : 1));
-        const auto to = arrange.project.snapToBeat (jmax ((int64) 0, arrange.daw.position() + (key == KeyPress::leftKey ? -step : step)));
+        const auto to = arrange.project.snapToBeat (jmax ((int64) 0, arrange.daw.position() + (key.isKeyCode (KeyPress::leftKey) ? -step : step)));
         arrange.daw.locate (to);
         arrange.reveal (to);
         return true;
@@ -816,6 +831,7 @@ bool StudioView::keyPressed (const KeyPress& key)
     if (cmd || mods.isAltDown() || mods.isCtrlDown())
         return false;
 
+    if (code == ',' || code == '.')   { arrange.jumpToMarker (code == ',' ? -1 : 1); return true; }   // the marker before, the marker after
     if (letter ('r'))   { bar.toggleRecord(); return true; }
     if (letter ('l'))   { bar.toggleLoop(); return true; }
     if (letter ('k'))   { bar.toggleClick(); return true; }

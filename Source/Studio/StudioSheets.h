@@ -16,6 +16,10 @@ std::unique_ptr<Component> makeExportCard (Arrange&, std::function<void()> close
 std::unique_ptr<Component> makeNameCard (const String& title, const String& explanation, const String& initialText, const String& okText,
                                          std::function<String (const String&)> accept, std::function<void()> close);
 
+/** Says what is about to happen and asks whether to go on. */
+std::unique_ptr<Component> makeConfirmCard (const String& title, const String& text, const String& okText,
+                                            std::function<void()> confirmed, std::function<void()> close);
+
 /** Card background: a raised panel with a soft shadow. */
 void paintCard (Graphics&, Rectangle<int> bounds);
 }

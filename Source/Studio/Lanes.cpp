@@ -1116,6 +1116,12 @@ void Lanes::mouseDrag (const MouseEvent& e)
             setMouseCursor (MouseCursor::DraggingHandCursor);
     }
 
+    // a drag that reaches the left or right edge takes the view along with it
+    if (drag != Drag::gain && drag != Drag::point && (e.x < 24 || e.x > getWidth() - 24))
+    {
+        a.setScroll (a.scrollX + (e.x < 24 ? -1.0 : 1.0) * jlimit (8.0, 60.0, (double) (e.x < 24 ? 24 - e.x : e.x - (getWidth() - 24)) * 2.0 + 8.0) * a.samplesPerPixel(), a.scrollY);
+    }
+
     const auto here = a.sampleAt (e.position.x);
 
     if (drag == Drag::move)

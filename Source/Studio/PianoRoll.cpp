@@ -53,8 +53,17 @@ PianoRoll::PianoRoll (Arrange& arrange)  : a (arrange)
     line = std::make_unique<Line>();
     addChildComponent (*line);
 
-    for (auto* b : { &quantiseButton, &strengthButton, &closeButton })
+    for (auto* b : { &quantiseButton, &strengthButton, &closeButton, &foldButton })
         addAndMakeVisible (b);
+
+    foldButton.label = "All drums";
+    foldButton.outlined = true;
+    foldButton.onClick = [this]
+    {
+        fold = ! fold;
+        scrolledToNotes = false;
+        refresh();
+    };
 
     quantiseButton.label = "Quantise";
     quantiseButton.outlined = true;
@@ -77,7 +86,8 @@ void PianoRoll::open (int id)
     scrolledToNotes = false;
     names.clear();
     namesFrom.clear();
-    refresh();
+    clip = a.project.clipWithId (clipId);
+    track = clip.getParent();
     readNames();
     refresh();
 }
@@ -204,14 +214,17 @@ void PianoRoll::refresh()
     }
 
     std::sort (notes.begin(), notes.end(), [] (const Note& l, const Note& r) { return l.t < r.t; });
+    foldButton.setVisible (drums);
+    foldButton.setToggleState (! fold, dontSendNotification);
 
     // the rows: every key, or for a kit the drums it has and the notes the clip uses
     rows.clear();
 
     if (drums)
     {
-        for (const auto& name : names)
-            used.insert (name.first);
+        if (! fold || used.empty())   // every drum the kit has, or only the ones this clip plays
+            for (const auto& name : names)
+                used.insert (name.first);
 
         for (auto it = used.rbegin(); it != used.rend(); ++it)
             rows.push_back (*it);
@@ -349,7 +362,7 @@ int PianoRoll::noteAt (Point<int> p, bool* onEdge) const
         if (r.contains (p.toFloat()))
         {
             if (onEdge != nullptr)
-                *onEdge = r.getWidth() >= 10.0f && (float) p.x >= r.getRight() - (float) edgeGrab;
+                *onEdge = (float) p.x >= r.getRight() - jmin ((float) edgeGrab, r.getWidth() * 0.5f);   // (a short note still has an edge to pull)
 
             return i;
         }
@@ -368,6 +381,8 @@ void PianoRoll::resized()
     strengthButton.setBounds (strip.removeFromRight (70));
     strip.removeFromRight (4);
     quantiseButton.setBounds (strip.removeFromRight (78));
+    strip.removeFromRight (10);
+    foldButton.setBounds (strip.removeFromRight (84));
     setScroll (scrollY);
 }
 
@@ -398,7 +413,7 @@ void PianoRoll::paint (Graphics& g)
     g.setFont (ui::small());
     g.drawText (String ((int) notes.size()) + " notes" + (namesFrom.isNotEmpty() ? String::fromUTF8 ("   \xc2\xb7   ") + namesFrom : String())
                 + String::fromUTF8 ("   \xc2\xb7   double-click to add a note"),
-                470, 0, jmax (0, quantiseButton.getX() - 480), stripHeight, Justification::centredLeft, true);
+                470, 0, jmax (0, (foldButton.isVisible() ? foldButton.getX() : quantiseButton.getX()) - 480), stripHeight, Justification::centredLeft, true);
 
     const auto grid = gridArea();
     const auto firstRow = jmax (0, scrollY / rowHeight), lastRow = jmin ((int) rows.size() - 1, (scrollY + grid.getHeight()) / rowHeight);
@@ -627,6 +642,8 @@ void PianoRoll::mouseDown (const MouseEvent& e)
         onActive();
 
     drag = Drag::none;
+    removeOnUp = false;
+    shiftAtDown = e.mods.isShiftDown();
     downAt = e.getPosition();
     dragT = 0;
     dragRows = 0;
@@ -726,7 +743,8 @@ void PianoRoll::mouseDown (const MouseEvent& e)
 
     if (e.mods.isShiftDown())
     {
-        if (isSelected (grabbed.node))   selected.removeFirstMatchingValue (grabbed.node);
+        // (taken out of the selection only if the mouse comes up without dragging: shift is also how a drag goes without snap)
+        if (isSelected (grabbed.node))   removeOnUp = true;
         else                             selected.add (grabbed.node);
     }
     else if (! isSelected (grabbed.node))
@@ -754,6 +772,7 @@ void PianoRoll::mouseDrag (const MouseEvent& e)
 
         drag = dragCopy ? Drag::resize : Drag::move;
         dragCopy = false;
+        removeOnUp = false;
     }
 
     if (drag == Drag::move)
@@ -765,7 +784,9 @@ void PianoRoll::mouseDrag (const MouseEvent& e)
     }
     else if (drag == Drag::resize || drag == Drag::drawing)
     {
-        const auto end = a.snapped (origin() + grabbed.t + grabbed.length + (tAt ((float) e.x) - tAt ((float) downAt.x)), bypass) - origin();
+        // a note being drawn ends where the pointer is; one being resized keeps the pointer's hold on its edge
+        const auto end = a.snapped (drag == Drag::drawing ? origin() + tAt ((float) e.x)
+                                                          : origin() + grabbed.t + grabbed.length + (tAt ((float) e.x) - tAt ((float) downAt.x)), bypass) - origin();
         dragT = jmax (bypass ? (int64) 64 : gridStep(), end - grabbed.t) - grabbed.length;
     }
     else if (drag == Drag::velocity)
@@ -795,6 +816,11 @@ void PianoRoll::mouseUp (const MouseEvent&)
 {
     const auto was = std::exchange (drag, Drag::none);
     Array<Note> changed;
+
+    if (was == Drag::pending && removeOnUp)
+        selected.removeFirstMatchingValue (grabbed.node);
+    else if (was == Drag::pending && ! shiftAtDown)
+        selected = { grabbed.node };   // a plain click on one of several selected notes leaves just that one
 
     for (const auto& n : notes)
         if (isSelected (n.node))
