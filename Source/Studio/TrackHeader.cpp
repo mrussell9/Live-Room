@@ -1,0 +1,526 @@
+#include "Arrange.h"
+
+namespace studio
+{
+namespace
+{
+const char* const colourNames[] = { "Blue", "Orange", "Green", "Rose", "Violet", "Yellow", "Teal", "Pink" };
+const char* const colourValues[] = { "ff4f9df7", "fff7a64f", "ff5fd38d", "ffe5647a", "ffb58cf2", "ffe8d24a", "ff4fd3d9", "fff28cc8" };
+
+/** How far up a meter a level reaches: nothing at -54 dB, full at 0 dB (the same scale as the mixer's meters). */
+float meterPosition (float gain)
+{
+    return jlimit (0.0f, 1.0f, (Decibels::gainToDecibels (gain, -60.0f) + 54.0f) / 54.0f);
+}
+}
+
+//==============================================================================
+MiniSlider::MiniSlider (double minimum, double maximum, double restingValue, bool fromCentre)
+    : value (restingValue), low (minimum), high (maximum), resting (restingValue), centred (fromCentre)
+{
+    setWantsKeyboardFocus (false);
+}
+
+double MiniSlider::proportion() const
+{
+    return std::pow (jlimit (0.0, 1.0, (value - low) / (high - low)), skew);
+}
+
+void MiniSlider::setValue (double v)
+{
+    v = jlimit (low, high, v);
+
+    if (! dragging && ! approximatelyEqual (v, value))
+    {
+        value = v;
+        repaint();
+    }
+}
+
+void MiniSlider::paint (Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat();
+    const auto track = area.withSizeKeepingCentre (area.getWidth() - 6.0f, 4.0f);
+    const auto x = track.getX() + track.getWidth() * (float) proportion();
+    const auto over = isMouseOverOrDragging();
+
+    g.setColour (ui::well);
+    g.fillRoundedRectangle (track, 2.0f);
+    g.setColour (Colours::white.withAlpha (0.06f));
+    g.drawRoundedRectangle (track.expanded (0.5f), 2.5f, 1.0f);
+
+    // the filled part: from the left for a volume, from the middle for a pan
+    const auto from = centred ? track.getCentreX() : track.getX();
+    g.setColour (ui::dimText.brighter (over ? 0.5f : 0.2f));
+    g.fillRoundedRectangle (jmin (from, x), track.getY(), std::abs (x - from), track.getHeight(), 2.0f);
+
+    if (centred)
+    {
+        g.setColour (ui::line.brighter (0.4f));
+        g.fillRect (track.getCentreX() - 0.5f, track.getY() - 2.0f, 1.0f, track.getHeight() + 4.0f);
+    }
+
+    g.setColour (Colours::black.withAlpha (0.5f));
+    g.fillRoundedRectangle (x - 3.0f, area.getCentreY() - 7.0f, 6.0f, 14.0f, 2.0f);
+    g.setColour (over ? Colours::white : ui::text);
+    g.fillRoundedRectangle (x - 2.0f, area.getCentreY() - 6.0f, 4.0f, 12.0f, 1.5f);
+}
+
+void MiniSlider::mouseDown (const MouseEvent& e)
+{
+    if (e.mods.isPopupMenu())
+        return;
+
+    dragging = true;
+    valueAtDown = proportion();
+
+    if (onDragStart != nullptr)
+        onDragStart();
+}
+
+void MiniSlider::mouseDrag (const MouseEvent& e)
+{
+    if (! dragging)
+        return;
+
+    // shift makes it finer
+    const auto moved = (double) e.getDistanceFromDragStartX() / jmax (1.0, (double) getWidth() - 6.0) * (e.mods.isShiftDown() ? 0.25 : 1.0);
+    const auto p = jlimit (0.0, 1.0, valueAtDown + moved);
+    auto v = low + (high - low) * std::pow (p, 1.0 / skew);
+
+    if (centred && std::abs (v - resting) < (high - low) * 0.03)
+        v = resting;   // the middle is easy to find
+
+    v = std::round (v * 100.0) / 100.0;
+
+    if (! approximatelyEqual (v, value))
+    {
+        value = v;
+        repaint();
+
+        if (onDrag != nullptr)
+            onDrag();
+    }
+}
+
+void MiniSlider::mouseUp (const MouseEvent&)
+{
+    if (std::exchange (dragging, false) && onDragEnd != nullptr)
+        onDragEnd();
+}
+
+void MiniSlider::mouseDoubleClick (const MouseEvent&)
+{
+    if (onDragStart != nullptr)
+        onDragStart();
+
+    value = resting;
+    repaint();
+
+    if (onDrag != nullptr)
+        onDrag();
+
+    if (onDragEnd != nullptr)
+        onDragEnd();
+}
+
+//==============================================================================
+TrackHeader::TrackHeader (Arrange& arrange, const ValueTree& t)  : track (t), a (arrange)
+{
+    addAndMakeVisible (name);
+    name.setFont (ui::heading());
+    name.setEditable (false, true, false);
+    name.setMinimumHorizontalScale (1.0f);
+    name.setBorderSize ({ 0, 0, 0, 0 });
+    name.setInterceptsMouseClicks (true, true);
+    name.addMouseListener (this, false);   // so a right-click on the name opens the track's menu too
+    name.onTextChange = [this]
+    {
+        if (name.getText().trim().isNotEmpty())
+            setOnTrack (ids::name, name.getText().trim(), "Rename track");
+        else
+            refresh();
+    };
+
+    for (auto* b : { &armButton, &muteButton, &soloButton })
+    {
+        addAndMakeVisible (b);
+        b->label = b->getName();
+        b->outlined = true;
+    }
+
+    armButton.lit = ui::red;
+    armButton.litText = Colours::white;
+    muteButton.lit = look::mutedLit;
+    muteButton.litText = Colour (0xff14161b);
+    armButton.setTooltip ("Record this player when Record is pressed");
+    muteButton.setTooltip ("Mute this track");
+    soloButton.setTooltip ("Solo: hear only the soloed tracks");
+
+    armButton.onClick = [this]
+    {
+        if (auto* m = member())
+            a.daw.armMember (m->id, ! flagIn (track, ids::armed));   // a player's tracks are recorded together
+        else
+            a.say ("This track's player is not in the room: add them on the Stage to record them");
+    };
+
+    muteButton.onClick = [this] { const auto on = ! flagIn (track, ids::mute); setOnTrack (ids::mute, on, on ? "Mute track" : "Unmute track"); };
+    soloButton.onClick = [this] { const auto on = ! flagIn (track, ids::solo); setOnTrack (ids::solo, on, on ? "Solo track" : "Unsolo track"); };
+
+    addAndMakeVisible (volume);
+    volume.skew = 2.0;
+    volume.setTooltip ("Track volume (double-click for 0 dB)");
+    volume.onDragStart = [this] { a.project.beginEdit ("Track volume"); };
+    volume.onDrag = [this] { a.project.set (track, ids::gainDb, volume.value); a.say ("Volume " + look::decibels (volume.value)); };
+
+    addAndMakeVisible (pan);
+    pan.setTooltip ("Pan (double-click for the middle)");
+    pan.onDragStart = [this] { a.project.beginEdit ("Track pan"); };
+    pan.onDrag = [this] { a.project.set (track, ids::pan, pan.value); a.say ("Pan " + look::panText (pan.value)); };
+
+    refresh();
+}
+
+Member* TrackHeader::member() const
+{
+    const auto uid = textIn (track, ids::member);
+
+    if (uid.isNotEmpty())
+        for (auto* m : a.engine.members)
+            if (m->uid == uid)
+                return m;
+
+    return nullptr;
+}
+
+void TrackHeader::setOnTrack (const Identifier& property, const var& value, const String& what)
+{
+    a.project.beginEdit (what);
+    a.project.set (track, property, value);
+}
+
+String TrackHeader::subtitle() const
+{
+    const auto midi = textIn (track, ids::kind) == "midi";
+    const auto dry = ! midi && textIn (track, ids::source) == "dry";
+    const auto* m = member();
+
+    if (textIn (track, ids::member).isEmpty())
+        return midi ? "MIDI track" : "Audio track";
+
+    if (m == nullptr)
+        return midi || dry ? "Silent: its player is not in the room" : "Sound as it was recorded";
+
+    const auto* holder = m->ownerId != 0 ? a.engine.find (m->ownerId) : m;
+    const auto player = holder != nullptr ? holder->name : m->name;
+
+    if (midi)
+        return "Plays " + player + "'s " + (m->type == InstrumentType::drums ? "kit" : "instrument") + " as it is set now";
+
+    if (dry)
+        return "Plays through " + player + "'s "
+             + (m->type == InstrumentType::guitar || m->type == InstrumentType::bass ? "amp" : "effects") + " as it is set now";
+
+    return player + "'s sound as it was recorded";
+}
+
+void TrackHeader::refresh()
+{
+    const auto midi = textIn (track, ids::kind) == "midi";
+    const auto dry = ! midi && textIn (track, ids::source) == "dry";
+    const auto muted = flagIn (track, ids::mute);
+
+    if (! name.isBeingEdited())
+        name.setText (textIn (track, ids::name), dontSendNotification);
+
+    name.setColour (Label::textColourId, muted ? ui::dimText : ui::text);
+    armButton.setToggleState (flagIn (track, ids::armed), dontSendNotification);
+    muteButton.setToggleState (muted, dontSendNotification);
+    soloButton.setToggleState (flagIn (track, ids::solo), dontSendNotification);
+    armButton.setEnabled (textIn (track, ids::member).isNotEmpty());
+    volume.setValue ((double) track.getProperty (ids::gainDb));
+    pan.setValue ((double) track.getProperty (ids::pan));
+
+    // The full story of what kind of track this is, for anyone who rests the pointer on it.
+    const auto story = midi ? "MIDI: the notes that were played. They play the instrument's plugin as it is set now, so the kit or sound can still be changed. "
+                              "Muted to begin with, because the wet track already holds the sound as it was recorded."
+                     : dry  ? "Dry: the bare instrument, before its plugin. It plays through the player's amp as it is set now, so the sound can still be changed. "
+                              "Muted to begin with, because the wet track already holds the sound as it was recorded."
+                            : "Wet: the sound as it was recorded, after the player's plugin. It plays straight into the mix.";
+    name.setTooltip (story);
+    setTooltip (story);
+    repaint();
+}
+
+void TrackHeader::resized()
+{
+    const auto w = getWidth(), h = getHeight();
+    const auto left = 14, right = w - 20;
+    meterArea = { w - 12, 7, 5, jmax (4, h - 15) };
+    const auto compact = h < 50;        // one line: name, then the three buttons
+    const auto roomy = h >= 72;         // room for the line that says what the track is
+
+    badgeArea = { right - 36, compact ? (h - 15) / 2 : (roomy ? 9 : 6), 36, 15 };
+    subtitleArea = roomy ? Rectangle<int> (left, 27, right - left, 14) : Rectangle<int>();
+
+    if (compact)
+    {
+        const auto y = (h - 20) / 2;
+        name.setBounds (left, y, 84, 20);
+        auto x = left + 88;
+
+        for (auto* b : { &armButton, &muteButton, &soloButton })
+        {
+            b->setBounds (x, y, 22, 20);
+            x += 25;
+        }
+
+        volume.setVisible (false);
+        pan.setVisible (false);
+        return;
+    }
+
+    name.setBounds (left, roomy ? 7 : 4, badgeArea.getX() - left - 6, 18);
+    const auto y = h - 9 - 22;
+    auto x = left;
+
+    for (auto* b : { &armButton, &muteButton, &soloButton })
+    {
+        b->setBounds (x, y, 24, 22);
+        x += 28;
+    }
+
+    volume.setVisible (true);
+    pan.setVisible (true);
+    pan.setBounds (right - 46, y, 46, 22);
+    volume.setBounds (x + 6, y, pan.getX() - x - 14, 22);
+}
+
+void TrackHeader::paint (Graphics& g)
+{
+    const auto h = getHeight();
+    const auto midi = textIn (track, ids::kind) == "midi";
+    const auto dry = ! midi && textIn (track, ids::source) == "dry";
+    const auto muted = flagIn (track, ids::mute);
+    const auto colour = look::colourOf (track);
+
+    g.fillAll (ui::panel);
+
+    if (flagIn (track, ids::armed))
+    {
+        g.setColour (ui::red.withAlpha (0.07f));
+        g.fillRect (getLocalBounds());
+    }
+
+    g.setColour (colour.withMultipliedAlpha (muted ? 0.45f : 1.0f));
+    g.fillRect (0, 0, 4, h - 1);
+    g.setColour (Colours::black.withAlpha (0.5f));
+    g.fillRect (0, h - 1, getWidth(), 1);
+
+    // what kind of track: WET is a filled chip (a finished sound), DRY and MIDI are hollow (still to pass through the plugin)
+    const auto chip = badgeArea.toFloat().reduced (0.5f);
+    const auto word = midi ? "MIDI" : dry ? "DRY" : "WET";
+
+    if (! midi && ! dry)
+    {
+        g.setColour (colour.withAlpha (muted ? 0.14f : 0.26f));
+        g.fillRoundedRectangle (chip, 3.0f);
+    }
+    else
+    {
+        g.setColour (colour.withAlpha (muted ? 0.35f : 0.7f));
+        g.drawRoundedRectangle (chip, 3.0f, 1.0f);
+    }
+
+    g.setColour (colour.interpolatedWith (Colours::white, 0.45f).withMultipliedAlpha (muted ? 0.6f : 1.0f));
+    g.setFont (ui::caption());
+    g.drawText (word, badgeArea, Justification::centred, false);
+
+    if (! subtitleArea.isEmpty())
+    {
+        const auto silent = member() == nullptr && textIn (track, ids::member).isNotEmpty() && (midi || dry);
+        g.setColour (silent ? ui::accent.withAlpha (0.85f) : ui::dimText);
+        g.setFont (ui::small());
+        g.drawText (subtitle(), subtitleArea, Justification::centredLeft, true);
+    }
+
+    // the meter
+    shownLevel = a.levelOf ((int) numberIn (track, ids::id));
+    const auto bar = meterArea.toFloat();
+    const auto level = meterPosition (shownLevel);
+    g.setColour (ui::well);
+    g.fillRect (bar);
+
+    const auto zone = [&] (float from, float to, Colour c)
+    {
+        to = jmin (to, level);
+
+        if (to > from)
+        {
+            g.setColour (c);
+            g.fillRect (bar.withTop (bar.getBottom() - bar.getHeight() * to).withBottom (bar.getBottom() - bar.getHeight() * from));
+        }
+    };
+
+    zone (0.0f, 0.85f, ui::green);
+    zone (0.85f, 0.97f, Colour (0xffe8c33d));
+    zone (0.97f, 1.0f, ui::red);
+}
+
+void TrackHeader::tick()
+{
+    const auto level = a.levelOf ((int) numberIn (track, ids::id));
+
+    if (std::abs (meterPosition (level) - meterPosition (shownLevel)) > 0.004f)
+        repaint (meterArea);
+}
+
+void TrackHeader::mouseMove (const MouseEvent& e)
+{
+    setMouseCursor (e.eventComponent == this && e.y >= getHeight() - 5 ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
+}
+
+void TrackHeader::mouseDown (const MouseEvent& e)
+{
+    if (e.mods.isPopupMenu())
+    {
+        showMenu();
+        return;
+    }
+
+    if (e.eventComponent == this && e.y >= getHeight() - 5)
+    {
+        // the bottom edge: drag it to make the track taller or shorter
+        resizing = true;
+        heightAtDown = getHeight();
+        a.project.beginEdit ("Resize track");
+    }
+}
+
+void TrackHeader::mouseDrag (const MouseEvent& e)
+{
+    if (resizing)
+        a.project.set (track, ids::height, jlimit (30.0, 400.0, (double) (heightAtDown + e.getDistanceFromDragStartY()) / a.heightScale));
+}
+
+void TrackHeader::mouseUp (const MouseEvent&)
+{
+    resizing = false;
+}
+
+void TrackHeader::mouseDoubleClick (const MouseEvent& e)
+{
+    if (e.eventComponent == this && e.y >= getHeight() - 5)
+    {
+        a.project.beginEdit ("Resize track");
+        a.project.set (track, ids::height, 80);
+    }
+}
+
+void TrackHeader::showMenu()
+{
+    enum { renameIt = 1, moveUp, moveDown, remove, firstColour = 10 };
+    const auto index = a.project.tree.indexOf (track);
+    PopupMenu colours;
+
+    for (int i = 0; i < numElementsInArray (colourNames); ++i)
+        colours.addItem (firstColour + i, colourNames[i], true, look::colourOf (track) == Colour::fromString (colourValues[i]));
+
+    PopupMenu menu;
+    menu.addSectionHeader (textIn (track, ids::name));
+    menu.addItem (renameIt, "Rename...");
+    menu.addSubMenu ("Colour", colours);
+    menu.addSeparator();
+    menu.addItem (moveUp, "Move up", index > 0);
+    menu.addItem (moveDown, "Move down", index >= 0 && index < a.project.numTracks() - 1);
+    menu.addSeparator();
+    menu.addItem (remove, "Delete track");
+
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this), [this, index] (int result)
+    {
+        if (result == renameIt)
+        {
+            name.showEditor();
+        }
+        else if (result == moveUp || result == moveDown)
+        {
+            a.project.beginEdit ("Move track");
+            a.project.moveTrack (track, index + (result == moveUp ? -1 : 1));
+        }
+        else if (result == remove)
+        {
+            a.project.beginEdit ("Delete track");
+            a.project.removeTrack (track);   // (this header goes with it)
+        }
+        else if (result >= firstColour)
+        {
+            // every track of the same player changes colour together
+            const auto uid = textIn (track, ids::member);
+            a.project.beginEdit ("Track colour");
+
+            for (const auto& other : a.project.tree)
+                if (other.hasType (ids::TRACK) && (other == track || (uid.isNotEmpty() && textIn (other, ids::member) == uid)))
+                    a.project.set (other, ids::colour, String (colourValues[result - firstColour]));
+        }
+    });
+}
+
+//==============================================================================
+HeaderList::HeaderList (Arrange& arrange)  : a (arrange)
+{
+    setOpaque (true);
+}
+
+void HeaderList::paint (Graphics& g)
+{
+    g.fillAll (ui::panel);
+}
+
+void HeaderList::rebuild()
+{
+    const auto& rows = a.rows();
+    auto same = headers.size() == (int) rows.size();
+
+    for (int i = 0; same && i < headers.size(); ++i)
+        same = headers[i]->track == rows[(size_t) i].node;
+
+    if (! same)
+    {
+        headers.clear();
+
+        for (const auto& row : rows)
+            addAndMakeVisible (headers.add (new TrackHeader (a, row.node)));
+    }
+
+    refresh();
+    layOut();
+}
+
+void HeaderList::refresh()
+{
+    for (auto* header : headers)
+        header->refresh();
+}
+
+void HeaderList::layOut()
+{
+    const auto& rows = a.rows();
+
+    for (int i = 0; i < headers.size() && i < (int) rows.size(); ++i)
+        headers[i]->setBounds (0, rows[(size_t) i].y - a.scrollY, getWidth(), rows[(size_t) i].height);
+}
+
+void HeaderList::tick()
+{
+    for (auto* header : headers)
+        if (header->getBottom() > 0 && header->getY() < getHeight())
+            header->tick();
+}
+
+void HeaderList::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& wheel)
+{
+    if (onWheel != nullptr)
+        onWheel (e, wheel);
+}
+}

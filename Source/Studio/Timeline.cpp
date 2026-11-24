@@ -240,8 +240,8 @@ int CaptureSink::pull (AudioBuffer<float>& dest)
 
 void MidiSink::push (int64 at, const MidiMessage& m) noexcept
 {
-    if ((gate != nullptr && ! *gate) || m.getRawDataSize() > 3 || m.getRawDataSize() < 1)
-        return;
+    if ((gate != nullptr && ! *gate) || m.getRawDataSize() > 3 || m.getRawDataSize() < 2 || m.getRawData()[0] >= 0xf0)
+        return;   // (only channel messages: notes, controllers, pressure, bend, program)
 
     int start1, size1, start2, size2;
     fifo.prepareToWrite (1, start1, size1, start2, size2);
@@ -538,6 +538,15 @@ void Timeline::makeBlocks (int numSamples, Render& render)
     const auto* snapshot = liveSnapshot.load (std::memory_order_acquire);
     const auto latency = graph != nullptr ? graph->getLatencySamples() : 0;
     transport.clickDelay.store (latency);
+
+    const auto loopShown = snapshot != nullptr && snapshot->loopOn && ! offline;
+    transport.looping.store (loopShown);
+
+    if (loopShown)
+    {
+        transport.loopStart.store (snapshot->loopStart);
+        transport.loopEnd.store (snapshot->loopEnd);
+    }
 
     if (! offline)
         takeCommands();
@@ -1096,7 +1105,7 @@ MemberFeed::MemberFeed (Timeline& t, int id)
 void MemberFeed::prepareToPlay (double, int blockSize)
 {
     scratch.setSize (5, jmax (8192, blockSize));
-    outgoing.ensureSize (4096);
+    outgoing.ensureSize (16384);
 }
 
 void MemberFeed::setTestNotes (Timeline& t, std::shared_ptr<const TestNotes> notes)
@@ -1114,17 +1123,48 @@ void MemberFeed::log (int64 at, const uint8* bytes, bool fromTrack) noexcept
     }
 }
 
-void MemberFeed::endNotes (MidiBuffer& out)
+void MemberFeed::noteSent (const uint8* bytes) noexcept
 {
-    // Every note the track started is ended by name (not every instrument obeys "all notes off"), then the
-    // sustain pedal is let go and "all notes off" sent for good measure.
-    for (int note = 0; note < 128; ++note)
-        if (sounding[(size_t) note])
-            out.addEvent (MidiMessage::noteOff (1, note), 0);
+    const auto status = bytes[0] & 0xf0;
+    const auto channel = (size_t) (bytes[0] & 0x0f);
+    used = (uint16) (used | (1u << channel));
 
-    sounding.reset();
-    out.addEvent (MidiMessage::controllerEvent (1, 64, 0), 0);
-    out.addEvent (MidiMessage::allNotesOff (1), 0);
+    if (status == 0x90 && bytes[2] > 0)         sounding[channel].set (bytes[1] & 0x7f);
+    else if (status == 0x80 || status == 0x90)  sounding[channel].reset (bytes[1] & 0x7f);
+    else if (status == 0xa0)                    pressed[channel].set (bytes[1] & 0x7f, bytes[2] > 0);
+    else if (status == 0xd0)                    pressured = (uint16) (bytes[1] > 0 ? pressured | (1u << channel) : pressured & ~(1u << channel));
+    else if (status == 0xe0)                    bent = (uint16) ((bytes[1] != 0 || bytes[2] != 0x40) ? bent | (1u << channel) : bent & ~(1u << channel));
+}
+
+void MemberFeed::endNotes (MidiBuffer& out, bool everyChannel)
+{
+    // Everything the track left the plugin holding is put back, by name (not every instrument obeys "all notes
+    // off"): notes ended, pressure lifted, the pitch wheel centred. Then the sustain pedal is let go and "all
+    // notes off" sent for good measure, on every channel the track played on (or all sixteen, when the track
+    // is taking over from whoever was playing live).
+    for (int ch = 0; ch < 16; ++ch)
+    {
+        const auto bit = (uint16) (1u << ch);
+
+        if (! everyChannel && (used & bit) == 0)
+            continue;
+
+        for (int note = 0; note < 128; ++note)
+        {
+            if (pressed[(size_t) ch][(size_t) note])    out.addEvent (MidiMessage::aftertouchChange (ch + 1, note, 0), 0);
+            if (sounding[(size_t) ch][(size_t) note])   out.addEvent (MidiMessage::noteOff (ch + 1, note), 0);
+        }
+
+        if ((pressured & bit) != 0)   out.addEvent (MidiMessage::channelPressureChange (ch + 1, 0), 0);
+        if ((bent & bit) != 0)        out.addEvent (MidiMessage::pitchWheel (ch + 1, 0x2000), 0);
+
+        out.addEvent (MidiMessage::controllerEvent (ch + 1, 64, 0), 0);
+        out.addEvent (MidiMessage::allNotesOff (ch + 1), 0);
+        sounding[(size_t) ch].reset();
+        pressed[(size_t) ch].reset();
+    }
+
+    used = bent = pressured = 0;
 }
 
 void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
@@ -1137,6 +1177,17 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         return;
 
     auto* in = buffer.getWritePointer (0);
+
+    // Idle (the timeline stopped, nothing being recorded, no test aid in use): the input and the MIDI go
+    // straight through, exactly as they did before there was a Studio.
+    if (! b.rolling && ! b.capturing && drive == 0.0f && ! midiDriven
+        && test.mode.load (std::memory_order_relaxed) == TestSignal::off
+        && drySink.load (std::memory_order_relaxed) == nullptr && midiSink.load (std::memory_order_relaxed) == nullptr)
+    {
+        buffer.copyFrom (1, 0, in, n);
+        lastSnapshot = b.snapshot;
+        return;
+    }
 
     // Test aid: a made-up signal in place of the real input.
     if (const auto testMode = test.mode.load (std::memory_order_relaxed); testMode != TestSignal::off)
@@ -1257,7 +1308,7 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
                                              [] (const MidiEvent& e, int64 t) { return e.t < t; });
 
         for (auto e = first; e != notes->events.end() && e->t < b.pos + n; ++e)
-            midi.addEvent (e->bytes, 3, (int) (e->t - b.pos));
+            midi.addEvent (e->bytes, midiSize (e->bytes[0]), (int) (e->t - b.pos));
     }
 
     if (auto* sink = midiSink.load (std::memory_order_acquire))
@@ -1273,8 +1324,10 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         // The track plays the plugin; what arrives live is set aside.
         outgoing.clear();
 
-        if (! midiDriven || b.flush || changed)
-            endNotes (outgoing);
+        if (! midiDriven)
+            endNotes (outgoing, true);
+        else if (b.flush || changed)
+            endNotes (outgoing, false);
 
         const auto& events = midiTrack->events;
         const auto first = std::lower_bound (events.begin(), events.end(), b.pos, [] (const MidiEvent& e, int64 t) { return e.t < t; });
@@ -1282,18 +1335,11 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 
         for (auto e = first; e != events.end() && e->t < b.pos + n; ++e)
         {
-            outgoing.addEvent (e->bytes, 3, (int) (e->t - b.pos));
-            const auto status = e->bytes[0] & 0xf0;
+            outgoing.addEvent (e->bytes, midiSize (e->bytes[0]), (int) (e->t - b.pos));
+            noteSent (e->bytes);
 
-            if (status == 0x90 && e->bytes[2] > 0)
-            {
-                sounding.set (e->bytes[1]);
+            if ((e->bytes[0] & 0xf0) == 0x90)
                 loudest = jmax (loudest, (float) e->bytes[2] / 127.0f);
-            }
-            else if (status == 0x80 || status == 0x90)
-            {
-                sounding.reset (e->bytes[1]);
-            }
         }
 
         if (loudest > midiTrack->state->peak.load (std::memory_order_relaxed))
@@ -1307,7 +1353,7 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     {
         // The track has let go (stopped, muted, armed...): end its notes, then the live MIDI carries on.
         outgoing.clear();
-        endNotes (outgoing);
+        endNotes (outgoing, false);
         outgoing.addEvents (midi, 0, n, 0);
         midi.clear();
         midi.addEvents (outgoing, 0, n, 0);

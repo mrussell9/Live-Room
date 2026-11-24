@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "Art.h"
+#include "Studio/StudioView.h"
 
 namespace
 {
@@ -2052,17 +2053,22 @@ MainComponent::MainComponent()
     addAndMakeVisible (setlist);
     addChildComponent (mixer);
 
-    for (auto* tab : { &stageTab, &mixerTab })
+    studioView = std::make_unique<studio::StudioView> (engine);
+    addChildComponent (*studioView);
+
+    for (auto* tab : { &stageTab, &mixerTab, &studioTab })
         addAndMakeVisible (tab);
 
     stageTab.onClick = [this] { showMixer (false); };
     mixerTab.onClick = [this] { showMixer (true); };
+    studioTab.onClick = [this] { showStudio(); };
     showMixer (false);
 
     // The top bar reads left to right as: where you are (the two tabs), the one main action (amber),
     // then the quieter set-up buttons, the audio device's read-out, and the master volume.
     ui::setStyle (stageTab, "tab");
     ui::setStyle (mixerTab, "tab");
+    ui::setStyle (studioTab, "tab");
     ui::setStyle (addButton, "primary");
     ui::setStyle (settingsButton, "gear");   // drawn as a gear, in the far corner
     ui::setStyle (transportButton, "transport");
@@ -2103,6 +2109,7 @@ MainComponent::MainComponent()
 
 MainComponent::~MainComponent()
 {
+    studioView.reset();   // (it listens to the engine, so it goes first)
     engine.removeChangeListener (this);
 }
 
@@ -2119,8 +2126,8 @@ void MainComponent::paint (Graphics& g)
     g.setColour (Colours::black.withAlpha (0.6f));
     g.fillRect (0, topBarHeight - 1, getWidth(), 1);
 
-    // the two tabs share one sunk slot, like a switch
-    const auto slot = stageTab.getBounds().getUnion (mixerTab.getBounds()).toFloat();
+    // the tabs share one sunk slot, like a switch
+    const auto slot = stageTab.getBounds().getUnion (studioTab.getBounds()).toFloat();
     g.setColour (ui::well);
     g.fillRoundedRectangle (slot, ui::corner + 1.0f);
     g.setColour (Colours::white.withAlpha (0.05f));
@@ -2155,6 +2162,9 @@ void MainComponent::paint (Graphics& g)
     g.setColour (ui::line);
     g.fillRect (masterControls.getX() - 13, 14, 1, topBarHeight - 28);
 
+    if (studioShown)   // the Studio has a transport bar of its own in place of this strip
+        return;
+
     // the strip the Transport button sits on, matching the setlist bar beside it
     g.setColour (ui::panel);
     g.fillRect (0, topBarHeight, setlist.getX(), SetlistBar::height);
@@ -2169,6 +2179,7 @@ void MainComponent::resized()
     top.removeFromLeft (114);                                  // the app's name
     stageTab.setBounds (top.removeFromLeft (66).expanded (0, 2));
     mixerTab.setBounds (top.removeFromLeft (66).expanded (0, 2));
+    studioTab.setBounds (top.removeFromLeft (66).expanded (0, 2));
     top.removeFromLeft (20);
     addButton.setBounds (top.removeFromLeft (106));
     top.removeFromLeft (ui::gap);
@@ -2178,6 +2189,8 @@ void MainComponent::resized()
     masterControls.setBounds (top.removeFromRight (300).expanded (0, 4));
     top.removeFromRight (26);                                  // a hairline divides the read-out from the master volume
     statusArea = top.expanded (0, 4);
+
+    studioView->setBounds (area);   // the Studio takes everything under the top bar
 
     auto bar = area.removeFromTop (SetlistBar::height);
     transportButton.setBounds (bar.removeFromLeft (214).withTrimmedLeft (16).withTrimmedRight (8).withSizeKeepingCentre (190, ui::controlHeight));
@@ -2210,6 +2223,9 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster*)
 
 bool MainComponent::keyPressed (const KeyPress& key)
 {
+    if (studioShown)   // the Studio has its own keys (space plays its timeline from where the playhead is)
+        return studioView->keyPressed (key);
+
     if (key == KeyPress::spaceKey)   { engine.setPlaying (! engine.transport.playing.load()); return true; }
 
     // Step through the setlist from the keyboard.
@@ -2247,15 +2263,39 @@ void MainComponent::timerCallback()
 void MainComponent::showMixer (bool show, int mixOwnerId)
 {
     mixerShown = show;
+    studioShown = false;
+    studioView->setVisible (false);
     mixer.setVisible (show);
     room.setVisible (! show);
     strip.setVisible (! show);
+    setlist.setVisible (true);
+    transportButton.setVisible (true);
 
     for (auto* tab : { &stageTab, &mixerTab })
         tab->setToggleState ((tab == &mixerTab) == show, dontSendNotification);   // drawn as the raised half of the switch
 
+    studioTab.setToggleState (false, dontSendNotification);
+
     if (show)
         mixer.selectMix (mixOwnerId);
+
+    repaint();
+}
+
+void MainComponent::showStudio()
+{
+    mixerShown = false;
+    studioShown = true;
+
+    for (auto* c : std::initializer_list<Component*> { &mixer, &room, &strip, &setlist, &transportButton })
+        c->setVisible (false);
+
+    for (auto* tab : { &stageTab, &mixerTab, &studioTab })
+        tab->setToggleState (tab == &studioTab, dontSendNotification);
+
+    studioView->setVisible (true);
+    studioView->toFront (true);
+    repaint();
 }
 
 void MainComponent::showTransport()

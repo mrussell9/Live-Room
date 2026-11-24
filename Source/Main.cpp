@@ -742,6 +742,11 @@ public:
             if (auto* main = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
                 main->showMixer (true, args[mix + 1].getIntValue());
 
+        // `--studio` opens the Studio tab.
+        if (args.contains ("--studio"))
+            if (auto* main = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
+                main->showStudio();
+
         // `--size <width> <height>` sets the size of the window's contents, for checking the layout at other sizes.
         if (const auto size = args.indexOf ("--size"); size >= 0 && size + 2 < args.size())
             mainWindow->setContentComponentSize (args[size + 1].getIntValue(), args[size + 2].getIntValue());

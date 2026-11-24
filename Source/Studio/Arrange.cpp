@@ -1,0 +1,827 @@
+#include "Arrange.h"
+
+namespace studio
+{
+namespace
+{
+constexpr int smallestRow = 30;
+
+String countOf (int n, const char* one)
+{
+    return n == 1 ? String (one) : String (n) + " " + one + "s";
+}
+}
+
+Arrange::Arrange (Engine& e)  : engine (e), daw (e.studio()), project (e.studio().project()), peaks (e.studio().formats())
+{
+    project.tree.addListener (this);
+    peaks.onProgress = [this] { changed (content); };
+}
+
+Arrange::~Arrange()
+{
+    project.tree.removeListener (this);
+    cancelPendingUpdate();
+}
+
+void Arrange::changed (int what)
+{
+    if (onChange != nullptr)
+        onChange (what);
+}
+
+//==============================================================================
+// THE PROJECT CHANGING
+void Arrange::valueTreePropertyChanged (ValueTree& tree, const Identifier&)   { treeChanged (tree.hasType (ids::TRACK) || tree.hasType (ids::PROJECT)); }
+void Arrange::valueTreeChildAdded (ValueTree& parent, ValueTree&)             { treeChanged (parent.hasType (ids::PROJECT)); }
+void Arrange::valueTreeChildRemoved (ValueTree& parent, ValueTree&, int)      { treeChanged (parent.hasType (ids::PROJECT)); }
+
+void Arrange::valueTreeRedirected (ValueTree&)
+{
+    // another project
+    peaks.clear();
+    selected.clear();
+    treeChanged (true);
+}
+
+void Arrange::treeChanged (bool trackListChanged)
+{
+    stale = true;
+    tracksStale = tracksStale || trackListChanged;
+    triggerAsyncUpdate();   // an edit changes many things at once: tell the screen once
+}
+
+void Arrange::handleAsyncUpdate()
+{
+    const auto what = content | status | (tracksStale ? tracks : 0);
+    tracksStale = false;
+    changed (what);
+}
+
+void Arrange::invalidate()
+{
+    stale = true;
+}
+
+//==============================================================================
+// WHERE THE VIEW IS
+int64 Arrange::timelineLength() const
+{
+    const auto furthest = jmax (project.length(), numberIn (project.tree, ids::loopEnd), daw.position());
+    const auto screen = (int64) ((double) viewWidth * samplesPerPixel());
+    return jmax (furthest + screen / 2, screen);   // always half a screen of room after the last thing
+}
+
+void Arrange::setZoom (double newPixelsPerSecond, double anchorX)
+{
+    const auto anchor = scrollX + anchorX * samplesPerPixel();
+    pixelsPerSecond = jlimit (minZoom, maxZoom, newPixelsPerSecond);
+    scrollX = jmax (leftEdge(), anchor - anchorX * samplesPerPixel());
+    changed (view);
+}
+
+void Arrange::setScroll (double newScrollX, int newScrollY)
+{
+    newScrollX = jlimit (leftEdge(), jmax (leftEdge(), (double) timelineLength() - (double) viewWidth * samplesPerPixel() * 0.5), newScrollX);
+    newScrollY = jlimit (0, jmax (0, contentHeight() - viewHeight + 40), newScrollY);
+
+    if (! approximatelyEqual (newScrollX, scrollX) || newScrollY != scrollY)
+    {
+        scrollX = newScrollX;
+        scrollY = newScrollY;
+        changed (view);
+    }
+}
+
+void Arrange::setHeightScale (double scale)
+{
+    scale = jlimit (0.4, 3.0, scale);
+
+    if (! approximatelyEqual (scale, heightScale))
+    {
+        heightScale = scale;
+        stale = true;
+        changed (view | tracks);
+        setScroll (scrollX, scrollY);
+    }
+}
+
+void Arrange::zoomToRange (int64 from, int64 to)
+{
+    if (to <= from || viewWidth <= 0)
+        return;
+
+    // a little air either side
+    pixelsPerSecond = jlimit (minZoom, maxZoom, (double) viewWidth * 0.94 / ((double) (to - from) / rate()));
+    scrollX = jmax (leftEdge(), (double) from - (double) viewWidth * 0.03 * samplesPerPixel());
+    changed (view);
+}
+
+void Arrange::zoomToFit()
+{
+    const auto eightBars = (int64) (project.samplesPerBeat() * project.beatsPerBar() * 8.0);
+    zoomToRange (0, jmax (project.length(), eightBars));
+}
+
+void Arrange::zoomToSelection()
+{
+    const auto range = selectedRange();
+
+    if (range.second > range.first)
+        zoomToRange (range.first, range.second);
+    else
+        zoomToFit();
+}
+
+void Arrange::reveal (int64 sample)
+{
+    const auto x = xOf (sample);
+
+    if (x < 0.0 || x > (double) viewWidth)
+        setScroll ((double) sample - (double) viewWidth * 0.25 * samplesPerPixel(), scrollY);
+}
+
+std::pair<int64, int64> Arrange::loopShown() const
+{
+    return loopPreview ? *loopPreview : std::make_pair (numberIn (project.tree, ids::loopStart), numberIn (project.tree, ids::loopEnd));
+}
+
+std::pair<int64, int64> Arrange::punchShown() const
+{
+    return punchPreview ? *punchPreview : std::make_pair (daw.punchStart(), daw.punchEnd());
+}
+
+//==============================================================================
+// THE GRID
+int64 Arrange::snapped (int64 position, bool bypass) const
+{
+    if (! snapOn || bypass)
+        return jmax ((int64) 0, position);
+
+    const auto fraction = grid == Grid::bar ? (double) project.beatsPerBar() : grid == Grid::beat ? 1.0 : grid == Grid::half ? 0.5 : 0.25;
+    return project.snapToBeat (position, fraction);
+}
+
+String Arrange::gridName (Grid g)
+{
+    return g == Grid::bar ? "Bar" : g == Grid::beat ? "Beat" : g == Grid::half ? "1/2 beat" : "1/4 beat";
+}
+
+Arrange::GridLines Arrange::gridLines() const
+{
+    GridLines lines;
+    lines.samplesPerBeat = project.samplesPerBeat();
+    lines.beatsPerBar = project.beatsPerBar();
+    const auto pixelsPerBeat = lines.samplesPerBeat / samplesPerPixel();
+    const auto pixelsPerBar = pixelsPerBeat * lines.beatsPerBar;
+
+    while (pixelsPerBar * lines.barStep < 46.0 && lines.barStep < (1 << 20))
+        lines.barStep *= 2;
+
+    lines.beats = pixelsPerBeat >= 13.0;
+    return lines;
+}
+
+//==============================================================================
+// THE PROJECT, LAID OUT
+const std::vector<TrackRow>& Arrange::rows()
+{
+    if (stale)
+        layOut();
+
+    return laidOut;
+}
+
+int Arrange::contentHeight()
+{
+    const auto& all = rows();
+    return all.empty() ? 0 : all.back().y + all.back().height;
+}
+
+int Arrange::rowAt (int y)
+{
+    const auto& all = rows();
+
+    for (size_t i = 0; i < all.size(); ++i)
+        if (y + scrollY >= all[i].y && y + scrollY < all[i].y + all[i].height)
+            return (int) i;
+
+    return -1;
+}
+
+const ClipBox* Arrange::find (int clipId, int* rowIndex)
+{
+    const auto& all = rows();
+
+    for (size_t r = 0; r < all.size(); ++r)
+        for (const auto& clip : all[r].clips)
+            if (clip.id == clipId)
+            {
+                if (rowIndex != nullptr)
+                    *rowIndex = (int) r;
+
+                return &clip;
+            }
+
+    return nullptr;
+}
+
+void Arrange::layOut()
+{
+    stale = false;
+    laidOut.clear();
+    auto anySolo = false;
+
+    for (const auto& track : project.tree)
+        anySolo = anySolo || (track.hasType (ids::TRACK) && flagIn (track, ids::solo));
+
+    const auto hasFolder = project.folder() != File();
+    std::set<int> stillThere;
+    auto y = 0;
+
+    for (const auto& track : project.tree)
+    {
+        if (! track.hasType (ids::TRACK))
+            continue;
+
+        TrackRow row;
+        row.node = track;
+        row.id = (int) numberIn (track, ids::id);
+        row.midi = textIn (track, ids::kind) == "midi";
+        row.dry = ! row.midi && textIn (track, ids::source) == "dry";
+        row.armed = flagIn (track, ids::armed);
+        row.audible = ! flagIn (track, ids::mute) && (! anySolo || flagIn (track, ids::solo));
+        row.colour = look::colourOf (track);
+        row.y = y;
+        row.height = jmax (smallestRow, roundToInt ((double) jmax ((int64) 8, numberIn (track, ids::height)) * heightScale));
+        row.laneHeight = row.height;
+        y += row.height;
+
+        std::vector<ClipBox> all;
+
+        for (const auto& node : track)
+        {
+            if (! node.hasType (ids::CLIP))
+                continue;
+
+            ClipBox clip;
+            clip.node = node;
+            clip.id = (int) numberIn (node, ids::id);
+            clip.start = numberIn (node, ids::start);
+            clip.length = jmax ((int64) 1, numberIn (node, ids::length));
+            clip.offset = numberIn (node, ids::offset);
+            clip.fadeIn = numberIn (node, ids::fadeIn);
+            clip.fadeOut = numberIn (node, ids::fadeOut);
+            clip.gainDb = (double) node.getProperty (ids::gainDb);
+            clip.mute = flagIn (node, ids::mute);
+            clip.takeGroup = (int) numberIn (node, ids::take);
+            clip.name = textIn (node, ids::name);
+            clip.file = textIn (node, ids::file);
+
+            if (row.midi)
+            {
+                clip.lowestNote = 127;
+                clip.highestNote = 0;
+
+                for (const auto& child : node)
+                    if (child.hasType (ids::NOTE))
+                    {
+                        NoteBox note;
+                        note.t = numberIn (child, ids::t);
+                        note.length = numberIn (child, ids::length);
+                        note.note = (int) numberIn (child, ids::note);
+                        note.velocity = (int) numberIn (child, ids::velocity);
+                        clip.lowestNote = jmin (clip.lowestNote, note.note);
+                        clip.highestNote = jmax (clip.highestNote, note.note);
+                        clip.notes.push_back (note);
+                    }
+
+                std::sort (clip.notes.begin(), clip.notes.end(), [] (const NoteBox& l, const NoteBox& r) { return l.t < r.t; });
+
+                if (clip.notes.empty())
+                {
+                    clip.lowestNote = 48;
+                    clip.highestNote = 72;
+                }
+
+                if (clip.name.isEmpty())
+                    clip.name = "MIDI";
+            }
+            else
+            {
+                if (hasFolder && clip.file.isNotEmpty())
+                    clip.peaks = peaks.get (project.mediaFile (clip.file));
+
+                if (clip.name.isEmpty())
+                    clip.name = File::createLegalFileName (clip.file).upToLastOccurrenceOf (".", false, false);
+            }
+
+            all.push_back (std::move (clip));
+        }
+
+        // A take that is muted while another of its group sounds over it lies beneath that one, out of sight.
+        for (auto& clip : all)
+        {
+            auto hidden = false;
+
+            if (clip.mute && clip.takeGroup > 0)
+                for (const auto& other : all)
+                    if (other.id != clip.id && other.takeGroup == clip.takeGroup && ! other.mute
+                        && other.start < clip.end() && other.end() > clip.start)
+                    {
+                        hidden = true;
+                        break;
+                    }
+
+            (hidden ? row.beneath : row.clips).push_back (clip);
+        }
+
+        for (auto& clip : row.clips)
+        {
+            clip.takes.add (clip.id);
+
+            if (clip.takeGroup > 0)
+                for (const auto& other : row.beneath)
+                    if (other.takeGroup == clip.takeGroup && other.start < clip.end() && other.end() > clip.start)
+                        clip.takes.add (other.id);
+
+            clip.takes.sort();   // ids are given out in order, so this is oldest first
+
+            // how many takes lie on top of one another here: counted where each one begins
+            for (const auto& first : row.beneath)
+                if (clip.takes.contains (first.id))
+                {
+                    auto depth = first.start >= clip.start ? 2 : 1;   // (itself, and the clip if it is over this point)
+
+                    for (const auto& other : row.beneath)
+                        if (other.id != first.id && clip.takes.contains (other.id) && other.start <= first.start && other.end() > first.start)
+                            ++depth;
+
+                    clip.takeDepth = jmax (clip.takeDepth, depth);
+                }
+            stillThere.insert (clip.id);
+        }
+
+        std::sort (row.clips.begin(), row.clips.end(), [] (const ClipBox& l, const ClipBox& r) { return l.start < r.start; });
+        laidOut.push_back (std::move (row));
+    }
+
+    // forget selected clips that are gone (deleted, undone, or now lying beneath another take)
+    for (auto it = selected.begin(); it != selected.end();)
+        it = stillThere.count (*it) != 0 ? std::next (it) : selected.erase (it);
+}
+
+//==============================================================================
+// SELECTION
+void Arrange::select (std::set<int> clipIds)
+{
+    if (clipIds != selected)
+    {
+        selected = std::move (clipIds);
+        changed (selection);
+    }
+}
+
+void Arrange::selectAll()
+{
+    std::set<int> all;
+
+    for (const auto& row : rows())
+        for (const auto& clip : row.clips)
+            all.insert (clip.id);
+
+    select (std::move (all));
+}
+
+std::pair<int64, int64> Arrange::selectedRange()
+{
+    int64 from = std::numeric_limits<int64>::max(), to = 0;
+
+    for (const auto& row : rows())
+        for (const auto& clip : row.clips)
+            if (selected.count (clip.id) != 0)
+            {
+                from = jmin (from, clip.start);
+                to = jmax (to, clip.end());
+            }
+
+    return to > from ? std::make_pair (from, to) : std::make_pair ((int64) 0, (int64) 0);
+}
+
+Array<ValueTree> Arrange::selectedNodes (bool withTakesBeneath)
+{
+    Array<ValueTree> nodes;
+
+    for (const auto& row : rows())
+        for (const auto& clip : row.clips)
+            if (selected.count (clip.id) != 0)
+            {
+                nodes.add (clip.node);
+
+                if (withTakesBeneath)
+                    for (const auto& other : row.beneath)
+                        if (clip.takes.contains (other.id))
+                            nodes.add (other.node);
+            }
+
+    return nodes;
+}
+
+void Arrange::say (const String& text)
+{
+    statusText = text;
+    changed (status);
+}
+
+//==============================================================================
+// EDITS
+void Arrange::deleteSelected()
+{
+    const auto count = (int) selected.size();
+    const auto nodes = selectedNodes (true);   // a clip goes with the takes beneath it
+
+    if (nodes.isEmpty())
+        return;
+
+    project.beginEdit ("Delete " + countOf (count, "clip"));
+
+    for (const auto& node : nodes)
+        project.removeClip (node);
+
+    selected.clear();
+    say ("Deleted " + countOf (count, "clip"));
+}
+
+void Arrange::duplicateSelected()
+{
+    const auto range = selectedRange();
+    const auto nodes = selectedNodes (false);
+
+    if (nodes.isEmpty())
+        return;
+
+    // The copies follow straight on: at the next grid line after the selection ends.
+    auto span = range.second - range.first;
+    const auto next = snapped (range.second, false);
+
+    if (next >= range.second && next - range.second < (int64) (project.samplesPerBeat() * project.beatsPerBar()))
+        span = next - range.first;
+
+    project.beginEdit ("Duplicate " + countOf (nodes.size(), "clip"));
+    std::set<int> copies;
+
+    for (const auto& node : nodes)
+        copies.insert ((int) numberIn (project.duplicateClip (node, numberIn (node, ids::start) + span), ids::id));
+
+    stale = true;
+    selected = copies;
+    say ("Duplicated " + countOf (nodes.size(), "clip"));
+    changed (selection);
+}
+
+void Arrange::splitSelectedAt (int64 position)
+{
+    struct Cut { ValueTree node; bool seen; };
+    Array<Cut> cuts;
+
+    for (const auto& row : rows())
+        for (const auto& clip : row.clips)
+            if (selected.count (clip.id) != 0 && position > clip.start && position < clip.end())
+            {
+                cuts.add ({ clip.node, true });
+
+                for (const auto& other : row.beneath)   // the takes beneath are cut too, so each side can have its own take
+                    if (clip.takes.contains (other.id) && position > other.start && position < other.end())
+                        cuts.add ({ other.node, false });
+            }
+
+    if (cuts.isEmpty())
+    {
+        say (selected.empty() ? "Select a clip to split it" : "The selected clips are not under that point");
+        return;
+    }
+
+    project.beginEdit ("Split");
+    auto count = 0;
+
+    for (const auto& cut : cuts)
+    {
+        const auto right = project.splitClip (cut.node, position);
+
+        if (cut.seen && right.isValid())
+        {
+            selected.insert ((int) numberIn (right, ids::id));
+            ++count;
+        }
+    }
+
+    stale = true;
+    say ("Split " + countOf (count, "clip") + " at " + project.barsBeats (position));
+    changed (selection);
+}
+
+void Arrange::splitClipAt (int clipId, int64 position)
+{
+    if (selected.count (clipId) == 0)
+        selected = { clipId };
+
+    splitSelectedAt (position);
+}
+
+void Arrange::toggleMuteSelected()
+{
+    const auto nodes = selectedNodes (false);
+
+    if (nodes.isEmpty())
+        return;
+
+    auto anyHeard = false;
+
+    for (const auto& node : nodes)
+        anyHeard = anyHeard || ! flagIn (node, ids::mute);
+
+    project.beginEdit (String (anyHeard ? "Mute " : "Unmute ") + countOf (nodes.size(), "clip"));
+
+    for (const auto& node : nodes)
+        project.set (node, ids::mute, anyHeard);
+
+    say (String (anyHeard ? "Muted " : "Unmuted ") + countOf (nodes.size(), "clip"));
+}
+
+void Arrange::rename (int clipId, const String& newName)
+{
+    if (const auto* clip = find (clipId); clip != nullptr && newName.trim().isNotEmpty() && newName.trim() != clip->name)
+    {
+        project.beginEdit ("Rename clip");
+        project.set (clip->node, ids::name, newName.trim());
+    }
+}
+
+bool Arrange::canMoveRows (int rowDelta)
+{
+    if (rowDelta == 0)
+        return true;
+
+    const auto& all = rows();
+
+    for (size_t r = 0; r < all.size(); ++r)
+        for (const auto& clip : all[r].clips)
+            if (selected.count (clip.id) != 0)
+            {
+                const auto target = (int) r + rowDelta;
+
+                if (! isPositiveAndBelow (target, (int) all.size()) || all[(size_t) target].midi != all[r].midi)
+                    return false;
+            }
+
+    return true;
+}
+
+void Arrange::moveSelected (int64 delta, int rowDelta, bool copy)
+{
+    if (! canMoveRows (rowDelta))
+        rowDelta = 0;
+
+    struct Move { ValueTree node, toTrack; int64 start; bool seen; };
+    Array<Move> moves;
+    const auto& all = rows();
+    int64 earliest = std::numeric_limits<int64>::max();
+
+    for (size_t r = 0; r < all.size(); ++r)
+        for (const auto& clip : all[r].clips)
+            if (selected.count (clip.id) != 0)
+            {
+                const auto target = all[(size_t) ((int) r + rowDelta)].node;
+                moves.add ({ clip.node, target, clip.start, true });
+                earliest = jmin (earliest, clip.start);
+
+                if (! copy)
+                    for (const auto& other : all[r].beneath)   // its other takes stay beneath it
+                        if (clip.takes.contains (other.id))
+                            moves.add ({ other.node, target, other.start, false });
+            }
+
+    if (moves.isEmpty())
+        return;
+
+    delta = jmax (delta, -earliest);   // nothing before the start of the timeline
+
+    if (delta == 0 && rowDelta == 0 && ! copy)
+        return;
+
+    const auto count = (int) selected.size();
+    project.beginEdit (String (copy ? "Copy " : "Move ") + countOf (count, "clip"));
+    std::set<int> copies;
+
+    for (const auto& move : moves)
+    {
+        if (copy)
+        {
+            const auto made = project.duplicateClip (move.node, move.start + delta);
+            project.moveClip (made, move.start + delta, move.toTrack);
+            copies.insert ((int) numberIn (made, ids::id));
+        }
+        else
+        {
+            project.moveClip (move.node, move.start + delta, move.toTrack);
+        }
+    }
+
+    if (copy)
+    {
+        stale = true;
+        selected = copies;
+        changed (selection);
+    }
+
+    say (String (copy ? "Copied " : "Moved ") + countOf (count, "clip"));
+}
+
+void Arrange::trimSelected (bool startEdge, int64 delta)
+{
+    struct Trim { ValueTree node; int64 start, end; };
+    Array<Trim> trims;
+
+    for (const auto& row : rows())
+        for (const auto& clip : row.clips)
+            if (selected.count (clip.id) != 0)
+                trims.add ({ clip.node, clip.start, clip.end() });
+
+    if (trims.isEmpty() || delta == 0)
+        return;
+
+    project.beginEdit ("Trim " + countOf (trims.size(), "clip"));
+
+    for (const auto& trim : trims)
+        project.trimClip (trim.node, startEdge ? jmax ((int64) 0, trim.start + delta) : trim.start, startEdge ? trim.end : trim.end + delta);
+
+    say ("Trimmed " + countOf (trims.size(), "clip"));
+}
+
+void Arrange::fadeSelected (bool fadeIn, int64 length)
+{
+    struct Fade { ValueTree node; int64 in, out; };
+    Array<Fade> fades;
+
+    for (const auto& row : rows())
+        if (! row.midi)
+            for (const auto& clip : row.clips)
+                if (selected.count (clip.id) != 0)
+                    fades.add ({ clip.node, clip.fadeIn, clip.fadeOut });
+
+    if (fades.isEmpty())
+        return;
+
+    project.beginEdit (fadeIn ? "Fade in" : "Fade out");
+
+    for (const auto& fade : fades)
+        project.setFades (fade.node, fadeIn ? jmax ((int64) 0, length) : fade.in, fadeIn ? fade.out : jmax ((int64) 0, length));
+
+    say (String (fadeIn ? "Fade in " : "Fade out ") + String ((double) length / rate(), 2) + " s");
+}
+
+void Arrange::removeFadesOfSelected()
+{
+    const auto nodes = selectedNodes (false);
+
+    if (nodes.isEmpty())
+        return;
+
+    project.beginEdit ("Remove fades");
+
+    for (const auto& node : nodes)
+        project.setFades (node, 0, 0);
+}
+
+void Arrange::changeGainOfSelected (double deltaDb)
+{
+    const auto nodes = selectedNodes (false);
+
+    if (nodes.isEmpty() || approximatelyEqual (deltaDb, 0.0))
+        return;
+
+    project.beginEdit ("Clip gain");
+
+    for (const auto& node : nodes)
+        project.set (node, ids::gainDb, jlimit (-60.0, 24.0, (double) node.getProperty (ids::gainDb) + deltaDb));
+
+    say ("Clip gain " + (nodes.size() == 1 ? look::decibels ((double) nodes[0].getProperty (ids::gainDb))
+                                           : String (deltaDb > 0.0 ? "+" : "") + String (deltaDb, 1) + " dB"));
+}
+
+void Arrange::resetGainOfSelected()
+{
+    const auto nodes = selectedNodes (false);
+
+    if (nodes.isEmpty())
+        return;
+
+    project.beginEdit ("Reset clip gain");
+
+    for (const auto& node : nodes)
+        project.set (node, ids::gainDb, 0.0);
+}
+
+void Arrange::chooseTake (int clipId)
+{
+    const auto node = project.clipWithId (clipId);
+
+    if (! node.isValid())
+        return;
+
+    project.beginEdit ("Choose take");
+    project.chooseTake (node);
+    stale = true;
+    selected = { clipId };
+    say ("Chose another take");
+    changed (selection);
+}
+
+void Arrange::setLoop (int64 from, int64 to, bool on)
+{
+    project.beginEdit ("Loop");
+    project.setLoop (from, to, on);
+}
+
+void Arrange::setLoopToSelection()
+{
+    const auto range = selectedRange();
+
+    if (range.second > range.first)
+        setLoop (range.first, range.second, true);
+}
+
+void Arrange::undo()
+{
+    const auto what = project.undo.getUndoDescription();
+
+    if (project.undo.undo())
+        say ("Undid: " + (what.isEmpty() ? String ("last change") : what));
+    else
+        say ("Nothing to undo");
+}
+
+void Arrange::redo()
+{
+    const auto what = project.undo.getRedoDescription();
+
+    if (project.undo.redo())
+        say ("Redid: " + (what.isEmpty() ? String ("last change") : what));
+    else
+        say ("Nothing to redo");
+}
+
+//==============================================================================
+// METERS, AND THE TAKE BEING RECORDED
+float Arrange::levelOf (int trackId) const
+{
+    const auto found = levels.find (trackId);
+    return found != levels.end() ? found->second : 0.0f;
+}
+
+void Arrange::tick()
+{
+    const auto& all = rows();
+    const auto recording = daw.isRecording();
+    int64 earliest = std::numeric_limits<int64>::max(), latest = 0;
+
+    for (const auto& row : all)
+    {
+        // The studio empties a track's peak as it is read, so it is read here once for everyone who shows it.
+        auto& level = levels[row.id];
+        level = jmax (daw.trackLevel (row.id), level * 0.82f);
+
+        if (! recording)
+            continue;
+
+        // what has been recorded on this track so far: only the peaks that are new since last time are fetched
+        auto& take = liveTakes[row.id];
+        Studio::TakeSoFar info;
+
+        if (daw.takeSoFar (row.id, info, (int) take.lowest.size(), take.lowest, take.highest) && info.length > 0)
+        {
+            take.start = info.start;
+            take.length = info.length;
+            take.samplesPerPeak = info.samplesPerPeak;
+            earliest = jmin (earliest, info.start);
+            latest = jmax (latest, info.start + info.length);
+        }
+        else
+        {
+            liveTakes.erase (row.id);
+        }
+    }
+
+    if (recording && latest > 0)
+    {
+        liveStart = earliest;
+        liveEnd = latest;
+    }
+    else if (liveStart >= 0 || ! liveTakes.empty())
+    {
+        liveStart = -1;
+        liveTakes.clear();
+        changed (content);
+    }
+}
+}

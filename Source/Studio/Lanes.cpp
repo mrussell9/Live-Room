@@ -1,0 +1,1145 @@
+#include "Arrange.h"
+
+namespace studio
+{
+namespace
+{
+constexpr int padTop = 2, padBottom = 3;      // the air between a clip and the edges of its row
+constexpr int titleHeight = 16;               // the strip along the top of a clip that carries its name
+constexpr int edgeGrab = 5;                   // how close to an edge the pointer must be to trim it
+constexpr int handleGrab = 7;
+
+int titleOf (Rectangle<int> clipRect)         { return clipRect.getHeight() >= 38 ? titleHeight : 0; }
+
+/** Where a fade's handle sits: on the line where the fade ends, just under the clip's title, kept inside the clip. */
+int handleX (Rectangle<int> r, double fadePixels, bool fadeIn)
+{
+    const auto x = fadeIn ? (double) r.getX() + fadePixels : (double) r.getRight() - fadePixels;
+    return jlimit (r.getX() + 5, jmax (r.getX() + 5, r.getRight() - 5), roundToInt (x));
+}
+}
+
+Lanes::Lanes (Arrange& arrange)  : a (arrange)
+{
+    setOpaque (true);
+    setWantsKeyboardFocus (false);
+}
+
+Rectangle<int> Lanes::rectOf (const ClipBox& clip, const TrackRow& row) const
+{
+    const auto x1 = (int) std::floor (jlimit (-1.0e7, 1.0e7, a.xOf (clip.start)));
+    const auto x2 = (int) std::floor (jlimit (-1.0e7, 1.0e7, a.xOf (clip.end())));
+    return { x1, row.y - a.scrollY + padTop, jmax (2, x2 - x1 - 1), row.laneHeight - padTop - padBottom };
+}
+
+Rectangle<int> Lanes::gainBadge (Rectangle<int> r) const
+{
+    if (r.getHeight() < 54 || r.getWidth() < 70)
+        return {};
+
+    return { r.getX() + 4, r.getBottom() - 19, 52, 15 };
+}
+
+Rectangle<int> Lanes::takesBadge (Rectangle<int> r, const ClipBox& clip) const
+{
+    if (clip.takes.size() < 2 || titleOf (r) == 0 || r.getWidth() < 64)
+        return {};
+
+    return { r.getRight() - 34, r.getY() + 2, 31, titleHeight - 4 };
+}
+
+//==============================================================================
+// DRAWING
+ClipBox Lanes::preview (const ClipBox& clip) const
+{
+    auto shown = clip;
+
+    if (drag == Drag::move)
+    {
+        shown.start = jmax ((int64) 0, clip.start + dragDelta);
+    }
+    else if (drag == Drag::trimStart)
+    {
+        // The edge moves; what is heard stays where it is. An audio clip can't start before its recording does.
+        auto delta = jlimit (-clip.start, clip.length - 1, dragDelta);
+
+        if (clip.peaks != nullptr || ! clip.file.isEmpty())
+            delta = jmax (delta, -clip.offset);
+
+        shown.start += delta;
+        shown.length -= delta;
+        shown.offset = jmax ((int64) 0, clip.offset + delta);
+    }
+    else if (drag == Drag::trimEnd)
+    {
+        auto longest = std::numeric_limits<int64>::max();
+
+        if (clip.peaks != nullptr && clip.peaks->sampleRate.load() > 0.0)
+            longest = (int64) ((double) clip.peaks->lengthInSamples.load() * a.rate() / clip.peaks->sampleRate.load()) - clip.offset;
+        else if (clip.file.isNotEmpty())
+            longest = clip.length;
+
+        shown.length = jlimit ((int64) 1, jmax ((int64) 1, longest), clip.length + dragDelta);
+    }
+    else if (drag == Drag::fadeIn)
+    {
+        shown.fadeIn = jlimit ((int64) 0, jmax ((int64) 0, clip.length - clip.fadeOut), dragFade);
+    }
+    else if (drag == Drag::fadeOut)
+    {
+        shown.fadeOut = jlimit ((int64) 0, jmax ((int64) 0, clip.length - clip.fadeIn), dragFade);
+    }
+    else if (drag == Drag::gain)
+    {
+        shown.gainDb = jlimit (-60.0, 24.0, clip.gainDb + dragGain);
+    }
+
+    return shown;
+}
+
+void Lanes::paint (Graphics& g)
+{
+    const auto began = Time::getHighResolutionTicks();
+    const auto clip = g.getClipBounds();
+    const auto& rows = a.rows();
+
+    g.fillAll (look::lanes);
+
+    // rows: a hairline under each, and a red cast on those that will be recorded
+    for (const auto& row : rows)
+    {
+        const auto y = row.y - a.scrollY;
+
+        if (y > clip.getBottom() || y + row.height < clip.getY())
+            continue;
+
+        if (row.armed)
+        {
+            g.setColour (ui::red.withAlpha (0.055f));
+            g.fillRect (clip.getX(), y, clip.getWidth(), row.height - 1);
+        }
+
+        g.setColour (Colours::black.withAlpha (0.5f));
+        g.fillRect (clip.getX(), y + row.height - 1, clip.getWidth(), 1);
+    }
+
+    drawGrid (g, clip);
+
+    // the loop and punch ranges, as a faint band down the lanes
+    const auto band2 = [&] (std::pair<int64, int64> range, Colour colour, bool on)
+    {
+        if (range.second <= range.first)
+            return;
+
+        const auto x1 = roundToInt (a.xOf (range.first)), x2 = roundToInt (a.xOf (range.second));
+
+        if (x2 < clip.getX() || x1 > clip.getRight())
+            return;
+
+        if (on)
+        {
+            g.setColour (colour.withAlpha (0.045f));
+            g.fillRect (x1, clip.getY(), x2 - x1, clip.getHeight());
+        }
+
+        g.setColour (colour.withAlpha (on ? 0.5f : 0.16f));
+        g.fillRect (x1, clip.getY(), 1, clip.getHeight());
+        g.fillRect (x2 - 1, clip.getY(), 1, clip.getHeight());
+    };
+
+    band2 (a.loopShown(), ui::accent, a.loopOn() || a.loopPreview.has_value());
+    band2 (a.punchShown(), ui::red, a.daw.punchOn() || a.punchPreview.has_value());
+
+    // markers
+    for (const auto& marker : a.project.tree)
+        if (marker.hasType (ids::MARKER))
+        {
+            g.setColour (ui::green.withAlpha (0.35f));
+            g.fillRect (roundToInt (a.xOf (numberIn (marker, ids::t))), clip.getY(), 1, clip.getHeight());
+        }
+
+    // the clips. While some are being dragged, those are drawn last, where the drag would leave them.
+    const auto dragging = drag != Drag::none && drag != Drag::pending && drag != Drag::band;
+
+    for (const auto& row : rows)
+    {
+        const auto y = row.y - a.scrollY;
+
+        if (y > clip.getBottom() || y + row.height < clip.getY())
+            continue;
+
+        for (const auto& box : row.clips)
+        {
+            const auto isSelected = a.selected.count (box.id) != 0;
+
+            if (dragging && isSelected && ! (drag == Drag::move && dragCopy))
+                continue;
+
+            const auto r = rectOf (box, row);
+
+            if (r.getRight() < clip.getX() || r.getX() > clip.getRight())
+                continue;
+
+            Shown shown;
+            shown.selected = isSelected && ! dragging;
+            shown.hovered = hover.clipId == box.id && ! a.splitTool;
+            shown.hoverZone = shown.hovered ? hover.zone : Zone::none;
+            drawClip (g, row, box, r, shown);
+        }
+
+        drawLiveTake (g, row, clip);
+    }
+
+    if (dragging)
+        for (size_t i = 0; i < rows.size(); ++i)
+            for (const auto& box : rows[i].clips)
+                if (a.selected.count (box.id) != 0)
+                {
+                    const auto& target = rows[(size_t) jlimit (0, (int) rows.size() - 1, (int) i + (drag == Drag::move ? dragRows : 0))];
+                    const auto moved = preview (box);
+                    Shown shown;
+                    shown.selected = true;
+                    shown.ghost = true;
+                    shown.hovered = box.id == grabbed.clipId;
+                    shown.hoverZone = shown.hovered ? grabbed.zone : Zone::none;
+
+                    // on its new row it takes that row's colour
+                    TrackRow asThere;
+                    asThere.midi = rows[i].midi;
+                    asThere.y = target.y;
+                    asThere.height = target.height;
+                    asThere.laneHeight = target.laneHeight;
+                    asThere.colour = target.colour;
+                    asThere.dry = target.dry;
+                    asThere.audible = target.audible;
+                    drawClip (g, asThere, moved, rectOf (moved, asThere), shown);
+                }
+
+    // the rubber band
+    if (drag == Drag::band && ! band.isEmpty())
+    {
+        g.setColour (ui::text.withAlpha (0.07f));
+        g.fillRect (band);
+        g.setColour (ui::text.withAlpha (0.55f));
+        g.drawRect (band, 1);
+    }
+
+    // the split tool's line
+    if (a.splitTool && splitLineX >= 0)
+    {
+        g.setColour (ui::accent);
+        g.fillRect (splitLineX, clip.getY(), 1, clip.getHeight());
+    }
+
+    const auto ms = Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - began) * 1000.0;
+    ++stats.paints;
+    stats.totalMs += ms;
+    stats.slowestMs = jmax (stats.slowestMs, ms);
+    stats.pixels += (double) clip.getWidth() * clip.getHeight();
+}
+
+void Lanes::drawGrid (Graphics& g, Rectangle<int> area)
+{
+    const auto grid = a.gridLines();
+    const auto perBar = grid.samplesPerBeat * grid.beatsPerBar;
+    const auto first = a.scrollX + (double) area.getX() * a.samplesPerPixel();
+    const auto last = a.scrollX + (double) area.getRight() * a.samplesPerPixel();
+    auto bar = jmax ((int64) 0, (int64) std::floor (first / perBar));
+    bar -= bar % grid.barStep;
+
+    for (; (double) bar * perBar <= last; bar += grid.barStep)
+    {
+        g.setColour (look::gridBar);
+        g.fillRect (roundToInt (a.xOf ((int64) std::llround ((double) bar * perBar))), area.getY(), 1, area.getHeight());
+
+        if (grid.beats && grid.barStep == 1)
+        {
+            g.setColour (look::gridBeat);
+
+            for (int beat = 1; beat < grid.beatsPerBar; ++beat)
+                g.fillRect (roundToInt (a.xOf ((int64) std::llround (((double) bar * grid.beatsPerBar + beat) * grid.samplesPerBeat))),
+                            area.getY(), 1, area.getHeight());
+        }
+    }
+}
+
+void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rectangle<int> r, Shown shown)
+{
+    const auto clipBounds = g.getClipBounds();
+
+    if (! r.intersects (clipBounds))
+        return;
+
+    const auto audio = ! row.midi;
+    const auto state = clip.peaks != nullptr ? clip.peaks->state.load() : PeakFile::State::missing;
+    const auto missing = audio && state == PeakFile::State::missing;
+
+    // A muted clip loses its colour altogether; a clip on a track that isn't heard keeps a little.
+    auto colour = row.colour;
+
+    if (clip.mute)             colour = colour.withSaturation (0.0f).withBrightness (0.5f);
+    else if (! row.audible)    colour = colour.withMultipliedSaturation (0.4f).withMultipliedBrightness (0.72f);
+
+    // Wet clips are solid: that sound is fixed. Dry and MIDI clips are drawn hollow: they are what was played,
+    // and still pass through the player's plugin.
+    const auto hollow = row.dry;
+    auto body = look::lanes.interpolatedWith (colour, hollow ? 0.11f : row.midi ? 0.2f : 0.27f);
+    auto title = hollow ? look::lanes.interpolatedWith (colour, 0.26f) : colour.withMultipliedBrightness (row.midi ? 0.74f : 0.86f);
+    auto titleText = hollow ? colour.interpolatedWith (Colours::white, 0.35f) : Colour (0xff0d0f13);
+    auto ink = hollow ? colour.withAlpha (0.8f) : colour.interpolatedWith (Colours::white, 0.22f);
+
+    if (shown.selected)
+    {
+        body = body.brighter (0.22f);
+        title = title.brighter (0.3f);
+    }
+
+    if (missing)
+    {
+        body = ui::well;
+        title = ui::red.withMultipliedBrightness (0.7f);
+        titleText = Colours::white;
+    }
+
+    const auto rf = r.toFloat();
+    const auto radius = r.getWidth() >= 8 ? 3.0f : 0.0f;
+    const auto titleH = titleOf (r);
+    auto bodyArea = r.withTrimmedTop (titleH);
+
+    g.setColour (body);
+
+    if (radius > 0.0f)   g.fillRoundedRectangle (rf, radius);
+    else                 g.fillRect (r);
+
+    if (titleH > 0)
+    {
+        g.setColour (title);
+
+        if (radius > 0.0f)
+        {
+            Path top;
+            top.addRoundedRectangle (rf.getX(), rf.getY(), rf.getWidth(), (float) titleH, radius, radius, true, true, false, false);
+            g.fillPath (top);
+        }
+        else
+        {
+            g.fillRect (r.withHeight (titleH));
+        }
+    }
+
+    // what is inside it
+    if (missing)
+    {
+        Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (bodyArea);
+        g.setColour (ui::red.withAlpha (0.2f));
+
+        const auto from = jmax (bodyArea.getX(), clipBounds.getX()) - bodyArea.getHeight() - 10;
+        const auto first = from - ((from - bodyArea.getX()) % 10);
+
+        for (int x = first; x < jmin (bodyArea.getRight(), clipBounds.getRight()); x += 10)
+            g.drawLine ((float) x, (float) bodyArea.getBottom(), (float) (x + bodyArea.getHeight()), (float) bodyArea.getY(), 1.5f);
+
+        if (bodyArea.getWidth() > 90 && bodyArea.getHeight() > 20)
+        {
+            g.setColour (Colour (0xffee857d));
+            g.setFont (ui::small());
+            g.drawText (clip.file.isEmpty() ? String ("No recording") : "Can't find " + clip.file,
+                        bodyArea.reduced (8, 2), Justification::centredLeft, true);
+        }
+    }
+    else if (audio)
+    {
+        drawWave (g, clip, bodyArea.reduced (0, 2), ink, clipBounds);
+
+        if (state == PeakFile::State::loading && clip.peaks->progress() <= 0.0f && bodyArea.getWidth() > 90)
+        {
+            g.setColour (ink.withAlpha (0.6f));
+            g.setFont (ui::small());
+            g.drawText ("Reading...", bodyArea.reduced (8, 2), Justification::centredLeft, true);
+        }
+    }
+    else
+    {
+        drawNotes (g, clip, bodyArea.reduced (0, 3), ink, clipBounds);
+    }
+
+    // fades: the part that is faded is shaded, with a line showing the slope
+    if (audio && ! missing && (clip.fadeIn > 0 || clip.fadeOut > 0))
+    {
+        const auto top = (float) bodyArea.getY(), bottom = (float) bodyArea.getBottom();
+
+        if (clip.fadeIn > 0)
+        {
+            const auto x = jmin (rf.getRight(), rf.getX() + (float) ((double) clip.fadeIn / a.samplesPerPixel()));
+            Path shade;
+            shade.addTriangle (rf.getX(), top, x, top, rf.getX(), bottom);
+            g.setColour (look::lanes.withAlpha (0.62f));
+            g.fillPath (shade);
+            g.setColour (Colours::white.withAlpha (0.7f));
+            g.drawLine (rf.getX(), bottom, x, top, 1.0f);
+        }
+
+        if (clip.fadeOut > 0)
+        {
+            const auto x = jmax (rf.getX(), rf.getRight() - (float) ((double) clip.fadeOut / a.samplesPerPixel()));
+            Path shade;
+            shade.addTriangle (x, top, rf.getRight(), top, rf.getRight(), bottom);
+            g.setColour (look::lanes.withAlpha (0.62f));
+            g.fillPath (shade);
+            g.setColour (Colours::white.withAlpha (0.7f));
+            g.drawLine (x, top, rf.getRight(), bottom, 1.0f);
+        }
+    }
+
+    // its name, and how many takes lie beneath it
+    const auto badge = takesBadge (r, clip);
+
+    if (r.getWidth() >= 34 && r.getHeight() >= 16)
+    {
+        auto nameArea = Rectangle<int> (r.getX() + 6, r.getY(), r.getWidth() - 10 - (badge.isEmpty() ? 0 : badge.getWidth() + 2), jmax (titleH, 15));
+        g.setColour (titleH > 0 ? titleText : ink);
+        g.setFont (ui::font (10.5f, ui::Weight::medium));
+        g.drawText (clip.name, nameArea, Justification::centredLeft, true);
+    }
+
+    if (! badge.isEmpty())
+    {
+        const auto lit = shown.hoverZone == Zone::takes;
+        g.setColour (Colour (0xff0d0f13).withAlpha (lit ? 0.85f : 0.6f));
+        g.fillRoundedRectangle (badge.toFloat(), 3.0f);
+        g.setColour (ui::text.withAlpha (lit ? 1.0f : 0.9f));
+        icons::draw (g, icons::layers(), badge.toFloat().withWidth (15.0f).translated (1.0f, 0.0f), 10.0f);
+        g.setFont (ui::font (9.5f, ui::Weight::bold));
+        g.drawText (String (clip.takeDepth), badge.withTrimmedLeft (14), Justification::centred, false);
+    }
+
+    // clip gain: shown when it has been changed, or the clip is under the pointer or selected
+    if (audio && ! missing)
+        if (const auto pill = gainBadge (r); ! pill.isEmpty() && (shown.hovered || shown.selected || std::abs (clip.gainDb) > 0.05))
+        {
+            const auto lit = shown.hoverZone == Zone::gain;
+            g.setColour (Colour (0xff0d0f13).withAlpha (lit ? 0.9f : 0.62f));
+            g.fillRoundedRectangle (pill.toFloat(), 3.0f);
+            g.setColour (lit ? ui::accent : ui::text.withAlpha (0.9f));
+            g.setFont (ui::font (9.5f, ui::Weight::medium));
+            g.drawText (look::decibels (clip.gainDb), pill, Justification::centred, false);
+        }
+
+    // fade handles, when the clip is under the pointer or selected
+    if (audio && ! missing && r.getWidth() >= 24 && (shown.hovered || shown.selected))
+    {
+        const auto y = (float) (r.getY() + titleH) + 5.5f;
+
+        for (const auto in : { true, false })
+        {
+            const auto x = (float) handleX (r, (double) (in ? clip.fadeIn : clip.fadeOut) / a.samplesPerPixel(), in);
+            const auto lit = shown.hoverZone == (in ? Zone::fadeIn : Zone::fadeOut);
+            g.setColour (Colour (0xff0d0f13).withAlpha (0.7f));
+            g.fillEllipse (x - 4.5f, y - 4.5f, 9.0f, 9.0f);
+            g.setColour (lit ? ui::accent : Colours::white);
+            g.fillEllipse (x - 3.0f, y - 3.0f, 6.0f, 6.0f);
+        }
+    }
+
+    // its outline: unmistakable when selected, a hairline on a hollow clip
+    if (shown.selected)
+    {
+        g.setColour (Colours::white);
+
+        if (radius > 0.0f)   g.drawRoundedRectangle (rf.reduced (0.75f), radius, 1.5f);
+        else                 g.drawRect (r, 1);
+    }
+    else if (hollow || missing)
+    {
+        g.setColour ((missing ? ui::red : colour).withAlpha (0.55f));
+
+        if (radius > 0.0f)   g.drawRoundedRectangle (rf.reduced (0.5f), radius, 1.0f);
+        else                 g.drawRect (r, 1);
+    }
+}
+
+void Lanes::drawWave (Graphics& g, const ClipBox& clip, Rectangle<int> body, Colour colour, Rectangle<int> clipBounds)
+{
+    if (clip.peaks == nullptr || body.getHeight() < 4)
+        return;
+
+    const auto fileRate = clip.peaks->sampleRate.load();
+
+    if (fileRate <= 0.0)
+        return;
+
+    // Only the columns that need drawing: when the playhead passes, that is a sliver of each clip.
+    const auto x1 = jmax (body.getX(), clipBounds.getX()), x2 = jmin (body.getRight(), clipBounds.getRight());
+
+    if (x2 <= x1)
+        return;
+
+    const auto perPixel = a.samplesPerPixel();
+    const auto ratio = fileRate / a.rate();
+    const auto gain = (float) Decibels::decibelsToGain (clip.gainDb, -100.0);
+    const auto middle = (float) body.getCentreY();
+    const auto half = (float) body.getHeight() * 0.5f;
+    const auto origin = a.scrollX - (double) clip.start;   // timeline samples from the clip's start to pixel 0
+    RectangleList<float> columns;
+    columns.ensureStorageAllocated (x2 - x1);
+
+    for (int x = x1; x < x2; ++x)
+    {
+        const auto into = origin + (double) x * perPixel;   // samples into the clip at this column
+        float low = 0.0f, high = 0.0f;
+
+        if (! clip.peaks->range (((double) clip.offset + into) * ratio, ((double) clip.offset + into + perPixel) * ratio, low, high))
+            continue;
+
+        auto scale = gain;
+
+        if (clip.fadeIn > 0 && into < (double) clip.fadeIn)
+            scale *= (float) jmax (0.0, into / (double) clip.fadeIn);
+
+        if (clip.fadeOut > 0 && into > (double) (clip.length - clip.fadeOut))
+            scale *= (float) jmax (0.0, ((double) clip.length - into) / (double) clip.fadeOut);
+
+        const auto top = middle - jlimit (-1.0f, 1.0f, high * scale) * half;
+        const auto bottom = middle - jlimit (-1.0f, 1.0f, low * scale) * half;
+        columns.addWithoutMerging ({ (float) x, top, 1.0f, jmax (1.0f, bottom - top) });
+    }
+
+    g.setColour (colour);
+    g.fillRectList (columns);
+}
+
+void Lanes::drawNotes (Graphics& g, const ClipBox& clip, Rectangle<int> body, Colour colour, Rectangle<int> clipBounds)
+{
+    if (clip.notes.empty() || body.getHeight() < 4)
+        return;
+
+    // The clip's own range of notes fills its height (never less than an octave, so one note isn't a slab).
+    const auto span = jmax (12, clip.highestNote - clip.lowestNote + 1);
+    const auto lowest = clip.lowestNote - (span - (clip.highestNote - clip.lowestNote + 1)) / 2;
+    const auto step = (float) body.getHeight() / (float) span;
+    const auto height = jlimit (1.5f, 5.0f, step - 0.5f);
+    const auto origin = clip.start - clip.offset;   // where the clip's untrimmed start sits on the timeline
+    const auto left = (float) jmax (body.getX(), clipBounds.getX() - 2), right = (float) jmin (body.getRight(), clipBounds.getRight() + 2);
+    RectangleList<float> bars;
+
+    for (const auto& note : clip.notes)
+    {
+        const auto x1 = (float) a.xOf (origin + note.t);
+
+        if (x1 >= right)
+            break;   // (they are in order of time)
+
+        const auto x2 = jmax (x1 + 1.5f, (float) a.xOf (origin + note.t + note.length));
+
+        if (x2 <= left)
+            continue;
+
+        const auto y = (float) body.getBottom() - ((float) (note.note - lowest) + 0.5f) * step - height * 0.5f;
+        bars.addWithoutMerging ({ jmax (left, x1), y, jmin (right, x2) - jmax (left, x1), height });
+    }
+
+    g.setColour (colour);
+    g.fillRectList (bars);
+}
+
+void Lanes::drawLiveTake (Graphics& g, const TrackRow& row, Rectangle<int> clipBounds)
+{
+    const auto found = a.liveTakes.find (row.id);
+
+    if (found == a.liveTakes.end() || found->second.length <= 0)
+        return;
+
+    // Square-cornered and drawn the same way every frame, so only the newest sliver has to be painted as it grows.
+    const auto& take = found->second;
+    const auto x1 = (int) std::floor (a.xOf (take.start)), x2 = (int) std::ceil (a.xOf (take.start + take.length));
+    const Rectangle<int> r (x1, row.y - a.scrollY + padTop, jmax (1, x2 - x1), row.laneHeight - padTop - padBottom);
+
+    if (! r.intersects (clipBounds))
+        return;
+
+    const auto titleH = titleOf (r.withWidth (100));
+    g.setColour (look::lanes.interpolatedWith (ui::red, 0.3f));
+    g.fillRect (r);
+
+    if (titleH > 0)
+    {
+        g.setColour (ui::red);
+        g.fillRect (r.withHeight (titleH));
+
+        if (clipBounds.getX() < r.getX() + 80 && r.getWidth() > 60)
+        {
+            g.setColour (Colours::white);
+            g.setFont (ui::font (10.5f, ui::Weight::bold));
+            g.drawText ("Recording", r.withHeight (titleH).withTrimmedLeft (6), Justification::centredLeft, false);
+        }
+    }
+
+    if (take.samplesPerPeak <= 0 || take.lowest.empty())
+        return;   // (a MIDI take has no picture until it is finished)
+
+    const auto body = r.withTrimmedTop (titleH).reduced (0, 2);
+    const auto middle = (float) body.getCentreY(), half = (float) body.getHeight() * 0.5f;
+    const auto count = (int64) jmin (take.lowest.size(), take.highest.size());
+    const auto perPixel = a.samplesPerPixel() / (double) take.samplesPerPeak;   // peaks to a pixel
+    const auto left = jmax (r.getX(), clipBounds.getX()), right = jmin (r.getRight(), clipBounds.getRight());
+    RectangleList<float> columns;
+
+    for (int x = left; x < right; ++x)
+    {
+        const auto first = (int64) std::floor ((double) (x - x1) * perPixel);
+        const auto last = jmin (count, jmax (first + 1, (int64) std::ceil ((double) (x - x1 + 1) * perPixel)));
+
+        if (first < 0 || first >= count)
+            continue;
+
+        auto low = 1.0f, high = -1.0f;
+
+        for (auto i = first; i < last; ++i)
+        {
+            low = jmin (low, take.lowest[(size_t) i]);
+            high = jmax (high, take.highest[(size_t) i]);
+        }
+
+        const auto top = middle - jlimit (-1.0f, 1.0f, high) * half;
+        const auto bottom = middle - jlimit (-1.0f, 1.0f, low) * half;
+        columns.addWithoutMerging ({ (float) x, top, 1.0f, jmax (1.0f, bottom - top) });
+    }
+
+    g.setColour (ui::red.interpolatedWith (Colours::white, 0.6f));
+    g.fillRectList (columns);
+}
+
+//==============================================================================
+// THE MOUSE
+Lanes::Hit Lanes::hitAt (Point<int> p)
+{
+    Hit hit;
+    hit.row = a.rowAt (p.y);
+
+    if (hit.row < 0)
+        return hit;
+
+    const auto& row = a.rows()[(size_t) hit.row];
+
+    for (auto it = row.clips.rbegin(); it != row.clips.rend(); ++it)   // later clips are drawn on top
+    {
+        const auto r = rectOf (*it, row);
+
+        if (! r.contains (p))
+            continue;
+
+        hit.clipId = it->id;
+        hit.zone = Zone::body;
+        const auto audio = ! row.midi && it->peaks != nullptr && it->peaks->state.load() != PeakFile::State::missing;
+        const auto titleH = titleOf (r);
+
+        if (takesBadge (r, *it).contains (p))
+        {
+            hit.zone = Zone::takes;
+        }
+        else if (audio && gainBadge (r).contains (p))
+        {
+            hit.zone = Zone::gain;
+        }
+        else
+        {
+            if (audio && r.getWidth() >= 24 && p.y >= r.getY() + titleH && p.y < r.getY() + titleH + 13)
+            {
+                if (std::abs (p.x - handleX (r, (double) it->fadeIn / a.samplesPerPixel(), true)) <= handleGrab)
+                    hit.zone = Zone::fadeIn;
+                else if (std::abs (p.x - handleX (r, (double) it->fadeOut / a.samplesPerPixel(), false)) <= handleGrab)
+                    hit.zone = Zone::fadeOut;
+            }
+
+            if (hit.zone == Zone::body && r.getWidth() >= 12)
+            {
+                if (p.x - r.getX() < edgeGrab)             hit.zone = Zone::trimStart;
+                else if (r.getRight() - p.x <= edgeGrab)   hit.zone = Zone::trimEnd;
+            }
+        }
+
+        break;
+    }
+
+    return hit;
+}
+
+void Lanes::setHover (Hit hit)
+{
+    if (hit.clipId == hover.clipId && hit.zone == hover.zone)
+        return;
+
+    // only the clips whose look changes are painted again
+    for (const auto id : { hover.clipId, hit.clipId })
+    {
+        auto rowIndex = 0;
+
+        if (const auto* clip = a.find (id, &rowIndex))
+            repaint (rectOf (*clip, a.rows()[(size_t) rowIndex]).expanded (2));
+    }
+
+    hover = hit;
+}
+
+void Lanes::updateCursor (const Hit& hit, const ModifierKeys& mods)
+{
+    auto cursor = MouseCursor::NormalCursor;
+
+    if (a.splitTool)                           cursor = MouseCursor::CrosshairCursor;
+    else if (hit.zone == Zone::trimStart)      cursor = MouseCursor::LeftEdgeResizeCursor;
+    else if (hit.zone == Zone::trimEnd)        cursor = MouseCursor::RightEdgeResizeCursor;
+    else if (hit.zone == Zone::fadeIn || hit.zone == Zone::fadeOut)   cursor = MouseCursor::LeftRightResizeCursor;
+    else if (hit.zone == Zone::gain)           cursor = MouseCursor::UpDownResizeCursor;
+    else if (hit.zone == Zone::takes)          cursor = MouseCursor::PointingHandCursor;
+    else if (hit.zone == Zone::body && mods.isAltDown())   cursor = MouseCursor::CopyingCursor;
+
+    setMouseCursor (cursor);
+}
+
+void Lanes::mouseMove (const MouseEvent& e)
+{
+    if (a.splitTool)
+    {
+        const auto x = roundToInt (a.xOf (a.snapped (a.sampleAt (e.position.x), e.mods.isShiftDown())));
+
+        if (x != splitLineX)
+        {
+            repaint (splitLineX - 1, 0, 3, getHeight());
+            repaint (x - 1, 0, 3, getHeight());
+            splitLineX = x;
+        }
+    }
+
+    const auto hit = hitAt (e.getPosition());
+    setHover (hit);
+    updateCursor (hit, e.mods);
+}
+
+void Lanes::mouseExit (const MouseEvent&)
+{
+    setHover ({});
+
+    if (splitLineX >= 0)
+    {
+        repaint (splitLineX - 1, 0, 3, getHeight());
+        splitLineX = -1;
+    }
+}
+
+void Lanes::mouseDown (const MouseEvent& e)
+{
+    if (a.wantFocus != nullptr)
+        a.wantFocus();
+
+    finishRename (true);
+    downAt = e.getPosition();
+    downSample = a.sampleAt (e.position.x);
+    const auto hit = hitAt (downAt);
+    drag = Drag::none;
+    deselectOnUp = false;
+    removeOnUp = false;
+    dragDelta = 0;
+    dragRows = 0;
+    dragCopy = false;
+    dragGain = 0.0;
+
+    if (e.mods.isPopupMenu())
+    {
+        const auto at = a.snapped (downSample, e.mods.isShiftDown());
+
+        if (hit.clipId != 0)
+        {
+            if (a.selected.count (hit.clipId) == 0)
+                a.select ({ hit.clipId });
+
+            showClipMenu (hit.clipId, at);
+        }
+        else
+        {
+            showLaneMenu (at);
+        }
+
+        return;
+    }
+
+    if (a.splitTool)
+    {
+        if (hit.clipId != 0)
+            a.splitClipAt (hit.clipId, a.snapped (downSample, e.mods.isShiftDown()));
+
+        return;
+    }
+
+    if (hit.zone == Zone::takes)
+    {
+        showTakesMenu (hit.clipId);
+        return;
+    }
+
+    if (hit.clipId == 0)
+    {
+        // empty lane: a rubber band (shift adds to what is selected)
+        selectedBeforeBand = e.mods.isShiftDown() ? a.selected : std::set<int>();
+        a.select (selectedBeforeBand);
+        band = {};
+        drag = Drag::band;
+        return;
+    }
+
+    if (e.mods.isShiftDown())
+    {
+        auto now = a.selected;
+
+        // Shift-click adds a clip, or takes it out again: but only when the mouse comes up without having
+        // dragged, because shift is also how a drag goes without snapping.
+        if (now.count (hit.clipId) != 0)
+        {
+            removeOnUp = true;
+        }
+        else
+        {
+            now.insert (hit.clipId);
+            a.select (now);
+        }
+    }
+    else if (a.selected.count (hit.clipId) == 0)
+    {
+        a.select ({ hit.clipId });
+    }
+    else
+    {
+        deselectOnUp = a.selected.size() > 1;
+    }
+
+    if (const auto* clip = a.find (hit.clipId))
+    {
+        grabbed = hit;
+        grabbedClip = *clip;
+        drag = Drag::pending;
+    }
+}
+
+void Lanes::mouseDrag (const MouseEvent& e)
+{
+    if (drag == Drag::none)
+        return;
+
+    const auto bypass = e.mods.isShiftDown();
+
+    if (drag == Drag::pending)
+    {
+        if (e.getDistanceFromDragStart() < 4)
+            return;
+
+        deselectOnUp = false;
+        removeOnUp = false;
+        drag = grabbed.zone == Zone::trimStart ? Drag::trimStart
+             : grabbed.zone == Zone::trimEnd   ? Drag::trimEnd
+             : grabbed.zone == Zone::fadeIn    ? Drag::fadeIn
+             : grabbed.zone == Zone::fadeOut   ? Drag::fadeOut
+             : grabbed.zone == Zone::gain      ? Drag::gain : Drag::move;
+
+        if (drag == Drag::move)
+            setMouseCursor (MouseCursor::DraggingHandCursor);
+    }
+
+    const auto here = a.sampleAt (e.position.x);
+
+    if (drag == Drag::move)
+    {
+        // The clip that was grabbed lands on the grid; the rest of the selection keeps its distance from it.
+        const auto landed = a.snapped (grabbedClip.start + (here - downSample), bypass);
+        dragDelta = jmax (landed - grabbedClip.start, -a.selectedRange().first);
+        dragCopy = e.mods.isAltDown();
+
+        const auto row = a.rowAt (e.y);
+        const auto rows = row >= 0 ? row - grabbed.row : 0;
+        dragRows = a.canMoveRows (rows) ? rows : 0;
+    }
+    else if (drag == Drag::trimStart)
+    {
+        dragDelta = a.snapped (grabbedClip.start + (here - downSample), bypass) - grabbedClip.start;
+    }
+    else if (drag == Drag::trimEnd)
+    {
+        dragDelta = a.snapped (grabbedClip.end() + (here - downSample), bypass) - grabbedClip.end();
+    }
+    else if (drag == Drag::fadeIn)
+    {
+        dragFade = jlimit ((int64) 0, jmax ((int64) 0, grabbedClip.length - grabbedClip.fadeOut), here - grabbedClip.start);
+    }
+    else if (drag == Drag::fadeOut)
+    {
+        dragFade = jlimit ((int64) 0, jmax ((int64) 0, grabbedClip.length - grabbedClip.fadeIn), grabbedClip.end() - here);
+    }
+    else if (drag == Drag::gain)
+    {
+        // a tenth of a decibel for every pixel; shift makes it finer
+        dragGain = std::round ((double) (downAt.y - e.y) * (bypass ? 0.25 : 1.0)) * 0.1;
+    }
+    else if (drag == Drag::band)
+    {
+        band = Rectangle<int> (downAt, e.getPosition());
+        auto now = selectedBeforeBand;
+
+        for (const auto& row : a.rows())
+            for (const auto& clip : row.clips)
+                if (rectOf (clip, row).intersects (band))
+                    now.insert (clip.id);
+
+        a.selected = now;   // (told to everyone when the band is let go; the lanes are repainted below)
+    }
+
+    repaint();
+}
+
+void Lanes::mouseUp (const MouseEvent& e)
+{
+    const auto was = std::exchange (drag, Drag::none);
+    setMouseCursor (MouseCursor::NormalCursor);
+
+    if (was == Drag::move)             a.moveSelected (dragDelta, dragRows, dragCopy);
+    else if (was == Drag::trimStart)   a.trimSelected (true, dragDelta);
+    else if (was == Drag::trimEnd)     a.trimSelected (false, dragDelta);
+    else if (was == Drag::fadeIn)      a.fadeSelected (true, dragFade);
+    else if (was == Drag::fadeOut)     a.fadeSelected (false, dragFade);
+    else if (was == Drag::gain)        a.changeGainOfSelected (dragGain);
+    else if (was == Drag::pending && deselectOnUp)   a.select ({ grabbed.clipId });
+    else if (was == Drag::pending && removeOnUp)
+    {
+        auto now = a.selected;
+        now.erase (grabbed.clipId);
+        a.select (now);
+    }
+    else if (was == Drag::band)
+    {
+        band = {};
+
+        if (a.onChange != nullptr)
+            a.onChange (Arrange::selection);
+    }
+
+    dragDelta = 0;
+    dragRows = 0;
+    dragCopy = false;
+    dragGain = 0.0;
+    a.invalidate();
+    repaint();
+    ignoreUnused (e);
+}
+
+bool Lanes::cancelDrag()
+{
+    if (renameBox != nullptr)
+    {
+        finishRename (false);
+        return true;
+    }
+
+    if (drag == Drag::none)
+        return false;
+
+    if (drag == Drag::band)
+        a.selected = selectedBeforeBand;
+
+    drag = Drag::none;
+    band = {};
+    dragDelta = 0;
+    dragRows = 0;
+    setMouseCursor (MouseCursor::NormalCursor);
+    repaint();
+    return true;
+}
+
+void Lanes::mouseDoubleClick (const MouseEvent& e)
+{
+    const auto hit = hitAt (e.getPosition());
+
+    if (a.splitTool)
+        return;
+
+    if (hit.clipId == 0)
+    {
+        a.daw.locate (a.snapped (a.sampleAt (e.position.x), e.mods.isShiftDown()));   // double-click an empty lane: the playhead goes there
+        return;
+    }
+
+    a.select ({ hit.clipId });
+
+    if (hit.zone == Zone::gain)        a.resetGainOfSelected();
+    else if (hit.zone == Zone::fadeIn)   a.fadeSelected (true, 0);
+    else if (hit.zone == Zone::fadeOut)  a.fadeSelected (false, 0);
+    else                               startRename (hit.clipId);   // (a MIDI clip's piano roll would open here in a later pass)
+}
+
+void Lanes::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& wheel)
+{
+    if (onWheel != nullptr)
+        onWheel (e, wheel);
+}
+
+void Lanes::mouseMagnify (const MouseEvent& e, float scale)
+{
+    if (onMagnify != nullptr)
+        onMagnify (e, scale);
+}
+
+//==============================================================================
+// RENAMING, AND THE MENUS
+void Lanes::startRename (int clipId)
+{
+    auto rowIndex = 0;
+    const auto* clip = a.find (clipId, &rowIndex);
+
+    if (clip == nullptr)
+        return;
+
+    const auto r = rectOf (*clip, a.rows()[(size_t) rowIndex]).getIntersection (getLocalBounds());
+    renaming = clipId;
+    renameBox = std::make_unique<TextEditor>();
+    addAndMakeVisible (*renameBox);
+    renameBox->setFont (ui::small());
+    renameBox->setText (clip->name, false);
+    renameBox->setBounds (r.getX(), r.getY(), jlimit (120, 260, r.getWidth()), 20);
+    renameBox->selectAll();
+    renameBox->grabKeyboardFocus();
+    renameBox->onReturnKey = [this] { finishRename (true); };
+    renameBox->onEscapeKey = [this] { finishRename (false); };
+    renameBox->onFocusLost = [this] { finishRename (true); };
+}
+
+void Lanes::finishRename (bool keep)
+{
+    if (renameBox == nullptr)
+        return;
+
+    const auto box = std::move (renameBox);   // (so that losing focus as it goes doesn't come back here)
+    const auto text = box->getText();
+    const auto id = std::exchange (renaming, 0);
+
+    if (keep)
+        a.rename (id, text);
+
+    if (a.wantFocus != nullptr)
+        a.wantFocus();
+}
+
+String Lanes::takeName (const Array<int>& takes, int index)
+{
+    // "Take 2  ·  12.1 to 14.3": where it lies is said too, since a take can cover only part of the clip
+    const auto node = a.project.clipWithId (takes[index]);
+    const auto start = numberIn (node, ids::start);
+    return "Take " + String (index + 1) + String::fromUTF8 ("  \xc2\xb7  ") + a.project.barsBeats (start) + " to "
+         + a.project.barsBeats (start + numberIn (node, ids::length)) + (index == takes.size() - 1 ? "  (newest)" : "");
+}
+
+void Lanes::showTakesMenu (int clipId)
+{
+    const auto* clip = a.find (clipId);
+
+    if (clip == nullptr)
+        return;
+
+    PopupMenu menu;
+    menu.addSectionHeader ("Takes of this part");
+
+    for (int i = 0; i < clip->takes.size(); ++i)
+        menu.addItem (i + 1, takeName (clip->takes, i), true, clip->takes[i] == clipId);
+
+    menu.showMenuAsync (PopupMenu::Options(), [this, takes = clip->takes, clipId] (int result)
+    {
+        if (result > 0 && takes[result - 1] != clipId)
+            a.chooseTake (takes[result - 1]);
+    });
+}
+
+void Lanes::showClipMenu (int clipId, int64 at)
+{
+    enum { split = 1, duplicate, remove, mute, renameIt, gainUp, gainDown, gainReset, noFades, loopToIt, zoomToIt, firstTake = 100 };
+    const auto* clip = a.find (clipId);
+
+    if (clip == nullptr)
+        return;
+
+    const auto many = a.selected.size() > 1;
+    const auto inside = at > clip->start && at < clip->end();
+
+    PopupMenu menu;
+    menu.addItem (split, "Split at " + a.project.barsBeats (at), inside);
+    menu.addItem (duplicate, "Duplicate", true, false);
+    menu.addItem (mute, clip->mute ? "Unmute" : "Mute");
+    menu.addItem (renameIt, "Rename...", ! many);
+    menu.addSeparator();
+
+    if (clip->file.isNotEmpty())
+    {
+        PopupMenu gain;
+        gain.addItem (gainUp, "Louder by 1 dB");
+        gain.addItem (gainDown, "Quieter by 1 dB");
+        gain.addItem (gainReset, "Back to 0 dB", std::abs (clip->gainDb) > 0.05);
+        menu.addSubMenu ("Clip gain  (" + look::decibels (clip->gainDb) + ")", gain);
+        menu.addItem (noFades, "Remove fades", clip->fadeIn > 0 || clip->fadeOut > 0 || many);
+    }
+
+    if (clip->takes.size() > 1 && ! many)
+    {
+        PopupMenu takes;
+
+        for (int i = 0; i < clip->takes.size(); ++i)
+            takes.addItem (firstTake + i, takeName (clip->takes, i), true, clip->takes[i] == clipId);
+
+        menu.addSubMenu ("Takes  (" + String (clip->takes.size()) + ")", takes);
+    }
+
+    menu.addSeparator();
+    menu.addItem (loopToIt, "Loop the selection");
+    menu.addItem (zoomToIt, "Zoom to the selection");
+    menu.addSeparator();
+    menu.addItem (remove, many ? "Delete " + String ((int) a.selected.size()) + " clips" : String ("Delete"));
+
+    menu.showMenuAsync (PopupMenu::Options(), [this, clipId, at, takes = clip->takes] (int result)
+    {
+        if (result == split)            a.splitClipAt (clipId, at);
+        else if (result == duplicate)   a.duplicateSelected();
+        else if (result == remove)      a.deleteSelected();
+        else if (result == mute)        a.toggleMuteSelected();
+        else if (result == renameIt)    startRename (clipId);
+        else if (result == gainUp)      a.changeGainOfSelected (1.0);
+        else if (result == gainDown)    a.changeGainOfSelected (-1.0);
+        else if (result == gainReset)   a.resetGainOfSelected();
+        else if (result == noFades)     a.removeFadesOfSelected();
+        else if (result == loopToIt)    a.setLoopToSelection();
+        else if (result == zoomToIt)    a.zoomToSelection();
+        else if (result >= firstTake && isPositiveAndBelow (result - firstTake, takes.size()) && takes[result - firstTake] != clipId)
+            a.chooseTake (takes[result - firstTake]);
+    });
+}
+
+void Lanes::showLaneMenu (int64 at)
+{
+    enum { locate = 1, selectAll, fit, splitTool, snap };
+    PopupMenu menu;
+    menu.addItem (locate, "Move the playhead to " + a.project.barsBeats (at));
+    menu.addItem (selectAll, "Select all clips");
+    menu.addSeparator();
+    menu.addItem (splitTool, "Split tool", true, a.splitTool);
+    menu.addItem (snap, "Snap to the grid", true, a.snapOn);
+    menu.addSeparator();
+    menu.addItem (fit, "Zoom to fit everything");
+
+    menu.showMenuAsync (PopupMenu::Options(), [this, at] (int result)
+    {
+        if (result == locate)           a.daw.locate (at);
+        else if (result == selectAll)   a.selectAll();
+        else if (result == fit)         a.zoomToFit();
+        else if (result == splitTool || result == snap)
+        {
+            (result == snap ? a.snapOn : a.splitTool) ^= true;
+
+            if (a.onChange != nullptr)
+                a.onChange (Arrange::view | Arrange::status);
+        }
+    });
+}
+}

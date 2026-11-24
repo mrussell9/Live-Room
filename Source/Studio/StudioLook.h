@@ -1,0 +1,352 @@
+#pragma once
+
+#include "../MainComponent.h"
+#include "Studio.h"
+
+/** What the Studio tab's screens share: how they read the project, the few colours they add to Live Room's
+    palette, the icons (drawn as paths, like the rest of the app's) and the small flat button they are shown on.
+*/
+namespace studio
+{
+// Reading values out of the project tree (a project read from a file holds text, so everything is converted).
+inline int64 numberIn (const ValueTree& v, const Identifier& property)   { return (int64) v.getProperty (property); }
+inline bool flagIn (const ValueTree& v, const Identifier& property)      { return (bool) v.getProperty (property); }
+inline String textIn (const ValueTree& v, const Identifier& property)    { return v.getProperty (property).toString(); }
+
+namespace look
+{
+    const Colour lanes     { 0xff13151a };   // behind the clips: a little darker than the window, so clips stand forward
+    const Colour gridBar   { 0x16ffffff };   // a line at every bar
+    const Colour gridBeat  { 0x09ffffff };   // and a fainter one at every beat
+    const Colour playhead  { 0xfff4f1ea };
+    const Colour mutedLit  { 0xffc4c8d2 };   // a lit Mute button: pale, so it is never mistaken for Record (red) or Solo (amber)
+
+    constexpr int headerWidth = 256;         // the column of track headers
+    constexpr int rulerHeight = 30;
+    constexpr int barHeight = 52;            // the Studio's transport bar
+    constexpr int statusHeight = 24;         // the line along the bottom
+    constexpr int scrollBarSize = 12;
+
+    /** The colour a track is drawn in. Every track of one band member takes the colour of that member's first
+        track, so a player's wet and dry (or MIDI) tracks read as one thing.
+    */
+    inline Colour colourOf (const ValueTree& track)
+    {
+        auto source = track;
+        const auto member = textIn (track, ids::member);
+
+        if (member.isNotEmpty())
+            for (const auto& other : track.getParent())
+                if (other.hasType (ids::TRACK) && textIn (other, ids::member) == member)
+                {
+                    source = other;
+                    break;
+                }
+
+        const auto colour = Colour::fromString (textIn (source, ids::colour));
+        return colour.isTransparent() ? Colour (0xff4f9df7) : colour.withAlpha (1.0f);
+    }
+
+    inline void drawCaption (Graphics& g, const String& text, Rectangle<int> area, Justification justification = Justification::centredLeft)
+    {
+        g.setColour (ui::dimText);
+        g.setFont (ui::caption());
+        g.drawText (text.toUpperCase(), area, justification);
+    }
+
+    /** "+2.5 dB", "0.0 dB", "-inf". */
+    inline String decibels (double db)
+    {
+        if (db <= -100.0)
+            return "-inf";
+
+        return (db > 0.04 ? "+" : "") + String (std::abs (db) < 0.05 ? 0.0 : db, 1) + " dB";
+    }
+
+    inline String panText (double pan)
+    {
+        const auto amount = roundToInt (std::abs (pan) * 100.0);
+        return amount == 0 ? String ("C") : (pan < 0.0 ? "L" : "R") + String (amount);
+    }
+}
+
+//==============================================================================
+/** The icons, each drawn in a 16 x 16 box. */
+namespace icons
+{
+    inline Path stroked (const Path& line, float thickness = 1.5f)
+    {
+        Path out;
+        PathStrokeType (thickness, PathStrokeType::curved, PathStrokeType::rounded).createStrokedPath (out, line);
+        return out;
+    }
+
+    inline Path play()
+    {
+        Path p;
+        p.addTriangle (4.5f, 2.8f, 13.5f, 8.0f, 4.5f, 13.2f);
+        return p.createPathWithRoundedCorners (1.2f);
+    }
+
+    inline Path stop()      { Path p; p.addRoundedRectangle (3.5f, 3.5f, 9.0f, 9.0f, 1.2f); return p; }
+    inline Path record()    { Path p; p.addEllipse (3.0f, 3.0f, 10.0f, 10.0f); return p; }
+
+    inline Path toStart()
+    {
+        Path p;
+        p.addTriangle (13.0f, 3.0f, 13.0f, 13.0f, 5.5f, 8.0f);
+        p = p.createPathWithRoundedCorners (1.0f);
+        p.addRoundedRectangle (3.0f, 3.0f, 2.0f, 10.0f, 0.8f);
+        return p;
+    }
+
+    inline Path loop()
+    {
+        // a rounded track with a gap at the top left, and an arrowhead closing it
+        Path line;
+        line.startNewSubPath (7.5f, 4.0f);
+        line.lineTo (11.0f, 4.0f);
+        line.addArc (8.0f, 4.0f, 6.0f, 8.0f, 0.0f, MathConstants<float>::pi);
+        line.lineTo (5.0f, 12.0f);
+        line.addArc (2.0f, 4.0f, 6.0f, 8.0f, MathConstants<float>::pi, MathConstants<float>::pi * 1.62f);
+        auto p = stroked (line);
+        p.addTriangle (5.2f, 1.4f, 5.2f, 6.6f, 8.6f, 4.0f);
+        return p;
+    }
+
+    inline Path punch()
+    {
+        // a record dot between two posts: record only between here and there
+        Path p;
+        p.addRoundedRectangle (2.0f, 2.5f, 1.6f, 11.0f, 0.8f);
+        p.addRoundedRectangle (12.4f, 2.5f, 1.6f, 11.0f, 0.8f);
+        p.addEllipse (5.2f, 5.2f, 5.6f, 5.6f);
+        return p;
+    }
+
+    inline Path metronome()
+    {
+        Path body;
+        body.startNewSubPath (4.0f, 13.5f);
+        body.lineTo (6.3f, 2.5f);
+        body.lineTo (9.7f, 2.5f);
+        body.lineTo (12.0f, 13.5f);
+        body.closeSubPath();
+        auto p = stroked (body, 1.4f);
+        Path arm;
+        arm.startNewSubPath (8.0f, 11.0f);
+        arm.lineTo (12.6f, 4.2f);
+        p.addPath (stroked (arm, 1.4f));
+        return p;
+    }
+
+    inline Path magnet()
+    {
+        // a horseshoe, its two poles cut off from the body by a gap
+        Path u;
+        u.startNewSubPath (4.6f, 6.6f);
+        u.lineTo (4.6f, 9.2f);
+        u.addArc (4.6f, 5.8f, 6.8f, 6.8f, -MathConstants<float>::halfPi, -MathConstants<float>::halfPi - MathConstants<float>::pi);
+        u.lineTo (11.4f, 6.6f);
+        Path p;
+        PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::butt).createStrokedPath (p, u);
+        p.addRectangle (3.3f, 2.6f, 2.6f, 2.6f);
+        p.addRectangle (10.1f, 2.6f, 2.6f, 2.6f);
+        return p;
+    }
+
+    inline Path scissors()
+    {
+        Path rings;
+        rings.addEllipse (2.2f, 9.6f, 4.0f, 4.0f);
+        rings.addEllipse (9.8f, 9.6f, 4.0f, 4.0f);
+        auto p = stroked (rings, 1.3f);
+        Path blades;
+        blades.startNewSubPath (5.4f, 10.2f);
+        blades.lineTo (11.6f, 2.2f);
+        blades.startNewSubPath (10.6f, 10.2f);
+        blades.lineTo (4.4f, 2.2f);
+        p.addPath (stroked (blades, 1.3f));
+        return p;
+    }
+
+    inline Path follow()
+    {
+        // an arrow running into the playhead
+        Path line;
+        line.startNewSubPath (2.0f, 8.0f);
+        line.lineTo (8.6f, 8.0f);
+        line.startNewSubPath (6.0f, 5.2f);
+        line.lineTo (8.8f, 8.0f);
+        line.lineTo (6.0f, 10.8f);
+        auto p = stroked (line, 1.4f);
+        p.addRoundedRectangle (11.4f, 2.5f, 1.8f, 11.0f, 0.9f);
+        return p;
+    }
+
+    inline Path layers()
+    {
+        Path top;
+        top.startNewSubPath (8.0f, 2.5f);
+        top.lineTo (14.0f, 6.0f);
+        top.lineTo (8.0f, 9.5f);
+        top.lineTo (2.0f, 6.0f);
+        top.closeSubPath();
+        Path under;
+        under.startNewSubPath (2.6f, 9.4f);
+        under.lineTo (8.0f, 12.6f);
+        under.lineTo (13.4f, 9.4f);
+        auto p = top;
+        p.addPath (stroked (under, 1.3f));
+        return p;
+    }
+
+    inline Path plus()
+    {
+        Path p;
+        p.addRoundedRectangle (7.2f, 3.0f, 1.6f, 10.0f, 0.8f);
+        p.addRoundedRectangle (3.0f, 7.2f, 10.0f, 1.6f, 0.8f);
+        return p;
+    }
+
+    inline Path minus()     { Path p; p.addRoundedRectangle (3.0f, 7.2f, 10.0f, 1.6f, 0.8f); return p; }
+
+    inline Path chevron()
+    {
+        Path line;
+        line.startNewSubPath (4.5f, 6.5f);
+        line.lineTo (8.0f, 10.0f);
+        line.lineTo (11.5f, 6.5f);
+        return stroked (line, 1.5f);
+    }
+
+    inline Path fit()
+    {
+        // two arrowheads pushing out to two posts: everything, edge to edge
+        Path p;
+        p.addRoundedRectangle (1.8f, 3.0f, 1.5f, 10.0f, 0.7f);
+        p.addRoundedRectangle (12.7f, 3.0f, 1.5f, 10.0f, 0.7f);
+        Path line;
+        line.startNewSubPath (5.0f, 8.0f);
+        line.lineTo (11.0f, 8.0f);
+        line.startNewSubPath (6.8f, 6.0f);
+        line.lineTo (4.8f, 8.0f);
+        line.lineTo (6.8f, 10.0f);
+        line.startNewSubPath (9.2f, 6.0f);
+        line.lineTo (11.2f, 8.0f);
+        line.lineTo (9.2f, 10.0f);
+        p.addPath (stroked (line, 1.3f));
+        return p;
+    }
+
+    inline Path warning()
+    {
+        Path t;
+        t.addTriangle (8.0f, 2.0f, 14.5f, 13.5f, 1.5f, 13.5f);
+        t = t.createPathWithRoundedCorners (1.5f);
+        t.setUsingNonZeroWinding (false);
+        t.addRoundedRectangle (7.3f, 6.0f, 1.4f, 4.2f, 0.7f);
+        t.addEllipse (7.2f, 11.0f, 1.6f, 1.6f);
+        return t;
+    }
+
+    /** Draws an icon centred in `area` at `size` pixels across. */
+    inline void draw (Graphics& g, const Path& icon, Rectangle<float> area, float size = 16.0f)
+    {
+        const auto scale = size / 16.0f;
+        g.fillPath (icon, AffineTransform::scale (scale).translated (area.getCentreX() - size * 0.5f, area.getCentreY() - size * 0.5f));
+    }
+}
+
+//==============================================================================
+/** A flat button showing an icon, a word, or both. As a switch it lights up in `lit` while it is on. */
+class IconButton final : public Button
+{
+public:
+    IconButton (const String& name, Path iconToShow, const String& tooltip = {})  : Button (name), icon (std::move (iconToShow))
+    {
+        setTooltip (tooltip);
+        setWantsKeyboardFocus (false);   // the keyboard belongs to the timeline
+        setMouseClickGrabsKeyboardFocus (false);
+    }
+
+    Path icon;
+    String label;                 // shown beside the icon (or alone)
+    Colour lit = ui::accent;      // its fill while on
+    Colour litText = ui::onAccent;
+    Colour tint;                  // the icon's colour while off, if not the usual
+    bool outlined = false;        // a hairline box round it: for buttons that open a menu
+    bool chevron = false;         // a little arrow at the right: it opens a menu
+    bool quiet = false;           // while on it is only raised, with its icon in amber: for switches that are usually on
+    Colour dot;                   // a small light before the label, if not transparent
+    float iconSize = 16.0f;
+
+    void paintButton (Graphics& g, bool over, bool down) override
+    {
+        const auto area = getLocalBounds().toFloat().reduced (0.5f);
+        const auto on = getToggleState();
+        const auto alpha = isEnabled() ? 1.0f : 0.35f;
+
+        if (on)
+        {
+            g.setColour ((quiet ? Colour (0xff383d4a) : lit).withMultipliedAlpha (alpha).brighter (over ? 0.1f : 0.0f));
+            g.fillRoundedRectangle (area, ui::corner);
+        }
+        else
+        {
+            if (outlined)
+            {
+                g.setColour (ui::control.withMultipliedAlpha (alpha));
+                g.fillRoundedRectangle (area, ui::corner);
+                g.setColour (Colours::white.withAlpha (0.08f));
+                g.drawRoundedRectangle (area, ui::corner, 1.0f);
+            }
+
+            if (isEnabled() && (over || down))
+            {
+                g.setColour (Colours::white.withAlpha (down ? 0.12f : 0.06f));
+                g.fillRoundedRectangle (area, ui::corner);
+            }
+        }
+
+        const auto colour = (on ? (quiet ? lit : litText) : (tint.isTransparent() ? ui::text.withAlpha (over ? 1.0f : 0.8f) : tint)).withMultipliedAlpha (alpha);
+        g.setColour (colour);
+        const auto wordOnly = icon.isEmpty() && ! chevron && dot.isTransparent();
+        auto content = area.reduced (label.isNotEmpty() && ! wordOnly ? 9.0f : 0.0f, 0.0f);
+
+        if (chevron)
+            icons::draw (g, icons::chevron(), content.removeFromRight (12.0f), 12.0f);
+
+        if (! dot.isTransparent())
+        {
+            const auto light = content.removeFromLeft (7.0f).withSizeKeepingCentre (7.0f, 7.0f);
+            g.setColour (dot);
+            g.fillEllipse (light);
+            g.setColour (colour);
+            content.removeFromLeft (8.0f);
+        }
+
+        if (! icon.isEmpty())
+        {
+            if (label.isEmpty())
+            {
+                icons::draw (g, icon, content, iconSize);
+            }
+            else
+            {
+                icons::draw (g, icon, content.removeFromLeft (iconSize), iconSize);
+                content.removeFromLeft (6.0f);
+            }
+        }
+
+        if (label.isNotEmpty())
+        {
+            if (! on && ! tint.isTransparent())   // (a tint colours the icon only)
+                g.setColour (ui::text.withAlpha (over ? 1.0f : 0.88f).withMultipliedAlpha (alpha));
+
+            g.setFont (wordOnly && getWidth() < 30 ? ui::font (10.5f, ui::Weight::bold) : ui::strong());
+            g.drawText (label, content, wordOnly ? Justification::centred : Justification::centredLeft, ! wordOnly);
+        }
+    }
+};
+}

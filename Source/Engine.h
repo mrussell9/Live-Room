@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "Studio/Timeline.h"
+#include "Studio/Probe.h"
 
 namespace studio { class Studio; }
 
@@ -120,6 +121,8 @@ public:
     std::atomic<bool> resync { false };         // `beats` was just set to a new place: the click starts afresh from there
     std::atomic<bool> recording { false };
     std::atomic<int> clickDelay { 0 };          // samples: how late the graph delivers the timeline, so the click can match it
+    std::atomic<bool> looping { false };        // the timeline's loop, for the plugins
+    std::atomic<int64> loopStart { 0 }, loopEnd { 0 };
 };
 
 //==============================================================================
@@ -489,6 +492,7 @@ private:
     AudioProcessorPlayer player;
     AudioProcessorGraph::Node::Ptr audioIn, audioOut, midiIn, master, studioMix;
     std::unique_ptr<studio::Studio> studioPtr;
+    std::unique_ptr<LiveProbe> probe;    // test copies only: measures the audio path (Studio/Probe.h)
     AudioProcessorGraph::Node::Ptr makeFeed (Member&);
     MidiDeviceListConnection midiListConnection;
 

@@ -199,7 +199,13 @@ Optional<AudioPlayHead::PositionInfo> Transport::getPosition() const
     info.setPpqPositionOfLastBarStart (std::floor (position / perBar) * perBar);
     info.setIsPlaying (drive.load() < 0 ? playing.load() : drive.load() == 1);   // not during a count-in
     info.setIsRecording (recording.load());
-    info.setIsLooping (false);
+    info.setIsLooping (looping.load());
+
+    if (looping.load())
+    {
+        const auto beatsPerSample = (double) bpm.load() / (60.0 * sampleRate.load());
+        info.setLoopPoints (LoopPoints { (double) loopStart.load() * beatsPerSample, (double) loopEnd.load() * beatsPerSample });
+    }
     return info;
 }
 
@@ -568,7 +574,11 @@ Engine::Engine()
     player.setProcessor (&graph);
     timeline.attach (player, graph);
     timeline.muteOutput = overrideDir.isNotEmpty() && SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_SILENT", {}).isNotEmpty();
-    deviceManager.addAudioCallback (&timeline);   // the timeline runs the player, block by block
+    if (LiveProbe::wanted())
+        probe = std::make_unique<LiveProbe> (timeline, deviceManager, transport.samples, [this] (int note) { playTestNote (note); }, [this] { setPlaying (true); });
+
+    // the timeline runs the player, block by block
+    deviceManager.addAudioCallback (probe != nullptr ? static_cast<AudioIODeviceCallback*> (probe.get()) : &timeline);
     deviceManager.addMidiInputDeviceCallback ({}, &player);
     deviceManager.addMidiInputDeviceCallback ({}, &midiLog);
     deviceManager.addChangeListener (this);
@@ -601,7 +611,7 @@ Engine::~Engine()
     deviceManager.removeChangeListener (this);
     deviceManager.removeMidiInputDeviceCallback ({}, &midiLog);
     deviceManager.removeMidiInputDeviceCallback ({}, &player);
-    deviceManager.removeAudioCallback (&timeline);
+    deviceManager.removeAudioCallback (probe != nullptr ? static_cast<AudioIODeviceCallback*> (probe.get()) : &timeline);
     player.setProcessor (nullptr);
     graph.clear();
 }

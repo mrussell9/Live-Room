@@ -28,6 +28,15 @@ target_sources(LiveRoom PRIVATE
     Source/Studio/Project.cpp
     Source/Studio/Studio.cpp
     Source/Studio/Timeline.cpp
+    Source/Studio/Arrange.cpp
+    Source/Studio/Lanes.cpp
+    Source/Studio/Peaks.cpp
+    Source/Studio/Ruler.cpp
+    Source/Studio/StudioSheets.cpp
+    Source/Studio/StudioTest.cpp
+    Source/Studio/StudioView.cpp
+    Source/Studio/TrackHeader.cpp
+    Source/Studio/TransportBar.cpp
     Source/Snapshot.mm)
 
 # Artwork rendered by art/render.py

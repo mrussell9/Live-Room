@@ -144,7 +144,10 @@ struct ClipPlan
     std::shared_ptr<Source> source;
 };
 
-struct MidiEvent
+/** How many bytes a channel message has, from its first: two for a program change or channel pressure, else three. */
+inline int midiSize (uint8 status) noexcept   { return (status & 0xf0) == 0xc0 || (status & 0xf0) == 0xd0 ? 2 : 3; }
+
+struct MidiEvent   // a channel message of any kind, with its channel
 {
     int64 t = 0;                   // on the timeline
     uint8 bytes[3] {};
@@ -452,7 +455,8 @@ public:
     void setStateInformation (const void*, int) override  {}
 
 private:
-    void endNotes (MidiBuffer&);
+    void endNotes (MidiBuffer&, bool everyChannel);
+    void noteSent (const uint8* bytes) noexcept;
     void log (int64 at, const uint8* bytes, bool fromTrack) noexcept;
 
     Timeline& timeline;
@@ -461,7 +465,9 @@ private:
     float drive = 0.0f;                        // 0 = the live input is heard, 1 = the track
     bool midiDriven = false;
     const Snapshot* lastSnapshot = nullptr;
-    std::bitset<128> sounding;
+    // what the track has left the plugin holding, to be put right when it stops, jumps or lets go
+    std::array<std::bitset<128>, 16> sounding, pressed;   // notes on, and notes with pressure on them (a cymbal being choked)
+    uint16 used = 0, bent = 0, pressured = 0;              // channels played on, with the pitch wheel moved, with channel pressure
     double sinePhase = 0.0;
     std::atomic<const TestNotes*> testNotes { nullptr };
     std::shared_ptr<const TestNotes> heldTestNotes;

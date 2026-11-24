@@ -54,6 +54,7 @@ inline String styleOf (const Component& c)               { return c.getPropertie
 }
 
 class RoomComponent;
+namespace studio { class StudioView; }
 
 //==============================================================================
 /** One band member standing in the room: draggable, selectable, double-click to open the plugin. */
@@ -393,6 +394,7 @@ public:
     void showMidi();                   // opens the MIDI monitor
     void pinPanel (const String& name);   // developer aid: "transport", "phones" or "midi", kept open for a screenshot
     void showMixer (bool show, int mixOwnerId = 0);   // switches between the Stage and Mixer tabs
+    void showStudio();                 // switches to the Studio tab (Studio/StudioView.h)
 
 private:
     void changeListenerCallback (ChangeBroadcaster*) override;
@@ -413,8 +415,9 @@ private:
     TextButton transportButton { "Transport" };   // opens the transport panel, and shows at a glance what it is doing
     MixerPanel mixer { engine };
     Remote remote { engine };
-    bool mixerShown = false;
-    TextButton stageTab { "Stage" }, mixerTab { "Mixer" };
+    bool mixerShown = false, studioShown = false;
+    TextButton stageTab { "Stage" }, mixerTab { "Mixer" }, studioTab { "Studio" };
+    std::unique_ptr<studio::StudioView> studioView;   // the Studio tab: the arrange view of what the band has recorded
     TextButton addButton { "Add Member" }, settingsButton { "Settings" };
     String statusText;                 // the audio device's read-out in the top bar, or a passing notice
     Rectangle<int> statusArea;

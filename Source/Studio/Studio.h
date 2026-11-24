@@ -72,6 +72,22 @@ public:
     AudioThumbnailCache& thumbnails();
     AudioFormatManager& formats();
 
+    /** A take while it is being recorded, for drawing it as it grows (the file itself can't be read for a
+        thumbnail until it is closed). `start` is where the clip will begin on the timeline and `length` how much
+        of it there is so far, in samples. Its picture is one lowest and one highest sample (-1..1, all channels
+        together) for every `samplesPerPeak` samples from `start`; there are `numPeaks` of them so far.
+        takeSoFar fills in `info` and appends the peaks from number `firstPeak` on to `minima` and `maxima` (pass
+        how many you already have, so each call only brings the new ones). It returns false if that track is not
+        being recorded. A MIDI track's take has a start and a length but no peaks. Message thread.
+    */
+    struct TakeSoFar
+    {
+        int64 start = 0, length = 0;
+        int samplesPerPeak = 0, numPeaks = 0;
+    };
+
+    bool takeSoFar (int trackId, TakeSoFar& info, int firstPeak, std::vector<float>& minima, std::vector<float>& maxima) const;
+
     // ---- export
     /** Renders a stretch of the timeline to WAV files faster than real time, exactly as it would play: the mix,
         and optionally a file per track. `progress` is called on the message thread with 0..1; returning false

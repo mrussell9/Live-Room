@@ -149,8 +149,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             return false;
 
         const ScopedValueSetter<bool> quiet (ownChange, true);
-        project.tree.setProperty (ids::sampleRate, rate, nullptr);
-        return true;
+        return project.setSampleRate (rate);
     }
 
     String rateMessage() const
@@ -170,20 +169,30 @@ struct Studio::Impl final : private ValueTree::Listener,
     */
     void opened()
     {
+        recover();
+        project.undo.clearUndoHistory();
+        writeSettings();
+
+        if (! heldForBand)
+            agreeOnTempo();
+    }
+
+    /** One clock, one tempo. A project with recordings in it brings its tempo to the band; an empty one takes the band's. */
+    void agreeOnTempo()
+    {
+        const ScopedValueSetter<bool> quiet (ownChange, true);
+
         if (hasClips())
         {
-            const ScopedValueSetter<bool> quiet (ownChange, true);
             engine.transport.bpm.store ((float) project.bpm());
             engine.transport.beatsPerBar.store (project.beatsPerBar());
+            engine.sendChangeMessage();
         }
         else
         {
             project.setTempo ((double) engine.transport.bpm.load(), engine.transport.beatsPerBar.load());
+            project.undo.clearUndoHistory();
         }
-
-        recover();
-        project.undo.clearUndoHistory();
-        writeSettings();
     }
 
     bool leaveProject()   // before another takes its place
@@ -191,13 +200,29 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (exporting != nullptr)
             return false;
 
-        finishRecording();
-        halt();
+        finishRecording();   // (a recording in progress ends here, and the timeline with it)
 
         if (project.isDirty())
             project.save();
 
         return true;
+    }
+
+    /** The project has just been replaced by another. If the band's clock is running (they are playing to the
+        click), it is left alone: same tempo, same place, and the new project's tracks stay silent until the
+        transport is next stopped. Otherwise the new project starts from its beginning.
+    */
+    void arrived (bool mayHold)
+    {
+        heldForBand = mayHold && playing;
+
+        if (! heldForBand)
+        {
+            timeline.go ({});
+            playBegan = 0;
+        }
+
+        trackStates.clear();   // (ids start again in another project: no old meter may be taken for a new track's)
     }
 
     bool newProject (const String& name)
@@ -210,9 +235,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (! project.create (projectsFolder(), name, rate, (double) engine.transport.bpm.load(), engine.transport.beatsPerBar.load()))
             return false;
 
-        timeline.go ({});   // back to the start
-        playBegan = 0;
-        trackStates.clear();   // (ids start again in a new project: no old meter may be taken for a new track's)
+        arrived (false);   // (an empty project at the band's tempo: nothing to hold back)
         writeSettings();
         changed();
         return true;
@@ -223,10 +246,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (! leaveProject() || name.isEmpty() || ! project.open (projectsFolder().getChildFile (name)))
             return false;
 
+        arrived (true);
         opened();
-        timeline.go ({});
-        playBegan = 0;
-        trackStates.clear();
         changed();
         return true;
     }
@@ -237,18 +258,9 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (project.folder() != File())
             return true;
 
-        const auto keep = project.tree.createCopy();
-        const auto rate = deviceRate() > 0.0 ? deviceRate() : project.sampleRate();
-
-        if (! project.create (projectsFolder(), "Practice " + Time::getCurrentTime().formatted ("%Y-%m-%d"), rate, project.bpm(), project.beatsPerBar()))
+        if (! project.saveAs (projectsFolder(), "Practice " + Time::getCurrentTime().formatted ("%Y-%m-%d")))
             return false;
 
-        // What was in the unsaved project (its tracks, who is armed) comes along.
-        const auto name = textOf (project.tree, ids::name);
-        project.tree.copyPropertiesAndChildrenFrom (keep, nullptr);
-        project.tree.setProperty (ids::name, name, nullptr);
-        project.tree.setProperty (ids::sampleRate, rate, nullptr);
-        project.save();
         writeSettings();
         return true;
     }
@@ -268,7 +280,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
     void valueTreePropertyChanged (ValueTree& tree, const Identifier& name) override
     {
-        if (tree == project.tree && (name == ids::bpm || name == ids::beatsPerBar) && ! ownChange)
+        if (tree == project.tree && (name == ids::bpm || name == ids::beatsPerBar) && ! ownChange && ! heldForBand)
         {
             // The project's tempo is the band's tempo.
             const ScopedValueSetter<bool> quiet (ownChange, true);
@@ -295,7 +307,7 @@ struct Studio::Impl final : private ValueTree::Listener,
     // ChangeListener: the band changed (someone joined or left, a plugin, the tempo...)
     void changeListenerCallback (ChangeBroadcaster*) override
     {
-        if (! ownChange && (std::abs ((double) engine.transport.bpm.load() - project.bpm()) > 1.0e-4
+        if (! ownChange && ! heldForBand && (std::abs ((double) engine.transport.bpm.load() - project.bpm()) > 1.0e-4
                             || engine.transport.beatsPerBar.load() != project.beatsPerBar()))
         {
             const ScopedValueSetter<bool> quiet (ownChange, true);
@@ -346,15 +358,18 @@ struct Studio::Impl final : private ValueTree::Listener,
         auto snap = std::make_shared<Snapshot>();
         problems.clear();
         builtFor = bandSignature();
-        const auto playable = rateMatches();
+        const auto playable = rateMatches() && ! heldForBand;
         const auto rate = project.sampleRate();
+
+        if (heldForBand)
+            problems.add ("This project was opened while the band's transport was running: its tracks will play, at its own tempo, once the transport has been stopped.");
 
         snap->sampleRate = rate;
         snap->loopStart = intOf (project.tree, ids::loopStart);
         snap->loopEnd = intOf (project.tree, ids::loopEnd);
         snap->loopOn = flagOf (project.tree, ids::loopOn) && snap->loopEnd > snap->loopStart;
 
-        if (! playable && hasClips())
+        if (! playable && ! heldForBand && hasClips())
             problems.add (rateMessage());
 
         auto anySolo = false;
@@ -448,26 +463,91 @@ struct Studio::Impl final : private ValueTree::Listener,
                         if (t < start || t >= end)
                             continue;
 
+                        const auto channel = (uint8) (jlimit (1, 16, (int) item.getProperty (ids::channel, 1)) - 1);
+                        const auto d1 = (int) intOf (item, ids::d1), d2 = (int) intOf (item, ids::d2);
+                        const auto seven = [] (int64 value) { return (uint8) jlimit (0, 127, (int) value); };
+
                         if (item.hasType (ids::NOTE))
                         {
-                            const auto note = (uint8) jlimit (0, 127, (int) intOf (item, ids::note));
                             const auto off = jlimit (t + 1, end, t + intOf (item, ids::length));
-                            plan.events.push_back ({ t, { 0x90, note, (uint8) jlimit (1, 127, (int) intOf (item, ids::velocity)) } });
-                            plan.events.push_back ({ off, { 0x80, note, 0 } });
+                            plan.events.push_back ({ t, { (uint8) (0x90 | channel), seven (intOf (item, ids::note)), (uint8) jlimit (1, 127, (int) intOf (item, ids::velocity)) } });
+                            plan.events.push_back ({ off, { (uint8) (0x80 | channel), seven (intOf (item, ids::note)), 0 } });
                         }
                         else if (item.hasType (ids::CC))
                         {
-                            plan.events.push_back ({ t, { 0xb0, (uint8) jlimit (0, 127, (int) intOf (item, ids::number)),
-                                                              (uint8) jlimit (0, 127, (int) intOf (item, ids::value)) } });
+                            plan.events.push_back ({ t, { (uint8) (0xb0 | channel), seven (intOf (item, ids::number)), seven (intOf (item, ids::value)) } });
+                        }
+                        else if (item.hasType (ids::EVENT))
+                        {
+                            const auto kind = textOf (item, ids::status);
+
+                            if (kind == "polyAftertouch")    plan.events.push_back ({ t, { (uint8) (0xa0 | channel), seven (d1), seven (d2) } });
+                            else if (kind == "aftertouch")   plan.events.push_back ({ t, { (uint8) (0xd0 | channel), seven (d1), 0 } });
+                            else if (kind == "program")      plan.events.push_back ({ t, { (uint8) (0xc0 | channel), seven (d1), 0 } });
+                            else if (kind == "pitchBend")    plan.events.push_back ({ t, { (uint8) (0xe0 | channel), (uint8) (jlimit (0, 16383, d1) & 0x7f), (uint8) (jlimit (0, 16383, d1) >> 7) } });
                         }
                     }
                 }
             }
 
+            // Where two clips of a track overlap, the later one in the track's list (the newer) is the one
+            // heard; the other is cut away beneath it. Only under the newer clip's own fade in and fade out are
+            // both heard, the older one fading the opposite way: a crossfade. (So a punched-in take, which
+            // overlaps its neighbours by exactly its fades, plays as it always did.)
+            {
+                std::vector<ClipPlan> heard;
+
+                for (size_t i = 0; i < plan.clips.size(); ++i)
+                {
+                    std::vector<ClipPlan> pieces { plan.clips[i] };
+
+                    for (size_t j = i + 1; j < plan.clips.size(); ++j)
+                    {
+                        const auto& top = plan.clips[j];
+                        const auto coreFrom = top.start + top.fadeIn, coreTo = top.end - top.fadeOut;
+                        std::vector<ClipPlan> left;
+
+                        for (const auto& piece : pieces)
+                        {
+                            if (coreTo <= coreFrom || piece.end <= coreFrom || piece.start >= coreTo)
+                            {
+                                left.push_back (piece);
+                                continue;
+                            }
+
+                            if (piece.start < coreFrom)
+                            {
+                                auto before = piece;
+                                before.end = coreFrom;
+                                before.fadeIn = jmin (piece.fadeIn, before.end - before.start);
+                                before.fadeOut = jmin (top.fadeIn, before.end - before.start);
+                                left.push_back (before);
+                            }
+
+                            if (piece.end > coreTo)
+                            {
+                                auto after = piece;
+                                after.start = coreTo;
+                                after.fileStart = piece.fileStart + (coreTo - piece.start);
+                                after.fadeIn = jmin (top.fadeOut, after.end - after.start);
+                                after.fadeOut = jmin (piece.fadeOut, after.end - after.start);
+                                left.push_back (after);
+                            }
+                        }
+
+                        pieces.swap (left);
+                    }
+
+                    heard.insert (heard.end(), pieces.begin(), pieces.end());
+                }
+
+                plan.clips.swap (heard);
+            }
+
             std::sort (plan.clips.begin(), plan.clips.end(), [] (const ClipPlan& a, const ClipPlan& b) { return a.start < b.start; });
 
-            // At the same moment: note-offs, then controllers, then note-ons (so a re-struck note sounds).
-            const auto rank = [] (const MidiEvent& e) { return e.bytes[0] == 0x80 ? 0 : e.bytes[0] == 0xb0 ? 1 : 2; };
+            // At the same moment: note-offs, then controllers and the rest, then note-ons (so a re-struck note sounds).
+            const auto rank = [] (const MidiEvent& e) { return (e.bytes[0] & 0xf0) == 0x80 ? 0 : (e.bytes[0] & 0xf0) == 0x90 ? 2 : 1; };
             std::stable_sort (plan.events.begin(), plan.events.end(),
                               [&rank] (const MidiEvent& a, const MidiEvent& b) { return a.t != b.t ? a.t < b.t : rank (a) < rank (b); });
 
@@ -484,12 +564,33 @@ struct Studio::Impl final : private ValueTree::Listener,
         timeline.stop();
         playing = false;
         engine.transport.playing.store (false);
+
+        if (std::exchange (heldForBand, false))   // a project opened while the band played now takes its place properly
+        {
+            agreeOnTempo();
+            timeline.go ({});
+            playBegan = 0;
+            triggerAsyncUpdate();
+        }
+    }
+
+    bool deviceRunning() const
+    {
+        auto* device = engine.deviceManager.getCurrentAudioDevice();
+        return device != nullptr && device->isPlaying();
     }
 
     void play()
     {
-        if (playing || exporting != nullptr || deviceRate() <= 0.0)
+        if (playing || exporting != nullptr)
             return;
+
+        if (! deviceRunning())   // nothing would move: say so rather than look as if it were playing
+        {
+            notice = "The audio device is not running.";
+            owner.sendChangeMessage();
+            return;
+        }
 
         handleUpdateNowIfNeeded();
         playBegan = timeline.position();
@@ -501,6 +602,9 @@ struct Studio::Impl final : private ValueTree::Listener,
         timeline.go (start);
 
         playing = true;
+        blocksSeen = timeline.blocksMade.load();
+        blocksSeenAt = Time::getMillisecondCounter();
+        notice.clear();
         engine.transport.playing.store (true);
         owner.sendChangeMessage();
         engine.sendChangeMessage();
@@ -611,9 +715,49 @@ struct Studio::Impl final : private ValueTree::Listener,
         std::unique_ptr<MidiSink> midi;
         std::unique_ptr<AudioFormatWriter> writer;
         std::vector<MidiSink::Event> events;
-        int64 written = 0;
+        std::atomic<int64> written { 0 };
         bool failed = false;
         std::shared_ptr<TrackState> meter;
+
+        // MIDI is kept in memory until the take ends; a copy goes to a small file as it arrives, so that a
+        // take cut short by a crash can be put back like the audio.
+        File midiFile;
+        std::unique_ptr<FileOutputStream> midiOut;
+        size_t midiWritten = 0;
+
+        // A picture of the take as it grows, for the screen: the lowest and highest sample of every
+        // `samplesPerPeak`, counted from the take's first sample on the timeline (after `shift`).
+        static constexpr int samplesPerPeak = 512;
+        CriticalSection peakLock;
+        std::vector<float> minima, maxima;
+        float low = 0.0f, high = 0.0f;
+        int inPeak = 0;
+        int64 seen = 0;
+
+        void addToPicture (const AudioBuffer<float>& buffer, int count)
+        {
+            for (int i = 0; i < count; ++i, ++seen)
+            {
+                if (seen < shift)
+                    continue;
+
+                for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                {
+                    const auto v = buffer.getSample (ch, i);
+                    low = jmin (low, v);
+                    high = jmax (high, v);
+                }
+
+                if (++inPeak == samplesPerPeak)
+                {
+                    const ScopedLock guard (peakLock);
+                    minima.push_back (low);
+                    maxima.push_back (high);
+                    low = high = 0.0f;
+                    inPeak = 0;
+                }
+            }
+        }
     };
 
     /** One pass of recording: the takes, and the thread that writes their audio to disk as it arrives. */
@@ -636,7 +780,10 @@ struct Studio::Impl final : private ValueTree::Listener,
             drain();
 
             for (auto* take : takes)
+            {
                 take->writer.reset();
+                take->midiOut.reset();
+            }
         }
 
         void drain()
@@ -646,6 +793,17 @@ struct Studio::Impl final : private ValueTree::Listener,
                 if (take->midi != nullptr)
                 {
                     take->midi->pull (take->events);
+
+                    if (take->midiOut != nullptr && take->midiWritten < take->events.size())
+                    {
+                        for (; take->midiWritten < take->events.size(); ++take->midiWritten)
+                        {
+                            const auto& e = take->events[take->midiWritten];
+                            *take->midiOut << String (e.at) << " " << (int) e.bytes[0] << " " << (int) e.bytes[1] << " " << (int) e.bytes[2] << "\n";
+                        }
+
+                        take->midiOut->flush();
+                    }
 
                     if (take->meter != nullptr)
                         take->meter->peak.store (jmax (take->meter->peak.load(), take->midi->peak.exchange (0.0f)));
@@ -667,9 +825,14 @@ struct Studio::Impl final : private ValueTree::Listener,
                     if (take->writer != nullptr && ! take->failed)
                     {
                         if (take->writer->writeFromAudioSampleBuffer (buffer, 0, count))
+                        {
                             take->written += count;
+                            take->addToPicture (buffer, count);
+                        }
                         else
+                        {
                             take->failed = true;   // (a full disk): what is already written is kept
+                        }
                     }
                 }
             }
@@ -721,13 +884,14 @@ struct Studio::Impl final : private ValueTree::Listener,
         journal.setAttribute ("start", String (start));
 
         for (auto* take : recording->takes)
-            if (take->sink != nullptr)
-            {
-                auto* e = journal.createNewChildElement ("Take");
-                e->setAttribute ("track", take->trackId);
-                e->setAttribute ("file", take->file.getFileName());
-                e->setAttribute ("shift", String (take->shift));
-            }
+        {
+            auto* e = journal.createNewChildElement ("Take");
+            e->setAttribute ("track", take->trackId);
+            e->setAttribute ("shift", String (take->shift));
+
+            if (take->sink != nullptr)   e->setAttribute ("file", take->file.getFileName());
+            else                         e->setAttribute ("midi", take->midiFile.getFileName());
+        }
 
         journal.writeTo (journalFile());
     }
@@ -742,17 +906,50 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         const auto start = journal->getStringAttribute ("start").getLargeIntValue();
         project.beginEdit ("Recovered recording");
+        auto end = start;
 
         for (auto* e : journal->getChildWithTagNameIterator ("Take"))
         {
             const auto track = project.trackWithId (e->getIntAttribute ("track"));
             const auto name = e->getStringAttribute ("file");
             const auto shift = e->getStringAttribute ("shift").getLargeIntValue();
-            std::unique_ptr<AudioFormatReader> reader { formats.createReaderFor (project.mediaFile (name)) };
+            std::unique_ptr<AudioFormatReader> reader { name.isNotEmpty() ? formats.createReaderFor (project.mediaFile (name)) : nullptr };
 
             if (track.isValid() && reader != nullptr && reader->lengthInSamples > shift)
-                layTake (track, start, start + reader->lengthInSamples - shift, start, start + reader->lengthInSamples - shift, 0,
-                         [&] { return project.addAudioClip (track, name, start, reader->lengthInSamples - shift, shift); });
+            {
+                const auto length = (int64) reader->lengthInSamples - shift;
+                end = jmax (end, start + length);
+                layTake (track, start, start + length, start, start + length, 0,
+                         [&] { return project.addAudioClip (track, name, start, length, shift); });
+            }
+        }
+
+        for (auto* e : journal->getChildWithTagNameIterator ("Take"))   // then the MIDI, as long as the audio beside it
+        {
+            const auto file = project.folder().getChildFile (e->getStringAttribute ("midi"));
+
+            if (e->getStringAttribute ("midi").isEmpty() || ! file.existsAsFile())
+                continue;
+
+            const auto track = project.trackWithId (e->getIntAttribute ("track"));
+            const auto shift = e->getStringAttribute ("shift").getLargeIntValue();
+            std::vector<MidiSink::Event> events;
+
+            for (const auto& line : StringArray::fromLines (file.loadFileAsString()))
+            {
+                const auto parts = StringArray::fromTokens (line, " ", "");
+
+                if (parts.size() == 4)
+                    events.push_back ({ parts[0].getLargeIntValue(), { (uint8) parts[1].getIntValue(), (uint8) parts[2].getIntValue(), (uint8) parts[3].getIntValue() } });
+            }
+
+            if (track.isValid() && ! events.empty())
+            {
+                const auto to = jmax (end, start + events.back().at - shift + (int64) (project.sampleRate() * 0.5));
+                layMidi (track, start, to, start, to, events, shift);
+            }
+
+            file.deleteFile();
         }
 
         journalFile().deleteFile();
@@ -767,9 +964,10 @@ struct Studio::Impl final : private ValueTree::Listener,
         handleUpdateNowIfNeeded();
         auto* device = engine.deviceManager.getCurrentAudioDevice();
 
-        if (device == nullptr || ! rateMatches())
+        if (device == nullptr || ! device->isPlaying() || ! rateMatches() || heldForBand)
         {
-            notice = rateMessage();
+            notice = heldForBand ? String ("Stop the transport first: this project was opened while it was running.")
+                   : device != nullptr && ! device->isPlaying() ? String ("The audio device is not running.") : rateMessage();
             owner.sendChangeMessage();
             return;
         }
@@ -811,6 +1009,9 @@ struct Studio::Impl final : private ValueTree::Listener,
                 take->shift = graphDelay + deviceOut + deviceBlock;
                 take->midi = std::make_unique<MidiSink> (1 << 15);
                 take->midi->gate = &timeline.now.capturing;
+                take->midiFile = project.folder().getChildFile ("recording-midi-" + String (take->trackId) + ".txt");
+                take->midiFile.deleteFile();
+                take->midiOut = take->midiFile.createOutputStream();
                 continue;
             }
 
@@ -898,10 +1099,49 @@ struct Studio::Impl final : private ValueTree::Listener,
         timeline.go (start);
 
         playing = true;
+        blocksSeen = timeline.blocksMade.load();
+        blocksSeenAt = Time::getMillisecondCounter();
         notice.clear();
         engine.transport.playing.store (true);
         owner.sendChangeMessage();
         engine.sendChangeMessage();
+    }
+
+    bool takeSoFar (int trackId, Studio::TakeSoFar& info, int firstPeak, std::vector<float>& minima, std::vector<float>& maxima) const
+    {
+        if (recording == nullptr)
+            return false;
+
+        for (auto* take : recording->takes)
+        {
+            if (take->trackId != trackId)
+                continue;
+
+            const auto begun = timeline.isCapturing() || timeline.capturesFinished() != recording->serialAtStart;
+            info.start = begun ? timeline.captureStart() : recording->plannedStart;
+            info.samplesPerPeak = Take::samplesPerPeak;
+
+            if (take->sink == nullptr)   // MIDI: no picture, only how far it has got
+            {
+                info.length = begun ? jmax ((int64) 0, timeline.position() - info.start) : 0;
+                info.numPeaks = 0;
+                return true;
+            }
+
+            const ScopedLock guard (take->peakLock);
+            info.numPeaks = (int) take->minima.size();
+            info.length = jmax ((int64) 0, take->written.load() - take->shift);
+
+            for (auto i = (size_t) jmax (0, firstPeak); i < take->minima.size(); ++i)
+            {
+                minima.push_back (take->minima[i]);
+                maxima.push_back (take->maxima[i]);
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     void detachTaps()
@@ -957,8 +1197,6 @@ struct Studio::Impl final : private ValueTree::Listener,
                 group = (int) intOf (clip, ids::take);
             else if ((int) intOf (clip, ids::take) != group)
                 project.setTakeGroup (clip, group);
-
-            project.set (clip, ids::mute, true);
         }
 
         auto made = add();
@@ -970,9 +1208,78 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             if (handles > 0)
                 project.setFades (made, from < heardFrom ? heardFrom - from : 0, to > heardTo ? to - heardTo : 0);
+
+            project.chooseTake (made);   // the new take is heard; what it covers is kept, muted, beneath it
         }
 
         return made;
+    }
+
+    /** Puts recorded MIDI on a track as a clip over [from, to). Each message's `at` is the sample it arrived on,
+        counted from where the taps began; `shift` moves it back to when it was played (see LATENCY).
+    */
+    bool layMidi (const ValueTree& track, int64 from, int64 to, int64 heardFrom, int64 heardTo,
+                  const std::vector<MidiSink::Event>& events, int64 shift)
+    {
+        auto clip = layTake (track, from, to, heardFrom, heardTo, 0, [&] { return project.addMidiClip (track, from, to - from); });
+
+        if (! clip.isValid())
+            return false;
+
+        std::array<std::array<int64, 128>, 16> startedAt;
+        std::array<std::array<int, 128>, 16> velocity {};
+
+        for (auto& channel : startedAt)
+            channel.fill (-1);
+
+        const auto endNote = [&] (int channel, int note, int64 at)
+        {
+            auto& began = startedAt[(size_t) channel][(size_t) note];
+
+            if (began >= 0)
+                project.addNote (clip, began, jmax ((int64) 1, at - began), note, velocity[(size_t) channel][(size_t) note], channel + 1);
+
+            began = -1;
+        };
+
+        for (const auto& e : events)
+        {
+            const auto at = e.at - shift;   // from the clip's start
+            const auto status = e.bytes[0] & 0xf0;
+            const auto channel = e.bytes[0] & 0x0f;
+            const auto d1 = (int) (e.bytes[1] & 0x7f), d2 = (int) (e.bytes[2] & 0x7f);
+            const auto isOff = status == 0x80 || (status == 0x90 && d2 == 0);
+
+            if (at < 0 || at >= to - from)   // outside the take: only the end of a note that began inside it matters
+            {
+                if (isOff)
+                    endNote (channel, d1, jlimit ((int64) 0, to - from, at));
+
+                continue;
+            }
+
+            if (isOff)
+            {
+                endNote (channel, d1, at);
+            }
+            else if (status == 0x90)
+            {
+                endNote (channel, d1, at);
+                startedAt[(size_t) channel][(size_t) d1] = at;
+                velocity[(size_t) channel][(size_t) d1] = d2;
+            }
+            else if (status == 0xb0)   project.addCC (clip, at, d1, d2, channel + 1);
+            else if (status == 0xa0)   project.addEvent (clip, at, "polyAftertouch", d1, d2, channel + 1);
+            else if (status == 0xd0)   project.addEvent (clip, at, "aftertouch", d1, 0, channel + 1);
+            else if (status == 0xc0)   project.addEvent (clip, at, "program", d1, 0, channel + 1);
+            else if (status == 0xe0)   project.addEvent (clip, at, "pitchBend", d1 | (d2 << 7), 0, channel + 1);
+        }
+
+        for (int channel = 0; channel < 16; ++channel)   // still held at the end
+            for (int note = 0; note < 128; ++note)
+                endNote (channel, note, to - from);
+
+        return true;
     }
 
     /** Stops the taps, closes the files and puts what was recorded on the timeline. The timeline itself may
@@ -1010,7 +1317,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             for (auto* take : rec->takes)
                 if (take->sink != nullptr)
-                    ended = jmax (ended, began + take->written - take->shift);
+                    ended = jmax (ended, began + take->written.load() - take->shift);
         }
 
         auto from = began, to = ended;   // the stretch the files cover
@@ -1037,7 +1344,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
                 if (take->sink != nullptr)
                 {
-                    const auto length = jmin (to - from, take->written - take->shift);
+                    const auto length = jmin (to - from, take->written.load() - take->shift);
 
                     if (length <= 0)
                         continue;
@@ -1049,63 +1356,14 @@ struct Studio::Impl final : private ValueTree::Listener,
                 }
                 else if (! take->events.empty())
                 {
-                    // MIDI: when each message arrived, moved back to when it was played.
-                    auto clip = layTake (track, from, to, heardFrom, heardTo, 0, [&] { return project.addMidiClip (track, from, to - from); });
-
-                    if (! clip.isValid())
-                        continue;
-
-                    anything = true;
-                    std::array<int64, 128> startedAt;
-                    std::array<int, 128> velocity {};
-                    startedAt.fill (-1);
-
-                    const auto endNote = [&] (int note, int64 at)
-                    {
-                        if (startedAt[(size_t) note] >= 0)
-                            project.addNote (clip, startedAt[(size_t) note], jmax ((int64) 1, at - startedAt[(size_t) note]), note, velocity[(size_t) note]);
-
-                        startedAt[(size_t) note] = -1;
-                    };
-
-                    for (const auto& e : take->events)
-                    {
-                        const auto at = e.at - take->shift;   // from the clip's start
-                        const auto status = e.bytes[0] & 0xf0;
-
-                        if (at < 0 || at >= to - from)
-                        {
-                            if (status == 0x80 || (status == 0x90 && e.bytes[2] == 0))
-                                endNote (e.bytes[1] & 0x7f, jlimit ((int64) 0, to - from, at));
-
-                            continue;
-                        }
-
-                        if (status == 0x90 && e.bytes[2] > 0)
-                        {
-                            endNote (e.bytes[1] & 0x7f, at);
-                            startedAt[(size_t) (e.bytes[1] & 0x7f)] = at;
-                            velocity[(size_t) (e.bytes[1] & 0x7f)] = e.bytes[2];
-                        }
-                        else if (status == 0x80 || status == 0x90)
-                        {
-                            endNote (e.bytes[1] & 0x7f, at);
-                        }
-                        else if (status == 0xb0)
-                        {
-                            project.addCC (clip, at, (int) e.bytes[1], (int) e.bytes[2]);
-                        }
-                    }
-
-                    for (int note = 0; note < 128; ++note)   // still held at the end
-                        endNote (note, to - from);
+                    anything = layMidi (track, from, to, heardFrom, heardTo, take->events, take->shift) || anything;
                 }
             }
         }
 
         // A file nothing was written to is of no use to anyone; anything with sound in it is always kept.
         for (auto* take : rec->takes)
-            if (take->sink != nullptr && take->written == 0)
+            if (take->sink != nullptr && take->written.load() == 0)
                 take->file.deleteFile();
 
         auto lost = (int64) 0;
@@ -1117,6 +1375,10 @@ struct Studio::Impl final : private ValueTree::Listener,
             notice = "The disk could not keep up: " + String (lost) + " samples of the recording were lost.";
 
         journalFile().deleteFile();
+
+        for (auto* take : rec->takes)
+            if (take->midiFile != File())
+                take->midiFile.deleteFile();
 
         if (anything)
             project.save();
@@ -1168,6 +1430,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         std::atomic<int64> done { 0 };
         std::atomic<bool> failed { false }, finished { false };
         bool cancelled = false;
+        Array<int> rested;                    // members whose plugins were given the export off
         std::function<bool (double)> progress;
         std::function<void (bool, String)> whenFinished;
     };
@@ -1249,6 +1512,22 @@ struct Studio::Impl final : private ValueTree::Listener,
             }
         }
 
+        // A plugin no track plays through would only be turning silence into silence (the band is not being
+        // recorded here). It is given the block off: that is most of the time an export takes.
+        Array<int> working;
+
+        if (snap != nullptr)
+            for (const auto& track : snap->tracks)
+                if (track.kind != TrackPlan::Kind::wet && track.audible && ! track.armed && ! (track.clips.empty() && track.events.empty()))
+                    working.addIfNotAlreadyThere (track.memberId);
+
+        for (auto* m : engine.members)
+            if (auto* plugin = m->processor(); plugin != nullptr && ! working.contains (m->id) && ! plugin->isSuspended())
+            {
+                plugin->suspendProcessing (true);
+                job->rested.add (m->id);
+            }
+
         auto ready = true;
 
         for (auto* out : job->outs)
@@ -1266,7 +1545,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         }
 
         exporting->startedAt = Time::getMillisecondCounter();
-        exporting->startThread();
+        exporting->startThread (Thread::Priority::high);
         owner.sendChangeMessage();
         return true;
     }
@@ -1309,6 +1588,10 @@ struct Studio::Impl final : private ValueTree::Listener,
             else
                 files << (files.isEmpty() ? "" : ", ") << out->file.getFileName();
         }
+
+        for (auto id : job->rested)
+            if (auto* m = engine.find (id); m != nullptr && m->processor() != nullptr)
+                m->processor()->suspendProcessing (false);
 
         timeline.endOffline();
         auto& graph = engine.audioGraph();
@@ -1397,6 +1680,25 @@ struct Studio::Impl final : private ValueTree::Listener,
                 finishRecording();
         }
 
+        // Playing, but the audio device has stopped calling (unplugged, or switched off): nothing is moving, so
+        // this must not go on looking as if it were. A recording keeps what reached the disk.
+        if (playing && exporting == nullptr)
+        {
+            if (const auto made = timeline.blocksMade.load(); made != blocksSeen)
+            {
+                blocksSeen = made;
+                blocksSeenAt = now;
+            }
+            else if (now - blocksSeenAt > 1500)
+            {
+                finishRecording();
+                halt();
+                notice = "Stopped: the audio device is not running.";
+                owner.sendChangeMessage();
+                engine.sendChangeMessage();
+            }
+        }
+
         if (project.isDirty() && recording == nullptr && project.folder() != File() && now - lastEdit > 3000)
             project.save();
 
@@ -1428,6 +1730,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         set (root, "sampleRate", project.sampleRate());
         set (root, "bpm", project.bpm());
         set (root, "beatsPerBar", project.beatsPerBar());
+        set (root, "bandBpm", (double) engine.transport.bpm.load());
         set (root, "playing", playing);
         set (root, "rolling", timeline.isRolling());
         set (root, "recording", recording != nullptr);
@@ -1485,6 +1788,19 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             if (auto* m = memberWithUid (textOf (track, ids::member)))
                 set (t, "memberId", m->id);
+
+            {
+                Studio::TakeSoFar take;
+                std::vector<float> lows, highs;
+
+                if (takeSoFar (id, take, 0, lows, highs))   // being recorded: how the screen would draw it so far
+                {
+                    set (t, "takeStart", take.start);
+                    set (t, "takeLength", take.length);
+                    set (t, "takePeaks", take.numPeaks);
+                    set (t, "takeHighest", highs.empty() ? 0.0f : *std::max_element (highs.begin(), highs.end()));
+                }
+            }
 
             set (t, "armed", flagOf (track, ids::armed));
             set (t, "mute", flagOf (track, ids::mute));
@@ -1630,9 +1946,15 @@ struct Studio::Impl final : private ValueTree::Listener,
                     {
                         const auto at = (int64) (double) n["pos"] + number ("delay");
                         const auto note = (uint8) jlimit (0, 127, (int) n["note"]);
-                        list->events.push_back ({ at, { 0x90, note, (uint8) jlimit (1, 127, (int) n["vel"]) } });
-                        list->events.push_back ({ at + jmax ((int64) 1, (int64) (double) n["len"]), { 0x80, note, 0 } });
+                        const auto channel = (uint8) (jlimit (1, 16, n.hasProperty ("channel") ? (int) n["channel"] : 1) - 1);
+                        list->events.push_back ({ at, { (uint8) (0x90 | channel), note, (uint8) jlimit (1, 127, (int) n["vel"]) } });
+                        list->events.push_back ({ at + jmax ((int64) 1, (int64) (double) n["len"]), { (uint8) (0x80 | channel), note, 0 } });
                     }
+
+                if (const auto* messages = c["messages"].getArray())   // any other channel message: {pos, bytes: [status, d1, d2]}
+                    for (const auto& m : *messages)
+                        list->events.push_back ({ (int64) (double) m["pos"] + number ("delay"),
+                                                  { (uint8) (int) m["bytes"][0], (uint8) (int) m["bytes"][1], (uint8) (int) m["bytes"][2] } });
 
                 std::stable_sort (list->events.begin(), list->events.end(), [] (const MidiEvent& a, const MidiEvent& b) { return a.t < b.t; });
                 feed->setTestNotes (timeline, list->events.empty() ? nullptr : list);
@@ -1670,6 +1992,8 @@ struct Studio::Impl final : private ValueTree::Listener,
             setup.bufferSize = jlimit (32, 4096, (int) c["block"]);
             engine.deviceManager.setAudioDeviceSetup (setup, true);
         }
+        else if (what == "deviceClose")   engine.deviceManager.closeAudioDevice();          // as if the interface were unplugged
+        else if (what == "deviceOpen")    engine.deviceManager.restartLastAudioDevice();
         else if (what == "capture")
         {
             // keeps what the main mix produces while the timeline rolls: {seconds} starts, {file} writes it out
@@ -1714,6 +2038,9 @@ struct Studio::Impl final : private ValueTree::Listener,
 
     int describeCount = 0;
     bool playing = false, wasRolling = false;
+    bool heldForBand = false;        // a project opened while the band's transport ran: silent until the next stop
+    int64 blocksSeen = 0;            // to notice the audio device stopping while we think we are playing
+    uint32 blocksSeenAt = 0;
     int64 playBegan = 0;
     bool ownChange = false;          // we are changing the band's tempo to match the project's, or the other way round
     uint32 lastEdit = 0;
@@ -1791,4 +2118,9 @@ bool Studio::exportMix (const File& folder, int64 from, int64 to, bool stemsToo,
 }
 
 bool Studio::isExporting() const               { return impl->exporting != nullptr; }
+
+bool Studio::takeSoFar (int trackId, TakeSoFar& info, int firstPeak, std::vector<float>& minima, std::vector<float>& maxima) const
+{
+    return impl->takeSoFar (trackId, info, firstPeak, minima, maxima);
+}
 }

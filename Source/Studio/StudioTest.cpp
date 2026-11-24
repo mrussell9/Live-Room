@@ -1,0 +1,327 @@
+#include "StudioView.h"
+
+/*  A developer's aid, only in a test copy (LIVEROOM_DATA_DIR set) started with LIVEROOM_STUDIO_TEST=<folder>.
+
+    The Studio's editing is done with the mouse, and a test can't hold one. So this watches the folder for a
+    file called run.txt, plays its lines into the view as real mouse and key events (the same mouseDown,
+    mouseDrag, mouseUp and keyPressed the user's hand would cause), and writes done.txt when it has finished.
+    A test then reads the project back to see that the edit really happened.
+
+      wait <ms>
+      mouse <lanes|ruler|headers|view> <down|drag|up|move|double> <x> <y> [shift] [alt] [cmd]
+      wheel <lanes|ruler|headers> <x> <y> <deltaX> <deltaY> [shift] [alt] [cmd]
+      magnify <lanes|ruler> <x> <y> <scale>
+      key <description>             e.g.  key cmd + d     key spacebar     key delete     key shift + cmd + z
+      shot <file.png>               a picture of the whole window
+      dump <file.json>              where everything is: zoom, scroll, each row and clip with its rectangle in the lanes
+      stats <file.json> [reset]     how long drawing has been taking
+      do <fit | fitsel | export | newproject | rename | close | selectall | deselect>
+      do select <clip id> ...
+      do zoom <pixels per second>   do scroll <sample> <y>   do tool <split|pointer>   do snap <on|off>
+      do take <clip id>             choose that take
+      do rename <clip id> <name>
+      do nameproject <new|rename> <name>     what the project-name panel does when its button is pressed
+*/
+namespace studio
+{
+namespace
+{
+class TestDriver final : public Timer
+{
+public:
+    TestDriver (StudioView& v, const File& f)  : view (v), folder (f)
+    {
+        folder.createDirectory();
+        startTimer (50);
+    }
+
+private:
+    void timerCallback() override
+    {
+        if (lines.isEmpty())
+        {
+            const auto script = folder.getChildFile ("run.txt");
+
+            if (! script.existsAsFile())
+                return;
+
+            lines = StringArray::fromLines (script.loadFileAsString());
+            script.deleteFile();
+            folder.getChildFile ("done.txt").deleteFile();
+            errors.clear();
+            waitUntil = 0;
+        }
+
+        while (! lines.isEmpty() && Time::getMillisecondCounter() >= waitUntil)
+        {
+            const auto line = lines[0].trim();
+            lines.remove (0);
+
+            if (line.isNotEmpty() && ! line.startsWithChar ('#'))
+                run (line);
+
+            waitUntil = jmax (waitUntil, Time::getMillisecondCounter() + 15);   // let what it set off happen
+        }
+
+        if (lines.isEmpty())
+            folder.getChildFile ("done.txt").replaceWithText (errors.isEmpty() ? String ("ok\n") : errors);
+    }
+
+    Component* target (const String& name)
+    {
+        if (name == "lanes")     return &view.lanes;
+        if (name == "ruler")     return &view.ruler;
+        if (name == "headers")   return &view.headers;
+        return &view;
+    }
+
+    static ModifierKeys modsIn (const StringArray& words, int from, int buttons)
+    {
+        auto flags = buttons;
+
+        for (int i = from; i < words.size(); ++i)
+        {
+            if (words[i] == "shift")   flags |= ModifierKeys::shiftModifier;
+            if (words[i] == "alt")     flags |= ModifierKeys::altModifier;
+            if (words[i] == "cmd")     flags |= ModifierKeys::commandModifier;
+        }
+
+        return ModifierKeys (flags);
+    }
+
+    MouseEvent event (Component& c, Point<float> at, ModifierKeys mods, int clicks, bool dragged) const
+    {
+        return { Desktop::getInstance().getMainMouseSource(), at, mods, MouseInputSource::defaultPressure,
+                 MouseInputSource::defaultOrientation, MouseInputSource::defaultRotation, MouseInputSource::defaultTiltX, MouseInputSource::defaultTiltY,
+                 &c, &c, Time::getCurrentTime(), dragged ? downAt : at, downTime, clicks, dragged };
+    }
+
+    void run (const String& line)
+    {
+        const auto words = StringArray::fromTokens (line, " ", "\"");
+        const auto what = words[0];
+        const auto number = [&words] (int i) { return words[i].getDoubleValue(); };
+
+        if (what == "wait")
+        {
+            waitUntil = Time::getMillisecondCounter() + (uint32) words[1].getIntValue();
+        }
+        else if (what == "mouse")
+        {
+            auto* area = target (words[1]);
+            const auto kind = words[2];
+            const Point<float> inArea ((float) number (3), (float) number (4));
+
+            if (kind == "down" || kind == "move" || kind == "double")
+            {
+                // whatever is under that point takes it, as with a real mouse
+                auto* under = area->getComponentAt (inArea.toInt());
+                pressed = under != nullptr ? under : area;
+                downAt = pressed->getLocalPoint (area, inArea);
+                downTime = Time::getCurrentTime();
+                const auto mods = modsIn (words, 5, kind == "move" ? 0 : ModifierKeys::leftButtonModifier);
+
+                if (kind == "down")          pressed->mouseDown (event (*pressed, downAt, mods, 1, false));
+                else if (kind == "move")     pressed->mouseMove (event (*pressed, downAt, mods, 0, false));
+                else
+                {
+                    pressed->mouseDown (event (*pressed, downAt, mods, 2, false));
+                    pressed->mouseDoubleClick (event (*pressed, downAt, mods, 2, false));
+                    pressed->mouseUp (event (*pressed, downAt, modsIn (words, 5, 0), 2, false));
+                }
+            }
+            else if (pressed != nullptr)
+            {
+                const auto at = pressed->getLocalPoint (area, inArea);
+
+                if (kind == "drag")   pressed->mouseDrag (event (*pressed, at, modsIn (words, 5, ModifierKeys::leftButtonModifier), 1, true));
+                else                  pressed->mouseUp (event (*pressed, at, modsIn (words, 5, 0), 1, true));
+            }
+        }
+        else if (what == "wheel")
+        {
+            auto* area = target (words[1]);
+            MouseWheelDetails details;
+            details.deltaX = (float) number (4);
+            details.deltaY = (float) number (5);
+            details.isReversed = false;
+            details.isSmooth = true;
+            details.isInertial = false;
+            area->mouseWheelMove (event (*area, { (float) number (2), (float) number (3) }, modsIn (words, 6, 0), 0, false), details);
+        }
+        else if (what == "magnify")
+        {
+            auto* area = target (words[1]);
+            area->mouseMagnify (event (*area, { (float) number (2), (float) number (3) }, ModifierKeys(), 0, false), (float) number (4));
+        }
+        else if (what == "key")
+        {
+            const auto key = KeyPress::createFromDescription (line.fromFirstOccurrenceOf ("key ", false, false));
+
+            if (! key.isValid() || ! view.keyPressed (key))
+                errors << "key not taken: " << line << "\n";
+        }
+        else if (what == "shot")
+        {
+            if (auto* window = view.getParentComponent())
+            {
+                const auto image = window->createComponentSnapshot (window->getLocalBounds(), true, 2.0f);
+                const File file (line.fromFirstOccurrenceOf ("shot ", false, false).trim());
+                file.deleteFile();
+                FileOutputStream out (file);
+                PNGImageFormat().writeImageToStream (image, out);
+            }
+        }
+        else if (what == "dump")
+        {
+            File (line.fromFirstOccurrenceOf ("dump ", false, false).trim()).replaceWithText (JSON::toString (describe()));
+        }
+        else if (what == "stats")
+        {
+            auto* o = new DynamicObject();
+            const auto& s = view.lanes.stats;
+            o->setProperty ("lanePaints", s.paints);
+            o->setProperty ("laneMsTotal", s.totalMs);
+            o->setProperty ("laneMsAverage", s.paints > 0 ? s.totalMs / s.paints : 0.0);
+            o->setProperty ("laneMsSlowest", s.slowestMs);
+            o->setProperty ("lanePixelsAverage", s.paints > 0 ? s.pixels / s.paints : 0.0);
+            o->setProperty ("lanePixelsWhole", (double) view.lanes.getWidth() * view.lanes.getHeight());
+            o->setProperty ("frames", view.frameStats.frames);
+            o->setProperty ("frameMsAverage", view.frameStats.frames > 0 ? view.frameStats.totalMs / view.frameStats.frames : 0.0);
+            o->setProperty ("frameMsSlowest", view.frameStats.slowestMs);
+            o->setProperty ("firstPictureMs", view.arrange.peaks.firstPictureMs());
+            o->setProperty ("allPicturesMs", view.arrange.peaks.allPicturesMs());
+            File (words[1]).replaceWithText (JSON::toString (var (o)));
+
+            if (words[2] == "reset")
+            {
+                view.lanes.stats = {};
+                view.frameStats = {};
+            }
+        }
+        else if (what == "do")
+        {
+            auto& a = view.arrange;
+            const auto verb = words[1];
+
+            if (verb == "fit")               a.zoomToFit();
+            else if (verb == "fitsel")       a.zoomToSelection();
+            else if (verb == "export")       view.showExport();
+            else if (verb == "newproject")   view.showProjectName (false);
+            else if (verb == "rename" && words.size() == 2)   view.showProjectName (true);
+            else if (verb == "close")        view.closeSheet();
+            else if (verb == "nameproject")  errors << view.nameProject (words[2] == "rename", line.fromFirstOccurrenceOf (words[2] + " ", false, false));
+            else if (verb == "selectall")    a.selectAll();
+            else if (verb == "deselect")     a.select ({});
+            else if (verb == "zoom")         a.setZoom (number (2), 0.0);
+            else if (verb == "scroll")       a.setScroll (number (2), (int) number (3));
+            else if (verb == "take")         a.chooseTake ((int) number (2));
+            else if (verb == "rename")       a.rename ((int) number (2), line.fromFirstOccurrenceOf (words[2] + " ", false, false));
+            else if (verb == "tool" || verb == "snap")
+            {
+                (verb == "tool" ? a.splitTool : a.snapOn) = words[2] == "split" || words[2] == "on";
+
+                if (a.onChange != nullptr)
+                    a.onChange (Arrange::view);
+            }
+            else if (verb == "select")
+            {
+                std::set<int> ids;
+
+                for (int i = 2; i < words.size(); ++i)
+                    ids.insert (words[i].getIntValue());
+
+                a.select (ids);
+            }
+            else
+            {
+                errors << "unknown: " << line << "\n";
+            }
+        }
+        else
+        {
+            errors << "unknown: " << line << "\n";
+        }
+    }
+
+    var describe()
+    {
+        auto& a = view.arrange;
+        auto* root = new DynamicObject();
+        root->setProperty ("pixelsPerSecond", a.pixelsPerSecond);
+        root->setProperty ("scrollX", a.scrollX);
+        root->setProperty ("scrollY", a.scrollY);
+        root->setProperty ("width", view.lanes.getWidth());
+        root->setProperty ("height", view.lanes.getHeight());
+        root->setProperty ("position", view.shownPosition());
+        root->setProperty ("status", a.statusText);
+        root->setProperty ("undo", a.project.undo.getUndoDescription());
+        root->setProperty ("redo", a.project.undo.getRedoDescription());
+        root->setProperty ("snap", a.snapOn);
+        root->setProperty ("splitTool", a.splitTool);
+        root->setProperty ("sheet", view.sheetOpen());
+        Array<var> selected;
+
+        for (const auto id : a.selected)
+            selected.add (id);
+
+        root->setProperty ("selected", selected);
+        Array<var> rows;
+
+        for (const auto& row : a.rows())
+        {
+            auto* r = new DynamicObject();
+            r->setProperty ("id", row.id);
+            r->setProperty ("y", row.y - a.scrollY);
+            r->setProperty ("height", row.height);
+            r->setProperty ("midi", row.midi);
+            r->setProperty ("beneath", (int) row.beneath.size());
+            Array<var> clips;
+
+            for (const auto& clip : row.clips)
+            {
+                const auto rect = view.lanes.rectOf (clip, row);
+                auto* c = new DynamicObject();
+                c->setProperty ("id", clip.id);
+                c->setProperty ("x", rect.getX());
+                c->setProperty ("y", rect.getY());
+                c->setProperty ("w", rect.getWidth());
+                c->setProperty ("h", rect.getHeight());
+                c->setProperty ("start", clip.start);
+                c->setProperty ("length", clip.length);
+                c->setProperty ("takes", clip.takes.size());
+                c->setProperty ("takeDepth", clip.takeDepth);
+                c->setProperty ("picture", clip.peaks == nullptr ? "none" : clip.peaks->state.load() == PeakFile::State::ready ? "ready"
+                                                                 : clip.peaks->state.load() == PeakFile::State::missing ? "missing" : "loading");
+                clips.add (var (c));
+            }
+
+            r->setProperty ("clips", clips);
+            rows.add (var (r));
+        }
+
+        root->setProperty ("rows", rows);
+        return var (root);
+    }
+
+    StudioView& view;
+    File folder;
+    StringArray lines;
+    String errors;
+    uint32 waitUntil = 0;
+    Component::SafePointer<Component> pressed;
+    Point<float> downAt;
+    Time downTime;
+};
+}
+
+std::unique_ptr<Timer> makeTestDriver (StudioView& view)
+{
+    const auto folder = SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_TEST", {});
+
+    if (folder.isEmpty() || SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty())
+        return nullptr;
+
+    return std::make_unique<TestDriver> (view, File (folder));
+}
+}

@@ -1,0 +1,380 @@
+#pragma once
+
+#include "StudioLook.h"
+#include "Peaks.h"
+
+/** The arrange view's shared state, and the three things drawn from it: the time ruler, the column of
+    track headers, and the lanes of clips.
+
+    `Arrange` is what they have in common: where the view is scrolled and zoomed to, the grid, which clips are
+    selected, a laid-out copy of the project that is quick to draw from (rebuilt when the project changes),
+    and every edit the mouse or keyboard can make. Each edit is one `beginEdit` on the project, so one undo
+    takes back one action.
+
+    FOR LATER PASSES. A track's row has room for more than its clips: `TrackRow::laneHeight` is the part the
+    clips take and `height` the whole row, so automation or take lanes can be added beneath the clips without
+    changing how anything here finds its place. A clip's takes are already gathered (`ClipBox::takes`).
+    Double-clicking a MIDI clip is where a piano roll would open (Lanes::mouseDoubleClick).
+*/
+namespace studio
+{
+struct NoteBox
+{
+    int64 t = 0, length = 0;   // on the timeline's scale, from the clip's untrimmed start
+    int note = 60, velocity = 100;
+};
+
+/** One clip as it is drawn. */
+struct ClipBox
+{
+    ValueTree node;
+    int id = 0;
+    int64 start = 0, length = 0, offset = 0, fadeIn = 0, fadeOut = 0;
+    double gainDb = 0.0;
+    bool mute = false;
+    int takeGroup = 0;
+    String name, file;
+    std::shared_ptr<PeakFile> peaks;   // audio clips
+    std::vector<NoteBox> notes;        // midi clips, in order of time
+    int lowestNote = 48, highestNote = 72;
+    Array<int> takes;                  // the ids of every take of this stretch, this one included, oldest first
+    int takeDepth = 1;                 // how many takes deep it is at its deepest (a take may lie under only part of it)
+
+    int64 end() const   { return start + length; }
+};
+
+/** One track as it is drawn: where its row is, and its clips. */
+struct TrackRow
+{
+    ValueTree node;
+    int id = 0;
+    bool midi = false, dry = false, audible = true, armed = false;
+    Colour colour;
+    int y = 0, height = 80, laneHeight = 80;
+    std::vector<ClipBox> clips;        // what is seen: every clip except takes lying beneath another
+    std::vector<ClipBox> beneath;      // those takes
+};
+
+//==============================================================================
+class Arrange final : private ValueTree::Listener,
+                      private AsyncUpdater
+{
+public:
+    explicit Arrange (Engine&);
+    ~Arrange() override;
+
+    Engine& engine;
+    Studio& daw;
+    Project& project;
+    PeakStore peaks;
+
+    /** What changed, for whoever draws it (the flags can be combined). */
+    enum { view = 1, content = 2, tracks = 4, selection = 8, status = 16 };
+    std::function<void (int)> onChange;
+    std::function<void()> wantFocus;     // gives the keyboard back to the Studio (after a click in the lanes, or typing a name)
+
+    //==========================================================================
+    // where the view is
+    double pixelsPerSecond = 60.0;
+    double scrollX = 0.0;                // the sample at the left edge of the lanes
+    int scrollY = 0;
+    double heightScale = 1.0;            // vertical zoom: every row's height is multiplied by it
+    int viewWidth = 800, viewHeight = 400;   // the size of the lanes
+
+    static constexpr double minZoom = 0.2, maxZoom = 1500.0;   // pixels to a second
+
+    double rate() const                  { return project.sampleRate(); }
+    double samplesPerPixel() const       { return rate() / pixelsPerSecond; }
+    double leftEdge() const              { return -12.0 * samplesPerPixel(); }   // a little room before bar 1, for the playhead's cap
+    double xOf (int64 sample) const      { return ((double) sample - scrollX) / samplesPerPixel(); }
+    int64 sampleAt (double x) const      { return (int64) std::llround (scrollX + x * samplesPerPixel()); }
+    int64 timelineLength() const;        // how far the timeline can be scrolled: past the last clip, the loop and the playhead
+    void setZoom (double newPixelsPerSecond, double anchorX);   // the sample under anchorX stays there
+    void setScroll (double newScrollX, int newScrollY);
+    void setHeightScale (double scale);
+    void zoomToRange (int64 from, int64 to);
+    void zoomToFit();
+    void zoomToSelection();              // or to everything, if nothing is selected
+    void reveal (int64 sample);          // scrolls so that this is in view
+
+    // The loop and punch ranges as they are shown: while one is being dragged out in the ruler, that is
+    // the range being dragged, which becomes the real one when the mouse is let go.
+    std::optional<std::pair<int64, int64>> loopPreview, punchPreview;
+    std::pair<int64, int64> loopShown() const;
+    std::pair<int64, int64> punchShown() const;
+    bool loopOn() const                  { return flagIn (project.tree, ids::loopOn); }
+
+    //==========================================================================
+    // the grid
+    enum class Grid { bar, beat, half, quarter };
+    bool snapOn = true;
+    Grid grid = Grid::beat;
+    int64 snapped (int64 position, bool bypass) const;
+    static String gridName (Grid);
+
+    struct GridLines { double samplesPerBeat = 24000.0; int beatsPerBar = 4, barStep = 1; bool beats = false; };
+    GridLines gridLines() const;         // what is worth drawing at this zoom
+
+    //==========================================================================
+    // the project, laid out
+    const std::vector<TrackRow>& rows();
+    int contentHeight();
+    int rowAt (int yInLanes);            // the index of the row at this height in the lanes, or -1
+    const ClipBox* find (int clipId, int* rowIndex = nullptr);
+    void invalidate();                   // the project changed: lay it out again before it is next wanted
+
+    //==========================================================================
+    // selection and tools
+    std::set<int> selected;
+    void select (std::set<int> ids);
+    void selectAll();
+    std::pair<int64, int64> selectedRange();   // the stretch of time the selection covers (0, 0 if none)
+    bool splitTool = false, follow = true;
+
+    //==========================================================================
+    // edits: one undo step each
+    void deleteSelected();
+    void duplicateSelected();
+    void splitSelectedAt (int64 position);
+    void splitClipAt (int clipId, int64 position);   // that clip, and the rest of the selection if it is part of it
+    void toggleMuteSelected();
+    void rename (int clipId, const String& name);
+    void moveSelected (int64 delta, int rowDelta, bool copy);
+    void trimSelected (bool startEdge, int64 delta);
+    void fadeSelected (bool fadeIn, int64 length);
+    void changeGainOfSelected (double deltaDb);
+    void resetGainOfSelected();
+    void removeFadesOfSelected();
+    void chooseTake (int clipId);
+    void setLoop (int64 from, int64 to, bool on);
+    void setLoopToSelection();
+    void undo();
+    void redo();
+    String statusText;                   // what was just done or undone, for the line at the bottom
+    void say (const String& text);
+
+    /** Whether the selection could be moved by this many rows: every clip must land on a track of its own kind. */
+    bool canMoveRows (int rowDelta);
+
+    //==========================================================================
+    // meters, and the take being recorded
+    void tick();                         // call thirty times a second
+    float levelOf (int trackId) const;
+
+    /** A take while it is being recorded (Studio::takeSoFar), so it can be drawn as it grows. */
+    struct LiveTake
+    {
+        int64 start = 0, length = 0;
+        int samplesPerPeak = 0;
+        std::vector<float> lowest, highest;
+    };
+
+    std::map<int, LiveTake> liveTakes;   // by track id; empty when nothing is being recorded
+    int64 liveStart = -1;                // the earliest start and latest end among them (-1: none)
+    int64 liveEnd = 0;
+
+private:
+    void valueTreePropertyChanged (ValueTree&, const Identifier&) override;
+    void valueTreeChildAdded (ValueTree&, ValueTree&) override;
+    void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override;
+    void valueTreeChildOrderChanged (ValueTree&, int, int) override    { treeChanged (true); }
+    void valueTreeRedirected (ValueTree&) override;
+    void treeChanged (bool trackListChanged);
+    void handleAsyncUpdate() override;
+    void changed (int what);
+    void layOut();
+    Array<ValueTree> selectedNodes (bool withTakesBeneath);
+
+    std::vector<TrackRow> laidOut;
+    bool stale = true, tracksStale = true;
+    std::map<int, float> levels;
+};
+
+//==============================================================================
+/** The time ruler: bars and beats, the loop range along its top edge and the punch range along its bottom.
+    Click to move the playhead; drag to set the loop; alt-drag to set the punch range.
+*/
+class Ruler final : public Component
+{
+public:
+    explicit Ruler (Arrange&);
+
+    void paint (Graphics&) override;
+    void mouseMove (const MouseEvent&) override;
+    void mouseDown (const MouseEvent&) override;
+    void mouseDrag (const MouseEvent&) override;
+    void mouseUp (const MouseEvent&) override;
+    void mouseWheelMove (const MouseEvent&, const MouseWheelDetails&) override;
+    void mouseMagnify (const MouseEvent&, float) override;
+
+    std::function<void (const MouseEvent&, const MouseWheelDetails&)> onWheel;
+    std::function<void (const MouseEvent&, float)> onMagnify;
+
+private:
+    enum class Drag { none, locate, newLoop, loopStart, loopEnd, loopMove, newPunch };
+    Drag zoneAt (Point<int>) const;
+    void showMenu();
+
+    Arrange& a;
+    Drag drag = Drag::none;
+    int64 anchor = 0, loopStartAtDown = 0, loopEndAtDown = 0;
+    bool moved = false;
+};
+
+//==============================================================================
+/** The lanes: every track's clips, drawn only where they are in view, and all the editing done with the mouse. */
+class Lanes final : public Component
+{
+public:
+    explicit Lanes (Arrange&);
+
+    void paint (Graphics&) override;
+    void mouseMove (const MouseEvent&) override;
+    void mouseExit (const MouseEvent&) override;
+    void mouseDown (const MouseEvent&) override;
+    void mouseDrag (const MouseEvent&) override;
+    void mouseUp (const MouseEvent&) override;
+    void mouseDoubleClick (const MouseEvent&) override;
+    void mouseWheelMove (const MouseEvent&, const MouseWheelDetails&) override;
+    void mouseMagnify (const MouseEvent&, float) override;
+
+    bool cancelDrag();                   // Escape: true if there was one to cancel
+    void startRename (int clipId);
+    Rectangle<int> rectOf (const ClipBox&, const TrackRow&) const;   // where a clip is drawn, in this component
+
+    std::function<void (const MouseEvent&, const MouseWheelDetails&)> onWheel;
+    std::function<void (const MouseEvent&, float)> onMagnify;
+
+    // how long drawing takes, for the developer's read-out
+    struct PaintStats { int paints = 0; double totalMs = 0.0, slowestMs = 0.0; double pixels = 0.0; };
+    PaintStats stats;
+
+private:
+    enum class Zone { none, body, trimStart, trimEnd, fadeIn, fadeOut, gain, takes };
+    struct Hit { int clipId = 0; int row = -1; Zone zone = Zone::none; };
+    enum class Drag { none, pending, move, trimStart, trimEnd, fadeIn, fadeOut, gain, band };
+
+    Hit hitAt (Point<int>);
+    void setHover (Hit);
+    void updateCursor (const Hit&, const ModifierKeys&);
+    void showClipMenu (int clipId, int64 at);
+    void showLaneMenu (int64 at);
+    void showTakesMenu (int clipId);
+    String takeName (const Array<int>& takes, int index);
+    void finishRename (bool keep);
+    Rectangle<int> gainBadge (Rectangle<int> clipRect) const;
+    Rectangle<int> takesBadge (Rectangle<int> clipRect, const ClipBox&) const;
+
+    struct Shown { bool selected = false, hovered = false, ghost = false; Zone hoverZone = Zone::none; };
+    void drawGrid (Graphics&, Rectangle<int> area);
+    void drawClip (Graphics&, const TrackRow&, const ClipBox&, Rectangle<int>, Shown);
+    void drawWave (Graphics&, const ClipBox&, Rectangle<int> body, Colour, Rectangle<int> clipBounds);
+    void drawNotes (Graphics&, const ClipBox&, Rectangle<int> body, Colour, Rectangle<int> clipBounds);
+    void drawLiveTake (Graphics&, const TrackRow&, Rectangle<int> clipBounds);
+    ClipBox preview (const ClipBox&) const;   // a selected clip as the drag in progress would leave it
+
+    Arrange& a;
+    Hit hover, grabbed;
+    Drag drag = Drag::none;
+    Point<int> downAt;
+    int64 downSample = 0;
+    ClipBox grabbedClip;                 // as it was when the mouse went down
+    int64 dragDelta = 0;                 // move and trim: how far, in samples
+    int dragRows = 0;                    // move: how many rows down
+    bool dragCopy = false;
+    int64 dragFade = 0;
+    double dragGain = 0.0;
+    Rectangle<int> band;                 // the rubber band
+    std::set<int> selectedBeforeBand;
+    bool deselectOnUp = false;           // a plain click on one clip of a selection leaves only that clip selected
+    bool removeOnUp = false;             // a shift-click on a selected clip takes it out of the selection
+    int splitLineX = -1;                 // the split tool's line, under the pointer
+    std::unique_ptr<TextEditor> renameBox;
+    int renaming = 0;
+};
+
+//==============================================================================
+/** A small flat slider for a track's volume or pan: drag sideways, double-click to put it back. */
+class MiniSlider final : public Component,
+                         public SettableTooltipClient
+{
+public:
+    MiniSlider (double minimum, double maximum, double restingValue, bool fromCentre);
+
+    void paint (Graphics&) override;
+    void mouseDown (const MouseEvent&) override;
+    void mouseDrag (const MouseEvent&) override;
+    void mouseUp (const MouseEvent&) override;
+    void mouseDoubleClick (const MouseEvent&) override;
+    void setValue (double);
+
+    double value = 0.0;
+    std::function<void()> onDragStart, onDrag, onDragEnd;   // one undo step from start to end
+    std::function<String (double)> textFor;
+    double skew = 1.0;                   // above 1 gives the upper part of the range more room
+
+private:
+    double proportion() const;
+    const double low, high, resting;
+    const bool centred;
+    double valueAtDown = 0.0;
+    bool dragging = false;
+};
+
+//==============================================================================
+/** One track's header: name, whose it is, what kind, record, mute, solo, volume, pan and a meter. */
+class TrackHeader final : public Component,
+                          public SettableTooltipClient
+{
+public:
+    TrackHeader (Arrange&, const ValueTree& track);
+
+    void paint (Graphics&) override;
+    void resized() override;
+    void mouseDown (const MouseEvent&) override;
+    void mouseDrag (const MouseEvent&) override;
+    void mouseUp (const MouseEvent&) override;
+    void mouseMove (const MouseEvent&) override;
+    void mouseDoubleClick (const MouseEvent&) override;
+    void refresh();                      // after the track or the band changed
+    void tick();                         // redraws the meter if the level changed
+
+    ValueTree track;
+
+private:
+    Member* member() const;
+    String subtitle() const;
+    void showMenu();
+    void setOnTrack (const Identifier& property, const var& value, const String& what);
+
+    Arrange& a;
+    Label name;
+    IconButton armButton { "R", {} }, muteButton { "M", {} }, soloButton { "S", {} };
+    MiniSlider volume { -60.0, 6.0, 0.0, false }, pan { -1.0, 1.0, 0.0, true };
+    Rectangle<int> meterArea, badgeArea, subtitleArea;
+    float shownLevel = -1.0f;
+    bool resizing = false;
+    int heightAtDown = 0;
+};
+
+/** The column of headers, scrolled up and down with the lanes. */
+class HeaderList final : public Component
+{
+public:
+    explicit HeaderList (Arrange&);
+
+    void paint (Graphics&) override;
+    void resized() override               { layOut(); }
+    void mouseWheelMove (const MouseEvent&, const MouseWheelDetails&) override;
+    void rebuild();                      // the list of tracks changed
+    void refresh();                      // something about them changed
+    void layOut();                       // rows moved (scrolling, heights)
+    void tick();
+
+    std::function<void (const MouseEvent&, const MouseWheelDetails&)> onWheel;
+
+private:
+    Arrange& a;
+    OwnedArray<TrackHeader> headers;
+};
+}

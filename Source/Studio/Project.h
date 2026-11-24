@@ -30,8 +30,12 @@
                  gainDb, fadeIn, fadeOut (samples), mute,
                  take          clips recorded over the same stretch share a take group (an id); one of a group
                                is heard, the others are kept muted beneath it
-            NOTE   t, length (samples from the clip's untrimmed start), note (0..127), velocity (1..127)   midi clips only
-            CC     t, number, value                                                                        midi clips only
+            NOTE   t, length (samples from the clip's untrimmed start), note (0..127), velocity (1..127),
+                   channel (1..16, 1 if absent)                                                            midi clips only
+            CC     t, number, value, channel                                                               midi clips only
+            EVENT  t, status, d1, d2, channel    every other channel message, kept as it arrived:          midi clips only
+                   status is "polyAftertouch" (d1 note, d2 pressure: how an electronic kit chokes a cymbal),
+                   "aftertouch" (d1 pressure), "pitchBend" (d1 = 0..16383) or "program" (d1 number)
           AUTOMATION   parameter ("gain" | "pan")
             POINT      t (timeline samples), value (gain: dB, pan: -1..1)
         MARKER   id, t, name
@@ -41,7 +45,7 @@ namespace studio
 namespace ids
 {
     #define STUDIO_ID(name) inline const Identifier name { #name };
-    STUDIO_ID (PROJECT) STUDIO_ID (TRACK) STUDIO_ID (CLIP) STUDIO_ID (NOTE) STUDIO_ID (CC)
+    STUDIO_ID (PROJECT) STUDIO_ID (TRACK) STUDIO_ID (CLIP) STUDIO_ID (NOTE) STUDIO_ID (CC) STUDIO_ID (EVENT)
     STUDIO_ID (AUTOMATION) STUDIO_ID (POINT) STUDIO_ID (MARKER)
     STUDIO_ID (id) STUDIO_ID (name) STUDIO_ID (sampleRate) STUDIO_ID (bpm) STUDIO_ID (beatsPerBar)
     STUDIO_ID (loopStart) STUDIO_ID (loopEnd) STUDIO_ID (loopOn) STUDIO_ID (nextId)
@@ -50,6 +54,7 @@ namespace ids
     STUDIO_ID (start) STUDIO_ID (length) STUDIO_ID (file) STUDIO_ID (offset)
     STUDIO_ID (fadeIn) STUDIO_ID (fadeOut) STUDIO_ID (take)
     STUDIO_ID (t) STUDIO_ID (note) STUDIO_ID (velocity) STUDIO_ID (number) STUDIO_ID (value) STUDIO_ID (parameter)
+    STUDIO_ID (channel) STUDIO_ID (status) STUDIO_ID (d1) STUDIO_ID (d2)
     #undef STUDIO_ID
 }
 
@@ -66,6 +71,11 @@ public:
     static StringArray namesIn (const File& projectsFolder);
     bool create (const File& projectsFolder, const String& name, double sampleRate, double bpm, int beatsPerBar);
     bool open (const File& projectFolder);
+    /** Gives this project, as it stands (an unsaved one included), a folder of its own under a new name, and saves
+        it there. Media it already has is copied across. The undo history is kept. False if it can't be done.
+    */
+    bool saveAs (const File& projectsFolder, const String& name);
+    bool rename (const String& newName);   // renames its folder; false if the name is taken or it has no folder
     bool save();                         // writes project.xml (safely: a failed write never loses the last good one)
     bool isDirty() const;                // changed since it was last saved or opened
     File folder() const;                 // empty until created or opened
@@ -81,6 +91,7 @@ public:
     double bpm() const;
     int beatsPerBar() const;
     void setTempo (double bpm, int beatsPerBar);
+    bool setSampleRate (double rate);    // only while the project has no clips; false otherwise
     int64 length() const;                // the end of the last clip
     double samplesPerBeat() const;
     int64 snapToBeat (int64 position, double fractionOfBeat = 1.0) const;   // the nearest grid line
@@ -91,7 +102,8 @@ public:
     void beginEdit (const String& whatItIs);
 
     /** Sets one property of a track, clip, note, point or marker, undoably and checked: a track's name, gainDb,
-        pan, mute, solo, armed, height or colour; a clip's name, gainDb or mute; a marker's name or t. Anything
+        pan, mute, solo, armed, height, colour, member or source (wet/dry, audio tracks only); a clip's name, gainDb
+        or mute; a marker's name or t. Anything
         that has its own function below (a clip's start, length, offset, fades, take...) is refused here, as is
         any property the node doesn't have. Returns false if refused.
     */
@@ -125,11 +137,13 @@ public:
     void setTakeGroup (const ValueTree& clip, int group);                  // puts a clip in a group (used when recording over something)
 
     // ---- midi
-    ValueTree addNote (const ValueTree& clip, int64 t, int64 length, int note, int velocity);
+    ValueTree addNote (const ValueTree& clip, int64 t, int64 length, int note, int velocity, int channel = 1);
     void removeNote (const ValueTree& note);
     void moveNote (const ValueTree& note, int64 t, int64 length, int noteNumber, int velocity);
-    ValueTree addCC (const ValueTree& clip, int64 t, int number, int value);
+    ValueTree addCC (const ValueTree& clip, int64 t, int number, int value, int channel = 1);
     void removeCC (const ValueTree& cc);
+    ValueTree addEvent (const ValueTree& clip, int64 t, const String& status, int d1, int d2, int channel = 1);
+    void removeEvent (const ValueTree& event);
 
     // ---- automation
     ValueTree automation (const ValueTree& track, const String& parameter, bool createIfMissing);

@@ -27,9 +27,17 @@
               moves every note later by the difference instead, so offset never goes below zero.
               Splitting is different: it really cuts. The left half keeps the notes that start before the
               cut (one that is still sounding is shortened to end there); the right half keeps the rest,
-              re-timed so its own offset is 0, and the sounding part of a cut note starts it off. The last
-              value of each controller before the cut is repeated at the start of the right half, so a held
-              pedal is still held if only that half is played.
+              re-timed so its own offset is 0, and the sounding part of a cut note starts it off.
+              Controllers and other events go to the half their time falls in. What was in force at the cut
+              is repeated at the start of the right half, so that half sounds right played alone: the last
+              value of each controller, the pitch bend, the channel pressure and the program of each channel,
+              and the pressure on a note (poly aftertouch) only if that note itself carries on into the
+              right half. A cymbal choke after the cut for a hit before it stays at its own time, in the
+              right half, which is where it must be for the two halves played together to sound as before.
+
+    CROSSFADES  A punched-in clip overlaps the pieces either side of it by a little and fades across them.
+              That overlap is a join, not a rival take: chooseTake leaves alone a clip of the group that
+              only overlaps the chosen one at one end, by no more than the fade there.
 */
 namespace studio
 {
@@ -78,7 +86,8 @@ int64 endOf (const ValueTree& clip)                                 { return int
 
 bool isKind (const String& kind)                                    { return kind == "audio" || kind == "midi"; }
 bool isMidiTrack (const ValueTree& track)                           { return textOf (track, ids::kind) == "midi"; }
-bool isTimed (const ValueTree& v)                                   { return v.hasType (ids::NOTE) || v.hasType (ids::CC); }
+bool isTimed (const ValueTree& v)                                   { return v.hasType (ids::NOTE) || v.hasType (ids::CC) || v.hasType (ids::EVENT); }
+bool isStatus (const String& status)                                { return status == "polyAftertouch" || status == "aftertouch" || status == "pitchBend" || status == "program"; }
 
 double sensibleBpm (double bpm)                                     { return std::isfinite (bpm) ? jlimit (minBpm, maxBpm, bpm) : 120.0; }
 double sensibleRate (double rate)                                   { return std::isfinite (rate) && rate >= 1000.0 && rate <= 768000.0 ? rate : 48000.0; }
@@ -155,23 +164,49 @@ ValueTree makeClip (int id, const String& name, int64 start, int64 length, const
     return v;
 }
 
-ValueTree makeNote (int64 t, int64 length, int note, int velocity)
+ValueTree makeNote (int64 t, int64 length, int note, int velocity, int channel)
 {
     ValueTree v (ids::NOTE);
     v.setProperty (ids::t, jmax ((int64) 0, t), nullptr);
     v.setProperty (ids::length, jmax ((int64) 1, length), nullptr);
     v.setProperty (ids::note, jlimit (0, 127, note), nullptr);
     v.setProperty (ids::velocity, jlimit (1, 127, velocity), nullptr);
+    v.setProperty (ids::channel, jlimit (1, 16, channel), nullptr);
     return v;
 }
 
-ValueTree makeController (int64 t, int number, int value)
+ValueTree makeController (int64 t, int number, int value, int channel)
 {
     ValueTree v (ids::CC);
     v.setProperty (ids::t, jmax ((int64) 0, t), nullptr);
     v.setProperty (ids::number, jlimit (0, 127, number), nullptr);
     v.setProperty (ids::value, jlimit (0, 127, value), nullptr);
+    v.setProperty (ids::channel, jlimit (1, 16, channel), nullptr);
     return v;
+}
+
+/*  Any other channel message. A known status has its numbers kept in range (a pitch bend is 14 bits, the
+    rest 7); one this version doesn't know (from a later one) is kept as it is.
+*/
+ValueTree makeEvent (int64 t, const String& status, int d1, int d2, int channel)
+{
+    if (status == "pitchBend")              { d1 = jlimit (0, 16383, d1); d2 = 0; }
+    else if (status == "polyAftertouch")    { d1 = jlimit (0, 127, d1);   d2 = jlimit (0, 127, d2); }
+    else if (isStatus (status))             { d1 = jlimit (0, 127, d1);   d2 = 0; }
+
+    ValueTree v (ids::EVENT);
+    v.setProperty (ids::t, jmax ((int64) 0, t), nullptr);
+    v.setProperty (ids::status, status, nullptr);
+    v.setProperty (ids::d1, d1, nullptr);
+    v.setProperty (ids::d2, d2, nullptr);
+    v.setProperty (ids::channel, jlimit (1, 16, channel), nullptr);
+    return v;
+}
+
+// A recording made before channels were kept has none: it was all on channel 1.
+int channelOf (const ValueTree& v)
+{
+    return v.hasProperty (ids::channel) ? (int) jlimit ((int64) 1, (int64) 16, (int64) v.getProperty (ids::channel)) : 1;
 }
 
 ValueTree makeAutomation (const String& parameter)
@@ -235,6 +270,33 @@ int indexForTime (const ValueTree& clip, int64 t)
         --index;
 
     return index;
+}
+
+String noteKey (int channel, int note)                              { return String (channel) + "/" + String (note); }
+
+/*  Names the lasting setting a controller or event makes, so the last one before a cut can be found:
+    one per controller and channel, one bend, pressure and program per channel, one pressure per note.
+    Empty for anything that isn't a setting. The names sort programs first, since a program change must
+    come before what is played with it.
+*/
+String settingKey (const ValueTree& v)
+{
+    const auto channel = String (channelOf (v)).paddedLeft ('0', 2);
+
+    if (v.hasType (ids::CC))
+        return "2 controller " + channel + " " + String (smallIntOf (v, ids::number)).paddedLeft ('0', 3);
+
+    if (v.hasType (ids::EVENT))
+    {
+        const auto status = textOf (v, ids::status);
+
+        if (status == "program")           return "1 program " + channel;
+        if (status == "pitchBend")         return "3 bend " + channel;
+        if (status == "aftertouch")        return "4 pressure " + channel;
+        if (status == "polyAftertouch")    return "5 note pressure " + channel + " " + String (smallIntOf (v, ids::d1)).paddedLeft ('0', 3);
+    }
+
+    return {};
 }
 
 // The first point later than t (points are kept in order of time), or the number of points.
@@ -301,8 +363,10 @@ struct Mender
 
     ValueTree mendTimed (const ValueTree& in) const
     {
-        auto out = in.hasType (ids::NOTE) ? makeNote (intOf (in, ids::t), intOf (in, ids::length), smallIntOf (in, ids::note), smallIntOf (in, ids::velocity))
-                                          : makeController (intOf (in, ids::t), smallIntOf (in, ids::number), smallIntOf (in, ids::value));
+        const auto channel = channelOf (in);
+        auto out = in.hasType (ids::NOTE) ? makeNote (intOf (in, ids::t), intOf (in, ids::length), smallIntOf (in, ids::note), smallIntOf (in, ids::velocity), channel)
+                 : in.hasType (ids::CC)   ? makeController (intOf (in, ids::t), smallIntOf (in, ids::number), smallIntOf (in, ids::value), channel)
+                                          : makeEvent (intOf (in, ids::t), textOf (in, ids::status), smallIntOf (in, ids::d1), smallIntOf (in, ids::d2), channel);
         carryOverUnknown (in, out);
         return out;
     }
@@ -609,16 +673,27 @@ StringArray Project::namesIn (const File& projectsFolder)
     return names;
 }
 
-bool Project::create (const File& projectsFolder, const String& wantedName, double rate, double tempo, int beats)
+namespace
+{
+// A name a folder can have. Empty if nothing usable is left of what was asked for.
+String legalProjectName (const String& wantedName)
+{
+    auto legal = File::createLegalFileName (wantedName.trim()).trim();
+
+    // A folder called "." or ".hidden" would be trouble.
+    while (legal.startsWithChar ('.'))
+        legal = legal.substring (1).trim();
+
+    return legal;
+}
+
+// Makes a new, empty project folder (with its media folder) under a name nobody has: "Song", "Song 2"...
+File makeProjectFolder (const File& projectsFolder, const String& wantedName)
 {
     if (projectsFolder == File())
-        return false;
+        return {};
 
-    auto baseName = File::createLegalFileName (wantedName.trim()).trim();
-
-    // A folder called "." or ".hidden" would be trouble; so would no name at all.
-    while (baseName.startsWithChar ('.'))
-        baseName = baseName.substring (1).trim();
+    auto baseName = legalProjectName (wantedName);
 
     if (baseName.isEmpty())
         baseName = "Untitled";
@@ -629,6 +704,30 @@ bool Project::create (const File& projectsFolder, const String& wantedName, doub
         newFolder = projectsFolder.getChildFile (baseName + " " + String (number));
 
     if (! newFolder.createDirectory().wasOk() || ! newFolder.getChildFile (mediaFolderName).createDirectory().wasOk())
+        return {};
+
+    return newFolder;
+}
+
+/*  Writes a project's XML beside the real file first, reads it back, and only then puts it in place, so a
+    full disk or a crash half way through leaves project.xml as it was.
+*/
+bool writeSafely (const XmlElement& xml, const File& target)
+{
+    TemporaryFile temporary (target);
+
+    if (! xml.writeTo (temporary.getFile()) || readProjectXml (temporary.getFile()) == nullptr)
+        return false;
+
+    return temporary.overwriteTargetFileWithTemporary();
+}
+}
+
+bool Project::create (const File& projectsFolder, const String& wantedName, double rate, double tempo, int beats)
+{
+    const auto newFolder = makeProjectFolder (projectsFolder, wantedName);
+
+    if (newFolder == File())
         return false;
 
     const auto fresh = makeProject (newFolder.getFileName(), sensibleRate (rate), sensibleBpm (tempo),
@@ -693,8 +792,7 @@ bool Project::save()
     if (xml == nullptr)
         return false;
 
-    // Written beside the real file first, and read back, so a full disk or a crash half way through
-    // leaves project.xml as it was.
+    // First to a file beside the real one, which is read back: only a good file goes any further.
     TemporaryFile temporary (target);
 
     if (! xml->writeTo (temporary.getFile()) || readProjectXml (temporary.getFile()) == nullptr)
@@ -715,6 +813,83 @@ bool Project::save()
         return false;
 
     dirty = false;
+    return true;
+}
+
+bool Project::saveAs (const File& projectsFolder, const String& wantedName)
+{
+    const auto newFolder = makeProjectFolder (projectsFolder, wantedName);
+
+    if (newFolder == File())
+        return false;
+
+    // Every recording comes along, not only those a clip plays now: undo can bring back a clip that
+    // plays one of the others.
+    if (projectFolder != File())
+    {
+        for (const auto& recording : mediaFolder().findChildFiles (File::findFiles, false))
+        {
+            if (! recording.copyFileTo (newFolder.getChildFile (mediaFolderName).getChildFile (recording.getFileName())))
+            {
+                newFolder.deleteRecursively();   // ours: made a moment ago
+                return false;
+            }
+        }
+    }
+
+    // The name is not something to undo, and the history stays as it is.
+    const auto oldFolder = projectFolder;
+    const auto oldName = tree.getProperty (ids::name);
+    const bool wasDirty = dirty;
+
+    tree.setProperty (ids::name, newFolder.getFileName(), nullptr);
+    projectFolder = newFolder;
+
+    if (! save())
+    {
+        tree.setProperty (ids::name, oldName, nullptr);
+        projectFolder = oldFolder;
+        dirty = wasDirty;
+        newFolder.deleteRecursively();
+        return false;
+    }
+
+    return true;
+}
+
+bool Project::rename (const String& newName)
+{
+    const auto legal = legalProjectName (newName);
+
+    if (projectFolder == File() || ! projectFolder.isDirectory() || legal.isEmpty())
+        return false;
+
+    if (legal == projectFolder.getFileName())
+        return true;
+
+    const auto target = projectFolder.getSiblingFile (legal);
+
+    // Taken, unless it is this very folder under different capitals (the disk doesn't tell those apart).
+    if (target.exists() && ! legal.equalsIgnoreCase (projectFolder.getFileName()))
+        return false;
+
+    if (! projectFolder.moveFileTo (target))
+        return false;
+
+    projectFolder = target;
+
+    // The name changes in the tree and in the file as it stands on disk. Edits not yet saved stay unsaved:
+    // renaming is not saving.
+    const bool wasDirty = dirty;
+    tree.setProperty (ids::name, legal, nullptr);
+    dirty = wasDirty;
+
+    if (auto xml = readProjectXml (target.getChildFile (projectFileName)))
+    {
+        xml->setAttribute (ids::name, legal);
+        writeSafely (*xml, target.getChildFile (projectFileName));
+    }
+
     return true;
 }
 
@@ -786,6 +961,20 @@ void Project::setTempo (double newBpm, int newBeatsPerBar)
         tree.setProperty (ids::bpm, sensibleBpm (newBpm), &undo);
 
     tree.setProperty (ids::beatsPerBar, sensibleBeatsPerBar (newBeatsPerBar), &undo);
+}
+
+bool Project::setSampleRate (double rate)
+{
+    // Every clip is measured in samples at the project's rate, so the rate can't change under them.
+    if (! std::isfinite (rate) || ! exactlyEqual (sensibleRate (rate), rate))
+        return false;
+
+    for (const auto& track : tree)
+        if (track.getChildWithName (ids::CLIP).isValid())
+            return false;
+
+    tree.setProperty (ids::sampleRate, rate, &undo);
+    return true;
 }
 
 int64 Project::length() const
@@ -884,6 +1073,19 @@ bool Project::set (const ValueTree& nodeToChange, const Identifier& property, co
                 return false;
 
             node.setProperty (property, (bool) value, &undo);
+            return true;
+        }
+
+        if (property == ids::member && value.isString())
+        {
+            node.setProperty (property, value.toString(), &undo);
+            return true;
+        }
+
+        // Only an audio track is wet or dry.
+        if (property == ids::source && ! isMidiTrack (node) && (value == var ("wet") || value == var ("dry")) && value.isString())
+        {
+            node.setProperty (property, value.toString(), &undo);
             return true;
         }
 
@@ -1194,17 +1396,25 @@ ValueTree Project::splitClip (const ValueTree& clipToSplit, int64 at)
     {
         // See the top of this file for what happens to notes.
         const auto cut = offset + leftLength;   // the split, in the clip's own time
-        std::map<int, int> controllerBefore;    // each controller's last value before the cut
-        std::set<int> controllerAtCut;
+        std::map<String, ValueTree> inForce;    // the last of each lasting setting before the cut
+        std::set<String> setAtCut;              // those set afresh exactly at the cut: nothing to repeat
+        std::set<String> notesCut;              // the notes still sounding at the cut
 
         for (const auto& child : right)
         {
-            if (child.hasType (ids::CC))
+            const auto t = intOf (child, ids::t);
+
+            if (child.hasType (ids::NOTE))
             {
-                if (intOf (child, ids::t) < cut)
-                    controllerBefore[smallIntOf (child, ids::number)] = smallIntOf (child, ids::value);
-                else if (intOf (child, ids::t) == cut)
-                    controllerAtCut.insert (smallIntOf (child, ids::number));
+                if (t < cut && t + intOf (child, ids::length) > cut)
+                    notesCut.insert (noteKey (channelOf (child), smallIntOf (child, ids::note)));
+            }
+            else if (const auto key = settingKey (child); key.isNotEmpty())
+            {
+                if (t < cut)
+                    inForce[key] = child;
+                else if (t == cut)
+                    setAtCut.insert (key);
             }
         }
 
@@ -1235,9 +1445,19 @@ ValueTree Project::splitClip (const ValueTree& clipToSplit, int64 at)
 
         int index = 0;
 
-        for (const auto& [number, value] : controllerBefore)
-            if (controllerAtCut.count (number) == 0)
-                right.addChild (makeController (0, number, value), index++, nullptr);
+        for (const auto& [key, setting] : inForce)
+        {
+            // Pressure on a note only matters while that note sounds: it goes with the note.
+            const bool pressureOnNote = setting.hasType (ids::EVENT) && textOf (setting, ids::status) == "polyAftertouch";
+
+            if (setAtCut.count (key) != 0
+                 || (pressureOnNote && notesCut.count (noteKey (channelOf (setting), smallIntOf (setting, ids::d1))) == 0))
+                continue;
+
+            auto repeated = setting.createCopy();
+            repeated.setProperty (ids::t, 0, nullptr);
+            right.addChild (repeated, index++, nullptr);
+        }
 
         right.setProperty (ids::offset, 0, nullptr);
 
@@ -1348,8 +1568,25 @@ void Project::chooseTake (const ValueTree& clip)
     for (auto other : takesOf (clip))
     {
         if (other == clip)
+        {
             other.setProperty (ids::mute, false, &undo);
-        else if (intOf (other, ids::start) < end && endOf (other) > start)
+            continue;
+        }
+
+        const auto otherStart = intOf (other, ids::start), otherEnd = endOf (other);
+        const auto shared = jmin (end, otherEnd) - jmax (start, otherStart);
+
+        if (shared <= 0)
+            continue;
+
+        // A piece that only reaches a little way in at one end, no further than the fade there, is joined
+        // to this clip by a crossfade (a punch-in is recorded like that). It is a neighbour, not a rival.
+        const bool neighbourBefore = otherStart < start && otherEnd < end
+                                       && shared <= jmax (intOf (clip, ids::fadeIn), intOf (other, ids::fadeOut));
+        const bool neighbourAfter = otherStart > start && otherEnd > end
+                                       && shared <= jmax (intOf (clip, ids::fadeOut), intOf (other, ids::fadeIn));
+
+        if (! neighbourBefore && ! neighbourAfter)
             other.setProperty (ids::mute, true, &undo);
     }
 }
@@ -1363,12 +1600,12 @@ void Project::setTakeGroup (const ValueTree& clip, int group)
 }
 
 //==============================================================================
-ValueTree Project::addNote (const ValueTree& clip, int64 t, int64 noteLength, int note, int velocity)
+ValueTree Project::addNote (const ValueTree& clip, int64 t, int64 noteLength, int note, int velocity, int channel)
 {
     if (! isClipOf (tree, clip) || ! isMidiTrack (clip.getParent()))
         return {};
 
-    auto newNote = makeNote (t, noteLength, note, velocity);
+    auto newNote = makeNote (t, noteLength, note, velocity, channel);
     ValueTree (clip).addChild (newNote, indexForTime (clip, intOf (newNote, ids::t)), &undo);
     return newNote;
 }
@@ -1410,12 +1647,12 @@ void Project::moveNote (const ValueTree& noteToMove, int64 t, int64 noteLength, 
     clip.moveChild (index, newIndex, &undo);
 }
 
-ValueTree Project::addCC (const ValueTree& clip, int64 t, int number, int value)
+ValueTree Project::addCC (const ValueTree& clip, int64 t, int number, int value, int channel)
 {
     if (! isClipOf (tree, clip) || ! isMidiTrack (clip.getParent()))
         return {};
 
-    auto controller = makeController (t, number, value);
+    auto controller = makeController (t, number, value, channel);
     ValueTree (clip).addChild (controller, indexForTime (clip, intOf (controller, ids::t)), &undo);
     return controller;
 }
@@ -1424,6 +1661,22 @@ void Project::removeCC (const ValueTree& cc)
 {
     if (cc.hasType (ids::CC) && isClipOf (tree, cc.getParent()))
         cc.getParent().removeChild (cc, &undo);
+}
+
+ValueTree Project::addEvent (const ValueTree& clip, int64 t, const String& status, int d1, int d2, int channel)
+{
+    if (! isClipOf (tree, clip) || ! isMidiTrack (clip.getParent()) || ! isStatus (status))
+        return {};
+
+    auto event = makeEvent (t, status, d1, d2, channel);
+    ValueTree (clip).addChild (event, indexForTime (clip, intOf (event, ids::t)), &undo);
+    return event;
+}
+
+void Project::removeEvent (const ValueTree& event)
+{
+    if (event.hasType (ids::EVENT) && isClipOf (tree, event.getParent()))
+        event.getParent().removeChild (event, &undo);
 }
 
 //==============================================================================
