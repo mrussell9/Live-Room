@@ -212,10 +212,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         click), it is left alone: same tempo, same place, and the new project's tracks stay silent until the
         transport is next stopped. Otherwise the new project starts from its beginning.
     */
-    void arrived (bool mayHold)
+    void arrived()
     {
-        heldForBand = mayHold && playing;
-
         if (! heldForBand)
         {
             timeline.go ({});
@@ -235,7 +233,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (! project.create (projectsFolder(), name, rate, (double) engine.transport.bpm.load(), engine.transport.beatsPerBar.load()))
             return false;
 
-        arrived (false);   // (an empty project at the band's tempo: nothing to hold back)
+        heldForBand = false;   // (an empty project at the band's tempo: nothing to hold back)
+        arrived();
         writeSettings();
         changed();
         return true;
@@ -243,10 +242,19 @@ struct Studio::Impl final : private ValueTree::Listener,
 
     bool openProject (const String& name)
     {
-        if (! leaveProject() || name.isEmpty() || ! project.open (projectsFolder().getChildFile (name)))
+        if (! leaveProject() || name.isEmpty())
             return false;
 
-        arrived (true);
+        // (decided before the project is read: its tempo must not reach a band that is playing)
+        const auto wasHeld = std::exchange (heldForBand, playing);
+
+        if (! project.open (projectsFolder().getChildFile (name)))
+        {
+            heldForBand = wasHeld;
+            return false;
+        }
+
+        arrived();
         opened();
         changed();
         return true;
