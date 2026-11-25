@@ -24,7 +24,7 @@ void sideGains (const TrackPlan& track, int64 t, float& left, float& right) noex
 
 bool silencedByRecording (const TrackPlan& track, const Timeline::Block& b) noexcept
 {
-    return track.armed && b.recordPass && b.pos >= b.muteFrom && b.pos < b.muteTo;
+    return (track.armed || (track.inBandFolder && b.bandPass)) && b.recordPass && b.pos >= b.muteFrom && b.pos < b.muteTo;
 }
 }
 
@@ -744,6 +744,7 @@ void Timeline::makeBlocks (int numSamples, Render& render)
         now.capturing = inRange || captureTailLeft > 0;
         now.captureIndex = captureCount;
         now.recordPass = captureArmed || captureTailLeft > 0;
+        now.bandPass = bandPass.load (std::memory_order_relaxed);
         now.muteFrom = muteFrom;
         now.muteTo = muteTo;
         now.fade = fade;
@@ -1365,7 +1366,8 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     {
         for (const auto& track : b.snapshot->tracks)
         {
-            if (track.memberId != memberId || track.kind == TrackPlan::Kind::wet || ! track.audible || track.armed)
+            if (track.memberId != memberId || track.kind == TrackPlan::Kind::wet || ! track.audible || track.armed
+                || silencedByRecording (track, b))
                 continue;
 
             if (track.kind == TrackPlan::Kind::midi)

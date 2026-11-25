@@ -157,7 +157,7 @@ public:
         g.setColour (ui::dimText.brighter (0.35f));
         g.setFont (ui::font (13.0f));
         g.drawText (nobody ? "There is no one in the room. Add the band on the Stage tab, then come back here to record them."
-                           : "Arm a member and press Record. Each player gets their own tracks, to cut, move and mix afterwards.",
+                           : "Press Record Band, up in the top bar, to record everyone at once. Or arm one member here and press Record.",
                     20, wordsBottom - 26, getWidth() - 40, 20, Justification::centred);
     }
 
@@ -859,6 +859,9 @@ bool StudioView::keyPressed (const KeyPress& key)
 // MENUS AND PANELS
 void StudioView::showAddMenu()
 {
+    if (arrange.locked())
+        return;
+
     enum { audioTrack = 5000, midiTrack, newFolder };
     PopupMenu menu;
     menu.addSectionHeader ("Record a band member");

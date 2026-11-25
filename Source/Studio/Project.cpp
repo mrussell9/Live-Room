@@ -1460,35 +1460,73 @@ void Project::chooseBandTake (const ValueTree& bandTake)
     if (chosen.isEmpty())
         return;
 
-    for (const auto& clip : chosen)   // heard, and anything else of its take group that overlaps it gives way
+    // The rule, kept simple: on the tracks the band's takes are on, choosing a take makes those tracks sound
+    // that take and nothing else wherever any band take reaches.
+    //   - its own clips are heard (and anything else of their take groups that overlaps them gives way);
+    //   - every other band take's clips are muted entirely, not only where this one covers them: a shorter
+    //     take must not be followed by the tail of a longer one;
+    //   - any other clip on those tracks (one recorded or put there by hand, not as part of a band take)
+    //     is muted if it overlaps the stretch any band take covers. An overdub meant to be heard with
+    //     whichever take is chosen belongs on a track of its own.
+    for (const auto& clip : chosen)
         chooseTake (clip);
 
-    // Every other band take goes quiet altogether, not only where this one covers it: a shorter take must not
-    // be followed by the tail of a longer one.
+    int64 from = std::numeric_limits<int64>::max(), to = 0;
+
+    for (const auto& take : bandTakes())
+    {
+        from = jmin (from, intOf (take, ids::start));
+        to = jmax (to, intOf (take, ids::start) + intOf (take, ids::length));
+    }
+
     for (const auto& track : tree)
-        if (track.hasType (ids::TRACK))
-            for (auto clip : track)
-                if (clip.hasType (ids::CLIP) && smallIntOf (clip, ids::pass) > 0 && smallIntOf (clip, ids::pass) != id && ! boolOf (clip, ids::mute))
-                    clip.setProperty (ids::mute, true, &undo);
+    {
+        if (! track.hasType (ids::TRACK))
+            continue;
+
+        auto bandTrack = false;
+
+        for (const auto& clip : track)
+            bandTrack = bandTrack || (clip.hasType (ids::CLIP) && smallIntOf (clip, ids::pass) > 0);
+
+        if (! bandTrack)
+            continue;
+
+        for (auto clip : track)
+        {
+            if (! clip.hasType (ids::CLIP) || boolOf (clip, ids::mute))
+                continue;
+
+            const auto pass = smallIntOf (clip, ids::pass);
+
+            if ((pass > 0 && pass != id) || (pass == 0 && intOf (clip, ids::start) < to && endOf (clip) > from))
+                clip.setProperty (ids::mute, true, &undo);
+        }
+    }
 }
 
 ValueTree Project::chosenBandTake() const
 {
-    const auto takes = bandTakes();
+    // The band take that is heard: the one with the most of its own clips un-muted (the newest, if two tie).
+    // So a take still counts as the chosen one after one of its tracks has been recorded over or muted by hand.
+    ValueTree best;
+    int most = 0;
 
-    for (int i = takes.size(); --i >= 0;)
+    for (const auto& take : bandTakes())
     {
-        const auto clips = clipsOf (takes.getReference (i));
-        auto allHeard = ! clips.isEmpty();
+        int heard = 0;
 
-        for (const auto& clip : clips)
-            allHeard = allHeard && ! boolOf (clip, ids::mute);
+        for (const auto& clip : clipsOf (take))
+            heard += boolOf (clip, ids::mute) ? 0 : 1;
 
-        if (allHeard)
-            return takes.getReference (i);
+        if (heard > 0 && heard >= most)
+        {
+            most = heard;
+            best = take;
+        }
     }
 
-    return {};
+    return best;
 }
 
 void Project::removeBandTake (const ValueTree& bandTake)
@@ -1496,10 +1534,16 @@ void Project::removeBandTake (const ValueTree& bandTake)
     if (! (bandTake.hasType (ids::BANDTAKE) && bandTake.getParent() == tree))
         return;
 
+    const auto wasChosen = chosenBandTake() == bandTake;
+
     for (auto clip : clipsOf (bandTake))
         clip.getParent().removeChild (clip, &undo);
 
     tree.removeChild (bandTake, &undo);
+
+    // The band is never left silent by this: with the chosen take gone, the newest that remains is chosen.
+    if (const auto left = bandTakes(); wasChosen && ! left.isEmpty())
+        chooseBandTake (left.getLast());
 }
 
 ValueTree Project::trackFor (const String& memberUid, const String& kind, const String& source) const

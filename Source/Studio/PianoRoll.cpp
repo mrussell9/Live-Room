@@ -753,6 +753,12 @@ void PianoRoll::mouseDown (const MouseEvent& e)
     if (onActive != nullptr)
         onActive();
 
+    if (a.locked())   // recording: the notes can be looked at, not changed
+    {
+        drag = Drag::none;
+        return;
+    }
+
     syncSelection();
     drag = Drag::none;
     removeOnUp = false;
@@ -1043,7 +1049,7 @@ void PianoRoll::mouseUp (const MouseEvent&)
 
 void PianoRoll::mouseDoubleClick (const MouseEvent& e)
 {
-    if (! clip.isValid() || ! gridArea().contains (e.getPosition()))
+    if (! clip.isValid() || ! gridArea().contains (e.getPosition()) || a.locked())
         return;
 
     if (const auto index = noteAt (e.getPosition()); index >= 0)
@@ -1177,6 +1183,9 @@ void PianoRoll::nudge (int steps, int rowSteps)
 
 void PianoRoll::quantise()
 {
+    if (a.locked())
+        return;
+
     // each note moves towards the nearest grid line: all the way at 100%, part of the way at less
     const auto step = gridStep();
     auto count = 0;
@@ -1224,6 +1233,9 @@ bool PianoRoll::keyPressed (const KeyPress& key)
 {
     if (! clip.isValid())
         return false;
+
+    if (a.locked (false) && key != KeyPress::escapeKey)
+        return false;   // (recording: the Studio's own handling says why, if the key was an edit)
 
     const auto mods = key.getModifiers();
     const auto code = key.getKeyCode();

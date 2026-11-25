@@ -112,6 +112,14 @@ void PositionDisplay::mouseMove (const MouseEvent& e)
 
 void PositionDisplay::mouseDown (const MouseEvent& e)
 {
+    if (a.locked (false))
+    {
+        if (tempoCell.contains (e.getPosition()) || signatureCell.contains (e.getPosition()))
+            a.locked();
+
+        return;
+    }
+
     if (tempoCell.contains (e.getPosition()))
     {
         draggingTempo = true;
@@ -159,7 +167,7 @@ void PositionDisplay::mouseUp (const MouseEvent&)
 
 void PositionDisplay::mouseDoubleClick (const MouseEvent& e)
 {
-    if (tempoCell.contains (e.getPosition()))
+    if (tempoCell.contains (e.getPosition()) && ! a.locked())
         typeTempo();
 }
 
@@ -297,6 +305,9 @@ void TransportBar::toggleLoop()
 
 void TransportBar::togglePunch()
 {
+    if (a.locked())
+        return;
+
     auto punch = a.punchShown();
 
     if (punch.second <= punch.first)

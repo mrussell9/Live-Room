@@ -125,6 +125,13 @@ void Ruler::mouseMove (const MouseEvent& e)
 
 void Ruler::mouseDown (const MouseEvent& e)
 {
+    if (a.locked (false))
+    {
+        drag = Drag::none;
+        a.locked();
+        return;
+    }
+
     if (e.mods.isPopupMenu())
     {
         drag = Drag::none;

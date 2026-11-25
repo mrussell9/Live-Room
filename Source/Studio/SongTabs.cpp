@@ -204,7 +204,7 @@ void SongTabs::mouseExit (const MouseEvent&)
 
 void SongTabs::mouseDown (const MouseEvent& e)
 {
-    finish (true);
+    finish (! naming);   // (a click elsewhere: a rename that was typed is kept, a new song is not made)
     pressed = busy ? -1 : tabAt (e.getPosition());
     dragging = false;
     dropBefore = -1;
@@ -291,13 +291,13 @@ void SongTabs::startNewSong()
     addAndMakeVisible (*box);
     box->setFont (ui::strong());
     box->setText (suggestSongName (engine), false);
-    box->setTooltip ("The new song's name");
+    box->setTooltip ("The new song's name: Return makes it, Escape or a click elsewhere doesn't");
     layOut();
     box->selectAll();
     box->grabKeyboardFocus();
     box->onReturnKey = [this] { finish (true); };
     box->onEscapeKey = [this] { finish (false); };
-    box->onFocusLost = [this] { finish (true); };
+    box->onFocusLost = [this] { finish (false); };   // (a song is only made on purpose: with Return)
     repaint();
 }
 

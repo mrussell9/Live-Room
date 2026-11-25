@@ -2076,13 +2076,21 @@ public:
         if (recording)
         {
             const auto seconds = (int64) ((double) studio.position() / studio.project().sampleRate());
-            const auto take = studio.isRecordingBand() ? "Take " + String (studio.project().bandTakes().size() + 1) : String ("Armed tracks");
+            const auto take = studio.isRecordingBand() ? studio.recordingTakeName() : String ("Armed tracks");
             now = studio.isCountingIn() ? String ("Count-in") : String (seconds / 60) + ":" + String (seconds % 60).paddedLeft ('0', 2);
-            now << "|" << (studio.currentSong().isNotEmpty() ? studio.currentSong() : String ("Untitled")) << String::fromUTF8 ("  \xc2\xb7  ") << take;
+            now << "|" << take << "|" << (studio.currentSong().isNotEmpty() ? studio.currentSong() : String ("Untitled"));
         }
         else
         {
             now = "idle|" + studio.currentSong();
+        }
+
+        if (recording != wasRecording)
+        {
+            // It has just started or stopped. For a second after that, presses are ignored: a second press that
+            // was meant as part of the first (a double tap, a bouncing pad) must not stop what it started.
+            wasRecording = recording;
+            changedAt = Time::getMillisecondCounter();
         }
 
         if (now != shown)
@@ -2091,6 +2099,8 @@ public:
             repaint();
         }
     }
+
+    bool typing() const   { return box != nullptr; }
 
     void paint (Graphics& g) override
     {
@@ -2106,10 +2116,26 @@ public:
             g.fillRoundedRectangle (area, ui::corner + 1.0f);
             g.setColour (Colours::white);
             g.fillRoundedRectangle (14.0f, area.getCentreY() - 6.0f, 12.0f, 12.0f, 2.0f);
-            g.setFont (ui::font (15.0f, ui::Weight::bold));
-            g.drawText (first, 36, 0, 78, getHeight(), Justification::centredLeft, false);
-            g.setFont (ui::font (11.5f, ui::Weight::medium));
-            g.drawText (second, 112, 0, getWidth() - 120, getHeight(), Justification::centredLeft, true);
+            // The time and the take are always shown in full; the song's name has what is left, and is cut short first.
+            const auto take = second.upToFirstOccurrenceOf ("|", false, false), song = second.fromFirstOccurrenceOf ("|", false, false);
+            const auto big = ui::font (15.0f, ui::Weight::bold), medium = ui::font (11.5f, ui::Weight::bold), small = ui::font (11.5f, ui::Weight::medium);
+            auto x = 34;
+            g.setFont (big);
+            const auto timeWidth = roundToInt (GlyphArrangement::getStringWidth (big, first)) + 10;
+            g.drawText (first, x, 0, timeWidth, getHeight(), Justification::centredLeft, false);
+            x += timeWidth;
+            g.setFont (medium);
+            const auto takeWidth = roundToInt (GlyphArrangement::getStringWidth (medium, take)) + 12;
+            g.drawText (take, x, 0, takeWidth, getHeight(), Justification::centredLeft, false);
+            x += takeWidth;
+
+            if (getWidth() - 8 - x > 30)
+            {
+                g.setColour (Colours::white.withAlpha (0.85f));
+                g.setFont (small);
+                g.drawText (song, x, 0, getWidth() - 8 - x, getHeight(), Justification::centredLeft, true);
+            }
+
             return;
         }
 
@@ -2155,6 +2181,13 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         auto& studio = engine.studio();
+
+        // One press does one thing. The second click of a double-click, and anything within a second of the
+        // recording having started or stopped, is not a new press.
+        if (e.getNumberOfClicks() > 1 || Time::getMillisecondCounter() - changedAt < 1000)
+            return;
+
+        changedAt = Time::getMillisecondCounter();
 
         if (studio.isRecording())
         {
@@ -2234,6 +2267,8 @@ private:
     Engine& engine;
     String shown;
     std::unique_ptr<TextEditor> box;
+    bool wasRecording = false;
+    uint32 changedAt = 0;
 };
 
 //==============================================================================
@@ -2340,6 +2375,15 @@ void MainComponent::paint (Graphics& g)
         for (int i = 1; i < parts.size(); ++i)
             details.add (parts[i].trim());
 
+        // if the details don't all fit, the middle ones go first: nothing is shown cut off
+        const auto dot = String::fromUTF8 ("  \xc2\xb7  ");
+
+        while (details.size() > 1 && GlyphArrangement::getStringWidth (ui::small(), details.joinIntoString (dot)) > (float) statusArea.getWidth())
+            details.remove (details.size() / 2);
+
+        if (details.size() == 1 && GlyphArrangement::getStringWidth (ui::small(), details[0]) > (float) statusArea.getWidth())
+            details.clear();
+
         g.setColour (ui::text.withAlpha (0.85f));
         g.setFont (ui::font (11.0f, ui::Weight::medium));
         g.drawText (parts[0].trim(), statusArea.withHeight (statusArea.getHeight() / 2).translated (0, 1), Justification::bottomRight, true);
@@ -2399,9 +2443,9 @@ void MainComponent::resized()
     top.removeFromLeft (12);
     settingsButton.setBounds (top.removeFromRight (ui::controlHeight));   // the gear, in the far corner
     top.removeFromRight (12);
-    masterControls.setBounds (top.removeFromRight (300).expanded (0, 4));
+    masterControls.setBounds (top.removeFromRight (getWidth() >= 1400 ? 300 : 236).expanded (0, 4));   // (a shorter slider in a narrow window)
     top.removeFromRight (26);                                  // a hairline divides the read-out from the master volume
-    statusArea = top.expanded (0, 4);
+    statusArea = top.getWidth() >= 120 ? top.expanded (0, 4) : Rectangle<int>();   // (no room: the read-out is left out, never cut off)
 
     // the Studio's message, when it has one: a strip under the top bar on every tab, with a way to put it away
     noticeArea = studioMessage.isNotEmpty() ? area.removeFromTop (34) : Rectangle<int>();
@@ -2426,6 +2470,11 @@ void MainComponent::setStatus (const String& text)
         statusText = text;
         repaint (statusArea);
     }
+}
+
+void MainComponent::startNewSongInTopBar()
+{
+    recordBand->startNewSong();
 }
 
 void MainComponent::studioChanged()
@@ -2466,6 +2515,10 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster* source)
 
 bool MainComponent::keyPressed (const KeyPress& key)
 {
+    // While a name is being typed anywhere in the window, no key is a shortcut: what the text field did not use is dropped.
+    if (dynamic_cast<TextEditor*> (getCurrentlyFocusedComponent()) != nullptr || recordBand->typing())
+        return false;
+
     if (studioShown && studioView != nullptr)   // the Studio has its own keys (space plays its timeline from where the playhead is)
         return studioView->keyPressed (key);
 

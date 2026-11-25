@@ -938,9 +938,30 @@ bool Lanes::subLaneDown (const MouseEvent& e)
     return true;
 }
 
+int passHolding (Arrange& a, int trackId, int clipId)
+{
+    for (const auto& row : a.rows())
+        if (row.id == trackId)
+            for (const auto& take : row.takes)
+                for (const auto& piece : take.pieces)
+                    if (piece.id == clipId)
+                        return take.number;
+
+    return 0;
+}
+
 void showTakeMenu (Arrange& a, int trackId, int pass)
 {
     enum { whole = 1, renameIt, remove, flatten, hide };
+
+    // (Takes are numbered afresh whenever the project changes. The menu answers later, so it remembers one of
+    // the take's own clips and finds the take again by that; if the clip has gone, it does nothing.)
+    auto pieceId = 0;
+
+    for (const auto& row : a.rows())
+        if (row.id == trackId && isPositiveAndBelow (pass - 1, (int) row.takes.size()) && ! row.takes[(size_t) pass - 1].pieces.empty())
+            pieceId = row.takes[(size_t) pass - 1].pieces.front().id;
+
     PopupMenu menu;
     menu.addSectionHeader ("Take " + String (pass));
     menu.addItem (whole, "Use this take throughout");
@@ -950,14 +971,24 @@ void showTakeMenu (Arrange& a, int trackId, int pass)
     menu.addItem (flatten, "Flatten: keep only what is heard");
     menu.addItem (hide, "Hide the take lanes");
 
-    menu.showMenuAsync (PopupMenu::Options(), [&a, trackId, pass] (int result)
+    menu.showMenuAsync (PopupMenu::Options(), [&a, trackId, pieceId] (int result)
     {
-        if (result == whole)           a.useWholeTake (trackId, pass);
-        else if (result == remove)     a.deleteTake (trackId, pass);
-        else if (result == flatten)    a.flattenTakes (trackId);
-        else if (result == hide)       a.showTakes (trackId, false);
+        if (result == flatten)   { a.flattenTakes (trackId); return; }
+        if (result == hide)      { a.showTakes (trackId, false); return; }
+
+        const auto now = passHolding (a, trackId, pieceId);
+
+        if (now == 0)
+            return;   // that take has gone
+
+        if (result == whole)           a.useWholeTake (trackId, now);
+        else if (result == remove)     a.deleteTake (trackId, now);
         else if (result == renameIt && a.askName != nullptr)
-            a.askName ("Name take " + String (pass), "Take " + String (pass), [&a, trackId, pass] (const String& name) { a.renameTake (trackId, pass, name); });
+            a.askName ("Name take " + String (now), "Take " + String (now), [&a, trackId, pieceId] (const String& name)
+            {
+                if (const auto then = passHolding (a, trackId, pieceId); then != 0)
+                    a.renameTake (trackId, then, name);
+            });
     });
 }
 
@@ -1104,6 +1135,16 @@ void Lanes::mouseDown (const MouseEvent& e)
     dragRows = 0;
     dragCopy = false;
     dragGain = 0.0;
+
+    if (a.locked (false))
+    {
+        // recording: clips can be looked at and selected, nothing more
+        if (hit.clipId != 0 || e.mods.isPopupMenu() || a.splitTool)
+            a.locked();   // (says why in the status line)
+
+        a.select (hit.clipId != 0 ? std::set<int> { hit.clipId } : std::set<int>());
+        return;
+    }
 
     if (subLaneDown (e))
         return;
@@ -1359,6 +1400,17 @@ void Lanes::mouseDoubleClick (const MouseEvent& e)
 
     if (a.splitTool)
         return;
+
+    if (a.locked (false))
+    {
+        // (opening and closing a folder is only looking: allowed)
+        if (const auto rowIndex = a.rowAt (e.y); rowIndex >= 0 && a.rows()[(size_t) rowIndex].folder)
+            a.setFolderOpen (a.rows()[(size_t) rowIndex].id, ! a.rows()[(size_t) rowIndex].open);
+        else
+            a.locked();
+
+        return;
+    }
 
     if (const auto rowIndex = a.rowAt (e.y); rowIndex >= 0)
     {

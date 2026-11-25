@@ -219,6 +219,7 @@ public:
     void dropTrack (int trackId, int beforeRow, bool intoFolderAbove);   // a header dragged to another place: see TrackHeader
     Array<ValueTree> bandTakes() const       { return project.bandTakes(); }
     int chosenBandTake() const;              // its place among bandTakes(), or -1
+    int bandTakeWithId (int id) const;       // where the take with that id is among bandTakes(), or -1 if it has gone
     void chooseBandTake (int index);
     void renameBandTake (int index, const String& name);
     void deleteBandTake (int index);
@@ -252,6 +253,7 @@ public:
     void undo();
     void redo();
     String statusText;                   // what was just done or undone, for the line at the bottom
+    bool locked (bool tell = true);      // recording: the project may not be edited (says so in the status line, unless told not to)
     void say (const String& text);
 
     /** Whether the selection could be moved by this many rows: every clip must land on a track of its own kind. */
@@ -416,6 +418,7 @@ private:
 //==============================================================================
 /** The menu for one take of a track: use it throughout, name it, delete it, flatten. */
 void showTakeMenu (Arrange&, int trackId, int pass);
+int passHolding (Arrange&, int trackId, int clipId);   // which take of that track the clip belongs to now, or 0
 
 /** A small flat slider for a track's volume or pan: drag sideways, double-click to put it back. */
 class MiniSlider final : public Component,
@@ -487,6 +490,7 @@ private:
                autoButton { "Automation", icons::curve(), "Show the volume or pan curve under the clips" };
     const TrackRow* row() const;
     void showAutomationMenu();
+    bool lockedShown = false;            // its controls are disabled because a recording is going on
     MiniSlider volume { -60.0, 6.0, 0.0, false }, pan { -1.0, 1.0, 0.0, true };
     Rectangle<int> meterArea, badgeArea, subtitleArea;
     float shownLevel = -1.0f;

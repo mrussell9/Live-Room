@@ -110,6 +110,17 @@ public:
 
     bool takeSoFar (int trackId, TakeSoFar& info, int firstPeak, std::vector<float>& minima, std::vector<float>& maxima) const;
 
+    // ---- undo and redo. Go through these, not project().undo: while a recording is being made nothing may be
+    //      undone or redone (the take is not on the timeline yet, and what is there must stay put), so both
+    //      refuse then (false, with message() saying why) and canUndo/canRedo are false.
+    bool canUndo() const;
+    bool canRedo() const;
+    bool undo();
+    bool redo();
+
+    /** While recordBand's take is being recorded: the name it will get ("Take 3"). Empty otherwise. */
+    String recordingTakeName() const;
+
     // ---- what the user must be told
     /** The latest thing the user has to know about, in a sentence or two ready to show: a recording that stopped
         and why, a project that couldn't be saved, a damaged project opened from its backup, a disk nearly full,

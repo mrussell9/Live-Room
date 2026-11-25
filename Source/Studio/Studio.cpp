@@ -234,6 +234,32 @@ struct Studio::Impl final : private ValueTree::Listener,
     // SONGS: each a project of its own, kept as tabs
     bool busy() const   { return recording != nullptr || exporting != nullptr; }
 
+    /** Undo and redo for the screens: refused while a recording is being made. */
+    bool undoOrRedo (bool back)
+    {
+        if (recording != nullptr)
+        {
+            tell ("Nothing can be undone while recording: stop first.");
+            return false;
+        }
+
+        return back ? project.undo.undo() : project.undo.redo();
+    }
+
+    String recordingTakeName() const
+    {
+        if (recording == nullptr || ! recording->band)
+            return {};
+
+        auto number = 1;
+
+        for (const auto& take : project.bandTakes())
+            if (const auto text = textOf (take, ids::name); text.startsWith ("Take "))
+                number = jmax (number, text.substring (5).getIntValue() + 1);
+
+        return "Take " + String (number);
+    }
+
     /** Before the open song is left: one that has something in it but no folder yet is given one, so it is there to come back to. */
     void keepUnsavedSong()
     {
@@ -261,8 +287,16 @@ struct Studio::Impl final : private ValueTree::Listener,
         const auto started = Time::getMillisecondCounterHiRes();
         keepUnsavedSong();
 
+        if (notice.startsWith ("This project was recorded at"))   // (said of the song being left)
+            tell ({});
+
         if (! openProject (name))
+        {
+            const auto folder = projectsFolder().getChildFile (name);
+            tell (! folder.isDirectory() ? "The song \"" + name + "\" is no longer on the disk."
+                                         : "The song \"" + name + "\" could not be opened: its project file can't be read, and there is no earlier copy of it.");
             return false;
+        }
 
         lastSwitchMs = Time::getMillisecondCounterHiRes() - started;
         return true;
@@ -277,7 +311,11 @@ struct Studio::Impl final : private ValueTree::Listener,
             return true;
 
         if (! (project.folder() == File() ? project.saveAs (projectsFolder(), newName.trim()) : project.rename (newName.trim())))
+        {
+            tell (projectsFolder().getChildFile (File::createLegalFileName (newName.trim())).exists()
+                    ? "There is already a song called \"" + newName.trim() + "\"." : "The song could not be renamed to \"" + newName.trim() + "\".");
             return false;
+        }
 
         writeSettings();   // (the tab follows the name)
         owner.sendChangeMessage();
@@ -590,6 +628,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         const auto muted = [this] (const ValueTree& track) { return flagOf (track, ids::mute) || flagOf (project.folderOf (track), ids::mute); };
         const auto soloed = [this] (const ValueTree& track) { return flagOf (track, ids::solo) || flagOf (project.folderOf (track), ids::solo); };
         auto anySolo = false;
+        const auto bandFolderId = (int) intOf (bandFolder (false), ids::id);
 
         for (const auto& track : project.tree)
             anySolo = anySolo || (track.hasType (ids::TRACK) && soloed (track));
@@ -609,6 +648,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             plan.audible = ! muted (track) && (! anySolo || soloed (track));
             plan.armed = flagOf (track, ids::armed);
+            plan.inBandFolder = bandFolderId != 0 && (int) intOf (track, ids::parent) == bandFolderId;
             plan.gainDb.fixed = (float) (double) track.getProperty (ids::gainDb, 0.0);
             plan.pan.fixed = (float) (double) track.getProperty (ids::pan, 0.0);
 
@@ -919,11 +959,9 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (m == nullptr || recording != nullptr)
             return;
 
-        const auto tracks = armed ? tracksFor (memberId) : tracksOf (m->uid);
-        project.beginEdit (armed ? "Arm" : "Disarm");
-
-        for (const auto& track : tracks)
-            project.set (track, ids::armed, armed);
+        // (Who is armed is a state of the session, like the playhead: it is not an edit and is never undone.)
+        for (const auto& track : armed ? tracksFor (memberId) : tracksOf (m->uid))
+            setArmed (track, armed);
     }
 
     //==========================================================================
@@ -1121,6 +1159,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         double sampleRate = 48000.0;
         bool band = false;                     // a take of the whole band (recordBand): it becomes a BANDTAKE
         std::map<int, bool> armedBefore;       // ...and who was armed before it, to put back
+        int redoDepth = 0;                     // how much could be redone when it began (see finishRecording)
+        int prepared = 0;                      // ...and how many changes recordBand made getting the tracks ready
     };
 
     File journalFile() const   { return project.folder().getChildFile ("recording.xml"); }
@@ -1269,7 +1309,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             for (auto track : project.tree)   // (nobody is left armed by a pass that never finished)
                 if (track.hasType (ids::TRACK) && flagOf (track, ids::armed))
-                    project.set (track, ids::armed, false);
+                    setArmed (track, false);
         }
 
         journalDone = true;
@@ -1279,6 +1319,7 @@ struct Studio::Impl final : private ValueTree::Listener,
     //==========================================================================
     // THE WHOLE BAND IN ONE GO
     static constexpr const char* bandFolderName = "Full Band Live Takes";
+    static constexpr const char* bandEditName = "Record band take";
 
     ValueTree bandFolder (bool createIfMissing)
     {
@@ -1307,6 +1348,37 @@ struct Studio::Impl final : private ValueTree::Listener,
                 band.add (m);
 
         return band;
+    }
+
+    static void setArmed (const ValueTree& track, bool armed)   { ValueTree (track).setProperty (ids::armed, armed, nullptr); }
+
+    /** Room on the disk for a recording that writes this many bytes a second: half a minute of it, over and
+        above what is always kept free. Tells the user if there isn't, or if there isn't much.
+    */
+    bool roomToRecord (int64 perSecond)
+    {
+        bytesPerSecond = perSecond;
+        const auto free = project.mediaFolder().getBytesFreeOnVolume();
+
+        if (free < headroomBytes() + 30 * perSecond)
+        {
+            tell ("There is not enough room on the disk to record (" + File::descriptionOfSizeInBytes (free) + " free). Nothing was recorded.");
+            return false;
+        }
+
+        if (perSecond > 0 && (free - headroomBytes()) / perSecond < 600)
+            tell ("The disk is nearly full: room for about " + String (jmax ((int64) 1, (free - headroomBytes()) / perSecond / 60)) + " minutes of this recording.");
+
+        return true;
+    }
+
+    /** The folder and tracks recordBand made for a pass are still the open, untouched edit at the top of the
+        undo history (nobody has undone it or begun another edit since).
+    */
+    bool preparationStillOpen (int actions)
+    {
+        return actions > 0 && project.undo.getCurrentTransactionName() == bandEditName
+            && project.undo.getNumActionsInCurrentTransaction() == actions;
     }
 
     bool recordBand()
@@ -1342,39 +1414,75 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         handleUpdateNowIfNeeded();
 
-        // One edit, from here to the take landing on the timeline: the folder and tracks if they are new, who is
-        // armed for the pass, and the take itself. One undo takes it all back.
-        project.beginEdit ("Record band take");
-        const ScopedValueSetter<bool> preparing (preparingBand, true);
-        const auto folder = bandFolder (true);
+        // Everything that could refuse the recording is settled BEFORE anything is made for it, so a refusal
+        // leaves the project exactly as it was: somewhere to put the files, the project safely saved, room on the disk.
+        if (! giveProjectAHome())
+        {
+            tell ("Couldn't make a folder for the project in " + projectsFolder().getFullPathName());
+            return false;
+        }
+
+        if (project.isDirty() && ! saveNow())
+            return false;
+
+        auto perSecond = (int64) 0;
+
+        for (auto* m : band)
+            perSecond += (int64) (deviceRate() * 3.0 * (m->isInstrumentPlugin() || m->type == InstrumentType::drums || m->type == InstrumentType::keys ? 2.0 : 3.0));
+
+        if (! roomToRecord (perSecond))
+            return false;
+
+        // The folder and the members' tracks, where they are new. This is an edit: it stays open (and the take
+        // joins it when the recording stops, as one undo step) unless something else is done to the project
+        // meanwhile, in which case the take becomes a step of its own. Nothing else is left open.
         std::map<int, bool> armedBefore;
 
         for (const auto& track : project.tree)
             if (track.hasType (ids::TRACK) && textOf (track, ids::kind) != "folder")
                 armedBefore[(int) intOf (track, ids::id)] = flagOf (track, ids::armed);
 
-        for (auto* m : band)
-            for (const auto& track : tracksFor (m->id))
-                project.setParent (track, folder);
+        project.beginEdit (bandEditName);
+        auto prepared = 0;
 
-        // Everything in the folder is armed (so nothing recorded there earlier is heard during the pass, and
-        // everyone is live); nothing outside it is (so an overdub or a backing track plays, and is not recorded).
-        const auto folderId = (int) intOf (folder, ids::id);
+        {
+            const ScopedValueSetter<bool> preparing (preparingBand, true);
+            const auto folder = bandFolder (true);
 
-        for (const auto& track : project.tree)
-            if (track.hasType (ids::TRACK) && textOf (track, ids::kind) != "folder")
-                if (const auto inFolder = (int) intOf (track, ids::parent) == folderId; inFolder != flagOf (track, ids::armed))
-                    project.set (track, ids::armed, inFolder);
+            for (auto* m : band)
+                for (const auto& track : tracksFor (m->id))
+                    project.setParent (track, folder);
 
+            prepared = project.undo.getNumActionsInCurrentTransaction();
+
+            // The tracks of everyone being recorded are armed for the pass, and nothing else is: not a track
+            // outside the folder (an overdub or a backing track plays, and is not recorded), nor the folder
+            // track of an instrument that is on standby. Arming is not an edit: it is put back, without undo,
+            // when the pass ends. (Nothing recorded earlier in the folder is heard during the pass, armed or
+            // not: the engine sees to that.)
+            const auto folderId = (int) intOf (folder, ids::id);
+
+            for (const auto& track : project.tree)
+                if (track.hasType (ids::TRACK) && textOf (track, ids::kind) != "folder")
+                    setArmed (track, (int) intOf (track, ids::parent) == folderId && band.contains (memberWithUid (textOf (track, ids::member))));
+        }
+
+        timeline.bandPass.store (true);
         record (true);
 
-        if (recording == nullptr)   // it could not start (the user has been told why): arming goes back as it was
+        if (recording == nullptr)   // it could not start after all (the user has been told why): as it was
         {
+            timeline.bandPass.store (false);
             restoreArming (armedBefore);
+
+            if (preparationStillOpen (prepared))
+                project.undo.undo();
+
             return false;
         }
 
         recording->armedBefore = armedBefore;
+        recording->prepared = prepared;
         return true;
     }
 
@@ -1388,11 +1496,11 @@ struct Studio::Impl final : private ValueTree::Listener,
                 const auto was = found != before.end() && found->second;
 
                 if (flagOf (track, ids::armed) != was)
-                    project.set (track, ids::armed, was);
+                    setArmed (track, was);
             }
     }
 
-    void record (bool band = false)
+    void record (bool isBand = false)
     {
         if (recording != nullptr || exporting != nullptr)
             return;
@@ -1410,9 +1518,13 @@ struct Studio::Impl final : private ValueTree::Listener,
         // Who is to be recorded: every armed track whose member is in the room.
         Array<ValueTree> armed;
 
+        const auto band = bandToRecord();
+
         for (const auto& track : project.tree)
-            if (track.hasType (ids::TRACK) && flagOf (track, ids::armed) && memberWithUid (textOf (track, ids::member)) != nullptr)
-                armed.add (track);
+            if (track.hasType (ids::TRACK) && flagOf (track, ids::armed))
+                if (auto* m = memberWithUid (textOf (track, ids::member)))
+                    if (! isBand || band.contains (m))   // (a band take records who is playing: not an instrument on standby)
+                        armed.add (track);
 
         if (armed.isEmpty() || ! giveProjectAHome())
         {
@@ -1425,7 +1537,6 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (project.isDirty() && ! saveNow())
             return;   // (the user has been told why)
 
-        // Room on the disk: enough for half a minute of this, over and above what is always kept free.
         {
             auto perSecond = (int64) 0;
 
@@ -1433,17 +1544,8 @@ struct Studio::Impl final : private ValueTree::Listener,
                 if (textOf (track, ids::kind) != "midi")
                     perSecond += (int64) (device->getCurrentSampleRate() * 3.0 * (textOf (track, ids::source) == "dry" ? 1.0 : 2.0));
 
-            bytesPerSecond = perSecond;
-            const auto free = project.mediaFolder().getBytesFreeOnVolume();
-
-            if (free < headroomBytes() + 30 * perSecond)
-            {
-                tell ("There is not enough room on the disk to record (" + File::descriptionOfSizeInBytes (free) + " free). Nothing was recorded.");
+            if (! roomToRecord (perSecond))
                 return;
-            }
-
-            if (perSecond > 0 && (free - headroomBytes()) / perSecond < 600)
-                tell ("The disk is nearly full: room for about " + String (jmax ((int64) 1, (free - headroomBytes()) / perSecond / 60)) + " minutes of this recording.");
         }
 
         const auto rate = device->getCurrentSampleRate();
@@ -1454,7 +1556,8 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         auto rec = std::make_unique<Recording>();
         rec->sampleRate = rate;
-        rec->band = band;
+        rec->band = isBand;
+        rec->redoDepth = project.undo.getRedoDescriptions().size();
 
         for (const auto& track : armed)
         {
@@ -1518,9 +1621,9 @@ struct Studio::Impl final : private ValueTree::Listener,
         start.play = true;
         start.capture = true;
         start.captureTail = rec->longestShift;
-        const auto onTheFly = playing && ! band;   // already playing: recording begins right where the playhead is
+        const auto onTheFly = playing && ! isBand;   // already playing: recording begins right where the playhead is
 
-        if (punch && punchTo > punchFrom && ! onTheFly && ! band)
+        if (punch && punchTo > punchFrom && ! onTheFly && ! isBand)
         {
             const auto perBar = rate * 60.0 / project.bpm() * (double) project.beatsPerBar();
             rec->punched = true;
@@ -1535,7 +1638,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         }
         else
         {
-            start.pos = band ? 0 : onTheFly ? -1 : timeline.position();   // (the band's take is always from the top)
+            start.pos = isBand ? 0 : onTheFly ? -1 : timeline.position();   // (the band's take is always from the top)
             start.captureFrom = start.muteFrom = jmax ((int64) 0, start.pos);
             start.captureTo = start.muteTo = std::numeric_limits<int64>::max();
         }
@@ -1800,6 +1903,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (timeline.capturesFinished() == rec->serialAtStart)   // still being made: stop the timeline first
             halt();
 
+        struct NoLongerBand { Timeline& t; ~NoLongerBand() { t.bandPass.store (false); } } noLongerBand { timeline };
+
         // The taps run on for a moment after the stop (see LATENCY). Wait for them, but not for ever.
         const auto patience = Time::getMillisecondCounter() + 700 + (uint32) (1000.0 * (double) rec->longestShift / rec->sampleRate);
 
@@ -1848,17 +1953,60 @@ struct Studio::Impl final : private ValueTree::Listener,
         const ScopedValueSetter<bool> asBand (layingBand, rec->band);
         laidForBand.clear();
 
+        // Nothing may be undone while a recording is made (Studio::undo refuses). Should something have been
+        // undone all the same, straight at the project, it is put back before the take is laid: otherwise the
+        // take would land on a project missing what was undone, and laying it would throw the redo away for good.
+        while (project.undo.getRedoDescriptions().size() > rec->redoDepth && project.undo.redo()) {}
+
+        // A band take stopped before half a second of it existed (during the count-in, or by a second press of
+        // the button) is not a take: it leaves nothing behind. Not its files (made a moment ago, with nothing
+        // in them worth keeping), not the folder and tracks if they were made for it, not an undo step.
+        if (rec->band && ! (captured && heardTo - heardFrom >= (int64) (0.5 * rec->sampleRate)))
+        {
+            for (auto* take : rec->takes)
+                if (take->sink != nullptr)
+                    take->file.deleteFile();
+
+            restoreArming (rec->armedBefore);
+
+            if (preparationStillOpen (rec->prepared))
+                project.undo.undo();
+
+            journalDone = true;
+            removeFinishedJournal();
+            tell ("Recording stopped before anything was recorded.");
+            changed();
+            return;
+        }
+
         if (captured && to - from > (int64) (0.02 * rec->sampleRate) && heardTo > heardFrom)
         {
-            if (! rec->band)   // (a band take is still inside the edit that recordBand began)
-                project.beginEdit ("Record");
+            // The undo step begins here, not when the recording did: nothing is held open across a take. (The one
+            // exception: the folder and tracks recordBand made for this pass, if nothing has touched the project
+            // since, are joined by the take, so that one undo takes back both.)
+            if (! (rec->band && preparationStillOpen (rec->prepared)))
+                project.beginEdit (rec->band ? bandEditName : "Record");
+
+            const ScopedValueSetter<bool> oneEdit (preparingBand, true);
 
             for (auto* take : rec->takes)
             {
-                const auto track = project.trackWithId (take->trackId);
+                // A take is never lost to something done to the project while it was being recorded: if its
+                // track has gone (removed, or undone away), it is made again; a band take's track that was
+                // moved out of the band's folder is put back in it.
+                auto track = project.trackWithId (take->trackId);
+
+                if (! track.isValid())
+                    track = project.trackFor (take->memberUid, take->trackKind, take->trackSource);
+
+                if (! track.isValid())
+                    track = project.addTrack (take->trackName, take->trackKind, take->memberUid, take->trackSource);
 
                 if (! track.isValid())
                     continue;
+
+                if (rec->band)
+                    project.setParent (track, bandFolder (true));
 
                 if (take->sink != nullptr)
                 {
@@ -2322,6 +2470,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             set (root, "bandFolder", (int) intOf (bandFolder (false), ids::id));
             set (root, "bandTakes", takes);
             set (root, "recordingBand", recording != nullptr && recording->band);
+            set (root, "takeName", recordingTakeName());
             set (root, "switchMs", lastSwitchMs);
         }
         set (root, "saveRetryIn", (int) saveRetryIn);
@@ -2435,7 +2584,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         const auto track = project.trackWithId ((int) c["track"]);
         const auto clip = project.clipWithId ((int) c["clip"]);
 
-        if (what == "play")                 owner.play();
+        if (what == "undoRaw")              project.undo.undo();   // (straight at the project, as a screen that didn't ask might)
+        else if (what == "play")            owner.play();
         else if (what == "stop")            owner.stop();
         else if (what == "record")          owner.record();
         else if (what == "locate")          owner.locate (number ("pos"));
@@ -2447,8 +2597,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         else if (what == "new")             owner.newProject (c["name"].toString());
         else if (what == "open")            owner.openProject (c["name"].toString());
         else if (what == "save")            owner.saveProject();
-        else if (what == "undo")            project.undo.undo();
-        else if (what == "redo")            project.undo.redo();
+        else if (what == "undo")            owner.undo();
+        else if (what == "redo")            owner.redo();
         else if (what == "resetCounters")   timeline.resetCounters();
         else if (what == "bandPlay")        engine.setPlaying ((bool) c["on"]);   // the live room's own play button
         else if (what == "chooseTake")      { project.beginEdit ("Choose take"); project.chooseTake (clip); }
@@ -2584,6 +2734,16 @@ struct Studio::Impl final : private ValueTree::Listener,
         else if (what == "moveSongTab")    owner.moveSongTab (c["name"].toString(), (int) c["to"]);
         else if (what == "recordBand")     owner.recordBand();
         else if (what == "click")          engine.setClick ((bool) c["on"]);
+        else if (what == "setParent")      { project.beginEdit ("Move track"); project.setParent (track, project.trackWithId ((int) c["folder"])); }
+        else if (what == "removeBandTake")
+        {
+            for (const auto& take : project.bandTakes())
+                if ((int) intOf (take, ids::id) == (int) c["take"])
+                {
+                    project.beginEdit ("Remove band take");
+                    project.removeBandTake (take);
+                }
+        }
         else if (what == "chooseBandTake")
         {
             for (const auto& take : project.bandTakes())
@@ -2770,4 +2930,10 @@ void Studio::moveSongTab (const String& name, int toIndex)   { impl->moveSongTab
 bool Studio::recordBand()                            { return impl->recordBand(); }
 bool Studio::isRecordingBand() const                 { return impl->recording != nullptr && impl->recording->band; }
 ValueTree Studio::bandFolder (bool createIfMissing)  { return impl->bandFolder (createIfMissing); }
+
+bool Studio::canUndo() const                         { return ! isRecording() && impl->project.undo.canUndo(); }
+bool Studio::canRedo() const                         { return ! isRecording() && impl->project.undo.canRedo(); }
+bool Studio::undo()                                  { return impl->undoOrRedo (true); }
+bool Studio::redo()                                  { return impl->undoOrRedo (false); }
+String Studio::recordingTakeName() const             { return impl->recordingTakeName(); }
 }

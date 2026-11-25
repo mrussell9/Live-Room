@@ -216,11 +216,15 @@ void TrackHeader::showBandTakeMenu()
     enum { renameIt = 1000, remove };
     const auto takes = a.bandTakes();
     const auto chosen = a.chosenBandTake();
+    Array<int> takeIds;   // (the menu answers later: by then the list may have changed, so it holds ids, not places in the list)
     PopupMenu menu;
     menu.addSectionHeader ("Takes of the whole band");
 
     for (int i = 0; i < takes.size(); ++i)
+    {
+        takeIds.add ((int) numberIn (takes[i], ids::id));
         menu.addItem (i + 1, textIn (takes[i], ids::name), true, i == chosen);
+    }
 
     if (takes.isEmpty())
         menu.addItem (-1, "None yet: press Record Band", false);
@@ -229,13 +233,22 @@ void TrackHeader::showBandTakeMenu()
     menu.addItem (renameIt, "Rename this take...", chosen >= 0);
     menu.addItem (remove, "Delete this take", chosen >= 0);
 
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (takeChooser), [&arrange = a, chosen, takes] (int result)
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (takeChooser), [&arrange = a, takeIds, chosenId = chosen >= 0 ? takeIds[chosen] : 0] (int result)
     {
-        if (result == remove)             arrange.deleteBandTake (chosen);
-        else if (result == renameIt && arrange.askName != nullptr && isPositiveAndBelow (chosen, takes.size()))
-            arrange.askName ("Rename band take", textIn (takes[chosen], ids::name), [&arrange, chosen] (const String& name) { arrange.renameBandTake (chosen, name); });
-        else if (result > 0 && result <= takes.size())
-            arrange.chooseBandTake (result - 1);
+        if (result == remove)
+        {
+            arrange.deleteBandTake (arrange.bandTakeWithId (chosenId));
+        }
+        else if (result == renameIt && arrange.askName != nullptr)
+        {
+            if (const auto index = arrange.bandTakeWithId (chosenId); index >= 0)
+                arrange.askName ("Rename band take", textIn (arrange.bandTakes()[index], ids::name),
+                                 [&arrange, chosenId] (const String& name) { arrange.renameBandTake (arrange.bandTakeWithId (chosenId), name); });
+        }
+        else if (result > 0 && result <= takeIds.size())
+        {
+            arrange.chooseBandTake (arrange.bandTakeWithId (takeIds[result - 1]));
+        }
     });
 }
 
@@ -321,9 +334,20 @@ void TrackHeader::refresh()
     armButton.setToggleState (flagIn (track, ids::armed), dontSendNotification);
     muteButton.setToggleState (muted, dontSendNotification);
     soloButton.setToggleState (flagIn (track, ids::solo), dontSendNotification);
-    armButton.setEnabled (textIn (track, ids::member).isNotEmpty());
+    armButton.setEnabled (! a.locked (false) && textIn (track, ids::member).isNotEmpty());
     volume.setValue ((double) track.getProperty (ids::gainDb));
     pan.setValue ((double) track.getProperty (ids::pan));
+
+    // While a recording is going on nothing about a track may be changed: its controls are shown disabled.
+    lockedShown = a.locked (false);
+
+    for (auto* c : std::initializer_list<Component*> { &armButton, &muteButton, &soloButton, &volume, &pan, &takesButton, &autoButton, &previousTake, &nextTake, &takeChooser })
+    {
+        c->setEnabled (! lockedShown);
+        c->setAlpha (lockedShown ? 0.45f : 1.0f);
+    }
+
+    name.setEditable (false, ! lockedShown, false);
 
     // a folder: a triangle, a name, mute and solo for everything inside; and on the band's, which take is heard
     const auto folder = isFolder(), band = isBandFolder();
@@ -342,8 +366,8 @@ void TrackHeader::refresh()
         const auto chosen = a.chosenBandTake();
         takeChooser.label = takes.isEmpty() ? String ("No takes yet") : chosen >= 0 ? textIn (takes[chosen], ids::name) + " of " + String (takes.size())
                                                                                    : String (takes.size()) + (takes.size() == 1 ? " take" : " takes");
-        previousTake.setEnabled (takes.size() > 1 && chosen != 0);
-        nextTake.setEnabled (takes.size() > 1 && chosen < takes.size() - 1);
+        previousTake.setEnabled (! lockedShown && takes.size() > 1 && chosen != 0);
+        nextTake.setEnabled (! lockedShown && takes.size() > 1 && chosen < takes.size() - 1);
     }
 
     const auto id = (int) numberIn (track, ids::id);
@@ -600,6 +624,9 @@ void TrackHeader::mouseMove (const MouseEvent& e)
 
 void TrackHeader::mouseDown (const MouseEvent& e)
 {
+    if (a.locked())   // (no menu, no resizing, no dragging to another place)
+        return;
+
     if (e.mods.isPopupMenu())
     {
         // on a take's name: that take's menu
@@ -625,6 +652,9 @@ void TrackHeader::mouseDown (const MouseEvent& e)
 
 void TrackHeader::mouseDrag (const MouseEvent& e)
 {
+    if (a.locked (false))
+        return;
+
     if (resizing)
     {
         a.project.set (track, ids::height, jlimit (30.0, 400.0, (double) (heightAtDown + e.getDistanceFromDragStartY()) / a.heightScale));
@@ -681,6 +711,9 @@ void TrackHeader::mouseDoubleClick (const MouseEvent& e)
         a.setFolderOpen ((int) numberIn (track, ids::id), ! flagIn (track, ids::open));
         return;
     }
+
+    if (a.locked())
+        return;
 
     if (e.eventComponent == this && e.y >= getHeight() - 5)
     {

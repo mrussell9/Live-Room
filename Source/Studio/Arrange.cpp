@@ -591,6 +591,19 @@ Array<ValueTree> Arrange::selectedNodes (bool withTakesBeneath)
     return nodes;
 }
 
+bool Arrange::locked (bool tell)
+{
+    // While a take is being recorded (or counted in) the project is not to be edited: an edit, or an undo,
+    // could take away the very tracks and clips the recording is being written to.
+    if (! (daw.isRecording() || daw.isCountingIn()))
+        return false;
+
+    if (tell)
+        say ("Not while recording: stop first");
+
+    return true;
+}
+
 void Arrange::say (const String& text)
 {
     statusText = text;
@@ -601,6 +614,9 @@ void Arrange::say (const String& text)
 // EDITS
 void Arrange::deleteSelected()
 {
+    if (locked())
+        return;
+
     const auto count = (int) selected.size();
     const auto nodes = selectedNodes (true);   // a clip goes with the takes beneath it
 
@@ -618,6 +634,9 @@ void Arrange::deleteSelected()
 
 void Arrange::duplicateSelected()
 {
+    if (locked())
+        return;
+
     const auto range = selectedRange();
     const auto nodes = selectedNodes (false);
 
@@ -645,6 +664,9 @@ void Arrange::duplicateSelected()
 
 void Arrange::splitSelectedAt (int64 position)
 {
+    if (locked())
+        return;
+
     struct Cut { ValueTree node; bool seen; };
     Array<Cut> cuts;
 
@@ -694,6 +716,9 @@ void Arrange::splitClipAt (int clipId, int64 position)
 
 void Arrange::toggleMuteSelected()
 {
+    if (locked())
+        return;
+
     const auto nodes = selectedNodes (false);
 
     if (nodes.isEmpty())
@@ -714,6 +739,9 @@ void Arrange::toggleMuteSelected()
 
 void Arrange::rename (int clipId, const String& newName)
 {
+    if (locked())
+        return;
+
     if (const auto* clip = find (clipId); clip != nullptr && newName.trim().isNotEmpty() && newName.trim() != clip->name)
     {
         project.beginEdit ("Rename clip");
@@ -743,6 +771,9 @@ bool Arrange::canMoveRows (int rowDelta)
 
 void Arrange::moveSelected (int64 delta, int rowDelta, bool copy)
 {
+    if (locked())
+        return;
+
     if (! canMoveRows (rowDelta))
         rowDelta = 0;
 
@@ -803,6 +834,9 @@ void Arrange::moveSelected (int64 delta, int rowDelta, bool copy)
 
 void Arrange::trimSelected (bool startEdge, int64 delta)
 {
+    if (locked())
+        return;
+
     struct Trim { ValueTree node; int64 start, end; };
     Array<Trim> trims;
 
@@ -824,6 +858,9 @@ void Arrange::trimSelected (bool startEdge, int64 delta)
 
 void Arrange::fadeSelected (bool fadeIn, int64 length)
 {
+    if (locked())
+        return;
+
     struct Fade { ValueTree node; int64 in, out; };
     Array<Fade> fades;
 
@@ -846,6 +883,9 @@ void Arrange::fadeSelected (bool fadeIn, int64 length)
 
 void Arrange::removeFadesOfSelected()
 {
+    if (locked())
+        return;
+
     const auto nodes = selectedNodes (false);
 
     if (nodes.isEmpty())
@@ -859,6 +899,9 @@ void Arrange::removeFadesOfSelected()
 
 void Arrange::changeGainOfSelected (double deltaDb)
 {
+    if (locked())
+        return;
+
     const auto nodes = selectedNodes (false);
 
     if (nodes.isEmpty() || approximatelyEqual (deltaDb, 0.0))
@@ -875,6 +918,9 @@ void Arrange::changeGainOfSelected (double deltaDb)
 
 void Arrange::resetGainOfSelected()
 {
+    if (locked())
+        return;
+
     const auto nodes = selectedNodes (false);
 
     if (nodes.isEmpty())
@@ -888,6 +934,9 @@ void Arrange::resetGainOfSelected()
 
 void Arrange::chooseTake (int clipId)
 {
+    if (locked())
+        return;
+
     const auto node = project.clipWithId (clipId);
 
     if (! node.isValid())
@@ -903,6 +952,9 @@ void Arrange::chooseTake (int clipId)
 
 void Arrange::setLoop (int64 from, int64 to, bool on)
 {
+    if (locked())
+        return;
+
     project.beginEdit ("Loop");
     project.setLoop (from, to, on);
 }
@@ -917,9 +969,12 @@ void Arrange::setLoopToSelection()
 
 void Arrange::undo()
 {
+    if (locked())
+        return;
+
     const auto what = project.undo.getUndoDescription();
 
-    if (project.undo.undo())
+    if (daw.undo())   // (the Studio's own: it refuses while recording)
         say ("Undid: " + (what.isEmpty() ? String ("last change") : what));
     else
         say ("Nothing to undo");
@@ -927,9 +982,12 @@ void Arrange::undo()
 
 void Arrange::redo()
 {
+    if (locked())
+        return;
+
     const auto what = project.undo.getRedoDescription();
 
-    if (project.undo.redo())
+    if (daw.redo())
         say ("Redid: " + (what.isEmpty() ? String ("last change") : what));
     else
         say ("Nothing to redo");
@@ -948,6 +1006,9 @@ void Arrange::showTakes (int trackId, bool show)
 
 void Arrange::comp (int trackId, int pass, int64 from, int64 to)
 {
+    if (locked())
+        return;
+
     if (to < from)
         std::swap (from, to);
 
@@ -1008,6 +1069,9 @@ void Arrange::comp (int trackId, int pass, int64 from, int64 to)
 
 void Arrange::useWholeTake (int trackId, int pass)
 {
+    if (locked())
+        return;
+
     for (const auto& row : rows())
         if (row.id == trackId && isPositiveAndBelow (pass - 1, (int) row.takes.size()))
         {
@@ -1029,6 +1093,9 @@ void Arrange::useWholeTake (int trackId, int pass)
 
 void Arrange::deleteTake (int trackId, int pass)
 {
+    if (locked())
+        return;
+
     for (const auto& row : rows())
         if (row.id == trackId && isPositiveAndBelow (pass - 1, (int) row.takes.size()))
         {
@@ -1050,6 +1117,9 @@ void Arrange::deleteTake (int trackId, int pass)
 
 void Arrange::renameTake (int trackId, int pass, const String& name)
 {
+    if (locked())
+        return;
+
     for (const auto& row : rows())
         if (row.id == trackId && isPositiveAndBelow (pass - 1, (int) row.takes.size()) && name.trim().isNotEmpty())
         {
@@ -1069,6 +1139,9 @@ void Arrange::renameTake (int trackId, int pass, const String& name)
 
 void Arrange::flattenTakes (int trackId)
 {
+    if (locked())
+        return;
+
     for (const auto& row : rows())
         if (row.id == trackId)
         {
@@ -1097,6 +1170,9 @@ void Arrange::flattenTakes (int trackId)
 // FOLDERS, AND THE BAND'S TAKES
 void Arrange::addFolder()
 {
+    if (locked())
+        return;
+
     project.beginEdit ("New folder");
     project.addFolder ("Folder");
 }
@@ -1112,6 +1188,9 @@ void Arrange::setFolderOpen (int folderId, bool open)
 
 void Arrange::dropTrack (int trackId, int beforeRow, bool intoFolderAbove)
 {
+    if (locked())
+        return;
+
     /*  A header was dragged and let go with the drop line before row `beforeRow` (the number of rows: at the
         end). Where that is in the project: before that row's track. Which folder it ends up in: the folder
         of the row it lands before, if that row is inside one; or, at the foot of an open folder, that folder
@@ -1167,6 +1246,17 @@ void Arrange::dropTrack (int trackId, int beforeRow, bool intoFolderAbove)
     stale = true;
 }
 
+int Arrange::bandTakeWithId (int id) const
+{
+    const auto all = project.bandTakes();
+
+    for (int i = 0; i < all.size(); ++i)
+        if ((int) numberIn (all[i], ids::id) == id && id != 0)
+            return i;
+
+    return -1;
+}
+
 int Arrange::chosenBandTake() const
 {
     return project.bandTakes().indexOf (project.chosenBandTake());
@@ -1174,6 +1264,9 @@ int Arrange::chosenBandTake() const
 
 void Arrange::chooseBandTake (int index)
 {
+    if (locked())
+        return;
+
     if (const auto all = project.bandTakes(); isPositiveAndBelow (index, all.size()))
     {
         project.beginEdit ("Choose " + textIn (all[index], ids::name));
@@ -1185,6 +1278,9 @@ void Arrange::chooseBandTake (int index)
 
 void Arrange::renameBandTake (int index, const String& name)
 {
+    if (locked())
+        return;
+
     if (const auto all = project.bandTakes(); isPositiveAndBelow (index, all.size()) && name.trim().isNotEmpty())
     {
         project.beginEdit ("Rename band take");
@@ -1196,6 +1292,9 @@ void Arrange::renameBandTake (int index, const String& name)
 
 void Arrange::deleteBandTake (int index)
 {
+    if (locked())
+        return;
+
     if (const auto all = project.bandTakes(); isPositiveAndBelow (index, all.size()))
     {
         const auto name = textIn (all[index], ids::name);
@@ -1233,6 +1332,9 @@ int Arrange::markerAt (double x) const
 
 void Arrange::addMarker (int64 t, const String& name)
 {
+    if (locked())
+        return;
+
     project.beginEdit ("Add marker");
     project.addMarker (jmax ((int64) 0, t), name.trim().isNotEmpty() ? name.trim() : "Marker " + String (markers().size() + 1));
     say ("Marker at " + project.barsBeats (t));
@@ -1240,6 +1342,9 @@ void Arrange::addMarker (int64 t, const String& name)
 
 void Arrange::renameMarker (int index, const String& name)
 {
+    if (locked())
+        return;
+
     if (const auto all = markers(); isPositiveAndBelow (index, all.size()) && name.trim().isNotEmpty())
     {
         project.beginEdit ("Rename marker");
@@ -1249,6 +1354,9 @@ void Arrange::renameMarker (int index, const String& name)
 
 void Arrange::removeMarker (int index)
 {
+    if (locked())
+        return;
+
     if (const auto all = markers(); isPositiveAndBelow (index, all.size()))
     {
         project.beginEdit ("Delete marker");
@@ -1284,6 +1392,9 @@ void Arrange::jumpToMarker (int direction)
 
 void Arrange::moveTrackTo (int trackId, int index)
 {
+    if (locked())
+        return;
+
     const auto track = project.trackWithId (trackId);
 
     if (track.isValid())
@@ -1297,6 +1408,9 @@ void Arrange::moveTrackTo (int trackId, int index)
 // TEMPO
 void Arrange::requestTempo (double bpm)
 {
+    if (locked())
+        return;
+
     bpm = jlimit (30.0, 300.0, bpm);
 
     if (std::abs (bpm - project.bpm()) < 1.0e-6)
@@ -1318,6 +1432,9 @@ void Arrange::requestTempo (double bpm)
 
 void Arrange::applyTempo (double bpm)
 {
+    if (locked())
+        return;
+
     bpm = jlimit (30.0, 300.0, bpm);
     const auto ratio = project.bpm() / bpm;   // how much longer a beat becomes, in samples
 
@@ -1457,6 +1574,9 @@ double Arrange::automatedValue (const ValueTree& track, bool pan, int64 t) const
 
 void Arrange::addAutomationPoint (int trackId, bool pan, int64 t, double value)
 {
+    if (locked())
+        return;
+
     const auto track = project.trackWithId (trackId);
 
     if (! track.isValid())
@@ -1468,6 +1588,9 @@ void Arrange::addAutomationPoint (int trackId, bool pan, int64 t, double value)
 
 void Arrange::moveAutomationPoint (int trackId, bool pan, int index, int64 t, double value)
 {
+    if (locked())
+        return;
+
     const auto lane = project.automation (project.trackWithId (trackId), pan ? "pan" : "gain", false);
 
     if (isPositiveAndBelow (index, lane.getNumChildren()))
@@ -1479,6 +1602,9 @@ void Arrange::moveAutomationPoint (int trackId, bool pan, int index, int64 t, do
 
 void Arrange::removeAutomationPoint (int trackId, bool pan, int index)
 {
+    if (locked())
+        return;
+
     const auto lane = project.automation (project.trackWithId (trackId), pan ? "pan" : "gain", false);
 
     if (isPositiveAndBelow (index, lane.getNumChildren()))

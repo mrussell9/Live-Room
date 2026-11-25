@@ -187,7 +187,8 @@ private:
                 return nullptr;
             };
 
-            auto* editor = find (view);
+            // (anywhere in the window: the field for a new song's name can be in the top bar)
+            auto* editor = view.getParentComponent() != nullptr ? find (*view.getParentComponent()) : find (view);
             keyTaker = "no text field";
 
             if (editor == nullptr)
@@ -291,6 +292,13 @@ private:
             else if (verb == "marker")       a.addMarker ((int64) number (2), line.fromFirstOccurrenceOf (words[2] + " ", false, false));
             else if (verb == "renamemarker") a.renameMarker ((int) number (2), line.fromFirstOccurrenceOf (words[2] + " ", false, false));
             else if (verb == "deletemarker") a.removeMarker ((int) number (2));
+            else if (verb == "topnewsong")
+            {
+                if (auto* window = dynamic_cast<MainComponent*> (view.getParentComponent()))
+                    window->startNewSongInTopBar();
+            }
+            else if (verb == "bandtakeid")   a.chooseBandTake (a.bandTakeWithId ((int) number (2)));
+            else if (verb == "deletebandtakeid") a.deleteBandTake (a.bandTakeWithId ((int) number (2)));
             else if (verb == "tab")
             {
                 if (auto* window = dynamic_cast<MainComponent*> (view.getParentComponent()))
@@ -359,8 +367,16 @@ private:
         root->setProperty ("chosenBandTake", a.chosenBandTake());
         Array<var> bandTakeList;
 
+        Array<var> bandTakeIds;
+
         for (const auto& take : a.bandTakes())
+        {
             bandTakeList.add (textIn (take, ids::name));
+            bandTakeIds.add ((int) numberIn (take, ids::id));
+        }
+
+        root->setProperty ("bandTakeIds", bandTakeIds);
+        root->setProperty ("locked", a.locked (false));
 
         root->setProperty ("bandTakes", bandTakeList);
         root->setProperty ("typing", view.textFieldOpen());

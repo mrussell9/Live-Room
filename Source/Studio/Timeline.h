@@ -191,6 +191,7 @@ struct TrackPlan
     int memberId = 0;              // the band member it plays through (dry, midi), or 0
     bool audible = true;           // not muted, and not silenced by another track's solo
     bool armed = false;
+    bool inBandFolder = false;     // one of the band's own tracks: silent while a take of the whole band is recorded
     Curve gainDb, pan;
     std::vector<ClipPlan> clips;
     std::vector<MidiEvent> events; // in order of time; at the same time, note-offs first
@@ -246,6 +247,7 @@ public:
         bool capturing = false;      // the recording taps take this block
         int64 captureIndex = 0;      // how many samples the taps have taken before this block
         bool recordPass = false;     // a recording is being made: armed tracks are silent between muteFrom and muteTo
+        bool bandPass = false;       // ...and it is a take of the whole band: so are all the band folder's tracks
         int64 muteFrom = 0, muteTo = 0;
         float fade = 1.0f, fadeStep = 0.0f;   // the fade every timeline sound is given: fade + i * fadeStep
         bool offline = false;        // being rendered to a file, not played
@@ -322,6 +324,7 @@ public:
         plugins change; Studio copies it here, so the audio thread never reads the graph's own figure.
     */
     std::atomic<int> graphLatency { 0 };
+    std::atomic<bool> bandPass { false };     // set by Studio while a take of the whole band is being recorded
     double rate() const                       { return sampleRate.load (std::memory_order_relaxed); }
 
     // AudioIODeviceCallback

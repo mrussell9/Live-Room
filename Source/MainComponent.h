@@ -396,6 +396,7 @@ public:
     void pinPanel (const String& name);   // developer aid: "transport", "phones" or "midi", kept open for a screenshot
     void showMixer (bool show, int mixOwnerId = 0);   // switches between the Stage and Mixer tabs
     void showStudio();                 // switches to the Studio tab (Studio/StudioView.h)
+    void startNewSongInTopBar();       // opens the field for a new song's name beside Record Band (also what its menu's "New song..." does)
 
 private:
     void changeListenerCallback (ChangeBroadcaster*) override;
