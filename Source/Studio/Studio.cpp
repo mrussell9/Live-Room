@@ -68,6 +68,9 @@ struct Studio::Impl final : private ValueTree::Listener,
             countIn = jlimit (0, 4, saved->getIntAttribute ("countInBars", 0));
             const auto last = saved->getStringAttribute ("project");
 
+            // Loading the tree at launch must not hand the project's tempo to the band.
+            const ScopedValueSetter<bool> quiet (ownChange, true);
+
             if (last.isNotEmpty() && openFolder (projectsFolder().getChildFile (last)))
                 opened (false);
         }
