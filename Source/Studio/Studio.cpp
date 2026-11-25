@@ -68,12 +68,12 @@ struct Studio::Impl final : private ValueTree::Listener,
             countIn = jlimit (0, 4, saved->getIntAttribute ("countInBars", 0));
             const auto last = saved->getStringAttribute ("project");
 
-            if (last.isNotEmpty() && project.open (projectsFolder().getChildFile (last)))
-                opened();
+            if (last.isNotEmpty() && openFolder (projectsFolder().getChildFile (last)))
+                opened (false);
         }
 
         if (project.folder() == File())
-            project.setTempo ((double) engine.transport.bpm.load(), engine.transport.beatsPerBar.load());
+            followBandTempo();
 
         project.undo.clearUndoHistory();
         engine.addChangeListener (this);
@@ -99,11 +99,81 @@ struct Studio::Impl final : private ValueTree::Listener,
         releaseTestCapture();
 
         if (project.isDirty())
-            project.save();
+            saveNow();
 
         writeSettings();
         timeline.setSnapshot (nullptr);
         timeline.waitForAudioThread();
+    }
+
+    //==========================================================================
+    // WHAT THE USER MUST BE TOLD
+    /** The latest thing the user has to know (a recording that stopped and why, a save that failed, a disk
+        nearly full). It stays until they dismiss it or something newer takes its place.
+    */
+    void tell (const String& text)
+    {
+        if (text != notice)
+        {
+            notice = text;
+            owner.sendChangeMessage();
+        }
+    }
+
+    /** Saves the project. If that can't be done the user is told, once, and it is tried again at longer and
+        longer intervals (5 s, 10 s... up to a minute) rather than on every tick.
+    */
+    bool saveNow()
+    {
+        if (project.folder() == File())
+            return false;
+
+        const auto saveFailedText = "Couldn't save the project in " + project.folder().getFullPathName()
+                                  + " (is the disk full, or the folder read-only?). It will be tried again; nothing is lost while Live Room stays open.";
+
+        ++saveAttempts;
+
+        if (project.save())
+        {
+            saveRetryIn = 0;
+
+            if (notice.startsWith ("Couldn't save the project"))
+                tell ({});
+
+            removeFinishedJournal();
+            return true;
+        }
+
+        saveRetryIn = saveRetryIn == 0 ? 5000u : jmin (60000u, saveRetryIn * 2);
+        nextSaveAt = Time::getMillisecondCounter() + saveRetryIn;
+        tell (saveFailedText);
+        return false;
+    }
+
+    /** Opens a project folder. If its project.xml can't be read, the last good copy kept beside it is used
+        instead (the unreadable one is kept too, under another name), and the user is told.
+    */
+    bool openFolder (const File& folder)
+    {
+        if (project.open (folder))
+            return true;
+
+        const auto main = folder.getChildFile ("project.xml"), backup = folder.getChildFile ("project.xml.bak");
+
+        if (! backup.existsAsFile())
+            return false;
+
+        const auto aside = folder.getChildFile ("project.xml.damaged").getNonexistentSibling();
+
+        if (main.existsAsFile() && ! main.moveFileTo (aside))
+            return false;
+
+        if (! backup.copyFileTo (main) || ! project.open (folder))
+            return false;
+
+        tell ("The project file of \"" + folder.getFileName() + "\" could not be read, so its last good copy was opened instead. "
+              "Anything done since that copy was made may be missing. (The unreadable file is kept as " + aside.getFileName() + ".)");
+        return true;
     }
 
     //==========================================================================
@@ -164,34 +234,51 @@ struct Studio::Impl final : private ValueTree::Listener,
              + String (project.sampleRate() / 1000.0, 1) + " kHz.";
     }
 
-    /** After a project has been opened: its tempo becomes the band's, and a recording that a crash cut
-        short is put on its tracks.
+    /** After a project has been opened: a recording that a crash cut short is put on its tracks, and the
+        tempo is settled (see agreeOnTempo). `byTheUser` is false for the project reopened at launch.
     */
-    void opened()
+    void opened (bool byTheUser)
     {
         recover();
         project.undo.clearUndoHistory();
         writeSettings();
 
         if (! heldForBand)
-            agreeOnTempo();
+            agreeOnTempo (byTheUser);
     }
 
-    /** One clock, one tempo. A project with recordings in it brings its tempo to the band; an empty one takes the band's. */
-    void agreeOnTempo()
+    /** One clock, and the band's tempo is what it runs at.
+          - A project with nothing recorded in it simply has the band's tempo, and follows it (no undo step:
+            it is not an edit).
+          - A project with recordings keeps its own tempo, whatever the band's does. It gives its tempo to the
+            band when the user opens it in the Studio, or changes its tempo there: never by itself at launch.
+    */
+    void agreeOnTempo (bool projectMayLead)
     {
         const ScopedValueSetter<bool> quiet (ownChange, true);
 
-        if (hasClips())
+        if (! hasClips())
+        {
+            followBandTempo();
+        }
+        else if (projectMayLead)
         {
             engine.transport.bpm.store ((float) project.bpm());
             engine.transport.beatsPerBar.store (project.beatsPerBar());
             engine.sendChangeMessage();
         }
-        else
+    }
+
+    void followBandTempo()
+    {
+        const auto bpm = (double) engine.transport.bpm.load();
+        const auto beats = engine.transport.beatsPerBar.load();
+
+        if (std::abs (bpm - project.bpm()) > 1.0e-4 || beats != project.beatsPerBar())
         {
-            project.setTempo ((double) engine.transport.bpm.load(), engine.transport.beatsPerBar.load());
-            project.undo.clearUndoHistory();
+            const ScopedValueSetter<bool> quiet (ownChange, true);
+            project.tree.setProperty (ids::bpm, bpm, nullptr);            // (straight onto the tree: following the band
+            project.tree.setProperty (ids::beatsPerBar, beats, nullptr);  //  is not something to undo)
         }
     }
 
@@ -203,7 +290,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         finishRecording();   // (a recording in progress ends here, and the timeline with it)
 
         if (project.isDirty())
-            project.save();
+            saveNow();
 
         return true;
     }
@@ -248,14 +335,14 @@ struct Studio::Impl final : private ValueTree::Listener,
         // (decided before the project is read: its tempo must not reach a band that is playing)
         const auto wasHeld = std::exchange (heldForBand, playing);
 
-        if (! project.open (projectsFolder().getChildFile (name)))
+        if (! openFolder (projectsFolder().getChildFile (name)))
         {
             heldForBand = wasHeld;
             return false;
         }
 
         arrived();
-        opened();
+        opened (true);
         changed();
         return true;
     }
@@ -315,13 +402,8 @@ struct Studio::Impl final : private ValueTree::Listener,
     // ChangeListener: the band changed (someone joined or left, a plugin, the tempo...)
     void changeListenerCallback (ChangeBroadcaster*) override
     {
-        if (! ownChange && ! heldForBand && (std::abs ((double) engine.transport.bpm.load() - project.bpm()) > 1.0e-4
-                            || engine.transport.beatsPerBar.load() != project.beatsPerBar()))
-        {
-            const ScopedValueSetter<bool> quiet (ownChange, true);
-            project.beginEdit ("Tempo");
-            project.setTempo ((double) engine.transport.bpm.load(), engine.transport.beatsPerBar.load());
-        }
+        if (! ownChange && ! heldForBand && ! hasClips())   // an empty project has the band's tempo
+            followBandTempo();
 
         if (bandSignature() != builtFor)
             triggerAsyncUpdate();
@@ -463,6 +545,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 else
                 {
                     const auto zero = start - intOf (child, ids::offset);   // where the clip's own time begins
+                    auto lastOff = end;
 
                     for (const auto& item : child)
                     {
@@ -477,7 +560,10 @@ struct Studio::Impl final : private ValueTree::Listener,
 
                         if (item.hasType (ids::NOTE))
                         {
-                            const auto off = jlimit (t + 1, end, t + intOf (item, ids::length));
+                            // A note that begins inside the clip sounds to its own end, even past the clip's
+                            // (so a clip cut through a held note doesn't cut the note short).
+                            const auto off = t + jmax ((int64) 1, intOf (item, ids::length));
+                            lastOff = jmax (lastOff, off);
                             plan.events.push_back ({ t, { (uint8) (0x90 | channel), seven (intOf (item, ids::note)), (uint8) jlimit (1, 127, (int) intOf (item, ids::velocity)) } });
                             plan.events.push_back ({ off, { (uint8) (0x80 | channel), seven (intOf (item, ids::note)), 0 } });
                         }
@@ -495,6 +581,8 @@ struct Studio::Impl final : private ValueTree::Listener,
                             else if (kind == "pitchBend")    plan.events.push_back ({ t, { (uint8) (0xe0 | channel), (uint8) (jlimit (0, 16383, d1) & 0x7f), (uint8) (jlimit (0, 16383, d1) >> 7) } });
                         }
                     }
+
+                    plan.spans.push_back ({ start, lastOff + 1 });   // where this clip plays the member's instrument
                 }
             }
 
@@ -553,6 +641,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             }
 
             std::sort (plan.clips.begin(), plan.clips.end(), [] (const ClipPlan& a, const ClipPlan& b) { return a.start < b.start; });
+            std::sort (plan.spans.begin(), plan.spans.end());
 
             // At the same moment: note-offs, then controllers and the rest, then note-ons (so a re-struck note sounds).
             const auto rank = [] (const MidiEvent& e) { return (e.bytes[0] & 0xf0) == 0x80 ? 0 : (e.bytes[0] & 0xf0) == 0x90 ? 2 : 1; };
@@ -575,7 +664,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         if (std::exchange (heldForBand, false))   // a project opened while the band played now takes its place properly
         {
-            agreeOnTempo();
+            agreeOnTempo (true);
             timeline.go ({});
             playBegan = 0;
             triggerAsyncUpdate();
@@ -595,8 +684,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         if (! deviceRunning())   // nothing would move: say so rather than look as if it were playing
         {
-            notice = "The audio device is not running.";
-            owner.sendChangeMessage();
+            tell ("The audio device is not running.");
             return;
         }
 
@@ -612,7 +700,6 @@ struct Studio::Impl final : private ValueTree::Listener,
         playing = true;
         blocksSeen = timeline.blocksMade.load();
         blocksSeenAt = Time::getMillisecondCounter();
-        notice.clear();
         engine.transport.playing.store (true);
         owner.sendChangeMessage();
         engine.sendChangeMessage();
@@ -724,7 +811,10 @@ struct Studio::Impl final : private ValueTree::Listener,
         std::unique_ptr<AudioFormatWriter> writer;
         std::vector<MidiSink::Event> events;
         std::atomic<int64> written { 0 };
-        bool failed = false;
+        std::atomic<bool> failed { false };
+        int64 onDisk = 0;                      // samples the file really holds, once it is closed
+        int64 padded = 0;                      // silence written where the queue overflowed, so the take keeps its length
+        String trackName, trackKind, trackSource, memberUid;   // enough to make the track again, should it be gone when a crash is recovered from
         std::shared_ptr<TrackState> meter;
 
         // MIDI is kept in memory until the take ends; a copy goes to a small file as it arrives, so that a
@@ -789,6 +879,22 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             for (auto* take : takes)
             {
+                // Samples the queue had no room for are made up with silence, so the take keeps its length and
+                // everything after the gap stays where it belongs. (Gaps in the middle were filled as they happened.)
+                if (take->sink != nullptr && take->writer != nullptr && ! take->failed.load())
+                    for (auto owed = take->sink->takeOwed(); owed > 0;)
+                    {
+                        const auto count = (int) jmin ((int64) 1 << 16, owed);
+                        buffer.setSize (take->sink->channels, count, false, true, true);
+                        buffer.clear();
+
+                        if (! take->writer->writeFromAudioSampleBuffer (buffer, 0, count))
+                            break;
+
+                        take->written += count;
+                        owed -= count;
+                    }
+
                 take->writer.reset();
                 take->midiOut.reset();
             }
@@ -830,7 +936,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                     if (count <= 0)
                         break;
 
-                    if (take->writer != nullptr && ! take->failed)
+                    if (take->writer != nullptr && ! take->failed.load())
                     {
                         if (take->writer->writeFromAudioSampleBuffer (buffer, 0, count))
                         {
@@ -839,7 +945,10 @@ struct Studio::Impl final : private ValueTree::Listener,
                         }
                         else
                         {
-                            take->failed = true;   // (a full disk): what is already written is kept
+                            // (a full disk, most likely.) Nothing more is written; the recording is ended from
+                            // the message thread, and the clip is laid from what the file really holds.
+                            take->failed.store (true);
+                            diskFailed.store (true);
                         }
                     }
                 }
@@ -861,8 +970,11 @@ struct Studio::Impl final : private ValueTree::Listener,
                     sinceFlush = 0;
 
                     for (auto* take : takes)
-                        if (take->writer != nullptr)
-                            take->writer->flush();
+                        if (take->writer != nullptr && ! take->failed.load() && ! take->writer->flush())
+                        {
+                            take->failed.store (true);
+                            diskFailed.store (true);
+                        }
                 }
 
                 wait (20);
@@ -871,6 +983,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         OwnedArray<Take> takes;
         AudioBuffer<float> buffer;
+        std::atomic<bool> diskFailed { false };
         bool punched = false;
         int64 heardFrom = 0, heardTo = 0;      // punch: the stretch asked for (the files run a crossfade's length either side)
         int64 handles = 0;
@@ -896,6 +1009,10 @@ struct Studio::Impl final : private ValueTree::Listener,
             auto* e = journal.createNewChildElement ("Take");
             e->setAttribute ("track", take->trackId);
             e->setAttribute ("shift", String (take->shift));
+            e->setAttribute ("name", take->trackName);
+            e->setAttribute ("kind", take->trackKind);
+            e->setAttribute ("source", take->trackSource);
+            e->setAttribute ("member", take->memberUid);
 
             if (take->sink != nullptr)   e->setAttribute ("file", take->file.getFileName());
             else                         e->setAttribute ("midi", take->midiFile.getFileName());
@@ -904,7 +1021,26 @@ struct Studio::Impl final : private ValueTree::Listener,
         journal.writeTo (journalFile());
     }
 
-    /** A journal left behind means the app stopped in the middle of a recording: its audio goes on its tracks. */
+    /** The journal and the MIDI files beside it have done their work once their takes are on the timeline AND
+        the project holding them is safely on disk. Until then they stay, so nothing can be lost in between.
+    */
+    void removeFinishedJournal()
+    {
+        if (! std::exchange (journalDone, false))
+            return;
+
+        if (const auto journal = parseXML (journalFile()))
+            for (auto* e : journal->getChildWithTagNameIterator ("Take"))
+                if (const auto name = e->getStringAttribute ("midi"); name.isNotEmpty())
+                    project.folder().getChildFile (name).deleteFile();
+
+        journalFile().deleteFile();
+    }
+
+    /** A journal left behind means the app stopped in the middle of a recording: what reached the disk goes on
+        its tracks. How much there is of each file is taken from the file's size, not from its header, which
+        is only brought up to date every couple of seconds.
+    */
     void recover()
     {
         const auto journal = parseXML (journalFile());
@@ -916,16 +1052,45 @@ struct Studio::Impl final : private ValueTree::Listener,
         project.beginEdit ("Recovered recording");
         auto end = start;
 
+        // The take's track, made again if it isn't in the project (it was added after the project was last saved).
+        const auto trackOf = [this] (const XmlElement& e)
+        {
+            auto track = project.trackWithId (e.getIntAttribute ("track"));
+
+            if (! track.isValid() && e.hasAttribute ("kind"))
+            {
+                track = project.trackFor (e.getStringAttribute ("member"), e.getStringAttribute ("kind"), e.getStringAttribute ("source"));
+
+                if (! track.isValid())
+                    track = project.addTrack (e.getStringAttribute ("name"), e.getStringAttribute ("kind"),
+                                              e.getStringAttribute ("member"), e.getStringAttribute ("source"));
+            }
+
+            return track;
+        };
+
         for (auto* e : journal->getChildWithTagNameIterator ("Take"))
         {
-            const auto track = project.trackWithId (e->getIntAttribute ("track"));
             const auto name = e->getStringAttribute ("file");
-            const auto shift = e->getStringAttribute ("shift").getLargeIntValue();
-            std::unique_ptr<AudioFormatReader> reader { name.isNotEmpty() ? formats.createReaderFor (project.mediaFile (name)) : nullptr };
 
-            if (track.isValid() && reader != nullptr && reader->lengthInSamples > shift)
+            if (name.isEmpty())
+                continue;
+
+            const auto file = project.mediaFile (name);
+            const auto shift = e->getStringAttribute ("shift").getLargeIntValue();
+            const auto frames = wavFramesOnDisk (file, true);
+
+            if (frames <= 0)   // killed before a sample was written (during a count-in, say): nothing to keep
             {
-                const auto length = (int64) reader->lengthInSamples - shift;
+                if (file.existsAsFile() && file.getSize() < 4096)
+                    file.deleteFile();
+
+                continue;
+            }
+
+            if (const auto track = trackOf (*e); track.isValid() && frames > shift)
+            {
+                const auto length = frames - shift;
                 end = jmax (end, start + length);
                 layTake (track, start, start + length, start, start + length, 0,
                          [&] { return project.addAudioClip (track, name, start, length, shift); });
@@ -939,7 +1104,6 @@ struct Studio::Impl final : private ValueTree::Listener,
             if (e->getStringAttribute ("midi").isEmpty() || ! file.existsAsFile())
                 continue;
 
-            const auto track = project.trackWithId (e->getIntAttribute ("track"));
             const auto shift = e->getStringAttribute ("shift").getLargeIntValue();
             std::vector<MidiSink::Event> events;
 
@@ -951,17 +1115,18 @@ struct Studio::Impl final : private ValueTree::Listener,
                     events.push_back ({ parts[0].getLargeIntValue(), { (uint8) parts[1].getIntValue(), (uint8) parts[2].getIntValue(), (uint8) parts[3].getIntValue() } });
             }
 
-            if (track.isValid() && ! events.empty())
+            if (events.empty())
+                continue;
+
+            if (const auto track = trackOf (*e); track.isValid())
             {
                 const auto to = jmax (end, start + events.back().at - shift + (int64) (project.sampleRate() * 0.5));
                 layMidi (track, start, to, start, to, events, shift);
             }
-
-            file.deleteFile();
         }
 
-        journalFile().deleteFile();
-        project.save();
+        journalDone = true;
+        saveNow();   // (the journal and its MIDI files go only once this has succeeded)
     }
 
     void record()
@@ -974,9 +1139,8 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         if (device == nullptr || ! device->isPlaying() || ! rateMatches() || heldForBand)
         {
-            notice = heldForBand ? String ("Stop the transport first: this project was opened while it was running.")
-                   : device != nullptr && ! device->isPlaying() ? String ("The audio device is not running.") : rateMessage();
-            owner.sendChangeMessage();
+            tell (heldForBand ? String ("Stop the transport first: this project was opened while it was running.")
+                   : device != nullptr && ! device->isPlaying() ? String ("The audio device is not running.") : rateMessage());
             return;
         }
 
@@ -989,15 +1153,41 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         if (armed.isEmpty() || ! giveProjectAHome())
         {
-            notice = armed.isEmpty() ? "Arm someone to record them." : "Couldn't make a folder for the project in " + projectsFolder().getFullPathName();
-            owner.sendChangeMessage();
+            tell (armed.isEmpty() ? "Arm someone to record them." : "Couldn't make a folder for the project in " + projectsFolder().getFullPathName());
             return;
+        }
+
+        // Everything so far (a track made a moment ago by arming someone, say) is on disk before the first
+        // sample is: if the app dies in the middle of this take, the take has a project to come back to.
+        if (project.isDirty() && ! saveNow())
+            return;   // (the user has been told why)
+
+        // Room on the disk: enough for half a minute of this, over and above what is always kept free.
+        {
+            auto perSecond = (int64) 0;
+
+            for (const auto& track : armed)
+                if (textOf (track, ids::kind) != "midi")
+                    perSecond += (int64) (device->getCurrentSampleRate() * 3.0 * (textOf (track, ids::source) == "dry" ? 1.0 : 2.0));
+
+            bytesPerSecond = perSecond;
+            const auto free = project.mediaFolder().getBytesFreeOnVolume();
+
+            if (free < headroomBytes() + 30 * perSecond)
+            {
+                tell ("There is not enough room on the disk to record (" + File::descriptionOfSizeInBytes (free) + " free). Nothing was recorded.");
+                return;
+            }
+
+            if (perSecond > 0 && (free - headroomBytes()) / perSecond < 600)
+                tell ("The disk is nearly full: room for about " + String (jmax ((int64) 1, (free - headroomBytes()) / perSecond / 60)) + " minutes of this recording.");
         }
 
         const auto rate = device->getCurrentSampleRate();
         const auto deviceIn = device->getInputLatencyInSamples(), deviceOut = device->getOutputLatencyInSamples();
         const auto deviceBlock = device->getCurrentBufferSizeSamples();
         const auto graphDelay = engine.audioGraph().getLatencySamples();
+        timeline.graphLatency.store (graphDelay);
 
         auto rec = std::make_unique<Recording>();
         rec->sampleRate = rate;
@@ -1008,6 +1198,10 @@ struct Studio::Impl final : private ValueTree::Listener,
             auto* take = rec->takes.add (new Take());
             take->trackId = (int) intOf (track, ids::id);
             take->memberId = m->id;
+            take->trackName = textOf (track, ids::name);
+            take->trackKind = textOf (track, ids::kind);
+            take->trackSource = textOf (track, ids::source);
+            take->memberUid = textOf (track, ids::member);
             take->meter = trackStates[take->trackId];
             const auto midi = textOf (track, ids::kind) == "midi";
             take->kind = midi ? TrackPlan::Kind::midi : textOf (track, ids::source) == "dry" ? TrackPlan::Kind::dry : TrackPlan::Kind::wet;
@@ -1033,7 +1227,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             if (take->writer == nullptr)
             {
-                notice = "Couldn't make " + take->file.getFullPathName();
+                tell ("Couldn't make " + take->file.getFullPathName());
 
                 for (auto* made : rec->takes)   // the files already made for this pass have nothing in them yet
                     if (made->writer != nullptr)
@@ -1042,7 +1236,6 @@ struct Studio::Impl final : private ValueTree::Listener,
                         made->file.deleteFile();
                     }
 
-                owner.sendChangeMessage();
                 return;
             }
         }
@@ -1109,7 +1302,6 @@ struct Studio::Impl final : private ValueTree::Listener,
         playing = true;
         blocksSeen = timeline.blocksMade.load();
         blocksSeenAt = Time::getMillisecondCounter();
-        notice.clear();
         engine.transport.playing.store (true);
         owner.sendChangeMessage();
         engine.sendChangeMessage();
@@ -1316,6 +1508,15 @@ struct Studio::Impl final : private ValueTree::Listener,
         detachTaps();
         rec->finish();
 
+        // How much each file really holds (and its header made to say so): after a write that failed, that is
+        // less than was handed to the writer.
+        for (auto* take : rec->takes)
+            if (take->sink != nullptr)
+            {
+                const auto frames = wavFramesOnDisk (take->file, true);
+                take->onDisk = frames >= 0 ? frames : take->written.load();
+            }
+
         const auto began = timeline.captureStart();
         auto ended = timeline.captureEnd();
 
@@ -1325,7 +1526,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             for (auto* take : rec->takes)
                 if (take->sink != nullptr)
-                    ended = jmax (ended, began + take->written.load() - take->shift);
+                    ended = jmax (ended, began + take->onDisk - take->shift);
         }
 
         auto from = began, to = ended;   // the stretch the files cover
@@ -1352,7 +1553,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
                 if (take->sink != nullptr)
                 {
-                    const auto length = jmin (to - from, take->written.load() - take->shift);
+                    const auto length = jmin (to - from, take->onDisk - take->shift);
 
                     if (length <= 0)
                         continue;
@@ -1371,7 +1572,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         // A file nothing was written to is of no use to anyone; anything with sound in it is always kept.
         for (auto* take : rec->takes)
-            if (take->sink != nullptr && take->written.load() == 0)
+            if (take->sink != nullptr && take->onDisk == 0)
                 take->file.deleteFile();
 
         auto lost = (int64) 0;
@@ -1380,16 +1581,12 @@ struct Studio::Impl final : private ValueTree::Listener,
             lost += take->sink != nullptr ? take->sink->dropped.load() : 0;
 
         if (lost > 0)
-            notice = "The disk could not keep up: " + String (lost) + " samples of the recording were lost.";
+            tell ("The disk could not keep up: " + String (lost) + " samples of the recording are missing (there is silence in their place).");
 
-        journalFile().deleteFile();
+        journalDone = true;   // its takes are on the timeline: it goes as soon as the project is safely saved
 
-        for (auto* take : rec->takes)
-            if (take->midiFile != File())
-                take->midiFile.deleteFile();
-
-        if (anything)
-            project.save();
+        if (! anything || saveNow())
+            removeFinishedJournal();
 
         changed();
     }
@@ -1477,6 +1674,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         graph.setNonRealtime (true);
         graph.prepareToPlay (rate, blockSize);
         const auto graphDelay = graph.getLatencySamples();
+        timeline.graphLatency.store (graphDelay);
 
         // The mix leaves the master stage `graphDelay` samples after the timeline position it belongs to; each
         // file skips whatever its own path is late by, so every file starts exactly at `from`.
@@ -1640,7 +1838,8 @@ struct Studio::Impl final : private ValueTree::Listener,
             {
                 halt();
                 finishRecording();
-                notice = "Recording stopped: the band changed.";
+                tell (memberId == 0 ? "Recording stopped: the audio device changed. What was recorded has been kept."
+                                    : "Recording stopped: someone being recorded left, or their plugin was changed. What was recorded has been kept.");
             }
         }
 
@@ -1663,6 +1862,9 @@ struct Studio::Impl final : private ValueTree::Listener,
     void timerCallback() override
     {
         const auto now = Time::getMillisecondCounter();
+
+        if (exporting == nullptr)
+            timeline.graphLatency.store (engine.audioGraph().getLatencySamples());
 
         if (exporting != nullptr)
         {
@@ -1699,16 +1901,39 @@ struct Studio::Impl final : private ValueTree::Listener,
             }
             else if (now - blocksSeenAt > 1500)
             {
+                const auto wasRecording = recording != nullptr;
                 finishRecording();
                 halt();
-                notice = "Stopped: the audio device is not running.";
-                owner.sendChangeMessage();
+                tell (wasRecording ? "Recording stopped: the audio device is not running. What was recorded has been kept."
+                                   : "Stopped: the audio device is not running.");
                 engine.sendChangeMessage();
             }
         }
 
-        if (project.isDirty() && recording == nullptr && project.folder() != File() && now - lastEdit > 3000)
-            project.save();
+        if (recording != nullptr)
+        {
+            // A write failed, or the disk is down to what is always kept free: the recording ends here, in
+            // good order, with everything that reached the disk.
+            if (recording->diskFailed.load())
+            {
+                finishRecording();
+                tell ("Recording stopped: the disk is full or could not be written to. What was recorded up to then has been kept.");
+            }
+            else if (now - spaceCheckedAt > 1000)
+            {
+                spaceCheckedAt = now;
+
+                if (project.mediaFolder().getBytesFreeOnVolume() < headroomBytes())
+                {
+                    finishRecording();
+                    tell ("Recording stopped: the disk is nearly full. What was recorded has been kept.");
+                }
+            }
+        }
+
+        if (project.isDirty() && recording == nullptr && project.folder() != File() && now - lastEdit > 3000
+            && (saveRetryIn == 0 || (int32) (now - nextSaveAt) >= 0))
+            saveNow();
 
         if (const auto rolling = timeline.isRolling(); rolling != wasRolling)
         {
@@ -1753,6 +1978,10 @@ struct Studio::Impl final : private ValueTree::Listener,
         set (root, "loopStart", intOf (project.tree, ids::loopStart));
         set (root, "loopEnd", intOf (project.tree, ids::loopEnd));
         set (root, "message", problems.joinIntoString (" ") + (problems.isEmpty() || notice.isEmpty() ? "" : " ") + notice);
+        set (root, "notice", notice);
+        set (root, "saveRetryIn", (int) saveRetryIn);
+        set (root, "saves", saveAttempts);
+        set (root, "diskFree", project.folder() != File() ? (double) project.mediaFolder().getBytesFreeOnVolume() : 0.0);
         set (root, "exporting", exporting != nullptr);
         set (root, "exported", lastExport);
         set (root, "canUndo", project.undo.canUndo());
@@ -2000,6 +2229,11 @@ struct Studio::Impl final : private ValueTree::Listener,
             setup.bufferSize = jlimit (32, 4096, (int) c["block"]);
             engine.deviceManager.setAudioDeviceSetup (setup, true);
         }
+        else if (what == "bandTempo")     engine.setBpm ((float) (double) c["bpm"]);           // the live room's own tempo control
+        else if (what == "deviceNudge")   engine.deviceManager.sendChangeMessage();          // as when a device is plugged in somewhere else
+        else if (what == "audition")      owner.audition ((int) c["member"], (int) c["note"], (int) c["vel"]);
+        else if (what == "clearMessage")  owner.clearMessage();
+        else if (what == "split")         { project.beginEdit ("Split"); project.splitClip (clip, number ("at")); }
         else if (what == "deviceClose")   engine.deviceManager.closeAudioDevice();          // as if the interface were unplugged
         else if (what == "deviceOpen")    engine.deviceManager.restartLastAudioDevice();
         else if (what == "capture")
@@ -2053,6 +2287,18 @@ struct Studio::Impl final : private ValueTree::Listener,
     bool ownChange = false;          // we are changing the band's tempo to match the project's, or the other way round
     uint32 lastEdit = 0;
     String notice, lastLatency, lastExport, builtFor;
+    uint32 saveRetryIn = 0, nextSaveAt = 0, spaceCheckedAt = 0;   // a save that failed is tried again later, not at once
+    int64 bytesPerSecond = 0;
+    int saveAttempts = 0;
+    bool journalDone = false;        // the journal's takes are on the timeline: it goes once the project is safely saved
+
+    /** How much of the disk is never recorded into (a full disk stops more than the recording). */
+    static int64 headroomBytes()
+    {
+        const auto test = SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_HEADROOM_MB", {});
+        const auto megabytes = test.isNotEmpty() && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty() ? test.getLargeIntValue() : 200;
+        return megabytes * 1024 * 1024;
+    }
     StringArray problems;
 
     std::map<String, std::weak_ptr<Source>> sources;
@@ -2126,6 +2372,15 @@ bool Studio::exportMix (const File& folder, int64 from, int64 to, bool stemsToo,
 }
 
 bool Studio::isExporting() const               { return impl->exporting != nullptr; }
+
+String Studio::message() const                 { return impl->notice; }
+void Studio::clearMessage()                    { impl->tell ({}); }
+
+void Studio::audition (int memberId, int note, int velocity)
+{
+    if (auto* m = impl->engine.find (memberId); m != nullptr && m->feedNode != nullptr)
+        static_cast<MemberFeed*> (m->feedNode->getProcessor())->audition (jlimit (0, 127, note), jlimit (1, 127, velocity));
+}
 
 bool Studio::takeSoFar (int trackId, TakeSoFar& info, int firstPeak, std::vector<float>& minima, std::vector<float>& maxima) const
 {

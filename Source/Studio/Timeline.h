@@ -47,6 +47,7 @@ public:
 
     const File file;
     bool usable = false;          // false if the file is missing or can't be read
+    std::atomic<int> failures { 0 };   // pieces that could not be read from disk (they play as silence)
     bool resampled = false;
     int channels = 0;             // 1 or 2 (only the first two of a wider file are played)
     int64 length = 0;             // in project samples
@@ -71,6 +72,7 @@ private:
     CriticalSection readLock;
     std::unique_ptr<AudioFormatReader> reader;
     double ratio = 1.0;                            // file samples per project sample
+    int64 sourceFrames = 0;                        // samples the file really holds (its header may claim more)
     AudioBuffer<float> scratch;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Source)
@@ -96,12 +98,28 @@ public:
     int pull (AudioBuffer<float>& dest);          // any one other thread: returns how many samples it put in dest
     int ready() const                             { return fifo.getNumReady(); }
 
+    /** When the queue is full, what can't be taken is counted (`dropped`) and silence of the same length is
+        put into the queue as soon as there is room, so that what comes out is as long as what went in and
+        everything after the gap stays in its place. Whatever silence is still owed when the tap is taken
+        off is fetched with this (once the audio thread has let go of the sink) and written by the caller.
+    */
+    int64 takeOwed()                              { return owed.exchange (0); }
+
 private:
     AbstractFifo fifo;
-    AudioBuffer<float> store;
+    std::vector<std::vector<float>> store;        // (plain memory: one thread writes it while another reads it)
+    std::atomic<int64> owed { 0 };
+    int64 debt = 0;                               // the audio thread's own count of it
+    void write (const float* const* data, int numAvailable, int from, int n) noexcept;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CaptureSink)
 };
+
+/** How many samples a WAV file really holds, going by its size (-1 if it isn't a plain WAV). A recording
+    that was cut off (a crash, a full disk) has a header that says something else: zero, or more than is
+    there. With `mend`, the header is made to say what the file holds.
+*/
+int64 wavFramesOnDisk (const File&, bool mend);
 
 /** The same for MIDI: each message with the sample it arrived on, counted from the start of the recording. */
 class MidiSink final
@@ -176,6 +194,7 @@ struct TrackPlan
     Curve gainDb, pan;
     std::vector<ClipPlan> clips;
     std::vector<MidiEvent> events; // in order of time; at the same time, note-offs first
+    std::vector<std::pair<int64, int64>> spans;   // midi: where its clips are (to the end of their last note), in order
     std::shared_ptr<TrackState> state;
 };
 
@@ -299,6 +318,12 @@ public:
 
     bool muteOutput = false;                  // test copies: nothing reaches the speakers
 
+    /** How late the graph delivers the timeline. The graph works it out on the message thread whenever its
+        plugins change; Studio copies it here, so the audio thread never reads the graph's own figure.
+    */
+    std::atomic<int> graphLatency { 0 };
+    double rate() const                       { return sampleRate.load (std::memory_order_relaxed); }
+
     // AudioIODeviceCallback
     void audioDeviceIOCallbackWithContext (const float* const*, int, float* const*, int, int, const AudioIODeviceCallbackContext&) override;
     void audioDeviceAboutToStart (AudioIODevice*) override;
@@ -349,7 +374,7 @@ private:
     bool captureArmed = false, captureInRange = false;
     int64 captureFrom = 0, captureTo = 0, captureTail = 0, captureTailLeft = 0, captureCount = 0;
     int64 muteFrom = 0, muteTo = 0;
-    double sampleRate = 48000.0;
+    std::atomic<double> sampleRate { 48000.0 };
     bool offline = false;
 
     // ---- what other threads may read of it
@@ -429,6 +454,11 @@ public:
     std::atomic<MidiSink*> midiSink { nullptr };
     AudioProcessorGraph::Node::Ptr gainNode;   // the member's volume stage, which is told the track's own volume and pan
 
+    /** Plays one note through this member's instrument alone (the piano roll trying a note): note, velocity
+        and for how long, packed for the audio thread to pick up.
+    */
+    void audition (int note, int velocity)        { auditionAsked.store (((uint32) (note & 0x7f) << 8) | (uint32) (velocity & 0x7f) | 0x10000u); }
+
     // test aids
     TestSignal test;
     void setTestNotes (Timeline&, std::shared_ptr<const TestNotes>);
@@ -462,6 +492,9 @@ private:
     Timeline& timeline;
     const int memberId;
     AudioBuffer<float> scratch;                // 0: the tracks, summed; 1-2: one track; 3-4: one clip
+    std::atomic<uint32> auditionAsked { 0 };
+    int auditionNote = -1;                     // the note being tried, and how many samples until it is let go
+    int64 auditionLeft = 0;
     float drive = 0.0f;                        // 0 = the live input is heard, 1 = the track
     bool midiDriven = false;
     const Snapshot* lastSnapshot = nullptr;

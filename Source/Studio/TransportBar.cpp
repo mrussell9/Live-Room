@@ -268,9 +268,14 @@ void TransportBar::togglePlay()
 void TransportBar::toggleRecord()
 {
     if (a.daw.isRecording())
+    {
         a.daw.stop();
+    }
     else
+    {
+        a.daw.clearMessage();   // (a fresh try: what the last one complained of no longer stands unless it says so again)
         a.daw.record();
+    }
 }
 
 void TransportBar::toggleLoop()

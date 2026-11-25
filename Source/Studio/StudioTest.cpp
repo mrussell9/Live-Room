@@ -20,6 +20,9 @@
       do zoom <pixels per second>   do scroll <sample> <y>   do tool <split|pointer>   do snap <on|off>
       do take <clip id>             choose that take
       do rename <clip id> <name>
+      do tab <stage|mixer|studio>
+      type <text>                   replaces what is in the text field that is open (a rename, the tempo, a name panel)
+      editkey <description>         a key pressed while that field has the keyboard: the field first, then whatever is above it
       do nameproject <new|rename> <name>     what the project-name panel does when its button is pressed
 */
 namespace studio
@@ -73,6 +76,7 @@ private:
         if (name == "ruler")     return &view.ruler;
         if (name == "headers")   return &view.headers;
         if (name == "piano")     return &view.pianoRoll;
+        if (name == "window" && view.getParentComponent() != nullptr)   return view.getParentComponent();
         return &view;
     }
 
@@ -162,6 +166,55 @@ private:
             if (! key.isValid() || ! view.keyPressed (key))
                 errors << "key not taken: " << line << "\n";
         }
+        else if (what == "type" || what == "editkey")
+        {
+            // the text field that is open in the Studio (a rename, the tempo, a name panel)
+            std::function<TextEditor* (Component&)> find = [&find] (Component& c) -> TextEditor*
+            {
+                for (auto* child : c.getChildren())
+                    if (child->isVisible())
+                    {
+                        if (auto* editor = dynamic_cast<TextEditor*> (child))   return editor;
+                        if (auto* inside = find (*child))                       return inside;
+                    }
+
+                return nullptr;
+            };
+
+            auto* editor = find (view);
+            keyTaker = "no text field";
+
+            if (editor == nullptr)
+            {
+                errors << "no text field open: " << line << "\n";
+            }
+            else if (what == "type")
+            {
+                editor->selectAll();
+                editor->insertTextAtCaret (line.fromFirstOccurrenceOf ("type ", false, false));
+            }
+            else
+            {
+                // As the system does it: the field has first refusal, then each component above it in turn.
+                const auto key = KeyPress::createFromDescription (line.fromFirstOccurrenceOf ("editkey ", false, false));
+                const Component::SafePointer<Component> safe (editor);
+                keyTaker = "nobody";
+
+                if (editor->keyPressed (key))
+                {
+                    keyTaker = "the text field";
+                }
+                else
+                {
+                    for (auto* c = safe != nullptr ? safe->getParentComponent() : nullptr; c != nullptr; c = c->getParentComponent())
+                        if (c->keyPressed (key))
+                        {
+                            keyTaker = c == &view ? "the Studio" : "another component";
+                            break;
+                        }
+                }
+            }
+        }
         else if (what == "shot")
         {
             if (auto* window = view.getParentComponent())
@@ -190,6 +243,9 @@ private:
             o->setProperty ("frames", view.frameStats.frames);
             o->setProperty ("frameMsAverage", view.frameStats.frames > 0 ? view.frameStats.totalMs / view.frameStats.frames : 0.0);
             o->setProperty ("frameMsSlowest", view.frameStats.slowestMs);
+            o->setProperty ("pianoPaints", view.pianoRoll.stats.paints);
+            o->setProperty ("pianoMsAverage", view.pianoRoll.stats.paints > 0 ? view.pianoRoll.stats.totalMs / view.pianoRoll.stats.paints : 0.0);
+            o->setProperty ("pianoMsSlowest", view.pianoRoll.stats.slowestMs);
             o->setProperty ("firstPictureMs", view.arrange.peaks.firstPictureMs());
             o->setProperty ("allPicturesMs", view.arrange.peaks.allPicturesMs());
             File (words[1]).replaceWithText (JSON::toString (var (o)));
@@ -197,6 +253,7 @@ private:
             if (words[2] == "reset")
             {
                 view.lanes.stats = {};
+                view.pianoRoll.stats = {};
                 view.frameStats = {};
             }
         }
@@ -221,6 +278,14 @@ private:
             else if (verb == "marker")       a.addMarker ((int64) number (2), line.fromFirstOccurrenceOf (words[2] + " ", false, false));
             else if (verb == "renamemarker") a.renameMarker ((int) number (2), line.fromFirstOccurrenceOf (words[2] + " ", false, false));
             else if (verb == "deletemarker") a.removeMarker ((int) number (2));
+            else if (verb == "tab")
+            {
+                if (auto* window = dynamic_cast<MainComponent*> (view.getParentComponent()))
+                {
+                    if (words[2] == "studio")   window->showStudio();
+                    else                        window->showMixer (words[2] == "mixer");
+                }
+            }
             else if (verb == "tempo")        a.applyTempo (number (2));
             else if (verb == "asktempo")     a.requestTempo (number (2));
             else if (verb == "piano")        view.openPianoRoll ((int) number (2));
@@ -275,6 +340,8 @@ private:
         root->setProperty ("snap", a.snapOn);
         root->setProperty ("splitTool", a.splitTool);
         root->setProperty ("sheet", view.sheetOpen());
+        root->setProperty ("typing", view.textFieldOpen());
+        root->setProperty ("keyTaker", keyTaker);
         root->setProperty ("heightScale", a.heightScale);
         Array<var> markerList;
 
@@ -369,7 +436,7 @@ private:
     StudioView& view;
     File folder;
     StringArray lines;
-    String errors;
+    String errors, keyTaker;
     uint32 waitUntil = 0;
     Component::SafePointer<Component> pressed;
     Point<float> downAt;

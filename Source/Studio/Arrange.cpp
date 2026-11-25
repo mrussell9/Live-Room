@@ -1236,8 +1236,22 @@ void Arrange::applyTempo (double bpm)
     project.setLoop (scaled (numberIn (project.tree, ids::loopStart)), scaled (numberIn (project.tree, ids::loopEnd)), loopOn());
     project.setTempo (bpm, project.beatsPerBar());
 
+    // The punch range belongs to the Studio, not the project, so the project's undo knows nothing of it. It is
+    // put into the same undo step by hand: undoing the tempo change puts the punch range back as well.
     if (daw.punchEnd() > daw.punchStart())
-        daw.setPunch (scaled (daw.punchStart()), scaled (daw.punchEnd()), daw.punchOn());
+    {
+        struct PunchChange final : public UndoableAction
+        {
+            PunchChange (Studio& s, int64 f0, int64 t0, int64 f1, int64 t1, bool isOn)  : studio (s), from0 (f0), to0 (t0), from1 (f1), to1 (t1), on (isOn) {}
+            bool perform() override   { studio.setPunch (from1, to1, on); return true; }
+            bool undo() override      { studio.setPunch (from0, to0, on); return true; }
+            Studio& studio;
+            int64 from0, to0, from1, to1;
+            bool on;
+        };
+
+        project.undo.perform (new PunchChange (daw, daw.punchStart(), daw.punchEnd(), scaled (daw.punchStart()), scaled (daw.punchEnd()), daw.punchOn()));
+    }
 
     stale = true;
     say ("Tempo " + String (bpm, 1) + " bpm. Audio stayed in time; MIDI, automation, markers and the loop kept their bars");

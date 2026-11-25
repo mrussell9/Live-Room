@@ -88,6 +88,21 @@ public:
 
     bool takeSoFar (int trackId, TakeSoFar& info, int firstPeak, std::vector<float>& minima, std::vector<float>& maxima) const;
 
+    // ---- what the user must be told
+    /** The latest thing the user has to know about, in a sentence or two ready to show: a recording that stopped
+        and why, a project that couldn't be saved, a damaged project opened from its backup, a disk nearly full,
+        why Record or Play did nothing. Empty when there is nothing. It stays until clearMessage() is called or
+        something newer replaces it (only the latest is kept); nothing else clears it, except that "couldn't save"
+        goes by itself once a save succeeds. A change message is sent whenever it changes. Message thread.
+    */
+    String message() const;
+    void clearMessage();
+
+    /** Plays one note through that member's instrument plugin only (trying a note in the piano roll), on MIDI
+        channel 1. It is let go by itself after about 0.4 s, or when the next one is asked for. Not recorded.
+    */
+    void audition (int memberId, int note, int velocity);
+
     // ---- export
     /** Renders a stretch of the timeline to WAV files faster than real time, exactly as it would play: the mix,
         and optionally a file per track. `progress` is called on the message thread with 0..1; returning false

@@ -1421,7 +1421,7 @@ bool sameMapping (const String& a, const String& b)
             theirs.sort();
 
             if (m.pad != n.pad || mine != theirs || m.controllers != n.controllers
-                 || m.curveOff != n.curveOff || m.curve.size() != n.curve.size())
+                 || m.curveOff != n.curveOff || m.smooth != n.smooth || m.curve.size() != n.curve.size())
                 return false;
 
             for (int i = 0; i < m.curve.size(); ++i)
@@ -1579,18 +1579,11 @@ String withCurve (const String& text, int boxNumber, const Array<Point<float>>& 
         return {};
     }
 
-    StringArray curve;
+    StringArray pointLines;
     const auto straight = points.size() == 2 && points[0].y < 0.0005f && points[1].y > 0.9995f;
 
-    if (! straight)   // straight through is how a pad is with no curve at all
-    {
-        curve.add ("curve {");
-
-        for (int i = 0; i < points.size(); ++i)
-            curve.add (String (i) + " " + fraction (points[i].y) + " " + fraction (i == 0 ? 0.0f : i == points.size() - 1 ? 1.0f : points[i].x));
-
-        curve.add ("}");
-    }
+    for (int i = 0; i < points.size(); ++i)
+        pointLines.add (String (i) + " " + fraction (points[i].y) + " " + fraction (i == 0 ? 0.0f : i == points.size() - 1 ? 1.0f : points[i].x));
 
     auto lines = StringArray::fromLines (text);
     const auto boxes = boxesIn (lines);
@@ -1608,6 +1601,29 @@ String withCurve (const String& text, int boxNumber, const Array<Point<float>>& 
         for (int k = pads.pads.size(); --k >= 0;)
             if (const auto& pad = pads.pads.getReference (k); ! isControlPad (pads, pad, lines))
             {
+                // A pad's curve can say how the plugin joins its points ("linear 0": rounded). That is the
+                // pad's own setting, not part of the shape being drawn here, so it stays as it was.
+                String joined;
+
+                for (int i = pad.curveFirst + 1; pad.curveFirst >= 0 && i < pad.curveLast; ++i)
+                    if (lines[i].trim().startsWith ("linear "))
+                        joined = lines[i];
+
+                StringArray curve;
+
+                // Straight through is a pad with no curve at all. (Even a rounded one: the plugin itself drops a
+                // curve that runs corner to corner, so there is nothing to keep the setting on.)
+                if (! straight)
+                {
+                    curve.add ("curve {");
+
+                    if (joined.isNotEmpty())
+                        curve.add (joined);
+
+                    curve.addArray (pointLines);
+                    curve.add ("}");
+                }
+
                 replaceCurve (lines, pad, curve);
                 found = true;
             }
@@ -1638,6 +1654,14 @@ String withKitDefaults (const String& text, const KitPreset* preset, bool notes,
     if (notes && ! presetHasNotes && libraryNotes.empty())
     {
         problem = "Live Room can't tell which kit preset this is, so it doesn't know its usual notes.";
+        return {};
+    }
+
+    // Without the preset there is no telling which curves the kit came with, and taking them all away would
+    // not be "the kit's own". (The older kind of preset really has none: for those, straight is right.)
+    if (curves && (preset == nullptr || (! preset->compound && presetBoxes.isEmpty())))
+    {
+        problem = "Live Room can't tell which kit preset this is, so it doesn't know its own curves.";
         return {};
     }
 

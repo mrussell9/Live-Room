@@ -210,10 +210,11 @@ void TrackHeader::showAutomationMenu()
     menu.addItem (1, "Volume", true, (bits & 1) != 0);
     menu.addItem (2, "Pan", true, (bits & 2) != 0);
 
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (autoButton), [this, id, bits] (int result)
+    // (the header may be gone by the time the menu answers: only the arrange state and the track's id are kept)
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (autoButton), [&arrange = a, id, bits] (int result)
     {
         if (result > 0)
-            a.showAutomation (id, result == 2, (bits & result) == 0);
+            arrange.showAutomation (id, result == 2, (bits & result) == 0);
     });
 }
 
@@ -599,31 +600,38 @@ void TrackHeader::showMenu()
     menu.addSeparator();
     menu.addItem (remove, "Delete track");
 
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this), [this, index] (int result)
+    // The headers are rebuilt whenever the list of tracks changes, so this one may be gone by the time the menu
+    // answers. The answer works on the track, not on the header; only Rename needs the header, and checks for it.
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this),
+                        [safe = SafePointer<TrackHeader> (this), &arrange = a, node = track, index] (int result)
     {
+        if (! node.getParent().isValid())
+            return;   // the track itself has gone
+
         if (result == renameIt)
         {
-            name.showEditor();
+            if (safe != nullptr)
+                safe->name.showEditor();
         }
         else if (result == moveUp || result == moveDown)
         {
-            a.project.beginEdit ("Move track");
-            a.project.moveTrack (track, index + (result == moveUp ? -1 : 1));
+            arrange.project.beginEdit ("Move track");
+            arrange.project.moveTrack (node, index + (result == moveUp ? -1 : 1));
         }
         else if (result == remove)
         {
-            a.project.beginEdit ("Delete track");
-            a.project.removeTrack (track);   // (this header goes with it)
+            arrange.project.beginEdit ("Delete track");
+            arrange.project.removeTrack (node);
         }
         else if (result >= firstColour)
         {
             // every track of the same player changes colour together
-            const auto uid = textIn (track, ids::member);
-            a.project.beginEdit ("Track colour");
+            const auto uid = textIn (node, ids::member);
+            arrange.project.beginEdit ("Track colour");
 
-            for (const auto& other : a.project.tree)
-                if (other.hasType (ids::TRACK) && (other == track || (uid.isNotEmpty() && textIn (other, ids::member) == uid)))
-                    a.project.set (other, ids::colour, String (colourValues[result - firstColour]));
+            for (const auto& other : arrange.project.tree)
+                if (other.hasType (ids::TRACK) && (other == node || (uid.isNotEmpty() && textIn (other, ids::member) == uid)))
+                    arrange.project.set (other, ids::colour, String (colourValues[result - firstColour]));
         }
     });
 }

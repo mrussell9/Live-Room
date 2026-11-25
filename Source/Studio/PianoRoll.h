@@ -29,6 +29,12 @@ public:
     int shownClip() const                { return clipId; }
     void setPlayhead (int64 position);
 
+    /** After the view scrolled or zoomed sideways: only the part that runs along the timeline is painted again.
+        (The names down the left have not changed, and painting them would join up with the lanes above into one
+        large area that takes in the track headers too: see StudioView.h on how the system merges what is painted.)
+    */
+    void repaintTimeArea()               { repaint (look::headerWidth, stripHeight, getWidth() - look::headerWidth, getHeight() - stripHeight); }
+
     void paint (Graphics&) override;
     void resized() override;
     void mouseMove (const MouseEvent&) override;
@@ -52,13 +58,16 @@ public:
     void quantise();
     double strength = 1.0;               // how far quantise moves a note towards the grid: 1 is all the way
 
+    struct PaintStats { int paints = 0; double totalMs = 0.0, slowestMs = 0.0; };
+    PaintStats stats;                    // how long drawing takes, for the developer's read-out
+
     /** For the developer's test driver: where everything is. */
     var describe();
 
     static constexpr int stripHeight = 26, rowHeight = 14, velocityHeight = 62, eventHeight = 20;
 
 private:
-    struct Note { ValueTree node; int64 t = 0, length = 0; int note = 60, velocity = 100, channel = 1; };
+    struct Note { ValueTree node; int64 t = 0, length = 0; int note = 60, velocity = 100, channel = 1; bool selected = false, wasSelected = false; };
     struct Event { ValueTree node; int64 t = 0; int lane = 0, value = 0, d1 = 0; };
     struct EventLane { String name; bool choke = false; int number = 0; };
     enum class Drag { none, pending, move, resize, band, velocity, event, drawing };
@@ -75,10 +84,12 @@ private:
     Rectangle<float> rectOf (const Note&) const;
     int noteAt (Point<int>, bool* onEdge = nullptr) const;   // index into notes, or -1
     int64 gridStep() const;
-    bool isSelected (const ValueTree& node) const   { return selected.contains (node); }
+    void select (const Array<ValueTree>&);
+    void syncSelection();                // marks each note selected or not, after the selection changed
+    std::pair<size_t, size_t> visibleNotes() const;   // the run of notes that are in view
     Note preview (const Note&) const;
     void readNames();
-    void audition (int note);
+    void audition (int note, int velocity);
     void setScroll (int y);
     void showStrengthMenu();
 
@@ -93,6 +104,8 @@ private:
     std::map<int, String> names;         // drum names by note
     String namesFrom;                    // where they came from, for the strip
     Array<ValueTree> selected;
+    bool selectionDirty = false;
+    int64 longest = 0;                   // the longest note, for finding what is in view
     ValueTree selectedEvent;
     int scrollY = 0;
     bool scrolledToNotes = false;
@@ -104,7 +117,6 @@ private:
     int dragRows = 0, dragVelocity = 0;
     bool dragCopy = false, removeOnUp = false, shiftAtDown = false;
     Rectangle<int> band;
-    Array<ValueTree> selectedBeforeBand;
     int64 eventT = 0;
 
     IconButton quantiseButton { "Quantise", {}, "Move the selected notes (or all of them) onto the grid (Q)" },

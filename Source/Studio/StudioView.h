@@ -43,6 +43,7 @@ public:
     void closeSheet();
     String nameProject (bool renaming, const String& name);   // makes or renames the project; returns what went wrong, if anything
     bool sheetOpen() const                        { return sheet != nullptr; }
+    bool textFieldOpen() const;                   // something in the Studio is being typed into
 
     // The parts (public so that the developer's test driver, StudioTest.cpp, can reach them).
     Engine& engine;
@@ -78,7 +79,6 @@ private:
     void showProjectMenu();
     void showAddMenu();
     void projectSwitched();
-    void fetchMessage();
     void showSheet (std::unique_ptr<Component> card);
     String hintForEmptyLanes();
 
@@ -94,12 +94,11 @@ private:
     std::unique_ptr<VBlankAttachment> vblank;
     std::unique_ptr<Timer> testDriver;   // only in a test copy: see StudioTest.cpp
 
-    Rectangle<int> bannerArea, cornerArea, statusArea, widthCaption, heightCaption;
+    Rectangle<int> cornerArea, statusArea, widthCaption, heightCaption;
     int statusRightEdge = 0;
-    String message;                      // what the engine has to say (a sample-rate mismatch, a file it can't read)
     String shownFolder;
-    bool messageStale = true, settingBars = false, fitWhenSized = true;
-    uint32 messageFetchedAt = 0, statusSaidAt = 0;
+    bool settingBars = false, fitWhenSized = true;
+    uint32 statusSaidAt = 0;
     String statusLeft, statusRight;
     int ticks = 0;
 

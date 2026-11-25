@@ -1,6 +1,8 @@
 #include "PianoRoll.h"
 #include "../SuperiorState.h"
 
+#include <unordered_set>
+
 namespace studio
 {
 namespace
@@ -81,7 +83,7 @@ PianoRoll::PianoRoll (Arrange& arrange)  : a (arrange)
 void PianoRoll::open (int id)
 {
     clipId = id;
-    selected.clear();
+    select ({});
     selectedEvent = {};
     scrolledToNotes = false;
     names.clear();
@@ -235,9 +237,21 @@ void PianoRoll::refresh()
             rows.push_back (note);
     }
 
-    for (int i = selected.size(); --i >= 0;)
-        if (! selected.getReference (i).getParent().isValid())
-            selected.remove (i);
+    longest = 0;
+
+    for (const auto& n : notes)
+        longest = jmax (longest, n.length);
+
+    // forget selected notes that are gone (deleted, or undone away)
+    Array<ValueTree> still;
+    still.ensureStorageAllocated (selected.size());
+
+    for (const auto& node : selected)
+        if (node.getParent().isValid())
+            still.add (node);
+
+    selected.swapWith (still);
+    selectionDirty = true;
 
     if (! scrolledToNotes && getHeight() > 0 && ! rows.empty())
     {
@@ -330,7 +344,7 @@ PianoRoll::Note PianoRoll::preview (const Note& n) const
 {
     auto shown = n;
 
-    if (! isSelected (n.node))
+    if (! n.selected)
         return shown;
 
     if (drag == Drag::move)
@@ -355,7 +369,9 @@ int PianoRoll::noteAt (Point<int> p, bool* onEdge) const
     if (! gridArea().contains (p))
         return -1;
 
-    for (int i = (int) notes.size(); --i >= 0;)
+    const auto visible = visibleNotes();
+
+    for (auto i = (int) visible.second; --i >= (int) visible.first;)
     {
         const auto r = rectOf (notes[(size_t) i]).expanded (0.0f, 1.0f);
 
@@ -388,6 +404,20 @@ void PianoRoll::resized()
 
 void PianoRoll::paint (Graphics& g)
 {
+    const auto began = Time::getHighResolutionTicks();
+    const struct Timed
+    {
+        PianoRoll& roll; int64 from;
+        ~Timed()
+        {
+            const auto ms = Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - from) * 1000.0;
+            ++roll.stats.paints;
+            roll.stats.totalMs += ms;
+            roll.stats.slowestMs = jmax (roll.stats.slowestMs, ms);
+        }
+    } timed { *this, began };
+
+    syncSelection();
     const auto clipBounds = g.getClipBounds();
     g.fillAll (ui::panel);
 
@@ -501,39 +531,52 @@ void PianoRoll::paint (Graphics& g)
         g.fillRect (clipX2, grid.getY(), jmax (0, grid.getRight() - clipX2), getHeight() - grid.getY());
     }
 
-    // the notes: the harder the hit, the brighter
+    // The notes: the harder the hit, the brighter. Only those in view are looked at, and they are filled in a few
+    // batches (one per shade), so a long take with every note selected costs no more than what is on screen.
+    const auto visible = visibleNotes();
     {
         Graphics::ScopedSaveState save (g);
         g.reduceClipRegion (grid);
-        const auto dragging = drag == Drag::move || drag == Drag::resize || drag == Drag::drawing;
+        constexpr int shades = 8;
+        RectangleList<float> byShade[shades], chosen, ghosts;
 
-        for (const auto& stored : notes)
+        // Zoomed far out, many notes fall on the same few pixels. Only the first note at each place in each row
+        // is drawn, so there is never more to draw than there are places on screen to draw it.
+        std::unordered_set<uint32> taken;
+
+        for (auto i = visible.first; i < visible.second; ++i)
         {
-            const auto isSel = isSelected (stored.node);
+            const auto& stored = notes[i];
 
-            if (dragging && isSel && drag == Drag::move && dragCopy)
-            {
-                // the original stays while a copy is dragged
-                const auto r0 = rectOf (stored);
-                g.setColour (colour.withMultipliedBrightness (0.6f));
-                g.fillRoundedRectangle (r0, 2.0f);
-            }
+            if (stored.selected && drag == Drag::move && dragCopy)
+                ghosts.addWithoutMerging (rectOf (stored));   // the original stays while a copy is dragged
 
             const auto n = preview (stored);
             const auto r = rectOf (n);
+            const auto row = rowOf (n.note);
 
-            if (r.getRight() < (float) clipBounds.getX() || r.getX() > (float) clipBounds.getRight() || rowOf (n.note) < firstRow - 1 || rowOf (n.note) > lastRow + 1)
+            if (r.getRight() < (float) clipBounds.getX() || r.getX() > (float) clipBounds.getRight() || row < firstRow - 1 || row > lastRow + 1)
                 continue;
 
-            const auto level = (float) n.velocity / 127.0f;
-            g.setColour (look::lanes.interpolatedWith (colour.interpolatedWith (Colours::white, 0.15f * level), 0.4f + 0.6f * level));
-            g.fillRoundedRectangle (r, 2.0f);
+            if (! taken.insert ((uint32) (row & 0xff) << 24 | (uint32) (stored.selected ? 1 : 0) << 23 | ((uint32) roundToInt (r.getX()) & 0x7fffff)).second)
+                continue;
 
-            if (isSel)
-            {
-                g.setColour (Colours::white);
-                g.drawRoundedRectangle (r.reduced (0.5f), 2.0f, 1.5f);
-            }
+            if (stored.selected)
+                chosen.addWithoutMerging (r.expanded (1.0f));
+
+            byShade[jlimit (0, shades - 1, n.velocity * shades / 128)].addWithoutMerging (stored.selected ? r.reduced (0.5f) : r);
+        }
+
+        g.setColour (colour.withMultipliedBrightness (0.6f));
+        g.fillRectList (ghosts);
+        g.setColour (Colours::white);
+        g.fillRectList (chosen);   // (a white edge round each selected note: the note itself is drawn over the middle)
+
+        for (int shade = 0; shade < shades; ++shade)
+        {
+            const auto level = ((float) shade + 0.5f) / (float) shades;
+            g.setColour (look::lanes.interpolatedWith (colour.interpolatedWith (Colours::white, 0.15f * level), 0.4f + 0.6f * level));
+            g.fillRectList (byShade[shade]);
         }
 
         if (drag == Drag::band && ! band.isEmpty())
@@ -559,21 +602,34 @@ void PianoRoll::paint (Graphics& g)
         Graphics::ScopedSaveState save (g);
         g.reduceClipRegion (velocity);
         const auto room = (float) velocity.getHeight() - 10.0f;
+        RectangleList<float> stems, chosenStems;
+        std::vector<int> hardest ((size_t) jmax (1, velocity.getWidth() + 16), 0);   // per pixel across: the hardest hit there, x2, +1 if selected
 
-        for (const auto& stored : notes)
+        // (one stem at each pixel across, the hardest hit that falls there: see the notes above)
+        for (auto i = visible.first; i < visible.second; ++i)
         {
-            const auto n = preview (stored);
-            const auto x = (float) xOf (n.t);
+            const auto n = preview (notes[i]);
+            const auto x = roundToInt (xOf (n.t)) - velocity.getX() + 8;
 
-            if (x < (float) clipBounds.getX() - 6.0f || x > (float) clipBounds.getRight() + 6.0f)
-                continue;
-
-            const auto top = (float) velocity.getBottom() - 3.0f - room * (float) n.velocity / 127.0f;
-            const auto isSel = isSelected (stored.node);
-            g.setColour (isSel ? Colours::white : colour.interpolatedWith (Colours::white, 0.2f).withAlpha (0.5f + 0.5f * (float) n.velocity / 127.0f));
-            g.fillRect (x, top, isSel ? 2.0f : 1.5f, (float) velocity.getBottom() - top);
-            g.fillEllipse (x - 2.0f, top - 2.5f, 5.5f, 5.5f);
+            if (isPositiveAndBelow (x, (int) hardest.size()))
+                hardest[(size_t) x] = jmax (hardest[(size_t) x], n.velocity * 2 + (notes[i].selected ? 1 : 0));
         }
+
+        for (size_t i = 0; i < hardest.size(); ++i)
+            if (hardest[i] > 0)
+            {
+                const auto x = (float) ((int) i - 8 + velocity.getX());
+                const auto isSel = (hardest[i] & 1) != 0;
+                const auto top = (float) velocity.getBottom() - 3.0f - room * (float) (hardest[i] / 2) / 127.0f;
+                auto& list = isSel ? chosenStems : stems;
+                list.addWithoutMerging ({ x, top, isSel ? 2.0f : 1.5f, (float) velocity.getBottom() - top });
+                list.addWithoutMerging ({ x - 2.0f, top - 2.5f, 5.5f, 5.0f });   // the head to take hold of
+            }
+
+        g.setColour (colour.interpolatedWith (Colours::white, 0.2f).withAlpha (0.85f));
+        g.fillRectList (stems);
+        g.setColour (Colours::white);
+        g.fillRectList (chosenStems);
     }
 
     // chokes and controllers
@@ -623,9 +679,65 @@ void PianoRoll::paint (Graphics& g)
 
 //==============================================================================
 // THE MOUSE
-void PianoRoll::audition (int note)
+void PianoRoll::audition (int note, int velocity)
 {
-    a.engine.playTestNote (note);   // heard through the instrument, as if it had been played
+    // heard through this track's own instrument, and nobody else's
+    for (auto* m : a.engine.members)
+        if (m->uid.isNotEmpty() && m->uid == textIn (track, ids::member))
+            a.daw.audition (m->id, note, jlimit (1, 127, velocity));
+}
+
+//==============================================================================
+// WHICH NOTES ARE SELECTED, AND WHICH ARE IN VIEW
+namespace
+{
+/** A number that stands for one note, made from everything the project holds about it. */
+uint64 keyOf (int64 t, int64 length, int note, int velocity, int channel)
+{
+    auto h = (uint64) t * 0x9E3779B97F4A7C15ull;
+    h ^= ((uint64) length + 0x7F4A7C15ull) * 0xC2B2AE3D27D4EB4Full + (h << 6) + (h >> 2);
+    h ^= (uint64) (note | (velocity << 8) | (channel << 16)) * 0x165667B19E3779F9ull + (h << 6) + (h >> 2);
+    return h;
+}
+}
+
+void PianoRoll::select (const Array<ValueTree>& nodes)
+{
+    selected = nodes;
+    selectionDirty = true;
+}
+
+void PianoRoll::syncSelection()
+{
+    /*  `selected` lists the selected notes; each note on screen also carries a yes or no, so that drawing and
+        dragging never have to search that list (which made everything slower the more was selected). The yes
+        or no is worked out here, once after each change, by looking every selected note up by what it holds.
+        (Two notes alike in every respect count as one: selecting either selects both.)
+    */
+    if (! std::exchange (selectionDirty, false))
+        return;
+
+    std::unordered_set<uint64> keys;
+    keys.reserve ((size_t) selected.size() * 2);
+
+    for (const auto& node : selected)
+        keys.insert (keyOf (numberIn (node, ids::t), jmax ((int64) 1, numberIn (node, ids::length)), (int) numberIn (node, ids::note),
+                            (int) numberIn (node, ids::velocity), node.hasProperty (ids::channel) ? (int) numberIn (node, ids::channel) : 1));
+
+    for (auto& n : notes)
+        n.selected = ! keys.empty() && keys.count (keyOf (n.t, n.length, n.note, n.velocity, n.channel)) != 0;
+}
+
+std::pair<size_t, size_t> PianoRoll::visibleNotes() const
+{
+    // The notes are kept in order of time, so those in view are one run of them. (It is found a little wide:
+    // by the longest note, which may start off to the left, and by however far a drag is carrying them.)
+    const auto grid = gridArea();
+    const auto slack = longest + std::abs (dragT) + (int64) (8.0 * a.samplesPerPixel());
+    const auto from = tAt ((float) grid.getX()) - slack, to = tAt ((float) grid.getRight()) + slack;
+    const auto first = std::lower_bound (notes.begin(), notes.end(), from, [] (const Note& n, int64 t) { return n.t < t; });
+    const auto last = std::upper_bound (notes.begin(), notes.end(), to, [] (int64 t, const Note& n) { return t < n.t; });
+    return { (size_t) (first - notes.begin()), (size_t) jmax ((std::ptrdiff_t) 0, last - notes.begin()) };
 }
 
 void PianoRoll::mouseMove (const MouseEvent& e)
@@ -641,6 +753,7 @@ void PianoRoll::mouseDown (const MouseEvent& e)
     if (onActive != nullptr)
         onActive();
 
+    syncSelection();
     drag = Drag::none;
     removeOnUp = false;
     shiftAtDown = e.mods.isShiftDown();
@@ -656,7 +769,7 @@ void PianoRoll::mouseDown (const MouseEvent& e)
     // a key down the left: hear it
     if (e.x < look::headerWidth && gridArea().withX (0).contains (downAt))
     {
-        audition (noteOfRow ((e.y - gridArea().getY() + scrollY) / rowHeight));
+        audition (noteOfRow ((e.y - gridArea().getY() + scrollY) / rowHeight), 100);
         return;
     }
 
@@ -666,8 +779,10 @@ void PianoRoll::mouseDown (const MouseEvent& e)
         auto best = -1;
         auto nearest = 6.0f;
 
-        for (size_t i = 0; i < notes.size(); ++i)
-            if (const auto d = std::abs ((float) xOf (notes[i].t) - (float) e.x); d < nearest || (d <= nearest && best >= 0 && isSelected (notes[i].node)))
+        const auto visible = visibleNotes();
+
+        for (auto i = visible.first; i < visible.second; ++i)
+            if (const auto d = std::abs ((float) xOf (notes[i].t) - (float) e.x); d < nearest || (d <= nearest && best >= 0 && notes[i].selected))
             {
                 nearest = d;
                 best = (int) i;
@@ -677,8 +792,8 @@ void PianoRoll::mouseDown (const MouseEvent& e)
         {
             grabbed = notes[(size_t) best];
 
-            if (! isSelected (grabbed.node))
-                selected = { grabbed.node };
+            if (! grabbed.selected)
+                select ({ grabbed.node });
 
             drag = Drag::velocity;
             repaint();
@@ -701,7 +816,7 @@ void PianoRoll::mouseDown (const MouseEvent& e)
                     drag = Drag::event;
                 }
 
-            selected.clear();
+            select ({});
             repaint();
             return;
         }
@@ -723,16 +838,21 @@ void PianoRoll::mouseDown (const MouseEvent& e)
             const auto note = noteOfRow ((e.y - gridArea().getY() + scrollY) / rowHeight);
             a.project.beginEdit ("Draw note");
             const auto made = a.project.addNote (clip, t, step, note, 100);
-            audition (note);
+            audition (note, 100);
             refresh();
-            selected = { made };
+            select ({ made });
             grabbed = { made, t, step, note, 100, 1 };
             drag = Drag::drawing;
             return;
         }
 
-        selectedBeforeBand = e.mods.isShiftDown() ? selected : Array<ValueTree>();
-        selected = selectedBeforeBand;
+        // (which notes were selected before the band began is remembered on the notes themselves)
+        for (auto& n : notes)
+            n.wasSelected = e.mods.isShiftDown() && n.selected;
+
+        if (! e.mods.isShiftDown())
+            select ({});
+
         band = {};
         drag = Drag::band;
         repaint();
@@ -744,16 +864,23 @@ void PianoRoll::mouseDown (const MouseEvent& e)
     if (e.mods.isShiftDown())
     {
         // (taken out of the selection only if the mouse comes up without dragging: shift is also how a drag goes without snap)
-        if (isSelected (grabbed.node))   removeOnUp = true;
-        else                             selected.add (grabbed.node);
+        if (grabbed.selected)
+        {
+            removeOnUp = true;
+        }
+        else
+        {
+            selected.add (grabbed.node);
+            selectionDirty = true;
+        }
     }
-    else if (! isSelected (grabbed.node))
+    else if (! grabbed.selected)
     {
-        selected = { grabbed.node };
+        select ({ grabbed.node });
     }
 
-    audition (grabbed.note);
-    drag = isSelected (grabbed.node) ? Drag::pending : Drag::none;
+    audition (grabbed.note, grabbed.velocity);
+    drag = Drag::pending;
     dragCopy = onEdge;   // (remembered until the drag begins: which part was pressed)
     repaint();
 }
@@ -763,6 +890,7 @@ void PianoRoll::mouseDrag (const MouseEvent& e)
     if (drag == Drag::none)
         return;
 
+    syncSelection();
     const auto bypass = e.mods.isShiftDown();
 
     if (drag == Drag::pending)
@@ -802,11 +930,17 @@ void PianoRoll::mouseDrag (const MouseEvent& e)
     else if (drag == Drag::band)
     {
         band = Rectangle<int> (downAt, e.getPosition()).getIntersection (gridArea());
-        selected = selectedBeforeBand;
+        selected.clearQuick();
 
-        for (const auto& n : notes)
-            if (rectOf (n).intersects (band.toFloat()))
-                selected.addIfNotAlreadyThere (n.node);
+        for (auto& n : notes)
+        {
+            n.selected = n.wasSelected || rectOf (n).intersects (band.toFloat());
+
+            if (n.selected)
+                selected.add (n.node);
+        }
+
+        selectionDirty = false;   // (the notes have just been marked directly)
     }
 
     repaint();
@@ -818,12 +952,19 @@ void PianoRoll::mouseUp (const MouseEvent&)
     Array<Note> changed;
 
     if (was == Drag::pending && removeOnUp)
+    {
         selected.removeFirstMatchingValue (grabbed.node);
+        selectionDirty = true;
+    }
     else if (was == Drag::pending && ! shiftAtDown)
-        selected = { grabbed.node };   // a plain click on one of several selected notes leaves just that one
+    {
+        select ({ grabbed.node });   // a plain click on one of several selected notes leaves just that one
+    }
+
+    syncSelection();
 
     for (const auto& n : notes)
-        if (isSelected (n.node))
+        if (n.selected)
             changed.add (n);
 
     if (was == Drag::move && (dragT != 0 || dragRows != 0 || dragCopy))
@@ -843,7 +984,7 @@ void PianoRoll::mouseUp (const MouseEvent&)
         drag = Drag::none;
 
         if (dragCopy)
-            selected = made;
+            select (made);
     }
     else if (was == Drag::resize && dragT != 0)
     {
@@ -908,7 +1049,7 @@ void PianoRoll::mouseDoubleClick (const MouseEvent& e)
     if (const auto index = noteAt (e.getPosition()); index >= 0)
     {
         // double-click a note: it goes
-        selected = { notes[(size_t) index].node };
+        select ({ notes[(size_t) index].node });
         deleteSelected();
         return;
     }
@@ -917,9 +1058,9 @@ void PianoRoll::mouseDoubleClick (const MouseEvent& e)
     const auto note = noteOfRow ((e.y - gridArea().getY() + scrollY) / rowHeight);
     a.project.beginEdit ("Add note");
     const auto made = a.project.addNote (clip, t, gridStep(), note, 100);
-    audition (note);
+    audition (note, 100);
     refresh();
-    selected = { made };
+    select ({ made });
     repaint();
 }
 
@@ -962,7 +1103,7 @@ void PianoRoll::deleteSelected()
     for (const auto& node : selected)
         a.project.removeNote (node);
 
-    selected.clear();
+    select ({});
     refresh();
 }
 
@@ -972,8 +1113,10 @@ void PianoRoll::duplicateSelected()
     int64 first = std::numeric_limits<int64>::max(), last = 0;
     Array<Note> chosen;
 
+    syncSelection();
+
     for (const auto& n : notes)
-        if (isSelected (n.node))
+        if (n.selected)
         {
             chosen.add (n);
             first = jmin (first, n.t);
@@ -986,30 +1129,36 @@ void PianoRoll::duplicateSelected()
     const auto step = gridStep();
     const auto span = ((last - first + step - 1) / step) * step;
     a.project.beginEdit ("Duplicate notes");
-    selected.clear();
+    Array<ValueTree> made;
 
     for (const auto& n : chosen)
-        selected.add (a.project.addNote (clip, n.t + span, n.length, n.note, n.velocity, n.channel));
+        made.add (a.project.addNote (clip, n.t + span, n.length, n.note, n.velocity, n.channel));
 
+    select (made);
     refresh();
 }
 
 void PianoRoll::selectAll()
 {
-    selected.clear();
+    selected.clearQuick();
 
-    for (const auto& n : notes)
+    for (auto& n : notes)
+    {
+        n.selected = true;
         selected.add (n.node);
+    }
 
+    selectionDirty = false;
     repaint();
 }
 
 void PianoRoll::nudge (int steps, int rowSteps)
 {
     Array<Note> chosen;
+    syncSelection();
 
     for (const auto& n : notes)
-        if (isSelected (n.node))
+        if (n.selected)
             chosen.add (n);
 
     if (chosen.isEmpty())
@@ -1021,7 +1170,7 @@ void PianoRoll::nudge (int steps, int rowSteps)
         a.project.moveNote (n.node, jmax ((int64) 0, n.t + steps * gridStep()), n.length, noteOfRow (rowOf (n.note) + rowSteps), n.velocity);
 
     if (rowSteps != 0 && chosen.size() == 1)
-        audition (noteOfRow (rowOf (chosen[0].note) + rowSteps));
+        audition (noteOfRow (rowOf (chosen[0].note) + rowSteps), chosen[0].velocity);
 
     refresh();
 }
@@ -1031,10 +1180,11 @@ void PianoRoll::quantise()
     // each note moves towards the nearest grid line: all the way at 100%, part of the way at less
     const auto step = gridStep();
     auto count = 0;
+    syncSelection();
     a.project.beginEdit ("Quantise " + String (roundToInt (strength * 100.0)) + "%");
 
     for (const auto& n : notes)
-        if (selected.isEmpty() || isSelected (n.node))
+        if (selected.isEmpty() || n.selected)
         {
             const auto place = origin() + n.t;
             const auto nearest = (int64) std::llround ((double) place / (double) step) * step;
@@ -1098,7 +1248,7 @@ bool PianoRoll::keyPressed (const KeyPress& key)
     {
         if (! selected.isEmpty() || selectedEvent.isValid())
         {
-            selected.clear();
+            select ({});
             selectedEvent = {};
             repaint();
         }
@@ -1115,6 +1265,7 @@ bool PianoRoll::keyPressed (const KeyPress& key)
 
 var PianoRoll::describe()
 {
+    syncSelection();
     auto* root = new DynamicObject();
     root->setProperty ("clip", clipId);
     root->setProperty ("drums", drums);
@@ -1127,8 +1278,13 @@ var PianoRoll::describe()
     root->setProperty ("selected", selected.size());
     Array<var> list, lanes, rowList;
 
+    root->setProperty ("count", (int) notes.size());
+
     for (const auto& n : notes)
     {
+        if (list.size() >= 3000)
+            break;   // (enough for a test to find its notes by; a long take would make this very large)
+
         const auto r = rectOf (n);
         auto* o = new DynamicObject();
         o->setProperty ("t", n.t);
@@ -1138,7 +1294,7 @@ var PianoRoll::describe()
         o->setProperty ("x", r.getX());
         o->setProperty ("y", r.getY());
         o->setProperty ("w", r.getWidth());
-        o->setProperty ("selected", isSelected (n.node));
+        o->setProperty ("selected", n.selected);
         list.add (var (o));
     }
 

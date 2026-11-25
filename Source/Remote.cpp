@@ -171,35 +171,39 @@ struct HitTap final : public MidiInputCallback
             add (m.getNoteNumber(), m.getVelocity());
     }
 
-    void add (int note, int velocity)
+    /*  Called on the MIDI thread, so it takes no lock and makes nothing: it claims the next number and
+        writes one fixed-size record (the hit's number, its note and its velocity packed into one value).
+    */
+    void add (int note, int velocity) noexcept
     {
-        const ScopedLock sl (lock);
-        recent[(size_t) (count % (int) recent.size())] = { note, velocity };
-        ++count;
+        const auto number = (uint64) count.fetch_add (1) + 1;
+        recent[(size_t) ((number - 1) % recent.size())].store ((number << 16) | ((uint64) (note & 0x7f) << 8) | (uint64) (velocity & 0x7f));
     }
 
-    /*  Those that came after number `after`, as {"seq": how many there have ever been, "hits": [[number, note, velocity]...]}. */
+    /*  Those that came after number `after`, as {"seq": how many there have ever been, "hits": [[number, note, velocity]...]}.
+        Called on a server thread or the message thread, which is where the list is built.
+    */
     var describe (int after) const
     {
-        const ScopedLock sl (lock);
+        const auto total = count.load();
         Array<var> hits;
 
-        for (int n = jmax (after, count - (int) recent.size(), 0); n < count; ++n)
+        for (int n = jmax (after, total - (int) recent.size(), 0); n < total; ++n)
         {
-            const auto& hit = recent[(size_t) (n % (int) recent.size())];
-            hits.add (Array<var> { n + 1, hit.note, hit.velocity });
+            const auto packed = recent[(size_t) n % recent.size()].load();
+
+            if ((int) (packed >> 16) == n + 1)   // not one a newer hit has since been written over
+                hits.add (Array<var> { n + 1, (int) ((packed >> 8) & 0x7f), (int) (packed & 0x7f) });
         }
 
         auto o = object();
-        set (o, "seq", count);
+        set (o, "seq", total);
         set (o, "hits", hits);
         return o;
     }
 
-    struct Hit { int note = 0, velocity = 0; };
-    CriticalSection lock;
-    std::array<Hit, 32> recent;
-    int count = 0;
+    std::array<std::atomic<uint64>, 32> recent {};
+    std::atomic<int> count { 0 };
 };
 
 HitTap hitTap;
@@ -278,7 +282,12 @@ String describeDrumMap (Member& m)
         set (o, "pads", pads);
         set (o, "curve", first != nullptr ? var (curveForPhone (*first)) : var());
         set (o, "mixed", mixed);
-        set (o, "smooth", first != nullptr && first->smooth && ! first->curveOff);
+        auto rounded = false;   // any of its pads has a curve the plugin rounds between the points
+
+        for (const auto& pad : map.pads)
+            rounded = rounded || (! pad.isControl() && pad.smooth && ! pad.curveOff && ! pad.curve.isEmpty());
+
+        set (o, "smooth", rounded);
         pieces.add (o);
     }
 
@@ -294,7 +303,7 @@ String describeDrumMap (Member& m)
     set (root, "presetKnown", superior::currentPreset (kit) >= 0);
     set (root, "pieces", pieces);
     set (root, "result", result);
-    set (root, "hits", hitTap.describe (hitTap.count));
+    set (root, "hits", hitTap.describe (hitTap.count.load()));
     return JSON::toString (root, true);
 }
 
@@ -307,6 +316,10 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
     auto& processor = *m.processor();
     const auto action = command["a"].toString();
     const auto box = command.hasProperty ("box") ? (int) command["box"] : -1;
+
+    // The plugin's whole state exactly as it hands it over now: what goes back if the change doesn't hold.
+    MemoryBlock stateBefore;
+    processor.getStateInformation (stateBefore);
     const auto before = superior::read (processor);
     const auto isNumber = [] (const var& v) { return v.isInt() || v.isInt64() || v.isDouble(); };
     String changed, problem;
@@ -374,7 +387,8 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
         }
         else
         {
-            superior::write (processor, before);
+            // Once, and with the very bytes it gave: no editing of whatever it holds now, and no trying again.
+            processor.setStateInformation (stateBefore.getData(), (int) stateBefore.getSize());
             problem = superior::sameMapping (superior::read (processor), before)
                         ? "Superior Drummer did not keep that change, so the drums are as they were."
                         : "Superior Drummer did not keep that change and could not be put back as it was. Check the plugin on the computer.";
@@ -401,7 +415,7 @@ Remote::Remote (Engine& e) : Thread ("Live Room remote"), engine (e)
     const auto testCopy = SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty();
 
     for (int port = firstPort + (testCopy ? 1 : 0); port < firstPort + portsToTry && boundPort == 0; ++port)
-        if (listener.createListener (port))
+        if (listener.createListener (port, testCopy ? String ("127.0.0.1") : String()))   // a test copy has commands that write files: this computer only
             boundPort = port;
 
     loadRoom();
@@ -1052,7 +1066,9 @@ String Remote::describeBand() const
     set (root, "plugins", plugins);
     set (root, "members", people);
 
-    if (engine.timeline.describe != nullptr)   // the Studio: its project, transport and tracks
+    // The Studio's project, transport and tracks (with where the project is kept on this computer): a developer
+    // aid for driving a test copy, and nothing a phone in the room uses or should be told.
+    if (engine.timeline.describe != nullptr && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
         set (root, "studio", engine.timeline.describe());
 
     return JSON::toString (root, true);

@@ -2053,8 +2053,11 @@ MainComponent::MainComponent()
     addAndMakeVisible (setlist);
     addChildComponent (mixer);
 
-    studioView = std::make_unique<studio::StudioView> (engine);
-    addChildComponent (*studioView);
+    addChildComponent (dismissNotice);
+    ui::setStyle (dismissNotice, "ghost");
+    dismissNotice.setTooltip ("Hide this message");
+    dismissNotice.onClick = [this] { engine.studio().clearMessage(); studioChanged(); };
+    engine.studio().addChangeListener (this);
 
     for (auto* tab : { &stageTab, &mixerTab, &studioTab })
         addAndMakeVisible (tab);
@@ -2110,6 +2113,7 @@ MainComponent::MainComponent()
 MainComponent::~MainComponent()
 {
     studioView.reset();   // (it listens to the engine, so it goes first)
+    engine.studio().removeChangeListener (this);
     engine.removeChangeListener (this);
 }
 
@@ -2162,14 +2166,43 @@ void MainComponent::paint (Graphics& g)
     g.setColour (ui::line);
     g.fillRect (masterControls.getX() - 13, 14, 1, topBarHeight - 28);
 
+    // While the Studio is recording, a red mark says so on every tab: a band on the Stage must be able to see
+    // whether it is still being recorded.
+    if (! recordingArea.isEmpty())
+    {
+        const auto pill = recordingArea.toFloat().reduced (0.5f);
+        g.setColour (ui::red);
+        g.fillRoundedRectangle (pill, ui::corner);
+        g.setColour (Colours::white);
+        g.fillEllipse (pill.getX() + 10.0f, pill.getCentreY() - 4.0f, 8.0f, 8.0f);
+        g.setFont (ui::caption());
+        g.drawText (studioState == 2 ? "COUNT-IN" : "RECORDING", recordingArea.withTrimmedLeft (25), Justification::centredLeft);
+    }
+
+    // What the Studio has to say (a recording that stopped and why, a save that failed), on whichever tab is showing.
+    if (! noticeArea.isEmpty())
+    {
+        g.setColour (Colour (0xff3b2c14));
+        g.fillRect (noticeArea);
+        g.setColour (Colours::black.withAlpha (0.5f));
+        g.fillRect (noticeArea.withTop (noticeArea.getBottom() - 1));
+        auto row = noticeArea.reduced (16, 0).withTrimmedRight (90);
+        g.setColour (ui::accent);
+        studio::icons::draw (g, studio::icons::warning(), row.removeFromLeft (18).toFloat(), 15.0f);
+        row.removeFromLeft (8);
+        g.setColour (Colour (0xfff3dcae));
+        g.setFont (ui::font (12.0f, ui::Weight::medium));
+        g.drawFittedText (studioMessage, row, Justification::centredLeft, 2, 0.9f);
+    }
+
     if (studioShown)   // the Studio has a transport bar of its own in place of this strip
         return;
 
     // the strip the Transport button sits on, matching the setlist bar beside it
     g.setColour (ui::panel);
-    g.fillRect (0, topBarHeight, setlist.getX(), SetlistBar::height);
+    g.fillRect (0, setlist.getY(), setlist.getX(), SetlistBar::height);   // (under the Studio's message strip, when that is showing)
     g.setColour (Colours::black.withAlpha (0.55f));
-    g.fillRect (0, topBarHeight + SetlistBar::height - 1, setlist.getX(), 1);
+    g.fillRect (0, setlist.getY() + SetlistBar::height - 1, setlist.getX(), 1);
 }
 
 void MainComponent::resized()
@@ -2184,13 +2217,20 @@ void MainComponent::resized()
     addButton.setBounds (top.removeFromLeft (106));
     top.removeFromLeft (ui::gap);
     top.removeFromLeft (16);
+    recordingArea = studioState != 0 ? top.removeFromLeft (104).withSizeKeepingCentre (104, 22) : Rectangle<int>();
     settingsButton.setBounds (top.removeFromRight (ui::controlHeight));   // the gear, in the far corner
     top.removeFromRight (12);
     masterControls.setBounds (top.removeFromRight (300).expanded (0, 4));
     top.removeFromRight (26);                                  // a hairline divides the read-out from the master volume
     statusArea = top.expanded (0, 4);
 
-    studioView->setBounds (area);   // the Studio takes everything under the top bar
+    // the Studio's message, when it has one: a strip under the top bar on every tab, with a way to put it away
+    noticeArea = studioMessage.isNotEmpty() ? area.removeFromTop (34) : Rectangle<int>();
+    dismissNotice.setVisible (! noticeArea.isEmpty());
+    dismissNotice.setBounds (noticeArea.withTrimmedRight (16).removeFromRight (78).withSizeKeepingCentre (78, 24));
+
+    if (studioView != nullptr)
+        studioView->setBounds (area);   // the Studio takes everything under the top bar
 
     auto bar = area.removeFromTop (SetlistBar::height);
     transportButton.setBounds (bar.removeFromLeft (214).withTrimmedLeft (16).withTrimmedRight (8).withSizeKeepingCentre (190, ui::controlHeight));
@@ -2209,8 +2249,30 @@ void MainComponent::setStatus (const String& text)
     }
 }
 
-void MainComponent::changeListenerCallback (ChangeBroadcaster*)
+void MainComponent::studioChanged()
 {
+    auto& recorder = engine.studio();
+    const auto message = recorder.message();
+    const auto state = recorder.isCountingIn() ? 2 : recorder.isRecording() ? 1 : 0;
+
+    if (message != studioMessage || state != studioState)
+    {
+        studioMessage = message;
+        studioState = state;
+        resized();
+        repaint();
+    }
+}
+
+void MainComponent::changeListenerCallback (ChangeBroadcaster* source)
+{
+    if (source == &engine.studio())   // (the Studio says something on every edit: only its message and recording state matter here)
+    {
+        studioChanged();
+        return;
+    }
+
+    studioChanged();
     room.sync();
     setlist.refresh();
     mixer.refresh();
@@ -2223,7 +2285,7 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster*)
 
 bool MainComponent::keyPressed (const KeyPress& key)
 {
-    if (studioShown)   // the Studio has its own keys (space plays its timeline from where the playhead is)
+    if (studioShown && studioView != nullptr)   // the Studio has its own keys (space plays its timeline from where the playhead is)
         return studioView->keyPressed (key);
 
     if (key == KeyPress::spaceKey)   { engine.setPlaying (! engine.transport.playing.load()); return true; }
@@ -2237,6 +2299,9 @@ bool MainComponent::keyPressed (const KeyPress& key)
 
 void MainComponent::timerCallback()
 {
+    if (ticks % 5 == 0)   // (the count-in ends without a change message)
+        studioChanged();
+
     engine.updateMeters();
 
     if (ticks % 6 == 0)   // a few times a second is plenty for following a plugin's amp choice
@@ -2264,7 +2329,10 @@ void MainComponent::showMixer (bool show, int mixOwnerId)
 {
     mixerShown = show;
     studioShown = false;
-    studioView->setVisible (false);
+
+    if (studioView != nullptr)
+        studioView->setVisible (false);
+
     mixer.setVisible (show);
     room.setVisible (! show);
     strip.setVisible (! show);
@@ -2293,8 +2361,17 @@ void MainComponent::showStudio()
     for (auto* tab : { &stageTab, &mixerTab, &studioTab })
         tab->setToggleState (tab == &studioTab, dontSendNotification);
 
+    if (studioView == nullptr)
+    {
+        // made the first time the tab is opened (see MainComponent.h)
+        studioView = std::make_unique<studio::StudioView> (engine);
+        addChildComponent (*studioView);
+        resized();
+    }
+
     studioView->setVisible (true);
     studioView->toFront (true);
+    dismissNotice.toFront (false);
     repaint();
 }
 

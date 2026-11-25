@@ -505,6 +505,7 @@ private:
     int nextId = 1;
     Array<double> tapTimes;
     String mixRouting;                   // which monitor mix is wired to which outputs, to spot changes
+    String deviceInUse { "?" };          // the audio device as last seen (its name, rate, buffer, channels), to tell a real change from a notification
     bool dirty = false;
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (Engine)

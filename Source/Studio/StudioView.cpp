@@ -307,7 +307,6 @@ void StudioView::resized()
 {
     auto area = getLocalBounds();
     bar.setBounds (area.removeFromTop (look::barHeight));
-    bannerArea = message.isNotEmpty() ? area.removeFromTop (30) : Rectangle<int>();
     statusArea = area.removeFromBottom (look::statusHeight);
 
     auto zoom = statusArea.withTrimmedRight (10);
@@ -356,23 +355,6 @@ void StudioView::resized()
 void StudioView::paint (Graphics& g)
 {
     g.fillAll (ui::panel);
-
-    // what the engine has to say (the device is at the wrong sample rate, a file can't be read): never hidden
-    if (! bannerArea.isEmpty())
-    {
-        g.setColour (Colour (0xff3b2c14));
-        g.fillRect (bannerArea);
-        g.setColour (Colours::black.withAlpha (0.5f));
-        g.fillRect (bannerArea.removeFromBottom (1));
-        auto row = bannerArea.reduced (16, 0);
-        g.setColour (ui::accent);
-        icons::draw (g, icons::warning(), row.removeFromLeft (18).toFloat(), 15.0f);
-        row.removeFromLeft (8);
-        g.setColour (Colour (0xfff3dcae));
-        g.setFont (ui::font (12.0f, ui::Weight::medium));
-        g.drawText (message, row, Justification::centredLeft, true);
-        bannerArea = bannerArea.withHeight (30);
-    }
 
     // the corner above the track headers
     look::drawCaption (g, "Tracks", cornerArea.withTrimmedLeft (14));
@@ -442,7 +424,6 @@ void StudioView::visibilityChanged()
 {
     if (isShowing())
     {
-        messageStale = true;
         emptyState->setVisible (arrange.rows().empty());
         emptyState->refresh();
         headers.rebuild();
@@ -460,7 +441,6 @@ void StudioView::changeListenerCallback (ChangeBroadcaster*)
         projectSwitched();
     }
 
-    messageStale = true;
     bar.refresh();
 
     if (isShowing())
@@ -473,8 +453,22 @@ void StudioView::changeListenerCallback (ChangeBroadcaster*)
 
 void StudioView::projectSwitched()
 {
+    // Nothing the view remembers about the last project may carry over: track and clip ids start again at 1
+    // in every project, so an open take lane or the piano roll's clip would land on something unrelated.
     arrange.peaks.clear();
     arrange.selected.clear();
+    arrange.takesOpen.clear();
+    arrange.automationOpen.clear();
+    arrange.loopPreview.reset();
+    arrange.punchPreview.reset();
+    arrange.dropLine = -1;
+    arrange.liveTakes.clear();
+    arrange.liveStart = -1;
+    lanes.cancelDrag();
+
+    if (pianoRoll.isVisible())
+        openPianoRoll (0);
+
     arrange.invalidate();
     arrange.scrollX = arrange.leftEdge();
     arrange.scrollY = 0;
@@ -513,7 +507,7 @@ void StudioView::arrangeChanged (int what)
     if (pianoRoll.isVisible())
     {
         if ((what & (Arrange::content | Arrange::tracks)) != 0)   pianoRoll.refresh();
-        else if ((what & Arrange::view) != 0)                     pianoRoll.repaint();
+        else if ((what & Arrange::view) != 0)                     pianoRoll.repaintTimeArea();
     }
 
     if ((what & (Arrange::content | Arrange::view)) != 0)
@@ -549,25 +543,6 @@ void StudioView::holdLanes (bool asPicture)
     }
 }
 
-void StudioView::fetchMessage()
-{
-    // The engine keeps what it has to say in the state it reports to the phone remote and to tests; there is
-    // no call for it alone. So it is fetched from there, and only after something changed.
-    messageStale = false;
-    messageFetchedAt = Time::getMillisecondCounter();
-    String now;
-
-    if (engine.timeline.describe != nullptr)
-        now = engine.timeline.describe()["message"].toString().trim();
-
-    if (now != message)
-    {
-        message = now;
-        resized();
-        repaint();
-    }
-}
-
 void StudioView::timerCallback()
 {
     if (! isShowing())
@@ -596,9 +571,6 @@ void StudioView::timerCallback()
     {
         liveDrawnTo = 0;
     }
-
-    if (messageStale && Time::getMillisecondCounter() - messageFetchedAt > 400)
-        fetchMessage();
 
     if (ticks % 6 == 0)
     {
@@ -770,8 +742,33 @@ void StudioView::magnify (const MouseEvent& e, float scale, Component&)
 
 //==============================================================================
 // THE KEYBOARD
+bool StudioView::textFieldOpen() const
+{
+    // a clip or track being renamed, the tempo being typed, a name panel: anywhere text is being typed in the Studio
+    std::function<bool (const Component&)> search = [&search] (const Component& c)
+    {
+        for (auto* child : c.getChildren())
+            if (child->isVisible() && (dynamic_cast<TextEditor*> (child) != nullptr || search (*child)))
+                return true;
+
+        return false;
+    };
+
+    return search (*this);
+}
+
 bool StudioView::keyPressed (const KeyPress& key)
 {
+    // While text is being typed, no key is a project shortcut: Cmd-Z belongs to the text, Cmd-D and Delete
+    // must not reach the clips. (The text field has first refusal; what it passes on is dropped here.)
+    if (textFieldOpen())
+    {
+        if (sheet != nullptr && key == KeyPress::escapeKey)
+            closeSheet();
+
+        return true;
+    }
+
     if (sheet != nullptr)
     {
         if (key == KeyPress::escapeKey)
@@ -960,6 +957,21 @@ String StudioView::nameProject (bool renaming, const String& name)
         return hasFolder ? "That name is taken, or the folder couldn't be renamed." : "Couldn't save it under that name.";
 
     arrange.daw.saveProject();
+
+    // The Studio notes which project to open next time only when one is opened or made, or at a clean quit.
+    // A rename changes the folder's name, so it is written down now: a crash must not leave it pointing at a
+    // folder that no longer exists.
+    {
+        const auto file = engine.dataFolder().getChildFile ("studio.xml");
+        auto settings = parseXML (file);
+
+        if (settings == nullptr)
+            settings = std::make_unique<XmlElement> ("Studio");
+
+        settings->setAttribute ("project", arrange.project.folder().getFileName());
+        settings->writeTo (file);
+    }
+
     changeListenerCallback (nullptr);
     return {};
 }

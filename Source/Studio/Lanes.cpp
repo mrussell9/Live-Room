@@ -1,5 +1,7 @@
 #include "Arrange.h"
 
+#include <unordered_set>
+
 namespace studio
 {
 namespace
@@ -523,6 +525,7 @@ void Lanes::drawNotes (Graphics& g, const ClipBox& clip, Rectangle<int> body, Co
     const auto origin = clip.start - clip.offset;   // where the clip's untrimmed start sits on the timeline
     const auto left = (float) jmax (body.getX(), clipBounds.getX() - 2), right = (float) jmin (body.getRight(), clipBounds.getRight() + 2);
     RectangleList<float> bars;
+    std::unordered_set<uint32> taken;
 
     for (const auto& note : clip.notes)
     {
@@ -534,6 +537,10 @@ void Lanes::drawNotes (Graphics& g, const ClipBox& clip, Rectangle<int> body, Co
         const auto x2 = jmax (x1 + 1.5f, (float) a.xOf (origin + note.t + note.length));
 
         if (x2 <= left)
+            continue;
+
+        // (zoomed far out, many notes land on the same pixel: one bar is drawn at each place, however many there are)
+        if (! taken.insert ((uint32) note.note << 24 | ((uint32) roundToInt (x1) & 0xffffff)).second)
             continue;
 
         const auto y = (float) body.getBottom() - ((float) (note.note - lowest) + 0.5f) * step - height * 0.5f;

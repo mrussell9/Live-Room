@@ -404,6 +404,7 @@ private:
     void showSettingsMenu();           // everything that is set up once and then left alone
     void updateTransportButton();
     void setStatus (const String&);
+    void studioChanged();              // the Studio's message or its recording state changed: both are shown on every tab
     static constexpr int topBarHeight = 54;
     void showPluginMenu (int memberId, Component* target, bool includeMemberActions);
 
@@ -417,7 +418,12 @@ private:
     Remote remote { engine };
     bool mixerShown = false, studioShown = false;
     TextButton stageTab { "Stage" }, mixerTab { "Mixer" }, studioTab { "Studio" };
-    std::unique_ptr<studio::StudioView> studioView;   // the Studio tab: the arrange view of what the band has recorded
+    std::unique_ptr<studio::StudioView> studioView;   // the Studio tab: made when the tab is first opened, so that a band that
+                                                      // never opens it pays nothing for it (it reads every recording's picture)
+    String studioMessage;              // what the Studio has to tell the user (a recording that stopped, a save that failed): shown on every tab
+    int studioState = 0;               // 0 idle, 1 recording, 2 counting in: marked in the top bar on every tab
+    Rectangle<int> noticeArea, recordingArea;
+    TextButton dismissNotice { "Dismiss" };
     TextButton addButton { "Add Member" }, settingsButton { "Settings" };
     String statusText;                 // the audio device's read-out in the top bar, or a passing notice
     Rectangle<int> statusArea;

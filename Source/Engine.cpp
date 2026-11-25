@@ -1817,6 +1817,22 @@ void Engine::rewireAll()
 
 void Engine::changeListenerCallback (ChangeBroadcaster*)
 {
+    // The device manager says something changed. It also says so when nothing of ours did (a device plugged in
+    // or unplugged somewhere else, the list of devices re-read): only a different device, sample rate, buffer
+    // size or set of channels is a change of device.
+    String now ("none");
+
+    if (auto* device = deviceManager.getCurrentAudioDevice())
+        now = device->getTypeName() + "|" + device->getName() + "|" + String (device->getCurrentSampleRate()) + "|"
+            + String (device->getCurrentBufferSizeSamples()) + "|" + device->getActiveInputChannels().toString (2) + "|"
+            + device->getActiveOutputChannels().toString (2) + "|" + String ((int) device->isOpen());
+
+    if (std::exchange (deviceInUse, now) == now)
+    {
+        sendChangeMessage();   // (the screens may still want to show a new list of devices)
+        return;
+    }
+
     // The audio device changed: channel counts may differ, so rebuild the routing.
     if (onBandChanging != nullptr)
         onBandChanging (0);   // the Studio finishes any recording, and stops

@@ -36,10 +36,19 @@ Source::Source (const File& f, AudioFormatManager& formats, double projectRate) 
     if (reader == nullptr || reader->lengthInSamples <= 0 || reader->sampleRate <= 0.0 || reader->numChannels == 0)
         return;
 
+    // A recording that was cut off can have a header claiming more than the file holds: play what is there.
+    sourceFrames = reader->lengthInSamples;
+
+    if (const auto present = wavFramesOnDisk (file, false); present >= 0 && present < sourceFrames)
+        sourceFrames = present;
+
+    if (sourceFrames <= 0)
+        return;
+
     channels = jmin (2, (int) reader->numChannels);
     ratio = reader->sampleRate / projectRate;
     resampled = std::abs (ratio - 1.0) > 1.0e-9;
-    length = resampled ? (int64) std::floor ((double) reader->lengthInSamples / ratio) : reader->lengthInSamples;
+    length = resampled ? (int64) std::floor ((double) sourceFrames / ratio) : sourceFrames;
 
     const auto pieces = (size_t) ((length + chunkFrames - 1) / chunkFrames);
     table = std::vector<std::atomic<Chunk*>> (pieces);
@@ -116,10 +125,13 @@ bool Source::load (int index)
     if (! resampled)
     {
         AudioBuffer<float> view (sides, channels, chunkFrames);
-        const auto count = (int) jmin ((int64) chunkFrames, reader->lengthInSamples - first);
+        const auto count = (int) jmin ((int64) chunkFrames, sourceFrames - first);
 
-        if (! reader->read (&view, 0, count, first, true, true))
-            return false;
+        if (count > 0 && ! reader->read (&view, 0, count, first, true, true))
+        {
+            view.clear();   // unreadable: it plays as silence, and is not asked for again and again
+            failures.fetch_add (1);
+        }
     }
     else
     {
@@ -131,10 +143,13 @@ bool Source::load (int index)
         scratch.clear();
 
         const auto readFrom = jmax ((int64) 0, sourceFirst);
-        const auto readCount = (int) jmin ((int64) sourceCount - (readFrom - sourceFirst), reader->lengthInSamples - readFrom);
+        const auto readCount = (int) jmin ((int64) sourceCount - (readFrom - sourceFirst), sourceFrames - readFrom);
 
         if (readCount > 0 && ! reader->read (&scratch, (int) (readFrom - sourceFirst), readCount, readFrom, true, true))
-            return false;
+        {
+            scratch.clear();
+            failures.fetch_add (1);
+        }
 
         for (int ch = 0; ch < channels; ++ch)
         {
@@ -165,9 +180,34 @@ Source::Chunk* Source::unload (int index)
 
 //==============================================================================
 CaptureSink::CaptureSink (int numChannels, int capacityFrames)
-    : channels (numChannels), fifo (capacityFrames), store (numChannels, capacityFrames)
+    : channels (numChannels), fifo (capacityFrames)
 {
-    store.clear();
+    store.assign ((size_t) numChannels, std::vector<float> ((size_t) capacityFrames, 0.0f));
+}
+
+void CaptureSink::write (const float* const* data, int numAvailable, int from, int n) noexcept
+{
+    int start1, size1, start2, size2;
+    fifo.prepareToWrite (n, start1, size1, start2, size2);
+
+    for (int ch = 0; ch < channels; ++ch)
+    {
+        auto* dest = store[(size_t) ch].data();
+
+        if (data == nullptr)   // silence
+        {
+            FloatVectorOperations::clear (dest + start1, size1);
+            FloatVectorOperations::clear (dest + start2, size2);
+        }
+        else
+        {
+            const auto* source = data[jmin (ch, numAvailable - 1)] + from;
+            FloatVectorOperations::copy (dest + start1, source, size1);
+            FloatVectorOperations::copy (dest + start2, source + size1, size2);
+        }
+    }
+
+    fifo.finishedWrite (size1 + size2);
 }
 
 void CaptureSink::push (const float* const* data, int numAvailable, int n) noexcept
@@ -192,27 +232,37 @@ void CaptureSink::push (const float* const* data, int numAvailable, int n) noexc
 
     remaining.store (left - n, std::memory_order_relaxed);
 
-    int start1, size1, start2, size2;
-    fifo.prepareToWrite (n, start1, size1, start2, size2);
-    auto loudest = 0.0f;
-
-    for (int ch = 0; ch < channels; ++ch)
+    // Silence owed for blocks that found the queue full goes in first, so the stream stays in order.
+    if (debt > 0)
     {
-        const auto* source = data[jmin (ch, numAvailable - 1)] + from;
-        FloatVectorOperations::copy (store.getWritePointer (ch, start1), source, size1);
+        const auto pay = (int) jmin (debt, (int64) fifo.getFreeSpace());
 
-        if (size2 > 0)
-            FloatVectorOperations::copy (store.getWritePointer (ch, start2), source + size1, size2);
-
-        const auto range = FloatVectorOperations::findMinAndMax (source, n);
-        loudest = jmax (loudest, -range.getStart(), range.getEnd());
+        if (pay > 0)
+        {
+            write (nullptr, 0, 0, pay);
+            debt -= pay;
+        }
     }
 
-    fifo.finishedWrite (size1 + size2);
-    taken.fetch_add (size1 + size2, std::memory_order_relaxed);
+    if (debt == 0 && fifo.getFreeSpace() >= n)
+    {
+        write (data, numAvailable, from, n);
+        taken.fetch_add (n, std::memory_order_relaxed);
+    }
+    else   // no room (whoever empties the queue has fallen behind): this block becomes silence, later
+    {
+        debt += n;
+        dropped.fetch_add (n, std::memory_order_relaxed);
+    }
 
-    if (size1 + size2 < n)
-        dropped.fetch_add (n - size1 - size2, std::memory_order_relaxed);
+    owed.store (debt, std::memory_order_relaxed);
+    auto loudest = 0.0f;
+
+    for (int ch = 0; ch < jmin (channels, numAvailable); ++ch)
+    {
+        const auto range = FloatVectorOperations::findMinAndMax (data[ch] + from, n);
+        loudest = jmax (loudest, -range.getStart(), range.getEnd());
+    }
 
     if (loudest > peak.load (std::memory_order_relaxed))
         peak.store (loudest, std::memory_order_relaxed);
@@ -228,14 +278,87 @@ int CaptureSink::pull (AudioBuffer<float>& dest)
 
     for (int ch = 0; ch < channels; ++ch)
     {
-        dest.copyFrom (ch, 0, store, ch, start1, size1);
-
-        if (size2 > 0)
-            dest.copyFrom (ch, size1, store, ch, start2, size2);
+        const auto* source = store[(size_t) ch].data();
+        FloatVectorOperations::copy (dest.getWritePointer (ch), source + start1, size1);
+        FloatVectorOperations::copy (dest.getWritePointer (ch) + size1, source + start2, size2);
     }
 
     fifo.finishedRead (size1 + size2);
     return size1 + size2;
+}
+
+int64 wavFramesOnDisk (const File& file, bool mend)
+{
+    int64 dataAt = -1, total = 0, frames = 0, claimedFrames = 0;
+    int frameBytes = 0;
+
+    {
+        FileInputStream in (file);
+        total = in.openedOk() ? in.getTotalLength() : 0;
+        char id[4] {};
+
+        if (total < 12 || in.read (id, 4) != 4 || std::memcmp (id, "RIFF", 4) != 0)   // (not ours to judge: an RF64 file, say)
+            return -1;
+
+        in.readInt();
+
+        if (in.read (id, 4) != 4 || std::memcmp (id, "WAVE", 4) != 0)
+            return -1;
+
+        while (in.getPosition() + 8 <= total)
+        {
+            if (in.read (id, 4) != 4)
+                break;
+
+            const auto size = (int64) (uint32) in.readInt();
+            const auto at = in.getPosition();
+
+            if (std::memcmp (id, "fmt ", 4) == 0)
+            {
+                in.readShort();
+                const auto numChannels = (int) in.readShort();
+                in.readInt();
+                in.readInt();
+                in.readShort();
+                frameBytes = numChannels * ((int) in.readShort() / 8);
+            }
+            else if (std::memcmp (id, "data", 4) == 0)
+            {
+                if (frameBytes <= 0)
+                    return -1;
+
+                dataAt = at;
+                const auto present = (total - at) / frameBytes;
+                claimedFrames = size / frameBytes;
+                frames = (claimedFrames == 0 || claimedFrames > present) ? present : claimedFrames;
+                break;
+            }
+
+            in.setPosition (at + size + (size & 1));
+        }
+    }
+
+    if (dataAt < 0)
+        return -1;
+
+    if (mend && frames != claimedFrames)
+    {
+        FileOutputStream out (file);   // (opens the file as it is, to write into it)
+
+        if (out.openedOk())
+        {
+            const auto end = dataAt + frames * frameBytes;
+            out.setPosition (end);
+            out.truncate();
+            out.setPosition (dataAt - 4);
+            out.writeInt ((int) (uint32) (frames * frameBytes));
+            out.setPosition (4);
+            out.writeInt ((int) (uint32) (end - 8));
+            out.flush();
+        }
+    }
+
+    return frames;
 }
 
 void MidiSink::push (int64 at, const MidiMessage& m) noexcept
@@ -352,7 +475,7 @@ void Timeline::attach (AudioProcessorPlayer& p, AudioProcessorGraph& g)
 
 double Timeline::beatsAt (int64 position) const
 {
-    return (double) position * (double) transport.bpm.load() / (60.0 * sampleRate);
+    return (double) position * (double) transport.bpm.load() / (60.0 * rate());
 }
 
 int64 Timeline::position() const
@@ -510,7 +633,7 @@ void Timeline::apply (const Start& s, uint32 serial)
         {
             state = 2;
             countInLeft = s.countIn;
-            transport.beats.store (beatsAt (pos) - (double) s.countIn * (double) transport.bpm.load() / (60.0 * sampleRate));
+            transport.beats.store (beatsAt (pos) - (double) s.countIn * (double) transport.bpm.load() / (60.0 * rate()));
         }
         else
         {
@@ -536,7 +659,7 @@ struct Timeline::Render
 void Timeline::makeBlocks (int numSamples, Render& render)
 {
     const auto* snapshot = liveSnapshot.load (std::memory_order_acquire);
-    const auto latency = graph != nullptr ? graph->getLatencySamples() : 0;
+    const auto latency = graphLatency.load (std::memory_order_relaxed);
     transport.clickDelay.store (latency);
 
     const auto loopShown = snapshot != nullptr && snapshot->loopOn && ! offline;
@@ -755,7 +878,7 @@ void Timeline::audioDeviceIOCallbackWithContext (const float* const* inputs, int
     if (micros > slowestBlockMicros.load (std::memory_order_relaxed))
         slowestBlockMicros.store (micros, std::memory_order_relaxed);
 
-    if ((double) micros > 1.0e6 * (double) numSamples / sampleRate)
+    if ((double) micros > 1.0e6 * (double) numSamples / rate())
         lateBlocks.fetch_add (1, std::memory_order_relaxed);
 
     const auto ours = (int) (Time::highResolutionTicksToSeconds (studioTicks) * 1.0e6);
@@ -770,8 +893,8 @@ void Timeline::audioDeviceIOCallbackWithContext (const float* const* inputs, int
 
 void Timeline::audioDeviceAboutToStart (AudioIODevice* device)
 {
-    sampleRate = device->getCurrentSampleRate() > 0.0 ? device->getCurrentSampleRate() : 48000.0;
-    fadeLength = jmax (16, roundToInt (sampleRate * jumpFadeSeconds));
+    sampleRate.store (device->getCurrentSampleRate() > 0.0 ? device->getCurrentSampleRate() : 48000.0);
+    fadeLength = jmax (16, roundToInt (rate() * jumpFadeSeconds));
 
     if (player != nullptr)
         player->audioDeviceAboutToStart (device);
@@ -790,11 +913,11 @@ void Timeline::audioDeviceError (const String& message)
 }
 
 //==============================================================================
-void Timeline::beginOffline (int64 from, double rate, int blockSize)
+void Timeline::beginOffline (int64 from, double newRate, int blockSize)
 {
     // The device is not calling while this is used, so the audio thread's state is ours to set.
-    sampleRate = rate;
-    fadeLength = jmax (16, roundToInt (sampleRate * jumpFadeSeconds));
+    sampleRate.store (newRate);
+    fadeLength = jmax (16, roundToInt (newRate * jumpFadeSeconds));
     offline = true;
     state = 1;
     pos = from;
@@ -957,7 +1080,7 @@ void Timeline::keepLoaded()
 
     const ScopedLock guard (loadingLock());
     const auto pass = ++loaderPass;
-    const auto ahead = (int64) (sampleRate * readAheadSeconds), behind = (int64) (sampleRate * 0.25);
+    const auto ahead = (int64) (rate() * readAheadSeconds), behind = (int64) (rate() * 0.25);
 
     // What must be in memory: around the playhead, and wherever playback may suddenly go next.
     std::array<int64, 4> anchors { shownPos.load(), locating.load(), snap->loopOn ? snap->loopStart : -1, home.load() };
@@ -997,7 +1120,7 @@ void Timeline::run()
         for (const auto& c : starts)
         {
             if (c.what.pos >= 0)
-                ensureLoaded (c.what.pos, c.what.pos + (int64) (sampleRate * 1.0));
+                ensureLoaded (c.what.pos, c.what.pos + (int64) (rate() * 1.0));
 
             send (c);
         }
@@ -1181,6 +1304,7 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     // Idle (the timeline stopped, nothing being recorded, no test aid in use): the input and the MIDI go
     // straight through, exactly as they did before there was a Studio.
     if (! b.rolling && ! b.capturing && drive == 0.0f && ! midiDriven
+        && auditionNote < 0 && auditionAsked.load (std::memory_order_relaxed) == 0
         && test.mode.load (std::memory_order_relaxed) == TestSignal::off
         && drySink.load (std::memory_order_relaxed) == nullptr && midiSink.load (std::memory_order_relaxed) == nullptr)
     {
@@ -1228,6 +1352,15 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     auto playDry = false;
     auto* tracks = scratch.getWritePointer (0);
 
+    // A track takes the member's place only while one of its clips is actually playing (and for the few
+    // milliseconds before, so the hand-over is a crossfade, not a cut). Anywhere else on the timeline the
+    // member is heard live, exactly as if there were no project.
+    const auto ramp = jmax (1.0, getSampleRate() * jumpFadeSeconds);
+    const auto from = b.pos, to = b.pos + n;
+    const auto near = to + (int64) ramp + n;
+
+    const auto within = [] (const auto& stretch, int64 start, int64 end) { return stretch.second > start && stretch.first < end; };
+
     if (b.snapshot != nullptr && b.rolling && n <= scratch.getNumSamples())
     {
         for (const auto& track : b.snapshot->tracks)
@@ -1237,10 +1370,12 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 
             if (track.kind == TrackPlan::Kind::midi)
             {
-                if (midiTrack == nullptr && ! track.events.empty())
+                if (midiTrack == nullptr
+                    && std::any_of (track.spans.begin(), track.spans.end(), [&] (const auto& span) { return within (span, from, to); }))
                     midiTrack = &track;
             }
-            else if (! track.clips.empty())
+            else if (std::any_of (track.clips.begin(), track.clips.end(),
+                                  [&] (const ClipPlan& clip) { return within (std::make_pair (clip.start, clip.end), from, near); }))
             {
                 auto* left = scratch.getWritePointer (1);
                 auto* right = scratch.getWritePointer (2);
@@ -1273,7 +1408,7 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 
     // Cross from the live input to the track (or back) over a few milliseconds.
     const auto driveStart = drive;
-    const auto driveEnd = towards (drive, playDry ? 1.0f : 0.0f, (float) n / (float) jmax (1.0, getSampleRate() * jumpFadeSeconds));
+    const auto driveEnd = towards (drive, playDry ? 1.0f : 0.0f, (float) n / (float) ramp);
     drive = driveEnd;
 
     if (driveStart > 0.0f || driveEnd > 0.0f)
@@ -1358,6 +1493,22 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         midi.clear();
         midi.addEvents (outgoing, 0, n, 0);
         midiDriven = false;
+    }
+
+    // One note tried from the piano roll: for this member's instrument only, and let go by itself.
+    if (const auto asked = auditionAsked.exchange (0, std::memory_order_relaxed); asked != 0)
+    {
+        if (auditionNote >= 0)
+            midi.addEvent (MidiMessage::noteOff (1, auditionNote), 0);
+
+        auditionNote = (int) ((asked >> 8) & 0x7f);
+        auditionLeft = (int64) (getSampleRate() * 0.4);
+        midi.addEvent (MidiMessage::noteOn (1, auditionNote, (uint8) jmax (1u, asked & 0x7f)), 0);
+    }
+    else if (auditionNote >= 0 && (auditionLeft -= n) <= 0)
+    {
+        midi.addEvent (MidiMessage::noteOff (1, auditionNote), n - 1);
+        auditionNote = -1;
     }
 
     if (b.rolling || wasDriven)

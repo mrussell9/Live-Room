@@ -26,8 +26,10 @@
               lost; un-trimming brings the notes back). Dragging the start to before the untrimmed start
               moves every note later by the difference instead, so offset never goes below zero.
               Splitting is different: it really cuts. The left half keeps the notes that start before the
-              cut (one that is still sounding is shortened to end there); the right half keeps the rest,
-              re-timed so its own offset is 0, and the sounding part of a cut note starts it off.
+              cut, whole: one still sounding at the cut keeps its length and is played to its end (the engine
+              lets a note that begins inside a clip ring past the clip's end). The right half keeps the rest,
+              re-timed so its own offset is 0. A cut note is NOT started again in the right half: that would
+              strike it twice.
               Controllers and other events go to the half their time falls in. What was in force at the cut
               is repeated at the start of the right half, so that half sounds right played alone: the last
               value of each controller, the pitch bend, the channel pressure and the program of each channel,
@@ -1329,6 +1331,7 @@ void Project::trimClip (const ValueTree& clipToTrim, int64 newStart, int64 newEn
     }
 
     const bool startMoves = newStart != start;
+    latest = jmax (latest, earliest + 1);   // (a clip somehow outside its own recording: still an order to keep to)
     newStart = jlimit (earliest, latest - 1, newStart);
     newEnd = jlimit (earliest + 1, latest, newEnd);
 
@@ -1432,13 +1435,10 @@ ValueTree Project::splitClip (const ValueTree& clipToSplit, int64 at)
             {
                 child.setProperty (ids::t, t - cut, nullptr);
             }
-            else if (child.hasType (ids::NOTE) && childEnd > cut)
-            {
-                child.setProperty (ids::t, 0, nullptr);
-                child.setProperty (ids::length, childEnd - cut, nullptr);
-            }
             else
             {
+                // (a note still sounding at the cut included: it stays whole in the left half and sounds to its
+                //  end from there. Starting its tail afresh here would strike it a second time.)
                 right.removeChild (i, nullptr);
             }
         }
@@ -1472,8 +1472,6 @@ ValueTree Project::splitClip (const ValueTree& clipToSplit, int64 at)
 
             if (t >= cut)
                 left.removeChild (i, &undo);
-            else if (child.hasType (ids::NOTE) && t + intOf (child, ids::length) > cut)
-                child.setProperty (ids::length, cut - t, &undo);
         }
     }
 

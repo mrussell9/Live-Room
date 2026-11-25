@@ -664,6 +664,12 @@
   .sd-sub { margin:18px 2px 6px; font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; font-weight:600; color:var(--dim); }
   .sd3 button.sd-reset { display:block; width:100%; min-height:46px; margin:0 0 12px; border-radius:10px; background:transparent; box-shadow:inset 0 0 0 1px rgba(255,255,255,.12); color:#c9ced6; font-size:14px; font-weight:600; }
   .sd3 button.sd-reset.sure { box-shadow:inset 0 0 0 1.5px var(--red); color:#f0a59f; }
+  .sd3 button.sd-reset[disabled] { opacity:.4; }
+  .sd-ask { display:grid; grid-template-columns:1fr 1.4fr; gap:8px; margin-top:12px; padding:12px; border-radius:12px; background:var(--well); box-shadow:inset 0 0 0 1.5px var(--accent); }
+  .sd-ask p { grid-column:1 / -1; margin:0 2px 2px; font-size:14px; line-height:1.35; }
+  .sd-ask button { min-height:46px; padding:0 8px; font-size:14px; font-weight:600; background:#2a313c; }
+  .sd-ask button.on { background:var(--accent); color:var(--ink); }
+  .sd3 .sd-ask + p.hint { margin:12px 2px 0; }
   .sd-msg { margin:10px 0 0; padding:10px 12px; border-radius:10px; background:rgba(217,83,74,.14); color:#f3b1ab; font-size:13.5px; line-height:1.35; }
 
   /* the sheet for one pad: its notes, each to nudge or take away; learn one from the kit; add one by number */
@@ -3046,8 +3052,8 @@ const SD_MIN = -24, SD_MAX = 12, SD_W = 340;
 const sdKit = () => (vals && vals.kit) || (desc && desc.kit) || [];
 const sdValid = () => { const ok = vals && vals.kitValid !== undefined ? vals.kitValid : desc && desc.kitValid; return ok !== false && sdKit().length > 0; };
 const sdShape = () => sdValid() + ':' + sdKit().map(k => [k.box, k.kind, k.label, k.position].join(',')).join(';') + sdMapShape();
-const sdState = () => view.sd || (view.sd = { sel: null, page: 0, want: {}, swap: {}, defer: {}, queue: [], busy: null, note: null,
-                                              map: null, mapAt: 0, mapBusy: 0, cv: { all: true, box: null, note: null }, hits: [] });
+const sdState = () => view.sd || (view.sd = { id: view.id, sel: null, page: 0, want: {}, swap: {}, defer: {}, queue: [], busy: null, note: null,
+                                              map: null, mapAt: 0, mapBusy: 0, cv: { all: false, box: null, note: null }, hits: [] });
 const sdName = t => String(t || '').replace(/(\d)\s*x\s*(\d)/g, '$1×$2');
 const sdWaiting = (st, box) => !!(st.busy && st.busy.box === box) || st.queue.some(q => q.box === box) || st.defer[box] !== undefined;
 const sdNumber = v => (v > 0.04 ? '+' : v < -0.04 ? '−' : '') + Math.abs(v).toFixed(1);
@@ -3306,8 +3312,8 @@ const sdSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function sdMapShape() {
   const st = view && view.sd, map = st && st.map;
   if (!st) return '';
-  if (section === 'Notes') return '|n' + st.sel + ':' + (map ? JSON.stringify(map.pieces.map(p => [p.box, p.empty, p.pads.map(a => [a.pad, a.notes, a.cc])])) : '');
-  if (section === 'Velocity') return '|v' + st.cv.all + ':' + st.cv.box + ':' + (map ? map.pieces.map(p => [p.box, p.label, p.empty]).join(';') : '');
+  if (section === 'Notes') return '|n' + st.sel + ':' + (map ? map.presetKnown + JSON.stringify(map.pieces.map(p => [p.box, p.empty, p.pads.map(a => [a.pad, a.notes, a.cc])])) : '');
+  if (section === 'Velocity') return '|v' + st.cv.all + ':' + st.cv.box + ':' + (map ? map.presetKnown + ':' + map.pieces.map(p => [p.box, p.label, p.empty]).join(';') : '');
   return '';
 }
 
@@ -3319,8 +3325,7 @@ function sdNoteChip(n) {
 
 // Reads the notes and curves. Given a tag, it waits for Live Room to say how the change carrying that tag went.
 function sdFetchMap(st, tag, tries) {
-  const id = view.id;
-  return api('/drummap?id=' + id, { cache: 'no-store' }).then(r => r.json()).then(d => {
+  return api('/drummap?id=' + st.id, { cache: 'no-store' }).then(r => r.json()).then(d => {
     if (!view || view.sd !== st || !d.pieces) throw new Error('gone');
     if (tag && (!d.result || d.result.tag !== tag)) {
       if (tries >= 8) throw new Error('late');
@@ -3339,10 +3344,12 @@ function sdLoadMap(st) {
 }
 
 // Sends one change and hands back how it went: { ok, message }. A change the plugin refuses leaves everything as it was.
+// It goes to the member this screen was opened on; one still waiting when the screen has moved on is dropped.
 function sdChange(st, cmd) {
+  if (!view || view.sd !== st || view.id !== st.id) return Promise.resolve({ ok: false, dropped: true });
   const tag = 1 + Math.floor(Math.random() * 1e9);
   st.mapBusy++;
-  return api('/cmd', { method: 'POST', body: JSON.stringify(Object.assign({ id: view.id, tag }, cmd)) })
+  return api('/cmd', { method: 'POST', body: JSON.stringify(Object.assign({ id: st.id, tag }, cmd)) })
     .then(r => { if (!r.ok) throw new Error('refused'); return sdFetchMap(st, tag, 0); })
     .catch(() => ({ ok: false, message: 'Live Room did not answer, so nothing may have changed.' }))
     .then(result => { st.mapBusy--; if (view && view.sd === st) render(); return result; });
@@ -3358,7 +3365,7 @@ function sdListen(st) {
       if (!view || view.sd !== st) return;
       if (st.hitSeq !== undefined && d.seq >= st.hitSeq)
         for (const h of d.hits || []) {
-          const hit = { note: h[1], vel: h[2], at: Date.now() };
+          const hit = { seq: h[0], note: h[1], vel: h[2], at: Date.now() };
           st.hits.push(hit);
           if (st.onHit) st.onHit(hit);
         }
@@ -3408,8 +3415,11 @@ function openPadNotes(st, box, padName) {
   for (pick = from; pick < 127 && !spare(pick); pick++);
   if (!spare(pick)) for (pick = from; pick > 0 && !spare(pick); pick--);
 
+  // Only a hit that arrives after Learn was pressed counts: learnAfter is how many Live Room had heard at that moment.
+  let learnAfter = null, learnTurn = 0;
   function hear(hit) {
     if (!open()) { stop(); return; }
+    if (learnAfter === null || hit.seq <= learnAfter) return;
     heard = 'Heard ' + text(hit.note) + ' at velocity ' + hit.vel + (notes.includes(hit.note) ? ': already here' : '');
     if (!notes.includes(hit.note)) notes.push(hit.note);
     stop();
@@ -3458,7 +3468,13 @@ function openPadNotes(st, box, padName) {
     list.append(el('h2', '', 'Add a note'));
     const learn = el('button', 'sdn-learn' + (learning ? ' on' : ''), learning ? 'Hit the pad now…' : 'Learn from the kit');
     learn.addEventListener('click', () => {
-      if (st.onHit === hear) stop(); else { heard = ''; st.onHit = hear; sdListen(st); }
+      if (st.onHit === hear) stop();
+      else {
+        const turn = ++learnTurn;
+        heard = ''; learnAfter = null; st.onHit = hear;
+        api('/drumhits?after=1000000000', { cache: 'no-store' }).then(r => r.json()).then(d => { if (turn === learnTurn && st.onHit === hear) learnAfter = d.seq; }, () => { if (turn === learnTurn) { stop(); if (open()) draw(); } });
+        sdListen(st);
+      }
       draw();
     });
     list.append(learn, el('div', 'sdn-heard', learning ? 'Listening for the next note from any MIDI device. Tap again to stop.' : heard));
@@ -3506,7 +3522,7 @@ const sdCurveAt = (pts, x) => {
   return pts[pts.length - 1][1];
 };
 
-function sdCurvePad(st, read, send, notesOf) {
+function sdCurvePad(st, read, send, notesOf, askFirst) {
   const C = SD_CV, px = x => C.x0 + (C.x1 - C.x0) * x, py = y => C.y1 - (C.y1 - C.y0) * y, f = v => (+v).toFixed(1);
   const box = el('div', 'sd-cv'), readout = el('div', 'sd-read'), value = el('b');
   let grid = '';
@@ -3519,8 +3535,8 @@ function sdCurvePad(st, read, send, notesOf) {
   const svg = box.firstChild, area = svg.querySelector('.area'), line = svg.querySelector('.line'), dots = svg.querySelector('.dots'), cross = svg.querySelector('.cross'), last = svg.querySelector('.last');
   readout.append(el('span', '', 'Last hit'), value);
 
-  let pts = null, handles = [], held = 0, sending = false, queued = false;
-  const settled = () => !held && !sending && !queued;
+  let pts = null, handles = [], held = 0, sending = false, queued = false, waiting = false;
+  const settled = () => !held && !sending && !queued && !waiting;
 
   const place = () => {
     let d = '';
@@ -3535,14 +3551,17 @@ function sdCurvePad(st, read, send, notesOf) {
     drawHits();
   };
 
-  const commit = () => {
+  // askFirst (the whole kit): what is drawn waits on the page until it is confirmed, and only then is sent.
+  const commit = sure => {
+    if (askFirst && !sure) { waiting = true; st.cv.note = null; render(); return; }
     if (sending) { queued = true; return; }
     sending = true;
     st.cv.note = null;
     send(pts.map(p => [+p[0].toFixed(4), +p[1].toFixed(4)])).then(result => {
       sending = false;
+      if (result.dropped) { queued = false; return; }   // the screen has moved to something else: nothing was sent
       if (!result.ok) { st.cv.note = result.message || 'That could not be applied.'; queued = false; pts = null; }
-      if (queued) { queued = false; commit(); }
+      if (queued) { queued = false; commit(true); }
       render();
     });
   };
@@ -3584,7 +3603,7 @@ function sdCurvePad(st, read, send, notesOf) {
 
   // a tap on the plot puts a new handle on the line there, to drag
   svg.addEventListener('click', e => {
-    if (!pts || pts.length >= 8) return;
+    if (!pts || pts.length >= 8 || held) return;   // (not while a handle is held: a new set of handles would orphan the one under the finger)
     const r = svg.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width * C.w - C.x0) / (C.x1 - C.x0);
     if (x < 0.05 || x > 0.95 || pts.some(p => Math.abs(p[0] - x) < 0.07)) return;
     const at = pts.findIndex(p => p[0] > x), nx = Math.round(x * 200) / 200;
@@ -3629,7 +3648,10 @@ function sdCurvePad(st, read, send, notesOf) {
     if (settled() && server && !sdSame(server, pts)) { const fresh = !pts || server.length !== pts.length; pts = server.map(p => p.slice()); if (fresh) build(); else place(); }
     else drawHits();
   });
-  return { box, readout, points: () => pts, set: next => { pts = next.map(p => p.slice()); build(); commit(); } };
+  return { box, readout, points: () => pts, waiting: () => waiting,
+           set: next => { if (held) return; pts = next.map(p => p.slice()); build(); commit(); },
+           apply: () => { if (waiting) { waiting = false; commit(true); } },
+           discard: () => { waiting = false; pts = null; render(); } };
 }
 
 function drawSuperior(tab) {
@@ -3777,7 +3799,10 @@ function drawSuperior(tab) {
       st.mapNote = '';
       sdChange(st, { a: 'padDefaults', what: 'notes' }).then(result => { st.mapNote = result.ok ? '' : result.message; shape = ''; render(); });
     });
-    add(card, el('p', 'hint', 'Tap a piece of the kit, then the way of hitting it you want to change. Each shows the notes that play it: the number your kit sends, and its name.'), reset);
+    const lost = st.map && st.map.presetKnown === false;
+    reset.disabled = !!lost;
+    add(card, el('p', 'hint', 'Tap a piece of the kit, then the way of hitting it you want to change. Each shows the notes that play it: the number your kit sends, and its name.'), reset,
+        lost ? el('p', 'hint', 'Live Room can’t tell which kit preset this is, so there is nothing to reset to. Load a kit preset to get its own notes back.') : null);
   }
 
   if (tab === 'Velocity') {
@@ -3792,9 +3817,9 @@ function drawSuperior(tab) {
     if (!pieces.some(p => p.box === cv.box)) cv.box = (pieces.find(p => p.box === st.sel) || pieces[0]).box;
 
     const scope = el('div', 'two'), lever = el('i');
-    lever.style.transform = 'translateX(' + (cv.all ? 0 : 100) + '%)';
+    lever.style.transform = 'translateX(' + (cv.all ? 100 : 0) + '%)';
     scope.append(lever);
-    [['Whole kit', true], ['One drum', false]].forEach(([name, all]) => {
+    [['One drum', false], ['Whole kit', true]].forEach(([name, all]) => {
       const b = el('button', all === cv.all ? 'on' : '', name);
       b.addEventListener('click', () => { cv.all = all; cv.note = null; render(); });
       scope.append(b);
@@ -3816,9 +3841,18 @@ function drawSuperior(tab) {
     const live = () => (st.map ? st.map.pieces.filter(p => !p.empty && p.curve) : []);
     const mine = () => live().find(p => p.box === cv.box);
     const read = () => { const p = cv.all ? live()[0] : mine(); return p ? p.curve : null; };
+    // what this drawing of the page changes is fixed now: a curve still on its way when another drum is picked goes nowhere
+    const target = cv.all ? -1 : cv.box, onTarget = () => (cv.all ? -1 : cv.box) === target;
     const pad = sdCurvePad(st, read,
-      points => sdChange(st, { a: 'padCurve', box: cv.all ? -1 : cv.box, points }),
-      () => { const p = !cv.all && mine(); return p ? [].concat(...p.pads.map(a => a.notes)) : null; });
+      points => onTarget() ? sdChange(st, { a: 'padCurve', box: target, points }) : Promise.resolve({ ok: false, dropped: true }),
+      () => { const p = !cv.all && mine(); return p ? [].concat(...p.pads.map(a => a.notes)) : null; },
+      cv.all);
+
+    // the whole kit is only ever changed on a second, deliberate press
+    const ask = el('div', 'sd-ask'), askGo = el('button', 'on', 'Apply to every drum'), askNo = el('button', '', 'Discard');
+    ask.append(el('p', '', 'This replaces the curve of every drum in the kit with the one drawn here.'), askNo, askGo);
+    askGo.addEventListener('click', () => pad.apply());
+    askNo.addEventListener('click', () => pad.discard());
 
     const presets = tiles(SD_CURVES.map(c => c[0]), (name, n) => {
       const d = SD_CURVES[n][1].map((p, k) => (k ? 'L ' : 'M ') + (6 + 32 * p[0]).toFixed(1) + ' ' + (24 - 20 * p[1]).toFixed(1)).join(' ');
@@ -3826,10 +3860,20 @@ function drawSuperior(tab) {
     }, 'Curve', n => { cv.note = null; pad.set(SD_CURVES[n][1]); });
 
     const differs = el('p', 'hint'), problem = el('div', 'sd-msg');
-    const reset = el('button', 'sd-reset', cv.all ? 'Reset to the kit’s own curves' : 'Reset this drum to the kit’s own curve');
+    const resetText = cv.all ? 'Reset every drum to the kit’s own curves' : 'Reset this drum to the kit’s own curve';
+    const reset = el('button', 'sd-reset', resetText), lost = st.map.presetKnown === false;
+    let sure = 0;
+    reset.disabled = lost;
     reset.addEventListener('click', () => {
+      if (cv.all && Date.now() - sure > 4000) {
+        sure = Date.now(); reset.classList.add('sure'); reset.textContent = 'Tap again to reset the curve of every drum';
+        setTimeout(() => { if (reset.classList.contains('sure')) { reset.classList.remove('sure'); reset.textContent = resetText; } }, 4000);
+        return;
+      }
+      sure = 0; reset.classList.remove('sure'); reset.textContent = resetText;
       cv.note = null;
-      sdChange(st, { a: 'padDefaults', what: 'curve', box: cv.all ? -1 : cv.box }).then(result => { if (!result.ok) cv.note = result.message; render(); });
+      (onTarget() ? sdChange(st, { a: 'padDefaults', what: 'curve', box: target }) : Promise.resolve({ ok: false, dropped: true }))
+        .then(result => { if (!result.ok && !result.dropped) cv.note = result.message; render(); });
     });
     updaters.push(() => {
       const t = st.mapBusy ? 'Applying' : '';
@@ -3837,15 +3881,20 @@ function drawSuperior(tab) {
       const pts = pad.points();
       presets.show(pts ? SD_CURVES.findIndex(c => sdSame(c[1], pts)) : -1);
       const all = live(), one = mine();
-      const why = cv.all ? (all.some(p => p.mixed || !sdSame(p.curve, all[0].curve)) ? 'The drums of this kit don’t all share one curve at the moment. This shows the ' + String(all[0].label).toLowerCase() + '’s; changing it here gives every drum the same one.' : '')
-                         : (one && one.mixed ? 'The ways of hitting this drum have curves of their own at the moment. Changing it here gives them all this one.' : '');
+      const round = (cv.all ? all[0] : one) || {};
+      const why = (cv.all ? (all.some(p => p.mixed || !sdSame(p.curve, all[0].curve)) ? 'The drums of this kit don’t all share one curve at the moment. This shows the ' + String(all[0].label).toLowerCase() + '’s; changing it here gives every drum the same one.' : '')
+                          : (one && one.mixed ? 'The ways of hitting this drum have curves of their own at the moment. Changing it here gives them all this one.' : ''))
+                  + (round.smooth ? (cv.all || (one && one.mixed) ? ' ' : '') + 'Superior Drummer rounds this curve between its points (it stays that way when you change it), so it plays a little differently from the straight lines drawn here.' : '');
+      ask.style.display = pad.waiting() ? '' : 'none';
       if (differs.textContent !== why) differs.textContent = why;
       differs.style.display = why ? '' : 'none';
       if (problem.textContent !== (cv.note || '')) problem.textContent = cv.note || '';
       problem.style.display = cv.note ? '' : 'none';
     });
-    card.append(pad.box, pad.readout, presets.box, differs, problem);
-    add(card, el('p', 'hint', 'Drag a handle to bend the curve. Tap the line for another handle; double-tap one to remove it. It is sent to Superior Drummer when you let go, which can interrupt the drums for a moment, so set it between songs.'), reset);
+    card.append(pad.box, pad.readout, presets.box, ask, differs, problem);
+    add(card, el('p', 'hint', 'Drag a handle to bend the curve. Tap the line for another handle; double-tap one to remove it. ' +
+                 (cv.all ? 'Nothing is sent until you confirm it for every drum.' : 'It is sent to Superior Drummer when you let go.') + ' That can interrupt the drums for a moment, so set it between songs.'), reset,
+        lost ? el('p', 'hint', 'Live Room can’t tell which kit preset this is, so there is nothing to reset to. Load a kit preset to get its own curves back.') : null);
   }
 }
 
