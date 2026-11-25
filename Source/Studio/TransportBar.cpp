@@ -197,17 +197,11 @@ void PositionDisplay::typeTempo()
 //==============================================================================
 TransportBar::TransportBar (Arrange& arrange)  : a (arrange), display (arrange)
 {
-    for (auto* b : { &projectButton, &startButton, &playButton, &recordButton, &loopButton, &punchButton, &clickButton, &countInButton,
+    for (auto* b : { &startButton, &playButton, &recordButton, &loopButton, &punchButton, &clickButton, &countInButton,
                      &snapButton, &gridButton, &splitButton, &followButton, &exportButton })
         addAndMakeVisible (b);
 
     addAndMakeVisible (display);
-
-    projectButton.outlined = true;
-    projectButton.heading = true;
-    projectButton.chevron = true;
-    projectButton.setTooltip ("This project: new, open, rename, show its files");
-    projectButton.onClick = [this] { if (onProjectMenu != nullptr) onProjectMenu(); };
 
     playButton.lit = ui::green;
     playButton.litText = Colour (0xff0d1a11);
@@ -393,14 +387,7 @@ void TransportBar::refresh()
     countInButton.label = bars == 0 ? String ("Count-in off") : "Count-in " + String (bars);
     gridButton.label = Arrange::gridName (a.grid);
 
-    // the project's name, with a light: amber while there are changes not yet saved (it saves itself)
-    const auto hasFolder = a.project.folder() != File();
-    const auto name = a.project.name();
-    projectButton.label = name.isNotEmpty() ? name : String ("Untitled project");
-    dirtyShown = a.project.isDirty();
-    projectButton.dot = ! hasFolder ? ui::dimText.withAlpha (0.6f) : dirtyShown ? ui::accent : ui::green.withAlpha (0.85f);
-
-    for (auto* b : { &projectButton, &playButton, &recordButton, &loopButton, &punchButton, &clickButton, &countInButton,
+    for (auto* b : { &playButton, &recordButton, &loopButton, &punchButton, &clickButton, &countInButton,
                      &snapButton, &gridButton, &splitButton, &followButton })
         b->repaint();
 }
@@ -409,8 +396,6 @@ void TransportBar::tick (int64 position)
 {
     display.tick (position);
 
-    if (a.project.isDirty() != dirtyShown)
-        refresh();
 }
 
 void TransportBar::resized()
@@ -426,8 +411,6 @@ void TransportBar::resized()
         else          { area.removeFromRight (7); dividers.add (area.getRight()); area.removeFromRight (8); }
     };
 
-    projectButton.setBounds (row (jlimit (150, 220, getWidth() - 1070)));
-    divide (true);
     startButton.setBounds (row (34));
     area.removeFromLeft (2);
     playButton.setBounds (row (40, 34));

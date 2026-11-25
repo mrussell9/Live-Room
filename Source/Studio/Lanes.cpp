@@ -170,6 +170,9 @@ void Lanes::paint (Graphics& g)
         if (y > clip.getBottom() || y + row.height < clip.getY())
             continue;
 
+        if (row.folder)
+            drawFolder (g, row, clip);
+
         for (const auto& box : row.clips)
         {
             const auto isSelected = a.selected.count (box.id) != 0;
@@ -616,6 +619,88 @@ void Lanes::drawLiveTake (Graphics& g, const TrackRow& row, Rectangle<int> clipB
 
     g.setColour (ui::red.interpolatedWith (Colours::white, 0.6f));
     g.fillRectList (columns);
+}
+
+//==============================================================================
+// A FOLDER'S ROW
+void Lanes::drawFolder (Graphics& g, const TrackRow& row, Rectangle<int> clipBounds)
+{
+    const Rectangle<int> lane (clipBounds.getX(), row.y - a.scrollY, clipBounds.getWidth(), row.height - 1);
+    g.setColour (Colours::white.withAlpha (0.025f));
+    g.fillRect (lane);
+
+    const auto inner = Rectangle<int> (0, row.y - a.scrollY + padTop, getWidth(), row.height - padTop - padBottom);
+    const auto chosen = row.band && ! row.open ? a.project.chosenBandTake() : ValueTree();
+
+    if (chosen.isValid())
+    {
+        // The band's folder, closed: the take that is heard as one block, every instrument's sound laid over the others.
+        const auto start = numberIn (chosen, ids::start), length = jmax ((int64) 1, numberIn (chosen, ids::length));
+        const auto x1 = (int) std::floor (jlimit (-1.0e7, 1.0e7, a.xOf (start))), x2 = (int) std::floor (jlimit (-1.0e7, 1.0e7, a.xOf (start + length)));
+        const Rectangle<int> r (x1, inner.getY(), jmax (2, x2 - x1 - 1), inner.getHeight());
+
+        if (! r.intersects (clipBounds))
+            return;
+
+        const auto titleH = titleOf (r);
+        g.setColour (look::lanes.interpolatedWith (ui::accent, 0.2f));
+        g.fillRoundedRectangle (r.toFloat(), 3.0f);
+
+        if (titleH > 0)
+        {
+            Path top;
+            top.addRoundedRectangle ((float) r.getX(), (float) r.getY(), (float) r.getWidth(), (float) titleH, 3.0f, 3.0f, true, true, false, false);
+            g.setColour (ui::accent.withMultipliedBrightness (0.9f));
+            g.fillPath (top);
+        }
+
+        const auto body = r.withTrimmedTop (titleH).reduced (0, 2);
+
+        for (const auto& track : row.inside)
+            if (track.wetAudio)
+                for (const auto& clip : track.clips)
+                    if (! clip.mute && clip.end() > start && clip.start < start + length)
+                    {
+                        const auto cx1 = (int) std::floor (jlimit (-1.0e7, 1.0e7, a.xOf (clip.start))), cx2 = (int) std::floor (jlimit (-1.0e7, 1.0e7, a.xOf (clip.end())));
+                        drawWave (g, clip, body.withX (jmax (r.getX(), cx1)).withRight (jmin (r.getRight(), cx2)), track.colour.interpolatedWith (Colours::white, 0.2f).withAlpha (0.5f), clipBounds);
+                    }
+
+        if (r.getWidth() >= 60)
+        {
+            const auto seconds = (int64) ((double) length / a.rate());
+            g.setColour (Colour (0xff0d0f13));
+            g.setFont (ui::font (10.5f, ui::Weight::bold));
+            g.drawText ("Full band" + String::fromUTF8 ("  \xc2\xb7  ") + textIn (chosen, ids::name) + String::fromUTF8 ("  \xc2\xb7  ")
+                            + String (seconds / 60) + ":" + String (seconds % 60).paddedLeft ('0', 2),
+                        r.withHeight (jmax (titleH, 15)).withTrimmedLeft (6).withTrimmedRight (4), Justification::centredLeft, true);
+        }
+
+        return;
+    }
+
+    // Any other folder (and the band's while it is open): a thin stripe for each track inside, showing where its clips are.
+    if (row.inside.empty())
+        return;
+
+    const auto each = jlimit (2.0f, 9.0f, (float) inner.getHeight() / (float) row.inside.size());
+    auto y = (float) inner.getCentreY() - each * (float) row.inside.size() * 0.5f;
+
+    for (const auto& track : row.inside)
+    {
+        RectangleList<float> bars;
+
+        for (const auto& clip : track.clips)
+        {
+            const auto x1 = (float) jlimit (-1.0e6, 1.0e6, a.xOf (clip.start)), x2 = (float) jlimit (-1.0e6, 1.0e6, a.xOf (clip.end()));
+
+            if (x2 >= (float) clipBounds.getX() && x1 <= (float) clipBounds.getRight() && ! clip.mute)
+                bars.addWithoutMerging ({ x1, y, jmax (2.0f, x2 - x1 - 1.0f), jmax (1.0f, each - 1.0f) });
+        }
+
+        g.setColour (track.colour.withAlpha (0.75f));
+        g.fillRectList (bars);
+        y += each;
+    }
 }
 
 //==============================================================================
@@ -1277,8 +1362,14 @@ void Lanes::mouseDoubleClick (const MouseEvent& e)
 
     if (const auto rowIndex = a.rowAt (e.y); rowIndex >= 0)
     {
-        // double-click an automation point: it is taken away
+        // double-click a folder's row: it opens or closes. An automation point: it is taken away
         const auto& row = a.rows()[(size_t) rowIndex];
+
+        if (row.folder)
+        {
+            a.setFolderOpen (row.id, ! row.open);
+            return;
+        }
 
         if (const auto* lane = row.subAt (e.y - (row.y - a.scrollY)))
         {

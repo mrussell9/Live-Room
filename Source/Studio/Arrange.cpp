@@ -250,6 +250,18 @@ void Arrange::layOut()
     std::set<int> stillThere;
     auto y = 0;
 
+    // folders: which are open, muted or soloed, and where each one's row is, for the tracks inside to add to
+    struct FolderState { bool open = true, mute = false, solo = false; int row = -1; };
+    std::map<int, FolderState> folders;
+    const auto bandFolder = daw.bandFolder (false);
+
+    for (const auto& track : project.tree)
+        if (track.hasType (ids::TRACK) && textIn (track, ids::kind) == "folder")
+        {
+            folders[(int) numberIn (track, ids::id)] = { ! track.hasProperty (ids::open) || flagIn (track, ids::open), flagIn (track, ids::mute), flagIn (track, ids::solo), -1 };
+            anySolo = anySolo || flagIn (track, ids::solo);
+        }
+
     for (const auto& track : project.tree)
     {
         if (! track.hasType (ids::TRACK))
@@ -259,12 +271,35 @@ void Arrange::layOut()
         row.node = track;
         row.id = (int) numberIn (track, ids::id);
         row.midi = textIn (track, ids::kind) == "midi";
-        row.dry = ! row.midi && textIn (track, ids::source) == "dry";
+        row.folder = textIn (track, ids::kind) == "folder";
+        row.dry = ! row.midi && ! row.folder && textIn (track, ids::source) == "dry";
         row.armed = flagIn (track, ids::armed);
         row.audible = ! flagIn (track, ids::mute) && (! anySolo || flagIn (track, ids::solo));
         row.colour = look::colourOf (track);
         row.y = y;
         row.height = jmax (smallestRow, roundToInt ((double) jmax ((int64) 8, numberIn (track, ids::height)) * heightScale));
+
+        if (row.folder)
+        {
+            // a folder's own row: a line of its own, with a picture of what is inside. It is slim while it is open.
+            row.band = track == bandFolder;
+            row.open = folders[row.id].open;
+            row.colour = row.band ? ui::accent : Colour (0xff8d919c);
+            row.height = row.open ? (row.band ? 64 : 34) : jmax (row.band ? 64 : 48, row.height);   // (the band's has a second line: which take is heard)
+            row.laneHeight = row.height;
+            folders[row.id].row = (int) laidOut.size();
+            y += row.height;
+            laidOut.push_back (std::move (row));
+            continue;
+        }
+
+        if (const auto found = folders.find ((int) numberIn (track, ids::parent)); found != folders.end() && numberIn (track, ids::parent) != 0)
+        {
+            row.depth = 1;
+            row.folderId = found->first;
+            row.audible = ! flagIn (track, ids::mute) && ! found->second.mute && (! anySolo || flagIn (track, ids::solo) || found->second.solo);
+        }
+
         row.laneHeight = row.height;
 
         std::vector<ClipBox> all;
@@ -463,6 +498,34 @@ void Arrange::layOut()
                 }
 
         std::sort (row.clips.begin(), row.clips.end(), [] (const ClipBox& l, const ClipBox& r) { return l.start < r.start; });
+
+        if (row.folderId != 0)
+        {
+            // what its folder shows of it; and while the folder is closed, that is all that is shown of it
+            const auto& state = folders[row.folderId];
+
+            if (isPositiveAndBelow (state.row, (int) laidOut.size()))
+            {
+                TrackRow::Inside mini;
+                mini.colour = row.colour;
+                mini.wetAudio = ! row.midi && ! row.dry;
+                mini.clips = row.clips;
+
+                for (auto& clip : mini.clips)
+                    clip.notes.clear();
+
+                laidOut[(size_t) state.row].inside.push_back (std::move (mini));
+            }
+
+            if (! state.open)
+            {
+                for (const auto& clip : row.clips)
+                    stillThere.erase (clip.id);   // (out of sight: it can't stay selected)
+
+                continue;
+            }
+        }
+
         y += row.height;
         laidOut.push_back (std::move (row));
     }
@@ -1028,6 +1091,119 @@ void Arrange::flattenTakes (int trackId)
             changed (tracks | view);
             return;
         }
+}
+
+//==============================================================================
+// FOLDERS, AND THE BAND'S TAKES
+void Arrange::addFolder()
+{
+    project.beginEdit ("New folder");
+    project.addFolder ("Folder");
+}
+
+void Arrange::setFolderOpen (int folderId, bool open)
+{
+    if (const auto node = project.trackWithId (folderId); node.isValid())
+    {
+        project.beginEdit (open ? "Open folder" : "Close folder");
+        project.set (node, ids::open, open);
+    }
+}
+
+void Arrange::dropTrack (int trackId, int beforeRow, bool intoFolderAbove)
+{
+    /*  A header was dragged and let go with the drop line before row `beforeRow` (the number of rows: at the
+        end). Where that is in the project: before that row's track. Which folder it ends up in: the folder
+        of the row it lands before, if that row is inside one; or, at the foot of an open folder, that folder
+        if the pointer was held to the right (intoFolderAbove), and none if it was held to the left.
+        A folder itself is never put inside another.
+    */
+    const auto node = project.trackWithId (trackId);
+    const auto& all = rows();
+
+    if (! node.isValid())
+        return;
+
+    const auto isFolder = textIn (node, ids::kind) == "folder";
+    ValueTree before, parent;
+
+    if (isPositiveAndBelow (beforeRow, (int) all.size()))
+    {
+        before = all[(size_t) beforeRow].node;
+
+        if (all[(size_t) beforeRow].depth > 0)
+            parent = project.trackWithId (all[(size_t) beforeRow].folderId);
+    }
+
+    if (! parent.isValid() && intoFolderAbove && beforeRow > 0 && beforeRow <= (int) all.size())
+    {
+        const auto& above = all[(size_t) beforeRow - 1];
+
+        if (above.folder && above.open)       parent = above.node;
+        else if (above.depth > 0)             parent = project.trackWithId (above.folderId);
+    }
+
+    if (isFolder && before.isValid() && numberIn (before, ids::parent) != 0)
+        return;   // (a folder dropped among another folder's tracks: not done)
+
+    if (isFolder || parent == node)
+        parent = {};
+
+    project.beginEdit (isFolder ? "Move folder" : "Move track");
+
+    if (! isFolder && project.folderOf (node) != parent)
+        project.setParent (node, parent);
+
+    // its place: just before the track it was dropped before (or at the very end)
+    const auto from = project.tree.indexOf (node);
+    auto to = before.isValid() ? project.tree.indexOf (before) : project.numTracks();
+
+    if (to > from)
+        --to;   // (taking it out first moves everything after it up by one)
+
+    if (! (parent.isValid() && ! before.isValid()) && ! (parent.isValid() && numberIn (before, ids::parent) != numberIn (parent, ids::id)))
+        project.moveTrack (node, to);   // (dropped at the foot of a folder, setParent has already put it there)
+
+    stale = true;
+}
+
+int Arrange::chosenBandTake() const
+{
+    return project.bandTakes().indexOf (project.chosenBandTake());
+}
+
+void Arrange::chooseBandTake (int index)
+{
+    if (const auto all = project.bandTakes(); isPositiveAndBelow (index, all.size()))
+    {
+        project.beginEdit ("Choose " + textIn (all[index], ids::name));
+        project.chooseBandTake (all[index]);
+        stale = true;
+        say (textIn (all[index], ids::name) + " is the one heard");
+    }
+}
+
+void Arrange::renameBandTake (int index, const String& name)
+{
+    if (const auto all = project.bandTakes(); isPositiveAndBelow (index, all.size()) && name.trim().isNotEmpty())
+    {
+        project.beginEdit ("Rename band take");
+
+        if (! project.set (all[index], ids::name, name.trim()))
+            say ("That take can't be renamed yet");
+    }
+}
+
+void Arrange::deleteBandTake (int index)
+{
+    if (const auto all = project.bandTakes(); isPositiveAndBelow (index, all.size()))
+    {
+        const auto name = textIn (all[index], ids::name);
+        project.beginEdit ("Delete " + name);
+        project.removeBandTake (all[index]);
+        stale = true;
+        say ("Deleted " + name + ". Its recordings are still in the song's folder");
+    }
 }
 
 //==============================================================================

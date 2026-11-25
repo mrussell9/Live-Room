@@ -54,6 +54,7 @@ inline String styleOf (const Component& c)               { return c.getPropertie
 }
 
 class RoomComponent;
+class RecordBandControl;
 namespace studio { class StudioView; }
 
 //==============================================================================
@@ -421,8 +422,9 @@ private:
     std::unique_ptr<studio::StudioView> studioView;   // the Studio tab: made when the tab is first opened, so that a band that
                                                       // never opens it pays nothing for it (it reads every recording's picture)
     String studioMessage;              // what the Studio has to tell the user (a recording that stopped, a save that failed): shown on every tab
-    int studioState = 0;               // 0 idle, 1 recording, 2 counting in: marked in the top bar on every tab
-    Rectangle<int> noticeArea, recordingArea;
+    int studioState = 0;               // 0 idle, 1 recording, 2 counting in
+    Rectangle<int> noticeArea;
+    std::unique_ptr<RecordBandControl> recordBand;   // in the top bar on every tab: one press records the whole band into a song
     TextButton dismissNotice { "Dismiss" };
     TextButton addButton { "Add Member" }, settingsButton { "Settings" };
     String statusText;                 // the audio device's read-out in the top bar, or a passing notice

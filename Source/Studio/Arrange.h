@@ -73,6 +73,21 @@ struct TrackRow
     std::vector<ClipBox> clips;        // what is seen: every clip except takes lying beneath another
     std::vector<ClipBox> beneath;      // those takes
     std::vector<TakePass> takes;       // its takes, oldest first (empty if nothing was ever recorded over)
+
+    // folders (Project.h): a folder is a row of its own; the tracks inside it follow, indented, while it is open
+    bool folder = false, band = false, open = true;   // band: the folder the whole-band takes are recorded into
+    int depth = 0;                     // 1 for a track inside a folder
+    int folderId = 0;                  // the folder a track is in, or 0
+
+    /** What a folder shows of one of the tracks inside it: its colour and where its heard clips lie. */
+    struct Inside
+    {
+        Colour colour;
+        bool wetAudio = false;
+        std::vector<ClipBox> clips;    // (without their notes: only where they are, and the picture of an audio clip)
+    };
+
+    std::vector<Inside> inside;        // folders only
     std::vector<SubLane> subs;         // the lanes open beneath the clips, top to bottom
 
     const SubLane* subAt (int yInRow) const
@@ -198,6 +213,16 @@ public:
     double automatedValue (const ValueTree& track, bool pan, int64 t) const;   // what the track's volume or pan is at that moment
     bool hasAutomation (const ValueTree& track, bool pan) const;
 
+    // folders, and the band's takes (one press of Record Band makes one: every instrument at once)
+    void addFolder();
+    void setFolderOpen (int folderId, bool open);
+    void dropTrack (int trackId, int beforeRow, bool intoFolderAbove);   // a header dragged to another place: see TrackHeader
+    Array<ValueTree> bandTakes() const       { return project.bandTakes(); }
+    int chosenBandTake() const;              // its place among bandTakes(), or -1
+    void chooseBandTake (int index);
+    void renameBandTake (int index, const String& name);
+    void deleteBandTake (int index);
+
     // markers
     void addMarker (int64 t, const String& name);
     void renameMarker (int index, const String& name);     // index: among the markers, in order of time
@@ -209,6 +234,7 @@ public:
     // dragging a track to another place in the list
     void moveTrackTo (int trackId, int index);
     int dropLine = -1;                   // while a track is being dragged: the row it would land before (-1: none)
+    bool dropInto = false;               // and whether, at the foot of a folder, it would land inside it
 
     /** Tempo. Recorded audio can't follow a change of tempo, so it stays where it is in time. Everything that is
         written in bars and beats does follow: MIDI clips and their notes, automation, markers, the loop and the
@@ -351,6 +377,7 @@ private:
     void drawNotes (Graphics&, const ClipBox&, Rectangle<int> body, Colour, Rectangle<int> clipBounds);
     void drawLiveTake (Graphics&, const TrackRow&, Rectangle<int> clipBounds);
     void drawSubLanes (Graphics&, const TrackRow&, Rectangle<int> clipBounds);
+    void drawFolder (Graphics&, const TrackRow&, Rectangle<int> clipBounds);
     Rectangle<int> subRect (const TrackRow&, const SubLane&) const;
     bool subLaneDown (const MouseEvent&);        // a press in a take or automation lane: true if it was one
     int pointAt (const TrackRow&, const SubLane&, Point<int>) const;   // the automation point under the pointer, or -1
@@ -449,6 +476,13 @@ private:
     Arrange& a;
     Label name;
     IconButton armButton { "R", {} }, muteButton { "M", {} }, soloButton { "S", {} };
+    IconButton openButton { "Open", icons::chevronRight(), "Show or hide the tracks inside (double-click the folder does the same)" },
+               previousTake { "Previous take", icons::chevronLeft(), "The band take before this one" },
+               nextTake { "Next take", icons::chevronRight(), "The band take after this one" },
+               takeChooser { "Band take", {}, "Which take of the whole band is heard: choose, rename or delete" };
+    bool isFolder() const                { return textIn (track, ids::kind) == "folder"; }
+    bool isBandFolder() const;
+    void showBandTakeMenu();
     IconButton takesButton { "Takes", icons::layers(), "Show this track's takes as lanes: sweep across a take to make that stretch the one that is heard" },
                autoButton { "Automation", icons::curve(), "Show the volume or pan curve under the clips" };
     const TrackRow* row() const;

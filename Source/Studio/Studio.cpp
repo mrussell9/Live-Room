@@ -18,7 +18,8 @@
                     one device buffer later (B). So a sample recorded at the bare input belongs G + O + B + I
                     earlier on the timeline than the block it arrived in; one recorded after the member's
                     plugin belongs that plugin's own delay earlier still; and a MIDI message, which has no
-                    input latency, belongs G + O + B earlier. Each file is longer than its clip by that much
+                    input latency, belongs G + O + B earlier (as does the sound an instrument plugin makes of
+                    it, plus that plugin's delay). Each file is longer than its clip by that much
                     at the front (the clip's offset skips it), and the taps run on that much longer after
                     stop, so nothing played before the stop is lost.
 */
@@ -68,6 +69,10 @@ struct Studio::Impl final : private ValueTree::Listener,
             countIn = jlimit (0, 4, saved->getIntAttribute ("countInBars", 0));
             const auto last = saved->getStringAttribute ("project");
 
+            for (auto* song : saved->getChildWithTagNameIterator ("Song"))   // the tabs, as they were left
+                if (const auto name = song->getStringAttribute ("name"); projectsFolder().getChildFile (name).getChildFile ("project.xml").existsAsFile())
+                    tabs.addIfNotAlreadyThere (name);
+
             // Loading the tree at launch must not hand the project's tempo to the band.
             const ScopedValueSetter<bool> quiet (ownChange, true);
 
@@ -77,6 +82,9 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         if (project.folder() == File())
             followBandTempo();
+
+        currentTab = project.name();
+        syncTabs();
 
         project.undo.clearUndoHistory();
         engine.addChangeListener (this);
@@ -184,12 +192,124 @@ struct Studio::Impl final : private ValueTree::Listener,
     File settingsFile() const     { return engine.dataFolder().getChildFile ("studio.xml"); }
     File projectsFolder() const   { return engine.dataFolder().getChildFile ("Projects"); }
 
-    void writeSettings() const
+    /** Keeps the list of song tabs true to the open project: it always has a tab; a tab whose project has been
+        renamed (or has only now been given a name and a folder) follows it.
+    */
+    void syncTabs()
     {
+        const auto now = project.name();
+
+        if (now != currentTab)
+        {
+            const auto old = tabs.indexOf (currentTab);
+            const auto oldIsGone = old >= 0 && ! projectsFolder().getChildFile (currentTab).getChildFile ("project.xml").existsAsFile();
+
+            if (oldIsGone && ! tabs.contains (now))      tabs.set (old, now);
+            else if (oldIsGone)                          tabs.remove (old);
+            else if (! tabs.contains (now))              tabs.insert (old >= 0 ? old + 1 : tabs.size(), now);
+
+            currentTab = now;
+        }
+
+        if (! tabs.contains (now))
+            tabs.add (now);
+    }
+
+    /** studio.xml: the song tabs in order, which one is open, and the count-in. Written whenever any of it changes. */
+    void writeSettings()
+    {
+        syncTabs();
         XmlElement settings ("Studio");
         settings.setAttribute ("project", project.folder() != File() ? project.folder().getFileName() : String());
         settings.setAttribute ("countInBars", countIn);
+
+        for (const auto& tab : tabs)
+            if (projectsFolder().getChildFile (tab).isDirectory())   // (an unsaved song has nothing to come back to)
+                settings.createNewChildElement ("Song")->setAttribute ("name", tab);
+
         settings.writeTo (settingsFile());
+    }
+
+    //==========================================================================
+    // SONGS: each a project of its own, kept as tabs
+    bool busy() const   { return recording != nullptr || exporting != nullptr; }
+
+    /** Before the open song is left: one that has something in it but no folder yet is given one, so it is there to come back to. */
+    void keepUnsavedSong()
+    {
+        if (project.folder() == File() && project.numTracks() > 0)
+            giveProjectAHome();
+    }
+
+    bool newSong (const String& name)
+    {
+        if (busy())
+            return false;
+
+        keepUnsavedSong();
+        return newProject (name);
+    }
+
+    bool switchSong (const String& name)
+    {
+        if (busy() || name.isEmpty())
+            return false;
+
+        if (name == project.name())
+            return true;
+
+        const auto started = Time::getMillisecondCounterHiRes();
+        keepUnsavedSong();
+
+        if (! openProject (name))
+            return false;
+
+        lastSwitchMs = Time::getMillisecondCounterHiRes() - started;
+        return true;
+    }
+
+    bool renameSong (const String& newName)
+    {
+        if (busy() || newName.trim().isEmpty())
+            return false;
+
+        if (newName.trim() == project.name())
+            return true;
+
+        if (! (project.folder() == File() ? project.saveAs (projectsFolder(), newName.trim()) : project.rename (newName.trim())))
+            return false;
+
+        writeSettings();   // (the tab follows the name)
+        owner.sendChangeMessage();
+        return true;
+    }
+
+    void closeSongTab (const String& name)
+    {
+        syncTabs();
+        const auto index = tabs.indexOf (name);
+
+        if (index < 0 || tabs.size() < 2)
+            return;
+
+        if (name == project.name() && ! switchSong (tabs[index > 0 ? index - 1 : 1]))
+            return;
+
+        tabs.removeString (name);
+        writeSettings();
+        owner.sendChangeMessage();
+    }
+
+    void moveSongTab (const String& name, int toIndex)
+    {
+        syncTabs();
+
+        if (const auto index = tabs.indexOf (name); index >= 0)
+        {
+            tabs.move (index, jlimit (0, tabs.size() - 1, toIndex));
+            writeSettings();
+            owner.sendChangeMessage();
+        }
     }
 
     double deviceRate() const
@@ -465,14 +585,18 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (! playable && ! heldForBand && hasClips())
             problems.add (rateMessage());
 
+        // A folder has no sound of its own; its mute and its solo are those of every track inside it.
+        const auto isFolder = [] (const ValueTree& track) { return textOf (track, ids::kind) == "folder"; };
+        const auto muted = [this] (const ValueTree& track) { return flagOf (track, ids::mute) || flagOf (project.folderOf (track), ids::mute); };
+        const auto soloed = [this] (const ValueTree& track) { return flagOf (track, ids::solo) || flagOf (project.folderOf (track), ids::solo); };
         auto anySolo = false;
 
         for (const auto& track : project.tree)
-            anySolo = anySolo || (track.hasType (ids::TRACK) && flagOf (track, ids::solo));
+            anySolo = anySolo || (track.hasType (ids::TRACK) && soloed (track));
 
         for (const auto& track : project.tree)
         {
-            if (! track.hasType (ids::TRACK) || ! playable)
+            if (! track.hasType (ids::TRACK) || ! playable || isFolder (track))
                 continue;
 
             TrackPlan plan;
@@ -483,7 +607,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             if (auto* m = memberWithUid (textOf (track, ids::member)))
                 plan.memberId = m->id;
 
-            plan.audible = ! flagOf (track, ids::mute) && (! anySolo || flagOf (track, ids::solo));
+            plan.audible = ! muted (track) && (! anySolo || soloed (track));
             plan.armed = flagOf (track, ids::armed);
             plan.gainDb.fixed = (float) (double) track.getProperty (ids::gainDb, 0.0);
             plan.pan.fixed = (float) (double) track.getProperty (ids::pan, 0.0);
@@ -769,7 +893,8 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         if (! (wet.isValid() && second.isValid()))
         {
-            project.beginEdit ("Add tracks for " + name);
+            if (! preparingBand)
+                project.beginEdit ("Add tracks for " + name);
 
             if (! wet.isValid())
                 project.addTrack (name, "audio", m->uid, "wet");
@@ -994,6 +1119,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         uint32 serialAtStart = 0;
         bool journalHasStart = false;
         double sampleRate = 48000.0;
+        bool band = false;                     // a take of the whole band (recordBand): it becomes a BANDTAKE
+        std::map<int, bool> armedBefore;       // ...and who was armed before it, to put back
     };
 
     File journalFile() const   { return project.folder().getChildFile ("recording.xml"); }
@@ -1006,6 +1133,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         XmlElement journal ("Recording");
         journal.setAttribute ("start", String (start));
+        journal.setAttribute ("band", recording->band);
 
         for (auto* take : recording->takes)
         {
@@ -1052,8 +1180,12 @@ struct Studio::Impl final : private ValueTree::Listener,
             return;
 
         const auto start = journal->getStringAttribute ("start").getLargeIntValue();
+        const auto band = journal->getBoolAttribute ("band");
         project.beginEdit ("Recovered recording");
         auto end = start;
+        const ScopedValueSetter<bool> asBand (layingBand, band);
+        const ScopedValueSetter<bool> preparing (preparingBand, true);   // (all one edit)
+        laidForBand.clear();
 
         // The take's track, made again if it isn't in the project (it was added after the project was last saved).
         const auto trackOf = [this] (const XmlElement& e)
@@ -1068,6 +1200,9 @@ struct Studio::Impl final : private ValueTree::Listener,
                     track = project.addTrack (e.getStringAttribute ("name"), e.getStringAttribute ("kind"),
                                               e.getStringAttribute ("member"), e.getStringAttribute ("source"));
             }
+
+            if (track.isValid() && layingBand)   // a band take's tracks belong in the band's folder
+                project.setParent (track, bandFolder (true));
 
             return track;
         };
@@ -1128,11 +1263,136 @@ struct Studio::Impl final : private ValueTree::Listener,
             }
         }
 
+        if (band)
+        {
+            finishBandTake (start);
+
+            for (auto track : project.tree)   // (nobody is left armed by a pass that never finished)
+                if (track.hasType (ids::TRACK) && flagOf (track, ids::armed))
+                    project.set (track, ids::armed, false);
+        }
+
         journalDone = true;
         saveNow();   // (the journal and its MIDI files go only once this has succeeded)
     }
 
-    void record()
+    //==========================================================================
+    // THE WHOLE BAND IN ONE GO
+    static constexpr const char* bandFolderName = "Full Band Live Takes";
+
+    ValueTree bandFolder (bool createIfMissing)
+    {
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK) && textOf (track, ids::kind) == "folder" && textOf (track, ids::name) == bandFolderName)
+                return track;
+
+        if (! createIfMissing)
+            return {};
+
+        if (! preparingBand)
+            project.beginEdit ("Add the band's folder");
+
+        auto folder = project.addFolder (bandFolderName, 0);
+        project.set (folder, ids::open, false);
+        return folder;
+    }
+
+    /** Everyone who would be heard if the band played now: each instrument in use and each microphone. */
+    Array<Member*> bandToRecord() const
+    {
+        Array<Member*> band;
+
+        for (auto* m : engine.members)
+            if (! m->standby && (m->plugin || m->inputChannel >= 0))
+                band.add (m);
+
+        return band;
+    }
+
+    bool recordBand()
+    {
+        if (busy())
+        {
+            tell (recording != nullptr ? "Already recording." : "An export is running.");
+            return false;
+        }
+
+        if (! deviceRunning() || ! rateMatches())
+        {
+            tell (deviceRunning() ? rateMessage() : String ("The audio device is not running."));
+            return false;
+        }
+
+        const auto band = bandToRecord();
+
+        if (band.isEmpty())
+        {
+            tell ("There is nobody in the band to record.");
+            return false;
+        }
+
+        // From the top, whatever was going on: a transport that is running is stopped first.
+        if (playing || heldForBand || timeline.isRolling())
+        {
+            halt();
+
+            for (int i = 0; i < 400 && timeline.isBusy(); ++i)
+                Thread::sleep (1);
+        }
+
+        handleUpdateNowIfNeeded();
+
+        // One edit, from here to the take landing on the timeline: the folder and tracks if they are new, who is
+        // armed for the pass, and the take itself. One undo takes it all back.
+        project.beginEdit ("Record band take");
+        const ScopedValueSetter<bool> preparing (preparingBand, true);
+        const auto folder = bandFolder (true);
+        std::map<int, bool> armedBefore;
+
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK) && textOf (track, ids::kind) != "folder")
+                armedBefore[(int) intOf (track, ids::id)] = flagOf (track, ids::armed);
+
+        for (auto* m : band)
+            for (const auto& track : tracksFor (m->id))
+                project.setParent (track, folder);
+
+        // Everything in the folder is armed (so nothing recorded there earlier is heard during the pass, and
+        // everyone is live); nothing outside it is (so an overdub or a backing track plays, and is not recorded).
+        const auto folderId = (int) intOf (folder, ids::id);
+
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK) && textOf (track, ids::kind) != "folder")
+                if (const auto inFolder = (int) intOf (track, ids::parent) == folderId; inFolder != flagOf (track, ids::armed))
+                    project.set (track, ids::armed, inFolder);
+
+        record (true);
+
+        if (recording == nullptr)   // it could not start (the user has been told why): arming goes back as it was
+        {
+            restoreArming (armedBefore);
+            return false;
+        }
+
+        recording->armedBefore = armedBefore;
+        return true;
+    }
+
+    void restoreArming (const std::map<int, bool>& before)
+    {
+        // (a track made for the pass was not armed before it: there was no such track)
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK) && textOf (track, ids::kind) != "folder")
+            {
+                const auto found = before.find ((int) intOf (track, ids::id));
+                const auto was = found != before.end() && found->second;
+
+                if (flagOf (track, ids::armed) != was)
+                    project.set (track, ids::armed, was);
+            }
+    }
+
+    void record (bool band = false)
     {
         if (recording != nullptr || exporting != nullptr)
             return;
@@ -1194,6 +1454,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         auto rec = std::make_unique<Recording>();
         rec->sampleRate = rate;
+        rec->band = band;
 
         for (const auto& track : armed)
         {
@@ -1220,8 +1481,11 @@ struct Studio::Impl final : private ValueTree::Listener,
                 continue;
             }
 
+            // (see LATENCY. The sound of an instrument plugin is made from MIDI, which has no input latency: its
+            //  audio is as late as its MIDI is, plus the plugin's own delay.)
             const auto pluginDelay = m->processor() != nullptr ? m->processor()->getLatencySamples() : 0;
-            take->shift = graphDelay + deviceOut + deviceBlock + deviceIn + (take->kind == TrackPlan::Kind::wet ? pluginDelay : 0);
+            const auto throughInput = ! (take->kind == TrackPlan::Kind::wet && m->isInstrumentPlugin());
+            take->shift = graphDelay + deviceOut + deviceBlock + (throughInput ? deviceIn : 0) + (take->kind == TrackPlan::Kind::wet ? pluginDelay : 0);
             const auto channels = take->kind == TrackPlan::Kind::wet ? 2 : 1;
             take->sink = std::make_unique<CaptureSink> (channels, (int) (rate * 10.0));
             take->sink->gate = &timeline.now.capturing;
@@ -1254,9 +1518,9 @@ struct Studio::Impl final : private ValueTree::Listener,
         start.play = true;
         start.capture = true;
         start.captureTail = rec->longestShift;
-        const auto onTheFly = playing;   // already playing: recording begins right where the playhead is
+        const auto onTheFly = playing && ! band;   // already playing: recording begins right where the playhead is
 
-        if (punch && punchTo > punchFrom && ! onTheFly)
+        if (punch && punchTo > punchFrom && ! onTheFly && ! band)
         {
             const auto perBar = rate * 60.0 / project.bpm() * (double) project.beatsPerBar();
             rec->punched = true;
@@ -1271,7 +1535,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         }
         else
         {
-            start.pos = onTheFly ? -1 : timeline.position();
+            start.pos = band ? 0 : onTheFly ? -1 : timeline.position();   // (the band's take is always from the top)
             start.captureFrom = start.muteFrom = jmax ((int64) 0, start.pos);
             start.captureTo = start.muteTo = std::numeric_limits<int64>::max();
         }
@@ -1367,6 +1631,29 @@ struct Studio::Impl final : private ValueTree::Listener,
     template <typename AddClip>
     ValueTree layTake (const ValueTree& track, int64 from, int64 to, int64 heardFrom, int64 heardTo, int64 handles, AddClip&& add)
     {
+        // A band take is laid whole over the earlier ones, which are left whole too (they are not cut at its
+        // edges): which is heard is settled for the entire band at once, by chooseBandTake.
+        if (layingBand)
+        {
+            auto group = 0;
+
+            for (const auto& clip : track)
+                if (group == 0 && clip.hasType (ids::CLIP) && (int) intOf (clip, ids::pass) > 0)
+                    group = (int) intOf (clip, ids::take);
+
+            auto made = add();
+
+            if (made.isValid())
+            {
+                if (group != 0)
+                    project.setTakeGroup (made, group);
+
+                laidForBand.add (made);
+            }
+
+            return made;
+        }
+
         const auto edge = jmax (handles, (int64) (project.sampleRate() * jumpFadeSeconds));
         const auto endOf = [] (const ValueTree& c) { return intOf (c, ids::start) + intOf (c, ids::length); };
         auto group = 0;
@@ -1416,6 +1703,21 @@ struct Studio::Impl final : private ValueTree::Listener,
         }
 
         return made;
+    }
+
+    /** The clips just laid for the whole band become one band take, and the one that is heard. */
+    void finishBandTake (int64 from)
+    {
+        if (laidForBand.isEmpty())
+            return;
+
+        const auto take = project.addBandTake (from);
+
+        for (const auto& clip : laidForBand)
+            project.setPass (clip, take);
+
+        project.chooseBandTake (take);
+        laidForBand.clear();
     }
 
     /** Puts recorded MIDI on a track as a clip over [from, to). Each message's `at` is the sample it arrived on,
@@ -1543,9 +1845,13 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         auto anything = false;
 
+        const ScopedValueSetter<bool> asBand (layingBand, rec->band);
+        laidForBand.clear();
+
         if (captured && to - from > (int64) (0.02 * rec->sampleRate) && heardTo > heardFrom)
         {
-            project.beginEdit ("Record");
+            if (! rec->band)   // (a band take is still inside the edit that recordBand began)
+                project.beginEdit ("Record");
 
             for (auto* take : rec->takes)
             {
@@ -1571,6 +1877,12 @@ struct Studio::Impl final : private ValueTree::Listener,
                     anything = layMidi (track, from, to, heardFrom, heardTo, take->events, take->shift) || anything;
                 }
             }
+        }
+
+        if (rec->band)
+        {
+            finishBandTake (from);
+            restoreArming (rec->armedBefore);
         }
 
         // A file nothing was written to is of no use to anyone; anything with sound in it is always kept.
@@ -1982,6 +2294,36 @@ struct Studio::Impl final : private ValueTree::Listener,
         set (root, "loopEnd", intOf (project.tree, ids::loopEnd));
         set (root, "message", problems.joinIntoString (" ") + (problems.isEmpty() || notice.isEmpty() ? "" : " ") + notice);
         set (root, "notice", notice);
+
+        {
+            syncTabs();
+            Array<var> songs, takes;
+
+            for (const auto& tab : tabs)
+                songs.add (tab);
+
+            const auto chosen = project.chosenBandTake();
+
+            for (const auto& take : project.bandTakes())
+            {
+                auto o = object();
+                set (o, "id", (int) intOf (take, ids::id));
+                set (o, "name", textOf (take, ids::name));
+                set (o, "start", intOf (take, ids::start));
+                set (o, "length", intOf (take, ids::length));
+                set (o, "when", textOf (take, ids::when));
+                set (o, "clips", project.clipsOf (take).size());
+                set (o, "chosen", take == chosen);
+                takes.add (o);
+            }
+
+            set (root, "songs", songs);
+            set (root, "song", project.name());
+            set (root, "bandFolder", (int) intOf (bandFolder (false), ids::id));
+            set (root, "bandTakes", takes);
+            set (root, "recordingBand", recording != nullptr && recording->band);
+            set (root, "switchMs", lastSwitchMs);
+        }
         set (root, "saveRetryIn", (int) saveRetryIn);
         set (root, "saves", saveAttempts);
         set (root, "diskFree", project.folder() != File() ? (double) project.mediaFolder().getBytesFreeOnVolume() : 0.0);
@@ -2042,6 +2384,8 @@ struct Studio::Impl final : private ValueTree::Listener,
                 }
             }
 
+            set (t, "parent", (int) intOf (track, ids::parent));
+            set (t, "open", flagOf (track, ids::open));
             set (t, "armed", flagOf (track, ids::armed));
             set (t, "mute", flagOf (track, ids::mute));
             set (t, "solo", flagOf (track, ids::solo));
@@ -2062,6 +2406,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 set (c, "file", textOf (clip, ids::file));
                 set (c, "mute", flagOf (clip, ids::mute));
                 set (c, "take", (int) intOf (clip, ids::take));
+                set (c, "pass", (int) intOf (clip, ids::pass));
                 set (c, "fadeIn", intOf (clip, ids::fadeIn));
                 set (c, "fadeOut", intOf (clip, ids::fadeOut));
                 set (c, "notes", clip.getNumChildren());
@@ -2232,6 +2577,22 @@ struct Studio::Impl final : private ValueTree::Listener,
             setup.bufferSize = jlimit (32, 4096, (int) c["block"]);
             engine.deviceManager.setAudioDeviceSetup (setup, true);
         }
+        else if (what == "newSong")        owner.newSong (c["name"].toString());
+        else if (what == "switchSong")     owner.switchSong (c["name"].toString());
+        else if (what == "renameSong")     owner.renameSong (c["name"].toString());
+        else if (what == "closeSongTab")   owner.closeSongTab (c["name"].toString());
+        else if (what == "moveSongTab")    owner.moveSongTab (c["name"].toString(), (int) c["to"]);
+        else if (what == "recordBand")     owner.recordBand();
+        else if (what == "click")          engine.setClick ((bool) c["on"]);
+        else if (what == "chooseBandTake")
+        {
+            for (const auto& take : project.bandTakes())
+                if ((int) intOf (take, ids::id) == (int) c["take"])
+                {
+                    project.beginEdit ("Choose band take");
+                    project.chooseBandTake (take);
+                }
+        }
         else if (what == "bandTempo")     engine.setBpm ((float) (double) c["bpm"]);           // the live room's own tempo control
         else if (what == "deviceNudge")   engine.deviceManager.sendChangeMessage();          // as when a device is plugged in somewhere else
         else if (what == "audition")      owner.audition ((int) c["member"], (int) c["note"], (int) c["vel"]);
@@ -2293,6 +2654,12 @@ struct Studio::Impl final : private ValueTree::Listener,
     uint32 saveRetryIn = 0, nextSaveAt = 0, spaceCheckedAt = 0;   // a save that failed is tried again later, not at once
     int64 bytesPerSecond = 0;
     int saveAttempts = 0;
+    StringArray tabs;                // the songs kept as tabs, in order (project names)
+    String currentTab;               // the open one, as the tabs last knew it
+    double lastSwitchMs = 0.0;
+    bool preparingBand = false;      // inside recordBand's one edit: nothing begins another
+    bool layingBand = false;         // the clips being laid are a band take's
+    Array<ValueTree> laidForBand;
     bool journalDone = false;        // the journal's takes are on the timeline: it goes once the project is safely saved
 
     /** How much of the disk is never recorded into (a full disk stops more than the recording). */
@@ -2389,4 +2756,18 @@ bool Studio::takeSoFar (int trackId, TakeSoFar& info, int firstPeak, std::vector
 {
     return impl->takeSoFar (trackId, info, firstPeak, minima, maxima);
 }
+}
+
+namespace studio
+{
+StringArray Studio::songTabs() const                 { impl->syncTabs(); return impl->tabs; }
+String Studio::currentSong() const                   { return impl->project.name(); }
+bool Studio::newSong (const String& name)            { return impl->newSong (name); }
+bool Studio::switchSong (const String& name)         { return impl->switchSong (name); }
+bool Studio::renameSong (const String& newName)      { return impl->renameSong (newName); }
+void Studio::closeSongTab (const String& name)       { impl->closeSongTab (name); }
+void Studio::moveSongTab (const String& name, int toIndex)   { impl->moveSongTab (name, toIndex); }
+bool Studio::recordBand()                            { return impl->recordBand(); }
+bool Studio::isRecordingBand() const                 { return impl->recording != nullptr && impl->recording->band; }
+ValueTree Studio::bandFolder (bool createIfMissing)  { return impl->bandFolder (createIfMissing); }
 }

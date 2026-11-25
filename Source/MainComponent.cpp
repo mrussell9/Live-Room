@@ -2047,6 +2047,196 @@ void MasterControls::paint (Graphics& g)
 }
 
 //==============================================================================
+/** RECORD BAND, in the top bar on every tab. One press records every member of the band at once, as one take,
+    into the song named beside it; while it records, the same control stops it, and shows how long it has been
+    going and which take this is. The name beside it opens the list of songs, and "New song...".
+    It is deliberately large: it has to be hit from a drum stool.
+*/
+class RecordBandControl final : public Component,
+                                public SettableTooltipClient
+{
+public:
+    explicit RecordBandControl (Engine& e)  : engine (e)
+    {
+        setComponentID ("recordBand");
+        setWantsKeyboardFocus (false);
+        setMouseCursor (MouseCursor::PointingHandCursor);
+        refresh();
+    }
+
+    static constexpr int width = 244, pressWidth = 134;
+
+    /** Call when the Studio says something changed, and a few times a second while recording (for the clock). */
+    void refresh()
+    {
+        auto& studio = engine.studio();
+        const auto recording = studio.isRecording();
+        String now;
+
+        if (recording)
+        {
+            const auto seconds = (int64) ((double) studio.position() / studio.project().sampleRate());
+            const auto take = studio.isRecordingBand() ? "Take " + String (studio.project().bandTakes().size() + 1) : String ("Armed tracks");
+            now = studio.isCountingIn() ? String ("Count-in") : String (seconds / 60) + ":" + String (seconds % 60).paddedLeft ('0', 2);
+            now << "|" << (studio.currentSong().isNotEmpty() ? studio.currentSong() : String ("Untitled")) << String::fromUTF8 ("  \xc2\xb7  ") << take;
+        }
+        else
+        {
+            now = "idle|" + studio.currentSong();
+        }
+
+        if (now != shown)
+        {
+            shown = now;
+            repaint();
+        }
+    }
+
+    void paint (Graphics& g) override
+    {
+        auto& studio = engine.studio();
+        const auto area = getLocalBounds().toFloat().reduced (0.5f);
+        const auto over = isMouseOver (true);
+        const auto first = shown.upToFirstOccurrenceOf ("|", false, false), second = shown.fromFirstOccurrenceOf ("|", false, false);
+
+        if (studio.isRecording())
+        {
+            // recording: the whole control is the stop button, red, with the clock and what is being recorded
+            g.setColour (ui::red.brighter (over ? 0.1f : 0.0f));
+            g.fillRoundedRectangle (area, ui::corner + 1.0f);
+            g.setColour (Colours::white);
+            g.fillRoundedRectangle (14.0f, area.getCentreY() - 6.0f, 12.0f, 12.0f, 2.0f);
+            g.setFont (ui::font (15.0f, ui::Weight::bold));
+            g.drawText (first, 36, 0, 78, getHeight(), Justification::centredLeft, false);
+            g.setFont (ui::font (11.5f, ui::Weight::medium));
+            g.drawText (second, 112, 0, getWidth() - 120, getHeight(), Justification::centredLeft, true);
+            return;
+        }
+
+        // idle: the press on the left, the song it will record into on the right
+        const auto press = area.withWidth ((float) pressWidth);
+        const auto song = area.withTrimmedLeft ((float) pressWidth + 4.0f);
+        const auto overPress = over && getMouseXYRelative().x < pressWidth;
+        g.setColour (overPress ? ui::red.withAlpha (0.22f) : ui::control);
+        g.fillRoundedRectangle (press, ui::corner + 1.0f);
+        g.setColour (ui::red.withAlpha (overPress ? 1.0f : 0.75f));
+        g.drawRoundedRectangle (press, ui::corner + 1.0f, 1.5f);
+        g.setColour (ui::red.brighter (0.15f));
+        g.fillEllipse (press.getX() + 13.0f, press.getCentreY() - 6.5f, 13.0f, 13.0f);
+        g.setColour (ui::text);
+        g.setFont (ui::font (13.0f, ui::Weight::bold));
+        g.drawText ("Record Band", press.withTrimmedLeft (33.0f), Justification::centredLeft, false);
+
+        if (box == nullptr)
+        {
+            g.setColour (over && ! overPress ? Colours::white.withAlpha (0.07f) : Colours::transparentBlack);
+            g.fillRoundedRectangle (song, ui::corner);
+            g.setColour (ui::dimText);
+            g.setFont (ui::caption());
+            g.drawText ("INTO", song.withTrimmedLeft (8.0f).withHeight (15.0f).translated (0.0f, 3.0f), Justification::centredLeft, false);
+            g.setColour (ui::text.withAlpha (0.92f));
+            g.setFont (ui::strong());
+            g.drawText (second.isNotEmpty() ? second : String ("Untitled"), song.withTrimmedLeft (8.0f).withTrimmedRight (18.0f).withTrimmedTop (14.0f), Justification::centredLeft, true);
+            g.setColour (ui::dimText.brighter (0.3f));
+            studio::icons::draw (g, studio::icons::chevron(), song.withLeft (song.getRight() - 18.0f), 11.0f);
+        }
+    }
+
+    void mouseMove (const MouseEvent& e) override
+    {
+        setTooltip (engine.studio().isRecording() ? "Stop recording"
+                    : e.x < pressWidth ? "Record every member of the band at once, as one take, from the start of the song"
+                                       : "Which song Record Band records into: choose one, or start a new song");
+        repaint();
+    }
+
+    void mouseExit (const MouseEvent&) override   { repaint(); }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        auto& studio = engine.studio();
+
+        if (studio.isRecording())
+        {
+            studio.stop();
+        }
+        else if (e.x < pressWidth)
+        {
+            studio.clearMessage();   // (a fresh try: if it can't start, the reason shows in the strip under the bar)
+            studio.recordBand();
+        }
+        else
+        {
+            showSongs();
+        }
+
+        refresh();
+    }
+
+    /** Opens the field for a new song's name, where the song's name is shown. */
+    void startNewSong()
+    {
+        box = std::make_unique<TextEditor>();
+        addAndMakeVisible (*box);
+        box->setFont (ui::strong());
+        box->setText (studio::suggestSongName (engine), false);
+        box->setBounds (getLocalBounds().withTrimmedLeft (pressWidth + 4).reduced (0, 4));
+        box->selectAll();
+        box->grabKeyboardFocus();
+
+        const auto done = [this] (bool keep)
+        {
+            if (box == nullptr)
+                return;
+
+            const auto field = std::move (box);
+            const auto name = field->getText().trim();
+
+            if (keep && name.isNotEmpty())
+                engine.studio().newSong (name);
+
+            refresh();
+            repaint();
+        };
+
+        box->onReturnKey = [done] { done (true); };
+        box->onEscapeKey = [done] { done (false); };
+        box->onFocusLost = [done] { done (false); };
+        repaint();
+    }
+
+private:
+    void showSongs()
+    {
+        auto& studio = engine.studio();
+        const auto songs = studio.songTabs();
+        PopupMenu menu;
+        menu.addSectionHeader ("Record into");
+
+        for (int i = 0; i < songs.size(); ++i)
+            menu.addItem (i + 1, songs[i].isNotEmpty() ? songs[i] : String ("Untitled"), true, songs[i] == studio.currentSong());
+
+        menu.addSeparator();
+        menu.addItem (1000, "New song...");
+
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this), [safe = SafePointer<RecordBandControl> (this), songs] (int result)
+        {
+            if (safe == nullptr)
+                return;
+
+            if (result == 1000)                       safe->startNewSong();
+            else if (result > 0 && result <= songs.size())   safe->engine.studio().switchSong (songs[result - 1]);
+
+            safe->refresh();
+        });
+    }
+
+    Engine& engine;
+    String shown;
+    std::unique_ptr<TextEditor> box;
+};
+
+//==============================================================================
 MainComponent::MainComponent()
 {
     addAndMakeVisible (masterControls);
@@ -2058,6 +2248,8 @@ MainComponent::MainComponent()
     dismissNotice.setTooltip ("Hide this message");
     dismissNotice.onClick = [this] { engine.studio().clearMessage(); studioChanged(); };
     engine.studio().addChangeListener (this);
+    recordBand = std::make_unique<RecordBandControl> (engine);
+    addAndMakeVisible (*recordBand);
 
     for (auto* tab : { &stageTab, &mixerTab, &studioTab })
         addAndMakeVisible (tab);
@@ -2166,19 +2358,6 @@ void MainComponent::paint (Graphics& g)
     g.setColour (ui::line);
     g.fillRect (masterControls.getX() - 13, 14, 1, topBarHeight - 28);
 
-    // While the Studio is recording, a red mark says so on every tab: a band on the Stage must be able to see
-    // whether it is still being recorded.
-    if (! recordingArea.isEmpty())
-    {
-        const auto pill = recordingArea.toFloat().reduced (0.5f);
-        g.setColour (ui::red);
-        g.fillRoundedRectangle (pill, ui::corner);
-        g.setColour (Colours::white);
-        g.fillEllipse (pill.getX() + 10.0f, pill.getCentreY() - 4.0f, 8.0f, 8.0f);
-        g.setFont (ui::caption());
-        g.drawText (studioState == 2 ? "COUNT-IN" : "RECORDING", recordingArea.withTrimmedLeft (25), Justification::centredLeft);
-    }
-
     // What the Studio has to say (a recording that stopped and why, a save that failed), on whichever tab is showing.
     if (! noticeArea.isEmpty())
     {
@@ -2215,9 +2394,9 @@ void MainComponent::resized()
     studioTab.setBounds (top.removeFromLeft (66).expanded (0, 2));
     top.removeFromLeft (20);
     addButton.setBounds (top.removeFromLeft (106));
-    top.removeFromLeft (ui::gap);
-    top.removeFromLeft (16);
-    recordingArea = studioState != 0 ? top.removeFromLeft (104).withSizeKeepingCentre (104, 22) : Rectangle<int>();
+    top.removeFromLeft (14);
+    recordBand->setBounds (top.removeFromLeft (RecordBandControl::width).withSizeKeepingCentre (RecordBandControl::width, 38));
+    top.removeFromLeft (12);
     settingsButton.setBounds (top.removeFromRight (ui::controlHeight));   // the gear, in the far corner
     top.removeFromRight (12);
     masterControls.setBounds (top.removeFromRight (300).expanded (0, 4));
@@ -2254,6 +2433,8 @@ void MainComponent::studioChanged()
     auto& recorder = engine.studio();
     const auto message = recorder.message();
     const auto state = recorder.isCountingIn() ? 2 : recorder.isRecording() ? 1 : 0;
+
+    recordBand->refresh();
 
     if (message != studioMessage || state != studioState)
     {

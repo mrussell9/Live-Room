@@ -213,6 +213,9 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     setWantsKeyboardFocus (true);
     setOpaque (true);
 
+    addAndMakeVisible (songs);
+    songs.say = [this] (const String& text) { arrange.say (text); };
+    songs.wantFocus = [this] { grabKeyboardFocus(); };
     addAndMakeVisible (bar);
     addAndMakeVisible (headers);
     addAndMakeVisible (timeline);
@@ -260,7 +263,6 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     emptyState = std::make_unique<EmptyState> (*this);
     addChildComponent (*emptyState);
 
-    bar.onProjectMenu = [this] { showProjectMenu(); };
     bar.onExport = [this] { showExport(); };
 
     ruler.onWheel = [this] (const MouseEvent& ev, const MouseWheelDetails& w) { wheel (ev, w, ruler); };
@@ -306,6 +308,7 @@ StudioView::~StudioView()
 void StudioView::resized()
 {
     auto area = getLocalBounds();
+    songs.setBounds (area.removeFromTop (SongTabs::height));
     bar.setBounds (area.removeFromTop (look::barHeight));
     statusArea = area.removeFromBottom (look::statusHeight);
 
@@ -408,6 +411,10 @@ String StudioView::hintForEmptyLanes()
         if (! row.clips.empty())
             return {};
 
+        for (const auto& track : row.inside)   // (a closed folder's tracks count too)
+            if (! track.clips.empty())
+                return {};
+
         armed += row.armed ? 1 : 0;
     }
 
@@ -442,6 +449,7 @@ void StudioView::changeListenerCallback (ChangeBroadcaster*)
     }
 
     bar.refresh();
+    songs.refresh();
 
     if (isShowing())
     {
@@ -585,6 +593,7 @@ void StudioView::timerCallback()
 
         if (leftText != statusLeft || rightText != statusRight)
         {
+            songs.repaint();   // (the saved light on the open song's tab)
             statusLeft = leftText;
             statusRight = rightText;
             repaint (statusArea);
@@ -850,7 +859,7 @@ bool StudioView::keyPressed (const KeyPress& key)
 // MENUS AND PANELS
 void StudioView::showAddMenu()
 {
-    enum { audioTrack = 5000, midiTrack };
+    enum { audioTrack = 5000, midiTrack, newFolder };
     PopupMenu menu;
     menu.addSectionHeader ("Record a band member");
 
@@ -864,10 +873,15 @@ void StudioView::showAddMenu()
     menu.addSectionHeader ("Empty track");
     menu.addItem (audioTrack, "Audio track");
     menu.addItem (midiTrack, "MIDI track");
+    menu.addItem (newFolder, "New folder");
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (emptyState->isVisible() ? (Component*) emptyState.get() : &addButton), [this] (int result)
     {
-        if (result == audioTrack || result == midiTrack)
+        if (result == newFolder)
+        {
+            arrange.addFolder();
+        }
+        else if (result == audioTrack || result == midiTrack)
         {
             arrange.project.beginEdit ("Add track");
             arrange.project.addTrack (result == midiTrack ? "MIDI" : "Audio", result == midiTrack ? "midi" : "audio", {}, result == midiTrack ? "" : "wet");
@@ -875,45 +889,6 @@ void StudioView::showAddMenu()
         else if (auto* m = engine.find (result - 1); m != nullptr && result > 0)
         {
             arrange.daw.armMember (m->id, ! isArmed (arrange.project, *m));   // (makes their tracks, the first time)
-        }
-    });
-}
-
-void StudioView::showProjectMenu()
-{
-    enum { newProject = 1, renameIt, reveal, exportIt, firstProject = 100 };
-    const auto names = Project::namesIn (arrange.daw.projectsFolder());
-    const auto current = arrange.project.folder().getFileName();
-    const auto hasFolder = arrange.project.folder() != File();
-    const auto busy = arrange.daw.isRecording() || arrange.daw.isExporting();
-
-    PopupMenu open;
-
-    for (int i = 0; i < names.size(); ++i)
-        open.addItem (firstProject + i, names[i], ! busy, names[i] == current);
-
-    if (names.isEmpty())
-        open.addItem (-1, "No projects yet", false);
-
-    PopupMenu menu;
-    menu.addSectionHeader ("Project");
-    menu.addItem (newProject, "New Project...", ! busy);
-    menu.addSubMenu ("Open", open);
-    menu.addItem (renameIt, hasFolder ? "Rename..." : "Save As...", ! busy);
-    menu.addSeparator();
-    menu.addItem (reveal, "Show in Finder", hasFolder);
-    menu.addItem (exportIt, "Export...", ! busy);
-
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (bar.projectButton), [this, names] (int result)
-    {
-        if (result == newProject)       showProjectName (false);
-        else if (result == renameIt)    showProjectName (true);
-        else if (result == reveal)      arrange.project.folder().revealToUser();
-        else if (result == exportIt)    showExport();
-        else if (isPositiveAndBelow (result - firstProject, names.size()))
-        {
-            if (! arrange.daw.openProject (names[result - firstProject]))
-                arrange.say ("Couldn't open " + names[result - firstProject]);
         }
     });
 }
@@ -942,55 +917,5 @@ void StudioView::closeSheet()
 void StudioView::showExport()
 {
     showSheet (makeExportCard (arrange, [this] { closeSheet(); }));
-}
-
-String StudioView::nameProject (bool renaming, const String& name)
-{
-    if (! renaming)
-        return arrange.daw.newProject (name) ? String() : String ("Couldn't make that project. Is it recording or exporting?");
-
-    // an unsaved project is given a folder under that name; a saved one has its folder renamed
-    const auto hasFolder = arrange.project.folder() != File();
-    const auto ok = hasFolder ? arrange.project.rename (name) : arrange.project.saveAs (arrange.daw.projectsFolder(), name);
-
-    if (! ok)
-        return hasFolder ? "That name is taken, or the folder couldn't be renamed." : "Couldn't save it under that name.";
-
-    arrange.daw.saveProject();
-
-    // The Studio notes which project to open next time only when one is opened or made, or at a clean quit.
-    // A rename changes the folder's name, so it is written down now: a crash must not leave it pointing at a
-    // folder that no longer exists.
-    {
-        const auto file = engine.dataFolder().getChildFile ("studio.xml");
-        auto settings = parseXML (file);
-
-        if (settings == nullptr)
-            settings = std::make_unique<XmlElement> ("Studio");
-
-        settings->setAttribute ("project", arrange.project.folder().getFileName());
-        settings->writeTo (file);
-    }
-
-    changeListenerCallback (nullptr);
-    return {};
-}
-
-void StudioView::showProjectName (bool renaming)
-{
-    const auto hasFolder = arrange.project.folder() != File();
-
-    if (! renaming)
-    {
-        showSheet (makeNameCard ("New project", "It starts empty, at the band's tempo. The project open now is saved first.",
-                                 "Song " + String (Project::namesIn (arrange.daw.projectsFolder()).size() + 1), "Create",
-                                 [this] (const String& name) { return nameProject (false, name); }, [this] { closeSheet(); }));
-        return;
-    }
-
-    showSheet (makeNameCard (hasFolder ? "Rename project" : "Save project as",
-                             hasFolder ? "Its folder is renamed too. Nothing else changes." : "It gets a folder of its own, where its recordings will be kept.",
-                             arrange.project.name().isNotEmpty() ? arrange.project.name() : String ("Song 1"), hasFolder ? "Rename" : "Save",
-                             [this] (const String& name) { return nameProject (true, name); }, [this] { closeSheet(); }));
 }
 }

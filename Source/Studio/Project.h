@@ -17,7 +17,11 @@
 
     THE TREE
       PROJECT    name, sampleRate, bpm, beatsPerBar, loopStart, loopEnd, loopOn, nextId
-        TRACK    id, name, kind ("audio" | "midi"), colour,
+        TRACK    id, name, kind ("audio" | "midi" | "folder"), colour,
+                 parent        the id of the folder this track is in (absent when it is in none)
+                 A FOLDER is a TRACK of kind "folder": it has no clips and no sound of its own, only name, colour,
+                 height, `open` (shown expanded), and mute and solo, which act on every track inside it. Its
+                 tracks are the ones whose `parent` is its id; they always come straight after it in the tree.
                  member        the uid of the band member's instrument this track belongs to (Member::uid), or ""
                  source        "wet"  recorded after the instrument's plugin: plays straight into the mix
                                "dry"  recorded before it (the bare guitar or bass): plays THROUGH that member's
@@ -30,6 +34,8 @@
                  gainDb, fadeIn, fadeOut (samples), mute,
                  take          clips recorded over the same stretch share a take group (an id); one of a group
                                is heard, the others are kept muted beneath it
+                 pass          the id of the BANDTAKE this clip was recorded in, when it was recorded as part of
+                               the whole band's take (absent otherwise)
             NOTE   t, length (samples from the clip's untrimmed start), note (0..127), velocity (1..127),
                    channel (1..16, 1 if absent)                                                            midi clips only
             CC     t, number, value, channel                                                               midi clips only
@@ -39,6 +45,10 @@
           AUTOMATION   parameter ("gain" | "pan")
             POINT      t (timeline samples), value (gain: dB, pan: -1..1)
         MARKER   id, t, name
+        BANDTAKE id, name ("Take 3"), start, length (samples), when (ISO date and time)
+                 One pass of "record the band": every clip recorded in it carries its id as `pass`. Choosing a
+                 band take un-mutes its clips on every track and mutes the clips of every other band take
+                 entirely, so the whole band changes take at once.
 */
 namespace studio
 {
@@ -55,6 +65,7 @@ namespace ids
     STUDIO_ID (fadeIn) STUDIO_ID (fadeOut) STUDIO_ID (take)
     STUDIO_ID (t) STUDIO_ID (note) STUDIO_ID (velocity) STUDIO_ID (number) STUDIO_ID (value) STUDIO_ID (parameter)
     STUDIO_ID (channel) STUDIO_ID (status) STUDIO_ID (d1) STUDIO_ID (d2)
+    STUDIO_ID (parent) STUDIO_ID (open) STUDIO_ID (BANDTAKE) STUDIO_ID (pass) STUDIO_ID (when)
     #undef STUDIO_ID
 }
 
@@ -117,6 +128,27 @@ public:
     void removeTrack (const ValueTree& track);
     void moveTrack (const ValueTree& track, int toIndex);
     ValueTree trackFor (const String& memberUid, const String& kind, const String& source) const;   // the first such, or invalid
+
+    // ---- folders. A folder is a TRACK of kind "folder": it holds no clips, and other tracks sit inside it
+    //      (each has `parent` = the folder's id, 0 or absent when it is in none). In the tree a folder's tracks
+    //      always come straight after it, in order; moveTrack on a folder moves them with it. Removing a folder
+    //      lets its tracks out, it does not remove them. A folder has `open` (shown expanded), which set() takes,
+    //      as it does a folder's name, mute, solo, colour and height. A folder's mute and solo act on all inside it.
+    ValueTree addFolder (const String& name, int atIndex = -1);
+    void setParent (const ValueTree& track, const ValueTree& folderOrInvalid);   // puts a track in a folder, or takes it out
+    Array<ValueTree> tracksIn (const ValueTree& folder) const;
+    ValueTree folderOf (const ValueTree& track) const;                       // invalid if it is in none
+
+    // ---- band takes. Clips recorded in one pass of "record the band" share `pass` (an id) on each CLIP, and the
+    //      project keeps a BANDTAKE child per pass: id, name ("Take 3"), start, length, when (ISO date and time).
+    //      Choosing a band take makes it the one heard on every track at once (chooseTake on each of its clips).
+    Array<ValueTree> bandTakes() const;                                      // oldest first
+    ValueTree addBandTake (int64 start, const String& name = {});            // name: "Take N" if empty
+    void setPass (const ValueTree& clip, const ValueTree& bandTake);
+    Array<ValueTree> clipsOf (const ValueTree& bandTake) const;
+    void chooseBandTake (const ValueTree& bandTake);
+    ValueTree chosenBandTake() const;                                        // the one whose clips are all heard, or invalid
+    void removeBandTake (const ValueTree& bandTake);                         // and its clips (the files stay on disk)
 
     // ---- clips. Every function keeps a clip inside its file (audio) and its length above zero.
     ValueTree addAudioClip (const ValueTree& track, const String& fileName, int64 start, int64 length, int64 offset = 0);

@@ -76,6 +76,12 @@ private:
         if (name == "ruler")     return &view.ruler;
         if (name == "headers")   return &view.headers;
         if (name == "piano")     return &view.pianoRoll;
+        if (name == "songs")     return &view.songs;
+
+        if (name == "recordband" && view.getParentComponent() != nullptr)
+            if (auto* control = view.getParentComponent()->findChildWithID ("recordBand"))
+                return control;
+
         if (name == "window" && view.getParentComponent() != nullptr)   return view.getParentComponent();
         return &view;
     }
@@ -265,10 +271,17 @@ private:
             if (verb == "fit")               a.zoomToFit();
             else if (verb == "fitsel")       a.zoomToSelection();
             else if (verb == "export")       view.showExport();
-            else if (verb == "newproject")   view.showProjectName (false);
-            else if (verb == "rename" && words.size() == 2)   view.showProjectName (true);
+            else if (verb == "newsong")      { if (! a.daw.newSong (line.fromFirstOccurrenceOf ("newsong ", false, false))) errors << "newSong refused\n"; }
+            else if (verb == "renamesong")   { if (! a.daw.renameSong (line.fromFirstOccurrenceOf ("renamesong ", false, false))) errors << "renameSong refused\n"; }
+            else if (verb == "switchsong")   { if (! a.daw.switchSong (line.fromFirstOccurrenceOf ("switchsong ", false, false))) errors << "switchSong refused\n"; }
+            else if (verb == "closesong")    a.daw.closeSongTab (line.fromFirstOccurrenceOf ("closesong ", false, false));
+            else if (verb == "recordband")   { if (! a.daw.recordBand()) errors << "recordBand refused: " << a.daw.message() << "\n"; }
+            else if (verb == "bandtake")     a.chooseBandTake ((int) number (2));
+            else if (verb == "renamebandtake") a.renameBandTake ((int) number (2), line.fromFirstOccurrenceOf (words[2] + " ", false, false));
+            else if (verb == "deletebandtake") a.deleteBandTake ((int) number (2));
+            else if (verb == "folder")       a.setFolderOpen ((int) number (2), words[3] != "closed");
+            else if (verb == "newfolder")    a.addFolder();
             else if (verb == "close")        view.closeSheet();
-            else if (verb == "nameproject")  errors << view.nameProject (words[2] == "rename", line.fromFirstOccurrenceOf (words[2] + " ", false, false));
             else if (verb == "selectall")    a.selectAll();
             else if (verb == "deselect")     a.select ({});
             else if (verb == "zoom")         a.setZoom (number (2), 0.0);
@@ -340,6 +353,16 @@ private:
         root->setProperty ("snap", a.snapOn);
         root->setProperty ("splitTool", a.splitTool);
         root->setProperty ("sheet", view.sheetOpen());
+        root->setProperty ("songs", view.songs.describe());
+        root->setProperty ("currentSong", a.daw.currentSong());
+        root->setProperty ("recordingBand", a.daw.isRecordingBand());
+        root->setProperty ("chosenBandTake", a.chosenBandTake());
+        Array<var> bandTakeList;
+
+        for (const auto& take : a.bandTakes())
+            bandTakeList.add (textIn (take, ids::name));
+
+        root->setProperty ("bandTakes", bandTakeList);
         root->setProperty ("typing", view.textFieldOpen());
         root->setProperty ("keyTaker", keyTaker);
         root->setProperty ("heightScale", a.heightScale);
@@ -364,6 +387,11 @@ private:
             r->setProperty ("y", row.y - a.scrollY);
             r->setProperty ("height", row.height);
             r->setProperty ("midi", row.midi);
+            r->setProperty ("folder", row.folder);
+            r->setProperty ("band", row.band);
+            r->setProperty ("open", row.open);
+            r->setProperty ("depth", row.depth);
+            r->setProperty ("inside", (int) row.inside.size());
             r->setProperty ("beneath", (int) row.beneath.size());
             r->setProperty ("laneHeight", row.laneHeight);
             r->setProperty ("gainNow", a.automatedValue (row.node, false, a.daw.position()));

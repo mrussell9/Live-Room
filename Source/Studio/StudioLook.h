@@ -234,6 +234,34 @@ namespace icons
         return stroked (line, 1.5f);
     }
 
+    inline Path chevronRight()
+    {
+        Path line;
+        line.startNewSubPath (6.5f, 4.5f);
+        line.lineTo (10.0f, 8.0f);
+        line.lineTo (6.5f, 11.5f);
+        return stroked (line, 1.5f);
+    }
+
+    inline Path chevronLeft()
+    {
+        Path line;
+        line.startNewSubPath (9.5f, 4.5f);
+        line.lineTo (6.0f, 8.0f);
+        line.lineTo (9.5f, 11.5f);
+        return stroked (line, 1.5f);
+    }
+
+    inline Path cross()
+    {
+        Path line;
+        line.startNewSubPath (4.5f, 4.5f);
+        line.lineTo (11.5f, 11.5f);
+        line.startNewSubPath (11.5f, 4.5f);
+        line.lineTo (4.5f, 11.5f);
+        return stroked (line, 1.4f);
+    }
+
     inline Path fit()
     {
         // two arrowheads pushing out to two posts: everything, edge to edge

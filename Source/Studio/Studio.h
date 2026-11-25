@@ -42,6 +42,28 @@ public:
     bool openProject (const String& name);
     void saveProject();                          // also happens by itself after edits, and when recording stops
 
+    // ---- songs. Each song the band records is a project of its own. The ones in use are kept as tabs, in
+    //      order; switching is quick and loses nothing (the song being left is saved first). None of these
+    //      work while recording or exporting (they return false).
+    StringArray songTabs() const;                // project names, in tab order; always includes the open one
+    String currentSong() const;
+    bool newSong (const String& name);           // a fresh project (band's tempo, device's rate) in a new tab, and opens it
+    bool switchSong (const String& name);        // opens it, adding a tab if it has none
+    bool renameSong (const String& newName);     // the open one
+    void closeSongTab (const String& name);      // takes the tab away; the project stays on disk. Not the last tab.
+    void moveSongTab (const String& name, int toIndex);
+
+    // ---- recording the whole band in one go, from anywhere in the app
+    /** Records every band member at once as one band take: makes sure each has their tracks, inside the folder
+        "Full Band Live Takes" (made if missing, kept closed), starts from the beginning of the song after the
+        count-in, and while recording nothing recorded earlier in that folder is heard. When it stops, the take is
+        a BANDTAKE (Project.h) named "Take N" and is the chosen one; arming is put back as it was.
+        False, with message() saying why, if it can't start.
+    */
+    bool recordBand();
+    bool isRecordingBand() const;
+    ValueTree bandFolder (bool createIfMissing);
+
     // ---- transport
     void play();                                 // from the current position
     void stop();                                 // stops playing or recording; a second stop returns to where play began

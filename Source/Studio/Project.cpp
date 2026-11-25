@@ -86,7 +86,8 @@ int smallIntOf (const ValueTree& v, const Identifier& property)
 
 int64 endOf (const ValueTree& clip)                                 { return intOf (clip, ids::start) + intOf (clip, ids::length); }
 
-bool isKind (const String& kind)                                    { return kind == "audio" || kind == "midi"; }
+bool isKind (const String& kind)                                    { return kind == "audio" || kind == "midi" || kind == "folder"; }
+bool isFolder (const ValueTree& track)                              { return textOf (track, ids::kind) == "folder"; }
 bool isMidiTrack (const ValueTree& track)                           { return textOf (track, ids::kind) == "midi"; }
 bool isTimed (const ValueTree& v)                                   { return v.hasType (ids::NOTE) || v.hasType (ids::CC) || v.hasType (ids::EVENT); }
 bool isStatus (const String& status)                                { return status == "polyAftertouch" || status == "aftertouch" || status == "pitchBend" || status == "program"; }
@@ -97,8 +98,8 @@ int sensibleBeatsPerBar (int beats)                                 { return jli
 
 String sensibleSource (const String& kind, const String& source)
 {
-    if (kind == "midi")
-        return {};   // a midi track always plays through its member's plugin: it has no wet or dry
+    if (kind == "midi" || kind == "folder")
+        return {};   // a midi track always plays through its member's plugin: it has no wet or dry. Nor has a folder.
 
     return source == "dry" ? "dry" : "wet";
 }
@@ -1046,8 +1047,33 @@ bool Project::set (const ValueTree& nodeToChange, const Identifier& property, co
 
     // Everything not named here is refused: either it has its own function (which keeps clips inside their
     // files, points in order and so on), or it is not something an edit may change (ids, a track's kind).
+    if (node.hasType (ids::BANDTAKE) && node.getParent() == tree)
+    {
+        if (property == ids::name && value.isString() && value.toString().trim().isNotEmpty())
+        {
+            node.setProperty (property, value.toString().trim(), &undo);
+            return true;
+        }
+
+        return false;
+    }
+
     if (node.hasType (ids::TRACK) && node.getParent() == tree)
     {
+        // A folder holds no sound of its own: it has a name, a colour, a height, mute and solo (for all inside
+        // it), and whether it is shown open.
+        if (isFolder (node))
+        {
+            if (property == ids::open && isYesNo (value))
+            {
+                node.setProperty (property, (bool) value, &undo);
+                return true;
+            }
+
+            if (! (property == ids::name || property == ids::colour || property == ids::height || property == ids::mute || property == ids::solo))
+                return false;
+        }
+
         if (property == ids::name || property == ids::colour)
         {
             if (! value.isString() || (property == ids::colour && value.toString().trim().isEmpty()))
@@ -1170,9 +1196,86 @@ ValueTree Project::trackWithId (int id) const
     return {};
 }
 
+namespace
+{
+// A track of this project, and a clip on one.
+bool isTrackOf (const ValueTree& project, const ValueTree& track)   { return track.hasType (ids::TRACK) && track.getParent() == project; }
+bool isClipOf (const ValueTree& project, const ValueTree& clip)     { return clip.hasType (ids::CLIP) && isTrackOf (project, clip.getParent()); }
+
+ValueTree folderWithId (const ValueTree& project, int id)
+{
+    if (id > 0)
+        for (const auto& child : project)
+            if (child.hasType (ids::TRACK) && isFolder (child) && smallIntOf (child, ids::id) == id)
+                return child;
+
+    return {};
+}
+
+/** Every folder's tracks are made to come straight after it, in the order they already have; a track whose
+    folder has gone is in none; a folder is in none.
+*/
+void tidyFolders (ValueTree& project, UndoManager& undo)
+{
+    Array<ValueTree> folders;
+
+    for (auto child : project)
+    {
+        if (! child.hasType (ids::TRACK) || ! child.hasProperty (ids::parent))
+            continue;
+
+        if (isFolder (child) || ! folderWithId (project, smallIntOf (child, ids::parent)).isValid())
+            child.removeProperty (ids::parent, &undo);
+    }
+
+    for (const auto& child : project)
+        if (child.hasType (ids::TRACK) && isFolder (child))
+            folders.add (child);
+
+    for (const auto& folder : folders)
+    {
+        Array<ValueTree> inside;
+
+        for (const auto& child : project)
+            if (child.hasType (ids::TRACK) && ! isFolder (child) && smallIntOf (child, ids::parent) == smallIntOf (folder, ids::id))
+                inside.add (child);
+
+        for (int k = 0; k < inside.size(); ++k)
+        {
+            const int now = project.indexOf (inside.getReference (k));
+            const int wanted = project.indexOf (folder) + 1 + k;
+
+            if (now != wanted)
+                project.moveChild (now, now < wanted ? wanted - 1 : wanted, &undo);
+        }
+    }
+}
+
+/** A track that has just been put somewhere among the tracks: if that is in the middle of a folder's tracks it
+    belongs to that folder; if it is outside the folder it was in, it has left it.
+*/
+void settleInFolder (ValueTree& project, const ValueTree& placed, int wasIn, UndoManager& undo)
+{
+    auto track = placed;
+    const int index = project.indexOf (track);
+    const auto before = index > 0 ? project.getChild (index - 1) : ValueTree();
+    const auto after = project.getChild (index + 1);
+
+    const auto folderAbove = before.hasType (ids::TRACK) ? (isFolder (before) ? smallIntOf (before, ids::id) : smallIntOf (before, ids::parent)) : 0;
+    const auto belowIsInside = after.hasType (ids::TRACK) && ! isFolder (after) && folderAbove > 0 && smallIntOf (after, ids::parent) == folderAbove;
+    const auto now = folderAbove > 0 && (belowIsInside || folderAbove == wasIn) ? folderAbove : 0;
+
+    if (now != smallIntOf (track, ids::parent))
+    {
+        if (now > 0)   track.setProperty (ids::parent, now, &undo);
+        else           track.removeProperty (ids::parent, &undo);
+    }
+}
+}
+
 ValueTree Project::addTrack (const String& trackName, const String& kind, const String& memberUid, const String& source, int atIndex)
 {
-    if (! isKind (kind))
+    if (! isKind (kind) || kind == "folder")   // (a folder is made with addFolder)
         return {};
 
     // Tracks are kept ahead of the project's other children (markers), so a track's number is its place.
@@ -1183,13 +1286,20 @@ ValueTree Project::addTrack (const String& trackName, const String& kind, const 
     auto newTrack = makeTrack (id, trackName, kind, trackColours[(size_t) id % std::size (trackColours)], memberUid,
                                sensibleSource (kind, source), 0.0, 0.0, false, false, false, defaultTrackHeight);
     tree.addChild (newTrack, index, &undo);
+    settleInFolder (tree, newTrack, 0, undo);
     return newTrack;
 }
 
 void Project::removeTrack (const ValueTree& trackToRemove)
 {
-    if (trackToRemove.hasType (ids::TRACK) && trackToRemove.getParent() == tree)
-        tree.removeChild (trackToRemove, &undo);
+    if (! (trackToRemove.hasType (ids::TRACK) && trackToRemove.getParent() == tree))
+        return;
+
+    if (isFolder (trackToRemove))   // its tracks are let out, not removed
+        for (auto inside : tracksIn (trackToRemove))
+            inside.removeProperty (ids::parent, &undo);
+
+    tree.removeChild (trackToRemove, &undo);
 }
 
 void Project::moveTrack (const ValueTree& trackToMove, int toIndex)
@@ -1199,9 +1309,197 @@ void Project::moveTrack (const ValueTree& trackToMove, int toIndex)
 
     const int from = tree.indexOf (trackToMove);
     const int to = jlimit (0, numTracks() - 1, toIndex);
+    const int wasIn = smallIntOf (trackToMove, ids::parent);
 
     if (from != to)
         tree.moveChild (from, to, &undo);
+
+    if (! isFolder (trackToMove))
+        settleInFolder (tree, trackToMove, wasIn, undo);
+
+    tidyFolders (tree, undo);   // (a folder that moved takes its tracks with it; no folder's tracks are left split up)
+}
+
+//==============================================================================
+// Folders
+ValueTree Project::addFolder (const String& folderName, int atIndex)
+{
+    const int count = numTracks();
+    const int index = atIndex < 0 || atIndex > count ? count : atIndex;
+    const int id = takeNextId (tree);
+
+    auto folder = makeTrack (id, folderName, "folder", trackColours[(size_t) id % std::size (trackColours)], {}, {},
+                             0.0, 0.0, false, false, false, defaultTrackHeight);
+    folder.setProperty (ids::open, true, nullptr);
+    tree.addChild (folder, index, &undo);
+    tidyFolders (tree, undo);   // (it may have been asked for in the middle of another folder's tracks)
+    return folder;
+}
+
+void Project::setParent (const ValueTree& trackToPlace, const ValueTree& folderOrInvalid)
+{
+    auto track = trackToPlace;
+
+    if (! isTrackOf (tree, track) || isFolder (track))   // (folders don't go inside folders)
+        return;
+
+    if (isTrackOf (tree, folderOrInvalid) && isFolder (folderOrInvalid))
+    {
+        if (smallIntOf (track, ids::parent) == smallIntOf (folderOrInvalid, ids::id))
+            return;
+
+        // It becomes the last of the folder's tracks: sent to the end of all the tracks, from where tidying
+        // brings it up behind the others.
+        track.setProperty (ids::parent, smallIntOf (folderOrInvalid, ids::id), &undo);
+
+        if (const int from = tree.indexOf (track), last = numTracks() - 1; from != last)
+            tree.moveChild (from, last, &undo);
+    }
+    else if (track.hasProperty (ids::parent))
+    {
+        track.removeProperty (ids::parent, &undo);   // (tidying leaves it just after the folder's remaining tracks)
+    }
+    else
+    {
+        return;
+    }
+
+    tidyFolders (tree, undo);
+}
+
+Array<ValueTree> Project::tracksIn (const ValueTree& folder) const
+{
+    Array<ValueTree> inside;
+
+    if (isTrackOf (tree, folder) && isFolder (folder))
+        for (const auto& child : tree)
+            if (child.hasType (ids::TRACK) && smallIntOf (child, ids::parent) == smallIntOf (folder, ids::id) && ! isFolder (child))
+                inside.add (child);
+
+    return inside;
+}
+
+ValueTree Project::folderOf (const ValueTree& track) const
+{
+    return isTrackOf (tree, track) ? folderWithId (tree, smallIntOf (track, ids::parent)) : ValueTree();
+}
+
+//==============================================================================
+// Band takes
+Array<ValueTree> Project::bandTakes() const
+{
+    Array<ValueTree> takes;
+
+    for (const auto& child : tree)
+        if (child.hasType (ids::BANDTAKE))
+            takes.add (child);
+
+    return takes;
+}
+
+ValueTree Project::addBandTake (int64 start, const String& takeName)
+{
+    auto number = 1;
+
+    for (const auto& take : bandTakes())
+        if (const auto text = textOf (take, ids::name); text.startsWith ("Take "))
+            number = jmax (number, text.substring (5).getIntValue() + 1);
+
+    ValueTree take (ids::BANDTAKE);
+    take.setProperty (ids::id, takeNextId (tree), nullptr);
+    take.setProperty (ids::name, takeName.trim().isNotEmpty() ? takeName.trim() : "Take " + String (number), nullptr);
+    take.setProperty (ids::start, jmax ((int64) 0, start), nullptr);
+    take.setProperty (ids::length, (int64) 0, nullptr);
+    take.setProperty (ids::when, Time::getCurrentTime().toISO8601 (true), nullptr);
+    tree.appendChild (take, &undo);
+    return take;
+}
+
+void Project::setPass (const ValueTree& clipToMark, const ValueTree& bandTake)
+{
+    auto clip = clipToMark;
+
+    if (! isClipOf (tree, clip))
+        return;
+
+    if (! (bandTake.hasType (ids::BANDTAKE) && bandTake.getParent() == tree))
+    {
+        clip.removeProperty (ids::pass, &undo);
+        return;
+    }
+
+    clip.setProperty (ids::pass, smallIntOf (bandTake, ids::id), &undo);
+
+    // The band take is as long as the longest of its clips.
+    auto take = bandTake;
+    const auto reach = endOf (clip) - intOf (take, ids::start);
+
+    if (reach > intOf (take, ids::length))
+        take.setProperty (ids::length, reach, &undo);
+}
+
+Array<ValueTree> Project::clipsOf (const ValueTree& bandTake) const
+{
+    Array<ValueTree> clips;
+
+    if (const auto id = smallIntOf (bandTake, ids::id); id > 0 && bandTake.hasType (ids::BANDTAKE) && bandTake.getParent() == tree)
+        for (const auto& track : tree)
+            if (track.hasType (ids::TRACK))
+                for (const auto& clip : track)
+                    if (clip.hasType (ids::CLIP) && smallIntOf (clip, ids::pass) == id)
+                        clips.add (clip);
+
+    return clips;
+}
+
+void Project::chooseBandTake (const ValueTree& bandTake)
+{
+    const auto id = smallIntOf (bandTake, ids::id);
+    const auto chosen = clipsOf (bandTake);
+
+    if (chosen.isEmpty())
+        return;
+
+    for (const auto& clip : chosen)   // heard, and anything else of its take group that overlaps it gives way
+        chooseTake (clip);
+
+    // Every other band take goes quiet altogether, not only where this one covers it: a shorter take must not
+    // be followed by the tail of a longer one.
+    for (const auto& track : tree)
+        if (track.hasType (ids::TRACK))
+            for (auto clip : track)
+                if (clip.hasType (ids::CLIP) && smallIntOf (clip, ids::pass) > 0 && smallIntOf (clip, ids::pass) != id && ! boolOf (clip, ids::mute))
+                    clip.setProperty (ids::mute, true, &undo);
+}
+
+ValueTree Project::chosenBandTake() const
+{
+    const auto takes = bandTakes();
+
+    for (int i = takes.size(); --i >= 0;)
+    {
+        const auto clips = clipsOf (takes.getReference (i));
+        auto allHeard = ! clips.isEmpty();
+
+        for (const auto& clip : clips)
+            allHeard = allHeard && ! boolOf (clip, ids::mute);
+
+        if (allHeard)
+            return takes.getReference (i);
+    }
+
+    return {};
+}
+
+void Project::removeBandTake (const ValueTree& bandTake)
+{
+    if (! (bandTake.hasType (ids::BANDTAKE) && bandTake.getParent() == tree))
+        return;
+
+    for (auto clip : clipsOf (bandTake))
+        clip.getParent().removeChild (clip, &undo);
+
+    tree.removeChild (bandTake, &undo);
 }
 
 ValueTree Project::trackFor (const String& memberUid, const String& kind, const String& source) const
@@ -1216,17 +1514,9 @@ ValueTree Project::trackFor (const String& memberUid, const String& kind, const 
     return {};
 }
 
-//==============================================================================
-namespace
-{
-// A track of this project, and a clip on one.
-bool isTrackOf (const ValueTree& project, const ValueTree& track)   { return track.hasType (ids::TRACK) && track.getParent() == project; }
-bool isClipOf (const ValueTree& project, const ValueTree& clip)     { return clip.hasType (ids::CLIP) && isTrackOf (project, clip.getParent()); }
-}
-
 ValueTree Project::addAudioClip (const ValueTree& onTrack, const String& fileName, int64 start, int64 clipLength, int64 offset)
 {
-    if (! isTrackOf (tree, onTrack) || isMidiTrack (onTrack) || ! isPlainFileName (fileName) || clipLength <= 0)
+    if (! isTrackOf (tree, onTrack) || isMidiTrack (onTrack) || isFolder (onTrack) || ! isPlainFileName (fileName) || clipLength <= 0)
         return {};
 
     start = jmax ((int64) 0, start);
@@ -1796,3 +2086,4 @@ void Project::removeMarker (const ValueTree& marker)
         tree.removeChild (marker, &undo);
 }
 }
+

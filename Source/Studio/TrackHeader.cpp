@@ -175,6 +175,20 @@ TrackHeader::TrackHeader (Arrange& arrange, const ValueTree& t)  : track (t), a 
         b->quiet = true;
     }
 
+    // a folder's own controls: the triangle that opens it and, on the band's folder, which take is heard
+    for (auto* b : { &openButton, &previousTake, &nextTake, &takeChooser })
+    {
+        addChildComponent (b);
+        b->iconSize = 12.0f;
+    }
+
+    takeChooser.outlined = true;
+    takeChooser.chevron = true;
+    openButton.onClick = [this] { a.setFolderOpen ((int) numberIn (track, ids::id), ! flagIn (track, ids::open)); };
+    previousTake.onClick = [this] { a.chooseBandTake (jmax (0, (a.chosenBandTake() < 0 ? a.bandTakes().size() : a.chosenBandTake()) - 1)); };
+    nextTake.onClick = [this] { a.chooseBandTake (jmin (a.bandTakes().size() - 1, a.chosenBandTake() + 1)); };
+    takeChooser.onClick = [this] { showBandTakeMenu(); };
+
     takesButton.onClick = [this] { a.showTakes ((int) numberIn (track, ids::id), a.takesOpen.count ((int) numberIn (track, ids::id)) == 0); };
     autoButton.onClick = [this] { showAutomationMenu(); };
 
@@ -190,6 +204,39 @@ TrackHeader::TrackHeader (Arrange& arrange, const ValueTree& t)  : track (t), a 
     pan.onDrag = [this] { a.project.set (track, ids::pan, pan.value); a.say ("Pan " + look::panText (pan.value)); };
 
     refresh();
+}
+
+bool TrackHeader::isBandFolder() const
+{
+    return isFolder() && a.daw.bandFolder (false) == track;
+}
+
+void TrackHeader::showBandTakeMenu()
+{
+    enum { renameIt = 1000, remove };
+    const auto takes = a.bandTakes();
+    const auto chosen = a.chosenBandTake();
+    PopupMenu menu;
+    menu.addSectionHeader ("Takes of the whole band");
+
+    for (int i = 0; i < takes.size(); ++i)
+        menu.addItem (i + 1, textIn (takes[i], ids::name), true, i == chosen);
+
+    if (takes.isEmpty())
+        menu.addItem (-1, "None yet: press Record Band", false);
+
+    menu.addSeparator();
+    menu.addItem (renameIt, "Rename this take...", chosen >= 0);
+    menu.addItem (remove, "Delete this take", chosen >= 0);
+
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (takeChooser), [&arrange = a, chosen, takes] (int result)
+    {
+        if (result == remove)             arrange.deleteBandTake (chosen);
+        else if (result == renameIt && arrange.askName != nullptr && isPositiveAndBelow (chosen, takes.size()))
+            arrange.askName ("Rename band take", textIn (takes[chosen], ids::name), [&arrange, chosen] (const String& name) { arrange.renameBandTake (chosen, name); });
+        else if (result > 0 && result <= takes.size())
+            arrange.chooseBandTake (result - 1);
+    });
 }
 
 const TrackRow* TrackHeader::row() const
@@ -278,9 +325,30 @@ void TrackHeader::refresh()
     volume.setValue ((double) track.getProperty (ids::gainDb));
     pan.setValue ((double) track.getProperty (ids::pan));
 
+    // a folder: a triangle, a name, mute and solo for everything inside; and on the band's, which take is heard
+    const auto folder = isFolder(), band = isBandFolder();
+    openButton.setVisible (folder);
+    openButton.icon = ! track.hasProperty (ids::open) || flagIn (track, ids::open) ? icons::chevron() : icons::chevronRight();
+
+    for (auto* c : std::initializer_list<Component*> { &armButton, &volume, &pan, &autoButton })
+        c->setVisible (! folder);
+
+    for (auto* c : std::initializer_list<Component*> { &previousTake, &nextTake, &takeChooser })
+        c->setVisible (band);
+
+    if (band)
+    {
+        const auto takes = a.bandTakes();
+        const auto chosen = a.chosenBandTake();
+        takeChooser.label = takes.isEmpty() ? String ("No takes yet") : chosen >= 0 ? textIn (takes[chosen], ids::name) + " of " + String (takes.size())
+                                                                                   : String (takes.size()) + (takes.size() == 1 ? " take" : " takes");
+        previousTake.setEnabled (takes.size() > 1 && chosen != 0);
+        nextTake.setEnabled (takes.size() > 1 && chosen < takes.size() - 1);
+    }
+
     const auto id = (int) numberIn (track, ids::id);
     const auto* r = row();
-    takesButton.setVisible (r != nullptr && ! r->takes.empty());
+    takesButton.setVisible (! folder && r != nullptr && ! r->takes.empty());
     takesButton.setToggleState (a.takesOpen.count (id) != 0, dontSendNotification);
     const auto found = a.automationOpen.find (id);
     autoButton.setToggleState (found != a.automationOpen.end() && found->second != 0, dontSendNotification);
@@ -300,6 +368,27 @@ void TrackHeader::resized()
 {
     const auto w = getWidth(), h = jmin (getHeight(), mainHeight);
     const auto left = 14, right = w - 20;
+
+    if (isFolder())
+    {
+        // one line: triangle, name, mute, solo; the band's take chooser on a second line when there is room
+        const auto twoLines = isBandFolder() && h >= 60;
+        const auto y = twoLines ? 6 : (h - 22) / 2;
+        openButton.setBounds (8, y, 22, 22);
+        soloButton.setBounds (right - 24, y, 24, 22);
+        muteButton.setBounds (right - 52, y, 24, 22);
+        name.setBounds (34, y + 2, muteButton.getX() - 40 - (isBandFolder() && ! twoLines ? 124 : 0), 18);
+        meterArea = {};
+        badgeArea = {};
+        subtitleArea = {};
+
+        auto chooser = twoLines ? Rectangle<int> (34, h - 9 - 24, right - 34, 24) : Rectangle<int> (name.getRight() + 4, y - 1, 120, 24);
+        previousTake.setBounds (chooser.removeFromLeft (twoLines ? 24 : 0));
+        nextTake.setBounds (chooser.removeFromRight (twoLines ? 24 : 0));
+        takeChooser.setBounds (chooser.reduced (twoLines ? 4 : 0, 0));
+        return;
+    }
+
     meterArea = { w - 12, 7, 5, jmax (4, h - 15) };
     const auto compact = h < 50;        // one line: name, then the three buttons
     const auto roomy = h >= 72;         // room for the line that says what the track is
@@ -355,6 +444,18 @@ void TrackHeader::paint (Graphics& g)
     const auto colour = look::colourOf (track);
 
     g.fillAll (ui::panel);
+
+    if (isFolder())
+    {
+        // a folder's header: a touch lighter than a track's, with an amber edge on the band's
+        g.setColour (Colours::white.withAlpha (0.03f));
+        g.fillRect (getLocalBounds());
+        g.setColour ((isBandFolder() ? ui::accent : ui::dimText).withMultipliedAlpha (muted ? 0.45f : 1.0f));
+        g.fillRect (0, 0, 4, h - 1);
+        g.setColour (Colours::black.withAlpha (0.5f));
+        g.fillRect (0, h - 1, getWidth(), 1);
+        return;
+    }
 
     // the lanes open beneath the clips, each named here
     if (const auto* r = row())
@@ -456,6 +557,9 @@ void TrackHeader::paint (Graphics& g)
 
 void TrackHeader::tick()
 {
+    if (isFolder())
+        return;
+
     const auto level = a.levelOf ((int) numberIn (track, ids::id));
 
     if (std::abs (meterPosition (level) - meterPosition (shownLevel)) > 0.004f)
@@ -544,9 +648,13 @@ void TrackHeader::mouseDrag (const MouseEvent& e)
             break;
         }
 
-    if (line != a.dropLine)
+    // at the foot of an open folder, holding the pointer to the right drops the track inside it; to the left, after it
+    const auto into = e.getEventRelativeTo (getParentComponent()).x > 60;
+
+    if (line != a.dropLine || into != a.dropInto)
     {
         a.dropLine = line;
+        a.dropInto = into;
         getParentComponent()->repaint();
     }
 }
@@ -558,22 +666,22 @@ void TrackHeader::mouseUp (const MouseEvent&)
     if (std::exchange (reordering, false))
     {
         const auto line = std::exchange (a.dropLine, -1);
-        const auto from = a.project.tree.indexOf (track);
-        auto tracksBefore = 0;   // (the project's children are not only tracks)
-
-        for (int i = 0; i < from; ++i)
-            tracksBefore += a.project.tree.getChild (i).hasType (ids::TRACK) ? 1 : 0;
-
         setMouseCursor (MouseCursor::NormalCursor);
         getParentComponent()->repaint();
 
-        if (line >= 0 && line != tracksBefore && line != tracksBefore + 1)
-            a.moveTrackTo ((int) numberIn (track, ids::id), line > tracksBefore ? line - 1 : line);
+        if (line >= 0)
+            a.dropTrack ((int) numberIn (track, ids::id), line, a.dropInto);
     }
 }
 
 void TrackHeader::mouseDoubleClick (const MouseEvent& e)
 {
+    if (isFolder() && e.eventComponent == this)
+    {
+        a.setFolderOpen ((int) numberIn (track, ids::id), ! flagIn (track, ids::open));
+        return;
+    }
+
     if (e.eventComponent == this && e.y >= getHeight() - 5)
     {
         a.project.beginEdit ("Resize track");
@@ -654,8 +762,15 @@ void HeaderList::paintOverChildren (Graphics& g)
 
     const auto& rows = a.rows();
     const auto y = (a.dropLine < (int) rows.size() ? rows[(size_t) a.dropLine].y : a.contentHeight()) - a.scrollY;
+
+    // (indented when the track would land inside a folder)
+    auto inside = a.dropLine < (int) rows.size() && rows[(size_t) a.dropLine].depth > 0;
+
+    if (! inside && a.dropInto && a.dropLine > 0 && a.dropLine <= (int) rows.size())
+        inside = rows[(size_t) a.dropLine - 1].depth > 0 || (rows[(size_t) a.dropLine - 1].folder && rows[(size_t) a.dropLine - 1].open);
+
     g.setColour (ui::accent);
-    g.fillRect (0, y - 1, getWidth(), 3);
+    g.fillRect (inside ? 16 : 0, y - 1, getWidth() - (inside ? 16 : 0), 3);
 }
 
 void HeaderList::rebuild()
@@ -690,8 +805,9 @@ void HeaderList::layOut()
 
     for (int i = 0; i < headers.size() && i < (int) rows.size(); ++i)
     {
+        const auto indent = rows[(size_t) i].depth * 14;   // a track inside a folder stands in from the edge
         headers[i]->mainHeight = rows[(size_t) i].laneHeight;
-        headers[i]->setBounds (0, rows[(size_t) i].y - a.scrollY, getWidth(), rows[(size_t) i].height);
+        headers[i]->setBounds (indent, rows[(size_t) i].y - a.scrollY, getWidth() - indent, rows[(size_t) i].height);
         headers[i]->resized();
     }
 }

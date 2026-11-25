@@ -38,7 +38,7 @@ private:
 };
 
 //==============================================================================
-/** The Studio's transport bar: the project, play and record, the read-out, loop, punch, click and count-in,
+/** The Studio's transport bar: play and record, the read-out, loop, punch, click and count-in,
     and the editing switches (snap, the split tool, follow).
 */
 class TransportBar final : public Component
@@ -51,8 +51,7 @@ public:
     void refresh();                      // the transport, project or switches changed
     void tick (int64 position);          // call often: keeps the read-out moving
 
-    std::function<void()> onProjectMenu, onExport;
-    IconButton projectButton { "Project", {} };
+    std::function<void()> onExport;
 
     // what the buttons do, also reached from the keyboard
     void togglePlay();
@@ -80,6 +79,5 @@ private:
                exportButton { "Export", {}, "Export the mix, or every track, as audio files (Cmd-E)" };
     PositionDisplay display;
     Array<int> dividers;
-    bool dirtyShown = false;
 };
 }

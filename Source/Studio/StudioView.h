@@ -2,11 +2,13 @@
 
 #include "TransportBar.h"
 #include "PianoRoll.h"
+#include "SongTabs.h"
 
 /** The Studio tab: Live Room's arrange view.
 
     HOW IT IS PUT TOGETHER
-      TransportBar   the project, play and record, the read-out, loop, punch, click, count-in, snap   (TransportBar.*)
+      SongTabs       a tab for each song the band is recording                                          (SongTabs.*)
+      TransportBar   play and record, the read-out, loop, punch, click, count-in, snap   (TransportBar.*)
       Ruler          bars and beats, the loop and punch ranges                                          (Ruler.cpp)
       HeaderList     one TrackHeader per track, down the left                                           (TrackHeader.cpp)
       Lanes          the clips, and every edit made with the mouse                                      (Lanes.cpp)
@@ -39,15 +41,14 @@ public:
 
     // the panels that open over the view
     void showExport();
-    void showProjectName (bool renaming);
     void closeSheet();
-    String nameProject (bool renaming, const String& name);   // makes or renames the project; returns what went wrong, if anything
     bool sheetOpen() const                        { return sheet != nullptr; }
     bool textFieldOpen() const;                   // something in the Studio is being typed into
 
     // The parts (public so that the developer's test driver, StudioTest.cpp, can reach them).
     Engine& engine;
     Arrange arrange;
+    SongTabs songs { engine };           // one tab for each song, along the top
     TransportBar bar { arrange };
     Component timeline;                  // holds the ruler, the lanes and the playhead, and clips them to its edges
     Ruler ruler { arrange };
@@ -76,7 +77,6 @@ private:
     void syncScrollBars();
     void wheel (const MouseEvent&, const MouseWheelDetails&, Component& from);
     void magnify (const MouseEvent&, float scale, Component& from);
-    void showProjectMenu();
     void showAddMenu();
     void projectSwitched();
     void showSheet (std::unique_ptr<Component> card);
