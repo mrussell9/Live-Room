@@ -4672,7 +4672,7 @@ function showRecord() {
     more.addEventListener('click', () => openChoices(t.name, [{ rows: [
       { name: 'Rename…', go: () => askName('Rename take', t.name, name => recSend({ a: 'bandRename', id: t.id, name })) },
       { name: 'Delete…', danger: true, go: () => openChoices('Delete ' + t.name + '?', [{ rows: [
-          { name: 'Delete ' + t.name, danger: true, sub: 'Can be undone', go: () => { recSend({ a: 'bandDelete', id: t.id }); toast('Deleted ' + t.name, false, 'Undo', () => recSend({ a: 'bandUndo' })); } }] }]) }] }]));
+          { name: 'Delete ' + t.name, danger: true, sub: 'Can be undone', go: () => { recSend({ a: 'bandDelete', id: t.id }); toast('Deleted ' + t.name, false, 'Undo', () => recSend({ a: 'bandUndo', name: t.name })); } }] }]) }] }]));
     updaters.push(() => {
       const s = recState(), on = !!s && s.playing && t.chosen;
       play.classList.toggle('on', on);

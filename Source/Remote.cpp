@@ -495,7 +495,9 @@ var describeRecording (Engine& engine)
     set (o, "countInBars", daw.countInBars());
     set (o, "takes", takes);
     set (o, "canUndo", daw.canUndo());
-    set (o, "message", daw.message());
+    // (a message about a failed save names the folder: a phone is told which song, not where it is on the Mac)
+    const auto projects = daw.projectsFolder().getFullPathName();
+    set (o, "message", daw.message().replace (projects + "/", "").replace (projects, "the Projects folder"));
     set (o, "result", result);
     return o;
 }
@@ -547,8 +549,13 @@ bool bandCommand (Engine& engine, const String& action, const var& command)
     }
     else if (action == "bandUndo")
     {
-        if (! daw.canUndo() || ! daw.undo())
-            problem = recording ? String (whileRecording) : String ("There is nothing to undo.");
+        // The phone's Undo only ever takes back the delete it has just made: never whatever else was last done.
+        const auto wanted = "Delete " + typedName (command["name"]);
+
+        if (recording)                                            problem = whileRecording;
+        else if (daw.isExporting())                               problem = "The Mac is exporting a mix. Try again when it has finished.";
+        else if (project.undo.getUndoDescription() != wanted)     problem = "Something else has changed since. Undo it at the Mac.";
+        else if (! daw.undo())                                    problem = "That could not be undone.";
     }
     else if (recording)
     {
@@ -571,10 +578,18 @@ bool bandCommand (Engine& engine, const String& action, const var& command)
         else if (action == "bandRename")
         {
             const auto wanted = typedName (command["name"]);
-            project.beginEdit ("Rename band take");
 
-            if (wanted.isEmpty() || ! project.set (take, studio::ids::name, wanted))
+            if (wanted.isEmpty())
+            {
                 problem = "A take needs a name.";
+            }
+            else
+            {
+                project.beginEdit ("Rename band take");
+
+                if (! project.set (take, studio::ids::name, wanted))
+                    problem = "A take needs a name.";
+            }
         }
         else if (action == "bandDelete")
         {
