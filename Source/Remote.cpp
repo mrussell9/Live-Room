@@ -3,6 +3,7 @@
 #include "Presets.h"
 #include "PluginParameters.h"
 #include "SuperiorState.h"
+#include "Studio/Studio.h"
 #include <csignal>
 #include <CommonCrypto/CommonDigest.h>
 #include <sys/socket.h>
@@ -398,6 +399,238 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
     result.ok = problem.isEmpty();
     result.message = problem;
     lastDrumChange = result;
+}
+
+//==============================================================================
+// ---- recording the band from a phone: the Record screen ----
+
+/*  How the last "band..." or "song..." command went, for the phone that sent it (it sends a tag to know its own). */
+struct BandResult { int tag = 0; bool ok = true; String message; };
+BandResult lastBandResult;        // message thread only
+uint32 lastRecordPress = 0;       // when Record or Stop last did something: a second press within a second is the same press
+uint32 recordingSince = 0;        // when a recording that isn't the whole band's was first seen running
+
+ValueTree bandTakeWithId (studio::Project& project, const var& id)
+{
+    if (id.isInt() || id.isInt64() || id.isDouble())
+        for (const auto& take : project.bandTakes())
+            if ((int) take[studio::ids::id] == (int) id)
+                return take;
+
+    return {};
+}
+
+/*  A name as typed on a phone: one line, no control characters, not absurdly long. (The engine makes a song's
+    name safe as a folder name itself.)
+*/
+String typedName (const var& value)
+{
+    if (! value.isString())
+        return {};
+
+    String clean;
+
+    for (auto c : value.toString().substring (0, 200))
+        if (! CharacterFunctions::isWhitespace (c) || c == ' ')
+            if ((int) c >= 32 && (int) c != 127)
+                clean << c;
+
+    return clean.trim().substring (0, 60).trim();
+}
+
+/*  What the Record screen shows, sent to every phone with the state of the band: the song, whether the band is
+    being recorded, and the song's band takes. Nothing about where anything is kept on this computer.
+*/
+var describeRecording (Engine& engine)
+{
+    auto& daw = engine.studio();
+    auto& project = daw.project();
+    const auto rate = project.sampleRate() > 0.0 ? project.sampleRate() : 48000.0;
+    const auto seconds = [rate] (int64 samples) { return roundToInt ((double) samples / rate * 10.0) / 10.0; };
+    const auto recording = daw.isRecording(), band = daw.isRecordingBand(), countingIn = daw.isCountingIn();
+
+    if (recording && ! band && recordingSince == 0)   recordingSince = Time::getMillisecondCounter();
+    if (! recording)                                  recordingSince = 0;
+
+    auto o = object();
+    Array<var> songs, takes;
+
+    for (const auto& name : daw.songTabs())
+        songs.add (name);
+
+    const auto chosen = project.chosenBandTake();
+
+    for (const auto& take : project.bandTakes())
+    {
+        auto t = object();
+        set (t, "id", (int) take[studio::ids::id]);
+        set (t, "name", take[studio::ids::name].toString());
+        set (t, "seconds", seconds ((int64) take[studio::ids::length]));
+        set (t, "when", take[studio::ids::when].toString());
+        set (t, "chosen", take == chosen);
+        takes.add (t);
+    }
+
+    // a band take is recorded from the start of the song, so the playhead is how long it has been going
+    const auto elapsed = ! recording || countingIn ? 0.0
+                       : band ? jmax (0.0, seconds (daw.position()))
+                              : (double) ((Time::getMillisecondCounter() - recordingSince) / 100) / 10.0;
+
+    auto result = object();
+    set (result, "tag", lastBandResult.tag);
+    set (result, "ok", lastBandResult.ok);
+    set (result, "message", lastBandResult.message);
+
+    set (o, "song", daw.currentSong());
+    set (o, "songs", songs);
+    set (o, "recording", recording);
+    set (o, "recordingBand", band);
+    set (o, "countingIn", countingIn);
+    set (o, "exporting", daw.isExporting());
+    set (o, "takeName", daw.recordingTakeName());
+    set (o, "elapsed", elapsed);
+    set (o, "playing", daw.isPlaying() && ! recording);
+    set (o, "position", chosen.isValid() ? jlimit (0.0, 36000.0, seconds (daw.position() - (int64) chosen[studio::ids::start])) : 0.0);
+    set (o, "length", chosen.isValid() ? seconds ((int64) chosen[studio::ids::length]) : 0.0);
+    set (o, "countInBars", daw.countInBars());
+    set (o, "takes", takes);
+    set (o, "canUndo", daw.canUndo());
+    set (o, "message", daw.message());
+    set (o, "result", result);
+    return o;
+}
+
+/*  The Record screen's commands. Each does what the matching control on the Mac does and no more: nothing
+    about songs or takes changes while a recording is being made, and every refusal is told to the phone in
+    words (lastBandResult). Returns false if the action isn't one of these.
+*/
+bool bandCommand (Engine& engine, const String& action, const var& command)
+{
+    static const StringArray known { "bandRecord", "bandStop", "bandPlay", "bandChoose", "bandRename", "bandDelete", "bandUndo",
+                                     "song", "songNew", "songRename", "countIn", "bandDismiss" };
+
+    if (! known.contains (action))
+        return false;
+
+    auto& daw = engine.studio();
+    auto& project = daw.project();
+    const auto recording = daw.isRecording() || daw.isCountingIn();
+    const auto now = Time::getMillisecondCounter();
+    const auto samePress = now - lastRecordPress < 1000;
+    const char* const whileRecording = "The band is being recorded. Stop the recording first.";
+    String problem;
+
+    if (action == "bandRecord")
+    {
+        // One press does one thing, as on the Mac: a second tap within a second is not a new press.
+        if (recording)        problem = samePress ? String() : String ("Already recording.");
+        else if (! samePress)
+        {
+            lastRecordPress = now;
+            daw.clearMessage();   // a fresh try: if it can't start, the reason is the Studio's own
+
+            if (! daw.recordBand())
+                problem = daw.message().isNotEmpty() ? daw.message() : String ("The recording could not start.");
+        }
+    }
+    else if (action == "bandStop")
+    {
+        if (! samePress && (recording || daw.isPlaying()))   // (a stop with nothing running would move the playhead)
+        {
+            lastRecordPress = recording ? now : lastRecordPress;
+            daw.stop();
+        }
+    }
+    else if (action == "bandDismiss")
+    {
+        daw.clearMessage();
+    }
+    else if (action == "bandUndo")
+    {
+        if (! daw.canUndo() || ! daw.undo())
+            problem = recording ? String (whileRecording) : String ("There is nothing to undo.");
+    }
+    else if (recording)
+    {
+        problem = whileRecording;   // everything below changes the song or its takes, or moves the playhead
+    }
+    else if (daw.isExporting())
+    {
+        problem = "The Mac is exporting a mix. Try again when it has finished.";
+    }
+    else if (action == "bandPlay" || action == "bandChoose" || action == "bandRename" || action == "bandDelete")
+    {
+        // bandPlay with no id plays the chosen take; with one, that take is chosen first
+        const auto take = action == "bandPlay" && command["id"].isVoid() ? project.chosenBandTake() : bandTakeWithId (project, command["id"]);
+        const auto name = take[studio::ids::name].toString();
+
+        if (! take.isValid())
+        {
+            problem = action == "bandPlay" && command["id"].isVoid() ? "Choose a take to listen to first." : "That take is no longer in this song.";
+        }
+        else if (action == "bandRename")
+        {
+            const auto wanted = typedName (command["name"]);
+            project.beginEdit ("Rename band take");
+
+            if (wanted.isEmpty() || ! project.set (take, studio::ids::name, wanted))
+                problem = "A take needs a name.";
+        }
+        else if (action == "bandDelete")
+        {
+            if (daw.isPlaying())
+                daw.stop();
+
+            project.beginEdit ("Delete " + name);
+            project.removeBandTake (take);
+        }
+        else
+        {
+            if (take != project.chosenBandTake())
+            {
+                project.beginEdit ("Choose " + name);
+                project.chooseBandTake (take);
+            }
+
+            if (action == "bandPlay")
+            {
+                daw.locate ((int64) take[studio::ids::start]);
+
+                if (! daw.isPlaying())
+                    daw.play();
+
+                if (! daw.isPlaying() && daw.message().isNotEmpty())
+                    problem = daw.message();
+            }
+        }
+    }
+    else if (action == "song")
+    {
+        const auto name = command["name"].toString();
+
+        if (! daw.songTabs().contains (name))   problem = "That song is not open on the Mac any more.";
+        else if (! daw.switchSong (name))       problem = daw.message().isNotEmpty() ? daw.message() : String ("That song could not be opened.");
+    }
+    else if (action == "songNew" || action == "songRename")
+    {
+        const auto name = typedName (command["name"]);
+
+        if (name.isEmpty())                                                problem = "A song needs a name.";
+        else if (! (action == "songNew" ? daw.newSong (name) : daw.renameSong (name)))
+            problem = daw.message().isNotEmpty() ? daw.message() : String (action == "songNew" ? "A song could not be started with that name." : "The song could not be given that name.");
+    }
+    else if (action == "countIn")
+    {
+        const auto bars = command["bars"];
+
+        if ((bars.isInt() || bars.isInt64() || bars.isDouble()) && (double) bars == std::floor ((double) bars) && isPositiveAndBelow ((int) bars, 5))
+            daw.setCountInBars ((int) bars);
+        else
+            problem = "The count-in is between none and four bars.";
+    }
+
+    lastBandResult = { (int) command["tag"], problem.isEmpty(), problem };
+    return true;
 }
 }
 
@@ -1066,6 +1299,8 @@ String Remote::describeBand() const
     set (root, "plugins", plugins);
     set (root, "members", people);
 
+    set (root, "band", describeRecording (engine));   // the Record screen: the song, its band takes, whether the band is being recorded
+
     // The Studio's project, transport and tracks (with where the project is kept on this computer): a developer
     // aid for driving a test copy, and nothing a phone in the room uses or should be told.
     if (engine.timeline.describe != nullptr && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
@@ -1222,6 +1457,10 @@ String Remote::describePlugin (Engine& engine, int memberId, bool full)
 void Remote::apply (Engine& engine, const var& command)
 {
     const auto action = command["a"].toString();
+
+    if (bandCommand (engine, action, command))   // recording the band, its takes and its songs
+        return;
+
     auto* owner = engine.find ((int) command["owner"]);
     auto* thing = engine.find ((int) command["id"]);
     const auto db = jlimit (quietestDb, loudestDb, (float) (double) command["db"]);
