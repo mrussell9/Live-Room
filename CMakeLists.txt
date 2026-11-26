@@ -11,6 +11,7 @@ add_subdirectory(third_party/JUCE)
 juce_add_gui_app(LiveRoom
     PRODUCT_NAME                    "Live Room"
     BUNDLE_ID                       com.local.liveroom
+    ICON_BIG                        "${CMAKE_CURRENT_SOURCE_DIR}/Assets/logo/liveroom-icon-1024.png"
     MICROPHONE_PERMISSION_ENABLED   TRUE
     MICROPHONE_PERMISSION_TEXT      "Live Room needs audio input so your guitar, bass and mics can be routed through your plugins."
     NEEDS_WEB_BROWSER               FALSE
@@ -44,6 +45,7 @@ target_sources(LiveRoom PRIVATE
 # Artwork rendered by art/render.py
 juce_add_binary_data(LiveRoomAssets SOURCES
     Assets/room.jpg
+    Assets/appicon.png
     Assets/drums_blue.png
     Assets/drums_black.png
     Assets/toneking_turquoise.png

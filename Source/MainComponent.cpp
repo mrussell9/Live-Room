@@ -2349,11 +2349,39 @@ void MainComponent::paint (Graphics& g)
     g.fillAll (ui::background);
     g.setColour (ui::card);
     g.fillRect (0, 0, getWidth(), topBarHeight);
-    g.setColour (ui::accent);
-    g.fillRoundedRectangle (16.0f, (float) topBarHeight * 0.5f - 7.0f, 3.0f, 14.0f, 1.5f);
+    // the logo: a room with its door, seen from above, and the "live" light in it
+    {
+        const auto box = Rectangle<float> (11.0f, (float) topBarHeight * 0.5f - 14.0f, 28.0f, 28.0f);
+        const auto scale = box.getWidth() / 180.0f;   // (the mark is drawn on a 180 square)
+        const auto fit = AffineTransform::scale (scale).translated (box.getX(), box.getY());
+
+        Path room;
+        room.startNewSubPath (74.0f, 150.0f);
+        room.lineTo (48.0f, 150.0f);   room.quadraticTo (30.0f, 150.0f, 30.0f, 132.0f);
+        room.lineTo (30.0f, 48.0f);    room.quadraticTo (30.0f, 30.0f, 48.0f, 30.0f);
+        room.lineTo (132.0f, 30.0f);   room.quadraticTo (150.0f, 30.0f, 150.0f, 48.0f);
+        room.lineTo (150.0f, 132.0f);  room.quadraticTo (150.0f, 150.0f, 132.0f, 150.0f);
+        room.lineTo (106.0f, 150.0f);
+        g.setColour (ui::text);
+        room.applyTransform (fit);
+        g.strokePath (room, PathStrokeType (14.0f * scale, PathStrokeType::curved, PathStrokeType::rounded));
+
+        const Colour live (0xffe5533d);
+        g.setColour (live);
+        g.fillEllipse (Rectangle<float> (26.0f, 26.0f).withCentre ({ 90.0f, 88.0f }).transformedBy (fit));
+
+        for (const auto side : { -1.0f, 1.0f })
+        {
+            Path wave;   // an arc either side of the light
+            wave.addCentredArc (90.0f, 88.0f, 27.0f, 27.0f, 0.0f, side * MathConstants<float>::pi * 0.25f, side * MathConstants<float>::pi * 0.75f, true);
+            wave.applyTransform (fit);
+            g.strokePath (wave, PathStrokeType (8.0f * scale, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+    }
+
     g.setColour (ui::text);
     g.setFont (ui::font (12.5f, ui::Weight::bold).withExtraKerningFactor (0.16f));
-    g.drawText ("LIVE ROOM", 27, 0, 110, topBarHeight, Justification::centredLeft);
+    g.drawText ("LIVE ROOM", 44, 0, 110, topBarHeight, Justification::centredLeft);
     g.setColour (Colours::black.withAlpha (0.6f));
     g.fillRect (0, topBarHeight - 1, getWidth(), 1);
 
@@ -2432,7 +2460,7 @@ void MainComponent::resized()
 {
     auto area = getLocalBounds();
     auto top = area.removeFromTop (topBarHeight).withSizeKeepingCentre (getWidth() - 32, ui::controlHeight);
-    top.removeFromLeft (114);                                  // the app's name
+    top.removeFromLeft (131);                                  // the logo and the app's name
     stageTab.setBounds (top.removeFromLeft (66).expanded (0, 2));
     mixerTab.setBounds (top.removeFromLeft (66).expanded (0, 2));
     studioTab.setBounds (top.removeFromLeft (66).expanded (0, 2));
