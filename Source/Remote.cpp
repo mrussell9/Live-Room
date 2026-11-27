@@ -7,6 +7,8 @@
 #include <csignal>
 #include <CommonCrypto/CommonDigest.h>
 #include <sys/socket.h>
+#include <dns_sd.h>
+#include <arpa/inet.h>
 
 namespace
 {
@@ -680,6 +682,9 @@ Remote::Remote (Engine& e) : Thread ("Live Room remote"), engine (e)
 
 Remote::~Remote()
 {
+    if (bonjour != nullptr)
+        DNSServiceRefDeallocate (static_cast<DNSServiceRef> (std::exchange (bonjour, nullptr)));
+
     engine.deviceManager.removeMidiInputDeviceCallback ({}, &hitTap);
     stopTimer();
     signalThreadShouldExit();
@@ -811,8 +816,28 @@ void Remote::announce()
 {
     advertiser.reset();
 
+    if (bonjour != nullptr)
+        DNSServiceRefDeallocate (static_cast<DNSServiceRef> (std::exchange (bonjour, nullptr)));
+
     if (boundPort == 0 || ! isListed())
         return;   // a private room says nothing: it is reached only by its address or QR code
+
+    // The phone app finds rooms by Bonjour, as "_liveroom._tcp". (A test copy answers only on this computer,
+    // so it doesn't offer itself to phones.)
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty())
+    {
+        const auto name = roomName().substring (0, 60);
+        const String locked (hasPassword() ? "locked=1" : "locked=0");
+        char text[16] = {};
+        text[0] = (char) locked.length();
+        locked.copyToUTF8 (text + 1, sizeof (text) - 1);
+
+        DNSServiceRef service = nullptr;
+
+        if (DNSServiceRegister (&service, 0, 0, name.toRawUTF8(), "_liveroom._tcp", nullptr, nullptr, htons ((uint16_t) boundPort),
+                                (uint16_t) (1 + locked.length()), text, nullptr, nullptr) == kDNSServiceErr_NoError)
+            bonjour = service;
+    }
 
     // what the other rooms hear: this room's name, and whether it asks for a password
     advertiser = std::make_unique<NetworkServiceDiscovery::Advertiser> (roomService, roomName() + "\t" + (hasPassword() ? "1" : "0"),

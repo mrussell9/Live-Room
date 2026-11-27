@@ -67,6 +67,7 @@ private:
     String roomId;                          // fixed for the life of the room, so a phone can tell one room from another
     bool listed = true;
     std::unique_ptr<NetworkServiceDiscovery::Advertiser> advertiser;
+    void* bonjour = nullptr;           // the same announcement made the way phones' apps look for it (Bonjour)
     std::unique_ptr<NetworkServiceDiscovery::AvailableServiceList> rooms;
 
     void note (const String& line);
