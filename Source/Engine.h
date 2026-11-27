@@ -288,6 +288,17 @@ struct Member
     */
     bool usesAmp() const                 { return (type == InstrumentType::guitar || type == InstrumentType::bass) && amp != noAmp && followsPlugin(); }
     AudioProcessor* processor() const    { return pluginNode != nullptr ? pluginNode->getProcessor() : nullptr; }
+
+    /** Velocity curves: how hard a hit is taken to be, for how hard it arrived. Live Room keeps them (one per
+        drum, by the drum's name: "Kick", "Snare", "Hi-hat", "Rack tom 1"...) and applies them itself before the
+        plugin, so they stay whatever kit the plugin loads. Points run from x = 0 to x = 1 (velocity in), y is
+        velocity out; a drum with no entry passes hits as they come. A curve whose drum the present kit doesn't
+        have simply waits. For an instrument that isn't a drum kit, the entry "*" is for every note.
+    */
+    std::map<String, Array<Point<float>>> velocityCurves;
+    bool velocityImported = false;       // any curves the player had set inside Superior Drummer have been brought over (done once)
+    String velocityNote;                 // if they couldn't be: why, for the phone to show
+    String velocityStamp;                // the note map and curves the feed's table was last made from
 };
 
 //==============================================================================
@@ -349,6 +360,16 @@ public:
     */
     String instrumentName (const Member&) const;
     void setInstrumentName (Member&, const String&);   // empty goes back to the usual name
+
+    /** Sets one drum's velocity curve (see Member::velocityCurves); a straight line from corner to corner (two points)
+        takes it away. False, changing nothing, if the points aren't a curve: 2 to 8 of them, left to right from
+        x = 0 to x = 1, all within 0..1.
+    */
+    bool setVelocityCurve (Member&, const String& drum, const Array<Point<float>>& points);
+    /** Makes the member's feed apply their curves to the notes their plugin's kit has now. Called by itself
+        every second or two (a kit can be changed in the plugin's own window); call it after changing the notes.
+    */
+    void refreshVelocity (Member&);
     Array<Member*> attachmentsOf (int ownerId) const;
     Member* micOf (int ownerId) const;
     Array<Member*> instrumentsOf (const Member& owner) const;   // everything of theirs except microphones
@@ -481,6 +502,9 @@ private:
     void changeListenerCallback (ChangeBroadcaster*) override;
     void timerCallback() override;
     File pictureFile (const Member&) const;
+    void importVelocityCurves (Member&, const String& settingsText);
+    struct VelocityWatch;
+    std::unique_ptr<VelocityWatch> velocityWatch;
 
     File dataDir;
     AudioPluginFormatManager formatManager;

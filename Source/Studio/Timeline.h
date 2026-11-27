@@ -448,10 +448,24 @@ private:
     input, and their "midi" track instead of the live MIDI (unless the track is armed, or silent).
     The bare input and the incoming MIDI are tapped here for recording.
 */
+/** How hard each note is taken to have been hit, for how hard it arrived: Live Room's own velocity curves,
+    worked out in full for every note and velocity so the audio thread only has to look one number up.
+    out[note][velocity]; made once and never changed afterwards.
+*/
+struct VelocityTable
+{
+    uint8 out[128][128];
+};
+
 class MemberFeed final : public AudioProcessor
 {
 public:
     MemberFeed (Timeline&, int memberId);
+
+    /** The member's velocity curves, or none (every hit passes as it came). Message thread. The audio thread
+        picks the new table up at its next block; the old one is freed once no block can still be reading it.
+    */
+    void setVelocityTable (Timeline&, std::shared_ptr<const VelocityTable>);
 
     std::atomic<CaptureSink*> drySink { nullptr };
     std::atomic<MidiSink*> midiSink { nullptr };
@@ -489,12 +503,15 @@ public:
 
 private:
     void endNotes (MidiBuffer&, bool everyChannel);
+    void shapeVelocities (MidiBuffer&) noexcept;
     void noteSent (const uint8* bytes) noexcept;
     void log (int64 at, const uint8* bytes, bool fromTrack) noexcept;
 
     Timeline& timeline;
     const int memberId;
     AudioBuffer<float> scratch;                // 0: the tracks, summed; 1-2: one track; 3-4: one clip
+    std::atomic<const VelocityTable*> velocityTable { nullptr };
+    std::shared_ptr<const VelocityTable> heldVelocityTable;   // message thread: keeps the one in use alive
     std::atomic<uint32> auditionAsked { 0 };
     int auditionNote = -1;                     // the note being tried, and how many samples until it is let go
     int64 auditionLeft = 0;

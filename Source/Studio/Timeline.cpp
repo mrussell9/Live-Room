@@ -1238,6 +1238,29 @@ void MemberFeed::setTestNotes (Timeline& t, std::shared_ptr<const TestNotes> not
     t.retire (std::const_pointer_cast<TestNotes> (std::exchange (heldTestNotes, notes)));
 }
 
+void MemberFeed::setVelocityTable (Timeline& t, std::shared_ptr<const VelocityTable> table)
+{
+    velocityTable.store (table.get(), std::memory_order_release);
+    t.retire (std::const_pointer_cast<VelocityTable> (std::exchange (heldVelocityTable, table)));
+}
+
+/*  The last thing done to the MIDI before the plugin has it, whether it was played just now, comes from a
+    recorded track or is a note being tried: each note-on's velocity is looked up in the member's table.
+    Nothing else is touched (note-offs, a note-on of velocity 0, controllers such as the hi-hat pedal), and
+    with no table nothing is looked at at all. Changes the bytes where they lie: nothing is allocated.
+*/
+void MemberFeed::shapeVelocities (MidiBuffer& midi) noexcept
+{
+    const auto* table = velocityTable.load (std::memory_order_acquire);
+
+    if (table == nullptr)
+        return;
+
+    for (const auto meta : midi)
+        if (meta.numBytes == 3 && (meta.data[0] & 0xf0) == 0x90 && meta.data[2] != 0)
+            const_cast<uint8*> (meta.data)[2] = table->out[meta.data[1] & 0x7f][meta.data[2] & 0x7f];
+}
+
 void MemberFeed::log (int64 at, const uint8* bytes, bool fromTrack) noexcept
 {
     if (const auto index = numSent.load (std::memory_order_relaxed); index < logSize)
@@ -1311,6 +1334,7 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     {
         buffer.copyFrom (1, 0, in, n);
         lastSnapshot = b.snapshot;
+        shapeVelocities (midi);
         return;
     }
 
@@ -1512,6 +1536,10 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         midi.addEvent (MidiMessage::noteOff (1, auditionNote), n - 1);
         auditionNote = -1;
     }
+
+    // Here the live MIDI, a recorded track's and a tried note have all become the one stream the plugin gets.
+    // (What is recorded was tapped above, so a recording stays as it was played.)
+    shapeVelocities (midi);
 
     if (b.rolling || wasDriven)
         for (const auto meta : midi)

@@ -215,16 +215,13 @@ HitTap hitTap;
 struct DrumChange { int tag = 0; bool ok = true; String message; int millis = 0; };
 DrumChange lastDrumChange;   // message thread only
 
-/*  One velocity curve as the phone draws it: always from the left edge to the right, straight if there is none. */
-Array<var> curveForPhone (const superior::Articulation& a)
+/*  One of Live Room's velocity curves as the phone draws it: straight from corner to corner if the drum has none. */
+Array<var> curveForPhone (const Member& m, const String& drum)
 {
-    Array<Point<float>> points;
+    Array<Point<float>> points { Point<float> (0.0f, 0.0f), Point<float> (1.0f, 1.0f) };
 
-    if (! a.curveOff)
-        points = a.curve;
-
-    if (points.isEmpty() || points.getFirst().x > 0.001f)   points.insert (0, { 0.0f, 0.0f });
-    if (points.getLast().x < 0.999f)                        points.add ({ 1.0f, 1.0f });
+    if (const auto kept = m.velocityCurves.find (drum); kept != m.velocityCurves.end())
+        points = kept->second;
 
     Array<var> list;
 
@@ -240,6 +237,7 @@ String describeDrumMap (Member& m)
     const auto text = superior::read (*m.processor());
     const auto kit = superior::describe (text);
     Array<var> pieces;
+    auto pluginCurves = 0;
 
     for (const auto& map : superior::mapping (text))
     {
@@ -255,8 +253,12 @@ String describeDrumMap (Member& m)
             }
 
         Array<var> pads;
-        const superior::Articulation* first = nullptr;
-        auto mixed = false;
+        String drum;
+        auto hasPads = false, inPlugin = false;
+
+        for (const auto& piece : kit.pieces)
+            if (piece.box == map.box)
+                drum = piece.label;
 
         for (const auto& pad : map.pads)
         {
@@ -273,25 +275,17 @@ String describeDrumMap (Member& m)
             set (a, "control", pad.isControl());
             pads.add (a);
 
-            if (pad.isControl())
-                continue;
-
-            if (first == nullptr)
-                first = &pad;
-            else if (JSON::toString (var (curveForPhone (pad)), true) != JSON::toString (var (curveForPhone (*first)), true))
-                mixed = true;   // this drum's pads don't all share one curve (set that way in the plugin, or by its kit preset)
+            hasPads = hasPads || ! pad.isControl();
+            inPlugin = inPlugin || (! pad.isControl() && ! pad.curveOff && ! pad.curve.isEmpty());
         }
 
+        // The curve shown and changed is Live Room's own, kept by the drum's name and applied before the plugin.
+        // (A kit can also have curves inside the plugin, its own or set there by hand: those come after.)
         set (o, "pads", pads);
-        set (o, "curve", first != nullptr ? var (curveForPhone (*first)) : var());
-        set (o, "mixed", mixed);
-        auto rounded = false;   // any of its pads has a curve the plugin rounds between the points
-
-        for (const auto& pad : map.pads)
-            rounded = rounded || (! pad.isControl() && pad.smooth && ! pad.curveOff && ! pad.curve.isEmpty());
-
-        set (o, "smooth", rounded);
+        set (o, "curve", hasPads ? var (curveForPhone (m, drum)) : var());
+        set (o, "inPlugin", inPlugin);
         pieces.add (o);
+        pluginCurves += inPlugin ? 1 : 0;
     }
 
     auto result = object();
@@ -304,6 +298,8 @@ String describeDrumMap (Member& m)
     set (root, "valid", kit.valid);
     set (root, "preset", kit.preset);
     set (root, "presetKnown", superior::currentPreset (kit) >= 0);
+    set (root, "pluginCurves", pluginCurves);        // how many drums have a curve inside the plugin as well
+    set (root, "velocityNote", m.velocityNote);      // why curves set inside the plugin were not brought into Live Room, if so
     set (root, "pieces", pieces);
     set (root, "result", result);
     set (root, "hits", hitTap.describe (hitTap.count.load()));
@@ -314,11 +310,75 @@ String describeDrumMap (Member& m)
     back. A request that doesn't make sense changes nothing. If the plugin doesn't then hold what it was given,
     the settings it had before are put back. Either way the phone is told (see lastDrumChange).
 */
+/*  "padCurve", and "padDefaults" for curves: Live Room's own velocity curves, kept with the member and applied
+    before the plugin. Nothing is written to the plugin, so nothing it is playing is disturbed.
+*/
+void changeVelocityCurve (Engine& engine, Member& m, const var& command)
+{
+    const auto started = Time::getMillisecondCounterHiRes();
+    const auto box = command.hasProperty ("box") ? (int) command["box"] : -1;
+    const auto isNumber = [] (const var& v) { return v.isInt() || v.isInt64() || v.isDouble(); };
+    Array<Point<float>> points { Point<float> (0.0f, 0.0f), Point<float> (1.0f, 1.0f) };   // a reset is a straight line
+    String problem;
+
+    if (command["a"].toString() == "padCurve")
+    {
+        const auto* list = command["points"].getArray();
+        auto sound = list != nullptr;
+        points.clear();
+
+        for (int i = 0; sound && i < list->size(); ++i)
+        {
+            const auto* pair = (*list)[i].getArray();
+            sound = pair != nullptr && pair->size() == 2 && isNumber ((*pair)[0]) && isNumber ((*pair)[1]);
+
+            if (sound)
+                points.add ({ (float) (double) (*pair)[0], (float) (double) (*pair)[1] });
+        }
+
+        if (! sound)
+            points.clear();   // (and so refused below)
+    }
+
+    // which drums: the one in that place of the kit, or every drum the kit has. Something that isn't a drum kit has one curve for every note.
+    StringArray drums;
+
+    if (! isSuperior (m))
+        drums.add ("*");
+    else
+        for (const auto& piece : superior::describe (superior::read (*m.processor())).pieces)
+            if (! piece.empty && (box < 0 || piece.box == box))
+                drums.addIfNotAlreadyThere (piece.label);
+
+    if (drums.isEmpty())
+        problem = "That drum is no longer in the kit.";
+
+    const auto was = m.velocityCurves;
+
+    for (const auto& drum : drums)
+        if (problem.isEmpty() && ! engine.setVelocityCurve (m, drum, points))
+            problem = "That is not a curve Live Room can use.";
+
+    if (problem.isNotEmpty() && m.velocityCurves != was)   // all of it or none
+    {
+        m.velocityCurves = was;
+        engine.refreshVelocity (m);
+    }
+
+    lastDrumChange = { (int) command["tag"], problem.isEmpty(), problem, roundToInt (Time::getMillisecondCounterHiRes() - started) };
+}
+
 void changeDrumMap (Engine& engine, Member& m, const var& command)
 {
     auto& processor = *m.processor();
     const auto action = command["a"].toString();
     const auto box = command.hasProperty ("box") ? (int) command["box"] : -1;
+
+    if (action == "padCurve" || (action == "padDefaults" && command["what"].toString() == "curve"))
+    {
+        changeVelocityCurve (engine, m, command);
+        return;
+    }
 
     // The plugin's whole state exactly as it hands it over now: what goes back if the change doesn't hold.
     MemoryBlock stateBefore;
@@ -342,32 +402,14 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
         if (list == nullptr)   problem = "That is not a list of notes.";
         else                   changed = superior::withNotes (before, box, command["pad"].toString(), notes, (bool) command["take"], problem);
     }
-    else if (action == "padCurve")
-    {
-        Array<Point<float>> points;
-        const auto* list = command["points"].getArray();
-        auto sound = list != nullptr;
-
-        for (int i = 0; sound && i < list->size(); ++i)
-        {
-            const auto* pair = (*list)[i].getArray();
-            sound = pair != nullptr && pair->size() == 2 && isNumber ((*pair)[0]) && isNumber ((*pair)[1]);
-
-            if (sound)
-                points.add ({ (float) (double) (*pair)[0], (float) (double) (*pair)[1] });
-        }
-
-        if (! sound)   problem = "That is not a curve Live Room can use.";
-        else           changed = superior::withCurve (before, box, points, problem);
-    }
     else
     {
         const auto what = command["what"].toString();
         const auto index = superior::currentPreset (superior::describe (before));
         const auto* preset = index >= 0 ? &superior::kitPresets().getReference (index) : nullptr;
 
-        if (what != "notes" && what != "curve")   problem = "Nothing was changed.";
-        else                                      changed = superior::withKitDefaults (before, preset, what == "notes", what == "curve", box, problem);
+        if (what != "notes")   problem = "Nothing was changed.";
+        else                   changed = superior::withKitDefaults (before, preset, true, false, box, problem);
     }
 
     DrumChange result;
@@ -386,7 +428,8 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
 
         if (held)
         {
-            engine.touch();   // plugin settings are part of the saved band
+            engine.touch();               // plugin settings are part of the saved band
+            engine.refreshVelocity (m);   // the notes have moved: the member's velocity curves follow them
         }
         else
         {
@@ -1744,6 +1787,12 @@ void Remote::apply (Engine& engine, const var& command)
 
         if (changed.isNotEmpty() && changed != text && superior::write (*thing->processor(), changed))
             engine.touch();
+
+        engine.refreshVelocity (*thing);   // another kit or drum can mean other notes for the member's velocity curves
+    }
+    else if (action == "padCurve" && thing != nullptr && thing->processor() != nullptr && thing->isInstrumentPlugin() && ! isSuperior (*thing))
+    {
+        changeVelocityCurve (engine, *thing, command);   // any other MIDI instrument: one curve for every note
     }
     else if ((action == "padNotes" || action == "padCurve" || action == "padDefaults")
              && thing != nullptr && thing->processor() != nullptr && isSuperior (*thing))
