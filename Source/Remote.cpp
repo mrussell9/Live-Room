@@ -1380,6 +1380,18 @@ String Remote::describePlugin (Engine& engine, int memberId, bool full)
             set (o, "kind", p->isBoolean() || (fewSteps && steps == 2) ? "switch" : fewSteps ? "choice" : "knob");
             set (o, "default", p->getDefaultValue());
 
+            if (! fewSteps)
+            {
+                // What the control reads at its bottom, middle and top, so the phone can tell where the whole
+                // numbers and tenths fall as it is turned (for the ticks you can feel).
+                Array<var> reads;
+
+                for (const auto at : { 0.0f, 0.5f, 1.0f })
+                    reads.add (p->getText (at, 24));
+
+                set (o, "reads", reads);
+            }
+
             if (fewSteps)
             {
                 Array<var> options;

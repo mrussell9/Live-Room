@@ -1730,11 +1730,34 @@ function turn(node, p, label, how, draw, o) {
   let cur = -1, from = 0, notch = -1;
   // In the phone app a turn can be felt: a light tick at each place a stepped control clicks into (or every
   // twenty-fourth of the way round a smooth one), and a firmer one on reaching either end.
+  // Where the control shows a number on an even scale (an amp's 0 to 10), the ticks follow what it reads: a
+  // light one at every tenth and a firmer one at every whole number. Otherwise a light tick every
+  // twenty-fourth of the way round. Either end is always a firmer one.
   const notches = Math.max(1, (o.steps || p.steps || 25) - 1);
-  const feel = () => { const n = Math.round(cur * notches); if (n !== notch) { if (notch >= 0) askShell(n === 0 || n === notches ? 'bump' : 'tick'); notch = n; } };
+  const scale = (() => {
+    if (o.steps || p.steps || !p.reads) return null;
+    const [lo, mid, hi] = p.reads.map(t => parseFloat(String(t).replace(',', '.')));
+    if (![lo, mid, hi].every(isFinite) || hi === lo || Math.abs(mid - (lo + hi) / 2) > Math.abs(hi - lo) * 0.02) return null;
+    const span = Math.abs(hi - lo), fine = span <= 12 ? 0.1 : span <= 120 ? 1 : 0;   // tenths for 0-10, ones for 0-100
+    return fine ? { lo, hi, fine } : null;
+  })();
+  const feel = () => {
+    const end = cur <= 0 || cur >= 1;
+    let n, firm;
+    if (scale) {
+      const reads = scale.lo + cur * (scale.hi - scale.lo);
+      n = Math.round(reads / scale.fine);
+      firm = notch >= 0 && Math.floor((n + 1e-6) / 10) !== Math.floor((notch + 1e-6) / 10) || n % 10 === 0;
+    } else {
+      n = Math.round(cur * notches);
+      firm = false;
+    }
+    if (n !== notch) { if (notch >= 0) askShell(end || firm ? 'bump' : 'tick'); notch = n; }
+  };
+  const notchNow = () => scale ? Math.round((scale.lo + cur * (scale.hi - scale.lo)) / scale.fine) : Math.round(cur * notches);
   const put = v => { cur = clamp01(v); draw(cur); setParam(p, cur); if (o.onput) o.onput(cur); feel(); };
   const busy = drag(node, {
-    start: () => { from = cur; notch = Math.round(cur * notches); hold(key); if (o.onstart) o.onstart(); if (!o.quiet) hudShow(label, text); },
+    start: () => { from = cur; notch = notchNow(); hold(key); if (o.onstart) o.onstart(); if (!o.quiet) hudShow(label, text); },
     move: (dx, dy) => { const v = how(from, dx, dy); if (o.quiet) { if (v === cur) return; hudShow(label, text); } put(v); },
     twice: () => { if (o.quiet) hudShow(label, text); put(+p.default || 0); },            // double-tap: back to where it started
     end: () => { hold(key); hudHide(); }
