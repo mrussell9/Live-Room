@@ -1024,6 +1024,12 @@ const keep = (name, value) => { try { if (value) localStorage.setItem('liveroom.
 
 const AMP_COLOURS = ['Turquoise', 'Red', 'Brown', 'Cream'];
 
+// Inside the phone app (a shell around this page) the page can ask the phone for things: a tap you can feel,
+// and the app's list of rooms. In a browser these do nothing.
+const shell = (() => { try { return window.webkit.messageHandlers.liveroom; } catch (e) { return window.LiveRoomShell || null; } })();
+function askShell(what) { try { if (shell) shell.postMessage(shell === window.LiveRoomShell ? what : { do: what }); } catch (e) {} }
+document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('button, .toggle, [role=button]')) askShell('haptic'); }, { passive: true });
+
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -1222,6 +1228,12 @@ function showPicker() {
   app.append(add);
   app.append(el('h2', '', 'The band'), recordEntry());
   app.append(otherRooms('Other rooms on this network'));
+
+  if (shell) {   // in the phone app: back to its list of rooms
+    const leave = el('button', 'wide', 'Change room');
+    leave.addEventListener('click', () => askShell('rooms'));
+    app.append(leave);
+  }
 }
 
 function rigCard(p, r) {

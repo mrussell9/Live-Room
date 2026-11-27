@@ -16,7 +16,6 @@ struct RoomView: UIViewRepresentable {
 
         let view = WKWebView(frame: .zero, configuration: setup)
         view.navigationDelegate = context.coordinator
-        view.isOpaque = false
         view.backgroundColor = UIColor(red: 0.082, green: 0.090, blue: 0.110, alpha: 1)
         view.scrollView.backgroundColor = view.backgroundColor
         view.scrollView.bounces = false

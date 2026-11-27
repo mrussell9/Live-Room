@@ -46,6 +46,7 @@ struct RoomPicker: View {
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(12).background(Color.white.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius: 10))
                     .foregroundColor(.white)
+                    .submitLabel(.join).onSubmit { join() }
                 Button("Join") { join() }.disabled(RoomFinder.url(typed: address) == nil)
             }
         }
