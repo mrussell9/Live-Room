@@ -718,6 +718,10 @@
   .sd-cv .last { fill:none; stroke:#ffd27a; stroke-width:1.6; }
   .sd-h { position:absolute; width:44px; height:44px; margin:-22px 0 0 -22px; border-radius:50%; touch-action:none; cursor:grab; outline:0; }
   .sd-h::after { content:""; position:absolute; left:50%; top:50%; width:20px; height:20px; margin:-10px 0 0 -10px; border-radius:50%; background:#14171c; border:3px solid #eef2f6; box-shadow:0 2px 5px rgba(0,0,0,.55); box-sizing:border-box; transition:box-shadow .12s; }
+  .sd-pop { position:absolute; z-index:3; transform:translate(-50%, calc(-100% - 20px)); padding:10px 16px; border:0; border-radius:12px; background:var(--red); color:#fff; font:600 15px/1 inherit; font-family:inherit; white-space:nowrap; box-shadow:0 6px 18px rgba(0,0,0,.55); touch-action:manipulation; }
+  .sd-pop.under { transform:translate(-50%, 20px); }
+  .sd-pop::after { content:""; position:absolute; left:50%; bottom:-6px; width:12px; height:12px; margin-left:-6px; background:var(--red); transform:rotate(45deg); }
+  .sd-pop.under::after { bottom:auto; top:-6px; }
   .sd-h.grab::after { box-shadow:0 0 0 7px rgba(63,182,240,.28), 0 2px 5px rgba(0,0,0,.55); }
   .sd-h:focus-visible::after { box-shadow:0 0 0 2px var(--accent); }
   .sd-read { display:flex; justify-content:space-between; align-items:baseline; gap:10px; min-height:22px; margin:10px 2px 12px; }
@@ -3692,18 +3696,31 @@ function sdCurvePad(st, read, send, notesOf, askFirst) {
     });
   };
 
+  let dismissed = 0;
+  let offered = null;   // takes away the "Remove" popup, while one is showing
+  const unoffer = () => { if (offered) offered(); };
+
   const build = () => {
+    unoffer();
     for (const h of handles) h.remove();
     handles = pts.map((unused, k) => {
       const h = el('b', 'sd-h'), ends = k === 0 || k === pts.length - 1;
       let from = null, press = 0, still = false;
-      // an inner point is taken away by holding a finger on it: after half a second without moving, it offers to
+      // an inner point is taken away by holding a finger on it: after half a second without moving, a small
+      // "Remove" appears on the graph beside it (above it, or below when the point is near the top)
       const offer = () => {
         if (!still || ends) return;
         askShell('bump');
         hudHide();
-        openChoices('Hit ' + sdVel(pts[k][0]) + ' plays as ' + sdVel(pts[k][1]),
-          [{ rows: [{ name: 'Remove this point', danger: true, sub: 'The curve runs straight between its neighbours', go: () => { pts.splice(k, 1); build(); commit(); } }] }]);
+        unoffer();
+        const pop = el('button', 'sd-pop' + (pts[k][1] > 0.72 ? ' under' : ''), 'Remove');
+        pop.style.left = Math.max(14, Math.min(86, parseFloat(h.style.left))) + '%';   // (kept clear of the graph's sides)
+        pop.style.top = h.style.top;
+        pop.addEventListener('click', e => { e.stopPropagation(); unoffer(); pts.splice(k, 1); build(); commit(); });
+        box.append(pop);
+        const away = e => { if (e.target !== pop) { unoffer(); dismissed = Date.now(); } };   // a tap elsewhere only puts it away
+        setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
+        offered = () => { document.removeEventListener('pointerdown', away, true); pop.remove(); offered = null; };
       };
       h.tabIndex = 0;
       h.setAttribute('role', 'slider');
@@ -3738,6 +3755,7 @@ function sdCurvePad(st, read, send, notesOf, askFirst) {
 
   // a tap on the plot puts a new handle on the line there, to drag
   svg.addEventListener('click', e => {
+    if (Date.now() - dismissed < 500) return;      // (that tap put the "Remove" popup away: it doesn't also add a point)
     if (!pts || pts.length >= 8 || held) return;   // (not while a handle is held: a new set of handles would orphan the one under the finger)
     const r = svg.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width * C.w - C.x0) / (C.x1 - C.x0);
     if (x < 0.05 || x > 0.95 || pts.some(p => Math.abs(p[0] - x) < 0.07)) return;
