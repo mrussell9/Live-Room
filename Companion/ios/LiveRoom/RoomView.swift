@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 
 /// The room's own page, full screen. The page can ask the phone for a tap you can feel, and to go back to the
-/// list of rooms: window.webkit.messageHandlers.liveroom.postMessage({ do: "haptic" | "rooms" }).
+/// list of rooms: window.webkit.messageHandlers.liveroom.postMessage({ do: "haptic" | "tick" | "bump" | "rooms" }).
 struct RoomView: UIViewRepresentable {
     let url: URL
     @ObservedObject var session: Session
@@ -29,12 +29,16 @@ struct RoomView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         let session: Session
         private let tap = UIImpactFeedbackGenerator(style: .medium)
+        private let tick = UISelectionFeedbackGenerator()
+        private let bump = UIImpactFeedbackGenerator(style: .rigid)
 
         init(session: Session) { self.session = session }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any], let what = body["do"] as? String else { return }
             if what == "haptic" { tap.impactOccurred() }
+            if what == "tick" { tick.selectionChanged(); tick.prepare() }     // a knob passing a notch
+            if what == "bump" { bump.impactOccurred() }                      // a knob reaching its end
             if what == "rooms" { session.leave() }
         }
 

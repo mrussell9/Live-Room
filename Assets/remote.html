@@ -1727,10 +1727,14 @@ function drag(node, on) {
 function turn(node, p, label, how, draw, o) {
   o = o || {};
   const key = pkey(p), text = () => o.say ? o.say(textOf(p)) : textOf(p);
-  let cur = -1, from = 0;
-  const put = v => { cur = clamp01(v); draw(cur); setParam(p, cur); if (o.onput) o.onput(cur); };
+  let cur = -1, from = 0, notch = -1;
+  // In the phone app a turn can be felt: a light tick at each place a stepped control clicks into (or every
+  // twenty-fourth of the way round a smooth one), and a firmer one on reaching either end.
+  const notches = Math.max(1, (o.steps || p.steps || 25) - 1);
+  const feel = () => { const n = Math.round(cur * notches); if (n !== notch) { if (notch >= 0) askShell(n === 0 || n === notches ? 'bump' : 'tick'); notch = n; } };
+  const put = v => { cur = clamp01(v); draw(cur); setParam(p, cur); if (o.onput) o.onput(cur); feel(); };
   const busy = drag(node, {
-    start: () => { from = cur; hold(key); if (o.onstart) o.onstart(); if (!o.quiet) hudShow(label, text); },
+    start: () => { from = cur; notch = Math.round(cur * notches); hold(key); if (o.onstart) o.onstart(); if (!o.quiet) hudShow(label, text); },
     move: (dx, dy) => { const v = how(from, dx, dy); if (o.quiet) { if (v === cur) return; hudShow(label, text); } put(v); },
     twice: () => { if (o.quiet) hudShow(label, text); put(+p.default || 0); },            // double-tap: back to where it started
     end: () => { hold(key); hudHide(); }
