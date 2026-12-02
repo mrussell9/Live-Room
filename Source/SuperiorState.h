@@ -48,7 +48,7 @@ struct Kit
 Kit describe (const String& text);
 
 /** Each returns an edited copy of the settings text (or the text unchanged if the place isn't found). */
-String withLevel (const String& text, int box, float levelDb);
+String withLevel (const String& text, int box, float levelDb);   // the whole drum: every pad moves by as much, so their balance stays
 String withDrum (const String& text, int box, const String& drumCode);
 
 /** The other drums the plugin's catalogue offers for that place, from the same library and hit the same way. */
@@ -87,6 +87,7 @@ struct Articulation
     Array<Point<float>> curve;     // x: velocity in, y: velocity out, both 0..1. Empty means straight through
     bool curveOff = false;         // it has a curve, but switched off in the plugin
     bool smooth = false;           // the plugin draws this curve rounded rather than as straight pieces
+    float levelDb = 0.0f;          // its own level: how loud this way of hitting the drum is against the others
     bool isControl() const         { return ! controllers.isEmpty() || pad.endsWith ("Ctrl"); }
 };
 
@@ -110,6 +111,10 @@ bool sameMapping (const String& a, const String& b);   // whether two settings t
                 for the whole kit, so two drums can't be left sharing one).
 */
 String withNotes (const String& text, int box, const String& pad, const Array<int>& notes, bool takeFromOthers, String& problem);
+/** The level of one pad alone (the hi-hat's foot chick against its closed hits...), -60 to +12 dB. The drum's other pads keep theirs. */
+String withPadLevel (const String& text, int box, const String& pad, float levelDb, String& problem);
+/** Several pads of a drum moved by as much (all the hi-hat's open hits, say), keeping their balance; each stays within -60 to +12 dB. */
+String withPadLevels (const String& text, int box, const StringArray& pads, float changeDb, String& problem);
 String withCurve (const String& text, int box, const Array<Point<float>>& points, String& problem);
 String withKitDefaults (const String& text, const KitPreset* preset, bool notes, bool curves, int box, String& problem);
 }

@@ -8,8 +8,10 @@ once to make the test band. Superior Drummer 3 and its core sound library must b
     cmake --build build-drums                 # the copy that is tested (or set LIVEROOM_TEST_APP)
     python3 Tests/velocity_engine.py          # curves per note: kits, scenes, relaunch, state reads, loudness
     python3 Tests/velocity_migration.py       # bands kept by older builds are put right once, at launch
+    python3 Tests/pad_levels.py               # the level of each way of hitting a drum (the hi-hat's closed, open, pedal)
     swiftc -O Tests/wk.swift -o "$TMPDIR/liveroom-tests/wk"   # the phone page in WebKit, for the two below
     python3 Tests/drum_page.py                # the Superior Drummer screen: one view around the piece chosen on the kit
     python3 Tests/velocity_page.py            # the velocity curve on that screen
+    python3 Tests/pad_levels_page.py          # the hi-hat's levels (and each drum's) on that screen
 
 Don't rebuild while a copy is running: relinking the app stops the copy.

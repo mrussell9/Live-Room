@@ -626,6 +626,14 @@
   .sd3 .panel.shut > .sec.fold::after { transform:rotate(-45deg); margin-bottom:0; }
   .sd3 .panel.shut > :not(.sec) { display:none !important; }
   .sd3 .panel > .sec.fold + * { margin-top:6px; }
+  /* the level of each way of hitting a drum: its name and notes, then the same fader with - and + as the drum's own */
+  .sd-pl { padding:10px 0 6px; border-top:1px solid rgba(255,255,255,.06); }
+  .sd-plh { display:flex; align-items:baseline; gap:10px; margin:0 2px 2px; }
+  .sd-plh span { flex:1; min-width:0; font-size:15px; color:#dfe3e9; overflow-wrap:anywhere; }
+  .sd-plh small { flex:none; font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .sd-plh b { flex:none; min-width:62px; text-align:right; font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .sd-pl.busy .sd-plh b { color:var(--accent); animation:sdpulse 1s ease-in-out infinite; }
+  .sd-pl + .sd-link { margin:0 0 4px; }
   .sd-rl.go { min-height:44px; padding:0; background:none; border-radius:0; text-align:left; color:#dfe3e9; font-weight:600; }
   .sd-rl.go::after { content:" ›"; color:var(--dim); font-weight:400; }
   .sd3 button.sd-link { display:block; width:100%; min-height:44px; margin:8px 0 0; padding:0; background:none; color:var(--accent); font-size:14px; font-weight:600; text-align:left; }
@@ -3470,6 +3478,75 @@ function sdStage(st, kit) {
   return stage;
 }
 
+// The level of one pad of a piece (one way of hitting it): its name and notes, then a fader with − and +, as for the
+// piece's own level. It is sent when the finger lifts; changes made faster than Live Room answers become one.
+// a.pads, if given, is a group (all the hi-hat's open hits): it shows the first one's level, and moves them all by as much.
+function sdPadLevel(st, box, a) {
+  const key = box + '/' + (a.pads ? a.pads.join('+') : a.pad), lead = a.pads ? a.pads[0] : a.pad;
+  const jobs = st.padJobs || (st.padJobs = {}), job = jobs[key] || (jobs[key] = { want: undefined, sending: false, queued: false, timer: 0 });
+  const row = el('div', 'sd-pl'), head = el('div', 'sd-plh'), value = el('b'), line = el('div', 'sd-lvr'), track = el('div', 'sd-f list'), fill = el('i'), zero = el('em'), thumb = el('b');
+  const at = db => 'calc(13px + ' + clamp01((db - SD_MIN) / (SD_MAX - SD_MIN)).toFixed(4) + ' * (100% - 26px)';
+  const limit = v => Math.max(SD_MIN, Math.min(SD_MAX, Math.round(v * 2) / 2));
+  const server = () => { const p = st.map && st.map.pieces.find(x => x.box === box), now = p && p.pads.find(x => x.pad === lead); return now ? +now.db || 0 : null; };
+  const small = el('small', '', a.small ? a.small() : a.notes.slice(0, 4).join(' · ') + (a.notes.length > 4 ? ' …' : ''));
+  head.append(el('span', '', a.label), small, value);
+  track.append(fill, zero, thumb);
+  zero.style.left = at(0) + ')';
+  let cur = null, from = 0, going = false, slack = 0;
+  const draw = () => { thumb.style.left = at(cur) + ')'; fill.style.width = at(cur) + ' - 4px)'; value.textContent = dbText(cur); };
+  const say = () => hudShow(a.label + ' level', () => dbText(cur));
+  const send = () => {
+    if (job.sending) { job.queued = true; return; }
+    const db = job.want;
+    if (db === undefined) return;
+    job.sending = true; st.padNote = '';
+    sdChange(st, a.pads ? { a: 'padLevel', box, pads: a.pads, by: +(db - (server() || 0)).toFixed(2) } : { a: 'padLevel', box, pad: a.pad, db }).then(result => {
+      job.sending = false;
+      if (job.queued) { job.queued = false; send(); return; }   // moved again meanwhile: only where it ended up is sent
+      if (!result.ok && !result.dropped) st.padNote = result.message || 'That level could not be set.';
+      if (job.want === db) job.want = undefined;
+      if (view && view.sd === st) render();
+    });
+  };
+  const nudge = (text, by, label) => {
+    const b = el('button', '', text);
+    b.setAttribute('aria-label', a.label + ' ' + label);
+    b.addEventListener('click', () => {   // several quick taps make one change, sent when the tapping stops
+      if (cur === null) return;
+      job.want = limit((job.want !== undefined ? job.want : cur) + by);
+      clearTimeout(job.timer);
+      job.timer = setTimeout(() => { if (view && view.sd === st) send(); else job.want = undefined; }, 600);
+      render();
+    });
+    return b;
+  };
+  const busy = drag(track, {
+    start: () => { from = cur; going = false; slack = 0; },
+    move: (dx, dy) => {
+      if (cur === null) return;
+      if (!going) { if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return; going = true; slack = dx; say(); }   // (the page scrolls past it: it follows only a finger that sets off sideways)
+      const v = limit(from + (dx - slack) / Math.max(60, track.clientWidth - 26) * (SD_MAX - SD_MIN));
+      if (v !== cur) { cur = v; draw(); }
+    },
+    twice: () => { if (cur !== null) { cur = 0; draw(); say(); } },
+    end: () => { hudHide(); if (cur !== null && cur !== from) { clearTimeout(job.timer); job.want = cur; send(); } }
+  });
+  track.tabIndex = 0;
+  track.setAttribute('role', 'slider');
+  track.setAttribute('aria-label', a.label + ' level');
+  updaters.push(() => {
+    if (busy()) return;
+    const v = job.want !== undefined ? job.want : server();
+    if (v !== null && v !== cur) { cur = v; draw(); }
+    row.classList.toggle('busy', job.sending || job.want !== undefined);
+    if (cur !== null) track.setAttribute('aria-valuetext', dbText(cur));
+    if (a.small) { const t = a.small(); if (small.textContent !== t) small.textContent = t; }
+  });
+  line.append(nudge('−', -0.5, 'level down'), track, nudge('+', 0.5, 'level up'));
+  row.append(head, line);
+  return row;
+}
+
 // The pieces of the kit that a note plays, as the plugin has them now.
 const sdBoxesOf = (st, note) => (st.map ? st.map.pieces : []).filter(p => !p.empty && p.pads.some(a => !a.control && a.notes.includes(note))).map(p => p.box);
 
@@ -3487,7 +3564,7 @@ function sdMapShape() {
   const st = view && view.sd, map = st && st.map;
   if (!st) return '';
   const pm = map && map.pieces.find(p => p.box === st.sel);
-  return '|' + st.sel + ':' + JSON.stringify(st.keep.shut) + ':' + st.page + ':' + (map ? map.presetKnown + ':' + map.pieces.map(p => [p.box, p.label, p.empty, !!p.curve]).join(';') : '') +
+  return '|' + st.sel + ':' + JSON.stringify(st.keep.shut) + JSON.stringify(st.keep.each || {}) + ':' + st.page + ':' + (map ? map.presetKnown + ':' + map.pieces.map(p => [p.box, p.label, p.empty, !!p.curve]).join(';') : '') +
          (pm ? JSON.stringify(pm.pads.map(a => [a.pad, a.notes, a.cc])) : '');
 }
 
@@ -3944,7 +4021,8 @@ function drawSuperior() {
   sdListen(st);
 
   // A section of the page: a heading that folds it away (they start open; what is folded is remembered).
-  const part = (name, title, right) => {
+  const part = (name, title, right, startShut) => {
+    if (keep.shut[name] === undefined && startShut) keep.shut[name] = true;
     const box = el('div', 'panel' + (keep.shut[name] ? ' shut' : '')), head = el('div', 'sec fold');
     head.append(el('h3', '', title));
     if (right) head.append(right);
@@ -4093,6 +4171,45 @@ function drawSuperior() {
     levelRow.append(nudge('−', -0.5, 'Level down'), sdFader(st, () => sel, { show: v => { value.textContent = dbText(v); } }), nudge('+', 0.5, 'Level up'));
     level.append(levelHead, levelRow, el('p', 'hint', 'It reaches Superior Drummer a couple of seconds after you let go, so set it between songs. Double-tap for 0 dB.'));
     add(level);
+
+    // ---- the level of each way of hitting it: the hi-hat's closed against its open and its pedal, a snare's rimshot
+    //      against its centre... (Superior Drummer keeps one for every pad; the Level above moves them all together.)
+    const hat = /hat/i.test(pc.kind), every = pm ? pm.pads.slice().reverse().filter(a => !a.control) : [];
+    // On a hi-hat, the pads an electronic kit plays ("Edge Trigger"...) make no sound of their own: the pedal decides
+    // whether one plays a closed or an open hit, and that hit's level is what counts (measured: the trigger pad's own does nothing).
+    // So the hi-hat's levels are those of all its closed, open and pedal hits, whether or not a note plays them directly.
+    const hitPads = every.filter(a => !/Trig$/.test(a.pad) && (hat || a.notes.length));
+    if (hitPads.length > 1) {
+      const problem = el('div', 'sd-msg');
+      const levels = part(hat ? 'hatlevels' : 'padlevels', hat ? 'Hi-hat levels' : 'Level of each hit', null, !hat);   // the hi-hat's start open, the others folded
+      if (hat) {
+        levels.append(el('p', 'hint', 'How loud the hi-hat is closed, open, and from the foot on the pedal, each against the others. The Level above moves them all together.'));
+        const groupOf = x => /pedal/i.test(x.label) ? 'Foot on the pedal' : /closed|tight/i.test(x.label) ? 'Closed' : /open/i.test(x.label) ? 'Open' : 'Other';
+        keep.each = keep.each || {};
+        for (const name of ['Closed', 'Open', 'Foot on the pedal', 'Other']) {
+          const group = hitPads.filter(x => groupOf(x) === name);
+          if (!group.length) continue;
+          if (group.length === 1) { levels.append(sdPadLevel(st, sel, group[0])); continue; }   // (one sound: under its own name)
+          const names = group.map(x => x.pad);
+          const uneven = () => { const p = st.map && st.map.pieces.find(x => x.box === sel), now = p ? p.pads.filter(x => names.includes(x.pad)) : []; return now.some(x => Math.abs(x.db - now[0].db) > 0.05); };
+          levels.append(sdPadLevel(st, sel, { label: name, pads: names, small: () => group.length + ' sounds' + (uneven() ? ', not all alike' : '') }));
+          {
+            const word = name === 'Foot on the pedal' ? 'pedal' : name.toLowerCase();
+            const more = el('button', 'sd-link', keep.each[name] ? 'Hide each ' + word + ' sound' : 'Each ' + word + ' sound separately ›');
+            more.addEventListener('click', () => { keep.each[name] = !keep.each[name]; render(); });
+            levels.append(more);
+            if (keep.each[name]) for (const x of group) levels.append(sdPadLevel(st, sel, x));
+          }
+        }
+        levels.append(el('p', 'hint', 'An electronic kit sends one note for the edge of the hi-hat (and one for the tip), and its pedal says how open: Superior Drummer then plays a closed or an open sound, at the level set here.'));
+      } else {
+        levels.append(el('p', 'hint', 'How loud each way of hitting it is against the others. The Level above moves them all together.'));
+        for (const x of hitPads) levels.append(sdPadLevel(st, sel, x));
+      }
+      updaters.push(() => { write(problem, st.padNote || ''); problem.style.display = st.padNote ? '' : 'none'; });
+      levels.append(problem, el('p', 'hint', 'Slide sideways, or tap − and +. Each is sent to Superior Drummer when you let go, which stops the drums for about a fiftieth of a second, so set them between songs. Double-tap for 0 dB.'));
+      add(levels);
+    }
 
     // ---- its velocity curve
     add(curvePart(sel));

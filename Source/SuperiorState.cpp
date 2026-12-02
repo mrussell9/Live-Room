@@ -433,84 +433,6 @@ Kit describe (const String& text)
     return kit;
 }
 
-String withLevel (const String& text, int boxNumber, float levelDb)
-{
-    auto lines = StringArray::fromLines (text);
-    const auto gain = String (Decibels::decibelsToGain (jlimit (-60.0f, 12.0f, levelDb), -60.0f), 6);
-
-    for (const auto& box : boxesIn (lines))
-    {
-        if (box.number != boxNumber)
-            continue;
-
-        // Every way of hitting the drum (each "pad") carries the level; one that has none is at 0 dB.
-        StringArray out;
-        auto inPad = false, seen = false;
-        auto padStart = 0, padDepth = 0;
-
-        for (int i = 0; i < lines.size(); ++i)
-        {
-            const auto& line = lines[i];
-
-            if (i < box.first || i > box.last)
-            {
-                out.add (line);
-                continue;
-            }
-
-            if (! inPad && line.startsWith ("pad ") && line.endsWith ("{"))
-            {
-                inPad = true;
-                seen = false;
-                padDepth = 1;
-                padStart = out.size();
-                out.add (line);
-            }
-            else if (inPad && padDepth == 1 && line.startsWith ("pvolume "))
-            {
-                out.add ("pvolume " + gain);
-                seen = true;
-            }
-            else if (inPad && (padDepth > 1 || line != "}"))
-            {
-                // inside the pad, possibly inside a block of its own (the hi-hat pedal's curve)
-                for (const auto c : line)
-                    padDepth += c == '{' ? 1 : c == '}' ? -1 : 0;
-
-                out.add (line);
-            }
-            else if (inPad && line == "}")
-            {
-                if (! seen)
-                {
-                    auto at = out.size();
-
-                    for (int k = out.size(); --k > padStart;)
-                        if (out[k].startsWith ("maxpoly "))
-                        {
-                            at = k;
-                            break;
-                        }
-
-                    out.insert (at, "pvolume " + gain);
-                }
-
-                inPad = false;
-                out.add (line);
-            }
-            else
-            {
-                out.add (line);
-            }
-        }
-
-        setValue (out, "PresetAltered", "1");
-        return out.joinIntoString ("\n");
-    }
-
-    return text;
-}
-
 String withDrum (const String& text, int boxNumber, const String& drumCode)
 {
     auto lines = StringArray::fromLines (text);
@@ -1202,6 +1124,8 @@ struct PadAt
     int first = -1, last = -1;              // the "pad x {" line and its closing brace
     int curveFirst = -1, curveLast = -1;    // "curve {" and its closing brace, if it has one
     int offLine = -1;                       // "veltrafooff"
+    int levelLine = -1;                     // "pvolume 0.5": the pad's own level, as a gain (none: 0 dB)
+    int polyLine = -1;                      // "maxpoly 8": a new level line goes just before it
 };
 
 struct PadsAt
@@ -1252,8 +1176,10 @@ PadsAt padsIn (const StringArray& lines, const Box& box)
         {
             auto& pad = found.pads.getReference (found.pads.size() - 1);
 
-            if (line == "curve {")           pad.curveFirst = i;
-            else if (line == "veltrafooff")  pad.offLine = i;
+            if (line == "curve {")               pad.curveFirst = i;
+            else if (line == "veltrafooff")      pad.offLine = i;
+            else if (line.startsWith ("pvolume "))  pad.levelLine = i;
+            else if (line.startsWith ("maxpoly "))  pad.polyLine = i;
         }
 
         const auto before = depth;
@@ -1419,6 +1345,7 @@ Array<PieceMap> mapping (const String& text)
             a.pad = at.name;
             a.label = padLabel (at.name);
             a.curveOff = at.offLine >= 0;
+            a.levelDb = at.levelLine >= 0 ? Decibels::gainToDecibels (lines[at.levelLine].trim().substring (8).getFloatValue(), -60.0f) : 0.0f;
 
             if (const auto alias = pads.aliasLine.find (at.name); alias != pads.aliasLine.end())
                 readAlias (lines[alias->second], a.notes, a.controllers);
@@ -1464,7 +1391,8 @@ bool sameMapping (const String& a, const String& b)
             theirs.sort();
 
             if (m.pad != n.pad || mine != theirs || m.controllers != n.controllers
-                 || m.curveOff != n.curveOff || m.smooth != n.smooth || m.curve.size() != n.curve.size())
+                 || m.curveOff != n.curveOff || m.smooth != n.smooth || m.curve.size() != n.curve.size()
+                 || std::abs (m.levelDb - n.levelDb) > 0.05f)
                 return false;
 
             for (int i = 0; i < m.curve.size(); ++i)
@@ -1795,5 +1723,126 @@ String withKitDefaults (const String& text, const KitPreset* preset, bool notes,
     lines = StringArray::fromLines (changed);
     setValue (lines, "PresetAltered", "1");
     return lines.joinIntoString ("\n");
+}
+
+//==============================================================================
+// Levels. Every way of hitting a drum (each pad) carries a level of its own, "pvolume <gain>"; a pad with no
+// such line is at 0 dB. The drum's level in the plugin's window is all of them moved together.
+namespace
+{
+float levelOf (const StringArray& lines, const PadAt& pad)
+{
+    return pad.levelLine >= 0 ? Decibels::gainToDecibels (lines[pad.levelLine].trim().substring (8).getFloatValue(), -60.0f) : 0.0f;
+}
+
+/*  Only touches the pad's own lines, so pads are done from the last to the first. */
+void setLevel (StringArray& lines, const PadAt& pad, float levelDb)
+{
+    const auto line = "pvolume " + String (Decibels::decibelsToGain (jlimit (-60.0f, 12.0f, levelDb), -60.0f), 6);
+
+    if (pad.levelLine >= 0)   lines.set (pad.levelLine, line);
+    else                      lines.insert (pad.polyLine >= 0 ? pad.polyLine : pad.last, line);
+}
+}
+
+String withLevel (const String& text, int boxNumber, float levelDb)
+{
+    auto lines = StringArray::fromLines (text);
+
+    for (const auto& box : boxesIn (lines))
+        if (box.number == boxNumber)
+        {
+            const auto pads = padsIn (lines, box);
+
+            if (pads.pads.isEmpty())
+                return text;
+
+            // The drum's level is its first pad's that has one (as describe() reads it). Every pad moves by the
+            // difference, so pads that have been balanced against each other keep that balance.
+            auto now = 0.0f;
+
+            for (const auto& pad : pads.pads)
+                if (pad.levelLine >= 0)
+                {
+                    now = levelOf (lines, pad);
+                    break;
+                }
+
+            const auto change = jlimit (-60.0f, 12.0f, levelDb) - now;
+
+            for (int k = pads.pads.size(); --k >= 0;)
+                setLevel (lines, pads.pads.getReference (k), levelOf (lines, pads.pads.getReference (k)) + change);
+
+            setValue (lines, "PresetAltered", "1");
+            return lines.joinIntoString ("\n");
+        }
+
+    return text;
+}
+
+String withPadLevel (const String& text, int boxNumber, const String& padName, float levelDb, String& problem)
+{
+    problem.clear();
+
+    if (! (levelDb >= -60.0f && levelDb <= 12.0f))   // (which also turns away anything that isn't a number)
+    {
+        problem = "A level is between -60 and +12 dB.";
+        return {};
+    }
+
+    auto lines = StringArray::fromLines (text);
+
+    for (const auto& box : boxesIn (lines))
+        if (box.number == boxNumber)
+        {
+            const auto pads = padsIn (lines, box);
+
+            for (const auto& pad : pads.pads)
+                if (pad.name == padName)
+                {
+                    setLevel (lines, pad, levelDb);
+                    setValue (lines, "PresetAltered", "1");
+                    return lines.joinIntoString ("\n");
+                }
+        }
+
+    problem = "That drum is no longer in the kit.";
+    return {};
+}
+
+String withPadLevels (const String& text, int boxNumber, const StringArray& padNames, float changeDb, String& problem)
+{
+    problem.clear();
+
+    if (! (changeDb >= -72.0f && changeDb <= 72.0f) || padNames.isEmpty())
+    {
+        problem = "A level is between -60 and +12 dB.";
+        return {};
+    }
+
+    auto lines = StringArray::fromLines (text);
+
+    for (const auto& box : boxesIn (lines))
+        if (box.number == boxNumber)
+        {
+            const auto pads = padsIn (lines, box);
+            auto found = 0;
+
+            for (const auto& pad : pads.pads)
+                found += padNames.contains (pad.name) ? 1 : 0;
+
+            if (found != padNames.size())
+                break;   // one of them isn't there: none is changed
+
+            for (int k = pads.pads.size(); --k >= 0;)   // from the last, so earlier line numbers stay right
+                if (const auto& pad = pads.pads.getReference (k); padNames.contains (pad.name))
+                    setLevel (lines, pad, levelOf (lines, pad) + changeDb);
+
+            setValue (lines, "PresetAltered", "1");
+            return lines.joinIntoString ("\n");
+        }
+
+    problem = "That drum is no longer in the kit.";
+    return {};
 }
 }

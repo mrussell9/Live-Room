@@ -259,6 +259,7 @@ String describeDrumMap (Engine& engine, Member& m)
             set (a, "notes", notes);
             set (a, "cc", controllers);
             set (a, "control", pad.isControl());
+            set (a, "db", roundToInt (pad.levelDb * 10.0f) / 10.0);   // this pad's own level, against the drum's other pads
             pads.add (a);
 
             hasPads = hasPads || ! pad.isControl();
@@ -425,7 +426,7 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
     }
     else
     {
-        // padDefaults for notes: back to the kit preset's own
+        // padLevel: one pad's own level. padDefaults for notes: back to the kit preset's own.
         auto& processor = *m.processor();
         MemoryBlock stateBefore;
         processor.getStateInformation (stateBefore);
@@ -434,7 +435,23 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
         const auto* preset = index >= 0 ? &superior::kitPresets().getReference (index) : nullptr;
         String problem, changed;
 
+        const auto db = command["db"];
+
         if (before.isEmpty())                               problem = "Live Room could not read Superior Drummer's settings.";
+        else if (action == "padLevel")
+        {
+            // one pad set to a level, or several (all the hi-hat's open hits, say) moved by as much
+            const auto by = command["by"];
+            const auto* names = command["pads"].getArray();
+            StringArray several;
+
+            for (int i = 0; names != nullptr && i < names->size(); ++i)
+                several.addIfNotAlreadyThere ((*names)[i].toString());
+
+            if (names != nullptr && (by.isInt() || by.isInt64() || by.isDouble()))   changed = superior::withPadLevels (before, box, several, (float) (double) by, problem);
+            else if (names == nullptr && (db.isInt() || db.isInt64() || db.isDouble())) changed = superior::withPadLevel (before, box, command["pad"].toString(), (float) (double) db, problem);
+            else                                                                      problem = "A level is between -60 and +12 dB.";
+        }
         else if (command["what"].toString() != "notes")     problem = "Nothing was changed.";
         else                                                changed = superior::withKitDefaults (before, preset, true, false, box, problem);
 
@@ -1809,7 +1826,7 @@ void Remote::apply (Engine& engine, const var& command)
     {
         changeVelocityCurve (engine, *thing, command);   // any other MIDI instrument: one curve for every note
     }
-    else if ((action == "padNotes" || action == "padLearn" || action == "padCurve" || action == "padDefaults")
+    else if ((action == "padNotes" || action == "padLearn" || action == "padCurve" || action == "padDefaults" || action == "padLevel")
              && thing != nullptr && thing->processor() != nullptr && isSuperior (*thing))
     {
         changeDrumMap (engine, *thing, command);   // Superior Drummer: which notes play what, and the velocity curve
