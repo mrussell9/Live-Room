@@ -338,16 +338,13 @@ struct Member
     bool usesAmp() const                 { return (type == InstrumentType::guitar || type == InstrumentType::bass) && amp != noAmp && followsPlugin(); }
     AudioProcessor* processor() const    { return pluginNode != nullptr ? pluginNode->getProcessor() : nullptr; }
 
-    /** Velocity curves: how hard a hit is taken to be, for how hard it arrived. Live Room keeps them (one per
-        drum, by the drum's name: "Kick", "Snare", "Hi-hat", "Rack tom 1"...) and applies them itself before the
-        plugin, so they stay whatever kit the plugin loads. Points run from x = 0 to x = 1 (velocity in), y is
-        velocity out; a drum with no entry passes hits as they come. A curve whose drum the present kit doesn't
-        have simply waits. For an instrument that isn't a drum kit, the entry "*" is for every note.
+    /** Velocity curves: how hard a hit is taken to be, for how hard it arrived. A curve makes up for a pad of
+        the player's own kit, and a pad is what sends a given MIDI note: so Live Room keeps a curve per incoming
+        note, and applies it itself before the plugin, whatever kit the plugin has loaded. Points run from x = 0
+        to x = 1 (velocity in), y is velocity out; a note with no entry passes as it came. They belong to the
+        member: saved with the band and with a saved member, and no scene carries or changes them.
     */
-    std::map<String, Array<Point<float>>> velocityCurves;
-    bool velocityImported = false;       // any curves the player had set inside Superior Drummer have been brought over (done once)
-    String velocityNote;                 // if they couldn't be: why, for the phone to show
-    String velocityStamp;                // the note map and curves the feed's table was last made from
+    std::map<int, Array<Point<double>>> velocityCurves;
 };
 
 //==============================================================================
@@ -411,15 +408,11 @@ public:
     String instrumentName (const Member&) const;
     void setInstrumentName (Member&, const String&);   // empty goes back to the usual name
 
-    /** Sets one drum's velocity curve (see Member::velocityCurves); a straight line from corner to corner (two points)
-        takes it away. False, changing nothing, if the points aren't a curve: 2 to 8 of them, left to right from
-        x = 0 to x = 1, all within 0..1.
+    /** Gives those notes a velocity curve (see Member::velocityCurves); a straight line from corner to corner (two
+        points) takes theirs away. False, changing nothing, if a note isn't 0..127 or the points aren't a curve:
+        2 to 8 of them, left to right from x = 0 to x = 1, all within 0..1.
     */
-    bool setVelocityCurve (Member&, const String& drum, const Array<Point<float>>& points);
-    /** Makes the member's feed apply their curves to the notes their plugin's kit has now. Called by itself
-        every second or two (a kit can be changed in the plugin's own window); call it after changing the notes.
-    */
-    void refreshVelocity (Member&);
+    bool setVelocityCurve (Member&, const Array<int>& notes, const Array<Point<double>>& points);
     Array<Member*> attachmentsOf (int ownerId) const;
     Member* micOf (int ownerId) const;
     Array<Member*> instrumentsOf (const Member& owner) const;   // everything of theirs except microphones
@@ -519,9 +512,10 @@ public:
 
 private:
     void load();
-    std::unique_ptr<XmlElement> createBandXml (const String& tag) const;
-    void writeMember (const Member&, XmlElement&) const;
-    void readMember (Member&, const XmlElement& saved, const XmlElement& band);
+    // (a scene is the band without its velocity curves: those are the members' own, whatever scene is recalled)
+    std::unique_ptr<XmlElement> createBandXml (const String& tag, bool withVelocityCurves = true) const;
+    void writeMember (const Member&, XmlElement&, bool withVelocityCurves = true) const;
+    void readMember (Member&, const XmlElement& saved, const XmlElement& band, bool withVelocityCurves = true);
     File libraryFile() const             { return dataDir.getChildFile ("members.xml"); }
     XmlElement& library() const;         // the saved members, read from disk the first time it is wanted
     void saveLibrary() const;
@@ -538,7 +532,7 @@ private:
     void rememberLevels();                           // notes every level set in the room as it stands
     void recallLevels (const Array<Member*>& arrivals);   // gives arrivals, and those hearing them, the levels last used
     File metLevelsFile() const           { return dataDir.getChildFile ("levels.xml"); }
-    void applyBandXml (const XmlElement&);
+    void applyBandXml (const XmlElement&, bool withVelocityCurves = true);
     int pickPicture (InstrumentType, bool acoustic) const;   // one the band isn't already using, if there is one
     void rewire (Member&);
     void rewireAll();
@@ -552,9 +546,8 @@ private:
     void changeListenerCallback (ChangeBroadcaster*) override;
     void timerCallback() override;
     File pictureFile (const Member&) const;
-    void importVelocityCurves (Member&, const String& settingsText);
-    struct VelocityWatch;
-    std::unique_ptr<VelocityWatch> velocityWatch;
+    void rebuildVelocityTable (Member&);
+    bool bringStoredVelocityUpToDate (XmlElement& sessionOrLibrary, const File& itsFile);
 
     File dataDir;
     AudioPluginFormatManager formatManager;

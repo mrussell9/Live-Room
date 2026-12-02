@@ -1,0 +1,13 @@
+# Checks that drive a test copy of Live Room
+
+Each script starts its own copy of the app (its own data folder under `$TMPDIR/liveroom-tests`, silent,
+answering only on 127.0.0.1 from port 8751), drives it over HTTP and stops it by process id. The real app and
+its data folder are never written to; its `session.xml`, `plugins.xml`, `audio.xml` and `levels.xml` are read
+once to make the test band. Superior Drummer 3 and its core sound library must be installed.
+
+    cmake --build build-drums                 # the copy that is tested (or set LIVEROOM_TEST_APP)
+    python3 Tests/velocity_engine.py          # curves per note: kits, scenes, relaunch, state reads, loudness
+    python3 Tests/velocity_migration.py       # bands kept by older builds are put right once, at launch
+    swiftc -O Tests/wk.swift -o "$TMPDIR/liveroom-tests/wk" && python3 Tests/velocity_page.py   # the phone's Velocity tab, in WebKit
+
+Don't rebuild while a copy is running: relinking the app stops the copy.

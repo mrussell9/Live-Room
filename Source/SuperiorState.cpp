@@ -45,6 +45,13 @@ struct Opened
     {
         MemoryBlock state;
         processor.getStateInformation (state);
+        open (state);
+    }
+
+    explicit Opened (const MemoryBlock& state)   { open (state); }
+
+    void open (const MemoryBlock& state)
+    {
         wrapper = xmlFromBlock (state.getData(), state.getSize());
         component = wrapper != nullptr ? wrapper->getChildByName ("IComponent") : nullptr;
 
@@ -75,22 +82,18 @@ struct Opened
 
     bool valid() const   { return textLength > 0; }
 };
-}
 
-String read (AudioProcessor& processor)
+std::atomic<int> stateReads { 0 }, stateWrites { 0 };
+
+String textOf (const Opened& state)
 {
-    const Opened state (processor);
     return state.valid() ? String::fromUTF8 (static_cast<const char*> (state.inner.getData()) + state.textStart, (int) state.textLength)
                          : String();
 }
 
-bool write (AudioProcessor& processor, const String& text)
+/*  The whole state again, with other settings text in it. */
+MemoryBlock blockWithText (Opened& state, const String& text)
 {
-    Opened state (processor);
-
-    if (! state.valid() || text.isEmpty())
-        return false;
-
     const auto* old = static_cast<const char*> (state.inner.getData());
     const auto newLength = text.getNumBytesAsUTF8();
     const auto oldBlock = (size_t) ByteOrder::bigEndianInt (old + 20);
@@ -109,10 +112,42 @@ bool write (AudioProcessor& processor, const String& text)
 
     state.component->deleteAllTextElements();
     state.component->addTextElement (next.toBase64Encoding());
-    const auto block = blockFromXml (*state.wrapper);
+    return blockFromXml (*state.wrapper);
+}
+}
+
+String read (AudioProcessor& processor)
+{
+    ++stateReads;
+    return textOf (Opened (processor));
+}
+
+bool write (AudioProcessor& processor, const String& text)
+{
+    Opened state (processor);
+
+    if (! state.valid() || text.isEmpty())
+        return false;
+
+    ++stateWrites;
+    const auto block = blockWithText (state, text);
     processor.setStateInformation (block.getData(), (int) block.getSize());
     return true;
 }
+
+String textIn (const MemoryBlock& savedState)
+{
+    return textOf (Opened (savedState));
+}
+
+MemoryBlock withText (const MemoryBlock& savedState, const String& text)
+{
+    Opened state (savedState);
+    return state.valid() && text.isNotEmpty() ? blockWithText (state, text) : MemoryBlock();
+}
+
+int timesRead()      { return stateReads.load(); }
+int timesWritten()   { return stateWrites.load(); }
 
 //==============================================================================
 namespace
@@ -651,6 +686,14 @@ void startIndexingPresets()
         indexed.swapWith (found);
         indexReady = true;
     });
+}
+
+void waitForKitPresets()
+{
+    startIndexingPresets();
+
+    for (int i = 0; i < 3000 && ! indexReady; ++i)   // half a minute at the very most
+        Thread::sleep (10);
 }
 
 const Array<KitPreset>& kitPresets()

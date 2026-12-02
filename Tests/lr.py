@@ -1,0 +1,188 @@
+# Helpers for the checks in this folder. They start a TEST COPY of Live Room (its own data folder, silent, on
+# 127.0.0.1 from port 8751) and drive it over HTTP. They never touch the real app (port 8750) or its data
+# folder, which is only read to make the test band. A copy is stopped by its own process id, never by name.
+import json, os, re, shutil, signal, struct, subprocess, sys, time, array, math, urllib.request, xml.etree.ElementTree as ET
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+APP = os.environ.get('LIVEROOM_TEST_APP', REPO + '/build-drums/LiveRoom_artefacts/Release/Live Room.app/Contents/MacOS/Live Room')
+WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(os.environ.get('TMPDIR', '/tmp'), 'liveroom-tests'))
+DATA = WORK + '/data'
+REAL = os.path.expanduser('~/Library/Application Support/LiveRoom')   # read only
+SR = 48000
+BASE = None
+DRUMS = None
+
+def fresh_band():
+    """a new data folder holding a copy of the real band (without the vocal plugin, click off, no scenes)"""
+    shutil.rmtree(DATA, ignore_errors=True); os.makedirs(DATA)
+    for name in ('plugins.xml', 'audio.xml', 'levels.xml'):
+        if os.path.exists(REAL + '/' + name): shutil.copy(REAL + '/' + name, DATA + '/' + name)
+    tree = ET.parse(REAL + '/session.xml'); root = tree.getroot()
+    root.set('click', '0')
+    for scene in root.findall('Scene'): root.remove(scene)
+    for member in root.findall('Member'):
+        plugin = member.find('PLUGIN')
+        if plugin is not None and 'Mantra' in plugin.get('name', ''):
+            member.remove(plugin); member.attrib.pop('state', None)
+    tree.write(DATA + '/session.xml', encoding='UTF-8', xml_declaration=True)
+
+def session_text(): return open(DATA + '/session.xml', encoding='utf-8').read()
+def write_session(text): open(DATA + '/session.xml', 'w', encoding='utf-8').write(text)
+
+def start(wait_for_kit=True):
+    """starts the copy (again, if a plugin takes it down while loading) and finds its port and its drummer"""
+    global BASE, DRUMS
+    assert os.path.exists(APP), 'build it first: cmake --build build-drums'
+    env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_DATA_DIR=DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
+    for attempt in range(5):
+        log = open(WORK + '/app.log', 'w')
+        p = subprocess.Popen([APP], env=env, stdout=log, stderr=log)
+        open(WORK + '/pid', 'w').write(str(p.pid))
+        port = None
+        for _ in range(60):
+            time.sleep(0.5)
+            if p.poll() is not None: break
+            out = subprocess.run(['lsof', '-nP', '-iTCP', '-sTCP:LISTEN', '-a', '-p', str(p.pid)], capture_output=True, text=True).stdout
+            m = re.search(r'127\.0\.0\.1:(\d+) \(LISTEN\)', out)
+            if m: port = int(m.group(1)); break
+        if port is None or port == 8750: 
+            if p.poll() is None: p.terminate()
+            continue
+        BASE = 'http://127.0.0.1:%d' % port
+        open(WORK + '/port', 'w').write(str(port))
+        for _ in range(120):   # until the drummer's plugin has loaded
+            time.sleep(0.5)
+            if p.poll() is not None: break
+            try:
+                for m in get('/state')['members']:
+                    for r in m['rig']:
+                        if 'Superior' in (r.get('plugin') or '') and not r['loading']: DRUMS = r['id']
+            except Exception: pass
+            if DRUMS is not None: break
+        if p.poll() is None and DRUMS is not None:
+            if wait_for_kit:
+                for _ in range(60):
+                    try:
+                        if get('/drummap?id=%d' % DRUMS).get('pieces'): break
+                    except Exception: pass
+                    time.sleep(0.5)
+            return p.pid
+    raise Exception('the test copy would not start')
+
+def stop():
+    """stops my copy (and only it), giving it time to save"""
+    try: pid = int(open(WORK + '/pid').read())
+    except Exception: return
+    try: os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError: return
+    for _ in range(40):
+        time.sleep(0.25)
+        try: os.kill(pid, 0)
+        except ProcessLookupError: return
+    os.kill(pid, signal.SIGKILL)
+
+def get(path, raw=False):
+    with urllib.request.urlopen(BASE + path, timeout=30) as r: data = r.read().decode('utf-8', 'replace')
+    return data if raw else json.loads(data)
+
+def cmd(wait=0.0, **c):
+    req = urllib.request.Request(BASE + '/cmd', data=json.dumps(c).encode(), method='POST')
+    with urllib.request.urlopen(req, timeout=30) as r: r.read()
+    if wait: time.sleep(wait)
+
+def studio(do, wait=0.15, **c): cmd(a='studio', do=do, wait=wait, **c)
+def drummap(): return get('/drummap?id=%d' % DRUMS)
+def drumstate(): return get('/drumstate?id=%d' % DRUMS, raw=True)
+def writestate(text, wait=3.0):
+    """test-only: replaces Superior Drummer's whole settings text (as an older build's phone, or the plugin's own window, would have)"""
+    p = WORK + '/write.txt'; open(p, 'w').write(text); cmd(a='drumWriteFile', id=DRUMS, file=p, wait=wait)
+
+def change(**c):
+    """a drum command; returns how Live Room says it went"""
+    tag = int(time.time() * 1000) % 1000000000; cmd(id=DRUMS, tag=tag, **c)
+    for _ in range(40):
+        r = drummap()['result']
+        if r['tag'] == tag: return r
+        time.sleep(0.1)
+    raise Exception('no answer to %r' % (c,))
+
+def saved():
+    """makes the band 'changed' and waits until the copy has written session.xml"""
+    before = os.path.getmtime(DATA + '/session.xml'); cmd(a='volume', id=DRUMS, db=-10.5); cmd(a='volume', id=DRUMS, db=-10, wait=0.2)
+    for _ in range(80):
+        time.sleep(0.5)
+        if os.path.getmtime(DATA + '/session.xml') > before: return True
+    return False
+
+def quiet_band():
+    """only the drums are heard, and not so loud that the limiter works"""
+    cmd(a='volume', id=DRUMS, db=-10, wait=0.2)
+    for m in get('/state')['members']:
+        for r in m['rig']:
+            if r['id'] != DRUMS: cmd(a='mute', id=r['id'], on=True)
+    studio('new', name='Quiet %d' % (time.time() % 100000), wait=1.0)   # an empty song: nothing recorded plays under the hits
+
+def readwav(path):
+    d = open(path, 'rb').read(); i = 12; fmt = None
+    while i + 8 <= len(d):
+        cid = d[i:i+4]; size = struct.unpack('<I', d[i+4:i+8])[0]
+        if cid == b'fmt ': fmt = struct.unpack('<HHIIHH', d[i+8:i+24])
+        if cid == b'data':
+            data = d[i+8:i+8+size] if size and i+8+size <= len(d) else d[i+8:]; break
+        i += 8 + size + (size & 1)
+    a = array.array('f'); a.frombytes(data[:len(data)//4*4]); return [a[c::fmt[1]] for c in range(fmt[1])]
+
+def play(notes, gap=1.0, capture=None, lead=SR // 2):
+    """sends [(note, velocity)...] to the drummer as if played, one per `gap` seconds, while the timeline rolls"""
+    g = int(gap * SR)
+    studio('locate', pos=0)
+    if capture: studio('capture', seconds=len(notes) * gap + 3)
+    studio('notes', member=DRUMS, delay=0, notes=[dict(pos=lead + i * g, note=n, vel=v, len=2400) for i, (n, v) in enumerate(notes)])
+    studio('play'); time.sleep(len(notes) * gap + 1.2); studio('stop', wait=0.5)
+    if capture: studio('capture', file=capture, wait=0.8)
+    studio('notes', member=DRUMS, delay=0, notes=[])
+
+def sent(notes):
+    """what the plugin was actually handed for those hits: [(note, velocity)...]"""
+    studio('midiLog', member=DRUMS, clear=True); play(notes, gap=0.25)
+    f = WORK + '/sent.txt'; studio('midiLog', member=DRUMS, file=f, wait=0.4)
+    return [(int(l.split()[2]), int(l.split()[3])) for l in open(f) if int(l.split()[1]) & 0xf0 == 0x90]
+
+def sent_bytes(notes):
+    studio('midiLog', member=DRUMS, clear=True); play(notes, gap=0.25)
+    f = WORK + '/sent.txt'; studio('midiLog', member=DRUMS, file=f, wait=0.4)
+    return [tuple(int(x) for x in l.split()[1:4]) for l in open(f)]
+
+VELS = [10, 20, 40, 60, 80, 100, 127]
+def loudness(note, vels=VELS):
+    """peak level in dB of each hit"""
+    f = WORK + '/cap.wav'; gap = 1.5; g = int(gap * SR); lead = SR // 2
+    play([(note, v) for v in vels], gap=gap, capture=f); L = readwav(f)[0]; out = []
+    for i in range(len(vels)):
+        seg = L[lead + i * g - 480: lead + (i + 1) * g - 480]
+        out.append(20 * math.log10(max(abs(x) for x in seg) + 1e-10) if seg else -200.0)
+    return out
+def row(values): return ' '.join('%6.1f' % v for v in values)
+
+def piece(label): return next(p for p in drummap()['pieces'] if p.get('label') == label and not p['empty'])
+def notes_of(label): return sorted(n for a in piece(label)['pads'] if not a['control'] for n in a['notes'])
+def load_kit(name):
+    p = get('/params?id=%d' % DRUMS); n = next(i for i, x in enumerate(p['presets']) if x['name'] == name)
+    cmd(a='preset', id=DRUMS, n=n)
+    for _ in range(60):
+        time.sleep(0.5)
+        try:
+            if drummap().get('preset') == name: time.sleep(1.5); return
+        except Exception: pass
+    raise Exception('kit %s did not load' % name)
+
+def js_curve(points, velocity):
+    """the phone page's own sum for what a hit 'plays as' (remote.html: sdCurveAt and sdVel)"""
+    x = velocity / 127; y = points[-1][1]
+    for k in range(1, len(points)):
+        if x <= points[k][0]:
+            a, b = points[k - 1], points[k]; y = a[1] + (b[1] - a[1]) * ((x - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 1); break
+    v = y * 127; w = math.floor(v)
+    return max(1, min(127, w + 1 if v - w >= 0.5 else w))   # Math.round
+
+os.makedirs(WORK, exist_ok=True)

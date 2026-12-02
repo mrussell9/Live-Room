@@ -11,6 +11,16 @@ namespace superior
 String read (AudioProcessor&);                  // the settings text, or empty if the state isn't as expected
 bool write (AudioProcessor&, const String&);    // hands the plugin an edited copy of that text
 
+/** The same for a state the plugin gave earlier and Live Room has kept (in a saved band, a scene, a saved
+    member): the settings text inside it, and that state again with other text in it (empty if it isn't one
+    of Superior Drummer's). No plugin is needed, and none is touched.
+*/
+String textIn (const MemoryBlock& savedState);
+MemoryBlock withText (const MemoryBlock& savedState, const String& text);
+
+int timesRead();       // how often read() and write() have been used on a running plugin, for checking that
+int timesWritten();    // nothing reads or writes its state behind the player's back
+
 //==============================================================================
 /** One place in the kit: the kick, the snare, a tom, a cymbal... */
 struct Piece
@@ -56,6 +66,7 @@ struct KitPreset
 
 void startIndexingPresets();             // begins reading the libraries' preset files in the background
 const Array<KitPreset>& kitPresets();    // empty until that has finished (a few seconds after it starts)
+void waitForKitPresets();                // waits for it to finish (only where the list can't be done without)
 int currentPreset (const Kit&);                             // index into kitPresets(), or -1
 String withPreset (const String& text, const KitPreset&);   // empty if the preset can't be read
 bool loadPreset (AudioProcessor&, const KitPreset&);        // loads either kind into the running plugin

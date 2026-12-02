@@ -45,8 +45,7 @@ Result setNotes (Engine& engine, Member& m, int box, const String& pad, const Ar
         if (held)
         {
             result.changed = true;
-            engine.touch();               // plugin settings are part of the saved band
-            engine.refreshVelocity (m);   // the notes have moved: the member's velocity curves follow them
+            engine.touch();   // plugin settings are part of the saved band
         }
         else
         {

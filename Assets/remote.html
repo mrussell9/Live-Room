@@ -667,6 +667,7 @@
   .sd3 button.sd-reset { display:block; width:100%; min-height:46px; margin:0 0 12px; border-radius:10px; background:transparent; box-shadow:inset 0 0 0 1px rgba(255,255,255,.12); color:#c9ced6; font-size:14px; font-weight:600; }
   .sd3 button.sd-reset.sure { box-shadow:inset 0 0 0 1.5px var(--red); color:#f0a59f; }
   .sd3 button.sd-reset[disabled] { opacity:.4; }
+  .sd3 .panel > button.sd-even { margin:10px 0 0; }
   .sd3 .panel > p.sd-kept { margin:-6px 2px 12px; font-size:13px; line-height:1.35; color:var(--dim); }
   .sd-ask { display:grid; grid-template-columns:1fr 1.4fr; gap:8px; margin-top:12px; padding:12px; border-radius:12px; background:var(--well); box-shadow:inset 0 0 0 1.5px var(--accent); }
   .sd-ask p { grid-column:1 / -1; margin:0 2px 2px; font-size:14px; line-height:1.35; }
@@ -3462,7 +3463,11 @@ function sdNoteChip(n) {
 // Reads the notes and curves. Given a tag, it waits for Live Room to say how the change carrying that tag went.
 function sdFetchMap(st, tag, tries) {
   return api('/drummap?id=' + st.id, { cache: 'no-store' }).then(r => r.json()).then(d => {
-    if (!view || view.sd !== st || !d.pieces) throw new Error('gone');
+    if (!view || view.sd !== st) throw new Error('gone');
+    if (!d.pieces) {   // Live Room was busy for a moment (a burst of changes): ask again quietly, a few times
+      if (tries >= 8) throw new Error('late');
+      return new Promise(done => setTimeout(done, 400)).then(() => sdFetchMap(st, tag, tries + 1));
+    }
     if (tag && (!d.result || d.result.tag !== tag)) {
       if (tries >= 8) throw new Error('late');
       return new Promise(done => setTimeout(done, 400)).then(() => sdFetchMap(st, tag, tries + 1));
@@ -4043,7 +4048,8 @@ function drawSuperior(tab) {
 
     const live = () => (st.map ? st.map.pieces.filter(p => !p.empty && p.curve) : []);
     const mine = () => live().find(p => p.box === cv.box);
-    const read = () => { const p = cv.all ? live()[0] : mine(); return p ? p.curve : null; };
+    // Live Room keeps a curve for each note. One drum: the curve of the notes it has in this kit. Whole kit: of every note there is.
+    const read = () => { if (cv.all) return (st.map && st.map.kitCurve) || null; const p = mine(); return p ? p.curve : null; };
     // what this drawing of the page changes is fixed now: a curve still on its way when another drum is picked goes nowhere
     const target = cv.all ? -1 : cv.box, onTarget = () => (cv.all ? -1 : cv.box) === target;
     const pad = sdCurvePad(st, read,
@@ -4063,6 +4069,9 @@ function drawSuperior(tab) {
     }, 'Curve', n => { cv.note = null; pad.set(SD_CURVES[n][1]); });
 
     const differs = el('p', 'hint'), problem = el('div', 'sd-msg');
+    // pads that have drifted apart (set one at a time, or under another kit) can be given the curve shown in one go
+    const even = el('button', 'sd-reset sd-even', cv.all ? 'Give every pad this curve' : 'Give every pad of this drum this curve');
+    even.addEventListener('click', () => { const pts = pad.points(); if (pts) { cv.note = null; pad.set(pts); } });
     const resetText = cv.all ? 'Reset every drum to a straight line' : 'Reset this drum to a straight line';
     const reset = el('button', 'sd-reset', resetText);
     let sure = 0;
@@ -4086,15 +4095,17 @@ function drawSuperior(tab) {
       // The curve here is Live Room's, applied before the plugin. A kit can have curves inside Superior Drummer too
       // (its own, or ones set there by hand): they are not shown here, and come after this one.
       const inside = cv.all ? all.filter(p => p.inPlugin).length : one && one.inPlugin ? 1 : 0;
-      const why = [cv.all && all.some(p => !sdSame(p.curve, all[0].curve)) ? 'The drums don’t all share one curve at the moment. This shows the ' + String(all[0].label).toLowerCase() + '’s; changing it here gives every drum the same one.' : '',
-                   (st.map && st.map.velocityNote) || (inside ? (cv.all ? (inside === 1 ? 'One drum of this kit also has' : inside + ' drums of this kit also have') : 'This drum also has') + ' a curve inside Superior Drummer. It is applied after this one.' : '')].filter(Boolean).join(' ');
+      const uneven = cv.all ? !!(st.map && st.map.kitDiffers) : !!(one && one.differs);
+      const why = [uneven ? (cv.all ? 'Not every pad has this curve at the moment: this is the one most of them have.' : 'Some pads of this drum have a different curve: this is the one most of them have.') : '',
+                   inside ? (cv.all ? (inside === 1 ? 'One drum of this kit also has' : inside + ' drums of this kit also have') : 'This drum also has') + ' a curve inside Superior Drummer. It is applied after this one.' : ''].filter(Boolean).join(' ');
+      even.style.display = uneven && !pad.waiting() ? '' : 'none';
       ask.style.display = pad.waiting() ? '' : 'none';
       if (differs.textContent !== why) differs.textContent = why;
       differs.style.display = why ? '' : 'none';
       if (problem.textContent !== (cv.note || '')) problem.textContent = cv.note || '';
       problem.style.display = cv.note ? '' : 'none';
     });
-    card.append(pad.box, pad.readout, presets.box, ask, differs, problem);
+    card.append(pad.box, pad.readout, presets.box, ask, differs, even, problem);
     add(card, el('p', 'hint', 'Drag a handle to bend the curve. Tap the line for another handle; hold a finger on one to remove it. ' +
                  (cv.all ? 'Nothing changes until you confirm it for every drum.' : 'It takes effect when you let go, without interrupting the drums.')), reset);
   }

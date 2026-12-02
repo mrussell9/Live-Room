@@ -185,20 +185,40 @@ var describeHits (const DrumHits& drumHits, int after)
 struct DrumChange { int tag = 0; bool ok = true; String message; int millis = 0; };
 DrumChange lastDrumChange;   // message thread only
 
-/*  One of Live Room's velocity curves as the phone draws it: straight from corner to corner if the drum has none. */
-Array<var> curveForPhone (const Member& m, const String& drum)
+/*  Live Room keeps a velocity curve per incoming note; the phone talks in drums. This is the curve most of
+    those notes have (a note with none has the straight line from corner to corner), as the phone draws it, and
+    whether some of them have another.
+*/
+Array<var> curveOfNotes (const Member& m, const Array<int>& notes, bool& someDiffer)
 {
-    Array<Point<float>> points { Point<float> (0.0f, 0.0f), Point<float> (1.0f, 1.0f) };
+    const Array<Point<double>> straight { Point<double> (0.0, 0.0), Point<double> (1.0, 1.0) };
+    const auto listed = [] (const Array<Point<double>>& points)
+    {
+        Array<var> list;
 
-    if (const auto kept = m.velocityCurves.find (drum); kept != m.velocityCurves.end())
-        points = kept->second;
+        for (const auto& p : points)
+            list.add (Array<var> { std::round (p.x * 10000.0) / 10000.0, std::round (p.y * 10000.0) / 10000.0 });
 
-    Array<var> list;
+        return list;
+    };
 
-    for (const auto& p : points)
-        list.add (Array<var> { roundToInt (p.x * 10000.0f) / 10000.0, roundToInt (p.y * 10000.0f) / 10000.0 });
+    std::map<String, std::pair<int, Array<var>>> seen;   // each different curve: how many notes have it
+    String most;
 
-    return list;
+    for (const auto note : notes)
+    {
+        const auto kept = m.velocityCurves.find (note);
+        const auto list = listed (kept != m.velocityCurves.end() ? kept->second : straight);
+        const auto key = JSON::toString (var (list), true);
+        auto& entry = seen[key];
+        entry.second = list;
+
+        if (++entry.first > (most.isEmpty() ? 0 : seen[most].first))
+            most = key;
+    }
+
+    someDiffer = seen.size() > 1;
+    return most.isEmpty() ? listed (straight) : seen[most].second;
 }
 
 /*  Everything the "Pads & notes" and "Velocity" pages show: each drum's pads, their notes, and its curve. */
@@ -223,12 +243,8 @@ String describeDrumMap (Engine& engine, Member& m)
             }
 
         Array<var> pads;
-        String drum;
+        Array<int> hitNotes;   // the notes of everything on this drum that is hit (not its pedal or sensor)
         auto hasPads = false, inPlugin = false;
-
-        for (const auto& piece : kit.pieces)
-            if (piece.box == map.box)
-                drum = piece.label;
 
         for (const auto& pad : map.pads)
         {
@@ -247,12 +263,19 @@ String describeDrumMap (Engine& engine, Member& m)
 
             hasPads = hasPads || ! pad.isControl();
             inPlugin = inPlugin || (! pad.isControl() && ! pad.curveOff && ! pad.curve.isEmpty());
+
+            if (! pad.isControl())
+                for (const auto note : pad.notes)
+                    hitNotes.addIfNotAlreadyThere (note);
         }
 
-        // The curve shown and changed is Live Room's own, kept by the drum's name and applied before the plugin.
-        // (A kit can also have curves inside the plugin, its own or set there by hand: those come after.)
+        // The curve shown and changed is Live Room's own: the one kept for the notes this drum has in this kit,
+        // applied before the plugin. (A kit can also have curves inside the plugin, its own or set there by
+        // hand: those come after.)
+        auto someDiffer = false;
         set (o, "pads", pads);
-        set (o, "curve", hasPads ? var (curveForPhone (m, drum)) : var());
+        set (o, "curve", hasPads && ! hitNotes.isEmpty() ? var (curveOfNotes (m, hitNotes, someDiffer)) : var());
+        set (o, "differs", someDiffer);   // some pads of this drum have another curve than the one shown
         set (o, "inPlugin", inPlugin);
         pieces.add (o);
         pluginCurves += inPlugin ? 1 : 0;
@@ -269,7 +292,22 @@ String describeDrumMap (Engine& engine, Member& m)
     set (root, "preset", kit.preset);
     set (root, "presetKnown", superior::currentPreset (kit) >= 0);
     set (root, "pluginCurves", pluginCurves);        // how many drums have a curve inside the plugin as well
-    set (root, "velocityNote", m.velocityNote);      // why curves set inside the plugin were not brought into Live Room, if so
+
+    Array<int> everyNote;
+
+    for (int note = 0; note < 128; ++note)
+        everyNote.add (note);
+
+    auto kitDiffers = false;
+    set (root, "kitCurve", curveOfNotes (m, everyNote, kitDiffers));   // "Whole kit": every note there is, whatever the kit
+    set (root, "kitDiffers", kitDiffers);
+
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())   // developer aid, only in a test copy
+    {
+        set (root, "stateReads", superior::timesRead());
+        set (root, "stateWrites", superior::timesWritten());
+    }
+
     set (root, "pieces", pieces);
     set (root, "result", result);
     set (root, "hits", describeHits (engine.drumHits, engine.drumHits.total()));
@@ -288,7 +326,7 @@ void changeVelocityCurve (Engine& engine, Member& m, const var& command)
     const auto started = Time::getMillisecondCounterHiRes();
     const auto box = command.hasProperty ("box") ? (int) command["box"] : -1;
     const auto isNumber = [] (const var& v) { return v.isInt() || v.isInt64() || v.isDouble(); };
-    Array<Point<float>> points { Point<float> (0.0f, 0.0f), Point<float> (1.0f, 1.0f) };   // a reset is a straight line
+    Array<Point<double>> points { Point<double> (0.0, 0.0), Point<double> (1.0, 1.0) };   // a reset is a straight line
     String problem;
 
     if (command["a"].toString() == "padCurve")
@@ -303,37 +341,38 @@ void changeVelocityCurve (Engine& engine, Member& m, const var& command)
             sound = pair != nullptr && pair->size() == 2 && isNumber ((*pair)[0]) && isNumber ((*pair)[1]);
 
             if (sound)
-                points.add ({ (float) (double) (*pair)[0], (float) (double) (*pair)[1] });
+                points.add ({ (double) (*pair)[0], (double) (*pair)[1] });
         }
 
         if (! sound)
             points.clear();   // (and so refused below)
     }
 
-    // which drums: the one in that place of the kit, or every drum the kit has. Something that isn't a drum kit has one curve for every note.
-    StringArray drums;
+    // Which notes: those the drum in that place has in the kit as it is now (everything on it that is hit), or,
+    // for the whole kit, every note there is, so that it holds for any kit. Something that isn't a drum kit
+    // has one curve for every note too.
+    Array<int> notes;
 
-    if (! isSuperior (m))
-        drums.add ("*");
-    else
-        for (const auto& piece : superior::describe (superior::read (*m.processor())).pieces)
-            if (! piece.empty && (box < 0 || piece.box == box))
-                drums.addIfNotAlreadyThere (piece.label);
-
-    if (drums.isEmpty())
-        problem = "That drum is no longer in the kit.";
-
-    const auto was = m.velocityCurves;
-
-    for (const auto& drum : drums)
-        if (problem.isEmpty() && ! engine.setVelocityCurve (m, drum, points))
-            problem = "That is not a curve Live Room can use.";
-
-    if (problem.isNotEmpty() && m.velocityCurves != was)   // all of it or none
+    if (box < 0 || ! isSuperior (m))
     {
-        m.velocityCurves = was;
-        engine.refreshVelocity (m);
+        for (int note = 0; note < 128; ++note)
+            notes.add (note);
     }
+    else
+    {
+        for (const auto& piece : superior::mapping (superior::read (*m.processor())))
+            if (piece.box == box)
+                for (const auto& pad : piece.pads)
+                    if (! pad.isControl())
+                        for (const auto note : pad.notes)
+                            notes.addIfNotAlreadyThere (note);
+
+        if (notes.isEmpty())
+            problem = "That drum is not in the kit, or no note plays it.";
+    }
+
+    if (problem.isEmpty() && ! engine.setVelocityCurve (m, notes, points))   // (all of them or none)
+        problem = "That is not a curve Live Room can use.";
 
     lastDrumChange = { (int) command["tag"], problem.isEmpty(), problem, roundToInt (Time::getMillisecondCounterHiRes() - started) };
 }
@@ -408,7 +447,6 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
             if (held)
             {
                 engine.touch();
-                engine.refreshVelocity (m);
             }
             else
             {
@@ -1766,7 +1804,6 @@ void Remote::apply (Engine& engine, const var& command)
         if (changed.isNotEmpty() && changed != text && superior::write (*thing->processor(), changed))
             engine.touch();
 
-        engine.refreshVelocity (*thing);   // another kit or drum can mean other notes for the member's velocity curves
     }
     else if (action == "padCurve" && thing != nullptr && thing->processor() != nullptr && thing->isInstrumentPlugin() && ! isSuperior (*thing))
     {
