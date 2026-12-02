@@ -1,10 +1,12 @@
 #include "MainComponent.h"
+#include "DrumNotesPanel.h"
+#include "PluginParameters.h"
 #include "Art.h"
 #include "Studio/StudioView.h"
 
 namespace
 {
-enum MenuIds { noPlugin = 1, rescan, openPlugin, removeMember, toggleMic, saveMember, firstPlugin = 100 };
+enum MenuIds { noPlugin = 1, rescan, openPlugin, removeMember, toggleMic, saveMember, drumNotesItem, firstPlugin = 100 };
 
 const Colour meterAmber { 0xffe8c33d };
 
@@ -2653,6 +2655,31 @@ void MainComponent::showMidi()
     CallOutBox::launchAsynchronously (std::make_unique<MidiMonitor> (engine), getLocalArea (&settingsButton, settingsButton.getLocalBounds()), this);
 }
 
+void MainComponent::showDrumNotes (int memberId)
+{
+    // One window, kept open beside the band while you play: hitting the kit doesn't close it as a pop-up would.
+    if (drumWindow != nullptr)
+        delete drumWindow.getComponent();
+
+    DialogWindow::LaunchOptions options;
+    options.content.setOwned (new DrumNotesPanel (engine, memberId));
+    options.dialogTitle = "Drum Notes";
+    options.dialogBackgroundColour = ui::panel;
+    options.escapeKeyTriggersCloseButton = false;   // Esc stops listening instead
+    options.useNativeTitleBar = true;
+    options.resizable = true;
+    options.componentToCentreAround = this;
+    drumWindow = options.launchAsync();
+
+    if (drumWindow != nullptr)
+        drumWindow->setResizeLimits (720, 420, 1600, 1200);
+}
+
+Component* MainComponent::drumNotes() const
+{
+    return drumWindow != nullptr ? drumWindow->getContentComponent() : nullptr;
+}
+
 void MainComponent::pinPanel (const String& name)
 {
     // For developer screenshots only: the same panel in the same place, but not modal, so it stays open
@@ -2789,6 +2816,9 @@ void MainComponent::showPluginMenu (int memberId, Component* target, bool includ
         menu.addSeparator();
         menu.addItem (openPlugin, "Open plugin window", m->processor() != nullptr);
 
+        if (m->processor() != nullptr && isSuperior (*m))
+            menu.addItem (drumNotesItem, "Drum Notes and Learn...");
+
         if (m->type != InstrumentType::vocals)
             menu.addItem (toggleMic, engine.micOf (memberId) != nullptr ? "Remove microphone" : "Add microphone");
 
@@ -2808,6 +2838,7 @@ void MainComponent::showPluginMenu (int memberId, Component* target, bool includ
         if (result == noPlugin)            engine.clearPlugin (*member);
         else if (result == rescan)         engine.startScan();
         else if (result == openPlugin)     engine.openEditor (*member);
+        else if (result == drumNotesItem)  showDrumNotes (memberId);
         else if (result == removeMember)   engine.removeMember (memberId);
         else if (result == saveMember)     engine.saveMember (memberId);
         else if (result == toggleMic)

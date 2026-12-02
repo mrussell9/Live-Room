@@ -3,6 +3,7 @@
 #include "Presets.h"
 #include "PluginParameters.h"
 #include "SuperiorState.h"
+#include "DrumNotes.h"
 #include "Studio/Studio.h"
 #include <csignal>
 #include <CommonCrypto/CommonDigest.h>
@@ -163,53 +164,22 @@ void replyText (StreamingSocket& socket, const char* status, const char* type, c
 //==============================================================================
 // ---- the drum screen's notes and velocity curve (Superior Drummer) ----
 
-/*  The last few notes to arrive from any MIDI device: which note, and how hard. The phone's drum screen shows
-    them as dots on the velocity curve, and its "learn" gives the next one to arrive to a pad.
+/*  The hits and chokes that came after number `after`, for the phone: {"seq": how many there have ever been,
+    "hits": [[number, note, velocity, 1 for a choke]...]}. See DrumHits (Engine.h).
 */
-struct HitTap final : public MidiInputCallback
+var describeHits (const DrumHits& drumHits, int after)
 {
-    void handleIncomingMidiMessage (MidiInput*, const MidiMessage& m) override
-    {
-        if (m.isNoteOn())
-            add (m.getNoteNumber(), m.getVelocity());
-    }
+    const auto total = drumHits.total();
+    Array<var> hits;
 
-    /*  Called on the MIDI thread, so it takes no lock and makes nothing: it claims the next number and
-        writes one fixed-size record (the hit's number, its note and its velocity packed into one value).
-    */
-    void add (int note, int velocity) noexcept
-    {
-        const auto number = (uint64) count.fetch_add (1) + 1;
-        recent[(size_t) ((number - 1) % recent.size())].store ((number << 16) | ((uint64) (note & 0x7f) << 8) | (uint64) (velocity & 0x7f));
-    }
+    for (const auto& hit : drumHits.since (after))
+        hits.add (Array<var> { hit.number, hit.note, hit.velocity, hit.choke ? 1 : 0 });
 
-    /*  Those that came after number `after`, as {"seq": how many there have ever been, "hits": [[number, note, velocity]...]}.
-        Called on a server thread or the message thread, which is where the list is built.
-    */
-    var describe (int after) const
-    {
-        const auto total = count.load();
-        Array<var> hits;
-
-        for (int n = jmax (after, total - (int) recent.size(), 0); n < total; ++n)
-        {
-            const auto packed = recent[(size_t) n % recent.size()].load();
-
-            if ((int) (packed >> 16) == n + 1)   // not one a newer hit has since been written over
-                hits.add (Array<var> { n + 1, (int) ((packed >> 8) & 0x7f), (int) (packed & 0x7f) });
-        }
-
-        auto o = object();
-        set (o, "seq", total);
-        set (o, "hits", hits);
-        return o;
-    }
-
-    std::array<std::atomic<uint64>, 32> recent {};
-    std::atomic<int> count { 0 };
-};
-
-HitTap hitTap;
+    auto o = object();
+    set (o, "seq", total);
+    set (o, "hits", hits);
+    return o;
+}
 
 /*  How the last change to the drums' notes or curve went, for the phone that asked (it sends a tag to know its own). */
 struct DrumChange { int tag = 0; bool ok = true; String message; int millis = 0; };
@@ -232,7 +202,7 @@ Array<var> curveForPhone (const Member& m, const String& drum)
 }
 
 /*  Everything the "Pads & notes" and "Velocity" pages show: each drum's pads, their notes, and its curve. */
-String describeDrumMap (Member& m)
+String describeDrumMap (Engine& engine, Member& m)
 {
     const auto text = superior::read (*m.processor());
     const auto kit = superior::describe (text);
@@ -302,7 +272,7 @@ String describeDrumMap (Member& m)
     set (root, "velocityNote", m.velocityNote);      // why curves set inside the plugin were not brought into Live Room, if so
     set (root, "pieces", pieces);
     set (root, "result", result);
-    set (root, "hits", hitTap.describe (hitTap.count.load()));
+    set (root, "hits", describeHits (engine.drumHits, engine.drumHits.total()));
     return JSON::toString (root, true);
 }
 
@@ -370,9 +340,10 @@ void changeVelocityCurve (Engine& engine, Member& m, const var& command)
 
 void changeDrumMap (Engine& engine, Member& m, const var& command)
 {
-    auto& processor = *m.processor();
     const auto action = command["a"].toString();
     const auto box = command.hasProperty ("box") ? (int) command["box"] : -1;
+    const auto isNumber = [] (const var& v) { return v.isInt() || v.isInt64() || v.isDouble(); };
+    const auto isWhole = [&isNumber] (const var& v) { return isNumber (v) && (double) v == std::floor ((double) v); };
 
     if (action == "padCurve" || (action == "padDefaults" && command["what"].toString() == "curve"))
     {
@@ -380,70 +351,79 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
         return;
     }
 
-    // The plugin's whole state exactly as it hands it over now: what goes back if the change doesn't hold.
-    MemoryBlock stateBefore;
-    processor.getStateInformation (stateBefore);
-    const auto before = superior::read (processor);
-    const auto isNumber = [] (const var& v) { return v.isInt() || v.isInt64() || v.isDouble(); };
-    String changed, problem;
-
-    if (before.isEmpty())
+    // anything that isn't a whole number goes in as one that will be refused
+    const auto notesIn = [&isWhole] (const var& v, Array<int>& notes)
     {
-        problem = "Live Room could not read Superior Drummer's settings.";
-    }
-    else if (action == "padNotes")
+        const auto* list = v.getArray();
+
+        for (int i = 0; list != nullptr && i < list->size(); ++i)
+            notes.add (isWhole ((*list)[i]) ? (int) (*list)[i] : -1);
+
+        return list != nullptr;
+    };
+
+    drumnotes::Result result;
+
+    if (action == "padNotes")
     {
         Array<int> notes;
-        const auto* list = command["notes"].getArray();
 
-        for (int i = 0; list != nullptr && i < list->size(); ++i)   // anything that isn't a whole number goes in as one that will be refused
-            notes.add (isNumber ((*list)[i]) && (double) (*list)[i] == std::floor ((double) (*list)[i]) ? (int) (*list)[i] : -1);
+        if (notesIn (command["notes"], notes))
+            result = drumnotes::setNotes (engine, m, box, command["pad"].toString(), notes, (bool) command["take"], (bool) command["testRefuse"]);
+        else
+            result = { false, false, "That is not a list of notes." };
+    }
+    else if (action == "padLearn")
+    {
+        // the note the phone heard from the kit: it now plays this pad (see drumnotes::learn)
+        Array<int> keep;
+        const auto hasKeep = notesIn (command["keep"], keep);
 
-        if (list == nullptr)   problem = "That is not a list of notes.";
-        else                   changed = superior::withNotes (before, box, command["pad"].toString(), notes, (bool) command["take"], problem);
+        if (! isWhole (command["note"]))
+            result = { false, false, "That is not a note." };
+        else
+            result = drumnotes::learn (engine, m, box, command["pad"].toString(), (int) command["note"], (bool) command["choke"], hasKeep ? &keep : nullptr);
     }
     else
     {
-        const auto what = command["what"].toString();
+        // padDefaults for notes: back to the kit preset's own
+        auto& processor = *m.processor();
+        MemoryBlock stateBefore;
+        processor.getStateInformation (stateBefore);
+        const auto before = superior::read (processor);
         const auto index = superior::currentPreset (superior::describe (before));
         const auto* preset = index >= 0 ? &superior::kitPresets().getReference (index) : nullptr;
+        String problem, changed;
 
-        if (what != "notes")   problem = "Nothing was changed.";
-        else                   changed = superior::withKitDefaults (before, preset, true, false, box, problem);
+        if (before.isEmpty())                               problem = "Live Room could not read Superior Drummer's settings.";
+        else if (command["what"].toString() != "notes")     problem = "Nothing was changed.";
+        else                                                changed = superior::withKitDefaults (before, preset, true, false, box, problem);
+
+        if (problem.isEmpty() && changed.isNotEmpty() && changed != before)
+        {
+            const auto started = Time::getMillisecondCounterHiRes();
+            const auto held = superior::write (processor, changed) && superior::sameMapping (superior::read (processor), changed);
+            result.millis = roundToInt (Time::getMillisecondCounterHiRes() - started);
+
+            if (held)
+            {
+                engine.touch();
+                engine.refreshVelocity (m);
+            }
+            else
+            {
+                processor.setStateInformation (stateBefore.getData(), (int) stateBefore.getSize());
+                problem = superior::sameMapping (superior::read (processor), before)
+                            ? "Superior Drummer did not keep that change, so the drums are as they were."
+                            : "Superior Drummer did not keep that change and could not be put back as it was. Check the plugin on the computer.";
+            }
+        }
+
+        result.ok = problem.isEmpty();
+        result.message = problem;
     }
 
-    DrumChange result;
-    result.tag = (int) command["tag"];
-
-    if (problem.isEmpty() && changed.isNotEmpty() && changed != before)
-    {
-        const auto started = Time::getMillisecondCounterHiRes();
-        const auto written = superior::write (processor, changed);
-        auto held = written && superior::sameMapping (superior::read (processor), changed);
-        result.millis = roundToInt (Time::getMillisecondCounterHiRes() - started);
-
-        // developer aid, only in a test copy: behave as if the plugin had not held the change
-        if ((bool) command["testRefuse"] && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
-            held = false;
-
-        if (held)
-        {
-            engine.touch();               // plugin settings are part of the saved band
-            engine.refreshVelocity (m);   // the notes have moved: the member's velocity curves follow them
-        }
-        else
-        {
-            // Once, and with the very bytes it gave: no editing of whatever it holds now, and no trying again.
-            processor.setStateInformation (stateBefore.getData(), (int) stateBefore.getSize());
-            problem = superior::sameMapping (superior::read (processor), before)
-                        ? "Superior Drummer did not keep that change, so the drums are as they were."
-                        : "Superior Drummer did not keep that change and could not be put back as it was. Check the plugin on the computer.";
-        }
-    }
-
-    result.ok = problem.isEmpty();
-    result.message = problem;
-    lastDrumChange = result;
+    lastDrumChange = { (int) command["tag"], result.ok, result.message, result.millis };
 }
 
 //==============================================================================
@@ -701,7 +681,6 @@ Remote::Remote (Engine& e) : Thread ("Live Room remote"), engine (e)
     // writing to a connection the other end has closed ends the whole program.
     std::signal (SIGPIPE, SIG_IGN);
     superior::startIndexingPresets();
-    engine.deviceManager.addMidiInputDeviceCallback ({}, &hitTap);   // for the drum screen: see HitTap
 
     // A test copy (one given its own data folder) never takes the real app's port, even when the real app
     // isn't running: phones in the room must only ever find the real band there.
@@ -728,7 +707,6 @@ Remote::~Remote()
     if (bonjour != nullptr)
         DNSServiceRefDeallocate (static_cast<DNSServiceRef> (std::exchange (bonjour, nullptr)));
 
-    engine.deviceManager.removeMidiInputDeviceCallback ({}, &hitTap);
     stopTimer();
     signalThreadShouldExit();
     listener.close();
@@ -1170,7 +1148,7 @@ void Remote::answer (StreamingSocket& socket)
         {
             auto* target = weak.get();
             auto* m = target != nullptr ? target->find (id) : nullptr;
-            return m != nullptr && m->processor() != nullptr && isSuperior (*m) ? describeDrumMap (*m) : String();
+            return m != nullptr && m->processor() != nullptr && isSuperior (*m) ? describeDrumMap (*target, *m) : String();
         });
 
         replyText (socket, text.isEmpty() ? "503 Service Unavailable" : "200 OK", "application/json", text.isEmpty() ? String ("{}") : text);
@@ -1184,7 +1162,7 @@ void Remote::answer (StreamingSocket& socket)
             if (part.startsWith ("after="))
                 after = part.substring (6).getIntValue();
 
-        replyText (socket, "200 OK", "application/json", JSON::toString (hitTap.describe (after), true));
+        replyText (socket, "200 OK", "application/json", JSON::toString (describeHits (engine.drumHits, after), true));
     }
     else if (method == "GET" && path == "/log")
     {
@@ -1794,7 +1772,7 @@ void Remote::apply (Engine& engine, const var& command)
     {
         changeVelocityCurve (engine, *thing, command);   // any other MIDI instrument: one curve for every note
     }
-    else if ((action == "padNotes" || action == "padCurve" || action == "padDefaults")
+    else if ((action == "padNotes" || action == "padLearn" || action == "padCurve" || action == "padDefaults")
              && thing != nullptr && thing->processor() != nullptr && isSuperior (*thing))
     {
         changeDrumMap (engine, *thing, command);   // Superior Drummer: which notes play what, and the velocity curve
@@ -1802,7 +1780,7 @@ void Remote::apply (Engine& engine, const var& command)
     else if (action == "drumHit" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {
         // developer aid, only in a test copy: as if a note had arrived from a drum kit (for the phone's dots and "learn")
-        hitTap.add (jlimit (0, 127, (int) command["note"]), jlimit (1, 127, (int) command["vel"]));
+        engine.drumHits.add (jlimit (0, 127, (int) command["note"]), jlimit (1, 127, (int) command["vel"]), (bool) command["choke"]);
     }
     else if (action == "preset" && thing != nullptr && thing->processor() != nullptr && thing->plugin)
     {

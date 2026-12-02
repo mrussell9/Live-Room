@@ -393,6 +393,8 @@ public:
     void showTransport();              // drops the transport panel down from its button
     void showPhones();                 // opens the panel that tells phones how to connect
     void showMidi();                   // opens the MIDI monitor
+    void showDrumNotes (int memberId); // opens the Drum Notes window for a Superior Drummer member (DrumNotesPanel.h)
+    Component* drumNotes() const;      // that window's panel, if it is open
     void pinPanel (const String& name);   // developer aid: "transport", "phones" or "midi", kept open for a screenshot
     void showMixer (bool show, int mixOwnerId = 0);   // switches between the Stage and Mixer tabs
     void showStudio();                 // switches to the Studio tab (Studio/StudioView.h)
@@ -433,6 +435,7 @@ private:
     TooltipWindow tooltips { this, 700 };
     std::unique_ptr<Component> pinnedPanel;        // see pinPanel
     std::unique_ptr<CallOutBox> pinnedBox;
+    Component::SafePointer<DialogWindow> drumWindow;   // see showDrumNotes
     int ticks = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)

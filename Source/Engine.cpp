@@ -583,6 +583,7 @@ Engine::Engine()
     deviceManager.addAudioCallback (probe != nullptr ? static_cast<AudioIODeviceCallback*> (probe.get()) : &timeline);
     deviceManager.addMidiInputDeviceCallback ({}, &player);
     deviceManager.addMidiInputDeviceCallback ({}, &midiLog);
+    deviceManager.addMidiInputDeviceCallback ({}, &drumHits);
     deviceManager.addChangeListener (this);
 
     enableMidiInputs();
@@ -613,6 +614,7 @@ Engine::~Engine()
         m->window.reset();
 
     deviceManager.removeChangeListener (this);
+    deviceManager.removeMidiInputDeviceCallback ({}, &drumHits);
     deviceManager.removeMidiInputDeviceCallback ({}, &midiLog);
     deviceManager.removeMidiInputDeviceCallback ({}, &player);
     deviceManager.removeAudioCallback (probe != nullptr ? static_cast<AudioIODeviceCallback*> (probe.get()) : &timeline);

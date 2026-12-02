@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "DrumNotesPanel.h"
 
 /** Flat, quiet controls in place of JUCE's stock look. A control picks a variant with ui::setStyle
     (see MainComponent.h); anything without one gets the default filled button, menu, slider or tick box.
@@ -765,6 +766,33 @@ public:
                         else                             main->showMidi();
                     }
                 });
+
+        // `--drum-notes <member id>` opens the Drum Notes window for that member, once its plugin has loaded;
+        // `--drum-learn hit|choke` then starts learning into the first pad that can take it.
+        if (const auto drums = args.indexOf ("--drum-notes"); drums >= 0 && drums + 1 < args.size())
+            Timer::callAfterDelay (6000, [this, id = args[drums + 1].getIntValue(), learn = args.indexOf ("--drum-learn") >= 0 ? args[args.indexOf ("--drum-learn") + 1] : String()]
+            {
+                if (auto* main = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
+                {
+                    main->showDrumNotes (id);
+
+                    if (auto* panel = dynamic_cast<DrumNotesPanel*> (main->drumNotes()); panel != nullptr && learn.isNotEmpty())
+                        panel->startLearningFirst (learn == "choke");
+
+                    // `--drum-shot <path>`: pictures of the window every three seconds, <path>-1.png, -2.png... (developer aid)
+                    if (const auto shot = getCommandLineParameterArray().indexOf ("--drum-shot"); shot >= 0)
+                        for (int k = 1; k <= 6; ++k)
+                            Timer::callAfterDelay (k * 3000, [main, k, path = getCommandLineParameterArray()[shot + 1]]
+                            {
+                                if (auto* panel = main->drumNotes())
+                                {
+                                    File (path + "-" + String (k) + ".png").deleteFile();
+                                    FileOutputStream out (File (path + "-" + String (k) + ".png"));
+                                    PNGImageFormat().writeImageToStream (panel->createComponentSnapshot (panel->getLocalBounds(), true, 2.0f), out);
+                                }
+                            });
+                }
+            });
 
         // `--play` starts the transport, to see how the bar looks while it runs.
         if (args.contains ("--play"))

@@ -715,8 +715,13 @@
   .sd-cv text { fill:var(--dim); font-size:9.5px; font-weight:600; letter-spacing:.1em; text-anchor:middle; }
   .sd-cv text.n { letter-spacing:0; font-size:9.5px; font-weight:500; font-variant-numeric:tabular-nums; }
   .sd-cv .dot { fill:#ffd27a; }
-  .sd-cv .cross { fill:none; stroke:#ffd27a; stroke-width:1; stroke-dasharray:2 3; }
-  .sd-cv .last { fill:none; stroke:#ffd27a; stroke-width:1.6; }
+  .sd-cv .cross { fill:none; stroke:#ffd27a; stroke-width:1.3; stroke-dasharray:3 3; }
+  .sd-cv .last { fill:none; stroke:#ffd27a; stroke-width:2.4; }
+  .sd-cv .lastdot { fill:#ffd27a; stroke:#14171c; stroke-width:1.5; }
+  .sd-cv .last.pop { animation:sdhit .45s ease-out; }
+  @keyframes sdhit { from { stroke-width:14; stroke-opacity:.35; } to { stroke-width:2.4; stroke-opacity:1; } }
+  .sd-cv .hitmark.old { opacity:.4; }
+  .sd-cv text.hv { fill:#ffd27a; font-size:11px; font-weight:700; letter-spacing:0; font-variant-numeric:tabular-nums; paint-order:stroke; stroke:#14171c; stroke-width:3px; }
   .sd-h { position:absolute; width:44px; height:44px; margin:-22px 0 0 -22px; border-radius:50%; touch-action:none; cursor:grab; outline:0; }
   .sd-h::after { content:""; position:absolute; left:50%; top:50%; width:20px; height:20px; margin:-10px 0 0 -10px; border-radius:50%; background:#14171c; border:3px solid #eef2f6; box-shadow:0 2px 5px rgba(0,0,0,.55); box-sizing:border-box; transition:box-shadow .12s; }
   .sd-pop { position:absolute; z-index:3; transform:translate(-50%, calc(-100% - 20px)); padding:10px 16px; border:0; border-radius:12px; background:var(--red); color:#fff; font:600 15px/1 inherit; font-family:inherit; white-space:nowrap; box-shadow:0 6px 18px rgba(0,0,0,.55); touch-action:manipulation; }
@@ -3496,8 +3501,8 @@ function sdListen(st) {
       if (!view || view.sd !== st) return;
       if (st.hitSeq !== undefined && d.seq >= st.hitSeq)
         for (const h of d.hits || []) {
-          const hit = { seq: h[0], note: h[1], vel: h[2], at: Date.now() };
-          st.hits.push(hit);
+          const hit = { seq: h[0], note: h[1], vel: h[2], choke: !!h[3], at: Date.now() };
+          if (!hit.choke) st.hits.push(hit);
           if (st.onHit) st.onHit(hit);
         }
       st.hitSeq = d.seq;
@@ -3515,8 +3520,10 @@ function openPadNotes(st, box, padName) {
   const pieceOf = b => st.map && st.map.pieces.find(p => p.box === b);
   const piece = pieceOf(box), pad = piece && piece.pads.find(a => a.pad === padName);
   if (!pad) return;
-  const was = pad.notes.slice();
-  let notes = was.slice(), problem = '', canMove = false, saving = false, heard = '', pick = 0;
+  let was = pad.notes.slice();
+  let notes = was.slice(), problem = '', canMove = false, saving = false, heard = '', learned = '', pick = 0;
+  // what can be grabbed to stop it: the cymbals and rides, not the drums or the hi-hat (its pedal does that)
+  const chokes = !/kick|snare|tom|hi-?hat/i.test(piece.kind || '');
 
   const cover = el('div', 'sheet'), head = el('div', 'sheethead'), list = el('div', 'sheetlist');
   const cancel = el('button', 'sheetback', 'Cancel'), save = el('button', 'on', 'Save');
@@ -3547,14 +3554,27 @@ function openPadNotes(st, box, padName) {
   if (!spare(pick)) for (pick = from; pick > 0 && !spare(pick); pick--);
 
   // Only a hit that arrives after Learn was pressed counts: learnAfter is how many Live Room had heard at that moment.
-  let learnAfter = null, learnTurn = 0;
+  // "Learn" waits for a hit, "Learn choke" for a cymbal being grabbed. What is heard is saved straight away, and
+  // taken from any other pad that played it: you hit this drum, so that is where the note belongs.
+  let learnAfter = null, learnTurn = 0, learnChoke = false;
   function hear(hit) {
     if (!open()) { stop(); return; }
-    if (learnAfter === null || hit.seq <= learnAfter) return;
-    heard = 'Heard ' + text(hit.note) + ' at velocity ' + hit.vel + (notes.includes(hit.note) ? ': already here' : '');
-    if (!notes.includes(hit.note)) notes.push(hit.note);
+    if (learnAfter === null || hit.seq <= learnAfter || hit.choke !== learnChoke) return;
     stop();
+    heard = ''; learned = ''; problem = ''; saving = true;
     draw();
+    const cmd = { a: 'padLearn', box, pad: padName, note: hit.note, choke: hit.choke };
+    if (changed()) cmd.keep = notes;   // edits not yet saved go along with it
+    sdChange(st, cmd).then(result => {
+      if (!open()) return;
+      saving = false;
+      if (result.ok) {
+        const now = pieceOf(box), p = now && now.pads.find(a => a.pad === padName);
+        if (p) { was = p.notes.slice(); notes = was.slice(); }
+        learned = result.message || ('Learned ' + text(hit.note) + '.');
+      } else problem = result.message || 'That could not be saved.';
+      draw();
+    });
   }
 
   const send = take => {
@@ -3596,19 +3616,30 @@ function openPadNotes(st, box, padName) {
       list.append(row);
     });
 
-    list.append(el('h2', '', 'Add a note'));
-    const learn = el('button', 'sdn-learn' + (learning ? ' on' : ''), learning ? 'Hit the pad now…' : 'Learn from the kit');
-    learn.addEventListener('click', () => {
-      if (st.onHit === hear) stop();
-      else {
-        const turn = ++learnTurn;
-        heard = ''; learnAfter = null; st.onHit = hear;
-        api('/drumhits?after=1000000000', { cache: 'no-store' }).then(r => r.json()).then(d => { if (turn === learnTurn && st.onHit === hear) learnAfter = d.seq; }, () => { if (turn === learnTurn) { stop(); if (open()) draw(); } });
-        sdListen(st);
-      }
-      draw();
-    });
-    list.append(learn, el('div', 'sdn-heard', learning ? 'Listening for the next note from any MIDI device. Tap again to stop.' : heard));
+    list.append(el('h2', '', 'Learn from the kit'));
+    const learnButton = choke => {
+      const on = learning && learnChoke === choke;
+      const b = el('button', 'sdn-learn' + (on ? ' on' : ''), on ? (choke ? 'Grab the cymbal now…' : 'Hit the pad now…') : (choke ? 'Learn choke' : 'Learn'));
+      b.disabled = saving;
+      b.addEventListener('click', () => {
+        if (on) stop();
+        else {
+          const turn = ++learnTurn;
+          heard = ''; learned = ''; problem = ''; learnAfter = null; learnChoke = choke; st.onHit = hear;
+          api('/drumhits?after=1000000000', { cache: 'no-store' }).then(r => r.json()).then(d => { if (turn === learnTurn && st.onHit === hear) learnAfter = d.seq; }, () => { if (turn === learnTurn) { stop(); if (open()) draw(); } });
+          sdListen(st);
+        }
+        draw();
+      });
+      return b;
+    };
+    list.append(learnButton(false));
+    if (chokes) list.append(learnButton(true));
+    list.append(el('div', 'sdn-heard', saving && !learning ? 'Saving…'
+      : learning ? (learnChoke ? 'Listening for the next cymbal choke from any MIDI device. Tap again to stop.' : 'Listening for the next hit from any MIDI device. Tap again to stop.')
+      : learned || heard));
+
+    list.append(el('h2', '', 'Add a note by number'));
 
     const row = el('div', 'sdn-row'), v = el('div', 'v'), name = el('b', '', pick + ' · '), add = el('button', 'add', 'Add');
     name.append(el('span', '', sdNoteName(pick)));
@@ -3660,10 +3691,12 @@ function sdCurvePad(st, read, send, notesOf, askFirst) {
   for (const q of [0.25, 0.5, 0.75]) grid += 'M ' + f(px(q)) + ' ' + C.y0 + ' V ' + C.y1 + ' M ' + C.x0 + ' ' + f(py(q)) + ' H ' + C.x1 + ' ';
   box.innerHTML = '<svg viewBox="0 0 ' + C.w + ' ' + C.h + '" role="img" aria-label="Velocity curve">' +
     '<rect class="frame" x="' + C.x0 + '" y="' + C.y0 + '" width="' + (C.x1 - C.x0) + '" height="' + (C.y1 - C.y0) + '" rx="3"/><path class="grid" d="' + grid + '"/>' +
-    '<path class="diag" d="M ' + C.x0 + ' ' + C.y1 + ' L ' + C.x1 + ' ' + C.y0 + '"/><path class="area"/><path class="cross"/><path class="line"/><g class="dots"></g><circle class="last" r="7" visibility="hidden"/>' +
+    '<path class="diag" d="M ' + C.x0 + ' ' + C.y1 + ' L ' + C.x1 + ' ' + C.y0 + '"/><path class="area"/><path class="line"/><g class="dots"></g><g class="hitmark" visibility="hidden"><path class="cross"/><circle class="last" r="9"/><circle class="lastdot" r="4.2"/><text class="hv hx"></text><text class="hv hy" text-anchor="end"></text></g>' +
     '<text x="' + f((C.x0 + C.x1) / 2) + '" y="' + (C.h - 8) + '">HOW HARD YOU HIT</text><text class="n" x="' + (C.x1 - 9) + '" y="' + (C.y1 + 14) + '">127</text>' +
     '<text transform="translate(13 ' + f((C.y0 + C.y1) / 2) + ') rotate(-90)">HOW HARD IT PLAYS</text><text class="n" x="' + (C.x0 - 14) + '" y="' + (C.y0 + 9) + '">127</text></svg>';
-  const svg = box.firstChild, area = svg.querySelector('.area'), line = svg.querySelector('.line'), dots = svg.querySelector('.dots'), cross = svg.querySelector('.cross'), last = svg.querySelector('.last');
+  const svg = box.firstChild, area = svg.querySelector('.area'), line = svg.querySelector('.line'), dots = svg.querySelector('.dots'), cross = svg.querySelector('.cross'), last = svg.querySelector('.last'),
+        mark = svg.querySelector('.hitmark'), lastDot = svg.querySelector('.lastdot'), hx = svg.querySelector('.hx'), hy = svg.querySelector('.hy');
+  let markedSeq = -1;
   readout.append(el('span', '', 'Last hit'), value);
 
   let pts = null, handles = [], held = 0, sending = false, queued = false, waiting = false;
@@ -3766,31 +3799,47 @@ function sdCurvePad(st, read, send, notesOf, askFirst) {
     commit();
   });
 
+  // Where the kit's hits met the curve. The latest one is marked boldly: a ring on the curve, dashed lines out to
+  // both edges, and the two numbers there (how hard it was hit, below; how hard it plays, at the left). It stays
+  // until the next hit, dimmer after a few seconds; the ones before it trail behind as fading dots.
   function drawHits() {
     if (!pts) return;
-    const now = Date.now(), mine = notesOf(), shown = st.hits.filter(h => now - h.at < 6000 && (!mine || mine.includes(h.note)));
+    const now = Date.now(), mine = notesOf(), on = h => !mine || mine.includes(h.note);
+    const shown = st.hits.filter(h => now - h.at < 8000 && on(h));
     while (dots.firstChild) dots.firstChild.remove();
-    for (const h of shown) {
+    for (const h of shown.slice(0, -1)) {
       const x = h.vel / 127, c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
       c.setAttribute('class', 'dot');
-      c.setAttribute('r', 3.2);
+      c.setAttribute('r', 3.4);
       c.setAttribute('cx', f(px(x)));
       c.setAttribute('cy', f(py(sdCurveAt(pts, x))));
-      c.setAttribute('opacity', Math.max(0.12, 1 - (now - h.at) / 6000).toFixed(2));
+      c.setAttribute('opacity', Math.max(0.15, 0.8 - (now - h.at) / 8000).toFixed(2));
       dots.append(c);
     }
-    const h = shown[shown.length - 1];
+    const h = st.hits.filter(a => now - a.at < 60000 && on(a)).pop(), other = st.hits.filter(a => now - a.at < 4000 && !on(a)).pop();
     if (h) {
-      const x = h.vel / 127, y = sdCurveAt(pts, x), fresh = now - h.at < 2500;
-      cross.setAttribute('d', fresh ? 'M ' + f(px(x)) + ' ' + C.y1 + ' V ' + f(py(y)) + ' H ' + C.x0 : '');
-      last.setAttribute('cx', f(px(x)));
-      last.setAttribute('cy', f(py(y)));
-      last.setAttribute('visibility', fresh ? 'visible' : 'hidden');
-      value.className = '';
-      value.replaceChildren(el('small', '', h.note + ' · ' + sdNoteName(h.note)), h.vel + ' plays as ' + sdVel(y));
+      const x = h.vel / 127, y = sdCurveAt(pts, x), X = px(x), Y = py(y);
+      cross.setAttribute('d', 'M ' + f(X) + ' ' + C.y1 + ' V ' + f(Y) + ' H ' + C.x0);
+      for (const c of [last, lastDot]) { c.setAttribute('cx', f(X)); c.setAttribute('cy', f(Y)); }
+      hx.textContent = h.vel;
+      hx.setAttribute('x', f(Math.max(C.x0 + 10, Math.min(C.x1 - 10, X))));
+      hx.setAttribute('y', C.y1 + 13);
+      hy.textContent = sdVel(y);
+      hy.setAttribute('x', C.x0 - 4);
+      hy.setAttribute('y', f(Math.max(C.y0 + 8, Math.min(C.y1 - 2, Y + 4))));
+      mark.setAttribute('visibility', 'visible');
+      mark.setAttribute('class', 'hitmark' + (now - h.at > 4000 ? ' old' : ''));
+      if (h.seq !== markedSeq) { markedSeq = h.seq; last.classList.remove('pop'); void last.getBoundingClientRect(); last.classList.add('pop'); }
     } else {
-      cross.setAttribute('d', '');
-      last.setAttribute('visibility', 'hidden');
+      mark.setAttribute('visibility', 'hidden');
+    }
+    if (other && (!h || other.at > h.at)) {   // a different drum was hit: say so, since nothing moved on this curve
+      value.className = '';
+      value.replaceChildren(el('small', '', other.note + ' · ' + sdNoteName(other.note)), other.vel + ' on another drum');
+    } else if (h) {
+      value.className = '';
+      value.replaceChildren(el('small', '', h.note + ' · ' + sdNoteName(h.note)), h.vel + ' plays as ' + sdVel(sdCurveAt(pts, h.vel / 127)));
+    } else {
       value.className = 'none';
       value.textContent = 'Hit a drum to see it here';
     }

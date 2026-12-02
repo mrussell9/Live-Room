@@ -24,6 +24,8 @@ target_sources(LiveRoom PRIVATE
     Source/Engine.cpp
     Source/MainComponent.cpp
     Source/Remote.cpp
+    Source/DrumNotes.cpp
+    Source/DrumNotesPanel.cpp
     Source/Presets.cpp
     Source/SuperiorState.cpp
     Source/Studio/Project.cpp

@@ -212,6 +212,55 @@ private:
 };
 
 //==============================================================================
+/** The last few drum hits and cymbal chokes to arrive from any MIDI device: which note, how hard, and which
+    kind. The phone's drum screen shows hits as dots on the velocity curve, and "learn" (on the phone and in the
+    Drum Notes window) gives the next one to arrive to a pad. A choke is polyphonic aftertouch on a note.
+*/
+class DrumHits final : public MidiInputCallback
+{
+public:
+    struct Hit { int number = 0, note = 0, velocity = 0; bool choke = false; };
+
+    void handleIncomingMidiMessage (MidiInput*, const MidiMessage& m) override
+    {
+        if (m.isNoteOn())                                     add (m.getNoteNumber(), m.getVelocity(), false);
+        else if (m.isAftertouch() && m.getAfterTouchValue() > 0)   add (m.getNoteNumber(), m.getAfterTouchValue(), true);   // (a value of 0 is the grip let go)
+    }
+
+    /*  Called on the MIDI thread, so it takes no lock and makes nothing: it claims the next number and
+        writes one fixed-size record (the hit's number, kind, note and velocity packed into one value).
+    */
+    void add (int note, int velocity, bool choke) noexcept
+    {
+        const auto number = (uint64) count.fetch_add (1) + 1;
+        recent[(size_t) ((number - 1) % recent.size())].store ((number << 16) | (choke ? 0x8000u : 0u) | ((uint64) (note & 0x7f) << 8) | (uint64) (velocity & 0x7f));
+    }
+
+    /*  Those that came after number `after`, oldest first. Any thread. */
+    Array<Hit> since (int after) const
+    {
+        const auto total = count.load();
+        Array<Hit> hits;
+
+        for (int n = jmax (after, total - (int) recent.size(), 0); n < total; ++n)
+        {
+            const auto packed = recent[(size_t) n % recent.size()].load();
+
+            if ((int) (packed >> 16) == n + 1)   // not one a newer hit has since been written over
+                hits.add ({ n + 1, (int) ((packed >> 8) & 0x7f), (int) (packed & 0x7f), (packed & 0x8000u) != 0 });
+        }
+
+        return hits;
+    }
+
+    int total() const   { return count.load(); }
+
+private:
+    std::array<std::atomic<uint64>, 32> recent {};
+    std::atomic<int> count { 0 };
+};
+
+//==============================================================================
 struct Member
 {
     int id = 0;
@@ -312,6 +361,7 @@ public:
 
     AudioDeviceManager deviceManager;
     MidiLog midiLog;
+    DrumHits drumHits;                   // hits and chokes from the kit, for learning which note plays what
     Transport transport;
 
     /*  The Studio (Studio/Studio.h): the recorder and timeline. `timeline` is its audio-thread half, which
