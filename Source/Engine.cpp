@@ -572,6 +572,22 @@ Engine::Engine()
         deviceManager.setAudioDeviceSetup (setup, true);
     }
 
+    if (savedDevice != nullptr)
+    {
+        // (if the chosen interface isn't there yet, something else or nothing was opened: keep looking for it)
+        wantedDevice = std::make_unique<XmlElement> (*savedDevice);
+        const auto now = deviceManager.getAudioDeviceSetup();
+        lookingForDevice = ! deviceRunning() || now.outputDeviceName != savedDevice->getStringAttribute ("audioOutputDeviceName")
+                                             || now.inputDeviceName != savedDevice->getStringAttribute ("audioInputDeviceName");
+    }
+
+    deviceWatch = std::make_unique<DeviceWatch> (*this);
+
+    // developer aid, only in a test copy: LIVEROOM_TEST_DROP_DEVICE=<seconds> closes the audio device once, as an
+    // interface being unplugged would, to see it come back
+    if (const auto drop = SystemStats::getEnvironmentVariable ("LIVEROOM_TEST_DROP_DEVICE", {}).getIntValue(); drop > 0 && overrideDir.isNotEmpty())
+        Timer::callAfterDelay (drop * 1000, [this] { deviceManager.closeAudioDevice(); std::cerr << "TEST device closed, running=" << (int) deviceRunning() << std::endl; });
+
     updateMixer();   // wires the main mix to its outputs
     player.setProcessor (&graph);
     timeline.attach (player, graph);
@@ -602,6 +618,7 @@ Engine::Engine()
 
 Engine::~Engine()
 {
+    deviceWatch.reset();
     studioPtr.reset();   // finishes any recording it is making, and saves its project
     stopRecording();
     stopTimer();
@@ -1847,6 +1864,76 @@ void Engine::changeListenerCallback (ChangeBroadcaster*)
     sendChangeMessage();
 }
 
+struct Engine::DeviceWatch final : private Timer
+{
+    explicit DeviceWatch (Engine& e) : engine (e)   { startTimer (2000); }
+    void timerCallback() override                   { engine.watchDevice(); }
+    Engine& engine;
+};
+
+bool Engine::deviceRunning() const
+{
+    auto* device = deviceManager.getCurrentAudioDevice();
+    return device != nullptr && device->isOpen() && device->isPlaying();
+}
+
+/*  Every two seconds: is the band's audio interface running? If it has gone (a USB interface unplugged or
+    re-connected stops for good as far as the device manager is concerned), wait for it to be listed again and
+    open it with the settings it had. A device the user picks by hand meanwhile becomes the chosen one.
+*/
+void Engine::watchDevice()
+{
+    const auto now = deviceManager.getAudioDeviceSetup();
+    const auto running = deviceRunning();
+
+    if (choosingDevice || ! lookingForDevice)
+    {
+        if (running)
+        {
+            // whatever is in use is what the band chose (while the Audio Settings window is open, even more so)
+            if (auto state = deviceManager.createStateXml())
+                wantedDevice = std::move (state);
+
+            lookingForDevice = false;
+            return;
+        }
+
+        if (choosingDevice || wantedDevice == nullptr)
+            return;
+
+        lookingForDevice = true;
+        sendChangeMessage();   // (the screens show that there is no audio device)
+    }
+
+    const auto wantedOut = wantedDevice->getStringAttribute ("audioOutputDeviceName");
+    const auto wantedIn = wantedDevice->getStringAttribute ("audioInputDeviceName");
+
+    if (running && now.outputDeviceName == wantedOut && now.inputDeviceName == wantedIn)
+    {
+        lookingForDevice = false;
+        return;
+    }
+
+    if (running && studioPtr != nullptr && (studioPtr->isRecording() || studioPtr->isExporting()))
+        return;   // not in the middle of a take or an export on the stand-in
+
+    if (auto* type = deviceManager.getCurrentDeviceTypeObject())
+    {
+        type->scanForDevices();
+
+        if ((wantedOut.isEmpty() || type->getDeviceNames (false).contains (wantedOut))
+             && (wantedIn.isEmpty() || type->getDeviceNames (true).contains (wantedIn)))
+        {
+            deviceManager.closeAudioDevice();
+            deviceManager.initialise (256, 256, wantedDevice.get(), true);
+            lookingForDevice = ! deviceRunning();
+
+            if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+                std::cerr << "TEST device looked for and opened again, running=" << (int) deviceRunning() << " as " << deviceSummary() << std::endl;
+        }
+    }
+}
+
 StringArray Engine::inputChannelNames() const
 {
     StringArray names;
@@ -2400,7 +2487,10 @@ void Engine::save()
 
     root->writeTo (dataDir.getChildFile ("session.xml"));
 
-    if (auto device = deviceManager.createStateXml())
+    // (while the chosen interface is away, it is still the one to remember: not whatever stands in for it)
+    if (lookingForDevice && wantedDevice != nullptr)
+        wantedDevice->writeTo (dataDir.getChildFile ("audio.xml"));
+    else if (auto device = deviceManager.createStateXml())
         device->writeTo (dataDir.getChildFile ("audio.xml"));
 
     rememberLevels();

@@ -2895,7 +2895,15 @@ void MainComponent::showSettingsMenu()
 
 void MainComponent::showAudioSettings()
 {
-    auto* selector = new AudioDeviceSelectorComponent (engine.deviceManager, 0, 256, 0, 256, true, false, false, false);
+    // (while this window is open, the device picked in it is the band's: the engine stops looking for the old one)
+    struct Chooser final : AudioDeviceSelectorComponent
+    {
+        explicit Chooser (Engine& e) : AudioDeviceSelectorComponent (e.deviceManager, 0, 256, 0, 256, true, false, false, false), engine (e) { engine.choosingDevice = true; }
+        ~Chooser() override   { engine.doneChoosingDevice(); }
+        Engine& engine;
+    };
+
+    auto* selector = new Chooser (engine);
     selector->setSize (520, 480);
 
     DialogWindow::LaunchOptions options;

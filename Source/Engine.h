@@ -366,6 +366,8 @@ public:
     */
     studio::Timeline timeline { transport };
     studio::Studio& studio()             { return *studioPtr; }
+    bool choosingDevice = false;         // the Audio Settings window is open: what is picked there is the band's device
+    void doneChoosingDevice()            { watchDevice(); choosingDevice = false; }
     static constexpr int studioSlot = maxSlots - 1;   // the mixer slot that carries the Studio's recorded tracks to the monitor mixes
     static constexpr int studioChannelId = -2;        // its "member id" in a monitor mix's send levels
     AudioProcessorGraph& audioGraph()    { return graph; }
@@ -573,6 +575,16 @@ private:
     Array<double> tapTimes;
     String mixRouting;                   // which monitor mix is wired to which outputs, to spot changes
     String deviceInUse { "?" };          // the audio device as last seen (its name, rate, buffer, channels), to tell a real change from a notification
+
+    // The audio interface the band chose. If it isn't there (unplugged in the middle of things, or not plugged in
+    // yet when Live Room starts) the engine has nothing to run on and every plugin falls silent, so Live Room
+    // keeps looking for it and opens it again the moment it is back.
+    std::unique_ptr<XmlElement> wantedDevice;   // the chosen device's settings, as the device manager saves them
+    bool lookingForDevice = false;
+    struct DeviceWatch;
+    std::unique_ptr<DeviceWatch> deviceWatch;
+    void watchDevice();
+    bool deviceRunning() const;
     bool dirty = false;
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (Engine)
