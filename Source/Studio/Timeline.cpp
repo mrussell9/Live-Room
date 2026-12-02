@@ -1253,12 +1253,22 @@ void MemberFeed::shapeVelocities (MidiBuffer& midi) noexcept
 {
     const auto* table = velocityTable.load (std::memory_order_acquire);
 
-    if (table == nullptr)
-        return;
-
     for (const auto meta : midi)
-        if (meta.numBytes == 3 && (meta.data[0] & 0xf0) == 0x90 && meta.data[2] != 0)
+    {
+        if (meta.numBytes != 3)
+            continue;
+
+        const auto kind = meta.data[0] & 0xf0;
+
+        if (kind == 0x90 && meta.data[2] != 0 && table != nullptr)
             const_cast<uint8*> (meta.data)[2] = table->out[meta.data[1] & 0x7f][meta.data[2] & 0x7f];
+
+        // A cymbal grabbed on an electronic kit arrives as polyphonic aftertouch. Superior Drummer only stops the
+        // cymbal for a full one, and some modules (the EFNOTE: 48 of 127) send a weaker one, which it ignores:
+        // so any grab is passed on at full strength. (Measured: 48 leaves the cymbal ringing, 127 silences it.)
+        else if (kind == 0xa0 && meta.data[2] != 0)
+            const_cast<uint8*> (meta.data)[2] = 127;
+    }
 }
 
 void MemberFeed::log (int64 at, const uint8* bytes, bool fromTrack) noexcept
