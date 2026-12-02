@@ -520,6 +520,8 @@ private:
     const Snapshot* lastSnapshot = nullptr;
     // what the track has left the plugin holding, to be put right when it stops, jumps or lets go
     std::array<std::bitset<128>, 16> sounding, pressed;   // notes on, and notes with pressure on them (a cymbal being choked)
+    std::array<std::bitset<128>, 16> grabbed;  // cymbals grabbed and not yet let go (shapeVelocities)
+    int grabsToLetGo = 0;                      // blocks until they are
     uint16 used = 0, bent = 0, pressured = 0;              // channels played on, with the pitch wheel moved, with channel pressure
     double sinePhase = 0.0;
     std::atomic<const TestNotes*> testNotes { nullptr };

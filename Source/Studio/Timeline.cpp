@@ -1251,6 +1251,18 @@ void MemberFeed::setVelocityTable (Timeline& t, std::shared_ptr<const VelocityTa
 */
 void MemberFeed::shapeVelocities (MidiBuffer& midi) noexcept
 {
+    // Let go of the cymbals grabbed a few blocks ago (see below).
+    if (grabsToLetGo > 0 && --grabsToLetGo == 0)
+        for (int channel = 0; channel < 16; ++channel)
+            if (grabbed[(size_t) channel].any())
+            {
+                for (int note = 0; note < 128; ++note)
+                    if (grabbed[(size_t) channel][(size_t) note])
+                        midi.addEvent (MidiMessage::aftertouchChange (channel + 1, note, 0), 0);
+
+                grabbed[(size_t) channel].reset();
+            }
+
     const auto* table = velocityTable.load (std::memory_order_acquire);
 
     for (const auto meta : midi)
@@ -1266,8 +1278,15 @@ void MemberFeed::shapeVelocities (MidiBuffer& midi) noexcept
         // A cymbal grabbed on an electronic kit arrives as polyphonic aftertouch. Superior Drummer only stops the
         // cymbal for a full one, and some modules (the EFNOTE: 48 of 127) send a weaker one, which it ignores:
         // so any grab is passed on at full strength. (Measured: 48 leaves the cymbal ringing, 127 silences it.)
+        // The EFNOTE also never says the cymbal was let go, and while Superior Drummer thinks a cymbal is held
+        // it mutes every later hit on that note and takes no notice of the next grab: so each grab is followed
+        // by a letting go a few blocks later. (Measured: the cymbal is still silenced, and the next hit rings.)
         else if (kind == 0xa0 && meta.data[2] != 0)
+        {
             const_cast<uint8*> (meta.data)[2] = 127;
+            grabbed[(size_t) (meta.data[0] & 0x0f)].set ((size_t) (meta.data[1] & 0x7f));
+            grabsToLetGo = 4;
+        }
     }
 }
 
