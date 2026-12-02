@@ -8,6 +8,9 @@ def shot(name): return [{'shot': SHOTS + '/' + name + '.png'}]
 def say(label, expr): return js("return %s + ': ' + (%s)" % (json.dumps(label), expr))
 def tap(text, w=0.7): return js("const e = [...document.querySelectorAll('button')].filter(b => b.offsetParent && b.textContent.trim() === %s).pop(); if (!e) return 'NO BUTTON ' + %s; e.click();" % (json.dumps(text), json.dumps(text))) + wait(w)
 def tab(name): return js("[...document.querySelectorAll('.chips button')].find(b => b.textContent === %s).click();" % json.dumps(name)) + wait(1.4)
+# The Superior Drummer screen is one view: a piece is chosen by tapping it on the picture of the kit, the whole kit with its button.
+def pick(label, w=1.6): return js("const p = view.sd.map.pieces.find(p => p.label === %s); if (!p) return 'NO PIECE ' + %s; document.querySelector('.sd-stage .pc[data-box=\"' + p.box + '\"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));" % (json.dumps(label), json.dumps(label))) + wait(w)
+def whole_kit(w=1.6): return tap('Whole kit', w)
 OVER = say('overflow px', "document.documentElement.scrollWidth - innerWidth")
 def open_drums():
     """as the drummer, on the Superior Drummer screen. (An off-screen WebKit window never finishes CSS transitions, so they are off for the pictures;

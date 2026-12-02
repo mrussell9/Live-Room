@@ -562,10 +562,6 @@
 
   /* ---- Superior Drummer 3: the kit seen from above. Cool slate greys, steel hardware, one cyan-blue accent as in the plugin ---- */
   body.sd-on { --accent:#3fb6f0; --ink:#04131d; }
-  .chips.sdtabs { display:flex; gap:5px; overflow:visible; }   /* five tabs share the row by the length of their names */
-  .chips.sdtabs button, .chips.sdtabs button.on { flex:1 1 auto; min-width:0; min-height:42px; padding:0 5px; border-radius:10px; font-size:11px; font-weight:700; letter-spacing:.1em; text-transform:uppercase;
-          color:var(--dim); background:#1a1e25; box-shadow:inset 0 0 0 1px rgba(255,255,255,.05); }
-  .chips.sdtabs button.on { color:#fff; background:#2a313c; box-shadow:inset 0 0 0 1px rgba(255,255,255,.1), inset 0 -2px 0 var(--accent); }
   .sd3 { --slate:#1b1f27; --well:#12151a; --rim:rgba(255,255,255,.06); --steel:#98a3b2; }
   .sd3 .panel { background:var(--slate); box-shadow:inset 0 0 0 1px var(--rim); padding:12px; }
   .sd3 .panel > .sec { margin:0 2px 6px; min-height:32px; }
@@ -603,6 +599,36 @@
   .sd-stage .rg.sel .ring { opacity:1; }
   .sd-stage .rg.sel .halo { opacity:.2; }
   .sd-stage .rg.busy .ring { opacity:1; stroke-dasharray:5 4; animation:sdpulse 1s ease-in-out infinite; }
+  .sd-stage .rg.hit .ring { opacity:1; stroke:#ffd27a; stroke-width:3.2; transition:none; }   /* a pad just hit on the kit */
+  .sd-stage .rg.hit .halo { opacity:.5; stroke:#ffd27a; stroke-width:11; transition:none; }
+  .sd-stage .rug { cursor:pointer; }
+
+  /* one view: the kit, then everything about the piece chosen on it (or about the whole kit). Under the picture, a
+     row to go to the whole kit and to follow the kit; once the picture has scrolled away, a small copy of it is pinned */
+  .gear.sd3 { margin-top:12px; }
+  .sd3 .panel > p.hint + .sd-reset { margin-top:10px; }
+  .sd-bar { display:flex; gap:8px; margin:10px 0 0; }
+  .sd-bar button, .sd-bar button.on { flex:1 1 0; min-width:0; min-height:48px; padding:0 8px; border-radius:10px; background:var(--well); box-shadow:inset 0 0 0 1px var(--rim); color:#c9ced6; font-size:14px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sd-bar button.on { background:#2a313c; color:#fff; box-shadow:inset 0 0 0 1.5px var(--accent); }
+  .sd-bar .fol { display:flex; align-items:center; justify-content:center; gap:8px; }
+  .sd-bar .fol::before { content:""; flex:none; width:10px; height:10px; border-radius:50%; box-shadow:inset 0 0 0 1.5px currentColor; }
+  .sd-bar .fol.on::before { background:#ffd27a; box-shadow:0 0 6px #ffd27a; }
+  .sd-pin { position:fixed; left:0; right:0; top:0; z-index:4; display:none; margin:0 auto; max-width:560px; padding:calc(env(safe-area-inset-top) + 6px) 16px 8px; background:var(--bg); box-shadow:0 6px 14px rgba(0,0,0,.5); }
+  .sd-pin.show { display:flex; gap:10px; align-items:stretch; }
+  .sd-pin .sd-stage { flex:none; width:186px; border-radius:10px; }
+  .sd-pin .side { flex:1; min-width:0; display:flex; flex-direction:column; justify-content:space-between; gap:6px; }
+  .sd-pin .who { font-size:11px; letter-spacing:.12em; text-transform:uppercase; font-weight:700; color:var(--accent); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:none; margin:2px 0 0; min-height:0; padding:0; border-radius:0; display:block; }
+  .sd-pin .what { font-size:14px; line-height:1.25; color:var(--dim); overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+  .sd-pin button, .sd-pin button.on { min-height:44px; padding:0 6px; border-radius:10px; background:var(--well); box-shadow:inset 0 0 0 1px var(--rim); color:#c9ced6; font-size:13.5px; font-weight:600; white-space:nowrap; }
+  .sd-pin button.on { background:#2a313c; color:#fff; box-shadow:inset 0 0 0 1.5px var(--accent); }
+  .sd3 .panel > .sec.fold { cursor:pointer; margin:0 2px; min-height:40px; }
+  .sd3 .panel > .sec.fold::after { content:""; flex:none; width:8px; height:8px; margin:0 6px 4px 0; border-right:2px solid var(--dim); border-bottom:2px solid var(--dim); transform:rotate(45deg); transition:transform .15s; }
+  .sd3 .panel.shut > .sec.fold::after { transform:rotate(-45deg); margin-bottom:0; }
+  .sd3 .panel.shut > :not(.sec) { display:none !important; }
+  .sd3 .panel > .sec.fold + * { margin-top:6px; }
+  .sd-rl.go { min-height:44px; padding:0; background:none; border-radius:0; text-align:left; color:#dfe3e9; font-weight:600; }
+  .sd-rl.go::after { content:" ›"; color:var(--dim); font-weight:400; }
+  .sd3 button.sd-link { display:block; width:100%; min-height:44px; margin:8px 0 0; padding:0; background:none; color:var(--accent); font-size:14px; font-weight:600; text-align:left; }
   @keyframes sdpulse { 50% { opacity:.25; } }
   .sd-pc { padding:14px 2px 2px; }
   .sd-pch { display:flex; align-items:center; gap:10px; min-height:18px; }
@@ -646,7 +672,6 @@
   .sheetrow.sdrow .rn b { font-size:16px; font-weight:600; line-height:1.25; overflow-wrap:anywhere; }
   .sheetrow.sdrow .rn small { font-size:13px; font-weight:400; color:var(--dim); }
   .sheetlist > p.hint { margin:8px 2px 12px; }
-  @media (max-width:350px) { .chips.sdtabs { gap:4px; } .chips.sdtabs button, .chips.sdtabs button.on { padding:0 3px; font-size:10px; letter-spacing:.05em; } }
 
   /* pads and notes: the kit to pick a drum from, then each way of hitting it with the notes that play it */
   .sd-map { padding:14px 2px 2px; }
@@ -701,10 +726,6 @@
   .sheethead.sdn-head .on { width:76px; }
 
   /* the velocity curve: how hard you hit along the bottom, how hard it plays up the side; white handles to drag, recent hits as dots */
-  .sd-pick { display:flex; gap:6px; overflow-x:auto; margin:10px -12px 0; padding:0 12px 2px; scrollbar-width:none; }
-  .sd-pick::-webkit-scrollbar { display:none; }
-  .sd-pick button, .sd-pick button.on { flex:none; min-height:40px; padding:0 13px; border-radius:10px; background:var(--well); box-shadow:inset 0 0 0 1px var(--rim); color:#c9ced6; font-size:14px; font-weight:600; white-space:nowrap; }
-  .sd-pick button.on { background:#2a313c; color:#fff; box-shadow:inset 0 0 0 1.5px var(--accent); }
   .sd3 .panel .two { background:var(--well); box-shadow:inset 0 0 0 1px var(--rim); }
   .sd-cv { position:relative; margin:12px 0 0; border-radius:12px; background:radial-gradient(120% 90% at 50% 42%, #1a1f27, #0f1216); box-shadow:inset 0 0 0 1px var(--rim); touch-action:pan-y; }
   .sd-cv svg { display:block; width:100%; height:auto; }
@@ -3189,8 +3210,11 @@ const SD_MIN = -24, SD_MAX = 12, SD_W = 340;
 const sdKit = () => (vals && vals.kit) || (desc && desc.kit) || [];
 const sdValid = () => { const ok = vals && vals.kitValid !== undefined ? vals.kitValid : desc && desc.kitValid; return ok !== false && sdKit().length > 0; };
 const sdShape = () => sdValid() + ':' + sdKit().map(k => [k.box, k.kind, k.label, k.position].join(',')).join(';') + sdMapShape();
-const sdState = () => view.sd || (view.sd = { id: view.id, sel: null, page: 0, want: {}, swap: {}, defer: {}, queue: [], busy: null, note: null,
-                                              map: null, mapAt: 0, mapBusy: 0, cv: { all: false, box: null, note: null }, hits: [] });
+const sdKept = {};   // by member: the piece chosen (null: the whole kit), the sections folded away, whether hits choose the piece
+const sdState = () => view.sd || (view.sd = { id: view.id, keep: sdKept[view.id] || (sdKept[view.id] = { sel: null, shut: {}, follow: false }),
+                                              get sel() { return this.keep.sel; }, set sel(box) { this.keep.sel = box; },
+                                              page: 0, want: {}, swap: {}, defer: {}, queue: [], busy: null, note: null,
+                                              map: null, mapAt: 0, mapBusy: 0, cv: { note: null }, hits: [], flash: {} });
 const sdName = t => String(t || '').replace(/(\d)\s*x\s*(\d)/g, '$1×$2');
 const sdWaiting = (st, box) => !!(st.busy && st.busy.box === box) || st.queue.some(q => q.box === box) || st.defer[box] !== undefined;
 const sdNumber = v => (v > 0.04 ? '+' : v < -0.04 ? '−' : '') + Math.abs(v).toFixed(1);
@@ -3413,29 +3437,41 @@ function openKitChoices(st, box) {
   load();
 }
 
-// The kit seen from above, to pick a piece from by tapping it (the Kit and Notes pages share it and what is picked).
+// The kit seen from above. Tapping a piece chooses it; tapping the floor between them chooses the whole kit. The
+// piece chosen has a ring, and a piece just hit on the real kit flashes, so you can see which one to tap.
 function sdStage(st, kit) {
   const stage = el('div', 'sd-stage'), marks = [];
   stage.innerHTML = sdDrawKit(sdLayout(kit));
+  const choose = box => {
+    if (dragging) return;   // (not while a finger is on a control: what it holds belongs to the piece showing)
+    st.sel = box; st.cv.note = null;
+    render();
+  };
   stage.querySelectorAll('.pc').forEach(g => {
     const box = +g.getAttribute('data-box'), ring = stage.querySelector('[data-ring="' + box + '"]');
-    const choose = () => { st.sel = box; render(); };
-    g.addEventListener('click', choose);
-    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
+    g.addEventListener('click', e => { e.stopPropagation(); choose(box); });
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(box); } });
     marks.push({ box, g, ring });
   });
-  updaters.push(() => {
+  stage.firstChild.addEventListener('click', () => choose(null));
+  const show = () => {
+    const now = Date.now();
     for (const m of marks) {
       const pc = sdKit().find(k => k.box === m.box);
       if (!pc) continue;
       m.g.classList.toggle('empty', !!pc.empty && !st.swap[m.box]);
-      m.ring.setAttribute('class', 'rg' + (m.box === st.sel ? ' sel' : '') + (sdWaiting(st, m.box) ? ' busy' : ''));
+      m.ring.setAttribute('class', 'rg' + (m.box === st.sel ? ' sel' : '') + (sdWaiting(st, m.box) ? ' busy' : '') + (st.flash[m.box] > now ? ' hit' : ''));
       m.g.setAttribute('aria-label', pc.label + (pc.empty ? ', empty' : ', ' + pc.name));
       m.g.setAttribute('aria-pressed', m.box === st.sel);
     }
-  });
+  };
+  updaters.push(show);
+  stage.show = show;
   return stage;
 }
+
+// The pieces of the kit that a note plays, as the plugin has them now.
+const sdBoxesOf = (st, note) => (st.map ? st.map.pieces : []).filter(p => !p.empty && p.pads.some(a => !a.control && a.notes.includes(note))).map(p => p.box);
 
 //---------------------------------------------------------------------------------------------
 // Superior Drummer's notes and velocity curves. Live Room reads them out of the plugin's set-up (/drummap) and
@@ -3445,13 +3481,14 @@ const sdNoteName = n => SD_NOTES[n % 12] + (Math.floor(n / 12) - 2);     // 36 i
 const sdVel = u => Math.max(1, Math.min(127, Math.round(u * 127)));
 const sdSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-// What on the Notes and Velocity pages has to be drawn afresh when it changes (a value on them is just updated).
+// What on the screen has to be drawn afresh when it changes (a value on it is just updated): the piece chosen, what is
+// folded away, and that piece's pads and their notes.
 function sdMapShape() {
   const st = view && view.sd, map = st && st.map;
   if (!st) return '';
-  if (section === 'Notes') return '|n' + st.sel + ':' + (map ? map.presetKnown + JSON.stringify(map.pieces.map(p => [p.box, p.empty, p.pads.map(a => [a.pad, a.notes, a.cc])])) : '');
-  if (section === 'Velocity') return '|v' + st.cv.all + ':' + st.cv.box + ':' + (map ? map.presetKnown + ':' + map.pieces.map(p => [p.box, p.label, p.empty]).join(';') : '');
-  return '';
+  const pm = map && map.pieces.find(p => p.box === st.sel);
+  return '|' + st.sel + ':' + JSON.stringify(st.keep.shut) + ':' + st.page + ':' + (map ? map.presetKnown + ':' + map.pieces.map(p => [p.box, p.label, p.empty, !!p.curve]).join(';') : '') +
+         (pm ? JSON.stringify(pm.pads.map(a => [a.pad, a.notes, a.cc])) : '');
 }
 
 function sdNoteChip(n) {
@@ -3501,18 +3538,25 @@ function sdListen(st) {
   if (st.listening) return;
   st.listening = true;
   const again = () => {
-    if (!view || view.sd !== st || !(st.onHit || section === 'Velocity')) { st.listening = false; return; }
+    if (!view || view.sd !== st) { st.listening = false; return; }
     api('/drumhits?after=' + (st.hitSeq === undefined ? 1e9 : st.hitSeq), { cache: 'no-store' }).then(r => r.json()).then(d => {
       if (!view || view.sd !== st) return;
       if (st.hitSeq !== undefined && d.seq >= st.hitSeq)
         for (const h of d.hits || []) {
           const hit = { seq: h[0], note: h[1], vel: h[2], choke: !!h[3], at: Date.now() };
           if (!hit.choke) st.hits.push(hit);
+          const learning = !!st.onHit;
           if (st.onHit) st.onHit(hit);
+          if (hit.choke) continue;
+          const boxes = sdBoxesOf(st, hit.note);
+          for (const box of boxes) st.flash[box] = Date.now() + 500;
+          // "follow the kit": the piece hit becomes the one shown (not while something is being dragged, learned or chosen in a sheet)
+          if (st.keep.follow && boxes.length && !boxes.includes(st.sel) && !learning && !dragging && !sheet && !choices) { st.sel = boxes[0]; st.cv.note = null; }
         }
       st.hitSeq = d.seq;
       st.hits = st.hits.slice(-24);
       if (st.onDots) st.onDots();
+      if ((d.hits || []).length) { render(); setTimeout(() => { if (view && view.sd === st) render(); }, 520); }   // the flash on the picture, and its going out
     }).catch(() => {}).then(() => setTimeout(again, document.hidden ? 1000 : 180));
   };
   again();
@@ -3862,40 +3906,29 @@ function sdCurvePad(st, read, send, notesOf, askFirst) {
            discard: () => { waiting = false; pts = null; render(); } };
 }
 
-function drawSuperior(tab) {
-  const root = el('div', 'gear sd3'), st = sdState(), kit = sdKit();
+// The Superior Drummer screen is one view. The kit is at the top; tap a piece and everything about that piece is
+// under it, in one scroll: what it is, its level, its velocity curve, its notes. With no piece chosen (tap the floor
+// of the picture, or "Whole kit") the same place holds what belongs to the kit as a whole. Changing piece asks Live
+// Room for nothing: the levels come with the plugin's values and the notes and curves with /drummap, both already here.
+function drawSuperior() {
+  const root = el('div', 'gear sd3'), st = sdState(), kit = sdKit(), keep = st.keep;
   const add = (...nodes) => root.append(...nodes.filter(Boolean));
   const pieceOf = box => sdKit().find(k => k.box === box);
+  const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
   document.body.classList.add('sd-on');
+  // Choosing another piece draws the screen afresh. So that the page stays where it was scrolled to (a piece chosen
+  // from the small pinned picture, half-way down), the new screen starts out as tall as the old one; that is let go
+  // of once what is on it reaches the foot of the window by itself.
+  root.style.minHeight = sdTall + 'px';
   app.append(root);
+  updaters.push(() => {
+    const last = root.lastElementChild;
+    if (!last) return;
+    const foot = last.getBoundingClientRect().bottom;
+    sdTall = Math.max(0, Math.round(foot - root.getBoundingClientRect().top));
+    if (root.style.minHeight && foot >= window.innerHeight - 1) root.style.minHeight = '';
+  });
   updaters.push(() => sdSettle(st));
-
-  if (tab === 'Macros') {
-    add(el('p', 'hint', 'Superior Drummer only lets other apps move its Macro controls. Assign a knob or fader to a macro in the Macro Controls of Superior Drummer on the computer, and that macro number then moves it from here.'));
-    const macros = desc.all.filter(p => p !== desc.bypass && p !== desc.prev && p !== desc.next), pages = Math.ceil(macros.length / 20);
-    if (!macros.length) return;
-    st.page = Math.min(st.page, pages - 1);
-    if (pages > 1) {
-      const pick = el('div', 'two sd-pages'), lever = el('i');
-      pick.style.setProperty('--n', pages);
-      lever.style.transform = 'translateX(' + st.page * 100 + '%)';
-      pick.append(lever);
-      for (let n = 0; n < pages; n++) {
-        const b = el('button', n === st.page ? 'on' : '', (n * 20 + 1) + '–' + Math.min(n * 20 + 20, macros.length));
-        b.addEventListener('click', () => { st.page = n; shape = ''; render(); });
-        pick.append(b);
-      }
-      add(pick);
-    }
-    const card = el('div', 'card');
-    for (const p of macros.slice(st.page * 20, st.page * 20 + 20)) {
-      const m = /^(\d+)\.\s*Macro Parameter$/.exec(p.name);
-      p.short = m ? 'Macro ' + m[1] : p.name;
-      card.append(control(p));
-    }
-    add(card);
-    return;
-  }
 
   if (!sdValid()) {
     const box = el('div', 'panel');
@@ -3904,158 +3937,80 @@ function drawSuperior(tab) {
     return;
   }
 
+  if (keep.sel !== null && !kit.some(k => k.box === keep.sel)) keep.sel = null;   // that place is no longer in the kit
+  const sel = keep.sel, pc = sel === null ? null : pieceOf(sel);
+  if (!st.map || Date.now() - st.mapAt > 4000) sdLoadMap(st);
+  updaters.push(() => { if (Date.now() - st.mapAt > 4000 && !dragging && !sheet) sdLoadMap(st); });   // keeps up with changes made in the plugin itself
+  sdListen(st);
+
+  // A section of the page: a heading that folds it away (they start open; what is folded is remembered).
+  const part = (name, title, right) => {
+    const box = el('div', 'panel' + (keep.shut[name] ? ' shut' : '')), head = el('div', 'sec fold');
+    head.append(el('h3', '', title));
+    if (right) head.append(right);
+    head.tabIndex = 0;
+    head.setAttribute('role', 'button');
+    head.setAttribute('aria-expanded', !keep.shut[name]);
+    const fold = () => { keep.shut[name] = !keep.shut[name]; render(); };
+    head.addEventListener('click', fold);
+    head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fold(); } });
+    box.append(head);
+    return box;
+  };
+  const twice = (button, text, sureText, go) => {   // something for the whole kit is only done on a second, deliberate tap
+    let sure = 0;
+    button.addEventListener('click', () => {
+      if (Date.now() - sure > 4000) {
+        sure = Date.now(); button.classList.add('sure'); button.textContent = sureText;
+        setTimeout(() => { if (button.classList.contains('sure')) { button.classList.remove('sure'); button.textContent = text; } }, 4000);
+        return;
+      }
+      sure = 0; button.classList.remove('sure'); button.textContent = text;
+      go();
+    });
+  };
+
+  // ---- the kit, the way to the whole kit, and following the kit
+  const top = el('div', 'panel'), stage = sdStage(st, kit), bar = el('div', 'sd-bar');
+  const whole = () => { const b = el('button', sel === null ? 'on' : '', 'Whole kit'); b.setAttribute('aria-pressed', sel === null); b.addEventListener('click', () => { keep.sel = null; st.cv.note = null; render(); }); return b; };
+  const follow = el('button', 'fol' + (keep.follow ? ' on' : ''), 'Follow the kit');
+  follow.setAttribute('aria-pressed', keep.follow);
+  follow.addEventListener('click', () => { keep.follow = !keep.follow; follow.classList.toggle('on', keep.follow); follow.setAttribute('aria-pressed', keep.follow); });
+  bar.append(whole(), follow);
+  top.append(stage, bar);
+  add(top);
+
+  // once the picture has scrolled away, a small copy of it stays at the top to change piece from
+  const pin = el('div', 'sd-pin'), side = el('div', 'side'), who = el('div', 'who', pc ? pc.label : 'Whole kit'), what = el('div', 'what');
+  side.append(who, what, whole());
+  pin.append(sdStage(st, kit), side);
+  updaters.push(() => { const now = keep.sel === null ? null : pieceOf(keep.sel); write(what, now ? (now.empty ? 'Empty' : sdName(now.name)) : 'Levels, curve, resets, macros'); });
+  add(pin);
+  sdPinned = () => { if (pin.isConnected) pin.classList.toggle('show', stage.getBoundingClientRect().bottom < 70); };
+  sdPinned();
+
+  const pm = st.map && sel !== null ? st.map.pieces.find(p => p.box === sel) : null;
   const statusOf = box => st.note && st.note.box === box ? 'Not applied' : st.swap[box] ? 'Loading' : sdWaiting(st, box) ? 'Applying' : '';
 
-  if (tab === 'Kit') {
-    if (!kit.some(k => k.box === st.sel)) st.sel = (kit.find(k => !k.empty) || kit[0]).box;
-    const card = el('div', 'panel'), stage = sdStage(st, kit);
-
-    const info = el('div', 'sd-pc'), headRow = el('div', 'sd-pch'), title = el('h3'), status = el('span', 'sd-st'), name = el('div', 'sd-name'), maker = el('div', 'sd-maker');
-    const level = el('div', 'sd-lv'), levelHead = el('div', 'sd-lvh'), value = el('b'), levelRow = el('div', 'sd-lvr');
-    const act = el('button', 'sd-act'), actText = el('span'), nudge = (text, by, say) => { const b = el('button', '', text); b.setAttribute('aria-label', say); b.addEventListener('click', () => sdNudge(st, st.sel, by)); return b; };
-    headRow.append(title, status);
-    levelHead.append(el('span', '', 'Level'), value);
-    levelRow.append(nudge('−', -0.5, 'Level down'), sdFader(st, () => st.sel, { show: v => { value.textContent = dbText(v); } }), nudge('+', 0.5, 'Level up'));
-    level.append(levelHead, levelRow);
-    act.append(actText, el('i', '', '›'));
-    act.addEventListener('click', () => openKitChoices(st, st.sel));
-    info.append(headRow, name, maker, level, act);
-    const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
-    updaters.push(() => {
-      const pc = pieceOf(st.sel);
-      if (!pc) return;
-      const swap = st.swap[st.sel], empty = !!pc.empty && !swap, state = statusOf(st.sel);
-      write(title, pc.label);
-      write(status, state);
-      status.classList.toggle('bad', state === 'Not applied');
-      write(name, empty ? 'Nothing here yet' : sdName(swap ? swap.name : pc.name));
-      write(maker, empty ? 'This place in the kit is empty.' : [swap ? swap.maker : pc.maker, !swap && pc.tool && pc.tool !== 'Drumsticks' ? pc.tool : ''].filter(Boolean).join(' · '));
-      info.classList.toggle('empty', empty);
-      act.classList.toggle('on', empty);
-      const what = /hat/i.test(pc.kind) ? 'hi-hat' : /cymbal|ride|crash|china|splash/i.test(pc.kind) ? 'cymbal' : /kick|snare|tom/i.test(pc.kind) ? 'drum' : 'sound';
-      write(actText, empty ? 'Add a ' + what : 'Change ' + what);
-    });
-    card.append(stage, info);
-    add(card, el('p', 'hint', 'Tap a piece of the kit to choose it. Changes take a couple of seconds to reach Superior Drummer, so make them between songs. Double-tap the level for 0 dB.'));
-  }
-
-  if (tab === 'Levels') {
-    const card = el('div', 'panel'), head = el('div', 'sec');
-    head.append(el('h3', '', 'All levels'), el('small', '', 'dB'));
-    card.append(head);
-    for (const k of kit) {
-      const box = k.box, row = el('div', 'sd-row'), value = el('div', 'sd-rv'), fader = sdFader(st, () => box, { list: true, show: v => { value.textContent = sdNumber(v); } }), none = el('div', 'sd-re', 'Empty');
-      row.append(el('div', 'sd-rl', k.label), fader, none, value);
-      updaters.push(() => {
-        const pc = pieceOf(box);
-        if (!pc) return;
-        const empty = !!pc.empty && !st.swap[box];
-        row.classList.toggle('empty', empty);
-        row.classList.toggle('busy', sdWaiting(st, box));
-        fader.style.display = empty ? 'none' : '';
-        none.style.display = empty ? '' : 'none';
-        value.style.visibility = empty ? 'hidden' : '';
-      });
-      card.append(row);
-    }
-    add(card, el('p', 'hint', 'Slide sideways to set a level. It is sent when you let go and takes a couple of seconds. Double-tap for 0 dB.'));
-  }
-
-  if (tab === 'Notes' || tab === 'Velocity') {
-    if (!st.map || Date.now() - st.mapAt > 4000) sdLoadMap(st);
-    updaters.push(() => { if (Date.now() - st.mapAt > 4000 && !dragging && !sheet) sdLoadMap(st); });   // keeps up with changes made in the plugin itself
-  }
-
-  if (tab === 'Notes') {
-    if (!kit.some(k => k.box === st.sel)) st.sel = (kit.find(k => !k.empty) || kit[0]).box;
-    const card = el('div', 'panel'), body = el('div', 'sd-map'), pc = pieceOf(st.sel), pm = st.map && st.map.pieces.find(p => p.box === st.sel);
-    const headRow = el('div', 'sd-pch'), status = el('span', 'sd-st');
-    headRow.append(el('h3', '', pc.label), status);
-    updaters.push(() => { const t = st.mapBusy ? 'Saving' : ''; if (status.textContent !== t) status.textContent = t; });
-    body.append(headRow);
-
-    if (!st.map) body.append(el('p', 'hint', 'Reading the notes from Superior Drummer…'));
-    else if (!pm || pc.empty || !pm.pads.length) body.append(el('p', 'hint', 'Nothing is set up in this place of the kit.'));
-    else {
-      const rows = el('div', 'sd-arts'), row = a => {
-        const b = el('button', 'sd-art' + (a.control ? ' ctl' : a.notes.length ? '' : ' none')), name = el('span', 'an', a.label), right = el('span', 'nn');
-        if (a.control) { name.append(el('small', '', 'Follows a pedal or sensor')); for (const c of a.cc) right.append(el('span', 'sd-note dim', c.replace('CC', 'CC ')));  }
-        else if (a.notes.length) for (const n of a.notes) right.append(sdNoteChip(n));
-        else right.append(el('span', 'sd-note dim', 'No note'));
-        b.append(name, right, el('i', '', '›'));
-        if (a.control) b.tabIndex = -1; else b.addEventListener('click', () => openPadNotes(st, st.sel, a.pad));
-        return b;
-      };
-      const pads = pm.pads.slice().reverse();   // the plugin lists them back to front: the plain hit comes last
-      const set = pads.filter(a => !a.control && a.notes.length), bare = pads.filter(a => !a.control && !a.notes.length), ctl = pads.filter(a => a.control);
-      for (const a of set.concat(ctl)) rows.append(row(a));
-      body.append(rows);
-      if (bare.length) {
-        const more = el('div', 'sd-arts');
-        for (const a of bare) more.append(row(a));
-        body.append(el('div', 'sd-sub', 'Not played by any note'), more);
-      }
-    }
-    if (st.mapNote) body.append(el('div', 'sd-msg', st.mapNote));
-    card.append(sdStage(st, kit), body);
-
-    const reset = el('button', 'sd-reset', 'Reset every note to this kit’s own');
-    let sure = 0;
-    reset.addEventListener('click', () => {
-      if (Date.now() - sure > 4000) { sure = Date.now(); reset.classList.add('sure'); reset.textContent = 'Tap again to reset the notes of every drum'; setTimeout(() => { if (reset.classList.contains('sure')) { reset.classList.remove('sure'); reset.textContent = 'Reset every note to this kit’s own'; } }, 4000); return; }
-      sure = 0;
-      st.mapNote = '';
-      sdChange(st, { a: 'padDefaults', what: 'notes' }).then(result => { st.mapNote = result.ok ? '' : result.message; shape = ''; render(); });
-    });
-    const lost = st.map && st.map.presetKnown === false;
-    reset.disabled = !!lost;
-    add(card, el('p', 'hint', 'Tap a piece of the kit, then the way of hitting it you want to change. Each shows the notes that play it: the number your kit sends, and its name.'), reset,
-        lost ? el('p', 'hint', 'Live Room can’t tell which kit preset this is, so there is nothing to reset to. Load a kit preset to get its own notes back.') : null);
-  }
-
-  if (tab === 'Velocity') {
-    sdListen(st);
-    const cv = st.cv, card = el('div', 'panel'), head = el('div', 'sec'), status = el('span', 'sd-st');
-    const pieces = st.map ? st.map.pieces.filter(p => !p.empty && p.curve) : [];
-    head.append(el('h3', '', 'Velocity curve'), status);
-    card.append(head, el('p', 'sd-kept', 'Kept by Live Room: it stays when you change kit.'));
-
-    if (!st.map) { card.append(el('p', 'hint', 'Reading the curve…')); add(card); return; }
-    if (!pieces.length) { card.append(el('p', 'hint', 'This kit has no drums to shape.')); add(card); return; }
-    if (!pieces.some(p => p.box === cv.box)) cv.box = (pieces.find(p => p.box === st.sel) || pieces[0]).box;
-
-    const scope = el('div', 'two'), lever = el('i');
-    lever.style.transform = 'translateX(' + (cv.all ? 100 : 0) + '%)';
-    scope.append(lever);
-    [['One drum', false], ['Whole kit', true]].forEach(([name, all]) => {
-      const b = el('button', all === cv.all ? 'on' : '', name);
-      b.addEventListener('click', () => { cv.all = all; cv.note = null; render(); });
-      scope.append(b);
-    });
-    card.append(scope);
-
-    if (!cv.all) {
-      const pick = el('div', 'sd-pick');
-      for (const p of pieces) {
-        const b = el('button', p.box === cv.box ? 'on' : '', p.label);
-        b.addEventListener('click', () => { cv.box = p.box; st.sel = p.box; cv.note = null; render(); });
-        pick.append(b);
-      }
-      card.append(pick);
-      const on = pick.querySelector('.on');
-      if (on) setTimeout(() => { pick.scrollLeft = Math.max(0, on.offsetLeft - 60); }, 0);
-    }
-
+  // ---- the velocity curve, for one piece (box) or for every note there is (-1)
+  const curvePart = (target) => {
+    const all = target < 0, cv = st.cv, status = el('span', 'sd-st'), card = part('curve', 'Velocity curve', status);
+    card.append(el('p', 'sd-kept', 'Kept by Live Room: it stays when you change kit.'));
+    if (!st.map) { card.append(el('p', 'hint', 'Reading the curve…')); return card; }
     const live = () => (st.map ? st.map.pieces.filter(p => !p.empty && p.curve) : []);
-    const mine = () => live().find(p => p.box === cv.box);
-    // Live Room keeps a curve for each note. One drum: the curve of the notes it has in this kit. Whole kit: of every note there is.
-    const read = () => { if (cv.all) return (st.map && st.map.kitCurve) || null; const p = mine(); return p ? p.curve : null; };
-    // what this drawing of the page changes is fixed now: a curve still on its way when another drum is picked goes nowhere
-    const target = cv.all ? -1 : cv.box, onTarget = () => (cv.all ? -1 : cv.box) === target;
+    const mine = () => live().find(p => p.box === target);
+    if (!all && !mine()) {
+      card.append(el('p', 'hint', pc && pc.empty ? 'There is nothing in this place of the kit to shape.' : 'No note plays this piece yet, so there are no hits to shape. Give it a note below first.'));
+      return card;
+    }
+    // Live Room keeps a curve for each note. One piece: the curve of the notes it has in this kit. Whole kit: of every note there is.
+    const read = () => { if (all) return (st.map && st.map.kitCurve) || null; const p = mine(); return p ? p.curve : null; };
+    // what this drawing of the page changes is fixed now: a curve still on its way when another piece is chosen goes nowhere
+    const onTarget = () => (keep.sel === null ? -1 : keep.sel) === target;
     const pad = sdCurvePad(st, read,
       points => onTarget() ? sdChange(st, { a: 'padCurve', box: target, points }) : Promise.resolve({ ok: false, dropped: true }),
-      () => { const p = !cv.all && mine(); return p ? [].concat(...p.pads.map(a => a.notes)) : null; },
-      cv.all);
+      () => { const p = !all && mine(); return p ? [].concat(...p.pads.filter(a => !a.control).map(a => a.notes)) : null; },
+      all);
 
     // the whole kit is only ever changed on a second, deliberate press
     const ask = el('div', 'sd-ask'), askGo = el('button', 'on', 'Apply to every drum'), askNo = el('button', '', 'Discard');
@@ -4070,46 +4025,181 @@ function drawSuperior(tab) {
 
     const differs = el('p', 'hint'), problem = el('div', 'sd-msg');
     // pads that have drifted apart (set one at a time, or under another kit) can be given the curve shown in one go
-    const even = el('button', 'sd-reset sd-even', cv.all ? 'Give every pad this curve' : 'Give every pad of this drum this curve');
+    const even = el('button', 'sd-reset sd-even', all ? 'Give every pad this curve' : 'Give every pad of this drum this curve');
     even.addEventListener('click', () => { const pts = pad.points(); if (pts) { cv.note = null; pad.set(pts); } });
-    const resetText = cv.all ? 'Reset every drum to a straight line' : 'Reset this drum to a straight line';
+    const resetText = all ? 'Reset every drum to a straight line' : 'Reset this drum to a straight line';
     const reset = el('button', 'sd-reset', resetText);
-    let sure = 0;
-    reset.addEventListener('click', () => {
-      if (cv.all && Date.now() - sure > 4000) {
-        sure = Date.now(); reset.classList.add('sure'); reset.textContent = 'Tap again to reset the curve of every drum';
-        setTimeout(() => { if (reset.classList.contains('sure')) { reset.classList.remove('sure'); reset.textContent = resetText; } }, 4000);
-        return;
-      }
-      sure = 0; reset.classList.remove('sure'); reset.textContent = resetText;
+    const doReset = () => {
       cv.note = null;
       (onTarget() ? sdChange(st, { a: 'padDefaults', what: 'curve', box: target }) : Promise.resolve({ ok: false, dropped: true }))
         .then(result => { if (!result.ok && !result.dropped) cv.note = result.message; render(); });
-    });
+    };
+    if (all) twice(reset, resetText, 'Tap again to reset the curve of every drum', doReset); else reset.addEventListener('click', doReset);
     updaters.push(() => {
-      const t = st.mapBusy ? 'Applying' : '';
-      if (status.textContent !== t) status.textContent = t;
+      write(status, st.mapBusy ? 'Applying' : '');
       const pts = pad.points();
       presets.show(pts ? SD_CURVES.findIndex(c => sdSame(c[1], pts)) : -1);
-      const all = live(), one = mine();
+      const every = live(), one = mine();
       // The curve here is Live Room's, applied before the plugin. A kit can have curves inside Superior Drummer too
       // (its own, or ones set there by hand): they are not shown here, and come after this one.
-      const inside = cv.all ? all.filter(p => p.inPlugin).length : one && one.inPlugin ? 1 : 0;
-      const uneven = cv.all ? !!(st.map && st.map.kitDiffers) : !!(one && one.differs);
-      const why = [uneven ? (cv.all ? 'Not every pad has this curve at the moment: this is the one most of them have.' : 'Some pads of this drum have a different curve: this is the one most of them have.') : '',
-                   inside ? (cv.all ? (inside === 1 ? 'One drum of this kit also has' : inside + ' drums of this kit also have') : 'This drum also has') + ' a curve inside Superior Drummer. It is applied after this one.' : ''].filter(Boolean).join(' ');
+      const inside = all ? every.filter(p => p.inPlugin).length : one && one.inPlugin ? 1 : 0;
+      const uneven = all ? !!(st.map && st.map.kitDiffers) : !!(one && one.differs);
+      const why = [uneven ? (all ? 'Not every pad has this curve at the moment: this is the one most of them have.' : 'Some pads of this drum have a different curve: this is the one most of them have.') : '',
+                   inside ? (all ? (inside === 1 ? 'One drum of this kit also has' : inside + ' drums of this kit also have') : 'This drum also has') + ' a curve inside Superior Drummer. It is applied after this one.' : ''].filter(Boolean).join(' ');
       even.style.display = uneven && !pad.waiting() ? '' : 'none';
       ask.style.display = pad.waiting() ? '' : 'none';
-      if (differs.textContent !== why) differs.textContent = why;
+      write(differs, why);
       differs.style.display = why ? '' : 'none';
-      if (problem.textContent !== (cv.note || '')) problem.textContent = cv.note || '';
+      write(problem, cv.note || '');
       problem.style.display = cv.note ? '' : 'none';
     });
-    card.append(pad.box, pad.readout, presets.box, ask, differs, even, problem);
-    add(card, el('p', 'hint', 'Drag a handle to bend the curve. Tap the line for another handle; hold a finger on one to remove it. ' +
-                 (cv.all ? 'Nothing changes until you confirm it for every drum.' : 'It takes effect when you let go, without interrupting the drums.')), reset);
+    card.append(pad.box, pad.readout, presets.box, ask, differs, even, problem,
+                el('p', 'hint', 'Drag a handle to bend the curve. Tap the line for another handle; hold a finger on one to remove it. ' +
+                   (all ? 'Nothing changes until you confirm it for every drum.' : 'It takes effect when you let go, without interrupting the drums.')), reset);
+    return card;
+  };
+
+  if (sel !== null && pc) {
+    // ---- one piece: what it is
+    const info = el('div', 'panel'), headRow = el('div', 'sd-pch'), title = el('h3', '', pc.label), status = el('span', 'sd-st'), name = el('div', 'sd-name'), maker = el('div', 'sd-maker');
+    const act = el('button', 'sd-act'), actText = el('span');
+    headRow.append(title, status);
+    act.append(actText, el('i', '', '›'));
+    act.addEventListener('click', () => openKitChoices(st, sel));
+    info.append(headRow, name, maker, act);
+    updaters.push(() => {
+      const now = pieceOf(sel);
+      if (!now) return;
+      const swap = st.swap[sel], empty = !!now.empty && !swap, state = statusOf(sel);
+      write(status, state);
+      status.classList.toggle('bad', state === 'Not applied');
+      write(name, empty ? 'Nothing here yet' : sdName(swap ? swap.name : now.name));
+      write(maker, empty ? 'This place in the kit is empty.' : [swap ? swap.maker : now.maker, !swap && now.tool && now.tool !== 'Drumsticks' ? now.tool : ''].filter(Boolean).join(' · '));
+      act.classList.toggle('on', empty);
+      const kind = /hat/i.test(now.kind) ? 'hi-hat' : /cymbal|ride|crash|china|splash/i.test(now.kind) ? 'cymbal' : /kick|snare|tom/i.test(now.kind) ? 'drum' : 'sound';
+      write(actText, empty ? 'Add a ' + kind : 'Change ' + kind);
+    });
+    add(info);
+
+    if (pc.empty && !st.swap[sel]) {
+      add(el('p', 'hint', 'Nothing is set up in this place of the kit, so it has no level, curve or notes yet. Add something to it above and they appear here.'));
+      return;
+    }
+
+    // ---- its level
+    const level = part('level', 'Level'), value = el('b'), levelHead = el('div', 'sd-lvh'), levelRow = el('div', 'sd-lvr');
+    const nudge = (text, by, say) => { const b = el('button', '', text); b.setAttribute('aria-label', say); b.addEventListener('click', () => sdNudge(st, sel, by)); return b; };
+    levelHead.append(el('span', '', 'In the kit’s own mix'), value);
+    levelRow.append(nudge('−', -0.5, 'Level down'), sdFader(st, () => sel, { show: v => { value.textContent = dbText(v); } }), nudge('+', 0.5, 'Level up'));
+    level.append(levelHead, levelRow, el('p', 'hint', 'It reaches Superior Drummer a couple of seconds after you let go, so set it between songs. Double-tap for 0 dB.'));
+    add(level);
+
+    // ---- its velocity curve
+    add(curvePart(sel));
+
+    // ---- its notes
+    const notes = part('notes', 'Notes'), body = el('div', 'sd-map');
+    if (!st.map) body.append(el('p', 'hint', 'Reading the notes from Superior Drummer…'));
+    else if (!pm || !pm.pads.length) body.append(el('p', 'hint', 'Nothing in this place of the kit is played by a note.'));
+    else {
+      const rows = el('div', 'sd-arts'), row = a => {
+        const b = el('button', 'sd-art' + (a.control ? ' ctl' : a.notes.length ? '' : ' none')), label = el('span', 'an', a.label), right = el('span', 'nn');
+        if (a.control) { label.append(el('small', '', 'Follows a pedal or sensor, not a note: nothing to set here')); for (const c of a.cc) right.append(el('span', 'sd-note dim', c.replace('CC', 'CC '))); }
+        else if (a.notes.length) for (const n of a.notes) right.append(sdNoteChip(n));
+        else right.append(el('span', 'sd-note dim', 'No note'));
+        b.append(label, right, el('i', '', '›'));
+        if (a.control) b.tabIndex = -1; else b.addEventListener('click', () => openPadNotes(st, sel, a.pad));
+        return b;
+      };
+      const pads = pm.pads.slice().reverse();   // the plugin lists them back to front: the plain hit comes last
+      const set = pads.filter(a => !a.control && a.notes.length), bare = pads.filter(a => !a.control && !a.notes.length), ctl = pads.filter(a => a.control);
+      body.append(el('p', 'hint', 'Each way of hitting it, and the notes that play it. Tap one to learn a note from the kit, add one by number or take one away.'));
+      for (const a of set.concat(ctl)) rows.append(row(a));
+      body.append(rows);
+      if (bare.length) {
+        const more = el('div', 'sd-arts');
+        for (const a of bare) more.append(row(a));
+        body.append(el('div', 'sd-sub', 'Not played by any note'), more);
+      }
+    }
+    if (st.mapNote) body.append(el('div', 'sd-msg', st.mapNote));
+    const toKit = el('button', 'sd-link', 'Notes are put back to the kit’s own for every drum at once: Whole kit ›');
+    toKit.addEventListener('click', () => { keep.sel = null; keep.shut.kitnotes = false; render(); window.scrollTo(0, 0); });
+    body.append(toKit);
+    notes.append(body);
+    add(notes);
+    return;
+  }
+
+  // ---- the whole kit: every level at a glance (each name goes to its piece)
+  const levels = part('levels', 'All levels', el('small', '', 'dB'));
+  for (const k of kit) {
+    const box = k.box, row = el('div', 'sd-row'), go = el('button', 'sd-rl go', k.label), value = el('div', 'sd-rv'), fader = sdFader(st, () => box, { list: true, show: v => { value.textContent = sdNumber(v); } }), none = el('div', 'sd-re', 'Empty');
+    go.setAttribute('aria-label', 'Everything about ' + k.label);
+    go.addEventListener('click', () => { keep.sel = box; render(); window.scrollTo(0, 0); });
+    row.append(go, fader, none, value);
+    updaters.push(() => {
+      const now = pieceOf(box);
+      if (!now) return;
+      const empty = !!now.empty && !st.swap[box];
+      row.classList.toggle('empty', empty);
+      row.classList.toggle('busy', sdWaiting(st, box));
+      fader.style.display = empty ? 'none' : '';
+      none.style.display = empty ? '' : 'none';
+      value.style.visibility = empty ? 'hidden' : '';
+    });
+    levels.append(row);
+  }
+  levels.append(el('p', 'hint', 'Tap a name, or the piece on the picture, for everything about it. Slide sideways to set a level: it is sent when you let go and takes a couple of seconds. Double-tap for 0 dB.'));
+  add(levels);
+
+  // ---- one velocity curve for every pad
+  add(curvePart(-1));
+
+  // ---- the notes of the whole kit
+  const kitNotes = part('kitnotes', 'Notes'), resetNotes = el('button', 'sd-reset', 'Reset every note to this kit’s own'), lost = st.map && st.map.presetKnown === false;
+  twice(resetNotes, 'Reset every note to this kit’s own', 'Tap again to reset the notes of every drum', () => {
+    st.mapNote = '';
+    sdChange(st, { a: 'padDefaults', what: 'notes' }).then(result => { st.mapNote = result.ok ? '' : result.message; shape = ''; render(); });
+  });
+  resetNotes.disabled = !!lost;
+  kitNotes.append(el('p', 'hint', 'Which notes play what is set on each piece: tap one on the picture. This puts every piece back to the notes the kit came with.'), resetNotes);
+  if (lost) kitNotes.append(el('p', 'hint', 'Live Room can’t tell which kit preset this is, so there is nothing to reset to. Load a kit preset to get its own notes back.'));
+  if (st.mapNote) kitNotes.append(el('div', 'sd-msg', st.mapNote));
+  add(kitNotes);
+
+  // ---- the plugin's macro controls
+  const macros = desc.all.filter(p => p !== desc.bypass && p !== desc.prev && p !== desc.next), pages = Math.ceil(macros.length / 20);
+  if (macros.length) {
+    const box = part('macros', 'Macros');
+    box.append(el('p', 'hint', 'Superior Drummer only lets other apps move its Macro controls. Assign a knob or fader to a macro in the Macro Controls of Superior Drummer on the computer, and that macro number then moves it from here.'));
+    st.page = Math.min(st.page, pages - 1);
+    if (pages > 1) {
+      const pick = el('div', 'two sd-pages'), lever = el('i');
+      pick.style.setProperty('--n', pages);
+      lever.style.transform = 'translateX(' + st.page * 100 + '%)';
+      pick.append(lever);
+      for (let n = 0; n < pages; n++) {
+        const b = el('button', n === st.page ? 'on' : '', (n * 20 + 1) + '–' + Math.min(n * 20 + 20, macros.length));
+        b.addEventListener('click', () => { st.page = n; render(); });
+        pick.append(b);
+      }
+      box.append(pick);
+    }
+    const list = el('div', 'sd-macros');
+    for (const p of macros.slice(st.page * 20, st.page * 20 + 20)) {
+      const m = /^(\d+)\.\s*Macro Parameter$/.exec(p.name);
+      p.short = m ? 'Macro ' + m[1] : p.name;
+      list.append(control(p));
+    }
+    box.append(list);
+    add(box);
   }
 }
+
+// The small copy of the kit that stays at the top once the picture itself has scrolled away.
+let sdPinned = null, sdTall = 0;
+window.addEventListener('scroll', () => { if (sdPinned) sdPinned(); }, { passive: true });
 
 //---------------------------------------------------------------------------------------------
 // A toggle switch with a few positions (three on a Darkglass pedal), each named beside the lever: tap a name, or
@@ -4471,7 +4561,7 @@ const SCREENS = [
   { test: /tone\s*king.*imperial/i, tabs: ['Utility', 'Amp', 'Pedals', 'Cab', 'EQ', 'Post FX'], draw: drawToneKing },
   { test: /archetype\s*nolly/i, tabs: ['Utility', 'Amp', 'Pedals', 'Cab', 'EQ', 'Post FX'], draw: drawNolly, chips: 'mono' },
   { test: /^\s*mantra\b/i, tabs: ['Correction', 'Harmonies', 'FX', 'Setup'], draw: drawMantra, chips: 'mtabs', icon: MANTRA_ICON },
-  { test: /superior\s*drummer/i, tabs: ['Kit', 'Levels', 'Notes', 'Velocity', 'Macros'], draw: drawSuperior, chips: 'sdtabs', shape: sdShape },
+  { test: /superior\s*drummer/i, tabs: [], draw: drawSuperior, shape: sdShape },
   { test: /darkglass/i, tabs: DG_TABS, home: 'Preamp', draw: drawDarkglass, chips: 'dgtabs', icon: DG_ICON }
 ];
 const screenFor = d => (d && d.all && SCREENS.find(s => s.test.test(d.plugin))) || null;
@@ -4557,7 +4647,7 @@ function showPlugin() {
       b.addEventListener('click', () => { section = name; shape = ''; render(); window.scrollTo(0, 0); });
       chips.append(b);
     }
-    app.append(chips);
+    if (own.tabs.length) app.append(chips);   // (a screen that is one view has none)
     const current = chips.querySelector('.on');
     if (current) chips.scrollLeft = Math.max(0, current.offsetLeft - 60);
     own.draw(section);
