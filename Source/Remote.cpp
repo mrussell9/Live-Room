@@ -167,6 +167,16 @@ void replyText (StreamingSocket& socket, const char* status, const char* type, c
 /*  The hits and chokes that came after number `after`, for the phone: {"seq": how many there have ever been,
     "hits": [[number, note, velocity, 1 for a choke, where the hi-hat pedal was (-1: not known)]...]}. See DrumHits (Engine.h).
 */
+/*  For the test commands that stand in for a kit: {ms} is when the message is to count as having arrived, in
+    milliseconds from the first such command (commands reach the app late and in bunches; a kit's messages are
+    timed as they arrive). Without it, now.
+*/
+double testTime (const var& command)
+{
+    static const auto began = Time::getMillisecondCounterHiRes() * 0.001;
+    return command.hasProperty ("ms") ? began + (double) command["ms"] * 0.001 : -1.0;
+}
+
 var describeHits (const DrumHits& drumHits, int after)
 {
     const auto total = drumHits.total();
@@ -1283,6 +1293,20 @@ void Remote::answer (StreamingSocket& socket)
 
         replyText (socket, "200 OK", "application/json", JSON::toString (describeHits (engine.drumHits, after), true));
     }
+    else if (method == "GET" && path == "/hattrace")
+    {
+        // what the Hi-hat Pedal window makes of the pedal so far (see HatTrace)
+        const auto s = HatTrace::summarise (engine.hatTrace.all());
+        auto* o = new DynamicObject();
+        o->setProperty ("pedal", s.pedal);
+        o->setProperty ("alone", s.alone);
+        o->setProperty ("withHit", s.withHit);
+        o->setProperty ("hits", s.hits);
+        o->setProperty ("lowest", s.lowest);
+        o->setProperty ("highest", s.highest);
+        o->setProperty ("verdict", HatTrace::verdict (s));
+        replyText (socket, "200 OK", "application/json", JSON::toString (var (o), true));
+    }
     else if (method == "GET" && path == "/log")
     {
         // who has been in touch lately, for working out why a phone can't connect
@@ -1899,11 +1923,15 @@ void Remote::apply (Engine& engine, const var& command)
     {
         // developer aid, only in a test copy: as if a note had arrived from a drum kit (for the phone's dots and "learn")
         engine.drumHits.add (jlimit (0, 127, (int) command["note"]), jlimit (1, 127, (int) command["vel"]), (bool) command["choke"]);
+
+        if (! (bool) command["choke"])
+            engine.hatTrace.add (false, 10, jlimit (0, 127, (int) command["note"]), jlimit (1, 127, (int) command["vel"]), testTime (command));
     }
     else if (action == "drumPedal" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {
         // developer aid, only in a test copy: as if the kit's hi-hat pedal had moved (for the phone's picture of the foot)
         engine.drumHits.pedalAt (jlimit (0, 127, (int) command["at"]));
+        engine.hatTrace.add (true, 10, engine.hatTrace.controller.load(), jlimit (0, 127, (int) command["at"]), testTime (command));
     }
     else if (action == "preset" && thing != nullptr && thing->processor() != nullptr && thing->plugin)
     {

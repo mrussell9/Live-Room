@@ -794,6 +794,34 @@ public:
                 }
             });
 
+        // `--hat-pedal` opens the Hi-hat Pedal window a few seconds after launch; `--hat-shot <path>` then keeps a
+        // picture of it and of the main window every two seconds, <path>-1.png, <path>-main-1.png... (developer aid)
+        if (args.contains ("--hat-pedal"))
+            Timer::callAfterDelay (4000, [this]
+            {
+                if (auto* main = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
+                {
+                    main->showHatPedal();
+
+                    if (const auto shot = getCommandLineParameterArray().indexOf ("--hat-shot"); shot >= 0)
+                        for (int k = 1; k <= 20; ++k)
+                            Timer::callAfterDelay (k * 2000, [main, k, path = getCommandLineParameterArray()[shot + 1]]
+                            {
+                                const auto keep = [] (Component& c, const File& file)
+                                {
+                                    file.deleteFile();
+                                    FileOutputStream out (file);
+                                    PNGImageFormat().writeImageToStream (c.createComponentSnapshot (c.getLocalBounds(), true, 2.0f), out);
+                                };
+
+                                if (auto* panel = main->hatPedal())
+                                    keep (*panel, File (path + "-" + String (k) + ".png"));
+
+                                keep (*main, File (path + "-main-" + String (k) + ".png"));
+                            });
+                }
+            });
+
         // `--play` starts the transport, to see how the bar looks while it runs.
         if (args.contains ("--play"))
             if (auto* main = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))

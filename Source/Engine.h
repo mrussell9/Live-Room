@@ -212,6 +212,45 @@ private:
 };
 
 //==============================================================================
+/** What the hi-hat pedal sends, with its time, beside every hit: for seeing whether a kit reports the pedal while
+    it moves or only when something is hit. Always kept (the last few thousand), so the picture can be opened
+    after the playing. The Hi-hat Pedal window draws it.
+*/
+class HatTrace final : public MidiInputCallback
+{
+public:
+    struct Event { double at = 0.0; bool pedal = false; int channel = 0, note = 0, value = 0; };   // pedal: its position in value; else a hit
+    struct Summary { int pedal = 0, alone = 0, withHit = 0, hits = 0, lowest = -1, highest = -1; };
+
+    static constexpr double together = 0.005;   // a pedal message this close to a hit came because of the hit
+
+    void handleIncomingMidiMessage (MidiInput*, const MidiMessage& m) override
+    {
+        if (m.isController() && m.getControllerNumber() == controller.load (std::memory_order_relaxed))
+            add (true, m.getChannel(), m.getControllerNumber(), m.getControllerValue());
+        else if (m.isNoteOn())
+            add (false, m.getChannel(), m.getNoteNumber(), m.getVelocity());
+    }
+
+    void add (bool pedal, int channel, int note, int value, double at = -1.0);   // (at: only a test gives the time itself)
+    std::vector<Event> all() const;
+    int total() const                  { return count.load(); }
+    void clear();
+
+    static bool withHit (const std::vector<Event>&, size_t index);   // is there a hit within `together` of this pedal message?
+    static Summary summarise (const std::vector<Event>&);
+    static String verdict (const Summary&);
+    static String asText (const std::vector<Event>&);
+
+    std::atomic<int> controller { 4 };
+
+private:
+    CriticalSection lock;
+    std::vector<Event> events;
+    std::atomic<int> count { 0 };
+};
+
+//==============================================================================
 /** The last few drum hits and cymbal chokes to arrive from any MIDI device: which note, how hard, and which
     kind. The phone's drum screen shows hits as dots on the velocity curve, and "learn" (on the phone and in the
     Drum Notes window) gives the next one to arrive to a pad. A choke is polyphonic aftertouch on a note.
@@ -403,6 +442,7 @@ public:
 
     AudioDeviceManager deviceManager;
     MidiLog midiLog;
+    HatTrace hatTrace;                   // the hi-hat pedal and the hits, timed, for the Hi-hat Pedal window
     DrumHits drumHits;                   // hits and chokes from the kit, for learning which note plays what
     Transport transport;
 

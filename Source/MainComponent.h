@@ -176,6 +176,8 @@ private:
     Label instrumentName;              // what the player calls this instrument; type in it to rename
     ComboBox ampBox;
     TextButton addButton { "Add..." }, saveButton { "Save" }, removeButton { "Remove" };
+    TextButton midiButton { "MIDI tools" };   // in place of the input menu, for an instrument played over MIDI
+    void showMidiMenu();
     ChannelControls channel { *this, engine, [this] { return member(); } };
     Array<std::pair<String, Rectangle<int>>> captions;
 };
@@ -333,6 +335,34 @@ private:
 };
 
 //==============================================================================
+/** The Hi-hat Pedal window, for a kit played over MIDI: where the pedal is, and a rolling picture of every
+    position it sent and every hit, coloured by whether the position came on its own or with a hit. It answers
+    "does this kit report the pedal while it moves?" (see HatTrace).
+*/
+class HatPedalPanel final : public Component,
+                            private Timer
+{
+public:
+    explicit HatPedalPanel (Engine&);
+
+    void paint (Graphics&) override;
+    void resized() override;
+
+private:
+    void timerCallback() override;
+
+    static constexpr double span = 20.0;   // seconds across the picture
+
+    Engine& engine;
+    std::vector<HatTrace::Event> events;
+    double shownUntil = 0.0;               // the picture's right-hand edge (now, unless paused)
+    int shown = -1;
+    Rectangle<int> barArea, plotArea, legendArea;
+    Label verdict, hint;
+    TextButton pauseButton { "Pause" }, clearButton { "Clear" }, copyButton { "Copy" };
+};
+
+//==============================================================================
 /** Shows how to open the phone remote: its web address, and a QR code to scan. */
 class RemotePanel final : public Component
 {
@@ -392,7 +422,9 @@ public:
     Engine& getEngine()                { return engine; }
     void showTransport();              // drops the transport panel down from its button
     void showPhones();                 // opens the panel that tells phones how to connect
-    void showMidi();                   // opens the MIDI monitor
+    void showMidi (Component* from = nullptr);   // opens the MIDI monitor (from the settings button, or from an instrument's row)
+    void showHatPedal();               // opens the Hi-hat Pedal window
+    Component* hatPedal() const;       // its contents, when open
     void showDrumNotes (int memberId); // opens the Drum Notes window for a Superior Drummer member (DrumNotesPanel.h)
     Component* drumNotes() const;      // that window's panel, if it is open
     void pinPanel (const String& name);   // developer aid: "transport", "phones" or "midi", kept open for a screenshot
@@ -436,6 +468,7 @@ private:
     std::unique_ptr<Component> pinnedPanel;        // see pinPanel
     std::unique_ptr<CallOutBox> pinnedBox;
     Component::SafePointer<DialogWindow> drumWindow;   // see showDrumNotes
+    Component::SafePointer<DialogWindow> hatWindow;    // see showHatPedal
     int ticks = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)

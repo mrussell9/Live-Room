@@ -181,6 +181,99 @@ void RecorderTap::write (const AudioBuffer<float>& buffer)
 }
 
 //==============================================================================
+void HatTrace::add (bool pedal, int channel, int note, int value, double at)
+{
+    const Event e { at >= 0.0 ? at : Time::getMillisecondCounterHiRes() * 0.001, pedal, channel, note, value };
+    const ScopedLock guard (lock);
+    events.push_back (e);
+
+    if (events.size() > 24000)
+        events.erase (events.begin(), events.begin() + 8000);
+
+    ++count;
+}
+
+std::vector<HatTrace::Event> HatTrace::all() const
+{
+    const ScopedLock guard (lock);
+    return events;
+}
+
+void HatTrace::clear()
+{
+    const ScopedLock guard (lock);
+    events.clear();
+    ++count;
+}
+
+bool HatTrace::withHit (const std::vector<Event>& events, size_t index)
+{
+    const auto at = events[index].at;
+
+    for (auto i = index; i-- > 0 && at - events[i].at <= together;)
+        if (! events[i].pedal)
+            return true;
+
+    for (auto i = index + 1; i < events.size() && events[i].at - at <= together; ++i)
+        if (! events[i].pedal)
+            return true;
+
+    return false;
+}
+
+HatTrace::Summary HatTrace::summarise (const std::vector<Event>& events)
+{
+    Summary s;
+
+    for (size_t i = 0; i < events.size(); ++i)
+    {
+        if (! events[i].pedal)
+        {
+            ++s.hits;
+            continue;
+        }
+
+        ++s.pedal;
+        ++(withHit (events, i) ? s.withHit : s.alone);
+        s.lowest = s.lowest < 0 ? events[i].value : jmin (s.lowest, events[i].value);
+        s.highest = jmax (s.highest, events[i].value);
+    }
+
+    return s;
+}
+
+String HatTrace::verdict (const Summary& s)
+{
+    if (s.pedal == 0)
+        return "Nothing from the pedal yet. Move it slowly up and down a few times without hitting anything.";
+
+    const auto counts = String (s.pedal) + " pedal message" + (s.pedal == 1 ? "" : "s") + ": " + String (s.alone) + " on their own, "
+                      + String (s.withHit) + " with a hit. Lowest " + String (s.lowest) + ", highest " + String (s.highest) + ".";
+
+    if (s.alone >= 5)
+        return "The pedal streams: it reports its position while it moves, with no hit needed. " + counts;
+
+    return "So far the pedal has only spoken alongside a hit. Move it slowly without hitting anything: if nothing blue appears, it does not stream. " + counts;
+}
+
+String HatTrace::asText (const std::vector<Event>& events)
+{
+    StringArray lines;
+    lines.add ("seconds  what  channel  number  value  (pedal: controller number and position; hit: note and velocity)");
+    const auto start = events.empty() ? 0.0 : events.front().at;
+
+    for (size_t i = 0; i < events.size(); ++i)
+    {
+        const auto& e = events[i];
+        lines.add (String (e.at - start, 4).paddedLeft (' ', 9) + "  " + (e.pedal ? (withHit (events, i) ? "pedal+hit" : "pedal    ") : "hit      ")
+                   + "  " + String (e.channel).paddedLeft (' ', 2) + "  " + String (e.note).paddedLeft (' ', 3) + "  " + String (e.value).paddedLeft (' ', 3));
+    }
+
+    lines.add (verdict (summarise (events)));
+    return lines.joinIntoString ("\n");
+}
+
+//==============================================================================
 String MidiLog::describe (const MidiMessage& m)
 {
     const auto channel = "ch " + String (m.getChannel()) + "  ";
@@ -713,6 +806,7 @@ Engine::Engine()
     deviceManager.addMidiInputDeviceCallback ({}, &player);
     deviceManager.addMidiInputDeviceCallback ({}, &midiLog);
     deviceManager.addMidiInputDeviceCallback ({}, &drumHits);
+    deviceManager.addMidiInputDeviceCallback ({}, &hatTrace);
     deviceManager.addChangeListener (this);
 
     enableMidiInputs();
@@ -742,6 +836,7 @@ Engine::~Engine()
         m->window.reset();
 
     deviceManager.removeChangeListener (this);
+    deviceManager.removeMidiInputDeviceCallback ({}, &hatTrace);
     deviceManager.removeMidiInputDeviceCallback ({}, &drumHits);
     deviceManager.removeMidiInputDeviceCallback ({}, &midiLog);
     deviceManager.removeMidiInputDeviceCallback ({}, &player);
@@ -2945,7 +3040,8 @@ void Engine::rebuildHatPedalTable (Member& m)
     const auto drums = m.plugin && isSuperior (m);
 
     if (drums)
-        drumHits.pedalController = notes.controller;   // (the phone shows where the foot is)
+        drumHits.pedalController = notes.controller;
+        hatTrace.controller = notes.controller;   // (the phone shows where the foot is)
 
     const auto follows = drums && pedal.follow && (notes.tipTrigger >= 0 || notes.edgeTrigger >= 0);
     const auto own = notes.starts, at = hatPositions (m);

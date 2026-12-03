@@ -817,6 +817,10 @@ RigRow::RigRow (Engine& e, RoomComponent& r, int id)
         }
     };
 
+    addChildComponent (midiButton);
+    ui::setStyle (midiButton, "ghost");
+    midiButton.onClick = [this] { showMidiMenu(); };
+
     addButton.setVisible (isMain);
     addButton.setTooltip ("Give this member a microphone or another instrument");
     addButton.onClick = [this] { showAddMenu(); };
@@ -844,6 +848,34 @@ Member* RigRow::owner() const
 {
     auto* m = member();
     return m != nullptr && m->ownerId != 0 ? engine.find (m->ownerId) : m;
+}
+
+void RigRow::showMidiMenu()
+{
+    // For an instrument played over MIDI: what is arriving, and for a drum kit, what its hi-hat pedal sends.
+    auto* m = member();
+
+    if (m == nullptr)
+        return;
+
+    PopupMenu menu;
+    menu.addSectionHeader ("MIDI (all devices)");
+    menu.addItem (1, "MIDI Monitor...");
+
+    if (m->type == InstrumentType::drums)
+        menu.addItem (2, "Hi-hat Pedal...");
+
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (midiButton), [safe = SafePointer<RigRow> (this)] (int result)
+    {
+        if (safe == nullptr)
+            return;
+
+        if (auto* main = safe->findParentComponentOfClass<MainComponent>())
+        {
+            if (result == 1)        main->showMidi (&safe->midiButton);
+            else if (result == 2)   main->showHatPedal();
+        }
+    });
 }
 
 void RigRow::showAddMenu()
@@ -929,6 +961,13 @@ void RigRow::refresh()
     }
 
     channel.refresh();
+
+    // Played over MIDI there is no input to choose: the same place holds the MIDI tools instead.
+    const auto overMidi = m->isInstrumentPlugin();
+    channel.inputBox.setVisible (! overMidi);
+    midiButton.setVisible (overMidi);
+    midiButton.setTooltip (m->type == InstrumentType::drums ? "This is played over MIDI, from every connected device. See what arrives, or what the hi-hat pedal sends."
+                                                            : "This is played over MIDI, from every connected device. See what arrives.");
 }
 
 void RigRow::paint (Graphics& g)
@@ -975,6 +1014,7 @@ void RigRow::resized()
     place (channel.pluginBox,   "Plugin",     fromLeft (180, 6));
     place (channel.openButton,  {},           fromLeft (86, 14));
     place (channel.inputBox,    "Input",      fromLeft (118, 14));
+    midiButton.setBounds (channel.inputBox.getBounds());
     place (channel.volume,      "Volume",     area);
 }
 
@@ -1866,6 +1906,236 @@ void MidiMonitor::timerCallback()
 }
 
 //==============================================================================
+namespace hatColours
+{
+    const Colour alone { 0xff4f9df0 }, withHit { 0xffe8873d }, hit { 0xff5fbf77 };
+}
+
+HatPedalPanel::HatPedalPanel (Engine& e)  : engine (e)
+{
+    for (auto* c : std::initializer_list<Component*> { &verdict, &hint, &pauseButton, &clearButton, &copyButton })
+        addAndMakeVisible (c);
+
+    verdict.setFont (ui::font (13.0f, ui::Weight::medium));
+    verdict.setColour (Label::textColourId, ui::text);
+    verdict.setMinimumHorizontalScale (1.0f);
+    verdict.setJustificationType (Justification::topLeft);
+
+    hint.setText ("First move the pedal slowly up and down without hitting anything. Then play closed, half-open and open hits.", dontSendNotification);
+    hint.setFont (ui::small());
+    hint.setMinimumHorizontalScale (1.0f);
+    hint.setColour (Label::textColourId, ui::dimText);
+
+    for (auto* b : { &pauseButton, &clearButton, &copyButton })
+        ui::setStyle (*b, "ghost");
+
+    pauseButton.setClickingTogglesState (true);
+    pauseButton.setTooltip ("Hold the picture still to look at it. Everything is still kept meanwhile.");
+    pauseButton.onClick = [this] { pauseButton.setButtonText (pauseButton.getToggleState() ? "Resume" : "Pause"); };
+    clearButton.onClick = [this] { engine.hatTrace.clear(); };
+    copyButton.setTooltip ("Copies every pedal message and hit kept, with its time, as text");
+    copyButton.onClick = [this] { SystemClipboard::copyTextToClipboard (HatTrace::asText (engine.hatTrace.all())); };
+
+    setSize (860, 500);
+    startTimerHz (30);
+    timerCallback();
+}
+
+void HatPedalPanel::resized()
+{
+    auto area = getLocalBounds().reduced (16);
+    auto bottom = area.removeFromBottom (ui::controlHeight);
+
+    for (auto* b : { &clearButton, &copyButton, &pauseButton })
+    {
+        b->setBounds (bottom.removeFromRight (68));
+        bottom.removeFromRight (ui::gap);
+    }
+
+    hint.setBounds (bottom.withTrimmedLeft (-4));
+    area.removeFromBottom (10);
+    verdict.setBounds (area.removeFromTop (38).withTrimmedLeft (-4));
+    area.removeFromTop (6);
+    legendArea = area.removeFromTop (18);
+    area.removeFromTop (6);
+    barArea = area.removeFromLeft (64);
+    area.removeFromLeft (14);
+    plotArea = area;
+}
+
+void HatPedalPanel::timerCallback()
+{
+    const auto total = engine.hatTrace.total();
+
+    if (total != shown)
+    {
+        shown = total;
+        events = engine.hatTrace.all();
+        verdict.setText (HatTrace::verdict (HatTrace::summarise (events)), dontSendNotification);
+    }
+
+    if (! pauseButton.getToggleState())
+        shownUntil = Time::getMillisecondCounterHiRes() * 0.001;
+
+    repaint();
+}
+
+void HatPedalPanel::paint (Graphics& g)
+{
+    g.fillAll (ui::panel);
+
+    // the legend
+    {
+        auto area = legendArea;
+        g.setFont (ui::small());
+
+        for (const auto& [colour, text] : { std::pair<Colour, const char*> { hatColours::alone, "Pedal position sent on its own" },
+                                            { hatColours::withHit, "Pedal position sent with a hit" },
+                                            { hatColours::hit, "Hit (its note number)" } })
+        {
+            g.setColour (colour);
+            g.fillEllipse (area.removeFromLeft (10).toFloat().withSizeKeepingCentre (8.0f, 8.0f));
+            area.removeFromLeft (6);
+            g.setColour (ui::dimText);
+            const auto width = GlyphArrangement::getStringWidthInt (g.getCurrentFont(), text) + 18;
+            g.drawText (text, area.removeFromLeft (width), Justification::centredLeft);
+        }
+    }
+
+    // The pedal itself: open at the top, closed at the bottom, as on the phone.
+    const auto hitLane = 26;
+    const auto trackTop = (float) plotArea.getY() + 8.0f, trackBottom = (float) (plotArea.getBottom() - hitLane) - 8.0f;
+    const auto yOf = [=] (int value) { return jmap ((float) value, 0.0f, 127.0f, trackTop, trackBottom); };
+    const auto last = engine.drumHits.pedalPosition();
+
+    {
+        const auto track = Rectangle<float> ((float) barArea.getX() + 4.0f, trackTop, 18.0f, trackBottom - trackTop);
+        g.setColour (ui::well);
+        g.fillRoundedRectangle (track, 5.0f);
+        g.setColour (ui::line);
+        g.drawRoundedRectangle (track, 5.0f, 1.0f);
+        g.setFont (ui::caption());
+        g.setColour (ui::dimText);
+        g.drawText ("OPEN", Rectangle<float> (track.getRight() + 8.0f, trackTop - 4.0f, 44.0f, 12.0f), Justification::centredLeft);
+        g.drawText ("CLOSED", Rectangle<float> (track.getRight() + 8.0f, trackBottom - 8.0f, 44.0f, 12.0f), Justification::centredLeft);
+
+        if (last >= 0)
+        {
+            const auto y = yOf (last);
+            g.setColour (ui::accent.withAlpha (0.25f));
+            g.fillRoundedRectangle (track.withTop (y), 5.0f);
+            g.setColour (ui::text);
+            g.fillRoundedRectangle (track.getX() - 3.0f, y - 2.0f, track.getWidth() + 6.0f, 4.0f, 2.0f);
+            g.setFont (ui::font (15.0f, ui::Weight::bold));
+            g.drawText (String (last), Rectangle<float> (track.getRight() + 8.0f, jlimit (trackTop + 12.0f, trackBottom - 28.0f, y - 9.0f), 40.0f, 18.0f), Justification::centredLeft);
+        }
+    }
+
+    // the picture: the last twenty seconds, newest at the right
+    const auto plot = plotArea.toFloat();
+    g.setColour (ui::well);
+    g.fillRoundedRectangle (plot, 6.0f);
+    g.setColour (ui::line);
+    g.drawRoundedRectangle (plot, 6.0f, 1.0f);
+
+    const auto left = plot.getX() + 30.0f, right = plot.getRight() - 8.0f;
+    const auto xOf = [=, this] (double at) { return right - (float) ((shownUntil - at) / span) * (right - left); };
+
+    g.setFont (ui::small());
+
+    for (const auto value : { 0, 32, 64, 96, 127 })
+    {
+        g.setColour (Colours::white.withAlpha (0.06f));
+        g.fillRect (left, yOf (value), right - left, 1.0f);
+        g.setColour (ui::dimText);
+        g.drawText (String (value), Rectangle<float> (plot.getX(), yOf (value) - 7.0f, 26.0f, 14.0f), Justification::centredRight);
+    }
+
+    for (int seconds = 5; seconds < (int) span; seconds += 5)
+    {
+        const auto x = xOf (shownUntil - seconds);
+        g.setColour (Colours::white.withAlpha (0.05f));
+        g.fillRect (x, trackTop, 1.0f, plot.getBottom() - trackTop - 4.0f);
+        g.setColour (ui::dimText.withAlpha (0.7f));
+        g.drawText (String (seconds) + " s ago", Rectangle<float> (x + 4.0f, plot.getY() + 2.0f, 60.0f, 12.0f), Justification::centredLeft);
+    }
+
+    const auto laneTop = plot.getBottom() - (float) hitLane;
+    g.setColour (Colours::white.withAlpha (0.06f));
+    g.fillRect (left, laneTop, right - left, 1.0f);
+    g.setColour (ui::dimText);
+    g.drawText ("hits", Rectangle<float> (plot.getX(), laneTop + 6.0f, 26.0f, 14.0f), Justification::centredRight);
+
+    if (events.empty())
+    {
+        g.setColour (ui::dimText);
+        g.setFont (ui::body());
+        g.drawText ("Nothing received yet.", plotArea.withTrimmedBottom (hitLane), Justification::centred);
+        return;
+    }
+
+    g.saveState();
+    g.reduceClipRegion (Rectangle<float> (left - 4.0f, plot.getY(), right - left + 8.0f, plot.getHeight()).getSmallestIntegerContainer());
+
+    // the pedal's path: it stays where it was last reported until the next report
+    Path path;
+    auto started = false;
+    auto lastLabelX = -1000.0f;
+
+    for (size_t i = 0; i < events.size(); ++i)
+    {
+        const auto& e = events[i];
+
+        if (! e.pedal || e.at < shownUntil - span - 30.0 || e.at > shownUntil)
+            continue;
+
+        const auto x = xOf (e.at), y = yOf (e.value);
+
+        if (! started)   path.startNewSubPath (x, y);
+        else             { path.lineTo (x, path.getCurrentPosition().y); path.lineTo (x, y); }
+
+        started = true;
+    }
+
+    if (started)
+    {
+        path.lineTo (right, path.getCurrentPosition().y);
+        g.setColour (Colours::white.withAlpha (0.16f));
+        g.strokePath (path, PathStrokeType (1.0f));
+    }
+
+    for (size_t i = 0; i < events.size(); ++i)
+    {
+        const auto& e = events[i];
+
+        if (e.at < shownUntil - span || e.at > shownUntil)
+            continue;
+
+        const auto x = xOf (e.at);
+
+        if (e.pedal)
+        {
+            g.setColour (HatTrace::withHit (events, i) ? hatColours::withHit : hatColours::alone);
+            g.fillEllipse (x - 3.0f, yOf (e.value) - 3.0f, 6.0f, 6.0f);
+        }
+        else
+        {
+            g.setColour (hatColours::hit);
+            g.fillRect (x - 1.0f, laneTop + 3.0f, 2.0f, 9.0f);
+
+            if (x - lastLabelX > 20.0f)   // (a number for each hit that has room for one)
+            {
+                g.setFont (ui::font (9.5f));
+                g.drawText (String (e.note), Rectangle<float> (x - 12.0f, laneTop + 12.0f, 24.0f, 12.0f), Justification::centred);
+                lastLabelX = x;
+            }
+        }
+    }
+
+    g.restoreState();
+}
+
+//==============================================================================
 RemotePanel::RemotePanel (Remote& r) : remote (r), address (r.address())
 {
     if (address.isNotEmpty())
@@ -2650,9 +2920,34 @@ void MainComponent::showPhones()
     CallOutBox::launchAsynchronously (std::make_unique<RemotePanel> (remote), getLocalArea (&settingsButton, settingsButton.getLocalBounds()), this);
 }
 
-void MainComponent::showMidi()
+void MainComponent::showMidi (Component* from)
 {
-    CallOutBox::launchAsynchronously (std::make_unique<MidiMonitor> (engine), getLocalArea (&settingsButton, settingsButton.getLocalBounds()), this);
+    auto* target = from != nullptr ? from : static_cast<Component*> (&settingsButton);
+    CallOutBox::launchAsynchronously (std::make_unique<MidiMonitor> (engine), getLocalArea (target, target->getLocalBounds()), this);
+}
+
+void MainComponent::showHatPedal()
+{
+    // A window of its own, kept open beside the band while you play (as Drum Notes is).
+    if (hatWindow != nullptr)
+        delete hatWindow.getComponent();
+
+    DialogWindow::LaunchOptions options;
+    options.content.setOwned (new HatPedalPanel (engine));
+    options.dialogTitle = "Hi-hat Pedal";
+    options.dialogBackgroundColour = ui::panel;
+    options.useNativeTitleBar = true;
+    options.resizable = true;
+    options.componentToCentreAround = this;
+    hatWindow = options.launchAsync();
+
+    if (hatWindow != nullptr)
+        hatWindow->setResizeLimits (640, 380, 1800, 1200);
+}
+
+Component* MainComponent::hatPedal() const
+{
+    return hatWindow != nullptr ? hatWindow->getContentComponent() : nullptr;
 }
 
 void MainComponent::showDrumNotes (int memberId)
