@@ -225,7 +225,16 @@ public:
     {
         if (m.isNoteOn())                                     add (m.getNoteNumber(), m.getVelocity(), false);
         else if (m.isAftertouch() && m.getAfterTouchValue() > 0)   add (m.getNoteNumber(), m.getAfterTouchValue(), true);   // (a value of 0 is the grip let go)
+        else if (m.isController() && m.getControllerNumber() == pedalController.load (std::memory_order_relaxed))   pedalAt (m.getControllerValue());
     }
+
+    /*  The hi-hat pedal: where it is now as the kit sent it (0 open .. 127 closed, -1 until it has moved), and how
+        often it has moved, so the phone can show the foot. Which controller is the pedal is set by the engine.
+    */
+    void pedalAt (int position) noexcept   { pedal.store (position & 0x7f, std::memory_order_relaxed); pedalMoves.fetch_add (1, std::memory_order_relaxed); }
+    int pedalPosition() const              { return pedal.load (std::memory_order_relaxed); }
+    int pedalCount() const                 { return pedalMoves.load (std::memory_order_relaxed); }
+    std::atomic<int> pedalController { 4 };
 
     /*  Called on the MIDI thread, so it takes no lock and makes nothing: it claims the next number and
         writes one fixed-size record (the hit's number, kind, note and velocity packed into one value).
@@ -258,6 +267,7 @@ public:
 private:
     std::array<std::atomic<uint64>, 32> recent {};
     std::atomic<int> count { 0 };
+    std::atomic<int> pedal { -1 }, pedalMoves { 0 };
 };
 
 //==============================================================================
@@ -345,6 +355,27 @@ struct Member
         member: saved with the band and with a saved member, and no scene carries or changes them.
     */
     std::map<int, Array<Point<double>>> velocityCurves;
+
+    /** A drummer's hi-hat pedal (see Engine::setHatPedal). They belong to the member as the curves do.
+        follow: a hit on the hi-hat is passed to Superior Drummer as its "trigger" note, so that the pedal's
+        position chooses the sound (wide open .. closed .. tight) instead of the kit's own open-or-closed.
+        openAt, closedAt: the positions the pedal's controller sends (0..127) that count as fully open and fully
+        closed; what arrives is stretched so that these become 0 and 127. (0 and 127: as it comes.)
+    */
+    struct HatPedal { bool follow = false; int openAt = 0, closedAt = 127; };
+    HatPedal hatPedal;
+
+    /** What the plugin's kit says about its hi-hat, as last read (see Engine::drumSettingsSeen): the notes that
+        play its closed, open and tight sounds with the tip and with the edge, the notes of its two trigger
+        pads (-1: none), and the pedal's controller.
+    */
+    struct HatNotes
+    {
+        Array<int> tip, edge;
+        int tipTrigger = -1, edgeTrigger = -1, controller = 4;
+        bool operator== (const HatNotes& o) const   { return tip == o.tip && edge == o.edge && tipTrigger == o.tipTrigger && edgeTrigger == o.edgeTrigger && controller == o.controller; }
+    };
+    HatNotes hatNotes;
 };
 
 //==============================================================================
@@ -415,6 +446,16 @@ public:
         2 to 8 of them, left to right from x = 0 to x = 1, all within 0..1.
     */
     bool setVelocityCurve (Member&, const Array<int>& notes, const Array<Point<double>>& points);
+
+    /** The drummer's hi-hat pedal settings (see Member::hatPedal). False, changing nothing, unless both
+        positions are 0..127 with "closed" above "open".
+    */
+    bool setHatPedal (Member&, bool follow, int openAt, int closedAt);
+
+    /** Superior Drummer's settings text for this member, whenever anyone has it in hand (it is never read from
+        the plugin for this): which notes its hi-hat has in the kit as it is now. Empty text is ignored.
+    */
+    void drumSettingsSeen (Member&, const String& text);
     Array<Member*> attachmentsOf (int ownerId) const;
     Member* micOf (int ownerId) const;
     Array<Member*> instrumentsOf (const Member& owner) const;   // everything of theirs except microphones
@@ -549,6 +590,7 @@ private:
     void timerCallback() override;
     File pictureFile (const Member&) const;
     void rebuildVelocityTable (Member&);
+    void rebuildHatPedalTable (Member&);
     bool bringStoredVelocityUpToDate (XmlElement& sessionOrLibrary, const File& itsFile);
 
     File dataDir;

@@ -275,6 +275,7 @@ void DrumNotesPanel::reload (bool force)
     }
 
     const auto text = superior::read (*m->processor());
+    engine.drumSettingsSeen (*m, text);   // (the hi-hat's notes, for a drummer whose hits follow the pedal)
     auto newKit = superior::describe (text);
     auto newMaps = superior::mapping (text);
 

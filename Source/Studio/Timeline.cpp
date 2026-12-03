@@ -1244,10 +1244,19 @@ void MemberFeed::setVelocityTable (Timeline& t, std::shared_ptr<const VelocityTa
     t.retire (std::const_pointer_cast<VelocityTable> (std::exchange (heldVelocityTable, table)));
 }
 
+void MemberFeed::setHatPedalTable (Timeline& t, std::shared_ptr<const HatPedalTable> table)
+{
+    hatPedalTable.store (table.get(), std::memory_order_release);
+    t.retire (std::const_pointer_cast<HatPedalTable> (std::exchange (heldHatPedalTable, table)));
+}
+
 /*  The last thing done to the MIDI before the plugin has it, whether it was played just now, comes from a
     recorded track or is a note being tried: each note-on's velocity is looked up in the member's table.
-    Nothing else is touched (note-offs, a note-on of velocity 0, controllers such as the hi-hat pedal), and
-    with no table nothing is looked at at all. Changes the bytes where they lie: nothing is allocated.
+    With no table nothing is looked at at all. Changes the bytes where they lie: nothing is allocated.
+
+    A drummer's hi-hat pedal settings come after that, from a table of their own (none: nothing is touched):
+    a note is passed on as another (the velocity curve above is the one of the note as it was played), its
+    note-off likewise, and the pedal's controller is stretched to the player's own range.
 */
 void MemberFeed::shapeVelocities (MidiBuffer& midi) noexcept
 {
@@ -1264,6 +1273,7 @@ void MemberFeed::shapeVelocities (MidiBuffer& midi) noexcept
             }
 
     const auto* table = velocityTable.load (std::memory_order_acquire);
+    const auto* hat = hatPedalTable.load (std::memory_order_acquire);
 
     for (const auto meta : midi)
     {
@@ -1275,13 +1285,21 @@ void MemberFeed::shapeVelocities (MidiBuffer& midi) noexcept
         if (kind == 0x90 && meta.data[2] != 0 && table != nullptr)
             const_cast<uint8*> (meta.data)[2] = table->out[meta.data[1] & 0x7f][meta.data[2] & 0x7f];
 
+        if (hat != nullptr)
+        {
+            if (kind == 0x90 || kind == 0x80)
+                const_cast<uint8*> (meta.data)[1] = hat->note[meta.data[1] & 0x7f];
+            else if (kind == 0xb0 && meta.data[1] == hat->controller)
+                const_cast<uint8*> (meta.data)[2] = hat->position[meta.data[2] & 0x7f];
+        }
+
         // A cymbal grabbed on an electronic kit arrives as polyphonic aftertouch. Superior Drummer only stops the
         // cymbal for a full one, and some modules (the EFNOTE: 48 of 127) send a weaker one, which it ignores:
         // so any grab is passed on at full strength. (Measured: 48 leaves the cymbal ringing, 127 silences it.)
         // The EFNOTE also never says the cymbal was let go, and while Superior Drummer thinks a cymbal is held
         // it mutes every later hit on that note and takes no notice of the next grab: so each grab is followed
         // by a letting go a few blocks later. (Measured: the cymbal is still silenced, and the next hit rings.)
-        else if (kind == 0xa0 && meta.data[2] != 0)
+        if (kind == 0xa0 && meta.data[2] != 0)
         {
             const_cast<uint8*> (meta.data)[2] = 127;
             grabbed[(size_t) (meta.data[0] & 0x0f)].set ((size_t) (meta.data[1] & 0x7f));

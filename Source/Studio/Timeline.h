@@ -457,6 +457,18 @@ struct VelocityTable
     uint8 out[128][128];
 };
 
+/** What a drummer's hi-hat pedal settings come to, worked out in full so the audio thread only looks things up:
+    which note each note is passed on as (a hi-hat hit becomes the plugin's "trigger" note, which lets the pedal
+    choose the sound), and what each position of the pedal's controller is passed on as (the player's own
+    "fully open" and "fully closed" stretched to the whole range). Made once and never changed afterwards.
+*/
+struct HatPedalTable
+{
+    uint8 note[128];
+    uint8 position[128];
+    int controller = 4;   // the pedal's controller number
+};
+
 class MemberFeed final : public AudioProcessor
 {
 public:
@@ -466,6 +478,9 @@ public:
         picks the new table up at its next block; the old one is freed once no block can still be reading it.
     */
     void setVelocityTable (Timeline&, std::shared_ptr<const VelocityTable>);
+
+    /** The member's hi-hat pedal settings, or none (every note and controller passes as it came). As above. */
+    void setHatPedalTable (Timeline&, std::shared_ptr<const HatPedalTable>);
 
     std::atomic<CaptureSink*> drySink { nullptr };
     std::atomic<MidiSink*> midiSink { nullptr };
@@ -512,6 +527,8 @@ private:
     AudioBuffer<float> scratch;                // 0: the tracks, summed; 1-2: one track; 3-4: one clip
     std::atomic<const VelocityTable*> velocityTable { nullptr };
     std::shared_ptr<const VelocityTable> heldVelocityTable;   // message thread: keeps the one in use alive
+    std::atomic<const HatPedalTable*> hatPedalTable { nullptr };
+    std::shared_ptr<const HatPedalTable> heldHatPedalTable;
     std::atomic<uint32> auditionAsked { 0 };
     int auditionNote = -1;                     // the note being tried, and how many samples until it is let go
     int64 auditionLeft = 0;

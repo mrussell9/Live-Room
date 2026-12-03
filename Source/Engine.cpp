@@ -30,6 +30,71 @@ String defaultMemberName (InstrumentType t)
 }
 
 //==============================================================================
+/*  What a kit of Superior Drummer's says about its hi-hat (see Member::HatNotes), from its settings text. The
+    kit's own names decide: a pad called "... Trigger" is one of the two an electronic kit is meant to play
+    (the pedal then chooses the sound); "Closed", "Open" and "Tight" pads are the sounds themselves, hit with
+    the "Tip" or the "Edge"; the pedal's own sounds, the bell and the sequenced hits are left alone. An open
+    pad doesn't say tip or edge in its name: its notes count as the tip (the bow), except 26, which is the
+    note electronic kits send for the edge of an open hi-hat. With no text, `otherwise`.
+*/
+static Member::HatNotes hatNotesIn (const String& text, const Member::HatNotes& otherwise)
+{
+    if (text.isEmpty())
+        return otherwise;
+
+    Member::HatNotes found;
+    const auto kit = superior::describe (text);
+
+    for (const auto& map : superior::mapping (text))
+    {
+        auto isHat = false;
+
+        for (const auto& piece : kit.pieces)
+            isHat = isHat || (piece.box == map.box && ! piece.empty && piece.kind.containsIgnoreCase ("hat"));
+
+        if (! isHat)
+            continue;
+
+        for (const auto& pad : map.pads)
+        {
+            const auto& name = pad.label;
+
+            if (pad.isControl())
+            {
+                if (name.containsIgnoreCase ("Pedal") && ! pad.controllers.isEmpty())
+                    if (const auto number = pad.controllers[0].retainCharacters ("0123456789"); number.isNotEmpty() && number.getIntValue() < 120)
+                        found.controller = number.getIntValue();
+
+                continue;
+            }
+
+            const auto edge = name.containsIgnoreCase ("Edge");
+
+            if (name.containsIgnoreCase ("Trigger"))
+            {
+                if (! pad.notes.isEmpty() && ! name.containsIgnoreCase ("Bell"))
+                    (edge ? found.edgeTrigger : found.tipTrigger) = pad.notes[0];
+            }
+            else if (! name.containsIgnoreCase ("Pedal") && ! name.containsIgnoreCase ("Bell") && ! name.containsIgnoreCase ("Seq")
+                     && (name.containsIgnoreCase ("Closed") || name.containsIgnoreCase ("Open") || name.containsIgnoreCase ("Tight")))
+            {
+                const auto says = edge || name.containsIgnoreCase ("Tip");
+
+                for (const auto note : pad.notes)
+                    if (isPositiveAndBelow (note, 128))
+                        ((says ? edge : note == 26) ? found.edge : found.tip).addIfNotAlreadyThere (note);
+            }
+        }
+
+        break;   // (the first hi-hat in the kit: the one the pedal works)
+    }
+
+    found.tip.sort();
+    found.edge.sort();
+    return found;
+}
+
+//==============================================================================
 bool RecorderTap::start (const File& file, double sampleRate, TimeSliceThread& writerThread)
 {
     stop();
@@ -1221,6 +1286,7 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
 
     m.plugin = desc;
     m.loading = true;
+    rebuildHatPedalTable (m);   // (a hi-hat pedal's settings only reach Superior Drummer)
     rewire (m);   // nothing is heard from this instrument until its plugin has loaded
     m.pendingState = state;
     const auto serial = ++m.loadSerial;
@@ -1272,6 +1338,7 @@ void Engine::clearPlugin (Member& m)
     m.loadError.clear();
     m.pendingState.reset();
     m.plugin.reset();
+    rebuildHatPedalTable (m);
     m.nollySource = nullptr;   // its parameters are about to go away
     m.nollyAmpParam = m.nollyCabParam = m.nollyLinkParam = nullptr;
     m.darkglassPedalParam = m.darkglassCabParam = nullptr;
@@ -2184,6 +2251,15 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
         }
     }
 
+    // Their hi-hat pedal, if it isn't as it comes:   <HatPedal follow="1" openAt="0" closedAt="105"/>
+    if (withVelocityCurves && (m.hatPedal.follow || m.hatPedal.openAt != 0 || m.hatPedal.closedAt != 127))
+    {
+        auto* pedal = e->createNewChildElement ("HatPedal");
+        pedal->setAttribute ("follow", m.hatPedal.follow);
+        pedal->setAttribute ("openAt", m.hatPedal.openAt);
+        pedal->setAttribute ("closedAt", m.hatPedal.closedAt);
+    }
+
     if (m.plugin)
     {
         e->addChildElement (m.plugin->createXml().release());
@@ -2284,6 +2360,16 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
         }
 
         rebuildVelocityTable (m);
+
+        m.hatPedal = {};
+
+        if (auto* pedal = e.getChildByName ("HatPedal"))
+        {
+            const auto openAt = pedal->getIntAttribute ("openAt", 0), closedAt = pedal->getIntAttribute ("closedAt", 127);
+
+            if (openAt >= 0 && closedAt <= 127 && openAt < closedAt)
+                m.hatPedal = { pedal->getBoolAttribute ("follow"), openAt, closedAt };
+        }
     }
 
     setGainDb (m, (float) e.getDoubleAttribute ("gainDb", 0.0));
@@ -2294,6 +2380,13 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
     auto* pluginXml = e.getChildByName ("PLUGIN");
     const auto hasPlugin = pluginXml != nullptr && desc.loadFromXml (*pluginXml);
     state.fromBase64Encoding (e.getStringAttribute ("state"));
+
+    // The hi-hat's notes in the kit these settings hold (a scene can bring another kit), from the stored text:
+    // the plugin itself isn't asked. Only looked at for a drummer whose hits follow the pedal.
+    if (hasPlugin && m.hatPedal.follow && desc.name.containsIgnoreCase ("Superior Drummer"))
+        m.hatNotes = hatNotesIn (superior::textIn (state), m.hatNotes);
+
+    const ScopeGuard hatPedalLast { [this, &m] { rebuildHatPedalTable (m); } };   // (once the plugin below is the member's)
 
     if (! hasPlugin)
     {
@@ -2638,6 +2731,80 @@ bool Engine::setVelocityCurve (Member& m, const Array<int>& notes, const Array<P
     rebuildVelocityTable (m);
     dirty = true;   // saved with the band
     return true;
+}
+
+bool Engine::setHatPedal (Member& m, bool follow, int openAt, int closedAt)
+{
+    if (openAt < 0 || closedAt > 127 || openAt >= closedAt)
+        return false;
+
+    m.hatPedal = { follow, openAt, closedAt };
+    rebuildHatPedalTable (m);
+    dirty = true;   // saved with the band
+    return true;
+}
+
+void Engine::drumSettingsSeen (Member& m, const String& text)
+{
+    if (text.isEmpty())
+        return;
+
+    if (const auto now = hatNotesIn (text, m.hatNotes); ! (now == m.hatNotes))
+    {
+        m.hatNotes = now;
+        rebuildHatPedalTable (m);
+    }
+}
+
+/*  The table the member's feed passes notes and the pedal through (see studio::HatPedalTable), or none when
+    there is nothing to change: the settings as they come, or a plugin that isn't Superior Drummer.
+*/
+void Engine::rebuildHatPedalTable (Member& m)
+{
+    auto* feed = m.feedNode != nullptr ? dynamic_cast<studio::MemberFeed*> (m.feedNode->getProcessor()) : nullptr;
+
+    if (feed == nullptr)
+        return;
+
+    const auto& pedal = m.hatPedal;
+    const auto& notes = m.hatNotes;
+    const auto drums = m.plugin && isSuperior (m);
+
+    if (drums)
+        drumHits.pedalController = notes.controller;   // (the phone shows where the foot is)
+
+    const auto follows = drums && pedal.follow && (notes.tipTrigger >= 0 || notes.edgeTrigger >= 0);
+    const auto stretched = drums && (pedal.openAt != 0 || pedal.closedAt != 127);
+
+    if (! follows && ! stretched)
+    {
+        feed->setHatPedalTable (timeline, nullptr);
+        return;
+    }
+
+    auto table = std::make_shared<studio::HatPedalTable>();
+    table->controller = notes.controller;
+
+    for (int i = 0; i < 128; ++i)
+    {
+        table->note[i] = (uint8) i;
+        table->position[i] = (uint8) jlimit (0, 127, roundToInt (127.0 * (i - pedal.openAt) / (double) (pedal.closedAt - pedal.openAt)));
+    }
+
+    if (follows)
+    {
+        // (a note that plays something else as well keeps its place only if it is a hi-hat note here: the kit's
+        // own list decides, and the trigger notes themselves and the pedal's are never in it)
+        if (notes.tipTrigger >= 0)
+            for (const auto note : notes.tip)
+                table->note[note] = (uint8) notes.tipTrigger;
+
+        if (notes.edgeTrigger >= 0)
+            for (const auto note : notes.edge)
+                table->note[note] = (uint8) notes.edgeTrigger;
+    }
+
+    feed->setHatPedalTable (timeline, table);
 }
 
 /*  The table the member's feed looks each hit up in. It is made from the notes and their curves alone: which

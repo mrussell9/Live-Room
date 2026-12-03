@@ -652,6 +652,16 @@
   .sd-lvh { display:flex; justify-content:space-between; align-items:baseline; margin:14px 0 4px; }
   .sd-lvh span { font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; font-weight:600; color:var(--dim); }
   .sd-lvh b { font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .sd-pd { padding:10px 0 6px; border-top:1px solid rgba(255,255,255,.06); }
+  .sd-pd.busy .sd-plh b { color:var(--accent); animation:sdpulse 1s ease-in-out infinite; }
+  .sd-sw { display:flex; align-items:center; gap:12px; margin:6px 2px 0; }
+  .sd-sw span { flex:1; min-width:0; font-size:15px; color:#dfe3e9; }
+  .sd-foot { margin:14px 2px 4px; }
+  .sd-foot .sd-plh { margin:0 0 6px; }
+  .sd-foot .bar { position:relative; height:18px; border-radius:5px; background:#090b0e; box-shadow:0 0 0 1px rgba(255,255,255,.06); }
+  .sd-foot .bar i { position:absolute; left:0; top:0; bottom:0; width:0; border-radius:5px 0 0 5px; background:var(--accent); opacity:.85; }
+  .sd-foot .bar em { position:absolute; top:-4px; bottom:-4px; width:2px; margin-left:-1px; border-radius:1px; background:#eef2f6; }
+  .sd-foot .ends { display:flex; justify-content:space-between; margin-top:6px; font-size:12px; color:var(--dim); }
   .sd-lvr { display:flex; align-items:center; gap:8px; }
   .sd-lvr button { flex:none; width:44px; padding:0 0 2px; font-size:20px; background:var(--well); box-shadow:inset 0 0 0 1px var(--rim); }
   .sd-f { position:relative; flex:1; min-width:0; height:44px; touch-action:none; cursor:ew-resize; outline:0; }
@@ -3547,6 +3557,73 @@ function sdPadLevel(st, box, a) {
   return row;
 }
 
+// The hi-hat pedal (Live Room keeps these for the drummer and applies them before Superior Drummer: nothing is written
+// to the plugin). One change at a time is sent; changes made faster than Live Room answers become one.
+function sdPedalSend(st, change) {
+  const job = st.pedalJob || (st.pedalJob = { want: {}, sent: {}, sending: false, timer: 0 });
+  Object.assign(job.want, change);
+  const send = () => {
+    if (job.sending || !Object.keys(job.want).length) return;
+    const sent = job.sent = job.want;
+    job.want = {}; job.sending = true; st.pedalNote = '';
+    sdChange(st, Object.assign({ a: 'padHat' }, sent)).then(result => {
+      job.sending = false; job.sent = {};
+      if (!result.ok && !result.dropped) st.pedalNote = result.message || 'That could not be set.';
+      if (Object.keys(job.want).length) send(); else if (view && view.sd === st) render();
+    });
+  };
+  clearTimeout(job.timer);
+  job.timer = setTimeout(() => { if (view && view.sd === st) send(); else job.want = {}; }, change.follow !== undefined ? 0 : 500);
+  render();
+}
+// What the page shows for a pedal setting: what was last asked for, until Live Room has it.
+const sdPedalNow = (st, name) => { const job = st.pedalJob, p = st.map && st.map.pedal; return job && job.want[name] !== undefined ? job.want[name] : job && job.sent && job.sent[name] !== undefined ? job.sent[name] : p ? p[name] : null; };
+
+// One of the pedal's two limits: its name, then a slider from open (0) to closed (127) with − and +.
+function sdPedalLimit(st, name, label) {
+  const row = el('div', 'sd-pd'), head = el('div', 'sd-plh'), value = el('b'), line = el('div', 'sd-lvr'), track = el('div', 'sd-f list'), fill = el('i'), thumb = el('b');
+  const at = v => 'calc(13px + ' + clamp01(v / 127).toFixed(4) + ' * (100% - 26px)';
+  const limit = v => { const other = sdPedalNow(st, name === 'openAt' ? 'closedAt' : 'openAt'); v = Math.round(v); return name === 'openAt' ? Math.max(0, Math.min(other - 1, v)) : Math.max(other + 1, Math.min(127, v)); };
+  head.append(el('span', '', label), value);
+  track.append(fill, thumb);
+  let cur = null, from = 0, going = false, slack = 0;
+  const draw = () => { thumb.style.left = at(cur) + ')'; fill.style.width = at(cur) + ' - 4px)'; value.textContent = String(cur); };
+  const say = () => hudShow(label, () => String(cur));
+  const nudge = (text, by, what) => {
+    const b = el('button', '', text);
+    b.setAttribute('aria-label', label + ' ' + what);
+    b.addEventListener('click', () => { if (cur !== null) sdPedalSend(st, { [name]: limit(cur + by) }); });
+    return b;
+  };
+  const busy = drag(track, {
+    start: () => { from = cur; going = false; slack = 0; },
+    move: (dx, dy) => {
+      if (cur === null) return;
+      if (!going) { if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return; going = true; slack = dx; say(); }
+      const v = limit(from + (dx - slack) / Math.max(60, track.clientWidth - 26) * 127);
+      if (v !== cur) { cur = v; draw(); if (st.onPedal) st.onPedal(name, cur); }
+    },
+    end: () => { hudHide(); if (cur !== null && cur !== from) sdPedalSend(st, { [name]: cur }); }
+  });
+  track.tabIndex = 0;
+  track.setAttribute('role', 'slider');
+  track.setAttribute('aria-label', label);
+  track.addEventListener('keydown', e => {
+    const step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
+    if (step && cur !== null) { e.preventDefault(); sdPedalSend(st, { [name]: limit(cur + step) }); }
+  });
+  updaters.push(() => {
+    if (busy()) return;
+    const v = sdPedalNow(st, name);
+    if (v !== null && v !== cur) { cur = v; draw(); }
+    row.classList.toggle('busy', !!(st.pedalJob && st.pedalJob.want[name] !== undefined));
+    if (cur !== null) track.setAttribute('aria-valuetext', String(cur));
+  });
+  line.append(nudge('−', -1, 'down'), track, nudge('+', 1, 'up'));
+  row.append(head, line);
+  return row;
+}
+
 // The pieces of the kit that a note plays, as the plugin has them now.
 const sdBoxesOf = (st, note) => (st.map ? st.map.pieces : []).filter(p => !p.empty && p.pads.some(a => !a.control && a.notes.includes(note))).map(p => p.box);
 
@@ -3631,6 +3708,7 @@ function sdListen(st) {
           if (st.keep.follow && boxes.length && !boxes.includes(st.sel) && !learning && !dragging && !sheet && !choices) { st.sel = boxes[0]; st.cv.note = null; }
         }
       st.hitSeq = d.seq;
+      if (d.pedalSeq !== undefined && d.pedalSeq !== st.pedalSeq) { st.pedalSeq = d.pedalSeq; st.pedal = d.pedal; if (st.onPedal) st.onPedal(); }   // the hi-hat pedal moved
       st.hits = st.hits.slice(-24);
       if (st.onDots) st.onDots();
       if ((d.hits || []).length) { render(); setTimeout(() => { if (view && view.sd === st) render(); }, 520); }   // the flash on the picture, and its going out
@@ -4209,6 +4287,51 @@ function drawSuperior() {
       updaters.push(() => { write(problem, st.padNote || ''); problem.style.display = st.padNote ? '' : 'none'; });
       levels.append(problem, el('p', 'hint', 'Slide sideways, or tap − and +. Each is sent to Superior Drummer when you let go, which stops the drums for about a fiftieth of a second, so set them between songs. Double-tap for 0 dB.'));
       add(levels);
+    }
+
+    // ---- the hi-hat's pedal: whether a hit sounds as open as the pedal is, and which positions of the player's own
+    //      foot count as fully open and fully closed
+    st.onPedal = null;
+    if (hat && st.map && st.map.pedal) {
+      const pedal = part('hatpedal', 'Pedal'), ped = () => (st.map && st.map.pedal) || {}, can = () => ped().tipTrigger >= 0 || ped().edgeTrigger >= 0;
+      const swRow = el('div', 'sd-sw'), sw = el('button', 'sw'), problem = el('div', 'sd-msg'), cannot = el('p', 'hint', 'This kit’s hi-hat has no “Tip Trigger” or “Edge Trigger” sound with a note, so its hits can’t follow the pedal.');
+      sw.setAttribute('role', 'switch');
+      sw.setAttribute('aria-label', 'Follow the pedal');
+      sw.addEventListener('click', () => { if (can() || sdPedalNow(st, 'follow')) sdPedalSend(st, { follow: !sdPedalNow(st, 'follow') }); });
+      swRow.append(el('span', '', 'Follow the pedal'), sw);
+      const foot = el('div', 'sd-foot'), footHead = el('div', 'sd-plh'), where = el('b'), bar = el('div', 'bar'), fill = el('i'), openMark = el('em'), closedMark = el('em'), ends = el('div', 'ends');
+      footHead.append(el('span', '', 'Your foot now'), where);
+      bar.append(fill, openMark, closedMark);
+      ends.append(el('span', '', 'Open'), el('span', '', 'Closed'));
+      foot.append(footHead, bar, ends);
+      bar.setAttribute('role', 'img');
+      const dragged = {};   // a limit being slid shows on the bar as it moves
+      const drawFoot = (name, v) => {
+        if (name) dragged[name] = v;
+        const o = dragged.openAt !== undefined ? dragged.openAt : sdPedalNow(st, 'openAt'), c = dragged.closedAt !== undefined ? dragged.closedAt : sdPedalNow(st, 'closedAt'), at = st.pedal === undefined ? -1 : st.pedal;
+        openMark.style.left = (o / 127 * 100).toFixed(2) + '%';
+        closedMark.style.left = (c / 127 * 100).toFixed(2) + '%';
+        fill.style.width = (Math.max(0, at) / 127 * 100).toFixed(2) + '%';
+        const text = at < 0 ? 'Move the pedal' : at + (at >= c ? ' · fully closed' : at <= o ? ' · fully open' : '');
+        write(where, text);
+        bar.setAttribute('aria-label', 'Pedal position: ' + text);
+      };
+      st.onPedal = drawFoot;
+      updaters.push(() => {
+        const on = !!sdPedalNow(st, 'follow');
+        sw.classList.toggle('on', on); sw.setAttribute('aria-checked', on);
+        cannot.style.display = can() ? 'none' : '';
+        delete dragged.openAt; delete dragged.closedAt;
+        drawFoot();
+        write(problem, st.pedalNote || ''); problem.style.display = st.pedalNote ? '' : 'none';
+      });
+      pedal.append(swRow,
+        el('p', 'hint', 'Off, the kit picks one closed or one open sound for each hit. On, each hit sounds as open as the pedal is at that moment, from wide open to tight shut.'),
+        cannot, foot,
+        el('p', 'hint', 'Where the pedal is, as the kit sends it, with the two limits below marked. Press down as you do when you play closed and see where it stops.'),
+        sdPedalLimit(st, 'openAt', 'Fully open at'), sdPedalLimit(st, 'closedAt', 'Fully closed at'), problem,
+        el('p', 'hint', 'With your foot at “fully closed at” or further down, the hi-hat is shut; at “fully open at” or further up, it is wide open. If closed hits don’t sound closed, set “fully closed at” a little under where your foot rests. 0 and 127 leave the pedal as it comes. Changes take effect at once, without interrupting the drums.'));
+      add(pedal);
     }
 
     // ---- its velocity curve

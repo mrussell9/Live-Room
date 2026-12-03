@@ -29,7 +29,7 @@ print('--- the hi-hat: its levels are in its own section, open, as closed / open
 lines = run(open_drums() + LOG + wait(1.5) + pick('Hi-hat') + say('parts', PARTS) + say('rows', ROWS)
     + js((ROW % 'Closed') + ".scrollIntoView({ block: 'start' }); scrollBy(0, -80);") + wait(0.4) + shot('hat_levels_390')
     + minus('Foot on the pedal', 2) + wait(4.0) + posts('two taps on minus') + say('pedal row', (ROW % 'Foot on the pedal') + ".querySelector('.sd-plh b').textContent"))
-has(lines, 'between the hi-hat\'s Level and its curve, and not folded', 'parts: Level, Hi-hat levels, Velocity curve, Notes')
+has(lines, 'between the hi-hat\'s Level and its curve, and not folded', 'parts: Level, Hi-hat levels, Pedal, Velocity curve, Notes')
 has(lines, 'a fader each for closed, open and the foot on the pedal', 'rows: Closed [%d sounds] ' % len(closeds)); has(lines, 'the pedal group', 'Foot on the pedal [%d sounds]' % len(pedals))
 has(lines, 'two quick taps are one write', 'two taps on minus: 1 ')
 d1 = dbs('Hi-hat'); check('the pedal sounds are 1 dB down, nothing else moved', all(abs(d1[p] - d0[p] + 1) < 0.06 for p in pedals) and all(abs(d1[p] - d0[p]) < 0.06 for p in d0 if p not in pedals), {p: d1[p] for p in pedals})

@@ -178,6 +178,8 @@ var describeHits (const DrumHits& drumHits, int after)
     auto o = object();
     set (o, "seq", total);
     set (o, "hits", hits);
+    set (o, "pedal", drumHits.pedalPosition());   // the hi-hat pedal as the kit last sent it (0 open .. 127 closed; -1: not yet)
+    set (o, "pedalSeq", drumHits.pedalCount());   // how often it has moved
     return o;
 }
 
@@ -228,6 +230,8 @@ String describeDrumMap (Engine& engine, Member& m)
     const auto kit = superior::describe (text);
     Array<var> pieces;
     auto pluginCurves = 0;
+
+    engine.drumSettingsSeen (m, text);   // (the hi-hat's notes in this kit, for a drummer whose hits follow the pedal)
 
     for (const auto& map : superior::mapping (text))
     {
@@ -309,6 +313,23 @@ String describeDrumMap (Engine& engine, Member& m)
         set (root, "stateWrites", superior::timesWritten());
     }
 
+    // The hi-hat pedal (Member::hatPedal), and whether this kit has the two pads that let hits follow it.
+    auto pedal = object();
+    Array<var> tipNotes, edgeNotes;
+
+    for (const auto note : m.hatNotes.tip)    tipNotes.add (note);
+    for (const auto note : m.hatNotes.edge)   edgeNotes.add (note);
+
+    set (pedal, "follow", m.hatPedal.follow);
+    set (pedal, "openAt", m.hatPedal.openAt);
+    set (pedal, "closedAt", m.hatPedal.closedAt);
+    set (pedal, "cc", m.hatNotes.controller);
+    set (pedal, "tipTrigger", m.hatNotes.tipTrigger);
+    set (pedal, "edgeTrigger", m.hatNotes.edgeTrigger);
+    set (pedal, "tip", tipNotes);
+    set (pedal, "edge", edgeNotes);
+    set (root, "pedal", pedal);
+
     set (root, "pieces", pieces);
     set (root, "result", result);
     set (root, "hits", describeHits (engine.drumHits, engine.drumHits.total()));
@@ -384,6 +405,32 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
     const auto box = command.hasProperty ("box") ? (int) command["box"] : -1;
     const auto isNumber = [] (const var& v) { return v.isInt() || v.isInt64() || v.isDouble(); };
     const auto isWhole = [&isNumber] (const var& v) { return isNumber (v) && (double) v == std::floor ((double) v); };
+
+    if (action == "padHat")
+    {
+        // The hi-hat pedal: {"follow": true} and/or {"openAt": 0, "closedAt": 105}. Kept by Live Room and applied
+        // before the plugin, like the curves: nothing is written to Superior Drummer.
+        const auto started = Time::getMillisecondCounterHiRes();
+        const auto follow = command["follow"], openAt = command["openAt"], closedAt = command["closedAt"];
+        const auto has = [&command] (const char* name) { return command.hasProperty (name); };
+        String problem;
+
+        if (! has ("follow") && ! has ("openAt") && ! has ("closedAt"))                          problem = "Nothing was changed.";
+        else if (has ("follow") && ! follow.isBool())                                            problem = "Follow the pedal is on or off.";
+        else if ((has ("openAt") && ! isWhole (openAt)) || (has ("closedAt") && ! isWhole (closedAt)))   problem = "A pedal position is a whole number from 0 to 127.";
+        else
+        {
+            const auto wantFollow = has ("follow") ? (bool) follow : m.hatPedal.follow;
+
+            if (wantFollow && m.hatNotes.tipTrigger < 0 && m.hatNotes.edgeTrigger < 0)   // (the page that asks has just read the kit)
+                problem = "This kit's hi-hat has no trigger sound with a note, so its hits can't follow the pedal.";
+            else if (! engine.setHatPedal (m, wantFollow, has ("openAt") ? (int) openAt : m.hatPedal.openAt, has ("closedAt") ? (int) closedAt : m.hatPedal.closedAt))
+                problem = "Fully closed has to be further down than fully open, both from 0 to 127.";
+        }
+
+        lastDrumChange = { (int) command["tag"], problem.isEmpty(), problem, roundToInt (Time::getMillisecondCounterHiRes() - started) };
+        return;
+    }
 
     if (action == "padCurve" || (action == "padDefaults" && command["what"].toString() == "curve"))
     {
@@ -1826,7 +1873,7 @@ void Remote::apply (Engine& engine, const var& command)
     {
         changeVelocityCurve (engine, *thing, command);   // any other MIDI instrument: one curve for every note
     }
-    else if ((action == "padNotes" || action == "padLearn" || action == "padCurve" || action == "padDefaults" || action == "padLevel")
+    else if ((action == "padNotes" || action == "padLearn" || action == "padCurve" || action == "padDefaults" || action == "padLevel" || action == "padHat")
              && thing != nullptr && thing->processor() != nullptr && isSuperior (*thing))
     {
         changeDrumMap (engine, *thing, command);   // Superior Drummer: which notes play what, and the velocity curve
@@ -1835,6 +1882,11 @@ void Remote::apply (Engine& engine, const var& command)
     {
         // developer aid, only in a test copy: as if a note had arrived from a drum kit (for the phone's dots and "learn")
         engine.drumHits.add (jlimit (0, 127, (int) command["note"]), jlimit (1, 127, (int) command["vel"]), (bool) command["choke"]);
+    }
+    else if (action == "drumPedal" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: as if the kit's hi-hat pedal had moved (for the phone's picture of the foot)
+        engine.drumHits.pedalAt (jlimit (0, 127, (int) command["at"]));
     }
     else if (action == "preset" && thing != nullptr && thing->processor() != nullptr && thing->plugin)
     {
