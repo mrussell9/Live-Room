@@ -311,6 +311,41 @@ private:
 };
 
 //==============================================================================
+/** Hands each MIDI device's messages to the members who chose that device (see studio::MidiRoute). Members who
+    listen to every device are not its business: they get everything through the graph, as always.
+*/
+class MidiRouter final : public MidiInputCallback
+{
+public:
+    using Routes = std::vector<std::pair<String, std::shared_ptr<studio::MidiRoute>>>;   // a device's name, and who listens to it
+
+    void handleIncomingMidiMessage (MidiInput* source, const MidiMessage& m) override   { if (source != nullptr) from (source->getName(), m); }
+
+    void from (const String& device, const MidiMessage& m)
+    {
+        const ScopedLock guard (lock);
+
+        for (auto& [name, route] : routes)
+            if (name == device)
+                route->collector.addMessageToQueue (m);
+    }
+
+    void toEveryone (const MidiMessage& m)   // (a test note, which belongs to no device)
+    {
+        const ScopedLock guard (lock);
+
+        for (auto& route : routes)
+            route.second->collector.addMessageToQueue (m);
+    }
+
+    void set (Routes r)   { const ScopedLock guard (lock); routes = std::move (r); }
+
+private:
+    CriticalSection lock;
+    Routes routes;
+};
+
+//==============================================================================
 struct Member
 {
     int id = 0;
@@ -350,6 +385,8 @@ struct Member
     float mixMeter = 0.0f;
 
     AudioProcessorGraph::Node::Ptr pluginNode, gainNode;
+    String midiInput;                    // for an instrument played over MIDI: the one device it listens to, or empty for every device
+    std::shared_ptr<studio::MidiRoute> midiRoute;
     AudioProcessorGraph::Node::Ptr feedNode;   // stands between the input and the plugin: the Studio's way in (Studio/Timeline.h)
     std::unique_ptr<DocumentWindow> window;
     float level = 0.0f;                  // smoothed meter value for the UI
@@ -442,6 +479,12 @@ public:
 
     AudioDeviceManager deviceManager;
     MidiLog midiLog;
+    MidiRouter midiRouter;               // each chosen MIDI device to the members who chose it
+    void setMidiInput (Member&, const String& device);   // empty: every device
+    void updateMidiRoutes();
+    StringArray midiInputNames() const;  // the connected MIDI devices
+    String interfaceName() const;        // the audio interface in use; the one waited for while it is away; or empty
+    void testMidiFrom (const String& device, int note, int velocity);   // test aid: a note as if from that device
     HatTrace hatTrace;                   // the hi-hat pedal and the hits, timed, for the Hi-hat Pedal window
     DrumHits drumHits;                   // hits and chokes from the kit, for learning which note plays what
     Transport transport;

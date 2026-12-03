@@ -644,7 +644,12 @@ ChannelControls::ChannelControls (Component& parent, Engine& e, std::function<Me
     inputBox.onChange = [this]
     {
         if (auto* m = target())
-            engine.setInput (*m, inputBox.getSelectedId() - 2);
+        {
+            const auto id = inputBox.getSelectedId();
+
+            if (id >= everyMidiDevice)   engine.setMidiInput (*m, id == everyMidiDevice ? String() : midiChoices[id - firstMidiDevice]);
+            else if (id >= noInput)      engine.setInput (*m, id - firstInput);
+        }
     };
 
     openButton.onClick = [this]
@@ -710,25 +715,55 @@ void ChannelControls::refresh()
 
     pluginBox.setSelectedId (selected, dontSendNotification);
 
+    // The input menu has two parts to click through: the audio interface and its inputs, and MIDI and its
+    // devices. An instrument plugin is played over MIDI and anything else works on sound, so only the part
+    // that suits what the member has can be opened.
+    const auto overMidi = m->isInstrumentPlugin();
     const auto inputs = engine.inputChannelNames();
+    const auto interface = engine.interfaceName();
     inputBox.clear (dontSendNotification);
-    inputBox.addItem ("No input", 1);
+
+    if (! overMidi)
+        inputBox.addItem ("No input", noInput);
+
+    PopupMenu audioMenu, midiMenu;
 
     for (int i = 0; i < inputs.size(); ++i)
-        inputBox.addItem (inputs[i], i + 2);
+        audioMenu.addItem (firstInput + i, inputs[i]);
 
-    if (m->isInstrumentPlugin())
+    if (inputs.isEmpty())
+        audioMenu.addItem (-1, interface.isEmpty() ? "No audio interface" : "Not connected", false);
+
+    midiChoices = engine.midiInputNames();
+
+    if (m->midiInput.isNotEmpty() && ! midiChoices.contains (m->midiInput))
+        midiChoices.add (m->midiInput);   // the one chosen, though it is not connected now
+
+    midiMenu.addItem (everyMidiDevice, "All MIDI devices");
+
+    if (! midiChoices.isEmpty())
+        midiMenu.addSeparator();
+
+    for (int i = 0; i < midiChoices.size(); ++i)
+        midiMenu.addItem (firstMidiDevice + i, midiChoices[i] + (engine.midiInputNames().contains (midiChoices[i]) ? "" : " (not connected)"));
+
+    inputBox.getRootMenu()->addSubMenu (interface.isEmpty() ? String ("Audio interface") : interface, audioMenu, ! overMidi);
+    inputBox.getRootMenu()->addSubMenu ("MIDI", midiMenu, overMidi);
+
+    if (overMidi)
     {
-        inputBox.setSelectedId (0, dontSendNotification);
-        inputBox.setTextWhenNothingSelected ("MIDI (all devices)");
-        inputBox.setEnabled (false);
+        inputBox.setSelectedId (m->midiInput.isEmpty() ? (int) everyMidiDevice : firstMidiDevice + midiChoices.indexOf (m->midiInput), dontSendNotification);
+        inputBox.setTooltip (m->midiInput.isEmpty() ? "Played by every connected MIDI device. Pick one under MIDI to listen to it alone."
+                                                    : "Played by " + m->midiInput + " alone");
     }
     else
     {
         inputBox.setTextWhenNothingSelected ("Input " + String (m->inputChannel + 1) + " (unavailable)");
-        inputBox.setSelectedId (m->inputChannel < inputs.size() ? m->inputChannel + 2 : 0, dontSendNotification);
-        inputBox.setEnabled (true);
+        inputBox.setSelectedId (m->inputChannel < 0 ? (int) noInput : m->inputChannel < inputs.size() ? m->inputChannel + firstInput : 0, dontSendNotification);
+        inputBox.setTooltip ({});
     }
+
+    inputBox.setEnabled (true);
 
     openButton.setEnabled (m->processor() != nullptr);
     openButton.setTooltip (m->processor() != nullptr ? "Open the plugin's own window" : "Choose a plugin first");

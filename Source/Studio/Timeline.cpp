@@ -1226,8 +1226,11 @@ MemberFeed::MemberFeed (Timeline& t, int id)
 {
 }
 
-void MemberFeed::prepareToPlay (double, int blockSize)
+void MemberFeed::prepareToPlay (double sampleRate, int blockSize)
 {
+    if (route != nullptr && sampleRate > 0.0)
+        route->collector.reset (sampleRate);
+
     scratch.setSize (5, jmax (8192, blockSize));
     outgoing.ensureSize (16384);
 }
@@ -1369,6 +1372,13 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 
     if (buffer.getNumChannels() < 2 || n <= 0)
         return;
+
+    // A member given one MIDI device hears that device alone, not every device (see MidiRoute).
+    if (route != nullptr && route->active.load (std::memory_order_relaxed))
+    {
+        midi.clear();
+        route->collector.removeNextBlockOfMessages (midi, n);
+    }
 
     auto* in = buffer.getWritePointer (0);
 

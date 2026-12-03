@@ -12,6 +12,14 @@ def check(what, ok, detail=''):
 shots = sys.argv[1] if len(sys.argv) > 1 else lr.WORK + '/hat_window'
 os.makedirs(shots, exist_ok=True)
 
+def trace(pedal):
+    """what the window makes of the pedal, once that many pedal messages are in (commands reach the copy late when it is busy)"""
+    for _ in range(40):
+        t = get('/hattrace')
+        if t['pedal'] >= pedal: break
+        time.sleep(0.25)
+    return t
+
 def launch(args):
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_DATA_DIR=lr.DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
     log = open(lr.WORK + '/app.log', 'w')
@@ -42,14 +50,14 @@ try:
     def ms(): return int((time.time() - t0) * 1000)
     for k in range(6):
         at = ms(); cmd(a='drumPedal', at=[120, 110, 100, 45, 0, 124][k], ms=at); cmd(a='drumHit', note=[42, 42, 46, 46, 26, 22][k], vel=90, ms=at + 1, wait=0.3)
-    time.sleep(0.5); t = get('/hattrace')
+    t = trace(6)
     check('six pedal messages, all with a hit', (t['pedal'], t['alone'], t['withHit'], t['hits']) == (6, 0, 6, 6), t)
     check('it does not claim the pedal streams', 'only spoken alongside a hit' in t['verdict'], t['verdict'])
 
     print('then the pedal moved on its own, up and down')
     for k in range(120):
         cmd(a='drumPedal', at=int(63.5 - 63.5 * math.cos(k / 120 * 4 * math.pi)), ms=ms(), wait=0.04)
-    time.sleep(0.5); t = get('/hattrace')
+    t = trace(126)
     check('those count as sent on their own', t['alone'] == 120 and t['withHit'] == 6, t)
     check('lowest and highest are kept', (t['lowest'], t['highest']) == (0, 127), t)
     check('and it says the pedal streams', t['verdict'].startswith('The pedal streams'), t['verdict'])
@@ -57,7 +65,7 @@ try:
     print('more hits while it rests closed')
     for k in range(4):
         at = ms(); cmd(a='drumPedal', at=122, ms=at); cmd(a='drumHit', note=42, vel=80, ms=at + 1, wait=0.35)
-    time.sleep(0.5); t = get('/hattrace')
+    t = trace(130)
     check('counted apart again', (t['alone'], t['withHit'], t['hits']) == (120, 10, 10), t)
     time.sleep(2.5)   # (a picture is kept every two seconds)
     print('played for %.1f s' % (time.time() - t0))

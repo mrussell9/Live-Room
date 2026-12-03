@@ -807,6 +807,7 @@ Engine::Engine()
     deviceManager.addMidiInputDeviceCallback ({}, &midiLog);
     deviceManager.addMidiInputDeviceCallback ({}, &drumHits);
     deviceManager.addMidiInputDeviceCallback ({}, &hatTrace);
+    deviceManager.addMidiInputDeviceCallback ({}, &midiRouter);
     deviceManager.addChangeListener (this);
 
     enableMidiInputs();
@@ -836,6 +837,7 @@ Engine::~Engine()
         m->window.reset();
 
     deviceManager.removeChangeListener (this);
+    deviceManager.removeMidiInputDeviceCallback ({}, &midiRouter);
     deviceManager.removeMidiInputDeviceCallback ({}, &hatTrace);
     deviceManager.removeMidiInputDeviceCallback ({}, &drumHits);
     deviceManager.removeMidiInputDeviceCallback ({}, &midiLog);
@@ -847,10 +849,74 @@ Engine::~Engine()
 
 void Engine::enableMidiInputs()
 {
-    // Every connected MIDI device (e-kit, keyboard...) feeds every instrument plugin.
+    // Every connected MIDI device (e-kit, keyboard...) is listened to; which instrument hears which is the
+    // member's choice (every device, unless one is picked: see setMidiInput).
     for (auto& d : MidiInput::getAvailableDevices())
         if (! deviceManager.isMidiInputDeviceEnabled (d.identifier))
             deviceManager.setMidiInputDeviceEnabled (d.identifier, true);
+
+    sendChangeMessage();   // (the screens list the devices)
+}
+
+String Engine::interfaceName() const
+{
+    if (auto* device = deviceManager.getCurrentAudioDevice())
+        return device->getName();
+
+    if (wantedDevice != nullptr)
+    {
+        const auto in = wantedDevice->getStringAttribute ("audioInputDeviceName");
+        return in.isNotEmpty() ? in : wantedDevice->getStringAttribute ("audioOutputDeviceName");
+    }
+
+    return {};
+}
+
+StringArray Engine::midiInputNames() const
+{
+    StringArray names;
+
+    for (auto& d : MidiInput::getAvailableDevices())
+        names.addIfNotAlreadyThere (d.name);
+
+    return names;
+}
+
+void Engine::setMidiInput (Member& m, const String& device)
+{
+    m.midiInput = device;
+    updateMidiRoutes();
+    touch();
+}
+
+void Engine::updateMidiRoutes()
+{
+    MidiRouter::Routes routes;
+
+    for (auto* m : members)
+        if (m->midiRoute != nullptr)
+        {
+            const auto own = m->midiInput.isNotEmpty() && m->isInstrumentPlugin();
+            m->midiRoute->active = own;
+
+            if (own)
+                routes.push_back ({ m->midiInput, m->midiRoute });
+        }
+
+    midiRouter.set (std::move (routes));
+}
+
+void Engine::testMidiFrom (const String& device, int note, int velocity)
+{
+    // It reaches those who chose that device (the router) and those who listen to every device (the graph).
+    const auto now = Time::getMillisecondCounterHiRes() * 0.001;
+
+    for (const auto& message : { MidiMessage::noteOn (10, note, (uint8) jlimit (1, 127, velocity)).withTimeStamp (now),
+                                 MidiMessage::noteOff (10, note).withTimeStamp (now + 0.1) })
+    {
+        midiRouter.from (device, message);
+        player.getMidiMessageCollector().addMessageToQueue (message);
+    }
 }
 
 //==============================================================================
@@ -1152,6 +1218,8 @@ AudioProcessorGraph::Node::Ptr Engine::makeFeed (Member& m)
 {
     auto feed = std::make_unique<studio::MemberFeed> (timeline, m.id);
     feed->gainNode = m.gainNode;
+    m.midiRoute = std::make_shared<studio::MidiRoute>();
+    feed->route = m.midiRoute;
     return graph.addNode (std::move (feed));
 }
 
@@ -1178,6 +1246,7 @@ void Engine::removeMember (int id)
             graph.removeNode (m->feedNode.get());
 
         members.removeObject (m);
+        updateMidiRoutes();
         updateStandby();
         touch();
     }
@@ -1623,6 +1692,7 @@ void Engine::setMuted (Member& m, bool muted)
 void Engine::rewire (Member& m)
 {
     using Graph = AudioProcessorGraph;
+    updateMidiRoutes();   // (a plugin just given or taken away changes who is played over MIDI)
     const auto gainId = m.gainNode->nodeID;
     const auto feedId = m.feedNode->nodeID;
 
@@ -2217,8 +2287,11 @@ void Engine::playTestNote (int midiNote)
 {
     auto& collector = player.getMidiMessageCollector();
     const auto now = Time::getMillisecondCounterHiRes() * 0.001;
-    collector.addMessageToQueue (MidiMessage::noteOn (1, midiNote, (uint8) 110).withTimeStamp (now));
-    collector.addMessageToQueue (MidiMessage::noteOff (1, midiNote).withTimeStamp (now + 0.2));
+    for (const auto& message : { MidiMessage::noteOn (1, midiNote, (uint8) 110).withTimeStamp (now), MidiMessage::noteOff (1, midiNote).withTimeStamp (now + 0.2) })
+    {
+        collector.addMessageToQueue (message);
+        midiRouter.toEveryone (message);   // (those who listen to one device don't hear the rest: they get it here)
+    }
 }
 
 String Engine::describeLevels() const
@@ -2389,6 +2462,10 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
     e->setAttribute ("x", m.pos.x);
     e->setAttribute ("y", m.pos.y);
     e->setAttribute ("input", m.inputChannel);
+
+    if (m.midiInput.isNotEmpty())
+        e->setAttribute ("midiInput", m.midiInput);
+
     e->setAttribute ("gainDb", m.gainDb);
     e->setAttribute ("muted", m.muted);
 
@@ -2519,6 +2596,7 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
     m.ownerId = e.getIntAttribute ("owner", 0);
     m.activeId = e.getIntAttribute ("active", 0);
     m.inputChannel = e.getIntAttribute ("input", 0);
+    m.midiInput = e.getStringAttribute ("midiInput");
 
     // Bands saved before direct inputs existed had silent, plugin-less members with an input selected.
     // Those must not suddenly go live (a microphone into speakers would howl), so they start with no input.

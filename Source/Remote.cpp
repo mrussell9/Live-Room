@@ -1439,6 +1439,7 @@ String Remote::describeBand() const
             set (row, "muted", m->muted);
             set (row, "level", m->level);
             set (row, "input", m->inputChannel);
+            set (row, "midiInput", m->midiInput);
             set (row, "plugin", m->plugin ? m->plugin->name : String());
             set (row, "loading", m->loading);
             set (row, "error", m->loadError);
@@ -1926,6 +1927,16 @@ void Remote::apply (Engine& engine, const var& command)
 
         if (! (bool) command["choke"])
             engine.hatTrace.add (false, 10, jlimit (0, 127, (int) command["note"]), jlimit (1, 127, (int) command["vel"]), testTime (command));
+    }
+    else if (action == "midiInput" && thing != nullptr && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: the member listens to this one MIDI device ({device}; empty: every device)
+        engine.setMidiInput (*thing, command["device"].toString());
+    }
+    else if (action == "midiFrom" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: a note as if it had arrived from the MIDI device called {device}
+        engine.testMidiFrom (command["device"].toString(), jlimit (0, 127, (int) command["note"]), (int) command["vel"]);
     }
     else if (action == "drumPedal" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {

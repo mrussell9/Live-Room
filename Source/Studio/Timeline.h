@@ -469,10 +469,22 @@ struct HatPedalTable
     int controller = 4;   // the pedal's controller number
 };
 
+/** The MIDI of one chosen device, for one member. While it is active the member's feed plays what arrives here
+    in place of the MIDI of every device (which is what the graph hands it). Filled on the MIDI thread by the
+    engine's router, emptied on the audio thread by the feed.
+*/
+struct MidiRoute
+{
+    MidiMessageCollector collector;
+    std::atomic<bool> active { false };
+};
+
 class MemberFeed final : public AudioProcessor
 {
 public:
     MemberFeed (Timeline&, int memberId);
+
+    std::shared_ptr<MidiRoute> route;          // set before the feed joins the graph, and never changed
 
     /** The member's velocity curves, or none (every hit passes as it came). Message thread. The audio thread
         picks the new table up at its next block; the old one is freed once no block can still be reading it.
@@ -500,7 +512,7 @@ public:
     std::atomic<int> numSent { 0 };
 
     const String getName() const override                 { return "Feed"; }
-    void prepareToPlay (double, int blockSize) override;
+    void prepareToPlay (double sampleRate, int blockSize) override;
     void releaseResources() override                      {}
     void processBlock (AudioBuffer<float>&, MidiBuffer&) override;
     double getTailLengthSeconds() const override          { return 0.0; }
