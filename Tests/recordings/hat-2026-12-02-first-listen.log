@@ -1,0 +1,160 @@
+listening to UMC1820
+listening to EFNOTE Drums
+  0.268  EFNOTE Drums  ch7  controller 4 value 109
+  0.270  EFNOTE Drums  ch7  note on   42 vel 26
+  0.270  EFNOTE Drums  ch7  controller 4 value 127
+  0.270  EFNOTE Drums  ch7  note on   44 vel 42
+  0.333  EFNOTE Drums  ch7  note off  44 vel 48
+  0.334  EFNOTE Drums  ch7  note off  42 vel 48
+  0.369  EFNOTE Drums  ch7  controller 4 value 103
+  0.370  EFNOTE Drums  ch7  note on   46 vel 1
+  0.372  EFNOTE Drums  ch7  controller 4 value 102
+  0.373  EFNOTE Drums  ch7  note off  46 vel 64
+  0.373  EFNOTE Drums  ch7  note on   46 vel 2
+  0.437  EFNOTE Drums  ch7  note off  46 vel 48
+  0.527  EFNOTE Drums  ch7  controller 4 value 109
+  0.528  EFNOTE Drums  ch7  note on   42 vel 38
+  0.528  EFNOTE Drums  ch7  controller 4 value 127
+  0.528  EFNOTE Drums  ch7  note on   44 vel 54
+  0.593  EFNOTE Drums  ch7  note off  44 vel 48
+  0.593  EFNOTE Drums  ch7  note off  42 vel 48
+  1.231  EFNOTE Drums  ch7  controller 4 value 102
+  1.232  EFNOTE Drums  ch7  note on   46 vel 4
+  1.235  EFNOTE Drums  ch7  controller 4 value 127
+  1.236  EFNOTE Drums  ch7  note on   44 vel 28
+  1.248  EFNOTE Drums  ch7  controller 4 value 112
+  1.249  EFNOTE Drums  ch7  note on   42 vel 10
+  1.274  EFNOTE Drums  ch7  controller 4 value 0
+  1.274  EFNOTE Drums  ch7  note off  44 vel 64
+  1.275  EFNOTE Drums  ch7  note on   44 vel 28
+  1.297  EFNOTE Drums  ch7  note off  46 vel 48
+  1.313  EFNOTE Drums  ch7  note off  42 vel 48
+  1.340  EFNOTE Drums  ch7  note off  44 vel 48
+  1.601  EFNOTE Drums  ch7  controller 4 value 40
+  1.602  EFNOTE Drums  ch7  note on   46 vel 3
+  1.610  EFNOTE Drums  ch7  controller 4 value 50
+  1.610  EFNOTE Drums  ch7  note off  46 vel 64
+  1.611  EFNOTE Drums  ch7  note on   46 vel 23
+  1.634  EFNOTE Drums  ch7  controller 4 value 127
+  1.635  EFNOTE Drums  ch7  note on   44 vel 28
+  1.664  EFNOTE Drums  ch7  controller 4 value 100
+  1.665  EFNOTE Drums  ch7  note off  46 vel 64
+  1.665  EFNOTE Drums  ch7  note on   46 vel 14
+  1.700  EFNOTE Drums  ch7  note off  44 vel 48
+  1.729  EFNOTE Drums  ch7  note off  46 vel 48
+  2.310  EFNOTE Drums  ch7  controller 4 value 100
+  2.311  EFNOTE Drums  ch7  note on   46 vel 1
+  2.315  EFNOTE Drums  ch7  controller 4 value 127
+  2.316  EFNOTE Drums  ch7  note on   44 vel 34
+  2.375  EFNOTE Drums  ch7  note off  46 vel 48
+  2.380  EFNOTE Drums  ch7  note off  44 vel 48
+  3.258  EFNOTE Drums  ch2  note on   40 vel 10
+  3.322  EFNOTE Drums  ch2  note off  40 vel 48
+  4.283  EFNOTE Drums  ch7  controller 4 value 114
+  4.284  EFNOTE Drums  ch7  note on   22 vel 62
+  4.349  EFNOTE Drums  ch7  note off  22 vel 48
+  5.128  EFNOTE Drums  ch7  controller 4 value 122
+  5.129  EFNOTE Drums  ch7  note on   42 vel 65
+  5.192  EFNOTE Drums  ch7  note off  42 vel 48
+  5.287  EFNOTE Drums  ch7  controller 4 value 121
+  5.288  EFNOTE Drums  ch7  note on   42 vel 51
+  5.353  EFNOTE Drums  ch7  note off  42 vel 48
+  5.449  EFNOTE Drums  ch7  controller 4 value 122
+  5.450  EFNOTE Drums  ch7  note on   42 vel 54
+  5.515  EFNOTE Drums  ch7  note off  42 vel 48
+  5.600  EFNOTE Drums  ch7  controller 4 value 122
+  5.601  EFNOTE Drums  ch7  note on   42 vel 54
+  5.665  EFNOTE Drums  ch7  note off  42 vel 48
+  5.760  EFNOTE Drums  ch7  controller 4 value 122
+  5.761  EFNOTE Drums  ch7  note on   42 vel 57
+  5.825  EFNOTE Drums  ch7  note off  42 vel 48
+  5.914  EFNOTE Drums  ch7  controller 4 value 122
+  5.915  EFNOTE Drums  ch7  note on   42 vel 52
+  5.980  EFNOTE Drums  ch7  note off  42 vel 48
+  6.076  EFNOTE Drums  ch7  controller 4 value 122
+  6.077  EFNOTE Drums  ch7  note on   42 vel 45
+  6.142  EFNOTE Drums  ch7  note off  42 vel 48
+  6.231  EFNOTE Drums  ch7  controller 4 value 121
+  6.232  EFNOTE Drums  ch7  note on   42 vel 22
+  6.297  EFNOTE Drums  ch7  note off  42 vel 48
+  6.416  EFNOTE Drums  ch7  controller 4 value 121
+  6.417  EFNOTE Drums  ch7  note on   42 vel 18
+  6.481  EFNOTE Drums  ch7  note off  42 vel 48
+  6.771  EFNOTE Drums  ch7  controller 4 value 121
+  6.772  EFNOTE Drums  ch7  note on   42 vel 24
+  6.836  EFNOTE Drums  ch7  note off  42 vel 48
+  6.932  EFNOTE Drums  ch7  controller 4 value 121
+  6.933  EFNOTE Drums  ch7  note on   42 vel 27
+  6.999  EFNOTE Drums  ch7  note off  42 vel 48
+  7.104  EFNOTE Drums  ch7  controller 4 value 121
+  7.105  EFNOTE Drums  ch7  note on   42 vel 46
+  7.170  EFNOTE Drums  ch7  note off  42 vel 48
+  7.276  EFNOTE Drums  ch7  controller 4 value 122
+  7.277  EFNOTE Drums  ch7  note on   42 vel 65
+  7.343  EFNOTE Drums  ch7  note off  42 vel 48
+  7.452  EFNOTE Drums  ch7  controller 4 value 122
+  7.453  EFNOTE Drums  ch7  note on   42 vel 73
+  7.517  EFNOTE Drums  ch7  note off  42 vel 48
+  7.652  EFNOTE Drums  ch7  controller 4 value 123
+  7.653  EFNOTE Drums  ch7  note on   42 vel 86
+  7.717  EFNOTE Drums  ch7  note off  42 vel 48
+  8.293  EFNOTE Drums  ch7  controller 4 value 113
+  8.294  EFNOTE Drums  ch7  note on   22 vel 112
+  8.360  EFNOTE Drums  ch7  note off  22 vel 48
+  9.647  EFNOTE Drums  ch7  controller 4 value 127
+  9.648  EFNOTE Drums  ch7  note on   42 vel 94
+  9.713  EFNOTE Drums  ch7  note off  42 vel 48
+ 10.077  EFNOTE Drums  ch7  controller 4 value 127
+ 10.078  EFNOTE Drums  ch7  note on   22 vel 58
+ 10.142  EFNOTE Drums  ch7  note off  22 vel 48
+ 10.416  EFNOTE Drums  ch7  controller 4 value 127
+ 10.417  EFNOTE Drums  ch7  note on   42 vel 2
+ 10.463  EFNOTE Drums  ch7  controller 4 value 127
+ 10.464  EFNOTE Drums  ch7  note on   22 vel 51
+ 10.481  EFNOTE Drums  ch7  note off  42 vel 48
+ 10.529  EFNOTE Drums  ch7  note off  22 vel 48
+ 11.029  EFNOTE Drums  ch7  controller 4 value 126
+ 11.029  EFNOTE Drums  ch7  note on   22 vel 52
+ 11.095  EFNOTE Drums  ch7  note off  22 vel 48
+ 12.147  EFNOTE Drums  ch7  controller 4 value 0
+ 12.148  EFNOTE Drums  ch7  note on   26 vel 79
+ 12.213  EFNOTE Drums  ch7  note off  26 vel 48
+ 12.630  EFNOTE Drums  ch7  controller 4 value 97
+ 12.631  EFNOTE Drums  ch7  note on   46 vel 44
+ 12.633  EFNOTE Drums  ch7  controller 4 value 127
+ 12.634  EFNOTE Drums  ch7  note on   44 vel 85
+ 12.696  EFNOTE Drums  ch7  note off  46 vel 48
+ 12.699  EFNOTE Drums  ch7  note off  44 vel 48
+ 13.097  EFNOTE Drums  ch7  controller 4 value 119
+ 13.098  EFNOTE Drums  ch7  note on   22 vel 71
+ 13.163  EFNOTE Drums  ch7  note off  22 vel 48
+ 13.903  EFNOTE Drums  ch7  controller 4 value 0
+ 13.904  EFNOTE Drums  ch7  note on   46 vel 3
+ 13.969  EFNOTE Drums  ch7  note off  46 vel 48
+ 15.158  EFNOTE Drums  ch7  controller 4 value 0
+ 15.158  EFNOTE Drums  ch7  note on   26 vel 68
+ 15.223  EFNOTE Drums  ch7  note off  26 vel 48
+ 15.514  EFNOTE Drums  ch7  controller 4 value 100
+ 15.515  EFNOTE Drums  ch7  note on   46 vel 32
+ 15.517  EFNOTE Drums  ch7  controller 4 value 127
+ 15.518  EFNOTE Drums  ch7  note on   44 vel 64
+ 15.581  EFNOTE Drums  ch7  note off  46 vel 48
+ 15.583  EFNOTE Drums  ch7  note off  44 vel 48
+ 15.916  EFNOTE Drums  ch7  controller 4 value 112
+ 15.917  EFNOTE Drums  ch7  note on   22 vel 51
+ 15.981  EFNOTE Drums  ch7  note off  22 vel 48
+ 17.414  EFNOTE Drums  ch7  controller 4 value 108
+ 17.415  EFNOTE Drums  ch7  note on   42 vel 22
+ 17.415  EFNOTE Drums  ch7  controller 4 value 127
+ 17.416  EFNOTE Drums  ch7  note on   44 vel 57
+ 17.480  EFNOTE Drums  ch7  note off  44 vel 48
+ 17.481  EFNOTE Drums  ch7  note off  42 vel 48
+ 20.002  EFNOTE Drums  ch7  controller 4 value 110
+ 20.003  EFNOTE Drums  ch7  note on   42 vel 11
+ 20.003  EFNOTE Drums  ch7  controller 4 value 127
+ 20.004  EFNOTE Drums  ch7  note on   44 vel 39
+ 20.018  EFNOTE Drums  ch7  controller 4 value 112
+ 20.019  EFNOTE Drums  ch7  note off  42 vel 64
+ 20.019  EFNOTE Drums  ch7  note on   42 vel 18
+ 20.069  EFNOTE Drums  ch7  note off  44 vel 48
+ 20.082  EFNOTE Drums  ch7  note off  42 vel 48

@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><title>Hi-hat recording hat-2026-12-02-first-listen</title>
+<style>
+ body{margin:0;background:#12151b;color:#dfe5ee;font:15px -apple-system,system-ui,sans-serif}
+ header{padding:18px 22px 6px} h1{font-size:19px;margin:0 0 6px} .verdict{font-size:16px;color:#fff;max-width:900px;line-height:1.4}
+ .facts{display:flex;flex-wrap:wrap;gap:10px;padding:10px 22px} .fact{background:#1b2029;border-radius:10px;padding:8px 12px}
+ .fact b{display:block;font-size:19px;color:#fff} .fact span{color:#8d98a8;font-size:12px}
+ #wrap{padding:0 22px} canvas{width:100%;height:440px;background:#0c0e12;border-radius:12px;display:block;cursor:grab}
+ .key{padding:10px 22px;color:#8d98a8;display:flex;flex-wrap:wrap;gap:16px;font-size:13px} .key i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+ #tip{padding:2px 22px 0;height:20px;color:#fff;font-size:13px} table{border-collapse:collapse;margin:8px 22px 30px;font-size:13px} td,th{padding:3px 12px 3px 0;text-align:left;color:#b9c2cf} th{color:#8d98a8;font-weight:500}
+</style>
+<header><h1>Hi-hat recording · hat-2026-12-02-first-listen</h1><div class="verdict" id="verdict"></div></header>
+<div class="facts" id="facts"></div>
+<div id="tip">Scroll to zoom, drag to move, double-click for everything.</div>
+<div id="wrap"><canvas id="c"></canvas></div>
+<div class="key"><span><i style="background:#39a9ea"></i>pedal message with no hit near it</span><span><i style="background:#f2b84b"></i>pedal message sent with a hit</span>
+<span><i style="background:#5fd38d"></i>hit (height = how hard); the number is the note</span><span>Top of the picture = pedal value 127 (closed on most kits), bottom = 0</span></div>
+<table id="notes"></table>
+<script>
+const D = {"pedal": [[0.268, 109], [0.27, 127], [0.369, 103], [0.372, 102], [0.527, 109], [0.528, 127], [1.231, 102], [1.235, 127], [1.248, 112], [1.274, 0], [1.601, 40], [1.61, 50], [1.634, 127], [1.664, 100], [2.31, 100], [2.315, 127], [4.283, 114], [5.128, 122], [5.287, 121], [5.449, 122], [5.6, 122], [5.76, 122], [5.914, 122], [6.076, 122], [6.231, 121], [6.416, 121], [6.771, 121], [6.932, 121], [7.104, 121], [7.276, 122], [7.452, 122], [7.652, 123], [8.293, 113], [9.647, 127], [10.077, 127], [10.416, 127], [10.463, 127], [11.029, 126], [12.147, 0], [12.63, 97], [12.633, 127], [13.097, 119], [13.903, 0], [15.158, 0], [15.514, 100], [15.517, 127], [15.916, 112], [17.414, 108], [17.415, 127], [20.002, 110], [20.003, 127], [20.018, 112]], "hits": [[0.27, 42, 26], [0.27, 44, 42], [0.37, 46, 1], [0.373, 46, 2], [0.528, 42, 38], [0.528, 44, 54], [1.232, 46, 4], [1.236, 44, 28], [1.249, 42, 10], [1.275, 44, 28], [1.602, 46, 3], [1.611, 46, 23], [1.635, 44, 28], [1.665, 46, 14], [2.311, 46, 1], [2.316, 44, 34], [3.258, 40, 10], [4.284, 22, 62], [5.129, 42, 65], [5.288, 42, 51], [5.45, 42, 54], [5.601, 42, 54], [5.761, 42, 57], [5.915, 42, 52], [6.077, 42, 45], [6.232, 42, 22], [6.417, 42, 18], [6.772, 42, 24], [6.933, 42, 27], [7.105, 42, 46], [7.277, 42, 65], [7.453, 42, 73], [7.653, 42, 86], [8.294, 22, 112], [9.648, 42, 94], [10.078, 22, 58], [10.417, 42, 2], [10.464, 22, 51], [11.029, 22, 52], [12.148, 26, 79], [12.631, 46, 44], [12.634, 44, 85], [13.098, 22, 71], [13.904, 46, 3], [15.158, 26, 68], [15.515, 46, 32], [15.518, 44, 64], [15.917, 22, 51], [17.415, 42, 22], [17.416, 44, 57], [20.003, 42, 11], [20.004, 44, 39], [20.019, 42, 18]], "others": {}, "stats": {"messages": 52, "withHit": 52, "alone": 0, "sweeps": 0, "rate": 0, "lowest": 0, "highest": 127, "distinct": 19, "hits": 53, "shortestGapMs": null, "verdict": "Every pedal message came with a hit: in this recording the pedal never reported its position on its own. (If the pedal was never moved without hitting, this proves nothing: do the slow sweep.)", "seconds": 19.8}, "start": 0.068, "end": 20.218999999999998};
+document.getElementById('verdict').textContent = D.stats.verdict;
+const F = [['messages','pedal messages'],['alone','on their own'],['withHit','with a hit'],['sweeps','steady runs'],['rate','fastest, per second'],['lowest','lowest value'],['highest','highest value'],['distinct','different values'],['hits','hits'],['seconds','seconds recorded']];
+document.getElementById('facts').innerHTML = F.map(([k,l]) => `<div class="fact"><b>${D.stats[k] ?? '–'}</b><span>${l}</span></div>`).join('');
+const hitTimes = D.hits.map(h => h[0]);
+const withHit = t => { let lo=0, hi=hitTimes.length; while (lo<hi){const m=(lo+hi)>>1; hitTimes[m]<t-0.005?lo=m+1:hi=m;} return lo<hitTimes.length && hitTimes[lo]<=t+0.005; };
+const c = document.getElementById('c'), g = c.getContext('2d');
+const all = [D.start, Math.max(D.end, D.start + 1)]; let view = all.slice();
+function draw(){
+  const r = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight; c.width = W*r; c.height = H*r; g.setTransform(r,0,0,r,0,0);
+  const L = 44, B = 26, T = 10, x = t => L + (t-view[0])/(view[1]-view[0])*(W-L-8), y = v => T + (1-v/127)*(H-T-B);
+  g.clearRect(0,0,W,H); g.font = '11px -apple-system,sans-serif'; g.textBaseline = 'middle';
+  for (const v of [0,32,64,96,127]){ g.strokeStyle='#1f2530'; g.beginPath(); g.moveTo(L,y(v)); g.lineTo(W-8,y(v)); g.stroke(); g.fillStyle='#8d98a8'; g.textAlign='right'; g.fillText(v, L-8, y(v)); }
+  const span = view[1]-view[0], step = [0.01,0.02,0.05,0.1,0.2,0.5,1,2,5,10,30,60].find(s => span/s <= 12) || 120;
+  g.textAlign='center'; for (let t = Math.ceil(view[0]/step)*step; t <= view[1]; t += step){ g.fillStyle='#8d98a8'; g.fillText((step<1?t.toFixed(2):t.toFixed(0))+' s', x(t), H-12); g.strokeStyle='#181c24'; g.beginPath(); g.moveTo(x(t),T); g.lineTo(x(t),H-B); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(L,0,W-L-8,H); g.clip();
+  for (const [t,n,v] of D.hits){ if (t<view[0]||t>view[1]) continue; g.strokeStyle='#5fd38d'; g.lineWidth=2; g.beginPath(); g.moveTo(x(t),H-B); g.lineTo(x(t),y(v)); g.stroke(); g.fillStyle='#5fd38d'; g.fillText(n, x(t), Math.max(T+8, y(v)-9)); }
+  g.strokeStyle='#2b5e80'; g.lineWidth=1.5; g.beginPath(); let first=true;      // the pedal as a staircase: it holds a value until the next message
+  for (let i=0;i<D.pedal.length;i++){ const [t,v]=D.pedal[i]; if(first){g.moveTo(x(t),y(v)); first=false;} else { g.lineTo(x(t),y(D.pedal[i-1][1])); g.lineTo(x(t),y(v)); } }
+  if (D.pedal.length) g.lineTo(x(view[1]), y(D.pedal[D.pedal.length-1][1])); g.stroke();
+  for (const [t,v] of D.pedal){ if (t<view[0]||t>view[1]) continue; g.fillStyle = withHit(t) ? '#f2b84b' : '#39a9ea'; g.beginPath(); g.arc(x(t),y(v),3.5,0,7); g.fill(); }
+  g.restore(); c._x = x; c._inv = px => view[0] + (px-L)/(W-L-8)*(view[1]-view[0]);
+}
+c.onwheel = e => { e.preventDefault(); const t = c._inv(e.offsetX), k = e.deltaY > 0 ? 1.25 : 0.8; view = [t-(t-view[0])*k, t+(view[1]-t)*k]; if (view[1]-view[0] > all[1]-all[0]) view = all.slice(); draw(); };
+let drag = null; c.onmousedown = e => drag = [e.offsetX, view.slice()]; onmouseup = () => drag = null;
+c.onmousemove = e => { if (drag){ const d = (drag[0]-e.offsetX)/(c.clientWidth-52)*(drag[1][1]-drag[1][0]); view = [drag[1][0]+d, drag[1][1]+d]; draw(); }
+  const t = c._inv(e.offsetX); let best=null; for (const p of D.pedal) if (!best || Math.abs(p[0]-t) < Math.abs(best[0]-t)) best = p;
+  if (best) document.getElementById('tip').textContent = `at ${t.toFixed(3)} s · nearest pedal message: value ${best[1]} at ${best[0].toFixed(3)} s` + (withHit(best[0]) ? ' (with a hit)' : ' (on its own)'); };
+c.ondblclick = () => { view = all.slice(); draw(); }; onresize = draw; draw();
+const by = {}; for (const [t,n,v] of D.hits){ (by[n] = by[n] || []).push([t,v]); }
+const at = t => { let v = null; for (const p of D.pedal){ if (p[0] > t + 0.0005) break; v = p[1]; } return v; };
+document.getElementById('notes').innerHTML = '<tr><th>Note</th><th>Hits</th><th>How hard</th><th>Pedal value when hit</th></tr>' + Object.keys(by).sort((a,b)=>a-b).map(n => { const h = by[n], vs = h.map(x=>x[1]), ps = h.map(x=>at(x[0])).filter(x=>x!==null);
+  return `<tr><td>${n}</td><td>${h.length}</td><td>${Math.min(...vs)}–${Math.max(...vs)}</td><td>${ps.length ? Math.min(...ps)+'–'+Math.max(...ps) : '–'}</td></tr>`; }).join('')
+  + Object.entries(D.others).map(([k,n]) => `<tr><td colspan="3">also received: ${k}</td><td>${n} times</td></tr>`).join('');
+</script>
