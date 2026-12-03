@@ -742,7 +742,10 @@ void ChannelControls::refresh()
         midiChoices.add (m->midiInput);   // the one chosen, though it is not connected now
 
     midiMenu.addItem (noMidiDevice, "No MIDI device");
-    midiMenu.addItem (everyMidiDevice, "All MIDI devices");
+
+    // (every device at once is only a choice worth offering with two or more connected; it stays listed where it is what was chosen)
+    if (engine.midiInputNames().size() >= 2 || m->midiInput == Member::everyMidiDevice)
+        midiMenu.addItem (everyMidiDevice, "All MIDI devices");
 
     if (! midiChoices.isEmpty())
         midiMenu.addSeparator();
