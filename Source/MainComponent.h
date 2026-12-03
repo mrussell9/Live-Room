@@ -176,7 +176,8 @@ private:
     Label instrumentName;              // what the player calls this instrument; type in it to rename
     ComboBox ampBox;
     TextButton addButton { "Add..." }, saveButton { "Save" }, removeButton { "Remove" };
-    TextButton midiButton { "MIDI tools" };   // in place of the input menu, for an instrument played over MIDI
+    TextButton midiButton { "MIDI tools" };   // after the input menu, for an instrument played over MIDI
+    bool ampColumn = true, midiColumn = false;   // which columns this member's rows have (the same in each, so they line up)
     void showMidiMenu();
     ChannelControls channel { *this, engine, [this] { return member(); } };
     Array<std::pair<String, Rectangle<int>>> captions;

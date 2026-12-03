@@ -950,7 +950,25 @@ void RigRow::refresh()
     ampBox.setEnabled (canHaveAmp);
     ampBox.setTextWhenNothingSelected (String::fromUTF8 ("\xe2\x80\x94"));
     ampBox.setTooltip (canHaveAmp ? String() : "Amps appear for Archetype Nolly and Tone King");
-    ampBox.setVisible (! isMic || isMain);
+    // The columns are the member's, not the row's, so their rows line up: an Amp column only if something they
+    // carry is plugged in rather than played over MIDI (a kit or a keyboard has no amp), and a MIDI tools column
+    // only if something is played over MIDI.
+    auto anyPlugged = false, anyMidi = false;
+
+    for (auto* other : engine.members)
+        if (other->id == o->id || other->ownerId == o->id)
+        {
+            anyMidi = anyMidi || other->isInstrumentPlugin();
+            anyPlugged = anyPlugged || (other->type != InstrumentType::vocals && ! other->isInstrumentPlugin());
+        }
+
+    if (std::exchange (ampColumn, anyPlugged) != anyPlugged || std::exchange (midiColumn, anyMidi) != anyMidi)
+    {
+        resized();
+        repaint();
+    }
+
+    ampBox.setVisible (ampColumn && (! isMic || isMain));
 
     if (canHaveAmp)
     {
@@ -962,10 +980,8 @@ void RigRow::refresh()
 
     channel.refresh();
 
-    // Played over MIDI there is no input to choose: the same place holds the MIDI tools instead.
-    const auto overMidi = m->isInstrumentPlugin();
-    channel.inputBox.setVisible (! overMidi);
-    midiButton.setVisible (overMidi);
+    // Played over MIDI: the tools for seeing what arrives, after the input.
+    midiButton.setVisible (m->isInstrumentPlugin());
     midiButton.setTooltip (m->type == InstrumentType::drums ? "This is played over MIDI, from every connected device. See what arrives, or what the hi-hat pedal sends."
                                                             : "This is played over MIDI, from every connected device. See what arrives.");
 }
@@ -1010,11 +1026,17 @@ void RigRow::resized()
     place (activeButton,        {},           fromLeft (46, 10));
     place (name,                "Member",     fromLeft (112, 10));
     place (instrumentName,      "Instrument", fromLeft (124));
-    place (ampBox,              "Amp",        fromLeft (100, 14));
+
+    if (ampColumn)
+        place (ampBox,          "Amp",        fromLeft (100, 14));
+
     place (channel.pluginBox,   "Plugin",     fromLeft (180, 6));
     place (channel.openButton,  {},           fromLeft (86, 14));
-    place (channel.inputBox,    "Input",      fromLeft (118, 14));
-    midiButton.setBounds (channel.inputBox.getBounds());
+    place (channel.inputBox,    "Input",      fromLeft (ampColumn ? 118 : 140, midiColumn ? 6 : 14));
+
+    if (midiColumn)
+        place (midiButton,      {},           fromLeft (92, 14));
+
     place (channel.volume,      "Volume",     area);
 }
 
