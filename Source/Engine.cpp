@@ -2202,6 +2202,22 @@ void Engine::watchDevice()
     const auto now = deviceManager.getAudioDeviceSetup();
     const auto running = deviceRunning();
 
+    // A device that says it is running and has made no sound for three checks in a row is stuck: it is closed,
+    // and opened again like one that was unplugged.
+    const auto blocks = timeline.blocksMade.load();
+    const auto exporting = studioPtr != nullptr && studioPtr->isExporting();   // (an export takes the device's work away while it runs)
+    stalledChecks = running && ! choosingDevice && ! exporting && blocks == std::exchange (blocksAtLastWatch, blocks) ? stalledChecks + 1 : 0;
+
+    if (stalledChecks >= 3 && wantedDevice != nullptr)
+    {
+        stalledChecks = 0;
+        deviceListedFor = 0;
+        deviceManager.closeAudioDevice();
+        lookingForDevice = true;
+        sendChangeMessage();
+        return;
+    }
+
     if (choosingDevice || ! lookingForDevice)
     {
         if (running)
@@ -2227,6 +2243,7 @@ void Engine::watchDevice()
     if (running && now.outputDeviceName == wantedOut && now.inputDeviceName == wantedIn)
     {
         lookingForDevice = false;
+        deviceListedFor = 0;
         return;
     }
 
@@ -2237,9 +2254,17 @@ void Engine::watchDevice()
     {
         type->scanForDevices();
 
-        if ((wantedOut.isEmpty() || type->getDeviceNames (false).contains (wantedOut))
-             && (wantedIn.isEmpty() || type->getDeviceNames (true).contains (wantedIn)))
+        const auto listed = (wantedOut.isEmpty() || type->getDeviceNames (false).contains (wantedOut))
+                         && (wantedIn.isEmpty() || type->getDeviceNames (true).contains (wantedIn));
+
+        // An interface that has only just been plugged in is left alone until it has been listed for three
+        // checks in a row (about six seconds). Opened within a second of appearing, a UMC1820 that came up at
+        // 44.1 kHz sent the device layer round and round re-configuring it, and the app stood still for a minute.
+        deviceListedFor = listed ? deviceListedFor + 1 : 0;
+
+        if (listed && deviceListedFor >= 3)
         {
+            deviceListedFor = 0;
             deviceManager.closeAudioDevice();
             deviceManager.initialise (256, 256, wantedDevice.get(), standInAllowed);
             refuseStandIn();

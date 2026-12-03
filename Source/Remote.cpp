@@ -1934,6 +1934,11 @@ void Remote::apply (Engine& engine, const var& command)
         // developer aid, only in a test copy: the member listens to this one MIDI device ({device}; empty: none; "*": every device)
         engine.setMidiInput (*thing, command["device"].toString());
     }
+    else if (action == "deviceLost" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: the audio device stops as if unplugged, to be found and opened again
+        engine.testLoseDevice();
+    }
     else if (action == "midiFrom" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {
         // developer aid, only in a test copy: a note as if it had arrived from the MIDI device called {device}

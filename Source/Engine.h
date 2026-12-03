@@ -484,6 +484,7 @@ public:
     void setMidiInput (Member&, const String& device);   // empty: none; Member::everyMidiDevice: all of them
     void updateMidiRoutes();
     StringArray midiInputNames() const;  // the connected MIDI devices
+    void testLoseDevice()   { deviceManager.closeAudioDevice(); lookingForDevice = true; }   // (a test copy only)
     bool midiInputAway (const Member&) const;   // what was chosen is not connected now (so nothing plays it until it is back)
     String interfaceName() const;        // the audio interface in use; the one waited for while it is away; or empty
     void testMidiFrom (const String& device, int note, int velocity);   // test aid: a note as if from that device
@@ -725,6 +726,9 @@ private:
     // keeps looking for it and opens it again the moment it is back.
     std::unique_ptr<XmlElement> wantedDevice;   // the chosen device's settings, as the device manager saves them
     bool lookingForDevice = false;
+    int deviceListedFor = 0;             // checks in a row that the band's device has been listed while it is looked for
+    int64 blocksAtLastWatch = -1;        // (to notice a device that is open and makes no sound)
+    int stalledChecks = 0;
     struct DeviceWatch;
     std::unique_ptr<DeviceWatch> deviceWatch;
     void watchDevice();
