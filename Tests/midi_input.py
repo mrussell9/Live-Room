@@ -1,5 +1,5 @@
 # An instrument played over MIDI can be given one MIDI device to listen to (the bottom bar's Input menu, under
-# MIDI), instead of every device. Measured: a kick from a made-up device is heard, or is not, in the main mix.
+# MIDI), or every device, or none (as it comes). Measured: a kick from a made-up device is heard, or is not, in the main mix.
 # The devices here are names only (a test command sends "a note from the device called X"); no real device is used.
 # Run: python3 Tests/midi_input.py
 import lr, sys, time, math
@@ -23,8 +23,13 @@ def chosen(): return [r['midiInput'] for m in get('/state')['members'] for r in 
 fresh_band()
 try:
     start()
-    print('as it comes: every device plays the drums')
+    print('as it comes: no device plays the drums')
     check('nothing chosen', chosen() == '', chosen())
+    a, b = heard('Kit A'), heard('Keys B')
+    check('a kick from a device is not heard', not loud(a), a); check('nor from another', not loud(b), b)
+
+    print('every device')
+    cmd(a='midiInput', id=lr.DRUMS, device='*', wait=0.3)
     a, b = heard('Kit A'), heard('Keys B')
     check('a kick from one device is heard', loud(a), a); check('and from another', loud(b), b)
 
@@ -44,10 +49,20 @@ try:
     a, b = heard('Kit A'), heard('Keys B')
     check('Kit A plays them', loud(a), a); check('Keys B does not', not loud(b), b)
 
-    print('back to every device')
-    cmd(a='midiInput', id=lr.DRUMS, device='', wait=0.3)
+    print('back to every device, which is kept too')
+    cmd(a='midiInput', id=lr.DRUMS, device='*', wait=0.3)
     a, b = heard('Kit A'), heard('Keys B')
     check('both play them again', loud(a) and loud(b), (a, b))
+    stop(); time.sleep(0.5)
+    check('it is in the saved band', 'midiInput="*"' in session_text())
+    start()
+    a = heard('Keys B')
+    check('and still so after starting again', chosen() == '*' and loud(a), (chosen(), a))
+
+    print('back to none')
+    cmd(a='midiInput', id=lr.DRUMS, device='', wait=0.3)
+    a = heard('Kit A')
+    check('no device plays them', not loud(a), a)
     stop(); time.sleep(0.5)
     check('and nothing is kept in the saved band', 'midiInput=' not in session_text())
 finally:

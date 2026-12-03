@@ -385,7 +385,8 @@ struct Member
     float mixMeter = 0.0f;
 
     AudioProcessorGraph::Node::Ptr pluginNode, gainNode;
-    String midiInput;                    // for an instrument played over MIDI: the one device it listens to, or empty for every device
+    String midiInput;                    // for an instrument played over MIDI: the one device it listens to; empty for none (as it comes); everyMidiDevice for all of them
+    static constexpr const char* everyMidiDevice = "*";
     std::shared_ptr<studio::MidiRoute> midiRoute;
     AudioProcessorGraph::Node::Ptr feedNode;   // stands between the input and the plugin: the Studio's way in (Studio/Timeline.h)
     std::unique_ptr<DocumentWindow> window;
@@ -480,7 +481,7 @@ public:
     AudioDeviceManager deviceManager;
     MidiLog midiLog;
     MidiRouter midiRouter;               // each chosen MIDI device to the members who chose it
-    void setMidiInput (Member&, const String& device);   // empty: every device
+    void setMidiInput (Member&, const String& device);   // empty: none; Member::everyMidiDevice: all of them
     void updateMidiRoutes();
     StringArray midiInputNames() const;  // the connected MIDI devices
     String interfaceName() const;        // the audio interface in use; the one waited for while it is away; or empty

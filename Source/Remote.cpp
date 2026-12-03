@@ -1930,7 +1930,7 @@ void Remote::apply (Engine& engine, const var& command)
     }
     else if (action == "midiInput" && thing != nullptr && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {
-        // developer aid, only in a test copy: the member listens to this one MIDI device ({device}; empty: every device)
+        // developer aid, only in a test copy: the member listens to this one MIDI device ({device}; empty: none; "*": every device)
         engine.setMidiInput (*thing, command["device"].toString());
     }
     else if (action == "midiFrom" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())

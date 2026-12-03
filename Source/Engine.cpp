@@ -896,7 +896,8 @@ void Engine::updateMidiRoutes()
     for (auto* m : members)
         if (m->midiRoute != nullptr)
         {
-            const auto own = m->midiInput.isNotEmpty() && m->isInstrumentPlugin();
+            // (with no device chosen the route is still theirs, and nothing arrives on it: they hear no device)
+            const auto own = m->midiInput != Member::everyMidiDevice && m->isInstrumentPlugin();
             m->midiRoute->active = own;
 
             if (own)

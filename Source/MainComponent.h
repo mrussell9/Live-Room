@@ -145,7 +145,7 @@ private:
     std::function<Member*()> target;
     Array<PluginDescription> choices;
     StringArray midiChoices;           // the MIDI devices in the input menu, in its order
-    static constexpr int noInput = 1, firstInput = 2, everyMidiDevice = 1000, firstMidiDevice = 1001;   // the input menu's item numbers
+    static constexpr int noInput = 1, firstInput = 2, noMidiDevice = 1000, everyMidiDevice = 1001, firstMidiDevice = 1002;   // the input menu's item numbers
 };
 
 //==============================================================================

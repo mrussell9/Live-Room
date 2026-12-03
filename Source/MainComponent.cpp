@@ -647,7 +647,7 @@ ChannelControls::ChannelControls (Component& parent, Engine& e, std::function<Me
         {
             const auto id = inputBox.getSelectedId();
 
-            if (id >= everyMidiDevice)   engine.setMidiInput (*m, id == everyMidiDevice ? String() : midiChoices[id - firstMidiDevice]);
+            if (id >= noMidiDevice)      engine.setMidiInput (*m, id == noMidiDevice ? String() : id == everyMidiDevice ? String (Member::everyMidiDevice) : midiChoices[id - firstMidiDevice]);
             else if (id >= noInput)      engine.setInput (*m, id - firstInput);
         }
     };
@@ -736,9 +736,12 @@ void ChannelControls::refresh()
 
     midiChoices = engine.midiInputNames();
 
-    if (m->midiInput.isNotEmpty() && ! midiChoices.contains (m->midiInput))
+    const auto oneDevice = m->midiInput.isNotEmpty() && m->midiInput != Member::everyMidiDevice;
+
+    if (oneDevice && ! midiChoices.contains (m->midiInput))
         midiChoices.add (m->midiInput);   // the one chosen, though it is not connected now
 
+    midiMenu.addItem (noMidiDevice, "No MIDI device");
     midiMenu.addItem (everyMidiDevice, "All MIDI devices");
 
     if (! midiChoices.isEmpty())
@@ -752,9 +755,10 @@ void ChannelControls::refresh()
 
     if (overMidi)
     {
-        inputBox.setSelectedId (m->midiInput.isEmpty() ? (int) everyMidiDevice : firstMidiDevice + midiChoices.indexOf (m->midiInput), dontSendNotification);
-        inputBox.setTooltip (m->midiInput.isEmpty() ? "Played by every connected MIDI device. Pick one under MIDI to listen to it alone."
-                                                    : "Played by " + m->midiInput + " alone");
+        inputBox.setSelectedId (oneDevice ? firstMidiDevice + midiChoices.indexOf (m->midiInput) : m->midiInput.isEmpty() ? (int) noMidiDevice : (int) everyMidiDevice, dontSendNotification);
+        inputBox.setTooltip (oneDevice ? "Played by " + m->midiInput + " alone"
+                             : m->midiInput.isEmpty() ? "No MIDI device plays this yet. Pick one under MIDI."
+                                                      : "Played by every connected MIDI device");
     }
     else
     {
