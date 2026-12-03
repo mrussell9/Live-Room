@@ -644,6 +644,8 @@ private:
     std::unique_ptr<DeviceWatch> deviceWatch;
     void watchDevice();
     bool deviceRunning() const;
+    bool standInAllowed = false;         // a test copy may play through whatever device is there
+    void refuseStandIn();
     bool dirty = false;
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (Engine)

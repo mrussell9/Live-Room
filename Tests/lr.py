@@ -35,7 +35,7 @@ def start(wait_for_kit=True):
     global BASE, DRUMS
     DRUMS = None   # (a copy started before may have found one: this one's has to load)
     assert os.path.exists(APP), 'build it first: cmake --build build-drums'
-    env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_DATA_DIR=DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
+    env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_DATA_DIR=DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
     for attempt in range(5):
         log = open(WORK + '/app.log', 'w')
         p = subprocess.Popen([APP], env=env, stdout=log, stderr=log)

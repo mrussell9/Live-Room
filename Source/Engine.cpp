@@ -668,8 +668,13 @@ Engine::Engine()
         graph.addConnection ({ { studioMix->nodeID, ch }, { master->nodeID, MasterProcessor::firstSendChannel + studioSlot * 2 + ch } });
     }
 
+    // (a test copy may ask to play through whatever is there when the band's interface is not)
+    standInAllowed = overrideDir.isNotEmpty() && SystemStats::getEnvironmentVariable ("LIVEROOM_TEST_STAND_IN", {}).isNotEmpty();
+
+    // The band's own interface or nothing: with it away, the computer's microphone and speakers would be opened
+    // in its place, and a live microphone beside its own speakers howls.
     auto savedDevice = parseXML (dataDir.getChildFile ("audio.xml"));
-    deviceManager.initialise (256, 256, savedDevice.get(), true);
+    deviceManager.initialise (256, 256, savedDevice.get(), savedDevice == nullptr || standInAllowed);
 
     if (savedDevice == nullptr)
     {
@@ -683,6 +688,7 @@ Engine::Engine()
     {
         // (if the chosen interface isn't there yet, something else or nothing was opened: keep looking for it)
         wantedDevice = std::make_unique<XmlElement> (*savedDevice);
+        refuseStandIn();
         const auto now = deviceManager.getAudioDeviceSetup();
         lookingForDevice = ! deviceRunning() || now.outputDeviceName != savedDevice->getStringAttribute ("audioOutputDeviceName")
                                              || now.inputDeviceName != savedDevice->getStringAttribute ("audioInputDeviceName");
@@ -1947,6 +1953,8 @@ void Engine::rewireAll()
 
 void Engine::changeListenerCallback (ChangeBroadcaster*)
 {
+    refuseStandIn();   // (when its device goes, the device manager opens the computer's own in its place)
+
     // The device manager says something changed. It also says so when nothing of ours did (a device plugged in
     // or unplugged somewhere else, the list of devices re-read): only a different device, sample rate, buffer
     // size or set of channels is a change of device.
@@ -1986,12 +1994,36 @@ bool Engine::deviceRunning() const
     return device != nullptr && device->isOpen() && device->isPlaying();
 }
 
+/*  Closes a device that was opened in place of the band's own: the device manager falls back to the computer's
+    microphone and speakers when the interface is unplugged, which feeds back. Silence until the interface is
+    back, or until another is picked in Audio Settings.
+*/
+void Engine::refuseStandIn()
+{
+    if (standInAllowed || choosingDevice || wantedDevice == nullptr || deviceManager.getCurrentAudioDevice() == nullptr)
+        return;
+
+    const auto now = deviceManager.getAudioDeviceSetup();
+
+    if (now.outputDeviceName == wantedDevice->getStringAttribute ("audioOutputDeviceName")
+         && now.inputDeviceName == wantedDevice->getStringAttribute ("audioInputDeviceName"))
+        return;
+
+    deviceManager.closeAudioDevice();
+    lookingForDevice = true;
+
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+        std::cerr << "TEST stand-in device " << now.outputDeviceName << " closed" << std::endl;
+}
+
 /*  Every two seconds: is the band's audio interface running? If it has gone (a USB interface unplugged or
     re-connected stops for good as far as the device manager is concerned), wait for it to be listed again and
     open it with the settings it had. A device the user picks by hand meanwhile becomes the chosen one.
 */
 void Engine::watchDevice()
 {
+    refuseStandIn();
+
     const auto now = deviceManager.getAudioDeviceSetup();
     const auto running = deviceRunning();
 
@@ -2034,7 +2066,8 @@ void Engine::watchDevice()
              && (wantedIn.isEmpty() || type->getDeviceNames (true).contains (wantedIn)))
         {
             deviceManager.closeAudioDevice();
-            deviceManager.initialise (256, 256, wantedDevice.get(), true);
+            deviceManager.initialise (256, 256, wantedDevice.get(), standInAllowed);
+            refuseStandIn();
             lookingForDevice = ! deviceRunning();
 
             if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
@@ -2071,6 +2104,15 @@ String Engine::deviceSummary() const
 
         return device->getName() + "  |  " + String (sr / 1000.0, 1) + " kHz  |  "
              + String (device->getCurrentBufferSizeSamples()) + " samples  |  ~" + String (latencyMs, 1) + " ms";
+    }
+
+    if (lookingForDevice && wantedDevice != nullptr)
+    {
+        const auto out = wantedDevice->getStringAttribute ("audioOutputDeviceName");
+        const auto name = out.isNotEmpty() ? out : wantedDevice->getStringAttribute ("audioInputDeviceName");
+
+        if (name.isNotEmpty())
+            return name + " is not connected - no sound until it is back (or pick another in Audio Settings)";
     }
 
     return "No audio device - open Audio Settings";
