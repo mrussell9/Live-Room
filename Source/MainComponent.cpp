@@ -937,6 +937,7 @@ void RigRow::showAddMenu()
     PopupMenu menu;
     menu.addSectionHeader ("Add to " + m->name);
     menu.addItem (100, "Microphone", m->type != InstrumentType::vocals && engine.micOf (memberId) == nullptr);
+    menu.addItem (101, "Audio source (tablet, phone, player)");
     menu.addSeparator();
 
     for (auto type : allInstrumentTypes())
@@ -955,6 +956,7 @@ void RigRow::showAddMenu()
         if (auto* target = member(); target != nullptr && result > 0)
         {
             if (result == acousticChoice)   engine.attach (*target, InstrumentType::guitar, true);
+            else if (result == 101)         engine.attach (*target, InstrumentType::vocals, false, true);
             else                            engine.attach (*target, result == 100 ? InstrumentType::vocals : (InstrumentType) (result - 1));
         }
     });
@@ -977,7 +979,7 @@ void RigRow::refresh()
     }
     else
     {
-        name.setText (isMic ? "Microphone" : instrumentLabel (m->type), dontSendNotification);
+        name.setText (m->source ? "Audio source" : isMic ? "Microphone" : instrumentLabel (m->type), dontSendNotification);
     }
 
     // The switch only matters when there is more than one instrument to choose between.

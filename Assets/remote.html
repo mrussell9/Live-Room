@@ -1284,6 +1284,7 @@ function chooseForMember(id) {
 function chooseAddition(p) {
   const rows = [];
   if (p.canAddMic) rows.push({ name: 'Microphone', go: () => post({ a: 'attach', owner: p.id, type: 'vocals' }) });
+  rows.push({ name: 'Audio source (tablet, phone, player)', go: () => post({ a: 'attach', owner: p.id, type: 'source' }) });
   for (const [name, type, acoustic] of KINDS)
     if (type !== 'vocals') rows.push({ name, go: () => post({ a: 'attach', owner: p.id, type, acoustic }) });
   openChoices('Add to ' + p.name, [{ rows }]);

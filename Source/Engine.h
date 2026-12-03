@@ -354,6 +354,8 @@ struct Member
     String uid;                          // stays the same for as long as this member exists, in the room or saved away
     String label;                        // what its player calls this instrument ("Tele", "Drop D"); empty for the usual name
     int model = 0;                       // which picture stands for it in the room (index into art::models for the type): only a picture
+    bool source = false;                 // an audio source (a tablet, a phone, a player) on a line input: kept like a microphone (always on, beside its
+                                         // owner's instruments), and named and offered as what it is. Its type is vocals.
     int ownerId = 0;                     // set on a microphone or extra instrument that belongs to another member
     int activeId = 0;                    // on an owner: which of their instruments is the one being played (-1 = none: all switched off)
     bool standby = false;                // an instrument its owner has switched away from (kept loaded, but silent)
@@ -532,7 +534,7 @@ public:
 
     // A member can carry more than their main instrument: a microphone, and extra instruments to switch between.
     // Only one of a member's instruments sounds at a time; their microphone is always live.
-    Member& attach (Member& owner, InstrumentType, bool acoustic = false);
+    Member& attach (Member& owner, InstrumentType, bool acoustic = false, bool source = false);   // source: an audio source (type vocals)
 
     /*  What an instrument is called, for its player: the name they gave it, or else "Electric", "Acoustic",
         "Bass"... with a number from the second of a kind that one person has ("Electric 2").

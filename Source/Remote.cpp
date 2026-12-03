@@ -1434,6 +1434,7 @@ String Remote::describeBand() const
             set (row, "label", engine.instrumentName (*m));
             set (row, "type", instrumentLabel (m->type));
             set (row, "mic", m->type == InstrumentType::vocals);
+            set (row, "source", m->source);
             set (row, "live", m->type == InstrumentType::vocals || m == live);
             set (row, "db", m->gainDb);
             set (row, "muted", m->muted);
@@ -1764,7 +1765,9 @@ void Remote::apply (Engine& engine, const var& command)
                 known = true;
             }
 
-        if (known && action == "addMember")
+        if (kind == "source" && action == "attach" && owner != nullptr)
+            engine.attach (*owner, InstrumentType::vocals, false, true);   // an audio source: a tablet, a phone, a player
+        else if (known && action == "addMember")
             engine.addMember (type, acoustic);
         else if (known && owner != nullptr
                  && (type != InstrumentType::vocals || (owner->type != InstrumentType::vocals && engine.micOf (owner->id) == nullptr)))

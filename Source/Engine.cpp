@@ -976,7 +976,7 @@ static String usualName (const Member& m)
         case InstrumentType::bass:    return "Bass";
         case InstrumentType::drums:   return "Drums";
         case InstrumentType::keys:    return "Keys";
-        case InstrumentType::vocals:  return m.ownerId != 0 ? "Mic" : "Vocals";
+        case InstrumentType::vocals:  return m.source ? "Audio source" : m.ownerId != 0 ? "Mic" : "Vocals";
     }
 
     return {};
@@ -1052,7 +1052,7 @@ Array<Member*> Engine::attachmentsOf (int ownerId) const
 Member* Engine::micOf (int ownerId) const
 {
     for (auto* m : attachmentsOf (ownerId))
-        if (m->type == InstrumentType::vocals)
+        if (m->type == InstrumentType::vocals && ! m->source)   // (an audio source is not their microphone)
             return m;
 
     return nullptr;
@@ -1122,7 +1122,7 @@ void Engine::applyMute (Member& m)
     static_cast<GainProcessor*> (m.gainNode->getProcessor())->setMuted (m.muted || m.standby);
 }
 
-Member& Engine::attach (Member& owner, InstrumentType type, bool acoustic)
+Member& Engine::attach (Member& owner, InstrumentType type, bool acoustic, bool source)
 {
     const auto ownerId = owner.id;
     const auto ownerName = owner.name;
@@ -1131,7 +1131,8 @@ Member& Engine::attach (Member& owner, InstrumentType type, bool acoustic)
 
     auto& extra = addMember (type, acoustic);
     extra.ownerId = ownerId;
-    extra.name = ownerName + (type == InstrumentType::vocals ? " mic" : " " + instrumentLabel (type).toLowerCase());
+    extra.source = source && type == InstrumentType::vocals;
+    extra.name = ownerName + (extra.source ? " audio" : type == InstrumentType::vocals ? " mic" : " " + instrumentLabel (type).toLowerCase());
     extra.amp = 0;                                  // every guitar and bass brings its own amp
 
     // Stand it beside them, on the side nearer the middle of the stage.
@@ -2501,6 +2502,9 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
     if (m.midiInput.isNotEmpty())
         e->setAttribute ("midiInput", m.midiInput);
 
+    if (m.source)
+        e->setAttribute ("source", true);
+
     e->setAttribute ("gainDb", m.gainDb);
     e->setAttribute ("muted", m.muted);
 
@@ -2632,6 +2636,7 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
     m.activeId = e.getIntAttribute ("active", 0);
     m.inputChannel = e.getIntAttribute ("input", 0);
     m.midiInput = e.getStringAttribute ("midiInput");
+    m.source = e.getBoolAttribute ("source") && m.type == InstrumentType::vocals;
 
     // Bands saved before direct inputs existed had silent, plugin-less members with an input selected.
     // Those must not suddenly go live (a microphone into speakers would howl), so they start with no input.
