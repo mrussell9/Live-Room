@@ -165,7 +165,7 @@ void replyText (StreamingSocket& socket, const char* status, const char* type, c
 // ---- the drum screen's notes and velocity curve (Superior Drummer) ----
 
 /*  The hits and chokes that came after number `after`, for the phone: {"seq": how many there have ever been,
-    "hits": [[number, note, velocity, 1 for a choke]...]}. See DrumHits (Engine.h).
+    "hits": [[number, note, velocity, 1 for a choke, where the hi-hat pedal was (-1: not known)]...]}. See DrumHits (Engine.h).
 */
 var describeHits (const DrumHits& drumHits, int after)
 {
@@ -173,7 +173,7 @@ var describeHits (const DrumHits& drumHits, int after)
     Array<var> hits;
 
     for (const auto& hit : drumHits.since (after))
-        hits.add (Array<var> { hit.number, hit.note, hit.velocity, hit.choke ? 1 : 0 });
+        hits.add (Array<var> { hit.number, hit.note, hit.velocity, hit.choke ? 1 : 0, hit.pedal });
 
     auto o = object();
     set (o, "seq", total);
@@ -320,9 +320,18 @@ String describeDrumMap (Engine& engine, Member& m)
     for (const auto note : m.hatNotes.tip)    tipNotes.add (note);
     for (const auto note : m.hatNotes.edge)   edgeNotes.add (note);
 
+    // sounds: what the pedal goes through, open to closed; own: the pedal number where Superior Drummer itself begins each
+    // after the first; at: where the player has them begin (the same if never set). All empty if the kit doesn't say.
+    Array<var> sounds, own, at;
+
+    for (const auto& name : m.hatNotes.sounds)             sounds.add (name);
+    for (const auto start : m.hatNotes.starts)             own.add (start);
+    for (const auto position : engine.hatPositions (m))    at.add (position);
+
     set (pedal, "follow", m.hatPedal.follow);
-    set (pedal, "openAt", m.hatPedal.openAt);
-    set (pedal, "closedAt", m.hatPedal.closedAt);
+    set (pedal, "sounds", sounds);
+    set (pedal, "own", own);
+    set (pedal, "at", at);
     set (pedal, "cc", m.hatNotes.controller);
     set (pedal, "tipTrigger", m.hatNotes.tipTrigger);
     set (pedal, "edgeTrigger", m.hatNotes.edgeTrigger);
@@ -408,24 +417,32 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
 
     if (action == "padHat")
     {
-        // The hi-hat pedal: {"follow": true} and/or {"openAt": 0, "closedAt": 105}. Kept by Live Room and applied
-        // before the plugin, like the curves: nothing is written to Superior Drummer.
+        // The hi-hat pedal: {"follow": true}, {"at": [8, 30, 60, 90, 117, 126]} (where each sound after the first begins)
+        // or {"reset": true} (Superior Drummer's own). Kept by Live Room and applied before the plugin, like the curves:
+        // nothing is written to Superior Drummer.
         const auto started = Time::getMillisecondCounterHiRes();
-        const auto follow = command["follow"], openAt = command["openAt"], closedAt = command["closedAt"];
+        const auto follow = command["follow"];
         const auto has = [&command] (const char* name) { return command.hasProperty (name); };
+        const auto* list = command["at"].getArray();
+        Array<int> at;
         String problem;
 
-        if (! has ("follow") && ! has ("openAt") && ! has ("closedAt"))                          problem = "Nothing was changed.";
-        else if (has ("follow") && ! follow.isBool())                                            problem = "Follow the pedal is on or off.";
-        else if ((has ("openAt") && ! isWhole (openAt)) || (has ("closedAt") && ! isWhole (closedAt)))   problem = "A pedal position is a whole number from 0 to 127.";
+        for (int i = 0; list != nullptr && i < list->size(); ++i)
+            at.add (isWhole ((*list)[i]) ? (int) (*list)[i] : -1);
+
+        if (! has ("follow") && ! has ("at") && ! has ("reset"))                problem = "Nothing was changed.";
+        else if (has ("follow") && ! follow.isBool())                           problem = "Follow the pedal is on or off.";
+        else if (has ("at") && (list == nullptr || at.isEmpty()))               problem = "The positions are a list of pedal numbers.";
+        else if ((has ("at") || has ("reset")) && m.hatNotes.starts.isEmpty())  problem = "This kit doesn't say where its hi-hat sounds begin, so they can't be set here.";
         else
         {
             const auto wantFollow = has ("follow") ? (bool) follow : m.hatPedal.follow;
+            const Array<int> none;
 
             if (wantFollow && m.hatNotes.tipTrigger < 0 && m.hatNotes.edgeTrigger < 0)   // (the page that asks has just read the kit)
                 problem = "This kit's hi-hat has no trigger sound with a note, so its hits can't follow the pedal.";
-            else if (! engine.setHatPedal (m, wantFollow, has ("openAt") ? (int) openAt : m.hatPedal.openAt, has ("closedAt") ? (int) closedAt : m.hatPedal.closedAt))
-                problem = "Fully closed has to be further down than fully open, both from 0 to 127.";
+            else if (! engine.setHatPedal (m, wantFollow, has ("at") ? &at : has ("reset") ? &none : nullptr))
+                problem = "There is one pedal number for each sound after the first, from 0 to 128, and none lower than the one before.";
         }
 
         lastDrumChange = { (int) command["tag"], problem.isEmpty(), problem, roundToInt (Time::getMillisecondCounterHiRes() - started) };

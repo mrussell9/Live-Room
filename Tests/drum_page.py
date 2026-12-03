@@ -44,7 +44,7 @@ for label in kinds:
         + say('added', "window.__added + ' | sheet open ' + !!sheet"))
     f = facts(lines, 'facts'); c1, l1, n1 = curves(), levels(), padnotes(); added = int(next(l for l in lines if l.strip().startswith('added: ')).split(': ')[1].split(' ')[0])
     check('%s: chosen on the picture, named, with its drum choice, level, curve, notes and reset; no tabs, no second chooser' % label,
-          f['title'] == label and f['ring'] == 1 and f['change'].startswith('Change') and f['parts'] == ['Level', 'Velocity curve', 'Notes'] and f['fader'] == 1 and f['handles'] >= 2 and f['tiles'] == 4
+          f['title'] == label and f['ring'] == 1 and f['change'].startswith('Change') and f['parts'][:1] == ['Level'] and f['parts'][-2:] == ['Velocity curve', 'Notes'] and set(f['parts'][1:-2]) <= {'Level of each hit', 'Hi-hat levels', 'Pedal'} and f['fader'] >= 1 and f['handles'] >= 2 and f['tiles'] == 4
           and f['arts'] > 0 and 'Reset this drum to a straight line' in f['reset'] and f['tabs'] == 0 and f['pickers'] == 0 and f['over'] == 0, f)
     mine = set(notes_of(label))
     changed = [k for k in c1 if c1[k] != c0.get(k)]; shared = [k for k in changed if k != label and mine & set(notes_of(k))]
@@ -118,7 +118,7 @@ lines = run(open_drums() + wait(1.5) + pick('Snare') + shot('drum_selected_top_3
     + js("[...document.querySelectorAll('.sec.fold')].find(h => h.textContent.startsWith('Level')).click();") + wait(0.8))
 has(lines, 'not pinned while the picture is in view', 'pinned at the top: false'); has(lines, 'pinned once it has scrolled away, showing the piece chosen', 'pinned when scrolled: true Snare ring %d' % sb)
 has(lines, 'another piece can be chosen from it without scrolling back', 'chosen from the pinned picture: Kick | Kick | still scrolled true')
-has(lines, 'a folded section stays folded on the next piece', 'folded: Level | level control showing false'); has(lines, 'the piece and what is folded are remembered for the member', 'after leaving and coming back: Ride | folded Level')
+check('a folded section stays folded on the next piece', any(l.strip().startswith('folded: Level') and l.strip().endswith('| level control showing false') for l in lines)); has(lines, 'the piece and what is folded are remembered for the member', 'after leaving and coming back: Ride | folded Level')
 has(lines, 'no page errors', 'page errors: []')
 
 print('--- 320 wide')

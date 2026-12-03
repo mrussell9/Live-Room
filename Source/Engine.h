@@ -219,7 +219,7 @@ private:
 class DrumHits final : public MidiInputCallback
 {
 public:
-    struct Hit { int number = 0, note = 0, velocity = 0; bool choke = false; };
+    struct Hit { int number = 0, note = 0, velocity = 0; bool choke = false; int pedal = -1; };   // pedal: where the hi-hat pedal was then (-1: not known)
 
     void handleIncomingMidiMessage (MidiInput*, const MidiMessage& m) override
     {
@@ -237,12 +237,13 @@ public:
     std::atomic<int> pedalController { 4 };
 
     /*  Called on the MIDI thread, so it takes no lock and makes nothing: it claims the next number and
-        writes one fixed-size record (the hit's number, kind, note and velocity packed into one value).
+        writes one fixed-size record (the hit's number, the pedal's position, kind, note and velocity packed into one value).
     */
     void add (int note, int velocity, bool choke) noexcept
     {
         const auto number = (uint64) count.fetch_add (1) + 1;
-        recent[(size_t) ((number - 1) % recent.size())].store ((number << 16) | (choke ? 0x8000u : 0u) | ((uint64) (note & 0x7f) << 8) | (uint64) (velocity & 0x7f));
+        const auto foot = (uint64) (pedal.load (std::memory_order_relaxed) + 1) & 0xff;   // (0: not known)
+        recent[(size_t) ((number - 1) % recent.size())].store ((number << 24) | (foot << 16) | (choke ? 0x8000u : 0u) | ((uint64) (note & 0x7f) << 8) | (uint64) (velocity & 0x7f));
     }
 
     /*  Those that came after number `after`, oldest first. Any thread. */
@@ -255,8 +256,8 @@ public:
         {
             const auto packed = recent[(size_t) n % recent.size()].load();
 
-            if ((int) (packed >> 16) == n + 1)   // not one a newer hit has since been written over
-                hits.add ({ n + 1, (int) ((packed >> 8) & 0x7f), (int) (packed & 0x7f), (packed & 0x8000u) != 0 });
+            if ((int) (packed >> 24) == n + 1)   // not one a newer hit has since been written over
+                hits.add ({ n + 1, (int) ((packed >> 8) & 0x7f), (int) (packed & 0x7f), (packed & 0x8000u) != 0, (int) ((packed >> 16) & 0xff) - 1 });
         }
 
         return hits;
@@ -359,21 +360,34 @@ struct Member
     /** A drummer's hi-hat pedal (see Engine::setHatPedal). They belong to the member as the curves do.
         follow: a hit on the hi-hat is passed to Superior Drummer as its "trigger" note, so that the pedal's
         position chooses the sound (wide open .. closed .. tight) instead of the kit's own open-or-closed.
-        openAt, closedAt: the positions the pedal's controller sends (0..127) that count as fully open and fully
-        closed; what arrives is stretched so that these become 0 and 127. (0 and 127: as it comes.)
+        positions: for a kit whose hi-hat has that many sounds (the key), the pedal number, as the player's kit
+        sends it (0 open .. 127 closed), at which each sound after the first begins: one fewer than the sounds,
+        never going down; two alike leave out the sound between them, and 128 is "never". What arrives is passed
+        on as a position inside Superior Drummer's own stretch for that sound. No entry: Superior Drummer's own.
+        legacy: the "fully open at" and "fully closed at" an earlier version kept (-1: none), until the kit is
+        known and they can be turned into positions.
     */
-    struct HatPedal { bool follow = false; int openAt = 0, closedAt = 127; };
+    struct HatPedal
+    {
+        bool follow = false;
+        std::map<int, Array<int>> positions;
+        int legacyOpenAt = -1, legacyClosedAt = -1;
+    };
     HatPedal hatPedal;
 
     /** What the plugin's kit says about its hi-hat, as last read (see Engine::drumSettingsSeen): the notes that
         play its closed, open and tight sounds with the tip and with the edge, the notes of its two trigger
-        pads (-1: none), and the pedal's controller.
+        pads (-1: none), the pedal's controller, and the sounds the pedal goes through from open to closed with
+        the pedal number at which Superior Drummer itself begins each one after the first (both empty if the
+        kit doesn't say).
     */
     struct HatNotes
     {
         Array<int> tip, edge;
         int tipTrigger = -1, edgeTrigger = -1, controller = 4;
-        bool operator== (const HatNotes& o) const   { return tip == o.tip && edge == o.edge && tipTrigger == o.tipTrigger && edgeTrigger == o.edgeTrigger && controller == o.controller; }
+        StringArray sounds;
+        Array<int> starts;
+        bool operator== (const HatNotes& o) const   { return tip == o.tip && edge == o.edge && tipTrigger == o.tipTrigger && edgeTrigger == o.edgeTrigger && controller == o.controller && sounds == o.sounds && starts == o.starts; }
     };
     HatNotes hatNotes;
 };
@@ -447,10 +461,12 @@ public:
     */
     bool setVelocityCurve (Member&, const Array<int>& notes, const Array<Point<double>>& points);
 
-    /** The drummer's hi-hat pedal settings (see Member::hatPedal). False, changing nothing, unless both
-        positions are 0..127 with "closed" above "open".
+    /** The drummer's hi-hat pedal settings (see Member::hatPedal). positions: none leaves them as they are; an
+        empty list goes back to Superior Drummer's own; otherwise one for each sound of this kit's hi-hat after
+        the first, 0..128 and never going down. False, changing nothing, if they aren't that.
     */
-    bool setHatPedal (Member&, bool follow, int openAt, int closedAt);
+    bool setHatPedal (Member&, bool follow, const Array<int>* positions);
+    Array<int> hatPositions (const Member&) const;   // those in use with the kit as it is (Superior Drummer's own if none were set)
 
     /** Superior Drummer's settings text for this member, whenever anyone has it in hand (it is never read from
         the plugin for this): which notes its hi-hat has in the kit as it is now. Empty text is ignored.
@@ -591,6 +607,7 @@ private:
     File pictureFile (const Member&) const;
     void rebuildVelocityTable (Member&);
     void rebuildHatPedalTable (Member&);
+    void settleHatPedal (Member&);
     bool bringStoredVelocityUpToDate (XmlElement& sessionOrLibrary, const File& itsFile);
 
     File dataDir;

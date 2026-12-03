@@ -13,7 +13,7 @@ BASE = None
 DRUMS = None
 
 def fresh_band():
-    """a new data folder holding a copy of the real band (without the vocal plugin, click off, no scenes)"""
+    """a new data folder holding a copy of the real band (without the vocal plugin, click off, no scenes, the hi-hat pedal as it comes)"""
     shutil.rmtree(DATA, ignore_errors=True); os.makedirs(DATA)
     for name in ('plugins.xml', 'audio.xml', 'levels.xml'):
         if os.path.exists(REAL + '/' + name): shutil.copy(REAL + '/' + name, DATA + '/' + name)
@@ -24,6 +24,7 @@ def fresh_band():
         plugin = member.find('PLUGIN')
         if plugin is not None and 'Mantra' in plugin.get('name', ''):
             member.remove(plugin); member.attrib.pop('state', None)
+        for pedal in member.findall('HatPedal'): member.remove(pedal)   # (the drummer's hi-hat pedal settings: each check sets its own)
     tree.write(DATA + '/session.xml', encoding='UTF-8', xml_declaration=True)
 
 def session_text(): return open(DATA + '/session.xml', encoding='utf-8').read()
@@ -32,6 +33,7 @@ def write_session(text): open(DATA + '/session.xml', 'w', encoding='utf-8').writ
 def start(wait_for_kit=True):
     """starts the copy (again, if a plugin takes it down while loading) and finds its port and its drummer"""
     global BASE, DRUMS
+    DRUMS = None   # (a copy started before may have found one: this one's has to load)
     assert os.path.exists(APP), 'build it first: cmake --build build-drums'
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_DATA_DIR=DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
     for attempt in range(5):

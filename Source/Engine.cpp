@@ -55,6 +55,9 @@ static Member::HatNotes hatNotesIn (const String& text, const Member::HatNotes& 
         if (! isHat)
             continue;
 
+        Array<int> opens;   // the numbers of its "Open 3" pads
+        auto closed = false, tight = false;
+
         for (const auto& pad : map.pads)
         {
             const auto& name = pad.label;
@@ -62,10 +65,26 @@ static Member::HatNotes hatNotesIn (const String& text, const Member::HatNotes& 
             if (pad.isControl())
             {
                 if (name.containsIgnoreCase ("Pedal") && ! pad.controllers.isEmpty())
+                {
                     if (const auto number = pad.controllers[0].retainCharacters ("0123456789"); number.isNotEmpty() && number.getIntValue() < 120)
                         found.controller = number.getIntValue();
 
+                    // The pedal's own "curve" in the settings has a point where each sound begins (measured: with
+                    // points at 8, 30, 60, 90, 117 and 126 the trigger plays Open 5 up to 7, Open 4 from 8...).
+                    for (int i = 1; i < pad.curve.size() - 1; ++i)
+                        found.starts.add (jlimit (0, 128, (int) std::ceil (pad.curve[i].x * 127.0f - 0.01f)));
+                }
+
                 continue;
+            }
+
+            if (! name.containsIgnoreCase ("Pedal") && ! name.containsIgnoreCase ("Trigger"))
+            {
+                closed = closed || name.containsIgnoreCase ("Closed");
+                tight = tight || name.containsIgnoreCase ("Tight");
+
+                if (name.startsWithIgnoreCase ("Open ") && name.substring (5).containsOnly ("0123456789") && name.length() > 5)
+                    opens.addIfNotAlreadyThere (name.substring (5).getIntValue());
             }
 
             const auto edge = name.containsIgnoreCase ("Edge");
@@ -83,6 +102,29 @@ static Member::HatNotes hatNotesIn (const String& text, const Member::HatNotes& 
                 for (const auto note : pad.notes)
                     if (isPositiveAndBelow (note, 128))
                         ((says ? edge : note == 26) ? found.edge : found.tip).addIfNotAlreadyThere (note);
+            }
+        }
+
+        // What the sounds are called, from most open to tightest: the kit's own names if they come to as many
+        // as the pedal's curve has stretches (Open 5 .. Open 1, Closed, Tight), or else just numbered.
+        for (int i = 1; i < found.starts.size(); ++i)
+            if (found.starts[i] < found.starts[i - 1])
+                found.starts.clear();   // (not a curve this can read)
+
+        if (! found.starts.isEmpty())
+        {
+            opens.sort();
+
+            for (int i = opens.size(); --i >= 0;)   found.sounds.add ("Open " + String (opens[i]));
+            if (closed)                             found.sounds.add ("Closed");
+            if (tight)                              found.sounds.add ("Tight");
+
+            if (found.sounds.size() != found.starts.size() + 1)
+            {
+                found.sounds.clear();
+
+                for (int i = 0; i <= found.starts.size(); ++i)
+                    found.sounds.add ("Sound " + String (i + 1));
             }
         }
 
@@ -2251,13 +2293,30 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
         }
     }
 
-    // Their hi-hat pedal, if it isn't as it comes:   <HatPedal follow="1" openAt="0" closedAt="105"/>
-    if (withVelocityCurves && (m.hatPedal.follow || m.hatPedal.openAt != 0 || m.hatPedal.closedAt != 127))
+    // Their hi-hat pedal, if it isn't as it comes: whether hits follow it, and where each sound begins, for each
+    // number of sounds a kit's hi-hat has had.   <HatPedal follow="1"><Sounds count="7" at="45 60 79 99 117 123"/></HatPedal>
+    if (withVelocityCurves && (m.hatPedal.follow || ! m.hatPedal.positions.empty() || m.hatPedal.legacyOpenAt >= 0))
     {
         auto* pedal = e->createNewChildElement ("HatPedal");
         pedal->setAttribute ("follow", m.hatPedal.follow);
-        pedal->setAttribute ("openAt", m.hatPedal.openAt);
-        pedal->setAttribute ("closedAt", m.hatPedal.closedAt);
+
+        if (m.hatPedal.legacyOpenAt >= 0)   // (kept by an earlier version, and the kit hasn't been seen since)
+        {
+            pedal->setAttribute ("openAt", m.hatPedal.legacyOpenAt);
+            pedal->setAttribute ("closedAt", m.hatPedal.legacyClosedAt);
+        }
+
+        for (const auto& [count, at] : m.hatPedal.positions)
+        {
+            StringArray numbers;
+
+            for (const auto position : at)
+                numbers.add (String (position));
+
+            auto* sounds = pedal->createNewChildElement ("Sounds");
+            sounds->setAttribute ("count", count);
+            sounds->setAttribute ("at", numbers.joinIntoString (" "));
+        }
     }
 
     if (m.plugin)
@@ -2365,10 +2424,30 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
 
         if (auto* pedal = e.getChildByName ("HatPedal"))
         {
-            const auto openAt = pedal->getIntAttribute ("openAt", 0), closedAt = pedal->getIntAttribute ("closedAt", 127);
+            m.hatPedal.follow = pedal->getBoolAttribute ("follow");
 
-            if (openAt >= 0 && closedAt <= 127 && openAt < closedAt)
-                m.hatPedal = { pedal->getBoolAttribute ("follow"), openAt, closedAt };
+            for (auto* sounds : pedal->getChildWithTagNameIterator ("Sounds"))
+            {
+                Array<int> at;
+                auto sound = true;
+
+                for (const auto& number : StringArray::fromTokens (sounds->getStringAttribute ("at"), " ", ""))
+                {
+                    sound = sound && number.containsOnly ("0123456789") && number.getIntValue() <= 128 && (at.isEmpty() || number.getIntValue() >= at.getLast());
+                    at.add (number.getIntValue());
+                }
+
+                if (sound && ! at.isEmpty() && sounds->getIntAttribute ("count") == at.size() + 1)
+                    m.hatPedal.positions[at.size() + 1] = at;
+            }
+
+            // an earlier version's two limits: turned into positions as soon as the kit's sounds are known
+            if (const auto openAt = pedal->getIntAttribute ("openAt", -1), closedAt = pedal->getIntAttribute ("closedAt", -1);
+                openAt >= 0 && closedAt <= 127 && openAt < closedAt && (openAt != 0 || closedAt != 127))
+            {
+                m.hatPedal.legacyOpenAt = openAt;
+                m.hatPedal.legacyClosedAt = closedAt;
+            }
         }
     }
 
@@ -2382,11 +2461,11 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
     state.fromBase64Encoding (e.getStringAttribute ("state"));
 
     // The hi-hat's notes in the kit these settings hold (a scene can bring another kit), from the stored text:
-    // the plugin itself isn't asked. Only looked at for a drummer whose hits follow the pedal.
-    if (hasPlugin && m.hatPedal.follow && desc.name.containsIgnoreCase ("Superior Drummer"))
+    // the plugin itself isn't asked. Only looked at for a drummer with pedal settings of their own.
+    if (hasPlugin && (m.hatPedal.follow || ! m.hatPedal.positions.empty() || m.hatPedal.legacyOpenAt >= 0) && desc.name.containsIgnoreCase ("Superior Drummer"))
         m.hatNotes = hatNotesIn (superior::textIn (state), m.hatNotes);
 
-    const ScopeGuard hatPedalLast { [this, &m] { rebuildHatPedalTable (m); } };   // (once the plugin below is the member's)
+    const ScopeGuard hatPedalLast { [this, &m] { settleHatPedal (m); rebuildHatPedalTable (m); } };   // (once the plugin below is the member's)
 
     if (! hasPlugin)
     {
@@ -2733,15 +2812,67 @@ bool Engine::setVelocityCurve (Member& m, const Array<int>& notes, const Array<P
     return true;
 }
 
-bool Engine::setHatPedal (Member& m, bool follow, int openAt, int closedAt)
+bool Engine::setHatPedal (Member& m, bool follow, const Array<int>* positions)
 {
-    if (openAt < 0 || closedAt > 127 || openAt >= closedAt)
-        return false;
+    const auto& own = m.hatNotes.starts;
 
-    m.hatPedal = { follow, openAt, closedAt };
+    if (positions != nullptr && ! positions->isEmpty())
+    {
+        if (own.isEmpty() || positions->size() != own.size())
+            return false;
+
+        for (int i = 0; i < positions->size(); ++i)
+            if (! isPositiveAndNotGreaterThan ((*positions)[i], 128) || (i > 0 && (*positions)[i] < (*positions)[i - 1]))
+                return false;
+    }
+
+    m.hatPedal.follow = follow;
+
+    if (positions != nullptr)
+    {
+        m.hatPedal.legacyOpenAt = m.hatPedal.legacyClosedAt = -1;
+
+        if (positions->isEmpty() || *positions == own)   m.hatPedal.positions.erase (own.size() + 1);
+        else                                             m.hatPedal.positions[own.size() + 1] = *positions;
+    }
+
     rebuildHatPedalTable (m);
     dirty = true;   // saved with the band
     return true;
+}
+
+Array<int> Engine::hatPositions (const Member& m) const
+{
+    const auto kept = m.hatPedal.positions.find (m.hatNotes.starts.size() + 1);
+    return kept != m.hatPedal.positions.end() && ! m.hatNotes.starts.isEmpty() ? kept->second : m.hatNotes.starts;
+}
+
+/*  An earlier version kept two limits, "fully open at" and "fully closed at", and stretched the pedal between
+    them in a straight line. Once the kit's sounds are known that becomes a position for each sound, where that
+    line met Superior Drummer's own (so every pedal number plays the sound it did), unless this kit already has
+    positions of its own.
+*/
+void Engine::settleHatPedal (Member& m)
+{
+    auto& pedal = m.hatPedal;
+    const auto& own = m.hatNotes.starts;
+
+    if (pedal.legacyOpenAt < 0 || own.isEmpty())
+        return;
+
+    if (pedal.positions.find (own.size() + 1) == pedal.positions.end())
+    {
+        Array<int> at;
+
+        for (const auto start : own)   // (the line was rounded to the nearest number: it reached `start` half a step early)
+            at.add (jlimit (at.isEmpty() ? 0 : at.getLast(), 128, (int) std::ceil (pedal.legacyOpenAt + (start - 0.5) * (pedal.legacyClosedAt - pedal.legacyOpenAt) / 127.0)));
+
+        if (at != own)
+            pedal.positions[own.size() + 1] = at;
+    }
+
+    pedal.legacyOpenAt = pedal.legacyClosedAt = -1;
+    dirty = true;
 }
 
 void Engine::drumSettingsSeen (Member& m, const String& text)
@@ -2749,9 +2880,10 @@ void Engine::drumSettingsSeen (Member& m, const String& text)
     if (text.isEmpty())
         return;
 
-    if (const auto now = hatNotesIn (text, m.hatNotes); ! (now == m.hatNotes))
+    if (const auto now = hatNotesIn (text, m.hatNotes); ! (now == m.hatNotes) || m.hatPedal.legacyOpenAt >= 0)
     {
         m.hatNotes = now;
+        settleHatPedal (m);
         rebuildHatPedalTable (m);
     }
 }
@@ -2774,7 +2906,8 @@ void Engine::rebuildHatPedalTable (Member& m)
         drumHits.pedalController = notes.controller;   // (the phone shows where the foot is)
 
     const auto follows = drums && pedal.follow && (notes.tipTrigger >= 0 || notes.edgeTrigger >= 0);
-    const auto stretched = drums && (pedal.openAt != 0 || pedal.closedAt != 127);
+    const auto own = notes.starts, at = hatPositions (m);
+    const auto stretched = drums && ! own.isEmpty() && at != own;
 
     if (! follows && ! stretched)
     {
@@ -2788,8 +2921,24 @@ void Engine::rebuildHatPedalTable (Member& m)
     for (int i = 0; i < 128; ++i)
     {
         table->note[i] = (uint8) i;
-        table->position[i] = (uint8) jlimit (0, 127, roundToInt (127.0 * (i - pedal.openAt) / (double) (pedal.closedAt - pedal.openAt)));
+        table->position[i] = (uint8) i;
     }
+
+    // Each pedal number is in one of the player's stretches (the sound it should play), and is passed on as a
+    // number inside Superior Drummer's own stretch for that sound, as far along it.
+    if (stretched)
+        for (int i = 0; i < 128; ++i)
+        {
+            auto k = 0;
+
+            while (k < at.size() && at[k] <= i)
+                ++k;
+
+            const auto from = k > 0 ? at[k - 1] : 0, to = k < at.size() ? at[k] : 128;
+            const auto ownFrom = k > 0 ? own[k - 1] : 0, ownTo = jmax (ownFrom + 1, k < own.size() ? own[k] : 128);
+            const auto low = ownFrom, high = jmin (127, ownTo - 1);
+            table->position[i] = (uint8) jlimit (jmin (low, high), high, low + (i - from) * (high - low + 1) / jmax (1, to - from));
+        }
 
     if (follows)
     {
