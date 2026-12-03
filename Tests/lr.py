@@ -29,7 +29,7 @@ def fresh_band():
             member.remove(plugin); member.attrib.pop('state', None)
         for pedal in member.findall('HatPedal'): member.remove(pedal)   # (the drummer's hi-hat pedal settings: each check sets its own)
         member.attrib.pop('midiInput', None)                            # (and which MIDI device plays them)
-        if member.find('PLUGIN') is None: member.set('input', '-1')     # (nothing on the real interface's inputs is heard straight through)
+        if member.find('PLUGIN') is None: member.set('input', '-1'); member.attrib.pop('inputRight', None) # (nothing on the real interface's inputs is heard straight through)
     tree.write(DATA + '/session.xml', encoding='UTF-8', xml_declaration=True)
 
 def session_text(): return open(DATA + '/session.xml', encoding='utf-8').read()
@@ -64,6 +64,7 @@ def start(wait_for_kit=True):
                 for m in get('/state')['members']:
                     for r in m['rig']:
                         if 'Superior' in (r.get('plugin') or '') and not r['loading']: DRUMS = r['id']
+                        elif r.get('type') == 'Drums' and not r.get('plugin') and not r.get('loading'): DRUMS = r['id']   # (a kit with no plugin: the module's own sound)
             except Exception: pass
             if DRUMS is not None: break
         if p.poll() is None and DRUMS is not None:

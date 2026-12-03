@@ -355,7 +355,8 @@ struct Member
     String uid;                          // stays the same for as long as this member exists, in the room or saved away
     String label;                        // what its player calls this instrument ("Tele", "Drop D"); empty for the usual name
     int model = 0;                       // which picture stands for it in the room (index into art::models for the type): only a picture
-    int inputRight = -1;                 // an audio source taking a stereo pair: the input for its right side (inputChannel is the left)
+    int inputRight = -1;                 // taking a stereo pair: the input for its right side (inputChannel is the left)
+    bool takesPair() const   { return source || type == InstrumentType::drums; }   // an audio source, or drums heard as a module's own sound
     bool source = false;                 // an audio source (a tablet, a phone, a player) on a line input: kept like a microphone (always on, beside its
                                          // owner's instruments), and named and offered as what it is. Its type is vocals.
     int ownerId = 0;                     // set on a microphone or extra instrument that belongs to another member

@@ -1964,9 +1964,9 @@ void Remote::apply (Engine& engine, const var& command)
         if (command.hasProperty ("file"))   File (command["file"].toString()).replaceWithText (engine.testSecondInput());
         else                                engine.setSecondInput (command["device"].toString());
     }
-    else if (action == "inputPair" && thing != nullptr && thing->source)
+    else if (action == "inputPair" && thing != nullptr && thing->takesPair())
     {
-        // an audio source in stereo: {left, right} are inputs (those of the second audio device are numbered from 1000)
+        // an audio source, or drums, in stereo: {left, right} are inputs (those of the second audio device are numbered from 1000)
         engine.setInputPair (*thing, (int) command["left"], (int) command["right"]);
         engine.sendChangeMessage();
     }

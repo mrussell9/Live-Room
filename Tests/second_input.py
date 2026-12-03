@@ -54,6 +54,11 @@ try:
         src = [r for r in drummer()['rig'] if r['id'] == src['id']][0]
         check('an audio source takes its channels 1 + 2 in stereo', src['input'] == 1000 and src['inputRight'] == 1001, (src['input'], src['inputRight']))
 
+        kit = [r for r in drummer()['rig'] if r['type'] == 'Drums'][0]
+        cmd(a='inputPair', id=kit['id'], left=1000, right=1001, wait=0.5)
+        kit = [r for r in drummer()['rig'] if r['id'] == kit['id']][0]
+        check('drums take the pair too', kit['input'] == 1000 and kit['inputRight'] == 1001, (kit['input'], kit['inputRight']))
+
         print('stopped and started again')
         check('saved', saved()); stop(); time.sleep(0.5)
         t = session_text()
@@ -65,6 +70,8 @@ try:
         check('opened again by itself', second()['open'], second())
         src = [r for r in drummer()['rig'] if r.get('source')][-1]
         check('the audio source still has its pair', src['input'] == 1000 and src['inputRight'] == 1001)
+        kit = [r for r in drummer()['rig'] if r['type'] == 'Drums'][0]
+        check('the drums still have theirs', kit['input'] == 1000 and kit['inputRight'] == 1001, (kit['input'], kit['inputRight']))
         cmd(a='secondInput', device='', wait=1.0)
         check('set to none: closed', not second()['open'] and second()['wanted'] == '')
 finally:

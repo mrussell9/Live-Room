@@ -735,7 +735,7 @@ void ChannelControls::refresh()
         audioMenu.addItem (firstInput + i, inputs[i]);
 
     // An audio source (a tablet, a player, a drum module's own sound) can take two inputs as left and right.
-    if (m->source && inputs.size() >= 2)
+    if (m->takesPair() && inputs.size() >= 2)
     {
         audioMenu.addSeparator();
         audioMenu.addSectionHeader ("Stereo");
@@ -751,7 +751,7 @@ void ChannelControls::refresh()
     for (int i = 0; i < secondNames.size(); ++i)
         secondMenu.addItem (secondSingle + i, "Channel " + String (i + 1));
 
-    if (m->source && secondNames.size() >= 2)
+    if (m->takesPair() && secondNames.size() >= 2)
     {
         secondMenu.addSeparator();
         secondMenu.addSectionHeader ("Stereo");
@@ -809,7 +809,7 @@ void ChannelControls::refresh()
     else
     {
         const auto second = m->inputChannel >= Engine::secondInputBase;
-        const auto pair = m->source && m->inputRight >= 0;
+        const auto pair = m->takesPair() && m->inputRight >= 0;
         const auto there = second ? m->inputChannel - Engine::secondInputBase < secondNames.size() : m->inputChannel < inputs.size();
         inputBox.setTextWhenNothingSelected (engine.inputName (m->inputChannel) + (pair ? " + " + String (m->inputRight % Engine::secondInputBase + 1) : String()) + " (unavailable)");
         inputBox.setSelectedId (m->inputChannel < 0 ? (int) noInput

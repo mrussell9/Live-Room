@@ -1882,8 +1882,9 @@ void Engine::rewire (Member& m)
 
     // An audio source given a stereo pair (and no plugin) is heard left and right as it comes: straight into its
     // volume, past the feed, which carries one channel. (The Studio does not record it yet.)
-    if (m.source && m.inputChannel >= 0 && m.inputRight >= 0 && ! m.plugin)
+    if (m.takesPair() && m.inputChannel >= 0 && m.inputRight >= 0 && ! m.plugin)
     {
+        graph.addConnection ({ { midiIn->nodeID, Graph::midiChannelIndex }, { feedId, Graph::midiChannelIndex } });
         graph.addConnection ({ from (m.inputChannel), { gainId, 0 } });
         graph.addConnection ({ from (m.inputRight), { gainId, 1 } });
         return;
@@ -2811,7 +2812,7 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
     m.inputChannel = e.getIntAttribute ("input", 0);
     m.midiInput = e.getStringAttribute ("midiInput");
     m.source = e.getBoolAttribute ("source") && m.type == InstrumentType::vocals;
-    m.inputRight = m.source ? e.getIntAttribute ("inputRight", -1) : -1;
+    m.inputRight = m.takesPair() ? e.getIntAttribute ("inputRight", -1) : -1;
 
     // Bands saved before direct inputs existed had silent, plugin-less members with an input selected.
     // Those must not suddenly go live (a microphone into speakers would howl), so they start with no input.
