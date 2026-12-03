@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include "Studio/Timeline.h"
 #include "Studio/Probe.h"
+#include "SecondInput.h"
 
 namespace studio { class Studio; }
 
@@ -354,6 +355,7 @@ struct Member
     String uid;                          // stays the same for as long as this member exists, in the room or saved away
     String label;                        // what its player calls this instrument ("Tele", "Drop D"); empty for the usual name
     int model = 0;                       // which picture stands for it in the room (index into art::models for the type): only a picture
+    int inputRight = -1;                 // an audio source taking a stereo pair: the input for its right side (inputChannel is the left)
     bool source = false;                 // an audio source (a tablet, a phone, a player) on a line input: kept like a microphone (always on, beside its
                                          // owner's instruments), and named and offered as what it is. Its type is vocals.
     int ownerId = 0;                     // set on a microphone or extra instrument that belongs to another member
@@ -582,6 +584,19 @@ public:
     void clearPicture (Member&);
 
     void setInput (Member&, int channel);
+    void setInputPair (Member&, int left, int right);   // an audio source in stereo: two inputs, heard left and right
+
+    /*  A second audio device listened to beside the band's interface (an e-drum module sending its own sound
+        over USB). Its channels are inputs numbered from secondInputBase.
+    */
+    static constexpr int secondInputBase = 1000;
+    SecondInput secondInput;
+    String secondInputWanted, secondInputError;
+    void setSecondInput (const String& deviceName);   // empty: none
+    StringArray secondInputChoices();                 // the devices that could be it
+    StringArray secondInputChannelNames() const;
+    String inputName (int channel) const;             // "Input 3", "EFNOTE Drums 1"; for either device
+    String testSecondInput();                         // (a test copy only) the queue between two clocks, tried with made-up signals
     void setGainDb (Member&, float db);
     void setMuted (Member&, bool);
 
@@ -728,6 +743,10 @@ private:
     // keeps looking for it and opens it again the moment it is back.
     std::unique_ptr<XmlElement> wantedDevice;   // the chosen device's settings, as the device manager saves them
     bool lookingForDevice = false;
+    AudioProcessorGraph::Node::Ptr secondIn;
+    int secondListedFor = 0, secondStalled = 0;
+    int64 secondFramesAtWatch = -1;
+    void watchSecondInput();
     int deviceListedFor = 0;             // checks in a row that the band's device has been listed while it is looked for
     int64 blocksAtLastWatch = -1;        // (to notice a device that is open and makes no sound)
     int stalledChecks = 0;

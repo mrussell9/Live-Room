@@ -648,6 +648,9 @@ ChannelControls::ChannelControls (Component& parent, Engine& e, std::function<Me
             const auto id = inputBox.getSelectedId();
 
             if (id >= noMidiDevice)      engine.setMidiInput (*m, id == noMidiDevice ? String() : id == everyMidiDevice ? String (Member::everyMidiDevice) : midiChoices[id - firstMidiDevice]);
+            else if (id >= secondPair)   engine.setInputPair (*m, Engine::secondInputBase + id - secondPair, Engine::secondInputBase + id - secondPair + 1);
+            else if (id >= secondSingle) engine.setInput (*m, Engine::secondInputBase + id - secondSingle);
+            else if (id >= firstPair)    engine.setInputPair (*m, id - firstPair, id - firstPair + 1);
             else if (id >= noInput)      engine.setInput (*m, id - firstInput);
         }
     };
@@ -731,6 +734,35 @@ void ChannelControls::refresh()
     for (int i = 0; i < inputs.size(); ++i)
         audioMenu.addItem (firstInput + i, inputs[i]);
 
+    // An audio source (a tablet, a player, a drum module's own sound) can take two inputs as left and right.
+    if (m->source && inputs.size() >= 2)
+    {
+        audioMenu.addSeparator();
+        audioMenu.addSectionHeader ("Stereo");
+
+        for (int i = 0; i + 1 < inputs.size(); i += 2)
+            audioMenu.addItem (firstPair + i, String (i + 1) + " + " + String (i + 2));
+    }
+
+    // The second audio device, when one is set up (the gear menu): its channels are inputs too.
+    PopupMenu secondMenu;
+    const auto secondNames = engine.secondInputChannelNames();
+
+    for (int i = 0; i < secondNames.size(); ++i)
+        secondMenu.addItem (secondSingle + i, "Channel " + String (i + 1));
+
+    if (m->source && secondNames.size() >= 2)
+    {
+        secondMenu.addSeparator();
+        secondMenu.addSectionHeader ("Stereo");
+
+        for (int i = 0; i + 1 < secondNames.size(); i += 2)
+            secondMenu.addItem (secondPair + i, String (i + 1) + " + " + String (i + 2));
+    }
+
+    if (secondNames.isEmpty())
+        secondMenu.addItem (-1, engine.secondInputError.isNotEmpty() ? engine.secondInputError : String ("Not connected"), false);
+
     if (inputs.isEmpty())
         audioMenu.addItem (-1, interface.isEmpty() ? "No audio interface" : "Not connected", false);
 
@@ -754,6 +786,10 @@ void ChannelControls::refresh()
         midiMenu.addItem (firstMidiDevice + i, midiChoices[i] + (engine.midiInputNames().contains (midiChoices[i]) ? "" : " (not connected)"));
 
     inputBox.getRootMenu()->addSubMenu (interface.isEmpty() ? String ("Audio interface") : interface, audioMenu, ! overMidi);
+
+    if (engine.secondInputWanted.isNotEmpty())
+        inputBox.getRootMenu()->addSubMenu (engine.secondInputWanted, secondMenu, ! overMidi);
+
     inputBox.getRootMenu()->addSubMenu ("MIDI", midiMenu, overMidi);
 
     if (overMidi)
@@ -772,8 +808,14 @@ void ChannelControls::refresh()
     }
     else
     {
-        inputBox.setTextWhenNothingSelected ("Input " + String (m->inputChannel + 1) + " (unavailable)");
-        inputBox.setSelectedId (m->inputChannel < 0 ? (int) noInput : m->inputChannel < inputs.size() ? m->inputChannel + firstInput : 0, dontSendNotification);
+        const auto second = m->inputChannel >= Engine::secondInputBase;
+        const auto pair = m->source && m->inputRight >= 0;
+        const auto there = second ? m->inputChannel - Engine::secondInputBase < secondNames.size() : m->inputChannel < inputs.size();
+        inputBox.setTextWhenNothingSelected (engine.inputName (m->inputChannel) + (pair ? " + " + String (m->inputRight % Engine::secondInputBase + 1) : String()) + " (unavailable)");
+        inputBox.setSelectedId (m->inputChannel < 0 ? (int) noInput
+                                : ! there ? 0
+                                : second ? (pair ? secondPair : secondSingle) + m->inputChannel - Engine::secondInputBase
+                                : pair ? firstPair + m->inputChannel : m->inputChannel + firstInput, dontSendNotification);
         inputBox.setTooltip ({});
     }
 
@@ -3224,10 +3266,23 @@ void MainComponent::showPluginMenu (int memberId, Component* target, bool includ
 void MainComponent::showSettingsMenu()
 {
     // The things that are set up once, or only looked at when something is wrong, kept out of the way of playing.
-    enum { audio = 1, phones, stems, recordings, rescan, midi, anyPlugin };
+    enum { audio = 1, phones, stems, recordings, rescan, midi, anyPlugin, secondBase = 100 };
 
     PopupMenu menu;
     menu.addItem (audio, "Audio Settings...");
+
+    // A second audio device to listen to beside the interface: a drum module that sends its own sound over USB.
+    PopupMenu secondMenu;
+    const auto secondChoices = engine.secondInputChoices();
+    secondMenu.addItem (secondBase, "None", true, engine.secondInputWanted.isEmpty());
+
+    if (engine.secondInputWanted.isNotEmpty() && ! secondChoices.contains (engine.secondInputWanted))
+        secondMenu.addItem (-1, engine.secondInputWanted + " (not connected)", false, true);
+
+    for (int i = 0; i < secondChoices.size(); ++i)
+        secondMenu.addItem (secondBase + 1 + i, secondChoices[i], true, secondChoices[i] == engine.secondInputWanted);
+
+    menu.addSubMenu ("Second Audio Input", secondMenu);
     menu.addItem (phones, "Room and Phones...");
     menu.addSeparator();
     menu.addSectionHeader ("Recording");
@@ -3241,9 +3296,11 @@ void MainComponent::showSettingsMenu()
     menu.addItem (rescan, "Rescan Plugins", ! engine.isScanning());
     menu.addItem (midi, "MIDI Monitor...");
 
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (settingsButton), [this] (int result)
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (settingsButton), [this, secondChoices] (int result)
     {
-        if (result == audio)           showAudioSettings();
+        if (result == secondBase)      engine.setSecondInput ({});
+        else if (result > secondBase)  engine.setSecondInput (secondChoices[result - secondBase - 1]);
+        else if (result == audio)      showAudioSettings();
         else if (result == phones)     showPhones();
         else if (result == midi)       showMidi();
         else if (result == rescan)     engine.startScan();

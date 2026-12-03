@@ -750,6 +750,7 @@ Engine::Engine()
     audioOut = graph.addNode (std::make_unique<IO> (IO::audioOutputNode));
     midiIn   = graph.addNode (std::make_unique<IO> (IO::midiInputNode));
     master   = graph.addNode (std::make_unique<MasterProcessor> (transport));
+    secondIn = graph.addNode (std::make_unique<SecondInputNode> (secondInput));
     graph.setPlayHead (&transport);
 
     // The Studio's recorded tracks: into the main mix, and into their own slot of the monitor mixer.
@@ -1678,9 +1679,159 @@ void Engine::clearPicture (Member& m)
     touch();
 }
 
+void Engine::setInputPair (Member& m, int left, int right)
+{
+    m.inputChannel = left;
+    m.inputRight = right;
+    rewire (m);
+    touch();
+}
+
+void Engine::setSecondInput (const String& deviceName)
+{
+    secondInputWanted = deviceName == interfaceName() ? String() : deviceName;
+    secondInput.close();
+    secondInputError.clear();
+    secondListedFor = secondStalled = 0;
+    secondFramesAtWatch = -1;
+
+    if (secondInputWanted.isNotEmpty())   // (picked from the list of what is connected: it can be opened now)
+        secondInputError = secondInput.open (secondInputWanted);
+
+    touch();
+    sendChangeMessage();
+}
+
+StringArray Engine::secondInputChoices()
+{
+    auto names = secondInput.available();
+    names.removeString (interfaceName());
+
+    for (int i = names.size(); --i >= 0;)
+        if (names[i].startsWith ("_JucePrivateAggregateDevice_"))
+            names.remove (i);
+
+    return names;
+}
+
+StringArray Engine::secondInputChannelNames() const
+{
+    StringArray names;
+
+    for (int i = 0; i < secondInput.channels(); ++i)
+        names.add (secondInput.name() + " " + String (i + 1));
+
+    return names;
+}
+
+String Engine::inputName (int channel) const
+{
+    if (channel >= secondInputBase)
+        return (secondInputWanted.isNotEmpty() ? secondInputWanted : String ("Second input")) + " " + String (channel - secondInputBase + 1);
+
+    const auto names = inputChannelNames();
+    return isPositiveAndBelow (channel, names.size()) ? names[channel] : "Input " + String (channel + 1);
+}
+
+/*  Every two seconds, with the main device's own watch: the second device is opened once it has been listed for
+    three checks in a row (a device only just plugged in is left to settle), and closed if it stops sending.
+*/
+void Engine::watchSecondInput()
+{
+    if (secondInputWanted.isEmpty())
+        return;
+
+    if (secondInput.isOpen())
+    {
+        const auto frames = secondInput.framesHeard();
+        secondStalled = frames == std::exchange (secondFramesAtWatch, frames) ? secondStalled + 1 : 0;
+
+        if (secondStalled >= 3)
+        {
+            secondInput.close();
+            secondStalled = secondListedFor = 0;
+            sendChangeMessage();
+        }
+
+        return;
+    }
+
+    secondListedFor = secondInput.available().contains (secondInputWanted) ? secondListedFor + 1 : 0;
+
+    if (secondListedFor >= 3)
+    {
+        secondListedFor = secondStalled = 0;
+        secondFramesAtWatch = -1;
+        secondInputError = secondInput.open (secondInputWanted);
+        sendChangeMessage();
+    }
+}
+
+String Engine::testSecondInput()
+{
+    // A 440 Hz tone "arrives" 64 samples at a time from a device running a little fast (48010 Hz) or slow, and is
+    // read 128 at a time at 48000 Hz, for two minutes of made-up time. What comes out must be the same tone,
+    // unbroken: its level steady, no sample far from the one before, the queue never run dry.
+    String report;
+
+    for (const auto sourceRate : { 48010.0, 47990.0, 44100.0 })
+    {
+        SecondInput s;
+        const double mainRate = 48000.0;
+        std::vector<float> in (64), out (128);
+        double phase = 0.0, sourceTime = 0.0, mainTime = 0.0;
+        float biggestStep = 0.0f, loudest = 0.0f, quietestPeak = 2.0f;
+        int64 produced = 0;
+        float windowPeak = 0.0f, last = 0.0f;
+        bool started = false;
+
+        while (mainTime < 120.0)
+        {
+            while (sourceTime <= mainTime)
+            {
+                for (auto& v : in)
+                {
+                    v = 0.5f * (float) std::sin (phase);
+                    phase += MathConstants<double>::twoPi * 440.0 / sourceRate;
+                }
+
+                const float* channels[] = { in.data() };
+                s.feedForTest (channels, 1, 64, sourceRate);
+                sourceTime += 64.0 / sourceRate;
+            }
+
+            float* dest[] = { out.data() };
+            s.read (dest, 1, 128, mainRate);
+            mainTime += 128.0 / mainRate;
+
+            for (auto v : out)
+            {
+                if (! started && v != 0.0f && mainTime > 1.0)   { started = true; last = v; }
+
+                if (started)
+                {
+                    biggestStep = jmax (biggestStep, std::abs (v - last));
+                    loudest = jmax (loudest, std::abs (v));
+                    windowPeak = jmax (windowPeak, std::abs (v));
+
+                    if (++produced % 4800 == 0)   { quietestPeak = jmin (quietestPeak, windowPeak); windowPeak = 0.0f; }
+                }
+
+                last = v;
+            }
+        }
+
+        report << "rate " << sourceRate << " resyncs " << s.resyncs() << " step " << String (biggestStep, 4) << " loudest " << String (loudest, 4)
+               << " quietest " << String (quietestPeak, 4) << " queue " << String (s.queueMs(), 2) << "\n";
+    }
+
+    return report;
+}
+
 void Engine::setInput (Member& m, int channel)
 {
     m.inputChannel = channel;
+    m.inputRight = -1;
     rewire (m);
     touch();
 }
@@ -1722,8 +1873,24 @@ void Engine::rewire (Member& m)
 
     // The member's (mono) device input and the MIDI arrive through their feed, which passes both straight on
     // unless the Studio is playing one of their recorded tracks in their place (see Studio/Timeline.h).
+    // (an input numbered from secondInputBase is a channel of the second audio device)
+    const auto from = [this] (int channel)
+    {
+        return channel >= secondInputBase ? AudioProcessorGraph::NodeAndChannel { secondIn->nodeID, jlimit (0, SecondInput::maxChannels - 1, channel - secondInputBase) }
+                                          : AudioProcessorGraph::NodeAndChannel { audioIn->nodeID, channel };
+    };
+
+    // An audio source given a stereo pair (and no plugin) is heard left and right as it comes: straight into its
+    // volume, past the feed, which carries one channel. (The Studio does not record it yet.)
+    if (m.source && m.inputChannel >= 0 && m.inputRight >= 0 && ! m.plugin)
+    {
+        graph.addConnection ({ from (m.inputChannel), { gainId, 0 } });
+        graph.addConnection ({ from (m.inputRight), { gainId, 1 } });
+        return;
+    }
+
     if (m.inputChannel >= 0)
-        graph.addConnection ({ { audioIn->nodeID, m.inputChannel }, { feedId, 0 } });
+        graph.addConnection ({ from (m.inputChannel), { feedId, 0 } });
 
     graph.addConnection ({ { midiIn->nodeID, Graph::midiChannelIndex }, { feedId, Graph::midiChannelIndex } });
 
@@ -2198,6 +2365,7 @@ void Engine::refuseStandIn()
 */
 void Engine::watchDevice()
 {
+    watchSecondInput();
     refuseStandIn();
 
     const auto now = deviceManager.getAudioDeviceSetup();
@@ -2505,6 +2673,9 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
     if (m.source)
         e->setAttribute ("source", true);
 
+    if (m.inputRight >= 0)
+        e->setAttribute ("inputRight", m.inputRight);
+
     e->setAttribute ("gainDb", m.gainDb);
     e->setAttribute ("muted", m.muted);
 
@@ -2601,6 +2772,9 @@ std::unique_ptr<XmlElement> Engine::createBandXml (const String& tag, bool withV
     band->setAttribute ("beatsPerBar", transport.beatsPerBar.load());
     band->setAttribute ("click", transport.clickOn.load());
 
+    if (secondInputWanted.isNotEmpty())
+        band->setAttribute ("secondInput", secondInputWanted);
+
     for (auto* m : members)
         writeMember (*m, *band->createNewChildElement ("Member"), withVelocityCurves);
 
@@ -2637,6 +2811,7 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
     m.inputChannel = e.getIntAttribute ("input", 0);
     m.midiInput = e.getStringAttribute ("midiInput");
     m.source = e.getBoolAttribute ("source") && m.type == InstrumentType::vocals;
+    m.inputRight = m.source ? e.getIntAttribute ("inputRight", -1) : -1;
 
     // Bands saved before direct inputs existed had silent, plugin-less members with an input selected.
     // Those must not suddenly go live (a microphone into speakers would howl), so they start with no input.
@@ -2760,6 +2935,7 @@ void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves)
     transport.bpm.store (jlimit (30.0f, 300.0f, (float) band.getDoubleAttribute ("bpm", transport.bpm.load())));
     transport.beatsPerBar.store (jlimit (1, 12, band.getIntAttribute ("beatsPerBar", transport.beatsPerBar.load())));
     transport.clickOn.store (band.getBoolAttribute ("click", transport.clickOn.load()));
+    secondInputWanted = band.getStringAttribute ("secondInput");   // (opened by the device watch, once it has been listed a few seconds)
 
     mainOutput = band.getIntAttribute ("mainOutput", stereoOutput);
 

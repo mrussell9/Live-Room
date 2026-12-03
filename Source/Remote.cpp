@@ -1440,6 +1440,7 @@ String Remote::describeBand() const
             set (row, "muted", m->muted);
             set (row, "level", m->level);
             set (row, "input", m->inputChannel);
+            set (row, "inputRight", m->inputRight);
             set (row, "midiInput", m->midiInput);
             set (row, "midiInputAway", engine.midiInputAway (*m));
             set (row, "plugin", m->plugin ? m->plugin->name : String());
@@ -1502,6 +1503,26 @@ String Remote::describeBand() const
 
     set (root, "saved", savedList);
     set (root, "inputs", inputs);
+
+    {
+        // the second audio device (an e-drum module's own sound over USB), and how loud each of its channels has been since last asked
+        auto second = object();
+        Array<var> peaks;
+
+        for (int i = 0; i < engine.secondInput.channels(); ++i)
+            peaks.add (engine.secondInput.takePeak (i));
+
+        set (second, "wanted", engine.secondInputWanted);
+        set (second, "open", engine.secondInput.isOpen());
+        set (second, "error", engine.secondInputError);
+        set (second, "channels", engine.secondInput.channels());
+        set (second, "rate", engine.secondInput.sampleRate());
+        set (second, "frames", engine.secondInput.framesHeard());
+        set (second, "resyncs", engine.secondInput.resyncs());
+        set (second, "queueMs", engine.secondInput.queueMs());
+        set (second, "peaks", peaks);
+        set (root, "secondInput", second);
+    }
     set (root, "outputs", outputs);
     set (root, "plugins", plugins);
     set (root, "members", people);
@@ -1936,6 +1957,18 @@ void Remote::apply (Engine& engine, const var& command)
     {
         // developer aid, only in a test copy: the member listens to this one MIDI device ({device}; empty: none; "*": every device)
         engine.setMidiInput (*thing, command["device"].toString());
+    }
+    else if (action == "secondInput" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: listen to this audio device as well ({device}; empty: none), or try the queue ({file})
+        if (command.hasProperty ("file"))   File (command["file"].toString()).replaceWithText (engine.testSecondInput());
+        else                                engine.setSecondInput (command["device"].toString());
+    }
+    else if (action == "inputPair" && thing != nullptr && thing->source)
+    {
+        // an audio source in stereo: {left, right} are inputs (those of the second audio device are numbered from 1000)
+        engine.setInputPair (*thing, (int) command["left"], (int) command["right"]);
+        engine.sendChangeMessage();
     }
     else if (action == "deviceLost" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {
