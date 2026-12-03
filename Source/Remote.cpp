@@ -1440,6 +1440,7 @@ String Remote::describeBand() const
             set (row, "level", m->level);
             set (row, "input", m->inputChannel);
             set (row, "midiInput", m->midiInput);
+            set (row, "midiInputAway", engine.midiInputAway (*m));
             set (row, "plugin", m->plugin ? m->plugin->name : String());
             set (row, "loading", m->loading);
             set (row, "error", m->loadError);

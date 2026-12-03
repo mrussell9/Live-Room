@@ -484,6 +484,7 @@ public:
     void setMidiInput (Member&, const String& device);   // empty: none; Member::everyMidiDevice: all of them
     void updateMidiRoutes();
     StringArray midiInputNames() const;  // the connected MIDI devices
+    bool midiInputAway (const Member&) const;   // what was chosen is not connected now (so nothing plays it until it is back)
     String interfaceName() const;        // the audio interface in use; the one waited for while it is away; or empty
     void testMidiFrom (const String& device, int note, int velocity);   // test aid: a note as if from that device
     HatTrace hatTrace;                   // the hi-hat pedal and the hits, timed, for the Hi-hat Pedal window

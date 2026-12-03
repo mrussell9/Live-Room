@@ -18,6 +18,7 @@ def heard(device, note=36):
     L = readwav(f)[0]
     return round(10 * math.log10(sum(x * x for x in L) / max(1, len(L)) + 1e-12), 1)
 def loud(db): return db > -60
+def away(): return [r['midiInputAway'] for m in get('/state')['members'] for r in m['rig'] if r['id'] == lr.DRUMS][0]
 def chosen(): return [r['midiInput'] for m in get('/state')['members'] for r in m['rig'] if r['id'] == lr.DRUMS][0]
 
 fresh_band()
@@ -25,6 +26,7 @@ try:
     start()
     print('as it comes: no device plays the drums')
     check('nothing chosen', chosen() == '', chosen())
+    check('and nothing is being waited for', away() is False, away())
     a, b = heard('Kit A'), heard('Keys B')
     check('a kick from a device is not heard', not loud(a), a); check('nor from another', not loud(b), b)
 
@@ -36,6 +38,7 @@ try:
     print('the drums are given Kit A alone')
     cmd(a='midiInput', id=lr.DRUMS, device='Kit A', wait=0.3)
     check('it is the one chosen', chosen() == 'Kit A', chosen())
+    check('it is not connected (a made-up name), so the bar shows no device while it stays chosen', away() is True, away())
     a, b = heard('Kit A'), heard('Keys B')
     check('Kit A plays them', loud(a), a); check('Keys B does not', not loud(b), b)
     a = heard('Kit A')

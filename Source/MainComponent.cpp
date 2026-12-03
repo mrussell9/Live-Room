@@ -755,8 +755,15 @@ void ChannelControls::refresh()
 
     if (overMidi)
     {
-        inputBox.setSelectedId (oneDevice ? firstMidiDevice + midiChoices.indexOf (m->midiInput) : m->midiInput.isEmpty() ? (int) noMidiDevice : (int) everyMidiDevice, dontSendNotification);
-        inputBox.setTooltip (oneDevice ? "Played by " + m->midiInput + " alone"
+        // What was chosen is kept, and while it is not connected the box says so by showing no device: it
+        // comes back by itself when the device does. (Nothing is selected then, so that picking "No MIDI
+        // device" from the menu still counts as a change, and forgets the device.)
+        const auto away = engine.midiInputAway (*m);
+        inputBox.setTextWhenNothingSelected ("No MIDI device");
+        inputBox.setSelectedId (away ? 0 : oneDevice ? firstMidiDevice + midiChoices.indexOf (m->midiInput) : m->midiInput.isEmpty() ? (int) noMidiDevice : (int) everyMidiDevice, dontSendNotification);
+        inputBox.setTooltip (away ? (oneDevice ? m->midiInput + " is not connected. It plays this again as soon as it is back."
+                                               : String ("No MIDI device is connected. Every device plays this once one is."))
+                             : oneDevice ? "Played by " + m->midiInput + " alone"
                              : m->midiInput.isEmpty() ? "No MIDI device plays this yet. Pick one under MIDI."
                                                       : "Played by every connected MIDI device");
     }

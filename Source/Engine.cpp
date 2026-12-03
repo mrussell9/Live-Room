@@ -882,6 +882,15 @@ StringArray Engine::midiInputNames() const
     return names;
 }
 
+bool Engine::midiInputAway (const Member& m) const
+{
+    if (m.midiInput.isEmpty())
+        return false;
+
+    const auto connected = midiInputNames();
+    return m.midiInput == Member::everyMidiDevice ? connected.isEmpty() : ! connected.contains (m.midiInput);
+}
+
 void Engine::setMidiInput (Member& m, const String& device)
 {
     m.midiInput = device;
