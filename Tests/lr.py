@@ -20,6 +20,9 @@ def fresh_band():
     tree = ET.parse(REAL + '/session.xml'); root = tree.getroot()
     root.set('click', '0')
     for scene in root.findall('Scene'): root.remove(scene)
+    root.attrib.pop('secondInput', None)                                # (no second audio device, and no audio sources: a check adds its own)
+    for member in root.findall('Member'):
+        if member.get('source') == '1': root.remove(member)
     for member in root.findall('Member'):
         plugin = member.find('PLUGIN')
         if plugin is not None and 'Mantra' in plugin.get('name', ''):
