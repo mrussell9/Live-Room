@@ -14,7 +14,7 @@ once to make the test band. Superior Drummer 3 and its core sound library must b
     python3 Tests/drum_page.py                # the Superior Drummer screen: one view around the piece chosen on the kit
     python3 Tests/velocity_page.py            # the velocity curve on that screen
     python3 Tests/pad_levels_page.py          # the hi-hat's levels (and each drum's) on that screen
-    python3 Tests/hat_pedal_page.py           # the hi-hat's Pedal block on that screen: the switch, where the foot is, the last hit, a position for each sound
+    python3 Tests/hat_pedal_page.py           # the hi-hat's Pedal block on that screen (the switch, the last hit) and its "Pedal positions" screen: one upright bar with a point for each sound, Set closed / Set open
 
 Don't rebuild while a copy is running: relinking the app stops the copy.
 
