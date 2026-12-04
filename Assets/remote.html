@@ -3883,7 +3883,7 @@ function sdMapShape() {
   const st = view && view.sd, map = st && st.map;
   if (!st) return '';
   const pm = map && map.pieces.find(p => p.box === st.sel);
-  return '|' + st.sel + ':' + JSON.stringify(st.keep.shut) + JSON.stringify(st.keep.each || {}) + ':' + st.page + ':' + (map ? map.presetKnown + ':' + map.pieces.map(p => [p.box, p.label, p.empty, !!p.curve]).join(';') + ':' + ((map.pedal && map.pedal.sounds) || []).join(',') : '') +
+  return '|' + st.sel + ':' + (map && map.myKit ? map.myKit.map(p => p.box).join('.') : '') + ':' + JSON.stringify(st.keep.shut) + JSON.stringify(st.keep.each || {}) + ':' + st.page + ':' + (map ? map.presetKnown + ':' + map.pieces.map(p => [p.box, p.label, p.empty, !!p.curve]).join(';') + ':' + ((map.pedal && map.pedal.sounds) || []).join(',') : '') +
          (pm ? JSON.stringify(pm.pads.map(a => [a.pad, a.notes, a.cc])) : '');
 }
 
@@ -3948,7 +3948,7 @@ function sdListen(st) {
           const boxes = sdBoxesOf(st, hit.note);
           for (const box of boxes) st.flash[box] = Date.now() + 500;
           // "follow the kit": the piece hit becomes the one shown (not while something is being dragged, learned or chosen in a sheet)
-          if (st.keep.follow && boxes.length && !boxes.includes(st.sel) && !learning && !dragging && !sheet && !choices) { st.sel = boxes[0]; st.cv.note = null; }
+          if (st.keep.follow && boxes.length && (!st.shown || st.shown.includes(boxes[0])) && !boxes.includes(st.sel) && !learning && !dragging && !sheet && !choices) { st.sel = boxes[0]; st.cv.note = null; }
         }
       st.hitSeq = d.seq;
       if (d.pedalSeq !== undefined && d.pedalSeq !== st.pedalSeq) { st.pedalSeq = d.pedalSeq; st.pedal = d.pedal; if (st.onPedal) st.onPedal(); if (st.pedalSheet) st.pedalSheet.moved(); }   // the hi-hat pedal moved
@@ -4335,7 +4335,12 @@ function drawSuperior() {
     return;
   }
 
-  if (keep.sel !== null && !kit.some(k => k.box === keep.sel)) keep.sel = null;   // that place is no longer in the kit
+  // With a kit of their own set up (the drum instrument's Kit setup), only those pieces are shown here: the rest of the
+  // plugin's kit is nothing they can hit.
+  const own = view.kitOnly ? [] : ((st.map && st.map.myKit) || []).filter(p => p.box >= 0).map(p => p.box);
+  const shown = own.length ? kit.filter(k => own.includes(k.box)) : kit;
+  st.shown = own.length ? own : null;
+  if (keep.sel !== null && !shown.some(k => k.box === keep.sel)) keep.sel = null;   // that place is no longer in the kit
   const sel = keep.sel, pc = sel === null ? null : pieceOf(sel);
   if (!st.map || Date.now() - st.mapAt > 4000) sdLoadMap(st);
   updaters.push(() => { if (Date.now() - st.mapAt > 4000 && !dragging && !sheet) sdLoadMap(st); });   // keeps up with changes made in the plugin itself
@@ -4461,7 +4466,7 @@ function drawSuperior() {
 
 
   // ---- the kit, the way to the whole kit, and following the kit
-  const top = el('div', 'panel'), stage = sdStage(st, kit), bar = el('div', 'sd-bar');
+  const top = el('div', 'panel'), stage = sdStage(st, shown), bar = el('div', 'sd-bar');
   const whole = () => { const b = el('button', sel === null ? 'on' : '', 'Whole kit'); b.setAttribute('aria-pressed', sel === null); b.addEventListener('click', () => { keep.sel = null; st.cv.note = null; render(); }); return b; };
   const follow = el('button', 'fol' + (keep.follow ? ' on' : ''), 'Follow the kit');
   follow.setAttribute('aria-pressed', keep.follow);
@@ -4473,7 +4478,7 @@ function drawSuperior() {
   // once the picture has scrolled away, a small copy of it stays at the top to change piece from
   const pin = el('div', 'sd-pin'), side = el('div', 'side'), who = el('div', 'who', pc ? pc.label : 'Whole kit'), what = el('div', 'what');
   side.append(who, what, whole());
-  pin.append(sdStage(st, kit), side);
+  pin.append(sdStage(st, shown), side);
   updaters.push(() => { const now = keep.sel === null ? null : pieceOf(keep.sel); write(what, now ? (now.empty ? 'Empty' : sdName(now.name)) : 'Levels, curve, resets, macros'); });
   add(pin);
   sdPinned = () => { if (pin.isConnected) pin.classList.toggle('show', stage.getBoundingClientRect().bottom < 70); };
@@ -4693,7 +4698,7 @@ function drawSuperior() {
 
   // ---- the whole kit: every level at a glance (each name goes to its piece)
   const levels = part('levels', 'All levels', el('small', '', 'dB'));
-  for (const k of kit) {
+  for (const k of shown) {
     const box = k.box, row = el('div', 'sd-row'), go = el('button', 'sd-rl go', k.label), value = el('div', 'sd-rv'), fader = sdFader(st, () => box, { list: true, show: v => { value.textContent = sdNumber(v); } }), none = el('div', 'sd-re', 'Empty');
     go.setAttribute('aria-label', 'Everything about ' + k.label);
     go.addEventListener('click', () => { keep.sel = box; render(); window.scrollTo(0, 0); });

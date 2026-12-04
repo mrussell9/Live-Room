@@ -3599,16 +3599,17 @@ String Engine::addKitPad (Member& m, const String& name, int box, const Array<in
     {
         auto& other = m.kitPads.getReference (i);
 
+        auto lost = false, none = true;
+
         for (auto& [label, has] : other.notes)
             for (const auto note : notes)
-                has.removeAllInstancesOf (note);
-
-        auto none = true;
+                lost = has.removeAllInstancesOf (note) > 0 || lost;
 
         for (const auto& [label, has] : other.notes)
             none = none && has.isEmpty();
 
-        if (none || other.position == pad.position)
+        // (a pad left with nothing by this one goes; one added by its place and not yet given a note stays)
+        if ((none && lost) || other.position == pad.position)
             m.kitPads.remove (i);
     }
 

@@ -22,6 +22,7 @@ def row(label, name): return say(label, "(([...document.querySelectorAll('.sd-ar
 
 fresh_band(); start(); quiet_band(); load_kit(next(x['name'] for x in get('/params?id=%d' % lr.DRUMS)['presets'] if 'Dry Yamaha Rock' in x['name']))
 try:
+    for i in reversed(range(len(drummap()['myKit']))): change(a='kitPad', remove=i)   # (a band copied with a kit already set up)
     k = drummap()
     box = {p['label']: p['box'] for p in k['pieces'] if p.get('label')}
     c1, c2 = box['Cymbal 1'], box['Cymbal 2']
@@ -51,6 +52,18 @@ try:
         if l.strip().startswith(('learned', 'moved', 'added')): print('  ', l.strip()[:230])
     k = drummap()
     print('   Live Room afterwards: my kit', k['myKit'], '| note 101 plays', [p['label'] for p in k['pieces'] if any(101 in a['notes'] for a in p['pads'])])
+    print('--- the Superior Drummer editor shows only the pieces of my kit')
+    count = say('pieces drawn', "document.querySelectorAll('.sd-stage')[0].querySelectorAll('.pc').length") + say('levels listed', "document.querySelectorAll('.sd-row').length")
+    lines = run(open_drums() + wait(2.0) + count)
+    check(lines, 'with no kit set up, the whole of the plugin\'s kit', 'pieces drawn: %d' % n)
+    for name in ('Cymbal 1', 'Snare', 'Kick'):
+        r = change(a='kitPad', add=dict(name='', box=box[name], notes=[])); check([str(r['ok'])], name + ' added', 'True')
+    print('   my kit:', [(p['name'], p['box']) for p in drummap()['myKit']], '| wanted boxes', [box[x] for x in ('Cymbal 1', 'Snare', 'Kick')])
+    lines = run(open_drums() + wait(2.0) + say('boxes drawn', "[...document.querySelectorAll('.sd-stage')[0].querySelectorAll('.pc')].map(g => g.dataset.box).join(',')") + count + shot('my_kit_editor_390'))
+    check(lines, 'only my three pieces on the picture', 'pieces drawn: 3')
+    check(lines, 'and in the list of levels', 'levels listed: 3')
+    check(lines, 'no page errors', 'page errors: []')
+    for i in (2, 1, 0): change(a='kitPad', remove=i)
     print('--- 320 wide')
     lines = run(open_setup() + piece(box['Hi-Hat'] if 'Hi-Hat' in box else c1)
                 + say('overflow px', 'document.documentElement.scrollWidth - window.innerWidth') + shot('my_kit_320'), width=320, height=640)
