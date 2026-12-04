@@ -55,6 +55,18 @@ try:
     r = change(a='kitPad', move=0, box=to['box']); check('accepted', r['ok'], r)
     check('its note plays the new place only', where(crash) == [to['box']] and mine()[0]['box'] == to['box'], (where(crash), mine()))
 
+    print('a drum of theirs keeps the notes the way each kit has them')
+    lay = lambda label: sorted((a['label'], sorted(a['notes'])) for p in drummap()['pieces'] if p.get('label') == label for a in p['pads'] if not a['control'])
+    other = [k for k in kits if k != first][0]
+    load_kit(other); time.sleep(2.0); plain = lay('Snare')
+    load_kit(first); time.sleep(2.0)
+    snare = next(p for p in drummap()['pieces'] if p.get('label') == 'Snare')
+    r = change(a='kitPad', add=dict(name='', box=snare['box'], notes=[])); check('snare added to their kit', r['ok'], r)
+    load_kit(other); time.sleep(2.0)
+    check('on another kit the snare\'s notes are as that kit has them', lay('Snare') == plain, [x for x in lay('Snare') if x not in plain][:4])
+    load_kit(first); time.sleep(2.0)
+    r = change(a='kitPad', remove=len(mine()) - 1); check('snare removed again', r['ok'], r)
+
     print('stopped and started again')
     check('saved', saved()); check('kept with the member', '<KitPad name="Crash" position="Cymbal5"' in session_text(), re.findall(r'<KitPad[^>]*>', session_text()))
     stop(); time.sleep(0.5); start()

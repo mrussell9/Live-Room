@@ -852,6 +852,14 @@ void Engine::enableMidiInputs()
 {
     // Every connected MIDI device (e-kit, keyboard...) is listened to; which instrument hears which is the
     // member's choice (every device, unless one is picked: see setMidiInput).
+    // (A test copy hears no real MIDI device: the checks send their own hits, and a copy that listened to the band's
+    // kit would play its own drums on top of theirs.)
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty() && SystemStats::getEnvironmentVariable ("LIVEROOM_TEST_NO_MIDI", {}).isNotEmpty())
+    {
+        sendChangeMessage();
+        return;
+    }
+
     for (auto& d : MidiInput::getAvailableDevices())
         if (! deviceManager.isMidiInputDeviceEnabled (d.identifier))
             deviceManager.setMidiInputDeviceEnabled (d.identifier, true);
@@ -3538,29 +3546,58 @@ String Engine::withKitPads (const Member& m, const String& original) const
                 text = superior::withDrum (text, piece->box, drum);
         }
 
-        // each of the pad's notes goes to the way of hitting it played before, or to the nearest thing the place has
+        // A note the kit already plays at this place is left exactly as the kit has it (its makers chose the way of
+        // hitting each note plays). Only a note that plays another place, or nothing, is brought here: to the way of
+        // hitting it played before, or else the place's main one (never its first, which may be a ruff or a muted hit).
         std::map<String, Array<int>> to;
 
         for (const auto& map : superior::mapping (text))
             if (map.box == piece->box)
+            {
+                Array<int> here;
+
+                for (const auto& a : map.pads)
+                    if (! a.isControl())
+                        here.addArray (a.notes);
+
                 for (const auto& [label, notes] : pad.notes)
                 {
-                    const superior::Articulation* same = nullptr, *crash = nullptr, *first = nullptr;
+                    const superior::Articulation* same = nullptr, *mainOne = nullptr, *first = nullptr;
+                    auto best = 1000;
 
                     for (const auto& a : map.pads)
                     {
                         if (a.isControl())
                             continue;
 
-                        if (first == nullptr)                                           first = &a;
-                        if (a.label == label)                                           same = &a;
-                        if (crash == nullptr && a.label.containsIgnoreCase ("Crash"))   crash = &a;
+                        if (first == nullptr)   first = &a;
+                        if (a.label == label)   same = &a;
+
+                        int rank = 0;
+
+                        for (const auto* word : { "Crash", "Center", "Hit", "Bow Tip", "Closed Tip", "Edge" })
+                        {
+                            if (a.label == word && rank < best)
+                            {
+                                best = rank;
+                                mainOne = &a;
+                            }
+
+                            ++rank;
+                        }
                     }
 
-                    if (const auto* target = same != nullptr ? same : crash != nullptr ? crash : first)
+                    if (const auto* target = same != nullptr ? same : mainOne != nullptr ? mainOne : first)
                         for (const auto note : notes)
-                            to[target->pad].addIfNotAlreadyThere (note);
+                            if (! here.contains (note))
+                            {
+                                if (to.find (target->pad) == to.end())
+                                    to[target->pad] = target->notes;   // (with the notes it has)
+
+                                to[target->pad].addIfNotAlreadyThere (note);
+                            }
                 }
+            }
 
         for (const auto& [padName, notes] : to)
         {

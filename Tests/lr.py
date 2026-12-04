@@ -32,6 +32,13 @@ def fresh_band():
             for own in member.findall(tag): member.remove(own)            # (the drummer's own kit setup: each check makes its own)
         member.attrib.pop('midiInput', None)                            # (and which MIDI device plays them)
         if member.find('PLUGIN') is None: member.set('input', '-1'); member.attrib.pop('inputRight', None) # (nothing on the real interface's inputs is heard straight through)
+    # (the real band's drummer may be without Superior Drummer at the moment: the checks borrow it from a kept copy)
+    drummer = next((m for m in root.findall('Member') if m.get('type') == '0'), None)
+    kept = REAL + '/session.xml.before-velocity3'
+    if drummer is not None and drummer.find('PLUGIN') is None and os.path.exists(kept):
+        old = next((m for m in ET.parse(kept).getroot().findall('Member') if m.get('type') == '0' and m.find('PLUGIN') is not None), None)
+        if old is not None:
+            drummer.append(old.find('PLUGIN')); drummer.set('state', old.get('state', '')); drummer.attrib.pop('inputRight', None); drummer.set('input', '-1')
     tree.write(DATA + '/session.xml', encoding='UTF-8', xml_declaration=True)
 
 def session_text(): return open(DATA + '/session.xml', encoding='utf-8').read()
@@ -42,7 +49,7 @@ def start(wait_for_kit=True):
     global BASE, DRUMS
     DRUMS = None   # (a copy started before may have found one: this one's has to load)
     assert os.path.exists(APP), 'build it first: cmake --build build-drums'
-    env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_DATA_DIR=DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
+    env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
     for attempt in range(5):
         log = open(WORK + '/app.log', 'w')
         p = subprocess.Popen([APP], env=env, stdout=log, stderr=log)
@@ -78,6 +85,9 @@ def start(wait_for_kit=True):
                     time.sleep(0.5)
             return p.pid
     raise Exception('the test copy would not start')
+
+import atexit
+atexit.register(lambda: stop())   # (a check that falls over half-way still stops its copy)
 
 def stop():
     """stops my copy (and only it), giving it time to save"""
