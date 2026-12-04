@@ -26,7 +26,12 @@ try:
     k = mine(); check('it is in their kit, at that place', len(k) == 1 and k[0]['name'] == 'Crash' and k[0]['box'] == empty['box'] and k[0]['notes'] == [crash], k)
     check('its note now plays Cymbal 1 and nothing else', where(crash) == [empty['box']], where(crash))
     check('the place was given a cymbal', not box(empty['box'])['empty'], box(empty['box']).get('label'))
-    r = change(a='kitPad', add=dict(name='X', box=empty['box'], notes=[])); check('a pad with no notes is refused', not r['ok'], r)
+    r = change(a='kitPad', add=dict(name='X', box=empty['box'], notes=[])); check('a place that already has a pad is not taken by tapping it again', not r['ok'] and mine()[0]['name'] == 'Crash', r)
+    spare = next(p for p in drummap()['pieces'] if p.get('label') and p['box'] != empty['box'] and not p.get('empty') and any(a['notes'] for a in p['pads']))
+    has = notes_at(spare['box'])
+    r = change(a='kitPad', add=dict(name='', box=spare['box'], notes=[])); k = mine()
+    check('a place added by itself starts with the notes the kit has there', r['ok'] and len(k) == 2 and sorted(k[1]['notes']) == has and k[1]['name'] == spare['label'], (r, k, has))
+    r = change(a='kitPad', remove=1); check('and can be removed again', r['ok'] and len(mine()) == 1, r)
 
     print('another kit: the pad stays at its place')
     seen = 0

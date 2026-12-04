@@ -3569,6 +3569,11 @@ String Engine::addKitPad (Member& m, const String& name, int box, const Array<in
     if (pad.position.isEmpty())
         return "That place is not in the kit.";
 
+    if (notes.isEmpty())
+        for (const auto& other : m.kitPads)
+            if (other.position == pad.position)
+                return other.name + " already stands there.";
+
     // each note under the way of hitting it plays now (one that plays nothing yet: whatever the place has first)
     const auto maps = superior::mapping (text);
 
@@ -3586,9 +3591,6 @@ String Engine::addKitPad (Member& m, const String& name, int box, const Array<in
 
         pad.notes[label].addIfNotAlreadyThere (note);
     }
-
-    if (pad.notes.empty())
-        return "Hit the pad first, so Live Room knows which notes it sends.";
 
     const auto before = m.kitPads;
 
@@ -3619,6 +3621,25 @@ String Engine::addKitPad (Member& m, const String& name, int box, const Array<in
             m.kitPads = before;
             return failed;
         }
+
+    if (notes.isEmpty())
+    {
+        // added by its place alone: it starts with the notes the kit has there now, and each is learned from there
+        auto& added = m.kitPads.getReference (m.kitPads.size() - 1);
+
+        for (const auto& map : superior::mapping (changed))
+            if (map.box == box)
+                for (const auto& a : map.pads)
+                    if (! a.isControl() && ! a.notes.isEmpty())
+                    {
+                        added.notes[a.label] = a.notes;
+
+                        for (int i = 0; i < m.kitPads.size() - 1; ++i)
+                            for (auto& [label, has] : m.kitPads.getReference (i).notes)
+                                for (const auto note : a.notes)
+                                    has.removeAllInstancesOf (note);
+                    }
+    }
 
     noteDrumSettings (m, superior::read (*m.processor()));
     dirty = true;   // saved with the band
