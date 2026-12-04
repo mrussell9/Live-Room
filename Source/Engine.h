@@ -376,6 +376,8 @@ struct Member
     int inputChannel = 0;                // device input feeding the plugin, -1 for none
     float gainDb = 0.0f;
     bool muted = false;
+    bool moduleSound = false;            // drums: the kit module's own sound (its stereo input pair) is heard, and the plugin stays loaded but silent
+    bool hearsModule() const { return type == InstrumentType::drums && moduleSound && plugin && inputChannel >= 0 && inputRight >= 0; }
 
     Image picture;                       // optional snapshot of the plugin UI shown instead of the drawing
 
@@ -630,7 +632,8 @@ public:
     void clearPicture (Member&);
 
     void setInput (Member&, int channel);
-    void setInputPair (Member&, int left, int right);   // an audio source in stereo: two inputs, heard left and right
+    void setInputPair (Member&, int left, int right);
+    void setModuleSound (Member&, bool on);   // drums: the module's own sound in place of the plugin's   // an audio source in stereo: two inputs, heard left and right
 
     /*  A second audio device listened to beside the band's interface (an e-drum module sending its own sound
         over USB). Its channels are inputs numbered from secondInputBase.

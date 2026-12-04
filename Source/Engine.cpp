@@ -1705,6 +1705,13 @@ void Engine::setInputPair (Member& m, int left, int right)
     touch();
 }
 
+void Engine::setModuleSound (Member& m, bool on)
+{
+    m.moduleSound = on;
+    rewire (m);
+    touch();
+}
+
 void Engine::setSecondInput (const String& deviceName)
 {
     secondInputWanted = deviceName == interfaceName() ? String() : deviceName;
@@ -1900,7 +1907,8 @@ void Engine::rewire (Member& m)
 
     // An audio source given a stereo pair (and no plugin) is heard left and right as it comes: straight into its
     // volume, past the feed, which carries one channel. (The Studio does not record it yet.)
-    if (m.takesPair() && m.inputChannel >= 0 && m.inputRight >= 0 && ! m.plugin)
+    // (Drums told to play the module's own sound do the same with a plugin loaded: it gets no notes and is not heard.)
+    if (m.takesPair() && m.inputChannel >= 0 && m.inputRight >= 0 && (! m.plugin || m.hearsModule()))
     {
         graph.addConnection ({ { midiIn->nodeID, Graph::midiChannelIndex }, { feedId, Graph::midiChannelIndex } });
         graph.addConnection ({ from (m.inputChannel), { gainId, 0 } });
@@ -2698,6 +2706,9 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
     e->setAttribute ("gainDb", m.gainDb);
     e->setAttribute ("muted", m.muted);
 
+    if (m.moduleSound)
+        e->setAttribute ("moduleSound", true);
+
     if (m.ownerId == 0)   // their personal monitor mix
     {
         e->setAttribute ("mixOutput", m.mixOutput);
@@ -2866,6 +2877,7 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
         m.inputChannel = -1;
 
     m.muted = e.getBoolAttribute ("muted");
+    m.moduleSound = e.getBoolAttribute ("moduleSound");
     m.mixOutput = e.getIntAttribute ("mixOutput", -1);
 
     if (m.mixOutput >= 0 && ! band.hasAttribute ("outputCodes"))   // saved when mixes could only use stereo pairs

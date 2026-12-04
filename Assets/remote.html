@@ -1386,6 +1386,26 @@ function rigCard(p, r) {
   card.append(edit);
 
   if (r.type === 'Drums') {
+    // which drums are heard: the plugin's, or the kit module's own sound coming in over its stereo input (USB audio).
+    // The plugin stays loaded either way, so going back is immediate.
+    const which = el('div', 'seg'), plug = el('button', '', 'Plugin'), own = el('button', '', 'Kit’s own sound (USB)'), why = el('p', 'hint');
+    let want = false;
+    const set = module => { want = module; hold('drumSound' + id); post({ a: 'drumSound', id, module }); render(); };
+    plug.addEventListener('click', () => set(false));
+    own.addEventListener('click', () => set(true));
+    which.append(plug, own);
+    updaters.push(() => {
+      const t = thing(id) || {}, both = !!t.plugin, pair = t.input >= 0 && t.inputRight >= 0, module = (free('drumSound' + id) ? !!t.moduleSound : want) && pair;
+      which.style.display = both ? '' : 'none';
+      plug.textContent = /superior\s*drummer/i.test(t.plugin || '') ? 'Superior Drummer' : 'Plugin';
+      plug.classList.toggle('on', !module); own.classList.toggle('on', module);
+      plug.setAttribute('aria-pressed', !module); own.setAttribute('aria-pressed', module);
+      own.disabled = !pair;
+      why.style.display = both && !pair ? '' : 'none';
+      why.textContent = 'To hear the kit’s own sound, choose its stereo input for the drums on the computer first.';
+    });
+    card.append(which, why);
+
     // the drummer's own kit: which pads they have and where each stands (it needs the kit Superior Drummer has loaded)
     const setup = el('button', 'wide', 'Kit setup ›');
     setup.addEventListener('click', () => openKitSetup(id));

@@ -1514,6 +1514,7 @@ String Remote::describeBand() const
             set (row, "level", m->level);
             set (row, "input", m->inputChannel);
             set (row, "inputRight", m->inputRight);
+            set (row, "moduleSound", m->moduleSound);
             set (row, "midiInput", m->midiInput);
             set (row, "midiInputAway", engine.midiInputAway (*m));
             set (row, "plugin", m->plugin ? m->plugin->name : String());
@@ -2047,6 +2048,12 @@ void Remote::apply (Engine& engine, const var& command)
         // developer aid, only in a test copy: listen to this audio device as well ({device}; empty: none), or try the queue ({file})
         if (command.hasProperty ("file"))   File (command["file"].toString()).replaceWithText (engine.testSecondInput());
         else                                engine.setSecondInput (command["device"].toString());
+    }
+    else if (action == "drumSound" && thing != nullptr && thing->type == InstrumentType::drums)
+    {
+        // drums: {module: true} the kit module's own sound (its stereo input pair), {module: false} the plugin
+        engine.setModuleSound (*thing, (bool) command["module"]);
+        engine.sendChangeMessage();
     }
     else if (action == "inputPair" && thing != nullptr && thing->takesPair())
     {
