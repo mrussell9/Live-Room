@@ -26,6 +26,9 @@ try:
     k = mine(); check('it is in their kit, at that place', len(k) == 1 and k[0]['name'] == 'Crash' and k[0]['box'] == empty['box'] and k[0]['notes'] == [crash], k)
     check('its note now plays Cymbal 1 and nothing else', where(crash) == [empty['box']], where(crash))
     check('the place was given a cymbal', not box(empty['box'])['empty'], box(empty['box']).get('label'))
+    named = lambda n: next(x.get('name', '') for x in get('/params?id=%d' % lr.DRUMS)['kit'] if x['box'] == n)
+    check('it is a crash, and the pad is noted as one', mine()[0].get('type') == 'Crash' and 'Crash' in named(empty['box']), (mine()[0].get('type'), named(empty['box'])))
+    check('the place says which kinds of cymbal it takes', 'Crash' in box(empty['box']).get('kinds', []), box(empty['box']).get('kinds'))
     r = change(a='kitPad', add=dict(name='X', box=empty['box'], notes=[])); check('a place that already has a pad is not taken by tapping it again', not r['ok'] and mine()[0]['name'] == 'Crash', r)
     spare = next(p for p in drummap()['pieces'] if p.get('label') and p['box'] != empty['box'] and not p.get('empty') and any(a['notes'] for a in p['pads']))
     has = notes_at(spare['box'])
@@ -41,6 +44,8 @@ try:
         seen += 1
         check('%s: the note plays their place, and only it' % other, where(crash) == [k['box']], (where(crash), k))
         check('%s: something stands there' % other, not box(k['box'])['empty'])
+        print('   %s: %s (place takes %s)' % (other, named(k['box']), box(k['box']).get('kinds')))
+        if 'Crash' in box(k['box']).get('kinds', []): check('%s: a crash stands there' % other, 'Crash' in named(k['box']), named(k['box']))
     check('at least one other kit had the place', seen > 0)
     load_kit(first); time.sleep(2.0)
     check('back on the first kit: still there', where(crash) == [mine()[0]['box']], where(crash))

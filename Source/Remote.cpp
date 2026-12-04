@@ -255,6 +255,37 @@ String describeDrumMap (Engine& engine, Member& m)
                 set (o, "label", piece.label);
                 set (o, "kind", piece.kind);
                 set (o, "empty", piece.empty);
+
+                // the kinds of cymbal this place can hold (asked of the catalogue once for each place)
+                if (piece.kind.containsIgnoreCase ("Cymbal") || piece.kind.containsIgnoreCase ("Ride"))
+                {
+                    static std::map<String, StringArray> known;
+                    const auto key = piece.library + "|" + piece.position + "|" + piece.tool;
+
+                    if (known.find (key) == known.end())
+                    {
+                        StringArray kinds;   // the kind most of them are comes first
+                        std::map<String, int> count;
+
+                        for (const auto& choice : superior::choicesFor (piece))
+                            if (const auto type = Member::cymbalType (choice.name); type.isNotEmpty())
+                                ++count[type];
+
+                        for (int most = 1000; most > 0; --most)
+                            for (const auto& [type, n] : count)
+                                if (n == most)
+                                    kinds.add (type);
+
+                        known[key] = kinds;
+                    }
+
+                    Array<var> kinds;
+
+                    for (const auto& kind : known[key])
+                        kinds.add (kind);
+
+                    set (o, "kinds", kinds);
+                }
             }
 
         Array<var> pads;
@@ -362,6 +393,7 @@ String describeDrumMap (Engine& engine, Member& m)
                 notes.add (note);
 
         set (o, "name", pad.name);
+        set (o, "type", pad.type);
         set (o, "position", pad.position);
         set (o, "box", box);        // -1: this kit has no such place, so the pad plays whatever the kit gives its notes
         set (o, "place", place);

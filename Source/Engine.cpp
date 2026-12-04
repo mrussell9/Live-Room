@@ -2758,6 +2758,9 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
             p->setAttribute ("name", pad.name);
             p->setAttribute ("position", pad.position);
 
+            if (pad.type.isNotEmpty())
+                p->setAttribute ("type", pad.type);
+
             for (const auto& [label, notes] : pad.notes)
             {
                 StringArray numbers;
@@ -2894,13 +2897,14 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
             Member::KitPad pad;
             pad.name = p->getStringAttribute ("name");
             pad.position = p->getStringAttribute ("position");
+            pad.type = p->getStringAttribute ("type");
 
             for (auto* hit : p->getChildWithTagNameIterator ("Hit"))
                 for (const auto& note : StringArray::fromTokens (hit->getStringAttribute ("notes"), " ", ""))
                     if (note.containsOnly ("0123456789") && note.getIntValue() < 128)
                         pad.notes[hit->getStringAttribute ("label")].addIfNotAlreadyThere (note.getIntValue());
 
-            if (pad.position.isNotEmpty() && ! pad.notes.empty())
+            if (pad.position.isNotEmpty())
                 m.kitPads.add (pad);
         }
 
@@ -3487,6 +3491,15 @@ int Engine::boxOf (const String& text, const String& place) const
     const auto* piece = pieceAt (kit, place);
     return piece != nullptr ? piece->box : -1;
 }
+String Member::cymbalType (const String& name)
+{
+    for (const auto* word : { "Stack", "Splash", "China", "Crash", "Ride" })
+        if (name.containsIgnoreCase (word))
+            return word;
+
+    return {};
+}
+
 String Engine::withKitPads (const Member& m, const String& original) const
 {
     auto text = original;
@@ -3499,18 +3512,29 @@ String Engine::withKitPads (const Member& m, const String& original) const
         if (piece == nullptr)
             continue;   // this kit has no such place: the pad's notes play whatever the kit has them play
 
-        if (piece->empty)
+        if (piece->empty || pad.type.isNotEmpty())
         {
-            // nothing stands there in this kit: the drum the player last chose for the place, or the first there is
+            // Nothing stands there in this kit, or the pad is a cymbal of one kind (a crash) and the kit may have put
+            // another there (a splash): the one the player last chose for the place, or the first of that kind there is.
             const auto choices = superior::choicesFor (*piece);
             const auto kept = m.drumAt.find (piece->library + "|" + piece->position);
-            auto drum = choices.isEmpty() ? String() : choices[0].drum;
+            String drum;
 
             for (const auto& choice : choices)
                 if (kept != m.drumAt.end() && choice.drum == kept->second)
                     drum = choice.drum;
 
-            if (drum.isNotEmpty())
+            if (drum.isEmpty() && (piece->empty || Member::cymbalType (piece->name) != pad.type))
+            {
+                for (const auto& choice : choices)
+                    if (drum.isEmpty() && pad.type.isNotEmpty() && Member::cymbalType (choice.name) == pad.type)
+                        drum = choice.drum;
+
+                if (drum.isEmpty() && piece->empty && ! choices.isEmpty())
+                    drum = choices[0].drum;
+            }
+
+            if (drum.isNotEmpty() && (piece->empty || drum != piece->drum))
                 text = superior::withDrum (text, piece->box, drum);
         }
 
@@ -3623,6 +3647,11 @@ String Engine::addKitPad (Member& m, const String& name, int box, const Array<in
             return failed;
         }
 
+    // a cymbal is of one kind, and stays that kind whatever a kit puts in its place (see withKitPads)
+    for (const auto& piece : superior::describe (changed).pieces)
+        if (piece.box == box && (piece.kind.containsIgnoreCase ("Cymbal") || piece.kind.containsIgnoreCase ("Ride")))
+            m.kitPads.getReference (m.kitPads.size() - 1).type = Member::cymbalType (piece.name);
+
     if (notes.isEmpty())
     {
         // added by its place alone: it starts with the notes the kit has there now, and each is learned from there
@@ -3731,6 +3760,15 @@ void Engine::drumChosen (Member& m, const String& textBefore, int box, const Str
         {
             m.drumAt[piece.library + "|" + piece.position] = drum;
             dirty = true;
+
+            // the pad that stands there is now that kind of cymbal
+            const auto place = placeOf (textBefore, box);
+
+            for (auto& pad : m.kitPads)
+                if (pad.position == place && pad.type.isNotEmpty())
+                    for (const auto& choice : superior::choicesFor (piece))
+                        if (choice.drum == drum && Member::cymbalType (choice.name).isNotEmpty())
+                            pad.type = Member::cymbalType (choice.name);
         }
 }
 

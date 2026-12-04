@@ -71,6 +71,7 @@
   .sd-mine-text span { color:#a9acb6; font-size:13px; }
   .sd-mine button { min-height:40px; padding:0 12px; }
   .sd-setup { margin:10px 0 4px; }
+  .sd-stage text.kinds { font-size:7.5px; letter-spacing:0; fill:#a3adba; }
   .sd-art b { font-weight:600; font-size:14px; }
   select.sd-place, input.sd-name { width:100%; min-height:44px; margin:6px 0; padding:0 10px; border-radius:10px; border:1px solid rgba(255,255,255,.16); background:#15171c; color:#e9e6df; font-size:16px; }
   .chips button { flex:none; min-height:40px; white-space:nowrap; font-size:14px; font-weight:600; color:#c3c5cc; }
@@ -3883,7 +3884,7 @@ function sdMapShape() {
   const st = view && view.sd, map = st && st.map;
   if (!st) return '';
   const pm = map && map.pieces.find(p => p.box === st.sel);
-  return '|' + st.sel + ':' + (map && map.myKit ? map.myKit.map(p => p.box).join('.') : '') + ':' + JSON.stringify(st.keep.shut) + JSON.stringify(st.keep.each || {}) + ':' + st.page + ':' + (map ? map.presetKnown + ':' + map.pieces.map(p => [p.box, p.label, p.empty, !!p.curve]).join(';') + ':' + ((map.pedal && map.pedal.sounds) || []).join(',') : '') +
+  return '|' + st.sel + ':' + (map && map.myKit ? map.myKit.map(p => p.box + (p.type || '')).join('.') : '') + ':' + JSON.stringify(st.keep.shut) + JSON.stringify(st.keep.each || {}) + ':' + st.page + ':' + (map ? map.presetKnown + ':' + map.pieces.map(p => [p.box, p.label, p.empty, !!p.curve]).join(';') + ':' + ((map.pedal && map.pedal.sounds) || []).join(',') : '') +
          (pm ? JSON.stringify(pm.pads.map(a => [a.pad, a.notes, a.cc])) : '');
 }
 
@@ -4391,8 +4392,15 @@ function drawSuperior() {
     stage.innerHTML = sdDrawKit(sdLayout(kit));
     stage.querySelectorAll('.pc').forEach(g => {
       const box = +g.getAttribute('data-box'), ring = stage.querySelector('[data-ring="' + box + '"]'), n = padAt(box), pc = pieceOf(box) || {};
+      const mp = st.map.pieces.find(p => p.box === box) || {}, kinds = mp.kinds || [];
       g.classList.toggle('empty', n < 0);
-      g.setAttribute('aria-label', n < 0 ? 'Add ' + pc.label : pads[n].name + ', in your kit');
+      g.setAttribute('aria-label', n < 0 ? 'Add ' + pc.label + (kinds.length ? ' (' + kinds.join(', ') + ')' : '') : pads[n].name + ', in your kit');
+      if (n < 0 && kinds.length) {   // what kind of cymbal can stand there, under the +
+        const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        t.setAttribute('class', 'kinds'); t.setAttribute('y', 14);
+        t.textContent = kinds.slice(0, 2).join('/');
+        g.querySelector('.void').append(t);
+      }
       const tapped = () => {
         if (st.kitBusy !== null && st.kitBusy !== undefined) return;
         stopLearn();
@@ -4426,7 +4434,20 @@ function drawSuperior() {
       move.addEventListener('click', () => { stopLearn(); st.kitMove = n; redo(); });
       twice(remove, 'Remove', 'Tap again', () => { stopLearn(); st.kitSel = null; sdChange(st, { a: 'kitPad', remove: n }).then(say); });
       head.append(text, move, remove);
-      mine.append(head, el('p', 'hint', 'Tap Learn beside a way of hitting it, then hit the pad that way.'));
+      mine.append(head);
+      if (piece && piece.kinds) {   // a cymbal: which one, and it stays that kind of cymbal whatever kit is loaded
+        const row = el('div', 'sd-mine'), t = el('div', 'sd-mine-text'), name = el('span', ''), change = el('button', '', 'Change');
+        const kinds = piece.kinds.join(', ').toLowerCase();
+        t.append(el('b', '', pad.type ? pad.type + ' cymbal' : 'Cymbal'), name);
+        updaters.push(() => { const now = pieceOf(pad.box), sw = st.swap[pad.box]; write(name, sw ? 'Loading ' + sdName(sw.name) + '…' : now && !now.empty ? sdName(now.name) : 'Nothing there'); });
+        change.addEventListener('click', () => openKitChoices(st, pad.box));
+        row.append(t, change);
+        mine.append(row);
+        mine.append(el('p', 'hint', pad.type && !piece.kinds.includes(pad.type)
+          ? 'This place only takes ' + kinds + ' in this sound library, so it cannot be a ' + pad.type.toLowerCase() + ' here. Move the pad to a place marked ' + pad.type + '.'
+          : (pad.type ? 'It stays a ' + pad.type.toLowerCase() + ' whatever kit you load. ' : '') + 'Tap Change to pick the exact cymbal: your pick is kept for every kit of this sound library.'));
+      }
+      mine.append(el('p', 'hint', 'Tap Learn beside a way of hitting it, then hit the pad that way.'));
       for (const a of (piece ? piece.pads : [])) {
         if (a.control) continue;   // (the pedal itself, not something that is hit)
         const row = el('div', 'sd-mine sd-art'), t = el('div', 'sd-mine-text'), on = st.kitLearn && st.kitLearn.box === pad.box && st.kitLearn.pad === a.pad;

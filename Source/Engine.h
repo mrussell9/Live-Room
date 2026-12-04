@@ -456,7 +456,8 @@ struct Member
         change of kit never moves a pad (see Engine::syncDrumSettings); a place of theirs the new kit leaves empty
         is given a drum. drumAt: the drum the player last chose for a place, by "<library>|<place>".
     */
-    struct KitPad { String name, position; std::map<String, Array<int>> notes; };
+    struct KitPad { String name, position, type; std::map<String, Array<int>> notes; };   // type: what kind of cymbal it is ("Crash"), kept there whatever the kit puts in the place
+    static String cymbalType (const String& drumName);   // Crash, Splash, China, Ride, Stack, or nothing
     Array<KitPad> kitPads;
     std::map<String, String> drumAt;
 
