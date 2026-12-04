@@ -117,4 +117,9 @@ String withPadLevel (const String& text, int box, const String& pad, float level
 String withPadLevels (const String& text, int box, const StringArray& pads, float changeDb, String& problem);
 String withCurve (const String& text, int box, const Array<Point<float>>& points, String& problem);
 String withKitDefaults (const String& text, const KitPreset* preset, bool notes, bool curves, int box, String& problem);
+/** The hi-hat pedal: the pedal number (0 open .. 127 closed) at which each sound after the first begins, written into
+    the pedal's own line in the kit (what the plugin's own hi-hat calibration sets). One number for each sound after
+    the first, none lower than the one before. asItComes: back to where a kit begins them before anything is set
+    (each sound's own height along the pedal's travel), whatever `starts` holds. */
+String withPedalStarts (const String& text, const Array<int>& starts, String& problem, bool asItComes = false);
 }

@@ -1510,7 +1510,10 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
 
     m.plugin = desc;
     m.loading = true;
+    m.seenDrums.clear();
+    m.seenHat.clear();
     rebuildHatPedalTable (m);   // (a hi-hat pedal's settings only reach Superior Drummer)
+    rebuildVelocityTable (m);   // (and Superior Drummer applies its curves itself)
     rewire (m);   // nothing is heard from this instrument until its plugin has loaded
     m.pendingState = state;
     const auto serial = ++m.loadSerial;
@@ -1546,6 +1549,8 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
                 instance->setPlayHead (&weak->transport);   // so it can follow the band's tempo and play/stop
                 member->pluginNode = weak->graph.addNode (std::move (instance));
                 weak->rewire (*member);
+                weak->rebuildVelocityTable (*member);
+                weak->syncDrumSettings (*member, true);   // (Superior Drummer: the member's own curves and hi-hat, whatever the settings held)
             }
 
             weak->touch();
@@ -1563,6 +1568,7 @@ void Engine::clearPlugin (Member& m)
     m.pendingState.reset();
     m.plugin.reset();
     rebuildHatPedalTable (m);
+    rebuildVelocityTable (m);
     m.nollySource = nullptr;   // its parameters are about to go away
     m.nollyAmpParam = m.nollyCabParam = m.nollyLinkParam = nullptr;
     m.darkglassPedalParam = m.darkglassCabParam = nullptr;
@@ -1595,7 +1601,10 @@ void Engine::openEditor (Member& m)
                                                    [this, id]
                                                    {
                                                        if (auto* member = find (id))
+                                                       {
                                                            member->window.reset();
+                                                           syncDrumSettings (*member);   // (what was changed in Superior Drummer's own window)
+                                                       }
 
                                                        sendChangeMessage();
                                                    });
@@ -2720,16 +2729,10 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
 
     // Their hi-hat pedal, if it isn't as it comes: whether hits follow it, and where each sound begins, for each
     // number of sounds a kit's hi-hat has had.   <HatPedal follow="1"><Sounds count="7" at="45 60 79 99 117 123"/></HatPedal>
-    if (withVelocityCurves && (m.hatPedal.follow || ! m.hatPedal.positions.empty() || m.hatPedal.legacyOpenAt >= 0))
+    if (withVelocityCurves && (m.hatPedal.follow || ! m.hatPedal.positions.empty()))
     {
         auto* pedal = e->createNewChildElement ("HatPedal");
         pedal->setAttribute ("follow", m.hatPedal.follow);
-
-        if (m.hatPedal.legacyOpenAt >= 0)   // (kept by an earlier version, and the kit hasn't been seen since)
-        {
-            pedal->setAttribute ("openAt", m.hatPedal.legacyOpenAt);
-            pedal->setAttribute ("closedAt", m.hatPedal.legacyClosedAt);
-        }
 
         for (const auto& [count, at] : m.hatPedal.positions)
         {
@@ -2864,20 +2867,12 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
 
                 for (const auto& number : StringArray::fromTokens (sounds->getStringAttribute ("at"), " ", ""))
                 {
-                    sound = sound && number.containsOnly ("0123456789") && number.getIntValue() <= 128 && (at.isEmpty() || number.getIntValue() >= at.getLast());
+                    sound = sound && number.containsOnly ("0123456789") && number.getIntValue() <= 127 && (at.isEmpty() || number.getIntValue() >= at.getLast());
                     at.add (number.getIntValue());
                 }
 
                 if (sound && ! at.isEmpty() && sounds->getIntAttribute ("count") == at.size() + 1)
                     m.hatPedal.positions[at.size() + 1] = at;
-            }
-
-            // an earlier version's two limits: turned into positions as soon as the kit's sounds are known
-            if (const auto openAt = pedal->getIntAttribute ("openAt", -1), closedAt = pedal->getIntAttribute ("closedAt", -1);
-                openAt >= 0 && closedAt <= 127 && openAt < closedAt && (openAt != 0 || closedAt != 127))
-            {
-                m.hatPedal.legacyOpenAt = openAt;
-                m.hatPedal.legacyClosedAt = closedAt;
             }
         }
     }
@@ -2893,10 +2888,10 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
 
     // The hi-hat's notes in the kit these settings hold (a scene can bring another kit), from the stored text:
     // the plugin itself isn't asked. Only looked at for a drummer with pedal settings of their own.
-    if (hasPlugin && (m.hatPedal.follow || ! m.hatPedal.positions.empty() || m.hatPedal.legacyOpenAt >= 0) && desc.name.containsIgnoreCase ("Superior Drummer"))
+    if (hasPlugin && m.hatPedal.follow && desc.name.containsIgnoreCase ("Superior Drummer"))
         m.hatNotes = hatNotesIn (superior::textIn (state), m.hatNotes);
 
-    const ScopeGuard hatPedalLast { [this, &m] { settleHatPedal (m); rebuildHatPedalTable (m); } };   // (once the plugin below is the member's)
+    const ScopeGuard hatPedalLast { [this, &m] { rebuildHatPedalTable (m); } };   // (once the plugin below is the member's)
 
     if (! hasPlugin)
     {
@@ -2912,7 +2907,10 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
             p->getStateInformation (current);
 
             if (! state.isEmpty() && current != state)
+            {
                 p->setStateInformation (state.getData(), (int) state.getSize());
+                syncDrumSettings (m, true);   // (Superior Drummer: its curves and hi-hat are the member's, whatever the scene held)
+            }
         }
         else
         {
@@ -3077,7 +3075,7 @@ void Engine::moveScene (int index, int delta)
 void Engine::save()
 {
     auto root = createBandXml ("LiveRoom");
-    root->setAttribute ("velocityForm", 2);   // velocity curves are kept per note (see bringStoredVelocityUpToDate)
+    root->setAttribute ("velocityForm", 3);   // (see bringStoredVelocityUpToDate)
     root->setAttribute ("currentScene", currentScene);
     root->setAttribute ("recordStems", recordStems);
     root->setAttribute ("anyPlugin", anyPlugin);
@@ -3165,7 +3163,7 @@ using VelocityCurve = Array<Point<double>>;
 
 bool soundVelocityCurve (const VelocityCurve& points)
 {
-    auto sound = points.size() >= 2 && points.size() <= 8;
+    auto sound = points.size() >= 2 && points.size() <= 16;   // (as many as Superior Drummer takes)
 
     for (int i = 0; sound && i < points.size(); ++i)
     {
@@ -3244,67 +3242,11 @@ bool Engine::setVelocityCurve (Member& m, const Array<int>& notes, const Array<P
     return true;
 }
 
-bool Engine::setHatPedal (Member& m, bool follow, const Array<int>* positions)
+void Engine::setHatFollow (Member& m, bool follow)
 {
-    const auto& own = m.hatNotes.starts;
-
-    if (positions != nullptr && ! positions->isEmpty())
-    {
-        if (own.isEmpty() || positions->size() != own.size())
-            return false;
-
-        for (int i = 0; i < positions->size(); ++i)
-            if (! isPositiveAndNotGreaterThan ((*positions)[i], 128) || (i > 0 && (*positions)[i] < (*positions)[i - 1]))
-                return false;
-    }
-
     m.hatPedal.follow = follow;
-
-    if (positions != nullptr)
-    {
-        m.hatPedal.legacyOpenAt = m.hatPedal.legacyClosedAt = -1;
-
-        if (positions->isEmpty() || *positions == own)   m.hatPedal.positions.erase (own.size() + 1);
-        else                                             m.hatPedal.positions[own.size() + 1] = *positions;
-    }
-
     rebuildHatPedalTable (m);
     dirty = true;   // saved with the band
-    return true;
-}
-
-Array<int> Engine::hatPositions (const Member& m) const
-{
-    const auto kept = m.hatPedal.positions.find (m.hatNotes.starts.size() + 1);
-    return kept != m.hatPedal.positions.end() && ! m.hatNotes.starts.isEmpty() ? kept->second : m.hatNotes.starts;
-}
-
-/*  An earlier version kept two limits, "fully open at" and "fully closed at", and stretched the pedal between
-    them in a straight line. Once the kit's sounds are known that becomes a position for each sound, where that
-    line met Superior Drummer's own (so every pedal number plays the sound it did), unless this kit already has
-    positions of its own.
-*/
-void Engine::settleHatPedal (Member& m)
-{
-    auto& pedal = m.hatPedal;
-    const auto& own = m.hatNotes.starts;
-
-    if (pedal.legacyOpenAt < 0 || own.isEmpty())
-        return;
-
-    if (pedal.positions.find (own.size() + 1) == pedal.positions.end())
-    {
-        Array<int> at;
-
-        for (const auto start : own)   // (the line was rounded to the nearest number: it reached `start` half a step early)
-            at.add (jlimit (at.isEmpty() ? 0 : at.getLast(), 128, (int) std::ceil (pedal.legacyOpenAt + (start - 0.5) * (pedal.legacyClosedAt - pedal.legacyOpenAt) / 127.0)));
-
-        if (at != own)
-            pedal.positions[own.size() + 1] = at;
-    }
-
-    pedal.legacyOpenAt = pedal.legacyClosedAt = -1;
-    dirty = true;
 }
 
 void Engine::drumSettingsSeen (Member& m, const String& text)
@@ -3312,12 +3254,341 @@ void Engine::drumSettingsSeen (Member& m, const String& text)
     if (text.isEmpty())
         return;
 
-    if (const auto now = hatNotesIn (text, m.hatNotes); ! (now == m.hatNotes) || m.hatPedal.legacyOpenAt >= 0)
+    if (const auto now = hatNotesIn (text, m.hatNotes); ! (now == m.hatNotes))
     {
         m.hatNotes = now;
-        settleHatPedal (m);
         rebuildHatPedalTable (m);
     }
+}
+
+//==============================================================================
+// Superior Drummer's own curves and hi-hat positions, and the member's copy of them (see syncDrumSettings in Engine.h)
+namespace
+{
+VelocityCurve curveOfPad (const superior::Articulation& pad)
+{
+    VelocityCurve c;
+
+    if (! pad.curveOff)
+        for (const auto& p : pad.curve)
+            c.add ({ (double) p.x, (double) p.y });
+
+    return c;
+}
+
+String curveText (const VelocityCurve& c)
+{
+    StringArray pairs;
+
+    for (const auto& p : c)
+        pairs.add (String (p.x, 4) + "," + String (p.y, 4));
+
+    return pairs.joinIntoString (" ");
+}
+
+/*  The curve most of those notes have in the member's copy, counting only notes that have one; none: empty. */
+VelocityCurve keptCurve (const Member& m, const Array<int>& notes)
+{
+    std::map<String, std::pair<int, VelocityCurve>> seen;
+    String most;
+
+    for (const auto note : notes)
+        if (const auto kept = m.velocityCurves.find (note); kept != m.velocityCurves.end())
+        {
+            const auto key = curveText (kept->second);
+            auto& entry = seen[key];
+            entry.second = kept->second;
+
+            if (++entry.first > (most.isEmpty() ? 0 : seen[most].first))
+                most = key;
+        }
+
+    return most.isEmpty() ? VelocityCurve() : seen[most].second;
+}
+
+Array<int> hitNotesOf (const superior::PieceMap& map)
+{
+    Array<int> notes;
+
+    for (const auto& pad : map.pads)
+        if (! pad.isControl())
+            for (const auto note : pad.notes)
+                if (isPositiveAndBelow (note, 128))
+                    notes.addIfNotAlreadyThere (note);
+
+    return notes;
+}
+
+/*  What is in each place of the kit: the drum, by its own name in the plugin (empty: nothing there). */
+std::map<int, String> drumsIn (const superior::Kit& kit)
+{
+    std::map<int, String> drums;
+
+    for (const auto& piece : kit.pieces)
+        if (! piece.empty)
+            drums[piece.box] = piece.library + "|" + piece.drum + "|" + piece.tool;
+
+    return drums;
+}
+
+String hatIn (const superior::Kit& kit)
+{
+    for (const auto& piece : kit.pieces)
+        if (! piece.empty && piece.kind.containsIgnoreCase ("hat"))
+            return piece.library + "|" + piece.drum + "|" + piece.tool;
+
+    return {};
+}
+
+String padCurvesText (const superior::PieceMap& map)
+{
+    StringArray pads;
+
+    for (const auto& pad : map.pads)
+        if (! pad.isControl())
+            pads.add (pad.pad + "=" + curveText (curveOfPad (pad)));
+
+    return pads.joinIntoString (";");
+}
+}
+
+/*  Hands Superior Drummer an edited copy of its settings and checks that it holds them; if it doesn't, the very
+    state it had before goes back. Returns what went wrong, or nothing.
+*/
+String Engine::writeDrumSettings (Member& m, const String& before, const String& changed)
+{
+    auto& processor = *m.processor();
+    MemoryBlock stateBefore;
+    processor.getStateInformation (stateBefore);
+
+    if (superior::write (processor, changed) && superior::sameMapping (superior::read (processor), changed))
+    {
+        touch();   // plugin settings are part of the saved band
+        return {};
+    }
+
+    processor.setStateInformation (stateBefore.getData(), (int) stateBefore.getSize());
+    return superior::sameMapping (superior::read (processor), before)
+             ? "Superior Drummer did not keep that change, so the drums are as they were."
+             : "Superior Drummer did not keep that change and could not be put back as it was. Check the plugin on the computer.";
+}
+
+/*  Remembers what the plugin holds now, so that the next look can tell what was changed inside it. */
+void Engine::noteDrumSettings (Member& m, const String& text)
+{
+    const auto kit = superior::describe (text);
+    const auto drums = drumsIn (kit);
+    m.seenDrums.clear();
+
+    for (const auto& map : superior::mapping (text))
+        if (const auto drum = drums.find (map.box); drum != drums.end())
+            m.seenDrums[map.box] = { drum->second, padCurvesText (map) };
+
+    drumSettingsSeen (m, text);
+    m.seenHat = hatIn (kit);
+    m.seenHatStarts = m.hatNotes.starts;
+}
+
+String Engine::syncDrumSettings (Member& m, bool loaded)
+{
+    auto* processor = m.processor();
+
+    if (processor == nullptr || ! isSuperior (m))
+        return {};
+
+    auto text = superior::read (*processor);
+
+    if (text.isEmpty())
+        return {};
+
+    const auto kit = superior::describe (text);
+    const auto drums = drumsIn (kit);
+    auto changed = text;
+    auto copied = false;
+    String problem;
+
+    for (const auto& map : superior::mapping (text))
+    {
+        const auto drum = drums.find (map.box);
+        const auto notes = hitNotesOf (map);
+
+        if (drum == drums.end() || notes.isEmpty())
+            continue;
+
+        const auto seen = m.seenDrums.find (map.box);
+
+        if (! loaded && seen != m.seenDrums.end() && seen->second.drum == drum->second)
+        {
+            // The same drum as last time: a curve that has changed since was changed inside the plugin. Into the copy.
+            if (seen->second.curves != padCurvesText (map))
+                for (const auto& pad : map.pads)
+                    if (! pad.isControl())
+                    {
+                        const auto curve = curveOfPad (pad);
+
+                        for (const auto note : pad.notes)
+                            if (isPositiveAndBelow (note, 128))
+                            {
+                                if (curve.isEmpty())   m.velocityCurves.erase (note);
+                                else                   m.velocityCurves[note] = curve;
+                            }
+
+                        copied = true;
+                    }
+
+            continue;
+        }
+
+        // Another drum here than last time (or the first look, or settings just loaded): the copy goes into the plugin,
+        // if it has anything for these notes and the pads don't already have it.
+        const auto kept = keptCurve (m, notes);
+
+        if (kept.isEmpty())
+            continue;
+
+        auto differs = false;
+
+        for (const auto& pad : map.pads)
+            if (! pad.isControl())
+                if (const auto own = keptCurve (m, pad.notes); ! own.isEmpty() && ! sameVelocityCurve (own, curveOfPad (pad)))
+                    differs = true;
+
+        if (differs)
+        {
+            Array<Point<float>> points;
+
+            for (const auto& p : kept)
+                points.add ({ (float) p.x, (float) p.y });
+
+            if (const auto next = superior::withCurve (changed, map.box, points, problem); next.isNotEmpty())
+                changed = next;
+        }
+    }
+
+    // The hi-hat: where each of its sounds begins, kept for each number of sounds a kit's hi-hat has had.
+    const auto hat = hatNotesIn (text, {});
+    const auto hatDrum = hatIn (kit);
+
+    if (! hat.starts.isEmpty())
+    {
+        const auto count = hat.starts.size() + 1;
+        const auto kept = m.hatPedal.positions.find (count);
+
+        if (! loaded && m.seenHat == hatDrum && m.seenHatStarts.size() == hat.starts.size())
+        {
+            if (m.seenHatStarts != hat.starts)   // (set in the plugin: its own calibration, say)
+            {
+                m.hatPedal.positions[count] = hat.starts;
+                copied = true;
+            }
+        }
+        else if (kept == m.hatPedal.positions.end())
+        {
+            m.hatPedal.positions[count] = hat.starts;   // none kept yet for a hi-hat like this: what the plugin has is the copy
+            copied = true;
+        }
+        else if (kept->second != hat.starts)
+        {
+            if (const auto next = superior::withPedalStarts (changed, kept->second, problem); next.isNotEmpty())
+                changed = next;
+        }
+    }
+
+    if (changed != text)
+    {
+        writeDrumSettings (m, text, changed);
+        text = superior::read (*processor);
+    }
+
+    noteDrumSettings (m, text);
+
+    if (copied)
+        dirty = true;   // saved with the band
+
+    return text;
+}
+
+String Engine::setDrumCurve (Member& m, int box, const Array<Point<double>>& points)
+{
+    if (! soundVelocityCurve (points))
+        return "That is not a curve Live Room can use.";
+
+    const auto text = syncDrumSettings (m);   // (first, so that nothing changed inside the plugin is lost)
+
+    if (text.isEmpty())
+        return "Live Room could not read Superior Drummer's settings.";
+
+    Array<Point<float>> shape;
+
+    for (const auto& p : points)
+        shape.add ({ (float) p.x, (float) p.y });
+
+    String problem;
+    const auto changed = superior::withCurve (text, box, shape, problem);
+
+    if (problem.isNotEmpty() || changed.isEmpty())
+        return problem.isNotEmpty() ? problem : String ("That drum is no longer in the kit.");
+
+    if (changed != text)
+        if (const auto failed = writeDrumSettings (m, text, changed); failed.isNotEmpty())
+            return failed;
+
+    // The copy: the notes that drum has in this kit, or (the whole kit) every note there is, so that it holds for any kit.
+    Array<int> notes;
+
+    if (box < 0)
+        for (int note = 0; note < 128; ++note)
+            notes.add (note);
+    else
+        for (const auto& map : superior::mapping (text))
+            if (map.box == box)
+                notes = hitNotesOf (map);
+
+    const auto straight = points.size() == 2 && std::abs (points[0].y) < 0.0005 && std::abs (points[1].y - 1.0) < 0.0005;
+
+    for (const auto note : notes)
+    {
+        if (straight)   m.velocityCurves.erase (note);
+        else            m.velocityCurves[note] = points;
+    }
+
+    noteDrumSettings (m, superior::read (*m.processor()));
+    dirty = true;   // saved with the band
+    return {};
+}
+
+String Engine::setHatStarts (Member& m, const Array<int>* positions)
+{
+    const auto text = syncDrumSettings (m);
+
+    if (text.isEmpty())
+        return "Live Room could not read Superior Drummer's settings.";
+
+    const auto own = m.hatNotes.starts;
+
+    if (own.isEmpty())
+        return "This kit doesn't say where its hi-hat sounds begin, so they can't be set here.";
+
+    if (positions != nullptr && positions->size() != own.size())
+        return "There is one pedal number for each sound after the first, from 0 to 127, and none lower than the one before.";
+
+    // (none: back to where the kit begins them before anything is set)
+    String problem;
+    const auto changed = superior::withPedalStarts (text, positions != nullptr ? *positions : Array<int>(), problem, positions == nullptr);
+
+    if (problem.isNotEmpty() || changed.isEmpty())
+        return problem.isNotEmpty() ? problem : String ("This kit's hi-hat can't be set here.");
+
+    const auto wanted = hatNotesIn (changed, {}).starts;
+
+    if (changed != text)
+        if (const auto failed = writeDrumSettings (m, text, changed); failed.isNotEmpty())
+            return failed;
+
+    m.hatPedal.positions[own.size() + 1] = wanted;
+    noteDrumSettings (m, superior::read (*m.processor()));
+    dirty = true;   // saved with the band
+    return {};
 }
 
 /*  The table the member's feed passes notes and the pedal through (see studio::HatPedalTable), or none when
@@ -3339,10 +3610,7 @@ void Engine::rebuildHatPedalTable (Member& m)
         hatTrace.controller = notes.controller;   // (the phone shows where the foot is)
 
     const auto follows = drums && pedal.follow && (notes.tipTrigger >= 0 || notes.edgeTrigger >= 0);
-    const auto own = notes.starts, at = hatPositions (m);
-    const auto stretched = drums && ! own.isEmpty() && at != own;
-
-    if (! follows && ! stretched)
+    if (! follows)
     {
         feed->setHatPedalTable (timeline, nullptr);
         return;
@@ -3356,22 +3624,6 @@ void Engine::rebuildHatPedalTable (Member& m)
         table->note[i] = (uint8) i;
         table->position[i] = (uint8) i;
     }
-
-    // Each pedal number is in one of the player's stretches (the sound it should play), and is passed on as a
-    // number inside Superior Drummer's own stretch for that sound, as far along it.
-    if (stretched)
-        for (int i = 0; i < 128; ++i)
-        {
-            auto k = 0;
-
-            while (k < at.size() && at[k] <= i)
-                ++k;
-
-            const auto from = k > 0 ? at[k - 1] : 0, to = k < at.size() ? at[k] : 128;
-            const auto ownFrom = k > 0 ? own[k - 1] : 0, ownTo = jmax (ownFrom + 1, k < own.size() ? own[k] : 128);
-            const auto low = ownFrom, high = jmin (127, ownTo - 1);
-            table->position[i] = (uint8) jlimit (jmin (low, high), high, low + (i - from) * (high - low + 1) / jmax (1, to - from));
-        }
 
     if (follows)
     {
@@ -3400,7 +3652,7 @@ void Engine::rebuildVelocityTable (Member& m)
     if (feed == nullptr)
         return;
 
-    if (m.velocityCurves.empty())
+    if (m.velocityCurves.empty() || isSuperior (m))   // (Superior Drummer applies its curves itself: see syncDrumSettings)
     {
         feed->setVelocityTable (timeline, nullptr);   // every hit passes as it came, and nothing is looked at
         return;
@@ -3419,284 +3671,55 @@ void Engine::rebuildVelocityTable (Member& m)
 }
 
 //==============================================================================
-/*  Bands, scenes and saved members kept by earlier versions held velocity curves in two older ways:
-
-      - written by the phone into Superior Drummer's own settings (inside each stored plugin state);
-      - kept by Live Room but by the drum's name in the kit ("Snare", "Cymbal 2"), which changes meaning from
-        one kit to the next.
-
-    This puts a stored band (session.xml) or the library of saved members right, once, when it is read at
-    launch, by editing what is stored: no plugin is running yet, and none is ever written to for this later
-    (recalling a scene must not interrupt the drums). The file is copied beside itself first, as
-    "<name>.before-velocity", unless such a copy is already there. Returns true if anything was changed.
-
-    For each member (and the same member in each scene):
-      - curves kept by drum name become curves for the notes those drums had in the member's stored kit;
-      - curves found inside the stored Superior Drummer settings are brought into Live Room, and the stored
-        settings put back to the kit's own, but only where that changes nothing that is heard: the kit preset
-        must be known (or the player's curves can't be told from the kit's), each drum that differs must have
-        one curve on all its pads, in straight pieces (the plugin's rounded kind can't be matched exactly),
-        where the kit itself has none (two curves one after the other are not one). Otherwise the stored
-        settings are left exactly as they are: the plugin goes on applying its curve, and the phone says so.
-      - a scene's stored settings are only put back to the kit's own if the curves in them are the ones the
-        member now has in Live Room. If they differ there is no telling which the player means, so that scene
-        keeps its settings (and, recalled, its curves inside the plugin are applied after Live Room's).
-      - scenes no longer carry curves at all.
+/*  Earlier versions kept a drummer's velocity curves and hi-hat positions themselves and applied them before the
+    plugin. With Superior Drummer they are now the plugin's own (see syncDrumSettings), so what a stored band
+    (session.xml) or the library of saved members kept for a Superior Drummer member is dropped, once, when it is
+    read at launch: the plugin's settings are left exactly as stored, and the copy starts again from them. The file
+    is copied beside itself first, as "<name>.before-velocity3". Returns true if anything was changed.
 */
-namespace
-{
-struct StoredKit
-{
-    String text;                                   // Superior Drummer's settings, if this is one of its states
-    std::map<String, Array<int>> notesOfDrum;      // by the drum's name in that kit
-    std::map<int, VelocityCurve> inside;           // the curves the player set inside the plugin, by note, if they can be brought over
-    String asKit;                                  // the settings with the kit's own curves instead
-    bool hasCurves = false;                        // some pad has a curve switched on
-};
-
-StoredKit readStoredKit (const XmlElement& member)
-{
-    StoredKit kit;
-    auto* plugin = member.getChildByName ("PLUGIN");
-    MemoryBlock state;
-
-    if (plugin == nullptr || ! plugin->getStringAttribute ("name").containsIgnoreCase ("Superior Drummer")
-         || ! state.fromBase64Encoding (member.getStringAttribute ("state")))
-        return kit;
-
-    kit.text = superior::textIn (state);
-
-    if (kit.text.isEmpty())
-        return kit;
-
-    const auto described = superior::describe (kit.text);
-    const auto now = superior::mapping (kit.text);
-    const auto shape = [] (const superior::Articulation& pad) { VelocityCurve c; if (! pad.curveOff) for (const auto& p : pad.curve) c.add ({ (double) p.x, (double) p.y }); return c; };
-
-    const auto labelOf = [&described] (int box)
-    {
-        for (const auto& piece : described.pieces)
-            if (piece.box == box && ! piece.empty)
-                return piece.label;
-
-        return String();
-    };
-
-    for (const auto& piece : now)
-        for (const auto& pad : piece.pads)
-            if (! pad.isControl())   // (the hi-hat pedal and the snare's zone sensor are controllers, and not for this)
-            {
-                kit.hasCurves = kit.hasCurves || ! shape (pad).isEmpty();
-
-                if (const auto label = labelOf (piece.box); label.isNotEmpty())
-                    for (const auto note : pad.notes)
-                        kit.notesOfDrum[label].addIfNotAlreadyThere (note);
-            }
-
-    if (! kit.hasCurves)
-        return kit;
-
-    superior::waitForKitPresets();   // (a few seconds, this once: without the kit's preset its own curves can't be known)
-    const auto index = superior::currentPreset (described);
-    String problem;
-    const auto asKit = index >= 0 ? superior::withKitDefaults (kit.text, &superior::kitPresets().getReference (index), false, true, -1, problem) : String();
-
-    if (asKit.isEmpty())
-        return kit;
-
-    const auto usual = superior::mapping (asKit);
-    std::map<int, VelocityCurve> found;
-
-    for (int p = 0; p < now.size() && p < usual.size(); ++p)
-    {
-        const auto& piece = now.getReference (p);
-        const auto& kitPiece = usual.getReference (p);
-        const superior::Articulation* first = nullptr;
-        auto differs = false, unsafe = false;
-        Array<int> notes;
-
-        for (int k = 0; k < piece.pads.size() && k < kitPiece.pads.size(); ++k)
-        {
-            const auto& pad = piece.pads.getReference (k);
-
-            if (pad.isControl())
-                continue;
-
-            const auto& kitPad = kitPiece.pads.getReference (k);
-            const auto mine = shape (pad);
-            differs = differs || ! sameVelocityCurve (mine, shape (kitPad)) || (pad.smooth != kitPad.smooth && ! mine.isEmpty());
-            unsafe = unsafe || ! shape (kitPad).isEmpty() || (pad.smooth && ! mine.isEmpty())
-                            || (first != nullptr && ! sameVelocityCurve (mine, shape (*first)));
-            first = first != nullptr ? first : &pad;
-            notes.addArray (pad.notes);
-        }
-
-        if (! differs)
-            continue;
-
-        if (unsafe || first == nullptr || ! soundVelocityCurve (shape (*first)))
-            return kit;   // one drum that can't be brought over exactly: the whole state is left as it is
-
-        for (const auto note : notes)
-        {
-            if (const auto already = found.find (note); already != found.end() && ! sameVelocityCurve (already->second, shape (*first)))
-                return kit;   // (one note, two drums, two curves)
-
-            found[note] = shape (*first);
-        }
-    }
-
-    kit.inside = found;
-    kit.asKit = asKit;
-    return kit;
-}
-
-/*  The member's own curves as stored, in either form, as curves by note. */
-std::map<int, VelocityCurve> storedCurves (const XmlElement& member, const StoredKit& kit)
-{
-    std::map<int, VelocityCurve> curves;
-
-    for (auto* e : member.getChildWithTagNameIterator ("Velocity"))
-    {
-        VelocityCurve points;
-
-        for (const auto& pair : StringArray::fromTokens (e->getStringAttribute ("points"), " ", ""))
-            points.add ({ pair.upToFirstOccurrenceOf (",", false, false).getDoubleValue(), pair.fromFirstOccurrenceOf (",", false, false).getDoubleValue() });
-
-        Array<int> notes;
-
-        if (e->hasAttribute ("notes"))
-        {
-            for (const auto& note : StringArray::fromTokens (e->getStringAttribute ("notes"), " ", ""))
-                notes.add (note.getIntValue());
-        }
-        else if (const auto drum = e->getStringAttribute ("drum"); drum == "*")   // the older way, by the drum's name
-        {
-            for (int note = 0; note < 128; ++note)
-                notes.add (note);
-        }
-        else if (const auto found = kit.notesOfDrum.find (drum); found != kit.notesOfDrum.end())
-        {
-            notes = found->second;
-        }
-
-        if (soundVelocityCurve (points))
-            for (const auto note : notes)
-                if (isPositiveAndBelow (note, 128))
-                    curves[note] = points;
-    }
-
-    return curves;
-}
-
-void writeStoredCurves (XmlElement& member, const std::map<int, VelocityCurve>& curves)
-{
-    for (int i = member.getNumChildElements(); --i >= 0;)
-        if (member.getChildElement (i)->hasTagName ("Velocity"))
-            member.removeChildElement (member.getChildElement (i), true);
-
-    std::map<String, StringArray> notesWith;
-
-    for (const auto& [note, points] : curves)
-    {
-        StringArray pairs;
-
-        for (const auto& p : points)
-            pairs.add (String (p.x, 4) + "," + String (p.y, 4));
-
-        notesWith[pairs.joinIntoString (" ")].add (String (note));
-    }
-
-    for (const auto& [points, notes] : notesWith)
-    {
-        auto* e = member.createNewChildElement ("Velocity");
-        e->setAttribute ("notes", notes.joinIntoString (" "));
-        e->setAttribute ("points", points);
-    }
-}
-
-void storeAsKit (XmlElement& member, const StoredKit& kit)
-{
-    MemoryBlock state;
-
-    if (state.fromBase64Encoding (member.getStringAttribute ("state")))
-        if (const auto changed = superior::withText (state, kit.asKit); ! changed.isEmpty() && superior::sameMapping (superior::textIn (changed), kit.asKit))
-            member.setAttribute ("state", changed.toBase64Encoding());
-}
-
-/*  One stored member put right (see above). Returns the curves they have in Live Room afterwards. */
-std::map<int, VelocityCurve> bringMemberUpToDate (XmlElement& member)
-{
-    const auto kit = readStoredKit (member);
-    auto curves = storedCurves (member, kit);
-
-    if (curves.empty() && ! kit.inside.empty())
-    {
-        MemoryBlock state, changed;
-
-        // only if the stored settings really can be put back to the kit's own: otherwise the curve would be applied twice
-        if (state.fromBase64Encoding (member.getStringAttribute ("state"))
-             && ! (changed = superior::withText (state, kit.asKit)).isEmpty()
-             && superior::sameMapping (superior::textIn (changed), kit.asKit))
-        {
-            member.setAttribute ("state", changed.toBase64Encoding());
-            curves = kit.inside;
-        }
-    }
-
-    writeStoredCurves (member, curves);
-    member.removeAttribute ("velocityImported");
-    return curves;
-}
-}
-
 bool Engine::bringStoredVelocityUpToDate (XmlElement& root, const File& file)
 {
-    if (root.getIntAttribute ("velocityForm") >= 2)
+    if (root.getIntAttribute ("velocityForm") >= 3)
         return false;
 
     const auto before = root.toString();
-    std::map<int, std::map<int, VelocityCurve>> curvesOf;   // by the member's number in the band
 
-    if (root.hasTagName ("SavedMembers"))
+    const std::function<void (XmlElement&)> visit = [&visit] (XmlElement& e)
     {
-        for (auto* saved : root.getChildWithTagNameIterator ("SavedMember"))
-            for (auto* member : saved->getChildWithTagNameIterator ("Member"))
-                bringMemberUpToDate (*member);
-    }
-    else
-    {
-        for (auto* member : root.getChildWithTagNameIterator ("Member"))
-            curvesOf[member->getIntAttribute ("id")] = bringMemberUpToDate (*member);
+        if (e.hasTagName ("Member"))
+        {
+            auto* plugin = e.getChildByName ("PLUGIN");
 
-        for (auto* scene : root.getChildWithTagNameIterator ("Scene"))
-            if (auto* band = scene->getChildByName ("Band"))
-                for (auto* member : band->getChildWithTagNameIterator ("Member"))
+            if (plugin != nullptr && plugin->getStringAttribute ("name").containsIgnoreCase ("Superior Drummer"))
+            {
+                while (auto* curve = e.getChildByName ("Velocity"))
+                    e.removeChildElement (curve, true);
+
+                if (auto* pedal = e.getChildByName ("HatPedal"))
                 {
-                    const auto kit = readStoredKit (*member);
-                    const auto& mine = curvesOf[member->getIntAttribute ("id")];
-                    auto same = ! kit.inside.empty();
-
-                    for (const auto& [note, points] : kit.inside)
-                        if (const auto has = mine.find (note); has == mine.end() || ! sameVelocityCurve (has->second, points))
-                            same = false;
-
-                    if (same)
-                        storeAsKit (*member, kit);   // Live Room applies these now: the scene's settings need them no longer
-
-                    writeStoredCurves (*member, {});   // (a scene carries none)
-                    member->removeAttribute ("velocityImported");
+                    pedal->deleteAllChildElements();
+                    pedal->removeAttribute ("openAt");
+                    pedal->removeAttribute ("closedAt");
                 }
-    }
+            }
 
+            e.removeAttribute ("velocityImported");
+            return;
+        }
+
+        for (auto* child : e.getChildIterator())
+            visit (*child);
+    };
+
+    visit (root);
     const auto changed = root.toString() != before;
-    root.setAttribute ("velocityForm", 2);   // (written with the next ordinary save if nothing needed putting right)
+    root.setAttribute ("velocityForm", 3);   // (written with the next ordinary save if nothing needed putting right)
 
     if (! changed)
         return false;
 
     if (file.existsAsFile())
-        if (const auto copy = file.getSiblingFile (file.getFileName() + ".before-velocity"); ! copy.existsAsFile())
+        if (const auto copy = file.getSiblingFile (file.getFileName() + ".before-velocity3"); ! copy.existsAsFile())
             file.copyFileTo (copy);
 
     return true;

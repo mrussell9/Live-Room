@@ -197,30 +197,31 @@ var describeHits (const DrumHits& drumHits, int after)
 struct DrumChange { int tag = 0; bool ok = true; String message; int millis = 0; };
 DrumChange lastDrumChange;   // message thread only
 
-/*  Live Room keeps a velocity curve per incoming note; the phone talks in drums. This is the curve most of
-    those notes have (a note with none has the straight line from corner to corner), as the phone draws it, and
-    whether some of them have another.
+/*  The curve most of those pads have in Superior Drummer (a pad with none has the straight line from corner to
+    corner), as the phone draws it, and whether some of them have another.
 */
-Array<var> curveOfNotes (const Member& m, const Array<int>& notes, bool& someDiffer)
+Array<var> curveOfPads (const Array<superior::Articulation>& pads, bool& someDiffer)
 {
-    const Array<Point<double>> straight { Point<double> (0.0, 0.0), Point<double> (1.0, 1.0) };
-    const auto listed = [] (const Array<Point<double>>& points)
+    const auto listed = [] (const superior::Articulation& pad)
     {
         Array<var> list;
 
-        for (const auto& p : points)
-            list.add (Array<var> { std::round (p.x * 10000.0) / 10000.0, std::round (p.y * 10000.0) / 10000.0 });
+        if (! pad.curveOff)
+            for (const auto& p : pad.curve)
+                list.add (Array<var> { std::round ((double) p.x * 10000.0) / 10000.0, std::round ((double) p.y * 10000.0) / 10000.0 });
+
+        if (list.isEmpty())
+            list = { var (Array<var> { 0.0, 0.0 }), var (Array<var> { 1.0, 1.0 }) };
 
         return list;
     };
 
-    std::map<String, std::pair<int, Array<var>>> seen;   // each different curve: how many notes have it
+    std::map<String, std::pair<int, Array<var>>> seen;   // each different curve: how many pads have it
     String most;
 
-    for (const auto note : notes)
+    for (const auto& pad : pads)
     {
-        const auto kept = m.velocityCurves.find (note);
-        const auto list = listed (kept != m.velocityCurves.end() ? kept->second : straight);
+        const auto list = listed (pad);
         const auto key = JSON::toString (var (list), true);
         auto& entry = seen[key];
         entry.second = list;
@@ -230,18 +231,18 @@ Array<var> curveOfNotes (const Member& m, const Array<int>& notes, bool& someDif
     }
 
     someDiffer = seen.size() > 1;
-    return most.isEmpty() ? listed (straight) : seen[most].second;
+    return most.isEmpty() ? listed ({}) : seen[most].second;
 }
 
 /*  Everything the "Pads & notes" and "Velocity" pages show: each drum's pads, their notes, and its curve. */
 String describeDrumMap (Engine& engine, Member& m)
 {
-    const auto text = superior::read (*m.processor());
+    // (Superior Drummer's curves and hi-hat positions are the ones shown; this also takes what was changed inside the
+    // plugin into the member's copy, and writes the copy into a kit that is new)
+    const auto text = engine.syncDrumSettings (m);
     const auto kit = superior::describe (text);
     Array<var> pieces;
-    auto pluginCurves = 0;
-
-    engine.drumSettingsSeen (m, text);   // (the hi-hat's notes in this kit, for a drummer whose hits follow the pedal)
+    Array<superior::Articulation> everyPad;
 
     for (const auto& map : superior::mapping (text))
     {
@@ -257,8 +258,8 @@ String describeDrumMap (Engine& engine, Member& m)
             }
 
         Array<var> pads;
-        Array<int> hitNotes;   // the notes of everything on this drum that is hit (not its pedal or sensor)
-        auto hasPads = false, inPlugin = false;
+        Array<superior::Articulation> hitPads;   // everything on this drum that is hit (not its pedal or sensor) and has a note
+        auto hasPads = false;
 
         for (const auto& pad : map.pads)
         {
@@ -277,23 +278,21 @@ String describeDrumMap (Engine& engine, Member& m)
             pads.add (a);
 
             hasPads = hasPads || ! pad.isControl();
-            inPlugin = inPlugin || (! pad.isControl() && ! pad.curveOff && ! pad.curve.isEmpty());
 
-            if (! pad.isControl())
-                for (const auto note : pad.notes)
-                    hitNotes.addIfNotAlreadyThere (note);
+            if (! pad.isControl() && ! pad.notes.isEmpty())
+            {
+                hitPads.add (pad);
+                everyPad.add (pad);
+            }
         }
 
-        // The curve shown and changed is Live Room's own: the one kept for the notes this drum has in this kit,
-        // applied before the plugin. (A kit can also have curves inside the plugin, its own or set there by
-        // hand: those come after.)
+        // The curve shown and changed is Superior Drummer's own for this drum.
         auto someDiffer = false;
         set (o, "pads", pads);
-        set (o, "curve", hasPads && ! hitNotes.isEmpty() ? var (curveOfNotes (m, hitNotes, someDiffer)) : var());
+        set (o, "curve", hasPads && ! hitPads.isEmpty() ? var (curveOfPads (hitPads, someDiffer)) : var());
         set (o, "differs", someDiffer);   // some pads of this drum have another curve than the one shown
-        set (o, "inPlugin", inPlugin);
+        set (o, "inPlugin", false);       // (an earlier page asked whether the plugin had a curve as well as Live Room's)
         pieces.add (o);
-        pluginCurves += inPlugin ? 1 : 0;
     }
 
     auto result = object();
@@ -306,15 +305,10 @@ String describeDrumMap (Engine& engine, Member& m)
     set (root, "valid", kit.valid);
     set (root, "preset", kit.preset);
     set (root, "presetKnown", superior::currentPreset (kit) >= 0);
-    set (root, "pluginCurves", pluginCurves);        // how many drums have a curve inside the plugin as well
-
-    Array<int> everyNote;
-
-    for (int note = 0; note < 128; ++note)
-        everyNote.add (note);
+    set (root, "pluginCurves", 0);
 
     auto kitDiffers = false;
-    set (root, "kitCurve", curveOfNotes (m, everyNote, kitDiffers));   // "Whole kit": every note there is, whatever the kit
+    set (root, "kitCurve", curveOfPads (everyPad, kitDiffers));   // "Whole kit": the curve most pads of the kit have
     set (root, "kitDiffers", kitDiffers);
 
     if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())   // developer aid, only in a test copy
@@ -336,7 +330,7 @@ String describeDrumMap (Engine& engine, Member& m)
 
     for (const auto& name : m.hatNotes.sounds)             sounds.add (name);
     for (const auto start : m.hatNotes.starts)             own.add (start);
-    for (const auto position : engine.hatPositions (m))    at.add (position);
+    for (const auto start : m.hatNotes.starts)             at.add (start);
 
     set (pedal, "follow", m.hatPedal.follow);
     set (pedal, "sounds", sounds);
@@ -359,8 +353,9 @@ String describeDrumMap (Engine& engine, Member& m)
     back. A request that doesn't make sense changes nothing. If the plugin doesn't then hold what it was given,
     the settings it had before are put back. Either way the phone is told (see lastDrumChange).
 */
-/*  "padCurve", and "padDefaults" for curves: Live Room's own velocity curves, kept with the member and applied
-    before the plugin. Nothing is written to the plugin, so nothing it is playing is disturbed.
+/*  "padCurve", and "padDefaults" for curves. Superior Drummer: the plugin's own curve for that drum is written (and
+    Live Room keeps a copy, to write again when the kit changes). Any other instrument: Live Room's own curve for
+    every note, applied before the plugin.
 */
 void changeVelocityCurve (Engine& engine, Member& m, const var& command)
 {
@@ -389,31 +384,20 @@ void changeVelocityCurve (Engine& engine, Member& m, const var& command)
             points.clear();   // (and so refused below)
     }
 
-    // Which notes: those the drum in that place has in the kit as it is now (everything on it that is hit), or,
-    // for the whole kit, every note there is, so that it holds for any kit. Something that isn't a drum kit
-    // has one curve for every note too.
-    Array<int> notes;
-
-    if (box < 0 || ! isSuperior (m))
+    if (isSuperior (m))
     {
-        for (int note = 0; note < 128; ++note)
-            notes.add (note);
+        problem = points.isEmpty() ? String ("That is not a curve Live Room can use.") : engine.setDrumCurve (m, box, points);
     }
     else
     {
-        for (const auto& piece : superior::mapping (superior::read (*m.processor())))
-            if (piece.box == box)
-                for (const auto& pad : piece.pads)
-                    if (! pad.isControl())
-                        for (const auto note : pad.notes)
-                            notes.addIfNotAlreadyThere (note);
+        Array<int> notes;
 
-        if (notes.isEmpty())
-            problem = "That drum is not in the kit, or no note plays it.";
+        for (int note = 0; note < 128; ++note)
+            notes.add (note);
+
+        if (! engine.setVelocityCurve (m, notes, points))
+            problem = "That is not a curve Live Room can use.";
     }
-
-    if (problem.isEmpty() && ! engine.setVelocityCurve (m, notes, points))   // (all of them or none)
-        problem = "That is not a curve Live Room can use.";
 
     lastDrumChange = { (int) command["tag"], problem.isEmpty(), problem, roundToInt (Time::getMillisecondCounterHiRes() - started) };
 }
@@ -428,8 +412,7 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
     if (action == "padHat")
     {
         // The hi-hat pedal: {"follow": true}, {"at": [8, 30, 60, 90, 117, 126]} (where each sound after the first begins)
-        // or {"reset": true} (Superior Drummer's own). Kept by Live Room and applied before the plugin, like the curves:
-        // nothing is written to Superior Drummer.
+        // or {"reset": true} (the kit preset's own). The positions are Superior Drummer's own: they are written into it.
         const auto started = Time::getMillisecondCounterHiRes();
         const auto follow = command["follow"];
         const auto has = [&command] (const char* name) { return command.hasProperty (name); };
@@ -447,12 +430,16 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
         else
         {
             const auto wantFollow = has ("follow") ? (bool) follow : m.hatPedal.follow;
-            const Array<int> none;
-
             if (wantFollow && m.hatNotes.tipTrigger < 0 && m.hatNotes.edgeTrigger < 0)   // (the page that asks has just read the kit)
                 problem = "This kit's hi-hat has no trigger sound with a note, so its hits can't follow the pedal.";
-            else if (! engine.setHatPedal (m, wantFollow, has ("at") ? &at : has ("reset") ? &none : nullptr))
-                problem = "There is one pedal number for each sound after the first, from 0 to 128, and none lower than the one before.";
+            else
+            {
+                if (has ("at") || has ("reset"))
+                    problem = engine.setHatStarts (m, has ("at") ? &at : nullptr);
+
+                if (problem.isEmpty() && wantFollow != m.hatPedal.follow)
+                    engine.setHatFollow (m, wantFollow);
+            }
         }
 
         lastDrumChange = { (int) command["tag"], problem.isEmpty(), problem, roundToInt (Time::getMillisecondCounterHiRes() - started) };
@@ -1929,11 +1916,19 @@ void Remote::apply (Engine& engine, const var& command)
         else if (isPositiveAndBelow ((int) command["n"], superior::kitPresets().size()))
         {
             if (superior::loadPreset (*thing->processor(), superior::kitPresets().getReference ((int) command["n"])))
+            {
                 engine.touch();
+                engine.syncDrumSettings (*thing, true);   // (the member's curves and hi-hat, into the new kit)
+            }
         }
 
         if (changed.isNotEmpty() && changed != text && superior::write (*thing->processor(), changed))
+        {
             engine.touch();
+
+            if (action == "kitDrum")
+                engine.syncDrumSettings (*thing);   // (the member's curve for that pad, onto the new drum)
+        }
 
     }
     else if (action == "padCurve" && thing != nullptr && thing->processor() != nullptr && thing->isInstrumentPlugin() && ! isSuperior (*thing))

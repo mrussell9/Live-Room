@@ -439,21 +439,28 @@ struct Member
     */
     std::map<int, Array<Point<double>>> velocityCurves;
 
-    /** A drummer's hi-hat pedal (see Engine::setHatPedal). They belong to the member as the curves do.
+    /** With Superior Drummer the curves are the plugin's own: the list above is then Live Room's copy of them, by the
+        note each pad has, written into the plugin again when the kit changes (see Engine::syncDrumSettings). These
+        are what was last seen in the plugin, place by place in the kit: the drum that was there and its pads'
+        curves, and the hi-hat with where its sounds began. Not saved.
+    */
+    struct SeenDrum { String drum, curves; };
+    std::map<int, SeenDrum> seenDrums;
+    String seenHat;
+    Array<int> seenHatStarts;
+
+    /** A drummer's hi-hat pedal. They belong to the member as the curves do.
         follow: a hit on the hi-hat is passed to Superior Drummer as its "trigger" note, so that the pedal's
         position chooses the sound (wide open .. closed .. tight) instead of the kit's own open-or-closed.
-        positions: for a kit whose hi-hat has that many sounds (the key), the pedal number, as the player's kit
-        sends it (0 open .. 127 closed), at which each sound after the first begins: one fewer than the sounds,
-        never going down; two alike leave out the sound between them, and 128 is "never". What arrives is passed
-        on as a position inside Superior Drummer's own stretch for that sound. No entry: Superior Drummer's own.
-        legacy: the "fully open at" and "fully closed at" an earlier version kept (-1: none), until the kit is
-        known and they can be turned into positions.
+        positions: Live Room's copy of where Superior Drummer begins each of the hi-hat's sounds after the first
+        (pedal numbers, 0 open .. 127 closed; what the plugin's own hi-hat calibration sets), for each number of
+        sounds a kit's hi-hat has had (the key). The plugin's are the ones that count: the copy is written into it
+        when the kit changes (see Engine::syncDrumSettings).
     */
     struct HatPedal
     {
         bool follow = false;
         std::map<int, Array<int>> positions;
-        int legacyOpenAt = -1, legacyClosedAt = -1;
     };
     HatPedal hatPedal;
 
@@ -556,12 +563,26 @@ public:
         empty list goes back to Superior Drummer's own; otherwise one for each sound of this kit's hi-hat after
         the first, 0..128 and never going down. False, changing nothing, if they aren't that.
     */
-    bool setHatPedal (Member&, bool follow, const Array<int>* positions);
-    Array<int> hatPositions (const Member&) const;   // those in use with the kit as it is (Superior Drummer's own if none were set)
+    void setHatFollow (Member&, bool follow);
 
-    /** Superior Drummer's settings text for this member, whenever anyone has it in hand (it is never read from
-        the plugin for this): which notes its hi-hat has in the kit as it is now. Empty text is ignored.
+    /** Superior Drummer's own velocity curves and hi-hat positions, and Live Room's copy of them (kept with the member,
+        by note, so that it outlasts a change of kit), made the same. A drum that is still the one last seen there:
+        whatever was changed inside the plugin is taken into the copy. A new drum in that place, a new kit, or
+        settings Live Room has just loaded (a scene, a saved band: `loaded`): the copy is written into the plugin.
+        Returns the plugin's settings text as it then is (empty: not Superior Drummer, or it can't be read).
     */
+    String syncDrumSettings (Member&, bool loaded = false);
+
+    /** One curve for every pad of the drum in that place of the kit (-1: every drum), written into Superior Drummer
+        and kept in the copy. Returns what went wrong (nothing changed then), or nothing. */
+    String setDrumCurve (Member&, int box, const Array<Point<double>>& points);
+
+    /** Where each of the hi-hat's sounds after the first begins (pedal numbers, 0..127), written into Superior Drummer
+        and kept in the copy; none: back to where the kit begins them before anything is set. Returns what went wrong, or nothing. */
+    String setHatStarts (Member&, const Array<int>* positions);
+
+    /** Superior Drummer's settings text for this member, whenever anyone has it in hand: which notes its hi-hat
+        has in the kit as it is now. Empty text is ignored. */
     void drumSettingsSeen (Member&, const String& text);
     Array<Member*> attachmentsOf (int ownerId) const;
     Member* micOf (int ownerId) const;
@@ -711,7 +732,8 @@ private:
     File pictureFile (const Member&) const;
     void rebuildVelocityTable (Member&);
     void rebuildHatPedalTable (Member&);
-    void settleHatPedal (Member&);
+    String writeDrumSettings (Member&, const String& before, const String& changed);
+    void noteDrumSettings (Member&, const String& text);
     bool bringStoredVelocityUpToDate (XmlElement& sessionOrLibrary, const File& itsFile);
 
     File dataDir;

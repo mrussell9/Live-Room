@@ -1610,6 +1610,53 @@ String withCurve (const String& text, int boxNumber, const Array<Point<float>>& 
     return lines.joinIntoString ("\n");
 }
 
+String withPedalStarts (const String& text, const Array<int>& starts, String& problem, bool asItComes)
+{
+    problem.clear();
+
+    for (int i = 0; ! asItComes && i < starts.size(); ++i)
+        if (! isPositiveAndBelow (starts[i], 128) || (i > 0 && starts[i] < starts[i - 1]))
+        {
+            problem = "There is one pedal number for each sound after the first, from 0 to 127, and none lower than the one before.";
+            return {};
+        }
+
+    auto lines = StringArray::fromLines (text);
+
+    for (const auto& box : boxesIn (lines))
+    {
+        const auto pads = padsIn (lines, box);
+
+        for (const auto& pad : pads.pads)
+        {
+            if (pad.curveFirst < 0 || ! isControlPad (pads, pad, lines) || ! padLabel (pad.name).containsIgnoreCase ("Pedal"))
+                continue;
+
+            // its points, first to last: "<number> <which sound, as a height> <pedal position>"
+            Array<int> pointLines;
+
+            for (int i = pad.curveFirst + 1; i < pad.curveLast; ++i)
+                if (wordsOf (lines[i]).size() == 3)
+                    pointLines.add (i);
+
+            if (asItComes ? pointLines.size() < 3 : pointLines.size() != starts.size() + 2)
+                continue;
+
+            for (int k = 1; k < pointLines.size() - 1; ++k)
+            {
+                const auto words = wordsOf (lines[pointLines[k]]);
+                lines.set (pointLines[k], words[0] + " " + words[1] + " " + (asItComes ? words[1] : fraction ((float) starts[k - 1] / 127.0f)));
+            }
+
+            setValue (lines, "PresetAltered", "1");
+            return lines.joinIntoString ("\n");
+        }
+    }
+
+    problem = "This kit's hi-hat doesn't have that many sounds.";
+    return {};
+}
+
 String withKitDefaults (const String& text, const KitPreset* preset, bool notes, bool curves, int boxNumber, String& problem)
 {
     problem.clear();

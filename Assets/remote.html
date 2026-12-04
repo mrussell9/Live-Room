@@ -3598,8 +3598,8 @@ function sdPadLevel(st, box, a) {
   return row;
 }
 
-// The hi-hat pedal (Live Room keeps these for the drummer and applies them before Superior Drummer: nothing is written
-// to the plugin). One change at a time is sent; changes made faster than Live Room answers become one.
+// The hi-hat pedal (the positions are Superior Drummer's own, the ones its hi-hat calibration sets: a change here is
+// written into the plugin, and Live Room keeps a copy to write again when the kit changes). One change at a time is sent; changes made faster than Live Room answers become one.
 function sdPedalSend(st, change) {
   const job = st.pedalJob || (st.pedalJob = { want: {}, sent: {}, sending: false, timer: 0 });
   if (change.reset) delete job.want.at;
@@ -3695,7 +3695,7 @@ function openPedalPositions(st) {
   const tall = () => Math.max(100, track.clientHeight - 2 * PAD);
   let chosen = st.pedalChosen !== undefined && st.pedalChosen < count ? st.pedalChosen : closedAt();
   let live = null, listen = null, note = '';
-  const limit = (a, k, v) => Math.max(k ? a[k - 1] : 0, Math.min(k < a.length - 1 ? a[k + 1] : 128, Math.round(v)));
+  const limit = (a, k, v) => Math.max(k ? a[k - 1] : 0, Math.min(k < a.length - 1 ? a[k + 1] : 127, Math.round(v)));
   // Labels that would sit on top of each other are moved apart, staying in order and inside the bar's height.
   const apart = (ys, gap, lo, hi) => {
     const o = ys.slice();
@@ -4369,7 +4369,7 @@ function drawSuperior() {
   // ---- the velocity curve, for one piece (box) or for every note there is (-1)
   const curvePart = (target) => {
     const all = target < 0, cv = st.cv, status = el('span', 'sd-st'), card = part('curve', 'Velocity curve', status);
-    card.append(el('p', 'sd-kept', 'Kept by Live Room: it stays when you change kit.'));
+    card.append(el('p', 'sd-kept', 'This is Superior Drummer\'s own curve. Live Room keeps a copy and puts it back when you change kit.'));
     if (!st.map) { card.append(el('p', 'hint', 'Reading the curve…')); return card; }
     const live = () => (st.map ? st.map.pieces.filter(p => !p.empty && p.curve) : []);
     const mine = () => live().find(p => p.box === target);
@@ -4377,7 +4377,7 @@ function drawSuperior() {
       card.append(el('p', 'hint', pc && pc.empty ? 'There is nothing in this place of the kit to shape.' : 'No note plays this piece yet, so there are no hits to shape. Give it a note below first.'));
       return card;
     }
-    // Live Room keeps a curve for each note. One piece: the curve of the notes it has in this kit. Whole kit: of every note there is.
+    // Superior Drummer's own curves. One piece: the curve most of its pads have. Whole kit: the one most pads of the kit have.
     const read = () => { if (all) return (st.map && st.map.kitCurve) || null; const p = mine(); return p ? p.curve : null; };
     // what this drawing of the page changes is fixed now: a curve still on its way when another piece is chosen goes nowhere
     const onTarget = () => (keep.sel === null ? -1 : keep.sel) === target;
@@ -4414,8 +4414,6 @@ function drawSuperior() {
       const pts = pad.points();
       presets.show(pts ? SD_CURVES.findIndex(c => sdSame(c[1], pts)) : -1);
       const every = live(), one = mine();
-      // The curve here is Live Room's, applied before the plugin. A kit can have curves inside Superior Drummer too
-      // (its own, or ones set there by hand): they are not shown here, and come after this one.
       const inside = all ? every.filter(p => p.inPlugin).length : one && one.inPlugin ? 1 : 0;
       const uneven = all ? !!(st.map && st.map.kitDiffers) : !!(one && one.differs);
       const why = [uneven ? (all ? 'Not every pad has this curve at the moment: this is the one most of them have.' : 'Some pads of this drum have a different curve: this is the one most of them have.') : '',
