@@ -448,6 +448,17 @@ struct Member
     std::map<int, SeenDrum> seenDrums;
     String seenHat;
     Array<int> seenHatStarts;
+    String seenPreset;
+
+    /** The player's own kit: the pads they really have, each with the place in the kit it stands at (the plugin's
+        name for the place: "Cymbal1", "Tom4"..., with "#2" for the second of two places that share one) and the notes it sends, by the way of hitting each plays ("Crash",
+        "Bow Tip"...). When the kit in the plugin changes, each pad's notes are given to its own place again, so a
+        change of kit never moves a pad (see Engine::syncDrumSettings); a place of theirs the new kit leaves empty
+        is given a drum. drumAt: the drum the player last chose for a place, by "<library>|<place>".
+    */
+    struct KitPad { String name, position; std::map<String, Array<int>> notes; };
+    Array<KitPad> kitPads;
+    std::map<String, String> drumAt;
 
     /** A drummer's hi-hat pedal. They belong to the member as the curves do.
         follow: a hit on the hi-hat is passed to Superior Drummer as its "trigger" note, so that the pedal's
@@ -580,6 +591,18 @@ public:
     /** Where each of the hi-hat's sounds after the first begins (pedal numbers, 0..127), written into Superior Drummer
         and kept in the copy; none: back to where the kit begins them before anything is set. Returns what went wrong, or nothing. */
     String setHatStarts (Member&, const Array<int>* positions);
+
+    /** The player's own kit (see Member::kitPads). Each returns what went wrong (nothing changed then), or nothing.
+        add: a pad that sends those notes, standing at that place of the kit as it is now (a pad already there is
+        replaced). move: to another place. remove: the pad is forgotten; its notes stay where they are. */
+    String addKitPad (Member&, const String& name, int box, const Array<int>& notes);
+    String moveKitPad (Member&, int index, int box);
+    String removeKitPad (Member&, int index);
+    void kitPadNotesSet (Member&, int box, const String& pad);            // a pad's notes were set by hand: the copy follows
+    void drumChosen (Member&, const String& textBefore, int box, const String& drum);
+    String placeOf (const String& text, int box) const;                   // a place's lasting name (see Member::kitPads), from its number in this kit
+    int boxOf (const String& text, const String& place) const;            // and back (-1: this kit has no such place)
+    String withKitPads (const Member&, const String& text) const;         // the settings with every pad's notes at its own place
 
     /** Superior Drummer's settings text for this member, whenever anyone has it in hand: which notes its hi-hat
         has in the kit as it is now. Empty text is ignored. */

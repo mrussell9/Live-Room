@@ -343,6 +343,33 @@ String describeDrumMap (Engine& engine, Member& m)
     set (pedal, "edge", edgeNotes);
     set (root, "pedal", pedal);
 
+    // The player's own kit (Member::kitPads): each pad, the place it stands at and whether this kit has that place.
+    Array<var> myKit;
+
+    for (const auto& pad : m.kitPads)
+    {
+        auto o = object();
+        Array<var> notes;
+        const auto box = engine.boxOf (text, pad.position);
+        String place;
+
+        for (const auto& piece : kit.pieces)
+            if (piece.box == box)
+                place = piece.label;
+
+        for (const auto& [label, has] : pad.notes)
+            for (const auto note : has)
+                notes.add (note);
+
+        set (o, "name", pad.name);
+        set (o, "position", pad.position);
+        set (o, "box", box);        // -1: this kit has no such place, so the pad plays whatever the kit gives its notes
+        set (o, "place", place);
+        set (o, "notes", notes);
+        myKit.add (o);
+    }
+
+    set (root, "myKit", myKit);
     set (root, "pieces", pieces);
     set (root, "result", result);
     set (root, "hits", describeHits (engine.drumHits, engine.drumHits.total()));
@@ -452,6 +479,30 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
         return;
     }
 
+    if (action == "kitPad")
+    {
+        // The player's own kit: {"add": {"name", "box", "notes": [49, 55]}}, {"move": 0, "box": 8} or {"remove": 0}
+        const auto started = Time::getMillisecondCounterHiRes();
+        String problem;
+
+        if (const auto add = command["add"]; add.isObject())
+        {
+            Array<int> notes;
+            const auto* list = add["notes"].getArray();
+
+            for (int i = 0; list != nullptr && i < list->size(); ++i)
+                notes.add (isWhole ((*list)[i]) ? (int) (*list)[i] : -1);
+
+            problem = isWhole (add["box"]) ? engine.addKitPad (m, add["name"].toString(), (int) add["box"], notes) : String ("That place is not in the kit.");
+        }
+        else if (isWhole (command["move"]) && isWhole (command["box"]))   problem = engine.moveKitPad (m, (int) command["move"], (int) command["box"]);
+        else if (isWhole (command["remove"]))                             problem = engine.removeKitPad (m, (int) command["remove"]);
+        else                                                              problem = "Nothing was changed.";
+
+        lastDrumChange = { (int) command["tag"], problem.isEmpty(), problem, roundToInt (Time::getMillisecondCounterHiRes() - started) };
+        return;
+    }
+
     // anything that isn't a whole number goes in as one that will be refused
     const auto notesIn = [&isWhole] (const var& v, Array<int>& notes)
     {
@@ -538,6 +589,9 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
         result.ok = problem.isEmpty();
         result.message = problem;
     }
+
+    if (result.ok && (action == "padNotes" || action == "padLearn"))
+        engine.kitPadNotesSet (m, box, command["pad"].toString());   // (a pad of the player's own kit: its copy follows)
 
     lastDrumChange = { (int) command["tag"], result.ok, result.message, result.millis };
 }
@@ -1927,7 +1981,10 @@ void Remote::apply (Engine& engine, const var& command)
             engine.touch();
 
             if (action == "kitDrum")
+            {
+                engine.drumChosen (*thing, text, (int) command["box"], command["drum"].toString());   // (theirs for that place from now on)
                 engine.syncDrumSettings (*thing);   // (the member's curve for that pad, onto the new drum)
+            }
         }
 
     }
@@ -1935,7 +1992,7 @@ void Remote::apply (Engine& engine, const var& command)
     {
         changeVelocityCurve (engine, *thing, command);   // any other MIDI instrument: one curve for every note
     }
-    else if ((action == "padNotes" || action == "padLearn" || action == "padCurve" || action == "padDefaults" || action == "padLevel" || action == "padHat")
+    else if ((action == "padNotes" || action == "padLearn" || action == "padCurve" || action == "padDefaults" || action == "padLevel" || action == "padHat" || action == "kitPad")
              && thing != nullptr && thing->processor() != nullptr && isSuperior (*thing))
     {
         changeDrumMap (engine, *thing, command);   // Superior Drummer: which notes play what, and the velocity curve

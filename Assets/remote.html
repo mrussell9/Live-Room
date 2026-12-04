@@ -66,6 +66,11 @@
   .chips { display:flex; gap:8px; overflow-x:auto; position:sticky; top:0; z-index:3; background:var(--bg); padding:10px 16px; margin:6px -16px 4px; scrollbar-width:none;
            -webkit-mask-image:linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent); mask-image:linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
   .chips::-webkit-scrollbar { display:none; }
+  .sd-mine { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 0; border-top:1px solid rgba(255,255,255,.07); }
+  .sd-mine-text { flex:1 1 150px; display:flex; flex-direction:column; gap:2px; min-width:0; }
+  .sd-mine-text span { color:#a9acb6; font-size:13px; }
+  .sd-mine button { min-height:40px; padding:0 12px; }
+  select.sd-place, input.sd-name { width:100%; min-height:44px; margin:6px 0; padding:0 10px; border-radius:10px; border:1px solid rgba(255,255,255,.16); background:#15171c; color:#e9e6df; font-size:16px; }
   .chips button { flex:none; min-height:40px; white-space:nowrap; font-size:14px; font-weight:600; color:#c3c5cc; }
   .chips button.on { color:var(--ink); }
   .chips.mono button.on { background:#e9e6df; color:#15171c; }
@@ -753,6 +758,7 @@
   .sd3 .panel > button.sd-even { margin:10px 0 0; }
   .sd3 .panel > p.sd-kept { margin:-6px 2px 12px; font-size:13px; line-height:1.35; color:var(--dim); }
   .sd-ask { display:grid; grid-template-columns:1fr 1.4fr; gap:8px; margin-top:12px; padding:12px; border-radius:12px; background:var(--well); box-shadow:inset 0 0 0 1.5px var(--accent); }
+  .sd-ask select, .sd-ask input { grid-column:1 / -1; }
   .sd-ask p { grid-column:1 / -1; margin:0 2px 2px; font-size:14px; line-height:1.35; }
   .sd-ask button { min-height:46px; padding:0 8px; font-size:14px; font-weight:600; background:#2a313c; }
   .sd-ask button.on { background:var(--accent); color:var(--ink); }
@@ -4596,6 +4602,76 @@ function drawSuperior() {
   }
   levels.append(el('p', 'hint', 'Tap a name, or the piece on the picture, for everything about it. Slide sideways to set a level: it is sent when you let go and takes a couple of seconds. Double-tap for 0 dB.'));
   add(levels);
+
+  // ---- the player's own kit: the pads they really have, and the place each stands at. A pad's notes stay at its place
+  // when the kit changes, so a new kit never moves a pad.
+  {
+    const redo = () => { shape = ''; render(); };   // (this section is drawn anew for each step)
+    const mine = part('mykit', 'My kit'), pads = (st.map && st.map.myKit) || [], places = st.map ? st.map.pieces.filter(p => p.label) : [];
+    const placeBox = (chosen) => {
+      const s = el('select', 'sd-place');
+      for (const p of places) { const o = el('option', '', p.label + (p.empty ? ' (empty in this kit)' : '')); o.value = p.box; s.append(o); }
+      if (chosen !== undefined && chosen !== null) s.value = chosen;
+      return s;
+    };
+    const say = result => { st.kitNote = result.ok || result.dropped ? '' : result.message; redo(); };
+    mine.append(el('p', 'hint', 'The pads you really have, and where each stands. Changing kit never moves them: each pad keeps playing its own place.'));
+    if (!st.map) mine.append(el('p', 'hint', 'Reading the kit…'));
+    pads.forEach((pad, n) => {
+      const row = el('div', 'sd-mine'), text = el('div', 'sd-mine-text'), moving = st.kitMove === n;
+      text.append(el('b', '', pad.name), el('span', '', pad.box < 0 ? 'This kit has no such place: it plays the kit’s own' : pad.place),
+                  el('span', 'sd-mine-notes', 'Note' + (pad.notes.length === 1 ? ' ' : 's ') + pad.notes.join(', ')));
+      row.append(text);
+      if (moving) {
+        const where = placeBox(pad.box < 0 ? null : pad.box), go = el('button', 'on', 'Move here'), no = el('button', '', 'Cancel');
+        go.addEventListener('click', () => { st.kitMove = null; sdChange(st, { a: 'kitPad', move: n, box: Number(where.value) }).then(say); });
+        no.addEventListener('click', () => { st.kitMove = null; redo(); });
+        row.append(where, go, no);
+      } else {
+        const move = el('button', '', 'Move'), remove = el('button', '', 'Remove');
+        move.addEventListener('click', () => { st.kitMove = n; st.kitAdd = null; st.onHit = null; redo(); });
+        twice(remove, 'Remove', 'Tap again', () => sdChange(st, { a: 'kitPad', remove: n }).then(say));
+        row.append(move, remove);
+      }
+      mine.append(row);
+    });
+    const adding = st.kitAdd;
+    if (!adding) {
+      const more = el('button', 'sd-reset', pads.length ? 'Add another pad' : 'Add a pad');
+      more.disabled = !st.map;
+      more.addEventListener('click', () => {
+        st.kitAdd = { notes: [], step: 'hit' }; st.kitMove = null; st.kitNote = '';
+        st.onHit = hit => { const now = st.kitAdd; if (now && now.step === 'hit' && !hit.choke && !now.notes.includes(hit.note)) { now.notes.push(hit.note); redo(); } };
+        redo();
+      });
+      mine.append(more);
+    } else if (adding.step === 'hit') {
+      const box = el('div', 'sd-ask'), next = el('button', 'on', 'Next'), no = el('button', '', 'Cancel');
+      box.style.display = '';
+      box.append(el('p', '', 'Hit the new pad a few times, on every part of it you play (bow, edge, bell).'),
+                 el('p', 'hint', adding.notes.length ? 'Heard note' + (adding.notes.length === 1 ? ' ' : 's ') + adding.notes.join(', ') : 'Listening…'), no, next);
+      next.disabled = !adding.notes.length;
+      next.addEventListener('click', () => { adding.step = 'place'; st.onHit = null; redo(); });
+      no.addEventListener('click', () => { st.kitAdd = null; st.onHit = null; redo(); });
+      mine.append(box);
+    } else {
+      const now = sdBoxesOf(st, adding.notes[0]), where = placeBox(adding.box !== undefined ? adding.box : now.length ? now[0] : null);
+      const name = el('input', 'sd-name'), box = el('div', 'sd-ask'), go = el('button', 'on', 'Add to my kit'), no = el('button', '', 'Cancel');
+      name.type = 'text'; name.maxLength = 40; name.placeholder = 'What you call it (Crash, Ride, Floor tom…)'; name.value = adding.name || '';
+      name.addEventListener('input', () => { adding.name = name.value; });
+      where.addEventListener('change', () => { adding.box = Number(where.value); });
+      box.style.display = '';
+      box.append(el('p', '', 'Where does it stand? Pick the place on the kit that matches where the pad is on yours.'), where, name, no, go);
+      go.addEventListener('click', () => {
+        st.kitAdd = null;
+        sdChange(st, { a: 'kitPad', add: { name: name.value, box: Number(where.value), notes: adding.notes } }).then(say);
+      });
+      no.addEventListener('click', () => { st.kitAdd = null; redo(); });
+      mine.append(box);
+    }
+    if (st.kitNote) mine.append(el('div', 'sd-msg', st.kitNote));
+    add(mine);
+  }
 
   // ---- one velocity curve for every pad
   add(curvePart(-1));

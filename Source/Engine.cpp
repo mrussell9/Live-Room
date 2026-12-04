@@ -1512,6 +1512,7 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
     m.loading = true;
     m.seenDrums.clear();
     m.seenHat.clear();
+    m.seenPreset.clear();
     rebuildHatPedalTable (m);   // (a hi-hat pedal's settings only reach Superior Drummer)
     rebuildVelocityTable (m);   // (and Superior Drummer applies its curves itself)
     rewire (m);   // nothing is heard from this instrument until its plugin has loaded
@@ -2747,6 +2748,37 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
         }
     }
 
+    // Their own kit: each pad, where it stands and the notes it sends.
+    //   <KitPad name="Crash" position="Cymbal1"><Hit label="Crash" notes="49 55"/></KitPad>   <DrumAt place="SL-X|Cymbal1" drum="cymbal2_1"/>
+    if (withVelocityCurves)
+    {
+        for (const auto& pad : m.kitPads)
+        {
+            auto* p = e->createNewChildElement ("KitPad");
+            p->setAttribute ("name", pad.name);
+            p->setAttribute ("position", pad.position);
+
+            for (const auto& [label, notes] : pad.notes)
+            {
+                StringArray numbers;
+
+                for (const auto note : notes)
+                    numbers.add (String (note));
+
+                auto* hit = p->createNewChildElement ("Hit");
+                hit->setAttribute ("label", label);
+                hit->setAttribute ("notes", numbers.joinIntoString (" "));
+            }
+        }
+
+        for (const auto& [place, drum] : m.drumAt)
+        {
+            auto* d = e->createNewChildElement ("DrumAt");
+            d->setAttribute ("place", place);
+            d->setAttribute ("drum", drum);
+        }
+    }
+
     if (m.plugin)
     {
         e->addChildElement (m.plugin->createXml().release());
@@ -2853,6 +2885,27 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
         }
 
         rebuildVelocityTable (m);
+
+        m.kitPads.clear();
+        m.drumAt.clear();
+
+        for (auto* p : e.getChildWithTagNameIterator ("KitPad"))
+        {
+            Member::KitPad pad;
+            pad.name = p->getStringAttribute ("name");
+            pad.position = p->getStringAttribute ("position");
+
+            for (auto* hit : p->getChildWithTagNameIterator ("Hit"))
+                for (const auto& note : StringArray::fromTokens (hit->getStringAttribute ("notes"), " ", ""))
+                    if (note.containsOnly ("0123456789") && note.getIntValue() < 128)
+                        pad.notes[hit->getStringAttribute ("label")].addIfNotAlreadyThere (note.getIntValue());
+
+            if (pad.position.isNotEmpty() && ! pad.notes.empty())
+                m.kitPads.add (pad);
+        }
+
+        for (auto* d : e.getChildWithTagNameIterator ("DrumAt"))
+            m.drumAt[d->getStringAttribute ("place")] = d->getStringAttribute ("drum");
 
         m.hatPedal = {};
 
@@ -3387,6 +3440,276 @@ void Engine::noteDrumSettings (Member& m, const String& text)
     drumSettingsSeen (m, text);
     m.seenHat = hatIn (kit);
     m.seenHatStarts = m.hatNotes.starts;
+    m.seenPreset = kit.preset + "|" + kit.library;
+}
+
+//==============================================================================
+// The player's own kit (see Member::kitPads)
+
+/*  A name for each place in the kit that stays the same from one kit to the next: the plugin's own name for the place,
+    and, where two places share one (it has two called "Cymbal5"), which of them it is ("Cymbal5#2").
+*/
+static std::map<int, String> placesIn (const superior::Kit& kit)
+{
+    std::map<int, String> places;
+    std::map<String, int> seen;
+
+    for (const auto& piece : kit.pieces)
+    {
+        const auto nth = ++seen[piece.position];
+        places[piece.box] = piece.position + (nth > 1 ? "#" + String (nth) : String());
+    }
+
+    return places;
+}
+
+static const superior::Piece* pieceAt (const superior::Kit& kit, const String& place)
+{
+    const auto places = placesIn (kit);
+
+    for (const auto& piece : kit.pieces)
+        if (const auto at = places.find (piece.box); at != places.end() && at->second == place)
+            return &piece;
+
+    return nullptr;
+}
+
+String Engine::placeOf (const String& text, int box) const
+{
+    const auto places = placesIn (superior::describe (text));
+    const auto at = places.find (box);
+    return at != places.end() ? at->second : String();
+}
+
+int Engine::boxOf (const String& text, const String& place) const
+{
+    const auto kit = superior::describe (text);
+    const auto* piece = pieceAt (kit, place);
+    return piece != nullptr ? piece->box : -1;
+}
+String Engine::withKitPads (const Member& m, const String& original) const
+{
+    auto text = original;
+
+    for (const auto& pad : m.kitPads)
+    {
+        const auto kit = superior::describe (text);
+        const auto* piece = pieceAt (kit, pad.position);
+
+        if (piece == nullptr)
+            continue;   // this kit has no such place: the pad's notes play whatever the kit has them play
+
+        if (piece->empty)
+        {
+            // nothing stands there in this kit: the drum the player last chose for the place, or the first there is
+            const auto choices = superior::choicesFor (*piece);
+            const auto kept = m.drumAt.find (piece->library + "|" + piece->position);
+            auto drum = choices.isEmpty() ? String() : choices[0].drum;
+
+            for (const auto& choice : choices)
+                if (kept != m.drumAt.end() && choice.drum == kept->second)
+                    drum = choice.drum;
+
+            if (drum.isNotEmpty())
+                text = superior::withDrum (text, piece->box, drum);
+        }
+
+        // each of the pad's notes goes to the way of hitting it played before, or to the nearest thing the place has
+        std::map<String, Array<int>> to;
+
+        for (const auto& map : superior::mapping (text))
+            if (map.box == piece->box)
+                for (const auto& [label, notes] : pad.notes)
+                {
+                    const superior::Articulation* same = nullptr, *crash = nullptr, *first = nullptr;
+
+                    for (const auto& a : map.pads)
+                    {
+                        if (a.isControl())
+                            continue;
+
+                        if (first == nullptr)                                           first = &a;
+                        if (a.label == label)                                           same = &a;
+                        if (crash == nullptr && a.label.containsIgnoreCase ("Crash"))   crash = &a;
+                    }
+
+                    if (const auto* target = same != nullptr ? same : crash != nullptr ? crash : first)
+                        for (const auto note : notes)
+                            to[target->pad].addIfNotAlreadyThere (note);
+                }
+
+        for (const auto& [padName, notes] : to)
+        {
+            String problem;
+
+            if (const auto next = superior::withNotes (text, piece->box, padName, notes, true, problem); next.isNotEmpty())
+                text = next;
+        }
+    }
+
+    return text;
+}
+
+String Engine::addKitPad (Member& m, const String& name, int box, const Array<int>& notes)
+{
+    const auto text = syncDrumSettings (m);
+
+    if (text.isEmpty())
+        return "Live Room could not read Superior Drummer's settings.";
+
+    Member::KitPad pad;
+    pad.name = name.trim().substring (0, 40);
+
+    pad.position = placeOf (text, box);
+
+    for (const auto& piece : superior::describe (text).pieces)
+        if (piece.box == box && pad.name.isEmpty())
+            pad.name = piece.label;
+
+    if (pad.position.isEmpty())
+        return "That place is not in the kit.";
+
+    // each note under the way of hitting it plays now (one that plays nothing yet: whatever the place has first)
+    const auto maps = superior::mapping (text);
+
+    for (const auto note : notes)
+    {
+        if (! isPositiveAndBelow (note, 128))
+            return "A note has to be between 0 and 127.";
+
+        String label;
+
+        for (const auto& map : maps)
+            for (const auto& a : map.pads)
+                if (! a.isControl() && a.notes.contains (note) && label.isEmpty())
+                    label = a.label;
+
+        pad.notes[label].addIfNotAlreadyThere (note);
+    }
+
+    if (pad.notes.empty())
+        return "Hit the pad first, so Live Room knows which notes it sends.";
+
+    const auto before = m.kitPads;
+
+    // a note belongs to one pad, and one pad stands at a place
+    for (int i = m.kitPads.size(); --i >= 0;)
+    {
+        auto& other = m.kitPads.getReference (i);
+
+        for (auto& [label, has] : other.notes)
+            for (const auto note : notes)
+                has.removeAllInstancesOf (note);
+
+        auto none = true;
+
+        for (const auto& [label, has] : other.notes)
+            none = none && has.isEmpty();
+
+        if (none || other.position == pad.position)
+            m.kitPads.remove (i);
+    }
+
+    m.kitPads.add (pad);
+    const auto changed = withKitPads (m, text);
+
+    if (changed != text)
+        if (const auto failed = writeDrumSettings (m, text, changed); failed.isNotEmpty())
+        {
+            m.kitPads = before;
+            return failed;
+        }
+
+    noteDrumSettings (m, superior::read (*m.processor()));
+    dirty = true;   // saved with the band
+    return {};
+}
+
+String Engine::moveKitPad (Member& m, int index, int box)
+{
+    if (! isPositiveAndBelow (index, m.kitPads.size()))
+        return "That pad is no longer in your kit.";
+
+    const auto text = syncDrumSettings (m);
+
+    if (text.isEmpty())
+        return "Live Room could not read Superior Drummer's settings.";
+
+    const auto position = placeOf (text, box);
+
+    if (position.isEmpty())
+        return "That place is not in the kit.";
+
+    for (int i = 0; i < m.kitPads.size(); ++i)
+        if (i != index && m.kitPads.getReference (i).position == position)
+            return m.kitPads.getReference (i).name + " already stands there. Move or remove it first.";
+
+    const auto was = m.kitPads.getReference (index).position;
+    m.kitPads.getReference (index).position = position;
+    const auto changed = withKitPads (m, text);
+
+    if (changed != text)
+        if (const auto failed = writeDrumSettings (m, text, changed); failed.isNotEmpty())
+        {
+            m.kitPads.getReference (index).position = was;
+            return failed;
+        }
+
+    noteDrumSettings (m, superior::read (*m.processor()));
+    dirty = true;
+    return {};
+}
+
+String Engine::removeKitPad (Member& m, int index)
+{
+    if (! isPositiveAndBelow (index, m.kitPads.size()))
+        return "That pad is no longer in your kit.";
+
+    m.kitPads.remove (index);
+    dirty = true;
+    return {};
+}
+
+void Engine::kitPadNotesSet (Member& m, int box, const String& padName)
+{
+    if (m.kitPads.isEmpty() || m.processor() == nullptr)
+        return;
+
+    const auto text = superior::read (*m.processor());
+    const auto position = placeOf (text, box);
+    String label;
+    Array<int> notes;
+
+    for (const auto& map : superior::mapping (text))
+        if (map.box == box)
+            for (const auto& a : map.pads)
+                if (a.pad == padName)
+                {
+                    label = a.label;
+                    notes = a.notes;
+                }
+
+    for (auto& pad : m.kitPads)
+    {
+        for (auto& [l, has] : pad.notes)
+            for (const auto note : notes)
+                has.removeAllInstancesOf (note);   // (taken from wherever they were)
+
+        if (pad.position == position && label.isNotEmpty())
+            pad.notes[label] = notes;
+    }
+
+    dirty = true;
+}
+
+void Engine::drumChosen (Member& m, const String& textBefore, int box, const String& drum)
+{
+    for (const auto& piece : superior::describe (textBefore).pieces)
+        if (piece.box == box && drum.isNotEmpty())
+        {
+            m.drumAt[piece.library + "|" + piece.position] = drum;
+            dirty = true;
+        }
 }
 
 String Engine::syncDrumSettings (Member& m, bool loaded)
@@ -3400,6 +3723,16 @@ String Engine::syncDrumSettings (Member& m, bool loaded)
 
     if (text.isEmpty())
         return {};
+
+    // Another kit than last time (or settings Live Room has just loaded): first the player's own pads go back to their
+    // places, so that the curves below find each note where it now is.
+    if (! m.kitPads.isEmpty())
+        if (const auto now = superior::describe (text); loaded || m.seenPreset != now.preset + "|" + now.library)
+            if (const auto placed = withKitPads (m, text); placed != text)
+            {
+                writeDrumSettings (m, text, placed);
+                text = superior::read (*processor);
+            }
 
     const auto kit = superior::describe (text);
     const auto drums = drumsIn (kit);
