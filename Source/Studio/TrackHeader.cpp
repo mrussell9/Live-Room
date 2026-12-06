@@ -190,6 +190,11 @@ TrackHeader::TrackHeader (Arrange& arrange, const ValueTree& t)  : track (t), a 
     nextTake.onClick = [this] { a.chooseBandTake (jmin (a.bandTakes().size() - 1, a.chosenBandTake() + 1)); };
     takeChooser.onClick = [this] { showBandTakeMenu(); };
 
+    addAndMakeVisible (effectsButton);
+    effectsButton.label = "FX";
+    effectsButton.quiet = true;
+    effectsButton.onClick = [this] { showEffectsMenu(); };
+
     takesButton.onClick = [this] { a.showTakes ((int) numberIn (track, ids::id), a.takesOpen.count ((int) numberIn (track, ids::id)) == 0); };
     autoButton.onClick = [this] { showAutomationMenu(); };
 
@@ -342,7 +347,10 @@ void TrackHeader::refresh()
     // While a recording is going on nothing about a track may be changed: its controls are shown disabled.
     lockedShown = a.locked (false);
 
-    for (auto* c : std::initializer_list<Component*> { &armButton, &muteButton, &soloButton, &volume, &pan, &takesButton, &autoButton, &previousTake, &nextTake, &takeChooser })
+    effectsButton.setVisible (hasEffects());
+    effectsButton.setToggleState (hasEffects() && ! a.project.effectsOf (track).isEmpty(), dontSendNotification);
+
+    for (auto* c : std::initializer_list<Component*> { &armButton, &muteButton, &soloButton, &volume, &pan, &takesButton, &autoButton, &effectsButton, &previousTake, &nextTake, &takeChooser })
     {
         c->setEnabled (! lockedShown);
         c->setAlpha (lockedShown ? 0.45f : 1.0f);
@@ -437,14 +445,17 @@ void TrackHeader::resized()
         pan.setVisible (false);
         takesButton.setBounds ({});
         autoButton.setBounds ({});
+        effectsButton.setBounds ({});
         return;
     }
 
     // the two small switches for the lanes beneath the clips sit before the kind badge
-    auto switches = Rectangle<int> (badgeArea.getX() - 50, badgeArea.getY() - 2, 46, 19);
+    const auto effectsWidth = hasEffects() ? 28 : 0;
+    auto switches = Rectangle<int> (badgeArea.getX() - 50 - effectsWidth, badgeArea.getY() - 2, 46 + effectsWidth, 19);
     autoButton.setBounds (switches.removeFromRight (22));
     takesButton.setBounds (switches.removeFromRight (22));
-    name.setBounds (left, roomy ? 7 : 4, badgeArea.getX() - left - 6 - 48, 18);
+    effectsButton.setBounds (switches.removeFromRight (effectsWidth).withTrimmedRight (hasEffects() ? 2 : 0));
+    name.setBounds (left, roomy ? 7 : 4, badgeArea.getX() - left - 6 - 48 - effectsWidth, 18);
     const auto y = h - 9 - 22;
     auto x = left;
 
@@ -723,9 +734,82 @@ void TrackHeader::mouseDoubleClick (const MouseEvent& e)
     }
 }
 
+bool TrackHeader::hasEffects() const
+{
+    return textIn (track, ids::kind) == "audio" && textIn (track, ids::source) != "dry";
+}
+
+void TrackHeader::showEffectsMenu()
+{
+    if (! hasEffects() || a.locked())
+        return;
+
+    // ids: 1.. add the n-th plugin of the list; then, for the k-th effect on the track, three in a row
+    enum { firstChoice = 1, firstEffect = 100000, open = 0, onOff = 1, removeIt = 2 };
+    const auto choices = a.daw.effectChoices();
+    const auto effects = a.project.effectsOf (track);
+    PopupMenu menu;
+    menu.addSectionHeader ("Effects on " + textIn (track, ids::name));
+
+    for (int k = 0; k < effects.size(); ++k)
+    {
+        const auto& effect = effects.getReference (k);
+        const auto status = a.daw.effectStatus ((int) numberIn (effect, ids::id));
+        const auto off = flagIn (effect, ids::bypass);
+        PopupMenu sub;
+        sub.addItem (firstEffect + k * 3 + open, "Open...", status.isEmpty());
+        sub.addItem (firstEffect + k * 3 + onOff, off ? "Turn on" : "Turn off");
+        sub.addSeparator();
+        sub.addItem (firstEffect + k * 3 + removeIt, "Remove");
+        menu.addSubMenu (String (k + 1) + ".  " + textIn (effect, ids::name) + (status.isNotEmpty() ? "  (" + status + ")" : off ? String ("  (off)") : String()), sub);
+    }
+
+    if (effects.isEmpty())
+        menu.addItem (-1, "None yet: the track plays as it was recorded", false);
+
+    menu.addSeparator();
+    PopupMenu add;
+
+    for (int i = 0; i < choices.size(); ++i)
+        add.addItem (firstChoice + i, choices.getReference (i).name + (choices.getReference (i).manufacturerName.isNotEmpty() ? "  -  " + choices.getReference (i).manufacturerName : String()));
+
+    if (choices.isEmpty())
+        add.addItem (-1, "No effect plugins are installed", false);
+
+    menu.addSubMenu ("Add effect", add);
+
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (effectsButton.isShowing() && ! effectsButton.getBounds().isEmpty() ? (Component*) &effectsButton : this),
+                        [&arrange = a, node = track, choices, effects] (int result)
+    {
+        if (! node.getParent().isValid() || result <= 0)
+            return;
+
+        if (result >= firstEffect)
+        {
+            const auto& effect = effects.getReference ((result - firstEffect) / 3);
+            const auto id = (int) numberIn (effect, ids::id);
+
+            if (! effect.getParent().isValid())
+                return;
+
+            switch ((result - firstEffect) % 3)
+            {
+                case open:      arrange.daw.openEffect (id); break;
+                case onOff:     arrange.daw.setEffectBypassed (id, ! flagIn (effect, ids::bypass)); break;
+                default:        arrange.daw.removeEffect (id); break;
+            }
+        }
+        else if (isPositiveAndBelow (result - firstChoice, choices.size()))
+        {
+            if (! arrange.daw.addEffect ((int) numberIn (node, ids::id), choices.getReference (result - firstChoice)))
+                arrange.say ("Effects can't be changed while recording or exporting");
+        }
+    });
+}
+
 void TrackHeader::showMenu()
 {
-    enum { renameIt = 1, moveUp, moveDown, remove, firstColour = 10 };
+    enum { renameIt = 1, moveUp, moveDown, remove, effectsIt, firstColour = 10 };
     const auto index = a.project.tree.indexOf (track);
     PopupMenu colours;
 
@@ -737,6 +821,12 @@ void TrackHeader::showMenu()
     menu.addItem (renameIt, "Rename...");
     menu.addSubMenu ("Colour", colours);
     menu.addSeparator();
+    if (hasEffects())
+    {
+        menu.addItem (effectsIt, "Effects...");
+        menu.addSeparator();
+    }
+
     menu.addItem (moveUp, "Move up", index > 0);
     menu.addItem (moveDown, "Move down", index >= 0 && index < a.project.numTracks() - 1);
     menu.addSeparator();
@@ -754,6 +844,11 @@ void TrackHeader::showMenu()
         {
             if (safe != nullptr)
                 safe->name.showEditor();
+        }
+        else if (result == effectsIt)
+        {
+            if (safe != nullptr)
+                safe->showEffectsMenu();
         }
         else if (result == moveUp || result == moveDown)
         {

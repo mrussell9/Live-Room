@@ -488,6 +488,9 @@ private:
     void showBandTakeMenu();
     IconButton takesButton { "Takes", icons::layers(), "Show this track's takes as lanes: sweep across a take to make that stretch the one that is heard" },
                autoButton { "Automation", icons::curve(), "Show the volume or pan curve under the clips" };
+    IconButton effectsButton { "FX", {}, "Effects on this track: add a plugin, open it, turn it off or remove it" };
+    bool hasEffects() const;             // a recorded (wet) audio track: its sound can pass through plugins of its own
+    void showEffectsMenu();
     const TrackRow* row() const;
     void showAutomationMenu();
     bool lockedShown = false;            // its controls are disabled because a recording is going on

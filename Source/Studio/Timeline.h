@@ -183,6 +183,16 @@ struct TrackState   // lives as long as the track does, across snapshots
     bool primed = false;
 };
 
+/** One effect on a recorded track: a plugin the track's sound passes through before its volume. The plugin is
+    made ready (prepareToPlay) before it is put in a snapshot, and is deleted on the message thread.
+*/
+struct EffectPlan
+{
+    std::shared_ptr<AudioPluginInstance> plugin;
+    int ins = 2, outs = 2, channels = 2;   // channels: as many as its buffer must have
+    int blockSize = 0;                     // the largest block it was made ready for
+};
+
 struct TrackPlan
 {
     enum class Kind { wet, dry, midi };
@@ -195,6 +205,7 @@ struct TrackPlan
     bool inBandFolder = false;     // one of the band's own tracks: silent while a take of the whole band is recorded
     Curve gainDb, pan;
     std::vector<ClipPlan> clips;
+    std::vector<EffectPlan> effects; // wet tracks: in the order the sound passes through them
     std::vector<MidiEvent> events; // in order of time; at the same time, note-offs first
     std::vector<std::pair<int64, int64>> spans;   // midi: where its clips are (to the end of their last note), in order
     std::shared_ptr<TrackState> state;
@@ -441,6 +452,9 @@ public:
 private:
     Timeline& timeline;
     AudioBuffer<float> scratch;   // 0-1: one track; 2-3: one clip
+    AudioBuffer<float> effectScratch;   // what an effect plugin is given: as many channels as it asks for, up to these
+    MidiBuffer noMidi;
+    static constexpr int mostEffectChannels = 16;
 };
 
 //==============================================================================

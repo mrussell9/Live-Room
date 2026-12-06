@@ -624,6 +624,12 @@ public:
     Array<PluginDescription> pluginChoices (InstrumentType, int* madeFor = nullptr) const;
     bool anyPlugin = false;              // the advanced option: any amp or effect plugin on any guitar, bass or voice
     void setAnyPlugin (bool);
+    /*  For the Studio's effects on recorded tracks: every plugin that is not a MIDI instrument, by name; one
+        of them by the name the plugin list knows it by; and one loaded, ready for the device as it is now.
+    */
+    Array<PluginDescription> effectChoices() const;
+    std::unique_ptr<PluginDescription> effectNamed (const String& identifier) const;
+    void loadEffect (const PluginDescription&, std::function<void (std::unique_ptr<AudioPluginInstance>, const String& error)>);
     void assignPlugin (Member&, const PluginDescription&, MemoryBlock state = {});
     void clearPlugin (Member&);
     void openEditor (Member&);

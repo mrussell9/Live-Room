@@ -1568,6 +1568,30 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
     touch();
 }
 
+Array<PluginDescription> Engine::effectChoices() const
+{
+    Array<PluginDescription> found;
+
+    for (const auto& d : knownPlugins.getTypes())
+        if (! d.isInstrument)
+            found.add (d);
+
+    std::sort (found.begin(), found.end(), [] (const PluginDescription& a, const PluginDescription& b) { return a.name.compareIgnoreCase (b.name) < 0; });
+    return found;
+}
+
+std::unique_ptr<PluginDescription> Engine::effectNamed (const String& identifier) const
+{
+    return knownPlugins.getTypeForIdentifierString (identifier);
+}
+
+void Engine::loadEffect (const PluginDescription& desc, std::function<void (std::unique_ptr<AudioPluginInstance>, const String&)> done)
+{
+    auto* device = deviceManager.getCurrentAudioDevice();
+    formatManager.createPluginInstanceAsync (desc, device != nullptr ? device->getCurrentSampleRate() : 48000.0,
+                                             device != nullptr ? device->getCurrentBufferSizeSamples() : 512, std::move (done));
+}
+
 void Engine::clearPlugin (Member& m)
 {
     m.window.reset();

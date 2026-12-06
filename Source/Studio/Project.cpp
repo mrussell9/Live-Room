@@ -1571,6 +1571,70 @@ void Project::removeBandTake (const ValueTree& bandTake)
         chooseBandTake (left.getLast());
 }
 
+//==============================================================================
+// Effects
+ValueTree Project::addEffect (const ValueTree& trackToAddTo, const String& pluginIdentifier, const String& effectName)
+{
+    auto track = trackToAddTo;
+
+    if (! isTrackOf (tree, track) || textOf (track, ids::kind) != "audio" || textOf (track, ids::source) == "dry" || pluginIdentifier.isEmpty())
+        return {};
+
+    ValueTree effect (ids::FX);
+    effect.setProperty (ids::id, takeNextId (tree), nullptr);
+    effect.setProperty (ids::name, effectName, nullptr);
+    effect.setProperty (ids::plugin, pluginIdentifier, nullptr);
+    effect.setProperty (ids::state, String(), nullptr);
+    effect.setProperty (ids::bypass, false, nullptr);
+    track.appendChild (effect, &undo);
+    return effect;
+}
+
+void Project::removeEffect (const ValueTree& effect)
+{
+    if (effect.hasType (ids::FX) && isTrackOf (tree, effect.getParent()))
+        effect.getParent().removeChild (effect, &undo);
+}
+
+void Project::setEffectBypassed (const ValueTree& effectToSet, bool bypassed)
+{
+    auto effect = effectToSet;
+
+    if (effect.hasType (ids::FX) && isTrackOf (tree, effect.getParent()))
+        effect.setProperty (ids::bypass, bypassed, &undo);
+}
+
+void Project::setEffectState (const ValueTree& effectToSet, const String& base64)
+{
+    auto effect = effectToSet;
+
+    if (effect.hasType (ids::FX) && textOf (effect, ids::state) != base64)
+        effect.setProperty (ids::state, base64, nullptr);
+}
+
+ValueTree Project::effectWithId (int id) const
+{
+    for (const auto& track : tree)
+        if (track.hasType (ids::TRACK))
+            for (const auto& child : track)
+                if (child.hasType (ids::FX) && smallIntOf (child, ids::id) == id)
+                    return child;
+
+    return {};
+}
+
+Array<ValueTree> Project::effectsOf (const ValueTree& track) const
+{
+    Array<ValueTree> found;
+
+    if (isTrackOf (tree, track))
+        for (const auto& child : track)
+            if (child.hasType (ids::FX))
+                found.add (child);
+
+    return found;
+}
+
 Array<ValueTree> Project::tracksFor (const String& memberUid, const String& kind, const String& source) const
 {
     const auto wanted = sensibleSource (kind, source);

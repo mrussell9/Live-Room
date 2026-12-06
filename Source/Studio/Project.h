@@ -66,6 +66,7 @@ namespace ids
     STUDIO_ID (t) STUDIO_ID (note) STUDIO_ID (velocity) STUDIO_ID (number) STUDIO_ID (value) STUDIO_ID (parameter)
     STUDIO_ID (channel) STUDIO_ID (status) STUDIO_ID (d1) STUDIO_ID (d2)
     STUDIO_ID (parent) STUDIO_ID (open) STUDIO_ID (BANDTAKE) STUDIO_ID (pass) STUDIO_ID (when)
+    STUDIO_ID (FX) STUDIO_ID (plugin) STUDIO_ID (state) STUDIO_ID (bypass)
     #undef STUDIO_ID
 }
 
@@ -128,7 +129,16 @@ public:
     void removeTrack (const ValueTree& track);
     void removeFolder (const ValueTree& folder);                             // the folder and every track in it; a band take left with nothing goes too
     void moveTrack (const ValueTree& track, int toIndex);
-    ValueTree trackFor (const String& memberUid, const String& kind, const String& source) const;   // the first such, or invalid
+// ---- effects: plugins on a recorded (wet) audio track, in the order the sound passes through them.
+    //      A track keeps an FX child for each: id, name, plugin (which one, as the plugin list names it),
+    //      state (its settings, base64), bypass.
+    ValueTree addEffect (const ValueTree& track, const String& pluginIdentifier, const String& name);   // invalid unless a wet audio track
+    void removeEffect (const ValueTree& effect);
+    void setEffectBypassed (const ValueTree& effect, bool bypassed);
+    void setEffectState (const ValueTree& effect, const String& base64);     // not an edit: it is not undone
+    ValueTree effectWithId (int id) const;
+    Array<ValueTree> effectsOf (const ValueTree& track) const;
+        ValueTree trackFor (const String& memberUid, const String& kind, const String& source) const;   // the first such, or invalid
     Array<ValueTree> tracksFor (const String& memberUid, const String& kind, const String& source) const;   // all such, in order
 
     // ---- folders. A folder is a TRACK of kind "folder": it holds no clips, and other tracks sit inside it

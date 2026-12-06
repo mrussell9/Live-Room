@@ -109,12 +109,16 @@ struct Studio::Impl final : private ValueTree::Listener,
         cancelPendingUpdate();
         releaseTestCapture();
 
+        keepOpenEffectStates();
+
         if (project.isDirty())
             saveNow();
 
+        *alive = false;
         writeSettings();
         timeline.setSnapshot (nullptr);
         timeline.waitForAudioThread();
+        effects.clear();
     }
 
     //==========================================================================
@@ -449,6 +453,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             return false;
 
         finishRecording();   // (a recording in progress ends here, and the timeline with it)
+        keepOpenEffectStates();
 
         if (project.isDirty())
             saveNow();
@@ -469,6 +474,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         }
 
         trackStates.clear();   // (ids start again in another project: no old meter may be taken for a new track's)
+        effects.clear();       // (nor an old effect for a new track's: the new project's are loaded afresh)
+        triggerAsyncUpdate();
     }
 
     bool newProject (const String& name)
@@ -571,6 +578,268 @@ struct Studio::Impl final : private ValueTree::Listener,
     }
 
     //==========================================================================
+    // EFFECTS ON RECORDED TRACKS
+    /*  A recorded (wet) audio track can have effect plugins of its own: the track's sound passes through them,
+        in order, before the track's volume. The project keeps which plugins and their settings (an FX child of
+        the track, see Project.h); the plugins themselves are loaded here, one for each FX the project holds, and
+        handed to the audio thread in the snapshot. A dry or MIDI track has none: it plays through its player's
+        own plugin.
+    */
+    struct EffectWindow final : public DocumentWindow
+    {
+        EffectWindow (const String& title, AudioProcessor& p, std::function<void()> onCloseIn)
+            : DocumentWindow (title, Colour (0xff15171c), DocumentWindow::closeButton | DocumentWindow::minimiseButton),
+              onClose (std::move (onCloseIn))
+        {
+            setUsingNativeTitleBar (true);
+            AudioProcessorEditor* editor = p.hasEditor() ? p.createEditorIfNeeded() : nullptr;
+
+            if (editor == nullptr)
+                editor = new GenericAudioProcessorEditor (p);
+
+            setContentOwned (editor, true);
+            setResizable (editor->isResizable(), false);
+            centreWithSize (getWidth(), getHeight());
+            setVisible (true);
+        }
+
+        ~EffectWindow() override   { clearContentComponent(); }
+
+        void closeButtonPressed() override
+        {
+            auto f = onClose;   // the callback deletes this window
+            f();
+        }
+
+        std::function<void()> onClose;
+    };
+
+    struct LiveEffect
+    {
+        int id = 0;
+        String pluginId;
+        std::shared_ptr<AudioPluginInstance> plugin;   // none while it is loading, or if it could not be loaded
+        bool loading = false;
+        String error;
+        double rate = 0.0;
+        int block = 0;                                 // what it was last made ready for
+        std::unique_ptr<DocumentWindow> window;        // (declared last: it goes before the plugin it shows)
+    };
+
+    /** A plugin is deleted on the message thread, whichever thread lets go of it last (an old snapshot is let
+        go of by the timeline's own thread).
+    */
+    static std::shared_ptr<AudioPluginInstance> sharedPlugin (std::unique_ptr<AudioPluginInstance> plugin)
+    {
+        return { plugin.release(), [] (AudioPluginInstance* gone)
+                                   {
+                                       if (MessageManager::existsAndIsCurrentThread())
+                                           delete gone;
+                                       else
+                                           MessageManager::callAsync ([gone] { delete gone; });
+                                   } };
+    }
+
+    static void makeReady (AudioPluginInstance& plugin, double rate, int block)
+    {
+        // stereo in and out, where the plugin will have it
+        auto layout = plugin.getBusesLayout();
+
+        if (! layout.inputBuses.isEmpty())    layout.inputBuses.getReference (0) = AudioChannelSet::stereo();
+        if (! layout.outputBuses.isEmpty())   layout.outputBuses.getReference (0) = AudioChannelSet::stereo();
+
+        if (layout != plugin.getBusesLayout())
+            plugin.setBusesLayout (layout);
+
+        plugin.setRateAndBufferSizeDetails (rate, block);
+        plugin.prepareToPlay (rate, block);
+    }
+
+    std::pair<double, int> deviceShape() const
+    {
+        auto* device = engine.deviceManager.getCurrentAudioDevice();
+        return { device != nullptr ? device->getCurrentSampleRate() : 48000.0, device != nullptr ? device->getCurrentBufferSizeSamples() : 512 };
+    }
+
+    void startEffect (const ValueTree& node)
+    {
+        auto live = std::make_shared<LiveEffect>();
+        live->id = (int) intOf (node, ids::id);
+        live->pluginId = textOf (node, ids::plugin);
+        effects[live->id] = live;
+        const auto desc = engine.effectNamed (live->pluginId);
+
+        if (desc == nullptr)
+        {
+            live->error = "This plugin is not installed on this computer";
+            return;
+        }
+
+        live->loading = true;
+        engine.loadEffect (*desc, [this, stillHere = alive, weak = std::weak_ptr<LiveEffect> (live)] (std::unique_ptr<AudioPluginInstance> instance, const String& error)
+        {
+            if (! *stillHere)
+                return;
+
+            const auto loaded = weak.lock();
+
+            if (loaded == nullptr)
+                return;   // taken off the track (or another song opened) while it was loading
+
+            loaded->loading = false;
+
+            if (instance == nullptr)
+            {
+                loaded->error = error.isNotEmpty() ? error : String ("The plugin could not be loaded");
+            }
+            else
+            {
+                if (const auto kept = project.effectWithId (loaded->id); kept.isValid())
+                    if (MemoryBlock state; state.fromBase64Encoding (textOf (kept, ids::state)) && state.getSize() > 0)
+                        instance->setStateInformation (state.getData(), (int) state.getSize());
+
+                instance->setPlayHead (&engine.transport);
+                const auto [rate, block] = deviceShape();
+                makeReady (*instance, rate, block);
+                loaded->rate = rate;
+                loaded->block = block;
+                loaded->plugin = sharedPlugin (std::move (instance));
+            }
+
+            triggerAsyncUpdate();   // (into the snapshot, and the screen is told)
+        });
+    }
+
+    /** One loaded plugin for each effect the project holds; the ones it no longer holds are let go. */
+    void syncEffects()
+    {
+        std::set<int> wanted;
+
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK))
+                for (const auto& child : track)
+                    if (child.hasType (ids::FX))
+                    {
+                        const auto id = (int) intOf (child, ids::id);
+                        wanted.insert (id);
+
+                        if (const auto found = effects.find (id); found == effects.end() || found->second->pluginId != textOf (child, ids::plugin))
+                            startEffect (child);
+                    }
+
+        for (auto it = effects.begin(); it != effects.end();)
+            it = wanted.count (it->first) == 0 ? effects.erase (it) : std::next (it);
+    }
+
+    /** What the plugin holds now is written into the project, so that it is saved with the song. */
+    void keepEffectState (LiveEffect& live)
+    {
+        if (live.plugin == nullptr)
+            return;
+
+        MemoryBlock state;
+        live.plugin->getStateInformation (state);
+        project.setEffectState (project.effectWithId (live.id), state.toBase64Encoding());
+    }
+
+    void keepOpenEffectStates()   // (only a plugin whose window is open can have been changed)
+    {
+        for (auto& [id, live] : effects)
+            if (live->window != nullptr)
+                keepEffectState (*live);
+    }
+
+    /** The device's rate or block size changed: every effect is taken out of the sound, made ready again, and
+        put back.
+    */
+    void readyEffectsFor (double rate, int block)
+    {
+        effectsHeld = true;
+        rebuild();
+        timeline.waitForAudioThread();
+
+        for (auto& [id, live] : effects)
+            if (live->plugin != nullptr)
+            {
+                live->plugin->releaseResources();
+                makeReady (*live->plugin, rate, block);
+                live->rate = rate;
+                live->block = block;
+            }
+
+        effectsHeld = false;
+        rebuild();
+    }
+
+    bool addEffect (int trackId, const PluginDescription& desc)
+    {
+        if (recording != nullptr || exporting != nullptr)
+            return false;
+
+        project.beginEdit ("Add effect");
+        return project.addEffect (project.trackWithId (trackId), desc.createIdentifierString(), desc.name).isValid();
+    }
+
+    void removeEffect (int effectId)
+    {
+        if (recording != nullptr || exporting != nullptr)
+            return;
+
+        if (const auto found = effects.find (effectId); found != effects.end())
+            keepEffectState (*found->second);   // (so that an undo brings it back as it was)
+
+        project.beginEdit ("Remove effect");
+        project.removeEffect (project.effectWithId (effectId));
+    }
+
+    void setEffectBypassed (int effectId, bool bypassed)
+    {
+        project.beginEdit (bypassed ? "Turn effect off" : "Turn effect on");
+        project.setEffectBypassed (project.effectWithId (effectId), bypassed);
+    }
+
+    void openEffect (int effectId)
+    {
+        const auto found = effects.find (effectId);
+
+        if (found == effects.end() || found->second->plugin == nullptr)
+            return;
+
+        auto& live = *found->second;
+
+        if (live.window != nullptr)
+        {
+            live.window->toFront (true);
+            return;
+        }
+
+        const auto node = project.effectWithId (effectId);
+        live.window = std::make_unique<EffectWindow> (textOf (node.getParent(), ids::name) + " - " + live.plugin->getName(), *live.plugin,
+                                                      [this, effectId]
+                                                      {
+                                                          if (const auto still = effects.find (effectId); still != effects.end())
+                                                          {
+                                                              keepEffectState (*still->second);
+                                                              still->second->window.reset();
+                                                          }
+                                                      });
+    }
+
+    String effectStatus (int effectId) const
+    {
+        const auto found = effects.find (effectId);
+
+        if (found == effects.end())          return {};
+        if (found->second->loading)          return "Loading...";
+        return found->second->error;
+    }
+
+    std::map<int, std::shared_ptr<LiveEffect>> effects;
+    std::shared_ptr<bool> alive = std::make_shared<bool> (true);
+    bool effectsHeld = false;        // out of the sound while they are made ready again
+    uint32 effectStatesKeptAt = 0;
+
+    //==========================================================================
     // THE SNAPSHOT
     Member* memberWithUid (const String& uid) const
     {
@@ -606,6 +875,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
     void rebuild()
     {
+        syncEffects();
         auto snap = std::make_shared<Snapshot>();
         problems.clear();
         builtFor = bandSignature();
@@ -659,6 +929,22 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             plan.state = state;
             state->mainGain.store (mainGainOf (track));
+
+            if (plan.kind == TrackPlan::Kind::wet && ! effectsHeld)
+                for (const auto& node : project.effectsOf (track))
+                    if (const auto found = effects.find ((int) intOf (node, ids::id));
+                        found != effects.end() && found->second->plugin != nullptr && ! flagOf (node, ids::bypass))
+                    {
+                        EffectPlan effect;
+                        effect.plugin = found->second->plugin;
+                        effect.ins = effect.plugin->getTotalNumInputChannels();
+                        effect.outs = effect.plugin->getTotalNumOutputChannels();
+                        effect.channels = jmax (2, effect.ins, effect.outs);
+                        effect.blockSize = found->second->block;
+
+                        if (effect.outs >= 1)
+                            plan.effects.push_back (std::move (effect));
+                    }
 
             for (const auto& child : track)
             {
@@ -2367,6 +2653,26 @@ struct Studio::Impl final : private ValueTree::Listener,
     {
         const auto now = Time::getMillisecondCounter();
 
+        // The effects on recorded tracks: what was changed in an open plugin window is kept with the song,
+        // and all of them follow the device when its rate or block size changes.
+        if (now - effectStatesKeptAt > 3000)
+        {
+            effectStatesKeptAt = now;
+            keepOpenEffectStates();
+        }
+
+        if (exporting == nullptr && recording == nullptr && ! effects.empty())
+        {
+            const auto [rate, block] = deviceShape();
+
+            for (auto& [id, live] : effects)
+                if (live->plugin != nullptr && (live->rate != rate || live->block != block))
+                {
+                    readyEffectsFor (rate, block);
+                    break;
+                }
+        }
+
         for (const auto& track : project.tree)   // (a volume moved on the Stage or a phone is followed at once)
             if (track.hasType (ids::TRACK))
                 if (const auto found = trackStates.find ((int) intOf (track, ids::id)); found != trackStates.end())
@@ -2579,6 +2885,26 @@ struct Studio::Impl final : private ValueTree::Listener,
                 }
             }
 
+            {
+                Array<var> list;
+
+                for (const auto& node : project.effectsOf (track))
+                {
+                    auto e = object();
+                    const auto effectId = (int) intOf (node, ids::id);
+                    const auto found = effects.find (effectId);
+                    set (e, "id", effectId);
+                    set (e, "name", textOf (node, ids::name));
+                    set (e, "bypass", flagOf (node, ids::bypass));
+                    set (e, "loaded", found != effects.end() && found->second->plugin != nullptr);
+                    set (e, "status", effectStatus (effectId));
+                    set (e, "saved", textOf (node, ids::state).length());
+                    list.add (e);
+                }
+
+                set (t, "effects", list);
+            }
+
             set (t, "parent", (int) intOf (track, ids::parent));
             set (t, "open", flagOf (track, ids::open));
             set (t, "armed", flagOf (track, ids::armed));
@@ -2650,6 +2976,18 @@ struct Studio::Impl final : private ValueTree::Listener,
         else if (what == "chooseTake")      { project.beginEdit ("Choose take"); project.chooseTake (clip); }
         else if (what == "removeClip")      { project.beginEdit ("Remove clip"); project.removeClip (clip); }
         else if (what == "removeTrack")     { project.beginEdit ("Remove track"); project.removeTrack (track); }
+        else if (what == "addEffect")
+        {
+            for (const auto& d : engine.effectChoices())
+                if (d.name.containsIgnoreCase (c["plugin"].toString()))
+                {
+                    addEffect ((int) c["track"], d);
+                    break;
+                }
+        }
+        else if (what == "removeEffect")    removeEffect ((int) c["effect"]);
+        else if (what == "bypassEffect")    setEffectBypassed ((int) c["effect"], (bool) c["on"]);
+        else if (what == "openEffect")      openEffect ((int) c["effect"]);
         else if (what == "removeFolder")    { project.beginEdit ("Delete folder"); project.removeFolder (track); }
         else if (what == "fades")           { project.beginEdit ("Fades"); project.setFades (clip, number ("in"), number ("out")); }
         else if (what == "tempo")           project.setTempo ((double) c["bpm"], (int) c["beats"]);
@@ -2929,6 +3267,13 @@ void Studio::setPunch (int64 from, int64 to, bool on)
 bool Studio::punchOn() const                   { return impl->punch; }
 int64 Studio::punchStart() const               { return impl->punchFrom; }
 int64 Studio::punchEnd() const                 { return impl->punchTo; }
+
+Array<PluginDescription> Studio::effectChoices() const              { return impl->engine.effectChoices(); }
+bool Studio::addEffect (int trackId, const PluginDescription& d)     { return impl->addEffect (trackId, d); }
+void Studio::removeEffect (int effectId)                             { impl->removeEffect (effectId); }
+void Studio::setEffectBypassed (int effectId, bool bypassed)         { impl->setEffectBypassed (effectId, bypassed); }
+void Studio::openEffect (int effectId)                               { impl->openEffect (effectId); }
+String Studio::effectStatus (int effectId) const                     { return impl->effectStatus (effectId); }
 
 Array<ValueTree> Studio::tracksFor (int memberId)        { return impl->tracksFor (memberId); }
 void Studio::armMember (int memberId, bool armed, bool inBandFolder)   { impl->armMember (memberId, armed, inBandFolder); }

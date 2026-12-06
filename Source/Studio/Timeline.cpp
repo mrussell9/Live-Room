@@ -1142,6 +1142,8 @@ StudioMix::StudioMix (Timeline& t)
 void StudioMix::prepareToPlay (double, int blockSize)
 {
     scratch.setSize (4, jmax (8192, blockSize));
+    effectScratch.setSize (mostEffectChannels, jmax (8192, blockSize));
+    noMidi.ensureSize (256);
 }
 
 void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
@@ -1179,6 +1181,42 @@ void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
 
         if (! renderClips (track, b.pos, n, left, right, scratch.getWritePointer (2), scratch.getWritePointer (3)))
             timeline.underruns.fetch_add (1, std::memory_order_relaxed);
+
+        // The track's effects, in order, before its volume: each plugin is handed the track's sound in a buffer
+        // of the shape it asks for (a mono plugin gets both sides summed, and its one output goes to both).
+        for (const auto& effect : track.effects)
+        {
+            auto& plugin = *effect.plugin;
+
+            if (n > effect.blockSize || effect.channels > mostEffectChannels || n > effectScratch.getNumSamples())
+                continue;
+
+            const ScopedTryLock lock (plugin.getCallbackLock());   // (held while it is being set up again: it is passed over)
+
+            if (! lock.isLocked() || plugin.isSuspended())
+                continue;
+
+            AudioBuffer<float> io (effectScratch.getArrayOfWritePointers(), effect.channels, n);
+            io.clear();
+
+            if (effect.ins == 1)
+            {
+                auto* mono = io.getWritePointer (0);
+
+                for (int i = 0; i < n; ++i)
+                    mono[i] = 0.5f * (left[i] + right[i]);
+            }
+            else
+            {
+                io.copyFrom (0, 0, left, n);
+                io.copyFrom (1, 0, right, n);
+            }
+
+            noMidi.clear();
+            plugin.processBlock (io, noMidi);
+            FloatVectorOperations::copy (left, io.getReadPointer (0), n);
+            FloatVectorOperations::copy (right, io.getReadPointer (effect.outs == 1 ? 0 : 1), n);
+        }
 
         // What was recorded was taken before the player's volume in the main mix, so that volume is applied
         // here: a take plays back with the balance the main mix has, like the dry and MIDI tracks (which pass

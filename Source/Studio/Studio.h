@@ -92,6 +92,16 @@ public:
         is for all of them.
     */
     void armMember (int memberId, bool armed, bool inBandFolder = false);
+
+    // ---- effects on a recorded (wet) audio track: plugins its sound passes through, in order, before its volume.
+    //      Kept with the song (Project.h, FX). A dry or MIDI track has none: it plays through its player's plugin.
+    Array<PluginDescription> effectChoices() const;              // every installed plugin that is not a MIDI instrument
+    bool addEffect (int trackId, const PluginDescription&);      // at the end of the track's effects
+    void removeEffect (int effectId);
+    void setEffectBypassed (int effectId, bool bypassed);
+    void openEffect (int effectId);                              // its own window
+    String effectStatus (int effectId) const;                    // empty when it is working; else "Loading..." or what went wrong
+
     float trackLevel (int trackId) const;        // 0..1 peak since last asked, for the meters
 
     // ---- pictures of the audio
