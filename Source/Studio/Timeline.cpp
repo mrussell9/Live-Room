@@ -1180,12 +1180,20 @@ void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         if (! renderClips (track, b.pos, n, left, right, scratch.getWritePointer (2), scratch.getWritePointer (3)))
             timeline.underruns.fetch_add (1, std::memory_order_relaxed);
 
+        // What was recorded was taken before the player's volume in the main mix, so that volume is applied
+        // here: a take plays back with the balance the main mix has, like the dry and MIDI tracks (which pass
+        // through the player's own volume stage). The track's own volume and pan are on top of it.
+        const auto mainGain = st.mainGain.load (std::memory_order_relaxed);
         float endL, endR;
         sideGains (track, b.pos + n, endL, endR);
+        endL *= mainGain;
+        endR *= mainGain;
 
         if (! st.primed || b.flush)
         {
             sideGains (track, b.pos, st.gainL, st.gainR);
+            st.gainL *= mainGain;
+            st.gainR *= mainGain;
             st.primed = true;
         }
 

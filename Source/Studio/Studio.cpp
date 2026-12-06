@@ -658,6 +658,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 state = std::make_shared<TrackState>();
 
             plan.state = state;
+            state->mainGain.store (mainGainOf (track));
 
             for (const auto& child : track)
             {
@@ -2350,9 +2351,26 @@ struct Studio::Impl final : private ValueTree::Listener,
         triggerAsyncUpdate();
     }
 
+    /** A recorded (wet) track plays at its player's volume in the main mix, as that is now; a track of no one
+        in the room, at its own volume alone.
+    */
+    float mainGainOf (const ValueTree& track)
+    {
+        if (textOf (track, ids::kind) == "audio" && textOf (track, ids::source) != "dry")
+            if (auto* m = memberWithUid (textOf (track, ids::member)))
+                return Decibels::decibelsToGain (m->gainDb, -60.0f);
+
+        return 1.0f;
+    }
+
     void timerCallback() override
     {
         const auto now = Time::getMillisecondCounter();
+
+        for (const auto& track : project.tree)   // (a volume moved on the Stage or a phone is followed at once)
+            if (track.hasType (ids::TRACK))
+                if (const auto found = trackStates.find ((int) intOf (track, ids::id)); found != trackStates.end())
+                    found->second->mainGain.store (mainGainOf (track));
 
         if (exporting == nullptr)
             timeline.graphLatency.store (engine.audioGraph().getLatencySamples());

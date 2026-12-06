@@ -175,6 +175,7 @@ struct TrackState   // lives as long as the track does, across snapshots
 {
     std::atomic<float> peak { 0.0f };
     std::atomic<CaptureSink*> stem { nullptr };   // export: this track's own file
+    std::atomic<float> mainGain { 1.0f };          // a wet track's player's volume in the main mix, as it is now (see StudioMix)
 
     // the audio thread's own
     float gate = 1.0f;             // fades an armed track out while it is being recorded over
