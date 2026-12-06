@@ -126,6 +126,7 @@ public:
     ValueTree trackWithId (int id) const;
     ValueTree addTrack (const String& name, const String& kind, const String& memberUid, const String& source, int atIndex = -1);
     void removeTrack (const ValueTree& track);
+    void removeFolder (const ValueTree& folder);                             // the folder and every track in it; a band take left with nothing goes too
     void moveTrack (const ValueTree& track, int toIndex);
     ValueTree trackFor (const String& memberUid, const String& kind, const String& source) const;   // the first such, or invalid
     Array<ValueTree> tracksFor (const String& memberUid, const String& kind, const String& source) const;   // all such, in order

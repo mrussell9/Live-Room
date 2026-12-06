@@ -740,7 +740,7 @@ void TrackHeader::showMenu()
     menu.addItem (moveUp, "Move up", index > 0);
     menu.addItem (moveDown, "Move down", index >= 0 && index < a.project.numTracks() - 1);
     menu.addSeparator();
-    menu.addItem (remove, "Delete track");
+    menu.addItem (remove, isFolder() ? "Delete folder..." : "Delete track");
 
     // The headers are rebuilt whenever the list of tracks changes, so this one may be gone by the time the menu
     // answers. The answer works on the track, not on the header; only Rename needs the header, and checks for it.
@@ -762,8 +762,46 @@ void TrackHeader::showMenu()
         }
         else if (result == remove)
         {
-            arrange.project.beginEdit ("Delete track");
-            arrange.project.removeTrack (node);
+            if (textIn (node, ids::kind) != "folder")
+            {
+                arrange.project.beginEdit ("Delete track");
+                arrange.project.removeTrack (node);
+                return;
+            }
+
+            // A folder goes with everything in it, so it is asked about first.
+            const auto inside = arrange.project.tracksIn (node);
+            auto clips = 0;
+
+            for (const auto& t : inside)
+                for (const auto& c : t)
+                    clips += c.hasType (ids::CLIP) ? 1 : 0;
+
+            const auto name = textIn (node, ids::name);
+            const auto go = [&arrange, node]
+            {
+                if (! node.getParent().isValid() || arrange.daw.isRecording())
+                    return;
+
+                arrange.project.beginEdit ("Delete folder");
+                arrange.project.removeFolder (node);
+            };
+
+            String text = inside.isEmpty() ? String ("The folder is empty.")
+                                           : "Its " + String (inside.size()) + (inside.size() == 1 ? " track goes" : " tracks go") + " with it"
+                                               + (clips > 0 ? ", and everything recorded on " + String (inside.size() == 1 ? "it" : "them") : String()) + ".";
+
+            if (arrange.daw.bandFolder (false) == node && ! arrange.project.bandTakes().isEmpty())
+                text << " This is where the band's takes are kept: they will be gone from the list of takes too.";
+
+            text << " One undo puts everything back.";
+
+            if (arrange.daw.isRecording())
+                arrange.say ("Stop the recording before deleting a folder");
+            else if (arrange.askConfirm != nullptr)
+                arrange.askConfirm ("Delete the folder \"" + name + "\"?", text, "Delete folder", go);
+            else
+                go();
         }
         else if (result >= firstColour)
         {

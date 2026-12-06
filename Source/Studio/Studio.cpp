@@ -2632,6 +2632,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         else if (what == "chooseTake")      { project.beginEdit ("Choose take"); project.chooseTake (clip); }
         else if (what == "removeClip")      { project.beginEdit ("Remove clip"); project.removeClip (clip); }
         else if (what == "removeTrack")     { project.beginEdit ("Remove track"); project.removeTrack (track); }
+        else if (what == "removeFolder")    { project.beginEdit ("Delete folder"); project.removeFolder (track); }
         else if (what == "fades")           { project.beginEdit ("Fades"); project.setFades (clip, number ("in"), number ("out")); }
         else if (what == "tempo")           project.setTempo ((double) c["bpm"], (int) c["beats"]);
         else if (what == "export")

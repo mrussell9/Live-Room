@@ -1,4 +1,4 @@
-# Studio: a track added in the Studio never goes into "Full Band Live Takes". The band's own tracks live in that folder;
+# Studio: deleting a folder deletes what is in it (see the end). A track added in the Studio never goes into "Full Band Live Takes". The band's own tracks live in that folder;
 # arming a player in the Studio makes (and arms) tracks of their own outside it, and the next band take leaves those
 # where they are. No hits are played; everyone is muted. Run: python3 Tests/studio_tracks.py
 import lr, sys, time
@@ -40,6 +40,18 @@ try:
     band_take()
     check('the next band take leaves the Studio tracks outside', sorted(t['id'] for t in mine(False)) == ids and len(mine(True)) == 2, mine())
     check('and makes no more tracks', len(tracks()) == everyone + 3, [t['name'] for t in tracks()])
+
+    # deleting the folder takes its tracks and the band's takes with it, and nothing else; one undo puts it all back
+    def takes(): return len(get('/state')['band']['takes'])
+    before = (len(tracks()), takes())
+    studio('removeFolder', track=folder, wait=0.6)
+    check('deleting the folder takes its tracks with it', st().get('bandFolder', 0) == 0 and len(tracks()) == 3 and not any(t['kind'] == 'folder' for t in st()['tracks']), [t['name'] for t in st()['tracks']])
+    check('the tracks outside it stay', sorted(t['id'] for t in mine()) == ids, mine())
+    check('the band\'s takes go from the list', before[1] == 2 and takes() == 0, (before, takes()))
+    studio('undo', wait=0.6)
+    check('one undo puts the folder, its tracks and the takes back', st().get('bandFolder', 0) == folder and (len(tracks()), takes()) == before, (len(tracks()), takes()))
+    studio('removeFolder', track=ids[0], wait=0.4)
+    check('a track is not a folder: nothing is deleted', len(tracks()) == before[0])
 finally:
     stop()
 print('\nall passed' if not fails else '\n%d failed' % len(fails)); sys.exit(1 if fails else 0)

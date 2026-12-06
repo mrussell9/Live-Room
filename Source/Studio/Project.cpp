@@ -1302,6 +1302,31 @@ void Project::removeTrack (const ValueTree& trackToRemove)
     tree.removeChild (trackToRemove, &undo);
 }
 
+void Project::removeFolder (const ValueTree& folderToRemove)
+{
+    if (! (isTrackOf (tree, folderToRemove) && isFolder (folderToRemove)))
+        return;
+
+    // The band takes recorded on these tracks: one that is left with nothing in the project is taken away as
+    // well, so that the list of takes never offers one that plays nothing.
+    std::set<int> passes;
+
+    for (const auto& inside : tracksIn (folderToRemove))
+    {
+        for (const auto& clip : inside)
+            if (clip.hasType (ids::CLIP) && smallIntOf (clip, ids::pass) != 0)
+                passes.insert (smallIntOf (clip, ids::pass));
+
+        tree.removeChild (inside, &undo);
+    }
+
+    tree.removeChild (folderToRemove, &undo);
+
+    for (const auto& take : bandTakes())
+        if (passes.count (smallIntOf (take, ids::id)) != 0 && clipsOf (take).isEmpty())
+            removeBandTake (take);
+}
+
 void Project::moveTrack (const ValueTree& trackToMove, int toIndex)
 {
     if (! trackToMove.hasType (ids::TRACK) || trackToMove.getParent() != tree)
