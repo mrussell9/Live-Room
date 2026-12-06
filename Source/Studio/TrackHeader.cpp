@@ -160,7 +160,8 @@ TrackHeader::TrackHeader (Arrange& arrange, const ValueTree& t)  : track (t), a 
     armButton.onClick = [this]
     {
         if (auto* m = member())
-            a.daw.armMember (m->id, ! flagIn (track, ids::armed));   // a player's tracks are recorded together
+            a.daw.armMember (m->id, ! flagIn (track, ids::armed),   // a player's tracks are recorded together
+                             a.project.folderOf (track).isValid() && a.project.folderOf (track) == a.daw.bandFolder (false));
         else
             a.say ("This track's player is not in the room: add them on the Stage to record them");
     };

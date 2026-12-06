@@ -84,10 +84,14 @@ public:
 
     // ---- tracks and the band
     /** Makes sure this member's instrument has its tracks (wet and dry for a guitar, bass or voice; wet and midi
-        for a MIDI instrument) and returns them. Used when arming someone for the first time.
+        for a MIDI instrument) outside the band's folder, and returns them. Used when arming someone for the first time.
     */
     Array<ValueTree> tracksFor (int memberId);
-    void armMember (int memberId, bool armed);   // arms or disarms all of that member's tracks
+    /** Arming is for the member's tracks outside the band's folder (made if there are none: a track added in the
+        Studio never goes into "Full Band Live Takes"); with inBandFolder, for the ones already in it. Disarming
+        is for all of them.
+    */
+    void armMember (int memberId, bool armed, bool inBandFolder = false);
     float trackLevel (int trackId) const;        // 0..1 peak since last asked, for the meters
 
     // ---- pictures of the audio

@@ -1546,6 +1546,19 @@ void Project::removeBandTake (const ValueTree& bandTake)
         chooseBandTake (left.getLast());
 }
 
+Array<ValueTree> Project::tracksFor (const String& memberUid, const String& kind, const String& source) const
+{
+    const auto wanted = sensibleSource (kind, source);
+    Array<ValueTree> found;
+
+    for (const auto& child : tree)
+        if (child.hasType (ids::TRACK) && textOf (child, ids::member) == memberUid && textOf (child, ids::kind) == kind
+              && sensibleSource (kind, textOf (child, ids::source)) == wanted)
+            found.add (child);
+
+    return found;
+}
+
 ValueTree Project::trackFor (const String& memberUid, const String& kind, const String& source) const
 {
     const auto wanted = sensibleSource (kind, source);

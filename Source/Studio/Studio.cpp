@@ -917,7 +917,22 @@ struct Studio::Impl final : private ValueTree::Listener,
         return found;
     }
 
-    Array<ValueTree> tracksFor (int memberId)
+    /** A member's track of one sort, either the one in the band's folder or the one outside it. The two are
+        kept apart: what the band records together lives in the folder, and a track added in the Studio (an
+        overdub) never goes in there.
+    */
+    ValueTree memberTrack (const String& uid, const String& kind, const String& source, bool inBandFolder)
+    {
+        const auto folderId = (int) intOf (bandFolder (false), ids::id);
+
+        for (const auto& track : project.tracksFor (uid, kind, source))
+            if ((folderId != 0 && (int) intOf (track, ids::parent) == folderId) == inBandFolder)
+                return track;
+
+        return {};
+    }
+
+    Array<ValueTree> tracksFor (int memberId, bool forBand = false)
     {
         auto* m = engine.find (memberId);
 
@@ -928,8 +943,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         auto* holder = m->ownerId != 0 ? engine.find (m->ownerId) : m;
         const auto name = (holder != nullptr ? holder->name : m->name) + " - " + engine.instrumentName (*m);
 
-        const auto wet = project.trackFor (m->uid, "audio", "wet");
-        const auto second = playsMidi ? project.trackFor (m->uid, "midi", {}) : project.trackFor (m->uid, "audio", "dry");
+        auto wet = memberTrack (m->uid, "audio", "wet", forBand);
+        auto second = playsMidi ? memberTrack (m->uid, "midi", {}, forBand) : memberTrack (m->uid, "audio", "dry", forBand);
 
         if (! (wet.isValid() && second.isValid()))
         {
@@ -937,22 +952,22 @@ struct Studio::Impl final : private ValueTree::Listener,
                 project.beginEdit ("Add tracks for " + name);
 
             if (! wet.isValid())
-                project.addTrack (name, "audio", m->uid, "wet");
+                wet = project.addTrack (name, "audio", m->uid, "wet");
 
             if (! second.isValid())
             {
                 // The second track plays through the member's plugin in place of them. It starts muted, so that
                 // what was recorded is heard once (the wet track) and the member can still play along.
-                auto track = playsMidi ? project.addTrack (name + " (MIDI)", "midi", m->uid, {})
-                                       : project.addTrack (name + " (dry)", "audio", m->uid, "dry");
-                project.set (track, ids::mute, true);
+                second = playsMidi ? project.addTrack (name + " (MIDI)", "midi", m->uid, {})
+                                   : project.addTrack (name + " (dry)", "audio", m->uid, "dry");
+                project.set (second, ids::mute, true);
             }
         }
 
-        return tracksOf (m->uid);
+        return { wet, second };   // (for the band, the caller puts them in the band's folder)
     }
 
-    void armMember (int memberId, bool armed)
+    void armMember (int memberId, bool armed, bool inBandFolder = false)
     {
         auto* m = engine.find (memberId);
 
@@ -960,7 +975,20 @@ struct Studio::Impl final : private ValueTree::Listener,
             return;
 
         // (Who is armed is a state of the session, like the playhead: it is not an edit and is never undone.)
-        for (const auto& track : armed ? tracksFor (memberId) : tracksOf (m->uid))
+        // Arming is for the tracks outside the band's folder, which are made if there are none; the ones in
+        // the folder are armed only when asked for by one of them (its own arm button), and are never made here.
+        Array<ValueTree> wanted;
+
+        if (! armed)
+            wanted = tracksOf (m->uid);
+        else if (! inBandFolder)
+            wanted = tracksFor (memberId);
+        else
+            for (const auto& track : tracksOf (m->uid))
+                if (track.getParent().isValid() && project.folderOf (track) == bandFolder (false))
+                    wanted.add (track);
+
+        for (const auto& track : wanted)
             setArmed (track, armed);
     }
 
@@ -1234,7 +1262,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             if (! track.isValid() && e.hasAttribute ("kind"))
             {
-                track = project.trackFor (e.getStringAttribute ("member"), e.getStringAttribute ("kind"), e.getStringAttribute ("source"));
+                track = memberTrack (e.getStringAttribute ("member"), e.getStringAttribute ("kind"), e.getStringAttribute ("source"), layingBand);
 
                 if (! track.isValid())
                     track = project.addTrack (e.getStringAttribute ("name"), e.getStringAttribute ("kind"),
@@ -1450,7 +1478,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             const auto folder = bandFolder (true);
 
             for (auto* m : band)
-                for (const auto& track : tracksFor (m->id))
+                for (const auto& track : tracksFor (m->id, true))
                     project.setParent (track, folder);
 
             prepared = project.undo.getNumActionsInCurrentTransaction();
@@ -1997,7 +2025,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 auto track = project.trackWithId (take->trackId);
 
                 if (! track.isValid())
-                    track = project.trackFor (take->memberUid, take->trackKind, take->trackSource);
+                    track = memberTrack (take->memberUid, take->trackKind, take->trackSource, rec->band);
 
                 if (! track.isValid())
                     track = project.addTrack (take->trackName, take->trackKind, take->memberUid, take->trackSource);
@@ -2884,7 +2912,7 @@ int64 Studio::punchStart() const               { return impl->punchFrom; }
 int64 Studio::punchEnd() const                 { return impl->punchTo; }
 
 Array<ValueTree> Studio::tracksFor (int memberId)        { return impl->tracksFor (memberId); }
-void Studio::armMember (int memberId, bool armed)        { impl->armMember (memberId, armed); }
+void Studio::armMember (int memberId, bool armed, bool inBandFolder)   { impl->armMember (memberId, armed, inBandFolder); }
 
 float Studio::trackLevel (int trackId) const
 {

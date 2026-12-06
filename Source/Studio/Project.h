@@ -128,6 +128,7 @@ public:
     void removeTrack (const ValueTree& track);
     void moveTrack (const ValueTree& track, int toIndex);
     ValueTree trackFor (const String& memberUid, const String& kind, const String& source) const;   // the first such, or invalid
+    Array<ValueTree> tracksFor (const String& memberUid, const String& kind, const String& source) const;   // all such, in order
 
     // ---- folders. A folder is a TRACK of kind "folder": it holds no clips, and other tracks sit inside it
     //      (each has `parent` = the folder's id, 0 or absent when it is in none). In the tree a folder's tracks
