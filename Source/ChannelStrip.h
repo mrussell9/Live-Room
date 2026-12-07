@@ -141,14 +141,15 @@ private:
     Part partAt (Point<int>) const;
     void setHelpFor (const Part&);
     void setFaderFromUser (float db);
-    void beginTyping (Rectangle<int> area, const String& text, std::function<void (const String&)> done);
+    void beginTyping (const Part& what, const String& text, std::function<void (const String&)> done);
     void endTyping (bool keep);
+    bool stillThere (const Part&) const;   // whether a part held from before still exists after contentChanged
     int rowHeight() const                 { return size == Size::panel ? 22 : ui::smallHeight; }
     Colour ground() const;
 
     std::vector<Part> parts;
     Rectangle<int> plateArea, levelsArea, faderArea, meterArea, clipArea, valueArea, peakArea, bodyArea;
-    Part over, pressed;
+    Part over, pressed, typing;          // (typing: what the open number field is for)
     float faderDb = 0.0f, valueAtDown = 0.0f, travelled = 0.0f, wheel = 0.0f;
     int lastDrag = 0, sectionsEnd = 0;
     bool dragging = false, moved = false;

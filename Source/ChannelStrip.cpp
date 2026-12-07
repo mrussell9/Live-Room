@@ -174,8 +174,43 @@ void ChannelStrip::drawSend (Graphics& g, Rectangle<int> box, const Row& row, bo
 }
 
 //==============================================================================
+bool ChannelStrip::stillThere (const Part& part) const
+{
+    const auto sectionThere = isPositiveAndBelow (part.a, (int) sections.size());
+
+    switch (part.what)
+    {
+        case Part::sectionTitle:   return sectionThere;
+        case Part::row:            return sectionThere && sections[(size_t) part.a].open && isPositiveAndBelow (part.b, sections[(size_t) part.a].rows.size());
+        case Part::letter:         return isPositiveAndBelow (part.a, letters.size());
+        case Part::faderPart:      return hasFader;
+        case Part::meterPart:
+        case Part::clipPart:
+        case Part::peakPart:       return hasMeter;
+        case Part::valuePart:      return hasFader;
+        case Part::nothing:
+        case Part::platePart:      return true;
+    }
+
+    return false;
+}
+
 void ChannelStrip::contentChanged()
 {
+    // The owner may have taken rows away (a player removed from a phone) while one of them was being dragged,
+    // typed into or pointed at: what pointed at them is dropped, so nothing indexes past the end.
+    if (editor != nullptr && ! stillThere (typing))
+        endTyping (false);
+
+    if (! stillThere (pressed))
+    {
+        pressed = {};
+        dragging = moved = false;
+    }
+
+    if (! stillThere (over))
+        over = {};
+
     layout();
     repaint();
 }
@@ -810,11 +845,11 @@ void ChannelStrip::mouseUp (const MouseEvent& e)
         {
             // a click on the number (anywhere, on a narrow strip) opens it for typing
             if (size == Size::narrow || e.x >= was.area.getRight() - 30)
-                beginTyping (was.area, decibels (row.value, false), [this, was] (const String& text)
+                beginTyping (was, decibels (row.value, false), [this, was] (const String& text)
                 {
                     float db = 0.0f;
 
-                    if (parseDecibels (text, db) && onRowValue != nullptr)
+                    if (stillThere (was) && parseDecibels (text, db) && onRowValue != nullptr)
                     {
                         sections[(size_t) was.a].rows.getReference (was.b).value = db;
                         onRowValue (was.a, was.b, db);
@@ -893,18 +928,20 @@ void ChannelStrip::typeValue()
     if (! hasFader || valueArea.isEmpty() || standby)
         return;
 
-    beginTyping (valueArea, decibels (faderDb, false), [this] (const String& text)
+    beginTyping ({ Part::valuePart, -1, -1, valueArea }, decibels (faderDb, false), [this] (const String& text)
     {
         float db = 0.0f;
 
-        if (parseDecibels (text, db))
+        if (hasFader && parseDecibels (text, db))
             setFaderFromUser (db);
     });
 }
 
-void ChannelStrip::beginTyping (Rectangle<int> area, const String& text, std::function<void (const String&)> done)
+void ChannelStrip::beginTyping (const Part& part, const String& text, std::function<void (const String&)> done)
 {
     endTyping (false);
+    const auto area = part.area;
+    typing = part;
     typed = std::move (done);
     editor = std::make_unique<TextEditor>();
     editor->setFont (ui::numbers (11.0f, ui::Weight::medium));
@@ -941,6 +978,7 @@ void ChannelStrip::endTyping (bool keep)
 
     const auto text = editor->getText();
     const auto done = std::exchange (typed, nullptr);
+    typing = {};
     editor.reset();
 
     if (keep && done != nullptr)
