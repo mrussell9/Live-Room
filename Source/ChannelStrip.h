@@ -1,0 +1,162 @@
+#pragma once
+
+#include "MainComponent.h"
+
+//==============================================================================
+/** THE SHARED CHANNEL STRIP (Design/02-direction.md, section 6.1): one component for every channel of every
+    mixer. From the top: sections of rows that open and close (input, effects, sends, output...), the lit
+    letter buttons, a fader with its scale at its left beside a meter with its scale at its right (a held peak,
+    and a clip light that stays on until it is clicked), the level as a number that can be typed and the peak
+    as a number, and the name plate with the identity colour along its top.
+
+    It knows nothing of the engine: whoever owns it fills in what it shows (the public values below, then
+    contentChanged) and is told through the callbacks what the user did. Everything is drawn here, with plain
+    rectangles, so a row of strips costs one component each.
+
+    The gestures are the same on every strip: drag a fader (Shift for fine), double-click it for 0 dB, click
+    the number to type one, scroll over the fader for half-dB steps; drag a send sideways; click the clip light
+    to put it out (Option-click for every strip's).
+*/
+class ChannelStrip final : public Component
+{
+public:
+    /** wide and narrow are a channel's two widths; master is a mix's own strip (one shade lighter, a wider
+        meter); panel is the same rows laid out as an inspector, with no fader, the name at the top.
+    */
+    enum class Size { wide, narrow, master, panel };
+    static constexpr int wideWidth = 84, narrowWidth = 44, masterWidth = 100, panelWidth = 264;
+    static int widthOf (Size s)   { return s == Size::wide ? wideWidth : s == Size::narrow ? narrowWidth : s == Size::master ? masterWidth : panelWidth; }
+
+    /** One line of a section. */
+    struct Row
+    {
+        enum class Kind { slot, send, text, tick, pan, meter };
+        Kind kind = Kind::slot;
+        String text;               // slot: what is in it; send: where it goes; text: the words; tick: its label
+        String shortText;          // what a narrow strip shows instead (a slot only)
+        String label;              // in a panel: the caption at the row's left
+        Colour colour;             // slot: its light (transparent for none); send: the identity stripe; text: the words' colour (transparent for the usual)
+        float value = 0.0f;        // send: dB; pan: -1 to 1; meter: 0 to 1
+        bool on = false;           // tick: ticked
+        bool empty = false;        // slot: nothing in it
+        bool enabled = true;
+        bool menu = false;         // slot: it opens a menu (drawn with a small arrow)
+        bool current = false;      // panel: the row that speaks of what is being edited
+        String tag;                // send: "me" on the listener's own channels
+        String helpName, help;
+    };
+
+    struct Section
+    {
+        String title;
+        bool open = true, canClose = true;
+        Array<Row> rows;
+    };
+
+    /** A letter button (M, S, R, I): unlit, lit in its colour, or dim when the state comes from elsewhere. */
+    struct Letter
+    {
+        enum State { off, on, implied };
+        String letter;
+        Colour lit, dim;
+        int state = off;
+        bool enabled = true;
+        String helpName, help;
+    };
+
+    ChannelStrip();
+
+    // --- what it shows
+    Size size = Size::wide;
+    String name, subName, shortName;     // the plate's two lines; a narrow strip shows the short name alone
+    String tag;                          // a small filled tag after the name ("me")
+    Colour identity { ui::text3 };       // the stripe along the plate (and the tag's colour)
+    bool selected = false;
+    bool standby = false;                // not sounding: everything but the plate is dimmed and the meter is off
+    bool quiet = false;                  // muted: the name and the meter are dimmed
+    Colour wash;                         // a tint behind the fader and meter (whose mix is being edited); on a master strip, over the whole strip
+    std::vector<Section> sections;
+    Array<Letter> letters;
+    bool hasFader = true, hasMeter = true;
+    int reservedTop = 0;                 // room kept above the buttons though it has fewer sections, so a row of strips keeps its faders in line
+    String faderHelpName, faderHelp, plateHelp, meterHelp;
+
+    /** Call after changing the sections, the size or which parts it has: lays it out again and redraws. */
+    void contentChanged();
+    void setFader (float db);            // moves the fader, unless it is being dragged
+    float fader() const                  { return faderDb; }
+    void tick();                         // call regularly: follows the level, the held peak and the clip light
+    void clearClip();
+    bool isClipped() const               { return clipped; }
+    void typeValue();                    // opens the level's number for typing
+    void nudge (float db);               // moves the fader by that much, as the arrow keys do
+    Rectangle<int> rowArea (int section, int row) const;   // where a row is drawn (for placing a menu)
+    int sectionsHeight() const           { return sectionsEnd; }   // how much its sections take (in a panel: all it needs)
+
+    // --- what the user did
+    std::function<float()> readLevel;                                    // the level for the meter, as a gain (1 = full scale)
+    std::function<void (float db)> onFader;
+    std::function<void (int section, int row, bool doubleClick)> onRow;  // a slot, tick or line of text was clicked
+    std::function<void (int section, int row, float value)> onRowValue;  // a send or pan was moved
+    std::function<void (int section, bool everyStrip)> onSection;        // a section's title was clicked (Option: on every strip)
+    std::function<void (int letter, const ModifierKeys&)> onLetter;
+    std::function<void (bool doubleClick)> onSelect;                     // clicked anywhere that is not a control
+    std::function<void()> onClearAllClips;
+
+    // --- the law every fader and send bar follows: 6 dB for each twelfth of its travel, +12 dB at the top, off at the bottom
+    static constexpr float lowestDb = -60.0f, highestDb = 12.0f;
+    static float positionOf (float db)   { return (jlimit (lowestDb, highestDb, db) - lowestDb) / (highestDb - lowestDb); }
+    static float dbAt (float position)   { return lowestDb + (highestDb - lowestDb) * jlimit (0.0f, 1.0f, position); }
+    static String decibels (float db, bool unit = true);    // "-4.0 dB", and the sign for nothing at all at the bottom
+    static bool parseDecibels (const String& typed, float& db);
+
+    // --- the parts, for anything else that draws one (a grid of sends, a track header)
+    static void drawLetter (Graphics&, Rectangle<int>, const Letter&, bool over);
+    static void drawSlot (Graphics&, Rectangle<int>, const Row&, bool narrow, bool over);
+    static void drawSend (Graphics&, Rectangle<int>, const Row&, bool narrow, bool over);
+    static void drawTag (Graphics&, Rectangle<int> area, const String& tag, Colour);    // (right-aligned in the area)
+    static void drawFaderCap (Graphics&, Rectangle<float> cap, bool vertical, bool active, bool enabled = true);
+
+    void paint (Graphics&) override;
+    void resized() override               { layout(); }
+    void mouseMove (const MouseEvent&) override;
+    void mouseExit (const MouseEvent&) override;
+    void mouseDown (const MouseEvent&) override;
+    void mouseDrag (const MouseEvent&) override;
+    void mouseUp (const MouseEvent&) override;
+    void mouseDoubleClick (const MouseEvent&) override;
+    void mouseWheelMove (const MouseEvent&, const MouseWheelDetails&) override;
+
+private:
+    struct Part
+    {
+        enum What { nothing, sectionTitle, row, letter, faderPart, meterPart, clipPart, valuePart, peakPart, platePart };
+        What what = nothing;
+        int a = -1, b = -1;                // section and row, or which letter
+        Rectangle<int> area;
+        bool operator== (const Part& o) const   { return what == o.what && a == o.a && b == o.b; }
+    };
+
+    void layout();
+    Part partAt (Point<int>) const;
+    void setHelpFor (const Part&);
+    void setFaderFromUser (float db);
+    void beginTyping (Rectangle<int> area, const String& text, std::function<void (const String&)> done);
+    void endTyping (bool keep);
+    int rowHeight() const                 { return size == Size::panel ? 22 : ui::smallHeight; }
+    Colour ground() const;
+
+    std::vector<Part> parts;
+    Rectangle<int> plateArea, levelsArea, faderArea, meterArea, clipArea, valueArea, peakArea, bodyArea;
+    Part over, pressed;
+    float faderDb = 0.0f, valueAtDown = 0.0f, travelled = 0.0f, wheel = 0.0f;
+    int lastDrag = 0, sectionsEnd = 0;
+    bool dragging = false, moved = false;
+    float shownLevel = -1.0f, peakDb = -100.0f;
+    ui::PeakHold peak;
+    bool clipped = false;
+    std::unique_ptr<TextEditor> editor;
+    std::function<void (const String&)> typed;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChannelStrip)
+};
