@@ -1451,7 +1451,7 @@ Member* Engine::addSavedMember (const String& uid)
 
                 if (const auto to = newIdOf (old); to != 0)
                     send->setAttribute ("to", to);
-                else if (find (old) == nullptr)
+                else if (old != studioChannelId && find (old) == nullptr)   // (the song's playback belongs to nobody: kept as it is)
                     copy.removeChildElement (send, true);
             }
 
