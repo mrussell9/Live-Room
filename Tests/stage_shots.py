@@ -63,7 +63,26 @@ try:
     time.sleep(3)   # (plugins settle)
     run('do tab stage', 'wait 600', 'shot %s/perform.png' % OUT)
     d = dump()
-    check('the Stage answers its dump', 'selected' in d)
+    check('the Stage opens in Perform', d['mode'] == 'perform')
+    names = [i['name'] for i in d['toolbar']]
+    check('Perform has no Add player, Update or Save as new (%s)' % names, not any(n.startswith('+') or n in ('Update', 'Save as new') for n in names))
+    before = state()
+    run('do stagetab key P', 'wait 300', 'shot %s/edit-toolbar.png' % OUT)
+    d = dump()
+    names = [i['name'] for i in d['toolbar']]
+    check('P switches to Edit, with Add player, Update and Save as new (%s)' % names, d['mode'] == 'edit' and 'Update' in names and 'Save as new' in names)
+    check('switching mode changes nothing in /state', [m['rig'] for m in state()['members']] == [m['rig'] for m in before['members']])
+    run('do stagetab key escape', 'wait 200')
+    check('Escape goes back to Perform', dump()['mode'] == 'perform')
+    run('do stagetab scene new First song', 'do stagetab scene new Second song', 'wait 300')
+    sc = dump()['scenes']
+    check('Save as new twice makes two named scenes (%s)' % sc, sc[-2:] == ['First song', 'Second song'])
+    run('do stagetab scene recall 0', 'wait 300', 'shot %s/perform-scenes.png' % OUT)
+    check('the scene recalled is current', dump()['scene'] == 0)
+    run('do stagetab tempo 98', 'do stagetab signature 3', 'wait 300')
+    d = dump()
+    check('tempo and time signature reach the engine', abs(d['bpm'] - 98) < 0.05 and d['beatsPerBar'] == 3)
+    check('the arrow keys no longer step the setlist', not run('do stagetab windowkey cursor right') or dump()['scene'] == 0)
     for extra in sys.argv[1:]:
         run(*extra.split(';'))
 finally:

@@ -1165,369 +1165,6 @@ void MemberStrip::resized()
 }
 
 //==============================================================================
-TransportControls::TransportControls (Engine& e)  : engine (e)
-{
-    for (auto* c : std::initializer_list<Component*> { &playButton, &recordButton, &tapButton, &tempo, &signature, &clickButton })
-        addAndMakeVisible (c);
-
-    recordButton.setTooltip ("Record the band straight to WAV files, outside any song. Right-click for options and to find your recordings.");
-    recordButton.addMouseListener (this, false);
-    recordButton.onClick = [this]
-    {
-        if (std::exchange (menuClick, false))
-            return;
-
-        if (engine.isRecording())
-            engine.stopRecording();
-        else
-            engine.startRecording();
-    };
-
-    playButton.setTooltip ("Play or stop the song, and with it the click and anything following the tempo (space bar)");
-    playButton.onClick = [this] { engine.setPlaying (! engine.transport.playing.load()); };
-
-    tempo.setRange (30.0, 300.0, 1.0);
-    tempo.setTextBoxStyle (Slider::TextBoxLeft, false, 52, ui::controlHeight);
-    tempo.setIncDecButtonsMode (Slider::incDecButtonsDraggable_Vertical);
-    tempo.setTooltip ("Tempo in beats per minute");
-    tempo.onValueChange = [this] { engine.setBpm ((float) tempo.getValue()); };
-
-    tapButton.setTooltip ("Tap in time to set the tempo");
-    tapButton.onClick = [this] { engine.tapTempo(); };
-
-    for (int beats = 2; beats <= 7; ++beats)
-        signature.addItem (String (beats) + "/4", beats);
-
-    signature.setTooltip ("Beats in a bar");
-    signature.onChange = [this] { engine.setBeatsPerBar (signature.getSelectedId()); };
-
-    clickButton.setTooltip ("Play a click on every beat while playing (K)");
-    clickButton.onClick = [this] { engine.setClick (clickButton.getToggleState()); };
-
-    ui::setStyle (playButton, "play");
-    ui::setStyle (recordButton, "record");
-    ui::setStyle (tapButton, "ghost");
-    ui::setStyle (clickButton, "pill");
-
-    setSize (320, 132);
-    engine.addChangeListener (this);
-    refresh();
-    startTimerHz (30);
-}
-
-TransportControls::~TransportControls()
-{
-    engine.removeChangeListener (this);
-}
-
-void TransportControls::refresh()
-{
-    const auto playing = engine.transport.playing.load();
-    playButton.setButtonText (playing ? "Stop" : "Play");
-    playButton.getProperties().set ("active", playing);       // the look-and-feel lights it green, with a stop square instead of a play triangle
-
-    const auto recording = engine.isRecording();
-    recordButton.getProperties().set ("active", recording);
-
-    if (! recording)
-        recordButton.setButtonText ("Record to WAV");
-
-    if (! tempo.isMouseButtonDown())
-        tempo.setValue (engine.transport.bpm.load(), dontSendNotification);
-
-    signature.setSelectedId (engine.transport.beatsPerBar.load(), dontSendNotification);
-    clickButton.setToggleState (engine.transport.clickOn.load(), dontSendNotification);
-    repaint();
-}
-
-void TransportControls::mouseDown (const MouseEvent& e)
-{
-    if (e.eventComponent != &recordButton || ! e.mods.isPopupMenu())
-        return;
-
-    menuClick = true;
-    PopupMenu menu;
-    menu.addSectionHeader ("Recording");
-    menu.addItem (1, "Also record a separate file for each player", ! engine.isRecording(), engine.recordStems);
-    menu.addItem (2, "Show recordings in Finder");
-
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (recordButton), [this] (int result)
-    {
-        menuClick = false;
-
-        if (result == 1)
-        {
-            engine.recordStems = ! engine.recordStems;
-            engine.touch();
-        }
-
-        if (result == 2)
-        {
-            engine.recordingsFolder().createDirectory();
-            engine.recordingsFolder().revealToUser();
-        }
-    });
-}
-
-void TransportControls::timerCallback()
-{
-    if (engine.isRecording())
-    {
-        const auto seconds = (int) engine.recordingSeconds();
-        recordButton.setButtonText (String (seconds / 60) + ":" + String (seconds % 60).paddedLeft ('0', 2));
-    }
-
-    if (const auto beat = engine.transport.beatInBar.load(); beat != shownBeat)
-        repaint (lightsArea);
-}
-
-void TransportControls::paint (Graphics& g)
-{
-    drawCaption (g, "Tempo", { tempo.getX() - captionWidth, tempo.getY(), captionWidth, tempo.getHeight() });
-    drawCaption (g, "Time", { signature.getX() - captionWidth, signature.getY(), captionWidth, signature.getHeight() });
-
-    // One light per beat; the first beat of the bar lights white, the rest green.
-    shownBeat = engine.transport.beatInBar.load();
-    const auto beats = engine.transport.beatsPerBar.load();
-    const auto size = jmin (8.0f, (float) lightsArea.getWidth() / (float) beats - 4.0f);
-
-    for (int i = 0; i < beats; ++i)
-    {
-        const auto dot = Rectangle<float> (size, size).withCentre ({ (float) lightsArea.getX() + ((float) i + 0.5f) * (float) lightsArea.getWidth() / (float) beats,
-                                                                     (float) lightsArea.getCentreY() });
-        g.setColour (i == shownBeat ? (i == 0 ? ui::lit : ui::mon) : ui::bg4);
-        g.fillEllipse (dot);
-    }
-}
-
-void TransportControls::resized()
-{
-    auto area = getLocalBounds().reduced (12, 12);
-    const auto rowHeight = ui::controlHeight, gap = 8;
-
-    auto top = area.removeFromTop (ui::largeHeight);
-    playButton.setBounds (top.removeFromLeft ((top.getWidth() - ui::gap) / 2));
-    top.removeFromLeft (ui::gap);
-    recordButton.setBounds (top);
-    area.removeFromTop (gap + 4);
-
-    auto middle = area.removeFromTop (rowHeight);
-    middle.removeFromLeft (captionWidth);
-    tapButton.setBounds (middle.removeFromRight (64));
-    middle.removeFromRight (ui::gap);
-    tempo.setBounds (middle);
-    area.removeFromTop (gap);
-
-    auto bottom = area.removeFromTop (rowHeight);
-    bottom.removeFromLeft (captionWidth);
-    signature.setBounds (bottom.removeFromLeft (72));
-    bottom.removeFromLeft (ui::gap);
-    clickButton.setBounds (bottom.removeFromRight (64));
-    bottom.removeFromRight (ui::gap);
-    lightsArea = bottom;
-}
-
-//==============================================================================
-struct SetlistBar::Chip final : public Component
-{
-    Chip (SetlistBar& b, int i, const String& t)  : bar (b), index (i), text (t)
-    {
-        setMouseCursor (MouseCursor::PointingHandCursor);
-    }
-
-    int idealWidth() const   { return jmax (56, roundToInt (GlyphArrangement::getStringWidth (ui::strong(), text)) + 36); }
-
-    void paint (Graphics& g) override
-    {
-        // The scene that is live is the one lit button in this bar, so it can be found at a glance.
-        const auto current = bar.engine.currentScene == index;
-        const auto area = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (current ? (isMouseOver() ? ui::litHover : ui::lit) : isMouseOver() ? ui::bg5 : ui::bg4);
-        g.fillRoundedRectangle (area, ui::corner);
-        g.setColour (ui::lineCtl);
-        g.drawRoundedRectangle (area, ui::corner, 1.0f);
-
-        g.setFont (ui::numbers (11.0f));
-        g.setColour (current ? ui::textOnLit.withAlpha (0.7f) : ui::text3);
-        g.drawText (String (index + 1), 7, 0, 16, getHeight(), Justification::centredLeft);
-        g.setFont (ui::strong());
-        g.setColour (current ? ui::textOnLit : ui::text1);
-        g.drawText (text, getLocalBounds().withTrimmedLeft (23).withTrimmedRight (8), Justification::centredLeft, true);
-    }
-
-    void mouseEnter (const MouseEvent&) override   { repaint(); }
-    void mouseExit (const MouseEvent&) override    { repaint(); }
-
-    void mouseUp (const MouseEvent& e) override
-    {
-        if (! contains (e.getPosition()))
-            return;
-
-        if (e.mods.isPopupMenu())
-            bar.showChipMenu (index, *this);
-        else
-            bar.engine.recallScene (index);
-    }
-
-    void mouseDoubleClick (const MouseEvent& e) override
-    {
-        if (! e.mods.isPopupMenu())
-            bar.startRename (index);
-    }
-
-    SetlistBar& bar;
-    const int index;
-    const String text;
-};
-
-SetlistBar::SetlistBar (Engine& e)  : engine (e)
-{
-    for (auto* b : { &saveButton, &previousButton, &nextButton })
-        addAndMakeVisible (b);
-
-    ui::setStyle (saveButton, "ghost");
-    ui::setStyle (previousButton, "previous");
-    ui::setStyle (nextButton, "next");
-
-    saveButton.setTooltip ("Save the band as it is now (who is live, plugins, levels, mixes) as a new scene");
-    ui::setHelp (saveButton, "Save scene");
-    ui::setHelp (previousButton, "Previous scene");
-    ui::setHelp (nextButton, "Next scene");
-    saveButton.onClick = [this] { saveNew(); };
-    previousButton.setTooltip ("Recall the scene before this one in the setlist (Page Up, or the left arrow key)");
-    previousButton.onClick = [this] { engine.stepScene (-1); };
-    nextButton.setTooltip ("Recall the next scene in the setlist (Page Down, or the right arrow key)");
-    nextButton.onClick = [this] { engine.stepScene (1); };
-}
-
-void SetlistBar::refresh()
-{
-    String names;
-
-    for (auto* scene : engine.scenes)
-        names << scene->name << "\n";
-
-    if (names != shownNames)   // only rebuild the chips when the setlist itself changed
-    {
-        shownNames = names;
-        const auto renaming = renameEditor != nullptr ? renameEditor->getProperties()["scene"] : var();
-        renameEditor.reset();
-        chips.clear();
-
-        for (int i = 0; i < engine.scenes.size(); ++i)
-            addAndMakeVisible (chips.add (new Chip (*this, i, engine.scenes[i]->name)));
-
-        resized();
-
-        if (! renaming.isVoid())
-            startRename ((int) renaming);
-    }
-
-    previousButton.setEnabled (engine.currentScene > 0);
-    nextButton.setEnabled (! engine.scenes.isEmpty() && engine.currentScene < engine.scenes.size() - 1);
-    repaint();
-}
-
-void SetlistBar::paint (Graphics& g)
-{
-    drawCaption (g, "Scene", { 0, 0, captionWidth - 4, getHeight() - 1 }, Justification::centredRight);
-
-    if (chips.isEmpty())
-    {
-        g.setColour (ui::text3);
-        g.setFont (ui::small());
-        g.drawText ("No scenes yet. Set the band up for a song, then press Save scene.",
-                    getLocalBounds().withTrimmedLeft (nextButton.getRight() + 8).withRight (saveButton.getX() - 8), Justification::centredLeft, true);
-    }
-}
-
-void SetlistBar::resized()
-{
-    // "Scene", previous and next, the setlist's scenes in order, and Save scene after the last of them.
-    auto area = getLocalBounds().withTrimmedBottom (1).withSizeKeepingCentre (getWidth(), ui::controlHeight);
-    area.removeFromLeft (captionWidth);
-    previousButton.setBounds (area.removeFromLeft (ui::controlHeight));
-    area.removeFromLeft (1);
-    nextButton.setBounds (area.removeFromLeft (ui::controlHeight));
-    area.removeFromLeft (ui::gap);
-    saveButton.setBounds (area.removeFromRight (78));
-    area.removeFromRight (ui::gap);
-
-    for (auto* chip : chips)
-    {
-        const auto w = chip->idealWidth();
-        chip->setVisible (area.getWidth() >= w);
-        chip->setBounds (area.removeFromLeft (w));
-        area.removeFromLeft (2);
-    }
-}
-
-void SetlistBar::showChipMenu (int index, Component& target)
-{
-    PopupMenu menu;
-    menu.addSectionHeader (engine.scenes[index] != nullptr ? engine.scenes[index]->name : String());
-    menu.addItem (1, "Update with the band as it is now");
-    menu.addItem (2, "Rename");
-    menu.addSeparator();
-    menu.addItem (3, "Move earlier", index > 0);
-    menu.addItem (4, "Move later", index < engine.scenes.size() - 1);
-    menu.addSeparator();
-    menu.addItem (5, "Delete scene");
-
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (target), [this, index] (int result)
-    {
-        if (result == 1)   engine.updateScene (index);
-        if (result == 2)   startRename (index);
-        if (result == 3)   engine.moveScene (index, -1);
-        if (result == 4)   engine.moveScene (index, 1);
-        if (result == 5)   engine.deleteScene (index);
-    });
-}
-
-void SetlistBar::startRename (int index)
-{
-    refresh();   // make sure a chip exists for a scene that was only just added
-
-    auto* chip = chips[index];
-
-    if (chip == nullptr || engine.scenes[index] == nullptr)
-        return;
-
-    renameEditor = std::make_unique<TextEditor>();
-    renameEditor->getProperties().set ("scene", index);
-    renameEditor->setFont (ui::strong());
-    renameEditor->setJustification (Justification::centredLeft);
-    renameEditor->setIndents (6, 0);
-    renameEditor->setText (engine.scenes[index]->name, false);
-    renameEditor->setBounds (chip->getBounds().withWidth (jmax (140, chip->getWidth())));
-    addAndMakeVisible (*renameEditor);
-    renameEditor->selectAll();
-    renameEditor->grabKeyboardFocus();
-
-    auto finish = [this, index] (bool keep)
-    {
-        if (renameEditor == nullptr)
-            return;
-
-        const auto name = renameEditor->getText();
-        MessageManager::callAsync ([safe = SafePointer<SetlistBar> (this), index, name, keep]
-        {
-            if (safe == nullptr)
-                return;
-
-            safe->renameEditor.reset();
-
-            if (keep)
-                safe->engine.renameScene (index, name);
-        });
-    };
-
-    renameEditor->onReturnKey = [finish] { finish (true); };
-    renameEditor->onFocusLost = [finish] { finish (true); };
-    renameEditor->onEscapeKey = [finish] { finish (false); };
-}
-
-//==============================================================================
 MidiMonitor::MidiMonitor (Engine& e)  : engine (e)
 {
     addAndMakeVisible (list);
@@ -2437,7 +2074,7 @@ enum Commands : CommandID
 {
     cmdNewSong = 0x2000, cmdRenameSong, cmdCloseSong, cmdExport, cmdShowSongFiles, cmdAddPlayer,
     cmdUndo, cmdRedo, cmdDuplicate, cmdDelete, cmdSelectAll, cmdSplit, cmdMuteClip, cmdSnap, cmdSplitTool,
-    cmdStage, cmdMixer, cmdStudio, cmdSongMixer, cmdHelpLine, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, cmdFollow,
+    cmdStage, cmdMixer, cmdStudio, cmdStageEdit, cmdSongMixer, cmdHelpLine, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, cmdFollow,
     cmdAudioTrack, cmdMidiTrack, cmdBus, cmdFolder, cmdMaster,
     cmdPlay, cmdRecord, cmdToStart, cmdPrevMarker, cmdNextMarker, cmdLoop, cmdPunch, cmdClick, cmdTap,
     cmdPrevScene, cmdNextScene, cmdUpdateScene, cmdSaveScene,
@@ -2483,6 +2120,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdStudio,        "Studio",                   "View", KeyPress ('3', cmd, 0),           false, false, "The song: its tracks, takes and timeline" },
         { cmdSongMixer,     "Song mixer",               "View", KeyPress ('x'),                   true,  true,  "A channel strip for every track of the song" },
         { cmdHelpLine,      "Hover help",               "View", KeyPress ('?'),                   false, false, "The line along the bottom that says what is under the pointer" },
+        { cmdStageEdit,     "Stage: Edit",              "View", KeyPress ('p'),                   false, false, "Edit adds the controls for changing the band; Perform is for playing" },
         { cmdZoomIn,        "Zoom in",                  "View", KeyPress ('=', cmd, 0),           true,  true,  "" },
         { cmdZoomOut,       "Zoom out",                 "View", KeyPress ('-', cmd, 0),           true,  true,  "" },
         { cmdZoomSel,       "Zoom to selection",        "View", KeyPress ('z'),                   true,  true,  "" },
@@ -2505,7 +2143,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdLoop,          "Loop",                     "Transport", KeyPress ('l'),              true,  true,  "Play the loop range round and round" },
         { cmdPunch,         "Punch in/out",             "Transport", {},                          true,  false, "Record only inside the punch range" },
         { cmdClick,         "Click",                    "Transport", KeyPress ('k'),              false, false, "A click on every beat while the song plays" },
-        { cmdTap,           "Tap tempo",                "Transport", {},                          false, false, "Choose this a few times in time to set the band's tempo" },
+        { cmdTap,           "Tap tempo",                "Transport", KeyPress ('t', shift, 0),    false, false, "Tap in time a few times to set the band's tempo" },
         { cmdPrevScene,     "Previous scene",           "Transport", KeyPress (KeyPress::pageUpKey), false, false, "" },
         { cmdNextScene,     "Next scene",               "Transport", KeyPress (KeyPress::pageDownKey), false, false, "" },
         { cmdUpdateScene,   "Update scene",             "Transport", KeyPress ('s', cmd, 0),      false, false, "Keep the band as it is now in the current scene" },
@@ -2539,12 +2177,11 @@ const CommandRow* commandRow (CommandID id)
 MainComponent::MainComponent()
 {
     addAndMakeVisible (masterControls);
-    addAndMakeVisible (setlist);
     mixer = std::make_unique<MixerPanel> (engine);
     addChildComponent (*mixer);
     mixer->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Mixer's own toolbar
     mixer->onGoToStage = [this] { showMixer (false); };
-    mixer->onAddPlayer = [this] { showMixer (false); showAddMenu(); };
+    mixer->onAddPlayer = [this] { showMixer (false); stage->setEditing (true); showAddMenu (nullptr); };
     mixer->onMessage = [this] (const String& text) { mixerIdle = text; updateHelpLine(); };
 
     engine.studio().addChangeListener (this);
@@ -2587,24 +2224,12 @@ MainComponent::MainComponent()
     settingsButton.setTooltip ("Audio interface, phones, recording options, plugin scan and the MIDI monitor (Cmd-comma)");
     settingsButton.onClick = [this] { showSettingsMenu(); };
 
-    // THE STAGE AND MIXER TOOLBAR: Add player, the setlist's scenes, the band's click and tempo, and Record take.
-    ui::setStyle (transportButton, "transport");
-    transportButton.getProperties().set ("unit", "bpm");
-    ui::setStyle (clickButton, "pill");
-
-    for (auto* c : std::initializer_list<Component*> { &transportButton, &clickButton, &addButton })
-        addAndMakeVisible (c);
-
-    transportButton.setTooltip ("The band's tempo. Click for tap tempo, the time signature and recording straight to WAV files");
-    transportButton.onClick = [this] { showTransport(); };
-    clickButton.setTooltip ("A click on every beat while the song plays (K)");
-    clickButton.onClick = [this] { engine.setClick (clickButton.getToggleState()); };
-    addButton.setTooltip ("Add a drummer, guitarist, bassist, keyboard player or singer, or bring back a saved player");
-    addButton.onClick = [this] { showAddMenu(); };
-
     setWantsKeyboardFocus (true);
     stage = std::make_unique<StagePanel> (engine);
     addAndMakeVisible (*stage);
+    stage->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Stage's own toolbar
+    stage->onAddPlayer = [this] (Component* target) { showAddMenu (target); };
+    stage->onMessage = [this] (const String& text) { stageIdle = text; updateHelpLine(); };
     showMixer (false);
 
     // The hover-help line: shown unless it was hidden from the View menu (which is remembered).
@@ -2706,17 +2331,6 @@ void MainComponent::paint (Graphics& g)
     for (const auto x : { engineStatus.getX() - 7, masterControls.getX() - 7, settingsButton.getX() - 7 })
         g.fillRect (x, 0, 1, ui::shellHeight - 1);
 
-    if (toolbarArea.isEmpty())   // the Studio has its own song tabs and transport bar in place of this toolbar
-        return;
-
-    // the Stage and Mixer toolbar
-    g.setColour (ui::bg3);
-    g.fillRect (toolbarArea);
-    g.setColour (ui::lineDark);
-    g.fillRect (toolbarArea.withTop (toolbarArea.getBottom() - 1));
-
-    for (const auto x : { setlist.getX() - 1, clickButton.getX() - 7, recordBand->getX() - 1 })
-        g.fillRect (x, toolbarArea.getY(), 1, toolbarArea.getHeight() - 1);
 }
 
 void MainComponent::paintOverChildren (Graphics&) {}
@@ -2762,29 +2376,11 @@ void MainComponent::resized()
     if (studioView != nullptr)
         studioView->setBounds (area);   // the Studio takes everything between the shell strip and the help line
 
-    // the Stage toolbar (the Mixer brings its own, and keeps room at its right end for Record take)
-    toolbarArea = studioShown || mixerShown ? Rectangle<int>() : area.removeFromTop (ui::toolbarHeight);
-    auto bar = toolbarArea.withTrimmedBottom (1).reduced (8, 0);
-    const auto inBar = [&bar] (int width, int height = ui::controlHeight) { return bar.removeFromLeft (width).withSizeKeepingCentre (width, height); };
-    addButton.setBounds (inBar (78));
-    bar.removeFromLeft (7);
-    recordBand->setBounds (bar.removeFromRight (RecordBandControl::width));
-    bar.removeFromRight (7);
-    transportButton.setBounds (bar.removeFromRight (78).withSizeKeepingCentre (78, ui::controlHeight));
-    bar.removeFromRight (4);
-    clickButton.setBounds (bar.removeFromRight (44).withSizeKeepingCentre (44, ui::controlHeight));
-    bar.removeFromRight (7);
-    setlist.setBounds (bar.withTop (toolbarArea.getY()).withBottom (toolbarArea.getBottom()));
-
+    // the Stage and the Mixer bring their own toolbars, and keep room at the right end for Record take
     mixer->setBounds (area);
-
-    if (mixerShown)
-    {
-        recordBand->setBounds (area.withHeight (ui::toolbarHeight - 1).withTrimmedRight (8).removeFromRight (RecordBandControl::width));
-        recordBand->toFront (false);
-    }
-
     stage->setBounds (area);
+    recordBand->setBounds (area.withHeight (ui::toolbarHeight - 1).withTrimmedRight (8).removeFromRight (RecordBandControl::width));
+    recordBand->toFront (false);
 }
 
 void MainComponent::startNewSongInTopBar()
@@ -2915,7 +2511,7 @@ void MainComponent::updateHelpLine()
         helpLine.setMessage (statusText, ui::text3, studioShown ? studioSaved : String());
     }
 
-    helpLine.setIdleText (studioShown ? studioIdle : mixerShown ? mixerIdle : String());
+    helpLine.setIdleText (studioShown ? studioIdle : mixerShown ? mixerIdle : stageIdle);
 
     // A message must be seen even with the help line hidden: the line comes back while there is one.
     const auto wanted = helpShown || studioMessage.isNotEmpty();
@@ -2993,9 +2589,7 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster* source)
 
     studioChanged();
     stage->refresh();
-    setlist.refresh();
     mixer->refresh();
-    updateTransportButton();
     resized();
     const auto showNotice = engine.notice.isNotEmpty() && Time::getMillisecondCounterHiRes() < engine.noticeUntil;
     statusText = engine.isScanning() ? engine.scanStatus : showNotice ? engine.notice : String();
@@ -3034,12 +2628,8 @@ bool MainComponent::keyPressed (const KeyPress& key)
     if (mixerShown && mixer->keyPressed (key))
         return true;
 
-    if (! studioShown && ! mixerShown)   // (on the Mixer tab the arrows choose and nudge channels)
-    {
-        // Step through the setlist from the keyboard.
-        if (key == KeyPress::rightKey)   { engine.stepScene (1);  return true; }
-        if (key == KeyPress::leftKey)    { engine.stepScene (-1); return true; }
-    }
+    if (! studioShown && ! mixerShown && stage->keyPressed (key))
+        return true;
 
     // Everything else is a command of the menu bar, found by its key: space plays and stops the song on every
     // tab, K is the click, Cmd-1, 2 and 3 are the tabs.
@@ -3083,12 +2673,7 @@ void MainComponent::timerCallback()
 
 void MainComponent::tabChanged()
 {
-    const auto bar = ! studioShown && ! mixerShown;   // (the Mixer has its own toolbar; Record take moves into it)
-
-    for (auto* c : std::initializer_list<Component*> { &setlist, &transportButton, &clickButton, &addButton })
-        c->setVisible (bar);
-
-    recordBand->setVisible (! studioShown);
+    recordBand->setVisible (! studioShown);   // (in the Stage's and the Mixer's own toolbars)
 
     stageTab.setToggleState (! mixerShown && ! studioShown, dontSendNotification);
     mixerTab.setToggleState (mixerShown, dontSendNotification);
@@ -3224,6 +2809,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmdMixer:          ticked = mixerShown; break;
         case cmdStudio:         ticked = studioShown; break;
         case cmdHelpLine:       ticked = helpShown; break;
+        case cmdStageEdit:      ticked = stage->isEditing(); active = ! studioShown && ! mixerShown && ! engine.members.isEmpty(); break;
         case cmdSongMixer:      ticked = studioShown && studioView != nullptr && studioView->mixer.isVisible(); break;
         case cmdClick:          ticked = engine.transport.clickOn.load(); break;
         case cmdRecord:         name = recording ? "Stop recording" : "Record take"; break;
@@ -3310,7 +2896,7 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
     }
     else if (name == "View")
     {
-        add ({ cmdStage, cmdMixer, cmdStudio, 0, cmdSongMixer, cmdHelpLine, 0, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, 0, cmdFollow });
+        add ({ cmdStage, cmdMixer, cmdStudio, 0, cmdStageEdit, 0, cmdSongMixer, cmdHelpLine, 0, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, 0, cmdFollow });
     }
     else if (name == "Track")
     {
@@ -3400,12 +2986,13 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdRenameSong:     showStudio(); studioTab_().songs.startRename(); break;
         case cmdCloseSong:      song.closeSongTab (song.currentSong()); break;
         case cmdShowSongFiles:  song.project().folder().revealToUser(); break;
-        case cmdAddPlayer:      if (studioShown) showMixer (false); showAddMenu(); break;
+        case cmdAddPlayer:      showMixer (false); stage->setEditing (true); showAddMenu (nullptr); break;
 
         case cmdStage:          showMixer (false); break;
         case cmdMixer:          showMixer (true); break;
         case cmdStudio:         showStudio(); break;
         case cmdHelpLine:       setHelpShown (! helpShown); break;
+        case cmdStageEdit:      showMixer (false); stage->setEditing (! stage->isEditing()); break;
         case cmdTaller:         studioTab_().arrange.setHeightScale (studioTab_().arrange.heightScale * 1.25); break;
         case cmdShorter:        studioTab_().arrange.setHeightScale (studioTab_().arrange.heightScale / 1.25); break;
 
@@ -3423,7 +3010,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdPrevScene:      engine.stepScene (-1); break;
         case cmdNextScene:      engine.stepScene (1); break;
         case cmdUpdateScene:    if (isPositiveAndBelow (engine.currentScene, engine.scenes.size())) engine.updateScene (engine.currentScene); break;
-        case cmdSaveScene:      if (studioShown) showMixer (false); setlist.saveNew(); break;
+        case cmdSaveScene:      showMixer (false); stage->saveNewScene(); break;
 
         case cmdSettings:       showSettingsMenu(); break;
         case cmdAudioSettings:  showAudioSettings(); break;
@@ -3448,12 +3035,6 @@ bool MainComponent::perform (const InvocationInfo& info)
 }
 
 //==============================================================================
-void MainComponent::showTransport()
-{
-    CallOutBox::launchAsynchronously (std::make_unique<TransportControls> (engine),
-                                      getLocalArea (&transportButton, transportButton.getLocalBounds()), this);
-}
-
 void MainComponent::showPhones()
 {
     CallOutBox::launchAsynchronously (std::make_unique<RemotePanel> (remote), getLocalArea (&settingsButton, settingsButton.getLocalBounds()), this);
@@ -3519,23 +3100,15 @@ void MainComponent::pinPanel (const String& name)
     // For developer screenshots only: the same panel in the same place, but not modal, so it stays open
     // while another app is in front.
     pinnedBox.reset();
-    auto* button = name == "transport" ? &transportButton : &settingsButton;
+    auto* button = &settingsButton;
 
-    if (name == "transport")     pinnedPanel = std::make_unique<TransportControls> (engine);
-    else if (name == "phones")   pinnedPanel = std::make_unique<RemotePanel> (remote);
+    if (name == "phones")        pinnedPanel = std::make_unique<RemotePanel> (remote);
     else                         pinnedPanel = std::make_unique<MidiMonitor> (engine);
 
     pinnedBox = std::make_unique<CallOutBox> (*pinnedPanel, getLocalArea (button, button->getLocalBounds()), this);
 }
 
-void MainComponent::updateTransportButton()
-{
-    // the band's tempo and click, in the toolbar
-    transportButton.setButtonText (String (roundToInt (engine.transport.bpm.load())));
-    clickButton.setToggleState (engine.transport.clickOn.load(), dontSendNotification);
-}
-
-void MainComponent::showAddMenu()
+void MainComponent::showAddMenu (Component* target)
 {
     PopupMenu menu;
     menu.addSectionHeader ("Add to the band");
@@ -3580,7 +3153,9 @@ void MainComponent::showAddMenu()
         menu.addSubMenu ("Forget a saved player", forget);
     }
 
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (addButton), [this, saved] (int result)
+    menu.showMenuAsync (target != nullptr ? PopupMenu::Options().withTargetComponent (target)
+                                          : PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (Rectangle<int> (16, ui::shellHeight, 1, ui::toolbarHeight))),
+                        [this, saved] (int result)
     {
         if (result >= firstForget)
         {
@@ -3671,7 +3246,7 @@ void MainComponent::showPluginMenu (int memberId, Component* target, bool includ
 void MainComponent::showSettingsMenu()
 {
     // The things that are set up once, or only looked at when something is wrong, kept out of the way of playing.
-    enum { audio = 1, phones, stems, recordings, rescan, midi, anyPlugin, secondBase = 100 };
+    enum { audio = 1, phones, stems, recordings, rescan, midi, anyPlugin, wavFiles, secondBase = 100 };
 
     PopupMenu menu;
     menu.addItem (audio, "Audio settings...");
@@ -3691,6 +3266,7 @@ void MainComponent::showSettingsMenu()
     menu.addItem (phones, "Room and phones...");
     menu.addSeparator();
     menu.addSectionHeader ("Recording");
+    menu.addItem (wavFiles, engine.isRecording() ? "Stop writing WAV files" : "Write WAV files (separate from Record take)...");
     menu.addItem (stems, "Also record a separate file for each player", ! engine.isRecording(), engine.recordStems);
     menu.addItem (recordings, "Show recordings in Finder");
     menu.addSeparator();
@@ -3710,6 +3286,7 @@ void MainComponent::showSettingsMenu()
         else if (result == midi)       showMidi();
         else if (result == rescan)     engine.startScan();
         else if (result == anyPlugin)  engine.setAnyPlugin (! engine.anyPlugin);
+        else if (result == wavFiles)   { if (engine.isRecording()) engine.stopRecording(); else engine.startRecording(); updateShell(); }
         else if (result == stems)
         {
             engine.recordStems = ! engine.recordStems;

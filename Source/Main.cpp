@@ -780,9 +780,9 @@ public:
         if (const auto size = args.indexOf ("--size"); size >= 0 && size + 2 < args.size())
             mainWindow->setContentComponentSize (args[size + 1].getIntValue(), args[size + 2].getIntValue());
 
-        // `--phones`, `--transport` and `--midi` open that drop-down panel shortly after launch. With `--screenshot`
+        // `--phones` and `--midi` open that drop-down panel shortly after launch. With `--screenshot`
         // the panel is pinned open, because a normal one closes itself whenever the app is not in front.
-        for (auto* panel : { "phones", "transport", "midi" })
+        for (auto* panel : { "phones", "midi" })
             if (args.contains ("--" + String (panel)))
                 Timer::callAfterDelay (1500, [this, pinned = index >= 0, name = String (panel)]
                 {
@@ -790,7 +790,6 @@ public:
                     {
                         if (pinned)                      main->pinPanel (name);
                         else if (name == "phones")       main->showPhones();
-                        else if (name == "transport")    main->showTransport();
                         else                             main->showMidi();
                     }
                 });

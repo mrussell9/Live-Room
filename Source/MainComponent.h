@@ -365,67 +365,6 @@ private:
 };
 
 //==============================================================================
-/** The panel that drops down from the Transport button: play/stop, record, tempo, time signature
-    and click, with a light for each beat of the bar. It keeps itself up to date while it is open.
-*/
-class TransportControls final : public Component,
-                                private ChangeListener,
-                                private Timer
-{
-public:
-    explicit TransportControls (Engine&);
-    ~TransportControls() override;
-
-    void paint (Graphics&) override;
-    void resized() override;
-    void mouseDown (const MouseEvent&) override;
-
-private:
-    void refresh();
-    void changeListenerCallback (ChangeBroadcaster*) override   { refresh(); }
-    void timerCallback() override;
-
-    Engine& engine;
-    TextButton playButton { "Play" }, recordButton { "Record" }, tapButton { "Tap" };
-    bool menuClick = false;            // set when the Record button is right-clicked, so that doesn't start a take
-    Slider tempo { Slider::IncDecButtons, Slider::TextBoxLeft };
-    ComboBox signature;
-    ToggleButton clickButton { "Click" };
-    Rectangle<int> lightsArea;
-    int shownBeat = -2;
-    static constexpr int captionWidth = 50;   // the "Tempo" and "Time" captions down the left
-};
-
-//==============================================================================
-/** The setlist: one chip per saved scene, in order. Click a chip to recall that scene;
-    right-click it to update, rename, reorder or delete it.
-*/
-class SetlistBar final : public Component
-{
-public:
-    explicit SetlistBar (Engine&);
-
-    void paint (Graphics&) override;
-    void resized() override;
-    void refresh();
-    void saveNew()                    { startRename (engine.addScene()); }   // the band as it is now, as a new scene whose name is then typed
-
-    static constexpr int height = ui::toolbarHeight;
-
-private:
-    static constexpr int captionWidth = 44;   // the "Scene" caption at the left
-    struct Chip;
-    void showChipMenu (int index, Component& target);
-    void startRename (int index);
-
-    Engine& engine;
-    OwnedArray<Chip> chips;
-    TextButton saveButton { "Save scene" }, previousButton { "<" }, nextButton { ">" };
-    std::unique_ptr<TextEditor> renameEditor;
-    String shownNames;
-};
-
-//==============================================================================
 /** The MIDI monitor: a live list of everything arriving from the connected MIDI devices. */
 class MidiMonitor final : public Component,
                           private Timer
@@ -596,14 +535,13 @@ public:
     bool keyPressed (const KeyPress&) override;
     void selectMember (int memberId);
     Engine& getEngine()                { return engine; }
-    void showTransport();              // drops the click and tempo panel down from the tempo in the toolbar
     void showPhones();                 // opens the panel that tells phones how to connect
     void showMidi (Component* from = nullptr);   // opens the MIDI monitor (from the settings button, or from an instrument's row)
     void showHatPedal();               // opens the Hi-hat Pedal window
     Component* hatPedal() const;       // its contents, when open
     void showDrumNotes (int memberId); // opens the Drum Notes window for a Superior Drummer member (DrumNotesPanel.h)
     Component* drumNotes() const;      // that window's panel, if it is open
-    void pinPanel (const String& name);   // developer aid: "transport", "phones" or "midi", kept open for a screenshot
+    void pinPanel (const String& name);   // developer aid: "phones" or "midi", kept open for a screenshot
     void showMixer (bool show, int mixOwnerId = 0);   // switches between the Stage and Mixer tabs
     void showStudio();                 // switches to the Studio tab (Studio/StudioView.h)
     void startNewSongInTopBar();       // opens the field for a new song's name beside Record take (also what its menu's "New song..." does)
@@ -627,9 +565,8 @@ public:
 private:
     void changeListenerCallback (ChangeBroadcaster*) override;
     void timerCallback() override;
-    void showAddMenu();
+    void showAddMenu (Component* target);   // Add player's menu (until the sheet), below `target` (or the toolbar's left end)
     void showSettingsMenu();           // everything that is set up once and then left alone
-    void updateTransportButton();
     void updateShell();                // the recording state and the engine's health, in the shell strip
     void updateHelpLine();
     void studioChanged();              // the Studio's message or its recording state changed: both are shown on every tab
@@ -643,9 +580,6 @@ private:
     ApplicationCommandManager commands;
     std::unique_ptr<StagePanel> stage;            // the Stage tab (StagePanel.h): the room
     MasterControls masterControls { engine };
-    SetlistBar setlist { engine };
-    TextButton transportButton { "Tempo" };       // the band's tempo; opens the click and tempo panel
-    ToggleButton clickButton { "Click" };
     std::unique_ptr<MixerPanel> mixer;            // the Mixer tab (MixerPanel.h)
     Remote remote { engine };
     bool mixerShown = false, studioShown = false;
@@ -657,15 +591,15 @@ private:
     std::unique_ptr<RecordBandControl> recordBand;   // in the Stage and Mixer toolbar: one press records the whole band into a song
     StatusReadout recordingState, engineStatus;      // in the shell strip
     TextButton stopButton { "Stop" };                // beside the recording state while a recording is going on
-    TextButton addButton { "Add player" }, settingsButton { "Settings" };
+    TextButton settingsButton { "Settings" };
     HelpLine helpLine;
     bool helpShown = true;
     String statusText;                 // a passing notice (a plugin scan, where a recording went), for the help line's right end
     String studioIdle, studioSaved;    // what the Studio's status line said, shown in the help line instead
+    String stageIdle;                  // what the Stage tab last had to say
     String mixerIdle;                  // what the Mixer tab last had to say (after a copy of a mix, say), shown in the help line
     String menuState;                  // what the menus last showed that can change (so they are rebuilt only then)
     String shellWidths;                // how wide the shell strip's read-outs last were
-    Rectangle<int> toolbarArea, tempoLabel, intoArea;
     std::unique_ptr<TooltipWindow> tooltips;       // floating tips, only while the help line is hidden
     std::unique_ptr<Component> pinnedPanel;        // see pinPanel
     std::unique_ptr<CallOutBox> pinnedBox;
