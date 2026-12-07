@@ -3123,11 +3123,8 @@ void MainComponent::showMixer (bool show, int mixOwnerId)
         grabKeyboardFocus();
 }
 
-String MainComponent::testMixer (const StringArray& words)
+bool MainComponent::testWindow (const StringArray& words, String& result)
 {
-    if (! mixerShown)
-        showMixer (true, 0);
-
     if (words[0] == "hover")   // hover <x> <y> (window coordinates): as if the pointer rested there, for the help line
     {
         const Point<int> at (words[1].getIntValue(), words[2].getIntValue());
@@ -3138,22 +3135,41 @@ String MainComponent::testMixer (const StringArray& words)
             under->mouseMove (MouseEvent (Desktop::getInstance().getMainMouseSource(), under->getLocalPoint (this, at).toFloat(), {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                           under, under, Time::getCurrentTime(), under->getLocalPoint (this, at).toFloat(), Time::getCurrentTime(), 0, false));
 
-        return {};
+        return true;
     }
 
     if (words[0] == "unhover")
     {
         helpLine.pretendUnder = nullptr;
-        return {};
+        return true;
     }
 
-    if (words[0] == "windowkey")   // windowkey <key description>: a key as the window gets it (the Mixer first, then the keys every tab shares)
+    if (words[0] == "windowkey")   // windowkey <key description>: a key as the window gets it (the tab first, then the keys every tab shares)
     {
         const auto key = KeyPress::createFromDescription (words.joinIntoString (" ", 1));
-        return key.isValid() && keyPressed (key) ? String() : "key not taken: " + words.joinIntoString (" ") + "\n";
+        result = key.isValid() && keyPressed (key) ? String() : "key not taken: " + words.joinIntoString (" ") + "\n";
+        return true;
     }
 
-    return mixer->test (words);
+    return false;
+}
+
+String MainComponent::testMixer (const StringArray& words)
+{
+    if (! mixerShown)
+        showMixer (true, 0);
+
+    String result;
+    return testWindow (words, result) ? result : mixer->test (words);
+}
+
+String MainComponent::testStage (const StringArray& words)
+{
+    if (mixerShown || studioShown)
+        showMixer (false);
+
+    String result;
+    return testWindow (words, result) ? result : stage->test (words);
 }
 
 void MainComponent::showStudio()

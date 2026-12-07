@@ -612,6 +612,7 @@ public:
     bool helpIsShown() const           { return helpShown; }
     void togglePlay();                 // plays or stops the song (and stops a recording), on any tab: the space bar
     String testMixer (const StringArray& words);   // developer aid (Studio/StudioTest.cpp): shows the Mixer tab and puts it in a given state
+    String testStage (const StringArray& words);   // the same for the Stage tab
 
     // THE MENU BAR (File, Edit, View, Track, Transport, Window, Help), and the commands behind it. Every
     // command is listed there with its key; MainComponent.cpp, "THE MENU BAR", says how they are wired.
@@ -636,6 +637,7 @@ private:
     void recordTake();                 // Record take: the whole band (Stage, Mixer) or the armed tracks (Studio); stops a recording
     void tabChanged();
     studio::StudioView& studioTab_();  // the Studio's view, made if it has not been yet
+    bool testWindow (const StringArray& words, String& result);   // the test words every tab shares (hover, unhover, windowkey)
 
     Engine engine;
     ApplicationCommandManager commands;

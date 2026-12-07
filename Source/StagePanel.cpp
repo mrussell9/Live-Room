@@ -44,3 +44,45 @@ void StagePanel::resized()
     strip.setBounds (area.removeFromBottom (strip.idealHeight()));
     room.setBounds (area);
 }
+
+//==============================================================================
+namespace
+{
+var rectIn (const Component& c, Rectangle<int> r, const Component& window)
+{
+    const auto at = window.getLocalArea (&c, r);
+    auto* o = new DynamicObject();
+    o->setProperty ("x", at.getX());
+    o->setProperty ("y", at.getY());
+    o->setProperty ("w", at.getWidth());
+    o->setProperty ("h", at.getHeight());
+    return var (o);
+}
+}
+
+String StagePanel::test (const StringArray& w)
+{
+    update();
+    const auto verb = w[0];
+
+    if (verb == "select")
+    {
+        select (w[1] == "none" ? 0 : w[1].getIntValue());
+    }
+    else if (verb == "dump")
+    {
+        auto* window = getTopLevelComponent();
+        auto* root = new DynamicObject();
+        root->setProperty ("selected", selected());
+        root->setProperty ("room", rectIn (room, room.getLocalBounds(), *window));
+        root->setProperty ("scene", engine.currentScene);
+        File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
+    }
+    else
+    {
+        return "unknown: stagetab " + w.joinIntoString (" ") + "\n";
+    }
+
+    update();
+    return {};
+}

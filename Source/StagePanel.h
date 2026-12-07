@@ -21,6 +21,7 @@ public:
     void tick();
     void select (int memberId);        // a player or one of their instruments (0: nobody)
     int selected() const               { return room.selectedId; }
+    String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do stagetab ..."): puts the tab in a given state
 
     // what the window does for it (MainComponent keeps the menus every tab shares)
     std::function<void (int memberId, Component* target)> onContextMenu, onActivate;
