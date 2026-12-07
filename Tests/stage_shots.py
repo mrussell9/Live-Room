@@ -65,23 +65,25 @@ try:
     d = dump()
     check('the Stage opens in Perform', d['mode'] == 'perform')
     names = [i['name'] for i in d['toolbar']]
-    check('Perform has no Add player, Update or Save as new (%s)' % names, not any(n.startswith('+') or n in ('Update', 'Save as new') for n in names))
+    check('Perform has no Add player, Update or Save as new (%s)' % names, not any(n.startswith('+') or n in ('Update', 'Save as new...') for n in names))
     before = state()
-    run('do stagetab key P', 'wait 300', 'shot %s/edit-toolbar.png' % OUT)
+    run('do stagetab key P', 'do stagetab quiet', 'wait 300', 'shot %s/edit-toolbar.png' % OUT)
     d = dump()
     names = [i['name'] for i in d['toolbar']]
-    check('P switches to Edit, with Add player, Update and Save as new (%s)' % names, d['mode'] == 'edit' and 'Update' in names and 'Save as new' in names)
+    check('P switches to Edit, with Add player, Update and Save as new... (%s)' % names, d['mode'] == 'edit' and 'Update' in names and 'Save as new...' in names)
     check('switching mode changes nothing in /state', [m['rig'] for m in state()['members']] == [m['rig'] for m in before['members']])
     run('do stagetab key escape', 'wait 200')
     check('Escape goes back to Perform', dump()['mode'] == 'perform')
     run('do stagetab scene new First song', 'do stagetab scene new Second song', 'wait 300')
     sc = dump()['scenes']
     check('Save as new twice makes two named scenes (%s)' % sc, sc[-2:] == ['First song', 'Second song'])
-    run('do stagetab scene recall 0', 'wait 300', 'shot %s/perform-scenes.png' % OUT)
+    run('do stagetab scene recall 0', 'do stagetab quiet', 'wait 300', 'shot %s/perform-scenes.png' % OUT)
     check('the scene recalled is current', dump()['scene'] == 0)
-    run('do stagetab scene new Third song', 'wait 200', 'do stagetab scene recall 0', 'do stagetab popover on', 'wait 500', 'shot %s/scenes-popover.png' % OUT)
+    run('do stagetab scene new Third song', 'wait 200', 'do stagetab scene recall 0', 'do stagetab quiet', 'do stagetab popover on', 'wait 500', 'shot %s/scenes-popover.png' % OUT)
     d = dump()
     check('the scene selector opens the setlist popover', d['popover'] and d['popoverRect']['w'] >= 440)
+    check('in Perform the popover has no Update; Save as new... and Back to saved (%s)' % d['popoverButtons'],
+          'Update' not in d['popoverButtons'] and 'Save as new...' in d['popoverButtons'] and 'Back to saved' in d['popoverButtons'])
     run('do stagetab popover row 1', 'wait 300')
     check('a click on a row recalls that scene', dump()['scene'] == 1)
     run('do stagetab popover drag 0 2', 'wait 300')
@@ -128,8 +130,9 @@ try:
     d = dump()
     check('Edit unlocks the faders', not any(r['locked'] for mk in d['markers'] for r in mk['rows']))
     check('Edit shows + on the markers', all(mk['plus'] for mk in d['markers']))
-    run('do stagetab select %d' % live['id'], 'wait 300', 'shot %s/edit.png' % OUT)
+    run('do stagetab select %d' % live['id'], 'do stagetab quiet', 'wait 300', 'shot %s/edit.png' % OUT)
     d = dump()
+    check('the edit picture has no stale help-line message (%r)' % d['said'], d['said'] == '')
     check('selecting a row selects it', d['selected'] == live['id'])
     check('the old player strip is gone in Edit too', 'stripShown' not in d)
     check('Edit shows the inspector', d['inspectorShown'])
@@ -139,6 +142,8 @@ try:
     print('      inspector:', json.dumps(ins.get('sections'))[:600])
     check('the inspector shows the player and their instruments (%s)' % ins.get('playerName'), ins.get('player') == owner['player'] and ins.get('rows') == len(owner['rows']))
     check('the inspector has Input, Sound, Level and Output to mixes (%s)' % titles, all(t in titles for t in ('Input', 'Sound', 'Level', 'Output to mixes')))
+    lev = next(x for x in ins['sections'] if x['title'] == 'Level')
+    check('Level\'s first row is "Main mix" (not Level / Level) (%s)' % lev['rows'][0], lev['rows'][0].startswith('Main mix='))
     run('do stagetab inspectorrow Level 0 -9', 'wait 300')
     check('the inspector Level sets the level (%.1f)' % rig_of(live['id'])['db'], abs(rig_of(live['id'])['db'] + 9) < 0.05)
     run('do stagetab inspectorrow Level 0 %.1f' % db, 'wait 200')
@@ -168,7 +173,7 @@ try:
     # adding: Edit, selected, inspector open
     # the Add player sheet
     before_ids = [m['id'] for m in state()['members']]
-    run('do stagetab sheet on', 'do stagetab sheet tile 3', 'wait 400', 'shot %s/add-sheet.png' % OUT)
+    run('do stagetab sheet on', 'do stagetab sheet tile 3', 'do stagetab quiet', 'wait 400', 'shot %s/add-sheet.png' % OUT)
     d = dump()
     print('      sheet:', d.get('sheetState'))
     check('Add player opens the sheet with defaults (%s)' % d.get('sheetState'), d['sheet'] and d['sheetState']['tile'] == 3 and d['sheetState']['add'].startswith('Add '))
@@ -184,13 +189,28 @@ try:
     d = dump()
     new = d['selected']
     check('after an add: Edit, the new one selected, the inspector open', d['mode'] == 'edit' and d['inspectorShown'] and new not in [r['id'] for mk in ms for r in mk['rows']])
-    run('wait 300', 'shot %s/edit-inspector.png' % OUT)
+    run('do stagetab quiet', 'wait 300', 'shot %s/edit-inspector.png' % OUT)
     run('do stagetab remove %d' % new, 'wait 400')
     check('Delete asks first (still there)', any(r['id'] == new for m in state()['members'] for r in m['rig']))
     run('do stagetab windowkey escape', 'wait 300')
     run('do stagetab remove %d now' % new, 'wait 400')
     check('removing the selected instrument removes it and nothing crashes', not any(r['id'] == new for m in state()['members'] for r in m['rig']) and dump()['selected'] == 0)
     run('do stagetab key escape', 'wait 200')
+    # while a take is recorded (shown as then, without recording anything: the Record take button is not lit in this
+    # picture): the sentence naming who is left out, and their rows
+    run('do stagetab pick unrecorded on', 'do stagetab quiet', 'wait 500', 'shot %s/recording-notice.png' % OUT)
+    d = dump()
+    check('the recording picture has the not-recorded sentence (%r)' % d['notice'], d['notice'].startswith('Not being recorded: '))
+    run('do stagetab pick unrecorded off', 'wait 300')
+    check('...and it goes at Stop', dump()['notice'] == '')
+    # a player whose mix plays from nowhere: the marker says so
+    first = d['markers'][0]['player']
+    was = next(m for m in state()['members'] if m['id'] == first)['mix']['output']
+    run('do stagetab pick hears %d -1' % first, 'do stagetab quiet', 'wait 400', 'shot %s/hears-nothing.png' % OUT)
+    check('a player hearing nothing has the orange line (%r)' % next(m for m in dump()['markers'] if m['player'] == first)['hearsNothing'],
+          next(m for m in dump()['markers'] if m['player'] == first)['hearsNothing'] == 'Hears nothing: choose Hears through')
+    run('do stagetab pick hears %d %d' % (first, was), 'wait 300')
+    check('...and not once they have an output again', next(m for m in dump()['markers'] if m['player'] == first)['hearsNothing'] == '' or was < 0)
     for extra in sys.argv[1:]:
         run(*extra.split(';'))
 finally:
@@ -203,7 +223,7 @@ try:
     time.sleep(3)
     run('do tab stage', 'do stagetab mode edit', 'do stagetab inspector on', 'wait 600')
     d = dump()
-    run('do stagetab select %d' % d['markers'][0]['player'], 'wait 400', 'shot %s/narrow.png' % OUT)
+    run('do stagetab select %d' % d['markers'][0]['player'], 'do stagetab quiet', 'wait 400', 'shot %s/narrow.png' % OUT)
     d = dump()
     names = [i['name'] for i in d['toolbar']]
     def overlap(a, b): return a['x'] < b['x'] + b['w'] and b['x'] < a['x'] + a['w'] and a['y'] < b['y'] + b['h'] and b['y'] < a['y'] + a['h']

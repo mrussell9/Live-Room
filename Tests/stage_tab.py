@@ -111,6 +111,9 @@ try:
     d = dump()
     check('Perform, locked: a fader drag leaves the level (%.2f -> %.2f)' % (db, rig(electric)['db']), near(rig(electric)['db'], db))
     check('...and the help line says why (%r)' % d['said'], d['said'].startswith('Levels are locked while you perform'))
+    check('...and that players keep their own levels on their phone', 'their own levels from their phone' in d['said'])
+    fh = mrow(d, electric)['faderHelp']
+    check('the marker fader\'s help: the Main mix only, headphones are set per mix (%r)' % fh, fh.startswith('Level in the Main mix') and "Headphones are set in each player's mix" in fh and 'every mix' not in fh)
     run('do stagetab wheel %d' % electric, 'do stagetab doubleclick %d' % electric, 'wait 200')
     check('...and neither does the wheel or a double-click', near(rig(electric)['db'], db))
     run('do stagetab mute %d' % electric, 'wait 200')
@@ -129,6 +132,10 @@ try:
     run('do stagetab live %d' % electric, 'wait 400')
     d = dump()
     check('Perform: the live light on a live instrument leaves it live and says so (%r)' % d['said'], rig(electric)['live'] and d['said'].startswith('Already live'))
+    run('do stagetab key P', 'wait 200')
+    d = dump()
+    check('going to Edit clears that Perform message (%r)' % d['said'], d['mode'] == 'edit' and d['said'] == '')
+    run('do stagetab key escape', 'wait 200')
     run('do stagetab live %d' % acoustic, 'wait 500')
     check('Perform: the light on a standby instrument makes it live, the other goes to standby', rig(acoustic)['live'] and not rig(electric)['live'])
     run('do stagetab live %d' % electric, 'wait 500')
@@ -143,8 +150,11 @@ try:
 
     # --- the Add player sheet reaches the engine
     before_ids = {m['id'] for m in state()['members']}
-    run('do stagetab sheet on', 'do stagetab sheet tile 3', 'do stagetab sheet name Sam', 'do stagetab sheet sound Darkglass',
-        'do stagetab sheet hears Output 2', 'wait 200')
+    run('do stagetab sheet on', 'do stagetab sheet tile 3', 'do stagetab sheet name Sam', 'do stagetab sheet sound Darkglass', 'wait 200')
+    ss = dump()['sheetState']
+    check('the sheet: Input starts on "Choose later", the phone box reads as a sentence (%r, %r)' % (ss['input'], ss['code']), ss['input'] == 'Choose later' and ss['code'] == 'Show the code for their phone (their own mix)')
+    check('...Hears through offers "Nowhere yet", never "Off" (%s)' % ss['hearsItems'], ss['hearsItems'][0].startswith('Nowhere yet') and 'Off' not in ss['hearsItems'])
+    run('do stagetab sheet hears Output 2', 'wait 200')
     ss = dump()['sheetState']
     check('the sheet shows what was chosen (%s)' % ss, ss['name'] == 'Sam' and 'Darkglass' in ss['sound'] and ss['hears'] == 'Output 2' and ss['add'] == 'Add Sam')
     run('do stagetab sheet add', 'wait 900')
@@ -157,29 +167,52 @@ try:
     check('...the Stage is in Edit, Sam is selected and the inspector is open', d['mode'] == 'edit' and d['selected'] == S and d['inspectorShown'] and d['inspector']['player'] == S and not d['sheet'])
     check('Sam is on the Stage as a marker', any(m['player'] == S for m in d['markers']))
 
-    run('do stagetab sheet on', 'do stagetab sheet tile 1', 'do stagetab sheet name Pat', 'do stagetab sheet sound No sound', 'do stagetab sheet hears Off', 'wait 200', 'do stagetab sheet add', 'wait 600')
+    run('do stagetab sheet on', 'do stagetab sheet tile 1', 'do stagetab sheet name Pat', 'do stagetab sheet sound No sound', 'do stagetab sheet hears Nowhere yet', 'wait 200', 'do stagetab sheet add', 'wait 600')
     pat = next(m for m in state()['members'] if m['id'] not in before_ids and m['id'] != S)
     P = pat['id']; PR = pat['rig'][0]['id']
     check('Pat: an electric with no sound and no headphone output (%r, %s)' % (pat['rig'][0]['plugin'], pat['mix']['output']), pat['name'] == 'Pat' and pat['rig'][0]['plugin'] == '' and pat['mix']['output'] == -1)
     row = mrow(dump(), PR)
     check('Pat\'s marker says what is missing (%r)' % row['line'], 'No sound' in row['line'] or 'No input' in row['line'])
+    d = dump()
+    check('Pat hears nothing: the marker says so under the name (%r)' % marker(d, P)['hearsNothing'], marker(d, P)['hearsNothing'] == 'Hears nothing: choose Hears through')
+    check('...and no one with an output has that line', all(m['hearsNothing'] == '' for m in d['markers'] if m['player'] != P and owner(m['player'])['mix']['output'] >= 0))
+    run('do stagetab key escape', 'wait 200', 'do stagetab hearsline %d' % P, 'wait 700')
+    d = dump()
+    hrow = next((r for r in section(d, 'Output to mixes')['rows'] if r.startswith('Hears through=')), '') if d.get('inspector') else ''
+    check('clicking it in Perform: Edit, Pat selected, the inspector open at Hears through, "Nowhere yet" (%s, %s, %r)' % (d['mode'], d['selected'], hrow),
+          d['mode'] == 'edit' and d['selected'] == P and d['inspectorShown'] and hrow == 'Hears through=Nowhere yet')
+    run('do stagetab quiet', 'wait 200')
+    check('...and nothing was chosen for Pat (%s)' % owner(P)['mix']['output'], owner(P)['mix']['output'] == -1)
     run('do stagetab sheet on', 'wait 100', 'do stagetab sheet off', 'wait 300')
     check('opening the sheet and cancelling adds no one', len(state()['members']) == len(before_ids) + 2)
 
-    # --- the "won't be recorded" sentence (Pat has no input and no sound; Yash's microphone has no input in a test copy)
+    # --- while a take is recorded: who is left out (shown as while recording, without recording: pick unrecorded on)
+    # (Pat has no input and no sound; Yash's microphone has no input in a test copy)
     def unrecorded():
-        run('do stagetab pick unrecorded', 'wait 100')
+        run('do stagetab pick unrecorded on', 'wait 300')
         d = dump()
         left_out = {(owner(m['player'])['name'], rig(r['id'])['label']) for m in d['markers'] for r in m['rows'] if not r['standby'] and not r['records']}
         recorded = {(owner(m['player'])['name'], rig(r['id'])['label']) for m in d['markers'] for r in m['rows'] if r['records']}
-        return d['said'], left_out, recorded
+        return d, left_out, recorded
     named = lambda said, who, lab: ("%s's %s" % (who, lab.lower())) in said
-    said, left_out, recorded = unrecorded()
+    d, left_out, recorded = unrecorded()
+    said = d['notice']
     check('Studio would leave out Pat\'s electric (%s)' % sorted(left_out), ('Pat', 'Electric') in left_out)
-    check('the sentence names every one of them and says so (%r)' % said, all(named(said, w, l) for w, l in left_out) and said.endswith('.') and "won't be recorded" in said)
+    check('one sentence on the Stage names every one of them (%r)' % said, said.startswith('Not being recorded: ') and all(named(said, w, l) for w, l in left_out) and said.endswith('.') and d['noticeRect'] is not None)
     check('...and none that would be recorded (%s)' % sorted(recorded), not any(named(said, w, l) for w, l in recorded))
-    check('...Pat\'s electric has no input and no sound: "no input chosen"', "Pat's electric has no input chosen" in said)
+    check('...with the reason the marker gives: "Pat\'s electric (no input chosen)"', "Pat's electric (no input chosen)" in said)
     check('...a standby instrument is not named (Yash\'s acoustic)', not named(said, 'Yash', 'Acoustic'))
+    lines = {r['id']: (r['line'], r['dot']) for m in d['markers'] for r in m['rows']}
+    check('...and each left-out row says it is not being recorded, in orange (%r)' % (lines[PR],), lines[PR] == ('No input chosen: not being recorded', 'orange'))
+    check('...the recorded rows have the red wash and no such line', all(r['wash'] and 'not being recorded' not in r['line'] for m in d['markers'] for r in m['rows'] if r['records'] and not r['standby']))
+    run('do stagetab quiet', 'wait 9000')
+    d = dump()
+    check('the sentence stays: 9 s later and after the help line is cleared (%r)' % d['notice'], d['notice'] == said)
+    run('do stagetab mode edit', 'wait 200', 'do stagetab mode perform', 'wait 200')
+    check('...and across Perform / Edit', dump()['notice'] == said)
+    run('do stagetab pick unrecorded off', 'do stagetab mode edit', 'wait 400')
+    d = dump()
+    check('at Stop it goes, and the rows read as before (%r)' % mrow(d, PR)['line'], d['notice'] == '' and d['noticeRect'] is None and 'not being recorded' not in mrow(d, PR)['line'])
 
     # --- the inspector: names
     SR = new[0]['rig'][0]['id']
@@ -194,19 +227,42 @@ try:
     check('Yash\'s electric has an input to begin with (%s)' % was_in, was_in >= 0)
     run('do stagetab pick input %d No input' % electric, 'wait 300')
     check('Source > No input reaches the engine (%s -> %s)' % (was_in, rig(electric)['input']), rig(electric)['input'] == -1)
-    check('...and the marker says there is no input (%r)' % mrow(dump(), electric)['line'], 'No input' in mrow(dump(), electric)['line'])
+    d = dump()
+    check('...and the marker says there is no input, in orange (%r)' % (mrow(d, electric)['line'],), mrow(d, electric)['line'] == 'No input chosen' and mrow(d, electric)['dot'] == 'orange')
+    src = section(d, 'Input')['rows'][0]
+    check('...and the inspector\'s Source says the same words (%r)' % src, src == 'Source=No input chosen')
+    run('do stagetab live %d' % acoustic, 'wait 500')
+    row = mrow(dump(), electric)
+    check('on standby, the missing input is grey, not orange (%r, %s)' % (row['line'], row['dot']), not rig(electric)['live'] and row['line'] == 'No input chosen' and row['dot'] == 'grey')
+    run('do stagetab live %d' % electric, 'wait 500')
+    check('...and orange again once it is live', rig(electric)['live'] and mrow(dump(), electric)['dot'] == 'orange')
+    drums = [r for m in dump()['markers'] for r in m['rows'] if (rig(r['id']) or {}).get('type') == 'Drums']
+    print('      drums rows:', [(r['line'], r['dot']) for r in drums])
+    if drums and any('Superior' in (rig(r['id'])['plugin'] or '') for r in drums):
+        check('a kit with no MIDI device reads "No drum kit chosen"', any(r['line'] == 'No drum kit chosen' for r in drums))
     run('do stagetab select %d' % PR, 'do stagetab pick plugin %d Archetype Nolly' % PR, 'wait 500')
     check('Plugin > Archetype Nolly X assigns it', settle(lambda: rig(PR)['plugin'] == 'Archetype Nolly X'))
     check('...and, newly chosen for an instrument with no input yet, the amp starts on the first input (%s)' % rig(PR)['input'], rig(PR)['input'] == 0)
     check('...and the sound line reads the plugin (%r)' % mrow(dump(), PR)['line'], 'Nolly' in mrow(dump(), PR)['line'])
 
-    said, left_out, recorded = unrecorded()
+    d, left_out, recorded = unrecorded()
+    said = d['notice']
     check('after Pat gets a plugin the band take would record Pat and the sentence no longer names Pat (%r)' % said, ('Pat', 'Electric') in recorded and not named(said, 'Pat', 'Electric'))
+    run('do stagetab pick unrecorded off', 'wait 300')
+    ins = dump()['inspector']
+    amp = next((r for r in section(dump(), 'Sound')['rows'] if r.startswith('Amp shown=')), None)
+    check('the inspector names the room\'s amp "Amp shown", following the plugin as "Matches the plugin" (%r)' % amp, amp == 'Amp shown=Matches the plugin')
 
     # --- level, mute, Hears through, a mix send
     run('do stagetab select %d' % SR, 'wait 300')
     d = dump()
     print('      sections:', json.dumps(d['inspector']['sections']))
+    lv = section(d, 'Level')
+    check('the Level section\'s first row is "Main mix", not "Level" (%s)' % lv['rows'][0], lv['rows'][0].startswith('Main mix='))
+    check('...and its help says it does not change anyone\'s headphones (%r)' % lv['helps'][0], 'Main mix' in lv['helps'][0] and "does not change anyone's headphones" in lv['helps'][0])
+    om = section(d, 'Output to mixes')
+    own = [(r, h) for r, h, t in zip(om['rows'], om['helps'], om['tags']) if t]
+    check('the player\'s own mix row is tagged "own", its help says they hear themselves (%s)' % own, len(own) == 1 and om['tags'].count('own') == 1 and 'hearing themselves' in own[0][1])
     run('do stagetab inspectorrow Level 0 -9', 'wait 300')
     check('Level reaches the engine (%.2f)' % rig(SR)['db'], near(rig(SR)['db'], -9.0))
     lev = section(dump(), 'Level')['rows']
@@ -253,8 +309,13 @@ try:
     check('move earlier reorders (%s)' % dump()['scenes'], dump()['scenes'] == ['Chorus', 'One'])
     run('do stagetab scene delete 0', 'wait 300')
     check('delete removes it (%s)' % dump()['scenes'], dump()['scenes'] == ['One'])
-    run('do stagetab popover on', 'wait 400')
-    check('the scenes popover opens', dump()['popover'])
+    run('do stagetab mode edit', 'do stagetab popover on', 'wait 600')
+    d = dump()
+    check('the scenes popover opens; in Edit it has Update, "Save as new...", "Back to saved" (%s)' % d.get('popoverButtons'),
+          d['popover'] and d['popoverButtons'][:2] == ['Update', 'Save as new...'] and 'Back to saved' in d['popoverButtons'] and 'Revert' not in d['popoverButtons'])
+    run('do stagetab mode perform', 'wait 600')
+    d = dump()
+    check('...in Perform it has no Update, and keeps Save as new... (%s)' % d.get('popoverButtons'), 'Update' not in d['popoverButtons'] and 'Save as new...' in d['popoverButtons'])
     run('do stagetab popover off', 'wait 300')
     check('...and closes', not dump()['popover'])
 
