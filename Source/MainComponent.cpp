@@ -730,7 +730,6 @@ void ChannelControls::refresh()
     muteButton.setToggleState (m->muted, dontSendNotification);
 }
 
-static constexpr int acousticChoice = 200;   // the menu item for an acoustic guitar, beside the instrument types
 
 //==============================================================================
 MidiMonitor::MidiMonitor (Engine& e)  : engine (e)
@@ -1757,7 +1756,7 @@ MainComponent::MainComponent()
     addChildComponent (*mixer);
     mixer->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Mixer's own toolbar
     mixer->onGoToStage = [this] { showMixer (false); };
-    mixer->onAddPlayer = [this] { showMixer (false); stage->setEditing (true); showAddMenu (nullptr); };
+    mixer->onAddPlayer = [this] { showMixer (false); stage->setEditing (true); stage->showAddSheet(); };
     mixer->onMessage = [this] (const String& text) { mixerIdle = text; updateHelpLine(); };
 
     engine.studio().addChangeListener (this);
@@ -1805,7 +1804,7 @@ MainComponent::MainComponent()
     stage = std::make_unique<StagePanel> (engine);
     addAndMakeVisible (*stage);
     stage->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Stage's own toolbar
-    stage->onAddPlayer = [this] (Component* target) { showAddMenu (target); };
+    stage->onShowPhones = [this] { showPhones(); };
     stage->onMessage = [this] (const String& text) { stageIdle = text; updateHelpLine(); };
     stage->onAudioSettings = [this] { showAudioSettings(); };
     stage->onDrumNotes = [this] (int id) { showDrumNotes (id); };
@@ -2581,7 +2580,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdRenameSong:     showStudio(); studioTab_().songs.startRename(); break;
         case cmdCloseSong:      song.closeSongTab (song.currentSong()); break;
         case cmdShowSongFiles:  song.project().folder().revealToUser(); break;
-        case cmdAddPlayer:      showMixer (false); stage->setEditing (true); showAddMenu (nullptr); break;
+        case cmdAddPlayer:      showMixer (false); stage->setEditing (true); stage->showAddSheet(); break;
 
         case cmdStage:          showMixer (false); break;
         case cmdMixer:          showMixer (true); break;
@@ -2703,71 +2702,6 @@ void MainComponent::pinPanel (const String& name)
     else                         pinnedPanel = std::make_unique<MidiMonitor> (engine);
 
     pinnedBox = std::make_unique<CallOutBox> (*pinnedPanel, getLocalArea (button, button->getLocalBounds()), this);
-}
-
-void MainComponent::showAddMenu (Component* target)
-{
-    PopupMenu menu;
-    menu.addSectionHeader ("Add to the band");
-
-    // Someone who has been in the room before comes back as they were; anyone else is made new, by what they play.
-    const auto saved = engine.savedMembers();
-    enum { firstSaved = 1000, firstForget = 2000 };
-
-    if (! saved.isEmpty())
-    {
-        menu.addSectionHeader ("Saved players");
-
-        for (int i = 0; i < saved.size(); ++i)
-            menu.addItem (firstSaved + i, saved.getReference (i).name
-                                              + (saved.getReference (i).summary.isNotEmpty() ? "  (" + saved.getReference (i).summary + ")" : String()));
-
-        menu.addSeparator();
-        menu.addSectionHeader ("New player");
-    }
-
-    // A guitarist is asked which kind, since that is a real difference; which guitar is pictured in the room
-    // is not asked, only chosen so that two don't look alike.
-    for (auto type : allInstrumentTypes())
-        if (type == InstrumentType::guitar)
-        {
-            menu.addItem ((int) type + 1, "Guitar (electric)");
-            menu.addItem (acousticChoice, "Guitar (acoustic)");
-        }
-        else
-        {
-            menu.addItem ((int) type + 1, instrumentLabel (type));
-        }
-
-    if (! saved.isEmpty())
-    {
-        PopupMenu forget;
-
-        for (int i = 0; i < saved.size(); ++i)
-            forget.addItem (firstForget + i, saved.getReference (i).name);
-
-        menu.addSeparator();
-        menu.addSubMenu ("Forget a saved player", forget);
-    }
-
-    menu.showMenuAsync (target != nullptr ? PopupMenu::Options().withTargetComponent (target)
-                                          : PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (Rectangle<int> (16, ui::shellHeight, 1, ui::toolbarHeight))),
-                        [this, saved] (int result)
-    {
-        if (result >= firstForget)
-        {
-            if (isPositiveAndBelow (result - firstForget, saved.size()))
-                engine.forgetSavedMember (saved.getReference (result - firstForget).uid);
-        }
-        else if (result >= firstSaved)
-        {
-            if (isPositiveAndBelow (result - firstSaved, saved.size()))
-                if (auto* m = engine.addSavedMember (saved.getReference (result - firstSaved).uid))
-                    stage->added (m->id);
-        }
-        else if (result == acousticChoice)   stage->added (engine.addMember (InstrumentType::guitar, true).id);
-        else if (result > 0)                 stage->added (engine.addMember ((InstrumentType) (result - 1)).id);
-    });
 }
 
 void MainComponent::showPluginMenu (int memberId, Component* target, bool includeMemberActions)

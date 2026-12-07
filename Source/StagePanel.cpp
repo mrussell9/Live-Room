@@ -3,6 +3,7 @@
 #include "Studio/Project.h"
 #include "PluginParameters.h"
 #include "Presets.h"
+#include "Art.h"
 
 /*  THE STAGE TAB. See StagePanel.h for how it is driven, and docs/stage3-plan.md for what is built in this stage
     and what is left out because the engine cannot back it yet.
@@ -102,7 +103,13 @@ String soundHelp (const String& plugin, const String& preset)
 }
 String unrecorded (const StringArray& who)
 {
-    return who.joinIntoString (", ") + (who.size() == 1 ? " won't be recorded." : " won't be recorded.");
+    // "Yash's electric has no input chosen and won't be recorded."
+    StringArray each;
+
+    for (const auto& w : who)
+        each.add (w + " and won't be recorded");
+
+    return each.joinIntoString ("; ") + ".";
 }
 String hasNoInput (const String& player, const String& instrument)   { return player + "'s " + instrument.toLowerCase() + " has no input chosen"; }
 String hasNoSound (const String& player, const String& instrument)   { return player + "'s " + instrument.toLowerCase() + " has no sound chosen"; }
@@ -112,6 +119,28 @@ const String microphone = "Microphone";
 const String audioSource = "Audio source (tablet, phone, player)";
 const String electric = "Electric guitar";
 const String acoustic = "Acoustic guitar";
+
+// the Add player sheet
+const String sheetTitle = "Add player";
+const String savedPlayers = "Saved players";
+const String savedHelp = "Click: add them as they were saved, with their instruments, plugins and settings.";
+const String forget = "Forget";
+String forgetTitle (const String& name)        { return "Forget " + name + "?"; }
+const String forgetText = "The saved copy is deleted. This can't be undone.";
+const String newPlayer = "New player";
+const String tileHelp = "Click: a new player who plays this" + dot + "Double-click: add them at once";
+const String nameLabel = "Name";
+const String inputLabel = "Input";
+const String later = "Later";
+const String soundLabel = "Sound";
+const String noSoundChoice = "No sound for now";
+const String hearsLabel = "Hears through";
+const String hearsHelp = "The headphone output this player's own mix plays from.";
+const String showCode = "Show the phone code when added";
+const String showCodeHelp = "Opens Room and phones, so the player can scan the code and get their own mix on their phone.";
+String addName (const String& name)            { return "Add " + name; }
+const String addNameHelp = "Adds the player with these choices; all of them can be changed later in the inspector." + dot + "Return";
+const String cancelHelp = "Closes this without adding anyone." + dot + "Escape";
 
 // the scenes popover
 const String noScenesYet = "No scenes yet";
@@ -140,6 +169,11 @@ const String inputSection = "Input";
 const String inputSectionHelp = "Where this instrument's sound comes in.";
 const String sourceLabel = "Source";
 const String sourceHelp = "The input on the audio interface it is plugged into, or the MIDI device that plays it." + dot + "Click: choose";
+String sourceHelpFor (const String& player, const String& instrument, bool overMidi)
+{
+    return overMidi ? "The MIDI device " + player + "'s " + instrument.toLowerCase() + " is played from." + dot + "Click: choose"
+                    : "Where " + player + "'s " + instrument.toLowerCase() + " plugs in: the number on the interface's front." + dot + "Click: choose";
+}
 const String noInputShort = "No input";
 const String everyMidi = "All MIDI devices";
 const String midiMonitor = "MIDI monitor...";
@@ -547,7 +581,7 @@ public:
         ui::setStyle (change, "flat");
         ui::setHelp (add, words::addPlayer, words::addPlayerHelp);
         ui::setHelp (change, words::change, words::audioHelp);
-        add.onClick = [this] { if (panel.onAddPlayer != nullptr) panel.onAddPlayer (&add); };
+        add.onClick = [this] { panel.showAddSheet(); };
         change.onClick = [this] { if (panel.onAudioSettings != nullptr) panel.onAudioSettings(); };
         setSize (520, 150);
     }
@@ -604,6 +638,400 @@ public:
 };
 
 namespace { void confirm (Component& near, const String& title, const String& message, const String& button, std::function<void()> then); }
+
+//==============================================================================
+/** The Add player sheet (spec section 7): saved players and six tiles at the left, the new player's name,
+    input, sound and headphone output at the right; every field has a default, so a tile and Return is as fast
+    as the old menu. It covers the Stage while it is open (a dark backdrop with the card at the top). */
+class StagePanel::AddSheet final : public Component
+{
+public:
+    struct Tile { InstrumentType type; bool acoustic; String label; };
+
+    explicit AddSheet (StagePanel& p)  : panel (p)
+    {
+        setWantsKeyboardFocus (true);
+        tiles = { { InstrumentType::drums, false, "Drums" }, { InstrumentType::guitar, false, "Electric" }, { InstrumentType::guitar, true, "Acoustic" },
+                  { InstrumentType::bass, false, "Bass" }, { InstrumentType::keys, false, "Keys" }, { InstrumentType::vocals, false, "Vocals" } };
+        saved = panel.engine.savedMembers();
+
+        addAndMakeVisible (name);
+        name.setFont (ui::body());
+        name.setIndents (6, 0);
+        name.setJustification (Justification::centredLeft);
+        name.setColour (TextEditor::backgroundColourId, ui::well);
+        name.setColour (TextEditor::outlineColourId, ui::line);
+        name.setColour (TextEditor::focusedOutlineColourId, ui::sel);
+        name.onTextChange = [this] { add.setButtonText (words::addName (typedName())); resized(); };
+        name.onReturnKey = [this] { addNow(); };
+        name.onEscapeKey = [this] { close(); };
+        ui::setHelp (name, words::nameLabel, words::playerNameHelp);
+
+        for (auto* box : { &input, &sound, &hears })
+            addAndMakeVisible (box);
+
+        ui::setHelp (input, words::inputLabel, words::sourceHelp);
+        ui::setHelp (sound, words::soundLabel, words::pluginHelp);
+        ui::setHelp (hears, words::hearsLabel, words::hearsHelp);
+        sound.onChange = [this] { fillInputs(); };
+
+        addAndMakeVisible (code);
+        code.setButtonText (words::showCode);
+        code.setWantsKeyboardFocus (false);
+        ui::setHelp (code, words::showCode, words::showCodeHelp);
+
+        for (auto* b : { &cancel, &add })
+        {
+            addAndMakeVisible (b);
+            b->setWantsKeyboardFocus (false);
+        }
+
+        ui::setStyle (add, "primary");
+        ui::setStyle (cancel, "ghost");
+        ui::setHelp (add, words::sheetTitle, words::addNameHelp);
+        ui::setHelp (cancel, words::cancel, words::cancelHelp);
+        cancel.onClick = [this] { close(); };
+        add.onClick = [this] { addNow(); };
+        choose (1);
+    }
+
+    String typedName() const
+    {
+        const auto t = name.getText().trim();
+        return t.isNotEmpty() ? t : suggested;
+    }
+
+    /** A tile was chosen: the name, sound, input and output fill in with their defaults. */
+    void choose (int tile)
+    {
+        chosen = jlimit (0, (int) tiles.size() - 1, tile);
+        const auto& t = tiles[(size_t) chosen];
+        auto count = 1;
+
+        for (auto* m : panel.engine.members)
+            count += m->ownerId == 0 && m->type == t.type ? 1 : 0;
+
+        suggested = defaultMemberName (t.type) + (count > 1 ? " " + String (count) : String());
+        name.setText (suggested, false);
+        add.setButtonText (words::addName (suggested));
+
+        // the sound: the first plugin made for this instrument, if there is one
+        int madeFor = 0;
+        plugins = panel.engine.pluginChoices (t.type, &madeFor);
+        sound.clear (dontSendNotification);
+        sound.addItem (words::noSoundChoice, 1);
+
+        for (int i = 0; i < plugins.size(); ++i)
+            sound.addItem (plugins.getReference (i).name, i + 2);
+
+        sound.setSelectedId (madeFor > 0 && t.type != InstrumentType::vocals ? 2 : 1, dontSendNotification);
+        fillInputs();
+
+        // the headphones: the first stereo output no one's mix plays from yet
+        hears.clear (dontSendNotification);
+        hears.addItem (words::outputOff, 1);
+        auto first = -1;
+
+        for (const auto out : panel.engine.outputChoices())
+        {
+            hears.addItem (Engine::outputName (out), out + 2);
+            auto used = out == panel.engine.mainOutput;
+
+            for (auto* m : panel.engine.members)
+                used = used || (m->ownerId == 0 && m->mixOutput == out);
+
+            if (first < 0 && ! used && Engine::isStereoOutput (out))
+                first = out;
+        }
+
+        hears.setSelectedId (first >= 0 ? first + 2 : 1, dontSendNotification);
+        resized();
+        repaint();
+    }
+
+    bool overMidi() const
+    {
+        const auto i = sound.getSelectedId() - 2;
+        return isPositiveAndBelow (i, plugins.size()) && plugins.getReference (i).isInstrument;
+    }
+
+    void fillInputs()
+    {
+        input.clear (dontSendNotification);
+        input.addItem (words::later, 1);
+
+        if (overMidi())
+        {
+            midi = panel.engine.midiInputNames();
+
+            if (midi.size() >= 2)
+                input.addItem (words::everyMidi, 2);
+
+            for (int i = 0; i < midi.size(); ++i)
+                input.addItem (midi[i], 100 + i);
+
+            input.setSelectedId (midi.size() == 1 ? 100 : midi.size() >= 2 ? 2 : 1, dontSendNotification);
+        }
+        else
+        {
+            const auto names = panel.engine.inputChannelNames();
+
+            for (int i = 0; i < names.size(); ++i)
+                input.addItem (names[i], 1000 + i);
+
+            input.setSelectedId (1, dontSendNotification);
+        }
+    }
+
+    void addNow()
+    {
+        auto& engine = panel.engine;
+
+        if (engine.studio().isRecording())
+            return panel.say (words::notWhileRecording);
+
+        const auto& t = tiles[(size_t) chosen];
+        auto& m = engine.addMember (t.type, t.acoustic);
+        m.name = typedName();
+
+        if (const auto i = sound.getSelectedId() - 2; isPositiveAndBelow (i, plugins.size()))
+            engine.assignPlugin (m, plugins.getReference (i));
+
+        if (const auto in = input.getSelectedId(); in >= 1000)     engine.setInput (m, in - 1000);
+        else if (in >= 100)                                       engine.setMidiInput (m, midi[in - 100]);
+        else if (in == 2)                                         engine.setMidiInput (m, Member::everyMidiDevice);
+
+        if (hears.getSelectedId() >= 2)
+            engine.setMixOutput (m, hears.getSelectedId() - 2);
+
+        engine.touch();
+        finish (m.id, code.getToggleState());
+    }
+
+    void addSaved (int index)
+    {
+        if (! isPositiveAndBelow (index, saved.size()))
+            return;
+
+        if (auto* m = panel.engine.addSavedMember (saved.getReference (index).uid))
+            finish (m->id, false);
+    }
+
+    void finish (int id, bool showPhones)
+    {
+        // (closed a moment later: this may be inside a click or key of its own)
+        setVisible (false);
+        MessageManager::callAsync ([safe = SafePointer<StagePanel> (&panel), id, showPhones]
+        {
+            if (safe == nullptr)
+                return;
+
+            safe->closeAddSheet();
+            safe->added (id);
+
+            if (showPhones && safe->onShowPhones != nullptr)
+                safe->onShowPhones();
+        });
+    }
+
+    void close()
+    {
+        setVisible (false);
+        MessageManager::callAsync ([safe = SafePointer<StagePanel> (&panel)] { if (safe != nullptr) safe->closeAddSheet(); });
+    }
+
+    // --- where things are
+    Rectangle<int> card() const
+    {
+        // as tall as the tiles (and the saved players above them) need, and never shorter than the fields
+        const auto tall = jmax (370, 54 + (saved.isEmpty() ? 0 : jmin (5, saved.size()) * 26 + 34) + 22 + 2 * 98 + 20 + 52);
+        return Rectangle<int> (680, tall).withCentre ({ getWidth() / 2, 0 }).withY (12);
+    }
+    Rectangle<int> savedRow (int i) const   { return { card().getX() + 16, card().getY() + 74 + i * 26, 290, 26 }; }
+    Rectangle<int> forgetArea (int i) const { return savedRow (i).removeFromRight (56).reduced (2, 3); }
+    int tilesTop() const                    { return 12 + 54 + (saved.isEmpty() ? 0 : jmin (5, saved.size()) * 26 + 34); }
+    Rectangle<int> tileArea (int i) const   { return { card().getX() + 16 + (i % 3) * 98, tilesTop() + 22 + (i / 3) * 98, 92, 92 }; }
+
+    void resized() override
+    {
+        auto right = card().withTrimmedLeft (330).reduced (16, 0).withTrimmedTop (54);
+        const auto field = [&right] (Component& c)
+        {
+            right.removeFromTop (18);
+            c.setBounds (right.removeFromTop (ui::controlHeight));
+            right.removeFromTop (12);
+        };
+        field (name);
+        field (input);
+        field (sound);
+        field (hears);
+        code.setBounds (right.removeFromTop (24));
+
+        auto foot = card().removeFromBottom (52).reduced (16, 12);
+        add.setBounds (foot.removeFromRight (jmax (120, GlyphArrangement::getStringWidthInt (ui::body(), add.getButtonText()) + 32)));
+        foot.removeFromRight (8);
+        cancel.setBounds (foot.removeFromRight (80));
+    }
+
+    void paint (Graphics& g) override
+    {
+        g.fillAll (Colours::black.withAlpha (0.45f));
+        const auto c = card();
+        g.setColour (ui::bg2);
+        g.fillRoundedRectangle (c.toFloat(), ui::cornerLarge);
+        g.setColour (ui::lineDark);
+        g.drawRoundedRectangle (c.toFloat(), ui::cornerLarge, 1.0f);
+        g.fillRect (c.getX() + 322, c.getY() + 50, 1, c.getHeight() - 110);
+        g.fillRect (c.getX(), c.getBottom() - 52, c.getWidth(), 1);
+
+        g.setColour (ui::text1);
+        g.setFont (ui::title());
+        g.drawText (words::sheetTitle, c.withHeight (44).reduced (16, 0), Justification::centredLeft);
+
+        // the saved players
+        if (! saved.isEmpty())
+        {
+            g.setColour (ui::text3);
+            g.setFont (ui::small());
+            g.drawText (words::savedPlayers, savedRow (0).translated (0, -20).withHeight (18), Justification::centredLeft);
+
+            for (int i = 0; i < jmin (5, saved.size()); ++i)
+            {
+                const auto row = savedRow (i);
+
+                if (i == overSaved)
+                {
+                    g.setColour (ui::bg4);
+                    g.fillRect (row);
+                    g.setColour (overForget ? ui::bad : ui::text2);
+                    g.setFont (ui::small());
+                    g.drawText (words::forget, forgetArea (i), Justification::centred);
+                }
+
+                const auto& sm = saved.getReference (i);
+                const auto text = row.reduced (6, 0).withTrimmedRight (60);
+                g.setColour (ui::text1);
+                g.setFont (ui::body());
+                g.drawText (sm.name, text, Justification::centredLeft, true);
+                g.setColour (ui::text3);
+                g.setFont (ui::small());
+                g.drawText (sm.summary, text.withTrimmedLeft (GlyphArrangement::getStringWidthInt (ui::body(), sm.name) + 8), Justification::centredLeft, true);
+            }
+        }
+
+        // the six tiles
+        g.setColour (ui::text3);
+        g.setFont (ui::small());
+        g.drawText (words::newPlayer, Rectangle<int> (c.getX() + 16, tilesTop(), 280, 18), Justification::centredLeft);
+
+        for (int i = 0; i < (int) tiles.size(); ++i)
+        {
+            const auto area = tileArea (i);
+            const auto on = i == chosen;
+            g.setColour (on ? ui::selRow : i == overTile ? ui::bg4 : ui::bg3);
+            g.fillRoundedRectangle (area.toFloat(), ui::corner);
+            g.setColour (on ? ui::sel : ui::line);
+            g.drawRoundedRectangle (area.toFloat().reduced (0.5f), ui::corner, on ? 1.5f : 1.0f);
+            const auto& t = tiles[(size_t) i];
+            const auto& picture = art::sprite (t.type, t.acoustic ? acousticModel : 0).image;
+
+            if (picture.isValid())
+                g.drawImage (picture, area.reduced (10, 6).withTrimmedBottom (18).toFloat(), RectanglePlacement::centred);
+
+            g.setColour (on ? ui::text1 : ui::text2);
+            g.setFont (ui::small());
+            g.drawText (t.label, area.withTrimmedTop (area.getHeight() - 20), Justification::centred);
+        }
+
+        // the captions over the fields
+        g.setColour (ui::text3);
+        g.setFont (ui::small());
+        const std::pair<Component*, String> captions[] { { &name, words::nameLabel }, { &input, words::inputLabel }, { &sound, words::soundLabel }, { &hears, words::hearsLabel } };
+
+        for (const auto& [field, label] : captions)
+            g.drawText (label, field->getBounds().translated (0, -17).withHeight (15), Justification::centredLeft);
+    }
+
+    void mouseMove (const MouseEvent& e) override
+    {
+        overSaved = overTile = -1;
+        overForget = false;
+
+        for (int i = 0; i < jmin (5, saved.size()); ++i)
+            if (savedRow (i).contains (e.getPosition()))
+            {
+                overSaved = i;
+                overForget = forgetArea (i).contains (e.getPosition());
+                ui::setHelp (*this, saved.getReference (i).name, words::savedHelp);
+            }
+
+        for (int i = 0; i < (int) tiles.size(); ++i)
+            if (tileArea (i).contains (e.getPosition()))
+            {
+                overTile = i;
+                ui::setHelp (*this, tiles[(size_t) i].label, words::tileHelp);
+            }
+
+        repaint();
+    }
+
+    void mouseUp (const MouseEvent& e) override
+    {
+        if (! card().contains (e.getPosition()))
+            return close();
+
+        for (int i = 0; i < jmin (5, saved.size()); ++i)
+            if (savedRow (i).contains (e.getPosition()))
+            {
+                if (! forgetArea (i).contains (e.getPosition()))
+                    return addSaved (i);
+
+                const auto uid = saved.getReference (i).uid;
+                confirm (panel, words::forgetTitle (saved.getReference (i).name), words::forgetText, words::forget,
+                         [safe = SafePointer<AddSheet> (this), uid]
+                         {
+                             if (safe == nullptr)
+                                 return;
+
+                             safe->panel.engine.forgetSavedMember (uid);
+                             safe->saved = safe->panel.engine.savedMembers();
+                             safe->repaint();
+                         });
+                return;
+            }
+
+        for (int i = 0; i < (int) tiles.size(); ++i)
+            if (tileArea (i).contains (e.getPosition()))
+            {
+                choose (i);
+
+                if (e.getNumberOfClicks() >= 2)
+                    addNow();
+
+                return;
+            }
+    }
+
+    bool keyPressed (const KeyPress& key) override
+    {
+        if (key.isKeyCode (KeyPress::escapeKey))   { close(); return true; }
+        if (key.isKeyCode (KeyPress::returnKey))   { addNow(); return true; }
+        return true;   // (nothing else reaches the Stage behind it)
+    }
+
+    StagePanel& panel;
+    std::vector<Tile> tiles;
+    Array<Engine::SavedMember> saved;
+    Array<PluginDescription> plugins;
+    StringArray midi;
+    int chosen = 1, overSaved = -1, overTile = -1;
+    bool overForget = false;
+    String suggested;
+    TextEditor name;
+    ComboBox input, sound, hears;
+    ToggleButton code;
+    TextButton cancel { words::cancel }, add { words::addPlayer };
+};
 
 //==============================================================================
 /** The setlist (spec section 8): every scene as a row, recall with a click, rename with a double-click, drag
@@ -1168,7 +1596,7 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     performButton.onClick = [this] { setEditing (false); };
     editButton.onClick = [this] { setEditing (true); };
 
-    addButton.onClick = [this] { if (onAddPlayer != nullptr) onAddPlayer (&addButton); };
+    addButton.onClick = [this] { showAddSheet(); };
 
     ui::setStyle (previousButton, "previous");
     ui::setStyle (nextButton, "next");
@@ -1481,6 +1909,30 @@ void StagePanel::added (int memberId)
     select (memberId);
 }
 
+void StagePanel::showAddSheet()
+{
+    if (engine.studio().isRecording())
+        return say (words::notWhileRecording);
+
+    if (addSheet != nullptr)
+        return;
+
+    addSheet = std::make_unique<AddSheet> (*this);
+    addAndMakeVisible (*addSheet);
+    addSheet->setBounds (getLocalBounds().withTrimmedTop (barHeight));
+    addSheet->toFront (true);
+    addSheet->name.grabKeyboardFocus();
+    addSheet->name.selectAll();
+}
+
+void StagePanel::closeAddSheet()
+{
+    addSheet.reset();
+
+    if (isShowing())
+        grabKeyboardFocus();
+}
+
 void StagePanel::showInspector (bool show)
 {
     inspectorShown = show;
@@ -1505,7 +1957,7 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
 
     // --- Input: where it comes in
     list.addSection (words::inputSection, words::inputSectionHelp);
-    auto source = InspectorList::slot (words::sourceLabel, {}, true, words::sourceLabel, words::sourceHelp);
+    auto source = InspectorList::slot (words::sourceLabel, {}, true, words::inputSection, words::sourceHelpFor (o.name, instrument, m.isInstrumentPlugin()));
 
     if (m.isInstrumentPlugin())
         source.text = m.midiInput.isEmpty() ? words::noMidi : m.midiInput == Member::everyMidiDevice ? words::everyMidi
@@ -2206,7 +2658,9 @@ void StagePanel::sayUnrecorded()
         {
             auto* owner = m->ownerId != 0 ? engine.find (m->ownerId) : m;
             const auto player = owner != nullptr ? owner->name : String();
-            who.add (! m->plugin ? words::hasNoSound (player, engine.instrumentName (*m)) : words::hasNoInput (player, engine.instrumentName (*m)));
+            const auto noInput = m->isInstrumentPlugin() ? m->midiInput.isEmpty() : m->inputChannel < 0;
+            who.add (! noInput && ! m->plugin && m->type != InstrumentType::vocals ? words::hasNoSound (player, engine.instrumentName (*m))
+                                                                                   : words::hasNoInput (player, engine.instrumentName (*m)));
         }
 
     if (! who.isEmpty())
@@ -2378,6 +2832,9 @@ void StagePanel::resized()
 
     room.setBounds (area);
     room.canMove = isEditing();
+
+    if (addSheet != nullptr)
+        addSheet->setBounds (getLocalBounds().withTrimmedTop (barHeight));
     emptyCard->setVisible (engine.members.isEmpty());
     emptyCard->setBounds (emptyCard->getBounds().withCentre (area.getCentre()));
     placeMarkers();
@@ -2587,6 +3044,19 @@ String StagePanel::test (const StringArray& w)
     {
         setEditing (w[1] == "edit");
     }
+    else if (verb == "sheet")
+    {
+        // sheet on|off | tile <n> | name <text> | code on|off | add | saved <n>: the Add player sheet, as the mouse and keys would
+        if (w[1] == "on")              showAddSheet();
+        else if (addSheet == nullptr)  return "the sheet is not open\n";
+        else if (w[1] == "off")        closeAddSheet();
+        else if (w[1] == "tile")       addSheet->choose (w[2].getIntValue());
+        else if (w[1] == "name")       addSheet->name.setText (w.joinIntoString (" ", 2), true);
+        else if (w[1] == "code")       addSheet->code.setToggleState (w[2] == "on", dontSendNotification);
+        else if (w[1] == "add")        addSheet->addNow();
+        else if (w[1] == "escape")     addSheet->name.onEscapeKey();   // (Escape in the name field, where the focus is)
+        else if (w[1] == "saved")      addSheet->addSaved (w[2].getIntValue());
+    }
     else if (verb == "popover")
     {
         // popover on|off: the setlist popover; popover row <n> | doubleclick <n> | drag <n> <to>: as the mouse would on it
@@ -2793,6 +3263,20 @@ String StagePanel::test (const StringArray& w)
 
         root->setProperty ("scenes", names);
         root->setProperty ("popover", scenesBox != nullptr && scenesBox->isVisible());
+        root->setProperty ("sheet", addSheet != nullptr && addSheet->isVisible());
+
+        if (addSheet != nullptr)
+        {
+            auto* sh = new DynamicObject();
+            sh->setProperty ("tile", addSheet->chosen);
+            sh->setProperty ("name", addSheet->typedName());
+            sh->setProperty ("input", addSheet->input.getText());
+            sh->setProperty ("sound", addSheet->sound.getText());
+            sh->setProperty ("hears", addSheet->hears.getText());
+            sh->setProperty ("add", addSheet->add.getButtonText());
+            sh->setProperty ("saved", addSheet->saved.size());
+            root->setProperty ("sheetState", var (sh));
+        }
 
         if (scenesBox != nullptr)
             root->setProperty ("popoverRect", rectIn (*scenesBox, scenesBox->getLocalBounds(), *window));

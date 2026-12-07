@@ -508,7 +508,6 @@ public:
 private:
     void changeListenerCallback (ChangeBroadcaster*) override;
     void timerCallback() override;
-    void showAddMenu (Component* target);   // Add player's menu (until the sheet), below `target` (or the toolbar's left end)
     void showSettingsMenu();           // everything that is set up once and then left alone
     void updateShell();                // the recording state and the engine's health, in the shell strip
     void updateHelpLine();

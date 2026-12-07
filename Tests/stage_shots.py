@@ -11,12 +11,12 @@ OUT = lr.REPO + '/Design/build/stage3'
 DRIVE = lr.WORK + '/drive'
 os.makedirs(OUT, exist_ok=True)
 
-def start_copy(wait_for_band=True, size=None):
+def start_copy(wait_for_band=True, args=()):
     """starts the copy with the test driver on; returns once it answers (and, with a band, once its plugins have loaded)"""
     shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
     os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
     if wait_for_band:
-        return lr.start(wait_for_kit=False)
+        return lr.start(wait_for_kit=False, args=args)
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=lr.DATA)
     log = open(lr.WORK + '/app.log', 'w')
     p = subprocess.Popen([lr.APP], env=env, stdout=log, stderr=log)
@@ -166,6 +166,20 @@ try:
     run('do mixertab select %d' % players[1], 'do tab stage', 'wait 300')
     check('and the Mixer selection comes back', dump()['selected'] == players[1])
     # adding: Edit, selected, inspector open
+    # the Add player sheet
+    before_ids = [m['id'] for m in state()['members']]
+    run('do stagetab sheet on', 'do stagetab sheet tile 3', 'wait 400', 'shot %s/add-sheet.png' % OUT)
+    d = dump()
+    print('      sheet:', d.get('sheetState'))
+    check('Add player opens the sheet with defaults (%s)' % d.get('sheetState'), d['sheet'] and d['sheetState']['tile'] == 3 and d['sheetState']['add'].startswith('Add '))
+    run('do stagetab sheet name Sam', 'wait 200', 'do stagetab sheet add', 'wait 800')
+    d = dump()
+    sam = [m for m in state()['members'] if m['id'] not in before_ids]
+    check('Add Sam adds one bass player named Sam, selected, inspector open', len(sam) == 1 and sam[0]['name'] == 'Sam' and not d['sheet']
+          and d['selected'] == sam[0]['id'] and d['inspectorShown'] and d['mode'] == 'edit')
+    run('do stagetab sheet on', 'wait 200', 'do stagetab sheet escape', 'wait 300')
+    check('Escape closes the sheet without adding', not dump()['sheet'] and len(state()['members']) == len(before_ids) + 1)
+    run('do stagetab sheet off', 'do stagetab remove %d now' % sam[0]['id'], 'wait 400')
     run('do stagetab key escape', 'do stagetab add 2 to %d' % players[1], 'wait 600')
     d = dump()
     new = d['selected']
@@ -179,6 +193,25 @@ try:
     run('do stagetab key escape', 'wait 200')
     for extra in sys.argv[1:]:
         run(*extra.split(';'))
+finally:
+    lr.stop()
+
+# --- the narrowest window (1240), in Edit with the inspector open
+lr.fresh_band()
+start_copy(args=('--size', '1240', '760'))
+try:
+    time.sleep(3)
+    run('do tab stage', 'do stagetab mode edit', 'do stagetab inspector on', 'wait 600')
+    d = dump()
+    run('do stagetab select %d' % d['markers'][0]['player'], 'wait 400', 'shot %s/narrow.png' % OUT)
+    d = dump()
+    names = [i['name'] for i in d['toolbar']]
+    def overlap(a, b): return a['x'] < b['x'] + b['w'] and b['x'] < a['x'] + a['w'] and a['y'] < b['y'] + b['h'] and b['y'] < a['y'] + a['h']
+    print('      narrow toolbar:', names, ' markers narrow:', [m['narrow'] for m in d['markers']])
+    check('at 1240 the toolbar keeps Perform / Edit, the scene selector, click, tempo and Tap', all(n in names for n in ('Perform', 'Edit', 'Scene', 'Click', 'Tempo', 'Tap tempo')))
+    check('at 1240 no toolbar items overlap', not any(overlap(a['rect'], b['rect']) for i, a in enumerate(d['toolbar']) for b in d['toolbar'][i + 1:]))
+    check('at 1240 no marker overlaps another or the inspector', not any(overlap(a['rect'], b['rect']) for i, a in enumerate(d['markers']) for b in d['markers'][i + 1:])
+          and not any(overlap(m['rect'], d['inspector']['rect']) for m in d['markers']))
 finally:
     lr.stop()
 

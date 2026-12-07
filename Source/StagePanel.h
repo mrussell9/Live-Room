@@ -39,13 +39,14 @@ public:
 
     // what the window does for it (MainComponent keeps the menus every tab shares)
     std::function<void (int memberId, Component* target)> onContextMenu, onActivate;
-    std::function<void (Component* target)> onAddPlayer;
     std::function<void (const String&)> onMessage;   // something to say in the help line until the next thing
     std::function<void()> onAudioSettings;
     std::function<void (int memberId)> onDrumNotes, onOpenInMixer, onSelectionChanged;
-    std::function<void()> onHatPedal;
+    std::function<void()> onHatPedal, onShowPhones;
     std::function<void (Component* from)> onMidiMonitor;
     void showInspector (bool);
+    void showAddSheet();               // Add player: the sheet over the Stage
+    void closeAddSheet();
     void added (int memberId);         // something was just added: Edit, it selected, the inspector open
     bool isInspectorShown() const      { return inspectorShown; }
     int toolbarRightReserve = 0;       // room left free at the toolbar's right end for Record take
@@ -59,6 +60,7 @@ private:
     class EmptyCard;
     class Inspector;
     class ScenesPopover;
+    class AddSheet;
 
     void update();
     String structure() const;
@@ -97,6 +99,7 @@ private:
 
     Engine& engine;
     std::unique_ptr<Inspector> inspector;
+    std::unique_ptr<AddSheet> addSheet;
     Component::SafePointer<CallOutBox> scenesBox;
     Component::SafePointer<Component> scenesPopover;   // (the ScenesPopover inside scenesBox, while it is open)
     std::unique_ptr<ScenesPopover> pinnedScenes;

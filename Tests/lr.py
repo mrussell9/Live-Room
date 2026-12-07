@@ -44,7 +44,7 @@ def fresh_band():
 def session_text(): return open(DATA + '/session.xml', encoding='utf-8').read()
 def write_session(text): open(DATA + '/session.xml', 'w', encoding='utf-8').write(text)
 
-def start(wait_for_kit=True):
+def start(wait_for_kit=True, args=()):
     """starts the copy (again, if a plugin takes it down while loading) and finds its port and its drummer"""
     global BASE, DRUMS
     DRUMS = None   # (a copy started before may have found one: this one's has to load)
@@ -52,7 +52,7 @@ def start(wait_for_kit=True):
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
     for attempt in range(5):
         log = open(WORK + '/app.log', 'w')
-        p = subprocess.Popen([APP], env=env, stdout=log, stderr=log)
+        p = subprocess.Popen([APP] + list(args), env=env, stdout=log, stderr=log)
         open(WORK + '/pid', 'w').write(str(p.pid))
         port = None
         for _ in range(60):
