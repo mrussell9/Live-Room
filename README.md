@@ -1,6 +1,6 @@
 # Live Room
 
-> **Phone companion app:** [mrussell9/Live-Room-Phone-Companion](https://github.com/mrussell9/Live-Room-Phone-Companion) — the iPhone app each band member uses to control their own sound and mix.
+> **Phone companion app:** [`Companion/ios/`](Companion/ios/) in this repository — the iPhone app each band member uses to control their own sound and mix.
 
 Live Room is a macOS app that runs a whole band practice from one computer and one audio interface. Each player plugs in, gets their own plugin (amp sim, vocal chain, drum sampler), their own headphone mix, and a phone remote to control both.
 
@@ -13,7 +13,7 @@ Live Room is a macOS app that runs a whole band practice from one computer and o
 - **Studio.** Record the whole band at once, or one member at a time, onto a multitrack timeline with editing and export.
 - **Scenes and setlist.** Save the band's whole setup for a song and step through a setlist.
 - **Transport and click.** A shared tempo and metronome, per member in or out of their mix.
-- **Phone companion.** Every member picks themselves on their phone and controls their own plugin, levels and mix. The Mac serves the page itself, so any phone on the same Wi-Fi can use it from a browser, or from the [iPhone app](https://github.com/mrussell9/Live-Room-Phone-Companion).
+- **Phone companion.** Every member picks themselves on their phone and controls their own plugin, levels and mix. The Mac serves the page itself, so any phone on the same Wi-Fi can use it from a browser, or from the [iPhone app](Companion/ios/).
 - **E-drums with Superior Drummer 3.** Choose kits and drums, set levels, map pads to notes, and edit velocity curves and hi-hat pedal positions. Curves and hi-hat settings are written into Superior Drummer itself; Live Room keeps a copy and puts it back when the kit changes.
 - **Other audio.** A second audio device (for example an e-drum module's own sound over USB) and line-in "audio sources" such as a tablet or phone, in mono or stereo.
 
@@ -50,7 +50,7 @@ Plugins are not included. Live Room hosts whichever VST3 plugins are installed o
 | `Source/Studio/` | The Studio tab: timeline, recording, editing, export |
 | `Assets/remote.html` | The phone companion's page, served by the app |
 | `Assets/` | Artwork built into the app |
-| `Companion/ios/` | The iPhone app (published as [Live-Room-Phone-Companion](https://github.com/mrussell9/Live-Room-Phone-Companion)) |
+| `Companion/ios/` | The iPhone app; see [Companion/ios/README.md](Companion/ios/README.md) |
 | `art/` | Scripts that render the room and instrument artwork |
 | `Tests/` | Checks that drive a test copy of the app; see [Tests/README.md](Tests/README.md) |
 
