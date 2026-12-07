@@ -40,7 +40,7 @@ const String update = "Update";
 const String updateName = "Update scene";
 String updateHelp (const String& name)       { return "Replaces " + name + " with the band as it is now, tempo and click included." + dot + "Cmd S"; }
 const String noSceneToUpdate = "There is no scene to update yet. Use Save as new.";
-const String saveNew = "Save as new";
+const String saveNew = "Save as new...";   // (both places open a name box)
 const String saveNewName = "Save as new scene";
 const String saveNewHelp = "Keeps the band as it is now, tempo and click included, as a new scene." + dot + "Shift Cmd S";
 const String sceneNameField = "Scene name";
@@ -78,10 +78,10 @@ String instrumentHelp (const String& player, const String& instrument)
     return player + "'s " + instrument.toLowerCase() + "." + dot + "Click: select" + dot + "Double-click: open the plugin window";
 }
 String levelName (const String& instrument)  { return instrument + " level"; }
-const String levelHelp = "In every mix.";
+const String levelHelp = "Level in the Main mix: the room's speakers, and its recordings when played back. Headphones are set in each player's mix.";
 const String lockedHover = "Locked while performing. Press P to change levels. Phones can still change it.";
 const String lockedSaid = "Levels are locked while you perform, so a stray click can't change them. Click Edit (or press P) to change them. "
-                          "Players can still change their own from their phone.";
+                          "Players can still change their own levels from their phone.";
 const String muteName = "Mute";
 const String muteHelp = "Silences this channel in every mix." + dot + "M" + dot + "Opt-click: all channels";
 const String recName = "Recording";
@@ -90,7 +90,14 @@ const String meterHelp = "How loud this is right now, after its level and mute. 
 const String soundName = "Sound";
 const String noInput = "No input chosen";
 const String noInputHelp = "Nothing is plugged in for this yet." + dot + "Click: choose the input";
-const String noMidi = "No MIDI device chosen";
+// (an instrument played over MIDI names what plugs in: a drum kit, a keyboard)
+String noMidi (InstrumentType type)          { return type == InstrumentType::drums ? "No drum kit chosen" : type == InstrumentType::keys ? "No keyboard chosen" : "No MIDI device chosen"; }
+String noMidiHelp (InstrumentType type)
+{
+    return String (type == InstrumentType::drums ? "Choose the MIDI device your kit is plugged in as."
+                 : type == InstrumentType::keys ? "Choose the MIDI device your keyboard is plugged in as."
+                 : "Choose the MIDI device that plays this.") + dot + "Click: choose";
+}
 String deviceAway (const String& device)     { return device + " not connected"; }
 const String deviceAwayHelp = "It plays again as soon as the device is back." + dot + "Click: choose another";
 String loadingSound (const String& plugin)   { return "Loading " + plugin + "..."; }
@@ -101,18 +108,16 @@ String soundHelp (const String& plugin, const String& preset)
 {
     return plugin + (preset.isNotEmpty() ? ", preset " + preset : String()) + "." + dot + "Double-click the name: open the plugin window";
 }
-String unrecorded (const StringArray& who)
-{
-    // "Yash's electric has no input chosen and won't be recorded."
-    StringArray each;
-
-    for (const auto& w : who)
-        each.add (w + " and won't be recorded");
-
-    return each.joinIntoString ("; ") + ".";
-}
-String hasNoInput (const String& player, const String& instrument)   { return player + "'s " + instrument.toLowerCase() + " has no input chosen"; }
-String hasNoSound (const String& player, const String& instrument)   { return player + "'s " + instrument.toLowerCase() + " has no sound chosen"; }
+// while a take is recorded: the live instruments left out of it, kept on screen until Stop
+// "Not being recorded: Yash's vocals (no input chosen), Mason's drums (no input chosen)."
+String leftOut (const String& player, const String& instrument, const String& why)   { return player + "'s " + instrument.toLowerCase() + " (" + why.toLowerCase() + ")"; }
+String unrecorded (const StringArray& who)   { return "Not being recorded: " + who.joinIntoString (", ") + "."; }
+String notRecordedLine (const String& why)   { return why + ": not being recorded"; }
+const String wentLiveLate = "Went live after the take began";
+const String notRecordedHelp = "This take has no track for it. Choose what is missing after Stop; the next take records it.";
+// a player whose own mix plays from no output: their headphones are silent
+const String hearsNothing = "Hears nothing: choose Hears through";
+String hearsNothingHelp (const String& player) { return player + "'s mix plays from no output, so their headphones are silent." + dot + "Click: choose Hears through"; }
 
 // the add menu on a marker
 const String microphone = "Microphone";
@@ -131,12 +136,12 @@ const String newPlayer = "New player";
 const String tileHelp = "Click: a new player who plays this" + dot + "Double-click: add them at once";
 const String nameLabel = "Name";
 const String inputLabel = "Input";
-const String later = "Later";
+const String later = "Choose later";
 const String soundLabel = "Sound";
 const String noSoundChoice = "No sound for now";
 const String hearsLabel = "Hears through";
 const String hearsHelp = "The headphone output this player's own mix plays from.";
-const String showCode = "Show the phone code when added";
+const String showCode = "Show the code for their phone (their own mix)";
 const String showCodeHelp = "Opens Room and phones, so the player can scan the code and get their own mix on their phone.";
 String addName (const String& name)            { return "Add " + name; }
 const String addNameHelp = "Adds the player with these choices; all of them can be changed later in the inspector." + dot + "Return";
@@ -145,9 +150,8 @@ const String cancelHelp = "Closes this without adding anyone." + dot + "Escape";
 // the scenes popover
 const String noScenesYet = "No scenes yet";
 const String noScenesText = "Set the band up for a song, then save it as a scene.";
-const String saveNewDots = "Save as new...";
 const String renameButton = "Rename";
-const String revert = "Revert";
+const String revert = "Back to saved";
 const String revertHelp = "Brings the band back to the scene as it was saved.";
 const String renameHelp = "Rename the current scene. Double-clicking a name does the same.";
 const String deleteHelp = "Deletes the current scene. Asks first.";
@@ -174,7 +178,6 @@ String sourceHelpFor (const String& player, const String& instrument, bool overM
     return overMidi ? "The MIDI device " + player + "'s " + instrument.toLowerCase() + " is played from." + dot + "Click: choose"
                     : "Where " + player + "'s " + instrument.toLowerCase() + " plugs in: the number on the interface's front." + dot + "Click: choose";
 }
-const String noInputShort = "No input";
 const String everyMidi = "All MIDI devices";
 const String midiMonitor = "MIDI monitor...";
 const String midiMonitorHelp = "Shows every MIDI message arriving, to check a kit or keyboard is getting through.";
@@ -192,10 +195,13 @@ const String windowLabel = "Window";
 const String openWindow = "Open plugin window";
 const String noWindow = "No plugin window";
 const String openWindowHelp = "Opens the plugin's own window, with all its controls." + dot + "Cmd Return";
-const String ampLabel = "Amp in room";
+const String ampLabel = "Amp shown";
 const String ampHelp = "Which amp stands in the room for this instrument. Only the picture; the sound is the plugin's." + dot + "Click: choose";
 const String levelSection = "Level";
-const String levelRowHelp = "This instrument's level in every mix (the Main mix and every player's mix follow it).";
+const String mainMixLabel = "Main mix";
+String mainMixName (const String& instrument) { return instrument + " in the Main mix"; }
+const String levelRowHelp = "How loud this is in the Main mix (the room's speakers, and its recordings when played back). It does not change anyone's headphones; those are the rows below.";
+const String matchesPlugin = "Matches the plugin";
 const String muteLabel = "Mute";
 const String muteTick = "Muted in every mix";
 const String mixesSection = "Output to mixes";
@@ -203,12 +209,14 @@ const String mixesSectionHelp = "How loud this instrument is in each player's he
 String mixOf (const String& player)          { return player + "'s mix"; }
 String mixRowHelp (const String& instrument, const String& player, const String& listener, bool own)
 {
-    return "How loud " + (own ? listener + "'s own " + instrument.toLowerCase() : player + "'s " + instrument.toLowerCase()) + " is in " + listener + "'s headphones." + dot + "Drag: change" + dot + "Click the number: type";
+    return (own ? listener + " hearing themselves: how loud their own " + instrument.toLowerCase() + " is in their headphones."
+                : "How loud " + player + "'s " + instrument.toLowerCase() + " is in " + listener + "'s headphones.") + dot + "Drag: change" + dot + "Click the number: type";
 }
-const String me = "me";
+const String own = "own";
 const String hearsThrough = "Hears through";
 String hearsThroughHelp (const String& player) { return "The headphone output " + player + "'s mix plays from." + dot + "Click: choose"; }
-const String outputOff = "Off";
+const String nowhereYet = "Nowhere yet";
+const String nowhereYetFull = "Nowhere yet (every headphone output is in use)";
 String unavailable (const String& output)    { return output + " (not connected)"; }
 const String openInMixer = "Open in Mixer";
 const String openInMixerHelp = "The Mixer tab, with this channel selected.";
@@ -385,7 +393,7 @@ public:
 
     int idealHeight() const
     {
-        auto h = headHeight + 2;
+        auto h = headHeight + 2 + (hearsNothing ? lineHeight + 2 : 0);
 
         for (const auto& r : rows)
             h += ChannelStrip::rowHeight + (r.line.isNotEmpty() ? lineHeight : 0);
@@ -399,6 +407,7 @@ public:
         auto head = area.removeFromTop (headHeight);
         plus.setVisible (panel.isEditing());
         plus.setBounds (head.removeFromRight (headHeight + 8).reduced (1, 2));
+        hearsArea = hearsNothing ? area.removeFromTop (lineHeight + 2) : Rectangle<int>();
 
         for (auto& r : rows)
         {
@@ -439,6 +448,16 @@ public:
         g.setFont (ui::heading());
         g.drawText (name, text.withTrimmedRight (plus.isVisible() ? 20 : 0), Justification::centredLeft, true);
 
+        if (! hearsArea.isEmpty())   // their own mix plays from no output: their headphones are silent
+        {
+            auto line = hearsArea.withTrimmedLeft (8).withTrimmedRight (8);
+            g.setColour (ui::warn);
+            g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ (float) line.getX() + 3.0f, (float) line.getCentreY() }));
+            line.removeFromLeft (10);
+            g.setFont (ui::small());
+            g.drawText (words::hearsNothing, line, Justification::centredLeft, true);
+        }
+
         for (const auto& r : rows)
         {
             if (r.lineArea.isEmpty())
@@ -466,7 +485,7 @@ public:
                 line.removeFromLeft (10);
             }
 
-            g.setColour ((r.dot.isTransparent() ? ui::text3 : r.dot == ui::bad ? ui::dangerText : ui::warn).withMultipliedAlpha (dim));
+            g.setColour ((r.dot.isTransparent() || r.dot == ui::text3 ? ui::text3 : r.dot == ui::bad ? ui::dangerText : ui::warn).withMultipliedAlpha (dim));
             g.setFont (ui::small());
             g.drawText (r.line, line.withTrimmedBottom (3), Justification::centredLeft, true);
         }
@@ -485,6 +504,12 @@ public:
         if (panel.isEditing() && e.x < 26 && e.y < headHeight)
             text = words::gripHelp;
 
+        if (hearsArea.contains (e.getPosition()))
+        {
+            title = words::hearsThrough;
+            text = words::hearsNothingHelp (name);
+        }
+
         for (const auto& r : rows)
             if (r.lineArea.contains (e.getPosition()))
             {
@@ -499,6 +524,9 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         dragged = false;
+
+        if (hearsArea.contains (e.getPosition()))
+            return;   // (on mouse-up: Edit, the player, the menu)
 
         for (const auto& r : rows)
             if (r.lineArea.contains (e.getPosition()))
@@ -532,6 +560,9 @@ public:
             return;
         }
 
+        if (hearsArea.contains (e.getPosition()) && hearsArea.contains (e.getMouseDownPosition()))
+            return panel.hearsLineClicked (ownerId);
+
         for (const auto& r : rows)
             if (r.lineArea.contains (e.getPosition()) && getLocalBounds().contains (e.getPosition()))
                 panel.soundLineClicked (r.id, localAreaToGlobal (r.lineArea));
@@ -560,6 +591,8 @@ public:
     String name;
     Colour identity;
     bool narrow = false;
+    bool hearsNothing = false;         // a player with a mix of their own, playing from no output
+    Rectangle<int> hearsArea;
     std::vector<Row> rows;
     TextButton plus { "+" };
 
@@ -727,22 +760,31 @@ public:
         sound.setSelectedId (madeFor > 0 && t.type != InstrumentType::vocals ? 2 : 1, dontSendNotification);
         fillInputs();
 
-        // the headphones: the first stereo output no one's mix plays from yet
+        // the headphones: the first stereo output no one's mix plays from yet ("Nowhere yet" says so when there is none)
         hears.clear (dontSendNotification);
-        hears.addItem (words::outputOff, 1);
         auto first = -1;
+        auto anyFree = false;
+        const auto outputs = panel.engine.outputChoices();
+        const auto channels = [] (int code) { const auto c = Engine::firstChannelOf (code); return Range<int> (c, c + (Engine::isStereoOutput (code) ? 2 : 1)); };
 
-        for (const auto out : panel.engine.outputChoices())
+        for (const auto out : outputs)
         {
-            hears.addItem (Engine::outputName (out), out + 2);
-            auto used = out == panel.engine.mainOutput;
+            // (free: none of its channels is the Main mix's or any player's mix's)
+            auto used = panel.engine.mainOutput >= 0 && channels (out).intersects (channels (panel.engine.mainOutput));
 
             for (auto* m : panel.engine.members)
-                used = used || (m->ownerId == 0 && m->mixOutput == out);
+                used = used || (m->ownerId == 0 && m->mixOutput >= 0 && channels (out).intersects (channels (m->mixOutput)));
+
+            anyFree = anyFree || ! used;
 
             if (first < 0 && ! used && Engine::isStereoOutput (out))
                 first = out;
         }
+
+        hears.addItem (anyFree ? words::nowhereYet : words::nowhereYetFull, 1);
+
+        for (const auto out : outputs)
+            hears.addItem (Engine::outputName (out), out + 2);
 
         hears.setSelectedId (first >= 0 ? first + 2 : 1, dontSendNotification);
         resized();
@@ -1072,6 +1114,7 @@ public:
     {
         const auto count = panel.engine.scenes.size();
         shownCount = count;
+        shownEditing = panel.isEditing();
         setSize (width, count == 0 ? emptyHeight : jmin (12, count) * rowHeight + 8 + buttonsHeight);
         auto bar = getLocalBounds().removeFromBottom (buttonsHeight).reduced (8, 9);
 
@@ -1084,13 +1127,23 @@ public:
             return;
         }
 
-        update.setBounds (bar.removeFromLeft (64));
-        bar.removeFromLeft (6);
+        // (Update replaces a scene: Edit only. Perform keeps Save as new, which never changes one)
+        update.setVisible (shownEditing);
+        rename.setVisible (true);
+        revert.setVisible (true);
+        remove.setVisible (true);
+
+        if (shownEditing)
+        {
+            update.setBounds (bar.removeFromLeft (64));
+            bar.removeFromLeft (6);
+        }
+
         saveNew.setBounds (bar.removeFromLeft (104));
         bar.removeFromLeft (6);
         rename.setBounds (bar.removeFromLeft (66));
         bar.removeFromLeft (6);
-        revert.setBounds (bar.removeFromLeft (60));
+        revert.setBounds (bar.removeFromLeft (100));
         remove.setBounds (bar.removeFromRight (70));
     }
 
@@ -1184,7 +1237,7 @@ public:
 
     void timerCallback() override
     {
-        if (panel.engine.scenes.size() != shownCount)
+        if (panel.engine.scenes.size() != shownCount || panel.isEditing() != shownEditing)
         {
             layout();
 
@@ -1304,8 +1357,9 @@ public:
 
     StagePanel& panel;
     int shownCount = 0, overRow = -1, dragRow = -1;
+    bool shownEditing = false;
     bool dragging = false;
-    TextButton update { words::update }, saveNew { words::saveNewDots }, rename { words::renameButton }, revert { words::revert }, remove { words::deleteScene };
+    TextButton update { words::update }, saveNew { words::saveNew }, rename { words::renameButton }, revert { words::revert }, remove { words::deleteScene };
     std::unique_ptr<TextEditor> nameField;
 };
 
@@ -1754,6 +1808,9 @@ StagePanel::~StagePanel()
 //==============================================================================
 void StagePanel::setEditing (bool shouldEdit)
 {
+    if (said.isNotEmpty() && shouldEdit != editing)   // (what was said belongs to the mode being left: "Already live..." is Perform's)
+        say ({});
+
     editing = shouldEdit;
     refresh();
     update();
@@ -1816,7 +1873,7 @@ void StagePanel::tick()
         for (auto* r : inspector->rows)
             r->tick();
 
-    if (engine.studio().isRecording() && ++recordingTicks % 4 == 0)   // (the R lights blink through the count-in)
+    if ((engine.studio().isRecording() || notice.isNotEmpty()) && ++recordingTicks % 4 == 0)   // (the R lights blink through the count-in; the notice goes at Stop)
     {
         fillMarkers();
         fillInspector();
@@ -1960,13 +2017,13 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
     auto source = InspectorList::slot (words::sourceLabel, {}, true, words::inputSection, words::sourceHelpFor (o.name, instrument, m.isInstrumentPlugin()));
 
     if (m.isInstrumentPlugin())
-        source.text = m.midiInput.isEmpty() ? words::noMidi : m.midiInput == Member::everyMidiDevice ? words::everyMidi
+        source.text = m.midiInput.isEmpty() ? words::noMidi (m.type) : m.midiInput == Member::everyMidiDevice ? words::everyMidi
                     : engine.midiInputAway (m) ? words::deviceAway (m.midiInput) : m.midiInput;
     else
-        source.text = m.inputChannel < 0 ? words::noInputShort
+        source.text = m.inputChannel < 0 ? words::noInput
                     : engine.inputName (m.inputChannel) + (m.takesPair() && m.inputRight >= 0 ? " + " + String (m.inputRight % Engine::secondInputBase + 1) : String());
 
-    source.colour = (m.isInstrumentPlugin() ? m.midiInput.isEmpty() || engine.midiInputAway (m) : m.inputChannel < 0) ? ui::warn : Colour();
+    source.colour = (m.isInstrumentPlugin() ? m.midiInput.isEmpty() || engine.midiInputAway (m) : m.inputChannel < 0) ? (m.standby ? ui::text3 : ui::warn) : Colour();   // (grey on standby, as the marker)
     source.enabled = ! recording;
     list.addRow (source, [this, id] (bool doubleClick, Rectangle<int> area) { if (! doubleClick) showInputMenu (id, area); });
 
@@ -2003,7 +2060,7 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
 
     // --- Level: the same number as the marker's fader, and the mute
     list.addSection (words::levelSection);
-    list.addRow (InspectorList::level (words::levelSection, m.gainDb, words::levelName (instrument), words::levelRowHelp),
+    list.addRow (InspectorList::level (words::mainMixLabel, m.gainDb, words::mainMixName (instrument), words::levelRowHelp),
                  {}, [this, id] (float db) { if (auto* c = engine.find (id)) engine.setGainDb (*c, db); refresh(); });
     Row mute;
     mute.kind = Row::Kind::tick;
@@ -2028,14 +2085,14 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
                                        words::mixRowHelp (instrument, o.name, listener->name, own));
         r.colour = colourOf (*listener);
         r.current = own;
-        r.tag = own ? words::me : String();
+        r.tag = own ? words::own : String();
         const auto listenerId = listener->id;
         list.addRow (r, {}, [this, id, listenerId] (float db) { if (auto* l = engine.find (listenerId)) engine.setSendDb (*l, id, db); refresh(); });
     }
 
     if (o.mixIndex >= 0)
     {
-        auto hears = InspectorList::slot (words::hearsThrough, o.mixOutput < 0 ? words::outputOff : Engine::outputName (o.mixOutput), true,
+        auto hears = InspectorList::slot (words::hearsThrough, o.mixOutput < 0 ? words::nowhereYet : Engine::outputName (o.mixOutput), true,
                                           words::hearsThrough, words::hearsThroughHelp (o.name));
         hears.colour = o.mixOutput < 0 ? ui::warn : Colour();
         const auto ownerId = o.id;
@@ -2052,8 +2109,7 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
 StringArray StagePanel::ampNames (const Member& m)
 {
     // Amps come from the plugin: Nolly's and Darkglass's follow it, Tone King's colour is chosen here
-    return m.followsNolly() ? StringArray { "From Nolly", "No amp" }
-         : m.followsDarkglass() ? StringArray { "From Darkglass", "No amp" }
+    return m.followsNolly() || m.followsDarkglass() ? StringArray { words::matchesPlugin, "No amp" }
          : m.followsToneKing() ? StringArray { "Turquoise", "Red", "Brown", "Cream", "No amp" } : StringArray { "No amp" };
 }
 
@@ -2116,7 +2172,7 @@ void StagePanel::showHearsMenu (int ownerId, Rectangle<int> screenArea)
     const auto current = o->mixOutput;
     const auto choices = engine.outputChoices();
     PopupMenu menu;
-    menu.addItem (1, words::outputOff, true, current < 0);
+    menu.addItem (1, words::nowhereYet, true, current < 0);
     auto addedPairs = false;
 
     if (! choices.isEmpty())
@@ -2145,6 +2201,29 @@ void StagePanel::showHearsMenu (int ownerId, Rectangle<int> screenArea)
             safe->engine.setMixOutput (*owner, chosen - 2);
 
         safe->refresh();
+    });
+}
+
+void StagePanel::hearsLineClicked (int ownerId)
+{
+    // "Hears nothing" on a marker: Edit (sound is never interrupted), the player selected, the inspector open at
+    // their Hears through menu. (Later, not inside the click: going to Edit makes the markers again.)
+    MessageManager::callAsync ([safe = SafePointer<StagePanel> (this), ownerId]
+    {
+        if (safe == nullptr || safe->engine.find (ownerId) == nullptr)
+            return;
+
+        if (! safe->isEditing())
+            safe->setEditing (true);
+
+        if (! safe->inspectorShown)
+            safe->showInspector (true);
+
+        safe->select (ownerId);
+        safe->update();
+
+        if (safe->inspector != nullptr && safe->inspector->isVisible())
+            safe->inspector->list.clickRow (words::mixesSection, words::hearsThrough);
     });
 }
 
@@ -2318,7 +2397,7 @@ void StagePanel::fillRow (ChannelStrip& strip, Member& m, bool narrow)
     const auto instrument = engine.instrumentName (m);
     const auto player = owner != nullptr ? owner->name : String();
     auto& studio = engine.studio();
-    const auto recorded = studio.isRecording() && studio.isRecordingMember (m.uid);
+    const auto recorded = (studio.isRecording() || pretendTake) && inTake (m);
     const auto blinkOff = studio.isCountingIn() && (Time::getMillisecondCounter() / 250) % 2 == 1;
 
     strip.name = instrument;
@@ -2383,6 +2462,9 @@ void StagePanel::fillMarkers()
 
         marker->name = owner->name;
         marker->identity = colourOf (*owner);
+        const auto hearsNothing = owner->mixIndex >= 0 && owner->mixOutput < 0;
+        heightsChanged = heightsChanged || marker->hearsNothing != hearsNothing;
+        marker->hearsNothing = hearsNothing;
 
         for (auto& r : marker->rows)
         {
@@ -2393,14 +2475,26 @@ void StagePanel::fillMarkers()
 
             fillRow (*r.strip, *m, marker->narrow);
             Colour dot;
-            const auto line = soundLine (*m, dot);
+            auto line = soundLine (*m, dot);
             const auto shown = ! m->standby || ! dot.isTransparent();
             heightsChanged = heightsChanged || (r.line.isNotEmpty() != shown);
-            r.line = shown ? line : String();
-            r.dot = dot;
             r.lineHelp = dot.isTransparent() && m->plugin ? words::soundHelp (m->plugin->name, presetNames[m->id])
                        : line == words::noSound ? words::noSoundHelp
-                       : line == words::noInput || line == words::noMidi ? words::noInputHelp : words::deviceAwayHelp;
+                       : line == words::noInput ? words::noInputHelp
+                       : line == words::noMidi (m->type) ? words::noMidiHelp (m->type) : words::deviceAwayHelp;
+
+            if (m->standby && dot == ui::warn)   // (a missing input on an instrument not in use: noted, not a warning)
+                dot = ui::text3;
+
+            if (leftOutOfTake (*m))              // while a take is recorded: the live ones left out say so
+            {
+                line = words::notRecordedLine (dot == ui::warn ? line : words::wentLiveLate);
+                dot = ui::warn;
+                r.lineHelp = words::notRecordedHelp;
+            }
+
+            r.line = shown ? line : String();
+            r.dot = dot;
             r.quiet = m->muted;
             r.selected = m->id == selectedId;
             r.wash = r.strip->wash;
@@ -2411,6 +2505,42 @@ void StagePanel::fillMarkers()
 
     if (heightsChanged)
         placeMarkers();
+
+    // the sentence kept on screen while a take is recorded: who is left out of it, and why
+    StringArray who;
+
+    for (auto* m : engine.members)
+        if (leftOutOfTake (*m))
+        {
+            auto* owner = m->ownerId != 0 ? engine.find (m->ownerId) : m;
+            Colour dot;
+            const auto why = soundLine (*m, dot);
+            who.add (words::leftOut (owner != nullptr ? owner->name : String(), engine.instrumentName (*m), dot == ui::warn ? why : words::wentLiveLate));
+        }
+
+    const auto text = who.isEmpty() ? String() : words::unrecorded (who);
+
+    if (text != notice)
+    {
+        const auto before = noticeArea();
+        notice = text;
+        repaint (before.getUnion (noticeArea()).expanded (2));
+    }
+}
+
+bool StagePanel::recordingTake() const
+{
+    return pretendTake || engine.studio().isRecordingBand();
+}
+
+bool StagePanel::inTake (const Member& m) const
+{
+    return pretendTake ? engine.studio().wouldRecordInBandTake (m.uid) : engine.studio().isRecordingMember (m.uid);
+}
+
+bool StagePanel::leftOutOfTake (const Member& m) const
+{
+    return recordingTake() && ! m.standby && ! inTake (m);
 }
 
 String StagePanel::soundLine (const Member& m, Colour& dot) const
@@ -2419,7 +2549,7 @@ String StagePanel::soundLine (const Member& m, Colour& dot) const
 
     if (m.isInstrumentPlugin())
     {
-        if (m.midiInput.isEmpty())        { dot = ui::warn; return words::noMidi; }
+        if (m.midiInput.isEmpty())        { dot = ui::warn; return words::noMidi (m.type); }
         if (engine.midiInputAway (m))     { dot = ui::warn; return words::deviceAway (m.midiInput == Member::everyMidiDevice ? String ("MIDI device") : m.midiInput); }
     }
     else if (m.inputChannel < 0)
@@ -2648,25 +2778,6 @@ void StagePanel::showAttachMenu (int ownerId, Component* target)
     });
 }
 
-void StagePanel::sayUnrecorded()
-{
-    StringArray who;
-    auto& studio = engine.studio();
-
-    for (auto* m : engine.members)
-        if (! m->standby && ! studio.wouldRecordInBandTake (m->uid))
-        {
-            auto* owner = m->ownerId != 0 ? engine.find (m->ownerId) : m;
-            const auto player = owner != nullptr ? owner->name : String();
-            const auto noInput = m->isInstrumentPlugin() ? m->midiInput.isEmpty() : m->inputChannel < 0;
-            who.add (! noInput && ! m->plugin && m->type != InstrumentType::vocals ? words::hasNoSound (player, engine.instrumentName (*m))
-                                                                                   : words::hasNoInput (player, engine.instrumentName (*m)));
-        }
-
-    if (! who.isEmpty())
-        say (words::unrecorded (who));
-}
-
 //==============================================================================
 void StagePanel::fillToolbar()
 {
@@ -2725,7 +2836,7 @@ void StagePanel::layoutToolbar()
         if (edit) w += groupGap + (shed[3] ? 26 : 96);                        // Add player
         w += groupGap + 22 + 2 + 190 + 2 + 22;                                 // previous, scene, next
         if (! shed[1]) w += 10 + 150;                                         // Next
-        if (edit) w += groupGap + (shed[5] ? 0 : 58) + (shed[2] ? 0 : 4 + 86); // Update, Save as new
+        if (edit) w += groupGap + (shed[5] ? 0 : 58) + (shed[2] ? 0 : 4 + 96); // Update, Save as new
         w += groupGap + 26 + 4 + 82 + (shed[4] ? 0 : 4 + 36) + 4 + 38;          // click, tempo, signature, Tap
         if (! shed[0]) w += 8 + 70;                                           // beat lights
         return w;
@@ -2774,7 +2885,7 @@ void StagePanel::layoutToolbar()
         divide();
 
         if (! shed[5])   updateButton.setBounds (inBar (58));
-        if (! shed[2])   { if (! shed[5]) bar.removeFromLeft (4); saveNewButton.setBounds (inBar (86)); }
+        if (! shed[2])   { if (! shed[5]) bar.removeFromLeft (4); saveNewButton.setBounds (inBar (96)); }
     }
 
     divide();
@@ -2840,8 +2951,35 @@ void StagePanel::resized()
     placeMarkers();
 }
 
+Rectangle<int> StagePanel::noticeArea() const
+{
+    // over the back of the room, under the toolbar: one line, or two when the room is too narrow for it
+    if (notice.isEmpty())
+        return {};
+
+    const auto room = this->room.getBounds();
+    const auto textWidth = GlyphArrangement::getStringWidthInt (ui::body(), notice);
+    const auto width = jmin (room.getWidth() - 24, textWidth + 40);
+    const auto height = textWidth + 40 > room.getWidth() - 24 ? 46 : 30;
+    return Rectangle<int> (width, height).withCentre ({ room.getCentreX(), 0 }).withY (room.getY() + 10);
+}
+
 void StagePanel::paintOverChildren (Graphics& g)
 {
+    if (const auto area = noticeArea(); ! area.isEmpty())   // a take is being recorded and some live instruments are left out
+    {
+        g.setColour (ui::bg2.withAlpha (0.96f));
+        g.fillRoundedRectangle (area.toFloat(), ui::corner);
+        g.setColour (ui::warn);
+        g.drawRoundedRectangle (area.toFloat().reduced (0.5f), ui::corner, 1.0f);
+        auto r = area.reduced (12, 4);
+        g.fillEllipse (r.removeFromLeft (8).toFloat().withSizeKeepingCentre (8.0f, 8.0f));
+        r.removeFromLeft (8);
+        g.setColour (ui::text1);
+        g.setFont (ui::body());
+        g.drawFittedText (notice, r, Justification::centredLeft, 2, 1.0f);
+    }
+
     if (pulseUntil != 0)   // a locked fader was touched: this is where levels are unlocked
     {
         g.setColour (ui::sel);
@@ -3079,6 +3217,22 @@ String StagePanel::test (const StringArray& w)
     {
         setEditing (w[1] == "edit");
     }
+    else if (verb == "quiet")
+    {
+        // quiet: nothing said in the help line, no menu open (before a picture)
+        say ({});
+        PopupMenu::dismissAllActiveMenus();
+    }
+    else if (verb == "hearsline")
+    {
+        // hearsline <player id>: a click on the marker's "Hears nothing" line
+        auto* mk = [&]() -> Marker* { for (auto* m : markers) if (m->ownerId == w[1].getIntValue()) return m; return nullptr; }();
+
+        if (mk == nullptr || mk->hearsArea.isEmpty())
+            return "no Hears nothing line on that marker: " + w[1] + "\n";
+
+        hearsLineClicked (mk->ownerId);
+    }
     else if (verb == "sheet")
     {
         // sheet on|off | tile <n> | name <text> | code on|off | add | saved <n>: the Add player sheet, as the mouse and keys would
@@ -3143,10 +3297,13 @@ String StagePanel::test (const StringArray& w)
     else if (verb == "pick")
     {
         // pick input|plugin <id> <text>: the item of the Source or Plugin menu with that text, as a click on it would (the same path)
-        // pick hears <player id> <output code>: the Hears through menu's choice; pick unrecorded: what Record take would say about who is left out
+        // pick hears <player id> <output code>: the Hears through menu's choice
         if (w[1] == "unrecorded")
         {
-            sayUnrecorded();
+            // pick unrecorded on|off: show the Stage as while a take is recorded, with the takers the ones Record take
+            // would record now (for a check and a picture without recording anything)
+            pretendTake = w[2] != "off";
+            fillMarkers();
         }
         else if (w[1] == "hears")
         {
@@ -3345,6 +3502,8 @@ String StagePanel::test (const StringArray& w)
         root->setProperty ("room", rectIn (room, room.getLocalBounds(), *window));
         root->setProperty ("scene", engine.currentScene);
         root->setProperty ("said", said);
+        root->setProperty ("notice", notice);
+        root->setProperty ("noticeRect", noticeArea().isEmpty() ? var() : rectIn (*this, noticeArea(), *window));
         root->setProperty ("bpm", engine.transport.bpm.load());
         root->setProperty ("beatsPerBar", engine.transport.beatsPerBar.load());
         root->setProperty ("click", engine.transport.clickOn.load());
@@ -3366,12 +3525,30 @@ String StagePanel::test (const StringArray& w)
             sh->setProperty ("sound", addSheet->sound.getText());
             sh->setProperty ("hears", addSheet->hears.getText());
             sh->setProperty ("add", addSheet->add.getButtonText());
+            sh->setProperty ("code", addSheet->code.getButtonText());
+            StringArray hearsItems;
+
+            for (int i = 0; i < addSheet->hears.getNumItems(); ++i)
+                hearsItems.add (addSheet->hears.getItemText (i));
+
+            sh->setProperty ("hearsItems", hearsItems);
             sh->setProperty ("saved", addSheet->saved.size());
             root->setProperty ("sheetState", var (sh));
         }
 
         if (scenesBox != nullptr)
             root->setProperty ("popoverRect", rectIn (*scenesBox, scenesBox->getLocalBounds(), *window));
+
+        if (auto* pop = dynamic_cast<ScenesPopover*> (scenesPopover.getComponent()))
+        {
+            StringArray shown;
+
+            for (auto* b : { &pop->update, &pop->saveNew, &pop->rename, &pop->revert, &pop->remove })
+                if (b->isVisible())
+                    shown.add (b->getButtonText());
+
+            root->setProperty ("popoverButtons", shown);
+        }
         Array<var> items;
 
         for (auto* c : std::initializer_list<Component*> { &performButton, &editButton, &addButton, &previousButton, sceneSelector.get(), &nextButton,
@@ -3416,6 +3593,16 @@ String StagePanel::test (const StringArray& w)
                               + (row.enabled ? "" : " (disabled)"));
 
                 so->setProperty ("rows", rows);
+                StringArray helps, tags;
+
+                for (const auto& row : section.rows)
+                {
+                    helps.add (row.help);
+                    tags.add (row.tag);
+                }
+
+                so->setProperty ("helps", helps);
+                so->setProperty ("tags", tags);
                 sections.add (var (so));
             }
 
@@ -3432,6 +3619,7 @@ String StagePanel::test (const StringArray& w)
             o->setProperty ("narrow", mk->narrow);
             o->setProperty ("visible", mk->isVisible());
             o->setProperty ("plus", mk->plus.isVisible());
+            o->setProperty ("hearsNothing", mk->hearsArea.isEmpty() ? String() : words::hearsNothing);
 
             if (auto* owner = engine.find (mk->ownerId))
             {
@@ -3456,7 +3644,8 @@ String StagePanel::test (const StringArray& w)
                 ro->setProperty ("selected", st.selected);
                 ro->setProperty ("records", engine.find (r.id) != nullptr && engine.studio().wouldRecordInBandTake (engine.find (r.id)->uid));
                 ro->setProperty ("line", r.line);
-                ro->setProperty ("dot", r.dot.isTransparent() ? String() : r.dot == ui::bad ? String ("red") : String ("orange"));
+                ro->setProperty ("faderHelp", st.faderHelp);
+                ro->setProperty ("dot", r.dot.isTransparent() ? String() : r.dot == ui::bad ? String ("red") : r.dot == ui::text3 ? String ("grey") : String ("orange"));
                 StringArray letters;
 
                 for (const auto& l : st.letters)

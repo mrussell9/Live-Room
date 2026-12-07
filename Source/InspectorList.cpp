@@ -97,6 +97,31 @@ void InspectorList::resized()
     strip.setSize (getWidth() - (needs > getHeight() ? port.getScrollBarThickness() : 0), jmax (getHeight(), needs));
 }
 
+bool InspectorList::clickRow (const String& sectionTitle, const String& rowLabel)
+{
+    for (int i = 0; i < (int) strip.sections.size(); ++i)
+    {
+        const auto& section = strip.sections[(size_t) i];
+
+        if (section.title != sectionTitle)
+            continue;
+
+        for (int row = 0; row < section.rows.size(); ++row)
+            if (section.rows.getReference (row).label == rowLabel)
+            {
+                const auto area = strip.rowArea (i, row);
+
+                if (area.getBottom() > port.getViewPositionY() + port.getViewHeight() || area.getY() < port.getViewPositionY())
+                    port.setViewPosition (0, jmax (0, area.getBottom() - port.getViewHeight() + 8));
+
+                strip.onRow (i, row, false);
+                return true;
+            }
+    }
+
+    return false;
+}
+
 bool InspectorList::testRow (const String& sectionTitle, int row, std::optional<float> value)
 {
     for (int i = 0; i < (int) strip.sections.size(); ++i)

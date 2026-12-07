@@ -1761,7 +1761,7 @@ MainComponent::MainComponent()
 
     engine.studio().addChangeListener (this);
     recordBand = std::make_unique<RecordBandControl> (engine);
-    recordBand->onStart = [this] { if (! studioShown && ! mixerShown) stage->sayUnrecorded(); };
+    recordBand->onStart = [this] { stage->refresh(); };   // (the Stage names, until Stop, any live instrument left out of the take)
     addAndMakeVisible (*recordBand);
 
     for (auto* tab : { &stageTab, &mixerTab, &studioTab })

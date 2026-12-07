@@ -28,6 +28,10 @@ public:
     void resized() override;
     int contentHeight() const              { return strip.sectionsHeight(); }
 
+    /** A click on the row with this label in the section with that title, as the mouse would, scrolled into view
+        first (so a menu opens beside it). False if there is no such row. */
+    bool clickRow (const String& sectionTitle, const String& rowLabel);
+
     /** For a test: a click on a row of the section with that title, or (with a value) a value set as a drag would. */
     bool testRow (const String& sectionTitle, int row, std::optional<float> value);
 

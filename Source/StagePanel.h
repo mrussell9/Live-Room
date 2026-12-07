@@ -34,7 +34,6 @@ public:
     void saveNewScene();               // the band as it is now, as a new scene after the current one, then its name is typed
     bool levelsLocked() const          { return lockLevels; }   // (View > Lock levels in Perform)
     void setLevelsLocked (bool);
-    void sayUnrecorded();              // after Record take: names the live instruments that won't be recorded, if any
     String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do stagetab ..."): puts the tab in a given state
 
     // what the window does for it (MainComponent keeps the menus every tab shares)
@@ -80,6 +79,11 @@ private:
     void removeNow (int memberId);
     void step (bool players, int direction);
     String soundLine (const Member&, Colour& dot) const;   // what an instrument plays through, or what is wrong
+    bool recordingTake() const;                            // a band take is being recorded (Record take)
+    bool inTake (const Member&) const;                     // ...and this instrument has tracks in it
+    bool leftOutOfTake (const Member&) const;              // ...and this one is live but has none: it says so until Stop
+    Rectangle<int> noticeArea() const;                     // where the sentence naming them is drawn
+    void hearsLineClicked (int ownerId);                   // "Hears nothing" on a marker: Edit, the player, the Hears through menu
     void soundLineClicked (int memberId, Rectangle<int> screenArea);
     void showInputMenu (int memberId, Rectangle<int> screenArea);
     void showPluginMenu (int memberId, Rectangle<int> screenArea);
@@ -122,10 +126,12 @@ private:
     std::unique_ptr<ChannelControls> picker;
     String said;
     double saidAt = 0.0;
+    String notice;                     // while a take is recorded: the live instruments left out of it, and why
+    bool pretendTake = false;          // (a test copy: shown as while a take is recorded, without recording)
 
     // the toolbar
     TextButton performButton { "Perform" }, editButton { "Edit" }, addButton { "Add player" };
-    TextButton previousButton, nextButton, updateButton { "Update" }, saveNewButton { "Save as new" };
+    TextButton previousButton, nextButton, updateButton { "Update" }, saveNewButton { "Save as new..." };
     TextButton signatureButton { "4/4" }, tapButton { "Tap" };
     std::unique_ptr<Drawn> sceneSelector, nextReadout, clickButton, beatLights;
     std::unique_ptr<TempoField> tempo;

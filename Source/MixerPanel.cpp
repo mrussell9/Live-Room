@@ -56,7 +56,7 @@ const String bandWarningHelp = "Whoever listens there hears these mixes added to
 String faderMainName (const String& channel)   { return channel; }
 String faderMainHelp (const String& channel, const String& player)
 {
-    return "Level of " + player + "'s " + channel.toLowerCase() + " in the Main mix: the room and every headphone mix that has it.";
+    return "Level of " + player + "'s " + channel.toLowerCase() + " in the Main mix: the room's speakers, and its recordings when played back. Headphones are set in each player's mix.";
 }
 String faderMixName (const String& channel, const String& player)   { return channel + " in " + mixOf (player); }
 // how loud one channel is in one player's headphones (their own channel: "how loud Yash hears their own electric")
@@ -188,7 +188,7 @@ String columnHelp (const String& mix)          { return mix + ". Double-click to
 const String cellKeys = " Drag sideways, Shift-drag for fine, double-click for 0 dB, click the number or press Return to type. Arrow keys move.";
 String cellMainHelp (const String& channel, const String& player)
 {
-    return "Level of " + player + "'s " + channel.toLowerCase() + " in the Main mix: the room and every headphone mix that has it." + cellKeys;
+    return "Level of " + player + "'s " + channel.toLowerCase() + " in the Main mix: the room's speakers, and its recordings when played back. Headphones are set in each player's mix." + cellKeys;
 }
 String cellMixHelp (const String& channel, const String& player, const String& listener, bool own)
 {
