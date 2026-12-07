@@ -58,6 +58,7 @@ private:
     class Marker;
     class EmptyCard;
     class Inspector;
+    class ScenesPopover;
 
     void update();
     String structure() const;
@@ -88,7 +89,7 @@ private:
     void readPresets();                // the preset or kit name for the sound lines, one instrument at a time
     void fillToolbar();
     void layoutToolbar();
-    void showSceneMenu();
+    void showScenes (bool pinned = false);   // the setlist popover (pinned: not modal, for a test copy)
     void startSceneRename (int index);
     void say (const String&);
 
@@ -96,6 +97,10 @@ private:
 
     Engine& engine;
     std::unique_ptr<Inspector> inspector;
+    Component::SafePointer<CallOutBox> scenesBox;
+    Component::SafePointer<Component> scenesPopover;   // (the ScenesPopover inside scenesBox, while it is open)
+    std::unique_ptr<ScenesPopover> pinnedScenes;
+    std::unique_ptr<CallOutBox> pinnedScenesBox;
     bool inspectorShown = true;
     int inspectorWidth = 300;
     bool stale = true;

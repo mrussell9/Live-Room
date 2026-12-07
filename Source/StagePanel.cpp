@@ -55,11 +55,8 @@ const String tapHelp = "Tap in time four times." + dot + "Shift T";
 const String beatsName = "Beat";
 const String beatsHelp = "The beat of the bar, while the click or the song runs.";
 
-// the scene menu (until the setlist popover)
+// deleting a scene
 const String setlist = "Setlist";
-const String rename = "Rename...";
-const String moveEarlier = "Move earlier";
-const String moveLater = "Move later";
 const String deleteScene = "Delete...";
 String deleteTitle (const String& name)      { return "Delete " + name + "?"; }
 const String cantUndo = "This can't be undone.";
@@ -115,6 +112,18 @@ const String microphone = "Microphone";
 const String audioSource = "Audio source (tablet, phone, player)";
 const String electric = "Electric guitar";
 const String acoustic = "Acoustic guitar";
+
+// the scenes popover
+const String noScenesYet = "No scenes yet";
+const String noScenesText = "Set the band up for a song, then save it as a scene.";
+const String saveNewDots = "Save as new...";
+const String renameButton = "Rename";
+const String revert = "Revert";
+const String revertHelp = "Brings the band back to the scene as it was saved.";
+const String renameHelp = "Rename the current scene. Double-clicking a name does the same.";
+const String deleteHelp = "Deletes the current scene. Asks first.";
+const String sceneRowHelp = "Click: recall" + dot + "Double-click the name: rename" + dot + "Drag the grip: reorder";
+String bpm (double tempo)                     { return String (roundToInt (tempo)) + " bpm"; }
 
 // the inspector (Edit, I)
 const String inspectorName = "Inspector";
@@ -594,6 +603,284 @@ public:
     TextButton add { "Add player" }, change { "Change..." };
 };
 
+namespace { void confirm (Component& near, const String& title, const String& message, const String& button, std::function<void()> then); }
+
+//==============================================================================
+/** The setlist (spec section 8): every scene as a row, recall with a click, rename with a double-click, drag
+    the grip to reorder; under it Update, Save as new, Rename, Revert and Delete for the current scene. Shown in
+    a CallOutBox from the scene selector; it reads the engine whenever it paints, so it is never out of date. */
+class StagePanel::ScenesPopover final : public Component,
+                                        private Timer
+{
+public:
+    explicit ScenesPopover (StagePanel& p)  : panel (p)
+    {
+        for (auto* b : { &update, &saveNew, &rename, &revert, &remove })
+        {
+            addAndMakeVisible (b);
+            b->setWantsKeyboardFocus (false);
+            ui::setStyle (*b, "ghost");
+        }
+
+        ui::setStyle (remove, "danger");
+        ui::setHelp (update, words::updateName, words::updateHelp ("the current scene"));
+        ui::setHelp (saveNew, words::saveNewName, words::saveNewHelp);
+        ui::setHelp (rename, words::renameButton, words::renameHelp);
+        ui::setHelp (revert, words::revert, words::revertHelp);
+        ui::setHelp (remove, words::deleteScene, words::deleteHelp);
+        update.onClick = [this] { panel.updateButton.onClick(); repaint(); };
+        saveNew.onClick = [this] { panel.engine.addScene(); panel.refresh(); startRename (panel.engine.currentScene); };
+        rename.onClick = [this] { startRename (panel.engine.currentScene); };
+        revert.onClick = [this] { if (panel.engine.currentScene >= 0) panel.engine.recallScene (panel.engine.currentScene); panel.refresh(); };
+        remove.onClick = [this] { askToDelete(); };
+        layout();
+        startTimerHz (4);
+    }
+
+    static constexpr int width = 440, rowHeight = 28, buttonsHeight = 44, emptyHeight = 110;
+    void stop()                              { stopTimer(); }
+
+    void layout()
+    {
+        const auto count = panel.engine.scenes.size();
+        shownCount = count;
+        setSize (width, count == 0 ? emptyHeight : jmin (12, count) * rowHeight + 8 + buttonsHeight);
+        auto bar = getLocalBounds().removeFromBottom (buttonsHeight).reduced (8, 9);
+
+        if (count == 0)
+        {
+            for (auto* b : { &update, &rename, &revert, &remove })
+                b->setVisible (false);
+
+            saveNew.setBounds (bar.withSizeKeepingCentre (110, bar.getHeight()));
+            return;
+        }
+
+        update.setBounds (bar.removeFromLeft (64));
+        bar.removeFromLeft (6);
+        saveNew.setBounds (bar.removeFromLeft (104));
+        bar.removeFromLeft (6);
+        rename.setBounds (bar.removeFromLeft (66));
+        bar.removeFromLeft (6);
+        revert.setBounds (bar.removeFromLeft (60));
+        remove.setBounds (bar.removeFromRight (70));
+    }
+
+    Rectangle<int> rowArea (int i) const     { return { 0, 4 + i * rowHeight, width, rowHeight }; }
+
+    int rowAt (int y) const
+    {
+        const auto i = (y - 4) / rowHeight;
+        return y >= 4 && i < jmin (12, panel.engine.scenes.size()) ? i : -1;
+    }
+
+    void paint (Graphics& g) override
+    {
+        auto& band = panel.engine;
+
+        if (band.scenes.isEmpty())
+        {
+            auto area = getLocalBounds().reduced (16, 12);
+            g.setColour (ui::text1);
+            g.setFont (ui::heading());
+            g.drawText (words::noScenesYet, area.removeFromTop (20), Justification::centred);
+            g.setColour (ui::text3);
+            g.setFont (ui::small());
+            g.drawFittedText (words::noScenesText, area.removeFromTop (30), Justification::centred, 2);
+            return;
+        }
+
+        const auto current = band.currentScene;
+
+        for (int i = 0; i < jmin (12, band.scenes.size()); ++i)
+        {
+            auto row = rowArea (i);
+
+            if (i == current)
+            {
+                g.setColour (ui::selRow);
+                g.fillRect (row);
+            }
+            else if (i == overRow)
+            {
+                g.setColour (ui::bg4);
+                g.fillRect (row);
+            }
+
+            g.setColour (ui::lineDark);
+            g.fillRect (row.withTop (row.getBottom() - 1));
+            auto r = row.reduced (8, 0);
+
+            // the grip, the play mark on the current one, the number
+            auto grip = r.removeFromLeft (12);
+            g.setColour (ui::text3);
+
+            for (int dy = -4; dy <= 4; dy += 4)
+                for (int dx = 0; dx <= 4; dx += 4)
+                    g.fillEllipse ((float) grip.getX() + 2.0f + (float) dx, (float) grip.getCentreY() - 1.0f + (float) dy, 2.0f, 2.0f);
+
+            auto mark = r.removeFromLeft (16);
+
+            if (i == current)
+            {
+                Path p;
+                const auto c = mark.getCentre().toFloat();
+                p.addTriangle (c.x - 3.0f, c.y - 4.0f, c.x - 3.0f, c.y + 4.0f, c.x + 4.0f, c.y);
+                g.setColour (ui::mon);
+                g.fillPath (p);
+            }
+
+            g.setColour (ui::text3);
+            g.setFont (ui::numbers (11.0f));
+            g.drawText (String (i + 1), r.removeFromLeft (20), Justification::centredLeft);
+
+            auto* scene = band.scenes[i];
+            const auto sceneTempo = scene->band != nullptr ? scene->band->getDoubleAttribute ("bpm", 0.0) : 0.0;
+            g.setFont (ui::numbers (11.0f));
+            g.drawText (sceneTempo > 0.0 ? words::bpm (sceneTempo) : String(), r.removeFromRight (60), Justification::centredRight);
+
+            if (current >= 0 && i == current + 1)
+            {
+                g.setFont (ui::small());
+                g.drawText (words::next, r.removeFromRight (40), Justification::centredRight);
+            }
+
+            g.setColour (ui::text1);
+            g.setFont (ui::body());
+            g.drawText (scene->name, r, Justification::centredLeft, true);
+        }
+
+        g.setColour (ui::lineDark);
+        g.fillRect (0, getHeight() - buttonsHeight, getWidth(), 1);
+    }
+
+    void timerCallback() override
+    {
+        if (panel.engine.scenes.size() != shownCount)
+        {
+            layout();
+
+            if (auto* box = findParentComponentOfClass<CallOutBox>())
+                box->updatePosition (box->getBounds().withSize (1, 1), box->getParentMonitorArea());   // (keeps its place; the box follows its content's size)
+        }
+
+        const auto current = panel.engine.currentScene;
+        update.setEnabled (current >= 0 && ! panel.engine.studio().isRecording());
+        rename.setEnabled (current >= 0);
+        revert.setEnabled (current >= 0);
+        remove.setEnabled (current >= 0);
+        repaint();
+    }
+
+    void mouseMove (const MouseEvent& e) override
+    {
+        const auto row = rowAt (e.y);
+        overRow = row;
+        ui::setHelp (*this, row >= 0 && panel.engine.scenes[row] != nullptr ? panel.engine.scenes[row]->name : String(), words::sceneRowHelp);
+        repaint();
+    }
+
+    void mouseExit (const MouseEvent&) override   { overRow = -1; repaint(); }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        dragRow = rowAt (e.y);
+        dragging = dragRow >= 0 && e.x < 24;   // (the grip)
+    }
+
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (! dragging || dragRow < 0)
+            return;
+
+        // one place at a time, as the pointer crosses into the next row
+        const auto target = jlimit (0, panel.engine.scenes.size() - 1, rowAt (jlimit (4, getHeight() - buttonsHeight - 1, e.y)));
+
+        while (target != dragRow && target >= 0)
+        {
+            const auto delta = target > dragRow ? 1 : -1;
+            panel.engine.moveScene (dragRow, delta);
+            dragRow += delta;
+        }
+
+        panel.refresh();
+        repaint();
+    }
+
+    void mouseUp (const MouseEvent& e) override
+    {
+        if (std::exchange (dragging, false) || e.mouseWasDraggedSinceMouseDown())
+            return;
+
+        if (const auto row = rowAt (e.y); row >= 0 && e.getNumberOfClicks() == 1)
+        {
+            panel.engine.recallScene (row);
+            panel.refresh();
+            repaint();
+        }
+    }
+
+    void mouseDoubleClick (const MouseEvent& e) override
+    {
+        if (const auto row = rowAt (e.y); row >= 0 && e.x > 56)
+            startRename (row);
+    }
+
+    void startRename (int index)
+    {
+        if (panel.engine.scenes[index] == nullptr)
+            return;
+
+        layout();
+        nameField = std::make_unique<TextEditor>();
+        nameField->setFont (ui::body());
+        nameField->setIndents (6, 4);
+        nameField->setColour (TextEditor::outlineColourId, ui::sel);
+        nameField->setColour (TextEditor::focusedOutlineColourId, ui::sel);
+        nameField->setText (panel.engine.scenes[index]->name, false);
+        ui::setHelp (*nameField, words::sceneNameField, words::sceneNameHelp);
+        addAndMakeVisible (*nameField);
+        nameField->setBounds (rowArea (index).withTrimmedLeft (64).withTrimmedRight (80).reduced (0, 2));
+        nameField->selectAll();
+        nameField->grabKeyboardFocus();
+        const auto finish = [safe = SafePointer<ScenesPopover> (this), index] (bool keep)
+        {
+            MessageManager::callAsync ([safe, index, keep]
+            {
+                if (safe == nullptr || safe->nameField == nullptr)
+                    return;
+
+                const auto name = safe->nameField->getText().trim();
+                safe->nameField.reset();
+
+                if (keep && name.isNotEmpty())
+                    safe->panel.engine.renameScene (index, name);
+
+                safe->panel.refresh();
+                safe->repaint();
+            });
+        };
+        nameField->onReturnKey = [finish] { finish (true); };
+        nameField->onFocusLost = [finish] { finish (true); };
+        nameField->onEscapeKey = [finish] { finish (false); };
+    }
+
+    void askToDelete()
+    {
+        const auto index = panel.engine.currentScene;
+
+        if (auto* scene = panel.engine.scenes[index])
+            confirm (panel, words::deleteTitle (scene->name), words::cantUndo, words::deleteButton,
+                     [safe = SafePointer<StagePanel> (&panel), index] { if (safe != nullptr) { safe->engine.deleteScene (index); safe->refresh(); } });
+    }
+
+    StagePanel& panel;
+    int shownCount = 0, overRow = -1, dragRow = -1;
+    bool dragging = false;
+    TextButton update { words::update }, saveNew { words::saveNewDots }, rename { words::renameButton }, revert { words::revert }, remove { words::deleteScene };
+    std::unique_ptr<TextEditor> nameField;
+};
+
 //==============================================================================
 /** The inspector (Edit, I) at the right: the selected player and one of their instruments, top to bottom in the
     order the sound travels. The player's name, their instruments as the marker's rows, the instrument's name,
@@ -923,7 +1210,7 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     addAndMakeVisible (*sceneSelector);
     ui::setHelp (*sceneSelector, words::sceneName, words::sceneHelp);
     sceneSelector->setMouseCursor (MouseCursor::PointingHandCursor);
-    sceneSelector->onClick = [this] { showSceneMenu(); };
+    sceneSelector->onClick = [this] { showScenes(); };
     sceneSelector->draw = [this] (Graphics& g, Drawn& d)
     {
         const auto area = d.getLocalBounds().toFloat().reduced (0.5f);
@@ -1027,7 +1314,14 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     setEditing (false);
 }
 
-StagePanel::~StagePanel() = default;
+StagePanel::~StagePanel()
+{
+    if (auto* pop = dynamic_cast<ScenesPopover*> (scenesPopover.getComponent()))
+        pop->stop();   // (a popover still open as the window closes reads this panel no more)
+
+    pinnedScenesBox.reset();
+    pinnedScenes.reset();
+}
 
 //==============================================================================
 void StagePanel::setEditing (bool shouldEdit)
@@ -2099,49 +2393,26 @@ void StagePanel::paintOverChildren (Graphics& g)
 }
 
 //==============================================================================
-void StagePanel::showSceneMenu()
+void StagePanel::showScenes (bool pinned)
 {
-    // the setlist: recall a scene, or rename, move or delete the current one
-    enum { firstScene = 1, renameItem = 1000, earlierItem, laterItem, deleteItem };
-    PopupMenu menu;
-    menu.addSectionHeader (words::setlist);
+    // the setlist popover, from the scene selector (in the window, so it stays inside it)
+    if (scenesBox != nullptr)
+        return;
 
-    for (int i = 0; i < engine.scenes.size(); ++i)
-        menu.addItem (firstScene + i, String (i + 1) + "  " + engine.scenes[i]->name, true, i == engine.currentScene);
+    auto* window = getParentComponent() != nullptr ? getParentComponent() : this;
+    const auto area = window->getLocalArea (this, sceneSelector->getBounds());
+    auto content = std::make_unique<ScenesPopover> (*this);
+    scenesPopover = content.get();
 
-    const auto current = engine.currentScene;
-    const auto hasCurrent = isPositiveAndBelow (current, engine.scenes.size());
-    menu.addSeparator();
-    menu.addItem (renameItem, words::rename, hasCurrent);
-    menu.addItem (earlierItem, words::moveEarlier, hasCurrent && current > 0);
-    menu.addItem (laterItem, words::moveLater, hasCurrent && current < engine.scenes.size() - 1);
-    menu.addSeparator();
-    menu.addItem (deleteItem, words::deleteScene, hasCurrent);
-
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (sceneSelector.get()), [safe = SafePointer<StagePanel> (this), current] (int chosen)
+    if (pinned)   // (for a test copy, which is never the app in front: the same box, not modal, so it is not closed at once)
     {
-        if (safe == nullptr || chosen <= 0)
-            return;
+        pinnedScenes = std::move (content);
+        pinnedScenesBox = std::make_unique<CallOutBox> (*pinnedScenes, area, window);
+        scenesBox = pinnedScenesBox.get();
+        return;
+    }
 
-        auto& engine = safe->engine;
-
-        if (chosen == renameItem)          safe->startSceneRename (current);
-        else if (chosen == earlierItem)    engine.moveScene (current, -1);
-        else if (chosen == laterItem)      engine.moveScene (current, 1);
-        else if (chosen == deleteItem && engine.scenes[current] != nullptr)
-        {
-            const auto name = engine.scenes[current]->name;
-            confirm (*safe, words::deleteTitle (name), words::cantUndo, words::deleteButton, [safe, current, name]
-            {
-                if (safe != nullptr && safe->engine.scenes[current] != nullptr && safe->engine.scenes[current]->name == name)
-                    safe->engine.deleteScene (current);
-            });
-        }
-        else if (isPositiveAndBelow (chosen - firstScene, engine.scenes.size()))
-            engine.recallScene (chosen - firstScene);
-
-        safe->refresh();
-    });
+    scenesBox = &CallOutBox::launchAsynchronously (std::move (content), area, window);
 }
 
 void StagePanel::saveNewScene()
@@ -2316,6 +2587,36 @@ String StagePanel::test (const StringArray& w)
     {
         setEditing (w[1] == "edit");
     }
+    else if (verb == "popover")
+    {
+        // popover on|off: the setlist popover; popover row <n> | doubleclick <n> | drag <n> <to>: as the mouse would on it
+        if (w[1] == "on")        showScenes (true);
+        else if (w[1] == "off")  { pinnedScenesBox.reset(); pinnedScenes.reset(); scenesPopover = nullptr; }
+        else if (pinnedScenesBox != nullptr && scenesPopover != nullptr)
+        {
+            auto& pop = *dynamic_cast<ScenesPopover*> (scenesPopover.getComponent());
+            const auto event = [&pop] (Point<int> p, int clicks, bool dragged, Point<int> down)
+            {
+                return MouseEvent (Desktop::getInstance().getMainMouseSource(), p.toFloat(), ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                   &pop, &pop, Time::getCurrentTime(), down.toFloat(), Time::getCurrentTime(), clicks, dragged);
+            };
+            const auto at = pop.rowArea (w[2].getIntValue()).getCentre();
+
+            if (w[1] == "row")               { pop.mouseDown (event (at, 1, false, at)); pop.mouseUp (event (at, 1, false, at)); }
+            else if (w[1] == "doubleclick")  pop.mouseDoubleClick (event (at, 2, false, at));
+            else if (w[1] == "drag")
+            {
+                const auto grip = Point<int> (12, at.y), to = Point<int> (12, pop.rowArea (w[3].getIntValue()).getCentreY());
+                pop.mouseDown (event (grip, 1, false, grip));
+                pop.mouseDrag (event (to, 1, true, grip));
+                pop.mouseUp (event (to, 1, true, grip));
+            }
+        }
+        else
+        {
+            return "the popover is not open\n";
+        }
+    }
     else if (verb == "inspector")
     {
         showInspector (w[1] != "off");
@@ -2470,6 +2771,7 @@ String StagePanel::test (const StringArray& w)
         else if (what == "rename")   engine.renameScene (n, w.joinIntoString (" ", 3));
         else if (what == "move")     engine.moveScene (n, w[3].getIntValue());
         else if (what == "delete")   engine.deleteScene (n);
+        else if (what == "revert")   { if (engine.currentScene >= 0) engine.recallScene (engine.currentScene); }
         else                         return "no such scene action: " + what + "\n";
     }
     else if (verb == "dump")
@@ -2490,7 +2792,10 @@ String StagePanel::test (const StringArray& w)
             names.add (scene->name);
 
         root->setProperty ("scenes", names);
+        root->setProperty ("popover", scenesBox != nullptr && scenesBox->isVisible());
 
+        if (scenesBox != nullptr)
+            root->setProperty ("popoverRect", rectIn (*scenesBox, scenesBox->getLocalBounds(), *window));
         Array<var> items;
 
         for (auto* c : std::initializer_list<Component*> { &performButton, &editButton, &addButton, &previousButton, sceneSelector.get(), &nextButton,
