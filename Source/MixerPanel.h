@@ -24,6 +24,7 @@ public:
 
     void paint (Graphics&) override;
     void resized() override;
+    void mouseMove (const MouseEvent&) override;
     bool keyPressed (const KeyPress&) override;   // 0 to 9 choose a mix
     void refresh()                     { later(); }
     void tick();
@@ -92,6 +93,7 @@ private:
 
     // the band under it, the strips, and the mix's own strip pinned at the right
     Rectangle<int> bandArea;
+    TextButton backButton { "Back to Main mix" };
     Viewport viewport;
     std::unique_ptr<Content> content;
     OwnedArray<ChannelStrip> strips;

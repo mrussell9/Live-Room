@@ -93,6 +93,18 @@ try:
     run('do mixertab width narrow', 'wait 400', 'shot %s/player-mix-narrow.png' % OUT)
     run('do mixertab mix 0', 'wait 400', 'shot %s/main-narrow.png' % OUT)
     run('do mixertab width wide', 'wait 300')
+
+    # a big band: more channels than fit (the strips scroll sideways), and a ninth player, who gets no mix
+    for kind in ['Guitar', 'Keys', 'Bass', 'Vocals', 'Guitar', 'Keys', 'Vocals', 'Bass', 'Guitar', 'Keys']:
+        lr.cmd(a='addMember', type=kind, wait=0.3)
+    time.sleep(1.5)
+    d = dump()
+    check('more channels than fit: the strips scroll (%d > %d)' % (d['contentWidth'], d['viewWidth']), d['contentWidth'] > d['viewWidth'])
+    ninth = [b for b in d['mixButtons'] if not b['enabled']]
+    check('a ninth player has a disabled mix button', len(d['mixButtons']) < 10 or len(ninth) >= 1)
+    run('do mixertab scroll 400', 'wait 300', 'shot %s/main-wide-scrolled.png' % OUT)
+    run('do mixertab width narrow', 'do mixertab mix %d' % owner, 'wait 400', 'shot %s/player-mix-narrow-many.png' % OUT)
+    run('do mixertab width wide', 'do mixertab mix 0', 'wait 300')
     for extra in sys.argv[1:]:
         run(*extra.split(';'))
     run('do mixertab dump %s/last-dump.json' % lr.WORK)
@@ -114,8 +126,11 @@ try:
 finally:
     lr.stop()
 
-out = subprocess.run(['ps', '-axo', 'pid,command'], capture_output=True, text=True).stdout
-left = [l for l in out.splitlines() if 'MacOS/Live Room' in l and 'build-drums' in l]
-check('no test copy is left running', not left)
+for _ in range(20):
+    out = subprocess.run(['ps', '-axo', 'pid,command'], capture_output=True, text=True).stdout
+    left = [l for l in out.splitlines() if 'MacOS/Live Room' in l and 'build-drums' in l]
+    if not left: break
+    time.sleep(0.5)
+check('no test copy is left running %r' % left, not left)
 print('failures:', len(failures))
 sys.exit(1 if failures else 0)

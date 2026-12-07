@@ -31,7 +31,8 @@ String ChannelStrip::decibels (float db, bool unit)
         return "-" + infinity + (unit ? " dB" : "");
 
     const auto rounded = std::round (db * 10.0f) / 10.0f;
-    return String (approximatelyEqual (rounded, 0.0f) ? 0.0f : rounded, 1) + (unit ? " dB" : "");
+    const auto zero = approximatelyEqual (rounded, 0.0f);
+    return (rounded > 0.0f && ! zero ? "+" : "") + String (zero ? 0.0f : rounded, 1) + (unit ? " dB" : "");   // (a typed value always carries its sign)
 }
 
 bool ChannelStrip::parseDecibels (const String& typed, float& db)
@@ -550,7 +551,7 @@ void ChannelStrip::paint (Graphics& g)
             {
                 const auto tagWidth = widthOfText (ui::font (10.0f, ui::Weight::bold), tag) + 8;
                 const auto at = jmin (first.getX() + nameWidth + 5, first.getRight() - tagWidth);
-                drawTag (g, { at, first.getY(), tagWidth, first.getHeight() }, tag, identity);
+                drawTag (g, { at, first.getY(), tagWidth, first.getHeight() }, tag, tagColour.isTransparent() ? identity : tagColour);
                 first.setRight (at - 3);
                 g.setColour (faded ? ui::text3 : ui::text1);
                 g.setFont (ui::font (panel ? 13.0f : 12.0f, ui::Weight::bold));

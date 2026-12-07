@@ -27,6 +27,12 @@ const String widthName = "Strip width";
 const String widthHelp = "Narrow fits more channels on the screen.";
 
 // the band under the toolbar
+const String editing = "Editing";
+const String backToMain = "Back to Main mix";
+const String backHelp = "Leave this player's mix and show the Main mix again. Press 0.";
+String bandHelp (const String& player)         { return "You are editing what " + player + " hears. Press 0 to go back to the Main mix."; }
+const String me = "me";
+String groupHelp (const String& player)        { return player + "'s channels. Double-click to show " + mixOf (player) + "."; }
 const String mainMixFacts = "What the room hears";
 String playerMixFacts (const String& player)   { return "What " + player + " hears in their headphones. Nobody else's mix changes"; }
 String channelCount (int n)                    { return n == 1 ? String ("1 channel") : String (n) + " channels"; }
@@ -55,6 +61,7 @@ const String meterHelp = "How loud this channel is right now, after its Main mix
 const String muteName = "Mute";
 const String muteHelp = "Silences this channel in every mix: the room and everyone's headphones. Press M.";
 String plateHelp (const String& player)        { return player + "'s. Click to select."; }
+String plateHelpMe (const String& player)      { return player + "'s own channel, marked \"me\" in " + mixOf (player) + ". Click to select."; }
 const String mutedForEveryone = "muted for everyone";
 const String standby = "standby";
 String standbyHelp (const String& player)      { return "Not sounding. " + player + " makes it live from their phone or on the Stage."; }
@@ -151,7 +158,51 @@ public:
 class MixerPanel::Content final : public Component
 {
 public:
-    void paint (Graphics& g) override   { g.fillAll (ui::bg1); }
+    struct Head { Rectangle<int> area; String name; Colour colour; int ownerId = 0; };
+    std::vector<Head> heads;
+    std::function<void (int ownerId)> onOpenMix;
+
+    void paint (Graphics& g) override
+    {
+        g.fillAll (ui::bg1);
+
+        for (const auto& head : heads)
+        {
+            auto area = head.area;
+            g.setColour (ui::bg3);
+            g.fillRect (area);
+            g.setColour (ui::lineDark);
+            g.fillRect (area.removeFromBottom (1));
+            g.fillRect (area.removeFromRight (1));
+            g.setColour (head.colour);
+            g.fillRect (area.removeFromLeft (3));
+            g.setColour (ui::text1);
+            g.setFont (ui::font (11.0f, ui::Weight::bold));
+            g.drawText (head.name, area.reduced (6, 0), Justification::centredLeft, true);
+        }
+    }
+
+    const Head* headAt (Point<int> p) const
+    {
+        for (const auto& head : heads)
+            if (head.area.contains (p))
+                return &head;
+
+        return nullptr;
+    }
+
+    void mouseMove (const MouseEvent& e) override
+    {
+        auto* head = headAt (e.getPosition());
+        getProperties().set (ui::helpNameId, head != nullptr ? head->name : String());
+        getProperties().set (ui::helpTextId, head != nullptr ? words::groupHelp (head->name) : String());
+    }
+
+    void mouseDoubleClick (const MouseEvent& e) override
+    {
+        if (auto* head = headAt (e.getPosition()); head != nullptr && onOpenMix != nullptr)
+            onOpenMix (head->ownerId);
+    }
 };
 
 //==============================================================================
@@ -177,6 +228,17 @@ MixerPanel::MixerPanel (Engine& e)  : engine (e)
     narrowButton.setConnectedEdges (Button::ConnectedOnLeft);
     wideButton.onClick = [this] { narrow = false; later(); update(); };
     narrowButton.onClick = [this] { narrow = true; later(); update(); };
+
+    content->onOpenMix = [this] (int ownerId)
+    {
+        if (const auto i = mixIds.indexOf (ownerId); i >= 0 && mixButtons[i]->isEnabled())
+            selectMix (ownerId);
+    };
+
+    addChildComponent (backButton);
+    backButton.setWantsKeyboardFocus (false);
+    ui::setHelp (backButton, words::backToMain, words::backHelp);
+    backButton.onClick = [this] { selectMix (0); };
 
     addChildComponent (stageButton);
     addChildComponent (addButton);
@@ -489,7 +551,7 @@ void MixerPanel::fill()
                 fillChannel (*strips[i], channel);
 
     fillMaster();
-    ignoreUnused (owner);
+    backButton.setVisible (owner != nullptr);
     repaint (bandArea);
 }
 
@@ -513,7 +575,11 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
     if (c->standby)                      strip.subName = channel.player + " · " + words::standby;
     else if (c->muted && owner != nullptr)   strip.subName = words::mutedForEveryone;
 
-    strip.plateHelp = c->standby ? words::standbyHelp (channel.player) : words::plateHelp (channel.player);
+    const auto mine = owner != nullptr && channel.ownerId == owner->id;   // (the rule /state uses for "mine")
+    strip.tag = mine ? words::me : String();
+    strip.tagColour = owner != nullptr ? colourOf (*owner) : Colour();
+    strip.wash = owner != nullptr ? colourOf (*owner).withAlpha (mine ? 0.20f : 0.07f) : Colour();
+    strip.plateHelp = c->standby ? words::standbyHelp (channel.player) : mine ? words::plateHelpMe (channel.player) : words::plateHelp (channel.player);
     strip.meterHelp = words::meterHelp;
 
     if (owner == nullptr)
@@ -600,6 +666,7 @@ void MixerPanel::fillMaster()
     s.name = owner != nullptr ? words::mixOf (owner->name) : words::mainMixName;
     s.subName = owner != nullptr ? slot.text : words::mainStripSub;
     s.identity = owner != nullptr ? colourOf (*owner) : ui::text3;
+    s.wash = owner != nullptr ? colourOf (*owner) : Colour();
     s.selected = selectedChannel == -1;
     s.setFader (owner != nullptr ? owner->mixLevelDb : engine.masterDb);
     s.faderHelpName = owner != nullptr ? words::mixFaderName (owner->name) : words::mainFaderName;
@@ -635,12 +702,37 @@ void MixerPanel::paint (Graphics& g)
     g.drawText ("Mix", mixLabel, Justification::centredLeft, false);
 
     // the band: which mix, a line of facts, and at the right anything that stops it being heard as meant
+    // In a player's mix it takes their colour, with a line of it along the top and an "Editing" tag, so it
+    // cannot be mistaken for the Main mix (spec 1.6). This is identity colour, never a state colour.
     auto band = bandArea;
     g.setColour (ui::bg2);
     g.fillRect (band);
+
+    if (owner != nullptr)
+    {
+        const auto colour = colourOf (*owner);
+        g.setColour (colour.withAlpha (0.24f));
+        g.fillRect (band);
+        g.setColour (colour);
+        g.fillRect (band.withHeight (3));
+    }
+
     g.setColour (ui::lineDark);
     g.fillRect (band.removeFromBottom (1));
     band.reduce (8, 0);
+
+    if (owner != nullptr)
+    {
+        band.removeFromRight (backButton.getWidth() + 10);
+        const auto tagFont = ui::font (11.0f, ui::Weight::bold);
+        const auto tag = band.removeFromLeft (textWidth (tagFont, words::editing) + 12).withSizeKeepingCentre (textWidth (tagFont, words::editing) + 12, 16).translated (0, 1);
+        g.setColour (colourOf (*owner));
+        g.fillRoundedRectangle (tag.toFloat(), ui::corner);
+        g.setColour (ui::textOnLit);
+        g.setFont (tagFont);
+        g.drawText (words::editing, tag, Justification::centred, false);
+        band.removeFromLeft (8);
+    }
 
     const auto name = mixName (selectedMix);
     g.setColour (ui::text1);
@@ -701,7 +793,7 @@ void MixerPanel::paint (Graphics& g)
     g.fillRect (pinnedHead.withWidth (1));
     g.setColour (ui::text2);
     g.setFont (ui::font (11.0f, ui::Weight::bold));
-    g.drawText (owner != nullptr ? "Mix" : "Output", pinnedHead.reduced (6, 0), Justification::centredLeft, false);
+    g.drawText ("Mix", pinnedHead.reduced (6, 0), Justification::centredLeft, false);
 
     // with no players: the empty state, centred where the strips would be
     if (channels.empty() && ! emptyArea.isEmpty())
@@ -749,6 +841,7 @@ void MixerPanel::resized()
 
     // --- the band
     bandArea = area.removeFromTop (bandHeight);
+    backButton.setBounds (bandArea.withTrimmedRight (8).removeFromRight (118).withSizeKeepingCentre (118, ui::smallHeight + 2).translated (0, 1));
 
     // --- the mix's own strip, pinned at the right
     auto pinned = area.removeFromRight (ChannelStrip::masterWidth);
@@ -779,17 +872,40 @@ void MixerPanel::resized()
 
 void MixerPanel::layoutStrips()
 {
-    const auto height = jmax (100, viewport.getHeight() - viewport.getScrollBarThickness());
+    // Channels stand under their player: a head as wide as the group's strips, then the strips. The strips never
+    // grow longer than the window needs (the strip caps its fader at 500 px and leaves the rest blank above).
     const auto width = ChannelStrip::widthOf (narrow ? ChannelStrip::Size::narrow : ChannelStrip::Size::wide);
+    const auto scrolls = strips.size() * width > viewport.getWidth();   // (the scroll bar takes its room only when it is there, so faders stay in line with the pinned strip)
+    const auto height = jmax (100, viewport.getHeight() - (scrolls ? viewport.getScrollBarThickness() : 0));
     auto x = 0;
+    content->heads.clear();
 
-    for (auto* strip : strips)
+    for (const auto& group : groups)
     {
-        strip->setBounds (x, 0, width, height);
-        x += width;
+        const auto left = x;
+
+        for (const auto index : group.channels)
+            if (const auto i = stripIds.indexOf (channels[(size_t) index].id); i >= 0)
+            {
+                strips[i]->setBounds (x, groupHeight, width, height - groupHeight);
+                x += width;
+            }
+
+        if (x > left)
+            content->heads.push_back ({ { left, 0, x - left, groupHeight }, group.name, group.colour, group.ownerId });
     }
 
     content->setSize (jmax (x, viewport.getWidth()), height);
+    content->repaint();
+}
+
+void MixerPanel::mouseMove (const MouseEvent& e)
+{
+    // the band says whose mix this is; anywhere else on the panel itself says nothing
+    auto* owner = mixOwner();
+    const auto overBand = bandArea.contains (e.getPosition());
+    getProperties().set (ui::helpNameId, overBand ? mixName (selectedMix) : String());
+    getProperties().set (ui::helpTextId, ! overBand ? String() : owner != nullptr ? words::bandHelp (owner->name) : words::mainMixHelp);
 }
 
 //==============================================================================
@@ -929,6 +1045,10 @@ String MixerPanel::test (const StringArray& w)
 
         s->nudge (w[2].getFloatValue() - s->fader());   // (as the arrow keys and a drag do: through the strip's own callback)
     }
+    else if (verb == "scroll")
+    {
+        viewport.setViewPosition (w[1].getIntValue(), 0);
+    }
     else if (verb == "key")
     {
         const auto key = KeyPress::createFromDescription (w.joinIntoString (" ", 1));
@@ -948,6 +1068,8 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("empty", channels.empty());
         root->setProperty ("scrollX", viewport.getViewPositionX());
         root->setProperty ("contentWidth", content->getWidth());
+        root->setProperty ("viewWidth", viewport.getViewWidth());
+        root->setProperty ("back", backButton.isVisible());
         Array<var> buttons;
 
         for (auto* b : mixButtons)

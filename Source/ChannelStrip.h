@@ -71,6 +71,7 @@ public:
     Size size = Size::wide;
     String name, subName, shortName;     // the plate's two lines; a narrow strip shows the short name alone
     String tag;                          // a small filled tag after the name ("me")
+    Colour tagColour;                    // its colour (transparent: the identity colour)
     Colour identity { ui::text3 };       // the stripe along the plate (and the tag's colour)
     bool selected = false;
     bool standby = false;                // not sounding: everything but the plate is dimmed and the meter is off
