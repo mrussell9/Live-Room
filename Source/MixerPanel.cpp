@@ -66,6 +66,37 @@ const String mutedForEveryone = "muted for everyone";
 const String standby = "standby";
 String standbyHelp (const String& player)      { return "Not sounding. " + player + " makes it live from their phone or on the Stage."; }
 
+// the sections of a channel strip
+const String inputSection = "Input";
+const String inputName = "Input";
+const String inputHelp = "Which socket on the interface (or which MIDI device) this channel listens to. Click to choose.";
+const String noInput = "No input";
+const String noMidi = "No MIDI";
+const String allMidi = "All MIDI devices";
+const String effectsSection = "Effects";
+const String effectsHelp = "The plugin that makes this channel's sound.";
+const String noSound = "No sound";
+const String noSoundHelp = "Click to choose a plugin.";
+String effectHelp (bool canOpen)               { return String ("The sound on this channel. Click to change.") + (canOpen ? " Double-click to open." : ""); }
+const String loading = "Loading...";
+const String sendsSection = "Sends";
+const String sendsHelp = "How loud this channel is in each player's headphones.";
+String sendName (const String& channel, const String& listener)   { return channel + " to " + mixOf (listener); }
+String sendHelp (const String& channel, const String& player, const String& listener)
+{
+    return "How loud " + player + "'s " + channel.toLowerCase() + " is in " + listener + "'s headphones. Drag sideways, double-click for 0 dB, click the number to type.";
+}
+
+// the Song strip, in the Room group
+const String roomGroup = "Room";
+const String songName = "Song";
+const String songMainSub = "Headphones only";
+const String songMixSub = "Playback";
+const String songSource = "Playback";
+const String songMainHelp = "How loud playback is in each player's headphones. Set it here or in a player's mix; not from phones.";
+String songMixHelp (const String& player)      { return "How loud playback is in " + player + "'s headphones."; }
+String songSendHelp (const String& listener)   { return "How loud playback is in " + listener + "'s headphones. Drag sideways, double-click for 0 dB, click the number to type."; }
+
 // the mix's own strip
 const String outputSection = "Output";
 const String outputName = "Output";
@@ -104,6 +135,28 @@ namespace
 {
 int textWidth (const Font& font, const String& text)   { return roundToInt (std::ceil (GlyphArrangement::getStringWidth (font, text))); }
 String shortOutput (const String& name)                 { return name.upToFirstOccurrenceOf (" (", false, false); }
+
+/** A channel's name cut to fit a narrow strip (about six characters): the usual names have short forms. */
+String shortNameOf (const String& name)
+{
+    static const StringPairArray usual = []
+    {
+        StringPairArray a;
+        a.set ("Vocals", "Vox");      a.set ("Vocal mic", "Vox");   a.set ("Microphone", "Mic");
+        a.set ("Electric", "E-gtr");  a.set ("Acoustic", "Ac-gtr"); a.set ("Keyboard", "Keys");
+        return a;
+    }();
+
+    const auto number = name.fromLastOccurrenceOf (" ", false, false);
+    const auto numbered = number.containsOnly ("0123456789") && number.isNotEmpty() && name.contains (" ");
+    const auto stem = numbered ? name.upToLastOccurrenceOf (" ", false, false) : name;
+    const auto found = usual.getValue (stem, {});
+    const auto base = found.isNotEmpty() ? found : stem.length() <= 6 ? stem : stem.substring (0, 5);
+    return numbered ? base + number : base;
+}
+
+/** "Input 3" as a narrow strip says it: "In 3". */
+String shortInput (const String& name)   { return name.replace ("Inputs ", "In ").replace ("Input ", "In "); }
 }
 
 //==============================================================================
@@ -228,6 +281,8 @@ MixerPanel::MixerPanel (Engine& e)  : engine (e)
     narrowButton.setConnectedEdges (Button::ConnectedOnLeft);
     wideButton.onClick = [this] { narrow = false; later(); update(); };
     narrowButton.onClick = [this] { narrow = true; later(); update(); };
+
+    inputPicker = std::make_unique<ChannelControls> (hidden, engine, [this] { return engine.find (inputTarget); });
 
     content->onOpenMix = [this] (int ownerId)
     {
@@ -419,12 +474,24 @@ void MixerPanel::collect()
 
         groups.push_back (group);
     }
+
+    // The Room group: the song's playback, which belongs to nobody (only once there is a band to hear it)
+    if (! groups.empty())
+    {
+        Group room;
+        room.ownerId = roomGroupId;
+        room.name = words::roomGroup;
+        room.colour = Colour (studio::colourSchemes()[(size_t) jlimit (0, (int) studio::colourSchemes().size() - 1, engine.studioColourScheme)].colours[studio::neutralColour]);
+        room.channels.add ((int) channels.size());
+        channels.push_back ({ Engine::studioChannelId, 0, words::songName, {}, room.colour });
+        groups.push_back (room);
+    }
 }
 
 String MixerPanel::structure() const
 {
     String s;
-    s << (int) narrow << "|";   // (not the chosen mix: choosing one only fills values in, so the button pressed is never deleted under the mouse)
+    s << (int) narrow << "|" << engine.studioColourScheme << "|";   // (not the chosen mix: choosing one only fills values in, so the button pressed is never deleted under the mouse)
 
     for (auto* m : engine.members)
         s << m->id << ":" << m->ownerId << ":" << m->name << ":" << engine.instrumentName (*m) << ":" << (int) (m->mixIndex >= 0) << ",";
@@ -462,6 +529,9 @@ void MixerPanel::rebuild()
 
     for (const auto& group : groups)
     {
+        if (group.ownerId == roomGroupId)
+            continue;
+
         auto* owner = engine.find (group.ownerId);
         auto* b = mixButtons.add (new MixButton (group.ownerId, group.name, group.colour));
         const auto key = mixIds.size();
@@ -499,12 +569,10 @@ void MixerPanel::rebuild()
         strip->onFader = [this, id] (float db)
         {
             auto* c = engine.find (id);
+            auto* owner = mixOwner();
 
-            if (c == nullptr)
-                return;
-
-            if (auto* owner = mixOwner())   engine.setSendDb (*owner, id, db);
-            else                            engine.setGainDb (*c, db);
+            if (owner != nullptr && (c != nullptr || id == Engine::studioChannelId))   engine.setSendDb (*owner, id, db);
+            else if (owner == nullptr && c != nullptr)                                engine.setGainDb (*c, db);
 
             later();
         };
@@ -518,6 +586,61 @@ void MixerPanel::rebuild()
         };
 
         strip->onSelect = [this, id] (bool) { select (id); };
+
+        // the sections: a click on a title opens or closes that section on every strip, so faders stay in line
+        strip->onSection = [this, strip] (int section, bool)
+        {
+            const auto title = strip->sections[(size_t) section].title;
+            const auto kind = title == words::inputSection ? inputSection : title == words::effectsSection ? effectsSection : sendsSection;
+            sectionOpen[kind] = ! sectionOpen[kind];
+            later();
+            update();
+        };
+
+        strip->onRow = [this, strip, id] (int section, int, bool doubleClick)
+        {
+            const auto title = strip->sections[(size_t) section].title;
+            const auto area = strip->rowArea (section, 0) + strip->getScreenPosition();
+
+            if (title == words::inputSection && ! doubleClick && id != Engine::studioChannelId)
+            {
+                showInputMenu (id, area);
+            }
+            else if (title == words::effectsSection && id != Engine::studioChannelId)
+            {
+                // a double-click opens the plugin's window, so the menu a first click asks for waits to see if a second comes
+                const auto serial = ++clickSerial;
+
+                if (doubleClick)
+                {
+                    if (auto* c = engine.find (id); c != nullptr && c->processor() != nullptr)
+                        engine.openEditor (*c);
+                    else
+                        showPluginMenu (id, area);
+                }
+                else
+                {
+                    Timer::callAfterDelay (MouseEvent::getDoubleClickTimeout() + 20, [safe = SafePointer<MixerPanel> (this), serial, id, area]
+                    {
+                        if (safe != nullptr && safe->clickSerial == serial)
+                            safe->showPluginMenu (id, area);
+                    });
+                }
+            }
+        };
+
+        strip->onRowValue = [this, strip, id] (int section, int row, float db)
+        {
+            // a Sends bar: this channel's level in one player's mix
+            if (strip->sections[(size_t) section].title != words::sendsSection || ! isPositiveAndBelow (row, sendTargets.size()))
+                return;
+
+            if (auto* listener = engine.find (sendTargets[row]))
+                engine.setSendDb (*listener, id, db);
+
+            later();
+        };
+
         strip->onClearAllClips = [this]
         {
             for (auto* s : strips)
@@ -542,6 +665,13 @@ void MixerPanel::fill()
         b->repaint();
     }
 
+    // who the Sends bars go to: every player who has a mix, in the Stage's order
+    sendTargets.clearQuick();
+
+    for (const auto& group : groups)
+        if (auto* listener = engine.find (group.ownerId); listener != nullptr && listener->mixIndex >= 0)
+            sendTargets.add (listener->id);
+
     wideButton.setToggleState (! narrow, dontSendNotification);
     narrowButton.setToggleState (narrow, dontSendNotification);
 
@@ -557,59 +687,234 @@ void MixerPanel::fill()
 
 void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
 {
-    auto* c = engine.find (channel.id);
     auto* owner = mixOwner();
+    const auto song = channel.id == Engine::studioChannelId;
+    auto* c = song ? nullptr : engine.find (channel.id);
 
-    if (c == nullptr)
+    if (c == nullptr && ! song)
         return;
 
-    const auto letters = strip.letters.size();
-    strip.name = channel.name;
-    strip.shortName = channel.name.substring (0, 6);
-    strip.identity = channel.colour;
-    strip.standby = c->standby;
-    strip.quiet = c->muted;
-    strip.selected = channel.id == selectedChannel;
-    strip.subName = channel.player;
-
-    if (c->standby)                      strip.subName = channel.player + " · " + words::standby;
-    else if (c->muted && owner != nullptr)   strip.subName = words::mutedForEveryone;
-
     const auto mine = owner != nullptr && channel.ownerId == owner->id;   // (the rule /state uses for "mine")
+    std::vector<ChannelStrip::Section> sections;
+
+    // --- Input: which socket or MIDI device feeds it (the Song: playback, which is no control)
+    {
+        ChannelStrip::Section input;
+        input.title = words::inputSection;
+        input.helpName = words::inputSection;
+        input.help = words::inputHelp;
+        input.open = sectionOpen[inputSection];
+        ChannelStrip::Row row;
+
+        if (song)
+        {
+            row.kind = ChannelStrip::Row::Kind::text;
+            row.text = words::songSource;
+            row.shortText = "Play";
+            row.helpName = words::songName;
+            row.help = owner != nullptr ? words::songMixHelp (owner->name) : words::songMainHelp;
+        }
+        else
+        {
+            row.kind = ChannelStrip::Row::Kind::slot;
+            row.menu = true;
+
+            if (c->isInstrumentPlugin())
+                row.text = c->midiInput.isEmpty() ? words::noMidi : c->midiInput == Member::everyMidiDevice ? words::allMidi : c->midiInput;
+            else
+                row.text = c->inputChannel < 0 ? words::noInput
+                         : engine.inputName (c->inputChannel) + (c->takesPair() && c->inputRight >= 0 ? " + " + String (c->inputRight % Engine::secondInputBase + 1) : String());
+
+            row.shortText = c->isInstrumentPlugin() ? String ("MIDI") : c->inputChannel < 0 ? String ("None") : shortInput (row.text);
+            row.helpName = words::inputName;
+            row.help = words::inputHelp + " Now: " + row.text + ".";
+            row.text = c->isInstrumentPlugin() || c->inputChannel < 0 ? row.text : shortInput (row.text);
+        }
+
+        input.rows.add (row);
+        sections.push_back (input);
+    }
+
+    // --- Effects: one slot, the instrument's plugin (a channel hosts one; bypass and a second effect are not in the engine)
+    if (! song)
+    {
+        ChannelStrip::Section effects;
+        effects.title = words::effectsSection;
+        effects.helpName = words::effectsSection;
+        effects.help = words::effectsHelp;
+        effects.open = sectionOpen[effectsSection];
+        ChannelStrip::Row row;
+        row.kind = ChannelStrip::Row::Kind::slot;
+
+        if (! c->plugin)
+        {
+            row.empty = true;
+            row.text = words::noSound;
+            row.shortText = "None";
+            row.helpName = words::noSound;
+            row.help = words::noSoundHelp;
+        }
+        else
+        {
+            row.text = c->plugin->name;
+            row.shortText = shortNameOf (c->plugin->name.upToFirstOccurrenceOf (" ", false, false));
+            row.colour = c->loadError.isNotEmpty() ? ui::bad : c->loading ? ui::tick : c->processor() != nullptr ? ui::mon : ui::tick;
+
+            if (c->loading)
+                row.text = words::loading;
+
+            row.helpName = c->plugin->name;
+            row.help = c->loadError.isNotEmpty() ? c->loadError : words::effectHelp (c->processor() != nullptr);
+        }
+
+        effects.rows.add (row);
+        sections.push_back (effects);
+    }
+
+    // --- Sends (Main mix only): one bar per player, how loud this is in their headphones
+    if (owner == nullptr)
+    {
+        ChannelStrip::Section sends;
+        sends.title = words::sendsSection;
+        sends.helpName = words::sendsSection;
+        sends.help = words::sendsHelp;
+        sends.open = sectionOpen[sendsSection];
+
+        for (const auto listenerId : sendTargets)
+            if (auto* listener = engine.find (listenerId))
+            {
+                ChannelStrip::Row row;
+                row.kind = ChannelStrip::Row::Kind::send;
+                row.text = listener->name;
+                row.colour = colourOf (*listener);
+                row.value = engine.sendDb (*listener, channel.id);
+                row.tag = channel.ownerId == listener->id ? words::me : String();
+                row.helpName = words::sendName (channel.name, listener->name);
+                row.help = song ? words::songSendHelp (listener->name) : words::sendHelp (channel.name, channel.player, listener->name);
+                sends.rows.add (row);
+            }
+
+        sections.push_back (sends);
+    }
+
+    // only when the rows themselves change is the strip laid out again (a value changing is a repaint)
+    String shape;
+    shape << (owner != nullptr ? 1 : 0) << "|";
+
+    for (const auto& section : sections)
+        shape << section.title << (int) section.open << section.rows.size() << ",";
+
+    strip.name = channel.name;
+    strip.shortName = shortNameOf (channel.name);
+    strip.identity = channel.colour;
+    strip.selected = channel.id == selectedChannel;
     strip.tag = mine ? words::me : String();
     strip.tagColour = owner != nullptr ? colourOf (*owner) : Colour();
     strip.wash = owner != nullptr ? colourOf (*owner).withAlpha (mine ? 0.20f : 0.07f) : Colour();
-    strip.plateHelp = c->standby ? words::standbyHelp (channel.player) : mine ? words::plateHelpMe (channel.player) : words::plateHelp (channel.player);
     strip.meterHelp = words::meterHelp;
 
-    if (owner == nullptr)
+    if (song)
     {
-        strip.setFader (c->gainDb);
-        strip.faderHelpName = words::faderMainName (channel.name);
-        strip.faderHelp = words::faderMainHelp (channel.name, channel.player);
-
-        ChannelStrip::Letter m;
-        m.letter = "M";
-        m.lit = ui::mute;
-        m.dim = ui::muteDim;
-        m.state = c->muted ? ChannelStrip::Letter::on : ChannelStrip::Letter::off;
-        m.enabled = ! c->standby;
-        m.helpName = words::muteName;
-        m.help = words::muteHelp;
-        strip.letters = { m };
-    }
-    else
-    {
-        strip.setFader (engine.sendDb (*owner, channel.id));
-        strip.faderHelpName = c->muted ? words::faderMutedName (channel.name) : words::faderMixName (channel.name, owner->name);
-        strip.faderHelp = c->muted ? words::faderMutedHelp : words::faderMixHelp (owner->name);
+        // The engine has a level for playback in each player's mix, and nothing else: no fader in the Main mix, no meter, no M.
+        strip.standby = strip.quiet = false;
+        strip.subName = owner != nullptr ? words::songMixSub : words::songMainSub;
+        strip.hasMeter = false;
+        strip.hasFader = owner != nullptr;
         strip.letters.clear();
+        strip.plateHelp = owner != nullptr ? words::songMixHelp (owner->name) : words::songMainHelp;
+        strip.faderHelpName = words::songName;
+        strip.faderHelp = strip.plateHelp;
+
+        if (owner != nullptr)
+            strip.setFader (engine.sendDb (*owner, Engine::studioChannelId));
+    }
+    else
+    {
+        strip.standby = c->standby;
+        strip.quiet = c->muted;
+        strip.subName = c->standby ? channel.player + " · " + words::standby
+                      : c->muted && owner != nullptr ? words::mutedForEveryone
+                      : channel.player;
+        strip.plateHelp = c->standby ? words::standbyHelp (channel.player) : mine ? words::plateHelpMe (channel.player) : words::plateHelp (channel.player);
+        strip.hasMeter = strip.hasFader = true;
+
+        if (owner == nullptr)
+        {
+            strip.setFader (c->gainDb);
+            strip.faderHelpName = words::faderMainName (channel.name);
+            strip.faderHelp = words::faderMainHelp (channel.name, channel.player);
+
+            ChannelStrip::Letter m;
+            m.letter = "M";
+            m.lit = ui::mute;
+            m.dim = ui::muteDim;
+            m.state = c->muted ? ChannelStrip::Letter::on : ChannelStrip::Letter::off;
+            m.enabled = ! c->standby;
+            m.helpName = words::muteName;
+            m.help = words::muteHelp;
+            strip.letters = { m };
+        }
+        else
+        {
+            strip.setFader (engine.sendDb (*owner, channel.id));
+            strip.faderHelpName = c->muted ? words::faderMutedName (channel.name) : words::faderMixName (channel.name, owner->name);
+            strip.faderHelp = c->muted ? words::faderMutedHelp : words::faderMixHelp (owner->name);
+            strip.letters.clear();
+        }
     }
 
-    if (letters != strip.letters.size())
+    shape << strip.letters.size() << (int) strip.hasFader << (int) strip.hasMeter;
+
+    if (shape != strip.getProperties()["shape"].toString())
+    {
+        // (rows are replaced only here, never under a drag: a send being dragged keeps its row, which this
+        // would only refill with the value just set)
+        strip.sections = std::move (sections);
+        strip.getProperties().set ("shape", shape);
         strip.contentChanged();
+    }
     else
+    {
+        for (size_t i = 0; i < sections.size(); ++i)
+            strip.sections[i].rows.swapWith (sections[i].rows);
+
         strip.repaint();
+    }
+}
+
+void MixerPanel::showInputMenu (int channelId, Rectangle<int> screenArea)
+{
+    // The Stage's own input menu (ChannelControls builds it), borrowed: its hidden box is never shown.
+    inputTarget = channelId;
+    inputPicker->refresh();
+    inputPicker->inputBox.getRootMenu()->showMenuAsync (PopupMenu::Options().withTargetScreenArea (screenArea),
+                                                        [safe = SafePointer<MixerPanel> (this), channelId] (int chosen)
+    {
+        if (safe == nullptr || chosen <= 0 || safe->engine.find (channelId) == nullptr)
+            return;
+
+        safe->inputTarget = channelId;
+        safe->inputPicker->refresh();
+        safe->inputPicker->inputBox.setSelectedId (chosen, sendNotificationSync);
+        safe->later();
+    });
+}
+
+void MixerPanel::showPluginMenu (int channelId, Rectangle<int> screenArea)
+{
+    inputTarget = channelId;
+    inputPicker->refresh();
+    inputPicker->pluginBox.getRootMenu()->showMenuAsync (PopupMenu::Options().withTargetScreenArea (screenArea),
+                                                         [safe = SafePointer<MixerPanel> (this), channelId] (int chosen)
+    {
+        if (safe == nullptr || chosen <= 0 || safe->engine.find (channelId) == nullptr)
+            return;
+
+        safe->inputTarget = channelId;
+        safe->inputPicker->refresh();
+        safe->inputPicker->pluginBox.setSelectedId (chosen, sendNotificationSync);
+        safe->later();
+    });
 }
 
 void MixerPanel::fillMaster()
@@ -759,7 +1064,10 @@ void MixerPanel::paint (Graphics& g)
             }
 
         facts.add (words::mainMixFacts);
-        facts.add (words::channelCount ((int) channels.size()));
+        const auto count = (int) std::count_if (channels.begin(), channels.end(), [] (const Channel& ch) { return ch.id != Engine::studioChannelId; });
+
+        if (count > 0)
+            facts.add (words::channelCount (count));
 
         if (muted > 0)     facts.add (words::mutedCount (muted));
         if (standby > 0)   facts.add (words::standbyCount (standby));
@@ -853,6 +1161,7 @@ void MixerPanel::resized()
 
     // --- with no players, the empty state where the strips would be
     const auto empty = channels.empty();
+    viewport.setVisible (! empty);   // (it would cover the empty state's words)
     stageButton.setVisible (empty);
     addButton.setVisible (empty);
     emptyArea = empty ? area.withSizeKeepingCentre (jmin (420, area.getWidth() - 40), 100) : Rectangle<int>();
@@ -1044,6 +1353,32 @@ String MixerPanel::test (const StringArray& w)
             return "no strip: " + w[1] + "\n";
 
         s->nudge (w[2].getFloatValue() - s->fader());   // (as the arrow keys and a drag do: through the strip's own callback)
+    }
+    else if (verb == "send")
+    {
+        // send <channel id> <listener id> <dB>: the Sends bar on a Main-mix strip, through the strip's own callback
+        auto* s = stripOf (w[1].getIntValue());
+        const auto row = sendTargets.indexOf (w[2].getIntValue());
+
+        if (s == nullptr || row < 0 || selectedMix != 0)
+            return "no such send (Main mix only): " + w.joinIntoString (" ") + "\n";
+
+        for (int i = 0; i < (int) s->sections.size(); ++i)
+            if (s->sections[(size_t) i].title == words::sendsSection && s->onRowValue != nullptr)
+            {
+                s->sections[(size_t) i].rows.getReference (row).value = w[3].getFloatValue();
+                s->onRowValue (i, row, w[3].getFloatValue());
+            }
+    }
+    else if (verb == "section")
+    {
+        const auto kind = w[1] == "input" ? inputSection : w[1] == "effects" ? effectsSection : w[1] == "sends" ? sendsSection : -1;
+
+        if (kind < 0)
+            return "no such section: " + w[1] + "\n";
+
+        sectionOpen[kind] = w[2] != "closed";
+        later();
     }
     else if (verb == "scroll")
     {

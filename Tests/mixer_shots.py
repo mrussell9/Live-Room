@@ -90,9 +90,29 @@ try:
     strip = next(s for s in d3['strips'] if s['id'] == some)
     check('a phone send shows on the strip within 0.5 s (%s)' % strip['fader'], abs(strip['fader'] - (-7)) < 0.05)
 
+    # the Song strip: in a player's mix its fader is playback's level in their headphones
+    run('do mixertab fader -2 -9', 'wait 300')
+    song = next(s for s in dump()['strips'] if s['id'] == -2)
+    check('the Song strip in a player mix has a fader (%s)' % song['fader'], song['fader'] is not None and abs(song['fader'] - (-9)) < 0.05)
+
     run('do mixertab width narrow', 'wait 400', 'shot %s/player-mix-narrow.png' % OUT)
     run('do mixertab mix 0', 'wait 400', 'shot %s/main-narrow.png' % OUT)
     run('do mixertab width wide', 'wait 300')
+
+    # Sends (Main mix): closed at first; opened, a bar sets that player's send
+    d = dump()
+    first = next(s for s in d['strips'] if s['id'] == some)
+    sends = next(x for x in first['sections'] if x['title'] == 'Sends')
+    check('Sends start closed in the Main mix', not sends['open'])
+    song = next(s for s in d['strips'] if s['id'] == -2)
+    check('the Song strip in the Main mix has no fader and says Headphones only', song['fader'] is None and song['sub'] == 'Headphones only')
+    run('do mixertab section sends open', 'wait 300', 'shot %s/main-wide-sends.png' % OUT)
+    run('do mixertab send %d %d -15' % (some, owner), 'wait 300')
+    me = next(m for m in lr.get('/state')['members'] if m['id'] == owner)
+    send = next(x for x in me['mix']['sends'] if x['id'] == some)
+    check('a Sends bar sets that player\'s send (-15: %s)' % send['db'], abs(send['db'] - (-15)) < 0.05)
+    run('do mixertab width narrow', 'wait 400', 'shot %s/main-narrow-sends.png' % OUT)
+    run('do mixertab width wide', 'do mixertab section sends closed', 'wait 300')
 
     # a big band: more channels than fit (the strips scroll sideways), and a ninth player, who gets no mix
     for kind in ['Guitar', 'Keys', 'Bass', 'Vocals', 'Guitar', 'Keys', 'Vocals', 'Bass', 'Guitar', 'Keys']:
@@ -128,7 +148,7 @@ finally:
 
 for _ in range(20):
     out = subprocess.run(['ps', '-axo', 'pid,command'], capture_output=True, text=True).stdout
-    left = [l for l in out.splitlines() if 'MacOS/Live Room' in l and 'build-drums' in l]
+    left = [l for l in out.splitlines() if l.strip().split(' ', 1)[-1].startswith(lr.APP)]   # (the copy's own command line, not a shell that names it)
     if not left: break
     time.sleep(0.5)
 check('no test copy is left running %r' % left, not left)

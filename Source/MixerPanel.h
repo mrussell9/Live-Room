@@ -38,10 +38,10 @@ private:
     class MixButton;
     class Content;
 
-    /** One strip's worth of the band: an instrument or microphone. */
+    /** One strip's worth of the band: an instrument or microphone, or (id = Engine::studioChannelId) the song's playback. */
     struct Channel
     {
-        int id = 0, ownerId = 0;       // (ownerId: the player it belongs to)
+        int id = 0, ownerId = 0;       // (ownerId: the player it belongs to; 0 for the song)
         String name, player;
         Colour colour;
     };
@@ -61,6 +61,8 @@ private:
     String outputWarning (int mixId) const;          // why nobody may be hearing this mix as meant, or empty
 
     void showOutputMenu (int mixId, Rectangle<int> screenArea);
+    void showInputMenu (int channelId, Rectangle<int> screenArea);
+    void showPluginMenu (int channelId, Rectangle<int> screenArea);
 
     void update();                     // catches up with the engine: rebuilds if the band or the view changed, else fills values in
     String structure() const;
@@ -74,11 +76,15 @@ private:
     void later()                       { stale = true; }   // something changed: catch up on the next tick
 
     static constexpr int barHeight = ui::toolbarHeight, bandHeight = 26, groupHeight = 20;
+    static constexpr int roomGroupId = -3;   // the Room group's "owner"
+    enum Sections { inputSection, effectsSection, sendsSection, sectionCount };
 
     Engine& engine;
     int selectedMix = 0;
     int selectedChannel = 0;
     bool narrow = false;
+    bool sectionOpen[sectionCount] { true, true, false };   // (Sends start closed: the beginner's path does not need them)
+    Array<int> sendTargets;            // the players whose mixes the Sends bars go to, in order
     bool stale = true;
 
     std::vector<Channel> channels;
@@ -102,6 +108,12 @@ private:
     Rectangle<int> pinnedHead;
     TextButton stageButton { "Go to Stage" }, addButton { "Add player..." };
     Rectangle<int> emptyArea;
+
+    // the input and plugin menus are the Stage's own, borrowed (ChannelControls builds them on a hidden parent)
+    Component hidden;
+    int inputTarget = 0;
+    std::unique_ptr<ChannelControls> inputPicker;
+    int clickSerial = 0;               // lets a double-click on a plugin's slot cancel the menu its first click asked for
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MixerPanel)
 };

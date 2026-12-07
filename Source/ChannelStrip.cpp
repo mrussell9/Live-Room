@@ -222,7 +222,7 @@ void ChannelStrip::layout()
     const auto panel = size == Size::panel, narrow = size == Size::narrow;
     auto area = getLocalBounds().withTrimmedRight (1);   // (the last pixel is the line between strips)
     bodyArea = area;
-    plateArea = panel ? area.removeFromTop (44) : area.removeFromBottom (narrow ? 25 : 37);
+    plateArea = panel ? area.removeFromTop (44) : area.removeFromBottom (37);   // (narrow too, so faders of both widths stand level)
     levelsArea = faderArea = meterArea = clipArea = valueArea = peakArea = {};
 
     // the sections, from the top
@@ -374,7 +374,7 @@ void ChannelStrip::paint (Graphics& g)
                 case Row::Kind::text:
                     g.setColour (! row.colour.isTransparent() ? row.colour : panel ? ui::text1 : ui::text2);
                     g.setFont (panel ? ui::small() : ui::scale());
-                    g.drawText (row.text, box.reduced (panel ? 0 : 2, 0), Justification::centredLeft, true);
+                    g.drawText (narrow && row.shortText.isNotEmpty() ? row.shortText : row.text, box.reduced (panel ? 0 : 2, 0), Justification::centredLeft, true);
                     break;
 
                 case Row::Kind::tick:
@@ -540,7 +540,10 @@ void ChannelStrip::paint (Graphics& g)
         if (narrow)
         {
             g.setFont (ui::font (11.0f, ui::Weight::medium));
-            g.drawText (shortName.isNotEmpty() ? shortName : name, text, Justification::centredLeft, false);
+            g.drawText (shortName.isNotEmpty() ? shortName : name, text.withHeight (16).translated (0, 2), Justification::centredLeft, false);
+            g.setColour (faded ? ui::textOff.brighter (0.25f) : ui::text3);
+            g.setFont (ui::font (10.0f));
+            g.drawText (subName, text.withTop (text.getY() + 18).withHeight (14), Justification::centredLeft, true);
         }
         else
         {
@@ -560,7 +563,7 @@ void ChannelStrip::paint (Graphics& g)
             g.drawText (name, first, Justification::centredLeft, true);
             g.setColour (faded ? ui::textOff.brighter (0.25f) : ui::text3);
             g.setFont (ui::small());
-            g.drawText (subName, text.withTop (first.getBottom()).withHeight (14), Justification::centredLeft, true);
+            g.drawFittedText (subName, text.withTop (first.getBottom()).withHeight (14), Justification::centredLeft, 1, 0.85f);
         }
     }
 
