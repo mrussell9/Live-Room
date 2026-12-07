@@ -28,6 +28,11 @@ One word per thing. Use these in everything a person reads: labels, menus, help 
 | **Record take** | The one record action | Record Band |
 | **Effects** | Plugins on a track or channel | FX, inserts |
 | **More me** | One control that raises a player's own channels against the rest in their mix | |
+| **Perform / Edit** | The Stage's two modes: Perform is for playing (levels locked by default), Edit adds the controls that change the band | Live mode, setup mode |
+| **Marker** (design word; not shown) | The panel on the floor in front of a player's gear: their name and a row per instrument | Name plate |
+| **Sound** | What an instrument plays through: its plugin ("No sound chosen" when there is none) | Patch, tone |
+| **Hears through** | The headphone output a player's own mix plays from | Monitor output |
+| **Inspector** | The panel at the right with the details of what is selected | Properties |
 
 Wet, Dry and MIDI are shown as plain text, never as chips that look like buttons.
 

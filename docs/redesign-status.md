@@ -28,7 +28,7 @@ Nothing from `redesign` has been installed. The owner's running app is the old i
 |---|---|---|
 | 1 | Shared look and app frame | Committed on `redesign` (d4bf58f). Seven regression tests pass |
 | 2 | Shared channel strip and Mixer tab | Committed on `redesign` (b5f2ad9 to 31a1a3b), scoped to what the engine backs. `Tests/mixer_shots.py` and `Tests/mixer_tab.py` pass; the seven Studio regression tests pass. Not yet checked by hand (see below) |
-| 3 | Stage tab | Not started |
+| 3 | Stage tab | Committed on `redesign` (9f89e65 to the close commit), steps 1 to 9; step 10 cut. `Tests/stage_shots.py`, `Tests/mixer_shots.py` and `Tests/mixer_tab.py` pass. Not yet checked by hand (see below) |
 | 4 | Studio: toolbar, headers, inspector, browser, lower zone | Not started |
 | 5 | Phone page | Not started |
 
@@ -55,6 +55,14 @@ Stage 2 in detail (plan: `docs/stage2-plan.md`):
 - Not checked: real mouse drags, real pop-up menus (input, plugin, output) applying a choice, double-click opening a plugin window, meters, clip lights and peaks with sound, the output table on the UMC1820, recording and playing states, the help line clearing after 8 s or a pointer move. Check by hand with the band's interface before installing.
 - Stage 1's "seven regression tests" were never named; the qa-tester reran these seven Studio tests, which need no kit or sound: `studio_tracks`, `track_colours`, `nested_folders`, `track_buses`, `track_effects`, `track_effect_timing`, `track_main_level`. Rerun them and the two mixer tests after each stage.
 
+Stage 3 in detail (plan and what was cut: `docs/stage3-plan.md`, its last two sections):
+
+- `StagePanel` (Source/StagePanel.h/.cpp) owns the Stage: its own toolbar (Perform / Edit, Add player, scenes with Next, Update, Save as new, click, tempo, time signature, Tap, beat lights), the room, one marker per player on the floor (a compact `ChannelStrip` row per instrument with live light, M, R while recording, fader, value, meter, and a sound line that says what is missing in orange), the inspector at the right in Edit (I), the setlist popover from the scene selector, and the Add player sheet. `TransportControls`, `SetlistBar`, `MemberStrip` and `RigRow` are gone; the WAV recorder is in the gear menu.
+- Perform is the default. Faders are locked in Perform (View > Lock levels in Perform switches that off); touching one explains why in the help line and pulses the Perform / Edit switch. Perform / Edit, Lock and the inspector's width are kept in `<data>/stage-view.xml`, not in the band's session.
+- The Mixer's inspector and the Stage's are one `InspectorList`; the selected instrument goes with a switch between the two tabs.
+- Screenshots: `Design/build/stage3/` (gitignored), on MacBook speakers.
+- Not checked: real mouse drags and clicks (the test drives the same handlers), real pop-up menus applying a choice (input, plugin, amp, Hears through, Remove), a confirmation answered Remove or Delete (the test calls what the answer does), the popover as a real modal box in the app in front, meters, clip lights and the R lights while recording, double-click opening a plugin window, the drum window buttons, the narrow window. Check by hand before installing.
+
 ## Decisions
 
 ### Made
@@ -71,7 +79,7 @@ Stage 2 in detail (plan: `docs/stage2-plan.md`):
 
 ### Still the owner's to make
 
-1. Faders on the Stage in Perform mode: live as drawn, or locked until unlocked.
+1. (Decided: locked in Perform, with a View switch to unlock.)
 2. How dark the room is drawn (the mockup is about half brightness).
 3. Dry and MIDI copies in a band take: slim rows under each player, or folded away until asked for.
 4. Every song gets a Song master automatically, or only when added (as today).

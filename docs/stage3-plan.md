@@ -144,3 +144,14 @@ Taken from the advocate's review; they override the sections above where they di
 - **Record take** with a live row that has no input or no sound: the help line names them ("Yash has no input chosen and won't be recorded").
 - **Empty Stage:** title "The room is empty"; "Add each person in the band. Then choose the input they plug into and the sound they play through."; primary button Add player; a line "Sound plays through: <device>. Change..." opening Audio settings, orange when it is the built-in speakers. Disabled Record take and scene arrows say "Add a player first."
 - **Words:** "Drum pads..." (help "Choose which sound each pad on your kit plays.") for the Drum notes window's button; the old recorder in the gear menu is "Write WAV files (separate from Record take)..."; Remove / Delete scene confirms say "This can't be undone." (Remove adds "Save player first to add them back later."); Source help "**Input** Where Yash's guitar plugs in: the number on the interface's front. · Click: choose". No help text mentions Cmd Z, a tuner, phones lights, input meters, Linked song, scene-edited, or the drum kit editor; keys E and T are not used.
+
+## What was built (2026-12-07)
+
+Commits on `redesign`: steps 1 to 4 (9f89e65, f54027a, a968a19, 4dde355), 5 and 6 together (e0811fe), 7 (a19645a), 8 (73bead8), 9 and the close (after it). `Tests/stage_shots.py` holds the checks listed above that a test copy can make (it is the `stage_tab.py` of this plan, with pictures); it passes, as do `mixer_shots.py` and `mixer_tab.py`.
+
+Cut, as the lead decided: step 10 (signal chain, picture choice, Perform size), the preset chooser, the tempo row per scene, the tuner, the drum kit editor, the phone light and phone section, Linked song, the scene-edited dot and the Unsaved list. Also left out, because nothing backs them yet: input meters (the Add player sheet's input is a plain menu with "Later"; the inspector does not open a list of free inputs when none is chosen), MIDI activity in the inspector (the MIDI monitor button is there), undo for Remove and Delete scene (they confirm instead), the "Set up the room..." first-run guide (the empty Stage has Add player and the audio device line only).
+
+Differences from the spec worth knowing:
+- The inspector's Output to mixes lists each player's mix but not the Main mix: the Main mix level of an instrument is its Level, one section up, and showing it twice under two names was judged more confusing than useful.
+- The scenes popover's Update and Save as new are offered in Perform too (the toolbar hides them there); spec section 9 already keeps Save as new in the popover.
+- The popover is a CallOutBox; a test copy, never the app in front, opens it pinned (not modal), as the phones panel is pinned for pictures.
