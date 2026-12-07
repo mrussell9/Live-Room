@@ -1798,16 +1798,39 @@ struct Studio::Impl final : private ValueTree::Listener,
         return folder;
     }
 
+    /** The one rule for who a band take records: an instrument that would be heard if the band played now
+        (in use, not on standby, with a plugin or an input). */
+    static bool playsInBandTake (const Member& m)   { return ! m.standby && (m.plugin || m.inputChannel >= 0); }
+
     /** Everyone who would be heard if the band played now: each instrument in use and each microphone. */
     Array<Member*> bandToRecord() const
     {
         Array<Member*> band;
 
         for (auto* m : engine.members)
-            if (! m->standby && (m->plugin || m->inputChannel >= 0))
+            if (playsInBandTake (*m))
                 band.add (m);
 
         return band;
+    }
+
+    bool wouldRecordInBandTake (const String& uid) const
+    {
+        auto* m = memberWithUid (uid);
+        return m != nullptr && playsInBandTake (*m);
+    }
+
+    /** True while a take is being made (count-in included) and one of its tracks belongs to this member. */
+    bool isRecordingMember (const String& uid) const
+    {
+        if (recording == nullptr || uid.isEmpty())
+            return false;
+
+        for (auto* take : recording->takes)
+            if (take->memberUid == uid)
+                return true;
+
+        return false;
     }
 
     static void setArmed (const ValueTree& track, bool armed)   { ValueTree (track).setProperty (ids::armed, armed, nullptr); }
@@ -3592,6 +3615,8 @@ void Studio::closeSongTab (const String& name)       { impl->closeSongTab (name)
 void Studio::moveSongTab (const String& name, int toIndex)   { impl->moveSongTab (name, toIndex); }
 bool Studio::recordBand()                            { return impl->recordBand(); }
 bool Studio::isRecordingBand() const                 { return impl->recording != nullptr && impl->recording->band; }
+bool Studio::isRecordingMember (const String& uid) const     { return impl->isRecordingMember (uid); }
+bool Studio::wouldRecordInBandTake (const String& uid) const { return impl->wouldRecordInBandTake (uid); }
 ValueTree Studio::bandFolder (bool createIfMissing)  { return impl->bandFolder (createIfMissing); }
 
 bool Studio::canUndo() const                         { return ! isRecording() && impl->project.undo.canUndo(); }

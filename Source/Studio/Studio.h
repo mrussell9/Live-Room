@@ -64,6 +64,13 @@ public:
     */
     bool recordBand();
     bool isRecordingBand() const;
+    /** For the Stage's R light and red wash. Message thread only; reads nothing the audio thread writes.
+        isRecordingMember: a take is being recorded (recordBand or record(), count-in included) and it has at
+        least one track of this member (Member::uid). Becomes false when the take stops.
+        wouldRecordInBandTake: recordBand() pressed now would record this member: the same rule recordBand uses
+        (on the band, not on standby, with a plugin or an input). False for an unknown uid. */
+    bool isRecordingMember (const String& uid) const;
+    bool wouldRecordInBandTake (const String& uid) const;
     ValueTree bandFolder (bool createIfMissing);
 
     // ---- transport
