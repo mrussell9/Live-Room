@@ -76,12 +76,13 @@ try:
     d2 = dump()
     check('the player mix is shown', d2['mix'] == owner)
     run('do mixertab fader %d -20' % some, 'wait 300')
+    time.sleep(0.3)   # (the copy rebuilds /state ten times a second)
     state = lr.get('/state')
     me = next(m for m in state['members'] if m['id'] == owner)
     send = next(s for s in me['mix']['sends'] if s['id'] == some)
     rig = {r['id']: r for m in state['members'] for r in m['rig']}
     check('player-mix fader sets the send (-20)', abs(send['db'] - (-20)) < 0.05)
-    check('and leaves the channel level alone', abs(rig[some]['db']) < 0.05)
+    check('and leaves the channel level alone (%s)' % rig[some]['db'], abs(rig[some]['db']) < 0.05)
 
     # phone to Mac: a send set from the phone shows on the strip
     lr.cmd(a='send', owner=owner, id=some, db=-7)
@@ -214,6 +215,41 @@ try:
     d = dump()
     check('unfolded again: no summaries and every channel back', not d['summaries'] and all(any(s['id'] == i for s in d['strips']) for i in own))
 
+    # step 8, the Send overview (G): every channel in every mix; its cells agree with /state and set the engine
+    check('G shows the Send overview', run('do mixertab windowkey G') and dump()['view'] == 'overview')
+    d = dump()
+    time.sleep(0.3)
+    state = lr.get('/state')
+    rig = {r['id']: r['db'] for m in state['members'] for r in m['rig']}
+    sends = {m['id']: {x['id']: x['db'] for x in m['mix']['sends']} for m in state['members'] if m.get('mix')}
+    bad = []
+    for c in d['cells']:
+        if c['kind'] != 'channel' or c['channel'] == -2: continue   # (/state does not carry the Song's sends)
+        want = rig.get(c['channel']) if c['mix'] == 0 else sends.get(c['mix'], {}).get(c['channel'])
+        if want is None or abs(want - c['db']) > 0.05: bad.append((c, want))
+    check('every channel cell agrees with /state (%d cells, %r)' % (len([c for c in d['cells'] if c['kind'] == 'channel']), bad[:2]), not bad and d['cells'])
+    check('one column per mix: the Main mix and each player who has one', d['columns'][0] == 0 and owner in d['columns'])
+    run('do mixertab cell %d %d -11' % (ids[1], owner), 'wait 300')
+    check('a cell sets that player\'s send (-11)', abs(sends_of(owner)[ids[1]] - (-11)) < 0.05)
+    run('do mixertab cell %d 0 -4' % ids[1], 'wait 300')
+    check('a Main mix cell sets the channel level (-4)', abs(rig_of(ids[1])['db'] - (-4)) < 0.05)
+    run('do mixertab cell %d 0 %.1f' % (ids[1], start_db))
+    clicked = next(m for m in lr.get('/state')['members'] if m['id'] == owner)['mix']['click']
+    run('do mixertab cell click %d' % owner, 'wait 300')
+    time.sleep(0.3)
+    check('the Click cell toggles that mix\'s click', next(m for m in lr.get('/state')['members'] if m['id'] == owner)['mix']['click'] != clicked)
+    run('do mixertab cell click %d' % owner, 'wait 200')
+    run('do mixertab cell %d %d' % (ids[0], owner), 'do mixertab windowkey cursor down', 'do mixertab windowkey cursor right')
+    sel = [c for c in dump()['cells'] if c['selected']]
+    check('arrows move the selected cell (down a row, right a column) %r' % [(c['channel'], c['mix']) for c in sel],
+          len(sel) == 1 and sel[0]['channel'] == ids[1] and d['columns'].index(sel[0]['mix']) == d['columns'].index(owner) + 1)
+    r = next(c for c in dump()['cells'] if c['channel'] == ids[1] and c['mix'] == owner)['rect']
+    run('do mixertab hover %d %d' % (r['x'] + r['w'] // 3, r['y'] + r['h'] // 2), 'wait 400', 'shot %s/overview.png' % OUT, 'do mixertab unhover')
+    run('do mixertab windowkey G', 'wait 300')
+    check('G again goes back to the strips', dump()['view'] == 'strips')
+    run('do mixertab windowkey G', 'do mixertab windowkey return', 'wait 300', 'shot %s/overview-typing.png' % OUT)
+    run('do mixertab view strips', 'wait 200')
+
     # a big band: more channels than fit (the strips scroll sideways), and a ninth player, who gets no mix
     for kind in ['Guitar', 'Keys', 'Bass', 'Vocals', 'Guitar', 'Keys', 'Vocals', 'Bass', 'Guitar', 'Keys']:
         lr.cmd(a='addMember', type=kind, wait=0.3)
@@ -225,6 +261,7 @@ try:
     run('do mixertab scroll 400', 'wait 300', 'shot %s/main-wide-scrolled.png' % OUT)
     run('do mixertab width narrow', 'do mixertab mix %d' % owner, 'wait 400', 'shot %s/player-mix-narrow-many.png' % OUT)
     run('do mixertab width wide', 'do mixertab mix 0', 'wait 300')
+    run('do mixertab view overview', 'wait 400', 'shot %s/overview-many.png' % OUT, 'do mixertab view strips')
     for extra in sys.argv[1:]:
         run(*extra.split(';'))
     run('do mixertab dump %s/last-dump.json' % lr.WORK)

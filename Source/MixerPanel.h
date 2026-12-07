@@ -39,6 +39,7 @@ private:
     class MixButton;
     class MoreMe;
     class Content;
+    class Overview;
 
     /** One strip's worth of the band: an instrument or microphone, or (id = Engine::studioChannelId) the song's playback. */
     struct Channel
@@ -94,6 +95,7 @@ private:
     void step (int direction);         // selects the channel before or after the selected one (the arrow keys)
     ChannelStrip* selectedStrip() const;
     void later()                       { stale = true; }   // something changed: catch up on the next tick
+    void showOverview (bool);          // the Send overview (G) instead of the strips
 
     static constexpr int barHeight = ui::toolbarHeight, bandHeight = 26, groupHeight = 20;
     static constexpr int roomGroupId = -3;   // the Room group's "owner"
@@ -118,6 +120,8 @@ private:
     Rectangle<int> mixLabel, moreMeLabel;
     std::unique_ptr<MoreMe> moreMeControl;
     TextButton copyButton { "Copy mix from" };
+    TextButton stripsButton { "Strips" }, overviewButton { "Send overview" };
+    bool overviewShown = false;
 
     // what Copy mix replaced, so it can be brought back (one step; there is no mix history in the engine)
     int undoMix = 0;
@@ -133,6 +137,8 @@ private:
     std::set<int> folded;              // the groups (by owner id) folded into one strip each
     OwnedArray<ChannelStrip> summaries;
     Array<int> summaryIds;             // which group each summary strip stands for
+    Viewport overviewPort;
+    std::unique_ptr<Overview> overview;
     ChannelStrip masterStrip;
     Rectangle<int> pinnedHead;
     TextButton stageButton { "Go to Stage" }, addButton { "Add player..." };
