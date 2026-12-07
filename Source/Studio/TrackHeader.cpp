@@ -6,12 +6,12 @@ namespace
 {
 const char* const colourNames[] = { "Blue", "Orange", "Green", "Rose", "Violet", "Yellow", "Teal", "Pink" };
 const char* const colourValues[] = { "ff4f9df7", "fff7a64f", "ff5fd38d", "ffe5647a", "ffb58cf2", "ffe8d24a", "ff4fd3d9", "fff28cc8" };
+}
 
 /** How far up a meter a level reaches: nothing at -54 dB, full at 0 dB (the same scale as the mixer's meters). */
 float meterPosition (float gain)
 {
     return jlimit (0.0f, 1.0f, (Decibels::gainToDecibels (gain, -60.0f) + 54.0f) / 54.0f);
-}
 }
 
 //==============================================================================
@@ -308,6 +308,9 @@ String TrackHeader::subtitle() const
     const auto dry = ! midi && textIn (track, ids::source) == "dry";
     const auto* m = member();
 
+    if (a.project.isMaster (track))   return "Everything passes through it";
+    if (a.project.isBus (track))      return "Bus: tracks play into it";
+
     if (textIn (track, ids::member).isEmpty())
         return midi ? "MIDI track" : "Audio track";
 
@@ -390,6 +393,8 @@ void TrackHeader::refresh()
                               "Muted to begin with, because the wet track already holds the sound as it was recorded."
                      : dry  ? "Dry: the bare input, straight from the interface, with nothing on it. Add effects (FX) to build a new sound from it. "
                               "Muted to begin with, because the wet track already holds the sound as it was recorded."
+                     : a.project.isMaster (track) ? "Master: every audio track and bus in the song passes through it last. Its volume and effects are on the whole song."
+                     : a.project.isBus (track)    ? "Bus: other tracks play into it (their Output) or send a share of their sound to it (their Sends), so they can share a volume or an effect."
                             : "Wet: the sound as it was recorded, after the player's plugin. It plays straight into the mix.";
     name.setTooltip (story);
     setTooltip (story);
@@ -542,7 +547,7 @@ void TrackHeader::paint (Graphics& g)
 
     // what kind of track: WET is a filled chip (a finished sound), DRY and MIDI are hollow (raw material: the bare input, the notes)
     const auto chip = badgeArea.toFloat().reduced (0.5f);
-    const auto word = midi ? "MIDI" : dry ? "DRY" : "WET";
+    const auto word = a.project.isMaster (track) ? "MAIN" : a.project.isBus (track) ? "BUS" : midi ? "MIDI" : dry ? "DRY" : "WET";
 
     if (! midi && ! dry)
     {
@@ -738,9 +743,9 @@ bool TrackHeader::hasEffects() const
     return textIn (track, ids::kind) == "audio";
 }
 
-void TrackHeader::showEffectsMenu()
+void showEffectsMenu (Arrange& a, const ValueTree& track, Component* target)
 {
-    if (! hasEffects() || a.locked())
+    if (textIn (track, ids::kind) != "audio" || a.locked())
         return;
 
     // ids: 1.. add the n-th plugin of the list; then, for the k-th effect on the track, three in a row
@@ -796,7 +801,7 @@ void TrackHeader::showEffectsMenu()
 
     menu.addSubMenu ("Add effect", add);
 
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (effectsButton.isShowing() && ! effectsButton.getBounds().isEmpty() ? (Component*) &effectsButton : this),
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (target),
                         [&arrange = a, node = track, choices, effects] (int result)
     {
         if (! node.getParent().isValid() || result <= 0)
@@ -827,9 +832,80 @@ void TrackHeader::showEffectsMenu()
     });
 }
 
+void showRoutingMenu (Arrange& a, const ValueTree& track, Component* target)
+{
+    if (textIn (track, ids::kind) != "audio" || a.project.isBus (track) || a.locked())
+        return;
+
+    enum { firstOutput = 1, firstSend = 1000, sendLevels = 8 };
+    static const double sendDb[sendLevels] = { 0.0, -3.0, -6.0, -9.0, -12.0, -18.0, -24.0, -30.0 };
+    const auto buses = a.project.buses();
+    const auto output = a.project.outputOf (track);
+    const auto sends = a.project.sendsOf (track);
+    PopupMenu menu;
+    menu.addSectionHeader ("Output of " + textIn (track, ids::name));
+    menu.addItem (firstOutput, a.project.masterTrack().isValid() ? "Main mix (through the master)" : "Main mix", true, ! output.isValid());
+
+    for (int i = 0; i < buses.size(); ++i)
+        menu.addItem (firstOutput + 1 + i, textIn (buses.getReference (i), ids::name), true, output == buses.getReference (i));
+
+    menu.addSeparator();
+    menu.addSectionHeader ("Sends");
+
+    for (int i = 0; i < buses.size(); ++i)
+    {
+        const Project::Send* has = nullptr;
+
+        for (const auto& send : sends)
+            if (send.bus == buses.getReference (i))
+                has = &send;
+
+        PopupMenu levels;
+        levels.addItem (firstSend + i * (sendLevels + 1), "Off", true, has == nullptr);
+
+        for (int level = 0; level < sendLevels; ++level)
+            levels.addItem (firstSend + i * (sendLevels + 1) + 1 + level, look::decibels (sendDb[level]), true,
+                            has != nullptr && std::abs (has->gainDb - sendDb[level]) < 0.05);
+
+        menu.addSubMenu (textIn (buses.getReference (i), ids::name) + (has != nullptr ? "  (" + look::decibels (has->gainDb) + ")" : String()), levels, true, nullptr, has != nullptr);
+    }
+
+    if (buses.isEmpty())
+        menu.addItem (-1, "Add a bus with the Track button to play into one or send to one", false);
+
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (target), [&arrange = a, node = track, buses] (int result)
+    {
+        if (! node.getParent().isValid() || result <= 0)
+            return;
+
+        if (result >= firstSend)
+        {
+            const auto which = (result - firstSend) / (sendLevels + 1), level = (result - firstSend) % (sendLevels + 1);
+
+            if (isPositiveAndBelow (which, buses.size()))
+            {
+                arrange.project.beginEdit (level == 0 ? "Remove send" : "Send");
+                arrange.project.setSend (node, buses.getReference (which), level > 0 ? sendDb[level - 1] : 0.0, level > 0);
+            }
+        }
+        else
+        {
+            arrange.project.beginEdit ("Output");
+            arrange.project.setOutput (node, isPositiveAndBelow (result - firstOutput - 1, buses.size()) ? buses.getReference (result - firstOutput - 1) : ValueTree());
+        }
+    });
+}
+
+void TrackHeader::showEffectsMenu()
+{
+    if (hasEffects())
+        studio::showEffectsMenu (a, track, effectsButton.isShowing() && ! effectsButton.getBounds().isEmpty() ? (Component*) &effectsButton : this);
+}
+
 void TrackHeader::showMenu()
 {
-    enum { renameIt = 1, moveUp, moveDown, remove, effectsIt, firstColour = 10 };
+    enum { renameIt = 1, moveUp, moveDown, remove, effectsIt, firstColour = 10, firstOutput = 1000, firstSend = 2000, sendLevels = 8 };
+    static const double sendDb[sendLevels] = { 0.0, -3.0, -6.0, -9.0, -12.0, -18.0, -24.0, -30.0 };
     const auto index = a.project.tree.indexOf (track);
     PopupMenu colours;
 
@@ -850,6 +926,53 @@ void TrackHeader::showMenu()
         menu.addSeparator();
     }
 
+    // Where the track plays into, and what it sends to (see Project.h, buses). A bus or the master has neither.
+    const auto buses = a.project.buses();
+    const auto routable = textIn (track, ids::kind) == "audio" && ! a.project.isBus (track);
+
+    if (routable)
+    {
+        const auto output = a.project.outputOf (track);
+        const auto mainName = a.project.masterTrack().isValid() ? "Main mix (through the master)" : "Main mix";
+        PopupMenu outputs;
+        outputs.addItem (firstOutput, mainName, true, ! output.isValid());
+
+        for (int i = 0; i < buses.size(); ++i)
+            outputs.addItem (firstOutput + 1 + i, textIn (buses.getReference (i), ids::name), true, output == buses.getReference (i));
+
+        if (buses.isEmpty())
+            outputs.addItem (-1, "Add a bus with the Track button to play into one", false);
+
+        menu.addSubMenu ("Output: " + (output.isValid() ? textIn (output, ids::name) : String ("main mix")), outputs);
+
+        const auto sends = a.project.sendsOf (track);
+        PopupMenu sendMenu;
+
+        for (int i = 0; i < buses.size(); ++i)
+        {
+            const Project::Send* has = nullptr;
+
+            for (const auto& send : sends)
+                if (send.bus == buses.getReference (i))
+                    has = &send;
+
+            PopupMenu levels;
+            levels.addItem (firstSend + i * (sendLevels + 1), "Off", true, has == nullptr);
+
+            for (int level = 0; level < sendLevels; ++level)
+                levels.addItem (firstSend + i * (sendLevels + 1) + 1 + level, look::decibels (sendDb[level]), true,
+                                has != nullptr && std::abs (has->gainDb - sendDb[level]) < 0.05);
+
+            sendMenu.addSubMenu (textIn (buses.getReference (i), ids::name) + (has != nullptr ? "  (" + look::decibels (has->gainDb) + ")" : String()), levels, true, nullptr, has != nullptr);
+        }
+
+        if (buses.isEmpty())
+            sendMenu.addItem (-1, "Add a bus with the Track button to send to one", false);
+
+        menu.addSubMenu (sends.isEmpty() ? String ("Sends") : "Sends (" + String (sends.size()) + ")", sendMenu);
+        menu.addSeparator();
+    }
+
     menu.addItem (moveUp, "Move up", index > 0);
     menu.addItem (moveDown, "Move down", index >= 0 && index < a.project.numTracks() - 1);
     menu.addSeparator();
@@ -858,10 +981,30 @@ void TrackHeader::showMenu()
     // The headers are rebuilt whenever the list of tracks changes, so this one may be gone by the time the menu
     // answers. The answer works on the track, not on the header; only Rename needs the header, and checks for it.
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this),
-                        [safe = SafePointer<TrackHeader> (this), &arrange = a, node = track, index] (int result)
+                        [safe = SafePointer<TrackHeader> (this), &arrange = a, node = track, index, buses] (int result)
     {
         if (! node.getParent().isValid())
             return;   // the track itself has gone
+
+        if (result >= firstSend)
+        {
+            const auto which = (result - firstSend) / (sendLevels + 1), level = (result - firstSend) % (sendLevels + 1);
+
+            if (isPositiveAndBelow (which, buses.size()))
+            {
+                arrange.project.beginEdit (level == 0 ? "Remove send" : "Send");
+                arrange.project.setSend (node, buses.getReference (which), level > 0 ? sendDb[level - 1] : 0.0, level > 0);
+            }
+
+            return;
+        }
+
+        if (result >= firstOutput)
+        {
+            arrange.project.beginEdit ("Output");
+            arrange.project.setOutput (node, isPositiveAndBelow (result - firstOutput - 1, buses.size()) ? buses.getReference (result - firstOutput - 1) : ValueTree());
+            return;
+        }
 
         if (result == renameIt)
         {

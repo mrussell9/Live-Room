@@ -3,6 +3,7 @@
 #include "TransportBar.h"
 #include "PianoRoll.h"
 #include "SongTabs.h"
+#include "StudioMixer.h"
 
 /** The Studio tab: Live Room's arrange view.
 
@@ -57,6 +58,8 @@ public:
     HeaderList headers { arrange };
     PianoRoll pianoRoll { arrange };     // the pane under the lanes, while a MIDI clip is open in it
     void openPianoRoll (int clipId);     // 0 closes it
+    MixerPane mixer { arrange };         // the song's mixer, in the same place (one or the other)
+    void showMixer (bool);
     ScrollBar acrossBar { false }, downBar { true };
     int64 shownPosition() const                   { return playheadAt; }
 
@@ -89,7 +92,8 @@ private:
                zoomInButton { "Zoom in", icons::plus(), "Zoom in (Cmd and plus, or pinch)" },
                zoomFitButton { "Fit", icons::fit(), "Zoom to the selection, or to everything (Z)" },
                shorterButton { "Shorter", icons::minus(), "Shorter tracks (Alt-Cmd-scroll)" },
-               tallerButton { "Taller", icons::plus(), "Taller tracks (Alt-Cmd-scroll)" };
+               tallerButton { "Taller", icons::plus(), "Taller tracks (Alt-Cmd-scroll)" },
+               mixerButton { "Mixer", {}, "The song's mixer: a channel strip for every track, bus and the master (X)" };
     std::unique_ptr<Playhead> playhead;
     std::unique_ptr<EmptyState> emptyState;
     std::unique_ptr<Sheet> sheet;

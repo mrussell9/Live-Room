@@ -229,6 +229,13 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     look::colourEngine() = &engine;   // (whose settings say how tracks are coloured)
     settingsButton.onClick = [this] { showSettings(); };
 
+    addChildComponent (mixer);
+    mixer.onClose = [this] { showMixer (false); };
+    addAndMakeVisible (mixerButton);
+    mixerButton.label = "Mixer";
+    mixerButton.outlined = true;
+    mixerButton.onClick = [this] { showMixer (! mixer.isVisible()); };
+
     for (auto* b : { &settingsButton, &addButton, &zoomOutButton, &zoomInButton, &zoomFitButton, &shorterButton, &tallerButton })
         addAndMakeVisible (b);
 
@@ -326,9 +333,14 @@ void StudioView::resized()
     tallerButton.setBounds (zoom.removeFromRight (24).withSizeKeepingCentre (24, 20));
     shorterButton.setBounds (zoom.removeFromRight (24).withSizeKeepingCentre (24, 20));
     heightCaption = zoom.removeFromRight (48);
+    zoom.removeFromRight (10);
+    mixerButton.setBounds (zoom.removeFromRight (58).withSizeKeepingCentre (58, 18));
     statusRightEdge = zoom.getRight() - 6;
 
     emptyState->setBounds (area);
+
+    if (mixer.isVisible())       // the song's mixer takes the lower part, under the tracks
+        mixer.setBounds (area.removeFromBottom (jlimit (220, MixerPane::preferredHeight, area.getHeight() * 50 / 100)));
 
     if (pianoRoll.isVisible())   // the piano roll takes the lower part, under the tracks
         pianoRoll.setBounds (area.removeFromBottom (jlimit (220, 460, area.getHeight() * 46 / 100)));
@@ -390,7 +402,8 @@ void StudioView::paintOverChildren (Graphics& g)
 
     // a hairline between the headers and the lanes
     g.setColour (Colours::black.withAlpha (0.6f));
-    g.fillRect (look::headerWidth - 1, cornerArea.getY(), 1, statusArea.getY() - cornerArea.getY());
+    g.fillRect (look::headerWidth - 1, cornerArea.getY(), 1,
+                (mixer.isVisible() ? mixer.getY() : statusArea.getY()) - cornerArea.getY());
 
     // tracks but nothing on them yet: say what to do next
     if (const auto hint = hintForEmptyLanes(); hint.isNotEmpty())
@@ -498,6 +511,9 @@ void StudioView::projectSwitched()
 
 void StudioView::arrangeChanged (int what)
 {
+    if (mixer.isVisible() && (what & (Arrange::tracks | Arrange::content | Arrange::status)) != 0)
+        mixer.refresh();
+
     if ((what & Arrange::tracks) != 0)
     {
         headers.rebuild();
@@ -566,6 +582,9 @@ void StudioView::timerCallback()
     ++ticks;
     arrange.tick();
     headers.tick();
+
+    if (mixer.isVisible())
+        mixer.tick();
 
     const auto rolling = arrange.daw.isPlaying() || arrange.daw.isRecording();
 
@@ -666,6 +685,12 @@ void StudioView::frame()
 
 void StudioView::openPianoRoll (int clipId)
 {
+    if (clipId != 0 && mixer.isVisible())   // (they share the lower part of the view)
+    {
+        mixer.setVisible (false);
+        mixerButton.setToggleState (false, dontSendNotification);
+    }
+
     pianoRoll.setVisible (clipId != 0);
     pianoActive = clipId != 0;
     resized();
@@ -809,6 +834,7 @@ bool StudioView::keyPressed (const KeyPress& key)
     if (cmd && letter ('t'))                                         { arrange.splitSelectedAt (arrange.snapped (arrange.daw.position(), true)); return true; }
     if (cmd && letter ('a'))                                         { arrange.selectAll(); return true; }
     if (cmd && letter ('e'))                                         { showExport(); return true; }
+    if (! cmd && ! shift && ! mods.isAltDown() && letter ('x'))      { showMixer (! mixer.isVisible()); return true; }
     if (cmd && (code == '=' || code == '+'))                         { zoomInButton.onClick(); return true; }
     if (cmd && code == '-')                                          { zoomOutButton.onClick(); return true; }
     if (key == KeyPress::deleteKey || key == KeyPress::backspaceKey) { arrange.deleteSelected(); return true; }
@@ -869,7 +895,7 @@ void StudioView::showAddMenu()
     if (arrange.locked())
         return;
 
-    enum { audioTrack = 5000, midiTrack, newFolder };
+    enum { audioTrack = 5000, midiTrack, newFolder, newBus, newMaster };
     PopupMenu menu;
     menu.addSectionHeader ("Record a band member");
 
@@ -884,12 +910,21 @@ void StudioView::showAddMenu()
     menu.addItem (audioTrack, "Audio track");
     menu.addItem (midiTrack, "MIDI track");
     menu.addItem (newFolder, "New folder");
+    menu.addSeparator();
+    menu.addSectionHeader ("Mixing");
+    menu.addItem (newBus, "Bus (tracks play into it, or send to it)");
+    menu.addItem (newMaster, "Master track (everything passes through it)", ! arrange.project.masterTrack().isValid(), arrange.project.masterTrack().isValid());
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (emptyState->isVisible() ? (Component*) emptyState.get() : &addButton), [this] (int result)
     {
         if (result == newFolder)
         {
             arrange.addFolder();
+        }
+        else if (result == newBus || result == newMaster)
+        {
+            arrange.project.beginEdit (result == newMaster ? "Add master track" : "Add bus");
+            arrange.project.addBus (result == newMaster ? "Master" : "Bus " + String (arrange.project.buses().size() + 1), result == newMaster);
         }
         else if (result == audioTrack || result == midiTrack)
         {
@@ -922,6 +957,24 @@ void StudioView::closeSheet()
             safe->grabKeyboardFocus();
         }
     });
+}
+
+void StudioView::showMixer (bool show)
+{
+    if (show == mixer.isVisible())
+        return;
+
+    if (show && pianoRoll.isVisible())
+        openPianoRoll (0);   // (they share the lower part of the view)
+
+    mixer.setVisible (show);
+    mixerButton.setToggleState (show, dontSendNotification);
+
+    if (show)
+        mixer.refresh();
+
+    resized();
+    repaint();
 }
 
 void StudioView::showSettings()

@@ -51,7 +51,10 @@ try:
     check('each track\'s own: the colours tracks were given, not the scheme\'s', len(set(c.values())) > 4 and c['Take 3'] == c['Take 3 again'], c)
 
     studio('colours', by=0, scheme=3, wait=0.3); want = colours()
-    check('saved', saved()); stop(); start()
+    check('saved', saved()); time.sleep(3.0); stop(); start()
+    for _ in range(40):   # (the song opens a moment after the copy starts)
+        if colours(): break
+        time.sleep(0.25)
     check('the choice is kept when Live Room starts again', colours() == want, (want, colours()))
 finally:
     stop()

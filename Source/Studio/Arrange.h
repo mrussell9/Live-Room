@@ -421,6 +421,11 @@ private:
 void showTakeMenu (Arrange&, int trackId, int pass);
 int passHolding (Arrange&, int trackId, int clipId);   // which take of that track the clip belongs to now, or 0
 
+/** The menus a track's effects and its routing are changed from (the track's header and its strip in the mixer). */
+void showEffectsMenu (Arrange&, const ValueTree& track, Component* target);
+void showRoutingMenu (Arrange&, const ValueTree& track, Component* target);   // where it plays into, and what it sends to
+float meterPosition (float gain);   // how far up a meter a level reaches: nothing at -54 dB, full at 0 dB
+
 /** A small flat slider for a track's volume or pan: drag sideways, double-click to put it back. */
 class MiniSlider final : public Component,
                          public SettableTooltipClient

@@ -273,6 +273,7 @@ private:
             else if (verb == "fitsel")       a.zoomToSelection();
             else if (verb == "export")       view.showExport();
             else if (verb == "settings")     view.showSettings();
+            else if (verb == "mixer")        view.showMixer (true);
             else if (verb == "newsong")      { if (! a.daw.newSong (line.fromFirstOccurrenceOf ("newsong ", false, false))) errors << "newSong refused\n"; }
             else if (verb == "renamesong")   { if (! a.daw.renameSong (line.fromFirstOccurrenceOf ("renamesong ", false, false))) errors << "renameSong refused\n"; }
             else if (verb == "switchsong")   { if (! a.daw.switchSong (line.fromFirstOccurrenceOf ("switchsong ", false, false))) errors << "switchSong refused\n"; }
