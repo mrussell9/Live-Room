@@ -1,0 +1,392 @@
+/* Live Room design tokens and shared components.
+   Source of truth: Design/02-direction.md. Dark theme only. No external resources.
+   Every mockup links this file and uses these names; do not write raw hex values in mockups. */
+
+:root {
+  /* ---- Surfaces: neutral charcoal, R = G = B, no hue ---- */
+  --lr-bg-0: #121212;   /* wells: meter and fader slots, fields, timeline lanes */
+  --lr-bg-1: #1a1a1a;   /* content background behind panels */
+  --lr-bg-2: #222222;   /* panels, strips, track headers */
+  --lr-bg-3: #2a2a2a;   /* bars: shell strip, tab toolbars, panel headers, name plates */
+  --lr-bg-4: #353535;   /* resting controls */
+  --lr-bg-5: #424242;   /* control hover, pressed, selected row */
+
+  /* ---- Lines ---- */
+  --lr-line:        #0c0c0c;  /* 1 px divider between panels and strips */
+  --lr-line-soft:   #303030;  /* 1 px divider inside a panel (rows, sections) */
+  --lr-line-ctl:    #171717;  /* 1 px outline of a control */
+  --lr-tick:        #5a5a5a;  /* scale ticks, grid bar lines */
+
+  /* ---- Text ---- */
+  --lr-text-1: #e8e8e8;   /* names, values, active labels */
+  --lr-text-2: #b4b4b4;   /* ordinary labels, unlit button letters */
+  --lr-text-3: #8c8c8c;   /* secondary: units, scale numbers, hints (4.6:1 on bg-2) */
+  --lr-text-off: #5c5c5c; /* disabled */
+  --lr-text-on-lit: #141414; /* text on any lit (filled) button */
+
+  /* ---- Neutral "lit" for toggles that carry no meaning colour (snap, loop, follow, current tool) ---- */
+  --lr-lit:      #d2d2d2;
+  --lr-lit-hover:#e4e4e4;
+
+  /* ---- State colours. Fixed everywhere, phone included. lit / dim (implied or half-lit) / off uses bg-4 ---- */
+  --lr-rec:      #e5352b;  /* record, armed, clip */
+  --lr-rec-dim:  #5e211d;
+  --lr-rec-wash: rgba(229, 53, 43, 0.10); /* row tint while a track is recording */
+  --lr-solo:     #f0c52e;  /* solo */
+  --lr-solo-dim: #5f4f17;
+  --lr-mute:     #3f7fe8;  /* mute */
+  --lr-mute-dim: #1e3a66;
+  --lr-mon:      #3fbf5f;  /* input monitoring on, play running, signal present */
+  --lr-mon-dim:  #1f4a2b;
+
+  /* ---- Status judgement (engine, phones, messages) ---- */
+  --lr-ok:   #3fbf5f;
+  --lr-warn: #e8862e;   /* warning, limiter working */
+  --lr-bad:  #e5352b;
+
+  /* ---- Meters ---- */
+  --lr-meter-lo:  #36b556;  /* up to -12 dB  (0 to 80% of the scale)  */
+  --lr-meter-mid: #e2cf38;  /* -12 to -3 dB  (80 to 95%)              */
+  --lr-meter-hi:  #e8572e;  /* -3 to 0 dB    (95 to 100%)             */
+  --lr-meter-peak:#f2f2f2;  /* peak-hold line */
+  --lr-meter-rms: rgba(255, 255, 255, 0.28); /* optional average overlay */
+
+  /* ---- Selection and focus: the one cool highlight. Outline and translucent band only, never a filled button ---- */
+  --lr-sel:      #62c8e8;
+  --lr-sel-fill: rgba(98, 200, 232, 0.16);  /* time selection band, menu highlight */
+  --lr-sel-row:  #2f3b40;                   /* opaque equivalent for highlighted rows */
+
+  /* ---- Identity colours (default "Live Room" scheme; replaced as a set by the user's colour scheme) ---- */
+  --lr-id-drums:  #e5677f;
+  --lr-id-guitar: #f2a44e;
+  --lr-id-bass:   #4f9bf2;
+  --lr-id-keys:   #b38bee;
+  --lr-id-vocals: #5fd193;
+  --lr-id-other:  #8e95a8;
+  --lr-id: var(--lr-id-other); /* set per object: style="--lr-id: var(--lr-id-drums)" */
+
+  /* ---- Type ---- */
+  --lr-font: Inter, -apple-system, "Helvetica Neue", sans-serif;
+  --lr-fs-scale: 10px;  /* scale numbers on meters and faders only */
+  --lr-fs-s: 11px;      /* labels, buttons, slots, menus' shortcuts */
+  --lr-fs-m: 12px;      /* default: fields, menus, values */
+  --lr-fs-l: 13px;      /* names: player, track, song, window titles */
+  --lr-fs-counter: 20px;/* the Studio position counter, the only large type */
+  --lr-fw: 400; --lr-fw-med: 500; --lr-fw-bold: 600;
+
+  /* ---- Space ---- */
+  --lr-s1: 2px; --lr-s2: 4px; --lr-s3: 6px; --lr-s4: 8px; --lr-s5: 12px; --lr-s6: 16px;
+
+  /* ---- Sizes ---- */
+  --lr-h-s: 18px;   /* letter buttons, insert and send slots */
+  --lr-h:   22px;   /* default control, panel header, menu row */
+  --lr-h-l: 26px;   /* transport buttons, Record take */
+  --lr-shell-h: 36px;
+  --lr-toolbar-h: 32px;
+  --lr-help-h: 22px;
+  --lr-strip-w: 84px;
+  --lr-strip-w-narrow: 44px;
+  --lr-strip-row-h: 26px;
+  --lr-r: 2px;      /* controls */
+  --lr-r-l: 3px;    /* menus, popovers, windows: the maximum */
+}
+
+/* ================= Base ================= */
+.lr, .lr * { box-sizing: border-box; }
+.lr {
+  font: var(--lr-fw) var(--lr-fs-m)/1.25 var(--lr-font);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "cv11" 1;
+  color: var(--lr-text-2);
+  background: var(--lr-bg-1);
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+  user-select: none;
+}
+.lr svg { display: block; fill: currentColor; }
+.lr-num { font-variant-numeric: tabular-nums; }
+.lr-t1 { color: var(--lr-text-1); } .lr-t3 { color: var(--lr-text-3); }
+.lr-sep { width: 1px; align-self: stretch; background: var(--lr-line); margin: 0 var(--lr-s3); flex: none; }
+.lr-grow { flex: 1 1 auto; }
+
+/* ================= Bars and panels (flush, divided by 1 px lines) ================= */
+.lr-bar {
+  display: flex; align-items: center; gap: var(--lr-s2);
+  height: var(--lr-toolbar-h); padding: 0 var(--lr-s4);
+  background: var(--lr-bg-3); border-bottom: 1px solid var(--lr-line);
+}
+.lr-bar--shell { height: var(--lr-shell-h); }
+.lr-bar__group { display: flex; align-items: center; gap: var(--lr-s1); }
+.lr-bar__label { font-size: var(--lr-fs-s); color: var(--lr-text-3); margin-right: var(--lr-s1); }
+
+.lr-panel { background: var(--lr-bg-2); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.lr-panel + .lr-panel { border-left: 1px solid var(--lr-line); }
+.lr-panel__head {
+  display: flex; align-items: center; gap: var(--lr-s2);
+  height: var(--lr-h); padding: 0 var(--lr-s3) 0 var(--lr-s4); flex: none;
+  background: var(--lr-bg-3); border-bottom: 1px solid var(--lr-line);
+  font-size: var(--lr-fs-s); font-weight: var(--lr-fw-bold); color: var(--lr-text-2);
+  white-space: nowrap; overflow: hidden;
+}
+.lr-panel__head .lr-key { margin-left: auto; }
+.lr-panel.is-focused > .lr-panel__head { color: var(--lr-text-1); box-shadow: inset 0 1px 0 var(--lr-sel); }
+.lr-panel__body { padding: var(--lr-s3) var(--lr-s4); }
+.lr-row { display: flex; align-items: center; gap: var(--lr-s3); min-height: var(--lr-h); }
+.lr-row + .lr-row { margin-top: var(--lr-s1); }
+.lr-row > label, .lr-label { flex: 0 0 96px; font-size: var(--lr-fs-s); color: var(--lr-text-3); }
+.lr-section { border-top: 1px solid var(--lr-line-soft); padding: var(--lr-s3) var(--lr-s4); }
+.lr-section__title { font-size: var(--lr-fs-s); font-weight: var(--lr-fw-bold); color: var(--lr-text-2); display: flex; align-items: center; gap: var(--lr-s2); height: var(--lr-h-s); }
+.lr-chev { width: 0; height: 0; border-left: 4px solid var(--lr-text-3); border-top: 3px solid transparent; border-bottom: 3px solid transparent; }
+.lr-chev--open { transform: rotate(90deg); }
+
+/* ================= Tabs ================= */
+.lr-tabs { display: flex; align-self: stretch; }
+.lr-tab {
+  display: flex; align-items: center; padding: 0 var(--lr-s5);
+  font-size: var(--lr-fs-l); font-weight: var(--lr-fw-med); color: var(--lr-text-3);
+  border-left: 1px solid var(--lr-line); position: relative;
+}
+.lr-tab:last-child { border-right: 1px solid var(--lr-line); }
+.lr-tab:hover { color: var(--lr-text-1); background: var(--lr-bg-4); }
+.lr-tab.is-current { color: var(--lr-text-1); background: var(--lr-bg-1); }
+.lr-tab.is-current::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--lr-lit); }
+.lr-tab.is-current::before { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--lr-bg-1); }
+/* small tabs inside a panel (song tabs, settings sections, lower-zone occupant) */
+.lr-tabs--small .lr-tab { font-size: var(--lr-fs-s); padding: 0 var(--lr-s4); height: var(--lr-h); }
+
+/* ================= Buttons ================= */
+.lr-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--lr-s2);
+  height: var(--lr-h); min-width: var(--lr-h); padding: 0 var(--lr-s4);
+  font: var(--lr-fw-med) var(--lr-fs-s)/1 var(--lr-font); color: var(--lr-text-1);
+  background: var(--lr-bg-4); border: 1px solid var(--lr-line-ctl); border-radius: var(--lr-r);
+  white-space: nowrap; flex: none;
+}
+.lr-btn:hover, .lr-btn.is-hover { background: var(--lr-bg-5); }
+.lr-btn:active, .lr-btn.is-pressed { background: var(--lr-bg-2); }
+.lr-btn.is-on { background: var(--lr-lit); color: var(--lr-text-on-lit); }      /* neutral toggle lit */
+.lr-btn.is-on:hover { background: var(--lr-lit-hover); }
+.lr-btn.is-disabled, .lr-btn:disabled { color: var(--lr-text-off); background: var(--lr-bg-3); }
+.lr-btn.is-focused, .lr-btn:focus-visible { outline: 1px solid var(--lr-sel); outline-offset: 1px; }
+.lr-btn--icon { padding: 0; width: var(--lr-h); }
+.lr-btn--flat { background: transparent; border-color: transparent; color: var(--lr-text-2); }
+.lr-btn--flat:hover { background: var(--lr-bg-4); color: var(--lr-text-1); }
+.lr-btn--l { height: var(--lr-h-l); min-width: var(--lr-h-l); }
+.lr-btn--default { background: var(--lr-lit); color: var(--lr-text-on-lit); }   /* the Return-key button of a dialog */
+.lr-btn--rec { color: var(--lr-rec); }                                          /* record: red glyph when idle */
+.lr-btn--rec.is-on { background: var(--lr-rec); color: #fff; }                   /* recording: filled red */
+.lr-btn--play.is-on { background: var(--lr-mon); color: var(--lr-text-on-lit); }
+.lr-btn--danger { color: #f08a82; }
+.lr-btngroup { display: inline-flex; }
+.lr-btngroup .lr-btn { border-radius: 0; margin-left: -1px; }
+.lr-btngroup .lr-btn:first-child { border-radius: var(--lr-r) 0 0 var(--lr-r); margin-left: 0; }
+.lr-btngroup .lr-btn:last-child { border-radius: 0 var(--lr-r) var(--lr-r) 0; }
+
+/* Letter buttons: R M S I. Square, lit or unlit, as on a console */
+.lr-lb {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--lr-h-s); height: var(--lr-h-s); flex: none;
+  font: var(--lr-fw-bold) var(--lr-fs-s)/1 var(--lr-font); color: var(--lr-text-2);
+  background: var(--lr-bg-4); border: 1px solid var(--lr-line-ctl); border-radius: var(--lr-r);
+}
+.lr-lb:hover { background: var(--lr-bg-5); color: var(--lr-text-1); }
+.lr-lb.is-disabled { color: var(--lr-text-off); background: var(--lr-bg-3); }
+.lr-lb--rec.is-on  { background: var(--lr-rec);  color: #fff; }
+.lr-lb--solo.is-on { background: var(--lr-solo); color: var(--lr-text-on-lit); }
+.lr-lb--mute.is-on { background: var(--lr-mute); color: #fff; }
+.lr-lb--mon.is-on  { background: var(--lr-mon);  color: var(--lr-text-on-lit); }
+/* implied: the state comes from somewhere else (muted because another strip is soloed; a folder with a soloed child) */
+.lr-lb--mute.is-implied { background: var(--lr-mute-dim); color: #9cc0f5; }
+.lr-lb--solo.is-implied { background: var(--lr-solo-dim); color: var(--lr-solo); }
+.lr-lb--rec.is-implied  { background: var(--lr-rec-dim);  color: #f3a59f; }
+/* safe: solo-safe / record-safe: coloured outline, unlit */
+.lr-lb.is-safe { box-shadow: inset 0 0 0 1px currentColor; }
+.lr-lb--solo.is-safe { color: var(--lr-solo); } .lr-lb--rec.is-safe { color: var(--lr-rec); }
+/* count-in: armed and about to record */
+@keyframes lr-blink { 50% { background: var(--lr-rec-dim); } }
+.lr-lb--rec.is-pending, .lr-btn--rec.is-pending { background: var(--lr-rec); color: #fff; animation: lr-blink 0.5s steps(1) infinite; }
+.lr-lbs { display: inline-grid; grid-auto-flow: column; gap: var(--lr-s1); }
+.lr-lb--l { width: var(--lr-h); height: var(--lr-h); font-size: var(--lr-fs-m); }
+
+/* ================= Fields ================= */
+.lr-field {
+  display: inline-flex; align-items: center; height: var(--lr-h); padding: 0 var(--lr-s3);
+  font: var(--lr-fw) var(--lr-fs-m)/1 var(--lr-font); font-variant-numeric: tabular-nums; color: var(--lr-text-1);
+  background: var(--lr-bg-0); border: 1px solid var(--lr-line-soft); border-radius: var(--lr-r);
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lr-field:hover { border-color: var(--lr-tick); }
+.lr-field.is-editing, .lr-field:focus { border-color: var(--lr-sel); background: #0a0a0a; outline: none; }
+.lr-field.is-editing .lr-field__sel { background: var(--lr-sel-fill); }
+.lr-field.is-disabled { color: var(--lr-text-off); border-color: var(--lr-bg-3); }
+.lr-field--num { justify-content: flex-end; text-align: right; }
+.lr-field--s { height: var(--lr-h-s); font-size: var(--lr-fs-s); padding: 0 var(--lr-s2); }
+.lr-field__unit { color: var(--lr-text-3); margin-left: 3px; }
+.lr-field--readout { background: transparent; border-color: transparent; color: var(--lr-text-3); } /* peak readout: not editable */
+.lr-field--readout.is-clipped { color: var(--lr-rec); }
+.lr-select {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: var(--lr-s3);
+  height: var(--lr-h); padding: 0 var(--lr-s3) 0 var(--lr-s4);
+  font: var(--lr-fw) var(--lr-fs-m)/1 var(--lr-font); color: var(--lr-text-1);
+  background: var(--lr-bg-4); border: 1px solid var(--lr-line-ctl); border-radius: var(--lr-r); min-width: 0;
+}
+.lr-select::after { content: ""; flex: none; border-top: 4px solid var(--lr-text-3); border-left: 3px solid transparent; border-right: 3px solid transparent; }
+.lr-select:hover { background: var(--lr-bg-5); }
+.lr-select--s { height: var(--lr-h-s); font-size: var(--lr-fs-s); padding-left: var(--lr-s2); }
+.lr-check { display: inline-flex; align-items: center; gap: var(--lr-s3); color: var(--lr-text-1); }
+.lr-check::before { content: ""; width: 12px; height: 12px; background: var(--lr-bg-0); border: 1px solid var(--lr-tick); border-radius: var(--lr-r); }
+.lr-check.is-on::before { background: var(--lr-lit); border-color: var(--lr-lit); box-shadow: inset 0 0 0 2px var(--lr-bg-0); }
+
+/* Knob (pan, send level): arc indicator, vertical drag. --pos 0..1 */
+.lr-knob { width: 20px; height: 20px; border-radius: 50%; background: var(--lr-bg-4); border: 1px solid var(--lr-line-ctl); position: relative; flex: none; transform: rotate(calc(-135deg + var(--pos, .5) * 270deg)); }
+.lr-knob::after { content: ""; position: absolute; left: 50%; top: 1px; width: 2px; height: 7px; margin-left: -1px; background: var(--lr-text-1); }
+/* Pan as a bar: used in strips, shows direction from centre */
+.lr-pan { position: relative; height: 10px; background: var(--lr-bg-0); border: 1px solid var(--lr-line-soft); border-radius: var(--lr-r); }
+.lr-pan::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--lr-tick); }
+.lr-pan::after { content: ""; position: absolute; top: 1px; bottom: 1px; width: 3px; margin-left: -1px; left: calc(var(--pos, .5) * 100%); background: var(--lr-text-1); }
+
+/* ================= Meter =================
+   Linear in dB over -60..0. Position of a level = 1 + dB/60.
+   Marks: 0 = 1, -6 = .9, -12 = .8, -18 = .7, -24 = .6, -36 = .4, -48 = .2, -60 = 0.
+   Per channel set --lvl (current) and --peak (held peak), both 0..1. */
+.lr-meter { position: relative; display: flex; gap: 1px; height: 100%; flex: none; }
+.lr-meter__ch {
+  position: relative; width: 5px; height: 100%; display: block;
+  background: linear-gradient(to top,
+    var(--lr-meter-lo) 0, var(--lr-meter-lo) 80%,
+    var(--lr-meter-mid) 80%, var(--lr-meter-mid) 95%,
+    var(--lr-meter-hi) 95%, var(--lr-meter-hi) 100%);
+}
+.lr-meter__ch::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: calc((1 - var(--lvl, 0)) * 100%); background: var(--lr-bg-0); }
+.lr-meter__ch::before { content: ""; position: absolute; z-index: 1; left: 0; right: 0; height: 1px; bottom: calc(var(--peak, 0) * 100%); background: var(--lr-meter-peak); }
+.lr-meter__clip { position: absolute; left: 0; right: 0; top: -6px; height: 4px; background: var(--lr-rec-dim); }   /* latching: stays lit until clicked */
+.lr-meter__clip.is-on { background: var(--lr-rec); }
+.lr-meter--wide .lr-meter__ch { width: 8px; }
+.lr-meter--thin .lr-meter__ch { width: 3px; }
+.lr-meter.is-off .lr-meter__ch { background: var(--lr-bg-0); }
+/* horizontal: shell master, compact strip */
+.lr-meter--h { flex-direction: column; height: auto; width: 100%; }
+.lr-meter--h .lr-meter__ch {
+  width: 100%; height: 4px;
+  background: linear-gradient(to right,
+    var(--lr-meter-lo) 0, var(--lr-meter-lo) 80%,
+    var(--lr-meter-mid) 80%, var(--lr-meter-mid) 95%,
+    var(--lr-meter-hi) 95%, var(--lr-meter-hi) 100%);
+}
+.lr-meter--h .lr-meter__ch::after { left: auto; right: 0; top: 0; bottom: 0; height: auto; width: calc((1 - var(--lvl, 0)) * 100%); }
+.lr-meter--h .lr-meter__ch::before { left: calc(var(--peak, 0) * 100%); right: auto; top: 0; bottom: 0; width: 1px; height: auto; }
+.lr-meter--h .lr-meter__clip { left: auto; right: -6px; top: 0; bottom: 0; width: 4px; height: auto; }
+
+/* Scale: numbers and ticks beside a meter or fader. Children: <span style="--at:.8">12</span> */
+.lr-scale { position: relative; height: 100%; width: 18px; flex: none; font-size: var(--lr-fs-scale); color: var(--lr-text-3); }
+.lr-scale > span { position: absolute; right: 5px; bottom: calc(var(--at) * 100%); transform: translateY(50%); line-height: 1; }
+.lr-scale > span::after { content: ""; position: absolute; right: -5px; top: 50%; width: 3px; height: 1px; background: var(--lr-tick); }
+.lr-scale > span.is-unity { color: var(--lr-text-1); font-weight: var(--lr-fw-bold); }
+.lr-scale > span.is-unity::after { background: var(--lr-text-1); width: 4px; }
+.lr-scale--right > span { right: auto; left: 5px; }
+.lr-scale--right > span::after { right: auto; left: -5px; }
+.lr-scale--h { height: 10px; width: 100%; }
+.lr-scale--h > span { right: auto; bottom: 0; left: calc(var(--at) * 100%); transform: translateX(-50%); }
+.lr-scale--h > span::after { right: auto; left: 50%; top: -3px; width: 1px; height: 2px; }
+
+/* ================= Fader =================
+   Law (kept from the current Mixer tab): 6 dB per 1/12 of travel from +12 down to -12, then 12 dB per 1/6.
+   --pos: +12 = 1, +6 = .917, 0 = .833, -6 = .75, -12 = .667, -24 = .5, -36 = .333, -48 = .167, -inf = 0. */
+.lr-fader { position: relative; width: 22px; height: 100%; flex: none; }
+.lr-fader::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: var(--lr-bg-0); border: 1px solid var(--lr-line-soft); border-radius: var(--lr-r); }
+.lr-fader__cap {
+  position: absolute; left: 1px; width: 20px; height: 11px; bottom: calc(var(--pos, .833) * 100% - 5.5px);
+  background: linear-gradient(#dcdcdc, #a4a4a4); border: 1px solid #0a0a0a; border-radius: var(--lr-r);
+}
+.lr-fader__cap::after { content: ""; position: absolute; left: 2px; right: 2px; top: 50%; height: 1px; margin-top: -0.5px; background: #1a1a1a; }
+.lr-fader.is-focused .lr-fader__cap { box-shadow: 0 0 0 1px var(--lr-sel); }
+.lr-fader.is-disabled .lr-fader__cap { background: var(--lr-bg-5); }
+.lr-fader--narrow { width: 16px; } .lr-fader--narrow .lr-fader__cap { width: 14px; height: 9px; bottom: calc(var(--pos, .833) * 100% - 4.5px); }
+.lr-fader--h { width: 100%; height: 18px; }
+.lr-fader--h::before { left: 0; right: 0; top: 50%; bottom: auto; width: auto; height: 4px; margin: -2px 0 0; }
+.lr-fader--h .lr-fader__cap { bottom: 1px; top: 1px; height: auto; width: 9px; left: calc(var(--pos, .833) * 100% - 4.5px); background: linear-gradient(90deg, #dcdcdc, #a4a4a4); }
+.lr-fader--h .lr-fader__cap::after { left: 50%; right: auto; top: 2px; bottom: 2px; width: 1px; height: auto; margin: 0 0 0 -0.5px; }
+
+/* ================= Channel strip =================
+   One component, three sizes. Top to bottom: inserts, sends, output, pan, letter buttons,
+   fader beside meter (both scaled), dB readout + peak readout, name plate with identity stripe. */
+.lr-strip { --lr-id: var(--lr-id-other); display: flex; flex-direction: column; width: var(--lr-strip-w); flex: none; background: var(--lr-bg-2); border-right: 1px solid var(--lr-line); }
+.lr-strip__sect { padding: var(--lr-s1); border-bottom: 1px solid var(--lr-line-soft); display: flex; flex-direction: column; gap: 1px; }
+.lr-strip__sect-title { font-size: var(--lr-fs-scale); color: var(--lr-text-3); padding: 0 var(--lr-s1); height: 12px; line-height: 12px; }
+.lr-slot { display: flex; align-items: center; gap: 3px; height: var(--lr-h-s); padding: 0 var(--lr-s2); font-size: var(--lr-fs-s); color: var(--lr-text-1); background: var(--lr-bg-4); border-radius: var(--lr-r); white-space: nowrap; overflow: hidden; }
+.lr-slot::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--lr-mon); flex: none; } /* per-slot on/bypass light */
+.lr-slot.is-bypassed { color: var(--lr-text-off); } .lr-slot.is-bypassed::before { background: var(--lr-bg-0); }
+.lr-slot.is-empty { background: var(--lr-bg-1); color: var(--lr-text-off); } .lr-slot.is-empty::before { display: none; }
+.lr-slot--send::before { display: none; }
+.lr-slot--send { justify-content: space-between; background: linear-gradient(90deg, var(--lr-bg-5) calc(var(--pos, 0) * 100%), var(--lr-bg-1) 0); } /* level drawn as a bar; drag sideways */
+.lr-strip__btns { display: grid; grid-template-columns: repeat(2, var(--lr-h-s)); gap: var(--lr-s1); justify-content: center; padding: var(--lr-s2) 0; }
+.lr-strip__btns--4 { grid-template-columns: repeat(4, 17px); gap: 1px; } .lr-strip__btns--4 .lr-lb { width: 17px; height: 17px; }
+.lr-levels { flex: 1 1 auto; min-height: 120px; display: flex; justify-content: center; gap: 2px; padding: 10px var(--lr-s1) 7px; }
+.lr-strip__read { display: grid; grid-template-columns: 1fr auto; gap: 1px; padding: 0 var(--lr-s1) var(--lr-s1); }
+.lr-strip__read .lr-field { justify-content: center; padding: 0 2px; }
+.lr-plate { border-top: 3px solid var(--lr-id); background: var(--lr-bg-3); padding: 3px var(--lr-s2) 4px; min-height: 34px; }
+.lr-plate__name { font-size: var(--lr-fs-m); font-weight: var(--lr-fw-bold); color: var(--lr-text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lr-plate__sub { font-size: var(--lr-fs-s); color: var(--lr-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lr-strip.is-selected { background: var(--lr-bg-3); }
+.lr-strip.is-selected .lr-plate { background: var(--lr-bg-5); box-shadow: inset 0 0 0 1px var(--lr-sel); }
+.lr-strip.is-muted .lr-plate__name, .lr-strip.is-muted .lr-meter { opacity: .45; }
+.lr-strip.is-recording { background: linear-gradient(var(--lr-rec-wash), var(--lr-rec-wash)), var(--lr-bg-2); }
+.lr-strip--master { border-left: 1px solid var(--lr-line); width: 100px; background: var(--lr-bg-3); } /* Main mix, Song master, a bus: pinned right */
+.lr-strip--narrow { width: var(--lr-strip-w-narrow); }
+.lr-strip--narrow .lr-strip__btns { grid-template-columns: repeat(2, 16px); } .lr-strip--narrow .lr-lb { width: 16px; height: 16px; }
+.lr-strip--narrow .lr-strip__read { grid-template-columns: 1fr; }
+.lr-strip--narrow .lr-plate__sub { display: none; } .lr-strip--narrow .lr-plate { min-height: 22px; }
+/* compact: one row. Stage (on a player), track headers, inspector lists */
+.lr-strip--row { flex-direction: row; align-items: center; gap: var(--lr-s3); width: auto; height: var(--lr-strip-row-h); padding: 0 var(--lr-s3) 0 0; border-right: 0; border-bottom: 1px solid var(--lr-line-soft); border-left: 3px solid var(--lr-id); }
+.lr-strip--row .lr-plate { border: 0; background: none; padding: 0 0 0 var(--lr-s3); min-height: 0; flex: 1 1 60px; min-width: 0; display: flex; gap: var(--lr-s3); align-items: baseline; }
+.lr-strip--row .lr-fader { flex: 0 1 84px; }
+.lr-strip--row .lr-meter { flex: 0 0 52px; margin-right: 8px; }
+
+/* ================= Menus and popovers ================= */
+.lr-menu {
+  display: inline-block; min-width: 200px; padding: var(--lr-s2) 0;
+  background: var(--lr-bg-3); border: 1px solid var(--lr-line); border-radius: var(--lr-r-l);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5); font-size: var(--lr-fs-m); color: var(--lr-text-1);
+}
+.lr-menu__item { display: flex; align-items: center; height: var(--lr-h); padding: 0 var(--lr-s5) 0 22px; position: relative; white-space: nowrap; }
+.lr-menu__item:hover, .lr-menu__item.is-hl { background: var(--lr-sel-row); }
+.lr-menu__item.is-checked::before { content: ""; position: absolute; left: 8px; top: 7px; width: 7px; height: 4px; border-left: 1.5px solid var(--lr-text-1); border-bottom: 1.5px solid var(--lr-text-1); transform: rotate(-45deg); }
+.lr-menu__item.is-disabled { color: var(--lr-text-off); }
+.lr-menu__item.has-sub::after { content: ""; margin-left: auto; border-left: 4px solid var(--lr-text-3); border-top: 3px solid transparent; border-bottom: 3px solid transparent; }
+.lr-menu__key { margin-left: auto; padding-left: 28px; color: var(--lr-text-3); font-size: var(--lr-fs-m); }
+.lr-menu__sep { height: 1px; margin: var(--lr-s2) 0; background: var(--lr-line-soft); }
+.lr-menu__title { height: var(--lr-h-s); padding: 0 var(--lr-s5) 0 22px; font-size: var(--lr-fs-s); color: var(--lr-text-3); display: flex; align-items: center; }
+.lr-popover { background: var(--lr-bg-2); border: 1px solid var(--lr-line); border-radius: var(--lr-r-l); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5); }
+.lr-window { background: var(--lr-bg-2); border: 1px solid var(--lr-line); border-radius: var(--lr-r-l); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); overflow: hidden; }
+.lr-window__title { height: 26px; display: flex; align-items: center; justify-content: center; background: var(--lr-bg-3); border-bottom: 1px solid var(--lr-line); font-size: var(--lr-fs-l); font-weight: var(--lr-fw-med); color: var(--lr-text-1); position: relative; }
+.lr-lights { position: absolute; left: 9px; top: 50%; margin-top: -6px; display: flex; gap: 8px; }
+.lr-lights i { width: 12px; height: 12px; border-radius: 50%; background: #5a5a5a; }
+.lr-lights i:nth-child(1) { background: #ec6a5e; } .lr-lights i:nth-child(2) { background: #f4bf4f; } .lr-lights i:nth-child(3) { background: #61c554; }
+.lr-list__item { display: flex; align-items: center; gap: var(--lr-s3); height: var(--lr-h); padding: 0 var(--lr-s4); color: var(--lr-text-2); }
+.lr-list__item:hover { background: var(--lr-bg-4); }
+.lr-list__item.is-selected { background: var(--lr-sel-row); color: var(--lr-text-1); }
+
+/* ================= Status ================= */
+.lr-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lr-text-off); flex: none; }
+.lr-dot--ok { background: var(--lr-ok); } .lr-dot--warn { background: var(--lr-warn); } .lr-dot--bad { background: var(--lr-bad); } .lr-dot--rec { background: var(--lr-rec); }
+.lr-status { display: inline-flex; align-items: center; gap: var(--lr-s3); height: var(--lr-h); padding: 0 var(--lr-s4); border-radius: var(--lr-r); font-size: var(--lr-fs-s); color: var(--lr-text-2); white-space: nowrap; }
+.lr-status:hover { background: var(--lr-bg-4); color: var(--lr-text-1); }
+.lr-status--warn { color: var(--lr-warn); } .lr-status--bad { color: #fff; background: var(--lr-bad); }
+.lr-led { display: inline-flex; align-items: center; justify-content: center; height: 14px; padding: 0 4px; font-size: var(--lr-fs-scale); font-weight: var(--lr-fw-bold); color: var(--lr-text-off); background: var(--lr-bg-0); border: 1px solid var(--lr-line-soft); border-radius: var(--lr-r); }
+.lr-led--limit.is-on { background: var(--lr-warn); color: var(--lr-text-on-lit); border-color: var(--lr-warn); }
+.lr-led--clip.is-on { background: var(--lr-rec); color: #fff; border-color: var(--lr-rec); }
+.lr-key { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 15px; padding: 0 4px; font-size: var(--lr-fs-s); color: var(--lr-text-2); background: var(--lr-bg-4); border-radius: var(--lr-r); }
+
+/* ================= Hover-help line (bottom edge of the window) ================= */
+.lr-help { display: flex; align-items: center; gap: var(--lr-s5); height: var(--lr-help-h); padding: 0 var(--lr-s4); background: var(--lr-bg-3); border-top: 1px solid var(--lr-line); font-size: var(--lr-fs-s); color: var(--lr-text-2); white-space: nowrap; overflow: hidden; }
+.lr-help__name { color: var(--lr-text-1); font-weight: var(--lr-fw-bold); }
+.lr-help__act { display: inline-flex; align-items: center; gap: var(--lr-s2); color: var(--lr-text-3); }
+.lr-help__act > span:not(.lr-key) { color: var(--lr-text-2); }
+.lr-help__act.is-held { color: var(--lr-text-1); } .lr-help__act.is-held > span:not(.lr-key) { color: var(--lr-text-1); } .lr-help__act.is-held .lr-key { background: var(--lr-lit); color: var(--lr-text-on-lit); }
+.lr-help__right { margin-left: auto; display: flex; align-items: center; gap: var(--lr-s5); color: var(--lr-text-3); }
+
+/* ================= Empty state ================= */
+.lr-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--lr-s4); padding: var(--lr-s6); text-align: center; color: var(--lr-text-3); height: 100%; }
+.lr-empty__title { font-size: var(--lr-fs-l); font-weight: var(--lr-fw-bold); color: var(--lr-text-1); }
+.lr-empty__text { max-width: 320px; line-height: 1.45; }
+.lr-empty__actions { display: flex; gap: var(--lr-s3); margin-top: var(--lr-s2); }

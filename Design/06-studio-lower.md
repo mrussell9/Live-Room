@@ -1,0 +1,439 @@
+# Studio: the lower zone and the sheets
+
+Spec for what sits under the Studio timeline (Mixer, Editor, Effects) and for the Studio's sheets and dialogs. Mockups: `Design/mockups/studio-lower.html`, frames **a** to **j** (made by `studio-lower.gen.py` beside it; edit the script, not the HTML). The Studio's main window (toolbar, track headers, timeline, inspector, browser) is in `studio.html` and is not covered here.
+
+Binding rules come from `02-direction.md`. Where this document adds something the direction does not have, it says so.
+
+**Needs building** marks anything the app cannot do today. Everything else exists in the app now and only changes its look or its place.
+
+---
+
+## 1. The lower zone
+
+A docked region under the timeline, between the inspector and the browser. One occupant at a time.
+
+| Part | Size | What it is |
+|---|---|---|
+| Divider | 5 px | Drag up or down to resize. Double-click: back to the default height |
+| Zone bar | 22 px | Tabs at the left, what is shown in the middle, view buttons at the right |
+| Body | the rest | Mixer, Editor or Effects |
+
+**Heights.** Default 380 px. Minimum 258 px (below that the zone closes). Maximum: the whole Studio area under the toolbar ("maximised"). The height is remembered per tab, so the Mixer can be tall and the Editor short.
+
+**Tabs and keys.**
+
+| Tab | Key | Opens also when you |
+|---|---|---|
+| Mixer | X | (key or View menu only) |
+| Editor | E | double-click a clip on the timeline |
+| Effects | D | double-click an effect row on a strip or in the inspector |
+
+Pressing the key of the tab that is showing closes the zone. Pressing another tab's key switches. Shift with the key (Shift X, Shift E, Shift D) maximises or restores. Escape: first clears the selection inside the zone, then restores a maximised zone, then closes the zone. D for Effects is new; it is free in the direction's key map.
+
+**Zone bar, left to right.**
+1. Tabs: Mixer, Editor, Effects, each with its key in dim text.
+2. What is shown: a 3 px stripe in the track's colour, the track name, the clip name, a short count ("57 notes · bars 9 to 13"). In the Mixer: "Song mixer · 12 tracks, 2 buses".
+3. Mixer only: **Show** Effects / Sends / Output (three toggles, lit when shown) and **Narrow**.
+4. Maximise (lit while maximised), Close.
+
+**Focus.** Clicking in the zone gives it the keyboard: its bar gets the 1 px selection-coloured top line the direction uses for a focused panel. Single-letter keys then act on the zone (Q quantises notes, Delete removes notes or an effect). Space, R, K and Return always stay with the transport.
+
+**States of the zone.** Closed · open · maximised · empty (see each tab) · locked while recording or exporting (controls that cannot be used are disabled and the help line says "Not while recording: press Stop first").
+
+**Replaces today:** the Song mixer pane and the piano roll were two separate panes that could both be open and squeeze the timeline to nothing [Audit #33]. Now they are tabs of one zone. The close cross on each pane becomes the zone's Close.
+
+---
+
+## 2. Mixer tab (frames a, b, c)
+
+The **Song mixer**: the playback levels of the song's tracks. It uses the shared channel strip from `tokens.css` unchanged.
+
+### 2.1 Order of strips
+
+Left to right: tracks in track order; a folder is a group (its own narrow strip, then the tracks inside it); then an empty gap; then, pinned at the right and never scrolling: the buses, then the Song master. Today the order is the same (tracks, buses, master) but nothing is pinned and folders are left out.
+
+### 2.2 One strip, top to bottom
+
+| # | Part | Size | Control and behaviour | Today |
+|---|---|---|---|---|
+| 1 | Source row | 18 px, 3 px colour stripe on top | Plain text: Wet, Dry, MIDI, Bus, Folder, Song master; "out 3/4" for a track that records one output pair of a drum plugin. Track number at the right. Not a button | Kind is shown only for MIDI. Stripe exists |
+| 2 | Effects | title 12 px + rows of 18 px | One row per effect: green light = on, dark light and dim name = off. Last row "+". If there are more effects than rows, the last row reads "+2 more". A MIDI track shows the player's instrument plugin here (grey light, cannot be removed) | Effect names listed (three at most, "+n more"); a click anywhere opens one menu |
+| 3 | Sends | title + rows of 18 px | One row per send: bus name, level, level bar. Last row "+". Tracks only; buses, MIDI tracks and the Song master have none | Text only ("send Reverb", "2 sends"); set from a menu |
+| 4 | Output | 18 px | Small menu: Song master, or a bus. On a bus it is plain text "Song master"; on the Song master "Main mix" | Text "→ Main mix"; click for a menu |
+| 5 | Pan | 10 px bar | Drag sideways; double-click centre | Slider, same gestures |
+| 6 | Letter buttons | 17 px | I R M S on audio tracks, R M S on MIDI tracks, M S on buses and folders, M on the Song master (its S is disabled) | M and S only |
+| 7 | Fader, meter | the rest, at least 120 px | Fader scale at the left, meter scale at the right, clip light above the meter, automation light above the fader | Fader without scale, meter without scale, peak hold or clip light |
+| 8 | Read-outs | 18 px | Fader value (typed) and held peak (red after a clip) | Fader value only, not typed |
+| 9 | Name plate | 34 px, colour stripe on top | Name, and under it the player (or "Bus", "To Main mix"). Click selects the track; double-click renames | Name at the top |
+
+Widths: 84 px (track), 100 px (bus, Song master), 44 px (narrow, and folder strips).
+
+**Sections 2 to 5 collapse.** The Show buttons in the zone bar, or the small arrow in any section title, hide or show that section on every strip at once. A hidden section leaves a one-line title with a count ("Sends 1") so nothing is invisible. When the zone is too short for a 120 px fader, sections close automatically from the top (Effects first) and reopen when there is room.
+
+**Narrow** (frame c): 44 px. Colour stripe and number, I R / M S in two rows, fader, meter, value, name (two lines, cut if longer; the full name is in a tooltip and the help line). No effects, sends, output or pan; those are in the inspector for the selected track. The Song master stays full width.
+
+**Maximised** (frame b): Shift X. Same strips, taller, every section open (six effect rows, three send rows). This is the "big console".
+
+### 2.3 Every control
+
+| Control | Click | Other gestures | Help-line text |
+|---|---|---|---|
+| Effect row | Select it (Effects tab follows if open) | Double-click: open the Effects tab on it. Option-click: on/off. Click the light: on/off. Drag up or down: reorder. Drag to another strip: move (Option: copy; **needs building**). Delete: remove | "**NBandEQ** Effect 1 on Snare. Click the light on / off · Double-click show in Effects · Drag reorder · ⌫ remove" |
+| Effect "+" | Open the effect picker (section 4.4) | | "**Add effect** Choose a plugin to put on this track, after the ones already here." |
+| Send row | | Drag sideways: level. Shift-drag: fine. Double-click: type. Click the name: choose another bus. Option-click: remove. Scroll: 0.5 dB | "**Send to Reverb** How much of Snare is also sent to the Reverb bus. Drag sideways change · ⇧ Drag fine · Double-click type a value · ⌥ Click remove" |
+| Send "+" | Menu of buses, then "New bus..." | | "**Add send** Send a copy of this track to a bus, for a shared reverb or a group." |
+| Output | Menu: Song master, each bus, "New bus..." | | "**Output** Where this track plays into: the Song master, or a bus." |
+| Pan | | Drag, Shift-drag, double-click centre, type in the inspector | "**Pan** Left or right. Double-click centre." |
+| I | Input monitoring on/off | Option-click: all | "**Monitor input** Hear what is coming in on this track's input." |
+| R | Arm | Option-click: all | "**Arm** This track records on the next Record take. ⇧R" |
+| M | Mute | Option-click: all | "**Mute** Silences this track in the song. M" |
+| S | Solo | Cmd-click: only this one. Shift-click: solo-safe. Option-click: all | "**Solo** Hear only the soloed tracks. S · ⌘ Click only this · ⇧ Click keep it sounding when others are soloed" |
+| Fader | | Drag, Shift-drag fine, double-click 0 dB, scroll 0.5 dB | "**Lead vocals level** How loud this track plays in the song." While dragging: the value |
+| Fader value | Type; Return accepts, Escape cancels | | "**Level** Click to type a value in dB." |
+| Automation light | Show this track's level automation on the timeline (same as A) | | "**Automated** The level follows a line drawn on the timeline. Moving the fader has no lasting effect while it does." |
+| Clip light | Clear | Option-click: clear all | "**Clipped** This track went over 0 dB. Click to clear · ⌥ Click clear all" |
+| Peak read-out | Clear the held peak | | "**Peak** The loudest moment since you last cleared it." |
+| Name plate | Select the track | Double-click: rename. Right-click: the track menu | "**Lead vocals** Yash · wet (recorded as heard). Double-click rename" |
+| Folder arrow | Open or close the group | Option-click: all folders | "**Drums folder** Five tracks, shown as one strip. The meter is the loudest track inside." |
+| Section title | Collapse or open that section on all strips | | "**Effects** Show or hide the effect rows on every strip." |
+| Empty area | Deselect | Right-click: New audio track, New MIDI track, New bus, New folder | |
+
+### 2.4 States
+
+Uses the direction's state rules without change: armed, count-in (R blinks), recording (red wash on the strip), muted (blue M, name and meter dim), muted by solo (dim blue M), soloed, solo-safe (yellow outline), folder with a soloed or muted child (dim S or M on the folder strip), selected (plate one step lighter with a selection outline; the same track is selected in the timeline, the inspector and the Effects tab), clipped.
+
+Added here:
+- **Automated** fader or pan: a small light above the fader, lit neutral. Today the fader cap turns amber.
+- **Plugin problem** on an effect row: the row's light is red and the name is followed by the reason in the help line ("Loading...", "Plugin not found").
+- **Empty mixer:** title "No tracks yet", sentence "Tracks appear here as channel strips once the song has some.", buttons Record take · Import audio... · New track.
+
+### 2.5 Folder strips
+
+A folder has no sound of its own, so its strip has no fader, pan, effects or output: only the arrow, M, S, a thin meter and the name. Closed, it stands for everything inside (frame c). The tracks of an open folder carry a 2 px line under their name plates so the group reads as one block. **Needs building:** folders in the mixer at all (today they are skipped), and the folder meter.
+
+---
+
+## 3. Editor tab (frames d, e, f)
+
+Shows the selected clip. Which editor appears depends on the clip: notes (piano roll), a drummer's notes (drum grid), or audio.
+
+**Shared layout.** A 26 px tool bar. Then a left column exactly as wide as the track headers, and to its right the time area. The time area uses the timeline's own zoom, scroll, grid, snap and playhead, as today: the notes sit directly under their clip. A 15 px bar ruler repeats the bar numbers because the timeline's ruler can be far above (**needs building**, small). Outside the clip's ends the grid is shaded: notes there are not played (as today).
+
+**Empty state:** "Nothing to edit" · "Double-click a clip on the timeline to edit it here." (Today: one line of text.)
+
+### 3.1 Piano roll (frame d)
+
+Tool bar, left to right:
+
+| Control | Does | Key | Today |
+|---|---|---|---|
+| Pointer / Pencil / Eraser | Pointer selects, moves, resizes. Pencil: click adds a note, drag sets its length. Eraser: click or drag removes | 1 / 3 / 5 | No tools. Cmd-click adds a note. **Pencil and eraser need building**; Cmd-click stays as a shortcut |
+| Snap, Grid | The timeline's snap and grid, shown again here | N | Exists (shared) |
+| Quantise | Moves the selected notes (or all) onto the grid | Q | Exists |
+| Strength | 100, 75, 50, 25% | | Exists |
+| Scale, root, kind | Rows outside the scale are darker; root rows carry a line | | **Needs building** |
+| Fold | Show only the rows that have notes | | Exists for drums only; **needs building** for other instruments |
+| Hear | Play a note when you click a key or move a note | | Always on today; the switch **needs building** |
+| Lanes | Which lanes show under the notes: Velocity, and one per controller in the clip | | Lanes exist; choosing them **needs building** |
+
+Left column: clip name (type to rename), track, what it plays through, then for the selection: count, Pitch, Start, Length, Velocity as typed fields (**typed fields need building**; today these change by dragging only). Right of that, the keyboard: 14 px per key, C keys and the scale's root labelled. Click a key to hear it (exists).
+
+Notes: the track's colour; brighter means played harder (exists). Selected notes have the selection-coloured outline (today a white edge).
+
+| Gesture | Does |
+|---|---|
+| Click a note | Select. Shift-click adds or removes |
+| Drag a note | Move in time and pitch; snaps. Shift: ignore snap. Option: copy |
+| Drag a note's right edge | Length |
+| Double-click an empty row | Add a note one grid step long |
+| Drag in empty space | Selection band |
+| Drag a velocity stem | How hard; several selected move together |
+| Arrows | Nudge by one grid step, or one row. Shift Up/Down: an octave |
+| Delete · Cmd A · Cmd D · Q | Delete · select all · duplicate · quantise |
+| Scroll | Up and down through the keys. Sideways and zoom go to the timeline |
+| Escape | Clear the selection; again: close |
+
+All of these exist today except where the table above says otherwise.
+
+Help-line examples: "**Note** A#3 · 10.1.1 · velocity 104. Drag move · Right edge length · ⌥ Drag copy · ⇧ Drag ignore snap". "**Velocity** How hard the note was played, 1 to 127. Drag the stem." "**Quantise** Moves the selected notes onto the grid, by the Strength beside it. Q". "**Scale** Darkens the rows that are not in the chosen scale. It does not change any notes."
+
+### 3.2 Drum grid (frame e)
+
+The same editor when the track's player is a drummer. Differences:
+
+- **Rows are kit pieces by name** (16 px each), read from the drummer's Superior Drummer kit; General MIDI names when the kit cannot be read; "Note 39" when a note has no name. The note number is at the right of the name. The tool bar says where the names came from ("Names from Mason's kit"). Exists.
+- **All drums**: off shows only the pieces this clip plays; on shows the whole kit. Exists (today's "Fold" button, default the same).
+- **A hit is a bar, not a block.** Height and brightness both show how hard it was hit. **Needs building** (today hits are drawn as short blocks with brightness only).
+- **Lanes:** Velocity (stems, exists) · Hi-hat pedal (the pedal controller drawn as a filled curve; today thin bars per message; the curve **needs building**) · Chokes (filled diamond where a cymbal was grabbed, hollow where it was let go; exists). Any other controller in the clip gets a lane as today.
+- No scale controls. Up/Down move a hit to the next piece.
+- Click a piece name to hear it.
+
+Help line: "**Snare** Note 38. A hit: taller and brighter means harder. Click the name hear it". "**Hi-hat pedal** How far the pedal was pressed over time." "**Choke** Where a cymbal was grabbed. Drag to move · ⌫ delete".
+
+### 3.3 Audio clip (frame f): **the view needs building**
+
+Today an audio clip is edited only on the timeline. This view shows the same clip larger, with the same handles, plus typed fields. It adds no new kind of edit and never changes the recording.
+
+| Part | What | Exists as data today |
+|---|---|---|
+| Left column | Clip name · File · Recorded (Wet or Dry, which take) · Start · Length · Offset (where in the file the clip begins) · Gain · Fade in · Fade out | All of it. Typing Start, Length, Offset, Gain and fades **needs building**; today gain moves in 1 dB steps from a menu or by the clip's handle, and fades by handles |
+| Waveform | The clip in its track colour, on the bar grid | Yes (timeline) |
+| Gain line and centre handle | Drag up or down: clip gain. Double-click: 0 dB | Yes |
+| Corner handles | Fade in, fade out. Double-click: remove that fade | Yes |
+| Tool bar | Pointer, Split tool · Snap, Grid · Mute clip (0) · Split at playhead (Cmd T) · Remove fades · Takes (choose which take is heard here) | Yes, all in menus or keys today |
+| Reverse, Normalise | Drawn disabled, labelled "later" | **No. Future; not part of this redesign** |
+
+Help line: "**Clip gain** +2.0 dB. Drag up or down · Double-click 0 dB". "**Fade in** 0.161 s. Drag the corner handle · Double-click remove".
+
+---
+
+## 4. Effects tab (frame g)
+
+The selected track's effects, left to right in the order the sound passes through them. Audio tracks, buses and the Song master have effects. A MIDI track shows one fixed device: its player's instrument plugin, with "Open window" only.
+
+### 4.1 Layout
+
+| Part | Size | What |
+|---|---|---|
+| Track column | as wide as the track headers | The track (stripe, name, player and kind) · Source · count of effects · total delay · **All off** · **Copy chain to...** |
+| In | 26 px | Where the sound enters |
+| Devices | each as wide as it needs | One per effect, flush, 1 px lines between |
+| Add | 118 px | **Add effect**; also the place to drop a plugin dragged from the browser |
+| End | the rest | "then Fader −2.0 dB · to Song master" (the output menu again) |
+
+If the chain is wider than the zone it scrolls sideways; the track column stays.
+
+### 4.2 One device
+
+| Part | Control | Today |
+|---|---|---|
+| Header, 22 px | Grip (drag to reorder) · on/off light · position and name · Open window · Remove | On/off, open, remove, move earlier / later exist in a menu. **Drag to reorder needs building** (the move itself exists) |
+| Second row, 24 px | Preset menu · kind of plugin ("Apple · AU", "VST3") | **Presets need building.** Kind is known |
+| Body | A compact list of the plugin's settings: each a row with name, value and a bar to drag; choices are small menus. Shows the first settings, then "14 of 82 settings · show all". Apple's EQ also draws its curve; a compressor shows how much it is reducing | **Needs building.** Today a plugin can only be opened in its own window |
+| Foot, 18 px | On / Off / Loading... / Skipped · "Delay 1.3 ms" | Status text exists. **Showing the delay needs building** (the app already measures and makes up for it) |
+
+Device states: on · off (dimmed, light dark) · folded to a 26 px column with the name turned on its side (double-click the header; **needs building**) · loading · not found ("The sound passes through unchanged. Its settings are kept." and a Remove button) · being dragged (a selection-coloured line shows where it will land) · locked while recording or exporting (today's message "Effects can't be changed while recording or exporting" goes to the help line).
+
+Gestures: click the light on/off (Option-click: all devices) · drag the header to move · double-click the header fold · Delete removes the selected device (Undo brings it back) · drag a setting's bar to change, Shift fine, double-click type · right-click the header: Open window, Turn on / off, Move earlier, Move later, Remove (today's menu, kept).
+
+Help line: "**NBandEQ** Effect 1 on Lead vocals. Click the light on / off · Drag the header move earlier or later · Double-click the header fold". "**Delay** The time this effect adds. Live Room shifts the track to make up for it." "**All off** Turns every effect on this track off, to compare. Click again to put them back." (**needs building**)
+
+### 4.3 Empty state
+
+"No effects on Lead vocals" · "The track plays as it was recorded." · button **Add effect**. (Today: a disabled menu line "None yet: the track plays as it was recorded".)
+
+### 4.4 Effect picker
+
+A popover from any "+" or **Add effect**. Search field (focused on open; typing filters every plugin), a **By type / By maker** switch, a list of types at the left with counts (All, Recent, EQ, Dynamics, Reverb, Delay, ...), and the plugins at the right, each with its maker and kind. Up/Down move, Return adds to the end of the chain, Option-Return adds and opens its window, Escape closes.
+
+Today: a menu, "Add effect >" listing the player's plugins by name and maker, then "Built into macOS >". By maker reproduces that grouping. **Needs building:** search, grouping by type, Recent. Empty: "No effect plugins are installed" (as today).
+
+---
+
+## 5. Sends and output close-up (frame j)
+
+**Send row** (18 px): bus name at the left, level in dB at the right, and the level drawn as a lighter bar ending in a bright edge. The bar follows the fader law, so half-way is −24 dB.
+
+| State | Looks like |
+|---|---|
+| At rest | Bar, dim level number |
+| Pointer over | Edge brightens |
+| Dragging | Selection outline, exact value in bright text, value also in the help line |
+| Typing | The row becomes a field |
+| No room for another | No "+" row; add from the inspector or make the Sends section taller |
+
+A new send starts at −12 dB. Removing: Option-click, or right-click > Remove send, or drag the level to the far left and release ("Off").
+
+**Needs building:** dragging and typing any level. Today a send is Off or one of eight steps (0, −3, −6, −9, −12, −18, −24, −30 dB) chosen from a menu. The song file already stores any value. The tokens' send row is used as it is, plus the bright edge (a proposed small addition to `tokens.css`).
+
+**Output selector:** a small menu with the Song master and every bus, a tick on the current one, then "New bus...". A track that plays into a bus shows the bus's name. Buses and the Song master show their fixed destination as plain text.
+
+---
+
+## 6. Export sheet and dialogs (frame h)
+
+Sheets drop from under the Studio toolbar, 1 px line, no rounded card, no dimmed window. Return presses the light button, Escape cancels.
+
+### 6.1 Export (Cmd E, File > Export..., Export in the toolbar)
+
+| Row | Control | Today |
+|---|---|---|
+| Make | ☑ The stereo mix · ☑ A file for each track (stems) | Mix always; stems tick box. **Stems without the mix needs building** |
+| Range | Whole song / Loop range, and "Bar 1.1 to 97.1 · 3:12 long". Loop range is disabled with no loop; its help text says "There is no loop range: drag in the ruler to set one" | Exists (called "Whole project") |
+| File type | WAV · 24 bit · sample rate | **Needs building** |
+| Level | ☐ Normalise to −1.0 dB | **Needs building** |
+| Tail | Extra seconds at the end so reverb can ring out | **Needs building** |
+| Name | The file name; stems add the track name | **Needs building** (today the engine names the files) |
+| Save in | Path, shortened from the front so the end is always readable · Choose... | Exists (path was cut off) |
+| Will write | "Quiet 8856.wav and 14 track files · about 1.5 GB" | **Needs building** |
+| Buttons | Cancel · **Export** | Exists |
+
+States: setting up · rendering (progress bar, percent, which track, **Stop**) · done ("Exported the mix and 14 tracks, each as its own file." · Show in Finder · Export again · **Done**) · could not start ("Stop recording first." or the device and folder message) · nothing to export ("There is nothing on the timeline to export yet", Export disabled). All five exist today.
+
+### 6.2 Name dialog
+
+One field, Cancel and a named button (Rename, Create, Save). Used for new song, rename song, save song as, name a take. If the name is refused the reason appears under the field with a red dot and the dialog stays open. Exists.
+
+### 6.3 Confirm dialog
+
+A question as the title, one or two sentences, Cancel and a button named for the action ("Delete folder"). Used for deleting a folder with its tracks, deleting a take, putting away a song. Exists. The sentence always says what is kept and whether Undo works.
+
+---
+
+## 7. Studio settings (frame i)
+
+The gear beside "Tracks" and its "Studio settings" card are removed. The same choices are a **Studio** page in the one Settings window (Cmd ,).
+
+| Control | Does | Today |
+|---|---|---|
+| Colour tracks by: Instrument / Player / Each track's own | As now. One line under it explains the current choice (today's wording, kept) | Exists |
+| Scheme table: Live Room, Bold, Pastel, Neon, Earth, Colour-blind safe | Click a row to choose. Columns are named Drums, Guitar, Bass, Keys, Vocals, Other when colouring by instrument, and Player 1 to 5, No player, 6 and 7 when by player. With "Each track's own" the table is dimmed and cannot be clicked | Exists; the last two colours were not shown |
+| Preview | A few tracks of the open song in the chosen colours | **Needs building** |
+
+Changes apply at once and are kept with the app's settings, as today. No Done button.
+
+Each track's own colour (eight named colours, used only in the third mode) is chosen in Track > Colour and in the inspector instead of only on right-click.
+
+---
+
+## 8. Nothing lost: where every existing function goes
+
+### Song mixer (`StudioMixer.cpp`)
+
+| Today | New home |
+|---|---|
+| Open or close with X or the Mixer button | X; Mixer tab of the lower zone; View > Mixer in lower zone |
+| Close cross | Zone bar Close |
+| Strips in order: tracks, buses, master | Same; buses and Song master pinned right; folders added as groups |
+| Colour line and name at the top | Stripe on the source row and on the name plate; name on the plate |
+| "FX" caption and up to three effect names, "+n more", dim when off, "AU" prefix dropped | Effects rows, same rules |
+| Click the effects area: effects menu | Rows act directly; "+" opens the picker; the old menu is the device's right-click menu |
+| "MIDI" caption on MIDI tracks | Source row "MIDI"; instrument plugin row |
+| "→ Main mix" or bus name; click for output menu | Output selector |
+| "no sends" / "send Reverb" / "2 sends"; click for sends menu | Send rows; closed section shows the count |
+| Pan slider, double-click centre | Pan bar, same |
+| Fader: drag, Shift fine, double-click 0 dB, more room near the top | Shared fader, same gestures; law changes to the shared one (+12 at the top instead of +6) |
+| Fader cap amber when automated, follows the line while playing | Automation light; fader still follows |
+| dB read-out under the fader | Typed fader value, plus held peak |
+| Meter, green / yellow / red | Shared meter with scale, peak hold, clip light |
+| M and S | Same, plus R and I |
+| Mute dims the name and stripe | Shared muted state |
+| Controls disabled while locked (recording) | Same; help line says why |
+| Value spoken in the status line while dragging ("Volume −3.0 dB") | Help line while dragging |
+| Empty text "Tracks appear here as channel strips once the song has some." | Empty state with buttons |
+| Sideways scroll bar | Same, under the track strips only |
+
+### Effects menu and routing menu (`TrackHeader.cpp`)
+
+| Today | New home |
+|---|---|
+| "Effects on *track*" numbered list | Effects rows on the strip; devices in the Effects tab |
+| Open... | Device header Open window; double-click a row |
+| Turn on / Turn off | The light on the row or device |
+| Move earlier / Move later | Drag; also in the device's right-click menu |
+| Remove | Device header Remove; Delete key |
+| Status after the name ("Loading...", an error, "(off)") | Device foot and row light |
+| "None yet: the track plays as it was recorded" | Effects tab empty state |
+| Add effect > plugins "name - maker" | Picker, By maker |
+| Add effect > Built into macOS > | Picker; "Apple · AU" on each |
+| "No effect plugins are installed" | Picker empty state |
+| "Effects can't be changed while recording or exporting" | Help line; controls disabled |
+| Output of *track*: Main mix (through the master) / each bus, ticked | Output selector (named "Song master") |
+| Sends: per bus, Off or one of eight levels, ticked, level after the name | Send rows; "+" menu; any level |
+| "Add a bus with the Track button to play into one or send to one" | "New bus..." at the end of both menus |
+| Track menu: Rename, Colour, Effects..., Output, Sends, Separate outputs, Move up / down, Delete | Main window designer (Track menu and inspector). From the mixer: right-click a name plate shows the same menu |
+
+### Piano roll (`PianoRoll.cpp`)
+
+| Today | New home |
+|---|---|
+| Opens on double-click of a MIDI clip; shares the timeline's time axis | Editor tab; same |
+| Strip: "Piano roll", track · clip, note count, where the names came from, "double-click to add a note" | Zone bar (track, clip, count); tool bar ("Names from"); the hint moves to the help line |
+| Quantise (Q) | Tool bar and Edit > Quantise |
+| Strength 100 / 75 / 50 / 25% | Menu beside Quantise |
+| Fold / "All drums" | "All drums" in the drum grid |
+| Close (Escape) | Zone Close; Escape |
+| Keyboard, C labels, click a key to hear it | Same |
+| Drum rows with names and note numbers; kit names, else General MIDI, else "Note n" | Drum grid, same |
+| Alternate row shading; line under each C | Same; scale shading when Scale is on |
+| Bars and beats as in the timeline; shading outside the clip | Same |
+| Notes brighter when harder; white edge when selected; ghost of the original while copying | Same; selection outline in the selection colour |
+| Click, Shift-click, band select | Same |
+| Drag to move, edge to resize, Option to copy, Shift to ignore snap | Same |
+| Double-click empty space adds a note; Cmd-click-drag draws one | Double-click; Pencil tool; Cmd-click kept |
+| Velocity lane: drag a stem, several together; value in the status line | Same; value in the help line and the Velocity field |
+| Choke lane: diamonds, drag, delete | Chokes lane |
+| Controller lanes (hi-hat pedal is CC 4): bars, drag, delete | Lanes; pedal drawn as a curve |
+| Delete, Cmd A, Cmd D, Q, arrows, Shift-arrows octave | Same keys |
+| Escape: clear selection, then close | Same |
+| Vertical scroll; sideways scroll and zoom passed to the timeline | Same |
+| Locked while recording: look, do not change | Same |
+| Playhead line | Same |
+| Developer paint timings and layout description | Unchanged; not user-facing |
+
+### Sheets (`StudioSheets.cpp`)
+
+| Today | New home |
+|---|---|
+| Export: Whole project / Loop range, range text | Range row |
+| "Also a separate file for each track (stems)" | Make row |
+| Save in, Choose..., default folder Exports beside the song | Save in row, same default |
+| Progress "Rendering n%", Stop | Rendering state |
+| Result text, Show in Finder, Export again, Done | Done state |
+| Failure messages | Could-not-start state |
+| Name card: title, explanation, field, error under it | Name dialog (the explanation becomes help text) |
+| Confirm card | Confirm dialog |
+| Studio settings: Colour tracks by, hint line, six schemes with swatches, hover highlight, Done | Settings > Studio; no Done |
+
+---
+
+## 9. Beginner path and expert path
+
+**A beginner** never needs the lower zone to record and listen back. When they want "the vocals louder" they press X, see every track with a name, a colour and one fader, and drag. The default mixer has Sends closed. The help line names whatever the pointer is on. Empty states say what to do next. Effects are added from a "+" and a searchable list with plain type names; a missing plugin says so in a sentence.
+
+**An expert** gets the things they look for at once: signal order top to bottom, scaled faders and meters with peak hold and clip lights, typed values, sends as controls, routing on the strip, pinned buses and master, Option-click for all, Cmd-click exclusive solo, a full-height console on Shift X, a device chain with reorder by drag, and single keys X, E, D to move between them.
+
+Nothing is hidden behind a mode. The difference is only what is open.
+
+---
+
+## 10. Needs building (summary)
+
+Small (drawing or gestures on data that already exists):
+- Lower zone as one tabbed region with remembered heights and maximise.
+- Shared strip in the Song mixer: scales, peak hold, clip light, typed value, R on strips, pinned buses and master, narrow mode, collapsing sections.
+- Folder strips and folder meter in the mixer.
+- Send rows: drag and type any level.
+- Effect rows on the strip acting directly (light, drag to reorder).
+- Editor: pencil and eraser tools, bar ruler, typed note fields, lane chooser, hear switch, drum hits as velocity bars, pedal lane as a curve.
+- Effects tab with device headers, fold, drag to reorder, status foot.
+- Effect picker with search, types and recent.
+- Settings > Studio page with the preview.
+- Export: name, list of what will be written.
+
+Larger (new function):
+- Input monitoring (I) on Studio tracks.
+- Audio clip editor view.
+- Scale highlight; fold for non-drum clips.
+- Compact settings list for a plugin inside the device; presets; All off; Copy chain to...; showing each effect's delay.
+- Move or copy an effect to another track by dragging.
+- Export: file type, bit depth, sample rate, normalise, tail, stems without the mix.
+
+Not planned: Reverse and Normalise for audio clips (drawn disabled).
+
+---
+
+## 11. Open questions for the owner
+
+1. **Where is the name on a strip?** The brief's list starts the strip with the name plate; the direction and `tokens.css` put the name plate at the bottom, next to the fader. I kept it at the bottom (the shared component) and added a thin source row with the track's colour at the top, so a tall console shows the colour at both ends. If you want the name at the top too, say so.
+2. **Is there always a Song master?** Today a song can have no master track; tracks then play straight to the Main mix. The design always shows a Song master strip. Should every song get one automatically?
+3. **Settings: "Studio" page or "Appearance"?** The direction says track colours go to Appearance; the brief for this work says a Studio page. I drew a Studio page. One of the two documents should change.
+4. **D for the Effects tab.** New key. Agreed?
+5. **Fader top.** The shared fader goes to +12 dB; the Song mixer's goes to +6 today. Is +12 right for song tracks?
+6. **MIDI tracks' fader.** A MIDI track has a fader and pan today. Do they change the sound of the instrument plugin on playback, or should a MIDI strip show no fader?
+7. **Sends before or after the fader?** The design assumes a send follows the track's fader (turn the track down and its reverb goes down too). Is that what the engine does? Do you want a choice per send?
+8. **Hi-hat pedal lane.** Which way up is "open" for your pedal, and does it send a steady stream or only values with hits? The curve assumes a stream. (Your own test with `Tests/hat_record.py` is still to be run.)
+9. **Folder meter and folder fader.** A folder strip shows the loudest track inside. Would you rather a folder had a real fader that turns all its tracks up and down together? That is a new function.
+10. **Plugin settings inside the device.** Worth building for Apple's units first (they have no good windows of their own), others later?
+11. **Export formats.** Is WAV at 24 bit enough for now, or do you need MP3 for sending a rough mix to the band?
+12. **Mixer and timeline at once on a small screen.** At the minimum window height (660) a 380 px mixer leaves about 190 px of timeline. Should the default height be lower on small windows?

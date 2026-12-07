@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Live Room: shell and component sheet</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  /* Mockup scaffolding only (prefix mk-). Nothing here is part of the design system. */
+  html, body { margin: 0; background: #060606; }
+  body { padding: 24px 0 80px; }
+  .mk-screen { width: 1440px; height: 900px; margin: 0 auto; position: relative; display: flex; flex-direction: column; overflow: hidden; outline: 1px solid #333; }
+  .mk-macbar { height: 24px; flex: none; display: flex; align-items: center; padding: 0 14px; gap: 0; background: #1d1d1d; color: #e8e8e8; font-size: 13px; border-bottom: 1px solid #000; position: relative; z-index: 5; }
+  .mk-macbar > span { padding: 0 9px; height: 22px; display: flex; align-items: center; border-radius: 4px; position: relative; }
+  .mk-macbar > span.app { font-weight: 600; }
+  .mk-macbar > span.open { background: #4a4a4a; }
+  .mk-macbar .right { margin-left: auto; color: #cfcfcf; }
+  .mk-macbar .lr-menu { position: absolute; left: 0; top: 23px; min-width: 250px; }
+  .mk-window { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .mk-body { flex: 1; display: flex; min-height: 0; }
+  .mk-main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--lr-bg-1); }
+  .mk-note { font-size: 11px; color: var(--lr-text-off); }
+  .mk-logo { width: 18px; height: 18px; margin: 0 10px 0 70px; flex: none; }
+  .mk-master { display: flex; align-items: center; gap: 6px; }
+  .mk-master__meter { width: 132px; padding-right: 8px; }
+  .mk-master__meter .lr-scale { margin-top: 3px; }
+  .mk-sheet { width: 1440px; margin: 40px auto 0; border: 1px solid var(--lr-line); background: var(--lr-bg-1); }
+  .mk-sheet h1 { margin: 0; padding: 0 8px; height: 28px; line-height: 28px; font-size: 13px; font-weight: 600; color: var(--lr-text-1); background: var(--lr-bg-3); border-bottom: 1px solid var(--lr-line); }
+  .mk-grid { display: flex; border-bottom: 1px solid var(--lr-line); }
+  .mk-grid > .lr-panel { flex: 1 1 0; }
+  .mk-cell { padding: 8px; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: flex-start; }
+  .mk-ex { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+  .mk-ex > small, .mk-cap { font-size: 10px; color: var(--lr-text-3); }
+  .mk-strips { display: flex; height: 452px; border-left: 1px solid var(--lr-line); }
+  .mk-col { display: flex; flex-direction: column; }
+  .mk-lbgrid { display: grid; grid-template-columns: 96px repeat(4, 30px); gap: 5px 0; align-items: center; font-size: 11px; }
+  .mk-lbgrid b { font-weight: 400; color: var(--lr-text-3); font-size: 10px; text-align: left; }
+  .mk-swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1px; width: 100%; }
+  .mk-sw { height: 40px; padding: 3px 5px; font-size: 10px; display: flex; flex-direction: column; justify-content: flex-end; color: #fff; text-shadow: 0 0 2px #000; border: 1px solid var(--lr-line-soft); }
+  .mk-bigmeter { display: flex; height: 220px; gap: 2px; padding: 10px 4px 7px; background: var(--lr-bg-2); border: 1px solid var(--lr-line-soft); }
+  .mk-settings { width: 700px; height: 404px; display: flex; flex-direction: column; }
+  .mk-settings__body { flex: 1; display: flex; min-height: 0; }
+  .mk-settings__nav { width: 150px; background: var(--lr-bg-1); border-right: 1px solid var(--lr-line); padding: 4px 0; }
+  .mk-settings__page { flex: 1; padding: 10px 16px; }
+  .mk-settings__page .lr-row > label { flex-basis: 130px; }
+  .mk-inrow { display: grid; grid-template-columns: 70px 1fr 120px 44px; gap: 8px; align-items: center; height: 20px; font-size: 11px; border-bottom: 1px solid var(--lr-line-soft); }
+  .mk-pop { width: 316px; }
+  .mk-pop .lr-row > label { flex-basis: 118px; }
+  .mk-pop__head { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-bottom: 1px solid var(--lr-line); background: var(--lr-bg-3); color: var(--lr-text-1); font-weight: 600; font-size: 12px; }
+</style>
+</head>
+<body class="lr">
+
+<!-- Icons: one set, 16 px grid, single colour -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="2.3 2.1"/><circle cx="8" cy="8" r="3.6" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 16 16"><path d="M5 1h6a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1zm.5 2v9h5V3zM7 13v1h2v-1z" fill-rule="evenodd"/></symbol>
+    <symbol id="i-play" viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9"/></symbol>
+    <symbol id="i-rec" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/></symbol>
+    <symbol id="i-start" viewBox="0 0 16 16"><path d="M3 3h2v10H3zM13 3v10L6 8z"/></symbol>
+    <symbol id="i-loop" viewBox="0 0 16 16"><path d="M5 4h6a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H7v2L4 11.2 7 8.5v2h4a1.5 1.5 0 0 0 1.5-1.5V7A1.5 1.5 0 0 0 11 5.5H5A1.5 1.5 0 0 0 3.5 7v1H2V7a3 3 0 0 1 3-3z"/></symbol>
+    <symbol id="i-click" viewBox="0 0 16 16"><path d="M6 2h4l3 12H3zm.9 1.5L5 12h6L9.1 3.5zM7.4 10l3.9-6 1 .7L8.6 10z" fill-rule="evenodd"/></symbol>
+    <symbol id="i-snap" viewBox="0 0 16 16"><path d="M3 2h3v6a2 2 0 0 0 4 0V2h3v6A5 5 0 0 1 3 8zm0 0h3v2H3zm7 0h3v2h-3z" fill-rule="evenodd"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5V3z"/></symbol>
+    <symbol id="i-next" viewBox="0 0 16 16"><path d="m6 3 5 5-5 5V3z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M7.2 3h1.6v4.2H13v1.6H8.8V13H7.2V8.8H3V7.2h4.2z"/></symbol>
+    <symbol id="i-pointer" viewBox="0 0 16 16"><path d="M4 1.5v12l3-3 2 4.5 1.8-.8-2-4.4H13z"/></symbol>
+    <symbol id="i-split" viewBox="0 0 16 16"><path d="M7.3 1h1.4v14H7.3zM2 5l4 3-4 3zm12 0v6l-4-3z"/></symbol>
+  </defs>
+</svg>
+
+<!-- ============================ 1. SHELL, 1440 x 900 ============================ -->
+<div class="mk-screen">
+
+  <!-- macOS menu bar (drawn by the system; shown with Transport open; items that need the Studio timeline are disabled on the Stage) -->
+  <div class="mk-macbar">
+    <span>&#63743;</span>
+    <span class="app">Live Room</span>
+    <span>File</span>
+    <span>Edit</span>
+    <span>View</span>
+    <span>Track</span>
+    <span class="open">Transport
+      <div class="lr-menu">
+        <div class="lr-menu__item">Play / Stop<span class="lr-menu__key">Space</span></div>
+        <div class="lr-menu__item">Record take<span class="lr-menu__key">R</span></div>
+        <div class="lr-menu__item">Go to start<span class="lr-menu__key">&#8617;</span></div>
+        <div class="lr-menu__sep"></div>
+        <div class="lr-menu__item is-disabled">Previous marker<span class="lr-menu__key">,</span></div>
+        <div class="lr-menu__item is-disabled">Next marker<span class="lr-menu__key">.</span></div>
+        <div class="lr-menu__sep"></div>
+        <div class="lr-menu__item is-disabled">Loop<span class="lr-menu__key">L</span></div>
+        <div class="lr-menu__item is-disabled">Punch in / out<span class="lr-menu__key">&#8679;P</span></div>
+        <div class="lr-menu__item is-checked is-hl">Click<span class="lr-menu__key">K</span></div>
+        <div class="lr-menu__item has-sub">Count-in</div>
+        <div class="lr-menu__item">Tap tempo<span class="lr-menu__key">&#8679;T</span></div>
+        <div class="lr-menu__sep"></div>
+        <div class="lr-menu__item">Previous scene<span class="lr-menu__key">Page Up</span></div>
+        <div class="lr-menu__item">Next scene<span class="lr-menu__key">Page Down</span></div>
+        <div class="lr-menu__item">Update scene<span class="lr-menu__key">&#8984;S</span></div>
+        <div class="lr-menu__item">Save as new scene<span class="lr-menu__key">&#8679;&#8984;S</span></div>
+        <div class="lr-menu__sep"></div>
+        <div class="lr-menu__item">All sound off<span class="lr-menu__key">&#8984;.</span></div>
+      </div>
+    </span>
+    <span>Window</span>
+    <span>Help</span>
+    <span class="right lr-num">Sun 6 Dec&nbsp;&nbsp;20:14</span>
+  </div>
+
+  <div class="mk-window">
+
+    <!-- Shared shell strip: global things only. Doubles as the title bar. -->
+    <div class="lr-bar lr-bar--shell" style="position:relative; padding-left:0">
+      <span class="lr-lights"><i></i><i></i><i></i></span>
+      <svg class="mk-logo" viewBox="0 0 18 18"><rect x="1.5" y="1.5" width="15" height="15" rx="3" fill="none" stroke="#e8e8e8" stroke-width="1.6"/><circle cx="9" cy="9" r="3" fill="#e5533d"/></svg>
+      <div class="lr-tabs">
+        <div class="lr-tab is-current">Stage</div>
+        <div class="lr-tab">Mixer</div>
+        <div class="lr-tab">Studio</div>
+      </div>
+      <span class="lr-grow"></span>
+
+      <!-- recording state + Stop -->
+      <span class="lr-status" style="gap:8px"><i class="lr-dot lr-dot--rec"></i><span class="lr-t1" style="font-weight:600">Take 4</span><span>Quiet 8856</span><span class="lr-t1 lr-num">01:23</span></span>
+      <span class="lr-btn"><svg width="12" height="12"><use href="#i-stop"/></svg>Stop</span>
+      <span class="lr-sep"></span>
+
+      <!-- engine status: judged, clickable -->
+      <span class="lr-status"><i class="lr-dot lr-dot--ok"></i>UMC1820 &middot; 48 kHz &middot; 5.8 ms</span>
+      <!-- phones -->
+      <span class="lr-status" style="gap:3px"><svg width="14" height="14"><use href="#i-phone"/></svg>3</span>
+      <span class="lr-sep"></span>
+
+      <!-- the one output master -->
+      <div class="mk-master">
+        <span class="lr-bar__label">Output</span>
+        <div class="mk-master__meter">
+          <div class="lr-meter lr-meter--h">
+            <i class="lr-meter__clip"></i>
+            <i class="lr-meter__ch" style="--lvl:.74;--peak:.86"></i>
+            <i class="lr-meter__ch" style="--lvl:.70;--peak:.84"></i>
+          </div>
+          <div class="lr-scale lr-scale--h"><span style="--at:0">60</span><span style="--at:.2">48</span><span style="--at:.4">36</span><span style="--at:.6">24</span><span style="--at:.8">12</span><span style="--at:.9">6</span><span style="--at:1">0</span></div>
+        </div>
+        <span class="lr-led lr-led--limit is-on">Lim</span>
+        <div class="lr-fader lr-fader--h" style="width:76px;--pos:.79"><i class="lr-fader__cap"></i></div>
+        <span class="lr-field lr-field--num" style="width:62px">&#8722;3.0<span class="lr-field__unit">dB</span></span>
+      </div>
+      <span class="lr-sep"></span>
+      <span class="lr-btn lr-btn--icon lr-btn--flat"><svg width="16" height="16"><use href="#i-gear"/></svg></span>
+    </div>
+
+    <!-- The current tab's own toolbar (indicative: the Stage designer owns its contents) -->
+    <div class="lr-bar">
+      <span class="lr-btn"><svg width="12" height="12"><use href="#i-plus"/></svg>Add player</span>
+      <span class="lr-sep"></span>
+      <span class="lr-btngroup"><span class="lr-btn is-on">Perform</span><span class="lr-btn">Edit</span></span>
+      <span class="lr-sep"></span>
+      <span class="lr-bar__label">Scene</span>
+      <span class="lr-btn lr-btn--icon"><svg width="14" height="14"><use href="#i-prev"/></svg></span>
+      <span class="lr-select" style="width:190px">2 &nbsp;Quiet 8856</span>
+      <span class="lr-btn lr-btn--icon"><svg width="14" height="14"><use href="#i-next"/></svg></span>
+      <span class="lr-bar__label" style="margin-left:6px">Next</span><span class="lr-t1" style="font-size:11px">3 &nbsp;Harbour lights</span>
+      <span class="lr-sep"></span>
+      <span class="lr-btn lr-btn--icon"><svg width="14" height="14"><use href="#i-click"/></svg></span>
+      <span class="lr-field lr-field--num" style="width:74px">120.0<span class="lr-field__unit">bpm</span></span>
+      <span class="lr-field" style="width:38px;justify-content:center">4/4</span>
+      <span class="lr-btn">Tap</span>
+      <span class="lr-grow"></span>
+      <span class="lr-bar__label">Into</span>
+      <span class="lr-select" style="width:150px">Quiet 8856</span>
+      <span class="lr-btn lr-btn--l lr-btn--rec is-on" style="padding:0 12px;font-size:12px"><svg width="12" height="12"><use href="#i-rec"/></svg>Recording take 4</span>
+    </div>
+
+    <div class="mk-body">
+      <div class="mk-main">
+        <div class="lr-empty">
+          <div class="lr-empty__title">The room is empty</div>
+          <div class="lr-empty__text">Add the first player, choose their input and their sound. Everyone you add appears here, in the Mixer and in new recordings.</div>
+          <div class="lr-empty__actions"><span class="lr-btn lr-btn--default">Add player</span><span class="lr-btn">Set up the room...</span></div>
+          <div class="mk-note" style="margin-top:28px">Placeholder: each tab's main view goes here. Panels are flush; this view never hides.</div>
+        </div>
+      </div>
+      <div class="lr-panel is-focused" style="width:264px;flex:none;border-left:1px solid var(--lr-line)">
+        <div class="lr-panel__head">Inspector<span class="lr-key">I</span></div>
+        <div class="lr-empty">
+          <div class="lr-empty__title">Nothing selected</div>
+          <div class="lr-empty__text">Click a player to see their input, plugin and levels.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hover-help line -->
+    <div class="lr-help">
+      <span class="lr-help__name">Output master</span>
+      <span>Level of everything leaving the main outputs, before the limiter.</span>
+      <span class="lr-help__act">Drag<span>change</span></span>
+      <span class="lr-help__act is-held"><span class="lr-key">&#8679;</span>Drag<span>fine</span></span>
+      <span class="lr-help__act">Double-click<span>0 dB</span></span>
+      <span class="lr-help__act">Click the number<span>type a value</span></span>
+      <span class="lr-help__right"><span><i class="lr-dot lr-dot--warn" style="display:inline-block;margin-right:5px"></i>John's phone reconnected &middot; 2 messages</span><span>All changes saved</span><span class="lr-key">?</span></span>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 2. COMPONENT SHEET ============================ -->
+<div class="mk-sheet">
+  <h1>Component sheet: every shared component in its states (classes from tokens.css)</h1>
+
+  <!-- ---------- Channel strips ---------- -->
+  <div class="mk-grid">
+    <div class="lr-panel" style="flex:0 0 678px">
+      <div class="lr-panel__head">Channel strip: full (84), output (100), narrow (44)</div>
+      <div class="mk-strips">
+
+        <!-- full, normal -->
+        <div class="lr-strip" style="--lr-id:var(--lr-id-vocals)">
+          <div class="lr-strip__sect"><div class="lr-strip__sect-title">Effects</div><div class="lr-slot">Mantra</div><div class="lr-slot is-bypassed">NBandEQ</div><div class="lr-slot is-empty">+</div></div>
+          <div class="lr-strip__sect"><div class="lr-strip__sect-title">Sends</div><div class="lr-slot lr-slot--send" style="--pos:.55">Reverb<span class="lr-t3">&#8722;12</span></div><div class="lr-slot is-empty">+</div></div>
+          <div class="lr-strip__sect"><span class="lr-select lr-select--s">Main mix</span><div class="lr-pan" style="--pos:.5;margin-top:3px"></div></div>
+          <div class="lr-strip__btns lr-strip__btns--4"><span class="lr-lb lr-lb--mon">I</span><span class="lr-lb lr-lb--rec">R</span><span class="lr-lb lr-lb--mute">M</span><span class="lr-lb lr-lb--solo">S</span></div>
+          <div class="lr-levels">
+            <div class="lr-scale"><span style="--at:1">12</span><span style="--at:.917">6</span><span style="--at:.833" class="is-unity">0</span><span style="--at:.75">6</span><span style="--at:.667">12</span><span style="--at:.5">24</span><span style="--at:.333">36</span><span style="--at:.167">48</span><span style="--at:0">&#8734;</span></div>
+            <div class="lr-fader" style="--pos:.833"><i class="lr-fader__cap"></i></div>
+            <div class="lr-meter"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.66;--peak:.78"></i><i class="lr-meter__ch" style="--lvl:.62;--peak:.75"></i></div>
+            <div class="lr-scale lr-scale--right"><span style="--at:1">0</span><span style="--at:.8">12</span><span style="--at:.6">24</span><span style="--at:.4">36</span><span style="--at:.2">48</span><span style="--at:0">60</span></div>
+          </div>
+          <div class="lr-strip__read"><span class="lr-field lr-field--s">0.0<span class="lr-field__unit">dB</span></span><span class="lr-field lr-field--s lr-field--readout">&#8722;13.2</span></div>
+          <div class="lr-plate"><div class="lr-plate__name">Vocals</div><div class="lr-plate__sub">Yash</div></div>
+        </div>
+
+        <!-- full, selected + armed, value being typed -->
+        <div class="lr-strip is-selected" style="--lr-id:var(--lr-id-guitar)">
+          <div class="lr-strip__sect"><div class="lr-strip__sect-title">Effects</div><div class="lr-slot">Tone King</div><div class="lr-slot is-empty">+</div><div class="lr-slot is-empty" style="visibility:hidden">+</div></div>
+          <div class="lr-strip__sect"><div class="lr-strip__sect-title">Sends</div><div class="lr-slot is-empty">+</div><div class="lr-slot is-empty" style="visibility:hidden">+</div></div>
+          <div class="lr-strip__sect"><span class="lr-select lr-select--s">Main mix</span><div class="lr-pan" style="--pos:.3;margin-top:3px"></div></div>
+          <div class="lr-strip__btns lr-strip__btns--4"><span class="lr-lb lr-lb--mon is-on">I</span><span class="lr-lb lr-lb--rec is-on">R</span><span class="lr-lb lr-lb--mute">M</span><span class="lr-lb lr-lb--solo">S</span></div>
+          <div class="lr-levels">
+            <div class="lr-scale"><span style="--at:1">12</span><span style="--at:.917">6</span><span style="--at:.833" class="is-unity">0</span><span style="--at:.75">6</span><span style="--at:.667">12</span><span style="--at:.5">24</span><span style="--at:.333">36</span><span style="--at:.167">48</span><span style="--at:0">&#8734;</span></div>
+            <div class="lr-fader is-focused" style="--pos:.6"><i class="lr-fader__cap"></i></div>
+            <div class="lr-meter"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.83;--peak:.9"></i><i class="lr-meter__ch" style="--lvl:.8;--peak:.88"></i></div>
+            <div class="lr-scale lr-scale--right"><span style="--at:1">0</span><span style="--at:.8">12</span><span style="--at:.6">24</span><span style="--at:.4">36</span><span style="--at:.2">48</span><span style="--at:0">60</span></div>
+          </div>
+          <div class="lr-strip__read"><span class="lr-field lr-field--s is-editing"><span class="lr-field__sel">&#8722;16.0</span></span><span class="lr-field lr-field--s lr-field--readout">&#8722;6.1</span></div>
+          <div class="lr-plate"><div class="lr-plate__name">Electric</div><div class="lr-plate__sub">Yash</div></div>
+        </div>
+
+        <!-- full, recording + clipped -->
+        <div class="lr-strip is-recording" style="--lr-id:var(--lr-id-drums)">
+          <div class="lr-strip__sect"><div class="lr-strip__sect-title">Effects</div><div class="lr-slot">Superior Dr&hellip;</div><div class="lr-slot is-empty">+</div><div class="lr-slot is-empty" style="visibility:hidden">+</div></div>
+          <div class="lr-strip__sect"><div class="lr-strip__sect-title">Sends</div><div class="lr-slot lr-slot--send" style="--pos:.3">Reverb<span class="lr-t3">&#8722;24</span></div><div class="lr-slot is-empty">+</div></div>
+          <div class="lr-strip__sect"><span class="lr-select lr-select--s">Main mix</span><div class="lr-pan" style="--pos:.5;margin-top:3px"></div></div>
+          <div class="lr-strip__btns lr-strip__btns--4"><span class="lr-lb lr-lb--mon is-disabled">I</span><span class="lr-lb lr-lb--rec is-on">R</span><span class="lr-lb lr-lb--mute">M</span><span class="lr-lb lr-lb--solo is-on">S</span></div>
+          <div class="lr-levels">
+            <div class="lr-scale"><span style="--at:1">12</span><span style="--at:.917">6</span><span style="--at:.833" class="is-unity">0</span><span style="--at:.75">6</span><span style="--at:.667">12</span><span style="--at:.5">24</span><span style="--at:.333">36</span><span style="--at:.167">48</span><span style="--at:0">&#8734;</span></div>
+            <div class="lr-fader" style="--pos:.69"><i class="lr-fader__cap"></i></div>
+            <div class="lr-meter"><i class="lr-meter__clip is-on"></i><i class="lr-meter__ch" style="--lvl:.97;--peak:1"></i><i class="lr-meter__ch" style="--lvl:.93;--peak:.99"></i></div>
+            <div class="lr-scale lr-scale--right"><span style="--at:1">0</span><span style="--at:.8">12</span><span style="--at:.6">24</span><span style="--at:.4">36</span><span style="--at:.2">48</span><span style="--at:0">60</span></div>
+          </div>
+          <div class="lr-strip__read"><span class="lr-field lr-field--s">&#8722;10.0<span class="lr-field__unit">dB</span></span><span class="lr-field lr-field--s lr-field--readout is-clipped">+0.4</span></div>
+          <div class="lr-plate"><div class="lr-plate__name">Drums</div><div class="lr-plate__sub">Mason</div></div>
+        </div>
+
+        <!-- full, muted -->
+        <div class="lr-strip is-muted" style="--lr-id:var(--lr-id-bass)">
+          <div class="lr-strip__sect"><div class="lr-strip__sect-title">Effects</div><div class="lr-slot">Darkglass</div><div class="lr-slot is-empty">+</div><div class="lr-slot is-empty" style="visibility:hidden">+</div></div>
+          <div class="lr-strip__sect"><div class="lr-strip__sect-title">Sends</div><div class="lr-slot is-empty">+</div><div class="lr-slot is-empty" style="visibility:hidden">+</div></div>
+          <div class="lr-strip__sect"><span class="lr-select lr-select--s">Main mix</span><div class="lr-pan" style="--pos:.5;margin-top:3px"></div></div>
+          <div class="lr-strip__btns lr-strip__btns--4"><span class="lr-lb lr-lb--mon">I</span><span class="lr-lb lr-lb--rec">R</span><span class="lr-lb lr-lb--mute is-on">M</span><span class="lr-lb lr-lb--solo">S</span></div>
+          <div class="lr-levels">
+            <div class="lr-scale"><span style="--at:1">12</span><span style="--at:.917">6</span><span style="--at:.833" class="is-unity">0</span><span style="--at:.75">6</span><span style="--at:.667">12</span><span style="--at:.5">24</span><span style="--at:.333">36</span><span style="--at:.167">48</span><span style="--at:0">&#8734;</span></div>
+            <div class="lr-fader" style="--pos:.59"><i class="lr-fader__cap"></i></div>
+            <div class="lr-meter"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.5;--peak:.6"></i><i class="lr-meter__ch" style="--lvl:.5;--peak:.6"></i></div>
+            <div class="lr-scale lr-scale--right"><span style="--at:1">0</span><span style="--at:.8">12</span><span style="--at:.6">24</span><span style="--at:.4">36</span><span style="--at:.2">48</span><span style="--at:0">60</span></div>
+          </div>
+          <div class="lr-strip__read"><span class="lr-field lr-field--s">&#8722;16.3<span class="lr-field__unit">dB</span></span><span class="lr-field lr-field--s lr-field--readout">&#8722;24.0</span></div>
+          <div class="lr-plate"><div class="lr-plate__name">Bass</div><div class="lr-plate__sub">John</div></div>
+        </div>
+
+        <!-- full, muted by solo; effects and sends collapsed -->
+        <div class="lr-strip is-muted" style="--lr-id:var(--lr-id-keys)">
+          <div class="lr-strip__sect"><div class="lr-strip__sect-title"><span class="lr-chev" style="display:inline-block;margin-right:3px"></span>Effects 2</div></div>
+          <div class="lr-strip__sect"><div class="lr-strip__sect-title"><span class="lr-chev" style="display:inline-block;margin-right:3px"></span>Sends 0</div></div>
+          <div class="lr-strip__sect"><span class="lr-select lr-select--s">Main mix</span><div class="lr-pan" style="--pos:.7;margin-top:3px"></div></div>
+          <div class="lr-strip__btns lr-strip__btns--4"><span class="lr-lb lr-lb--mon">I</span><span class="lr-lb lr-lb--rec">R</span><span class="lr-lb lr-lb--mute is-implied">M</span><span class="lr-lb lr-lb--solo is-safe">S</span></div>
+          <div class="lr-levels">
+            <div class="lr-scale"><span style="--at:1">12</span><span style="--at:.917">6</span><span style="--at:.833" class="is-unity">0</span><span style="--at:.75">6</span><span style="--at:.667">12</span><span style="--at:.5">24</span><span style="--at:.333">36</span><span style="--at:.167">48</span><span style="--at:0">&#8734;</span></div>
+            <div class="lr-fader" style="--pos:.833"><i class="lr-fader__cap"></i></div>
+            <div class="lr-meter"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.58;--peak:.7"></i><i class="lr-meter__ch" style="--lvl:.61;--peak:.72"></i></div>
+            <div class="lr-scale lr-scale--right"><span style="--at:1">0</span><span style="--at:.8">12</span><span style="--at:.6">24</span><span style="--at:.4">36</span><span style="--at:.2">48</span><span style="--at:0">60</span></div>
+          </div>
+          <div class="lr-strip__read"><span class="lr-field lr-field--s">0.0<span class="lr-field__unit">dB</span></span><span class="lr-field lr-field--s lr-field--readout">&#8722;18.5</span></div>
+          <div class="lr-plate"><div class="lr-plate__name">Keys</div><div class="lr-plate__sub">Ana</div></div>
+        </div>
+
+        <!-- narrow x3 -->
+        <div class="lr-strip lr-strip--narrow" style="--lr-id:var(--lr-id-vocals)">
+          <div class="lr-strip__btns"><span class="lr-lb lr-lb--mute">M</span><span class="lr-lb lr-lb--solo">S</span></div>
+          <div class="lr-levels"><div class="lr-fader lr-fader--narrow" style="--pos:.833"><i class="lr-fader__cap"></i></div><div class="lr-meter"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.66;--peak:.78"></i><i class="lr-meter__ch" style="--lvl:.62;--peak:.75"></i></div></div>
+          <div class="lr-strip__read"><span class="lr-field lr-field--s">0.0</span></div>
+          <div class="lr-plate"><div class="lr-plate__name">Vocals</div></div>
+        </div>
+        <div class="lr-strip lr-strip--narrow is-selected" style="--lr-id:var(--lr-id-guitar)">
+          <div class="lr-strip__btns"><span class="lr-lb lr-lb--mute">M</span><span class="lr-lb lr-lb--solo is-on">S</span></div>
+          <div class="lr-levels"><div class="lr-fader lr-fader--narrow" style="--pos:.6"><i class="lr-fader__cap"></i></div><div class="lr-meter"><i class="lr-meter__clip is-on"></i><i class="lr-meter__ch" style="--lvl:.83;--peak:.9"></i><i class="lr-meter__ch" style="--lvl:.8;--peak:.88"></i></div></div>
+          <div class="lr-strip__read"><span class="lr-field lr-field--s">&#8722;16.0</span></div>
+          <div class="lr-plate"><div class="lr-plate__name">Electric</div></div>
+        </div>
+        <div class="lr-strip lr-strip--narrow is-muted" style="--lr-id:var(--lr-id-bass)">
+          <div class="lr-strip__btns"><span class="lr-lb lr-lb--mute is-implied">M</span><span class="lr-lb lr-lb--solo">S</span></div>
+          <div class="lr-levels"><div class="lr-fader lr-fader--narrow" style="--pos:.59"><i class="lr-fader__cap"></i></div><div class="lr-meter"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.5;--peak:.6"></i><i class="lr-meter__ch" style="--lvl:.5;--peak:.6"></i></div></div>
+          <div class="lr-strip__read"><span class="lr-field lr-field--s">&#8722;16.3</span></div>
+          <div class="lr-plate"><div class="lr-plate__name">Bass</div></div>
+        </div>
+
+        <span class="lr-grow" style="width:24px;background:var(--lr-bg-1)"></span>
+
+        <!-- output strip: Main mix / Song master -->
+        <div class="lr-strip lr-strip--master" style="--lr-id:#bdbdbd">
+          <div class="lr-strip__sect"><div class="lr-strip__sect-title">Effects</div><div class="lr-slot">Limiter</div><div class="lr-slot is-empty">+</div></div>
+          <div class="lr-strip__sect"><span class="lr-select lr-select--s">Outputs 1-2</span></div>
+          <div class="lr-strip__btns"><span class="lr-lb lr-lb--mute">M</span><span class="lr-lb lr-lb--solo is-disabled">S</span></div>
+          <div class="lr-levels">
+            <div class="lr-scale"><span style="--at:1">12</span><span style="--at:.917">6</span><span style="--at:.833" class="is-unity">0</span><span style="--at:.75">6</span><span style="--at:.667">12</span><span style="--at:.5">24</span><span style="--at:.333">36</span><span style="--at:.167">48</span><span style="--at:0">&#8734;</span></div>
+            <div class="lr-fader" style="--pos:.833"><i class="lr-fader__cap"></i></div>
+            <div class="lr-meter lr-meter--wide"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.78;--peak:.9"></i><i class="lr-meter__ch" style="--lvl:.75;--peak:.87"></i></div>
+            <div class="lr-scale lr-scale--right"><span style="--at:1">0</span><span style="--at:.95">3</span><span style="--at:.9">6</span><span style="--at:.8">12</span><span style="--at:.7">18</span><span style="--at:.6">24</span><span style="--at:.4">36</span><span style="--at:.2">48</span><span style="--at:0">60</span></div>
+          </div>
+          <div class="lr-strip__read"><span class="lr-field lr-field--s">0.0<span class="lr-field__unit">dB</span></span><span class="lr-field lr-field--s lr-field--readout">&#8722;6.0</span></div>
+          <div class="lr-plate"><div class="lr-plate__name">Main mix</div><div class="lr-plate__sub">Outputs 1-2</div></div>
+        </div>
+      </div>
+      <div class="mk-cell mk-cap" style="gap:2px 16px;border-top:1px solid var(--lr-line)">
+        <span>1 normal</span><span>2 selected, armed, monitoring, typing a value</span><span>3 recording, soloed, clipped</span><span>4 muted</span><span>5 muted by solo, solo-safe, sections collapsed</span><span>6-8 narrow: normal / selected + soloed + clip latched / muted by solo</span><span>9 output strip</span>
+      </div>
+    </div>
+
+    <div class="lr-panel">
+      <div class="lr-panel__head">Channel strip: compact (one 26 px row; Stage, track headers)</div>
+      <div>
+        <div class="lr-strip lr-strip--row" style="--lr-id:var(--lr-id-drums)">
+          <div class="lr-plate"><span class="lr-plate__name">Drums</span><span class="lr-plate__sub">Superior Drummer 3</span></div>
+          <span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span><span class="lr-lb lr-lb--solo">S</span></span>
+          <div class="lr-fader lr-fader--h" style="--pos:.69"><i class="lr-fader__cap"></i></div>
+          <span class="lr-field lr-field--s lr-field--num" style="width:42px">&#8722;10.0</span>
+          <div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.8;--peak:.9"></i><i class="lr-meter__ch" style="--lvl:.76;--peak:.88"></i></div>
+        </div>
+        <div class="lr-strip lr-strip--row is-muted" style="--lr-id:var(--lr-id-guitar)">
+          <div class="lr-plate"><span class="lr-plate__name">Electric</span><span class="lr-plate__sub">Tone King Imperial MKII X</span></div>
+          <span class="lr-lbs"><span class="lr-lb lr-lb--mute is-on">M</span><span class="lr-lb lr-lb--solo">S</span></span>
+          <div class="lr-fader lr-fader--h" style="--pos:.6"><i class="lr-fader__cap"></i></div>
+          <span class="lr-field lr-field--s lr-field--num" style="width:42px">&#8722;14.0</span>
+          <div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.55;--peak:.62"></i><i class="lr-meter__ch" style="--lvl:.55;--peak:.62"></i></div>
+        </div>
+        <div class="lr-strip lr-strip--row is-recording is-selected" style="--lr-id:var(--lr-id-vocals)">
+          <div class="lr-plate" style="box-shadow:none;background:none"><span class="lr-plate__name">Vocals</span><span class="lr-plate__sub">Mantra</span></div>
+          <span class="lr-lbs"><span class="lr-lb lr-lb--rec is-on">R</span><span class="lr-lb lr-lb--mute">M</span><span class="lr-lb lr-lb--solo">S</span></span>
+          <div class="lr-fader lr-fader--h" style="--pos:.87"><i class="lr-fader__cap"></i></div>
+          <span class="lr-field lr-field--s lr-field--num" style="width:42px">+2.5</span>
+          <div class="lr-meter lr-meter--h"><i class="lr-meter__clip is-on"></i><i class="lr-meter__ch" style="--lvl:.96;--peak:1"></i><i class="lr-meter__ch" style="--lvl:.9;--peak:.98"></i></div>
+        </div>
+        <div class="lr-strip lr-strip--row" style="--lr-id:var(--lr-id-bass);opacity:.5">
+          <div class="lr-plate"><span class="lr-plate__name">Bass</span><span class="lr-plate__sub">Standby &middot; no input chosen</span></div>
+          <span class="lr-lbs"><span class="lr-lb lr-lb--mute is-disabled">M</span><span class="lr-lb lr-lb--solo is-disabled">S</span></span>
+          <div class="lr-fader lr-fader--h is-disabled" style="--pos:.833"><i class="lr-fader__cap"></i></div>
+          <span class="lr-field lr-field--s lr-field--num is-disabled" style="width:42px">0.0</span>
+          <div class="lr-meter lr-meter--h is-off"><i class="lr-meter__clip"></i><i class="lr-meter__ch"></i><i class="lr-meter__ch"></i></div>
+        </div>
+      </div>
+      <div class="mk-cell mk-cap">normal &middot; muted &middot; recording + clipped &middot; standby</div>
+
+      <div class="lr-panel__head" style="border-top:1px solid var(--lr-line)">Meter and fader</div>
+      <div class="mk-cell">
+        <div class="mk-ex">
+          <div class="mk-bigmeter">
+            <div class="lr-scale"><span style="--at:1">12</span><span style="--at:.917">6</span><span style="--at:.833" class="is-unity">0</span><span style="--at:.75">6</span><span style="--at:.667">12</span><span style="--at:.5">24</span><span style="--at:.333">36</span><span style="--at:.167">48</span><span style="--at:0">&#8734;</span></div>
+            <div class="lr-fader" style="--pos:.833"><i class="lr-fader__cap"></i></div>
+            <div class="lr-meter lr-meter--wide"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.9;--peak:.97"></i><i class="lr-meter__ch" style="--lvl:.72;--peak:.83"></i></div>
+            <div class="lr-scale lr-scale--right"><span style="--at:1">0</span><span style="--at:.95">3</span><span style="--at:.9">6</span><span style="--at:.8">12</span><span style="--at:.7">18</span><span style="--at:.6">24</span><span style="--at:.4">36</span><span style="--at:.2">48</span><span style="--at:0">60</span></div>
+          </div>
+          <small>fader scale left (gain), meter scale right (level)</small>
+        </div>
+        <div class="mk-ex">
+          <div class="mk-bigmeter">
+            <div class="lr-meter"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0;--peak:0"></i><i class="lr-meter__ch" style="--lvl:0;--peak:0"></i></div>
+            <span style="width:8px"></span>
+            <div class="lr-meter"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.7;--peak:.82"></i><i class="lr-meter__ch" style="--lvl:.66;--peak:.8"></i></div>
+            <span style="width:8px"></span>
+            <div class="lr-meter"><i class="lr-meter__clip is-on"></i><i class="lr-meter__ch" style="--lvl:.6;--peak:1"></i><i class="lr-meter__ch" style="--lvl:.57;--peak:.92"></i></div>
+            <span style="width:8px"></span>
+            <div class="lr-meter lr-meter--thin"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.7;--peak:.82"></i><i class="lr-meter__ch" style="--lvl:.66;--peak:.8"></i></div>
+            <span style="width:8px"></span>
+            <div class="lr-fader lr-fader--narrow" style="--pos:.5"><i class="lr-fader__cap"></i></div>
+            <div class="lr-fader is-focused" style="--pos:.7"><i class="lr-fader__cap"></i></div>
+            <div class="lr-fader is-disabled" style="--pos:.4"><i class="lr-fader__cap"></i></div>
+          </div>
+          <small>silent &middot; signal &middot; clip latched &middot; thin &middot; faders: narrow, focused, disabled</small>
+        </div>
+        <div class="mk-ex" style="width:180px">
+          <div class="lr-fader lr-fader--h" style="--pos:.6"><i class="lr-fader__cap"></i></div>
+          <div style="width:100%;padding-right:8px"><div class="lr-meter lr-meter--h"><i class="lr-meter__clip is-on"></i><i class="lr-meter__ch" style="--lvl:.9;--peak:1"></i><i class="lr-meter__ch" style="--lvl:.85;--peak:.95"></i></div>
+          <div class="lr-scale lr-scale--h" style="margin-top:3px"><span style="--at:0">60</span><span style="--at:.2">48</span><span style="--at:.4">36</span><span style="--at:.6">24</span><span style="--at:.8">12</span><span style="--at:1">0</span></div></div>
+          <small>horizontal fader and meter</small>
+          <div class="lr-row" style="margin-top:6px"><div class="lr-pan" style="--pos:.5;width:70px"></div><div class="lr-pan" style="--pos:.2;width:70px"></div></div>
+          <div class="lr-row"><span class="lr-knob" style="--pos:.5"></span><span class="lr-knob" style="--pos:.15"></span><span class="lr-knob" style="--pos:.9"></span></div>
+          <small>pan bar; knob (vertical drag)</small>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ---------- Buttons, fields, tabs ---------- -->
+  <div class="mk-grid">
+    <div class="lr-panel" style="flex:0 0 250px">
+      <div class="lr-panel__head">Letter buttons</div>
+      <div class="mk-cell">
+        <div class="mk-lbgrid">
+          <b></b><span class="lr-lb lr-lb--rec">R</span><span class="lr-lb lr-lb--mute">M</span><span class="lr-lb lr-lb--solo">S</span><span class="lr-lb lr-lb--mon">I</span>
+          <b>unlit</b><span class="lr-lb lr-lb--rec">R</span><span class="lr-lb lr-lb--mute">M</span><span class="lr-lb lr-lb--solo">S</span><span class="lr-lb lr-lb--mon">I</span>
+          <b>lit</b><span class="lr-lb lr-lb--rec is-on">R</span><span class="lr-lb lr-lb--mute is-on">M</span><span class="lr-lb lr-lb--solo is-on">S</span><span class="lr-lb lr-lb--mon is-on">I</span>
+          <b>implied</b><span class="lr-lb lr-lb--rec is-implied">R</span><span class="lr-lb lr-lb--mute is-implied">M</span><span class="lr-lb lr-lb--solo is-implied">S</span><span></span>
+          <b>safe</b><span class="lr-lb lr-lb--rec is-safe">R</span><span></span><span class="lr-lb lr-lb--solo is-safe">S</span><span></span>
+          <b>count-in (blinks)</b><span class="lr-lb lr-lb--rec is-pending">R</span><span></span><span></span><span></span>
+          <b>disabled</b><span class="lr-lb lr-lb--rec is-disabled">R</span><span class="lr-lb lr-lb--mute is-disabled">M</span><span class="lr-lb lr-lb--solo is-disabled">S</span><span class="lr-lb lr-lb--mon is-disabled">I</span>
+          <b>large (22)</b><span class="lr-lb lr-lb--l lr-lb--rec is-on">R</span><span class="lr-lb lr-lb--l lr-lb--mute is-on">M</span><span class="lr-lb lr-lb--l lr-lb--solo">S</span><span class="lr-lb lr-lb--l lr-lb--mon">I</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="lr-panel">
+      <div class="lr-panel__head">Toolbar buttons</div>
+      <div class="mk-cell">
+        <div class="mk-ex"><span class="lr-btn">Add player</span><small>rest</small></div>
+        <div class="mk-ex"><span class="lr-btn is-hover">Add player</span><small>hover</small></div>
+        <div class="mk-ex"><span class="lr-btn is-pressed">Add player</span><small>pressed</small></div>
+        <div class="mk-ex"><span class="lr-btn is-focused">Add player</span><small>focused</small></div>
+        <div class="mk-ex"><span class="lr-btn is-disabled">Add player</span><small>disabled</small></div>
+        <div class="mk-ex"><span class="lr-btn lr-btn--default">Export</span><small>default (Return)</small></div>
+        <div class="mk-ex"><span class="lr-btn lr-btn--danger">Remove player...</span><small>destructive</small></div>
+        <div class="mk-ex"><span class="lr-bar__group"><span class="lr-btn lr-btn--icon"><svg width="14" height="14"><use href="#i-snap"/></svg></span><span class="lr-btn lr-btn--icon is-on"><svg width="14" height="14"><use href="#i-snap"/></svg></span><span class="lr-btn lr-btn--icon is-disabled"><svg width="14" height="14"><use href="#i-snap"/></svg></span></span><small>toggle: off, on (neutral lit), disabled</small></div>
+        <div class="mk-ex"><span class="lr-btngroup"><span class="lr-btn lr-btn--icon is-on"><svg width="14" height="14"><use href="#i-pointer"/></svg></span><span class="lr-btn lr-btn--icon"><svg width="14" height="14"><use href="#i-split"/></svg></span><span class="lr-btn lr-btn--icon"><svg width="14" height="14"><use href="#i-plus"/></svg></span></span><small>group (tools)</small></div>
+        <div class="mk-ex"><span class="lr-btngroup"><span class="lr-btn is-on">Perform</span><span class="lr-btn">Edit</span></span><small>two-way switch</small></div>
+        <div class="mk-ex"><span class="lr-bar__group"><span class="lr-btn lr-btn--l lr-btn--icon"><svg width="14" height="14"><use href="#i-start"/></svg></span><span class="lr-btn lr-btn--l lr-btn--icon"><svg width="14" height="14"><use href="#i-stop"/></svg></span><span class="lr-btn lr-btn--l lr-btn--icon lr-btn--play"><svg width="14" height="14"><use href="#i-play"/></svg></span><span class="lr-btn lr-btn--l lr-btn--icon lr-btn--rec"><svg width="14" height="14"><use href="#i-rec"/></svg></span><span class="lr-btn lr-btn--l lr-btn--icon"><svg width="14" height="14"><use href="#i-loop"/></svg></span><span class="lr-btn lr-btn--l lr-btn--icon"><svg width="14" height="14"><use href="#i-click"/></svg></span></span><small>transport, stopped</small></div>
+        <div class="mk-ex"><span class="lr-bar__group"><span class="lr-btn lr-btn--l lr-btn--icon"><svg width="14" height="14"><use href="#i-start"/></svg></span><span class="lr-btn lr-btn--l lr-btn--icon"><svg width="14" height="14"><use href="#i-stop"/></svg></span><span class="lr-btn lr-btn--l lr-btn--icon lr-btn--play is-on"><svg width="14" height="14"><use href="#i-play"/></svg></span><span class="lr-btn lr-btn--l lr-btn--icon lr-btn--rec is-on"><svg width="14" height="14"><use href="#i-rec"/></svg></span><span class="lr-btn lr-btn--l lr-btn--icon is-on"><svg width="14" height="14"><use href="#i-loop"/></svg></span><span class="lr-btn lr-btn--l lr-btn--icon is-on"><svg width="14" height="14"><use href="#i-click"/></svg></span></span><small>recording, loop and click on</small></div>
+        <div class="mk-ex"><span class="lr-btn lr-btn--l lr-btn--rec" style="padding:0 12px;font-size:12px"><svg width="12" height="12"><use href="#i-rec"/></svg>Record take</span><small>Stage: idle</small></div>
+        <div class="mk-ex"><span class="lr-btn lr-btn--l lr-btn--rec is-pending" style="padding:0 12px;font-size:12px"><svg width="12" height="12"><use href="#i-rec"/></svg>Count-in 2</span><small>count-in (blinks)</small></div>
+        <div class="mk-ex"><span class="lr-btn lr-btn--l lr-btn--rec is-on" style="padding:0 12px;font-size:12px"><svg width="12" height="12"><use href="#i-rec"/></svg>Recording take 4</span><small>recording</small></div>
+        <div class="mk-ex"><span class="lr-bar__group"><span class="lr-btn lr-btn--icon lr-btn--flat"><svg width="16" height="16"><use href="#i-gear"/></svg></span><span class="lr-btn lr-btn--icon lr-btn--flat"><svg width="14" height="14"><use href="#i-phone"/></svg></span></span><small>flat (shell)</small></div>
+      </div>
+    </div>
+
+    <div class="lr-panel" style="flex:0 0 420px">
+      <div class="lr-panel__head">Fields</div>
+      <div class="mk-cell">
+        <div class="mk-ex"><span class="lr-field" style="width:120px">Quiet 8856</span><small>text</small></div>
+        <div class="mk-ex"><span class="lr-field is-editing" style="width:120px"><span class="lr-field__sel">Quiet 8856</span></span><small>editing</small></div>
+        <div class="mk-ex"><span class="lr-field is-disabled" style="width:120px">Quiet 8856</span><small>disabled</small></div>
+        <div class="mk-ex"><span class="lr-field lr-field--num" style="width:66px">&#8722;6.0<span class="lr-field__unit">dB</span></span><small>number + unit</small></div>
+        <div class="mk-ex"><span class="lr-field lr-field--num" style="width:74px">120.0<span class="lr-field__unit">bpm</span></span><small>drag or type</small></div>
+        <div class="mk-ex"><span class="lr-field lr-field--s lr-field--num" style="width:44px">&#8722;14.0</span><small>small</small></div>
+        <div class="mk-ex"><span class="lr-field lr-field--s lr-field--readout is-clipped">+0.4</span><small>peak, clipped</small></div>
+        <div class="mk-ex"><span class="lr-select" style="width:130px">Outputs 1-2</span><small>select</small></div>
+        <div class="mk-ex"><span class="lr-select lr-select--s" style="width:70px">Main mix</span><small>small</small></div>
+        <div class="mk-ex"><span class="lr-check is-on">Click in this mix</span><span class="lr-check" style="margin-top:4px">Follow main mix</span><small>tick boxes</small></div>
+        <div class="mk-ex"><span><span class="lr-key">&#8679;</span> <span class="lr-key">Space</span> <span class="lr-key">X</span></span><small>key caps</small></div>
+        <div class="mk-ex"><span><span class="lr-led lr-led--limit">Lim</span> <span class="lr-led lr-led--limit is-on">Lim</span> <span class="lr-led lr-led--clip is-on">Clip</span></span><small>lights</small></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ---------- Tabs, panel, menu, status ---------- -->
+  <div class="mk-grid">
+    <div class="lr-panel" style="flex:0 0 330px">
+      <div class="lr-panel__head">Tabs and panel headers</div>
+      <div style="height:36px;display:flex;background:var(--lr-bg-3);border-bottom:1px solid var(--lr-line)"><div class="lr-tabs"><div class="lr-tab">Stage</div><div class="lr-tab is-current">Mixer</div><div class="lr-tab">Studio</div></div></div>
+      <div style="display:flex;background:var(--lr-bg-3);border-bottom:1px solid var(--lr-line);margin-top:8px;border-top:1px solid var(--lr-line)"><div class="lr-tabs lr-tabs--small"><div class="lr-tab is-current">Quiet 8856</div><div class="lr-tab">Harbour lights</div><div class="lr-tab">+</div></div></div>
+      <div class="lr-panel is-focused" style="margin-top:8px;border-top:1px solid var(--lr-line)"><div class="lr-panel__head">Inspector (focused)<span class="lr-key">I</span></div></div>
+      <div class="lr-panel"><div class="lr-panel__head">Browser<span class="lr-key">B</span></div></div>
+      <div class="lr-section" style="border-top:0"><div class="lr-section__title"><span class="lr-chev lr-chev--open"></span>Input</div>
+        <div class="lr-row"><label>Source</label><span class="lr-select lr-grow">Input 3</span></div>
+        <div class="lr-row"><label>Gain</label><span class="lr-field lr-field--num" style="width:66px">+12.0<span class="lr-field__unit">dB</span></span></div>
+      </div>
+      <div class="lr-section"><div class="lr-section__title"><span class="lr-chev"></span>Sends</div></div>
+      <div class="lr-list__item is-selected">List row, selected</div>
+      <div class="lr-list__item">List row</div>
+    </div>
+
+    <div class="lr-panel" style="flex:0 0 250px">
+      <div class="lr-panel__head">Menu (also used for right-click)</div>
+      <div class="mk-cell">
+        <div class="lr-menu" style="min-width:226px">
+          <div class="lr-menu__title">Electric</div>
+          <div class="lr-menu__item">Rename...<span class="lr-menu__key">&#8617;</span></div>
+          <div class="lr-menu__item has-sub is-hl">Colour</div>
+          <div class="lr-menu__item has-sub">Output</div>
+          <div class="lr-menu__sep"></div>
+          <div class="lr-menu__item is-checked">Arm<span class="lr-menu__key">&#8679;R</span></div>
+          <div class="lr-menu__item">Mute<span class="lr-menu__key">M</span></div>
+          <div class="lr-menu__item">Solo<span class="lr-menu__key">S</span></div>
+          <div class="lr-menu__item is-disabled">Flatten takes</div>
+          <div class="lr-menu__sep"></div>
+          <div class="lr-menu__item">Delete track<span class="lr-menu__key">&#8984;&#9003;</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="lr-panel">
+      <div class="lr-panel__head">Shell read-outs</div>
+      <div class="mk-cell" style="background:var(--lr-bg-3)">
+        <div class="mk-ex"><span class="lr-status"><i class="lr-dot lr-dot--ok"></i>UMC1820 &middot; 48 kHz &middot; 5.8 ms</span><small>engine OK</small></div>
+        <div class="mk-ex"><span class="lr-status lr-status--warn"><i class="lr-dot lr-dot--warn"></i>MacBook Air Speakers &middot; 48 kHz &middot; 50.2 ms</span><small>warning: built-in device, high latency</small></div>
+        <div class="mk-ex"><span class="lr-status lr-status--bad"><i class="lr-dot" style="background:#fff"></i>UMC1820 not connected</span><small>problem</small></div>
+        <div class="mk-ex"><span class="lr-status"><i class="lr-dot"></i>Not recording</span><small>recording: idle</small></div>
+        <div class="mk-ex"><span style="display:flex;align-items:center;gap:4px"><span class="lr-status" style="gap:8px"><i class="lr-dot lr-dot--rec"></i><span class="lr-t1" style="font-weight:600">Take 4</span><span>Quiet 8856</span><span class="lr-t1">01:23</span></span><span class="lr-btn"><svg width="12" height="12"><use href="#i-stop"/></svg>Stop</span></span><small>recording, with Stop</small></div>
+        <div class="mk-ex"><span class="lr-status" style="gap:3px"><svg width="14" height="14"><use href="#i-phone"/></svg>3</span><small>phones connected</small></div>
+        <div class="mk-ex"><span class="lr-status lr-t3" style="gap:3px"><svg width="14" height="14"><use href="#i-phone"/></svg>0</span><small>none</small></div>
+      </div>
+      <div class="lr-panel__head" style="border-top:1px solid var(--lr-line)">Hover-help line</div>
+      <div class="lr-help"><span class="lr-help__name">Mute</span><span>Silences this channel in every mix.</span><span class="lr-help__act"><span class="lr-key">M</span></span><span class="lr-help__act"><span class="lr-key">&#8997;</span>Click<span>all channels</span></span><span class="lr-help__right"><span>All changes saved</span></span></div>
+      <div class="lr-help"><span class="lr-help__name">Clip</span><span>Body.</span><span class="lr-help__act">Drag<span>move</span></span><span class="lr-help__act is-held"><span class="lr-key">&#8997;</span>Drag<span>copy</span></span><span class="lr-help__act"><span class="lr-key">&#8679;</span>Drag<span>ignore snap</span></span><span class="lr-help__act">Double-click<span>open editor</span></span></div>
+      <div class="lr-help"><span class="lr-help__name">Electric level</span><span class="lr-t1">&#8722;14.3 dB</span><span class="lr-help__act">dragging</span><span class="lr-help__right"><span><i class="lr-dot lr-dot--bad" style="display:inline-block;margin-right:5px"></i>Not while recording: press Stop first</span></span></div>
+      <div class="lr-panel__head">Empty state</div>
+      <div style="height:150px"><div class="lr-empty"><div class="lr-empty__title">Nothing recorded yet</div><div class="lr-empty__text">Record the whole band in one press, or bring in audio you already have.</div><div class="lr-empty__actions"><span class="lr-btn lr-btn--rec"><svg width="12" height="12"><use href="#i-rec"/></svg>Record take</span><span class="lr-btn">Import audio...</span><span class="lr-btn">New empty track</span></div></div></div>
+    </div>
+  </div>
+
+  <!-- ---------- Engine popover and settings window ---------- -->
+  <div class="mk-grid">
+    <div class="lr-panel" style="flex:0 0 360px">
+      <div class="lr-panel__head">Engine status popover (warning state)</div>
+      <div class="mk-cell" style="padding:16px">
+        <div class="lr-popover mk-pop">
+          <div class="mk-pop__head"><i class="lr-dot lr-dot--warn"></i>Too slow to play through<span class="lr-grow"></span><span class="lr-t3" style="font-weight:400;font-size:11px">Audio engine</span></div>
+          <div class="lr-panel__body">
+            <div class="lr-row"><label>Device</label><span class="lr-select lr-grow">MacBook Air Speakers</span></div>
+            <div class="lr-row"><label>Sample rate</label><span class="lr-select" style="width:90px">48 kHz</span></div>
+            <div class="lr-row"><label>Buffer</label><span class="lr-select" style="width:90px">512</span><span class="lr-t3">samples</span></div>
+            <div class="lr-row"><label>Round-trip latency</label><span style="color:var(--lr-warn)">50.2 ms</span></div>
+            <div class="lr-row"><label>Processor</label><div class="lr-meter lr-meter--h" style="width:90px;flex:none"><i class="lr-meter__ch" style="--lvl:.22;--peak:.31"></i></div><span class="lr-t1">22%</span></div>
+            <div class="lr-row"><label>Dropouts</label><span class="lr-t1">0</span><span class="lr-t3">in the last minute</span></div>
+            <div class="lr-row"><label>Disk</label><span class="lr-t1">41 h</span><span class="lr-t3">of recording left</span></div>
+          </div>
+          <div class="lr-section" style="color:var(--lr-text-2);font-size:11px;line-height:1.45">The built-in speakers are selected. Players will hear themselves late. Connect and choose your audio interface, or lower the buffer.</div>
+          <div class="lr-section" style="display:flex;gap:6px;justify-content:flex-end"><span class="lr-btn">Audio settings...</span><span class="lr-btn lr-btn--default">Choose interface</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="lr-panel">
+      <div class="lr-panel__head">Settings window (gear or Cmd ,)</div>
+      <div class="mk-cell" style="padding:16px">
+        <div class="lr-window mk-settings">
+          <div class="lr-window__title"><span class="lr-lights"><i></i><i></i><i></i></span>Settings</div>
+          <div class="mk-settings__body">
+            <div class="mk-settings__nav">
+              <div class="lr-list__item is-selected">Audio</div>
+              <div class="lr-list__item">MIDI</div>
+              <div class="lr-list__item">Recording</div>
+              <div class="lr-list__item">Phones</div>
+              <div class="lr-list__item">Plugins</div>
+              <div class="lr-list__item">Appearance</div>
+              <div class="lr-list__item">Shortcuts</div>
+            </div>
+            <div class="mk-settings__page">
+              <div class="lr-row"><label>Audio interface</label><span class="lr-select" style="width:240px">UMC1820</span><span class="lr-status" style="padding:0"><i class="lr-dot lr-dot--ok"></i>Connected</span></div>
+              <div class="lr-row"><label>Second input device</label><span class="lr-select" style="width:240px">None</span></div>
+              <div class="lr-row"><label>Sample rate</label><span class="lr-select" style="width:96px">48 kHz</span></div>
+              <div class="lr-row"><label>Buffer</label><span class="lr-select" style="width:96px">128</span><span class="lr-t3">samples</span></div>
+              <div class="lr-row"><label>Round-trip latency</label><span class="lr-t1">5.8 ms</span><span style="color:var(--lr-ok)">Good for playing</span></div>
+              <div class="lr-row"><label>Output limiter</label><span class="lr-check is-on">On</span><span class="lr-field lr-field--num" style="width:66px;margin-left:10px">&#8722;1.0<span class="lr-field__unit">dB</span></span><span class="lr-t3">ceiling</span></div>
+              <div class="lr-section__title" style="margin-top:10px;border-bottom:1px solid var(--lr-line-soft)">Inputs</div>
+              <div class="mk-inrow"><span class="lr-t1">Input 1</span><span>Mason &middot; Kick mic</span><div style="padding-right:8px"><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.72;--peak:.86"></i></div></div><span class="lr-t3" style="text-align:right">&#8722;8.4</span></div>
+              <div class="mk-inrow"><span class="lr-t1">Input 2</span><span>Yash &middot; Vocals</span><div style="padding-right:8px"><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.5;--peak:.63"></i></div></div><span class="lr-t3" style="text-align:right">&#8722;22.1</span></div>
+              <div class="mk-inrow"><span class="lr-t1">Input 3</span><span>Yash &middot; Electric</span><div style="padding-right:8px"><div class="lr-meter lr-meter--h"><i class="lr-meter__clip is-on"></i><i class="lr-meter__ch" style="--lvl:.9;--peak:1"></i></div></div><span style="text-align:right;color:var(--lr-rec)">+0.2</span></div>
+              <div class="mk-inrow"><span class="lr-t1">Input 4</span><span>John &middot; Bass</span><div style="padding-right:8px"><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.64;--peak:.7"></i></div></div><span class="lr-t3" style="text-align:right">&#8722;18.0</span></div>
+              <div class="mk-inrow"><span class="lr-t3">Input 5</span><span class="lr-t3">Not used</span><div style="padding-right:8px"><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0;--peak:0"></i></div></div><span class="lr-t3" style="text-align:right">&#8722;&#8734;</span></div>
+              <div class="lr-row" style="margin-top:10px"><span class="lr-btn">Play test tone</span><span class="lr-btn">Rescan devices</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ---------- Colour tokens ---------- -->
+  <div class="lr-panel">
+    <div class="lr-panel__head">Colour tokens</div>
+    <div class="mk-cell">
+      <div class="mk-swatches">
+        <div class="mk-sw" style="background:var(--lr-bg-0)">bg-0<br>#121212</div><div class="mk-sw" style="background:var(--lr-bg-1)">bg-1<br>#1a1a1a</div><div class="mk-sw" style="background:var(--lr-bg-2)">bg-2<br>#222222</div><div class="mk-sw" style="background:var(--lr-bg-3)">bg-3<br>#2a2a2a</div><div class="mk-sw" style="background:var(--lr-bg-4)">bg-4<br>#353535</div><div class="mk-sw" style="background:var(--lr-bg-5)">bg-5<br>#424242</div>
+        <div class="mk-sw" style="background:var(--lr-rec)">rec<br>#e5352b</div><div class="mk-sw" style="background:var(--lr-solo)">solo<br>#f0c52e</div><div class="mk-sw" style="background:var(--lr-mute)">mute<br>#3f7fe8</div><div class="mk-sw" style="background:var(--lr-mon)">mon / ok<br>#3fbf5f</div><div class="mk-sw" style="background:var(--lr-warn)">warn<br>#e8862e</div><div class="mk-sw" style="background:var(--lr-sel)">sel<br>#62c8e8</div>
+        <div class="mk-sw" style="background:var(--lr-rec-dim)">rec-dim</div><div class="mk-sw" style="background:var(--lr-solo-dim)">solo-dim</div><div class="mk-sw" style="background:var(--lr-mute-dim)">mute-dim</div><div class="mk-sw" style="background:var(--lr-mon-dim)">mon-dim</div><div class="mk-sw" style="background:var(--lr-lit)">lit<br>#d2d2d2</div><div class="mk-sw" style="background:var(--lr-sel-row)">sel-row</div>
+        <div class="mk-sw" style="background:var(--lr-meter-lo)">meter-lo<br>to -12 dB</div><div class="mk-sw" style="background:var(--lr-meter-mid)">meter-mid<br>-12 to -3</div><div class="mk-sw" style="background:var(--lr-meter-hi)">meter-hi<br>-3 to 0</div><div class="mk-sw" style="background:var(--lr-bg-2);color:var(--lr-text-1);text-shadow:none">text-1 #e8e8e8</div><div class="mk-sw" style="background:var(--lr-bg-2);color:var(--lr-text-2);text-shadow:none">text-2 #b4b4b4</div><div class="mk-sw" style="background:var(--lr-bg-2);color:var(--lr-text-3);text-shadow:none">text-3 #8c8c8c</div>
+        <div class="mk-sw" style="background:var(--lr-id-drums)">id-drums</div><div class="mk-sw" style="background:var(--lr-id-guitar)">id-guitar</div><div class="mk-sw" style="background:var(--lr-id-bass)">id-bass</div><div class="mk-sw" style="background:var(--lr-id-keys)">id-keys</div><div class="mk-sw" style="background:var(--lr-id-vocals)">id-vocals</div><div class="mk-sw" style="background:var(--lr-id-other)">id-other</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
