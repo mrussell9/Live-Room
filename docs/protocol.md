@@ -1,0 +1,154 @@
+# Desktop-phone control protocol
+
+Written from `Source/Remote.h`, `Source/Remote.cpp` and `Assets/remote.html` as they stood on 2026-12-07. Phones send control only, never audio. Where something is not confirmed by the code it says "not verified".
+
+## 1. Finding the room
+
+- **Server**: `class Remote` (owned by `MainComponent`). Plain HTTP/1.1 on a `StreamingSocket`, one request per connection (`Connection: close`, `Cache-Control: no-store`).
+- **Port**: the first free of 8750..8759 (`firstPort`, `portsToTry`). A test copy (`LIVEROOM_DATA_DIR` set) starts at 8751 and listens on `127.0.0.1` only; the real app listens on all interfaces.
+- **Address shown on the Mac**: `Remote::address()` picks a non-loopback, non-link-local IPv4 (prefers `192.168.*`); `RemotePanel` shows it with a QR code (`makeQrCode`).
+- **Bonjour**: `Remote::announce` registers `_liveroom._tcp` with TXT `locked=0|1` and the room name, only for the real app and only when the room is listed (`isListed()`). `Companion/ios` (`RoomFinder.swift`) browses for it, then shows the page in a `WKWebView` (`RoomView.swift`).
+- **Room-to-room list**: JUCE `NetworkServiceDiscovery` on UDP 8749, service `liveroom-room`, description `name<TAB>1|0`. A private (unlisted) room announces nothing.
+- **Password**: optional, set on the Mac (`Remote::setPassword`). Stored in `<data>/room.xml` as `sha256(salt + ":" + password)`; a new salt each time, so every phone must unlock again.
+
+## 2. Authentication
+
+`POST /unlock` with `{"password": "..."}` returns `200 {"ok":true,"key":"<hex>"}` (key = `sha256("key:" + hash)`) or `401 {"ok":false}` after a 700 ms delay. The phone keeps the key in `localStorage` per room id and sends it as header `X-Room-Key` on every request (`api()` in remote.html), or as query `k=` where only a URL can be given (`/shot`).
+
+Open without a key: `GET /`, `GET /index.html`, `GET /art/*`, `GET /room`, `POST /unlock`, and `POST /cmd` with `a: "trouble"`. Everything else in a locked room answers `401 {"locked":true}`. With no password every request is open. There is no TLS; the key travels in clear on the Wi-Fi.
+
+## 3. Identity: how a phone knows its player
+
+There is no server-side session. The page lists the people (`/state` -> `members`), the user picks one, and the page stores that member id as `liveroom.me.<roomId>` in `localStorage`. Commands then carry `owner: <member id>` (the person) and/or `id: <member id>` (one of their instruments). The server does not check which phone sent a command: any phone can act for any player. The only server rule (`Remote::apply`) is that `owner` must be a person (`ownerId == 0`), else it is ignored. "A phone changes only its own player" is a UI convention, not enforced.
+
+## 4. HTTP routes
+
+All responses are JSON unless noted. `id` is a member id. Requests are read with a 2.5 s deadline and a 64 KB limit; replies are written with a 15 s deadline.
+
+| Method, path | Params | Response |
+|---|---|---|
+| `GET /`, `/index.html` | | The page: `BinaryData::remote_html`, or the file named by `LIVEROOM_REMOTE_PAGE` if set (any copy, not only test copies). |
+| `GET /art/<name>.png` | | Built-in artwork by `BinaryData` name, cached 1 day. 404 if unknown. |
+| `GET /room` | | `{id, name, locked, listed, others:[{name,url,locked}]}` |
+| `POST /unlock` | body `{password}` | see section 2 |
+| `GET /state` | | The band state (section 5). Served from a cached string, no message-thread wait. |
+| `GET /params` | `id` | Full description of the member's plugin: `{id, plugin, params:[{i,name,group,unit,kind:"switch"|"choice"|"knob",default,reads|options}], programs, presets, presetCount, preset, presetEdited, kit..., v, t, count, windowOpen, program}`. 503 `{}` on timeout. |
+| `GET /values` | `id` | The same without the descriptions: `{id, plugin, v:[values 0..1], t:[texts], count, preset, presetEdited, windowOpen, program, kit...}`. |
+| `GET /shot` | `id`, `k` | JPEG of the plugin's window on the Mac (max 1400 px wide), 404 if not open. |
+| `GET /kitchoices` | `id`, `box` | Superior Drummer: `{label, box, choices:[{drum,name,maker,current}]}` |
+| `GET /drummap` | `id` | Superior Drummer notes, curves, hi-hat pedal, the player's own kit, `result` of the last drum change (`{tag, ok, message, ms}`), recent `hits`. Test copies add `stateReads`, `stateWrites`. |
+| `GET /drumstate` | `id` | text/plain: Superior Drummer's raw settings text (developer aid, not gated). |
+| `GET /drumhits` | `after` | `{seq, hits:[[number,note,velocity,choke,pedal]], pedal, pedalSeq}` read lock-free from `DrumHits`. |
+| `GET /hattrace` | | `{pedal, alone, withHit, hits, lowest, highest, verdict}` (developer aid, not gated). |
+| `GET /log` | | text/plain: phones seen and the last 60 requests (diagnostics, not gated). |
+| `POST /cmd` | JSON body | Always `200 {"ok":true}` at once; the command is queued to the message thread with `MessageManager::callAsync` (section 6). |
+| anything else | | `404 Not found` |
+
+`/params`, `/values`, `/shot`, `/kitchoices`, `/drumstate`, `/drummap` run on the message thread through `askMessageThread` and wait up to 8 s.
+
+## 5. `/state` shape
+
+Built by `Remote::describeBand` on the message thread 10 times a second (`Remote::timerCallback`):
+
+```
+{ saved:[{uid,name,summary}], inputs:[names], secondInput:{wanted,open,error,channels,rate,frames,resyncs,queueMs,peaks},
+  outputs:[{code,name}], plugins:{Drums:[names], Guitar:[...], ...}   (a trailing "\t" marks "advanced" choices)
+  members:[{ id, name, what, canAddMic, saved,
+             rig:[{id,label,type,mic,source,live,db,muted,level,input,inputRight,moduleSound,midiInput,midiInputAway,
+                   plugin,loading,outs,outBuses,outBusesOn,error,ampKind,amp}],
+             mix:{output,outputName,db,click,level,available,sharers:[names],
+                  sends:[{id,who,label,mine,db,level}]} }],
+  band:{ song, songs, recording, recordingBand, countingIn, exporting, takeName, elapsed, playing, position, length,
+         countInBars, takes:[{id,name,seconds,when,chosen}], canUndo, message, result:{tag,ok,message} },
+  studio:{...}   (test copies only: Studio::Impl::describe) }
+```
+
+`mix.sends` lists every member's instruments; it does not include the Studio channel (`studioChannelId = -2`), so a phone cannot set its Studio level.
+
+## 6. Commands (`POST /cmd`, field `a`)
+
+Dispatched by `Remote::apply`. `owner` = a person's id, `id` = an instrument's id, `db` is clamped to -60..+12, `on` is a bool. An unknown or invalid command does nothing and nothing is reported, except where a result is listed.
+
+**Mix and rig** (used by the page):
+| `a` | Fields | Effect |
+|---|---|---|
+| `live` | `owner`, `id` (-1 = all off) | `Engine::setActive` (which instrument sounds) |
+| `volume` | `id`, `db` | `setGainDb` (main-mix volume of that instrument) |
+| `mute` | `id`, `on` | `setMuted` |
+| `send` | `owner`, `id`, `db` | `setSendDb`: that instrument's level in the owner's monitor mix |
+| `mixLevel` | `owner`, `db` | `setMixLevelDb` |
+| `mixClick` | `owner`, `on` | `setMixClick` |
+| `mixOutput` | `owner`, `code` | `setMixOutput` (must be in `outputChoices()` or -1) |
+| `input` | `id`, `ch` | `setInput` (clamped to the input list; -1 none) |
+| `inputPair` | `id`, `left`, `right` | `setInputPair` (sources and drums) |
+| `drumSound` | `id`, `module` | `setModuleSound` |
+| `rename` | `id`, `name` | `setInstrumentName` |
+| `amp` | `id`, `choice` (-1 hide, 0-3 Tone King colour) | room picture only |
+
+**Plugins**:
+| `plugin` | `id`, `name` ("" clears) | must be one of `pluginChoices(type)` |
+| `param` | `id`, `i`, `v` 0..1 | `setValueNotifyingHost`, automatable parameters only |
+| `preset` | `id`, `n` | Neural DSP preset file, or Superior Drummer kit preset |
+| `program` | `id`, `n` | `setCurrentProgram` |
+| `window` / `windowClose` | `id` | opens/closes the plugin window on the Mac |
+| `click` | `id`, `x`, `y` 0..1 | clicks inside the open plugin window on the Mac |
+| `analyse` | `id` | opens Mantra and presses its "Start analysis" button by pixel check |
+
+**Band members**:
+| `addMember` | `type` (Drums/Guitar/Bass/Keys/Vocals), `acoustic` | new person |
+| `attach` | `owner`, `type` or `"source"`, `acoustic` | extra instrument, microphone or audio source |
+| `detach` | `id` | removes an attachment |
+| `addSaved` | `uid` | brings a saved member back |
+| `renameMember` | `owner`, `name` (max 40) | |
+| `saveMember` | `owner` | |
+| `removeMember` | `owner`, `save` | |
+
+**Superior Drummer** (`id` must host it; result in `/drummap.result` matched by `tag`):
+`kitLevel` (`box`, `db`), `kitDrum` (`box`, `drum`), `padNotes` (`box`, `pad`, `notes`, `take`), `padLearn` (`box`, `pad`, `note`, `choke`, `keep`), `padCurve` (`box`, `points:[[x,y]...]`), `padDefaults` (`box`, `what`: `curve` | `notes`), `padLevel` (`box`, `pad`+`db` or `pads`+`by`), `padHat` (`follow` | `at:[...]` | `reset`), `kitPad` (`add:{name,box,notes}` | `move`+`box` | `remove`). `padCurve` on another instrument plugin sets one curve for all notes (`Engine::setVelocityCurve`). `kitLevel`/`kitDrum`/`preset` give no result.
+
+**Record screen** (`bandCommand`; result in `/state.band.result` matched by `tag`):
+`bandRecord` (`Studio::recordBand`; a second press within 1 s is ignored), `bandStop`, `bandPlay` (`id` optional), `bandChoose` (`id`), `bandRename` (`id`, `name`), `bandDelete` (`id`), `bandUndo` (`name`: only undoes "Delete <name>" if that is the last edit), `bandDismiss`, `song` (`name`: switch tab), `songNew` (`name`), `songRename` (`name`), `countIn` (`bars` 0..4). While recording, everything except record/stop/dismiss is refused with a message; while exporting, likewise. Names are cleaned by `typedName` (one line, max 60).
+
+**Diagnostics**: `trouble` (`text`): page error, logged to `/log`; allowed without a key.
+
+### Test aids: available only in a test copy (`LIVEROOM_DATA_DIR` set)
+
+These are ignored by the real app. They also cannot be reached from another machine because test copies listen on 127.0.0.1.
+
+| `a` | Fields | Effect |
+|---|---|---|
+| `studio` | `do`, ... | `Studio::Impl::command` (below) |
+| `drumWriteFile` | `id`, `file` | replaces Superior Drummer's settings text from a file |
+| `plainMember` | | adds a plugin-less vocals member |
+| `scene` | `n` (-1 = add) | add or recall a scene |
+| `drumHit` | `note`, `vel`, `choke`, `ms` | as if a kit note arrived (`DrumHits`, `HatTrace`) |
+| `drumPedal` | `at`, `ms` | as if the hi-hat pedal moved |
+| `midiInput` | `id`, `device` | `setMidiInput` ("" none, "*" all) |
+| `midiFrom` | `device`, `note`, `vel` | `testMidiFrom` |
+| `secondInput` | `device` or `file` | open a second device, or write `testSecondInput()` to a file |
+| `deviceLost` | | `testLoseDevice` |
+
+`studio` `do=` commands (`Studio.cpp`, `Impl::command`): `play`, `stop`, `record`, `locate {pos}`, `countIn {bars}`, `punch {from,to,on}`, `loop {from,to,on}`, `arm {member,on}`, `tracksFor {member}`, `new {name}`, `open {name}`, `save`, `undo`, `redo`, `undoRaw`, `resetCounters`, `bandPlay {on}`, `bandTempo {bpm}`, `click {on}`, `tempo {bpm,beats}`, `chooseTake {clip}`, `removeClip {clip}`, `removeTrack {track}`, `split {clip,at}`, `fades {clip,in,out}`, `set {track|clip,name,value}`, `addTrack {member,name,kind,source}`, `addClip {track,file,start,length,offset}`, `addMidiClip {track,start,length,notes}`, `automation {track,parameter,points}`, `addEffect {track,plugin}`, `removeEffect {effect}`, `moveEffect {effect,by}`, `bypassEffect {effect,on}`, `openEffect {effect}`, `addOutputs {track,pairs}`, `addBus {name,master}`, `output {track,bus}`, `send {track,bus,db,on}`, `addFolder {name}`, `removeFolder {track}`, `setParent {track,folder}`, `moveTrack {track,to}`, `colours {by,scheme}`, `export {folder,from,to,stems}`, `newSong`, `switchSong`, `renameSong`, `closeSongTab`, `moveSongTab {name,to}`, `recordBand`, `removeBandTake {take}`, `chooseBandTake {take}`, `audition {member,note,vel}`, `clearMessage`, `signal {member,mode,period,delay,level,frequency}`, `notes {member,delay,notes,messages}`, `midiLog {member,clear|file}`, `capture {seconds,always}` / `{file}`, `device {block}`, `deviceNudge`, `deviceClose`, `deviceOpen`.
+
+## 7. Polling and update model
+
+The page polls; there is no push. `poll()` in remote.html: every 200 ms (250 ms while a plugin screen is open, 120 ms while a knob is dragged, 1000 ms when the page is hidden). `/room` every 15th tick, `/state` every tick when no plugin screen is open (every 4th tick otherwise), `/values?id=` every tick on a plugin screen. The drum screen polls `/drumhits` every 180 ms. Slider commands are throttled to one per 70 ms per control (`postSoon`), and the page ignores the server's value for 1.2 s after a touch (`free`/`hold`) so it does not jump back. Because the server state is rebuilt only at 10 Hz, a change shows up on the phone 0-100 ms plus one poll later.
+
+Results: `/cmd` returns before the command runs. Commands that need an answer carry a `tag`; the phone watches `band.result.tag` (`/state`) or `result.tag` (`/drummap`).
+
+## 8. Errors and reconnect
+
+- Network errors are caught; the page keeps polling on the same timer. After 4 s without a `/state` it shows "Cannot reach Live Room from this phone yet (...). Still trying..."; once a band is shown, a "lost" bar appears after 2.5 s without contact (8 s while a Superior Drummer change is pending).
+- `401` on `/state` switches to the password screen and polls every second.
+- A different room id at the same address resets the page's memory (`memoryOf`).
+- Page script errors before the first state replace the screen and are reported with `a: "trouble"`.
+- Server: `SIGPIPE` is ignored and `SO_NOSIGPIPE`/3 s send timeout are set per connection, so a phone that drops cannot crash or stall the app. A message-thread query that takes over 8 s returns `503 {}`.
+- Inside the iOS app, the page can call `window.webkit.messageHandlers.liveroom.postMessage({do: "haptic"|"tick"|"bump"|"rooms"})`.
+
+## 9. Phone versus desktop
+
+A phone can change: which instrument is live, each instrument's volume, mute, input, plugin, plugin parameters, presets and programs, the player's monitor mix (sends, level, click, output), adding/removing/saving/renaming members and attachments, Superior Drummer kit and pads, recording the whole band and managing band takes and songs (tabs), the count-in.
+
+Desktop only (no phone command): master volume, main output, audio device settings, tempo and click on/off for the band (`setBpm`, `setClick` are test-only via `studio`), scenes and the setlist (test-only via `scene`), the Studio's per-track recording, editing, effects, buses and export, the old direct-to-WAV recorder, plugin scanning and the advanced plugin option, the room's name, listing and password, the Studio channel's level in a monitor mix.
+
+Not enforced: any phone can send commands for any player (section 3), and in a room without a password anyone on the network can.
