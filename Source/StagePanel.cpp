@@ -3031,6 +3031,41 @@ var rectIn (const Component& c, Rectangle<int> r, const Component& window)
 }
 }
 
+namespace
+{
+/** (test hook) the id of the menu item whose text is this, else the first that contains it; 0 if none */
+int menuItemWithText (const PopupMenu& menu, const String& text, StringArray* all = nullptr)
+{
+    auto found = 0, contains = 0;
+    PopupMenu::MenuItemIterator it (menu, true);
+
+    while (it.next())
+    {
+        const auto& item = it.getItem();
+
+        if (item.itemID == 0 || item.isSeparator || item.isSectionHeader)
+            continue;
+
+        if (all != nullptr)
+            all->add (String (item.itemID) + "=" + item.text);
+
+        if (found == 0 && item.isEnabled && item.text == text)                                  found = item.itemID;
+        else if (contains == 0 && item.isEnabled && item.text.containsIgnoreCase (text))        contains = item.itemID;
+    }
+
+    return found != 0 ? found : contains;
+}
+
+int comboItemWithText (const ComboBox& box, const String& text)
+{
+    for (int i = 0; i < box.getNumItems(); ++i)
+        if (box.getItemText (i) == text || (box.getItemText (i).containsIgnoreCase (text) && text.isNotEmpty()))
+            return box.getItemId (i);
+
+    return 0;
+}
+}
+
 String StagePanel::test (const StringArray& w)
 {
     update();
@@ -3056,6 +3091,24 @@ String StagePanel::test (const StringArray& w)
         else if (w[1] == "add")        addSheet->addNow();
         else if (w[1] == "escape")     addSheet->name.onEscapeKey();   // (Escape in the name field, where the focus is)
         else if (w[1] == "saved")      addSheet->addSaved (w[2].getIntValue());
+        else if (w[1] == "input" || w[1] == "sound" || w[1] == "hears")
+        {
+            // sheet input|sound|hears <text>: the choice in that menu whose text is (or holds) this
+            auto& box = w[1] == "input" ? addSheet->input : w[1] == "sound" ? addSheet->sound : addSheet->hears;
+            const auto id = comboItemWithText (box, w.joinIntoString (" ", 2));
+
+            if (id == 0)
+            {
+                StringArray all;
+
+                for (int i = 0; i < box.getNumItems(); ++i)
+                    all.add (String (box.getItemId (i)) + "=" + box.getItemText (i));
+
+                return "no such choice in the sheet's " + w[1] + " menu: " + w.joinIntoString (" ", 2) + " in " + all.joinIntoString (" | ") + "\n";
+            }
+
+            box.setSelectedId (id, sendNotificationSync);
+        }
     }
     else if (verb == "popover")
     {
@@ -3085,6 +3138,45 @@ String StagePanel::test (const StringArray& w)
         else
         {
             return "the popover is not open\n";
+        }
+    }
+    else if (verb == "pick")
+    {
+        // pick input|plugin <id> <text>: the item of the Source or Plugin menu with that text, as a click on it would (the same path)
+        // pick hears <player id> <output code>: the Hears through menu's choice; pick unrecorded: what Record take would say about who is left out
+        if (w[1] == "unrecorded")
+        {
+            sayUnrecorded();
+        }
+        else if (w[1] == "hears")
+        {
+            auto* o = engine.find (w[2].getIntValue());
+
+            if (o == nullptr)
+                return "no such player: " + w[2] + "\n";
+
+            engine.setMixOutput (*o, w[3].getIntValue());
+            refresh();
+        }
+        else
+        {
+            const auto id = w[2].getIntValue();
+            const auto plugin = w[1] == "plugin";
+
+            if (engine.find (id) == nullptr)
+                return "no such instrument: " + w[2] + "\n";
+
+            menuTarget = id;
+            picker->refresh();
+            auto& box = plugin ? picker->pluginBox : picker->inputBox;
+            StringArray all;
+            const auto item = menuItemWithText (*box.getRootMenu(), w.joinIntoString (" ", 3), &all);
+
+            if (item == 0)
+                return "no such menu item: " + w.joinIntoString (" ", 3) + " in " + all.joinIntoString (" | ") + "\n";
+
+            box.setSelectedId (item, sendNotificationSync);
+            refresh();
         }
     }
     else if (verb == "inspector")
@@ -3340,6 +3432,13 @@ String StagePanel::test (const StringArray& w)
             o->setProperty ("narrow", mk->narrow);
             o->setProperty ("visible", mk->isVisible());
             o->setProperty ("plus", mk->plus.isVisible());
+
+            if (auto* owner = engine.find (mk->ownerId))
+            {
+                o->setProperty ("posX", owner->pos.x);
+                o->setProperty ("posY", owner->pos.y);
+            }
+
             o->setProperty ("rect", rectIn (*mk, mk->getLocalBounds(), *window));
             Array<var> rows;
 
@@ -3355,6 +3454,7 @@ String StagePanel::test (const StringArray& w)
                 ro->setProperty ("locked", st.faderLocked);
                 ro->setProperty ("fader", st.hasFader ? var (st.fader()) : var());
                 ro->setProperty ("selected", st.selected);
+                ro->setProperty ("records", engine.find (r.id) != nullptr && engine.studio().wouldRecordInBandTake (engine.find (r.id)->uid));
                 ro->setProperty ("line", r.line);
                 ro->setProperty ("dot", r.dot.isTransparent() ? String() : r.dot == ui::bad ? String ("red") : String ("orange"));
                 StringArray letters;
