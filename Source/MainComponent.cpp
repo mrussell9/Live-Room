@@ -21,24 +21,57 @@ void drawCaption (Graphics& g, const String& text, Rectangle<int> area, Justific
     g.drawText (text, area, justification);
 }
 
-/** A greyed, faded copy of an instrument's picture, for one its owner has switched away from. Simply fading the
-    colour picture leaves a pale ghost on the bright floor; without its colour it reads as "set aside" instead.
-    Each copy is made once and kept.
+/*  THE ROOM'S TONE (Design/03-stage.md, section 2): the render sits at about 42% of its colour and 46% of its
+    brightness, so the grey chrome and the markers read over it; the gear is a little brighter (80%) so the players
+    stand out; an instrument on standby is grey and faded. The three numbers are kept here, together, and each
+    toned picture is made once and kept: nothing is filtered while painting.
 */
-const Image& standbyPicture (const Image& source)
-{
-    static std::map<ImagePixelData*, Image> copies;
-    auto& copy = copies[source.getPixelData().get()];
+constexpr float roomColour = 0.42f, roomBrightness = 0.46f, gearTone = 0.80f;
 
-    if (copy.isNull())
-    {
-        copy = source.createCopy();
-        copy.desaturate();
-        copy.multiplyAllAlphas (0.72f);
-    }
+Image toned (const Image& source, float saturation, float brightness, float contrast = 1.0f, float alpha = 1.0f)
+{
+    auto copy = source.convertedToFormat (Image::ARGB);
+    copy.duplicateIfShared();
+    Image::BitmapData data (copy, Image::BitmapData::readWrite);
+
+    for (int y = 0; y < data.height; ++y)
+        for (int x = 0; x < data.width; ++x)
+        {
+            auto* p = data.getPixelPointer (x, y);   // (premultiplied BGRA: scaling the colours keeps them premultiplied)
+            const auto a = (float) p[3];
+            const auto grey = 0.114f * p[0] + 0.587f * p[1] + 0.299f * p[2];
+
+            for (int c = 0; c < 3; ++c)
+            {
+                auto v = (grey + ((float) p[c] - grey) * saturation) * brightness;
+                v = (v - a * 0.5f) * contrast + a * 0.5f;
+                p[c] = (uint8) jlimit (0.0f, a, v * alpha);
+            }
+
+            p[3] = (uint8) jlimit (0.0f, 255.0f, a * alpha);
+        }
 
     return copy;
 }
+
+const Image& kept (const Image& source, int kind, std::function<Image (const Image&)> make)
+{
+    static std::map<std::pair<ImagePixelData*, int>, Image> copies;
+    auto& copy = copies[{ source.getPixelData().get(), kind }];
+
+    if (copy.isNull())
+        copy = make (source);
+
+    return copy;
+}
+
+const Image& roomPicture (const Image& source)   { return kept (source, 0, [] (const Image& i) { return toned (i, roomColour, roomBrightness, 1.06f); }); }
+const Image& gearPicture (const Image& source)   { return kept (source, 1, [] (const Image& i) { return toned (i, gearTone, gearTone); }); }
+
+/** A greyed, faded copy of an instrument's picture, for one its owner has switched away from. */
+const Image& standbyPicture (const Image& source)   { return kept (source, 2, [] (const Image& i) { return toned (i, 0.0f, 0.62f, 1.0f, 0.6f); }); }
+
+const Image& gearOrStandby (const Image& source, bool standby)   { return standby ? standbyPicture (source) : gearPicture (source); }
 }
 
 //==============================================================================
@@ -81,7 +114,7 @@ void MemberComponent::paint (Graphics& g)
     // so that it can never be hidden behind somebody else's instrument (see RoomComponent::paintPlate).
     const auto& picture = art::sprite (m->type, m->model).image;
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
-    g.drawImage (m->standby ? standbyPicture (picture) : picture, spriteArea);
+    g.drawImage (gearOrStandby (picture, m->standby), spriteArea);
 }
 
 void MemberComponent::mouseDown (const MouseEvent& e)
@@ -170,10 +203,11 @@ RoomComponent::RoomComponent (Engine& e)  : engine (e)
 
 Rectangle<float> RoomComponent::imageArea() const
 {
-    // The room picture always covers the whole component, cropping whichever dimension overflows.
+    // The room picture always covers the whole component, anchored to the bottom: the floor is always seen,
+    // the ceiling crops first, the sides crop evenly.
     const auto w = (float) getWidth(), h = (float) getHeight();
     const auto height = jmax (h, w / art::roomAspect);
-    return Rectangle<float> (height * art::roomAspect, height).withCentre ({ w * 0.5f, h * 0.5f });
+    return Rectangle<float> (height * art::roomAspect, height).withCentre ({ w * 0.5f, h - height * 0.5f });
 }
 
 Point<float> RoomComponent::constrain (Point<float> pos) const
@@ -190,15 +224,27 @@ void RoomComponent::paint (Graphics& g)
 {
     g.fillAll (Colours::black);
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
-    g.drawImage (art::room(), imageArea());
+    g.drawImage (roomPicture (art::room()), imageArea());
+
+    // a soft dark fade at the top and the sides, into the chrome around it
+    {
+        const auto shade = ui::bg1;
+        const auto b = getLocalBounds().toFloat();
+        g.setGradientFill (ColourGradient (shade.withAlpha (0.85f), 0.0f, 0.0f, shade.withAlpha (0.0f), 0.0f, 70.0f, false));
+        g.fillRect (b.withHeight (70.0f));
+        g.setGradientFill (ColourGradient (shade.withAlpha (0.55f), 0.0f, 0.0f, shade.withAlpha (0.0f), 110.0f, 0.0f, false));
+        g.fillRect (b.withWidth (110.0f));
+        g.setGradientFill (ColourGradient (shade.withAlpha (0.55f), b.getRight(), 0.0f, shade.withAlpha (0.0f), b.getRight() - 110.0f, 0.0f, false));
+        g.fillRect (b.withLeft (b.getRight() - 110.0f));
+    }
 
     // Amps that live against the back wall go in first, so the whole band is drawn in front of them.
     for (auto& amp : backAmps)
     {
-        g.drawImage (amp.standby ? standbyPicture (amp.image) : amp.image, amp.area);
+        g.drawImage (gearOrStandby (amp.image, amp.standby), amp.area);
 
         if (amp.head.isValid())   // a separate head standing on the cabinet
-            g.drawImage (amp.standby ? standbyPicture (amp.head) : amp.head, amp.headArea);
+            g.drawImage (gearOrStandby (amp.head, amp.standby), amp.headArea);
     }
 
     // Each member's gear stands together on a patch of floor: a faint shadow normally, and ringed in the

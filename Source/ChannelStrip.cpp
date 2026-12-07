@@ -194,6 +194,7 @@ bool ChannelStrip::stillThere (const Part& part) const
         case Part::valuePart:      return hasFader;
         case Part::nothing:
         case Part::platePart:      return true;
+        case Part::livePart:       return live != Live::none;
     }
 
     return false;
@@ -219,9 +220,60 @@ void ChannelStrip::contentChanged()
     repaint();
 }
 
+void ChannelStrip::layoutRow()
+{
+    // one line: the live light, the name, the letters, the fader, the number, the meter and its clip light
+    auto area = getLocalBounds();
+    bodyArea = plateArea = levelsArea = area;
+    faderArea = meterArea = clipArea = valueArea = peakArea = liveArea = {};
+    area = area.reduced (8, 0);
+    const auto cy = area.getCentreY();
+
+    liveArea = Rectangle<int> (area.getX(), cy - 4, 8, 8);
+    area.removeFromLeft (14);
+
+    if (live != Live::none)
+        parts.push_back ({ Part::livePart, -1, -1, liveArea.expanded (4, 6) });
+
+    if (hasMeter)
+    {
+        clipArea = area.removeFromRight (4).withSizeKeepingCentre (4, 8);
+        area.removeFromRight (2);
+        meterArea = area.removeFromRight (hasFader ? 56 : 44).withSizeKeepingCentre (hasFader ? 56 : 44, 6);
+        area.removeFromRight (8);
+        parts.push_back ({ Part::clipPart, -1, -1, clipArea.expanded (3, 6) });
+        parts.push_back ({ Part::meterPart, -1, -1, meterArea.expanded (0, 6) });
+    }
+
+    if (hasFader)
+    {
+        valueArea = area.removeFromRight (44).withSizeKeepingCentre (44, ui::smallHeight);
+        area.removeFromRight (6);
+        faderArea = area.removeFromRight (jlimit (40, 84, area.getWidth() - 110)).withSizeKeepingCentre (jlimit (40, 84, area.getWidth() - 110), 14);
+        area.removeFromRight (6);
+        parts.push_back ({ Part::valuePart, -1, -1, valueArea });
+        parts.push_back ({ Part::faderPart, -1, -1, faderArea.expanded (2, 4) });
+    }
+
+    // the letters, right to left so the last is nearest the fader
+    for (int i = letters.size(); --i >= 0;)
+    {
+        parts.push_back ({ Part::letter, i, -1, area.removeFromRight (ui::smallHeight).withSizeKeepingCentre (ui::smallHeight, ui::smallHeight) });
+        area.removeFromRight (2);
+    }
+
+    area.removeFromRight (4);
+    plateArea = area;
+    parts.push_back ({ Part::platePart, -1, -1, area });
+}
+
 void ChannelStrip::layout()
 {
     parts.clear();
+
+    if (size == Size::row)
+        return layoutRow();
+
     const auto panel = size == Size::panel, narrow = size == Size::narrow;
     auto area = getLocalBounds().withTrimmedRight (1);   // (the last pixel is the line between strips)
     bodyArea = area;
@@ -248,7 +300,7 @@ void ChannelStrip::layout()
             for (int j = 0; j < section.rows.size(); ++j)
             {
                 const auto kind = section.rows.getReference (j).kind;
-                const auto height = kind == Row::Kind::pan ? 12 : kind == Row::Kind::text && ! panel ? 14 : rowHeight();
+                const auto height = kind == Row::Kind::pan ? 12 : kind == Row::Kind::text && ! panel ? 14 : sectionRowHeight();
                 parts.push_back ({ Part::row, i, j, { area.getX() + pad, y, area.getWidth() - pad * 2, height } });
                 y += height + (panel ? 2 : 1);
             }
@@ -326,8 +378,102 @@ Rectangle<int> ChannelStrip::rowArea (int section, int row) const
 }
 
 //==============================================================================
+void ChannelStrip::paintRow (Graphics& g)
+{
+    const auto back = ground();
+    g.fillAll (back);
+
+    if (! wash.isTransparent())
+    {
+        g.setColour (wash);
+        g.fillAll();
+    }
+
+    const auto faded = quiet || standby;
+
+    // the name
+    g.setColour (faded ? ui::text3 : ui::text1);
+    g.setFont (ui::font (12.0f, ui::Weight::medium));
+    g.drawText (name, plateArea, Justification::centredLeft, true);
+
+    for (const auto& part : parts)
+        if (part.what == Part::letter)
+            drawLetter (g, part.area, letters.getReference (part.a), over == part);
+
+    if (hasFader && ! faderArea.isEmpty())
+    {
+        const auto groove = faderArea.toFloat().withSizeKeepingCentre ((float) faderArea.getWidth(), 4.0f);
+        g.setColour (ui::bg0);
+        g.fillRoundedRectangle (groove, ui::corner);
+        g.setColour (ui::lineSoft);
+        g.drawRoundedRectangle (groove.reduced (0.5f), ui::corner, 1.0f);
+        g.setColour (ui::tick);
+        g.fillRect ((float) faderArea.getX() + (float) faderArea.getWidth() * positionOf (0.0f), groove.getBottom() + 1.0f, 1.0f, 2.0f);   // where 0 dB is
+        const auto x = (float) faderArea.getX() + (float) faderArea.getWidth() * positionOf (faderDb);
+        drawFaderCap (g, Rectangle<float> (8.0f, 14.0f).withCentre ({ x, (float) faderArea.getCentreY() }), false,
+                      ! faderLocked && (over.what == Part::faderPart || (pressed.what == Part::faderPart && dragging)), ! standby && ! faderLocked);
+
+        g.setColour (ui::bg0);
+        g.fillRoundedRectangle (valueArea.toFloat(), ui::corner);
+        g.setColour (over.what == Part::valuePart && ! faderLocked ? ui::tick : ui::lineSoft);
+        g.drawRoundedRectangle (valueArea.toFloat().reduced (0.5f), ui::corner, 1.0f);
+        g.setColour (faderLocked || faded ? ui::text2 : ui::text1);
+        g.setFont (ui::numbers (11.0f, ui::Weight::medium));
+        g.drawText (decibels (faderDb, false), valueArea, Justification::centred, false);
+    }
+
+    if (hasMeter && ! meterArea.isEmpty())
+    {
+        shownLevel = readLevel != nullptr ? readLevel() : 0.0f;
+        const auto at = standby ? 0.0f : ui::meterPosition (shownLevel);
+        ui::drawMeter (g, meterArea.toFloat(), at, false, standby ? -1.0f : peak.update (at));
+
+        if (quiet && ! standby)   // muted: the meter still moves, dimmed
+        {
+            g.setColour (ui::bg0.withAlpha (0.55f));
+            g.fillRect (meterArea);
+        }
+
+        g.setColour (clipped ? ui::rec : ui::bg4);
+        g.fillRect (clipArea);
+    }
+
+    if (standby)   // not sounding: the row fades back, all but its live light
+    {
+        g.setColour (back.withAlpha (0.5f));
+        g.fillRect (getLocalBounds());
+    }
+
+    if (live != Live::none)
+    {
+        const auto dot = liveArea.toFloat();
+
+        if (live == Live::on)
+        {
+            g.setColour (ui::mon);
+            g.fillEllipse (dot);
+        }
+        else
+        {
+            g.setColour (ui::bg0);
+            g.fillEllipse (dot);
+            g.setColour (over.what == Part::livePart ? ui::text2 : ui::tick);
+            g.drawEllipse (dot.reduced (0.5f), 1.0f);
+        }
+    }
+
+    if (selected)
+    {
+        g.setColour (ui::sel);
+        g.drawRect (getLocalBounds(), 1);
+    }
+}
+
 void ChannelStrip::paint (Graphics& g)
 {
+    if (size == Size::row)
+        return paintRow (g);
+
     const auto panel = size == Size::panel, narrow = size == Size::narrow, master = size == Size::master;
     const auto back = ground();
     g.fillAll (back);
@@ -670,7 +816,13 @@ void ChannelStrip::setHelpFor (const Part& part)
 
         case Part::faderPart:
             title = faderHelpName;
-            text = dragging ? decibels (faderDb) : faderHelp + " Drag, Shift-drag for fine, double-click for 0 dB, scroll for half-dB steps.";
+            text = faderLocked ? lockedHelp
+                 : dragging ? decibels (faderDb) : faderHelp + " Drag, Shift-drag for fine, double-click for 0 dB, scroll for half-dB steps.";
+            break;
+
+        case Part::livePart:
+            title = liveHelpName;
+            text = liveHelp;
             break;
 
         case Part::meterPart:
@@ -684,8 +836,8 @@ void ChannelStrip::setHelpFor (const Part& part)
             break;
 
         case Part::valuePart:
-            title = "Level";
-            text = "Click to type a value in dB. Return accepts, Escape cancels.";
+            title = faderLocked ? faderHelpName : String ("Level");
+            text = faderLocked ? lockedHelp : String ("Click to type a value in dB. Return accepts, Escape cancels.");
             break;
 
         case Part::peakPart:
@@ -734,6 +886,24 @@ void ChannelStrip::mouseDown (const MouseEvent& e)
     dragging = moved = false;
     lastDrag = 0;
     travelled = 0.0f;
+
+    if (pressed.what == Part::livePart)
+    {
+        if (onLive != nullptr)
+            onLive();
+
+        return;
+    }
+
+    if ((pressed.what == Part::faderPart || pressed.what == Part::valuePart) && faderLocked)
+    {
+        pressed = {};
+
+        if (onLocked != nullptr)
+            onLocked();
+
+        return;
+    }
 
     if (pressed.what == Part::faderPart)
     {
@@ -793,7 +963,8 @@ void ChannelStrip::mouseDrag (const MouseEvent& e)
         return;
 
     // Each move adds its own share, so holding Shift part-way through makes the rest of the drag fine.
-    const auto distance = vertical ? -e.getDistanceFromDragStartY() : e.getDistanceFromDragStartX();
+    const auto upright = vertical && size != Size::row;   // (a row's fader lies down)
+    const auto distance = upright ? -e.getDistanceFromDragStartY() : e.getDistanceFromDragStartX();
     const auto step = distance - lastDrag;
     lastDrag = distance;
 
@@ -801,7 +972,7 @@ void ChannelStrip::mouseDrag (const MouseEvent& e)
         return;
 
     dragging = moved = true;
-    const auto length = vertical ? (float) jmax (20, faderArea.getHeight()) : (float) jmax (20, pressed.area.getWidth());
+    const auto length = upright ? (float) jmax (20, faderArea.getHeight()) : vertical ? (float) jmax (20, faderArea.getWidth()) : (float) jmax (20, pressed.area.getWidth());
     travelled += (float) step / length * (e.mods.isShiftDown() ? 0.1f : 1.0f);
 
     if (vertical)
@@ -875,10 +1046,17 @@ void ChannelStrip::mouseDoubleClick (const MouseEvent& e)
 {
     const auto part = partAt (e.getPosition());
 
-    if (part.what == Part::faderPart)
+    if (part.what == Part::faderPart || (part.what == Part::valuePart && faderLocked))
     {
-        if (! standby)
+        if (faderLocked)
+        {
+            if (onLocked != nullptr)
+                onLocked();
+        }
+        else if (! standby)
+        {
             setFaderFromUser (0.0f);
+        }
     }
     else if (part.what == Part::row)
     {
@@ -920,6 +1098,14 @@ void ChannelStrip::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails&
     if (details.isInertial)
         return;
 
+    if (faderLocked)
+    {
+        if (onLocked != nullptr)
+            onLocked();
+
+        return;
+    }
+
     wheel += details.deltaY * (details.isReversed ? -1.0f : 1.0f);
 
     while (std::abs (wheel) >= 0.08f)
@@ -933,7 +1119,7 @@ void ChannelStrip::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails&
 //==============================================================================
 void ChannelStrip::typeValue()
 {
-    if (! hasFader || valueArea.isEmpty() || standby)
+    if (! hasFader || valueArea.isEmpty() || standby || faderLocked)
         return;
 
     beginTyping ({ Part::valuePart, -1, -1, valueArea }, decibels (faderDb, false), [this] (const String& text)

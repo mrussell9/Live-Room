@@ -21,10 +21,13 @@ class ChannelStrip final : public Component
 {
 public:
     /** wide and narrow are a channel's two widths; master is a mix's own strip (one shade lighter, a wider
-        meter); panel is the same rows laid out as an inspector, with no fader, the name at the top.
+        meter); panel is the same rows laid out as an inspector, with no fader, the name at the top; row is the
+        compact strip of the Stage's markers and lists: one 26 px line, left to right a live light, the name, the
+        letters, a fader lying down, the level as a number, and a meter lying down with its clip light. A row with
+        no fader is the narrow marker's.
     */
-    enum class Size { wide, narrow, master, panel };
-    static constexpr int wideWidth = 84, narrowWidth = 44, masterWidth = 100, panelWidth = 264;
+    enum class Size { wide, narrow, master, panel, row };
+    static constexpr int wideWidth = 84, narrowWidth = 44, masterWidth = 100, panelWidth = 264, rowHeight = 26;
     static int widthOf (Size s)   { return s == Size::wide ? wideWidth : s == Size::narrow ? narrowWidth : s == Size::master ? masterWidth : panelWidth; }
 
     /** One line of a section. */
@@ -83,6 +86,15 @@ public:
     int reservedTop = 0;                 // room kept above the buttons though it has fewer sections, so a row of strips keeps its faders in line
     String faderHelpName, faderHelp, plateHelp, meterHelp;
 
+    /** A row's live light: none (a microphone, always on), hollow (on standby: click to make it live) or on. */
+    enum class Live { none, hollow, on };
+    Live live = Live::none;
+    String liveHelpName, liveHelp;
+    /** A locked fader shows its level but does not move: drag, scroll, double-click and typing are refused and
+        onLocked is told instead (the Stage in Perform). What the help line says over it is lockedHelp. */
+    bool faderLocked = false;
+    String lockedHelp;
+
     /** Call after changing the sections, the size or which parts it has: lays it out again and redraws. */
     void contentChanged();
     void setFader (float db);            // moves the fader, unless it is being dragged
@@ -105,6 +117,8 @@ public:
     std::function<void (int letter, const ModifierKeys&)> onLetter;
     std::function<void (bool doubleClick)> onSelect;                     // clicked anywhere that is not a control
     std::function<void()> onClearAllClips;
+    std::function<void()> onLive;                                        // the live light was clicked
+    std::function<void()> onLocked;                                      // a locked fader was dragged, scrolled, double-clicked or typed into
 
     // --- the law every fader and send bar follows: 6 dB for each twelfth of its travel, +12 dB at the top, off at the bottom
     static constexpr float lowestDb = -60.0f, highestDb = 12.0f;
@@ -133,7 +147,7 @@ public:
 private:
     struct Part
     {
-        enum What { nothing, sectionTitle, row, letter, faderPart, meterPart, clipPart, valuePart, peakPart, platePart };
+        enum What { nothing, sectionTitle, row, letter, faderPart, meterPart, clipPart, valuePart, peakPart, platePart, livePart };
         What what = nothing;
         int a = -1, b = -1;                // section and row, or which letter
         Rectangle<int> area;
@@ -141,17 +155,19 @@ private:
     };
 
     void layout();
+    void layoutRow();
+    void paintRow (Graphics&);
     Part partAt (Point<int>) const;
     void setHelpFor (const Part&);
     void setFaderFromUser (float db);
     void beginTyping (const Part& what, const String& text, std::function<void (const String&)> done);
     void endTyping (bool keep);
     bool stillThere (const Part&) const;   // whether a part held from before still exists after contentChanged
-    int rowHeight() const                 { return size == Size::panel ? 22 : ui::smallHeight; }
+    int sectionRowHeight() const          { return size == Size::panel ? 22 : ui::smallHeight; }
     Colour ground() const;
 
     std::vector<Part> parts;
-    Rectangle<int> plateArea, levelsArea, faderArea, meterArea, clipArea, valueArea, peakArea, bodyArea;
+    Rectangle<int> plateArea, levelsArea, faderArea, meterArea, clipArea, valueArea, peakArea, bodyArea, liveArea;
     Part over, pressed, typing;          // (typing: what the open number field is for)
     float faderDb = 0.0f, valueAtDown = 0.0f, travelled = 0.0f, wheel = 0.0f;
     int lastDrag = 0, sectionsEnd = 0;
