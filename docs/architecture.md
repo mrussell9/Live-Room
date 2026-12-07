@@ -1,0 +1,138 @@
+# Live Room architecture
+
+Written from the code as it stood on 2026-12-07 (commit `d4bf58f`, plus uncommitted work by other sessions). Where something could not be confirmed from the code it says "not verified". Read `docs/realtime-rules.md` before touching anything that runs on the audio thread, and `docs/protocol.md` before touching the phone server.
+
+## 1. Processes and threads
+
+One macOS process (`Source/Main.cpp`, `LiveRoomApplication`). A second process is allowed only when `LIVEROOM_DATA_DIR` is set (`moreThanOneInstanceAllowed`): that is a test copy.
+
+| Thread | Where | What it does |
+|---|---|---|
+| Message thread | JUCE | All UI, all `Engine` and `studio::Studio` state, graph wiring, plugin loading and state, saving. The only thread that may touch `Engine::members`, the `Project` ValueTree or a plugin's parameters/state. |
+| Audio device callback | `studio::Timeline::audioDeviceIOCallbackWithContext` (`Studio/Timeline.cpp`) | Registered with `Engine::deviceManager` in `Engine::Engine`. Splits the device block at exact sample events (`Timeline::makeBlocks`) and calls the `AudioProcessorPlayer`, which runs the `AudioProcessorGraph`. In a test copy with `LIVEROOM_PROBE` set, `LiveProbe` (`Studio/Probe.h`) wraps it. |
+| Second device's audio thread | `SecondInput` (`SecondInput.h`) | Its own `AudioDeviceManager`; writes a ring buffer that `SecondInputNode` reads on the main audio thread. |
+| MIDI input thread(s) | CoreMIDI via JUCE | Calls `player` (its `MidiMessageCollector`), `MidiLog`, `DrumHits`, `HatTrace`, `MidiRouter` (all registered in `Engine::Engine`). |
+| "Live Room studio loader" | `Timeline::run` | Loads audio file chunks ahead of the playhead (`keepLoaded`, `readAheadSeconds` = 4 s), forwards `go()` commands once their audio is loaded, frees retired objects (`collect`). Wakes every 20 ms. |
+| "Live Room studio recorder" | `Studio::Impl::Recording::run` | One per recording pass. Drains every `CaptureSink`/`MidiSink` to WAV/text files, flushes headers every ~2 s. |
+| "Live Room studio export" | `Studio::Impl::Export::run` | Runs the graph offline (`Timeline::renderOffline`) faster than real time. |
+| "Live Room recorder" | `Engine::recordThread` (`TimeSliceThread`) | The older direct-to-WAV recorder (`Engine::startRecording`: `Mix.wav` plus one file per member). |
+| "Live Room remote" + pool of 8 | `Remote::run`, `Remote::pool` | Accepts HTTP connections, one pool job per connection. See `docs/protocol.md`. |
+| "Studio peaks" pool of 2 | `Studio/Peaks.h` | Builds waveform pictures. |
+| Preset indexer | `superior::startIndexingPresets` (`Thread::launch`) | Reads Superior Drummer/EZdrummer kit preset files once. |
+| JUCE `NetworkServiceDiscovery` | `Remote::advertiser`, `Remote::rooms` | UDP room announcements (port 8749). |
+
+Message-thread timers: `MainComponent::timerCallback` at 30 Hz (meters via `Engine::updateMeters`, `followPluginAmps` every 6th tick, `Engine::saveIfDirty` every 90th tick, about 3 s); `Engine::DeviceWatch` every 2 s (`Engine::watchDevice`: reopens the chosen interface, closes stand-in devices, detects stalls via `Timeline::blocksMade`); `Engine::timerCallback` at 30 ms only while scanning plugins; `Remote::timerCallback` at 10 Hz (rebuilds the phone state JSON); `Studio::Impl::timerCallback` at 50 ms (autosave, effect state, `graphLatency`, track gains/latency, export progress); `StudioView` at 30 Hz; `PeakStore` at 100 ms; `DrumNotesPanel` at 30 Hz.
+
+## 2. The audio graph
+
+Built in `Engine::Engine` and rewired on the message thread by `Engine::rewire(Member&)` and `Engine::updateMixer()`. Fixed nodes: `audioIn`, `audioOut`, `midiIn`, `master` (`MasterProcessor`), `secondIn` (`SecondInputNode`), `studioMix` (`studio::StudioMix`). `graph.setPlayHead(&transport)`.
+
+Per member (every instrument or microphone is a `Member`, see section 4):
+
+```
+audioIn ch (or secondIn ch for inputs >= Engine::secondInputBase = 1000)
+   -> feedNode   studio::MemberFeed   (mono in; MIDI from midiIn or the member's MidiRoute)
+   -> pluginNode the hosted VST3     (effect: feed ch 0-1 -> plugin ins; instrument: MIDI only)
+   -> gainNode   GainProcessor       (in 0-1; out "Out" 0-1 and "Send" 2-3)
+        out 0-1 -> master in 0-1                                   (main mix, post-fader)
+        out 2-3 -> master in firstSendChannel + slot*2 (+0,+1)     (monitor sends, pre-fader, post-mute)
+   tapNode OutputTap  <- every plugin output pair, when the plugin has more than one pair (drum plugins)
+```
+
+- No plugin assigned (`! m.plugin`): feed 0-1 goes straight to gain ("heard clean"). Plugin assigned but still loading or failed: silent.
+- Mono plugin output (1 channel) feeds both gain inputs. Multi-pair instruments: every pair is summed into gain 0-1 so the whole kit is heard, and also wired to `OutputTap` for per-pair recording.
+- Stereo pair inputs (`Member::takesPair()`: audio sources and drums with `moduleSound`): `inputChannel` and `inputRight` go straight to gain 0/1, bypassing the feed and plugin (`hearsModule()`). The Studio does not record these through the feed.
+- `studioMix` out 0-1 -> master in 0-1 and -> master send slot `Engine::studioSlot` (= `maxSlots - 1` = 23).
+- `MemberFeed` passes input and MIDI through unchanged when idle; while the timeline rolls it can replace live MIDI with the member's MIDI track (section 7), and it hosts the dry/MIDI recording taps. It also applies velocity curves (`VelocityTable`) and the hi-hat pedal table (`HatPedalTable`) to all MIDI before the plugin (`MemberFeed::shapeVelocities`).
+
+`GainProcessor::processBlock` order: `wetSink` tap (after plugin, before any volume) -> track trim (`setTrim`, volume/pan of a MIDI track playing through this member) -> copy to send channels 2-3 with the mute gate -> volume ramp (`gain`, muted -> 0) on 0-1 -> peak meter -> `tap` (old recorder) -> `stemSink` (export).
+
+## 3. The mix model
+
+Constants (`Engine.h`): `maxSlots = 24` mixer slots, `maxMixes = 8` monitor mixes, `MasterProcessor::ceiling = 0.891` (-1 dBFS).
+
+**Slots.** Each member gets a slot from `Engine::freeSlot()` (0..22). Slot 23 is the Studio. A member with slot -1 (mixer full) is in the main mix but in no monitor mix.
+
+**Main mix** (`MasterProcessor::processBlock`, output channels 0-1):
+1. Sum of every `GainProcessor` out 0-1 (post member volume and mute) plus `StudioMix`.
+2. Master volume (`Engine::setMasterDb` -> `MasterProcessor::setGain`, 30 ms smoothing).
+3. Click added after the master volume (so it stays audible), delayed by `transport.clickDelay` (graph latency) through `clickLine`.
+4. Non-finite samples replaced by silence; peak limiter: instant attack to the ceiling, ~120 ms release (`envelope`).
+5. `tap` (old recorder) and `mixSink` (Studio export, test capture) take the stereo result.
+6. If `Engine::mainOutput` is a single output, it is folded to mono (`setMainMono`).
+
+**Monitor mixes** (output channels `firstMixChannel + mix*2`): one per band member who owns no other member (`ownerId == 0`), the first 8 in `members` order (`Engine::updateMixer` sets `Member::mixIndex`). For each active mix: sum over slots of the pre-fader send signal times `sendTargets[mix][slot]` (ramped per block), times the mix level (`mixLevelDb`), folded to mono if its output is a single channel, plus the click if `mixClick`, then its own NaN guard and limiter. **Master volume does not affect monitor mixes; a member's own volume (`gainDb`) does not affect sends; mute does.**
+
+**Send levels** live on the listener: `Member::sends` maps instrument id -> dB (absent = 0 dB, so a new instrument is heard at unity in every mix). The Studio's slot uses `Engine::studioChannelId = -2`. `Engine::setSendDb` also records the level in `metLevels` keyed `"listenerUid|sourceUid"` (saved to `levels.xml`), and `recallLevels` restores it when the same two people share a room again.
+
+**Outputs.** An output code (`Engine::outputChoices`): `-1` off, `0..n-1` a single output (mix folded to mono), `Engine::stereoOutput (1000) + n` the pair `2n+1, 2n+2`. `mainOutput` defaults to outputs 1-2. `Member::mixOutput` defaults to -1 (off); a mix is active only when its output is set. `updateMixer` rewires master -> `audioOut` only when the routing string changes. Two mixes on the same output are summed; `Engine::sharersOf` reports this for the UI. There is no fixed assignment of interface outputs to people: whatever the user picks.
+
+## 4. Members, instruments, standby
+
+`struct Member` (`Engine.h`) is one instrument or microphone, not one person. A person is a `Member` with `ownerId == 0`; their extra instruments, microphone (`type == vocals && ! source`) and audio sources (`source == true`, type vocals) are `Member`s with `ownerId` = the person's id, made by `Engine::attach`. `Engine::instrumentsOf(owner)` = owner (unless a voice) plus non-vocal attachments; `micOf` finds the microphone.
+
+**Standby.** Only one instrument per person sounds: `Member::activeId` on the owner (`-1` = all off). `Engine::updateStandby` sets `standby` on the others; `applyMute` mutes `muted || standby` in the `GainProcessor`. Microphones and sources never go on standby. Plugins stay loaded.
+
+Identity: `id` (session number, reused in scenes) and `uid` (UUID, stable across save/restore; used by Studio tracks as `member` and by `metLevels`). Saved members live in `members.xml` (`Engine::saveMember`, `addSavedMember`). Drum-specific state on a member: `velocityCurves`, `hatPedal`, `kitPads`, `drumAt` (saved with the member, never in scenes); `seenDrums`/`hatNotes` (not saved). See `Engine::syncDrumSettings` and `SuperiorState.cpp`, `DrumNotes.cpp`.
+
+## 5. Scenes and setlist
+
+`Engine::Scene { name, band }` where `band` is `createBandXml("Band", false)` (the whole band without velocity curves, hat pedal or kit pads). `Engine::scenes` in order is the setlist; `currentScene` is the last recalled/saved. `recallScene` -> `applyBandXml`: removes members not in the scene, keeps running plugins that match (`readMember` only calls `setStateInformation` if state differs), loads others with `assignPlugin`. Scenes are stored inside `session.xml`. UI: `SetlistBar` (`MainComponent.h`).
+
+## 6. Plugin hosting
+
+- Formats (`Engine::Engine`): `VST3PluginFormat` and `AudioUnitPluginFormat`. `Engine::pluginChoices` offers VST3 only to members; Audio Units are only for Studio track effects (`Engine::effectChoices` returns every non-instrument plugin of either format).
+- Choices per instrument (`pluginsFor`): guitar Nolly / Tone King, bass Darkglass, vocals Mantra, drums and keys Superior Drummer. `anyPlugin` (advanced) adds other non-instrument VST3s for non-MIDI instruments.
+- Scanning: `Engine::startScan` uses `PluginDirectoryScanner` with dead-man's-pedal file `crashed-plugins.txt`, one file per 30 ms timer tick on the message thread. Audio Units are scanned one per tick (`queueAudioUnits`, effects only, a deny list, skipped if a VST3 of the same name exists); the identifier being scanned is written to `audio-unit-being-scanned.txt` and blacklisted on next launch if the app died. Results in `plugins.xml`.
+- Loading: `Engine::assignPlugin` -> `formatManager.createPluginInstanceAsync`; the callback (message thread) checks `loadSerial`, applies `pendingState`, sets the play head to `transport`, adds the node and rewires. `clearPlugin` calls `onBandChanging(id)` first so the Studio detaches taps.
+- State: `Engine::writeMember` stores the `PluginDescription` XML and base64 `getStateInformation` per member in `session.xml`, scenes and `members.xml`. Superior Drummer's internal settings text is read and edited through `superior::read/write` (`SuperiorState.cpp`); Neural DSP preset files through `presets::` (`Presets.cpp`).
+- Studio effects: `Studio::Impl::startEffect` / `syncEffects` / `makeReady` (stereo bus layout, `prepareToPlay` at the device rate/block). `sharedPlugin` makes sure a plugin is deleted on the message thread. State goes into the project's `FX` node (`keepEffectState`, every 3 s for open windows and on close). Device rate/block change -> `readyEffectsFor`.
+- Plugin windows: `PluginWindow` (`Engine.cpp`), `EffectWindow` (`Studio.cpp`).
+
+## 7. The Studio
+
+`studio::Studio` (`Studio/Studio.h`, message thread, implemented by `Studio::Impl` in `Studio.cpp`) and `studio::Timeline` (`Studio/Timeline.h`, audio thread). The band's transport is the timeline: `Engine::setPlaying` calls `Studio::locate/play/stop`.
+
+**Project file** (`Studio/Project.h`): a `ValueTree`, saved as `<data>/Projects/<song>/project.xml` with audio in `media/`. `Project::save` writes a temp file, reads it back, keeps the previous good file as `project.xml.bak`; `Studio::Impl::openFolder` falls back to the `.bak` and keeps the bad file as `project.xml.damaged`. Tree:
+
+- `PROJECT` name, sampleRate, bpm, beatsPerBar, loopStart/End/On, nextId
+  - `TRACK` id, name, kind (`audio` | `midi` | `folder`), colour, parent (folder id), member (Member uid), source (`wet` | `dry`), gainDb, pan, mute, solo, armed, height, open (folders), bus, master, output (bus id), pluginOut (output pair, from 1)
+    - `CLIP` id, name, start, length, file, offset, gainDb, fadeIn, fadeOut, mute, take (take group), pass (BANDTAKE id)
+      - `NOTE` / `CC` / `EVENT` (MIDI clips)
+    - `AUTOMATION` parameter (`gain` | `pan`) -> `POINT` t, value
+    - `FX` id, name, plugin (identifier string), state (base64), bypass
+    - `SEND` to (bus id), gainDb
+  - `MARKER` id, t, name
+  - `BANDTAKE` id, name, start, length, when
+
+All times are int64 samples at the project rate. Clips are windows onto files; edits never alter media. Buses: a track with `bus`; at most one `master` bus; up to `StudioMix::mostBuses = 16`. Song tabs, the open song and count-in are in `<data>/studio.xml` (`Impl::writeSettings`).
+
+**Track kinds**: wet = the member's sound after their plugin, before their volume (`GainProcessor::wetSink`), stereo; dry = the bare interface input before the plugin (`MemberFeed::drySink`), mono, played back raw with only its own track effects, never through the live plugin; midi = what the member's MIDI device sent (`MemberFeed::midiSink`); pluginOut = one output pair of a multi-output plugin (`OutputTap::sinks`), made muted. `Impl::tracksFor` creates wet + dry (audio instruments) or wet + midi (drums, keys, instrument plugins); the second track starts muted.
+
+**Recording** (`Impl::record`): for each armed track whose member is present, a `Take` with a `CaptureSink` (10 s of queue) or `MidiSink`, a WAV writer (24-bit; `wavWriter` never overwrites) and a latency `shift`: `graphDelay + deviceOut + deviceBlock`, plus `deviceIn` when the signal came through the input, plus the plugin's latency for wet. Taps are attached by storing pointers into the atomics, then `Timeline::go(Start{capture...})`. The recorder thread drains to disk; a journal (`recording.xml`, `recording-midi-N.txt`) allows `Impl::recover` after a crash. On stop, `finishRecording` waits for the capture tail, `detachTaps()` (null the atomics + `waitForAudioThread`), finishes files, then lays clips as one undo step (`layTake`, `layMidi`) with the file `offset` = shift. Punch: `setPunch`, two bars of run-up, 10 ms crossfade handles. Recording over clips creates take groups (`Project::chooseTake`).
+
+**Band takes** (`Impl::recordBand`, also from the phone): records every non-standby member with a plugin or input, from position 0 after the count-in, into tracks inside the folder "Full Band Live Takes"; `Timeline::bandPass` silences existing tracks in that folder; the result becomes a `BANDTAKE` ("Take N") and arming is restored. Note: a band take records each member's wet + dry/MIDI tracks, not the main mix.
+
+**Playback.** `Impl::rebuild` flattens the project into an immutable `Snapshot` (`TrackPlan`s with `ClipPlan`s, `MidiEvent`s, `EffectPlan`s, bus slots, curves) and hands it over with `Timeline::setSnapshot`. Triggered by any tree change (`AsyncUpdater`), a band change (`bandSignature`), effect load, device change. Tracks are omitted if the project rate differs from the device (`rateMatches`). `StudioMix::processBlock`: audio tracks -> their bus or the main mix (via the master bus if there is one), sends to buses, buses, then the master. Each audio track: clips read `TrackState::latency` samples ahead (effect latency of its own chain + its bus + master), effects processed with a try-lock on the plugin's callback lock, then gain/pan times `mainGain` (the member's current main-mix volume). Effects keep running after stop while `ringing` (until 0.4 s quiet or 30 s). MIDI tracks play through the member's plugin via `MemberFeed`, only while one of their clip spans is under the playhead and the track is audible and not armed; `endNotes` cleans up hanging notes. Studio audio reaches monitor mixes only through slot 23 (one send level per listener for all Studio audio); MIDI tracks follow that member's sends.
+
+**Export** (`Impl::exportMix`): removes the timeline as the device callback, `graph.setNonRealtime(true)`, suspends plugins no track plays, renders on the export thread, writes mix and optional stems via `CaptureSink`s with `skip` = latency, then restores the device callback.
+
+**Undo.** `Project::undo` (`UndoManager`, 200 transactions). Each user action starts with `Project::beginEdit`. `Studio::undo/redo` refuse while recording. Not undoable: `setEffectState`, arming during a band take.
+
+## 8. Data on disk
+
+`Engine::dataFolder()` = `~/Library/Application Support/LiveRoom`, or `$LIVEROOM_DATA_DIR` (test copy). Contents: `session.xml` (band, scenes, options), `audio.xml` (device), `plugins.xml`, `crashed-plugins.txt`, `audio-units-scanned`, `audio-unit-being-scanned.txt`, `members.xml`, `levels.xml`, `picture_<id>.png`, `room.xml` (phone room name, id, salt, password hash), `studio.xml`, `Projects/`, `signing/` (deploy.sh keychain). The old direct recorder writes to `~/Music/Live Room/<date>` (`<data>/Recordings` in a test copy).
+
+## 9. UI structure
+
+`MainComponent` (`MainComponent.h/.cpp`) owns the `Engine` and the `Remote`, and has three tabs (`stageTab`, `mixerTab`, `studioTab`): Stage (`RoomComponent`, `MemberStrip`, `MasterControls`, `SetlistBar`, `RecordBandControl`), Mixer (`MixerPanel` with `FaderStrip`s), Studio (`studio::StudioView`, created on first open). Pop-ups: `TransportControls`, `RemotePanel` (address + QR, `makeQrCode`), `MidiMonitor`, `HatPedalPanel`, `DrumNotesPanel`, Audio Settings. Menu bar: `MenuBarModel` + `ApplicationCommandManager`. Design tokens: `namespace ui` at the top of `MainComponent.h` (colours, `ui::font`); `BandLook` (`LookAndFeel_V4`) in `Main.cpp`; Studio additions in `Studio/StudioLook.h`. Studio views: `SongTabs`, `TransportBar`, `Ruler`, `TrackHeader`/HeaderList, `Lanes`, `Arrange` (shared state), `PianoRoll`, `MixerPane` (`StudioMixer.*`), `StudioSheets` (export, settings, name), `PeakStore`. Uncommitted `Source/ChannelStrip.*` and `Source/MixerPanel.h` exist but are not in `CMakeLists.txt` (redesign work in progress, not verified).
+
+## 10. Build and tests
+
+- `CMakeLists.txt`: one target `LiveRoom`, C++20, JUCE in `third_party/JUCE`, `JUCE_PLUGINHOST_VST3=1`, `JUCE_PLUGINHOST_AU=1`, assets (including `Assets/remote.html`) as `BinaryData`.
+- `build/`: the installed app's build. `./deploy.sh` builds it, stops only `dist/Live Room.app`, copies to `dist/`, signs with the local keychain, opens it and polls `localhost:8750/state`.
+- `build-drums/`: the test copy build (`Tests/lr.py` default `APP`). Other folders (`build-review*`, `build-studio*`, `build-view`, `*-asan`, `*-tsan`) exist; their purpose is not documented in code (sanitizer builds, not verified).
+- `Tests/lr.py`: `fresh_band()` copies the real `session.xml`, `plugins.xml`, `audio.xml`, `levels.xml` read-only into `$LIVEROOM_TEST_DIR/data` (default `$TMPDIR/liveroom-tests`). `start()` sets `LIVEROOM_DATA_DIR`, `LIVEROOM_STUDIO_SILENT=1` (`Timeline::muteOutput`), `LIVEROOM_TEST_STAND_IN=1` (may use whatever audio device is there), `LIVEROOM_TEST_NO_MIDI=1`, `LIVEROOM_REMOTE_PAGE=Assets/remote.html`; finds the port with `lsof` (127.0.0.1, from 8751); stops by PID. Helpers: `get`, `cmd`, `studio(do, ...)`, `play`, `sent`, `loudness`, `drummap`, `change`.
+- Other variables: `LIVEROOM_TEST_APP`, `LIVEROOM_TEST_DROP_DEVICE`, `LIVEROOM_PROBE*` (`Probe.h`), `LIVEROOM_STUDIO_HEADROOM_MB`, `LIVEROOM_STUDIO_TEST`.
+- `LIVEROOM_STUDIO_TEST=<folder>` (test copy only): `Source/Studio/StudioTest.cpp` `TestDriver` polls `<folder>/run.txt` every 50 ms and plays its lines as real mouse/key events into `StudioView` (`mouse`, `wheel`, `key`, `type`, `shot`, `dump`, `stats`, `do ...`), then writes `done.txt`.
+- Command-line aids in `Main.cpp`: `--test-limiter`, `--test-mix`, `--test-click`, `--test-midi-log` (no audio device), `--screenshot`, `--select`, `--mixer`, `--studio`, `--scene`, `--set-param`, `--dump-params` and others.

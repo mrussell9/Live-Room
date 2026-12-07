@@ -1,0 +1,112 @@
+# Real-time rules
+
+Rules for any code that runs on the audio thread, taken from what the code already does and from standard practice. Written 2026-12-07 against `Source/Engine.*`, `Source/SecondInput.h` and `Source/Studio/Timeline.*`, `Studio.cpp`. A band plays live through this app: a dropout is heard by everyone in their headphones, so these rules come before convenience.
+
+## 1. What runs on the audio thread
+
+Everything called from `studio::Timeline::audioDeviceIOCallbackWithContext` (`Timeline.cpp`):
+
+- `Timeline::makeBlocks`, `takeCommands`, `apply`
+- the `AudioProcessorPlayer` and the whole `AudioProcessorGraph`, so every node's `processBlock`: `studio::MemberFeed`, each member's hosted plugin, `GainProcessor`, `OutputTap`, `studio::StudioMix` (and the Studio track effect plugins it calls), `MasterProcessor`, `SecondInputNode` (calls `SecondInput::read`)
+- `Transport::getPosition` (plugins call it as their play head)
+- `CaptureSink::push`, `MidiSink::push`, `Source::fetch`, `renderClips`, `RecorderTap::write`
+
+Also real-time, on other threads: the second device's callback (`SecondInput`'s `AudioIODeviceCallback`), and the MIDI input callbacks (`DrumHits::add`, `HatTrace::add`, `MidiLog`, `MidiRouter::from`), which should be quick but are not the audio thread. During export the same graph code runs on the "Live Room studio export" thread through `Timeline::renderOffline`; the rules still apply because the code is shared.
+
+## 2. The rules
+
+In anything listed in section 1:
+
+1. **No allocation or freeing.** No `new`/`delete`, no growing `std::vector`/`Array`/`String`/`AudioBuffer`/`MidiBuffer`, no `std::function` that allocates, no `shared_ptr` whose last reference could drop here. Size buffers in `prepareToPlay` (see `StudioMix::prepareToPlay`: `jmax (8192, blockSize)`; `MemberFeed::prepareToPlay`: `outgoing.ensureSize (16384)`).
+2. **No blocking locks.** No `CriticalSection`/`std::mutex` that another thread can hold for long. A try-lock that skips the work when it fails is acceptable (`StudioMix::renderTrack`: `ScopedTryLock` on `plugin.getCallbackLock()`; `RecorderTap::write`: `SpinLock::ScopedTryLockType`).
+3. **No file, network, or console I/O.** No `File`, no reading WAVs, no logging with `std::cerr`/`DBG` in the block. Disk work belongs to the loader, recorder and export threads.
+4. **No message-thread calls.** No `MessageManager::callAsync`, `sendChangeMessage`, `triggerAsyncUpdate`, `Component` calls, `ValueTree` access, or `Engine`/`Member`/`Project` access. The audio thread reads only `Timeline::now.snapshot` and atomics.
+5. **No waiting.** No `sleep`, no `wait`, no spinning on another thread.
+6. **Bounded work.** Loops are bounded by the block size or fixed tables (`maxSlots`, `maxMixes`, `OutputTap::mostPairs`, `StudioMix::mostBuses`, 16 MIDI channels x 128 notes).
+7. **Never pass bad numbers to the speakers.** Non-finite samples become silence and everything goes through a limiter at `MasterProcessor::ceiling` (main mix and each monitor mix, `MasterProcessor::processBlock`). Keep both.
+8. **Smooth every change you can hear.** Gains ramp across the block (`SmoothedValue` in `GainProcessor`, `addFromWithRamp` for sends, `mixGainNow` for mix levels, `Timeline` fades of `jumpFadeSeconds` on stop/jump, `gate` on armed tracks).
+
+## 3. How data crosses threads today
+
+| Mechanism | Example | Direction |
+|---|---|---|
+| Plain atomics for single values | `GainProcessor::gain`, `muted`, `trimL/R`; `MasterProcessor::sendTargets`, `mixGains`, `mixActive`; all of `Transport`; `TrackState::mainGain`, `latency`; `Timeline::graphLatency`, `bandPass` | message -> audio |
+| Peak meters read with `exchange(0)` | `GainProcessor::readPeak`, `MasterProcessor::readPeak/readMixPeak/readReduction`, `TrackState::peak`, `OutputTap::loudest` | audio -> message (`Engine::updateMeters`, 30 Hz) |
+| Atomic pointer to a sink, `memory_order_acquire` on load | `GainProcessor::wetSink`, `stemSink`; `MemberFeed::drySink`, `midiSink`; `OutputTap::sinks[]`; `MasterProcessor::mixSink`; `TrackState::stem` | message attaches, audio pushes |
+| Lock-free SPSC queue (`AbstractFifo` over preallocated storage) | `CaptureSink` (audio pushes, recorder/export thread pulls); `MidiSink`; `Timeline::commandFifo` (64 `Command`s) | both ways |
+| Immutable snapshot swapped by pointer | `Timeline::setSnapshot`: builds `Snapshot` on the message thread, stores the raw pointer in `liveSnapshot` (release), keeps the `shared_ptr` in `heldSnapshot`, `retire`s the old one | message -> audio |
+| Immutable tables swapped the same way | `MemberFeed::setVelocityTable`, `setHatPedalTable`, `setTestNotes` (atomic raw pointer + held `shared_ptr` + `retire`) | message -> audio |
+| Chunked file data with atomic chunk pointers | `Source::table` (loader stores with release, `fetch` loads with acquire); unloaded chunks are `retire`d | loader -> audio |
+| Deferred free (`retire` + `collect`) | `Timeline::retire` stamps an object with `blockCount`; `collect` (loader thread, every 20 ms) frees it once `passed(stamp)`: no block that could have seen it is still running | any -> loader frees |
+| Block counter | `Timeline::blockCount`: incremented at start (odd) and end (even) of each device block and each offline block | audio -> others |
+| Wait for the audio thread | `Timeline::waitForAudioThread`: sleeps 1 ms steps until the block running at the call has finished, at most 2 s | message thread only |
+| Lock-free packed ring | `DrumHits::add` (MIDI thread, one `uint64` per hit, no lock), `DrumHits::since` (any thread) | MIDI -> any |
+| Drift-corrected ring | `SecondInput`: device thread writes and publishes `written` (release); main audio thread reads with its own `readPos` | second device -> audio |
+| Packed atomic request | `MemberFeed::audition` stores note/velocity in one `uint32`; `processBlock` `exchange(0)`s it | message -> audio |
+
+Commands to the timeline: `Timeline::go` puts a `Start` on `waitingStarts` (under `startLock`, never touched by the audio thread); the loader thread loads the audio at the new position (`ensureLoaded`) and then `send`s it into `commandFifo` (`commandLock` is only between sending threads). `Timeline::stop` sends a `halt` directly. The audio thread drains the FIFO in `takeCommands` at the start of each device block.
+
+## 4. Attaching and detaching sinks safely
+
+The pattern used everywhere (`Studio::Impl::record`, `detachTaps`, `bandChanging`, `exportMix`/`finishExport`, `command` "capture"):
+
+1. Create the sink fully on the message thread (`std::make_unique<CaptureSink> (channels, frames)`: all memory allocated here). Set `skip`, `remaining`, `gate` before publishing.
+2. Publish with `atomicPointer.store (sink)`. The audio thread starts pushing at its next block.
+3. To stop: `atomicPointer.store (nullptr)` on every place it was stored.
+4. Call `timeline.waitForAudioThread()` before reading out the last samples or deleting the sink. `detachTaps` does exactly this; `finishRecording` calls it before `Recording::finish`.
+5. Only then drain (`CaptureSink::pull`), write owed silence (`takeOwed`), and destroy.
+
+`CaptureSink::push` never blocks: when the queue is full it counts `dropped`, keeps a `debt` and writes that much silence later, so the file keeps its length and timing. The recorder thread must keep up (it wakes every 20 ms; the queue holds 10 s).
+
+`CaptureSink::gate` points at `Timeline::now.capturing` (a plain `bool` written by the audio thread itself before each graph block), so the taps take exactly the samples of the recorded stretch.
+
+Before a node goes away: `Engine::onBandChanging(memberId)` is called by `removeMember`, `clearPlugin` and device changes; `Studio::Impl::bandChanging` nulls that member's sink pointers (and ends a recording that involves them) before `graph.removeNode`. Any new tap on a member's node must be cleared there too.
+
+Graph topology changes (`addNode`, `removeNode`, `addConnection` in `Engine::rewire`, `updateMixer`) happen on the message thread and rely on JUCE's `AudioProcessorGraph` to rebuild and swap its render sequence safely; Live Room adds nothing around them.
+
+## 5. Plugin latency
+
+- **Live graph**: JUCE's `AudioProcessorGraph` compensates plugin latency across paths and reports the total as `getLatencySamples()`. Consequence (per JUCE graph behaviour, not measured here): one member's high-latency plugin can delay everyone's live sound.
+- `Studio::Impl::timerCallback` copies `engine.audioGraph().getLatencySamples()` into `Timeline::graphLatency` every 50 ms (not during export), and `record`/`exportMix` set it fresh. The audio thread never asks the graph.
+- `Timeline::makeBlocks` writes it to `Transport::clickDelay`; `MasterProcessor` delays the click through `clickLine` (32768 samples, power of two mask) so the click lines up with the delayed timeline.
+- **Track effects**: `Studio::Impl::effectLatencyOf` sums `getLatencySamples()` of the track's enabled effects, its output bus's and the master bus's; stored in `TrackState::latency`; `StudioMix::renderTrack` reads clips that many samples ahead. Refreshed every 50 ms because plugins can change their latency.
+- **Recording**: each `Take::shift` = graph latency + output latency + one device buffer (+ input latency for anything that came through an input, + the member's plugin latency for wet). The file is longer at the front by `shift` and the clip's `offset` skips it. The taps run on for `captureTail = longestShift` after stop.
+- **Export**: each output `CaptureSink::skip` = the latency of its path (graph latency for the mix, the plugin's for a member stem).
+- When adding a processing stage, report its latency honestly through `getLatencySamples()`/`setLatencySamples()`; never hide a delay.
+
+## 6. Known exceptions in the current code (review these, do not copy them)
+
+- `MasterProcessor::processBlock` calls `sends.setSize` and `clickSignal.assign` when a block is larger than prepared: allocation on the audio thread (commented "rare").
+- `MemberFeed::shapeVelocities`, `endNotes` and the audition path call `MidiBuffer::addEvent`. `outgoing` is reserved at 16384 bytes; the graph's own `midi` buffer capacity is set by JUCE. Whether these can ever reallocate under the worst case (all 16 channels x 128 notes sounding) is not verified.
+- `MemberFeed::processBlock` calls `MidiMessageCollector::removeNextBlockOfMessages`, and `AudioProcessorPlayer`'s callback uses JUCE's own locks: short locks shared with the MIDI thread, inherited from JUCE (not verified for the bundled JUCE version).
+- `RecorderTap::write` uses a try-lock and `AudioFormatWriter::ThreadedWriter::write`, which drops samples if its FIFO is full.
+- `Timeline::audioDeviceIOCallbackWithContext` skips the graph (silence) if the device has more than 256 input or output channels (`inputPointers`/`outputPointers` sized once in the constructor).
+- `HatTrace::add` and `MidiLog` take a `CriticalSection` and grow containers on the MIDI thread (not the audio thread).
+- `Timeline::Stopwatch` and block timing call `Time::getHighResolutionTicks()`: cheap, allowed.
+
+## 7. What to review when touching Engine.cpp or Timeline.cpp
+
+- Any new state read in `processBlock`: is it an atomic, part of the immutable `Snapshot`, or owned only by the audio thread? Never a `Member` field read directly.
+- Any new buffer: sized in `prepareToPlay`, with a guard for larger blocks that does not allocate (return silence or skip like `StudioMix::processBlock` does when `n > scratch.getNumSamples()`).
+- Any new pointer handed to the audio thread: published atomically, cleared before the owner is destroyed, followed by `waitForAudioThread()` or `retire()` before freeing.
+- Any new object swapped in: built on the message thread, published by atomic pointer, old one `retire`d, never deleted directly.
+- Any plugin call from Studio code on the audio thread: only `processBlock`, under a try-lock on its callback lock, skipped if suspended or not prepared for this block size.
+- Graph changes: call `onBandChanging` before removing a node a sink might be attached to; call `rewire` after changing a member's plugin or inputs.
+- Splitting blocks: anything that must happen at an exact sample goes through `Timeline::makeBlocks`, so each graph block is continuous.
+- Device changes: `Engine::changeListenerCallback` ends recordings and rewires; `Studio::Impl::readyEffectsFor` takes effects out of the snapshot, `waitForAudioThread`, re-prepares, and puts them back. Follow the same order for anything else that must be re-prepared.
+- Gains and mixes: keep the order in `MasterProcessor::processBlock` (sends copied first, master gain, click, NaN guard, limiter, taps, mono fold, then monitor mixes each with their own limiter).
+- Test with a test copy: `Timeline::lateBlocks`, `slowestBlockMicros`, `underruns` and `CaptureSink::dropped` are the counters to watch (reported by the Studio test describe in `/state.studio`, test copies only). Thread sanitizer build folders exist (`build-review-tsan`, `build-studio-tsan`); how they are configured is not verified.
+
+## 8. Checklist for an audio-thread change
+
+- [ ] No `new`, `delete`, `make_shared`, `push_back`, `resize`, `setSize`, `String` building, `var`, or `std::function` copy in the block.
+- [ ] No lock other than a try-lock that skips work; no `sleep`, `wait`, file or socket call; no logging.
+- [ ] No access to `Engine`, `Member`, `Project`/`ValueTree`, `Component`, or `MessageManager`.
+- [ ] Every value shared with another thread is atomic, in an immutable snapshot, or in a lock-free FIFO; memory order is acquire/release for pointers.
+- [ ] Every pointer published to the audio thread is cleared and followed by `waitForAudioThread()` or `retire()` before the object is freed.
+- [ ] Audible changes are ramped; non-finite output cannot reach the limiter's output.
+- [ ] Loops are bounded by the block size or fixed constants.
+- [ ] Latency added is reported and accounted for (graph, `TrackState::latency`, `Take::shift`, export `skip`).
+- [ ] Buffers are sized in `prepareToPlay` and the code survives a block larger than prepared without allocating.
+- [ ] Recording/export taps cleared in `Studio::Impl::bandChanging`, `detachTaps` and `finishExport` if you added one.
+- [ ] Reviewed by the architect agent (see `.claude/CLAUDE.md`), and checked in a test copy for late blocks, underruns and dropped samples.

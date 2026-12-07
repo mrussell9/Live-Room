@@ -1,0 +1,105 @@
+# Redesign status
+
+Where the redesign stands, what is decided, what is next. Update this file whenever a stage lands or a decision is made. Last updated 2026-12-07.
+
+## Branches
+
+| Branch | Holds | State |
+|---|---|---|
+| `studio` | The app the band uses, plus the `Design/` folder. Pushed to GitHub as `main` (`git push origin studio:main`). | The installed app is built from this |
+| `redesign` | The redesign as it is built, stage by stage. Branched from `studio`. | Local only, not pushed, not installed |
+
+Nothing from `redesign` has been installed. The owner's running app is the old interface.
+
+## What exists
+
+### Research and design (finished, on `studio` and GitHub)
+
+- `Design/research/`: three reports (professional recording programs; live, headphone-mix and beginner software; an audit of the old interface).
+- `Design/01-findings.md`: the summary for the owner.
+- `Design/02-direction.md`: the binding rules (structure, colour tokens, components, state rules, glossary, keyboard map).
+- `Design/03-stage.md`, `04-mixer-and-phone.md`, `05-studio.md`, `06-studio-lower.md`: a spec per part. Each maps every existing function to its new home and ends with open questions.
+- `Design/mockups/`: static HTML mockups (`shell`, `stage`, `mixer`, `phone`, `studio`, `studio-lower`) on one shared `tokens.css`.
+- `Design/README.md`: the walkthrough. `Design/previews/`: rendered images. `Design/current/`: the old screens.
+
+### Built
+
+| Stage | What | State |
+|---|---|---|
+| 1 | Shared look and app frame | Committed on `redesign` (d4bf58f). Seven regression tests pass |
+| 2 | Shared channel strip and Mixer tab | Started, cut off by a usage limit. Unfinished files `Source/ChannelStrip.h/.cpp` and `Source/MixerPanel.h` are committed as work in progress; they are not in `CMakeLists.txt`, so they are not compiled and have never been built or run |
+| 3 | Stage tab | Not started |
+| 4 | Studio: toolbar, headers, inspector, browser, lower zone | Not started |
+| 5 | Phone page | Not started |
+
+Stage 1 in detail:
+
+- `namespace ui` (Source/MainComponent.h) holds the new tokens; `BandLook` (Source/Main.cpp) draws the new controls; the amber accent is gone.
+- A macOS menu bar, the slim shared strip (tabs, recording state, judged engine status, one output level), a per-tab toolbar on Stage and Mixer, and a help line along the bottom.
+- Space plays the song on every tab; K is the click; Cmd-1/2/3 switch tabs.
+- Visible text says "player" and "Record take"; code identifiers are unchanged.
+- The layouts inside Stage, Mixer and Studio are still the old ones, in the new colours.
+- Screenshots: `Design/build/stage1/`.
+
+Stage 1 is not fully verified. The menu bar, the keyboard shortcuts and the help line compile, but nobody has exercised them in a running copy (the test driver cannot click menus). Check them by hand before anything is installed. Known loose ends: the Stage still has its old hint band above the help line; the Studio shows two bottom rows; R triggers Record take on every tab, which wants a second look; the audio settings window is JUCE's stock one, recoloured.
+
+## Decisions
+
+### Made
+
+- Space plays the song on every tab; the click is K. (The owner did not object when told; easy to reverse.)
+- The Main mix fader and the Output master stay one engine value for now. Draw one pinned strip, not two.
+- The name plate sits at the bottom of every strip.
+- Track colour settings are a Studio page in the one Settings window.
+- Effects opens with D. Double-clicking an audio clip opens it in the Editor.
+- Add player appears only in Edit mode on the Stage.
+- A mix's output and click live on its strip and in the inspector, not in the toolbar.
+- The smallest window width is 1240.
+- The typeface is the Mac's system font for now. The design calls for Inter, which must be downloaded; that needs the owner's yes. The font is chosen in one function, `ui::font()`.
+
+### Still the owner's to make
+
+1. Faders on the Stage in Perform mode: live as drawn, or locked until unlocked.
+2. How dark the room is drawn (the mockup is about half brightness).
+3. Dry and MIDI copies in a band take: slim rows under each player, or folded away until asked for.
+4. Every song gets a Song master automatically, or only when added (as today).
+5. Default colours: bass blue and drums pink sit close to mute blue and record red.
+6. Whether room setup and "other rooms" stay on the phone page.
+7. Build order for the things that need new engine work (below).
+
+### Needs new engine work, not just new screens
+
+Drawn in the designs but not in the engine today. Do not draw dead controls for these; build the engine part first or leave them out.
+
+- A tuner.
+- Input monitoring (I) in the Studio.
+- Pan, solo and per-mix mute inside player mixes.
+- A stored "more me" (a ganged fader move may be possible without engine work).
+- Splitting the Main mix from the Output master.
+- The audio clip editor view; in-device plugin settings and presets; scale highlight in the piano roll.
+- Recording automation moves (touch, latch).
+- A count of connected phones for the shared strip.
+- Export formats beyond today's.
+
+## How to carry on
+
+1. Finish stage 2 from `Design/04-mixer-and-phone.md` part 1 and `Design/mockups/mixer.html`. Decide first whether to keep the unfinished strip files or start them again; they have never compiled.
+2. Then the Stage, the Studio (large: split the main window from the lower zone) and the phone page, each from its spec.
+3. One stage at a time. Each stage builds in `build-drums`, passes the regression tests, is checked against the mockup in screenshots, and is committed on `redesign` before the next begins.
+4. When all stages are in and checked by hand, ask the owner before merging into `studio` and installing.
+
+## Also open, outside the redesign
+
+- Hi-hat pedal: at the kit, run `Tests/hat_record.py` to see whether the EFNOTE pedal streams its position or only sends it with hits. Unproven either way.
+- EFNOTE reconnect behaviour.
+- A desktop screen for kit setup (the redesign's drum kit editor covers this).
+- A Width control offer for the monitor feed; phone playback scrubbing.
+- If drums sound uneven in headphones, check the monitor path first: a headphone amp fed from one UMC output has caused this before.
+
+## Found while writing the docs (not yet acted on)
+
+- The server does not check which phone acts for which player: any phone on the Wi-Fi can send commands for any player, and the room password travels over plain HTTP. See `docs/protocol.md`.
+- Some diagnostic routes (`/drumstate`, `/hattrace`, `/log`) and `LIVEROOM_REMOTE_PAGE` work in the installed app, not only in test copies.
+- A phone cannot set the Studio's level in a player's mix.
+- Two places may allocate on the audio thread: `MasterProcessor` when a block is larger than prepared, and `MidiBuffer::addEvent` in `MemberFeed`. Not measured. See `docs/realtime-rules.md`.
+- CLAUDE.md's opening paragraph says the Main mix is what a full-band take records. In the code a take records each player's own tracks (wet, plus dry or MIDI); the Main mix is not recorded as such.

@@ -1,0 +1,62 @@
+# Glossary
+
+One word per thing. Use these in everything a person reads: labels, menus, help text, messages, the phone page. The design source is `Design/02-direction.md` section 9.
+
+## Words on screen
+
+| Use | Means | Do not use |
+|---|---|---|
+| **Player** | A person in the band | Member, musician. The button is "Add player" |
+| **Instrument** | One sound source a player has (kit, guitar, microphone) | Rig, attachment |
+| **Channel** | An instrument's strip in a mix | |
+| **Live / Standby** | Whether an instrument is sounding | Off |
+| **Scene** | A saved setup of the band (who is live, plugins, levels, mixes) | Preset (that word is for plugins) |
+| **Setlist** | The ordered list of scenes | |
+| **Song** | A Studio project: timeline, tracks, takes | Project |
+| **Take** | Everything recorded by one press of Record take | Pass |
+| **Wet** | A track recorded as heard, after the player's plugin | "as it was recorded" |
+| **Dry** | A track of the raw interface input; it plays raw and takes its own effects | |
+| **MIDI** | A track of the notes played; it plays through the player's plugin | |
+| **Output track** | A track recording one output pair of a drum plugin | |
+| **Bus** | A track that other tracks output into or send to | Return, aux, group |
+| **Song master** | The last track of a song; everything passes through it | Master, Main |
+| **Main mix** | The live mix feeding the main outputs. A take records each player's own tracks, not this mix; recorded tracks play back at their player's Main mix level | Main, Mix level |
+| *Name*'s **mix** | A player's headphone mix | Personal mix, monitor mix |
+| **Output master** | The one level, meter and limiter in the shared strip | Master |
+| **Output** | Where a mix or track plays | Plays from |
+| **Click** | The metronome | Metronome |
+| **Record take** | The one record action | Record Band |
+| **Effects** | Plugins on a track or channel | FX, inserts |
+| **More me** | One control that raises a player's own channels against the rest in their mix | |
+
+Wet, Dry and MIDI are shown as plain text, never as chips that look like buttons.
+
+## Words in the code
+
+The code predates these terms. Keep code identifiers as they are; change visible text only.
+
+| In the code | On screen |
+|---|---|
+| `Member`, `members` | Player (a `Member` with `ownerId` set is one of a player's instruments) |
+| `Project` (Source/Studio/Project.h) | Song |
+| `pass` on a clip | Take |
+| `recordBand`, "Record Band" | Record take |
+| `master` flag on a track | Song master |
+| `FX` child, `addEffect` | Effects |
+| `pluginOut` on a track | Output track |
+| `scene` | Scene |
+
+## Fixed colour meanings
+
+The same everywhere, including the phone.
+
+| Colour | Means |
+|---|---|
+| Red | Recording, armed, or an overload |
+| Yellow | Solo |
+| Blue | Mute |
+| Green | Signal, live, connected, input monitoring |
+| Orange | A warning about the engine or the limiter working |
+| Green to yellow to red | Meter level |
+
+Player and instrument colours appear only as stripes on names, clips and strips.
