@@ -67,6 +67,7 @@ namespace ids
     STUDIO_ID (channel) STUDIO_ID (status) STUDIO_ID (d1) STUDIO_ID (d2)
     STUDIO_ID (parent) STUDIO_ID (open) STUDIO_ID (BANDTAKE) STUDIO_ID (pass) STUDIO_ID (when)
     STUDIO_ID (FX) STUDIO_ID (plugin) STUDIO_ID (state) STUDIO_ID (bypass)
+    STUDIO_ID (bus) STUDIO_ID (master) STUDIO_ID (output) STUDIO_ID (SEND) STUDIO_ID (to)
     #undef STUDIO_ID
 }
 
@@ -134,10 +135,27 @@ public:
     //      state (its settings, base64), bypass.
     ValueTree addEffect (const ValueTree& track, const String& pluginIdentifier, const String& name);   // invalid unless an audio track
     void removeEffect (const ValueTree& effect);
+    void moveEffect (const ValueTree& effect, int by);                       // earlier (-1) or later (+1) in the order the sound passes through them
     void setEffectBypassed (const ValueTree& effect, bool bypassed);
     void setEffectState (const ValueTree& effect, const String& base64);     // not an edit: it is not undone
     ValueTree effectWithId (int id) const;
     Array<ValueTree> effectsOf (const ValueTree& track) const;
+
+    // ---- buses. A BUS is an audio track with `bus` set: other audio tracks can play INTO it instead of the main mix
+    //      (their `output` is its id), or send a share of their sound to it as well (a SEND child: to, gainDb), so
+    //      several tracks can share one reverb or be shaped together. It has volume, pan, mute, solo and effects
+    //      like any track. One bus can be the MASTER (`master` set): everything the Studio's audio tracks and buses
+    //      play passes through it last. Only a track that is not itself a bus has an output or sends.
+    struct Send { ValueTree bus; double gainDb = 0.0; };
+    bool isBus (const ValueTree& track) const;
+    bool isMaster (const ValueTree& track) const;
+    ValueTree addBus (const String& name, bool master);                      // invalid if a master is asked for and there is one
+    ValueTree masterTrack() const;
+    Array<ValueTree> buses() const;                                          // those a track can play into or send to (not the master)
+    void setOutput (const ValueTree& track, const ValueTree& busOrInvalid);  // invalid: the main mix (through the master, if there is one)
+    ValueTree outputOf (const ValueTree& track) const;                       // the bus it plays into, or invalid
+    void setSend (const ValueTree& track, const ValueTree& bus, double gainDb, bool on);
+    Array<Send> sendsOf (const ValueTree& track) const;
         ValueTree trackFor (const String& memberUid, const String& kind, const String& source) const;   // the first such, or invalid
     Array<ValueTree> tracksFor (const String& memberUid, const String& kind, const String& source) const;   // all such, in order
 

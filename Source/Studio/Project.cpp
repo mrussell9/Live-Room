@@ -1596,6 +1596,21 @@ void Project::removeEffect (const ValueTree& effect)
         effect.getParent().removeChild (effect, &undo);
 }
 
+void Project::moveEffect (const ValueTree& effect, int by)
+{
+    auto track = effect.getParent();
+
+    if (! effect.hasType (ids::FX) || ! isTrackOf (tree, track))
+        return;
+
+    const auto all = effectsOf (track);
+    const auto at = all.indexOf (effect);
+    const auto to = jlimit (0, all.size() - 1, at + by);
+
+    if (at >= 0 && to != at)
+        track.moveChild (track.indexOf (effect), track.indexOf (all.getReference (to)), &undo);
+}
+
 void Project::setEffectBypassed (const ValueTree& effectToSet, bool bypassed)
 {
     auto effect = effectToSet;
@@ -1633,6 +1648,111 @@ Array<ValueTree> Project::effectsOf (const ValueTree& track) const
                 found.add (child);
 
     return found;
+}
+
+//==============================================================================
+// Buses
+bool Project::isBus (const ValueTree& track) const      { return isTrackOf (tree, track) && textOf (track, ids::kind) == "audio" && boolOf (track, ids::bus); }
+bool Project::isMaster (const ValueTree& track) const   { return isBus (track) && boolOf (track, ids::master); }
+
+ValueTree Project::masterTrack() const
+{
+    for (const auto& child : tree)
+        if (isMaster (child))
+            return child;
+
+    return {};
+}
+
+Array<ValueTree> Project::buses() const
+{
+    Array<ValueTree> found;
+
+    for (const auto& child : tree)
+        if (isBus (child) && ! isMaster (child))
+            found.add (child);
+
+    return found;
+}
+
+ValueTree Project::addBus (const String& busName, bool master)
+{
+    if (master && masterTrack().isValid())
+        return {};
+
+    auto made = addTrack (busName, "audio", {}, "wet");
+
+    if (made.isValid())
+    {
+        made.setProperty (ids::bus, true, &undo);
+
+        if (master)
+            made.setProperty (ids::master, true, &undo);
+    }
+
+    return made;
+}
+
+ValueTree Project::outputOf (const ValueTree& track) const
+{
+    if (! isTrackOf (tree, track) || isBus (track) || textOf (track, ids::kind) != "audio" || ! track.hasProperty (ids::output))
+        return {};
+
+    const auto to = trackWithId (smallIntOf (track, ids::output));
+    return isBus (to) && ! isMaster (to) ? to : ValueTree();
+}
+
+void Project::setOutput (const ValueTree& trackToSet, const ValueTree& busOrInvalid)
+{
+    auto track = trackToSet;
+
+    if (! isTrackOf (tree, track) || isBus (track) || textOf (track, ids::kind) != "audio")
+        return;
+
+    if (isBus (busOrInvalid) && ! isMaster (busOrInvalid))
+        track.setProperty (ids::output, smallIntOf (busOrInvalid, ids::id), &undo);
+    else if (track.hasProperty (ids::output))
+        track.removeProperty (ids::output, &undo);
+}
+
+Array<Project::Send> Project::sendsOf (const ValueTree& track) const
+{
+    Array<Send> found;
+
+    if (isTrackOf (tree, track) && ! isBus (track) && textOf (track, ids::kind) == "audio")
+        for (const auto& child : track)
+            if (child.hasType (ids::SEND))
+                if (const auto to = trackWithId (smallIntOf (child, ids::to)); isBus (to) && ! isMaster (to))
+                    found.add ({ to, jlimit (minGainDb, maxGainDb, numberOf (child, ids::gainDb, 0.0)) });
+
+    return found;
+}
+
+void Project::setSend (const ValueTree& trackToSet, const ValueTree& busToSendTo, double gainDb, bool on)
+{
+    auto track = trackToSet;
+
+    if (! isTrackOf (tree, track) || isBus (track) || textOf (track, ids::kind) != "audio" || ! isBus (busToSendTo) || isMaster (busToSendTo))
+        return;
+
+    const auto busId = smallIntOf (busToSendTo, ids::id);
+
+    for (int i = track.getNumChildren(); --i >= 0;)
+        if (auto child = track.getChild (i); child.hasType (ids::SEND) && smallIntOf (child, ids::to) == busId)
+        {
+            if (on)   child.setProperty (ids::gainDb, jlimit (minGainDb, maxGainDb, gainDb), &undo);
+            else      track.removeChild (i, &undo);
+
+            return;
+        }
+
+    if (on)
+    {
+        ValueTree send (ids::SEND);
+        send.setProperty (ids::to, busId, nullptr);
+        send.setProperty (ids::gainDb, jlimit (minGainDb, maxGainDb, gainDb), nullptr);
+        track.appendChild (send, &undo);
+    }
 }
 
 Array<ValueTree> Project::tracksFor (const String& memberUid, const String& kind, const String& source) const

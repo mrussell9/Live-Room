@@ -792,6 +792,15 @@ struct Studio::Impl final : private ValueTree::Listener,
         project.removeEffect (project.effectWithId (effectId));
     }
 
+    void moveEffect (int effectId, int by)
+    {
+        if (recording != nullptr || exporting != nullptr)
+            return;
+
+        project.beginEdit ("Move effect");
+        project.moveEffect (project.effectWithId (effectId), by);
+    }
+
     void setEffectBypassed (int effectId, bool bypassed)
     {
         project.beginEdit (bypassed ? "Turn effect off" : "Turn effect on");
@@ -903,6 +912,46 @@ struct Studio::Impl final : private ValueTree::Listener,
         for (const auto& track : project.tree)
             anySolo = anySolo || (track.hasType (ids::TRACK) && soloed (track));
 
+        // Buses (see Project.h): each has a slot in the mix, where what plays into it is collected. With a solo
+        // somewhere, a bus is heard if it is soloed or anything that plays into it is; a track, if it or the bus
+        // it plays into or sends to is.
+        std::map<int, int> busSlots;
+
+        for (const auto& bus : project.buses())
+            if ((int) busSlots.size() < StudioMix::mostBuses)
+                busSlots[(int) intOf (bus, ids::id)] = (int) busSlots.size();
+
+        const auto heardThroughSolo = [&] (const ValueTree& track)
+        {
+            if (soloed (track) || project.isMaster (track))
+                return true;
+
+            if (project.isBus (track))
+            {
+                for (const auto& other : project.tree)
+                    if (other.hasType (ids::TRACK) && soloed (other))
+                    {
+                        if (project.outputOf (other) == track)
+                            return true;
+
+                        for (const auto& send : project.sendsOf (other))
+                            if (send.bus == track)
+                                return true;
+                    }
+
+                return false;
+            }
+
+            if (soloed (project.outputOf (track)))
+                return true;
+
+            for (const auto& send : project.sendsOf (track))
+                if (soloed (send.bus))
+                    return true;
+
+            return false;
+        };
+
         for (const auto& track : project.tree)
         {
             if (! track.hasType (ids::TRACK) || ! playable || isFolder (track))
@@ -916,8 +965,26 @@ struct Studio::Impl final : private ValueTree::Listener,
             if (auto* m = memberWithUid (textOf (track, ids::member)))
                 plan.memberId = m->id;
 
-            plan.audible = ! muted (track) && (! anySolo || soloed (track));
-            plan.armed = flagOf (track, ids::armed);
+            plan.audible = ! muted (track) && (! anySolo || heardThroughSolo (track));
+            plan.bus = project.isBus (track);
+            plan.master = project.isMaster (track);
+
+            if (plan.bus && ! plan.master)
+            {
+                if (const auto slot = busSlots.find (plan.id); slot != busSlots.end())
+                    plan.slot = slot->second;
+            }
+            else if (! plan.bus && ! midi)
+            {
+                if (const auto slot = busSlots.find ((int) intOf (project.outputOf (track), ids::id)); slot != busSlots.end())
+                    plan.outputSlot = slot->second;
+
+                for (const auto& send : project.sendsOf (track))
+                    if (const auto slot = busSlots.find ((int) intOf (send.bus, ids::id)); slot != busSlots.end())
+                        plan.sends.push_back ({ slot->second, Decibels::decibelsToGain ((float) send.gainDb, -100.0f) });
+            }
+
+            plan.armed = flagOf (track, ids::armed) && ! plan.bus;
             plan.inBandFolder = bandFolderId != 0 && (int) intOf (track, ids::parent) == bandFolderId;
             plan.gainDb.fixed = (float) (double) track.getProperty (ids::gainDb, 0.0);
             plan.pan.fixed = (float) (double) track.getProperty (ids::pan, 0.0);
@@ -2646,11 +2713,25 @@ struct Studio::Impl final : private ValueTree::Listener,
     {
         auto total = 0;
 
-        if (! effectsHeld)
-            for (const auto& node : project.effectsOf (track))
+        const auto add = [&] (const ValueTree& one)
+        {
+            for (const auto& node : project.effectsOf (one))
                 if (const auto found = effects.find ((int) intOf (node, ids::id));
                     found != effects.end() && found->second->plugin != nullptr && ! flagOf (node, ids::bypass))
                     total += jmax (0, found->second->plugin->getLatencySamples());
+        };
+
+        if (! effectsHeld && track.isValid())
+        {
+            // its own effects, then those of the bus it plays into, then the master's: all the way to the main mix
+            add (track);
+
+            if (const auto bus = project.outputOf (track); bus.isValid())
+                add (bus);
+
+            if (const auto master = project.masterTrack(); master.isValid() && master != track)
+                add (master);
+        }
 
         return total;
     }
@@ -2886,6 +2967,22 @@ struct Studio::Impl final : private ValueTree::Listener,
             set (t, "kind", textOf (track, ids::kind));
             set (t, "source", textOf (track, ids::source));
             set (t, "member", textOf (track, ids::member));
+            set (t, "bus", project.isBus (track));
+            set (t, "master", project.isMaster (track));
+            set (t, "output", (int) intOf (project.outputOf (track), ids::id));
+            {
+                Array<var> sends;
+
+                for (const auto& send : project.sendsOf (track))
+                {
+                    auto o = object();
+                    set (o, "bus", (int) intOf (send.bus, ids::id));
+                    set (o, "db", send.gainDb);
+                    sends.add (o);
+                }
+
+                set (t, "sends", sends);
+            }
             set (t, "colour", colourFor (track, (ColourBy) engine.studioColourBy, engine.studioColourScheme, [this] (const String& uid)
             {
                 auto* m = memberWithUid (uid);
@@ -3010,8 +3107,16 @@ struct Studio::Impl final : private ValueTree::Listener,
                 }
         }
         else if (what == "removeEffect")    removeEffect ((int) c["effect"]);
+        else if (what == "moveEffect")      moveEffect ((int) c["effect"], (int) c["by"]);
         else if (what == "bypassEffect")    setEffectBypassed ((int) c["effect"], (bool) c["on"]);
         else if (what == "openEffect")      openEffect ((int) c["effect"]);
+        else if (what == "addBus")
+        {
+            project.beginEdit ("Add bus");
+            project.addBus (c["name"].toString(), (bool) c["master"]);
+        }
+        else if (what == "output")          { project.beginEdit ("Output"); project.setOutput (track, project.trackWithId ((int) c["bus"])); }
+        else if (what == "send")            { project.beginEdit ("Send"); project.setSend (track, project.trackWithId ((int) c["bus"]), (double) c["db"], (bool) c["on"]); }
         else if (what == "colours")
         {
             engine.studioColourBy = jlimit (0, 2, (int) c["by"]);
@@ -3301,6 +3406,7 @@ int64 Studio::punchEnd() const                 { return impl->punchTo; }
 Array<PluginDescription> Studio::effectChoices() const              { return impl->engine.effectChoices(); }
 bool Studio::addEffect (int trackId, const PluginDescription& d)     { return impl->addEffect (trackId, d); }
 void Studio::removeEffect (int effectId)                             { impl->removeEffect (effectId); }
+void Studio::moveEffect (int effectId, int by)                       { impl->moveEffect (effectId, by); }
 void Studio::setEffectBypassed (int effectId, bool bypassed)         { impl->setEffectBypassed (effectId, bypassed); }
 void Studio::openEffect (int effectId)                               { impl->openEffect (effectId); }
 String Studio::effectStatus (int effectId) const                     { return impl->effectStatus (effectId); }

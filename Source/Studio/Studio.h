@@ -100,6 +100,7 @@ public:
     Array<PluginDescription> effectChoices() const;              // every installed plugin that is not a MIDI instrument
     bool addEffect (int trackId, const PluginDescription&);      // at the end of the track's effects
     void removeEffect (int effectId);
+    void moveEffect (int effectId, int by);                      // earlier (-1) or later (+1) in its track's chain
     void setEffectBypassed (int effectId, bool bypassed);
     void openEffect (int effectId);                              // its own window
     String effectStatus (int effectId) const;                    // empty when it is working; else "Loading..." or what went wrong

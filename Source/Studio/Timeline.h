@@ -211,6 +211,14 @@ struct TrackPlan
     Curve gainDb, pan;
     std::vector<ClipPlan> clips;
     std::vector<EffectPlan> effects; // audio tracks: in the order the sound passes through them
+
+    // Buses (see Project.h). A bus has a slot, where the tracks that play into it or send to it put their sound;
+    // the master has none: everything left over arrives there. A track that is not a bus has where it plays into
+    // (a slot, or -1: the main mix, by way of the master if there is one) and its sends.
+    bool bus = false, master = false;
+    int slot = -1;
+    int outputSlot = -1;
+    std::vector<std::pair<int, float>> sends;   // slot, gain
     std::vector<MidiEvent> events; // in order of time; at the same time, note-offs first
     std::vector<std::pair<int64, int64>> spans;   // midi: where its clips are (to the end of their last note), in order
     std::shared_ptr<TrackState> state;
@@ -458,10 +466,15 @@ public:
 
 private:
     Timeline& timeline;
+    bool renderTrack (const TrackPlan&, const Timeline::Block&, int numSamples, const float* inL, const float* inR, float gateMove);
     AudioBuffer<float> scratch;   // 0-1: one track; 2-3: one clip
+    AudioBuffer<float> busScratch;   // two channels for each bus slot, then two for the master: what plays into them in this block
     AudioBuffer<float> effectScratch;   // what an effect plugin is given: as many channels as it asks for, up to these
     MidiBuffer noMidi;
     static constexpr int mostEffectChannels = 16;
+
+public:
+    static constexpr int mostBuses = 16;
 };
 
 //==============================================================================

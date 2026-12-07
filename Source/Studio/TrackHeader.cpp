@@ -744,7 +744,7 @@ void TrackHeader::showEffectsMenu()
         return;
 
     // ids: 1.. add the n-th plugin of the list; then, for the k-th effect on the track, three in a row
-    enum { firstChoice = 1, firstEffect = 100000, open = 0, onOff = 1, removeIt = 2 };
+    enum { firstChoice = 1, firstEffect = 100000, open = 0, onOff = 1, removeIt = 2, earlier = 3, later = 4, each = 5 };
     const auto choices = a.daw.effectChoices();
     const auto effects = a.project.effectsOf (track);
     PopupMenu menu;
@@ -756,10 +756,13 @@ void TrackHeader::showEffectsMenu()
         const auto status = a.daw.effectStatus ((int) numberIn (effect, ids::id));
         const auto off = flagIn (effect, ids::bypass);
         PopupMenu sub;
-        sub.addItem (firstEffect + k * 3 + open, "Open...", status.isEmpty());
-        sub.addItem (firstEffect + k * 3 + onOff, off ? "Turn on" : "Turn off");
+        sub.addItem (firstEffect + k * each + open, "Open...", status.isEmpty());
+        sub.addItem (firstEffect + k * each + onOff, off ? "Turn on" : "Turn off");
         sub.addSeparator();
-        sub.addItem (firstEffect + k * 3 + removeIt, "Remove");
+        sub.addItem (firstEffect + k * each + earlier, "Move earlier", k > 0);
+        sub.addItem (firstEffect + k * each + later, "Move later", k < effects.size() - 1);
+        sub.addSeparator();
+        sub.addItem (firstEffect + k * each + removeIt, "Remove");
         menu.addSubMenu (String (k + 1) + ".  " + textIn (effect, ids::name) + (status.isNotEmpty() ? "  (" + status + ")" : off ? String ("  (off)") : String()), sub);
     }
 
@@ -801,16 +804,18 @@ void TrackHeader::showEffectsMenu()
 
         if (result >= firstEffect)
         {
-            const auto& effect = effects.getReference ((result - firstEffect) / 3);
+            const auto& effect = effects.getReference ((result - firstEffect) / each);
             const auto id = (int) numberIn (effect, ids::id);
 
             if (! effect.getParent().isValid())
                 return;
 
-            switch ((result - firstEffect) % 3)
+            switch ((result - firstEffect) % each)
             {
                 case open:      arrange.daw.openEffect (id); break;
                 case onOff:     arrange.daw.setEffectBypassed (id, ! flagIn (effect, ids::bypass)); break;
+                case earlier:   arrange.daw.moveEffect (id, -1); break;
+                case later:     arrange.daw.moveEffect (id, 1); break;
                 default:        arrange.daw.removeEffect (id); break;
             }
         }
