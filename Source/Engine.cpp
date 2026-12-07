@@ -744,6 +744,9 @@ Engine::Engine()
     auto format = std::make_unique<VST3PluginFormat>();
     vst3 = format.get();
     formatManager.addFormat (std::move (format));
+    auto unitFormat = std::make_unique<AudioUnitPluginFormat>();
+    audioUnits = unitFormat.get();
+    formatManager.addFormat (std::move (unitFormat));
 
     using IO = AudioProcessorGraph::AudioGraphIOProcessor;
     audioIn  = graph.addNode (std::make_unique<IO> (IO::audioInputNode));
@@ -819,8 +822,22 @@ Engine::Engine()
 
     load();
 
+    // An Audio Unit that took Live Room down while it was being looked at last time is not looked at again.
+    if (const auto culprit = unitBeingScannedFile().loadFileAsString().trim(); culprit.isNotEmpty())
+    {
+        knownPlugins.addToBlacklist (culprit);
+        unitBeingScannedFile().deleteFile();
+    }
+
     if (knownPlugins.getNumTypes() == 0)
         startScan();
+    else if (! unitsScannedFile().existsAsFile())   // (a list made before Audio Units were hosted: only they are looked for)
+    {
+        queueAudioUnits();
+
+        if (! unitsToScan.isEmpty())
+            startTimer (30);
+    }
 
     studioPtr = std::make_unique<studio::Studio> (*this);
 }
@@ -1468,6 +1485,9 @@ Array<PluginDescription> Engine::pluginChoices (InstrumentType type, int* madeFo
 
         for (auto& w : wanted)
             isMade = isMade || d.name.containsIgnoreCase (w);
+
+        if (d.pluginFormatName != "VST3")
+            continue;   // (Audio Units are for the Studio's track effects only: see Engine.h)
 
         if (isMade)
             made.add (d);
@@ -2667,24 +2687,70 @@ void Engine::startScan()
     scanner = std::make_unique<PluginDirectoryScanner> (knownPlugins, *vst3, vst3->getDefaultLocationsToSearch(),
                                                         true, dataDir.getChildFile ("crashed-plugins.txt"), false);
     scanStatus = "Scanning plugins...";
+    queueAudioUnits();
     startTimer (30);
     sendChangeMessage();
+}
+
+void Engine::queueAudioUnits()
+{
+    unitsToScan.clear();
+
+    if (audioUnits == nullptr)
+        return;
+
+    // units that are not for making music with, and would only clutter the list of effects
+    static const char* const notWanted[] = { "AUNetSend", "AURoundTripAAC", "AUDeferredRenderer", "AUSampleDelay", "AUSoundFieldPanner",
+                                             "AUSphericalHeadPanner", "AUVectorPanner", "AUHRTFPanner", "AUAudioFilePlayer", "AUNetReceive",
+                                             "AUScheduledSoundPlayer", "AUSpeechSynthesis", "AUMultiSplitter", "AUMultiChannelMixer",
+                                             "AUMatrixMixer", "AURogerBeep", "AUMixer", "AUMixer3D", "AUSpatialMixer", "AUMerger", "AUSplitter", "AUConverter" };
+
+    for (const auto& identifier : audioUnits->searchPathsForPlugins ({}, false, false))
+    {
+        if (! identifier.startsWithIgnoreCase ("AudioUnit:Effects/") || knownPlugins.getBlacklistedFiles().contains (identifier))
+            continue;
+
+        const auto name = audioUnits->getNameOfPluginFromIdentifier (identifier);
+        auto wanted = true;
+
+        for (const auto* word : notWanted)
+            wanted = wanted && ! name.equalsIgnoreCase (word);
+
+        for (const auto& known : knownPlugins.getTypes())   // (the same plugin as a VST3: one of them is enough)
+            wanted = wanted && ! (known.pluginFormatName == "VST3" && known.name.equalsIgnoreCase (name));
+
+        if (wanted)
+            unitsToScan.add (identifier);
+    }
 }
 
 void Engine::timerCallback()
 {
     String next;
-    const auto more = scanner->scanNextFile (true, next);
 
-    if (more)
+    if (scanner != nullptr)
     {
-        scanStatus = "Scanning " + File::createFileWithoutCheckingPath (next).getFileNameWithoutExtension() + "...";
+        if (scanner->scanNextFile (true, next))
+            scanStatus = "Scanning " + File::createFileWithoutCheckingPath (next).getFileNameWithoutExtension() + "...";
+        else
+            scanner.reset();
     }
-    else
+    else if (! unitsToScan.isEmpty())
+    {
+        const auto identifier = unitsToScan[0];
+        unitsToScan.remove (0);
+        scanStatus = "Scanning " + audioUnits->getNameOfPluginFromIdentifier (identifier) + "...";
+        unitBeingScannedFile().replaceWithText (identifier);   // (if it takes Live Room down, it is passed over next time)
+        OwnedArray<PluginDescription> found;
+        knownPlugins.scanAndAddFile (identifier, true, found, *audioUnits);
+        unitBeingScannedFile().deleteFile();
+    }
+
+    if (scanner == nullptr && unitsToScan.isEmpty())
     {
         stopTimer();
-        scanner.reset();
         scanStatus.clear();
+        unitsScannedFile().replaceWithText ("Audio Units have been looked for.");
 
         if (auto xml = knownPlugins.createXml())
             xml->writeTo (dataDir.getChildFile ("plugins.xml"));

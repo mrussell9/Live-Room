@@ -79,6 +79,7 @@ juce_add_binary_data(LiveRoomAssets SOURCES
 
 target_compile_definitions(LiveRoom PRIVATE
     JUCE_PLUGINHOST_VST3=1
+    JUCE_PLUGINHOST_AU=1
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:LiveRoom,JUCE_PRODUCT_NAME>"

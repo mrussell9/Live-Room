@@ -769,8 +769,24 @@ void TrackHeader::showEffectsMenu()
     menu.addSeparator();
     PopupMenu add;
 
+    // the ones that come with macOS (Audio Units by Apple) in a group of their own, after the player's own plugins
+    PopupMenu apple;
+
     for (int i = 0; i < choices.size(); ++i)
-        add.addItem (firstChoice + i, choices.getReference (i).name + (choices.getReference (i).manufacturerName.isNotEmpty() ? "  -  " + choices.getReference (i).manufacturerName : String()));
+    {
+        const auto& choice = choices.getReference (i);
+
+        if (choice.pluginFormatName == "AudioUnit" && choice.manufacturerName == "Apple")
+            apple.addItem (firstChoice + i, choice.name.startsWith ("AU") ? choice.name.substring (2) : choice.name);
+        else
+            add.addItem (firstChoice + i, choice.name + (choice.manufacturerName.isNotEmpty() ? "  -  " + choice.manufacturerName : String()));
+    }
+
+    if (apple.getNumItems() > 0)
+    {
+        add.addSeparator();
+        add.addSubMenu ("Built into macOS", apple);
+    }
 
     if (choices.isEmpty())
         add.addItem (-1, "No effect plugins are installed", false);

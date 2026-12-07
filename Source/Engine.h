@@ -698,7 +698,7 @@ public:
     String deviceSummary() const;
 
     void startScan();
-    bool isScanning() const              { return scanner != nullptr; }
+    bool isScanning() const              { return scanner != nullptr || ! unitsToScan.isEmpty(); }
     String scanStatus;
 
     void updateMeters();
@@ -774,6 +774,16 @@ private:
     File dataDir;
     AudioPluginFormatManager formatManager;
     VST3PluginFormat* vst3 = nullptr;
+
+    /*  Audio Units are hosted for one thing: effects on the Studio's tracks (the EQ, compressor, reverb and delay
+        that come with macOS, and any others installed). The band's own plugins stay VST3. Only effect units are
+        looked at, one for each tick of the scan, and not one that is already known as a VST3 by the same name.
+    */
+    AudioUnitPluginFormat* audioUnits = nullptr;
+    StringArray unitsToScan;
+    void queueAudioUnits();
+    File unitsScannedFile() const        { return dataDir.getChildFile ("audio-units-scanned"); }
+    File unitBeingScannedFile() const    { return dataDir.getChildFile ("audio-unit-being-scanned.txt"); }
     KnownPluginList knownPlugins;
     std::unique_ptr<PluginDirectoryScanner> scanner;
 
