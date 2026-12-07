@@ -2106,7 +2106,9 @@ void HelpLine::timerCallback()
     // something to say. Its sentence is its "help" property or its tooltip; its name is its "helpName", or what a button is called.
     String newName, newText;
 
-    for (auto* c = Desktop::getInstance().getMainMouseSource().getComponentUnderMouse(); c != nullptr && c != this; c = c->getParentComponent())
+    auto* under = pretendUnder != nullptr ? pretendUnder.getComponent() : Desktop::getInstance().getMainMouseSource().getComponentUnderMouse();
+
+    for (auto* c = under; c != nullptr && c != this; c = c->getParentComponent())
     {
         newName = c->getProperties()[ui::helpNameId].toString();
         newText = c->getProperties()[ui::helpTextId].toString();
@@ -2542,6 +2544,7 @@ MainComponent::MainComponent()
     mixer->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Mixer's own toolbar
     mixer->onGoToStage = [this] { showMixer (false); };
     mixer->onAddPlayer = [this] { showMixer (false); showAddMenu(); };
+    mixer->onMessage = [this] (const String& text) { mixerIdle = text; updateHelpLine(); };
 
     engine.studio().addChangeListener (this);
     recordBand = std::make_unique<RecordBandControl> (engine);
@@ -2908,7 +2911,7 @@ void MainComponent::updateHelpLine()
         helpLine.setMessage (statusText, ui::text3, studioShown ? studioSaved : String());
     }
 
-    helpLine.setIdleText (studioShown ? studioIdle : String());
+    helpLine.setIdleText (studioShown ? studioIdle : mixerShown ? mixerIdle : String());
 
     // A message must be seen even with the help line hidden: the line comes back while there is one.
     const auto wanted = helpShown || studioMessage.isNotEmpty();
@@ -3117,6 +3120,25 @@ String MainComponent::testMixer (const StringArray& words)
 {
     if (! mixerShown)
         showMixer (true, 0);
+
+    if (words[0] == "hover")   // hover <x> <y> (window coordinates): as if the pointer rested there, for the help line
+    {
+        const Point<int> at (words[1].getIntValue(), words[2].getIntValue());
+        auto* under = getComponentAt (at);
+        helpLine.pretendUnder = under;
+
+        if (under != nullptr)
+            under->mouseMove (MouseEvent (Desktop::getInstance().getMainMouseSource(), under->getLocalPoint (this, at).toFloat(), {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                          under, under, Time::getCurrentTime(), under->getLocalPoint (this, at).toFloat(), Time::getCurrentTime(), 0, false));
+
+        return {};
+    }
+
+    if (words[0] == "unhover")
+    {
+        helpLine.pretendUnder = nullptr;
+        return {};
+    }
 
     return mixer->test (words);
 }

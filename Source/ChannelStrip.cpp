@@ -474,7 +474,7 @@ void ChannelStrip::paint (Graphics& g)
             }
 
             ui::drawMeterScale (g, meterArea.toFloat().withX ((float) meterArea.getRight() + 2.0f).withWidth (narrow ? 6.0f : 18.0f), true, true, ! narrow);
-            g.setColour (clipped ? ui::rec : ui::recDim);
+            g.setColour (clipped ? ui::rec : ui::bg4);   // (unlit reads as off: neutral, as every unlit light; lit is full record red)
             g.fillRect (clipArea);
         }
 

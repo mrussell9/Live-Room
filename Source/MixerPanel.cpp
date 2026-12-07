@@ -123,6 +123,29 @@ String mixFaderHelp (const String& player)     { return "Overall level of " + mi
 const String mainMeterHelp = "How loud everything leaving the interface is right now, after the limiter.";
 String mixMeterHelp (const String& player)     { return "How loud " + mixOf (player) + " is right now."; }
 
+// More me and Copy mix from
+const String moreMeName = "More me";
+String moreMeHelp (const String& player)
+{
+    return "Raises " + player + "'s own channels against everyone else, in this mix only. Their faders move with it. "
+           "Drag, Shift-drag for fine, click the number to type.";
+}
+const String moreMeOff = "Choose a player's mix to use More me.";
+const String moreMeNone = "This player has no channels of their own yet.";
+const String moreMeCapped = "More me moves at most 6 dB at a time, so it went 6 dB of the way. Type or drag again to go further.";
+const String moreMeEnds = "Some of the player's faders are at the end of their travel, so More me went as far as it could.";
+const String copyName = "Copy mix from";
+const String copyHelp = "Replace this mix's levels with another mix's. Undo copy, in this menu, puts the old levels back.";
+const String copyOff = "Choose a player's mix to copy another mix into it.";
+String undoCopyItem (const String& player)     { return "Undo copy (" + player + "'s levels before)"; }
+const String undoCopyNothing = "Undo copy";
+String copied (const String& from, const String& to)
+{
+    return "Copied " + (from == mainMixName ? "the " + from : from) + " into " + to + ". To go back, choose Copy mix from > Undo copy.";
+}
+String uncopied (const String& to)             { return "Put back " + to + "'s levels from before the copy."; }
+const String undoElsewhere = "Undo works in the Studio. To undo a copy, use Copy mix from > Undo copy.";
+
 // with no players
 const String emptyTitle = "No players yet";
 const String emptyText = "Each player you add on the Stage gets a channel here for every instrument and microphone, and a headphone mix of their own.";
@@ -204,6 +227,126 @@ public:
     const Colour colour;
     bool lit = false;
     std::function<void()> onClick;
+};
+
+//==============================================================================
+/** MORE ME in the toolbar: a short horizontal fader with a mark at its centre (0 dB: the player's channels as
+    loud as everyone else's, on average) and the value as a number that can be typed. -12 to +12; it pins at an
+    end if the real value is beyond. No double-click reset: a reset would be a jump, and every change is kept small.
+*/
+class MixerPanel::MoreMe final : public Component
+{
+public:
+    MoreMe()   { setWantsKeyboardFocus (false); }
+
+    static constexpr float range = 12.0f;
+    float value = 0.0f;
+    std::function<void (float target)> onChange;
+
+    Rectangle<int> track() const   { return getLocalBounds().withTrimmedRight (fieldWidth + 6); }
+    Rectangle<int> field() const   { return getLocalBounds().removeFromRight (fieldWidth); }
+
+    void paint (Graphics& g) override
+    {
+        const auto on = isEnabled();
+        const auto t = track().toFloat();
+        const auto well = t.withSizeKeepingCentre (t.getWidth() - 12.0f, 4.0f);
+        g.setColour (ui::bg0);
+        g.fillRoundedRectangle (well, ui::corner);
+        g.setColour (ui::lineSoft);
+        g.drawRoundedRectangle (well.reduced (0.5f), ui::corner, 1.0f);
+        g.setColour (on ? ui::text3 : ui::textOff);
+        g.fillRect (Rectangle<float> (well.getCentreX() - 0.5f, t.getCentreY() - 6.0f, 1.0f, 12.0f));   // the centre: as loud as the rest
+        const auto x = well.getX() + well.getWidth() * (jlimit (-range, range, value) + range) / (2.0f * range);
+        ChannelStrip::drawFaderCap (g, Rectangle<float> (9.0f, 16.0f).withCentre ({ x, t.getCentreY() }), false, dragging, on);
+
+        const auto f = field();
+        g.setColour (ui::bg0);
+        g.fillRoundedRectangle (f.toFloat(), ui::corner);
+        g.setColour (ui::lineSoft);
+        g.drawRoundedRectangle (f.toFloat().reduced (0.5f), ui::corner, 1.0f);
+        g.setColour (on ? ui::text1 : ui::textOff);
+        g.setFont (ui::numbers (11.0f, ui::Weight::medium));
+        g.drawText (on ? ChannelStrip::decibels (value) : String::fromUTF8 ("\xe2\x80\x93 dB"), f.reduced (4, 0), Justification::centredRight, false);
+    }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        dragging = false;
+        valueAtDown = value;
+        travelled = 0.0f;
+        lastX = 0;
+        onTrack = track().contains (e.getPosition());
+    }
+
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (! onTrack || ! isEnabled())
+            return;
+
+        const auto distance = e.getDistanceFromDragStartX();
+        const auto step = distance - lastX;
+        lastX = distance;
+
+        if (! dragging && std::abs (distance) < 2)
+            return;
+
+        dragging = true;
+        travelled += (float) step / (float) jmax (20, track().getWidth() - 12) * 2.0f * range * (e.mods.isShiftDown() ? 0.1f : 1.0f);
+        const auto target = std::round ((valueAtDown + travelled) * 10.0f) / 10.0f;
+
+        if (onChange != nullptr && ! approximatelyEqual (target, value))
+            onChange (target);
+    }
+
+    void mouseUp (const MouseEvent& e) override
+    {
+        const auto was = std::exchange (dragging, false);
+        repaint();
+
+        if (was || ! isEnabled() || ! field().contains (e.getPosition()))
+            return;
+
+        // the number: type a value; Return accepts, Escape cancels
+        editor = std::make_unique<TextEditor>();
+        editor->setFont (ui::numbers (11.0f, ui::Weight::medium));
+        editor->setJustification (Justification::centredRight);
+        editor->setColour (TextEditor::backgroundColourId, ui::bg0);
+        editor->setColour (TextEditor::outlineColourId, ui::sel);
+        editor->setColour (TextEditor::focusedOutlineColourId, ui::sel);
+        editor->setText (ChannelStrip::decibels (value, false), false);
+        editor->setBounds (field());
+        addAndMakeVisible (*editor);
+        editor->selectAll();
+        editor->grabKeyboardFocus();
+
+        const auto finish = [safe = SafePointer<MoreMe> (this)] (bool keep)
+        {
+            MessageManager::callAsync ([safe, keep]
+            {
+                if (safe == nullptr || safe->editor == nullptr)
+                    return;
+
+                const auto text = safe->editor->getText();
+                safe->editor.reset();
+                float db = 0.0f;
+
+                if (keep && ChannelStrip::parseDecibels (text, db) && safe->onChange != nullptr)
+                    safe->onChange (jlimit (-range, range, db));
+            });
+        };
+
+        editor->onReturnKey = [finish] { finish (true); };
+        editor->onFocusLost = [finish] { finish (true); };
+        editor->onEscapeKey = [finish] { finish (false); };
+    }
+
+private:
+    static constexpr int fieldWidth = 62;
+    std::unique_ptr<TextEditor> editor;
+    bool dragging = false, onTrack = false;
+    float valueAtDown = 0.0f, travelled = 0.0f;
+    int lastX = 0;
 };
 
 //==============================================================================
@@ -289,6 +432,18 @@ MixerPanel::MixerPanel (Engine& e)  : engine (e)
         if (const auto i = mixIds.indexOf (ownerId); i >= 0 && mixButtons[i]->isEnabled())
             selectMix (ownerId);
     };
+
+    moreMeControl = std::make_unique<MoreMe>();
+    addAndMakeVisible (*moreMeControl);
+    moreMeControl->onChange = [this] (float target)
+    {
+        say (setMoreMe (selectedMix, target));
+        update();
+    };
+
+    addAndMakeVisible (copyButton);
+    copyButton.setWantsKeyboardFocus (false);
+    copyButton.onClick = [this] { showCopyMenu(); };
 
     addChildComponent (backButton);
     backButton.setWantsKeyboardFocus (false);
@@ -426,6 +581,152 @@ void MixerPanel::showOutputMenu (int mixId, Rectangle<int> screenArea)
             safe->engine.setMixOutput (*owner, chosen - 2);
 
         safe->later();
+    });
+}
+
+//==============================================================================
+float MixerPanel::moreMe (int mixId) const
+{
+    auto* owner = mixId != 0 ? engine.find (mixId) : nullptr;
+
+    if (owner == nullptr)
+        return 0.0f;
+
+    float own = 0.0f, rest = 0.0f;
+    int owns = 0, rests = 0;
+
+    for (const auto& c : channels)
+    {
+        if (c.id == Engine::studioChannelId)
+            continue;   // (playback is nobody's: it counts neither way)
+
+        const auto db = engine.sendDb (*owner, c.id);
+
+        if (c.ownerId == mixId)   { own += db; ++owns; }
+        else                      { rest += db; ++rests; }
+    }
+
+    return owns == 0 ? 0.0f : own / (float) owns - (rests > 0 ? rest / (float) rests : 0.0f);
+}
+
+String MixerPanel::setMoreMe (int mixId, float target)
+{
+    auto* owner = mixId != 0 ? engine.find (mixId) : nullptr;
+
+    if (owner == nullptr)
+        return words::moreMeOff;
+
+    Array<int> own;
+    float lowest = ChannelStrip::highestDb, highest = ChannelStrip::lowestDb;
+
+    for (const auto& c : channels)
+        if (c.ownerId == mixId && c.id != Engine::studioChannelId)
+        {
+            own.add (c.id);
+            lowest = jmin (lowest, engine.sendDb (*owner, c.id));
+            highest = jmax (highest, engine.sendDb (*owner, c.id));
+        }
+
+    if (own.isEmpty())
+        return words::moreMeNone;
+
+    // one change moves at most 6 dB, and never takes a fader past either end (so every own channel moves alike)
+    const auto wanted = target - moreMe (mixId);
+    auto delta = jlimit (-6.0f, 6.0f, wanted);
+    String message = std::abs (wanted) > 6.0f + 0.001f ? words::moreMeCapped : String();
+    const auto limited = jlimit (ChannelStrip::lowestDb - lowest, ChannelStrip::highestDb - highest, delta);
+
+    if (! approximatelyEqual (limited, delta))
+        message = words::moreMeEnds;
+
+    delta = limited;
+
+    if (std::abs (delta) < 0.0001f)
+        return message;
+
+    for (const auto id : own)
+        engine.setSendDb (*owner, id, engine.sendDb (*owner, id) + delta);
+
+    engine.sendChangeMessage();
+    later();
+    return message;
+}
+
+void MixerPanel::copyMix (int toMixId, int fromMixId)
+{
+    auto* to = toMixId != 0 ? engine.find (toMixId) : nullptr;
+    auto* from = fromMixId != 0 ? engine.find (fromMixId) : nullptr;
+
+    if (to == nullptr || toMixId == fromMixId || (fromMixId != 0 && from == nullptr))
+        return;
+
+    undoMix = toMixId;
+    undoSends.clear();
+
+    for (const auto& c : channels)
+    {
+        undoSends[c.id] = engine.sendDb (*to, c.id);
+        float db = 0.0f;
+
+        if (from != nullptr)                           db = engine.sendDb (*from, c.id);
+        else if (auto* m = engine.find (c.id))         db = m->gainDb;   // (the Main mix: each channel's own level; sends are before that fader)
+        else                                           db = engine.sendDb (*to, c.id);   // (the song has no Main mix level: it stays)
+
+        engine.setSendDb (*to, c.id, db);
+    }
+
+    engine.sendChangeMessage();
+    say (words::copied (mixName (fromMixId), mixName (toMixId)));
+    later();
+}
+
+void MixerPanel::undoCopy()
+{
+    auto* to = undoMix != 0 ? engine.find (undoMix) : nullptr;
+
+    if (to != nullptr)
+    {
+        for (const auto& [id, db] : undoSends)
+            if (id == Engine::studioChannelId || engine.find (id) != nullptr)
+                engine.setSendDb (*to, id, db);
+
+        engine.sendChangeMessage();
+        say (words::uncopied (to->name));
+    }
+
+    undoMix = 0;
+    undoSends.clear();
+    later();
+}
+
+void MixerPanel::showCopyMenu()
+{
+    auto* owner = mixOwner();
+
+    if (owner == nullptr)
+        return;
+
+    PopupMenu menu;
+    menu.addItem (1, words::mainMixName);
+
+    for (const auto id : mixIds)
+        if (auto* other = id != 0 ? engine.find (id) : nullptr; other != nullptr && id != selectedMix)
+            menu.addItem (id + 10, words::mixOf (other->name), other->mixIndex >= 0);
+
+    menu.addSeparator();
+    menu.addItem (2, canUndoCopy() ? words::undoCopyItem (owner->name) : words::undoCopyNothing, canUndoCopy());
+
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (copyButton),
+                        [safe = SafePointer<MixerPanel> (this), mix = selectedMix] (int chosen)
+    {
+        if (safe == nullptr || chosen <= 0 || safe->selectedMix != mix)
+            return;
+
+        if (chosen == 1)        safe->copyMix (mix, 0);
+        else if (chosen == 2)   safe->undoCopy();
+        else                    safe->copyMix (mix, chosen - 10);
+
+        safe->update();
     });
 }
 
@@ -671,6 +972,14 @@ void MixerPanel::fill()
     for (const auto& group : groups)
         if (auto* listener = engine.find (group.ownerId); listener != nullptr && listener->mixIndex >= 0)
             sendTargets.add (listener->id);
+
+    // More me and Copy mix from act on a player's mix only
+    moreMeControl->setEnabled (owner != nullptr);
+    moreMeControl->value = owner != nullptr ? moreMe (selectedMix) : 0.0f;
+    ui::setHelp (*moreMeControl, words::moreMeName, owner != nullptr ? words::moreMeHelp (owner->name) : words::moreMeOff);
+    moreMeControl->repaint();
+    copyButton.setEnabled (owner != nullptr);
+    ui::setHelp (copyButton, words::copyName, owner != nullptr ? words::copyHelp : words::copyOff);
 
     wideButton.setToggleState (! narrow, dontSendNotification);
     narrowButton.setToggleState (narrow, dontSendNotification);
@@ -1005,6 +1314,10 @@ void MixerPanel::paint (Graphics& g)
     g.setColour (ui::text3);
     g.setFont (ui::small());
     g.drawText ("Mix", mixLabel, Justification::centredLeft, false);
+    g.setColour (mixOwner() != nullptr ? ui::text3 : ui::textOff);
+    g.drawText (words::moreMeName, moreMeLabel, Justification::centredLeft, false);
+    g.setColour (ui::lineDark);
+    g.fillRect (moreMeLabel.getX() - 7, 0, 1, barHeight - 1);
 
     // the band: which mix, a line of facts, and at the right anything that stops it being heard as meant
     // In a player's mix it takes their colour, with a line of it along the top and an "Editing" tag, so it
@@ -1133,7 +1446,8 @@ void MixerPanel::resized()
     bar.removeFromRight (12);
     mixLabel = inBar (24);
 
-    auto room = bar.getWidth();
+    constexpr int tailWidth = 14 + 52 + 180 + 10 + 118;   // after the mix buttons: More me, then Copy mix from
+    auto room = bar.getWidth() - tailWidth;
     auto wanted = 0;
 
     for (auto* b : mixButtons)
@@ -1146,6 +1460,13 @@ void MixerPanel::resized()
         b->setBounds (inBar (jmax (30, (int) ((float) b->idealWidth() * squeeze))));
         bar.removeFromLeft (2);
     }
+
+    auto tail = bar.removeFromLeft (tailWidth);
+    tail.removeFromLeft (14);
+    moreMeLabel = tail.removeFromLeft (52).withSizeKeepingCentre (52, ui::controlHeight);
+    moreMeControl->setBounds (tail.removeFromLeft (180).withSizeKeepingCentre (180, ui::controlHeight));
+    tail.removeFromLeft (10);
+    copyButton.setBounds (tail.removeFromLeft (118).withSizeKeepingCentre (118, ui::controlHeight));
 
     // --- the band
     bandArea = area.removeFromTop (bandHeight);
@@ -1220,6 +1541,12 @@ void MixerPanel::mouseMove (const MouseEvent& e)
 //==============================================================================
 bool MixerPanel::keyPressed (const KeyPress& key)
 {
+    if (key.getKeyCode() == 'Z' && key.getModifiers().isCommandDown())
+    {
+        say (words::undoElsewhere);   // (no mix setting can be undone yet; the one exception has its own menu item)
+        return true;
+    }
+
     if (key.getModifiers().isAnyModifierKeyDown())
         return false;
 
@@ -1405,6 +1732,9 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("contentWidth", content->getWidth());
         root->setProperty ("viewWidth", viewport.getViewWidth());
         root->setProperty ("back", backButton.isVisible());
+        root->setProperty ("moreMe", moreMeControl->isEnabled() ? var (moreMe (selectedMix)) : var());
+        root->setProperty ("moreMeShown", moreMeControl->value);
+        root->setProperty ("canUndoCopy", canUndoCopy());
         Array<var> buttons;
 
         for (auto* b : mixButtons)
@@ -1428,7 +1758,29 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("master", describeStrip (masterStrip, -1, *window));
         File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
     }
-    else if (verb == "view" || verb == "inspector" || verb == "fold" || verb == "moreme" || verb == "copy" || verb == "undocopy")
+    else if (verb == "moreme")
+    {
+        // moreme <dB>: as if typed into More me (one change: capped at 6 dB)
+        if (moreMeControl->onChange != nullptr && moreMeControl->isEnabled())
+            moreMeControl->onChange (w[1].getFloatValue());
+        else
+            return "More me is off in the Main mix\n";
+    }
+    else if (verb == "copy")
+    {
+        if (mixOwner() == nullptr)
+            return "Copy mix from is off in the Main mix\n";
+
+        copyMix (selectedMix, w[1].getIntValue());
+    }
+    else if (verb == "undocopy")
+    {
+        if (! canUndoCopy())
+            return "nothing to undo\n";
+
+        undoCopy();
+    }
+    else if (verb == "view" || verb == "inspector" || verb == "fold")
     {
         return "not built in this stage: " + w.joinIntoString (" ") + "\n";
     }

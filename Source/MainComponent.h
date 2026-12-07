@@ -568,6 +568,7 @@ public:
     void setMessage (const String& message, Colour messageColour, const String& state);
 
     std::function<void()> onDismiss;
+    Component::SafePointer<Component> pretendUnder;   // developer aid (StudioTest "hover"): what to treat as under the pointer
 
 private:
     void timerCallback() override;
@@ -659,6 +660,7 @@ private:
     bool helpShown = true;
     String statusText;                 // a passing notice (a plugin scan, where a recording went), for the help line's right end
     String studioIdle, studioSaved;    // what the Studio's status line said, shown in the help line instead
+    String mixerIdle;                  // what the Mixer tab last had to say (after a copy of a mix, say), shown in the help line
     String menuState;                  // what the menus last showed that can change (so they are rebuilt only then)
     String shellWidths;                // how wide the shell strip's read-outs last were
     Rectangle<int> toolbarArea, tempoLabel, intoArea;

@@ -32,10 +32,12 @@ public:
     String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do mixertab ..."): puts the tab in a given state
 
     std::function<void()> onGoToStage, onAddPlayer;
+    std::function<void (const String&)> onMessage;   // something to say in the help line until the next thing (after a copy, say)
     int toolbarRightReserve = 0;       // room left free at the toolbar's right end for what the window puts there (Record take)
 
 private:
     class MixButton;
+    class MoreMe;
     class Content;
 
     /** One strip's worth of the band: an instrument or microphone, or (id = Engine::studioChannelId) the song's playback. */
@@ -61,6 +63,19 @@ private:
     String outputWarning (int mixId) const;          // why nobody may be hearing this mix as meant, or empty
 
     void showOutputMenu (int mixId, Rectangle<int> screenArea);
+
+    /*  MORE ME (stage 2, docs/stage2-plan.md section 1): no stored offset, a ganged move. moreMe = the mean send
+        level of the mix owner's own channels minus the mean of everyone else's. setMoreMe moves every own channel
+        by the same amount (their differences kept), never more than 6 dB in one change and never past the
+        fader's ends, so a move there and back restores every level. Returns what the help line should say, if anything.
+    */
+    float moreMe (int mixId) const;
+    String setMoreMe (int mixId, float target);
+    void copyMix (int toMixId, int fromMixId);       // send levels only; from 0: each channel as it stands in the Main mix
+    void undoCopy();
+    bool canUndoCopy() const               { return undoMix != 0 && undoMix == selectedMix && ! undoSends.empty(); }
+    void showCopyMenu();
+    void say (const String& text)          { if (onMessage != nullptr) onMessage (text); }
     void showInputMenu (int channelId, Rectangle<int> screenArea);
     void showPluginMenu (int channelId, Rectangle<int> screenArea);
 
@@ -95,7 +110,13 @@ private:
     // the toolbar
     OwnedArray<MixButton> mixButtons;
     TextButton wideButton { "Wide" }, narrowButton { "Narrow" };
-    Rectangle<int> mixLabel;
+    Rectangle<int> mixLabel, moreMeLabel;
+    std::unique_ptr<MoreMe> moreMeControl;
+    TextButton copyButton { "Copy mix from" };
+
+    // what Copy mix replaced, so it can be brought back (one step; there is no mix history in the engine)
+    int undoMix = 0;
+    std::map<int, float> undoSends;
 
     // the band under it, the strips, and the mix's own strip pinned at the right
     Rectangle<int> bandArea;

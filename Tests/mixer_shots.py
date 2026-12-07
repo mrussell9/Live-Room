@@ -114,6 +114,53 @@ try:
     run('do mixertab width narrow', 'wait 400', 'shot %s/main-narrow-sends.png' % OUT)
     run('do mixertab width wide', 'do mixertab section sends closed', 'wait 300')
 
+    # the help line follows the pointer (the driver says where the pointer rests)
+    d = dump()
+    fr = next(s for s in d['strips'] if s['id'] == some)['faderRect']
+    run('do mixertab hover %d %d' % (fr['x'] + fr['w'] // 2, fr['y'] + fr['h'] // 3), 'wait 500', 'shot %s/help-hover.png' % OUT, 'do mixertab unhover')
+
+    # More me: only the owner's own sends move, all by the same amount; at most 6 dB a change; there and back restores
+    def sends_of(o):
+        time.sleep(0.3)   # (the copy rebuilds /state ten times a second)
+        me = next(m for m in lr.get('/state')['members'] if m['id'] == o)
+        return {x['id']: x['db'] for x in me['mix']['sends']}
+    own = [r['id'] for m in lr.get('/state')['members'] if m['id'] == owner for r in m['rig']]
+    run('do mixertab mix %d' % owner, 'wait 300')
+    before = sends_of(owner); mm = dump()['moreMe']
+    run('do mixertab moreme %.2f' % (mm + 3), 'wait 300', 'shot %s/more-me.png' % OUT)
+    after = sends_of(owner)
+    check('More me +3 moves each own send by 3', all(abs(after[i] - before[i] - 3) < 0.05 for i in own))
+    check('and no one else\'s', all(abs(after[i] - before[i]) < 0.05 for i in before if i not in own))
+    run('do mixertab moreme %.2f' % mm, 'wait 300')
+    back = sends_of(owner)
+    check('More me there and back restores every send', all(abs(back[i] - before[i]) < 0.05 for i in before))
+    run('do mixertab moreme %.2f' % (mm + 10), 'wait 300')
+    capped = sends_of(owner)
+    check('one More me change moves at most 6 dB', all(abs(capped[i] - before[i] - 6) < 0.05 for i in own))
+    run('do mixertab moreme %.2f' % mm, 'wait 300')
+    # a channel near the top: the move stops where it would go past +12, and all own channels keep their differences
+    run('do mixertab fader %d 10' % own[0], 'wait 200')
+    near = sends_of(owner); mm2 = dump()['moreMe']
+    run('do mixertab moreme %.2f' % (mm2 + 5), 'wait 300')
+    clamped = sends_of(owner)
+    moved = [clamped[i] - near[i] for i in own]
+    check('More me stops at the top and keeps differences (moved %s)' % ['%.2f' % x for x in moved], all(abs(x - 2) < 0.05 for x in moved))
+    run('do mixertab moreme %.2f' % mm2, 'wait 200', 'do mixertab fader %d %.1f' % (own[0], before[own[0]]), 'wait 200')
+
+    # Copy mix from the Main mix, then Undo copy
+    before = sends_of(owner)
+    run('do mixertab copy 0', 'wait 300', 'shot %s/copied.png' % OUT)
+    rig = {r['id']: r['db'] for m in lr.get('/state')['members'] for r in m['rig']}
+    copied = sends_of(owner)
+    check('Copy from the Main mix makes each send the channel\'s Main mix level', all(abs(copied[i] - rig[i]) < 0.05 for i in copied))
+    check('Undo copy is offered', dump()['canUndoCopy'])
+    run('do mixertab undocopy', 'wait 300')
+    restored = sends_of(owner)
+    check('Undo copy restores every send %r %r' % (before, restored), all(abs(restored[i] - before[i]) < 0.05 for i in before))
+    check('Cmd Z is taken on the Mixer tab (it says where undo is)', run('do mixertab key cmd + z'))
+    run('do mixertab mix 0', 'wait 200')
+    check('More me is off in the Main mix', dump()['moreMe'] is None)
+
     # a big band: more channels than fit (the strips scroll sideways), and a ninth player, who gets no mix
     for kind in ['Guitar', 'Keys', 'Bass', 'Vocals', 'Guitar', 'Keys', 'Vocals', 'Bass', 'Guitar', 'Keys']:
         lr.cmd(a='addMember', type=kind, wait=0.3)
