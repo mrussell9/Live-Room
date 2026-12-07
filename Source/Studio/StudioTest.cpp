@@ -233,6 +233,22 @@ private:
                 PNGImageFormat().writeImageToStream (image, out);
             }
         }
+        else if (what == "shotdialog")
+        {
+            // the front dialog window (audio settings, say), which is not part of the main window's picture
+            for (int i = TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
+                if (auto* dialog = dynamic_cast<DialogWindow*> (TopLevelWindow::getTopLevelWindow (i)))
+                {
+                    const auto image = dialog->createComponentSnapshot (dialog->getLocalBounds(), true, 2.0f);
+                    const File file (line.fromFirstOccurrenceOf ("shotdialog ", false, false).trim());
+                    file.deleteFile();
+                    FileOutputStream out (file);
+                    PNGImageFormat().writeImageToStream (image, out);
+                    dialog->closeButtonPressed();
+
+                    break;
+                }
+        }
         else if (what == "dump")
         {
             File (line.fromFirstOccurrenceOf ("dump ", false, false).trim()).replaceWithText (JSON::toString (describe()));
@@ -305,7 +321,8 @@ private:
             {
                 if (auto* window = dynamic_cast<MainComponent*> (view.getParentComponent()))
                 {
-                    if (words[2] == "studio")   window->showStudio();
+                    if (words[2] == "audio")         window->showAudioSettings();
+                    else if (words[2] == "studio")   window->showStudio();
                     else                        window->showMixer (words[2] == "mixer");
                 }
             }

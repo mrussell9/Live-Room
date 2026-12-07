@@ -67,7 +67,7 @@ void PositionDisplay::paint (Graphics& g)
 
     const auto big = ui::font (17.0f, ui::Weight::bold);
     const auto value = ui::font (15.0f, ui::Weight::medium);
-    cell (barCell, state == 3 ? "Count-in" : "Bar", barText, big, state == 2 ? Colour (0xffee857d) : ui::text);
+    cell (barCell, state == 3 ? "Count-in" : "Bar", barText, big, state == 2 ? ui::dangerText : ui::text);
     cell (timeCell, "Time", timeText, value, ui::text.withAlpha (0.9f));
     cell (tempoCell, "Tempo", tempoText, value, ui::text.withAlpha (0.9f), "bpm");
     cell (signatureCell, "Meter", signatureText, value, ui::text.withAlpha (0.9f));
@@ -212,7 +212,7 @@ TransportBar::TransportBar (Arrange& arrange)  : a (arrange), display (arrange)
     addAndMakeVisible (display);
 
     playButton.lit = ui::green;
-    playButton.litText = Colour (0xff0d1a11);
+    playButton.litText = ui::textOnLit;
     playButton.iconSize = 18.0f;
     recordButton.lit = ui::red;
     recordButton.litText = Colours::white;

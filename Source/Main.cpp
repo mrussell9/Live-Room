@@ -1,8 +1,9 @@
 #include "MainComponent.h"
 #include "DrumNotesPanel.h"
 
-/** Flat, quiet controls in place of JUCE's stock look. A control picks a variant with ui::setStyle
-    (see MainComponent.h); anything without one gets the default filled button, menu, slider or tick box.
+/** The console look: flat controls with a 1 px outline that are either lit or unlit, in place of JUCE's stock
+    look (Design/02-direction.md; the tokens are in MainComponent.h). A control picks a variant with
+    ui::setStyle; anything without one gets the default button, menu, slider or tick box.
 */
 struct BandLook final : public LookAndFeel_V4
 {
@@ -11,95 +12,96 @@ struct BandLook final : public LookAndFeel_V4
         setDefaultSansSerifTypeface (ui::body().getTypefacePtr());   // for the parts JUCE draws itself, like Audio Settings
     }
 
+    /** A small filled triangle pointing down (a menu), left or right (previous, next, a submenu). */
+    static void drawArrow (Graphics& g, Point<float> centre, int direction, float size = 3.5f)   // 0 down, -1 left, 1 right
+    {
+        Path p;
+
+        if (direction == 0)   p.addTriangle (centre.x - size, centre.y - size * 0.55f, centre.x + size, centre.y - size * 0.55f, centre.x, centre.y + size * 0.6f);
+        else                  p.addTriangle (centre.x - (float) direction * size * 0.6f, centre.y - size, centre.x - (float) direction * size * 0.6f, centre.y + size,
+                                             centre.x + (float) direction * size * 0.6f, centre.y);
+
+        g.fillPath (p);
+    }
+
     //==============================================================================
-    void drawButtonBackground (Graphics& g, Button& b, const Colour& colour, bool over, bool down) override
+    void drawButtonBackground (Graphics& g, Button& b, const Colour&, bool over, bool down) override
     {
         const auto style = ui::styleOf (b);
         const auto area = b.getLocalBounds().toFloat().reduced (0.5f);
         const auto enabled = b.isEnabled();
         const auto on = b.getToggleState();
 
-        if (style == "gear")   // an icon alone: a soft disc appears under the pointer
+        if (style == "gear" || style == "flat")   // nothing until the pointer is over it
         {
-            if (over || down)
+            if (enabled && (over || down))
             {
-                g.setColour (ui::text.withAlpha (down ? 0.16f : 0.08f));
+                g.setColour (down ? ui::bg2 : ui::bg4);
                 g.fillRoundedRectangle (area, ui::corner);
             }
 
             return;
         }
 
-        if (style == "tab")   // half of a two-way switch: only the current half is raised
+        if (style == "tab")   // Stage, Mixer, Studio: the current one is the content's colour with a lit line on top
         {
+            const auto whole = b.getLocalBounds();
+
             if (on || over)
             {
-                g.setColour (on ? Colour (0xff383d4a) : Colours::white.withAlpha (0.04f));
-                g.fillRoundedRectangle (area.reduced (2.0f), ui::corner - 1.0f);
-            }
-
-            return;
-        }
-
-        if (style == "nav")   // a row in a list: the current one is marked with an amber bar
-        {
-            if (on || over)
-            {
-                g.setColour (on ? ui::control : Colours::white.withAlpha (0.04f));
-                g.fillRoundedRectangle (area, ui::corner);
+                g.setColour (on ? ui::bg1 : ui::bg4);
+                g.fillRect (whole);
             }
 
             if (on)
             {
-                g.setColour (ui::accent);
-                g.fillRoundedRectangle (area.getX() + 5.0f, area.getCentreY() - 7.0f, 3.0f, 14.0f, 1.5f);
+                g.setColour (ui::lit);
+                g.fillRect (whole.withHeight (2));
             }
 
+            g.setColour (ui::lineDark);
+            g.fillRect (whole.withWidth (1));
+
+            if (! on)
+                g.fillRect (whole.withTop (whole.getBottom() - 1));
+
             return;
         }
 
-        if (style == "transport")   // a read-out you can click, sunk like a display
+        if (style == "nav")   // a row in a list: the current one is highlighted
         {
-            const auto state = (int) b.getProperties()["state"];
-            g.setColour (ui::well.brighter (over ? 0.06f : 0.0f));
-            g.fillRoundedRectangle (area, ui::corner);
-            g.setColour (state == 2 ? ui::red : state == 1 ? ui::green.withAlpha (0.8f) : ui::line.brighter (over ? 0.3f : 0.0f));
-            g.drawRoundedRectangle (area, ui::corner, 1.0f);
-            return;
-        }
-
-        if (style == "ghost" || style == "danger" || style == "previous" || style == "next")   // outlined, for secondary actions
-        {
-            const auto danger = style == "danger";
-
-            if (enabled && (over || down))
+            if (on || over)
             {
-                g.setColour ((danger ? ui::red : ui::text).withAlpha (down ? 0.2f : 0.1f));
-                g.fillRoundedRectangle (area, ui::corner);
+                g.setColour (on ? ui::selRow : ui::bg4);
+                g.fillRect (b.getLocalBounds());
             }
 
-            g.setColour (! enabled ? ui::line.withAlpha (0.5f)
-                         : danger  ? ui::red.withAlpha (over ? 0.85f : 0.5f)
-                                   : ui::line.brighter (over ? 0.35f : 0.12f));
+            return;
+        }
+
+        if (style == "transport")   // a read-out you can click, sunk like a field
+        {
+            g.setColour (ui::bg0);
+            g.fillRoundedRectangle (area, ui::corner);
+            g.setColour (over ? ui::tick : ui::lineSoft);
             g.drawRoundedRectangle (area, ui::corner, 1.0f);
             return;
         }
 
-        const auto primary = style == "primary";
-        auto fill = primary ? ui::accent : colour;
+        const auto active = (bool) b.getProperties()["active"];   // a play or record button that is running
+        auto fill = ui::bg4;
 
-        if (! enabled)   fill = ui::control.withAlpha (0.4f);
-        else if (down)   fill = fill.darker (0.2f);
-        else if (over)   fill = fill.brighter (0.12f);
+        if (! enabled)                              fill = ui::bg3;
+        else if (style == "record" && active)       fill = over ? ui::rec.brighter (0.1f) : ui::rec;
+        else if (style == "play" && active)         fill = over ? ui::mon.brighter (0.1f) : ui::mon;
+        else if (style == "primary" || on)          fill = over ? ui::litHover : ui::lit;
+        else if (down)                              fill = ui::bg2;
+        else if (over)                              fill = ui::bg5;
 
         g.setColour (fill);
         g.fillRoundedRectangle (area, ui::corner);
-
-        if (! primary)
-        {
-            g.setColour (Colours::white.withAlpha (enabled ? 0.08f : 0.03f));
-            g.drawRoundedRectangle (area, ui::corner, 1.0f);
-        }
+        g.setColour (ui::lineCtl);
+        g.drawRoundedRectangle (area, ui::corner, 1.0f);
     }
 
     Font getTextButtonFont (TextButton&, int) override   { return ui::strong(); }
@@ -114,48 +116,34 @@ struct BandLook final : public LookAndFeel_V4
 
         if (style == "previous" || style == "next")   // an arrowhead instead of a "<" or ">" character
         {
-            const auto dir = style == "next" ? 1.0f : -1.0f;
-            Path arrow;
-            arrow.startNewSubPath (centre.x - dir * 2.5f, centre.y - 5.0f);
-            arrow.lineTo (centre.x + dir * 2.5f, centre.y);
-            arrow.lineTo (centre.x - dir * 2.5f, centre.y + 5.0f);
-            g.setColour (ui::text.withAlpha (enabled ? (over ? 1.0f : 0.8f) : 0.22f));
-            g.strokePath (arrow, PathStrokeType (1.7f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour (enabled ? (over ? ui::text1 : ui::text2) : ui::textOff);
+            drawArrow (g, centre, style == "next" ? 1 : -1, 4.0f);
             return;
         }
 
-        if (style == "transport")   // a light, what the transport is doing, and the tempo or recording time
+        if (style == "transport")   // the value, and an arrow to say it opens a panel
         {
-            const auto state = (int) b.getProperties()["state"];
-            const auto colour = state == 2 ? ui::red : state == 1 ? ui::green : ui::dimText;
-            auto r = area.reduced (12, 0);
+            auto r = area.reduced (6, 0);
+            g.setColour (ui::text3);
+            drawArrow (g, { (float) r.removeFromRight (8).getCentreX(), centre.y }, 0, 3.0f);
+            r.removeFromRight (4);
 
-            g.setColour (state == 0 ? ui::dimText.withAlpha (0.45f) : colour);
-            g.fillEllipse (r.removeFromLeft (8).toFloat().withSizeKeepingCentre (8.0f, 8.0f));
-            r.removeFromLeft (8);
+            if (const auto unit = b.getProperties()["unit"].toString(); unit.isNotEmpty())
+            {
+                g.setFont (ui::small());
+                g.drawText (unit, r.removeFromRight (GlyphArrangement::getStringWidthInt (ui::small(), unit) + 1), Justification::centredRight, false);
+                r.removeFromRight (3);
+            }
 
-            Path arrow;
-            const auto cx = (float) r.removeFromRight (10).getCentreX();
-            arrow.startNewSubPath (cx - 3.5f, centre.y - 1.5f);
-            arrow.lineTo (cx, centre.y + 2.0f);
-            arrow.lineTo (cx + 3.5f, centre.y - 1.5f);
-            g.setColour (ui::dimText.withAlpha (over ? 1.0f : 0.8f));
-            g.strokePath (arrow, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded));
-            r.removeFromRight (8);
-
-            g.setColour (state == 0 ? ui::dimText : colour.brighter (0.2f));
-            g.setFont (ui::caption());
-            g.drawText (state == 2 ? "RECORDING" : state == 1 ? "PLAYING" : "TRANSPORT", r, Justification::centredLeft);
-            g.setColour (ui::text);
-            g.setFont (ui::font (12.5f, ui::Weight::bold));
-            g.drawText (b.getButtonText(), r, Justification::centredRight);
+            g.setColour (ui::text1);
+            g.setFont (ui::numbers (12.0f));
+            g.drawText (b.getButtonText(), r, Justification::centredRight, false);
             return;
         }
 
         if (style == "gear")   // the settings gear: a toothed ring with a hole
         {
-            const auto centre = area.toFloat().getCentre();
-            const auto outer = 8.2f, inner = 6.2f, hole = 2.7f;
+            const auto outer = 7.2f, inner = 5.4f, hole = 2.4f;
             const auto teeth = 8;
             Path gear;
 
@@ -172,34 +160,42 @@ struct BandLook final : public LookAndFeel_V4
             }
 
             gear.closeSubPath();
-            gear = gear.createPathWithRoundedCorners (1.2f);
+            gear = gear.createPathWithRoundedCorners (1.0f);
             gear.addEllipse (centre.x - hole, centre.y - hole, hole * 2.0f, hole * 2.0f);
             gear.setUsingNonZeroWinding (false);   // so the middle is a hole
 
-            g.setColour (ui::text.withAlpha (! enabled ? 0.3f : over ? 1.0f : 0.72f));
+            g.setColour (! enabled ? ui::textOff : over ? ui::text1 : ui::text2);
             g.fillPath (gear);
             return;
         }
 
-        auto colour = b.findColour (on ? TextButton::textColourOnId : TextButton::textColourOffId);
+        const auto active = (bool) b.getProperties()["active"];
+        auto colour = ui::text1;
         auto textArea = area.reduced (6, 0);
         auto justification = Justification::centred;
+        auto font = ui::strong();
 
-        if (style == "primary")      colour = ui::onAccent;
-        else if (style == "tab")     colour = on ? ui::text : ui::dimText.brighter (over ? 0.5f : 0.0f);
-        else if (style == "ghost")   colour = ui::text.withAlpha (over ? 1.0f : 0.88f);
-        else if (style == "danger")  colour = Colour (0xffee857d);
+        if (style == "tab")
+        {
+            colour = on || over ? ui::text1 : ui::text3;
+            font = ui::font (13.0f, ui::Weight::medium);
+        }
         else if (style == "nav")
         {
-            colour = on ? ui::text : ui::text.withAlpha (over ? 0.9f : 0.62f);
-            textArea = area.withTrimmedLeft (18).withTrimmedRight (6);
+            colour = on || over ? ui::text1 : ui::text2;
+            textArea = area.withTrimmedLeft (8).withTrimmedRight (6);
             justification = Justification::centredLeft;
+            font = ui::body();
         }
+        else if (style == "flat")                        colour = over ? ui::text1 : ui::text2;
+        else if (style == "danger")                      colour = ui::dangerText;
+        else if (style == "record" && active)            colour = Colours::white;
+        else if (style == "play" && active)              colour = ui::textOnLit;
+        else if (style == "primary" || on)               colour = ui::textOnLit;
 
         if (! enabled)
-            colour = ui::dimText.withAlpha (0.42f);
+            colour = ui::textOff;
 
-        const auto font = style == "nav" && ! on ? ui::body() : ui::strong();
         g.setFont (font);
         g.setColour (colour);
 
@@ -207,18 +203,19 @@ struct BandLook final : public LookAndFeel_V4
         {
             const auto text = b.getButtonText();
             const auto textWidth = GlyphArrangement::getStringWidth (font, text);
-            const auto x = centre.x - (10.0f + 8.0f + textWidth) * 0.5f;
-            const auto symbol = Rectangle<float> (x, centre.y - 5.0f, 10.0f, 10.0f);
-            const auto active = (bool) b.getProperties()["active"];
+            const auto x = centre.x - (9.0f + 6.0f + textWidth) * 0.5f;
+            const auto symbol = Rectangle<float> (x, centre.y - 4.5f, 9.0f, 9.0f);
 
             if (style == "record")
             {
-                g.setColour (active ? Colours::white : ui::red);
-                g.fillEllipse (symbol);
+                g.setColour (! enabled ? ui::textOff : active ? Colours::white : ui::rec);
+
+                if (active)   g.fillRect (symbol.reduced (0.5f));   // (while it runs, the button stops it)
+                else          g.fillEllipse (symbol);
             }
             else if (active)
             {
-                g.fillRoundedRectangle (symbol.reduced (0.5f), 1.5f);
+                g.fillRect (symbol.reduced (0.5f));
             }
             else
             {
@@ -228,7 +225,7 @@ struct BandLook final : public LookAndFeel_V4
             }
 
             g.setColour (colour);
-            g.drawText (text, Rectangle<float> (x + 18.0f, 0.0f, textWidth + 2.0f, (float) area.getHeight()), Justification::centredLeft, false);
+            g.drawText (text, Rectangle<float> (x + 15.0f, 0.0f, textWidth + 2.0f, (float) area.getHeight()), Justification::centredLeft, false);
             return;
         }
 
@@ -240,56 +237,45 @@ struct BandLook final : public LookAndFeel_V4
     {
         const auto style = ui::styleOf (b);
         const auto on = b.getToggleState();
-        const auto alpha = b.isEnabled() ? 1.0f : 0.4f;
+        const auto enabled = b.isEnabled();
 
-        if (style == "pill" || style == "mute" || style == "live")   // a switch drawn as a button that lights up
+        if (style == "pill" || style == "mute" || style == "solo" || style == "arm" || style == "live")   // a switch drawn as a button that lights up
         {
+            // Mute is blue, solo yellow, record-arm red and live green wherever they appear; anything else lights neutral.
             const auto area = b.getLocalBounds().toFloat().reduced (0.5f);
-            const auto lit = style == "mute" ? ui::red : ui::accent;
+            const auto lit = style == "mute" ? ui::mute : style == "solo" ? ui::solo : style == "arm" ? ui::rec : style == "live" ? ui::mon : ui::lit;
+            const auto litText = style == "mute" || style == "arm" ? Colours::white : ui::textOnLit;
 
-            if (on)
-            {
-                g.setColour ((down ? lit.darker (0.15f) : over ? lit.brighter (0.12f) : lit).withMultipliedAlpha (alpha));
-                g.fillRoundedRectangle (area, ui::corner);
-            }
-            else
-            {
-                if (over || down)
-                {
-                    g.setColour (ui::text.withAlpha (down ? 0.16f : 0.08f));
-                    g.fillRoundedRectangle (area, ui::corner);
-                }
+            g.setColour (! enabled ? ui::bg3 : on ? (over ? lit.brighter (0.12f) : lit) : down ? ui::bg2 : over ? ui::bg5 : ui::bg4);
+            g.fillRoundedRectangle (area, ui::corner);
+            g.setColour (ui::lineCtl);
+            g.drawRoundedRectangle (area, ui::corner, 1.0f);
 
-                g.setColour (ui::line.brighter (over ? 0.35f : 0.12f).withMultipliedAlpha (alpha));
-                g.drawRoundedRectangle (area, ui::corner, 1.0f);
-            }
-
-            g.setColour ((on ? (style == "mute" ? Colours::white : ui::onAccent) : ui::text.withAlpha (over ? 0.95f : 0.66f)).withMultipliedAlpha (alpha));
-            g.setFont (ui::strong());
-            g.drawText (style == "live" ? String (on ? "Live" : "Off") : b.getButtonText(), b.getLocalBounds(), Justification::centred);
+            // a small square one shows a single letter (M, S, R), as on a console
+            const auto letter = b.getWidth() <= 26;
+            g.setColour (! enabled ? ui::textOff : on ? litText : over ? ui::text1 : ui::text2);
+            g.setFont (letter ? ui::font (11.0f, ui::Weight::bold) : ui::strong());
+            g.drawText (style == "live" ? String (on ? "Live" : "Standby") : letter ? b.getButtonText().substring (0, 1).toUpperCase() : b.getButtonText(),
+                        b.getLocalBounds(), Justification::centred);
             return;
         }
 
-        // A tick box with its label beside it.
-        const auto box = Rectangle<float> (0.5f, ((float) b.getHeight() - 16.0f) * 0.5f, 16.0f, 16.0f);
-        g.setColour ((on ? ui::accent : ui::well).withMultipliedAlpha (alpha));
-        g.fillRoundedRectangle (box, 4.0f);
-        g.setColour ((on ? ui::accent : ui::line.brighter (over ? 0.6f : 0.3f)).withMultipliedAlpha (alpha));
-        g.drawRoundedRectangle (box, 4.0f, 1.0f);
+        // A tick box with its label beside it: a dark square, filled with a lit square while it is on.
+        const auto box = Rectangle<float> (0.5f, ((float) b.getHeight() - 12.0f) * 0.5f, 12.0f, 12.0f);
+        g.setColour (ui::bg0);
+        g.fillRoundedRectangle (box, ui::corner);
+        g.setColour (! enabled ? ui::lineSoft : on ? ui::lit : over ? ui::text3 : ui::tick);
+        g.drawRoundedRectangle (box, ui::corner, 1.0f);
 
         if (on)
         {
-            Path tick;
-            tick.startNewSubPath (box.getX() + 4.0f, box.getCentreY() + 0.5f);
-            tick.lineTo (box.getX() + 7.0f, box.getCentreY() + 3.5f);
-            tick.lineTo (box.getRight() - 4.0f, box.getCentreY() - 3.5f);
-            g.setColour (ui::onAccent.withMultipliedAlpha (alpha));
-            g.strokePath (tick, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour (enabled ? ui::lit : ui::textOff);
+            g.fillRect (box.reduced (3.0f));
         }
 
-        g.setColour (ui::text.withMultipliedAlpha (alpha));
+        g.setColour (enabled ? ui::text1 : ui::textOff);
         g.setFont (ui::body());
-        g.drawText (b.getButtonText(), b.getLocalBounds().withTrimmedLeft (24), Justification::centredLeft, true);
+        g.drawText (b.getButtonText(), b.getLocalBounds().withTrimmedLeft (19), Justification::centredLeft, true);
     }
 
     //==============================================================================
@@ -300,37 +286,31 @@ struct BandLook final : public LookAndFeel_V4
         // A menu with nothing to choose is drawn as a plain read-out, so it looks unavailable rather than broken.
         if (! box.isEnabled())
         {
-            g.setColour (ui::line.withAlpha (0.5f));
-            g.drawRoundedRectangle (area, ui::corner, 1.0f);
+            g.setColour (ui::bg3);
+            g.fillRoundedRectangle (area, ui::corner);
             return;
         }
 
-        g.setColour (box.findColour (ComboBox::backgroundColourId));
+        g.setColour (box.isMouseOver (true) ? ui::bg5 : ui::bg4);
         g.fillRoundedRectangle (area, ui::corner);
-        g.setColour (box.isPopupActive() ? ui::accent.withAlpha (0.8f) : Colours::white.withAlpha (0.08f));
+        g.setColour (box.isPopupActive() ? ui::sel : ui::lineCtl);
         g.drawRoundedRectangle (area, ui::corner, 1.0f);
-
-        Path arrow;
-        const auto cx = (float) width - 14.0f, cy = (float) height * 0.5f;
-        arrow.startNewSubPath (cx - 3.5f, cy - 1.5f);
-        arrow.lineTo (cx, cy + 2.0f);
-        arrow.lineTo (cx + 3.5f, cy - 1.5f);
-        g.setColour (ui::dimText);
-        g.strokePath (arrow, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (ui::text3);
+        drawArrow (g, { (float) width - 9.0f, (float) height * 0.5f }, 0, 3.0f);
     }
 
     Font getComboBoxFont (ComboBox&) override   { return ui::body(); }
 
     void positionComboBoxText (ComboBox& box, Label& label) override
     {
-        label.setBounds (6, 1, box.getWidth() - (box.isEnabled() ? 28 : 10), box.getHeight() - 2);
+        label.setBounds (4, 1, box.getWidth() - (box.isEnabled() ? 20 : 8), box.getHeight() - 2);
         label.setFont (getComboBoxFont (box));
         label.setMinimumHorizontalScale (1.0f);   // a name too long to fit is cut short, never squashed
     }
 
     void drawComboBoxTextWhenNothingSelected (Graphics& g, ComboBox& box, Label& label) override
     {
-        g.setColour (ui::dimText.withAlpha (box.isEnabled() ? 1.0f : 0.75f));
+        g.setColour (box.isEnabled() ? ui::text3 : ui::textOff);
         g.setFont (getComboBoxFont (box));
         g.drawText (box.getTextWhenNothingSelected(), label.getBorderSize().subtractedFrom (label.getBounds()),
                     label.getJustificationType(), true);
@@ -379,14 +359,27 @@ struct BandLook final : public LookAndFeel_V4
     }
 
     //==============================================================================
-    int getSliderThumbRadius (Slider&) override   { return 8; }
+    int getSliderThumbRadius (Slider&) override   { return 6; }
 
     Label* createSliderTextBox (Slider& slider) override
     {
         auto* label = LookAndFeel_V4::createSliderTextBox (slider);
-        label->setFont (ui::strong());
+        label->setFont (ui::numbers (11.0f, ui::Weight::medium));
         label->setMinimumHorizontalScale (1.0f);
         return label;
+    }
+
+    /** A fader's cap: a light grey block with a dark line across the way it travels. */
+    static void drawCap (Graphics& g, Rectangle<float> cap, bool vertical, bool active, bool enabled)
+    {
+        g.setColour (Colour (0xff0a0a0a));
+        g.fillRoundedRectangle (cap.expanded (1.0f), ui::corner);
+        const auto top = ! enabled ? ui::bg5 : active ? Colour (0xfff0f0f0) : Colour (0xffdcdcdc), bottom = ! enabled ? ui::bg5 : active ? Colour (0xffb8b8b8) : Colour (0xffa4a4a4);
+        g.setGradientFill (vertical ? ColourGradient (top, 0.0f, cap.getY(), bottom, 0.0f, cap.getBottom(), false)
+                                    : ColourGradient (top, cap.getX(), 0.0f, bottom, cap.getRight(), 0.0f, false));
+        g.fillRoundedRectangle (cap, ui::corner - 1.0f);
+        g.setColour (ui::bg1);
+        g.fillRect (vertical ? cap.withSizeKeepingCentre (cap.getWidth() - 4.0f, 1.0f) : cap.withSizeKeepingCentre (1.0f, cap.getHeight() - 4.0f));
     }
 
     void drawLinearSlider (Graphics& g, int x, int y, int width, int height, float sliderPos, float minSliderPos, float maxSliderPos,
@@ -395,52 +388,36 @@ struct BandLook final : public LookAndFeel_V4
         if (style != Slider::LinearHorizontal && style != Slider::LinearVertical)
             return LookAndFeel_V4::drawLinearSlider (g, x, y, width, height, sliderPos, minSliderPos, maxSliderPos, style, slider);
 
-        const auto alpha = slider.isEnabled() ? 1.0f : 0.4f;
+        const auto enabled = slider.isEnabled();
         const auto active = slider.isMouseOverOrDragging();
 
+        // A flat slot and a small cap; nothing is filled in under the cap.
         if (style == Slider::LinearHorizontal)
         {
-            const auto cy = (float) y + (float) height * 0.5f;
-            const Rectangle<float> track ((float) x - 2.0f, cy - 2.0f, (float) width + 4.0f, 4.0f);
+            const auto cy = std::floor ((float) y + (float) height * 0.5f);
+            const Rectangle<float> track ((float) x - 4.0f, cy - 2.0f, (float) width + 8.0f, 4.0f);
 
             if (slider.getMinimum() < 0.0 && slider.getMaximum() > 0.0)   // a mark at 0 dB, where a double-click returns to
             {
-                g.setColour (ui::dimText.withAlpha (0.6f * alpha));
-                g.fillRect (Rectangle<float> (slider.getPositionOfValue (0.0) - 0.5f, cy - 8.0f, 1.0f, 4.0f));
+                g.setColour (enabled ? ui::text2 : ui::textOff);
+                g.fillRect (Rectangle<float> (std::floor (slider.getPositionOfValue (0.0)), cy - 8.0f, 1.0f, 4.0f));
             }
 
-            g.setColour (ui::well);
-            g.fillRoundedRectangle (track, 2.0f);
-            g.setColour (Colours::white.withAlpha (0.06f));
-            g.drawRoundedRectangle (track, 2.0f, 1.0f);
-            g.setColour (ui::accent.withMultipliedAlpha (alpha));
-            g.fillRoundedRectangle (track.withRight (sliderPos), 2.0f);
-
-            const auto thumb = Rectangle<float> (14.0f, 14.0f).withCentre ({ sliderPos, cy });
-            g.setColour (Colours::black.withAlpha (0.35f));
-            g.fillEllipse (thumb.expanded (1.0f));
-            g.setColour ((active ? Colours::white : ui::text).withMultipliedAlpha (alpha));
-            g.fillEllipse (thumb);
+            g.setColour (ui::bg0);
+            g.fillRoundedRectangle (track, ui::corner);
+            g.setColour (ui::lineSoft);
+            g.drawRoundedRectangle (track.reduced (0.5f), ui::corner, 1.0f);
+            drawCap (g, Rectangle<float> (9.0f, 16.0f).withCentre ({ std::floor (sliderPos) + 0.5f, cy }), false, active, enabled);
             return;
         }
 
-        // A mixer fader: a groove, and a flat cap with a line across its middle.
-        const auto cx = (float) x + (float) width * 0.5f;
-        const Rectangle<float> groove (cx - 2.0f, (float) y - 2.0f, 4.0f, (float) height + 4.0f);
-        g.setColour (ui::well);
-        g.fillRoundedRectangle (groove, 2.0f);
-        g.setColour (Colours::white.withAlpha (0.06f));
-        g.drawRoundedRectangle (groove, 2.0f, 1.0f);
-        g.setColour (ui::accent.withAlpha (0.55f * alpha));
-        g.fillRoundedRectangle (groove.withTop (sliderPos), 2.0f);
-
-        const auto cap = Rectangle<float> (26.0f, 14.0f).withCentre ({ cx, sliderPos });
-        g.setColour (Colours::black.withAlpha (0.4f));
-        g.fillRoundedRectangle (cap.expanded (1.0f), 4.0f);
-        g.setColour ((active ? Colours::white : Colour (0xffdcd9d2)).withMultipliedAlpha (alpha));
-        g.fillRoundedRectangle (cap, 3.0f);
-        g.setColour (Colour (0xff15171c));
-        g.fillRect (cap.withSizeKeepingCentre (cap.getWidth() - 6.0f, 2.0f));
+        const auto cx = std::floor ((float) x + (float) width * 0.5f);
+        const Rectangle<float> groove (cx - 2.0f, (float) y - 5.0f, 4.0f, (float) height + 10.0f);
+        g.setColour (ui::bg0);
+        g.fillRoundedRectangle (groove, ui::corner);
+        g.setColour (ui::lineSoft);
+        g.drawRoundedRectangle (groove.reduced (0.5f), ui::corner, 1.0f);
+        drawCap (g, Rectangle<float> (20.0f, 11.0f).withCentre ({ cx, std::floor (sliderPos) + 0.5f }), true, active, enabled);
     }
 
     //==============================================================================
@@ -448,8 +425,8 @@ struct BandLook final : public LookAndFeel_V4
 
     void drawPopupMenuBackground (Graphics& g, int width, int height) override
     {
-        g.fillAll (ui::card);
-        g.setColour (ui::line.brighter (0.15f));
+        g.fillAll (ui::bg3);
+        g.setColour (ui::lineDark);
         g.drawRect (0, 0, width, height);
     }
 
@@ -459,16 +436,20 @@ struct BandLook final : public LookAndFeel_V4
 
         if (! isSeparator)
         {
-            idealHeight = jmax (idealHeight, 26);   // rows roomy enough to hit without looking closely
+            idealHeight = ui::controlHeight;
             idealWidth += 14;
+        }
+        else
+        {
+            idealHeight = 9;
         }
     }
 
     void drawPopupMenuSectionHeader (Graphics& g, const Rectangle<int>& area, const String& name) override
     {
-        g.setColour (ui::dimText);
-        g.setFont (ui::caption());
-        g.drawText (name.toUpperCase(), area.withTrimmedLeft (14).withTrimmedRight (8), Justification::centredLeft, true);
+        g.setColour (ui::text3);
+        g.setFont (ui::small());
+        g.drawText (name, area.withTrimmedLeft (22).withTrimmedRight (8), Justification::centredLeft, true);
     }
 
     void drawPopupMenuItem (Graphics& g, const Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted,
@@ -477,24 +458,23 @@ struct BandLook final : public LookAndFeel_V4
     {
         if (isSeparator)
         {
-            g.setColour (ui::line);
-            g.fillRect (area.withSizeKeepingCentre (area.getWidth() - 20, 1));
+            g.setColour (ui::lineSoft);
+            g.fillRect (area.withSizeKeepingCentre (area.getWidth(), 1));
             return;
         }
 
         const auto highlighted = isHighlighted && isActive;
-        auto r = area.reduced (4, 1);
+        auto r = area.reduced (1, 0);
 
         if (highlighted)
         {
-            g.setColour (ui::accent);
-            g.fillRoundedRectangle (r.toFloat(), 4.0f);
+            g.setColour (ui::selRow);
+            g.fillRect (r);
         }
 
-        const auto colour = highlighted ? ui::onAccent
-                                        : (textColour != nullptr ? *textColour : ui::text).withMultipliedAlpha (isActive ? 1.0f : 0.38f);
+        const auto colour = ! isActive ? ui::textOff : textColour != nullptr ? *textColour : ui::text1;
         g.setColour (colour);
-        const auto mark = r.removeFromLeft (24).toFloat();
+        const auto mark = r.removeFromLeft (21).toFloat();
 
         if (icon != nullptr)
         {
@@ -503,51 +483,94 @@ struct BandLook final : public LookAndFeel_V4
         else if (isTicked)
         {
             Path tick;
-            tick.startNewSubPath (mark.getCentreX() - 4.0f, mark.getCentreY() + 0.5f);
-            tick.lineTo (mark.getCentreX() - 1.0f, mark.getCentreY() + 3.5f);
-            tick.lineTo (mark.getCentreX() + 4.5f, mark.getCentreY() - 3.5f);
-            g.strokePath (tick, PathStrokeType (1.7f, PathStrokeType::curved, PathStrokeType::rounded));
+            tick.startNewSubPath (mark.getCentreX() - 3.5f, mark.getCentreY() + 0.5f);
+            tick.lineTo (mark.getCentreX() - 1.0f, mark.getCentreY() + 3.0f);
+            tick.lineTo (mark.getCentreX() + 4.0f, mark.getCentreY() - 3.0f);
+            g.strokePath (tick, PathStrokeType (1.5f));
         }
 
         if (hasSubMenu)
         {
-            const auto cx = (float) r.removeFromRight (14).getCentreX(), cy = (float) r.getCentreY();
-            Path arrow;
-            arrow.startNewSubPath (cx - 2.0f, cy - 4.0f);
-            arrow.lineTo (cx + 2.0f, cy);
-            arrow.lineTo (cx - 2.0f, cy + 4.0f);
-            g.strokePath (arrow, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour (isActive ? ui::text3 : ui::textOff);
+            drawArrow (g, { (float) r.removeFromRight (12).getCentreX(), (float) r.getCentreY() }, 1, 3.5f);
+            g.setColour (colour);
         }
 
-        r.removeFromRight (6);
+        r.removeFromRight (8);
         g.setFont (getPopupMenuFont());
         g.drawText (text, r, Justification::centredLeft, true);
 
         if (shortcut.isNotEmpty())
         {
-            g.setFont (ui::small());
-            g.setColour (colour.withMultipliedAlpha (0.7f));
+            g.setColour (isActive ? ui::text3 : ui::textOff);
             g.drawText (shortcut, r, Justification::centredRight, true);
         }
     }
 
     //==============================================================================
-    /** The panels that drop down from the bars (transport, MIDI, Connect): a plain dark card with a soft shadow. */
+    /** The panels that drop down from the bars (click and tempo, MIDI, Room and phones): a flat panel with a
+        thin dark edge. Only things that float over the window have a shadow.
+    */
     void drawCallOutBoxBackground (CallOutBox& box, Graphics& g, const Path& path, Image& cachedImage) override
     {
         if (cachedImage.isNull())
         {
             cachedImage = { Image::ARGB, box.getWidth(), box.getHeight(), true };
             Graphics g2 (cachedImage);
-            DropShadow (Colours::black.withAlpha (0.55f), 14, { 0, 4 }).drawForPath (g2, path);
+            DropShadow (Colours::black.withAlpha (0.5f), 12, { 0, 5 }).drawForPath (g2, path);
         }
 
         g.setColour (Colours::black);
         g.drawImageAt (cachedImage, 0, 0);
-        g.setColour (ui::card);
+        g.setColour (ui::bg2);
         g.fillPath (path);
-        g.setColour (ui::line.brighter (0.25f));
+        g.setColour (ui::lineDark);
         g.strokePath (path, PathStrokeType (1.0f));
+    }
+
+    float getCallOutBoxCornerSize (const CallOutBox&) override   { return ui::cornerLarge; }
+
+    //==============================================================================
+    // The parts of JUCE's own Audio Settings panel, and of scroll bars and tooltips, brought onto the tokens.
+    void drawLevelMeter (Graphics& g, int width, int height, float level) override
+    {
+        ui::drawMeter (g, Rectangle<float> ((float) width, (float) height).reduced (1.0f), ui::meterPosition (level), false);
+    }
+
+    void drawScrollbar (Graphics& g, ScrollBar&, int x, int y, int width, int height, bool vertical, int thumbStart, int thumbSize, bool over, bool down) override
+    {
+        g.setColour (ui::bg1);
+        g.fillRect (x, y, width, height);
+
+        if (thumbSize > 0)
+        {
+            const auto thumb = vertical ? Rectangle<int> (x, thumbStart, width, thumbSize) : Rectangle<int> (thumbStart, y, thumbSize, height);
+            g.setColour (down || over ? ui::tick : ui::bg5);
+            g.fillRoundedRectangle (thumb.toFloat().reduced (2.0f), ui::corner);
+        }
+    }
+
+    void drawTooltip (Graphics& g, const String& text, int width, int height) override
+    {
+        g.fillAll (ui::bg3);
+        g.setColour (ui::lineDark);
+        g.drawRect (0, 0, width, height);
+        g.setColour (ui::text1);
+        g.setFont (ui::small());
+        g.drawFittedText (text, Rectangle<int> (width, height).reduced (6, 3), Justification::centredLeft, 8, 1.0f);
+    }
+
+    Rectangle<int> getTooltipBounds (const String& text, Point<int> at, Rectangle<int> parentArea) override
+    {
+        const auto font = ui::small();
+        const auto maxWidth = 340;
+        AttributedString words (text);
+        words.setFont (font);
+        TextLayout layout;
+        layout.createLayout (words, (float) maxWidth);
+        const auto w = jmin (maxWidth, (int) std::ceil (layout.getWidth())) + 14, h = (int) std::ceil (layout.getHeight()) + 8;
+        return Rectangle<int> (at.x > parentArea.getCentreX() ? at.x - (w + 12) : at.x + 24,
+                               at.y > parentArea.getCentreY() ? at.y - (h + 6) : at.y + 6, w, h).constrainedWithin (parentArea);
     }
 };
 
@@ -563,44 +586,49 @@ public:
     {
         LookAndFeel::setDefaultLookAndFeel (&look);
         auto& lf = look;
-        lf.setColour (ResizableWindow::backgroundColourId, ui::background);
-        lf.setColour (TextButton::buttonColourId, ui::control);
-        lf.setColour (TextButton::buttonOnColourId, ui::control);
-        lf.setColour (TextButton::textColourOffId, ui::text);
-        lf.setColour (TextButton::textColourOnId, ui::text);
-        lf.setColour (ComboBox::backgroundColourId, ui::control);
-        lf.setColour (ComboBox::textColourId, ui::text);
-        lf.setColour (ComboBox::outlineColourId, Colours::white.withAlpha (0.08f));
-        lf.setColour (PopupMenu::backgroundColourId, ui::card);
-        lf.setColour (PopupMenu::textColourId, ui::text);
-        lf.setColour (PopupMenu::highlightedBackgroundColourId, ui::accent);
-        lf.setColour (PopupMenu::highlightedTextColourId, ui::onAccent);
-        lf.setColour (Slider::thumbColourId, ui::text);
-        lf.setColour (Slider::trackColourId, ui::accent);
-        lf.setColour (Slider::backgroundColourId, ui::well);
-        lf.setColour (Slider::textBoxTextColourId, ui::text);
-        lf.setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack);
-        lf.setColour (Slider::textBoxBackgroundColourId, Colours::transparentBlack);
-        lf.setColour (Slider::textBoxHighlightColourId, ui::accent.withAlpha (0.4f));
-        lf.setColour (ToggleButton::tickColourId, ui::accent);
-        lf.setColour (ToggleButton::textColourId, ui::text);
-        lf.setColour (Label::textColourId, ui::text);
-        lf.setColour (Label::backgroundWhenEditingColourId, ui::well);
-        lf.setColour (Label::outlineWhenEditingColourId, ui::accent);
-        lf.setColour (TextEditor::backgroundColourId, ui::well);
-        lf.setColour (TextEditor::textColourId, ui::text);
-        lf.setColour (TextEditor::outlineColourId, ui::line);
-        lf.setColour (TextEditor::focusedOutlineColourId, ui::accent);
-        lf.setColour (TextEditor::highlightColourId, ui::accent.withAlpha (0.4f));
-        lf.setColour (TextEditor::highlightedTextColourId, ui::text);
-        lf.setColour (CaretComponent::caretColourId, ui::accent);
-        lf.setColour (ScrollBar::thumbColourId, ui::line.brighter (0.3f));
-        lf.setColour (ListBox::backgroundColourId, ui::well);
-        lf.setColour (ListBox::outlineColourId, ui::line);
-        lf.setColour (ListBox::textColourId, ui::text);
-        lf.setColour (TooltipWindow::backgroundColourId, ui::well);
-        lf.setColour (TooltipWindow::textColourId, ui::text);
-        lf.setColour (TooltipWindow::outlineColourId, ui::line.brighter (0.2f));
+        lf.setColour (ResizableWindow::backgroundColourId, ui::bg1);
+        lf.setColour (DocumentWindow::textColourId, ui::text1);
+        lf.setColour (TextButton::buttonColourId, ui::bg4);
+        lf.setColour (TextButton::buttonOnColourId, ui::lit);
+        lf.setColour (TextButton::textColourOffId, ui::text1);
+        lf.setColour (TextButton::textColourOnId, ui::textOnLit);
+        lf.setColour (ComboBox::backgroundColourId, ui::bg4);
+        lf.setColour (ComboBox::textColourId, ui::text1);
+        lf.setColour (ComboBox::outlineColourId, ui::lineCtl);
+        lf.setColour (ComboBox::arrowColourId, ui::text3);
+        lf.setColour (PopupMenu::backgroundColourId, ui::bg3);
+        lf.setColour (PopupMenu::textColourId, ui::text1);
+        lf.setColour (PopupMenu::highlightedBackgroundColourId, ui::selRow);
+        lf.setColour (PopupMenu::highlightedTextColourId, ui::text1);
+        lf.setColour (Slider::thumbColourId, ui::lit);
+        lf.setColour (Slider::trackColourId, ui::bg5);
+        lf.setColour (Slider::backgroundColourId, ui::bg0);
+        lf.setColour (Slider::textBoxTextColourId, ui::text1);
+        lf.setColour (Slider::textBoxOutlineColourId, ui::lineSoft);       // a typed value sits in a dark well
+        lf.setColour (Slider::textBoxBackgroundColourId, ui::bg0);
+        lf.setColour (Slider::textBoxHighlightColourId, ui::selFill);
+        lf.setColour (ToggleButton::tickColourId, ui::lit);
+        lf.setColour (ToggleButton::textColourId, ui::text1);
+        lf.setColour (Label::textColourId, ui::text1);
+        lf.setColour (Label::backgroundWhenEditingColourId, ui::bg0);
+        lf.setColour (Label::outlineWhenEditingColourId, ui::sel);
+        lf.setColour (TextEditor::backgroundColourId, ui::bg0);
+        lf.setColour (TextEditor::textColourId, ui::text1);
+        lf.setColour (TextEditor::outlineColourId, ui::lineSoft);
+        lf.setColour (TextEditor::focusedOutlineColourId, ui::sel);
+        lf.setColour (TextEditor::highlightColourId, ui::selFill);
+        lf.setColour (TextEditor::highlightedTextColourId, ui::text1);
+        lf.setColour (CaretComponent::caretColourId, ui::text1);
+        lf.setColour (ScrollBar::thumbColourId, ui::bg5);
+        lf.setColour (ListBox::backgroundColourId, ui::bg0);
+        lf.setColour (ListBox::outlineColourId, ui::lineSoft);
+        lf.setColour (ListBox::textColourId, ui::text1);
+        lf.setColour (TooltipWindow::backgroundColourId, ui::bg3);
+        lf.setColour (TooltipWindow::textColourId, ui::text1);
+        lf.setColour (TooltipWindow::outlineColourId, ui::lineDark);
+        lf.setColour (AlertWindow::backgroundColourId, ui::bg2);
+        lf.setColour (AlertWindow::textColourId, ui::text1);
+        lf.setColour (AlertWindow::outlineColourId, ui::lineDark);
 
         mainWindow = std::make_unique<MainWindow> (getApplicationName());
 
@@ -1011,13 +1039,13 @@ public:
                 g.addTransform (AffineTransform::scale (2.0f));
                 look.drawPopupMenuBackground (g, 260, 210);
                 Rectangle<int> rows (1, 5, 258, 200);
-                look.drawPopupMenuSectionHeader (g, rows.removeFromTop (24), "Plugin for Yash");
-                look.drawPopupMenuItem (g, rows.removeFromTop (26), false, true, false, true, false, "Tone King Imperial MKII X", {}, nullptr, nullptr);
-                look.drawPopupMenuItem (g, rows.removeFromTop (26), false, true, true, false, false, "Archetype Nolly X", {}, nullptr, nullptr);
-                look.drawPopupMenuItem (g, rows.removeFromTop (26), false, true, false, false, true, "More", {}, nullptr, nullptr);
+                look.drawPopupMenuSectionHeader (g, rows.removeFromTop (18), "Plugin for Yash");
+                look.drawPopupMenuItem (g, rows.removeFromTop (22), false, true, false, true, false, "Tone King Imperial MKII X", {}, nullptr, nullptr);
+                look.drawPopupMenuItem (g, rows.removeFromTop (22), false, true, true, false, false, "Archetype Nolly X", {}, nullptr, nullptr);
+                look.drawPopupMenuItem (g, rows.removeFromTop (22), false, true, false, false, true, "More", {}, nullptr, nullptr);
                 look.drawPopupMenuItem (g, rows.removeFromTop (9), true, true, false, false, false, {}, {}, nullptr, nullptr);
-                look.drawPopupMenuItem (g, rows.removeFromTop (26), false, false, false, false, false, "Open plugin window", {}, nullptr, nullptr);
-                look.drawPopupMenuItem (g, rows.removeFromTop (26), false, true, false, false, false, "Remove Yash", {}, nullptr, nullptr);
+                look.drawPopupMenuItem (g, rows.removeFromTop (22), false, false, false, false, false, "Open plugin window", {}, nullptr, nullptr);
+                look.drawPopupMenuItem (g, rows.removeFromTop (22), false, true, false, false, false, "Remove Yash", {}, nullptr, nullptr);
             }
 
             File file (args[menu + 1]);

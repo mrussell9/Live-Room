@@ -6,9 +6,9 @@ void paintCard (Graphics& g, Rectangle<int> bounds)
 {
     const auto area = bounds.toFloat().reduced (0.5f);
     g.setColour (ui::card);
-    g.fillRoundedRectangle (area, 8.0f);
-    g.setColour (Colours::white.withAlpha (0.09f));
-    g.drawRoundedRectangle (area, 8.0f, 1.0f);
+    g.fillRoundedRectangle (area, ui::cornerLarge);
+    g.setColour (ui::lineDark);
+    g.drawRoundedRectangle (area, ui::cornerLarge, 1.0f);
 }
 
 namespace
@@ -149,7 +149,7 @@ public:
             const auto bar = messageArea.withHeight (22).withSizeKeepingCentre (messageArea.getWidth(), 6).toFloat();
             g.setColour (ui::well);
             g.fillRoundedRectangle (bar, 3.0f);
-            g.setColour (ui::accent);
+            g.setColour (ui::lit);
             g.fillRoundedRectangle (bar.withWidth (jmax (6.0f, bar.getWidth() * (float) progress)), 3.0f);
             g.setColour (ui::dimText.brighter (0.25f));
             g.setFont (ui::small());
@@ -157,7 +157,7 @@ public:
         }
         else if (result.isNotEmpty())
         {
-            g.setColour (succeeded ? ui::green : Colour (0xffee857d));
+            g.setColour (succeeded ? ui::green : ui::dangerText);
             g.setFont (ui::body());
             g.drawFittedText (result, messageArea, Justification::topLeft, 3, 1.0f);
         }
@@ -304,7 +304,7 @@ public:
 
         if (problem.isNotEmpty())
         {
-            g.setColour (Colour (0xffee857d));
+            g.setColour (ui::dangerText);
             g.drawText (problem, Rectangle<int> (22, box.getBottom() + 6, getWidth() - 44, 16), Justification::centredLeft, true);
         }
     }
@@ -392,7 +392,7 @@ public:
         }
 
         instrumentButton.setTooltip ("By what the track is, going by its name: every guitar track one colour, bass another, drums, vocals, keys");
-        playerButton.setTooltip ("One colour for each band member");
+        playerButton.setTooltip ("One colour for each player");
         ownButton.setTooltip ("Each track keeps the colour picked from its right-click menu");
         instrumentButton.onClick = [this] { setBy (ColourBy::instrument); };
         playerButton.onClick = [this] { setBy (ColourBy::player); };
@@ -437,7 +437,7 @@ public:
         g.setColour (ui::dimText.brighter (0.25f));
         g.setFont (ui::small());
         g.drawText (by() == ColourBy::instrument ? "Goes by the track's name (\"Bass\", \"Lead guitar\", \"Snare\"). Rename a track to change its colour."
-                    : by() == ColourBy::player   ? "Every track of one band member has that member's colour."
+                    : by() == ColourBy::player   ? "Every track of one player has that player's colour."
                                                  : "Each track keeps the colour picked from its right-click menu. Schemes are not used.",
                     hintArea.translated (1, 3), Justification::centredLeft, true);
 
@@ -459,7 +459,7 @@ public:
             {
                 g.setColour (ui::well);
                 g.fillRoundedRectangle (row.toFloat(), ui::corner);
-                g.setColour (ui::accent);
+                g.setColour (ui::sel);
                 g.drawRoundedRectangle (row.toFloat().reduced (0.5f), ui::corner, 1.5f);
             }
             else if (! own && i == over)

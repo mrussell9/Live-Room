@@ -62,7 +62,7 @@ void MiniSlider::paint (Graphics& g)
 
     g.setColour (Colours::black.withAlpha (0.5f));
     g.fillRoundedRectangle (x - 3.0f, area.getCentreY() - 7.0f, 6.0f, 14.0f, 2.0f);
-    g.setColour (automated ? ui::accent : over ? Colours::white : ui::text);
+    g.setColour (automated ? ui::sel : over ? Colours::white : ui::text);
     g.fillRoundedRectangle (x - 2.0f, area.getCentreY() - 6.0f, 4.0f, 12.0f, 1.5f);
 }
 
@@ -152,7 +152,9 @@ TrackHeader::TrackHeader (Arrange& arrange, const ValueTree& t)  : track (t), a 
     armButton.lit = ui::red;
     armButton.litText = Colours::white;
     muteButton.lit = look::mutedLit;
-    muteButton.litText = Colour (0xff14161b);
+    soloButton.lit = ui::solo;
+    soloButton.litText = ui::textOnLit;
+    muteButton.litText = Colours::white;
     armButton.setTooltip ("Record this player when Record is pressed");
     muteButton.setTooltip ("Mute this track");
     soloButton.setTooltip ("Solo: hear only the soloed tracks");
@@ -233,7 +235,7 @@ void TrackHeader::showBandTakeMenu()
     }
 
     if (takes.isEmpty())
-        menu.addItem (-1, "None yet: press Record Band", false);
+        menu.addItem (-1, "None yet: press Record take", false);
 
     menu.addSeparator();
     menu.addItem (renameIt, "Rename this take...", chosen >= 0);
@@ -490,10 +492,10 @@ void TrackHeader::paint (Graphics& g)
 
     if (isFolder())
     {
-        // a folder's header: a touch lighter than a track's, with an amber edge on the band's
+        // a folder's header: a touch lighter than a track's, with a light edge on the band's
         g.setColour (Colours::white.withAlpha (0.03f));
         g.fillRect (getLocalBounds());
-        g.setColour ((isBandFolder() ? ui::accent : ui::dimText).withMultipliedAlpha (muted ? 0.45f : 1.0f));
+        g.setColour ((isBandFolder() ? ui::lit : ui::dimText).withMultipliedAlpha (muted ? 0.45f : 1.0f));
         g.fillRect (0, 0, 4, h - 1);
         g.setColour (Colours::black.withAlpha (0.5f));
         g.fillRect (0, h - 1, getWidth(), 1);
@@ -532,7 +534,7 @@ void TrackHeader::paint (Graphics& g)
                 g.setColour (ui::dimText.brighter (0.3f));
                 icons::draw (g, icons::curve(), Rectangle<float> (10.0f, (float) lane.y, 12.0f, (float) lane.height), 10.0f);
                 g.drawText (isPan ? "Pan" : "Volume", area, Justification::centredLeft, true);
-                g.setColour (a.hasAutomation (track, isPan) ? ui::accent : ui::dimText);
+                g.setColour (a.hasAutomation (track, isPan) ? ui::sel : ui::dimText);
                 g.drawText (isPan ? look::panText (now) : look::decibels (now), area, Justification::centredRight, true);
             }
         }
@@ -550,17 +552,17 @@ void TrackHeader::paint (Graphics& g)
 
     // what kind of track: WET is a filled chip (a finished sound), DRY and MIDI are hollow (raw material: the bare input, the notes)
     const auto chip = badgeArea.toFloat().reduced (0.5f);
-    const auto word = a.project.isMaster (track) ? "MAIN" : a.project.isBus (track) ? "BUS" : midi ? "MIDI" : dry ? "DRY" : a.project.pluginOutOf (track) > 0 ? "OUT" : "WET";
+    const auto word = a.project.isMaster (track) ? "Main" : a.project.isBus (track) ? "Bus" : midi ? "MIDI" : dry ? "Dry" : a.project.pluginOutOf (track) > 0 ? "Out" : "Wet";
 
     if (! midi && ! dry)
     {
         g.setColour (colour.withAlpha (muted ? 0.14f : 0.26f));
-        g.fillRoundedRectangle (chip, 3.0f);
+        g.fillRoundedRectangle (chip, ui::corner);
     }
     else
     {
         g.setColour (colour.withAlpha (muted ? 0.35f : 0.7f));
-        g.drawRoundedRectangle (chip, 3.0f, 1.0f);
+        g.drawRoundedRectangle (chip, ui::corner, 1.0f);
     }
 
     g.setColour (colour.interpolatedWith (Colours::white, 0.45f).withMultipliedAlpha (muted ? 0.6f : 1.0f));
@@ -570,7 +572,7 @@ void TrackHeader::paint (Graphics& g)
     if (! subtitleArea.isEmpty())
     {
         const auto silent = member() == nullptr && textIn (track, ids::member).isNotEmpty() && midi;
-        g.setColour (silent ? ui::accent.withAlpha (0.85f) : ui::dimText);
+        g.setColour (silent ? ui::warn : ui::dimText);
         g.setFont (ui::small());
         g.drawText (subtitle(), subtitleArea, Justification::centredLeft, true);
     }
@@ -593,9 +595,9 @@ void TrackHeader::paint (Graphics& g)
         }
     };
 
-    zone (0.0f, 0.85f, ui::green);
-    zone (0.85f, 0.97f, Colour (0xffe8c33d));
-    zone (0.97f, 1.0f, ui::red);
+    zone (0.0f, 0.8f, ui::meterLo);
+    zone (0.8f, 0.95f, ui::meterMid);
+    zone (0.95f, 1.0f, ui::meterHi);
 }
 
 void TrackHeader::tick()
@@ -1138,7 +1140,7 @@ void HeaderList::paintOverChildren (Graphics& g)
     if (! inside && a.dropInto && a.dropLine > 0 && a.dropLine <= (int) rows.size())
         inside = rows[(size_t) a.dropLine - 1].depth > 0 || (rows[(size_t) a.dropLine - 1].folder && rows[(size_t) a.dropLine - 1].open);
 
-    g.setColour (ui::accent);
+    g.setColour (ui::sel);
     g.fillRect (inside ? 16 : 0, y - 1, getWidth() - (inside ? 16 : 0), 3);
 }
 

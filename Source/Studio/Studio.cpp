@@ -588,7 +588,7 @@ struct Studio::Impl final : private ValueTree::Listener,
     struct EffectWindow final : public DocumentWindow
     {
         EffectWindow (const String& title, AudioProcessor& p, std::function<void()> onCloseIn)
-            : DocumentWindow (title, Colour (0xff15171c), DocumentWindow::closeButton | DocumentWindow::minimiseButton),
+            : DocumentWindow (title, Colour (0xff1a1a1a), DocumentWindow::closeButton | DocumentWindow::minimiseButton),
               onClose (std::move (onCloseIn))
         {
             setUsingNativeTitleBar (true);

@@ -490,12 +490,12 @@ void PianoRoll::paint (Graphics& g)
             }
             else
             {
-                g.setColour (isBlackKey (note) ? Colour (0xff17191e) : Colour (0xffd9d6cf));
+                g.setColour (isBlackKey (note) ? Colour (0xff1a1a1a) : Colour (0xffd2d2d2));
                 g.fillRect (key.withTrimmedLeft (look::headerWidth - 70).withTrimmedBottom (1));
 
                 if (note % 12 == 0)
                 {
-                    g.setColour (Colour (0xff17191e));
+                    g.setColour (Colour (0xff1a1a1a));
                     g.setFont (ui::font (9.5f, ui::Weight::bold));
                     g.drawText ("C" + String (note / 12 - 2), key.withTrimmedRight (6), Justification::centredRight, false);
                 }
@@ -657,7 +657,7 @@ void PianoRoll::paint (Graphics& g)
 
             const auto area = eventArea (e.lane).toFloat();
             const auto isSel = e.node == selectedEvent;
-            g.setColour (isSel ? Colours::white : eventLanes[(size_t) e.lane].choke ? ui::accent : colour.interpolatedWith (Colours::white, 0.3f));
+            g.setColour (isSel ? Colours::white : eventLanes[(size_t) e.lane].choke ? ui::warn : colour.interpolatedWith (Colours::white, 0.3f));
 
             if (eventLanes[(size_t) e.lane].choke)
             {

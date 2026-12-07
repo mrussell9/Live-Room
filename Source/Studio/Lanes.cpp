@@ -149,7 +149,7 @@ void Lanes::paint (Graphics& g)
         g.fillRect (x2 - 1, clip.getY(), 1, clip.getHeight());
     };
 
-    band2 (a.loopShown(), ui::accent, a.loopOn() || a.loopPreview.has_value());
+    band2 (a.loopShown(), ui::sel, a.loopOn() || a.loopPreview.has_value());
     band2 (a.punchShown(), ui::red, a.daw.punchOn() || a.punchPreview.has_value());
 
     // markers
@@ -233,7 +233,7 @@ void Lanes::paint (Graphics& g)
     // the split tool's line
     if (a.splitTool && splitLineX >= 0)
     {
-        g.setColour (ui::accent);
+        g.setColour (ui::sel);
         g.fillRect (splitLineX, clip.getY(), 1, clip.getHeight());
     }
 
@@ -291,7 +291,7 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
     const auto hollow = row.dry;
     auto body = look::lanes.interpolatedWith (colour, hollow ? 0.11f : row.midi ? 0.2f : 0.27f);
     auto title = hollow ? look::lanes.interpolatedWith (colour, 0.26f) : colour.withMultipliedBrightness (row.midi ? 0.74f : 0.86f);
-    auto titleText = hollow ? colour.interpolatedWith (Colours::white, 0.35f) : Colour (0xff0d0f13);
+    auto titleText = hollow ? colour.interpolatedWith (Colours::white, 0.35f) : ui::bg0;
     auto ink = hollow ? colour.withAlpha (0.8f) : colour.interpolatedWith (Colours::white, 0.22f);
 
     if (shown.selected)
@@ -348,7 +348,7 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
 
         if (bodyArea.getWidth() > 90 && bodyArea.getHeight() > 20)
         {
-            g.setColour (Colour (0xffee857d));
+            g.setColour (ui::dangerText);
             g.setFont (ui::small());
             g.drawText (clip.file.isEmpty() ? String ("No recording") : "Can't find " + clip.file,
                         bodyArea.reduced (8, 2), Justification::centredLeft, true);
@@ -412,7 +412,7 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
     if (! badge.isEmpty())
     {
         const auto lit = shown.hoverZone == Zone::takes;
-        g.setColour (Colour (0xff0d0f13).withAlpha (lit ? 0.85f : 0.6f));
+        g.setColour (ui::bg0.withAlpha (lit ? 0.85f : 0.6f));
         g.fillRoundedRectangle (badge.toFloat(), 3.0f);
         g.setColour (ui::text.withAlpha (lit ? 1.0f : 0.9f));
         icons::draw (g, icons::layers(), badge.toFloat().withWidth (15.0f).translated (1.0f, 0.0f), 10.0f);
@@ -425,9 +425,9 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
         if (const auto pill = gainBadge (r); ! pill.isEmpty() && (shown.hovered || shown.selected || std::abs (clip.gainDb) > 0.05))
         {
             const auto lit = shown.hoverZone == Zone::gain;
-            g.setColour (Colour (0xff0d0f13).withAlpha (lit ? 0.9f : 0.62f));
+            g.setColour (ui::bg0.withAlpha (lit ? 0.9f : 0.62f));
             g.fillRoundedRectangle (pill.toFloat(), 3.0f);
-            g.setColour (lit ? ui::accent : ui::text.withAlpha (0.9f));
+            g.setColour (lit ? ui::sel : ui::text.withAlpha (0.9f));
             g.setFont (ui::font (9.5f, ui::Weight::medium));
             g.drawText (look::decibels (clip.gainDb), pill, Justification::centred, false);
         }
@@ -441,9 +441,9 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
         {
             const auto x = (float) handleX (r, (double) (in ? clip.fadeIn : clip.fadeOut) / a.samplesPerPixel(), in);
             const auto lit = shown.hoverZone == (in ? Zone::fadeIn : Zone::fadeOut);
-            g.setColour (Colour (0xff0d0f13).withAlpha (0.7f));
+            g.setColour (ui::bg0.withAlpha (0.7f));
             g.fillEllipse (x - 4.5f, y - 4.5f, 9.0f, 9.0f);
-            g.setColour (lit ? ui::accent : Colours::white);
+            g.setColour (lit ? ui::sel : Colours::white);
             g.fillEllipse (x - 3.0f, y - 3.0f, 6.0f, 6.0f);
         }
     }
@@ -643,14 +643,14 @@ void Lanes::drawFolder (Graphics& g, const TrackRow& row, Rectangle<int> clipBou
             return;
 
         const auto titleH = titleOf (r);
-        g.setColour (look::lanes.interpolatedWith (ui::accent, 0.2f));
+        g.setColour (look::lanes.interpolatedWith (ui::text2, 0.2f));
         g.fillRoundedRectangle (r.toFloat(), 3.0f);
 
         if (titleH > 0)
         {
             Path top;
             top.addRoundedRectangle ((float) r.getX(), (float) r.getY(), (float) r.getWidth(), (float) titleH, 3.0f, 3.0f, true, true, false, false);
-            g.setColour (ui::accent.withMultipliedBrightness (0.9f));
+            g.setColour (ui::text3);
             g.fillPath (top);
         }
 
@@ -668,7 +668,7 @@ void Lanes::drawFolder (Graphics& g, const TrackRow& row, Rectangle<int> clipBou
         if (r.getWidth() >= 60)
         {
             const auto seconds = (int64) ((double) length / a.rate());
-            g.setColour (Colour (0xff0d0f13));
+            g.setColour (ui::bg0);
             g.setFont (ui::font (10.5f, ui::Weight::bold));
             g.drawText ("Full band" + String::fromUTF8 ("  \xc2\xb7  ") + textIn (chosen, ids::name) + String::fromUTF8 ("  \xc2\xb7  ")
                             + String (seconds / 60) + ":" + String (seconds % 60).paddedLeft ('0', 2),
@@ -795,9 +795,9 @@ void Lanes::drawSubLanes (Graphics& g, const TrackRow& row, Rectangle<int> clipB
             if (drag == Drag::comp && subMoved && subTrack == row.id && subDown.pass == lane.pass)
             {
                 const auto x1 = roundToInt (a.xOf (jmin (compFrom, compTo))), x2 = roundToInt (a.xOf (jmax (compFrom, compTo)));
-                g.setColour (ui::accent.withAlpha (0.28f));
+                g.setColour (ui::sel.withAlpha (0.28f));
                 g.fillRect (x1, area.getY() + 1, x2 - x1, area.getHeight() - 1);
-                g.setColour (ui::accent);
+                g.setColour (ui::sel);
                 g.fillRect (x1, row.y - a.scrollY, 1, area.getBottom() - (row.y - a.scrollY));
                 g.fillRect (x2 - 1, row.y - a.scrollY, 1, area.getBottom() - (row.y - a.scrollY));
             }
@@ -861,16 +861,16 @@ void Lanes::drawSubLanes (Graphics& g, const TrackRow& row, Rectangle<int> clipB
                 {
                     g.setColour (look::lanes);
                     g.fillEllipse (dot.x - 4.5f, dot.y - 4.5f, 9.0f, 9.0f);
-                    g.setColour (dot.lit ? ui::accent : colour);
+                    g.setColour (dot.lit ? ui::sel : colour);
                     g.fillEllipse (dot.x - 3.0f, dot.y - 3.0f, 6.0f, 6.0f);
 
                     if (dot.lit)   // the value, beside the point being dragged
                     {
                         const auto text = pan ? look::panText (pointValue) : look::decibels (pointValue);
                         const Rectangle<float> label (dot.x + 8.0f, jlimit ((float) area.getY() + 2.0f, (float) area.getBottom() - 17.0f, dot.y - 8.0f), 58.0f, 15.0f);
-                        g.setColour (Colour (0xff0d0f13).withAlpha (0.9f));
+                        g.setColour (ui::bg0.withAlpha (0.9f));
                         g.fillRoundedRectangle (label, 3.0f);
-                        g.setColour (ui::accent);
+                        g.setColour (ui::sel);
                         g.setFont (ui::font (9.5f, ui::Weight::medium));
                         g.drawText (text, label, Justification::centred, false);
                     }

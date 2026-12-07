@@ -8,47 +8,15 @@ namespace
 {
 enum MenuIds { noPlugin = 1, rescan, openPlugin, removeMember, toggleMic, saveMember, drumNotesItem, firstPlugin = 100 };
 
-const Colour meterAmber { 0xffe8c33d };
+using ui::drawMeter;
+using ui::meterPosition;
 
-/** A column or group heading: small capitals in the dim colour. */
+/** A column or group label: small, sentence case, in the secondary colour. */
 void drawCaption (Graphics& g, const String& text, Rectangle<int> area, Justification justification = Justification::centredLeft)
 {
-    g.setColour (ui::dimText);
+    g.setColour (ui::text3);
     g.setFont (ui::caption());
-    g.drawText (text.toUpperCase(), area, justification);
-}
-
-/** How far up a meter a level reaches: nothing at -54 dB, full at `top` dB. */
-float meterPosition (float gain, float top = 0.0f)
-{
-    return jlimit (0.0f, 1.0f, (Decibels::gainToDecibels (gain, -60.0f) + 54.0f) / (54.0f + top));
-}
-
-/** A level meter: green, with its top stretch amber and its last sliver red (or red all over while `clipping`).
-    Plain rectangles only, since a dozen of these repaint thirty times a second.
-*/
-void drawMeter (Graphics& g, Rectangle<float> bar, float level, bool vertical, bool clipping = false)
-{
-    g.setColour (ui::well);
-    g.fillRect (bar);
-    g.setColour (Colours::white.withAlpha (0.07f));
-    g.drawRect (bar.expanded (1.0f), 1.0f);
-
-    auto zone = [&] (float from, float to, Colour colour)
-    {
-        to = jmin (to, level);
-
-        if (to <= from)
-            return;
-
-        g.setColour (clipping ? ui::red : colour);
-        g.fillRect (vertical ? bar.withTop (bar.getBottom() - bar.getHeight() * to).withBottom (bar.getBottom() - bar.getHeight() * from)
-                             : bar.withLeft (bar.getX() + bar.getWidth() * from).withRight (bar.getX() + bar.getWidth() * to));
-    };
-
-    zone (0.0f, 0.85f, ui::green);
-    zone (0.85f, 0.97f, meterAmber);
-    zone (0.97f, 1.0f, ui::red);
+    g.drawText (text, area, justification);
 }
 
 /** A greyed, faded copy of an instrument's picture, for one its owner has switched away from. Simply fading the
@@ -231,8 +199,8 @@ void RoomComponent::paint (Graphics& g)
             g.drawImage (amp.standby ? standbyPicture (amp.head) : amp.head, amp.headArea);
     }
 
-    // Each member's gear stands together on a patch of floor: a faint shadow normally, and ringed in amber
-    // when they are selected. The ring has a dark edge under it, because amber alone is lost on the wooden floor.
+    // Each member's gear stands together on a patch of floor: a faint shadow normally, and ringed in the
+    // selection colour when they are selected. The ring has a dark edge under it, to hold up on the wooden floor.
     for (auto& mat : mats)
     {
         const auto selected = mat.ownerId == selectedId;
@@ -247,7 +215,7 @@ void RoomComponent::paint (Graphics& g)
         {
             g.setColour (Colours::black.withAlpha (0.28f));
             g.drawRoundedRectangle (mat.area, 10.0f, 4.0f);
-            g.setColour (ui::accent);
+            g.setColour (ui::sel);
             g.drawRoundedRectangle (mat.area, 10.0f, 2.0f);
         }
     }
@@ -255,17 +223,19 @@ void RoomComponent::paint (Graphics& g)
     if (engine.members.isEmpty())
     {
         // On a dark card of its own: light text straight on the bright room would be hard to read.
-        const auto card = Rectangle<float> (520.0f, 78.0f).withCentre ({ (float) getWidth() * 0.5f, (float) getHeight() * 0.66f });
-        g.setColour (ui::background.withAlpha (0.88f));
-        g.fillRoundedRectangle (card, 10.0f);
+        const auto card = Rectangle<float> (500.0f, 64.0f).withCentre ({ (float) getWidth() * 0.5f, (float) getHeight() * 0.66f });
+        g.setColour (ui::bg2.withAlpha (0.94f));
+        g.fillRect (card);
+        g.setColour (ui::lineDark);
+        g.drawRect (card, 1.0f);
 
-        auto lines = card.toNearestInt().reduced (16, 14);
-        g.setColour (ui::text);
+        auto lines = card.toNearestInt().reduced (16, 12);
+        g.setColour (ui::text1);
         g.setFont (ui::title());
-        g.drawText ("The stage is empty", lines.removeFromTop (24), Justification::centred);
-        g.setColour (ui::dimText.brighter (0.3f));
+        g.drawText ("The stage is empty", lines.removeFromTop (20), Justification::centred);
+        g.setColour (ui::text3);
         g.setFont (ui::body());
-        g.drawText ("Use Add Member to bring in a drummer, guitarist or anyone else in the band.", lines, Justification::centred);
+        g.drawText ("Use Add player to bring in a drummer, guitarist or anyone else in the band.", lines, Justification::centred);
     }
 }
 
@@ -290,48 +260,36 @@ void RoomComponent::paintPlate (Graphics& g, MemberComponent& c)
 
     const auto selected = selectedId == c.memberId;
     String subtitle;
-    auto subtitleColour = Colour (0xffa9adb7);   // a little lighter than the usual dim text, to hold up over the bright room
+    auto subtitleColour = ui::text2;   // (a little lighter than the usual secondary text, to hold up over the bright room)
 
     if (m->loading)                         subtitle = "Loading " + m->plugin->name + "...";
-    else if (m->loadError.isNotEmpty())   { subtitle = "Couldn't load " + m->plugin->name; subtitleColour = Colour (0xffff8a7d); }
+    else if (m->loadError.isNotEmpty())   { subtitle = "Couldn't load " + m->plugin->name; subtitleColour = ui::dangerText; }
     else if (m->plugin)                     subtitle = m->plugin->name + (m->muted ? String::fromUTF8 ("  \xc2\xb7  muted") : String());
-    else                                  { subtitle = "Double-click to choose a plugin"; subtitleColour = ui::accent; }
+    else                                  { subtitle = "Double-click to choose a plugin"; subtitleColour = ui::warn; }
 
     const auto nameFont = ui::heading();
     const auto subFont = ui::small();
     const auto area = c.plateArea + c.getPosition().toFloat();
     const auto textWidth = jmax (GlyphArrangement::getStringWidth (nameFont, owner->name), GlyphArrangement::getStringWidth (subFont, subtitle));
-    const auto plate = area.withSizeKeepingCentre (jmin (area.getWidth(), std::ceil (textWidth) + 28.0f), 38.0f);
+    const auto plate = area.withSizeKeepingCentre (jmin (area.getWidth(), std::ceil (textWidth) + 24.0f), 38.0f).toNearestInt().toFloat();
 
-    g.setColour (ui::background.withAlpha (selected ? 0.94f : 0.82f));
-    g.fillRoundedRectangle (plate, 8.0f);
+    // A flat plate with a thin edge: one step lighter and outlined in the selection colour for whoever is selected.
+    g.setColour ((selected ? ui::bg3 : ui::bg2).withAlpha (0.95f));
+    g.fillRect (plate);
+    g.setColour (selected ? ui::sel : ui::lineDark);
+    g.drawRect (plate, 1.0f);
 
-    if (selected)
-    {
-        g.setColour (ui::accent);
-        g.drawRoundedRectangle (plate.reduced (0.75f), 7.5f, 1.5f);
-    }
-
-    auto textArea = plate.reduced (10.0f, 0.0f).withTrimmedTop (4.0f);
-    g.setColour (selected ? ui::accent.brighter (0.15f) : ui::text);
+    auto textArea = plate.reduced (8.0f, 0.0f).withTrimmedTop (4.0f);
+    g.setColour (ui::text1);
     g.setFont (nameFont);
     g.drawText (owner->name, textArea.removeFromTop (15.0f), Justification::centred, true);
-    g.setColour (subtitleColour);
+    g.setColour (m->muted && subtitleColour == ui::text2 ? ui::text3 : subtitleColour);
     g.setFont (subFont);
     g.drawText (subtitle, textArea.removeFromTop (13.0f), Justification::centred, true);
 
     // Output level along the bottom of the plate
-    const auto level = meterPosition (m->level);
     c.lastPaintedLevel = m->level;
-    const auto meter = Rectangle<float> (plate.getX() + 12.0f, plate.getBottom() - 5.0f, plate.getWidth() - 24.0f, 2.0f);
-    g.setColour (Colours::white.withAlpha (0.10f));
-    g.fillRect (meter);
-
-    if (level > 0.0f)
-    {
-        g.setColour (level > 0.94f ? ui::red : ui::green);
-        g.fillRect (meter.withWidth (meter.getWidth() * level));
-    }
+    drawMeter (g, { plate.getX() + 8.0f, plate.getBottom() - 6.0f, plate.getWidth() - 16.0f, 3.0f }, meterPosition (m->level), false);
 }
 
 void RoomComponent::mouseDown (const MouseEvent& e)
@@ -664,8 +622,12 @@ ChannelControls::ChannelControls (Component& parent, Engine& e, std::function<Me
     volume.setRange (-60.0, 12.0, 0.1);
     volume.setTextValueSuffix (" dB");
     volume.setDoubleClickReturnValue (true, 0.0);
-    volume.setTextBoxStyle (Slider::TextBoxRight, false, 60, 24);
-    volume.setTooltip ("Volume. Double-click to return to 0 dB; click the number to type one.");
+    volume.setTextBoxStyle (Slider::TextBoxRight, false, 60, ui::controlHeight);
+    volume.setTooltip ("Drag to change the level. Double-click to return to 0 dB; click the number to type one.");
+    ui::setHelp (volume, "Level");
+    ui::setHelp (pluginBox, "Plugin", "What this instrument plays through");
+    ui::setHelp (inputBox, "Input", "Where this instrument comes in: an input of the audio interface, or a MIDI device");
+    ui::setHelp (openButton, "Open plugin");
     volume.onValueChange = [this]
     {
         if (auto* m = target())
@@ -675,6 +637,7 @@ ChannelControls::ChannelControls (Component& parent, Engine& e, std::function<Me
     ui::setStyle (openButton, "ghost");
     ui::setStyle (muteButton, "mute");
     muteButton.setTooltip ("Silence this in every mix");
+    ui::setHelp (muteButton, "Mute");
 
     muteButton.onClick = [this]
     {
@@ -834,7 +797,7 @@ RigRow::RigRow (Engine& e, RoomComponent& r, int id)
     for (auto* c : std::initializer_list<Component*> { &activeButton, &name, &instrumentName, &ampBox, &addButton, &removeButton })
         addAndMakeVisible (c);
 
-    name.setFont (isMain ? ui::font (13.0f, ui::Weight::bold) : ui::strong());
+    name.setFont (isMain ? ui::heading() : ui::body());
     name.setMinimumHorizontalScale (1.0f);
 
     if (isMain)
@@ -857,11 +820,12 @@ RigRow::RigRow (Engine& e, RoomComponent& r, int id)
     else
     {
         name.setBorderSize ({ 1, 9, 1, 6 });   // in line with the text of the name field above it
-        name.setColour (Label::textColourId, ui::text.withAlpha (0.8f));
+        name.setColour (Label::textColourId, ui::text2);
     }
 
     ui::setStyle (activeButton, "live");
-    activeButton.setTooltip ("Live is the instrument being played now. Click to switch this one on or off.");
+    activeButton.setTooltip ("Live is the instrument being played now; the others are on standby. Click to switch this one on or off.");
+    ui::setHelp (activeButton, "Live or standby");
     activeButton.onClick = [this]
     {
         auto* m = member();
@@ -913,21 +877,21 @@ RigRow::RigRow (Engine& e, RoomComponent& r, int id)
     midiButton.onClick = [this] { showMidiMenu(); };
 
     addButton.setVisible (isMain);
-    addButton.setTooltip ("Give this member a microphone or another instrument");
+    addButton.setTooltip ("Give this player a microphone or another instrument");
     addButton.onClick = [this] { showAddMenu(); };
 
-    // Removing is rarely wanted, so both kinds are quiet outlines; removing the whole member is the red one.
+    // Removing the whole player is the one with red words.
     ui::setStyle (addButton, "ghost");
     ui::setStyle (removeButton, isMain ? "danger" : "ghost");
-    removeButton.setTooltip (isMain ? "Remove this member and everything they play. Save them first if you want them back later."
-                                    : "Remove this from the member");
+    removeButton.setTooltip (isMain ? "Remove this player and everything they play. Save them first if you want them back later."
+                                    : "Remove this from the player");
     removeButton.onClick = [this] { engine.removeMember (memberId); };
 
     // Saving is asked for, never automatic: it keeps the member as they are now, to add back another time.
     addChildComponent (saveButton);
     saveButton.setVisible (isMain);
     ui::setStyle (saveButton, "ghost");
-    saveButton.setTooltip ("Save this member as they are now, with their instruments, plugins and settings. Saved members can be added back from Add Member.");
+    saveButton.setTooltip ("Save this player as they are now, with their instruments, plugins and settings. Saved players can be added back from Add player.");
     saveButton.onClick = [this] { engine.saveMember (memberId); };
 }
 
@@ -951,10 +915,10 @@ void RigRow::showMidiMenu()
 
     PopupMenu menu;
     menu.addSectionHeader ("MIDI (all devices)");
-    menu.addItem (1, "MIDI Monitor...");
+    menu.addItem (1, "MIDI monitor...");
 
     if (m->type == InstrumentType::drums)
-        menu.addItem (2, "Hi-hat Pedal...");
+        menu.addItem (2, "Hi-hat pedal...");
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (midiButton), [safe = SafePointer<RigRow> (this)] (int result)
     {
@@ -1083,8 +1047,8 @@ void RigRow::paint (Graphics& g)
 {
     if (! isMain)   // a hairline between one instrument and the next
     {
-        g.setColour (Colours::white.withAlpha (0.05f));
-        g.fillRect (16, 0, getWidth() - 32, 1);
+        g.setColour (ui::lineSoft);
+        g.fillRect (0, 0, getWidth(), 1);
     }
 
     for (auto& [text, area] : captions)
@@ -1095,7 +1059,7 @@ void RigRow::resized()
 {
     // Every row uses the same columns, so a member's instruments line up under one another.
     captions.clear();
-    auto area = getLocalBounds().reduced (16, 0);
+    auto area = getLocalBounds().reduced (8, 0);
     const auto captionHeight = isMain ? mainHeight - extraHeight : 0;
     const auto top = captionHeight + (extraHeight - ui::controlHeight) / 2;
 
@@ -1111,13 +1075,13 @@ void RigRow::resized()
     auto fromLeft  = [&] (int width, int gap = ui::gap) { auto r = area.removeFromLeft (width);  area.removeFromLeft (gap);  return r; };
 
     // On the right: what you do to the row. Remove sits in the same place on every row; Add only on the member's own.
-    place (removeButton,        {},           fromRight (66, 6));
-    place (addButton,           {},           fromRight (58, 6));
-    place (saveButton,          {},           fromRight (52, 14));
-    place (channel.muteButton,  {},           fromRight (54, 14));
+    place (removeButton,        {},           fromRight (62, 4));
+    place (addButton,           {},           fromRight (52, 4));
+    place (saveButton,          {},           fromRight (48, 12));
+    place (channel.muteButton,  {},           fromRight (22, 12));   // (a square M, as on every strip)
 
-    place (activeButton,        {},           fromLeft (46, 10));
-    place (name,                "Member",     fromLeft (112, 10));
+    place (activeButton,        {},           fromLeft (58, 8));
+    place (name,                "Player",     fromLeft (112, 8));
     place (instrumentName,      "Instrument", fromLeft (124));
 
     if (ampColumn)
@@ -1130,7 +1094,7 @@ void RigRow::resized()
     if (midiColumn)
         place (midiButton,      {},           fromLeft (92, 14));
 
-    place (channel.volume,      "Volume",     area);
+    place (channel.volume,      "Level",      area);
 }
 
 //==============================================================================
@@ -1138,7 +1102,7 @@ MemberStrip::MemberStrip (Engine& e, RoomComponent& r)  : engine (e), room (r) {
 
 int MemberStrip::idealHeight() const
 {
-    return 18 + RigRow::mainHeight + RigRow::extraHeight * jmax (0, rows.size() - 1);
+    return 8 + RigRow::mainHeight + RigRow::extraHeight * jmax (0, rows.size() - 1);
 }
 
 void MemberStrip::refresh()
@@ -1176,25 +1140,23 @@ void MemberStrip::refresh()
 
 void MemberStrip::paint (Graphics& g)
 {
-    g.fillAll (ui::panel);
-    g.setColour (Colours::black.withAlpha (0.55f));
+    g.fillAll (ui::bg2);
+    g.setColour (ui::lineDark);
     g.fillRect (0, 0, getWidth(), 1);
-    g.setColour (Colours::white.withAlpha (0.05f));
-    g.fillRect (0, 1, getWidth(), 1);
 
     if (rows.isEmpty())
     {
-        g.setColour (ui::dimText);
+        g.setColour (ui::text3);
         g.setFont (ui::body());
-        g.drawText (engine.members.isEmpty() ? "Add a band member to get started."
-                                             : "Click a band member to choose their plugin, input and volume. Drag them to rearrange the room.",
+        g.drawText (engine.members.isEmpty() ? "Add a player to get started."
+                                             : "Click a player to choose their plugin, input and level. Drag them to rearrange the room.",
                     getLocalBounds(), Justification::centred);
     }
 }
 
 void MemberStrip::resized()
 {
-    auto area = getLocalBounds().withTrimmedTop (8);
+    auto area = getLocalBounds().withTrimmedTop (3);
 
     for (auto* row : rows)
         row->setBounds (area.removeFromTop (row->isMain ? RigRow::mainHeight : RigRow::extraHeight));
@@ -1206,7 +1168,7 @@ TransportControls::TransportControls (Engine& e)  : engine (e)
     for (auto* c : std::initializer_list<Component*> { &playButton, &recordButton, &tapButton, &tempo, &signature, &clickButton })
         addAndMakeVisible (c);
 
-    recordButton.setTooltip ("Record the band to WAV files. Right-click for options and to find your recordings.");
+    recordButton.setTooltip ("Record the band straight to WAV files, outside any song. Right-click for options and to find your recordings.");
     recordButton.addMouseListener (this, false);
     recordButton.onClick = [this]
     {
@@ -1219,7 +1181,7 @@ TransportControls::TransportControls (Engine& e)  : engine (e)
             engine.startRecording();
     };
 
-    playButton.setTooltip ("Start or stop the click and anything following the tempo (space bar)");
+    playButton.setTooltip ("Play or stop the song, and with it the click and anything following the tempo (space bar)");
     playButton.onClick = [this] { engine.setPlaying (! engine.transport.playing.load()); };
 
     tempo.setRange (30.0, 300.0, 1.0);
@@ -1237,17 +1199,15 @@ TransportControls::TransportControls (Engine& e)  : engine (e)
     signature.setTooltip ("Beats in a bar");
     signature.onChange = [this] { engine.setBeatsPerBar (signature.getSelectedId()); };
 
-    clickButton.setTooltip ("Play a click on every beat while playing");
+    clickButton.setTooltip ("Play a click on every beat while playing (K)");
     clickButton.onClick = [this] { engine.setClick (clickButton.getToggleState()); };
 
     ui::setStyle (playButton, "play");
     ui::setStyle (recordButton, "record");
     ui::setStyle (tapButton, "ghost");
     ui::setStyle (clickButton, "pill");
-    tempo.setColour (Slider::textBoxBackgroundColourId, ui::well);
-    tempo.setColour (Slider::textBoxOutlineColourId, ui::line);
 
-    setSize (336, 150);
+    setSize (320, 132);
     engine.addChangeListener (this);
     refresh();
     startTimerHz (30);
@@ -1262,15 +1222,13 @@ void TransportControls::refresh()
 {
     const auto playing = engine.transport.playing.load();
     playButton.setButtonText (playing ? "Stop" : "Play");
-    playButton.setColour (TextButton::buttonColourId, playing ? Colour (0xff2f6b46) : ui::control);
-    playButton.getProperties().set ("active", playing);       // the look-and-feel draws a stop square instead of a play triangle
+    playButton.getProperties().set ("active", playing);       // the look-and-feel lights it green, with a stop square instead of a play triangle
 
     const auto recording = engine.isRecording();
-    recordButton.setColour (TextButton::buttonColourId, recording ? ui::red.darker (0.12f) : ui::control);
     recordButton.getProperties().set ("active", recording);
 
     if (! recording)
-        recordButton.setButtonText ("Record");
+        recordButton.setButtonText ("Record to WAV");
 
     if (! tempo.isMouseButtonDown())
         tempo.setValue (engine.transport.bpm.load(), dontSendNotification);
@@ -1288,7 +1246,7 @@ void TransportControls::mouseDown (const MouseEvent& e)
     menuClick = true;
     PopupMenu menu;
     menu.addSectionHeader ("Recording");
-    menu.addItem (1, "Also record a separate file for each member", ! engine.isRecording(), engine.recordStems);
+    menu.addItem (1, "Also record a separate file for each player", ! engine.isRecording(), engine.recordStems);
     menu.addItem (2, "Show recordings in Finder");
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (recordButton), [this] (int result)
@@ -1326,26 +1284,26 @@ void TransportControls::paint (Graphics& g)
     drawCaption (g, "Tempo", { tempo.getX() - captionWidth, tempo.getY(), captionWidth, tempo.getHeight() });
     drawCaption (g, "Time", { signature.getX() - captionWidth, signature.getY(), captionWidth, signature.getHeight() });
 
-    // One light per beat; the first beat of the bar is amber, the rest green.
+    // One light per beat; the first beat of the bar lights white, the rest green.
     shownBeat = engine.transport.beatInBar.load();
     const auto beats = engine.transport.beatsPerBar.load();
-    const auto size = jmin (9.0f, (float) lightsArea.getWidth() / (float) beats - 4.0f);
+    const auto size = jmin (8.0f, (float) lightsArea.getWidth() / (float) beats - 4.0f);
 
     for (int i = 0; i < beats; ++i)
     {
         const auto dot = Rectangle<float> (size, size).withCentre ({ (float) lightsArea.getX() + ((float) i + 0.5f) * (float) lightsArea.getWidth() / (float) beats,
                                                                      (float) lightsArea.getCentreY() });
-        g.setColour (i == shownBeat ? (i == 0 ? ui::accent : ui::green) : ui::line.brighter (0.1f));
+        g.setColour (i == shownBeat ? (i == 0 ? ui::lit : ui::mon) : ui::bg4);
         g.fillEllipse (dot);
     }
 }
 
 void TransportControls::resized()
 {
-    auto area = getLocalBounds().reduced (14, 12);
-    const auto rowHeight = ui::controlHeight, gap = 10;
+    auto area = getLocalBounds().reduced (12, 12);
+    const auto rowHeight = ui::controlHeight, gap = 8;
 
-    auto top = area.removeFromTop (34);
+    auto top = area.removeFromTop (ui::largeHeight);
     playButton.setBounds (top.removeFromLeft ((top.getWidth() - ui::gap) / 2));
     top.removeFromLeft (ui::gap);
     recordButton.setBounds (top);
@@ -1375,28 +1333,24 @@ struct SetlistBar::Chip final : public Component
         setMouseCursor (MouseCursor::PointingHandCursor);
     }
 
-    int idealWidth() const   { return jmax (64, roundToInt (GlyphArrangement::getStringWidth (ui::strong(), text)) + 44); }
+    int idealWidth() const   { return jmax (56, roundToInt (GlyphArrangement::getStringWidth (ui::strong(), text)) + 36); }
 
     void paint (Graphics& g) override
     {
-        // The scene that is live is the one thing in this bar filled with amber, so it can be found at a glance.
+        // The scene that is live is the one lit button in this bar, so it can be found at a glance.
         const auto current = bar.engine.currentScene == index;
         const auto area = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (current ? ui::accent.brighter (isMouseOver() ? 0.1f : 0.0f) : ui::control.brighter (isMouseOver() ? 0.12f : 0.0f));
+        g.setColour (current ? (isMouseOver() ? ui::litHover : ui::lit) : isMouseOver() ? ui::bg5 : ui::bg4);
         g.fillRoundedRectangle (area, ui::corner);
+        g.setColour (ui::lineCtl);
+        g.drawRoundedRectangle (area, ui::corner, 1.0f);
 
-        if (! current)
-        {
-            g.setColour (Colours::white.withAlpha (0.08f));
-            g.drawRoundedRectangle (area, ui::corner, 1.0f);
-        }
-
-        g.setFont (ui::font (10.5f, ui::Weight::bold));
-        g.setColour (current ? ui::onAccent.withAlpha (0.7f) : ui::dimText);
-        g.drawText (String (index + 1), 9, 0, 18, getHeight(), Justification::centredLeft);
+        g.setFont (ui::numbers (11.0f));
+        g.setColour (current ? ui::textOnLit.withAlpha (0.7f) : ui::text3);
+        g.drawText (String (index + 1), 7, 0, 16, getHeight(), Justification::centredLeft);
         g.setFont (ui::strong());
-        g.setColour (current ? ui::onAccent : ui::text);
-        g.drawText (text, getLocalBounds().withTrimmedLeft (28).withTrimmedRight (10), Justification::centredLeft, true);
+        g.setColour (current ? ui::textOnLit : ui::text1);
+        g.drawText (text, getLocalBounds().withTrimmedLeft (23).withTrimmedRight (8), Justification::centredLeft, true);
     }
 
     void mouseEnter (const MouseEvent&) override   { repaint(); }
@@ -1433,11 +1387,14 @@ SetlistBar::SetlistBar (Engine& e)  : engine (e)
     ui::setStyle (previousButton, "previous");
     ui::setStyle (nextButton, "next");
 
-    saveButton.setTooltip ("Save the band as it is now as a new scene");
-    saveButton.onClick = [this] { startRename (engine.addScene()); };
-    previousButton.setTooltip ("Previous scene (left arrow key)");
+    saveButton.setTooltip ("Save the band as it is now (who is live, plugins, levels, mixes) as a new scene");
+    ui::setHelp (saveButton, "Save scene");
+    ui::setHelp (previousButton, "Previous scene");
+    ui::setHelp (nextButton, "Next scene");
+    saveButton.onClick = [this] { saveNew(); };
+    previousButton.setTooltip ("Recall the scene before this one in the setlist (Page Up, or the left arrow key)");
     previousButton.onClick = [this] { engine.stepScene (-1); };
-    nextButton.setTooltip ("Next scene (right arrow key)");
+    nextButton.setTooltip ("Recall the next scene in the setlist (Page Down, or the right arrow key)");
     nextButton.onClick = [this] { engine.stepScene (1); };
 }
 
@@ -1471,37 +1428,35 @@ void SetlistBar::refresh()
 
 void SetlistBar::paint (Graphics& g)
 {
-    g.fillAll (ui::panel);
-    g.setColour (Colours::black.withAlpha (0.55f));
-    g.fillRect (0, getHeight() - 1, getWidth(), 1);
-    drawCaption (g, "Setlist", { 0, 0, captionWidth, getHeight() - 1 });
+    drawCaption (g, "Scene", { 0, 0, captionWidth - 4, getHeight() - 1 }, Justification::centredRight);
 
     if (chips.isEmpty())
     {
-        g.setColour (ui::dimText.withAlpha (0.8f));
-        g.setFont (ui::body());
-        g.drawText ("No scenes yet. Set the band up for a song, then press Save Scene.",
-                    getLocalBounds().withTrimmedLeft (captionWidth).withRight (saveButton.getX() - 12), Justification::centredLeft, true);
+        g.setColour (ui::text3);
+        g.setFont (ui::small());
+        g.drawText ("No scenes yet. Set the band up for a song, then press Save scene.",
+                    getLocalBounds().withTrimmedLeft (nextButton.getRight() + 8).withRight (saveButton.getX() - 8), Justification::centredLeft, true);
     }
 }
 
 void SetlistBar::resized()
 {
-    auto area = getLocalBounds().withTrimmedRight (16).withSizeKeepingCentre (getWidth() - 16, ui::controlHeight).withX (0);
-    nextButton.setBounds (area.removeFromRight (30));
-    area.removeFromRight (4);
-    previousButton.setBounds (area.removeFromRight (30));
-    area.removeFromRight (ui::gap);
-    saveButton.setBounds (area.removeFromRight (96));
-    area.removeFromRight (12);
+    // "Scene", previous and next, the setlist's scenes in order, and Save scene after the last of them.
+    auto area = getLocalBounds().withTrimmedBottom (1).withSizeKeepingCentre (getWidth(), ui::controlHeight);
     area.removeFromLeft (captionWidth);
+    previousButton.setBounds (area.removeFromLeft (ui::controlHeight));
+    area.removeFromLeft (1);
+    nextButton.setBounds (area.removeFromLeft (ui::controlHeight));
+    area.removeFromLeft (ui::gap);
+    saveButton.setBounds (area.removeFromRight (78));
+    area.removeFromRight (ui::gap);
 
     for (auto* chip : chips)
     {
         const auto w = chip->idealWidth();
         chip->setVisible (area.getWidth() >= w);
         chip->setBounds (area.removeFromLeft (w));
-        area.removeFromLeft (6);
+        area.removeFromLeft (2);
     }
 }
 
@@ -1540,7 +1495,7 @@ void SetlistBar::startRename (int index)
     renameEditor->getProperties().set ("scene", index);
     renameEditor->setFont (ui::strong());
     renameEditor->setJustification (Justification::centredLeft);
-    renameEditor->setIndents (8, 0);
+    renameEditor->setIndents (6, 0);
     renameEditor->setText (engine.scenes[index]->name, false);
     renameEditor->setBounds (chip->getBounds().withWidth (jmax (140, chip->getWidth())));
     addAndMakeVisible (*renameEditor);
@@ -1577,13 +1532,13 @@ FaderStrip::FaderStrip()
     addChildComponent (mute);
     fader.setRange (-60.0, 12.0, 0.1);
     fader.setDoubleClickReturnValue (true, 0.0);
-    fader.setTextBoxStyle (Slider::TextBoxBelow, false, 60, 22);
+    fader.setTextBoxStyle (Slider::TextBoxBelow, false, 60, ui::smallHeight);
     fader.setTextValueSuffix (" dB");
-    fader.setColour (Slider::textBoxBackgroundColourId, ui::well);
-    fader.setColour (Slider::textBoxOutlineColourId, ui::line);
-    fader.setTooltip ("Double-click to return to 0 dB; click the number to type one");
+    fader.setTooltip ("Drag to change the level. Double-click to return to 0 dB; click the number to type one");
+    ui::setHelp (fader, "Level");
     ui::setStyle (mute, "mute");
     mute.setTooltip ("Silence this in every mix");
+    ui::setHelp (mute, "Mute");
 }
 
 void FaderStrip::setLevel (float db)
@@ -1594,75 +1549,104 @@ void FaderStrip::setLevel (float db)
 
 void FaderStrip::tick()
 {
-    if (readLevel != nullptr && ! approximatelyEqual (readLevel(), shownLevel))
-        repaint (meterArea);
+    if (readLevel == nullptr)
+        return;
+
+    const auto level = readLevel();
+
+    if (level >= 1.0f && ! clipped)   // full scale: the clip light comes on and stays on
+    {
+        clipped = true;
+        repaint (clipArea);
+    }
+
+    if (! approximatelyEqual (level, shownLevel) || peak.held > meterPosition (level) + 0.001f)
+        repaint (meterArea.expanded (1));
+}
+
+void FaderStrip::mouseDown (const MouseEvent& e)
+{
+    if (clipArea.expanded (6, 4).contains (e.getPosition()) && std::exchange (clipped, false))
+        repaint (clipArea);
 }
 
 void FaderStrip::paint (Graphics& g)
 {
-    const auto area = getLocalBounds().toFloat().reduced (3.0f, 0.0f);
-    g.setColour (ui::card);
-    g.fillRoundedRectangle (area, 8.0f);
-    g.setColour (isMaster ? ui::accent.withAlpha (0.55f) : Colours::white.withAlpha (0.05f));
-    g.drawRoundedRectangle (area.reduced (0.5f), 8.0f, 1.0f);
+    // A flush strip: the panel colour (one shade lighter for the mix's own strip), divided from the next by a line.
+    g.fillAll (isMaster ? ui::bg3 : ui::bg2);
+    g.setColour (ui::lineDark);
+    g.fillRect (getWidth() - 1, 0, 1, getHeight());
 
-    g.setColour (ui::text.withAlpha (dimmed ? 0.5f : 1.0f));
-    g.setFont (ui::heading());
-    g.drawText (title, 8, 10, getWidth() - 16, 16, Justification::centred, true);
-    g.setColour (ui::dimText.withAlpha (dimmed ? 0.7f : 1.0f));
+    if (isMaster)
+        g.fillRect (0, 0, 1, getHeight());
+
+    // the name plate
+    g.setColour (isMaster ? ui::bg4 : ui::bg3);
+    g.fillRect (plateArea);
+    g.setColour (ui::lineSoft);
+    g.fillRect (plateArea.withTop (plateArea.getBottom() - 1).withTrimmedRight (1));
+    g.setColour (dimmed ? ui::text3 : ui::text1);
+    g.setFont (ui::font (12.0f, ui::Weight::bold));
+    g.drawText (title, plateArea.reduced (5, 0).withHeight (17).translated (0, 3), Justification::centredLeft, true);
+    g.setColour (dimmed ? ui::textOff : ui::text3);
     g.setFont (ui::small());
-    g.drawText (subtitle, 8, 26, getWidth() - 16, 14, Justification::centred, true);
+    g.drawText (subtitle, plateArea.reduced (5, 0).withTrimmedTop (19).withHeight (14), Justification::centredLeft, true);
 
-    if (status.isNotEmpty())   // why a strip is greyed: its instrument is muted, or not the one being played
+    if (status.isNotEmpty())   // why a strip is greyed: its instrument is muted, or on standby (plain words, no coloured tag)
     {
-        const auto tag = Rectangle<float> (GlyphArrangement::getStringWidth (ui::caption(), status.toUpperCase()) + 14.0f, 15.0f)
-                             .withCentre ({ (float) getWidth() * 0.5f, 50.5f });
-        g.setColour ((status == "Muted" ? ui::red : ui::dimText).withAlpha (0.2f));
-        g.fillRoundedRectangle (tag, 7.5f);
-        g.setColour (status == "Muted" ? Colour (0xffee857d) : ui::dimText.brighter (0.25f));
-        g.setFont (ui::caption());
-        g.drawText (status.toUpperCase(), tag, Justification::centred);
+        g.setColour (ui::text3);
+        g.setFont (ui::small());
+        g.drawText (status, 0, plateArea.getBottom() + 2, getWidth() - 1, 14, Justification::centred);
     }
 
-    // The scale beside the fader. The labels are dropped when the strips are squeezed narrow.
+    // The fader's scale at its left (signs left off, as on a console; 0 is bold). The numbers go when the strip is squeezed narrow.
     const auto cx = (float) fader.getBounds().getCentreX();
-    const auto labelled = getWidth() >= 88;
-    g.setFont (ui::font (8.0f, ui::Weight::medium));
+    const auto labelled = getWidth() >= 84;
 
     for (auto db : { 12, 6, 0, -6, -12, -24, -36, -48, -60 })
     {
-        const auto y = (float) fader.getY() + fader.getPositionOfValue ((double) db);
-        g.setColour (db == 0 ? ui::text.withAlpha (0.75f) : ui::dimText.withAlpha (0.55f));
-        g.fillRect (Rectangle<float> (cx - 21.0f, y - 0.5f, db == 0 ? 6.0f : 4.0f, 1.0f));
+        const auto y = std::floor ((float) fader.getY() + fader.getPositionOfValue ((double) db));
+        g.setColour (db == 0 ? ui::text1 : ui::tick);
+        g.fillRect (Rectangle<float> (cx - 17.0f, y, db == 0 ? 4.0f : 3.0f, 1.0f));
 
         if (labelled)
         {
-            g.setColour (db == 0 ? ui::text.withAlpha (0.85f) : ui::dimText.withAlpha (0.9f));
-            g.drawText (db > 0 ? "+" + String (db) : String (std::abs (db)), Rectangle<float> (cx - 44.0f, y - 6.0f, 20.0f, 12.0f), Justification::centredRight, false);
+            g.setColour (db == 0 ? ui::text1 : ui::text3);
+            g.setFont (db == 0 ? ui::numbers (10.0f, ui::Weight::bold) : ui::scale());
+            g.drawText (String (std::abs (db)), Rectangle<float> (cx - 40.0f, y - 6.0f, 20.0f, 12.0f), Justification::centredRight, false);
         }
     }
 
-    // level meter beside the fader: -54 dB at the bottom, 0 dB at the top
+    // The meter at the fader's right, its own scale (dB below full) at its right: -60 at the bottom, 0 at the top,
+    // a line at the peak it has held, and the clip light above it.
     shownLevel = readLevel != nullptr ? readLevel() : 0.0f;
-    drawMeter (g, meterArea.toFloat(), meterPosition (shownLevel), true);
+    const auto at = dimmed ? 0.0f : meterPosition (shownLevel);
+    g.setOpacity (1.0f);
+    drawMeter (g, meterArea.toFloat(), at, true, dimmed ? -1.0f : peak.update (at));
+    ui::drawMeterScale (g, meterArea.toFloat().withX ((float) meterArea.getRight() + 1.0f).withWidth (20.0f), true, true, getWidth() >= 96);
+    g.setColour (clipped ? ui::rec : ui::recDim);
+    g.fillRect (clipArea);
 }
 
 void FaderStrip::resized()
 {
-    auto area = getLocalBounds().reduced (8, 0);
-    area.removeFromTop (62);
-    area.removeFromBottom (10);
+    auto area = getLocalBounds().withTrimmedRight (1);
+    plateArea = area.removeFromTop (38);
+    area = area.reduced (6, 0);
+    area.removeFromTop (24);
+    area.removeFromBottom (6);
 
     if (mute.isVisible())
     {
-        mute.setBounds (area.removeFromBottom (26).withSizeKeepingCentre (60, 26));
-        area.removeFromBottom (8);
+        mute.setBounds (area.removeFromBottom (ui::smallHeight).withSizeKeepingCentre (ui::smallHeight, ui::smallHeight));   // a square M
+        area.removeFromBottom (6);
     }
 
     // The fader in the middle, its scale on its left and the meter on its right.
-    const auto centre = area.getCentreX();
+    const auto centre = area.getCentreX() - (getWidth() >= 96 ? 4 : 0);
     fader.setBounds (area.withWidth (60).withCentre ({ centre, area.getCentreY() }));
-    meterArea = Rectangle<int> (centre + 19, area.getY() + 8, 6, area.getHeight() - 22 - 16);
+    meterArea = Rectangle<int> (centre + 15, area.getY() + 6, 5, area.getHeight() - ui::smallHeight - 12);
+    clipArea = { meterArea.getX(), meterArea.getY() - 6, meterArea.getWidth(), 4 };
 }
 
 //==============================================================================
@@ -1687,7 +1671,8 @@ MixerPanel::MixerPanel (Engine& e)  : engine (e)
         return owner != nullptr ? owner->mixMeter : engine.masterLevel;
     };
 
-    outputBox.setTooltip ("Which pair of outputs on your audio interface this mix plays from");
+    outputBox.setTooltip ("Which output, or pair of outputs, of the audio interface this mix plays from");
+    ui::setHelp (outputBox, "Output");
     outputBox.onChange = [this]
     {
         const auto code = outputBox.getSelectedId() - 2;   // menu ids are output codes + 2, so "Off" (-1) is id 1
@@ -1698,7 +1683,7 @@ MixerPanel::MixerPanel (Engine& e)  : engine (e)
             engine.setMainOutput (code);
     };
 
-    clickBox.setTooltip ("Whether this musician hears the click");
+    clickBox.setTooltip ("Whether this player hears the click in their mix");
     clickBox.onClick = [this]
     {
         if (auto* owner = mixOwner())
@@ -1826,8 +1811,8 @@ void MixerPanel::refresh()
     }
 
     // --- the mix's own level, where it plays from, and whether it carries the click
-    masterStrip.title = owner != nullptr ? owner->name : "Main";
-    masterStrip.subtitle = "Mix level";
+    masterStrip.title = owner != nullptr ? owner->name + "'s mix" : String ("Main mix");
+    masterStrip.subtitle = "Level";
     masterStrip.setLevel (owner != nullptr ? owner->mixLevelDb : engine.masterDb);
     masterStrip.repaint();
 
@@ -1866,27 +1851,38 @@ void MixerPanel::tick()
 
 void MixerPanel::paint (Graphics& g)
 {
-    g.fillAll (ui::background);
+    g.fillAll (ui::bg1);
     auto* owner = mixOwner();
 
-    // the list of mixes, on a panel of its own down the left
-    g.setColour (ui::panel);
+    // the list of mixes, on a panel of its own down the left, under a panel header
+    g.setColour (ui::bg2);
     g.fillRect (0, 0, listWidth, getHeight());
-    g.setColour (Colours::black.withAlpha (0.5f));
+    g.setColour (ui::bg3);
+    g.fillRect (0, 0, listWidth, ui::controlHeight);
+    g.setColour (ui::lineDark);
     g.fillRect (listWidth - 1, 0, 1, getHeight());
-    drawCaption (g, "Mixes", { 16, 14, listWidth - 32, 16 });
+    g.fillRect (0, ui::controlHeight - 1, listWidth, 1);
+    g.setColour (ui::text2);
+    g.setFont (ui::font (11.0f, ui::Weight::bold));
+    g.drawText ("Mixes", 8, 0, listWidth - 16, ui::controlHeight - 1, Justification::centredLeft);
 
-    // which mix this is, and what it is for
-    const auto left = listWidth + 16;
-    auto header = Rectangle<int> (left, 12, getWidth() - left - 14, 44);
-    g.setColour (ui::text);
+    // which mix this is, and what it is for, on a bar across the top of the strips
+    g.setColour (ui::bg2);
+    g.fillRect (listWidth, 0, getWidth() - listWidth, headerHeight);
+    g.setColour (ui::lineDark);
+    g.fillRect (listWidth, headerHeight - 1, getWidth() - listWidth, 1);
+    const auto left = listWidth + 10;
+    auto header = Rectangle<int> (left, 0, getWidth() - left - 10, headerHeight - 1);
+    g.setColour (ui::text1);
     g.setFont (ui::title());
-    g.drawText (owner != nullptr ? owner->name + "'s mix" : "Main mix", header.withHeight (22), Justification::centredLeft);
-    g.setColour (ui::dimText);
-    g.setFont (ui::body());
+    const String mixName = owner != nullptr ? owner->name + "'s mix" : String ("Main mix");
+    const auto nameWidth = roundToInt (GlyphArrangement::getStringWidth (ui::title(), mixName)) + 12;
+    g.drawText (mixName, header.removeFromLeft (nameWidth), Justification::centredLeft);
+    g.setColour (ui::text3);
+    g.setFont (ui::small());
     const String purpose = owner != nullptr ? "What " + owner->name + " hears. Changes here affect nobody else's mix."
                                             : "What goes to the main outputs and into recordings.";
-    g.drawText (purpose, header.withTrimmedTop (23), Justification::centredLeft);
+    g.drawText (purpose, header, Justification::centredLeft);
 
     // Anything the band should know about this mix is a notice at the right of the heading: tinted, so it is
     // seen, but not a line of red text floating over the faders.
@@ -1897,67 +1893,65 @@ void MixerPanel::paint (Graphics& g)
     if (output < 0)                   notice = "This mix is off. Choose its output on the right to hear it.";
     else if (! sharers.isEmpty())     notice = "Shares its output with " + sharers.joinIntoString (", ") + ": whoever listens there hears both mixes added together.";
 
-    if (notice.isNotEmpty())
+    if (notice.isNotEmpty())   // a judged read-out: an orange light for a mix that is off, a red one for a shared output
     {
-        const auto tint = output < 0 ? ui::accent : ui::red;
-        const auto room = header.getWidth() - roundToInt (GlyphArrangement::getStringWidth (ui::body(), purpose)) - 24;
-        const auto width = jmin (room, roundToInt (GlyphArrangement::getStringWidth (ui::body(), notice)) + 38);
+        const auto room = header.getWidth() - roundToInt (GlyphArrangement::getStringWidth (ui::small(), purpose)) - 24;
+        const auto width = jmin (room, roundToInt (GlyphArrangement::getStringWidth (ui::small(), notice)) + 22);
 
         if (width > 120)
         {
-            const auto box = header.removeFromRight (width).withSizeKeepingCentre (width, 28).toFloat();
-            g.setColour (tint.withAlpha (0.13f));
-            g.fillRoundedRectangle (box, ui::corner);
-            g.setColour (tint.withAlpha (0.45f));
-            g.drawRoundedRectangle (box.reduced (0.5f), ui::corner, 1.0f);
-            g.setColour (tint);
-            g.fillEllipse (Rectangle<float> (7.0f, 7.0f).withCentre ({ box.getX() + 14.0f, box.getCentreY() }));
-            g.setColour (ui::text);
-            g.drawText (notice, box.withTrimmedLeft (26.0f).withTrimmedRight (10.0f), Justification::centredLeft, true);
+            const auto box = header.removeFromRight (width).toFloat();
+            g.setColour (output < 0 ? ui::warn : ui::bad);
+            g.fillEllipse (Rectangle<float> (8.0f, 8.0f).withCentre ({ box.getX() + 6.0f, box.getCentreY() }));
+            g.setColour (ui::text1);
+            g.drawText (notice, box.withTrimmedLeft (16.0f), Justification::centredLeft, true);
         }
     }
 
     if (strips.isEmpty())
     {
-        g.setColour (ui::dimText);
+        g.setColour (ui::text3);
         g.setFont (ui::body());
-        g.drawText ("Add band members on the Stage tab and they will appear here.", getLocalBounds().withTrimmedLeft (listWidth), Justification::centred);
+        g.drawText ("Add players on the Stage tab and they will appear here.", getLocalBounds().withTrimmedLeft (listWidth), Justification::centred);
     }
 
-    drawCaption (g, "Output", outputBox.getBounds().translated (1, -19).withHeight (16));
+    // the mix's own strip is pinned at the right, with its output (and click) on a panel under it
+    const auto under = Rectangle<int> (masterStrip.getX(), masterStrip.getBottom(), masterStrip.getWidth(), getHeight() - masterStrip.getBottom());
+    g.setColour (ui::bg3);
+    g.fillRect (under);
+    g.setColour (ui::lineDark);
+    g.fillRect (under.withWidth (1));
+    g.setColour (ui::lineSoft);
+    g.fillRect (under.withHeight (1).withTrimmedLeft (1));
+    drawCaption (g, "Output", outputBox.getBounds().translated (1, -17).withHeight (16));
 }
 
 void MixerPanel::resized()
 {
     auto area = getLocalBounds();
-    auto list = area.removeFromLeft (listWidth).reduced (10, 0);
-    list.removeFromTop (38);
+    auto list = area.removeFromLeft (listWidth).withTrimmedRight (1);
+    list.removeFromTop (ui::controlHeight);
 
     for (auto* b : mixButtons)
+        b->setBounds (list.removeFromTop (ui::controlHeight));
+
+    area.removeFromTop (headerHeight);
+
+    // the mix's own strip is pinned at the right, with its output choice and click underneath
+    auto right = area.removeFromRight (112);
+    right.removeFromBottom (6);
+
+    if (mixOwner() != nullptr)   // only a player's mix can carry the click; the main mix has no such switch
     {
-        b->setBounds (list.removeFromTop (30));
-        list.removeFromTop (2);
+        clickBox.setBounds (right.removeFromBottom (ui::controlHeight).reduced (6, 0));
+        right.removeFromBottom (2);
     }
 
-    area.removeFromTop (68);
-    area = area.reduced (13, 0);
-    area.removeFromBottom (14);
-
-    // the mix's own strip sits at the right, with its output choice and click underneath
-    auto right = area.removeFromRight (122);
-    area.removeFromRight (14);
-
-    if (mixOwner() != nullptr)   // only a member's mix can carry the click; the main mix has no such switch
-    {
-        clickBox.setBounds (right.removeFromBottom (22).reduced (4, 0));
-        right.removeFromBottom (ui::gap);
-    }
-
-    outputBox.setBounds (right.removeFromBottom (ui::controlHeight).reduced (3, 0));
-    right.removeFromBottom (32);   // the "Output" caption
+    outputBox.setBounds (right.removeFromBottom (ui::controlHeight).reduced (6, 0));
+    right.removeFromBottom (22);   // the "Output" caption
     masterStrip.setBounds (right);
 
-    const auto width = strips.isEmpty() ? 96 : jlimit (72, 112, area.getWidth() / strips.size());
+    const auto width = strips.isEmpty() ? 96 : jlimit (72, 104, area.getWidth() / strips.size());
 
     for (auto* strip : strips)
     {
@@ -2023,7 +2017,7 @@ void MidiMonitor::timerCallback()
 //==============================================================================
 namespace hatColours
 {
-    const Colour alone { 0xff4f9df0 }, withHit { 0xffe8873d }, hit { 0xff5fbf77 };
+    const Colour alone = ui::sel, withHit = ui::warn, hit = ui::mon;   // (a picture of data, drawn in the cool, caution and signal colours)
 }
 
 HatPedalPanel::HatPedalPanel (Engine& e)  : engine (e)
@@ -2032,6 +2026,7 @@ HatPedalPanel::HatPedalPanel (Engine& e)  : engine (e)
         addAndMakeVisible (c);
 
     verdict.setFont (ui::font (13.0f, ui::Weight::medium));
+    hint.setColour (Label::textColourId, ui::text3);
     verdict.setColour (Label::textColourId, ui::text);
     verdict.setMinimumHorizontalScale (1.0f);
     verdict.setJustificationType (Justification::topLeft);
@@ -2097,7 +2092,7 @@ void HatPedalPanel::timerCallback()
 
 void HatPedalPanel::paint (Graphics& g)
 {
-    g.fillAll (ui::panel);
+    g.fillAll (ui::bg2);
 
     // the legend
     {
@@ -2125,33 +2120,33 @@ void HatPedalPanel::paint (Graphics& g)
 
     {
         const auto track = Rectangle<float> ((float) barArea.getX() + 4.0f, trackTop, 18.0f, trackBottom - trackTop);
-        g.setColour (ui::well);
-        g.fillRoundedRectangle (track, 5.0f);
-        g.setColour (ui::line);
-        g.drawRoundedRectangle (track, 5.0f, 1.0f);
+        g.setColour (ui::bg0);
+        g.fillRect (track);
+        g.setColour (ui::lineSoft);
+        g.drawRect (track, 1.0f);
         g.setFont (ui::caption());
-        g.setColour (ui::dimText);
-        g.drawText ("OPEN", Rectangle<float> (track.getRight() + 8.0f, trackTop - 4.0f, 44.0f, 12.0f), Justification::centredLeft);
-        g.drawText ("CLOSED", Rectangle<float> (track.getRight() + 8.0f, trackBottom - 8.0f, 44.0f, 12.0f), Justification::centredLeft);
+        g.setColour (ui::text3);
+        g.drawText ("Open", Rectangle<float> (track.getRight() + 8.0f, trackTop - 4.0f, 44.0f, 12.0f), Justification::centredLeft);
+        g.drawText ("Closed", Rectangle<float> (track.getRight() + 8.0f, trackBottom - 8.0f, 44.0f, 12.0f), Justification::centredLeft);
 
         if (last >= 0)
         {
             const auto y = yOf (last);
-            g.setColour (ui::accent.withAlpha (0.25f));
-            g.fillRoundedRectangle (track.withTop (y), 5.0f);
-            g.setColour (ui::text);
-            g.fillRoundedRectangle (track.getX() - 3.0f, y - 2.0f, track.getWidth() + 6.0f, 4.0f, 2.0f);
-            g.setFont (ui::font (15.0f, ui::Weight::bold));
+            g.setColour (ui::bg5);
+            g.fillRect (track.withTop (y).reduced (1.0f, 0.0f).withTrimmedBottom (1.0f));
+            g.setColour (ui::text1);
+            g.fillRect (track.getX() - 3.0f, y - 1.0f, track.getWidth() + 6.0f, 2.0f);
+            g.setFont (ui::numbers (13.0f, ui::Weight::bold));
             g.drawText (String (last), Rectangle<float> (track.getRight() + 8.0f, jlimit (trackTop + 12.0f, trackBottom - 28.0f, y - 9.0f), 40.0f, 18.0f), Justification::centredLeft);
         }
     }
 
     // the picture: the last twenty seconds, newest at the right
     const auto plot = plotArea.toFloat();
-    g.setColour (ui::well);
-    g.fillRoundedRectangle (plot, 6.0f);
-    g.setColour (ui::line);
-    g.drawRoundedRectangle (plot, 6.0f, 1.0f);
+    g.setColour (ui::bg0);
+    g.fillRect (plot);
+    g.setColour (ui::lineSoft);
+    g.drawRect (plot, 1.0f);
 
     const auto left = plot.getX() + 30.0f, right = plot.getRight() - 8.0f;
     const auto xOf = [=, this] (double at) { return right - (float) ((shownUntil - at) / span) * (right - left); };
@@ -2160,23 +2155,23 @@ void HatPedalPanel::paint (Graphics& g)
 
     for (const auto value : { 0, 32, 64, 96, 127 })
     {
-        g.setColour (Colours::white.withAlpha (0.06f));
+        g.setColour (ui::lineSoft);
         g.fillRect (left, yOf (value), right - left, 1.0f);
-        g.setColour (ui::dimText);
+        g.setColour (ui::text3);
         g.drawText (String (value), Rectangle<float> (plot.getX(), yOf (value) - 7.0f, 26.0f, 14.0f), Justification::centredRight);
     }
 
     for (int seconds = 5; seconds < (int) span; seconds += 5)
     {
         const auto x = xOf (shownUntil - seconds);
-        g.setColour (Colours::white.withAlpha (0.05f));
+        g.setColour (ui::lineSoft);
         g.fillRect (x, trackTop, 1.0f, plot.getBottom() - trackTop - 4.0f);
-        g.setColour (ui::dimText.withAlpha (0.7f));
+        g.setColour (ui::text3);
         g.drawText (String (seconds) + " s ago", Rectangle<float> (x + 4.0f, plot.getY() + 2.0f, 60.0f, 12.0f), Justification::centredLeft);
     }
 
     const auto laneTop = plot.getBottom() - (float) hitLane;
-    g.setColour (Colours::white.withAlpha (0.06f));
+    g.setColour (ui::lineSoft);
     g.fillRect (left, laneTop, right - left, 1.0f);
     g.setColour (ui::dimText);
     g.drawText ("hits", Rectangle<float> (plot.getX(), laneTop + 6.0f, 26.0f, 14.0f), Justification::centredRight);
@@ -2215,7 +2210,7 @@ void HatPedalPanel::paint (Graphics& g)
     if (started)
     {
         path.lineTo (right, path.getCurrentPosition().y);
-        g.setColour (Colours::white.withAlpha (0.16f));
+        g.setColour (ui::tick);
         g.strokePath (path, PathStrokeType (1.0f));
     }
 
@@ -2240,7 +2235,7 @@ void HatPedalPanel::paint (Graphics& g)
 
             if (x - lastLabelX > 20.0f)   // (a number for each hit that has room for one)
             {
-                g.setFont (ui::font (9.5f));
+                g.setFont (ui::scale());
                 g.drawText (String (e.note), Rectangle<float> (x - 12.0f, laneTop + 12.0f, 24.0f, 12.0f), Justification::centred);
                 lastLabelX = x;
             }
@@ -2337,7 +2332,7 @@ void RemotePanel::paint (Graphics& g)
     drawCaption (g, "Name", nameLabel);
     drawCaption (g, "Password", passwordLabel);
 
-    g.setColour (ui::dimText.brighter (0.2f));
+    g.setColour (ui::text2);
     g.setFont (ui::body());
 
     if (address.isEmpty())
@@ -2355,18 +2350,20 @@ void RemotePanel::paint (Graphics& g)
     if (code.isValid())
     {
         const auto box = lower.removeFromTop (252).withSizeKeepingCentre (240, 240);
-        g.setColour (Colours::white);
-        g.fillRoundedRectangle (box.toFloat(), 8.0f);
+        g.setColour (Colours::white);   // (a QR code needs its white ground to be read)
+        g.fillRoundedRectangle (box.toFloat(), ui::cornerLarge);
         g.setImageResamplingQuality (Graphics::lowResamplingQuality);
         g.drawImage (code, box.reduced (10).toFloat());
     }
 
     // the address, for anyone who would rather type it
     const auto pill = lower.removeFromTop (30).toFloat().reduced (14.0f, 1.0f);
-    g.setColour (ui::well);
+    g.setColour (ui::bg0);
     g.fillRoundedRectangle (pill, ui::corner);
-    g.setColour (ui::accent);
-    g.setFont (ui::font (12.5f, ui::Weight::medium));
+    g.setColour (ui::lineSoft);
+    g.drawRoundedRectangle (pill.reduced (0.5f), ui::corner, 1.0f);
+    g.setColour (ui::text1);
+    g.setFont (ui::font (12.0f, ui::Weight::medium));
     g.drawText (address, pill, Justification::centred);
 }
 
@@ -2377,23 +2374,26 @@ MasterControls::MasterControls (Engine& e)  : engine (e)
     volume.setRange (-60.0, 6.0, 0.1);
     volume.setTextValueSuffix (" dB");
     volume.setDoubleClickReturnValue (true, 0.0);
-    volume.setTextBoxStyle (Slider::TextBoxRight, false, textBoxWidth, 22);
-    volume.setTooltip ("Master volume for the whole band. The bar under it is the output level; "
-                       "LIMIT lights when the limiter is holding the output down.");
+    volume.setTextBoxStyle (Slider::TextBoxRight, false, textBoxWidth, ui::controlHeight);
+    volume.setTooltip ("The level of everything that leaves Live Room. Drag to change it, double-click to return to 0 dB, click the number to type one.");
+    ui::setHelp (volume, "Output master");
     volume.onValueChange = [this] { engine.setMasterDb ((float) volume.getValue()); };
+    setTooltip ("The output level after the limiter, in dB below full scale, with the highest it has reached lately. Lim lights while the limiter is holding the output down.");
+    ui::setHelp (*this, "Output meter");
 }
 
 void MasterControls::resized()
 {
+    // "Output", the meter over its scale, the limiter light, then the fader and its number.
     auto area = getLocalBounds();
-    area.removeFromLeft (captionWidth);
-    lightArea = area.removeFromRight (44).withSizeKeepingCentre (44, 18);
-    area.removeFromRight (ui::gap);
-    volume.setBounds (area);
-
-    // The output meter runs directly under the slider's track, the same length, so the two read as one control.
-    const auto inset = volume.getLookAndFeel().getSliderThumbRadius (volume) - 2;
-    meterArea = { volume.getX() + inset, getHeight() / 2 + 10, volume.getWidth() - textBoxWidth - inset * 2, 3 };
+    labelArea = area.removeFromLeft (40);
+    volume.setBounds (area.removeFromRight (76 + 6 + textBoxWidth).withSizeKeepingCentre (76 + 6 + textBoxWidth, ui::controlHeight));
+    area.removeFromRight (6);
+    lightArea = area.removeFromRight (26).withSizeKeepingCentre (26, 14);
+    area.removeFromRight (8);
+    area.removeFromLeft (2);
+    meterArea = { area.getX(), getHeight() / 2 - 7, area.getWidth(), 6 };
+    scaleArea = { area.getX(), meterArea.getBottom() + 1, area.getWidth(), 12 };
 }
 
 void MasterControls::refresh()
@@ -2401,7 +2401,8 @@ void MasterControls::refresh()
     if (! volume.isMouseButtonDown() && ! approximatelyEqual ((float) volume.getValue(), engine.masterDb))
         volume.setValue (engine.masterDb, dontSendNotification);
 
-    if (! approximatelyEqual (shownLevel, engine.masterLevel) || ! approximatelyEqual (shownLimit, engine.limiterDb))
+    if (! approximatelyEqual (shownLevel, engine.masterLevel) || ! approximatelyEqual (shownLimit, engine.limiterDb)
+        || peak.held > meterPosition (engine.masterLevel) + 0.001f)
     {
         repaint (meterArea.expanded (1));
         repaint (lightArea);
@@ -2410,34 +2411,235 @@ void MasterControls::refresh()
 
 void MasterControls::paint (Graphics& g)
 {
-    drawCaption (g, "Master", { 0, 0, captionWidth, getHeight() });
+    drawCaption (g, "Output", labelArea);
 
-    // Output meter (-54 dB up to the limiter's ceiling), with a light that shows when the limiter steps in.
     shownLevel = engine.masterLevel;
     shownLimit = engine.limiterDb;
+    const auto at = meterPosition (shownLevel);
+    drawMeter (g, meterArea.toFloat(), at, false, peak.update (at));
+    ui::drawMeterScale (g, scaleArea.toFloat(), false);
+
+    // the limiter light: orange (a caution, not a fault) while the limiter is reducing the output
     const auto limiting = shownLimit > 0.3f;
-    drawMeter (g, meterArea.toFloat(), meterPosition (shownLevel, -1.0f), false, limiting);
-
     const auto light = lightArea.toFloat().reduced (0.5f);
-    g.setColour (limiting ? ui::red : ui::well);
-    g.fillRoundedRectangle (light, 4.0f);
-
-    if (! limiting)
-    {
-        g.setColour (ui::line);
-        g.drawRoundedRectangle (light, 4.0f, 1.0f);
-    }
-
-    g.setColour (limiting ? Colours::white : ui::dimText.withAlpha (0.75f));
-    g.setFont (ui::caption());
-    g.drawText ("LIMIT", lightArea, Justification::centred);
+    g.setColour (limiting ? ui::warn : ui::bg0);
+    g.fillRoundedRectangle (light, ui::corner);
+    g.setColour (limiting ? ui::warn : ui::lineSoft);
+    g.drawRoundedRectangle (light, ui::corner, 1.0f);
+    g.setColour (limiting ? ui::textOnLit : ui::textOff);
+    g.setFont (ui::font (10.0f, ui::Weight::bold));
+    g.drawText ("Lim", lightArea, Justification::centred);
 }
 
 //==============================================================================
-/** RECORD BAND, in the top bar on every tab. One press records every member of the band at once, as one take,
-    into the song named beside it; while it records, the same control stops it, and shows how long it has been
-    going and which take this is. The name beside it opens the list of songs, and "New song...".
-    It is deliberately large: it has to be hit from a drum stool.
+void StatusReadout::set (Colour newLight, const String& strong, const String& text, const String& number, Colour textColour)
+{
+    if (newLight == light && strong == strongText && text == plainText && number == numberText && textColour == colour)
+        return;
+
+    light = newLight;
+    strongText = strong;
+    plainText = text;
+    numberText = number;
+    colour = textColour;
+    repaint();
+}
+
+int StatusReadout::idealWidth() const
+{
+    auto w = 8 + 8;
+
+    if (strongText.isNotEmpty())   w += 6 + GlyphArrangement::getStringWidthInt (ui::font (11.0f, ui::Weight::bold), strongText) + 1;
+    if (plainText.isNotEmpty())    w += 6 + GlyphArrangement::getStringWidthInt (ui::small(), plainText) + 1;
+    if (numberText.isNotEmpty())   w += 6 + GlyphArrangement::getStringWidthInt (ui::numbers (11.0f, ui::Weight::medium), numberText) + 1;
+
+    return w + 8;
+}
+
+void StatusReadout::paint (Graphics& g)
+{
+    const auto over = onClick != nullptr && isMouseOver();
+
+    if (over)
+    {
+        g.setColour (ui::bg4);
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), ui::corner);
+    }
+
+    auto area = getLocalBounds().reduced (8, 0);
+    g.setColour (light);
+    g.fillEllipse (area.removeFromLeft (8).toFloat().withSizeKeepingCentre (8.0f, 8.0f));
+
+    // The number is always shown whole (it is the clock); the words before it share what is left.
+    if (numberText.isNotEmpty())
+    {
+        const auto font = ui::numbers (11.0f, ui::Weight::medium);
+        g.setColour (ui::text1);
+        g.setFont (font);
+        g.drawText (numberText, area.removeFromRight (GlyphArrangement::getStringWidthInt (font, numberText) + 1), Justification::centredRight, false);
+        area.removeFromRight (6);
+    }
+
+    if (strongText.isNotEmpty())
+    {
+        const auto font = ui::font (11.0f, ui::Weight::bold);
+        area.removeFromLeft (6);
+        g.setColour (ui::text1);
+        g.setFont (font);
+        g.drawText (strongText, area.removeFromLeft (jmin (area.getWidth(), GlyphArrangement::getStringWidthInt (font, strongText) + 1)), Justification::centredLeft, true);
+    }
+
+    if (plainText.isNotEmpty() && area.getWidth() > 20)
+    {
+        area.removeFromLeft (6);
+        g.setColour (over && colour == ui::text2 ? ui::text1 : colour);
+        g.setFont (ui::small());
+        g.drawText (plainText, area, Justification::centredLeft, true);
+    }
+}
+
+void StatusReadout::mouseUp (const MouseEvent& e)
+{
+    if (onClick != nullptr && contains (e.getPosition()) && ! e.mods.isPopupMenu())
+        onClick();
+}
+
+//==============================================================================
+HelpLine::HelpLine()
+{
+    setInterceptsMouseClicks (true, false);
+    startTimerHz (12);
+}
+
+void HelpLine::setIdleText (const String& newIdle)
+{
+    if (idle != newIdle)
+    {
+        idle = newIdle;
+        repaint();
+    }
+}
+
+void HelpLine::setMessage (const String& newMessage, Colour light, const String& newState)
+{
+    if (message != newMessage || state != newState || light != messageLight)
+    {
+        message = newMessage;
+        state = newState;
+        messageLight = light;
+        repaint();
+    }
+}
+
+void HelpLine::timerCallback()
+{
+    if (! isShowing())
+        return;
+
+    // What is under the pointer, in any of the app's windows: the nearest thing, going up from it, that has
+    // something to say. Its sentence is its "help" property or its tooltip; its name is its "helpName", or what a button is called.
+    String newName, newText;
+
+    for (auto* c = Desktop::getInstance().getMainMouseSource().getComponentUnderMouse(); c != nullptr && c != this; c = c->getParentComponent())
+    {
+        newName = c->getProperties()[ui::helpNameId].toString();
+        newText = c->getProperties()[ui::helpTextId].toString();
+
+        if (newText.isEmpty())
+            if (auto* client = dynamic_cast<TooltipClient*> (c))
+                newText = client->getTooltip();
+
+        if (newName.isEmpty() && newText.isNotEmpty())
+            if (auto* button = dynamic_cast<Button*> (c))
+                newName = button->getButtonText().isNotEmpty() ? button->getButtonText() : button->getName();
+
+        if (newName.isNotEmpty() || newText.isNotEmpty())
+            break;
+    }
+
+    if (newName != name || newText != text)
+    {
+        name = newName;
+        text = newText;
+        repaint();
+    }
+}
+
+void HelpLine::paint (Graphics& g)
+{
+    g.fillAll (ui::bg3);
+    g.setColour (ui::lineDark);
+    g.fillRect (0, 0, getWidth(), 1);
+    auto area = getLocalBounds().withTrimmedTop (1).reduced (8, 0);
+
+    // the right-hand end: whether everything is saved, and before it the latest message with its light
+    if (state.isNotEmpty())
+    {
+        g.setColour (ui::text3);
+        g.setFont (ui::small());
+        g.drawText (state, area.removeFromRight (GlyphArrangement::getStringWidthInt (ui::small(), state) + 2), Justification::centredRight, false);
+        area.removeFromRight (12);
+    }
+
+    messageArea = {};
+
+    if (message.isNotEmpty())
+    {
+        const auto dismissable = onDismiss != nullptr;
+        const auto width = jmin (area.getWidth() * 3 / 5, GlyphArrangement::getStringWidthInt (ui::small(), message) + 16 + (dismissable ? 16 : 0));
+        messageArea = area.removeFromRight (width);
+        area.removeFromRight (12);
+        auto r = messageArea;
+        g.setColour (messageLight);
+        g.fillEllipse (r.removeFromLeft (8).toFloat().withSizeKeepingCentre (8.0f, 8.0f));
+        r.removeFromLeft (6);
+
+        if (dismissable)   // a small cross: a click puts the message away
+        {
+            const auto c = r.removeFromRight (14).toFloat().getCentre();
+            g.setColour (ui::text3);
+            g.drawLine (c.x - 3.0f, c.y - 3.0f, c.x + 3.0f, c.y + 3.0f, 1.2f);
+            g.drawLine (c.x - 3.0f, c.y + 3.0f, c.x + 3.0f, c.y - 3.0f, 1.2f);
+        }
+
+        g.setColour (ui::text1);
+        g.setFont (ui::small());
+        g.drawText (message, r, Justification::centredLeft, true);
+    }
+
+    // the left: the name of what is under the pointer, in bold, and a sentence about it
+    if (name.isEmpty() && text.isEmpty())
+    {
+        g.setColour (ui::text3);
+        g.setFont (ui::small());
+        g.drawText (idle, area, Justification::centredLeft, true);
+        return;
+    }
+
+    if (name.isNotEmpty())
+    {
+        const auto font = ui::font (11.0f, ui::Weight::bold);
+        g.setColour (ui::text1);
+        g.setFont (font);
+        g.drawText (name, area.removeFromLeft (jmin (area.getWidth(), GlyphArrangement::getStringWidthInt (font, name) + 2)), Justification::centredLeft, true);
+        area.removeFromLeft (10);
+    }
+
+    g.setColour (ui::text2);
+    g.setFont (ui::small());
+    g.drawText (text, area, Justification::centredLeft, true);
+}
+
+void HelpLine::mouseUp (const MouseEvent& e)
+{
+    if (onDismiss != nullptr && messageArea.contains (e.getPosition()))
+        onDismiss();
+}
+
+//==============================================================================
+/** RECORD TAKE, in the Stage and Mixer toolbar: the one record action. One press records every player of the
+    band at once, as one take, into the song named beside it ("Into"); while it records, the same button stops
+    it and says which take this is. The song's name opens the list of songs, and "New song...".
 */
 class RecordBandControl final : public Component,
                                 public SettableTooltipClient
@@ -2447,13 +2649,15 @@ public:
     {
         setComponentID ("recordBand");
         setWantsKeyboardFocus (false);
-        setMouseCursor (MouseCursor::PointingHandCursor);
         refresh();
     }
 
-    static constexpr int width = 244, pressWidth = 134;
+    static constexpr int intoWidth = 30, songWidth = 150, pressWidth = 126, width = intoWidth + songWidth + 6 + pressWidth;
 
-    /** Call when the Studio says something changed, and a few times a second while recording (for the clock). */
+    Rectangle<int> songArea() const    { return getLocalBounds().withTrimmedLeft (intoWidth).withWidth (songWidth).withSizeKeepingCentre (songWidth, ui::controlHeight); }
+    Rectangle<int> pressArea() const   { return getLocalBounds().removeFromRight (pressWidth).withSizeKeepingCentre (pressWidth, ui::largeHeight); }
+
+    /** Call when the Studio says something changed, and a few times a second while recording. */
     void refresh()
     {
         auto& studio = engine.studio();
@@ -2462,10 +2666,9 @@ public:
 
         if (recording)
         {
-            const auto seconds = (int64) ((double) studio.position() / studio.project().sampleRate());
-            const auto take = studio.isRecordingBand() ? studio.recordingTakeName() : String ("Armed tracks");
-            now = studio.isCountingIn() ? String ("Count-in") : String (seconds / 60) + ":" + String (seconds % 60).paddedLeft ('0', 2);
-            now << "|" << take << "|" << (studio.currentSong().isNotEmpty() ? studio.currentSong() : String ("Untitled"));
+            const auto take = studio.isRecordingBand() ? studio.recordingTakeName() : String();
+            now = studio.isCountingIn() ? String ("Count-in") : take.isNotEmpty() ? "Recording " + take.toLowerCase() : String ("Recording");
+            now << "|" << (studio.currentSong().isNotEmpty() ? studio.currentSong() : String ("Untitled"));
         }
         else
         {
@@ -2489,89 +2692,14 @@ public:
 
     bool typing() const   { return box != nullptr; }
 
-    void paint (Graphics& g) override
-    {
-        auto& studio = engine.studio();
-        const auto area = getLocalBounds().toFloat().reduced (0.5f);
-        const auto over = isMouseOver (true);
-        const auto first = shown.upToFirstOccurrenceOf ("|", false, false), second = shown.fromFirstOccurrenceOf ("|", false, false);
-
-        if (studio.isRecording())
-        {
-            // recording: the whole control is the stop button, red, with the clock and what is being recorded
-            g.setColour (ui::red.brighter (over ? 0.1f : 0.0f));
-            g.fillRoundedRectangle (area, ui::corner + 1.0f);
-            g.setColour (Colours::white);
-            g.fillRoundedRectangle (14.0f, area.getCentreY() - 6.0f, 12.0f, 12.0f, 2.0f);
-            // The time and the take are always shown in full; the song's name has what is left, and is cut short first.
-            const auto take = second.upToFirstOccurrenceOf ("|", false, false), song = second.fromFirstOccurrenceOf ("|", false, false);
-            const auto big = ui::font (15.0f, ui::Weight::bold), medium = ui::font (11.5f, ui::Weight::bold), small = ui::font (11.5f, ui::Weight::medium);
-            auto x = 34;
-            g.setFont (big);
-            const auto timeWidth = roundToInt (GlyphArrangement::getStringWidth (big, first)) + 10;
-            g.drawText (first, x, 0, timeWidth, getHeight(), Justification::centredLeft, false);
-            x += timeWidth;
-            g.setFont (medium);
-            const auto takeWidth = roundToInt (GlyphArrangement::getStringWidth (medium, take)) + 12;
-            g.drawText (take, x, 0, takeWidth, getHeight(), Justification::centredLeft, false);
-            x += takeWidth;
-
-            if (getWidth() - 8 - x > 30)
-            {
-                g.setColour (Colours::white.withAlpha (0.85f));
-                g.setFont (small);
-                g.drawText (song, x, 0, getWidth() - 8 - x, getHeight(), Justification::centredLeft, true);
-            }
-
-            return;
-        }
-
-        // idle: the press on the left, the song it will record into on the right
-        const auto press = area.withWidth ((float) pressWidth);
-        const auto song = area.withTrimmedLeft ((float) pressWidth + 4.0f);
-        const auto overPress = over && getMouseXYRelative().x < pressWidth;
-        g.setColour (overPress ? ui::red.withAlpha (0.22f) : ui::control);
-        g.fillRoundedRectangle (press, ui::corner + 1.0f);
-        g.setColour (ui::red.withAlpha (overPress ? 1.0f : 0.75f));
-        g.drawRoundedRectangle (press, ui::corner + 1.0f, 1.5f);
-        g.setColour (ui::red.brighter (0.15f));
-        g.fillEllipse (press.getX() + 13.0f, press.getCentreY() - 6.5f, 13.0f, 13.0f);
-        g.setColour (ui::text);
-        g.setFont (ui::font (13.0f, ui::Weight::bold));
-        g.drawText ("Record Band", press.withTrimmedLeft (33.0f), Justification::centredLeft, false);
-
-        if (box == nullptr)
-        {
-            g.setColour (over && ! overPress ? Colours::white.withAlpha (0.07f) : Colours::transparentBlack);
-            g.fillRoundedRectangle (song, ui::corner);
-            g.setColour (ui::dimText);
-            g.setFont (ui::caption());
-            g.drawText ("INTO", song.withTrimmedLeft (8.0f).withHeight (15.0f).translated (0.0f, 3.0f), Justification::centredLeft, false);
-            g.setColour (ui::text.withAlpha (0.92f));
-            g.setFont (ui::strong());
-            g.drawText (second.isNotEmpty() ? second : String ("Untitled"), song.withTrimmedLeft (8.0f).withTrimmedRight (18.0f).withTrimmedTop (14.0f), Justification::centredLeft, true);
-            g.setColour (ui::dimText.brighter (0.3f));
-            studio::icons::draw (g, studio::icons::chevron(), song.withLeft (song.getRight() - 18.0f), 11.0f);
-        }
-    }
-
-    void mouseMove (const MouseEvent& e) override
-    {
-        setTooltip (engine.studio().isRecording() ? "Stop recording"
-                    : e.x < pressWidth ? "Record every member of the band at once, as one take, from the start of the song"
-                                       : "Which song Record Band records into: choose one, or start a new song");
-        repaint();
-    }
-
-    void mouseExit (const MouseEvent&) override   { repaint(); }
-
-    void mouseDown (const MouseEvent& e) override
+    /** What the button does: starts a band take, or stops whatever is recording. One press does one thing:
+        anything within a second of the recording having started or stopped is not a new press.
+    */
+    void press()
     {
         auto& studio = engine.studio();
 
-        // One press does one thing. The second click of a double-click, and anything within a second of the
-        // recording having started or stopped, is not a new press.
-        if (e.getNumberOfClicks() > 1 || Time::getMillisecondCounter() - changedAt < 1000)
+        if (Time::getMillisecondCounter() - changedAt < 1000)
             return;
 
         changedAt = Time::getMillisecondCounter();
@@ -2580,17 +2708,85 @@ public:
         {
             studio.stop();
         }
-        else if (e.x < pressWidth)
-        {
-            studio.clearMessage();   // (a fresh try: if it can't start, the reason shows in the strip under the bar)
-            studio.recordBand();
-        }
         else
         {
-            showSongs();
+            studio.clearMessage();   // (a fresh try: if it can't start, the reason shows in the line along the bottom)
+            studio.recordBand();
         }
 
         refresh();
+    }
+
+    void paint (Graphics& g) override
+    {
+        auto& studio = engine.studio();
+        const auto recording = studio.isRecording();
+        const auto over = isMouseOver (true);
+        const auto first = shown.upToFirstOccurrenceOf ("|", false, false), second = shown.fromFirstOccurrenceOf ("|", false, false);
+        const auto press = pressArea().toFloat().reduced (0.5f);
+        const auto overPress = over && pressArea().contains (getMouseXYRelative());
+
+        // "Into", and the song it records into, drawn as a menu
+        drawCaption (g, "Into", getLocalBounds().withWidth (intoWidth - 4), Justification::centredRight);
+
+        if (box == nullptr)
+        {
+            const auto song = songArea().toFloat().reduced (0.5f);
+            const auto overSong = over && ! recording && songArea().contains (getMouseXYRelative());
+            g.setColour (recording ? ui::bg3 : overSong ? ui::bg5 : ui::bg4);
+            g.fillRoundedRectangle (song, ui::corner);
+            g.setColour (ui::lineCtl);
+            g.drawRoundedRectangle (song, ui::corner, 1.0f);
+            g.setColour (recording ? ui::textOff : ui::text1);
+            g.setFont (ui::body());
+            g.drawText (second.isNotEmpty() ? second : String ("Untitled"), songArea().withTrimmedLeft (6).withTrimmedRight (18), Justification::centredLeft, true);
+            g.setColour (recording ? ui::textOff : ui::text3);
+            Path arrow;
+            const auto cx = song.getRight() - 9.0f, cy = song.getCentreY();
+            arrow.addTriangle (cx - 3.0f, cy - 1.6f, cx + 3.0f, cy - 1.6f, cx, cy + 1.8f);
+            g.fillPath (arrow);
+        }
+
+        // the button: a red dot while idle; filled red, and the stop button, while recording
+        g.setColour (recording ? (overPress ? ui::rec.brighter (0.1f) : ui::rec) : overPress ? ui::bg5 : ui::bg4);
+        g.fillRoundedRectangle (press, ui::corner);
+        g.setColour (ui::lineCtl);
+        g.drawRoundedRectangle (press, ui::corner, 1.0f);
+
+        const auto words = recording ? first : String ("Record take");
+        const auto font = ui::font (12.0f, ui::Weight::medium);
+        const auto wordsWidth = GlyphArrangement::getStringWidth (font, words);
+        auto x = press.getCentreX() - (10.0f + 6.0f + wordsWidth) * 0.5f;
+        const auto blinkOff = studio.isCountingIn() && (Time::getMillisecondCounter() / 250) % 2 == 1;   // the count-in blinks twice a second
+        g.setColour (recording ? Colours::white.withAlpha (blinkOff ? 0.35f : 1.0f) : ui::rec);
+        g.fillEllipse (x, press.getCentreY() - 5.0f, 10.0f, 10.0f);
+        g.setColour (recording ? Colours::white : ui::text1);
+        g.setFont (font);
+        g.drawText (words, Rectangle<float> (x + 16.0f, press.getY(), wordsWidth + 2.0f, press.getHeight()), Justification::centredLeft, false);
+    }
+
+    void mouseMove (const MouseEvent& e) override
+    {
+        const auto onPress = pressArea().contains (e.getPosition());
+        setTooltip (engine.studio().isRecording() ? (onPress ? "Stop recording (space bar)" : "The song being recorded into")
+                    : onPress ? "Record every player of the band at once, as one take, from the start of the song (R)"
+                              : "The song Record take records into: choose one, or start a new song");
+        getProperties().set (ui::helpNameId, onPress ? (engine.studio().isRecording() ? "Stop" : "Record take") : "Into");
+        setMouseCursor (onPress || songArea().contains (e.getPosition()) ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
+        repaint();
+    }
+
+    void mouseExit (const MouseEvent&) override   { repaint(); }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (e.getNumberOfClicks() > 1)   // (the second click of a double-click is not a new press)
+            return;
+
+        if (pressArea().contains (e.getPosition()))
+            press();
+        else if (songArea().contains (e.getPosition()) && ! engine.studio().isRecording())
+            showSongs();
     }
 
     /** Opens the field for a new song's name, where the song's name is shown. */
@@ -2598,9 +2794,10 @@ public:
     {
         box = std::make_unique<TextEditor>();
         addAndMakeVisible (*box);
-        box->setFont (ui::strong());
+        box->setFont (ui::body());
         box->setText (studio::suggestSongName (engine), false);
-        box->setBounds (getLocalBounds().withTrimmedLeft (pressWidth + 4).reduced (0, 4));
+        box->setTooltip ("The new song's name: Return makes it, Escape or a click elsewhere doesn't");
+        box->setBounds (songArea());
         box->selectAll();
         box->grabKeyboardFocus();
 
@@ -2639,7 +2836,8 @@ private:
         menu.addSeparator();
         menu.addItem (1000, "New song...");
 
-        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this), [safe = SafePointer<RecordBandControl> (this), songs] (int result)
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (songArea())),
+                            [safe = SafePointer<RecordBandControl> (this), songs] (int result)
         {
             if (safe == nullptr)
                 return;
@@ -2659,55 +2857,203 @@ private:
 };
 
 //==============================================================================
+/*  THE MENU BAR. Every command has a row here: its name, the menu it is in, its key, and whether it only
+    means something in the Studio. The keys are shown in the menus, which makes the menu bar the list of
+    shortcuts. A command the Studio already does from the keyboard is done by handing the Studio that same
+    key (so the menu and the key can never drift apart); the rest are done in MainComponent::perform.
+*/
+namespace
+{
+enum Commands : CommandID
+{
+    cmdNewSong = 0x2000, cmdRenameSong, cmdCloseSong, cmdExport, cmdShowSongFiles, cmdAddPlayer,
+    cmdUndo, cmdRedo, cmdDuplicate, cmdDelete, cmdSelectAll, cmdSplit, cmdMuteClip, cmdSnap, cmdSplitTool,
+    cmdStage, cmdMixer, cmdStudio, cmdSongMixer, cmdHelpLine, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, cmdFollow,
+    cmdAudioTrack, cmdMidiTrack, cmdBus, cmdFolder, cmdMaster,
+    cmdPlay, cmdRecord, cmdToStart, cmdPrevMarker, cmdNextMarker, cmdLoop, cmdPunch, cmdClick, cmdTap,
+    cmdPrevScene, cmdNextScene, cmdUpdateScene, cmdSaveScene,
+    cmdSettings, cmdAudioSettings, cmdPhones, cmdMidiMonitor, cmdHatPedal, cmdDrumNotes, cmdMinimise, cmdZoomWindow,
+    firstOpenSong = 0x3000, firstCountIn = 0x3400, firstSavedPlayer = 0x3500
+};
+
+struct CommandRow
+{
+    CommandID id;
+    const char* name;
+    const char* menu;
+    KeyPress key;
+    bool studioOnly;        // only means something on the Studio tab: unavailable on the others
+    bool sentAsKey;         // done by handing its key to the Studio's own keyboard handling
+    const char* about;
+};
+
+const std::vector<CommandRow>& commandRows()
+{
+    const auto cmd = ModifierKeys::commandModifier, shift = ModifierKeys::shiftModifier;
+    static const std::vector<CommandRow> rows
+    {
+        { cmdNewSong,       "New song",                 "File", KeyPress ('n', cmd, 0),           false, false, "A fresh song, in a tab of its own" },
+        { cmdRenameSong,    "Rename song...",           "File", {},                               false, false, "Give the open song another name" },
+        { cmdCloseSong,     "Put song away",            "File", KeyPress ('w', cmd, 0),           false, false, "Take the open song's tab away. The song is kept, and opens again from Open song" },
+        { cmdExport,        "Export...",                "File", KeyPress ('e', cmd, 0),           true,  true,  "Export the mix, or every track, as audio files" },
+        { cmdShowSongFiles, "Show song files in Finder", "File", {},                              false, false, "The folder the open song's recordings are kept in" },
+        { cmdAddPlayer,     "Add player...",            "File", KeyPress ('n', cmd | shift, 0),   false, false, "Add a drummer, guitarist, bassist, keyboard player or singer" },
+
+        { cmdUndo,          "Undo",                     "Edit", KeyPress ('z', cmd, 0),           true,  true,  "Take back the last change to the song" },
+        { cmdRedo,          "Redo",                     "Edit", KeyPress ('z', cmd | shift, 0),   true,  true,  "Put back what Undo took away" },
+        { cmdDuplicate,     "Duplicate",                "Edit", KeyPress ('d', cmd, 0),           true,  true,  "A copy of the selected clips, straight after them" },
+        { cmdDelete,        "Delete",                   "Edit", KeyPress (KeyPress::backspaceKey), true, true,  "Delete the selected clips" },
+        { cmdSelectAll,     "Select all",               "Edit", KeyPress ('a', cmd, 0),           true,  true,  "Select every clip" },
+        { cmdSplit,         "Split at playhead",        "Edit", KeyPress ('t', cmd, 0),           true,  true,  "Cut the selected clips where the playhead is" },
+        { cmdMuteClip,      "Mute clip",                "Edit", KeyPress ('m'),                   true,  true,  "Silence the selected clips, or let them sound again" },
+        { cmdSplitTool,     "Split tool",               "Edit", KeyPress ('t'),                   true,  true,  "Click a clip to cut it there" },
+        { cmdSnap,          "Snap",                     "Edit", KeyPress ('n'),                   true,  true,  "Moves and cuts snap to the grid" },
+
+        { cmdStage,         "Stage",                    "View", KeyPress ('1', cmd, 0),           false, false, "The room: who is playing what" },
+        { cmdMixer,         "Mixer",                    "View", KeyPress ('2', cmd, 0),           false, false, "The main mix, and each player's own mix" },
+        { cmdStudio,        "Studio",                   "View", KeyPress ('3', cmd, 0),           false, false, "The song: its tracks, takes and timeline" },
+        { cmdSongMixer,     "Song mixer",               "View", KeyPress ('x'),                   true,  true,  "A channel strip for every track of the song" },
+        { cmdHelpLine,      "Hover help",               "View", KeyPress ('?'),                   false, false, "The line along the bottom that says what is under the pointer" },
+        { cmdZoomIn,        "Zoom in",                  "View", KeyPress ('=', cmd, 0),           true,  true,  "" },
+        { cmdZoomOut,       "Zoom out",                 "View", KeyPress ('-', cmd, 0),           true,  true,  "" },
+        { cmdZoomSel,       "Zoom to selection",        "View", KeyPress ('z'),                   true,  true,  "" },
+        { cmdZoomFit,       "Zoom to fit",              "View", KeyPress ('z', shift, 0),         true,  true,  "" },
+        { cmdTaller,        "Taller tracks",            "View", {},                               true,  false, "" },
+        { cmdShorter,       "Shorter tracks",           "View", {},                               true,  false, "" },
+        { cmdFollow,        "Follow playhead",          "View", KeyPress ('f'),                   true,  true,  "The view turns the page as the playhead reaches its edge" },
+
+        { cmdAudioTrack,    "New audio track",          "Track", {},                              true,  false, "" },
+        { cmdMidiTrack,     "New MIDI track",           "Track", {},                              true,  false, "" },
+        { cmdBus,           "New bus",                  "Track", {},                              true,  false, "A track that other tracks play into, or send to" },
+        { cmdFolder,        "New folder",               "Track", {},                              true,  false, "" },
+        { cmdMaster,        "Add song master",          "Track", {},                              true,  false, "The last track of the song: everything passes through it" },
+
+        { cmdPlay,          "Play / Stop",              "Transport", KeyPress (KeyPress::spaceKey), false, false, "Play or stop the song; stops a recording" },
+        { cmdRecord,        "Record take",              "Transport", KeyPress ('r'),              false, false, "Stage and Mixer: record the whole band as one take. Studio: record the armed tracks" },
+        { cmdToStart,       "Go to start",              "Transport", KeyPress (KeyPress::returnKey), true, true, "" },
+        { cmdPrevMarker,    "Previous marker",          "Transport", KeyPress (','),              true,  true,  "" },
+        { cmdNextMarker,    "Next marker",              "Transport", KeyPress ('.'),              true,  true,  "" },
+        { cmdLoop,          "Loop",                     "Transport", KeyPress ('l'),              true,  true,  "Play the loop range round and round" },
+        { cmdPunch,         "Punch in/out",             "Transport", {},                          true,  false, "Record only inside the punch range" },
+        { cmdClick,         "Click",                    "Transport", KeyPress ('k'),              false, false, "A click on every beat while the song plays" },
+        { cmdTap,           "Tap tempo",                "Transport", {},                          false, false, "Choose this a few times in time to set the band's tempo" },
+        { cmdPrevScene,     "Previous scene",           "Transport", KeyPress (KeyPress::pageUpKey), false, false, "" },
+        { cmdNextScene,     "Next scene",               "Transport", KeyPress (KeyPress::pageDownKey), false, false, "" },
+        { cmdUpdateScene,   "Update scene",             "Transport", KeyPress ('s', cmd, 0),      false, false, "Keep the band as it is now in the current scene" },
+        { cmdSaveScene,     "Save as new scene",        "Transport", KeyPress ('s', cmd | shift, 0), false, false, "Save the band as it is now as a new scene" },
+
+        { cmdMinimise,      "Minimise",                 "Window", KeyPress ('m', cmd, 0),         false, false, "" },
+        { cmdZoomWindow,    "Zoom",                     "Window", {},                             false, false, "" },
+        { cmdPhones,        "Room and phones...",       "Window", KeyPress ('p', cmd | shift, 0), false, false, "How phones join this room" },
+        { cmdMidiMonitor,   "MIDI monitor...",          "Window", {},                             false, false, "Everything arriving from the connected MIDI devices" },
+        { cmdHatPedal,      "Hi-hat pedal...",          "Window", {},                             false, false, "What the kit's hi-hat pedal sends" },
+        { cmdDrumNotes,     "Drum notes...",            "Window", {},                             false, false, "Which note each pad of the kit plays, with Learn" },
+
+        { cmdSettings,      "Settings...",              "App", KeyPress (',', cmd, 0),            false, false, "" },
+        { cmdAudioSettings, "Audio settings...",        "App", {},                                false, false, "" },
+    };
+
+    return rows;
+}
+
+const CommandRow* commandRow (CommandID id)
+{
+    for (auto& row : commandRows())
+        if (row.id == id)
+            return &row;
+
+    return nullptr;
+}
+}
+
+//==============================================================================
 MainComponent::MainComponent()
 {
     addAndMakeVisible (masterControls);
     addAndMakeVisible (setlist);
     addChildComponent (mixer);
 
-    addChildComponent (dismissNotice);
-    ui::setStyle (dismissNotice, "ghost");
-    dismissNotice.setTooltip ("Hide this message");
-    dismissNotice.onClick = [this] { engine.studio().clearMessage(); studioChanged(); };
     engine.studio().addChangeListener (this);
     recordBand = std::make_unique<RecordBandControl> (engine);
     addAndMakeVisible (*recordBand);
 
     for (auto* tab : { &stageTab, &mixerTab, &studioTab })
+    {
         addAndMakeVisible (tab);
+        ui::setStyle (*tab, "tab");
+        tab->setWantsKeyboardFocus (false);
+    }
 
+    stageTab.setTooltip ("The room: who is playing what, and through which plugin (Cmd-1)");
+    mixerTab.setTooltip ("The main mix, and each player's own mix (Cmd-2)");
+    studioTab.setTooltip ("The song: its tracks, takes and timeline (Cmd-3)");
     stageTab.onClick = [this] { showMixer (false); };
     mixerTab.onClick = [this] { showMixer (true); };
     studioTab.onClick = [this] { showStudio(); };
-    showMixer (false);
 
-    // The top bar reads left to right as: where you are (the two tabs), the one main action (amber),
-    // then the quieter set-up buttons, the audio device's read-out, and the master volume.
-    ui::setStyle (stageTab, "tab");
-    ui::setStyle (mixerTab, "tab");
-    ui::setStyle (studioTab, "tab");
-    ui::setStyle (addButton, "primary");
-    ui::setStyle (settingsButton, "gear");   // drawn as a gear, in the far corner
+    // THE SHELL STRIP holds only what is global: the tabs, the recording state with Stop, the audio engine's
+    // health, the output master and the settings gear. Everything that belongs to a tab is in that tab's toolbar.
+    for (auto* c : std::initializer_list<Component*> { &recordingState, &engineStatus, &settingsButton, &helpLine })
+        addAndMakeVisible (c);
+
+    addChildComponent (stopButton);
+    stopButton.setTooltip ("Stop the recording (space bar)");
+    stopButton.onClick = [this]
+    {
+        if (engine.studio().isRecording())   engine.studio().stop();
+        else                                 engine.stopRecording();   // (a recording straight to WAV files)
+
+        studioChanged();
+    };
+    recordingState.setTooltip ("What is being recorded, into which song, and for how long");
+    ui::setHelp (recordingState, "Recording");
+    ui::setHelp (engineStatus, "Audio engine");
+    engineStatus.onClick = [this] { showAudioSettings(); };
+    ui::setStyle (settingsButton, "gear");
+    settingsButton.setTooltip ("Audio interface, phones, recording options, plugin scan and the MIDI monitor (Cmd-comma)");
+    settingsButton.onClick = [this] { showSettingsMenu(); };
+
+    // THE STAGE AND MIXER TOOLBAR: Add player, the setlist's scenes, the band's click and tempo, and Record take.
     ui::setStyle (transportButton, "transport");
+    transportButton.getProperties().set ("unit", "bpm");
+    ui::setStyle (clickButton, "pill");
 
-    addAndMakeVisible (transportButton);
-    transportButton.setTooltip ("Play, record, tempo and click (space bar plays and stops)");
+    for (auto* c : std::initializer_list<Component*> { &transportButton, &clickButton, &addButton })
+        addAndMakeVisible (c);
+
+    transportButton.setTooltip ("The band's tempo. Click for tap tempo, the time signature and recording straight to WAV files");
     transportButton.onClick = [this] { showTransport(); };
+    clickButton.setTooltip ("A click on every beat while the song plays (K)");
+    clickButton.onClick = [this] { engine.setClick (clickButton.getToggleState()); };
+    addButton.setTooltip ("Add a drummer, guitarist, bassist, keyboard player or singer, or bring back a saved player");
+    addButton.onClick = [this] { showAddMenu(); };
+
     setWantsKeyboardFocus (true);
     addAndMakeVisible (room);
     addAndMakeVisible (strip);
-    addAndMakeVisible (addButton);
-    addAndMakeVisible (settingsButton);
+    showMixer (false);
+
+    // The hover-help line: shown unless it was hidden from the View menu (which is remembered).
+    helpShown = ! engine.dataFolder().getChildFile ("hide-help").existsAsFile();
+    setHelpShown (helpShown);
+
+    // The menu bar, and the commands behind it.
+    commands.registerAllCommandsForTarget (this);
+    commands.setFirstCommandTarget (this);
+    setApplicationCommandManagerToWatch (&commands);
+
+   #if JUCE_MAC
+    {
+        PopupMenu appItems;
+        appItems.addCommandItem (&commands, cmdSettings);
+        appItems.addCommandItem (&commands, cmdAudioSettings);
+        MenuBarModel::setMacMainMenu (this, &appItems);
+    }
+   #endif
 
     // Developer aid, only in a test copy: the Studio's test driver (StudioTest.cpp) lives in the Studio tab, so open it.
     if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty() && SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_TEST", {}).isNotEmpty())
         MessageManager::callAsync ([safe = SafePointer<MainComponent> (this)] { if (safe != nullptr) safe->showStudio(); });
-
-    addButton.setTooltip ("Add a drummer, guitarist, bassist, keyboard player or singer");
-    addButton.onClick = [this] { showAddMenu(); };
-    settingsButton.setTooltip ("Audio interface, phones, recording options, plugin scan and the MIDI monitor");
-    settingsButton.onClick = [this] { showSettingsMenu(); };
-
 
     room.onSelectionChanged = [this] { strip.refresh(); resized(); };
     room.onContextMenu = [this] (int id, Component* target) { showPluginMenu (id, target, true); };
@@ -2725,11 +3071,16 @@ MainComponent::MainComponent()
     engine.addChangeListener (this);
     changeListenerCallback (nullptr);
     startTimerHz (30);
-    setSize (1280, 800);
+    setSize (1440, 900);
 }
 
 MainComponent::~MainComponent()
 {
+   #if JUCE_MAC
+    MenuBarModel::setMacMainMenu (nullptr);
+   #endif
+
+    setApplicationCommandManagerToWatch (nullptr);
     studioView.reset();   // (it listens to the engine, so it goes first)
     engine.studio().removeChangeListener (this);
     engine.removeChangeListener (this);
@@ -2737,12 +3088,18 @@ MainComponent::~MainComponent()
 
 void MainComponent::paint (Graphics& g)
 {
-    g.fillAll (ui::background);
-    g.setColour (ui::card);
-    g.fillRect (0, 0, getWidth(), topBarHeight);
-    // the logo: a room with its door, seen from above, and the "live" light in it
+    g.fillAll (ui::bg1);
+
+    // the shell strip
+    g.setColour (ui::bg3);
+    g.fillRect (0, 0, getWidth(), ui::shellHeight);
+    g.setColour (ui::lineDark);
+    g.fillRect (0, ui::shellHeight - 1, getWidth(), 1);
+    g.fillRect (studioTab.getRight(), 0, 1, ui::shellHeight - 1);   // (each tab draws the line at its left; this closes the last)
+
+    // the logo mark alone keeps its colour: a room with its door, seen from above, and the "live" light in it
     {
-        const auto box = Rectangle<float> (11.0f, (float) topBarHeight * 0.5f - 14.0f, 28.0f, 28.0f);
+        const auto box = Rectangle<float> (9.0f, (float) (ui::shellHeight - 1) * 0.5f - 10.0f, 20.0f, 20.0f);
         const auto scale = box.getWidth() / 180.0f;   // (the mark is drawn on a 180 square)
         const auto fit = AffineTransform::scale (scale).translated (box.getX(), box.getY());
 
@@ -2753,7 +3110,7 @@ void MainComponent::paint (Graphics& g)
         room.lineTo (132.0f, 30.0f);   room.quadraticTo (150.0f, 30.0f, 150.0f, 48.0f);
         room.lineTo (150.0f, 132.0f);  room.quadraticTo (150.0f, 150.0f, 132.0f, 150.0f);
         room.lineTo (106.0f, 150.0f);
-        g.setColour (ui::text);
+        g.setColour (ui::text1);
         room.applyTransform (fit);
         g.strokePath (room, PathStrokeType (14.0f * scale, PathStrokeType::curved, PathStrokeType::rounded));
 
@@ -2770,130 +3127,244 @@ void MainComponent::paint (Graphics& g)
         }
     }
 
-    g.setColour (ui::text);
-    g.setFont (ui::font (12.5f, ui::Weight::bold).withExtraKerningFactor (0.16f));
-    g.drawText ("LIVE ROOM", 44, 0, 110, topBarHeight, Justification::centredLeft);
-    g.setColour (Colours::black.withAlpha (0.6f));
-    g.fillRect (0, topBarHeight - 1, getWidth(), 1);
+    // the lines that divide the shell strip's groups
+    g.setColour (ui::lineDark);
 
-    // the tabs share one sunk slot, like a switch
-    const auto slot = stageTab.getBounds().getUnion (studioTab.getBounds()).toFloat();
-    g.setColour (ui::well);
-    g.fillRoundedRectangle (slot, ui::corner + 1.0f);
-    g.setColour (Colours::white.withAlpha (0.05f));
-    g.drawRoundedRectangle (slot.reduced (0.5f), ui::corner + 1.0f, 1.0f);
+    for (const auto x : { engineStatus.getX() - 7, masterControls.getX() - 7, settingsButton.getX() - 7 })
+        g.fillRect (x, 0, 1, ui::shellHeight - 1);
 
-    // The audio device's read-out: its name, with the rate, buffer and latency smaller beneath. Anything else
-    // (a notice, or the progress of a plugin scan) is a message, shown brighter, on up to two lines.
-    const auto parts = StringArray::fromTokens (statusText, "|", {});
-
-    if (parts.size() > 1)
-    {
-        StringArray details;
-
-        for (int i = 1; i < parts.size(); ++i)
-            details.add (parts[i].trim());
-
-        // if the details don't all fit, the middle ones go first: nothing is shown cut off
-        const auto dot = String::fromUTF8 ("  \xc2\xb7  ");
-
-        while (details.size() > 1 && GlyphArrangement::getStringWidth (ui::small(), details.joinIntoString (dot)) > (float) statusArea.getWidth())
-            details.remove (details.size() / 2);
-
-        if (details.size() == 1 && GlyphArrangement::getStringWidth (ui::small(), details[0]) > (float) statusArea.getWidth())
-            details.clear();
-
-        g.setColour (ui::text.withAlpha (0.85f));
-        g.setFont (ui::font (11.0f, ui::Weight::medium));
-        g.drawText (parts[0].trim(), statusArea.withHeight (statusArea.getHeight() / 2).translated (0, 1), Justification::bottomRight, true);
-        g.setColour (ui::dimText);
-        g.setFont (ui::small());
-        g.drawText (details.joinIntoString (String::fromUTF8 ("  \xc2\xb7  ")),
-                    statusArea.withTrimmedTop (statusArea.getHeight() / 2).translated (0, 1), Justification::topRight, true);
-    }
-    else
-    {
-        g.setColour (ui::text.withAlpha (0.9f));
-        g.setFont (ui::font (11.0f));
-        g.drawFittedText (statusText, statusArea, Justification::centredRight, 2, 1.0f);
-    }
-
-    g.setColour (ui::line);
-    g.fillRect (masterControls.getX() - 13, 14, 1, topBarHeight - 28);
-
-    // What the Studio has to say (a recording that stopped and why, a save that failed), on whichever tab is showing.
-    if (! noticeArea.isEmpty())
-    {
-        g.setColour (Colour (0xff3b2c14));
-        g.fillRect (noticeArea);
-        g.setColour (Colours::black.withAlpha (0.5f));
-        g.fillRect (noticeArea.withTop (noticeArea.getBottom() - 1));
-        auto row = noticeArea.reduced (16, 0).withTrimmedRight (90);
-        g.setColour (ui::accent);
-        studio::icons::draw (g, studio::icons::warning(), row.removeFromLeft (18).toFloat(), 15.0f);
-        row.removeFromLeft (8);
-        g.setColour (Colour (0xfff3dcae));
-        g.setFont (ui::font (12.0f, ui::Weight::medium));
-        g.drawFittedText (studioMessage, row, Justification::centredLeft, 2, 0.9f);
-    }
-
-    if (studioShown)   // the Studio has a transport bar of its own in place of this strip
+    if (toolbarArea.isEmpty())   // the Studio has its own song tabs and transport bar in place of this toolbar
         return;
 
-    // the strip the Transport button sits on, matching the setlist bar beside it
-    g.setColour (ui::panel);
-    g.fillRect (0, setlist.getY(), setlist.getX(), SetlistBar::height);   // (under the Studio's message strip, when that is showing)
-    g.setColour (Colours::black.withAlpha (0.55f));
-    g.fillRect (0, setlist.getY() + SetlistBar::height - 1, setlist.getX(), 1);
+    // the Stage and Mixer toolbar
+    g.setColour (ui::bg3);
+    g.fillRect (toolbarArea);
+    g.setColour (ui::lineDark);
+    g.fillRect (toolbarArea.withTop (toolbarArea.getBottom() - 1));
+
+    for (const auto x : { setlist.getX() - 1, clickButton.getX() - 7, recordBand->getX() - 1 })
+        g.fillRect (x, toolbarArea.getY(), 1, toolbarArea.getHeight() - 1);
 }
+
+void MainComponent::paintOverChildren (Graphics&) {}
 
 void MainComponent::resized()
 {
     auto area = getLocalBounds();
-    auto top = area.removeFromTop (topBarHeight).withSizeKeepingCentre (getWidth() - 32, ui::controlHeight);
-    top.removeFromLeft (131);                                  // the logo and the app's name
-    stageTab.setBounds (top.removeFromLeft (66).expanded (0, 2));
-    mixerTab.setBounds (top.removeFromLeft (66).expanded (0, 2));
-    studioTab.setBounds (top.removeFromLeft (66).expanded (0, 2));
-    top.removeFromLeft (20);
-    addButton.setBounds (top.removeFromLeft (106));
-    top.removeFromLeft (14);
-    recordBand->setBounds (top.removeFromLeft (RecordBandControl::width).withSizeKeepingCentre (RecordBandControl::width, 38));
-    top.removeFromLeft (12);
-    settingsButton.setBounds (top.removeFromRight (ui::controlHeight));   // the gear, in the far corner
-    top.removeFromRight (12);
-    masterControls.setBounds (top.removeFromRight (getWidth() >= 1400 ? 300 : 236).expanded (0, 4));   // (a shorter slider in a narrow window)
-    top.removeFromRight (26);                                  // a hairline divides the read-out from the master volume
-    statusArea = top.getWidth() >= 120 ? top.expanded (0, 4) : Rectangle<int>();   // (no room: the read-out is left out, never cut off)
 
-    // the Studio's message, when it has one: a strip under the top bar on every tab, with a way to put it away
-    noticeArea = studioMessage.isNotEmpty() ? area.removeFromTop (34) : Rectangle<int>();
-    dismissNotice.setVisible (! noticeArea.isEmpty());
-    dismissNotice.setBounds (noticeArea.withTrimmedRight (16).removeFromRight (78).withSizeKeepingCentre (78, 24));
+    // the shell strip: logo, tabs, then from the right the gear, the output master, the engine's health and the recording state
+    auto shell = area.removeFromTop (ui::shellHeight).withTrimmedBottom (1);
+    shell.removeFromLeft (38);
+    stageTab.setBounds (shell.removeFromLeft (62));
+    mixerTab.setBounds (shell.removeFromLeft (62));
+    studioTab.setBounds (shell.removeFromLeft (64));
+    shell.removeFromLeft (14);
+    shell.removeFromRight (8);
+    settingsButton.setBounds (shell.removeFromRight (ui::controlHeight).withSizeKeepingCentre (ui::controlHeight, ui::controlHeight));
+    shell.removeFromRight (13);
+    masterControls.setBounds (shell.removeFromRight (MasterControls::width));
+    shell.removeFromRight (13);
+    const auto statusWidth = jmin (engineStatus.idealWidth(), 380, jmax (120, shell.getWidth() - 300));   // (a long name is cut short, never the recording clock)
+    engineStatus.setBounds (shell.removeFromRight (statusWidth).withSizeKeepingCentre (statusWidth, ui::controlHeight));
+    shell.removeFromRight (13);
+
+    if (stopButton.isVisible())
+    {
+        stopButton.setBounds (shell.removeFromRight (52).withSizeKeepingCentre (52, ui::controlHeight));
+        shell.removeFromRight (4);
+    }
+
+    const auto stateWidth = jmin (recordingState.idealWidth(), shell.getWidth());
+    recordingState.setBounds (shell.removeFromRight (stateWidth).withSizeKeepingCentre (stateWidth, ui::controlHeight));
+
+    // the hover-help line along the bottom
+    if (helpLine.isVisible())
+        helpLine.setBounds (area.removeFromBottom (ui::helpHeight));
 
     if (studioView != nullptr)
-        studioView->setBounds (area);   // the Studio takes everything under the top bar
+        studioView->setBounds (area);   // the Studio takes everything between the shell strip and the help line
 
-    auto bar = area.removeFromTop (SetlistBar::height);
-    transportButton.setBounds (bar.removeFromLeft (214).withTrimmedLeft (16).withTrimmedRight (8).withSizeKeepingCentre (190, ui::controlHeight));
-    setlist.setBounds (bar);
+    // the Stage and Mixer toolbar
+    toolbarArea = studioShown ? Rectangle<int>() : area.removeFromTop (ui::toolbarHeight);
+    auto bar = toolbarArea.withTrimmedBottom (1).reduced (8, 0);
+    const auto inBar = [&bar] (int width, int height = ui::controlHeight) { return bar.removeFromLeft (width).withSizeKeepingCentre (width, height); };
+    addButton.setBounds (inBar (78));
+    bar.removeFromLeft (7);
+    recordBand->setBounds (bar.removeFromRight (RecordBandControl::width));
+    bar.removeFromRight (7);
+    transportButton.setBounds (bar.removeFromRight (78).withSizeKeepingCentre (78, ui::controlHeight));
+    bar.removeFromRight (4);
+    clickButton.setBounds (bar.removeFromRight (44).withSizeKeepingCentre (44, ui::controlHeight));
+    bar.removeFromRight (7);
+    setlist.setBounds (bar.withTop (toolbarArea.getY()).withBottom (toolbarArea.getBottom()));
+
     mixer.setBounds (area);
     strip.setBounds (area.removeFromBottom (strip.idealHeight()));
     room.setBounds (area);
 }
 
-void MainComponent::setStatus (const String& text)
+void MainComponent::startNewSongInTopBar()
 {
-    if (statusText != text)
+    if (studioShown)   // (the toolbar with the song's name is not showing: the Studio's own tabs take the name)
+        studioTab_().songs.startNewSong();
+    else
+        recordBand->startNewSong();
+}
+
+studio::StudioView& MainComponent::studioTab_()
+{
+    if (studioView == nullptr)
     {
-        statusText = text;
-        repaint (statusArea);
+        // made the first time it is wanted (see MainComponent.h)
+        studioView = std::make_unique<studio::StudioView> (engine);
+        addChildComponent (*studioView);
+        studioView->onStatus = [this] (const String& left, const String& right)
+        {
+            studioIdle = left;
+            studioSaved = right;
+            updateHelpLine();
+        };
+        studioView->drawOwnStatus = ! helpLine.isVisible();
+        resized();
+    }
+
+    return *studioView;
+}
+
+//==============================================================================
+void MainComponent::updateShell()
+{
+    // RECORDING STATE: what is recording, into which song and for how long, with Stop beside it; a dim light otherwise.
+    auto& recorder = engine.studio();
+    const auto recording = recorder.isRecording() || engine.isRecording();
+
+    if (recorder.isRecording())
+    {
+        const auto seconds = (int64) ((double) recorder.position() / recorder.project().sampleRate());
+        const auto counting = recorder.isCountingIn();
+        const auto blinkOff = counting && (Time::getMillisecondCounter() / 250) % 2 == 1;   // the count-in blinks twice a second
+        recordingState.set (blinkOff ? ui::recDim : ui::rec,
+                            recorder.isRecordingBand() ? recorder.recordingTakeName() : String ("Armed tracks"),
+                            recorder.currentSong().isNotEmpty() ? recorder.currentSong() : String ("Untitled"),
+                            counting ? String ("Count-in") : String (seconds / 60).paddedLeft ('0', 2) + ":" + String (seconds % 60).paddedLeft ('0', 2));
+    }
+    else if (engine.isRecording())   // (straight to WAV files, from the click and tempo panel)
+    {
+        const auto seconds = (int) engine.recordingSeconds();
+        recordingState.set (ui::rec, "WAV files", {}, String (seconds / 60).paddedLeft ('0', 2) + ":" + String (seconds % 60).paddedLeft ('0', 2));
+    }
+    else
+    {
+        recordingState.set (ui::textOff, {}, "Not recording", {}, ui::text3);
+    }
+
+    stopButton.setVisible (recording);
+
+    // ENGINE STATUS, judged: green when all is well, orange for something to look at (the Mac's own speakers,
+    // a long round trip), red when there is no device to play through. A click opens Audio settings.
+    auto light = ui::ok;
+    auto colour = ui::text2;
+    String text, tip;
+
+    if (auto* device = engine.deviceManager.getCurrentAudioDevice())
+    {
+        const auto sr = device->getCurrentSampleRate();
+        const auto latencyMs = sr > 0 ? 1000.0 * (device->getCurrentBufferSizeSamples() + device->getInputLatencyInSamples() + device->getOutputLatencyInSamples()) / sr : 0.0;
+        const auto name = device->getName();
+        const auto builtIn = name.containsIgnoreCase ("MacBook") || name.containsIgnoreCase ("Built-in") || name.containsIgnoreCase ("Speakers")
+                              || name.containsIgnoreCase ("iMac") || name.containsIgnoreCase ("Mac mini") || name.containsIgnoreCase ("Mac Studio");
+        const auto dot = String::fromUTF8 (" \xc2\xb7 ");
+        const auto khz = sr / 1000.0;
+        text = name + dot + (std::abs (khz - std::round (khz)) < 0.01 ? String (roundToInt (khz)) : String (khz, 1)) + " kHz" + dot + String (latencyMs, 1) + " ms";
+        tip = "The audio device, its sample rate and the round trip from input to output (" + String (device->getCurrentBufferSizeSamples()) + " samples a block). Click for Audio settings.";
+
+        if (builtIn)
+        {
+            light = ui::warn;
+            tip = "Sound is going through the Mac's own speakers or microphone, not an audio interface. Click to choose the interface in Audio settings.";
+        }
+        else if (latencyMs > 20.0)
+        {
+            light = ui::warn;
+            tip = "The round trip from input to output is long (" + String (latencyMs, 1) + " ms), so players hear themselves late. Click for Audio settings and choose a smaller buffer.";
+        }
+
+        if (light == ui::warn)
+            colour = ui::warn;
+    }
+    else
+    {
+        light = ui::bad;
+        colour = ui::text1;
+        text = engine.deviceSummary();
+        tip = "There is no audio device to play through. Click for Audio settings.";
+    }
+
+    engineStatus.set (light, {}, text, {}, colour);
+    engineStatus.setTooltip (tip);
+
+    // (the read-outs are as wide as their words: when those change, the strip is laid out again)
+    String widths;
+    widths << engineStatus.idealWidth() << " " << recordingState.idealWidth() << " " << (int) recording;
+
+    if (widths != shellWidths)
+    {
+        shellWidths = widths;
+        resized();
+        repaint (0, 0, getWidth(), ui::shellHeight);
     }
 }
 
-void MainComponent::startNewSongInTopBar()
+void MainComponent::updateHelpLine()
 {
-    recordBand->startNewSong();
+    // The right-hand end of the help line: the Studio's message if it has one (a recording that stopped and why,
+    // a save that failed; a click puts it away), else a passing notice (a plugin scan, where a recording went),
+    // and on the Studio tab whether the song is saved.
+    if (studioMessage.isNotEmpty())
+    {
+        helpLine.onDismiss = [this] { engine.studio().clearMessage(); studioChanged(); };
+        helpLine.setMessage (studioMessage, ui::warn, studioShown ? studioSaved : String());
+    }
+    else
+    {
+        helpLine.onDismiss = nullptr;
+        helpLine.setMessage (statusText, ui::text3, studioShown ? studioSaved : String());
+    }
+
+    helpLine.setIdleText (studioShown ? studioIdle : String());
+
+    // A message must be seen even with the help line hidden: the line comes back while there is one.
+    const auto wanted = helpShown || studioMessage.isNotEmpty();
+
+    if (wanted != helpLine.isVisible())
+    {
+        helpLine.setVisible (wanted);
+
+        if (studioView != nullptr)
+            studioView->drawOwnStatus = ! wanted;
+
+        // floating tips are only for when the help line is not there to say the same thing
+        if (wanted)   tooltips.reset();
+        else          tooltips = std::make_unique<TooltipWindow> (this, 700);
+
+        resized();
+        repaint();
+    }
+}
+
+void MainComponent::setHelpShown (bool shouldShow)
+{
+    helpShown = shouldShow;
+    const auto flag = engine.dataFolder().getChildFile ("hide-help");
+
+    if (shouldShow)                    flag.deleteFile();
+    else if (! flag.existsAsFile())    flag.create();
+
+    if (! shouldShow && tooltips == nullptr && ! helpLine.isVisible())
+        tooltips = std::make_unique<TooltipWindow> (this, 700);
+
+    updateHelpLine();
+    commands.commandStatusChanged();
 }
 
 void MainComponent::studioChanged()
@@ -2903,13 +3374,28 @@ void MainComponent::studioChanged()
     const auto state = recorder.isCountingIn() ? 2 : recorder.isRecording() ? 1 : 0;
 
     recordBand->refresh();
+    updateShell();
 
     if (message != studioMessage || state != studioState)
     {
         studioMessage = message;
         studioState = state;
+        updateHelpLine();
         resized();
         repaint();
+    }
+
+    // The menus are rebuilt only when something they show has changed: what Undo would take back, what can be done now.
+    String now;
+    now << state << "|" << (int) studioShown << (int) mixerShown << "|" << recorder.currentSong() << "|" << recorder.songTabs().size()
+        << "|" << (recorder.canUndo() ? recorder.project().undo.getUndoDescription() : String()) << "|" << (int) recorder.canRedo()
+        << "|" << recorder.countInBars() << (int) engine.transport.clickOn.load() << engine.currentScene << engine.scenes.size();
+
+    if (now != menuState)
+    {
+        menuState = now;
+        commands.commandStatusChanged();
+        menuItemsChanged();
     }
 }
 
@@ -2929,7 +3415,24 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster* source)
     strip.refresh();
     resized();
     const auto showNotice = engine.notice.isNotEmpty() && Time::getMillisecondCounterHiRes() < engine.noticeUntil;
-    setStatus (engine.isScanning() ? engine.scanStatus : showNotice ? engine.notice : engine.deviceSummary());
+    statusText = engine.isScanning() ? engine.scanStatus : showNotice ? engine.notice : String();
+    updateHelpLine();
+}
+
+void MainComponent::togglePlay()
+{
+    auto& song = engine.studio();
+
+    if (studioShown && studioView != nullptr)        studioView->bar.togglePlay();   // (from where the playhead is)
+    else if (song.isRecording())                     song.stop();
+    else                                             engine.setPlaying (! (song.isPlaying() || engine.transport.playing.load()));
+}
+
+void MainComponent::recordTake()
+{
+    if (engine.studio().isRecording())               engine.studio().stop();
+    else if (studioShown && studioView != nullptr)   studioView->bar.toggleRecord();   // the armed tracks
+    else                                             recordBand->press();              // the whole band, as one take
 }
 
 bool MainComponent::keyPressed (const KeyPress& key)
@@ -2938,21 +3441,32 @@ bool MainComponent::keyPressed (const KeyPress& key)
     if (dynamic_cast<TextEditor*> (getCurrentlyFocusedComponent()) != nullptr || recordBand->typing())
         return false;
 
-    if (studioShown && studioView != nullptr)   // the Studio has its own keys (space plays its timeline from where the playhead is)
-        return studioView->keyPressed (key);
+    // The Studio has its own keys (space plays its timeline from where the playhead is); what it has no use
+    // for falls through to the keys every tab shares.
+    if (studioShown && studioView != nullptr && studioView->keyPressed (key))
+        return true;
 
-    if (key == KeyPress::spaceKey)   { engine.setPlaying (! engine.transport.playing.load()); return true; }
+    if (key.getTextCharacter() == '?')   { setHelpShown (! helpShown); return true; }
 
-    // Step through the setlist from the keyboard.
-    if (key == KeyPress::rightKey || key == KeyPress::pageDownKey)   { engine.stepScene (1);  return true; }
-    if (key == KeyPress::leftKey  || key == KeyPress::pageUpKey)     { engine.stepScene (-1); return true; }
+    if (! studioShown)
+    {
+        // Step through the setlist from the keyboard.
+        if (key == KeyPress::rightKey)   { engine.stepScene (1);  return true; }
+        if (key == KeyPress::leftKey)    { engine.stepScene (-1); return true; }
+    }
+
+    // Everything else is a command of the menu bar, found by its key: space plays and stops the song on every
+    // tab, K is the click, Cmd-1, 2 and 3 are the tabs.
+    if (const auto id = commands.getKeyMappings()->findCommandForKeyPress (key); id != 0)
+        if (auto* row = commandRow (id); row != nullptr && ! (row->studioOnly && row->sentAsKey))   // (the Studio has already had its own keys)
+            return commands.invokeDirectly (id, false);
 
     return false;
 }
 
 void MainComponent::timerCallback()
 {
-    if (ticks % 5 == 0)   // (the count-in ends without a change message)
+    if (ticks % 5 == 0)   // (the count-in ends without a change message, and the recording clock runs)
         studioChanged();
 
     engine.updateMeters();
@@ -2965,17 +3479,34 @@ void MainComponent::timerCallback()
     if (mixerShown)
         mixer.tick();
 
-    if (engine.isRecording())   // keep the recording clock on the button ticking
-        updateTransportButton();
+    if (engine.studio().isCountingIn() && ticks % 4 == 0)   // (the count-in's light blinks)
+        recordBand->repaint();
 
     if (engine.notice.isNotEmpty() && Time::getMillisecondCounterHiRes() >= engine.noticeUntil)   // a notice has run its course
     {
         engine.notice.clear();
-        setStatus (engine.isScanning() ? engine.scanStatus : engine.deviceSummary());
+        statusText = engine.isScanning() ? engine.scanStatus : String();
+        updateHelpLine();
     }
 
     if (++ticks % 90 == 0)   // autosave a few seconds after any change
         engine.saveIfDirty();
+}
+
+void MainComponent::tabChanged()
+{
+    const auto bar = ! studioShown;
+
+    for (auto* c : std::initializer_list<Component*> { &setlist, &transportButton, &clickButton, &addButton, recordBand.get() })
+        c->setVisible (bar);
+
+    stageTab.setToggleState (! mixerShown && ! studioShown, dontSendNotification);
+    mixerTab.setToggleState (mixerShown, dontSendNotification);
+    studioTab.setToggleState (studioShown, dontSendNotification);
+    resized();
+    studioChanged();
+    updateHelpLine();
+    repaint();
 }
 
 void MainComponent::showMixer (bool show, int mixOwnerId)
@@ -2989,18 +3520,15 @@ void MainComponent::showMixer (bool show, int mixOwnerId)
     mixer.setVisible (show);
     room.setVisible (! show);
     strip.setVisible (! show);
-    setlist.setVisible (true);
-    transportButton.setVisible (true);
-
-    for (auto* tab : { &stageTab, &mixerTab })
-        tab->setToggleState ((tab == &mixerTab) == show, dontSendNotification);   // drawn as the raised half of the switch
-
-    studioTab.setToggleState (false, dontSendNotification);
 
     if (show)
         mixer.selectMix (mixOwnerId);
 
-    repaint();
+    if (recordBand != nullptr)
+        tabChanged();
+
+    if (isShowing())
+        grabKeyboardFocus();
 }
 
 void MainComponent::showStudio()
@@ -3008,26 +3536,277 @@ void MainComponent::showStudio()
     mixerShown = false;
     studioShown = true;
 
-    for (auto* c : std::initializer_list<Component*> { &mixer, &room, &strip, &setlist, &transportButton })
+    for (auto* c : std::initializer_list<Component*> { &mixer, &room, &strip })
         c->setVisible (false);
 
-    for (auto* tab : { &stageTab, &mixerTab, &studioTab })
-        tab->setToggleState (tab == &studioTab, dontSendNotification);
-
-    if (studioView == nullptr)
-    {
-        // made the first time the tab is opened (see MainComponent.h)
-        studioView = std::make_unique<studio::StudioView> (engine);
-        addChildComponent (*studioView);
-        resized();
-    }
-
-    studioView->setVisible (true);
-    studioView->toFront (true);
-    dismissNotice.toFront (false);
-    repaint();
+    auto& view = studioTab_();
+    tabChanged();
+    view.setVisible (true);
+    view.toFront (true);
 }
 
+//==============================================================================
+// THE MENU BAR
+StringArray MainComponent::getMenuBarNames()
+{
+    return { "File", "Edit", "View", "Track", "Transport", "Window", "Help" };
+}
+
+void MainComponent::getAllCommands (Array<CommandID>& all)
+{
+    for (auto& row : commandRows())
+        all.add (row.id);
+}
+
+void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
+{
+    auto* row = commandRow (id);
+
+    if (row == nullptr)
+        return;
+
+    auto& song = engine.studio();
+    const auto recording = song.isRecording();
+    String name (row->name);
+    auto active = ! row->studioOnly || studioShown;   // a Studio command keeps its name on the other tabs, and is unavailable there
+    auto ticked = false;
+
+    switch (id)
+    {
+        case cmdUndo:           active = active && song.canUndo(); if (song.canUndo()) name = "Undo " + song.project().undo.getUndoDescription(); break;
+        case cmdRedo:           active = active && song.canRedo(); break;
+        case cmdNewSong:
+        case cmdRenameSong:     active = ! recording; break;
+        case cmdCloseSong:      active = ! recording && song.songTabs().size() > 1; break;
+        case cmdShowSongFiles:  active = song.project().folder() != File(); break;
+        case cmdStage:          ticked = ! mixerShown && ! studioShown; break;
+        case cmdMixer:          ticked = mixerShown; break;
+        case cmdStudio:         ticked = studioShown; break;
+        case cmdHelpLine:       ticked = helpShown; break;
+        case cmdSongMixer:      ticked = studioShown && studioView != nullptr && studioView->mixer.isVisible(); break;
+        case cmdClick:          ticked = engine.transport.clickOn.load(); break;
+        case cmdRecord:         name = recording ? "Stop recording" : "Record take"; break;
+        case cmdMaster:         active = active && ! song.project().masterTrack().isValid(); break;
+        case cmdAudioTrack:
+        case cmdMidiTrack:
+        case cmdBus:
+        case cmdFolder:         active = active && ! recording; break;
+        case cmdPrevScene:      active = engine.currentScene > 0; break;
+        case cmdNextScene:      active = ! engine.scenes.isEmpty() && engine.currentScene < engine.scenes.size() - 1; break;
+        case cmdUpdateScene:    active = isPositiveAndBelow (engine.currentScene, engine.scenes.size()); break;
+        case cmdDrumNotes:
+        {
+            active = false;
+
+            for (auto* m : engine.members)
+                active = active || (m->processor() != nullptr && isSuperior (*m));
+
+            break;
+        }
+        default: break;
+    }
+
+    info.setInfo (name, row->about, row->menu, 0);
+    info.setActive (active);
+    info.setTicked (ticked);
+
+    if (row->key.isValid())
+        info.addDefaultKeypress (row->key.getKeyCode(), row->key.getModifiers());
+}
+
+PopupMenu MainComponent::getMenuForIndex (int, const String& name)
+{
+    PopupMenu menu;
+    const auto add = [this, &menu] (std::initializer_list<CommandID> ids)
+    {
+        for (const auto id : ids)
+        {
+            if (id == 0)   menu.addSeparator();
+            else           menu.addCommandItem (&commands, id);
+        }
+    };
+
+    auto& song = engine.studio();
+
+    if (name == "File")
+    {
+        add ({ cmdNewSong });
+
+        // every song: the ones with a tab first (the open one ticked), then the ones put away
+        PopupMenu songs;
+        auto names = song.songTabs();
+        const auto tabs = names.size();
+
+        for (const auto& other : studio::Project::namesIn (song.projectsFolder()))
+            if (! names.contains (other))
+                names.add (other);
+
+        for (int i = 0; i < names.size(); ++i)
+        {
+            if (i == tabs && tabs > 0)
+                songs.addSeparator();
+
+            songs.addItem (firstOpenSong + i, names[i].isNotEmpty() ? names[i] : String ("Untitled"), ! song.isRecording(), names[i] == song.currentSong());
+        }
+
+        menu.addSubMenu ("Open song", songs);
+        add ({ cmdCloseSong, cmdRenameSong, 0, cmdExport, cmdShowSongFiles, 0, cmdAddPlayer });
+
+        if (const auto saved = engine.savedMembers(); ! saved.isEmpty())
+        {
+            PopupMenu players;
+
+            for (int i = 0; i < saved.size(); ++i)
+                players.addItem (firstSavedPlayer + i, saved.getReference (i).name
+                                                          + (saved.getReference (i).summary.isNotEmpty() ? "  (" + saved.getReference (i).summary + ")" : String()));
+
+            menu.addSubMenu ("Saved players", players);
+        }
+    }
+    else if (name == "Edit")
+    {
+        add ({ cmdUndo, cmdRedo, 0, cmdDuplicate, cmdDelete, cmdSelectAll, 0, cmdSplit, cmdMuteClip, 0, cmdSplitTool, cmdSnap });
+    }
+    else if (name == "View")
+    {
+        add ({ cmdStage, cmdMixer, cmdStudio, 0, cmdSongMixer, cmdHelpLine, 0, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, 0, cmdFollow });
+    }
+    else if (name == "Track")
+    {
+        add ({ cmdAudioTrack, cmdMidiTrack, cmdBus, cmdFolder, cmdMaster });
+    }
+    else if (name == "Transport")
+    {
+        add ({ cmdPlay, cmdRecord, 0, cmdToStart, cmdPrevMarker, cmdNextMarker, 0, cmdLoop, cmdPunch, cmdClick });
+
+        PopupMenu countIn;
+
+        for (int bars = 0; bars <= 4; ++bars)
+            countIn.addItem (firstCountIn + bars, bars == 0 ? String ("None") : String (bars) + (bars == 1 ? " bar" : " bars"), true, bars == song.countInBars());
+
+        menu.addSubMenu ("Count-in", countIn);
+        add ({ cmdTap, 0, cmdPrevScene, cmdNextScene, cmdUpdateScene, cmdSaveScene });
+    }
+    else if (name == "Window")
+    {
+        add ({ cmdMinimise, cmdZoomWindow, 0, cmdPhones, cmdMidiMonitor, cmdHatPedal, cmdDrumNotes });
+    }
+    else if (name == "Help")
+    {
+        add ({ cmdHelpLine });
+    }
+
+    return menu;
+}
+
+void MainComponent::menuItemSelected (int itemId, int)
+{
+    // (the items that are not commands: the lists inside the submenus)
+    auto& song = engine.studio();
+
+    if (itemId >= firstSavedPlayer)
+    {
+        const auto saved = engine.savedMembers();
+
+        if (isPositiveAndBelow (itemId - firstSavedPlayer, saved.size()))
+            if (auto* m = engine.addSavedMember (saved.getReference (itemId - firstSavedPlayer).uid))
+                room.select (m->id);
+    }
+    else if (itemId >= firstCountIn)
+    {
+        song.setCountInBars (itemId - firstCountIn);
+
+        if (studioView != nullptr)
+            studioView->bar.refresh();
+
+        menuState.clear();
+    }
+    else if (itemId >= firstOpenSong)
+    {
+        auto names = song.songTabs();
+
+        for (const auto& other : studio::Project::namesIn (song.projectsFolder()))
+            if (! names.contains (other))
+                names.add (other);
+
+        if (isPositiveAndBelow (itemId - firstOpenSong, names.size()))
+            song.switchSong (names[itemId - firstOpenSong]);
+    }
+}
+
+bool MainComponent::perform (const InvocationInfo& info)
+{
+    const auto id = info.commandID;
+    auto* row = commandRow (id);
+
+    if (row == nullptr)
+        return false;
+
+    if (row->studioOnly && ! studioShown)
+        return true;
+
+    if (row->sentAsKey)   // what the Studio does from the keyboard, it does the same from the menu
+    {
+        studioTab_().keyPressed (row->key);
+        return true;
+    }
+
+    auto& song = engine.studio();
+
+    switch (id)
+    {
+        case cmdNewSong:        startNewSongInTopBar(); break;
+        case cmdRenameSong:     showStudio(); studioTab_().songs.startRename(); break;
+        case cmdCloseSong:      song.closeSongTab (song.currentSong()); break;
+        case cmdShowSongFiles:  song.project().folder().revealToUser(); break;
+        case cmdAddPlayer:      if (studioShown) showMixer (false); showAddMenu(); break;
+
+        case cmdStage:          showMixer (false); break;
+        case cmdMixer:          showMixer (true); break;
+        case cmdStudio:         showStudio(); break;
+        case cmdHelpLine:       setHelpShown (! helpShown); break;
+        case cmdTaller:         studioTab_().arrange.setHeightScale (studioTab_().arrange.heightScale * 1.25); break;
+        case cmdShorter:        studioTab_().arrange.setHeightScale (studioTab_().arrange.heightScale / 1.25); break;
+
+        case cmdAudioTrack:     studioTab_().addTrack ("audio"); break;
+        case cmdMidiTrack:      studioTab_().addTrack ("midi"); break;
+        case cmdBus:            studioTab_().addTrack ("bus"); break;
+        case cmdFolder:         studioTab_().addTrack ("folder"); break;
+        case cmdMaster:         studioTab_().addTrack ("master"); break;
+
+        case cmdPlay:           togglePlay(); break;
+        case cmdRecord:         recordTake(); break;
+        case cmdPunch:          studioTab_().bar.togglePunch(); break;
+        case cmdClick:          engine.setClick (! engine.transport.clickOn.load()); if (studioView != nullptr) studioView->bar.refresh(); break;
+        case cmdTap:            engine.tapTempo(); break;
+        case cmdPrevScene:      engine.stepScene (-1); break;
+        case cmdNextScene:      engine.stepScene (1); break;
+        case cmdUpdateScene:    if (isPositiveAndBelow (engine.currentScene, engine.scenes.size())) engine.updateScene (engine.currentScene); break;
+        case cmdSaveScene:      if (studioShown) showMixer (false); setlist.saveNew(); break;
+
+        case cmdSettings:       showSettingsMenu(); break;
+        case cmdAudioSettings:  showAudioSettings(); break;
+        case cmdPhones:         showPhones(); break;
+        case cmdMidiMonitor:    showMidi(); break;
+        case cmdHatPedal:       showHatPedal(); break;
+        case cmdDrumNotes:
+        {
+            for (auto* m : engine.members)
+                if (m->processor() != nullptr && isSuperior (*m))
+                    return showDrumNotes (m->id), true;
+
+            break;
+        }
+        case cmdMinimise:       if (auto* peer = getPeer()) peer->setMinimised (true); break;
+        case cmdZoomWindow:     if (auto* window = dynamic_cast<ResizableWindow*> (getTopLevelComponent())) window->setFullScreen (! window->isFullScreen()); break;
+        default:                return false;
+    }
+
+    menuState.clear();   // (whatever it changed, the menus are brought up to date at the next look)
+    return true;
+}
+
+//==============================================================================
 void MainComponent::showTransport()
 {
     CallOutBox::launchAsynchronously (std::make_unique<TransportControls> (engine),
@@ -3053,8 +3832,8 @@ void MainComponent::showHatPedal()
 
     DialogWindow::LaunchOptions options;
     options.content.setOwned (new HatPedalPanel (engine));
-    options.dialogTitle = "Hi-hat Pedal";
-    options.dialogBackgroundColour = ui::panel;
+    options.dialogTitle = "Hi-hat pedal";
+    options.dialogBackgroundColour = ui::bg2;
     options.useNativeTitleBar = true;
     options.resizable = true;
     options.componentToCentreAround = this;
@@ -3077,8 +3856,8 @@ void MainComponent::showDrumNotes (int memberId)
 
     DialogWindow::LaunchOptions options;
     options.content.setOwned (new DrumNotesPanel (engine, memberId));
-    options.dialogTitle = "Drum Notes";
-    options.dialogBackgroundColour = ui::panel;
+    options.dialogTitle = "Drum notes";
+    options.dialogBackgroundColour = ui::bg2;
     options.escapeKeyTriggersCloseButton = false;   // Esc stops listening instead
     options.useNativeTitleBar = true;
     options.resizable = true;
@@ -3110,28 +3889,9 @@ void MainComponent::pinPanel (const String& name)
 
 void MainComponent::updateTransportButton()
 {
-    // The button doubles as a status display: recording time while recording, otherwise the tempo. The
-    // look-and-feel adds a light and a word for what the transport is doing (see the "transport" style).
-    const auto tempo = String (roundToInt (engine.transport.bpm.load())) + " BPM";
-    auto state = 0;
-
-    if (engine.isRecording())
-    {
-        const auto seconds = (int) engine.recordingSeconds();
-        transportButton.setButtonText (String (seconds / 60) + ":" + String (seconds % 60).paddedLeft ('0', 2));
-        state = 2;
-    }
-    else
-    {
-        transportButton.setButtonText (tempo);
-        state = engine.transport.playing.load() ? 1 : 0;
-    }
-
-    if ((int) transportButton.getProperties()["state"] != state)
-    {
-        transportButton.getProperties().set ("state", state);
-        transportButton.repaint();
-    }
+    // the band's tempo and click, in the toolbar
+    transportButton.setButtonText (String (roundToInt (engine.transport.bpm.load())));
+    clickButton.setToggleState (engine.transport.clickOn.load(), dontSendNotification);
 }
 
 void MainComponent::showAddMenu()
@@ -3145,14 +3905,14 @@ void MainComponent::showAddMenu()
 
     if (! saved.isEmpty())
     {
-        menu.addSectionHeader ("Saved members");
+        menu.addSectionHeader ("Saved players");
 
         for (int i = 0; i < saved.size(); ++i)
             menu.addItem (firstSaved + i, saved.getReference (i).name
                                               + (saved.getReference (i).summary.isNotEmpty() ? "  (" + saved.getReference (i).summary + ")" : String()));
 
         menu.addSeparator();
-        menu.addSectionHeader ("New member");
+        menu.addSectionHeader ("New player");
     }
 
     // A guitarist is asked which kind, since that is a real difference; which guitar is pictured in the room
@@ -3176,7 +3936,7 @@ void MainComponent::showAddMenu()
             forget.addItem (firstForget + i, saved.getReference (i).name);
 
         menu.addSeparator();
-        menu.addSubMenu ("Forget a saved member", forget);
+        menu.addSubMenu ("Forget a saved player", forget);
     }
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (addButton), [this, saved] (int result)
@@ -3231,7 +3991,7 @@ void MainComponent::showPluginMenu (int memberId, Component* target, bool includ
         menu.addItem (openPlugin, "Open plugin window", m->processor() != nullptr);
 
         if (m->processor() != nullptr && isSuperior (*m))
-            menu.addItem (drumNotesItem, "Drum Notes and Learn...");
+            menu.addItem (drumNotesItem, "Drum notes and Learn...");
 
         if (m->type != InstrumentType::vocals)
             menu.addItem (toggleMic, engine.micOf (memberId) != nullptr ? "Remove microphone" : "Add microphone");
@@ -3273,7 +4033,7 @@ void MainComponent::showSettingsMenu()
     enum { audio = 1, phones, stems, recordings, rescan, midi, anyPlugin, secondBase = 100 };
 
     PopupMenu menu;
-    menu.addItem (audio, "Audio Settings...");
+    menu.addItem (audio, "Audio settings...");
 
     // A second audio device to listen to beside the interface: a drum module that sends its own sound over USB.
     PopupMenu secondMenu;
@@ -3286,19 +4046,19 @@ void MainComponent::showSettingsMenu()
     for (int i = 0; i < secondChoices.size(); ++i)
         secondMenu.addItem (secondBase + 1 + i, secondChoices[i], true, secondChoices[i] == engine.secondInputWanted);
 
-    menu.addSubMenu ("Second Audio Input", secondMenu);
-    menu.addItem (phones, "Room and Phones...");
+    menu.addSubMenu ("Second audio input", secondMenu);
+    menu.addItem (phones, "Room and phones...");
     menu.addSeparator();
     menu.addSectionHeader ("Recording");
-    menu.addItem (stems, "Also record a separate file for each member", ! engine.isRecording(), engine.recordStems);
+    menu.addItem (stems, "Also record a separate file for each player", ! engine.isRecording(), engine.recordStems);
     menu.addItem (recordings, "Show recordings in Finder");
     menu.addSeparator();
     menu.addSectionHeader ("Advanced");
     menu.addItem (anyPlugin, "Allow any plugin on guitars, basses and vocals", true, engine.anyPlugin);
     menu.addSeparator();
     menu.addSectionHeader ("Troubleshooting");
-    menu.addItem (rescan, "Rescan Plugins", ! engine.isScanning());
-    menu.addItem (midi, "MIDI Monitor...");
+    menu.addItem (rescan, "Rescan plugins", ! engine.isScanning());
+    menu.addItem (midi, "MIDI monitor...");
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (settingsButton), [this, secondChoices] (int result)
     {
@@ -3337,8 +4097,8 @@ void MainComponent::showAudioSettings()
 
     DialogWindow::LaunchOptions options;
     options.content.setOwned (selector);
-    options.dialogTitle = "Audio Settings";
-    options.dialogBackgroundColour = ui::panel;
+    options.dialogTitle = "Audio settings";
+    options.dialogBackgroundColour = ui::bg2;
     options.escapeKeyTriggersCloseButton = true;
     options.useNativeTitleBar = true;
     options.resizable = false;

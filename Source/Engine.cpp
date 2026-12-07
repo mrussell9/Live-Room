@@ -700,7 +700,7 @@ namespace
 struct PluginWindow final : public DocumentWindow
 {
     PluginWindow (const String& title, AudioProcessor& p, std::function<void()> onCloseIn)
-        : DocumentWindow (title, Colour (0xff15171c), DocumentWindow::closeButton | DocumentWindow::minimiseButton),
+        : DocumentWindow (title, Colour (0xff1a1a1a), DocumentWindow::closeButton | DocumentWindow::minimiseButton),
           onClose (std::move (onCloseIn))
     {
         setUsingNativeTitleBar (true);
@@ -1399,7 +1399,7 @@ void Engine::saveMember (int id)
         saved->setAttribute ("summary", things.joinIntoString (", "));
         saveLibrary();
 
-        notice = "Saved " + owner->name + ". They can be added back from Add Member.";
+        notice = "Saved " + owner->name + ". They can be added back from Add player.";
         noticeUntil = Time::getMillisecondCounterHiRes() + 5000.0;
         sendChangeMessage();
     }

@@ -131,18 +131,18 @@ void SongTabs::paint (Graphics& g)
 
         if (open)
         {
-            g.setColour (ui::accent);
-            g.fillRoundedRectangle (area.getX() + 8.0f, area.getY(), area.getWidth() - 16.0f, 2.0f, 1.0f);
+            g.setColour (ui::lit);
+            g.fillRect (area.getX(), area.getY(), area.getWidth(), 2.0f);
 
             // a light for whether it is saved (it saves itself)
-            g.setColour (daw.project().folder() == File() ? ui::dimText.withAlpha (0.6f) : daw.project().isDirty() ? ui::accent : ui::green.withAlpha (0.85f));
+            g.setColour (daw.project().folder() == File() ? ui::dimText.withAlpha (0.6f) : daw.project().isDirty() ? ui::warn : ui::green.withAlpha (0.85f));
             g.fillEllipse (area.getX() + 11.0f, area.getCentreY() - 3.0f, 6.0f, 6.0f);
         }
 
         if (! (box != nullptr && ! naming && open))
         {
             g.setColour ((open ? ui::text : ui::dimText.brighter (over ? 0.5f : 0.15f)).withMultipliedAlpha (busy && ! open ? 0.45f : 1.0f));
-            g.setFont (open ? ui::font (12.5f, ui::Weight::bold) : ui::strong());
+            g.setFont (open ? ui::font (12.0f, ui::Weight::bold) : ui::strong());
             g.drawText (tab.name.isNotEmpty() ? tab.name : String ("Untitled"), tab.area.withTrimmedLeft (open ? 24 : 14).withTrimmedRight (26), Justification::centredLeft, true);
         }
 
@@ -154,7 +154,7 @@ void SongTabs::paint (Graphics& g)
             if (lit)
             {
                 g.setColour (Colours::white.withAlpha (0.1f));
-                g.fillRoundedRectangle (tab.cross.toFloat(), 4.0f);
+                g.fillRoundedRectangle (tab.cross.toFloat(), ui::corner);
             }
 
             g.setColour (ui::text.withAlpha (lit ? 1.0f : 0.55f));
@@ -166,7 +166,7 @@ void SongTabs::paint (Graphics& g)
     if (dragging && dropBefore >= 0)
     {
         const auto x = dropBefore < (int) tabs.size() ? tabs[(size_t) dropBefore].area.getX() - 1 : tabs.back().area.getRight() + 1;
-        g.setColour (ui::accent);
+        g.setColour (ui::sel);
         g.fillRect (x - 1, 6, 3, getHeight() - 10);
     }
 }

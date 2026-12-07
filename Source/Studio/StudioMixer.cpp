@@ -53,7 +53,7 @@ public:
         const Rectangle<float> cap (area.getCentreX() - 11.0f, y - 7.0f, 22.0f, 14.0f);
         g.setColour (Colours::black.withAlpha (0.5f));
         g.fillRoundedRectangle (cap.expanded (1.0f), 3.0f);
-        g.setColour (automated ? ui::accent : over ? Colours::white : ui::text);
+        g.setColour (automated ? ui::sel : over ? Colours::white : ui::text);
         g.fillRoundedRectangle (cap, 2.5f);
         g.setColour (Colours::black.withAlpha (0.55f));
         g.fillRect (cap.getX() + 3.0f, cap.getCentreY() - 0.5f, cap.getWidth() - 6.0f, 1.0f);
@@ -123,7 +123,9 @@ public:
         }
 
         muteButton.lit = look::mutedLit;
-        muteButton.litText = Colour (0xff14161b);
+        soloButton.lit = ui::solo;
+        soloButton.litText = ui::textOnLit;
+        muteButton.litText = Colours::white;
         muteButton.setTooltip ("Mute this track");
         soloButton.setTooltip ("Solo: hear only the soloed tracks");
         muteButton.onClick = [this] { set (ids::mute, ! flagIn (track, ids::mute), "Mute track"); };
@@ -254,7 +256,7 @@ public:
             const auto output = a.project.outputOf (track);
             const auto sends = a.project.sendsOf (track);
             g.setFont (ui::small());
-            g.setColour (output.isValid() ? ui::accent : ui::dimText.brighter (0.2f));
+            g.setColour (output.isValid() ? ui::sel : ui::dimText.brighter (0.2f));
             g.drawText (String::fromUTF8 ("\xe2\x86\x92 ") + (output.isValid() ? textIn (output, ids::name) : String ("Main mix")),
                         routingArea.withHeight (15), Justification::centredLeft, true);
             g.setColour (sends.isEmpty() ? ui::dimText.withAlpha (0.7f) : ui::text.withAlpha (0.85f));
@@ -285,9 +287,9 @@ public:
             }
         };
 
-        zone (0.0f, 0.85f, ui::green);
-        zone (0.85f, 0.97f, Colour (0xffe8c33d));
-        zone (0.97f, 1.0f, ui::red);
+        zone (0.0f, 0.8f, ui::meterLo);
+        zone (0.8f, 0.95f, ui::meterMid);
+        zone (0.95f, 1.0f, ui::meterHi);
     }
 
     void mouseDown (const MouseEvent& e) override

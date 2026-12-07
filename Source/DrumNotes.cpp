@@ -16,7 +16,7 @@ Result setNotes (Engine& engine, Member& m, int box, const String& pad, const Ar
     if (m.processor() == nullptr || ! isSuperior (m))
     {
         result.ok = false;
-        result.message = "This member isn't playing Superior Drummer.";
+        result.message = "This player isn't playing Superior Drummer.";
         return result;
     }
 

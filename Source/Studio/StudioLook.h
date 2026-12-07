@@ -15,11 +15,11 @@ inline String textIn (const ValueTree& v, const Identifier& property)    { retur
 
 namespace look
 {
-    const Colour lanes     { 0xff13151a };   // behind the clips: a little darker than the window, so clips stand forward
+    const Colour lanes     { 0xff121212 };   // behind the clips: a little darker than the window, so clips stand forward
     const Colour gridBar   { 0x16ffffff };   // a line at every bar
     const Colour gridBeat  { 0x09ffffff };   // and a fainter one at every beat
-    const Colour playhead  { 0xfff4f1ea };
-    const Colour mutedLit  { 0xffc4c8d2 };   // a lit Mute button: pale, so it is never mistaken for Record (red) or Solo (amber)
+    const Colour playhead  { 0xfff2f2f2 };
+    const Colour mutedLit  { 0xff3f7fe8 };   // a lit Mute button: blue, everywhere in the app
 
     constexpr int headerWidth = 256;         // the column of track headers
     constexpr int rulerHeight = 30;
@@ -51,9 +51,9 @@ namespace look
 
     inline void drawCaption (Graphics& g, const String& text, Rectangle<int> area, Justification justification = Justification::centredLeft)
     {
-        g.setColour (ui::dimText);
+        g.setColour (ui::text3);
         g.setFont (ui::caption());
-        g.drawText (text.toUpperCase(), area, justification);
+        g.drawText (text, area, justification);
     }
 
     /** "+2.5 dB", "0.0 dB", "-inf". */
@@ -340,12 +340,12 @@ public:
 
     Path icon;
     String label;                 // shown beside the icon (or alone)
-    Colour lit = ui::accent;      // its fill while on
-    Colour litText = ui::onAccent;
+    Colour lit = ui::lit;         // its fill while on
+    Colour litText = ui::textOnLit;
     Colour tint;                  // the icon's colour while off, if not the usual
     bool outlined = false;        // a hairline box round it: for buttons that open a menu
     bool chevron = false;         // a little arrow at the right: it opens a menu
-    bool quiet = false;           // while on it is only raised, with its icon in amber: for switches that are usually on
+    bool quiet = false;           // while on it is only raised, with its icon lit: for switches that are usually on
     Colour dot;                   // a small light before the label, if not transparent
     float iconSize = 16.0f;
     bool heading = false;         // its word is drawn larger and bolder: for the project's name
@@ -358,7 +358,7 @@ public:
 
         if (on)
         {
-            g.setColour ((quiet ? Colour (0xff383d4a) : lit).withMultipliedAlpha (alpha).brighter (over ? 0.1f : 0.0f));
+            g.setColour ((quiet ? ui::bg5 : lit).withMultipliedAlpha (alpha).brighter (over ? 0.1f : 0.0f));
             g.fillRoundedRectangle (area, ui::corner);
         }
         else
@@ -367,7 +367,7 @@ public:
             {
                 g.setColour (ui::control.withMultipliedAlpha (alpha));
                 g.fillRoundedRectangle (area, ui::corner);
-                g.setColour (Colours::white.withAlpha (0.08f));
+                g.setColour (ui::lineCtl.withMultipliedAlpha (alpha));
                 g.drawRoundedRectangle (area, ui::corner, 1.0f);
             }
 
@@ -413,7 +413,7 @@ public:
             if (! on && ! tint.isTransparent())   // (a tint colours the icon only)
                 g.setColour (ui::text.withAlpha (over ? 1.0f : 0.88f).withMultipliedAlpha (alpha));
 
-            g.setFont (heading ? ui::font (13.5f, ui::Weight::bold) : wordOnly && getWidth() < 30 ? ui::font (10.5f, ui::Weight::bold) : ui::strong());
+            g.setFont (heading ? ui::font (13.0f, ui::Weight::bold) : wordOnly && getWidth() < 30 ? ui::font (10.5f, ui::Weight::bold) : ui::strong());
             g.drawText (label, content, wordOnly ? Justification::centred : Justification::centredLeft, ! wordOnly);
         }
     }

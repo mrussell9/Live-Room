@@ -82,12 +82,20 @@ private:
     void wheel (const MouseEvent&, const MouseWheelDetails&, Component& from);
     void magnify (const MouseEvent&, float scale, Component& from);
     void showAddMenu();
+
+public:
+    /** Adds an empty track: "audio", "midi", "bus", "folder" or "master". */
+    void addTrack (const String& kind);
+    std::function<void (const String& left, const String& right)> onStatus;   // the app's help line shows these
+    bool drawOwnStatus = true;           // false while the app's help line shows them instead
+
+private:
     void projectSwitched();
     void showSheet (std::unique_ptr<Component> card);
     String hintForEmptyLanes();
 
     IconButton settingsButton { "Studio settings", icons::gear(), "Studio settings: how tracks are coloured" },
-               addButton { "Add", icons::plus(), "Record a band member, or add an empty track" },
+               addButton { "Add", icons::plus(), "Record a player, or add an empty track" },
                zoomOutButton { "Zoom out", icons::minus(), "Zoom out (Cmd and minus, or pinch)" },
                zoomInButton { "Zoom in", icons::plus(), "Zoom in (Cmd and plus, or pinch)" },
                zoomFitButton { "Fit", icons::fit(), "Zoom to the selection, or to everything (Z)" },

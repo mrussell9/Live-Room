@@ -86,7 +86,7 @@ public:
     {
         if (owner.learnBox == box && owner.learnPad == pad)
         {
-            g.setColour (ui::accent.withAlpha (0.12f));
+            g.setColour (ui::sel.withAlpha (0.12f));
             g.fillRoundedRectangle (getLocalBounds().toFloat(), ui::corner);
         }
 
@@ -233,7 +233,7 @@ void DrumNotesPanel::paintListBoxItem (int row, Graphics& g, int width, int heig
             {
                 g.setColour (ui::control);
                 g.fillRect (0, 0, width, height);
-                g.setColour (ui::accent);
+                g.setColour (ui::sel);
                 g.fillRect (0, 0, 3, height);
             }
 
@@ -269,7 +269,7 @@ void DrumNotesPanel::reload (bool force)
         boxes.clear();
         rows.clear();
         pieces.updateContent();
-        setStatus ("This member is no longer playing Superior Drummer.", true);
+        setStatus ("This player is no longer playing Superior Drummer.", true);
         stopLearning();
         return;
     }
@@ -458,7 +458,7 @@ String DrumNotesPanel::whoPlays (int note) const
 void DrumNotesPanel::setStatus (const String& text, bool problem)
 {
     statusLabel.setText (text, dontSendNotification);
-    statusLabel.setColour (Label::textColourId, problem ? ui::red : learnBox >= 0 ? ui::accent : ui::text);
+    statusLabel.setColour (Label::textColourId, problem ? ui::red : learnBox >= 0 ? ui::sel : ui::text);
 }
 
 void DrumNotesPanel::timerCallback()

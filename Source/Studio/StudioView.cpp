@@ -157,7 +157,7 @@ public:
         g.setColour (ui::dimText.brighter (0.35f));
         g.setFont (ui::font (13.0f));
         g.drawText (nobody ? "There is no one in the room. Add the band on the Stage tab, then come back here to record them."
-                           : "Press Record Band, up in the top bar, to record everyone at once. Or arm one member here and press Record.",
+                           : "Press Record take on the Stage to record everyone at once. Or arm one player here and press Record.",
                     20, wordsBottom - 26, getWidth() - 40, 20, Justification::centred);
     }
 
@@ -187,7 +187,7 @@ public:
         for (int i = 1; i <= 6; ++i)   // a soft shadow under the card
         {
             g.setColour (Colours::black.withAlpha (0.05f));
-            g.fillRoundedRectangle (shadow.expanded ((float) i * 2.0f).translated (0.0f, 4.0f), 8.0f + (float) i * 2.0f);
+            g.fillRoundedRectangle (shadow.expanded ((float) i * 2.0f).translated (0.0f, 4.0f), ui::cornerLarge + (float) i * 2.0f);
         }
     }
 
@@ -387,9 +387,9 @@ void StudioView::paint (Graphics& g)
     g.setColour (Colours::black.withAlpha (0.55f));
     g.fillRect (statusArea.getX(), statusArea.getY(), statusArea.getWidth(), 1);
     g.setFont (ui::small());
-    g.setColour (ui::dimText.brighter (0.3f));
+    g.setColour (drawOwnStatus ? ui::text2 : Colours::transparentBlack);
     g.drawText (statusLeft, statusArea.withTrimmedLeft (14).withWidth (getWidth() / 2), Justification::centredLeft, true);
-    g.setColour (ui::dimText);
+    g.setColour (drawOwnStatus ? ui::text3 : Colours::transparentBlack);
     g.drawText (statusRight, statusArea.withRight (statusRightEdge).withTrimmedLeft (getWidth() / 2), Justification::centredRight, true);
     look::drawCaption (g, "Width", widthCaption, Justification::centredRight);
     look::drawCaption (g, "Height", heightCaption, Justification::centredRight);
@@ -623,6 +623,9 @@ void StudioView::timerCallback()
             statusLeft = leftText;
             statusRight = rightText;
             repaint (statusArea);
+
+            if (onStatus != nullptr)
+                onStatus (statusLeft, statusRight);
         }
     }
 }
@@ -897,7 +900,7 @@ void StudioView::showAddMenu()
 
     enum { audioTrack = 5000, midiTrack, newFolder, newBus, newMaster };
     PopupMenu menu;
-    menu.addSectionHeader ("Record a band member");
+    menu.addSectionHeader ("Record a player");
 
     for (auto* m : engine.members)
         menu.addItem (m->id + 1, memberLabel (engine, *m), ! arrange.daw.isRecording(), isArmed (arrange.project, *m));
@@ -917,25 +920,43 @@ void StudioView::showAddMenu()
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (emptyState->isVisible() ? (Component*) emptyState.get() : &addButton), [this] (int result)
     {
-        if (result == newFolder)
-        {
-            arrange.addFolder();
-        }
-        else if (result == newBus || result == newMaster)
-        {
-            arrange.project.beginEdit (result == newMaster ? "Add master track" : "Add bus");
-            arrange.project.addBus (result == newMaster ? "Master" : "Bus " + String (arrange.project.buses().size() + 1), result == newMaster);
-        }
-        else if (result == audioTrack || result == midiTrack)
-        {
-            arrange.project.beginEdit ("Add track");
-            arrange.project.addTrack (result == midiTrack ? "MIDI" : "Audio", result == midiTrack ? "midi" : "audio", {}, result == midiTrack ? "" : "wet");
-        }
+        if (result == newFolder)        addTrack ("folder");
+        else if (result == newBus)      addTrack ("bus");
+        else if (result == newMaster)   addTrack ("master");
+        else if (result == audioTrack)  addTrack ("audio");
+        else if (result == midiTrack)   addTrack ("midi");
         else if (auto* m = engine.find (result - 1); m != nullptr && result > 0)
         {
             arrange.daw.armMember (m->id, ! isArmed (arrange.project, *m));   // (makes their tracks, the first time)
         }
     });
+}
+
+void StudioView::addTrack (const String& kind)
+{
+    if (arrange.locked())
+        return;
+
+    if (kind == "folder")
+    {
+        arrange.addFolder();
+    }
+    else if (kind == "bus" || kind == "master")
+    {
+        const auto isMaster = kind == "master";
+
+        if (isMaster && arrange.project.masterTrack().isValid())
+            return;
+
+        arrange.project.beginEdit (isMaster ? "Add master track" : "Add bus");
+        arrange.project.addBus (isMaster ? "Master" : "Bus " + String (arrange.project.buses().size() + 1), isMaster);
+    }
+    else if (kind == "audio" || kind == "midi")
+    {
+        const auto midi = kind == "midi";
+        arrange.project.beginEdit ("Add track");
+        arrange.project.addTrack (midi ? "MIDI" : "Audio", midi ? "midi" : "audio", {}, midi ? "" : "wet");
+    }
 }
 
 void StudioView::showSheet (std::unique_ptr<Component> card)

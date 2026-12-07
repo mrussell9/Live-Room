@@ -80,9 +80,9 @@ void Ruler::paint (Graphics& g)
         const auto x1 = (float) a.xOf (loop.first), x2 = (float) a.xOf (loop.second);
         const auto bar2 = Rectangle<float> (x1, 1.0f, jmax (2.0f, x2 - x1), (float) loopBand - 3.0f);
         const auto on = a.loopOn() || a.loopPreview.has_value();
-        g.setColour (on ? ui::accent : ui::dimText.withAlpha (0.45f));
+        g.setColour (on ? ui::sel : ui::dimText.withAlpha (0.45f));
         g.fillRoundedRectangle (bar2, 2.0f);
-        g.setColour ((on ? ui::accent : ui::dimText).withAlpha (on ? 0.9f : 0.4f));
+        g.setColour ((on ? ui::sel : ui::dimText).withAlpha (on ? 0.9f : 0.4f));
         g.fillRect (bar2.getX(), 1.0f, 1.0f, (float) h - 1.0f);
         g.fillRect (bar2.getRight() - 1.0f, 1.0f, 1.0f, (float) h - 1.0f);
     }
