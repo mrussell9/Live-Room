@@ -3,6 +3,7 @@
 #include "PluginParameters.h"
 #include "Art.h"
 #include "Studio/StudioView.h"
+#include "MixerPanel.h"
 
 namespace
 {
@@ -1526,441 +1527,6 @@ void SetlistBar::startRename (int index)
 }
 
 //==============================================================================
-FaderStrip::FaderStrip()
-{
-    addAndMakeVisible (fader);
-    addChildComponent (mute);
-    fader.setRange (-60.0, 12.0, 0.1);
-    fader.setDoubleClickReturnValue (true, 0.0);
-    fader.setTextBoxStyle (Slider::TextBoxBelow, false, 60, ui::smallHeight);
-    fader.setTextValueSuffix (" dB");
-    fader.setTooltip ("Drag to change the level. Double-click to return to 0 dB; click the number to type one");
-    ui::setHelp (fader, "Level");
-    ui::setStyle (mute, "mute");
-    mute.setTooltip ("Silence this in every mix");
-    ui::setHelp (mute, "Mute");
-}
-
-void FaderStrip::setLevel (float db)
-{
-    if (! fader.isMouseButtonDown())
-        fader.setValue (db, dontSendNotification);
-}
-
-void FaderStrip::tick()
-{
-    if (readLevel == nullptr)
-        return;
-
-    const auto level = readLevel();
-
-    if (level >= 1.0f && ! clipped)   // full scale: the clip light comes on and stays on
-    {
-        clipped = true;
-        repaint (clipArea);
-    }
-
-    if (! approximatelyEqual (level, shownLevel) || peak.held > meterPosition (level) + 0.001f)
-        repaint (meterArea.expanded (1));
-}
-
-void FaderStrip::mouseDown (const MouseEvent& e)
-{
-    if (clipArea.expanded (6, 4).contains (e.getPosition()) && std::exchange (clipped, false))
-        repaint (clipArea);
-}
-
-void FaderStrip::paint (Graphics& g)
-{
-    // A flush strip: the panel colour (one shade lighter for the mix's own strip), divided from the next by a line.
-    g.fillAll (isMaster ? ui::bg3 : ui::bg2);
-    g.setColour (ui::lineDark);
-    g.fillRect (getWidth() - 1, 0, 1, getHeight());
-
-    if (isMaster)
-        g.fillRect (0, 0, 1, getHeight());
-
-    // the name plate
-    g.setColour (isMaster ? ui::bg4 : ui::bg3);
-    g.fillRect (plateArea);
-    g.setColour (ui::lineSoft);
-    g.fillRect (plateArea.withTop (plateArea.getBottom() - 1).withTrimmedRight (1));
-    g.setColour (dimmed ? ui::text3 : ui::text1);
-    g.setFont (ui::font (12.0f, ui::Weight::bold));
-    g.drawText (title, plateArea.reduced (5, 0).withHeight (17).translated (0, 3), Justification::centredLeft, true);
-    g.setColour (dimmed ? ui::textOff : ui::text3);
-    g.setFont (ui::small());
-    g.drawText (subtitle, plateArea.reduced (5, 0).withTrimmedTop (19).withHeight (14), Justification::centredLeft, true);
-
-    if (status.isNotEmpty())   // why a strip is greyed: its instrument is muted, or on standby (plain words, no coloured tag)
-    {
-        g.setColour (ui::text3);
-        g.setFont (ui::small());
-        g.drawText (status, 0, plateArea.getBottom() + 2, getWidth() - 1, 14, Justification::centred);
-    }
-
-    // The fader's scale at its left (signs left off, as on a console; 0 is bold). The numbers go when the strip is squeezed narrow.
-    const auto cx = (float) fader.getBounds().getCentreX();
-    const auto labelled = getWidth() >= 84;
-
-    for (auto db : { 12, 6, 0, -6, -12, -24, -36, -48, -60 })
-    {
-        const auto y = std::floor ((float) fader.getY() + fader.getPositionOfValue ((double) db));
-        g.setColour (db == 0 ? ui::text1 : ui::tick);
-        g.fillRect (Rectangle<float> (cx - 17.0f, y, db == 0 ? 4.0f : 3.0f, 1.0f));
-
-        if (labelled)
-        {
-            g.setColour (db == 0 ? ui::text1 : ui::text3);
-            g.setFont (db == 0 ? ui::numbers (10.0f, ui::Weight::bold) : ui::scale());
-            g.drawText (String (std::abs (db)), Rectangle<float> (cx - 40.0f, y - 6.0f, 20.0f, 12.0f), Justification::centredRight, false);
-        }
-    }
-
-    // The meter at the fader's right, its own scale (dB below full) at its right: -60 at the bottom, 0 at the top,
-    // a line at the peak it has held, and the clip light above it.
-    shownLevel = readLevel != nullptr ? readLevel() : 0.0f;
-    const auto at = dimmed ? 0.0f : meterPosition (shownLevel);
-    g.setOpacity (1.0f);
-    drawMeter (g, meterArea.toFloat(), at, true, dimmed ? -1.0f : peak.update (at));
-    ui::drawMeterScale (g, meterArea.toFloat().withX ((float) meterArea.getRight() + 1.0f).withWidth (20.0f), true, true, getWidth() >= 96);
-    g.setColour (clipped ? ui::rec : ui::recDim);
-    g.fillRect (clipArea);
-}
-
-void FaderStrip::resized()
-{
-    auto area = getLocalBounds().withTrimmedRight (1);
-    plateArea = area.removeFromTop (38);
-    area = area.reduced (6, 0);
-    area.removeFromTop (24);
-    area.removeFromBottom (6);
-
-    if (mute.isVisible())
-    {
-        mute.setBounds (area.removeFromBottom (ui::smallHeight).withSizeKeepingCentre (ui::smallHeight, ui::smallHeight));   // a square M
-        area.removeFromBottom (6);
-    }
-
-    // The fader in the middle, its scale on its left and the meter on its right.
-    const auto centre = area.getCentreX() - (getWidth() >= 96 ? 4 : 0);
-    fader.setBounds (area.withWidth (60).withCentre ({ centre, area.getCentreY() }));
-    meterArea = Rectangle<int> (centre + 15, area.getY() + 6, 5, area.getHeight() - ui::smallHeight - 12);
-    clipArea = { meterArea.getX(), meterArea.getY() - 6, meterArea.getWidth(), 4 };
-}
-
-//==============================================================================
-MixerPanel::MixerPanel (Engine& e)  : engine (e)
-{
-    addAndMakeVisible (masterStrip);
-    addAndMakeVisible (outputBox);
-    addAndMakeVisible (clickBox);
-    masterStrip.isMaster = true;
-
-    masterStrip.fader.onValueChange = [this]
-    {
-        if (auto* owner = mixOwner())
-            engine.setMixLevelDb (*owner, (float) masterStrip.fader.getValue());
-        else
-            engine.setMasterDb ((float) masterStrip.fader.getValue());
-    };
-
-    masterStrip.readLevel = [this]
-    {
-        auto* owner = mixOwner();
-        return owner != nullptr ? owner->mixMeter : engine.masterLevel;
-    };
-
-    outputBox.setTooltip ("Which output, or pair of outputs, of the audio interface this mix plays from");
-    ui::setHelp (outputBox, "Output");
-    outputBox.onChange = [this]
-    {
-        const auto code = outputBox.getSelectedId() - 2;   // menu ids are output codes + 2, so "Off" (-1) is id 1
-
-        if (auto* owner = mixOwner())
-            engine.setMixOutput (*owner, code);
-        else
-            engine.setMainOutput (code);
-    };
-
-    clickBox.setTooltip ("Whether this player hears the click in their mix");
-    clickBox.onClick = [this]
-    {
-        if (auto* owner = mixOwner())
-            engine.setMixClick (*owner, clickBox.getToggleState());
-    };
-}
-
-Member* MixerPanel::mixOwner() const   { return selectedMix != 0 ? engine.find (selectedMix) : nullptr; }
-
-void MixerPanel::selectMix (int ownerId)
-{
-    selectedMix = ownerId;
-    refresh();
-}
-
-void MixerPanel::refresh()
-{
-    if (selectedMix != 0 && engine.find (selectedMix) == nullptr)
-        selectedMix = 0;
-
-    // --- the list of mixes down the left: the main one, then one per band member
-    String mixes;
-    Array<int> ids { 0 };
-    StringArray names { "Main mix" };
-
-    for (auto* m : engine.members)
-    {
-        if (m->ownerId == 0)
-        {
-            ids.add (m->id);
-            names.add (m->name);
-        }
-    }
-
-    for (int i = 0; i < ids.size(); ++i)
-        mixes << ids[i] << ":" << names[i] << "\n";
-
-    if (mixes != shownMixes)
-    {
-        shownMixes = mixes;
-        mixIds = ids;
-        mixButtons.clear();
-
-        for (int i = 0; i < ids.size(); ++i)
-        {
-            auto* b = mixButtons.add (new TextButton (names[i]));
-            ui::setStyle (*b, "nav");
-            b->onClick = [this, id = ids[i]] { selectMix (id); };
-            addAndMakeVisible (b);
-        }
-
-        resized();
-    }
-
-    for (int i = 0; i < mixButtons.size(); ++i)
-        mixButtons[i]->setToggleState (mixIds[i] == selectedMix, dontSendNotification);   // drawn as the current row of the list
-
-    // --- one strip per instrument and microphone, each member's things kept together
-    Array<Member*> channels;
-
-    for (auto* m : engine.members)
-    {
-        if (m->ownerId != 0)
-            continue;
-
-        channels.add (m);
-        channels.addArray (engine.attachmentsOf (m->id));
-    }
-
-    String signature (selectedMix);
-
-    for (auto* m : channels)
-        signature << "," << m->id << ":" << m->name << ":" << engine.instrumentName (*m);
-
-    auto* owner = mixOwner();
-
-    if (signature != shownChannels)
-    {
-        shownChannels = signature;
-        strips.clear();
-
-        for (auto* m : channels)
-        {
-            auto* strip = strips.add (new FaderStrip());
-            const auto id = m->id;
-            auto* holder = m->ownerId != 0 ? engine.find (m->ownerId) : m;
-            strip->title = holder != nullptr ? holder->name : m->name;
-            strip->subtitle = engine.instrumentName (*m);   // the player's name for it, not the picture's
-            strip->readLevel = [this, id] { auto* c = engine.find (id); return c != nullptr ? c->level : 0.0f; };
-            strip->mute.setVisible (owner == nullptr);   // muting is for the whole band, so it lives in the main mix
-
-            strip->fader.onValueChange = [this, strip, id]
-            {
-                auto* channel = engine.find (id);
-
-                if (channel == nullptr)
-                    return;
-
-                if (auto* mine = mixOwner())
-                    engine.setSendDb (*mine, id, (float) strip->fader.getValue());
-                else
-                    engine.setGainDb (*channel, (float) strip->fader.getValue());
-            };
-
-            strip->mute.onClick = [this, strip, id]
-            {
-                if (auto* channel = engine.find (id))
-                    engine.setMuted (*channel, strip->mute.getToggleState());
-            };
-
-            addAndMakeVisible (strip);
-        }
-
-        resized();
-    }
-
-    for (int i = 0; i < strips.size(); ++i)
-    {
-        auto* m = channels[i];
-        strips[i]->setLevel (owner != nullptr ? engine.sendDb (*owner, m->id) : m->gainDb);
-        strips[i]->mute.setToggleState (m->muted, dontSendNotification);
-        strips[i]->dimmed = m->standby || m->muted;
-        strips[i]->status = m->muted ? "Muted" : m->standby ? "Standby" : "";
-        strips[i]->repaint();
-    }
-
-    // --- the mix's own level, where it plays from, and whether it carries the click
-    masterStrip.title = owner != nullptr ? owner->name + "'s mix" : String ("Main mix");
-    masterStrip.subtitle = "Level";
-    masterStrip.setLevel (owner != nullptr ? owner->mixLevelDb : engine.masterDb);
-    masterStrip.repaint();
-
-    // Every mix, the main one included, can play from any single output or any stereo pair, or be off.
-    const auto current = owner != nullptr ? owner->mixOutput : engine.mainOutput;
-    const auto choices = engine.outputChoices();
-    outputBox.clear (dontSendNotification);
-    outputBox.addItem ("Off", 1);
-    auto addedPairs = false;
-
-    for (auto code : choices)
-    {
-        if (Engine::isStereoOutput (code) && ! std::exchange (addedPairs, true))
-            outputBox.addSeparator();
-
-        outputBox.addItem (Engine::outputName (code), code + 2);
-    }
-
-    outputBox.setTextWhenNothingSelected (Engine::outputName (current) + " (unavailable)");
-    outputBox.setSelectedId (current < 0 || choices.contains (current) ? current + 2 : 0, dontSendNotification);
-
-    if (owner != nullptr)
-        clickBox.setToggleState (owner->mixClick, dontSendNotification);
-
-    clickBox.setVisible (owner != nullptr);
-    repaint();
-}
-
-void MixerPanel::tick()
-{
-    for (auto* strip : strips)
-        strip->tick();
-
-    masterStrip.tick();
-}
-
-void MixerPanel::paint (Graphics& g)
-{
-    g.fillAll (ui::bg1);
-    auto* owner = mixOwner();
-
-    // the list of mixes, on a panel of its own down the left, under a panel header
-    g.setColour (ui::bg2);
-    g.fillRect (0, 0, listWidth, getHeight());
-    g.setColour (ui::bg3);
-    g.fillRect (0, 0, listWidth, ui::controlHeight);
-    g.setColour (ui::lineDark);
-    g.fillRect (listWidth - 1, 0, 1, getHeight());
-    g.fillRect (0, ui::controlHeight - 1, listWidth, 1);
-    g.setColour (ui::text2);
-    g.setFont (ui::font (11.0f, ui::Weight::bold));
-    g.drawText ("Mixes", 8, 0, listWidth - 16, ui::controlHeight - 1, Justification::centredLeft);
-
-    // which mix this is, and what it is for, on a bar across the top of the strips
-    g.setColour (ui::bg2);
-    g.fillRect (listWidth, 0, getWidth() - listWidth, headerHeight);
-    g.setColour (ui::lineDark);
-    g.fillRect (listWidth, headerHeight - 1, getWidth() - listWidth, 1);
-    const auto left = listWidth + 10;
-    auto header = Rectangle<int> (left, 0, getWidth() - left - 10, headerHeight - 1);
-    g.setColour (ui::text1);
-    g.setFont (ui::title());
-    const String mixName = owner != nullptr ? owner->name + "'s mix" : String ("Main mix");
-    const auto nameWidth = roundToInt (GlyphArrangement::getStringWidth (ui::title(), mixName)) + 12;
-    g.drawText (mixName, header.removeFromLeft (nameWidth), Justification::centredLeft);
-    g.setColour (ui::text3);
-    g.setFont (ui::small());
-    const String purpose = owner != nullptr ? "What " + owner->name + " hears. Changes here affect nobody else's mix."
-                                            : "What goes to the main outputs and into recordings.";
-    g.drawText (purpose, header, Justification::centredLeft);
-
-    // Anything the band should know about this mix is a notice at the right of the heading: tinted, so it is
-    // seen, but not a line of red text floating over the faders.
-    const auto output = owner != nullptr ? owner->mixOutput : engine.mainOutput;
-    const auto sharers = engine.sharersOf (selectedMix);
-    String notice;
-
-    if (output < 0)                   notice = "This mix is off. Choose its output on the right to hear it.";
-    else if (! sharers.isEmpty())     notice = "Shares its output with " + sharers.joinIntoString (", ") + ": whoever listens there hears both mixes added together.";
-
-    if (notice.isNotEmpty())   // a judged read-out: an orange light for a mix that is off, a red one for a shared output
-    {
-        const auto room = header.getWidth() - roundToInt (GlyphArrangement::getStringWidth (ui::small(), purpose)) - 24;
-        const auto width = jmin (room, roundToInt (GlyphArrangement::getStringWidth (ui::small(), notice)) + 22);
-
-        if (width > 120)
-        {
-            const auto box = header.removeFromRight (width).toFloat();
-            g.setColour (output < 0 ? ui::warn : ui::bad);
-            g.fillEllipse (Rectangle<float> (8.0f, 8.0f).withCentre ({ box.getX() + 6.0f, box.getCentreY() }));
-            g.setColour (ui::text1);
-            g.drawText (notice, box.withTrimmedLeft (16.0f), Justification::centredLeft, true);
-        }
-    }
-
-    if (strips.isEmpty())
-    {
-        g.setColour (ui::text3);
-        g.setFont (ui::body());
-        g.drawText ("Add players on the Stage tab and they will appear here.", getLocalBounds().withTrimmedLeft (listWidth), Justification::centred);
-    }
-
-    // the mix's own strip is pinned at the right, with its output (and click) on a panel under it
-    const auto under = Rectangle<int> (masterStrip.getX(), masterStrip.getBottom(), masterStrip.getWidth(), getHeight() - masterStrip.getBottom());
-    g.setColour (ui::bg3);
-    g.fillRect (under);
-    g.setColour (ui::lineDark);
-    g.fillRect (under.withWidth (1));
-    g.setColour (ui::lineSoft);
-    g.fillRect (under.withHeight (1).withTrimmedLeft (1));
-    drawCaption (g, "Output", outputBox.getBounds().translated (1, -17).withHeight (16));
-}
-
-void MixerPanel::resized()
-{
-    auto area = getLocalBounds();
-    auto list = area.removeFromLeft (listWidth).withTrimmedRight (1);
-    list.removeFromTop (ui::controlHeight);
-
-    for (auto* b : mixButtons)
-        b->setBounds (list.removeFromTop (ui::controlHeight));
-
-    area.removeFromTop (headerHeight);
-
-    // the mix's own strip is pinned at the right, with its output choice and click underneath
-    auto right = area.removeFromRight (112);
-    right.removeFromBottom (6);
-
-    if (mixOwner() != nullptr)   // only a player's mix can carry the click; the main mix has no such switch
-    {
-        clickBox.setBounds (right.removeFromBottom (ui::controlHeight).reduced (6, 0));
-        right.removeFromBottom (2);
-    }
-
-    outputBox.setBounds (right.removeFromBottom (ui::controlHeight).reduced (6, 0));
-    right.removeFromBottom (22);   // the "Output" caption
-    masterStrip.setBounds (right);
-
-    const auto width = strips.isEmpty() ? 96 : jlimit (72, 104, area.getWidth() / strips.size());
-
-    for (auto* strip : strips)
-    {
-        strip->setVisible (area.getWidth() >= width);
-        strip->setBounds (area.removeFromLeft (width));
-    }
-}
-
-//==============================================================================
 MidiMonitor::MidiMonitor (Engine& e)  : engine (e)
 {
     addAndMakeVisible (list);
@@ -2971,7 +2537,11 @@ MainComponent::MainComponent()
 {
     addAndMakeVisible (masterControls);
     addAndMakeVisible (setlist);
-    addChildComponent (mixer);
+    mixer = std::make_unique<MixerPanel> (engine);
+    addChildComponent (*mixer);
+    mixer->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Mixer's own toolbar
+    mixer->onGoToStage = [this] { showMixer (false); };
+    mixer->onAddPlayer = [this] { showMixer (false); showAddMenu(); };
 
     engine.studio().addChangeListener (this);
     recordBand = std::make_unique<RecordBandControl> (engine);
@@ -3184,8 +2754,8 @@ void MainComponent::resized()
     if (studioView != nullptr)
         studioView->setBounds (area);   // the Studio takes everything between the shell strip and the help line
 
-    // the Stage and Mixer toolbar
-    toolbarArea = studioShown ? Rectangle<int>() : area.removeFromTop (ui::toolbarHeight);
+    // the Stage toolbar (the Mixer brings its own, and keeps room at its right end for Record take)
+    toolbarArea = studioShown || mixerShown ? Rectangle<int>() : area.removeFromTop (ui::toolbarHeight);
     auto bar = toolbarArea.withTrimmedBottom (1).reduced (8, 0);
     const auto inBar = [&bar] (int width, int height = ui::controlHeight) { return bar.removeFromLeft (width).withSizeKeepingCentre (width, height); };
     addButton.setBounds (inBar (78));
@@ -3198,7 +2768,14 @@ void MainComponent::resized()
     bar.removeFromRight (7);
     setlist.setBounds (bar.withTop (toolbarArea.getY()).withBottom (toolbarArea.getBottom()));
 
-    mixer.setBounds (area);
+    mixer->setBounds (area);
+
+    if (mixerShown)
+    {
+        recordBand->setBounds (area.withHeight (ui::toolbarHeight - 1).withTrimmedRight (8).removeFromRight (RecordBandControl::width));
+        recordBand->toFront (false);
+    }
+
     strip.setBounds (area.removeFromBottom (strip.idealHeight()));
     room.setBounds (area);
 }
@@ -3410,7 +2987,7 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster* source)
     studioChanged();
     room.sync();
     setlist.refresh();
-    mixer.refresh();
+    mixer->refresh();
     updateTransportButton();
     strip.refresh();
     resized();
@@ -3448,6 +3025,9 @@ bool MainComponent::keyPressed (const KeyPress& key)
 
     if (key.getTextCharacter() == '?')   { setHelpShown (! helpShown); return true; }
 
+    if (mixerShown && mixer->keyPressed (key))
+        return true;
+
     if (! studioShown)
     {
         // Step through the setlist from the keyboard.
@@ -3477,7 +3057,7 @@ void MainComponent::timerCallback()
     masterControls.refresh();
 
     if (mixerShown)
-        mixer.tick();
+        mixer->tick();
 
     if (engine.studio().isCountingIn() && ticks % 4 == 0)   // (the count-in's light blinks)
         recordBand->repaint();
@@ -3495,10 +3075,12 @@ void MainComponent::timerCallback()
 
 void MainComponent::tabChanged()
 {
-    const auto bar = ! studioShown;
+    const auto bar = ! studioShown && ! mixerShown;   // (the Mixer has its own toolbar; Record take moves into it)
 
-    for (auto* c : std::initializer_list<Component*> { &setlist, &transportButton, &clickButton, &addButton, recordBand.get() })
+    for (auto* c : std::initializer_list<Component*> { &setlist, &transportButton, &clickButton, &addButton })
         c->setVisible (bar);
+
+    recordBand->setVisible (! studioShown);
 
     stageTab.setToggleState (! mixerShown && ! studioShown, dontSendNotification);
     mixerTab.setToggleState (mixerShown, dontSendNotification);
@@ -3517,12 +3099,12 @@ void MainComponent::showMixer (bool show, int mixOwnerId)
     if (studioView != nullptr)
         studioView->setVisible (false);
 
-    mixer.setVisible (show);
+    mixer->setVisible (show);
     room.setVisible (! show);
     strip.setVisible (! show);
 
     if (show)
-        mixer.selectMix (mixOwnerId);
+        mixer->selectMix (mixOwnerId);
 
     if (recordBand != nullptr)
         tabChanged();
@@ -3531,12 +3113,20 @@ void MainComponent::showMixer (bool show, int mixOwnerId)
         grabKeyboardFocus();
 }
 
+String MainComponent::testMixer (const StringArray& words)
+{
+    if (! mixerShown)
+        showMixer (true, 0);
+
+    return mixer->test (words);
+}
+
 void MainComponent::showStudio()
 {
     mixerShown = false;
     studioShown = true;
 
-    for (auto* c : std::initializer_list<Component*> { &mixer, &room, &strip })
+    for (auto* c : std::initializer_list<Component*> { mixer.get(), &room, &strip })
         c->setVisible (false);
 
     auto& view = studioTab_();

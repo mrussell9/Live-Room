@@ -213,6 +213,7 @@ struct PeakHold
 
 class RoomComponent;
 class RecordBandControl;
+class MixerPanel;
 namespace studio { class StudioView; }
 
 //==============================================================================
@@ -424,63 +425,6 @@ private:
 };
 
 //==============================================================================
-/** One channel of the mixer: a name, a vertical fader with a level meter beside it, and (in the main mix) a mute. */
-class FaderStrip final : public Component
-{
-public:
-    FaderStrip();
-
-    void paint (Graphics&) override;
-    void resized() override;
-    void mouseDown (const MouseEvent&) override;   // a click on the clip light puts it out
-    void setLevel (float db);          // moves the fader, unless it is being dragged
-    void tick();                       // redraws the meter if the level changed
-
-    String title, subtitle;
-    String status;                     // "Muted" or "Standby" when the strip is dimmed, to say why
-    bool dimmed = false, isMaster = false;
-    Slider fader { Slider::LinearVertical, Slider::TextBoxBelow };
-    ToggleButton mute { "Mute" };
-    std::function<float()> readLevel;  // linear level for the meter
-
-private:
-    Rectangle<int> meterArea, clipArea, plateArea;
-    float shownLevel = -1.0f;
-    ui::PeakHold peak;
-    bool clipped = false;              // the level reached full scale: the light stays on until it is clicked
-};
-
-//==============================================================================
-/** The Mixer tab. Pick a mix on the left - the main one, or any band member's personal monitor mix -
-    and balance every instrument and microphone in it.
-*/
-class MixerPanel final : public Component
-{
-public:
-    explicit MixerPanel (Engine&);
-
-    void paint (Graphics&) override;
-    void resized() override;
-    void refresh();
-    void tick();
-    void selectMix (int ownerId);      // 0 = the main mix
-
-private:
-    Member* mixOwner() const;
-    static constexpr int listWidth = 180, headerHeight = 32;
-
-    Engine& engine;
-    int selectedMix = 0;
-    OwnedArray<TextButton> mixButtons;
-    Array<int> mixIds;
-    OwnedArray<FaderStrip> strips;
-    FaderStrip masterStrip;
-    ComboBox outputBox;
-    ToggleButton clickBox { "Click" };
-    String shownMixes, shownChannels;
-};
-
-//==============================================================================
 /** The MIDI monitor: a live list of everything arriving from the connected MIDI devices. */
 class MidiMonitor final : public Component,
                           private Timer
@@ -665,6 +609,7 @@ public:
     void setHelpShown (bool);          // the hover-help line along the bottom (View > Hover help)
     bool helpIsShown() const           { return helpShown; }
     void togglePlay();                 // plays or stops the song (and stops a recording), on any tab: the space bar
+    String testMixer (const StringArray& words);   // developer aid (Studio/StudioTest.cpp): shows the Mixer tab and puts it in a given state
 
     // THE MENU BAR (File, Edit, View, Track, Transport, Window, Help), and the commands behind it. Every
     // command is listed there with its key; MainComponent.cpp, "THE MENU BAR", says how they are wired.
@@ -698,7 +643,7 @@ private:
     SetlistBar setlist { engine };
     TextButton transportButton { "Tempo" };       // the band's tempo; opens the click and tempo panel
     ToggleButton clickButton { "Click" };
-    MixerPanel mixer { engine };
+    std::unique_ptr<MixerPanel> mixer;            // the Mixer tab (MixerPanel.h)
     Remote remote { engine };
     bool mixerShown = false, studioShown = false;
     TextButton stageTab { "Stage" }, mixerTab { "Mixer" }, studioTab { "Studio" };

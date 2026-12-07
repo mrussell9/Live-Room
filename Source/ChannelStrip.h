@@ -49,6 +49,7 @@ public:
     struct Section
     {
         String title;
+        String helpName, help;     // what the help line says over its title (else only that it opens and closes)
         bool open = true, canClose = true;
         Array<Row> rows;
     };
@@ -92,6 +93,7 @@ public:
     void nudge (float db);               // moves the fader by that much, as the arrow keys do
     Rectangle<int> rowArea (int section, int row) const;   // where a row is drawn (for placing a menu)
     int sectionsHeight() const           { return sectionsEnd; }   // how much its sections take (in a panel: all it needs)
+    Rectangle<int> faderBounds() const   { return faderArea; }     // where the fader runs (for a test, and for placing things beside it)
 
     // --- what the user did
     std::function<float()> readLevel;                                    // the level for the meter, as a gain (1 = full scale)

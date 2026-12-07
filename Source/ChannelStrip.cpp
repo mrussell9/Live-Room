@@ -645,8 +645,9 @@ void ChannelStrip::setHelpFor (const Part& part)
         case Part::sectionTitle:
             if (sections[(size_t) part.a].canClose)
             {
-                title = sections[(size_t) part.a].title;
-                text = "Click to close or open this section.";
+                const auto& section = sections[(size_t) part.a];
+                title = section.helpName.isNotEmpty() ? section.helpName : section.title;
+                text = (section.help.isNotEmpty() ? section.help + " " : String()) + "Click to close or open this section.";
             }
             break;
 
