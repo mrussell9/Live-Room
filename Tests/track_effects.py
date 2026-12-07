@@ -1,5 +1,5 @@
-# Studio: effect plugins on a recorded (wet) track. One is added, heard, turned off and on, removed, brought back by
-# undo, and is still there after Live Room is started again; a dry track takes none. The tone used is at -90 dB, so
+# Studio: effect plugins on an audio track. One is added, heard, turned off and on, removed, brought back by
+# undo, and is still there after Live Room is started again; a dry track takes them too, a MIDI track takes none. The tone used is at -90 dB, so
 # nothing is heard. Run: python3 Tests/track_effects.py [plugin name, default Darkglass]
 import lr, sys, time, math, wave, struct
 from lr import *
@@ -34,8 +34,9 @@ try:
     studio('addClip', track=t, file=tone, start=0, length=SR * 3, offset=0, wait=0.8)
     plain = heard(); check('the tone plays', -100 < plain < -85, plain)
 
-    studio('addEffect', track=track('Bare')['id'], plugin=PLUGIN, wait=0.5)
-    check('a dry track takes no effect', not track('Bare')['effects'], track('Bare'))
+    studio('addTrack', name='Notes', kind='midi', wait=0.4)
+    studio('addEffect', track=track('Notes')['id'], plugin=PLUGIN, wait=0.5)
+    check('a MIDI track takes no effect', not track('Notes')['effects'], track('Notes'))
 
     studio('addEffect', track=t, plugin=PLUGIN, wait=0.5)
     e = loaded(); check('an effect is added to the recorded track and loads', len(e) == 1 and e[0]['loaded'] and not e[0]['status'], e)
@@ -53,6 +54,21 @@ try:
     studio('undo', wait=0.6); e = loaded()
     check('undo brings it back, with its settings', len(e) == 1 and e[0]['loaded'] and e[0]['saved'] > 0, e)
     check('and it is heard again', abs(heard() - wet) < 1.5)
+
+    # the dry track: the bare input, built on with effects of its own
+    studio('set', track=t, name='mute', value=True, wait=0.3)
+    d = track('Bare')['id']
+    studio('addClip', track=d, file=tone, start=0, length=SR * 3, offset=0, wait=0.8)
+    bare = heard(); check('a dry track plays as it was recorded', abs(bare - plain) < 0.5, (plain, bare))
+    studio('addEffect', track=d, plugin=PLUGIN, wait=0.5)
+    for _ in range(80):
+        de = track('Bare')['effects']
+        if de and (de[0]['loaded'] or (de[0]['status'] and de[0]['status'] != 'Loading...')): break
+        time.sleep(0.5)
+    check('a dry track takes an effect', len(de) == 1 and de[0]['loaded'], de)
+    built = heard(); check('and is heard through it', abs(built - wet) < 1.5, (wet, built))
+    studio('set', track=d, name='mute', value=True, wait=0.3)
+    studio('set', track=t, name='mute', value=False, wait=0.3)
 
     check('saved', saved()); time.sleep(4.0); stop(); start()
     e = loaded(); check('it is still on the track after starting again', len(e) == 1 and e[0]['loaded'], e)

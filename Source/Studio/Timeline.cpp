@@ -1164,7 +1164,7 @@ void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
 
     for (const auto& track : b.snapshot->tracks)
     {
-        if (track.kind != TrackPlan::Kind::wet)
+        if (track.kind == TrackPlan::Kind::midi)   // (it plays through its member's plugin: MemberFeed)
             continue;
 
         auto& st = *track.state;
@@ -1219,8 +1219,8 @@ void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         }
 
         // What was recorded was taken before the player's volume in the main mix, so that volume is applied
-        // here: a take plays back with the balance the main mix has, like the dry and MIDI tracks (which pass
-        // through the player's own volume stage). The track's own volume and pan are on top of it.
+        // here: a take plays back with the balance the main mix has, like a MIDI track (which passes through
+        // the player's own volume stage). The track's own volume and pan are on top of it.
         const auto mainGain = st.mainGain.load (std::memory_order_relaxed);
         float endL, endR;
         sideGains (track, b.pos + n, endL, endR);
@@ -1430,7 +1430,7 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 
     // Idle (the timeline stopped, nothing being recorded, no test aid in use): the input and the MIDI go
     // straight through, exactly as they did before there was a Studio.
-    if (! b.rolling && ! b.capturing && drive == 0.0f && ! midiDriven
+    if (! b.rolling && ! b.capturing && ! midiDriven
         && auditionNote < 0 && auditionAsked.load (std::memory_order_relaxed) == 0
         && test.mode.load (std::memory_order_relaxed) == TestSignal::off
         && drySink.load (std::memory_order_relaxed) == nullptr && midiSink.load (std::memory_order_relaxed) == nullptr)
@@ -1474,83 +1474,26 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         sink->push (one, 1, n);
     }
 
-    // Which of this member's tracks play through their plugin in this block.
+    // Which MIDI track plays this member's plugin in this block. (An audio track, wet or dry, never comes
+    // through here: it plays straight into the mix, in StudioMix.)
     const TrackPlan* midiTrack = nullptr;
-    const TrackPlan* leading = nullptr;   // the track whose volume and pan the member's output is given
-    auto playDry = false;
-    auto* tracks = scratch.getWritePointer (0);
 
-    // A track takes the member's place only while one of its clips is actually playing (and for the few
-    // milliseconds before, so the hand-over is a crossfade, not a cut). Anywhere else on the timeline the
-    // member is heard live, exactly as if there were no project.
-    const auto ramp = jmax (1.0, getSampleRate() * jumpFadeSeconds);
+    // A track takes the member's place only while one of its clips is actually playing. Anywhere else on the
+    // timeline the member is heard live, exactly as if there were no project.
     const auto from = b.pos, to = b.pos + n;
-    const auto near = to + (int64) ramp + n;
 
-    const auto within = [] (const auto& stretch, int64 start, int64 end) { return stretch.second > start && stretch.first < end; };
-
-    if (b.snapshot != nullptr && b.rolling && n <= scratch.getNumSamples())
-    {
+    if (b.snapshot != nullptr && b.rolling)
         for (const auto& track : b.snapshot->tracks)
-        {
-            if (track.memberId != memberId || track.kind == TrackPlan::Kind::wet || ! track.audible || track.armed
-                || silencedByRecording (track, b))
-                continue;
-
-            if (track.kind == TrackPlan::Kind::midi)
+            if (track.memberId == memberId && track.kind == TrackPlan::Kind::midi && track.audible && ! track.armed
+                && ! silencedByRecording (track, b)
+                && std::any_of (track.spans.begin(), track.spans.end(),
+                                [&] (const auto& span) { return span.second > from && span.first < to; }))
             {
-                if (midiTrack == nullptr
-                    && std::any_of (track.spans.begin(), track.spans.end(), [&] (const auto& span) { return within (span, from, to); }))
-                    midiTrack = &track;
-            }
-            else if (std::any_of (track.clips.begin(), track.clips.end(),
-                                  [&] (const ClipPlan& clip) { return within (std::make_pair (clip.start, clip.end), from, near); }))
-            {
-                auto* left = scratch.getWritePointer (1);
-                auto* right = scratch.getWritePointer (2);
-
-                if (! renderClips (track, b.pos, n, left, right, scratch.getWritePointer (3), scratch.getWritePointer (4)))
-                    timeline.underruns.fetch_add (1, std::memory_order_relaxed);
-
-                if (! playDry)
-                    FloatVectorOperations::clear (tracks, n);
-
-                auto loudest = 0.0f;
-
-                for (int i = 0; i < n; ++i)
-                {
-                    const auto mono = 0.5f * (left[i] + right[i]);
-                    tracks[i] += mono;
-                    loudest = jmax (loudest, std::abs (mono));
-                }
-
-                if (loudest > track.state->peak.load (std::memory_order_relaxed))
-                    track.state->peak.store (loudest, std::memory_order_relaxed);
-
-                playDry = true;
+                midiTrack = &track;
+                break;
             }
 
-            if (leading == nullptr && (midiTrack == &track || playDry))
-                leading = &track;
-        }
-    }
-
-    // Cross from the live input to the track (or back) over a few milliseconds.
-    const auto driveStart = drive;
-    const auto driveEnd = towards (drive, playDry ? 1.0f : 0.0f, (float) n / (float) ramp);
-    drive = driveEnd;
-
-    if (driveStart > 0.0f || driveEnd > 0.0f)
-    {
-        const auto driveStep = (driveEnd - driveStart) / (float) n;
-
-        for (int i = 0; i < n; ++i)
-        {
-            const auto d = driveStart + (float) i * driveStep;
-            const auto fromTrack = playDry ? tracks[i] * (b.fade + (float) i * b.fadeStep) : 0.0f;
-            in[i] = in[i] * (1.0f - d) + fromTrack * d;
-        }
-    }
+    const auto* leading = midiTrack;   // the track whose volume and pan the member's output is given
 
     buffer.copyFrom (1, 0, in, n);
 

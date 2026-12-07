@@ -24,8 +24,8 @@
                  tracks are the ones whose `parent` is its id; they always come straight after it in the tree.
                  member        the uid of the band member's instrument this track belongs to (Member::uid), or ""
                  source        "wet"  recorded after the instrument's plugin: plays straight into the mix
-                               "dry"  recorded before it (the bare guitar or bass): plays THROUGH that member's
-                                      plugin as it is set now, so the sound can be changed after recording
+                               "dry"  recorded before it (the bare input from the interface): plays straight
+                                      into the mix too, as it was recorded, to be built on with effects
                                (a "midi" track always plays through its member's instrument plugin)
                  gainDb, pan (-1..1), mute, solo, armed, height
           CLIP   id, name, start, length,
@@ -129,10 +129,10 @@ public:
     void removeTrack (const ValueTree& track);
     void removeFolder (const ValueTree& folder);                             // the folder and every track in it; a band take left with nothing goes too
     void moveTrack (const ValueTree& track, int toIndex);
-// ---- effects: plugins on a recorded (wet) audio track, in the order the sound passes through them.
+// ---- effects: plugins on an audio track (wet or dry), in the order the sound passes through them.
     //      A track keeps an FX child for each: id, name, plugin (which one, as the plugin list names it),
     //      state (its settings, base64), bypass.
-    ValueTree addEffect (const ValueTree& track, const String& pluginIdentifier, const String& name);   // invalid unless a wet audio track
+    ValueTree addEffect (const ValueTree& track, const String& pluginIdentifier, const String& name);   // invalid unless an audio track
     void removeEffect (const ValueTree& effect);
     void setEffectBypassed (const ValueTree& effect, bool bypassed);
     void setEffectState (const ValueTree& effect, const String& base64);     // not an edit: it is not undone

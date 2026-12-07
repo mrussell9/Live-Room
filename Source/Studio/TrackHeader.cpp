@@ -312,7 +312,7 @@ String TrackHeader::subtitle() const
         return midi ? "MIDI track" : "Audio track";
 
     if (m == nullptr)
-        return midi || dry ? "Silent: its player is not in the room" : "Sound as it was recorded";
+        return midi ? "Silent: its player is not in the room" : dry ? "Bare input, as it came from the interface" : "Sound as it was recorded";
 
     const auto* holder = m->ownerId != 0 ? a.engine.find (m->ownerId) : m;
     const auto player = holder != nullptr ? holder->name : m->name;
@@ -321,8 +321,7 @@ String TrackHeader::subtitle() const
         return "Plays " + player + "'s " + (m->type == InstrumentType::drums ? "kit" : "instrument") + " as it is set now";
 
     if (dry)
-        return "Plays through " + player + "'s "
-             + (m->type == InstrumentType::guitar || m->type == InstrumentType::bass ? "amp" : "effects") + " as it is set now";
+        return player + "'s bare input, as it came from the interface";
 
     return player + "'s sound as it was recorded";
 }
@@ -389,7 +388,7 @@ void TrackHeader::refresh()
     // The full story of what kind of track this is, for anyone who rests the pointer on it.
     const auto story = midi ? "MIDI: the notes that were played. They play the instrument's plugin as it is set now, so the kit or sound can still be changed. "
                               "Muted to begin with, because the wet track already holds the sound as it was recorded."
-                     : dry  ? "Dry: the bare instrument, before its plugin. It plays through the player's amp as it is set now, so the sound can still be changed. "
+                     : dry  ? "Dry: the bare input, straight from the interface, with nothing on it. Add effects (FX) to build a new sound from it. "
                               "Muted to begin with, because the wet track already holds the sound as it was recorded."
                             : "Wet: the sound as it was recorded, after the player's plugin. It plays straight into the mix.";
     name.setTooltip (story);
@@ -541,7 +540,7 @@ void TrackHeader::paint (Graphics& g)
     g.setColour (Colours::black.withAlpha (0.5f));
     g.fillRect (0, h - 1, getWidth(), 1);
 
-    // what kind of track: WET is a filled chip (a finished sound), DRY and MIDI are hollow (still to pass through the plugin)
+    // what kind of track: WET is a filled chip (a finished sound), DRY and MIDI are hollow (raw material: the bare input, the notes)
     const auto chip = badgeArea.toFloat().reduced (0.5f);
     const auto word = midi ? "MIDI" : dry ? "DRY" : "WET";
 
@@ -562,7 +561,7 @@ void TrackHeader::paint (Graphics& g)
 
     if (! subtitleArea.isEmpty())
     {
-        const auto silent = member() == nullptr && textIn (track, ids::member).isNotEmpty() && (midi || dry);
+        const auto silent = member() == nullptr && textIn (track, ids::member).isNotEmpty() && midi;
         g.setColour (silent ? ui::accent.withAlpha (0.85f) : ui::dimText);
         g.setFont (ui::small());
         g.drawText (subtitle(), subtitleArea, Justification::centredLeft, true);
@@ -736,7 +735,7 @@ void TrackHeader::mouseDoubleClick (const MouseEvent& e)
 
 bool TrackHeader::hasEffects() const
 {
-    return textIn (track, ids::kind) == "audio" && textIn (track, ids::source) != "dry";
+    return textIn (track, ids::kind) == "audio";
 }
 
 void TrackHeader::showEffectsMenu()

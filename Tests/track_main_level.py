@@ -1,4 +1,4 @@
-# Studio: a recorded (wet) track plays at its player's volume in the main mix, as that is now. A take is recorded
+# Studio: a recorded track (wet or dry) plays at its player's volume in the main mix, as that is now. A take is recorded
 # before that volume, so without this the room's balance is lost on playback. A track of no one plays at its own
 # volume alone. The tone used is at -70 dB: nothing is heard. Run: python3 Tests/track_main_level.py
 import lr, sys, time, math, wave, struct
@@ -30,6 +30,18 @@ try:
     check('the player\'s main mix volume turns their recorded track down with it', abs((at0 - at20) - 20) < 1.5, (at0, at20))
     cmd(a='volume', id=lr.DRUMS, db=6, wait=0.4); up = heard()
     check('and up', abs((up - at0) - 6) < 1.5, (at0, up))
+
+    # the dry track: the bare input, straight into the mix (not through the player's plugin), at the same level
+    studio('set', track=t['id'], name='mute', value=True, wait=0.3)
+    studio('addTrack', name='Drums bare', kind='audio', source='dry', member=lr.DRUMS, wait=0.4)
+    d = next(x for x in tracks() if x['name'] == 'Drums bare')
+    studio('addClip', track=d['id'], file=tone, start=0, length=SR * 3, offset=0, wait=0.8)
+    cmd(a='volume', id=lr.DRUMS, db=0, wait=0.4); bare0 = heard()
+    check('a dry track plays the bare recording into the mix', abs(bare0 - at0) < 1.5, (at0, bare0))
+    cmd(a='volume', id=lr.DRUMS, db=-20, wait=0.4); bare20 = heard()
+    check('at its player\'s main mix volume too', abs((bare0 - bare20) - 20) < 1.5, (bare0, bare20))
+    studio('set', track=d['id'], name='mute', value=True, wait=0.3)
+    studio('set', track=t['id'], name='mute', value=False, wait=0.3)
 
     studio('set', track=t['id'], name='member', value='', wait=0.4)
     cmd(a='volume', id=lr.DRUMS, db=-20, wait=0.4); alone = heard()

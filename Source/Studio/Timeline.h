@@ -15,10 +15,11 @@ class GainProcessor;
       inside any one graph block the timeline is continuous and nothing changes half way.
 
     WHO READS `now`
-      StudioMix    one node: plays the "wet" tracks into the main mix and the Studio's slot in the monitor mixer
-      MemberFeed   one node per band member, between their input and their plugin: plays their "dry" and
-                   "midi" tracks into the plugin in place of the live input, and is where the bare input and
-                   the incoming MIDI are tapped for recording
+      StudioMix    one node: plays the audio tracks (wet and dry) into the main mix and the Studio's slot in
+                   the monitor mixer
+      MemberFeed   one node per band member, between their input and their plugin: plays their "midi" track
+                   into the plugin in place of the live MIDI, and is where the bare input and the incoming
+                   MIDI are tapped for recording
       CaptureSink  a tap: samples go into a lock-free queue, and a background thread writes them to disk
 
     WHAT THE AUDIO THREAD MAY TOUCH
@@ -175,7 +176,7 @@ struct TrackState   // lives as long as the track does, across snapshots
 {
     std::atomic<float> peak { 0.0f };
     std::atomic<CaptureSink*> stem { nullptr };   // export: this track's own file
-    std::atomic<float> mainGain { 1.0f };          // a wet track's player's volume in the main mix, as it is now (see StudioMix)
+    std::atomic<float> mainGain { 1.0f };          // an audio track's player's volume in the main mix, as it is now (see StudioMix)
 
     // the audio thread's own
     float gate = 1.0f;             // fades an armed track out while it is being recorded over
@@ -199,13 +200,13 @@ struct TrackPlan
 
     int id = 0;
     Kind kind = Kind::wet;
-    int memberId = 0;              // the band member it plays through (dry, midi), or 0
+    int memberId = 0;              // the band member it belongs to (a midi track plays through their plugin), or 0
     bool audible = true;           // not muted, and not silenced by another track's solo
     bool armed = false;
     bool inBandFolder = false;     // one of the band's own tracks: silent while a take of the whole band is recorded
     Curve gainDb, pan;
     std::vector<ClipPlan> clips;
-    std::vector<EffectPlan> effects; // wet tracks: in the order the sound passes through them
+    std::vector<EffectPlan> effects; // audio tracks: in the order the sound passes through them
     std::vector<MidiEvent> events; // in order of time; at the same time, note-offs first
     std::vector<std::pair<int64, int64>> spans;   // midi: where its clips are (to the end of their last note), in order
     std::shared_ptr<TrackState> state;
@@ -426,7 +427,9 @@ private:
 };
 
 //==============================================================================
-/** Plays the "wet" tracks: straight into the main mix, and into the Studio's slot of the monitor mixer. */
+/** Plays the audio tracks, wet and dry alike: straight into the main mix, and into the Studio's slot of the
+    monitor mixer. (A dry track is the bare input as it was recorded: nothing is put on it but its own effects.)
+*/
 class StudioMix final : public AudioProcessor
 {
 public:
@@ -459,8 +462,8 @@ private:
 
 //==============================================================================
 /** Stands between a band member's input and their plugin. Idle, it passes the input and the MIDI straight
-    through. While the timeline plays, it gives the plugin the member's "dry" track instead of the live
-    input, and their "midi" track instead of the live MIDI (unless the track is armed, or silent).
+    through. While the timeline plays, it gives the plugin the member's "midi" track instead of the live
+    MIDI (unless the track is armed, or silent). The live input always passes.
     The bare input and the incoming MIDI are tapped here for recording.
 */
 /** How hard each note is taken to have been hit, for how hard it arrived: Live Room's own velocity curves,
@@ -559,7 +562,6 @@ private:
     std::atomic<uint32> auditionAsked { 0 };
     int auditionNote = -1;                     // the note being tried, and how many samples until it is let go
     int64 auditionLeft = 0;
-    float drive = 0.0f;                        // 0 = the live input is heard, 1 = the track
     bool midiDriven = false;
     const Snapshot* lastSnapshot = nullptr;
     // what the track has left the plugin holding, to be put right when it stops, jumps or lets go

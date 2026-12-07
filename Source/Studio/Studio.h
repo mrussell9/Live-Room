@@ -9,10 +9,12 @@ class Engine;
 
     HOW IT FITS THE LIVE ROOM
       - The band keeps playing live exactly as before; the Studio adds recorded tracks beside them.
-      - A "wet" audio track plays into the main mix and every monitor mix like one more instrument.
-      - A "dry" audio track and a "midi" track play through their member's plugin, in place of that member's
-        live input while the timeline is playing (so a recorded bare guitar can be given a new sound, and a
-        recorded drum performance a new kit). A member whose dry or midi track is ARMED plays live instead.
+      - An audio track, "wet" or "dry", plays into the main mix and every monitor mix like one more
+        instrument. Wet is the sound as it was heard (after the player's plugin); dry is the bare input from
+        the interface, to be built on with the track's own effects.
+      - A "midi" track plays through its member's plugin, in place of that member's live MIDI while the
+        timeline is playing (so a recorded drum performance can be given a new kit). A member whose midi
+        track is ARMED plays live instead.
       - The timeline has a position. Plugins see it as their host transport (Superior Drummer's grooves, tempo
         delays), and the click follows it.
 
@@ -93,8 +95,8 @@ public:
     */
     void armMember (int memberId, bool armed, bool inBandFolder = false);
 
-    // ---- effects on a recorded (wet) audio track: plugins its sound passes through, in order, before its volume.
-    //      Kept with the song (Project.h, FX). A dry or MIDI track has none: it plays through its player's plugin.
+    // ---- effects on an audio track (wet or dry): plugins its sound passes through, in order, before its volume.
+    //      Kept with the song (Project.h, FX). A MIDI track has none: it plays through its player's plugin.
     Array<PluginDescription> effectChoices() const;              // every installed plugin that is not a MIDI instrument
     bool addEffect (int trackId, const PluginDescription&);      // at the end of the track's effects
     void removeEffect (int effectId);

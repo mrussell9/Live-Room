@@ -1577,7 +1577,7 @@ ValueTree Project::addEffect (const ValueTree& trackToAddTo, const String& plugi
 {
     auto track = trackToAddTo;
 
-    if (! isTrackOf (tree, track) || textOf (track, ids::kind) != "audio" || textOf (track, ids::source) == "dry" || pluginIdentifier.isEmpty())
+    if (! isTrackOf (tree, track) || textOf (track, ids::kind) != "audio" || pluginIdentifier.isEmpty())
         return {};
 
     ValueTree effect (ids::FX);

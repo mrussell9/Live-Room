@@ -579,11 +579,11 @@ struct Studio::Impl final : private ValueTree::Listener,
 
     //==========================================================================
     // EFFECTS ON RECORDED TRACKS
-    /*  A recorded (wet) audio track can have effect plugins of its own: the track's sound passes through them,
+    /*  An audio track (wet or dry) can have effect plugins of its own: the track's sound passes through them,
         in order, before the track's volume. The project keeps which plugins and their settings (an FX child of
         the track, see Project.h); the plugins themselves are loaded here, one for each FX the project holds, and
-        handed to the audio thread in the snapshot. A dry or MIDI track has none: it plays through its player's
-        own plugin.
+        handed to the audio thread in the snapshot. A MIDI track has none: it plays through its player's own
+        plugin.
     */
     struct EffectWindow final : public DocumentWindow
     {
@@ -930,7 +930,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             plan.state = state;
             state->mainGain.store (mainGainOf (track));
 
-            if (plan.kind == TrackPlan::Kind::wet && ! effectsHeld)
+            if (plan.kind != TrackPlan::Kind::midi && ! effectsHeld)
                 for (const auto& node : project.effectsOf (track))
                     if (const auto found = effects.find ((int) intOf (node, ids::id));
                         found != effects.end() && found->second->plugin != nullptr && ! flagOf (node, ids::bypass))
@@ -2480,7 +2480,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
                 const auto name = project.name() + " - " + textOf (project.trackWithId (track.id), ids::name);
 
-                if (track.kind == TrackPlan::Kind::wet)
+                if (track.kind != TrackPlan::Kind::midi)
                 {
                     if (! track.clips.empty())
                         track.state->stem.store (addOut (name, 0));
@@ -2502,7 +2502,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         if (snap != nullptr)
             for (const auto& track : snap->tracks)
-                if (track.kind != TrackPlan::Kind::wet && track.audible && ! track.armed && ! (track.clips.empty() && track.events.empty()))
+                if (track.kind == TrackPlan::Kind::midi && track.audible && ! track.armed && ! track.events.empty())
                     working.addIfNotAlreadyThere (track.memberId);
 
         for (auto* m : engine.members)
@@ -2637,12 +2637,12 @@ struct Studio::Impl final : private ValueTree::Listener,
         triggerAsyncUpdate();
     }
 
-    /** A recorded (wet) track plays at its player's volume in the main mix, as that is now; a track of no one
-        in the room, at its own volume alone.
+    /** An audio track (wet or dry) plays at its player's volume in the main mix, as that is now; a track of no
+        one in the room, at its own volume alone.
     */
     float mainGainOf (const ValueTree& track)
     {
-        if (textOf (track, ids::kind) == "audio" && textOf (track, ids::source) != "dry")
+        if (textOf (track, ids::kind) == "audio")
             if (auto* m = memberWithUid (textOf (track, ids::member)))
                 return Decibels::decibelsToGain (m->gainDb, -60.0f);
 
