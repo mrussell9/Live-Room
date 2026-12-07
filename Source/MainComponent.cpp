@@ -3031,7 +3031,7 @@ bool MainComponent::keyPressed (const KeyPress& key)
     if (mixerShown && mixer->keyPressed (key))
         return true;
 
-    if (! studioShown)
+    if (! studioShown && ! mixerShown)   // (on the Mixer tab the arrows choose and nudge channels)
     {
         // Step through the setlist from the keyboard.
         if (key == KeyPress::rightKey)   { engine.stepScene (1);  return true; }
@@ -3138,6 +3138,12 @@ String MainComponent::testMixer (const StringArray& words)
     {
         helpLine.pretendUnder = nullptr;
         return {};
+    }
+
+    if (words[0] == "windowkey")   // windowkey <key description>: a key as the window gets it (the Mixer first, then the keys every tab shares)
+    {
+        const auto key = KeyPress::createFromDescription (words.joinIntoString (" ", 1));
+        return key.isValid() && keyPressed (key) ? String() : "key not taken: " + words.joinIntoString (" ") + "\n";
     }
 
     return mixer->test (words);

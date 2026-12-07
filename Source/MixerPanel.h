@@ -25,7 +25,7 @@ public:
     void paint (Graphics&) override;
     void resized() override;
     void mouseMove (const MouseEvent&) override;
-    bool keyPressed (const KeyPress&) override;   // 0 to 9 choose a mix
+    bool keyPressed (const KeyPress&) override;   // 0 to 9 choose a mix; Left/Right a channel; Up/Down, Return and M act on it
     void refresh()                     { later(); }
     void tick();
     void selectMix (int ownerId);      // 0 = the Main mix
@@ -85,9 +85,14 @@ private:
     void rebuild();                    // makes the strips again (the band, the mix or the view changed)
     void fill();                       // puts every value into the strips that are there
     void fillChannel (ChannelStrip&, const Channel&);
+    void fillSummary (ChannelStrip&, const Group&);   // a folded group's one strip: the loudest meter, M on all (Main mix)
+    void setFolded (int groupId, bool);
+    static int groupOf (const Channel& c)  { return c.id == Engine::studioChannelId ? roomGroupId : c.ownerId; }
     void fillMaster();
     void layoutStrips();
-    void select (int channelId);       // a channel's id, or 0 for nothing
+    void select (int channelId);       // a channel's id, -1 for the mix's own strip, or 0 for nothing
+    void step (int direction);         // selects the channel before or after the selected one (the arrow keys)
+    ChannelStrip* selectedStrip() const;
     void later()                       { stale = true; }   // something changed: catch up on the next tick
 
     static constexpr int barHeight = ui::toolbarHeight, bandHeight = 26, groupHeight = 20;
@@ -125,6 +130,9 @@ private:
     std::unique_ptr<Content> content;
     OwnedArray<ChannelStrip> strips;
     Array<int> stripIds;               // which channel each strip is
+    std::set<int> folded;              // the groups (by owner id) folded into one strip each
+    OwnedArray<ChannelStrip> summaries;
+    Array<int> summaryIds;             // which group each summary strip stands for
     ChannelStrip masterStrip;
     Rectangle<int> pinnedHead;
     TextButton stageButton { "Go to Stage" }, addButton { "Add player..." };

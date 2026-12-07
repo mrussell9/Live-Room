@@ -161,6 +161,59 @@ try:
     run('do mixertab mix 0', 'wait 200')
     check('More me is off in the Main mix', dump()['moreMe'] is None)
 
+    # step 7, the keyboard: Left/Right choose a channel, Up/Down nudge it, M mutes it (Main mix only), Return types
+    def rig_of(i):
+        time.sleep(0.3)
+        return next(r for m in lr.get('/state')['members'] for r in m['rig'] if r['id'] == i)
+    lr.cmd(a='scene', n=-1); lr.cmd(a='scene', n=-1); lr.cmd(a='scene', n=0)   # (a setlist, so the arrows would step it if they could)
+    run('do mixertab select none', 'wait 300')
+    scene = dump()['scene']
+    check('a setlist scene is current', scene == 0)
+    check('Right is taken by the window on the Mixer tab', run('do mixertab windowkey cursor right'))
+    check('Right selects the first channel', dump()['selected'] == ids[0])
+    run('do mixertab windowkey cursor right', 'do mixertab windowkey cursor right', 'do mixertab windowkey cursor left')
+    d = dump()
+    check('Right, Right, Left selects the second channel', d['selected'] == ids[1])
+    check('the arrows did not step the setlist (%s, %s)' % (scene, d['scene']), d['scene'] == scene)
+    start_db = rig_of(ids[1])['db']
+    run('do mixertab windowkey cursor up', 'do mixertab windowkey cursor up', 'do mixertab windowkey shift + cursor down')
+    check('Up, Up, Shift-Down nudges +0.9 dB', abs(rig_of(ids[1])['db'] - start_db - 0.9) < 0.05)
+    run('do mixertab fader %d %.1f' % (ids[1], start_db))
+    was = rig_of(ids[1])['muted']
+    run('do mixertab windowkey M', 'wait 200')
+    check('M mutes the selected channel in the Main mix', rig_of(ids[1])['muted'] != was)
+    run('do mixertab windowkey M', 'wait 200')
+    check('M again brings it back', rig_of(ids[1])['muted'] == was)
+    run('do mixertab select %d' % ids[1], 'do mixertab mix %d' % owner, 'wait 200', 'do mixertab windowkey M', 'wait 200')
+    check('M does not mute in a player\'s mix', rig_of(ids[1])['muted'] == was)
+    run('do mixertab windowkey return', 'wait 300', 'shot %s/typing.png' % OUT)
+    run('do mixertab mix 0', 'wait 200')
+
+    # step 7, folding a group into one summary strip
+    own_count = len(own)
+    run('do mixertab fold %d on' % owner, 'wait 400', 'shot %s/folded.png' % OUT)
+    d = dump()
+    summary = next((x for x in d['summaries'] if x['group'] == owner), None)
+    check('a folded group has one summary strip', summary is not None and not any(s['id'] in own for s in d['strips']))
+    check('it says how many channels (%s)' % (summary and summary['sub']), summary is not None and summary['sub'] == '%d ch' % own_count)
+    check('it is narrow, with a meter and no fader', summary is not None and summary['narrow'] and summary['meter'] and summary['fader'] is None)
+    check('its M is there in the Main mix (%s)' % (summary and summary['letters']), summary is not None and summary['letters'].startswith('M:'))
+    check('the folded group\'s head is marked folded', any(h['group'] == owner and h['folded'] for h in d['heads']))
+    run('do mixertab foldm %d' % owner, 'wait 300')
+    live = [i for i in own if rig_of(i)['live']]
+    check('its M mutes all the group\'s live channels (%s)' % [(i, rig_of(i)['live'], rig_of(i)['muted']) for i in own], live and all(rig_of(i)['muted'] for i in live))
+    run('wait 300', 'shot %s/folded-muted.png' % OUT)
+    run('do mixertab foldm %d' % owner, 'wait 300')
+    check('and again brings them all back', not any(rig_of(i)['muted'] for i in own))
+    run('do mixertab mix %d' % owner, 'wait 300')
+    d = dump()
+    summary = next((x for x in d['summaries'] if x['group'] == owner), None)
+    check('in a player\'s mix the summary has no M', summary is not None and summary['letters'] == '')
+    run('do mixertab width narrow', 'do mixertab fold -3 on', 'wait 400', 'shot %s/folded-narrow-player.png' % OUT)
+    run('do mixertab width wide', 'do mixertab fold -3 off', 'do mixertab fold %d off' % owner, 'do mixertab mix 0', 'wait 300')
+    d = dump()
+    check('unfolded again: no summaries and every channel back', not d['summaries'] and all(any(s['id'] == i for s in d['strips']) for i in own))
+
     # a big band: more channels than fit (the strips scroll sideways), and a ninth player, who gets no mix
     for kind in ['Guitar', 'Keys', 'Bass', 'Vocals', 'Guitar', 'Keys', 'Vocals', 'Bass', 'Guitar', 'Keys']:
         lr.cmd(a='addMember', type=kind, wait=0.3)

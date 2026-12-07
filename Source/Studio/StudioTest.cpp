@@ -21,7 +21,9 @@
       do take <clip id>             choose that take
       do rename <clip id> <name>
       do tab <stage|mixer|studio>
-      do mixertab <words>           the Mixer tab (MixerPanel::test): mix, width, select, fader, send, section, key, dump <file.json>
+      do mixertab <words>           the Mixer tab (MixerPanel::test): mix, width, select, fader, send, section, scroll, key, moreme,
+                                    copy, undocopy, fold, foldm, dump <file.json>; and (MainComponent::testMixer) hover <x> <y>,
+                                    unhover, windowkey <key> (a key as the whole window gets it)
       type <text>                   replaces what is in the text field that is open (a rename, the tempo, a name panel)
       editkey <description>         a key pressed while that field has the keyboard: the field first, then whatever is above it
       do nameproject <new|rename> <name>     what the project-name panel does when its button is pressed

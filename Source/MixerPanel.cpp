@@ -32,7 +32,9 @@ const String backToMain = "Back to Main mix";
 const String backHelp = "Leave this player's mix and show the Main mix again. Press 0.";
 String bandHelp (const String& player)         { return "You are editing what " + player + " hears. Press 0 to go back to the Main mix."; }
 const String me = "me";
-String groupHelp (const String& player)        { return player + "'s channels. Double-click to show " + mixOf (player) + "."; }
+String groupHelp (const String& player)        { return player + "'s channels. Click the arrow to fold them into one strip; double-click the name to show " + mixOf (player) + "."; }
+const String roomHelp = "What belongs to nobody: the song's playback. Click the arrow to fold it into a narrow strip.";
+String foldedHeadHelp (const String& name)     { return name + ", folded. Click the arrow or double-click the strip to open it again."; }
 const String mainMixFacts = "What the room hears";
 String playerMixFacts (const String& player)   { return "What " + player + " hears in their headphones. Nobody else's mix changes"; }
 String channelCount (int n)                    { return n == 1 ? String ("1 channel") : String (n) + " channels"; }
@@ -60,8 +62,20 @@ const String meterHelp = "How loud this channel is right now, after its Main mix
                          "follow that mix's fader. The white line holds the last peak.";
 const String muteName = "Mute";
 const String muteHelp = "Silences this channel in every mix: the room and everyone's headphones. Press M.";
-String plateHelp (const String& player)        { return player + "'s. Click to select."; }
-String plateHelpMe (const String& player)      { return player + "'s own channel, marked \"me\" in " + mixOf (player) + ". Click to select."; }
+const String selectKeys = " Click to select; then Left and Right choose the next channel, Up and Down nudge its fader, Return types a level.";
+String plateHelp (const String& player)        { return player + "'s." + selectKeys; }
+String plateHelpMe (const String& player)      { return player + "'s own channel, marked \"me\" in " + mixOf (player) + "." + selectKeys; }
+const String muteMainOnly = "There is no mute in a player's mix: pull the fader down to take a channel out of their headphones. "
+                            "Press 0 for the Main mix, where M mutes for everyone.";
+
+// a folded group: one narrow strip for all its channels
+String foldedSub (int n)                       { return String (n) + " ch"; }
+String foldedPlateHelp (const String& name, int n)
+{
+    return name + "'s " + channelCount (n) + ", folded into one strip. Double-click to open them again.";
+}
+String foldedMeterHelp (const String& name)    { return "The loudest of " + name + "'s channels right now."; }
+String foldedMuteHelp (const String& name)     { return "Silences all of " + name + "'s channels in every mix. Click again to bring them all back."; }
 const String mutedForEveryone = "muted for everyone";
 const String standby = "standby";
 String standbyHelp (const String& player)      { return "Not sounding. " + player + " makes it live from their phone or on the Stage."; }
@@ -354,9 +368,11 @@ private:
 class MixerPanel::Content final : public Component
 {
 public:
-    struct Head { Rectangle<int> area; String name; Colour colour; int ownerId = 0; };
+    struct Head { Rectangle<int> area; String name; Colour colour; int ownerId = 0; bool folded = false, hasMix = false; };
     std::vector<Head> heads;
-    std::function<void (int ownerId)> onOpenMix;
+    std::function<void (int ownerId)> onOpenMix, onFold;
+
+    static Rectangle<int> arrowOf (const Head& head)   { return head.area.withTrimmedLeft (3).withWidth (16); }
 
     void paint (Graphics& g) override
     {
@@ -372,9 +388,20 @@ public:
             g.fillRect (area.removeFromRight (1));
             g.setColour (head.colour);
             g.fillRect (area.removeFromLeft (3));
+
+            // the fold arrow: pointing down while the group is open, right while it is folded
+            const auto arrow = arrowOf (head).toFloat().withSizeKeepingCentre (8.0f, 8.0f);
+            Path p;
+
+            if (head.folded)   p.addTriangle (arrow.getX() + 1.5f, arrow.getY(), arrow.getRight() - 0.5f, arrow.getCentreY(), arrow.getX() + 1.5f, arrow.getBottom());
+            else               p.addTriangle (arrow.getX(), arrow.getY() + 1.5f, arrow.getRight(), arrow.getY() + 1.5f, arrow.getCentreX(), arrow.getBottom() - 0.5f);
+
+            g.setColour (over == head.ownerId ? ui::text1 : ui::text3);
+            g.fillPath (p);
+            area.removeFromLeft (16);
             g.setColour (ui::text1);
             g.setFont (ui::font (11.0f, ui::Weight::bold));
-            g.drawText (head.name, area.reduced (6, 0), Justification::centredLeft, true);
+            g.drawText (head.name, area.withTrimmedRight (4), Justification::centredLeft, true);
         }
     }
 
@@ -390,15 +417,42 @@ public:
     void mouseMove (const MouseEvent& e) override
     {
         auto* head = headAt (e.getPosition());
+        const auto onArrow = head != nullptr && arrowOf (*head).contains (e.getPosition());
+        const auto now = onArrow ? head->ownerId : INT_MIN;
+
+        if (now != over)
+        {
+            over = now;
+            repaint();
+        }
+
         getProperties().set (ui::helpNameId, head != nullptr ? head->name : String());
-        getProperties().set (ui::helpTextId, head != nullptr ? words::groupHelp (head->name) : String());
+        getProperties().set (ui::helpTextId, head == nullptr ? String()
+                                           : head->folded ? words::foldedHeadHelp (head->name)
+                                           : head->hasMix ? words::groupHelp (head->name)
+                                           : words::roomHelp);
+    }
+
+    void mouseExit (const MouseEvent&) override
+    {
+        over = INT_MIN;
+        repaint();
+    }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (auto* head = headAt (e.getPosition()); head != nullptr && arrowOf (*head).contains (e.getPosition()) && onFold != nullptr)
+            onFold (head->ownerId);
     }
 
     void mouseDoubleClick (const MouseEvent& e) override
     {
-        if (auto* head = headAt (e.getPosition()); head != nullptr && onOpenMix != nullptr)
+        if (auto* head = headAt (e.getPosition()); head != nullptr && ! arrowOf (*head).contains (e.getPosition()) && onOpenMix != nullptr)
             onOpenMix (head->ownerId);
     }
+
+private:
+    int over = INT_MIN;   // the group whose arrow is under the mouse
 };
 
 //==============================================================================
@@ -432,6 +486,8 @@ MixerPanel::MixerPanel (Engine& e)  : engine (e)
         if (const auto i = mixIds.indexOf (ownerId); i >= 0 && mixButtons[i]->isEnabled())
             selectMix (ownerId);
     };
+
+    content->onFold = [this] (int groupId) { setFolded (groupId, folded.count (groupId) == 0); };
 
     moreMeControl = std::make_unique<MoreMe>();
     addAndMakeVisible (*moreMeControl);
@@ -797,6 +853,11 @@ String MixerPanel::structure() const
     for (auto* m : engine.members)
         s << m->id << ":" << m->ownerId << ":" << m->name << ":" << engine.instrumentName (*m) << ":" << (int) (m->mixIndex >= 0) << ",";
 
+    s << "|folded";
+
+    for (const auto id : folded)
+        s << ":" << id;
+
     return s;
 }
 
@@ -861,6 +922,9 @@ void MixerPanel::rebuild()
 
     for (const auto& channel : channels)
     {
+        if (folded.count (groupOf (channel)) > 0)
+            continue;
+
         auto* strip = strips.add (new ChannelStrip());
         const auto id = channel.id;
         stripIds.add (id);
@@ -944,14 +1008,79 @@ void MixerPanel::rebuild()
 
         strip->onClearAllClips = [this]
         {
-            for (auto* s : strips)
-                s->clearClip();
+            for (auto* s : strips)      s->clearClip();
+            for (auto* s : summaries)   s->clearClip();
 
             masterStrip.clearClip();
         };
 
         content->addAndMakeVisible (strip);
     }
+
+    // --- one narrow strip for each folded group
+    summaries.clear();
+    summaryIds.clearQuick();
+
+    for (const auto& group : groups)
+    {
+        if (folded.count (group.ownerId) == 0)
+            continue;
+
+        auto* strip = summaries.add (new ChannelStrip());
+        const auto groupId = group.ownerId;
+        summaryIds.add (groupId);
+        strip->size = ChannelStrip::Size::narrow;
+
+        // its meter shows the loudest of the group's channels
+        Array<int> ids;
+
+        for (const auto index : group.channels)
+            ids.add (channels[(size_t) index].id);
+
+        strip->readLevel = [this, ids]
+        {
+            auto loudest = 0.0f;
+
+            for (const auto id : ids)
+                if (auto* c = engine.find (id))
+                    loudest = jmax (loudest, c->level);
+
+            return loudest;
+        };
+
+        // M mutes every channel in the group for everyone (the Main mix only), or brings them all back if all are muted
+        strip->onLetter = [this, ids] (int, const ModifierKeys&)
+        {
+            if (mixOwner() != nullptr)
+                return;
+
+            Array<Member*> live;
+
+            for (const auto id : ids)
+                if (auto* c = engine.find (id); c != nullptr && ! c->standby)
+                    live.add (c);
+
+            const auto allMuted = std::all_of (live.begin(), live.end(), [] (Member* c) { return c->muted; });
+
+            for (auto* c : live)
+                engine.setMuted (*c, ! allMuted);
+
+            later();
+        };
+
+        strip->onSelect = [this, groupId] (bool doubleClick)
+        {
+            if (doubleClick)
+                setFolded (groupId, false);
+        };
+
+        strip->onClearAllClips = strips.isEmpty() ? std::function<void()>() : strips[0]->onClearAllClips;
+        content->addAndMakeVisible (strip);
+    }
+
+    if (summaries.size() > 0 && strips.isEmpty())   // (every group folded: the clip lights still clear together)
+        for (auto* s : summaries)
+            s->onClearAllClips = [this] { for (auto* x : summaries) x->clearClip(); masterStrip.clearClip(); };
 
     resized();
 }
@@ -988,6 +1117,11 @@ void MixerPanel::fill()
         for (const auto& channel : channels)
             if (channel.id == stripIds[i])
                 fillChannel (*strips[i], channel);
+
+    for (int i = 0; i < summaries.size(); ++i)
+        for (const auto& group : groups)
+            if (group.ownerId == summaryIds[i])
+                fillSummary (*summaries[i], group);
 
     fillMaster();
     backButton.setVisible (owner != nullptr);
@@ -1226,6 +1360,122 @@ void MixerPanel::showPluginMenu (int channelId, Rectangle<int> screenArea)
     });
 }
 
+void MixerPanel::fillSummary (ChannelStrip& strip, const Group& group)
+{
+    // A folded group: the group's name and how many channels it holds, its loudest meter, and in the Main mix
+    // an M for all of them. It has no fader: a group has no level of its own in the engine.
+    auto* owner = mixOwner();
+    auto count = 0, muted = 0, standby = 0, metered = 0;
+
+    for (const auto index : group.channels)
+    {
+        ++count;
+
+        if (auto* c = engine.find (channels[(size_t) index].id))
+        {
+            ++metered;
+            muted += c->muted ? 1 : 0;
+            standby += c->standby ? 1 : 0;
+        }
+    }
+
+    const auto live = metered - standby;
+    strip.name = group.name;
+    strip.shortName = shortNameOf (group.name);
+    strip.subName = words::foldedSub (count);
+    strip.identity = group.colour;
+    strip.selected = false;
+    strip.tag.clear();
+    strip.wash = owner != nullptr ? colourOf (*owner).withAlpha (group.ownerId == owner->id ? 0.20f : 0.07f) : Colour();
+    strip.standby = metered > 0 && standby == metered;
+    strip.quiet = live > 0 && std::count_if (group.channels.begin(), group.channels.end(), [this] (int index)
+                  {
+                      auto* c = engine.find (channels[(size_t) index].id);
+                      return c != nullptr && ! c->standby && c->muted;
+                  }) == live;
+    strip.hasFader = false;
+    strip.hasMeter = metered > 0;
+    strip.plateHelp = words::foldedPlateHelp (group.name, count);
+    strip.meterHelp = words::foldedMeterHelp (group.name);
+    strip.letters.clear();
+
+    if (owner == nullptr && metered > 0)
+    {
+        ChannelStrip::Letter m;
+        m.letter = "M";
+        m.lit = ui::mute;
+        m.dim = ui::muteDim;
+        m.state = strip.quiet ? ChannelStrip::Letter::on : muted > 0 ? ChannelStrip::Letter::implied : ChannelStrip::Letter::off;
+        m.enabled = live > 0;
+        m.helpName = words::muteName;
+        m.help = words::foldedMuteHelp (group.name);
+        strip.letters.add (m);
+    }
+
+    String shape;
+    shape << strip.letters.size() << (int) strip.hasMeter;
+
+    if (shape != strip.getProperties()["shape"].toString())
+    {
+        strip.getProperties().set ("shape", shape);
+        strip.contentChanged();
+    }
+    else
+    {
+        strip.repaint();
+    }
+}
+
+void MixerPanel::setFolded (int groupId, bool fold)
+{
+    if (fold)
+    {
+        folded.insert (groupId);
+
+        // a channel that has gone into the fold can no longer be the selected one
+        for (const auto& channel : channels)
+            if (channel.id == selectedChannel && groupOf (channel) == groupId)
+                selectedChannel = 0;
+    }
+    else
+    {
+        folded.erase (groupId);
+    }
+
+    later();
+    update();
+}
+
+ChannelStrip* MixerPanel::selectedStrip() const
+{
+    if (selectedChannel == -1)
+        return const_cast<ChannelStrip*> (&masterStrip);
+
+    const auto i = stripIds.indexOf (selectedChannel);
+    return i >= 0 ? strips[i] : nullptr;
+}
+
+void MixerPanel::step (int direction)
+{
+    if (stripIds.isEmpty())
+        return;
+
+    // from the mix's own strip (at the right end), Left comes back to the last channel
+    const auto at = selectedChannel == -1 ? stripIds.size() : stripIds.indexOf (selectedChannel);
+    const auto next = at < 0 ? (direction > 0 ? 0 : stripIds.size() - 1)
+                             : jlimit (0, stripIds.size() - 1, at + direction);
+    select (stripIds[next]);
+
+    // keep it in sight
+    if (auto* strip = strips[next])
+    {
+        const auto x = viewport.getViewPositionX(), width = viewport.getViewWidth();
+
+        if (strip->getX() < x)                        viewport.setViewPosition (strip->getX(), 0);
+        else if (strip->getRight() > x + width)       viewport.setViewPosition (strip->getRight() - width, 0);
+    }
+}
+
 void MixerPanel::fillMaster()
 {
     auto* owner = mixOwner();
@@ -1298,6 +1548,9 @@ void MixerPanel::select (int channelId)
 {
     selectedChannel = channelId;
     fill();
+
+    if (isShowing() && ! hasKeyboardFocus (true))
+        grabKeyboardFocus();   // (so the arrow keys act on it)
 }
 
 //==============================================================================
@@ -1505,7 +1758,7 @@ void MixerPanel::layoutStrips()
     // Channels stand under their player: a head as wide as the group's strips, then the strips. The strips never
     // grow longer than the window needs (the strip caps its fader at 500 px and leaves the rest blank above).
     const auto width = ChannelStrip::widthOf (narrow ? ChannelStrip::Size::narrow : ChannelStrip::Size::wide);
-    const auto scrolls = strips.size() * width > viewport.getWidth();   // (the scroll bar takes its room only when it is there, so faders stay in line with the pinned strip)
+    const auto scrolls = strips.size() * width + summaries.size() * ChannelStrip::narrowWidth > viewport.getWidth();   // (the scroll bar takes its room only when it is there, so faders stay in line with the pinned strip)
     const auto height = jmax (100, viewport.getHeight() - (scrolls ? viewport.getScrollBarThickness() : 0));
     auto x = 0;
     content->heads.clear();
@@ -1514,15 +1767,24 @@ void MixerPanel::layoutStrips()
     {
         const auto left = x;
 
-        for (const auto index : group.channels)
-            if (const auto i = stripIds.indexOf (channels[(size_t) index].id); i >= 0)
-            {
-                strips[i]->setBounds (x, groupHeight, width, height - groupHeight);
-                x += width;
-            }
+        if (const auto s = summaryIds.indexOf (group.ownerId); s >= 0)
+        {
+            summaries[s]->setBounds (x, groupHeight, ChannelStrip::narrowWidth, height - groupHeight);
+            x += ChannelStrip::narrowWidth;
+        }
+        else
+        {
+            for (const auto index : group.channels)
+                if (const auto i = stripIds.indexOf (channels[(size_t) index].id); i >= 0)
+                {
+                    strips[i]->setBounds (x, groupHeight, width, height - groupHeight);
+                    x += width;
+                }
+        }
 
         if (x > left)
-            content->heads.push_back ({ { left, 0, x - left, groupHeight }, group.name, group.colour, group.ownerId });
+            content->heads.push_back ({ { left, 0, x - left, groupHeight }, group.name, group.colour, group.ownerId,
+                                        summaryIds.contains (group.ownerId), group.ownerId != roomGroupId });
     }
 
     content->setSize (jmax (x, viewport.getWidth()), height);
@@ -1547,10 +1809,55 @@ bool MixerPanel::keyPressed (const KeyPress& key)
         return true;
     }
 
+    // the arrows: Left and Right choose a channel, Up and Down nudge its fader (Shift: finer). On this tab they never step the setlist.
+    const auto mods = key.getModifiers();
+    const auto plain = ! (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown());
+
+    if (plain && (key.isKeyCode (KeyPress::leftKey) || key.isKeyCode (KeyPress::rightKey)))
+    {
+        step (key.isKeyCode (KeyPress::leftKey) ? -1 : 1);
+        return true;
+    }
+
+    if (plain && (key.isKeyCode (KeyPress::upKey) || key.isKeyCode (KeyPress::downKey)))
+    {
+        if (auto* strip = selectedStrip())
+            strip->nudge ((key.isKeyCode (KeyPress::upKey) ? 1.0f : -1.0f) * (mods.isShiftDown() ? 0.1f : 0.5f));
+
+        return true;
+    }
+
     if (key.getModifiers().isAnyModifierKeyDown())
         return false;
 
+    if (key.isKeyCode (KeyPress::returnKey))
+    {
+        if (auto* strip = selectedStrip())
+        {
+            strip->typeValue();
+            return true;
+        }
+
+        return false;
+    }
+
     const auto c = key.getTextCharacter();
+
+    if (c == 'm' || c == 'M' || key.getKeyCode() == 'M')
+    {
+        if (mixOwner() != nullptr)
+        {
+            say (words::muteMainOnly);
+        }
+        else if (auto* m = engine.find (selectedChannel); m != nullptr && ! m->standby)
+        {
+            engine.setMuted (*m, ! m->muted);
+            later();
+            update();
+        }
+
+        return true;
+    }
 
     if (c >= '0' && c <= '9')
     {
@@ -1735,6 +2042,7 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("moreMe", moreMeControl->isEnabled() ? var (moreMe (selectedMix)) : var());
         root->setProperty ("moreMeShown", moreMeControl->value);
         root->setProperty ("canUndoCopy", canUndoCopy());
+        root->setProperty ("scene", engine.currentScene);
         Array<var> buttons;
 
         for (auto* b : mixButtons)
@@ -1755,6 +2063,29 @@ String MixerPanel::test (const StringArray& w)
             list.add (describeStrip (*strips[i], stripIds[i], *window));
 
         root->setProperty ("strips", list);
+        Array<var> folds;
+
+        for (int i = 0; i < summaries.size(); ++i)
+        {
+            auto v = describeStrip (*summaries[i], summaryIds[i], *window);
+            v.getDynamicObject()->setProperty ("group", summaryIds[i]);
+            folds.add (v);
+        }
+
+        root->setProperty ("summaries", folds);
+        Array<var> headList;
+
+        for (const auto& head : content->heads)
+        {
+            auto* o = new DynamicObject();
+            o->setProperty ("group", head.ownerId);
+            o->setProperty ("name", head.name);
+            o->setProperty ("folded", head.folded);
+            o->setProperty ("rect", rectIn (*content, head.area, *window));
+            headList.add (var (o));
+        }
+
+        root->setProperty ("heads", headList);
         root->setProperty ("master", describeStrip (masterStrip, -1, *window));
         File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
     }
@@ -1780,7 +2111,27 @@ String MixerPanel::test (const StringArray& w)
 
         undoCopy();
     }
-    else if (verb == "view" || verb == "inspector" || verb == "fold")
+    else if (verb == "fold")
+    {
+        // fold <owner id, or -3 for the Room> on|off: as a click on the group's arrow
+        const auto id = w[1].getIntValue();
+
+        if (std::none_of (groups.begin(), groups.end(), [id] (const Group& g) { return g.ownerId == id; }))
+            return "no such group: " + w[1] + "\n";
+
+        setFolded (id, w[2] != "off");
+    }
+    else if (verb == "foldm")
+    {
+        // foldm <owner id>: a click on a folded group's M
+        const auto i = summaryIds.indexOf (w[1].getIntValue());
+
+        if (i < 0 || summaries[i]->letters.isEmpty() || summaries[i]->onLetter == nullptr)
+            return "no M on that group's strip\n";
+
+        summaries[i]->onLetter (0, {});
+    }
+    else if (verb == "view" || verb == "inspector")
     {
         return "not built in this stage: " + w.joinIntoString (" ") + "\n";
     }
