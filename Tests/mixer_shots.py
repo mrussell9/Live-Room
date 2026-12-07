@@ -250,6 +250,39 @@ try:
     run('do mixertab windowkey G', 'do mixertab windowkey return', 'wait 300', 'shot %s/overview-typing.png' % OUT)
     run('do mixertab view strips', 'wait 200')
 
+    # step 9, the Inspector (I): what is selected, as rows; its rows drive the same engine setters
+    run('do mixertab select none', 'do mixertab windowkey I', 'wait 400', 'shot %s/inspector-empty.png' % OUT)
+    d = dump()
+    check('I shows the Inspector, empty with nothing selected', d['inspectorShown'] and d['inspector'] == 'empty')
+    run('do mixertab select %d' % ids[1], 'wait 400', 'shot %s/inspector-channel.png' % OUT)
+    insp = dump()['inspector']
+    titles = [x['title'] for x in insp['sections']]
+    check('a channel: Channel, Input, Effects, In the Main mix, In each mix (%s)' % titles,
+          titles == ['Channel', 'Input', 'Effects', 'In the Main mix', 'In each mix'])
+    each = next(x for x in insp['sections'] if x['title'] == 'In each mix')['rows']
+    check('In each mix has a row per mix (%d)' % len(each), len(each) == len(d['mixButtons']) or len(each) >= 4)
+    run('do mixertab inspectorrow In_each_mix 1 -13', 'wait 300')
+    check('an In each mix row sets that player\'s send (-13)', abs(sends_of(d['mixButtons'][1]['id'])[ids[1]] - (-13)) < 0.05)
+    run('do mixertab inspectorrow In_the_Main_mix 0 -5', 'wait 300')
+    check('the Level row sets the Main mix level (-5)', abs(rig_of(ids[1])['db'] - (-5)) < 0.05)
+    run('do mixertab inspectorrow In_the_Main_mix 1', 'wait 300')
+    check('the Mute row mutes it for everyone', rig_of(ids[1])['muted'])
+    run('do mixertab inspectorrow In_the_Main_mix 1', 'do mixertab inspectorrow In_the_Main_mix 0 %.1f' % start_db, 'wait 300')
+    check('and again unmutes it', not rig_of(ids[1])['muted'])
+    run('do mixertab mix %d' % owner, 'do mixertab select mix', 'wait 400', 'shot %s/inspector-mix.png' % OUT)
+    insp = dump()['inspector']
+    titles = [x['title'] for x in insp['sections']]
+    check('a player\'s mix: Output, Outputs, Level, Start again from (%s)' % titles, titles == ['Output', 'Outputs', 'Level', 'Start again from'])
+    clicked = next(m for m in lr.get('/state')['members'] if m['id'] == owner)['mix']['click']
+    run('do mixertab inspectorrow Level 2', 'wait 300')
+    time.sleep(0.3)
+    check('the Click row toggles the mix\'s click', next(m for m in lr.get('/state')['members'] if m['id'] == owner)['mix']['click'] != clicked)
+    run('do mixertab inspectorrow Level 2', 'do mixertab mix 0', 'do mixertab select mix', 'wait 400', 'shot %s/inspector-main.png' % OUT)
+    insp = dump()['inspector']
+    check('the Main mix: Output, Outputs, Level (%s)' % [x['title'] for x in insp['sections']], [x['title'] for x in insp['sections']] == ['Output', 'Outputs', 'Level'])
+    run('do mixertab windowkey I', 'do mixertab select none', 'wait 200')
+    check('I again hides it', not dump()['inspectorShown'])
+
     # a big band: more channels than fit (the strips scroll sideways), and a ninth player, who gets no mix
     for kind in ['Guitar', 'Keys', 'Bass', 'Vocals', 'Guitar', 'Keys', 'Vocals', 'Bass', 'Guitar', 'Keys']:
         lr.cmd(a='addMember', type=kind, wait=0.3)

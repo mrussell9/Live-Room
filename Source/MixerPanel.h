@@ -25,6 +25,7 @@ public:
     void paint (Graphics&) override;
     void resized() override;
     void mouseMove (const MouseEvent&) override;
+    void mouseDown (const MouseEvent&) override;   // a click on the band selects the mix itself
     bool keyPressed (const KeyPress&) override;   // 0 to 9 choose a mix; Left/Right a channel; Up/Down, Return and M act on it
     void refresh()                     { later(); }
     void tick();
@@ -96,6 +97,8 @@ private:
     ChannelStrip* selectedStrip() const;
     void later()                       { stale = true; }   // something changed: catch up on the next tick
     void showOverview (bool);          // the Send overview (G) instead of the strips
+    void showInspector (bool);         // the Inspector (I) at the right
+    void fillInspector();              // what is selected, as rows: a channel, the mix, or nothing
 
     static constexpr int barHeight = ui::toolbarHeight, bandHeight = 26, groupHeight = 20;
     static constexpr int roomGroupId = -3;   // the Room group's "owner"
@@ -137,6 +140,15 @@ private:
     std::set<int> folded;              // the groups (by owner id) folded into one strip each
     OwnedArray<ChannelStrip> summaries;
     Array<int> summaryIds;             // which group each summary strip stands for
+    // the Inspector (I): the shared strip laid out as a panel, its rows' actions kept beside it
+    TextButton inspectorButton { "Inspector" };
+    bool inspectorShown = false;
+    Viewport inspectorPort;
+    ChannelStrip inspector;
+    Rectangle<int> inspectorArea;
+    std::vector<std::vector<std::function<void (bool doubleClick, Rectangle<int> screenArea)>>> inspectorClicks;
+    std::vector<std::vector<std::function<void (float)>>> inspectorValues;
+
     Viewport overviewPort;
     std::unique_ptr<Overview> overview;
     ChannelStrip masterStrip;
