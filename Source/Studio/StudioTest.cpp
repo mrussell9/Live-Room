@@ -21,6 +21,7 @@
       do take <clip id>             choose that take
       do rename <clip id> <name>
       do tab <stage|mixer|studio>
+      do mixertab <words>           the Mixer tab (MixerPanel::test): mix, width, select, fader, send, section, key, dump <file.json>
       type <text>                   replaces what is in the text field that is open (a rename, the tempo, a name panel)
       editkey <description>         a key pressed while that field has the keyboard: the field first, then whatever is above it
       do nameproject <new|rename> <name>     what the project-name panel does when its button is pressed
@@ -324,6 +325,17 @@ private:
                     if (words[2] == "audio")         window->showAudioSettings();
                     else if (words[2] == "studio")   window->showStudio();
                     else                        window->showMixer (words[2] == "mixer");
+                }
+            }
+            else if (verb == "mixertab")
+            {
+                // the Mixer tab (MixerPanel::test): mix <id|0>, width wide|narrow, select <id|mix|none>, fader <id|mix> <dB>,
+                // send <channel id> <mix id> <dB>, section <input|effects|sends> <open|closed>, key <description>, dump <file.json>
+                if (auto* window = dynamic_cast<MainComponent*> (view.getParentComponent()))
+                {
+                    StringArray rest (words);
+                    rest.removeRange (0, 2);
+                    errors << window->testMixer (rest);
                 }
             }
             else if (verb == "tempo")        a.applyTempo (number (2));

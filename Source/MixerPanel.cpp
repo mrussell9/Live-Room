@@ -814,8 +814,172 @@ bool MixerPanel::keyPressed (const KeyPress& key)
 }
 
 //==============================================================================
+namespace
+{
+var rectIn (const Component& c, Rectangle<int> r, const Component& window)
+{
+    const auto at = window.getLocalArea (&c, r);
+    auto* o = new DynamicObject();
+    o->setProperty ("x", at.getX());
+    o->setProperty ("y", at.getY());
+    o->setProperty ("w", at.getWidth());
+    o->setProperty ("h", at.getHeight());
+    return var (o);
+}
+
+var describeStrip (const ChannelStrip& s, int id, const Component& window)
+{
+    auto* o = new DynamicObject();
+    o->setProperty ("id", id);
+    o->setProperty ("name", s.name);
+    o->setProperty ("sub", s.subName);
+    o->setProperty ("short", s.shortName);
+    o->setProperty ("tag", s.tag);
+    o->setProperty ("fader", s.hasFader ? var (s.fader()) : var());
+    o->setProperty ("meter", s.hasMeter);
+    o->setProperty ("standby", s.standby);
+    o->setProperty ("quiet", s.quiet);
+    o->setProperty ("selected", s.selected);
+    o->setProperty ("wash", s.wash.isTransparent() ? String() : s.wash.toDisplayString (true));
+    o->setProperty ("narrow", s.size == ChannelStrip::Size::narrow);
+    o->setProperty ("faderHelp", s.faderHelpName + ": " + s.faderHelp);
+    StringArray letters;
+
+    for (const auto& l : s.letters)
+        letters.add (l.letter + (l.state == ChannelStrip::Letter::on ? ":on" : l.state == ChannelStrip::Letter::implied ? ":implied" : ":off") + (l.enabled ? "" : ":disabled"));
+
+    o->setProperty ("letters", letters.joinIntoString (" "));
+    Array<var> sections;
+
+    for (int i = 0; i < (int) s.sections.size(); ++i)
+    {
+        const auto& section = s.sections[(size_t) i];
+        auto* so = new DynamicObject();
+        so->setProperty ("title", section.title);
+        so->setProperty ("open", section.open);
+        Array<var> rows;
+
+        for (int j = 0; j < section.rows.size(); ++j)
+        {
+            const auto& row = section.rows.getReference (j);
+            auto* r = new DynamicObject();
+            const char* kinds[] { "slot", "send", "text", "tick", "pan", "meter" };
+            r->setProperty ("kind", kinds[(int) row.kind]);
+            r->setProperty ("text", row.text);
+            r->setProperty ("value", row.value);
+            r->setProperty ("on", row.on);
+            r->setProperty ("empty", row.empty);
+            r->setProperty ("tag", row.tag);
+            r->setProperty ("light", row.colour.isTransparent() ? String() : row.colour.toDisplayString (false));
+            r->setProperty ("help", row.helpName + ": " + row.help);
+
+            if (section.open)
+                r->setProperty ("rect", rectIn (s, s.rowArea (i, j), window));
+
+            rows.add (var (r));
+        }
+
+        so->setProperty ("rows", rows);
+        sections.add (var (so));
+    }
+
+    o->setProperty ("sections", sections);
+
+    if (s.hasFader)
+        o->setProperty ("faderRect", rectIn (s, s.faderBounds(), window));
+
+    o->setProperty ("rect", rectIn (s, s.getLocalBounds(), window));
+    o->setProperty ("visible", s.isShowing());
+    return var (o);
+}
+}
+
 String MixerPanel::test (const StringArray& w)
 {
-    ignoreUnused (w);
+    update();
+    const auto verb = w[0];
+    const auto stripOf = [this] (int id) -> ChannelStrip* { const auto i = stripIds.indexOf (id); return i >= 0 ? strips[i] : nullptr; };
+
+    if (verb == "mix")
+    {
+        const auto id = w[1].getIntValue();
+
+        if (id != 0 && (engine.find (id) == nullptr || ! mixIds.contains (id)))
+            return "no such mix: " + w[1] + "\n";
+
+        selectMix (id);
+    }
+    else if (verb == "width")
+    {
+        auto& b = w[1] == "narrow" ? narrowButton : wideButton;
+
+        if (b.onClick != nullptr)
+            b.onClick();
+    }
+    else if (verb == "select")
+    {
+        select (w[1] == "none" ? 0 : w[1] == "mix" ? -1 : w[1].getIntValue());
+    }
+    else if (verb == "fader")
+    {
+        auto* s = w[1] == "mix" ? &masterStrip : stripOf (w[1].getIntValue());
+
+        if (s == nullptr)
+            return "no strip: " + w[1] + "\n";
+
+        s->nudge (w[2].getFloatValue() - s->fader());   // (as the arrow keys and a drag do: through the strip's own callback)
+    }
+    else if (verb == "key")
+    {
+        const auto key = KeyPress::createFromDescription (w.joinIntoString (" ", 1));
+
+        if (! key.isValid() || ! keyPressed (key))
+            return "key not taken: " + w.joinIntoString (" ") + "\n";
+    }
+    else if (verb == "dump")
+    {
+        auto* window = getTopLevelComponent();
+        auto* root = new DynamicObject();
+        root->setProperty ("mix", selectedMix);
+        root->setProperty ("mixName", mixName (selectedMix));
+        root->setProperty ("narrow", narrow);
+        root->setProperty ("selected", selectedChannel);
+        root->setProperty ("warning", outputWarning (selectedMix));
+        root->setProperty ("empty", channels.empty());
+        root->setProperty ("scrollX", viewport.getViewPositionX());
+        root->setProperty ("contentWidth", content->getWidth());
+        Array<var> buttons;
+
+        for (auto* b : mixButtons)
+        {
+            auto* o = new DynamicObject();
+            o->setProperty ("id", b->mixId);
+            o->setProperty ("name", b->name);
+            o->setProperty ("lit", b->lit);
+            o->setProperty ("enabled", b->isEnabled());
+            o->setProperty ("rect", rectIn (*b, b->getLocalBounds(), *window));
+            buttons.add (var (o));
+        }
+
+        root->setProperty ("mixButtons", buttons);
+        Array<var> list;
+
+        for (int i = 0; i < strips.size(); ++i)
+            list.add (describeStrip (*strips[i], stripIds[i], *window));
+
+        root->setProperty ("strips", list);
+        root->setProperty ("master", describeStrip (masterStrip, -1, *window));
+        File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
+    }
+    else if (verb == "view" || verb == "inspector" || verb == "fold" || verb == "moreme" || verb == "copy" || verb == "undocopy")
+    {
+        return "not built in this stage: " + w.joinIntoString (" ") + "\n";
+    }
+    else
+    {
+        return "unknown: mixertab " + w.joinIntoString (" ") + "\n";
+    }
+
+    update();
     return {};
 }
