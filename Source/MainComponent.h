@@ -308,61 +308,6 @@ private:
 };
 
 //==============================================================================
-/** One line of the bottom strip: a member's main instrument, or something else they carry
-    (a microphone, or another instrument they can switch to).
-*/
-class RigRow final : public Component
-{
-public:
-    RigRow (Engine&, RoomComponent&, int memberId);
-
-    void paint (Graphics&) override;
-    void resized() override;
-    void refresh();
-
-    const int memberId;
-    const bool isMain;                 // the member's own row (as opposed to something attached to them)
-    static constexpr int mainHeight = 50, extraHeight = 30;   // the member's own row has column headings above it
-
-private:
-    Member* member() const;
-    Member* owner() const;
-    void showAddMenu();
-
-    Engine& engine;
-    RoomComponent& room;
-
-    ToggleButton activeButton;         // marks the instrument currently being played
-    Label name;
-    Label instrumentName;              // what the player calls this instrument; type in it to rename
-    ComboBox ampBox;
-    TextButton addButton { "Add..." }, saveButton { "Save" }, removeButton { "Remove" };
-    TextButton midiButton { "MIDI tools" };   // after the input menu, for an instrument played over MIDI
-    bool ampColumn = true, midiColumn = false;   // which columns this member's rows have (the same in each, so they line up)
-    void showMidiMenu();
-    ChannelControls channel { *this, engine, [this] { return member(); } };
-    Array<std::pair<String, Rectangle<int>>> captions;
-};
-
-//==============================================================================
-/** The strip along the bottom: everything the selected member plays, one row each. */
-class MemberStrip final : public Component
-{
-public:
-    MemberStrip (Engine&, RoomComponent&);
-
-    void paint (Graphics&) override;
-    void resized() override;
-    void refresh();
-    int idealHeight() const;
-
-private:
-    Engine& engine;
-    RoomComponent& room;
-    OwnedArray<RigRow> rows;
-};
-
-//==============================================================================
 /** The MIDI monitor: a live list of everything arriving from the connected MIDI devices. */
 class MidiMonitor final : public Component,
                           private Timer

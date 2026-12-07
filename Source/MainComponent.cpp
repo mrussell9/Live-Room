@@ -730,377 +730,7 @@ void ChannelControls::refresh()
     muteButton.setToggleState (m->muted, dontSendNotification);
 }
 
-//==============================================================================
-RigRow::RigRow (Engine& e, RoomComponent& r, int id)
-    : memberId (id), isMain (e.find (id) != nullptr && e.find (id)->ownerId == 0), engine (e), room (r)
-{
-    for (auto* c : std::initializer_list<Component*> { &activeButton, &name, &instrumentName, &ampBox, &addButton, &removeButton })
-        addAndMakeVisible (c);
-
-    name.setFont (isMain ? ui::heading() : ui::body());
-    name.setMinimumHorizontalScale (1.0f);
-
-    if (isMain)
-    {
-        // The member's name is a text field: it looks like one, so it is clear it can be typed in.
-        name.setEditable (true);
-        name.setBorderSize ({ 1, 8, 1, 6 });
-        name.setColour (Label::backgroundColourId, ui::well);
-        name.setColour (Label::outlineColourId, ui::line);
-        name.setTooltip ("Click to rename");
-        name.onTextChange = [this]
-        {
-            if (auto* m = member())
-            {
-                m->name = name.getText().trim().isNotEmpty() ? name.getText().trim() : defaultMemberName (m->type);
-                engine.touch();
-            }
-        };
-    }
-    else
-    {
-        name.setBorderSize ({ 1, 9, 1, 6 });   // in line with the text of the name field above it
-        name.setColour (Label::textColourId, ui::text2);
-    }
-
-    ui::setStyle (activeButton, "live");
-    activeButton.setTooltip ("Live is the instrument being played now; the others are on standby. Click to switch this one on or off.");
-    ui::setHelp (activeButton, "Live or standby");
-    activeButton.onClick = [this]
-    {
-        auto* m = member();
-
-        if (auto* o = owner(); o != nullptr && m != nullptr)
-            engine.setActive (*o, m->standby ? memberId : -1);   // on if it was off; off if it was the live one
-    };
-
-    // The instrument's name is the player's to choose (it shows on their phone and in the mixer). The picture
-    // in the room is only a picture, picked when the instrument was added, so there is nothing to choose here.
-    instrumentName.setFont (ui::body());
-    instrumentName.setMinimumHorizontalScale (1.0f);
-    instrumentName.setEditable (true);
-    instrumentName.setBorderSize ({ 1, 8, 1, 6 });
-    instrumentName.setColour (Label::backgroundColourId, ui::well);
-    instrumentName.setColour (Label::outlineColourId, ui::line);
-    instrumentName.setTooltip ("What this instrument is called on its player's phone and in the mixer. Click to rename; clear it to go back to the usual name.");
-    instrumentName.onTextChange = [this]
-    {
-        if (auto* m = member())
-            engine.setInstrumentName (*m, instrumentName.getText());
-    };
-
-    ampBox.onChange = [this]
-    {
-        if (auto* m = member())
-        {
-            const auto choice = ampBox.getSelectedId() - 1;
-            // an acoustic's menu, and a Nolly player's, is just "amp" or "no amp"
-
-            if (m->followsToneKing())   // its menu is the four colours, then "No amp"
-            {
-                m->amp = choice < 4 ? 0 : noAmp;
-
-                if (choice < 4)
-                    m->toneKingColour = choice;
-            }
-            else
-            {
-                m->amp = choice == 0 ? 0 : noAmp;
-            }
-
-            engine.touch();
-        }
-    };
-
-    addChildComponent (midiButton);
-    ui::setStyle (midiButton, "ghost");
-    midiButton.onClick = [this] { showMidiMenu(); };
-
-    addButton.setVisible (isMain);
-    addButton.setTooltip ("Give this player a microphone or another instrument");
-    addButton.onClick = [this] { showAddMenu(); };
-
-    // Removing the whole player is the one with red words.
-    ui::setStyle (addButton, "ghost");
-    ui::setStyle (removeButton, isMain ? "danger" : "ghost");
-    removeButton.setTooltip (isMain ? "Remove this player and everything they play. Save them first if you want them back later."
-                                    : "Remove this from the player");
-    removeButton.onClick = [this] { engine.removeMember (memberId); };
-
-    // Saving is asked for, never automatic: it keeps the member as they are now, to add back another time.
-    addChildComponent (saveButton);
-    saveButton.setVisible (isMain);
-    ui::setStyle (saveButton, "ghost");
-    saveButton.setTooltip ("Save this player as they are now, with their instruments, plugins and settings. Saved players can be added back from Add player.");
-    saveButton.onClick = [this] { engine.saveMember (memberId); };
-}
-
 static constexpr int acousticChoice = 200;   // the menu item for an acoustic guitar, beside the instrument types
-
-Member* RigRow::member() const   { return engine.find (memberId); }
-
-Member* RigRow::owner() const
-{
-    auto* m = member();
-    return m != nullptr && m->ownerId != 0 ? engine.find (m->ownerId) : m;
-}
-
-void RigRow::showMidiMenu()
-{
-    // For an instrument played over MIDI: what is arriving, and for a drum kit, what its hi-hat pedal sends.
-    auto* m = member();
-
-    if (m == nullptr)
-        return;
-
-    PopupMenu menu;
-    menu.addSectionHeader ("MIDI (all devices)");
-    menu.addItem (1, "MIDI monitor...");
-
-    if (m->type == InstrumentType::drums)
-        menu.addItem (2, "Hi-hat pedal...");
-
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (midiButton), [safe = SafePointer<RigRow> (this)] (int result)
-    {
-        if (safe == nullptr)
-            return;
-
-        if (auto* main = safe->findParentComponentOfClass<MainComponent>())
-        {
-            if (result == 1)        main->showMidi (&safe->midiButton);
-            else if (result == 2)   main->showHatPedal();
-        }
-    });
-}
-
-void RigRow::showAddMenu()
-{
-    auto* m = member();
-
-    if (m == nullptr)
-        return;
-
-    PopupMenu menu;
-    menu.addSectionHeader ("Add to " + m->name);
-    menu.addItem (100, "Microphone", m->type != InstrumentType::vocals && engine.micOf (memberId) == nullptr);
-    menu.addItem (101, "Audio source (tablet, phone, player)");
-    menu.addSeparator();
-
-    for (auto type : allInstrumentTypes())
-        if (type == InstrumentType::guitar)
-        {
-            menu.addItem ((int) type + 1, "Electric guitar");
-            menu.addItem (acousticChoice, "Acoustic guitar");
-        }
-        else if (type != InstrumentType::vocals)
-        {
-            menu.addItem ((int) type + 1, instrumentLabel (type));
-        }
-
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (addButton), [this] (int result)
-    {
-        if (auto* target = member(); target != nullptr && result > 0)
-        {
-            if (result == acousticChoice)   engine.attach (*target, InstrumentType::guitar, true);
-            else if (result == 101)         engine.attach (*target, InstrumentType::vocals, false, true);
-            else                            engine.attach (*target, result == 100 ? InstrumentType::vocals : (InstrumentType) (result - 1));
-        }
-    });
-}
-
-void RigRow::refresh()
-{
-    auto* m = member();
-    auto* o = owner();
-
-    if (m == nullptr || o == nullptr)
-        return;
-
-    const auto isMic = m->type == InstrumentType::vocals;
-
-    if (isMain)
-    {
-        if (! name.isBeingEdited())
-            name.setText (m->name, dontSendNotification);
-    }
-    else
-    {
-        name.setText (m->source ? "Audio source" : isMic ? "Microphone" : instrumentLabel (m->type), dontSendNotification);
-    }
-
-    // The switch only matters when there is more than one instrument to choose between.
-    activeButton.setVisible (! isMic);
-    activeButton.setToggleState (! m->standby, dontSendNotification);
-
-    if (! instrumentName.isBeingEdited())
-        instrumentName.setText (engine.instrumentName (*m), dontSendNotification);
-
-    instrumentName.setVisible (! isMic || isMain);
-
-    // An acoustic guitar only ever has the small acoustic amp, so its menu is just that or nothing.
-    // Amps come from the plugin: Nolly's follow the plugin, Tone King's colour is chosen here, nothing else has one.
-    const auto ampNames = m->followsNolly() ? StringArray { "From Nolly", "No amp" }
-                        : m->followsDarkglass() ? StringArray { "From Darkglass", "No amp" }
-                        : m->followsToneKing() ? StringArray { "Turquoise", "Red", "Brown", "Cream", "No amp" } : StringArray();
-    ampBox.clear (dontSendNotification);
-    const auto canHaveAmp = (m->type == InstrumentType::guitar || m->type == InstrumentType::bass) && m->followsPlugin();
-    ampBox.setEnabled (canHaveAmp);
-    ampBox.setTextWhenNothingSelected (String::fromUTF8 ("\xe2\x80\x94"));
-    ampBox.setTooltip (canHaveAmp ? String() : "Amps appear for Archetype Nolly and Tone King");
-    // The columns are the member's, not the row's, so their rows line up: an Amp column only if something they
-    // carry is plugged in rather than played over MIDI (a kit or a keyboard has no amp), and a MIDI tools column
-    // only if something is played over MIDI.
-    auto anyPlugged = false, anyMidi = false;
-
-    for (auto* other : engine.members)
-        if (other->id == o->id || other->ownerId == o->id)
-        {
-            anyMidi = anyMidi || other->isInstrumentPlugin();
-            anyPlugged = anyPlugged || (other->type != InstrumentType::vocals && ! other->isInstrumentPlugin());
-        }
-
-    if (std::exchange (ampColumn, anyPlugged) != anyPlugged || std::exchange (midiColumn, anyMidi) != anyMidi)
-    {
-        resized();
-        repaint();
-    }
-
-    ampBox.setVisible (ampColumn && (! isMic || isMain));
-
-    if (canHaveAmp)
-    {
-        ampBox.addItemList (ampNames, 1);
-        ampBox.setSelectedId (m->followsToneKing() ? (m->amp == noAmp ? 5 : jlimit (0, 3, m->toneKingColour) + 1)
-                              : (m->amp == noAmp ? 2 : 1), dontSendNotification);
-        ampBox.setTooltip ({});
-    }
-
-    channel.refresh();
-
-    // Played over MIDI: the tools for seeing what arrives, after the input.
-    midiButton.setVisible (m->isInstrumentPlugin());
-    midiButton.setTooltip (m->type == InstrumentType::drums ? "This is played over MIDI, from every connected device. See what arrives, or what the hi-hat pedal sends."
-                                                            : "This is played over MIDI, from every connected device. See what arrives.");
-}
-
-void RigRow::paint (Graphics& g)
-{
-    if (! isMain)   // a hairline between one instrument and the next
-    {
-        g.setColour (ui::lineSoft);
-        g.fillRect (0, 0, getWidth(), 1);
-    }
-
-    for (auto& [text, area] : captions)
-        drawCaption (g, text, area);
-}
-
-void RigRow::resized()
-{
-    // Every row uses the same columns, so a member's instruments line up under one another.
-    captions.clear();
-    auto area = getLocalBounds().reduced (8, 0);
-    const auto captionHeight = isMain ? mainHeight - extraHeight : 0;
-    const auto top = captionHeight + (extraHeight - ui::controlHeight) / 2;
-
-    auto place = [&] (Component& c, const String& caption, Rectangle<int> slot)
-    {
-        if (isMain && caption.isNotEmpty())
-            captions.add ({ caption, slot.withHeight (captionHeight).withTrimmedTop (2).translated (1, 0) });
-
-        c.setBounds (slot.withY (top).withHeight (ui::controlHeight));
-    };
-
-    auto fromRight = [&] (int width, int gap = ui::gap) { auto r = area.removeFromRight (width); area.removeFromRight (gap); return r; };
-    auto fromLeft  = [&] (int width, int gap = ui::gap) { auto r = area.removeFromLeft (width);  area.removeFromLeft (gap);  return r; };
-
-    // On the right: what you do to the row. Remove sits in the same place on every row; Add only on the member's own.
-    place (removeButton,        {},           fromRight (62, 4));
-    place (addButton,           {},           fromRight (52, 4));
-    place (saveButton,          {},           fromRight (48, 12));
-    place (channel.muteButton,  {},           fromRight (22, 12));   // (a square M, as on every strip)
-
-    place (activeButton,        {},           fromLeft (58, 8));
-    place (name,                "Player",     fromLeft (112, 8));
-    place (instrumentName,      "Instrument", fromLeft (124));
-
-    if (ampColumn)
-        place (ampBox,          "Amp",        fromLeft (100, 14));
-
-    place (channel.pluginBox,   "Plugin",     fromLeft (180, 6));
-    place (channel.openButton,  {},           fromLeft (86, 14));
-    place (channel.inputBox,    "Input",      fromLeft (ampColumn ? 118 : 140, midiColumn ? 6 : 14));
-
-    if (midiColumn)
-        place (midiButton,      {},           fromLeft (92, 14));
-
-    place (channel.volume,      "Level",      area);
-}
-
-//==============================================================================
-MemberStrip::MemberStrip (Engine& e, RoomComponent& r)  : engine (e), room (r) {}
-
-int MemberStrip::idealHeight() const
-{
-    return 8 + RigRow::mainHeight + RigRow::extraHeight * jmax (0, rows.size() - 1);
-}
-
-void MemberStrip::refresh()
-{
-    // One row for the selected member, then one for each thing attached to them.
-    Array<int> wanted;
-
-    if (auto* m = engine.find (room.selectedId))
-    {
-        wanted.add (m->id);
-
-        for (auto* extra : engine.attachmentsOf (m->id))
-            wanted.add (extra->id);
-    }
-
-    Array<int> current;
-
-    for (auto* row : rows)
-        current.add (row->memberId);
-
-    if (current != wanted)
-    {
-        rows.clear();
-
-        for (auto id : wanted)
-            addAndMakeVisible (rows.add (new RigRow (engine, room, id)));
-    }
-
-    for (auto* row : rows)
-        row->refresh();
-
-    resized();
-    repaint();
-}
-
-void MemberStrip::paint (Graphics& g)
-{
-    g.fillAll (ui::bg2);
-    g.setColour (ui::lineDark);
-    g.fillRect (0, 0, getWidth(), 1);
-
-    if (rows.isEmpty())
-    {
-        g.setColour (ui::text3);
-        g.setFont (ui::body());
-        g.drawText (engine.members.isEmpty() ? "Add a player to get started."
-                                             : "Click a player to choose their plugin, input and level. Drag them to rearrange the room.",
-                    getLocalBounds(), Justification::centred);
-    }
-}
-
-void MemberStrip::resized()
-{
-    auto area = getLocalBounds().withTrimmedTop (3);
-
-    for (auto* row : rows)
-        row->setBounds (area.removeFromTop (row->isMain ? RigRow::mainHeight : RigRow::extraHeight));
-}
 
 //==============================================================================
 MidiMonitor::MidiMonitor (Engine& e)  : engine (e)
@@ -2018,7 +1648,7 @@ enum Commands : CommandID
 {
     cmdNewSong = 0x2000, cmdRenameSong, cmdCloseSong, cmdExport, cmdShowSongFiles, cmdAddPlayer,
     cmdUndo, cmdRedo, cmdDuplicate, cmdDelete, cmdSelectAll, cmdSplit, cmdMuteClip, cmdSnap, cmdSplitTool,
-    cmdStage, cmdMixer, cmdStudio, cmdStageEdit, cmdLockLevels, cmdSongMixer, cmdHelpLine, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, cmdFollow,
+    cmdStage, cmdMixer, cmdStudio, cmdStageEdit, cmdStageInspector, cmdLockLevels, cmdSongMixer, cmdHelpLine, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, cmdFollow,
     cmdAudioTrack, cmdMidiTrack, cmdBus, cmdFolder, cmdMaster,
     cmdPlay, cmdRecord, cmdToStart, cmdPrevMarker, cmdNextMarker, cmdLoop, cmdPunch, cmdClick, cmdTap,
     cmdPrevScene, cmdNextScene, cmdUpdateScene, cmdSaveScene,
@@ -2065,6 +1695,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdSongMixer,     "Song mixer",               "View", KeyPress ('x'),                   true,  true,  "A channel strip for every track of the song" },
         { cmdHelpLine,      "Hover help",               "View", KeyPress ('?'),                   false, false, "The line along the bottom that says what is under the pointer" },
         { cmdStageEdit,     "Stage: Edit",              "View", KeyPress ('p'),                   false, false, "Edit adds the controls for changing the band; Perform is for playing" },
+        { cmdStageInspector, "Stage: Inspector",        "View", KeyPress ('i'),                   false, false, "The selected player and instrument at the right of the Stage, in Edit" },
         { cmdLockLevels,    "Lock levels in Perform",   "View", {},                               false, false, "In Perform the Stage's faders show levels but do not move; phones are not affected" },
         { cmdZoomIn,        "Zoom in",                  "View", KeyPress ('=', cmd, 0),           true,  true,  "" },
         { cmdZoomOut,       "Zoom out",                 "View", KeyPress ('-', cmd, 0),           true,  true,  "" },
@@ -2177,6 +1808,10 @@ MainComponent::MainComponent()
     stage->onAddPlayer = [this] (Component* target) { showAddMenu (target); };
     stage->onMessage = [this] (const String& text) { stageIdle = text; updateHelpLine(); };
     stage->onAudioSettings = [this] { showAudioSettings(); };
+    stage->onDrumNotes = [this] (int id) { showDrumNotes (id); };
+    stage->onHatPedal = [this] { showHatPedal(); };
+    stage->onMidiMonitor = [this] (Component* from) { showMidi (from); };
+    stage->onOpenInMixer = [this] (int id) { showMixer (true); mixer->selectChannel (id); };
     showMixer (false);
 
     // The hover-help line: shown unless it was hidden from the View menu (which is remembered).
@@ -2633,6 +2268,12 @@ void MainComponent::tabChanged()
 
 void MainComponent::showMixer (bool show, int mixOwnerId)
 {
+    // the selection goes with the switch, both ways (one instrument selected on the Stage is that channel in the Mixer)
+    const auto handOver = show && ! mixerShown && stage->selected() != 0;
+
+    if (! show && mixerShown && mixer->selected() != 0)
+        stage->select (mixer->selected());
+
     mixerShown = show;
     studioShown = false;
 
@@ -2646,7 +2287,12 @@ void MainComponent::showMixer (bool show, int mixOwnerId)
         stage->tick();
 
     if (show)
+    {
         mixer->selectMix (mixOwnerId);
+
+        if (handOver)
+            mixer->selectChannel (stage->selected());
+    }
 
     if (recordBand != nullptr)
         tabChanged();
@@ -2757,6 +2403,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmdStudio:         ticked = studioShown; break;
         case cmdHelpLine:       ticked = helpShown; break;
         case cmdLockLevels:     ticked = stage->levelsLocked(); break;
+        case cmdStageInspector: ticked = stage->isEditing() && stage->isInspectorShown(); active = ! studioShown && ! mixerShown && ! engine.members.isEmpty(); break;
         case cmdStageEdit:      ticked = stage->isEditing(); active = ! studioShown && ! mixerShown && ! engine.members.isEmpty(); break;
         case cmdSongMixer:      ticked = studioShown && studioView != nullptr && studioView->mixer.isVisible(); break;
         case cmdClick:          ticked = engine.transport.clickOn.load(); break;
@@ -2844,7 +2491,7 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
     }
     else if (name == "View")
     {
-        add ({ cmdStage, cmdMixer, cmdStudio, 0, cmdStageEdit, cmdLockLevels, 0, cmdSongMixer, cmdHelpLine, 0, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, 0, cmdFollow });
+        add ({ cmdStage, cmdMixer, cmdStudio, 0, cmdStageEdit, cmdStageInspector, cmdLockLevels, 0, cmdSongMixer, cmdHelpLine, 0, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, 0, cmdFollow });
     }
     else if (name == "Track")
     {
@@ -2942,6 +2589,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdHelpLine:       setHelpShown (! helpShown); break;
         case cmdLockLevels:     stage->setLevelsLocked (! stage->levelsLocked()); break;
         case cmdStageEdit:      showMixer (false); stage->setEditing (! stage->isEditing()); break;
+        case cmdStageInspector: stage->keyPressed (KeyPress ('i')); break;
         case cmdTaller:         studioTab_().arrange.setHeightScale (studioTab_().arrange.heightScale * 1.25); break;
         case cmdShorter:        studioTab_().arrange.setHeightScale (studioTab_().arrange.heightScale / 1.25); break;
 
@@ -3115,10 +2763,10 @@ void MainComponent::showAddMenu (Component* target)
         {
             if (isPositiveAndBelow (result - firstSaved, saved.size()))
                 if (auto* m = engine.addSavedMember (saved.getReference (result - firstSaved).uid))
-                    stage->select (m->id);
+                    stage->added (m->id);
         }
-        else if (result == acousticChoice)   stage->select (engine.addMember (InstrumentType::guitar, true).id);
-        else if (result > 0)                 stage->select (engine.addMember ((InstrumentType) (result - 1)).id);
+        else if (result == acousticChoice)   stage->added (engine.addMember (InstrumentType::guitar, true).id);
+        else if (result > 0)                 stage->added (engine.addMember ((InstrumentType) (result - 1)).id);
     });
 }
 

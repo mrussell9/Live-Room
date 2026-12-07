@@ -54,7 +54,7 @@ def check(what, ok):
     if not ok: failures.append(what)
 
 def state(): time.sleep(0.3); return lr.get('/state')
-def rig_of(i): return next(r for m in state()['members'] for r in m['rig'] if r['id'] == i)
+def rig_of(i): return next((r for m in state()['members'] for r in m['rig'] if r['id'] == i), None)
 
 # --- the band (a copy of the real one)
 lr.fresh_band()
@@ -92,7 +92,7 @@ try:
     check('no marker overlaps another', not any(overlap(a['rect'], b['rect']) for i, a in enumerate(ms) for b in ms[i + 1:]))
     check('Perform locks the faders by default', d['lock'] and all(r['locked'] for mk in ms for r in mk['rows'] if r['fader'] is not None))
     check('Perform has no + on the markers', not any(mk['plus'] for mk in ms))
-    check('the old player strip is gone in Perform', not d['stripShown'])
+    check('Perform has no inspector', not d['inspectorShown'])
     live = next(r for mk in ms for r in mk['rows'] if r['live'] == 'on')
     db = rig_of(live['id'])['db']
     run('do stagetab fader %d %.1f' % (live['id'], db - 6), 'wait 300', 'shot %s/locked.png' % OUT)
@@ -120,7 +120,53 @@ try:
     check('Edit unlocks the faders', not any(r['locked'] for mk in d['markers'] for r in mk['rows']))
     check('Edit shows + on the markers', all(mk['plus'] for mk in d['markers']))
     run('do stagetab select %d' % live['id'], 'wait 300', 'shot %s/edit.png' % OUT)
-    check('selecting a row selects it', dump()['selected'] == live['id'])
+    d = dump()
+    check('selecting a row selects it', d['selected'] == live['id'])
+    check('the old player strip is gone in Edit too', 'stripShown' not in d)
+    check('Edit shows the inspector', d['inspectorShown'])
+    ins = d.get('inspector', {})
+    owner = next(mk for mk in d['markers'] if any(r['id'] == live['id'] for r in mk['rows']))
+    titles = [x['title'] for x in ins.get('sections', [])]
+    print('      inspector:', json.dumps(ins.get('sections'))[:600])
+    check('the inspector shows the player and their instruments (%s)' % ins.get('playerName'), ins.get('player') == owner['player'] and ins.get('rows') == len(owner['rows']))
+    check('the inspector has Input, Sound, Level and Output to mixes (%s)' % titles, all(t in titles for t in ('Input', 'Sound', 'Level', 'Output to mixes')))
+    run('do stagetab inspectorrow Level 0 -9', 'wait 300')
+    check('the inspector Level sets the level (%.1f)' % rig_of(live['id'])['db'], abs(rig_of(live['id'])['db'] + 9) < 0.05)
+    run('do stagetab inspectorrow Level 0 %.1f' % db, 'wait 200')
+    run('do stagetab inspectorrow Output_to_mixes 0 -7', 'wait 300')
+    ins = dump()['inspector']
+    row0 = next(x for x in ins['sections'] if x['title'] == 'Output to mixes')['rows'][0]
+    check('a mix row sets that mix\'s level (%s)' % row0, row0.endswith('=-7.0'))
+    run('do stagetab key I', 'wait 200')
+    check('I hides the inspector', not dump()['inspectorShown'])
+    run('do stagetab key I', 'wait 200')
+    check('I shows it again', dump()['inspectorShown'])
+    # arrows
+    players = [mk['player'] for mk in d['markers']]
+    run('do stagetab select %d' % players[0], 'do stagetab key cursor right', 'wait 200')
+    check('Right selects the next player', dump()['selected'] == players[1])
+    run('do stagetab key cursor down', 'wait 200')
+    sel = dump()['selected']
+    check('Down selects that player\'s next instrument', sel != players[1] and rig_of(sel) is not None)
+    # names
+    run('do stagetab select %d' % players[1], 'do stagetab name player Tester', 'wait 300')
+    check('typing the player name renames them', next(m for m in state()['members'] if m['id'] == players[1])['name'] == 'Tester')
+    # selection handed to the Mixer and back
+    run('do stagetab select %d' % live['id'], 'do tab mixer', 'wait 300', 'do mixertab dump %s/mixer.json' % DRIVE)
+    check('the Stage selection goes to the Mixer', json.load(open(DRIVE + '/mixer.json')).get('selected') == live['id'])
+    run('do mixertab select %d' % players[1], 'do tab stage', 'wait 300')
+    check('and the Mixer selection comes back', dump()['selected'] == players[1])
+    # adding: Edit, selected, inspector open
+    run('do stagetab key escape', 'do stagetab add 2 to %d' % players[1], 'wait 600')
+    d = dump()
+    new = d['selected']
+    check('after an add: Edit, the new one selected, the inspector open', d['mode'] == 'edit' and d['inspectorShown'] and new not in [r['id'] for mk in ms for r in mk['rows']])
+    run('wait 300', 'shot %s/edit-inspector.png' % OUT)
+    run('do stagetab remove %d' % new, 'wait 400')
+    check('Delete asks first (still there)', any(r['id'] == new for m in state()['members'] for r in m['rig']))
+    run('do stagetab windowkey escape', 'wait 300')
+    run('do stagetab remove %d now' % new, 'wait 400')
+    check('removing the selected instrument removes it and nothing crashes', not any(r['id'] == new for m in state()['members'] for r in m['rig']) and dump()['selected'] == 0)
     run('do stagetab key escape', 'wait 200')
     for extra in sys.argv[1:]:
         run(*extra.split(';'))

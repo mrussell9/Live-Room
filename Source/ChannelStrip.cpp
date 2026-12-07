@@ -279,7 +279,7 @@ void ChannelStrip::layout()
     const auto panel = size == Size::panel, narrow = size == Size::narrow;
     auto area = getLocalBounds().withTrimmedRight (1);   // (the last pixel is the line between strips)
     bodyArea = area;
-    plateArea = panel ? area.removeFromTop (44) : area.removeFromBottom (37);   // (narrow too, so faders of both widths stand level)
+    plateArea = panel ? area.removeFromTop (hasPlate ? 44 : 0) : area.removeFromBottom (37);   // (narrow too, so faders of both widths stand level)
     levelsArea = faderArea = meterArea = clipArea = valueArea = peakArea = {};
 
     // the sections, from the top
@@ -657,6 +657,7 @@ void ChannelStrip::paint (Graphics& g)
     }
 
     // --- the name plate: the identity colour along its top, the name, and who or what it belongs to
+    if (! plateArea.isEmpty())
     {
         auto plate = plateArea;
         g.setColour (selected ? ui::bg5 : master ? ui::bg4 : panel ? ui::bg3 : ui::bg3);

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ChannelStrip.h"
+#include "InspectorList.h"
 
 //==============================================================================
 /** THE MIXER TAB (Design/04-mixer-and-phone.md, part 1). Choose whose mix in the toolbar - the Main mix, or
@@ -30,6 +30,8 @@ public:
     void refresh()                     { later(); }
     void tick();
     void selectMix (int ownerId);      // 0 = the Main mix
+    int selected() const               { return selectedChannel > 0 && selectedChannel != Engine::studioChannelId ? selectedChannel : 0; }   // the instrument selected, if any
+    void selectChannel (int channelId) { select (channelId); }   // (the selection handed across from the Stage)
     String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do mixertab ..."): puts the tab in a given state
 
     std::function<void()> onGoToStage, onAddPlayer;
@@ -147,11 +149,9 @@ private:
     // the Inspector (I): the shared strip laid out as a panel, its rows' actions kept beside it
     TextButton inspectorButton { "Inspector" };
     bool inspectorShown = false;
-    Viewport inspectorPort;
-    ChannelStrip inspector;
+    InspectorList inspectorList;
+    ChannelStrip& inspector = inspectorList.strip;
     Rectangle<int> inspectorArea;
-    std::vector<std::vector<std::function<void (bool doubleClick, Rectangle<int> screenArea)>>> inspectorClicks;
-    std::vector<std::vector<std::function<void (float)>>> inspectorValues;
 
     Viewport overviewPort;
     std::unique_ptr<Overview> overview;

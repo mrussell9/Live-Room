@@ -83,6 +83,7 @@ public:
     std::vector<Section> sections;
     Array<Letter> letters;
     bool hasFader = true, hasMeter = true;
+    bool hasPlate = true;                // a panel without its name plate (the Stage's inspector shows the names itself)
     int reservedTop = 0;                 // room kept above the buttons though it has fewer sections, so a row of strips keeps its faders in line
     String faderHelpName, faderHelp, plateHelp, meterHelp;
 

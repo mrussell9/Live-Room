@@ -1463,31 +1463,12 @@ MixerPanel::MixerPanel (Engine& e)  : engine (e)
 
     masterStrip.onSelect = [this] (bool) { select (-1); };   // (the mix itself: the Inspector shows it)
 
-    // the Inspector: one strip laid out as a panel; what each row does is kept beside it by fillInspector
-    inspector.size = ChannelStrip::Size::panel;
-    inspector.hasFader = inspector.hasMeter = false;
-    inspectorPort.setViewedComponent (&inspector, false);
-    inspectorPort.setScrollBarsShown (true, false, false, false);
-    inspectorPort.setScrollBarThickness (8);
-    addChildComponent (inspectorPort);
+    // the Inspector: one strip laid out as a panel; what each row does is kept beside it (InspectorList)
+    addChildComponent (inspectorList);
     addAndMakeVisible (inspectorButton);
     inspectorButton.setWantsKeyboardFocus (false);
     ui::setHelp (inspectorButton, words::inspectorName, words::inspectorHelp);
     inspectorButton.onClick = [this] { showInspector (! inspectorShown); };
-
-    inspector.onRow = [this] (int section, int row, bool doubleClick)
-    {
-        if (isPositiveAndBelow (section, (int) inspectorClicks.size()) && isPositiveAndBelow (row, (int) inspectorClicks[(size_t) section].size()))
-            if (auto f = inspectorClicks[(size_t) section][(size_t) row])
-                f (doubleClick, inspector.rowArea (section, row) + inspector.getScreenPosition());
-    };
-
-    inspector.onRowValue = [this] (int section, int row, float value)
-    {
-        if (isPositiveAndBelow (section, (int) inspectorValues.size()) && isPositiveAndBelow (row, (int) inspectorValues[(size_t) section].size()))
-            if (auto f = inspectorValues[(size_t) section][(size_t) row])
-                f (value);
-    };
 }
 
 MixerPanel::~MixerPanel()
@@ -2567,50 +2548,14 @@ void MixerPanel::fillInspector()
         return;
 
     auto* owner = mixOwner();
-    std::vector<ChannelStrip::Section> sections;
-    inspectorClicks.clear();
-    inspectorValues.clear();
+    inspectorList.begin();
     using Row = ChannelStrip::Row;
 
     // (each row goes in with what a click on it does and what a new value from it does)
-    const auto addRow = [this, &sections] (Row row, std::function<void (bool, Rectangle<int>)> click = {}, std::function<void (float)> value = {})
-    {
-        sections.back().rows.add (row);
-        inspectorClicks.back().push_back (std::move (click));
-        inspectorValues.back().push_back (std::move (value));
-    };
-    const auto addSection = [this, &sections] (const String& title, const String& help = {})
-    {
-        ChannelStrip::Section s;
-        s.title = title;
-        s.helpName = title;
-        s.help = help;
-        s.canClose = false;
-        sections.push_back (s);
-        inspectorClicks.emplace_back();
-        inspectorValues.emplace_back();
-    };
-    const auto text = [] (const String& label, const String& t, const String& helpName, const String& help, Colour colour = {})
-    {
-        Row r;
-        r.kind = Row::Kind::text;
-        r.label = label;
-        r.text = t;
-        r.colour = colour;
-        r.helpName = helpName;
-        r.help = help;
-        return r;
-    };
-    const auto level = [] (const String& label, float db, const String& helpName, const String& help)
-    {
-        Row r;
-        r.kind = Row::Kind::send;
-        r.label = label;
-        r.value = db;
-        r.helpName = helpName;
-        r.help = help;
-        return r;
-    };
+    const auto addRow = [this] (Row row, InspectorList::Click click = {}, InspectorList::Value value = {}) { inspectorList.addRow (row, std::move (click), std::move (value)); };
+    const auto addSection = [this] (const String& title, const String& help = {}) { inspectorList.addSection (title, help); };
+    const auto text = [] (const String& label, const String& t, const String& helpName, const String& help, Colour colour = {}) { return InspectorList::text (label, t, helpName, help, colour); };
+    const auto level = &InspectorList::level;
 
     const Channel* channel = nullptr;
 
@@ -2854,31 +2799,8 @@ void MixerPanel::fillInspector()
     }
 
     // laid out again only when the rows themselves change (a value changing is a repaint, so a drag is never cut short)
-    String shape;
-    shape << selectedChannel << "|" << selectedMix << "|";
-
-    for (const auto& section : sections)
-    {
-        shape << section.title << section.rows.size() << ":";
-
-        for (const auto& row : section.rows)
-            shape << (int) row.kind << row.label << ",";
-    }
-
-    if (shape != inspector.getProperties()["shape"].toString())
-    {
-        inspector.sections = std::move (sections);
-        inspector.getProperties().set ("shape", shape);
-        inspector.contentChanged();
+    if (inspectorList.finish (String (selectedChannel) + "|" + String (selectedMix)))
         resized();
-    }
-    else
-    {
-        for (size_t i = 0; i < sections.size(); ++i)
-            inspector.sections[i].rows.swapWith (sections[i].rows);
-
-        inspector.repaint();
-    }
 }
 
 void MixerPanel::select (int channelId)
@@ -3139,10 +3061,8 @@ void MixerPanel::resized()
 
     // --- the Inspector at the far right, then the mix's own strip pinned beside it
     inspectorArea = inspectorShown ? area.removeFromRight (ChannelStrip::panelWidth + 1).withTrimmedLeft (1) : Rectangle<int>();
-    inspectorPort.setBounds (inspectorArea);
-    inspectorPort.setVisible (inspectorShown && selectedChannel != 0);
-    inspector.setSize (inspectorArea.getWidth() - (inspector.sectionsHeight() > inspectorArea.getHeight() ? inspectorPort.getScrollBarThickness() : 0),
-                       jmax (inspectorArea.getHeight(), inspector.sectionsHeight()));
+    inspectorList.setBounds (inspectorArea);
+    inspectorList.setVisible (inspectorShown && selectedChannel != 0);
 
     auto pinned = area.removeFromRight (ChannelStrip::masterWidth);
     pinnedHead = pinned.removeFromTop (groupHeight);
@@ -3678,24 +3598,11 @@ String MixerPanel::test (const StringArray& w)
         // inspectorrow <section title, _ for spaces> <row> [value]: a click on that row of the Inspector, or a value set as a drag would
         const auto title = w[1].replace ("_", " ");
 
-        for (int i = 0; i < (int) inspector.sections.size(); ++i)
-            if (inspector.sections[(size_t) i].title == title && isPositiveAndBelow (w[2].getIntValue(), inspector.sections[(size_t) i].rows.size()))
-            {
-                const auto row = w[2].getIntValue();
-
-                if (w[3].isNotEmpty())
-                {
-                    inspector.sections[(size_t) i].rows.getReference (row).value = w[3].getFloatValue();
-                    inspector.onRowValue (i, row, w[3].getFloatValue());
-                }
-                else
-                {
-                    inspector.onRow (i, row, false);
-                }
-
-                update();
-                return {};
-            }
+        if (inspectorList.testRow (title, w[2].getIntValue(), w[3].isNotEmpty() ? std::optional<float> (w[3].getFloatValue()) : std::nullopt))
+        {
+            update();
+            return {};
+        }
 
         return "no such row: " + w.joinIntoString (" ") + "\n";
     }

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ChannelStrip.h"
+#include "InspectorList.h"
 
 //==============================================================================
 /** THE STAGE TAB (Design/03-stage.md; the plan is docs/stage3-plan.md). The room with the band standing in it,
@@ -42,6 +42,12 @@ public:
     std::function<void (Component* target)> onAddPlayer;
     std::function<void (const String&)> onMessage;   // something to say in the help line until the next thing
     std::function<void()> onAudioSettings;
+    std::function<void (int memberId)> onDrumNotes, onOpenInMixer, onSelectionChanged;
+    std::function<void()> onHatPedal;
+    std::function<void (Component* from)> onMidiMonitor;
+    void showInspector (bool);
+    void added (int memberId);         // something was just added: Edit, it selected, the inspector open
+    bool isInspectorShown() const      { return inspectorShown; }
     int toolbarRightReserve = 0;       // room left free at the toolbar's right end for Record take
 
     RoomComponent room;
@@ -51,6 +57,7 @@ private:
     class TempoField;
     class Marker;
     class EmptyCard;
+    class Inspector;
 
     void update();
     String structure() const;
@@ -58,6 +65,17 @@ private:
     void fillMarkers();
     void placeMarkers();
     void fillRow (ChannelStrip&, Member&, bool narrow);
+    std::unique_ptr<ChannelStrip> makeRow (int memberId);   // a compact strip for an instrument, its callbacks set
+    void fillInspector();
+    void fillSections (InspectorList&, Member& instrument, Member& player);
+    static StringArray ampNames (const Member&);
+    static int ampChoice (const Member&);
+    void showAmpMenu (int memberId, Rectangle<int> screenArea);
+    void setAmp (int memberId, int choice);
+    void showHearsMenu (int ownerId, Rectangle<int> screenArea);
+    void askToRemove (int memberId, Component* near);   // near == nullptr: the Delete key (no menu, the selected one)
+    void removeNow (int memberId);
+    void step (bool players, int direction);
     String soundLine (const Member&, Colour& dot) const;   // what an instrument plays through, or what is wrong
     void soundLineClicked (int memberId, Rectangle<int> screenArea);
     void showInputMenu (int memberId, Rectangle<int> screenArea);
@@ -77,7 +95,9 @@ private:
     static constexpr int barHeight = ui::toolbarHeight;
 
     Engine& engine;
-    MemberStrip strip;
+    std::unique_ptr<Inspector> inspector;
+    bool inspectorShown = true;
+    int inspectorWidth = 300;
     bool stale = true;
     bool editing = false;
     bool lockLevels = true;
