@@ -1522,6 +1522,18 @@ String Remote::describeBand() const
             set (row, "midiInputAway", engine.midiInputAway (*m));
             set (row, "plugin", m->plugin ? m->plugin->name : String());
             set (row, "loading", m->loading);
+
+            if (auto* p = m->processor())   // (how many outputs its plugin has: a drum plugin can have one per drum)
+            {
+                set (row, "outs", p->getTotalNumOutputChannels());
+                set (row, "outBuses", p->getBusCount (false));
+                auto on = 0;
+
+                for (int bus = 0; bus < p->getBusCount (false); ++bus)
+                    on += p->getBus (false, bus)->isEnabled() ? 1 : 0;
+
+                set (row, "outBusesOn", on);
+            }
             set (row, "error", m->loadError);
 
             const auto stringed = m->type == InstrumentType::guitar || m->type == InstrumentType::bass;

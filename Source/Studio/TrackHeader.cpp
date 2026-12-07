@@ -326,6 +326,9 @@ String TrackHeader::subtitle() const
     if (dry)
         return player + "'s bare input, as it came from the interface";
 
+    if (const auto pair = a.project.pluginOutOf (track); pair > 0)
+        return "Output " + String (pair * 2 - 1) + "/" + String (pair * 2) + " of " + player + "'s plugin, on its own";
+
     return player + "'s sound as it was recorded";
 }
 
@@ -547,7 +550,7 @@ void TrackHeader::paint (Graphics& g)
 
     // what kind of track: WET is a filled chip (a finished sound), DRY and MIDI are hollow (raw material: the bare input, the notes)
     const auto chip = badgeArea.toFloat().reduced (0.5f);
-    const auto word = a.project.isMaster (track) ? "MAIN" : a.project.isBus (track) ? "BUS" : midi ? "MIDI" : dry ? "DRY" : "WET";
+    const auto word = a.project.isMaster (track) ? "MAIN" : a.project.isBus (track) ? "BUS" : midi ? "MIDI" : dry ? "DRY" : a.project.pluginOutOf (track) > 0 ? "OUT" : "WET";
 
     if (! midi && ! dry)
     {
@@ -904,7 +907,8 @@ void TrackHeader::showEffectsMenu()
 
 void TrackHeader::showMenu()
 {
-    enum { renameIt = 1, moveUp, moveDown, remove, effectsIt, firstColour = 10, firstOutput = 1000, firstSend = 2000, sendLevels = 8 };
+    enum { renameIt = 1, moveUp, moveDown, remove, effectsIt, firstColour = 10, pluginOutsInUse = 500, firstPluginOut = 600,
+           firstOutput = 1000, firstSend = 2000, sendLevels = 8 };
     static const double sendDb[sendLevels] = { 0.0, -3.0, -6.0, -9.0, -12.0, -18.0, -24.0, -30.0 };
     const auto index = a.project.tree.indexOf (track);
     PopupMenu colours;
@@ -973,6 +977,35 @@ void TrackHeader::showMenu()
         menu.addSeparator();
     }
 
+    // A plugin with an output for each drum: tracks that record those outputs one by one (see Project.h, separate outputs).
+    if (const auto pairs = a.daw.outputPairsOf (track); pairs > 1 && textIn (track, ids::kind) == "audio" && textIn (track, ids::source) != "dry"
+                                                         && a.project.pluginOutOf (track) == 0 && ! a.project.isBus (track))
+    {
+        const auto inUse = a.daw.outputsInUse (track);
+        std::set<int> there;
+
+        for (const auto& other : a.project.outputTracksFor (textIn (track, ids::member)))
+            if (a.project.folderOf (other) == a.project.folderOf (track))
+                there.insert (a.project.pluginOutOf (other) - 1);
+
+        PopupMenu separate;
+        separate.addItem (pluginOutsInUse, inUse.size() > 1 ? "Add a track for each output in use (" + String (inUse.size()) + ")"
+                                                              : String ("Add a track for each output in use"), inUse.size() > 1 && ! a.daw.isRecording());
+
+        if (inUse.size() <= 1)
+            separate.addItem (-1, "Everything comes out of one output: send the drums to", false),
+            separate.addItem (-1, "outputs of their own in the plugin's mixer, then play", false);
+
+        separate.addSeparator();
+
+        for (int pair = 0; pair < pairs; ++pair)
+            separate.addItem (firstPluginOut + pair, "Out " + String (pair * 2 + 1) + "/" + String (pair * 2 + 2) + (inUse.contains (pair) ? "   (in use)" : ""),
+                              there.count (pair) == 0 && ! a.daw.isRecording(), there.count (pair) != 0);
+
+        menu.addSubMenu ("Separate outputs", separate);
+        menu.addSeparator();
+    }
+
     menu.addItem (moveUp, "Move up", index > 0);
     menu.addItem (moveDown, "Move down", index >= 0 && index < a.project.numTracks() - 1);
     menu.addSeparator();
@@ -1005,6 +1038,9 @@ void TrackHeader::showMenu()
             arrange.project.setOutput (node, isPositiveAndBelow (result - firstOutput - 1, buses.size()) ? buses.getReference (result - firstOutput - 1) : ValueTree());
             return;
         }
+
+        if (result == pluginOutsInUse)   { arrange.daw.addOutputTracks (node, arrange.daw.outputsInUse (node)); return; }
+        if (result >= firstPluginOut)    { arrange.daw.addOutputTracks (node, { result - firstPluginOut }); return; }
 
         if (result == renameIt)
         {

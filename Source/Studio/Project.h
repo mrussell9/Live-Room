@@ -68,6 +68,7 @@ namespace ids
     STUDIO_ID (parent) STUDIO_ID (open) STUDIO_ID (BANDTAKE) STUDIO_ID (pass) STUDIO_ID (when)
     STUDIO_ID (FX) STUDIO_ID (plugin) STUDIO_ID (state) STUDIO_ID (bypass)
     STUDIO_ID (bus) STUDIO_ID (master) STUDIO_ID (output) STUDIO_ID (SEND) STUDIO_ID (to)
+    STUDIO_ID (pluginOut)
     #undef STUDIO_ID
 }
 
@@ -170,6 +171,14 @@ public:
     Array<ValueTree> tracksIn (const ValueTree& folder) const;
     ValueTree folderOf (const ValueTree& track) const;                       // invalid if it is in none
     bool isInside (const ValueTree& track, const ValueTree& folder) const;   // at any depth
+
+    // ---- separate outputs. A member's plugin can have several stereo outputs (a drum plugin: one per drum).
+    //      An audio track with `pluginOut` = n records output pair n of its member's plugin (pairs count from 1)
+    //      instead of the whole sound. It is not one of the member's own two tracks: tracksFor / trackFor never
+    //      give it. It is made muted, since the member's main track already holds everything.
+    int pluginOutOf (const ValueTree& track) const;                          // 0 for an ordinary track
+    ValueTree addOutputTrack (const String& name, const String& memberUid, int pair, int atIndex = -1);
+    Array<ValueTree> outputTracksFor (const String& memberUid) const;
     Array<ValueTree> foldersAbove (const ValueTree& track) const;            // the folder it is in, the one that is in, ... outermost last
 
     // ---- band takes. Clips recorded in one pass of "record the band" share `pass` (an id) on each CLIP, and the

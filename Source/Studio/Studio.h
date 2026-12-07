@@ -101,6 +101,12 @@ public:
     bool addEffect (int trackId, const PluginDescription&);      // at the end of the track's effects
     void removeEffect (int effectId);
     void moveEffect (int effectId, int by);                      // earlier (-1) or later (+1) in its track's chain
+
+    /** Separate outputs: a plugin with several stereo outputs (a drum plugin with one per drum) can have each
+        recorded on a track of its own. Pairs count from 0. */
+    int outputPairsOf (const ValueTree& track) const;            // of the plugin of the member whose track this is (1 for most)
+    Array<int> outputsInUse (const ValueTree& track) const;      // the pairs that have carried sound since the plugin was loaded
+    int addOutputTracks (const ValueTree& beside, const Array<int>& pairs);   // returns how many tracks were made
     void setEffectBypassed (int effectId, bool bypassed);
     void openEffect (int effectId);                              // its own window
     String effectStatus (int effectId) const;                    // empty when it is working; else "Loading..." or what went wrong

@@ -1826,7 +1826,39 @@ Array<ValueTree> Project::tracksFor (const String& memberUid, const String& kind
 
     for (const auto& child : tree)
         if (child.hasType (ids::TRACK) && textOf (child, ids::member) == memberUid && textOf (child, ids::kind) == kind
-              && sensibleSource (kind, textOf (child, ids::source)) == wanted)
+              && sensibleSource (kind, textOf (child, ids::source)) == wanted && smallIntOf (child, ids::pluginOut) <= 0)
+            found.add (child);
+
+    return found;
+}
+
+int Project::pluginOutOf (const ValueTree& track) const
+{
+    return isTrackOf (tree, track) && textOf (track, ids::kind) == "audio" ? jmax (0, smallIntOf (track, ids::pluginOut)) : 0;
+}
+
+ValueTree Project::addOutputTrack (const String& trackName, const String& memberUid, int pair, int atIndex)
+{
+    if (pair <= 0 || memberUid.isEmpty())
+        return {};
+
+    auto track = addTrack (trackName, "audio", memberUid, "wet", atIndex);
+
+    if (track.isValid())
+    {
+        track.setProperty (ids::pluginOut, pair, &undo);
+        track.setProperty (ids::mute, true, &undo);
+    }
+
+    return track;
+}
+
+Array<ValueTree> Project::outputTracksFor (const String& memberUid) const
+{
+    Array<ValueTree> found;
+
+    for (const auto& child : tree)
+        if (child.hasType (ids::TRACK) && textOf (child, ids::member) == memberUid && pluginOutOf (child) > 0)
             found.add (child);
 
     return found;
@@ -1838,7 +1870,7 @@ ValueTree Project::trackFor (const String& memberUid, const String& kind, const 
 
     for (const auto& child : tree)
         if (child.hasType (ids::TRACK) && textOf (child, ids::member) == memberUid && textOf (child, ids::kind) == kind
-              && sensibleSource (kind, textOf (child, ids::source)) == wanted)
+              && sensibleSource (kind, textOf (child, ids::source)) == wanted && smallIntOf (child, ids::pluginOut) <= 0)
             return child;
 
     return {};

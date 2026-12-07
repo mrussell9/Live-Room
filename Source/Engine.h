@@ -96,6 +96,39 @@ private:
 };
 
 //==============================================================================
+/** Listens to every output of a member's plugin, pair by pair (a drum plugin can send each drum out of its own).
+    It makes no sound: the Studio records an output pair from here, and it remembers which pairs have carried
+    any sound, so the Studio can tell which outputs are in use.
+*/
+class OutputTap final : public AudioProcessor
+{
+public:
+    static constexpr int mostPairs = 16;
+
+    OutputTap() : AudioProcessor (BusesProperties().withInput ("In", AudioChannelSet::discreteChannels (mostPairs * 2))) {}
+
+    std::atomic<studio::CaptureSink*> sinks[mostPairs] {};
+    std::atomic<float> loudest[mostPairs] {};      // the loudest each pair has been since it was last asked
+
+    const String getName() const override                 { return "Outputs"; }
+    void prepareToPlay (double, int) override             {}
+    void releaseResources() override                      {}
+    void processBlock (AudioBuffer<float>&, MidiBuffer&) override;
+    double getTailLengthSeconds() const override          { return 0.0; }
+    bool acceptsMidi() const override                     { return false; }
+    bool producesMidi() const override                    { return false; }
+    AudioProcessorEditor* createEditor() override         { return nullptr; }
+    bool hasEditor() const override                       { return false; }
+    int getNumPrograms() override                         { return 1; }
+    int getCurrentProgram() override                      { return 0; }
+    void setCurrentProgram (int) override                 {}
+    const String getProgramName (int) override            { return {}; }
+    void changeProgramName (int, const String&) override  {}
+    void getStateInformation (MemoryBlock&) override      {}
+    void setStateInformation (const void*, int) override  {}
+};
+
+//==============================================================================
 /** The band's clock: tempo, time signature and play/stop. Plugins read it as their host transport
     (so Superior Drummer's grooves can follow it), and the click is generated from it.
 
@@ -392,6 +425,10 @@ struct Member
     float mixMeter = 0.0f;
 
     AudioProcessorGraph::Node::Ptr pluginNode, gainNode;
+    AudioProcessorGraph::Node::Ptr tapNode;    // an OutputTap, while the plugin has more than one pair of outputs
+    int outputPairs() const;                   // how many stereo outputs its plugin has (1 for most)
+    String outputName (int pair) const;        // "Out 3/4" (pairs count from 0)
+    OutputTap* outputTap() const                { return tapNode != nullptr ? static_cast<OutputTap*> (tapNode->getProcessor()) : nullptr; }
     String midiInput;                    // for an instrument played over MIDI: the one device it listens to; empty for none (as it comes); everyMidiDevice for all of them
     static constexpr const char* everyMidiDevice = "*";
     std::shared_ptr<studio::MidiRoute> midiRoute;

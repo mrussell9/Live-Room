@@ -386,6 +386,37 @@ void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
 }
 
 //==============================================================================
+void OutputTap::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
+{
+    const auto n = buffer.getNumSamples();
+    const auto pairs = jmin ((int) mostPairs, buffer.getNumChannels() / 2);
+
+    for (int pair = 0; pair < pairs; ++pair)
+    {
+        const float* both[2] = { buffer.getReadPointer (pair * 2), buffer.getReadPointer (pair * 2 + 1) };
+
+        if (auto* sink = sinks[pair].load (std::memory_order_acquire))
+            sink->push (both, 2, n);
+
+        const auto level = jmax (buffer.getMagnitude (pair * 2, 0, n), buffer.getMagnitude (pair * 2 + 1, 0, n));
+
+        if (level > loudest[pair].load (std::memory_order_relaxed))
+            loudest[pair].store (level, std::memory_order_relaxed);
+    }
+}
+
+int Member::outputPairs() const
+{
+    auto* p = processor();
+    return p != nullptr && isInstrumentPlugin() ? jlimit (1, (int) OutputTap::mostPairs, p->getTotalNumOutputChannels() / 2) : 1;
+}
+
+String Member::outputName (int pair) const
+{
+    return "Out " + String (pair * 2 + 1) + "/" + String (pair * 2 + 2);
+}
+
+//==============================================================================
 Optional<AudioPlayHead::PositionInfo> Transport::getPosition() const
 {
     const auto position = beats.load();
@@ -1635,6 +1666,12 @@ void Engine::clearPlugin (Member& m)
         m.pluginNode = nullptr;
     }
 
+    if (m.tapNode != nullptr)   // (the Studio has let go of it: it stopped recording above)
+    {
+        graph.removeNode (m.tapNode.get());
+        m.tapNode = nullptr;
+    }
+
     rewire (m);   // with no plugin, the input is heard straight through
     touch();
 }
@@ -1930,7 +1967,8 @@ void Engine::rewire (Member& m)
     for (auto& c : graph.getConnections())
         if (c.source.nodeID == gainId || c.destination.nodeID == gainId
             || c.source.nodeID == feedId || c.destination.nodeID == feedId
-            || (m.pluginNode != nullptr && (c.source.nodeID == m.pluginNode->nodeID || c.destination.nodeID == m.pluginNode->nodeID)))
+            || (m.pluginNode != nullptr && (c.source.nodeID == m.pluginNode->nodeID || c.destination.nodeID == m.pluginNode->nodeID))
+            || (m.tapNode != nullptr && c.destination.nodeID == m.tapNode->nodeID))
             graph.removeConnection (c);
 
     for (int ch = 0; ch < 2; ++ch)   // every member feeds the master stage, which feeds the speakers
@@ -1999,6 +2037,24 @@ void Engine::rewire (Member& m)
     {
         graph.addConnection ({ { pluginId, 0 }, { gainId, 0 } });
         graph.addConnection ({ { pluginId, 1 }, { gainId, 1 } });
+    }
+
+    // A drum plugin with an output for each drum: all of them are heard (so the kit is whole however the plugin's
+    // own mixer sends its drums out), and each can be recorded on its own (see OutputTap).
+    if (const auto pairs = m.outputPairs(); pairs > 1)
+    {
+        for (int pair = 1; pair < pairs; ++pair)
+        {
+            graph.addConnection ({ { pluginId, pair * 2 }, { gainId, 0 } });
+            graph.addConnection ({ { pluginId, pair * 2 + 1 }, { gainId, 1 } });
+        }
+
+        if (m.tapNode == nullptr)
+            m.tapNode = graph.addNode (std::make_unique<OutputTap>());
+
+        if (m.tapNode != nullptr)
+            for (int ch = 0; ch < pairs * 2; ++ch)
+                graph.addConnection ({ { pluginId, ch }, { m.tapNode->nodeID, ch } });
     }
 }
 

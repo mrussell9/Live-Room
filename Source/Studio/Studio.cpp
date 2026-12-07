@@ -1351,8 +1351,76 @@ struct Studio::Impl final : private ValueTree::Listener,
                 if (track.getParent().isValid() && project.folderOf (track) == bandFolder (false))
                     wanted.add (track);
 
+        if (armed && ! inBandFolder)   // (their separate-output tracks outside the band's folder are recorded with them)
+            for (const auto& track : project.outputTracksFor (m->uid))
+                if (const auto band = bandFolder (false); ! (band.isValid() && project.folderOf (track) == band))
+                    wanted.add (track);
+
         for (const auto& track : wanted)
             setArmed (track, armed);
+    }
+
+    //==========================================================================
+    // SEPARATE OUTPUTS (a drum plugin with an output for each drum: see OutputTap in Engine.h)
+    /** The output pairs (from 0) of a member's plugin that have carried any sound since it was loaded. */
+    Array<int> outputsInUse (const Member& m) const
+    {
+        Array<int> used;
+
+        if (auto* tap = m.outputTap())
+            for (int pair = 0; pair < m.outputPairs(); ++pair)
+                if (tap->loudest[pair].load (std::memory_order_relaxed) > 1.0e-5f)
+                    used.add (pair);
+
+        return used;
+    }
+
+    /** Makes a track for each of these output pairs of the member whose track this is, just under it and in the
+        same folder (so in the band's folder they are recorded with the band, and outside it with the member).
+        A pair that already has a track there is left alone. Returns how many were made.
+    */
+    int addOutputTracks (const ValueTree& beside, const Array<int>& pairs)
+    {
+        auto* m = memberWithUid (textOf (beside, ids::member));
+
+        if (m == nullptr || recording != nullptr || m->outputPairs() < 2 || pairs.isEmpty())
+            return 0;
+
+        const auto folder = project.folderOf (beside);
+        std::set<int> there;
+
+        for (const auto& track : project.outputTracksFor (m->uid))
+            if (project.folderOf (track) == folder)
+                there.insert (project.pluginOutOf (track));
+
+        auto* holder = m->ownerId != 0 ? engine.find (m->ownerId) : m;
+        const auto base = (holder != nullptr ? holder->name : m->name) + " - " + engine.instrumentName (*m);
+        auto made = 0;
+        auto at = project.tree.indexOf (beside) + 1;
+
+        for (const auto pair : pairs)
+        {
+            if (pair < 0 || pair >= m->outputPairs() || there.count (pair + 1) != 0)
+                continue;
+
+            if (made == 0)
+                project.beginEdit ("Add separate outputs");
+
+            auto track = project.addOutputTrack (base + " " + m->outputName (pair), m->uid, pair + 1, at);
+
+            if (! track.isValid())
+                continue;
+
+            if (project.folderOf (track) != folder)
+                project.setParent (track, folder);
+
+            setArmed (track, flagOf (beside, ids::armed));
+            at = project.tree.indexOf (track) + 1;
+            there.insert (pair + 1);
+            ++made;
+        }
+
+        return made;
     }
 
     //==========================================================================
@@ -1360,6 +1428,7 @@ struct Studio::Impl final : private ValueTree::Listener,
     struct Take
     {
         int trackId = 0, memberId = 0;
+        int pluginOut = 0;                     // an output pair of the member's plugin (from 1), or 0: their whole sound
         TrackPlan::Kind kind = TrackPlan::Kind::wet;
         int64 shift = 0;                       // how many samples (see LATENCY) the file runs ahead of the timeline
         File file;
@@ -1915,7 +1984,21 @@ struct Studio::Impl final : private ValueTree::Listener,
             if (track.hasType (ids::TRACK) && flagOf (track, ids::armed))
                 if (auto* m = memberWithUid (textOf (track, ids::member)))
                     if (! isBand || band.contains (m))   // (a band take records who is playing: not an instrument on standby)
+                    {
+                        // (a track for one of the plugin's outputs: only while the plugin has that output, and one track for each)
+                        if (const auto pair = project.pluginOutOf (track); pair > 0)
+                        {
+                            auto taken = m->outputTap() == nullptr || pair > m->outputPairs();
+
+                            for (const auto& other : armed)
+                                taken = taken || (project.pluginOutOf (other) == pair && textOf (other, ids::member) == m->uid);
+
+                            if (taken)
+                                continue;
+                        }
+
                         armed.add (track);
+                    }
 
         if (armed.isEmpty() || ! giveProjectAHome())
         {
@@ -1963,6 +2046,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             take->meter = trackStates[take->trackId];
             const auto midi = textOf (track, ids::kind) == "midi";
             take->kind = midi ? TrackPlan::Kind::midi : textOf (track, ids::source) == "dry" ? TrackPlan::Kind::dry : TrackPlan::Kind::wet;
+            take->pluginOut = project.pluginOutOf (track);
 
             if (midi)
             {
@@ -2050,7 +2134,12 @@ struct Studio::Impl final : private ValueTree::Listener,
             {
                 auto* feed = static_cast<MemberFeed*> (m->feedNode->getProcessor());
 
-                if (take->kind == TrackPlan::Kind::wet)        static_cast<GainProcessor*> (m->gainNode->getProcessor())->wetSink.store (take->sink.get());
+                if (take->pluginOut > 0)
+                {
+                    if (auto* tap = m->outputTap(); tap != nullptr && take->pluginOut <= OutputTap::mostPairs)
+                        tap->sinks[take->pluginOut - 1].store (take->sink.get());
+                }
+                else if (take->kind == TrackPlan::Kind::wet)   static_cast<GainProcessor*> (m->gainNode->getProcessor())->wetSink.store (take->sink.get());
                 else if (take->kind == TrackPlan::Kind::dry)   feed->drySink.store (take->sink.get());
                 else                                           feed->midiSink.store (take->midi.get());
             }
@@ -2113,6 +2202,10 @@ struct Studio::Impl final : private ValueTree::Listener,
             auto* feed = static_cast<MemberFeed*> (m->feedNode->getProcessor());
             feed->drySink.store (nullptr);
             feed->midiSink.store (nullptr);
+
+            if (auto* tap = m->outputTap())
+                for (auto& sink : tap->sinks)
+                    sink.store (nullptr);
         }
 
         timeline.waitForAudioThread();
@@ -2386,6 +2479,9 @@ struct Studio::Impl final : private ValueTree::Listener,
                 // track has gone (removed, or undone away), it is made again; a band take's track that was
                 // moved out of the band's folder is put back in it.
                 auto track = project.trackWithId (take->trackId);
+
+                if (! track.isValid() && take->pluginOut > 0)
+                    track = project.addOutputTrack (take->trackName, take->memberUid, take->pluginOut);
 
                 if (! track.isValid())
                     track = memberTrack (take->memberUid, take->trackKind, take->trackSource, rec->band);
@@ -2708,6 +2804,10 @@ struct Studio::Impl final : private ValueTree::Listener,
             auto* feed = static_cast<MemberFeed*> (m->feedNode->getProcessor());
             feed->drySink.store (nullptr);
             feed->midiSink.store (nullptr);
+
+            if (auto* tap = m->outputTap())
+                for (auto& sink : tap->sinks)
+                    sink.store (nullptr);
         }
 
         triggerAsyncUpdate();
@@ -2978,6 +3078,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             set (t, "bus", project.isBus (track));
             set (t, "master", project.isMaster (track));
             set (t, "output", (int) intOf (project.outputOf (track), ids::id));
+            set (t, "pluginOut", project.pluginOutOf (track));
             {
                 Array<var> sends;
 
@@ -3116,6 +3217,19 @@ struct Studio::Impl final : private ValueTree::Listener,
         }
         else if (what == "removeEffect")    removeEffect ((int) c["effect"]);
         else if (what == "moveEffect")      moveEffect ((int) c["effect"], (int) c["by"]);
+        else if (what == "addOutputs")
+        {
+            // tracks for these output pairs (from 0) of the plugin of the member whose track this is; with none given, those in use
+            Array<int> pairs;
+
+            if (auto* list = c["pairs"].getArray())
+                for (const auto& pair : *list)
+                    pairs.add ((int) pair);
+            else if (auto* m = memberWithUid (textOf (track, ids::member)))
+                pairs = outputsInUse (*m);
+
+            addOutputTracks (track, pairs);
+        }
         else if (what == "bypassEffect")    setEffectBypassed ((int) c["effect"], (bool) c["on"]);
         else if (what == "openEffect")      openEffect ((int) c["effect"]);
         else if (what == "addBus")
@@ -3417,6 +3531,17 @@ Array<PluginDescription> Studio::effectChoices() const              { return imp
 bool Studio::addEffect (int trackId, const PluginDescription& d)     { return impl->addEffect (trackId, d); }
 void Studio::removeEffect (int effectId)                             { impl->removeEffect (effectId); }
 void Studio::moveEffect (int effectId, int by)                       { impl->moveEffect (effectId, by); }
+int Studio::outputPairsOf (const ValueTree& track) const
+{
+    auto* m = impl->memberWithUid (textOf (track, ids::member));
+    return m != nullptr ? m->outputPairs() : 1;
+}
+Array<int> Studio::outputsInUse (const ValueTree& track) const
+{
+    auto* m = impl->memberWithUid (textOf (track, ids::member));
+    return m != nullptr ? impl->outputsInUse (*m) : Array<int>();
+}
+int Studio::addOutputTracks (const ValueTree& beside, const Array<int>& pairs)   { return impl->addOutputTracks (beside, pairs); }
 void Studio::setEffectBypassed (int effectId, bool bypassed)         { impl->setEffectBypassed (effectId, bypassed); }
 void Studio::openEffect (int effectId)                               { impl->openEffect (effectId); }
 String Studio::effectStatus (int effectId) const                     { return impl->effectStatus (effectId); }
