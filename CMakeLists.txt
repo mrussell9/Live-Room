@@ -25,6 +25,7 @@ target_sources(LiveRoom PRIVATE
     Source/MainComponent.cpp
     Source/ChannelStrip.cpp
     Source/MixerPanel.cpp
+    Source/StagePanel.cpp
     Source/Remote.cpp
     Source/DrumNotes.cpp
     Source/DrumNotesPanel.cpp

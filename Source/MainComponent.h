@@ -214,6 +214,7 @@ struct PeakHold
 class RoomComponent;
 class RecordBandControl;
 class MixerPanel;
+class StagePanel;
 namespace studio { class StudioView; }
 
 //==============================================================================
@@ -593,7 +594,7 @@ public:
     void paintOverChildren (Graphics&) override;
     void resized() override;
     bool keyPressed (const KeyPress&) override;
-    void selectMember (int memberId)   { room.select (memberId); }
+    void selectMember (int memberId);
     Engine& getEngine()                { return engine; }
     void showTransport();              // drops the click and tempo panel down from the tempo in the toolbar
     void showPhones();                 // opens the panel that tells phones how to connect
@@ -638,8 +639,7 @@ private:
 
     Engine engine;
     ApplicationCommandManager commands;
-    RoomComponent room { engine };
-    MemberStrip strip { engine, room };
+    std::unique_ptr<StagePanel> stage;            // the Stage tab (StagePanel.h): the room
     MasterControls masterControls { engine };
     SetlistBar setlist { engine };
     TextButton transportButton { "Tempo" };       // the band's tempo; opens the click and tempo panel

@@ -4,6 +4,7 @@
 #include "Art.h"
 #include "Studio/StudioView.h"
 #include "MixerPanel.h"
+#include "StagePanel.h"
 
 namespace
 {
@@ -2602,8 +2603,8 @@ MainComponent::MainComponent()
     addButton.onClick = [this] { showAddMenu(); };
 
     setWantsKeyboardFocus (true);
-    addAndMakeVisible (room);
-    addAndMakeVisible (strip);
+    stage = std::make_unique<StagePanel> (engine);
+    addAndMakeVisible (*stage);
     showMixer (false);
 
     // The hover-help line: shown unless it was hidden from the View menu (which is remembered).
@@ -2628,9 +2629,8 @@ MainComponent::MainComponent()
     if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty() && SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_TEST", {}).isNotEmpty())
         MessageManager::callAsync ([safe = SafePointer<MainComponent> (this)] { if (safe != nullptr) safe->showStudio(); });
 
-    room.onSelectionChanged = [this] { strip.refresh(); resized(); };
-    room.onContextMenu = [this] (int id, Component* target) { showPluginMenu (id, target, true); };
-    room.onActivate = [this] (int id, Component* target)
+    stage->onContextMenu = [this] (int id, Component* target) { showPluginMenu (id, target, true); };
+    stage->onActivate = [this] (int id, Component* target)
     {
         if (auto* m = engine.find (id))
         {
@@ -2721,6 +2721,11 @@ void MainComponent::paint (Graphics& g)
 
 void MainComponent::paintOverChildren (Graphics&) {}
 
+void MainComponent::selectMember (int memberId)
+{
+    stage->select (memberId);
+}
+
 void MainComponent::resized()
 {
     auto area = getLocalBounds();
@@ -2779,8 +2784,7 @@ void MainComponent::resized()
         recordBand->toFront (false);
     }
 
-    strip.setBounds (area.removeFromBottom (strip.idealHeight()));
-    room.setBounds (area);
+    stage->setBounds (area);
 }
 
 void MainComponent::startNewSongInTopBar()
@@ -2988,11 +2992,10 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster* source)
     }
 
     studioChanged();
-    room.sync();
+    stage->refresh();
     setlist.refresh();
     mixer->refresh();
     updateTransportButton();
-    strip.refresh();
     resized();
     const auto showNotice = engine.notice.isNotEmpty() && Time::getMillisecondCounterHiRes() < engine.noticeUntil;
     statusText = engine.isScanning() ? engine.scanStatus : showNotice ? engine.notice : String();
@@ -3056,7 +3059,9 @@ void MainComponent::timerCallback()
 
     if (ticks % 6 == 0)   // a few times a second is plenty for following a plugin's amp choice
         engine.followPluginAmps();
-    room.refreshMeters();
+    if (stage->isVisible())
+        stage->tick();
+
     masterControls.refresh();
 
     if (mixerShown)
@@ -3103,8 +3108,10 @@ void MainComponent::showMixer (bool show, int mixOwnerId)
         studioView->setVisible (false);
 
     mixer->setVisible (show);
-    room.setVisible (! show);
-    strip.setVisible (! show);
+    stage->setVisible (! show);
+
+    if (! show)
+        stage->tick();
 
     if (show)
         mixer->selectMix (mixOwnerId);
@@ -3154,7 +3161,7 @@ void MainComponent::showStudio()
     mixerShown = false;
     studioShown = true;
 
-    for (auto* c : std::initializer_list<Component*> { mixer.get(), &room, &strip })
+    for (auto* c : std::initializer_list<Component*> { mixer.get(), static_cast<Component*> (stage.get()) })
         c->setVisible (false);
 
     auto& view = studioTab_();
@@ -3328,7 +3335,7 @@ void MainComponent::menuItemSelected (int itemId, int)
 
         if (isPositiveAndBelow (itemId - firstSavedPlayer, saved.size()))
             if (auto* m = engine.addSavedMember (saved.getReference (itemId - firstSavedPlayer).uid))
-                room.select (m->id);
+                stage->select (m->id);
     }
     else if (itemId >= firstCountIn)
     {
@@ -3568,10 +3575,10 @@ void MainComponent::showAddMenu()
         {
             if (isPositiveAndBelow (result - firstSaved, saved.size()))
                 if (auto* m = engine.addSavedMember (saved.getReference (result - firstSaved).uid))
-                    room.select (m->id);
+                    stage->select (m->id);
         }
-        else if (result == acousticChoice)   room.select (engine.addMember (InstrumentType::guitar, true).id);
-        else if (result > 0)                 room.select (engine.addMember ((InstrumentType) (result - 1)).id);
+        else if (result == acousticChoice)   stage->select (engine.addMember (InstrumentType::guitar, true).id);
+        else if (result > 0)                 stage->select (engine.addMember ((InstrumentType) (result - 1)).id);
     });
 }
 
