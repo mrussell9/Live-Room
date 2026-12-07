@@ -1212,43 +1212,57 @@ ValueTree folderWithId (const ValueTree& project, int id)
     return {};
 }
 
-/** Every folder's tracks are made to come straight after it, in the order they already have; a track whose
-    folder has gone is in none; a folder is in none.
+// Is this track (or folder) inside that folder, at any depth?
+bool isWithin (const ValueTree& project, const ValueTree& track, int folderId)
+{
+    auto parent = smallIntOf (track, ids::parent);
+
+    for (int step = 0; parent > 0 && step < 64; ++step)
+    {
+        if (parent == folderId)
+            return true;
+
+        parent = smallIntOf (folderWithId (project, parent), ids::parent);
+    }
+
+    return false;
+}
+
+void addInOrder (const ValueTree& project, int parentId, Array<ValueTree>& order)
+{
+    for (const auto& child : project)
+        if (child.hasType (ids::TRACK) && smallIntOf (child, ids::parent) == parentId && ! order.contains (child))
+        {
+            order.add (child);
+
+            if (isFolder (child))
+                addInOrder (project, smallIntOf (child, ids::id), order);
+        }
+}
+
+/** Everything in a folder (tracks, and folders with what is in them) is made to come straight after it, in the
+    order it already has; a track or folder whose folder has gone, or that would be inside itself, is in none.
 */
 void tidyFolders (ValueTree& project, UndoManager& undo)
 {
-    Array<ValueTree> folders;
-
     for (auto child : project)
     {
         if (! child.hasType (ids::TRACK) || ! child.hasProperty (ids::parent))
             continue;
 
-        if (isFolder (child) || ! folderWithId (project, smallIntOf (child, ids::parent)).isValid())
+        const auto parent = smallIntOf (child, ids::parent);
+
+        if (parent <= 0 || ! folderWithId (project, parent).isValid() || parent == smallIntOf (child, ids::id)
+            || (isFolder (child) && isWithin (project, folderWithId (project, parent), smallIntOf (child, ids::id))))
             child.removeProperty (ids::parent, &undo);
     }
 
-    for (const auto& child : project)
-        if (child.hasType (ids::TRACK) && isFolder (child))
-            folders.add (child);
+    Array<ValueTree> order;
+    addInOrder (project, 0, order);
 
-    for (const auto& folder : folders)
-    {
-        Array<ValueTree> inside;
-
-        for (const auto& child : project)
-            if (child.hasType (ids::TRACK) && ! isFolder (child) && smallIntOf (child, ids::parent) == smallIntOf (folder, ids::id))
-                inside.add (child);
-
-        for (int k = 0; k < inside.size(); ++k)
-        {
-            const int now = project.indexOf (inside.getReference (k));
-            const int wanted = project.indexOf (folder) + 1 + k;
-
-            if (now != wanted)
-                project.moveChild (now, now < wanted ? wanted - 1 : wanted, &undo);
-        }
-    }
+    for (int k = 0; k < order.size(); ++k)
+        if (const int now = project.indexOf (order.getReference (k)); now != k)
+            project.moveChild (now, k, &undo);
 }
 
 /** A track that has just been put somewhere among the tracks: if that is in the middle of a folder's tracks it
@@ -1260,10 +1274,23 @@ void settleInFolder (ValueTree& project, const ValueTree& placed, int wasIn, Und
     const int index = project.indexOf (track);
     const auto before = index > 0 ? project.getChild (index - 1) : ValueTree();
     const auto after = project.getChild (index + 1);
+    const auto below = after.hasType (ids::TRACK) ? smallIntOf (after, ids::parent) : 0;
 
-    const auto folderAbove = before.hasType (ids::TRACK) ? (isFolder (before) ? smallIntOf (before, ids::id) : smallIntOf (before, ids::parent)) : 0;
-    const auto belowIsInside = after.hasType (ids::TRACK) && ! isFolder (after) && folderAbove > 0 && smallIntOf (after, ids::parent) == folderAbove;
-    const auto now = folderAbove > 0 && (belowIsInside || folderAbove == wasIn) ? folderAbove : 0;
+    // the folder of what is above, then the folder that one is in, and so on outwards: the first of them that
+    // what is below is also in (or that it was in already) is where it is now
+    auto candidate = before.hasType (ids::TRACK) ? (isFolder (before) ? smallIntOf (before, ids::id) : smallIntOf (before, ids::parent)) : 0;
+    auto now = 0;
+
+    for (int step = 0; candidate > 0 && step < 64; ++step)
+    {
+        if (candidate == below || candidate == wasIn)
+        {
+            now = candidate;
+            break;
+        }
+
+        candidate = smallIntOf (folderWithId (project, candidate), ids::parent);
+    }
 
     if (now != smallIntOf (track, ids::parent))
     {
@@ -1295,11 +1322,20 @@ void Project::removeTrack (const ValueTree& trackToRemove)
     if (! (trackToRemove.hasType (ids::TRACK) && trackToRemove.getParent() == tree))
         return;
 
-    if (isFolder (trackToRemove))   // its tracks are let out, not removed
-        for (auto inside : tracksIn (trackToRemove))
-            inside.removeProperty (ids::parent, &undo);
+    if (isFolder (trackToRemove))   // what is in it is let out (into the folder this one was in), not removed
+    {
+        const auto outer = smallIntOf (trackToRemove, ids::parent);
+
+        for (auto inside : tree)
+            if (inside.hasType (ids::TRACK) && smallIntOf (inside, ids::parent) == smallIntOf (trackToRemove, ids::id))
+            {
+                if (outer > 0)   inside.setProperty (ids::parent, outer, &undo);
+                else             inside.removeProperty (ids::parent, &undo);
+            }
+    }
 
     tree.removeChild (trackToRemove, &undo);
+    tidyFolders (tree, undo);
 }
 
 void Project::removeFolder (const ValueTree& folderToRemove)
@@ -1319,6 +1355,15 @@ void Project::removeFolder (const ValueTree& folderToRemove)
 
         tree.removeChild (inside, &undo);
     }
+
+    Array<ValueTree> foldersInside;
+
+    for (const auto& child : tree)
+        if (child.hasType (ids::TRACK) && isFolder (child) && isWithin (tree, child, smallIntOf (folderToRemove, ids::id)))
+            foldersInside.add (child);
+
+    for (const auto& inside : foldersInside)
+        tree.removeChild (inside, &undo);
 
     tree.removeChild (folderToRemove, &undo);
 
@@ -1365,11 +1410,15 @@ void Project::setParent (const ValueTree& trackToPlace, const ValueTree& folderO
 {
     auto track = trackToPlace;
 
-    if (! isTrackOf (tree, track) || isFolder (track))   // (folders don't go inside folders)
+    if (! isTrackOf (tree, track))
         return;
 
     if (isTrackOf (tree, folderOrInvalid) && isFolder (folderOrInvalid))
     {
+        // (a folder goes inside another, but never inside itself or anything in it)
+        if (folderOrInvalid == track || (isFolder (track) && isWithin (tree, folderOrInvalid, smallIntOf (track, ids::id))))
+            return;
+
         if (smallIntOf (track, ids::parent) == smallIntOf (folderOrInvalid, ids::id))
             return;
 
@@ -1398,10 +1447,25 @@ Array<ValueTree> Project::tracksIn (const ValueTree& folder) const
 
     if (isTrackOf (tree, folder) && isFolder (folder))
         for (const auto& child : tree)
-            if (child.hasType (ids::TRACK) && smallIntOf (child, ids::parent) == smallIntOf (folder, ids::id) && ! isFolder (child))
+            if (child.hasType (ids::TRACK) && ! isFolder (child) && isWithin (tree, child, smallIntOf (folder, ids::id)))
                 inside.add (child);
 
     return inside;
+}
+
+bool Project::isInside (const ValueTree& track, const ValueTree& folder) const
+{
+    return isTrackOf (tree, track) && isTrackOf (tree, folder) && isWithin (tree, track, smallIntOf (folder, ids::id));
+}
+
+Array<ValueTree> Project::foldersAbove (const ValueTree& track) const
+{
+    Array<ValueTree> above;
+
+    for (auto folder = folderOf (track); folder.isValid() && above.size() < 64; folder = folderOf (folder))
+        above.add (folder);
+
+    return above;
 }
 
 ValueTree Project::folderOf (const ValueTree& track) const

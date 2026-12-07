@@ -251,15 +251,31 @@ void Arrange::layOut()
     auto y = 0;
 
     // folders: which are open, muted or soloed, and where each one's row is, for the tracks inside to add to
-    struct FolderState { bool open = true, mute = false, solo = false; int row = -1; };
+    //          (a folder inside another takes on what the outer one says: closed, muted, soloed)
+    struct FolderState { bool open = true, mute = false, solo = false; int row = -1; int parent = 0; int depth = 0; bool shown = true; };
     std::map<int, FolderState> folders;
     const auto bandFolder = daw.bandFolder (false);
 
     for (const auto& track : project.tree)
         if (track.hasType (ids::TRACK) && textIn (track, ids::kind) == "folder")
         {
-            folders[(int) numberIn (track, ids::id)] = { ! track.hasProperty (ids::open) || flagIn (track, ids::open), flagIn (track, ids::mute), flagIn (track, ids::solo), -1 };
+            folders[(int) numberIn (track, ids::id)] = { ! track.hasProperty (ids::open) || flagIn (track, ids::open), flagIn (track, ids::mute), flagIn (track, ids::solo), -1,
+                                                         (int) numberIn (track, ids::parent) };
             anySolo = anySolo || flagIn (track, ids::solo);
+        }
+
+    for (const auto& track : project.tree)   // (in order: an outer folder always comes before those inside it)
+        if (track.hasType (ids::TRACK) && textIn (track, ids::kind) == "folder")
+        {
+            auto& state = folders[(int) numberIn (track, ids::id)];
+
+            if (const auto outer = folders.find (state.parent); state.parent != 0 && outer != folders.end() && &outer->second != &state)
+            {
+                state.depth = outer->second.depth + 1;
+                state.shown = outer->second.shown && outer->second.open;
+                state.mute = state.mute || outer->second.mute;
+                state.solo = state.solo || outer->second.solo;
+            }
         }
 
     for (const auto& track : project.tree)
@@ -283,7 +299,14 @@ void Arrange::layOut()
         {
             // a folder's own row: a line of its own, with a picture of what is inside. It is slim while it is open.
             row.band = track == bandFolder;
-            row.open = folders[row.id].open;
+            const auto state = folders[row.id];
+            row.open = state.open;
+            row.depth = state.depth;
+            row.folderId = state.depth > 0 ? state.parent : 0;
+
+            if (! state.shown)
+                continue;   // (inside a closed folder)
+
             row.colour = row.band ? ui::accent : Colour (0xff8d919c);
             row.height = row.open ? (row.band ? 64 : 34) : jmax (row.band ? 64 : 48, row.height);   // (the band's has a second line: which take is heard)
             row.laneHeight = row.height;
@@ -295,7 +318,7 @@ void Arrange::layOut()
 
         if (const auto found = folders.find ((int) numberIn (track, ids::parent)); found != folders.end() && numberIn (track, ids::parent) != 0)
         {
-            row.depth = 1;
+            row.depth = found->second.depth + 1;
             row.folderId = found->first;
             row.audible = ! flagIn (track, ids::mute) && ! found->second.mute && (! anySolo || flagIn (track, ids::solo) || found->second.solo);
         }
@@ -504,20 +527,27 @@ void Arrange::layOut()
             // what its folder shows of it; and while the folder is closed, that is all that is shown of it
             const auto& state = folders[row.folderId];
 
-            if (isPositiveAndBelow (state.row, (int) laidOut.size()))
+            for (auto id = row.folderId; id != 0;)   // (its folder, and every folder that one is in)
             {
-                TrackRow::Inside mini;
-                mini.colour = row.colour;
-                mini.wetAudio = ! row.midi && ! row.dry;
-                mini.clips = row.clips;
+                const auto& above = folders[id];
 
-                for (auto& clip : mini.clips)
-                    clip.notes.clear();
+                if (isPositiveAndBelow (above.row, (int) laidOut.size()))
+                {
+                    TrackRow::Inside mini;
+                    mini.colour = row.colour;
+                    mini.wetAudio = ! row.midi && ! row.dry;
+                    mini.clips = row.clips;
 
-                laidOut[(size_t) state.row].inside.push_back (std::move (mini));
+                    for (auto& clip : mini.clips)
+                        clip.notes.clear();
+
+                    laidOut[(size_t) above.row].inside.push_back (std::move (mini));
+                }
+
+                id = above.depth > 0 ? above.parent : 0;
             }
 
-            if (! state.open)
+            if (! state.open || ! state.shown)
             {
                 for (const auto& clip : row.clips)
                     stillThere.erase (clip.id);   // (out of sight: it can't stay selected)
@@ -1195,7 +1225,7 @@ void Arrange::dropTrack (int trackId, int beforeRow, bool intoFolderAbove)
         end). Where that is in the project: before that row's track. Which folder it ends up in: the folder
         of the row it lands before, if that row is inside one; or, at the foot of an open folder, that folder
         if the pointer was held to the right (intoFolderAbove), and none if it was held to the left.
-        A folder itself is never put inside another.
+        A folder can be put inside another the same way, but never inside itself.
     */
     const auto node = project.trackWithId (trackId);
     const auto& all = rows();
@@ -1222,15 +1252,15 @@ void Arrange::dropTrack (int trackId, int beforeRow, bool intoFolderAbove)
         else if (above.depth > 0)             parent = project.trackWithId (above.folderId);
     }
 
-    if (isFolder && before.isValid() && numberIn (before, ids::parent) != 0)
-        return;   // (a folder dropped among another folder's tracks: not done)
-
-    if (isFolder || parent == node)
+    if (parent == node)
         parent = {};
+
+    if (isFolder && (project.isInside (parent, node) || project.isInside (before, node)))
+        return;   // (a folder dropped among what is inside it: not done)
 
     project.beginEdit (isFolder ? "Move folder" : "Move track");
 
-    if (! isFolder && project.folderOf (node) != parent)
+    if (project.folderOf (node) != parent)
         project.setParent (node, parent);
 
     // its place: just before the track it was dropped before (or at the very end)

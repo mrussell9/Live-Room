@@ -160,7 +160,8 @@ public:
     Array<ValueTree> tracksFor (const String& memberUid, const String& kind, const String& source) const;   // all such, in order
 
     // ---- folders. A folder is a TRACK of kind "folder": it holds no clips, and other tracks sit inside it
-    //      (each has `parent` = the folder's id, 0 or absent when it is in none). In the tree a folder's tracks
+    //      (each has `parent` = the folder's id, 0 or absent when it is in none). A folder can be inside another;
+    //      tracksIn gives a folder's tracks at every depth. In the tree a folder's tracks
     //      always come straight after it, in order; moveTrack on a folder moves them with it. Removing a folder
     //      lets its tracks out, it does not remove them. A folder has `open` (shown expanded), which set() takes,
     //      as it does a folder's name, mute, solo, colour and height. A folder's mute and solo act on all inside it.
@@ -168,6 +169,8 @@ public:
     void setParent (const ValueTree& track, const ValueTree& folderOrInvalid);   // puts a track in a folder, or takes it out
     Array<ValueTree> tracksIn (const ValueTree& folder) const;
     ValueTree folderOf (const ValueTree& track) const;                       // invalid if it is in none
+    bool isInside (const ValueTree& track, const ValueTree& folder) const;   // at any depth
+    Array<ValueTree> foldersAbove (const ValueTree& track) const;            // the folder it is in, the one that is in, ... outermost last
 
     // ---- band takes. Clips recorded in one pass of "record the band" share `pass` (an id) on each CLIP, and the
     //      project keeps a BANDTAKE child per pass: id, name ("Take 3"), start, length, when (ISO date and time).

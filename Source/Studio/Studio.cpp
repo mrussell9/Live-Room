@@ -904,8 +904,16 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         // A folder has no sound of its own; its mute and its solo are those of every track inside it.
         const auto isFolder = [] (const ValueTree& track) { return textOf (track, ids::kind) == "folder"; };
-        const auto muted = [this] (const ValueTree& track) { return flagOf (track, ids::mute) || flagOf (project.folderOf (track), ids::mute); };
-        const auto soloed = [this] (const ValueTree& track) { return flagOf (track, ids::solo) || flagOf (project.folderOf (track), ids::solo); };
+        const auto heldAbove = [this] (const ValueTree& track, const Identifier& flag)
+        {
+            for (const auto& folder : project.foldersAbove (track))
+                if (flagOf (folder, flag))
+                    return true;
+
+            return false;
+        };
+        const auto muted = [&] (const ValueTree& track) { return flagOf (track, ids::mute) || heldAbove (track, ids::mute); };
+        const auto soloed = [&] (const ValueTree& track) { return flagOf (track, ids::solo) || heldAbove (track, ids::solo); };
         auto anySolo = false;
         const auto bandFolderId = (int) intOf (bandFolder (false), ids::id);
 
@@ -3124,6 +3132,8 @@ struct Studio::Impl final : private ValueTree::Listener,
             engine.touch();
         }
         else if (what == "removeFolder")    { project.beginEdit ("Delete folder"); project.removeFolder (track); }
+        else if (what == "addFolder")       { project.beginEdit ("Add folder"); project.addFolder (c["name"].toString()); }
+        else if (what == "moveTrack")       { project.beginEdit ("Move track"); project.moveTrack (track, (int) c["to"]); }
         else if (what == "fades")           { project.beginEdit ("Fades"); project.setFades (clip, number ("in"), number ("out")); }
         else if (what == "tempo")           project.setTempo ((double) c["bpm"], (int) c["beats"]);
         else if (what == "export")
