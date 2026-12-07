@@ -929,6 +929,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             plan.state = state;
             state->mainGain.store (mainGainOf (track));
+            state->latency.store (effectLatencyOf (track));
 
             if (plan.kind != TrackPlan::Kind::midi && ! effectsHeld)
                 for (const auto& node : project.effectsOf (track))
@@ -2640,6 +2641,20 @@ struct Studio::Impl final : private ValueTree::Listener,
     /** An audio track (wet or dry) plays at its player's volume in the main mix, as that is now; a track of no
         one in the room, at its own volume alone.
     */
+    /** How late a track's effects deliver its sound, in samples: the sum of what each one that is on says it adds. */
+    int effectLatencyOf (const ValueTree& track)
+    {
+        auto total = 0;
+
+        if (! effectsHeld)
+            for (const auto& node : project.effectsOf (track))
+                if (const auto found = effects.find ((int) intOf (node, ids::id));
+                    found != effects.end() && found->second->plugin != nullptr && ! flagOf (node, ids::bypass))
+                    total += jmax (0, found->second->plugin->getLatencySamples());
+
+        return total;
+    }
+
     float mainGainOf (const ValueTree& track)
     {
         if (textOf (track, ids::kind) == "audio")
@@ -2676,7 +2691,10 @@ struct Studio::Impl final : private ValueTree::Listener,
         for (const auto& track : project.tree)   // (a volume moved on the Stage or a phone is followed at once)
             if (track.hasType (ids::TRACK))
                 if (const auto found = trackStates.find ((int) intOf (track, ids::id)); found != trackStates.end())
+                {
                     found->second->mainGain.store (mainGainOf (track));
+                    found->second->latency.store (effectLatencyOf (track));   // (a plugin can change its own delay as it is set)
+                }
 
         if (exporting == nullptr)
             timeline.graphLatency.store (engine.audioGraph().getLatencySamples());
@@ -2904,6 +2922,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                     set (e, "loaded", found != effects.end() && found->second->plugin != nullptr);
                     set (e, "status", effectStatus (effectId));
                     set (e, "saved", textOf (node, ids::state).length());
+                    set (e, "latency", found != effects.end() && found->second->plugin != nullptr ? found->second->plugin->getLatencySamples() : 0);
                     list.add (e);
                 }
 
@@ -3164,7 +3183,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 releaseTestCapture();
                 const auto rate = deviceRate() > 0.0 ? deviceRate() : 48000.0;
                 testCapture = std::make_unique<CaptureSink> (2, (int) (rate * jlimit (1.0, 1200.0, (double) c["seconds"])));
-                testCapture->gate = &timeline.now.rolling;
+                testCapture->gate = (bool) c["always"] ? nullptr : &timeline.now.rolling;   // (always: stopped too, to hear a tail)
                 engine.masterStage().mixSink.store (testCapture.get());
             }
             else if (testCapture != nullptr)

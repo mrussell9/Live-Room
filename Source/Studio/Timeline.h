@@ -178,10 +178,14 @@ struct TrackState   // lives as long as the track does, across snapshots
     std::atomic<CaptureSink*> stem { nullptr };   // export: this track's own file
     std::atomic<float> mainGain { 1.0f };          // an audio track's player's volume in the main mix, as it is now (see StudioMix)
 
+    std::atomic<int> latency { 0 };                // how late the track's effects deliver its sound, in samples: its clips are read that far ahead
+
     // the audio thread's own
     float gate = 1.0f;             // fades an armed track out while it is being recorded over
     float gainL = 1.0f, gainR = 1.0f;
     bool primed = false;
+    bool ringing = false;          // its effects may still be sounding (a reverb, a delay): they are run on after the timeline stops
+    int64 quietFor = 0, rungFor = 0;   // ...until they have been silent for a moment, or have rung for far too long
 };
 
 /** One effect on a recorded track: a plugin the track's sound passes through before its volume. The plugin is

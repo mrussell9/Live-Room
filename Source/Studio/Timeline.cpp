@@ -1153,8 +1153,20 @@ void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     buffer.clear();
     const auto& b = timeline.now;
 
-    if (! b.rolling || b.snapshot == nullptr || n > scratch.getNumSamples() || buffer.getNumChannels() < 2)
+    if (b.snapshot == nullptr || n > scratch.getNumSamples() || buffer.getNumChannels() < 2)
         return;
+
+    // Stopped: nothing plays, except what the tracks' effects are still sounding (a reverb's tail, a delay's echoes).
+    if (! b.rolling)
+    {
+        auto any = false;
+
+        for (const auto& track : b.snapshot->tracks)
+            any = any || (track.state->ringing && ! track.effects.empty());
+
+        if (! any)
+            return;
+    }
 
     auto* outL = buffer.getWritePointer (0);
     auto* outR = buffer.getWritePointer (1);
@@ -1168,19 +1180,56 @@ void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
             continue;
 
         auto& st = *track.state;
+        const auto hasEffects = ! track.effects.empty();
+
+        if (! b.rolling)
+        {
+            if (! (st.ringing && hasEffects))
+            {
+                st.ringing = false;
+                continue;
+            }
+
+            FloatVectorOperations::clear (left, n);    // (silence in: only what the effects still hold comes out)
+            FloatVectorOperations::clear (right, n);
+        }
+
         const auto heard = track.audible && ! silencedByRecording (track, b);
         const auto gateStart = st.gate;
-        const auto gateEnd = towards (gateStart, heard ? 1.0f : 0.0f, gateMove);
+        const auto gateEnd = b.rolling ? towards (gateStart, heard ? 1.0f : 0.0f, gateMove) : gateStart;
         st.gate = gateEnd;
 
         if (gateStart == 0.0f && gateEnd == 0.0f)
         {
             st.primed = false;
+            st.ringing = false;
             continue;
         }
 
-        if (! renderClips (track, b.pos, n, left, right, scratch.getWritePointer (2), scratch.getWritePointer (3)))
-            timeline.underruns.fetch_add (1, std::memory_order_relaxed);
+        if (b.rolling)
+        {
+            // Effects deliver the sound late by their own delay, so the clips are read that much ahead: what
+            // comes out of the last effect is then in time with every other track.
+            const auto ahead = hasEffects ? (int64) jmax (0, st.latency.load (std::memory_order_relaxed)) : 0;
+
+            if (! renderClips (track, b.pos + ahead, n, left, right, scratch.getWritePointer (2), scratch.getWritePointer (3)))
+                timeline.underruns.fetch_add (1, std::memory_order_relaxed);
+
+            if (hasEffects)
+            {
+                // The fade every timeline sound is given at a start, a stop or a jump goes on what the effects
+                // are fed, not on what they give: a tail then rings through a stop instead of being cut by it.
+                for (int i = 0; i < n; ++i)
+                {
+                    const auto fade = b.fade + (float) i * b.fadeStep;
+                    left[i] *= fade;
+                    right[i] *= fade;
+                }
+
+                st.ringing = true;
+                st.quietFor = st.rungFor = 0;
+            }
+        }
 
         // The track's effects, in order, before its volume: each plugin is handed the track's sound in a buffer
         // of the shape it asks for (a mono plugin gets both sides summed, and its one output goes to both).
@@ -1227,7 +1276,12 @@ void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         endL *= mainGain;
         endR *= mainGain;
 
-        if (! st.primed || b.flush)
+        if (! b.rolling)
+        {
+            endL = st.gainL;   // (a tail keeps the volume and pan the track had when the timeline stopped)
+            endR = st.gainR;
+        }
+        else if (! st.primed || b.flush)
         {
             sideGains (track, b.pos, st.gainL, st.gainR);
             st.gainL *= mainGain;
@@ -1241,7 +1295,7 @@ void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
 
         for (int i = 0; i < n; ++i)
         {
-            const auto shape = (b.fade + (float) i * b.fadeStep) * (gateStart + (float) i * gateStep);
+            const auto shape = (hasEffects ? 1.0f : b.fade + (float) i * b.fadeStep) * (gateStart + (float) i * gateStep);
             left[i] *= (st.gainL + (float) i * stepL) * shape;
             right[i] *= (st.gainR + (float) i * stepR) * shape;
             loudest = jmax (loudest, std::abs (left[i]), std::abs (right[i]));
@@ -1253,7 +1307,16 @@ void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         if (loudest > st.peak.load (std::memory_order_relaxed))
             st.peak.store (loudest, std::memory_order_relaxed);
 
-        if (auto* stem = st.stem.load (std::memory_order_acquire))
+        if (! b.rolling)
+        {
+            // a tail is over once it has been silent for a moment (or has gone on far longer than any tail does)
+            st.quietFor = loudest < 1.0e-5f ? st.quietFor + n : 0;
+            st.rungFor += n;
+
+            if ((double) st.quietFor > getSampleRate() * 0.4 || (double) st.rungFor > getSampleRate() * 30.0)
+                st.ringing = false;
+        }
+        else if (auto* stem = st.stem.load (std::memory_order_acquire))
         {
             const float* both[2] = { left, right };
             stem->push (both, 2, n);
