@@ -34,7 +34,8 @@ def run(*lines, timeout=30):
     open(DRIVE + '/run.txt', 'w').write('\n'.join(lines) + '\n')
     for _ in range(int(timeout * 10)):
         time.sleep(0.1)
-        if os.path.exists(done):
+        # (the driver rewrites done.txt on every idle tick, so it only means "finished" once it has taken run.txt)
+        if not os.path.exists(DRIVE + '/run.txt') and os.path.exists(done):
             text = open(done).read()
             if text.strip() != 'ok': print('driver:', text.strip())
             return text.strip() == 'ok'
@@ -42,6 +43,7 @@ def run(*lines, timeout=30):
 
 def dump():
     f = DRIVE + '/mixer.json'
+    if os.path.exists(f): os.remove(f)
     run('do mixertab dump ' + f)
     return json.load(open(f))
 
@@ -187,6 +189,11 @@ try:
     check('M again brings it back', rig_of(ids[1])['muted'] == was)
     run('do mixertab select %d' % ids[1], 'do mixertab mix %d' % owner, 'wait 200', 'do mixertab windowkey M', 'wait 200')
     check('M does not mute in a player\'s mix', rig_of(ids[1])['muted'] == was)
+    said = dump().get('said', '')
+    check('and says what to do instead (%s)' % said, said.startswith('M does nothing in ') and 'press 0, then M' in said)
+    run('do mixertab mix 0', 'wait 200')
+    check('the message goes when the mix changes', dump().get('said', '') == '')
+    run('do mixertab mix %d' % owner, 'wait 200')
     run('do mixertab windowkey return', 'wait 300', 'shot %s/typing.png' % OUT)
     run('do mixertab mix 0', 'wait 200')
 
@@ -270,16 +277,24 @@ try:
     run('do mixertab inspectorrow In_the_Main_mix 1', 'do mixertab inspectorrow In_the_Main_mix 0 %.1f' % start_db, 'wait 300')
     check('and again unmutes it', not rig_of(ids[1])['muted'])
     run('do mixertab mix %d' % owner, 'do mixertab select mix', 'wait 400', 'shot %s/inspector-mix.png' % OUT)
-    insp = dump()['inspector']
+    dd = dump()
+    insp = dd['inspector']
+    out_row = insp['sections'][0]['rows'][0]
+    if '(unavailable)' in dd['warning']:
+        check('the unavailable output\'s help says what to do (%s)' % out_row['help'], 'not on the audio device in use' in out_row['help'] and 'Connect the interface' in out_row['help'])
+        r = out_row['rect']
+        run('do mixertab hover %d %d' % (r['x'] + r['w'] // 2, r['y'] + r['h'] // 2), 'wait 400', 'shot %s/help-unavailable.png' % OUT, 'do mixertab unhover')
+    else:
+        print('note: this band\'s player mix plays from a connected output, so "(unavailable)" was not hovered')
     titles = [x['title'] for x in insp['sections']]
-    check('a player\'s mix: Output, Outputs, Level, Start again from (%s)' % titles, titles == ['Output', 'Outputs', 'Level', 'Start again from'])
+    check('a player\'s mix: Output, All outputs, Level, Start over (%s)' % titles, titles == ['Output', 'All outputs', 'Level', 'Start over'])
     clicked = next(m for m in lr.get('/state')['members'] if m['id'] == owner)['mix']['click']
     run('do mixertab inspectorrow Level 2', 'wait 300')
     time.sleep(0.3)
     check('the Click row toggles the mix\'s click', next(m for m in lr.get('/state')['members'] if m['id'] == owner)['mix']['click'] != clicked)
     run('do mixertab inspectorrow Level 2', 'do mixertab mix 0', 'do mixertab select mix', 'wait 400', 'shot %s/inspector-main.png' % OUT)
     insp = dump()['inspector']
-    check('the Main mix: Output, Outputs, Level (%s)' % [x['title'] for x in insp['sections']], [x['title'] for x in insp['sections']] == ['Output', 'Outputs', 'Level'])
+    check('the Main mix: Output, All outputs, Level (%s)' % [x['title'] for x in insp['sections']], [x['title'] for x in insp['sections']] == ['Output', 'All outputs', 'Level'])
     run('do mixertab windowkey I', 'do mixertab select none', 'wait 200')
     check('I again hides it', not dump()['inspectorShown'])
 

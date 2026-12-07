@@ -154,7 +154,10 @@ void ChannelStrip::drawSend (Graphics& g, Rectangle<int> box, const Row& row, bo
     inner = inner.reduced (narrow ? 2 : 4, 0);
     const auto off = row.value <= lowestDb + 0.01f;
     const auto rounded = roundToInt (row.value);
-    const String number = off ? String ("off") : std::abs (row.value - (float) rounded) < 0.05f ? String (rounded) : String (row.value, 1);
+    String number = off ? String ("off") : std::abs (row.value - (float) rounded) < 0.05f ? String (rounded) : String (row.value, 1);
+
+    if (row.label.isNotEmpty() && ! off)   // (in a panel there is room for the unit, as on a strip)
+        number << " dB";
     g.setFont (ui::numbers (narrow ? 10.0f : 11.0f));
     g.setColour (row.enabled ? ui::text2 : ui::textOff);
     const auto numberWidth = widthOfText (g.getCurrentFont(), number) + 2;
@@ -677,7 +680,7 @@ void ChannelStrip::setHelpFor (const Part& part)
 
         case Part::clipPart:
             title = "Clip light";
-            text = "Lights when this goes over 0 dB and stays on until you click it. Option-click clears every strip's.";
+            text = "Lit after this channel got too loud and distorted. Click to clear (Option-click: every strip's).";
             break;
 
         case Part::valuePart:

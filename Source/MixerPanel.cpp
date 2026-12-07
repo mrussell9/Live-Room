@@ -42,6 +42,13 @@ String mutedCount (int n)                      { return String (n) + " muted"; }
 String standbyCount (int n)                    { return String (n) + " on standby"; }
 const String mixOff = "Off: no output chosen";
 String unavailable (const String& output)      { return output + " (unavailable)"; }
+String unavailableHelp (const String& output, const String& device)
+{
+    return output + (output.startsWith ("Outputs") ? " are" : " is") + " not on the audio device in use" + (device.isNotEmpty() ? " (" + device + ")" : String())
+         + ". Connect the interface, or choose another output.";
+}
+const String noOutputShort = "No output";
+String mixesUnheard (int n)                    { return String (n) + " mixes can't be heard. See the orange column names."; }
 String sharedWith (const String& output, const StringArray& others)   { return "Shares " + output + " with " + others.joinIntoString (" and "); }
 const String bandWarningHelp = "Whoever listens there hears these mixes added together. Choose another output on the mix's strip.";
 
@@ -52,21 +59,30 @@ String faderMainHelp (const String& channel, const String& player)
     return "Level of " + player + "'s " + channel.toLowerCase() + " in the Main mix: the room and every headphone mix that has it.";
 }
 String faderMixName (const String& channel, const String& player)   { return channel + " in " + mixOf (player); }
-String faderMixHelp (const String& player)
+// how loud one channel is in one player's headphones (their own channel: "how loud Yash hears their own electric")
+String howLoud (const String& channel, const String& player, const String& listener, bool own)
 {
-    return "How loud this is in " + player + "'s headphones. To take it out of their headphones only, pull this fader down.";
+    return own ? "How loud " + listener + " hears their own " + channel.toLowerCase() + "."
+               : "How loud " + player + "'s " + channel.toLowerCase() + " is in " + listener + "'s headphones.";
+}
+String faderMixHelp (const String& channel, const String& player, const String& listener, bool own)
+{
+    return howLoud (channel, player, listener, own) + " To take it out of their headphones only, pull this fader down.";
 }
 String faderMutedName (const String& channel)  { return channel + " (muted for everyone)"; }
 const String faderMutedHelp = "Nobody hears it. Press 0 and unmute it in the Main mix.";
-const String meterHelp = "How loud this channel is right now, after its Main mix fader and mute. In a player's mix it does not "
-                         "follow that mix's fader. The white line holds the last peak.";
+const String meterHelp = "How loud this channel is right now, after its Main mix fader and mute. In a player's mix, this shows the "
+                         "channel, not how loud it is in their headphones. The white line holds the last peak.";
 const String muteName = "Mute";
 const String muteHelp = "Silences this channel in every mix: the room and everyone's headphones. Press M.";
 const String selectKeys = " Click to select; then Left and Right choose the next channel, Up and Down nudge its fader, Return types a level.";
 String plateHelp (const String& player)        { return player + "'s." + selectKeys; }
 String plateHelpMe (const String& player)      { return player + "'s own channel, marked \"me\" in " + mixOf (player) + "." + selectKeys; }
-const String muteMainOnly = "There is no mute in a player's mix: pull the fader down to take a channel out of their headphones. "
-                            "Press 0 for the Main mix, where M mutes for everyone.";
+String muteMainOnly (const String& player)
+{
+    return "M does nothing in " + mixOf (player) + ". To take a channel out of " + player + "'s headphones, pull its fader down. "
+           "To mute it for everyone, press 0, then M.";
+}
 
 // a folded group: one narrow strip for all its channels
 String foldedSub (int n)                       { return String (n) + " ch"; }
@@ -96,9 +112,9 @@ const String loading = "Loading...";
 const String sendsSection = "Sends";
 const String sendsHelp = "How loud this channel is in each player's headphones.";
 String sendName (const String& channel, const String& listener)   { return channel + " to " + mixOf (listener); }
-String sendHelp (const String& channel, const String& player, const String& listener)
+String sendHelp (const String& channel, const String& player, const String& listener, bool own)
 {
-    return "How loud " + player + "'s " + channel.toLowerCase() + " is in " + listener + "'s headphones. Drag sideways, double-click for 0 dB, click the number to type.";
+    return howLoud (channel, player, listener, own) + " Drag sideways, double-click for 0 dB, click the number to type.";
 }
 
 // the Song strip, in the Room group
@@ -174,14 +190,14 @@ String cellMainHelp (const String& channel, const String& player)
 {
     return "Level of " + player + "'s " + channel.toLowerCase() + " in the Main mix: the room and every headphone mix that has it." + cellKeys;
 }
-String cellMixHelp (const String& channel, const String& player, const String& listener)
+String cellMixHelp (const String& channel, const String& player, const String& listener, bool own)
 {
-    return "How loud " + player + "'s " + channel.toLowerCase() + " is in " + listener + "'s headphones." + cellKeys;
+    return howLoud (channel, player, listener, own) + cellKeys;
 }
 const String songNotMain = "Headphones only";
 const String songNotMainHelp = "Playback is not in the Main mix: the room hears the song only through the players' headphones.";
 String rowHelp (const String& player)          { return player + "'s. M mutes it for everyone. The meter shows how loud it is right now."; }
-const String clipHelp = "Lit after the channel reached full scale. Click to put it out (Option-click: all of them).";
+const String clipHelp = "Lit after this channel got too loud and distorted. Click to clear (Option-click: all of them).";
 const String mixItself = "The mix itself";
 const String levelRow = "Mix level";
 const String clickRow = "Click in this mix";
@@ -213,17 +229,17 @@ const String muteTick = "Muted for everyone";
 const String eachMix = "In each mix";
 const String eachMixHelp = "How loud this channel is in each mix. Drag sideways, double-click for 0 dB, click the number to type.";
 String mixSub (bool main, int channels)        { return (main ? String ("What the room hears") : String ("Headphone mix")) + String::fromUTF8 (" \xc2\xb7 ") + channelCount (channels); }
-const String playsFrom = "Plays from";
-const String outputsLabel = "Outputs";
+const String playsFrom = "Output";
+const String outputsLabel = "All outputs";
 const String freeOutput = "Free";
 String notConnected (const String& mix)        { return mix + " (unavailable)"; }
 String onOne (const String& mix, const String& output)   { return mix + " (" + output + ")"; }
 const String outputTableHelp = "Every output on the interface and which mix plays there. Two mixes on one output are heard added together.";
 const String levelSection = "Level";
 const String moreMeRowHelp = "How much louder this player's own channels are than everyone else's. Change it with More me in the toolbar or in the Send overview.";
-const String startAgain = "Start again from";
+const String startAgain = "Start over";
 const String limiterOn = "Turning the output down";
-const String limiterOff = "Not needed now";
+const String limiterOff = "Nothing too loud";
 
 // with no players
 const String emptyTitle = "No players yet";
@@ -694,7 +710,8 @@ public:
                 {
                     g.setColour (ui::warn);
                     g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ (float) area.getX() + 3.0f, (float) area.getY() + 7.0f }));
-                    g.drawText (warning, area.withTrimmedLeft (10).withHeight (14), Justification::centredLeft, true);
+                    const auto fits = textWidth (ui::small(), warning) <= area.getWidth() - 10;
+                    g.drawText (fits || warning != words::mixOff ? warning : words::noOutputShort, area.withTrimmedLeft (10).withHeight (14), Justification::centredLeft, true);
                 }
                 else
                 {
@@ -1009,7 +1026,7 @@ public:
         else if (const auto head = columnHeadAt (e.getPosition()); head >= 0)
         {
             name = panel.mixName (columns[head]);
-            text = words::columnHelp (name) + (panel.outputWarning (columns[head]).isNotEmpty() ? " " + panel.outputWarning (columns[head]) + "." : String());
+            text = words::columnHelp (name) + panel.warningHelp (columns[head]);
         }
         else if (auto* l = rowHeadAt (e.getPosition()))
         {
@@ -1046,7 +1063,7 @@ public:
             if (ch->id == Engine::studioChannelId)
                 text = listener != nullptr ? words::songMixHelp (listener->name) + words::cellKeys : words::songNotMainHelp;
             else
-                text = listener != nullptr ? words::cellMixHelp (ch->name, ch->player, listener->name) : words::cellMainHelp (ch->name, ch->player);
+                text = listener != nullptr ? words::cellMixHelp (ch->name, ch->player, listener->name, ch->ownerId == listener->id) : words::cellMainHelp (ch->name, ch->player);
         }
         else if (l.kind == Kind::moreMe)
         {
@@ -1067,7 +1084,7 @@ public:
         {
             name = words::outputName;
             const auto warning = panel.outputWarning (mixId);
-            text = words::outputHelp (listener != nullptr ? listener->name : String()) + (warning.isNotEmpty() ? " " + warning + "." : String());
+            text = words::outputHelp (listener != nullptr ? listener->name : String()) + panel.warningHelp (mixId);
         }
     }
 
@@ -1503,6 +1520,24 @@ int MixerPanel::outputOf (int mixId) const
     return owner != nullptr ? owner->mixOutput : -1;
 }
 
+String MixerPanel::warningHelp (int mixId) const
+{
+    // the help line's sentence for a warning: what it means, and what to do
+    const auto output = outputOf (mixId);
+    const auto warning = outputWarning (mixId);
+
+    if (warning.isEmpty())
+        return {};
+
+    if (output >= 0 && ! engine.outputChoices().contains (output))
+    {
+        auto* device = engine.deviceManager.getCurrentAudioDevice();
+        return " " + words::unavailableHelp (shortOutput (Engine::outputName (output)), device != nullptr ? device->getName() : String());
+    }
+
+    return " " + warning + ". " + (output < 0 ? String() : words::bandWarningHelp);
+}
+
 String MixerPanel::outputWarning (int mixId) const
 {
     const auto output = outputOf (mixId);
@@ -1727,8 +1762,21 @@ void MixerPanel::showOverview (bool show)
     resized();
 }
 
+void MixerPanel::say (const String& text)
+{
+    said = text;
+    saidAt = Time::getMillisecondCounterHiRes();
+    mouseWhenSaid = Desktop::getMousePosition();
+
+    if (onMessage != nullptr)
+        onMessage (text);
+}
+
 void MixerPanel::selectMix (int ownerId)
 {
+    if (said.isNotEmpty() && ownerId != selectedMix)
+        say ({});   // (what was said was about the mix being left)
+
     selectedMix = ownerId;
     later();
     update();
@@ -1736,6 +1784,11 @@ void MixerPanel::selectMix (int ownerId)
 
 void MixerPanel::tick()
 {
+    // a message goes when the pointer has moved on to something else (the help line then speaks of that) or after
+    // eight seconds; a small move, as after a click on the menu that caused it, leaves it to be read
+    if (said.isNotEmpty() && (Time::getMillisecondCounterHiRes() - saidAt > 8000.0 || Desktop::getMousePosition().getDistanceFrom (mouseWhenSaid) > 60))
+        say ({});
+
     if (stale)
         update();
 
@@ -2197,7 +2250,7 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
                 row.value = engine.sendDb (*listener, channel.id);
                 row.tag = channel.ownerId == listener->id ? words::me : String();
                 row.helpName = words::sendName (channel.name, listener->name);
-                row.help = song ? words::songSendHelp (listener->name) : words::sendHelp (channel.name, channel.player, listener->name);
+                row.help = song ? words::songSendHelp (listener->name) : words::sendHelp (channel.name, channel.player, listener->name, channel.ownerId == listener->id);
                 sends.rows.add (row);
             }
 
@@ -2265,7 +2318,7 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
         {
             strip.setFader (engine.sendDb (*owner, channel.id));
             strip.faderHelpName = c->muted ? words::faderMutedName (channel.name) : words::faderMixName (channel.name, owner->name);
-            strip.faderHelp = c->muted ? words::faderMutedHelp : words::faderMixHelp (owner->name);
+            strip.faderHelp = c->muted ? words::faderMutedHelp : words::faderMixHelp (channel.name, channel.player, owner->name, mine);
             strip.letters.clear();
         }
     }
@@ -2458,7 +2511,7 @@ void MixerPanel::fillMaster()
     slot.text = output < 0 ? words::outputOff : shortOutput (Engine::outputName (output));
     slot.colour = warning.isNotEmpty() ? ui::warn : Colours::transparentBlack;
     slot.helpName = words::outputName;
-    slot.help = words::outputHelp (owner != nullptr ? owner->name : String()) + (warning.isNotEmpty() ? " " + warning + "." : String());
+    slot.help = words::outputHelp (owner != nullptr ? owner->name : String()) + warningHelp (selectedMix);
     out.rows.add (slot);
 
     if (owner != nullptr)
@@ -2633,7 +2686,7 @@ void MixerPanel::fillInspector()
 
             if (owner != nullptr)
             {
-                addRow (level (words::levelLabel, engine.sendDb (*owner, id), words::faderMixName (channel->name, owner->name), song ? words::songMixHelp (owner->name) : words::faderMixHelp (owner->name)),
+                addRow (level (words::levelLabel, engine.sendDb (*owner, id), words::faderMixName (channel->name, owner->name), song ? words::songMixHelp (owner->name) : words::faderMixHelp (channel->name, channel->player, owner->name, channel->ownerId == owner->id)),
                         {}, [this, id] (float db) { if (auto* o = mixOwner()) engine.setSendDb (*o, id, db); later(); });
 
                 if (c != nullptr && c->muted)
@@ -2668,7 +2721,7 @@ void MixerPanel::fillInspector()
 
             auto r = level (mixName (mixId), listener != nullptr ? engine.sendDb (*listener, id) : c->gainDb,
                             channel->name + " in " + mixName (mixId),
-                            listener != nullptr ? (song ? words::songSendHelp (listener->name) : words::sendHelp (channel->name, channel->player, listener->name))
+                            listener != nullptr ? (song ? words::songSendHelp (listener->name) : words::sendHelp (channel->name, channel->player, listener->name, channel->ownerId == listener->id))
                                                 : words::faderMainHelp (channel->name, channel->player));
             r.colour = listener != nullptr ? colourOf (*listener) : ui::text3;
             r.current = mixId == selectedMix;
@@ -2701,14 +2754,14 @@ void MixerPanel::fillInspector()
         plays.text = output < 0 ? words::outputOff : shortOutput (Engine::outputName (output));
         plays.colour = warning.isNotEmpty() ? ui::warn : Colours::transparentBlack;
         plays.helpName = words::outputName;
-        plays.help = words::outputHelp (owner != nullptr ? owner->name : String()) + (warning.isNotEmpty() ? " " + warning + "." : String());
+        plays.help = words::outputHelp (owner != nullptr ? owner->name : String()) + warningHelp (mixId);
         addRow (plays, [this, mixId] (bool, Rectangle<int> area) { showOutputMenu (mixId, area); });
 
         if (output >= 0)
             addRow (text (words::widthRowName, Engine::isStereoOutput (output) ? words::widthStereo : words::widthOneLong, words::widthRowName, words::widthRowHelp));
 
         if (warning.isNotEmpty())
-            addRow (text ({}, warning, words::outputName, words::bandWarningHelp, ui::warn));
+            addRow (text ({}, warning, words::outputName, warningHelp (mixId).trim(), ui::warn));
 
         // the table: each pair of outputs, and which mixes play there (a mix on one output of the pair is named with it)
         Array<int> users;   // the mixes that play somewhere
@@ -2755,7 +2808,7 @@ void MixerPanel::fillInspector()
         for (const auto id : users)   // (a mix on an output the interface does not have now)
             if (const auto o = outputOf (id); o >= 0 && ! choices.contains (o))
             {
-                auto r = text (shortOutput (Engine::outputName (o)), words::notConnected (mixName (id)), words::outputsLabel, words::outputTableHelp, ui::warn);
+                auto r = text (shortOutput (Engine::outputName (o)), words::notConnected (mixName (id)), words::outputsLabel, warningHelp (id).trim(), ui::warn);
                 r.current = id == mixId;
                 addRow (r);
             }
@@ -2878,18 +2931,22 @@ void MixerPanel::paint (Graphics& g)
         g.drawText (words::overviewView, band.removeFromLeft (textWidth (ui::heading(), words::overviewView)), Justification::centredLeft, false);
         band.removeFromLeft (10);
 
+        StringArray warnings;
+
         for (const auto id : mixIds)
-            if (const auto warning = outputWarning (id); warning.isNotEmpty() && (id == 0 || engine.find (id) != nullptr) && (id == 0 || engine.find (id)->mixIndex >= 0))
-            {
-                const auto text = words::overviewWarning (mixName (id), warning);
-                auto right = band.removeFromRight (jmin (band.getWidth() / 2, textWidth (ui::small(), text) + 16));
-                g.setColour (ui::warn);
-                g.fillEllipse (Rectangle<float> (7.0f, 7.0f).withCentre ({ (float) right.getX() + 4.0f, (float) right.getCentreY() }));
-                g.setFont (ui::small());
-                g.drawText (text, right.withTrimmedLeft (12), Justification::centredLeft, true);
-                band.removeFromRight (12);
-                break;
-            }
+            if (const auto warning = outputWarning (id); warning.isNotEmpty() && (id == 0 || (engine.find (id) != nullptr && engine.find (id)->mixIndex >= 0)))
+                warnings.add (words::overviewWarning (mixName (id), warning));
+
+        if (! warnings.isEmpty())
+        {
+            const auto text = warnings.size() == 1 ? warnings[0] : words::mixesUnheard (warnings.size());
+            auto right = band.removeFromRight (jmin (band.getWidth() / 2, textWidth (ui::small(), text) + 16));
+            g.setColour (ui::warn);
+            g.fillEllipse (Rectangle<float> (7.0f, 7.0f).withCentre ({ (float) right.getX() + 4.0f, (float) right.getCentreY() }));
+            g.setFont (ui::small());
+            g.drawText (text, right.withTrimmedLeft (12), Justification::centredLeft, true);
+            band.removeFromRight (12);
+        }
 
         g.setColour (ui::text3);
         g.setFont (ui::small());
@@ -3169,7 +3226,7 @@ void MixerPanel::mouseMove (const MouseEvent& e)
     auto* owner = mixOwner();
     const auto overBand = bandArea.contains (e.getPosition());
     getProperties().set (ui::helpNameId, overBand ? mixName (selectedMix) : String());
-    getProperties().set (ui::helpTextId, ! overBand ? String() : owner != nullptr ? words::bandHelp (owner->name) : words::mainMixHelp);
+    getProperties().set (ui::helpTextId, ! overBand ? String() : (owner != nullptr ? words::bandHelp (owner->name) : words::mainMixHelp) + warningHelp (selectedMix));
 }
 
 //==============================================================================
@@ -3249,7 +3306,7 @@ bool MixerPanel::keyPressed (const KeyPress& key)
     {
         if (mixOwner() != nullptr)
         {
-            say (words::muteMainOnly);
+            say (words::muteMainOnly (mixOwner()->name));
         }
         else if (auto* m = engine.find (selectedChannel); m != nullptr && ! m->standby)
         {
@@ -3447,6 +3504,7 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("scene", engine.currentScene);
         root->setProperty ("view", overviewShown ? "overview" : "strips");
         root->setProperty ("inspectorShown", inspectorShown);
+        root->setProperty ("said", said);
 
         if (inspectorShown)
             root->setProperty ("inspector", selectedChannel == 0 ? var ("empty") : describeStrip (inspector, selectedChannel, *window));

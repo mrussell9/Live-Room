@@ -63,6 +63,7 @@ private:
     Colour colourOf (const Member&) const;           // a player's or instrument's identity colour (the Studio's scheme)
     int outputOf (int mixId) const;
     String outputWarning (int mixId) const;          // why nobody may be hearing this mix as meant, or empty
+    String warningHelp (int mixId) const;            // that warning explained for the help line (with a leading space), or empty
 
     void showOutputMenu (int mixId, Rectangle<int> screenArea);
 
@@ -77,7 +78,7 @@ private:
     void undoCopy();
     bool canUndoCopy() const               { return undoMix != 0 && undoMix == selectedMix && ! undoSends.empty(); }
     void showCopyMenu();
-    void say (const String& text)          { if (onMessage != nullptr) onMessage (text); }
+    void say (const String& text);     // a message in the help line, until the mix changes, the mouse moves or a few seconds pass
     void showInputMenu (int channelId, Rectangle<int> screenArea);
     void showPluginMenu (int channelId, Rectangle<int> screenArea);
 
@@ -111,6 +112,9 @@ private:
     bool sectionOpen[sectionCount] { true, true, false };   // (Sends start closed: the beginner's path does not need them)
     Array<int> sendTargets;            // the players whose mixes the Sends bars go to, in order
     bool stale = true;
+    String said;                       // the message the help line shows, if any
+    double saidAt = 0.0;
+    Point<int> mouseWhenSaid;
 
     std::vector<Channel> channels;
     std::vector<Group> groups;
