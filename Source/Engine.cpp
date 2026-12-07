@@ -3526,6 +3526,107 @@ static const superior::Piece* pieceAt (const superior::Kit& kit, const String& p
     return nullptr;
 }
 
+/*  Libraries name their places differently: the kick is "KickR" in one and "Kick" in another, the first floor tom
+    "Tom4" or "Floortom1", the ride "Cymbal4", "Ride4" or "Ride1". So a pad whose own place a kit does not have
+    stands in at the place that does the same job there: the kick at the kick, a rack tom at the nearest rack tom,
+    the ride at the ride, a cymbal at the nearest cymbal no other pad has. Its own place is kept, and it goes back
+    to it with a kit that has it. Returns the box each pad stands at in this kit (-1: nothing here does its job).
+*/
+namespace
+{
+struct KitRole { enum Kind { kick, snare, hats, rackTom, floorTom, ride, cymbal, other } kind = other; int number = 0; };
+
+KitRole roleOf (const String& place, bool isRide)
+{
+    const auto position = place.upToFirstOccurrenceOf ("#", false, false);
+    const auto number = position.getTrailingIntValue();
+    const auto stem = position.dropLastCharacters (number > 0 ? String (number).length() : 0).toLowerCase();
+
+    if (isRide || stem == "ride")     return { KitRole::ride, 0 };
+    if (stem.startsWith ("kick"))     return { KitRole::kick, 0 };
+    if (stem == "snare")              return { KitRole::snare, 0 };
+    if (stem == "hats")               return { KitRole::hats, 0 };
+    if (stem == "tom")                return number <= 3 ? KitRole { KitRole::rackTom, jmax (1, number) } : KitRole { KitRole::floorTom, number - 3 };
+    if (stem == "racktom")            return { KitRole::rackTom, jmax (1, number) };
+    if (stem == "floortom")           return { KitRole::floorTom, jmax (1, number) };
+
+    if (stem == "cymbal" || stem == "crash" || stem == "china" || stem == "splash")
+        return { KitRole::cymbal, number };
+
+    return {};
+}
+
+std::vector<int> boxesFor (const Array<Member::KitPad>& pads, const superior::Kit& kit)
+{
+    std::vector<int> boxes ((size_t) pads.size(), -1);
+    std::set<int> taken;
+
+    for (int i = 0; i < pads.size(); ++i)
+        if (const auto* piece = pieceAt (kit, pads.getReference (i).position))
+        {
+            boxes[(size_t) i] = piece->box;
+            taken.insert (piece->box);
+        }
+
+    for (int i = 0; i < pads.size(); ++i)
+    {
+        if (boxes[(size_t) i] >= 0)
+            continue;
+
+        const auto& pad = pads.getReference (i);
+        const auto role = roleOf (pad.position, pad.type == "Ride" || pad.name.containsIgnoreCase ("ride"));
+
+        if (role.kind == KitRole::other)
+            continue;
+
+        const superior::Piece* best = nullptr;
+        auto bestScore = 0;
+
+        for (const auto& piece : kit.pieces)
+        {
+            const auto there = roleOf (piece.position, piece.kind == "Ride");
+
+            if (there.kind != role.kind)
+                continue;
+
+            // a place no pad has comes first, then the nearest in number
+            const auto score = (taken.count (piece.box) != 0 ? 1000 : 0) + std::abs (there.number - role.number) * 2 + (there.number > role.number ? 1 : 0);
+
+            if (best == nullptr || score < bestScore)
+            {
+                best = &piece;
+                bestScore = score;
+            }
+        }
+
+        if (best != nullptr)
+        {
+            boxes[(size_t) i] = best->box;
+            taken.insert (best->box);
+        }
+    }
+
+    return boxes;
+}
+
+/** Which of the member's pads stands at this place of the kit (its own, or standing in), or -1. */
+int padAtBox (const Member& m, const superior::Kit& kit, int box)
+{
+    const auto boxes = boxesFor (m.kitPads, kit);
+
+    for (int i = 0; i < m.kitPads.size(); ++i)
+        if (boxes[(size_t) i] == box && box >= 0)
+            return i;
+
+    return -1;
+}
+}
+
+std::vector<int> Engine::kitPadBoxes (const Member& m, const String& text) const
+{
+    return boxesFor (m.kitPads, superior::describe (text));
+}
+
 String Engine::placeOf (const String& text, int box) const
 {
     const auto places = placesIn (superior::describe (text));
@@ -3551,14 +3652,20 @@ String Member::cymbalType (const String& name)
 String Engine::withKitPads (const Member& m, const String& original) const
 {
     auto text = original;
+    const auto boxes = boxesFor (m.kitPads, superior::describe (original));   // (its own place, or the one it stands in at)
 
-    for (const auto& pad : m.kitPads)
+    for (int padIndex = 0; padIndex < m.kitPads.size(); ++padIndex)
     {
+        const auto& pad = m.kitPads.getReference (padIndex);
         const auto kit = superior::describe (text);
-        const auto* piece = pieceAt (kit, pad.position);
+        const superior::Piece* piece = nullptr;
+
+        for (const auto& candidate : kit.pieces)
+            if (candidate.box == boxes[(size_t) padIndex])
+                piece = &candidate;
 
         if (piece == nullptr)
-            continue;   // this kit has no such place: the pad's notes play whatever the kit has them play
+            continue;   // nothing in this kit does this pad's job: its notes play whatever the kit has them play
 
         if (piece->empty || pad.type.isNotEmpty())
         {
@@ -3670,10 +3777,10 @@ String Engine::addKitPad (Member& m, const String& name, int box, const Array<in
     if (pad.position.isEmpty())
         return "That place is not in the kit.";
 
-    if (notes.isEmpty())
-        for (const auto& other : m.kitPads)
-            if (other.position == pad.position)
-                return other.name + " already stands there.";
+    const auto standingThere = padAtBox (m, superior::describe (text), box);   // (its own place, or standing in there)
+
+    if (notes.isEmpty() && standingThere >= 0)
+        return m.kitPads.getReference (standingThere).name + " already stands there.";
 
     // each note under the way of hitting it plays now (one that plays nothing yet: whatever the place has first)
     const auto maps = superior::mapping (text);
@@ -3710,7 +3817,7 @@ String Engine::addKitPad (Member& m, const String& name, int box, const Array<in
             none = none && has.isEmpty();
 
         // (a pad left with nothing by this one goes; one added by its place and not yet given a note stays)
-        if ((none && lost) || other.position == pad.position)
+        if ((none && lost) || i == standingThere)
             m.kitPads.remove (i);
     }
 
@@ -3768,9 +3875,8 @@ String Engine::moveKitPad (Member& m, int index, int box)
     if (position.isEmpty())
         return "That place is not in the kit.";
 
-    for (int i = 0; i < m.kitPads.size(); ++i)
-        if (i != index && m.kitPads.getReference (i).position == position)
-            return m.kitPads.getReference (i).name + " already stands there. Move or remove it first.";
+    if (const auto there = padAtBox (m, superior::describe (text), box); there >= 0 && there != index)
+        return m.kitPads.getReference (there).name + " already stands there. Move or remove it first.";
 
     const auto was = m.kitPads.getReference (index).position;
     m.kitPads.getReference (index).position = position;
@@ -3804,7 +3910,7 @@ void Engine::kitPadNotesSet (Member& m, int box, const String& padName)
         return;
 
     const auto text = superior::read (*m.processor());
-    const auto position = placeOf (text, box);
+    const auto standingThere = padAtBox (m, superior::describe (text), box);
     String label;
     Array<int> notes;
 
@@ -3817,13 +3923,15 @@ void Engine::kitPadNotesSet (Member& m, int box, const String& padName)
                     notes = a.notes;
                 }
 
-    for (auto& pad : m.kitPads)
+    for (int i = 0; i < m.kitPads.size(); ++i)
     {
+        auto& pad = m.kitPads.getReference (i);
+
         for (auto& [l, has] : pad.notes)
             for (const auto note : notes)
                 has.removeAllInstancesOf (note);   // (taken from wherever they were)
 
-        if (pad.position == position && label.isNotEmpty())
+        if (i == standingThere && label.isNotEmpty())
             pad.notes[label] = notes;
     }
 
@@ -3839,10 +3947,8 @@ void Engine::drumChosen (Member& m, const String& textBefore, int box, const Str
             dirty = true;
 
             // the pad that stands there is now that kind of cymbal
-            const auto place = placeOf (textBefore, box);
-
-            for (auto& pad : m.kitPads)
-                if (pad.position == place && pad.type.isNotEmpty())
+            if (const auto there = padAtBox (m, superior::describe (textBefore), box); there >= 0)
+                if (auto& pad = m.kitPads.getReference (there); pad.type.isNotEmpty())
                     for (const auto& choice : superior::choicesFor (piece))
                         if (choice.drum == drum && Member::cymbalType (choice.name).isNotEmpty())
                             pad.type = Member::cymbalType (choice.name);

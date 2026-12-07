@@ -377,11 +377,14 @@ String describeDrumMap (Engine& engine, Member& m)
     // The player's own kit (Member::kitPads): each pad, the place it stands at and whether this kit has that place.
     Array<var> myKit;
 
+    const auto padBoxes = engine.kitPadBoxes (m, text);
+    auto padIndex = 0;
+
     for (const auto& pad : m.kitPads)
     {
         auto o = object();
         Array<var> notes;
-        const auto box = engine.boxOf (text, pad.position);
+        const auto box = padBoxes[(size_t) padIndex++];   // (its own place, or the one it stands in at in this kit)
         String place;
 
         for (const auto& piece : kit.pieces)
@@ -395,7 +398,7 @@ String describeDrumMap (Engine& engine, Member& m)
         set (o, "name", pad.name);
         set (o, "type", pad.type);
         set (o, "position", pad.position);
-        set (o, "box", box);        // -1: this kit has no such place, so the pad plays whatever the kit gives its notes
+        set (o, "box", box);        // -1: nothing in this kit does this pad's job, so it plays whatever the kit gives its notes
         set (o, "place", place);
         set (o, "notes", notes);
         myKit.add (o);

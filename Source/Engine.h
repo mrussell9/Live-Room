@@ -605,6 +605,7 @@ public:
     void drumChosen (Member&, const String& textBefore, int box, const String& drum);
     String placeOf (const String& text, int box) const;                   // a place's lasting name (see Member::kitPads), from its number in this kit
     int boxOf (const String& text, const String& place) const;            // and back (-1: this kit has no such place)
+    std::vector<int> kitPadBoxes (const Member&, const String& text) const; // where each of the member's pads stands in this kit: its own place, or one doing the same job (-1: none)
     String withKitPads (const Member&, const String& text) const;         // the settings with every pad's notes at its own place
 
     /** Superior Drummer's settings text for this member, whenever anyone has it in hand: which notes its hi-hat
