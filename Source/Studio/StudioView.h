@@ -41,6 +41,7 @@ public:
 
     // the panels that open over the view
     void showExport();
+    void showSettings();
     void closeSheet();
     bool sheetOpen() const                        { return sheet != nullptr; }
     bool textFieldOpen() const;                   // something in the Studio is being typed into
@@ -82,7 +83,8 @@ private:
     void showSheet (std::unique_ptr<Component> card);
     String hintForEmptyLanes();
 
-    IconButton addButton { "Add", icons::plus(), "Record a band member, or add an empty track" },
+    IconButton settingsButton { "Studio settings", icons::gear(), "Studio settings: how tracks are coloured" },
+               addButton { "Add", icons::plus(), "Record a band member, or add an empty track" },
                zoomOutButton { "Zoom out", icons::minus(), "Zoom out (Cmd and minus, or pinch)" },
                zoomInButton { "Zoom in", icons::plus(), "Zoom in (Cmd and plus, or pinch)" },
                zoomFitButton { "Fit", icons::fit(), "Zoom to the selection, or to everything (Z)" },

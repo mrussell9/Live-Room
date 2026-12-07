@@ -813,12 +813,15 @@ void TrackHeader::showMenu()
     PopupMenu colours;
 
     for (int i = 0; i < numElementsInArray (colourNames); ++i)
-        colours.addItem (firstColour + i, colourNames[i], true, look::colourOf (track) == Colour::fromString (colourValues[i]));
+        colours.addItem (firstColour + i, colourNames[i], true, ownColourOf (track) == Colour::fromString (colourValues[i]));
 
     PopupMenu menu;
     menu.addSectionHeader (textIn (track, ids::name));
     menu.addItem (renameIt, "Rename...");
-    menu.addSubMenu ("Colour", colours);
+    if (a.engine.studioColourBy == (int) ColourBy::own)
+        menu.addSubMenu ("Colour", colours);
+    else
+        menu.addItem (-1, a.engine.studioColourBy == (int) ColourBy::instrument ? "Colour: by instrument (Studio settings)" : "Colour: by player (Studio settings)", false);
     menu.addSeparator();
     if (hasEffects())
     {

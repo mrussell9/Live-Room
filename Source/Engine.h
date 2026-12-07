@@ -662,6 +662,7 @@ public:
     double recordingSeconds() const;
     File recordingsFolder() const;
     bool recordStems = true;
+    int studioColourBy = 0, studioColourScheme = 0;   // how the Studio colours its tracks (studio::ColourBy, and which of studio::colourSchemes)
     String notice;                       // a short message for the status line (e.g. where a recording was saved)
     double noticeUntil = 0.0;
 

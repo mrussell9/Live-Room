@@ -2699,6 +2699,10 @@ MainComponent::MainComponent()
     addAndMakeVisible (addButton);
     addAndMakeVisible (settingsButton);
 
+    // Developer aid, only in a test copy: the Studio's test driver (StudioTest.cpp) lives in the Studio tab, so open it.
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty() && SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_TEST", {}).isNotEmpty())
+        MessageManager::callAsync ([safe = SafePointer<MainComponent> (this)] { if (safe != nullptr) safe->showStudio(); });
+
     addButton.setTooltip ("Add a drummer, guitarist, bassist, keyboard player or singer");
     addButton.onClick = [this] { showAddMenu(); };
     settingsButton.setTooltip ("Audio interface, phones, recording options, plugin scan and the MIDI monitor");

@@ -2868,6 +2868,11 @@ struct Studio::Impl final : private ValueTree::Listener,
             set (t, "kind", textOf (track, ids::kind));
             set (t, "source", textOf (track, ids::source));
             set (t, "member", textOf (track, ids::member));
+            set (t, "colour", colourFor (track, (ColourBy) engine.studioColourBy, engine.studioColourScheme, [this] (const String& uid)
+            {
+                auto* m = memberWithUid (uid);
+                return m != nullptr ? (int) m->type : -1;
+            }).toDisplayString (false).toLowerCase());
 
             if (auto* m = memberWithUid (textOf (track, ids::member)))
                 set (t, "memberId", m->id);
@@ -2988,6 +2993,12 @@ struct Studio::Impl final : private ValueTree::Listener,
         else if (what == "removeEffect")    removeEffect ((int) c["effect"]);
         else if (what == "bypassEffect")    setEffectBypassed ((int) c["effect"], (bool) c["on"]);
         else if (what == "openEffect")      openEffect ((int) c["effect"]);
+        else if (what == "colours")
+        {
+            engine.studioColourBy = jlimit (0, 2, (int) c["by"]);
+            engine.studioColourScheme = jlimit (0, (int) colourSchemes().size() - 1, (int) c["scheme"]);
+            engine.touch();
+        }
         else if (what == "removeFolder")    { project.beginEdit ("Delete folder"); project.removeFolder (track); }
         else if (what == "fades")           { project.beginEdit ("Fades"); project.setFades (clip, number ("in"), number ("out")); }
         else if (what == "tempo")           project.setTempo ((double) c["bpm"], (int) c["beats"]);

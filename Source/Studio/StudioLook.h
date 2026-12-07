@@ -27,24 +27,26 @@ namespace look
     constexpr int statusHeight = 24;         // the line along the bottom
     constexpr int scrollBarSize = 12;
 
-    /** The colour a track is drawn in. Every track of one band member takes the colour of that member's first
-        track, so a player's wet and dry (or MIDI) tracks read as one thing.
+    /** The colour a track is drawn in: by its instrument, by its player or its own, in the scheme chosen in the
+        Studio's settings (see Project.h, COLOUR CODING). The Studio's view says which Engine holds that choice.
     */
+    inline Engine*& colourEngine()   { static Engine* engine = nullptr; return engine; }
+
     inline Colour colourOf (const ValueTree& track)
     {
-        auto source = track;
-        const auto member = textIn (track, ids::member);
+        auto* engine = colourEngine();
 
-        if (member.isNotEmpty())
-            for (const auto& other : track.getParent())
-                if (other.hasType (ids::TRACK) && textIn (other, ids::member) == member)
-                {
-                    source = other;
-                    break;
-                }
+        if (engine == nullptr)
+            return ownColourOf (track);
 
-        const auto colour = Colour::fromString (textIn (source, ids::colour));
-        return colour.isTransparent() ? Colour (0xff4f9df7) : colour.withAlpha (1.0f);
+        return colourFor (track, (ColourBy) engine->studioColourBy, engine->studioColourScheme, [engine] (const String& uid)
+        {
+            for (auto* m : engine->members)
+                if (m->uid == uid)
+                    return (int) m->type;
+
+            return -1;
+        });
     }
 
     inline void drawCaption (Graphics& g, const String& text, Rectangle<int> area, Justification justification = Justification::centredLeft)
@@ -212,6 +214,30 @@ namespace icons
         auto p = stroked (line, 1.3f);
         p.addEllipse (4.4f, 3.4f, 3.2f, 3.2f);
         p.addEllipse (8.4f, 7.4f, 3.2f, 3.2f);
+        return p;
+    }
+
+    inline Path gear()
+    {
+        // a toothed ring with a hole: settings
+        Path p;
+        const Point<float> centre (8.0f, 8.0f);
+        const int teeth = 8;
+
+        for (int i = 0; i < teeth * 4; ++i)
+        {
+            const auto angle = MathConstants<float>::twoPi * ((float) i - 0.5f) / (float) (teeth * 4);
+            const auto radius = (i % 4) < 2 ? 6.6f : 4.9f;
+            const auto point = centre.getPointOnCircumference (radius, angle);
+
+            if (i == 0)  p.startNewSubPath (point);
+            else         p.lineTo (point);
+        }
+
+        p.closeSubPath();
+        p = p.createPathWithRoundedCorners (0.8f);
+        p.addEllipse (5.8f, 5.8f, 4.4f, 4.4f);
+        p.setUsingNonZeroWinding (false);
         return p;
     }
 

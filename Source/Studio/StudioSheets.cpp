@@ -376,6 +376,175 @@ private:
     std::function<void()> confirmed, close;
     TextButton okButton, cancelButton { "Cancel" };
 };
+
+//==============================================================================
+class SettingsCard final : public Component
+{
+public:
+    SettingsCard (Arrange& arrange, std::function<void()> closeIt)  : a (arrange), close (std::move (closeIt))
+    {
+        for (auto* b : { &instrumentButton, &playerButton, &ownButton })
+        {
+            addAndMakeVisible (b);
+            ui::setStyle (*b, "pill");
+            b->setRadioGroupId (1);
+            b->setClickingTogglesState (true);
+        }
+
+        instrumentButton.setTooltip ("By what the track is, going by its name: every guitar track one colour, bass another, drums, vocals, keys");
+        playerButton.setTooltip ("One colour for each band member");
+        ownButton.setTooltip ("Each track keeps the colour picked from its right-click menu");
+        instrumentButton.onClick = [this] { setBy (ColourBy::instrument); };
+        playerButton.onClick = [this] { setBy (ColourBy::player); };
+        ownButton.onClick = [this] { setBy (ColourBy::own); };
+        (by() == ColourBy::instrument ? instrumentButton : by() == ColourBy::player ? playerButton : ownButton).setToggleState (true, dontSendNotification);
+
+        addAndMakeVisible (doneButton);
+        ui::setStyle (doneButton, "primary");
+        doneButton.onClick = [this] { close(); };
+        setSize (520, 196 + rowHeight * (int) colourSchemes().size());
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (22, 20);
+        area.removeFromTop (30);                       // the title
+        area.removeFromTop (18);                       // "Colour tracks by"
+        auto row = area.removeFromTop (ui::controlHeight);
+        instrumentButton.setBounds (row.removeFromLeft (112));
+        row.removeFromLeft (ui::gap);
+        playerButton.setBounds (row.removeFromLeft (90));
+        row.removeFromLeft (ui::gap);
+        ownButton.setBounds (row.removeFromLeft (150));
+        hintArea = area.removeFromTop (24);
+        area.removeFromTop (20);                       // "Colour scheme", and what each swatch is for
+        schemesArea = area.removeFromTop (rowHeight * (int) colourSchemes().size());
+        doneButton.setBounds (getLocalBounds().reduced (22, 20).removeFromBottom (ui::controlHeight).removeFromRight (96));
+    }
+
+    void paint (Graphics& g) override
+    {
+        paintCard (g, getLocalBounds());
+        auto area = getLocalBounds().reduced (22, 20);
+        g.setColour (ui::text);
+        g.setFont (ui::title());
+        g.drawText ("Studio settings", area.removeFromTop (24), Justification::centredLeft);
+
+        look::drawCaption (g, "Colour tracks by", { 22, instrumentButton.getY() - 17, 200, 12 });
+        look::drawCaption (g, "Colour scheme", { 22, schemesArea.getY() - 17, 140, 12 });
+
+        const auto own = by() == ColourBy::own;
+        g.setColour (ui::dimText.brighter (0.25f));
+        g.setFont (ui::small());
+        g.drawText (by() == ColourBy::instrument ? "Goes by the track's name (\"Bass\", \"Lead guitar\", \"Snare\"). Rename a track to change its colour."
+                    : by() == ColourBy::player   ? "Every track of one band member has that member's colour."
+                                                 : "Each track keeps the colour picked from its right-click menu. Schemes are not used.",
+                    hintArea.translated (1, 3), Justification::centredLeft, true);
+
+        // what each swatch is for
+        static const char* const instruments[] = { "Drums", "Guitar", "Bass", "Keys", "Vocals", "Other" };
+
+        if (by() == ColourBy::instrument)
+            for (int i = 0; i < swatches; ++i)
+                look::drawCaption (g, instruments[i], swatchArea (0, i).withY (schemesArea.getY() - 17).withHeight (12), Justification::centred);
+
+        const auto& schemes = colourSchemes();
+
+        for (int i = 0; i < (int) schemes.size(); ++i)
+        {
+            const auto row = schemesArea.withHeight (rowHeight).translated (0, i * rowHeight).reduced (0, 2);
+            const auto chosen = ! own && i == a.engine.studioColourScheme;
+
+            if (chosen)
+            {
+                g.setColour (ui::well);
+                g.fillRoundedRectangle (row.toFloat(), ui::corner);
+                g.setColour (ui::accent);
+                g.drawRoundedRectangle (row.toFloat().reduced (0.5f), ui::corner, 1.5f);
+            }
+            else if (! own && i == over)
+            {
+                g.setColour (Colours::white.withAlpha (0.05f));
+                g.fillRoundedRectangle (row.toFloat(), ui::corner);
+            }
+
+            g.setColour (ui::text.withAlpha (own ? 0.35f : chosen ? 1.0f : 0.85f));
+            g.setFont (ui::body());
+            g.drawText (schemes[(size_t) i].name, row.withTrimmedLeft (12).withWidth (nameWidth - 12), Justification::centredLeft, true);
+
+            for (int s = 0; s < swatches; ++s)
+            {
+                g.setColour (Colour (schemes[(size_t) i].colours[s]).withMultipliedAlpha (own ? 0.3f : 1.0f));
+                g.fillRoundedRectangle (swatchArea (i, s).toFloat().reduced (3.0f, 7.0f), 3.0f);
+            }
+        }
+    }
+
+    void mouseMove (const MouseEvent& e) override   { hover (schemeAt (e.getPosition())); }
+    void mouseExit (const MouseEvent&) override     { hover (-1); }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (const auto i = schemeAt (e.getPosition()); i >= 0 && by() != ColourBy::own && i != a.engine.studioColourScheme)
+        {
+            a.engine.studioColourScheme = i;
+            apply();
+        }
+    }
+
+private:
+    static constexpr int rowHeight = 32, nameWidth = 150, swatches = 6;
+
+    ColourBy by() const   { return (ColourBy) a.engine.studioColourBy; }
+
+    void setBy (ColourBy how)
+    {
+        if (how != by())
+        {
+            a.engine.studioColourBy = (int) how;
+            apply();
+        }
+    }
+
+    void apply()
+    {
+        a.engine.touch();          // kept with the app's settings
+        a.coloursChanged();
+        repaint();
+    }
+
+    Rectangle<int> swatchArea (int scheme, int swatch) const
+    {
+        const auto width = (schemesArea.getWidth() - nameWidth - 8) / swatches;
+        return { schemesArea.getX() + nameWidth + swatch * width, schemesArea.getY() + scheme * rowHeight, width, rowHeight };
+    }
+
+    int schemeAt (Point<int> p) const
+    {
+        return schemesArea.contains (p) ? jlimit (0, (int) colourSchemes().size() - 1, (p.y - schemesArea.getY()) / rowHeight) : -1;
+    }
+
+    void hover (int scheme)
+    {
+        if (scheme != over)
+        {
+            over = scheme;
+            repaint (schemesArea);
+        }
+    }
+
+    Arrange& a;
+    std::function<void()> close;
+    ToggleButton instrumentButton { "Instrument" }, playerButton { "Player" }, ownButton { "Each track's own" };
+    TextButton doneButton { "Done" };
+    Rectangle<int> hintArea, schemesArea;
+    int over = -1;
+};
+}
+
+std::unique_ptr<Component> makeSettingsCard (Arrange& a, std::function<void()> close)
+{
+    return std::make_unique<SettingsCard> (a, std::move (close));
 }
 
 std::unique_ptr<Component> makeConfirmCard (const String& title, const String& text, const String& okText,

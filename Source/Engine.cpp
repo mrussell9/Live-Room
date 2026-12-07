@@ -3179,6 +3179,8 @@ void Engine::save()
     root->setAttribute ("velocityForm", 3);   // (see bringStoredVelocityUpToDate)
     root->setAttribute ("currentScene", currentScene);
     root->setAttribute ("recordStems", recordStems);
+    root->setAttribute ("studioColourBy", studioColourBy);
+    root->setAttribute ("studioColourScheme", studioColourScheme);
     root->setAttribute ("anyPlugin", anyPlugin);
 
     for (auto* scene : scenes)
@@ -3248,6 +3250,8 @@ void Engine::load()
 
     currentScene = jlimit (-1, scenes.size() - 1, root->getIntAttribute ("currentScene", -1));
     recordStems = root->getBoolAttribute ("recordStems", true);
+    studioColourBy = jlimit (0, 2, root->getIntAttribute ("studioColourBy", 0));
+    studioColourScheme = jmax (0, root->getIntAttribute ("studioColourScheme", 0));
     anyPlugin = root->getBoolAttribute ("anyPlugin", false);
     dirty = madeUids;   // identities given to members saved before they had them must be written down, or they would change every launch
     rememberLevels();

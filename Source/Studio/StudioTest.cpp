@@ -15,7 +15,7 @@
       shot <file.png>               a picture of the whole window
       dump <file.json>              where everything is: zoom, scroll, each row and clip with its rectangle in the lanes
       stats <file.json> [reset]     how long drawing has been taking
-      do <fit | fitsel | export | newproject | rename | close | selectall | deselect>
+      do <fit | fitsel | export | settings | newproject | rename | close | selectall | deselect>
       do select <clip id> ...
       do zoom <pixels per second>   do scroll <sample> <y>   do tool <split|pointer>   do snap <on|off>
       do take <clip id>             choose that take
@@ -272,6 +272,7 @@ private:
             if (verb == "fit")               a.zoomToFit();
             else if (verb == "fitsel")       a.zoomToSelection();
             else if (verb == "export")       view.showExport();
+            else if (verb == "settings")     view.showSettings();
             else if (verb == "newsong")      { if (! a.daw.newSong (line.fromFirstOccurrenceOf ("newsong ", false, false))) errors << "newSong refused\n"; }
             else if (verb == "renamesong")   { if (! a.daw.renameSong (line.fromFirstOccurrenceOf ("renamesong ", false, false))) errors << "renameSong refused\n"; }
             else if (verb == "switchsong")   { if (! a.daw.switchSong (line.fromFirstOccurrenceOf ("switchsong ", false, false))) errors << "switchSong refused\n"; }

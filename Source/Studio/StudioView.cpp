@@ -226,7 +226,10 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     timeline.setInterceptsMouseClicks (false, true);
 
 
-    for (auto* b : { &addButton, &zoomOutButton, &zoomInButton, &zoomFitButton, &shorterButton, &tallerButton })
+    look::colourEngine() = &engine;   // (whose settings say how tracks are coloured)
+    settingsButton.onClick = [this] { showSettings(); };
+
+    for (auto* b : { &settingsButton, &addButton, &zoomOutButton, &zoomInButton, &zoomFitButton, &shorterButton, &tallerButton })
         addAndMakeVisible (b);
 
     shorterButton.iconSize = tallerButton.iconSize = 12.0f;
@@ -302,6 +305,9 @@ StudioView::~StudioView()
     arrange.daw.removeChangeListener (this);
     engine.removeChangeListener (this);
     arrange.onChange = nullptr;
+
+    if (look::colourEngine() == &engine)
+        look::colourEngine() = nullptr;
 }
 
 //==============================================================================
@@ -330,6 +336,7 @@ void StudioView::resized()
     auto left = area.removeFromLeft (look::headerWidth);
     cornerArea = left.removeFromTop (look::rulerHeight);
     addButton.setBounds (cornerArea.withTrimmedRight (10).removeFromRight (74).withSizeKeepingCentre (74, 22));
+    settingsButton.setBounds (cornerArea.withTrimmedRight (10 + 74 + 6).removeFromRight (26).withSizeKeepingCentre (26, 22));
     headers.setBounds (left.withTrimmedBottom (look::scrollBarSize));
 
     downBar.setBounds (area.removeFromRight (look::scrollBarSize).withTrimmedTop (look::rulerHeight).withTrimmedBottom (look::scrollBarSize));
@@ -915,6 +922,11 @@ void StudioView::closeSheet()
             safe->grabKeyboardFocus();
         }
     });
+}
+
+void StudioView::showSettings()
+{
+    showSheet (makeSettingsCard (arrange, [this] { closeSheet(); }));
 }
 
 void StudioView::showExport()

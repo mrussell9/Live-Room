@@ -169,6 +169,7 @@ public:
     int rowAt (int yInLanes);            // the index of the row at this height in the lanes, or -1
     const ClipBox* find (int clipId, int* rowIndex = nullptr);
     void invalidate();                   // the project changed: lay it out again before it is next wanted
+    void coloursChanged()                { invalidate(); changed (tracks | content); }   // the Studio's colour settings were changed
 
     //==========================================================================
     // selection and tools

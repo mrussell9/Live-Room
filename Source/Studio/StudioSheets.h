@@ -10,6 +10,9 @@ namespace studio
 /** Export: the whole project or the loop, the mix alone or every track too, with progress and a way to stop. */
 std::unique_ptr<Component> makeExportCard (Arrange&, std::function<void()> close);
 
+/** The Studio's settings: what tracks are coloured by, and in which colour scheme. A change shows at once. */
+std::unique_ptr<Component> makeSettingsCard (Arrange&, std::function<void()> close);
+
 /** Asks for a name. `accept` is given what was typed and returns an empty string if that was fine (the card
     then closes), or what was wrong with it, which is shown.
 */

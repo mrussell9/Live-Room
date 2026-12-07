@@ -2231,5 +2231,125 @@ void Project::removeMarker (const ValueTree& marker)
     if (marker.hasType (ids::MARKER) && marker.getParent() == tree)
         tree.removeChild (marker, &undo);
 }
+
+//==============================================================================
+// COLOUR CODING
+const std::vector<ColourScheme>& colourSchemes()
+{
+    //                          drums       guitar      bass        keys        vocals      other       (two more players)
+    static const std::vector<ColourScheme> all {
+        { "Live Room",      { 0xffe5647a, 0xfff7a64f, 0xff4f9df7, 0xffb58cf2, 0xff5fd38d, 0xff8a94a6, 0xff4fd3d9, 0xffe8d24a } },
+        { "Bold",           { 0xffe53e3e, 0xfff6921e, 0xff2f7fe6, 0xff9b51e0, 0xff27ae60, 0xff7f8794, 0xff00b8c4, 0xfff2c81d } },
+        { "Pastel",         { 0xfff4a3b0, 0xfff8cf9c, 0xffa3c8f8, 0xffd0b8f5, 0xffa8e0bd, 0xffb4bac6, 0xffa3e3e6, 0xfff1e6a0 } },
+        { "Neon",           { 0xffff3b6b, 0xffff9f1c, 0xff2ec4ff, 0xffc77dff, 0xff3dff9a, 0xff9aa3b5, 0xff00f5d4, 0xfffaff00 } },
+        { "Earth",          { 0xffc8553d, 0xffd9a441, 0xff4f7cac, 0xff8e6c8a, 0xff7ba05b, 0xff8c8577, 0xff5b9a94, 0xffc9b27c } },
+        { "Colour-blind safe", { 0xffd55e00, 0xffe69f00, 0xff56b4e9, 0xffcc79a7, 0xff009e73, 0xff999999, 0xfff0e442, 0xff0072b2 } },
+    };
+
+    return all;
 }
 
+int instrumentInName (const String& trackName)
+{
+    const auto name = trackName.toLowerCase();
+    StringArray words;
+    words.addTokens (name.replaceCharacters ("-_()[]/.,:+&'", "             "), " ", {});
+    words.removeEmptyStrings();
+
+    // a long word is looked for anywhere ("drumkit", "vocals"); a short one must stand alone ("hat", not "that")
+    const auto says = [&] (std::initializer_list<const char*> anywhere, std::initializer_list<const char*> alone)
+    {
+        for (auto* word : anywhere)
+            if (name.contains (word))
+                return true;
+
+        for (auto* word : alone)
+            if (words.contains (word))
+                return true;
+
+        return false;
+    };
+
+    enum { drums, guitar, bass, keys, vocals };
+
+    if (says ({ "bass drum", "kick", "snare", "drum", "cymbal", "overhead", "percussion", "hihat", "crash", "tambourine", "cowbell" },
+              { "kit", "tom", "toms", "hat", "hats", "ride", "oh", "perc", "cajon", "shaker" }))
+        return drums;
+
+    if (says ({ "bass" }, {}))
+        return bass;
+
+    if (says ({ "vocal", "voice", "singer", "choir", "harmon" }, { "vox", "mic", "bgv", "bv", "sing" }))
+        return vocals;
+
+    if (says ({ "keys", "keyboard", "piano", "synth", "organ", "rhodes", "wurli", "mellotron" }, { "key", "pad", "pads" }))
+        return keys;
+
+    if (says ({ "guitar", "electric", "acoustic", "rhythm", "strat", "tele", "les paul", "banjo", "mandolin", "ukulele" }, { "gtr", "gtrs", "lead", "solo", "riff" }))
+        return guitar;
+
+    return -1;
+}
+
+Colour ownColourOf (const ValueTree& track)
+{
+    auto source = track;
+    const auto member = textOf (track, ids::member);
+
+    if (member.isNotEmpty())
+        for (const auto& other : track.getParent())
+            if (other.hasType (ids::TRACK) && textOf (other, ids::member) == member)
+            {
+                source = other;
+                break;
+            }
+
+    const auto colour = Colour::fromString (textOf (source, ids::colour));
+    return colour.isTransparent() ? Colour (0xff4f9df7) : colour.withAlpha (1.0f);
+}
+
+Colour colourFor (const ValueTree& track, ColourBy by, int schemeIndex, const std::function<int (const String&)>& instrumentOfMember)
+{
+    if (by == ColourBy::own)
+        return ownColourOf (track);
+
+    const auto& schemes = colourSchemes();
+    const auto& scheme = schemes[(size_t) jlimit (0, (int) schemes.size() - 1, schemeIndex)];
+    const auto member = textOf (track, ids::member);
+    auto slot = neutralColour;
+
+    if (textOf (track, ids::kind) == "folder")
+    {
+        // a folder is not an instrument or a player: the neutral colour
+    }
+    else if (by == ColourBy::instrument)
+    {
+        auto instrument = instrumentInName (textOf (track, ids::name));
+
+        if (instrument < 0 && member.isNotEmpty() && instrumentOfMember != nullptr)
+            instrument = instrumentOfMember (member);
+
+        if (isPositiveAndBelow (instrument, neutralColour))
+            slot = instrument;
+    }
+    else if (member.isNotEmpty())
+    {
+        // players in the order their first tracks stand in the song
+        static const int slots[] = { 0, 1, 2, 3, 4, 6, 7 };
+        StringArray seen;
+
+        for (const auto& other : track.getParent())
+            if (other.hasType (ids::TRACK) && textOf (other, ids::member).isNotEmpty())
+            {
+                seen.addIfNotAlreadyThere (textOf (other, ids::member));
+
+                if (textOf (other, ids::member) == member)
+                    break;
+            }
+
+        slot = slots[(size_t) jmax (0, seen.size() - 1) % std::size (slots)];
+    }
+
+    return Colour (scheme.colours[slot]);
+}
+}

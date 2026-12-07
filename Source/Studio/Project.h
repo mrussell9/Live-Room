@@ -209,4 +209,32 @@ private:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Project)
 };
+
+//==============================================================================
+/** COLOUR CODING. How the Studio colours its tracks is a setting of the app, not of a song (Engine keeps it):
+      instrument   by what the track is, read from its NAME ("Bass", "Lead guitar", "Snare"...). A name that says
+                   nothing takes the instrument its player plays; with neither, the scheme's neutral colour.
+      player       one colour for each band member with tracks in the song
+      own          the colour each track was given by hand (its right-click menu), as before there were schemes
+    A scheme is a set of colours to do that with.
+*/
+enum class ColourBy { instrument, player, own };
+
+struct ColourScheme
+{
+    const char* name;
+    uint32 colours[8];   // drums, guitar, bass, keys, vocals (the order of InstrumentType), anything else, and two more players
+};
+
+const std::vector<ColourScheme>& colourSchemes();
+constexpr int neutralColour = 5;
+
+/** The instrument a track's name speaks of, as an InstrumentType (0 drums, 1 guitar, 2 bass, 3 keys, 4 vocals), or -1. */
+int instrumentInName (const String& trackName);
+
+/** The colour a track was given by hand: every track of one band member takes that of the member's first track. */
+Colour ownColourOf (const ValueTree& track);
+
+/** The colour a track is drawn in. `instrumentOfMember` says what a member (by uid) plays, or -1 if they are not here. */
+Colour colourFor (const ValueTree& track, ColourBy by, int scheme, const std::function<int (const String& memberUid)>& instrumentOfMember);
 }
