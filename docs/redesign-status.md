@@ -1,6 +1,6 @@
 # Redesign status
 
-Where the redesign stands, what is decided, what is next. Update this file whenever a stage lands or a decision is made. Last updated 2026-12-07.
+Where the redesign stands, what is decided, what is next. Update this file whenever a stage lands or a decision is made. Last updated 2026-12-07 (stage 2).
 
 ## Branches
 
@@ -27,7 +27,7 @@ Nothing from `redesign` has been installed. The owner's running app is the old i
 | Stage | What | State |
 |---|---|---|
 | 1 | Shared look and app frame | Committed on `redesign` (d4bf58f). Seven regression tests pass |
-| 2 | Shared channel strip and Mixer tab | Started, cut off by a usage limit. Unfinished files `Source/ChannelStrip.h/.cpp` and `Source/MixerPanel.h` are committed as work in progress; they are not in `CMakeLists.txt`, so they are not compiled and have never been built or run |
+| 2 | Shared channel strip and Mixer tab | Committed on `redesign` (b5f2ad9 to 31a1a3b), scoped to what the engine backs. `Tests/mixer_shots.py` and `Tests/mixer_tab.py` pass; the seven Studio regression tests pass. Not yet checked by hand (see below) |
 | 3 | Stage tab | Not started |
 | 4 | Studio: toolbar, headers, inspector, browser, lower zone | Not started |
 | 5 | Phone page | Not started |
@@ -42,6 +42,18 @@ Stage 1 in detail:
 - Screenshots: `Design/build/stage1/`.
 
 Stage 1 is not fully verified. The menu bar, the keyboard shortcuts and the help line compile, but nobody has exercised them in a running copy (the test driver cannot click menus). Check them by hand before anything is installed. Known loose ends: the Stage still has its old hint band above the help line; the Studio shows two bottom rows; R triggers Record take on every tab, which wants a second look; the audio settings window is JUCE's stock one, recoloured.
+
+Stage 2 in detail (plan: `docs/stage2-plan.md`):
+
+- The new `MixerPanel` (Source/MixerPanel.h/.cpp) replaces the old one and its `FaderStrip`, on the shared `ChannelStrip`. Its own toolbar: mix selector (0-9), More me, Copy mix from, Strips / Send overview (G), Wide / Narrow, Inspector (I), Record take.
+- Built: groups per player that fold, Input and Effects slots (the Stage's own menus), Sends (Main mix, closed at first), the Song strip, the coloured "Editing Yash's mix" state with "me" tags, one pinned strip (Output master in the Main mix, the mix's own strip in a player's mix), output warnings (off, shared, unavailable), Send overview, Inspector, keyboard, empty state.
+- More me is a ganged move of the player's own send levels (no stored offset): no double-click reset, at most 6 dB per change. Copy mix from has its own one-step "Undo copy"; Cmd Z on the Mixer tab explains that undo is a Studio thing.
+- Left out because the engine cannot back them: pan, solo, mute within one player's mix, mix mute, Stereo / Mono switch (mono is only implied by a single output), effect bypass and a second effect, phone marks, the Click strip, kit pieces, editable short names, the input Signal meter. The Mixer tab has no Cmd Z history.
+- Wording follows two beginner-advocate passes. The band says "What the room hears", not "and what is recorded" (the Main mix is not recorded as such).
+- Fixed on the way: a returning player kept no Song level (`Engine::addSavedMember`, d8d84d0).
+- Screenshots: `Design/build/stage2/` (gitignored). All taken on MacBook speakers, so every player's output shows "(unavailable)".
+- Not checked: real mouse drags, real pop-up menus (input, plugin, output) applying a choice, double-click opening a plugin window, meters, clip lights and peaks with sound, the output table on the UMC1820, recording and playing states, the help line clearing after 8 s or a pointer move. Check by hand with the band's interface before installing.
+- Stage 1's "seven regression tests" were never named; the qa-tester reran these seven Studio tests, which need no kit or sound: `studio_tracks`, `track_colours`, `nested_folders`, `track_buses`, `track_effects`, `track_effect_timing`, `track_main_level`. Rerun them and the two mixer tests after each stage.
 
 ## Decisions
 
@@ -83,8 +95,7 @@ Drawn in the designs but not in the engine today. Do not draw dead controls for 
 
 ## How to carry on
 
-1. Finish stage 2 from `Design/04-mixer-and-phone.md` part 1 and `Design/mockups/mixer.html`. Decide first whether to keep the unfinished strip files or start them again; they have never compiled.
-2. Then the Stage, the Studio (large: split the main window from the lower zone) and the phone page, each from its spec.
+1. Stage 2 is in (above). Next: the Stage, the Studio (large: split the main window from the lower zone) and the phone page, each from its spec.
 3. One stage at a time. Each stage builds in `build-drums`, passes the regression tests, is checked against the mockup in screenshots, and is committed on `redesign` before the next begins.
 4. When all stages are in and checked by hand, ask the owner before merging into `studio` and installing.
 
@@ -97,6 +108,9 @@ Drawn in the designs but not in the engine today. Do not draw dead controls for 
 - If drums sound uneven in headphones, check the monitor path first: a headphone amp fed from one UMC output has caused this before.
 
 ## Found while writing the docs (not yet acted on)
+
+- The app saves 3-6 s after a change (`ticks % 90` in MainComponent.cpp). A copy stopped by SIGTERM loses a change made just before; whether Cmd-Q saves first is not checked.
+- `Tests/lr.py`'s `start()` retries without stopping the earlier copy if the drummer never loads, which can leave orphan test copies.
 
 - The server does not check which phone acts for which player: any phone on the Wi-Fi can send commands for any player, and the room password travels over plain HTTP. See `docs/protocol.md`.
 - Some diagnostic routes (`/drumstate`, `/hattrace`, `/log`) and `LIVEROOM_REMOTE_PAGE` work in the installed app, not only in test copies.
