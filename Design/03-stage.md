@@ -153,7 +153,7 @@ Shows one player and one of their instruments. Top to bottom:
 - Plugin: the menu that exists today (plugins for this instrument, Other plugins, No plugin, Rescan plugins). The light in the section title is green when the plugin is loaded, red when it failed.
 - Window button: opens the plugin's own window.
 - Preset: the plugin's presets where Live Room can read them (Neural DSP today), with previous / next. Shows "edited" when the plugin no longer matches the preset. (**Phone today**.)
-- Amp in room (guitar and bass on Tone King or Archetype Nolly): Turquoise / Red / Brown / Cream / No amp, or Amp / No amp.
+- Amp shown (guitar and bass on Tone King, Archetype Nolly or Darkglass): Turquoise / Red / Brown / Cream / No amp, or Matches the plugin / No amp.
 - Drums: the kit name as read from the plugin, and "changed" when it differs from the kit's defaults.
 
 **Level**: M, fader, typed value, a full-width meter with a scale, peak number.
@@ -200,7 +200,7 @@ Today's MIDI monitor: the list of what arrives from every device, Clear, Copy.
 
 **Add player sheet** (Add player, or Shift Cmd N). One page:
 - Left: **Saved players** (click one and they are added at once as they were saved; "Forget" appears on the row under the pointer and asks to confirm) and **New player**, six picture tiles: Drums, Electric, Acoustic, Bass, Keys, Vocals.
-- Right, for a new player: Name; Input (a short list of free inputs with live meters plus "MIDI" and "Later"; the one that hears you is offered); Sound (the best matching plugin is pre-chosen); Hears through (the output for their headphone mix); tick box "Show the phone code when added".
+- Right, for a new player: Name; Input (a short list of free inputs with live meters plus "MIDI" and "Choose later"; the one that hears you is offered); Sound (the best matching plugin is pre-chosen); Hears through (the output for their headphone mix; "Nowhere yet" when unset, "Nowhere yet (every headphone output is in use)" when no output is free); tick box "Show the code for their phone (their own mix)".
 - Footer: Cancel, **Add *name*** (Return). Every field has a default, so type-tile then Return is as fast as today's menu.
 
 **First-run guide** (empty state button "Set up the room...", or Help > Set up the room). The same fields, one step per page in a small window:
@@ -224,7 +224,7 @@ Click the scene selector. 440 px wide.
 - One row per scene: grip (drag to reorder), number, name, linked song, tempo. The current scene has a play mark and the row highlight; the next one says "Next"; a dot marks unsaved changes.
 - Click a row: recall. Double-click the name: rename.
 - Below the list, for the selected scene: **Linked song** (a song or "No song"; a linked scene takes that song's tempo and makes it the Into song) and **Unsaved** (a plain list of what differs: "Yash · Electric level, John · Bass preset"; **New**).
-- Buttons: **Update** (Cmd S), **Save as new...**, **Rename**, **Revert** (back to the saved scene; **New**), and apart at the right **Delete...** (confirms; undoable).
+- Buttons: **Update** (Cmd S; Edit only), **Save as new...**, **Rename**, **Back to saved** (back to the saved scene; **New**), and apart at the right **Delete...** (confirms; undoable).
 
 No scenes yet: "No scenes yet / Set the band up for a song, then save it as a scene." with one button, **Save as new...**.
 
@@ -254,7 +254,7 @@ The inspector keeps its width and scrolls. The room crops its sides before it sh
 | No input / device away | Orange dot and words on the sound line; the chain block in the inspector is orange |
 | Plugin failed | Red dot and words on the sound line; red light on the Sound section |
 | Count-in | R on each live row and the Record take button blink twice a second; the button reads "Count-in 2" |
-| Recording | R solid red; red wash on each recorded row; Record take solid red "Recording take 4"; the shell shows take, song, clock and Stop. Add player, Remove, plugin and input choices are disabled, and the help line says "Not while recording: press Stop first" |
+| Recording | R solid red; red wash on each recorded row; Record take solid red "Recording take 4"; the shell shows take, song, clock and Stop. Add player, Remove, plugin and input choices are disabled, and the help line says "Not while recording: press Stop first". A live instrument left out of the take (no input chosen) reads "No input chosen: not being recorded" in orange on its row, and one sentence over the back of the room names them all ("Not being recorded: Yash's vocals (no input chosen).") until Stop |
 | Song playing back (Space) | Beat lights run; the shell's play state shows; markers keep working so the band can play along |
 | Scene edited | Dot after the scene name; the help line's right end reads "Scene edited" |
 | Tuner on (**New**) | Note name and sharp / flat bar on the sound line; M lit if "Mute while tuning" is ticked |
@@ -311,7 +311,7 @@ Name in bold, then the sentence, then actions.
 | Instrument name | ***Instrument*.** *Name*'s *instrument*. · Click: select · Double-click: open the plugin window |
 | R light | **Recording.** This instrument is being recorded into take *n*. |
 | M | **Mute.** Silences this channel in every mix. · M · Opt-click: all channels |
-| Level fader | ***Instrument* level.** *value* · In every mix. · Drag: change · Shift-drag: fine · Double-click: 0 dB · Click the number: type |
+| Level fader | ***Instrument* level.** *value* · Level in the Main mix: the room's speakers, and its recordings when played back. Headphones are set in each player's mix. · Drag: change · Shift-drag: fine · Double-click: 0 dB · Click the number: type |
 | Meter | **Level.** Peak *value* dB. |
 | Clip light | **Clip.** This channel overloaded at *time*. · Click: clear · Opt-click: clear all |
 | Sound line | **Sound.** *Plugin*, preset *name*. · Double-click: open the plugin window |
@@ -328,7 +328,7 @@ Name in bold, then the sentence, then actions.
 | Plugin | **Plugin.** What *instrument* plays through. · Click: choose |
 | Window button | **Plugin window.** Opens the plugin's own window. · Cmd Return |
 | Preset | **Preset.** *Plugin*: the plugin's own presets. *Name* is loaded. · Click: choose · arrows: previous / next |
-| Amp in room | **Amp in room.** Which amp stands on the back wall, or none. |
+| Amp shown | **Amp shown.** Which amp stands on the back wall, or none. |
 | Mix row | ***Instrument* in *mix*.** *value* · How loud this is in that mix. · Drag: change · Double-click: 0 dB |
 | Open in Mixer | **Open in Mixer.** Shows this channel in the Mixer tab. · Cmd 2 |
 | Save player | **Save player.** Keeps *name* with instruments, plugins and settings, to add back later from Add player. |
@@ -346,7 +346,7 @@ Name in bold, then the sentence, then actions.
 | Back to kit defaults | **Back to kit defaults.** Puts this kit's notes, curves or both back as the kit came. |
 | Setlist row | ***Scene name*.** · Click: recall · Double-click: rename · Drag: reorder |
 | Linked song | **Linked song.** Recalling this scene sets this song's tempo and makes it the song takes go into. |
-| Revert | **Revert.** Puts the band back to the saved scene. |
+| Back to saved | **Back to saved.** Puts the band back to the saved scene. |
 
 ---
 
@@ -420,7 +420,7 @@ Nothing the Stage can do today is removed. "Shell", "Settings" and "Menu" entrie
 | Live / Off pill | Live light on the row (marker and inspector) |
 | Member name (click to rename) | Inspector player block |
 | Instrument name (click to rename) | Inspector > Name |
-| Amp menu | Inspector > Sound > Amp in room |
+| Amp menu | Inspector > Sound > Amp shown |
 | Plugin menu | Inspector > Sound > Plugin |
 | Open Plugin | Inspector window button; double-click |
 | Input menu (inputs, stereo pairs, second input, MIDI: none / all / one; "(not connected)") | Inspector > Input > Source, same contents |

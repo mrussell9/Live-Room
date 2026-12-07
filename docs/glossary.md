@@ -20,7 +20,7 @@ One word per thing. Use these in everything a person reads: labels, menus, help 
 | **Output track** | A track recording one output pair of a drum plugin | |
 | **Bus** | A track that other tracks output into or send to | Return, aux, group |
 | **Song master** | The last track of a song; everything passes through it | Master, Main |
-| **Main mix** | The live mix feeding the main outputs. A take records each player's own tracks, not this mix; recorded tracks play back at their player's Main mix level | Main, Mix level |
+| **Main mix** | The live mix feeding the main outputs. A take records each player's own tracks, not this mix; recorded tracks play back at their player's Main mix level. An instrument's level ("Main mix" in the Stage inspector, the marker's fader) sets this mix only, never anyone's headphones | Main, Mix level; "in every mix" for a level |
 | *Name*'s **mix** | A player's headphone mix | Personal mix, monitor mix |
 | **Output master** | The one level, meter and limiter in the shared strip | Master |
 | **Output** | Where a mix or track plays | Plays from |
@@ -31,7 +31,11 @@ One word per thing. Use these in everything a person reads: labels, menus, help 
 | **Perform / Edit** | The Stage's two modes: Perform is for playing (levels locked by default), Edit adds the controls that change the band | Live mode, setup mode |
 | **Marker** (design word; not shown) | The panel on the floor in front of a player's gear: their name and a row per instrument | Name plate |
 | **Sound** | What an instrument plays through: its plugin ("No sound chosen" when there is none) | Patch, tone |
-| **Hears through** | The headphone output a player's own mix plays from | Monitor output |
+| **Hears through** | The headphone output a player's own mix plays from. Unset, it reads **Nowhere yet**, and the player's marker says "Hears nothing: choose Hears through" | Monitor output; "Off" for an unset output |
+| **own** (tag) | On the Stage inspector's Output to mixes, the row where a player hears their own instrument (the Mixer's tag is still "me") | |
+| **Not being recorded** | While a take is recorded, a live instrument with no track in it (no input chosen): a sentence on the Stage and an orange line on its row until Stop | "won't be recorded" |
+| **Back to saved** | Brings the band back to the current scene as it was saved | Revert |
+| **Amp shown** | Which amp picture stands in the room for an instrument ("Matches the plugin" when the plugin decides) | Amp in room |
 | **Inspector** | The panel at the right with the details of what is selected | Properties |
 
 Wet, Dry and MIDI are shown as plain text, never as chips that look like buttons.
