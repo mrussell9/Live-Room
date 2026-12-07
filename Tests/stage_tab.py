@@ -197,6 +197,7 @@ try:
     check('...and the marker says there is no input (%r)' % mrow(dump(), electric)['line'], 'No input' in mrow(dump(), electric)['line'])
     run('do stagetab select %d' % PR, 'do stagetab pick plugin %d Archetype Nolly' % PR, 'wait 500')
     check('Plugin > Archetype Nolly X assigns it', settle(lambda: rig(PR)['plugin'] == 'Archetype Nolly X'))
+    check('...and, newly chosen for an instrument with no input yet, the amp starts on the first input (%s)' % rig(PR)['input'], rig(PR)['input'] == 0)
     check('...and the sound line reads the plugin (%r)' % mrow(dump(), PR)['line'], 'Nolly' in mrow(dump(), PR)['line'])
 
     said, left_out, recorded = unrecorded()
@@ -277,12 +278,20 @@ try:
     check('restart: the level (%.2f) and the mute' % rig(SR)['db'], near(rig(SR)['db'], -9.0) and rig(SR)['muted'])
     check('restart: Hears through (%s)' % owner(S)['mix']['output'], owner(S)['mix']['output'] == 0)
     check('restart: the mix send for John (%.1f)' % sends(J)[SR], near(sends(J)[SR], -7.0))
-    check('restart: the source taken from Yash\'s electric stays taken (input is %s) [KNOWN BUG: Engine::assignPlugin gives an amp plugin Input 1 when it loads]' % rig(electric)['input'], rig(electric)['input'] == -1)
+    check('restart: the source taken from Yash\'s electric stays taken (input is %s)' % rig(electric)['input'], rig(electric)['input'] == -1)
     check('restart: Pat\'s plugin (%r)' % rig(PR)['plugin'], settle(lambda: rig(PR)['plugin'] == 'Archetype Nolly X'))
     check('restart: Pat has no headphone output', owner(P)['mix']['output'] == -1)
     run('do tab stage', 'wait 500')
     d = dump()
     check('restart: scene "One" is there, and the Stage starts in Perform with the lock on', d['scenes'] == ['One'] and d['mode'] == 'perform' and d['lock'])
+
+    # --- a scene that has to load the plugin again puts "No input" back too (the plugin taken off, then the scene recalled)
+    amp = rig(electric)['plugin']
+    run('do stagetab pick plugin %d No plugin' % electric, 'wait 400')
+    check('Yash\'s electric has its plugin (%r) taken off' % amp, amp != '' and rig(electric)['plugin'] == '')
+    run('do stagetab scene recall 0', 'wait 600')
+    check('recall One loads the plugin again', settle(lambda: rig(electric)['plugin'] == amp))
+    check('...and the electric still has no input (%s)' % rig(electric)['input'], rig(electric)['input'] == -1)
 
     # --- Remove
     run('do stagetab mode edit', 'do stagetab select %d' % SR, 'do stagetab remove %d' % S, 'wait 400')

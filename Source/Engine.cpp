@@ -1554,12 +1554,14 @@ static int toneKingPluginColour()
     return StringArray { "Turquoise", "Red", "Brown", "Cream" }.indexOf (name);
 }
 
-void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock state)
+void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock state, bool restoring)
 {
     clearPlugin (m);
 
-    if (m.inputChannel < 0 && ! desc.isInstrument)
-        m.inputChannel = 0;   // an amp or effect plugin needs something to work on: start with the first input
+    // An amp or effect plugin needs something to work on: newly chosen, it starts with the first input.
+    // Put back from a saved band, scene or player, "No input" is what was chosen and stays.
+    if (m.inputChannel < 0 && ! desc.isInstrument && ! restoring)
+        m.inputChannel = 0;
 
     // A newly assigned Tone King starts in the colour the plugin is showing; after that each member's amp
     // colour in the room is their own choice (the plugin can only show one colour for all its copies).
@@ -3143,7 +3145,7 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
     else
     {
         const auto savedColour = m.toneKingColour;
-        assignPlugin (m, desc, state);
+        assignPlugin (m, desc, state, true);   // (as saved: an instrument left on "No input" keeps it)
         m.toneKingColour = savedColour;   // a saved band keeps each member's own amp colour
     }
 }

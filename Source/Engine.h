@@ -668,7 +668,11 @@ public:
     Array<PluginDescription> effectChoices() const;
     std::unique_ptr<PluginDescription> effectNamed (const String& identifier) const;
     void loadEffect (const PluginDescription&, std::function<void (std::unique_ptr<AudioPluginInstance>, const String& error)>);
-    void assignPlugin (Member&, const PluginDescription&, MemoryBlock state = {});
+    /*  Gives an instrument a plugin. An amp or effect plugin chosen by a person for an instrument that has no
+        input yet starts on the first input. `restoring` is for a saved band, scene or player being put back:
+        the input stays exactly as it was saved, "No input" included.
+    */
+    void assignPlugin (Member&, const PluginDescription&, MemoryBlock state = {}, bool restoring = false);
     void clearPlugin (Member&);
     void openEditor (Member&);
     bool capturePicture (Member&);       // grabs the open plugin editor as the member's picture
