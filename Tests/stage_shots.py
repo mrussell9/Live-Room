@@ -83,8 +83,62 @@ try:
     d = dump()
     check('tempo and time signature reach the engine', abs(d['bpm'] - 98) < 0.05 and d['beatsPerBar'] == 3)
     check('the arrow keys no longer step the setlist', not run('do stagetab windowkey cursor right') or dump()['scene'] == 0)
+    # markers: one per player, a row per instrument, levels locked in Perform
+    d = dump(); ms = d['markers']
+    players = state()['members']
+    check('one marker per player (%d markers, %d players)' % (len(ms), len(players)), len(ms) == len(players))
+    check('each marker has a row per instrument', all(len(mk['rows']) == len(next(p for p in players if p['id'] == mk['player'])['rig']) for mk in ms))
+    def overlap(a, b): return a['x'] < b['x'] + b['w'] and b['x'] < a['x'] + a['w'] and a['y'] < b['y'] + b['h'] and b['y'] < a['y'] + a['h']
+    check('no marker overlaps another', not any(overlap(a['rect'], b['rect']) for i, a in enumerate(ms) for b in ms[i + 1:]))
+    check('Perform locks the faders by default', d['lock'] and all(r['locked'] for mk in ms for r in mk['rows'] if r['fader'] is not None))
+    check('Perform has no + on the markers', not any(mk['plus'] for mk in ms))
+    check('the old player strip is gone in Perform', not d['stripShown'])
+    live = next(r for mk in ms for r in mk['rows'] if r['live'] == 'on')
+    db = rig_of(live['id'])['db']
+    run('do stagetab fader %d %.1f' % (live['id'], db - 6), 'wait 300', 'shot %s/locked.png' % OUT)
+    check('a locked fader does not move (%.1f)' % rig_of(live['id'])['db'], abs(rig_of(live['id'])['db'] - db) < 0.05)
+    check('touching a locked fader says why', 'Locked while performing' in dump()['said'] or 'locked' in dump()['said'].lower())
+    run('do stagetab wheel %d' % live['id'], 'do stagetab doubleclick %d' % live['id'], 'wait 200')
+    check('wheel and double-click do not move a locked fader either', abs(rig_of(live['id'])['db'] - db) < 0.05)
+    run('do stagetab mute %d' % live['id'], 'wait 200')
+    check('M on a marker row mutes', rig_of(live['id'])['muted'])
+    run('do stagetab mute %d' % live['id'], 'wait 200')
+    check('M again unmutes', not rig_of(live['id'])['muted'])
+    run('do stagetab live %d' % live['id'], 'wait 200')
+    check('the live light in Perform does not silence a live instrument', rig_of(live['id'])['live'])
+    standby = next((r for mk in ms for r in mk['rows'] if r['standby']), None)
+    if standby:
+        run('do stagetab live %d' % standby['id'], 'wait 600')
+        check('the live light on a standby instrument makes it live', rig_of(standby['id'])['live'])
+        run('do stagetab live %d' % live['id'], 'wait 600')   # (and back: the one it replaced goes live again)
+        check('and back again', rig_of(live['id'])['live'])
+    run('do stagetab lock off', 'wait 200', 'do stagetab fader %d %.1f' % (live['id'], db - 6), 'wait 300')
+    check('with levels unlocked the fader moves (%.1f -> %.1f)' % (db, rig_of(live['id'])['db']), abs(rig_of(live['id'])['db'] - (db - 6)) < 1.0)
+    run('do stagetab fader %d %.1f' % (live['id'], db), 'do stagetab lock on', 'wait 200')
+    run('do stagetab key P', 'wait 300')
+    d = dump()
+    check('Edit unlocks the faders', not any(r['locked'] for mk in d['markers'] for r in mk['rows']))
+    check('Edit shows + on the markers', all(mk['plus'] for mk in d['markers']))
+    run('do stagetab select %d' % live['id'], 'wait 300', 'shot %s/edit.png' % OUT)
+    check('selecting a row selects it', dump()['selected'] == live['id'])
+    run('do stagetab key escape', 'wait 200')
     for extra in sys.argv[1:]:
         run(*extra.split(';'))
+finally:
+    lr.stop()
+
+# --- an empty band
+import xml.etree.ElementTree as ET
+lr.fresh_band()
+tree = ET.parse(lr.DATA + '/session.xml'); root = tree.getroot()
+for m in root.findall('Member'): root.remove(m)
+tree.write(lr.DATA + '/session.xml', encoding='UTF-8', xml_declaration=True)
+start_copy(wait_for_band=False)
+try:
+    run('do tab stage', 'wait 600', 'shot %s/empty.png' % OUT)
+    d = dump()
+    check('an empty band shows the empty card', d['empty'] and d['emptyCard'] and not d['markers'])
+    check('an empty band is in Edit (nothing to perform)', d['mode'] == 'edit')
 finally:
     lr.stop()
 

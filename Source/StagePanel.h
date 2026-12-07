@@ -1,6 +1,6 @@
 #pragma once
 
-#include "MainComponent.h"
+#include "ChannelStrip.h"
 
 //==============================================================================
 /** THE STAGE TAB (Design/03-stage.md; the plan is docs/stage3-plan.md). The room with the band standing in it,
@@ -22,21 +22,26 @@ public:
     ~StagePanel() override;
 
     void paint (Graphics&) override;
+    void paintOverChildren (Graphics&) override;
     void resized() override;
     bool keyPressed (const KeyPress&) override;   // P, Escape; the rest go to the window's commands
     void refresh()                     { stale = true; }
     void tick();
     void select (int memberId);        // a player or one of their instruments (0: nobody)
-    int selected() const               { return room.selectedId; }
+    int selected() const               { return selectedId; }
     bool isEditing() const             { return editing || engine.members.isEmpty(); }
     void setEditing (bool);
     void saveNewScene();               // the band as it is now, as a new scene after the current one, then its name is typed
+    bool levelsLocked() const          { return lockLevels; }   // (View > Lock levels in Perform)
+    void setLevelsLocked (bool);
+    void sayUnrecorded();              // after Record take: names the live instruments that won't be recorded, if any
     String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do stagetab ..."): puts the tab in a given state
 
     // what the window does for it (MainComponent keeps the menus every tab shares)
     std::function<void (int memberId, Component* target)> onContextMenu, onActivate;
     std::function<void (Component* target)> onAddPlayer;
     std::function<void (const String&)> onMessage;   // something to say in the help line until the next thing
+    std::function<void()> onAudioSettings;
     int toolbarRightReserve = 0;       // room left free at the toolbar's right end for Record take
 
     RoomComponent room;
@@ -44,8 +49,25 @@ public:
 private:
     class Drawn;
     class TempoField;
+    class Marker;
+    class EmptyCard;
 
     void update();
+    String structure() const;
+    void rebuildMarkers();
+    void fillMarkers();
+    void placeMarkers();
+    void fillRow (ChannelStrip&, Member&, bool narrow);
+    String soundLine (const Member&, Colour& dot) const;   // what an instrument plays through, or what is wrong
+    void soundLineClicked (int memberId, Rectangle<int> screenArea);
+    void showInputMenu (int memberId, Rectangle<int> screenArea);
+    void showPluginMenu (int memberId, Rectangle<int> screenArea);
+    void showAttachMenu (int ownerId, Component* target);
+    void locked();                     // a locked fader was touched: say why, and pulse the Perform / Edit switch
+    Colour colourOf (const Member&) const;
+    void loadViewSettings();
+    void saveViewSettings() const;
+    void readPresets();                // the preset or kit name for the sound lines, one instrument at a time
     void fillToolbar();
     void layoutToolbar();
     void showSceneMenu();
@@ -58,6 +80,18 @@ private:
     MemberStrip strip;
     bool stale = true;
     bool editing = false;
+    bool lockLevels = true;
+    int selectedId = 0;                // the selected instrument (its player is room.selectedId)
+    uint32 pulseUntil = 0;             // the Perform / Edit switch is outlined until then
+    OwnedArray<Marker> markers;
+    String shownStructure;
+    std::unique_ptr<EmptyCard> emptyCard;
+    std::map<int, String> presetNames; // by instrument id: what readPresets last found
+    int presetTurn = 0, presetTicks = 0, recordingTicks = 0;
+    bool narrowMarkers = false;
+    Component hidden;                  // the input and plugin menus are the Stage's own ChannelControls, borrowed
+    int menuTarget = 0;
+    std::unique_ptr<ChannelControls> picker;
     String said;
     double saidAt = 0.0;
 

@@ -249,7 +249,9 @@ void ChannelStrip::layoutRow()
     {
         valueArea = area.removeFromRight (44).withSizeKeepingCentre (44, ui::smallHeight);
         area.removeFromRight (6);
-        faderArea = area.removeFromRight (jlimit (40, 84, area.getWidth() - 110)).withSizeKeepingCentre (jlimit (40, 84, area.getWidth() - 110), 14);
+        // (the name keeps at least 60 px beside its letters; the fader takes the rest, up to 84)
+        const auto faderWidth = jlimit (40, 84, area.getWidth() - letters.size() * (ui::smallHeight + 2) - 4 - 60);
+        faderArea = area.removeFromRight (faderWidth).withSizeKeepingCentre (faderWidth, 14);
         area.removeFromRight (6);
         parts.push_back ({ Part::valuePart, -1, -1, valueArea });
         parts.push_back ({ Part::faderPart, -1, -1, faderArea.expanded (2, 4) });

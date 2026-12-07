@@ -232,8 +232,7 @@ public:
     void mouseDoubleClick (const MouseEvent&) override;
 
     const int memberId;
-    float lastPaintedLevel = 0.0f;
-    Rectangle<float> spriteArea, plateArea;            // set by the room when it lays members out
+    Rectangle<float> spriteArea;                       // set by the room when it lays members out
     float floorY = 0.0f;                               // where it stands, for drawing front-most things on top
 
 private:
@@ -241,8 +240,6 @@ private:
     Point<float> posAtDragStart;
     int stationId = 0;                                 // the member this belongs to (itself, or its owner)
     bool dragged = false;
-    bool wasSelected = false;                          // whether its member was already selected when the mouse went down
-    int clickSerial = 0;                               // lets a double-click cancel the switch-off its first click queued
 };
 
 //==============================================================================
@@ -252,7 +249,6 @@ public:
     explicit RoomComponent (Engine&);
 
     void paint (Graphics&) override;
-    void paintOverChildren (Graphics&) override;   // the name plates, which float above everything in the room
     void resized() override           { layoutMembers(); }
     void mouseDown (const MouseEvent&) override;
     void mouseDrag (const MouseEvent&) override;
@@ -260,21 +256,23 @@ public:
 
     void sync();                      // match the member components to the engine's band
     void layoutMembers();
-    void refreshMeters();
     void select (int memberId);
+    void pick (int memberId);         // something of a member's was clicked: an instrument, its amp, its mat (0: bare floor)
+    Rectangle<float> matOf (int ownerId) const;     // the patch of floor a player's gear stands on (empty if none)
     Rectangle<float> imageArea() const;             // where the room picture is drawn
     Point<float> constrain (Point<float> pos) const;
 
     Engine& engine;
     int selectedId = 0;
-    std::function<void()> onSelectionChanged;
+    std::function<void()> onSelectionChanged, onLayout;
+    std::function<void (int memberId)> onPick;         // (without it, a click selects the player)
     std::function<void (int memberId, Component* target)> onActivate, onContextMenu;
+    bool canMove = true;              // whether gear and amps can be dragged and right-clicked (the Stage: Edit only)
 
-    static constexpr int labelHeight = 42;
+    static constexpr int labelHeight = 96;   // room kept under the front-most player for their marker
 
 private:
     struct Mat { int ownerId; Rectangle<float> area; bool visible; };
-    void paintPlate (Graphics&, MemberComponent&);
 
     OwnedArray<MemberComponent> components;
     Array<Mat> mats;                  // the patch of floor each member's gear stands on

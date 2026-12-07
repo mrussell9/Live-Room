@@ -80,10 +80,6 @@ MemberComponent::MemberComponent (RoomComponent& r, int id)  : memberId (id), ro
 bool MemberComponent::hitTest (int x, int y)
 {
     const Point<float> p ((float) x, (float) y);
-
-    if (plateArea.contains (p))
-        return true;
-
     auto* m = room.engine.find (memberId);
 
     if (m == nullptr)
@@ -110,8 +106,7 @@ void MemberComponent::paint (Graphics& g)
     if (m == nullptr)
         return;
 
-    // Only the instrument is drawn here. The member's name plate is drawn by the room, over everything in it,
-    // so that it can never be hidden behind somebody else's instrument (see RoomComponent::paintPlate).
+    // Only the instrument is drawn here; the player's marker (StagePanel) floats over the room.
     const auto& picture = art::sprite (m->type, m->model).image;
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
     g.drawImage (gearOrStandby (picture, m->standby), spriteArea);
@@ -122,14 +117,13 @@ void MemberComponent::mouseDown (const MouseEvent& e)
     // Everything a member carries acts as one unit: clicking any of it selects them, dragging moves them.
     auto* m = room.engine.find (memberId);
     stationId = m != nullptr && m->ownerId != 0 ? m->ownerId : memberId;
-    wasSelected = room.selectedId == stationId;
-    room.select (stationId);
+    room.pick (memberId);
     dragged = false;
 
     if (auto* owner = room.engine.find (stationId))
         posAtDragStart = owner->pos;
 
-    if (e.mods.isPopupMenu() && room.onContextMenu)
+    if (e.mods.isPopupMenu() && room.onContextMenu && room.canMove)
         room.onContextMenu (memberId, this);
 }
 
@@ -137,7 +131,7 @@ void MemberComponent::mouseDrag (const MouseEvent& e)
 {
     auto* owner = room.engine.find (stationId);
 
-    if (owner == nullptr || e.mods.isPopupMenu() || ! e.mouseWasDraggedSinceMouseDown())
+    if (owner == nullptr || ! room.canMove || e.mods.isPopupMenu() || ! e.mouseWasDraggedSinceMouseDown())
         return;
 
     const auto area = room.imageArea();
@@ -147,50 +141,15 @@ void MemberComponent::mouseDrag (const MouseEvent& e)
     room.layoutMembers();
 }
 
-void MemberComponent::mouseUp (const MouseEvent& e)
+void MemberComponent::mouseUp (const MouseEvent&)
 {
+    // (a click only selects: which instrument is live is the marker's live light, so a stray click never changes the sound)
     if (std::exchange (dragged, false))
-    {
         room.engine.touch();
-        return;
-    }
-
-    // Clicking an instrument that is off switches its member over to it. Clicking the live one switches it off,
-    // but only if the member was already selected, so a first click just selects them.
-    auto& engine = room.engine;
-    auto* m = engine.find (memberId);
-    auto* owner = m != nullptr ? (m->ownerId != 0 ? engine.find (m->ownerId) : m) : nullptr;
-
-    if (owner == nullptr || e.mods.isPopupMenu() || m->type == InstrumentType::vocals)
-        return;
-
-    if (m->standby)
-    {
-        engine.setActive (*owner, memberId);
-    }
-    else if (wasSelected)
-    {
-        // Wait a moment in case this is the first half of a double-click (which opens the plugin instead).
-        const auto serial = ++clickSerial;
-
-        Timer::callAfterDelay (MouseEvent::getDoubleClickTimeout() + 20, [safe = SafePointer<MemberComponent> (this), serial]
-        {
-            if (safe == nullptr || safe->clickSerial != serial)
-                return;
-
-            auto& eng = safe->room.engine;
-
-            if (auto* live = eng.find (safe->memberId); live != nullptr && ! live->standby)
-                if (auto* holder = live->ownerId != 0 ? eng.find (live->ownerId) : live)
-                    eng.setActive (*holder, -1);
-        });
-    }
 }
 
 void MemberComponent::mouseDoubleClick (const MouseEvent& e)
 {
-    ++clickSerial;   // this wasn't a single click after all
-
     if (! e.mods.isPopupMenu() && room.onActivate)
         room.onActivate (memberId, this);
 }
@@ -247,97 +206,28 @@ void RoomComponent::paint (Graphics& g)
             g.drawImage (gearOrStandby (amp.head, amp.standby), amp.headArea);
     }
 
-    // Each member's gear stands together on a patch of floor: a faint shadow normally, and ringed in the
-    // selection colour when they are selected. The ring has a dark edge under it, to hold up on the wooden floor.
+    // Each member's gear stands together on a patch of floor: a faint oval shadow under it normally, and a thin
+    // light-blue ring on the floor when they are selected. The ring has a dark edge under it, to hold up on the wood.
     for (auto& mat : mats)
     {
         const auto selected = mat.ownerId == selectedId;
+        const auto h = jmin (mat.area.getWidth() * 0.26f, 64.0f);
+        const auto floor = Rectangle<float> (mat.area.getX(), mat.area.getBottom() - h * 0.75f, mat.area.getWidth(), h);
 
         if (mat.visible)
         {
-            g.setColour (Colours::black.withAlpha (0.11f));
-            g.fillRoundedRectangle (mat.area, 10.0f);
+            g.setColour (Colours::black.withAlpha (0.16f));
+            g.fillEllipse (floor);
         }
 
         if (selected)
         {
-            g.setColour (Colours::black.withAlpha (0.28f));
-            g.drawRoundedRectangle (mat.area, 10.0f, 4.0f);
+            g.setColour (Colours::black.withAlpha (0.35f));
+            g.drawEllipse (floor, 3.5f);
             g.setColour (ui::sel);
-            g.drawRoundedRectangle (mat.area, 10.0f, 2.0f);
+            g.drawEllipse (floor, 1.5f);
         }
     }
-
-    if (engine.members.isEmpty())
-    {
-        // On a dark card of its own: light text straight on the bright room would be hard to read.
-        const auto card = Rectangle<float> (500.0f, 64.0f).withCentre ({ (float) getWidth() * 0.5f, (float) getHeight() * 0.66f });
-        g.setColour (ui::bg2.withAlpha (0.94f));
-        g.fillRect (card);
-        g.setColour (ui::lineDark);
-        g.drawRect (card, 1.0f);
-
-        auto lines = card.toNearestInt().reduced (16, 12);
-        g.setColour (ui::text1);
-        g.setFont (ui::title());
-        g.drawText ("The stage is empty", lines.removeFromTop (20), Justification::centred);
-        g.setColour (ui::text3);
-        g.setFont (ui::body());
-        g.drawText ("Use Add player to bring in a drummer, guitarist or anyone else in the band.", lines, Justification::centred);
-    }
-}
-
-void RoomComponent::paintOverChildren (Graphics& g)
-{
-    for (auto* c : components)
-        if (! c->plateArea.isEmpty())
-            paintPlate (g, *c);
-}
-
-void RoomComponent::paintPlate (Graphics& g, MemberComponent& c)
-{
-    auto* owner = engine.find (c.memberId);
-
-    if (owner == nullptr)
-        return;
-
-    auto* m = owner;
-
-    if (auto* playing = engine.activeInstrument (*owner))   // the plate describes what they're playing right now
-        m = playing;
-
-    const auto selected = selectedId == c.memberId;
-    String subtitle;
-    auto subtitleColour = ui::text2;   // (a little lighter than the usual secondary text, to hold up over the bright room)
-
-    if (m->loading)                         subtitle = "Loading " + m->plugin->name + "...";
-    else if (m->loadError.isNotEmpty())   { subtitle = "Couldn't load " + m->plugin->name; subtitleColour = ui::dangerText; }
-    else if (m->plugin)                     subtitle = m->plugin->name + (m->muted ? String::fromUTF8 ("  \xc2\xb7  muted") : String());
-    else                                  { subtitle = "Double-click to choose a plugin"; subtitleColour = ui::warn; }
-
-    const auto nameFont = ui::heading();
-    const auto subFont = ui::small();
-    const auto area = c.plateArea + c.getPosition().toFloat();
-    const auto textWidth = jmax (GlyphArrangement::getStringWidth (nameFont, owner->name), GlyphArrangement::getStringWidth (subFont, subtitle));
-    const auto plate = area.withSizeKeepingCentre (jmin (area.getWidth(), std::ceil (textWidth) + 24.0f), 38.0f).toNearestInt().toFloat();
-
-    // A flat plate with a thin edge: one step lighter and outlined in the selection colour for whoever is selected.
-    g.setColour ((selected ? ui::bg3 : ui::bg2).withAlpha (0.95f));
-    g.fillRect (plate);
-    g.setColour (selected ? ui::sel : ui::lineDark);
-    g.drawRect (plate, 1.0f);
-
-    auto textArea = plate.reduced (8.0f, 0.0f).withTrimmedTop (4.0f);
-    g.setColour (ui::text1);
-    g.setFont (nameFont);
-    g.drawText (owner->name, textArea.removeFromTop (15.0f), Justification::centred, true);
-    g.setColour (m->muted && subtitleColour == ui::text2 ? ui::text3 : subtitleColour);
-    g.setFont (subFont);
-    g.drawText (subtitle, textArea.removeFromTop (13.0f), Justification::centred, true);
-
-    // Output level along the bottom of the plate
-    c.lastPaintedLevel = m->level;
-    drawMeter (g, { plate.getX() + 8.0f, plate.getBottom() - 6.0f, plate.getWidth() - 16.0f, 3.0f }, meterPosition (m->level), false);
 }
 
 void RoomComponent::mouseDown (const MouseEvent& e)
@@ -349,21 +239,39 @@ void RoomComponent::mouseDown (const MouseEvent& e)
     {
         if (amp.area.reduced (amp.area.getWidth() * 0.12f, amp.area.getHeight() * 0.12f).contains (e.position))
         {
-            if (auto* m = engine.find (amp.memberId))
+            if (auto* m = engine.find (amp.memberId); m != nullptr && canMove)
             {
                 draggedAmp = amp.memberId;
                 ampStartX = m->ampX >= 0.0f ? m->ampX : 0.5f;
             }
 
-            return select (amp.ownerId);
+            return pick (amp.memberId);
         }
     }
 
     for (auto& mat : mats)   // clicking a member's mat selects them; clicking bare floor selects nobody
         if (mat.area.contains (e.position))
-            return select (mat.ownerId);
+            return pick (mat.ownerId);
 
-    select (0);
+    pick (0);
+}
+
+void RoomComponent::pick (int memberId)
+{
+    if (onPick != nullptr)
+        return onPick (memberId);
+
+    auto* m = engine.find (memberId);
+    select (m != nullptr && m->ownerId != 0 ? m->ownerId : memberId);
+}
+
+Rectangle<float> RoomComponent::matOf (int ownerId) const
+{
+    for (auto& mat : mats)
+        if (mat.ownerId == ownerId)
+            return mat.area;
+
+    return {};
 }
 
 void RoomComponent::mouseDrag (const MouseEvent& e)
@@ -532,10 +440,6 @@ void RoomComponent::layoutMembers()
         const auto margin = 0.1f;
         const Rectangle<float> mat (centre.x + (left - margin) * pixelsPerMetre, centre.y - behind * depthPixels,
                                     (right - left + margin * 2.0f) * pixelsPerMetre, (behind + inFront) * depthPixels);
-        // The name plate hangs under the mat, but is kept on screen when the bottom strip grows over a member at the front.
-        const Rectangle<float> plate (mat.getCentreX() - 110.0f, jmin (mat.getBottom() + 3.0f, (float) (getHeight() - labelHeight - 2)),
-                                      220.0f, (float) labelHeight);
-
         // A lone drum kit already sits on its own rug, so it needs no mat.
         mats.add ({ owner->id, mat, ! (items.size() == 1 && owner->type == InstrumentType::drums) });
 
@@ -553,14 +457,8 @@ void RoomComponent::layoutMembers()
             const Rectangle<float> spriteArea (feet.x - w * 0.5f, feet.y - h * sprite.anchorY, w, h);
             auto bounds = spriteArea;
 
-            const auto hasPlate = item.member == owner;
-
-            if (hasPlate)
-                bounds = bounds.getUnion (plate);
-
             const auto origin = bounds.getSmallestIntegerContainer().getPosition().toFloat();
             c->spriteArea = spriteArea - origin;
-            c->plateArea = hasPlate ? plate - origin : Rectangle<float>();
             c->floorY = feet.y;
             c->setBounds (bounds.getSmallestIntegerContainer());
             c->repaint();
@@ -616,15 +514,9 @@ void RoomComponent::layoutMembers()
         c->toFront (false);
 
     repaint();
-}
 
-void RoomComponent::refreshMeters()
-{
-    for (auto* c : components)
-        if (auto* m = engine.find (c->memberId))
-            if (auto* playing = engine.activeInstrument (*m); ! c->plateArea.isEmpty()
-                && ! approximatelyEqual ((playing != nullptr ? playing : m)->level, c->lastPaintedLevel))
-                repaint ((c->plateArea + c->getPosition().toFloat()).getSmallestIntegerContainer());
+    if (onLayout != nullptr)
+        onLayout();
 }
 
 //==============================================================================
@@ -1943,6 +1835,7 @@ public:
     }
 
     bool typing() const   { return box != nullptr; }
+    std::function<void()> onStart;   // just before a band take starts
 
     /** What the button does: starts a band take, or stops whatever is recording. One press does one thing:
         anything within a second of the recording having started or stopped is not a new press.
@@ -1951,7 +1844,7 @@ public:
     {
         auto& studio = engine.studio();
 
-        if (Time::getMillisecondCounter() - changedAt < 1000)
+        if (Time::getMillisecondCounter() - changedAt < 1000 || (engine.members.isEmpty() && ! studio.isRecording()))
             return;
 
         changedAt = Time::getMillisecondCounter();
@@ -1963,6 +1856,10 @@ public:
         else
         {
             studio.clearMessage();   // (a fresh try: if it can't start, the reason shows in the line along the bottom)
+
+            if (onStart != nullptr)
+                onStart();
+
             studio.recordBand();
         }
 
@@ -2000,7 +1897,8 @@ public:
         }
 
         // the button: a red dot while idle; filled red, and the stop button, while recording
-        g.setColour (recording ? (overPress ? ui::rec.brighter (0.1f) : ui::rec) : overPress ? ui::bg5 : ui::bg4);
+        const auto nobody = engine.members.isEmpty() && ! recording;
+        g.setColour (recording ? (overPress ? ui::rec.brighter (0.1f) : ui::rec) : nobody ? ui::bg3 : overPress ? ui::bg5 : ui::bg4);
         g.fillRoundedRectangle (press, ui::corner);
         g.setColour (ui::lineCtl);
         g.drawRoundedRectangle (press, ui::corner, 1.0f);
@@ -2010,9 +1908,9 @@ public:
         const auto wordsWidth = GlyphArrangement::getStringWidth (font, words);
         auto x = press.getCentreX() - (10.0f + 6.0f + wordsWidth) * 0.5f;
         const auto blinkOff = studio.isCountingIn() && (Time::getMillisecondCounter() / 250) % 2 == 1;   // the count-in blinks twice a second
-        g.setColour (recording ? Colours::white.withAlpha (blinkOff ? 0.35f : 1.0f) : ui::rec);
+        g.setColour (recording ? Colours::white.withAlpha (blinkOff ? 0.35f : 1.0f) : nobody ? ui::recDim : ui::rec);
         g.fillEllipse (x, press.getCentreY() - 5.0f, 10.0f, 10.0f);
-        g.setColour (recording ? Colours::white : ui::text1);
+        g.setColour (recording ? Colours::white : nobody ? ui::textOff : ui::text1);
         g.setFont (font);
         g.drawText (words, Rectangle<float> (x + 16.0f, press.getY(), wordsWidth + 2.0f, press.getHeight()), Justification::centredLeft, false);
     }
@@ -2021,7 +1919,7 @@ public:
     {
         const auto onPress = pressArea().contains (e.getPosition());
         setTooltip (engine.studio().isRecording() ? (onPress ? "Stop recording (space bar)" : "The song being recorded into")
-                    : onPress ? "Record every player of the band at once, as one take, from the start of the song (R)"
+                    : onPress ? (engine.members.isEmpty() ? "Add a player first." : "Record every player of the band at once, as one take, from the start of the song (R)")
                               : "The song Record take records into: choose one, or start a new song");
         getProperties().set (ui::helpNameId, onPress ? (engine.studio().isRecording() ? "Stop" : "Record take") : "Into");
         setMouseCursor (onPress || songArea().contains (e.getPosition()) ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
@@ -2120,7 +2018,7 @@ enum Commands : CommandID
 {
     cmdNewSong = 0x2000, cmdRenameSong, cmdCloseSong, cmdExport, cmdShowSongFiles, cmdAddPlayer,
     cmdUndo, cmdRedo, cmdDuplicate, cmdDelete, cmdSelectAll, cmdSplit, cmdMuteClip, cmdSnap, cmdSplitTool,
-    cmdStage, cmdMixer, cmdStudio, cmdStageEdit, cmdSongMixer, cmdHelpLine, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, cmdFollow,
+    cmdStage, cmdMixer, cmdStudio, cmdStageEdit, cmdLockLevels, cmdSongMixer, cmdHelpLine, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, cmdFollow,
     cmdAudioTrack, cmdMidiTrack, cmdBus, cmdFolder, cmdMaster,
     cmdPlay, cmdRecord, cmdToStart, cmdPrevMarker, cmdNextMarker, cmdLoop, cmdPunch, cmdClick, cmdTap,
     cmdPrevScene, cmdNextScene, cmdUpdateScene, cmdSaveScene,
@@ -2167,6 +2065,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdSongMixer,     "Song mixer",               "View", KeyPress ('x'),                   true,  true,  "A channel strip for every track of the song" },
         { cmdHelpLine,      "Hover help",               "View", KeyPress ('?'),                   false, false, "The line along the bottom that says what is under the pointer" },
         { cmdStageEdit,     "Stage: Edit",              "View", KeyPress ('p'),                   false, false, "Edit adds the controls for changing the band; Perform is for playing" },
+        { cmdLockLevels,    "Lock levels in Perform",   "View", {},                               false, false, "In Perform the Stage's faders show levels but do not move; phones are not affected" },
         { cmdZoomIn,        "Zoom in",                  "View", KeyPress ('=', cmd, 0),           true,  true,  "" },
         { cmdZoomOut,       "Zoom out",                 "View", KeyPress ('-', cmd, 0),           true,  true,  "" },
         { cmdZoomSel,       "Zoom to selection",        "View", KeyPress ('z'),                   true,  true,  "" },
@@ -2232,6 +2131,7 @@ MainComponent::MainComponent()
 
     engine.studio().addChangeListener (this);
     recordBand = std::make_unique<RecordBandControl> (engine);
+    recordBand->onStart = [this] { if (! studioShown && ! mixerShown) stage->sayUnrecorded(); };
     addAndMakeVisible (*recordBand);
 
     for (auto* tab : { &stageTab, &mixerTab, &studioTab })
@@ -2276,6 +2176,7 @@ MainComponent::MainComponent()
     stage->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Stage's own toolbar
     stage->onAddPlayer = [this] (Component* target) { showAddMenu (target); };
     stage->onMessage = [this] (const String& text) { stageIdle = text; updateHelpLine(); };
+    stage->onAudioSettings = [this] { showAudioSettings(); };
     showMixer (false);
 
     // The hover-help line: shown unless it was hidden from the View menu (which is remembered).
@@ -2855,6 +2756,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmdMixer:          ticked = mixerShown; break;
         case cmdStudio:         ticked = studioShown; break;
         case cmdHelpLine:       ticked = helpShown; break;
+        case cmdLockLevels:     ticked = stage->levelsLocked(); break;
         case cmdStageEdit:      ticked = stage->isEditing(); active = ! studioShown && ! mixerShown && ! engine.members.isEmpty(); break;
         case cmdSongMixer:      ticked = studioShown && studioView != nullptr && studioView->mixer.isVisible(); break;
         case cmdClick:          ticked = engine.transport.clickOn.load(); break;
@@ -2942,7 +2844,7 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
     }
     else if (name == "View")
     {
-        add ({ cmdStage, cmdMixer, cmdStudio, 0, cmdStageEdit, 0, cmdSongMixer, cmdHelpLine, 0, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, 0, cmdFollow });
+        add ({ cmdStage, cmdMixer, cmdStudio, 0, cmdStageEdit, cmdLockLevels, 0, cmdSongMixer, cmdHelpLine, 0, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, 0, cmdFollow });
     }
     else if (name == "Track")
     {
@@ -3038,6 +2940,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdMixer:          showMixer (true); break;
         case cmdStudio:         showStudio(); break;
         case cmdHelpLine:       setHelpShown (! helpShown); break;
+        case cmdLockLevels:     stage->setLevelsLocked (! stage->levelsLocked()); break;
         case cmdStageEdit:      showMixer (false); stage->setEditing (! stage->isEditing()); break;
         case cmdTaller:         studioTab_().arrange.setHeightScale (studioTab_().arrange.heightScale * 1.25); break;
         case cmdShorter:        studioTab_().arrange.setHeightScale (studioTab_().arrange.heightScale / 1.25); break;
