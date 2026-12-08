@@ -116,15 +116,15 @@ String notRecordedLine (const String& why)   { return why + ": not being recorde
 const String wentLiveLate = "Went live after the take began";
 const String notRecordedHelp = "This take has no track for it. Choose what is missing after Stop; the next take records it.";
 // a player whose own mix plays from no output: their headphones are silent
-const String hearsNothing = "Hears nothing: choose Hears through";
-String hearsNothingHelp (const String& player) { return player + "'s mix plays from no output, so their headphones are silent." + dot + "Click: choose Hears through"; }
+const String hearsNothing = "No headphones chosen";
+String hearsNothingHelp (const String& player) { return player + " hears nothing: their mix is not sent to any headphones yet. Click to choose which headphone output they listen on." + dot + "Click: choose"; }
 // the headphones link in a marker's header, on a player who has a mix of their own: that mix, in the Mixes tab
 const String mixLink = "Mix";
 String mixLinkName (const String& player)    { return player + "'s mix"; }
-String mixLinkHelp (const String& player, bool hearsNothing)
+String mixLinkHelp (const String& player, bool silent)
 {
     return "What " + player + " hears in their headphones. Opens " + player + "'s mix in the Mixes tab; nothing changes until you move something there."
-         + (hearsNothing ? " It plays from no output yet: the line below chooses Hears through." : String()) + dot + "Click: open";
+         + (silent ? " " + player + " hears nothing yet: click \"" + hearsNothing + "\" on this marker to choose where they hear." : String()) + dot + "Click: open";
 }
 
 // the add menu on a marker
@@ -226,8 +226,8 @@ String hearsThroughHelp (const String& player) { return "The headphone output " 
 const String nowhereYet = "Nowhere yet";
 const String nowhereYetFull = "Nowhere yet (every headphone output is in use)";
 String unavailable (const String& output)    { return output + " (not connected)"; }
-const String openInMixer = "Open in Mixes";
-const String openInMixerHelp = "The Mixes tab, with this channel selected in the Main mix.";
+const String openInMixer = "Open Main mix";
+const String openInMixerHelp = "Opens the Mixes tab on the Main mix, with this channel selected.";
 const String savePlayer = "Save player";
 const String saveAgain = "Save again";
 const String savePlayerHelp = "Keeps this player with their instruments, plugins and settings, to add back later from Add player. Saving again replaces the saved copy.";
@@ -400,7 +400,7 @@ public:
         // the link to their mix: its own component, so a click on it neither selects nor drags, and changes no sound
         addChildComponent (mixLink);
         mixLink.setMouseCursor (MouseCursor::PointingHandCursor);
-        mixLink.draw = [] (Graphics& g, Drawn& c) { paintMixLink (g, c); };
+        mixLink.draw = [this] (Graphics& g, Drawn& c) { paintMixLink (g, c, hearsNothing); };
         mixLink.onClick = [this] { panel.mixLinkClicked (ownerId); };
     }
 
@@ -408,9 +408,9 @@ public:
 
     static int mixLinkWidth()   { return 6 + 12 + 4 + GlyphArrangement::getStringWidthInt (ui::small(), words::mixLink) + 6; }
 
-    static void paintMixLink (Graphics& g, Drawn& c)
+    static void paintMixLink (Graphics& g, Drawn& c, bool silent)
     {
-        // a pair of headphones and the word, quiet until the pointer is over it
+        // a pair of headphones and the word, quiet until the pointer is over it; orange while the player hears nothing
         const auto area = c.getLocalBounds().toFloat();
         const auto over = c.isMouseOver (true), down = c.isMouseButtonDown();
 
@@ -420,7 +420,7 @@ public:
             g.fillRoundedRectangle (area.reduced (0.5f), ui::corner);
         }
 
-        const auto colour = over ? ui::text1 : ui::text2;
+        const auto colour = silent ? (over ? ui::warn.brighter (0.15f) : ui::warn) : over ? ui::text1 : ui::text2;
         auto r = c.getLocalBounds().reduced (6, 0);
         const auto icon = r.removeFromLeft (12).toFloat().withSizeKeepingCentre (12.0f, 12.0f);
         Path band;
@@ -2111,6 +2111,8 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
     list.addSection (words::levelSection);
     list.addRow (InspectorList::level (words::mainMixLabel, m.gainDb, words::mainMixName (instrument), words::levelRowHelp),
                  {}, [this, id] (float db) { if (auto* c = engine.find (id)) engine.setGainDb (*c, db); refresh(); });
+    list.addRow (InspectorList::slot ({}, words::openInMixer, false, words::openInMixer, words::openInMixerHelp),   // (the Main mix: so it sits under its row)
+                 [this, id] (bool, Rectangle<int>) { if (onOpenInMixer != nullptr) onOpenInMixer (id); });
     Row mute;
     mute.kind = Row::Kind::tick;
     mute.label = words::muteLabel;
@@ -2148,8 +2150,6 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
         list.addRow (hears, [this, ownerId] (bool, Rectangle<int> area) { showHearsMenu (ownerId, area); });
     }
 
-    list.addRow (InspectorList::slot ({}, words::openInMixer, false, words::openInMixer, words::openInMixerHelp),
-                 [this, id] (bool, Rectangle<int>) { if (onOpenInMixer != nullptr) onOpenInMixer (id); });
 
     if (list.finish (String (id)))
         inspector->resized();
@@ -3709,6 +3709,7 @@ String StagePanel::test (const StringArray& w)
             o->setProperty ("hearsNothing", mk->hearsArea.isEmpty() ? String() : words::hearsNothing);
             o->setProperty ("mixLink", mk->mixLink.isVisible() ? words::mixLink : String());
             o->setProperty ("mixLinkHelp", mk->mixLink.getProperties()[ui::helpTextId].toString());
+            o->setProperty ("mixLinkWarn", mk->mixLink.isVisible() && mk->hearsNothing);
             o->setProperty ("mixLinkRect", rectIn (*mk, mk->mixLink.getBounds(), *window));
             // (the room the name has in the header, and what it needs: from after the stripe and grip to short of the link or +)
             o->setProperty ("nameRoom", (mk->mixLink.isVisible() ? mk->mixLink.getX() : mk->plus.isVisible() ? mk->plus.getX() : mk->getWidth() - 9) - 4 - (isEditing() ? 25 : 11));

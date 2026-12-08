@@ -10,7 +10,7 @@ This spec follows `02-direction.md`. Where it adds something the direction does 
 
 The tab is called **Mixes** on screen (tab button, View > Mixes, Cmd 2, help texts): it holds the Main mix and one mix per player. It was "Mixer" until the owner renamed it; the code keeps `MixerPanel`, `cmdMixer`, `mixertab`. The Studio's **Song mixer** keeps its name.
 
-**Ways in.** The tab button or Cmd 2 (the Main mix, the Stage's selected channel handed over); the Stage inspector's **Open in Mixes** (the Main mix, that channel selected); the **Mix** link in a player's marker header on the Stage (that player's mix, the Stage's selected channel handed over as for the tab, nothing else changed; Perform and Edit alike, see `03-stage.md` 4.1).
+**Ways in.** The tab button or Cmd 2 (the Main mix, the Stage's selected channel handed over); the Stage inspector's **Open Main mix**, in its Level section (the Main mix, that channel selected); the **Mix** link in a player's marker header on the Stage (that player's mix, the Stage's selected channel handed over as for the tab, nothing else changed; Perform and Edit alike, see `03-stage.md` 4.1).
 
 ### 1.1 The idea in one paragraph
 

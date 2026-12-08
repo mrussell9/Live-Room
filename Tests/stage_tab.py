@@ -177,7 +177,7 @@ try:
     row = mrow(dump(), PR)
     check('Pat\'s marker says what is missing (%r)' % row['line'], 'No sound' in row['line'] or 'No input' in row['line'])
     d = dump()
-    check('Pat hears nothing: the marker says so under the name (%r)' % marker(d, P)['hearsNothing'], marker(d, P)['hearsNothing'] == 'Hears nothing: choose Hears through')
+    check('Pat hears nothing: the marker says so under the name (%r)' % marker(d, P)['hearsNothing'], marker(d, P)['hearsNothing'] == 'No headphones chosen')
     check('...and no one with an output has that line', all(m['hearsNothing'] == '' for m in d['markers'] if m['player'] != P and owner(m['player'])['mix']['output'] >= 0))
     run('do stagetab key escape', 'wait 200', 'do stagetab hearsline %d' % P, 'wait 700')
     d = dump()
@@ -226,7 +226,10 @@ try:
     mp = marker(d, P)
     check('Edit: Pat (hearing nothing) has the link beside the +, and the Hears nothing line (%r, %r)' % (mp['mixLink'], mp['hearsNothing']),
           mp['mixLink'] == 'Mix' and mp['plus'] and mp['hearsNothing'] != '')
-    check('...its help points to the line below for Hears through (%r)' % mp['mixLinkHelp'], 'the line below chooses Hears through' in mp['mixLinkHelp'])
+    check('...its help names the marker\'s "No headphones chosen" line, not "below" (%r)' % mp['mixLinkHelp'],
+          'Pat hears nothing yet: click "No headphones chosen" on this marker to choose where they hear.' in mp['mixLinkHelp'] and 'below' not in mp['mixLinkHelp'])
+    check('...and the link is orange while Pat hears nothing; nobody else\'s is (%s)' % [(m['name'], m['mixLinkWarn']) for m in d['markers']],
+          mp['mixLinkWarn'] and not any(m['mixLinkWarn'] for m in d['markers'] if m['player'] != P))
     lv0, sel0 = levels(), d['selected']
     run('do stagetab mixlink %d' % P, 'wait 500')
     mx = mixes_tab()
@@ -425,8 +428,15 @@ try:
     run('do mixertab select %d' % PR, 'do tab stage', 'wait 400')
     check('Mixes -> Stage: and back', dump()['selected'] == PR)
     run('do stagetab mode edit', 'do stagetab select %d' % electric, 'wait 300')
-    oim = [r for r in section(dump(), 'Output to mixes')['rows'] if 'Open in' in r]
-    check('the inspector\'s link reads "Open in Mixes" (%s)' % oim, oim and 'Open in Mixes' in oim[0] and not any('Mixer' in r for r in oim))
+    d = dump()
+    lv, om = section(d, 'Level'), section(d, 'Output to mixes')
+    check('the inspector\'s "Open Main mix" sits in Level right after the Main mix row, and no longer under the mixes (%s, %s)' % (lv['rows'], om['rows'][-2:]),
+          lv['rows'][0].startswith('Main mix=') and lv['rows'][1] == '=Open Main mix' and not any('Open' in r for r in om['rows'])
+          and lv['helps'][1] == 'Opens the Mixes tab on the Main mix, with this channel selected.')
+    run('do mixertab mix %d' % J, 'do tab stage', 'do stagetab mode edit', 'do stagetab select %d' % electric, 'do stagetab inspectorrow Level 1', 'wait 500')
+    mx = mixes_tab()
+    check('...and it opens the Mixes tab on the Main mix with this channel selected (%s, %s)' % (mx['mix'], mx.get('selected')), mx['mix'] == 0 and mx.get('selected') == electric)
+    run('do tab stage', 'wait 300')
     run('do stagetab mode perform', 'wait 200')
 
     time.sleep(1.5)   # (saved)

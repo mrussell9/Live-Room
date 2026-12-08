@@ -70,7 +70,7 @@ Header (22 px):
 - Player name.
 - Phone light: green = this player's phone is connected, grey = no phone, orange = the phone lost contact.
 - **Mix** link (Perform and Edit), only on a player with a mix of their own (the first eight players; the Main mix belongs to nobody): a small headphones icon and the word "Mix" at the right end of the header, left of the + in Edit. Quiet (secondary text) until the pointer is over it. A click opens the **Mixes** tab on *Name*'s mix (`04-mixer-and-phone.md`). It changes no sound, does not select the player (it is its own control, so a click on it is not a click on the marker), cannot start a drag, and leaves Perform / Edit and the level lock as they were. The Stage's selected channel is handed over as for the tab. Its words are "Mix" and the hover title "*Name*'s mix" because the destination is called that in the mix selector, and the icon says "headphones" without spending 60 px on the word; at 196 px (narrow markers) the name keeps about 100 px in Edit.
-- A player whose mix plays from no output also has the orange "Hears nothing: choose Hears through" line under the header. The two stay separate: the line fixes where the mix plays (Edit, the inspector open at Hears through), the link shows what is in the mix. The link's help then adds "It plays from no output yet: the line below chooses Hears through."
+- A player whose mix plays from no output also has the orange line **No headphones chosen** under the header (worded like "No input chosen", short enough for a 196 px marker), and their Mix link is drawn orange too. The two stay separate: the line fixes where the mix plays (Edit, the inspector open at Hears through), the link shows what is in the mix. The line's help: "*Name* hears nothing: their mix is not sent to any headphones yet. Click to choose which headphone output they listen on. · Click: choose". The link's help then adds "*Name* hears nothing yet: click "No headphones chosen" on this marker to choose where they hear."
 - Edit only: a drag grip at the left (drag the marker or the gear to move the player) and a plus button at the right (add an instrument or microphone to this player).
 
 One row per instrument (the shared compact channel strip):
@@ -158,9 +158,9 @@ Shows one player and one of their instruments. Top to bottom:
 - Amp shown (guitar and bass on Tone King, Archetype Nolly or Darkglass): Turquoise / Red / Brown / Cream / No amp, or Matches the plugin / No amp.
 - Drums: the kit name as read from the plugin, and "changed" when it differs from the kit's defaults.
 
-**Level**: M, fader, typed value, a full-width meter with a scale, peak number.
+**Level**: M, fader, typed value, a full-width meter with a scale, peak number. Right after the Main mix row: **Open Main mix**, the Mixes tab on the Main mix with this channel selected (it sits here, not under the player mixes, because the Main mix is the mix it opens).
 
-**Output to mixes**: one row per mix (Main mix, then each player's mix): this channel's level in that mix as a bar you drag, the value, and that mix's output. The player's own mix is in brighter text. "Open in Mixes" goes to the Mixes tab, Main mix, with this channel selected. (The levels exist today in the Mixes tab and on the phone; showing them here is a second view of the same numbers.)
+**Output to mixes**: one row per mix (Main mix, then each player's mix): this channel's level in that mix as a bar you drag, the value, and that mix's output. The player's own mix is in brighter text. (The levels exist today in the Mixes tab and on the phone; showing them here is a second view of the same numbers.)
 
 **Phone**: which device is linked to this player, and a button to show their code.
 
@@ -332,8 +332,8 @@ Name in bold, then the sentence, then actions.
 | Preset | **Preset.** *Plugin*: the plugin's own presets. *Name* is loaded. · Click: choose · arrows: previous / next |
 | Amp shown | **Amp shown.** Which amp stands on the back wall, or none. |
 | Mix row | ***Instrument* in *mix*.** *value* · How loud this is in that mix. · Drag: change · Double-click: 0 dB |
-| Open in Mixes | **Open in Mixes.** The Mixes tab, with this channel selected in the Main mix. |
-| Mix link on a marker | ***Name*'s mix.** What *Name* hears in their headphones. Opens *Name*'s mix in the Mixes tab; nothing changes until you move something there. (No output: It plays from no output yet: the line below chooses Hears through.) · Click: open |
+| Open Main mix (Level section) | **Open Main mix.** Opens the Mixes tab on the Main mix, with this channel selected. |
+| Mix link on a marker | ***Name*'s mix.** What *Name* hears in their headphones. Opens *Name*'s mix in the Mixes tab; nothing changes until you move something there. (No output: *Name* hears nothing yet: click "No headphones chosen" on this marker to choose where they hear.) · Click: open |
 | Save player | **Save player.** Keeps *name* with instruments, plugins and settings, to add back later from Add player. |
 | Remove... | **Remove.** Takes this instrument, or *name* and everything they play, out of the room. Undo brings them back. |
 | Add instrument or microphone | **Add to *name*.** A microphone, an audio source or another instrument. |

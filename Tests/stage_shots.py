@@ -237,7 +237,9 @@ try:
     was = next(m for m in state()['members'] if m['id'] == first)['mix']['output']
     run('do stagetab pick hears %d -1' % first, 'do stagetab quiet', 'wait 400', 'shot %s/hears-nothing.png' % OUT)
     check('a player hearing nothing has the orange line (%r)' % next(m for m in dump()['markers'] if m['player'] == first)['hearsNothing'],
-          next(m for m in dump()['markers'] if m['player'] == first)['hearsNothing'] == 'Hears nothing: choose Hears through')
+          next(m for m in dump()['markers'] if m['player'] == first)['hearsNothing'] == 'No headphones chosen')
+    fm = next(m for m in dump()['markers'] if m['player'] == first)
+    check('...and its Mix link is orange (%s)' % fm['mixLinkWarn'], fm['mixLinkWarn'] or not fm['mixLink'])
     run('do stagetab pick hears %d %d' % (first, was), 'wait 300')
     check('...and not once they have an output again', next(m for m in dump()['markers'] if m['player'] == first)['hearsNothing'] == '' or was < 0)
     for extra in sys.argv[1:]:
