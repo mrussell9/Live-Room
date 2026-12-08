@@ -16,22 +16,12 @@ DRIVE = lr.WORK + '/drive'
 os.makedirs(OUT, exist_ok=True)
 
 def start_copy(wait_for_band=True, args=()):
-    """starts the copy with the test driver on; returns once it answers (and, with a band, once its plugins have loaded)"""
+    """starts the copy with the test driver on; returns once it answers (a band with no drummer too: lr.start never waits for one)"""
     shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
     os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
-    if wait_for_band:
-        return lr.start(wait_for_kit=False, args=args)
-    env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=lr.DATA)
-    log = open(lr.WORK + '/app.log', 'w')
-    p = subprocess.Popen([lr.APP], env=env, stdout=log, stderr=log)
-    open(lr.WORK + '/pid', 'w').write(str(p.pid))
-    for _ in range(60):
-        time.sleep(0.5)
-        out = subprocess.run(['lsof', '-nP', '-iTCP', '-sTCP:LISTEN', '-a', '-p', str(p.pid)], capture_output=True, text=True).stdout
-        m = re.search(r'127\.0\.0\.1:(\d+) \(LISTEN\)', out)
-        if m and int(m.group(1)) != 8750:
-            lr.BASE = 'http://127.0.0.1:%s' % m.group(1); time.sleep(2); return p.pid
-    raise Exception('the test copy would not start')
+    pid = lr.start(wait_for_kit=False, args=args)
+    if not wait_for_band: time.sleep(2)
+    return pid
 
 def run(*lines, timeout=30):
     done = DRIVE + '/done.txt'
@@ -85,6 +75,14 @@ def lane_checks(d, n, width):
     widths = {m['lane']: m['rect']['w'] for m in ms}
     check('%d@%d: markers are 168 to 240 px wide (%s)' % (n, width, sorted({m['rect']['w'] for m in ms})), all(168 <= m['rect']['w'] <= 240 for m in ms))
     check('%d@%d: no marker has a fader' % (n, width), all(r['fader'] is None for m in ms for r in m['rows']))
+    # the leaders are drawn by the room, under every marker (beginner-advocate 2026-12-08: with 12 players they crossed markers' text)
+    check('%d@%d: the leader lines are drawn under the markers (by %s, under %s, %d drawn)' % (n, width, d['leadersBy'], d['leadersUnderMarkers'], d['leadersDrawn']),
+          d['leadersBy'] == 'room' and d['leadersUnderMarkers'] and (n == 0 or d['leadersDrawn'] > 0))
+    # the marker's help line: "Their settings are at the right" only while Player settings is open
+    want = 'Their settings are at the right' if d['inspectorShown'] else 'Click to open their settings'
+    other = 'Click to open their settings' if d['inspectorShown'] else 'Their settings are at the right'
+    check('%d@%d: the markers\' help says "%s" (Player settings %s) (%r)' % (n, width, want, 'open' if d['inspectorShown'] else 'closed', ms[0]['help'] if ms else None),
+          all(want in m['help'] and other not in m['help'] for m in ms))
 
 def sweep(width, height, pictures, most=8):
     """from one player to `most` at this window size: the lane at each count"""
@@ -214,15 +212,18 @@ try:
     check('1240: Player settings fits beside the lane, nothing overlaps it', not any(overlap(m['rect'], d['inspector']['rect']) for m in d['markers']))
     check('1240: the markers\' names fit their headers (%s)' % [(m['name'], m['nameWidth'], m['nameRoom']) for m in d['markers'] if m['nameWidth'] > m['nameRoom']],
           all(m['nameWidth'] <= m['nameRoom'] for m in d['markers']))
-    # narrower still (a test copy may be made smaller than the app allows): the caption is the third thing to go
-    run('do stagetab windowsize 940 760', 'wait 800')
-    run('do stagetab windowdump %s/window.json' % DRIVE)
-    rb2 = json.load(open(DRIVE + '/window.json'))['recordBand']
-    d2 = dump()
-    names2 = [t['name'] for t in d2['toolbar']]
-    print('      940 toolbar:', names2, rb2['caption'])
-    check('narrower: Record take gives up its "Song" caption after the beat lights and the Next name, before Add player\'s words (%r, %s)' % (rb2['caption'], names2),
-          rb2['caption'] == '' and rb2['noCaption'] and not any(n == 'Beat' or n.startswith('Beat') for n in names2) and names2[0].endswith('Add player'))
+    # narrower still (a test copy may be made smaller than the app allows): the caption is the last thing to go
+    # (beginner-advocate 2026-12-08: a bare song name beside Record take did not say what it was)
+    for narrow in (1040, 940, 820):
+        run('do stagetab windowsize %d 760' % narrow, 'wait 800')
+        run('do stagetab windowdump %s/window.json' % DRIVE)
+        rb2 = json.load(open(DRIVE + '/window.json'))['recordBand']
+        d2 = dump()
+        names2 = [t['name'] for t in d2['toolbar']]
+        print('      %d toolbar:' % narrow, names2, repr(rb2['caption']))
+        shed_all = not any(n.startswith('Beat') for n in names2) and not names2[0].endswith('Add player') and not any('ignature' in n or n.endswith('/4') for n in names2)
+        check('%d: Record take keeps "Song" until the beat lights, the Next name, Add player\'s words and the time signature have gone (caption %r, all gone %s)' % (narrow, rb2['caption'], shed_all),
+              (rb2['caption'] == 'Song' and rb2['captionFits']) or (rb2['caption'] == '' and rb2['noCaption'] and shed_all))
     run('do stagetab windowsize 1240 760', 'wait 600')
     # the Studio at the smallest window, with the type a point larger (looked at by hand)
     run('do tab studio', 'wait 1200', 'shot %s/studio-1240.png' % OUT, 'do tab stage', 'wait 300')

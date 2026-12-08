@@ -45,46 +45,77 @@ def fresh_band():
 def session_text(): return open(DATA + '/session.xml', encoding='utf-8').read()
 def write_session(text): open(DATA + '/session.xml', 'w', encoding='utf-8').write(text)
 
+def _halt(pid):
+    """stops one copy by its process id (and only it), waiting until it has gone"""
+    try: os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError: return
+    for _ in range(40):
+        time.sleep(0.25)
+        try:
+            if os.waitpid(pid, os.WNOHANG)[0] == pid: return
+        except ChildProcessError: pass
+        try: os.kill(pid, 0)
+        except ProcessLookupError: return
+    try: os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError: pass
+
 def start(wait_for_kit=True, args=()):
-    """starts the copy (again, if a plugin takes it down while loading) and finds its port and its drummer"""
+    """starts the copy (again, if a plugin takes it down while loading) and finds its port and its drummer.
+    wait_for_kit=False: returns as soon as the copy answers; a drummer is found if the band has one, never waited for
+    (a band with no drummer starts once). A start that fails stops every copy it started, by process id, before raising."""
     global BASE, DRUMS
     DRUMS = None   # (a copy started before may have found one: this one's has to load)
     assert os.path.exists(APP), 'build it first: cmake --build build-drums'
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
-    for attempt in range(5):
-        log = open(WORK + '/app.log', 'w')
-        p = subprocess.Popen([APP] + list(args), env=env, stdout=log, stderr=log)
-        open(WORK + '/pid', 'w').write(str(p.pid))
-        port = None
-        for _ in range(60):
-            time.sleep(0.5)
-            if p.poll() is not None: break
-            out = subprocess.run(['lsof', '-nP', '-iTCP', '-sTCP:LISTEN', '-a', '-p', str(p.pid)], capture_output=True, text=True).stdout
-            m = re.search(r'127\.0\.0\.1:(\d+) \(LISTEN\)', out)
-            if m: port = int(m.group(1)); break
-        if port is None or port == 8750: 
-            if p.poll() is None: p.terminate()
-            continue
-        BASE = 'http://127.0.0.1:%d' % port
-        open(WORK + '/port', 'w').write(str(port))
-        for _ in range(120):   # until the drummer's plugin has loaded
-            time.sleep(0.5)
-            if p.poll() is not None: break
-            try:
-                for m in get('/state')['members']:
-                    for r in m['rig']:
-                        if 'Superior' in (r.get('plugin') or '') and not r['loading']: DRUMS = r['id']
-                        elif r.get('type') == 'Drums' and not r.get('plugin') and not r.get('loading'): DRUMS = r['id']   # (a kit with no plugin: the module's own sound)
-            except Exception: pass
-            if DRUMS is not None: break
-        if p.poll() is None and DRUMS is not None:
-            if wait_for_kit:
+    started = []
+    def drummer_of(state, loaded):
+        for m in state['members']:
+            for r in m['rig']:
+                if r.get('type') == 'Drums' or 'Superior' in (r.get('plugin') or ''):
+                    if not loaded or not r.get('loading'): return r['id']
+        return None
+    try:
+        for attempt in range(5):
+            log = open(WORK + '/app.log', 'w')
+            p = subprocess.Popen([APP] + list(args), env=env, stdout=log, stderr=log)
+            started.append(p.pid)
+            open(WORK + '/pid', 'w').write(str(p.pid))
+            port = None
+            for _ in range(60):
+                time.sleep(0.5)
+                if p.poll() is not None: break
+                out = subprocess.run(['lsof', '-nP', '-iTCP', '-sTCP:LISTEN', '-a', '-p', str(p.pid)], capture_output=True, text=True).stdout
+                m = re.search(r'127\.0\.0\.1:(\d+) \(LISTEN\)', out)
+                if m: port = int(m.group(1)); break
+            if port is None or port == 8750:
+                _halt(p.pid); continue
+            BASE = 'http://127.0.0.1:%d' % port
+            open(WORK + '/port', 'w').write(str(port))
+            if not wait_for_kit:
+                for _ in range(60):   # until it answers; the drummer (if any) by its id, loaded or not
+                    if p.poll() is not None: break
+                    try: DRUMS = drummer_of(get('/state'), loaded=False); break
+                    except Exception: time.sleep(0.5)
+                if p.poll() is None: return p.pid
+                _halt(p.pid); continue
+            for _ in range(120):   # until the drummer's plugin has loaded
+                time.sleep(0.5)
+                if p.poll() is not None: break
+                try: DRUMS = drummer_of(get('/state'), loaded=True)
+                except Exception: pass
+                if DRUMS is not None: break
+            if p.poll() is None and DRUMS is not None:
                 for _ in range(60):
                     try:
                         if get('/drummap?id=%d' % DRUMS).get('pieces'): break
                     except Exception: pass
                     time.sleep(0.5)
-            return p.pid
+                return p.pid
+            _halt(p.pid)   # (no drummer loaded: this copy goes before the next is tried)
+    except BaseException:
+        for pid in started: _halt(pid)
+        raise
+    for pid in started: _halt(pid)
     raise Exception('the test copy would not start')
 
 import atexit

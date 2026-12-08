@@ -15,25 +15,11 @@ def check(what, ok):
     print(('ok    ' if ok else 'FAIL  ') + what)
     if not ok: failures.append(what)
 
-def start_copy(args=(), drummer=True):
+def start_copy(args=()):
     shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
     os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
-    if drummer:
-        lr.start(wait_for_kit=False, args=args)
-        time.sleep(3)
-        return
-    # (a band with no drummer: lr.start would wait for one and give up, leaving the copy running)
-    env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=lr.DATA)
-    p = subprocess.Popen([lr.APP] + list(args), env=env, stdout=open(lr.WORK + '/app.log', 'w'), stderr=subprocess.STDOUT)
-    open(lr.WORK + '/pid', 'w').write(str(p.pid))
-    for _ in range(60):
-        time.sleep(0.5)
-        out = subprocess.run(['lsof', '-nP', '-iTCP', '-sTCP:LISTEN', '-a', '-p', str(p.pid)], capture_output=True, text=True).stdout
-        m = re.search(r'127\.0\.0\.1:(\d+) \(LISTEN\)', out)
-        if m and int(m.group(1)) != 8750:
-            lr.BASE = 'http://127.0.0.1:%s' % m.group(1); time.sleep(2); return
-    p.terminate()
-    raise Exception('the test copy would not start')
+    lr.start(wait_for_kit=False, args=args)   # (also a band with no drummer: it never waits for one)
+    time.sleep(3)
 
 def run(*lines, timeout=30):
     done = DRIVE + '/done.txt'
@@ -202,7 +188,7 @@ finally:
     lr.stop()
 check('the copy saved and exited', not alive(pid))
 
-start_copy(drummer=False)
+start_copy()
 pid = int(open(lr.WORK + '/pid').read())
 try:
     run('do tab stage', 'wait 600')

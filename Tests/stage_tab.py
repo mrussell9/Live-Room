@@ -98,6 +98,14 @@ try:
     check('the dump has no mode, lock or narrow markers any more (%s)' % [k for k in ('mode', 'lock', 'narrow', 'editing') if k in d], not any(k in d for k in ('mode', 'lock', 'narrow', 'editing')))
     check('the app opens with nobody selected and Player settings closed; the room is the whole width (%s, %s, room %s)' % (d['selected'], d['inspectorShown'], d['room']['w']),
           d['selected'] == 0 and not d['inspectorShown'] and 'inspector' not in d)
+    # the marker's help line (beginner-advocate 2026-12-08): closed, "Click to open their settings"; open, "Their settings are at the right"
+    check('closed: a marker\'s help says "Click to open their settings" (%r)' % d['markers'][0]['help'],
+          all(m['help'].endswith('Click to open their settings') and 'at the right' not in m['help'] for m in d['markers']))
+    run('do stagetab select %d' % Y, 'wait 300')
+    d2 = dump()
+    check('open: it says "Their settings are at the right" (%r)' % d2['markers'][0]['help'], all(m['help'].endswith('Their settings are at the right') for m in d2['markers']))
+    check('the leaders are drawn by the room, under the markers (%s, %s)' % (d2['leadersBy'], d2['leadersUnderMarkers']), d2['leadersBy'] == 'room' and d2['leadersUnderMarkers'])
+    run('do stagetab select none', 'wait 300')
     full = d['room']['w']
     run('do stagetab select %d' % Y, 'wait 200')
     d = dump()

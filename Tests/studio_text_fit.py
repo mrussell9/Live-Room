@@ -42,6 +42,24 @@ try:
     check('the song has %d tracks and a folder and a bus' % len(names), len(tracks()) >= len(names) + 2, [t['name'] for t in tracks()])
     ok = run('do marker 100000 Verse one\ndo marker 300000 A long marker name here\ndo tab studio\nwait 800\ndo fit\nwait 500\nshot %s/studio-tracks.png\n' % SHOTS)
     check('the Studio with tracks and clips: a picture', ok and os.path.exists(SHOTS + '/studio-tracks.png'))
+    # the ruler (QA 2026-12-08: a marker name ran into a bar number, "name5..."): no two of its words overlap
+    def ruler_words():
+        f = SHOTS + '/ruler.json'
+        if os.path.exists(f): os.remove(f)
+        run('rulertext %s\n' % f)
+        for _ in range(30):
+            if os.path.exists(f): return json.load(open(f))
+            time.sleep(0.1)
+        return []
+    def overlap(a, b): return a['x'] < b['x'] + b['w'] and b['x'] < a['x'] + a['w'] and a['y'] < b['y'] + b['h'] and b['y'] < a['y'] + a['h']
+    for zoom in ('fit', 'in', 'out'):
+        if zoom == 'in': run('do zoom 400\nwait 400\n')
+        if zoom == 'out': run('do zoom 30\nwait 400\n')
+        words = ruler_words()
+        hits = [(a['text'], b['text']) for i, a in enumerate(words) for b in words[i + 1:] if overlap(a, b)]
+        print('    ruler (%s): %s' % (zoom, [(w['text'], w['x'], w['w']) for w in words][:14]))
+        check('the ruler (%s): bar numbers and marker names are drawn and none overlaps another' % zoom, words and any(w['text'] in ('Verse one', 'A long marker name here') for w in words) and not hits, hits)
+    run('do fit\nwait 400\n')
     ok = run('do select %d\nwait 300\nshot %s/studio-selected.png\n' % (ts['Kick'], SHOTS))
     run('do mixer\nwait 700\nshot %s/studio-mixer.png\ndo close\n' % SHOTS)
     check('the Studio mixer: a picture', os.path.exists(SHOTS + '/studio-mixer.png'))

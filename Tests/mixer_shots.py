@@ -12,22 +12,12 @@ DRIVE = lr.WORK + '/drive'
 os.makedirs(OUT, exist_ok=True)
 
 def start_copy(wait_for_band=True, args=()):
-    """starts the copy with the test driver on; returns once it answers (and, with a band, once its plugins have loaded)"""
+    """starts the copy with the test driver on; returns once it answers (a band with no drummer too: lr.start never waits for one)"""
     shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
     os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
-    if wait_for_band:
-        return lr.start(wait_for_kit=False, args=args)
-    env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=lr.DATA)
-    log = open(lr.WORK + '/app.log', 'w')
-    p = subprocess.Popen([lr.APP], env=env, stdout=log, stderr=log)
-    open(lr.WORK + '/pid', 'w').write(str(p.pid))
-    for _ in range(60):
-        time.sleep(0.5)
-        out = subprocess.run(['lsof', '-nP', '-iTCP', '-sTCP:LISTEN', '-a', '-p', str(p.pid)], capture_output=True, text=True).stdout
-        m = re.search(r'127\.0\.0\.1:(\d+) \(LISTEN\)', out)
-        if m and int(m.group(1)) != 8750:
-            lr.BASE = 'http://127.0.0.1:%s' % m.group(1); time.sleep(2); return p.pid
-    raise Exception('the test copy would not start')
+    pid = lr.start(wait_for_kit=False, args=args)
+    if not wait_for_band: time.sleep(2)
+    return pid
 
 def run(*lines, timeout=30):
     done = DRIVE + '/done.txt'
@@ -81,6 +71,24 @@ def width_check(d, label, n_wanted=None):
     heads = d['heads']
     check('%s: every player\'s head is tinted in their colour, the Room\'s is not (%s)' % (label, [(h['name'], h['tinted']) for h in heads]),
           all(h['tinted'] == (h['group'] != -3) for h in heads))
+    # the player line (beginner-advocate 2026-12-08): never cut; "own" alone on their own channels, "standby" and "own" whole
+    lines = [(s['name'], s['plateLine'], s['rect']['w']) for s in shown]
+    cutl = [l for l, s in zip(lines, shown) if s['plateLineCut']]
+    check('%s: no plate\'s player line is cut short (%s; e.g. %s)' % (label, cutl, sorted({l[1] for l in lines})[:8]), not cutl)
+    own = [s for s in shown if s['tag'] == 'own']
+    check('%s: on the player\'s own channels the line reads "own" (or "standby own", or "standby"), never their name (%s)' % (label, sorted({s['plateLine'] for s in own})),
+          all(s['plateLine'] in ('own', 'standby own', 'standby') for s in own))
+    sb = [s for s in shown if s['standby']]
+    check('%s: a standby channel always shows the whole word "standby" (%s)' % (label, sorted({s['plateLine'] for s in sb})), all('standby' in s['plateLine'].split(' · ')[-1].split(' ') for s in sb))
+    # the group heads: never cut, never two alike, all one height; a short form has the whole name on hover
+    hl = [(h['name'], h['lines'], h['shortened']) for h in heads]
+    check('%s: no group head is cut (%s)' % (label, [x for x, h in zip(hl, heads) if h['cut']]), not any(h['cut'] for h in heads))
+    alike = [(a['name'], b['name'], a['lines']) for i, a in enumerate(heads) for b in heads[i + 1:] if a['lines'] == b['lines'] and a['name'] != b['name']]
+    check('%s: no two players\' group heads read alike (%s)' % (label, alike), not alike)
+    check('%s: every head one height (%s)' % (label, sorted({h['rect']['h'] for h in heads})), len({h['rect']['h'] for h in heads}) == 1)
+    check('%s: a shortened head has the whole name on hover (%s)' % (label, [(h['lines'], h['help']) for h in heads if h['shortened']]), all(h['help'] == h['name'] for h in heads))
+    check('%s: the playback group is headed "Song" (%s)' % (label, [h['name'] for h in heads if h['group'] == -3]), all(h['name'] == 'Song' for h in heads if h['group'] == -3))
+    print('      heads:', hl)
     gaps = [b['rect']['x'] - (a['rect']['x'] + a['rect']['w']) for a, b in zip(heads, heads[1:])]
     check('%s: a %d px gutter between one group and the next (%s)' % (label, d['groupGap'], sorted(set(gaps))), all(g == d['groupGap'] for g in gaps) and d['groupGap'] >= 4)
 
@@ -127,6 +135,7 @@ def width_sweep(width, height, pictures):
             run('do mixertab mix %d' % A0, 'do mixertab select none', 'wait 400')
             d = dump()
             width_check(d, '%d, a player\'s mix of %d players' % (width, len(lr.get('/state')['members'])), n)
+            check('%d, %d strips: Record take keeps its "Song" caption (narrow %s; mix menu %s, click compact %s)' % (width, n, d['recordNarrow'], d['mixAsMenu'], d.get('clickTick', {}).get('compact')), not d['recordNarrow'])
             if n in pictures:
                 run('shot %s/%s' % (OUT, pictures[n]))
             if n == 17 and width == 1240:
@@ -142,11 +151,11 @@ def width_sweep(width, height, pictures):
                 print('      1240 toolbar:', [(t['name'], t['x'], t['w']) for t in tb])
                 check('1240, eight players: the toolbar\'s mix buttons, output menu and Hears the click do not overlap', not any(overlap(a, b) for i, a in enumerate(tb) for b in tb[i + 1:]))
                 # (Record take gives up its "Song" caption first, for the mix buttons; once they are one menu it takes it back)
-                check('1240, eight players: Record take narrows for the mix buttons, or keeps "Song" once they are one menu (narrow %s, menu %s)' % (d['recordNarrow'], d['mixAsMenu']), d['recordNarrow'] != d['mixAsMenu'])
+                # ("Song" is the last caption to go, beginner-advocate 2026-12-08: the mix buttons become the menu and Hears the click its icon first)
+                check('1240, eight players: Record take keeps "Song"; the mix buttons became the menu first (narrow %s, menu %s)' % (d['recordNarrow'], d['mixAsMenu']), not d['recordNarrow'] and d['mixAsMenu'])
                 run('do mixertab windowdump %s/window.json' % DRIVE)
                 rb = json.load(open(DRIVE + '/window.json'))['recordBand']
-                check('...its caption reads "Song" while it has room, whole, and is gone while narrowed (%r, fits %s, narrow %s)' % (rb['caption'], rb['captionFits'], rb['narrow']),
-                      (rb['caption'] == '' and rb['narrow']) if d['recordNarrow'] else (rb['caption'] == 'Song' and rb['captionFits']))
+                check('...its caption reads "Song", whole (%r, fits %s, narrow %s)' % (rb['caption'], rb['captionFits'], rb['narrow']), rb['caption'] == 'Song' and rb['captionFits'] and not rb['narrow'])
                 if d['mixAsMenu']:
                     run('do mixertab closemenu', 'wait 300', 'shot %s/mixes-8-players-1240-labels.png' % OUT)
                 check('...the output menu shows its whole text when there is room (%r, %d px)' % (d['outputText'], d['outputRect']['w']), not d['mixAsMenu'] or d['outputWhole'])
@@ -154,6 +163,9 @@ def width_sweep(width, height, pictures):
                 check('1240, eight players: no mix name is cut short: the buttons each show their whole name, or they are one menu "Mix: %s" (%s)' % (d['mixMenuText'], d['mixAsMenu']),
                       not any(b['cut'] for b in d['mixButtons']) and (d['mixAsMenu'] == (not any(b['visible'] for b in d['mixButtons']))))
                 check('...no "(click is off: K)" after Hears the click (%r)' % d.get('clickTick', {}).get('text'), d.get('clickTick', {}).get('text') == 'Hears the click')
+                check('...Hears the click is its words, or (given way) its tick and a metronome with its name in the help line (compact %s, help %r)' % (d['clickTick'].get('compact'), d['clickTick']['help'][:40]),
+                      d['clickTick']['help'].startswith('Whether '))
+                check('...Hears through shows no cut word (%r shown of %r, cut %s)' % (d['outputShown'], d['outputText'], d['outputCut']), not d['outputCut'])
                 if d['mixAsMenu']:
                     run('do mixertab closemenu', 'wait 300', 'do mixertab openmixmenu', 'wait 700', 'shot %s/mixes-mix-menu-1240.png' % OUT)
                     d = dump()
@@ -165,6 +177,19 @@ def width_sweep(width, height, pictures):
                     check('...the menu button reads the mix shown, whole (%r, %s)' % (d['mixMenuText'], d['mixMenuRect']), d['mixMenuText'] == "%s's mix" % next(m['name'] for m in lr.get('/state')['members'] if m['id'] == who))
                 check('...and Hears the click ends inside the window (%s)' % (d.get('clickTick', {}).get('rect')), 'clickTick' in d and d['clickTick']['rect']['x'] + d['clickTick']['rect']['w'] <= width)
                 run('do mixertab closemenu', 'wait 300')
+                # names too long for a one-strip head even on two lines: a short form, distinct, the whole name on hover
+                was = {m['id']: m['name'] for m in lr.get('/state')['members']}
+                one = [h['group'] for h in d['heads'] if h['group'] in added and h['rect']['w'] < 80][:4]
+                for i, (g, name) in enumerate(zip(one, ('Guitarist Extraordinaire 2', 'Guitarist Extraordinaire 3', 'Christopherson', 'Rhythm Guitarist'))):
+                    lr.cmd(a='renameMember', owner=g, name=name, wait=0.3)
+                run('do mixertab mix %d' % A0, 'do mixertab select none', 'wait 600', 'shot %s/mixes-8-players-1240-long-names.png' % OUT)
+                d = dump()
+                width_check(d, '1240, eight players with long names')
+                print('      long names:', [(h['name'], h['lines'], h['help']) for h in d['heads'] if h['group'] in one])
+                check('1240, long names on one-strip groups: each head a short form or two lines, distinct, whole on hover (%s)' % [h['lines'] for h in d['heads'] if h['group'] in one],
+                      len(one) == 0 or (all(h['shortened'] or '|' in h['lines'] or h['lines'] == h['name'] for h in d['heads'] if h['group'] in one)
+                                         and len({h['lines'] for h in d['heads'] if h['group'] in one}) == len(one)))
+                for g in one: lr.cmd(a='renameMember', owner=g, name=was[g], wait=0.2)
     finally:
         lr.stop()
 
@@ -301,6 +326,28 @@ finally:
 # --- the strip width at 1440 and 1240: 3, 11, 17 and 18 strips
 width_sweep(1440, 900, {11: 'mixes-4-players-1440.png', 17: 'mixes-17-strips-1440.png'})
 width_sweep(1240, 760, {17: 'mixes-8-players-1240.png', 18: 'mixes-18-strips-1240-scrolls.png'})
+
+# --- an output that is not on the device, at 1240 with eight players: Hears through never cuts a word
+#     ("Outputs 81-82" alone, in orange, when the whole does not fit; the band's warning carries "(unavailable)" whole)
+lr.fresh_band()
+session = lr.session_text()
+session = re.sub(r'(<Member\b[^>]*?)\smixOutput="[^"]*"', r'\1', session, count=1)
+session = re.sub(r'<Member\b', '<Member mixOutput="1040"', session, count=1)
+lr.write_session(session)
+start_copy(args=('--size', '1240', '760'))
+try:
+    time.sleep(3)
+    first = lr.get('/state')['members'][0]['id']
+    while len(lr.get('/state')['members']) < 8: lr.cmd(a='addMember', type='Guitar', wait=0.5)
+    run('do mixertab mix %d' % first, 'do mixertab select none', 'wait 600', 'shot %s/mixes-unavailable-1240.png' % OUT)
+    d = dump()
+    print('      a missing output:', repr(d['outputText']), '| shown', repr(d['outputShown']), '| warning', repr(d['warning']), '| width', d['outputRect']['w'])
+    check('a missing output at 1240, eight players: Hears through shows its whole text or the output alone, in orange, no word cut (%r, %r, cut %s, warn %s)' % (d['outputText'], d['outputShown'], d['outputCut'], d['outputWarn']),
+          '(unavailable)' in d['outputText'] and not d['outputCut'] and d['outputWarn'] and d['outputShown'] in (d['outputText'], d['outputText'].replace(' (unavailable)', '')))
+    check('...and the header band\'s warning carries "(unavailable)" whole (%r)' % d['warning'], d['warning'].endswith('(unavailable)'))
+    width_check(d, '1240, eight players, a missing output')
+finally:
+    lr.stop()
 
 # --- no players: the empty state
 lr.fresh_band()

@@ -90,6 +90,18 @@ try:
     check('no menu item says "Mixer"; "Song mixer" stays (%s)' % [i for i in everything if 'ixer' in i], not any('Mixer' in i for i in everything) and any(i.startswith('Song mixer') for i in everything))
     check('View has no Send overview, Inspector or strip width (%s)' % view, not any(i.split(' | ')[0] in ('Send overview', 'Inspector', 'Wide', 'Narrow', 'Strip width') for i in view))
 
+    # --- the beginner-advocate's pass (2026-12-08): own channels read "own", the playback group is headed "Song", nothing cut
+    run('do mixertab mix %d' % A, 'wait 400')
+    dm = dump()
+    mine = [s for s in dm['strips'] if s['visible'] and s['tag'] == 'own']
+    check('in a player\'s mix their own channels\' player line is "own" (or "standby own" / "standby"), never their name (%s)' % sorted({s['plateLine'] for s in mine}),
+          mine and all(s['plateLine'] in ('own', 'standby own', 'standby') for s in mine))
+    check('...no player line cut (%s)' % [s['plateLine'] for s in dm['strips'] if s['visible'] and s['plateLineCut']], not any(s['plateLineCut'] for s in dm['strips'] if s['visible']))
+    check('...the playback group is headed "Song" (%s)' % [h['name'] for h in dm['heads']], [h['name'] for h in dm['heads'] if h['group'] == -3] == ['Song'])
+    check('...no head cut (%s)' % [h['lines'] for h in dm['heads']], not any(h['cut'] for h in dm['heads']))
+    check('...Hears through shows no cut word (%r of %r)' % (dm['outputShown'], dm['outputText']), not dm['outputCut'])
+    run('do mixertab mix 0', 'wait 300')
+
     # --- Record take's song menu: captioned "Song" (owner's review, 2026-12-08: it was "Into"), and its New song field says what it is
     rb = win['recordBand']
     print('      Record take:', rb)
