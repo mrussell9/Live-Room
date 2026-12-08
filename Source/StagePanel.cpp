@@ -142,7 +142,7 @@ const String hearsHelp = "The headphone output this player's own mix plays from.
 const String showCode = "Show the code for their phone (their own mix)";
 const String showCodeHelp = "Opens Room and phones, so the player can scan the code and get their own mix on their phone.";
 String addName (const String& name)            { return "Add " + name; }
-const String addNameHelp = "Adds the player with these choices; all of them can be changed later in the inspector." + dot + "Return";
+const String addNameHelp = "Adds the player with these choices; all of them can be changed later in Player settings." + dot + "Return";
 const String cancelHelp = "Closes this without adding anyone." + dot + "Escape";
 
 // the scenes popover
