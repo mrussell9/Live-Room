@@ -163,6 +163,8 @@ String inspectorHelp (const String& player)
 {
     return "How " + (player.isNotEmpty() ? player : String ("the player")) + " is set up: their instruments, inputs and sounds. Levels and headphones are on the Mixes tab.";
 }
+const String closeName = "Close Player settings";
+const String closeHelp = "Gives the room the whole width. Click a player to open it again." + dot + "Escape" + dot + "A click on empty floor does the same";
 const String stateLabel = "State";
 const String stateHelp = "Live: the instrument being played now. Standby: loaded but silent." + dot + "Click: choose";
 const String live = "live", standby = "standby";
@@ -1368,6 +1370,29 @@ public:
         playerName.onReturnKey = [this] { commitPlayerName(); playerName.giveAwayKeyboardFocus(); };
         instrumentName.onReturnKey = [this] { commitInstrumentName(); instrumentName.giveAwayKeyboardFocus(); };
 
+        // the close button at the header's right: Player settings goes, and the room takes the whole width
+        addAndMakeVisible (close);
+        close.setMouseCursor (MouseCursor::PointingHandCursor);
+        ui::setHelp (close, words::closeName, words::closeHelp);
+        close.draw = [] (Graphics& g, Drawn& d)
+        {
+            const auto over = d.isMouseOver();
+            auto box = d.getLocalBounds().toFloat().withSizeKeepingCentre (20.0f, 20.0f);
+
+            if (over)
+            {
+                g.setColour (ui::bg5);
+                g.fillRoundedRectangle (box, ui::corner);
+            }
+
+            const auto c = box.getCentre();
+            const auto r = 4.5f;
+            g.setColour (over ? ui::text1 : ui::text2);
+            g.drawLine (c.x - r, c.y - r, c.x + r, c.y + r, 1.6f);
+            g.drawLine (c.x - r, c.y + r, c.x + r, c.y - r, 1.6f);
+        };
+        close.onClick = [this] { panel.select (0); };
+
         addAndMakeVisible (add);
         ui::setStyle (add, "flat");
         add.setWantsKeyboardFocus (false);
@@ -1578,7 +1603,7 @@ public:
         g.fillRect (header.withTop (header.getBottom() - 1));
         g.setColour (ui::text2);
         g.setFont (ui::heading());
-        g.drawText (words::inspectorName, header.reduced (10, 0), Justification::centredLeft, true);
+        g.drawText (words::inspectorName, header.reduced (10, 0).withTrimmedRight (headerHeight), Justification::centredLeft, true);
 
         if (ownerId == 0 || panel.engine.find (ownerId) == nullptr)
             return;
@@ -1600,7 +1625,7 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().withTrimmedLeft (1);
-        area.removeFromTop (headerHeight);
+        close.setBounds (area.removeFromTop (headerHeight).removeFromRight (headerHeight + 4).withTrimmedBottom (1));
         footArea = area.removeFromBottom (40);
         auto foot = footArea.reduced (10, 8);
         save.setBounds (foot.removeFromLeft (96));
@@ -1646,6 +1671,7 @@ public:
     OwnedArray<Drawn> rows;
     Array<int> rowIds;
     TextButton add { words::addInstrument }, save { words::savePlayer }, remove { words::remove };
+    Drawn close;                       // the x at the header's right
     InspectorList list;
     Rectangle<int> headArea, footArea;
 };
@@ -1690,7 +1716,7 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     addChildComponent (*inspector);
     room.onContextMenu = [this] (int id, Component* target) { showCommandMenu (id, target); };
     room.onActivate = [this] (int id, Component*) { activate (id); };
-    room.onPick = [this] (int id) { if (id != 0) select (id); };   // (empty floor keeps the selection: Player settings never goes blank)
+    room.onPick = [this] (int id) { select (id); };   // (empty floor: nobody, and Player settings closes)
     room.onLayout = [this] { placeMarkers(); };
     picker = std::make_unique<ChannelControls> (hidden, engine, [this] { return engine.find (menuTarget); });
     emptyCard = std::make_unique<EmptyCard> (*this);
@@ -1878,6 +1904,10 @@ void StagePanel::select (int memberId)
     selectedId = m != nullptr ? m->id : 0;
     room.select (m == nullptr ? 0 : m->ownerId != 0 ? m->ownerId : m->id);
     fillMarkers();
+
+    if (settingsWanted() != inspector->isVisible())
+        resized();   // (Player settings opens or closes with the selection: the room and its lane take the width)
+
     fillInspector();
 
     if (onSelectionChanged != nullptr)
@@ -1890,14 +1920,6 @@ void StagePanel::update()
 
     if (selectedId != 0 && engine.find (selectedId) == nullptr)
         select (0);
-
-    if (selectedId == 0)   // (one player is always selected while there are any: the first, to begin with)
-        for (auto* m : engine.members)
-            if (m->ownerId == 0)
-            {
-                select (m->id);
-                break;
-            }
 
     room.sync();
     fillToolbar();
@@ -2963,34 +2985,40 @@ void StagePanel::fillToolbar()
 
 void StagePanel::layoutToolbar()
 {
-    /*  Left to right: Add player | previous, scene, Next | click, tempo, time signature, Tap, beat lights.
-        Nothing in it changes with a mode, because there is none. When the window is narrow, items leave in this
-        order: beat lights, the scene name on Next (it keeps "Next" and the arrow), Add player's words (the plus
-        stays), the time signature.
+    /*  Left to right: Add player | previous, scene, Next | click, tempo, time signature, Tap, beat lights, and at the
+        right end the window's Record take with its "Song" caption. Nothing in it changes with a mode, because there is
+        none. When the window is narrow, items leave in this order: beat lights, the scene name on Next (it keeps "Next"
+        and the arrow), Record take's "Song" caption, Add player's words (the plus stays), the time signature.
     */
     auto bar = Rectangle<int> (0, 0, getWidth(), barHeight).withTrimmedBottom (1).reduced (8, 0);
-    bar.removeFromRight (toolbarRightReserve);
     const auto groupGap = 15;
+    const auto addWidth = GlyphArrangement::getStringWidthInt (ui::strong(), "+  " + words::addPlayer) + 22;
 
-    bool shed[4] {};   // beats, next's name, add words, signature
+    bool shed[5] {};   // beats, next's name, the "Song" caption, add words, signature
+    const auto reserve = [&] { return shed[2] && toolbarRightReserveNoCaption > 0 ? toolbarRightReserveNoCaption : toolbarRightReserve; };
     const auto widthNeeded = [&]
     {
-        auto w = shed[2] ? 26 : 96;                                           // Add player
-        w += groupGap + 22 + 2 + 190 + 2 + (shed[1] ? 64 : 180);               // previous, scene, Next
-        w += groupGap + 26 + 4 + 82 + (shed[3] ? 0 : 4 + 36) + 4 + 38;         // click, tempo, signature, Tap
+        auto w = shed[3] ? 26 : addWidth;                                     // Add player
+        w += groupGap + 22 + 2 + 190 + 2 + (shed[1] ? 64 : 186);               // previous, scene, Next
+        w += groupGap + 26 + 4 + 82 + (shed[4] ? 0 : 4 + 38) + 4 + 40;         // click, tempo, signature, Tap
         if (! shed[0]) w += 8 + 70;                                           // beat lights
-        return w;
+        return w + reserve();
     };
 
-    for (int i = 0; i < 4 && widthNeeded() > bar.getWidth(); ++i)
+    for (int i = 0; i < 5 && widthNeeded() > bar.getWidth(); ++i)
         shed[i] = true;
+
+    bar.removeFromRight (reserve());
+
+    if (std::exchange (noCaption, shed[2]) != shed[2] && onRightNarrow != nullptr)
+        MessageManager::callAsync ([safe = SafePointer<StagePanel> (this)] { if (safe != nullptr && safe->onRightNarrow != nullptr) safe->onRightNarrow(); });
 
     const auto inBar = [&bar] (int width) { return bar.removeFromLeft (width).withSizeKeepingCentre (width, ui::controlHeight); };
     dividers.clearQuick();
     const auto divide = [&] { bar.removeFromLeft (7); dividers.add (bar.getX()); bar.removeFromLeft (8); };
 
-    addButton.setButtonText (shed[2] ? "+" : "+  " + words::addPlayer);
-    addButton.setBounds (inBar (shed[2] ? 26 : 96));
+    addButton.setButtonText (shed[3] ? "+" : "+  " + words::addPlayer);
+    addButton.setBounds (inBar (shed[3] ? 26 : addWidth));
 
     divide();
     previousButton.setBounds (inBar (22));
@@ -2998,7 +3026,7 @@ void StagePanel::layoutToolbar()
     sceneSelector->setBounds (inBar (190));
     bar.removeFromLeft (2);
     nextShort = shed[1];
-    nextButton->setBounds (inBar (shed[1] ? 64 : 180));
+    nextButton->setBounds (inBar (shed[1] ? 64 : 186));
 
     if (sceneName != nullptr)
         sceneName->setBounds (sceneSelector->getBounds());
@@ -3007,16 +3035,16 @@ void StagePanel::layoutToolbar()
     clickButton->setBounds (inBar (26));
     bar.removeFromLeft (4);
     tempo->setBounds (inBar (82));
-    signatureButton.setVisible (! shed[3]);
+    signatureButton.setVisible (! shed[4]);
 
-    if (! shed[3])
+    if (! shed[4])
     {
         bar.removeFromLeft (4);
-        signatureButton.setBounds (inBar (36));
+        signatureButton.setBounds (inBar (38));
     }
 
     bar.removeFromLeft (4);
-    tapButton.setBounds (inBar (38));
+    tapButton.setBounds (inBar (40));
     beatLights->setVisible (! shed[0]);
 
     if (! shed[0])
@@ -3038,14 +3066,14 @@ void StagePanel::paint (Graphics& g)
         g.fillRect (x, 0, 1, barHeight - 1);
 
     if (toolbarRightReserve > 0)
-        g.fillRect (getWidth() - 8 - toolbarRightReserve + 1, 0, 1, barHeight - 1);
+        g.fillRect (getWidth() - 8 - (noCaption && toolbarRightReserveNoCaption > 0 ? toolbarRightReserveNoCaption : toolbarRightReserve) + 1, 0, 1, barHeight - 1);
 }
 
 void StagePanel::resized()
 {
     layoutToolbar();
     auto area = getLocalBounds().withTrimmedTop (barHeight);
-    const auto showIt = ! engine.members.isEmpty();   // (always, while the band has players: the room never resizes under a click)
+    const auto showIt = settingsWanted();   // (open while someone is selected; closed, the room takes the whole width)
 
     if (showIt != inspector->isVisible())
     {
@@ -3215,7 +3243,20 @@ bool StagePanel::keyPressed (const KeyPress& key)
     const auto mods = key.getModifiers();
 
     if (key.isKeyCode (KeyPress::escapeKey))
-        return false;   // (popovers, the sheet and menus close themselves)
+    {
+        // (popovers and menus close themselves; then the sheet; then Player settings, with nobody selected)
+        if (addSheet != nullptr && addSheet->isVisible())
+        {
+            closeAddSheet();
+            return true;
+        }
+
+        if (selectedId == 0)
+            return false;
+
+        select (0);
+        return true;
+    }
 
     if (engine.members.isEmpty())
         return false;
@@ -3332,6 +3373,46 @@ String StagePanel::test (const StringArray& w)
     if (verb == "select")
     {
         select (w[1] == "none" ? 0 : w[1].getIntValue());
+    }
+    else if (verb == "floor")
+    {
+        // floor: a click on empty floor, as the mouse would (on the room itself, clear of gear, amps and markers)
+        auto at = Point<int> (-1, -1);
+        const auto top = room.getHeight() / 3;
+
+        for (int y = (laneCount > 0 ? jmin (room.getHeight() - 4, laneTop - room.getY() - 6) : room.getHeight() - 4); y > top && at.x < 0; y -= 7)
+            for (int x = 20; x < room.getWidth() - 20 && at.x < 0; x += 9)
+                if (room.getComponentAt (x, y) == &room)
+                {
+                    auto clear = true;
+
+                    for (auto* m : engine.members)
+                        clear = clear && ! room.matOf (m->id).expanded (6.0f).contains ((float) x, (float) y);
+
+                    if (clear)
+                        at = { x, y };
+                }
+
+        if (at.x < 0)
+            return "no empty floor found\n";
+
+        const auto p = at.toFloat();
+        room.mouseDown (MouseEvent (Desktop::getInstance().getMainMouseSource(), p, ModifierKeys (ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                    &room, &room, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, false));
+        room.mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                  &room, &room, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, false));
+        floorAt = at;
+    }
+    else if (verb == "close")
+    {
+        // close: a click on Player settings' x, as the mouse would
+        if (! inspector->isVisible())
+            return "Player settings is not open\n";
+
+        auto& c = inspector->close;
+        const auto p = c.getLocalBounds().getCentre().toFloat();
+        c.mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                               &c, &c, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, false));
     }
     else if (verb == "quiet")
     {
@@ -3701,6 +3782,8 @@ String StagePanel::test (const StringArray& w)
         root->setProperty ("empty", engine.members.isEmpty());
         root->setProperty ("emptyCard", emptyCard->isVisible());
         root->setProperty ("inspectorShown", inspector->isVisible());
+        root->setProperty ("inspectorWidth", inspectorWidth);
+        root->setProperty ("floorAt", floorAt.x < 0 ? var() : rectIn (room, Rectangle<int> (floorAt.x, floorAt.y, 1, 1), *window));
 
         if (inspector->isVisible())
         {
@@ -3710,6 +3793,9 @@ String StagePanel::test (const StringArray& w)
             in->setProperty ("instrumentName", inspector->instrumentName.getText());
             in->setProperty ("rows", inspector->rowIds.size());
             in->setProperty ("header", words::inspectorName);
+            in->setProperty ("closeRect", rectIn (inspector->close, inspector->close.getLocalBounds(), *window));
+            in->setProperty ("closeHelp", inspector->close.getProperties()[ui::helpTextId].toString());
+            in->setProperty ("closeName", inspector->close.getProperties()[ui::helpNameId].toString());
             StringArray listed;
 
             for (int i = 0; i < inspector->rowIds.size(); ++i)

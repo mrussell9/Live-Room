@@ -27,7 +27,7 @@ public:
         one 26 px line, left to right a live light, the name, a meter lying down with its clip light.
     */
     enum class Size { strip, master, panel, row };
-    static constexpr int minStripWidth = 64, maxStripWidth = 160, compactWidth = 80, masterWidth = 100, panelWidth = 264, rowHeight = 26;
+    static constexpr int minStripWidth = 64, maxStripWidth = 160, compactWidth = 80, masterWidth = 100, panelWidth = 264, rowHeight = 26, nameLineHeight = 17;
     bool compact() const          { return size == Size::strip && getWidth() <= compactWidth; }
 
     /** One line of a section. */
@@ -86,6 +86,7 @@ public:
     bool hasPlate = true;                // a panel without its name plate (the Stage's inspector shows the names itself)
     int reservedTop = 0;                 // room kept above the buttons though it has fewer sections, so a row of strips keeps its faders in line
     String faderHelpName, faderHelp, plateHelp, meterHelp;
+    int nameLines = 1;                   // how many lines the plate keeps for the channel's name (1 or 2: the Mixes tab gives every strip the same, so faders line up)
     bool subLink = false;                // the plate's second line is a link (Mixes: "muted for everyone" leads to the Stage)
     String subLinkHelpName, subLinkHelp;
 
@@ -108,6 +109,18 @@ public:
     int sectionsHeight() const           { return sectionsEnd; }   // how much its sections take (in a panel: all it needs)
     Rectangle<int> faderBounds() const   { return faderArea; }     // where the fader runs (for a test, and for placing things beside it)
     Rectangle<int> washArea() const;     // where the wash is drawn (empty for none)
+
+    /*  The name plate (strip and master): the identity stripe, the channel's name in plateName type on one or two
+        lines, then the player's name (or "standby", "muted for everyone") with the "own" tag at its right end. A name
+        is never cut short: a single word too long is drawn up to 15% narrower, and words that do not fit one line take
+        two (the owner of the strips gives every strip two lines then). */
+    static constexpr float nameSquash = 0.85f;
+    static int plateHeightFor (int lines)  { return 3 + 4 + lines * nameLineHeight + 15 + 4; }
+    static int nameRoomFor (int stripWidth, bool master = false) { return stripWidth - 1 - 2 * (master ? 5 : stripWidth <= compactWidth ? 3 : 5); }
+    static StringArray nameLinesFor (const String& name, int room);   // the name as drawn: one line, two, or (cut) nothing fits
+    static int linesNeeded (const String& name, int stripWidth)       { return nameLinesFor (name, nameRoomFor (stripWidth)).size() > 1 ? 2 : 1; }
+    bool nameIsCut() const;              // (a test copy) whether the plate cannot show its whole name in nameLines lines
+    Rectangle<int> plateBounds() const   { return plateArea; }
 
     // --- what the user did
     std::function<float()> readLevel;                                    // the level for the meter, as a gain (1 = full scale)

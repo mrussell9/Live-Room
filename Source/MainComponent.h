@@ -62,31 +62,39 @@ enum class Weight { regular, medium, bold };
     for Inter, which is not installed, so this is the Mac's own interface font; swap the name to change it.
     Its digits are not all one width, so numbers that change in place use `numbers` below.
 */
+/*  THE TYPE STEP. Every size written in the code (the tokens below, and the few sizes passed to font() and numbers()
+    directly) is the 2026-12-07 scale; this many points are added to each of them here, so the whole app's type
+    moves together. Owner's review, 2026-12-08: "most fonts everywhere could be slightly bigger", so 1 point.
+*/
+constexpr float typeStep = 1.0f;
+
 inline Font font (float points, Weight weight = Weight::regular)
 {
     static const char* const styles[] { "Regular", "Medium", "Semibold" };
-    return Font (FontOptions().withName (".AppleSystemUIFont").withStyle (styles[(int) weight]).withPointHeight (points));
+    return Font (FontOptions().withName (".AppleSystemUIFont").withStyle (styles[(int) weight]).withPointHeight (points + typeStep));
 }
 
 /** For read-outs whose digits must not jiggle as they change (levels, times, tempo): fixed-width digits. */
 inline Font numbers (float points, Weight weight = Weight::regular)
 {
     static const char* const styles[] { "Regular", "Medium", "Bold" };
-    return Font (FontOptions().withName ("Helvetica Neue").withStyle (styles[(int) weight]).withPointHeight (points));
+    return Font (FontOptions().withName ("Helvetica Neue").withStyle (styles[(int) weight]).withPointHeight (points + typeStep));
 }
 
-/*  The type scale (11 to 13 points; sentence case everywhere, no letter-spaced capitals). A title names a
-    window or panel, a heading names a thing (a player, a track, a strip), strong text is for buttons and
-    values, body for fields, menus and sentences, small for secondary lines, a caption labels a column or a
-    group of controls, and scale is only for the numbers beside meters and faders.
+/*  The type scale (with the step: 12 to 14 points; sentence case everywhere, no letter-spaced capitals). A title
+    names a window or panel, a heading names a thing (a player, a track, a strip), strong text is for buttons and
+    values, body for fields, menus and sentences, small for secondary lines, a caption labels a column or a group of
+    controls, and scale is only for the numbers beside meters and faders (half a step only: they stand in narrow
+    gutters). plateName is a Mixes strip's channel name, a step above the rest so a fader says what it is at a glance.
 */
-inline Font title()     { return font (13.0f, Weight::bold); }
-inline Font heading()   { return font (13.0f, Weight::bold); }
-inline Font strong()    { return font (11.0f, Weight::medium); }
-inline Font body()      { return font (12.0f); }
-inline Font small()     { return font (11.0f); }
-inline Font caption()   { return font (11.0f); }
-inline Font scale()     { return numbers (10.0f); }
+inline Font title()     { return font (13.0f, Weight::bold); }       // 14
+inline Font heading()   { return font (13.0f, Weight::bold); }       // 14
+inline Font strong()    { return font (11.0f, Weight::medium); }     // 12
+inline Font body()      { return font (12.0f); }                     // 13
+inline Font small()     { return font (11.0f); }                     // 12
+inline Font caption()   { return font (11.0f); }                     // 12
+inline Font scale()     { return numbers (10.0f - typeStep * 0.5f); }   // 10.5
+inline Font plateName() { return font (13.0f, Weight::bold); }       // 14
 
 constexpr float corner = 2.0f;        // corner radius of every control (menus and windows: 3; panels: none)
 constexpr float cornerLarge = 3.0f;
@@ -398,7 +406,7 @@ public:
     void resized() override;
     void refresh();                    // call regularly: redraws the meter when the level changes
 
-    static constexpr int width = 318;
+    static constexpr int width = 326;
 
 private:
     Engine& engine;

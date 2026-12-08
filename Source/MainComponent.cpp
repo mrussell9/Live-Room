@@ -1216,7 +1216,7 @@ void MasterControls::resized()
 {
     // "Output", the meter over its scale, the limiter light, then the fader and its number.
     auto area = getLocalBounds();
-    labelArea = area.removeFromLeft (40);
+    labelArea = area.removeFromLeft (GlyphArrangement::getStringWidthInt (ui::caption(), "Output") + 8);   // (as wide as its word, whatever the type step)
     volume.setBounds (area.removeFromRight (76 + 6 + textBoxWidth).withSizeKeepingCentre (76 + 6 + textBoxWidth, ui::controlHeight));
     area.removeFromRight (6);
     lightArea = area.removeFromRight (26).withSizeKeepingCentre (26, 14);
@@ -1470,8 +1470,9 @@ void HelpLine::mouseUp (const MouseEvent& e)
 
 //==============================================================================
 /** RECORD TAKE, in the Stage and Mixer toolbar: the one record action. One press records every player of the
-    band at once, as one take, into the song named beside it ("Into"); while it records, the same button stops
-    it and says which take this is. The song's name opens the list of songs, and "New song...".
+    band at once, as one take, into the song named beside it (captioned "Song": the song the take is recorded into);
+    while it records, the same button stops it and says which take this is. The song's name opens the list of songs,
+    and "New song...", which opens a field for its name. (Owner's review, 2026-12-08: the caption was "Into".)
 */
 class RecordBandControl final : public Component,
                                 public SettableTooltipClient
@@ -1484,16 +1485,24 @@ public:
         refresh();
     }
 
-    static constexpr int intoWidth = 30, songWidth = 150, narrowSongWidth = 80, pressWidth = 126,
-                         width = intoWidth + songWidth + 6 + pressWidth, narrowWidth = narrowSongWidth + 6 + pressWidth;
+    static constexpr int captionWidth = 42, songWidth = 150, narrowSongWidth = 80, pressWidth = 130,
+                         width = captionWidth + songWidth + 6 + pressWidth, noCaptionWidth = songWidth + 6 + pressWidth,
+                         narrowWidth = narrowSongWidth + 6 + pressWidth;
+    inline static const String caption = "Song";
+    inline static const String songHelp = "Record take records into this song. Click: choose another, or start a new song";
+    inline static const String newSongHint = "New song's name";
+    inline static const String newSongHelp = "Record take records into this song. Return: make it · Escape: keep the song you had";
 
-    /** The Mixes tab's toolbar gives way with many players: "Into" goes and the song menu narrows to 80 px. */
-    bool narrow = false;
-    int currentWidth() const           { return narrow ? narrowWidth : width; }
-    int intoW() const                  { return narrow ? 0 : intoWidth; }
+    /** Giving way: on the Mixes tab with many players the "Song" caption goes and the song menu narrows to 80 px
+        (narrow); on a narrow Stage only the caption goes (noCaption). */
+    bool narrow = false, noCaption = false;
+    int currentWidth() const           { return captionW() + songW() + 6 + pressWidth; }
+    int captionW() const               { return narrow || noCaption ? 0 : captionWidth; }
     int songW() const                  { return narrow ? narrowSongWidth : songWidth; }
 
-    Rectangle<int> songArea() const    { return getLocalBounds().withTrimmedLeft (intoW()).withWidth (songW()).withSizeKeepingCentre (songW(), ui::controlHeight); }
+    Rectangle<int> captionArea() const { return getLocalBounds().withWidth (captionW()); }
+    Rectangle<int> songArea() const    { return getLocalBounds().withTrimmedLeft (captionW()).withWidth (songW()).withSizeKeepingCentre (songW(), ui::controlHeight); }
+    TextEditor* songField() const      { return box.get(); }   // (a test copy: the new song's name field, while it is open)
     Rectangle<int> pressArea() const   { return getLocalBounds().removeFromRight (pressWidth).withSizeKeepingCentre (pressWidth, ui::largeHeight); }
 
     /** Call when the Studio says something changed, and a few times a second while recording. */
@@ -1570,9 +1579,9 @@ public:
         const auto press = pressArea().toFloat().reduced (0.5f);
         const auto overPress = over && pressArea().contains (getMouseXYRelative());
 
-        // "Into", and the song it records into, drawn as a menu
-        if (! narrow)
-            drawCaption (g, "Into", getLocalBounds().withWidth (intoWidth - 4), Justification::centredRight);
+        // "Song", and the song the take is recorded into, drawn as a menu
+        if (captionW() > 0)
+            drawCaption (g, caption, captionArea().withTrimmedRight (6), Justification::centredRight);
 
         if (box == nullptr)
         {
@@ -1614,10 +1623,10 @@ public:
     void mouseMove (const MouseEvent& e) override
     {
         const auto onPress = pressArea().contains (e.getPosition());
-        setTooltip (engine.studio().isRecording() ? (onPress ? "Stop recording (space bar)" : "The song being recorded into")
+        setTooltip (engine.studio().isRecording() ? (onPress ? "Stop recording (space bar)" : "The song this take is being recorded into")
                     : onPress ? (engine.members.isEmpty() ? "Add a player first." : "Record every player of the band at once, as one take, from the start of the song (R)")
-                              : "The song Record take records into: choose one, or start a new song");
-        getProperties().set (ui::helpNameId, onPress ? (engine.studio().isRecording() ? "Stop" : "Record take") : "Into");
+                              : songHelp);
+        getProperties().set (ui::helpNameId, onPress ? (engine.studio().isRecording() ? "Stop" : "Record take") : caption);
         setMouseCursor (onPress || songArea().contains (e.getPosition()) ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
         repaint();
     }
@@ -1641,8 +1650,13 @@ public:
         box = std::make_unique<TextEditor>();
         addAndMakeVisible (*box);
         box->setFont (ui::body());
+        box->setIndents (6, 0);
+        box->setJustification (Justification::centredLeft);
+        box->setTextToShowWhenEmpty (newSongHint, ui::text3);
         box->setText (studio::suggestSongName (engine), false);
-        box->setTooltip ("The new song's name: Return makes it, Escape or a click elsewhere doesn't");
+        box->setTooltip (newSongHelp);
+        box->getProperties().set (ui::helpNameId, newSongHint);
+        box->getProperties().set (ui::helpTextId, newSongHelp);
         box->setBounds (songArea());
         box->selectAll();
         box->grabKeyboardFocus();
@@ -1674,7 +1688,7 @@ private:
         auto& studio = engine.studio();
         const auto songs = studio.songTabs();
         PopupMenu menu;
-        menu.addSectionHeader ("Record into");
+        menu.addSectionHeader ("Record take records into");
 
         for (int i = 0; i < songs.size(); ++i)
             menu.addItem (i + 1, songs[i].isNotEmpty() ? songs[i] : String ("Untitled"), true, songs[i] == studio.currentSong());
@@ -1819,7 +1833,7 @@ MainComponent::MainComponent()
     mixer = std::make_unique<MixerPanel> (engine);
     addChildComponent (*mixer);
     mixer->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Mixer's own toolbar
-    mixer->toolbarRightReserveNarrow = RecordBandControl::narrowWidth + 8;   // (with many players: no "Into", an 80 px song menu)
+    mixer->toolbarRightReserveNarrow = RecordBandControl::narrowWidth + 8;   // (with many players: no "Song" caption, an 80 px song menu)
     mixer->onRightNarrow = [this] { placeRecordBand(); };
     mixer->onGoToStage = [this] { showMixer (false); };
     mixer->onShowOnStage = [this] (int channelId) { showMixer (false); stage->select (channelId); };
@@ -1870,6 +1884,8 @@ MainComponent::MainComponent()
     stage = std::make_unique<StagePanel> (engine);
     addAndMakeVisible (*stage);
     stage->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Stage's own toolbar
+    stage->toolbarRightReserveNoCaption = RecordBandControl::noCaptionWidth + 8;   // (a narrow Stage: no "Song" caption)
+    stage->onRightNarrow = [this] { placeRecordBand(); };
     stage->onShowPhones = [this] { showPhones(); };
     stage->onMessage = [this] (const String& text) { stageIdle = text; updateHelpLine(); };
     stage->onAudioSettings = [this] { showAudioSettings(); };
@@ -2031,10 +2047,12 @@ void MainComponent::placeRecordBand()
         return;
 
     const auto narrow = mixerShown && ! studioShown && mixer->wantsNarrowRight();
+    const auto noCaption = ! mixerShown && ! studioShown && stage->wantsNoCaption();
 
-    if (recordBand->narrow != narrow)
+    if (recordBand->narrow != narrow || recordBand->noCaption != noCaption)
     {
         recordBand->narrow = narrow;
+        recordBand->noCaption = noCaption;
         recordBand->repaint();
     }
 
@@ -2346,7 +2364,8 @@ void MainComponent::tabChanged()
 void MainComponent::showMixer (bool show, int mixOwnerId)
 {
     // the selection goes with the switch, both ways (one instrument selected on the Stage is that channel in the Mixer)
-    const auto handOver = show && ! mixerShown && stage->selected() != 0;
+    // (nobody selected on the Stage, Player settings closed: nobody on the Mixes tab either, so coming back does not open it)
+    const auto handOver = show && ! mixerShown;
 
     if (! show && mixerShown && mixer->selected() != 0)
         stage->select (mixer->selected());
@@ -2439,7 +2458,54 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
         }
 
         root->setProperty ("menus", var (menus));
+
+        {   // Record take: its caption, the song menu, and the new song's name field while it is open
+            auto* rb = new DynamicObject();
+            const auto rect = [this] (Rectangle<int> r)
+            {
+                const auto at = getLocalArea (recordBand.get(), r);
+                auto* o = new DynamicObject();
+                o->setProperty ("x", at.getX()); o->setProperty ("y", at.getY()); o->setProperty ("w", at.getWidth()); o->setProperty ("h", at.getHeight());
+                return var (o);
+            };
+            rb->setProperty ("caption", recordBand->captionW() > 0 ? RecordBandControl::caption : String());
+            rb->setProperty ("narrow", recordBand->narrow);
+            rb->setProperty ("noCaption", recordBand->noCaption);
+            rb->setProperty ("rect", rect (recordBand->getLocalBounds()));
+            rb->setProperty ("captionRect", rect (recordBand->captionArea()));
+            rb->setProperty ("songRect", rect (recordBand->songArea()));
+            rb->setProperty ("songHelp", RecordBandControl::songHelp);
+            rb->setProperty ("captionFits", GlyphArrangement::getStringWidthInt (ui::caption(), RecordBandControl::caption) + 6 <= recordBand->captionArea().getWidth());
+
+            if (auto* field = recordBand->songField())
+            {
+                rb->setProperty ("fieldHint", field->getTextToShowWhenEmpty());
+                rb->setProperty ("fieldTooltip", field->getTooltip());
+                rb->setProperty ("fieldText", field->getText());
+            }
+
+            root->setProperty ("recordBand", var (rb));
+        }
+
         File (words[1]).replaceWithText (JSON::toString (var (root)));
+        return true;
+    }
+
+    if (words[0] == "windowsize")   // windowsize <w> <h>: the window's contents at that size (below the smallest the app allows too, to see what gives way)
+    {
+        if (auto* window = findParentComponentOfClass<ResizableWindow>())
+            window->setContentComponentSize (words[1].getIntValue(), words[2].getIntValue());
+
+        return true;
+    }
+
+    if (words[0] == "newsongfield")   // newsongfield open|close: Record take's "New song..." field, as the menu item opens it (close: Escape)
+    {
+        if (words[1] == "open")
+            recordBand->startNewSong();
+        else if (auto* field = recordBand->songField(); field != nullptr && field->onEscapeKey != nullptr)
+            field->onEscapeKey();
+
         return true;
     }
 

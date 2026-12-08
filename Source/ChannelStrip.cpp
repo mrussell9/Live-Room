@@ -19,6 +19,46 @@ void drawChevron (Graphics& g, Point<float> centre, bool open, Colour colour)
 }
 
 //==============================================================================
+StringArray ChannelStrip::nameLinesFor (const String& name, int room)
+{
+    // one line if it fits (a single word may be drawn up to 15% narrower); else two, split at the space that suits
+    // both lines best; an empty array when even that does not show it whole
+    const auto font = ui::plateName();
+    const auto fits = [&] (const String& line) { return widthOfText (font, line) * nameSquash <= (float) room; };
+
+    if (fits (name))
+        return { name };
+
+    auto best = -1;
+    auto bestWidth = INT_MAX;
+
+    for (int i = name.indexOfChar (' '); i > 0; i = name.indexOfChar (i + 1, ' '))
+    {
+        const auto a = name.substring (0, i).trimEnd(), b = name.substring (i + 1).trimStart();
+
+        if (fits (a) && fits (b) && jmax (widthOfText (font, a), widthOfText (font, b)) < bestWidth)
+        {
+            best = i;
+            bestWidth = jmax (widthOfText (font, a), widthOfText (font, b));
+        }
+    }
+
+    if (best < 0)
+        return {};
+
+    return { name.substring (0, best).trimEnd(), name.substring (best + 1).trimStart() };
+}
+
+bool ChannelStrip::nameIsCut() const
+{
+    if (plateArea.isEmpty() || size == Size::row || size == Size::panel)
+        return false;
+
+    const auto lines = nameLinesFor (name, nameRoomFor (getWidth(), size == Size::master));
+    return lines.isEmpty() || lines.size() > nameLines;
+}
+
+//==============================================================================
 ChannelStrip::ChannelStrip()
 {
     setWantsKeyboardFocus (false);
@@ -110,7 +150,7 @@ void ChannelStrip::drawTag (Graphics& g, Rectangle<int> area, const String& tag,
 {
     const auto font = ui::font (10.0f, ui::Weight::bold);
     const auto width = widthOfText (font, tag) + 8;
-    const auto box = area.removeFromRight (width).withSizeKeepingCentre (width, 12);
+    const auto box = area.removeFromRight (width).withSizeKeepingCentre (width, 14);
     g.setColour (colour);
     g.fillRoundedRectangle (box.toFloat(), ui::corner);
     g.setColour (ui::textOnLit);
@@ -290,7 +330,7 @@ void ChannelStrip::layout()
     const auto panel = size == Size::panel, narrow = compact();
     auto area = getLocalBounds().withTrimmedRight (1);   // (the last pixel is the line between strips)
     bodyArea = area;
-    plateArea = panel ? area.removeFromTop (hasPlate ? 44 : 0) : area.removeFromBottom (37);
+    plateArea = panel ? area.removeFromTop (hasPlate ? 44 : 0) : area.removeFromBottom (plateHeightFor (jlimit (1, 2, nameLines)));
     levelsArea = faderArea = meterArea = clipArea = valueArea = peakArea = {};
 
     // the sections, from the top
@@ -372,9 +412,9 @@ void ChannelStrip::layout()
     // the plate's second line, when it is a link: as wide as its words (so the rest of the plate still selects)
     if (subLink && ! panel && plateArea.getHeight() > 30)
     {
-        const auto inset = narrow ? 4 : 5;
+        const auto inset = size == Size::master ? 5 : narrow ? 3 : 5;
         const auto words = jmin (widthOfText (ui::small(), subName) + 2, plateArea.getWidth() - inset * 2);
-        parts.push_back ({ Part::linkPart, -1, -1, { plateArea.getX() + inset, plateArea.getY() + 20, words, 15 } });
+        parts.push_back ({ Part::linkPart, -1, -1, { plateArea.getX() + inset, plateArea.getBottom() - 4 - 15, words, 15 } });
     }
 
     parts.push_back ({ Part::platePart, -1, -1, plateArea });
@@ -704,32 +744,50 @@ void ChannelStrip::paint (Graphics& g)
         }
 
         const auto faded = quiet || standby;
-        auto text = plate.reduced (narrow ? 4 : panel ? 8 : 5, 0);
-        g.setFont (ui::font (panel ? 13.0f : 12.0f, ui::Weight::bold));
-        g.setColour (faded ? ui::text3 : ui::text1);
+        auto text = plate.reduced (panel ? 8 : size == Size::master ? 5 : narrow ? 3 : 5, 0);
 
-        {   // (a name too long for the plate is cut short with an ellipsis)
-            auto first = text.withHeight (16).translated (0, panel ? 5 : 2);
-            const auto nameWidth = widthOfText (g.getCurrentFont(), name);
+        if (panel)
+        {
+            g.setFont (ui::font (13.0f, ui::Weight::bold));
+            g.setColour (faded ? ui::text3 : ui::text1);
+            auto first = text.withHeight (17).translated (0, 5);
+            g.drawText (name, first, Justification::centredLeft, true);
+            g.setColour (faded ? ui::textOff.brighter (0.25f) : ui::text3);
+            g.setFont (ui::small());
+            g.drawFittedText (subName, text.withTop (first.getBottom()).withHeight (15), Justification::centredLeft, 1, 0.85f);
+        }
+        else
+        {
+            // the name, on one line or two, never cut short (Design/04 1.4); then the player, with "own" at its right end
+            text.removeFromTop (4);
+            const auto second = text.removeFromBottom (4 + 15).withTrimmedBottom (4);
+            auto lines = nameLinesFor (name, text.getWidth());
+
+            if (lines.isEmpty() || lines.size() > nameLines)   // (it cannot show whole: squeezed as far as the type allows, then an ellipsis)
+                lines = { name };
+
+            g.setFont (ui::plateName());
+            g.setColour (faded ? ui::text3 : ui::text1);
+            auto nameArea = text;
+
+            for (const auto& line : lines)
+                g.drawFittedText (line, nameArea.removeFromTop (nameLineHeight), Justification::centredLeft, 1, nameSquash);
+
+            auto sub = second;
 
             if (tag.isNotEmpty())
             {
                 const auto tagWidth = widthOfText (ui::font (10.0f, ui::Weight::bold), tag) + 8;
-                const auto at = jmin (first.getX() + nameWidth + 5, first.getRight() - tagWidth);
-                drawTag (g, { at, first.getY(), tagWidth, first.getHeight() }, tag, tagColour.isTransparent() ? identity : tagColour);
-                first.setRight (at - 3);
-                g.setColour (faded ? ui::text3 : ui::text1);
-                g.setFont (ui::font (panel ? 13.0f : 12.0f, ui::Weight::bold));
+                drawTag (g, sub, tag, tagColour.isTransparent() ? identity : tagColour);
+                sub.removeFromRight (tagWidth + 3);
             }
 
-            g.drawText (name, first, Justification::centredLeft, true);
-            g.setColour (subLink ? (over.what == Part::linkPart ? ui::text1 : ui::text2) : faded ? ui::textOff.brighter (0.25f) : ui::text3);
+            g.setColour (subLink ? (over.what == Part::linkPart ? ui::text1 : ui::text2) : faded ? ui::textOff.brighter (0.25f) : ui::text2);
             g.setFont (ui::small());
-            const auto second = text.withTop (first.getBottom()).withHeight (14);
-            g.drawFittedText (subName, second, Justification::centredLeft, 1, 0.85f);
+            g.drawFittedText (subName, sub, Justification::centredLeft, 1, 0.85f);
 
             if (subLink)   // a link: underlined, brighter when pointed at
-                g.fillRect (second.getX(), second.getBottom() - 1, jmin (widthOfText (ui::small(), subName), second.getWidth()), 1);
+                g.fillRect (sub.getX(), sub.getBottom() - 1, jmin (widthOfText (ui::small(), subName), sub.getWidth()), 1);
         }
     }
 

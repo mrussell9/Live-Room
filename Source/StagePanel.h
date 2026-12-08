@@ -29,6 +29,7 @@ public:
     void tick();
     void select (int memberId);        // a player or one of their instruments (0: nobody)
     int selected() const               { return selectedId; }
+    bool settingsWanted() const        { return selectedId != 0 && ! engine.members.isEmpty(); }   // Player settings is open while someone is selected
     void saveNewScene();               // the band as it is now, as a new scene after the current one, then its name is typed
     void updateScene();                // the current scene replaced with the band as it is now (the setlist's Update, Cmd S)
     String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do stagetab ..."): puts the tab in a given state
@@ -44,6 +45,9 @@ public:
     void closeAddSheet();
     void added (int memberId);         // something was just added: it selected, the inspector open
     int toolbarRightReserve = 0;       // room left free at the toolbar's right end for Record take
+    int toolbarRightReserveNoCaption = 0;   // the same without its "Song" caption, when the toolbar gives way
+    std::function<void()> onRightNarrow;    // wantsNoCaption() changed: the window places Record take again
+    bool wantsNoCaption() const        { return noCaption; }
 
     RoomComponent room;
 
@@ -120,6 +124,7 @@ private:
     int presetTurn = 0, presetTicks = 0, recordingTicks = 0;
     bool shownRecording = false;       // whether a take was being recorded when the markers were last filled
     int laneCount = 0, laneTop = 0;    // the markers' lanes along the front of the room (0, 1, 2 or more), and the top of the upper one
+    Point<int> floorAt { -1, -1 };     // (a test copy: where the last "floor" click landed, in the room)
     String openedRow;                  // (a test copy: the Player settings row a warning's click opened, last)
     Component hidden;                  // the input and plugin menus are the Stage's own ChannelControls, borrowed
     int menuTarget = 0;
@@ -134,6 +139,7 @@ private:
     TextButton previousButton;
     TextButton signatureButton { "4/4" }, tapButton { "Tap" };
     std::unique_ptr<Drawn> sceneSelector, nextButton, clickButton, beatLights;
+    bool noCaption = false;            // (a narrow window: Record take without its "Song" caption)
     bool nextShort = false;            // (a narrow window: Next keeps its word and arrow, not the scene's name)
     std::unique_ptr<TempoField> tempo;
     std::unique_ptr<TextEditor> sceneName;   // the name of a scene being typed, over the selector

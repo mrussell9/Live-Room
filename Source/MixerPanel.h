@@ -106,7 +106,7 @@ private:
     ChannelStrip* selectedStrip() const;
     void later()                       { stale = true; }   // something changed: catch up on the next tick
 
-    static constexpr int barHeight = ui::toolbarHeight, bandHeight = 26, groupHeight = 20, groupGap = 2;
+    static constexpr int barHeight = ui::toolbarHeight, bandHeight = 26, groupHeight = 22, groupGap = 4;
     static constexpr int roomGroupId = -3;   // the Room group's "owner"
 
     Engine& engine;
@@ -148,6 +148,7 @@ private:
     Rectangle<int> bandArea;
     Viewport viewport;
     int stripWidth = ChannelStrip::maxStripWidth;   // every strip's width, from layoutStrips
+    int nameLines = 1;                 // the lines every plate keeps for its name (2 when a name needs them at this width)
     bool stripsScroll = false;         // whether they need more than the area (at 64 px each)
     std::unique_ptr<Content> content;
     OwnedArray<ChannelStrip> strips;

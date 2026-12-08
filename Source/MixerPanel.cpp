@@ -411,12 +411,15 @@ public:
     std::vector<Rectangle<int>> gaps;   // the line after each group
     std::function<void (int ownerId)> onFold;
 
-    static Rectangle<int> arrowOf (const Head& head)   { return head.area.withTrimmedLeft (3).withWidth (16); }
+    static Rectangle<int> arrowOf (const Head& head)   { return head.area.withTrimmedTop (3).withTrimmedLeft (3).withWidth (16); }
 
     void paint (Graphics& g) override
     {
+        // Each player's strips read as one unit (owner's review, 2026-12-08): a head the width of the group, filled
+        // with the player's colour and a solid line of it along the top, and a 4 px gutter, as dark as a well, between
+        // one group and the next. The Room group's head is neutral grey (it is nobody's).
         g.fillAll (ui::bg1);
-        g.setColour (ui::bg0);
+        g.setColour (ui::lineDark);
 
         for (const auto& gap : gaps)
             g.fillRect (gap);
@@ -424,13 +427,20 @@ public:
         for (const auto& head : heads)
         {
             auto area = head.area;
+            const auto room = head.ownerId == roomGroupId;
             g.setColour (ui::bg3);
             g.fillRect (area);
+
+            if (! room)
+            {
+                g.setColour (head.colour.withAlpha (0.30f));
+                g.fillRect (area);
+            }
+
+            g.setColour (room ? ui::tick : head.colour);
+            g.fillRect (area.removeFromTop (3));
             g.setColour (ui::lineDark);
             g.fillRect (area.removeFromBottom (1));
-            g.fillRect (area.removeFromRight (1));
-            g.setColour (head.colour);
-            g.fillRect (area.removeFromLeft (3));
 
             // the fold arrow: pointing down while the group is open, right while it is folded
             const auto arrow = arrowOf (head).toFloat().withSizeKeepingCentre (8.0f, 8.0f);
@@ -439,11 +449,11 @@ public:
             if (head.folded)   p.addTriangle (arrow.getX() + 1.5f, arrow.getY(), arrow.getRight() - 0.5f, arrow.getCentreY(), arrow.getX() + 1.5f, arrow.getBottom());
             else               p.addTriangle (arrow.getX(), arrow.getY() + 1.5f, arrow.getRight(), arrow.getY() + 1.5f, arrow.getCentreX(), arrow.getBottom() - 0.5f);
 
-            g.setColour (over == head.ownerId ? ui::text1 : ui::text3);
+            g.setColour (over == head.ownerId ? ui::text1 : ui::text2);
             g.fillPath (p);
-            area.removeFromLeft (16);
+            area.removeFromLeft (19);
             g.setColour (ui::text1);
-            g.setFont (ui::font (11.0f, ui::Weight::bold));
+            g.setFont (ui::heading());
             g.drawText (head.name, area.withTrimmedRight (4), Justification::centredLeft, true);
         }
     }
@@ -1280,7 +1290,7 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
         strip.quiet = c->muted;
         // muted (on the Stage, for everyone) says so on the plate in every mix, as a link to the Stage
         const auto mutedLink = c->muted && ! c->standby;
-        strip.subName = c->standby ? channel.player + " · " + words::standby
+        strip.subName = c->standby ? (mine ? words::standby : channel.player + " · " + words::standby)   // (own: the "own" tag already says whose)
                       : mutedLink ? words::mutedForEveryone
                       : channel.player;
         strip.subLink = mutedLink;
@@ -1590,14 +1600,25 @@ void MixerPanel::paint (Graphics& g)
     // the head over the pinned strip (a player's mix only)
     if (! pinnedHead.isEmpty())
     {
-        g.setColour (ui::bg3);
+        // a gutter the full height at its left, as between groups: the mix's own level is apart from its channels
+        g.setColour (ui::lineDark);
+        g.fillRect (pinnedHead.getX() - groupGap, pinnedHead.getY(), groupGap, getHeight() - pinnedHead.getY());
+        g.setColour (ui::bg4);
         g.fillRect (pinnedHead);
+
+        if (owner != nullptr)
+        {
+            g.setColour (colourOf (*owner).withAlpha (0.30f));
+            g.fillRect (pinnedHead);
+            g.setColour (colourOf (*owner));
+            g.fillRect (pinnedHead.withHeight (3));
+        }
+
         g.setColour (ui::lineDark);
         g.fillRect (pinnedHead.withHeight (1).withY (pinnedHead.getBottom() - 1));
-        g.fillRect (pinnedHead.withWidth (1));
-        g.setColour (ui::text2);
-        g.setFont (ui::font (11.0f, ui::Weight::bold));
-        g.drawText ("Mix", pinnedHead.reduced (6, 0), Justification::centredLeft, false);
+        g.setColour (ui::text1);
+        g.setFont (ui::heading());
+        g.drawText ("Mix", pinnedHead.withTrimmedTop (3).reduced (6, 0), Justification::centredLeft, false);
     }
 
     // with no players: the empty state, centred where the strips would be
@@ -1739,6 +1760,10 @@ void MixerPanel::resized()
     // --- a player's mix: their mix's own strip pinned at the right (the Main mix has none)
     const auto pinned = mixOwner() != nullptr;
     auto pin = pinned ? area.removeFromRight (ChannelStrip::masterWidth) : Rectangle<int>();
+
+    if (pinned)
+        area.removeFromRight (groupGap);   // (the gutter between the channels and the mix's own strip)
+
     pinnedHead = pin.removeFromTop (pinned ? groupHeight : 0);
     masterStrip.setBounds (pin);
     masterStrip.setVisible (pinned);
@@ -1780,6 +1805,25 @@ void MixerPanel::layoutStrips()
     stripWidth = shownStrips == 0 ? ChannelStrip::maxStripWidth
                                   : jlimit (ChannelStrip::minStripWidth, ChannelStrip::maxStripWidth, room / shownStrips);
     stripsScroll = shownStrips * stripWidth > room;   // (the scroll bar takes its room only when it is there, so faders stay in line with the pinned strip)
+
+    // the plates keep two lines for the name when any shown name needs them at this width, so the faders stay in line
+    nameLines = 1;
+
+    for (const auto& c : channels)
+        if (! (hideRoom && c.id == Engine::studioChannelId))
+            nameLines = jmax (nameLines, ChannelStrip::linesNeeded (c.name, stripWidth));
+
+    for (auto* strip : strips)
+        if (std::exchange (strip->nameLines, nameLines) != nameLines)
+            strip->contentChanged();
+
+    for (auto* strip : summaries)
+        if (std::exchange (strip->nameLines, nameLines) != nameLines)
+            strip->contentChanged();
+
+    if (std::exchange (masterStrip.nameLines, nameLines) != nameLines)
+        masterStrip.contentChanged();
+
     const auto height = jmax (100, viewport.getHeight() - (stripsScroll ? viewport.getScrollBarThickness() : 0));
     auto x = 0;
     content->heads.clear();
@@ -1932,6 +1976,11 @@ var describeStrip (const ChannelStrip& s, int id, const Component& window)
     o->setProperty ("washRect", s.washArea().isEmpty() ? var() : rectIn (s, s.washArea(), window));
     o->setProperty ("subLink", s.subLink);
     o->setProperty ("compact", s.compact());
+    o->setProperty ("nameLines", s.nameLines);
+    o->setProperty ("nameCut", s.nameIsCut());   // (the name cannot show whole on its plate)
+    o->setProperty ("nameAs", ChannelStrip::nameLinesFor (s.name, ChannelStrip::nameRoomFor (s.getWidth(), s.size == ChannelStrip::Size::master)).joinIntoString ("|"));
+    o->setProperty ("rect", rectIn (s, s.getLocalBounds(), window));
+    o->setProperty ("plateRect", rectIn (s, s.plateBounds(), window));
     o->setProperty ("faderHelp", s.faderHelpName + ": " + s.faderHelp);
     StringArray letters;
 
@@ -2037,6 +2086,8 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("contentWidth", content->getWidth());
         root->setProperty ("viewWidth", viewport.getViewWidth());
         root->setProperty ("stripWidth", stripWidth);
+        root->setProperty ("nameLines", nameLines);
+        root->setProperty ("groupGap", groupGap);
         root->setProperty ("scrolls", stripsScroll);
         root->setProperty ("pinned", masterStrip.isVisible() ? "mix" : "none");
         root->setProperty ("moreMe", moreMeControl->isEnabled() ? var (moreMe (selectedMix)) : var());
@@ -2111,6 +2162,7 @@ String MixerPanel::test (const StringArray& w)
             o->setProperty ("name", head.name);
             o->setProperty ("folded", head.folded);
             o->setProperty ("rect", rectIn (*content, head.area, *window));
+            o->setProperty ("tinted", head.ownerId != roomGroupId);   // (filled with the player's colour; the Room group's is grey)
             headList.add (var (o));
         }
 
