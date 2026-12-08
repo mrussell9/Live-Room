@@ -106,7 +106,7 @@ private:
     ChannelStrip* selectedStrip() const;
     void later()                       { stale = true; }   // something changed: catch up on the next tick
 
-    static constexpr int barHeight = ui::toolbarHeight, bandHeight = 26, groupHeight = 22, groupGap = 4;
+    static constexpr int barHeight = ui::toolbarHeight, bandHeight = 26, groupHeight = 22, groupHeight2 = 38, groupGap = 4;   // (a head of one line, of two)
     static constexpr int roomGroupId = -3;   // the Room group's "owner"
 
     Engine& engine;
@@ -158,6 +158,9 @@ private:
     Array<int> summaryIds;             // which group each summary strip stands for
     ChannelStrip masterStrip;          // a player's mix level (hidden in the Main mix)
     Rectangle<int> pinnedHead;
+    Rectangle<int> pinArea;            // the pinned strip and its head (a player's mix)
+    int headHeight = groupHeight;      // every group head's height: groupHeight2 when any head's name takes two lines
+    int headLines = 1;
     TextButton stageButton { "Go to Stage" };
     Rectangle<int> emptyArea;
 

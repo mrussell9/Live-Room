@@ -263,6 +263,28 @@ private:
         {
             File (line.fromFirstOccurrenceOf ("dump ", false, false).trim()).replaceWithText (JSON::toString (describe()));
         }
+        else if (what == "rulertext")
+        {
+            // rulertext <file>: the ruler's words as the last paint drew them (after repainting it whole)
+            view.ruler.repaint();
+            Image probe (Image::ARGB, jmax (1, view.ruler.getWidth()), jmax (1, view.ruler.getHeight()), true);
+            Graphics pg (probe);
+            view.ruler.paintEntireComponent (pg, false);
+            Array<var> list;
+
+            for (const auto& t : view.ruler.drawnText)
+            {
+                auto* o = new DynamicObject();
+                o->setProperty ("text", t.text);
+                o->setProperty ("x", t.area.getX());
+                o->setProperty ("y", t.area.getY());
+                o->setProperty ("w", t.area.getWidth());
+                o->setProperty ("h", t.area.getHeight());
+                list.add (var (o));
+            }
+
+            File (words[1]).replaceWithText (JSON::toString (var (list)));
+        }
         else if (what == "stats")
         {
             auto* o = new DynamicObject();

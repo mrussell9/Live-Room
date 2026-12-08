@@ -49,6 +49,45 @@ StringArray ChannelStrip::nameLinesFor (const String& name, int room)
     return { name.substring (0, best).trimEnd(), name.substring (best + 1).trimStart() };
 }
 
+ChannelStrip::PlateLine ChannelStrip::plateLine() const
+{
+    PlateLine line;
+    const auto room = (float) nameRoomFor (getWidth(), size == Size::master);
+    const auto font = ui::small();
+    const auto tagRoom = tag.isEmpty() ? 0.0f : (float) (widthOfText (ui::font (10.0f, ui::Weight::bold), tag) + 8 + 3);
+    const auto fits = [&] (const String& text, float left) { return text.isEmpty() || widthOfText (font, text) * 0.85f <= left; };
+    const auto both = subLead.isNotEmpty() && subName.isNotEmpty() ? subLead + " · " + subName : String();
+
+    line.tag = tag.isNotEmpty();
+    line.words = subName;
+
+    if (subLead.isEmpty())
+    {
+        if (! fits (subName, room - tagRoom))
+            line.tag = false;   // ("standby" wins over "own": the stronger wash on the fader still marks their own)
+    }
+    else if (subName.isEmpty())
+    {
+        if (fits (subLead, room - tagRoom))   line.words = subLead;   // (the player's name; or the "own" tag alone, or nothing: the group head names them)
+    }
+    else if (fits (both, room - tagRoom))     { line.words = subName; line.lead = subLead; }
+    else if (! fits (subName, room - tagRoom)) line.tag = false;
+
+    line.cut = ! fits (line.words.isEmpty() || line.lead.isEmpty() ? line.words : both, room - (line.tag ? tagRoom : 0.0f));
+    return line;
+}
+
+String ChannelStrip::plateLineText() const
+{
+    const auto line = plateLine();
+    auto text = line.lead.isNotEmpty() ? line.lead + " · " + line.words : line.words;
+
+    if (line.tag)
+        text = (text + " " + tag).trim();
+
+    return text;
+}
+
 bool ChannelStrip::nameIsCut() const
 {
     if (plateArea.isEmpty() || size == Size::row || size == Size::panel)
@@ -774,8 +813,9 @@ void ChannelStrip::paint (Graphics& g)
                 g.drawFittedText (line, nameArea.removeFromTop (nameLineHeight), Justification::centredLeft, 1, nameSquash);
 
             auto sub = second;
+            const auto line = plateLine();
 
-            if (tag.isNotEmpty())
+            if (line.tag)
             {
                 const auto tagWidth = widthOfText (ui::font (10.0f, ui::Weight::bold), tag) + 8;
                 drawTag (g, sub, tag, tagColour.isTransparent() ? identity : tagColour);
@@ -784,10 +824,11 @@ void ChannelStrip::paint (Graphics& g)
 
             g.setColour (subLink ? (over.what == Part::linkPart ? ui::text1 : ui::text2) : faded ? ui::textOff.brighter (0.25f) : ui::text2);
             g.setFont (ui::small());
-            g.drawFittedText (subName, sub, Justification::centredLeft, 1, 0.85f);
+            const auto words = line.lead.isNotEmpty() ? line.lead + " · " + line.words : line.words;
+            g.drawFittedText (words, sub, Justification::centredLeft, 1, 0.85f);
 
             if (subLink)   // a link: underlined, brighter when pointed at
-                g.fillRect (sub.getX(), sub.getBottom() - 1, jmin (widthOfText (ui::small(), subName), sub.getWidth()), 1);
+                g.fillRect (sub.getX(), sub.getBottom() - 1, jmin (widthOfText (ui::small(), words), sub.getWidth()), 1);
         }
     }
 

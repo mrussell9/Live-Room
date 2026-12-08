@@ -59,7 +59,11 @@ const String deleteButton = "Delete";
 const String cancel = "Cancel";
 
 // the markers
-String markerHelp (int n)                    { return String (n) + (n == 1 ? " instrument" : " instruments") + dot + "Click: select" + dot + "Their settings are at the right"; }
+// (Player settings open: "Their settings are at the right"; closed, nothing is at the right: the click opens it)
+String markerHelp (int n, bool settingsOpen)
+{
+    return String (n) + (n == 1 ? " instrument" : " instruments") + dot + (settingsOpen ? "Click: select" + dot + "Their settings are at the right" : String ("Click to open their settings"));
+}
 const String addTo = "Add to ";
 const String addToHelp = "A microphone, an audio source or another instrument.";
 const String liveName = "Live";
@@ -511,7 +515,7 @@ public:
 
     void mouseMove (const MouseEvent& e) override
     {
-        String title = name, text = words::markerHelp ((int) rows.size());
+        String title = name, text = markerHelpText();
 
         if (hearsArea.contains (e.getPosition()))
         {
@@ -529,6 +533,8 @@ public:
         if (getProperties()[ui::helpTextId].toString() != text)
             ui::setHelp (*this, title, text);
     }
+
+    String markerHelpText() const   { return words::markerHelp ((int) rows.size(), panel.settingsWanted()); }
 
     void mouseEnter (const MouseEvent&) override   { panel.room.setHover (ownerId); panel.repaint(); }
     void mouseExit (const MouseEvent&) override    { if (panel.room.hoverId == ownerId) { panel.room.setHover (0); panel.repaint(); } }
@@ -1718,6 +1724,7 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     room.onActivate = [this] (int id, Component*) { activate (id); };
     room.onPick = [this] (int id) { select (id); };   // (empty floor: nobody, and Player settings closes)
     room.onLayout = [this] { placeMarkers(); };
+    room.paintAbove = [this] (Graphics& g) { paintLeaders (g); };   // (the leaders: under the markers, which sit over the room)
     picker = std::make_unique<ChannelControls> (hidden, engine, [this] { return engine.find (menuTarget); });
     emptyCard = std::make_unique<EmptyCard> (*this);
     addChildComponent (*emptyCard);
@@ -2988,19 +2995,20 @@ void StagePanel::layoutToolbar()
     /*  Left to right: Add player | previous, scene, Next | click, tempo, time signature, Tap, beat lights, and at the
         right end the window's Record take with its "Song" caption. Nothing in it changes with a mode, because there is
         none. When the window is narrow, items leave in this order: beat lights, the scene name on Next (it keeps "Next"
-        and the arrow), Record take's "Song" caption, Add player's words (the plus stays), the time signature.
+        and the arrow), Add player's words (the plus stays), the time signature, and last Record take's "Song" caption
+        (it says what Record take records into; a bare song name beside it did not).
     */
     auto bar = Rectangle<int> (0, 0, getWidth(), barHeight).withTrimmedBottom (1).reduced (8, 0);
     const auto groupGap = 15;
     const auto addWidth = GlyphArrangement::getStringWidthInt (ui::strong(), "+  " + words::addPlayer) + 22;
 
-    bool shed[5] {};   // beats, next's name, the "Song" caption, add words, signature
-    const auto reserve = [&] { return shed[2] && toolbarRightReserveNoCaption > 0 ? toolbarRightReserveNoCaption : toolbarRightReserve; };
+    bool shed[5] {};   // beats, next's name, add words, signature, the "Song" caption (the last to go: beginner-advocate, 2026-12-08)
+    const auto reserve = [&] { return shed[4] && toolbarRightReserveNoCaption > 0 ? toolbarRightReserveNoCaption : toolbarRightReserve; };
     const auto widthNeeded = [&]
     {
-        auto w = shed[3] ? 26 : addWidth;                                     // Add player
+        auto w = shed[2] ? 26 : addWidth;                                     // Add player
         w += groupGap + 22 + 2 + 190 + 2 + (shed[1] ? 64 : 186);               // previous, scene, Next
-        w += groupGap + 26 + 4 + 82 + (shed[4] ? 0 : 4 + 38) + 4 + 40;         // click, tempo, signature, Tap
+        w += groupGap + 26 + 4 + 82 + (shed[3] ? 0 : 4 + 38) + 4 + 40;         // click, tempo, signature, Tap
         if (! shed[0]) w += 8 + 70;                                           // beat lights
         return w + reserve();
     };
@@ -3010,15 +3018,15 @@ void StagePanel::layoutToolbar()
 
     bar.removeFromRight (reserve());
 
-    if (std::exchange (noCaption, shed[2]) != shed[2] && onRightNarrow != nullptr)
+    if (std::exchange (noCaption, shed[4]) != shed[4] && onRightNarrow != nullptr)
         MessageManager::callAsync ([safe = SafePointer<StagePanel> (this)] { if (safe != nullptr && safe->onRightNarrow != nullptr) safe->onRightNarrow(); });
 
     const auto inBar = [&bar] (int width) { return bar.removeFromLeft (width).withSizeKeepingCentre (width, ui::controlHeight); };
     dividers.clearQuick();
     const auto divide = [&] { bar.removeFromLeft (7); dividers.add (bar.getX()); bar.removeFromLeft (8); };
 
-    addButton.setButtonText (shed[3] ? "+" : "+  " + words::addPlayer);
-    addButton.setBounds (inBar (shed[3] ? 26 : addWidth));
+    addButton.setButtonText (shed[2] ? "+" : "+  " + words::addPlayer);
+    addButton.setBounds (inBar (shed[2] ? 26 : addWidth));
 
     divide();
     previousButton.setBounds (inBar (22));
@@ -3035,9 +3043,9 @@ void StagePanel::layoutToolbar()
     clickButton->setBounds (inBar (26));
     bar.removeFromLeft (4);
     tempo->setBounds (inBar (82));
-    signatureButton.setVisible (! shed[4]);
+    signatureButton.setVisible (! shed[3]);
 
-    if (! shed[4])
+    if (! shed[3])
     {
         bar.removeFromLeft (4);
         signatureButton.setBounds (inBar (38));
@@ -3106,38 +3114,48 @@ Rectangle<int> StagePanel::noticeArea() const
     return Rectangle<int> (width, height).withCentre ({ room.getCentreX(), 0 }).withY (room.getY() + 10);
 }
 
-void StagePanel::paintOverChildren (Graphics& g)
+void StagePanel::paintLeaders (Graphics& g)
 {
     // the leaders: a thin line in the player's colour from the front of their gear to the top of their marker.
-    // With two lanes, the lower lane's would run behind the upper markers: only the selected and the pointed-at
-    // player's are drawn then, on top (one line crossing a marker at a time, never a web of them).
-    if (room.isVisible() && addSheet == nullptr)
+    // Drawn by the room, so they run under the markers, never across their words (beginner-advocate, 2026-12-08:
+    // with 12 players they crossed other markers' text). With two lanes, the lower lane's would run behind the upper
+    // markers: only the selected and the pointed-at player's are drawn then (never a web of them).
+    // (in the room's own coordinates)
+    leadersDrawn = 0;
+
+    if (! room.isVisible() || addSheet != nullptr)
+        return;
+
+    const auto origin = room.getPosition().toFloat();
+
+    for (auto* marker : markers)
     {
-        for (auto* marker : markers)
-        {
-            const auto selected = marker->ownerId == room.selectedId, pointed = marker->ownerId == room.hoverId;
+        const auto selected = marker->ownerId == room.selectedId, pointed = marker->ownerId == room.hoverId;
 
-            if (! marker->isVisible() || (marker->lane > 0 && ! selected && ! pointed))
-                continue;
+        if (! marker->isVisible() || (marker->lane > 0 && ! selected && ! pointed))
+            continue;
 
-            const auto mat = room.matOf (marker->ownerId) + room.getPosition().toFloat();
+        const auto mat = room.matOf (marker->ownerId);
 
-            if (mat.isEmpty())
-                continue;
+        if (mat.isEmpty())
+            continue;
 
-            const auto box = marker->getBounds().toFloat();
-            const auto from = Point<float> (mat.getCentreX(), mat.getBottom());
-            const auto to = Point<float> (jlimit (box.getX() + 12.0f, box.getRight() - 12.0f, from.x), box.getY());
+        const auto box = marker->getBounds().toFloat() - origin;
+        const auto from = Point<float> (mat.getCentreX(), mat.getBottom());
+        const auto to = Point<float> (jlimit (box.getX() + 12.0f, box.getRight() - 12.0f, from.x), box.getY());
 
-            if (to.y <= from.y + 1.0f)
-                continue;
+        if (to.y <= from.y + 1.0f)
+            continue;
 
-            auto* owner = engine.find (marker->ownerId);
-            g.setColour (selected ? ui::sel : owner != nullptr ? colourOf (*owner).withAlpha (0.6f) : ui::text3);
-            g.drawLine ({ from, to }, 1.0f);
-        }
+        auto* owner = engine.find (marker->ownerId);
+        g.setColour (selected ? ui::sel : owner != nullptr ? colourOf (*owner).withAlpha (0.6f) : ui::text3);
+        g.drawLine ({ from, to }, 1.0f);
+        ++leadersDrawn;
     }
+}
 
+void StagePanel::paintOverChildren (Graphics& g)
+{
     if (const auto area = noticeArea(); ! area.isEmpty())   // a take is being recorded and some live instruments are left out
     {
         g.setColour (ui::bg2.withAlpha (0.96f));
@@ -3951,10 +3969,22 @@ String StagePanel::test (const StringArray& w)
             }
 
             o->setProperty ("rows", rows);
+            o->setProperty ("help", mk->markerHelpText());   // (the help line over the marker's header)
             list.add (var (o));
         }
 
         root->setProperty ("markers", list);
+        {
+            // the leaders are drawn by the room, which lies under every marker (beginner-advocate, 2026-12-08)
+            auto under = true;
+
+            for (auto* mk : markers)
+                under = under && getIndexOfChildComponent (&room) < getIndexOfChildComponent (mk) && mk->getParentComponent() == this;
+
+            root->setProperty ("leadersBy", "room");
+            root->setProperty ("leadersUnderMarkers", under);
+            root->setProperty ("leadersDrawn", leadersDrawn);
+        }
         root->setProperty ("lanes", laneCount);
         root->setProperty ("laneTop", window->getLocalPoint (this, Point<int> (0, laneTop)).y);
         File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));

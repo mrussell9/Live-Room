@@ -26,53 +26,110 @@ void Ruler::paint (Graphics& g)
     const auto pixelsPerBeat = grid.samplesPerBeat / a.samplesPerPixel();
     const auto firstSample = a.scrollX + (double) (clip.getX() - 60) * a.samplesPerPixel();
     const auto lastSample = a.scrollX + (double) (clip.getRight() + 4) * a.samplesPerPixel();
-    auto bar = jmax ((int64) 0, (int64) std::floor (firstSample / perBar));
-    bar -= bar % grid.barStep;
 
-    g.setFont (ui::font (10.5f, ui::Weight::medium));
+    // The bar (and beat) numbers and the markers' names share the one row: a marker's name stops before the next
+    // number (cut with an ellipsis there), and a number that would sit under a marker's flag or name is left out,
+    // so no two words ever overlap (QA, 2026-12-08: "name5..."). Laid out first, then drawn.
+    const auto numberFont = ui::font (10.5f, ui::Weight::medium);
+    struct Label { int x, width; String text; bool beat; bool hidden = false; };
+    std::vector<Label> labels;
+    std::vector<int> barLines, beatLines;
+    const auto spanFirst = a.scrollX + (double) (clip.getX() - 180) * a.samplesPerPixel();
+    const auto spanLast = a.scrollX + (double) (clip.getRight() + 240) * a.samplesPerPixel();   // (numbers just outside the clip still stop a marker's name)
+    auto labelBar = jmax ((int64) 0, (int64) std::floor (jmin (firstSample, spanFirst) / perBar));
+    labelBar -= labelBar % grid.barStep;
 
-    for (; (double) bar * perBar <= lastSample; bar += grid.barStep)
+    for (; (double) labelBar * perBar <= spanLast; labelBar += grid.barStep)
     {
-        const auto x = roundToInt (a.xOf ((int64) std::llround ((double) bar * perBar)));
-        g.setColour (ui::line.brighter (0.25f));
-        g.fillRect (x, h - 11, 1, 11);
-        g.setColour (ui::text.withAlpha (0.78f));
-        g.drawText (String (bar + 1), x + 5, loopBand - 1, 60, h - loopBand - 4, Justification::centredLeft, false);
+        const auto x = roundToInt (a.xOf ((int64) std::llround ((double) labelBar * perBar)));
+        const auto text = String (labelBar + 1);
+        labels.push_back ({ x + 5, roundToInt (std::ceil (GlyphArrangement::getStringWidth (numberFont, text))), text, false });
+
+        if ((double) labelBar * perBar <= lastSample)
+            barLines.push_back (x);
 
         if (grid.beats && grid.barStep == 1)
             for (int beat = 1; beat < grid.beatsPerBar; ++beat)
             {
-                const auto bx = roundToInt (a.xOf ((int64) std::llround (((double) bar * grid.beatsPerBar + beat) * grid.samplesPerBeat)));
-                g.setColour (ui::line.brighter (0.1f));
-                g.fillRect (bx, h - 5, 1, 5);
+                const auto bx = roundToInt (a.xOf ((int64) std::llround (((double) labelBar * grid.beatsPerBar + beat) * grid.samplesPerBeat)));
+                beatLines.push_back (bx);
 
                 if (pixelsPerBeat >= 64.0)
                 {
-                    g.setColour (ui::dimText.withAlpha (0.8f));
-                    g.drawText (String (bar + 1) + "." + String (beat + 1), bx + 5, loopBand - 1, 60, h - loopBand - 4, Justification::centredLeft, false);
-                    g.setFont (ui::font (10.5f, ui::Weight::medium));
+                    const auto beatText = String (labelBar + 1) + "." + String (beat + 1);
+                    labels.push_back ({ bx + 5, roundToInt (std::ceil (GlyphArrangement::getStringWidth (numberFont, beatText))), beatText, true });
                 }
             }
     }
 
-    // markers: a small flag and a name
+    struct Name { int x; String text; int width; };
+    std::vector<Name> names;
+
     for (const auto& marker : a.project.tree)
         if (marker.hasType (ids::MARKER))
         {
             const auto x = roundToInt (a.xOf (numberIn (marker, ids::t)));
+            const auto text = textIn (marker, ids::name);
+            const auto start = x + 10;
+            auto end = start + jmin (110, roundToInt (std::ceil (GlyphArrangement::getStringWidth (ui::small(), text))));
 
-            if (x > clip.getX() - 120 && x < clip.getRight() + 4)
+            for (const auto& label : labels)   // (stops 4 px before the next number that starts after its flag)
+                if (label.x >= start && label.x - 4 < end)
+                    end = label.x - 4;
+
+            names.push_back ({ x, text, jmax (0, end - start) });
+
+            for (auto& label : labels)          // (a number under the flag or the name gives way)
+                if (label.x < start + jmax (0, end - start) + 2 && label.x + label.width > x - 2 && label.x < start)
+                    label.hidden = true;
+        }
+
+    drawnText.clear();
+    g.setFont (numberFont);
+
+    for (const auto x : barLines)
+    {
+        g.setColour (ui::line.brighter (0.25f));
+        g.fillRect (x, h - 11, 1, 11);
+    }
+
+    for (const auto x : beatLines)
+    {
+        g.setColour (ui::line.brighter (0.1f));
+        g.fillRect (x, h - 5, 1, 5);
+    }
+
+    for (const auto& label : labels)
+        if (! label.hidden && label.x < clip.getRight() + 4 && label.x + label.width > clip.getX() - 4)
+        {
+            g.setColour (label.beat ? ui::dimText.withAlpha (0.8f) : ui::text.withAlpha (0.78f));
+            g.drawText (label.text, label.x, loopBand - 1, 60, h - loopBand - 4, Justification::centredLeft, false);
+            drawnText.push_back ({ label.text, { label.x, loopBand - 1, label.width, h - loopBand - 4 } });
+        }
+
+    // markers: a small flag and a name
+    for (const auto& name : names)
+    {
+        const auto x = name.x;
+
+        if (x > clip.getX() - 120 && x < clip.getRight() + 4)
+        {
+            Path flag;
+            flag.addTriangle ((float) x, (float) loopBand, (float) x + 7.0f, (float) loopBand + 4.0f, (float) x, (float) loopBand + 8.0f);
+            g.setColour (ui::green);
+            g.fillPath (flag);
+            g.fillRect (x, loopBand, 1, h - loopBand);
+
+            if (name.width >= 12)
             {
-                Path flag;
-                flag.addTriangle ((float) x, (float) loopBand, (float) x + 7.0f, (float) loopBand + 4.0f, (float) x, (float) loopBand + 8.0f);
-                g.setColour (ui::green);
-                g.fillPath (flag);
-                g.fillRect (x, loopBand, 1, h - loopBand);
                 g.setFont (ui::small());
-                g.drawText (textIn (marker, ids::name), x + 10, loopBand - 2, 110, 12, Justification::centredLeft, true);
-                g.setFont (ui::font (10.5f, ui::Weight::medium));
+                g.drawText (name.text, x + 10, loopBand - 2, name.width, 12, Justification::centredLeft, true);
+                drawnText.push_back ({ name.text, { x + 10, loopBand - 2, jmin (name.width, roundToInt (std::ceil (GlyphArrangement::getStringWidth (ui::small(), name.text)))), 12 } });
             }
         }
+    }
+
+    g.setFont (numberFont);
 
     // the loop range, along the top: amber while the loop is on, grey while it is off
     if (const auto loop = a.loopShown(); loop.second > loop.first)

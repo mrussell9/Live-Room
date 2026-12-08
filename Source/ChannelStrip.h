@@ -71,7 +71,8 @@ public:
 
     // --- what it shows
     Size size = Size::strip;
-    String name, subName;                // the plate's two lines
+    String name, subName;                // the plate's two lines (subName: a state, "standby", "muted for everyone", or a plain second line)
+    String subLead;                      // the player's name before subName on the plate's second line, dropped first when the line is short (the group head names the player)
     String tag;                          // a small filled tag after the name ("own" on the listener's own channels, in the Mixer and the Stage inspector)
     Colour tagColour;                    // its colour (transparent: the identity colour)
     Colour identity { ui::text3 };       // the stripe along the plate (and the tag's colour)
@@ -120,6 +121,13 @@ public:
     static StringArray nameLinesFor (const String& name, int room);   // the name as drawn: one line, two, or (cut) nothing fits
     static int linesNeeded (const String& name, int stripWidth)       { return nameLinesFor (name, nameRoomFor (stripWidth)).size() > 1 ? 2 : 1; }
     bool nameIsCut() const;              // (a test copy) whether the plate cannot show its whole name in nameLines lines
+
+    /*  The plate's second line as drawn (Design/04 1.4): the player's name (subLead), then the state (subName), then the
+        "own" tag. Nothing is cut short: the player's name goes first when the line is short, then "own" if "standby" or
+        "muted for everyone" needs the room; "own" alone stands for the player on their own channels. */
+    struct PlateLine { String lead, words; bool tag = false; bool cut = false; };
+    PlateLine plateLine() const;
+    String plateLineText() const;        // (a test copy) the line as read: "John · standby", "own", "standby own"
     Rectangle<int> plateBounds() const   { return plateArea; }
 
     // --- what the user did

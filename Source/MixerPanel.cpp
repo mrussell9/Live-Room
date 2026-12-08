@@ -31,7 +31,7 @@ const String editing = "Editing";
 String bandHelp (const String& player)         { return "You are changing what " + player + " hears. Press 0 to go back to the Main mix."; }
 const String ownTag = "own";
 String groupHelp (const String& player)        { return player + "'s channels. Click the arrow to fold them into one strip."; }
-const String roomHelp = "What belongs to nobody: the song's playback. Click the arrow to fold it into one strip.";
+const String roomHelp = "The song's playback: how loud it is in these headphones. Click the arrow to fold it into one strip.";
 String foldedHeadHelp (const String& name)     { return name + ", folded. Click the arrow or double-click the strip to open it again."; }
 const String mainMixFacts = "What the room hears";
 const String songNotInMain = "Song playback: players' headphones only";
@@ -89,7 +89,7 @@ String foldedPlateHelp (const String& name, int n)
 String foldedMeterHelp (const String& name)    { return "The loudest of " + name + "'s channels right now."; }
 
 // the Song strip, in the Room group (player mixes only)
-const String roomGroup = "Room";
+const String roomGroup = "Song";   // (the group holds only the song's playback; it was "Room", which read as the room's speakers)
 const String songName = "Song";
 const String songMixSub = "Playback";
 String songMixHelp (const String& player)      { return "How loud playback is in " + player + "'s headphones."; }
@@ -330,11 +330,15 @@ public:
     MenuBox()   { setWantsKeyboardFocus (false); setRepaintsOnMouseActivity (true); }
 
     String text;
+    String shortText;                    // drawn instead when `text` does not fit whole ("Outputs 5-6" for "Outputs 5-6 (unavailable)": the orange says it, the band's warning says why)
     bool warn = false, open = false;
     Colour stripe;                       // a player's identity colour at the left edge (the mix menu, on a player's mix)
     std::function<void()> onClick;
 
     int idealWidth (const String& longest) const   { return 7 + textWidth (ui::body(), longest) + 18 + 4; }
+    int shortestWidth() const                      { return idealWidth (shortText.isNotEmpty() ? shortText : text); }
+    String shownText() const                       { return getWidth() >= idealWidth (text) || shortText.isEmpty() ? text : shortText; }
+    bool cut() const                               { return getWidth() < idealWidth (shownText()); }
 
     void paint (Graphics& g) override
     {
@@ -358,11 +362,25 @@ public:
 
         g.setColour (warn ? ui::warn : ui::text1);
         g.setFont (ui::body());
-        g.drawText (text, getLocalBounds().withTrimmedLeft (7).withTrimmedRight (18), Justification::centredLeft, true);
+        g.drawText (shownText(), getLocalBounds().withTrimmedLeft (7).withTrimmedRight (18), Justification::centredLeft, true);
     }
 
     void mouseDown (const MouseEvent&) override   { if (onClick != nullptr) onClick(); }
 };
+
+namespace
+{
+/** The metronome, as on the Stage toolbar's click button: a tall triangle with its arm. */
+void drawMetronome (Graphics& g, Rectangle<float> box, Colour colour)
+{
+    const auto c = box.getCentre();
+    Path body;
+    body.addTriangle (c.x - 4.5f, c.y + 6.0f, c.x + 4.5f, c.y + 6.0f, c.x, c.y - 6.5f);
+    g.setColour (colour);
+    g.strokePath (body, PathStrokeType (1.3f, PathStrokeType::curved, PathStrokeType::rounded));
+    g.drawLine (c.x, c.y + 3.5f, c.x + 4.5f, c.y - 4.0f, 1.3f);
+}
+}
 
 //==============================================================================
 /** HEARS THE CLICK in the toolbar (a player's mix only): a tick box and its words. While the band's click is off
@@ -373,9 +391,11 @@ public:
     ClickTick()   { setWantsKeyboardFocus (false); setRepaintsOnMouseActivity (true); }
 
     bool on = false, bandOff = false;
+    bool compact = false;    // the toolbar's last give-way but one: the tick box and a metronome, its name in the help line
     std::function<void()> onClick;
 
-    int idealWidth() const   { return 19 + textWidth (ui::body(), words::clickTickName) + 2; }
+    int idealWidth() const   { return compact ? compactWidth : 19 + textWidth (ui::body(), words::clickTickName) + 2; }
+    static constexpr int compactWidth = 19 + 16;
 
     void paint (Graphics& g) override
     {
@@ -393,6 +413,13 @@ public:
         }
 
         auto text = getLocalBounds().withTrimmedLeft (19);
+
+        if (compact)
+        {
+            drawMetronome (g, text.withWidth (16).toFloat(), bandOff ? ui::text3 : ui::text1);
+            return;
+        }
+
         g.setColour (bandOff ? ui::text3 : ui::text1);
         g.setFont (ui::body());
         g.drawText (words::clickTickName, text, Justification::centredLeft, false);
@@ -402,11 +429,78 @@ public:
 };
 
 //==============================================================================
+namespace
+{
+// A group head's name (Design/04 1.2, beginner-advocate 2026-12-08): like a strip's name, one line drawn up to 15%
+// narrower, else two lines (every head then takes two, so the strips stay in line), else a short form that stays
+// distinct ("Guitarist 2" -> "Gtr 2", "John Smith" -> "JS"), the whole name on hover. Never an ellipsis.
+constexpr float headSquash = 0.85f;
+
+bool headFits (const String& line, int room)
+{
+    return GlyphArrangement::getStringWidth (ui::heading(), line) * headSquash <= (float) room;
+}
+
+StringArray headLinesFor (const String& name, int room)   // one line, two, or nothing (it does not fit two)
+{
+    if (headFits (name, room))
+        return { name };
+
+    for (int i = name.lastIndexOfChar (' '); i > 0; i = name.substring (0, i).lastIndexOfChar (' '))
+    {
+        const auto a = name.substring (0, i).trimEnd(), b = name.substring (i + 1).trimStart();
+
+        if (headFits (a, room) && headFits (b, room))
+            return { a, b };
+    }
+
+    return {};
+}
+
+StringArray headShortForms (const String& name)   // the short forms to try, shortest last
+{
+    static const std::pair<const char*, const char*> known[] = {
+        { "guitarist", "Gtr" }, { "guitar", "Gtr" }, { "bassist", "Bass" }, { "drummer", "Drums" }, { "drums", "Drums" },
+        { "keyboardist", "Keys" }, { "keyboards", "Keys" }, { "keyboard", "Keys" }, { "vocalist", "Vox" }, { "vocals", "Vox" },
+        { "singer", "Vox" }, { "percussion", "Perc" }, { "percussionist", "Perc" } };
+    auto words = StringArray::fromTokens (name, " ", "");
+    words.removeEmptyStrings();
+    StringArray forms;
+    String abbreviated, initials;
+
+    for (const auto& word : words)
+    {
+        const auto number = word.containsOnly ("0123456789");
+        String shortWord = word;
+
+        for (const auto& [full, brief] : known)
+            if (word.equalsIgnoreCase (full))
+                shortWord = brief;
+
+        abbreviated << (abbreviated.isEmpty() ? "" : " ") << shortWord;
+        initials << (number ? (initials.isEmpty() ? word : " " + word) : word.substring (0, 1).toUpperCase());
+    }
+
+    if (abbreviated != name)  forms.add (abbreviated);
+
+    if (words.size() == 1 && name.length() > 3)   // (one long word: its first three letters, "Christopherson" -> "Chr")
+        forms.addIfNotAlreadyThere (name.substring (0, 3));
+
+    forms.addIfNotAlreadyThere (initials);
+    return forms;
+}
+}
+
+//==============================================================================
 /** What scrolls sideways: the strips. */
 class MixerPanel::Content final : public Component
 {
 public:
-    struct Head { Rectangle<int> area; String name; Colour colour; int ownerId = 0; bool folded = false, hasMix = false; };
+    struct Head { Rectangle<int> area; String name; Colour colour; int ownerId = 0; bool folded = false, hasMix = false;
+                  StringArray lines; bool shortened = false, cut = false; };   // (lines: the name as drawn; shortened: a short form, the whole name on hover)
+
+    static constexpr int nameLeft = 19, nameRight = 4, lineHeight = 16;
+    static int roomOf (int width)   { return width - nameLeft - nameRight; }
     std::vector<Head> heads;
     std::vector<Rectangle<int>> gaps;   // the line after each group
     std::function<void (int ownerId)> onFold;
@@ -451,10 +545,15 @@ public:
 
             g.setColour (over == head.ownerId ? ui::text1 : ui::text2);
             g.fillPath (p);
-            area.removeFromLeft (19);
+            area.removeFromLeft (nameLeft);
+            area.removeFromRight (nameRight);
             g.setColour (ui::text1);
             g.setFont (ui::heading());
-            g.drawText (head.name, area.withTrimmedRight (4), Justification::centredLeft, true);
+            const auto lines = head.lines.isEmpty() ? StringArray (head.name) : head.lines;
+            auto text = area.withSizeKeepingCentre (area.getWidth(), lineHeight * lines.size());
+
+            for (const auto& line : lines)   // (never an ellipsis: a line too long was given a short form instead)
+                g.drawFittedText (line, text.removeFromTop (lineHeight), Justification::centredLeft, 1, headSquash);
         }
     }
 
@@ -479,7 +578,7 @@ public:
             repaint();
         }
 
-        getProperties().set (ui::helpNameId, head != nullptr ? head->name : String());
+        getProperties().set (ui::helpNameId, head != nullptr ? head->name : String());   // (the whole name, also when the head shows a short form)
         getProperties().set (ui::helpTextId, head == nullptr ? String()
                                            : head->folded ? words::foldedHeadHelp (head->name)
                                            : head->hasMix ? words::groupHelp (head->name)
@@ -1210,9 +1309,11 @@ void MixerPanel::fill()
     // where this mix plays, and (a player's mix) whether they hear the click: one home each
     const auto output = outputOf (selectedMix);
     const auto outputTextBefore = outputBox->text;
+    const auto missing = output >= 0 && ! engine.outputChoices().contains (output);
     outputBox->text = output < 0 ? (owner != nullptr ? words::noHeadphones : words::outputOff)
-                    : engine.outputChoices().contains (output) ? shortOutput (Engine::outputName (output))
+                    : ! missing ? shortOutput (Engine::outputName (output))
                     : words::unavailable (shortOutput (Engine::outputName (output)));
+    outputBox->shortText = missing ? shortOutput (Engine::outputName (output)) : String();   // (never "(unavaila...": the output alone, in orange)
     outputBox->warn = outputWarning (selectedMix).isNotEmpty();
     ui::setHelp (*outputBox, owner != nullptr ? words::hearsCaption : words::outputCaption,
                  words::outputHelp (owner != nullptr ? owner->name : String()) + warningHelp (selectedMix));
@@ -1274,6 +1375,7 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
         // The engine has a level for playback in each player's mix, and nothing else: no meter. (In the Main mix the
         // strip is not shown: the room hears playback only through the players' headphones.)
         strip.standby = strip.quiet = false;
+        strip.subLead = {};
         strip.subName = words::songMixSub;
         strip.hasMeter = false;
         strip.hasFader = true;
@@ -1290,9 +1392,10 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
         strip.quiet = c->muted;
         // muted (on the Stage, for everyone) says so on the plate in every mix, as a link to the Stage
         const auto mutedLink = c->muted && ! c->standby;
-        strip.subName = c->standby ? (mine ? words::standby : channel.player + " · " + words::standby)   // (own: the "own" tag already says whose)
-                      : mutedLink ? words::mutedForEveryone
-                      : channel.player;
+        // the player line: their name (dropped first when short: the group head names them; on their own channels the
+        // "own" tag stands for it), then the state, never cut (ChannelStrip::plateLine)
+        strip.subLead = mine || mutedLink ? String() : channel.player;   // (muted: the link reads alone, as before)
+        strip.subName = c->standby ? words::standby : mutedLink ? words::mutedForEveryone : String();
         strip.subLink = mutedLink;
         strip.subLinkHelpName = words::mutedLinkName;
         strip.subLinkHelp = words::mutedLinkHelp (channel.player);
@@ -1352,6 +1455,7 @@ void MixerPanel::fillSummary (ChannelStrip& strip, const Group& group)
 
     const auto live = metered - standby;
     strip.name = group.name;
+    strip.subLead = {};
     strip.subName = words::foldedSub (count);
     strip.identity = group.colour;
     strip.selected = false;
@@ -1583,7 +1687,7 @@ void MixerPanel::paint (Graphics& g)
 
         if (warning.isNotEmpty())
         {
-            const auto width = jmin (band.getWidth() / 2, textWidth (ui::small(), warning) + 16);
+            const auto width = jmin (band.getWidth(), textWidth (ui::small(), warning) + 16);   // (whole: the facts give way to it)
             auto right = band.removeFromRight (width);
             g.setColour (ui::warn);
             g.fillEllipse (Rectangle<float> (7.0f, 7.0f).withCentre ({ (float) right.getX() + 4.0f, (float) right.getCentreY() }));
@@ -1658,49 +1762,52 @@ void MixerPanel::resized()
     const auto player = mixOwner() != nullptr;
     const auto caption = player ? words::hearsCaption : words::outputCaption;
     const auto captionWidth = textWidth (ui::small(), caption) + 2;
-    const auto tickWidth = player ? clickTick->idealWidth() : 0;
-    struct Fit { int track, copy, output; };
-    // the order things give way (Design/04): Record take's "Into" goes and its song menu narrows, More me's track
-    // shortens, Copy mix from and the output menu go to their shortest; then the mix buttons become one menu (never a cut name)
-    const Fit fits[] { { 180, 118, 136 }, { 124, 118, 136 }, { 124, 98, 132 } };   // (More me is its track and the 62 px value: a 110 then a 56 px track)
-    const auto tailFor = [&] (const Fit& f) { return 14 + 52 + f.track + 10 + f.copy + 14 + captionWidth + 6 + f.output + (player ? 12 + tickWidth : 0); };
+    clickTick->compact = false;
+    const auto tickWide = player ? clickTick->idealWidth() : 0;
+    const auto tickCompact = player ? ClickTick::compactWidth : 0;
+    struct Fit { int track, copy, output; bool tickCompact, narrow; };
+    // The order things give way (Design/04 1.3, beginner-advocate 2026-12-08: "Song" is the last caption to go):
+    // More me's track shortens, Copy mix from and the output menu go to their shortest; then the mix buttons become
+    // one menu (never a cut name); then Hears the click becomes its tick box and a metronome; last, Record take's
+    // "Song" caption goes and its song menu narrows.
     const auto canNarrow = toolbarRightReserveNarrow > 0;
-    auto fit = fits[2];
-    auto narrow = canNarrow;
-    const auto fitFor = [&] (int need)   // (the first step at which `need` px of mix selector fits; false: none does)
+    const Fit fits[] { { 180, 118, 136, false, false }, { 124, 118, 136, false, false }, { 124, 98, 132, false, false },
+                       { 124, 98, 132, true, false }, { 124, 98, 132, true, canNarrow } };   // (More me is its track and the 62 px value: a 110 then a 56 px track)
+    const auto tickFor = [&] (const Fit& f) { return f.tickCompact ? tickCompact : tickWide; };
+    const auto outputMin = outputBox->shortestWidth();   // (the output menu never cuts its words: at least its short form whole)
+    const auto tailFor = [&] (const Fit& f) { return 14 + 52 + f.track + 10 + f.copy + 14 + captionWidth + 6 + jmax (f.output, outputMin) + (player ? 12 + tickFor (f) : 0); };
+    const auto reserveFor = [&] (const Fit& f) { return f.narrow ? toolbarRightReserveNarrow : toolbarRightReserve; };
+    auto fit = fits[4];
+    const auto fitFor = [&] (int need, int steps)   // (the first of the first `steps` steps at which `need` px of mix selector fits; false: none does)
     {
-        for (int step = 0; step < 4; ++step)
-        {
-            const auto n = canNarrow && step > 0;
-            const auto& f = fits[jmax (0, step - 1)];
-
-            if (need <= bar.getWidth() - (n ? toolbarRightReserveNarrow : toolbarRightReserve) - tailFor (f))
+        for (int step = 0; step < steps; ++step)
+            if (need <= bar.getWidth() - reserveFor (fits[step]) - tailFor (fits[step]))
             {
-                fit = f;
-                narrow = n;
+                fit = fits[step];
                 return true;
             }
-        }
 
-        fit = fits[2];
-        narrow = canNarrow;
+        fit = fits[4];
         return false;
     };
 
-    // the buttons, giving way in the spec's order; if no step lets every name show whole, one menu instead (and
-    // the rest gets back what it gave up, as far as the menu leaves room)
+    // the buttons, giving way in the spec's order; if no step before the menu lets every name show whole, one menu
+    // instead (and the rest gets back what it gave up, as far as the menu leaves room)
     String longest = words::mainMixName;
 
     for (auto* b : mixButtons)
         if (textWidth (ui::body(), mixName (b->mixId)) > textWidth (ui::body(), longest))
             longest = mixName (b->mixId);
 
-    mixAsMenu = ! fitFor (wanted);
+    mixAsMenu = ! fitFor (wanted, 3);
 
     if (mixAsMenu)
-        fitFor (mixMenu->idealWidth (longest));
+        fitFor (mixMenu->idealWidth (longest), 5);
 
-    bar.removeFromRight (narrow ? toolbarRightReserveNarrow : toolbarRightReserve);
+    const auto narrow = fit.narrow;
+    clickTick->compact = fit.tickCompact;
+    const auto tickWidth = tickFor (fit);
+    bar.removeFromRight (reserveFor (fit));
 
     if (std::exchange (rightNarrow, narrow) != narrow && onRightNarrow != nullptr)
         MessageManager::callAsync ([safe = SafePointer<MixerPanel> (this)] { if (safe != nullptr && safe->onRightNarrow != nullptr) safe->onRightNarrow(); });
@@ -1710,6 +1817,8 @@ void MixerPanel::resized()
         const auto selector = mixAsMenu ? mixMenu->idealWidth (longest) + 2 : wanted;
         const auto spare = bar.getWidth() - tailFor (fit) - selector;
         const auto whole = outputBox->idealWidth (outputBox->text);
+
+        fit.output = jmax (fit.output, outputMin);
 
         if (spare > 0 && whole > fit.output)
             fit.output += jmin (spare, whole - fit.output);
@@ -1764,8 +1873,7 @@ void MixerPanel::resized()
     if (pinned)
         area.removeFromRight (groupGap);   // (the gutter between the channels and the mix's own strip)
 
-    pinnedHead = pin.removeFromTop (pinned ? groupHeight : 0);
-    masterStrip.setBounds (pin);
+    pinArea = pin;   // (its head and strip are placed by layoutStrips, which knows how tall the heads are)
     masterStrip.setVisible (pinned);
 
     viewport.setBounds (area);
@@ -1824,6 +1932,66 @@ void MixerPanel::layoutStrips()
     if (std::exchange (masterStrip.nameLines, nameLines) != nameLines)
         masterStrip.contentChanged();
 
+    // the heads' names: one line, else two (every head then takes two), else a short form, distinct from the others
+    std::map<int, Content::Head> named;
+    const auto groupName = [this] (int ownerId)
+    {
+        for (const auto& group : groups)
+            if (group.ownerId == ownerId)
+                return group.name;
+
+        return String();
+    };
+
+    for (const auto& group : groups)
+    {
+        if (hideRoom && group.ownerId == roomGroupId)
+            continue;
+
+        const auto n = summaryIds.contains (group.ownerId) ? 1 : group.channels.size();
+        const auto room = Content::roomOf (n * stripWidth);
+        auto& head = named[group.ownerId];
+        head.lines = headLinesFor (group.name, room);
+
+        if (head.lines.isEmpty())
+        {
+            const auto forms = headShortForms (group.name);
+            head.shortened = true;
+            head.lines = { forms.isEmpty() ? group.name : forms[forms.size() - 1] };
+
+            for (const auto& form : forms)
+                if (headFits (form, room)) { head.lines = { form }; break; }
+
+            head.cut = ! headFits (head.lines[0], room);
+        }
+    }
+
+    // (two players whose short forms read the same, with different whole names, get a number after it, so no two heads read alike)
+    const auto before = named;
+
+    for (auto& [id, head] : named)
+        if (head.shortened)
+        {
+            auto index = 0, same = 0;
+
+            for (const auto& [otherId, other] : before)
+                if (otherId != id && other.lines == before.at (id).lines && groupName (otherId) != groupName (id))
+                {
+                    ++same;
+                    index += otherId < id ? 1 : 0;
+                }
+
+            if (same > 0)
+                head.lines = { head.lines[0] + " " + String (index + 1) };
+        }
+
+    headLines = 1;
+
+    for (const auto& [id, head] : named)
+        headLines = jmax (headLines, head.lines.size());
+
+    headHeight = headLines > 1 ? groupHeight2 : groupHeight;
+
     const auto height = jmax (100, viewport.getHeight() - (stripsScroll ? viewport.getScrollBarThickness() : 0));
     auto x = 0;
     content->heads.clear();
@@ -1847,7 +2015,7 @@ void MixerPanel::layoutStrips()
 
         if (const auto s = summaryIds.indexOf (group.ownerId); s >= 0)
         {
-            summaries[s]->setBounds (x, groupHeight, stripWidth, height - groupHeight);
+            summaries[s]->setBounds (x, headHeight, stripWidth, height - headHeight);
             summaries[s]->setVisible (true);
             x += stripWidth;
         }
@@ -1856,7 +2024,7 @@ void MixerPanel::layoutStrips()
             for (const auto index : group.channels)
                 if (const auto i = stripIds.indexOf (channels[(size_t) index].id); i >= 0)
                 {
-                    strips[i]->setBounds (x, groupHeight, stripWidth, height - groupHeight);
+                    strips[i]->setBounds (x, headHeight, stripWidth, height - headHeight);
                     strips[i]->setVisible (true);
                     x += stripWidth;
                 }
@@ -1864,8 +2032,14 @@ void MixerPanel::layoutStrips()
 
         if (x > left)
         {
-            content->heads.push_back ({ { left, 0, x - left, groupHeight }, group.name, group.colour, group.ownerId,
-                                        summaryIds.contains (group.ownerId), group.ownerId != roomGroupId });
+            auto& head = named[group.ownerId];
+            head.area = { left, 0, x - left, headHeight };
+            head.name = group.name;
+            head.colour = group.colour;
+            head.ownerId = group.ownerId;
+            head.folded = summaryIds.contains (group.ownerId);
+            head.hasMix = group.ownerId != roomGroupId;
+            content->heads.push_back (head);
             content->gaps.push_back ({ x, 0, groupGap, height });
             x += groupGap;
         }
@@ -1873,6 +2047,11 @@ void MixerPanel::layoutStrips()
 
     content->setSize (jmax (x, viewport.getWidth()), height);
     content->repaint();
+
+    // the pinned strip's head is as tall as the groups' heads, so its fader lines up with theirs
+    auto pin = pinArea;
+    pinnedHead = pin.removeFromTop (pinArea.isEmpty() ? 0 : headHeight);
+    masterStrip.setBounds (pin);
 }
 
 void MixerPanel::mouseDown (const MouseEvent& e)
@@ -1965,7 +2144,9 @@ var describeStrip (const ChannelStrip& s, int id, const Component& window)
     auto* o = new DynamicObject();
     o->setProperty ("id", id);
     o->setProperty ("name", s.name);
-    o->setProperty ("sub", s.subName);
+    o->setProperty ("sub", s.subLead.isNotEmpty() && s.subName.isNotEmpty() ? s.subLead + " · " + s.subName : s.subName.isNotEmpty() ? s.subName : s.subLead);
+    o->setProperty ("plateLine", s.plateLineText());   // (the player line as drawn)
+    o->setProperty ("plateLineCut", s.plateLine().cut);
     o->setProperty ("tag", s.tag);
     o->setProperty ("fader", s.hasFader ? var (s.fader()) : var());
     o->setProperty ("meter", s.hasMeter);
@@ -2099,6 +2280,8 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("outputText", outputBox->text);
         root->setProperty ("outputWarn", outputBox->warn);
         root->setProperty ("outputWhole", outputBox->getWidth() >= outputBox->idealWidth (outputBox->text));   // (its text not cut short)
+        root->setProperty ("outputShown", outputBox->shownText());   // (as drawn: the short form when the whole text does not fit)
+        root->setProperty ("outputCut", outputBox->cut());           // (whatever it shows is cut short)
         root->setProperty ("outputRect", rectIn (*outputBox, outputBox->getLocalBounds(), *window));
         root->setProperty ("outputMenuOpen", outputMenuOpen);
         root->setProperty ("outputMenuOpens", outputMenuOpens);
@@ -2112,6 +2295,7 @@ String MixerPanel::test (const StringArray& w)
             t->setProperty ("on", clickTick->on);
             t->setProperty ("dimmed", clickTick->bandOff);
             t->setProperty ("text", words::clickTickName);
+            t->setProperty ("compact", clickTick->compact);   // (the tick box and a metronome; its name in the help line)
             t->setProperty ("help", clickTick->getProperties()[ui::helpTextId].toString());
             t->setProperty ("rect", rectIn (*clickTick, clickTick->getLocalBounds(), *window));
             root->setProperty ("clickTick", var (t));
@@ -2162,7 +2346,11 @@ String MixerPanel::test (const StringArray& w)
             o->setProperty ("name", head.name);
             o->setProperty ("folded", head.folded);
             o->setProperty ("rect", rectIn (*content, head.area, *window));
-            o->setProperty ("tinted", head.ownerId != roomGroupId);   // (filled with the player's colour; the Room group's is grey)
+            o->setProperty ("tinted", head.ownerId != roomGroupId);   // (filled with the player's colour; the Song group's is grey)
+            o->setProperty ("lines", head.lines.joinIntoString ("|"));   // (the name as drawn)
+            o->setProperty ("shortened", head.shortened);
+            o->setProperty ("cut", head.cut);
+            o->setProperty ("help", head.name);                         // (the hover title: the whole name)
             headList.add (var (o));
         }
 

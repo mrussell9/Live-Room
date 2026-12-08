@@ -314,6 +314,9 @@ public:
     std::function<void (const MouseEvent&, const MouseWheelDetails&)> onWheel;
     std::function<void (const MouseEvent&, float)> onMagnify;
 
+    struct DrawnText { String text; Rectangle<int> area; };
+    std::vector<DrawnText> drawnText;   // (a test copy) every number and marker name the last paint drew, where
+
 private:
     enum class Drag { none, locate, newLoop, loopStart, loopEnd, loopMove, newPunch };
     Drag zoneAt (Point<int>) const;

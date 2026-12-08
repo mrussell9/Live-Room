@@ -257,6 +257,7 @@ public:
     explicit RoomComponent (Engine&);
 
     void paint (Graphics&) override;
+    void paintOverChildren (Graphics& g) override   { if (paintAbove != nullptr) paintAbove (g); }
     void resized() override           { layoutMembers(); }
     void mouseDown (const MouseEvent&) override;
     void mouseDrag (const MouseEvent&) override;
@@ -279,6 +280,7 @@ public:
     std::function<void()> onSelectionChanged, onLayout;
     std::function<void (int memberId)> onPick;         // (without it, a click selects the player)
     std::function<void (int memberId, Component* target)> onActivate, onContextMenu;
+    std::function<void (Graphics&)> paintAbove;        // drawn over the gear, under whatever sits over the room (the Stage's leaders, under its markers)
 
 
 private:
