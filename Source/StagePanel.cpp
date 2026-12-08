@@ -3437,9 +3437,9 @@ String StagePanel::test (const StringArray& w)
         select (w[1].getIntValue());
         askToRemove (w[1].getIntValue(), nullptr);
     }
-    else if (verb == "live" || verb == "mute" || verb == "fader" || verb == "wheel" || verb == "doubleclick")
+    else if (verb == "live" || verb == "mute")
     {
-        // live <id> | mute <id> [alt] | fader <id> <dB> (as a drag would) | wheel <id> | doubleclick <id>: on the marker's row
+        // live <id> | mute <id> [alt]: on the marker's row
         ChannelStrip* strip = nullptr;
 
         for (auto* mk : markers)
@@ -3450,13 +3450,6 @@ String StagePanel::test (const StringArray& w)
         if (strip == nullptr)
             return "no marker row: " + w[1] + "\n";
 
-        const auto at = [] (Rectangle<int> r) { return r.getCentre().toFloat(); };
-        const auto event = [strip] (Point<float> p, ModifierKeys mods, int clicks = 1)
-        {
-            return MouseEvent (Desktop::getInstance().getMainMouseSource(), p, mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                               strip, strip, Time::getCurrentTime(), p, Time::getCurrentTime(), clicks, false);
-        };
-
         if (verb == "live")
         {
             if (strip->onLive != nullptr) strip->onLive();
@@ -3465,33 +3458,6 @@ String StagePanel::test (const StringArray& w)
         {
             const auto m = strip->letters.size() - 1;
             strip->onLetter (m, w[2] == "alt" ? ModifierKeys (ModifierKeys::altModifier) : ModifierKeys());
-        }
-        else if (verb == "fader")
-        {
-            // a real drag on the fader: down on the cap, across to the value wanted, up
-            const auto f = strip->faderBounds();
-            const auto from = Point<float> ((float) f.getX() + (float) f.getWidth() * ChannelStrip::positionOf (strip->fader()), (float) f.getCentreY());
-            const auto to = Point<float> ((float) f.getX() + (float) f.getWidth() * ChannelStrip::positionOf (w[2].getFloatValue()), (float) f.getCentreY());
-            Component::SafePointer<ChannelStrip> alive (strip);
-            strip->mouseDown (event (from, ModifierKeys (ModifierKeys::leftButtonModifier)));
-
-            if (alive == nullptr)
-                return "the row was rebuilt on mouse-down\n";
-            strip->mouseDrag (MouseEvent (Desktop::getInstance().getMainMouseSource(), to, ModifierKeys (ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                          strip, strip, Time::getCurrentTime(), from, Time::getCurrentTime(), 1, true));
-            strip->mouseUp (event (to, {}));
-
-            if (std::abs (strip->fader() - w[2].getFloatValue()) > 1.0f)
-                return "the fader drag ended at " + String (strip->fader(), 1) + " (from " + String (from.x) + " to " + String (to.x) + " in " + f.toString() + ")\n";
-        }
-        else if (verb == "wheel")
-        {
-            MouseWheelDetails d { 0.0f, 0.2f, false, false, false };
-            strip->mouseWheelMove (event (at (strip->faderBounds()), {}), d);
-        }
-        else
-        {
-            strip->mouseDoubleClick (event (at (strip->faderBounds()), {}, 2));
         }
     }
     else if (verb == "menu")
@@ -3522,7 +3488,7 @@ String StagePanel::test (const StringArray& w)
     }
     else if (verb == "drag")
     {
-        // drag <player id> <dx> <dy>: the player's gear dragged by that many pixels (Edit only, as by hand)
+        // drag <player id> <dx> <dy>: the player's gear dragged by that many pixels, as by hand
         for (auto* c : room.getChildren())
             if (auto* mc = dynamic_cast<MemberComponent*> (c); mc != nullptr && mc->memberId == w[1].getIntValue())
             {
@@ -3742,7 +3708,8 @@ String StagePanel::test (const StringArray& w)
                 ro->setProperty ("selected", st.selected);
                 ro->setProperty ("records", engine.find (r.id) != nullptr && engine.studio().wouldRecordInBandTake (engine.find (r.id)->uid));
                 ro->setProperty ("line", r.line);
-                ro->setProperty ("faderHelp", st.faderHelp);
+                ro->setProperty ("meterHelp", st.meterHelp);
+                ro->setProperty ("help", st.plateHelp);
                 ro->setProperty ("dot", r.dot.isTransparent() ? String() : r.dot == ui::bad ? String ("red") : r.dot == ui::text3 ? String ("grey") : String ("orange"));
                 StringArray letters;
 

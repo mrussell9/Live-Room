@@ -21,8 +21,8 @@
       do take <clip id>             choose that take
       do rename <clip id> <name>
       do tab <stage|mixer|studio>
-      do mixertab <words>           the Mixer tab (MixerPanel::test): mix, width, select, fader, send, section, scroll, key, moreme,
-                                    copy, undocopy, fold, foldm, dump <file.json>; and (MainComponent::testMixer) hover <x> <y>,
+      do mixertab <words>           the Mixes tab (MixerPanel::test): mix, select, fader, scroll, key, moreme, copy, undocopy, fold,
+                                    output, openoutput, closemenu, clicktick, mutedlink, dump <file.json>; and (MainComponent::testMixer) hover <x> <y>,
                                     unhover, windowkey <key> (a key as the whole window gets it)
       do stagetab <words>           the Stage tab (StagePanel::test), with the same hover, unhover and windowkey
       type <text>                   replaces what is in the text field that is open (a rename, the tempo, a name panel)
@@ -338,8 +338,8 @@ private:
             }
             else if (verb == "mixertab")
             {
-                // the Mixer tab (MixerPanel::test): mix <id|0>, width wide|narrow, select <id|mix|none>, fader <id|mix> <dB>,
-                // send <channel id> <mix id> <dB>, section <input|effects|sends> <open|closed>, key <description>, dump <file.json>
+                // the Mixes tab (MixerPanel::test): mix <id|0>, select <id|mix|none>, fader <id|mix> <dB>, output <code|off>,
+                // clicktick, mutedlink <id>, key <description>, dump <file.json>
                 if (auto* window = dynamic_cast<MainComponent*> (view.getParentComponent()))
                 {
                     StringArray rest (words);
@@ -349,7 +349,7 @@ private:
             }
             else if (verb == "stagetab")
             {
-                // the Stage tab (StagePanel::test): mode, select, inspector, live, mute, fader, lock, scene, ..., dump <file.json>
+                // the Stage tab (StagePanel::test): select, live, mute, state, menu, warning, drag, scene, ..., dump <file.json>
                 if (auto* window = dynamic_cast<MainComponent*> (view.getParentComponent()))
                 {
                     StringArray rest (words);

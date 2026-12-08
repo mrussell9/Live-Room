@@ -1,8 +1,11 @@
-# The Mixes tab (redesign stage 2; called the Mixer tab before; the code keeps MixerPanel and `do mixertab`): what
-# Tests/mixer_shots.py does not cover. Its name on screen (tab, View menu, help), phone commands show on the strips, a
-# Mixes change shows in /state, the output warnings, removing players while the tab shows them, typing and Escape,
-# More me, Copy mix and the Song send across a restart. Silent test copy, its own data folder (Tests/lr.py); never
-# the real app. Drives the panel through `do mixertab ...` (Source/Studio/StudioTest.cpp).
+# The Mixes tab (redesign stages 2 and 3b, one home per setting; the code keeps MixerPanel and `do mixertab`): what
+# Tests/mixer_shots.py does not cover. Its name on screen (tab, View menu, help), the tab and Cmd 2 always opening on the
+# Main mix, phone commands showing on the strips and the toolbar, a Mixes change showing in /state, the toolbar's Output /
+# Hears through and Hears the click (dimmed while the band click is off), the output warnings, "muted for everyone" as a
+# link to the Stage, no pinned strip or Song strip in the Main mix, the strip width formula, keys G, I and M gone,
+# removing players while the tab shows them, typing and Escape, More me, Copy mix and the Song send across a restart.
+# Silent test copy, its own data folder (Tests/lr.py); never the real app. Drives the panel through `do mixertab ...`
+# (Source/Studio/StudioTest.cpp).
 #   python3 Tests/mixer_tab.py
 import json, os, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -48,6 +51,12 @@ def member(o): return next((m for m in state()['members'] if m['id'] == o), None
 def rig(i): return next(r for m in state()['members'] for r in m['rig'] if r['id'] == i)
 def sends(o): return {x['id']: x['db'] for x in member(o)['mix']['sends']}
 def strip(d, i): return next(s for s in d['strips'] if s['id'] == i)
+def width_wanted(d):
+    """the strip width the spec gives for what this dump shows: clamp (floor (A / n), 64, 160)"""
+    shown = [s for s in d['strips'] + d['summaries'] if s['visible']]
+    groups = len(d['heads'])
+    A = d['viewWidth'] - 2 * groups
+    return max(64, min(160, A // len(shown))), len(shown), A
 def alive(pid):
     out = subprocess.run(['ps', '-p', str(pid), '-o', 'stat='], capture_output=True, text=True).stdout.strip()
     return out != '' and not out.startswith('Z')   # (a stopped copy that has not been reaped yet is not alive)
@@ -78,6 +87,26 @@ try:
           and win['tabs'][1]['tooltip'] == "The Main mix, and each player's own mix (Cmd-2)")
     check('View > Mixes, with its key (%s)' % view[1], view[1].startswith('Mixes |') and '2' in view[1])
     check('no menu item says "Mixer"; "Song mixer" stays (%s)' % [i for i in everything if 'ixer' in i], not any('Mixer' in i for i in everything) and any(i.startswith('Song mixer') for i in everything))
+    check('View has no Send overview, Inspector or strip width (%s)' % view, not any(i.split(' | ')[0] in ('Send overview', 'Inspector', 'Wide', 'Narrow', 'Strip width') for i in view))
+
+    # --- the Main mix: no pinned strip, no Song strip, no letters, no sections; the toolbar's Output, no Hears the click
+    check('the Main mix has no pinned strip (%s)' % d['pinned'], d['pinned'] == 'none' and 'master' not in d)
+    check('...no Song strip shown (%s)' % [(s['name'], s['visible']) for s in d['strips'] if s['id'] == -2], not any(s['visible'] for s in d['strips'] if s['id'] == -2))
+    check('...no strip has a letter or a section', all(s['letters'] == '' and s['sections'] == [] for s in d['strips']))
+    check('...the toolbar reads Output, with the room\'s output (%r, %r)' % (d['outputCaption'], d['outputText']), d['outputCaption'] == 'Output' and d['outputText'] != '')
+    check('...and has no Hears the click', 'clickTick' not in d and not run('do mixertab clicktick'))
+    w, n, Aw = width_wanted(d)
+    check('...every strip is the width the formula gives (%s for %d strips in %d px: %s)' % (w, n, Aw, sorted({s['rect']['w'] for s in d['strips'] if s['visible']})),
+          d['stripWidth'] == w and all(s['rect']['w'] == w for s in d['strips'] + d['summaries'] if s['visible']))
+    check('...G, I and M are not the tab\'s keys any more', not run('do mixertab key G') and not run('do mixertab key I') and not run('do mixertab key M'))
+
+    # --- the tab button and Cmd 2 always show the Main mix, even after a player's mix
+    run('do mixertab mix %d' % A, 'wait 300', 'do tab stage', 'wait 200', 'do tab mixer', 'wait 300')
+    check('the tab opens on the Main mix after a player\'s mix was shown (%s)' % dump()['mix'], dump()['mix'] == 0)
+    run('do mixertab mix %d' % A, 'wait 300', 'do tab stage', 'wait 200', 'do stagetab windowkey command + 2', 'wait 300')
+    check('...and so does Cmd 2 (%s)' % dump()['mix'], dump()['mix'] == 0)
+    run('do mixertab mix %d' % A, 'wait 300', 'do mixertab windowkey command + 2', 'wait 300')
+    check('...even from that player\'s mix on the Mixes tab (%s)' % dump()['mix'], dump()['mix'] == 0)
 
     # --- phone to Mac
     lr.cmd(a='volume', id=chan, db=-17)
@@ -85,8 +114,24 @@ try:
     check('volume: the Main mix strip shows -17 within 0.5 s', near(strip(dump(), chan)['fader'], -17))
     lr.cmd(a='mute', id=chan, on=True)
     time.sleep(0.5)
-    check('mute: the strip\'s M is on within 0.5 s', 'M:on' in strip(dump(), chan)['letters'])
+    sc = strip(dump(), chan)
+    check('mute: the Main mix strip says "muted for everyone" on its plate, as a link, within 0.5 s (%r, %s)' % (sc['sub'], sc['subLink']), sc['sub'] == 'muted for everyone' and sc['subLink'] and sc['quiet'])
+    check('...and its fader\'s help names the Stage marker\'s M (%r)' % sc['faderHelp'], 'muted for everyone' in sc['faderHelp'] and "marker on the Stage" in sc['faderHelp'])
+    run('do mixertab mix %d' % A, 'wait 300')
+    sc = strip(dump(), chan)
+    check('...the same in a player\'s mix (%r, %s)' % (sc['sub'], sc['subLink']), sc['sub'] == 'muted for everyone' and sc['subLink'])
+    run('do mixertab mutedlink %d' % chan, 'wait 500')
+    run('do mixertab windowdump %s/window.json' % DRIVE)
+    tabs = json.load(open(DRIVE + '/window.json'))['tabs']
+    f = DRIVE + '/stage.json'
+    run('do stagetab dump ' + f)
+    st = json.load(open(f))
+    check('a click on "muted for everyone" shows the Stage with that instrument selected (%s, %s)' % ([t['on'] for t in tabs], st['selected']), tabs[0]['on'] and st['selected'] == chan)
+    check('...and changes nothing: it is still muted', rig(chan)['muted'])
     lr.cmd(a='mute', id=chan, on=False); lr.cmd(a='volume', id=chan, db=0)
+    run('do mixertab mix 0', 'wait 300')
+    sc = strip(dump(), chan)
+    check('unmuted: the plate names the player again, no link (%r, %s)' % (sc['sub'], sc['subLink']), sc['sub'] != 'muted for everyone' and not sc['subLink'])
 
     run('do mixertab mix %d' % A, 'wait 500')
     lr.cmd(a='send', owner=A, id=chan, db=-23)
@@ -96,12 +141,29 @@ try:
     time.sleep(0.5)
     mf = dump()['master']['fader']
     check('mixLevel: the pinned strip shows -8 within 0.5 s (%s)' % mf, near(mf, -8))
+    d = dump()
+    check('a player\'s pinned strip is the mix level only: no sections (%s)' % d['master']['sections'], d['pinned'] == 'mix' and d['master']['sections'] == [])
     was_click = member(A)['mix']['click']
     lr.cmd(a='mixClick', owner=A, on=not was_click)
     time.sleep(0.5)
-    row = next(r for sct in dump()['master']['sections'] for r in sct['rows'] if r['kind'] == 'tick')
-    check('mixClick: the pinned Click row follows (on=%s, wanted %s)' % (row['on'], not was_click), row['on'] == (not was_click))
+    ct = dump()['clickTick']
+    check('mixClick: Hears the click in the toolbar follows (on=%s, wanted %s)' % (ct['on'], not was_click), ct['on'] == (not was_click))
     lr.cmd(a='mixClick', owner=A, on=was_click)
+    time.sleep(0.3)
+    run('do mixertab clicktick', 'wait 300')
+    check('Hears the click, ticked here, sets the mix\'s click (%s -> %s)' % (was_click, member(A)['mix']['click']), member(A)['mix']['click'] == (not was_click))
+    run('do mixertab clicktick', 'wait 300')
+    check('...and back', member(A)['mix']['click'] == was_click)
+    band_click = lr.get('/state').get('click')
+    ct = dump()['clickTick']
+    print('      band click:', band_click, ' tick:', ct)
+    check('with the band click off, Hears the click is dimmed with "(click is off: K)" (%r, %s)' % (ct['text'], ct['dimmed']), ct['dimmed'] and ct['text'] == 'Hears the click (click is off: K)')
+    check('...its help says how to turn the click on (%r)' % ct['help'], "press K to turn it on" in ct['help'])
+    run('do mixertab windowkey K', 'wait 400')
+    ct = dump()['clickTick']
+    check('K turns the band click on: no longer dimmed (%r, %s)' % (ct['text'], ct['dimmed']), not ct['dimmed'] and ct['text'] == 'Hears the click')
+    run('do mixertab windowkey K', 'wait 400')
+    check('...K again: dimmed again', dump()['clickTick']['dimmed'])
     # a phone mix change must not touch another player's mix or the channel's Main mix level
     check('phone changes to A\'s mix left B\'s send and the Main mix level alone', near(sends(B)[chan], 0.0, 30) and near(rig(chan)['db'], 0.0))
     lr.cmd(a='mixLevel', owner=A, db=0)
@@ -111,21 +173,42 @@ try:
     o1 = outs[0]
     lr.cmd(a='mixOutput', owner=A, code=o1)
     time.sleep(0.5)
-    out = next(r for sct in dump()['master']['sections'] for r in sct['rows'] if r['kind'] == 'slot')
-    check('mixOutput: the pinned Output row shows the new output (%r)' % out['text'], out['text'] != '' and member(A)['mix']['output'] == o1)
+    d = dump()
+    check('mixOutput: the toolbar\'s Hears through shows the new output, and the pinned plate under the name (%r, %r)' % (d['outputText'], d['master']['sub']),
+          d['outputCaption'] == 'Hears through' and d['outputText'] != '' and d['outputText'] != 'No headphones chosen' and d['master']['sub'] == d['outputText'] and member(A)['mix']['output'] == o1)
 
     # --- the warnings
     lr.cmd(a='mixOutput', owner=A, code=-1)
     time.sleep(0.5)
     d = dump()
-    check('output -1: the band warns "Off" (%r)' % d['warning'], d['warning'].startswith('Off'))
-    out = next(r for sct in d['master']['sections'] for r in sct['rows'] if r['kind'] == 'slot')
-    check('output -1: the pinned Output slot is lit as a warning (light %r)' % out['light'], out['light'] != '')
+    nameA = member(A)['name']
+    check('output -1: the band warns "No headphones chosen: %s hears nothing" (%r)' % (nameA, d['warning']), d['warning'] == 'No headphones chosen: %s hears nothing' % nameA)
+    check('...the toolbar reads "No headphones chosen", in orange (%r, %s)' % (d['outputText'], d['outputWarn']), d['outputText'] == 'No headphones chosen' and d['outputWarn'])
+    run('do mixertab output %d' % o1, 'wait 300')
+    d = dump()
+    check('choosing an output in the toolbar sets the mix\'s output, and the toolbar no longer says no headphones (%s, %r, %r)' % (member(A)['mix']['output'], d['outputText'], d['warning']),
+          member(A)['mix']['output'] == o1 and d['outputText'] != 'No headphones chosen' and 'hears nothing' not in d['warning'])
+    run('do mixertab mix 0', 'wait 300')
+    d = dump()
+    main_text = d['outputText']
+    run('do mixertab output off', 'wait 300')
+    d = dump()
+    check('the Main mix\'s Output off: "Off", orange, the band says the room hears nothing (%r, %r)' % (d['outputText'], d['warning']), d['outputText'] == 'Off' and d['outputWarn'] and d['warning'] == 'Off: the room hears nothing')
+    run('do mixertab output %d' % outs[-1], 'wait 300')
+    check('...and an output chosen there shows (%r)' % dump()['outputText'], dump()['outputText'] not in ('Off', ''))
+    lr.cmd(a='mixOutput', owner=A, code=-1)
+    run('do mixertab mix %d' % A, 'wait 300')
     lr.cmd(a='mixOutput', owner=A, code=o1)
     lr.cmd(a='mixOutput', owner=B, code=o1)
     time.sleep(0.5)
     d = dump()
     nameB = member(B)['name']
+    run('do mixertab openoutput', 'wait 400')
+    menu = dump()['outputMenu']
+    run('do mixertab closemenu', 'wait 300')
+    print('      output menu:', menu)
+    check('the output menu says who plays where, and marks a single output "same sound in both ears" (%s)' % menu,
+          any(nameB in i and ' | ' in i for i in menu) and '# One output: same sound in both ears' in menu)
     check('two mixes on one output: A\'s mix says it shares it (%r)' % d['warning'], d['warning'].startswith('Shares') and nameB in d['warning'])
     run('do mixertab mix %d' % B, 'wait 400')
     d = dump()
@@ -195,25 +278,19 @@ try:
     d = dump()
     check('removing the player whose mix is open falls back to the Main mix (mix %s)' % d['mix'], d['mix'] == 0 and alive(pid))
 
-    # a send row exists for the player who goes (the contentChanged fix)
-    run('do mixertab mix 0', 'do mixertab section sends open', 'wait 400')
-    check('Sends rows exist for Y', any(r['text'] and True for s in dump()['strips'] for sct in s['sections'] if sct['title'] == 'Sends' for r in sct['rows']))
-    lr.cmd(a='removeMember', owner=Y, save=False)
-    time.sleep(1.0)
-    d = dump()
-    check('removing a player with Sends rows showing: still alive, rows follow (%d strips)' % len(d['strips']),
-          alive(pid) and all(len([r for sct in s['sections'] if sct['title'] == 'Sends' for r in sct['rows']]) == len(d['mixButtons']) - 1 for s in d['strips'] if any(sct['title'] == 'Sends' for sct in s['sections'])))
-    # removal while in a different player's mix, overview open, Inspector open
+    # removal while in a different player's mix, with a strip selected
     for kind in ('Guitar', 'Bass'): lr.cmd(a='addMember', type=kind, wait=0.4)
     time.sleep(2)
     d = dump()
     extra = [b['id'] for b in d['mixButtons'] if b['id'] not in original and b['id'] != 0 and b['enabled']]
-    run('do mixertab mix %d' % A, 'do mixertab view overview', 'do mixertab windowkey I', 'wait 300')
-    for e in extra: lr.cmd(a='removeMember', owner=e, save=False)
+    run('do mixertab mix %d' % A, 'do mixertab select %d' % chan, 'wait 300')
+    for e in extra + [Y]: lr.cmd(a='removeMember', owner=e, save=False)
     time.sleep(1.0)
     d = dump()
-    check('removing players with the overview and Inspector open: alive, A\'s mix still shown', alive(pid) and d['mix'] == A)
-    run('do mixertab view strips', 'do mixertab windowkey I', 'do mixertab mix 0', 'do mixertab section sends closed', 'wait 200')
+    w, n, Aw = width_wanted(d)
+    check('removing players while another player\'s mix shows: alive, A\'s mix still shown, strips re-widthed (%s, %s = %s)' % (d['mix'], d['stripWidth'], w),
+          alive(pid) and d['mix'] == A and d['stripWidth'] == w)
+    run('do mixertab mix 0', 'wait 200')
 
     # --- the Song send survives a saved player coming back (Engine::addSavedMember reads Send elements by number)
     lr.cmd(a='addMember', type='Keys', wait=0.4)
