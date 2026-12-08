@@ -1809,7 +1809,7 @@ MainComponent::MainComponent()
     stage->onHatPedal = [this] { showHatPedal(); };
     stage->onMidiMonitor = [this] (Component* from) { showMidi (from); };
     stage->onOpenInMixer = [this] (int id) { showMixer (true); mixer->selectChannel (id); };
-    stage->onOpenMix = [this] (int playerId) { showMixer (true, playerId); };
+    stage->onOpenMix = [this] (int playerId, bool withOutputMenu) { ignoreUnused (withOutputMenu); showMixer (true, playerId); };
     showMixer (false);
 
     // The hover-help line: shown unless it was hidden from the View menu (which is remembered).

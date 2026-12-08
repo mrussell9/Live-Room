@@ -38,7 +38,7 @@ public:
     std::function<void (const String&)> onMessage;   // something to say in the help line until the next thing
     std::function<void()> onAudioSettings;
     std::function<void (int memberId)> onDrumNotes, onOpenInMixer, onSelectionChanged;
-    std::function<void (int playerId)> onOpenMix;   // the Mixes tab, on this player's mix (the link on their marker)
+    std::function<void (int playerId, bool withOutputMenu)> onOpenMix;   // the Mixes tab, on this player's mix (the Mix link; "No headphones chosen" with its Hears through menu open)
     std::function<void()> onHatPedal, onShowPhones;
     std::function<void (Component* from)> onMidiMonitor;
     void showInspector (bool);
@@ -64,7 +64,7 @@ private:
     void rebuildMarkers();
     void fillMarkers();
     void placeMarkers();
-    void fillRow (ChannelStrip&, Member&, bool narrow);
+    void fillRow (ChannelStrip&, Member&);
     std::unique_ptr<ChannelStrip> makeRow (int memberId);   // a compact strip for an instrument, its callbacks set
     void fillInspector();
     void fillSections (InspectorList&, Member& instrument, Member& player);
@@ -72,17 +72,16 @@ private:
     static int ampChoice (const Member&);
     void showAmpMenu (int memberId, Rectangle<int> screenArea);
     void setAmp (int memberId, int choice);
-    void showHearsMenu (int ownerId, Rectangle<int> screenArea);
     void askToRemove (int memberId, Component* near);   // near == nullptr: the Delete key (no menu, the selected one)
     void removeNow (int memberId);
     void step (bool players, int direction);
-    String soundLine (const Member&, Colour& dot) const;   // what an instrument plays through, or what is wrong
+    String soundLine (const Member&, Colour& dot) const;   // what is wrong with an instrument, or nothing
     bool recordingTake() const;                            // a band take is being recorded (Record take)
     bool inTake (const Member&) const;                     // ...and this instrument has tracks in it
     bool leftOutOfTake (const Member&) const;              // ...and this one is live but has none: it says so until Stop
     Rectangle<int> noticeArea() const;                     // where the sentence naming them is drawn
     void mixLinkClicked (int ownerId);                     // the headphones link on a marker: the Mixes tab on their mix
-    void hearsLineClicked (int ownerId);                   // "Hears nothing" on a marker: Edit, the player, the Hears through menu
+    void hearsLineClicked (int ownerId);                   // "No headphones chosen" on a marker: their mix on the Mixes tab, Hears through open
     void soundLineClicked (int memberId, Rectangle<int> screenArea);
     void showInputMenu (int memberId, Rectangle<int> screenArea);
     void showPluginMenu (int memberId, Rectangle<int> screenArea);
@@ -115,7 +114,7 @@ private:
     std::unique_ptr<EmptyCard> emptyCard;
     std::map<int, String> presetNames; // by instrument id: what readPresets last found
     int presetTurn = 0, presetTicks = 0, recordingTicks = 0;
-    bool narrowMarkers = false;
+    String openedRow;                  // (a test copy: the Player settings row a warning's click opened, last)
     Component hidden;                  // the input and plugin menus are the Stage's own ChannelControls, borrowed
     int menuTarget = 0;
     std::unique_ptr<ChannelControls> picker;
