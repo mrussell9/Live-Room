@@ -1830,6 +1830,36 @@ struct Studio::Impl final : private ValueTree::Listener,
         return band;
     }
 
+    /** Why Record take has nobody to record. A band with no instruments at all is empty; otherwise each live
+        instrument left out is named with the Stage's reason (its row says "<reason>: not being recorded"):
+        "Nothing can be recorded yet: Mason's drums (no drum kit chosen)."
+    */
+    String nothingToRecord() const
+    {
+        StringArray who;
+        auto anyInstrument = false;
+
+        for (auto* m : engine.members)
+        {
+            anyInstrument = true;
+
+            if (m->standby || playsInBandTake (*m))
+                continue;
+
+            const auto why = ! m->isInstrumentPlugin() ? String ("No input chosen")
+                           : m->type == InstrumentType::drums ? String ("No drum kit chosen")
+                           : m->type == InstrumentType::keys ? String ("No keyboard chosen") : String ("No MIDI device chosen");
+            auto* holder = m->ownerId != 0 ? engine.find (m->ownerId) : m;
+            who.add ((holder != nullptr ? holder->name : m->name) + "'s " + engine.instrumentName (*m).toLowerCase() + " (" + why.toLowerCase() + ")");
+        }
+
+        if (! anyInstrument)
+            return "There is nobody in the band to record.";
+
+        return who.isEmpty() ? String ("Nothing can be recorded yet: every instrument is on standby.")
+                             : "Nothing can be recorded yet: " + who.joinIntoString (", ") + ".";
+    }
+
     bool wouldRecordInBandTake (const String& uid) const
     {
         auto* m = memberWithUid (uid);
@@ -1898,7 +1928,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         if (band.isEmpty())
         {
-            tell ("There is nobody in the band to record.");
+            tell (nothingToRecord());
             return false;
         }
 

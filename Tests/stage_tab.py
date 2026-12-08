@@ -1,7 +1,8 @@
 # The Stage tab (redesign stage 3), behaviour: what Tests/stage_shots.py (pictures, a first set of checks) does not cover.
 # Perform / Edit and the lock on a marker, M, the live light in each mode, the Add player sheet reaching the engine, the
 # inspector's edits reaching the engine and surviving a restart, Remove (the confirm's action), scenes, Record take with no
-# band and the "Not being recorded" sentence (a kit with no MIDI device chosen among those left out), the selection going to the Mixer and back. Silent test copy, its own data
+# band, Record take refusing a band whose only instrument is a kit with no MIDI device ("Nothing can be recorded yet: ..."),
+# and the "Not being recorded" sentence (a kit with no MIDI device chosen among those left out), the selection going to the Mixer and back. Silent test copy, its own data
 # folder (Tests/lr.py); never the real app. Nothing here records or makes sound. Drives the panel through
 # `do stagetab ...` (StagePanel::test, reached from Source/Studio/StudioTest.cpp).
 #   python3 Tests/stage_tab.py
@@ -401,6 +402,36 @@ try:
     check('removing something that is not there does nothing', alive(pid) and len(state()['members']) == 4)
 finally:
     lr.stop()
+
+# ============================================================ a band whose only instrument is a kit with no MIDI device
+# (the take leaves such a kit out, so Record take refuses: it says why, not "nobody in the band")
+lr.fresh_band()
+tree = ET.parse(lr.DATA + '/session.xml'); root = tree.getroot()
+drummer = next((m for m in root.findall('Member') if m.get('type') == '0' and 'Superior' in ((m.find('PLUGIN').get('name', '') if m.find('PLUGIN') is not None else ''))), None)
+if drummer is None:
+    print('      (no kit plugin in this band: the "Nothing can be recorded yet" refusal is not checked here)')
+else:
+    for m in root.findall('Member'):
+        if m is not drummer: root.remove(m)
+    drummer.attrib.pop('midiInput', None)
+    tree.write(lr.DATA + '/session.xml', encoding='UTF-8', xml_declaration=True)
+    start_copy()
+    pid = int(open(lr.WORK + '/pid').read())
+    try:
+        run('do tab stage', 'wait 600')
+        members = state()['members']
+        kit = next((r for m in members for r in m['rig'] if 'Superior' in (r.get('plugin') or '')), None)
+        print('      the band: %s' % [(m['name'], [(r['label'], r['plugin'], r['midiInput'], r['input']) for r in m['rig']]) for m in members])
+        check('the band is one player whose only instrument is the kit, with no MIDI device chosen', len(members) == 1 and kit is not None and kit['midiInput'] == '' and len(members[0]['rig']) == 1)
+        def taking(): return {k: state()['studio'][k] for k in ('recording', 'recordingBand', 'countingIn', 'rolling', 'tracks', 'bandTakes', 'takeName')}
+        rec0 = taking()
+        run('do stagetab windowkey R', 'wait 1500')
+        said = state()['studio']['message']
+        want = "Nothing can be recorded yet: %s's %s (no drum kit chosen)." % (members[0]['name'], kit['label'].lower())
+        check('Record take refuses and says why: %r (%r)' % (want, said), said == want)
+        check('...and nothing was recorded, counted in or made', taking() == rec0 and not rec0['recording'] and not rec0['countingIn'])
+    finally:
+        lr.stop()
 
 # ============================================================ an empty band
 lr.fresh_band()
