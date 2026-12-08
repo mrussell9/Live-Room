@@ -7,7 +7,8 @@
 #  3. The phone's own commands (the ones Assets/remote.html posts) still do what they did, and show on the desktop.
 #  4. Scenes recall what was set on the Mixes tab; Update and Save as new are only in the setlist popover.
 #  5. Mixes opens on the Main mix (tab, View > Mixes, Cmd 2) and on a player's mix only from the Mix link / "No headphones chosen".
-#  6. The marker lane at a wide window too (no overlap, inside the room, gear 12 px above the lane).
+#  6. The marker lane at a wide window too (no overlap, inside the room, gear 12 px above the lane), and 1 to 12 players at
+#     1240 with Player settings at 380 px and at its usual width (more than eight take a third lane).
 #  7. Everything set above survives a restart (autosave, then SIGTERM, then start again).
 # Silent test copy, its own data folder (Tests/lr.py); never the real app; nothing records or makes sound.
 #   python3 Tests/one_home.py
@@ -17,10 +18,6 @@ import lr
 
 DRIVE = lr.WORK + '/drive-onehome'
 failures = []
-
-def known(what, ok):
-    # beyond what the spec covers (1 to 8 players): reported, not counted, so that the suite shows the gap without being red for ever
-    print(('ok    ' if ok else 'KNOWN ') + what, flush=True)
 
 def check(what, ok):
     print(('ok    ' if ok else 'FAIL  ') + what, flush=True)
@@ -35,7 +32,8 @@ def start_copy(args=()):
 def run(*lines, timeout=30):
     done = DRIVE + '/done.txt'
     if os.path.exists(done): os.remove(done)
-    open(DRIVE + '/run.txt', 'w').write('\n'.join(lines) + '\n')
+    # (written whole, then renamed into place: the driver polls for run.txt and must never read it half-written)
+    open(DRIVE + '/run.tmp', 'w').write('\n'.join(lines) + '\n'); os.replace(DRIVE + '/run.tmp', DRIVE + '/run.txt')
     for _ in range(int(timeout * 10)):
         time.sleep(0.1)
         if not os.path.exists(DRIVE + '/run.txt') and os.path.exists(done):
@@ -248,6 +246,19 @@ try:
     at_home('State > Standby (Player settings): the live one goes to standby', 'do stagetab state %d standby' % acoustic, ['/members[%d]/rig[' % Y], ('nothing is live for Yash', lambda: not rig(acoustic)['live'] and not rig(electric)['live']))
     at_home('State > Live', 'do stagetab state %d live' % electric, ['/members[%d]/rig[' % Y], ('the electric is live, the acoustic on standby', lambda: rig(electric)['live'] and not rig(acoustic)['live']))
     b = snap(); run('do stagetab state %d live' % electric, 'wait 300'); check('State > Live on the live one: no change', not changed(b, snap()))
+    # the list's word in Player settings is State's other face: same rule, same one change
+    at_home('Player settings list: a click on "live" puts it on standby', 'do stagetab liststate %d' % electric, ['/members[%d]/rig[' % Y], ('nothing is live for Yash', lambda: not rig(electric)['live'] and not rig(acoustic)['live']))
+    at_home('Player settings list: a click on "standby" makes it live', 'do stagetab liststate %d' % electric, ['/members[%d]/rig[' % Y], ('the electric is live again', lambda: rig(electric)['live'] and not rig(acoustic)['live']))
+
+    # a standby instrument's levels: still set at their one home, the Mixes tab, and only there
+    run('do tab mixer', 'do mixertab mix 0', 'wait 300')
+    at_home('Main mix level of a standby instrument: fader on Mixes', 'do mixertab fader %d -14' % acoustic, ['/members[%d]/rig[%d]/db' % (Y, acoustic)], ('the engine keeps -14 while on standby', lambda: near(rig(acoustic)['db'], -14) and not rig(acoustic)['live']))
+    run('do mixertab mix %d' % J, 'wait 300')
+    at_home('Send of a standby instrument in John\'s mix: fader on Mixes', 'do mixertab fader %d -19' % acoustic, ['/members[%d]/mix/sends[%d]' % (J, acoustic)], ('John\'s mix keeps -19', lambda: near(sends(J)[acoustic], -19)))
+    run('do tab stage', 'wait 300')
+    at_home('...made live on the Stage: only who is live changes, the kept levels stay', 'do stagetab live %d' % acoustic, ['/members[%d]/rig[' % Y],
+            ('the acoustic is live at -14, -19 in John\'s mix', lambda: rig(acoustic)['live'] and near(rig(acoustic)['db'], -14) and near(sends(J)[acoustic], -19)))
+    run('do stagetab live %d' % electric, 'do tab mixer', 'do mixertab mix 0', 'do mixertab fader %d 0' % acoustic, 'do mixertab mix %d' % J, 'do mixertab fader %d 0' % acoustic, 'do tab stage', 'wait 300')
 
     # input and plugin: Player settings only
     cur_in = rig(electric)['input']
@@ -384,6 +395,8 @@ try:
     run('do mixertab mix %d' % J) if False else None
     final = snap()
     check('the changes reach session.xml (autosave: it is newer than before this block)', autosaved(t_block))
+    t_mute = time.time()   # (and an autosave after the last change, the mute: a copy stopped by signal does not save)
+    check('...including the last change (an autosave after the mute)', autosaved(t_mute))
     main_out_code = int(re.search(r'mainOutput="(-?\d+)"', lr.session_text()).group(1))
     check('...with the Main output the toolbar showed (%d, %r)' % (main_out_code, main_out_text), main_out_code == outs[1])
 finally:
@@ -433,8 +446,8 @@ try:
             check('%d@2200: the player just added is selected (%s)' % (n, d['selected']), d['selected'] == d['markers'][-1]['player'] or d['selected'] in [m['player'] for m in d['markers']])
         run('do stagetab quiet', 'wait 400')
         d = stage(); ms = d['markers']; L = d['room']['w'] - 16
-        two = n * 168 + 8 * (n - 1) > L
-        check('%d@2200: %d markers, %d lane(s) (room %d)' % (n, len(ms), d['lanes'], d['room']['w']), len(ms) == n and d['lanes'] == (2 if two else 1))
+        lanes = -(-n // max(1, (L + 8) // 176))
+        check('%d@2200: %d markers, %d lane(s) (room %d)' % (n, len(ms), d['lanes'], d['room']['w']), len(ms) == n and d['lanes'] == lanes)
         check('%d@2200: no overlap, inside the room, not over any floor mat' % n,
               not any(overlap(a['rect'], b['rect']) for i, a in enumerate(ms) for b in ms[i + 1:]) and all(inside(m['rect'], d['room']) for m in ms)
               and not any(overlap(m['rect'], o['mat']) for m in ms for o in ms))
@@ -455,6 +468,30 @@ finally:
     lr.stop(); time.sleep(1)
 
 # ---------------------------------------------------------------- 6b. the narrowest window, the widest Player settings, an old stage-view.xml, more than eight players
+def lane_sweep(label, most):
+    """1 to `most` players: no marker overlaps another or any mat, every one inside the room, 168..240 wide, as few lanes as
+    hold them at 168 px, the gear 12 px or more above the top lane. The app allows more than eight players (the ninth on has no mix)."""
+    d = stage()
+    players = [m['player'] for m in d['markers']]
+    for p_ in players[1:]:
+        run('do stagetab remove %d now' % p_, 'wait 400')
+    kinds = [1, 2, 0, 3, 4, 1, 2, 1, 2, 3, 0]
+    for n in range(1, most + 1):
+        if n > 1:
+            run('do stagetab add %d' % kinds[n - 2], 'wait 500')
+        run('do stagetab quiet', 'wait 400')
+        d = stage(); ms = d['markers']; L = d['room']['w'] - 16
+        lanes = -(-n // max(1, (L + 8) // 176))
+        check('%d@%s: %d markers, %d lane(s) (want %d), room %d' % (n, label, len(ms), d['lanes'], lanes, d['room']['w']), len(ms) == n and d['lanes'] == lanes)
+        ov = [(a['name'], b['name']) for i, a in enumerate(ms) for b in ms[i + 1:] if overlap(a['rect'], b['rect'])]
+        out = [m['name'] for m in ms if not inside(m['rect'], d['room'])]
+        mt = [(m['name'], o['name']) for m in ms for o in ms if overlap(m['rect'], o['mat'])]
+        check('%d@%s: no overlap, inside the room, not over a mat (overlap %s, outside %s, mats %s; room %s, rects %s)' % (n, label, ov[:3], out[:3], mt[:3], d['room'], [(m['rect']['x'], m['rect']['y'], m['rect']['w']) for m in ms]), not ov and not out and not mt)
+        check('%d@%s: markers 168..240 wide (%s)' % (n, label, sorted({m['rect']['w'] for m in ms})), all(168 <= m['rect']['w'] <= 240 for m in ms))
+        top = min(m['rect']['y'] for m in ms); low = max(o['mat']['y'] + o['mat']['h'] for o in ms)
+        check('%d@%s: every floor mat ends 12 px or more above the top lane (%d <= %d - 12)' % (n, label, low, top), low <= top - 12)
+    return d
+
 lr.fresh_band()
 open(lr.DATA + '/stage-view.xml', 'w').write('<?xml version="1.0" encoding="UTF-8"?>\n<StageView editing="1" lockLevels="1" inspectorWidth="380"/>\n')
 start_copy(args=('--size', '1240', '760'))
@@ -464,24 +501,24 @@ try:
     d = stage()
     check('an old stage-view.xml (editing, lockLevels) starts fine: Stage shown, no mode in the dump, Player settings shown (%s)' % d['inspector']['rect'], alive(pid) and d['inspectorShown'] and 'mode' not in d and 'editing' not in d)
     check('...and its width is kept: Player settings %d px wide' % d['inspector']['rect']['w'], d['inspector']['rect']['w'] >= 370)
-    players = [m['player'] for m in d['markers']]
-    for p_ in players[1:]:
-        run('do stagetab remove %d now' % p_, 'wait 400')
-    kinds = [1, 2, 0, 3, 4, 1, 2, 1, 2, 3]
-    for n in range(1, 11):
-        if n > 1:
-            run('do stagetab add %d' % kinds[n - 2], 'wait 500')
-        run('do stagetab quiet', 'wait 400')
-        d = stage(); ms = d['markers']
-        check('%d@1240 wide Player settings: %d markers, %d lane(s), room %d' % (n, len(ms), d['lanes'], d['room']['w']), len(ms) == n)
-        ov = [(a['name'], b['name']) for i, a in enumerate(ms) for b in ms[i + 1:] if overlap(a['rect'], b['rect'])]
-        out = [m['name'] for m in ms if not inside(m['rect'], d['room'])]
-        mt = [(m['name'], o['name']) for m in ms for o in ms if overlap(m['rect'], o['mat'])]
-        (check if n <= 8 else known)('%d@1240 wide Player settings: no overlap, inside the room, not over a mat (overlap %s, outside %s, mats %s; room %s, rects %s)' % (n, ov[:3], out[:3], mt[:3], d['room'], [(m['rect']['x'], m['rect']['y'], m['rect']['w']) for m in ms]), not ov and not out and not mt)
+    d = lane_sweep('1240 wide Player settings', 12)
+    check('...twelve players at 1240 with Player settings at 380 px take three lanes (%s)' % d['lanes'], d['lanes'] == 3)
 finally:
     lr.stop(); time.sleep(1)
 xml = open(lr.DATA + '/stage-view.xml').read()
 print('      stage-view.xml after the run (the divider was not dragged, so it is not rewritten): %s' % xml.strip().splitlines()[-1])
+
+lr.fresh_band()
+if os.path.exists(lr.DATA + '/stage-view.xml'): os.remove(lr.DATA + '/stage-view.xml')
+start_copy(args=('--size', '1240', '760'))
+pid = int(open(lr.WORK + '/pid').read())
+try:
+    run('do tab stage', 'wait 600')
+    print('      Player settings at its usual width: %d px' % stage()['inspector']['rect']['w'])
+    lane_sweep('1240', 12)
+finally:
+    lr.stop(); time.sleep(1)
+
 
 ps = subprocess.run("ps -axo pid,command | grep 'MacOS/Live Room' | grep -v grep", shell=True, capture_output=True, text=True).stdout
 print(ps)

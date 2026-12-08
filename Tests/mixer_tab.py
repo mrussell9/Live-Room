@@ -27,7 +27,8 @@ def start_copy():
 def run(*lines, timeout=30):
     done = DRIVE + '/done.txt'
     if os.path.exists(done): os.remove(done)
-    open(DRIVE + '/run.txt', 'w').write('\n'.join(lines) + '\n')
+    # (written whole, then renamed into place: the driver polls for run.txt and must never read it half-written)
+    open(DRIVE + '/run.tmp', 'w').write('\n'.join(lines) + '\n'); os.replace(DRIVE + '/run.tmp', DRIVE + '/run.txt')
     for _ in range(int(timeout * 10)):
         time.sleep(0.1)
         # (the driver rewrites done.txt on every idle tick, so it only means "finished" once it has taken run.txt)
@@ -157,7 +158,7 @@ try:
     band_click = lr.get('/state').get('click')
     ct = dump()['clickTick']
     print('      band click:', band_click, ' tick:', ct)
-    check('with the band click off, Hears the click is dimmed with "(click is off: K)" (%r, %s)' % (ct['text'], ct['dimmed']), ct['dimmed'] and ct['text'] == 'Hears the click (click is off: K)')
+    check('with the band click off, Hears the click is dimmed, with no "(click is off: K)" after it (%r, %s)' % (ct['text'], ct['dimmed']), ct['dimmed'] and ct['text'] == 'Hears the click')
     check('...its help says how to turn the click on (%r)' % ct['help'], "press K to turn it on" in ct['help'])
     run('do mixertab windowkey K', 'wait 400')
     ct = dump()['clickTick']
@@ -174,8 +175,11 @@ try:
     lr.cmd(a='mixOutput', owner=A, code=o1)
     time.sleep(0.5)
     d = dump()
-    check('mixOutput: the toolbar\'s Hears through shows the new output, and the pinned plate under the name (%r, %r)' % (d['outputText'], d['master']['sub']),
-          d['outputCaption'] == 'Hears through' and d['outputText'] != '' and d['outputText'] != 'No headphones chosen' and d['master']['sub'] == d['outputText'] and member(A)['mix']['output'] == o1)
+    check('mixOutput: the toolbar\'s Hears through shows the new output (%r)' % d['outputText'],
+          d['outputCaption'] == 'Hears through' and d['outputText'] != '' and d['outputText'] != 'No headphones chosen' and member(A)['mix']['output'] == o1)
+    # one home for where a mix plays: the toolbar (and the warning when something is wrong); not the header sentence, not the Mix strip
+    check('...and only there: not in the header\'s facts (%r), not under the Mix strip\'s name (%r)' % (d['facts'], d['master']['sub']),
+          d['outputText'] not in d['facts'] and 'Output' not in d['facts'] and d['outputText'] not in d['master']['sub'] and 'Output' not in d['master']['sub'] and d['master']['sub'] == 'Level')
 
     # --- the warnings
     lr.cmd(a='mixOutput', owner=A, code=-1)
@@ -195,6 +199,9 @@ try:
     d = dump()
     check('the Main mix\'s Output off: "Off", orange, the band says the room hears nothing (%r, %r)' % (d['outputText'], d['warning']), d['outputText'] == 'Off' and d['outputWarn'] and d['warning'] == 'Off: the room hears nothing')
     run('do mixertab output %d' % outs[-1], 'wait 300')
+    d = dump()
+    check('the Main mix header\'s facts begin "What the room hears" and do not name the output (%r, output %r)' % (d['facts'], d['outputText']),
+          d['facts'].startswith('What the room hears') and d['outputText'] not in d['facts'] and 'Output' not in d['facts'])
     check('...and an output chosen there shows (%r)' % dump()['outputText'], dump()['outputText'] not in ('Off', ''))
     lr.cmd(a='mixOutput', owner=A, code=-1)
     run('do mixertab mix %d' % A, 'wait 300')
@@ -227,6 +234,36 @@ try:
     run('do mixertab fader %d -31' % chan, 'wait 300')
     check('Mixes send shows in /state (-31)', near(sends(A)[chan], -31))
     run('do mixertab fader %d 0' % chan)
+
+    # --- a standby instrument's level: the Mixes tab is its one home, so its fader sets and keeps it (drawn dimmed),
+    #     in the Main mix and in a player's mix, and it is what is heard when the instrument goes live
+    sb_owner, sb = next(((m['id'], r['id']) for m in state()['members'] for r in m['rig'] if not r['live'] and not r['mic']), (None, None))
+    if sb is None:
+        lr.cmd(a='addMember', type='Guitar', wait=0.6)
+        time.sleep(1.5)
+        g = [m for m in state()['members'] if m['id'] not in original][-1]
+        run('do stagetab add 1 to %d' % g['id'], 'wait 500')
+        sb_owner, sb = next(((m['id'], r['id']) for m in state()['members'] for r in m['rig'] if not r['live'] and not r['mic']), (None, None))
+    check('an instrument on standby to try (%s of %s)' % (sb, sb_owner), sb is not None)
+    live_one = next(r['id'] for r in member(sb_owner)['rig'] if r['live'] and not r['mic'])
+    run('do mixertab mix 0', 'wait 300', 'do mixertab fader %d -18' % sb, 'wait 300')
+    st_ = strip(dump(), sb)
+    check('Main mix: the standby strip\'s fader sets its level (-18: /state %s, strip %s), drawn dimmed (standby %s)' % (rig(sb)['db'], st_['fader'], st_['standby']),
+          near(rig(sb)['db'], -18) and near(st_['fader'], -18) and st_['standby'] and not rig(sb)['live'])
+    check('...its fader\'s help says the level is kept for when it goes live (%r)' % st_['faderHelp'], 'kept' in st_['faderHelp'] and 'goes live' in st_['faderHelp'])
+    other = A if A != sb_owner else B
+    run('do mixertab mix %d' % other, 'wait 300', 'do mixertab fader %d -27' % sb, 'wait 300')
+    check('a player\'s mix: the standby strip\'s fader sets its send (-27: %s), dimmed' % sends(other).get(sb), near(sends(other).get(sb), -27) and strip(dump(), sb)['standby'])
+    run('do mixertab select %d' % sb, 'do mixertab windowkey return', 'wait 300', 'type -29', 'editkey return', 'wait 300')
+    check('...and a typed value on it is taken too (-29: %s)' % sends(other).get(sb), near(sends(other).get(sb), -29))
+    lr.cmd(a='live', owner=sb_owner, id=sb, wait=0.6)
+    run('do mixertab mix %d' % other, 'wait 300')
+    st_ = strip(dump(), sb)
+    check('made live (phone): the kept levels are the ones in use: Main mix %s, send %s, strip %s, not dimmed' % (rig(sb)['db'], sends(other).get(sb), st_['fader']),
+          rig(sb)['live'] and near(rig(sb)['db'], -18) and near(sends(other).get(sb), -29) and near(st_['fader'], -29) and not st_['standby'])
+    lr.cmd(a='live', owner=sb_owner, id=live_one, wait=0.6)
+    run('do mixertab mix 0', 'do mixertab fader %d 0' % sb, 'do mixertab mix %d' % other, 'do mixertab fader %d 0' % sb, 'do mixertab mix 0', 'wait 300')
+    check('...and back: the other instrument live again, the levels back at 0 (%s, %s)' % (rig(sb)['db'], sends(other).get(sb)), rig(live_one)['live'] and near(rig(sb)['db'], 0) and near(sends(other).get(sb), 0))
 
     # --- typing a value, then Escape
     run('do mixertab mix 0', 'do mixertab select %d' % chan, 'do mixertab fader %d -6' % chan, 'wait 200')

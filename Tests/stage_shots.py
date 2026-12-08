@@ -1,6 +1,6 @@
 # Pictures of the Stage tab (redesign stage 3b, one home per setting) for comparing with Design/mockups/stage.html, and
-# the marker lane: for 1 to 8 players at 1240 and 1440 no marker overlaps another or any player's gear, and two lanes
-# appear exactly when 168 px markers do not fit in one. Silent test copy with its own data folder (Tests/lr.py); never
+# the marker lane: for 1 to 8 players at 1440 and 1 to 12 at 1240 no marker overlaps another or any player's gear, and
+# as few lanes appear as hold every marker at 168 px or more (one, two, three). Silent test copy with its own data folder (Tests/lr.py); never
 # the real app.
 #   python3 Tests/stage_shots.py            the band (a copy of the real one) at 1440 and 1240, then an empty band
 # Pictures go to Design/build/stage3b/.
@@ -33,7 +33,8 @@ def start_copy(wait_for_band=True, args=()):
 def run(*lines, timeout=30):
     done = DRIVE + '/done.txt'
     if os.path.exists(done): os.remove(done)
-    open(DRIVE + '/run.txt', 'w').write('\n'.join(lines) + '\n')
+    # (written whole, then renamed into place: the driver polls for run.txt and must never read it half-written)
+    open(DRIVE + '/run.tmp', 'w').write('\n'.join(lines) + '\n'); os.replace(DRIVE + '/run.tmp', DRIVE + '/run.txt')
     for _ in range(int(timeout * 10)):
         time.sleep(0.1)
         # (the driver rewrites done.txt on every idle tick, so it only means "finished" once it has taken run.txt)
@@ -64,10 +65,13 @@ def lane_checks(d, n, width):
     """the marker lane, for a band of n players at this window width"""
     ms = d['markers']
     L = d['room']['w'] - 16
-    two = n * 168 + 8 * (n - 1) > L
+    per = max(1, (L + 8) // 176)           # (how many 168 px markers with 8 px gaps fit side by side)
+    lanes = -(-n // per)                    # (as few lanes as hold them all: one, two, three...)
     print('      %d players at %d: lanes %s, room %d, markers %s' % (n, width, d['lanes'], d['room']['w'], [(m['name'], m['lane'], m['rect']['x'], m['rect']['y'], m['rect']['w']) for m in ms]))
     check('%d@%d: one marker per player (%d)' % (n, width, len(ms)), len(ms) == n)
-    check('%d@%d: %s lane%s, as 168 px markers %s fit in %d px' % (n, width, 2 if two else 1, 's' if two else '', 'do not' if two else 'do', L), d['lanes'] == (2 if two else 1))
+    check('%d@%d: %d lane(s), as %d markers of 168 px fit side by side in %d px (%s)' % (n, width, lanes, per, L, d['lanes']), d['lanes'] == lanes)
+    counts = [sum(1 for m in ms if m['lane'] == k) for k in range(lanes)]
+    check('%d@%d: players dealt to the lanes in turn, none fuller than fits (%s per lane)' % (n, width, counts), all(0 < c <= per for c in counts) and max(counts) - min(counts) <= 1)
     check('%d@%d: no marker overlaps another' % (n, width), not any(overlap(a['rect'], b['rect']) for i, a in enumerate(ms) for b in ms[i + 1:]))
     # the plan's rule is the floor mats: a sprite's box holds transparent space around the drawing, so sprite boxes are printed, not checked (the pictures are looked at)
     hits = [(m['name'], o['name']) for m in ms for o in ms if overlap(m['rect'], o['mat'])]
@@ -79,8 +83,8 @@ def lane_checks(d, n, width):
     check('%d@%d: markers are 168 to 240 px wide (%s)' % (n, width, sorted({m['rect']['w'] for m in ms})), all(168 <= m['rect']['w'] <= 240 for m in ms))
     check('%d@%d: no marker has a fader' % (n, width), all(r['fader'] is None for m in ms for r in m['rows']))
 
-def sweep(width, height, pictures):
-    """from one player to eight at this window size: the lane at each count"""
+def sweep(width, height, pictures, most=8):
+    """from one player to `most` at this window size: the lane at each count"""
     lr.fresh_band()
     start_copy(args=('--size', str(width), str(height)))
     try:
@@ -89,8 +93,8 @@ def sweep(width, height, pictures):
         players = [m['player'] for m in dump()['markers']]
         for p in players[1:]:
             run('do stagetab remove %d now' % p, 'wait 400')
-        kinds = [1, 2, 0, 3, 4, 1, 2]   # guitar, bass, drums, keys, vocals, ...
-        for n in range(1, 9):
+        kinds = [1, 2, 0, 3, 4, 1, 2, 1, 2, 3, 0]   # guitar, bass, drums, keys, vocals, ...
+        for n in range(1, most + 1):
             if n > 1:
                 run('do stagetab add %d' % kinds[n - 2], 'wait 500')
             run('do stagetab select %d' % dump()['markers'][0]['player'], 'do stagetab quiet', 'wait 400')
@@ -128,6 +132,7 @@ try:
           ins['sections'][0]['rows'][0].startswith('State=') and 'Input' in titles and 'Sound' in titles
           and ('Kit setup' in titles or 'Superior' not in (rig_of(lr.DRUMS)['plugin'] or '')))
     check('...and no Level or Output to mixes (%s)' % titles, 'Level' not in titles and 'Output to mixes' not in titles)
+    check('...its list says "live" or "standby" on every row (%s)' % ins['list'], ins['list'] and all(x.endswith('=live') or x.endswith('=standby') for x in ins['list']))
     # a player with three warnings: Yash's vocals have no input in a test copy, the electric loses its input, a second microphone (live, no input)
     yash = next(m for m in state()['members'] if m['name'] == 'Yash')
     el = next(r for r in yash['rig'] if r['label'] == 'Electric')
@@ -152,7 +157,7 @@ try:
     was = next(m for m in state()['members'] if m['id'] == first)['mix']['output']
     run('do stagetab pick hears %d -1' % first, 'do stagetab quiet', 'wait 400', 'shot %s/hears-nothing.png' % OUT)
     fm = next(m for m in dump()['markers'] if m['player'] == first)
-    check('a player hearing nothing has the orange line (%r) and an orange Mix link' % fm['hearsNothing'], fm['hearsNothing'] == 'No headphones chosen' and (fm['mixLinkWarn'] or not fm['mixLink']))
+    check('a player hearing nothing has the orange line (%r) and a neutral grey Mix link, not a second orange (%s)' % (fm['hearsNothing'], fm['mixLinkWarn']), fm['hearsNothing'] == 'No headphones chosen' and not fm['mixLinkWarn'])
     # where "No headphones chosen" leads: the Mixes tab on that mix with Hears through's menu open
     run('do stagetab hearsline %d' % first, 'wait 800', 'shot %s/hears-through-menu.png' % OUT, 'do mixertab dump %s/mixer.json' % DRIVE)
     mx = json.load(open(DRIVE + '/mixer.json'))
@@ -166,9 +171,9 @@ try:
 finally:
     lr.stop()
 
-# --- the marker lane, 1 to 8 players, at 1440 and at 1240 (the narrowest window)
+# --- the marker lane, 1 to 8 players at 1440 and 1 to 12 at 1240 (the narrowest window; more than 8 players take a third lane)
 sweep(1440, 900, {4: 'stage-4-players-1440.png', 8: 'stage-8-players-1440.png'})
-sweep(1240, 760, {8: 'stage-8-players-1240.png'})
+sweep(1240, 760, {8: 'stage-8-players-1240.png', 10: 'stage-10-players-1240.png', 12: 'stage-12-players-1240.png'}, most=12)
 
 # --- an empty band
 import xml.etree.ElementTree as ET

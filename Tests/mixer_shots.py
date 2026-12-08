@@ -32,7 +32,8 @@ def start_copy(wait_for_band=True, args=()):
 def run(*lines, timeout=30):
     done = DRIVE + '/done.txt'
     if os.path.exists(done): os.remove(done)
-    open(DRIVE + '/run.txt', 'w').write('\n'.join(lines) + '\n')
+    # (written whole, then renamed into place: the driver polls for run.txt and must never read it half-written)
+    open(DRIVE + '/run.tmp', 'w').write('\n'.join(lines) + '\n'); os.replace(DRIVE + '/run.tmp', DRIVE + '/run.txt')
     for _ in range(int(timeout * 10)):
         time.sleep(0.1)
         # (the driver rewrites done.txt on every idle tick, so it only means "finished" once it has taken run.txt)
@@ -125,12 +126,26 @@ def width_sweep(width, height, pictures):
                 d = dump()
                 check('1240: the Stage\'s "No headphones chosen" opens that player\'s mix with Hears through\'s menu opened (%s, open %s, opened %s, %r)' % (d['mix'], d['outputMenuOpen'], d['outputMenuOpens'], d['outputText']),
                       d['mix'] == who and (d['outputMenuOpen'] or d['outputMenuOpens'] > 0) and d['outputText'] == 'No headphones chosen')
-                tb = [dict(name='output', **d['outputRect'])] + ([dict(name='click', **d['clickTick']['rect'])] if 'clickTick' in d else []) + [dict(name=b['name'], **b['rect']) for b in d['mixButtons']]
+                tb = [dict(name='output', **d['outputRect'])] + ([dict(name='click', **d['clickTick']['rect'])] if 'clickTick' in d else []) + [dict(name=b['name'], **b['rect']) for b in d['mixButtons'] if b['visible']] + ([dict(name='mix menu', **d['mixMenuRect'])] if d['mixAsMenu'] else [])
                 def overlap(a, b): return a['x'] < b['x'] + b['w'] and b['x'] < a['x'] + a['w'] and a['y'] < b['y'] + b['h'] and b['y'] < a['y'] + a['h']
                 print('      1240 toolbar:', [(t['name'], t['x'], t['w']) for t in tb])
                 check('1240, eight players: the toolbar\'s mix buttons, output menu and Hears the click do not overlap', not any(overlap(a, b) for i, a in enumerate(tb) for b in tb[i + 1:]))
-                check('1240, eight players: Record take gives up "Into" and narrows its song menu first, for the mix buttons (%s)' % d['recordNarrow'], d['recordNarrow'])
-                print('      1240 mix buttons:', [(b['name'], b['rect']['w']) for b in d['mixButtons']])
+                # (Record take gives up "Into" first, for the mix buttons; once they are one menu it takes it back)
+                check('1240, eight players: Record take narrows for the mix buttons, or keeps "Into" once they are one menu (narrow %s, menu %s)' % (d['recordNarrow'], d['mixAsMenu']), d['recordNarrow'] != d['mixAsMenu'])
+                check('...the output menu shows its whole text when there is room (%r, %d px)' % (d['outputText'], d['outputRect']['w']), not d['mixAsMenu'] or d['outputWhole'])
+                print('      1240 mix buttons:', [(b['name'], b['rect']['w'], b['visible'], b['cut']) for b in d['mixButtons']], ' as a menu:', d['mixAsMenu'], d['mixMenuText'])
+                check('1240, eight players: no mix name is cut short: the buttons each show their whole name, or they are one menu "Mix: %s" (%s)' % (d['mixMenuText'], d['mixAsMenu']),
+                      not any(b['cut'] for b in d['mixButtons']) and (d['mixAsMenu'] == (not any(b['visible'] for b in d['mixButtons']))))
+                check('...no "(click is off: K)" after Hears the click (%r)' % d.get('clickTick', {}).get('text'), d.get('clickTick', {}).get('text') == 'Hears the click')
+                if d['mixAsMenu']:
+                    run('do mixertab closemenu', 'wait 300', 'do mixertab openmixmenu', 'wait 700', 'shot %s/mixes-mix-menu-1240.png' % OUT)
+                    d = dump()
+                    names = [lr_name for lr_name in d['mixMenuItems']]
+                    want = ['Main mix'] + ["%s's mix" % m['name'] for m in lr.get('/state')['members']]
+                    print('      the mix menu:', names)
+                    check('...the menu lists the Main mix and every player\'s mix, the one shown ticked (%s)' % names,
+                          [n.replace(' (shown)', '').replace(' (disabled)', '') for n in names] == want and sum(' (shown)' in n for n in names) == 1 and d['mixMenuText'] in names[[' (shown)' in n for n in names].index(True)])
+                    check('...the menu button reads the mix shown, whole (%r, %s)' % (d['mixMenuText'], d['mixMenuRect']), d['mixMenuText'] == "%s's mix" % next(m['name'] for m in lr.get('/state')['members'] if m['id'] == who))
                 check('...and Hears the click ends inside the window (%s)' % (d.get('clickTick', {}).get('rect')), 'clickTick' in d and d['clickTick']['rect']['x'] + d['clickTick']['rect']['w'] <= width)
                 run('do mixertab closemenu', 'wait 300')
     finally:
@@ -168,6 +183,14 @@ try:
     d2 = dump()
     check('the player mix is shown, with the pinned strip and Hears through (%s, %r)' % (d2['pinned'], d2['outputCaption']), d2['mix'] == owner and d2['pinned'] == 'mix' and d2['outputCaption'] == 'Hears through')
     width_check(d2, '1440, a player\'s mix of four players')
+    # the player's colour runs from the top of each strip down to its plate: the space above the fader is headroom, not a gap
+    tops = [(s['rect']['y'], s['washRect'] and s['washRect']['y'], s['faderRect']['y']) for s in d2['strips'] if s['visible']]
+    check('the wash starts at the top of every strip, above the fader (strip y, wash y, fader y: %s)' % tops[:3],
+          all(w is not None and w == y and w < f for y, w, f in tops))
+    check('three players and Keys at 1440: mix buttons, not a menu, no name cut (%s)' % [(b['name'], b['cut']) for b in d2['mixButtons']],
+          not d2['mixAsMenu'] and not any(b['cut'] for b in d2['mixButtons']))
+    check('the pinned strip\'s plate does not name the output (%r, toolbar %r); nor do the header\'s facts (%r)' % (d2['master']['sub'], d2['outputText'], d2['facts']),
+          d2['master']['sub'] == 'Level' and d2['outputText'] not in d2['master']['sub'] and d2['outputText'] not in d2['facts'])
     run('do mixertab fader %d -20' % some, 'wait 300')
     check('player-mix fader sets the send (-20)', abs(sends_of(owner)[some] - (-20)) < 0.05)
     check('and leaves the channel level alone (%s)' % rig_of(some)['db'], abs(rig_of(some)['db']) < 0.05)

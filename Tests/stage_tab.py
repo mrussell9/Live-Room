@@ -41,7 +41,8 @@ def start_copy(wait_for_band=True):
 def run(*lines, timeout=30):
     done = DRIVE + '/done.txt'
     if os.path.exists(done): os.remove(done)
-    open(DRIVE + '/run.txt', 'w').write('\n'.join(lines) + '\n')
+    # (written whole, then renamed into place: the driver polls for run.txt and must never read it half-written)
+    open(DRIVE + '/run.tmp', 'w').write('\n'.join(lines) + '\n'); os.replace(DRIVE + '/run.tmp', DRIVE + '/run.txt')
     for _ in range(int(timeout * 10)):
         time.sleep(0.1)
         # (the driver rewrites done.txt on every idle tick, so it only means "finished" once it has taken run.txt)
@@ -150,6 +151,30 @@ try:
           d['inspector']['sections'][0]['rows'][0] == 'State=Standby' and 'Electric=standby' in d['inspector']['list'])
     run('do stagetab state %d live' % electric, 'wait 500')
     check('State > Live makes it live again', rig(electric)['live'])
+    # --- Player settings' list: every row says live or standby; the warning dot left of the name; a click on the word switches it
+    run('do stagetab select %d' % electric, 'wait 300')
+    d = dump()
+    lrows = d['inspector']['listRows']
+    print('      list rows:', [(r['name'], r['state'], r['switchable'], r['warning']) for r in lrows])
+    check('every row of the list says "live" or "standby" (%s)' % [(r['name'], r['state']) for r in lrows], lrows and all(r['state'] in ('live', 'standby') for r in lrows))
+    vr = next(r for r in lrows if r['id'] == vocal)
+    check('...a microphone reads "live", and its word is not a switch (%s, %s)' % (vr['state'], vr['switchable']), vr['state'] == 'live' and not vr['switchable'] and 'always live' in vr['help'])
+    check('...the warning dot\'s place is left of the name, the word at the right end (%s)' % [(r['dotRect']['x'], r['wordRect']['x'], r['rect']['x'] + r['rect']['w']) for r in lrows],
+          all(r['rect']['x'] < r['dotRect']['x'] < r['wordRect']['x'] and r['wordRect']['x'] + r['wordRect']['w'] <= r['rect']['x'] + r['rect']['w'] + 4 for r in lrows))
+    check('...every row has room drawn for its word, a microphone\'s too (%s)' % [(r['name'], r['wordRect']['w']) for r in lrows], all(r['wordRect']['w'] >= 20 for r in lrows))
+    run('do stagetab liststate %d' % electric, 'wait 500')
+    check('a click on "live" (the electric) puts it on standby, as State does', not rig(electric)['live'] and not rig(acoustic)['live'] and 'Electric=standby' in dump()['inspector']['list'])
+    run('do stagetab liststate %d' % acoustic, 'wait 500')
+    check('a click on "standby" (the acoustic) makes it live; the others stay on standby', rig(acoustic)['live'] and not rig(electric)['live'])
+    run('do stagetab liststate %d' % electric, 'wait 500')
+    check('...and the electric back: live, the acoustic on standby', rig(electric)['live'] and not rig(acoustic)['live'] and dump()['selected'] == electric)
+    run('do stagetab liststate %d' % vocal, 'wait 300')
+    check('a click on a microphone\'s word changes nothing', rig(vocal)['live'] and rig(electric)['live'])
+    run('do stagetab listname %d' % acoustic, 'wait 300')
+    check('a click on the name only shows it (selected, still on standby)', dump()['selected'] == acoustic and not rig(acoustic)['live'] and rig(electric)['live'])
+    help_ = next(r for r in dump()['inspector']['listRows'] if r['id'] == electric)['help']
+    check('...the word\'s help says what a click does (%r)' % help_, 'Click live: put it on standby' in help_)
+
     run('do stagetab select %d' % vocal, 'wait 300')
     check('a microphone has no State row (%s)' % dump()['inspector']['sections'][0]['rows'][:1], not any(r.startswith('State=') for sct in dump()['inspector']['sections'] for r in sct['rows']))
 
@@ -258,8 +283,8 @@ try:
     check('...its help says what it opens and that nothing changes (%r)' % mj['mixLinkHelp'],
           mj['mixLinkHelp'].startswith('What John hears in their headphones, on the Mixes tab') and 'Nothing changes' in mj['mixLinkHelp'])
     mp = marker(d, P)
-    check('...Pat\'s link is orange while Pat hears nothing; nobody else\'s is (%s)' % [(m['name'], m['mixLinkWarn']) for m in d['markers']],
-          mp['mixLinkWarn'] and not any(m['mixLinkWarn'] for m in d['markers'] if m['player'] != P))
+    check('...Pat\'s link stays neutral grey while Pat hears nothing: the orange "No headphones chosen" line is the one warning (%s, %r)' % ([(m['name'], m['mixLinkWarn']) for m in d['markers']], mp['hearsNothing']),
+          not any(m['mixLinkWarn'] for m in d['markers']) and mp['hearsNothing'] == 'No headphones chosen')
     lv0, sel0 = levels(), d['selected']
     run('do stagetab mixlink %d' % J, 'wait 500')
     mx = mixes_tab()
@@ -425,6 +450,38 @@ try:
           d['popover'] and d['popoverButtons'][:2] == ['Update', 'Save as new...'] and 'Back to saved' in d['popoverButtons'] and 'Revert' not in d['popoverButtons'])
     run('do stagetab popover off', 'wait 300')
     check('...and closes', not dump()['popover'])
+
+    # --- while a take is recorded, which instrument is live cannot change: not from the live light (drawn disabled),
+    #     not from Player settings (State, the list's word), not from a phone
+    lr.cmd(a='countIn', bars=0, wait=0.3)
+    lr.studio('new', name='Guard %d' % (time.time() % 100000), wait=1.0)
+    run('do stagetab select %d' % electric, 'wait 200')
+    lr.cmd(a='bandRecord', wait=1.5)
+    recording = state()['band']['recording'] or state()['studio']['recording']
+    check('a take is being recorded (in the silent test copy) (%s)' % recording, recording)
+    if recording:
+        d = dump()
+        print('      live light while recording:', mrow(d, acoustic).get('liveEnabled'), mrow(d, acoustic).get('liveHelp'))
+        check('...the live lights are drawn disabled, their help says why (%s, %r)' % (mrow(d, acoustic).get('liveEnabled'), mrow(d, acoustic).get('liveHelp')),
+              mrow(d, acoustic).get('liveEnabled') is False and mrow(d, electric).get('liveEnabled') is False and 'Stop' in (mrow(d, acoustic).get('liveHelp') or ''))
+        run('do stagetab live %d' % acoustic, 'wait 400')
+        d = dump()
+        check('...a click on a standby light is refused and says why (%r)' % d['said'], not rig(acoustic)['live'] and rig(electric)['live'] and d['said'] == 'Not while recording: press Stop first.')
+        run('do stagetab say', 'do stagetab state %d standby' % electric, 'wait 400')
+        check('...State is refused too (%r)' % dump()['said'], rig(electric)['live'] and dump()['said'] == 'Not while recording: press Stop first.')
+        run('do stagetab liststate %d' % acoustic, 'wait 400')
+        check('...and the list\'s word', rig(electric)['live'] and not rig(acoustic)['live'])
+        lr.cmd(a='live', owner=Y, id=acoustic, wait=0.6)
+        check('...and a phone\'s Live button (the /cmd "live")', rig(electric)['live'] and not rig(acoustic)['live'])
+        lr.cmd(a='live', owner=Y, id=-1, wait=0.6)
+        check('...even "nothing live" from a phone', rig(electric)['live'])
+    lr.cmd(a='bandStop', wait=2.5)
+    check('Stop: the take ends (%s)' % state()['band']['recording'], not state()['band']['recording'])
+    d = dump()
+    check('...the live lights are enabled again', mrow(d, acoustic).get('liveEnabled') is True)
+    lr.cmd(a='live', owner=Y, id=acoustic, wait=0.6)
+    check('...and a phone can switch again', rig(acoustic)['live'] and not rig(electric)['live'])
+    lr.cmd(a='live', owner=Y, id=electric, wait=0.6)
 
     # --- selection, Stage <-> Mixes; the tab and Cmd 2 always show the Main mix
     run('do stagetab select %d' % electric, 'do tab mixer', 'wait 400', 'do mixertab dump %s/mixer.json' % DRIVE)
