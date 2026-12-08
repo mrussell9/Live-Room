@@ -9,7 +9,7 @@ One word per thing. Use these in everything a person reads: labels, menus, help 
 | **Player** | A person in the band | Member, musician. The button is "Add player" |
 | **Instrument** | One sound source a player has (kit, guitar, microphone) | Rig, attachment |
 | **Channel** | An instrument's strip in a mix | |
-| **Live / Standby** | Whether an instrument is sounding | Off |
+| **Live / Standby** | Whether an instrument is sounding. The marker's live light only makes an instrument live; **State** in Player settings (Instrument) is where it is put on standby | Off |
 | **Scene** | A saved setup of the band (who is live, plugins, levels, mixes) | Preset (that word is for plugins) |
 | **Setlist** | The ordered list of scenes | |
 | **Song** | A Studio project: timeline, tracks, takes | Project |
@@ -33,7 +33,7 @@ One word per thing. Use these in everything a person reads: labels, menus, help 
 | **Hears the click** | The tick in the Mixes toolbar, in a player's mix: whether that player hears the click when it is on. The Stage's **Click** turns the band's click on and off | Click (for this tick, so the two are not confused) |
 | **Marker** (design word; not shown) | The panel in the lane along the front of the room, joined to a player's gear by a thin line: their name, the Mix link, and per instrument a live light, M and a meter, with a warning line when something is missing | Name plate |
 | **Sound** | What an instrument plays through: its plugin (Player settings > Sound; "No sound chosen" on the marker when an instrument played over MIDI has none) | Patch, tone |
-| **Hears through** | The headphone output a player's own mix plays from: the control in the Mixes toolbar when their mix is chosen (and, once, in the Add player sheet). Unset, it reads **Nowhere yet**, and the player's marker has the orange line **No headphones chosen** and an orange Mix link | Monitor output, Plays from; "Off" for an unset output |
+| **Hears through** | The headphone output a player's own mix plays from: the control in the Mixes toolbar when their mix is chosen (and, once, in the Add player sheet). Unset, it reads **No headphones chosen** (the same words in the toolbar, the header band and the Add player sheet), and the player's marker has the orange line **No headphones chosen** and an orange Mix link | Monitor output, Plays from; "Off" or "Nowhere yet" for an unset output |
 | **own** (tag) | Marks a player's own channels on the Mixes tab, in their mix. Its help begins "<Name> hearing themselves: ..." | me (confused with More me) |
 | **No headphones chosen** | The orange line on a player's marker when their mix plays from no output (they hear nothing); a click opens their mix on the Mixes tab with the Hears through menu open. Worded like "No input chosen" | "Hears nothing: choose Hears through" |
 | **Not being recorded** | While a take is recorded, a live instrument with no track in it (no input chosen, with an amp plugin or without; a drum kit or keyboard with no MIDI device chosen): a sentence on the Stage and an orange line on its row until Stop | "won't be recorded" |

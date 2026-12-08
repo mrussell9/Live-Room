@@ -104,7 +104,7 @@ One 26 px row per instrument, the compact strip with no fader:
 
 | Part | Meaning | Click |
 |---|---|---|
-| Live light | Green: the instrument being played now. Hollow: standby. Microphones and audio sources have none (always on) | Hollow: make this instrument live (the player's others go to standby). Green: put it on standby. The same as the phone's Live button |
+| Live light | Green: the instrument being played now. Hollow: standby. Microphones and audio sources have none (always on) | Hollow: make this instrument live (the player's others go to standby, as the phone's Live button does). Green: nothing; the light never puts an instrument on standby (owner, 2026-12-07). Standby is set in Player settings > Instrument > **State**; M is the way to silence |
 | Name | The instrument's name | Selects the instrument (and its player) |
 | R | Only during a count-in (blinking) and while recording (solid red): this instrument is in the take | Indicator only |
 | M | Mute: silences this channel for everyone (the room and every headphone mix). Blue when on; the name and meter dim | Toggles |
@@ -198,7 +198,7 @@ Top to bottom:
 
 **Instruments**: one 22 px row per instrument and microphone: identity stripe, name, and on the right its state as words ("live", "standby") and a coloured dot if it has a warning. Click a row to show that instrument below. These rows are a list, not controls: live and mute are switched on the marker. Last row: **+ Add instrument or microphone** (menu: Microphone, Audio source (tablet, phone, player), Electric guitar, Acoustic guitar, Bass, Keys, Drums, Vocals).
 
-**Instrument**: **Name** (what it is called on the phone and in the Mixes tab; empty goes back to the usual name).
+**Instrument**: **Name** (what it is called on the phone and in the Mixes tab; empty goes back to the usual name). **State** (instruments that have a live light only): a menu, **Live** / **Standby**. Live does what the marker's light does (the player's others go to standby); Standby puts this one on standby, the only place that does. Disabled while recording.
 
 **Input**
 - **Source**: the interface's inputs, stereo pairs, the second input device, MIDI devices (none, all, one); away devices "(not connected)". Orange text when nothing is chosen; grey on standby.
@@ -229,10 +229,10 @@ Unchanged from stage 3 (owner: no docked drum kit editor, Superior Drummer has i
 
 Add player (toolbar), or Shift Cmd N, or File > Add player. One page:
 - Left: **Saved players** (click one and they are added as they were saved; "Forget" on the row under the pointer, with a confirm) and **New player**: six tiles, Drums, Electric, Acoustic, Bass, Keys, Vocals.
-- Right, for a new player: **Name**; **Input** (free inputs, "MIDI", "Choose later"); **Sound** (the best matching plugin pre-chosen); **Hears through** (the output for their headphone mix; "Nowhere yet" when unset, "Nowhere yet (every headphone output is in use)" when none is free); tick box "Show the code for their phone".
+- Right, for a new player: **Name**; **Input** (free inputs, "MIDI", "Choose later"); **Sound** (the best matching plugin pre-chosen); **Hears through** (the output for their headphone mix; "No headphones chosen" when unset, "No headphones chosen (every headphone output is in use)" when none is free); tick box "Show the code for their phone".
 - Footer: Cancel, **Add *name*** (Return).
 
-**Hears through here is the one exception to "one home"**, and it is deliberate: the sheet creates a player, and asking where they will hear while creating them is the beginner's path to "hear yourself". After the sheet closes, the player's Hears through is set only on the Mixes tab. The sheet's field carries the same words and menu as the Mixes control. (Open question 1.)
+**Hears through here is the one exception to "one home"**, and it is deliberate: the sheet creates a player, and asking where they will hear while creating them is the beginner's path to "hear yourself". After the sheet closes, the player's Hears through is set only on the Mixes tab. The sheet's field carries the same words and menu as the Mixes control. (Owner, 2026-12-07: kept.)
 
 **Empty room** (nobody added): title "The room is empty", one sentence, one button **Add player** (the empty-state pattern of the direction, section 5; the toolbar's Add player is also there).
 
@@ -312,11 +312,11 @@ Name in bold, then the sentence, then actions.
 | Marker header | ***Name*.** *n* instruments. · Click: select · Their settings are at the right |
 | Mix link | ***Name*'s mix.** What *Name* hears in their headphones, on the Mixes tab. · Click: open (No headphones chosen: *Name* hears nothing yet; their mix plays from no output.) |
 | No headphones chosen | **No headphones chosen.** *Name* hears nothing: their mix is not sent to any headphone output yet. · Click: choose where they hear, on the Mixes tab |
-| Live light | **Live.** The instrument being played now. · Click: put it on standby / **Standby.** Loaded but silent. · Click: switch to this instrument |
+| Live light | **Live.** The instrument being played now. To put it on standby: Player settings, State. M silences it. / **Standby.** Loaded but silent. · Click: switch to this instrument |
 | Instrument name | ***Instrument*.** *Name*'s *instrument*, playing through *plugin*. · Click: select · Double-click: open the plugin window |
 | R light | **Recording.** This instrument is being recorded into take *n*. |
 | M | **Mute.** Silences this instrument for everyone: the room and every player's headphones. · M · Opt-click: all |
-| Meter | **Level.** How loud this is right now. The white line holds the last peak. To change how loud it is, open the Mixes tab. |
+| Meter | **Level.** How loud this is right now. The white line holds the last peak. Louder in *Name*'s headphones: Mix link. Louder in the room: Mixes tab, Main mix. |
 | Clip light | **Clip.** This channel overloaded at *time*. · Click: clear · Opt-click: clear all |
 | Warning line | ***Problem*.** What it means, in one sentence. · Click: fix it in Player settings |
 | Gear in the room | ***Name*'s *instrument*.** · Click: select · Double-click: plugin window · Drag: move in the room |
@@ -324,6 +324,7 @@ Name in bold, then the sentence, then actions.
 | Player settings | **Player settings.** How *Name* is set up: their instruments, inputs and sounds. Levels and headphones are on the Mixes tab. |
 | Player name | **Player name.** Shown in the room, the Mixes tab, on phones and on tracks. · Click: rename |
 | Instrument row | ***Instrument*.** *live / standby*. · Click: show its settings |
+| State | **State.** Live: the instrument being played now. Standby: loaded but silent. · Click: choose |
 | Instrument name field | **Instrument name.** What this is called on *Name*'s phone and in the Mixes tab. Clear it to go back to the usual name. |
 | Source | **Input.** Where *Name*'s *instrument* plugs in: the number on the interface's front (or the MIDI device it is played from). · Click: choose |
 | Plugin | **Plugin.** The amp, effect or instrument plugin it plays through. · Click: choose |
@@ -347,7 +348,7 @@ Each removed control set a value the engine keeps. The value still has a home, s
 |---|---|---|
 | `Member::gainDb` (an instrument's Main mix level) | Marker fader and number; inspector Level > Main mix | Mixes, Main mix, the channel's fader |
 | `Member::muted` (mute for everyone) | Marker M; inspector Mute tick | Marker M (only) |
-| `Member::standby` (live / standby) | Marker live light; inspector list's live light | Marker live light (only) |
+| `Member::standby` (live / standby) | Marker live light; inspector list's live light | Make live: marker live light (and Player settings > State, Return). Put on standby: Player settings > State only |
 | `sendDb` / `setSendDb` (a channel in a player's mix) | Inspector Output to mixes rows | Mixes, that player's mix, the channel's fader |
 | `Member::mixOutput` / `setMixOutput` (Hears through) | Inspector Hears through; "Hears nothing" line | Mixes toolbar, Hears through (the marker line opens it); first value from the Add player sheet |
 | `Member::inputChannel`, `midiInput` | Inspector Source; marker sound-line click; Mixes Input slot | Player settings > Input > Source |
@@ -397,7 +398,19 @@ From the app before the redesign (the stage 3 mapping, revised).
 
 ---
 
-## 16. Open questions for the owner
+## 16. Owner's answers (2026-12-07)
+
+1. Hears through in the Add player sheet: **kept** as the one exception.
+2. Live light: **one-way** (beginner-advocate's fix, adopted). A click only makes an instrument live; standby is set in Player settings > Instrument > State. M stays the way to silence.
+3. Player settings: **always shown** while the band has players.
+4. Markers: **the front lane**, joined to the gear by a thin line; the hover ring on the gear stays.
+5. Right-click: **kept**, commands only.
+6. Still open from stage 3: tuner, phone lights on markers, solo on the Stage (no).
+
+Beginner-advocate fixes also adopted: the meter's help names both places a level lives ("Louder in *Name*'s headphones: Mix link. Louder in the room: Mixes tab, Main mix."); the Mixes tab opened by its tab button, View > Mixes or Cmd 2 shows the Main mix (only the Mix link and the warning line open a player's mix); "No headphones chosen" is the one wording for an unset Hears through everywhere (Mixes toolbar, header band, Add player sheet), replacing "Nowhere yet". Not adopted: a warning when a player's own channels are all the way down; naming the interface's physical sockets.
+
+The questions as they were asked:
+
 
 1. **Hears through in the Add player sheet** is a second place to set a player's output, at the moment they are created. Keep it as the one exception (recommended: it is the beginner's way to hear themselves at once), or drop it from the sheet so the player's mix on Mixes is the only place?
 2. **Live light toggles both ways.** Clicking a green light puts the instrument on standby, as the phone's Live button does. With Perform gone, that is one click away mid-song. Keep, or make standby a Player settings choice only (then the light only switches *to* an instrument)?

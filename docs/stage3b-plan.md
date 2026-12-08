@@ -1,6 +1,6 @@
 # Redesign stage 3b (one home per setting): build list
 
-Written 2026-12-07 by the ux-designer from the revised `Design/03-stage.md`, `Design/04-mixer-and-phone.md` part 1 and `Design/02-direction.md` section 2, against the code at `35e73a1` on `redesign`. A list for the builders, not a build: no source file was changed and no app copy was run. Line numbers are as of that commit and will drift.
+Written 2026-12-07 by the ux-designer (owner's answers and the beginner-advocate's adopted fixes folded in the same day) from the revised `Design/03-stage.md`, `Design/04-mixer-and-phone.md` part 1 and `Design/02-direction.md` section 2, against the code at `35e73a1` on `redesign`. A list for the builders, not a build: no source file was changed and no app copy was run. Line numbers are as of that commit and will drift.
 
 **What it is.** The owner approved one rule after reviewing stages 2 and 3: every setting has exactly one home. Stage: who is in the band and what they play. Mixes: who hears what, one mix at a time. This stage takes the second homes out of `StagePanel` and `MixerPanel`, adds the few controls that move (the mix's output and click to the Mixes toolbar), and changes how markers stand in the room and how wide Mixes strips are.
 
@@ -48,7 +48,7 @@ Each step builds, passes its tests, and is committed on `redesign` before the ne
 - The plugin and preset name move to the row's hover help (`instrumentHelp` gains "playing through *plugin*") and to Player settings > Sound (step 5). `readPresets` keeps feeding `presetNames`, now read by the Sound section only.
 - A click on a warning line: `soundLineClicked` no longer opens menus itself; it selects the instrument and asks Player settings to open the menu of its Source or Plugin row (step 5, `InspectorList::openRow`).
 - "No headphones chosen": `hearsLineClicked` calls `onOpenMix (ownerId, true)` (step 7) instead of going to Edit and opening `showHearsMenu`. `showHearsMenu` (cpp:2214-2255) goes.
-- Live light: a click on a green light puts it on standby, on a hollow one makes it live (as stage 3's Edit did), now always.
+- Live light, one-way (owner, 2026-12-07): a click on a hollow light makes the instrument live (the player's other instrument goes to standby, as today); a click on a green light does nothing (its help says where standby is). Standby is set only in Player settings > Instrument > State (step 5).
 
 ### Step 4. The marker lane
 
@@ -72,6 +72,7 @@ Needs a look by the architect: `layoutMembers` is also what the old name plate c
 - Words: "Inspector" becomes **Player settings** (panel header, help). `nothingSelected` / `nothingSelectedText` go.
 - Shown whenever the band has players; not toggled (`showInspector`, `inspectorShown`, key I go; `isInspectorShown` callers in `MainComponent` and the test hook follow). Width keeps 280-380 by the divider.
 - Selection is never empty while there are players: select the first player when the Stage first opens with none selected; `RoomComponent` click on empty floor no longer clears it; after `removeNow`, select the neighbour.
+- Instrument section gains **State** (instruments with a live light only): a menu Live / Standby. Live calls the same code as the marker's light; Standby calls `setStandby (id, true)`. Disabled while recording.
 - `fillSections`: delete the **Level** section (Main mix row, Open Main mix, Mute tick: cpp:2110-2124) and the **Output to mixes** section with Hears through (cpp:2126-2154). Delete `onOpenInMixer` and `words::openInMixer*`, `levelSection`, `mainMixLabel`, `mainMixName`, `levelRowHelp`, `muteLabel`, `muteTick`, `mixesSection*`, `mixRowHelp`, `own`, `hearsThrough*` (the Add sheet keeps its own words for its field).
 - Sound section: under the Plugin row's name, the preset or kit (`presetNames`) as dim read-only text.
 - The instrument list: rows made by `makeRow` become plain list rows: identity stripe, name, state as words ("live", "standby") and a warning dot; `letters` empty, `hasFader` and `hasMeter` false, no live light. Click selects.
@@ -85,7 +86,7 @@ Needs a look by the architect: `layoutMembers` is also what the old name plate c
 - **Send overview**: class `Overview` (cpp:544 to ~1330), `overviewPort`, `overview`, `stripsButton`, `overviewButton`, `overviewShown`, `showOverview`, key G, `words` "the Send overview" block (cpp:179-208), test verbs `view`, `cell`, `overview`.
 - **Inspector**: `inspectorList`, `inspector`, `inspectorButton`, `inspectorShown`, `inspectorArea`, `showInspector`, `fillInspector` (cpp:2545-2805), key I, `words` "the Inspector" block (cpp:209-243), test verbs `inspector`, `inspectorrow`.
 - **Strip sections**: in `fillChannel` the Input, Effects and Sends sections go (cpp:2141-2240): `Sections` enum, `sectionOpen`, `sendTargets`, `showInputMenu`, `showPluginMenu`, `inputPicker`, `hidden`, `inputTarget`, `clickSerial`, words for those sections, test verbs `section`, `send`, `sends`, `input`, `effects`. A strip has no sections.
-- **M**: the M letter on Main mix strips and on folded summaries goes (`fillChannel`, `fillSummary`), with key M and `muteMainOnly`. Strips keep showing `muted` as dimming and "muted for everyone" on the plate in every mix (today only in player mixes).
+- **M**: the M letter on Main mix strips and on folded summaries goes (`fillChannel`, `fillSummary`), with key M and `muteMainOnly`. Strips keep showing `muted` as dimming and "muted for everyone" on the plate in every mix (today only in player mixes). "muted for everyone" is a link: a click calls `onShowOnStage (id)` (MainComponent: select that instrument on the Stage and show the Stage tab); a hand cursor and its own help line.
 - **Back to Main mix**: `backButton`, `words::backToMain`, `backHelp`.
 - Group header double-click choosing a mix: goes (`groupHelp` words follow).
 - **Song strip in the Main mix**: `collect` leaves it out when `selectedMix == 0`; `songMainSub`, `songMainHelp`, `songSendHelp` go. The band's facts line in the Main mix adds "Song playback: players' headphones only".
@@ -96,11 +97,11 @@ Needs a look by the architect: `layoutMembers` is also what the old name plate c
 ### Step 7. Mixes toolbar: output and click, one home each
 
 `MixerPanel` toolbar (`resized` cpp:3002-3056, `fill`)
-- New **Output / Hears through** control after Copy mix from: a menu button showing `outputOf (selectedMix)` ("Nowhere yet" for a player with none), orange when `outputWarning` is not empty. Its caption reads "Output" in the Main mix and "Hears through" in a player's mix. A click runs `showOutputMenu (selectedMix, area)`.
+- New **Output / Hears through** control after Copy mix from: a menu button showing `outputOf (selectedMix)` ("No headphones chosen" for a player with none; the header band's warning and the Add player sheet's field use the same words), orange when `outputWarning` is not empty. Its caption reads "Output" in the Main mix and "Hears through" in a player's mix. A click runs `showOutputMenu (selectedMix, area)`.
 - `showOutputMenu` (cpp:1540): each item gains who else plays there ("Outputs 3-4 · Yash's mix"), a single output "same sound in both ears", missing ones "(unavailable)". This replaces the inspector's output table.
-- New **Hears the click** tick box (player mixes only, absent in the Main mix): `owner->mixClick`, `engine.setMixClick`.
+- New **Hears the click** tick box (player mixes only, absent in the Main mix): `owner->mixClick`, `engine.setMixClick`. While the band click is off it is drawn dimmed with "(click is off: K)" after its words; it can still be ticked.
 - Public `void openOutputMenu()` that opens that menu from the toolbar control (called later, after the tab is shown).
-- `MainComponent`: `stage->onOpenMix` becomes `(int playerId, bool withOutputMenu)`; with `true` it shows the Mixes tab on that mix, then `MessageManager::callAsync` → `mixer->openOutputMenu()`.
+- `MainComponent`: the tab button, View > Mixes and Cmd 2 show the **Main mix** (`mixer->showMix (0)` before showing the tab); only the Mix link and "No headphones chosen" open a player's mix. `stage->onOpenMix` becomes `(int playerId, bool withOutputMenu)`; with `true` it shows the Mixes tab on that mix, then `MessageManager::callAsync` → `mixer->openOutputMenu()`.
 
 ### Step 8. Mixes strips fill the width
 
@@ -139,7 +140,7 @@ Run one at a time, each starting its own silent test copy through `Tests/lr.py`;
 **`Tests/stage_tab.py`** (128 checks)
 - Remove: every `stagetab mode` and `key P` step, the lock checks (`stagetab lock`, "locked fader does not move", the pulse), `stagetab fader` and `wheel` / `doubleclick` on a marker fader, the inspector Level / Output to mixes / Hears through rows (`inspectorrow` on them), "drag only in Edit" (now: drag works always, and not under 4 px).
 - Change: `mixlink` checks drop "Perform and Edit alike"; `hearsline` now expects the Mixes tab on that mix with the output menu open (a new `mixertab dump` field `outputMenuOpen`), not Edit and the inspector.
-- Add: markers never overlap each other for 1 to 8 players at 1240 and 1440 (from the dump's marker rects), never overlap any gear rect (`room.matOf`), two lanes appear at the documented counts; the marker dump has no fader; a healthy row has no line, a problem row has its line; warning click selects and names the row whose menu opened; Player settings has no Level or Output to mixes section; selection survives a click on empty floor; right-click menu has no plugin list; View menu has no Stage: Edit, Stage: Inspector or Lock levels (`windowdump`).
+- Add: the live light is one-way (a click on a green light leaves it live; Player settings > State > Standby puts it on standby); the meter help names the Mix link and the Main mix; markers never overlap each other for 1 to 8 players at 1240 and 1440 (from the dump's marker rects), never overlap any gear rect (`room.matOf`), two lanes appear at the documented counts; the marker dump has no fader; a healthy row has no line, a problem row has its line; warning click selects and names the row whose menu opened; Player settings has no Level or Output to mixes section; selection survives a click on empty floor; right-click menu has no plugin list; View menu has no Stage: Edit, Stage: Inspector or Lock levels (`windowdump`).
 - Hooks: `stagetab mode`, `lock`, `fader` go from `StagePanel::test`; `stagetab dump` gains `lanes`, each marker's `rect` and `lane`, each gear `mat` rect, and drops `narrow`, `locked`, `editing`.
 
 **`Tests/stage_shots.py`**
@@ -148,7 +149,7 @@ Run one at a time, each starting its own silent test copy through `Tests/lr.py`;
 
 **`Tests/mixer_tab.py`**
 - Remove: `view` (overview), `section`, `send` / `sends`, M on strips, `width`, inspector checks.
-- Add: the toolbar's Output / Hears through shows and sets `mainOutput` / `mixOutput`; Hears the click sets `mixClick` and is absent in the Main mix; no pinned strip and no Song strip in the Main mix; strip width equals the formula for 3, 11, 17 and 18 strips at 1240 and 1440 (dump `stripWidth`, `scrolls`); a muted channel's plate says "muted for everyone" in the Main mix too; keys G, I, M do nothing; View menu has no Send overview.
+- Add: the tab button and Cmd 2 open the Main mix even after a player's mix was shown; the "muted for everyone" link selects the instrument on the Stage and shows the Stage; Hears the click is dimmed with "(click is off: K)" while the band click is off; an unset Hears through reads "No headphones chosen"; the toolbar's Output / Hears through shows and sets `mainOutput` / `mixOutput`; Hears the click sets `mixClick` and is absent in the Main mix; no pinned strip and no Song strip in the Main mix; strip width equals the formula for 3, 11, 17 and 18 strips at 1240 and 1440 (dump `stripWidth`, `scrolls`); a muted channel's plate says "muted for everyone" in the Main mix too; keys G, I, M do nothing; View menu has no Send overview.
 
 **`Tests/mixer_shots.py`**
 - Remove the Send overview, inspector (channel and mix), Narrow and Wide pictures and the `cell`, `inspectorrow`, `width`, `view`, `section` steps.

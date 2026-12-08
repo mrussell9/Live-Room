@@ -161,7 +161,7 @@ def toolbar(players, sel=None, *, moreme=0.0, out="Outputs 1-2", out_warn=False,
           f'<span class="lr-field lr-field--num{dis}" style="width:58px">{dbt(moreme) if pl else "&ndash;"}<span class="lr-field__unit">dB</span></span>')
     copy = f'<span class="lr-select{"" if pl else " mx-dis"}" style="width:{98 if tight else 118}px">Copy mix from</span>'
     cap = "Hears through" if pl else "Output"
-    outc = f'<span class="lr-bar__label">{cap}</span><span class="lr-select mx-out{" mx-warnsel" if out_warn else ""}{" is-open" if menu_open else ""}" style="width:{96 if tight else 124}px">{out}</span>'
+    outc = f'<span class="lr-bar__label">{cap}</span><span class="lr-select mx-out{" mx-warnsel" if out_warn else ""}{" is-open" if menu_open else ""}" style="width:{132 if tight else 136}px">{out}</span>'
     clk = ""
     if pl:
         clk = f'<span class="lr-check mx-tbcheck{" is-on" if click else ""}">Hears the click</span>'
@@ -246,7 +246,7 @@ for i, (p, c, cs) in enumerate(chans):
     groups += group(p, c, [strip(n, p, ic, d, -14 - 2 * k, -8 - 2 * k, w=W, own=(p == "John")) for k, (n, ic, d) in enumerate(cs)])
 groups += group("Room", "o", [strip("Song", "Playback", "o", -6.0, -60, -60, w=W).replace('<div class="lr-meter', '<div style="visibility:hidden" class="lr-meter', 1)])
 menu = ('<div class="lr-menu mx-outmenu"><div class="lr-menu__title">Where John hears</div><div class="lr-menu__sep"></div>'
-        '<div class="lr-menu__item"><span>Nowhere yet</span><span class="lr-t3">John hears nothing</span></div><div class="lr-menu__sep"></div>'
+        '<div class="lr-menu__item"><span>No headphones chosen</span><span class="lr-t3">John hears nothing</span></div><div class="lr-menu__sep"></div>'
         '<div class="lr-menu__item"><span>Outputs 1-2</span><span class="lr-t3">Main mix</span></div>'
         '<div class="lr-menu__item"><span>Outputs 3-4</span><span class="lr-t3">Yash&rsquo;s mix</span></div>'
         '<div class="lr-menu__item is-hl"><span>Outputs 5-6</span><span class="lr-t3">free</span></div>'
@@ -254,14 +254,14 @@ menu = ('<div class="lr-menu mx-outmenu"><div class="lr-menu__title">Where John 
         '<div class="lr-menu__sep"></div><div class="lr-menu__title">One output: same sound in both ears</div>'
         '<div class="lr-menu__item"><span>Output 5</span><span class="lr-t3">free</span></div><div class="lr-menu__item"><span>Output 6</span><span class="lr-t3">free</span></div></div>')
 body_c = ('<div class="mx-main" style="position:relative">' + mixhead("John", "b", "What John hears in their headphones &middot; 16 channels",
-          '<span class="mx-warn"><i class="lr-dot lr-dot--warn"></i>Nowhere yet: John hears nothing</span>')
+          '<span class="mx-warn"><i class="lr-dot lr-dot--warn"></i>No headphones chosen: John hears nothing</span>')
           + '<div class="mx-surface is-player" style="--mix-id:var(--lr-id-bass)"><div class="mx-groups">' + groups + '<div class="mx-fill"></div></div>'
-          + mixstrip("John", "b", 0.0, -60, -60, "Nowhere yet") + '</div>' + menu + '</div>')
+          + mixstrip("John", "b", 0.0, -60, -60, "No headphones chosen") + '</div>' + menu + '</div>')
 help_c = helpline("Hears through", "Which output on the interface John&rsquo;s mix plays from. John&rsquo;s headphones should be plugged in there.", [("Click", "choose")])
 C = screen(f"<b>(c) Eight players at the smallest window, 1240, arriving from &ldquo;No headphones chosen&rdquo; on John&rsquo;s Stage marker.</b> "
            f"17 strips narrow to {W} px (from 80 px down the scales are ticks and the peak read-out goes; below 64 the area would scroll). "
            "The tab opened on John&rsquo;s mix with the Hears through menu already open; each output says who plays there, which replaces the old inspector&rsquo;s output table.",
-           toolbar(BAND8, "John", moreme=0.0, out="Nowhere yet", out_warn=True, click=True, menu_open=True, tight=True), body_c, help_c, width=1240)
+           toolbar(BAND8, "John", moreme=0.0, out="No headphones chosen", out_warn=True, click=True, menu_open=True, tight=True), body_c, help_c, width=1240)
 
 # ------------------------------------------------------------------ (d) empty
 body_d = ('<div class="mx-main">' + mixhead(text="What the room hears &middot; no channels yet")
