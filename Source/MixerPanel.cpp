@@ -710,6 +710,7 @@ void MixerPanel::openOutputMenu()
     }
 
     outputMenuOpen = true;
+    ++outputMenuOpens;
     outputBox->open = true;
     outputBox->repaint();
 
@@ -1558,7 +1559,6 @@ void MixerPanel::resized()
 
     // --- the toolbar: the mix selector at the left, then More me and Copy mix from; room for Record take at the right
     auto bar = area.removeFromTop (barHeight).withTrimmedBottom (1).reduced (8, 0);
-    bar.removeFromRight (toolbarRightReserve);
     const auto inBar = [&bar] (int width, bool fromRight = false)
     {
         auto r = fromRight ? bar.removeFromRight (width) : bar.removeFromLeft (width);
@@ -1580,16 +1580,31 @@ void MixerPanel::resized()
     const auto captionWidth = textWidth (ui::small(), caption) + 2;
     const auto tickWidth = player ? clickTick->idealWidth() : 0;
     struct Fit { int track, copy, output; };
-    const Fit fits[] { { 180, 118, 136 }, { 124, 118, 136 }, { 124, 98, 132 } };
+    // the order things give way (Design/04): Record take's "Into" goes and its song menu narrows, More me's track
+    // shortens, Copy mix from and the output menu go to their shortest; the mix buttons last (squeezed only when nothing else is left)
+    const Fit fits[] { { 180, 118, 136 }, { 124, 118, 136 }, { 124, 98, 132 } };   // (More me is its track and the 62 px value: a 110 then a 56 px track)
     const auto tailFor = [&] (const Fit& f) { return 14 + 52 + f.track + 10 + f.copy + 14 + captionWidth + 6 + f.output + (player ? 12 + tickWidth : 0); };
+    const auto canNarrow = toolbarRightReserveNarrow > 0;
     auto fit = fits[2];
+    auto narrow = canNarrow;
 
-    for (const auto& f : fits)
-        if (wanted <= bar.getWidth() - tailFor (f))
+    for (int step = 0; step < 4; ++step)
+    {
+        const auto n = canNarrow && step > 0;
+        const auto& f = fits[jmax (0, step - 1)];
+
+        if (wanted <= bar.getWidth() - (n ? toolbarRightReserveNarrow : toolbarRightReserve) - tailFor (f))
         {
             fit = f;
+            narrow = n;
             break;
         }
+    }
+
+    bar.removeFromRight (narrow ? toolbarRightReserveNarrow : toolbarRightReserve);
+
+    if (std::exchange (rightNarrow, narrow) != narrow && onRightNarrow != nullptr)
+        MessageManager::callAsync ([safe = SafePointer<MixerPanel> (this)] { if (safe != nullptr && safe->onRightNarrow != nullptr) safe->onRightNarrow(); });
 
     const auto track = fit.track;
     const auto tailWidth = tailFor (fit);
@@ -1940,6 +1955,8 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("outputWarn", outputBox->warn);
         root->setProperty ("outputRect", rectIn (*outputBox, outputBox->getLocalBounds(), *window));
         root->setProperty ("outputMenuOpen", outputMenuOpen);
+        root->setProperty ("outputMenuOpens", outputMenuOpens);
+        root->setProperty ("recordNarrow", rightNarrow);   // (Record take's "Into" gone and its song menu narrowed, for the mix buttons)
         root->setProperty ("outputMenu", outputMenu);
         root->setProperty ("outputHelp", outputBox->getProperties()[ui::helpTextId].toString());
 

@@ -40,6 +40,9 @@ public:
     std::function<void (int channelId)> onShowOnStage;   // "muted for everyone" was clicked: select that instrument on the Stage and show it
     std::function<void (const String&)> onMessage;   // something to say in the help line until the next thing (after a copy, say)
     int toolbarRightReserve = 0;       // room left free at the toolbar's right end for what the window puts there (Record take)
+    int toolbarRightReserveNarrow = 0; // the same with the song menu narrowed and no "Into", for when the mix buttons need the room
+    std::function<void()> onRightNarrow;   // wantsNarrowRight() changed: the window places Record take again
+    bool wantsNarrowRight() const      { return rightNarrow; }
 
 private:
     class MixButton;
@@ -128,6 +131,8 @@ private:
     std::unique_ptr<MenuBox> outputBox;      // Output (Main mix) / Hears through (a player's mix)
     std::unique_ptr<ClickTick> clickTick;    // Hears the click (a player's mix only)
     bool outputMenuOpen = false;
+    bool rightNarrow = false;
+    int outputMenuOpens = 0;                 // how many times it was opened (for the test hooks: a menu in a test copy behind other windows is closed by JUCE when the app is not in front)
     StringArray outputMenu;                  // what the output menu offered last (for the test hooks)
 
     // what Copy mix replaced, so it can be brought back (one step; there is no mix history in the engine)

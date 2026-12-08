@@ -532,6 +532,8 @@ private:
                                                       // never opens it pays nothing for it (it reads every recording's picture)
     String studioMessage;              // what the Studio has to tell the user (a recording that stopped, a save that failed): shown on every tab
     int studioState = 0;               // 0 idle, 1 recording, 2 counting in
+    Rectangle<int> recordBandArea;   // where the Stage and Mixer toolbars are (Record take at its right end)
+    void placeRecordBand();
     std::unique_ptr<RecordBandControl> recordBand;   // in the Stage and Mixer toolbar: one press records the whole band into a song
     StatusReadout recordingState, engineStatus;      // in the shell strip
     TextButton stopButton { "Stop" };                // beside the recording state while a recording is going on

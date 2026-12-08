@@ -1462,9 +1462,16 @@ public:
         refresh();
     }
 
-    static constexpr int intoWidth = 30, songWidth = 150, pressWidth = 126, width = intoWidth + songWidth + 6 + pressWidth;
+    static constexpr int intoWidth = 30, songWidth = 150, narrowSongWidth = 80, pressWidth = 126,
+                         width = intoWidth + songWidth + 6 + pressWidth, narrowWidth = narrowSongWidth + 6 + pressWidth;
 
-    Rectangle<int> songArea() const    { return getLocalBounds().withTrimmedLeft (intoWidth).withWidth (songWidth).withSizeKeepingCentre (songWidth, ui::controlHeight); }
+    /** The Mixes tab's toolbar gives way with many players: "Into" goes and the song menu narrows to 80 px. */
+    bool narrow = false;
+    int currentWidth() const           { return narrow ? narrowWidth : width; }
+    int intoW() const                  { return narrow ? 0 : intoWidth; }
+    int songW() const                  { return narrow ? narrowSongWidth : songWidth; }
+
+    Rectangle<int> songArea() const    { return getLocalBounds().withTrimmedLeft (intoW()).withWidth (songW()).withSizeKeepingCentre (songW(), ui::controlHeight); }
     Rectangle<int> pressArea() const   { return getLocalBounds().removeFromRight (pressWidth).withSizeKeepingCentre (pressWidth, ui::largeHeight); }
 
     /** Call when the Studio says something changed, and a few times a second while recording. */
@@ -1542,7 +1549,8 @@ public:
         const auto overPress = over && pressArea().contains (getMouseXYRelative());
 
         // "Into", and the song it records into, drawn as a menu
-        drawCaption (g, "Into", getLocalBounds().withWidth (intoWidth - 4), Justification::centredRight);
+        if (! narrow)
+            drawCaption (g, "Into", getLocalBounds().withWidth (intoWidth - 4), Justification::centredRight);
 
         if (box == nullptr)
         {
@@ -1789,6 +1797,8 @@ MainComponent::MainComponent()
     mixer = std::make_unique<MixerPanel> (engine);
     addChildComponent (*mixer);
     mixer->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Mixer's own toolbar
+    mixer->toolbarRightReserveNarrow = RecordBandControl::narrowWidth + 8;   // (with many players: no "Into", an 80 px song menu)
+    mixer->onRightNarrow = [this] { placeRecordBand(); };
     mixer->onGoToStage = [this] { showMixer (false); };
     mixer->onShowOnStage = [this] (int channelId) { showMixer (false); stage->select (channelId); };
     mixer->onMessage = [this] (const String& text) { mixerIdle = text; updateHelpLine(); };
@@ -1988,7 +1998,25 @@ void MainComponent::resized()
     // the Stage and the Mixer bring their own toolbars, and keep room at the right end for Record take
     mixer->setBounds (area);
     stage->setBounds (area);
-    recordBand->setBounds (area.withHeight (ui::toolbarHeight - 1).withTrimmedRight (8).removeFromRight (RecordBandControl::width));
+    recordBandArea = area;
+    placeRecordBand();
+}
+
+void MainComponent::placeRecordBand()
+{
+    // Record take at the toolbar's right end; narrow only while the Mixes tab needs the room for its mix buttons
+    if (recordBand == nullptr)
+        return;
+
+    const auto narrow = mixerShown && ! studioShown && mixer->wantsNarrowRight();
+
+    if (recordBand->narrow != narrow)
+    {
+        recordBand->narrow = narrow;
+        recordBand->repaint();
+    }
+
+    recordBand->setBounds (recordBandArea.withHeight (ui::toolbarHeight - 1).withTrimmedRight (8).removeFromRight (recordBand->currentWidth()));
     recordBand->toFront (false);
 }
 
@@ -2313,6 +2341,8 @@ void MainComponent::showMixer (bool show, int mixOwnerId)
     if (! show)
         stage->tick();
 
+    placeRecordBand();   // (narrow on the Mixes tab when its mix buttons need the room)
+
     if (show)
     {
         mixer->selectMix (mixOwnerId);
@@ -2403,10 +2433,14 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
 
 String MainComponent::testMixer (const StringArray& words)
 {
+    String result;
+
+    if (words[0] == "windowdump" && testWindow (words, result))   // (reads the window as it is, without showing the Mixes tab first)
+        return result;
+
     if (! mixerShown)
         showMixer (true, 0);
 
-    String result;
     return testWindow (words, result) ? result : mixer->test (words);
 }
 
