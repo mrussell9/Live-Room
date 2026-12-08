@@ -1844,7 +1844,13 @@ MainComponent::MainComponent()
     stage->onDrumNotes = [this] (int id) { showDrumNotes (id); };
     stage->onHatPedal = [this] { showHatPedal(); };
     stage->onMidiMonitor = [this] (Component* from) { showMidi (from); };
-    stage->onOpenMix = [this] (int playerId, bool withOutputMenu) { ignoreUnused (withOutputMenu); showMixer (true, playerId); };
+    stage->onOpenMix = [this] (int playerId, bool withOutputMenu)
+    {
+        showMixer (true, playerId);
+
+        if (withOutputMenu)   // ("No headphones chosen" on a marker: that player's mix, with Hears through's menu open)
+            MessageManager::callAsync ([safe = SafePointer<MixerPanel> (mixer.get())] { if (safe != nullptr) safe->openOutputMenu(); });
+    };
     showMixer (false);
 
     // The hover-help line: shown unless it was hidden from the View menu (which is remembered).

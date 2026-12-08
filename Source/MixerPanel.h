@@ -33,6 +33,7 @@ public:
     void selectMix (int ownerId);      // 0 = the Main mix
     int selected() const               { return selectedChannel > 0 && selectedChannel != Engine::studioChannelId ? selectedChannel : 0; }   // the instrument selected, if any
     void selectChannel (int channelId) { select (channelId); }   // (the selection handed across from the Stage)
+    void openOutputMenu();             // Output / Hears through's menu, for the mix shown (the Stage's "No headphones chosen" opens it)
     String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do mixertab ..."): puts the tab in a given state
 
     std::function<void()> onGoToStage;
@@ -44,6 +45,8 @@ private:
     class MixButton;
     class MoreMe;
     class Content;
+    class MenuBox;
+    class ClickTick;
 
     /** One strip's worth of the band: an instrument or microphone, or (id = Engine::studioChannelId) the song's playback. */
     struct Channel
@@ -68,7 +71,8 @@ private:
     String outputWarning (int mixId) const;          // why nobody may be hearing this mix as meant, or empty
     String warningHelp (int mixId) const;            // that warning explained for the help line (with a leading space), or empty
 
-    void showOutputMenu (int mixId, Rectangle<int> screenArea);
+    StringArray playingAt (int outputCode, int exceptMixId) const;   // the mixes that play from an output, but one
+    void chooseOutput (int mixId, int outputCode);
 
     /*  MORE ME (stage 2, docs/stage2-plan.md section 1): no stored offset, a ganged move. moreMe = the mean send
         level of the mix owner's own channels minus the mean of everyone else's. setMoreMe moves every own channel
@@ -120,6 +124,11 @@ private:
     Rectangle<int> mixLabel, moreMeLabel;
     std::unique_ptr<MoreMe> moreMeControl;
     TextButton copyButton { "Copy mix from" };
+    Rectangle<int> outputLabel;
+    std::unique_ptr<MenuBox> outputBox;      // Output (Main mix) / Hears through (a player's mix)
+    std::unique_ptr<ClickTick> clickTick;    // Hears the click (a player's mix only)
+    bool outputMenuOpen = false;
+    StringArray outputMenu;                  // what the output menu offered last (for the test hooks)
 
     // what Copy mix replaced, so it can be brought back (one step; there is no mix history in the engine)
     int undoMix = 0;
