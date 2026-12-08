@@ -59,20 +59,31 @@ The owner: "There is a ton of space above the slider panels in mixer. Maybe we c
 
 What changes, all from the owner's request on 2026-12-08:
 - **The strip, top to bottom** (1.4, with heights): headroom, a **state note** (new, 30 px), the **pan** (read-out and bar, 32 px), the **button row** (24 px: M in a player's mix), then the fader and meter (still at most 500 px), read-outs and plate. The controls sit directly above the fader, in the order every DAW uses (`02-direction.md` 6.1: pan, buttons, fader); what is left over stays as headroom above them, in the strip's colour. The same rows are kept on every strip and in every mix, so faders never move when you change mix.
-- **Pan** on every channel strip in every mix (1.4.1): the Studio's pan bar, read-out "C", "L30", "R100" (the Studio's form). Not on the Song strip, a folded group or the pinned Mix strip. Disabled with a reason when the mix plays from one output.
+- **Pan** on every channel strip in every mix (1.4.1): the Studio's pan bar, read-out "Centre", "L30", "R100", the row named once by a "Pan" caption. Not on the Song strip, a folded group or the pinned Mix strip. Off when the mix plays from one output, the reason said once in the header band.
 - **M, mute in this mix** on every channel strip of a player's mix (1.4.2), and key M. Its words, "Muted in this mix", are set beside "Muted for everyone" (the Stage's mute) so the two never look alike: different colour of words, the M lit only for the mix's own mute, the meter moving or empty.
-- **Lim and "Too loud: turn it down"** on the pinned Mix strip of a player's mix (1.6).
+- **Lim and "Too loud: lower Mix level"** on the pinned Mix strip of a player's mix, with an orange dot on that player's mix button while the words show (1.6).
 - **The meter in a player's mix is pre-fader** (1.4): the channel's signal as it reaches this mix, before this mix's fader.
 - **Copy mix from** copies pans and mutes with the levels; scenes keep them (1.3, 1.8).
 - **The phone** (stage 5): pan and mute in my mix on each channel row (1.12, 2.2).
 
 **Where this goes beyond or against the plan** (the reasons are in the sections named):
 - The **state note** in the headroom is new: the plan has the M only. It is what makes the two mutes readable at a glance, and it is where the Mix strip's limiter words go (1.4.3).
-- **The M shows only its own setting.** A channel muted for everyone does not light this mix's M, not even dimly (the "implied" look of `02-direction.md` section 3.1 is not used here): a beginner who clicks a dim M expecting to unmute would set a second mute instead (1.4.2).
+- **The M shows only its own setting.** A channel muted for everyone does not light this mix's M, not even dimly (the "implied" look of `02-direction.md` section 3.1 is not used here): a beginner who clicks a dim M expecting to unmute would set a second mute instead (1.4.2). After the beginner-advocate's review, a click on that unlit M opens a menu (unmute on the Stage, or also mute here) rather than muting.
 - **Centre detent** is the Studio pan bar's own (`MiniSlider`: within 3% of the travel, so L6 to R6), not the 0.04 of the Lanes the plan mentions, because the owner asked that the bar match the Studio's pan bar and that bar is the one being copied.
 - **Key M returns** to the Mixes tab as mute in this mix (the plan left it to the designer): the global map already says M mutes the selected channel (`02-direction.md` 10).
 
-**For the beginner-advocate to review:** "Muted in this mix" beside "Muted for everyone" (1.4.2, picture b of the mockup); the word "Pan" and the read-out "L30" (Studio form, no space); "mono" as the read-out of a disabled pan; "Too loud: turn it down" on the Mix strip; the help line of a pre-fader meter that moves while its fader is at the bottom; on the phone, the per-channel M beside the dock's "mute me" (2.2).
+**Beginner-advocate's review (2026-12-08), fixes adopted:**
+1. An unlit M on a channel muted for everyone opens a menu, "Unmute for everyone (on the Stage)" / "Also mute in Yash's mix", instead of muting (1.4.2).
+2. Phone: the dock's button reads "Mute me" and the My sound card's "Mute for everyone"; the only bare M left is mute in my mix; pan and M open under a channel when its name is tapped; row heights with at least 8 px between drag controls (2.2).
+3. A player's own instrument muted in their own mix shows "Muted in your mix" on their Stage marker and the phone's My sound card; own rows on the phone read "Muted in my mix: only you don't hear it" (1.4.2, 2.2).
+4. The pre-fader meter dims to 45% with its fader at the bottom, with a line at the fader's level across it; new help words (1.4.5).
+5. Limiter words "Too loud: / lower Mix level" (they fit the 100 px strip); an orange dot on the player's mix button and Mix menu item while they show; the same words on the phone above My headphones (1.6, 2.2).
+6. A pan that cannot act reads "off", the reason said once in the header band (1.4.1).
+7. Centre reads "Centre"; one "Pan" caption names the row (1.4.1).
+8. "Muted for / everyone ›" in mute blue with a link underline; both mutes read "Muted for all / + this mix" (1.4.2).
+9. A one-time line in the header band the first time a Main mix pan is moved (1.4.1).
+10. Lim's help leads with what lights it (1.6).
+Smaller: standby and muted on a phone row read "standby · muted in my mix"; the stereo pan help is shorter; 2 px and a weight difference between the state note and the pan read-out. The review's point that the Main mix still shows mostly empty space has gone to the owner; the layout is unchanged.
 
 **Ways in.** The tab button, View > Mixes or Cmd 2 (always the **Main mix**, so "louder in the room" is where a beginner lands; the Stage's selected channel handed over); a player's **Mix** link on their Stage marker (that player's mix); the **No headphones chosen** line on a marker (that player's mix, with the Hears through menu open).
 
@@ -116,8 +127,8 @@ The shared strip, top to bottom. No sections: a strip here is one level, one pan
 | Part | Height | Main mix | A player's mix |
 |---|---|---|---|
 | **Headroom** | The rest (0 up) | Blank, the strip's ground to the top | In the player's colour wash, which runs from the top of the strip to the plate: the space reads as the fader's headroom, not a gap |
-| **State note** (**New**) | 30 px, two lines of 12 px words | Blank unless the channel is muted for everyone: "Muted for / everyone" (1.4.2) | "Muted in / this mix" or "Muted for / everyone" (1.4.2); on the pinned Mix strip, "Too loud: / turn it down" (1.6) |
-| **Pan read-out** (**New**) | 14 px | "C", "L30", "R100", centred (1.4.1) | Same, this mix's own pan |
+| **State note** (**New**) | 30 px, two lines of 12 px words | Blank unless the channel is muted for everyone: "Muted for / everyone ›" (1.4.2) | "Muted in / this mix", "Muted for / everyone ›" or "Muted for all / + this mix" (1.4.2); on the pinned Mix strip, "Too loud: / lower Mix level" (1.6) |
+| **Pan read-out** (**New**) | 14 px | "Centre", "L30", "R100", centred; "off" when the mix plays from one output; a "Pan" caption at the left of the first strip only (1.4.1) | Same, this mix's own pan |
 | **Pan bar** (**New**) | 14 px, then 4 px space | The channel's pan in the Main mix (`Member::pan`): the room's speakers and the playback of its takes | The channel's pan in this player's headphones (`sendPan`) |
 | **Button row** | 24 px (was 26 and empty) | Empty: the Main mix has no M (the everyone-mute is the Stage's). Kept so faders do not move when you change mix | **M**, mute in this mix (1.4.2), centred |
 | **Clip light** | (in the fader's 10 px top margin) | On top of the meter; latches until clicked (Option-click clears all) | Same |
@@ -138,25 +149,29 @@ The rule as the window shrinks: the headroom goes first, then the fader shortens
 
 The wash in a player's mix runs behind the state note, pan and button row too, from the top of the strip to the plate (the 2026-12-08 headroom rule is unchanged).
 
-#### 1.4.1 Pan (owner's request, 2026-12-08)
+#### 1.4.1 Pan (owner's request, 2026-12-08; beginner-advocate's fixes the same day)
 
 **Where.** On every channel strip in the Main mix and in every player's mix: the read-out above, the bar under it, 4 px above the button row, so pan, M and fader read as one column of controls. Each mix has its own pan for each channel; centre until someone moves it. **Not** on the Song strip (the song is a finished stereo mix; the plan's 1.1 and the engine's `setSendPan` refuses it), a folded group strip (a view, not a control) or the pinned Mix strip. These keep the rows blank. A standby channel's pan can be set and is kept, like its level (drawn dimmed with the strip).
 
 **Look: the Studio's pan bar** (`MiniSlider` in `Source/Studio/TrackHeader.cpp`, the same drawing, not the strip's older 12 px `Row::Kind::pan` well, which goes): a 4 px track in the well colour with a faint outline; a 1 px centre mark standing 2 px above and below the track; the part between the centre and the thumb filled in dim text grey (brighter under the mouse); a 4 x 12 px thumb in text white with a dark 1 px halo. The bar is the strip's width less 5 px each side, at most 100 px, centred. Its hit area is the whole 14 px row and 4 px beyond each end.
 
-**Read-out: the Studio's form**, `look::panText` shared: **C** at the centre, **L1** to **L100** and **R1** to **R100**, no space, in the numbers type (11 pt, `text-2`; `text-1` while dragging). Centred over the bar. It is a field: click it to type.
+**Read-out.** **Centre** at the centre (beginner-advocate: a bare "C" did not say what it was), then **L1** to **L100** and **R1** to **R100**, no space (the Studio's form for the sides), in the numbers type (11 pt regular, `text-2`; `text-1` while dragging). Centred over the bar. It is a field: click it to type. "Centre" is about 33 px and "R100" about 26 px in the mockup's type, so both fit whole at 64 px (57 px of room). The Studio keeps its own "C" for now; `look::panText` takes a flag for the long form, so the two stay one function.
+
+**The "Pan" caption.** The row is named once, not on every strip: on the **first strip of the channel area** (the leftmost, which scrolls with the strips) a small **Pan** caption (10.5 pt, `text-3`) sits at the left of the read-out line, 3 px in, and that strip's value is centred in the room to its right. At 64 px: "Pan" about 18 px, 4 px space, "Centre" about 33 px, 55 of 57 px: fits. Its hover help is the pan's.
 
 **Interactions.**
 
 | Do | Result |
 |---|---|
-| Drag the bar sideways | Moves from where it is (no jump to the mouse), across the bar's width; Shift-drag a quarter as fast (as the Studio's bar). Within L6 and R6 it rests on C while dragging (the Studio bar's detent). The help line shows the value as it moves |
+| Drag the bar sideways | Moves from where it is (no jump to the mouse), across the bar's width; Shift-drag a quarter as fast (as the Studio's bar). Within L6 and R6 it rests on Centre while dragging (the Studio bar's detent). The help line shows the value as it moves |
 | Double-click the bar, or Option-click it | Centre (Option-click as in Pro Tools and Logic) |
 | Scroll over the bar | 2 per notch, up or right moves right |
-| Click the read-out | A field opens over it with the value selected. Accepts C, 0, centre; L30, L 30, R30, R 30; a plain number from -100 (left) to 100 (right); L or R alone is L100 or R100. Out of range clamps. Return accepts, Escape cancels, a click elsewhere accepts. Anything else: the field stays and the help line says "Type C, L 30 or R 30." |
-| Keyboard, selected channel | Option-Left / Option-Right: pan 5 (with Shift: 1). Option-Return: type a pan (Return still types the level). Option-C is not used: double-click or type C |
+| Click the read-out | A field opens over it with the value selected. Accepts C, Centre, 0; L30, L 30, R30, R 30; a plain number from -100 (left) to 100 (right); L or R alone is L100 or R100. Out of range clamps. Return accepts, Escape cancels, a click elsewhere accepts. Anything else: the field stays and the help line says "Type C, L 30 or R 30." |
+| Keyboard, selected channel | Option-Left / Option-Right: pan 5 (with Shift: 1). Option-Return: type a pan (Return still types the level) |
 
 No undo, like the faders (the plan's 1.7): double-click puts a pan back; Undo copy restores pans after Copy mix from.
+
+**The first Main mix pan** (beginner-advocate, 2026-12-08). The first time anyone moves a pan in the Main mix on this Mac, the header band's right end shows, once, in `text-1`: "Pan in the Main mix also sets where Electric's takes play back." It stays 8 s or until the mix changes, and is not shown again (remembered in the app's settings, not in the band's session). It is not orange: nothing is wrong.
 
 **Hover help** (one line; the action hints after the dot are the strip's usual):
 
@@ -164,37 +179,43 @@ No undo, like the faders (the plan's 1.7): double-click puts a pan back; Undo co
 |---|---|
 | Pan, Main mix | **Pan, Electric in the Main mix.** Where it sits between the room's left and right speakers, and where its takes play back: L30. Headphones have their own pan in each player's mix. · Drag · Shift-drag fine · Double-click: centre · Click the number to type |
 | Pan, a player's mix | **Pan, Electric in Yash's mix.** Where Yash hears it, from the left ear to the right: L30. Nobody else's mix changes. (same actions) |
-| ... on a stereo sound | Adds: "A stereo sound: turning it to one side fades the other side out." (When the channel's plugin gives left and right, as Superior Drummer or an amp with stereo effects; **Engine**: the strip needs to know this, from the plugin's output layout) |
+| ... on a stereo sound | Adds: "Stereo sound: turning it fades one side out." (When the channel's plugin gives left and right, as Superior Drummer or an amp with stereo effects; **Engine**: the strip needs to know this, from the plugin's output layout) |
 | Pan read-out | **Pan.** L30. · Click: type C, L 30 or R 30 |
-| Pan, disabled (one output) | **Pan (not used).** Yash's mix plays from one output, so it is the same in both ears. Choose a pair in Hears through to use pan; L30 is kept until then. (Main mix: "The Main mix plays from one output ... Choose a pair in Output ...") |
+| Pan, off (one output) | **Pan (off).** Yash's mix plays from one output, so it is the same in both ears. Choose a pair in Hears through to use pan; L30 is kept until then. (Main mix: "The Main mix plays from one output ... Choose a pair in Output ...") |
 
-**Disabled when the mix plays from one output** (`mixIsMono` / `mainIsMono`; the Hears through and Output menus already mark such an output "same sound in both ears"). Every pan in that mix is drawn disabled: the track in `bg-3` with no fill, the centre mark kept, no thumb, and the read-out **mono** in `text-off`. Dragging, scrolling and typing do nothing; a click puts the reason in the help line. The stored value is kept and shown again when a stereo pair is chosen. The engine uses centre meanwhile (the plan's 1.2).
+**Off when the mix plays from one output** (`mixIsMono` / `mainIsMono`; the Hears through and Output menus already mark such an output "same sound in both ears"). Every pan in that mix is drawn disabled: the track in `bg-3` with no fill, the centre mark kept, no thumb, and the read-out **off** in `text-off` (beginner-advocate: "mono" is a word a beginner may not know; the reason is said once, not on every strip). The reason goes **once in the header band**, after the facts, in `text-2` (not orange: nothing is broken): "One output: pan is off · choose a pair in Hears through" (Main mix: "... in Output"). Dragging, scrolling and typing do nothing; a click puts the reason in the help line. The stored value is kept and shown again when a stereo pair is chosen. The engine uses centre meanwhile (the plan's 1.2).
 
-**At 64 px** (the narrowest strip): the bar is 54 px (travel 48 px, so Shift-drag and typing matter more), the read-out "R100" fits whole (about 26 px), and nothing else changes: no separate narrow form, as for the rest of the strip (1.5).
+**At 64 px** (the narrowest strip): the bar is 54 px (travel 48 px, so Shift-drag and typing matter more), the read-outs "Centre" and "R100" fit whole, and nothing else changes: no separate narrow form, as for the rest of the strip (1.5).
 
-#### 1.4.2 M: mute in this mix, and the two mutes (owner's request, 2026-12-08)
+#### 1.4.2 M: mute in this mix, and the two mutes (owner's request, 2026-12-08; beginner-advocate's fixes the same day)
 
 **Where.** In a player's mix only, on every channel strip: an 18 px letter button **M** (16 px at 80 px and narrower), centred in the button row directly above the fader. Not on the Song strip (pull its fader down), a folded group or the pinned strip; not in the Main mix (the plan's decision 4: an M there would also silence takes on playback). Key **M** does the same for the selected channel. In the Main mix key M does nothing and the help line says "In the Main mix, M on the player's Stage marker mutes for everyone."
 
 **Look.** The design system's mute letter button (`.lr-lb--mute`): unlit `bg-4` with a `text-2` M; lit, filled mute blue with a white M. It shows **only its own setting**: a channel muted for everyone does not light it, dimly or otherwise.
 
-**The two mutes side by side.** Both are blue (blue means mute), but they differ in four ways a glance catches: the words in the state note, the colour of those words, whether the M is lit, and whether the meter moves.
+**The unlit M on a channel muted for everyone opens a menu** (beginner-advocate: someone who clicks it almost always wants the sound back). A click on it, or key M with that channel selected, does not mute; it opens a two-item menu under the button:
+- **Unmute for everyone (on the Stage)**: goes to the Stage with that instrument selected, where its M is (it changes nothing itself, like the "muted for everyone" link).
+- **Also mute in Yash's mix**: sets this mix's mute, so the channel stays out of Yash's ears when it is unmuted on the Stage.
+
+Escape or a click elsewhere closes it, changing nothing. When M is lit, a click simply releases this mix's mute, menu or not.
+
+**The two mutes side by side.** Both are blue (blue means mute). They differ in what a glance catches: the words, the "›" and underline that mark the Stage's mute as a way to somewhere else, whether the M is lit, and whether the meter moves.
 
 | | **Muted in this mix** (this strip's M) | **Muted for everyone** (the Stage marker's M) |
 |---|---|---|
 | Set where | Here, M on the strip or key M | The player's Stage marker (or their phone) |
 | Who stops hearing it | Only this player | The room and every player |
-| M on the strip | Lit, filled blue | Unlit (it is still this mix's own M and can be pressed) |
-| State note | **Muted in / this mix**, in mute blue, semibold | **Muted for / everyone**, in `text-2` grey, semibold, a link to the Stage like the plate's words |
+| M on the strip | Lit, filled blue | Unlit; a click opens the menu above |
+| State note | **Muted in / this mix**, mute blue, semibold, no underline | **Muted for / everyone ›**, mute blue, semibold, link underline and "›": a link to the Stage like the plate's words |
 | Plate | Unchanged: the player line | "muted for everyone", a link to the Stage (unchanged) |
 | Name | Bright | Dimmed to 45% (unchanged) |
 | Meter | Still moves (the pre-fader meter shows the instrument is playing), drawn at 45% | Dark: nothing reaches any mix |
 | Fader | Works; the level is kept and heard again when M is released | Works; the level is kept |
 | In the Main mix | Does not exist | Same note and plate |
 
-**Words.** On the strip: "Muted in this mix" (the header band and the plate already say whose mix; the phone says "Muted in my mix"). In the help line, with the name: "Muted in Yash's mix", "Muted for everyone".
+**Words.** On the strip: "Muted in this mix" (the header band and the plate already say whose mix). In the help line, with the name: "Muted in Yash's mix", "Muted for everyone". On the phone, "Muted in my mix". A player's **own** instrument muted in their own mix also shows **Muted in your mix** on their Stage marker (the instrument's line, mute blue, a link to their mix on the Mixes tab; to add to `03-stage.md` with the marker's other lines) and on the phone's My sound card (2.2), because otherwise the player sees a live, unmuted instrument and hears nothing.
 
-**Both at once.** M stays lit (this mix's setting is kept), the note says **Muted for / everyone** (the stronger one: releasing M alone will not bring it back), the plate keeps its link, the meter is dark. The M's help line adds: "It is also muted for everyone on the Stage, so releasing M here alone will not bring it back."
+**Both at once.** M stays lit (this mix's setting is kept), the note reads **Muted for all / + this mix** in mute blue with the link underline (a link to the Stage). Releasing M alone will not bring it back, and the M's help line says so: "It is also muted for everyone on the Stage, so releasing M here alone will not bring it back." The plate keeps its link; the meter is dark. **Fit:** "Muted for all" is about 72 px in the mockup's type, 61 px drawn 15% narrower, so it does **not** fit the 57 px of a 64 px strip; there (and wherever it does not fit) the note reads **Muted: all / + this mix** (about 56 and 55 px, fits without squeezing). At 80 px and wider (69 px of room) the first form fits.
 
 **Copy mix from** copies each channel's mute in this mix with its level and pan; from the **Main mix**, every mute in this mix is cleared (the Main mix has none). Muted for everyone is never touched (it is the Stage's). **Undo copy** puts the mutes back. **Scenes** keep and recall both kinds. A saved player who leaves and returns comes back with their levels and pans in others' mixes but **not** muted in anyone's (the plan's 1.5: a player who returns silent in someone's ears is a trap). **More me** moves levels only; a muted own channel still moves and stays muted.
 
@@ -203,14 +224,22 @@ No undo, like the faders (the plan's 1.7): double-click puts a pan back; Undo co
 | Where | Help line |
 |---|---|
 | M, unlit | **Mute in Yash's mix.** Takes Electric out of Yash's headphones only. Everyone else still hears it; its level here is kept. · Click · M |
+| M, unlit, channel muted for everyone | **Muted for everyone.** Nobody hears Electric. · Click: unmute it on the Stage, or also mute it in Yash's mix |
 | M, lit | **Muted in Yash's mix.** Yash does not hear Electric; everyone else does. · Click: hear it again · M |
 | Note "Muted in this mix" | **Muted in Yash's mix.** Only Yash does not hear Electric. · M on this strip: hear it again |
-| Note "Muted for everyone" | **Muted for everyone.** Nobody hears Electric, in the room or in any headphones. Set on the Stage. · Click: go to the Stage, where M on Yash's marker unmutes it |
+| Note "Muted for everyone ›" | **Muted for everyone.** Nobody hears Electric, in the room or in any headphones. Set on the Stage. · Click: go to the Stage, where M on Yash's marker unmutes it |
+| Note "Muted for all / + this mix" | **Muted for everyone, and in Yash's mix.** Unmute it on the Stage and release M here for Yash to hear it. · Click: go to the Stage |
 
 #### 1.4.3 The state note
 
-A 30 px space above the pan, two lines of 12 px semibold words, centred, each line drawn up to 15% narrower before it would be cut (the plate's rule), so "Muted for / everyone" fits whole at 64 px. Never an ellipsis. It shows the one state that matters most, in this order: muted for everyone, muted in this mix; on the pinned Mix strip, too loud (1.6). Otherwise it is blank headroom. It is not a control except where it is a link (muted for everyone).
+A 30 px space above the pan: two lines of 12 px semibold words (28 px), centred, then a 2 px gap before the pan read-out, whose regular 11 pt numbers also differ in weight, so the note never reads as part of the pan (beginner-advocate). Each line is drawn up to 15% narrower before it would be cut (the plate's rule), so "Muted for / everyone ›" fits whole at 64 px ("everyone ›" about 59 px, 50 drawn narrower). Never an ellipsis: where a form does not fit, its short form is used (1.4.2, 1.6). It shows the one state that matters most, in this order: both mutes, muted for everyone, muted in this mix; on the pinned Mix strip, too loud (1.6). Otherwise it is blank headroom. It is not a control except where it is a link (muted for everyone, alone or with this mix).
 
+#### 1.4.5 The pre-fader meter in a player's mix (beginner-advocate's fixes, 2026-12-08)
+
+The meter shows the channel as it arrives at this mix, before the fader (1.4 table). So that a moving meter beside a fader at the bottom does not read as "I should hear this":
+- A thin 1 px line in `text-2` crosses the meter at the fader cap's height, so the meter and the fader can be compared.
+- When the fader is at the bottom (off), the meter dims to 45%.
+- Help line: **Electric is playing.** How loud it arrives at Yash's mix, before this fader. Turned down here, Yash does not hear it. (The last sentence only while the fader is at the bottom; otherwise "The white line holds the last peak.")
 
 #### 1.4.4 Plate states, groups, the Song strip
 
@@ -247,15 +276,17 @@ Only in a player's mix: 100 px, one shade lighter, washed in the player's colour
 
 | Row | On the pinned strip |
 |---|---|
-| State note (30 px) | **Too loud: / turn it down**, in `--lr-warn` orange, semibold, while the limiter holds this mix down by 3 dB or more, and for 3 s after (as the peak line holds 3 s), so a glance catches it. Blank otherwise |
+| State note (30 px) | **Too loud: / lower Mix level**, in `--lr-warn` orange, semibold, while the limiter holds this mix down by 3 dB or more, and for 3 s after (as the peak line holds 3 s), so a glance catches it. Blank otherwise. It names what to do and which control (the strip's head reads "Mix"). **Fit:** "lower Mix level" is about 85 px in the mockup's type against 89 px of room on the 100 px strip, so it fits without squeezing ("Too loud:" about 52 px); the pinned strip is always 100 px, so there is no narrow case. The app must check the same with its own type (a test hook, as for plates) |
 | Pan (32 px) | Blank (a mix has no pan of its own) |
 | Button row (24 px) | **Lim**, centred: the shell's Output master light, the same drawing and size (`MasterControls::paint`: a rounded 1 px box, 10 pt bold "Lim"; `text-off` on `bg-0` when idle, filled orange with dark letters while limiting). It lights while this mix's limiter reduces it by more than 0.3 dB and falls as the shell's does (same rule, so the two lights mean the same). It is a light, not a button: a click selects nothing and does nothing |
+
+**On the mix's button** (beginner-advocate, 2026-12-08). While the words show, a 6 px `--lr-warn` dot sits at the right end of that player's button in the mix selector (and after their item in the **Mix** menu), so the limiting is seen from the Main mix or another player's mix too. It goes with the words. Its help: "Yash's mix is too loud: lower its Mix level."
 
 Two thresholds on purpose: a drum hit that touches the limiter for a moment lights Lim (honest) without words; the words come only when the mix is clearly being squashed. **Engine**: one read-out per mix, like the shell's `limiterDb` (the plan's step 5).
 
 Hover help:
-- Lim, idle: **Lim.** Lights when Yash's mix is louder than its output can take and Live Room holds it down.
-- Lim, lit, or the note: **Too loud.** Yash's mix is louder than the headphones output can take, so Live Room is holding it down and it may sound squashed. Pull the Mix level down (or the loudest channels) until Lim stays dark.
+- Lim, idle or lit: **Lim.** Lights when Yash's mix is too loud for its output and Live Room holds it down. Pull the Mix level down (or the loudest channels) until it stays dark.
+- The note: **Too loud.** Yash's mix is too loud for its output, so Live Room is holding it down and it may sound squashed. Lower the Mix level until the words go.
 
 It is not a warning in the header band: brief limiting is normal and the band's orange is kept for "Yash hears nothing" and shared or missing outputs.
 
@@ -279,12 +310,14 @@ Key 0 or the Main mix button goes back. Identity colour, never a state colour.
 | A player's mix chosen | Section 1.7 |
 | Playing | Meters move; peak line holds 3 s |
 | Clipped | Clip light red until clicked; peak read-out red; a message in the help line |
-| Muted for everyone (on the Stage) | Name and meter at 45% (in a player's mix the pre-fader meter is dark); plate "muted for everyone", a link to the Stage with that instrument selected; state note "Muted for / everyone" in grey, the same link; this mix's M unlit |
+| Muted for everyone (on the Stage) | Name and meter at 45% (in a player's mix the pre-fader meter is dark); plate "muted for everyone", a link to the Stage with that instrument selected; state note "Muted for / everyone ›" in mute blue with a link underline, the same link; this mix's M unlit, a click opens its menu (1.4.2) |
 | Muted in this mix (2026-12-08) | M lit blue; state note "Muted in / this mix" in blue; meter still moving at 45%; name, plate and fader unchanged (1.4.2) |
-| Both mutes | M lit; note "Muted for / everyone"; plate link; meter dark (1.4.2) |
+| Both mutes | M lit; note "Muted for all / + this mix" ("Muted: all / + this mix" where that does not fit); plate link; meter dark (1.4.2) |
+| Fader at the bottom, a player's mix | Pre-fader meter at 45%, a line at the fader's level across it (1.4.5) |
 | Panned (2026-12-08) | Bar filled from the centre to the thumb; read-out "L30" |
-| Mix plays from one output (2026-12-08) | Every pan in the mix disabled: no thumb, no fill, read-out "mono" in `text-off`; the stored values kept (1.4.1) |
-| A player's mix limiting (2026-12-08) | Lim lit orange on the pinned strip; "Too loud: / turn it down" while it holds the mix down 3 dB or more, and 3 s after (1.6) |
+| Mix plays from one output (2026-12-08) | Every pan in the mix disabled: no thumb, no fill, read-out "off" in `text-off`; the header band says "One output: pan is off · choose a pair in Hears through"; the stored values kept (1.4.1) |
+| A player's mix limiting (2026-12-08) | Lim lit orange on the pinned strip; "Too loud: / lower Mix level" while it holds the mix down 3 dB or more, and 3 s after, with an orange dot on that player's mix button (1.6) |
+| First Main mix pan (once) | "Pan in the Main mix also sets where Electric's takes play back." in the header band for 8 s (1.4.1) |
 | Standby | Strip at 42%, meter off, plate "standby". The fader still works (drawn dimmed): its level is kept and heard when the instrument goes live. Its help adds "On standby: the level is kept and heard when it goes live." |
 | Selected | Plate one step lighter with the selection outline (selection is shared with the Stage) |
 | Typing a value | Field outlined; Return accepts, Escape cancels |
@@ -333,7 +366,7 @@ Mouse: drag, Shift-drag fine, double-click 0 dB, click the number to type, scrol
 | Fader, muted channel | **Electric (muted for everyone).** Nobody hears it. Unmute it with M on Yash's marker on the Stage. |
 | "muted for everyone" on a plate | **Muted for everyone.** Set on the Stage. · Click: go to the Stage, where M on Yash's marker unmutes it |
 | Meter, Main mix | **Level.** How loud this channel is right now in the Main mix. The white line holds the last peak. |
-| Meter, a player's mix (2026-12-08) | **Coming in.** How loud Electric is as it reaches Yash's mix, before its fader: it moves even when the fader is down. The white line holds the last peak. |
+| Meter, a player's mix (2026-12-08) | **Electric is playing.** How loud it arrives at Yash's mix, before this fader. Turned down here, Yash does not hear it. (1.4.5) |
 | Pan, M, state note, Lim | Sections 1.4.1, 1.4.2, 1.6 |
 | Clip light | **Clip light.** This channel went over 0 dB. The light stays on until you click it. · Click: clear · Opt-click: clear all |
 | Peak read-out | **Peak.** The loudest level since you last cleared it. · Click: clear |
@@ -371,11 +404,11 @@ Nothing the engine holds has lost its home. The panel's view settings (Wide / Na
 The phone is each player's own remote, a separate surface; the one-home rule is for the Mac. No engine or protocol change is needed: the phone calls the same setters. What stage 5 should take from this revision:
 
 1. **"Volume for everyone"** on the phone's My sound card sets `gainDb`, the Main mix level, which on the Mac is now only on the Mixes tab's Main mix. The words are wrong (it does not change anyone's headphones) and it puts the room's level in each player's hand. Owner, 2026-12-07: **remove it from the phone in stage 5**.
-2. Two mutes on the phone (M on the card, M "mute me" in the dock) are both the Stage marker's mute. Keep one per instrument on the card; the dock's is a shortcut for all of mine. Same word, same blue.
+2. Two mutes on the phone (M on the card, M "mute me" in the dock) are both the Stage marker's mute. Keep one per instrument on the card; the dock's is a shortcut for all of mine. Revised 2026-12-08 (beginner-advocate): they are buttons with words, **Mute for everyone** on the card and **Mute me** in the dock, so the only bare M on the phone is mute in my mix.
 3. Words to match the Mac: "Plays from" → **Hears through**; the Click toggle → **Hears the click**; "Me" on own channels → **own**.
 4. The phone's "Instrument setup" sheet (plugin, input, amp, remove) mirrors the Mac's **Player settings**; open question 9 below (keep set-up on the phone?) still stands.
 5. The phone can still not set the Song level in a player's mix; the Mac's Song strip is its only home.
-6. **Pan and mute in my mix** (owner's request, 2026-12-08; protocol `sendPan`, `sendMute`, and in `/state` `mix.mono`, `sends[].pan`, `sends[].mutedHere`, from the plan's 1.6). On each channel row of My mix (screen 3): an **M** for "mute in my mix" and a pan bar. Words: "Muted in my mix" on the row's second line when on; a channel muted for everyone keeps "Muted for everyone" and an unlit M, as on the Mac. No pan on group rows, on the Song or for the Main mix (the Main mix is leaving the phone). When `mix.mono`, every pan is disabled and one line under More me says "Your headphones play from one output, so pan does nothing." The meters under the faders become pre-fader with the Mac's (`sends[].level`). Drag rules as for faders: one command per 70 ms, the server's value ignored for 1.2 s after a touch.
+6. **Pan and mute in my mix** (owner's request, 2026-12-08; protocol `sendPan`, `sendMute`, and in `/state` `mix.mono`, `sends[].pan`, `sends[].mutedHere`, from the plan's 1.6). On each channel row of My mix (screen 3), opened by tapping the channel's name: a pan bar and an **M** for "mute in my mix". Words: "Muted in my mix" on the row's second line when on; a channel muted for everyone keeps "Muted for everyone" and an unlit M, as on the Mac. No pan on group rows, on the Song or for the Main mix (the Main mix is leaving the phone). When `mix.mono`, every pan reads "off" and one line under More me says "One output: pan is off." When the mix is limiting, "Too loud: lower Mix level" shows above the dock's My headphones fader, in orange (2.2). The meters under the faders become pre-fader with the Mac's (`sends[].level`). **Protocol, beyond the plan:** `/state` needs `mix.limiting` (true while the Mac shows the Too loud words) for the line above My headphones, and the My sound card's "Muted in your mix" reads `sends[].mutedHere` of the player's own channels in their own mix (no new field). Drag rules as for faders: one command per 70 ms, the server's value ignored for 1.2 s after a touch.
 
 ### 1.13 Where the old Mixer tab went
 
@@ -433,18 +466,28 @@ Sizes: every touch target is at least 44 x 44 px; fader thumbs are 30 x 34 insid
 - **More me** card first: a wide track with a centre mark, labelled More band · Even · More me, the value in large type. Drag anywhere along it; double-tap for even.
 - **Groups**, 62 px rows: Vocals, Guitars, Bass, Drums (made automatically from instrument types; a group with one channel is just that channel). Each row: identity stripe, name, count or owner, value, a fader with a real meter under it (green / yellow / red, clip light at the end), and an arrow to open the group.
 - Buttons: **Click** (lit when I hear the click), **All channels** (opens every group), **Undo** (steps back my last changes on this phone).
-- **Dock**, always above the tab bar: **M** (mute me: silences my instruments for everyone; blue when on) and **My headphones** (overall level of my mix, with its meter).
+- **Dock**, always above the tab bar: **Mute me** (a button with words, 44 px high: silences my instruments for everyone; blue when on; it was an M, changed 2026-12-08 so the only bare M on the phone is mute in my mix) and **My headphones** (overall level of my mix, with its meter). While my mix is limiting (the Mac's "Too loud" words show), one orange line above the My headphones fader reads **Too loud: lower Mix level** (2026-12-08).
 - "..." in the name bar: Headphone output ("Plays from", with the same warnings as today), Copy the Main mix, Reset More me, Not Yash?, Rename me.
 
 **3. My mix, a group open**
 - The group's channels appear under it, indented, each with its own fader: "Electric **own** Yash", "Acoustic **own** Yash · standby" (dimmed, still adjustable), "Electric John · standby".
 - When the page is scrolled, More me shrinks to a 70 px bar that stays at the top.
 - A group fader moves all its channels together and keeps their differences.
-- (2026-12-08, owner's request) Each channel row has an **M** at its right end, 44 x 44, unlit grey or filled blue: "mute in my mix". When on, the row's second line reads "Muted in my mix" in blue and its meter keeps moving, dimmed. A channel muted for everyone reads "Muted for everyone" in grey with the M unlit, its meter dark. Under each channel's fader, a **pan** bar the width of the fader, 44 px of touch height around a 6 px track, the read-out ("C", "L30") at its right; drag (relative, like the faders), double-tap for C. A group row shows neither, only "1 muted in my mix" in its count line when it applies. **For the beginner-advocate:** the per-channel M is "mute in my mix", while the dock's M is "mute me" (for everyone); both are blue M squares. Proposed: the dock's button reads "Mute me" in words, not M, so only one kind of M is on the screen.
+- **Pan and mute in my mix** (owner's request and the beginner-advocate's review, 2026-12-08). The always-visible channel row stays as it was: name, second line, value, fader with its meter. **Tapping the channel's name** opens the row (a small arrow after the name turns down); tapping it again, or opening another, closes it. One open at a time. Heights:
+
+  | Part | Height | Holds |
+  |---|---|---|
+  | Channel row | 62 px | The fader's touch band is the middle 44 px (9 px above and below it stay dead) |
+  | Space | 8 px | Nothing to touch |
+  | Pan row (opened) | 44 px | "Pan" caption at the left (12 px, grey), the pan bar (6 px track, the whole 44 px is its touch band; read-out "Centre", "L30" at its right), then 8 px, then **M** 44 x 44 at the right end |
+  | Space | 8 px | Then the next row |
+
+  So the fader's touch band and the pan's are 17 px apart (9 + 8), and the pan's and the next row's fader 17 px (8 + 9): at least 8 px between any two drag controls, as asked. Opened, a channel takes 122 px.
+- The **M** is unlit grey or filled blue: "mute in my mix". It is the only bare M on the phone. When on, the row's second line reads **Muted in my mix** in blue (on my own instruments, **Muted in my mix: only you don't hear it**), and its meter keeps moving, dimmed; this second line shows with the row closed too. A channel muted for everyone reads "Muted for everyone" with the M unlit and its meter dark. On standby and muted in my mix: **standby · muted in my mix**. Pan: drag (relative, like the faders), double-tap for Centre. A group row shows neither, only "1 muted in my mix" in its count line when it applies.
 
 **4. My sound, guitarist**
 - **Instrument switch**: one segment per instrument (Vocals, Electric, Acoustic); a green dot marks the ones that are live.
-- **Card**: **Live** (green when sounding; tap to go to standby; only one instrument is live at a time, microphones always are), **M** (mute for everyone), **Volume for everyone** with meter.
+- **Card**: **Live** (green when sounding; tap to go to standby; only one instrument is live at a time, microphones always are), **Mute for everyone** (a button with words; it was M, 2026-12-08), **Volume for everyone** with meter. When this instrument is muted in my own mix, the card shows **Muted in your mix** in blue under the instrument's name, with a link to My mix, because otherwise I see a live, unmuted instrument and hear nothing (beginner-advocate, 2026-12-08).
 - **Preset bar**: previous, name (tap for the preset folders), "edited" mark, next, **Bypass**.
 - **Section tabs**: Utility, Amp, Pedals, Cab, EQ, Post FX, exactly today's sections and contents.
 - **The amp**, drawn as hardware as today: Imperial MK II badge, Amp on, Rhythm channel (Volume, Treble, Bass), Lead channel (Volume, Tone, Mid bite), Reverb, Tremolo (Speed, Depth), Rhythm / Lead switch. Knobs: drag up or right, double-tap resets, the big read-out appears while dragging. The amp picture keeps its own colours (it is a picture of a thing, like the Stage's room); the chrome round it is neutral.
