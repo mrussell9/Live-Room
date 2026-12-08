@@ -38,6 +38,8 @@ The owner reviewed stages 2 and 3 in a running copy and found far too much redun
 | Click in a player's mix | Toolbar: **Hears the click** tick (worded so it is not mistaken for the Stage's band Click) |
 | A player's mix level | The pinned strip, as before; now only there |
 
+**Fixes after the final passes (2026-12-08).** From the beginner-advocate: "(click is off: K)" no longer follows Hears the click (its dimmed look says so; the help line says how to turn it on), and when the mix buttons still cannot show every name whole they become one menu, **Mix: Yash's mix ▾** (1.3); where a mix plays is shown only in the toolbar's Output / Hears through (and the warning when something is wrong), not in the header sentence or under the Mix strip (1.2, 1.6); the strip's colour runs up to the top of the strip, so the space above the fader reads as headroom (1.4). From the qa-tester: a standby instrument's fader still sets its level, drawn dimmed, and that level is heard when it goes live (1.4, 1.8).
+
 **Ways in.** The tab button, View > Mixes or Cmd 2 (always the **Main mix**, so "louder in the room" is where a beginner lands; the Stage's selected channel handed over); a player's **Mix** link on their Stage marker (that player's mix); the **No headphones chosen** line on a marker (that player's mix, with the Hears through menu open).
 
 ### 1.1 The idea in one paragraph
@@ -50,7 +52,7 @@ Choose whose mix in the toolbar: the Main mix (what the room hears) or one playe
 |---|---|---|
 | Shell strip | 36 px | Unchanged (tabs, recording state, engine, phones, Output master with Lim, settings) |
 | Mixes toolbar | 32 px | Mix selector · More me · Copy mix from · Output or Hears through · Hears the click · Into and Record take (the window's, right end) |
-| Mix header band | 26 px | Name of the chosen mix, one line of facts, warnings at the right. Tinted in a player's mix |
+| Mix header band | 26 px | Name of the chosen mix, one line of facts, warnings at the right. Tinted in a player's mix. The facts never name the output: Main mix "What the room hears · 7 channels · 1 on standby · Song playback: players' headphones only"; a player's mix "What Yash hears in their headphones. Nobody else's mix changes" |
 | Channel area | The rest; 760 px high at 900 | Groups of strips, one group per player, then the Room group (player mixes). Scrolls sideways only below the minimum strip width |
 | Group header | 20 px, as wide as its strips | Fold arrow, player name, 3 px identity stripe at the left |
 | Channel strip | 64 to 160 px wide, automatic (1.5) | Section 1.4 |
@@ -63,13 +65,13 @@ Fader length is capped at 500 px; spare height opens as blank space above the fa
 
 | Control | What it does | States |
 |---|---|---|
-| **Mix selector** | A button for the Main mix, then one per player with a mix, in Stage order, each with the player's identity stripe. Keys 0 to 9 | Chosen: lit (neutral) |
+| **Mix selector** | A button for the Main mix, then one per player with a mix, in Stage order, each with the player's identity stripe. Keys 0 to 9. When the buttons cannot all show their whole names (after everything else in the toolbar has given way), they become one menu button after the "Mix" caption: **Mix: Yash's mix ▾** (with the player's stripe), listing Main mix and every player's mix in Stage order, the one shown ticked, each with its key; a player with no mix left is listed disabled | Chosen: lit (neutral); menu: the chosen mix's name |
 | **More me** | A short horizontal fader with a centre mark and a typed dB field: raises (or lowers) the player's own channels against everyone else, in this mix only | Disabled in the Main mix ("Choose a player's mix to use More me") |
 | **Copy mix from** | Menu: Main mix, each other player's mix, and Undo copy. Replaces this mix's channel levels with the chosen one's | Disabled in the Main mix |
 | **Output** (Main mix) / **Hears through** (a player's mix) | Menu of the interface's outputs: Off, single outputs, stereo pairs. Each item says who else plays there ("Outputs 3-4 · Yash's mix"); a single output is marked "same sound in both ears"; missing ones "(unavailable)". This replaces the inspector's output table | Orange text when Off ("No headphones chosen" for a player), shared or unavailable |
-| **Hears the click** | Tick box: whether this player hears the click (when the band click is on) | Player mixes only; absent in the Main mix, which has no click. While the band click is off it is drawn dimmed with "(click is off: K)" after it; it can still be ticked |
+| **Hears the click** | Tick box: whether this player hears the click (when the band click is on) | Player mixes only; absent in the Main mix, which has no click. While the band click is off it is drawn dimmed (no words after it: the help line says "The band's click is off; press K to turn it on."); it can still be ticked |
 
-As the window narrows (eight players at 1240 is the tightest case), the toolbar gives way in this order: the "Into" caption goes and the song menu narrows to 80 px, the More me fader shortens from 110 to 56 px, Copy mix from and the output menu shrink to their shortest text. The mix buttons never shrink below their names.
+As the window narrows (eight players at 1240 is the tightest case), the toolbar gives way in this order: the "Into" caption goes and the song menu narrows to 80 px, the More me fader shortens from 110 to 56 px, Copy mix from and the output menu shrink to their shortest text. If the mix buttons still do not fit with every name whole, they become the one **Mix** menu (and the rest takes back what it gave up, as far as the menu leaves room). A name is never cut short. Room left over goes to the Output / Hears through menu, up to its whole text ("No headphones chosen", "Outputs 5-6 (unavailable)").
 
 Output and Hears the click are the only controls for those two values on the desktop (the Add player sheet sets a new player's first Hears through, `03-stage.md` section 7).
 
@@ -79,13 +81,13 @@ The shared strip, top to bottom. No letter buttons, no sections: a strip here is
 
 | Part | Main mix | A player's mix |
 |---|---|---|
-| (spare height) | Blank, so faders never exceed 500 px | Same |
+| (spare height) | Blank, so faders never exceed 500 px. The strip's ground runs through it to the top | In the player's colour wash, which runs from the top of the strip to the plate: the space reads as the fader's headroom, not a gap |
 | **Clip light** | On top of the meter; latches until clicked (Option-click clears all) | Same |
 | **Fader + meter** | The channel's level in the Main mix (`gainDb`). Fader scale at the left, meter scale at the right, peak-hold line | The channel's level in this player's mix (`sendDb`). Fader well washed in the player's colour (7%; 20% on their own channels). The meter is the channel's signal |
 | **Read-outs** | Typed dB value; peak read-out (red after a clip) | Same |
 | **Name plate** | Identity stripe, channel name, player name | Same, plus the **own** tag on the chosen player's own channels |
 
-Shown on the plate, not as controls: "standby" (the strip dims to 42%, meter off; it is made live on the Stage or the phone) and "muted for everyone" (name and meter dim to 45%; it is unmuted with M on the player's Stage marker). "muted for everyone" is a link: a click goes to the Stage with that instrument selected, where its M is. It changes nothing itself.
+Shown on the plate, not as controls: "standby" (the strip dims to 42%, meter off; it is made live on the Stage or the phone. Its fader still sets and keeps its level in this mix, drawn dimmed, because the Mixes tab is the one home of levels; the level is what is heard when it goes live) and "muted for everyone" (name and meter dim to 45%; it is unmuted with M on the player's Stage marker). "muted for everyone" is a link: a click goes to the Stage with that instrument selected, where its M is. It changes nothing itself.
 
 **Groups.** Channels sit under their player. The arrow in a group header folds the group into one strip of the same width: the loudest meter of its channels and the plate "*n* ch". No fader and no M on it (a folded group is a view, not a control). Click the arrow or double-click the strip to open it again.
 
@@ -112,7 +114,7 @@ Let *A* be the channel area's width (the window, less the 100 px pinned strip in
 
 ### 1.6 The pinned mix strip
 
-Only in a player's mix: 100 px, one shade lighter, washed in the player's colour. Its plate reads "Yash's mix" with the output under it ("Outputs 3-4") for reading only. Fader: the mix level (`mixLevelDb`), wide meter with peak hold and clip light, typed value and peak read-out. Nothing else: output and click are in the toolbar.
+Only in a player's mix: 100 px, one shade lighter, washed in the player's colour. Its plate reads "Yash's mix" with "Level" under it; where the mix plays is not repeated here (it is the toolbar's Hears through, only). Fader: the mix level (`mixLevelDb`), wide meter with peak hold and clip light, typed value and peak read-out. Nothing else: output and click are in the toolbar.
 
 In the Main mix there is no pinned strip. The Main mix's overall level is the **Output master** in the shell strip (one value in the engine today); the band's help line says so.
 
@@ -135,7 +137,7 @@ Key 0 or the Main mix button goes back. Identity colour, never a state colour.
 | Playing | Meters move; peak line holds 3 s |
 | Clipped | Clip light red until clicked; peak read-out red; a message in the help line |
 | Muted for everyone (on the Stage) | Name and meter at 45%; plate "muted for everyone", a link to the Stage with that instrument selected |
-| Standby | Strip at 42%, meter off, fader disabled, plate "standby" (as built) |
+| Standby | Strip at 42%, meter off, plate "standby". The fader still works (drawn dimmed): its level is kept and heard when the instrument goes live. Its help adds "On standby: the level is kept and heard when it goes live." |
 | Selected | Plate one step lighter with the selection outline (selection is shared with the Stage) |
 | Typing a value | Field outlined; Return accepts, Escape cancels |
 | Mix plays from no output | Orange "No headphones chosen: Yash hears nothing" in the band (Main mix: "Off: the room hears nothing"); the toolbar's Hears through text orange |
@@ -167,6 +169,7 @@ Mouse: drag, Shift-drag fine, double-click 0 dB, click the number to type, scrol
 |---|---|
 | Mix selector, Main mix | **Main mix.** What the room hears through the main outputs. · 0 |
 | Mix selector, player | **Yash's mix.** What Yash hears in their headphones. Changes here affect nobody else. · 1 |
+| Mix menu (when the buttons do not fit) | **Mix.** Whose mix the faders below set: the Main mix (what the room hears) or one player's headphones. Keys 0 to 9. |
 | More me | **More me.** Raises Yash's own channels against everyone else, in this mix only. Their faders move with it. · Drag · Shift-drag fine · Click the number to type |
 | Copy mix from | **Copy mix from.** Replace this mix's levels with another mix's. Undo copy, in this menu, puts the old levels back. |
 | Output (Main mix) | **Output.** Which outputs on the interface the Main mix plays from: the room's speakers. · Click: choose |
@@ -182,7 +185,7 @@ Mouse: drag, Shift-drag fine, double-click 0 dB, click the number to type, scrol
 | Clip light | **Clip light.** This channel went over 0 dB. The light stays on until you click it. · Click: clear · Opt-click: clear all |
 | Peak read-out | **Peak.** The loudest level since you last cleared it. · Click: clear |
 | Name plate | **Electric.** Yash's. · Click: select, then Left and Right choose the next channel, Up and Down nudge, Return types a level |
-| Standby plate | **Acoustic (standby).** Not sounding. Yash makes it live on the Stage or from their phone. |
+| Standby plate | **Acoustic (standby).** Not sounding. Yash makes it live on the Stage or from their phone. Its level can still be set here. |
 | Folded group | **John, 2 channels.** Folded. · Click the arrow or double-click: open |
 | Song strip | **Song.** How loud playback is in Yash's headphones. |
 | Pinned strip fader | **Yash's mix level.** Overall level of Yash's mix, after all its channels. |

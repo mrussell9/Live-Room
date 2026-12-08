@@ -35,6 +35,8 @@ The owner reviewed stage 3 in a running copy and found far too much redundancy. 
 
 Nothing the engine can do is lost: every removed control has its home in the table, and section 13 checks each against the engine.
 
+**Fixes after the final passes (2026-12-08).** From the beginner-advocate: the Mix link is no longer orange while a player has no headphones chosen (the orange line is the one warning; 4.1); every row of Player settings' instrument list says "live" or "standby", the warning dot stands left of the name, and a click on the word switches it (5). From the qa-tester: the lane rule takes a third lane (or more) instead of letting a ninth player's marker leave the room (4.3); the live light is drawn disabled while a take is recorded and refuses a click there, as the phone's Live button now does (4.1, 4.5).
+
 **Found and deliberately left (not second homes of a setting):** Record take sits at the right end of both the Stage and Mixes toolbars, but it is one window-level command placed in the same slot, not two controls. Stop is in the shell, on Record take while recording, and on Space: three ways to one command. **Found and left for stage 4 (Studio is outside this revision):** the tempo, time signature and click on the Stage toolbar are the same values as in the Studio's toolbar; the one-home rule says one of them should become a read-out.
 
 ---
@@ -96,7 +98,7 @@ As the window narrows, items leave in this order: beat lights, the scene name on
 Header (22 px):
 - The player's identity colour as a 3 px stripe down the whole left edge.
 - The player's name.
-- **Mix** link at the right end, on a player with a mix of their own (the first eight players): a headphones icon and the word "Mix", quiet until the pointer is over it. A click opens the **Mixes** tab on *Name*'s mix and changes nothing else. It is drawn orange while the player has no headphones chosen.
+- **Mix** link at the right end, on a player with a mix of their own (the first eight players): a headphones icon and the word "Mix", quiet until the pointer is over it. A click opens the **Mixes** tab on *Name*'s mix and changes nothing else. It stays neutral grey while the player has no headphones chosen: the orange line below says so, once (two orange things for one problem read as two problems).
 
 Under the header, only while the player's mix plays from no output: the orange line **No headphones chosen**. A click opens the Mixes tab on *Name*'s mix with the **Hears through** menu already open under the toolbar's Hears through control; Escape closes the menu and leaves you on the mix.
 
@@ -104,7 +106,7 @@ One 26 px row per instrument, the compact strip with no fader:
 
 | Part | Meaning | Click |
 |---|---|---|
-| Live light | Green: the instrument being played now. Hollow: standby. Microphones and audio sources have none (always on) | Hollow: make this instrument live (the player's others go to standby, as the phone's Live button does). Green: nothing; the light never puts an instrument on standby (owner, 2026-12-07). Standby is set in Player settings > Instrument > **State**; M is the way to silence |
+| Live light | Green: the instrument being played now. Hollow: standby. Microphones and audio sources have none (always on). While a take is recorded it is drawn disabled (green dimmed, hollow greyed) | Hollow: make this instrument live (the player's others go to standby, as the phone's Live button does). Green: nothing; the light never puts an instrument on standby (owner, 2026-12-07). Standby is set in Player settings (**State**, or the state word in its list); M is the way to silence. While a take is recorded: nothing changes, and the help line says "Not while recording: press Stop first." The phone's Live button is refused the same way while recording |
 | Name | The instrument's name | Selects the instrument (and its player) |
 | R | Only during a count-in (blinking) and while recording (solid red): this instrument is in the take | Indicator only |
 | M | Mute: silences this channel for everyone (the room and every headphone mix). Blue when on; the name and meter dim | Toggles |
@@ -144,21 +146,22 @@ Markers never overlap each other, and never cover a player's gear.
 
   *w* = (*L* - 8 x (*n* - 1)) / *n*, but no narrower than 168 and no wider than 240.
 
-**One lane or two.** If *n* markers at 168 px with 8 px gaps do not fit in *L*, the markers take two lanes, stacked with 8 px between them: in order from left to right by where the players stand, the 1st, 3rd, 5th and 7th go in the upper lane and the 2nd, 4th, 6th and 8th in the lower one. Each lane then has its own width by the same formula. Eight players always fit in two lanes at 1240.
+**How many lanes.** Let *k* be how many 168 px markers with 8 px gaps fit side by side in *L*: *k* = floor ((*L* + 8) / 176), at least 1. The markers take as few lanes as hold them all: ceil (*n* / *k*), so one lane while they fit, then two, then three... Lanes are stacked with 8 px between them, the lowest on the bottom. In order from left to right by where the players stand, players are dealt to the lanes in turn from the upper lane down: with two lanes the 1st, 3rd, 5th... go in the upper lane and the 2nd, 4th, 6th... in the lower one; with three, the 1st, 4th, 7th... upper, the 2nd, 5th, 8th... middle, the 3rd, 6th, 9th... lowest. No lane then holds more than *k*, so every marker is 168 px or wider and none leaves the room. Each lane has its own width by the formula above. Eight players always fit in two lanes at 1240; more than eight (the app allows them; the ninth on has no mix of their own) can take a third.
 
-| Window | Room with Player settings | Fits in one lane | 8 players |
-|---|---|---|---|
-| 1240 | 940 | up to 5 (178 px each at 5) | two lanes of 4, 225 px each |
-| 1440 | 1140 | up to 6 (180 px each at 6) | two lanes of 4, 240 px each |
-| 1920 | 1620 | up to 9 | one lane, 193 px each |
+| Window | Room with Player settings | Fits in one lane (*k*) | 8 players | 12 players |
+|---|---|---|---|---|
+| 1240, Player settings 280 | 940 | up to 5 (178 px each at 5) | two lanes of 4, 225 px each | three lanes of 4 |
+| 1240, Player settings 380 | 840 | up to 4 | two lanes of 4 | three lanes of 4 |
+| 1440 | 1140 | up to 6 (180 px each at 6) | two lanes of 4, 240 px each | two lanes of 6 |
+| 1920 | 1620 | up to 9 | one lane, 193 px each | two lanes of 6 |
 
 (Fewer players get wider markers, up to 240 px.)
 
 **Order and position inside a lane.** Each marker's wished-for centre is the centre of its player's gear. Markers are sorted by that x (equal x: the older player first). A left-to-right pass places each at its wished-for left edge, moved right if it would overlap the one before it (8 px gap) or cross the lane's left end; a right-to-left pass then moves any that cross the lane's right end, or the marker after them, back to the left. Because the widths were chosen so that all of them fit, the result never overlaps.
 
-**The leader.** A 1 px line in the player's identity colour at 60% runs from the front edge of the player's gear down to the top edge of their marker, meeting it at the point nearest the gear's centre (at least 12 px in from the marker's corners). Because markers keep the players' left-to-right order, leaders never cross. The selected player's leader is drawn in the selection colour. With two lanes, the lower lane's leaders would run behind the upper markers, so they are drawn only for the player under the pointer and the selected player, and then on top of the upper lane (one line at a time crossing a marker is acceptable; a permanent web of them is not). Pointing at a marker also rings that player's gear on the floor, so the link is never lost.
+**The leader.** A 1 px line in the player's identity colour at 60% runs from the front edge of the player's gear down to the top edge of their marker, meeting it at the point nearest the gear's centre (at least 12 px in from the marker's corners). Because markers keep the players' left-to-right order, leaders never cross. The selected player's leader is drawn in the selection colour. With two lanes or more, the lower lanes' leaders would run behind the upper markers, so they are drawn only for the player under the pointer and the selected player, and then on top of the upper lane (one line at a time crossing a marker is acceptable; a permanent web of them is not). Pointing at a marker also rings that player's gear on the floor, so the link is never lost.
 
-**Height.** A marker is 22 + 26 per instrument + 17 per warning line + 2 px. A typical band (two or three instruments each) makes a lane about 110 px high; two lanes about 230 px of the 786 px room at 1440 x 900. With the window at its smallest height (660) and two lanes, the gear stands in the back half of the room; nobody is cropped (the room zooms out before a player would leave the view).
+**Height.** A marker is 22 + 26 per instrument + 17 per warning line + 2 px. A typical band (two or three instruments each) makes a lane about 110 px high; two lanes about 230 px of the 786 px room at 1440 x 900. With the window at its smallest height (660) and two lanes, the gear stands in the back half of the room; nobody is cropped (the room zooms out before a player would leave the view). When the lanes rise so far that less than about half the floor's depth would be left above them (three lanes in a small window, or two in a short one), the room picture moves up: the ceiling crops more, the gear keeps about half the floor's depth above the lanes, and under the picture its front edge of floor carries on behind the lanes.
 
 **Dragging.** Drag a player's gear (not the marker) to move them in the room; drag an amp to slide it along the back wall. A drag starts only after the pointer has moved 4 px, so a click is never a move. While dragging, the player's marker slides along its lane to follow, and changes place with a neighbour when the player passes them. Markers themselves cannot be dragged: a press on a marker selects. Moving a player changes no sound.
 
@@ -176,7 +179,7 @@ Markers never overlap each other, and never cover a player's gear.
 ### 4.5 How accidental changes mid-song are avoided without a Perform mode
 
 - Nothing on the Stage sets a level. A stray click or drag cannot make anyone louder or quieter in any mix.
-- The marker's only switches are the live light and M: deliberate single clicks on small targets, the same two things a player has on their phone.
+- The marker's only switches are the live light and M: deliberate single clicks on small targets, the same two things a player has on their phone. Which instrument is live cannot change while a take is recorded, from the Stage, Player settings or a phone.
 - Dragging moves pictures only, and only after 4 px.
 - Changing an input or a plugin takes two clicks (open the menu, choose), lives in Player settings away from the room, and is disabled while recording.
 - Remove... asks to confirm. Add player, Remove and input and plugin choices are disabled while recording.
@@ -196,7 +199,7 @@ Top to bottom:
 
 **Player** (identity stripe): **Name** field (click to rename; the name on the phone, in the Mixes tab and on tracks).
 
-**Instruments**: one 22 px row per instrument and microphone: identity stripe, name, and on the right its state as words ("live", "standby") and a coloured dot if it has a warning. Click a row to show that instrument below. These rows are a list, not controls: live and mute are switched on the marker. Last row: **+ Add instrument or microphone** (menu: Microphone, Audio source (tablet, phone, player), Electric guitar, Acoustic guitar, Bass, Keys, Drums, Vocals).
+**Instruments**: one 22 px row per instrument and microphone: identity stripe, a coloured dot left of the name if it has a warning (a 12 px place is kept for it on every row, so the names line up), the name, and at the right its state as a word, "live" or "standby", on every row. A microphone or audio source always reads "live" (grey, not a switch). Click the name to show that instrument below. Click the word to switch it: "live" puts it on standby, "standby" makes it live (the player's others go to standby). The same rule as **State**, of which it is the short way: refused while a take is recorded ("Not while recording: press Stop first."), and drawn grey then. Mute is switched on the marker only. Last row: **+ Add instrument or microphone** (menu: Microphone, Audio source (tablet, phone, player), Electric guitar, Acoustic guitar, Bass, Keys, Drums, Vocals).
 
 **Instrument**: **Name** (what it is called on the phone and in the Mixes tab; empty goes back to the usual name). **State** (instruments that have a live light only): a menu, **Live** / **Standby**. Live does what the marker's light does (the player's others go to standby); Standby puts this one on standby, the only place that does. Disabled while recording.
 
@@ -253,7 +256,7 @@ This popover is the one home of scene management. The toolbar only moves between
 
 ## 9. Narrow windows
 
-The smallest window is 1240. Toolbar items leave as in section 3. Player settings keeps its width (280 to 380) and scrolls. The lane takes two rows when one does not fit (4.3). The room crops its sides before it shrinks; players are never cropped (the room zooms out instead). There is no separate narrow marker form: the width formula covers it.
+The smallest window is 1240. Toolbar items leave as in section 3. Player settings keeps its width (280 to 380) and scrolls. The lane takes two rows when one does not fit, three when two do not (4.3). The room crops its sides before it shrinks; players are never cropped (the room zooms out instead). There is no separate narrow marker form: the width formula covers it.
 
 ---
 
@@ -267,9 +270,9 @@ The smallest window is 1240. Toolbar items leave as in section 3. Player setting
 | Selected | Light-blue ring on the floor, outline on the marker and row, leader in the selection colour; Player settings shows it |
 | Clipped | Clip light red until clicked; the help line's message area names the channel and the time |
 | A problem | Warning line on the row (4.2); a dot on the instrument's row in Player settings; orange text in the field that fixes it |
-| No headphones chosen | Orange line under the header; orange Mix link |
+| No headphones chosen | Orange line under the header; the Mix link stays neutral grey (one orange thing per problem) |
 | Count-in | R on each recorded row and the Record take button blink twice a second |
-| Recording | R solid red; red wash on each recorded row; "Recording take 4"; the shell shows take, song, clock and Stop. Add player, Remove, input and plugin choices are disabled with "Not while recording: press Stop first". Left-out instruments: their line and the sentence (4.2) |
+| Recording | R solid red; red wash on each recorded row; "Recording take 4"; the shell shows take, song, clock and Stop. Add player, Remove, input and plugin choices, the live lights, State and the list's state words are disabled with "Not while recording: press Stop first". Left-out instruments: their line and the sentence (4.2) |
 | Song playing back (Space) | Beat lights run; markers keep working |
 | Empty room | Section 7 |
 
@@ -312,7 +315,7 @@ Name in bold, then the sentence, then actions.
 | Marker header | ***Name*.** *n* instruments. · Click: select · Their settings are at the right |
 | Mix link | ***Name*'s mix.** What *Name* hears in their headphones, on the Mixes tab. · Click: open (No headphones chosen: *Name* hears nothing yet; their mix plays from no output.) |
 | No headphones chosen | **No headphones chosen.** *Name* hears nothing: their mix is not sent to any headphone output yet. · Click: choose where they hear, on the Mixes tab |
-| Live light | **Live.** The instrument being played now. To put it on standby: Player settings, State. M silences it. / **Standby.** Loaded but silent. · Click: switch to this instrument |
+| Live light | **Live.** The instrument being played now. To put it on standby: Player settings, State. M silences it. / **Standby.** Loaded but silent. · Click: switch to this instrument / (while a take is recorded) **Live.** Which instrument is live can't change while a take is recorded. · Press Stop first |
 | Instrument name | ***Instrument*.** *Name*'s *instrument*, playing through *plugin*. · Click: select · Double-click: open the plugin window |
 | R light | **Recording.** This instrument is being recorded into take *n*. |
 | M | **Mute.** Silences this instrument for everyone: the room and every player's headphones. · M · Opt-click: all |
@@ -323,7 +326,7 @@ Name in bold, then the sentence, then actions.
 | Amp in the room | ***Name*'s amp.** · Click: select · Drag: slide along the wall |
 | Player settings | **Player settings.** How *Name* is set up: their instruments, inputs and sounds. Levels and headphones are on the Mixes tab. |
 | Player name | **Player name.** Shown in the room, the Mixes tab, on phones and on tracks. · Click: rename |
-| Instrument row | ***Instrument*.** *live / standby*. · Click: show its settings |
+| Instrument row | ***Instrument*.** *Live / Standby*. *Problem, if any*. · Click live: put it on standby (Click standby: make it live (the player's others go to standby)) · Click the name: show its settings. A microphone: "Microphones and audio sources are always live; M on the marker silences them." While recording: "Not while recording: press Stop first." |
 | State | **State.** Live: the instrument being played now. Standby: loaded but silent. · Click: choose |
 | Instrument name field | **Instrument name.** What this is called on *Name*'s phone and in the Mixes tab. Clear it to go back to the usual name. |
 | Source | **Input.** Where *Name*'s *instrument* plugs in: the number on the interface's front (or the MIDI device it is played from). · Click: choose |
@@ -348,7 +351,7 @@ Each removed control set a value the engine keeps. The value still has a home, s
 |---|---|---|
 | `Member::gainDb` (an instrument's Main mix level) | Marker fader and number; inspector Level > Main mix | Mixes, Main mix, the channel's fader |
 | `Member::muted` (mute for everyone) | Marker M; inspector Mute tick | Marker M (only) |
-| `Member::standby` (live / standby) | Marker live light; inspector list's live light | Make live: marker live light (and Player settings > State, Return). Put on standby: Player settings > State only |
+| `Member::standby` (live / standby) | Marker live light; inspector list's live light | Make live: marker live light (and Player settings > State, or the list's "standby" word). Put on standby: Player settings only (State, or the list's "live" word). Neither while a take is recorded (the phone's `live` command is refused then too) |
 | `sendDb` / `setSendDb` (a channel in a player's mix) | Inspector Output to mixes rows | Mixes, that player's mix, the channel's fader |
 | `Member::mixOutput` / `setMixOutput` (Hears through) | Inspector Hears through; "Hears nothing" line | Mixes toolbar, Hears through (the marker line opens it); first value from the Add player sheet |
 | `Member::inputChannel`, `midiInput` | Inspector Source; marker sound-line click; Mixes Input slot | Player settings > Input > Source |
