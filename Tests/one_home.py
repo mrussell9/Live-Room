@@ -391,11 +391,13 @@ try:
     main_out_text = mixes()['outputText']
     run('do mixertab mix %d' % J, 'do mixertab fader %d -26' % chan, 'do mixertab fader mix -8', 'do mixertab fader -2 -12', 'do mixertab output %d' % outs[2], 'wait 200')
     if not member(J)['mix']['click']: run('do mixertab clicktick')
+    autosaved(t_block)   # (the autosave of the changes so far, so that the one waited for below is the mute's)
+    t_mute = os.path.getmtime(lr.DATA + '/session.xml')   # (taken before the mute: the autosave comes within half a second of it, so a time taken after it can be later than the save)
     run('do tab stage', 'do stagetab select %d' % acoustic, 'do stagetab mute %d' % acoustic, 'wait 500')
     run('do mixertab mix %d' % J) if False else None
     final = snap()
-    check('the changes reach session.xml (autosave: it is newer than before this block)', autosaved(t_block))
-    t_mute = time.time()   # (and an autosave after the last change, the mute: a copy stopped by signal does not save)
+    check('the changes reach session.xml (autosave: it is newer than before this block)', os.path.getmtime(lr.DATA + '/session.xml') > t_block)
+    # (and an autosave after the last change, the mute: a copy stopped by signal does not save)
     check('...including the last change (an autosave after the mute)', autosaved(t_mute))
     main_out_code = int(re.search(r'mainOutput="(-?\d+)"', lr.session_text()).group(1))
     check('...with the Main output the toolbar showed (%d, %r)' % (main_out_code, main_out_text), main_out_code == outs[1])

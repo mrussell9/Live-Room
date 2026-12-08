@@ -3565,6 +3565,28 @@ String StagePanel::test (const StringArray& w)
         field.onReturnKey();
         update();
     }
+    else if (verb == "typing")
+    {
+        // typing player|instrument <text>: text typed into the inspector's name field and NOT committed (no Return), the field keeping the focus
+        auto& field = w[1] == "player" ? inspector->playerName : inspector->instrumentName;
+        field.grabKeyboardFocus();
+        field.setText (w.joinIntoString (" ", 2), false);
+    }
+    else if (verb == "fieldkey")
+    {
+        // fieldkey player|instrument <key>: as the system does it, the name field has first refusal, then each component above it up to the Stage
+        auto& field = w[1] == "player" ? inspector->playerName : inspector->instrumentName;
+        const auto key = KeyPress::createFromDescription (w.joinIntoString (" ", 2));
+        auto taker = String ("nobody");
+
+        if (field.keyPressed (key))
+            taker = "the text field";
+        else
+            for (Component* c = field.getParentComponent(); c != nullptr; c = c->getParentComponent())
+                if (c->keyPressed (key)) { taker = c == this ? "the Stage" : "another component"; break; }
+
+        fieldKeyTaker = taker;
+    }
     else if (verb == "add")
     {
         // add <type number> [to <player id>]: a new player (drums 0, guitar 1, bass 2, keys 3, vocals 4), or an instrument given to a player
@@ -3783,6 +3805,7 @@ String StagePanel::test (const StringArray& w)
         root->setProperty ("emptyCard", emptyCard->isVisible());
         root->setProperty ("inspectorShown", inspector->isVisible());
         root->setProperty ("inspectorWidth", inspectorWidth);
+        root->setProperty ("fieldKeyTaker", fieldKeyTaker);
         root->setProperty ("floorAt", floorAt.x < 0 ? var() : rectIn (room, Rectangle<int> (floorAt.x, floorAt.y, 1, 1), *window));
 
         if (inspector->isVisible())
@@ -3791,6 +3814,7 @@ String StagePanel::test (const StringArray& w)
             in->setProperty ("player", inspector->ownerId);
             in->setProperty ("playerName", inspector->playerName.getText());
             in->setProperty ("instrumentName", inspector->instrumentName.getText());
+            in->setProperty ("playerNameFocus", inspector->playerName.hasKeyboardFocus (false));
             in->setProperty ("rows", inspector->rowIds.size());
             in->setProperty ("header", words::inspectorName);
             in->setProperty ("closeRect", rectIn (inspector->close, inspector->close.getLocalBounds(), *window));

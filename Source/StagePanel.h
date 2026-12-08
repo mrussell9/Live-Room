@@ -124,6 +124,7 @@ private:
     int presetTurn = 0, presetTicks = 0, recordingTicks = 0;
     bool shownRecording = false;       // whether a take was being recorded when the markers were last filled
     int laneCount = 0, laneTop = 0;    // the markers' lanes along the front of the room (0, 1, 2 or more), and the top of the upper one
+    String fieldKeyTaker;              // (a test copy: who took the last "fieldkey")
     Point<int> floorAt { -1, -1 };     // (a test copy: where the last "floor" click landed, in the room)
     String openedRow;                  // (a test copy: the Player settings row a warning's click opened, last)
     Component hidden;                  // the input and plugin menus are the Stage's own ChannelControls, borrowed
