@@ -1844,7 +1844,6 @@ MainComponent::MainComponent()
     stage->onDrumNotes = [this] (int id) { showDrumNotes (id); };
     stage->onHatPedal = [this] { showHatPedal(); };
     stage->onMidiMonitor = [this] (Component* from) { showMidi (from); };
-    stage->onOpenInMixer = [this] (int id) { showMixer (true); mixer->selectChannel (id); };
     stage->onOpenMix = [this] (int playerId, bool withOutputMenu) { ignoreUnused (withOutputMenu); showMixer (true, playerId); };
     showMixer (false);
 
@@ -1869,18 +1868,6 @@ MainComponent::MainComponent()
     // Developer aid, only in a test copy: the Studio's test driver (StudioTest.cpp) lives in the Studio tab, so open it.
     if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty() && SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_TEST", {}).isNotEmpty())
         MessageManager::callAsync ([safe = SafePointer<MainComponent> (this)] { if (safe != nullptr) safe->showStudio(); });
-
-    stage->onContextMenu = [this] (int id, Component* target) { showPluginMenu (id, target, true); };
-    stage->onActivate = [this] (int id, Component* target)
-    {
-        if (auto* m = engine.find (id))
-        {
-            if (m->processor() != nullptr)
-                engine.openEditor (*m);
-            else if (! m->loading)
-                showPluginMenu (id, target, false);
-        }
-    };
 
     engine.addChangeListener (this);
     changeListenerCallback (nullptr);
@@ -2773,76 +2760,6 @@ void MainComponent::pinPanel (const String& name)
     else                         pinnedPanel = std::make_unique<MidiMonitor> (engine);
 
     pinnedBox = std::make_unique<CallOutBox> (*pinnedPanel, getLocalArea (button, button->getLocalBounds()), this);
-}
-
-void MainComponent::showPluginMenu (int memberId, Component* target, bool includeMemberActions)
-{
-    auto* m = engine.find (memberId);
-
-    if (m == nullptr)
-        return;
-
-    auto madeFor = 0;
-    const auto choices = engine.pluginChoices (m->type, &madeFor);
-    PopupMenu menu;
-    menu.addSectionHeader ("Plugin for " + m->name);
-
-    for (int i = 0; i < choices.size(); ++i)
-    {
-        if (i == madeFor)   // with the advanced option on: the plugins not made for this instrument
-            menu.addSectionHeader ("Other plugins");
-
-        menu.addItem (firstPlugin + i, choices[i].name, true,
-                      m->plugin && m->plugin->createIdentifierString() == choices[i].createIdentifierString());
-    }
-
-    if (choices.isEmpty())
-        menu.addItem (-1, engine.isScanning() ? "Scanning for plugins..." : "No plugins for " + instrumentLabel (m->type).toLowerCase() + " yet", false);
-
-    menu.addItem (noPlugin, "No plugin", m->plugin.has_value());
-    menu.addSeparator();
-    menu.addItem (rescan, "Rescan plugins", ! engine.isScanning());
-
-    if (includeMemberActions)
-    {
-        menu.addSeparator();
-        menu.addItem (openPlugin, "Open plugin window", m->processor() != nullptr);
-
-        if (m->processor() != nullptr && isSuperior (*m))
-            menu.addItem (drumNotesItem, "Drum notes and Learn...");
-
-        if (m->type != InstrumentType::vocals)
-            menu.addItem (toggleMic, engine.micOf (memberId) != nullptr ? "Remove microphone" : "Add microphone");
-
-        if (m->ownerId == 0)
-            menu.addItem (saveMember, (engine.isSaved (*m) ? "Save " + m->name + " again (replaces the saved copy)" : "Save " + m->name));
-
-        menu.addItem (removeMember, "Remove " + m->name);
-    }
-
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (target), [this, memberId, choices] (int result)
-    {
-        auto* member = engine.find (memberId);
-
-        if (member == nullptr || result <= 0)
-            return;
-
-        if (result == noPlugin)            engine.clearPlugin (*member);
-        else if (result == rescan)         engine.startScan();
-        else if (result == openPlugin)     engine.openEditor (*member);
-        else if (result == drumNotesItem)  showDrumNotes (memberId);
-        else if (result == removeMember)   engine.removeMember (memberId);
-        else if (result == saveMember)     engine.saveMember (memberId);
-        else if (result == toggleMic)
-        {
-            if (auto* mic = engine.micOf (memberId))
-                engine.removeMember (mic->id);
-            else
-                engine.attach (*member, InstrumentType::vocals);
-        }
-        else if (isPositiveAndBelow (result - firstPlugin, choices.size()))
-            engine.assignPlugin (*member, choices[result - firstPlugin]);
-    });
 }
 
 void MainComponent::showSettingsMenu()

@@ -34,18 +34,15 @@ public:
     String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do stagetab ..."): puts the tab in a given state
 
     // what the window does for it (MainComponent keeps the menus every tab shares)
-    std::function<void (int memberId, Component* target)> onContextMenu, onActivate;
     std::function<void (const String&)> onMessage;   // something to say in the help line until the next thing
     std::function<void()> onAudioSettings;
-    std::function<void (int memberId)> onDrumNotes, onOpenInMixer, onSelectionChanged;
+    std::function<void (int memberId)> onDrumNotes, onSelectionChanged;
     std::function<void (int playerId, bool withOutputMenu)> onOpenMix;   // the Mixes tab, on this player's mix (the Mix link; "No headphones chosen" with its Hears through menu open)
     std::function<void()> onHatPedal, onShowPhones;
     std::function<void (Component* from)> onMidiMonitor;
-    void showInspector (bool);
     void showAddSheet();               // Add player: the sheet over the Stage
     void closeAddSheet();
     void added (int memberId);         // something was just added: it selected, the inspector open
-    bool isInspectorShown() const      { return inspectorShown; }
     int toolbarRightReserve = 0;       // room left free at the toolbar's right end for Record take
 
     RoomComponent room;
@@ -72,6 +69,12 @@ private:
     static int ampChoice (const Member&);
     void showAmpMenu (int memberId, Rectangle<int> screenArea);
     void setAmp (int memberId, int choice);
+    String stateWords (const Member&) const;               // "live", "standby", or nothing (a microphone is always on)
+    void showStateMenu (int memberId, Rectangle<int> screenArea);
+    void setState (int memberId, bool makeLive);           // Player settings' State: the one place an instrument is put on standby
+    void activate (int memberId);                          // a double-click: the plugin's window, or with none the Plugin menu in Player settings
+    void showCommandMenu (int memberId, Component* target); // right-click: commands only
+    StringArray lastMenu;              // (a test copy: the right-click menu's items, last built)
     void askToRemove (int memberId, Component* near);   // near == nullptr: the Delete key (no menu, the selected one)
     void removeNow (int memberId);
     void step (bool players, int direction);
@@ -105,7 +108,6 @@ private:
     Component::SafePointer<Component> scenesPopover;   // (the ScenesPopover inside scenesBox, while it is open)
     std::unique_ptr<ScenesPopover> pinnedScenes;
     std::unique_ptr<CallOutBox> pinnedScenesBox;
-    bool inspectorShown = true;
     int inspectorWidth = 300;
     bool stale = true;
     int selectedId = 0;                // the selected instrument (its player is room.selectedId)

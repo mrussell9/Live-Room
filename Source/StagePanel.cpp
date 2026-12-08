@@ -156,11 +156,16 @@ const String deleteHelp = "Deletes the current scene. Asks first.";
 const String sceneRowHelp = "Click: recall" + dot + "Double-click the name: rename" + dot + "Drag the grip: reorder";
 String bpm (double tempo)                     { return String (roundToInt (tempo)) + " bpm"; }
 
-// the inspector (Edit, I)
-const String inspectorName = "Inspector";
-const String inspectorHelp = "The selected player and instrument: input, sound, level and mixes." + dot + "I";
-const String nothingSelected = "Nothing selected";
-const String nothingSelectedText = "Click a player to see their input, plugin and levels.";
+// Player settings (the panel at the right)
+const String inspectorName = "Player settings";
+String inspectorHelp (const String& player)
+{
+    return "How " + (player.isNotEmpty() ? player : String ("the player")) + " is set up: their instruments, inputs and sounds. Levels and headphones are on the Mixes tab.";
+}
+const String stateLabel = "State";
+const String stateHelp = "Live: the instrument being played now. Standby: loaded but silent." + dot + "Click: choose";
+const String live = "live", standby = "standby";
+const String liveChoice = "Live", standbyChoice = "Standby";
 const String playerLabel = "Player";
 const String playerNameHelp = "The player's name, on their phone and in the Mixes tab." + dot + "Click: rename";
 const String instrumentLabel = "Instrument";
@@ -193,29 +198,13 @@ const String windowLabel = "Window";
 const String openWindow = "Open plugin window";
 const String noWindow = "No plugin window";
 const String openWindowHelp = "Opens the plugin's own window, with all its controls." + dot + "Cmd Return";
+const String presetName = "Preset";
+const String presetHelp = "The plugin's preset or kit, as Live Room last read it. Change it in the plugin's window.";
 const String ampLabel = "Amp shown";
 const String ampHelp = "Which amp stands in the room for this instrument. Only the picture; the sound is the plugin's." + dot + "Click: choose";
-const String levelSection = "Level";
-const String mainMixLabel = "Main mix";
-String mainMixName (const String& instrument) { return instrument + " in the Main mix"; }
-const String levelRowHelp = "How loud this is in the Main mix (the room's speakers, and its recordings when played back). It does not change anyone's headphones; those are the rows below.";
 const String matchesPlugin = "Matches the plugin";
-const String muteLabel = "Mute";
-const String muteTick = "Muted in every mix";
-const String mixesSection = "Output to mixes";
-const String mixesSectionHelp = "How loud this instrument is in each player's headphones.";
-String mixOf (const String& player)          { return player + "'s mix"; }
-String mixRowHelp (const String& instrument, const String& player, const String& listener, bool own)
-{
-    return (own ? listener + " hearing themselves: how loud their own " + instrument.toLowerCase() + " is in their headphones."
-                : "How loud " + player + "'s " + instrument.toLowerCase() + " is in " + listener + "'s headphones.") + dot + "Drag: change" + dot + "Click the number: type";
-}
-const String own = "own";
-const String hearsThrough = "Hears through";
 const String nowhereYet = "No headphones chosen";
 const String nowhereYetFull = "No headphones chosen (every headphone output is in use)";
-const String openInMixer = "Open Main mix";
-const String openInMixerHelp = "Opens the Mixes tab on the Main mix, with this channel selected.";
 const String savePlayer = "Save player";
 const String saveAgain = "Save again";
 const String savePlayerHelp = "Keeps this player with their instruments, plugins and settings, to add back later from Add player. Saving again replaces the saved copy.";
@@ -540,6 +529,9 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         // (a press on a marker selects; markers are not dragged: the gear is)
+        if (e.mods.isPopupMenu())
+            return panel.showCommandMenu (ownerId, this);
+
         if (hearsArea.contains (e.getPosition()))
             return;   // (on mouse-up: the player's mix, with its Hears through menu)
 
@@ -1337,12 +1329,16 @@ public:
 };
 
 //==============================================================================
-/** The inspector (Edit, I) at the right: the selected player and one of their instruments, top to bottom in the
-    order the sound travels. The player's name, their instruments as the marker's rows, the instrument's name,
-    then the sections (an InspectorList, shared with the Mixer), and a footer that does not scroll. */
+/** PLAYER SETTINGS at the right (Design/03-stage.md section 5): the one place a player is set up. Shown whenever
+    the band has players, with one of them always selected. Top to bottom: its header, the player's name, their
+    instruments as a list (state in words, a dot for a warning; live and mute are switched on the marker), the
+    instrument's name, then its sections (an InspectorList: State, Input, Kit setup, Sound), and a footer that
+    does not scroll. No level, mix, output or click: those are the Mixes tab's. */
 class StagePanel::Inspector final : public Component
 {
 public:
+    static constexpr int headerHeight = 22, listRowHeight = 22;
+
     explicit Inspector (StagePanel& p)  : panel (p)
     {
         for (auto* field : { &playerName, &instrumentName })
@@ -1359,6 +1355,7 @@ public:
             field->onEscapeKey = [this, field] { escaped = true; field->giveAwayKeyboardFocus(); escaped = false; panel.refresh(); };
         }
 
+        ui::setHelp (*this, words::inspectorName, words::inspectorHelp ({}));
         ui::setHelp (playerName, words::playerLabel, words::playerNameHelp);
         ui::setHelp (instrumentName, words::instrumentLabel, words::instrumentNameHelp);
         playerName.onFocusLost = [this] { commitPlayerName(); };
@@ -1437,13 +1434,58 @@ public:
         for (auto* m : panel.engine.members)
             if (newOwnerId != 0 && (m->id == newOwnerId || m->ownerId == newOwnerId))
             {
-                auto* strip = rows.add (panel.makeRow (m->id).release());
-                rowIds.add (m->id);
-                addAndMakeVisible (strip);
+                auto* row = rows.add (new Drawn());
+                const auto id = m->id;
+                rowIds.add (id);
+                row->setMouseCursor (MouseCursor::PointingHandCursor);
+                row->onClick = [this, id] { panel.select (id); };
+                row->draw = [this, id] (Graphics& g, Drawn& d) { paintRow (g, d, id); };
+                addAndMakeVisible (row);
             }
 
         resized();
         repaint();
+    }
+
+    /** One instrument in the list: its stripe, name, and on the right its state in words and a dot for a warning. */
+    void paintRow (Graphics& g, Drawn& d, int id)
+    {
+        auto* m = panel.engine.find (id);
+
+        if (m == nullptr)
+            return;
+
+        const auto selected = id == panel.selectedId;
+        auto r = d.getLocalBounds();
+        g.setColour (selected ? ui::selRow : d.isMouseOver() ? ui::bg4 : Colours::transparentBlack);
+        g.fillRect (r);
+        g.setColour (panel.colourOf (*m));
+        g.fillRect (r.removeFromLeft (3).reduced (0, 3));
+        r = r.reduced (8, 0);
+
+        const auto state = panel.stateWords (*m);
+        Colour dot;
+        const auto problem = panel.soundLine (*m, dot);
+        g.setFont (ui::small());
+        g.setColour (ui::text3);
+        g.drawText (state, r.removeFromRight (GlyphArrangement::getStringWidthInt (ui::small(), state) + 2), Justification::centredRight, false);
+
+        if (problem.isNotEmpty() && ! dot.isTransparent())
+        {
+            g.setColour (m->standby && dot == ui::warn ? ui::text3 : dot);
+            g.fillEllipse (r.removeFromRight (12).toFloat().withSizeKeepingCentre (6.0f, 6.0f));
+        }
+
+        g.setColour (m->standby ? ui::text2 : ui::text1);
+        g.setFont (ui::body());
+        g.drawText (panel.engine.instrumentName (*m), r, Justification::centredLeft, true);
+
+        const auto help = panel.engine.instrumentName (*m);
+        const auto text = (state.isNotEmpty() ? state.substring (0, 1).toUpperCase() + state.substring (1) + ". " : String())
+                        + (problem.isNotEmpty() ? problem + ". " : String()) + words::dot.trimStart() + " Click: show its settings";
+
+        if (d.getProperties()[ui::helpTextId].toString() != text)
+            ui::setHelp (d, help, text);
     }
 
     void fill()
@@ -1454,17 +1496,13 @@ public:
         identity = o != nullptr ? panel.colourOf (*o) : ui::text3;
 
         for (auto* c : getChildren())
-            if (c != &list)
-                c->setVisible (o != nullptr);
-
-        list.setVisible (o != nullptr);
+            c->setVisible (o != nullptr);
 
         if (o == nullptr)
             return repaint();
 
-        for (int i = 0; i < rows.size(); ++i)
-            if (auto* r = panel.engine.find (rowIds[i]))
-                panel.fillRow (*rows[i], *r);
+        for (auto* r : rows)
+            r->repaint();
 
         if (! playerName.hasKeyboardFocus (true))
             playerName.setText (o->name, dontSendNotification);
@@ -1472,6 +1510,7 @@ public:
         if (! instrumentName.hasKeyboardFocus (true))
             instrumentName.setText (panel.engine.instrumentName (*m), dontSendNotification);
 
+        ui::setHelp (*this, words::inspectorName, words::inspectorHelp (o->name));
         remove.setEnabled (! panel.engine.studio().isRecording());
         save.setButtonText (panel.engine.isSaved (*o) ? words::saveAgain : words::savePlayer);
         add.setEnabled (! panel.engine.studio().isRecording());
@@ -1484,17 +1523,18 @@ public:
         g.setColour (ui::lineDark);
         g.fillRect (0, 0, 1, getHeight());
 
+        // the panel's header
+        auto header = getLocalBounds().withTrimmedLeft (1).removeFromTop (headerHeight);
+        g.setColour (ui::bg3);
+        g.fillRect (header);
+        g.setColour (ui::lineDark);
+        g.fillRect (header.withTop (header.getBottom() - 1));
+        g.setColour (ui::text2);
+        g.setFont (ui::heading());
+        g.drawText (words::inspectorName, header.reduced (10, 0), Justification::centredLeft, true);
+
         if (ownerId == 0 || panel.engine.find (ownerId) == nullptr)
-        {
-            auto area = getLocalBounds().reduced (24, 0).withTrimmedTop (48);
-            g.setColour (ui::text2);
-            g.setFont (ui::heading());
-            g.drawText (words::nothingSelected, area.removeFromTop (20), Justification::centred);
-            g.setColour (ui::text3);
-            g.setFont (ui::small());
-            g.drawFittedText (words::nothingSelectedText, area.removeFromTop (36), Justification::centred, 2);
             return;
-        }
 
         // the player block: the identity stripe, and the captions over the two name fields
         g.setColour (ui::bg3);
@@ -1513,19 +1553,20 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().withTrimmedLeft (1);
+        area.removeFromTop (headerHeight);
         footArea = area.removeFromBottom (40);
         auto foot = footArea.reduced (10, 8);
         save.setBounds (foot.removeFromLeft (96));
         remove.setBounds (foot.removeFromRight (86));
 
-        headArea = area.removeFromTop (17 + 26 + 12 + rows.size() * ChannelStrip::rowHeight + 26 + 6);
+        headArea = area.removeFromTop (17 + 26 + 12 + rows.size() * listRowHeight + 26 + 6);
         auto head = headArea.withTrimmedLeft (3);
         head.removeFromTop (17);
         playerName.setBounds (head.removeFromTop (26).reduced (10, 0));
         head.removeFromTop (12);
 
         for (auto* r : rows)
-            r->setBounds (head.removeFromTop (ChannelStrip::rowHeight));
+            r->setBounds (head.removeFromTop (listRowHeight).withTrimmedLeft (4).withTrimmedRight (6));
 
         add.setBounds (head.removeFromTop (26).reduced (6, 2).withWidth (220));
 
@@ -1555,7 +1596,7 @@ public:
     bool escaped = false;              // (Escape in a name field: the name it had is kept)
     int widthAtDown = 0;
     TextEditor playerName, instrumentName;
-    OwnedArray<ChannelStrip> rows;
+    OwnedArray<Drawn> rows;
     Array<int> rowIds;
     TextButton add { words::addInstrument }, save { words::savePlayer }, remove { words::remove };
     InspectorList list;
@@ -1600,9 +1641,9 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     addAndMakeVisible (room);
     inspector = std::make_unique<Inspector> (*this);
     addChildComponent (*inspector);
-    room.onContextMenu = [this] (int id, Component* target) { if (onContextMenu != nullptr) onContextMenu (id, target); };
-    room.onActivate = [this] (int id, Component* target) { if (onActivate != nullptr) onActivate (id, target); };
-    room.onPick = [this] (int id) { select (id); };
+    room.onContextMenu = [this] (int id, Component* target) { showCommandMenu (id, target); };
+    room.onActivate = [this] (int id, Component*) { activate (id); };
+    room.onPick = [this] (int id) { if (id != 0) select (id); };   // (empty floor keeps the selection: Player settings never goes blank)
     room.onLayout = [this] { placeMarkers(); };
     picker = std::make_unique<ChannelControls> (hidden, engine, [this] { return engine.find (menuTarget); });
     emptyCard = std::make_unique<EmptyCard> (*this);
@@ -1803,6 +1844,14 @@ void StagePanel::update()
     if (selectedId != 0 && engine.find (selectedId) == nullptr)
         select (0);
 
+    if (selectedId == 0)   // (one player is always selected while there are any: the first, to begin with)
+        for (auto* m : engine.members)
+            if (m->ownerId == 0)
+            {
+                select (m->id);
+                break;
+            }
+
     room.sync();
     fillToolbar();
 
@@ -1827,9 +1876,6 @@ void StagePanel::tick()
         for (auto& r : marker->rows)
             r.strip->tick();
 
-    if (inspector->isVisible())
-        for (auto* r : inspector->rows)
-            r->tick();
 
     if ((engine.studio().isRecording() || notice.isNotEmpty()) && ++recordingTicks % 4 == 0)   // (the R lights blink through the count-in; the notice goes at Stop)
     {
@@ -1852,7 +1898,6 @@ void StagePanel::loadViewSettings()
     if (auto xml = parseXML (engine.dataFolder().getChildFile ("stage-view.xml")))
     {
         // (an older file's "editing" and "lockLevels" are read past: there is one Stage, and no levels on it)
-        inspectorShown = xml->getBoolAttribute ("inspector", true);
         inspectorWidth = jlimit (280, 380, xml->getIntAttribute ("inspectorWidth", 300));
     }
 }
@@ -1860,7 +1905,6 @@ void StagePanel::loadViewSettings()
 void StagePanel::saveViewSettings() const
 {
     XmlElement xml ("StageView");
-    xml.setAttribute ("inspector", inspectorShown);
     xml.setAttribute ("inspectorWidth", inspectorWidth);
     xml.writeTo (engine.dataFolder().getChildFile ("stage-view.xml"));
 }
@@ -1895,8 +1939,7 @@ String StagePanel::structure() const
 
 void StagePanel::added (int memberId)
 {
-    // after any add: the new one selected, the inspector open
-    inspectorShown = true;
+    // after any add: the new one selected, Player settings showing it
     refresh();
     update();
     select (memberId);
@@ -1926,14 +1969,6 @@ void StagePanel::closeAddSheet()
         grabKeyboardFocus();
 }
 
-void StagePanel::showInspector (bool show)
-{
-    inspectorShown = show;
-    saveViewSettings();
-    refresh();
-    update();
-}
-
 void StagePanel::fillInspector()
 {
     if (inspector != nullptr && inspector->isVisible())
@@ -1942,11 +1977,18 @@ void StagePanel::fillInspector()
 
 void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
 {
-    using Row = ChannelStrip::Row;
     const auto id = m.id;
     const auto instrument = engine.instrumentName (m);
     const auto recording = engine.studio().isRecording();
     list.begin();
+
+    // --- State: live or standby (the only place an instrument is put on standby; the marker's light only makes one live)
+    if (m.type != InstrumentType::vocals)
+    {
+        auto state = InspectorList::slot (words::stateLabel, m.standby ? words::standbyChoice : words::liveChoice, true, words::stateLabel, words::stateHelp);
+        state.enabled = ! recording;
+        list.addRow (state, [this, id] (bool doubleClick, Rectangle<int> area) { if (! doubleClick) showStateMenu (id, area); });
+    }
 
     // --- Input: where it comes in
     list.addSection (words::inputSection, words::inputSectionHelp);
@@ -1987,6 +2029,9 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
     plugin.enabled = ! recording;
     list.addRow (plugin, [this, id] (bool doubleClick, Rectangle<int> area) { if (! doubleClick) showPluginMenu (id, area); });
 
+    if (const auto preset = presetNames[id]; preset.isNotEmpty() && m.plugin)   // (the preset or kit, read-only)
+        list.addRow (InspectorList::text ({}, preset, words::presetName, words::presetHelp, ui::text3));
+
     auto window = InspectorList::slot (words::windowLabel, m.processor() != nullptr ? words::openWindow : words::noWindow, false, words::openWindow, words::openWindowHelp);
     window.enabled = m.processor() != nullptr;
     list.addRow (window, [this, id] (bool, Rectangle<int>) { if (auto* c = engine.find (id); c != nullptr && c->processor() != nullptr) engine.openEditor (*c); });
@@ -1994,42 +2039,6 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
     if ((m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && m.followsPlugin())
         list.addRow (InspectorList::slot (words::ampLabel, ampNames (m)[ampChoice (m)], true, words::ampLabel, words::ampHelp),
                      [this, id] (bool, Rectangle<int> area) { showAmpMenu (id, area); });
-
-    // --- Level: the same number as the marker's fader, and the mute
-    list.addSection (words::levelSection);
-    list.addRow (InspectorList::level (words::mainMixLabel, m.gainDb, words::mainMixName (instrument), words::levelRowHelp),
-                 {}, [this, id] (float db) { if (auto* c = engine.find (id)) engine.setGainDb (*c, db); refresh(); });
-    list.addRow (InspectorList::slot ({}, words::openInMixer, false, words::openInMixer, words::openInMixerHelp),   // (the Main mix: so it sits under its row)
-                 [this, id] (bool, Rectangle<int>) { if (onOpenInMixer != nullptr) onOpenInMixer (id); });
-    Row mute;
-    mute.kind = Row::Kind::tick;
-    mute.label = words::muteLabel;
-    mute.text = words::muteTick;
-    mute.on = m.muted;
-    mute.enabled = ! m.standby;
-    mute.helpName = words::muteName;
-    mute.help = words::muteHelp;
-    list.addRow (mute, [this, id] (bool, Rectangle<int>) { if (auto* c = engine.find (id); c != nullptr && ! c->standby) engine.setMuted (*c, ! c->muted); refresh(); });
-
-    // --- Output to mixes: how loud it is in each player's headphones, and where the player's own mix plays
-    list.addSection (words::mixesSection, words::mixesSectionHelp);
-
-    for (auto* listener : engine.members)
-    {
-        if (listener->ownerId != 0 || listener->mixIndex < 0)
-            continue;
-
-        const auto own = listener->id == o.id;
-        auto r = InspectorList::level (words::mixOf (listener->name), engine.sendDb (*listener, id), instrument + " in " + words::mixOf (listener->name),
-                                       words::mixRowHelp (instrument, o.name, listener->name, own));
-        r.colour = colourOf (*listener);
-        r.current = own;
-        r.tag = own ? words::own : String();
-        const auto listenerId = listener->id;
-        list.addRow (r, {}, [this, id, listenerId] (float db) { if (auto* l = engine.find (listenerId)) engine.setSendDb (*l, id, db); refresh(); });
-    }
-
-
 
     if (list.finish (String (id)))
         inspector->resized();
@@ -2089,6 +2098,133 @@ void StagePanel::setAmp (int memberId, int choice)
         engine.touch();
         refresh();
     }
+}
+
+String StagePanel::stateWords (const Member& m) const
+{
+    return m.type == InstrumentType::vocals ? String() : m.standby ? words::standby : words::live;
+}
+
+void StagePanel::showStateMenu (int memberId, Rectangle<int> screenArea)
+{
+    auto* m = engine.find (memberId);
+
+    if (m == nullptr || m->type == InstrumentType::vocals)
+        return;
+
+    PopupMenu menu;
+    menu.addItem (1, words::liveChoice, true, ! m->standby);
+    menu.addItem (2, words::standbyChoice, true, m->standby);
+    menu.showMenuAsync (PopupMenu::Options().withTargetScreenArea (screenArea), [safe = SafePointer<StagePanel> (this), memberId] (int chosen)
+    {
+        if (safe != nullptr && chosen > 0)
+            safe->setState (memberId, chosen == 1);
+    });
+}
+
+void StagePanel::setState (int memberId, bool makeLive)
+{
+    auto* m = engine.find (memberId);
+    auto* owner = m != nullptr ? (m->ownerId != 0 ? engine.find (m->ownerId) : m) : nullptr;
+
+    if (owner == nullptr || m->type == InstrumentType::vocals || engine.studio().isRecording())
+        return;
+
+    if (makeLive)            engine.setActive (*owner, memberId);   // (as the marker's light: the player's others go to standby)
+    else if (! m->standby)   engine.setActive (*owner, -1);     // (a player has one live instrument: this one goes to standby, none is live)
+
+    refresh();
+}
+
+void StagePanel::activate (int memberId)
+{
+    // a double-click on an instrument: its plugin's window; with no plugin, Player settings' Plugin menu
+    auto* m = engine.find (memberId);
+
+    if (m == nullptr)
+        return;
+
+    if (m->processor() != nullptr)
+        return engine.openEditor (*m);
+
+    if (m->loading)
+        return;
+
+    select (memberId);
+    MessageManager::callAsync ([safe = SafePointer<StagePanel> (this), memberId]
+    {
+        if (safe == nullptr || safe->selectedId != memberId || safe->engine.studio().isRecording())
+            return;
+
+        safe->update();
+
+        if (safe->inspector->isVisible())
+        {
+            safe->openedRow = words::pluginLabel;
+            safe->inspector->list.clickRow (words::soundSection, words::pluginLabel);
+        }
+    });
+}
+
+void StagePanel::showCommandMenu (int memberId, Component* target)
+{
+    // right-click on gear or a marker: commands only (Design/02-direction.md section 2). The settings are in Player settings.
+    auto* m = engine.find (memberId);
+
+    if (m == nullptr)
+        return;
+
+    auto* o = m->ownerId != 0 ? engine.find (m->ownerId) : m;
+    select (memberId);
+    enum { openWindow = 1, pads, pedal, savePlayer, removeItem };
+    PopupMenu menu;
+    menu.addSectionHeader (o != nullptr ? o->name + words::dot.trimEnd() + " " + engine.instrumentName (*m) : engine.instrumentName (*m));
+    menu.addItem (openWindow, words::openWindow, m->processor() != nullptr);
+
+    if (m->type == InstrumentType::drums && isSuperior (*m))
+    {
+        menu.addItem (pads, words::drumPads);
+        menu.addItem (pedal, words::hatPedal);
+    }
+
+    menu.addSeparator();
+
+    if (o != nullptr)
+        menu.addItem (savePlayer, engine.isSaved (*o) ? words::saveAgain : words::savePlayer);
+
+    menu.addItem (removeItem, words::remove, ! engine.studio().isRecording());
+    lastMenu.clear();
+
+    for (PopupMenu::MenuItemIterator it (menu); it.next();)
+        if (const auto& item = it.getItem(); item.itemID != 0 && ! item.isSectionHeader)
+            lastMenu.add (item.text);
+
+    if (target == nullptr)   // (a test copy: the menu is only read)
+        return;
+
+    const auto ownerId = o != nullptr ? o->id : 0;
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (target), [safe = SafePointer<StagePanel> (this), memberId, ownerId] (int chosen)
+    {
+        if (safe == nullptr)
+            return;
+
+        auto* c = safe->engine.find (memberId);
+
+        if (c == nullptr)
+            return;
+
+        if (chosen == openWindow && c->processor() != nullptr)   safe->engine.openEditor (*c);
+        else if (chosen == pads && safe->onDrumNotes != nullptr) safe->onDrumNotes (memberId);
+        else if (chosen == pedal && safe->onHatPedal != nullptr) safe->onHatPedal();
+        else if (chosen == savePlayer && ownerId != 0)
+        {
+            safe->engine.saveMember (ownerId);
+
+            if (auto* owner = safe->engine.find (ownerId))
+                safe->say (words::saved (owner->name));
+        }
+        else if (chosen == removeItem)                           safe->askToRemove (memberId, safe.getComponent());
+    });
 }
 
 void StagePanel::hearsLineClicked (int ownerId)
@@ -2162,8 +2298,30 @@ void StagePanel::removeNow (int memberId)
     if (engine.find (memberId) == nullptr || engine.studio().isRecording())
         return;
 
+    // the neighbour is selected: the player's next instrument, or the next player (or the one before)
+    auto* gone = engine.find (memberId);
+    const auto goneOwner = gone->ownerId != 0 ? gone->ownerId : gone->id;
+    Array<int> players, theirs;
+
+    for (auto* m : engine.members)
+    {
+        if (m->ownerId == 0)
+            players.add (m->id);
+
+        if (gone->ownerId != 0 && (m->id == goneOwner || m->ownerId == goneOwner) && m->id != memberId)
+            theirs.add (m->id);
+    }
+
+    auto next = 0;
+
+    if (! theirs.isEmpty())
+        next = theirs.getFirst();
+    else if (const auto at = players.indexOf (goneOwner); at >= 0)
+        next = players[at + 1 < players.size() ? at + 1 : at - 1];
+
     select (0);
     engine.removeMember (memberId);
+    select (next);
     refresh();
     update();
 }
@@ -2199,8 +2357,8 @@ std::unique_ptr<ChannelStrip> StagePanel::makeRow (int id)
     {
         select (id);
 
-        if (doubleClick && onActivate != nullptr)
-            onActivate (id, self);
+        if (doubleClick)
+            activate (id);
     };
     strip.onLetter = [this, id] (int letter, const ModifierKeys& mods)
     {
@@ -2612,9 +2770,6 @@ void StagePanel::soundLineClicked (int memberId, Rectangle<int> screenArea)
         if (safe == nullptr || safe->selectedId != memberId)
             return;
 
-        if (! safe->inspectorShown)
-            safe->showInspector (true);
-
         safe->update();
 
         if (safe->inspector->isVisible())
@@ -2818,7 +2973,7 @@ void StagePanel::resized()
 {
     layoutToolbar();
     auto area = getLocalBounds().withTrimmedTop (barHeight);
-    const auto showIt = inspectorShown && ! engine.members.isEmpty();
+    const auto showIt = ! engine.members.isEmpty();   // (always, while the band has players: the room never resizes under a click)
 
     if (showIt != inspector->isVisible())
     {
@@ -2994,13 +3149,6 @@ bool StagePanel::keyPressed (const KeyPress& key)
         return false;
 
     const auto plain = ! mods.isAnyModifierKeyDown();
-
-    if (plain && (key.getKeyCode() == 'I' || key.getTextCharacter() == 'i'))
-    {
-        showInspector (! inspectorShown);
-
-        return true;
-    }
 
     if (plain && (key.isKeyCode (KeyPress::leftKey) || key.isKeyCode (KeyPress::rightKey)))
     {
@@ -3247,10 +3395,6 @@ String StagePanel::test (const StringArray& w)
             refresh();
         }
     }
-    else if (verb == "inspector")
-    {
-        showInspector (w[1] != "off");
-    }
     else if (verb == "inspectorrow")
     {
         // inspectorrow <section title, _ for spaces> <row> [value]: a click on that row of the inspector, or a value set as a drag would
@@ -3350,6 +3494,32 @@ String StagePanel::test (const StringArray& w)
             strip->mouseDoubleClick (event (at (strip->faderBounds()), {}, 2));
         }
     }
+    else if (verb == "menu")
+    {
+        // menu <id>: the right-click menu of that instrument or player, built and read (not shown)
+        showCommandMenu (w[1].getIntValue(), nullptr);
+    }
+    else if (verb == "warning")
+    {
+        // warning <id>: a click on that row's warning line on its marker
+        for (auto* mk : markers)
+            for (auto& r : mk->rows)
+                if (r.id == w[1].getIntValue())
+                {
+                    if (r.lineArea.isEmpty())
+                        return "no warning line on that row: " + w[1] + "\n";
+
+                    soundLineClicked (r.id, mk->localAreaToGlobal (r.lineArea));
+                    return {};
+                }
+
+        return "no marker row: " + w[1] + "\n";
+    }
+    else if (verb == "state")
+    {
+        // state <id> live|standby: Player settings' State, as its menu would
+        setState (w[1].getIntValue(), w[2] == "live");
+    }
     else if (verb == "drag")
     {
         // drag <player id> <dx> <dy>: the player's gear dragged by that many pixels (Edit only, as by hand)
@@ -3408,6 +3578,7 @@ String StagePanel::test (const StringArray& w)
         root->setProperty ("room", rectIn (room, room.getLocalBounds(), *window));
         root->setProperty ("scene", engine.currentScene);
         root->setProperty ("said", said);
+        root->setProperty ("menu", lastMenu);
         root->setProperty ("notice", notice);
         root->setProperty ("noticeRect", noticeArea().isEmpty() ? var() : rectIn (*this, noticeArea(), *window));
         root->setProperty ("bpm", engine.transport.bpm.load());
@@ -3483,6 +3654,15 @@ String StagePanel::test (const StringArray& w)
             in->setProperty ("playerName", inspector->playerName.getText());
             in->setProperty ("instrumentName", inspector->instrumentName.getText());
             in->setProperty ("rows", inspector->rowIds.size());
+            in->setProperty ("header", words::inspectorName);
+            StringArray listed;
+
+            for (int i = 0; i < inspector->rowIds.size(); ++i)
+                if (auto* lm = engine.find (inspector->rowIds[i]))
+                    listed.add (engine.instrumentName (*lm) + "=" + stateWords (*lm));
+
+            in->setProperty ("list", listed);
+            in->setProperty ("openedRow", openedRow);
             in->setProperty ("rect", rectIn (*inspector, inspector->getLocalBounds(), *window));
             Array<var> sections;
 

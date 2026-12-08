@@ -515,7 +515,6 @@ private:
     void updateShell();                // the recording state and the engine's health, in the shell strip
     void updateHelpLine();
     void studioChanged();              // the Studio's message or its recording state changed: both are shown on every tab
-    void showPluginMenu (int memberId, Component* target, bool includeMemberActions);
     void recordTake();                 // Record take: the whole band (Stage, Mixer) or the armed tracks (Studio); stops a recording
     void tabChanged();
     studio::StudioView& studioTab_();  // the Studio's view, made if it has not been yet
