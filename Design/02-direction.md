@@ -42,7 +42,7 @@ A real macOS menu bar. Every command in the app appears in it with its shortcut;
 | **Live Room** | About · Settings... (Cmd ,) · Hide (Cmd H) · Quit (Cmd Q) |
 | **File** | New song (Cmd N) · Open song... (Cmd O) · Open recent > · Put song away (Cmd W) · Rename song... · Import audio or MIDI... (Shift Cmd I) · Export... (Cmd E) · Show song files in Finder · Add player... (Shift Cmd N) · Saved players > |
 | **Edit** | Undo *action* (Cmd Z) · Redo (Shift Cmd Z) · Undo history... (Opt Cmd Z) · Cut / Copy / Paste (Cmd X / C / V) · Duplicate (Cmd D) · Delete (Del) · Select all (Cmd A) · Split at playhead (Cmd T) · Mute clip (0) · Clip gain > · Remove fades · Quantise (Q) · Tool > Smart pointer (1), Range (2), Pencil (3), Split (4), Eraser (5) · Snap (N) · Grid > |
-| **View** | Stage (Cmd 1) · Mixes (Cmd 2) · Studio (Cmd 3) · Inspector (I) · Browser (B) · Mixer in lower zone (X) · Editor in lower zone (E) · Stage: Edit / Perform (P) · Mixes: Send overview (G) · Hover help (?) · Zoom in / out (Cmd = / Cmd -) · Zoom to selection (Z) · Zoom to fit (Shift Z) · Taller / shorter tracks (Opt Cmd = / -) · Follow playhead (F) · Enter full screen (Ctrl Cmd F) |
+| **View** | Stage (Cmd 1) · Mixes (Cmd 2) · Studio (Cmd 3) · Inspector (I) · Browser (B) · Mixer in lower zone (X) · Editor in lower zone (E) · Hover help (?) · Zoom in / out (Cmd = / Cmd -) · Zoom to selection (Z) · Zoom to fit (Shift Z) · Taller / shorter tracks (Opt Cmd = / -) · Follow playhead (F) · Enter full screen (Ctrl Cmd F) |
 | **Track** | New audio track (Shift Cmd T) · New MIDI track (Opt Cmd T) · New bus · New folder · Add tracks for player > · Arm (Shift R) · Mute (M) · Solo (S) · Monitor input (Shift I) · Clear all solos (Opt S) · Colour > · Output > · Show automation (A) · Show take lanes (Shift A) · Flatten takes · Rename... (Return on a selected name) · Delete track (Cmd Del) |
 | **Transport** | Play / Stop (Space) · Record take (R) · Stop recording (Space) · Go to start (Return) · Previous / next marker (, / .) · Add marker (Shift M) · Loop (L) · Loop selection (Cmd L) · Punch in/out (Shift P) · Click (K) · Count-in > · Tap tempo (Shift T) · Previous / next scene (Page Up / Page Down) · Update scene (Cmd S) · Save as new scene (Shift Cmd S) · All sound off (Cmd .) |
 | **Window** | Minimise (Cmd M) · Zoom · Plugin windows > · Room and phones (Shift Cmd P) · MIDI monitor · Hi-hat pedal · Drum notes · Messages (Shift Cmd M) |
@@ -69,13 +69,26 @@ Why: the audit's section 5 reached the same split; instrument plugins keep a fix
 
 | Tab | Toolbar holds |
 |---|---|
-| **Stage** | Add player · Edit / Perform switch · scene selector with previous / next, Update, and the setlist (now and next) · band click on/off, tempo (the song's), tap, time signature · **Record take** (large, with the target song beside it) |
-| **Mixes** | Mix selector (Main mix, then each player) · "more me" (player mixes only) · copy mix from... · the selected mix's output · click in this mix · strips / send overview switch · strip width |
+| **Stage** | Add player · scenes: previous, the scene selector (opens the setlist, where scenes are updated and saved), Next (names the next scene) · band click on/off, tempo (the song's), time signature, tap · **Record take** (large, with the target song beside it) |
+| **Mixes** | Mix selector (Main mix, then each player) · More me and Copy mix from (player mixes) · the chosen mix's output (Output / Hears through) · Hears the click (player mixes) · Record take |
 | **Studio** | Song tabs · the only timeline transport (start, stop, play, record, loop, punch, click, count-in) · counter (bars and time) · tempo and signature · tools · snap and grid · panel toggles · Export |
 
 ---
 
 ## 2. One of each concept
+
+**One home per setting.** (Approved by the owner, 2026-12-07.) Every setting, meaning every value a person can change, has exactly one control on the desktop that shows and changes it. The tabs divide them:
+- **Stage**: who is in the band and what they play: players, instruments, live / standby, mute, input, plugin and its window, amp shown, where they stand, add, remove, save player, scenes, and the band's tempo, click and Record take.
+- **Mixes**: who hears what, one mix at a time: the mix chosen, each channel's level in it, the mix's level, its output (Hears through), whether its player hears the click, More me, Copy mix from, and the song's playback level in each player's mix.
+- **Studio**: the recordings and the Song mixer.
+- **Shell strip**: only the global things (section 1.3), including the Output master.
+
+What the rule allows, so it is applied the same way everywhere:
+- A **command** (an action, not a value) has one button where it belongs, plus its menu-bar item and key; a right-click menu may repeat commands, never settings.
+- A **status** may be shown wherever it helps (a meter, "muted for everyone", "standby"), but only as a reading, never as a second control.
+- A **warning** is a link to the one home that fixes it ("No input chosen" opens the Input menu in Player settings; "No headphones chosen" opens Hears through on the Mixes tab), never a control of its own.
+- A **creation sheet** may ask for a new thing's first values (the Add player sheet asks where the player hears); afterwards the value has its one home.
+- The **phone** is each player's own remote, a separate surface; it follows the same words.
 
 **Record.** One engine, one word: *Record take*. On the Stage it arms every live player and records into the current song. In the Studio it records the armed tracks. Either way the result is a new take in the song, the shell shows the recording state, and Stop is in the shell. "Also write a WAV file per player for each take" is a tick box in Settings > Recording; it is not a button. Removes [Audit #1].
 
@@ -83,9 +96,9 @@ Why: the audit's section 5 reached the same split; instrument plugins keep a fix
 
 **Space.** Plays and stops the current song on every tab (so the band can listen back from the Stage [Live 6]). The band click is K on every tab. While recording, Space stops the recording. **Open:** this changes Space on Stage and Mixes from "start the click" to "play the song"; confirm.
 
-**Channel strip.** One component in three sizes (section 6.1): full and narrow in the Mixes tab and the Studio's song mixer, compact (one row) on the Stage and in track headers. Same buttons, same colours, same meter, same gestures.
+**Channel strip.** One component (section 6.1): vertical in the Mixes tab (one level in one mix, its width automatic) and the Studio's Song mixer (full and narrow), compact (one row) on the Stage markers and in track headers. Same colours, same meter, same gestures; each place shows only the controls whose home it is.
 
-**Master.** The *Output master* in the shell is the only thing called master outside a song. The Studio's last track is the *Song master*. The Mixes tab's own level is the *Main mix* fader. Intended order: channels > Main mix > Output master and limiter > interface; a song plays through its Song master into the Main mix. **Open:** engineering to confirm this matches the engine, and whether the Output master also governs player mixes.
+**Master.** The *Output master* in the shell is the only thing called master outside a song. The Studio's last track is the *Song master*. The Main mix's overall level is the Output master today (one engine value), so it has no second fader on the Mixes tab. Intended order: channels > Main mix > Output master and limiter > interface; a song plays through its Song master into the Main mix. **Open:** engineering to confirm this matches the engine, and whether the Output master also governs player mixes.
 
 **Mixer.** Two surfaces, same component, named for their signal: the *Mixes* tab (live sound: the Main mix and each player's mix) and the *Song mixer* (playback of the song) [Audit #11]. The tab is "Mixes", not "Mixer", because what it holds is several mixes, one per listener; "Song mixer" stays the one thing called a mixer.
 
@@ -149,7 +162,7 @@ Inter, embedded in the app; stack `Inter, -apple-system, "Helvetica Neue", sans-
 | `--lr-fs-l` | 13 px | 500 / 600 | Names: player, track, song, tabs |
 | `--lr-fs-counter` | 20 px | 500 | The Studio counter only |
 
-Sentence case everywhere ("Add player", "Song mixer"). No letter-spaced capitals; no all-caps except the single letters R M S I and the unit "dB" [Audit 3.4]. The Stage's Perform view may scale the whole interface up (125%, 150%) for reading at a distance; it does not introduce new sizes [Live 5, principle 8].
+Sentence case everywhere ("Add player", "Song mixer"). No letter-spaced capitals; no all-caps except the single letters R M S I and the unit "dB" [Audit 3.4].
 
 ### 3.3 Space and size
 
@@ -261,13 +274,14 @@ Sections 1 to 4 collapse. **Narrow** (`.lr-strip--narrow`, 44 px): buttons, fade
 
 ## 8. The three tabs
 
-**Stage.** The room stays; it is the app's identity [Audit 6]. Two views of the same room, switched with P, never interrupting sound [Live synthesis b]:
-- *Perform* (default): each player has a marker in the room made of a compact strip (identity stripe, name, M, level, meter with clip light) plus a line for what they are playing through. Missing input, plugin error, clip and mute are visible from across the room. Current scene and next scene are shown. Controls for building (add, remove, input, plugin choice) are absent, not greyed. Record take is the largest control.
-- In both views, a player with a mix of their own has a small headphones link, "Mix", in their marker's header row (right end, left of the + in Edit). It opens the Mixes tab on that player's mix and changes nothing else (no level, mode or selection).
-- *Edit*: the same room plus the inspector for the selected player (input, plugin, instruments, microphone, save, remove; remove kept apart). Dragging players and amps is possible only here.
-- The room render is toned to sit in neutral chrome (the Stage designer decides how; the chrome does not change to match the room).
+**Stage.** The room stays; it is the app's identity [Audit 6]. One view (the Perform / Edit modes were removed on 2026-12-07: with no levels on the Stage there was nothing for them to protect):
+- Each player has a marker in a lane along the front of the room, joined to their gear by a thin line: identity stripe, name, and per instrument a live light, M and a meter with clip light. A line appears under a row only for a problem (no input, no drum kit, device away, plugin failed, not being recorded), in orange or red, readable from across the room. No faders and no level numbers.
+- A player with a mix of their own has a small headphones link, "Mix", in their marker's header; it opens the Mixes tab on their mix and changes nothing else. "No headphones chosen" under the header opens it with Hears through ready.
+- **Player settings**, at the right whenever the band has players, is the only place a player is set up: name, instruments, input, plugin and its window, amp shown, save, remove (remove kept apart, with a confirm). It holds no level and no mix.
+- Clicking a player selects them; dragging their gear moves them. Current scene and next are in the toolbar. Record take is the largest control.
+- The room render is toned to sit in neutral chrome (the chrome does not change to match the room).
 
-**Mixes** (the tab; formerly "Mixer"). "Choose whose mix, then the faders show that mix" is the main view [Live 2: TotalMix, UC Surface, X32]. The mix selector is in the toolbar, with phone-connected marks per player. A player mix shows a "more me" control (one control raising that player's own channels against the rest [Live 2: Wheel of Me]) and "Copy mix from". The send overview (a grid of every send) is a secondary view on G [Live synthesis a.10]. Strips are the shared component, grouped under player headers, Main mix pinned right.
+**Mixes** (the tab; formerly "Mixer"). "Choose whose mix, then the faders show that mix" is the only view [Live 2: TotalMix, UC Surface, X32]. The mix selector is in the toolbar, with More me (one control raising that player's own channels against the rest [Live 2: Wheel of Me]), Copy mix from, the mix's output and Hears the click. Strips show one level each in that mix, grouped under player headers, and fill the width (64 to 160 px each, then scrolling). A player's mix has its level pinned at the right; the Main mix's level is the Output master. No input, effects, sends or mute on these strips: those are the Stage's.
 
 **Studio.** Self-contained linear DAW following [DAW]: song tabs, transport, counter, tools, snap in its toolbar; track headers built on the compact strip; inspector (I) left, browser (B) right, lower zone with Song mixer (X) or editor (E); Song master pinned at the right of the Song mixer.
 
@@ -298,6 +312,8 @@ One word per thing. These replace the variants found in [Audit #14 to #16].
 | *Name*'s **mix** | A player's headphone mix | Personal mix, monitor mix, "What I hear" |
 | **Mixes** | The tab with the Main mix and each player's mix (Cmd 2) | "Mixer" or "Mixer tab" for it (the Song mixer is the only mixer) |
 | **Output master** | The one level, meter and limiter in the shell | Master |
+| **Player settings** | The panel at the right of the Stage where a player is set up | Inspector (on the Stage) |
+| **Hears through** | The output a player's mix plays from (Mixes toolbar) | Plays from, monitor output |
 | **Output** | Where a mix or track plays | Plays from, main outputs |
 | **Click** | The metronome | Metronome |
 | **Record take** | The one record action | Record Band, Record |
@@ -325,11 +341,11 @@ Global (any tab):
 | Page Up / Page Down | Previous / next scene |
 | Cmd S / Shift Cmd S | Update scene / save as new scene |
 | M / S | Mute / solo the selected channel or track |
-| Escape | Cancel, close popover, leave a tool; on Stage, return to Perform |
+| Escape | Cancel, close popover, leave a tool |
 
-Stage: P Edit / Perform · I inspector · Shift Cmd N add player · arrows move between players.
+Stage: Shift Cmd N add player · Left / Right players, Up / Down instruments · M mute · Return make live · Cmd Return plugin window.
 
-Mixes: 0 Main mix · 1 to 9 that player's mix · G send overview · Opt S clear solos.
+Mixes: 0 Main mix · 1 to 9 that player's mix · Left / Right channel · Up / Down nudge · Return type a level.
 
 Studio: I inspector · B browser · X Song mixer · E editor · 1 to 5 tools · N snap · L loop · Cmd L loop selection · Shift P punch · F follow · A automation · Shift A take lanes · Shift R arm · Shift I monitor · 0 mute clip · Cmd T split · Cmd D duplicate · Q quantise · Z / Shift Z zoom to selection / fit · Cmd = / Cmd - zoom · , / . markers · Shift M add marker · Left / Right one beat (Shift: one bar) · Cmd E export. Hold Shift while dragging to ignore snap.
 

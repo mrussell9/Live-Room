@@ -29,6 +29,7 @@ Nothing from `redesign` has been installed. The owner's running app is the old i
 | 1 | Shared look and app frame | Committed on `redesign` (d4bf58f). Seven regression tests pass |
 | 2 | Shared channel strip and Mixer tab | Committed on `redesign` (b5f2ad9 to 31a1a3b), scoped to what the engine backs. `Tests/mixer_shots.py` and `Tests/mixer_tab.py` pass; the seven Studio regression tests pass. Not yet checked by hand (see below) |
 | 3 | Stage tab | Committed on `redesign` (9f89e65 to the close commit), steps 1 to 9; step 10 cut. `Tests/stage_shots.py`, `Tests/mixer_shots.py` and `Tests/mixer_tab.py` pass. Not yet checked by hand (see below) |
+| 3b | One home per setting: Stage and Mixes trimmed (owner's review, 2026-12-07) | Designed: `Design/03-stage.md`, `Design/04-mixer-and-phone.md` part 1, `Design/02-direction.md` section 2, mockups `stage.html` and `mixer.html`; build list `docs/stage3b-plan.md`. Not built |
 | 4 | Studio: toolbar, headers, inspector, browser, lower zone | Not started |
 | 5 | Phone page | Not started |
 
@@ -76,6 +77,7 @@ Stage 3 in detail (plan and what was cut: `docs/stage3-plan.md`, its last two se
 
 ### Made
 
+- **Every setting has exactly one home** (owner, 2026-12-07, after reviewing stages 2 and 3 in a running copy). Stage: who is in the band and what they play. Mixes: who hears what, one mix at a time. Studio: recordings and its Song mixer. Perform / Edit, the level lock, the Stage's levels and Output to mixes, the Mixes tab's Send overview, inspector, Wide / Narrow, Input / Effects / Sends slots and strip M are to go (`docs/stage3b-plan.md`). This replaces the decisions below about Add player in Edit only and a mix's output on its strip.
 - Space plays the song on every tab; the click is K. (The owner did not object when told; easy to reverse.)
 - The Main mix fader and the Output master stay one engine value for now. Draw one pinned strip, not two.
 - The name plate sits at the bottom of every strip.

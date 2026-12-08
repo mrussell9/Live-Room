@@ -20,28 +20,45 @@ One word per thing. Use these in everything a person reads: labels, menus, help 
 | **Output track** | A track recording one output pair of a drum plugin | |
 | **Bus** | A track that other tracks output into or send to | Return, aux, group |
 | **Song master** | The last track of a song; everything passes through it | Master, Main |
-| **Main mix** | The live mix feeding the main outputs. A take records each player's own tracks, not this mix; recorded tracks play back at their player's Main mix level. An instrument's level ("Main mix" in the Stage inspector, the marker's fader) sets this mix only, never anyone's headphones | Main, Mix level; "in every mix" for a level |
+| **Main mix** | The live mix feeding the main outputs. A take records each player's own tracks, not this mix; recorded tracks play back at their player's Main mix level. An instrument's level in it is set only on the Mixes tab with the Main mix chosen, and never changes anyone's headphones. Its overall level is the Output master | Main, Mix level; "in every mix" for a level |
 | *Name*'s **mix** | A player's headphone mix | Personal mix, monitor mix |
-| **Mixes** | The tab with the Main mix and each player's mix (Cmd 2; View > Mixes). "Open Main mix" in the Stage inspector's Level section goes there, on the Main mix, with the channel selected | "Mixer" or "Mixer tab" in visible text (code keeps `MixerPanel`, `cmdMixer`); the Studio's **Song mixer** is the only mixer |
-| **Mix** (link) | The small headphones link in a player's marker header, on a player with a mix of their own: opens the Mixes tab on *Name*'s mix, in Perform and Edit, changing nothing else. Its hover title is "*Name*'s mix". Orange while the player has no headphones chosen | Headphones (the word; the icon shows them) |
+| **Mixes** | The tab with the Main mix and each player's mix (Cmd 2; View > Mixes): the one home of every level in them | "Mixer" or "Mixer tab" in visible text (code keeps `MixerPanel`, `cmdMixer`); the Studio's **Song mixer** is the only mixer |
+| **Mix** (link) | The small headphones link in a player's marker header, on a player with a mix of their own: opens the Mixes tab on *Name*'s mix, changing nothing else. Its hover title is "*Name*'s mix". Orange while the player has no headphones chosen | Headphones (the word; the icon shows them) |
 | **Output master** | The one level, meter and limiter in the shared strip | Master |
 | **Output** | Where a mix or track plays | Plays from |
 | **Click** | The metronome | Metronome |
 | **Record take** | The one record action | Record Band |
 | **Effects** | Plugins on a track or channel | FX, inserts |
-| **More me** | One control that raises a player's own channels against the rest in their mix | |
-| **Perform / Edit** | The Stage's two modes: Perform is for playing (levels locked by default), Edit adds the controls that change the band | Live mode, setup mode |
-| **Marker** (design word; not shown) | The panel on the floor in front of a player's gear: their name and a row per instrument | Name plate |
-| **Sound** | What an instrument plays through: its plugin ("No sound chosen" when there is none) | Patch, tone |
-| **Hears through** | The headphone output a player's own mix plays from. Unset, it reads **Nowhere yet**, and the player's marker has the orange line **No headphones chosen** (a click goes to Hears through) and an orange Mix link (it goes to their mix) | Monitor output; "Off" for an unset output |
-| **own** (tag) | Marks where a player hears their own instrument: the row in the Stage inspector's Output to mixes, and the player's own channels in the Mixes tab (strip, Send overview cell, inspector row). Its help begins "<Name> hearing themselves: ..." | me (confused with More me) |
-| **No headphones chosen** | The orange line on a player's marker when their mix plays from no output (they hear nothing); a click chooses Hears through. Worded like "No input chosen" | "Hears nothing: choose Hears through" (too long for a narrow marker) |
+| **More me** | One control that raises a player's own channels against the rest in their mix (Mixes toolbar) | |
+| **Hears the click** | The tick in the Mixes toolbar, in a player's mix: whether that player hears the click when it is on. The Stage's **Click** turns the band's click on and off | Click (for this tick, so the two are not confused) |
+| **Marker** (design word; not shown) | The panel in the lane along the front of the room, joined to a player's gear by a thin line: their name, the Mix link, and per instrument a live light, M and a meter, with a warning line when something is missing | Name plate |
+| **Sound** | What an instrument plays through: its plugin (Player settings > Sound; "No sound chosen" on the marker when an instrument played over MIDI has none) | Patch, tone |
+| **Hears through** | The headphone output a player's own mix plays from: the control in the Mixes toolbar when their mix is chosen (and, once, in the Add player sheet). Unset, it reads **Nowhere yet**, and the player's marker has the orange line **No headphones chosen** and an orange Mix link | Monitor output, Plays from; "Off" for an unset output |
+| **own** (tag) | Marks a player's own channels on the Mixes tab, in their mix. Its help begins "<Name> hearing themselves: ..." | me (confused with More me) |
+| **No headphones chosen** | The orange line on a player's marker when their mix plays from no output (they hear nothing); a click opens their mix on the Mixes tab with the Hears through menu open. Worded like "No input chosen" | "Hears nothing: choose Hears through" |
 | **Not being recorded** | While a take is recorded, a live instrument with no track in it (no input chosen, with an amp plugin or without; a drum kit or keyboard with no MIDI device chosen): a sentence on the Stage and an orange line on its row until Stop | "won't be recorded" |
 | **Back to saved** | Brings the band back to the current scene as it was saved | Revert |
 | **Amp shown** | Which amp picture stands in the room for an instrument ("Matches the plugin" when the plugin decides) | Amp in room |
-| **Inspector** | The panel at the right with the details of what is selected | Properties |
+| **Player settings** | The panel at the right of the Stage, shown whenever the band has players: the one place a player is set up (name, instruments, input, plugin, amp shown, save, remove). No levels | Inspector (on the Stage) |
+| **Inspector** | The Studio's panel with the details of what is selected (I). The Stage and Mixes have none | Properties |
 
 Wet, Dry and MIDI are shown as plain text, never as chips that look like buttons.
+
+## Words for things that no longer exist
+
+Removed by the one-home revision (2026-12-07, `Design/02-direction.md` section 2). Do not use them in visible text; if one turns up, the thing it named is gone.
+
+| Do not use | It was | Say instead, if anything |
+|---|---|---|
+| **Perform**, **Edit** (as Stage modes), "Lock levels in Perform", "Locked while performing" | The Stage's two modes and the level lock | Nothing: there is one Stage |
+| **Inspector** on the Stage or the Mixes tab | Their right-hand panels | **Player settings** (Stage); nothing (Mixes) |
+| **Output to mixes**, **Open Main mix**, "Level" section on the Stage | Level rows in the Stage inspector | The **Mix** link; the Mixes tab |
+| **Send overview** | The Mixes tab's grid of every channel in every mix | The Mixes tab, one mix at a time |
+| **Wide**, **Narrow** (strip width) | The Mixes tab's width switch | Nothing: the width is automatic |
+| **Sends** (on Mixes strips) | Bars on Main mix strips for each player's mix | *Name*'s **mix** |
+| **Back to Main mix** | A button in the Mixes header band | **Main mix** (the selector), key 0 |
+| "Choose another output on the mix's strip" | Where a mix's output was | "Choose another in Hears through" / "Output" (Mixes toolbar) |
+
 
 ## Words in the code
 

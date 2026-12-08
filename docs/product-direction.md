@@ -73,7 +73,7 @@ These are ours. No traditional program has them, and they are why Live Room exis
 
 ## The redesign in one paragraph
 
-A real menu bar. A slim shared strip with only global things (tabs, recording state, engine health, phones, one output level, settings). Each tab owns the rest: the Stage keeps the room with live strips on it and a Perform/Edit switch; the Mixer shows one mix at a time with "more me"; the Studio is a classic recording layout with an inspector, a browser and a lower zone for the mixer, editor and effects. One channel strip, one record idea, one tempo, one output master. The full rules are in `Design/02-direction.md`; the screens are in `Design/mockups/`.
+A real menu bar. A slim shared strip with only global things (tabs, recording state, engine health, phones, one output level, settings). Each tab owns the rest: the Stage keeps the room with the band's status on it and one panel, Player settings, where each player is set up; the Mixes tab shows one mix at a time with "more me" and is the only place levels are set (every setting has exactly one home); the Studio is a classic recording layout with an inspector, a browser and a lower zone for the mixer, editor and effects. One channel strip, one record idea, one tempo, one output master. The full rules are in `Design/02-direction.md`; the screens are in `Design/mockups/`.
 
 ## Out of scope
 

@@ -34,7 +34,7 @@ The screens as they are today are in [current/](current/), for comparison. The r
 
 - The room stays, toned down so the controls read against it.
 - Each player has a marker on the floor with a small strip per instrument: live light, mute, level, meter, clip light, and what it plays through.
-- **Perform** hides the building controls. **Edit** adds Add player, scene saving, and an inspector on the right that follows the signal: input, sound, level, mixes, phone.
+- One Stage (revised 2026-12-07, one home per setting): markers in a lane along the front of the room show status only (live light, M, meter, orange warnings, the Mix link); **Player settings** at the right is the one place a player is set up (input, sound, amp, save, remove). Levels are on the Mixes tab.
 - The drummer gets one kit editor (pads and notes with Learn, velocity curve, hi-hat pedal) in place of three separate windows.
 
 ![Stage, drummer selected with the kit editor](previews/stage-drum-kit.png)
@@ -81,15 +81,15 @@ These were conflicts between the designers; I chose so the designs agree.
 - The name plate sits at the bottom of every strip.
 - Track colour settings are a Studio page in the one Settings window.
 - Effects opens with D. Double-clicking an audio clip opens it in the Editor.
-- Add player appears only in Edit mode.
-- A mix's output and click live on its strip and in the inspector, not also in the toolbar.
+- Add player is always in the Stage toolbar (Perform / Edit was removed on 2026-12-07).
+- Every setting has exactly one home (2026-12-07). A mix's output and click live in the Mixes toolbar only.
 - The window's smallest width is 1240.
 
 ## Decisions that are yours
 
 1. **Space plays the song on every tab, and the click moves to K.** Today Space starts the click on Stage and Mixer.
 2. **Main mix and output master.** Today they are the same control. The design draws two; either the engine splits them or the design merges them.
-3. **Faders on the Stage in Perform mode:** live as drawn, or locked until you unlock them.
+3. (Settled 2026-12-07: the Stage has no faders and no Perform mode; levels are on the Mixes tab.)
 4. **How dark the room is.** It is drawn at about half brightness.
 5. **Dry and MIDI copies in a band take:** shown as slim rows under each player (as drawn) or folded away until asked for.
 6. **Every song gets a Song master automatically**, or only when you add one (as today).
