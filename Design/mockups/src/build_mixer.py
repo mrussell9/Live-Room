@@ -2,7 +2,9 @@
 """Writes ../mixer.html (static HTML, no script in the output). Run: python3 build_mixer.py
 Design source for the Mixes tab mockups; the spec is Design/04-mixer-and-phone.md part 1,
 as revised on 2026-12-07 (one home per setting: no Send overview, inspector, Wide / Narrow,
-Input, Effects, Sends or M on the strips; strips fill the width)."""
+Input, Effects or Sends on the strips; strips fill the width) and on 2026-12-08 at the owner's
+request (above each fader: a state note, the pan bar and the button row with M, mute in this mix;
+Lim and "Too loud: turn it down" on the pinned Mix strip; pre-fader meters in a player's mix)."""
 import os
 
 M = "&#8722;"  # minus sign
@@ -95,25 +97,60 @@ def K(k):
     return f'<span class="lr-key">{k}</span>'
 
 
-def strip(name, sub, idc, db, lvl=-18, peak=-12, *, w=120, clip=False, standby=False, muted=False, sel=False, own=False):
-    """One channel strip on the Mixes tab: one level in one mix. No sections, no letter buttons.
-    w is the automatic width (1.5): from 80 px down the scales become ticks and the peak read-out goes."""
+def pantext(pan):
+    a = round(abs(pan) * 100)
+    return "C" if a == 0 else ("L" if pan < 0 else "R") + str(a)
+
+
+def tops(*, pan=None, mono=False, m=None, note="", note_cls="", lim=None):
+    """The rows above the fader (1.4, revision 2026-12-08): state note 30, pan 14 + 14 (+4), button row 24.
+    pan None: no pan on this strip (Song, folded, pinned), the rows blank. m None: no M (Main mix, Song...).
+    lim: None, False (idle) or True (lit), the pinned strip's light in the button row."""
+    n = f'<div class="mx-note {note_cls}">{note}</div>'
+    if pan is None:
+        p = '<div class="mx-panro"></div><div class="mx-pan mx-pan--none"></div>'
+    elif mono:
+        p = '<div class="mx-panro is-off">mono</div><div class="mx-pan is-disabled"></div>'
+    else:
+        lo, hi = sorted((0.5, 0.5 + pan / 2))
+        p = (f'<div class="mx-panro">{pantext(pan)}</div><div class="mx-pan" style="--pos:{0.5 + pan / 2};--lo:{lo};--hi:{hi}">'
+             '<i class="mx-pan__fill"></i><i class="mx-pan__mid"></i><i class="mx-pan__cap"></i></div>')
+    b = ""
+    if m is not None:
+        b = f'<span class="lr-lb lr-lb--mute{" is-on" if m else ""}">M</span>'
+    elif lim is not None:
+        b = f'<span class="lr-led lr-led--limit{" is-on" if lim else ""}">Lim</span>'
+    return f'<div class="mx-tops">{n}{p}<div class="mx-btnrow">{b}</div></div>'
+
+
+def strip(name, sub, idc, db, lvl=-18, peak=-12, *, w=120, clip=False, standby=False, muted=False, sel=False, own=False,
+          pan=0.0, mono=False, m=None, mutehere=False):
+    """One channel strip on the Mixes tab: one level, one pan and (player mixes) one mute in one mix.
+    w is the automatic width (1.5): from 80 px down the scales become ticks and the peak read-out goes.
+    m: None in the Main mix (no M), else whether this mix's M is lit. muted: muted for everyone (the Stage's)."""
     cls = ["lr-strip", "mx-auto"]
     if sel: cls.append("is-selected")
     if muted: cls.append("is-muted")
+    if mutehere and not muted: cls.append("mx-mutedhere")
     if standby: cls.append("mx-standby")
     if own: cls.append("mx-me")
     small = w < 80
+    if small: cls.append("mx-small")
     h = [f'<div class="{" ".join(cls)}" style="--lr-id:{ID[idc]};width:{w}px">']
     h.append('<div class="mx-slack"></div>')
+    note, ncls = ("Muted for everyone", "mx-note--all") if muted else ("Muted in this mix", "mx-note--here") if m else ("", "")
+    h.append(tops(pan=pan, mono=mono, m=m, note=note, note_cls=ncls))
     fcls = "lr-fader" + (" lr-fader--narrow" if small else "") + (" is-disabled" if standby else "")
     h.append('<div class="lr-levels">')
+    dark = muted and m is not None   # pre-fader meter in a player's mix: nothing reaches any mix
+    if dark:
+        lvl, peak = -99, -99
     if small:
         h.append(f'{TICKS}<div class="{fcls}" style="--pos:{fpos(db)}"><i class="lr-fader__cap"></i></div>{meter(lvl, peak, clip, standby)}{TICKS}')
     else:
         h.append(f'{FSCALE}<div class="{fcls}" style="--pos:{fpos(db)}"><i class="lr-fader__cap"></i></div>{meter(lvl, peak, clip, standby)}{MSCALE}')
     h.append('</div>')
-    pk = "" if standby else ("+0.4" if clip else dbt(peak))
+    pk = "" if standby or dark else ("+0.4" if clip else dbt(peak))
     if small:
         h.append(f'<div class="lr-strip__read mx-read1"><span class="lr-field lr-field--s">{dbt(db)}</span></div>')
     else:
@@ -126,19 +163,20 @@ def strip(name, sub, idc, db, lvl=-18, peak=-12, *, w=120, clip=False, standby=F
 
 def folded(count, idc, lvl, peak, w):
     small = w < 80
-    return (f'<div class="lr-strip mx-auto mx-sum" style="--lr-id:{ID[idc]};width:{w}px"><div class="mx-slack"></div>'
+    return (f'<div class="lr-strip mx-auto mx-sum" style="--lr-id:{ID[idc]};width:{w}px"><div class="mx-slack"></div>{tops()}'
             f'<div class="lr-levels">{TICKS if small else MSCALE.replace("lr-scale--right","")}{meter(lvl, peak, wide=True)}</div>'
             f'<div class="lr-strip__read mx-read1"><span class="lr-field lr-field--s lr-field--readout">{dbt(peak)}</span></div>'
             f'<div class="lr-plate"><div class="lr-plate__name">{count} ch</div><div class="lr-plate__sub">folded</div></div></div>')
 
 
-def mixstrip(player, idc, db, lvl, peak, out):
-    """The pinned strip, player mixes only: the mix level. Output and click are in the toolbar."""
-    return (f'<div class="mx-pinned"><div class="mx-group mx-group--pin"><div class="mx-group__head mx-group__head--plain">Mix level</div><div class="mx-group__strips">'
-            f'<div class="lr-strip lr-strip--master mx-mixstrip" style="--lr-id:{ID[idc]}"><div class="mx-slack"></div>'
+def mixstrip(player, idc, db, lvl, peak, out, lim=False, loud=False):
+    """The pinned strip, player mixes only: the mix level, Lim and "Too loud: turn it down". Output and click are in the toolbar."""
+    t = tops(lim=lim, note="Too loud: turn it down" if loud else "", note_cls="mx-note--loud")
+    return (f'<div class="mx-pinned"><div class="mx-group mx-group--pin"><div class="mx-group__head mx-group__head--plain">Mix</div><div class="mx-group__strips">'
+            f'<div class="lr-strip lr-strip--master mx-mixstrip" style="--lr-id:{ID[idc]}"><div class="mx-slack"></div>{t}'
             f'<div class="lr-levels">{FSCALE}<div class="lr-fader" style="--pos:{fpos(db)}"><i class="lr-fader__cap"></i></div>{meter(lvl, peak, wide=True)}{MSCALE}</div>'
             f'<div class="lr-strip__read"><span class="lr-field lr-field--s">{dbt(db, True)}</span><span class="lr-field lr-field--s lr-field--readout">{dbt(peak)}</span></div>'
-            f'<div class="lr-plate"><div class="lr-plate__name">{player}&rsquo;s mix</div><div class="lr-plate__sub">{out}</div></div></div></div></div></div>')
+            f'<div class="lr-plate"><div class="lr-plate__name">{player}&rsquo;s mix</div><div class="lr-plate__sub">Level</div></div></div></div></div></div>')
 
 
 def group(name, idc, strips, *, folded_=False):
@@ -165,7 +203,7 @@ def toolbar(players, sel=None, *, moreme=0.0, out="Outputs 1-2", out_warn=False,
     clk = ""
     if pl:
         clk = f'<span class="lr-check mx-tbcheck{" is-on" if click else ""}">Hears the click</span>'
-    rec = (('' if tight else '<span class="lr-bar__label" style="margin-left:6px">Into</span>') + f'<span class="lr-select" style="width:{80 if tight else 130}px">Quiet 8856</span>'
+    rec = (('' if tight else '<span class="lr-bar__label" style="margin-left:6px">Song</span>') + f'<span class="lr-select" style="width:{80 if tight else 130}px">Quiet 8856</span>'
            '<span class="lr-btn lr-btn--l lr-btn--rec mx-record"><svg width="12" height="12" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg>Record take</span>') if record else ""
     return (f'<div class="lr-bar"><span class="lr-btngroup">{btns}</span><span class="lr-sep"></span>{mm}<span class="lr-sep"></span>{copy}'
             f'<span class="lr-sep"></span>{outc}{clk}<span class="lr-grow"></span>{rec}</div>')
@@ -193,45 +231,49 @@ BAND4 = BAND3 + [("Priya", "k")]
 # ------------------------------------------------------------------ (a) Main mix, three players
 W = width_for(1440 - 2 * 3, 7)
 ya = [strip("Vocals", "Yash", "v", -4.0, -14, -8.2, w=W),
-      strip("Electric", "Yash", "g", -6.0, -11, -6.1, w=W, sel=True),
+      strip("Electric", "Yash", "g", -6.0, -11, -6.1, w=W, sel=True, pan=-0.3),
       strip("Acoustic", "Yash &middot; standby", "g", 0.0, w=W, standby=True)]
 jo = [strip("Bass", "John", "b", -8.0, -13, -7.4, w=W),
-      strip("Electric", "John &middot; standby", "g", 0.0, w=W, standby=True)]
+      strip("Electric", "John &middot; standby", "g", 0.0, w=W, standby=True, pan=0.3)]
 ma = [strip("Drums", "Mason", "d", -10.0, -5, -0.2, w=W, clip=True),
       strip("Vocal mic", "Mason", "v", -6.0, -40, -31, w=W, muted=True)]
 body_a = ('<div class="mx-main">' + mixhead(text="What the room hears &middot; 7 channels &middot; 1 muted, 2 on standby &middot; Song playback: players&rsquo; headphones only")
           + '<div class="mx-surface"><div class="mx-groups">' + group("Yash", "g", ya) + group("John", "b", jo) + group("Mason", "d", ma)
           + '<div class="mx-fill"></div></div></div></div>')
-help_a = helpline("Electric", "Level of Yash&rsquo;s electric guitar in the Main mix: the room&rsquo;s speakers, and its recordings when played back. Headphones are set in each player&rsquo;s mix.",
-                  [("Drag", "change"), (K("&#8679;") + "Drag", "fine"), ("Double-click", "0 dB"), ("Click the number", "type")])
+help_a = helpline("Pan, Electric in the Main mix", "Where it sits between the room&rsquo;s left and right speakers, and where its takes play back: L30. Headphones have their own pan in each player&rsquo;s mix.",
+                  [("Drag", "change"), (K("&#8679;") + "Drag", "fine"), ("Double-click", "centre"), ("Click the number", "type")])
 A = screen(f"<b>(a) Main mix, three players (7 channels) at 1440.</b> Strips fill the width up to 160 px each ({W} px here, capped; the rest is background). "
-           "No input, effects, sends or M on the strips: those are the Stage&rsquo;s. Mason&rsquo;s vocal mic was muted on his Stage marker and shows "
-           "&ldquo;muted for everyone&rdquo;. No pinned strip: the Main mix&rsquo;s overall level is Output in the top bar. More me and Copy mix from are "
+           "Above each fader (revision 2026-12-08): the state note, the pan (Yash&rsquo;s electric at L30 in the room, the hover help shown) and an empty button row: "
+           "the Main mix has no M, so the faders stay where they are in every mix. Mason&rsquo;s vocal mic was muted on his Stage marker: grey "
+           "&ldquo;Muted for everyone&rdquo; above the pan and on the plate, both links to the Stage. No pinned strip: the Main mix&rsquo;s overall level is Output in the top bar. More me and Copy mix from are "
            "disabled; the room&rsquo;s output is chosen in the toolbar.",
            toolbar(BAND3, None, out="Outputs 1-2"), body_a, help_a)
 
 # ------------------------------------------------------------------ (b) Yash's mix, four players
 W = width_for(1440 - 100 - 2 * 5, 10)
-yb = [strip("Vocals", "Yash", "v", 3.0, -14, -8.2, w=W, own=True),
-      strip("Electric", "Yash", "g", 0.0, -11, -6.1, w=W, own=True),
-      strip("Acoustic", "standby", "g", 3.0, w=W, own=True, standby=True)]
-jb = [strip("Bass", "John", "b", -9.0, -13, -7.4, w=W),
-      strip("Electric", "John &middot; standby", "g", -12.0, w=W, standby=True)]
-mb = [strip("Drums", "Mason", "d", -4.0, -6, -1.5, w=W),
-      strip("Vocal mic", "Mason", "v", -12.0, -40, -31, w=W, muted=True)]
-pb = [strip("Keys", "Priya", "k", -10.0, -16, -10.0, w=W),
-      strip("Vocals", "Priya", "v", -8.0, -19, -12.0, w=W)]
-rb = [strip("Song", "Playback", "o", -6.0, -60, -60, w=W, standby=False)]
+yb = [strip("Vocals", "Yash", "v", 3.0, -14, -8.2, w=W, own=True, m=False),
+      strip("Electric", "Yash", "g", 0.0, -11, -6.1, w=W, own=True, m=False, pan=0.2),
+      strip("Acoustic", "standby", "g", 3.0, w=W, own=True, standby=True, m=False)]
+jb = [strip("Bass", "John", "b", -9.0, -13, -7.4, w=W, m=False),
+      strip("Electric", "John &middot; standby", "g", -12.0, w=W, standby=True, m=False, pan=-0.6)]
+mb = [strip("Drums", "Mason", "d", -40.0, -6, -1.5, w=W, m=False),
+      strip("Vocal mic", "Mason", "v", -12.0, -40, -31, w=W, muted=True, m=False)]
+pb = [strip("Keys", "Priya", "k", -10.0, -16, -10.0, w=W, m=True, mutehere=True, pan=-0.45),
+      strip("Vocals", "Priya", "v", -8.0, -19, -12.0, w=W, m=False, pan=0.3)]
+rb = [strip("Song", "Playback", "o", -6.0, -60, -60, w=W, standby=False, pan=None)]
 rb[0] = rb[0].replace('<div class="lr-meter', '<div style="visibility:hidden" class="lr-meter', 1)
 body_b = ('<div class="mx-main">' + mixhead("Yash", "g", "What Yash hears in their headphones. Nobody else&rsquo;s mix changes &middot; 9 channels")
           + '<div class="mx-surface is-player" style="--mix-id:var(--lr-id-guitar)"><div class="mx-groups">'
-          + group("Yash", "g", yb) + group("John", "b", jb) + group("Mason", "d", mb) + group("Priya", "k", pb) + group("Room", "o", rb)
-          + '<div class="mx-fill"></div></div>' + mixstrip("Yash", "g", -2.0, -10, -5.5, "Outputs 3-4") + '</div></div>')
-help_b = helpline("More me", "Raises Yash&rsquo;s own channels against everyone else, in this mix only. Their faders move with it.",
-                  [("Drag", "change"), (K("&#8679;") + "Drag", "fine"), ("Click the number", "type")])
+          + group("Yash", "g", yb) + group("John", "b", jb) + group("Mason", "d", mb) + group("Priya", "k", pb) + group("Song", "o", rb)
+          + '<div class="mx-fill"></div></div>' + mixstrip("Yash", "g", 4.0, -1, -0.3, "Outputs 3-4", lim=True, loud=True) + '</div></div>')
+help_b = helpline("Muted in Yash&rsquo;s mix", "Yash does not hear Keys; everyone else does.",
+                  [("Click", "hear it again"), ("M", "")])
 B = screen(f"<b>(b) Yash&rsquo;s mix, four players (9 channels and Song) at 1440.</b> {W} px strips fill the width beside the pinned mix level. "
-           "The band, the fader wells and the pinned strip take Yash&rsquo;s colour; his channels carry the <i>own</i> tag. The toolbar holds "
-           "everything about this mix: More me, Copy mix from, Hears through and Hears the click. The Song strip sets playback in Yash&rsquo;s headphones.",
+           "The band, the fader wells and the pinned strip take Yash&rsquo;s colour; his channels carry the <i>own</i> tag. "
+           "Revision 2026-12-08: each strip has its own pan in Yash&rsquo;s headphones and an M, mute in this mix. Priya&rsquo;s keys are muted in this mix "
+           "(M lit blue, blue &ldquo;Muted in this mix&rdquo;, meter still moving, dimmed); Mason&rsquo;s vocal mic is muted for everyone "
+           "(M unlit, grey &ldquo;Muted for everyone&rdquo;, meter dark). Mason&rsquo;s drums are pulled down to &minus;40 dB yet the pre-fader meter still shows them. "
+           "The Song strip has no pan and no M. Yash&rsquo;s mix is pushed up and limiting: Lim lit and &ldquo;Too loud: turn it down&rdquo; on the Mix strip.",
            toolbar(BAND4, "Yash", moreme=3.0, out="Outputs 3-4", click=True), body_b, help_b)
 
 # ------------------------------------------------------------------ (c) eight players at 1240, from "No headphones chosen"
@@ -243,8 +285,9 @@ chans = [("Yash", "g", [("Vocals", "v", -6.0), ("Electric", "g", -8.0)]), ("John
          ("Ana", "v", [("Vocals", "v", -6.0), ("Keys", "k", -12.0)]), ("Kit", "d", [("Pads", "d", -12.0), ("Vocals", "v", -14.0)])]
 groups = ""
 for i, (p, c, cs) in enumerate(chans):
-    groups += group(p, c, [strip(n, p, ic, d, -14 - 2 * k, -8 - 2 * k, w=W, own=(p == "John")) for k, (n, ic, d) in enumerate(cs)])
-groups += group("Room", "o", [strip("Song", "Playback", "o", -6.0, -60, -60, w=W).replace('<div class="lr-meter', '<div style="visibility:hidden" class="lr-meter', 1)])
+    groups += group(p, c, [strip(n, p, ic, d, -14 - 2 * k, -8 - 2 * k, w=W, own=(p == "John"), m=False,
+                                 pan=[0.0, -0.3, 0.25, 1.0][(i + k) % 4]) for k, (n, ic, d) in enumerate(cs)])
+groups += group("Song", "o", [strip("Song", "Playback", "o", -6.0, -60, -60, w=W, pan=None).replace('<div class="lr-meter', '<div style="visibility:hidden" class="lr-meter', 1)])
 menu = ('<div class="lr-menu mx-outmenu"><div class="lr-menu__title">Where John hears</div><div class="lr-menu__sep"></div>'
         '<div class="lr-menu__item"><span>No headphones chosen</span><span class="lr-t3">John hears nothing</span></div><div class="lr-menu__sep"></div>'
         '<div class="lr-menu__item"><span>Outputs 1-2</span><span class="lr-t3">Main mix</span></div>'
@@ -260,6 +303,7 @@ body_c = ('<div class="mx-main" style="position:relative">' + mixhead("John", "b
 help_c = helpline("Hears through", "Which output on the interface John&rsquo;s mix plays from. John&rsquo;s headphones should be plugged in there.", [("Click", "choose")])
 C = screen(f"<b>(c) Eight players at the smallest window, 1240, arriving from &ldquo;No headphones chosen&rdquo; on John&rsquo;s Stage marker.</b> "
            f"17 strips narrow to {W} px (from 80 px down the scales are ticks and the peak read-out goes; below 64 the area would scroll). "
+           "Pan and M keep their places at this width: the bar narrows, the read-out (up to R100) stays whole, M is 16 px. "
            "The tab opened on John&rsquo;s mix with the Hears through menu already open; each output says who plays there, which replaces the old inspector&rsquo;s output table.",
            toolbar(BAND8, "John", moreme=0.0, out="No headphones chosen", out_warn=True, click=True, menu_open=True, tight=True), body_c, help_c, width=1240)
 
@@ -272,8 +316,28 @@ help_d = helpline("Mixes", "Nothing to mix yet. Players are added on the Stage."
 D = screen("<b>(d) Empty state.</b> One button, Go to Stage (players are added there, not here). The toolbar&rsquo;s Output works already, so the room&rsquo;s speakers can be chosen first.",
            toolbar([], None, out="Outputs 1-2", record=True), body_d, help_d, phones="0", quiet=True, db=0.0)
 
-# ------------------------------------------------------------------ (e) what went, as a picture of the old toolbar for comparison
-E = ''
+# ------------------------------------------------------------------ (e) close-up: the top of the strip, every state (revision 2026-12-08)
+def states(w):
+    return [strip("Electric", "Yash", "g", -3.0, -12, -7, w=w, m=False, pan=-0.3),
+            strip("Keys", "Priya", "k", -6.0, -14, -9, w=w, m=True, mutehere=True),
+            strip("Vocal mic", "Mason", "v", -6.0, -40, -31, w=w, m=False, muted=True),
+            strip("Bass", "John", "b", -6.0, -14, -9, w=w, m=True, muted=True, pan=0.5),
+            strip("Acoustic", "John &middot; standby", "g", -6.0, w=w, m=False, standby=True, pan=1.0)]
+
+
+mono = [strip("Electric", "Yash", "g", -3.0, -12, -7, w=119, m=False, mono=True),
+        strip("Bass", "John", "b", -6.0, -14, -9, w=119, m=False, mono=True)]
+body_e = ('<div class="mx-surface is-player" style="--mix-id:var(--lr-id-guitar)"><div class="mx-groups">'
+          + group("At 119 px", "g", states(119))
+          + group("At 64 px", "g", states(64))
+          + group("One output: pan off", "o", mono) + '<div class="mx-fill"></div></div>'
+          + mixstrip("Yash", "g", -2.0, -12, -6, "", lim=False) + mixstrip("Yash", "g", 4.0, -1, -0.3, "", lim=True, loud=True) + '</div>')
+E = ('<div class="mk-cap2" style="width:1240px"><b>(e) Close-up of the strip&rsquo;s top, every state, in a player&rsquo;s mix (revision 2026-12-08).</b> '
+     "Top to bottom above the fader: headroom, the 30 px state note, the pan read-out and bar (14 + 14 px, 4 px space), the 24 px button row. "
+     "Left to right in each group: panned L30; muted in this mix (lit M, blue words, meter moving dimmed); muted for everyone (M unlit, grey words that lead to the Stage, meter dark); "
+     "both (M lit, the stronger &ldquo;Muted for everyone&rdquo;); standby (all dimmed but the plate, the pan still set). At 64 px the words take two lines whole and the read-out R100 fits. "
+     "A mix on one output: every pan reads &ldquo;mono&rdquo;, no thumb. The pinned Mix strip: Lim idle, then lit with &ldquo;Too loud: turn it down&rdquo;.</div>"
+     f'<div class="mk-screen mx-close" style="width:1240px;height:520px"><div class="mx-body">{body_e}</div></div>')
 
 CSS = '''
   /* Mockup scaffolding (mk-), as in shell.html. */
@@ -416,6 +480,32 @@ CSS = '''
   .mx-outmenu { position: absolute; z-index: 30; left: 822px; top: 0; width: 290px; }
   .mx-outmenu .lr-menu__item { justify-content: space-between; gap: 24px; }
   .mk-cap2 b { color: var(--lr-text-1); }
+  /* revision 2026-12-08: state note, pan, button row above the fader (Design/04 1.4) */
+  .mx-tops { flex: none; display: flex; flex-direction: column; }
+  .mx-note { height: 30px; display: flex; align-items: flex-end; justify-content: center; text-align: center; padding: 0 3px 1px;
+             font-size: var(--lr-fs-s); font-weight: var(--lr-fw-bold); line-height: 14px; overflow: hidden; }
+  .mx-small .mx-note { letter-spacing: -0.3px; padding: 0 2px 1px; }
+  .mx-note--here { color: var(--lr-mute); }
+  .mx-note--all { color: var(--lr-text-2); text-decoration: underline; text-decoration-color: var(--lr-text-off); text-underline-offset: 2px; }
+  .mx-note--loud { color: var(--lr-warn); }
+  .mx-panro { height: 14px; text-align: center; font-size: 11px; line-height: 14px; color: var(--lr-text-2); font-variant-numeric: tabular-nums; }
+  .mx-panro.is-off { color: var(--lr-text-off); }
+  .mx-pan { position: relative; height: 14px; margin: 0 auto 4px; width: calc(100% - 10px); max-width: 100px; }
+  .mx-pan::before { content: ""; position: absolute; left: 3px; right: 3px; top: 5px; height: 4px; border-radius: 2px; background: var(--lr-bg-0); box-shadow: 0 0 0 1px rgba(255,255,255,.06); }
+  .mx-pan__fill { position: absolute; top: 5px; height: 4px; left: calc(3px + (100% - 6px) * var(--lo)); width: calc((100% - 6px) * (var(--hi) - var(--lo))); background: #8a8a8a; border-radius: 2px; }
+  .mx-pan__mid { position: absolute; left: calc(50% - 0.5px); top: 3px; width: 1px; height: 8px; background: #5a5a5a; }
+  .mx-pan__cap { position: absolute; top: 1px; left: calc(3px + (100% - 6px) * var(--pos) - 2px); width: 4px; height: 12px; border-radius: 1.5px; background: var(--lr-text-1); box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+  .mx-pan.is-disabled::before { background: var(--lr-bg-3); }
+  .mx-pan.is-disabled::after { content: ""; position: absolute; left: calc(50% - 0.5px); top: 3px; width: 1px; height: 8px; background: #3a3a3a; }
+  .mx-pan--none::before { display: none; }
+  .mx-btnrow { height: 24px; display: flex; align-items: center; justify-content: center; }
+  .mx-small .mx-btnrow .lr-lb { width: 16px; height: 16px; }
+  .mx-mutedhere .lr-meter { opacity: .45; }
+  .mx-surface.is-player .mx-groups .lr-strip:not(.mx-sum) .mx-slack,
+  .mx-surface.is-player .mx-groups .lr-strip:not(.mx-sum) .mx-tops { background: color-mix(in srgb, var(--mix-id) 7%, transparent); }
+  .mx-surface.is-player .mx-groups .lr-strip.mx-me .mx-slack,
+  .mx-surface.is-player .mx-groups .lr-strip.mx-me .mx-tops { background: color-mix(in srgb, var(--mix-id) 20%, transparent); }
+  .mx-close .mx-group__head { white-space: nowrap; }
 '''
 
 
@@ -429,11 +519,12 @@ HTML = f'''<!DOCTYPE html>
 </head>
 <body class="lr">
 {ICONS}
-<div class="mk-h1">Live Room &middot; Mixes tab &middot; revised 2026-12-07, one home per setting (spec: Design/04-mixer-and-phone.md part 1)</div>
+<div class="mk-h1">Live Room &middot; Mixes tab &middot; revised 2026-12-07, one home per setting; 2026-12-08, pan, mute in this mix, limiter light (spec: Design/04-mixer-and-phone.md part 1)</div>
 {A}
 {B}
 {C}
 {D}
+{E}
 </body>
 </html>
 '''
