@@ -31,7 +31,7 @@ const String editing = "Editing";
 const String backToMain = "Back to Main mix";
 const String backHelp = "Leave this player's mix and show the Main mix again. Press 0.";
 String bandHelp (const String& player)         { return "You are editing what " + player + " hears. Press 0 to go back to the Main mix."; }
-const String me = "me";
+const String ownTag = "own";
 String groupHelp (const String& player)        { return player + "'s channels. Click the arrow to fold them into one strip; double-click the name to show " + mixOf (player) + "."; }
 const String roomHelp = "What belongs to nobody: the song's playback. Click the arrow to fold it into a narrow strip.";
 String foldedHeadHelp (const String& name)     { return name + ", folded. Click the arrow or double-click the strip to open it again."; }
@@ -59,10 +59,10 @@ String faderMainHelp (const String& channel, const String& player)
     return "Level of " + player + "'s " + channel.toLowerCase() + " in the Main mix: the room's speakers, and its recordings when played back. Headphones are set in each player's mix.";
 }
 String faderMixName (const String& channel, const String& player)   { return channel + " in " + mixOf (player); }
-// how loud one channel is in one player's headphones (their own channel: "how loud Yash hears their own electric")
+// how loud one channel is in one player's headphones (their own channel, tagged "own": "Yash hearing themselves: ...")
 String howLoud (const String& channel, const String& player, const String& listener, bool own)
 {
-    return own ? "How loud " + listener + " hears their own " + channel.toLowerCase() + "."
+    return own ? listener + " hearing themselves: how loud their own " + channel.toLowerCase() + " is in their headphones."
                : "How loud " + player + "'s " + channel.toLowerCase() + " is in " + listener + "'s headphones.";
 }
 String faderMixHelp (const String& channel, const String& player, const String& listener, bool own)
@@ -77,7 +77,7 @@ const String muteName = "Mute";
 const String muteHelp = "Silences this channel in every mix: the room and everyone's headphones. Press M.";
 const String selectKeys = " Click to select; then Left and Right choose the next channel, Up and Down nudge its fader, Return types a level.";
 String plateHelp (const String& player)        { return player + "'s." + selectKeys; }
-String plateHelpMe (const String& player)      { return player + "'s own channel, marked \"me\" in " + mixOf (player) + "." + selectKeys; }
+String plateHelpMe (const String& player)      { return player + "'s own channel, tagged \"own\" in " + mixOf (player) + "." + selectKeys; }
 String muteMainOnly (const String& player)
 {
     return "M does nothing in " + mixOf (player) + ". To take a channel out of " + player + "'s headphones, pull its fader down. "
@@ -889,7 +889,7 @@ public:
                 row.kind = ChannelStrip::Row::Kind::send;
                 row.value = db;
                 row.enabled = ! dim;
-                row.tag = me ? words::me : String();
+                row.tag = me ? words::ownTag : String();
                 row.colour = me ? panel.colourOf (*listener) : Colours::transparentBlack;
                 row.current = selected;
                 ChannelStrip::drawSend (g, box, row, false, over == std::make_pair (line, col));
@@ -2229,7 +2229,7 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
                 row.text = listener->name;
                 row.colour = colourOf (*listener);
                 row.value = engine.sendDb (*listener, channel.id);
-                row.tag = channel.ownerId == listener->id ? words::me : String();
+                row.tag = channel.ownerId == listener->id ? words::ownTag : String();
                 row.helpName = words::sendName (channel.name, listener->name);
                 row.help = song ? words::songSendHelp (listener->name) : words::sendHelp (channel.name, channel.player, listener->name, channel.ownerId == listener->id);
                 sends.rows.add (row);
@@ -2249,7 +2249,7 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
     strip.shortName = shortNameOf (channel.name);
     strip.identity = channel.colour;
     strip.selected = channel.id == selectedChannel;
-    strip.tag = mine ? words::me : String();
+    strip.tag = mine ? words::ownTag : String();
     strip.tagColour = owner != nullptr ? colourOf (*owner) : Colour();
     strip.wash = owner != nullptr ? colourOf (*owner).withAlpha (mine ? 0.20f : 0.07f) : Colour();
     strip.meterHelp = words::meterHelp;
@@ -2670,7 +2670,7 @@ void MixerPanel::fillInspector()
                                                 : words::faderMainHelp (channel->name, channel->player));
             r.colour = listener != nullptr ? colourOf (*listener) : ui::text3;
             r.current = mixId == selectedMix;
-            r.tag = listener != nullptr && channel->ownerId == listener->id ? words::me : String();
+            r.tag = listener != nullptr && channel->ownerId == listener->id ? words::ownTag : String();
             addRow (r, {}, [this, id, mixId] (float db)
             {
                 if (mixId == 0)                        { if (auto* m = engine.find (id)) engine.setGainDb (*m, db); }

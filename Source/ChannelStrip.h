@@ -45,7 +45,7 @@ public:
         bool enabled = true;
         bool menu = false;         // slot: it opens a menu (drawn with a small arrow)
         bool current = false;      // panel: the row that speaks of what is being edited
-        String tag;                // send: "me" (Mixer) or "own" (Stage inspector) on the listener's own channels
+        String tag;                // send: "own" (Mixer and Stage inspector) on the listener's own channels
         String helpName, help;
     };
 
@@ -73,7 +73,7 @@ public:
     // --- what it shows
     Size size = Size::wide;
     String name, subName, shortName;     // the plate's two lines; a narrow strip shows the short name alone
-    String tag;                          // a small filled tag after the name ("me" in the Mixer, "own" in the Stage inspector)
+    String tag;                          // a small filled tag after the name ("own" on the listener's own channels, in the Mixer and the Stage inspector)
     Colour tagColour;                    // its colour (transparent: the identity colour)
     Colour identity { ui::text3 };       // the stripe along the plate (and the tag's colour)
     bool selected = false;

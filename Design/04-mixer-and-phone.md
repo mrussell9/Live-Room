@@ -59,7 +59,7 @@ The shared `.lr-strip`, top to bottom. No I and no R: live strips are never arme
 | **S** | Solo (yellow): the Main mix plays only soloed channels | Solo in this mix only, to check what the player hears |
 | **Fader + meter** | Channel level in the Main mix. Fader scale at the left, meter scale at the right, peak-hold line, clip light on top | Channel level in this player's mix. The meter is the same channel signal |
 | **Read-outs** | Typed dB value; peak read-out (red after a clip) | Same |
-| **Name plate** | Identity stripe, channel name, player name | Same, plus a **me** tag on the chosen player's own channels |
+| **Name plate** | Identity stripe, channel name, player name | Same, plus an **own** tag on the chosen player's own channels |
 
 Sections Input, Effects and Sends each collapse to a one-line title (click the title; Option-click collapses that section on every strip).
 
@@ -88,7 +88,7 @@ All of these appear together and only in a player's mix:
 
 1. Yash's button is lit in the mix selector.
 2. The mix header band fills with Yash's identity colour (24% over the panel), carries a 3 px line of the full colour on its top edge, and starts with a solid tag "Editing" followed by "Yash's mix". The Main mix band is plain grey.
-3. The fader wells of every channel strip take a light wash of Yash's colour (7%); Yash's own channels a stronger one (20%) and a **me** tag.
+3. The fader wells of every channel strip take a light wash of Yash's colour (7%); Yash's own channels a stronger one (20%) and an **own** tag.
 4. The pinned mix strip is washed in Yash's colour and its plate reads "Yash's mix".
 5. The band shows a **Back to Main mix** button (key 0).
 
@@ -102,7 +102,7 @@ For the person at the Mac. A grid: one row per channel (grouped under player hea
 |---|---|---|
 | Column header | 40 px high | Mix name with its identity stripe on top, phone mark, output and width; an orange warning replaces the output line when the mix is off or shares its output |
 | Row header | 280 x 26 px | Identity stripe, channel name, plugin or state, M (mute for everyone), small level meter with clip light |
-| Cell | 26 px high | The level of that channel in that mix as a bar with its number. Drag sideways, double-click for 0 dB, type a value. A player's own channels carry the **me** tag and a faint wash of their colour |
+| Cell | 26 px high | The level of that channel in that mix as a bar with its number. Drag sideways, double-click for 0 dB, type a value. A player's own channels carry the **own** tag and a faint wash of their colour |
 | "The mix itself" rows | 4 x 26 px | More me · Mix level · Click in this mix · Output with Stereo / Mono, one cell per mix |
 | Output master | 100 px, pinned right | As in the strip view |
 
@@ -118,7 +118,7 @@ Shows whatever is selected; one thing at a time.
 - **Input**: From (menu), Signal (a live input meter, so you can see the cable works before touching anything else).
 - **Effects**: the plugin slot with Open, Preset with previous / next, "+ Add effect".
 - **In the Main mix** (or "In Yash's mix"): Level, large M and S, Pan, Peak with Clear.
-- **In each mix**: one compact row per mix with a short fader and value: this channel's row of the Send overview. The current mix is highlighted; the owner's mix has the **me** tag.
+- **In each mix**: one compact row per mix with a short fader and value: this channel's row of the Send overview. The current mix is highlighted; the owner's mix has the **own** tag.
 - **Recording** (collapsed): what a take keeps for this channel (Wet, Dry, MIDI), read-only here.
 
 **A mix selected** (click its pinned strip or the mix header band; mockup b):
@@ -295,7 +295,7 @@ Sizes: every touch target is at least 44 x 44 px; fader thumbs are 30 x 34 insid
 - "..." in the name bar: Headphone output ("Plays from", with the same warnings as today), Copy the Main mix, Reset More me, Not Yash?, Rename me.
 
 **3. My mix, a group open**
-- The group's channels appear under it, indented, each with its own fader: "Electric **me** Yash", "Acoustic **me** Yash · standby" (dimmed, still adjustable), "Electric John · standby".
+- The group's channels appear under it, indented, each with its own fader: "Electric **own** Yash", "Acoustic **own** Yash · standby" (dimmed, still adjustable), "Electric John · standby".
 - When the page is scrolled, More me shrinks to a 70 px bar that stays at the top.
 - A group fader moves all its channels together and keeps their differences.
 
@@ -374,7 +374,7 @@ Sizes: every touch target is at least 44 x 44 px; fader thumbs are 30 x 34 insid
 | "What I hear" > My mix: Click toggle | My mix, **Click** button |
 | "Plays from" chooser; "Choose the output your headphones..."; "Shared with ...: you will hear both mixes added together."; "(not connected)" | My mix "..." > Headphone output; the same warnings also show as an orange line under the name bar until fixed |
 | "Overall level" fader with meter | My mix dock, **My headphones** |
-| One fader per source, mine first ("Me · Vocals", "John · Bass"), each with meter | Groups, opening to channels with **me** tags; "All channels" opens everything |
+| One fader per source, mine first ("Me · Vocals", "John · Bass"), each with meter | Groups, opening to channels with **own** tags; "All channels" opens everything |
 | "Live Room can carry eight personal mixes, and they are all taken." | My mix empty state |
 | Double-tap a fader for 0 dB | Kept on every fader |
 | Haptic tap on buttons and knob steps (phone app) | Kept |
@@ -430,7 +430,7 @@ Used by the mockups with an `mx-` or `ph-` prefix, built only from existing toke
 | Addition | Why |
 |---|---|
 | `--mix-id` (set on the Mixer surface) and the "editing a mix" wash | The direction names the state; the wash percentages (7 / 20 / 24%) are new |
-| **me** tag (11 px, identity fill) | Marks a player's own channels, desktop and phone |
+| **own** tag (11 px, identity fill) | Marks a player's own channels, desktop and phone (it was "me" until it was renamed so it is not confused with More me; the Stage inspector uses the same word) |
 | Group header (20 px) and collapsed-group strip | Grouping by player |
 | Fader length cap (500 px) and slack above Pan | Stops full-height faders |
 | Narrow strip sections (short slots, unnamed send bars), short names | Many channels |
@@ -444,7 +444,7 @@ Used by the mockups with an `mx-` or `ph-` prefix, built only from existing toke
 
 1. **What "More me" stores.** Proposed: one saved offset per player's mix, applied on top of that player's own channel levels, so the faders stay where they are and "Clear more me" is exact. The alternative is that More me simply moves the player's own faders together. The first is cleaner and needs a small engine addition. Which do you want?
 2. **Is the Main mix fader the same thing as the Output master today?** In the code the Mixer's "Main / Mix level" fader and the top bar's Master both set the same value. The lead's decision shows two strips (Main mix, then Output master). Either the engine gains a separate Main mix level, or the two pinned strips become one. Also: does the Output master (and limiter) act on player mixes or only on the main outputs?
-3. **Two identity colours sit close to state colours.** Bass blue is near mute blue, and drums pink is near record red. In "editing John's mix" the screen is washed blue, and John's **me** tag is a blue block. The shapes differ (a tag is not an M button) but it weakens "blue means mute". Options: shift the default bass and drums colours (for example bass to teal, drums to magenta), or accept it. I recommend shifting the defaults.
+3. **Two identity colours sit close to state colours.** Bass blue is near mute blue, and drums pink is near record red. In "editing John's mix" the screen is washed blue, and John's **own** tag is a blue block. The shapes differ (a tag is not an M button) but it weakens "blue means mute". Options: shift the default bass and drums colours (for example bass to teal, drums to magenta), or accept it. I recommend shifting the defaults.
 4. **Pan, solo and mute inside one player's mix are new.** Today a player's mix has only levels. Are all three wanted in the first version? If the engine work is large, level-only player mixes with More me still deliver the main idea; the M, S and Pan controls would then be absent in player mixes.
 5. **Song and Click as channels.** Proposed so that playback level and click level can be set per player. Today click is on or off per player and playback has no level here. Keep as strips, or leave click as a tick box only?
 6. **Kit pieces on the desktop.** Showing the kit's pieces as strips is useful for a drummer at the Mac, but those levels are applied when you let go (Superior Drummer's own mix), unlike every other fader. Include, or leave kit levels to the phone's Kit tab?
