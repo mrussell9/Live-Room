@@ -53,10 +53,12 @@ private:
                 return;
 
             lines = StringArray::fromLines (script.loadFileAsString());
-            script.deleteFile();
+            // done.txt goes first, run.txt second: a test that sees run.txt gone must never find an old done.txt
             folder.getChildFile ("done.txt").deleteFile();
+            script.deleteFile();
             errors.clear();
             waitUntil = 0;
+            running = true;
         }
 
         while (! lines.isEmpty() && Time::getMillisecondCounter() >= waitUntil)
@@ -70,8 +72,12 @@ private:
             waitUntil = jmax (waitUntil, Time::getMillisecondCounter() + 15);   // let what it set off happen
         }
 
-        if (lines.isEmpty())
+        if (lines.isEmpty() && running)
+        {
+            // once per script, after its last line (not on every idle tick, which let a stale "ok" outlive the next run)
+            running = false;
             folder.getChildFile ("done.txt").replaceWithText (errors.isEmpty() ? String ("ok\n") : errors);
+        }
     }
 
     Component* target (const String& name)
@@ -525,6 +531,7 @@ private:
     File folder;
     StringArray lines;
     String errors, keyTaker;
+    bool running = false;
     uint32 waitUntil = 0;
     Component::SafePointer<Component> pressed;
     Point<float> downAt;
