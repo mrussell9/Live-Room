@@ -1,7 +1,7 @@
 # The Stage tab (redesign stages 3 and 3b, one home per setting), behaviour: what Tests/stage_shots.py (pictures, the marker
 # lane sweep) does not cover. One Stage with no modes: gear drags always (not under 4 px), M, the one-way live light and
-# Player settings > State, the Add player sheet reaching the engine, Player settings (always shown, one player always selected,
-# its sections; no Level or Output to mixes), a warning line opening its menu there, the right-click menu (commands only), the
+# Player settings > State, the Add player sheet reaching the engine, Player settings (open with a selection; its x, a click on
+# empty floor and Escape close it, owner's review 2026-12-08; its sections; no Level or Output to mixes), a warning line opening its menu there, the right-click menu (commands only), the
 # Stage's "No headphones chosen" opening that player's mix with Hears through's menu open, the "Mix" link, names, source and
 # plugin surviving a restart, Remove (the confirm's action), scenes, the View menu, Record take with no band, Record take refusing
 # a band whose only instruments are a kit with no MIDI device and an amp with no input ("Nothing can be recorded yet: ..."), and
@@ -94,13 +94,42 @@ try:
     vocal = next(r['id'] for r in yash['rig'] if r['label'] == 'Vocals')
     check('the band has Yash with a live electric and a standby acoustic (%s, %s)' % (electric, acoustic), not rig(acoustic)['live'] and rig(electric)['live'])
 
-    # --- one Stage: no modes, Player settings always there, one player always selected
+    # --- one Stage: no modes. Player settings opens with a selection and closes three ways (owner's review, 2026-12-08)
     check('the dump has no mode, lock or narrow markers any more (%s)' % [k for k in ('mode', 'lock', 'narrow', 'editing') if k in d], not any(k in d for k in ('mode', 'lock', 'narrow', 'editing')))
-    check('Player settings is shown with the band there, the first player selected (%s, %s)' % (d['inspectorShown'], d['selected']),
-          d['inspectorShown'] and d['selected'] == d['markers'][0]['player'] and d['inspector']['header'] == 'Player settings')
-    run('do stagetab select none', 'wait 200')
+    check('the app opens with nobody selected and Player settings closed; the room is the whole width (%s, %s, room %s)' % (d['selected'], d['inspectorShown'], d['room']['w']),
+          d['selected'] == 0 and not d['inspectorShown'] and 'inspector' not in d)
+    full = d['room']['w']
+    run('do stagetab select %d' % Y, 'wait 200')
     d = dump()
-    check('a click on empty floor keeps a player selected (%s)' % d['selected'], d['selected'] != 0 and d['inspectorShown'])
+    check('selecting a player opens Player settings for them, at its width (%s, %s, %s)' % (d['selected'], d['inspectorShown'], d.get('inspector', {}).get('rect')),
+          d['selected'] == Y and d['inspectorShown'] and d['inspector']['player'] == Y and d['inspector']['header'] == 'Player settings' and d['inspector']['rect']['w'] == d['inspectorWidth'])
+    check('...and the room gives it that width (%d -> %d)' % (full, d['room']['w']), d['room']['w'] == full - d['inspectorWidth'])
+    check('...its header has a close x, with help (%r: %r)' % (d['inspector']['closeName'], d['inspector']['closeHelp']),
+          d['inspector']['closeName'] == 'Close Player settings' and 'Escape' in d['inspector']['closeHelp'] and 'empty floor' in d['inspector']['closeHelp'])
+    run('do stagetab close', 'wait 200')
+    d = dump()
+    check('a click on the x closes it and deselects; the room takes the whole width (%s, %s, %d)' % (d['selected'], d['inspectorShown'], d['room']['w']),
+          d['selected'] == 0 and not d['inspectorShown'] and d['room']['w'] == full)
+    widths = sorted({m['rect']['w'] for m in d['markers']})
+    check('...the lane re-flows in the wider room: markers inside it, none overlapping, 168 to 240 px (%s)' % widths,
+          all(m['rect']['x'] >= d['room']['x'] and m['rect']['x'] + m['rect']['w'] <= d['room']['x'] + d['room']['w'] for m in d['markers'])
+          and all(168 <= w <= 240 for w in widths)
+          and not any(a['rect']['x'] < b['rect']['x'] + b['rect']['w'] and b['rect']['x'] < a['rect']['x'] + a['rect']['w'] and a['rect']['y'] < b['rect']['y'] + b['rect']['h'] and b['rect']['y'] < a['rect']['y'] + a['rect']['h']
+                      for i, a in enumerate(d['markers']) for b in d['markers'][i + 1:]))
+    run('do stagetab select %d' % J, 'wait 200')
+    check('selecting again opens it again, for that player', dump()['inspectorShown'] and dump()['selected'] == J)
+    run('do stagetab floor', 'wait 200')
+    d = dump()
+    check('a click on empty floor (%s) deselects and closes Player settings (%s, %s)' % (d['floorAt'], d['selected'], d['inspectorShown']), d['floorAt'] is not None and d['selected'] == 0 and not d['inspectorShown'])
+    run('do stagetab select %d' % J, 'wait 200')
+    check('Escape is taken by the Stage', run('do stagetab key escape'))
+    d = dump()
+    check('...and closes Player settings, nobody selected (%s, %s)' % (d['selected'], d['inspectorShown']), d['selected'] == 0 and not d['inspectorShown'])
+    check('...Escape with nobody selected is not the Stage\'s (the window\'s, as before)', not run('do stagetab key escape'))
+    run('do stagetab sheet on', 'wait 300', 'do stagetab key escape', 'wait 300')
+    d = dump()
+    check('Escape with the Add player sheet open closes the sheet first', not d['sheet'])
+    run('do stagetab select %d' % Y, 'wait 200')
     check('P and I are not the Stage\'s keys any more', not run('do stagetab key P') and not run('do stagetab key I'))
 
     # --- dragging gear: always, but not under 4 px
@@ -488,7 +517,11 @@ try:
     mx = json.load(open(DRIVE + '/mixer.json'))
     check('Stage -> Mixes: the same channel is selected, on the Main mix (%s, %s)' % (mx.get('selected'), mx['mix']), mx.get('selected') == electric and mx['mix'] == 0)
     run('do mixertab select %d' % PR, 'do tab stage', 'wait 400')
-    check('Mixes -> Stage: and back', dump()['selected'] == PR)
+    d = dump()
+    check('Mixes -> Stage: and back, Player settings open on it', d['selected'] == PR and d['inspectorShown'])
+    run('do stagetab close', 'do tab mixer', 'wait 300', 'do tab stage', 'wait 300')
+    d = dump()
+    check('closed on the Stage, to Mixes and back without choosing a channel there: it stays closed (%s, %s)' % (d['selected'], d['inspectorShown']), d['selected'] == 0 and not d['inspectorShown'])
     time.sleep(1.5)   # (saved)
 finally:
     lr.stop()
@@ -508,7 +541,8 @@ try:
     check('restart: Pat has no headphone output', owner(P)['mix']['output'] == -1)
     run('do tab stage', 'wait 500')
     d = dump()
-    check('restart: scene "One" is there, a player selected and Player settings shown', d['scenes'] == ['One'] and d['selected'] != 0 and d['inspectorShown'])
+    check('restart: scene "One" is there; nobody selected and Player settings closed, as the app always opens (%s, %s)' % (d['selected'], d['inspectorShown']),
+          d['scenes'] == ['One'] and d['selected'] == 0 and not d['inspectorShown'])
 
     # --- a scene that has to load the plugin again puts "No input" back too (the plugin taken off, then the scene recalled)
     amp = rig(electric)['plugin']

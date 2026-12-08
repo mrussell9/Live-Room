@@ -56,7 +56,7 @@ def width_wanted(d):
     """the strip width the spec gives for what this dump shows: clamp (floor (A / n), 64, 160)"""
     shown = [s for s in d['strips'] + d['summaries'] if s['visible']]
     groups = len(d['heads'])
-    A = d['viewWidth'] - 2 * groups
+    A = d['viewWidth'] - d['groupGap'] * groups   # (the 4 px gutter after each group)
     return max(64, min(160, A // len(shown))), len(shown), A
 def alive(pid):
     out = subprocess.run(['ps', '-p', str(pid), '-o', 'stat='], capture_output=True, text=True).stdout.strip()
@@ -89,6 +89,20 @@ try:
     check('View > Mixes, with its key (%s)' % view[1], view[1].startswith('Mixes |') and '2' in view[1])
     check('no menu item says "Mixer"; "Song mixer" stays (%s)' % [i for i in everything if 'ixer' in i], not any('Mixer' in i for i in everything) and any(i.startswith('Song mixer') for i in everything))
     check('View has no Send overview, Inspector or strip width (%s)' % view, not any(i.split(' | ')[0] in ('Send overview', 'Inspector', 'Wide', 'Narrow', 'Strip width') for i in view))
+
+    # --- Record take's song menu: captioned "Song" (owner's review, 2026-12-08: it was "Into"), and its New song field says what it is
+    rb = win['recordBand']
+    print('      Record take:', rb)
+    check('Record take\'s song menu is captioned "Song", whole, left of the menu (%r, fits %s)' % (rb['caption'], rb['captionFits']),
+          rb['caption'] == 'Song' and rb['captionFits'] and rb['captionRect']['x'] + rb['captionRect']['w'] <= rb['songRect']['x'])
+    check('...its help says it is the song the take is recorded into (%r)' % rb['songHelp'], rb['songHelp'].startswith('Record take records into this song'))
+    check('...no "Into" anywhere in it', 'Into' not in json.dumps(rb))
+    run('do mixertab newsongfield open', 'wait 300', 'do mixertab windowdump %s/window.json' % DRIVE)
+    rb = json.load(open(DRIVE + '/window.json'))['recordBand']
+    check('New song...\'s field shows "New song\'s name" when empty and says Record take records into it (%r, %r)' % (rb.get('fieldHint'), rb.get('fieldTooltip')),
+          rb.get('fieldHint') == "New song's name" and rb.get('fieldTooltip', '').startswith('Record take records into this song'))
+    run('do mixertab newsongfield close', 'wait 300', 'do mixertab windowdump %s/window.json' % DRIVE)
+    check('...Escape closes it, no song made', 'fieldHint' not in json.load(open(DRIVE + '/window.json'))['recordBand'])
 
     # --- the Main mix: no pinned strip, no Song strip, no letters, no sections; the toolbar's Output, no Hears the click
     check('the Main mix has no pinned strip (%s)' % d['pinned'], d['pinned'] == 'none' and 'master' not in d)

@@ -421,7 +421,8 @@ try:
           got[0] == outs[2] and got[1] and near(got[2], -8) and near(got[3], -12) and near(got[4], -26))
     run('do tab stage', 'wait 300')
     d = stage()
-    check('restart: a player selected, Player settings shown, the toolbar as before', d['selected'] != 0 and d['inspectorShown'] and not any(t['name'] in ('Update', 'Save as new...') for t in d['toolbar']))
+    check('restart: nobody selected, Player settings closed (it opens with a selection, owner 2026-12-08), the toolbar as before (%s, %s)' % (d['selected'], d['inspectorShown']),
+          d['selected'] == 0 and not d['inspectorShown'] and not any(t['name'] in ('Update', 'Save as new...') for t in d['toolbar']))
 finally:
     lr.stop(); time.sleep(1)
 
@@ -462,8 +463,10 @@ try:
     d = stage()
     check('removing the selected player selects another, never none (%s)' % d['selected'], d['selected'] in [m['player'] for m in d['markers']] and d['selected'] != victim and d['inspectorShown'])
     lone = [m['player'] for m in d['markers']]
-    run('do stagetab select none', 'wait 200')
-    check('a click on empty floor keeps the selection (%s)' % stage()['selected'], stage()['selected'] != 0)
+    run('do stagetab floor', 'wait 200')
+    d = stage()
+    check('a click on empty floor deselects and closes Player settings; the room is the whole width (%s, %s, %d)' % (d['selected'], d['inspectorShown'], d['room']['w']),
+          d['selected'] == 0 and not d['inspectorShown'] and d['room']['w'] == 2200)
 finally:
     lr.stop(); time.sleep(1)
 
@@ -499,7 +502,10 @@ pid = int(open(lr.WORK + '/pid').read())
 try:
     run('do tab stage', 'wait 600')
     d = stage()
-    check('an old stage-view.xml (editing, lockLevels) starts fine: Stage shown, no mode in the dump, Player settings shown (%s)' % d['inspector']['rect'], alive(pid) and d['inspectorShown'] and 'mode' not in d and 'editing' not in d)
+    check('an old stage-view.xml (editing, lockLevels) starts fine: Stage shown, no mode in the dump, Player settings closed (nobody selected)', alive(pid) and not d['inspectorShown'] and 'mode' not in d and 'editing' not in d)
+    run('do stagetab select %d' % d['markers'][0]['player'], 'wait 300')
+    d = stage()
+    check('...selecting a player opens it (%s)' % d['inspector']['rect'], d['inspectorShown'])
     check('...and its width is kept: Player settings %d px wide' % d['inspector']['rect']['w'], d['inspector']['rect']['w'] >= 370)
     d = lane_sweep('1240 wide Player settings', 12)
     check('...twelve players at 1240 with Player settings at 380 px take three lanes (%s)' % d['lanes'], d['lanes'] == 3)
@@ -514,6 +520,7 @@ start_copy(args=('--size', '1240', '760'))
 pid = int(open(lr.WORK + '/pid').read())
 try:
     run('do tab stage', 'wait 600')
+    run('do stagetab select %d' % stage()['markers'][0]['player'], 'wait 300')
     print('      Player settings at its usual width: %d px' % stage()['inspector']['rect']['w'])
     lane_sweep('1240', 12)
 finally:

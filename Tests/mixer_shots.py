@@ -59,7 +59,7 @@ def players(state): return [m for m in state['members']]
 def width_wanted(d):
     """the strip width the spec gives for what this dump shows, and n and A"""
     shown = [s for s in d['strips'] + d['summaries'] if s['visible']]
-    A = d['viewWidth'] - 2 * len(d['heads'])
+    A = d['viewWidth'] - d['groupGap'] * len(d['heads'])   # (the 4 px gutter after each group; the pinned strip's gutter is outside the view)
     return max(64, min(160, A // len(shown))), len(shown), A
 
 def width_check(d, label, n_wanted=None):
@@ -72,6 +72,17 @@ def width_check(d, label, n_wanted=None):
     check('%s: every strip is %d px, as the formula gives (%s)' % (label, w, widths), d['stripWidth'] == w and widths == [w])
     check('%s: scrolls only below 64 px a strip (%s)' % (label, d['scrolls']), d['scrolls'] == (n * 64 > A))
     check('%s: ticks only (compact) at 80 px and less, full scales above (%s)' % (label, compact), compact == {w <= 80})
+    shown = [s for s in d['strips'] + d['summaries'] if s['visible']]
+    cut = [(s['name'], s['rect']['w']) for s in shown if s['nameCut']]
+    check('%s: no channel name is cut short on its plate (%s; drawn as %s)' % (label, cut, sorted({s['nameAs'] for s in shown})[:6]), not cut)
+    plates = {(s['plateRect']['y'], s['plateRect']['h']) for s in shown}
+    check('%s: every plate the same height, %d name line(s), so the faders line up (%s)' % (label, d['nameLines'], plates), len(plates) == 1 and all(s['nameLines'] == d['nameLines'] for s in shown))
+    # one unit per player: a head over exactly its strips, tinted in their colour (the Room's grey), and a 4 px gutter between groups
+    heads = d['heads']
+    check('%s: every player\'s head is tinted in their colour, the Room\'s is not (%s)' % (label, [(h['name'], h['tinted']) for h in heads]),
+          all(h['tinted'] == (h['group'] != -3) for h in heads))
+    gaps = [b['rect']['x'] - (a['rect']['x'] + a['rect']['w']) for a, b in zip(heads, heads[1:])]
+    check('%s: a %d px gutter between one group and the next (%s)' % (label, d['groupGap'], sorted(set(gaps))), all(g == d['groupGap'] for g in gaps) and d['groupGap'] >= 4)
 
 def rig_of(i):
     time.sleep(0.3)
@@ -130,8 +141,14 @@ def width_sweep(width, height, pictures):
                 def overlap(a, b): return a['x'] < b['x'] + b['w'] and b['x'] < a['x'] + a['w'] and a['y'] < b['y'] + b['h'] and b['y'] < a['y'] + a['h']
                 print('      1240 toolbar:', [(t['name'], t['x'], t['w']) for t in tb])
                 check('1240, eight players: the toolbar\'s mix buttons, output menu and Hears the click do not overlap', not any(overlap(a, b) for i, a in enumerate(tb) for b in tb[i + 1:]))
-                # (Record take gives up "Into" first, for the mix buttons; once they are one menu it takes it back)
-                check('1240, eight players: Record take narrows for the mix buttons, or keeps "Into" once they are one menu (narrow %s, menu %s)' % (d['recordNarrow'], d['mixAsMenu']), d['recordNarrow'] != d['mixAsMenu'])
+                # (Record take gives up its "Song" caption first, for the mix buttons; once they are one menu it takes it back)
+                check('1240, eight players: Record take narrows for the mix buttons, or keeps "Song" once they are one menu (narrow %s, menu %s)' % (d['recordNarrow'], d['mixAsMenu']), d['recordNarrow'] != d['mixAsMenu'])
+                run('do mixertab windowdump %s/window.json' % DRIVE)
+                rb = json.load(open(DRIVE + '/window.json'))['recordBand']
+                check('...its caption reads "Song" while it has room, whole, and is gone while narrowed (%r, fits %s, narrow %s)' % (rb['caption'], rb['captionFits'], rb['narrow']),
+                      (rb['caption'] == '' and rb['narrow']) if d['recordNarrow'] else (rb['caption'] == 'Song' and rb['captionFits']))
+                if d['mixAsMenu']:
+                    run('do mixertab closemenu', 'wait 300', 'shot %s/mixes-8-players-1240-labels.png' % OUT)
                 check('...the output menu shows its whole text when there is room (%r, %d px)' % (d['outputText'], d['outputRect']['w']), not d['mixAsMenu'] or d['outputWhole'])
                 print('      1240 mix buttons:', [(b['name'], b['rect']['w'], b['visible'], b['cut']) for b in d['mixButtons']], ' as a menu:', d['mixAsMenu'], d['mixMenuText'])
                 check('1240, eight players: no mix name is cut short: the buttons each show their whole name, or they are one menu "Mix: %s" (%s)' % (d['mixMenuText'], d['mixAsMenu']),
@@ -163,7 +180,10 @@ try:
     tabs = [t['text'] for t in json.load(open(DRIVE + '/window.json'))['tabs']]
     check('the tab in the picture reads "Mixes" (%s)' % tabs, tabs == ['Stage', 'Mixes', 'Studio'])
     check('at least three players have mix buttons', len(d['mixButtons']) >= 4)
-    check('three players at 1440: Record take keeps "Into" and its full song menu (%s)' % d['recordNarrow'], not d['recordNarrow'])
+    check('three players at 1440: Record take keeps "Song" and its full song menu (%s)' % d['recordNarrow'], not d['recordNarrow'])
+    rb = json.load(open(DRIVE + '/window.json'))['recordBand']
+    check('...its caption reads "Song", not "Into", and fits (%r, %s); its help says what it is (%r)' % (rb['caption'], rb['captionFits'], rb['songHelp']),
+          rb['caption'] == 'Song' and rb['captionFits'] and rb['songHelp'].startswith('Record take records into this song'))
     check('the Main mix: no pinned strip, no Song strip, toolbar Output and no Hears the click',
           d['pinned'] == 'none' and not any(s['visible'] for s in d['strips'] if s['id'] == -2) and d['outputCaption'] == 'Output' and 'clickTick' not in d)
     width_check(d, '1440, Main mix of three players')
@@ -279,7 +299,7 @@ finally:
     lr.stop()
 
 # --- the strip width at 1440 and 1240: 3, 11, 17 and 18 strips
-width_sweep(1440, 900, {17: 'mixes-17-strips-1440.png'})
+width_sweep(1440, 900, {11: 'mixes-4-players-1440.png', 17: 'mixes-17-strips-1440.png'})
 width_sweep(1240, 760, {17: 'mixes-8-players-1240.png', 18: 'mixes-18-strips-1240-scrolls.png'})
 
 # --- no players: the empty state

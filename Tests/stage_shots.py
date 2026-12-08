@@ -1,6 +1,9 @@
 # Pictures of the Stage tab (redesign stage 3b, one home per setting) for comparing with Design/mockups/stage.html, and
 # the marker lane: for 1 to 8 players at 1440 and 1 to 12 at 1240 no marker overlaps another or any player's gear, and
-# as few lanes appear as hold every marker at 168 px or more (one, two, three). Silent test copy with its own data folder (Tests/lr.py); never
+# as few lanes appear as hold every marker at 168 px or more (one, two, three), with Player settings open and closed
+# (owner's review, 2026-12-08: it closes; the room and its lane then take the whole width). At 1240 x 760 after the type
+# step (one point larger everywhere) nothing in the toolbar is cut or overlapping, and Record take's "Song" caption gives
+# way in its turn. Silent test copy with its own data folder (Tests/lr.py); never
 # the real app.
 #   python3 Tests/stage_shots.py            the band (a copy of the real one) at 1440 and 1240, then an empty band
 # Pictures go to Design/build/stage3b/.
@@ -99,9 +102,17 @@ def sweep(width, height, pictures, most=8):
                 run('do stagetab add %d' % kinds[n - 2], 'wait 500')
             run('do stagetab select %d' % dump()['markers'][0]['player'], 'do stagetab quiet', 'wait 400')
             d = dump()
+            check('%d@%d: Player settings open with a player selected' % (n, width), d['inspectorShown'])
             lane_checks(d, n, width)
             if n in pictures:
                 run('shot %s/%s' % (OUT, pictures[n]))
+            # closed: the room takes the whole width, and the lane re-flows by the same rule
+            run('do stagetab select none', 'wait 400')
+            d = dump()
+            check('%d@%d: closed, the room is the whole width (%d of %d)' % (n, width, d['room']['w'], width), not d['inspectorShown'] and d['room']['w'] == width)
+            lane_checks(d, n, width)
+            if n in pictures:
+                run('shot %s/%s' % (OUT, pictures[n].replace('.png', '-closed.png')))
     finally:
         lr.stop()
 
@@ -110,14 +121,21 @@ lr.fresh_band()
 start_copy(args=('--size', '1440', '900'))
 try:
     time.sleep(3)   # (plugins settle)
-    run('do tab stage', 'wait 600', 'do stagetab quiet', 'wait 300', 'shot %s/stage-3-players.png' % OUT)
+    run('do tab stage', 'wait 600', 'do stagetab quiet', 'wait 300', 'shot %s/stage-3-players-closed.png' % OUT)
+    d = dump()
+    check('the Stage opens with nobody selected and Player settings closed; the room is the whole width (%s, %s)' % (d['selected'], d['room']['w']),
+          d['selected'] == 0 and not d['inspectorShown'] and d['room']['w'] == 1440)
+    run('do stagetab select %d' % d['markers'][0]['player'], 'do stagetab quiet', 'wait 400', 'shot %s/stage-3-players.png' % OUT)
     d = dump()
     names = [i['name'] for i in d['toolbar']]
     print('      toolbar:', names)
     check('the toolbar starts with Add player, enabled (%s)' % names[:2], (names[0].startswith('Add player') or names[0].startswith('+')) and d['toolbar'][0]['enabled'])
     check('the toolbar has no Perform / Edit, Update or Save as new... (%s)' % names, not any(n in ('Perform', 'Edit', 'Update', 'Save as new...') for n in names))
     check('Next is one button with the next scene\'s name or none (%s)' % [n for n in names if 'ext' in n], sum(1 for n in names if n.startswith('Next')) <= 1)
-    check('Player settings is shown, for the first player (%s)' % d['selected'], d['inspectorShown'] and d['inspector']['header'] == 'Player settings' and d['selected'] == d['markers'][0]['player'])
+    check('a click selects a player: Player settings opens, for them, at its width (%s, %s)' % (d['selected'], d.get('inspector', {}).get('rect')),
+          d['inspectorShown'] and d['inspector']['header'] == 'Player settings' and d['selected'] == d['markers'][0]['player'] and d['inspector']['rect']['w'] == d['inspectorWidth'])
+    cr, ir = d['inspector']['closeRect'], d['inspector']['rect']
+    check('...with a close x at the top right of its header (%s in %s)' % (cr, ir), cr['x'] + cr['w'] >= ir['x'] + ir['w'] - 2 and cr['y'] <= ir['y'] + 2 and cr['h'] <= 24 and cr['w'] >= 20)
     check('no marker overlaps Player settings', not any(overlap(m['rect'], d['inspector']['rect']) for m in d['markers']))
     lane_checks(d, len(d['markers']), 1440)
     ms = d['markers']
@@ -174,6 +192,42 @@ finally:
 # --- the marker lane, 1 to 8 players at 1440 and 1 to 12 at 1240 (the narrowest window; more than 8 players take a third lane)
 sweep(1440, 900, {4: 'stage-4-players-1440.png', 8: 'stage-8-players-1440.png'})
 sweep(1240, 760, {8: 'stage-8-players-1240.png', 10: 'stage-10-players-1240.png', 12: 'stage-12-players-1240.png'}, most=12)
+
+# --- 1240 x 760, the smallest window, after the type step: the toolbar's items whole and apart, Record take's caption
+lr.fresh_band()
+start_copy(args=('--size', '1240', '760'))
+try:
+    time.sleep(3)
+    run('do tab stage', 'wait 600', 'do stagetab quiet', 'wait 300', 'shot %s/stage-1240-closed.png' % OUT)
+    d = dump()
+    run('do stagetab select %d' % d['markers'][0]['player'], 'do stagetab quiet', 'wait 400', 'shot %s/stage-1240-open.png' % OUT)
+    d = dump()
+    run('do stagetab windowdump %s/window.json' % DRIVE)
+    w = json.load(open(DRIVE + '/window.json'))
+    rb = w['recordBand']
+    tb = d['toolbar']
+    print('      1240 toolbar:', [(t['name'], t['rect']['x'], t['rect']['w']) for t in tb], 'record take', rb['rect'], rb['caption'])
+    check('1240: no two toolbar items overlap', not any(overlap(a['rect'], b['rect']) for i, a in enumerate(tb) for b in tb[i + 1:]))
+    check('1240: no toolbar item reaches Record take (%s)' % rb['rect'], all(t['rect']['x'] + t['rect']['w'] <= rb['rect']['x'] for t in tb))
+    check('1240: Record take keeps its "Song" caption, whole (%r, fits %s)' % (rb['caption'], rb['captionFits']), rb['caption'] == 'Song' and rb['captionFits'])
+    check('1240: Add player keeps its words (%s)' % tb[0]['name'], tb[0]['name'].endswith('Add player'))
+    check('1240: Player settings fits beside the lane, nothing overlaps it', not any(overlap(m['rect'], d['inspector']['rect']) for m in d['markers']))
+    check('1240: the markers\' names fit their headers (%s)' % [(m['name'], m['nameWidth'], m['nameRoom']) for m in d['markers'] if m['nameWidth'] > m['nameRoom']],
+          all(m['nameWidth'] <= m['nameRoom'] for m in d['markers']))
+    # narrower still (a test copy may be made smaller than the app allows): the caption is the third thing to go
+    run('do stagetab windowsize 940 760', 'wait 800')
+    run('do stagetab windowdump %s/window.json' % DRIVE)
+    rb2 = json.load(open(DRIVE + '/window.json'))['recordBand']
+    d2 = dump()
+    names2 = [t['name'] for t in d2['toolbar']]
+    print('      940 toolbar:', names2, rb2['caption'])
+    check('narrower: Record take gives up its "Song" caption after the beat lights and the Next name, before Add player\'s words (%r, %s)' % (rb2['caption'], names2),
+          rb2['caption'] == '' and rb2['noCaption'] and not any(n == 'Beat' or n.startswith('Beat') for n in names2) and names2[0].endswith('Add player'))
+    run('do stagetab windowsize 1240 760', 'wait 600')
+    # the Studio at the smallest window, with the type a point larger (looked at by hand)
+    run('do tab studio', 'wait 1200', 'shot %s/studio-1240.png' % OUT, 'do tab stage', 'wait 300')
+finally:
+    lr.stop()
 
 # --- an empty band
 import xml.etree.ElementTree as ET
