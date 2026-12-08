@@ -534,6 +534,9 @@ public:
             ui::setHelp (*this, title, text);
     }
 
+    void mouseEnter (const MouseEvent&) override   { panel.room.setHover (ownerId); panel.repaint(); }
+    void mouseExit (const MouseEvent&) override    { if (panel.room.hoverId == ownerId) { panel.room.setHover (0); panel.repaint(); } }
+
     void mouseDown (const MouseEvent& e) override
     {
         // (a press on a marker selects; markers are not dragged: the gear is)
@@ -571,6 +574,7 @@ public:
     const int ownerId;
     String name;
     Colour identity;
+    int lane = 0;                      // which lane it stands in (1: the lower of two)
     bool hearsNothing = false;         // a player with a mix of their own, playing from no output
     bool hasMix = false;               // a player with a mix of their own: the header has the link to it
     Rectangle<int> hearsArea;
@@ -2494,34 +2498,91 @@ void StagePanel::readPresets()
 
 void StagePanel::placeMarkers()
 {
-    // Each marker stands on the floor just in front of its player's gear. (Step 4 puts them in a lane.)
+    /*  THE LANE (Design/03-stage.md 4.3). Markers stand in a lane along the front of the room, 8 px in from its
+        left, right and bottom, never over each other or the gear. With n in a lane L px wide each is
+        w = (L - 8 (n - 1)) / n wide, kept within 168 to 240. When n at 168 do not fit, two lanes: players in order
+        of where they stand, the 1st, 3rd... in the upper lane and the 2nd, 4th... in the lower one, each lane
+        with its own width. Inside a lane each marker wishes to stand under its player's gear; a pass from the
+        left and one from the right keep 8 px between them and the lane's ends. Then the room is told where the
+        lane's top is, so it draws the gear above it.
+    */
     const auto roomArea = room.getBounds();
-    Array<Rectangle<int>> placed;
+    const auto laneLeft = roomArea.getX() + 8, laneRight = roomArea.getRight() - 8, length = laneRight - laneLeft;
+    constexpr int gap = 8, smallest = 168, widest = 240;
+
+    struct Place { Marker* marker; float wish; int lane; };
+    std::vector<Place> order;
 
     for (auto* marker : markers)
     {
         const auto mat = room.matOf (marker->ownerId) + room.getPosition().toFloat();
-        const auto width = 196;
-        auto r = Rectangle<int> (width, marker->idealHeight()).withCentre ({ roundToInt (mat.getCentreX()), 0 }).withY (roundToInt (mat.getBottom()) + 4);
-        r = r.constrainedWithin (roomArea.reduced (4));
-
-        for (auto& other : placed)
-            if (other.intersects (r))
-            {
-                const auto right = r.withX (other.getRight() + 6), left = r.withRightX (other.getX() - 6);
-                r = (right.getRight() <= roomArea.getRight() - 4 ? right : left).constrainedWithin (roomArea.reduced (4));
-            }
-
-        placed.add (r);
-        marker->setBounds (r);
-        marker->layout();
-        marker->setVisible (room.isVisible() && ! mat.isEmpty());
+        order.push_back ({ marker, mat.isEmpty() ? (float) roomArea.getCentreX() : mat.getCentreX(), 0 });
     }
 
-    // the selected player's marker on top
+    std::stable_sort (order.begin(), order.end(), [] (const Place& a, const Place& b)
+    {
+        return a.wish != b.wish ? a.wish < b.wish : a.marker->ownerId < b.marker->ownerId;
+    });
+
+    const auto n = (int) order.size();
+    laneCount = n == 0 ? 0 : n * smallest + gap * (n - 1) > length ? 2 : 1;
+
+    for (int i = 0; i < n; ++i)
+        order[(size_t) i].lane = laneCount == 2 ? i % 2 : 0;
+
+    // each lane's height (its tallest marker), from the bottom up
+    int heights[2] {};
+
+    for (auto& p : order)
+        heights[p.lane] = jmax (heights[p.lane], p.marker->idealHeight());
+
+    const auto bottom = roomArea.getBottom() - 8;
+    int tops[2] {};
+    tops[laneCount == 2 ? 1 : 0] = bottom - heights[laneCount == 2 ? 1 : 0];
+
+    if (laneCount == 2)
+        tops[0] = tops[1] - gap - heights[0];
+
+    laneTop = laneCount == 0 ? roomArea.getBottom() : tops[0];
+
+    // the gear stands above the lane: if where that is changed, the room lays the band out again (and calls this again)
+    if (room.setFloorLimit (laneCount == 0 ? -1.0f : (float) (laneTop - roomArea.getY())))
+        return;
+
+    for (int lane = 0; lane < laneCount; ++lane)
+    {
+        std::vector<Place*> in;
+
+        for (auto& p : order)
+            if (p.lane == lane)
+                in.push_back (&p);
+
+        const auto k = (int) in.size();
+        const auto w = jlimit (smallest, widest, (length - gap * (k - 1)) / jmax (1, k));
+        std::vector<int> xs ((size_t) k);
+
+        for (int i = 0; i < k; ++i)   // left to right: where it wishes to be, or just after the one before
+            xs[(size_t) i] = jmax (roundToInt (in[(size_t) i]->wish) - w / 2, i > 0 ? xs[(size_t) i - 1] + w + gap : laneLeft, laneLeft);
+
+        for (int i = k; --i >= 0;)    // right to left: back inside the lane's right end, and before the one after
+            xs[(size_t) i] = jmin (xs[(size_t) i], i < k - 1 ? xs[(size_t) i + 1] - gap - w : laneRight - w, laneRight - w);
+
+        for (int i = 0; i < k; ++i)
+        {
+            auto* marker = in[(size_t) i]->marker;
+            marker->lane = lane;
+            marker->setBounds (xs[(size_t) i], tops[lane], w, marker->idealHeight());
+            marker->layout();
+            marker->setVisible (room.isVisible());
+        }
+    }
+
+    // (the selected player's marker on top, for its outline)
     for (auto* marker : markers)
         if (marker->ownerId == room.selectedId)
             marker->toFront (false);
+
+    repaint();   // (the leaders)
 }
 
 //==============================================================================
@@ -2792,6 +2853,36 @@ Rectangle<int> StagePanel::noticeArea() const
 
 void StagePanel::paintOverChildren (Graphics& g)
 {
+    // the leaders: a thin line in the player's colour from the front of their gear to the top of their marker.
+    // With two lanes, the lower lane's would run behind the upper markers: only the selected and the pointed-at
+    // player's are drawn then, on top (one line crossing a marker at a time, never a web of them).
+    if (room.isVisible() && addSheet == nullptr)
+    {
+        for (auto* marker : markers)
+        {
+            const auto selected = marker->ownerId == room.selectedId, pointed = marker->ownerId == room.hoverId;
+
+            if (! marker->isVisible() || (marker->lane == 1 && ! selected && ! pointed))
+                continue;
+
+            const auto mat = room.matOf (marker->ownerId) + room.getPosition().toFloat();
+
+            if (mat.isEmpty())
+                continue;
+
+            const auto box = marker->getBounds().toFloat();
+            const auto from = Point<float> (mat.getCentreX(), mat.getBottom());
+            const auto to = Point<float> (jlimit (box.getX() + 12.0f, box.getRight() - 12.0f, from.x), box.getY());
+
+            if (to.y <= from.y + 1.0f)
+                continue;
+
+            auto* owner = engine.find (marker->ownerId);
+            g.setColour (selected ? ui::sel : owner != nullptr ? colourOf (*owner).withAlpha (0.6f) : ui::text3);
+            g.drawLine ({ from, to }, 1.0f);
+        }
+    }
+
     if (const auto area = noticeArea(); ! area.isEmpty())   // a take is being recorded and some live instruments are left out
     {
         g.setColour (ui::bg2.withAlpha (0.96f));
@@ -3446,6 +3537,16 @@ String StagePanel::test (const StringArray& w)
             }
 
             o->setProperty ("rect", rectIn (*mk, mk->getLocalBounds(), *window));
+            o->setProperty ("lane", mk->lane);
+            o->setProperty ("mat", rectIn (room, room.matOf (mk->ownerId).getSmallestIntegerContainer(), *window));
+            Array<var> gear;   // (every piece of the player's gear drawn in the room)
+
+            for (auto* c : room.getChildren())
+                if (auto* mc = dynamic_cast<MemberComponent*> (c))
+                    if (auto* gm = engine.find (mc->memberId); gm != nullptr && (gm->id == mk->ownerId || gm->ownerId == mk->ownerId))
+                        gear.add (rectIn (*mc, mc->spriteArea.getSmallestIntegerContainer(), *window));
+
+            o->setProperty ("gear", gear);
             Array<var> rows;
 
             for (auto& r : mk->rows)
@@ -3483,6 +3584,8 @@ String StagePanel::test (const StringArray& w)
         }
 
         root->setProperty ("markers", list);
+        root->setProperty ("lanes", laneCount);
+        root->setProperty ("laneTop", window->getLocalPoint (this, Point<int> (0, laneTop)).y);
         File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
     }
     else

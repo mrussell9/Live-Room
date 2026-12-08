@@ -114,6 +114,7 @@ private:
     std::unique_ptr<EmptyCard> emptyCard;
     std::map<int, String> presetNames; // by instrument id: what readPresets last found
     int presetTurn = 0, presetTicks = 0, recordingTicks = 0;
+    int laneCount = 0, laneTop = 0;    // the markers' lanes along the front of the room (0, 1 or 2), and the top of the upper one
     String openedRow;                  // (a test copy: the Player settings row a warning's click opened, last)
     Component hidden;                  // the input and plugin menus are the Stage's own ChannelControls, borrowed
     int menuTarget = 0;

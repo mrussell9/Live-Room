@@ -175,7 +175,8 @@ Point<float> RoomComponent::constrain (Point<float> pos) const
     // Keep members on the floor and inside the part of the room that's on screen.
     const auto area = imageArea();
     const auto left = (60.0f - area.getX()) / area.getWidth(), right = ((float) getWidth() - 60.0f - area.getX()) / area.getWidth();
-    const auto bottom = ((float) getHeight() - (float) labelHeight - 50.0f - area.getY()) / area.getHeight();   // room for the name plate
+    const auto front = floorLimit >= 0.0f ? floorLimit - 12.0f : (float) getHeight() - 60.0f;   // (above the Stage's marker lane)
+    const auto bottom = (front - area.getY()) / area.getHeight();
     return { jlimit (jmax (0.04f, left), jmin (0.96f, right), pos.x),
              jlimit (art::floorTop + 0.04f, jmax (art::floorTop + 0.05f, jmin (0.97f, bottom)), pos.y) };
 }
@@ -228,6 +229,13 @@ void RoomComponent::paint (Graphics& g)
             g.setColour (ui::sel);
             g.drawEllipse (floor, 1.5f);
         }
+        else if (mat.ownerId == hoverId)   // (their marker is pointed at)
+        {
+            g.setColour (Colours::black.withAlpha (0.25f));
+            g.drawEllipse (floor, 3.0f);
+            g.setColour (ui::sel.withAlpha (0.55f));
+            g.drawEllipse (floor, 1.0f);
+        }
     }
 }
 
@@ -264,6 +272,16 @@ void RoomComponent::pick (int memberId)
 
     auto* m = engine.find (memberId);
     select (m != nullptr && m->ownerId != 0 ? m->ownerId : memberId);
+}
+
+bool RoomComponent::setFloorLimit (float y)
+{
+    if (std::abs (y - floorLimit) < 0.5f)
+        return false;
+
+    floorLimit = y;
+    layoutMembers();
+    return true;
 }
 
 Rectangle<float> RoomComponent::matOf (int ownerId) const
@@ -388,13 +406,6 @@ void RoomComponent::layoutMembers()
         if (owner->ownerId != 0)
             continue;
 
-        // Size follows the room's perspective, though things at the back are enlarged a little to stay readable.
-        const auto y = jmax (owner->pos.y, art::floorTop + 0.02f);
-        const auto zoom = jmap (jlimit (art::floorTop, 1.0f, y), art::floorTop, 1.0f, art::zoomAtBack, art::zoomAtFront);
-        const auto pixelsPerMetre = art::pixelsPerMetre (y, area.getHeight()) * zoom;
-        const auto depthPixels = art::depthToScreen * pixelsPerMetre;
-        const Point<float> centre (area.getX() + owner->pos.x * area.getWidth(), area.getY() + y * area.getHeight());
-
         const auto instruments = engine.instrumentsOf (*owner);
         auto* mic = owner->type == InstrumentType::vocals ? owner : engine.micOf (owner->id);
         Array<Item> items;
@@ -438,6 +449,31 @@ void RoomComponent::layoutMembers()
             }
         }
 
+        // Size follows the room's perspective, though things at the back are enlarged a little to stay readable.
+        // The front of the gear stays 12 px above the Stage's marker lane: where it is drawn moves back, the
+        // stored position does not.
+        auto y = jmax (owner->pos.y, art::floorTop + 0.02f);
+        float pixelsPerMetre = 0.0f, depthPixels = 0.0f;
+        const auto scaleAt = [&] (float at)
+        {
+            const auto zoom = jmap (jlimit (art::floorTop, 1.0f, at), art::floorTop, 1.0f, art::zoomAtBack, art::zoomAtFront);
+            pixelsPerMetre = art::pixelsPerMetre (at, area.getHeight()) * zoom;
+            depthPixels = art::depthToScreen * pixelsPerMetre;
+        };
+        scaleAt (y);
+
+        for (int i = 0; i < 8 && floorLimit >= 0.0f; ++i)
+        {
+            const auto excess = area.getY() + y * area.getHeight() + inFront * depthPixels - (floorLimit - 12.0f);
+
+            if (excess <= 0.5f || y <= art::floorTop + 0.021f)
+                break;
+
+            y = jmax (art::floorTop + 0.02f, y - excess / area.getHeight());
+            scaleAt (y);
+        }
+
+        const Point<float> centre (area.getX() + owner->pos.x * area.getWidth(), area.getY() + y * area.getHeight());
         const auto margin = 0.1f;
         const Rectangle<float> mat (centre.x + (left - margin) * pixelsPerMetre, centre.y - behind * depthPixels,
                                     (right - left + margin * 2.0f) * pixelsPerMetre, (behind + inFront) * depthPixels);

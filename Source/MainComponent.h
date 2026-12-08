@@ -261,18 +261,22 @@ public:
     Rectangle<float> matOf (int ownerId) const;     // the patch of floor a player's gear stands on (empty if none)
     Rectangle<float> imageArea() const;             // where the room picture is drawn
     Point<float> constrain (Point<float> pos) const;
+    /** The Stage's marker lane starts at this y (the room's own): gear is drawn no lower than 12 px above it. The
+        stored positions are not changed. -1: no lane. True if it changed (the band was laid out again). */
+    bool setFloorLimit (float y);
+    void setHover (int ownerId)       { if (hoverId != ownerId) { hoverId = ownerId; repaint(); } }   // a player's marker is pointed at: their gear is ringed
 
     Engine& engine;
-    int selectedId = 0;
+    int selectedId = 0, hoverId = 0;
     std::function<void()> onSelectionChanged, onLayout;
     std::function<void (int memberId)> onPick;         // (without it, a click selects the player)
     std::function<void (int memberId, Component* target)> onActivate, onContextMenu;
 
-    static constexpr int labelHeight = 96;   // room kept under the front-most player for their marker
 
 private:
     struct Mat { int ownerId; Rectangle<float> area; bool visible; };
 
+    float floorLimit = -1.0f;
     OwnedArray<MemberComponent> components;
     Array<Mat> mats;                  // the patch of floor each member's gear stands on
 
