@@ -32,6 +32,7 @@ def fresh_band():
             for own in member.findall(tag): member.remove(own)            # (the drummer's own kit setup: each check makes its own)
         member.attrib.pop('midiInput', None)                            # (and which MIDI device plays them)
         if member.find('PLUGIN') is None: member.set('input', '-1'); member.attrib.pop('inputRight', None) # (nothing on the real interface's inputs is heard straight through)
+        if int(member.get('input', '-1')) >= 1000: member.set('input', '-1'); member.attrib.pop('inputRight', None) # (nor on the second device it was taken away from: the real drums' stereo pair from the kit module is on it)
     # (the real band's drummer may be without Superior Drummer at the moment: the checks borrow it from a kept copy)
     drummer = next((m for m in root.findall('Member') if m.get('type') == '0'), None)
     kept = REAL + '/session.xml.before-velocity3'
