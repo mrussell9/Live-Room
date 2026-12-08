@@ -198,9 +198,21 @@ try:
     run('do stagetab key escape', 'wait 200')
     # while a take is recorded (shown as then, without recording anything: the Record take button is not lit in this
     # picture): the sentence naming who is left out, and their rows
+    # (for the picture one amp is left with nothing plugged in: a live instrument with its amp plugin, its input taken away)
+    amp = next(((m['name'], r) for m in state()['members'] for r in m['rig'] if r['plugin'] and r['live'] and r['type'] != 'Drums' and not r['mic'] and r['input'] >= 0 and r['midiInput'] == ''), None)
+    if amp is not None: lr.cmd(a='input', id=amp[1]['id'], ch=-1, wait=0.4)
     run('do stagetab pick unrecorded on', 'do stagetab quiet', 'wait 500', 'shot %s/recording-notice.png' % OUT)
     d = dump()
     check('the recording picture has the not-recorded sentence (%r)' % d['notice'], d['notice'].startswith('Not being recorded: '))
+    if amp is not None:   # (an amp with its plugin and no input chosen: left out, and said so)
+        arow = next(r for m in d['markers'] for r in m['rows'] if r['id'] == amp[1]['id'])
+        want = "%s's %s (no input chosen)" % (amp[0], amp[1]['label'].lower())
+        check('...naming the amp with no input, %r, its row saying so with no R (%r, %r)' % (want, arow['line'], arow['letters']),
+              want in d['notice'] and arow['line'] == 'No input chosen: not being recorded' and arow['dot'] == 'orange' and 'R:' not in arow['letters'] and not arow['wash'])
+        lr.cmd(a='input', id=amp[1]['id'], ch=amp[1]['input'], wait=0.4)   # (the copy's device may have fewer inputs than the band's: it gives the nearest it has)
+        check('...and with an input again (%s, was %s) the take would record it' % (rig_of(amp[1]['id'])['input'], amp[1]['input']), rig_of(amp[1]['id'])['input'] >= 0 and next(r for m in dump()['markers'] for r in m['rows'] if r['id'] == amp[1]['id'])['records'])
+    else:
+        print('      (no live amp with an input in this band: the no-input rule is not in the picture)')
     kit = rig_of(lr.DRUMS)
     if 'Superior' in (kit['plugin'] or '') and kit['midiInput'] == '':   # (a kit with its plugin and no MIDI device chosen: left out, and said so)
         krow = next(r for m in d['markers'] for r in m['rows'] if r['id'] == lr.DRUMS)

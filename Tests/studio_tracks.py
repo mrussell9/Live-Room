@@ -1,6 +1,7 @@
 # Studio: deleting a folder deletes what is in it (see the end). A track added in the Studio never goes into "Full Band Live Takes". The band's own tracks live in that folder;
 # arming a player in the Studio makes (and arms) tracks of their own outside it, and the next band take leaves those
-# where they are. A band take leaves out a kit that no MIDI device plays (no silent tracks for it).
+# where they are. A band take leaves out a kit that no MIDI device plays, and an amp with no input chosen (no silent
+# tracks for either).
 # No hits are played; everyone is muted. Run: python3 Tests/studio_tracks.py
 import lr, sys, time
 from lr import *
@@ -13,6 +14,9 @@ def tracks(): return [t for t in st()['tracks'] if t['kind'] != 'folder']
 def mine(inside=None):
     f = st().get('bandFolder', 0)
     return [t for t in tracks() if t.get('memberId') == lr.DRUMS and (inside is None or (f != 0 and t['parent'] == f) == inside)]
+def of(member, inside=None):
+    f = st().get('bandFolder', 0)
+    return [t for t in tracks() if t.get('memberId') == member and (inside is None or (f != 0 and t['parent'] == f) == inside)]
 def band_take(seconds=1.5):
     cmd(a='bandRecord', wait=seconds + 1.0); cmd(a='bandStop', wait=2.5)
 
@@ -20,20 +24,41 @@ fresh_band(); start(); quiet_band()
 try:
     cmd(a='mute', id=lr.DRUMS, on=True); cmd(a='countIn', bars=0, wait=0.3)
 
-    # the kit has its plugin and no MIDI device chosen (the test band's): nothing plays it, so a band take leaves it out
+    # the kit has its plugin and no MIDI device chosen (the test band's): nothing plays it, so a band take leaves it out.
+    # An amp with nothing plugged into it is left out the same way: a live instrument with its amp or effect plugin and
+    # no input chosen (taken away here) gets no silent wet and dry tracks; with an input it is recorded.
     def kit(): return next(r for m in get('/state')['members'] for r in m['rig'] if r['id'] == lr.DRUMS)
+    def rig(i): return next(r for m in get('/state')['members'] for r in m['rig'] if r['id'] == i)
     def takes(): return len(get('/state')['band']['takes'])
+    amp = next((r for m in get('/state')['members'] for r in m['rig']
+                if r['id'] != lr.DRUMS and r['plugin'] and r['live'] and r['type'] != 'Drums' and not r['mic'] and r['input'] >= 0 and r['midiInput'] == ''), None)
+    A = amp['id'] if amp is not None else None
+    if A is None: print('        (no live amp with an input in this band: the no-input rule is not checked here)')
+    else:
+        print('        the amp: %s on %s, input %d' % (amp['label'], amp['plugin'], amp['input']))
+        cmd(a='input', id=A, ch=-1, wait=0.4)
+        check('the amp is on No input, still live with its plugin', rig(A)['input'] == -1 and rig(A)['live'] and rig(A)['plugin'] == amp['plugin'], rig(A))
+    kit_out = bool(kit()['plugin']) and kit()['midiInput'] == ''
     without = 0
-    if kit()['plugin'] and kit()['midiInput'] == '':
+    if kit_out or A is not None:
         band_take()
-        check('a band take with no MIDI device chosen for the kit makes no track for the drummer', not mine(), mine())
         without = takes()   # (1: the rest of the band was recorded; 0: there was nobody else to record, and no take was made)
-        print('        the take without the kit: %d take(s), tracks %s' % (without, [t['name'] for t in tracks()]))
-        check('...and the rest of the band is one take in the folder, or with nobody else to record nothing is made',
-              (without == 1 and st().get('bandFolder', 0) != 0 and len(tracks()) >= 2) or (without == 0 and not tracks()), (without, [t['name'] for t in tracks()]))
-        cmd(a='midiInput', id=lr.DRUMS, device='*', wait=0.3)   # (every MIDI device; a test copy listens to no real one)
+        print('        the take without them: %d take(s), tracks %s' % (without, [t['name'] for t in tracks()]))
+        if kit_out: check('a band take with no MIDI device chosen for the kit makes no track for the drummer', not mine(), mine())
+        if A is not None: check('a band take with no input chosen for an amp makes no track for it', not of(A), of(A))
+        if kit_out:
+            check('...and the rest of the band is one take in the folder, or with nobody else to record nothing is made',
+                  (without == 1 and st().get('bandFolder', 0) != 0 and len(tracks()) >= 2) or (without == 0 and not tracks()), (without, [t['name'] for t in tracks()]))
+            cmd(a='midiInput', id=lr.DRUMS, device='*', wait=0.3)   # (every MIDI device; a test copy listens to no real one)
+        if A is not None:
+            cmd(a='input', id=A, ch=amp['input'], wait=0.4)   # (the copy's device may have fewer inputs than the band's: it gives the nearest it has)
+            print('        the amp\'s input again: %d' % rig(A)['input'])
 
     band_take()
+    if A is not None:
+        got = of(A, True)
+        check('with an input chosen the next band take records the amp: its wet and dry tracks in the folder, a clip on each',
+              rig(A)['input'] >= 0 and len(got) == 2 and not of(A, False) and all(len(t['clips']) == 1 for t in got), got)
     folder = st().get('bandFolder', 0)
     check('a band take makes the folder, with the drummer\'s tracks in it', folder != 0 and len(mine(True)) == 2 and not mine(False), (folder, mine()))
     everyone = len(tracks())
@@ -56,17 +81,23 @@ try:
     check('the next band take leaves the Studio tracks outside', sorted(t['id'] for t in mine(False)) == ids and len(mine(True)) == 2, mine())
     check('and makes no more tracks', len(tracks()) == everyone + 3, [t['name'] for t in tracks()])
 
-    # the kit's device taken away again: the next band take records nothing onto the tracks the kit already has in the folder
+    # the kit's device taken away again (and the amp's input): the next band take records nothing onto the tracks they already have in the folder
     def clips(ts): return sum(len(t['clips']) for t in ts)
-    rest = lambda: [t for t in tracks() if t['parent'] == folder and t.get('memberId') != lr.DRUMS]
+    rest = lambda: [t for t in tracks() if t['parent'] == folder and t.get('memberId') not in (lr.DRUMS, A)]
     had = (clips(mine(True)), clips(rest()), takes(), len(tracks()))
+    had_amp = clips(of(A, True)) if A is not None else 0
     cmd(a='midiInput', id=lr.DRUMS, device='', wait=0.3)
+    if A is not None: cmd(a='input', id=A, ch=-1, wait=0.4)
     band_take()
     now = (clips(mine(True)), clips(rest()), takes(), len(tracks()))
     again = now[2] - had[2]   # (1 if there was anyone else to record)
     check('with the kit\'s MIDI device taken away, the next band take puts nothing on the kit\'s tracks in the folder, and arms none of them',
           now[0] == had[0] and now[3] == had[3] and not any(t['armed'] for t in mine(True)), (had, now, mine(True)))
     check('...while the rest of the band is recorded as before', (again == 1 and now[1] > had[1]) or (again == 0 and not rest()), (had, now))
+    if A is not None:
+        check('with the amp\'s input taken away, that take puts nothing on the amp\'s tracks in the folder, makes none, and arms none of them',
+              rig(A)['input'] == -1 and clips(of(A, True)) == had_amp and len(of(A)) == 2 and not any(t['armed'] for t in of(A)), (had_amp, of(A)))
+        cmd(a='input', id=A, ch=amp['input'], wait=0.4)
     cmd(a='midiInput', id=lr.DRUMS, device='*', wait=0.3)
 
     # deleting the folder takes its tracks and the band's takes with it, and nothing else; one undo puts it all back

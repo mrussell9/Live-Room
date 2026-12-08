@@ -1,8 +1,9 @@
 # The Stage tab (redesign stage 3), behaviour: what Tests/stage_shots.py (pictures, a first set of checks) does not cover.
 # Perform / Edit and the lock on a marker, M, the live light in each mode, the Add player sheet reaching the engine, the
 # inspector's edits reaching the engine and surviving a restart, Remove (the confirm's action), scenes, Record take with no
-# band, Record take refusing a band whose only instrument is a kit with no MIDI device ("Nothing can be recorded yet: ..."),
-# and the "Not being recorded" sentence (a kit with no MIDI device chosen among those left out), the selection going to the Mixer and back. Silent test copy, its own data
+# band, Record take refusing a band whose only instruments are a kit with no MIDI device and an amp with no input ("Nothing can be
+# recorded yet: ..."), and the "Not being recorded" sentence (a kit with no MIDI device chosen and an amp with no input chosen among
+# those left out), the selection going to the Mixer and back. Silent test copy, its own data
 # folder (Tests/lr.py); never the real app. Nothing here records or makes sound. Drives the panel through
 # `do stagetab ...` (StagePanel::test, reached from Source/Studio/StudioTest.cpp).
 #   python3 Tests/stage_tab.py
@@ -257,6 +258,27 @@ try:
     check('...and the marker says there is no input, in orange (%r)' % (mrow(d, electric)['line'],), mrow(d, electric)['line'] == 'No input chosen' and mrow(d, electric)['dot'] == 'orange')
     src = section(d, 'Input')['rows'][0]
     check('...and the inspector\'s Source says the same words (%r)' % src, src == 'Source=No input chosen')
+    # an amp with nothing plugged into it: an instrument with its amp or effect plugin and no input chosen is left out of a
+    # take, like any other instrument with no input (no silent track)
+    check('Yash\'s electric keeps its amp plugin (%r) and is live' % rig(electric)['plugin'], rig(electric)['plugin'] != '' and rig(electric)['live'])
+    d, left_out, recorded = unrecorded()
+    erow = mrow(d, electric)
+    check('an instrument with its amp plugin and no input chosen would not be recorded (%s)' % sorted(left_out), ('Yash', 'Electric') in left_out and ('Yash', 'Electric') not in recorded and not erow['records'])
+    check('...its row reads "No input chosen: not being recorded", in orange (%r, %s)' % (erow['line'], erow['dot']), (erow['line'], erow['dot']) == ('No input chosen: not being recorded', 'orange'))
+    check('...with no R light and no red wash (%r)' % erow['letters'], 'R:' not in erow['letters'] and not erow['wash'])
+    check('...and the sentence names it "Yash\'s electric (no input chosen)" (%r)' % d['notice'], "Yash's electric (no input chosen)" in d['notice'])
+    lr.cmd(a='input', id=electric, ch=was_in, wait=0.3)   # (the copy's device may have fewer inputs than the band's: it gives the nearest it has)
+    d2, left2, recorded2 = unrecorded()
+    e2 = mrow(d2, electric)
+    check('with its input chosen again (%s) the take would record it: R, the wash, and the sentence no longer names it (%r, %r, %r, wash %s)' % (rig(electric)['input'], d2['notice'], e2['line'], e2['letters'], e2['wash']),
+          rig(electric)['input'] >= 0 and ('Yash', 'Electric') in recorded2 and e2['records'] and 'R:on' in e2['letters'] and e2['wash']
+          and not named(d2['notice'], 'Yash', 'Electric') and 'not being recorded' not in e2['line'] and 'No input' not in e2['line'])
+    lr.cmd(a='input', id=electric, ch=-1, wait=0.3)
+    d3, left3, recorded3 = unrecorded()
+    check('on No input again it is left out again, the same sentence as before', rig(electric)['input'] == -1 and d3['notice'] == d['notice'] and ('Yash', 'Electric') in left3)
+    run('do stagetab pick unrecorded off', 'wait 300')
+    d = dump()
+    check('at Stop its row reads "No input chosen" again (%r)' % mrow(d, electric)['line'], d['notice'] == '' and mrow(d, electric)['line'] == 'No input chosen' and mrow(d, electric)['dot'] == 'orange')
     run('do stagetab live %d' % acoustic, 'wait 500')
     row = mrow(dump(), electric)
     check('on standby, the missing input is grey, not orange (%r, %s)' % (row['line'], row['dot']), not rig(electric)['live'] and row['line'] == 'No input chosen' and row['dot'] == 'grey')
@@ -404,7 +426,7 @@ finally:
     lr.stop()
 
 # ============================================================ a band whose only instrument is a kit with no MIDI device
-# (the take leaves such a kit out, so Record take refuses: it says why, not "nobody in the band")
+# (the take leaves such a kit out, so Record take refuses: it says why, not "nobody in the band"; then an amp with no input beside it)
 lr.fresh_band()
 tree = ET.parse(lr.DATA + '/session.xml'); root = tree.getroot()
 drummer = next((m for m in root.findall('Member') if m.get('type') == '0' and 'Superior' in ((m.find('PLUGIN').get('name', '') if m.find('PLUGIN') is not None else ''))), None)
@@ -430,6 +452,23 @@ else:
         want = "Nothing can be recorded yet: %s's %s (no drum kit chosen)." % (members[0]['name'], kit['label'].lower())
         check('Record take refuses and says why: %r (%r)' % (want, said), said == want)
         check('...and nothing was recorded, counted in or made', taking() == rec0 and not rec0['recording'] and not rec0['countingIn'])
+        # a bass with its amp plugin and no input chosen joins the band: it is left out too, and the refusal names both
+        run('do stagetab sheet on', 'do stagetab sheet tile 3', 'do stagetab sheet name Sam', 'do stagetab sheet sound Darkglass', 'wait 200', 'do stagetab sheet add', 'wait 900')
+        sam = next((m for m in state()['members'] if m['name'] == 'Sam'), None)
+        check('Sam is added with a bass on its amp plugin (%r)' % (sam and sam['rig'][0]['plugin']), sam is not None and 'Darkglass' in sam['rig'][0]['plugin'] and sam['rig'][0]['live'])
+        if sam is not None:
+            SB = sam['rig'][0]['id']
+            print('      Sam\'s bass as added: input %s' % rig(SB)['input'])
+            lr.cmd(a='input', id=SB, ch=-1, wait=0.4)
+            check('...and no input chosen (%s)' % rig(SB)['input'], rig(SB)['input'] == -1)
+            brow = mrow(dump(), SB)
+            check('its row reads "No input chosen", in orange (%r, %s)' % (brow['line'], brow['dot']), (brow['line'], brow['dot']) == ('No input chosen', 'orange'))
+            rec1 = taking()
+            run('do stagetab windowkey R', 'wait 1500')
+            said = state()['studio']['message']
+            want = "Nothing can be recorded yet: %s's %s (no drum kit chosen), Sam's %s (no input chosen)." % (members[0]['name'], kit['label'].lower(), rig(SB)['label'].lower())
+            check('Record take refuses and names both, each with its row\'s reason: %r (%r)' % (want, said), said == want)
+            check('...and nothing was recorded, counted in or made', taking() == rec1 and not rec1['recording'] and not rec1['countingIn'])
     finally:
         lr.stop()
 

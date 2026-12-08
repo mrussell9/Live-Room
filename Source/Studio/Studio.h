@@ -3,6 +3,7 @@
 #include "Project.h"
 
 class Engine;
+struct Member;
 
 /** The Studio: Live Room's recorder and timeline. It plays a Project (Project.h) through the same band,
     plugins and mixer as the live room, and records the band into it.
@@ -68,10 +69,19 @@ public:
         isRecordingMember: a take is being recorded (recordBand or record(), count-in included) and it has at
         least one track of this member (Member::uid). Becomes false when the take stops.
         wouldRecordInBandTake: recordBand() pressed now would record this member: the same rule recordBand uses
-        (on the band, not on standby, with a plugin or an input; an instrument played over MIDI with no MIDI
-        device chosen is left out, unless it is a drum kit heard as its module's own sound). False for an unknown uid. */
+        (on the band, not on standby, and given what plays it: an instrument played over MIDI with no MIDI
+        device chosen is left out, unless it is a drum kit heard as its module's own sound; so is any other
+        instrument with no input chosen, with an amp or effect plugin or without). False for an unknown uid. */
     bool isRecordingMember (const String& uid) const;
     bool wouldRecordInBandTake (const String& uid) const;
+    /** What this instrument has not been given that it cannot be heard without, in the words shown for it:
+        "No input chosen" (it comes in through an input and none is chosen), or for one played over MIDI with
+        no MIDI device chosen "No drum kit chosen" / "No keyboard chosen" / "No MIDI device chosen". Empty when
+        nothing is missing. Every live instrument wouldRecordInBandTake leaves out has one, and it is the reason:
+        the Stage's rows, inspector and "Not being recorded" sentence and recordBand's refusal all take the words
+        from here, the only place they are written. (A kit heard as its module's own sound can have one and
+        still be recorded.) Message thread only (reads Member). */
+    static String notChosen (const Member&);
     ValueTree bandFolder (bool createIfMissing);
 
     // ---- transport

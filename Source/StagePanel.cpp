@@ -88,10 +88,9 @@ const String recName = "Recording";
 String recHelp (const String& take)          { return "This instrument is being recorded" + (take.isNotEmpty() ? " into " + take.toLowerCase() : String()) + "."; }
 const String meterHelp = "How loud this is right now, after its level and mute. The white line holds the last peak.";
 const String soundName = "Sound";
-const String noInput = "No input chosen";
+// (what an instrument has not been given, "No input chosen", "No drum kit chosen" / "No keyboard chosen" / "No MIDI
+//  device chosen", is worded by studio::Studio::notChosen, which is also Record take's reason for leaving it out)
 const String noInputHelp = "Nothing is plugged in for this yet." + dot + "Click: choose the input";
-// (an instrument played over MIDI names what plugs in: a drum kit, a keyboard)
-String noMidi (InstrumentType type)          { return type == InstrumentType::drums ? "No drum kit chosen" : type == InstrumentType::keys ? "No keyboard chosen" : "No MIDI device chosen"; }
 String noMidiHelp (InstrumentType type)
 {
     return String (type == InstrumentType::drums ? "Choose the MIDI device your kit is plugged in as."
@@ -110,7 +109,7 @@ String soundHelp (const String& plugin, const String& preset)
 }
 // while a take is recorded: the live instruments left out of it, kept on screen until Stop
 // "Not being recorded: Yash's vocals (no input chosen), Mason's drums (no drum kit chosen)."
-// (who is left out is Studio's rule, wouldRecordInBandTake; the reason is the row's own line)
+// (who is left out is Studio's rule, wouldRecordInBandTake; the reason is the row's own line, Studio's notChosen)
 String leftOut (const String& player, const String& instrument, const String& why)   { return player + "'s " + instrument.toLowerCase() + " (" + why.toLowerCase() + ")"; }
 String unrecorded (const StringArray& who)   { return "Not being recorded: " + who.joinIntoString (", ") + "."; }
 String notRecordedLine (const String& why)   { return why + ": not being recorded"; }
@@ -2017,12 +2016,13 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
     list.addSection (words::inputSection, words::inputSectionHelp);
     auto source = InspectorList::slot (words::sourceLabel, {}, true, words::inputSection, words::sourceHelpFor (o.name, instrument, m.isInstrumentPlugin()));
 
-    if (m.isInstrumentPlugin())
-        source.text = m.midiInput.isEmpty() ? words::noMidi (m.type) : m.midiInput == Member::everyMidiDevice ? words::everyMidi
+    if (const auto missing = studio::Studio::notChosen (m); missing.isNotEmpty())
+        source.text = missing;
+    else if (m.isInstrumentPlugin())
+        source.text = m.midiInput == Member::everyMidiDevice ? words::everyMidi
                     : engine.midiInputAway (m) ? words::deviceAway (m.midiInput) : m.midiInput;
     else
-        source.text = m.inputChannel < 0 ? words::noInput
-                    : engine.inputName (m.inputChannel) + (m.takesPair() && m.inputRight >= 0 ? " + " + String (m.inputRight % Engine::secondInputBase + 1) : String());
+        source.text = engine.inputName (m.inputChannel) + (m.takesPair() && m.inputRight >= 0 ? " + " + String (m.inputRight % Engine::secondInputBase + 1) : String());
 
     source.colour = (m.isInstrumentPlugin() ? m.midiInput.isEmpty() || engine.midiInputAway (m) : m.inputChannel < 0) ? (m.standby ? ui::text3 : ui::warn) : Colour();   // (grey on standby, as the marker)
     source.enabled = ! recording;
@@ -2481,8 +2481,8 @@ void StagePanel::fillMarkers()
             heightsChanged = heightsChanged || (r.line.isNotEmpty() != shown);
             r.lineHelp = dot.isTransparent() && m->plugin ? words::soundHelp (m->plugin->name, presetNames[m->id])
                        : line == words::noSound ? words::noSoundHelp
-                       : line == words::noInput ? words::noInputHelp
-                       : line == words::noMidi (m->type) ? words::noMidiHelp (m->type) : words::deviceAwayHelp;
+                       : line != studio::Studio::notChosen (*m) ? words::deviceAwayHelp
+                       : m->isInstrumentPlugin() ? words::noMidiHelp (m->type) : words::noInputHelp;
 
             if (m->standby && dot == ui::warn)   // (a missing input on an instrument not in use: noted, not a warning)
                 dot = ui::text3;
@@ -2548,15 +2548,17 @@ String StagePanel::soundLine (const Member& m, Colour& dot) const
 {
     dot = {};
 
-    if (m.isInstrumentPlugin())
-    {
-        if (m.midiInput.isEmpty())        { dot = ui::warn; return words::noMidi (m.type); }
-        if (engine.midiInputAway (m))     { dot = ui::warn; return words::deviceAway (m.midiInput == Member::everyMidiDevice ? String ("MIDI device") : m.midiInput); }
-    }
-    else if (m.inputChannel < 0)
+    // (no input chosen, or no MIDI device for an instrument played over MIDI: Studio's words, its reason for leaving it out of a take)
+    if (const auto missing = studio::Studio::notChosen (m); missing.isNotEmpty())
     {
         dot = ui::warn;
-        return words::noInput;
+        return missing;
+    }
+
+    if (m.isInstrumentPlugin() && engine.midiInputAway (m))
+    {
+        dot = ui::warn;
+        return words::deviceAway (m.midiInput == Member::everyMidiDevice ? String ("MIDI device") : m.midiInput);
     }
 
     if (! m.plugin)                       return words::noSound;

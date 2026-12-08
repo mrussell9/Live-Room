@@ -1798,24 +1798,49 @@ struct Studio::Impl final : private ValueTree::Listener,
         return folder;
     }
 
-    /** The one rule for who a band take records: an instrument that would be heard if the band played now
-        (in use, not on standby, with a plugin or an input).
-        An instrument played over MIDI (an instrument plugin: a drum kit, a keyboard) with no MIDI device chosen
-        is played by nothing (its input is not heard: Engine::rewire), so it is left out rather than recorded as
-        silence. The one that is still heard is a drum kit playing its module's own sound, which comes in through
-        its input pair (Member::hearsModule): that one is recorded.
+    /** What an instrument has not been given that it cannot be heard without: the one fact behind who a band
+        take records (playsInBandTake) and the words for why not (notChosen).
+        An instrument played over MIDI (an instrument plugin: a drum kit, a keyboard) needs a MIDI device chosen,
+        Member::midiInput; its input is not heard (Engine::rewire). Everything else (a microphone, an audio
+        source, a guitar through its amp or effect plugin) comes in through an input, Member::inputChannel.
+    */
+    enum class Missing { nothing, input, midiDevice };
+
+    static Missing missing (const Member& m)
+    {
+        if (m.isInstrumentPlugin())
+            return m.midiInput.isEmpty() ? Missing::midiDevice : Missing::nothing;
+
+        return m.inputChannel < 0 ? Missing::input : Missing::nothing;
+    }
+
+    /** The one rule for who a band take records: an instrument that would be heard if the band played now:
+        in use (not on standby) and given what plays it.
+        An instrument played over MIDI with no MIDI device chosen is played by nothing, and an instrument that
+        comes in through an input with no input chosen has nothing coming in, plugin or not (an amp with no
+        guitar): both are left out rather than recorded as silence. The one that is still heard is a drum kit
+        playing its module's own sound, which comes in through its input pair (Member::hearsModule): that one
+        is recorded.
         A device that is chosen but not connected now keeps its place in the take: it plays again as soon as it is back.
         Message thread only (reads Member).
     */
     static bool playsInBandTake (const Member& m)
     {
-        if (m.standby)
-            return false;
+        return ! m.standby && (missing (m) == Missing::nothing || m.hearsModule());
+    }
 
-        if (m.isInstrumentPlugin() && m.midiInput.isEmpty())
-            return m.hearsModule();
+    /** Studio::notChosen: the only place these words are written. */
+    static String notChosen (const Member& m)
+    {
+        switch (missing (m))
+        {
+            case Missing::input:        return "No input chosen";
+            case Missing::midiDevice:   return m.type == InstrumentType::drums ? "No drum kit chosen"
+                                             : m.type == InstrumentType::keys ? "No keyboard chosen" : "No MIDI device chosen";
+            case Missing::nothing:      break;
+        }
 
-        return m.plugin || m.inputChannel >= 0;
+        return {};
     }
 
     /** Everyone who would be heard if the band played now: each instrument in use and each microphone. */
@@ -1831,8 +1856,8 @@ struct Studio::Impl final : private ValueTree::Listener,
     }
 
     /** Why Record take has nobody to record. A band with no instruments at all is empty; otherwise each live
-        instrument left out is named with the Stage's reason (its row says "<reason>: not being recorded"):
-        "Nothing can be recorded yet: Mason's drums (no drum kit chosen)."
+        instrument left out is named with its reason, notChosen, as on the Stage (its row says "<reason>: not
+        being recorded"): "Nothing can be recorded yet: Mason's drums (no drum kit chosen), Yash's electric (no input chosen)."
     */
     String nothingToRecord() const
     {
@@ -1846,9 +1871,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             if (m->standby || playsInBandTake (*m))
                 continue;
 
-            const auto why = ! m->isInstrumentPlugin() ? String ("No input chosen")
-                           : m->type == InstrumentType::drums ? String ("No drum kit chosen")
-                           : m->type == InstrumentType::keys ? String ("No keyboard chosen") : String ("No MIDI device chosen");
+            const auto why = notChosen (*m);   // (never empty here: playsInBandTake leaves out only what is missing something)
             auto* holder = m->ownerId != 0 ? engine.find (m->ownerId) : m;
             who.add ((holder != nullptr ? holder->name : m->name) + "'s " + engine.instrumentName (*m).toLowerCase() + " (" + why.toLowerCase() + ")");
         }
@@ -3663,6 +3686,7 @@ bool Studio::recordBand()                            { return impl->recordBand()
 bool Studio::isRecordingBand() const                 { return impl->recording != nullptr && impl->recording->band; }
 bool Studio::isRecordingMember (const String& uid) const     { return impl->isRecordingMember (uid); }
 bool Studio::wouldRecordInBandTake (const String& uid) const { return impl->wouldRecordInBandTake (uid); }
+String Studio::notChosen (const Member& m)                   { return Impl::notChosen (m); }
 ValueTree Studio::bandFolder (bool createIfMissing)  { return impl->bandFolder (createIfMissing); }
 
 bool Studio::canUndo() const                         { return ! isRecording() && impl->project.undo.canUndo(); }
