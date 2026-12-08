@@ -23,6 +23,8 @@ String playerMixHelp (const String& player, int key)
          + " changes it from their phone, the faders move here too." + (key > 0 && key <= 9 ? " Press " + String (key) + "." : String());
 }
 const String noMixLeft = "Live Room can carry eight player mixes, and they are all taken.";
+const String mixMenuName = "Mix";
+const String mixMenuHelp = "Whose mix the faders below set: the Main mix (what the room hears) or one player's headphones. Keys 0 to 9." ;
 
 // the band under the toolbar
 const String editing = "Editing";
@@ -75,7 +77,8 @@ const String mutedForEveryone = "muted for everyone";
 const String mutedLinkName = "Muted for everyone";
 String mutedLinkHelp (const String& player)    { return "Set on the Stage. Click to go to the Stage, where M on " + player + "'s marker unmutes it."; }
 const String standby = "standby";
-String standbyHelp (const String& player)      { return "Not sounding. " + player + " makes it live on the Stage or from their phone."; }
+String standbyHelp (const String& player)      { return "Not sounding. " + player + " makes it live on the Stage or from their phone. Its level can still be set here."; }
+const String standbyFaderHelp = " On standby: the level is kept and heard when it goes live.";
 
 // a folded group: one strip for all its channels
 String foldedSub (int n)                       { return String (n) + " ch"; }
@@ -95,6 +98,7 @@ String songMixHelp (const String& player)      { return "How loud playback is in
 const String outputOff = "Off";
 const String noHeadphones = "No headphones chosen";
 String mixFaderName (const String& player)     { return mixOf (player) + " level"; }
+const String mixLevelSub = "Level";
 String mixFaderHelp (const String& player)     { return "Overall level of " + mixOf (player) + ", after all its channels."; }
 String mixMeterHelp (const String& player)     { return "How loud " + mixOf (player) + " is right now."; }
 
@@ -111,7 +115,6 @@ String hearsNothing (const String& player)     { return player.isEmpty() ? Strin
 const String freeOutput = "free";
 const String oneOutput = "One output: same sound in both ears";
 const String clickTickName = "Hears the click";
-const String clickIsOff = "(click is off: K)";
 String clickTickHelp (const String& player)    { return "Whether " + player + " hears the click when it is on. K turns the click on and off for the band."; }
 const String clickBandOff = " The band's click is off; press K to turn it on.";
 
@@ -328,7 +331,10 @@ public:
 
     String text;
     bool warn = false, open = false;
+    Colour stripe;                       // a player's identity colour at the left edge (the mix menu, on a player's mix)
     std::function<void()> onClick;
+
+    int idealWidth (const String& longest) const   { return 7 + textWidth (ui::body(), longest) + 18 + 4; }
 
     void paint (Graphics& g) override
     {
@@ -337,6 +343,12 @@ public:
         g.fillRoundedRectangle (area, ui::corner);
         g.setColour (open ? ui::sel : ui::lineCtl);
         g.drawRoundedRectangle (area, ui::corner, 1.0f);
+
+        if (! stripe.isTransparent())
+        {
+            g.setColour (stripe);
+            g.fillRect (area.withWidth (3.0f).reduced (0.0f, 1.0f).translated (1.0f, 0.0f));
+        }
 
         Path arrow;
         const auto x = (float) getWidth() - 9.0f, y = (float) getHeight() * 0.5f;
@@ -354,7 +366,7 @@ public:
 
 //==============================================================================
 /** HEARS THE CLICK in the toolbar (a player's mix only): a tick box and its words. While the band's click is off
-    it is drawn dimmed with "(click is off: K)" after it, and can still be ticked. */
+    it is drawn dimmed (the help line says why) and can still be ticked. */
 class MixerPanel::ClickTick final : public Component
 {
 public:
@@ -363,7 +375,7 @@ public:
     bool on = false, bandOff = false;
     std::function<void()> onClick;
 
-    int idealWidth() const   { return 19 + textWidth (ui::body(), words::clickTickName) + (bandOff ? 5 + textWidth (ui::small(), words::clickIsOff) : 0) + 2; }
+    int idealWidth() const   { return 19 + textWidth (ui::body(), words::clickTickName) + 2; }
 
     void paint (Graphics& g) override
     {
@@ -383,15 +395,7 @@ public:
         auto text = getLocalBounds().withTrimmedLeft (19);
         g.setColour (bandOff ? ui::text3 : ui::text1);
         g.setFont (ui::body());
-        g.drawText (words::clickTickName, text.removeFromLeft (textWidth (ui::body(), words::clickTickName) + 1), Justification::centredLeft, false);
-
-        if (bandOff)
-        {
-            text.removeFromLeft (5);
-            g.setColour (ui::text3);
-            g.setFont (ui::small());
-            g.drawText (words::clickIsOff, text, Justification::centredLeft, true);
-        }
+        g.drawText (words::clickTickName, text, Justification::centredLeft, false);
     }
 
     void mouseDown (const MouseEvent&) override   { if (onClick != nullptr) onClick(); }
@@ -513,6 +517,10 @@ MixerPanel::MixerPanel (Engine& e)  : engine (e)
     addAndMakeVisible (copyButton);
     copyButton.setWantsKeyboardFocus (false);
     copyButton.onClick = [this] { showCopyMenu(); };
+
+    mixMenu = std::make_unique<MenuBox>();
+    addChildComponent (*mixMenu);
+    mixMenu->onClick = [this] { showMixMenu(); };
 
     outputBox = std::make_unique<MenuBox>();
     addAndMakeVisible (*outputBox);
@@ -885,6 +893,40 @@ void MixerPanel::showCopyMenu()
     });
 }
 
+void MixerPanel::showMixMenu()
+{
+    // the mix selector as one menu: the Main mix and every player's mix, with their keys; the one shown is ticked
+    PopupMenu menu;
+    mixMenuItems.clear();
+
+    for (int i = 0; i < mixButtons.size(); ++i)
+    {
+        auto* b = mixButtons[i];
+        PopupMenu::Item item (mixName (b->mixId));
+        item.itemID = i + 1;
+        item.isTicked = b->mixId == selectedMix;
+        item.isEnabled = b->isEnabled();
+        item.shortcutKeyDescription = i <= 9 ? String (i) : String();
+
+        mixMenuItems.add (item.text + (item.isTicked ? " (shown)" : "") + (item.isEnabled ? "" : " (disabled)"));
+        menu.addItem (item);
+    }
+
+    mixMenu->open = true;
+    mixMenu->repaint();
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (mixMenu.get()), [safe = SafePointer<MixerPanel> (this)] (int chosen)
+    {
+        if (safe == nullptr)
+            return;
+
+        safe->mixMenu->open = false;
+        safe->mixMenu->repaint();
+
+        if (isPositiveAndBelow (chosen - 1, safe->mixButtons.size()) && safe->mixButtons[chosen - 1]->isEnabled())
+            safe->selectMix (safe->mixButtons[chosen - 1]->mixId);
+    });
+}
+
 void MixerPanel::say (const String& text)
 {
     said = text;
@@ -1142,6 +1184,11 @@ void MixerPanel::fill()
         b->repaint();
     }
 
+    mixMenu->text = mixName (selectedMix);
+    mixMenu->stripe = owner != nullptr ? colourOf (*owner) : Colour();
+    ui::setHelp (*mixMenu, words::mixMenuName, words::mixMenuHelp);
+    mixMenu->repaint();
+
     // More me and Copy mix from act on a player's mix only
     moreMeControl->setEnabled (owner != nullptr);
     moreMeControl->value = owner != nullptr ? moreMe (selectedMix) : 0.0f;
@@ -1152,6 +1199,7 @@ void MixerPanel::fill()
 
     // where this mix plays, and (a player's mix) whether they hear the click: one home each
     const auto output = outputOf (selectedMix);
+    const auto outputTextBefore = outputBox->text;
     outputBox->text = output < 0 ? (owner != nullptr ? words::noHeadphones : words::outputOff)
                     : engine.outputChoices().contains (output) ? shortOutput (Engine::outputName (output))
                     : words::unavailable (shortOutput (Engine::outputName (output)));
@@ -1159,6 +1207,9 @@ void MixerPanel::fill()
     ui::setHelp (*outputBox, owner != nullptr ? words::hearsCaption : words::outputCaption,
                  words::outputHelp (owner != nullptr ? owner->name : String()) + warningHelp (selectedMix));
     outputBox->repaint();
+
+    if (outputTextBefore != outputBox->text)
+        resized();   // (the output menu is as wide as its text, where the toolbar has room)
 
     if (owner != nullptr)
     {
@@ -1237,6 +1288,7 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
         strip.subLinkHelp = words::mutedLinkHelp (channel.player);
         strip.plateHelp = c->standby ? words::standbyHelp (channel.player) : mine ? words::plateHelpMe (channel.player) : words::plateHelp (channel.player);
         strip.hasMeter = strip.hasFader = true;
+        strip.standbyKeepsFader = true;   // (the level's one home: set here while on standby too, heard when it goes live)
 
         if (owner == nullptr)
         {
@@ -1250,6 +1302,9 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
             strip.faderHelpName = c->muted ? words::faderMutedName (channel.name) : words::faderMixName (channel.name, owner->name);
             strip.faderHelp = c->muted ? words::faderMutedHelp (channel.player) : words::faderMixHelp (channel.name, channel.player, owner->name, mine);
         }
+
+        if (c->standby)
+            strip.faderHelp << words::standbyFaderHelp;
     }
 
     // laid out again only when what it has changes (a value changing is a repaint)
@@ -1376,16 +1431,15 @@ void MixerPanel::step (int direction)
 
 void MixerPanel::fillMaster()
 {
-    // a player's mix only: its level, its meter and its plate, the output under the name for reading
+    // a player's mix only: its level, its meter and its plate (where it plays is the toolbar's Hears through, only)
     auto* owner = mixOwner();
     auto& s = masterStrip;
 
     if (owner == nullptr)
         return;
 
-    const auto output = outputOf (selectedMix);
     s.name = words::mixOf (owner->name);
-    s.subName = output < 0 ? words::noHeadphones : shortOutput (Engine::outputName (output));
+    s.subName = words::mixLevelSub;
     s.identity = colourOf (*owner);
     s.wash = colourOf (*owner);
     s.selected = selectedChannel == -1;
@@ -1413,6 +1467,41 @@ void MixerPanel::select (int channelId)
 
     if (isShowing() && ! hasKeyboardFocus (true))
         grabKeyboardFocus();   // (so the arrow keys act on it)
+}
+
+StringArray MixerPanel::bandFacts() const
+{
+    // the header band's line of facts. Not where the mix plays: that is the toolbar's Output / Hears through, only
+    auto* owner = mixOwner();
+    StringArray facts;
+
+    if (owner != nullptr)
+    {
+        facts.add (words::playerMixFacts (owner->name));
+    }
+    else
+    {
+        auto muted = 0, standby = 0;
+
+        for (const auto& channel : channels)
+            if (auto* c = engine.find (channel.id))
+            {
+                muted += c->muted ? 1 : 0;
+                standby += c->standby ? 1 : 0;
+            }
+
+        facts.add (words::mainMixFacts);
+        const auto count = (int) std::count_if (channels.begin(), channels.end(), [] (const Channel& ch) { return ch.id != Engine::studioChannelId; });
+
+        if (count > 0)
+            facts.add (words::channelCount (count));
+
+        if (muted > 0)     facts.add (words::mutedCount (muted));
+        if (standby > 0)   facts.add (words::standbyCount (standby));
+        if (count > 0)     facts.add (words::songNotInMain);
+    }
+
+    return facts;
 }
 
 //==============================================================================
@@ -1477,39 +1566,9 @@ void MixerPanel::paint (Graphics& g)
         g.drawText (name, band.removeFromLeft (nameWidth), Justification::centredLeft, false);
         band.removeFromLeft (10);
 
-        StringArray facts;
+        const auto facts = bandFacts();
 
-        if (owner != nullptr)
-        {
-            facts.add (words::playerMixFacts (owner->name));
-        }
-        else
-        {
-            auto muted = 0, standby = 0;
-
-            for (const auto& channel : channels)
-                if (auto* c = engine.find (channel.id))
-                {
-                    muted += c->muted ? 1 : 0;
-                    standby += c->standby ? 1 : 0;
-                }
-
-            facts.add (words::mainMixFacts);
-            const auto count = (int) std::count_if (channels.begin(), channels.end(), [] (const Channel& ch) { return ch.id != Engine::studioChannelId; });
-
-            if (count > 0)
-                facts.add (words::channelCount (count));
-
-            if (muted > 0)     facts.add (words::mutedCount (muted));
-            if (standby > 0)   facts.add (words::standbyCount (standby));
-            if (count > 0)     facts.add (words::songNotInMain);
-        }
-
-        const auto output = outputOf (selectedMix);
-
-        if (output >= 0)
-            facts.add (shortOutput (Engine::outputName (output)));
-
+        // (where the mix plays is in the toolbar, Output / Hears through, and only there; a problem with it is the warning at the right)
         const auto warning = outputWarning (selectedMix);
 
         if (warning.isNotEmpty())
@@ -1569,7 +1628,7 @@ void MixerPanel::resized()
 
     // after the mix buttons: More me, Copy mix from, Output / Hears through and (a player's mix) Hears the click.
     // With many players More me's track gives up some of its length first, then Copy mix from and the output menu
-    // their spare width, then the buttons share what is left evenly (never overlapping what follows them).
+    // their spare width; if the buttons still do not fit with every name whole, they become one menu (Design/04 1.3).
     auto wanted = 0;
 
     for (auto* b : mixButtons)
@@ -1581,50 +1640,83 @@ void MixerPanel::resized()
     const auto tickWidth = player ? clickTick->idealWidth() : 0;
     struct Fit { int track, copy, output; };
     // the order things give way (Design/04): Record take's "Into" goes and its song menu narrows, More me's track
-    // shortens, Copy mix from and the output menu go to their shortest; the mix buttons last (squeezed only when nothing else is left)
+    // shortens, Copy mix from and the output menu go to their shortest; then the mix buttons become one menu (never a cut name)
     const Fit fits[] { { 180, 118, 136 }, { 124, 118, 136 }, { 124, 98, 132 } };   // (More me is its track and the 62 px value: a 110 then a 56 px track)
     const auto tailFor = [&] (const Fit& f) { return 14 + 52 + f.track + 10 + f.copy + 14 + captionWidth + 6 + f.output + (player ? 12 + tickWidth : 0); };
     const auto canNarrow = toolbarRightReserveNarrow > 0;
     auto fit = fits[2];
     auto narrow = canNarrow;
-
-    for (int step = 0; step < 4; ++step)
+    const auto fitFor = [&] (int need)   // (the first step at which `need` px of mix selector fits; false: none does)
     {
-        const auto n = canNarrow && step > 0;
-        const auto& f = fits[jmax (0, step - 1)];
-
-        if (wanted <= bar.getWidth() - (n ? toolbarRightReserveNarrow : toolbarRightReserve) - tailFor (f))
+        for (int step = 0; step < 4; ++step)
         {
-            fit = f;
-            narrow = n;
-            break;
+            const auto n = canNarrow && step > 0;
+            const auto& f = fits[jmax (0, step - 1)];
+
+            if (need <= bar.getWidth() - (n ? toolbarRightReserveNarrow : toolbarRightReserve) - tailFor (f))
+            {
+                fit = f;
+                narrow = n;
+                return true;
+            }
         }
-    }
+
+        fit = fits[2];
+        narrow = canNarrow;
+        return false;
+    };
+
+    // the buttons, giving way in the spec's order; if no step lets every name show whole, one menu instead (and
+    // the rest gets back what it gave up, as far as the menu leaves room)
+    String longest = words::mainMixName;
+
+    for (auto* b : mixButtons)
+        if (textWidth (ui::body(), mixName (b->mixId)) > textWidth (ui::body(), longest))
+            longest = mixName (b->mixId);
+
+    mixAsMenu = ! fitFor (wanted);
+
+    if (mixAsMenu)
+        fitFor (mixMenu->idealWidth (longest));
 
     bar.removeFromRight (narrow ? toolbarRightReserveNarrow : toolbarRightReserve);
 
     if (std::exchange (rightNarrow, narrow) != narrow && onRightNarrow != nullptr)
         MessageManager::callAsync ([safe = SafePointer<MixerPanel> (this)] { if (safe != nullptr && safe->onRightNarrow != nullptr) safe->onRightNarrow(); });
 
+    // what is left over (above all once the buttons are one menu) goes to the output menu, up to its whole text
+    {
+        const auto selector = mixAsMenu ? mixMenu->idealWidth (longest) + 2 : wanted;
+        const auto spare = bar.getWidth() - tailFor (fit) - selector;
+        const auto whole = outputBox->idealWidth (outputBox->text);
+
+        if (spare > 0 && whole > fit.output)
+            fit.output += jmin (spare, whole - fit.output);
+    }
+
     const auto track = fit.track;
     const auto tailWidth = tailFor (fit);
     const auto room = jmax (0, bar.getWidth() - tailWidth);
-    const auto squeeze = wanted > room ? (float) room / (float) wanted : 1.0f;
-    const auto fair = mixButtons.isEmpty() ? 0 : room / mixButtons.size() - 2;
 
-    Array<int> widths;
-    auto total = 0;
+    // When every name does not fit even after all the rest has given way, the buttons become one menu,
+    // "Mix: Yash's mix", listing the Main mix and every player's mix: a name is never cut short.
+    mixMenu->setVisible (mixAsMenu);
+
+    if (mixAsMenu)
+    {
+        mixMenu->setBounds (inBar (jmin (room, mixMenu->idealWidth (longest))));
+        bar.removeFromLeft (2);
+    }
 
     for (auto* b : mixButtons)
     {
-        widths.add (wanted > room ? jmax (jmin (30, fair), (int) ((float) b->idealWidth() * squeeze)) : b->idealWidth());
-        total += widths.getLast() + 2;
-    }
+        b->setVisible (! mixAsMenu);
 
-    for (int i = 0; i < mixButtons.size(); ++i)
-    {
-        mixButtons[i]->setBounds (inBar (total > room ? fair : widths[i]));
-        bar.removeFromLeft (2);
+        if (! mixAsMenu)
+        {
+            b->setBounds (inBar (b->idealWidth()));
+            bar.removeFromLeft (2);
+        }
     }
 
     auto tail = bar.removeFromLeft (tailWidth);
@@ -1837,6 +1929,7 @@ var describeStrip (const ChannelStrip& s, int id, const Component& window)
     o->setProperty ("quiet", s.quiet);
     o->setProperty ("selected", s.selected);
     o->setProperty ("wash", s.wash.isTransparent() ? String() : s.wash.toDisplayString (true));
+    o->setProperty ("washRect", s.washArea().isEmpty() ? var() : rectIn (s, s.washArea(), window));
     o->setProperty ("subLink", s.subLink);
     o->setProperty ("compact", s.compact());
     o->setProperty ("faderHelp", s.faderHelpName + ": " + s.faderHelp);
@@ -1938,6 +2031,7 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("mixName", mixName (selectedMix));
         root->setProperty ("selected", selectedChannel);
         root->setProperty ("warning", outputWarning (selectedMix));
+        root->setProperty ("facts", bandFacts().joinIntoString (" · "));
         root->setProperty ("empty", channels.empty());
         root->setProperty ("scrollX", viewport.getViewPositionX());
         root->setProperty ("contentWidth", content->getWidth());
@@ -1953,6 +2047,7 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("outputCaption", mixOwner() != nullptr ? words::hearsCaption : words::outputCaption);
         root->setProperty ("outputText", outputBox->text);
         root->setProperty ("outputWarn", outputBox->warn);
+        root->setProperty ("outputWhole", outputBox->getWidth() >= outputBox->idealWidth (outputBox->text));   // (its text not cut short)
         root->setProperty ("outputRect", rectIn (*outputBox, outputBox->getLocalBounds(), *window));
         root->setProperty ("outputMenuOpen", outputMenuOpen);
         root->setProperty ("outputMenuOpens", outputMenuOpens);
@@ -1965,7 +2060,7 @@ String MixerPanel::test (const StringArray& w)
             auto* t = new DynamicObject();
             t->setProperty ("on", clickTick->on);
             t->setProperty ("dimmed", clickTick->bandOff);
-            t->setProperty ("text", words::clickTickName + (clickTick->bandOff ? " " + words::clickIsOff : String()));
+            t->setProperty ("text", words::clickTickName);
             t->setProperty ("help", clickTick->getProperties()[ui::helpTextId].toString());
             t->setProperty ("rect", rectIn (*clickTick, clickTick->getLocalBounds(), *window));
             root->setProperty ("clickTick", var (t));
@@ -1980,10 +2075,17 @@ String MixerPanel::test (const StringArray& w)
             o->setProperty ("lit", b->lit);
             o->setProperty ("enabled", b->isEnabled());
             o->setProperty ("rect", rectIn (*b, b->getLocalBounds(), *window));
+            o->setProperty ("visible", b->isVisible());
+            o->setProperty ("cut", b->isVisible() && b->getWidth() < b->idealWidth());   // (its name would be cut short)
             buttons.add (var (o));
         }
 
         root->setProperty ("mixButtons", buttons);
+        root->setProperty ("mixAsMenu", mixAsMenu);
+        root->setProperty ("mixMenuText", mixMenu->text);
+        root->setProperty ("mixMenuRect", rectIn (*mixMenu, mixMenu->getLocalBounds(), *window));
+        root->setProperty ("mixMenuItems", mixMenuItems);
+        root->setProperty ("mixMenuHelp", mixMenu->getProperties()[ui::helpTextId].toString());
         Array<var> list;
 
         for (int i = 0; i < strips.size(); ++i)
@@ -2053,6 +2155,13 @@ String MixerPanel::test (const StringArray& w)
     {
         // output <code | off>: as if chosen in the toolbar's Output / Hears through menu
         chooseOutput (selectedMix, w[1] == "off" ? -1 : w[1].getIntValue());
+    }
+    else if (verb == "openmixmenu")
+    {
+        if (! mixAsMenu)
+            return "the mixes are buttons, not a menu\n";
+
+        showMixMenu();
     }
     else if (verb == "openoutput")
     {

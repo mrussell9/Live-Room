@@ -54,6 +54,16 @@ bool ChannelStrip::parseDecibels (const String& typed, float& db)
     return true;
 }
 
+Rectangle<int> ChannelStrip::washArea() const
+{
+    // the tint of whose mix it is: from the top of the strip (below any sections) down to the plate, so the space
+    // above the fader reads as the fader's headroom, not a gap
+    if (wash.isTransparent() || size == Size::master || size == Size::panel || size == Size::row || levelsArea.isEmpty())
+        return {};
+
+    return bodyArea.withTop (bodyArea.getY() + (sections.empty() ? 0 : sectionsEnd)).withBottom (plateArea.getY());
+}
+
 Colour ChannelStrip::ground() const
 {
     auto colour = size == Size::master || selected ? ui::bg3 : ui::bg2;
@@ -422,7 +432,7 @@ void ChannelStrip::paintRow (Graphics& g)
         g.fillRect ((float) faderArea.getX() + (float) faderArea.getWidth() * positionOf (0.0f), groove.getBottom() + 1.0f, 1.0f, 2.0f);   // where 0 dB is
         const auto x = (float) faderArea.getX() + (float) faderArea.getWidth() * positionOf (faderDb);
         drawFaderCap (g, Rectangle<float> (8.0f, 14.0f).withCentre ({ x, (float) faderArea.getCentreY() }), false,
-                      over.what == Part::faderPart || (pressed.what == Part::faderPart && dragging), ! standby);
+                      over.what == Part::faderPart || (pressed.what == Part::faderPart && dragging), faderUsable());
 
         g.setColour (ui::bg0);
         g.fillRoundedRectangle (valueArea.toFloat(), ui::corner);
@@ -461,14 +471,14 @@ void ChannelStrip::paintRow (Graphics& g)
 
         if (live == Live::on)
         {
-            g.setColour (ui::mon);
+            g.setColour (liveEnabled ? ui::mon : ui::mon.withAlpha (0.4f));
             g.fillEllipse (dot);
         }
         else
         {
             g.setColour (ui::bg0);
             g.fillEllipse (dot);
-            g.setColour (over.what == Part::livePart ? ui::text2 : ui::tick);
+            g.setColour (! liveEnabled ? ui::textOff : over.what == Part::livePart ? ui::text2 : ui::tick);
             g.drawEllipse (dot.reduced (0.5f), 1.0f);
         }
     }
@@ -585,10 +595,10 @@ void ChannelStrip::paint (Graphics& g)
     // --- the fader beside the meter
     if (! panel && ! levelsArea.isEmpty())
     {
-        if (! wash.isTransparent() && ! master)
+        if (! wash.isTransparent() && ! master)   // (from the top of the strip, below any sections: the space above the fader reads as its headroom, not a gap)
         {
             g.setColour (wash);
-            g.fillRect (levelsArea.withBottom (plateArea.getY()));
+            g.fillRect (washArea());
         }
 
         const auto top = (float) faderArea.getY(), height = (float) faderArea.getHeight();
@@ -618,7 +628,7 @@ void ChannelStrip::paint (Graphics& g)
             g.drawRoundedRectangle (groove.reduced (0.5f), ui::corner, 1.0f);
             const auto capSize = Rectangle<float> (20.0f, 11.0f);
             drawFaderCap (g, capSize.withCentre ({ (float) faderArea.getCentreX(), yOf (positionOf (faderDb)) + 0.5f }), true,
-                          over.what == Part::faderPart || (pressed.what == Part::faderPart && dragging), ! standby);
+                          over.what == Part::faderPart || (pressed.what == Part::faderPart && dragging), faderUsable());
         }
 
         if (hasMeter)
@@ -760,7 +770,7 @@ void ChannelStrip::setFaderFromUser (float db)
 
 void ChannelStrip::nudge (float db)
 {
-    if (hasFader && ! standby)
+    if (faderUsable())
         setFaderFromUser (faderDb + db);
 }
 
@@ -969,7 +979,7 @@ void ChannelStrip::mouseDrag (const MouseEvent& e)
             return;
     }
 
-    if (standby && vertical)
+    if (vertical && ! faderUsable())
         return;
 
     // Each move adds its own share, so holding Shift part-way through makes the rest of the drag fine.
@@ -1058,7 +1068,7 @@ void ChannelStrip::mouseDoubleClick (const MouseEvent& e)
 
     if (part.what == Part::faderPart)
     {
-        if (! standby)
+        if (faderUsable())
             setFaderFromUser (0.0f);
     }
     else if (part.what == Part::row)
@@ -1092,7 +1102,7 @@ void ChannelStrip::mouseDoubleClick (const MouseEvent& e)
 void ChannelStrip::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& details)
 {
     // Only over the fader itself, and never from the tail of a flick: scrolling past a strip must not move its level.
-    if (partAt (e.getPosition()).what != Part::faderPart || standby || std::abs (details.deltaY) < std::abs (details.deltaX))
+    if (partAt (e.getPosition()).what != Part::faderPart || ! faderUsable() || std::abs (details.deltaY) < std::abs (details.deltaX))
     {
         Component::mouseWheelMove (e, details);
         return;
@@ -1114,7 +1124,7 @@ void ChannelStrip::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails&
 //==============================================================================
 void ChannelStrip::typeValue()
 {
-    if (! hasFader || valueArea.isEmpty() || standby)
+    if (! faderUsable() || valueArea.isEmpty())
         return;
 
     beginTyping ({ Part::valuePart, -1, -1, valueArea }, decibels (faderDb, false), [this] (const String& text)

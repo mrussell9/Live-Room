@@ -167,7 +167,22 @@ Rectangle<float> RoomComponent::imageArea() const
     // the ceiling crops first, the sides crop evenly.
     const auto w = (float) getWidth(), h = (float) getHeight();
     const auto height = jmax (h, w / art::roomAspect);
-    return Rectangle<float> (height * art::roomAspect, height).withCentre ({ w * 0.5f, h - height * 0.5f });
+    auto area = Rectangle<float> (height * art::roomAspect, height).withCentre ({ w * 0.5f, h - height * 0.5f });
+
+    // With many players the Stage's marker lanes can rise so high that too little floor is left above them for
+    // the gear (three lanes in a small window). Then the picture moves up, so at least about half the floor's
+    // depth stands above the lanes; the ceiling crops more, and below the picture its floor carries on (paint).
+    if (floorLimit >= 0.0f)
+    {
+        const auto floorTopY = area.getY() + art::floorTop * area.getHeight();
+        const auto available = floorLimit - 12.0f - floorTopY;
+        const auto wanted = 0.55f * (1.0f - art::floorTop) * area.getHeight();
+
+        if (available < wanted)
+            area = area.translated (0.0f, -jmin (wanted - available, jmax (0.0f, floorTopY - 24.0f)));
+    }
+
+    return area;
 }
 
 Point<float> RoomComponent::constrain (Point<float> pos) const
@@ -185,7 +200,13 @@ void RoomComponent::paint (Graphics& g)
 {
     g.fillAll (Colours::black);
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
-    g.drawImage (roomPicture (art::room()), imageArea());
+    const auto& picture = roomPicture (art::room());
+    const auto area = imageArea();
+    g.drawImage (picture, area);
+
+    if (area.getBottom() < (float) getHeight() - 0.5f)   // (the picture moved up for the marker lanes: its front row of floor carries on below)
+        g.drawImage (picture, (int) area.getX(), (int) area.getBottom() - 1, (int) std::ceil (area.getWidth()), getHeight() - (int) area.getBottom() + 1,
+                     0, picture.getHeight() - 2, picture.getWidth(), 2);
 
     // a soft dark fade at the top and the sides, into the chrome around it
     {
@@ -281,6 +302,7 @@ bool RoomComponent::setFloorLimit (float y)
 
     floorLimit = y;
     layoutMembers();
+    repaint();   // (the picture may move with the lanes: imageArea)
     return true;
 }
 

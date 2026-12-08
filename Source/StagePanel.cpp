@@ -65,6 +65,7 @@ const String addToHelp = "A microphone, an audio source or another instrument.";
 const String liveName = "Live";
 const String liveOnHelp = "The instrument being played now. To put it on standby: Player settings, State. M silences it.";
 const String standbyHelp = "On standby: loaded but silent." + dot + "Click: switch to this instrument";
+const String liveRecordingHelp = "Which instrument is live can't change while a take is recorded." + dot + "Press Stop first";
 const String alreadyLive = "Already live. To put it on standby: Player settings, State. To silence it: M.";
 String instrumentHelp (const String& player, const String& instrument, const String& plugin)
 {
@@ -166,6 +167,8 @@ const String stateLabel = "State";
 const String stateHelp = "Live: the instrument being played now. Standby: loaded but silent." + dot + "Click: choose";
 const String live = "live", standby = "standby";
 const String liveChoice = "Live", standbyChoice = "Standby";
+const String makeLive = "make it live (the player's others go to standby)", toStandby = "put it on standby";
+const String micAlwaysLive = "Microphones and audio sources are always live; M on the marker silences them.";
 const String playerLabel = "Player";
 const String playerNameHelp = "The player's name, on their phone and in the Mixes tab." + dot + "Click: rename";
 const String instrumentLabel = "Instrument";
@@ -383,7 +386,8 @@ public:
 
     static void paintMixLink (Graphics& g, Drawn& c, bool silent)
     {
-        // a pair of headphones and the word, quiet until the pointer is over it; orange while the player hears nothing
+        // a pair of headphones and the word, quiet until the pointer is over it. Neutral always: while the player
+        // hears nothing the orange line "No headphones chosen" under the header says so, once (not twice in orange)
         const auto area = c.getLocalBounds().toFloat();
         const auto over = c.isMouseOver (true), down = c.isMouseButtonDown();
 
@@ -393,7 +397,8 @@ public:
             g.fillRoundedRectangle (area.reduced (0.5f), ui::corner);
         }
 
-        const auto colour = silent ? (over ? ui::warn.brighter (0.15f) : ui::warn) : over ? ui::text1 : ui::text2;
+        ignoreUnused (silent);
+        const auto colour = over ? ui::text1 : ui::text2;
         auto r = c.getLocalBounds().reduced (6, 0);
         const auto icon = r.removeFromLeft (12).toFloat().withSizeKeepingCentre (12.0f, 12.0f);
         Path band;
@@ -566,7 +571,7 @@ public:
     const int ownerId;
     String name;
     Colour identity;
-    int lane = 0;                      // which lane it stands in (1: the lower of two)
+    int lane = 0;                      // which lane it stands in (0: the upper; 1, 2: lower ones)
     bool hearsNothing = false;         // a player with a mix of their own, playing from no output
     bool hasMix = false;               // a player with a mix of their own: the header has the link to it
     Rectangle<int> hearsArea;
@@ -1438,7 +1443,11 @@ public:
                 const auto id = m->id;
                 rowIds.add (id);
                 row->setMouseCursor (MouseCursor::PointingHandCursor);
-                row->onClick = [this, id] { panel.select (id); };
+                row->onClick = [this, id, row]
+                {
+                    auto* m = panel.engine.find (id);
+                    rowClicked (id, m != nullptr && stateArea (*row, *m).contains (row->getMouseXYRelative()));
+                };
                 row->draw = [this, id] (Graphics& g, Drawn& d) { paintRow (g, d, id); };
                 addAndMakeVisible (row);
             }
@@ -1447,7 +1456,30 @@ public:
         repaint();
     }
 
-    /** One instrument in the list: its stripe, name, and on the right its state in words and a dot for a warning. */
+    /** Where a row's state word is drawn (empty for none): the right end of the row. */
+    Rectangle<int> stateArea (const Drawn& d, const Member& m) const
+    {
+        const auto state = panel.listStateWords (m);   // (every row has its word, a microphone's too)
+        auto r = d.getLocalBounds().withTrimmedLeft (3).reduced (8, 0);
+        return r.removeFromRight (GlyphArrangement::getStringWidthInt (ui::small(), state) + 2).expanded (4, 0);
+    }
+
+    /** A click on a row: on its state word, live <-> standby (as State; refused while recording); elsewhere, show it. */
+    void rowClicked (int id, bool onWord)
+    {
+        auto* m = panel.engine.find (id);
+
+        if (m == nullptr)
+            return;
+
+        panel.select (id);
+
+        if (onWord && panel.hasState (*m))
+            panel.setState (id, m->standby);
+    }
+
+    /** One instrument in the list: its stripe, a dot for a warning, its name, and on the right its state in words
+        ("live", "standby"), which is a switch: a click on the word changes it. A microphone is always live. */
     void paintRow (Graphics& g, Drawn& d, int id)
     {
         auto* m = panel.engine.find (id);
@@ -1463,26 +1495,41 @@ public:
         g.fillRect (r.removeFromLeft (3).reduced (0, 3));
         r = r.reduced (8, 0);
 
-        const auto state = panel.stateWords (*m);
+        const auto state = panel.listStateWords (*m);
+        const auto switchable = panel.hasState (*m);
+        const auto recording = panel.engine.studio().isRecording();
+        const auto word = stateArea (d, *m);
+        const auto overWord = switchable && ! recording && d.isMouseOver() && word.contains (d.getMouseXYRelative());
         Colour dot;
         const auto problem = panel.soundLine (*m, dot);
         g.setFont (ui::small());
-        g.setColour (ui::text3);
-        g.drawText (state, r.removeFromRight (GlyphArrangement::getStringWidthInt (ui::small(), state) + 2), Justification::centredRight, false);
+        g.setColour (! switchable ? ui::text3 : recording ? ui::textOff : overWord ? ui::text1 : ui::text2);
+        r.removeFromRight (word.getWidth() - 4);
+        g.drawText (state, word.reduced (4, 0), Justification::centredRight, false);
+
+        if (overWord)
+            g.fillRect (word.reduced (4, 0).withTop (word.getCentreY() + 6).withHeight (1));
+
+        // the warning dot, left of the name (a slot kept for it, so the names line up)
+        auto dotSlot = r.removeFromLeft (12);
 
         if (problem.isNotEmpty() && ! dot.isTransparent())
         {
             g.setColour (m->standby && dot == ui::warn ? ui::text3 : dot);
-            g.fillEllipse (r.removeFromRight (12).toFloat().withSizeKeepingCentre (6.0f, 6.0f));
+            g.fillEllipse (dotSlot.toFloat().withSizeKeepingCentre (6.0f, 6.0f).withX ((float) dotSlot.getX()));
         }
 
         g.setColour (m->standby ? ui::text2 : ui::text1);
         g.setFont (ui::body());
-        g.drawText (panel.engine.instrumentName (*m), r, Justification::centredLeft, true);
+        g.drawText (panel.engine.instrumentName (*m), r.withTrimmedRight (6), Justification::centredLeft, true);
 
         const auto help = panel.engine.instrumentName (*m);
-        const auto text = (state.isNotEmpty() ? state.substring (0, 1).toUpperCase() + state.substring (1) + ". " : String())
-                        + (problem.isNotEmpty() ? problem + ". " : String()) + words::dot.trimStart() + " Click: show its settings";
+        const auto text = state.substring (0, 1).toUpperCase() + state.substring (1) + ". "
+                        + (problem.isNotEmpty() ? problem + ". " : String())
+                        + (! switchable ? words::micAlwaysLive
+                           : recording ? words::notWhileRecording
+                           : words::dot.trimStart() + " Click " + (m->standby ? words::standby : words::live) + ": " + (m->standby ? words::makeLive : words::toStandby)
+                             + words::dot + "Click the name: show its settings");
 
         if (d.getProperties()[ui::helpTextId].toString() != text)
             ui::setHelp (d, help, text);
@@ -1877,6 +1924,13 @@ void StagePanel::tick()
             r.strip->tick();
 
 
+    if (const auto now = engine.studio().isRecording(); now != shownRecording)   // (the live lights and Player settings' state words are disabled while recording)
+    {
+        shownRecording = now;
+        fillMarkers();
+        fillInspector();
+    }
+
     if ((engine.studio().isRecording() || notice.isNotEmpty()) && ++recordingTicks % 4 == 0)   // (the R lights blink through the count-in; the notice goes at Stop)
     {
         fillMarkers();
@@ -2105,6 +2159,16 @@ String StagePanel::stateWords (const Member& m) const
     return m.type == InstrumentType::vocals ? String() : m.standby ? words::standby : words::live;
 }
 
+bool StagePanel::hasState (const Member& m) const
+{
+    return m.type != InstrumentType::vocals;   // (a microphone or an audio source is always on: no live light, no State)
+}
+
+String StagePanel::listStateWords (const Member& m) const
+{
+    return m.standby ? words::standby : words::live;   // (Player settings' list: every row says one or the other)
+}
+
 void StagePanel::showStateMenu (int memberId, Rectangle<int> screenArea)
 {
     auto* m = engine.find (memberId);
@@ -2127,8 +2191,11 @@ void StagePanel::setState (int memberId, bool makeLive)
     auto* m = engine.find (memberId);
     auto* owner = m != nullptr ? (m->ownerId != 0 ? engine.find (m->ownerId) : m) : nullptr;
 
-    if (owner == nullptr || m->type == InstrumentType::vocals || engine.studio().isRecording())
+    if (owner == nullptr || m->type == InstrumentType::vocals)
         return;
+
+    if (engine.studio().isRecording())
+        return say (words::notWhileRecording);
 
     if (makeLive)            engine.setActive (*owner, memberId);   // (as the marker's light: the player's others go to standby)
     else if (! m->standby)   engine.setActive (*owner, -1);     // (a player has one live instrument: this one goes to standby, none is live)
@@ -2390,6 +2457,9 @@ std::unique_ptr<ChannelStrip> StagePanel::makeRow (int id)
         if (owner == nullptr || c->type == InstrumentType::vocals)
             return;
 
+        if (engine.studio().isRecording())   // (which instrument is live is fixed while a take is recorded, as in Player settings' State)
+            return say (words::notWhileRecording);
+
         // (one way: a click makes an instrument live, never puts one on standby; that is Player settings' State)
         if (c->standby)   engine.setActive (*owner, id);
         else              say (words::alreadyLive);
@@ -2449,8 +2519,9 @@ void StagePanel::fillRow (ChannelStrip& strip, Member& m)
     strip.quiet = m.muted;
     strip.wash = recorded ? ui::rec.withAlpha (0.16f) : Colour();
     strip.live = m.type == InstrumentType::vocals ? ChannelStrip::Live::none : m.standby ? ChannelStrip::Live::hollow : ChannelStrip::Live::on;
+    strip.liveEnabled = ! studio.isRecording();
     strip.liveHelpName = words::liveName;
-    strip.liveHelp = m.standby ? words::standbyHelp : words::liveOnHelp;
+    strip.liveHelp = studio.isRecording() ? words::liveRecordingHelp : m.standby ? words::standbyHelp : words::liveOnHelp;
     strip.plateHelp = words::instrumentHelp (player, instrument, m.plugin ? m.plugin->name : String());
     strip.meterHelp = words::meterHelp (player);
 
@@ -2656,13 +2727,14 @@ void StagePanel::readPresets()
 
 void StagePanel::placeMarkers()
 {
-    /*  THE LANE (Design/03-stage.md 4.3). Markers stand in a lane along the front of the room, 8 px in from its
+    /*  THE LANE (Design/03-stage.md 4.3). Markers stand in lanes along the front of the room, 8 px in from its
         left, right and bottom, never over each other or the gear. With n in a lane L px wide each is
-        w = (L - 8 (n - 1)) / n wide, kept within 168 to 240. When n at 168 do not fit, two lanes: players in order
-        of where they stand, the 1st, 3rd... in the upper lane and the 2nd, 4th... in the lower one, each lane
-        with its own width. Inside a lane each marker wishes to stand under its player's gear; a pass from the
-        left and one from the right keep 8 px between them and the lane's ends. Then the room is told where the
-        lane's top is, so it draws the gear above it.
+        w = (L - 8 (n - 1)) / n wide, kept within 168 to 240. As few lanes as let every lane's markers stand at
+        168 or more: one, two, three... Players in order of where they stand are dealt to the lanes in turn, from
+        the upper lane down (with two: the 1st, 3rd... upper, the 2nd, 4th... lower), each lane with its own width.
+        Inside a lane each marker wishes to stand under its player's gear; a pass from the left and one from the
+        right keep 8 px between them and the lane's ends. Then the room is told where the top lane's top is, so it
+        draws the gear above it.
     */
     const auto roomArea = room.getBounds();
     const auto laneLeft = roomArea.getX() + 8, laneRight = roomArea.getRight() - 8, length = laneRight - laneLeft;
@@ -2683,23 +2755,23 @@ void StagePanel::placeMarkers()
     });
 
     const auto n = (int) order.size();
-    laneCount = n == 0 ? 0 : n * smallest + gap * (n - 1) > length ? 2 : 1;
+    const auto perLane = jmax (1, (length + gap) / (smallest + gap));   // (how many fit side by side at 168; at least one)
+    laneCount = n == 0 ? 0 : (n + perLane - 1) / perLane;
 
     for (int i = 0; i < n; ++i)
-        order[(size_t) i].lane = laneCount == 2 ? i % 2 : 0;
+        order[(size_t) i].lane = i % laneCount;
 
-    // each lane's height (its tallest marker), from the bottom up
-    int heights[2] {};
+    // each lane's height (its tallest marker); the lowest lane stands on the bottom, the others above it
+    std::vector<int> heights ((size_t) laneCount), tops ((size_t) laneCount);
 
     for (auto& p : order)
-        heights[p.lane] = jmax (heights[p.lane], p.marker->idealHeight());
+        heights[(size_t) p.lane] = jmax (heights[(size_t) p.lane], p.marker->idealHeight());
 
-    const auto bottom = roomArea.getBottom() - 8;
-    int tops[2] {};
-    tops[laneCount == 2 ? 1 : 0] = bottom - heights[laneCount == 2 ? 1 : 0];
-
-    if (laneCount == 2)
-        tops[0] = tops[1] - gap - heights[0];
+    for (int lane = laneCount, below = roomArea.getBottom() - 8 + gap; --lane >= 0;)
+    {
+        tops[(size_t) lane] = below - gap - heights[(size_t) lane];
+        below = tops[(size_t) lane];
+    }
 
     laneTop = laneCount == 0 ? roomArea.getBottom() : tops[0];
 
@@ -3017,7 +3089,7 @@ void StagePanel::paintOverChildren (Graphics& g)
         {
             const auto selected = marker->ownerId == room.selectedId, pointed = marker->ownerId == room.hoverId;
 
-            if (! marker->isVisible() || (marker->lane == 1 && ! selected && ! pointed))
+            if (! marker->isVisible() || (marker->lane > 0 && ! selected && ! pointed))
                 continue;
 
             const auto mat = room.matOf (marker->ownerId) + room.getPosition().toFloat();
@@ -3481,6 +3553,23 @@ String StagePanel::test (const StringArray& w)
 
         return "no marker row: " + w[1] + "\n";
     }
+    else if (verb == "say")
+    {
+        // say [text]: puts that in the help line (nothing: clears what was said), so a check can tell a new message from an old one
+        say (w.joinIntoString (" ", 1));
+    }
+    else if (verb == "liststate" || verb == "listname")
+    {
+        // liststate <id> | listname <id>: a click on the state word ("live", "standby") or on the name of that
+        // instrument's row in Player settings' list
+        const auto at = inspector->rowIds.indexOf (w[1].getIntValue());
+
+        if (! inspector->isVisible() || at < 0)
+            return "no such row in Player settings' list: " + w[1] + "\n";
+
+        inspector->rowClicked (w[1].getIntValue(), verb == "liststate");
+        update();
+    }
     else if (verb == "state")
     {
         // state <id> live|standby: Player settings' State, as its menu would
@@ -3625,9 +3714,32 @@ String StagePanel::test (const StringArray& w)
 
             for (int i = 0; i < inspector->rowIds.size(); ++i)
                 if (auto* lm = engine.find (inspector->rowIds[i]))
-                    listed.add (engine.instrumentName (*lm) + "=" + stateWords (*lm));
+                    listed.add (engine.instrumentName (*lm) + "=" + listStateWords (*lm));
 
             in->setProperty ("list", listed);
+            Array<var> listRows;
+
+            for (int i = 0; i < inspector->rowIds.size() && i < inspector->rows.size(); ++i)
+                if (auto* lm = engine.find (inspector->rowIds[i]))
+                {
+                    auto* lo = new DynamicObject();
+                    auto* row = inspector->rows[i];
+                    Colour dot;
+                    const auto problem = soundLine (*lm, dot);
+                    const auto word = inspector->stateArea (*row, *lm);
+                    lo->setProperty ("id", lm->id);
+                    lo->setProperty ("name", engine.instrumentName (*lm));
+                    lo->setProperty ("state", listStateWords (*lm));
+                    lo->setProperty ("switchable", hasState (*lm));
+                    lo->setProperty ("warning", problem.isNotEmpty() && ! dot.isTransparent());
+                    lo->setProperty ("rect", rectIn (*row, row->getLocalBounds(), *window));
+                    lo->setProperty ("wordRect", rectIn (*row, word, *window));
+                    lo->setProperty ("dotRect", rectIn (*row, Rectangle<int> (3 + 8, 0, 12, row->getHeight()), *window));   // (as paintRow: the slot left of the name)
+                    lo->setProperty ("help", row->getProperties()[ui::helpTextId].toString());
+                    listRows.add (var (lo));
+                }
+
+            in->setProperty ("listRows", listRows);
             in->setProperty ("openedRow", openedRow);
             in->setProperty ("rect", rectIn (*inspector, inspector->getLocalBounds(), *window));
             Array<var> sections;
@@ -3670,7 +3782,7 @@ String StagePanel::test (const StringArray& w)
             o->setProperty ("hearsNothing", mk->hearsArea.isEmpty() ? String() : words::hearsNothing);
             o->setProperty ("mixLink", mk->mixLink.isVisible() ? words::mixLink : String());
             o->setProperty ("mixLinkHelp", mk->mixLink.getProperties()[ui::helpTextId].toString());
-            o->setProperty ("mixLinkWarn", mk->mixLink.isVisible() && mk->hearsNothing);
+            o->setProperty ("mixLinkWarn", false);   // (never orange: the "No headphones chosen" line is the one warning)
             o->setProperty ("mixLinkRect", rectIn (*mk, mk->mixLink.getBounds(), *window));
             // (the room the name has in the header, and what it needs: from after the stripe and grip to short of the link or +)
             o->setProperty ("nameRoom", (mk->mixLink.isVisible() ? mk->mixLink.getX() : mk->getWidth() - 9) - 4 - 11);
@@ -3702,6 +3814,8 @@ String StagePanel::test (const StringArray& w)
                 ro->setProperty ("id", r.id);
                 ro->setProperty ("name", st.name);
                 ro->setProperty ("live", st.live == ChannelStrip::Live::on ? "on" : st.live == ChannelStrip::Live::hollow ? "hollow" : "none");
+                ro->setProperty ("liveEnabled", st.liveEnabled);
+                ro->setProperty ("liveHelp", st.liveHelp);
                 ro->setProperty ("standby", st.standby);
                 ro->setProperty ("muted", st.quiet);
                 ro->setProperty ("fader", st.hasFader ? var (st.fader()) : var());

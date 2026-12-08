@@ -70,6 +70,8 @@ private:
     void showAmpMenu (int memberId, Rectangle<int> screenArea);
     void setAmp (int memberId, int choice);
     String stateWords (const Member&) const;               // "live", "standby", or nothing (a microphone is always on)
+    String listStateWords (const Member&) const;           // Player settings' list: "live" or "standby" on every row (a microphone: "live")
+    bool hasState (const Member&) const;                   // whether it can be put on standby (not a microphone or audio source)
     void showStateMenu (int memberId, Rectangle<int> screenArea);
     void setState (int memberId, bool makeLive);           // Player settings' State: the one place an instrument is put on standby
     void activate (int memberId);                          // a double-click: the plugin's window, or with none the Plugin menu in Player settings
@@ -116,7 +118,8 @@ private:
     std::unique_ptr<EmptyCard> emptyCard;
     std::map<int, String> presetNames; // by instrument id: what readPresets last found
     int presetTurn = 0, presetTicks = 0, recordingTicks = 0;
-    int laneCount = 0, laneTop = 0;    // the markers' lanes along the front of the room (0, 1 or 2), and the top of the upper one
+    bool shownRecording = false;       // whether a take was being recorded when the markers were last filled
+    int laneCount = 0, laneTop = 0;    // the markers' lanes along the front of the room (0, 1, 2 or more), and the top of the upper one
     String openedRow;                  // (a test copy: the Player settings row a warning's click opened, last)
     Component hidden;                  // the input and plugin menus are the Stage's own ChannelControls, borrowed
     int menuTarget = 0;

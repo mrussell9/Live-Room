@@ -77,6 +77,7 @@ public:
     Colour identity { ui::text3 };       // the stripe along the plate (and the tag's colour)
     bool selected = false;
     bool standby = false;                // not sounding: everything but the plate is dimmed and the meter is off
+    bool standbyKeepsFader = false;      // on standby the fader still sets its level (drawn dimmed): the Mixes tab, the one home of levels
     bool quiet = false;                  // muted: the name and the meter are dimmed
     Colour wash;                         // a tint behind the fader and meter (whose mix is being edited); on a master strip, over the whole strip
     std::vector<Section> sections;
@@ -91,6 +92,7 @@ public:
     /** A row's live light: none (a microphone, always on), hollow (on standby: click to make it live) or on. */
     enum class Live { none, hollow, on };
     Live live = Live::none;
+    bool liveEnabled = true;             // false: drawn disabled (while a take is recorded); a click still reaches onLive, which says why
     String liveHelpName, liveHelp;
 
     /** Call after changing the sections, the size or which parts it has: lays it out again and redraws. */
@@ -105,6 +107,7 @@ public:
     Rectangle<int> rowArea (int section, int row) const;   // where a row is drawn (for placing a menu)
     int sectionsHeight() const           { return sectionsEnd; }   // how much its sections take (in a panel: all it needs)
     Rectangle<int> faderBounds() const   { return faderArea; }     // where the fader runs (for a test, and for placing things beside it)
+    Rectangle<int> washArea() const;     // where the wash is drawn (empty for none)
 
     // --- what the user did
     std::function<float()> readLevel;                                    // the level for the meter, as a gain (1 = full scale)
@@ -161,6 +164,7 @@ private:
     void beginTyping (const Part& what, const String& text, std::function<void (const String&)> done);
     void endTyping (bool keep);
     bool stillThere (const Part&) const;   // whether a part held from before still exists after contentChanged
+    bool faderUsable() const              { return hasFader && (! standby || standbyKeepsFader); }
     int sectionRowHeight() const          { return size == Size::panel ? 22 : ui::smallHeight; }
     Colour ground() const;
 

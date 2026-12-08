@@ -1803,6 +1803,11 @@ void Remote::apply (Engine& engine, const var& command)
     {
         const auto id = (int) command["id"];
 
+        // (not while a take is recorded: which instrument is live is fixed for the take, as on the Stage and in
+        // Player settings; the phone sees the state it had)
+        if (engine.studio().isRecording() || engine.studio().isCountingIn())
+            return;
+
         if (id < 0 || (thing != nullptr && (thing == owner || thing->ownerId == owner->id) && thing->type != InstrumentType::vocals))
             engine.setActive (*owner, id < 0 ? -1 : id);
     }

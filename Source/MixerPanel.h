@@ -129,6 +129,11 @@ private:
     TextButton copyButton { "Copy mix from" };
     Rectangle<int> outputLabel;
     std::unique_ptr<MenuBox> outputBox;      // Output (Main mix) / Hears through (a player's mix)
+    std::unique_ptr<MenuBox> mixMenu;        // "Mix: Yash's mix": the mix selector as one menu, when the buttons would cut a name short
+    bool mixAsMenu = false;
+    StringArray mixMenuItems;                // (the last menu built, for the test hooks)
+    void showMixMenu();
+    StringArray bandFacts() const;           // the header band's line of facts
     std::unique_ptr<ClickTick> clickTick;    // Hears the click (a player's mix only)
     bool outputMenuOpen = false;
     bool rightNarrow = false;
