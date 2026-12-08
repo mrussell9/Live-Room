@@ -195,6 +195,7 @@ bool ChannelStrip::stillThere (const Part& part) const
         case Part::nothing:
         case Part::platePart:      return true;
         case Part::livePart:       return live != Live::none;
+        case Part::linkPart:       return subLink;
     }
 
     return false;
@@ -356,6 +357,14 @@ void ChannelStrip::layout()
 
         if (hasMeter && ! peakArea.isEmpty())
             parts.push_back ({ Part::peakPart, -1, -1, peakArea });
+    }
+
+    // the plate's second line, when it is a link: as wide as its words (so the rest of the plate still selects)
+    if (subLink && ! panel && plateArea.getHeight() > 30)
+    {
+        const auto inset = narrow ? 3 : 5;
+        const auto words = jmin (widthOfText (ui::small(), subName) + 2, plateArea.getWidth() - inset * 2);
+        parts.push_back ({ Part::linkPart, -1, -1, { plateArea.getX() + inset, plateArea.getY() + 20, words, 15 } });
     }
 
     parts.push_back ({ Part::platePart, -1, -1, plateArea });
@@ -713,9 +722,13 @@ void ChannelStrip::paint (Graphics& g)
             }
 
             g.drawText (name, first, Justification::centredLeft, true);
-            g.setColour (faded ? ui::textOff.brighter (0.25f) : ui::text3);
+            g.setColour (subLink ? (over.what == Part::linkPart ? ui::text1 : ui::text2) : faded ? ui::textOff.brighter (0.25f) : ui::text3);
             g.setFont (ui::small());
-            g.drawFittedText (subName, text.withTop (first.getBottom()).withHeight (14), Justification::centredLeft, 1, 0.85f);
+            const auto second = text.withTop (first.getBottom()).withHeight (14);
+            g.drawFittedText (subName, second, Justification::centredLeft, 1, 0.85f);
+
+            if (subLink)   // a link: underlined, brighter when pointed at
+                g.fillRect (second.getX(), second.getBottom() - 1, jmin (widthOfText (ui::small(), subName), second.getWidth()), 1);
         }
     }
 
@@ -852,6 +865,11 @@ void ChannelStrip::setHelpFor (const Part& part)
             text = plateHelp;
             break;
 
+        case Part::linkPart:
+            title = subLinkHelpName;
+            text = subLinkHelp;
+            break;
+
         case Part::nothing:
             break;
     }
@@ -868,6 +886,7 @@ void ChannelStrip::mouseMove (const MouseEvent& e)
     {
         over = now;
         setHelpFor (over);
+        setMouseCursor (over.what == Part::linkPart ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
         repaint();
     }
 }
@@ -888,6 +907,14 @@ void ChannelStrip::mouseDown (const MouseEvent& e)
     dragging = moved = false;
     lastDrag = 0;
     travelled = 0.0f;
+
+    if (pressed.what == Part::linkPart)
+    {
+        if (onSubLink != nullptr)
+            onSubLink();
+
+        return;
+    }
 
     if (pressed.what == Part::livePart)
     {

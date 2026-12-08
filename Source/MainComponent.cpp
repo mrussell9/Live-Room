@@ -1790,7 +1790,7 @@ MainComponent::MainComponent()
     addChildComponent (*mixer);
     mixer->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Mixer's own toolbar
     mixer->onGoToStage = [this] { showMixer (false); };
-    mixer->onAddPlayer = [this] { showMixer (false); stage->showAddSheet(); };
+    mixer->onShowOnStage = [this] (int channelId) { showMixer (false); stage->select (channelId); };
     mixer->onMessage = [this] (const String& text) { mixerIdle = text; updateHelpLine(); };
 
     engine.studio().addChangeListener (this);

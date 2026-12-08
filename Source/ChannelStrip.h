@@ -86,6 +86,8 @@ public:
     bool hasPlate = true;                // a panel without its name plate (the Stage's inspector shows the names itself)
     int reservedTop = 0;                 // room kept above the buttons though it has fewer sections, so a row of strips keeps its faders in line
     String faderHelpName, faderHelp, plateHelp, meterHelp;
+    bool subLink = false;                // the plate's second line is a link (Mixes: "muted for everyone" leads to the Stage)
+    String subLinkHelpName, subLinkHelp;
 
     /** A row's live light: none (a microphone, always on), hollow (on standby: click to make it live) or on. */
     enum class Live { none, hollow, on };
@@ -115,6 +117,7 @@ public:
     std::function<void (bool doubleClick)> onSelect;                     // clicked anywhere that is not a control
     std::function<void()> onClearAllClips;
     std::function<void()> onLive;                                        // the live light was clicked
+    std::function<void()> onSubLink;                                     // the plate's second line, when it is a link, was clicked
 
     // --- the law every fader and send bar follows: 6 dB for each twelfth of its travel, +12 dB at the top, off at the bottom
     static constexpr float lowestDb = -60.0f, highestDb = 12.0f;
@@ -143,7 +146,7 @@ public:
 private:
     struct Part
     {
-        enum What { nothing, sectionTitle, row, letter, faderPart, meterPart, clipPart, valuePart, peakPart, platePart, livePart };
+        enum What { nothing, sectionTitle, row, letter, faderPart, meterPart, clipPart, valuePart, peakPart, platePart, livePart, linkPart };
         What what = nothing;
         int a = -1, b = -1;                // section and row, or which letter
         Rectangle<int> area;
