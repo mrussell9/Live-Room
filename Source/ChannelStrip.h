@@ -20,15 +20,15 @@
 class ChannelStrip final : public Component
 {
 public:
-    /** wide and narrow are a channel's two widths; master is a mix's own strip (one shade lighter, a wider
-        meter); panel is the same rows laid out as an inspector, with no fader, the name at the top; row is the
-        compact strip of the Stage's markers and lists: one 26 px line, left to right a live light, the name, the
-        letters, a fader lying down, the level as a number, and a meter lying down with its clip light. A row with
-        no fader is the narrow marker's.
+    /** strip is a channel, laid out by its own width (the Mixes tab gives every strip the same width, 64 to 160 px;
+        from compactWidth down the scales are ticks only, the peak read-out goes and the name is cut short with an
+        ellipsis); master is a mix's own strip (one shade lighter, a wider meter); panel is the same rows laid out as
+        an inspector, with no fader, the name at the top; row is the compact strip of the Stage's markers and lists:
+        one 26 px line, left to right a live light, the name, a meter lying down with its clip light.
     */
-    enum class Size { wide, narrow, master, panel, row };
-    static constexpr int wideWidth = 84, narrowWidth = 44, masterWidth = 100, panelWidth = 264, rowHeight = 26;
-    static int widthOf (Size s)   { return s == Size::wide ? wideWidth : s == Size::narrow ? narrowWidth : s == Size::master ? masterWidth : panelWidth; }
+    enum class Size { strip, master, panel, row };
+    static constexpr int minStripWidth = 64, maxStripWidth = 160, compactWidth = 80, masterWidth = 100, panelWidth = 264, rowHeight = 26;
+    bool compact() const          { return size == Size::strip && getWidth() <= compactWidth; }
 
     /** One line of a section. */
     struct Row
@@ -36,7 +36,6 @@ public:
         enum class Kind { slot, send, text, tick, pan, meter };
         Kind kind = Kind::slot;
         String text;               // slot: what is in it; send: where it goes; text: the words; tick: its label
-        String shortText;          // what a narrow strip shows instead (a slot only)
         String label;              // in a panel: the caption at the row's left
         Colour colour;             // slot: its light (transparent for none); send: the identity stripe; text: the words' colour (transparent for the usual)
         float value = 0.0f;        // send: dB; pan: -1 to 1; meter: 0 to 1
@@ -71,8 +70,8 @@ public:
     ChannelStrip();
 
     // --- what it shows
-    Size size = Size::wide;
-    String name, subName, shortName;     // the plate's two lines; a narrow strip shows the short name alone
+    Size size = Size::strip;
+    String name, subName;                // the plate's two lines
     String tag;                          // a small filled tag after the name ("own" on the listener's own channels, in the Mixer and the Stage inspector)
     Colour tagColour;                    // its colour (transparent: the identity colour)
     Colour identity { ui::text3 };       // the stripe along the plate (and the tag's colour)

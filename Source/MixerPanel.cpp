@@ -149,25 +149,6 @@ namespace
 {
 int textWidth (const Font& font, const String& text)   { return roundToInt (std::ceil (GlyphArrangement::getStringWidth (font, text))); }
 String shortOutput (const String& name)                 { return name.upToFirstOccurrenceOf (" (", false, false); }
-
-/** A channel's name cut to fit a narrow strip (about six characters): the usual names have short forms. */
-String shortNameOf (const String& name)
-{
-    static const StringPairArray usual = []
-    {
-        StringPairArray a;
-        a.set ("Vocals", "Vox");      a.set ("Vocal mic", "Vox");   a.set ("Microphone", "Mic");
-        a.set ("Electric", "E-gtr");  a.set ("Acoustic", "Ac-gtr"); a.set ("Keyboard", "Keys");
-        return a;
-    }();
-
-    const auto number = name.fromLastOccurrenceOf (" ", false, false);
-    const auto numbered = number.containsOnly ("0123456789") && number.isNotEmpty() && name.contains (" ");
-    const auto stem = numbered ? name.upToLastOccurrenceOf (" ", false, false) : name;
-    const auto found = usual.getValue (stem, {});
-    const auto base = found.isNotEmpty() ? found : stem.length() <= 6 ? stem : stem.substring (0, 5);
-    return numbered ? base + number : base;
-}
 }
 
 //==============================================================================
@@ -423,6 +404,7 @@ class MixerPanel::Content final : public Component
 public:
     struct Head { Rectangle<int> area; String name; Colour colour; int ownerId = 0; bool folded = false, hasMix = false; };
     std::vector<Head> heads;
+    std::vector<Rectangle<int>> gaps;   // the line after each group
     std::function<void (int ownerId)> onFold;
 
     static Rectangle<int> arrowOf (const Head& head)   { return head.area.withTrimmedLeft (3).withWidth (16); }
@@ -430,6 +412,10 @@ public:
     void paint (Graphics& g) override
     {
         g.fillAll (ui::bg1);
+        g.setColour (ui::bg0);
+
+        for (const auto& gap : gaps)
+            g.fillRect (gap);
 
         for (const auto& head : heads)
         {
@@ -1067,7 +1053,7 @@ void MixerPanel::rebuild()
         auto* strip = strips.add (new ChannelStrip());
         const auto id = channel.id;
         stripIds.add (id);
-        strip->size = ChannelStrip::Size::wide;
+        strip->size = ChannelStrip::Size::strip;
         strip->readLevel = [this, id] { auto* c = engine.find (id); return c != nullptr ? c->level : 0.0f; };
 
         strip->onFader = [this, id] (float db)
@@ -1097,7 +1083,7 @@ void MixerPanel::rebuild()
         content->addAndMakeVisible (strip);
     }
 
-    // --- one narrow strip for each folded group
+    // --- one strip for each folded group
     summaries.clear();
     summaryIds.clearQuick();
 
@@ -1109,7 +1095,7 @@ void MixerPanel::rebuild()
         auto* strip = summaries.add (new ChannelStrip());
         const auto groupId = group.ownerId;
         summaryIds.add (groupId);
-        strip->size = ChannelStrip::Size::narrow;
+        strip->size = ChannelStrip::Size::strip;
 
         // its meter shows the loudest of the group's channels
         Array<int> ids;
@@ -1212,7 +1198,6 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
     const auto mine = owner != nullptr && channel.ownerId == owner->id;   // (the rule /state uses for "mine")
 
     strip.name = channel.name;
-    strip.shortName = shortNameOf (channel.name);
     strip.identity = channel.colour;
     strip.selected = channel.id == selectedChannel;
     strip.tag = mine ? words::ownTag : String();
@@ -1301,7 +1286,6 @@ void MixerPanel::fillSummary (ChannelStrip& strip, const Group& group)
 
     const auto live = metered - standby;
     strip.name = group.name;
-    strip.shortName = shortNameOf (group.name);
     strip.subName = words::foldedSub (count);
     strip.identity = group.colour;
     strip.selected = false;
@@ -1669,23 +1653,36 @@ void MixerPanel::resized()
 
 void MixerPanel::layoutStrips()
 {
-    // Channels stand under their player: a head as wide as the group's strips, then the strips. The strips never
-    // grow longer than the window needs (the strip caps its fader at 500 px and leaves the rest blank above).
-    const auto width = ChannelStrip::wideWidth;
+    // Channels stand under their player: a head as wide as the group's strips, then the strips, and a 2 px line
+    // after each group. Every strip has the same width, filling the area: w = A / n, rounded down, no narrower than
+    // 64 (below that the area scrolls sideways) and no wider than 160 (plain background to the right). The strips
+    // never grow longer than the window needs (the strip caps its fader at 500 px and leaves the rest blank above).
     const auto hideRoom = selectedMix == 0;   // (the Main mix carries no playback: no Song strip)
-    const auto shownStrips = strips.size() - (hideRoom && stripIds.contains (Engine::studioChannelId) ? 1 : 0);
-    const auto shownSummaries = summaries.size() - (hideRoom && summaryIds.contains (roomGroupId) ? 1 : 0);
-    const auto scrolls = shownStrips * width + shownSummaries * ChannelStrip::narrowWidth > viewport.getWidth();   // (the scroll bar takes its room only when it is there, so faders stay in line with the pinned strip)
-    const auto height = jmax (100, viewport.getHeight() - (scrolls ? viewport.getScrollBarThickness() : 0));
+    auto shownGroups = 0, shownStrips = 0;
+
+    for (const auto& group : groups)
+    {
+        if (hideRoom && group.ownerId == roomGroupId)
+            continue;
+
+        ++shownGroups;
+        shownStrips += summaryIds.contains (group.ownerId) ? 1 : group.channels.size();
+    }
+
+    const auto room = viewport.getWidth() - groupGap * shownGroups;
+    stripWidth = shownStrips == 0 ? ChannelStrip::maxStripWidth
+                                  : jlimit (ChannelStrip::minStripWidth, ChannelStrip::maxStripWidth, room / shownStrips);
+    stripsScroll = shownStrips * stripWidth > room;   // (the scroll bar takes its room only when it is there, so faders stay in line with the pinned strip)
+    const auto height = jmax (100, viewport.getHeight() - (stripsScroll ? viewport.getScrollBarThickness() : 0));
     auto x = 0;
     content->heads.clear();
+    content->gaps.clear();
 
     for (const auto& group : groups)
     {
         const auto left = x;
-        const auto shown = ! (hideRoom && group.ownerId == roomGroupId);
 
-        if (! shown)
+        if (hideRoom && group.ownerId == roomGroupId)
         {
             if (const auto s = summaryIds.indexOf (group.ownerId); s >= 0)
                 summaries[s]->setVisible (false);
@@ -1699,24 +1696,28 @@ void MixerPanel::layoutStrips()
 
         if (const auto s = summaryIds.indexOf (group.ownerId); s >= 0)
         {
-            summaries[s]->setBounds (x, groupHeight, ChannelStrip::narrowWidth, height - groupHeight);
+            summaries[s]->setBounds (x, groupHeight, stripWidth, height - groupHeight);
             summaries[s]->setVisible (true);
-            x += ChannelStrip::narrowWidth;
+            x += stripWidth;
         }
         else
         {
             for (const auto index : group.channels)
                 if (const auto i = stripIds.indexOf (channels[(size_t) index].id); i >= 0)
                 {
-                    strips[i]->setBounds (x, groupHeight, width, height - groupHeight);
+                    strips[i]->setBounds (x, groupHeight, stripWidth, height - groupHeight);
                     strips[i]->setVisible (true);
-                    x += width;
+                    x += stripWidth;
                 }
         }
 
         if (x > left)
+        {
             content->heads.push_back ({ { left, 0, x - left, groupHeight }, group.name, group.colour, group.ownerId,
                                         summaryIds.contains (group.ownerId), group.ownerId != roomGroupId });
+            content->gaps.push_back ({ x, 0, groupGap, height });
+            x += groupGap;
+        }
     }
 
     content->setSize (jmax (x, viewport.getWidth()), height);
@@ -1814,7 +1815,6 @@ var describeStrip (const ChannelStrip& s, int id, const Component& window)
     o->setProperty ("id", id);
     o->setProperty ("name", s.name);
     o->setProperty ("sub", s.subName);
-    o->setProperty ("short", s.shortName);
     o->setProperty ("tag", s.tag);
     o->setProperty ("fader", s.hasFader ? var (s.fader()) : var());
     o->setProperty ("meter", s.hasMeter);
@@ -1823,7 +1823,7 @@ var describeStrip (const ChannelStrip& s, int id, const Component& window)
     o->setProperty ("selected", s.selected);
     o->setProperty ("wash", s.wash.isTransparent() ? String() : s.wash.toDisplayString (true));
     o->setProperty ("subLink", s.subLink);
-    o->setProperty ("narrow", s.size == ChannelStrip::Size::narrow);
+    o->setProperty ("compact", s.compact());
     o->setProperty ("faderHelp", s.faderHelpName + ": " + s.faderHelp);
     StringArray letters;
 
@@ -1927,6 +1927,8 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("scrollX", viewport.getViewPositionX());
         root->setProperty ("contentWidth", content->getWidth());
         root->setProperty ("viewWidth", viewport.getViewWidth());
+        root->setProperty ("stripWidth", stripWidth);
+        root->setProperty ("scrolls", stripsScroll);
         root->setProperty ("pinned", masterStrip.isVisible() ? "mix" : "none");
         root->setProperty ("moreMe", moreMeControl->isEnabled() ? var (moreMe (selectedMix)) : var());
         root->setProperty ("moreMeShown", moreMeControl->value);

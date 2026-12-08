@@ -129,7 +129,7 @@ void ChannelStrip::drawSlot (Graphics& g, Rectangle<int> box, const Row& row, bo
 
     g.setColour (row.empty || ! row.enabled ? ui::textOff : ui::text1);
     g.setFont (ui::small());
-    g.drawText (narrow && row.shortText.isNotEmpty() ? row.shortText : row.text, inner, Justification::centredLeft, true);
+    g.drawText (row.text, inner, Justification::centredLeft, true);
 }
 
 void ChannelStrip::drawSend (Graphics& g, Rectangle<int> box, const Row& row, bool narrow, bool over)
@@ -277,10 +277,10 @@ void ChannelStrip::layout()
     if (size == Size::row)
         return layoutRow();
 
-    const auto panel = size == Size::panel, narrow = size == Size::narrow;
+    const auto panel = size == Size::panel, narrow = compact();
     auto area = getLocalBounds().withTrimmedRight (1);   // (the last pixel is the line between strips)
     bodyArea = area;
-    plateArea = panel ? area.removeFromTop (hasPlate ? 44 : 0) : area.removeFromBottom (37);   // (narrow too, so faders of both widths stand level)
+    plateArea = panel ? area.removeFromTop (hasPlate ? 44 : 0) : area.removeFromBottom (37);
     levelsArea = faderArea = meterArea = clipArea = valueArea = peakArea = {};
 
     // the sections, from the top
@@ -332,7 +332,7 @@ void ChannelStrip::layout()
         }
 
         // across: the fader's scale, the fader, the meter, the meter's scale
-        const auto scaleWidth = narrow ? 6 : 18, faderWidth = narrow ? 16 : 22, meterWidth = size == Size::master ? 14 : 8;
+        const auto scaleWidth = narrow ? 6 : 18, faderWidth = 22, meterWidth = size == Size::master ? 14 : 8;
         const auto total = scaleWidth + 2 + faderWidth + 2 + meterWidth + 2 + scaleWidth;
         const auto left = levelsArea.getX() + (levelsArea.getWidth() - total) / 2;
         const auto top = levelsArea.getY() + 10, height = jmax (10, levelsArea.getHeight() - 17);
@@ -362,7 +362,7 @@ void ChannelStrip::layout()
     // the plate's second line, when it is a link: as wide as its words (so the rest of the plate still selects)
     if (subLink && ! panel && plateArea.getHeight() > 30)
     {
-        const auto inset = narrow ? 3 : 5;
+        const auto inset = narrow ? 4 : 5;
         const auto words = jmin (widthOfText (ui::small(), subName) + 2, plateArea.getWidth() - inset * 2);
         parts.push_back ({ Part::linkPart, -1, -1, { plateArea.getX() + inset, plateArea.getY() + 20, words, 15 } });
     }
@@ -485,7 +485,7 @@ void ChannelStrip::paint (Graphics& g)
     if (size == Size::row)
         return paintRow (g);
 
-    const auto panel = size == Size::panel, narrow = size == Size::narrow, master = size == Size::master;
+    const auto panel = size == Size::panel, narrow = compact(), master = size == Size::master;
     const auto back = ground();
     g.fillAll (back);
 
@@ -534,7 +534,7 @@ void ChannelStrip::paint (Graphics& g)
                 case Row::Kind::text:
                     g.setColour (! row.colour.isTransparent() ? row.colour : panel ? ui::text1 : ui::text2);
                     g.setFont (panel ? ui::small() : ui::scale());
-                    g.drawText (narrow && row.shortText.isNotEmpty() ? row.shortText : row.text, box.reduced (panel ? 0 : 2, 0), Justification::centredLeft, true);
+                    g.drawText (row.text, box.reduced (panel ? 0 : 2, 0), Justification::centredLeft, true);
                     break;
 
                 case Row::Kind::tick:
@@ -616,7 +616,7 @@ void ChannelStrip::paint (Graphics& g)
             g.fillRoundedRectangle (groove, ui::corner);
             g.setColour (ui::lineSoft);
             g.drawRoundedRectangle (groove.reduced (0.5f), ui::corner, 1.0f);
-            const auto capSize = narrow ? Rectangle<float> (14.0f, 9.0f) : Rectangle<float> (20.0f, 11.0f);
+            const auto capSize = Rectangle<float> (20.0f, 11.0f);
             drawFaderCap (g, capSize.withCentre ({ (float) faderArea.getCentreX(), yOf (positionOf (faderDb)) + 0.5f }), true,
                           over.what == Part::faderPart || (pressed.what == Part::faderPart && dragging), ! standby);
         }
@@ -694,20 +694,11 @@ void ChannelStrip::paint (Graphics& g)
         }
 
         const auto faded = quiet || standby;
-        auto text = plate.reduced (narrow ? 3 : panel ? 8 : 5, 0);
+        auto text = plate.reduced (narrow ? 4 : panel ? 8 : 5, 0);
         g.setFont (ui::font (panel ? 13.0f : 12.0f, ui::Weight::bold));
         g.setColour (faded ? ui::text3 : ui::text1);
 
-        if (narrow)
-        {
-            g.setFont (ui::font (11.0f, ui::Weight::medium));
-            g.drawText (shortName.isNotEmpty() ? shortName : name, text.withHeight (16).translated (0, 2), Justification::centredLeft, false);
-            g.setColour (faded ? ui::textOff.brighter (0.25f) : ui::text3);
-            g.setFont (ui::font (10.0f));
-            g.drawText (subName, text.withTop (text.getY() + 18).withHeight (14), Justification::centredLeft, true);
-        }
-        else
-        {
+        {   // (a name too long for the plate is cut short with an ellipsis)
             auto first = text.withHeight (16).translated (0, panel ? 5 : 2);
             const auto nameWidth = widthOfText (g.getCurrentFont(), name);
 
@@ -1042,7 +1033,7 @@ void ChannelStrip::mouseUp (const MouseEvent& e)
         if (row.kind == Row::Kind::send)
         {
             // a click on the number (anywhere, on a narrow strip) opens it for typing
-            if (size == Size::narrow || e.x >= was.area.getRight() - 30)
+            if (compact() || e.x >= was.area.getRight() - 30)
                 beginTyping (was, decibels (row.value, false), [this, was] (const String& text)
                 {
                     float db = 0.0f;

@@ -103,7 +103,7 @@ private:
     ChannelStrip* selectedStrip() const;
     void later()                       { stale = true; }   // something changed: catch up on the next tick
 
-    static constexpr int barHeight = ui::toolbarHeight, bandHeight = 26, groupHeight = 20;
+    static constexpr int barHeight = ui::toolbarHeight, bandHeight = 26, groupHeight = 20, groupGap = 2;
     static constexpr int roomGroupId = -3;   // the Room group's "owner"
 
     Engine& engine;
@@ -137,6 +137,8 @@ private:
     // the band under it, the strips, and the mix's own strip pinned at the right
     Rectangle<int> bandArea;
     Viewport viewport;
+    int stripWidth = ChannelStrip::maxStripWidth;   // every strip's width, from layoutStrips
+    bool stripsScroll = false;         // whether they need more than the area (at 64 px each)
     std::unique_ptr<Content> content;
     OwnedArray<ChannelStrip> strips;
     Array<int> stripIds;               // which channel each strip is
