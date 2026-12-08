@@ -62,6 +62,9 @@ Stage 3 in detail (plan and what was cut: `docs/stage3-plan.md`, its last two se
 - The Mixer's inspector and the Stage's are one `InspectorList`; the selected instrument goes with a switch between the two tabs.
 - The beginner-advocate's final pass (all done): a level is the Main mix only (the inspector row is "Main mix"; sends are before it); while a take is recorded, one sentence over the back of the room and an orange line on each row names the live instruments left out of it, until Stop; a player whose mix plays from no output has "Hears nothing: choose Hears through" on their marker (a click goes to Edit and opens the inspector's Hears through menu), and an unset output reads "Nowhere yet"; the setlist popover has no Update in Perform; missing inputs on standby instruments are grey; "No drum kit chosen" / "No keyboard chosen"; the "own" tag; "Choose later", "Amp shown", "Back to saved". A mode switch clears what was said in the other mode.
 - Screenshots: `Design/build/stage3/` (gitignored), on MacBook speakers. `recording-notice.png` is the Stage shown as while recording (a test hook, `pick unrecorded on`), without recording: the Record take button is not lit in it.
+- Fixed on the way: an instrument saved on "No input" with an amp or effect plugin came back on Input 1 after a restart, a scene recall or a saved player (`Engine::assignPlugin`, 8fabe6e); the test driver's done.txt race that made `mixer_shots` flaky (cf5b8bf, Source/Studio/StudioTest.cpp).
+- Tests: `Tests/stage_tab.py` (behaviour, 119 checks) and `Tests/stage_shots.py` (pictures). With them, `mixer_shots` (3 runs), `mixer_tab`, the seven Studio tests, `hat_window`, `midi_input`, `audio_source` and `no_stand_in` pass. `drum_sound` fails one check (the phone's "Kit's own sound (USB)" is enabled with no stereo input); stage 3 does not touch that code, so it is older, but this was not proven by building an older commit.
+- Open after stage 3: the Mixer still tags a player's own channel "me" while the Stage says "own"; a drum kit with a plugin and no MIDI device is recorded as a silent track and shows R; the phone page labels its volume fader "Volume for everyone" though it sets only the Main mix level (fix in stage 5); the top strip's "48 kHz · 50.2 ms", "Lim" and "Into Untitled" are jargon for a beginner; the "Hears nothing" line on narrow markers is unchecked.
 - Not checked: real mouse drags and clicks (the test drives the same handlers), real pop-up menus applying a choice (input, plugin, amp, Hears through, Remove), a confirmation answered Remove or Delete (the test calls what the answer does), the popover as a real modal box in the app in front, meters, clip lights and the R lights while recording, double-click opening a plugin window, the drum window buttons, the narrow window. Check by hand before installing.
 
 ## Decisions
@@ -81,7 +84,7 @@ Stage 3 in detail (plan and what was cut: `docs/stage3-plan.md`, its last two se
 ### Still the owner's to make
 
 1. (Decided: locked in Perform, with a View switch to unlock.)
-2. How dark the room is drawn (the mockup is about half brightness).
+2. (Decided: half brightness, as designed. Also decided for stage 3: no tuner for now, no docked drum kit editor since Superior Drummer 3 has its own, no preset chooser.)
 3. Dry and MIDI copies in a band take: slim rows under each player, or folded away until asked for.
 4. Every song gets a Song master automatically, or only when added (as today).
 5. Default colours: bass blue and drums pink sit close to mute blue and record red.
@@ -104,7 +107,7 @@ Drawn in the designs but not in the engine today. Do not draw dead controls for 
 
 ## How to carry on
 
-1. Stage 2 is in (above). Next: the Stage, the Studio (large: split the main window from the lower zone) and the phone page, each from its spec.
+1. Stages 2 and 3 are in (above). Next: the Studio (large: split the main window from the lower zone) and the phone page, each from its spec.
 3. One stage at a time. Each stage builds in `build-drums`, passes the regression tests, is checked against the mockup in screenshots, and is committed on `redesign` before the next begins.
 4. When all stages are in and checked by hand, ask the owner before merging into `studio` and installing.
 
