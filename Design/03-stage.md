@@ -37,6 +37,11 @@ Nothing the engine can do is lost: every removed control has its home in the tab
 
 **Fixes after the final passes (2026-12-08).** From the beginner-advocate: the Mix link is no longer orange while a player has no headphones chosen (the orange line is the one warning; 4.1); every row of Player settings' instrument list says "live" or "standby", the warning dot stands left of the name, and a click on the word switches it (5). From the qa-tester: the lane rule takes a third lane (or more) instead of letting a ninth player's marker leave the room (4.3); the live light is drawn disabled while a take is recorded and refuses a click there, as the phone's Live button now does (4.1, 4.5).
 
+**Owner's review (2026-12-08).** The owner used stage 3b in a running copy. Changes from it:
+- **Player settings closes** (replaces "always shown" and "a click on empty floor keeps the selection"). A close **×** at the right of its header, a click on empty floor and Escape each deselect and close it; selecting a player (their gear, an amp, their marker, a marker row, Left / Right, Add player, a warning line) opens it again at its remembered width. Closed, the room takes the whole width and the marker lane re-flows by its rule (4.3). The app opens with it closed (nobody selected). Removing the selected player still selects their neighbour (5).
+- **Song**, not "Into": Record take's song menu is captioned **Song**, its hover help says "Record take records into this song", and the field that New song... opens shows "New song's name" when empty (3).
+- **Type one point larger everywhere** (`02-direction.md` 3.2): every size in the type scale grows by one point, set once at the font function, so markers, Player settings, the toolbar and the help line all grow together. Checked at 1240 x 760.
+
 **Found and deliberately left (not second homes of a setting):** Record take sits at the right end of both the Stage and Mixes toolbars, but it is one window-level command placed in the same slot, not two controls. Stop is in the shell, on Record take while recording, and on Space: three ways to one command. **Found and left for stage 4 (Studio is outside this revision):** the tempo, time signature and click on the Stage toolbar are the same values as in the Studio's toolbar; the one-home rule says one of them should become a read-out.
 
 ---
@@ -61,7 +66,7 @@ Window 1440 x 900 as mocked (including the 24 px macOS menu bar); smallest windo
 | Stage toolbar | 32 px | Section 3 |
 | Room | All remaining space | 1140 x 786 at 1440 x 900 with Player settings |
 | Marker lane | Along the bottom of the room | Section 4.3 |
-| Player settings (right) | 300 px; drag the divider 280 to 380 | Shown whenever the band has players. Section 5 |
+| Player settings (right) | 300 px; drag the divider 280 to 380 | Open while a player is selected; closed, the room takes its width. Section 5 |
 | Hover-help line | 22 px | Shared |
 
 **The room picture.** Scaled to cover the room area, anchored to the bottom (the ceiling crops first), at about 42% saturation and 46% brightness, with a soft dark fade at the top and sides. Gear is drawn at 80% so the players stand out. Standby instruments are grey and faded.
@@ -83,11 +88,11 @@ Left to right. Nothing in it changes with a mode, because there is none.
 | **Time signature** field | Menu: 2/4 to 7/4 |
 | **Tap** | Tap in time to set the tempo (Shift T) |
 | Beat lights | One dot per beat; the current beat is lit. Indicator only |
-| **Into** and **Record take** | The window's own control, at the right end (as on Mixes): the song the take goes into, and the largest button. Unchanged: count-in, "Recording take 4", the one-second guard, the refusal that says who cannot be recorded |
+| **Song** and **Record take** | The window's own control, at the right end (as on Mixes): the song the take is recorded into (caption "Song"; help "Record take records into this song"; its menu ends with New song..., which opens a field showing "New song's name" when empty), and the largest button. Unchanged: count-in, "Recording take 4", the one-second guard, the refusal that says who cannot be recorded |
 
 With no players: the scene selector reads "No scenes", the arrows, Next and Record take are disabled, and the help line says why.
 
-As the window narrows, items leave in this order: beat lights, the scene name on the Next button (it keeps "Next" and the arrow), the "Into" caption, the Add player words (the plus icon stays), the time signature (into the tempo field's menu). At 1240 everything still fits.
+As the window narrows, items leave in this order: beat lights, the scene name on the Next button (it keeps "Next" and the arrow), the "Song" caption, the Add player words (the plus icon stays), the time signature. At 1240 everything still fits, with the type a point larger (owner's review, 2026-12-08); the Add player button is as wide as its words.
 
 ---
 
@@ -174,7 +179,7 @@ Markers never overlap each other, and never cover a player's gear.
 | Drag a player's gear | Moves the player (4.3) |
 | Drag an amp | Slides it along the back wall |
 | Right-click an instrument or marker | A short menu of commands for it: Open plugin window, Drum pads..., Hi-hat pedal... (a kit on Superior Drummer), Save player, Remove... . No settings: the plugin list is in Player settings |
-| Click empty floor | Nothing (the selection stays, so Player settings never goes blank while there are players) |
+| Click empty floor | Deselects: nobody is selected and Player settings closes; the room and its lane take the whole width (owner's review, 2026-12-08). Escape and the × in Player settings' header do the same |
 
 ### 4.5 How accidental changes mid-song are avoided without a Perform mode
 
@@ -191,11 +196,13 @@ Markers never overlap each other, and never cover a player's gear.
 
 **Name.** "Player settings": it says whose settings and what kind of thing, and it is not the Studio's "Inspector" (that word now belongs to the Studio only).
 
-**When it shows.** Whenever the band has players. One player is always selected: the first in the band when the Stage opens, then whoever was clicked last; clicking empty floor keeps the selection; removing the selected player selects their neighbour. With an empty band the panel is not there and the room shows its empty state. Always shown, not toggled, so the room never resizes under the pointer when you click a player.
+**When it shows** (owner's review, 2026-12-08, replacing "always shown"). Open while a player or instrument is selected, closed while nobody is. Selecting opens it: a click on a player's gear, amp, marker or marker row, Left / Right, Add player (the new player), a warning line (which then opens its menu here), or selecting a channel on the Mixes tab and coming back. Three ways close it, each also deselecting: the **×** at its header's right, a click on empty floor, Escape (when no menu, popover or sheet is open; those close first). It opens at its remembered width (280 to 380, kept in `stage-view.xml`). The app opens with it closed, since nobody is selected at launch. Removing the selected player selects their neighbour, so it stays open on them. With an empty band it is not there and the room shows its empty state.
+
+Closing it gives the room its width: the room picture rescales, the gear stands where it did in the picture, and the marker lane re-flows by 4.3 (wider markers, or fewer lanes). The owner accepted that the room changes width when a player is first selected; nothing under the pointer moves on a click inside Player settings itself.
 
 Top to bottom:
 
-**Header** (22 px panel header): "Player settings".
+**Header** (22 px panel header): "Player settings", and at its right a **×** (20 px, quiet grey, lighter on hover) that closes it.
 
 **Player** (identity stripe): **Name** field (click to rename; the name on the phone, in the Mixes tab and on tracks).
 
@@ -267,7 +274,8 @@ The smallest window is 1240. Toolbar items leave as in section 3. Player setting
 | Playing (signal) | Meters move; live light green |
 | Muted | M blue; name and meter dim to 45% |
 | Standby | Row dim, meter off, hollow live light; the gear in the room is grey |
-| Selected | Light-blue ring on the floor, outline on the marker and row, leader in the selection colour; Player settings shows it |
+| Selected | Light-blue ring on the floor, outline on the marker and row, leader in the selection colour; Player settings open on it |
+| Nobody selected | No ring or outline; Player settings closed, the room the whole width (the app opens this way) |
 | Clipped | Clip light red until clicked; the help line's message area names the channel and the time |
 | A problem | Warning line on the row (4.2); a dot on the instrument's row in Player settings; orange text in the field that fixes it |
 | No headphones chosen | Orange line under the header; the Mix link stays neutral grey (one orange thing per problem) |
@@ -291,7 +299,7 @@ Global keys from the direction apply (Space, R, K, Shift T, Page Up / Page Down 
 | Return | Make the selected instrument live |
 | Cmd Return, double-click | Open the plugin window |
 | Delete | Remove the selected instrument (confirms) |
-| Escape | Close a popover, sheet or menu |
+| Escape | Close a popover, sheet or menu; with none open, deselect and close Player settings |
 | Shift Cmd P | Room and phones |
 
 Gone: P, I, Escape "back to Perform".
@@ -325,6 +333,9 @@ Name in bold, then the sentence, then actions.
 | Gear in the room | ***Name*'s *instrument*.** · Click: select · Double-click: plugin window · Drag: move in the room |
 | Amp in the room | ***Name*'s amp.** · Click: select · Drag: slide along the wall |
 | Player settings | **Player settings.** How *Name* is set up: their instruments, inputs and sounds. Levels and headphones are on the Mixes tab. |
+| × (Player settings' header) | **Close Player settings.** Gives the room the whole width. Click a player to open it again. · Escape · A click on empty floor does the same |
+| Song (Record take's song menu) | **Song.** Record take records into this song. · Click: choose another, or start a new song |
+| New song's name field | **New song's name.** Record take records into this song. · Return: make it · Escape: keep the song you had |
 | Player name | **Player name.** Shown in the room, the Mixes tab, on phones and on tracks. · Click: rename |
 | Instrument row | ***Instrument*.** *Live / Standby*. *Problem, if any*. · Click live: put it on standby (Click standby: make it live (the player's others go to standby)) · Click the name: show its settings. A microphone: "Microphones and audio sources are always live; M on the marker silences them." While recording: "Not while recording: press Stop first." |
 | State | **State.** Live: the instrument being played now. Standby: loaded but silent. · Click: choose |
@@ -372,7 +383,7 @@ From the app before the redesign (the stage 3 mapping, revised).
 | Before | Now |
 |---|---|
 | Add Member menu: new member types, saved members, forget | Add player sheet (toolbar, Shift Cmd N, File > Add player) |
-| Record Band, count-in, clock, INTO song, one-second guard | Record take and Into at the toolbar's right end; clock and Stop in the shell |
+| Record Band, count-in, clock, INTO song, one-second guard | Record take and its Song menu at the toolbar's right end; clock and Stop in the shell |
 | Transport panel: click Play / Stop | Click button (K) |
 | Record to WAV files | Gear menu, Recording group (unchanged from stage 3) |
 | Tempo, Tap, time signature, beat lights | Toolbar |
@@ -405,7 +416,7 @@ From the app before the redesign (the stage 3 mapping, revised).
 
 1. Hears through in the Add player sheet: **kept** as the one exception.
 2. Live light: **one-way** (beginner-advocate's fix, adopted). A click only makes an instrument live; standby is set in Player settings > Instrument > State. M stays the way to silence.
-3. Player settings: **always shown** while the band has players.
+3. Player settings: **always shown** while the band has players. *Revised by the owner's review of 2026-12-08: it closes (×, empty floor, Escape) and opens when a player is selected (5).*
 4. Markers: **the front lane**, joined to the gear by a thin line; the hover ring on the gear stays.
 5. Right-click: **kept**, commands only.
 6. Still open from stage 3: tuner, phone lights on markers, solo on the Stage (no).

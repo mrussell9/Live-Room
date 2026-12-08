@@ -156,11 +156,14 @@ Inter, embedded in the app; stack `Inter, -apple-system, "Helvetica Neue", sans-
 
 | Token | Size | Weight | Use |
 |---|---|---|---|
-| `--lr-fs-scale` | 10 px | 400 | Scale numbers on meters and faders, nothing else |
-| `--lr-fs-s` | 11 px | 400 / 500 / 600 | Labels, buttons, slots, help line, panel titles (600) |
-| `--lr-fs-m` | 12 px | 400 | Default: fields, values, menus |
-| `--lr-fs-l` | 13 px | 500 / 600 | Names: player, track, song, tabs |
-| `--lr-fs-counter` | 20 px | 500 | The Studio counter only |
+| `--lr-fs-scale` | 10.5 px | 400 | Scale numbers on meters and faders, nothing else |
+| `--lr-fs-s` | 12 px | 400 / 500 / 600 | Labels, buttons, slots, help line, panel titles (600) |
+| `--lr-fs-m` | 13 px | 400 | Default: fields, values, menus |
+| `--lr-fs-l` | 14 px | 500 / 600 | Names: player, track, song, tabs |
+| `--lr-fs-plate` | 14 px | 600 | A Mixes strip's channel name (`04-mixer-and-phone.md` 1.4) |
+| `--lr-fs-counter` | 21 px | 500 | The Studio counter only |
+
+**Type step (owner's review, 2026-12-08: "most fonts everywhere could be slightly bigger").** Every size above is one point larger than the scale of 2026-12-07 (10 / 11 / 12 / 13 / 20); the scale numbers half a point, as they stand in narrow gutters. In the app this is one constant, `ui::typeStep`, added inside `ui::font` and `ui::numbers`, so every size in the code moves together and nothing is set by hand. Widths that hold words (captions, Add player, the shell's Output label) are measured from their words. Checked at the smallest window, 1240 x 760, on the Stage, Mixes and Studio tabs.
 
 Sentence case everywhere ("Add player", "Song mixer"). No letter-spaced capitals; no all-caps except the single letters R M S I and the unit "dB" [Audit 3.4].
 

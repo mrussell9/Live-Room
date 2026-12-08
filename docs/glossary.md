@@ -12,7 +12,7 @@ One word per thing. Use these in everything a person reads: labels, menus, help 
 | **Live / Standby** | Whether an instrument is sounding. The marker's live light only makes an instrument live; Player settings is where it is put on standby (**State**, or the word "live" / "standby" on its row in the instrument list, which switches it when clicked). Neither can change while a take is recorded, nor from a phone then. A microphone or audio source always reads "live". A standby instrument keeps its levels; they are set on the Mixes tab as for any channel | Off |
 | **Scene** | A saved setup of the band (who is live, plugins, levels, mixes) | Preset (that word is for plugins) |
 | **Setlist** | The ordered list of scenes | |
-| **Song** | A Studio project: timeline, tracks, takes | Project |
+| **Song** | A Studio project: timeline, tracks, takes. Also the caption of Record take's song menu (Stage and Mixes toolbars): the song the take is recorded into; its help says "Record take records into this song", and New song... opens a field reading "New song's name" (owner's review, 2026-12-08) | Project; "Into" (the old caption: it did not say into what) |
 | **Take** | Everything recorded by one press of Record take | Pass |
 | **Wet** | A track recorded as heard, after the player's plugin | "as it was recorded" |
 | **Dry** | A track of the raw interface input; it plays raw and takes its own effects | |
@@ -36,12 +36,12 @@ One word per thing. Use these in everything a person reads: labels, menus, help 
 | **Marker** (design word; not shown) | The panel in the lane along the front of the room, joined to a player's gear by a thin line: their name, the Mix link, and per instrument a live light, M and a meter, with a warning line when something is missing | Name plate |
 | **Sound** | What an instrument plays through: its plugin (Player settings > Sound; "No sound chosen" on the marker when an instrument played over MIDI has none) | Patch, tone |
 | **Hears through** | The headphone output a player's own mix plays from: the control in the Mixes toolbar when their mix is chosen (and, once, in the Add player sheet). Unset, it reads **No headphones chosen** (the same words in the toolbar, the header band and the Add player sheet), and the player's marker has the orange line **No headphones chosen** (its Mix link stays grey). Shown only in the Mixes toolbar (and the header band's warning): not in the header's facts, not under the Mix strip | Monitor output, Plays from; "Off" or "Nowhere yet" for an unset output |
-| **own** (tag) | Marks a player's own channels on the Mixes tab, in their mix. Its help begins "<Name> hearing themselves: ..." | me (confused with More me) |
+| **own** (tag) | Marks a player's own channels on the Mixes tab, in their mix, at the right end of the plate's player line (not beside the name, so the name is never cut for it). Its help begins "<Name> hearing themselves: ..." | me (confused with More me) |
 | **No headphones chosen** | The orange line on a player's marker when their mix plays from no output (they hear nothing); a click opens their mix on the Mixes tab with the Hears through menu open. Worded like "No input chosen" | "Hears nothing: choose Hears through" |
 | **Not being recorded** | While a take is recorded, a live instrument with no track in it (no input chosen, with an amp plugin or without; a drum kit or keyboard with no MIDI device chosen): a sentence on the Stage and an orange line on its row until Stop | "won't be recorded" |
 | **Back to saved** | Brings the band back to the current scene as it was saved | Revert |
 | **Amp shown** | Which amp picture stands in the room for an instrument ("Matches the plugin" when the plugin decides) | Amp in room |
-| **Player settings** | The panel at the right of the Stage, shown whenever the band has players: the one place a player is set up (name, instruments, input, plugin, amp shown, save, remove). No levels | Inspector (on the Stage) |
+| **Player settings** | The panel at the right of the Stage, open while a player is selected: the one place a player is set up (name, instruments, input, plugin, amp shown, save, remove). No levels. Its × (help "Close Player settings"), a click on empty floor and Escape close it and deselect; selecting a player opens it (owner's review, 2026-12-08) | Inspector (on the Stage) |
 | **Inspector** | The Studio's panel with the details of what is selected (I). The Stage and Mixes have none | Properties |
 
 Wet, Dry and MIDI are shown as plain text, never as chips that look like buttons.
@@ -52,6 +52,7 @@ Removed by the one-home revision (2026-12-07, `Design/02-direction.md` section 2
 
 | Do not use | It was | Say instead, if anything |
 |---|---|---|
+| **Into** (Record take's caption) | The caption of Record take's song menu, until the owner's review of 2026-12-08 | **Song** |
 | **Perform**, **Edit** (as Stage modes), "Lock levels in Perform", "Locked while performing" | The Stage's two modes and the level lock | Nothing: there is one Stage |
 | **Inspector** on the Stage or the Mixes tab | Their right-hand panels | **Player settings** (Stage); nothing (Mixes) |
 | **Output to mixes**, **Open Main mix**, "Level" section on the Stage | Level rows in the Stage inspector | The **Mix** link; the Mixes tab |

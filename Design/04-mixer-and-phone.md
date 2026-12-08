@@ -40,6 +40,12 @@ The owner reviewed stages 2 and 3 in a running copy and found far too much redun
 
 **Fixes after the final passes (2026-12-08).** From the beginner-advocate: "(click is off: K)" no longer follows Hears the click (its dimmed look says so; the help line says how to turn it on), and when the mix buttons still cannot show every name whole they become one menu, **Mix: Yash's mix ▾** (1.3); where a mix plays is shown only in the toolbar's Output / Hears through (and the warning when something is wrong), not in the header sentence or under the Mix strip (1.2, 1.6); the strip's colour runs up to the top of the strip, so the space above the fader reads as headroom (1.4). From the qa-tester: a standby instrument's fader still sets its level, drawn dimmed, and that level is heard when it goes live (1.4, 1.8).
 
+**Owner's review (2026-12-08).** From using stage 3b in a running copy:
+- **Strip names say what a fader is at a glance** (1.4). The plate's channel name is a step larger than the rest of the type (14 pt semibold) and is never cut short: a single word too long is drawn up to 15% narrower, and names that do not fit one line take two (every plate then keeps two lines, so the faders stay in line). The player's name under it is brighter. The **own** tag moved off the name line onto the player line, at its right end, so it costs the name no room.
+- **Each player's group reads as one unit** (1.2, 1.4): its head is filled with the player's colour (30%) with a solid 3 px line of it on top and the name in the heading type, and a 4 px gutter, as dark as a well, runs the full height between one group and the next (it was a 2 px line hard to tell from the 1 px between strips). The Room group's head is grey. The pinned Mix strip has the same gutter at its left and a head in the mix's colour.
+- **Song**, not "Into": Record take's song menu is captioned **Song** (the glossary's word); its help says "Record take records into this song", and New song... opens a field reading "New song's name" when empty. The give-way rule drops "Song" where it dropped "Into" (1.3).
+- **Type one point larger everywhere** (`02-direction.md` 3.2), so the toolbar's caption widths, group heads and plate are sized from their words.
+
 **Ways in.** The tab button, View > Mixes or Cmd 2 (always the **Main mix**, so "louder in the room" is where a beginner lands; the Stage's selected channel handed over); a player's **Mix** link on their Stage marker (that player's mix); the **No headphones chosen** line on a marker (that player's mix, with the Hears through menu open).
 
 ### 1.1 The idea in one paragraph
@@ -51,12 +57,12 @@ Choose whose mix in the toolbar: the Main mix (what the room hears) or one playe
 | Region | Size | Holds |
 |---|---|---|
 | Shell strip | 36 px | Unchanged (tabs, recording state, engine, phones, Output master with Lim, settings) |
-| Mixes toolbar | 32 px | Mix selector · More me · Copy mix from · Output or Hears through · Hears the click · Into and Record take (the window's, right end) |
+| Mixes toolbar | 32 px | Mix selector · More me · Copy mix from · Output or Hears through · Hears the click · Song and Record take (the window's, right end) |
 | Mix header band | 26 px | Name of the chosen mix, one line of facts, warnings at the right. Tinted in a player's mix. The facts never name the output: Main mix "What the room hears · 7 channels · 1 on standby · Song playback: players' headphones only"; a player's mix "What Yash hears in their headphones. Nobody else's mix changes" |
-| Channel area | The rest; 760 px high at 900 | Groups of strips, one group per player, then the Room group (player mixes). Scrolls sideways only below the minimum strip width |
-| Group header | 20 px, as wide as its strips | Fold arrow, player name, 3 px identity stripe at the left |
+| Channel area | The rest; 760 px high at 900 | Groups of strips, one group per player, then the Room group (player mixes), with a 4 px gutter (`--lr-line` dark, full height) after each group. Scrolls sideways only below the minimum strip width |
+| Group header | 22 px, as wide as its strips | Filled with the player's identity colour at 30% over the bar grey, a 3 px solid line of it along the top, fold arrow, player name in the heading type (owner's review, 2026-12-08; it was a grey head with a stripe at the left). The Room group's head is grey with a grey line |
 | Channel strip | 64 to 160 px wide, automatic (1.5) | Section 1.4 |
-| Pinned mix strip | 100 px at the right edge | Player mixes only: that mix's level (1.6) |
+| Pinned mix strip | 100 px at the right edge, a 4 px gutter at its left | Player mixes only: that mix's level (1.6); its head "Mix" in the mix's colour |
 | Hover-help line | 22 px | As everywhere |
 
 Fader length is capped at 500 px; spare height opens as blank space above the fader.
@@ -71,7 +77,7 @@ Fader length is capped at 500 px; spare height opens as blank space above the fa
 | **Output** (Main mix) / **Hears through** (a player's mix) | Menu of the interface's outputs: Off, single outputs, stereo pairs. Each item says who else plays there ("Outputs 3-4 · Yash's mix"); a single output is marked "same sound in both ears"; missing ones "(unavailable)". This replaces the inspector's output table | Orange text when Off ("No headphones chosen" for a player), shared or unavailable |
 | **Hears the click** | Tick box: whether this player hears the click (when the band click is on) | Player mixes only; absent in the Main mix, which has no click. While the band click is off it is drawn dimmed (no words after it: the help line says "The band's click is off; press K to turn it on."); it can still be ticked |
 
-As the window narrows (eight players at 1240 is the tightest case), the toolbar gives way in this order: the "Into" caption goes and the song menu narrows to 80 px, the More me fader shortens from 110 to 56 px, Copy mix from and the output menu shrink to their shortest text. If the mix buttons still do not fit with every name whole, they become the one **Mix** menu (and the rest takes back what it gave up, as far as the menu leaves room). A name is never cut short. Room left over goes to the Output / Hears through menu, up to its whole text ("No headphones chosen", "Outputs 5-6 (unavailable)").
+As the window narrows (eight players at 1240 is the tightest case), the toolbar gives way in this order: Record take's "Song" caption goes and the song menu narrows to 80 px, the More me fader shortens from 110 to 56 px, Copy mix from and the output menu shrink to their shortest text. If the mix buttons still do not fit with every name whole, they become the one **Mix** menu (and the rest takes back what it gave up, as far as the menu leaves room). A name is never cut short. Room left over goes to the Output / Hears through menu, up to its whole text ("No headphones chosen", "Outputs 5-6 (unavailable)").
 
 Output and Hears the click are the only controls for those two values on the desktop (the Add player sheet sets a new player's first Hears through, `03-stage.md` section 7).
 
@@ -85,7 +91,7 @@ The shared strip, top to bottom. No letter buttons, no sections: a strip here is
 | **Clip light** | On top of the meter; latches until clicked (Option-click clears all) | Same |
 | **Fader + meter** | The channel's level in the Main mix (`gainDb`). Fader scale at the left, meter scale at the right, peak-hold line | The channel's level in this player's mix (`sendDb`). Fader well washed in the player's colour (7%; 20% on their own channels). The meter is the channel's signal |
 | **Read-outs** | Typed dB value; peak read-out (red after a clip) | Same |
-| **Name plate** | Identity stripe, channel name, player name | Same, plus the **own** tag on the chosen player's own channels |
+| **Name plate** | Identity stripe; the channel name in the plate type (14 pt semibold, a step above the rest), on one line or two, never cut short; the player's name under it | Same, plus the **own** tag on the chosen player's own channels, at the right end of the player line |
 
 Shown on the plate, not as controls: "standby" (the strip dims to 42%, meter off; it is made live on the Stage or the phone. Its fader still sets and keeps its level in this mix, drawn dimmed, because the Mixes tab is the one home of levels; the level is what is heard when it goes live) and "muted for everyone" (name and meter dim to 45%; it is unmuted with M on the player's Stage marker). "muted for everyone" is a link: a click goes to the Stage with that instrument selected, where its M is. It changes nothing itself.
 
@@ -95,21 +101,21 @@ Shown on the plate, not as controls: "standby" (the strip dims to 42%, meter off
 
 ### 1.5 Strip width: fill the width, narrow as channels are added
 
-Let *A* be the channel area's width (the window, less the 100 px pinned strip in a player's mix and the 2 px line after each group) and *n* the number of strips shown (channels, folded groups and the Song strip). Every strip has the same width:
+Let *A* be the channel area's width (the window, less the 100 px pinned strip and its 4 px gutter in a player's mix, and the 4 px gutter after each group) and *n* the number of strips shown (channels, folded groups and the Song strip). Every strip has the same width:
 
   *w* = *A* / *n*, rounded down, but no narrower than 64 and no wider than 160.
 
 - Above 160 per strip the strips stay 160 and the space to their right is plain background (a wider strip adds nothing but eye travel). Owner, 2026-12-07: cap at 160.
 - Below 64 the strips stay 64 and the channel area scrolls sideways; the pinned strip never scrolls.
-- From 80 px down, the scales lose their numbers (ticks only) and the peak read-out goes; the name plate truncates the name with an ellipsis. Nothing else changes, so there is no separate narrow form.
+- From 80 px down, the scales lose their numbers (ticks only) and the peak read-out goes. The name is not cut (owner's review, 2026-12-08: "Voc..." did not say what the fader was): a single word may be drawn up to 15% narrower, and a name that still does not fit one line takes two; when any shown name needs two lines at this width, every plate keeps two, so the faders line up. Nothing else changes, so there is no separate narrow form.
 - The width is recomputed when a channel is added or removed, a group is folded or opened, the mix changes or the window resizes.
 
 | Window | Mix | Strips (example) | Width |
 |---|---|---|---|
 | 1440 | Main mix (no pinned strip) | 3 players, 7 channels | 160 (capped) |
-| 1440 | Yash's mix | 4 players, 10 channels + Song = 11 | 120 |
-| 1440 | Yash's mix | 8 players, 16 channels + Song = 17 | 77 (scales as ticks) |
-| 1240 | Yash's mix | 17 strips | 66 |
+| 1440 | Yash's mix | 4 players, 10 channels + Song = 11 | 119 |
+| 1440 | Yash's mix | 8 players, 16 channels + Song = 17 | 76 (scales as ticks) |
+| 1240 | Yash's mix | 17 strips | 64 (the 4 px gutters take what was 66; names on two lines where needed) |
 | 1240 | Yash's mix | 18 strips or more | 64, scrolls |
 
 ### 1.6 The pinned mix strip

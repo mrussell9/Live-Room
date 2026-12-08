@@ -67,11 +67,13 @@
 
   /* ---- Type ---- */
   --lr-font: Inter, -apple-system, "Helvetica Neue", sans-serif;
-  --lr-fs-scale: 10px;  /* scale numbers on meters and faders only */
-  --lr-fs-s: 11px;      /* labels, buttons, slots, menus' shortcuts */
-  --lr-fs-m: 12px;      /* default: fields, menus, values */
-  --lr-fs-l: 13px;      /* names: player, track, song, window titles */
-  --lr-fs-counter: 20px;/* the Studio position counter, the only large type */
+  /* (one point larger than before, owner's review 2026-12-08; the app adds ui::typeStep in ui::font) */
+  --lr-fs-scale: 10.5px;/* scale numbers on meters and faders only */
+  --lr-fs-s: 12px;      /* labels, buttons, slots, menus' shortcuts */
+  --lr-fs-m: 13px;      /* default: fields, menus, values */
+  --lr-fs-l: 14px;      /* names: player, track, song, window titles */
+  --lr-fs-plate: 14px;  /* a Mixes strip's channel name (600) */
+  --lr-fs-counter: 21px;/* the Studio position counter, the only large type */
   --lr-fw: 400; --lr-fw-med: 500; --lr-fw-bold: 600;
 
   /* ---- Space ---- */
