@@ -1,4 +1,4 @@
-# Mixer tab and phone remote: design spec
+# Mixes tab and phone remote: design spec
 
 Mockups: `Design/mockups/mixer.html` (six desktop states at 1440 x 900) and `Design/mockups/phone.html` (nine phone screens at 390 x 844). Both are static pages built on `tokens.css`. Their sources are `Design/mockups/src/build_mixer.py` and `build_phone.py`; run either to rebuild its page.
 
@@ -6,7 +6,11 @@ This spec follows `02-direction.md`. Where it adds something the direction does 
 
 ---
 
-## Part 1. Mixer tab
+## Part 1. Mixes tab
+
+The tab is called **Mixes** on screen (tab button, View > Mixes, Cmd 2, help texts): it holds the Main mix and one mix per player. It was "Mixer" until the owner renamed it; the code keeps `MixerPanel`, `cmdMixer`, `mixertab`. The Studio's **Song mixer** keeps its name.
+
+**Ways in.** The tab button or Cmd 2 (the Main mix, the Stage's selected channel handed over); the Stage inspector's **Open in Mixes** (the Main mix, that channel selected); the **Mix** link in a player's marker header on the Stage (that player's mix, the Stage's selected channel handed over as for the tab, nothing else changed; Perform and Edit alike, see `03-stage.md` 4.1).
 
 ### 1.1 The idea in one paragraph
 
@@ -17,7 +21,7 @@ You choose whose mix you are working on in the toolbar: the Main mix (what the r
 | Region | Size | Holds |
 |---|---|---|
 | Shell strip | 36 px high | Unchanged from `shell.html` (tabs, recording state, engine, phones, Output master, settings) |
-| Mixer toolbar | 32 px high | Mix selector · More me · Copy mix from · Output and click of the chosen mix · Strips / Send overview · Wide / Narrow · Inspector |
+| Mixes toolbar | 32 px high | Mix selector · More me · Copy mix from · Output and click of the chosen mix · Strips / Send overview · Wide / Narrow · Inspector |
 | Mix header band | 26 px high | Name of the chosen mix, one line of facts, warnings at the right. Tinted in a player's mix |
 | Channel area | fills the rest; 760 px high at 900 | Groups of strips, one group per player, then a Room group. Scrolls sideways when full |
 | Group header | 20 px high, as wide as its strips | Collapse arrow, player name, phone mark, 3 px identity stripe at the left |
@@ -45,7 +49,7 @@ With three players (nine channels) the Wide view uses 760 of 1236 px; the rest i
 
 Output and Click also appear on the mix's own strip (below). They are the same two values shown where a console would have them; changing either place changes both.
 
-### 1.4 The channel strip in the Mixer tab
+### 1.4 The channel strip in the Mixes tab
 
 The shared `.lr-strip`, top to bottom. No I and no R: live strips are never armed here.
 
@@ -156,7 +160,7 @@ Nothing selected: the standard empty state, "Click a channel or a mix to see its
 | Group collapsed | One summary strip |
 | No players | Empty state (mockup f): "No players yet", one sentence, **Go to Stage** (default), **Add player...**, **Set up the room...**. The Main mix and Output master strips stay so the output can be chosen first |
 
-### 1.10 Keyboard (Mixer tab has focus)
+### 1.10 Keyboard (Mixes tab has focus)
 
 | Key | Action |
 |---|---|
@@ -222,7 +226,7 @@ Shown as **name** then the sentence, then the actions.
 | Song strip | **Song** Playback of the current song and of takes you listen back to. |
 | Click strip | **Click** Level of the click in this mix. |
 
-### 1.12 Where today's Mixer tab went
+### 1.12 Where the old Mixer tab went
 
 | Today | New home |
 |---|---|
@@ -248,11 +252,11 @@ Shown as **name** then the sentence, then the actions.
 | Selected mix falls back to Main mix if its player is removed | Kept |
 | Tooltips on fader, mute, output, click | Help line text (1.11) |
 
-New in the Mixer tab (did not exist): More me, Copy mix / Reset to Main mix, pan, solo, mute within one mix, Input and Effects on the strip, Sends on Main-mix strips, Send overview, inspector, groups that collapse, short names, Stereo / Mono switch, mix M, phone marks, Song and Click strips, kit pieces, undo.
+New in the Mixes tab (did not exist): More me, Copy mix / Reset to Main mix, pan, solo, mute within one mix, Input and Effects on the strip, Sends on Main-mix strips, Send overview, inspector, groups that collapse, short names, Stereo / Mono switch, mix M, phone marks, Song and Click strips, kit pieces, undo.
 
 ### 1.13 Beginner and expert paths
 
-**Beginner (drummer setting up for a rehearsal).** Opens Mixer: sees faders with names, in the Main mix. Moves a fader; the help line says what it did. Someone says "more me": clicks that player's name, the screen changes colour, drags More me. Presses 0 to come back. Never opens the inspector, the overview or a section.
+**Beginner (drummer setting up for a rehearsal).** Opens Mixes: sees faders with names, in the Main mix. Moves a fader; the help line says what it did. Someone says "more me": clicks that player's name, the screen changes colour, drags More me. Presses 0 to come back. Never opens the inspector, the overview or a section.
 
 **Expert.** Presses 1 to 9 to jump between mixes, G for the whole grid, types values, Option-clicks to clear, Cmd-click solos into one player's ears to hear what they hear, copies one mix to another as a starting point, uses Narrow strips with kit pieces open, keeps the inspector open on the output table.
 
@@ -429,7 +433,7 @@ Used by the mockups with an `mx-` or `ph-` prefix, built only from existing toke
 
 | Addition | Why |
 |---|---|
-| `--mix-id` (set on the Mixer surface) and the "editing a mix" wash | The direction names the state; the wash percentages (7 / 20 / 24%) are new |
+| `--mix-id` (set on the Mixes surface) and the "editing a mix" wash | The direction names the state; the wash percentages (7 / 20 / 24%) are new |
 | **own** tag (11 px, identity fill) | Marks a player's own channels, desktop and phone (it was "me" until it was renamed so it is not confused with More me; the Stage inspector uses the same word) |
 | Group header (20 px) and collapsed-group strip | Grouping by player |
 | Fader length cap (500 px) and slack above Pan | Stops full-height faders |
@@ -443,7 +447,7 @@ Used by the mockups with an `mx-` or `ph-` prefix, built only from existing toke
 ## Part 4. Open questions for the owner
 
 1. **What "More me" stores.** Proposed: one saved offset per player's mix, applied on top of that player's own channel levels, so the faders stay where they are and "Clear more me" is exact. The alternative is that More me simply moves the player's own faders together. The first is cleaner and needs a small engine addition. Which do you want?
-2. **Is the Main mix fader the same thing as the Output master today?** In the code the Mixer's "Main / Mix level" fader and the top bar's Master both set the same value. The lead's decision shows two strips (Main mix, then Output master). Either the engine gains a separate Main mix level, or the two pinned strips become one. Also: does the Output master (and limiter) act on player mixes or only on the main outputs?
+2. **Is the Main mix fader the same thing as the Output master today?** In the code the Mixes tab's "Main / Mix level" fader and the top bar's Master both set the same value. The lead's decision shows two strips (Main mix, then Output master). Either the engine gains a separate Main mix level, or the two pinned strips become one. Also: does the Output master (and limiter) act on player mixes or only on the main outputs?
 3. **Two identity colours sit close to state colours.** Bass blue is near mute blue, and drums pink is near record red. In "editing John's mix" the screen is washed blue, and John's **own** tag is a blue block. The shapes differ (a tag is not an M button) but it weakens "blue means mute". Options: shift the default bass and drums colours (for example bass to teal, drums to magenta), or accept it. I recommend shifting the defaults.
 4. **Pan, solo and mute inside one player's mix are new.** Today a player's mix has only levels. Are all three wanted in the first version? If the engine work is large, level-only player mixes with More me still deliver the main idea; the M, S and Pan controls would then be absent in player mixes.
 5. **Song and Click as channels.** Proposed so that playback level and click level can be set per player. Today click is on or off per player and playback has no level here. Keep as strips, or leave click as a tick box only?
@@ -454,5 +458,5 @@ Used by the mockups with an `mx-` or `ph-` prefix, built only from existing toke
 10. **"Other rooms on this network"** exists today and is kept as one quiet line. Several rooms are parked; say if you want the line hidden for now.
 11. **Phone groups are automatic** (by instrument type). Good enough, or should a player be able to make their own groups later?
 12. **Mono.** Today a mix is mono when it plays from a single output. The new Stereo / Mono switch also allows mono on a pair (same sound in both ears). Wanted?
-13. **Space on the Mixer tab** plays the song (direction, open). The Song strip assumes this.
+13. **Space on the Mixes tab** plays the song (direction, open). The Song strip assumes this.
 14. **Disagreement, raised and not acted on:** the direction lists the mix's Output and Click in the toolbar, and the lead's decision puts them on the mix's strip or inspector. I show them in all three places as the same value. If you prefer one home, I would keep the strip and the inspector and drop them from the toolbar.

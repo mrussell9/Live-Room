@@ -69,6 +69,8 @@ Header (22 px):
 - Identity colour stripe down the whole left edge of the marker.
 - Player name.
 - Phone light: green = this player's phone is connected, grey = no phone, orange = the phone lost contact.
+- **Mix** link (Perform and Edit), only on a player with a mix of their own (the first eight players; the Main mix belongs to nobody): a small headphones icon and the word "Mix" at the right end of the header, left of the + in Edit. Quiet (secondary text) until the pointer is over it. A click opens the **Mixes** tab on *Name*'s mix (`04-mixer-and-phone.md`). It changes no sound, does not select the player (it is its own control, so a click on it is not a click on the marker), cannot start a drag, and leaves Perform / Edit and the level lock as they were. The Stage's selected channel is handed over as for the tab. Its words are "Mix" and the hover title "*Name*'s mix" because the destination is called that in the mix selector, and the icon says "headphones" without spending 60 px on the word; at 196 px (narrow markers) the name keeps about 100 px in Edit.
+- A player whose mix plays from no output also has the orange "Hears nothing: choose Hears through" line under the header. The two stay separate: the line fixes where the mix plays (Edit, the inspector open at Hears through), the link shows what is in the mix. The link's help then adds "It plays from no output yet: the line below chooses Hears through."
 - Edit only: a drag grip at the left (drag the marker or the gear to move the player) and a plus button at the right (add an instrument or microphone to this player).
 
 One row per instrument (the shared compact channel strip):
@@ -79,7 +81,7 @@ One row per instrument (the shared compact channel strip):
 | Name | The instrument's name ("Electric", or the player's own name for it) | Click selects the instrument |
 | R | Appears only during a count-in (blinking) and while recording (solid red): this instrument is being recorded | Indicator only |
 | M | Mute: silences this channel in every mix. Blue when on; the name and meter dim | Click toggles |
-| Level fader | The channel's level, same fader law as the Mixer | Drag; Shift fine; double-click 0 dB; scroll |
+| Level fader | The channel's level, same fader law as the Mixes tab | Drag; Shift fine; double-click 0 dB; scroll |
 | Level number | Typed value in dB | Click to type |
 | Meter | Stereo, green / yellow / orange-red, peak hold line | |
 | Clip light | At the right end of the meter. Stays red until clicked | Click clears; Opt-click clears all |
@@ -135,7 +137,7 @@ Shows one player and one of their instruments. Top to bottom:
 **Instrument list**: the same compact strip rows as the marker, one per instrument and microphone. Click a row to show that instrument below. Last row: **Add instrument or microphone** (menu: Microphone, Audio source (tablet, phone, player), Electric guitar, Acoustic guitar, Bass, Keys, Drums, Vocals; the same choices as today).
 
 **Instrument head**
-- Name: what this instrument is called on the phone and in the Mixer. Empty goes back to the usual name.
+- Name: what this instrument is called on the phone and in the Mixes tab. Empty goes back to the usual name.
 - Picture: which guitar, bass or kit stands in the room. (Today this is fixed when the instrument is added; making it changeable is **New** and small.)
 - **Signal chain**: one row of small blocks joined by lines, left to right: input, tuner, plugin, level, mixes. Each block has an on light. Click a block to jump to its section; a block with a problem is orange. This is the at-a-glance answer to "where does my sound go".
 
@@ -158,7 +160,7 @@ Shows one player and one of their instruments. Top to bottom:
 
 **Level**: M, fader, typed value, a full-width meter with a scale, peak number.
 
-**Output to mixes**: one row per mix (Main mix, then each player's mix): this channel's level in that mix as a bar you drag, the value, and that mix's output. The player's own mix is in brighter text. "Open in Mixer" goes to the Mixer tab with this channel selected. (The levels exist today in the Mixer tab and on the phone; showing them here is a second view of the same numbers.)
+**Output to mixes**: one row per mix (Main mix, then each player's mix): this channel's level in that mix as a bar you drag, the value, and that mix's output. The player's own mix is in brighter text. "Open in Mixes" goes to the Mixes tab, Main mix, with this channel selected. (The levels exist today in the Mixes tab and on the phone; showing them here is a second view of the same numbers.)
 
 **Phone**: which device is linked to this player, and a button to show their code.
 
@@ -236,7 +238,7 @@ Mocked at 1100 px wide with the inspector open, the worst case. (The agreed mini
 
 Toolbar items leave in this order as the window narrows: beat lights, Next read-out, Save as new (still in the popover and on Shift Cmd S), the "Into" label, the Add player text (the plus icon stays), the time signature (moves into the tempo field's menu), Update. Perform / Edit, scene selector with arrows, click, tempo, Tap, Into and Record take never leave.
 
-Markers switch to the narrow form when the room is under 900 px wide or when two would collide: live light, name, R, M, meter with clip light. The fader and number go; levels are then set in the inspector, the Mixer or by scrolling over the meter.
+Markers switch to the narrow form when the room is under 900 px wide or when two would collide: live light, name, R, M, meter with clip light. The fader and number go; levels are then set in the inspector, the Mixes tab or by scrolling over the meter. The header keeps the name, the Mix link and (Edit) the grip and +.
 
 The inspector keeps its width and scrolls. The room crops its sides before it shrinks; players are never cropped (the room zooms out instead once a player would leave the view).
 
@@ -317,8 +319,8 @@ Name in bold, then the sentence, then actions.
 | Sound line | **Sound.** *Plugin*, preset *name*. · Double-click: open the plugin window |
 | Gear in the room | ***Name*'s *instrument*.** · Click: select · Double-click: plugin window · (Edit) Drag: move |
 | Amp in the room | ***Name*'s amp.** · Click: select · (Edit) Drag: slide along the wall |
-| Inspector: player name | **Player name.** Shown in the room, the Mixer, on phones and on tracks. · Click: rename |
-| Inspector: instrument name | **Instrument name.** What this is called on *name*'s phone and in the Mixer. Clear it to go back to the usual name. |
+| Inspector: player name | **Player name.** Shown in the room, the Mixes tab, on phones and on tracks. · Click: rename |
+| Inspector: instrument name | **Instrument name.** What this is called on *name*'s phone and in the Mixes tab. Clear it to go back to the usual name. |
 | Picture | **Picture.** Which instrument stands in the room. It changes nothing about the sound. |
 | Signal chain block | ***Block*.** *state*. · Click: show this section |
 | Source | **Input.** Where *name*'s *instrument* arrives. Play it: the input that hears it lights up. · Click: choose |
@@ -330,7 +332,8 @@ Name in bold, then the sentence, then actions.
 | Preset | **Preset.** *Plugin*: the plugin's own presets. *Name* is loaded. · Click: choose · arrows: previous / next |
 | Amp shown | **Amp shown.** Which amp stands on the back wall, or none. |
 | Mix row | ***Instrument* in *mix*.** *value* · How loud this is in that mix. · Drag: change · Double-click: 0 dB |
-| Open in Mixer | **Open in Mixer.** Shows this channel in the Mixer tab. · Cmd 2 |
+| Open in Mixes | **Open in Mixes.** The Mixes tab, with this channel selected in the Main mix. |
+| Mix link on a marker | ***Name*'s mix.** What *Name* hears in their headphones. Opens *Name*'s mix in the Mixes tab; nothing changes until you move something there. (No output: It plays from no output yet: the line below chooses Hears through.) · Click: open |
 | Save player | **Save player.** Keeps *name* with instruments, plugins and settings, to add back later from Add player. |
 | Remove... | **Remove.** Takes this instrument, or *name* and everything they play, out of the room. Undo brings them back. |
 | Add instrument or microphone | **Add to *name*.** A microphone, an audio source or another instrument. |
@@ -495,4 +498,4 @@ Nothing is hidden behind a setting. The only switch is Perform / Edit, and it is
 - Stage-only components are prefixed `st-` in `stage.html` and use tokens only: marker, sound line, live light, signal chain, mix row, Drum kit editor columns, sheet rows, setlist rows. The strip rows, buttons, fields, meters, faders, menus, help line and empty state are the shared ones from `tokens.css`, unchanged.
 - The only raw colour values in the mockup are in `mk-` scaffolding, the logo copied from the shell, and the black fades over the room picture.
 - The room and gear are the real images from `Assets/` (`room.jpg`, instrument and amp PNGs) with CSS filters standing in for the toning; positions are illustrative.
-- A marker row and an inspector list row are the same component with the same data; so is a Mixer strip. Selecting one selects the others.
+- A marker row and an inspector list row are the same component with the same data; so is a strip in the Mixes tab. Selecting one selects the others.

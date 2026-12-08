@@ -3,7 +3,8 @@
 # inspector's edits reaching the engine and surviving a restart, Remove (the confirm's action), scenes, Record take with no
 # band, Record take refusing a band whose only instruments are a kit with no MIDI device and an amp with no input ("Nothing can be
 # recorded yet: ..."), and the "Not being recorded" sentence (a kit with no MIDI device chosen and an amp with no input chosen among
-# those left out), the selection going to the Mixer and back. Silent test copy, its own data
+# those left out), the selection going to the Mixes tab and back, the "Mix" link on a marker (the Mixes tab on that player's mix, in
+# Perform and Edit, nothing else changed; none on a player with no mix of their own), the tab's name. Silent test copy, its own data
 # folder (Tests/lr.py); never the real app. Nothing here records or makes sound. Drives the panel through
 # `do stagetab ...` (StagePanel::test, reached from Source/Studio/StudioTest.cpp).
 #   python3 Tests/stage_tab.py
@@ -185,6 +186,57 @@ try:
           d['mode'] == 'edit' and d['selected'] == P and d['inspectorShown'] and hrow == 'Hears through=Nowhere yet')
     run('do stagetab quiet', 'wait 200')
     check('...and nothing was chosen for Pat (%s)' % owner(P)['mix']['output'], owner(P)['mix']['output'] == -1)
+    # --- the Mix link on a marker: the Mixes tab on that player's mix, in Perform and in Edit; nothing else changes
+    def levels():
+        st = state()
+        return ({r['id']: (round(r['db'], 2), r['muted'], r['live'], r['input']) for m in st['members'] for r in m['rig']},
+                {m['id']: (m['mix']['output'], round(m['mix'].get('db', 0), 2), {x['id']: round(x['db'], 2) for x in m['mix']['sends']}) for m in st['members']})
+    def mixes_tab():
+        f = DRIVE + '/mixer.json'
+        if os.path.exists(f): os.remove(f)
+        run('do mixertab dump ' + f)   # (shows the Mixes tab on the Main mix only if it was not already showing)
+        return json.load(open(f))
+    run('do mixertab mix 0', 'do tab stage', 'do stagetab mode perform', 'do stagetab select %d' % electric, 'do stagetab quiet', 'wait 300')
+    d = dump()
+    avail = {m['id']: m['mix']['available'] for m in state()['members']}
+    check('Perform: every player with a mix of their own has "Mix" in the marker header, the others none (%s)' % [(m['name'], m['mixLink']) for m in d['markers']],
+          all((m['mixLink'] == 'Mix') == bool(avail.get(m['player'])) for m in d['markers']))
+    mj = marker(d, J)
+    check('...inside the header, clear of the name\'s start (%s in %s)' % (mj['mixLinkRect'], mj['rect']),
+          mj['mixLinkRect']['y'] >= mj['rect']['y'] and mj['mixLinkRect']['y'] + mj['mixLinkRect']['h'] <= mj['rect']['y'] + 24
+          and mj['mixLinkRect']['x'] + mj['mixLinkRect']['w'] <= mj['rect']['x'] + mj['rect']['w'] and mj['nameRoom'] >= mj['nameWidth'])
+    check('...its help says what it opens and that nothing changes (%r)' % mj['mixLinkHelp'],
+          mj['mixLinkHelp'].startswith('What John hears in their headphones. Opens John\'s mix in the Mixes tab') and 'nothing changes' in mj['mixLinkHelp'])
+    lv0, sel0 = levels(), d['selected']
+    run('do stagetab mixlink %d' % J, 'wait 500')
+    mx = mixes_tab()
+    check('Perform: the link opens the Mixes tab on John\'s mix (%s, %r)' % (mx['mix'], mx['mixName']), mx['mix'] == J and mx['mixName'] == "John's mix")
+    check('...with the Stage\'s selection handed over as for the tab, not John (%s)' % mx.get('selected'), mx.get('selected') == electric)
+    w = DRIVE + '/window.json'
+    run('do mixertab windowdump ' + w)
+    win = json.load(open(w))
+    check('the tab is called Mixes and is the one shown (%s)' % [(t['text'], t['on']) for t in win['tabs']], [t['text'] for t in win['tabs']] == ['Stage', 'Mixes', 'Studio'] and win['tabs'][1]['on'])
+    run('do tab stage', 'wait 300')
+    d = dump()
+    check('...back on the Stage: still Perform, the lock on, the same selection (%s, %s, %s)' % (d['mode'], d['lock'], d['selected']), d['mode'] == 'perform' and d['lock'] and d['selected'] == sel0)
+    check('...and no level, mute, live, input, send or output changed', levels() == lv0)
+
+    run('do mixertab mix 0', 'do tab stage', 'do stagetab mode edit', 'do stagetab select %d' % electric, 'do stagetab quiet', 'wait 300')
+    d = dump()
+    mp = marker(d, P)
+    check('Edit: Pat (hearing nothing) has the link beside the +, and the Hears nothing line (%r, %r)' % (mp['mixLink'], mp['hearsNothing']),
+          mp['mixLink'] == 'Mix' and mp['plus'] and mp['hearsNothing'] != '')
+    check('...its help points to the line below for Hears through (%r)' % mp['mixLinkHelp'], 'the line below chooses Hears through' in mp['mixLinkHelp'])
+    lv0, sel0 = levels(), d['selected']
+    run('do stagetab mixlink %d' % P, 'wait 500')
+    mx = mixes_tab()
+    check('Edit: the link opens the Mixes tab on Pat\'s mix (%s)' % mx['mix'], mx['mix'] == P)
+    run('do tab stage', 'wait 300')
+    d = dump()
+    check('...back on the Stage: still Edit, the selection not moved to Pat (%s, %s)' % (d['mode'], d['selected']), d['mode'] == 'edit' and d['selected'] == sel0)
+    check('...and no level, mute, live, input, send or output changed; Pat still hears nothing', levels() == lv0 and owner(P)['mix']['output'] == -1)
+    run('do stagetab mode perform', 'wait 200')
+
     run('do stagetab sheet on', 'wait 100', 'do stagetab sheet off', 'wait 300')
     check('opening the sheet and cancelling adds no one', len(state()['members']) == len(before_ids) + 2)
 
@@ -367,11 +419,15 @@ try:
     run('do stagetab popover off', 'wait 300')
     check('...and closes', not dump()['popover'])
 
-    # --- selection, Stage <-> Mixer
+    # --- selection, Stage <-> Mixes
     run('do stagetab select %d' % electric, 'do tab mixer', 'wait 400', 'do mixertab dump %s/mixer.json' % DRIVE)
-    check('Stage -> Mixer: the same channel is selected', json.load(open(DRIVE + '/mixer.json')).get('selected') == electric)
+    check('Stage -> Mixes: the same channel is selected', json.load(open(DRIVE + '/mixer.json')).get('selected') == electric)
     run('do mixertab select %d' % PR, 'do tab stage', 'wait 400')
-    check('Mixer -> Stage: and back', dump()['selected'] == PR)
+    check('Mixes -> Stage: and back', dump()['selected'] == PR)
+    run('do stagetab mode edit', 'do stagetab select %d' % electric, 'wait 300')
+    oim = [r for r in section(dump(), 'Output to mixes')['rows'] if 'Open in' in r]
+    check('the inspector\'s link reads "Open in Mixes" (%s)' % oim, oim and 'Open in Mixes' in oim[0] and not any('Mixer' in r for r in oim))
+    run('do stagetab mode perform', 'wait 200')
 
     time.sleep(1.5)   # (saved)
 finally:
@@ -422,6 +478,18 @@ try:
     check('removing just the instrument leaves John and the rest of his rig (%d -> %d)' % (n, len(owner(J)['rig'])), owner(J) is not None and len(owner(J)['rig']) == n - 1 and not any(keys in sends(m['id']) for m in state()['members']))
     run('do stagetab remove 999999 now', 'wait 200')
     check('removing something that is not there does nothing', alive(pid) and len(state()['members']) == 4)
+
+    # --- a player with no mix of their own (the ninth: there are eight mixes) has no Mix link
+    for i in range(12):
+        if not all(m['mix']['available'] for m in state()['members']): break
+        run('do stagetab sheet on', 'do stagetab sheet tile 1', 'do stagetab sheet name Extra%d' % i, 'do stagetab sheet add', 'wait 500')
+    nomix = [m['id'] for m in state()['members'] if not m['mix']['available']]
+    d = dump()
+    check('a player with no mix of their own (%s) has no Mix link; the others have one' % nomix,
+          nomix and all(marker(d, i)['mixLink'] == '' for i in nomix) and all(m['mixLink'] == 'Mix' for m in d['markers'] if m['player'] not in nomix))
+    if nomix:
+        run('do stagetab mixlink %d' % nomix[0], 'wait 200')   # (the driver says there is none; nothing happens)
+        check('...and asking for it there does nothing', dump()['mode'] in ('edit', 'perform') and alive(pid))
 finally:
     lr.stop()
 

@@ -1689,7 +1689,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdSnap,          "Snap",                     "Edit", KeyPress ('n'),                   true,  true,  "Moves and cuts snap to the grid" },
 
         { cmdStage,         "Stage",                    "View", KeyPress ('1', cmd, 0),           false, false, "The room: who is playing what" },
-        { cmdMixer,         "Mixer",                    "View", KeyPress ('2', cmd, 0),           false, false, "The main mix, and each player's own mix" },
+        { cmdMixer,         "Mixes",                    "View", KeyPress ('2', cmd, 0),           false, false, "The Main mix, and each player's own mix" },
         { cmdStudio,        "Studio",                   "View", KeyPress ('3', cmd, 0),           false, false, "The song: its tracks, takes and timeline" },
         { cmdSongMixer,     "Song mixer",               "View", KeyPress ('x'),                   true,  true,  "A channel strip for every track of the song" },
         { cmdHelpLine,      "Hover help",               "View", KeyPress ('?'),                   false, false, "The line along the bottom that says what is under the pointer" },
@@ -1711,7 +1711,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdMaster,        "Add song master",          "Track", {},                              true,  false, "The last track of the song: everything passes through it" },
 
         { cmdPlay,          "Play / Stop",              "Transport", KeyPress (KeyPress::spaceKey), false, false, "Play or stop the song; stops a recording" },
-        { cmdRecord,        "Record take",              "Transport", KeyPress ('r'),              false, false, "Stage and Mixer: record the whole band as one take. Studio: record the armed tracks" },
+        { cmdRecord,        "Record take",              "Transport", KeyPress ('r'),              false, false, "Stage and Mixes: record the whole band as one take. Studio: record the armed tracks" },
         { cmdToStart,       "Go to start",              "Transport", KeyPress (KeyPress::returnKey), true, true, "" },
         { cmdPrevMarker,    "Previous marker",          "Transport", KeyPress (','),              true,  true,  "" },
         { cmdNextMarker,    "Next marker",              "Transport", KeyPress ('.'),              true,  true,  "" },
@@ -1772,7 +1772,7 @@ MainComponent::MainComponent()
     }
 
     stageTab.setTooltip ("The room: who is playing what, and through which plugin (Cmd-1)");
-    mixerTab.setTooltip ("The main mix, and each player's own mix (Cmd-2)");
+    mixerTab.setTooltip ("The Main mix, and each player's own mix (Cmd-2)");
     studioTab.setTooltip ("The song: its tracks, takes and timeline (Cmd-3)");
     stageTab.onClick = [this] { showMixer (false); };
     mixerTab.onClick = [this] { showMixer (true); };
@@ -1811,6 +1811,7 @@ MainComponent::MainComponent()
     stage->onHatPedal = [this] { showHatPedal(); };
     stage->onMidiMonitor = [this] (Component* from) { showMidi (from); };
     stage->onOpenInMixer = [this] (int id) { showMixer (true); mixer->selectChannel (id); };
+    stage->onOpenMix = [this] (int playerId) { showMixer (true, playerId); };
     showMixer (false);
 
     // The hover-help line: shown unless it was hidden from the View menu (which is remembered).
@@ -2318,6 +2319,48 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
     if (words[0] == "unhover")
     {
         helpLine.pretendUnder = nullptr;
+        return true;
+    }
+
+    if (words[0] == "windowdump")   // windowdump <file.json>: the tab buttons' words and tooltips, and each menu's items with their keys
+    {
+        auto* root = new DynamicObject();
+        Array<var> tabs;
+
+        for (auto* tab : { &stageTab, &mixerTab, &studioTab })
+        {
+            auto* t = new DynamicObject();
+            t->setProperty ("text", tab->getButtonText());
+            t->setProperty ("tooltip", tab->getTooltip());
+            t->setProperty ("on", tab->getToggleState());
+            tabs.add (var (t));
+        }
+
+        root->setProperty ("tabs", tabs);
+        auto* menus = new DynamicObject();
+
+        for (const auto& name : getMenuBarNames())
+        {
+            Array<var> items;
+            const auto menu = getMenuForIndex (0, name);
+
+            for (PopupMenu::MenuItemIterator it (menu, false); it.next();)
+                if (const auto& item = it.getItem(); ! item.isSeparator && item.text.isNotEmpty())
+                {
+                    auto key = item.shortcutKeyDescription;   // (a command item's key is the command manager's)
+
+                    if (key.isEmpty() && item.commandManager != nullptr)
+                        if (const auto keys = item.commandManager->getKeyMappings()->getKeyPressesAssignedToCommand (item.itemID); ! keys.isEmpty())
+                            key = keys.getReference (0).getTextDescription();
+
+                    items.add (item.text + (key.isNotEmpty() ? " | " + key : String()));
+                }
+
+            menus->setProperty (name, items);
+        }
+
+        root->setProperty ("menus", var (menus));
+        File (words[1]).replaceWithText (JSON::toString (var (root)));
         return true;
     }
 

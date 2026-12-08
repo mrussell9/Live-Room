@@ -1,4 +1,4 @@
-# Pictures of the Mixer tab (redesign stage 2) for comparing with Design/mockups/mixer.html, plus a few checks
+# Pictures of the Mixes tab (redesign stage 2; formerly "Mixer") for comparing with Design/mockups/mixer.html, plus a few checks
 # that the strips drive the engine. Silent test copy with its own data folder (Tests/lr.py); never the real app.
 #   python3 Tests/mixer_shots.py            the band (a copy of the real one: three players), then an empty band
 # Pictures go to Design/build/stage2/.
@@ -62,6 +62,9 @@ try:
     run('do mixertab mix 0', 'wait 600', 'shot %s/main-wide.png' % OUT)
     d = dump()
     check('the Main mix is shown', d['mix'] == 0 and d['mixName'] == 'Main mix')
+    run('do mixertab windowdump %s/window.json' % DRIVE)
+    tabs = [t['text'] for t in json.load(open(DRIVE + '/window.json'))['tabs']]
+    check('the tab in the picture reads "Mixes" (%s)' % tabs, tabs == ['Stage', 'Mixes', 'Studio'])
     check('at least three players have mix buttons', len(d['mixButtons']) >= 4)
     ids = [s['id'] for s in d['strips']]
     some = ids[0]
@@ -160,7 +163,7 @@ try:
     run('do mixertab undocopy', 'wait 300')
     restored = sends_of(owner)
     check('Undo copy restores every send %r %r' % (before, restored), all(abs(restored[i] - before[i]) < 0.05 for i in before))
-    check('Cmd Z is taken on the Mixer tab (it says where undo is)', run('do mixertab key cmd + z'))
+    check('Cmd Z is taken on the Mixes tab (it says where undo is)', run('do mixertab key cmd + z'))
     run('do mixertab mix 0', 'wait 200')
     check('More me is off in the Main mix', dump()['moreMe'] is None)
 
@@ -172,7 +175,7 @@ try:
     run('do mixertab select none', 'wait 300')
     scene = dump()['scene']
     check('a setlist scene is current', scene == 0)
-    check('Right is taken by the window on the Mixer tab', run('do mixertab windowkey cursor right'))
+    check('Right is taken by the window on the Mixes tab', run('do mixertab windowkey cursor right'))
     check('Right selects the first channel', dump()['selected'] == ids[0])
     run('do mixertab windowkey cursor right', 'do mixertab windowkey cursor right', 'do mixertab windowkey cursor left')
     d = dump()

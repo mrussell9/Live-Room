@@ -41,6 +41,7 @@ public:
     std::function<void (const String&)> onMessage;   // something to say in the help line until the next thing
     std::function<void()> onAudioSettings;
     std::function<void (int memberId)> onDrumNotes, onOpenInMixer, onSelectionChanged;
+    std::function<void (int playerId)> onOpenMix;   // the Mixes tab, on this player's mix (the link on their marker)
     std::function<void()> onHatPedal, onShowPhones;
     std::function<void (Component* from)> onMidiMonitor;
     void showInspector (bool);
@@ -83,6 +84,7 @@ private:
     bool inTake (const Member&) const;                     // ...and this instrument has tracks in it
     bool leftOutOfTake (const Member&) const;              // ...and this one is live but has none: it says so until Stop
     Rectangle<int> noticeArea() const;                     // where the sentence naming them is drawn
+    void mixLinkClicked (int ownerId);                     // the headphones link on a marker: the Mixes tab on their mix
     void hearsLineClicked (int ownerId);                   // "Hears nothing" on a marker: Edit, the player, the Hears through menu
     void soundLineClicked (int memberId, Rectangle<int> screenArea);
     void showInputMenu (int memberId, Rectangle<int> screenArea);

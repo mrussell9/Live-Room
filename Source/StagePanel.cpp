@@ -118,6 +118,14 @@ const String notRecordedHelp = "This take has no track for it. Choose what is mi
 // a player whose own mix plays from no output: their headphones are silent
 const String hearsNothing = "Hears nothing: choose Hears through";
 String hearsNothingHelp (const String& player) { return player + "'s mix plays from no output, so their headphones are silent." + dot + "Click: choose Hears through"; }
+// the headphones link in a marker's header, on a player who has a mix of their own: that mix, in the Mixes tab
+const String mixLink = "Mix";
+String mixLinkName (const String& player)    { return player + "'s mix"; }
+String mixLinkHelp (const String& player, bool hearsNothing)
+{
+    return "What " + player + " hears in their headphones. Opens " + player + "'s mix in the Mixes tab; nothing changes until you move something there."
+         + (hearsNothing ? " It plays from no output yet: the line below chooses Hears through." : String()) + dot + "Click: open";
+}
 
 // the add menu on a marker
 const String microphone = "Microphone";
@@ -164,9 +172,9 @@ const String inspectorHelp = "The selected player and instrument: input, sound, 
 const String nothingSelected = "Nothing selected";
 const String nothingSelectedText = "Click a player to see their input, plugin and levels.";
 const String playerLabel = "Player";
-const String playerNameHelp = "The player's name, on their phone and in the Mixer." + dot + "Click: rename";
+const String playerNameHelp = "The player's name, on their phone and in the Mixes tab." + dot + "Click: rename";
 const String instrumentLabel = "Instrument";
-const String instrumentNameHelp = "What this instrument is called on the phone and in the Mixer. Clear it to go back to the usual name.";
+const String instrumentNameHelp = "What this instrument is called on the phone and in the Mixes tab. Clear it to go back to the usual name.";
 const String addInstrument = "+  Add instrument or microphone";
 const String addInstrumentHelp = "Gives this player a microphone, an audio source or another instrument.";
 const String inputSection = "Input";
@@ -218,8 +226,8 @@ String hearsThroughHelp (const String& player) { return "The headphone output " 
 const String nowhereYet = "Nowhere yet";
 const String nowhereYetFull = "Nowhere yet (every headphone output is in use)";
 String unavailable (const String& output)    { return output + " (not connected)"; }
-const String openInMixer = "Open in Mixer";
-const String openInMixerHelp = "The Mixer tab, with this channel selected.";
+const String openInMixer = "Open in Mixes";
+const String openInMixerHelp = "The Mixes tab, with this channel selected in the Main mix.";
 const String savePlayer = "Save player";
 const String saveAgain = "Save again";
 const String savePlayerHelp = "Keeps this player with their instruments, plugins and settings, to add back later from Add player. Saving again replaces the saved copy.";
@@ -373,7 +381,8 @@ private:
 
 
 //==============================================================================
-/** A player's MARKER on the floor in front of their gear: a header (the identity stripe, the name; in Edit a grip
+/** A player's MARKER on the floor in front of their gear: a header (the identity stripe, the name; for a player
+    with a mix of their own a headphones link, "Mix", to that mix in the Mixes tab, in Perform and Edit; in Edit a grip
     to move them and a plus to give them more), then one compact strip per instrument with, under each one that
     sounds, the line saying what it plays through. The rows are ChannelStrips (Size::row); the marker draws the rest.
 */
@@ -387,9 +396,43 @@ public:
         plus.setWantsKeyboardFocus (false);
         ui::setStyle (plus, "flat");
         plus.onClick = [this] { panel.showAttachMenu (ownerId, &plus); };
+
+        // the link to their mix: its own component, so a click on it neither selects nor drags, and changes no sound
+        addChildComponent (mixLink);
+        mixLink.setMouseCursor (MouseCursor::PointingHandCursor);
+        mixLink.draw = [] (Graphics& g, Drawn& c) { paintMixLink (g, c); };
+        mixLink.onClick = [this] { panel.mixLinkClicked (ownerId); };
     }
 
     static constexpr int headHeight = 22, lineHeight = 17, wideWidth = 340, narrowWidth = 196;
+
+    static int mixLinkWidth()   { return 6 + 12 + 4 + GlyphArrangement::getStringWidthInt (ui::small(), words::mixLink) + 6; }
+
+    static void paintMixLink (Graphics& g, Drawn& c)
+    {
+        // a pair of headphones and the word, quiet until the pointer is over it
+        const auto area = c.getLocalBounds().toFloat();
+        const auto over = c.isMouseOver (true), down = c.isMouseButtonDown();
+
+        if (over || down)
+        {
+            g.setColour (Colours::white.withAlpha (down ? 0.12f : 0.07f));
+            g.fillRoundedRectangle (area.reduced (0.5f), ui::corner);
+        }
+
+        const auto colour = over ? ui::text1 : ui::text2;
+        auto r = c.getLocalBounds().reduced (6, 0);
+        const auto icon = r.removeFromLeft (12).toFloat().withSizeKeepingCentre (12.0f, 12.0f);
+        Path band;
+        band.addCentredArc (icon.getCentreX(), icon.getY() + 6.5f, 4.6f, 4.6f, 0.0f, -MathConstants<float>::halfPi * 1.1f, MathConstants<float>::halfPi * 1.1f, true);
+        g.setColour (colour);
+        g.strokePath (band, PathStrokeType (1.3f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.fillRoundedRectangle (icon.getX() + 0.6f, icon.getY() + 6.2f, 2.8f, 4.6f, 1.0f);
+        g.fillRoundedRectangle (icon.getRight() - 3.4f, icon.getY() + 6.2f, 2.8f, 4.6f, 1.0f);
+        r.removeFromLeft (4);
+        g.setFont (ui::small());
+        g.drawText (words::mixLink, r, Justification::centredLeft, false);
+    }
 
     int idealHeight() const
     {
@@ -407,6 +450,8 @@ public:
         auto head = area.removeFromTop (headHeight);
         plus.setVisible (panel.isEditing());
         plus.setBounds (head.removeFromRight (headHeight + 8).reduced (1, 2));
+        mixLink.setVisible (hasMix);
+        mixLink.setBounds (hasMix ? head.removeFromRight (mixLinkWidth()).reduced (0, 3) : Rectangle<int>());
         hearsArea = hearsNothing ? area.removeFromTop (lineHeight + 2) : Rectangle<int>();
 
         for (auto& r : rows)
@@ -446,7 +491,8 @@ public:
 
         g.setColour (ui::text1);
         g.setFont (ui::heading());
-        g.drawText (name, text.withTrimmedRight (plus.isVisible() ? 20 : 0), Justification::centredLeft, true);
+        const auto right = mixLink.isVisible() ? mixLink.getX() : plus.isVisible() ? plus.getX() : text.getRight();   // (the name stops short of them)
+        g.drawText (name, text.withRight (jmin (text.getRight(), right - 4)), Justification::centredLeft, true);
 
         if (! hearsArea.isEmpty())   // their own mix plays from no output: their headphones are silent
         {
@@ -592,9 +638,11 @@ public:
     Colour identity;
     bool narrow = false;
     bool hearsNothing = false;         // a player with a mix of their own, playing from no output
+    bool hasMix = false;               // a player with a mix of their own: the header has the link to it
     Rectangle<int> hearsArea;
     std::vector<Row> rows;
     TextButton plus { "+" };
+    Drawn mixLink;
 
 private:
     Point<float> atDown;
@@ -2228,6 +2276,18 @@ void StagePanel::hearsLineClicked (int ownerId)
     });
 }
 
+void StagePanel::mixLinkClicked (int ownerId)
+{
+    // the headphones link on a marker: the Mixes tab on that player's mix. Nothing else changes: no level, no
+    // mode, no selection (Perform and Edit alike). (Later, not inside the click: the Stage is hidden by it.)
+    MessageManager::callAsync ([safe = SafePointer<StagePanel> (this), ownerId]
+    {
+        if (safe != nullptr && safe->onOpenMix != nullptr)
+            if (auto* owner = safe->engine.find (ownerId); owner != nullptr && owner->mixIndex >= 0)
+                safe->onOpenMix (ownerId);
+    });
+}
+
 void StagePanel::askToRemove (int memberId, Component* near)
 {
     // Remove...: this instrument, or the whole player; each asks first
@@ -2466,6 +2526,15 @@ void StagePanel::fillMarkers()
         const auto hearsNothing = owner->mixIndex >= 0 && owner->mixOutput < 0;
         heightsChanged = heightsChanged || marker->hearsNothing != hearsNothing;
         marker->hearsNothing = hearsNothing;
+        const auto hasMix = owner->mixIndex >= 0;
+
+        if (marker->hasMix != hasMix)
+        {
+            marker->hasMix = hasMix;
+            marker->layout();
+        }
+
+        ui::setHelp (marker->mixLink, words::mixLinkName (owner->name), words::mixLinkHelp (owner->name, hearsNothing));
 
         for (auto& r : marker->rows)
         {
@@ -3226,6 +3295,21 @@ String StagePanel::test (const StringArray& w)
         say ({});
         PopupMenu::dismissAllActiveMenus();
     }
+    else if (verb == "mixlink")
+    {
+        // mixlink <player id>: a click on the marker's headphones link, as the mouse would (down and up on it)
+        auto* mk = [&]() -> Marker* { for (auto* m : markers) if (m->ownerId == w[1].getIntValue()) return m; return nullptr; }();
+
+        if (mk == nullptr || ! mk->mixLink.isVisible())
+            return "no Mix link on that marker: " + w[1] + "\n";
+
+        auto& c = mk->mixLink;
+        const auto p = c.getLocalBounds().getCentre().toFloat();
+        c.mouseDown (MouseEvent (Desktop::getInstance().getMainMouseSource(), p, ModifierKeys (ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                 &c, &c, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, false));
+        c.mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                               &c, &c, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, false));
+    }
     else if (verb == "hearsline")
     {
         // hearsline <player id>: a click on the marker's "Hears nothing" line
@@ -3623,6 +3707,12 @@ String StagePanel::test (const StringArray& w)
             o->setProperty ("visible", mk->isVisible());
             o->setProperty ("plus", mk->plus.isVisible());
             o->setProperty ("hearsNothing", mk->hearsArea.isEmpty() ? String() : words::hearsNothing);
+            o->setProperty ("mixLink", mk->mixLink.isVisible() ? words::mixLink : String());
+            o->setProperty ("mixLinkHelp", mk->mixLink.getProperties()[ui::helpTextId].toString());
+            o->setProperty ("mixLinkRect", rectIn (*mk, mk->mixLink.getBounds(), *window));
+            // (the room the name has in the header, and what it needs: from after the stripe and grip to short of the link or +)
+            o->setProperty ("nameRoom", (mk->mixLink.isVisible() ? mk->mixLink.getX() : mk->plus.isVisible() ? mk->plus.getX() : mk->getWidth() - 9) - 4 - (isEditing() ? 25 : 11));
+            o->setProperty ("nameWidth", GlyphArrangement::getStringWidthInt (ui::heading(), mk->name));
 
             if (auto* owner = engine.find (mk->ownerId))
             {

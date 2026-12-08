@@ -66,6 +66,12 @@ try:
     check('the Stage opens in Perform', d['mode'] == 'perform')
     names = [i['name'] for i in d['toolbar']]
     check('Perform has no Add player, Update or Save as new (%s)' % names, not any(n.startswith('+') or n in ('Update', 'Save as new...') for n in names))
+    def link_fits(m):   # the Mix link in the header row, inside the marker, clear of the + and of the name
+        r, l = m['rect'], m['mixLinkRect']
+        return l['y'] >= r['y'] and l['y'] + l['h'] <= r['y'] + 24 and l['x'] >= r['x'] and l['x'] + l['w'] <= r['x'] + r['w'] and m['nameRoom'] >= min(m['nameWidth'], 60)
+    avail = {m['id']: m['mix']['available'] for m in state()['members']}
+    print('      Mix links:', [(m['name'], m['mixLink'], m['mixLinkRect'], m['nameRoom'], m['nameWidth']) for m in d['markers']])
+    check('Perform: each player with a mix of their own has the Mix link in the header row, and it fits', all((m['mixLink'] == 'Mix') == bool(avail.get(m['player'])) and (not m['mixLink'] or link_fits(m)) for m in d['markers']))
     before = state()
     run('do stagetab key P', 'do stagetab quiet', 'wait 300', 'shot %s/edit-toolbar.png' % OUT)
     d = dump()
@@ -130,6 +136,8 @@ try:
     d = dump()
     check('Edit unlocks the faders', not any(r['locked'] for mk in d['markers'] for r in mk['rows']))
     check('Edit shows + on the markers', all(mk['plus'] for mk in d['markers']))
+    check('Edit: the Mix link stays, clear of the + (%s)' % [(m['mixLinkRect'], m['nameRoom'], m['nameWidth']) for m in d['markers']],
+          all(not m['mixLink'] or link_fits(m) for m in d['markers']) and any(m['mixLink'] for m in d['markers']))
     run('do stagetab select %d' % live['id'], 'do stagetab quiet', 'wait 300', 'shot %s/edit.png' % OUT)
     d = dump()
     check('the edit picture has no stale help-line message (%r)' % d['said'], d['said'] == '')
@@ -165,11 +173,15 @@ try:
     # names
     run('do stagetab select %d' % players[1], 'do stagetab name player Tester', 'wait 300')
     check('typing the player name renames them', next(m for m in state()['members'] if m['id'] == players[1])['name'] == 'Tester')
-    # selection handed to the Mixer and back
+    # selection handed to the Mixes tab and back
     run('do stagetab select %d' % live['id'], 'do tab mixer', 'wait 300', 'do mixertab dump %s/mixer.json' % DRIVE)
-    check('the Stage selection goes to the Mixer', json.load(open(DRIVE + '/mixer.json')).get('selected') == live['id'])
+    check('the Stage selection goes to the Mixes tab', json.load(open(DRIVE + '/mixer.json')).get('selected') == live['id'])
     run('do mixertab select %d' % players[1], 'do tab stage', 'wait 300')
-    check('and the Mixer selection comes back', dump()['selected'] == players[1])
+    check('and the Mixes selection comes back', dump()['selected'] == players[1])
+    # the Mix link: the Mixes tab on that player's mix (a picture of where it lands)
+    run('do mixertab mix 0', 'do tab stage', 'do stagetab mixlink %d' % players[1], 'wait 500', 'do mixertab dump %s/mixer.json' % DRIVE, 'wait 200', 'shot %s/mixes-from-link.png' % OUT)
+    check('the Mix link opens the Mixes tab on that player\'s mix', json.load(open(DRIVE + '/mixer.json')).get('mix') == players[1])
+    run('do tab stage', 'wait 300')
     # adding: Edit, selected, inspector open
     # the Add player sheet
     before_ids = [m['id'] for m in state()['members']]
@@ -249,6 +261,24 @@ try:
     check('at 1240 no toolbar items overlap', not any(overlap(a['rect'], b['rect']) for i, a in enumerate(d['toolbar']) for b in d['toolbar'][i + 1:]))
     check('at 1240 no marker overlaps another or the inspector', not any(overlap(a['rect'], b['rect']) for i, a in enumerate(d['markers']) for b in d['markers'][i + 1:])
           and not any(overlap(m['rect'], d['inspector']['rect']) for m in d['markers']))
+    print('      narrow Mix links:', [(m['name'], m['rect']['w'], m['mixLinkRect'], m['nameRoom'], m['nameWidth']) for m in d['markers']])
+    check('at 1240, Edit, narrow markers: the Mix link fits in the header beside the +, the name keeps its room',
+          all(not m['mixLink'] or link_fits(m) for m in d['markers']) and any(m['mixLink'] for m in d['markers']))
+    run('do stagetab mode perform', 'do stagetab quiet', 'wait 400', 'shot %s/narrow-perform.png' % OUT)
+    d = dump()
+    check('at 1240, Perform: the Mix link fits too', all(not m['mixLink'] or link_fits(m) for m in d['markers']))
+    # more players until the markers go narrow (196 px), one with a long name: the link still fits beside the name
+    for name in ('Christopher', 'Sam', 'Ana', 'Bo'):
+        if any(m['narrow'] for m in dump()['markers']): break
+        run('do stagetab sheet on', 'do stagetab sheet tile 1', 'do stagetab sheet name ' + name, 'do stagetab sheet add', 'wait 600')
+    run('do stagetab mode edit', 'do stagetab inspector on', 'do stagetab quiet', 'wait 400', 'shot %s/narrow-markers-edit.png' % OUT)
+    d = dump()
+    print('      196 px Mix links:', [(m['name'], m['rect']['w'], m['mixLink'], m['mixLinkRect'], m['nameRoom'], m['nameWidth']) for m in d['markers']])
+    check('narrow markers (196 px) in Edit: the Mix link fits beside the + and the name keeps its room',
+          any(m['narrow'] and m['rect']['w'] == 196 for m in d['markers']) and all(not m['mixLink'] or link_fits(m) for m in d['markers']) and any(m['mixLink'] for m in d['markers']))
+    run('do stagetab mode perform', 'do stagetab quiet', 'wait 400', 'shot %s/narrow-markers-perform.png' % OUT)
+    d = dump()
+    check('narrow markers in Perform: the Mix link fits', any(m['narrow'] for m in d['markers']) and all(not m['mixLink'] or link_fits(m) for m in d['markers']))
 finally:
     lr.stop()
 

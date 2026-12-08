@@ -525,7 +525,7 @@ private:
     std::unique_ptr<MixerPanel> mixer;            // the Mixer tab (MixerPanel.h)
     Remote remote { engine };
     bool mixerShown = false, studioShown = false;
-    TextButton stageTab { "Stage" }, mixerTab { "Mixer" }, studioTab { "Studio" };
+    TextButton stageTab { "Stage" }, mixerTab { "Mixes" }, studioTab { "Studio" };
     std::unique_ptr<studio::StudioView> studioView;   // the Studio tab: made when the tab is first opened, so that a band that
                                                       // never opens it pays nothing for it (it reads every recording's picture)
     String studioMessage;              // what the Studio has to tell the user (a recording that stopped, a save that failed): shown on every tab

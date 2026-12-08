@@ -1,5 +1,6 @@
-# The Mixer tab (redesign stage 2): what Tests/mixer_shots.py does not cover. Phone commands show on the strips, a
-# Mixer change shows in /state, the output warnings, removing players while the tab shows them, typing and Escape,
+# The Mixes tab (redesign stage 2; called the Mixer tab before; the code keeps MixerPanel and `do mixertab`): what
+# Tests/mixer_shots.py does not cover. Its name on screen (tab, View menu, help), phone commands show on the strips, a
+# Mixes change shows in /state, the output warnings, removing players while the tab shows them, typing and Escape,
 # More me, Copy mix and the Song send across a restart. Silent test copy, its own data folder (Tests/lr.py); never
 # the real app. Drives the panel through `do mixertab ...` (Source/Studio/StudioTest.cpp).
 #   python3 Tests/mixer_tab.py
@@ -68,6 +69,16 @@ try:
     ids = [s['id'] for s in d['strips'] if s['id'] > 0]
     chan = ids[0]
 
+    # --- its name: "Mixes" on the tab, in the View menu (Cmd 2) and in Record take's help; "Song mixer" keeps its name
+    run('do mixertab windowdump %s/window.json' % DRIVE)
+    win = json.load(open(DRIVE + '/window.json'))
+    view = win['menus']['View']; everything = [i for items in win['menus'].values() for i in items]
+    print('      tabs:', [(t['text'], t['tooltip']) for t in win['tabs']], ' View:', view[:4])
+    check('the tab reads "Mixes", shown, its tooltip names the Main mix and Cmd-2', [t['text'] for t in win['tabs']] == ['Stage', 'Mixes', 'Studio'] and win['tabs'][1]['on']
+          and win['tabs'][1]['tooltip'] == "The Main mix, and each player's own mix (Cmd-2)")
+    check('View > Mixes, with its key (%s)' % view[1], view[1].startswith('Mixes |') and '2' in view[1])
+    check('no menu item says "Mixer"; "Song mixer" stays (%s)' % [i for i in everything if 'ixer' in i], not any('Mixer' in i for i in everything) and any(i.startswith('Song mixer') for i in everything))
+
     # --- phone to Mac
     lr.cmd(a='volume', id=chan, db=-17)
     time.sleep(0.5)
@@ -125,13 +136,13 @@ try:
 
     # --- Mac to phone
     run('do mixertab mix 0', 'do mixertab fader %d -14' % chan, 'wait 300')
-    check('Mixer fader (Main mix) shows in /state (-14)', near(rig(chan)['db'], -14))
+    check('Mixes fader (Main mix) shows in /state (-14)', near(rig(chan)['db'], -14))
     run('do mixertab fader %d 0' % chan)
     run('do mixertab mix %d' % A, 'do mixertab fader mix -9', 'wait 300')
-    check('Mixer pinned fader shows in /state as mix.db (-9)', near(member(A)['mix']['db'], -9))
+    check('Mixes pinned fader shows in /state as mix.db (-9)', near(member(A)['mix']['db'], -9))
     run('do mixertab fader mix 0')
     run('do mixertab fader %d -31' % chan, 'wait 300')
-    check('Mixer send shows in /state (-31)', near(sends(A)[chan], -31))
+    check('Mixes send shows in /state (-31)', near(sends(A)[chan], -31))
     run('do mixertab fader %d 0' % chan)
 
     # --- typing a value, then Escape
