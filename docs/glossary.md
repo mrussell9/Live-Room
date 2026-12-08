@@ -13,6 +13,7 @@ One word per thing. Use these in everything a person reads: labels, menus, help 
 | **Scene** | A saved setup of the band (who is live, plugins, levels, mixes) | Preset (that word is for plugins) |
 | **Setlist** | The ordered list of scenes | |
 | **Song** | A Studio project: timeline, tracks, takes. Also the caption of Record take's song menu (Stage and Mixes toolbars): the song the take is recorded into; its help says "Record take records into this song", and New song... opens a field reading "New song's name" (owner's review, 2026-12-08) | Project; "Into" (the old caption: it did not say into what) |
+| **Song** (group) | On the Mixes tab, in a player's mix: the group head over the Song strip, which sets how loud the song's playback is in their headphones (beginner-advocate, 2026-12-08; it was "Room") | Room, Playback group |
 | **Take** | Everything recorded by one press of Record take | Pass |
 | **Wet** | A track recorded as heard, after the player's plugin | "as it was recorded" |
 | **Dry** | A track of the raw interface input; it plays raw and takes its own effects | |
@@ -32,11 +33,11 @@ One word per thing. Use these in everything a person reads: labels, menus, help 
 | **Mix** (menu) | The Mixes toolbar's mix selector when the buttons cannot all show their whole names: one menu reading "Mix: *Name*'s mix", listing the Main mix and every player's mix | "Choose mix", a cut name ("Gui…") |
 | **Headroom** (design word; not shown) | The space above a Mixes fader, in the strip's own colour to the top of the strip | |
 | **More me** | One control that raises a player's own channels against the rest in their mix (Mixes toolbar) | |
-| **Hears the click** | The tick in the Mixes toolbar, in a player's mix: whether that player hears the click when it is on. Dimmed while the band's click is off (nothing written after it; its help says to press K). The Stage's **Click** turns the band's click on and off | Click (for this tick, so the two are not confused); "(click is off: K)" after it |
+| **Hears the click** | The tick in the Mixes toolbar, in a player's mix: whether that player hears the click when it is on. Dimmed while the band's click is off (nothing written after it; its help says to press K). When the toolbar is short it is drawn as its tick and a metronome, the name in its hover help. The Stage's **Click** turns the band's click on and off | Click (for this tick, so the two are not confused); "(click is off: K)" after it |
 | **Marker** (design word; not shown) | The panel in the lane along the front of the room, joined to a player's gear by a thin line: their name, the Mix link, and per instrument a live light, M and a meter, with a warning line when something is missing | Name plate |
 | **Sound** | What an instrument plays through: its plugin (Player settings > Sound; "No sound chosen" on the marker when an instrument played over MIDI has none) | Patch, tone |
 | **Hears through** | The headphone output a player's own mix plays from: the control in the Mixes toolbar when their mix is chosen (and, once, in the Add player sheet). Unset, it reads **No headphones chosen** (the same words in the toolbar, the header band and the Add player sheet), and the player's marker has the orange line **No headphones chosen** (its Mix link stays grey). Shown only in the Mixes toolbar (and the header band's warning): not in the header's facts, not under the Mix strip | Monitor output, Plays from; "Off" or "Nowhere yet" for an unset output |
-| **own** (tag) | Marks a player's own channels on the Mixes tab, in their mix, at the right end of the plate's player line (not beside the name, so the name is never cut for it). Its help begins "<Name> hearing themselves: ..." | me (confused with More me) |
+| **own** (tag) | Marks a player's own channels on the Mixes tab, in their mix: the plate's player line reads only "own" there (the group head names the player), or "standby own" on standby (just "standby" if both do not fit). Never cut. Its help begins "<Name> hearing themselves: ..." | me (confused with More me) |
 | **No headphones chosen** | The orange line on a player's marker when their mix plays from no output (they hear nothing); a click opens their mix on the Mixes tab with the Hears through menu open. Worded like "No input chosen" | "Hears nothing: choose Hears through" |
 | **Not being recorded** | While a take is recorded, a live instrument with no track in it (no input chosen, with an amp plugin or without; a drum kit or keyboard with no MIDI device chosen): a sentence on the Stage and an orange line on its row until Stop | "won't be recorded" |
 | **Back to saved** | Brings the band back to the current scene as it was saved | Revert |
@@ -52,6 +53,7 @@ Removed by the one-home revision (2026-12-07, `Design/02-direction.md` section 2
 
 | Do not use | It was | Say instead, if anything |
 |---|---|---|
+| **Room** (the Mixes group head over the Song strip) | The head of the group that holds the song's playback in a player's mix, until 2026-12-08 (it read as the room's speakers) | **Song** |
 | **Into** (Record take's caption) | The caption of Record take's song menu, until the owner's review of 2026-12-08 | **Song** |
 | **Perform**, **Edit** (as Stage modes), "Lock levels in Perform", "Locked while performing" | The Stage's two modes and the level lock | Nothing: there is one Stage |
 | **Inspector** on the Stage or the Mixes tab | Their right-hand panels | **Player settings** (Stage); nothing (Mixes) |

@@ -42,6 +42,8 @@ Nothing the engine can do is lost: every removed control has its home in the tab
 - **Song**, not "Into": Record take's song menu is captioned **Song**, its hover help says "Record take records into this song", and the field that New song... opens shows "New song's name" when empty (3).
 - **Type one point larger everywhere** (`02-direction.md` 3.2): every size in the type scale grows by one point, set once at the font function, so markers, Player settings, the toolbar and the help line all grow together. Checked at 1240 x 760.
 
+**Fixes after the beginner-advocate's pass on the owner's review (2026-12-08).** The "Song" caption is the **last** thing the toolbar gives up, not the third: a bare song name beside Record take did not say what it was (3). The marker's help line says "Click to open their settings" while Player settings is closed, and "Their settings are at the right" only while it is open (9). The leaders are drawn by the room, under the markers, so with 12 players no line crosses another marker's words (4.3).
+
 **Found and deliberately left (not second homes of a setting):** Record take sits at the right end of both the Stage and Mixes toolbars, but it is one window-level command placed in the same slot, not two controls. Stop is in the shell, on Record take while recording, and on Space: three ways to one command. **Found and left for stage 4 (Studio is outside this revision):** the tempo, time signature and click on the Stage toolbar are the same values as in the Studio's toolbar; the one-home rule says one of them should become a read-out.
 
 ---
@@ -92,7 +94,7 @@ Left to right. Nothing in it changes with a mode, because there is none.
 
 With no players: the scene selector reads "No scenes", the arrows, Next and Record take are disabled, and the help line says why.
 
-As the window narrows, items leave in this order: beat lights, the scene name on the Next button (it keeps "Next" and the arrow), the "Song" caption, the Add player words (the plus icon stays), the time signature. At 1240 everything still fits, with the type a point larger (owner's review, 2026-12-08); the Add player button is as wide as its words.
+As the window narrows, items leave in this order: beat lights, the scene name on the Next button (it keeps "Next" and the arrow), the Add player words (the plus icon stays), the time signature, and last the "Song" caption (beginner-advocate, 2026-12-08: it was third, and a bare "Untitled ▾" beside Record take said nothing). At 1240 everything still fits, with the type a point larger (owner's review, 2026-12-08); the Add player button is as wide as its words.
 
 ---
 
@@ -164,7 +166,7 @@ Markers never overlap each other, and never cover a player's gear.
 
 **Order and position inside a lane.** Each marker's wished-for centre is the centre of its player's gear. Markers are sorted by that x (equal x: the older player first). A left-to-right pass places each at its wished-for left edge, moved right if it would overlap the one before it (8 px gap) or cross the lane's left end; a right-to-left pass then moves any that cross the lane's right end, or the marker after them, back to the left. Because the widths were chosen so that all of them fit, the result never overlaps.
 
-**The leader.** A 1 px line in the player's identity colour at 60% runs from the front edge of the player's gear down to the top edge of their marker, meeting it at the point nearest the gear's centre (at least 12 px in from the marker's corners). Because markers keep the players' left-to-right order, leaders never cross. The selected player's leader is drawn in the selection colour. With two lanes or more, the lower lanes' leaders would run behind the upper markers, so they are drawn only for the player under the pointer and the selected player, and then on top of the upper lane (one line at a time crossing a marker is acceptable; a permanent web of them is not). Pointing at a marker also rings that player's gear on the floor, so the link is never lost.
+**The leader.** A 1 px line in the player's identity colour at 60% runs from the front edge of the player's gear down to the top edge of their marker, meeting it at the point nearest the gear's centre (at least 12 px in from the marker's corners). Because markers keep the players' left-to-right order, leaders never cross. The selected player's leader is drawn in the selection colour. Leaders are drawn **under** the markers (by the room, beneath the marker layer), so a line never crosses a marker's words (beginner-advocate, 2026-12-08: with 12 players they did). With two lanes or more, the lower lanes' leaders would run behind the upper markers, so they are drawn only for the player under the pointer and the selected player, and pass behind the upper lane's markers (a permanent web of them is not wanted). Pointing at a marker also rings that player's gear on the floor, so the link is never lost.
 
 **Height.** A marker is 22 + 26 per instrument + 17 per warning line + 2 px. A typical band (two or three instruments each) makes a lane about 110 px high; two lanes about 230 px of the 786 px room at 1440 x 900. With the window at its smallest height (660) and two lanes, the gear stands in the back half of the room; nobody is cropped (the room zooms out before a player would leave the view). When the lanes rise so far that less than about half the floor's depth would be left above them (three lanes in a small window, or two in a short one), the room picture moves up: the ceiling crops more, the gear keeps about half the floor's depth above the lanes, and under the picture its front edge of floor carries on behind the lanes.
 
@@ -320,7 +322,7 @@ Name in bold, then the sentence, then actions.
 | Tempo | **Tempo.** The song's tempo; the click follows it. · Drag: change · Shift-drag: fine · Click: type |
 | Time signature | **Time signature.** Beats in a bar. · Click: choose |
 | Tap | **Tap tempo.** Tap in time four times. · Shift T |
-| Marker header | ***Name*.** *n* instruments. · Click: select · Their settings are at the right |
+| Marker header | Player settings open: ***Name*.** *n* instruments. · Click: select · Their settings are at the right. Closed: ***Name*.** *n* instruments. · Click to open their settings (nothing is at the right then) |
 | Mix link | ***Name*'s mix.** What *Name* hears in their headphones, on the Mixes tab. · Click: open (No headphones chosen: *Name* hears nothing yet; their mix plays from no output.) |
 | No headphones chosen | **No headphones chosen.** *Name* hears nothing: their mix is not sent to any headphone output yet. · Click: choose where they hear, on the Mixes tab |
 | Live light | **Live.** The instrument being played now. To put it on standby: Player settings, State. M silences it. / **Standby.** Loaded but silent. · Click: switch to this instrument / (while a take is recorded) **Live.** Which instrument is live can't change while a take is recorded. · Press Stop first |
