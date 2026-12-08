@@ -413,13 +413,13 @@ void ChannelStrip::paintRow (Graphics& g)
         g.fillRect ((float) faderArea.getX() + (float) faderArea.getWidth() * positionOf (0.0f), groove.getBottom() + 1.0f, 1.0f, 2.0f);   // where 0 dB is
         const auto x = (float) faderArea.getX() + (float) faderArea.getWidth() * positionOf (faderDb);
         drawFaderCap (g, Rectangle<float> (8.0f, 14.0f).withCentre ({ x, (float) faderArea.getCentreY() }), false,
-                      ! faderLocked && (over.what == Part::faderPart || (pressed.what == Part::faderPart && dragging)), ! standby && ! faderLocked);
+                      over.what == Part::faderPart || (pressed.what == Part::faderPart && dragging), ! standby);
 
         g.setColour (ui::bg0);
         g.fillRoundedRectangle (valueArea.toFloat(), ui::corner);
-        g.setColour (over.what == Part::valuePart && ! faderLocked ? ui::tick : ui::lineSoft);
+        g.setColour (over.what == Part::valuePart ? ui::tick : ui::lineSoft);
         g.drawRoundedRectangle (valueArea.toFloat().reduced (0.5f), ui::corner, 1.0f);
-        g.setColour (faderLocked || faded ? ui::text2 : ui::text1);
+        g.setColour (faded ? ui::text2 : ui::text1);
         g.setFont (ui::numbers (11.0f, ui::Weight::medium));
         g.drawText (decibels (faderDb, false), valueArea, Justification::centred, false);
     }
@@ -819,8 +819,7 @@ void ChannelStrip::setHelpFor (const Part& part)
 
         case Part::faderPart:
             title = faderHelpName;
-            text = faderLocked ? lockedHelp
-                 : dragging ? decibels (faderDb) : faderHelp + " Drag, Shift-drag for fine, double-click for 0 dB, scroll for half-dB steps.";
+            text = dragging ? decibels (faderDb) : faderHelp + " Drag, Shift-drag for fine, double-click for 0 dB, scroll for half-dB steps.";
             break;
 
         case Part::livePart:
@@ -839,8 +838,8 @@ void ChannelStrip::setHelpFor (const Part& part)
             break;
 
         case Part::valuePart:
-            title = faderLocked ? faderHelpName : String ("Level");
-            text = faderLocked ? lockedHelp : String ("Click to type a value in dB. Return accepts, Escape cancels.");
+            title = "Level";
+            text = "Click to type a value in dB. Return accepts, Escape cancels.";
             break;
 
         case Part::peakPart:
@@ -894,16 +893,6 @@ void ChannelStrip::mouseDown (const MouseEvent& e)
     {
         if (onLive != nullptr)
             onLive();
-
-        return;
-    }
-
-    if ((pressed.what == Part::faderPart || pressed.what == Part::valuePart) && faderLocked)
-    {
-        pressed = {};
-
-        if (onLocked != nullptr)
-            onLocked();
 
         return;
     }
@@ -1049,17 +1038,10 @@ void ChannelStrip::mouseDoubleClick (const MouseEvent& e)
 {
     const auto part = partAt (e.getPosition());
 
-    if (part.what == Part::faderPart || (part.what == Part::valuePart && faderLocked))
+    if (part.what == Part::faderPart)
     {
-        if (faderLocked)
-        {
-            if (onLocked != nullptr)
-                onLocked();
-        }
-        else if (! standby)
-        {
+        if (! standby)
             setFaderFromUser (0.0f);
-        }
     }
     else if (part.what == Part::row)
     {
@@ -1101,14 +1083,6 @@ void ChannelStrip::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails&
     if (details.isInertial)
         return;
 
-    if (faderLocked)
-    {
-        if (onLocked != nullptr)
-            onLocked();
-
-        return;
-    }
-
     wheel += details.deltaY * (details.isReversed ? -1.0f : 1.0f);
 
     while (std::abs (wheel) >= 0.08f)
@@ -1122,7 +1096,7 @@ void ChannelStrip::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails&
 //==============================================================================
 void ChannelStrip::typeValue()
 {
-    if (! hasFader || valueArea.isEmpty() || standby || faderLocked)
+    if (! hasFader || valueArea.isEmpty() || standby)
         return;
 
     beginTyping ({ Part::valuePart, -1, -1, valueArea }, decibels (faderDb, false), [this] (const String& text)

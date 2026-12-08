@@ -24,16 +24,12 @@ public:
     void paint (Graphics&) override;
     void paintOverChildren (Graphics&) override;
     void resized() override;
-    bool keyPressed (const KeyPress&) override;   // P, Escape; the rest go to the window's commands
+    bool keyPressed (const KeyPress&) override;   // the Stage's keys; the rest go to the window's commands
     void refresh()                     { stale = true; }
     void tick();
     void select (int memberId);        // a player or one of their instruments (0: nobody)
     int selected() const               { return selectedId; }
-    bool isEditing() const             { return editing || engine.members.isEmpty(); }
-    void setEditing (bool);
     void saveNewScene();               // the band as it is now, as a new scene after the current one, then its name is typed
-    bool levelsLocked() const          { return lockLevels; }   // (View > Lock levels in Perform)
-    void setLevelsLocked (bool);
     String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do stagetab ..."): puts the tab in a given state
 
     // what the window does for it (MainComponent keeps the menus every tab shares)
@@ -47,7 +43,7 @@ public:
     void showInspector (bool);
     void showAddSheet();               // Add player: the sheet over the Stage
     void closeAddSheet();
-    void added (int memberId);         // something was just added: Edit, it selected, the inspector open
+    void added (int memberId);         // something was just added: it selected, the inspector open
     bool isInspectorShown() const      { return inspectorShown; }
     int toolbarRightReserve = 0;       // room left free at the toolbar's right end for Record take
 
@@ -90,7 +86,6 @@ private:
     void showInputMenu (int memberId, Rectangle<int> screenArea);
     void showPluginMenu (int memberId, Rectangle<int> screenArea);
     void showAttachMenu (int ownerId, Component* target);
-    void locked();                     // a locked fader was touched: say why, and pulse the Perform / Edit switch
     Colour colourOf (const Member&) const;
     void loadViewSettings();
     void saveViewSettings() const;
@@ -113,10 +108,7 @@ private:
     bool inspectorShown = true;
     int inspectorWidth = 300;
     bool stale = true;
-    bool editing = false;
-    bool lockLevels = true;
     int selectedId = 0;                // the selected instrument (its player is room.selectedId)
-    uint32 pulseUntil = 0;             // the Perform / Edit switch is outlined until then
     OwnedArray<Marker> markers;
     String shownStructure;
     std::unique_ptr<EmptyCard> emptyCard;
@@ -132,7 +124,7 @@ private:
     bool pretendTake = false;          // (a test copy: shown as while a take is recorded, without recording)
 
     // the toolbar
-    TextButton performButton { "Perform" }, editButton { "Edit" }, addButton { "Add player" };
+    TextButton addButton { "Add player" };
     TextButton previousButton, nextButton, updateButton { "Update" }, saveNewButton { "Save as new..." };
     TextButton signatureButton { "4/4" }, tapButton { "Tap" };
     std::unique_ptr<Drawn> sceneSelector, nextReadout, clickButton, beatLights;

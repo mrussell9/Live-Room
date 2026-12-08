@@ -123,7 +123,7 @@ void MemberComponent::mouseDown (const MouseEvent& e)
     if (auto* owner = room.engine.find (stationId))
         posAtDragStart = owner->pos;
 
-    if (e.mods.isPopupMenu() && room.onContextMenu && room.canMove)
+    if (e.mods.isPopupMenu() && room.onContextMenu)
         room.onContextMenu (memberId, this);
 }
 
@@ -131,7 +131,8 @@ void MemberComponent::mouseDrag (const MouseEvent& e)
 {
     auto* owner = room.engine.find (stationId);
 
-    if (owner == nullptr || ! room.canMove || e.mods.isPopupMenu() || ! e.mouseWasDraggedSinceMouseDown())
+    // (a move starts only after 4 px, so a click is never a move)
+    if (owner == nullptr || e.mods.isPopupMenu() || (! dragged && e.getDistanceFromDragStart() < 4))
         return;
 
     const auto area = room.imageArea();
@@ -239,7 +240,7 @@ void RoomComponent::mouseDown (const MouseEvent& e)
     {
         if (amp.area.reduced (amp.area.getWidth() * 0.12f, amp.area.getHeight() * 0.12f).contains (e.position))
         {
-            if (auto* m = engine.find (amp.memberId); m != nullptr && canMove)
+            if (auto* m = engine.find (amp.memberId); m != nullptr)
             {
                 draggedAmp = amp.memberId;
                 ampStartX = m->ampX >= 0.0f ? m->ampX : 0.5f;
@@ -276,7 +277,7 @@ Rectangle<float> RoomComponent::matOf (int ownerId) const
 
 void RoomComponent::mouseDrag (const MouseEvent& e)
 {
-    if (auto* m = engine.find (draggedAmp); m != nullptr && e.mouseWasDraggedSinceMouseDown())
+    if (auto* m = engine.find (draggedAmp); m != nullptr && (ampMoved || e.getDistanceFromDragStart() >= 4))   // (after 4 px: a click is never a move)
     {
         m->ampX = jlimit (0.04f, 0.96f, ampStartX + (float) e.getDistanceFromDragStartX() / imageArea().getWidth());
         ampMoved = true;
@@ -1647,7 +1648,7 @@ enum Commands : CommandID
 {
     cmdNewSong = 0x2000, cmdRenameSong, cmdCloseSong, cmdExport, cmdShowSongFiles, cmdAddPlayer,
     cmdUndo, cmdRedo, cmdDuplicate, cmdDelete, cmdSelectAll, cmdSplit, cmdMuteClip, cmdSnap, cmdSplitTool,
-    cmdStage, cmdMixer, cmdStudio, cmdStageEdit, cmdStageInspector, cmdLockLevels, cmdSongMixer, cmdHelpLine, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, cmdFollow,
+    cmdStage, cmdMixer, cmdStudio, cmdSongMixer, cmdHelpLine, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, cmdFollow,
     cmdAudioTrack, cmdMidiTrack, cmdBus, cmdFolder, cmdMaster,
     cmdPlay, cmdRecord, cmdToStart, cmdPrevMarker, cmdNextMarker, cmdLoop, cmdPunch, cmdClick, cmdTap,
     cmdPrevScene, cmdNextScene, cmdUpdateScene, cmdSaveScene,
@@ -1693,9 +1694,6 @@ const std::vector<CommandRow>& commandRows()
         { cmdStudio,        "Studio",                   "View", KeyPress ('3', cmd, 0),           false, false, "The song: its tracks, takes and timeline" },
         { cmdSongMixer,     "Song mixer",               "View", KeyPress ('x'),                   true,  true,  "A channel strip for every track of the song" },
         { cmdHelpLine,      "Hover help",               "View", KeyPress ('?'),                   false, false, "The line along the bottom that says what is under the pointer" },
-        { cmdStageEdit,     "Stage: Edit",              "View", KeyPress ('p'),                   false, false, "Edit adds the controls for changing the band; Perform is for playing" },
-        { cmdStageInspector, "Stage: Inspector",        "View", KeyPress ('i'),                   false, false, "The selected player and instrument at the right of the Stage, in Edit" },
-        { cmdLockLevels,    "Lock levels in Perform",   "View", {},                               false, false, "In Perform the Stage's faders show levels but do not move; phones are not affected" },
         { cmdZoomIn,        "Zoom in",                  "View", KeyPress ('=', cmd, 0),           true,  true,  "" },
         { cmdZoomOut,       "Zoom out",                 "View", KeyPress ('-', cmd, 0),           true,  true,  "" },
         { cmdZoomSel,       "Zoom to selection",        "View", KeyPress ('z'),                   true,  true,  "" },
@@ -1756,7 +1754,7 @@ MainComponent::MainComponent()
     addChildComponent (*mixer);
     mixer->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Mixer's own toolbar
     mixer->onGoToStage = [this] { showMixer (false); };
-    mixer->onAddPlayer = [this] { showMixer (false); stage->setEditing (true); stage->showAddSheet(); };
+    mixer->onAddPlayer = [this] { showMixer (false); stage->showAddSheet(); };
     mixer->onMessage = [this] (const String& text) { mixerIdle = text; updateHelpLine(); };
 
     engine.studio().addChangeListener (this);
@@ -2444,9 +2442,6 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmdMixer:          ticked = mixerShown; break;
         case cmdStudio:         ticked = studioShown; break;
         case cmdHelpLine:       ticked = helpShown; break;
-        case cmdLockLevels:     ticked = stage->levelsLocked(); break;
-        case cmdStageInspector: ticked = stage->isEditing() && stage->isInspectorShown(); active = ! studioShown && ! mixerShown && ! engine.members.isEmpty(); break;
-        case cmdStageEdit:      ticked = stage->isEditing(); active = ! studioShown && ! mixerShown && ! engine.members.isEmpty(); break;
         case cmdSongMixer:      ticked = studioShown && studioView != nullptr && studioView->mixer.isVisible(); break;
         case cmdClick:          ticked = engine.transport.clickOn.load(); break;
         case cmdRecord:         name = recording ? "Stop recording" : "Record take"; break;
@@ -2533,7 +2528,7 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
     }
     else if (name == "View")
     {
-        add ({ cmdStage, cmdMixer, cmdStudio, 0, cmdStageEdit, cmdStageInspector, cmdLockLevels, 0, cmdSongMixer, cmdHelpLine, 0, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, 0, cmdFollow });
+        add ({ cmdStage, cmdMixer, cmdStudio, 0, cmdSongMixer, cmdHelpLine, 0, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, 0, cmdFollow });
     }
     else if (name == "Track")
     {
@@ -2623,15 +2618,12 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdRenameSong:     showStudio(); studioTab_().songs.startRename(); break;
         case cmdCloseSong:      song.closeSongTab (song.currentSong()); break;
         case cmdShowSongFiles:  song.project().folder().revealToUser(); break;
-        case cmdAddPlayer:      showMixer (false); stage->setEditing (true); stage->showAddSheet(); break;
+        case cmdAddPlayer:      showMixer (false); stage->showAddSheet(); break;
 
         case cmdStage:          showMixer (false); break;
         case cmdMixer:          showMixer (true); break;
         case cmdStudio:         showStudio(); break;
         case cmdHelpLine:       setHelpShown (! helpShown); break;
-        case cmdLockLevels:     stage->setLevelsLocked (! stage->levelsLocked()); break;
-        case cmdStageEdit:      showMixer (false); stage->setEditing (! stage->isEditing()); break;
-        case cmdStageInspector: stage->keyPressed (KeyPress ('i')); break;
         case cmdTaller:         studioTab_().arrange.setHeightScale (studioTab_().arrange.heightScale * 1.25); break;
         case cmdShorter:        studioTab_().arrange.setHeightScale (studioTab_().arrange.heightScale / 1.25); break;
 

@@ -267,7 +267,6 @@ public:
     std::function<void()> onSelectionChanged, onLayout;
     std::function<void (int memberId)> onPick;         // (without it, a click selects the player)
     std::function<void (int memberId, Component* target)> onActivate, onContextMenu;
-    bool canMove = true;              // whether gear and amps can be dragged and right-clicked (the Stage: Edit only)
 
     static constexpr int labelHeight = 96;   // room kept under the front-most player for their marker
 

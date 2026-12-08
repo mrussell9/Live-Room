@@ -91,10 +91,6 @@ public:
     enum class Live { none, hollow, on };
     Live live = Live::none;
     String liveHelpName, liveHelp;
-    /** A locked fader shows its level but does not move: drag, scroll, double-click and typing are refused and
-        onLocked is told instead (the Stage in Perform). What the help line says over it is lockedHelp. */
-    bool faderLocked = false;
-    String lockedHelp;
 
     /** Call after changing the sections, the size or which parts it has: lays it out again and redraws. */
     void contentChanged();
@@ -119,7 +115,6 @@ public:
     std::function<void (bool doubleClick)> onSelect;                     // clicked anywhere that is not a control
     std::function<void()> onClearAllClips;
     std::function<void()> onLive;                                        // the live light was clicked
-    std::function<void()> onLocked;                                      // a locked fader was dragged, scrolled, double-clicked or typed into
 
     // --- the law every fader and send bar follows: 6 dB for each twelfth of its travel, +12 dB at the top, off at the bottom
     static constexpr float lowestDb = -60.0f, highestDb = 12.0f;
