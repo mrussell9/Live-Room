@@ -1,7 +1,7 @@
 # The Stage tab (redesign stage 3), behaviour: what Tests/stage_shots.py (pictures, a first set of checks) does not cover.
 # Perform / Edit and the lock on a marker, M, the live light in each mode, the Add player sheet reaching the engine, the
 # inspector's edits reaching the engine and surviving a restart, Remove (the confirm's action), scenes, Record take with no
-# band and the "won't be recorded" sentence, the selection going to the Mixer and back. Silent test copy, its own data
+# band and the "Not being recorded" sentence (a kit with no MIDI device chosen among those left out), the selection going to the Mixer and back. Silent test copy, its own data
 # folder (Tests/lr.py); never the real app. Nothing here records or makes sound. Drives the panel through
 # `do stagetab ...` (StagePanel::test, reached from Source/Studio/StudioTest.cpp).
 #   python3 Tests/stage_tab.py
@@ -205,6 +205,31 @@ try:
     lines = {r['id']: (r['line'], r['dot']) for m in d['markers'] for r in m['rows']}
     check('...and each left-out row says it is not being recorded, in orange (%r)' % (lines[PR],), lines[PR] == ('No input chosen: not being recorded', 'orange'))
     check('...the recorded rows have the red wash and no such line', all(r['wash'] and 'not being recorded' not in r['line'] for m in d['markers'] for r in m['rows'] if r['records'] and not r['standby']))
+    check('...and the left-out rows have no R light and no red wash', not any(r['wash'] or 'R:' in r['letters'] for m in d['markers'] for r in m['rows'] if not r['records']))
+    # a drum kit with its plugin and no MIDI device chosen is played by nothing: the take leaves it out (no silent track)
+    K = lr.DRUMS
+    kit = rig(K)
+    kit_owner = next(owner(m['player'])['name'] for m in d['markers'] for r in m['rows'] if r['id'] == K)
+    print('      the kit: %s\'s %s, plugin %r, MIDI device %r, module sound %s' % (kit_owner, kit['label'], kit['plugin'], kit['midiInput'], kit['moduleSound']))
+    has_kit_plugin = 'Superior' in (kit['plugin'] or '')
+    if has_kit_plugin:
+        check('the test band\'s kit has no MIDI device chosen, and is live', kit['midiInput'] == '' and kit['live'])
+        check('a kit with its plugin and no MIDI device chosen would not be recorded', (kit_owner, kit['label']) in left_out and not mrow(d, K)['records'])
+        want = "%s's %s (no drum kit chosen)" % (kit_owner, kit['label'].lower())
+        check('...the sentence names it with the marker\'s reason: %r (%r)' % (want, said), want in said)
+        check('...its row reads "No drum kit chosen: not being recorded", in orange (%r)' % (lines[K],), lines[K] == ('No drum kit chosen: not being recorded', 'orange'))
+        check('...with no R light and no red wash (%r)' % mrow(d, K)['letters'], 'R:' not in mrow(d, K)['letters'] and not mrow(d, K)['wash'])
+        lr.cmd(a='midiInput', id=K, device='*', wait=0.3)   # (every MIDI device; a test copy listens to no real one)
+        d2, left2, recorded2 = unrecorded()
+        check('once a MIDI device is chosen the take would record it: R, the wash, and the sentence no longer names it (%r, %r)' % (d2['notice'], mrow(d2, K)['line']),
+              (kit_owner, kit['label']) in recorded2 and mrow(d2, K)['records'] and 'R:on' in mrow(d2, K)['letters'] and mrow(d2, K)['wash']
+              and not named(d2['notice'], kit_owner, kit['label']) and 'not being recorded' not in mrow(d2, K)['line'])
+        check('...and the others left out are still named (%r)' % d2['notice'], "Pat's electric (no input chosen)" in d2['notice'])
+        lr.cmd(a='midiInput', id=K, device='', wait=0.3)
+        d, left_out, recorded = unrecorded()
+        check('with the device taken away again it is left out again, the same sentence as before', d['notice'] == said and (kit_owner, kit['label']) in left_out)
+    else:
+        print('      (no kit plugin in this band: the no-MIDI-device rule is not checked here)')
     run('do stagetab quiet', 'wait 9000')
     d = dump()
     check('the sentence stays: 9 s later and after the help line is cleared (%r)' % d['notice'], d['notice'] == said)

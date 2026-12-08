@@ -109,7 +109,8 @@ String soundHelp (const String& plugin, const String& preset)
     return plugin + (preset.isNotEmpty() ? ", preset " + preset : String()) + "." + dot + "Double-click the name: open the plugin window";
 }
 // while a take is recorded: the live instruments left out of it, kept on screen until Stop
-// "Not being recorded: Yash's vocals (no input chosen), Mason's drums (no input chosen)."
+// "Not being recorded: Yash's vocals (no input chosen), Mason's drums (no drum kit chosen)."
+// (who is left out is Studio's rule, wouldRecordInBandTake; the reason is the row's own line)
 String leftOut (const String& player, const String& instrument, const String& why)   { return player + "'s " + instrument.toLowerCase() + " (" + why.toLowerCase() + ")"; }
 String unrecorded (const StringArray& who)   { return "Not being recorded: " + who.joinIntoString (", ") + "."; }
 String notRecordedLine (const String& why)   { return why + ": not being recorded"; }

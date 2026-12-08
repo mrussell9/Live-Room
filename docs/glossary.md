@@ -33,7 +33,7 @@ One word per thing. Use these in everything a person reads: labels, menus, help 
 | **Sound** | What an instrument plays through: its plugin ("No sound chosen" when there is none) | Patch, tone |
 | **Hears through** | The headphone output a player's own mix plays from. Unset, it reads **Nowhere yet**, and the player's marker says "Hears nothing: choose Hears through" | Monitor output; "Off" for an unset output |
 | **own** (tag) | On the Stage inspector's Output to mixes, the row where a player hears their own instrument (the Mixer's tag is still "me") | |
-| **Not being recorded** | While a take is recorded, a live instrument with no track in it (no input chosen): a sentence on the Stage and an orange line on its row until Stop | "won't be recorded" |
+| **Not being recorded** | While a take is recorded, a live instrument with no track in it (no input chosen; a drum kit or keyboard with no MIDI device chosen): a sentence on the Stage and an orange line on its row until Stop | "won't be recorded" |
 | **Back to saved** | Brings the band back to the current scene as it was saved | Revert |
 | **Amp shown** | Which amp picture stands in the room for an instrument ("Matches the plugin" when the plugin decides) | Amp in room |
 | **Inspector** | The panel at the right with the details of what is selected | Properties |

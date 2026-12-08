@@ -1799,8 +1799,24 @@ struct Studio::Impl final : private ValueTree::Listener,
     }
 
     /** The one rule for who a band take records: an instrument that would be heard if the band played now
-        (in use, not on standby, with a plugin or an input). */
-    static bool playsInBandTake (const Member& m)   { return ! m.standby && (m.plugin || m.inputChannel >= 0); }
+        (in use, not on standby, with a plugin or an input).
+        An instrument played over MIDI (an instrument plugin: a drum kit, a keyboard) with no MIDI device chosen
+        is played by nothing (its input is not heard: Engine::rewire), so it is left out rather than recorded as
+        silence. The one that is still heard is a drum kit playing its module's own sound, which comes in through
+        its input pair (Member::hearsModule): that one is recorded.
+        A device that is chosen but not connected now keeps its place in the take: it plays again as soon as it is back.
+        Message thread only (reads Member).
+    */
+    static bool playsInBandTake (const Member& m)
+    {
+        if (m.standby)
+            return false;
+
+        if (m.isInstrumentPlugin() && m.midiInput.isEmpty())
+            return m.hearsModule();
+
+        return m.plugin || m.inputChannel >= 0;
+    }
 
     /** Everyone who would be heard if the band played now: each instrument in use and each microphone. */
     Array<Member*> bandToRecord() const

@@ -201,6 +201,11 @@ try:
     run('do stagetab pick unrecorded on', 'do stagetab quiet', 'wait 500', 'shot %s/recording-notice.png' % OUT)
     d = dump()
     check('the recording picture has the not-recorded sentence (%r)' % d['notice'], d['notice'].startswith('Not being recorded: '))
+    kit = rig_of(lr.DRUMS)
+    if 'Superior' in (kit['plugin'] or '') and kit['midiInput'] == '':   # (a kit with its plugin and no MIDI device chosen: left out, and said so)
+        krow = next(r for m in d['markers'] for r in m['rows'] if r['id'] == lr.DRUMS)
+        check('...naming the kit that no MIDI device plays, "(no drum kit chosen)", its row saying so with no R (%r, %r)' % (krow['line'], krow['letters']),
+              "%s (no drum kit chosen)" % kit['label'].lower() in d['notice'] and krow['line'] == 'No drum kit chosen: not being recorded' and 'R:' not in krow['letters'] and not krow['wash'])
     run('do stagetab pick unrecorded off', 'wait 300')
     check('...and it goes at Stop', dump()['notice'] == '')
     # a player whose mix plays from nowhere: the marker says so
