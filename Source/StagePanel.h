@@ -30,6 +30,7 @@ public:
     void select (int memberId);        // a player or one of their instruments (0: nobody)
     int selected() const               { return selectedId; }
     void saveNewScene();               // the band as it is now, as a new scene after the current one, then its name is typed
+    void updateScene();                // the current scene replaced with the band as it is now (the setlist's Update, Cmd S)
     String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do stagetab ..."): puts the tab in a given state
 
     // what the window does for it (MainComponent keeps the menus every tab shares)
@@ -125,9 +126,10 @@ private:
 
     // the toolbar
     TextButton addButton { "Add player" };
-    TextButton previousButton, nextButton, updateButton { "Update" }, saveNewButton { "Save as new..." };
+    TextButton previousButton;
     TextButton signatureButton { "4/4" }, tapButton { "Tap" };
-    std::unique_ptr<Drawn> sceneSelector, nextReadout, clickButton, beatLights;
+    std::unique_ptr<Drawn> sceneSelector, nextButton, clickButton, beatLights;
+    bool nextShort = false;            // (a narrow window: Next keeps its word and arrow, not the scene's name)
     std::unique_ptr<TempoField> tempo;
     std::unique_ptr<TextEditor> sceneName;   // the name of a scene being typed, over the selector
     Array<int> dividers;                     // where the lines between the toolbar's groups are

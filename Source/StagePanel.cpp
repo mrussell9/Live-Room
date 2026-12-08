@@ -25,17 +25,15 @@ const String notWhileRecording = "Not while recording: press Stop first.";
 const String addFirst = "Add a player first.";
 const String previousScene = "Previous scene";
 const String nextScene = "Next scene";
-String recalls (const String& name)          { return "Recalls " + name + "." + dot + "Page Up / Page Down"; }
+String recalls (const String& name)          { return "Recalls " + name + "."; }
 const String noScenes = "No scenes";
 const String sceneName = "Scene";
 const String sceneHelp = "A saved setup of the band: who is live, plugins, presets, levels and mixes." + dot + "Click: setlist" + dot + "Cmd S: update";
 const String next = "Next";
-String nextHelp (const String& name)         { return name + "." + dot + "Click: recall" + dot + "Page Down"; }
 const String noNext = "This is the last scene.";
 const String update = "Update";
 const String updateName = "Update scene";
 String updateHelp (const String& name)       { return "Replaces " + name + " with the band as it is now, tempo and click included." + dot + "Cmd S"; }
-const String noSceneToUpdate = "There is no scene to update yet. Use Save as new.";
 const String saveNew = "Save as new...";   // (both places open a name box)
 const String saveNewName = "Save as new scene";
 const String saveNewHelp = "Keeps the band as it is now, tempo and click included, as a new scene." + dot + "Shift Cmd S";
@@ -1088,7 +1086,7 @@ public:
         ui::setHelp (rename, words::renameButton, words::renameHelp);
         ui::setHelp (revert, words::revert, words::revertHelp);
         ui::setHelp (remove, words::deleteScene, words::deleteHelp);
-        update.onClick = [this] { panel.updateButton.onClick(); repaint(); };
+        update.onClick = [this] { panel.updateScene(); repaint(); };
         saveNew.onClick = [this] { panel.engine.addScene(); panel.refresh(); startRename (panel.engine.currentScene); };
         rename.onClick = [this] { startRename (panel.engine.currentScene); };
         revert.onClick = [this] { if (panel.engine.currentScene >= 0) panel.engine.recallScene (panel.engine.currentScene); panel.refresh(); };
@@ -1619,7 +1617,7 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     loadViewSettings();
 
     // --- the toolbar
-    for (auto* b : { &addButton, &previousButton, &nextButton, &updateButton, &saveNewButton, &signatureButton, &tapButton })
+    for (auto* b : { &addButton, &previousButton, &signatureButton, &tapButton })
     {
         addAndMakeVisible (b);
         b->setWantsKeyboardFocus (false);
@@ -1628,18 +1626,8 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     addButton.onClick = [this] { showAddSheet(); };
 
     ui::setStyle (previousButton, "previous");
-    ui::setStyle (nextButton, "next");
     previousButton.setConnectedEdges (Button::ConnectedOnRight);
-    nextButton.setConnectedEdges (Button::ConnectedOnLeft);
     previousButton.onClick = [this] { engine.stepScene (-1); };
-    nextButton.onClick = [this] { engine.stepScene (1); };
-
-    updateButton.onClick = [this]
-    {
-        if (isPositiveAndBelow (engine.currentScene, engine.scenes.size()))
-            engine.updateScene (engine.currentScene);
-    };
-    saveNewButton.onClick = [this] { saveNewScene(); };
 
     ui::setHelp (signatureButton, words::signatureName, words::signatureHelp);
     signatureButton.onClick = [this]
@@ -1698,30 +1686,42 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
         }
     };
 
-    nextReadout = std::make_unique<Drawn>();
-    addAndMakeVisible (*nextReadout);
-    nextReadout->setMouseCursor (MouseCursor::PointingHandCursor);
-    nextReadout->onClick = [this] { engine.stepScene (1); };
-    nextReadout->draw = [this] (Graphics& g, Drawn& d)
+    // Next: one button that names the scene it recalls ("Next: 3 Harbour lights" and an arrow)
+    nextButton = std::make_unique<Drawn>();
+    addAndMakeVisible (*nextButton);
+    nextButton->onClick = [this] { engine.stepScene (1); };
+    nextButton->draw = [this] (Graphics& g, Drawn& d)
     {
-        auto r = d.getLocalBounds();
-        const auto index = engine.currentScene + 1;
-        g.setColour (ui::text3);
-        g.setFont (ui::small());
-        g.drawText (words::next, r.removeFromLeft (30), Justification::centredLeft, false);
+        const auto area = d.getLocalBounds().toFloat().reduced (0.5f);
+        const auto enabled = d.isEnabled();
+        g.setColour (! enabled ? ui::bg3 : d.isMouseButtonDown() ? ui::bg5.brighter (0.08f) : d.isMouseOver() ? ui::bg5 : ui::bg4);
+        g.fillRoundedRectangle (area, ui::corner);
+        g.setColour (ui::lineCtl);
+        g.drawRoundedRectangle (area, ui::corner, 1.0f);
 
-        if (auto* scene = engine.scenes[index]; scene != nullptr && engine.currentScene >= 0)
+        auto r = d.getLocalBounds().reduced (8, 0);
+        const auto arrow = r.removeFromRight (8).toFloat();
+        const auto c = arrow.getCentre();
+        Path p;
+        p.addTriangle (c.x - 2.5f, c.y - 4.0f, c.x - 2.5f, c.y + 4.0f, c.x + 3.0f, c.y);
+        g.setColour (enabled ? ui::text2 : ui::textOff);
+        g.fillPath (p);
+        r.removeFromRight (6);
+
+        const auto label = words::next + (nextShort ? String() : String (":"));
+        g.setColour (enabled ? ui::text1 : ui::textOff);
+        g.setFont (ui::body());
+        g.drawText (label, r.removeFromLeft (GlyphArrangement::getStringWidthInt (ui::body(), label) + 6), Justification::centredLeft, false);
+
+        if (auto* scene = engine.scenes[engine.currentScene + 1]; scene != nullptr && engine.currentScene >= 0 && ! nextShort)
         {
+            const auto number = String (engine.currentScene + 2);
+            g.setColour (ui::text3);
             g.setFont (ui::numbers (11.0f));
-            g.drawText (String (index + 1), r.removeFromLeft (14), Justification::centredLeft, false);
-            g.setColour (d.isMouseOver() ? ui::text1 : ui::text2);
-            g.setFont (ui::small());
+            g.drawText (number, r.removeFromLeft (GlyphArrangement::getStringWidthInt (ui::numbers (11.0f), number) + 5), Justification::centredLeft, false);
+            g.setColour (ui::text1);
+            g.setFont (ui::body());
             g.drawText (scene->name, r, Justification::centredLeft, true);
-        }
-        else
-        {
-            g.setColour (ui::textOff);
-            g.drawText (String::fromUTF8 ("\xe2\x80\x94"), r, Justification::centredLeft, false);
         }
     };
 
@@ -2752,98 +2752,67 @@ void StagePanel::fillToolbar()
     ui::setHelp (addButton, words::addPlayer, recording ? words::notWhileRecording : words::addPlayerHelp);
 
     previousButton.setEnabled (! empty && current > 0);
-    nextButton.setEnabled (! empty && scenes > 0 && current < scenes - 1);
-    ui::setHelp (previousButton, words::previousScene, empty ? words::addFirst : current > 0 ? words::recalls (engine.scenes[current - 1]->name) : String());
-    ui::setHelp (nextButton, words::nextScene, empty ? words::addFirst : current + 1 < scenes ? words::recalls (engine.scenes[current + 1]->name) : String());
+    ui::setHelp (previousButton, words::previousScene, empty ? words::addFirst : current > 0 ? words::recalls (engine.scenes[current - 1]->name) + words::dot + "Page Up" : String());
     sceneSelector->setEnabled (! empty || scenes > 0);
     ui::setHelp (*sceneSelector, words::sceneName, empty && scenes == 0 ? words::addFirst : words::sceneHelp);
-    ui::setHelp (*nextReadout, words::nextScene, hasCurrent && current + 1 < scenes ? words::nextHelp (engine.scenes[current + 1]->name) : words::noNext);
-    nextReadout->setEnabled (hasCurrent && current + 1 < scenes);
-
-    updateButton.setEnabled (hasCurrent);
-    saveNewButton.setEnabled (! empty);
-    ui::setHelp (updateButton, words::updateName, hasCurrent ? words::updateHelp (engine.scenes[current]->name) : words::noSceneToUpdate);
-    ui::setHelp (saveNewButton, words::saveNewName, empty ? words::addFirst : words::saveNewHelp);
+    nextButton->setEnabled (! empty && hasCurrent && current + 1 < scenes);
+    ui::setHelp (*nextButton, words::nextScene, empty ? words::addFirst : hasCurrent && current + 1 < scenes ? words::recalls (engine.scenes[current + 1]->name) + words::dot + "Page Down" : words::noNext);
 
     signatureButton.setButtonText (String (engine.transport.beatsPerBar.load()) + "/4");
 
-    for (auto* c : std::initializer_list<Component*> { sceneSelector.get(), nextReadout.get(), clickButton.get(), tempo.get(), beatLights.get() })
+    for (auto* c : std::initializer_list<Component*> { sceneSelector.get(), nextButton.get(), clickButton.get(), tempo.get(), beatLights.get() })
         c->repaint();
 }
 
 void StagePanel::layoutToolbar()
 {
-    /*  Left to right: Perform / Edit | Add player | previous, scene, next, Next read-out | Update, Save as new |
-        click, tempo, time signature, Tap, beat lights. When the window is narrow, items leave in this order:
-        beat lights, Next read-out, Save as new, Add player's words (the plus stays), the time signature, Update.
+    /*  Left to right: Add player | previous, scene, Next | click, tempo, time signature, Tap, beat lights.
+        Nothing in it changes with a mode, because there is none. When the window is narrow, items leave in this
+        order: beat lights, the scene name on Next (it keeps "Next" and the arrow), Add player's words (the plus
+        stays), the time signature.
     */
-    const auto edit = true;   // (step 2 lays the toolbar out again)
     auto bar = Rectangle<int> (0, 0, getWidth(), barHeight).withTrimmedBottom (1).reduced (8, 0);
     bar.removeFromRight (toolbarRightReserve);
     const auto groupGap = 15;
 
-    bool shed[6] {};   // beats, next, save as new, add words, signature, update
+    bool shed[4] {};   // beats, next's name, add words, signature
     const auto widthNeeded = [&]
     {
-        auto w = -groupGap;
-        if (edit) w += groupGap + (shed[3] ? 26 : 96);                        // Add player
-        w += groupGap + 22 + 2 + 190 + 2 + 22;                                 // previous, scene, next
-        if (! shed[1]) w += 10 + 150;                                         // Next
-        if (edit) w += groupGap + (shed[5] ? 0 : 58) + (shed[2] ? 0 : 4 + 96); // Update, Save as new
-        w += groupGap + 26 + 4 + 82 + (shed[4] ? 0 : 4 + 36) + 4 + 38;          // click, tempo, signature, Tap
+        auto w = shed[2] ? 26 : 96;                                           // Add player
+        w += groupGap + 22 + 2 + 190 + 2 + (shed[1] ? 64 : 180);               // previous, scene, Next
+        w += groupGap + 26 + 4 + 82 + (shed[3] ? 0 : 4 + 36) + 4 + 38;         // click, tempo, signature, Tap
         if (! shed[0]) w += 8 + 70;                                           // beat lights
         return w;
     };
 
-    for (int i = 0; i < 6 && widthNeeded() > bar.getWidth(); ++i)
+    for (int i = 0; i < 4 && widthNeeded() > bar.getWidth(); ++i)
         shed[i] = true;
 
     const auto inBar = [&bar] (int width) { return bar.removeFromLeft (width).withSizeKeepingCentre (width, ui::controlHeight); };
     dividers.clearQuick();
     const auto divide = [&] { bar.removeFromLeft (7); dividers.add (bar.getX()); bar.removeFromLeft (8); };
 
-    if (edit)
-    {
-        addButton.setButtonText (shed[3] ? "+" : "+  " + words::addPlayer);
-        addButton.setBounds (inBar (shed[3] ? 26 : 96));
-    }
+    addButton.setButtonText (shed[2] ? "+" : "+  " + words::addPlayer);
+    addButton.setBounds (inBar (shed[2] ? 26 : 96));
 
     divide();
     previousButton.setBounds (inBar (22));
     bar.removeFromLeft (2);
     sceneSelector->setBounds (inBar (190));
     bar.removeFromLeft (2);
-    nextButton.setBounds (inBar (22));
+    nextShort = shed[1];
+    nextButton->setBounds (inBar (shed[1] ? 64 : 180));
 
     if (sceneName != nullptr)
         sceneName->setBounds (sceneSelector->getBounds());
-
-    nextReadout->setVisible (! shed[1]);
-
-    if (! shed[1])
-    {
-        bar.removeFromLeft (10);
-        nextReadout->setBounds (inBar (150));
-    }
-
-    updateButton.setVisible (edit && ! shed[5]);
-    saveNewButton.setVisible (edit && ! shed[2]);
-
-    if (edit && ! (shed[5] && shed[2]))
-    {
-        divide();
-
-        if (! shed[5])   updateButton.setBounds (inBar (58));
-        if (! shed[2])   { if (! shed[5]) bar.removeFromLeft (4); saveNewButton.setBounds (inBar (96)); }
-    }
 
     divide();
     clickButton->setBounds (inBar (26));
     bar.removeFromLeft (4);
     tempo->setBounds (inBar (82));
-    signatureButton.setVisible (! shed[4]);
+    signatureButton.setVisible (! shed[3]);
 
-    if (! shed[4])
+    if (! shed[3])
     {
         bar.removeFromLeft (4);
         signatureButton.setBounds (inBar (36));
@@ -2950,6 +2919,12 @@ void StagePanel::showScenes (bool pinned)
     }
 
     scenesBox = &CallOutBox::launchAsynchronously (std::move (content), area, window);
+}
+
+void StagePanel::updateScene()
+{
+    if (isPositiveAndBelow (engine.currentScene, engine.scenes.size()) && ! engine.studio().isRecording())
+        engine.updateScene (engine.currentScene);
 }
 
 void StagePanel::saveNewScene()
@@ -3417,7 +3392,7 @@ String StagePanel::test (const StringArray& w)
         const auto n = w[2].getIntValue();
 
         if (what == "recall")        engine.recallScene (n);
-        else if (what == "update")   updateButton.onClick();
+        else if (what == "update")   updateScene();
         else if (what == "new")      { saveNewScene(); if (sceneName != nullptr && w[2].isNotEmpty()) { sceneName->setText (w.joinIntoString (" ", 2)); sceneName->onReturnKey(); } }
         else if (what == "rename")   engine.renameScene (n, w.joinIntoString (" ", 3));
         else if (what == "move")     engine.moveScene (n, w[3].getIntValue());
@@ -3482,8 +3457,7 @@ String StagePanel::test (const StringArray& w)
         }
         Array<var> items;
 
-        for (auto* c : std::initializer_list<Component*> { &addButton, &previousButton, sceneSelector.get(), &nextButton,
-                                                           nextReadout.get(), &updateButton, &saveNewButton, clickButton.get(), tempo.get(),
+        for (auto* c : std::initializer_list<Component*> { &addButton, &previousButton, sceneSelector.get(), nextButton.get(), clickButton.get(), tempo.get(),
                                                            &signatureButton, &tapButton, beatLights.get() })
         {
             if (! c->isVisible())

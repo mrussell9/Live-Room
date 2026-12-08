@@ -2640,7 +2640,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdTap:            engine.tapTempo(); break;
         case cmdPrevScene:      engine.stepScene (-1); break;
         case cmdNextScene:      engine.stepScene (1); break;
-        case cmdUpdateScene:    if (isPositiveAndBelow (engine.currentScene, engine.scenes.size())) engine.updateScene (engine.currentScene); break;
+        case cmdUpdateScene:    stage->updateScene(); break;
         case cmdSaveScene:      showMixer (false); stage->saveNewScene(); break;
 
         case cmdSettings:       showSettingsMenu(); break;
