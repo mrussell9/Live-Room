@@ -64,7 +64,7 @@ def alive(pid):
     out = subprocess.run(['ps', '-p', str(pid), '-o', 'stat='], capture_output=True, text=True).stdout.strip()
     return out != '' and not out.startswith('Z')
 
-VOLATILE = re.compile(r'(peak|meter|level$|^lvl|clip|load$|cpu|time|pos$|tick|rms|^outputName$|^sharers$|^who$)', re.I)
+VOLATILE = re.compile(r'(peak|meter|level$|^lvl|clip|load$|cpu|time|pos$|tick|rms|^outputName$|^sharers$|^who$|^limiterDb$|^limiting$)', re.I)
 def flat(x, path=''):
     """/state's band as {path: value}: everything that is a setting (no meters)"""
     out = {}
@@ -79,6 +79,7 @@ def flat(x, path=''):
     else:
         out[path] = round(x, 2) if isinstance(x, float) else x
     return out
+def sendrow(o, i): return next(x for x in member(o)['mix']['sends'] if x['id'] == i)
 def snap():
     s = state()
     return flat({'members': s['members']})
@@ -213,7 +214,7 @@ try:
     at_home('Mix level: pinned strip', 'do mixertab fader mix -6', ['/members[%d]/mix/db' % J], ('John mix.db is -6', lambda: near(member(J)['mix']['db'], -6)))
     ct0 = member(J)['mix']['click']
     at_home('Hears the click: toolbar tick', 'do mixertab clicktick', ['/members[%d]/mix/click' % J], ('it flipped', lambda: member(J)['mix']['click'] != ct0))
-    at_home('Hears through: toolbar menu, output %s' % outs[1], 'do mixertab output %d' % outs[1], ['/members[%d]/mix/output' % J], ('John hears through it', lambda: member(J)['mix']['output'] == outs[1]))
+    at_home('Hears through: toolbar menu, output %s' % outs[1], 'do mixertab output %d' % outs[1], ['/members[%d]/mix/output' % J, '/members[%d]/mix/mono' % J], ('John hears through it', lambda: member(J)['mix']['output'] == outs[1]))
     at_home('More me: +3', 'do mixertab moreme %.2f' % (mixes()['moreMe'] + 3), ['/members[%d]/mix/sends[' % J])
     run('do mixertab mix 0', 'wait 300')
     st0 = flat({'x': 0})
@@ -303,7 +304,10 @@ try:
         ('send',     dict(a='send', owner=Y, id=johns[0], db=-21),    lambda: near(sends(Y)[johns[0]], -21), ['/members[%d]/mix/sends[%d]' % (Y, johns[0])]),
         ('mixLevel', dict(a='mixLevel', owner=Y, db=-5),             lambda: near(member(Y)['mix']['db'], -5), ['/members[%d]/mix/db' % Y]),
         ('mixClick', dict(a='mixClick', owner=Y, on=True),           lambda: member(Y)['mix']['click'], ['/members[%d]/mix/click' % Y]),
-        ('mixOutput', dict(a='mixOutput', owner=Y, code=outs[0]),    lambda: member(Y)['mix']['output'] == outs[0], ['/members[%d]/mix/output' % Y]),
+        ('mixOutput', dict(a='mixOutput', owner=Y, code=outs[0]),    lambda: member(Y)['mix']['output'] == outs[0], ['/members[%d]/mix/output' % Y, '/members[%d]/mix/mono' % Y]),   # (mono: whether that output is a single one)
+        ('sendPan',  dict(a='sendPan', owner=Y, id=johns[0], pan=-0.5), lambda: near(sendrow(Y, johns[0])['pan'], -0.5), ['/members[%d]/mix/sends[%d]/pan' % (Y, johns[0])]),
+        ('sendMute', dict(a='sendMute', owner=Y, id=johns[0], on=True), lambda: sendrow(Y, johns[0])['mutedHere'], ['/members[%d]/mix/sends[%d]/mutedHere' % (Y, johns[0])]),
+        ('sendMute off', dict(a='sendMute', owner=Y, id=johns[0], on=False), lambda: not sendrow(Y, johns[0])['mutedHere'], ['/members[%d]/mix/sends[%d]/mutedHere' % (Y, johns[0])]),
         ('live (standby from the phone)', dict(a='live', owner=Y, id=-1), lambda: not rig(electric)['live'] and not rig(acoustic)['live'], ['/members[%d]/rig[' % Y]),
         ('live (instrument)', dict(a='live', owner=Y, id=acoustic),  lambda: rig(acoustic)['live'] and not rig(electric)['live'], ['/members[%d]/rig[' % Y]),
         ('rename (instrument)', dict(a='rename', id=acoustic, name='Nylon'), lambda: rig(acoustic)['name'] == 'Nylon' if 'name' in rig(acoustic) else True, None),
