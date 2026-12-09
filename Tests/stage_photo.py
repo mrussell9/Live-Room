@@ -160,6 +160,8 @@ def band_checks(d, n, size, settings):
           not [m for m in bare if drawable(m['station'])])
     fallback = ['%s at %s (wanted %s)' % (p['spot'], p['place'], p.get('wanted')) for p in pieces if p['house'] and p.get('wanted') and p['place'] not in {q['id'] for q in rv['places'] if q['free']}]
     check('%s: no player\'s own gear falls back to the room\'s %s' % (label, fallback), not fallback)
+    nomix = [m['name'] for m in players if m.get('noMix')]
+    check('%s: past the eighth player, each strip entry says "No mix of their own" (%s)' % (label, nomix), len(nomix) == max(0, n - 8))
     free = {p['id'] for p in rv['places'] if p['free']}
     check('%s: free places show only the room\'s own gear' % label, all(p['house'] for p in pieces if p['place'] in free), [p for p in pieces if p['place'] in free and not p['house']][:3])
     return f
@@ -192,6 +194,10 @@ def sweep(size):
             run('do stagetab select %d' % d['markers'][0]['player'], 'do stagetab quiet', 'wait 300')
             d = settled()
             band_checks(d, n, size, True)
+            if n == 1 and size == (1440, 900):
+                amp = next((r for sec in d.get('inspector', {}).get('sections', []) for r in sec.get('rows', []) if r.startswith('Amp shown=')), '')
+                if 'Tone King' in str(d.get('inspector', {})) or amp.split('=', 1)[-1] not in ('', 'No amp'):
+                    check('Tone King\'s amp reads as what it is ("%s")' % amp, amp.split('=', 1)[-1].split(' (')[0].endswith(' combo'))
             run('shot %s/photo-%d-%d-settings.png' % (OUT, size[0], n))
         # the same copy's own figures, and what the composite holds
         d = settled()
@@ -243,6 +249,9 @@ def pointing():
         check('a click on it opens Add player, the place wished for and Keys chosen (%r)' % d.get('sheetState', {}).get('placeLine'),
               d.get('sheetState', {}).get('wish') == 'k1' and 'Right keys' in d.get('sheetState', {}).get('placeLine', ''))
         check('...and the room lights the place the player will take, with their name', d['roomView']['litChosen'] == 'k1' and d['roomView']['litLabel'], d['roomView']['litLabel'])
+        card = d.get('sheetState', {}).get('cardRect')
+        check('...and the sheet stands to the other side, the lit place in sight (card %s, place at %.0f, %.0f)' % (card, fx, fy),
+              card and not (card['x'] <= fx <= card['x'] + card['w'] and card['y'] <= fy <= card['y'] + card['h']))
         run('shot %s/photo-1440-sheet.png' % OUT)
         run('do stagetab sheet off', 'wait 300')
         # select a guitarist by their gear
@@ -266,6 +275,10 @@ def pointing():
             run('mouse window down %.1f %.1f' % (gx, gy), 'mouse window drag %.1f %.1f' % ((gx + tx) / 2, (gy + ty) / 2), 'mouse window drag %.1f %.1f' % (tx, ty), 'wait 200')
             d = dump(); rv = d['roomView']
             check('dragging over Front middle targets it (%r, help %r)' % (rv['dragTarget'], rv['help']), rv['dragging'] and rv['dragTarget'] == 's5')
+            takes = rv.get('dragTakes', [])
+            check('...every place that would take the guitarist is outlined by its gear, the free guitar places among them (%s)' % takes,
+                  's5' in takes and all(p['id'] in takes for p in rv['places'] if p['free'] and p['id'].startswith('s')) and not any(t.startswith(('d', 'k', 'v')) for t in takes))
+            check('...and no front mic offers itself to a guitarist (%s)' % rv.get('dragOffers'), not rv.get('dragOffers'))
             run('shot %s/photo-1440-drag.png' % OUT)
             run('mouse window up %.1f %.1f' % (tx, ty), 'wait 500')
             d = settled()
@@ -285,6 +298,32 @@ def pointing():
             d = settled()
             st2 = {m['player']: m['station'] for m in d['markers']}
             check('...and the drop there changes nothing', st2 == st, (st, st2))
+        # S5: a microphone row in the strip has its live light on, solid
+        d = settled()
+        mics = [r for m in d['markers'] for r in m.get('rows', []) if 'Vocal' in r.get('name', '')]
+        check('a microphone\'s row in the strip shows its live light on (%s)' % [(r['name'], r['live']) for r in mics], mics and all(r['live'] == 'on' for r in mics))
+        # M2 with a singer: a free front mic (no gear of its own) shows its offer while a singer is dragged
+        add_player(4)
+        run('do stagetab select none', 'do stagetab quiet', 'wait 300')
+        d = settled(); rv = d['roomView']
+        singer = next(m for m in d['markers'] if m['name'] == 'Vocalist')
+        mic = next((p for p in rv['pieces'] if p['owner'] == singer['player'] and not p['house']), None)
+        free_v = [p['id'] for p in rv['places'] if p['free'] and p['id'].startswith('v')]
+        if mic and free_v:
+            # (selected first, as the guitarist was: selecting opens Player settings and the picture rescales)
+            run('do stagetab select %d' % singer['player'], 'do stagetab quiet', 'wait 300')
+            d = settled(); rv = d['roomView']
+            mic = next(p for p in rv['pieces'] if p['owner'] == singer['player'] and not p['house'])
+            mx, my = to_window((mic['rect']['x'] + mic['rect']['w'] * 0.5, mic['rect']['y'] + mic['rect']['h'] * 0.5))
+            tx, ty = to_window(place_point(rv, free_v[0]))
+            run('mouse window down %.1f %.1f' % (mx, my), 'mouse window drag %.1f %.1f' % (mx + 15, my + 10), 'mouse window drag %.1f %.1f' % (tx, ty), 'wait 300')
+            rv = dump()['roomView']
+            check('dragging a singer, every free front mic offers itself (%s of %s), the one under the pointer targeted (%r)' % (rv.get('dragOffers'), free_v, rv['dragTarget']),
+                  sorted(rv.get('dragOffers', [])) == sorted(p for p in free_v) and rv['dragTarget'] == free_v[0])
+            run('shot %s/photo-1440-drag-singer.png' % OUT)
+            run('do stagetab room key escape', 'mouse window up %.1f %.1f' % (mx, my), 'wait 400')
+        else:
+            check('the new singer has a mic in the room and a front mic is free (%s, %s)' % (mic, free_v), False)
         # every item the room can ask for is one the stage-artist's catalogue makes (art/items.json): with the full
         # catalogue, each player's own instrument and amp are drawn
         run('do stagetab room items %s/items.txt' % DRIVE, 'wait 100')
@@ -312,8 +351,10 @@ def pointing():
         said = next(e for e in rv['voiceOver'] if e['place'] == yash['station'])
         check('...an occupied place says who, where, each instrument live or standby, and the warning (%r)' % said['title'],
               said['title'].startswith('Yash, Front left.') and ', live.' in said['title'] and 'standby.' in said['title'] and 'Warning:' in said['title'] and said['menu'])
+        warned = said['title'][said['title'].find('Warning:'):]
+        check('...each warning named with its instrument (%r)' % warned, warned.startswith('Warning: ') and ', ' in warned.split('Warning: ', 1)[1].split('.')[0])
         k1 = next(e for e in rv['voiceOver'] if e['place'] == 'k1')
-        check('...a free place says so and offers Add player (%r)' % k1['title'], k1['title'] == 'Right keys, free keys place. Add a player here.' and not k1['menu'])
+        check('...a free place says so and offers Add player (%r)' % k1['title'], k1['title'] == 'Right keys, free. A place for a keyboard player. Add a player here.' and not k1['menu'])
         seen = []
         for i in range(len(order)):
             run('do stagetab room key tab', 'wait 120')
@@ -338,6 +379,31 @@ def pointing():
         run('do stagetab room key spacebar', 'wait 300')
         d = dump()
         check('Space selects the player there', d['selected'] == yash['player'] and d['inspectorShown'])
+        # S3: "Not shown in the room" (a third guitar; a guitar for the drummer) and "Amp shown" with no amp, in Player settings
+        d = settled()
+        yash = next(m for m in d['markers'] if m['name'] == 'Yash')
+        drummer = next(m for m in d['markers'] if m.get('station', '').startswith('d'))
+        def settings_rows():
+            ins = dump().get('inspector', {})
+            return [r for sec in ins.get('sections', []) for r in sec.get('rows', [])]
+        run('do stagetab add 1 to %d' % yash['player'], 'do stagetab quiet', 'wait 600')
+        rows = settings_rows()
+        line = dump().get('inspector', {}).get('shownNote', '')
+        check('a third guitar: "%s"' % line, 'there are two guitar stands, and the live guitar always has one. It plays and records as normal.' in line)
+        check('...with no Amp shown line while it is not shown', not any(r.startswith('Amp shown=') for r in rows))
+        run('shot %s/photo-1440-notshown-guitar.png' % OUT)
+        third = next(r['id'] for r in dump()['inspector']['listRows'] if r['name'] == 'Electric 2')
+        run('do stagetab live %d' % third, 'do stagetab quiet', 'wait 600')
+        amp = next((r for r in settings_rows() if r.startswith('Amp shown=')), '')
+        check('made live it is shown, and with no amp in its sound Amp shown reads "%s"' % amp, amp.startswith("Amp shown=The room's amp") and not dump()['inspector'].get('shownNote'))
+        run('shot %s/photo-1440-noamp.png' % OUT)
+        run('do stagetab add 1 to %d' % drummer['player'], 'do stagetab quiet', 'wait 600')
+        line = dump().get('inspector', {}).get('shownNote', '')
+        check('a guitar for the drummer: "%s"' % line, 'there is no guitar stand at a drum place. It plays and records as normal.' in line)
+        check('...and no Amp shown line for a guitar that is not shown', not any(r.startswith('Amp shown=') for r in settings_rows()))
+        st = {m['name']: m.get('station') for m in dump()['markers']}
+        check('...and nobody has moved (%s)' % st, st.get('Yash') == yash['station'] and st.get(drummer['name']) == drummer['station'])
+        run('shot %s/photo-1440-notshown-drummer.png' % OUT)
         # bare floor deselects
         run('do stagetab floor', 'wait 300')
         d = dump()

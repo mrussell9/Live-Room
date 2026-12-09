@@ -349,6 +349,9 @@ public:
     String artTest (const StringArray& words);                        // a test copy's verbs for the room (StagePanel::test, "room ...")
     Rectangle<float> masterToView (Rectangle<float> master) const;
     Point<float> masterToView (Point<float> master) const;
+    StringArray dragTakes() const;    // while dragging: every place that would take the dragged player (M2)
+    StringArray dragOffers() const;   // ...and of those, the free ones with no gear of their own (front mics): they show their offer
+    std::optional<Point<float>> placePoint (const String& place) const;   // where a place's tag stands, in the room (none: no art, or no such place)
 
 
 private:

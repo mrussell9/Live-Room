@@ -135,7 +135,7 @@ CASES = [
 def plan_against_room(plan):
     """The table of places is copied by hand into Source/StagePlaces.cpp until stage.json exists: it must still be what
     art/stage/room.json says (ids, names, kinds, orders of preference), and each place's side must follow from where its
-    spots stand (their mean x: below -0.6 m left, above 0.6 m right, else the middle; the booth is apart)."""
+    spots stand (their mean x, the spare second stand left out: below -0.6 m left, above 0.6 m right, else the middle; the booth is apart)."""
     room = json.load(open(os.path.dirname(HERE) + '/art/stage/room.json'))
     check('the answer carries the built-in table of places', isinstance(plan, dict) and 'stations' in plan)
     if not isinstance(plan, dict): return
@@ -146,7 +146,9 @@ def plan_against_room(plan):
     check('the built-in orders of preference are room.json\'s', plan['prefer'] == room['prefer'], (plan['prefer'], room['prefer']))
     def side(place):
         if place['id'] == 'v4': return 2
-        xs = [spot['pos'][0] for spot in place['spots']]
+        # (the second guitar stand is a spare, set beside the first on the side away from the amp: it does not say
+        # where the player stands, and at Front middle it would pull the place to the left; stage-artist, 25e3499)
+        xs = [spot['pos'][0] for spot in place['spots'] if not spot['id'].endswith('.standB')]
         x = sum(xs) / len(xs)
         return -1 if x < -0.6 else 1 if x > 0.6 else 0
     sides = {p['id']: p['side'] for p in plan['stations']}

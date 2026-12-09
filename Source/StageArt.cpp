@@ -57,9 +57,16 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error)
             p.id = s["id"].toString();
             p.name = s["name"].toString();
             p.kind = kindOf (s["kind"].toString());
+            // (a catalogue still being made can lack a place's tag: it is not used, and the room keeps its older picture)
+            if (! s["tagAnchor"].isArray() || s["tagAnchor"].size() < 2)
+            {
+                error = "stage.json has no name tag for " + p.id + " (is the catalogue still being made?)";
+                return {};
+            }
+
             p.tagAnchor = { (float) s["tagAnchor"][0], (float) s["tagAnchor"][1] };
             p.tagFloats = (bool) s["tagFloats"];
-            p.tagWidthPt = s.hasProperty ("tagWidth") ? (float) s["tagWidth"] : 120.0f;
+            p.tagWidthPt = s["tagWidth"].isVoid() || s["tagWidth"].isUndefined() ? 120.0f : (float) s["tagWidth"];
             p.cue = s["cue"].toString();
             if (s["floor"].isObject())   // (null: this catalogue has no floor patch for the place)
             {
@@ -203,6 +210,20 @@ StringArray everyItemAsked()
     return out;
 }
 
+// the other models of an item's kind, in the order to try them
+static StringArray sameKind (const String& item)
+{
+    for (const auto& kind : { StringArray { "strat", "lespaul", "es335" }, StringArray { "pbass", "pjbass" }, StringArray { "drums_blue", "drums_black" } })
+        if (kind.contains (item))
+        {
+            auto others = kind;
+            others.removeString (item);
+            return others;
+        }
+
+    return {};   // (an acoustic has no other model: it falls to the room's own item, if the spot has one)
+}
+
 std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
 {
     std::map<String, const Member*> at;   // place -> the player standing there
@@ -218,6 +239,11 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
     {
         if (item.isNotEmpty() && c.layer (s.id, item) != nullptr)
             return out.push_back ({ s.id, item, s.station, s.order, ownerId, memberId, false, {} });
+
+        // no picture of that model here: another model of the same kind, electric for electric, bass for bass (P16, decided 2026-12-09)
+        for (auto& other : sameKind (item))
+            if (c.layer (s.id, other) != nullptr)
+                return out.push_back ({ s.id, other, s.station, s.order, ownerId, memberId, false, {} });
 
         if (s.house.isNotEmpty() && c.layer (s.id, s.house) != nullptr)
             out.push_back ({ s.id, s.house, s.station, s.order, ownerId, 0, true, item });

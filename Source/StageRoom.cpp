@@ -647,6 +647,9 @@ void RoomComponent::artPaint (Graphics& g)
         patch (hoverFree, 0.18f, Edge::thin, rim);
     }
 
+    // while dragging, the places that would take them, by their gear (M2: the full catalogue has no floor patches yet)
+    const auto takes = dragTakes();
+
     // the outlines, from each piece's own shape, over nearer gear too (P1)
     for (size_t i = 0; i < f->pieces.size() && i < f->outlines.size(); ++i)
     {
@@ -656,11 +659,18 @@ void RoomComponent::artPaint (Graphics& g)
         const Image* ring = nullptr;
         Colour colour;
 
-        if (own && piece.ownerId == selectedId)
+        if (dragged != nullptr && takes.contains (piece.station) && piece.ownerId != dragOwner)
+        {
+            // a place they could go: 1 pt; the one they would go to now: 2 pt, selection colour
+            const auto target = piece.station == dragTarget;
+            ring = target ? &o.thick : &o.thin;
+            colour = target ? ui::sel : ui::text2;
+        }
+        else if (own && piece.ownerId == selectedId)
         {
             const auto instrument = selectedMemberId != 0 && piece.memberId == selectedMemberId;
             ring = instrument ? &o.thick : &o.thin;
-            colour = instrument ? ui::sel : ui::sel.withAlpha (0.5f);
+            colour = ui::sel;   // (the player's other gear at 100%: at 50% it was lost on the wood, beginner-advocate 2026-12-09)
         }
         else if (own && piece.ownerId != 0 && (piece.ownerId == hoverOwner || piece.ownerId == swapOutline))
         {
@@ -759,6 +769,12 @@ void RoomComponent::artPaint (Graphics& g)
         g.setFont (font);
         g.drawText (words, r, Justification::centredLeft, false);
     };
+
+    // while dragging, a free place with no gear of its own (a front mic) shows its offer, so there is something to drop on
+    // (the targeted one gives way to the drag's own label, "Vocalist -> Front mic 3", which stands at the same point)
+    for (auto& id : dragOffers())
+        if (auto* place = cat.place (id); place != nullptr && id != dragTarget)
+            offer (id, offerWords (place->kind));
 
     if (dragged == nullptr && menuPlayer == nullptr)
     {
@@ -936,6 +952,8 @@ var RoomComponent::describe() const
     o->setProperty ("dragging", dragging());
     o->setProperty ("dragTarget", dragTarget);
     o->setProperty ("dragSwap", dragSwap);
+    o->setProperty ("dragTakes", dragTakes());
+    o->setProperty ("dragOffers", dragOffers());
     o->setProperty ("helpName", getProperties()[ui::helpNameId].toString());
     o->setProperty ("help", getProperties()[ui::helpTextId].toString());
     return var (o);
@@ -1071,8 +1089,17 @@ String RoomComponent::placeDescription (const String& placeId) const
         // "Yash, Front left. Electric guitar, live. Acoustic guitar, standby. Vocals. Warning: no input chosen."
         String said = o->name + ", " + place->name + ".";
 
-        for (auto* m : engine.instrumentsOf (*o))
-            said << " " << engine.instrumentName (*m) << (m->type == InstrumentType::vocals ? String() : m->standby ? String (", standby") : String (", live")) << ".";
+        auto all = engine.instrumentsOf (*o);   // (instruments, then the microphones: "Vocals, live.", a mic is always live)
+
+        if (o->type == InstrumentType::vocals)
+            all.add (const_cast<Member*> (o));
+
+        for (auto* m : engine.attachmentsOf (o->id))
+            if (m->type == InstrumentType::vocals)
+                all.add (m);
+
+        for (auto* m : all)
+            said << " " << engine.instrumentName (*m) << (m->standby && m->type != InstrumentType::vocals ? String (", standby") : String (", live")) << ".";
 
         if (const auto warning = warningTextOf != nullptr ? warningTextOf (o->id) : String(); warning.isNotEmpty())
             said << " Warning: " << warning << ".";
@@ -1080,7 +1107,10 @@ String RoomComponent::placeDescription (const String& placeId) const
         return said;
     }
 
-    return place->name + ", free " + stage::kindWords (place->kind) + " place." + ((canAdd == nullptr || canAdd()) ? " Add a player here." : " Not while recording.");
+    // "Right keys, free. A place for a keyboard player. Add a player here." (beginner-advocate S4)
+    const auto who = place->kind == stage::Kind::drum ? "a drummer" : place->kind == stage::Kind::keys ? "a keyboard player"
+                   : place->kind == stage::Kind::stringed ? "a guitarist or bassist" : "a singer";
+    return place->name + ", free. A place for " + who + "." + ((canAdd == nullptr || canAdd()) ? " Add a player here." : " Not while recording.");
 }
 
 void RoomComponent::activatePlace (const String& placeId)
@@ -1199,7 +1229,7 @@ struct PlaceElement final : public Component
             String getHelp() const override
             {
                 return element.room.engine.playerAt (element.getComponentID()) != nullptr
-                         ? String ("Press: select. Show menu: move them (Stands at)") : String ("Press: add player");
+                         ? String ("Press: select. Show menu: Move (Stands at)") : String ("Press: add player");
             }
             PlaceElement& element;
         };
@@ -1263,4 +1293,40 @@ std::unique_ptr<AccessibilityHandler> RoomComponent::createAccessibilityHandler(
     };
 
     return std::make_unique<Handler> (*this);
+}
+
+std::optional<Point<float>> RoomComponent::placePoint (const String& placeId) const
+{
+    if (art != nullptr)
+        if (auto* place = art->catalogue().place (placeId))
+            return masterToView (place->tagAnchor);
+
+    return std::nullopt;
+}
+
+StringArray RoomComponent::dragTakes() const
+{
+    StringArray out;
+    auto* dragged = art != nullptr && dragging() ? engine.find (dragOwner) : nullptr;
+
+    if (dragged != nullptr)
+        for (auto& place : art->catalogue().places)
+            if (place.id != dragged->station && acceptsDrop (dragOwner, place.id))
+                out.add (place.id);
+
+    return out;
+}
+
+StringArray RoomComponent::dragOffers() const
+{
+    StringArray out;
+    auto* f = asFrame (shownFrame);
+
+    if (f != nullptr)
+        for (auto& id : dragTakes())
+            if (engine.playerAt (id) == nullptr
+                 && std::none_of (f->pieces.begin(), f->pieces.end(), [&id] (const stage::Piece& p) { return p.station == id; }))
+                out.add (id);
+
+    return out;
 }

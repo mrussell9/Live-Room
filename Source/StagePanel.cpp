@@ -67,6 +67,7 @@ String markerHelp (int n, bool settingsOpen)
 const String addTo = "Add to ";
 const String addToHelp = "A microphone, an audio source or another instrument.";
 const String liveName = "Live";
+const String micLiveHelp = "A microphone is always live: it is heard whenever someone sings into it.";
 const String liveOnHelp = "The instrument being played now. To put it on standby: Player settings, State. M silences it.";
 const String standbyHelp = "On standby: loaded but silent." + dot + "Click: switch to this instrument";
 const String liveRecordingHelp = "Which instrument is live can't change while a take is recorded." + dot + "Press Stop first";
@@ -207,6 +208,12 @@ String nowStandsAt (const String& player, const String& place) { return player +
 const String standsAtColon = "Stands at:";
 const String notInRoomColon = "Not in the room:";
 const String placeYouClicked = " (the place you clicked)";
+// the band strip (P3): a player past the eighth has no mix of their own (maxMixes)
+const String noMixLine = "No mix of their own";
+String noMixHelp (const String& player)
+{
+    return "Live Room can carry eight player mixes, and they are all taken. " + player + " hears another player's mix or the Main mix.";
+}
 // the band strip (P3) and the room's not-in-the-room line (P5)
 String notInRoomStripHelp (const String& kind, const String& player)
 {
@@ -262,15 +269,15 @@ const String presetName = "Preset";
 const String presetHelp = "The plugin's preset or kit, as Live Room last read it. Change it in the plugin's window.";
 const String ampLabel = "Amp shown";
 const String ampHelp = "Which amp stands in the room for this instrument. Only the picture; the sound is the plugin's. The room shows the amp of the instrument that is live." + dot + "Click: choose";
-const String noAmpShown = "None: the room's own amp is shown";
-const String noAmpShownHelp = "This instrument's plugin has no amp of its own, so the room shows its own plain amp at this place.";
+const String noAmpShown = "The room's amp";   // (the reason, "this sound has no amp", is in its help: the full line did not fit the row)
+const String noAmpShownHelp = "This sound has no amp, so the room shows its own plain amp at this place.";
 // an instrument the player's place has no spot for (P7): said only here, in Player settings
 const String notShownName = "Not shown in the room";
-String notShown (const String& why)            { return "Not shown in the room: " + why; }
+String notShown (const String& why)            { return "Not shown in the room: " + why + " It plays and records as normal."; }
 const String notShownHelp = "Only the picture: it plays, is heard and records as normal.";
 const String matchesPlugin = "Matches the plugin";
 const String nowhereYet = "No headphones chosen";
-const String nowhereYetFull = "No headphones chosen (every headphone output is in use)";
+const String everyOutputInUse = "Every headphone output is in use.";
 const String savePlayer = "Save player";
 const String saveAgain = "Save again";
 const String savePlayerHelp = "Keeps this player with their instruments, plugins and settings, to add back later from Add player. Saving again replaces the saved copy.";
@@ -477,7 +484,7 @@ public:
 
     int idealHeight() const
     {
-        auto h = headHeight + 2 + (hearsNothing ? lineHeight + 2 : 0) + (outside ? outsideHeight : 0);
+        auto h = headHeight + 2 + (hearsNothing ? lineHeight + 2 : 0) + (outside ? outsideHeight : 0) + (! hasMix ? outsideHeight : 0);
 
         for (const auto& r : rows)
             h += ChannelStrip::rowHeight + (r.line.isNotEmpty() ? lineHeight : 0);
@@ -492,6 +499,7 @@ public:
         mixLink.setVisible (hasMix);
         mixLink.setBounds (hasMix ? head.removeFromRight (mixLinkWidth()).reduced (0, 3) : Rectangle<int>());
         hearsArea = hearsNothing ? area.removeFromTop (lineHeight + 2) : Rectangle<int>();
+        noMixArea = ! hasMix ? area.removeFromTop (outsideHeight) : Rectangle<int>();
         outsideArea = outside ? area.removeFromTop (outsideHeight) : Rectangle<int>();
 
         for (auto& r : rows)
@@ -530,6 +538,13 @@ public:
             line.removeFromLeft (10);
             g.setFont (ui::small());
             g.drawText (words::hearsNothing, line, Justification::centredLeft, true);
+        }
+
+        if (! noMixArea.isEmpty())     // past the eighth player: no mix of their own (grey, no dot: how it is, not a fault)
+        {
+            g.setColour (ui::text3);
+            g.setFont (ui::small());
+            g.drawText (words::noMixLine, noMixArea.withTrimmedLeft (10).withTrimmedRight (8), Justification::centredLeft, true);
         }
 
         if (! outsideArea.isEmpty())   // not in the room: how the room is, not a problem (grey, no dot)
@@ -595,6 +610,12 @@ public:
         {
             title = words::notInRoom + ".";
             text = outsideHelp;
+        }
+
+        if (noMixArea.contains (e.getPosition()))
+        {
+            title = words::noMixLine + ".";
+            text = words::noMixHelp (name);
         }
 
         for (const auto& r : rows)
@@ -665,7 +686,7 @@ public:
     Colour identity;
     bool outside = false;              // not in the room (P5): one grey line under the header
     String outsideHelp;
-    Rectangle<int> outsideArea;
+    Rectangle<int> outsideArea, noMixArea;
     bool hearsNothing = false;         // a player with a mix of their own, playing from no output
     bool hasMix = false;               // a player with a mix of their own: the header has the link to it
     Rectangle<int> hearsArea;
@@ -937,7 +958,8 @@ public:
                 first = out;
         }
 
-        hears.addItem (anyFree ? words::nowhereYet : words::nowhereYetFull, 1);
+        hears.addItem (words::nowhereYet, 1);
+        hearsFull = ! anyFree;
 
         for (const auto out : outputs)
             hears.addItem (Engine::outputName (out), out + 2);
@@ -1102,7 +1124,17 @@ public:
     {
         // as tall as the tiles (and the saved players above them) need, and never shorter than the fields
         const auto tall = jmax (370 + 48, 54 + (saved.isEmpty() ? 0 : jmin (5, saved.size()) * 26 + 34) + 22 + 2 * 98 + 20 + 52);   // (48: the place line, P5)
-        return Rectangle<int> (680, tall).withCentre ({ getWidth() / 2, 0 }).withY (12);
+        auto c = Rectangle<int> (680, tall).withCentre ({ getWidth() / 2, 0 }).withY (12);
+
+        // opened from a place (P4): the card stands to the other side, so the lit place stays in sight (beginner-advocate S2)
+        if (wish.isNotEmpty() && getWidth() >= 680 + 2 * 16 + 160)
+            if (const auto at = panel.room.placePoint (wish))
+            {
+                const auto x = getLocalPoint (&panel.room, at->toInt()).x;
+                c.setX (x < getWidth() / 2 ? getWidth() - 680 - 16 : 16);
+            }
+
+        return c;
     }
     Rectangle<int> savedRow (int i) const   { return { card().getX() + 16, card().getY() + 74 + i * 26, 290, 26 }; }
     Rectangle<int> forgetArea (int i) const { return savedRow (i).removeFromRight (56).reduced (2, 3); }
@@ -1122,6 +1154,10 @@ public:
         field (input);
         field (sound);
         field (hears);
+
+        if (hearsFull)   // (the reason on its own line, under the menu: "every headphone output is in use")
+            right.removeFromTop (8);
+
         code.setBounds (right.removeFromTop (24));
 
         auto foot = card().removeFromBottom (52).reduced (16, 12);
@@ -1208,6 +1244,9 @@ public:
         for (const auto& [field, label] : captions)
             g.drawText (label, field->getBounds().translated (0, -17).withHeight (15), Justification::centredLeft);
 
+        if (hearsFull && hears.getSelectedId() == 1)
+            g.drawText (words::everyOutputInUse, hears.getBounds().withY (hears.getBottom() + 2).withHeight (15), Justification::centredLeft);
+
         // where they will stand (P5): text-2, no dot, no orange, even when they will not be in the room
         AttributedString line;
         line.setWordWrap (AttributedString::byWord);
@@ -1287,6 +1326,7 @@ public:
     }
 
     StagePanel& panel;
+    bool hearsFull = false;            // every headphone output is used (said under Hears through)
     String wish;                       // opened from a free place: that place (P4); empty from the toolbar or the menu
     std::vector<Tile> tiles;
     Array<Engine::SavedMember> saved;
@@ -1871,6 +1911,17 @@ public:
         remove.setEnabled (! panel.engine.studio().isRecording());
         save.setButtonText (panel.engine.isSaved (*o) ? words::saveAgain : words::savePlayer);
         add.setEnabled (! panel.engine.studio().isRecording());
+
+        // an instrument the place has no spot for: its grey line under the Instrument field, wrapped (P7; S3: a list row cut it short)
+        const auto why = panel.notShownReason (*m);
+
+        if (const auto n = why.isEmpty() ? String() : words::notShown (why); n != shownNote)
+        {
+            shownNote = n;
+            resized();
+            repaint();
+        }
+
         panel.fillSections (list, *m, *o);
     }
 
@@ -1913,6 +1964,13 @@ public:
             g.drawFittedText (note, noteArea, Justification::topLeft, 4, 1.0f);
         }
         g.drawText (words::instrumentLabel, instrumentName.getBounds().withY (instrumentName.getY() - 17).withHeight (15), Justification::centredLeft);
+
+        if (shownNote.isNotEmpty())
+        {
+            g.setColour (ui::text3);
+            g.setFont (ui::small());
+            g.drawFittedText (shownNote, shownNoteArea, Justification::topLeft, 4, 1.0f);
+        }
     }
 
     void resized() override
@@ -1942,6 +2000,7 @@ public:
 
         area.removeFromTop (17);
         instrumentName.setBounds (area.removeFromTop (26).reduced (10, 0));
+        shownNoteArea = shownNote.isEmpty() ? Rectangle<int>() : area.removeFromTop (6 + linesOf (shownNote, area.getWidth() - 20) * 15).reduced (10, 0).withTrimmedTop (6);
         area.removeFromTop (8);
         list.setBounds (area);
     }
@@ -1966,10 +2025,12 @@ public:
     bool escaped = false;              // (Escape in a name field: the name it had is kept)
     int widthAtDown = 0;
     /** How many lines the note under Stands at takes at that width (as drawFittedText lays it out, never squashed). */
-    int noteLines (int width) const
+    int noteLines (int width) const   { return linesOf (note, width); }
+
+    static int linesOf (const String& text, int width)
     {
         GlyphArrangement glyphs;
-        glyphs.addJustifiedText (ui::small(), note, 0.0f, 0.0f, (float) jmax (40, width), Justification::topLeft);
+        glyphs.addJustifiedText (ui::small(), text, 0.0f, 0.0f, (float) jmax (40, width), Justification::topLeft);
         return jmax (1, roundToInt (glyphs.getBoundingBox (0, -1, true).getHeight() / ui::small().getHeight()));
     }
 
@@ -1977,6 +2038,8 @@ public:
     Drawn standsAt;                    // Stands at: the place's name, a menu
     bool menuOpen = false;             // (its menu is showing)
     String note;                       // under it, while the player is not in the room
+    String shownNote;                  // under the Instrument field: "Not shown in the room: ..." (P7)
+    Rectangle<int> shownNoteArea;
     Rectangle<int> noteArea;
     OwnedArray<Drawn> rows;
     Array<int> rowIds;
@@ -2061,7 +2124,8 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
             if (mk->ownerId == ownerId)
                 for (auto& r : mk->rows)
                     if (r.line.isNotEmpty() && ! r.mixMute && (r.dot == ui::bad || r.dot == ui::warn))
-                        said.addIfNotAlreadyThere (r.line);
+                        if (auto* m = engine.find (r.id))   // "Vocals, no input chosen" (beginner-advocate S4: each warning, with its instrument)
+                            said.addIfNotAlreadyThere (engine.instrumentName (*m) + ", " + r.line.substring (0, 1).toLowerCase() + r.line.substring (1));
 
         return said.joinIntoString (". ");
     };
@@ -2459,10 +2523,6 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
     const auto recording = engine.studio().isRecording();
     list.begin();
 
-    // an instrument the place has no spot for: one grey line, first (P7)
-    if (const auto why = notShownReason (m); why.isNotEmpty())
-        list.addRow (InspectorList::text ({}, words::notShown (why), words::notShownName, words::notShownHelp, ui::text3));
-
     // --- State: live or standby (the only place an instrument is put on standby; the marker's light only makes one live)
     if (m.type != InstrumentType::vocals)
     {
@@ -2520,7 +2580,7 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
     if ((m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && m.followsPlugin())
         list.addRow (InspectorList::slot (words::ampLabel, ampNames (m)[ampChoice (m)], true, words::ampLabel, words::ampHelp),
                      [this, id] (bool, Rectangle<int> area) { showAmpMenu (id, area); });
-    else if ((m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && room.photoreal())   // (nothing to choose: grey, not a menu)
+    else if ((m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && room.photoreal() && notShownReason (m).isEmpty())   // (nothing to choose: grey, not a menu; not said for an instrument not shown at all)
         list.addRow (InspectorList::text (words::ampLabel, words::noAmpShown, words::ampLabel, words::noAmpShownHelp, ui::text3));
 
     if (list.finish (String (id)))
@@ -2531,7 +2591,7 @@ StringArray StagePanel::ampNames (const Member& m)
 {
     // Amps come from the plugin: Nolly's and Darkglass's follow it, Tone King's colour is chosen here
     return m.followsNolly() || m.followsDarkglass() ? StringArray { words::matchesPlugin, "No amp" }
-         : m.followsToneKing() ? StringArray { "Turquoise", "Red", "Brown", "Cream", "No amp" } : StringArray { "No amp" };
+         : m.followsToneKing() ? StringArray { "Turquoise combo", "Red combo", "Brown combo", "Cream combo", "No amp" } : StringArray { "No amp" };
 }
 
 int StagePanel::ampChoice (const Member& m)
@@ -2954,10 +3014,12 @@ void StagePanel::fillRow (ChannelStrip& strip, Member& m)
     strip.standby = m.standby;
     strip.quiet = m.muted;
     strip.wash = recorded ? ui::rec.withAlpha (0.16f) : Colour();
-    strip.live = m.type == InstrumentType::vocals ? ChannelStrip::Live::none : m.standby ? ChannelStrip::Live::hollow : ChannelStrip::Live::on;
+    // (a microphone is always live: its light is on, solid, as the glossary says; beginner-advocate S5, 2026-12-09)
+    strip.live = m.type != InstrumentType::vocals && m.standby ? ChannelStrip::Live::hollow : ChannelStrip::Live::on;
     strip.liveEnabled = ! studio.isRecording();
     strip.liveHelpName = words::liveName;
-    strip.liveHelp = studio.isRecording() ? words::liveRecordingHelp : m.standby ? words::standbyHelp : words::liveOnHelp;
+    strip.liveHelp = m.type == InstrumentType::vocals ? words::micLiveHelp
+                   : studio.isRecording() ? words::liveRecordingHelp : m.standby ? words::standbyHelp : words::liveOnHelp;
     strip.plateHelp = words::instrumentHelp (player, instrument, m.plugin ? m.plugin->name : String());
     strip.meterHelp = words::meterHelp (player);
 
@@ -3017,6 +3079,7 @@ void StagePanel::fillMarkers()
 
         if (marker->hasMix != hasMix)
         {
+            heightsChanged = true;
             marker->hasMix = hasMix;
             marker->layout();
         }
@@ -3467,13 +3530,13 @@ String StagePanel::notShownReason (const Member& m) const
 
     switch (m.type)
     {
-        case InstrumentType::drums:   return place->kind == stage::Kind::drum ? String() : article + kind + " place has no room for a kit.";
-        case InstrumentType::keys:    return place->kind == stage::Kind::keys ? String() : article + kind + " place has no keyboard stand.";
+        case InstrumentType::drums:   return place->kind == stage::Kind::drum ? String() : "there is no room for a kit at " + article + kind + " place.";
+        case InstrumentType::keys:    return place->kind == stage::Kind::keys ? String() : "there is no keyboard stand at " + article + kind + " place.";
         case InstrumentType::guitar:
         case InstrumentType::bass:
         {
             if (place->kind != stage::Kind::stringed)
-                return article + kind + " place has no guitar stand.";
+                return "there is no guitar stand at " + article + kind + " place.";
 
             Array<Member*> stringed;
 
@@ -3484,10 +3547,10 @@ String StagePanel::notShownReason (const Member& m) const
             auto* live = engine.activeInstrument (*o);
             const auto at = stringed.indexOf (engine.find (m.id));
             const auto shown = at == 0 || (at == 1 && (live == nullptr || stringed.indexOf (live) < 2)) || (at >= 2 && live != nullptr && live->id == m.id);
-            return shown ? String() : String ("a place has two guitar stands, and the live guitar is always on one.");
+            return shown ? String() : String ("there are two guitar stands, and the live guitar always has one.");
         }
         case InstrumentType::vocals:
-            return m.source || engine.micOf (o->id) == &m || &m == o ? String() : String ("a place has one microphone.");
+            return m.source || engine.micOf (o->id) == &m || &m == o ? String() : String ("there is one microphone, and another of theirs has it.");
     }
 
     return {};
@@ -4643,6 +4706,8 @@ String StagePanel::test (const StringArray& w)
             sh->setProperty ("placeLine", addSheet->placeLineText());
             sh->setProperty ("placeLineRect", rectIn (*addSheet, addSheet->placeLineArea(), *window));
             sh->setProperty ("cardRect", rectIn (*addSheet, addSheet->card(), *window));
+            sh->setProperty ("hearsReason", addSheet->hearsFull && addSheet->hears.getSelectedId() == 1 ? words::everyOutputInUse : String());
+            sh->setProperty ("hearsRect", rectIn (*addSheet, addSheet->hears.getBounds(), *window));
             root->setProperty ("sheetState", var (sh));
         }
 
@@ -4695,6 +4760,8 @@ String StagePanel::test (const StringArray& w)
             in->setProperty ("standsAtRect", rectIn (inspector->standsAt, inspector->standsAt.getLocalBounds(), *window));
             in->setProperty ("standsAtHelp", inspector->standsAt.getProperties()[ui::helpTextId].toString());
             in->setProperty ("note", inspector->note);
+            in->setProperty ("shownNote", inspector->shownNote);
+            in->setProperty ("shownNoteRect", inspector->shownNote.isEmpty() ? var() : rectIn (*inspector, inspector->shownNoteArea, *window));
             in->setProperty ("noteRect", inspector->note.isEmpty() ? var() : rectIn (*inspector, inspector->noteArea, *window));
             in->setProperty ("rowsTop", inspector->rows.isEmpty() ? var() : rectIn (*inspector->rows[0], inspector->rows[0]->getLocalBounds(), *window));
             in->setProperty ("rows", inspector->rowIds.size());
@@ -4789,6 +4856,7 @@ String StagePanel::test (const StringArray& w)
             o->setProperty ("rect", rectIn (*mk, mk->getLocalBounds(), *window));
             o->setProperty ("outside", mk->outside ? words::notInRoom : String());
             o->setProperty ("outsideRect", rectIn (*mk, mk->outsideArea, *window));
+            o->setProperty ("noMix", ! mk->noMixArea.isEmpty());
             o->setProperty ("pointed", pointedOwner == mk->ownerId);
 
             if (auto* owner = engine.find (mk->ownerId))
