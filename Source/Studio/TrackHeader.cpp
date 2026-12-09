@@ -39,31 +39,8 @@ void MiniSlider::setValue (double v)
 
 void MiniSlider::paint (Graphics& g)
 {
-    const auto area = getLocalBounds().toFloat();
-    const auto track = area.withSizeKeepingCentre (area.getWidth() - 6.0f, 4.0f);
-    const auto x = track.getX() + track.getWidth() * (float) proportion();
-    const auto over = isMouseOverOrDragging();
-
-    g.setColour (ui::well);
-    g.fillRoundedRectangle (track, 2.0f);
-    g.setColour (Colours::white.withAlpha (0.06f));
-    g.drawRoundedRectangle (track.expanded (0.5f), 2.5f, 1.0f);
-
-    // the filled part: from the left for a volume, from the middle for a pan
-    const auto from = centred ? track.getCentreX() : track.getX();
-    g.setColour (ui::dimText.brighter (over ? 0.5f : 0.2f));
-    g.fillRoundedRectangle (jmin (from, x), track.getY(), std::abs (x - from), track.getHeight(), 2.0f);
-
-    if (centred)
-    {
-        g.setColour (ui::line.brighter (0.4f));
-        g.fillRect (track.getCentreX() - 0.5f, track.getY() - 2.0f, 1.0f, track.getHeight() + 4.0f);
-    }
-
-    g.setColour (Colours::black.withAlpha (0.5f));
-    g.fillRoundedRectangle (x - 3.0f, area.getCentreY() - 7.0f, 6.0f, 14.0f, 2.0f);
-    g.setColour (automated ? ui::sel : over ? Colours::white : ui::text);
-    g.fillRoundedRectangle (x - 2.0f, area.getCentreY() - 6.0f, 4.0f, 12.0f, 1.5f);
+    // (the one drawing, shared with the Mixes tab's pan bar)
+    look::drawMiniSlider (g, getLocalBounds().toFloat(), proportion(), centred, isMouseOverOrDragging(), automated);
 }
 
 void MiniSlider::mouseDown (const MouseEvent& e)

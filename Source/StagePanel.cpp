@@ -113,6 +113,13 @@ const String notRecordedHelp = "This take has no track for it. Choose what is mi
 // a player whose own mix plays from no output: their headphones are silent
 const String hearsNothing = "No headphones chosen";
 String hearsNothingHelp (const String& player) { return player + " hears nothing: their mix is not sent to any headphone output yet." + dot + "Click: choose where they hear, on the Mixes tab"; }
+// a player's own instrument muted in their own mix (the Mixes tab's M, Design/04 1.4.2): they would see a live, unmuted
+// instrument and hear nothing, so their marker says so, in mute blue, as a link to their mix
+const String mutedInYourMix = "Muted in your mix";
+String mutedInYourMixHelp (const String& player)
+{
+    return "Taken out of " + player + "'s own headphones with M in their mix; everyone else still hears it." + dot + "Click: open " + player + "'s mix, where M brings it back";
+}
 // the headphones link in a marker's header, on a player who has a mix of their own: that mix, in the Mixes tab
 const String mixLink = "Mix";
 String mixLinkName (const String& player)    { return player + "'s mix"; }
@@ -501,9 +508,12 @@ public:
                 line.removeFromLeft (10);
             }
 
-            g.setColour ((r.dot.isTransparent() || r.dot == ui::text3 ? ui::text3 : r.dot == ui::bad ? ui::dangerText : ui::warn).withMultipliedAlpha (dim));
+            g.setColour ((r.mixMute ? ui::mute : r.dot.isTransparent() || r.dot == ui::text3 ? ui::text3 : r.dot == ui::bad ? ui::dangerText : ui::warn).withMultipliedAlpha (dim));
             g.setFont (ui::small());
             g.drawText (r.line, line.withTrimmedBottom (3), Justification::centredLeft, true);
+
+            if (r.mixMute)   // (a link: underlined)
+                g.fillRect (line.getX(), line.withTrimmedBottom (3).getCentreY() + 7, jmin (line.getWidth(), GlyphArrangement::getStringWidthInt (ui::small(), r.line)), 1);
         }
 
         // the identity stripe down the left edge, the outline (light blue when selected)
@@ -562,7 +572,10 @@ public:
 
         for (const auto& r : rows)
             if (r.lineArea.contains (e.getPosition()) && getLocalBounds().contains (e.getPosition()))
-                panel.soundLineClicked (r.id, localAreaToGlobal (r.lineArea));
+            {
+                if (r.mixMute)   panel.mixLinkClicked (ownerId);   // ("Muted in your mix": their mix, where M brings it back)
+                else             panel.soundLineClicked (r.id, localAreaToGlobal (r.lineArea));
+            }
     }
 
     struct Row
@@ -572,6 +585,7 @@ public:
         String line, lineHelp;
         Colour dot, wash;
         bool quiet = false, selected = false;
+        bool mixMute = false;      // the line is "Muted in your mix" (a link to their mix), not a problem
         Rectangle<int> lineArea;
     };
 
@@ -2638,7 +2652,19 @@ void StagePanel::fillMarkers()
                 r.lineHelp = words::notRecordedHelp;
             }
 
-            const auto shown = line.isNotEmpty() && (! m->standby || ! dot.isTransparent() || m->loading);
+            auto shown = line.isNotEmpty() && (! m->standby || ! dot.isTransparent() || m->loading);
+
+            // their own instrument muted in their own mix: said here when nothing more urgent has the line (one line a row)
+            r.mixMute = ! shown && owner->mixIndex >= 0 && engine.sendMuted (*owner, m->id);
+
+            if (r.mixMute)
+            {
+                line = words::mutedInYourMix;
+                r.lineHelp = words::mutedInYourMixHelp (owner->name);
+                dot = {};
+                shown = true;
+            }
+
             heightsChanged = heightsChanged || r.line.isNotEmpty() != shown;
             r.line = shown ? line : String();
             r.dot = dot;
@@ -3660,7 +3686,7 @@ String StagePanel::test (const StringArray& w)
     }
     else if (verb == "warning")
     {
-        // warning <id>: a click on that row's warning line on its marker
+        // warning <id>: a click on that row's line on its marker (a warning; or "Muted in your mix", which opens their mix)
         for (auto* mk : markers)
             for (auto& r : mk->rows)
                 if (r.id == w[1].getIntValue())
@@ -3668,7 +3694,9 @@ String StagePanel::test (const StringArray& w)
                     if (r.lineArea.isEmpty())
                         return "no warning line on that row: " + w[1] + "\n";
 
-                    soundLineClicked (r.id, mk->localAreaToGlobal (r.lineArea));
+                    if (r.mixMute)   mixLinkClicked (mk->ownerId);
+                    else             soundLineClicked (r.id, mk->localAreaToGlobal (r.lineArea));
+
                     return {};
                 }
 
@@ -3950,6 +3978,7 @@ String StagePanel::test (const StringArray& w)
                 ro->setProperty ("selected", st.selected);
                 ro->setProperty ("records", engine.find (r.id) != nullptr && engine.studio().wouldRecordInBandTake (engine.find (r.id)->uid));
                 ro->setProperty ("line", r.line);
+                ro->setProperty ("lineLink", r.mixMute);   // ("Muted in your mix", in mute blue: a link to their mix)
                 ro->setProperty ("meterHelp", st.meterHelp);
                 ro->setProperty ("help", st.plateHelp);
                 ro->setProperty ("dot", r.dot.isTransparent() ? String() : r.dot == ui::bad ? String ("red") : r.dot == ui::text3 ? String ("grey") : String ("orange"));

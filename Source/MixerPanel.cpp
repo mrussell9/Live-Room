@@ -1,5 +1,6 @@
 #include "MixerPanel.h"
 #include "Studio/Project.h"
+#include "Studio/StudioLook.h"
 
 /*  THE MIXER TAB. See MixerPanel.h for how it is driven, and docs/stage2-plan.md for what is built in this stage
     and what is left out because the engine cannot back it yet.
@@ -69,7 +70,6 @@ String faderMixHelp (const String& channel, const String& player, const String& 
 }
 String faderMutedName (const String& channel)  { return channel + " (muted for everyone)"; }
 String faderMutedHelp (const String& player)   { return "Nobody hears it. Unmute it with M on " + player + "'s marker on the Stage."; }
-const String meterHelp = "How loud this channel is right now. The white line holds the last peak.";
 const String selectKeys = " Click to select; then Left and Right choose the next channel, Up and Down nudge its fader, Return types a level.";
 String plateHelp (const String& player)        { return player + "'s." + selectKeys; }
 String plateHelpMe (const String& player)      { return player + "'s own channel, tagged \"own\" in " + mixOf (player) + "." + selectKeys; }
@@ -130,7 +130,7 @@ const String moreMeNone = "This player has no channels of their own yet.";
 const String moreMeCapped = "More me moves at most 6 dB at a time, so it went 6 dB of the way. Type or drag again to go further.";
 const String moreMeEnds = "Some of the player's faders are at the end of their travel, so More me went as far as it could.";
 const String copyName = "Copy mix from";
-const String copyHelp = "Replace this mix's levels with another mix's. Undo copy, in this menu, puts the old levels back.";
+const String copyHelp = "Replace this mix's levels, pans and mutes with another mix's. Undo copy, in this menu, puts the old ones back.";
 const String copyOff = "Choose a player's mix to copy another mix into it.";
 String undoCopyItem (const String& player)     { return "Undo copy (" + player + "'s levels before)"; }
 const String undoCopyNothing = "Undo copy";
@@ -140,6 +140,84 @@ String copied (const String& from, const String& to)
 }
 String uncopied (const String& to)             { return "Put back " + to + "'s levels from before the copy."; }
 const String undoElsewhere = "Undo works in the Studio. To undo a copy, use Copy mix from > Undo copy.";
+
+// the meter (Design/04 1.10, 1.4.5): in a player's mix it is before the fader
+const String mainMeterHelp = "How loud this channel is right now in the Main mix. The white line holds the last peak.";
+String preMeterName (const String& channel)    { return channel + " is playing"; }
+String preMeterHelp (const String& listener, bool faderDown)
+{
+    return "How loud it arrives at " + mixOf (listener) + ", before this fader. "
+         + (faderDown ? "Turned down here, " + listener + " does not hear it." : String ("The white line holds the last peak."));
+}
+
+// pan (Design/04 1.4.1); {pan} is the value as read ("Centre", "L30")
+const String panActions = String::fromUTF8 (" \xc2\xb7 Drag \xc2\xb7 Shift-drag fine \xc2\xb7 Double-click: centre \xc2\xb7 Click the number to type");
+String panMainName (const String& channel)     { return "Pan, " + channel + " in the Main mix"; }
+const String panMainHelp = "Where it sits between the room's left and right speakers, and where its takes play back: {pan}. Headphones have their own pan in each player's mix." + panActions;
+String panMixName (const String& channel, const String& listener)   { return "Pan, " + channel + " in " + mixOf (listener); }
+String panMixHelp (const String& listener)     { return "Where " + listener + " hears it, from the left ear to the right: {pan}. Nobody else's mix changes." + panActions; }
+const String panReadHelp = String::fromUTF8 ("{pan} \xc2\xb7 Click: type C, L 30 or R 30");
+const String panOffName = "Pan (off)";
+String panOffHelp (const String& listener)
+{
+    return listener.isEmpty() ? String ("The Main mix plays from one output, so it is the same in both ears. Choose a pair in Output to use pan; {pan} is kept until then.")
+                              : mixOf (listener) + " plays from one output, so it is the same in both ears. Choose a pair in Hears through to use pan; {pan} is kept until then.";
+}
+String panOffBand (bool player)                { return String::fromUTF8 ("One output: pan is off \xc2\xb7 choose a pair in ") + (player ? "Hears through" : "Output"); }
+String firstMainPan (const String& channel)    { return "Pan in the Main mix also sets where " + channel + (channel.endsWithIgnoreCase ("s") ? "'" : "'s") + " takes play back."; }
+
+// M, mute in this mix, and the two mutes (Design/04 1.4.2)
+const String mLetter = "M";
+String muteName (const String& listener)       { return "Mute in " + mixOf (listener); }
+String muteHelp (const String& channel, const String& listener)
+{
+    return "Takes " + channel + " out of " + listener + "'s headphones only. Everyone else still hears it; its level here is kept. · Click · M";
+}
+String mutedHereName (const String& listener)  { return "Muted in " + mixOf (listener); }
+String mutedHereHelp (const String& channel, const String& listener, bool everyone)
+{
+    return listener + " does not hear " + channel + "; everyone else does."
+         + (everyone ? String (" It is also muted for everyone on the Stage, so releasing M here alone will not bring it back.") : String())
+         + " · Click: hear it again · M";
+}
+const String mutedEveryoneName = "Muted for everyone";
+String mutedEveryoneMHelp (const String& channel, const String& listener)
+{
+    return "Nobody hears " + channel + ". · Click: unmute it on the Stage, or also mute it in " + mixOf (listener);
+}
+const String unmuteOnStage = "Unmute for everyone (on the Stage)";
+String alsoMuteHere (const String& listener)   { return "Also mute in " + mixOf (listener); }
+const String mInMainMix = "In the Main mix, M on the player's Stage marker mutes for everyone.";
+String songHasNoM (const String& listener)     { return "The Song has no M: pull its fader down to take it out of " + listener + "'s headphones."; }
+
+// the state note above the pan: two lines; a link reads with "›" and is underlined
+const String more = String::fromUTF8 (" \xe2\x80\xba");
+const StringArray noteHere { "Muted in", "this mix" };
+const StringArray noteEveryone { "Muted for", "everyone" + more };
+const StringArray noteBoth { "Muted for all", "+ this mix" };
+const StringArray noteBothShort { "Muted: all", "+ this mix" };
+String noteHereHelp (const String& channel, const String& listener)   { return "Only " + listener + " does not hear " + channel + ". · M on this strip: hear it again"; }
+String noteEveryoneHelp (const String& channel, const String& player)
+{
+    return "Nobody hears " + channel + ", in the room or in any headphones. Set on the Stage. · Click: go to the Stage, where M on " + player + "'s marker unmutes it";
+}
+String noteBothName (const String& listener)   { return "Muted for everyone, and in " + mixOf (listener); }
+String noteBothHelp (const String& listener)   { return "Unmute it on the Stage and release M here for " + listener + " to hear it. · Click: go to the Stage"; }
+
+// the pinned Mix strip's limiter (Design/04 1.6)
+const String limLight = "Lim";
+const String limName = "Lim";
+String limHelp (const String& listener)
+{
+    return "Lights when " + mixOf (listener) + " is too loud for its output and Live Room holds it down. Pull the Mix level down (or the loudest channels) until it stays dark.";
+}
+const StringArray noteTooLoud { "Too loud:", "lower Mix level" };
+const String tooLoudName = "Too loud";
+String tooLoudHelp (const String& listener)
+{
+    return mixOf (listener) + " is too loud for its output, so Live Room is holding it down and it may sound squashed. Lower the Mix level until the words go.";
+}
+String tooLoudDot (const String& listener)     { return " " + mixOf (listener) + " is too loud: lower its Mix level."; }
 
 // with no players
 const String emptyTitle = "No players yet";
@@ -166,7 +244,7 @@ public:
         setMouseCursor (MouseCursor::PointingHandCursor);
     }
 
-    int idealWidth() const   { return textWidth (ui::strong(), name) + 22; }
+    int idealWidth() const   { return textWidth (ui::strong(), name) + 22 + 6; }   // (6: room for the Too loud dot at the right end, so no name moves when it comes)
 
     void paint (Graphics& g) override
     {
@@ -185,7 +263,13 @@ public:
 
         g.setColour (! isEnabled() ? ui::textOff : lit ? ui::textOnLit : ui::text1);
         g.setFont (ui::strong());
-        g.drawText (name, getLocalBounds().withTrimmedLeft (mixId != 0 ? 4 : 0), Justification::centred, true);
+        g.drawText (name, getLocalBounds().withTrimmedLeft (mixId != 0 ? 4 : 0).withTrimmedRight (6), Justification::centred, true);
+
+        if (warnDot)   // the mix is too loud (Design/04 1.6): seen from any mix
+        {
+            g.setColour (ui::warn);
+            g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ area.getRight() - 6.0f, area.getCentreY() }));
+        }
     }
 
     void mouseUp (const MouseEvent& e) override
@@ -197,7 +281,8 @@ public:
     const int mixId;
     const String name;
     const Colour colour;
-    bool lit = false;
+    bool lit = false, warnDot = false;
+    String help;                       // (its help line without the Too loud sentence)
     std::function<void()> onClick;
 };
 
@@ -612,6 +697,8 @@ MixerPanel::MixerPanel (Engine& e)  : engine (e)
     addAndMakeVisible (viewport);
     addChildComponent (masterStrip);   // (a player's mix only: the Main mix's level is Output in the top bar)
     masterStrip.size = ChannelStrip::Size::master;
+    masterStrip.controlRows = true;   // (its note says Too loud, its button row holds Lim; the pan row is blank)
+    masterStrip.light = words::limLight;
 
     content->onFold = [this] (int groupId) { setFolded (groupId, folded.count (groupId) == 0); };
 
@@ -1018,7 +1105,10 @@ void MixerPanel::showMixMenu()
         item.isEnabled = b->isEnabled();
         item.shortcutKeyDescription = i <= 9 ? String (i) : String();
 
-        mixMenuItems.add (item.text + (item.isTicked ? " (shown)" : "") + (item.isEnabled ? "" : " (disabled)"));
+        if (tooLoud (b->mixId))   // (the look draws a leading dot in the key column as an orange dot after the item: Main.cpp)
+            item.shortcutKeyDescription = String::fromUTF8 ("\xe2\x97\x8f") + item.shortcutKeyDescription;
+
+        mixMenuItems.add (item.text + (item.isTicked ? " (shown)" : "") + (item.isEnabled ? "" : " (disabled)") + (tooLoud (b->mixId) ? " (too loud)" : ""));
         menu.addItem (item);
     }
 
@@ -1052,6 +1142,9 @@ void MixerPanel::selectMix (int ownerId)
     if (said.isNotEmpty() && ownerId != selectedMix)
         say ({});   // (what was said was about the mix being left)
 
+    if (hint.isNotEmpty() && ownerId != selectedMix)
+        hint.clear();   // (the first-pan line stays 8 s, or until the mix changes)
+
     selectedMix = ownerId;
 
     if (ownerId == 0 && (selectedChannel == -1 || selectedChannel == Engine::studioChannelId))
@@ -1072,8 +1165,16 @@ void MixerPanel::tick()
     if (mixOwner() != nullptr && clickTick->bandOff == engine.transport.clickOn.load())
         later();   // (K turned the band's click on or off: Hears the click shows it)
 
+    if (hint.isNotEmpty() && Time::getMillisecondCounterHiRes() - hintAt > 8000.0)
+    {
+        hint.clear();
+        repaint (bandArea);
+    }
+
     if (stale)
         update();
+
+    followLimiters();
 
     for (auto* strip : strips)      strip->tick();
     for (auto* strip : summaries)   strip->tick();
@@ -1180,12 +1281,14 @@ void MixerPanel::rebuild()
         if (owner != nullptr && owner->mixIndex < 0)
         {
             b->setEnabled (false);
-            ui::setHelp (*b, words::mixOf (group.name), words::noMixLeft);
+            b->help = words::noMixLeft;
         }
         else
         {
-            ui::setHelp (*b, words::mixOf (group.name), words::playerMixHelp (group.name, key));
+            b->help = words::playerMixHelp (group.name, key);
         }
+
+        ui::setHelp (*b, words::mixOf (group.name), b->help);
     }
 
     for (auto* b : mixButtons)
@@ -1207,7 +1310,13 @@ void MixerPanel::rebuild()
         const auto id = channel.id;
         stripIds.add (id);
         strip->size = ChannelStrip::Size::strip;
-        strip->readLevel = [this, id] { auto* c = engine.find (id); return c != nullptr ? c->level : 0.0f; };
+        strip->controlRows = true;
+        // the meter: after the Main mix level in the Main mix; in a player's mix, before this mix's fader (Design/04 1.4)
+        strip->readLevel = [this, id] { auto* c = engine.find (id); return c == nullptr ? 0.0f : mixOwner() != nullptr ? c->sendLevel : c->level; };
+        strip->onPan = [this, id] (float pan) { panMoved (id, pan); };
+        strip->onLetter = [this, id] (int, const ModifierKeys&) { muteClicked (id); };
+        strip->onNote = [this, id] { if (onShowOnStage != nullptr) onShowOnStage (id); };   // ("Muted for everyone ›": the mute's one home is the Stage)
+        strip->onMessage = [this] (const String& text) { say (text); };
 
         strip->onFader = [this, id] (float db)
         {
@@ -1249,8 +1358,9 @@ void MixerPanel::rebuild()
         const auto groupId = group.ownerId;
         summaryIds.add (groupId);
         strip->size = ChannelStrip::Size::strip;
+        strip->controlRows = true;   // (blank: a folded group is a view, not a control; kept so the faders stay in line)
 
-        // its meter shows the loudest of the group's channels
+        // its meter shows the loudest of the group's channels (in a player's mix, of their meters before the fader)
         Array<int> ids;
 
         for (const auto index : group.channels)
@@ -1259,10 +1369,11 @@ void MixerPanel::rebuild()
         strip->readLevel = [this, ids]
         {
             auto loudest = 0.0f;
+            const auto before = mixOwner() != nullptr;
 
             for (const auto id : ids)
                 if (auto* c = engine.find (id))
-                    loudest = jmax (loudest, c->level);
+                    loudest = jmax (loudest, before ? c->sendLevel : c->level);
 
             return loudest;
         };
@@ -1367,9 +1478,16 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
     strip.tag = mine ? words::ownTag : String();
     strip.tagColour = owner != nullptr ? colourOf (*owner) : Colour();
     strip.wash = owner != nullptr ? colourOf (*owner).withAlpha (mine ? 0.20f : 0.07f) : Colour();
-    strip.meterHelp = words::meterHelp;
+    strip.meterHelp = owner != nullptr ? String() : words::mainMeterHelp;
+    strip.meterHelpName = {};
+    strip.getProperties().set ("meterSource", song ? "" : owner != nullptr ? "sendLevel" : "level");   // (for the test hooks: what readLevel reads)
 
     strip.subLink = false;
+    strip.note = {};
+    strip.letters.clearQuick();
+    strip.hasPan = false;
+    strip.meterDim = false;
+    strip.meterFaderLine = false;
 
     if (song)
     {
@@ -1419,11 +1537,72 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
 
         if (c->standby)
             strip.faderHelp << words::standbyFaderHelp;
+
+        // --- pan: the Main mix's own, or this mix's; off (shown, kept) while the mix plays from one output
+        strip.hasPan = true;
+        strip.setPan (owner != nullptr ? engine.sendPan (*owner, channel.id) : engine.pan (*c));
+        strip.panOff = panIsOff();
+        strip.panHelpName = owner != nullptr ? words::panMixName (channel.name, owner->name) : words::panMainName (channel.name);
+        strip.panHelp = owner != nullptr ? words::panMixHelp (owner->name) : words::panMainHelp;
+        strip.panReadHelp = words::panReadHelp;
+        strip.panOffHelpName = words::panOffName;
+        strip.panOffHelp = words::panOffHelp (owner != nullptr ? owner->name : String());
+
+        // --- the two mutes: this mix's own (M, a player's mix only) and the Stage's, for everyone
+        const auto here = owner != nullptr && engine.sendMuted (*owner, channel.id);
+        const auto everyone = c->muted;
+
+        if (owner != nullptr)
+        {
+            // M shows only its own setting: muted for everyone never lights it (a click on it then opens a menu)
+            ChannelStrip::Letter m;
+            m.letter = words::mLetter;
+            m.lit = ui::mute;
+            m.dim = ui::muteDim;
+            m.state = here ? ChannelStrip::Letter::on : ChannelStrip::Letter::off;
+            m.helpName = here ? words::mutedHereName (owner->name) : everyone ? words::mutedEveryoneName : words::muteName (owner->name);
+            m.help = here ? words::mutedHereHelp (channel.name, owner->name, everyone)
+                   : everyone ? words::mutedEveryoneMHelp (channel.name, owner->name)
+                   : words::muteHelp (channel.name, owner->name);
+            strip.letters.add (m);
+
+            // the meter is before this fader: a line at the fader's level, 45% with the fader at the bottom or muted here
+            strip.meterFaderLine = true;
+            strip.meterDim = here;
+            strip.meterHelpName = words::preMeterName (channel.name);
+            strip.meterHelp = words::preMeterHelp (owner->name, strip.fader() <= ChannelStrip::lowestDb + 0.01f);
+        }
+
+        // the state note: the one state that matters most (both, for everyone, in this mix)
+        if (here && everyone)
+        {
+            strip.note.lines = words::noteBoth;
+            strip.note.shortLines = words::noteBothShort;
+            strip.note.link = true;
+            strip.note.helpName = words::noteBothName (owner->name);
+            strip.note.help = words::noteBothHelp (owner->name);
+        }
+        else if (everyone)
+        {
+            strip.note.lines = words::noteEveryone;
+            strip.note.link = true;
+            strip.note.helpName = words::mutedEveryoneName;
+            strip.note.help = words::noteEveryoneHelp (channel.name, channel.player);
+        }
+        else if (here)
+        {
+            strip.note.lines = words::noteHere;
+            strip.note.helpName = words::mutedHereName (owner->name);
+            strip.note.help = words::noteHereHelp (channel.name, owner->name);
+        }
+
+        strip.note.colour = ui::mute;
     }
 
     // laid out again only when what it has changes (a value changing is a repaint)
     String shape;
-    shape << (int) strip.hasFader << (int) strip.hasMeter << (int) strip.subLink;
+    shape << (int) strip.hasFader << (int) strip.hasMeter << (int) strip.subLink << (int) strip.hasPan << (int) strip.panCaption
+          << strip.letters.size() << (int) strip.note.lines.isEmpty() << (int) strip.note.link;
 
     if (shape != strip.getProperties()["shape"].toString())
     {
@@ -1470,6 +1649,10 @@ void MixerPanel::fillSummary (ChannelStrip& strip, const Group& group)
                   }) == live;
     strip.hasFader = false;
     strip.hasMeter = metered > 0;
+    strip.hasPan = false;   // (no fader, pan or M: a folded group is a view, not a control)
+    strip.getProperties().set ("meterSource", owner != nullptr ? "sendLevel" : "level");
+    strip.letters.clearQuick();
+    strip.note = {};
     strip.plateHelp = words::foldedPlateHelp (group.name, count);
     strip.meterHelp = words::foldedMeterHelp (group.name);
 
@@ -1564,6 +1747,31 @@ void MixerPanel::fillMaster()
     s.meterHelp = words::mixMeterHelp (owner->name);
     s.plateHelp = s.faderHelp;
 
+    // the limiter: Lim in the button row (as the shell's), and the words while it holds the mix down hard
+    const auto loud = tooLoud (owner->id);
+    s.lightLit = limShown;
+    s.lightHelpName = words::limName;
+    s.lightHelp = words::limHelp (owner->name);
+    s.note = {};
+
+    if (loud)
+    {
+        s.note.lines = words::noteTooLoud;
+        s.note.colour = ui::warn;
+        s.note.helpName = words::tooLoudName;
+        s.note.help = words::tooLoudHelp (owner->name);
+    }
+
+    String shape;
+    shape << (int) loud << s.nameLines;
+
+    if (shape != s.getProperties()["shape"].toString())
+    {
+        s.getProperties().set ("shape", shape);
+        s.contentChanged();
+        return;
+    }
+
     if (! s.sections.empty())
     {
         s.sections.clear();
@@ -1573,6 +1781,162 @@ void MixerPanel::fillMaster()
     {
         s.repaint();
     }
+}
+
+//==============================================================================
+bool MixerPanel::panIsOff() const
+{
+    auto* owner = mixOwner();
+    return owner != nullptr ? engine.mixIsMono (*owner) : engine.mainIsMono();
+}
+
+void MixerPanel::panMoved (int channelId, float pan)
+{
+    auto* owner = mixOwner();
+    auto* c = engine.find (channelId);
+
+    if (c == nullptr || channelId == Engine::studioChannelId || panIsOff())
+        return;
+
+    if (owner != nullptr)
+    {
+        engine.setSendPan (*owner, channelId, pan);
+    }
+    else
+    {
+        engine.setPan (*c, pan);
+
+        // the first Main mix pan on this Mac: once, a line in the band says it also places the takes (not orange: nothing is wrong)
+        if (! hintSeen ("mainMixPan"))
+        {
+            markHintSeen ("mainMixPan");
+            hint = words::firstMainPan (engine.instrumentName (*c));
+            hintAt = Time::getMillisecondCounterHiRes();
+            repaint (bandArea);
+        }
+    }
+
+    engine.sendChangeMessage();
+    later();
+}
+
+void MixerPanel::muteClicked (int channelId)
+{
+    auto* owner = mixOwner();
+    auto* c = engine.find (channelId);
+
+    if (owner == nullptr || c == nullptr)
+        return;
+
+    const auto here = engine.sendMuted (*owner, channelId);
+
+    if (! here && c->muted)   // (the unlit M on a channel muted for everyone: the sound back is what is almost always wanted)
+        return showMuteMenu (channelId);
+
+    engine.setSendMuted (*owner, channelId, ! here);
+    engine.sendChangeMessage();
+    later();
+}
+
+void MixerPanel::showMuteMenu (int channelId)
+{
+    auto* owner = mixOwner();
+    const auto i = stripIds.indexOf (channelId);
+
+    if (owner == nullptr || i < 0)
+        return;
+
+    PopupMenu menu;
+    muteMenuFor = channelId;
+    ++muteMenuOpens;
+    muteMenuItems = { words::unmuteOnStage, words::alsoMuteHere (owner->name) };
+    menu.addItem (1, muteMenuItems[0]);
+    menu.addItem (2, muteMenuItems[1]);
+
+    auto* strip = strips[i];
+    const auto under = strip->localAreaToGlobal (strip->letterBounds (0).isEmpty() ? strip->getLocalBounds() : strip->letterBounds (0));
+    menu.showMenuAsync (PopupMenu::Options().withTargetScreenArea (under),
+                        [safe = SafePointer<MixerPanel> (this), channelId, mix = selectedMix] (int chosen)
+    {
+        if (safe != nullptr)
+            safe->muteMenuChosen (channelId, mix, chosen);
+    });
+}
+
+void MixerPanel::muteMenuChosen (int channelId, int mixId, int item)
+{
+    // Escape or a click elsewhere (0) changes nothing; nor does a choice made for a mix no longer shown. (The last
+    // menu's channel is kept for the test hooks: in a test copy behind other windows JUCE closes a menu at once.)
+    if (item <= 0 || mixId != selectedMix)
+        return;
+
+    muteMenuFor = 0;
+
+    if (item == 1)   // to the Stage, that instrument selected, where its M is (it changes nothing itself)
+    {
+        if (onShowOnStage != nullptr)
+            onShowOnStage (channelId);
+    }
+    else if (auto* owner = mixOwner(); owner != nullptr && engine.find (channelId) != nullptr)
+    {
+        engine.setSendMuted (*owner, channelId, true);
+        engine.sendChangeMessage();
+        later();
+        update();
+    }
+}
+
+void MixerPanel::followLimiters()
+{
+    // Lim on the pinned strip lights as the shell's does (more than 0.3 dB); the words, and the dot on the mix's button,
+    // follow the engine's one Too loud rule (Member::mixTooLoud: held 3 dB or more, and 3 s after), which the phones'
+    // /state mix.limiting reads too, so the Mac and the phones always agree (Design/04 1.6: two thresholds on purpose)
+    std::set<int> loud;
+
+    for (auto* m : engine.members)
+        if (m->ownerId == 0 && m->mixIndex >= 0 && m->mixTooLoud)
+            loud.insert (m->id);
+
+    auto* owner = mixOwner();
+    const auto lim = owner != nullptr && owner->mixLimiterDb > 0.3f;
+
+    if (loud != tooLoudMixes || lim != limShown)
+    {
+        tooLoudMixes = loud;
+        limShown = lim;
+
+        for (auto* b : mixButtons)
+        {
+            const auto dot = tooLoud (b->mixId);
+
+            if (std::exchange (b->warnDot, dot) != dot)
+            {
+                auto* who = b->mixId != 0 ? engine.find (b->mixId) : nullptr;
+                ui::setHelp (*b, mixName (b->mixId), b->help + (dot && who != nullptr ? words::tooLoudDot (who->name) : String()));
+                b->repaint();
+            }
+        }
+
+        if (owner != nullptr)
+            fillMaster();
+    }
+}
+
+bool MixerPanel::hintSeen (const String& name) const
+{
+    const auto xml = parseXML (hintsFile());
+    return xml != nullptr && xml->getBoolAttribute (name);
+}
+
+void MixerPanel::markHintSeen (const String& name)
+{
+    auto xml = parseXML (hintsFile());
+
+    if (xml == nullptr)
+        xml = std::make_unique<XmlElement> ("Hints");
+
+    xml->setAttribute (name, true);
+    xml->writeTo (hintsFile());
 }
 
 void MixerPanel::select (int channelId)
@@ -1697,9 +2061,35 @@ void MixerPanel::paint (Graphics& g)
             band.removeFromRight (12);
         }
 
-        g.setColour (ui::text3);
+        // the first Main mix pan, once: at the right end, in text-1 (not orange: nothing is wrong)
+        if (hint.isNotEmpty())
+        {
+            const auto width = jmin (band.getWidth(), textWidth (ui::small(), hint) + 4);
+            g.setColour (ui::text1);
+            g.setFont (ui::small());
+            g.drawText (hint, band.removeFromRight (width), Justification::centredRight, true);
+            band.removeFromRight (12);
+        }
+
+        // the facts; then, when the mix plays from one output, why every pan reads "off" (once, here, not on every strip)
+        const auto factsText = facts.joinIntoString (" · ");
+        const auto off = panIsOff() && ! channels.empty() ? words::panOffBand (owner != nullptr) : String();
         g.setFont (ui::small());
-        g.drawText (facts.joinIntoString (" · "), band, Justification::centredLeft, true);
+
+        if (off.isNotEmpty())
+        {
+            const auto offWidth = textWidth (ui::small(), off) + 2;
+            const auto factsRoom = jmax (0, jmin (textWidth (ui::small(), factsText + " · ") + 2, band.getWidth() - offWidth));
+            g.setColour (ui::text3);
+            g.drawText (factsText + " · ", band.removeFromLeft (factsRoom), Justification::centredLeft, true);
+            g.setColour (ui::text2);
+            g.drawText (off, band, Justification::centredLeft, true);
+        }
+        else
+        {
+            g.setColour (ui::text3);
+            g.drawText (factsText, band, Justification::centredLeft, true);
+        }
     }
 
     // the head over the pinned strip (a player's mix only)
@@ -2046,6 +2436,17 @@ void MixerPanel::layoutStrips()
         }
     }
 
+    // the pan row is named once: a "Pan" caption on the first channel strip of the area (it scrolls with the strips)
+    ChannelStrip* first = nullptr;
+
+    for (int i = 0; i < strips.size(); ++i)
+        if (strips[i]->isVisible() && stripIds[i] != Engine::studioChannelId && (first == nullptr || strips[i]->getX() < first->getX()))
+            first = strips[i];
+
+    for (auto* strip : strips)
+        if (std::exchange (strip->panCaption, strip == first) != (strip == first))
+            strip->contentChanged();
+
     content->setSize (jmax (x, viewport.getWidth()), height);
     content->repaint();
 
@@ -2082,6 +2483,24 @@ bool MixerPanel::keyPressed (const KeyPress& key)
     // the arrows: Left and Right choose a channel, Up and Down nudge its fader (Shift: finer). On this tab they never step the setlist.
     const auto mods = key.getModifiers();
     const auto plain = ! (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown());
+    const auto option = mods.isAltDown() && ! (mods.isCommandDown() || mods.isCtrlDown());
+
+    // Option-Left / Right pan the selected channel 5 (Shift: 1); Option-Return types a pan (Design/04 1.9)
+    if (option && (key.isKeyCode (KeyPress::leftKey) || key.isKeyCode (KeyPress::rightKey)))
+    {
+        if (auto* strip = selectedStrip(); strip != nullptr && strip->hasPan)
+            strip->nudgePan ((key.isKeyCode (KeyPress::leftKey) ? -1.0f : 1.0f) * (mods.isShiftDown() ? 0.01f : 0.05f));
+
+        return true;
+    }
+
+    if (option && key.isKeyCode (KeyPress::returnKey))
+    {
+        if (auto* strip = selectedStrip(); strip != nullptr && strip->hasPan)
+            strip->typePan();
+
+        return true;
+    }
 
     if (plain && (key.isKeyCode (KeyPress::leftKey) || key.isKeyCode (KeyPress::rightKey)))
     {
@@ -2112,6 +2531,18 @@ bool MixerPanel::keyPressed (const KeyPress& key)
     }
 
     const auto c = key.getTextCharacter();
+
+    // M: mute the selected channel in this mix (a player's mix); in the Main mix it says where the mute for everyone is
+    if (c == 'm' || c == 'M' || key.getKeyCode() == 'M' || key.getKeyCode() == 'm')
+    {
+        auto* owner = mixOwner();
+
+        if (owner == nullptr)                                  say (words::mInMainMix);
+        else if (selectedChannel == Engine::studioChannelId)   say (words::songHasNoM (owner->name));
+        else if (selected() > 0)                               muteClicked (selected());
+
+        return true;
+    }
 
     if (c >= '0' && c <= '9')
     {
@@ -2170,6 +2601,37 @@ var describeStrip (const ChannelStrip& s, int id, const Component& window)
         letters.add (l.letter + (l.state == ChannelStrip::Letter::on ? ":on" : l.state == ChannelStrip::Letter::implied ? ":implied" : ":off") + (l.enabled ? "" : ":disabled"));
 
     o->setProperty ("letters", letters.joinIntoString (" "));
+
+    // the rows above the fader (Design/04 1.4): the state note, the pan, the button row; and the meter
+    o->setProperty ("note", s.noteShown().joinIntoString ("|"));                    // (as drawn: the long form, or the short)
+    o->setProperty ("noteLong", s.note.lines.joinIntoString ("|"));
+    o->setProperty ("noteCut", s.noteIsCut());
+    o->setProperty ("noteLink", s.note.link);
+    o->setProperty ("noteColour", s.note.lines.isEmpty() ? String() : s.note.colour == ui::mute ? String ("mute") : s.note.colour == ui::warn ? String ("warn") : s.note.colour.toDisplayString (false));
+    o->setProperty ("noteRect", rectIn (s, s.noteBounds(), window));
+    o->setProperty ("hasPan", s.hasPan);
+    o->setProperty ("pan", s.hasPan ? var (s.pan) : var());
+    o->setProperty ("panShown", s.panShown());
+    o->setProperty ("panOff", s.panOff);
+    o->setProperty ("panCut", s.panIsCut());
+    o->setProperty ("panCaption", s.panCaption);
+    o->setProperty ("panRect", s.hasPan ? rectIn (s, s.panBarBounds(), window) : var());
+    o->setProperty ("panReadRect", s.hasPan ? rectIn (s, s.panReadBounds(), window) : var());
+    o->setProperty ("typing", s.isTyping() ? var (s.typingText()) : var());
+    o->setProperty ("letterRect", s.letters.isEmpty() ? var() : rectIn (s, s.letterBounds (0), window));
+    o->setProperty ("light", s.light.isEmpty() ? var() : var (s.light + (s.lightLit ? ":lit" : ":off")));
+    o->setProperty ("lightRect", s.light.isEmpty() ? var() : rectIn (s, s.lightBounds(), window));
+    o->setProperty ("meterLevel", s.hasMeter ? var (s.meterNow()) : var());
+    o->setProperty ("meterDim", s.hasMeter && s.meterDimmed());
+    o->setProperty ("meterFaderLine", s.meterFaderLine);
+    o->setProperty ("meterSource", s.getProperties()["meterSource"].toString());
+    auto* helps = new DynamicObject();
+
+    for (const auto* part : { "note", "pan", "panread", "caption", "letter0", "light", "meter", "fader", "plate" })
+        if (const auto [name, text] = s.helpOf (part); name.isNotEmpty() || text.isNotEmpty())
+            helps->setProperty (part, name + ": " + text);
+
+    o->setProperty ("help", var (helps));
     Array<var> sections;
 
     for (int i = 0; i < (int) s.sections.size(); ++i)
@@ -2289,6 +2751,18 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("recordNarrow", rightNarrow);   // (Record take's "Into" gone and its song menu narrowed, for the mix buttons)
         root->setProperty ("outputMenu", outputMenu);
         root->setProperty ("outputHelp", outputBox->getProperties()[ui::helpTextId].toString());
+        root->setProperty ("panOffLine", panIsOff() && ! channels.empty() ? words::panOffBand (mixOwner() != nullptr) : String());
+        root->setProperty ("hint", hint);
+        root->setProperty ("hintSeen", hintSeen ("mainMixPan"));
+        root->setProperty ("muteMenuFor", muteMenuFor);
+        root->setProperty ("muteMenuItems", muteMenuItems);
+        root->setProperty ("muteMenuOpens", muteMenuOpens);
+        Array<var> loud;
+
+        for (const auto id : tooLoudMixes)
+            loud.add (id);
+
+        root->setProperty ("tooLoud", loud);
 
         if (clickTick->isVisible())
         {
@@ -2313,6 +2787,8 @@ String MixerPanel::test (const StringArray& w)
             o->setProperty ("rect", rectIn (*b, b->getLocalBounds(), *window));
             o->setProperty ("visible", b->isVisible());
             o->setProperty ("cut", b->isVisible() && b->getWidth() < b->idealWidth());   // (its name would be cut short)
+            o->setProperty ("dot", b->warnDot);
+            o->setProperty ("help", b->getProperties()[ui::helpTextId].toString());
             buttons.add (var (o));
         }
 
@@ -2418,6 +2894,94 @@ String MixerPanel::test (const StringArray& w)
             return "Hears the click is not in the Main mix\n";
 
         clickTick->onClick();
+    }
+    else if (verb == "pandrag" || verb == "pandouble" || verb == "panalt" || verb == "panwheel" || verb == "panread" || verb == "panclick")
+    {
+        // pandrag <id> <dx> [shift]: a drag on the pan bar, from its middle, sideways by dx px (in a few moves);
+        // pandouble <id> | panalt <id>: a double-click, an Option-click on it; panwheel <id> <notches> (+ right);
+        // panread <id>: a click on the read-out (the field opens: then "type ..." and "editkey return"); panclick <id>: a plain click on the bar
+        auto* s = stripOf (w[1].getIntValue());
+
+        if (s == nullptr || ! s->hasPan)
+            return "no pan on that strip: " + w[1] + "\n";
+
+        const auto bar = s->panBarBounds(), read = s->panReadBounds();
+        const auto at = verb == "panread" ? read.getCentre() : bar.getCentre();
+        const auto source = Desktop::getInstance().getMainMouseSource();
+        const auto mouse = [&] (Point<int> p, Point<int> down, ModifierKeys mods, int clicks, bool dragged)
+        {
+            return MouseEvent (source, p.toFloat(), mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, s, s, Time::getCurrentTime(), down.toFloat(), Time::getCurrentTime(), clicks, dragged);
+        };
+        const ModifierKeys button (ModifierKeys::leftButtonModifier);
+
+        if (verb == "pandrag")
+        {
+            const auto dx = w[2].getIntValue();
+            const ModifierKeys mods (ModifierKeys::leftButtonModifier | (w[3] == "shift" ? ModifierKeys::shiftModifier : 0));
+            s->mouseDown (mouse (at, at, button, 1, false));
+
+            for (int i = 1; i <= 8; ++i)
+                s->mouseDrag (mouse (at.translated (dx * i / 8, 0), at, mods, 1, true));
+
+            s->mouseUp (mouse (at.translated (dx, 0), at, ModifierKeys(), 1, true));
+        }
+        else if (verb == "pandouble")
+        {
+            s->mouseDown (mouse (at, at, button, 1, false));
+            s->mouseUp (mouse (at, at, ModifierKeys(), 1, false));
+            s->mouseDown (mouse (at, at, button, 2, false));
+            s->mouseUp (mouse (at, at, ModifierKeys(), 2, false));
+            s->mouseDoubleClick (mouse (at, at, ModifierKeys(), 2, false));
+        }
+        else if (verb == "panalt")
+        {
+            s->mouseDown (mouse (at, at, ModifierKeys (ModifierKeys::leftButtonModifier | ModifierKeys::altModifier), 1, false));
+            s->mouseUp (mouse (at, at, ModifierKeys (ModifierKeys::altModifier), 1, false));
+        }
+        else if (verb == "panwheel")
+        {
+            MouseWheelDetails wheel;
+            wheel.deltaX = 0.0f;
+            wheel.deltaY = 0.081f * (float) w[2].getIntValue();
+            wheel.isReversed = wheel.isSmooth = wheel.isInertial = false;
+            s->mouseWheelMove (mouse (at, at, ModifierKeys(), 0, false), wheel);
+        }
+        else   // panread, panclick
+        {
+            s->mouseDown (mouse (at, at, button, 1, false));
+            s->mouseUp (mouse (at, at, ModifierKeys(), 1, false));
+        }
+    }
+    else if (verb == "mute" || verb == "note")
+    {
+        // mute <id>: a click on that strip's M (muted for everyone and M unlit: its menu opens); note <id>: a click on its state note
+        auto* s = stripOf (w[1].getIntValue());
+
+        if (s == nullptr)
+            return "no strip: " + w[1] + "\n";
+
+        const auto area = verb == "mute" ? s->letterBounds (0) : s->noteBounds().withTrimmedBottom (2);
+
+        if (area.isEmpty() || (verb == "note" && s->noteShown().isEmpty()))
+            return "no " + verb + " on that strip: " + w[1] + "\n";
+
+        const auto at = area.getCentre().toFloat();
+        const auto source = Desktop::getInstance().getMainMouseSource();
+        s->mouseDown (MouseEvent (source, at, ModifierKeys (ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, s, s, Time::getCurrentTime(), at, Time::getCurrentTime(), 1, false));
+        s->mouseUp (MouseEvent (source, at, ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, s, s, Time::getCurrentTime(), at, Time::getCurrentTime(), 1, false));
+    }
+    else if (verb == "mutemenu")
+    {
+        // mutemenu <id> <0|1|2>: the M menu's choice, as the menu would make it (0: Escape or a click elsewhere)
+        if (muteMenuFor != w[1].getIntValue())
+            return "the M menu of " + w[1] + " is not open\n";
+
+        PopupMenu::dismissAllActiveMenus();
+        muteMenuChosen (w[1].getIntValue(), selectedMix, w[2].getIntValue());
+    }
+    else if (verb == "forgethint")
+    {
+        hintsFile().deleteFile();   // (the one-time lines: as on a Mac that has shown none)
     }
     else if (verb == "mutedlink")
     {

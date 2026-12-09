@@ -65,10 +65,50 @@ namespace look
         return (db > 0.04 ? "+" : "") + String (std::abs (db) < 0.05 ? 0.0 : db, 1) + " dB";
     }
 
-    inline String panText (double pan)
+    /** "L30", "R100", and at the centre "C" (the Studio) or, with longForm, "Centre" (the Mixes tab: a bare "C" did
+        not say what it was; Design/04 1.4.1). One function, so the two read the same everywhere else. */
+    inline String panText (double pan, bool longForm = false)
     {
         const auto amount = roundToInt (std::abs (pan) * 100.0);
-        return amount == 0 ? String ("C") : (pan < 0.0 ? "L" : "R") + String (amount);
+        return amount == 0 ? String (longForm ? "Centre" : "C") : (pan < 0.0 ? "L" : "R") + String (amount);
+    }
+
+    /** The small flat slider's drawing (MiniSlider, the Studio's volume and pan bars; the Mixes tab's pan bar):
+        a 4 px track in the well colour, inset 3 px at each end, filled from the left (a volume) or from the centre
+        mark (a pan) to the thumb, a 4 x 12 thumb with a dark halo. Disabled: the track in bg3, no fill, no thumb,
+        the centre mark kept. */
+    inline void drawMiniSlider (Graphics& g, Rectangle<float> area, double proportion, bool centred, bool over,
+                                bool automated = false, bool enabled = true)
+    {
+        const auto track = area.withSizeKeepingCentre (area.getWidth() - 6.0f, 4.0f);
+        const auto x = track.getX() + track.getWidth() * (float) jlimit (0.0, 1.0, proportion);
+
+        g.setColour (enabled ? ui::well : ui::bg3);
+        g.fillRoundedRectangle (track, 2.0f);
+        g.setColour (Colours::white.withAlpha (0.06f));
+        g.drawRoundedRectangle (track.expanded (0.5f), 2.5f, 1.0f);
+
+        // the filled part: from the left for a volume, from the middle for a pan
+        if (enabled)
+        {
+            const auto from = centred ? track.getCentreX() : track.getX();
+            g.setColour (ui::dimText.brighter (over ? 0.5f : 0.2f));
+            g.fillRoundedRectangle (jmin (from, x), track.getY(), std::abs (x - from), track.getHeight(), 2.0f);
+        }
+
+        if (centred)
+        {
+            g.setColour (ui::line.brighter (0.4f));
+            g.fillRect (track.getCentreX() - 0.5f, track.getY() - 2.0f, 1.0f, track.getHeight() + 4.0f);
+        }
+
+        if (! enabled)
+            return;
+
+        g.setColour (Colours::black.withAlpha (0.5f));
+        g.fillRoundedRectangle (x - 3.0f, area.getCentreY() - 7.0f, 6.0f, 14.0f, 2.0f);
+        g.setColour (automated ? ui::sel : over ? Colours::white : ui::text);
+        g.fillRoundedRectangle (x - 2.0f, area.getCentreY() - 6.0f, 4.0f, 12.0f, 1.5f);
     }
 }
 

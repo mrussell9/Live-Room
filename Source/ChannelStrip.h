@@ -86,10 +86,75 @@ public:
     bool hasFader = true, hasMeter = true;
     bool hasPlate = true;                // a panel without its name plate (the Stage's inspector shows the names itself)
     int reservedTop = 0;                 // room kept above the buttons though it has fewer sections, so a row of strips keeps its faders in line
-    String faderHelpName, faderHelp, plateHelp, meterHelp;
+    String faderHelpName, faderHelp, plateHelp, meterHelp, meterHelpName;   // (meterHelpName: empty for "Level")
     int nameLines = 1;                   // how many lines the plate keeps for the channel's name (1 or 2: the Mixes tab gives every strip the same, so faders line up)
     bool subLink = false;                // the plate's second line is a link (Mixes: "muted for everyone" leads to the Stage)
     String subLinkHelpName, subLinkHelp;
+
+    /*  THE ROWS ABOVE THE FADER (the Mixes tab, Design/04 1.4, revision of 2026-12-08). With controlRows on, a strip or
+        master strip keeps, directly above its fader and from the top: a state note (30 px: two lines of words), the pan
+        (32 px: its read-out, the bar, 4 px) and the button row (24 px: the letters, or a light). They never shrink or
+        move away from the fader; the headroom above them goes first, then the fader shortens (to 80 px at least). Every
+        strip of a row keeps them, blank where it has nothing, so the faders stay in line. */
+    bool controlRows = false;
+    static constexpr int noteHeight = 30, panReadHeight = 14, panBarHeight = 14, panGap = 4, buttonRowHeight = 24;
+    static constexpr int controlsHeight = noteHeight + panReadHeight + panBarHeight + panGap + buttonRowHeight;   // 86
+
+    /** The state note: two lines (12 pt semibold, centred), each drawn up to 15% narrower before it would be cut; where
+        the long form does not fit, the short form (never an ellipsis). A link is underlined and calls onNote. */
+    struct Note
+    {
+        StringArray lines, shortLines;
+        Colour colour;
+        bool link = false;
+        String helpName, help;
+    };
+    Note note;
+    StringArray noteShown() const;       // the lines as drawn: the long form, else the short form (empty: no note)
+    bool noteIsCut() const;              // (a test copy) whether even the form drawn cannot show whole
+    std::function<void()> onNote;        // the note, when it is a link, was clicked
+
+    /** The pan: a read-out ("Centre", "L30", "R100"; "off") over the Studio's pan bar. Drag (Shift: a quarter as fast,
+        resting on Centre within L6 and R6), double-click or Option-click for Centre, scroll 2 per notch, click the
+        read-out to type. Off (the mix plays from one output): the bar disabled, the read-out "off", the value kept.
+        In the help texts "{pan}" stands for the value as read. */
+    bool hasPan = false;
+    float pan = 0.0f;                    // -1 left .. 0 centre .. +1 right
+    bool panOff = false;
+    bool panCaption = false;             // the first strip of the row: "Pan" at the left of its read-out line
+    String panHelpName, panHelp, panReadHelp, panOffHelpName, panOffHelp;
+    std::function<void (float pan)> onPan;
+    static String panText (float pan);   // "Centre", "L30", "R100"
+    static bool parsePan (const String& typed, float& pan);   // C, Centre, 0; L30, L 30, R30; -100..100; L or R alone
+    void setPan (float);                 // shows a value, unless the bar is being dragged
+    void nudgePan (float amount);        // moves it by that much (Option-Left / Right), as a drag would
+    void typePan();                      // opens the read-out for typing (Option-Return)
+    String panShown() const;             // the read-out as drawn ("off" when off)
+    bool panIsCut() const;               // (a test copy) whether the read-out (and the caption) cannot show whole
+
+    /** A light in the button row (the pinned Mix strip's Lim): the shell's Output master light, the same drawing. Not a button. */
+    String light;
+    bool lightLit = false;
+    String lightHelpName, lightHelp;
+
+    /** The meter of a player's mix is before the fader (Design/04 1.4.5): a 1 px line crosses it at the fader cap's
+        height, and it is drawn at 45% while the fader is at the bottom. meterDim: drawn at 45% anyway (muted in this mix). */
+    bool meterFaderLine = false;
+    bool meterDim = false;
+    bool meterDimmed() const              { return meterDim || (quiet && ! standby) || (meterFaderLine && hasFader && faderDb <= lowestDb + 0.01f); }
+    float meterNow() const                { return readLevel != nullptr ? readLevel() : 0.0f; }
+
+    /** What the help line says over a part, as name and text (for the test hooks: note, pan, panread, letter, light, meter). */
+    std::pair<String, String> helpOf (const String& part) const;
+    Rectangle<int> noteBounds() const     { return noteArea; }
+    Rectangle<int> panBarBounds() const   { return panBarArea; }
+    Rectangle<int> panReadBounds() const  { return panReadArea; }
+    Rectangle<int> letterBounds (int letter) const;
+    Rectangle<int> lightBounds() const    { return lightArea; }
+    bool isTyping() const                 { return editor != nullptr; }
+    String typingText() const             { return editor != nullptr ? editor->getText() : String(); }
+    void setTypingText (const String& t)  { if (editor != nullptr) editor->setText (t, false); }
+    std::function<void (const String&)> onMessage;   // something for the help line that is not under the pointer ("Type C, L 30 or R 30.")
 
     /** A row's live light: none (a microphone, always on), hollow (on standby: click to make it live) or on. */
     enum class Live { none, hollow, on };
@@ -169,7 +234,8 @@ public:
 private:
     struct Part
     {
-        enum What { nothing, sectionTitle, row, letter, faderPart, meterPart, clipPart, valuePart, peakPart, platePart, livePart, linkPart };
+        enum What { nothing, sectionTitle, row, letter, faderPart, meterPart, clipPart, valuePart, peakPart, platePart, livePart, linkPart,
+                    notePart, panPart, panReadPart, panCaptionPart, lightPart };
         What what = nothing;
         int a = -1, b = -1;                // section and row, or which letter
         Rectangle<int> area;
@@ -179,8 +245,13 @@ private:
     void layout();
     void layoutRow();
     void paintRow (Graphics&);
+    void paintControlRows (Graphics&);
     Part partAt (Point<int>) const;
     void setHelpFor (const Part&);
+    std::pair<String, String> helpFor (const Part&) const;
+    void setPanFromUser (float);
+    String withPan (const String& text) const   { return text.replace ("{pan}", panText (pan)); }
+    void beginTyping (const Part& what, const String& text, std::function<void (const String&)> done, std::function<bool (const String&)> valid, const String& invalidMessage);
     void setFaderFromUser (float db);
     void beginTyping (const Part& what, const String& text, std::function<void (const String&)> done);
     void endTyping (bool keep);
@@ -191,6 +262,11 @@ private:
 
     std::vector<Part> parts;
     Rectangle<int> plateArea, levelsArea, faderArea, meterArea, clipArea, valueArea, peakArea, bodyArea, liveArea;
+    Rectangle<int> noteArea, panReadArea, panBarArea, buttonArea, lightArea, captionArea;
+    bool panDragging = false;
+    float panAtDown = 0.0f, panWheel = 0.0f;
+    std::function<bool (const String&)> typedValid;
+    String typedInvalid;
     Part over, pressed, typing;          // (typing: what the open number field is for)
     float faderDb = 0.0f, valueAtDown = 0.0f, travelled = 0.0f, wheel = 0.0f;
     int lastDrag = 0, sectionsEnd = 0;

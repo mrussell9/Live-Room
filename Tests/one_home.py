@@ -134,7 +134,8 @@ try:
         for key in (('P', 'G', 'I', 'shift + P', 'shift + G', 'shift + I') if panel == 'stage' else ('P', 'G', 'I', 'M', 'shift + P', 'shift + G', 'shift + I', 'shift + M')):
             for how in ('%stab key' % ('stage' if panel == 'stage' else 'mixer'), '%stab windowkey' % ('stage' if panel == 'stage' else 'mixer')):
                 ok = run('do %s %s' % (how, key))
-                if how.endswith('key') and ok and not how.endswith('windowkey'):
+                # (M in the Main mix is taken only to say where the mute for everyone is, Design/04 1.4.3: it changes nothing, below)
+                if how.endswith('key') and ok and not how.endswith('windowkey') and not (panel == 'mixer' and key == 'M'):
                     check('%s: "%s" is taken as a key by the %s (it should not be)' % (panel, key, panel), False)
                 # (the window may take a key with some other meaning: only a change counts, below)
         time.sleep(0.5)
@@ -176,8 +177,9 @@ try:
         run('do mixertab mix %d' % mix, 'wait 300')
         m = mixes()
         sec = [(s['id'], s['sections']) for s in m['strips'] if s['sections']]
-        let = [(s['id'], s['letters']) for s in m['strips'] if s['letters']]
-        check('mix %d: no strip has a section or an M/S letter (%s %s)' % (mix, sec[:2], let[:2]), not sec and not let)
+        # (M, mute in this mix, is back in players' mixes since 2026-12-08, Design/04 1.4.3; still no S, and no M in the Main mix)
+        let = [(s['id'], s['letters']) for s in m['strips'] if s['letters'] and not (mix != 0 and s['letters'] in ('M:off', 'M:on'))]
+        check('mix %d: no strip has a section, an S, or an M in the Main mix (%s %s)' % (mix, sec[:2], let[:2]), not sec and not let)
         jk = [k for k in m if re.search(r'overview|inspector|wide|narrow|back', k, re.I)]
         check('mix %d: the dump has no overview / inspector / width key (%s)' % (mix, jk), not jk or jk == ['recordNarrow'])
         if mix == 0:

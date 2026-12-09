@@ -136,10 +136,11 @@ A row has a second, 17 px line only when something stops the instrument sounding
 | Plugin failed | "Tone King could not be loaded" | Red |
 | While a take is recorded, a live instrument left out of it | "No input chosen: not being recorded" (and the other reasons, same form) | Orange, until Stop |
 | On standby with a missing input | As above | Grey (it is not sounding anyway) |
+| The player's own instrument muted in their own mix (M on the Mixes tab, 04 1.4.3) | "Muted in your mix" | Mute blue, underlined: a click opens that player's mix on the Mixes tab, where M releases it. Shown only when no line above applies (those come first), and only on the marker of the player whose mix it is (added 2026-12-08) |
 
 **Why a warning keeps a line and the plugin name does not.** A warning is something a player must act on before the band can play or record; it must be visible from the drum stool without selecting anyone, which is what the marker is for. The plugin name is a setting the player chose and rarely needs to see mid-song; it lives with its control.
 
-**A click on a warning line** selects that instrument and opens the menu that fixes it from its row in Player settings (Source for input and MIDI problems, Plugin for sound problems), so the fix happens in the one home and the user learns where it is. Not while recording: the help line says "Not while recording: press Stop first".
+**A click on a warning line** (other than "Muted in your mix", which opens the player's mix) selects that instrument and opens the menu that fixes it from its row in Player settings (Source for input and MIDI problems, Plugin for sound problems), so the fix happens in the one home and the user learns where it is. Not while recording: the help line says "Not while recording: press Stop first".
 
 Over the back of the room, while a take is recorded and someone live is left out, one sentence names them all: "Not being recorded: Yash's vocals (no input chosen), Mason's drums (no drum kit chosen)." until Stop. (Unchanged.)
 

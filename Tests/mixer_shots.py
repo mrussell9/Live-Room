@@ -92,6 +92,42 @@ def width_check(d, label, n_wanted=None):
     gaps = [b['rect']['x'] - (a['rect']['x'] + a['rect']['w']) for a, b in zip(heads, heads[1:])]
     check('%s: a %d px gutter between one group and the next (%s)' % (label, d['groupGap'], sorted(set(gaps))), all(g == d['groupGap'] for g in gaps) and d['groupGap'] >= 4)
 
+def crop(src, dst, rect, window_width):
+    """a close-up of part of a picture of the window (window coordinates; the picture may be at twice the size)"""
+    w = int(subprocess.run(['sips', '-g', 'pixelWidth', src], capture_output=True, text=True).stdout.split()[-1])
+    k = w / window_width
+    subprocess.run(['sips', '-c', str(int(rect['h'] * k)), str(int(rect['w'] * k)), '--cropOffset', str(int(rect['y'] * k)), str(int(rect['x'] * k)), src, '--out', dst],
+                   capture_output=True)
+
+def states_check(d, label, width):
+    """the rows above the fader (Design/04 1.4): every note, pan read-out and the pinned strip's words whole, at this strip width"""
+    shown = [s for s in d['strips'] + d['summaries'] if s['visible']]
+    cut = [(s['name'], s['note'], s['rect']['w']) for s in shown if s['noteCut']] + ([('Mix', d['master']['note'])] if 'master' in d and d['master']['noteCut'] else [])
+    check('%s: no state note is cut (%s; notes %s)' % (label, cut, sorted({s['note'] for s in shown if s['note']})), not cut)
+    pc = [(s['name'], s['panShown']) for s in shown if s['panCut']]
+    check('%s: no pan read-out is cut, "Pan" caption included (%s; %s)' % (label, pc, sorted({s['panShown'] for s in shown if s['hasPan']})), not pc)
+    tops = {(s['noteRect']['y'], s['panRect']['y'] if s['panRect'] else None) for s in shown if s['hasPan']}
+    faders = {s['faderRect']['y'] for s in shown if s.get('faderRect')} | ({d['master']['faderRect']['y']} if 'master' in d else set())
+    check('%s: the note and pan rows and the faders are in line on every strip (%s, faders %s)' % (label, tops, faders), len(tops) <= 1 and len(faders) == 1)
+    both = [s for s in shown if s['noteLong'] == 'Muted for all|+ this mix']
+    if both:
+        # (the long form wherever it fits drawn up to 15% narrower, else "Muted: all"; never cut: checked above)
+        check('%s: both mutes read "Muted for all / + this mix", or "Muted: all / + this mix" where that does not fit, at %d px (%s)' % (label, width, [s['note'] for s in both]),
+              all(s['note'] in ('Muted for all|+ this mix', 'Muted: all|+ this mix') for s in both))
+        print('      %s: both mutes at %d px read %s' % (label, width, sorted({s['note'] for s in both})))
+
+def set_states(owner, ids, own=None):
+    """in a player's mix: muted in this mix, muted for everyone, both, and two pans (L30, R100); M lit where it should be"""
+    a, b, c = ids[0], ids[1], ids[2]
+    run('do mixertab mix %d' % owner, 'wait 200', 'do mixertab mute %d' % a, 'wait 200')
+    lr.cmd(a='mute', id=b, on=True); lr.cmd(a='mute', id=c, on=True, wait=0.4)
+    run('do mixertab mute %d' % c, 'wait 200', 'do mixertab mutemenu %d 2' % c, 'wait 200', 'do engine sendpan %d %d -0.3' % (owner, a), 'do engine sendpan %d %d 1' % (owner, ids[3]), 'wait 400')
+
+def clear_states(owner, ids):
+    for i in ids[:4]:
+        lr.cmd(a='mute', id=i, on=False)
+        run('do engine sendmute %d %d off' % (owner, i), 'do engine sendpan %d %d 0' % (owner, i))
+
 def rig_of(i):
     time.sleep(0.3)
     return next(r for m in lr.get('/state')['members'] for r in m['rig'] if r['id'] == i)
@@ -138,6 +174,16 @@ def width_sweep(width, height, pictures):
             check('%d, %d strips: Record take keeps its "Song" caption (narrow %s; mix menu %s, click compact %s)' % (width, n, d['recordNarrow'], d['mixAsMenu'], d.get('clickTick', {}).get('compact')), not d['recordNarrow'])
             if n in pictures:
                 run('shot %s/%s' % (OUT, pictures[n]))
+            if n == 17:
+                ids = [s['id'] for s in d['strips'] if s['visible'] and s['id'] > 0]
+                set_states(A0, ids)
+                run('do mixertab select none', 'wait 500', 'shot %s/mixes-pan-mute-%d-players-%d.png' % (OUT, len(lr.get('/state')['members']), width))
+                states_check(dump(), '%d, %d strips, every mute state and pan' % (width, n), d['stripWidth'])
+                run('do mixertab mix 0', 'do engine pan %d -0.3' % ids[0], 'wait 400')
+                states_check(dump(), '%d, %d strips, the Main mix' % (width, n), dump()['stripWidth'])
+                run('do engine pan %d 0' % ids[0])
+                clear_states(A0, ids)
+                run('do mixertab mix %d' % A0, 'wait 300')
             if n == 17 and width == 1240:
                 # where a marker's "No headphones chosen" leads, with eight players: Hears through's menu open
                 who = added[-1]
@@ -277,6 +323,41 @@ try:
     run('do mixertab undocopy', 'wait 300')
     check('Undo copy restores every send', all(abs(sends_of(owner)[i] - before[i]) < 0.05 for i in before))
     check('Cmd Z is taken on the Mixes tab (it says where undo is)', run('do mixertab key cmd + z'))
+
+    # pan, the two mutes and the limiter (Design/04 1.4.1 to 1.6): a picture of each, at the wide width
+    ids4 = [x['id'] for x in dump()['strips'] if x['visible'] and x['id'] > 0]
+    set_states(owner, ids4)
+    before_ids = {m['id'] for m in lr.get('/state')['members']}
+    lr.cmd(a='plainMember', wait=0.6)
+    S = next(m['id'] for m in lr.get('/state')['members'] if m['id'] not in before_ids)
+    was_output = next(m for m in lr.get('/state')['members'] if m['id'] == owner)['mix']['output']
+    lr.cmd(a='mixOutput', owner=owner, code=next(o['code'] for o in lr.get('/state')['outputs'] if o['code'] >= 1000))   # (a mix that plays somewhere: its limiter works)
+    lr.studio('signal', member=S, mode='sine', level=1.5, frequency=440, period=1, delay=0, wait=0.3)
+    run('do mixertab mix %d' % owner, 'do mixertab fader %d 0' % S, 'do mixertab fader mix 0', 'wait 300', 'do mixertab select none', 'wait 1500', 'shot %s/mixes-pan-mute-1440.png' % OUT)
+    d = dump()
+    run('do engine dump %s/engine-lim.json' % DRIVE)
+    e = json.load(open(DRIVE + '/engine-lim.json'))
+    print('      the shown mix: %s, its Mix level %s' % (owner, d['master']['fader']))
+    print('      limiters with S loud: %s; S in the shown mix: %s' % ([(m['owner'], round(m['limiterDb'], 1)) for m in e['mixes']],
+          [x for m in e['mixes'] if m['owner'] == owner for x in m['sends'] if x['id'] == S]))
+    states_check(d, '1440, a player\'s mix, every mute state, two pans, too loud', d['stripWidth'])
+    check('1440: the pinned strip reads "Too loud: / lower Mix level" over a lit Lim (%r, %r)' % (d['master']['note'], d['master']['light']),
+          d['master']['note'] == 'Too loud:|lower Mix level' and d['master']['light'] == 'Lim:lit')
+    check('...and the mix button has its dot (%s)' % [b['name'] for b in d['mixButtons'] if b['dot']], any(b['id'] == owner and b['dot'] for b in d['mixButtons']))
+    top = min(x['noteRect']['y'] for x in d['strips'] if x['visible']) - 8
+    first = [x for x in d['strips'] if x['visible']]
+    crop(OUT + '/mixes-pan-mute-1440.png', OUT + '/mixes-mute-states-closeup.png',
+         dict(x=0, y=top, w=first[4]['rect']['x'] + first[4]['rect']['w'], h=first[0]['faderRect']['y'] + 60 - top), 1440)
+    crop(OUT + '/mixes-pan-mute-1440.png', OUT + '/mixes-too-loud-closeup.png',
+         dict(x=d['master']['rect']['x'] - 8, y=top, w=d['master']['rect']['w'] + 8, h=first[0]['faderRect']['y'] + 60 - top), 1440)
+    lr.studio('signal', member=S, mode='off', wait=0.2)
+    lr.cmd(a='removeMember', owner=S, save=False, wait=0.5)
+    lr.cmd(a='mixOutput', owner=owner, code=was_output)
+    run('do mixertab mix 0', 'do engine pan %d -0.3' % ids4[0], 'do engine pan %d 1' % ids4[1], 'do mixertab select none', 'wait 500', 'shot %s/mixes-main-pan-1440.png' % OUT)
+    states_check(dump(), '1440, the Main mix with pans and a mute for everyone', dump()['stripWidth'])
+    run('do engine pan %d 0' % ids4[0], 'do engine pan %d 0' % ids4[1])
+    clear_states(owner, ids4)
+    run('do mixertab mix %d' % owner, 'wait 300')
     run('do mixertab mix 0', 'wait 200')
     check('More me is off in the Main mix', dump()['moreMe'] is None)
 

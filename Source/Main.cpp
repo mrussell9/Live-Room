@@ -500,10 +500,21 @@ struct BandLook final : public LookAndFeel_V4
         g.setFont (getPopupMenuFont());
         g.drawText (text, r, Justification::centredLeft, true);
 
-        if (shortcut.isNotEmpty())
+        // a key column that starts with a dot: an orange dot after the item's words (the Mixes tab's Mix menu: that mix is too loud)
+        auto key = shortcut;
+
+        if (key.startsWith (String::fromUTF8 ("\xe2\x97\x8f")))
+        {
+            key = key.substring (1);
+            const auto x = (float) r.getX() + (float) jmin (r.getWidth() - 8, GlyphArrangement::getStringWidthInt (getPopupMenuFont(), text) + 6);
+            g.setColour (ui::warn);
+            g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ x + 3.0f, (float) r.getCentreY() }));
+        }
+
+        if (key.isNotEmpty())
         {
             g.setColour (isActive ? ui::text3 : ui::textOff);
-            g.drawText (shortcut, r, Justification::centredRight, true);
+            g.drawText (key, r, Justification::centredRight, true);
         }
     }
 

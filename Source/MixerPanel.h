@@ -106,6 +106,18 @@ private:
     ChannelStrip* selectedStrip() const;
     void later()                       { stale = true; }   // something changed: catch up on the next tick
 
+    // pan, mute in this mix and the limiter light (Design/04 1.4.1, 1.4.2, 1.6; revision of 2026-12-08)
+    void panMoved (int channelId, float pan);        // a strip's pan was moved: the Main mix's, or this mix's
+    void muteClicked (int channelId);                // M (or key M): mute in this mix, or (muted for everyone, M unlit) its menu
+    void showMuteMenu (int channelId);
+    void muteMenuChosen (int channelId, int mixId, int item);   // 1: Unmute for everyone (on the Stage); 2: Also mute in this mix
+    bool panIsOff() const;                           // the mix shown plays from one output: every pan is off
+    bool tooLoud (int mixId) const                   { return tooLoudMixes.count (mixId) > 0; }
+    void followLimiters();                           // (each tick) Lim, "Too loud: lower Mix level" and the dot on the mix button
+    File hintsFile() const                           { return engine.dataFolder().getChildFile ("hints.xml"); }   // one-time lines already shown on this Mac (not the band's session)
+    bool hintSeen (const String& name) const;
+    void markHintSeen (const String& name);
+
     static constexpr int barHeight = ui::toolbarHeight, bandHeight = 26, groupHeight = 22, groupHeight2 = 38, groupGap = 4;   // (a head of one line, of two)
     static constexpr int roomGroupId = -3;   // the Room group's "owner"
 
@@ -162,6 +174,14 @@ private:
     int headHeight = groupHeight;      // every group head's height: groupHeight2 when any head's name takes two lines
     int headLines = 1;
     TextButton stageButton { "Go to Stage" };
+
+    std::set<int> tooLoudMixes;              // the mixes showing them now
+    bool limShown = false;                   // the pinned strip's Lim, as drawn
+    String hint;                             // the one-time line at the band's right end (the first Main mix pan), while it shows
+    double hintAt = 0.0;
+    int muteMenuFor = 0;                     // the channel whose M menu was last opened and not yet answered (for the test hooks)
+    int muteMenuOpens = 0;                   // how many times one was opened
+    StringArray muteMenuItems;
     Rectangle<int> emptyArea;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MixerPanel)

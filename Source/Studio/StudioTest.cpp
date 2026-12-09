@@ -22,9 +22,14 @@
       do rename <clip id> <name>
       do tab <stage|mixer|studio>
       do mixertab <words>           the Mixes tab (MixerPanel::test): mix, select, fader, scroll, key, moreme, copy, undocopy, fold,
-                                    output, openoutput, closemenu, clicktick, mutedlink, dump <file.json>; and (MainComponent::testMixer) hover <x> <y>,
-                                    unhover, windowkey <key> (a key as the whole window gets it)
-      do stagetab <words>           the Stage tab (StagePanel::test), with the same hover, unhover and windowkey
+                                    output, openoutput, closemenu, clicktick, mutedlink, dump <file.json>; pan (Design/04 1.4.1):
+                                    pandrag <id> <dx> [shift], pandouble <id>, panalt <id> (Option-click), panwheel <id> <notches>,
+                                    panread <id> (opens the read-out for typing: then type and editkey), panclick <id>; mute in this
+                                    mix: mute <id> (a click on M), mutemenu <id> <0|1|2> (answers the M menu: 0 Escape), note <id>
+                                    (a click on the state note), forgethint (the one-time Main mix pan line); and
+                                    (MainComponent::testMixer) hover <x> <y>, unhover, windowkey <key> (a key as the whole window gets it)
+      do stagetab <words>           the Stage tab (StagePanel::test), with the same hover, unhover and windowkey; warning <id> clicks
+                                    a row's line ("Muted in your mix" opens that player's mix)
       do engine <words>             the mix engine itself, with no screen (docs/mixes-headroom-plan.md): pan <id> <-1..1> (Main mix),
                                     sendpan <owner> <id> <-1..1>, sendmute <owner> <id> <on|off> (a player's mix),
                                     mainoutput <code|off>, dump <file.json> (every pan, send, mute in a mix, single-output state,

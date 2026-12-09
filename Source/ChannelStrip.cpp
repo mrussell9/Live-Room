@@ -1,4 +1,5 @@
 #include "ChannelStrip.h"
+#include "Studio/StudioLook.h"
 
 namespace
 {
@@ -95,6 +96,115 @@ bool ChannelStrip::nameIsCut() const
 
     const auto lines = nameLinesFor (name, nameRoomFor (getWidth(), size == Size::master));
     return lines.isEmpty() || lines.size() > nameLines;
+}
+
+//==============================================================================
+// the rows above the fader (Design/04 1.4): the state note, the pan, the button row
+namespace
+{
+Font noteFont()      { return ui::font (11.0f, ui::Weight::bold); }   // 12 pt semibold: two lines of the state note
+Font panFont()       { return ui::numbers (10.0f); }                   // 11 pt regular: the pan's read-out (a weight apart from the note)
+Font captionFont()   { return ui::font (9.5f); }                       // 10.5 pt: the one "Pan" caption
+const String panCaptionText = "Pan";
+const String panOffText = "off";
+}
+
+String ChannelStrip::panText (float value)   { return studio::look::panText (value, true); }
+
+bool ChannelStrip::parsePan (const String& typed, float& value)
+{
+    // C, Centre (or Center), 0; L30, L 30, R30, R 30; L or R alone (the end); a plain number, -100 (left) to 100 (right)
+    auto text = typed.trim().toLowerCase().removeCharacters (" ");
+
+    if (text == "c" || text == "centre" || text == "center")
+    {
+        value = 0.0f;
+        return true;
+    }
+
+    const auto isNumber = [] (const String& t)
+    {
+        return t.isNotEmpty() && t.containsOnly ("0123456789.") && t.containsAnyOf ("0123456789") && t.indexOfChar ('.') == t.lastIndexOfChar ('.');
+    };
+
+    if (text.startsWithChar ('l') || text.startsWithChar ('r'))
+    {
+        const auto side = text.startsWithChar ('l') ? -1.0f : 1.0f;
+        const auto rest = text.substring (1);
+
+        if (rest.isEmpty())   { value = side; return true; }
+        if (! isNumber (rest)) return false;
+
+        value = side * jlimit (0.0f, 1.0f, rest.getFloatValue() / 100.0f);
+        return true;
+    }
+
+    auto sign = 1.0f;
+
+    if (text.startsWithChar ('-') || text.startsWithChar ('+'))
+    {
+        sign = text.startsWithChar ('-') ? -1.0f : 1.0f;
+        text = text.substring (1);
+    }
+
+    if (! isNumber (text))
+        return false;
+
+    value = jlimit (-1.0f, 1.0f, sign * text.getFloatValue() / 100.0f);
+    return true;
+}
+
+StringArray ChannelStrip::noteShown() const
+{
+    if (note.lines.isEmpty())
+        return {};
+
+    const auto room = (float) nameRoomFor (getWidth(), size == Size::master);
+    const auto fits = [room] (const StringArray& lines)
+    {
+        for (const auto& line : lines)
+            if ((float) widthOfText (noteFont(), line) * nameSquash > room)
+                return false;
+
+        return true;
+    };
+
+    return fits (note.lines) || note.shortLines.isEmpty() ? note.lines : note.shortLines;
+}
+
+bool ChannelStrip::noteIsCut() const
+{
+    const auto room = (float) nameRoomFor (getWidth(), size == Size::master);
+
+    for (const auto& line : noteShown())
+        if ((float) widthOfText (noteFont(), line) * nameSquash > room)
+            return true;
+
+    return false;
+}
+
+String ChannelStrip::panShown() const
+{
+    return ! hasPan ? String() : panOff ? panOffText : panText (pan);
+}
+
+bool ChannelStrip::panIsCut() const
+{
+    if (! hasPan)
+        return false;
+
+    const auto room = nameRoomFor (getWidth(), size == Size::master);
+    const auto need = widthOfText (panFont(), panShown()) + (panCaption ? 3 + widthOfText (captionFont(), panCaptionText) + 4 : 0);
+    return need > room;
+}
+
+Rectangle<int> ChannelStrip::letterBounds (int letter) const
+{
+    for (const auto& part : parts)
+        if (part.what == Part::letter && part.a == letter)
+            return part.area;
+
+    return {};
 }
 
 //==============================================================================
@@ -285,6 +395,11 @@ bool ChannelStrip::stillThere (const Part& part) const
         case Part::platePart:      return true;
         case Part::livePart:       return live != Live::none;
         case Part::linkPart:       return subLink;
+        case Part::notePart:       return controlRows && ! note.lines.isEmpty();
+        case Part::panPart:
+        case Part::panReadPart:
+        case Part::panCaptionPart: return controlRows && hasPan;
+        case Part::lightPart:      return controlRows && light.isNotEmpty();
     }
 
     return false;
@@ -408,8 +523,49 @@ void ChannelStrip::layout()
     {
         // from the bottom: the numbers, the fader and meter (never longer than 500), the letter buttons; what is spare stays empty above them
         auto read = area.removeFromBottom (20).withTrimmedBottom (2).reduced (2, 0);
-        levelsArea = area.removeFromBottom (jlimit (jmin (80, area.getHeight()), 500, area.getHeight() - 26));
-        auto buttons = area.removeFromBottom (jmin (26, area.getHeight()));
+        levelsArea = area.removeFromBottom (jlimit (jmin (80, area.getHeight()), 500, area.getHeight() - (controlRows ? controlsHeight : 26)));
+        auto buttons = area.removeFromBottom (jmin (controlRows ? buttonRowHeight : 26, area.getHeight()));
+        noteArea = panReadArea = panBarArea = lightArea = captionArea = {};
+        buttonArea = buttons;
+
+        if (controlRows)
+        {
+            // directly above the fader, from the bottom up: the button row, 4 px, the pan bar, its read-out, the state note
+            // (whatever the strip's height: the headroom above them gives way first, then the fader)
+            const auto x0 = area.getX(), w = area.getWidth(), bottom = buttons.getY();
+            const auto barRow = Rectangle<int> (x0, bottom - panGap - panBarHeight, w, panBarHeight);
+            const auto readRow = barRow.translated (0, -panReadHeight);
+            noteArea = Rectangle<int> (x0, readRow.getY() - noteHeight, w, noteHeight);
+            const auto room = nameRoomFor (getWidth(), size == Size::master);
+            const auto inner = readRow.withSizeKeepingCentre (room, panReadHeight).withX (x0 + (w - room) / 2);
+
+            if (! note.lines.isEmpty())
+                parts.push_back ({ Part::notePart, -1, -1, noteArea.withTrimmedBottom (2) });
+
+            if (hasPan)
+            {
+                // the bar: the strip's width less 5 px each side, at most 100 px, centred; it answers on its whole row and 4 px beyond each end
+                const auto barWidth = jmin (100, getWidth() - 1 - 10);
+                panBarArea = barRow.withSizeKeepingCentre (barWidth, panBarHeight);
+                panReadArea = inner;
+
+                if (panCaption)
+                {
+                    captionArea = inner.withWidth (3 + widthOfText (captionFont(), panCaptionText) + 2);
+                    panReadArea = inner.withTrimmedLeft (captionArea.getWidth() + 2);
+                    parts.push_back ({ Part::panCaptionPart, -1, -1, captionArea });
+                }
+
+                parts.push_back ({ Part::panReadPart, -1, -1, panReadArea });
+                parts.push_back ({ Part::panPart, -1, -1, panBarArea.expanded (4, 0) });
+            }
+
+            if (light.isNotEmpty())
+            {
+                lightArea = buttons.withSizeKeepingCentre (26, 14);
+                parts.push_back ({ Part::lightPart, -1, -1, lightArea });
+            }
+        }
 
         const auto side = narrow ? 16 : ui::smallHeight;
         auto x = buttons.getCentreX() - (letters.size() * side + (letters.size() - 1) * 2) / 2;
@@ -716,16 +872,25 @@ void ChannelStrip::paint (Graphics& g)
             const auto at = standby ? 0.0f : ui::meterPosition (shownLevel);
             ui::drawMeter (g, meterArea.toFloat(), at, true, standby ? -1.0f : peak.update (at));
 
-            if (quiet && ! standby)   // muted: the meter still moves, dimmed
+            if (meterDimmed() && ! standby)   // muted, or (before the fader) the fader at the bottom: the meter still moves, at 45%
             {
                 g.setColour (ui::bg0.withAlpha (0.55f));
                 g.fillRect (meterArea);
+            }
+
+            if (meterFaderLine && hasFader)   // before the fader: a line at the fader's level, so the two can be compared
+            {
+                g.setColour (ui::text2);
+                g.fillRect (Rectangle<float> ((float) meterArea.getX(), yOf (positionOf (faderDb)), (float) meterArea.getWidth(), 1.0f));
             }
 
             ui::drawMeterScale (g, meterArea.toFloat().withX ((float) meterArea.getRight() + 2.0f).withWidth (narrow ? 6.0f : 18.0f), true, true, ! narrow);
             g.setColour (clipped ? ui::rec : ui::bg4);   // (unlit reads as off: neutral, as every unlit light; lit is full record red)
             g.fillRect (clipArea);
         }
+
+        if (controlRows)
+            paintControlRows (g);
 
         // the level as a number that can be typed, and the peak beside it
         if (hasFader && ! valueArea.isEmpty())
@@ -840,6 +1005,63 @@ void ChannelStrip::paint (Graphics& g)
         g.fillRect (0, 0, 1, getHeight());
 }
 
+void ChannelStrip::paintControlRows (Graphics& g)
+{
+    // --- the state note: two lines, centred, each drawn up to 15% narrower before it would be cut; a link is underlined
+    const auto lines = noteShown();
+
+    if (! lines.isEmpty())
+    {
+        const auto room = nameRoomFor (getWidth(), size == Size::master);
+        const auto overLink = note.link && over.what == Part::notePart;
+        g.setFont (noteFont());
+        g.setColour (overLink ? note.colour.brighter (0.35f) : note.colour);
+
+        for (int i = 0; i < lines.size() && i < 2; ++i)
+        {
+            const auto row = Rectangle<int> (noteArea.getX() + (noteArea.getWidth() - room) / 2, noteArea.getY() + i * 14, room, 14);
+            g.drawFittedText (lines[i], row, Justification::centred, 1, nameSquash);
+
+            if (note.link)
+            {
+                const auto w = jmin (room, roundToInt ((float) widthOfText (noteFont(), lines[i]) * (widthOfText (noteFont(), lines[i]) > room ? nameSquash : 1.0f)));
+                g.fillRect (row.getCentreX() - w / 2, row.getBottom() - 1, w, 1);
+            }
+        }
+    }
+
+    // --- the pan: its read-out (with the row's one "Pan" caption on the first strip), then the bar
+    if (hasPan)
+    {
+        if (panCaption)
+        {
+            g.setColour (ui::text3);
+            g.setFont (captionFont());
+            g.drawText (panCaptionText, captionArea.withTrimmedLeft (3), Justification::centredLeft, false);
+        }
+
+        g.setFont (panFont());
+        g.setColour (panOff ? ui::textOff : panDragging ? ui::text1 : over.what == Part::panReadPart ? ui::text1 : ui::text2);
+        g.drawText (panShown(), panReadArea, Justification::centred, false);
+
+        studio::look::drawMiniSlider (g, panBarArea.toFloat(), (pan + 1.0f) * 0.5f, true,
+                                      ! panOff && (panDragging || over.what == Part::panPart), false, ! panOff);
+    }
+
+    // --- a light in the button row (the pinned Mix strip's Lim): the shell's Output master light
+    if (light.isNotEmpty() && ! lightArea.isEmpty())
+    {
+        const auto box = lightArea.toFloat().reduced (0.5f);
+        g.setColour (lightLit ? ui::warn : ui::bg0);
+        g.fillRoundedRectangle (box, ui::corner);
+        g.setColour (lightLit ? ui::warn : ui::lineSoft);
+        g.drawRoundedRectangle (box, ui::corner, 1.0f);
+        g.setColour (lightLit ? ui::textOnLit : ui::textOff);
+        g.setFont (ui::font (10.0f, ui::Weight::bold));
+        g.drawText (light, lightArea, Justification::centred, false);
+    }
+}
+
 //==============================================================================
 void ChannelStrip::setFader (float db)
 {
@@ -871,6 +1093,73 @@ void ChannelStrip::nudge (float db)
 {
     if (faderUsable())
         setFaderFromUser (faderDb + db);
+}
+
+void ChannelStrip::setPan (float value)
+{
+    if (panDragging)
+        return;
+
+    if (! approximatelyEqual (value, pan))
+    {
+        pan = value;
+        repaint (panReadArea.getUnion (panBarArea).expanded (6, 2));
+    }
+}
+
+void ChannelStrip::setPanFromUser (float value)
+{
+    value = std::round (jlimit (-1.0f, 1.0f, value) * 100.0f) / 100.0f;
+
+    if (approximatelyEqual (value, pan))
+        return;
+
+    pan = value;
+    repaint (panReadArea.getUnion (panBarArea).expanded (6, 2));
+
+    if (onPan != nullptr)
+        onPan (value);
+}
+
+void ChannelStrip::nudgePan (float amount)
+{
+    if (! hasPan)
+        return;
+
+    if (panOff)
+    {
+        if (onMessage != nullptr)
+            onMessage (withPan (panOffHelp));
+
+        return;
+    }
+
+    setPanFromUser (pan + amount);
+}
+
+void ChannelStrip::typePan()
+{
+    if (! hasPan || panReadArea.isEmpty())
+        return;
+
+    if (panOff)
+    {
+        if (onMessage != nullptr)
+            onMessage (withPan (panOffHelp));
+
+        return;
+    }
+
+    // a field over the read-out, the value selected; it stays open on what it cannot read
+    const auto field = panReadArea.withSizeKeepingCentre (jmin (getWidth() - 6, 60), 16);
+    beginTyping ({ Part::panReadPart, -1, -1, field }, panText (pan), [this] (const String& text)
+    {
+        float value = 0.0f;
+
+        if (hasPan && ! panOff && parsePan (text, value))
+            setPanFromUser (value);
+    },
+    [] (const String& text) { float v; return parsePan (text, v); }, "Type C, L 30 or R 30.");
 }
 
 void ChannelStrip::tick()
@@ -905,7 +1194,7 @@ void ChannelStrip::clearClip()
 }
 
 //==============================================================================
-void ChannelStrip::setHelpFor (const Part& part)
+std::pair<String, String> ChannelStrip::helpFor (const Part& part) const
 {
     String title, text;
 
@@ -941,7 +1230,7 @@ void ChannelStrip::setHelpFor (const Part& part)
             break;
 
         case Part::meterPart:
-            title = "Level";
+            title = meterHelpName.isNotEmpty() ? meterHelpName : String ("Level");
             text = meterHelp.isNotEmpty() ? meterHelp : String ("How loud this is right now. The white line holds the last peak.");
             break;
 
@@ -970,10 +1259,51 @@ void ChannelStrip::setHelpFor (const Part& part)
             text = subLinkHelp;
             break;
 
+        case Part::notePart:
+            title = note.helpName;
+            text = note.help;
+            break;
+
+        case Part::panPart:
+        case Part::panCaptionPart:
+            title = panOff ? panOffHelpName : panHelpName;
+            text = panOff ? withPan (panOffHelp) : panDragging ? panText (pan) : withPan (panHelp);
+            break;
+
+        case Part::panReadPart:
+            title = panOff ? panOffHelpName : String ("Pan");
+            text = withPan (panOff ? panOffHelp : panReadHelp);
+            break;
+
+        case Part::lightPart:
+            title = lightHelpName;
+            text = lightHelp;
+            break;
+
         case Part::nothing:
             break;
     }
 
+    return { title, text };
+}
+
+std::pair<String, String> ChannelStrip::helpOf (const String& what) const
+{
+    const auto kind = what == "note" ? Part::notePart : what == "pan" ? Part::panPart : what == "panread" ? Part::panReadPart
+                    : what == "caption" ? Part::panCaptionPart : what == "light" ? Part::lightPart : what == "meter" ? Part::meterPart
+                    : what == "fader" ? Part::faderPart : what == "plate" ? Part::platePart : what.startsWith ("letter") ? Part::letter : Part::nothing;
+    const auto index = what.startsWith ("letter") ? what.getTrailingIntValue() : -1;
+
+    for (const auto& part : parts)
+        if (part.what == kind && (kind != Part::letter || part.a == index))
+            return helpFor (part);
+
+    return {};
+}
+
+void ChannelStrip::setHelpFor (const Part& part)
+{
+    const auto [title, text] = helpFor (part);
     getProperties().set (ui::helpNameId, title);
     getProperties().set (ui::helpTextId, text);
 }
@@ -986,7 +1316,8 @@ void ChannelStrip::mouseMove (const MouseEvent& e)
     {
         over = now;
         setHelpFor (over);
-        setMouseCursor (over.what == Part::linkPart ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
+        setMouseCursor (over.what == Part::linkPart || (over.what == Part::notePart && note.link) ? MouseCursor::PointingHandCursor
+                        : over.what == Part::panReadPart && ! panOff ? MouseCursor::IBeamCursor : MouseCursor::NormalCursor);
         repaint();
     }
 }
@@ -1012,6 +1343,46 @@ void ChannelStrip::mouseDown (const MouseEvent& e)
     {
         if (onSubLink != nullptr)
             onSubLink();
+
+        return;
+    }
+
+    if (pressed.what == Part::notePart && note.link)
+    {
+        if (onNote != nullptr)
+            onNote();
+
+        return;
+    }
+
+    if (pressed.what == Part::lightPart)
+        return;   // (a light, not a button: a click does nothing and selects nothing)
+
+    if (pressed.what == Part::panPart || pressed.what == Part::panReadPart)
+    {
+        if (panOff)   // (dragging, scrolling and typing do nothing; a click says why)
+        {
+            if (onMessage != nullptr)
+                onMessage (withPan (panOffHelp));
+
+            pressed = {};
+            return;
+        }
+
+        if (pressed.what == Part::panPart)
+        {
+            if (e.mods.isAltDown())   // Option-click: centre (as Pro Tools and Logic)
+            {
+                setPanFromUser (0.0f);
+                pressed = {};
+                return;
+            }
+
+            panAtDown = pan;
+        }
+
+        if (onSelect != nullptr)
+            onSelect (false);
 
         return;
     }
@@ -1064,6 +1435,28 @@ void ChannelStrip::mouseDown (const MouseEvent& e)
 
 void ChannelStrip::mouseDrag (const MouseEvent& e)
 {
+    if (pressed.what == Part::panPart)
+    {
+        // from where it is (no jump to the mouse), across the bar's travel; Shift a quarter as fast; Centre within L6 and R6
+        const auto distance = e.getDistanceFromDragStartX();
+        const auto step = distance - lastDrag;
+        lastDrag = distance;
+
+        if (! panDragging && std::abs (distance) < 2)
+            return;
+
+        panDragging = moved = true;
+        travelled += (float) step / (float) jmax (20, panBarArea.getWidth() - 6) * (e.mods.isShiftDown() ? 0.25f : 1.0f);
+        auto value = jlimit (-1.0f, 1.0f, panAtDown + travelled * 2.0f);
+
+        if (std::abs (value) < 0.06f)
+            value = 0.0f;   // (the Studio pan bar's detent: 3% of the travel)
+
+        setPanFromUser (value);
+        setHelpFor (pressed);
+        return;
+    }
+
     const auto vertical = pressed.what == Part::faderPart;
     const auto isRow = pressed.what == Part::row;
 
@@ -1128,6 +1521,20 @@ void ChannelStrip::mouseUp (const MouseEvent& e)
         return;
     }
 
+    if (was.what == Part::panPart)
+    {
+        panDragging = false;
+        setHelpFor (was);
+        repaint (panReadArea.getUnion (panBarArea).expanded (6, 2));
+        return;
+    }
+
+    if (was.what == Part::panReadPart && ! wasMoved && was.area.contains (e.getPosition()))
+    {
+        typePan();
+        return;
+    }
+
     if (wasMoved || ! was.area.contains (e.getPosition()))
         return;
 
@@ -1170,6 +1577,11 @@ void ChannelStrip::mouseDoubleClick (const MouseEvent& e)
         if (faderUsable())
             setFaderFromUser (0.0f);
     }
+    else if (part.what == Part::panPart)
+    {
+        if (! panOff)
+            setPanFromUser (0.0f);
+    }
     else if (part.what == Part::row)
     {
         auto& row = sections[(size_t) part.a].rows.getReference (part.b);
@@ -1200,6 +1612,24 @@ void ChannelStrip::mouseDoubleClick (const MouseEvent& e)
 
 void ChannelStrip::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& details)
 {
+    if (partAt (e.getPosition()).what == Part::panPart)
+    {
+        // 2 for each notch, up or right moving it right (as JUCE's own sliders read the wheel)
+        if (details.isInertial || panOff)
+            return;
+
+        panWheel += (std::abs (details.deltaX) > std::abs (details.deltaY) ? -details.deltaX : details.deltaY) * (details.isReversed ? -1.0f : 1.0f);
+
+        while (std::abs (panWheel) >= 0.08f)
+        {
+            const auto right = panWheel > 0.0f;
+            panWheel += right ? -0.08f : 0.08f;
+            setPanFromUser (pan + (right ? 0.02f : -0.02f));
+        }
+
+        return;
+    }
+
     // Only over the fader itself, and never from the tail of a flick: scrolling past a strip must not move its level.
     if (partAt (e.getPosition()).what != Part::faderPart || ! faderUsable() || std::abs (details.deltaY) < std::abs (details.deltaX))
     {
@@ -1237,6 +1667,12 @@ void ChannelStrip::typeValue()
 
 void ChannelStrip::beginTyping (const Part& part, const String& text, std::function<void (const String&)> done)
 {
+    beginTyping (part, text, std::move (done), nullptr, {});
+}
+
+void ChannelStrip::beginTyping (const Part& part, const String& text, std::function<void (const String&)> done,
+                                std::function<bool (const String&)> valid, const String& invalidMessage)
+{
     endTyping (false);
     const auto area = part.area;
     typing = part;
@@ -1264,7 +1700,22 @@ void ChannelStrip::beginTyping (const Part& part, const String& text, std::funct
         });
     };
 
-    editor->onReturnKey = [finish] { finish (true); };
+    typedValid = std::move (valid);
+    typedInvalid = invalidMessage;
+
+    // Return on something it cannot read: the field stays, and the help line says what it takes
+    editor->onReturnKey = [this, finish]
+    {
+        if (typedValid != nullptr && editor != nullptr && ! typedValid (editor->getText()))
+        {
+            if (onMessage != nullptr)
+                onMessage (typedInvalid);
+
+            return;
+        }
+
+        finish (true);
+    };
     editor->onFocusLost = [finish] { finish (true); };
     editor->onEscapeKey = [finish] { finish (false); };
 }
