@@ -3,12 +3,13 @@
 # third_party/filament. The copy is started with LIVEROOM_STAGE_LIVE=<the exported room> and is otherwise the usual
 # silent test copy with its own data folder (Tests/lr.py); never the real app.
 #
-#   python3 Tests/stage_live.py [folder] [--seconds N] [--band] [--size W H] [--knob <control> <plugin> <parameter>]
+#   python3 Tests/stage_live.py [folder] [--seconds N] [--band] [--size W H] [--knob <control> <plugin> <parameter>] [--baseline]
 #
 #   folder      the exported room (default build-art/live)
-#   --seconds   how long each half of the audio comparison runs (default 60; the plan's rule asks for 600)
+#   --seconds   how long each half of the audio comparison runs (default 60; the plan's rule asks for 600; 0 leaves it out)
 #   --band      six players with their amp plugins loaded (no inputs: nothing is heard), so the audio thread has work
 #   --knob      binds a part of the model to a plugin parameter and turns it (needs --band)
+#   --baseline  the same copy and band with no live room: only its memory is read, to take away from the other figure
 #
 # What it does:
 #   1. the room loads and draws; the engine's notes on what it loaded
@@ -34,6 +35,7 @@ BAND = option('--band', 0, False)
 SIZE = option('--size', 2, ['1440', '900'])
 KNOB = option('--knob', 3, None)
 VIEW = option('--view', 1, 'p_guitar1')
+BASELINE = option('--baseline', 0, False)      # the same copy without the live room: its memory only, to take away
 ROOM = os.path.abspath(args[0]) if args else lr.REPO + '/build-art/live'
 STUDY = ROOM + '/study.json' if os.path.exists(ROOM + '/study.json') else lr.REPO + '/art/stage/study.json'
 OUT = lr.REPO + '/build-art/live-test'
@@ -123,6 +125,7 @@ os.makedirs(lr.WORK, exist_ok=True)
 open(lr.WORK + '/empty_session.xml', 'w', encoding='utf-8').write(EMPTY)
 lr.fixture_band(lr.WORK + '/empty_session.xml')
 os.environ.update(LIVEROOM_STUDIO_TEST=DRIVE, LIVEROOM_STAGE_LIVE=ROOM, LIVEROOM_STAGE_STUDY=STUDY, LIVEROOM_NO_STAGE_ART='1')
+if BASELINE: os.environ.pop('LIVEROOM_STAGE_LIVE')
 pid = lr.start(wait_for_kit=False, args=('--size', SIZE[0], SIZE[1]))
 try:
     time.sleep(2)
@@ -147,6 +150,16 @@ try:
 
     run('do tab stage', 'wait 800')
 
+    if BASELINE:
+        time.sleep(5)
+        readings = []
+        for i in range(3): time.sleep(2); readings.append(memory(pid))
+        kinds = sorted({k for r in readings for k in r})
+        base = {k: statistics.median([r.get(k, 0.0) for r in readings]) for k in kinds}
+        print('        without the live room, memory (MB, median of 3): ' + ', '.join('%s %.0f' % (k, base[k]) for k in sorted(kinds, key=lambda k: -base[k])[:10]))
+        json.dump(base, open(OUT + '/baseline%s.json' % ('_band' if BAND else ''), 'w'), indent=1)
+        raise SystemExit(0)
+
     # 1. it loads and draws
     s = {}
     for _ in range(240):
@@ -164,6 +177,17 @@ try:
     a = stats()['frames']; time.sleep(10); b = stats()['frames']
     check('at rest for 10 s the engine drew no frame', b == a, '%d frames' % (b - a))
     figures['framesAtRest10s'] = b - a
+
+    # 7. memory by kind, before any picture is taken (a picture's read-back buffer and the window's snapshot are this
+    #    test's own, and freed large blocks stay in the footprint: plan 9.6)
+    readings = []
+    for i in range(3):
+        room('view %s 0.8' % VIEW, wait=1200); room('view home_a 0.8', wait=1200)
+        readings.append(memory(pid))
+    kinds = sorted({k for r in readings for k in r})
+    figures['memoryMB'] = {k: statistics.median([r.get(k, 0.0) for r in readings]) for k in kinds}
+    figures['memoryReadings'] = [r.get('footprint') for r in readings]
+    print('        memory before any picture (MB, dirty and swapped, median of 3; footprints %s): ' % figures['memoryReadings'] + ', '.join('%s %.0f' % (k, figures['memoryMB'][k]) for k in sorted(kinds, key=lambda k: -figures['memoryMB'][k])[:10]))
 
     # 3. pictures
     for name, view in (('home', 'home_a'), ('player', VIEW)):
@@ -199,46 +223,38 @@ try:
     figures['move'] = {k: m[k] for k in ('framesSinceReset', 'frameMs', 'gpuMs', 'intervalMs', 'slowFrames', 'tier')}
 
     # 5 and 6. the audio thread, the GPU and the power: at rest, then moving
-    def half(name, work):
-        lr.studio('resetCounters', wait=0.3)
-        frames = stats()['frames']
-        samples = work()
-        st = audio()
-        made = stats()['frames'] - frames
-        blocks = max(1, st.get('blocks', 1))
-        r = dict(lateBlocks=st.get('lateBlocks'), underruns=st.get('underruns'), slowestBlockMicros=st.get('slowestBlockMicros'), deviceXruns=st.get('deviceXruns'),
-                 blocks=st.get('blocks'), meanBlockMicros=round(st.get('blockMicros', 0) / blocks, 1), frames=made,
-                 gpuShare=[x[0] for x in samples], cpu=[x[1] for x in samples], power=[x[2] for x in samples])
-        med = lambda v: statistics.median([x for x in v if x is not None]) if any(x is not None for x in v) else None
-        r['gpuShareMedian'], r['cpuMedian'], r['powerMedian'] = med(r['gpuShare']), med(r['cpuMedian'] if False else r['cpu']), med(r['power'])
-        print('        %-7s %5.0f s: %s late blocks, slowest block %s us, mean %s us, device xruns %s, %d frames drawn; GPU %s%%, CPU %s%%, power %s'
-              % (name, SECONDS, r['lateBlocks'], r['slowestBlockMicros'], r['meanBlockMicros'], r['deviceXruns'], made, r['gpuShareMedian'], r['cpuMedian'], r['powerMedian']))
-        return r
-    def sample():
-        g = gpu_share(); c, p = top(pid); return (g, c, p)
-    def resting():
-        end = time.time() + SECONDS; taken = []
-        while time.time() < end: taken.append(sample()); time.sleep(1.0)
-        return taken
-    xruns0 = audio().get('deviceXruns', 0)
-    rest = half('at rest', resting)
-    move = half('moving', lambda: moving(SECONDS, sample))
-    rest['deviceXruns'] -= xruns0; move['deviceXruns'] -= xruns0 + rest['deviceXruns']
-    figures['audio'] = dict(seconds=SECONDS, band=bool(BAND), rest=rest, moving=move)
-    check('at rest through the whole run the engine drew no frame', rest['frames'] == 0, '%d frames' % rest['frames'])
-    check('moving made no more late blocks than at rest', move['lateBlocks'] <= rest['lateBlocks'], '%s moving, %s at rest' % (move['lateBlocks'], rest['lateBlocks']))
-    check('moving made no more device xruns than at rest', move['deviceXruns'] <= rest['deviceXruns'], '%s moving, %s at rest' % (move['deviceXruns'], rest['deviceXruns']))
-    check('the slowest audio block while moving is within 20% of the slowest at rest', move['slowestBlockMicros'] <= rest['slowestBlockMicros'] * 1.2 + 50,
-          '%s us moving, %s us at rest' % (move['slowestBlockMicros'], rest['slowestBlockMicros']))
-
-    # 7. memory by kind
-    readings = []
-    for i in range(3):
-        room('view %s 0.8' % VIEW, wait=1200); room('view home_a 0.8', wait=1200)
-        readings.append(memory(pid))
-    kinds = sorted({k for r in readings for k in r})
-    figures['memoryMB'] = {k: statistics.median([r.get(k, 0.0) for r in readings]) for k in kinds}
-    print('        memory (MB, dirty and swapped, median of 3): ' + ', '.join('%s %.0f' % (k, figures['memoryMB'][k]) for k in sorted(kinds, key=lambda k: -figures['memoryMB'][k])[:10]))
+    if SECONDS > 0:
+        def half(name, work):
+            lr.studio('resetCounters', wait=0.3)
+            frames = stats()['frames']
+            samples = work()
+            st = audio()
+            made = stats()['frames'] - frames
+            blocks = max(1, st.get('blocks', 1))
+            r = dict(lateBlocks=st.get('lateBlocks'), underruns=st.get('underruns'), slowestBlockMicros=st.get('slowestBlockMicros'), deviceXruns=st.get('deviceXruns'),
+                     blocks=st.get('blocks'), meanBlockMicros=round(st.get('blockMicros', 0) / blocks, 1), frames=made,
+                     gpuShare=[x[0] for x in samples], cpu=[x[1] for x in samples], power=[x[2] for x in samples])
+            med = lambda v: statistics.median([x for x in v if x is not None]) if any(x is not None for x in v) else None
+            r['gpuShareMedian'], r['cpuMedian'], r['powerMedian'] = med(r['gpuShare']), med(r['cpuMedian'] if False else r['cpu']), med(r['power'])
+            print('        %-7s %5.0f s: %s late blocks, slowest block %s us, mean %s us, device xruns %s, %d frames drawn; GPU %s%%, CPU %s%%, power %s'
+                  % (name, SECONDS, r['lateBlocks'], r['slowestBlockMicros'], r['meanBlockMicros'], r['deviceXruns'], made, r['gpuShareMedian'], r['cpuMedian'], r['powerMedian']))
+            return r
+        def sample():
+            g = gpu_share(); c, p = top(pid); return (g, c, p)
+        def resting():
+            end = time.time() + SECONDS; taken = []
+            while time.time() < end: taken.append(sample()); time.sleep(1.0)
+            return taken
+        xruns0 = audio().get('deviceXruns', 0)
+        rest = half('at rest', resting)
+        move = half('moving', lambda: moving(SECONDS, sample))
+        rest['deviceXruns'] -= xruns0; move['deviceXruns'] -= xruns0 + rest['deviceXruns']
+        figures['audio'] = dict(seconds=SECONDS, band=bool(BAND), rest=rest, moving=move)
+        check('at rest through the whole run the engine drew no frame', rest['frames'] == 0, '%d frames' % rest['frames'])
+        check('moving made no more late blocks than at rest', move['lateBlocks'] <= rest['lateBlocks'], '%s moving, %s at rest' % (move['lateBlocks'], rest['lateBlocks']))
+        check('moving made no more device xruns than at rest', move['deviceXruns'] <= rest['deviceXruns'], '%s moving, %s at rest' % (move['deviceXruns'], rest['deviceXruns']))
+        check('the slowest audio block while moving is within 20% of the slowest at rest', move['slowestBlockMicros'] <= rest['slowestBlockMicros'] * 1.2 + 50,
+              '%s us moving, %s us at rest' % (move['slowestBlockMicros'], rest['slowestBlockMicros']))
 
     # the tiers: the same move drawn more cheaply
     figures['tiers'] = {}
@@ -250,6 +266,10 @@ try:
         room('view %s' % VIEW, wait=400); room('shot %s/player_tier%d_engine.png' % (OUT, tier), wait=600)
         print('        tier %d: GPU median %.2f p95 %.2f ms' % (tier, t['gpuMs']['median'], t['gpuMs']['p95']))
     room('tier auto'); room('view home_a', wait=400)
+
+    after = memory(pid)
+    figures['memoryAfterPicturesMB'] = after
+    print('        memory after the pictures and tiers: footprint %s (MALLOC_LARGE (empty) %s)' % (after.get('footprint'), after.get('MALLOC_LARGE (empty)')))
 
     # 8. the knob
     if KNOB and BAND:
@@ -264,14 +284,14 @@ try:
                 b = [x for x in stats()['bindings'] if x['control'] == control][0]
                 seen.append((v, round(b['value'], 3), b.get('text')))
             check('a turn on the Stage sets the plugin\'s own parameter', all(abs(v - got) < 0.02 for v, got, _ in seen), seen)
-            room('view c_pedal 0.9', wait=1400)
+            room('view pedal_od1 0.9', wait=1400)
             for v, name in ((0.0, 'knob_low'), (1.0, 'knob_high')):
                 room('turn %s %s' % (control, v), wait=400)
                 room('shot %s/%s_engine.png' % (OUT, name), wait=800)
             figures['knob'] = dict(control=control, plugin=plugin, parameter=parameter, seen=seen)
             room('view home_a 0.9', wait=1400)
 
-    json.dump(figures, open(OUT + '/figures.json', 'w'), indent=1)
+    json.dump(figures, open(OUT + '/figures%s.json' % ('_band' if BAND else ''), 'w'), indent=1)
 finally:
     lr.stop()
     time.sleep(1.0)

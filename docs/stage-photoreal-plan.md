@@ -1374,3 +1374,30 @@ The first frame took 50 to 500 ms (shaders and textures being made). SceneKit's 
 **What it does not show.** How the approved room looks in any real-time engine. Anything about Filament. Anything about audio: nothing was playing. The cost inside a JUCE window. Power or heat: the runs were a few seconds each.
 
 **Not verified, and marked so above:** Filament's feature list (from its documentation as I remember it; only the single environment light per scene and the release's name and size were read today); its library size in the app; whether it can keep shadow maps between frames, limit its worker threads, and use memoryless targets (from memory of its API, not from use); that a transparent JUCE overlay over a Metal view behaves for focus, keys and VoiceOver; Godot's, Unity's and Unreal's embedding and terms beyond what a short search today returned; every size in 9.6; the parameter names against the real plugins (read from the phone page only); that a parameter set by the host moves in a plugin's open window.
+
+**L0 so far (2026-12-09, late; the engine runs, the room has not been drawn).** `stage::Live` on Filament 1.81.1 is built into the test build behind CMake's `LIVEROOM_STAGE_LIVE` and shows in a test copy started with `LIVEROOM_STAGE_LIVE=<folder>` (commit c2027fc). The stage-artist's export (`build-art/live/`) had not arrived when this was written, so everything below was measured on stand-ins: the export check's one amp and one pedal (60,000 triangles), and a hand-written floor of two triangles with a lightmap (`Tests/stage_live_fixture.py`). **Nothing has been put beside a Cycles picture yet.**
+
+What was seen to work, on those stand-ins: the engine inside the JUCE window; no frame drawn at rest (0 in 10 s, each run); a move at the display's 60 frames a second (306 to 316 frames in 4.8 s of moving); the room's own material, colour times baked light on the second texture coordinates (the floor came out chequered and lit as its lightmap says); the three tiers; Blender's Filmic read from Blender's own tables.
+
+**Memory is the finding, and it is over budget before any room is loaded.** Footprint by `vmmap --summary`, this Mac, drawn at 2880 x 1428, no band, three readings each (they agreed to 0.1 MB):
+
+| Test copy | Footprint |
+|---|---|
+| without the live room | 96 MB |
+| live room, the two-triangle floor | 398 MB |
+| live room, one amp and one pedal, no shadow maps | 511 MB |
+
+So the engine, its render targets and the window's layers cost **about 300 MB with nothing in the room**, against the 350 MB accepted for the whole live room in 9.6. One amp with its 2048 maps uncompressed adds over 100 MB more (graphics 165 MB against 71; and 45 MB of freed decode buffers that stay counted, the same effect 9.6 records for the old compositor, here from the engine's own picture loader). Ten 2048 shadow maps would add about 160 MB by arithmetic; not measured cleanly. What was tried and did not help: 4x anti-aliasing off (no change), occlusion off (a few MB), drawing at 0.75 size (about 16 MB). Those three were read after the test had taken pictures, so their own totals are too high by about 90 MB; only the differences between them are meant. Building the room's material at run time accounts for at most 30 MB. **Where the 300 MB goes has not been found.** Until it is, 9.6's memory budget does not stand, and the size steps in 9.3 are not the lever they were taken to be.
+
+A correction to figures quoted while working: 446, 506 and 639 MB were read after the test's own pictures (each picture's read-back buffer is 16 MB, and freed large blocks stay in the footprint). They are not the engine's cost. `Tests/stage_live.py` now reads memory before any picture and again after.
+
+**Not done, not checked:**
+
+- The real room: no lightmaps from Cycles, no environment, no gear in place, no truth pictures. The look is unjudged.
+- Embedding B: JUCE reports the overlay on the window at the right bounds, but it has not been seen over the Metal view. The window server gave a blank picture (no Screen Recording permission, or the display asleep). B against A is open.
+- The audio rule of 9.3: the comparison ran 4 to 6 s, with no players, on the MacBook's own speakers at a 50 ms buffer, while a Blender bake was using the GPU. It showed no late block and says nothing about the rule (600 s, six plugins, the interface at its real buffer).
+- One gap of 83 ms between two frames in the first stand-in run; not explained, not seen in six later runs.
+- The knob: the binding and the gesture are written and have not been run with a plugin.
+- The environment's orientation (mirrored, turned 90 degrees) is worked out on paper only.
+- GPU share and power figures were taken while Blender was baking and are not quoted.
+- Switching tier raised the footprint further (681 MB after pictures and both tiers, on the amp stand-in); how much of that is the engine's cache of old render targets is not separated out.

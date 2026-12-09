@@ -469,6 +469,9 @@ struct Live::Impl
     Texture* flat = nullptr;
     float lightmapScale = 1.0f;
     double lastFloatMean = 0.0;
+    int msaa = 4;
+    float fullScale = 1.0f;
+    bool softShadows = false, occlusion = true;
     long long textureBytes = 0;
     std::vector<gltfio::FilamentAsset*> assets;
     std::vector<utils::Entity> lights;
@@ -549,6 +552,10 @@ struct Live::Impl
         spotScale = manifest[@"spotScale"] != nil ? [manifest[@"spotScale"] floatValue] : 1.0f;
         shadowMap = manifest[@"shadowMap"] != nil ? [manifest[@"shadowMap"] intValue] : 2048;
         lightmapScale = manifest[@"lightmapScale"] != nil ? [manifest[@"lightmapScale"] floatValue] : 1.0f;
+        msaa = manifest[@"msaa"] != nil ? [manifest[@"msaa"] intValue] : 4;                     // 4, or 0 for none
+        fullScale = manifest[@"renderScale"] != nil ? [manifest[@"renderScale"] floatValue] : 1.0f;   // of the view's pixels, at tier 0
+        softShadows = [manifest[@"softShadows"] boolValue];
+        occlusion = manifest[@"occlusion"] != nil ? (bool) [manifest[@"occlusion"] boolValue] : true;
 
         look (manifest);
         models (manifest);
@@ -1127,14 +1134,14 @@ struct Live::Impl
         tier = wanted;
 
         MultiSampleAntiAliasingOptions msaa;
-        msaa.enabled = tier == 0;
-        msaa.sampleCount = 4;
+        msaa.enabled = tier == 0 && this->msaa > 1;
+        msaa.sampleCount = (uint8_t) std::max (1, this->msaa);
         sceneView->setMultiSampleAntiAliasingOptions (msaa);
         sceneView->setAntiAliasing (AntiAliasing::FXAA);
         sceneView->setDithering (Dithering::TEMPORAL);
 
         AmbientOcclusionOptions ao;
-        ao.enabled = tier == 0;
+        ao.enabled = tier == 0 && occlusion;
         ao.radius = 0.25f;
         ao.intensity = 1.0f;
         ao.quality = QualityLevel::MEDIUM;
@@ -1146,12 +1153,13 @@ struct Live::Impl
         sceneView->setBloomOptions (bloom);
 
         sceneView->setShadowingEnabled (tier < 2);
-        sceneView->setShadowType (ShadowType::PCF);
+        sceneView->setShadowType (softShadows && tier == 0 ? ShadowType::PCSS : ShadowType::PCF);
 
         DynamicResolutionOptions scale;         // (a fixed size step, not the engine's own governor: 9.3's tiers decide)
-        scale.enabled = tier > 0;
+        const auto step = fullScale * (tier == 0 ? 1.0f : tier == 1 ? 0.75f : 0.5f);
+        scale.enabled = step < 0.999f;
         scale.homogeneousScaling = true;
-        scale.minScale = scale.maxScale = { tier == 1 ? 0.75f : 0.5f, tier == 1 ? 0.75f : 0.5f };
+        scale.minScale = scale.maxScale = { step, step };
         scale.quality = QualityLevel::MEDIUM;
         sceneView->setDynamicResolutionOptions (scale);
     }
