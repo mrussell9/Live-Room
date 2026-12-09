@@ -60,14 +60,20 @@ try:
         d = dump()
         room = d['room']
         print('%dx%d: room %s' % (w, h, room))
-        run('shot %s/proof-%d.png' % (OUT, w))
+        # (a click and the pointer on bare floor, front centre: no selection or hover left from the size before; the
+        # driver's moves go to the component under the point, so "move 5 5" would never tell the room the pointer left)
+        ex, ey = to_window(room, (MW * 0.5, MH * 0.94))
+        run('mouse window down %.1f %.1f' % (ex, ey), 'mouse window up %.1f %.1f' % (ex, ey), 'mouse window move %.1f %.1f' % (ex, ey), 'wait 300',
+            'shot %s/proof-%d.png' % (OUT, w))
         bx, by, bw, bh = stage['layers']['A.stand']['strat']['box']
         gx, gy = to_window(room, (bx + bw * 0.5, by + bh * 0.62))   # the guitar's body
         run('mouse window move %.1f %.1f' % (gx, gy), 'wait 300', 'shot %s/proof-%d-hover.png' % (OUT, w))
         fx, fy = to_window(room, probes['B.stand/strat'])
-        run('mouse window down %.1f %.1f' % (fx, fy), 'mouse window up %.1f %.1f' % (fx, fy), 'mouse window move 5 5', 'wait 300',
+        run('mouse window down %.1f %.1f' % (fx, fy), 'mouse window up %.1f %.1f' % (fx, fy), 'mouse window move %.1f %.1f' % (ex, ey), 'wait 300',
             'shot %s/proof-%d-click-foot.png' % (OUT, w))
         print('   hover at (%.0f, %.0f), click on the foot at (%.0f, %.0f)' % (gx, gy, fx, fy))
+        shots = [open('%s/proof-%d%s.png' % (OUT, w, k), 'rb').read() for k in ('', '-hover', '-click-foot')]
+        print('   ' + ('ok   ' if shots[0] != shots[1] != shots[2] != shots[0] else 'FAIL ') + 'the hover and the click each change the picture')
     rss = subprocess.run(['ps', '-o', 'rss=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()
     print('memory (RSS): %.0f MB' % (int(rss) / 1024.0))
     print(open(ART + '/app-timing.txt').read())

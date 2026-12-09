@@ -61,9 +61,12 @@ public:
                         L.shadowBox = rect (item.value["shadowBox"]);
                         const auto base = dir.getChildFile ("layers").getChildFile (L.spot.upToFirstOccurrenceOf (".", false, false))
                                              .getChildFile (L.spot.fromFirstOccurrenceOf (".", false, false) + "." + L.item);
-                        L.beauty = ImageFileFormat::loadFrom (base.withFileExtension ("png"));
+                        L.beauty = ImageFileFormat::loadFrom (File (base.getFullPathName() + ".png"));   // (not withFileExtension: "stand.strat" would become "stand.png")
                         L.shadow = oneChannel (ImageFileFormat::loadFrom (File (base.getFullPathName() + method)));
                         L.hit = oneChannel (ImageFileFormat::loadFrom (File (base.getFullPathName() + ".hit.png")));
+                        if (! L.beauty.isValid())   // (a missing layer is left out, never drawn or outlined)
+                            continue;
+
                         L.outline = outlineOf (L.beauty, 7);
                         layers.add (L);
                     }
