@@ -40,6 +40,9 @@ G.update({"radians": math.radians, "cos": math.cos, "Vector": B["Vector"], "np":
 G.update({"__file__": os.path.join(HERE, "stage_catalogue.py"), "__name__": "stage_items", "HERE": HERE, "saved": saved})
 exec(compile(cat[start:end], G["__file__"], "exec"), G)
 builder, group = G["builder"], G["group"]
+if os.environ.get("LIVEROOM_AMPS"):          # the look test's rebuilt amps (art/amps.py), with the Poly Haven maps in that folder
+    import amps
+    amps.install(G["RS"], os.environ["LIVEROOM_AMPS"])
 
 for o in list(B["OBJS"]["spot"].values()) + [p for ps in B["OBJS"].get("shape", {}).values() for p in ps]:
     o.hide_render = True
@@ -50,8 +53,33 @@ for spot, item in R["band"].items():
         builder(item)()
 bpy.context.view_layer.update()
 
+
+def bronze_cymbals():
+    """The kit model shares one flat grey "Metal" between its cymbals and its hardware, which renders chalk white:
+    the cymbals (its "Circle" discs of Metal, 0.3 m across or more) become brushed bronze, the hardware darker chrome."""
+    bronze = G["pbr"]("study_bronze", (0.62, 0.40, 0.15), rough=0.32, metallic=1.0, aniso=0.5)
+    chrome = G["pbr"]("study_chrome", (0.55, 0.55, 0.57), rough=0.22, metallic=1.0)
+    n = 0
+    for o in bpy.data.objects:
+        if o.type != "MESH" or not o.name.startswith(("Circle", "Cylinder", "Cube")):
+            continue
+        for slot in o.material_slots:
+            if slot.material and slot.material.name.split(".")[0] in ("Metal", "Material", "Cylinder"):   # some cymbals use other plain greys
+                sc = o.matrix_world.to_scale()
+                lo, hi = [min(c[i] for c in o.bound_box) for i in range(3)], [max(c[i] for c in o.bound_box) for i in range(3)]
+                d = sorted(abs((hi[i] - lo[i]) * sc[i]) for i in range(3))
+                if o.name.startswith("Circle") and d[0] <= 0.1 and d[1] >= 0.3:   # the model's cymbals are its "Circle" discs
+                    slot.material = bronze
+                    n += 1
+                elif slot.material.name.split(".")[0] == "Metal":
+                    slot.material = chrome
+    print("CYMBALS: %d discs made bronze" % n)
+
+
+if R.get("cymbals"):
+    bronze_cymbals()
+
 r = scene.render
-r.resolution_x, r.resolution_y = WIDTH, round(WIDTH * 0.6)
 r.use_compositing = False
 B["VL_LAB"].use = False
 scene.cycles.samples = SAMPLES
@@ -65,11 +93,33 @@ def band_app_running():
     return [l for l in lines if l.strip().endswith("/Contents/MacOS/Live Room") and "/build-drums/" not in l]
 
 
+def frames():
+    """(file name, view) for each picture asked for: a named view, or every frame of a named move ("move:<name>")."""
+    names = VIEWS or [k for k in R["views"] if k != "note"]
+    for name in names:
+        if not name.startswith("move:"):
+            yield name, R["views"][name]
+            continue
+        m = R["moves"][name[5:]]
+        a, b = R["views"][m["from"]], R["views"][m["to"]]
+        n = m["inbetween"] + 1
+        fov = lambda v: 2 * math.atan(18.0 / v["lens"])
+        for i in range(n + 1):
+            s = i / n
+            e = s * s * (3 - 2 * s)            # eased in and out
+            mix = lambda p, q: p + (q - p) * e
+            f = fov(a) + (fov(b) - fov(a)) * e  # the field of view moves evenly, not the focal length
+            yield "%s_%02d" % (name[5:], i), dict(pos=[mix(p, q) for p, q in zip(a["pos"], b["pos"])],
+                                                  heading=mix(a["heading"], b["heading"]), pitch=mix(a["pitch"], b["pitch"]),
+                                                  lens=18.0 / math.tan(f / 2), width=m.get("width"))
+
+
 times = {}
-for name in VIEWS or [k for k in R["views"] if k != "note"]:
-    v = R["views"][name]
+for name, v in ([] if os.environ.get("LIVEROOM_STUDY_BUILD_ONLY") else frames()):
     if band_app_running():
         raise SystemExit("STOPPED before %s: the band's app is running. Rendering paused." % name)
+    w = v.get("width") or WIDTH
+    r.resolution_x, r.resolution_y = w, round(w * 0.6)
     cam.location = v["pos"]
     cam.rotation_euler = (math.radians(90 + v["pitch"]), 0, math.radians(v["heading"]))
     cam.data.lens, cam.data.sensor_width, cam.data.sensor_fit = v["lens"], 36.0, "HORIZONTAL"
@@ -79,5 +129,6 @@ for name in VIEWS or [k for k in R["views"] if k != "note"]:
     sec = time.time() - t
     bpy.data.images["Render Result"].save_render(os.path.join(OUT, name + ".png"))
     times[name] = round(sec, 1)
-    print("RENDERED %-14s %6.1f s  %dx%d, %d samples" % (name, sec, r.resolution_x, r.resolution_y, SAMPLES), flush=True)
-json.dump(times, open(os.path.join(OUT, "times.json"), "w"), indent=1)
+    print("RENDERED %-16s %6.1f s  %dx%d, %d samples" % (name, sec, r.resolution_x, r.resolution_y, SAMPLES), flush=True)
+if times:
+    json.dump(times, open(os.path.join(OUT, "times.json"), "w"), indent=1)

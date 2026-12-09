@@ -1,103 +1,124 @@
 {
   "base": "room.json",
-  "id": "woodroom-a-study",
-  "note": "Camera study (2026-12-09, owner's change of direction and reference photos): the room of room.json cleaned up and lowered, a band of six in a horseshoe facing the drums, rugs under the kit and every player, framed fabric panels between the slats, a dark ceiling with track spotlights, eye-height wide views. Built by art/stage_study.py; not a catalogue. Inspired by the mid-size wood room of the brief, not a copy of any studio.",
+  "id": "woodroom-b-study",
+  "note": "Camera study 2 (2026-12-09): the owner chose a head-on home view at the kit from the open end of the band's horseshoe, and a camera that moves to a player when clicked. The room shrinks for a band of 5 or 6 (8.0 x 8.5 x 4.0 m), lighter and still warm; the horseshoe opens toward the home camera, each rig at its own angle from it so no player's gear hides another's. Built by art/stage_study.py; not a catalogue. Study 1 (the 9.75 x 13.7 room) is in git at fdc2c2b.",
 
   "room": {
-    "height": 4.8,
+    "width": 8.0, "depth": 8.5, "height": 4.0,
+    "usableFloor": { "x": [-3.85, 3.85], "y": [0.15, 8.35] },
     "floorLook": "oak",
-    "panels": { "z": [3.2, 4.4], "size": [0.6, 1.2, 0.10], "pitch": 0.95, "offLevel": false }
+    "slats": { "z": [1.0, 2.7], "width": 0.045, "depth": 0.018, "gap": 0.015 },
+    "panels": { "z": [2.85, 3.65], "size": [0.6, 1.2, 0.10], "pitch": 0.95, "offLevel": false },
+    "plasterFrom": 3.7
   },
   "stageBoxes": false,
-  "colours": { "plaster": [[0.16, 0.11, 0.075], 0.85], "qrd": [[0.36, 0.24, 0.13], 0.55], "ceiling": [[0.018, 0.016, 0.015], 0.9],
-               "panel_oatmeal": [[0.06, 0.06, 0.065], 0.95], "cloud": [[0.25, 0.15, 0.075], 0.6] },
-  "frontWall": { "door": { "x": [-4.30, -3.40], "z": [0.0, 2.1] }, "note": "the door to the control room, in the front wall's left corner" },
-  "controlRoom": { "seenByCamera": true },
+  "colours": { "plaster": [[0.34, 0.25, 0.17], 0.85], "qrd": [[0.46, 0.31, 0.17], 0.55], "ceiling": [[0.13, 0.075, 0.04], 0.7],
+               "panel_oatmeal": [[0.09, 0.085, 0.08], 0.95], "panel_charcoal": [[0.09, 0.085, 0.08], 0.95], "cloud": [[0.36, 0.22, 0.11], 0.6],
+               "dado": [[0.17, 0.075, 0.04], 0.45], "slat": [[0.58, 0.39, 0.20], 0.55] },
+  "frontWall": { "door": { "x": [-3.75, -2.95], "z": [0.0, 2.1] }, "note": "the door to the control room, in the front wall's left corner" },
+  "controlRoom": { "seenByCamera": true, "window": { "x": [-2.6, 2.6], "z": [1.9, 3.5] }, "box": { "y": [-6.0, 0.0], "floorZ": 1.9 },
+                   "console": { "centre": [0.0, -2.6, 1.9], "size": [3.2, 1.0, 1.0] },
+                   "screens": [ { "centre": [-0.55, -2.95, 2.95], "size": [0.62, 0.05, 0.38] }, { "centre": [0.55, -2.95, 2.95], "size": [0.62, 0.05, 0.38] } ] },
+  "booth": {
+    "interior": { "x": [1.4, 3.6], "y": [8.6, 10.8], "height": 2.8 },
+    "window": { "x": [1.55, 2.55], "z": [1.10, 2.10], "panes": 2 },
+    "door": { "x": [2.70, 3.45], "z": [0.0, 2.1] },
+    "recordingSign": { "centre": [3.07, 8.46, 2.35], "size": [0.42, 0.04, 0.14], "state": "off" }
+  },
+  "isoDoor": { "wall": "left", "y": [0.70, 1.60], "z": [0.0, 2.1] },
+  "riser": { "centre": [0.0, 6.00], "size": [2.44, 2.00, 0.20] },
   "fabricPanels": {
-    "note": "framed panels proud of the slats, one every 3 m between the sconces; deep red, as one designed colour for both side walls",
-    "width": 1.4, "z": [1.15, 3.05], "thickness": 0.06, "frame": 0.05,
-    "colours": [[0.21, 0.025, 0.02]],
-    "y": { "left": [2.5, 5.5, 8.5], "right": [2.5, 5.5, 8.5, 11.5] }
+    "note": "framed panels proud of the slats between the sconces; deep red on both side walls",
+    "width": 1.2, "z": [1.15, 2.55], "thickness": 0.06, "frame": 0.05,
+    "colours": [[0.24, 0.03, 0.025]],
+    "y": { "left": [3.05, 5.55], "right": [3.05, 5.55] }
   },
 
   "treatment": {
+    "qrd": { "x": [-1.3, 1.3], "z": [0.9, 2.9], "depth": 0.20, "prime": 13, "fin": 0.015 },
     "gobos": [],
     "drape": null,
-    "cornerTraps": [ { "corner": "back-left", "face": 0.6, "z": [0.0, 4.4] }, { "corner": "back-right", "face": 0.45, "z": [0.0, 4.4] } ],
+    "cornerTraps": [ { "corner": "back-left", "face": 0.6, "z": [0.0, 3.7] }, { "corner": "back-right", "face": 0.45, "z": [0.0, 3.7] } ],
     "clouds": [
-      { "centre": [0.40, 10.30], "size": [2.4, 1.2, 0.08], "bottom": 4.45 },
-      { "centre": [0.40, 7.00], "size": [2.4, 1.2, 0.08], "bottom": 4.45 },
-      { "centre": [0.40, 3.70], "size": [2.4, 1.2, 0.08], "bottom": 4.45 }
+      { "centre": [0.0, 6.10], "size": [2.2, 1.0, 0.08], "bottom": 3.70 },
+      { "centre": [0.0, 4.50], "size": [2.2, 1.0, 0.08], "bottom": 3.70 },
+      { "centre": [0.0, 2.40], "size": [2.2, 1.0, 0.08], "bottom": 3.70 }
     ]
   },
 
   "rugs": [
-    { "id": "rug.riser", "centre": [0.40, 10.30], "size": [1.85, 2.25], "z": 0.20, "turn": 90, "image": "Assets/room/rug_kashan_a/carpet.jpg" },
-    { "id": "rug.b1", "centre": [-1.90, 9.45], "size": [1.25, 1.90], "z": 0.0, "turn": 45, "image": "Assets/room/rug_kashan_c/carpet.jpg" },
-    { "id": "rug.g1", "centre": [-2.45, 7.50], "size": [1.30, 1.90], "z": 0.0, "turn": 58, "image": "Assets/room/rug_kashan_b/carpet.jpg" },
-    { "id": "rug.v1", "centre": [0.40, 5.15], "size": [1.05, 1.55], "z": 0.0, "turn": 90, "image": "Assets/room/rug_kashan_c/carpet.jpg" },
-    { "id": "rug.g2", "centre": [2.70, 7.35], "size": [1.30, 1.90], "z": 0.0, "turn": -50, "image": "Assets/room/rug_kashan_a/carpet.jpg" },
-    { "id": "rug.k1", "centre": [2.40, 9.30], "size": [1.20, 1.90], "z": 0.0, "turn": 39, "image": "Assets/room/rug_kashan_b/carpet.jpg" }
+    { "id": "rug.riser", "centre": [0.0, 6.00], "size": [1.85, 2.25], "z": 0.20, "turn": 90, "image": "Assets/room/rug_kashan_a/carpet.jpg" },
+    { "id": "rug.bass", "centre": [-2.10, 5.70], "size": [1.20, 1.80], "z": 0.0, "turn": 43, "image": "Assets/room/rug_kashan_c/carpet.jpg" },
+    { "id": "rug.g1", "centre": [-2.90, 4.05], "size": [1.20, 1.80], "z": 0.0, "turn": 49, "image": "Assets/room/rug_kashan_b/carpet.jpg" },
+    { "id": "rug.vox", "centre": [-1.75, 3.00], "size": [1.00, 1.40], "z": 0.0, "turn": -45, "image": "Assets/room/rug_kashan_a/carpet.jpg" },
+    { "id": "rug.g2", "centre": [2.90, 4.05], "size": [1.20, 1.80], "z": 0.0, "turn": -49, "image": "Assets/room/rug_kashan_c/carpet.jpg" },
+    { "id": "rug.keys", "centre": [1.95, 5.50], "size": [1.10, 1.80], "z": 0.0, "turn": 25, "image": "Assets/room/rug_kashan_b/carpet.jpg" }
   ],
 
   "lights": {
-    "note": "Warm and moody: track spotlights on the gear and the sconces carry the room; the cool fills are low",
-    "exposure": -1.7,
-    "cloudFill": { "kelvin": 3200, "watts": 120, "under": "each cloud" },
-    "wallWash": { "kelvin": 2700, "watts": 160, "z": 3.2, "walls": ["left", "right"] },
-    "windowFill": { "kelvin": 4000, "watts": 0, "seen": "a light at the glass shows through it, so the control room stays dark but for its screens", "centre": [0.0, -0.1, 3.0], "size": [6.0, 2.4] },
-    "sconces": [ { "pos": [-4.72, 4.0, 2.3], "watts": 40 }, { "pos": [-4.72, 7.0, 2.3], "watts": 40 }, { "pos": [-4.72, 10.0, 2.3], "watts": 40 },
-                 { "pos": [4.72, 4.0, 2.3], "watts": 40 }, { "pos": [4.72, 7.0, 2.3], "watts": 40 }, { "pos": [4.72, 10.0, 2.3], "watts": 40 } ],
+    "note": "Warm, a little lighter than study 1: track spotlights on each rig, sconces, a warm wall wash; cool fills low",
+    "exposure": -1.5,
+    "cloudFill": { "kelvin": 3200, "watts": 90, "under": "each cloud" },
+    "wallWash": { "kelvin": 2700, "watts": 220, "z": 2.7, "walls": ["left", "right"] },
+    "windowFill": { "kelvin": 4000, "watts": 0, "centre": [0.0, -0.1, 2.7], "size": [5.2, 1.6] },
+    "sconces": [ { "pos": [-3.845, 1.80, 2.15], "watts": 35 }, { "pos": [-3.845, 4.30, 2.15], "watts": 35 }, { "pos": [-3.845, 6.80, 2.15], "watts": 35 },
+                 { "pos": [3.845, 1.80, 2.15], "watts": 35 }, { "pos": [3.845, 4.30, 2.15], "watts": 35 }, { "pos": [3.845, 6.80, 2.15], "watts": 35 } ],
     "pendants": [],
+    "pendantDiffuserSeen": true,
     "floorLamp": null,
     "clipLamp": null,
+    "boothPendant": { "pos": [2.5, 9.7, 2.5], "watts": 50 },
     "tracks": [
-      { "rail": [[-1.40, 3.5], [-1.40, 11.5]], "z": 4.35, "kelvin": 2700, "fixtures": [
-        { "at": [-1.40, 9.6], "aim": [-1.90, 9.45, 0.4], "watts": 260 },
-        { "at": [-1.40, 7.4], "aim": [-2.45, 7.50, 0.4], "watts": 260 },
-        { "at": [-1.40, 10.6], "aim": [0.10, 10.30, 0.6], "watts": 300 },
-        { "at": [-1.40, 5.0], "aim": [0.40, 5.20, 0.6], "watts": 220 } ] },
-      { "rail": [[2.20, 3.5], [2.20, 11.5]], "z": 4.35, "kelvin": 2700, "fixtures": [
-        { "at": [2.20, 7.2], "aim": [2.70, 7.35, 0.4], "watts": 260 },
-        { "at": [2.20, 9.4], "aim": [2.40, 9.30, 0.6], "watts": 240 },
-        { "at": [2.20, 10.6], "aim": [0.80, 10.30, 0.6], "watts": 300 },
-        { "at": [2.20, 5.6], "aim": [0.40, 7.20, 0.0], "watts": 160 } ] }
+      { "rail": [[-1.50, 1.5], [-1.50, 7.8]], "z": 3.55, "kelvin": 2700, "fixtures": [
+        { "at": [-1.50, 5.8], "aim": [-2.10, 5.70, 0.5], "watts": 190 },
+        { "at": [-1.50, 4.1], "aim": [-2.90, 4.05, 0.5], "watts": 190 },
+        { "at": [-1.50, 2.8], "aim": [-1.75, 3.00, 0.9], "watts": 150 },
+        { "at": [-1.50, 6.4], "aim": [-0.30, 6.00, 0.6], "watts": 220 } ] },
+      { "rail": [[1.50, 1.5], [1.50, 7.8]], "z": 3.55, "kelvin": 2700, "fixtures": [
+        { "at": [1.50, 5.5], "aim": [1.95, 5.50, 0.7], "watts": 180 },
+        { "at": [1.50, 4.1], "aim": [2.90, 4.05, 0.5], "watts": 190 },
+        { "at": [1.50, 6.4], "aim": [0.30, 6.00, 0.6], "watts": 220 },
+        { "at": [1.50, 2.6], "aim": [0.00, 4.40, 0.0], "watts": 110 } ] }
     ]
   },
 
   "stations": [
-    { "id": "d1", "name": "Drums", "kind": "drum", "spots": [ { "id": "d1.kit", "kind": "kit", "pos": [0.40, 10.30, 0.20], "yaw": 0 } ] },
+    { "id": "d1", "name": "Drums", "kind": "drum", "spots": [ { "id": "d1.kit", "kind": "kit", "pos": [0.0, 6.00, 0.20], "yaw": 0 } ] },
     { "id": "b1", "name": "Bass", "kind": "stringed", "spots": [
-      { "id": "b1.stand", "kind": "stand", "pos": [-1.45, 9.00, 0.0], "yaw": 53 },
-      { "id": "b1.amp", "kind": "amp", "pos": [-2.35, 9.90, 0.0], "yaw": 50 } ] },
+      { "id": "b1.stand", "kind": "stand", "pos": [-1.75, 5.30, 0.0], "yaw": 28 },
+      { "id": "b1.amp", "kind": "amp", "pos": [-2.50, 6.10, 0.0], "yaw": 31 } ] },
     { "id": "g1", "name": "Guitar 1", "kind": "stringed", "spots": [
-      { "id": "g1.stand", "kind": "stand", "pos": [-2.00, 7.20, 0.0], "yaw": 99 },
-      { "id": "g1.amp", "kind": "amp", "pos": [-2.95, 7.80, 0.0], "yaw": 87 } ] },
-    { "id": "v1", "name": "Vocals", "kind": "vocal", "spots": [ { "id": "v1.mic", "kind": "mic", "pos": [0.40, 5.40, 0.0], "yaw": 0 } ] },
+      { "id": "g1.stand", "kind": "stand", "pos": [-2.50, 3.70, 0.0], "yaw": 56 },
+      { "id": "g1.amp", "kind": "amp", "pos": [-3.30, 4.40, 0.0], "yaw": 54 } ] },
+    { "id": "v1", "name": "Vocals", "kind": "vocal", "spots": [ { "id": "v1.mic", "kind": "mic", "pos": [-1.60, 3.20, 0.0], "yaw": -45 } ] },
     { "id": "g2", "name": "Guitar 2", "kind": "stringed", "spots": [
-      { "id": "g2.stand", "kind": "stand", "pos": [2.30, 7.00, 0.0], "yaw": -107 },
-      { "id": "g2.amp", "kind": "amp", "pos": [3.15, 7.70, 0.0], "yaw": -88 } ] },
-    { "id": "k1", "name": "Keys", "kind": "keys", "spots": [ { "id": "k1.keys", "kind": "keys", "pos": [2.35, 9.20, 0.0], "yaw": 129 } ] }
+      { "id": "g2.stand", "kind": "stand", "pos": [2.50, 3.70, 0.0], "yaw": -56 },
+      { "id": "g2.amp", "kind": "amp", "pos": [3.30, 4.40, 0.0], "yaw": -54 } ] },
+    { "id": "k1", "name": "Keys", "kind": "keys", "spots": [ { "id": "k1.keys", "kind": "keys", "pos": [1.95, 5.50, 0.0], "yaw": 115 } ] }
   ],
 
   "foreground": [
-    { "id": "boothGlass", "kind": "window", "x": [1.9, 3.4], "z": [1.10, 2.10], "y": 13.70 },
-    { "id": "oh.d1.L", "kind": "overhead", "base": [-0.70, 9.45, 0.20], "mic": [-0.15, 9.85, 2.30] },
-    { "id": "oh.d1.R", "kind": "overhead", "base": [1.50, 9.45, 0.20], "mic": [0.95, 9.85, 2.30] }
+    { "id": "boothGlass", "kind": "window", "x": [1.55, 2.55], "z": [1.10, 2.10], "y": 8.50 },
+    { "id": "oh.d1.L", "kind": "overhead", "base": [-1.10, 5.15, 0.20], "mic": [-0.55, 5.55, 2.30] },
+    { "id": "oh.d1.R", "kind": "overhead", "base": [1.10, 5.15, 0.20], "mic": [0.55, 5.55, 2.30] }
   ],
 
   "band": { "d1.kit": "drums_blue", "b1.stand": "pjbass", "b1.amp": "darkglass_8x10_b7k", "g1.stand": "strat", "g1.amp": "toneking_cream",
             "v1.mic": "mic", "g2.stand": "lespaul", "g2.amp": "nolly_crunch_lead", "k1.keys": "keys" },
+  "cymbals": "brushed bronze; the kit model's shared grey metal becomes darker chrome",
 
   "views": {
-    "note": "Eye height 1.2 to 1.6 m, wide lenses (20 to 24 mm). heading: degrees about Z, 0 looks into the room (+Y), 90 looks left (-X), 180 back at the control room. pitch: degrees, negative looks down.",
-    "a_behind_drums": { "pos": [1.35, 12.10, 1.60], "heading": 166, "pitch": -12, "lens": 22, "what": "standing behind the drummer, looking out at the band" },
-    "b_middle": { "pos": [0.40, 6.40, 1.45], "heading": 0, "pitch": -6, "lens": 22, "what": "standing in the middle of the circle, facing the drums" },
-    "c_door": { "pos": [-3.55, 0.75, 1.55], "heading": -30, "pitch": -7, "lens": 22, "what": "just inside the control-room door, at the edge of the circle" },
-    "d_corner": { "pos": [4.35, 0.60, 1.55], "heading": 30, "pitch": -7, "lens": 20, "what": "a wider establishing view from the front-right corner" },
-    "e_guitar_left": { "pos": [-1.05, 5.45, 1.25], "heading": -3, "pitch": -5, "lens": 22, "what": "Guitar 1's strat close at the left edge, the kit on its rug in the middle, the room behind (the reference photos' kind)" },
-    "look_left": { "pos": [0.40, 6.40, 1.45], "heading": 60, "pitch": -10, "lens": 22, "what": "from the middle, turned left" },
-    "look_centre": { "pos": [0.40, 6.40, 1.45], "heading": 0, "pitch": -10, "lens": 22, "what": "from the middle, facing the drums" },
-    "look_right": { "pos": [0.40, 6.40, 1.45], "heading": -60, "pitch": -10, "lens": 22, "what": "from the middle, turned right" }
+    "note": "heading: degrees about Z, 0 looks into the room (+Y) at the kit, 90 looks left (-X). pitch: degrees, negative looks down. width: render width (default from the command line).",
+    "home_a": { "pos": [0.0, 0.45, 1.50], "heading": 0, "pitch": -7, "lens": 18, "what": "home: from the open end, 1.5 m, 18 mm" },
+    "home_b": { "pos": [0.0, 0.30, 1.60], "heading": 0, "pitch": -8, "lens": 20, "what": "home: a step back and a little higher, 20 mm" },
+    "home_c": { "pos": [0.0, 0.90, 1.40], "heading": 0, "pitch": -6, "lens": 17, "what": "home: a step in and lower, 17 mm" },
+    "p_drums": { "pos": [0.55, 7.55, 1.75], "heading": 172, "pitch": -27, "lens": 24, "what": "drums: from behind the drummer, over the right shoulder" },
+    "p_guitar1": { "pos": [-1.25, 1.95, 1.50], "heading": 39, "pitch": -15, "lens": 24, "what": "guitar 1: the strat and the cream combo" },
+    "p_bass": { "pos": [-0.90, 3.90, 1.50], "heading": 34, "pitch": -14, "lens": 24, "what": "bass: the P-J bass and the 8x10 cab" },
+    "p_vocals": { "pos": [-2.45, 2.20, 1.60], "heading": -29, "pitch": -9, "lens": 24, "what": "vocals: over the singer's shoulder, the mic in front and the band beyond" }
+  },
+  "moves": {
+    "note": "frames of the camera moving between two views, eased in and out, endpoints included",
+    "home_to_bass": { "from": "home_a", "to": "p_bass", "inbetween": 6, "width": 750 }
   }
 }
