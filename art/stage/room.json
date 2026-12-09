@@ -103,57 +103,57 @@
   },
 
   "stations": [
-    { "id": "d1", "name": "Drum riser", "kind": "drum", "note": "the riser", "spots": [
+    { "id": "d1", "name": "Drum riser", "kind": "drum", "tag": {"under": "d1.kit", "float": true}, "note": "the riser", "spots": [
       { "id": "d1.kit", "kind": "kit", "pos": [0.40, 10.30, 0.20], "yaw": 0 },
       { "id": "d1.mic", "kind": "mic", "pos": [-1.35, 10.30, 0.0], "yaw": 0, "boom": "over the hi-hat side" } ] },
-    { "id": "d2", "name": "Second kit", "kind": "drum", "note": "on the floor, on its own rug", "spots": [
+    { "id": "d2", "name": "Second kit", "kind": "drum", "tag": {"under": "d2.kit", "float": true}, "note": "on the floor, on its own rug", "spots": [
       { "id": "d2.kit", "kind": "kit", "pos": [-3.42, 10.50, 0.0], "yaw": 0 },
       { "id": "d2.mic", "kind": "mic", "pos": [-2.00, 8.90, 0.0], "yaw": 0, "boom": "swung back toward the kit" } ] },
-    { "id": "k1", "name": "Right keys", "kind": "keys", "tag": { "float": false, "dx": 1.2 }, "spots": [
+    { "id": "k1", "name": "Right keys", "kind": "keys", "tag": {"under": "k1.keys"}, "spots": [
       { "id": "k1.keys", "kind": "keys", "pos": [0.90, 7.70, 0.0], "yaw": 0 },
       { "id": "k1.mic", "kind": "mic", "pos": [0.90, 6.75, 0.0], "yaw": 0 } ] },
-    { "id": "k2", "name": "Left keys", "kind": "keys", "spots": [
+    { "id": "k2", "name": "Left keys", "kind": "keys", "tag": {"under": "k2.keys"}, "spots": [
       { "id": "k2.keys", "kind": "keys", "pos": [-1.00, 7.90, 0.0], "yaw": 0 },
       { "id": "k2.mic", "kind": "mic", "pos": [-1.00, 6.95, 0.0], "yaw": 0 } ] },
-    { "id": "s1", "name": "Left wall", "kind": "stringed", "note": "left wall; amp against the wall, stand A in front of it and stand B beside A; the mic stands away to the right, by the left keys", "spots": [
+    { "id": "s1", "name": "Left wall", "kind": "stringed", "tag": {"under": "s1.standA", "float": true}, "note": "left wall; amp against the wall, stand A in front of it and stand B beside A; the mic stands away to the right, by the left keys", "spots": [
       { "id": "s1.amp", "kind": "amp", "pos": [-4.25, 8.50, 0.0], "yaw": 0 },
       { "id": "s1.standA", "kind": "stand", "pos": [-4.40, 7.60, 0.0], "yaw": 0 },
       { "id": "s1.standB", "kind": "stand", "pos": [-3.85, 7.60, 0.0], "yaw": 0 },
       { "id": "s1.mic", "kind": "mic", "pos": [-2.35, 6.85, 0.0], "yaw": 0 } ] },
-    { "id": "s2", "name": "Right wall", "kind": "stringed", "tag": { "float": false, "dx": 1.05, "dy": 0.2 }, "note": "right wall; amp against the wall, stand A to its left with stand B between them, mic in front of stand A", "spots": [
+    { "id": "s2", "name": "Right wall", "kind": "stringed", "tag": {"under": "s2.standA"}, "note": "right wall; amp against the wall, stand A to its left with stand B between them, mic in front of stand A", "spots": [
       { "id": "s2.amp", "kind": "amp", "pos": [4.25, 8.60, 0.0], "yaw": 0 },
       { "id": "s2.standA", "kind": "stand", "pos": [2.35, 7.90, 0.0], "yaw": 0 },
       { "id": "s2.standB", "kind": "stand", "pos": [2.90, 7.90, 0.0], "yaw": 0 },
       { "id": "s2.mic", "kind": "mic", "pos": [2.35, 6.95, 0.0], "yaw": 0 } ] },
-    { "id": "s3", "name": "Front left", "kind": "stringed", "note": "front left", "spots": [
+    { "id": "s3", "name": "Front left", "kind": "stringed", "tag": {"under": "s3.standA", "dx": 0.15}, "note": "front left", "spots": [
       { "id": "s3.amp", "kind": "amp", "pos": [-2.40, 4.40, 0.0], "yaw": 0 },
       { "id": "s3.standA", "kind": "stand", "pos": [-3.45, 3.70, 0.0], "yaw": 0 },
       { "id": "s3.standB", "kind": "stand", "pos": [-2.90, 3.75, 0.0], "yaw": 0 },
       { "id": "s3.mic", "kind": "mic", "pos": [-2.20, 3.10, 0.0], "yaw": 0 } ] },
-    { "id": "s4", "name": "Front right", "kind": "stringed", "note": "front right", "spots": [
+    { "id": "s4", "name": "Front right", "kind": "stringed", "tag": {"under": "s4.standA"}, "note": "front right", "spots": [
       { "id": "s4.amp", "kind": "amp", "pos": [2.50, 4.60, 0.0], "yaw": 0 },
       { "id": "s4.standA", "kind": "stand", "pos": [1.45, 3.90, 0.0], "yaw": 0 },
       { "id": "s4.standB", "kind": "stand", "pos": [0.90, 4.05, 0.0], "yaw": 0 },
       { "id": "s4.mic", "kind": "mic", "pos": [2.50, 3.35, 0.0], "yaw": 0 } ] },
-    { "id": "s5", "name": "Front middle", "kind": "stringed", "tag": { "dx": 0.10 }, "note": "centre", "spots": [
+    { "id": "s5", "name": "Front middle", "kind": "stringed", "tag": {"under": "s5.standA"}, "note": "centre", "spots": [
       { "id": "s5.amp", "kind": "amp", "pos": [0.00, 5.75, 0.0], "yaw": 0 },
       { "id": "s5.standA", "kind": "stand", "pos": [-1.05, 5.05, 0.0], "yaw": 0 },
       { "id": "s5.standB", "kind": "stand", "pos": [-1.60, 5.05, 0.0], "yaw": 0 },
       { "id": "s5.mic", "kind": "mic", "pos": [0.00, 4.50, 0.0], "yaw": 0 } ] },
-    { "id": "s6", "name": "Beside the drums", "kind": "stringed", "note": "beside the riser", "spots": [
+    { "id": "s6", "name": "Beside the drums", "kind": "stringed", "tag": {"under": "s6.standA"}, "note": "beside the riser", "spots": [
       { "id": "s6.amp", "kind": "amp", "pos": [3.40, 11.60, 0.0], "yaw": 0 },
       { "id": "s6.standA", "kind": "stand", "pos": [2.35, 10.90, 0.0], "yaw": 0 },
       { "id": "s6.standB", "kind": "stand", "pos": [2.90, 10.95, 0.0], "yaw": 0 },
       { "id": "s6.mic", "kind": "mic", "pos": [3.55, 10.35, 0.0], "yaw": 0 } ] },
-    { "id": "v1", "name": "Front mic 2", "kind": "vocal", "spots": [ { "id": "v1.mic", "kind": "mic", "pos": [-0.45, 3.50, 0.0], "yaw": 0 } ] },
-    { "id": "v2", "name": "Front mic 3", "kind": "vocal", "spots": [ { "id": "v2.mic", "kind": "mic", "pos": [0.55, 3.30, 0.0], "yaw": 0 } ] },
-    { "id": "v3", "name": "Front mic 1", "kind": "vocal", "spots": [ { "id": "v3.mic", "kind": "mic", "pos": [-1.00, 2.20, 0.0], "yaw": 0 } ] },
-    { "id": "v4", "name": "Vocal booth", "kind": "vocal", "note": "the booth, seen through its window; shipped as an opaque patch", "spots": [
+    { "id": "v1", "name": "Front mic 2", "kind": "vocal", "tag": {"under": "v1.mic"}, "spots": [ { "id": "v1.mic", "kind": "mic", "pos": [-0.45, 3.50, 0.0], "yaw": 0 } ] },
+    { "id": "v2", "name": "Front mic 3", "kind": "vocal", "tag": {"under": "v2.mic"}, "spots": [ { "id": "v2.mic", "kind": "mic", "pos": [0.55, 3.30, 0.0], "yaw": 0 } ] },
+    { "id": "v3", "name": "Front mic 1", "kind": "vocal", "tag": {"under": "v3.mic"}, "spots": [ { "id": "v3.mic", "kind": "mic", "pos": [-1.00, 2.20, 0.0], "yaw": 0 } ] },
+    { "id": "v4", "name": "Vocal booth", "kind": "vocal", "tag": {"under": "v4.mic"}, "note": "the booth, seen through its window; shipped as an opaque patch", "spots": [
       { "id": "v4.mic", "kind": "mic", "pos": [2.75, 14.90, 0.0], "yaw": 0, "footprint": [0.55, 0.55, 1.65], "note": "mic at 1.55, pop filter top 1.65" } ] }
   ],
 
   "placeNames": "Design/03-stage.md revision P (c7606d0); front mics are numbered left to right in the picture: v3, v1, v2.",
-  "tags": { "note": "Design/03-stage.md P2: checked at the smallest room area, 816 pt across the safe frame", "safeWidthPt": 816, "widthPt": 120, "minWidthPt": 64, "heightPt": 18, "gapPt": 4, "floatAbovePt": 6, "tickPt": 4, "floorInFront": 0.12, "maxItemCover": 0.15, "floatIfFloorHidden": 0.15 },
+  "tags": { "note": "Design/03-stage.md P2: checked at the smallest room area, 816 pt across the safe frame", "safeWidthPt": 816, "widthPt": 120, "minWidthPt": 64, "heightPt": 18, "gapPt": 4, "floatAbovePt": 6, "tickPt": 4, "floorInFront": 0.12, "maxItemCover": 0.15, "maxOtherGear": 0.05, "floatIfFloorHidden": 0.15 },
   "prefer": {
     "drums":  ["d1", "d2"],
     "keys":   ["k1", "k2"],

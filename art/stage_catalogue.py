@@ -868,7 +868,7 @@ def job_tags():
             ys, xs = np.nonzero(G[u["id"]])
             top = ys.min() * 4
             cx = project((x + spec.get("dx", 0.0), y, z + u["fp"][2]))[0]
-            bottom = top - (tg["floatAbovePt"] + tg["tickPt"]) * pt
+            bottom = top - (tg["floatAbovePt"] + tg["tickPt"] + spec.get("lift", 0)) * pt
             return (cx - tw / 2, bottom - th, cx + tw / 2, bottom), (cx, bottom)
         if st["id"] == "d1":
             r = R["riser"]
@@ -908,7 +908,7 @@ def job_tags():
                     anchor=[round(anchor[0]), round(anchor[1])], overOtherGear=round(other_cover / area, 3), overOther=on,
                     ownDistPt=round(d_own / pt, 1), otherDistPt=round(d_other / pt, 1), nearestOther=nearest,
                     ownCover=round(own_cover, 3), insideSafe=inside,
-                    alone=inside and not on and d_own < d_other and own_cover <= tg["maxItemCover"])
+                    alone=inside and other_cover / area <= tg.get("maxOtherGear", 0.0) and d_own < d_other and own_cover <= tg["maxItemCover"])
 
     def widths(res):
         for k, q in res.items():
@@ -929,18 +929,19 @@ def job_tags():
     cands = {}
     for st in R["stations"]:
         cs = []
-        for dyi in range(-3, 5):
-            for dxi in range(-8, 9):
+        for dyi in range(-6, 11):
+            for dxi in range(-16, 17):
                 cs.append((abs(dxi) * 0.05 + abs(dyi) * 0.08, dict(dx=round(dxi * 0.05, 2), dy=round(dyi * 0.05, 2))))
-        for dxi in range(-8, 9):
-            cs.append((1.0 + abs(dxi) * 0.05, dict(float=True, dx=round(dxi * 0.05, 2))))
+        for lift in (0, 10, 20, 30, 45):
+            for dxi in range(-12, 13):
+                cs.append((1.0 + abs(dxi) * 0.05 + lift * 0.01, dict(float=True, dx=round(dxi * 0.05, 2), lift=lift)))
         cs.sort(key=lambda c_: c_[0])
         good = []
         for cost, spec in cs:
             q = judge(st, spec)
             if q["alone"]:
                 good.append(q)
-            if len(good) >= 40:
+            if len(good) >= 25:
                 break
         cands[st["id"]] = good or [judge(st, {})]
     res = {k: v[0] for k, v in cands.items()}
