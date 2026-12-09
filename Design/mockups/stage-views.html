@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Live Room: Stage mockups (revision Q: the whole room and a player&rsquo;s place)</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  /* ---------- Mockup scaffolding only (prefix mk-). Not part of the design system. ---------- */
+  html, body { margin: 0; background: #060606; }
+  body { padding: 24px 0 80px; }
+  .mk-cap { width: 1440px; margin: 44px auto 8px; font-size: 12px; color: var(--lr-text-2); line-height: 1.45; }
+  .mk-cap b { color: var(--lr-text-1); font-weight: 600; font-size: 13px; margin-right: 8px; }
+  .mk-cap:first-of-type { margin-top: 0; }
+  .mk-screen { width: 1440px; height: 900px; margin: 0 auto; position: relative; display: flex; flex-direction: column; overflow: hidden; outline: 1px solid #333; }
+  .mk-macbar { height: 24px; flex: none; display: flex; align-items: center; padding: 0 14px; background: #1d1d1d; color: #e8e8e8; font-size: 13px; border-bottom: 1px solid #000; }
+  .mk-macbar > span { padding: 0 9px; height: 22px; display: flex; align-items: center; }
+  .mk-macbar > span.app { font-weight: 600; }
+  .mk-macbar .right { margin-left: auto; color: #cfcfcf; }
+  .mk-window { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .mk-body { flex: 1; display: flex; min-height: 0; }
+  .mk-main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--lr-bg-1); }
+  .mk-logo { width: 18px; height: 18px; margin: 0 10px 0 70px; flex: none; }
+  .mk-master { display: flex; align-items: center; gap: 6px; }
+  .mk-master__meter { width: 132px; padding-right: 8px; }
+  .mk-master__meter .lr-scale { margin-top: 3px; }
+  .mk-steps { width: 1440px; margin: 12px auto 0; display: flex; gap: 12px; align-items: stretch; }
+  .mk-steps > .lr-window { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; }
+  .mk-arrow { align-self: center; flex: none; color: var(--lr-text-3); }
+  .mk-float { position: absolute; z-index: 20; }
+
+  /* ---------- Stage components (prefix st-). Built from tokens only. ---------- */
+  /* The room: the render, toned down to sit in neutral chrome, with the players' gear standing in it. */
+  .st-room { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--lr-bg-0); }
+  .st-room__world { position: absolute; left: 0; top: 0; width: 1572px; height: 786px; transform-origin: 0 0; }
+  .st-room__img { position: absolute; inset: 0; background: linear-gradient(var(--lr-bg-4) 0 45%, var(--lr-bg-3) 45% 100%); }
+  .st-room__img::after { content: ""; position: absolute; inset: 0; background: url(../../Assets/room.jpg) center / 100% 100% no-repeat; filter: saturate(.42) brightness(.46) contrast(1.06); }
+  .st-room__world img { position: absolute; filter: saturate(.8) brightness(.8); }
+  .st-room__world img.is-standby { filter: grayscale(1) brightness(.62); opacity: .6; }
+  .st-shadow { position: absolute; height: 22px; border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,.5), rgba(0,0,0,0)); }
+  .st-ring { position: absolute; height: 34px; border-radius: 50%; border: 1px solid var(--lr-sel); background: var(--lr-sel-fill); }
+  .st-room__shade { position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(to bottom, rgba(18,18,18,.85) 0, rgba(18,18,18,0) 70px),
+                linear-gradient(to right, rgba(18,18,18,.55) 0, rgba(18,18,18,0) 110px),
+                linear-gradient(to left, rgba(18,18,18,.55) 0, rgba(18,18,18,0) 110px); }
+  .st-room__corner { position: absolute; left: 8px; top: 6px; display: flex; align-items: center; gap: 6px; font-size: var(--lr-fs-s); color: var(--lr-text-3); }
+  .st-room__corner--r { left: auto; right: 8px; }
+
+  /* Player marker: a header and one compact channel strip per instrument, standing on the floor in front of the player's gear. */
+  .st-marker { --lr-id: var(--lr-id-other); position: absolute; width: 340px; background: var(--lr-bg-2); border: 1px solid var(--lr-line); border-left: 3px solid var(--lr-id); border-radius: var(--lr-r); box-shadow: 0 6px 16px rgba(0,0,0,.5); }
+  .st-marker__head { display: flex; align-items: center; gap: var(--lr-s3); height: var(--lr-h); padding: 0 var(--lr-s3); background: var(--lr-bg-3); border-bottom: 1px solid var(--lr-line); font-size: var(--lr-fs-s); color: var(--lr-text-3); white-space: nowrap; }
+  .st-marker__name { font-size: var(--lr-fs-l); font-weight: var(--lr-fw-bold); color: var(--lr-text-1); }
+  .st-marker__head svg { flex: none; }
+  .st-marker .lr-strip--row { border-left: 0; border-bottom: 0; padding-left: var(--lr-s3); }
+  .st-marker .lr-strip--row .lr-plate { padding-left: 0; }
+  .st-marker .lr-strip--row .lr-plate__name { font-weight: var(--lr-fw-med); }
+  .st-inst + .st-inst { border-top: 1px solid var(--lr-line-soft); }
+  .st-inst.is-recording { background: linear-gradient(var(--lr-rec-wash), var(--lr-rec-wash)); }
+  .st-inst.is-standby > * { opacity: .5; }
+  .st-inst.is-selected { background: var(--lr-bg-3); box-shadow: inset 0 0 0 1px var(--lr-sel); }
+  .st-inst.is-muted .st-sound { opacity: .45; }
+  .st-live { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--lr-bg-0); box-shadow: inset 0 0 0 1px var(--lr-tick); }
+  .st-live.is-on { background: var(--lr-mon); box-shadow: none; }
+  .st-live.is-fixed { visibility: hidden; }
+  .st-sound { display: flex; align-items: center; gap: var(--lr-s3); height: 17px; margin-top: -2px; padding: 0 var(--lr-s3) 3px 20px; font-size: var(--lr-fs-s); color: var(--lr-text-3); white-space: nowrap; overflow: hidden; }
+  .st-sound > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  .st-sound .lr-dot { width: 6px; height: 6px; }
+  .st-sound__note { margin-left: auto; color: var(--lr-text-1); font-weight: var(--lr-fw-bold); }
+  .st-marker.is-selected { background: var(--lr-bg-3); outline: 1px solid var(--lr-sel); }
+  .st-marker.is-selected .st-marker__head { background: var(--lr-bg-5); }
+  .st-marker--narrow { width: 196px; }
+  .st-marker--narrow .lr-strip--row .lr-meter { flex: 0 0 44px; }
+  .st-grip { width: 8px; height: 10px; flex: none; background: radial-gradient(circle, var(--lr-text-3) 1px, transparent 1.2px) 0 0 / 4px 4px; }
+  .st-cents { position: relative; width: 64px; height: 6px; background: var(--lr-bg-0); border: 1px solid var(--lr-line-soft); flex: none; }
+  .st-cents::before { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--lr-tick); }
+  .st-cents::after { content: ""; position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; left: calc(var(--pos, .5) * 100%); background: var(--lr-mon); }
+
+  /* Toolbar bits */
+  .st-beats { display: inline-flex; gap: 3px; margin: 0 var(--lr-s2); }
+  .st-beats i { width: 7px; height: 7px; border-radius: 50%; background: var(--lr-bg-0); box-shadow: inset 0 0 0 1px var(--lr-line-soft); }
+  .st-beats i.is-on { background: var(--lr-lit); box-shadow: none; }
+  .st-record { padding: 0 14px; font-size: var(--lr-fs-m); min-width: 132px; }
+  .st-edited { width: 5px; height: 5px; border-radius: 50%; background: var(--lr-text-2); flex: none; }
+
+  /* Inspector */
+  .st-insp { width: 300px; flex: none; border-left: 1px solid var(--lr-line); overflow: hidden; }
+  .st-insp .lr-row > label { flex-basis: 70px; }
+  .st-insp .lr-section:first-of-type { border-top: 0; }
+  .st-insp .lr-strip--row { border-left-width: 3px; }
+  .st-insp__who { display: flex; align-items: center; gap: var(--lr-s3); padding: var(--lr-s3) var(--lr-s4); border-bottom: 1px solid var(--lr-line); border-left: 3px solid var(--lr-id); background: var(--lr-bg-3); }
+  .st-insp__list .st-inst { border-bottom: 1px solid var(--lr-line-soft); }
+  .st-insp__list .st-inst + .st-inst { border-top: 0; }
+  .st-insp__list .lr-strip--row { border-left: 0; border-bottom: 0; padding-left: var(--lr-s4); }
+  .st-insp__list .lr-strip--row .lr-plate { padding-left: 0; }
+  .st-insp__list .lr-strip--row .lr-fader { flex: 0 1 56px; }
+  .st-chain { display: flex; align-items: center; padding: var(--lr-s2) 0; }
+  .st-chain .lr-slot { flex: 0 1 auto; min-width: 0; padding: 0 5px; }
+  .st-chain .lr-slot.is-sel { box-shadow: inset 0 0 0 1px var(--lr-sel); }
+  .st-chain i { flex: 1 1 4px; min-width: 4px; height: 1px; background: var(--lr-tick); }
+  .st-mixrow { display: grid; grid-template-columns: 78px 1fr 62px; gap: var(--lr-s3); align-items: center; height: 20px; font-size: var(--lr-fs-s); }
+  .st-mixrow .lr-slot { height: 16px; }
+  .st-foot { margin-top: auto; display: flex; gap: var(--lr-s2); padding: var(--lr-s3) var(--lr-s4); border-top: 1px solid var(--lr-line); background: var(--lr-bg-3); }
+
+  /* Lower zone: Drum kit */
+  .st-lower { flex: none; display: flex; flex-direction: column; border-top: 1px solid var(--lr-line); background: var(--lr-bg-2); }
+  .st-lower__head { display: flex; align-items: stretch; height: var(--lr-h); background: var(--lr-bg-3); border-bottom: 1px solid var(--lr-line); font-size: var(--lr-fs-s); }
+  .st-lower__head > .r { margin-left: auto; display: flex; align-items: center; gap: var(--lr-s4); padding-right: var(--lr-s3); color: var(--lr-text-3); }
+  .st-lower__body { flex: 1; display: flex; min-height: 0; }
+  .st-col { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--lr-line); }
+  .st-col:last-child { border-right: 0; }
+  .st-col__title { height: 20px; flex: none; display: flex; align-items: center; gap: var(--lr-s3); padding: 0 var(--lr-s4); font-size: var(--lr-fs-s); font-weight: var(--lr-fw-bold); color: var(--lr-text-2); border-bottom: 1px solid var(--lr-line-soft); white-space: nowrap; }
+  .st-col__title .w { font-weight: var(--lr-fw); color: var(--lr-text-3); margin-left: auto; }
+  .st-art { display: grid; grid-template-columns: 112px 1fr auto auto auto; gap: var(--lr-s2) var(--lr-s3); align-items: center; padding: 0 var(--lr-s4); height: 24px; border-bottom: 1px solid var(--lr-line-soft); font-size: var(--lr-fs-s); white-space: nowrap; }
+  .st-art.is-learning { background: var(--lr-sel-row); }
+  .st-note { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; margin-right: 3px; background: var(--lr-bg-0); border: 1px solid var(--lr-line-soft); border-radius: var(--lr-r); color: var(--lr-text-1); font-size: var(--lr-fs-s); }
+  .st-note.is-new { border-color: var(--lr-sel); }
+  .st-btn-s { height: var(--lr-h-s); padding: 0 var(--lr-s3); }
+  .st-pedal { position: relative; width: 26px; flex: none; background: var(--lr-bg-0); border: 1px solid var(--lr-line-soft); }
+  .st-pedal__fill { position: absolute; left: 0; right: 0; top: 0; height: calc(var(--pos) * 100%); background: var(--lr-bg-5); border-bottom: 2px solid var(--lr-text-1); }
+  .st-pedal__zones { position: relative; flex: 1; font-size: var(--lr-fs-s); color: var(--lr-text-2); }
+  .st-pedal__zones span { position: absolute; left: 0; right: 0; top: calc(var(--at) * 100%); height: 1px; background: var(--lr-tick); }
+  .st-pedal__zones span b { position: absolute; left: 6px; top: 3px; font-weight: var(--lr-fw); white-space: nowrap; }
+  .st-pedal__zones span em { position: absolute; right: 0; top: -8px; font-style: normal; color: var(--lr-text-3); background: var(--lr-bg-2); padding-left: 4px; }
+  .st-pedal__zones span.is-now b { color: var(--lr-text-1); font-weight: var(--lr-fw-bold); }
+
+  /* Sheets and popovers */
+  .st-sheet__body { display: flex; min-height: 0; flex: 1; }
+  .st-sheet__nav { width: 190px; flex: none; background: var(--lr-bg-1); border-right: 1px solid var(--lr-line); padding: var(--lr-s2) 0; }
+  .st-sheet__page { flex: 1; padding: var(--lr-s5) var(--lr-s6); min-width: 0; }
+  .st-sheet__page .lr-row > label { flex-basis: 84px; }
+  .st-sheet__foot { display: flex; align-items: center; gap: var(--lr-s3); justify-content: flex-end; padding: var(--lr-s4) var(--lr-s5); border-top: 1px solid var(--lr-line); background: var(--lr-bg-3); }
+  .st-inrow { white-space: nowrap; display: grid; grid-template-columns: 14px 62px 1fr 40px; gap: var(--lr-s4); align-items: center; height: 22px; padding: 0 var(--lr-s3); font-size: var(--lr-fs-s); border-bottom: 1px solid var(--lr-line-soft); }
+  .st-inrow.is-selected { background: var(--lr-sel-row); color: var(--lr-text-1); }
+  .st-radio { width: 10px; height: 10px; border-radius: 50%; background: var(--lr-bg-0); border: 1px solid var(--lr-tick); }
+  .st-radio.is-on { background: var(--lr-lit); box-shadow: inset 0 0 0 2px var(--lr-bg-0); border-color: var(--lr-lit); }
+  .st-inwell { background: var(--lr-bg-1); border: 1px solid var(--lr-line-soft); }
+  .st-step { display: flex; align-items: center; gap: var(--lr-s3); height: var(--lr-h); padding: 0 var(--lr-s4); background: var(--lr-bg-3); border-bottom: 1px solid var(--lr-line); font-size: var(--lr-fs-s); color: var(--lr-text-3); }
+  .st-step b { color: var(--lr-text-1); font-weight: var(--lr-fw-bold); font-size: var(--lr-fs-l); }
+  .st-step .n { margin-left: auto; }
+  .st-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--lr-s2); }
+  .st-type { white-space: nowrap; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--lr-s2); height: 76px; padding: var(--lr-s2); background: var(--lr-bg-4); border: 1px solid var(--lr-line-ctl); border-radius: var(--lr-r); font-size: var(--lr-fs-s); color: var(--lr-text-1); }
+  .st-type img { height: 46px; filter: saturate(.8) brightness(.9); }
+  .st-type.is-selected { background: var(--lr-bg-5); outline: 1px solid var(--lr-sel); }
+  .st-setrow { display: grid; grid-template-columns: 14px 20px 1fr 120px 52px; gap: var(--lr-s3); align-items: center; height: 24px; padding: 0 var(--lr-s4); font-size: var(--lr-fs-m); color: var(--lr-text-2); border-bottom: 1px solid var(--lr-line-soft); white-space: nowrap; }
+  .st-setrow.is-selected { background: var(--lr-sel-row); color: var(--lr-text-1); }
+  .st-setrow .nm { color: var(--lr-text-1); overflow: hidden; text-overflow: ellipsis; }
+  .st-setrow .dim { color: var(--lr-text-3); font-size: var(--lr-fs-s); overflow: hidden; text-overflow: ellipsis; }
+  .st-qr { width: 84px; height: 84px; flex: none; background:
+      conic-gradient(var(--lr-text-1) 25%, var(--lr-bg-0) 0 50%, var(--lr-text-1) 0 75%, var(--lr-bg-0) 0) 0 0 / 12px 12px,
+      var(--lr-bg-0); border: 4px solid var(--lr-text-1); }
+
+  /* ---------- Revision 2026-12-07: one home per setting ---------- */
+  .st-room { position: relative; overflow: hidden; background: var(--lr-bg-0); }
+  .st-room__img2 { position: absolute; background: url(../../Assets/room.jpg) center / 100% 100% no-repeat; filter: saturate(.42) brightness(.46) contrast(1.06); }
+  .st-room > img { position: absolute; filter: saturate(.8) brightness(.8); }
+  .st-room > img.is-standby { filter: grayscale(1) brightness(.62); opacity: .6; }
+  .st-room > img.st-amp { filter: saturate(.6) brightness(.55); }
+  .st-leaders { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .st-ring--hover { border-color: var(--lr-text-3); background: rgba(255,255,255,.04); }
+  .st-marker.is-hover { outline: 1px solid var(--lr-text-3); }
+  .st-m2 { box-shadow: 0 4px 12px rgba(0,0,0,.45); }
+  .st-m2 .lr-strip--row .lr-meter { flex: 1 1 36px; max-width: 96px; margin-right: 6px; }
+  .st-m2 .lr-strip--row .lr-plate { flex: 1 1 48px; }
+  .st-m2 .lr-lbs { display: inline-flex; gap: 2px; }
+  .st-mixlink { display: inline-flex; align-items: center; gap: 4px; padding: 0 4px; height: 18px; border-radius: var(--lr-r); color: var(--lr-text-2); font-size: var(--lr-fs-s); }
+  .st-mixlink.is-warn { color: var(--lr-warn); }
+  .st-warnline { display: flex; align-items: center; gap: 6px; height: 17px; padding: 0 8px 2px 22px; font-size: var(--lr-fs-s); color: var(--lr-warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .st-warnline .lr-dot { width: 6px; height: 6px; flex: none; }
+  .st-warnline.is-bad { color: var(--lr-bad); } .st-warnline.is-grey { color: var(--lr-text-3); }
+  .st-warnline--head { padding-left: 8px; border-bottom: 1px solid var(--lr-line-soft); height: 19px; }
+  .st-inst.is-recording .st-warnline { background: none; }
+  .st-notice { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 4px 10px; background: rgba(18,18,18,.85); border: 1px solid var(--lr-line-soft); border-radius: var(--lr-r-l); color: var(--lr-warn); font-size: var(--lr-fs-s); white-space: nowrap; }
+  .st-insp { width: 300px; flex: none; }
+  .st-listwrap { border-top: 1px solid var(--lr-line-soft); }
+  .st-list { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px 0 9px; border-left: 3px solid var(--lr-id); border-bottom: 1px solid var(--lr-line-soft); font-size: var(--lr-fs-s); }
+  .st-list__name { flex: 1; color: var(--lr-text-1); font-size: var(--lr-fs-m); }
+  .st-list .lr-dot { width: 6px; height: 6px; }
+  .st-list.is-selected { background: var(--lr-sel-row); }
+  .st-list--add { border-left-color: transparent; color: var(--lr-text-2); gap: 6px; }
+  .st-warntext { color: var(--lr-warn); }
+  .st-remove { color: var(--lr-bad); }
+  .st-srcmenu { position: absolute; z-index: 30; left: 62px; top: 228px; width: 236px; }
+  .st-emptycard { position: absolute; inset: 0; height: auto; }
+  .mk-cap b { margin-right: 6px; }
+
+  /* ---------- Revision P: the photoreal Stage ---------- */
+  .pr-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .pr-room { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--lr-bg-0); }
+  .pr-plate { position: absolute; background: url(img/stage-proof-plate.jpg) 0 0 / 100% 100% no-repeat; }
+  .pr-fade { position: absolute; pointer-events: none; }
+  .pr-room > img, .pr-room > svg.pr-g { position: absolute; }
+  .pr-ol-sel { filter: url(#ol-sel); } .pr-ol-inst { filter: url(#ol-inst); } .pr-ol-hov { filter: url(#ol-hov); }
+  .pr-house-kit { filter: sepia(.9) saturate(.55) brightness(.78); }
+  .pr-house-kit.pr-ol-hov { filter: sepia(.9) saturate(.55) brightness(.78) url(#ol-hov); }
+  .pr-shadow { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,.42), rgba(0,0,0,0)); }
+  .pr-patch { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, rgba(255,255,255,.5), rgba(255,255,255,.28) 75%, rgba(255,255,255,.1)); border: 1px solid rgba(255,255,255,.85); box-sizing: border-box; }
+  .pr-patch.is-target { background: radial-gradient(closest-side, rgba(255,252,240,.7), rgba(255,252,240,.3) 70%, rgba(255,252,240,.05)); border: 2px solid var(--lr-sel); }
+  .pr-patch.is-here { border: 1px dashed var(--lr-sel); }
+  .pr-tag { position: absolute; z-index: 6; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; height: 18px; padding: 0 6px 0 5px; background: rgba(34,34,34,.9); border: 1px solid var(--lr-line); border-left: 3px solid var(--lr-id); border-radius: var(--lr-r); font-size: var(--lr-fs-s); font-weight: 600; color: var(--lr-text-1); white-space: nowrap; max-width: 120px; box-sizing: border-box; }
+  .pr-tag > span { overflow: hidden; text-overflow: ellipsis; }
+  .pr-tag .lr-dot { width: 6px; height: 6px; flex: none; }
+  .pr-tag.is-float::after { content: ""; position: absolute; left: 50%; bottom: -5px; margin-left: -4px; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 4px solid rgba(34,34,34,.9); }
+  .pr-tag.is-selected { background: var(--lr-bg-5); outline: 1px solid var(--lr-sel); }
+  .pr-tag.is-hover { background: var(--lr-bg-4); }
+  .pr-tag.is-ghost { opacity: .45; }
+  .pr-tag.is-drag { z-index: 9; transform: none; max-width: none; background: var(--lr-bg-3); box-shadow: 0 6px 16px rgba(0,0,0,.55); }
+  .pr-tag.is-drag em { font-style: normal; font-weight: 400; color: var(--lr-text-2); margin-left: 4px; }
+  .pr-offer { position: absolute; z-index: 6; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px 0 6px; background: rgba(42,42,42,.92); border: 1px solid var(--lr-line-soft); border-radius: var(--lr-r); font-size: var(--lr-fs-s); color: var(--lr-text-1); white-space: nowrap; }
+  .pr-notice { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 7; display: flex; align-items: center; gap: 6px; padding: 4px 10px; background: rgba(18,18,18,.88); border: 1px solid var(--lr-line-soft); border-radius: var(--lr-r-l); color: var(--lr-warn); font-size: var(--lr-fs-s); white-space: nowrap; }
+  .pr-notice .lr-dot { width: 6px; height: 6px; }
+  .pr-ph { position: absolute; right: 8px; top: 6px; z-index: 7; font-size: 11px; color: rgba(20,20,20,.55); }
+
+  /* The band strip */
+  .pr-strip { position: relative; flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 4px 8px; background: var(--lr-bg-1); border-top: 1px solid var(--lr-line); overflow: hidden; box-sizing: border-box; }
+  .pr-strip .st-marker { position: relative; flex: none; box-shadow: none; }
+  .pr-div { flex: none; align-self: stretch; width: 1px; background: var(--lr-line-soft); margin: 0 -2px; }
+  .pr-more { position: absolute; top: 0; bottom: 0; z-index: 3; width: 44px; display: flex; align-items: center; justify-content: flex-end; padding-right: 6px; gap: 4px; box-sizing: border-box;
+             background: linear-gradient(to right, rgba(26,26,26,0), var(--lr-bg-1) 40%); font-size: var(--lr-fs-s); color: var(--lr-text-1); }
+  .pr-more--r { right: 0; }
+  .pr-more--l { left: 0; justify-content: flex-start; padding: 0 0 0 6px; background: linear-gradient(to left, rgba(26,26,26,0), var(--lr-bg-1) 40%); }
+  .pr-more b { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 5px; background: var(--lr-bg-4); border: 1px solid var(--lr-line-ctl); border-radius: var(--lr-r); font-weight: 500; }
+  .pr-more .lr-dot { width: 6px; height: 6px; }
+  .pr-nir { display: flex; align-items: center; height: 19px; padding: 0 8px; border-bottom: 1px solid var(--lr-line-soft); font-size: var(--lr-fs-s); color: var(--lr-text-3); white-space: nowrap; }
+  .st-warnline.is-mute { color: var(--lr-mute); text-decoration: underline; text-underline-offset: 2px; }
+  .pr-empty { display: flex; flex-direction: column; gap: 6px; padding: 8px 6px; }
+  .pr-empty__title { font-size: var(--lr-fs-l); font-weight: 600; color: var(--lr-text-1); }
+  .pr-empty__row { display: flex; align-items: center; gap: 10px; font-size: var(--lr-fs-s); color: var(--lr-text-2); }
+
+  /* Player settings additions */
+  .pr-x { margin-left: auto; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--lr-text-3); font-size: 15px; }
+  .pr-ps-head { display: flex; align-items: center; }
+  .pr-note { padding: 0 8px 4px 78px; font-size: var(--lr-fs-s); color: var(--lr-text-3); line-height: 1.35; }
+  .pr-menu { position: absolute; z-index: 30; width: 268px; }
+  .pr-menu .lr-menu__item .r { margin-left: auto; padding-left: 16px; color: var(--lr-text-3); font-size: var(--lr-fs-s); }
+  .pr-menu .lr-menu__item.is-disabled .r { color: var(--lr-text-off); }
+
+  /* Details row */
+  .pr-details { width: 1440px; margin: 10px auto 0; display: flex; gap: 16px; align-items: flex-start; }
+  .pr-card { background: var(--lr-bg-2); border: 1px solid var(--lr-line); border-radius: var(--lr-r-l); box-shadow: 0 10px 30px rgba(0,0,0,.55); overflow: hidden; }
+  .pr-card__title { height: 26px; display: flex; align-items: center; justify-content: center; background: var(--lr-bg-3); border-bottom: 1px solid var(--lr-line); font-size: var(--lr-fs-l); font-weight: 500; color: var(--lr-text-1); }
+  .pr-standline { padding: 8px 14px; border-bottom: 1px solid var(--lr-line-soft); font-size: var(--lr-fs-m); color: var(--lr-text-2); line-height: 1.4; }
+  .pr-standline b { color: var(--lr-text-1); font-weight: 600; }
+  .pr-standline .k { display: block; font-size: 11px; color: var(--lr-text-3); margin-bottom: 2px; }
+  .pr-cred { padding: 10px 14px; font-size: var(--lr-fs-s); color: var(--lr-text-2); line-height: 1.45; }
+  .pr-cred h4 { margin: 10px 0 4px; font-size: var(--lr-fs-s); font-weight: 600; color: var(--lr-text-1); }
+  .pr-cred .row { padding: 5px 0; border-bottom: 1px solid var(--lr-line-soft); }
+  .pr-cred .row b { color: var(--lr-text-1); font-weight: 500; }
+  .pr-cred a { color: var(--lr-sel); text-decoration: underline; text-underline-offset: 2px; }
+  .pr-cred .dim { color: var(--lr-text-3); }
+
+  /* ---------- Revision Q: views (prefix q-). Built from tokens only. ---------- */
+  .q-room { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--lr-bg-0); }
+  .q-margin { position: absolute; inset: -40px; background-position: center; background-size: cover; filter: blur(16px) brightness(.55); }
+  .q-pic { position: absolute; background-size: 100% 100%; }
+  .q-room svg.q-ol { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  .q-head { position: absolute; left: 8px; top: 8px; z-index: 8; display: flex; align-items: center; gap: 6px; }
+  .q-head .lr-btn { height: 22px; gap: 4px; }
+  .q-head__who { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px 0 7px; background: rgba(34,34,34,.9); border: 1px solid var(--lr-line);
+                 border-left: 3px solid var(--lr-id); border-radius: var(--lr-r); box-sizing: border-box; white-space: nowrap; }
+  .q-head__name { font-size: var(--lr-fs-l); font-weight: 600; color: var(--lr-text-1); max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+  .q-head__place { font-size: var(--lr-fs-s); color: var(--lr-text-2); }
+  .q-head .lr-dot { width: 6px; height: 6px; }
+  .q-ptr { position: absolute; z-index: 10; width: 14px; height: 20px; }
+  .q-story { width: 1440px; margin: 10px auto 0; display: flex; gap: 12px; }
+  .q-shot { flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: var(--lr-fs-s); color: var(--lr-text-2); line-height: 1.4; }
+  .q-shot b { color: var(--lr-text-1); font-weight: 600; }
+  .q-frame { position: relative; height: 204px; overflow: hidden; background: var(--lr-bg-0); outline: 1px solid #333; }
+  .q-frame > i { position: absolute; inset: 0; background-size: 100% 100%; transform-origin: var(--ox) var(--oy); }
+  .q-details { width: 1440px; margin: 10px auto 0; display: flex; gap: 16px; align-items: flex-start; }
+  .q-col { display: flex; flex-direction: column; gap: 10px; font-size: var(--lr-fs-s); color: var(--lr-text-2); line-height: 1.4; }
+  .q-col h4 { margin: 0; font-size: var(--lr-fs-s); font-weight: 600; color: var(--lr-text-1); }
+  .q-swatch { position: relative; overflow: hidden; height: 44px; background: url(img/stage-q-guitar1.jpg) 0 18% / 140% auto; outline: 1px solid #333; }
+</style>
+</head>
+<body class="lr">
+<svg width="0" height="0" style="position:absolute"><defs>
+  <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="2.3 2.1"/><circle cx="8" cy="8" r="3.6" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 16 16"><path d="M5 1h6a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1zm.5 2v9h5V3zM7 13v1h2v-1z" fill-rule="evenodd"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9"/></symbol>
+  <symbol id="i-rec" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/></symbol>
+  <symbol id="i-click" viewBox="0 0 16 16"><path d="M6 2h4l3 12H3zm.9 1.5L5 12h6L9.1 3.5zM7.4 10l3.9-6 1 .7L8.6 10z" fill-rule="evenodd"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5V3z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 16 16"><path d="m6 3 5 5-5 5V3z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M7.2 3h1.6v4.2H13v1.6H8.8V13H7.2V8.8H3V7.2h4.2z"/></symbol>
+  <symbol id="i-window" viewBox="0 0 16 16"><path d="M2 3h12v10H2zm1.5 3v5.5h9V6z" fill-rule="evenodd"/></symbol>
+  <symbol id="i-tuner" viewBox="0 0 16 16"><path d="M5 1h1.5v5a1.5 1.5 0 0 0 3 0V1H11v5a3 3 0 0 1-2.25 2.9V15h-1.5V8.9A3 3 0 0 1 5 6z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 16 16"><path d="m4.1 3 3.9 3.9L11.9 3 13 4.1 9.1 8l3.9 3.9-1.1 1.1L8 9.1 4.1 13 3 11.9 6.9 8 3 4.1z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M2 7.2h8.5L7.6 4.3l1.1-1.1L13.5 8l-4.8 4.8-1.1-1.1 2.9-2.9H2z"/></symbol>
+<symbol id="i-hp" viewBox="0 0 16 16"></symbol></defs></svg>
+<svg width="0" height="0" style="position:absolute"><defs><filter id="ol-sel" x="-10%" y="-10%" width="120%" height="120%"><feComponentTransfer in="SourceAlpha" result="a"><feFuncA type="discrete" tableValues="0 0 1 1"/></feComponentTransfer><feMorphology in="a" operator="dilate" radius="1" result="d"/><feComposite in="d" in2="a" operator="out" result="ring"/><feFlood flood-color="#62c8e8" flood-opacity="0.55"/><feComposite in2="ring" operator="in" result="c"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="c"/></feMerge></filter><filter id="ol-inst" x="-10%" y="-10%" width="120%" height="120%"><feComponentTransfer in="SourceAlpha" result="a"><feFuncA type="discrete" tableValues="0 0 1 1"/></feComponentTransfer><feMorphology in="a" operator="dilate" radius="2" result="d"/><feComposite in="d" in2="a" operator="out" result="ring"/><feFlood flood-color="#62c8e8" flood-opacity="1"/><feComposite in2="ring" operator="in" result="c"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="c"/></feMerge></filter><filter id="ol-hov" x="-10%" y="-10%" width="120%" height="120%"><feComponentTransfer in="SourceAlpha" result="a"><feFuncA type="discrete" tableValues="0 0 1 1"/></feComponentTransfer><feMorphology in="a" operator="dilate" radius="1" result="d"/><feComposite in="d" in2="a" operator="out" result="ring"/><feFlood flood-color="#b4b4b4" flood-opacity="0.9"/><feComposite in2="ring" operator="in" result="c"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="c"/></feMerge></filter></defs></svg>
+<div class="mk-cap" style="font-size:15px;color:var(--lr-text-1);font-weight:600">Live Room &middot; Stage tab &middot; revision Q of 2026-12-09: the whole room and each player&rsquo;s place (spec: Design/03-stage.md)</div><div class="mk-cap">The pictures are the renders the owner approved on 2026-12-09, flattened: the real room is composited from layers, so the band, tags and outlines here are placed by hand. Judge the layout, heading, tags, strip and states; the outlines are rough.</div><div class="mk-cap" style="width:1440px"><b>(a) The whole room, 1440 x 900: nobody selected, the pointer on John&rsquo;s tag.</b> What the app opens on. The approved render (<code>home_a</code>), shown whole by P1&rsquo;s rule, with a blurred copy at the sides standing in for the margin the real render will have. The art&rsquo;s band of six: Yash at Front left (Strat, cream Tone King, its board), John at Back left (bass, Darkglass 8x10, board), Ana at Middle left (the microphone), Mason on the Drum riser, Priya at Back right (keys), Lee at Front right (Les Paul, Nolly stack, board). Every player has a <b>name tag</b>; John&rsquo;s and Priya&rsquo;s have warning dots. Pointing at John&rsquo;s tag outlines his gear (drawn here by hand, roughly; the app uses the masks) and lights his strip entry. The strip is in the order they stand, left to right across this view. A click would select John, open Player settings and take the camera to his place. The rugs are only art. No free place in this art: see (d) for the offer pills.</div><div class="mk-screen" style="width:1440px;height:900px"><div class="mk-macbar"><span>&#63743;</span><span class="app">Live Room</span><span>File</span><span>Edit</span><span>View</span><span>Track</span><span>Transport</span><span>Window</span><span>Help</span><span class="right lr-num">Sun 6 Dec&nbsp;&nbsp;20:14</span></div><div class="mk-window"><div class="lr-bar lr-bar--shell" style="position:relative;padding-left:0">
+      <span class="lr-lights"><i></i><i></i><i></i></span>
+      <svg class="mk-logo" viewBox="0 0 18 18"><rect x="1.5" y="1.5" width="15" height="15" rx="3" fill="none" stroke="#e8e8e8" stroke-width="1.6"/><circle cx="9" cy="9" r="3" fill="#e5533d"/></svg>
+      <div class="lr-tabs"><div class="lr-tab is-current">Stage</div><div class="lr-tab">Mixes</div><div class="lr-tab">Studio</div></div>
+      <span class="lr-grow"></span>
+      <span class="lr-status"><i class="lr-dot"></i></span>
+      <span class="lr-sep"></span>
+      <span class="lr-status"><i class="lr-dot lr-dot--ok"></i>UMC1820 &middot; 48 kHz &middot; 5.8 ms</span>
+      <span class="lr-status" style="gap:3px"><svg width="14" height="14"><use href="#i-phone"/></svg>3</span>
+      <span class="lr-sep"></span>
+      <div class="mk-master">
+        <span class="lr-bar__label">Output</span>
+        <div class="mk-master__meter" style="width:132px">
+          <div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.74;--peak:.86"></i><i class="lr-meter__ch" style="--lvl:.70;--peak:.84"></i></div>
+          <div class="lr-scale lr-scale--h"><span style="--at:0">60</span><span style="--at:.2">48</span><span style="--at:.4">36</span><span style="--at:.6">24</span><span style="--at:.8">12</span><span style="--at:1">0</span></div>
+        </div>
+        <span class="lr-led lr-led--limit">Lim</span>
+        <div class="lr-fader lr-fader--h" style="width:76px;--pos:.79"><i class="lr-fader__cap"></i></div>
+        <span class="lr-field lr-field--num" style="width:62px">&#8722;3.0<span class="lr-field__unit">dB</span></span>
+      </div>
+      <span class="lr-sep"></span>
+      <span class="lr-btn lr-btn--icon lr-btn--flat"><svg width="16" height="16"><use href="#i-gear"/></svg></span>
+    </div><div class="lr-bar">
+<span class="lr-btn"><svg width="14" height="14"><use href="#i-plus"/></svg>Add player</span>
+<span class="lr-sep"></span>
+<span class="lr-btn lr-btn--icon"><svg width="14" height="14"><use href="#i-prev"/></svg></span><span class="lr-select" style="width:170px">2 &nbsp;Quiet 8856</span>
+<span class="lr-btn" style="gap:6px">Next: 3 &nbsp;Harbour lights<svg width="12" height="12"><use href="#i-next"/></svg></span>
+<span class="lr-sep"></span>
+<span class="lr-btn lr-btn--icon is-on"><svg width="14" height="14"><use href="#i-click"/></svg></span><span class="lr-field lr-field--num" style="width:74px">120.0<span class="lr-field__unit">bpm</span></span><span class="lr-select" style="width:58px">4/4</span><span class="lr-btn">Tap</span>
+<span class="st-beats"><i></i><i></i><i class="is-on"></i><i></i></span>
+<span class="lr-grow"></span>
+<span class="lr-bar__label">Song</span>
+<span class="lr-select" style="width:150px">Quiet 8856</span>
+<span class="lr-btn lr-btn--l lr-btn--rec st-record"><svg width="12" height="12"><use href="#i-rec"/></svg>Record take</span>
+</div><div class="mk-body"><div class="pr-col"><div class="q-room"><i class="q-margin" style="background-image:url(img/stage-q-home.jpg)"></i><i class="q-pic" style="left:172px;top:0px;width:1097px;height:658px;background-image:url(img/stage-q-home.jpg)"></i><svg class="q-ol" width="1440" height="658"><g transform="translate(171.7 0.0) scale(0.7833)"><polygon points="308,368 398,362 402,508 380,514 436,512 440,532 458,540 455,562 326,562 322,540 310,512" fill="none" stroke="#b4b4b4" stroke-width="1.28" stroke-linejoin="round"/><polygon points="380,352 402,350 412,440 432,470 432,505 378,508 376,468 392,440" fill="none" stroke="#b4b4b4" stroke-width="1.28" stroke-linejoin="round"/></g></svg><div class="pr-tag " style="--lr-id:var(--lr-id-guitar);left:340px;top:581px"><span>Yash</span></div><div class="pr-tag is-hover" style="--lr-id:var(--lr-id-bass);left:479px;top:448px"><span>John</span><i class="lr-dot lr-dot--warn"></i></div><div class="pr-tag " style="--lr-id:var(--lr-id-vocals);left:573px;top:608px"><span>Ana</span></div><div class="pr-tag " style="--lr-id:var(--lr-id-drums);left:720px;top:439px"><span>Mason</span></div><div class="pr-tag " style="--lr-id:var(--lr-id-keys);left:924px;top:427px"><span>Priya</span><i class="lr-dot lr-dot--warn"></i></div><div class="pr-tag " style="--lr-id:var(--lr-id-guitar);left:1116px;top:570px"><span>Lee</span></div><svg class="q-ptr" style="left:497.4333333333333px;top:458.76666666666665px" viewBox="0 0 14 20"><path d="M1 1v15l4-4 3 7 2.5-1-3-7h5.5z" fill="#fff" stroke="#000" stroke-width="1"/></svg></div><div class="pr-strip" style="height:127px"><div class="st-marker st-m2" style="--lr-id:var(--lr-id-guitar);width:230px"><div class="st-marker__head"><span class="st-marker__name">Yash</span><span class="lr-grow"></span><span class="st-mixlink"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 0 0-5.5 5.5v4.5h1.8V8a3.7 3.7 0 0 1 7.4 0v4.5h1.8V8A5.5 5.5 0 0 0 8 2.5z" fill="currentColor"/><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"/><rect x="11" y="9" width="3" height="5" rx="1" fill="currentColor"/></svg>Mix</span></div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-fixed"></i><div class="lr-plate"><span class="lr-plate__name">Vocals</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.93;--peak:1.00"></i><i class="lr-meter__ch" style="--lvl:0.905;--peak:0.99"></i></div></div></div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-on"></i><div class="lr-plate"><span class="lr-plate__name">Electric</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.83;--peak:0.91"></i><i class="lr-meter__ch" style="--lvl:0.805;--peak:0.89"></i></div></div></div><div class="st-inst is-standby"><div class="lr-strip lr-strip--row"><i class="st-live"></i><div class="lr-plate"><span class="lr-plate__name">Acoustic</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute is-disabled">M</span></span><div class="lr-meter lr-meter--h is-off"><i class="lr-meter__clip"></i><i class="lr-meter__ch"></i><i class="lr-meter__ch"></i></div></div></div></div><div class="st-marker st-m2" style="--lr-id:var(--lr-id-bass);width:230px;background:var(--lr-bg-3)"><div class="st-marker__head"><span class="st-marker__name">John</span><span class="lr-grow"></span><span class="st-mixlink"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 0 0-5.5 5.5v4.5h1.8V8a3.7 3.7 0 0 1 7.4 0v4.5h1.8V8A5.5 5.5 0 0 0 8 2.5z" fill="currentColor"/><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"/><rect x="11" y="9" width="3" height="5" rx="1" fill="currentColor"/></svg>Mix</span></div><div class="st-warnline st-warnline--head"><i class="lr-dot lr-dot--warn"></i>No headphones chosen</div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-on"></i><div class="lr-plate"><span class="lr-plate__name">Bass</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.8;--peak:0.88"></i><i class="lr-meter__ch" style="--lvl:0.775;--peak:0.86"></i></div></div></div></div><div class="st-marker st-m2" style="--lr-id:var(--lr-id-vocals);width:230px"><div class="st-marker__head"><span class="st-marker__name">Ana</span><span class="lr-grow"></span><span class="st-mixlink"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 0 0-5.5 5.5v4.5h1.8V8a3.7 3.7 0 0 1 7.4 0v4.5h1.8V8A5.5 5.5 0 0 0 8 2.5z" fill="currentColor"/><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"/><rect x="11" y="9" width="3" height="5" rx="1" fill="currentColor"/></svg>Mix</span></div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-fixed"></i><div class="lr-plate"><span class="lr-plate__name">Vocals</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.85;--peak:0.93"></i><i class="lr-meter__ch" style="--lvl:0.825;--peak:0.91"></i></div></div></div></div><div class="st-marker st-m2" style="--lr-id:var(--lr-id-drums);width:230px"><div class="st-marker__head"><span class="st-marker__name">Mason</span><span class="lr-grow"></span><span class="st-mixlink"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 0 0-5.5 5.5v4.5h1.8V8a3.7 3.7 0 0 1 7.4 0v4.5h1.8V8A5.5 5.5 0 0 0 8 2.5z" fill="currentColor"/><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"/><rect x="11" y="9" width="3" height="5" rx="1" fill="currentColor"/></svg>Mix</span></div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-on"></i><div class="lr-plate"><span class="lr-plate__name">Drums</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.9;--peak:0.98"></i><i class="lr-meter__ch" style="--lvl:0.875;--peak:0.96"></i></div></div></div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-fixed"></i><div class="lr-plate"><span class="lr-plate__name">Vocal mic</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute is-on">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.33;--peak:0.41"></i><i class="lr-meter__ch" style="--lvl:0.305;--peak:0.39"></i></div></div></div></div><div class="st-marker st-m2" style="--lr-id:var(--lr-id-keys);width:230px"><div class="st-marker__head"><span class="st-marker__name">Priya</span><span class="lr-grow"></span><span class="st-mixlink"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 0 0-5.5 5.5v4.5h1.8V8a3.7 3.7 0 0 1 7.4 0v4.5h1.8V8A5.5 5.5 0 0 0 8 2.5z" fill="currentColor"/><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"/><rect x="11" y="9" width="3" height="5" rx="1" fill="currentColor"/></svg>Mix</span></div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-on"></i><div class="lr-plate"><span class="lr-plate__name">Keys</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.7;--peak:0.78"></i><i class="lr-meter__ch" style="--lvl:0.675;--peak:0.76"></i></div></div><div class="st-warnline"><i class="lr-dot lr-dot--warn"></i>No sound chosen</div></div></div><div class="st-marker st-m2" style="--lr-id:var(--lr-id-guitar);width:230px"><div class="st-marker__head"><span class="st-marker__name">Lee</span><span class="lr-grow"></span><span class="st-mixlink"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 0 0-5.5 5.5v4.5h1.8V8a3.7 3.7 0 0 1 7.4 0v4.5h1.8V8A5.5 5.5 0 0 0 8 2.5z" fill="currentColor"/><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"/><rect x="11" y="9" width="3" height="5" rx="1" fill="currentColor"/></svg>Mix</span></div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-on"></i><div class="lr-plate"><span class="lr-plate__name">Electric</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.78;--peak:0.86"></i><i class="lr-meter__ch" style="--lvl:0.755;--peak:0.84"></i></div></div></div></div></div></div></div><div class="lr-help"><span class="lr-help__name">John.</span><span>Stands at Back left. No headphones chosen.</span><span class="lr-help__act">Click<span>show John&rsquo;s place and settings</span></span><span class="lr-help__act">Drag<span>move to another place</span></span><span class="lr-help__right"><span>All changes saved</span><span class="lr-key">?</span></span></div></div></div><div class="mk-cap" style="width:1440px"><b>(b) Yash&rsquo;s place (guitar 1&rsquo;s view), 1440 x 900, Player settings open.</b> One click on Yash&rsquo;s gear, tag or strip entry did three things: selected him (strip entry, Player settings) and moved the camera here. The picture is the approved close-up <code>c_guitar1_amp</code>: his cream Tone King, the Strat on its stand and the Tone King board, on the slate-blue rug. The <b>heading</b> at the top left names whose place this is and is the way back: <b>Whole room</b> (Escape and Player settings&rsquo; &times; do the same). Yash has no tag here; John (back left, his warning dot kept) and Mason (the riser&rsquo;s edge) are in frame and keep theirs: a click on either goes to them. The selected Electric, with its amp and board, has a 1 pt selection outline (drawn by hand). The pointer is on the board (the selection outline wins over hover, P1), and the help line says the room does not show which pedals are on. A click on bare floor or rug here does nothing. The strip, under every view, keeps its order.</div><div class="mk-screen" style="width:1440px;height:900px"><div class="mk-macbar"><span>&#63743;</span><span class="app">Live Room</span><span>File</span><span>Edit</span><span>View</span><span>Track</span><span>Transport</span><span>Window</span><span>Help</span><span class="right lr-num">Sun 6 Dec&nbsp;&nbsp;20:14</span></div><div class="mk-window"><div class="lr-bar lr-bar--shell" style="position:relative;padding-left:0">
+      <span class="lr-lights"><i></i><i></i><i></i></span>
+      <svg class="mk-logo" viewBox="0 0 18 18"><rect x="1.5" y="1.5" width="15" height="15" rx="3" fill="none" stroke="#e8e8e8" stroke-width="1.6"/><circle cx="9" cy="9" r="3" fill="#e5533d"/></svg>
+      <div class="lr-tabs"><div class="lr-tab is-current">Stage</div><div class="lr-tab">Mixes</div><div class="lr-tab">Studio</div></div>
+      <span class="lr-grow"></span>
+      <span class="lr-status"><i class="lr-dot"></i></span>
+      <span class="lr-sep"></span>
+      <span class="lr-status"><i class="lr-dot lr-dot--ok"></i>UMC1820 &middot; 48 kHz &middot; 5.8 ms</span>
+      <span class="lr-status" style="gap:3px"><svg width="14" height="14"><use href="#i-phone"/></svg>3</span>
+      <span class="lr-sep"></span>
+      <div class="mk-master">
+        <span class="lr-bar__label">Output</span>
+        <div class="mk-master__meter" style="width:132px">
+          <div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:.74;--peak:.86"></i><i class="lr-meter__ch" style="--lvl:.70;--peak:.84"></i></div>
+          <div class="lr-scale lr-scale--h"><span style="--at:0">60</span><span style="--at:.2">48</span><span style="--at:.4">36</span><span style="--at:.6">24</span><span style="--at:.8">12</span><span style="--at:1">0</span></div>
+        </div>
+        <span class="lr-led lr-led--limit">Lim</span>
+        <div class="lr-fader lr-fader--h" style="width:76px;--pos:.79"><i class="lr-fader__cap"></i></div>
+        <span class="lr-field lr-field--num" style="width:62px">&#8722;3.0<span class="lr-field__unit">dB</span></span>
+      </div>
+      <span class="lr-sep"></span>
+      <span class="lr-btn lr-btn--icon lr-btn--flat"><svg width="16" height="16"><use href="#i-gear"/></svg></span>
+    </div><div class="lr-bar">
+<span class="lr-btn"><svg width="14" height="14"><use href="#i-plus"/></svg>Add player</span>
+<span class="lr-sep"></span>
+<span class="lr-btn lr-btn--icon"><svg width="14" height="14"><use href="#i-prev"/></svg></span><span class="lr-select" style="width:170px">2 &nbsp;Quiet 8856</span>
+<span class="lr-btn" style="gap:6px">Next: 3 &nbsp;Harbour lights<svg width="12" height="12"><use href="#i-next"/></svg></span>
+<span class="lr-sep"></span>
+<span class="lr-btn lr-btn--icon is-on"><svg width="14" height="14"><use href="#i-click"/></svg></span><span class="lr-field lr-field--num" style="width:74px">120.0<span class="lr-field__unit">bpm</span></span><span class="lr-select" style="width:58px">4/4</span><span class="lr-btn">Tap</span>
+<span class="st-beats"><i></i><i></i><i class="is-on"></i><i></i></span>
+<span class="lr-grow"></span>
+<span class="lr-bar__label">Song</span>
+<span class="lr-select" style="width:150px">Quiet 8856</span>
+<span class="lr-btn lr-btn--l lr-btn--rec st-record"><svg width="12" height="12"><use href="#i-rec"/></svg>Record take</span>
+</div><div class="mk-body"><div class="pr-col"><div class="q-room"><i class="q-margin" style="background-image:url(img/stage-q-guitar1.jpg)"></i><i class="q-pic" style="left:22px;top:0px;width:1097px;height:658px;background-image:url(img/stage-q-guitar1.jpg)"></i><svg class="q-ol" width="1140" height="658"><g transform="translate(21.7 0.0) scale(0.7833)"><polygon points="598,0 642,0 662,288 700,298 714,398 706,466 660,492 604,484 588,404 602,300 622,288" fill="none" stroke="#62c8e8" stroke-width="1.28" stroke-linejoin="round"/><polygon points="276,222 500,165 532,180 534,352 360,420 278,382" fill="none" stroke="#62c8e8" stroke-width="1.28" stroke-linejoin="round"/><polygon points="726,690 908,474 1032,500 1032,540 862,766 790,772 726,724" fill="none" stroke="#62c8e8" stroke-width="1.28" stroke-linejoin="round"/></g></svg><div class="pr-tag " style="--lr-id:var(--lr-id-bass);left:688px;top:226px"><span>John</span><i class="lr-dot lr-dot--warn"></i></div><div class="pr-tag " style="--lr-id:var(--lr-id-drums);left:1032px;top:238px"><span>Mason</span></div><div class="q-head"><span class="lr-btn"><svg width="12" height="12"><use href="#i-prev"/></svg>Whole room</span><span class="q-head__who" style="--lr-id:var(--lr-id-guitar)"><span class="q-head__name">Yash</span><span class="q-head__place">&middot; Front left</span></span></div><svg class="q-ptr" style="left:730.5833333333333px;top:501.3333333333333px" viewBox="0 0 14 20"><path d="M1 1v15l4-4 3 7 2.5-1-3-7h5.5z" fill="#fff" stroke="#000" stroke-width="1"/></svg></div><div class="pr-strip" style="height:127px"><div class="st-marker st-m2 is-selected" style="--lr-id:var(--lr-id-guitar);width:180px"><div class="st-marker__head"><span class="st-marker__name">Yash</span><span class="lr-grow"></span><span class="st-mixlink"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 0 0-5.5 5.5v4.5h1.8V8a3.7 3.7 0 0 1 7.4 0v4.5h1.8V8A5.5 5.5 0 0 0 8 2.5z" fill="currentColor"/><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"/><rect x="11" y="9" width="3" height="5" rx="1" fill="currentColor"/></svg>Mix</span></div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-fixed"></i><div class="lr-plate"><span class="lr-plate__name">Vocals</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.93;--peak:1.00"></i><i class="lr-meter__ch" style="--lvl:0.905;--peak:0.99"></i></div></div></div><div class="st-inst is-selected"><div class="lr-strip lr-strip--row"><i class="st-live is-on"></i><div class="lr-plate"><span class="lr-plate__name">Electric</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.83;--peak:0.91"></i><i class="lr-meter__ch" style="--lvl:0.805;--peak:0.89"></i></div></div></div><div class="st-inst is-standby"><div class="lr-strip lr-strip--row"><i class="st-live"></i><div class="lr-plate"><span class="lr-plate__name">Acoustic</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute is-disabled">M</span></span><div class="lr-meter lr-meter--h is-off"><i class="lr-meter__clip"></i><i class="lr-meter__ch"></i><i class="lr-meter__ch"></i></div></div></div></div><div class="st-marker st-m2" style="--lr-id:var(--lr-id-bass);width:180px"><div class="st-marker__head"><span class="st-marker__name">John</span><span class="lr-grow"></span><span class="st-mixlink"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 0 0-5.5 5.5v4.5h1.8V8a3.7 3.7 0 0 1 7.4 0v4.5h1.8V8A5.5 5.5 0 0 0 8 2.5z" fill="currentColor"/><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"/><rect x="11" y="9" width="3" height="5" rx="1" fill="currentColor"/></svg>Mix</span></div><div class="st-warnline st-warnline--head"><i class="lr-dot lr-dot--warn"></i>No headphones chosen</div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-on"></i><div class="lr-plate"><span class="lr-plate__name">Bass</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.8;--peak:0.88"></i><i class="lr-meter__ch" style="--lvl:0.775;--peak:0.86"></i></div></div></div></div><div class="st-marker st-m2" style="--lr-id:var(--lr-id-vocals);width:180px"><div class="st-marker__head"><span class="st-marker__name">Ana</span><span class="lr-grow"></span><span class="st-mixlink"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 0 0-5.5 5.5v4.5h1.8V8a3.7 3.7 0 0 1 7.4 0v4.5h1.8V8A5.5 5.5 0 0 0 8 2.5z" fill="currentColor"/><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"/><rect x="11" y="9" width="3" height="5" rx="1" fill="currentColor"/></svg>Mix</span></div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-fixed"></i><div class="lr-plate"><span class="lr-plate__name">Vocals</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.85;--peak:0.93"></i><i class="lr-meter__ch" style="--lvl:0.825;--peak:0.91"></i></div></div></div></div><div class="st-marker st-m2" style="--lr-id:var(--lr-id-drums);width:180px"><div class="st-marker__head"><span class="st-marker__name">Mason</span><span class="lr-grow"></span><span class="st-mixlink"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 0 0-5.5 5.5v4.5h1.8V8a3.7 3.7 0 0 1 7.4 0v4.5h1.8V8A5.5 5.5 0 0 0 8 2.5z" fill="currentColor"/><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"/><rect x="11" y="9" width="3" height="5" rx="1" fill="currentColor"/></svg>Mix</span></div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-on"></i><div class="lr-plate"><span class="lr-plate__name">Drums</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.9;--peak:0.98"></i><i class="lr-meter__ch" style="--lvl:0.875;--peak:0.96"></i></div></div></div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-fixed"></i><div class="lr-plate"><span class="lr-plate__name">Vocal mic</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute is-on">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.33;--peak:0.41"></i><i class="lr-meter__ch" style="--lvl:0.305;--peak:0.39"></i></div></div></div></div><div class="st-marker st-m2" style="--lr-id:var(--lr-id-keys);width:180px"><div class="st-marker__head"><span class="st-marker__name">Priya</span><span class="lr-grow"></span><span class="st-mixlink"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 0 0-5.5 5.5v4.5h1.8V8a3.7 3.7 0 0 1 7.4 0v4.5h1.8V8A5.5 5.5 0 0 0 8 2.5z" fill="currentColor"/><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"/><rect x="11" y="9" width="3" height="5" rx="1" fill="currentColor"/></svg>Mix</span></div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-on"></i><div class="lr-plate"><span class="lr-plate__name">Keys</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.7;--peak:0.78"></i><i class="lr-meter__ch" style="--lvl:0.675;--peak:0.76"></i></div></div><div class="st-warnline"><i class="lr-dot lr-dot--warn"></i>No sound chosen</div></div></div><div class="st-marker st-m2" style="--lr-id:var(--lr-id-guitar);width:180px"><div class="st-marker__head"><span class="st-marker__name">Lee</span><span class="lr-grow"></span><span class="st-mixlink"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 0 0-5.5 5.5v4.5h1.8V8a3.7 3.7 0 0 1 7.4 0v4.5h1.8V8A5.5 5.5 0 0 0 8 2.5z" fill="currentColor"/><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"/><rect x="11" y="9" width="3" height="5" rx="1" fill="currentColor"/></svg>Mix</span></div><div class="st-inst"><div class="lr-strip lr-strip--row"><i class="st-live is-on"></i><div class="lr-plate"><span class="lr-plate__name">Electric</span></div><span class="lr-lbs"><span class="lr-lb lr-lb--mute">M</span></span><div class="lr-meter lr-meter--h"><i class="lr-meter__clip"></i><i class="lr-meter__ch" style="--lvl:0.78;--peak:0.86"></i><i class="lr-meter__ch" style="--lvl:0.755;--peak:0.84"></i></div></div></div></div></div></div><div class="lr-panel st-insp" style="--lr-id:var(--lr-id-guitar);position:relative;width:300px">
+<div class="lr-panel__head pr-ps-head">Player settings<span class="pr-x">&times;</span></div>
+<div class="st-insp__who"><span class="lr-field" style="flex:1;font-size:13px;font-weight:600">Yash</span></div>
+<div class="lr-row" style="padding-top:4px"><label>Stands at</label><span class="lr-select" style="flex:1">Front left</span></div>
+<div class="lr-section"><div class="lr-section__title"><span class="lr-chev lr-chev--open"></span>Instruments</div></div>
+<div class="st-listwrap"><div class="st-list"><span style="width:12px;display:inline-flex"></span><span class="st-list__name">Vocals</span><span class="lr-t3">live</span></div><div class="st-list is-selected"><span style="width:12px;display:inline-flex"></span><span class="st-list__name">Electric</span><span class="lr-t3">live</span></div><div class="st-list"><span style="width:12px;display:inline-flex"></span><span class="st-list__name">Acoustic</span><span class="lr-t3">standby</span></div><div class="st-list st-list--add"><svg width="12" height="12"><use href="#i-plus"/></svg>Add instrument or microphone</div></div>
+<div class="lr-section"><div class="lr-section__title"><span class="lr-chev lr-chev--open"></span>Electric</div>
+<div class="lr-row"><label>Name</label><span class="lr-field" style="flex:1">Electric</span></div></div>
+<div class="lr-section"><div class="lr-section__title"><span class="lr-chev lr-chev--open"></span>Input</div>
+<div class="lr-row"><label>Source</label><span class="lr-select" style="flex:1">In 2</span></div></div>
+
+<div class="lr-section"><div class="lr-section__title"><span class="lr-chev lr-chev--open"></span>Sound</div>
+<div class="lr-row"><label>Plugin</label><span class="lr-select" style="flex:1"><span style="display:flex;align-items:center;gap:6px;overflow:hidden"><i class="lr-dot lr-dot--ok"></i>Tone King Imperial MKII</span></span></div>
+<div class="lr-row"><label></label><span class="lr-t3" style="font-size:11px">Crunch 2</span></div>
+<div class="lr-row"><label>Amp shown</label><span class="lr-select" style="flex:1">Cream combo</span></div></div>
+<div class="st-foot"><span class="lr-btn">Save player</span><span class="lr-grow"></span><span class="lr-btn st-remove">Remove...</span></div>
+
+</div></div><div class="lr-help"><span class="lr-help__name">Yash&rsquo;s pedals,</span><span>the ones inside Tone King Imperial MKII. The room does not show which are on.</span><span class="lr-help__act">Click<span>select the electric</span></span><span class="lr-help__act">Double-click<span>plugin window</span></span><span class="lr-help__right"><span>All changes saved</span><span class="lr-key">?</span></span></div></div></div><div class="mk-cap" style="width:1440px"><b>(c) The move, whole room to Yash&rsquo;s place: push, then dissolve.</b> Real art at each step; the timing is Q8&rsquo;s. With Reduce motion: frame 1, then frame 4 when it is ready. If the pushes cannot hold about 50 frames a second, a plain 180 ms crossfade replaces frames 2 and 3.</div><div class="q-story"><div class="q-shot"><div class="q-frame"><i style="background-image:url(img/stage-q-home.jpg);--ox:12.1%;--oy:73.8%;transform:scale(1);opacity:1"></i><svg class="q-ptr" style="left:48px;top:150px" viewBox="0 0 14 20"><path d="M1 1v15l4-4 3 7 2.5-1-3-7h5.5z" fill="#fff" stroke="#000" stroke-width="1"/></svg></div><div><b>0 ms, the click.</b> Strip entry and Player settings change at once; tags fade out over 100 ms; the new view is asked for.</div></div><div class="q-shot"><div class="q-frame"><i style="background-image:url(img/stage-q-home.jpg);--ox:12.1%;--oy:73.8%;transform:scale(1.5);opacity:1"></i></div><div><b>0 to 300 ms, push.</b> The whole room grows toward Yash&rsquo;s focus box, up to 1.5 times, eased out. If his view is late, it holds here.</div></div><div class="q-shot"><div class="q-frame"><i style="background-image:url(img/stage-q-home.jpg);--ox:12.1%;--oy:73.8%;transform:scale(1.5);opacity:1"></i><i style="background-image:url(img/stage-q-guitar1.jpg);--ox:12.1%;--oy:73.8%;transform:scale(1.03);opacity:0.5"></i></div><div><b>Ready + 90 ms, dissolve.</b> His view fades in over 180 ms, drawn from 1.06 times down to its true size.</div></div><div class="q-shot"><div class="q-frame"><i style="background-image:url(img/stage-q-guitar1.jpg);--ox:12.1%;--oy:73.8%;transform:scale(1);opacity:1"></i><div class="q-head" style="transform:scale(.62);transform-origin:0 0"><span class="lr-btn"><svg width="12" height="12"><use href="#i-prev"/></svg>Whole room</span><span class="q-head__who" style="--lr-id:var(--lr-id-guitar)"><span class="q-head__name">Yash</span><span class="q-head__place">&middot; Front left</span></span></div></div><div><b>Settled.</b> The heading and the others&rsquo; tags appear. Back to the whole room is the same, reversed.</div></div></div><div class="mk-cap" style="width:1440px"><b>(d) Details.</b></div><div class="q-details"><div class="q-col" style="width:400px"><h4>The heading</h4><div class="q-swatch"><div class="q-head"><span class="lr-btn"><svg width="12" height="12"><use href="#i-prev"/></svg>Whole room</span><span class="q-head__who" style="--lr-id:var(--lr-id-guitar)"><span class="q-head__name">Yash</span><span class="q-head__place">&middot; Front left</span></span></div></div><div class="q-swatch"><div class="q-head"><span class="lr-btn"><svg width="12" height="12"><use href="#i-prev"/></svg>Whole room</span><span class="q-head__who" style="--lr-id:var(--lr-id-bass)"><span class="q-head__name">John</span><span class="q-head__place">&middot; Back left</span><i class="lr-dot lr-dot--warn"></i></span></div></div><div class="q-swatch"><div class="q-head"><span class="lr-btn"><svg width="12" height="12"><use href="#i-prev"/></svg>Whole room</span><span class="q-head__who" style="--lr-id:var(--lr-id-keys)"><span class="q-head__name">Christopher-Jean Baptiste</span><span class="q-head__place">&middot; Back right</span><i class="lr-dot lr-dot--bad"></i></span></div></div><div>Plain; with a warning (orange) or a failed plugin (red), the dot the tag would have carried; a long name is cut at 160 pt, the place never.</div></div><div class="q-col" style="width:300px"><h4>Free places, in the whole room</h4><div style="display:flex;gap:10px;position:relative;height:26px"><div class="pr-offer" style="position:relative;transform:none"><svg width="12" height="12"><use href="#i-plus"/></svg>Add a player here</div><div class="pr-offer" style="position:relative;transform:none"><svg width="12" height="12"><use href="#i-plus"/></svg>Add a drummer here</div></div><div>Pointed at (or all at once in the empty band): one wording for every floor place; the riser&rsquo;s comes through the house kit. With the floor patch under it (not drawn here).</div></div><div class="q-col" style="width:250px"><h4>Stands at, one list</h4><div class="lr-menu" style="position:relative;width:250px"><div class="lr-menu__item is-checked">Front left</div><div class="lr-menu__item is-hl">Back left<span class="r" style="margin-left:auto;padding-left:16px;color:var(--lr-text-3)">John &middot; swap</span></div><div class="lr-menu__item">Middle left<span class="r" style="margin-left:auto;padding-left:16px;color:var(--lr-text-3)">Ana &middot; swap</span></div><div class="lr-menu__item">Back right<span class="r" style="margin-left:auto;padding-left:16px;color:var(--lr-text-3)">free</span></div><div class="lr-menu__item">Front right<span class="r" style="margin-left:auto;padding-left:16px;color:var(--lr-text-3)">Lee &middot; swap</span></div></div><div>Yash&rsquo;s menu: the floor places left to right as they stand, his own ticked. No title, no kinds, no disabled rows. While it is open the room shows the whole room, with Back left lit (P6).</div></div></div><div class="q-details"><div class="q-col" style="width:860px"><h4>&ldquo;Not being recorded&rdquo; meets the heading (room column 860 pt: 1240 x 660, Player settings 380)</h4><div class="q-swatch" style="width:860px;height:84px"><div class="q-head"><span class="lr-btn"><svg width="12" height="12"><use href="#i-prev"/></svg>Whole room</span><span class="q-head__who" style="--lr-id:var(--lr-id-guitar)"><span class="q-head__name">Yash</span><span class="q-head__place">&middot; Front left</span></span></div><div class="pr-notice" style="top:42px"><i class="lr-dot lr-dot--warn"></i>Not being recorded: Priya&rsquo;s keys (no sound chosen), John&rsquo;s bass (no input chosen).</div></div><div>Centred at the top, it would touch the heading, so it moves 8 pt under it, still centred. In the whole room, and wherever it clears the heading, it stays at the top centre (P3).</div></div></div>
+</body>
+</html>
