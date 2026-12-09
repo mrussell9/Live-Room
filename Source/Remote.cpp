@@ -1442,6 +1442,24 @@ void Remote::timerCallback()
 }
 
 //==============================================================================
+/*  Whether an instrument reaches the mixes as two sides that can differ (the phone's stereo pan help), read from how
+    it is wired, as Engine::rewire does it: a stereo pair of inputs heard straight (an audio source, or drums
+    playing the module's own sound), or a plugin with two or more outputs. The engine cannot tell whether a plugin's
+    two outputs really differ: an amp sim on one input with no stereo effect gives the same sound on both sides and
+    is still reported as stereo here.
+*/
+static bool givesTwoSides (const Member& m)
+{
+    if (m.takesPair() && m.inputChannel >= 0 && m.inputRight >= 0 && (! m.plugin || m.hearsModule()))
+        return true;
+
+    if (! m.plugin)
+        return false;
+
+    auto* p = m.processor();
+    return p != nullptr && p->getTotalNumOutputChannels() >= 2;
+}
+
 String Remote::describeBand() const
 {
     auto root = object();
@@ -1551,6 +1569,9 @@ String Remote::describeBand() const
         set (mix, "click", owner->mixClick);
         set (mix, "level", owner->mixMeter);
         set (mix, "available", owner->mixIndex >= 0);
+        set (mix, "mono", engine.mixIsMono (*owner));          // plays from a single output: its pans are kept but not used
+        set (mix, "limiterDb", owner->mixLimiterDb);           // how hard its own limiter works now, dB of reduction (0 = idle)
+        set (mix, "limiting", owner->mixTooLoud);              // "Too loud: lower Mix level" shows (the Mixes tab's rule)
 
         Array<var> sharers;
 
@@ -1570,7 +1591,10 @@ String Remote::describeBand() const
             set (s, "label", engine.instrumentName (*m));
             set (s, "mine", holder == owner);
             set (s, "db", engine.sendDb (*owner, m->id));
-            set (s, "level", m->level);
+            set (s, "pan", engine.sendPan (*owner, m->id));
+            set (s, "mutedHere", engine.sendMuted (*owner, m->id));   // muted in this mix only (rig[].muted is for everyone)
+            set (s, "stereo", givesTwoSides (*m));
+            set (s, "level", m->sendLevel);                            // what the mixes are given: before the Main mix volume
             sends.add (s);
         }
 
@@ -2116,6 +2140,18 @@ void Remote::apply (Engine& engine, const var& command)
     else if (action == "send" && owner != nullptr && thing != nullptr)
     {
         engine.setSendDb (*owner, thing->id, db);
+        engine.sendChangeMessage();
+    }
+    else if (action == "sendPan" && owner != nullptr && thing != nullptr)
+    {
+        // where that instrument sits in the owner's own mix, -1 left .. +1 right (the engine clamps it)
+        const auto pan = (float) (double) command["pan"];   // (not a number reads as 0, the centre; too large as the end)
+        engine.setSendPan (*owner, thing->id, std::isnan (pan) ? 0.0f : jlimit (-1.0f, 1.0f, pan));
+        engine.sendChangeMessage();
+    }
+    else if (action == "sendMute" && owner != nullptr && thing != nullptr)
+    {
+        engine.setSendMuted (*owner, thing->id, on);   // silent in the owner's mix only
         engine.sendChangeMessage();
     }
     else if (action == "mixLevel" && owner != nullptr)

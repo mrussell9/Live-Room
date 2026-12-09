@@ -457,6 +457,12 @@ struct Member
     std::map<int, Send> sends;
     float mixMeter = 0.0f;
     float mixLimiterDb = 0.0f;           // how hard their mix's own limiter is working right now, in dB of reduction (0 = idle)
+    /*  "Too loud: lower Mix level" (Design/04 1.6): their mix's limiter holds it down by tooLoudDb or more, and for
+        tooLoudHoldMs after. One rule for the Mixes tab and the phones (/state mix.limiting). Set by Engine::updateMeters. */
+    bool mixTooLoud = false;
+    uint32 mixTooLoudUntil = 0;
+    static constexpr float tooLoudDb = 3.0f;
+    static constexpr uint32 tooLoudHoldMs = 3000;
 
     AudioProcessorGraph::Node::Ptr pluginNode, gainNode;
     AudioProcessorGraph::Node::Ptr tapNode;    // an OutputTap, while the plugin has more than one pair of outputs

@@ -1,6 +1,6 @@
 # Desktop-phone control protocol
 
-Written from `Source/Remote.h`, `Source/Remote.cpp` and `Assets/remote.html` as they stood on 2026-12-07. Phones send control only, never audio. Where something is not confirmed by the code it says "not verified".
+Written from `Source/Remote.h`, `Source/Remote.cpp` and `Assets/remote.html` as they stood on 2026-12-07; pan, mute in my mix and the limiter (`sendPan`, `sendMute`, the new `mix` and `sends` fields) added 2026-12-08 (`docs/mixes-headroom-plan.md` 1.6, `Design/04-mixer-and-phone.md` 2.2 point 6). The page does not use them yet: it is rebuilt in stage 5. Phones send control only, never audio. Where something is not confirmed by the code it says "not verified".
 
 ## 1. Finding the room
 
@@ -56,14 +56,26 @@ Built by `Remote::describeBand` on the message thread 10 times a second (`Remote
   members:[{ id, name, what, canAddMic, saved,
              rig:[{id,label,type,mic,source,live,db,muted,level,input,inputRight,moduleSound,midiInput,midiInputAway,
                    plugin,loading,outs,outBuses,outBusesOn,error,ampKind,amp}],
-             mix:{output,outputName,db,click,level,available,sharers:[names],
-                  sends:[{id,who,label,mine,db,level}]} }],
+             mix:{output,outputName,db,click,level,available,mono,limiterDb,limiting,sharers:[names],
+                  sends:[{id,who,label,mine,db,pan,mutedHere,stereo,level}]} }],
   band:{ song, songs, recording, recordingBand, countingIn, exporting, takeName, elapsed, playing, position, length,
          countInBars, takes:[{id,name,seconds,when,chosen}], canUndo, message, result:{tag,ok,message} },
   studio:{...}   (test copies only: Studio::Impl::describe) }
 ```
 
 `mix.sends` lists every member's instruments; it does not include the Studio channel (`studioChannelId = -2`), so a phone cannot set its Studio level.
+
+The player's mix (2026-12-08):
+
+| Field | Meaning | From |
+|---|---|---|
+| `mix.mono` | The mix plays from a single output: its pans are kept but not used (the engine uses the centre). False with no output (`output` -1). The page shows every pan as "off" and one line "One output: pan is off." | `Engine::mixIsMono` |
+| `mix.limiterDb` | How hard the mix's own limiter is holding it down now, in dB of reduction (0 = idle). Smoothed on the Mac's meter timer. | `Member::mixLimiterDb` |
+| `mix.limiting` | "Too loud: lower Mix level" shows: the limiter holds the mix down by 3 dB or more, and for 3 s after. One rule for the Mixes tab and the phones, worked out on the Mac (`Engine::updateMeters`, `Member::mixTooLoud`, `tooLoudDb`, `tooLoudHoldMs`), so a phone never needs its own timer. | `Member::mixTooLoud` |
+| `sends[].pan` | Where that instrument sits in this player's mix, -1 left .. +1 right, 0 centre. Each mix has its own. A 32-bit float: 0.3 reads 0.30000001. | `Engine::sendPan` |
+| `sends[].mutedHere` | Silent in this player's mix only ("Muted in my mix"). Not `rig[].muted`, which is the mute for everyone; the two are separate values. A player's own channel with `mutedHere` is what the My sound card's "Muted in your mix" reads. | `Engine::sendMuted` |
+| `sends[].stereo` | The instrument reaches the mixes as two sides that can differ, read from how it is wired: a stereo pair of inputs heard straight (an audio source on `inputPair`, drums on the module's own sound), or a plugin with two or more outputs. **Limit**: the engine cannot tell whether a plugin's two outputs really differ, so an amp sim on one input with no stereo effect also reads `true` (in the band as tested, Tone King, Darkglass and Superior Drummer all do). A plain input with no plugin is `false`. | `givesTwoSides` in `Remote.cpp` |
+| `sends[].level` | That instrument's meter as the mixes are given it: before the Main mix volume and pan, after the mute for everyone, not affected by mute in this mix (the page dims it then). The same value in every mix. Before 2026-12-08 it was the Main mix meter (`rig[].level`, which is unchanged). | `Member::sendLevel` |
 
 ## 6. Commands (`POST /cmd`, field `a`)
 
@@ -76,6 +88,8 @@ Dispatched by `Remote::apply`. `owner` = a person's id, `id` = an instrument's i
 | `volume` | `id`, `db` | `setGainDb` (main-mix volume of that instrument) |
 | `mute` | `id`, `on` | `setMuted` |
 | `send` | `owner`, `id`, `db` | `setSendDb`: that instrument's level in the owner's monitor mix |
+| `sendPan` | `owner`, `id`, `pan` (-1..1, clamped; not a number = 0) | `setSendPan`: where that instrument sits in the owner's mix only. Refused for the song (`id` -2, which is not a member anyway) |
+| `sendMute` | `owner`, `id`, `on` (missing = off) | `setSendMuted`: that instrument silent in the owner's mix only ("mute in my mix") |
 | `mixLevel` | `owner`, `db` | `setMixLevelDb` |
 | `mixClick` | `owner`, `on` | `setMixClick` |
 | `mixOutput` | `owner`, `code` | `setMixOutput` (must be in `outputChoices()` or -1) |
@@ -84,6 +98,8 @@ Dispatched by `Remote::apply`. `owner` = a person's id, `id` = an instrument's i
 | `drumSound` | `id`, `module` | `setModuleSound` |
 | `rename` | `id`, `name` | `setInstrumentName` |
 | `amp` | `id`, `choice` (-1 hide, 0-3 Tone King colour) | room picture only |
+
+`send`, `sendPan` and `sendMute` share their rules: `owner` must be a person (an attached instrument as owner is ignored), `id` must be a member or attachment that exists (any player's, the owner's own included); otherwise nothing happens. Each changes its one value and no other (level, pan and mute of a channel are separate). They work while the band is recorded or a mix is exported: a player's own mix is not part of the take. There is no undo for any of them, as on the Mac (Undo copy on the Mixes tab is the only undo for a mix); the Studio's undo does not reach them. They are saved with the band (`Send` in `session.xml`, scenes, saved players); a pan between two people is also remembered in `levels.xml`, a mute is not. There is no phone command for the Main mix pan: it is set on the Mac only (the Main mix is leaving the phone in stage 5).
 
 **Plugins**:
 | `plugin` | `id`, `name` ("" clears) | must be one of `pluginChoices(type)` |
@@ -134,6 +150,8 @@ These are ignored by the real app. They also cannot be reached from another mach
 
 The page polls; there is no push. `poll()` in remote.html: every 200 ms (250 ms while a plugin screen is open, 120 ms while a knob is dragged, 1000 ms when the page is hidden). `/room` every 15th tick, `/state` every tick when no plugin screen is open (every 4th tick otherwise), `/values?id=` every tick on a plugin screen. The drum screen polls `/drumhits` every 180 ms. Slider commands are throttled to one per 70 ms per control (`postSoon`), and the page ignores the server's value for 1.2 s after a touch (`free`/`hold`) so it does not jump back. Because the server state is rebuilt only at 10 Hz, a change shows up on the phone 0-100 ms plus one poll later.
 
+**Simultaneous changes.** The Mac is the source of truth and every command carries a whole value, not a step: the last command to arrive is what stays, whether it came from a phone or the Mac, and every phone reads it on its next `/state`. Commands from one phone run in the order they arrived (`callAsync` keeps order). A drag that loses commands on the Wi-Fi ends where its last command put it. A phone that slept or lost the Wi-Fi reads the whole current state on its first `/state` back; nothing is replayed. A body that is cut short or not JSON changes nothing. The page's own rules keep a dragging finger from fighting the server: one command per 70 ms per control and the server's value ignored for 1.2 s after a touch. The same rules hold for `sendPan` and `sendMute` (the page must apply them to the pan bar and the M as to the faders). Checked by `Tests/phone_pan.py`.
+
 Results: `/cmd` returns before the command runs. Commands that need an answer carry a `tag`; the phone watches `band.result.tag` (`/state`) or `result.tag` (`/drummap`).
 
 ## 8. Errors and reconnect
@@ -147,8 +165,8 @@ Results: `/cmd` returns before the command runs. Commands that need an answer ca
 
 ## 9. Phone versus desktop
 
-A phone can change: which instrument is live, each instrument's volume, mute, input, plugin, plugin parameters, presets and programs, the player's monitor mix (sends, level, click, output), adding/removing/saving/renaming members and attachments, Superior Drummer kit and pads, recording the whole band and managing band takes and songs (tabs), the count-in.
+A phone can change: which instrument is live, each instrument's volume, mute, input, plugin, plugin parameters, presets and programs, the player's monitor mix (sends: level, pan and mute in that mix; mix level, click, output), adding/removing/saving/renaming members and attachments, Superior Drummer kit and pads, recording the whole band and managing band takes and songs (tabs), the count-in.
 
-Desktop only (no phone command): master volume, main output, audio device settings, tempo and click on/off for the band (`setBpm`, `setClick` are test-only via `studio`), scenes and the setlist (test-only via `scene`), the Studio's per-track recording, editing, effects, buses and export, the old direct-to-WAV recorder, plugin scanning and the advanced plugin option, the room's name, listing and password, the Studio channel's level in a monitor mix.
+Desktop only (no phone command): master volume, the Main mix pan, main output, audio device settings, tempo and click on/off for the band (`setBpm`, `setClick` are test-only via `studio`), scenes and the setlist (test-only via `scene`), the Studio's per-track recording, editing, effects, buses and export, the old direct-to-WAV recorder, plugin scanning and the advanced plugin option, the room's name, listing and password, the Studio channel's level in a monitor mix.
 
 Not enforced: any phone can send commands for any player (section 3), and in a room without a password anyone on the network can.

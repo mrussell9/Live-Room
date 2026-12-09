@@ -2858,10 +2858,19 @@ void Engine::updateMeters()
 
             if (m->mixLimiterDb < 0.05f)
                 m->mixLimiterDb = 0.0f;
+
+            const auto now = Time::getMillisecondCounter();
+
+            if (m->mixLimiterDb >= Member::tooLoudDb)
+                m->mixTooLoudUntil = now + Member::tooLoudHoldMs;
+
+            m->mixTooLoud = m->mixTooLoudUntil != 0 && (int32) (m->mixTooLoudUntil - now) > 0;
         }
         else
         {
             m->mixLimiterDb = 0.0f;
+            m->mixTooLoud = false;
+            m->mixTooLoudUntil = 0;
         }
     }
 
@@ -2873,13 +2882,14 @@ void Engine::updateMeters()
     for (auto* m : members)
     {
         auto* stage = static_cast<GainProcessor*> (m->gainNode->getProcessor());
-        const auto pk = stage->readPeak();
+        const auto finite = [] (float peak) { return std::isfinite (peak) ? peak : 0.0f; };   // (a non-finite peak would hold the meter at full for good)
+        const auto pk = finite (stage->readPeak());
         m->level = jmax (pk, m->level * 0.85f);
 
         if (m->level < 0.0005f)
             m->level = 0.0f;
 
-        m->sendLevel = jmax (stage->readSendPeak(), m->sendLevel * 0.85f);   // before the Main mix volume: what the players' mixes are given
+        m->sendLevel = jmax (finite (stage->readSendPeak()), m->sendLevel * 0.85f);   // before the Main mix volume: what the players' mixes are given
 
         if (m->sendLevel < 0.0005f)
             m->sendLevel = 0.0f;
