@@ -150,6 +150,8 @@ const String inputLabel = "Input";
 const String later = "Choose later";
 const String soundLabel = "Sound";
 const String noSoundChoice = "No sound for now";
+const String keysChooseLater = "Choose later";   // (Keys' first choice: Live Room has no keyboard sound of its own; owner, 2026-12-09)
+const String noKeysSound = "Live Room has no keyboard sound of its own yet. Choose a keyboard plugin in Player settings.";
 const String hearsLabel = "Hears through";
 const String hearsHelp = "The headphone output this player's own mix plays from.";
 const String showCode = "Show the code for their phone (their own mix)";
@@ -883,7 +885,7 @@ public:
         ui::setHelp (input, words::inputLabel, words::sourceHelp);
         ui::setHelp (sound, words::soundLabel, words::pluginHelp);
         ui::setHelp (hears, words::hearsLabel, words::hearsHelp);
-        sound.onChange = [this] { fillInputs(); };
+        sound.onChange = [this] { fillInputs(); resized(); repaint(); };
 
         addAndMakeVisible (code);
         code.setButtonText (words::showCode);
@@ -929,12 +931,14 @@ public:
         int madeFor = 0;
         plugins = panel.engine.pluginChoices (t.type, &madeFor);
         sound.clear (dontSendNotification);
-        sound.addItem (words::noSoundChoice, 1);
+        sound.addItem (t.type == InstrumentType::keys ? words::keysChooseLater : words::noSoundChoice, 1);
 
         for (int i = 0; i < plugins.size(); ++i)
             sound.addItem (plugins.getReference (i).name, i + 2);
 
-        sound.setSelectedId (madeFor > 0 && t.type != InstrumentType::vocals ? 2 : 1, dontSendNotification);
+        // keys never default to a drum plugin (owner, 2026-12-09): Choose later, and the strip's "No sound chosen" takes
+        // over; Superior Drummer stays in the menu (pads from a keyboard still play it)
+        sound.setSelectedId (madeFor > 0 && t.type != InstrumentType::vocals && t.type != InstrumentType::keys ? 2 : 1, dontSendNotification);
         fillInputs();
 
         // the headphones: the first stereo output no one's mix plays from yet ("Nowhere yet" says so when there is none)
@@ -1153,6 +1157,10 @@ public:
         field (name);
         field (input);
         field (sound);
+
+        if (keysNote())   // (under Sound, two grey lines: the fields below move down)
+            right.removeFromTop (32);
+
         field (hears);
 
         if (hearsFull)   // (the reason on its own line, under the menu: "every headphone output is in use")
@@ -1244,6 +1252,9 @@ public:
         for (const auto& [field, label] : captions)
             g.drawText (label, field->getBounds().translated (0, -17).withHeight (15), Justification::centredLeft);
 
+        if (keysNote())
+            g.drawFittedText (words::noKeysSound, sound.getBounds().withY (sound.getBottom() + 2).withHeight (32), Justification::topLeft, 2, 1.0f);
+
         if (hearsFull && hears.getSelectedId() == 1)
             g.drawText (words::everyOutputInUse, hears.getBounds().withY (hears.getBottom() + 2).withHeight (15), Justification::centredLeft);
 
@@ -1327,6 +1338,7 @@ public:
 
     StagePanel& panel;
     bool hearsFull = false;            // every headphone output is used (said under Hears through)
+    bool keysNote() const              { return chosen >= 0 && chosen < (int) tiles.size() && tiles[(size_t) chosen].type == InstrumentType::keys && sound.getSelectedId() == 1; }
     String wish;                       // opened from a free place: that place (P4); empty from the toolbar or the menu
     std::vector<Tile> tiles;
     Array<Engine::SavedMember> saved;
@@ -1645,7 +1657,23 @@ public:
             field->setColour (TextEditor::focusedOutlineColourId, ui::sel);
             field->setColour (TextEditor::textColourId, ui::text1);
             field->setSelectAllWhenFocused (true);
-            field->onEscapeKey = [this, field] { escaped = true; field->giveAwayKeyboardFocus(); escaped = false; panel.refresh(); };
+            field->onEscapeKey = [this, field]
+            {
+                // the name it had, put back here (the refresh refills only a field without the focus, and where the
+                // focus goes next is the window's to say: with the window key it could come straight back)
+                escaped = true;
+                auto* m = panel.engine.find (panel.selectedId);
+                auto* o = panel.engine.find (ownerId);
+
+                if (field == &playerName && o != nullptr)
+                    playerName.setText (o->name, dontSendNotification);
+                else if (field == &instrumentName && m != nullptr)
+                    instrumentName.setText (panel.engine.instrumentName (*m), dontSendNotification);
+
+                field->giveAwayKeyboardFocus();
+                escaped = false;
+                panel.refresh();
+            };
         }
 
         ui::setHelp (*this, words::inspectorName, words::inspectorHelp ({}));
@@ -4706,6 +4734,7 @@ String StagePanel::test (const StringArray& w)
             sh->setProperty ("placeLine", addSheet->placeLineText());
             sh->setProperty ("placeLineRect", rectIn (*addSheet, addSheet->placeLineArea(), *window));
             sh->setProperty ("cardRect", rectIn (*addSheet, addSheet->card(), *window));
+            sh->setProperty ("soundNote", addSheet->keysNote() ? words::noKeysSound : String());
             sh->setProperty ("hearsReason", addSheet->hearsFull && addSheet->hears.getSelectedId() == 1 ? words::everyOutputInUse : String());
             sh->setProperty ("hearsRect", rectIn (*addSheet, addSheet->hears.getBounds(), *window));
             root->setProperty ("sheetState", var (sh));

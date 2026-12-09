@@ -249,6 +249,9 @@ def pointing():
         check('a click on it opens Add player, the place wished for and Keys chosen (%r)' % d.get('sheetState', {}).get('placeLine'),
               d.get('sheetState', {}).get('wish') == 'k1' and 'Right keys' in d.get('sheetState', {}).get('placeLine', ''))
         check('...and the room lights the place the player will take, with their name', d['roomView']['litChosen'] == 'k1' and d['roomView']['litLabel'], d['roomView']['litLabel'])
+        sh = d.get('sheetState', {})
+        check('...Keys\' sound is Choose later, never a drum plugin, with the line under it (%r, %r)' % (sh.get('sound'), sh.get('soundNote')),
+              sh.get('sound') == 'Choose later' and sh.get('soundNote', '').startswith('Live Room has no keyboard sound of its own yet.'))
         card = d.get('sheetState', {}).get('cardRect')
         check('...and the sheet stands to the other side, the lit place in sight (card %s, place at %.0f, %.0f)' % (card, fx, fy),
               card and not (card['x'] <= fx <= card['x'] + card['w'] and card['y'] <= fy <= card['y'] + card['h']))
@@ -310,18 +313,21 @@ def pointing():
         mic = next((p for p in rv['pieces'] if p['owner'] == singer['player'] and not p['house']), None)
         free_v = [p['id'] for p in rv['places'] if p['free'] and p['id'].startswith('v')]
         if mic and free_v:
-            # (selected first, as the guitarist was: selecting opens Player settings and the picture rescales)
-            run('do stagetab select %d' % singer['player'], 'do stagetab quiet', 'wait 300')
-            d = settled(); rv = d['roomView']
-            mic = next(p for p in rv['pieces'] if p['owner'] == singer['player'] and not p['house'])
+            # (not selected first: a drag selects nobody until the drop, so the room keeps its size under the pointer)
             mx, my = to_window((mic['rect']['x'] + mic['rect']['w'] * 0.5, mic['rect']['y'] + mic['rect']['h'] * 0.5))
             tx, ty = to_window(place_point(rv, free_v[0]))
             run('mouse window down %.1f %.1f' % (mx, my), 'mouse window drag %.1f %.1f' % (mx + 15, my + 10), 'mouse window drag %.1f %.1f' % (tx, ty), 'wait 300')
             rv = dump()['roomView']
             check('dragging a singer, every free front mic offers itself (%s of %s), the one under the pointer targeted (%r)' % (rv.get('dragOffers'), free_v, rv['dragTarget']),
                   sorted(rv.get('dragOffers', [])) == sorted(p for p in free_v) and rv['dragTarget'] == free_v[0])
+            d2 = dump()
+            check('...and the drag selected nobody: Player settings stays shut, the room keeps its size (%s, %s)' % (d2['inspectorShown'], d2['room']['w']),
+                  not d2['inspectorShown'] and d2['room']['w'] == room['w'])
             run('shot %s/photo-1440-drag-singer.png' % OUT)
-            run('do stagetab room key escape', 'mouse window up %.1f %.1f' % (mx, my), 'wait 400')
+            run('mouse window drag %.1f %.1f' % (mx, my), 'wait 100', 'mouse window up %.1f %.1f' % (mx, my), 'wait 400')
+            d2 = dump()
+            check('dropped back on their own place: nothing moves, and now they are selected (%s)' % d2['selected'],
+                  d2['selected'] == singer['player'] and d2['inspectorShown'] and {m['name']: m.get('station') for m in d2['markers']}['Vocalist'] == singer['station'])
         else:
             check('the new singer has a mic in the room and a front mic is free (%s, %s)' % (mic, free_v), False)
         # every item the room can ask for is one the stage-artist's catalogue makes (art/items.json): with the full

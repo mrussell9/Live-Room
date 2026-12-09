@@ -402,11 +402,9 @@ void RoomComponent::artMouseDrag (const MouseEvent& e)
     if (dragOwner == 0 || (! dragStarted && e.getDistanceFromDragStart() < 4))
         return;
 
-    if (! dragStarted)
-    {
-        dragStarted = true;
-        pick (downMember);   // (the player is selected as the drag starts; their gear stays where it is)
-    }
+    // (nothing is selected as the drag starts: Player settings opening would rescale the room under the pointer.
+    //  The player is selected on the drop, or by a plain click; owner's answer, 2026-12-09)
+    dragStarted = true;
 
     dragTo (e.position);
 }
@@ -425,6 +423,9 @@ void RoomComponent::artMouseUp (const MouseEvent& e)
 
         if (target.isNotEmpty() && onMoveTo != nullptr)
             onMoveTo (owner, target);
+
+        if (engine.find (owner) != nullptr)
+            pick (downMember != 0 ? downMember : owner);   // (dropped, moved or not: now they are selected)
 
         pointAt (e.position);
         return;
@@ -666,9 +667,10 @@ void RoomComponent::artPaint (Graphics& g)
             ring = target ? &o.thick : &o.thin;
             colour = target ? ui::sel : ui::text2;
         }
-        else if (own && piece.ownerId == selectedId)
+        else if (own && (piece.ownerId == selectedId || (dragged != nullptr && piece.ownerId == dragOwner)))
         {
-            const auto instrument = selectedMemberId != 0 && piece.memberId == selectedMemberId;
+            const auto chosen = dragged != nullptr ? downMember : selectedMemberId;   // (while dragging: the piece in hand)
+            const auto instrument = chosen != 0 && piece.memberId == chosen;
             ring = instrument ? &o.thick : &o.thin;
             colour = ui::sel;   // (the player's other gear at 100%: at 50% it was lost on the wood, beginner-advocate 2026-12-09)
         }
@@ -743,7 +745,7 @@ void RoomComponent::artPaint (Graphics& g)
     ignoreUnused (now);
 
     // the offer at a free place: a pill where its tag would be, "+ Add a ... here" (or the Add player sheet's player's name)
-    const auto offer = [&] (const String& placeId, const String& words)
+    const auto offer = [&] (const String& placeId, const String& words, bool withPlus = true)
     {
         auto* place = cat.place (placeId);
 
@@ -751,7 +753,7 @@ void RoomComponent::artPaint (Graphics& g)
             return;
 
         const auto font = ui::small();
-        const auto w = 8.0f + 10.0f + 6.0f + (float) GlyphArrangement::getStringWidthInt (font, words) + 8.0f;
+        const auto w = 8.0f + (withPlus ? 10.0f + 6.0f : 0.0f) + (float) GlyphArrangement::getStringWidthInt (font, words) + 8.0f;
         const auto anchor = masterToView (place->tagAnchor);
         auto box = place->tagFloats ? Rectangle<float> (anchor.x - w * 0.5f, masterToView (Point<float> (place->tagAnchor.x, place->tagAnchor.y + (floatGap + tickLength) * cat.masterPerPt)).y - floatGap - tickLength - 20.0f, w, 20.0f)
                                     : Rectangle<float> (w, 20.0f).withCentre (anchor);
@@ -761,20 +763,26 @@ void RoomComponent::artPaint (Graphics& g)
         g.setColour (ui::lineSoft);
         g.drawRoundedRectangle (box.reduced (0.5f), 10.0f, 1.0f);
         auto r = box.withTrimmedLeft (8.0f);
-        const auto plus = r.removeFromLeft (10.0f).withSizeKeepingCentre (10.0f, 10.0f);
         g.setColour (ui::text1);
-        g.fillRect (plus.withSizeKeepingCentre (10.0f, 1.5f));
-        g.fillRect (plus.withSizeKeepingCentre (1.5f, 10.0f));
-        r.removeFromLeft (6.0f);
+
+        if (withPlus)
+        {
+            const auto plus = r.removeFromLeft (10.0f).withSizeKeepingCentre (10.0f, 10.0f);
+            g.fillRect (plus.withSizeKeepingCentre (10.0f, 1.5f));
+            g.fillRect (plus.withSizeKeepingCentre (1.5f, 10.0f));
+            r.removeFromLeft (6.0f);
+        }
+
         g.setFont (font);
         g.drawText (words, r, Justification::centredLeft, false);
     };
 
-    // while dragging, a free place with no gear of its own (a front mic) shows its offer, so there is something to drop on
-    // (the targeted one gives way to the drag's own label, "Vocalist -> Front mic 3", which stands at the same point)
+    // while dragging, a free place with no gear of its own (a front mic) shows its name, so there is something to drop on
+    // ("Front mic 3", no plus: a move adds nobody; owner's answer, 2026-12-09). The targeted one gives way to the
+    // drag's own label, "Vocalist -> Front mic 3", which stands at the same point.
     for (auto& id : dragOffers())
         if (auto* place = cat.place (id); place != nullptr && id != dragTarget)
-            offer (id, offerWords (place->kind));
+            offer (id, place->name, false);
 
     if (dragged == nullptr && menuPlayer == nullptr)
     {
