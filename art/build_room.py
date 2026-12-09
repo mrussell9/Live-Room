@@ -7,7 +7,7 @@ treatment, gobos, lamps) and puts a grey stand-in box at each spot at its footpr
 
     plain      master.png: the master frame (at <scale>, default 0.5), safe frame marked (master_safe.png)
     labels     labels.png: boxes tinted by kind, footprints drawn on the floor, each spot labelled, safe frame
-    four       four.png: only the four-piece (d1, s3, s6, v1)
+    four       four.png: only the four-piece (d1, s3, s4, v1: drums, guitar, bass, singer)
     shapes     shapes.png: rough silhouettes in place of the boxes, only for judging proportion; shapes_four likewise
     crops      crops/*.png from master.png at window room-area shapes (no render)
     checks     checks.json and checks.txt: visibility, draw order, foreground, booth window, safe frame, gaps
@@ -454,6 +454,9 @@ def build_foreground():
         else:
             continue        # the booth glass is built with the booth
         OBJS["fg"][f["id"]] = parts
+        if f.get("occupiedOnly"):
+            for o in parts:
+                o.hide_render = True          # not in the plate: shown only at an occupied place
 
 
 def build_shapes():
@@ -644,22 +647,38 @@ def job_plain():
 
 
 def job_four():
-    keep = {"d1", "s3", "s6", "v1"}
+    keep = FOUR
     for sid, o in OBJS["spot"].items():
         o.hide_render = SPOT[sid]["station"] not in keep
+    show_cues(keep)
     p = render(os.path.join(OUT, "four.png"), "four")
     pngio.write(os.path.join(OUT, "four_safe.png"), mark_safe(load_png(p)))
     for o in OBJS["spot"].values():
         o.hide_render = False
+    show_cues(set())
+
+
+FOUR = {"d1", "s3", "s4", "v1"}     # drums, guitar, bass, singer by the order of preference
+
+
+def show_cues(stations):
+    for f in R["foreground"]:
+        if f.get("occupiedOnly"):
+            st = f["id"].split(".")[1]
+            on = st in stations or (st == "v" and bool(stations & {"v1", "v2", "v3"}))
+            for o in OBJS["fg"][f["id"]]:
+                o.hide_render = not on
 
 
 def job_shapes(stations=None, name="shapes"):
+    show_cues(stations if stations is not None else {st["id"] for st in R["stations"]})
     for sid, o in OBJS["spot"].items():
         o.hide_render = True
         for p in OBJS["shape"][sid]:
             p.hide_render = stations is not None and SPOT[sid]["station"] not in stations
     p = render(os.path.join(OUT, name + ".png"), name)
     pngio.write(os.path.join(OUT, name + "_safe.png"), mark_safe(load_png(p)))
+    show_cues(set())
     for sid, o in OBJS["spot"].items():
         o.hide_render = False
         for p in OBJS["shape"][sid]:
@@ -857,6 +876,111 @@ def cue_search(depth, step):
     return out
 
 
+def tag_checks(depth, step):
+    """Design/03-stage.md P2: each place's name tag at the smallest room area. On the floor just in front of the
+    place's front-most item; if nearer gear (largest items, silhouettes) hides that floor, above its largest item.
+    Checks: inside the safe frame; tags 4 pt apart (each tag's width 64 to 120 pt is the widest that keeps that
+    gap); a tag covers at most 15% of any item; a floating tag never over a nearer place's gear. A place that fails
+    gets a suggested tag offset (sideways first) for room.json."""
+    tg = R["tags"]
+    pt = SAFE[2] / tg["safeWidthPt"]               # master px per pt
+    tw, th, gap = tg["widthPt"] * pt, tg["heightPt"] * pt, tg["gapPt"] * pt
+    pix_total = {sid: max(1, int(np.isfinite(dm[1]).sum())) for sid, dm in depth.items()}
+
+    def gear_pixels(rect, nearer_than=None, skip_station=None):
+        gx0, gy0, gx1, gy1 = [int(v // step) for v in rect]
+        out = {}
+        for sid, ((ax0, ay0, ax1, ay1), da) in depth.items():
+            if skip_station and SPOT[sid]["station"] == skip_station:
+                continue
+            X0, Y0, X1, Y1 = max(ax0, gx0), max(ay0, gy0), min(ax1, gx1), min(ay1, gy1)
+            if X0 < X1 and Y0 < Y1:
+                a = da[Y0 - ay0:Y1 - ay0, X0 - ax0:X1 - ax0]
+                m = np.isfinite(a) if nearer_than is None else (np.isfinite(a) & (a < nearer_than))
+                n = int(m.sum())
+                if n:
+                    out[sid] = n
+        return out
+
+    def place(st, ov):
+        spots = [SPOT[sp["id"]] for sp in st["spots"]]
+        cx = sum(s["pos"][0] for s in spots) / len(spots)
+        if st["id"] == "d1":
+            r = R["riser"]
+            fy, fz = r["centre"][1] - r["size"][1] / 2 - tg["floorInFront"], 0.0
+        elif st["id"] == "v4":
+            w = R["booth"]["window"]
+            cx, fy, fz = (w["x"][0] + w["x"][1]) / 2, D - T - 0.02, w["z"][0]
+        else:
+            front = min(spots, key=lambda s: s["pos"][1] - s["fp"][1] / 2)
+            fy, fz = front["pos"][1] - front["fp"][1] / 2 - tg["floorInFront"], 0.0
+        cx += ov.get("dx", 0.0)
+        fy += ov.get("dy", 0.0)
+        ax, ay = project((cx, fy, fz))
+        floor_rect = (ax - tw / 2, ay - th / 2, ax + tw / 2, ay + th / 2)
+        hid = sum(gear_pixels(floor_rect, (Vector((cx, fy, fz)) - CAM_POS).length, st["id"]).values()) * step * step / (tw * th)
+        floating = ov.get("float", st["id"] != "v4" and hid > tg["floatIfFloorHidden"])
+        over = {}
+        if floating:
+            big = max(spots, key=lambda s: s["fp"][0] * s["fp"][1] * s["fp"][2])
+            top = min(project(c)[1] for c in corners(big))
+            bx = project((big["pos"][0] + ov.get("floatDx", 0.0), big["pos"][1], big["pos"][2] + big["fp"][2]))[0]
+            bottom = top - (tg["floatAbovePt"] + tg["tickPt"]) * pt
+            rect = (bx - tw / 2, bottom - th, bx + tw / 2, bottom)
+            gdist = (Vector((big["pos"][0], big["pos"][1], big["pos"][2] + big["fp"][2])) - CAM_POS).length
+            over = gear_pixels(rect, gdist, st["id"])
+        else:
+            rect = floor_rect
+        cover = ("", 0.0)
+        for sid, n in gear_pixels(rect, None, st["id"]).items():
+            if n / pix_total[sid] > cover[1]:
+                cover = (sid, round(n / pix_total[sid], 3))
+        inside = rect[0] >= SAFE[0] and rect[1] >= SAFE[1] and rect[2] <= SAFE[0] + SAFE[2] and rect[3] <= SAFE[1] + SAFE[3]
+        return dict(name=st.get("name", st["id"]), floating=bool(floating), floorHidden=round(hid, 2), offset=ov,
+                    rect=[round(v) for v in rect], anchor=[round((rect[0] + rect[2]) / 2), round(rect[3] if floating else (rect[1] + rect[3]) / 2)],
+                    overNearerGearPx=sum(over.values()) * step * step, overNearer=sorted(over), itemCover=list(cover), insideSafe=inside)
+
+    def widths(res):
+        for k, q in res.items():
+            cx = (q["rect"][0] + q["rect"][2]) / 2
+            width, near = tg["widthPt"], []
+            for o, r2 in res.items():
+                if o != k and q["rect"][1] < r2["rect"][3] + gap and r2["rect"][1] < q["rect"][3] + gap:
+                    room = (abs(cx - (r2["rect"][0] + r2["rect"][2]) / 2) - gap) / pt
+                    if room < tg["widthPt"]:
+                        near.append(o)
+                        width = min(width, room)
+            q["tagWidthPt"] = round(max(tg["minWidthPt"], width))
+            q["narrowedBy"] = near
+            q["tooClose"] = width < tg["minWidthPt"]
+            q["ok"] = q["insideSafe"] and not q["overNearerGearPx"] and q["itemCover"][1] <= tg["maxItemCover"] and not q["tooClose"]
+
+    res = {st["id"]: place(st, st.get("tag", {})) for st in R["stations"]}
+    widths(res)
+    for st in R["stations"]:
+        k = st["id"]
+        if res[k]["ok"]:
+            continue
+        best = None
+        for fl in (False, True):
+            for dyi in (0, 1, -1, 2, 3):
+                for dxi in range(-14, 15):
+                    ov = dict(float=fl, dy=dyi * 0.1) if not fl else dict(float=True, floatDx=dxi * 0.1)
+                    if not fl:
+                        ov["dx"] = dxi * 0.1
+                    elif dyi:
+                        continue
+                    trial = dict(res)
+                    trial[k] = place(st, ov)
+                    widths(trial)
+                    if trial[k]["ok"] and all(trial[o]["ok"] or not res[o]["ok"] for o in trial):
+                        key = (abs(dxi) + 2 * abs(dyi), fl)
+                        if best is None or key < best[0]:
+                            best = (key, ov)
+        res[k]["suggest"] = best[1] if best else None
+    return res
+
+
 def job_checks(step=2, mode="box"):
     """mode 'box': every spot's footprint as a solid box, target and occluders (the conservative bound).
     mode 'shape': the rough silhouettes (build_shapes) as target and occluders (closer to real gear)."""
@@ -1002,10 +1126,21 @@ def job_checks(step=2, mode="box"):
                       key=lambda g: g["gap"])
 
     cues = cue_search(depth, step) if mode == "shape" else None
+    tags = tag_checks(depth, step) if mode == "shape" else None
+    src = os.path.join(OUT, "shapes.png")
+    if tags and os.path.exists(src):
+        a = load_png(src)
+        for k, q in tags.items():
+            x0, y0, x1, y1 = [round(v * SCALE) for v in q["rect"]]
+            col = (255, 140, 0) if q["floating"] else (0, 200, 255)
+            if not q["ok"]:
+                col = (255, 0, 0)
+            a[max(y0, 0):y1, max(x0, 0):x1] = (a[max(y0, 0):y1, max(x0, 0):x1] * 0.35 + np.array(col) * 0.65).astype(np.uint8)
+        pngio.write(os.path.join(OUT, "tags.png"), mark_safe(a))
     if "v4.mic" in res:
         q = res["v4.mic"]
         L_v4 = "v4.mic through the booth window: %.0f%% of it is in the window's opening; %.0f%% seen with every neighbour and the foreground present" % (q["seenThroughWindow"] * 100, q["seenThroughWindowClear"] * 100)
-    out = dict(mode=mode, step=step, safe=SAFE, cueSearch=cues, master=[MW, MH], spots=res, drawOrder=pairs, gaps=gaps[:12], fixtureGaps=fix_gaps[:12],
+    out = dict(mode=mode, step=step, safe=SAFE, cueSearch=cues, tags=tags, master=[MW, MH], spots=res, drawOrder=pairs, gaps=gaps[:12], fixtureGaps=fix_gaps[:12],
                seconds=round(time.time() - t0, 1))
     json.dump(out, open(os.path.join(OUT, "checks_%s.json" % mode), "w"), indent=1)
 
@@ -1030,13 +1165,27 @@ def job_checks(step=2, mode="box"):
     L.append(L_v4)
     if cues:
         L.append("cue mixer places covering the least (master px): " + "; ".join("%s %s -> %s (%d)" % (k, v["now"][:2], v["best"][:2], v["coverPx"]) for k, v in cues.items()))
+    if tags:
+        L.append("")
+        L.append("name tags (Design/03-stage.md P2, at 816 pt of safe frame):")
+        L.append("%-6s %-17s %-9s %6s  %-24s %-20s %5s %-5s %s" % ("place", "name", "tag", "hidden", "over nearer gear", "covers item", "width", "safe", "ok"))
+        for k, q in tags.items():
+            L.append("%-6s %-17s %-9s %5.0f%%  %-24s %-20s %4dpt %-5s %s%s" % (
+                k, q["name"], "floating" if q["floating"] else "floor", q["floorHidden"] * 100,
+                ("%d px %s" % (q["overNearerGearPx"], ",".join(q["overNearer"]))) if q["overNearerGearPx"] else "none",
+                ("%s %d%%" % (q["itemCover"][0], round(q["itemCover"][1] * 100))) if q["itemCover"][0] else "none",
+                q["tagWidthPt"], "yes" if q["insideSafe"] else "NO", "yes" if q["ok"] else "NO",
+                (("  narrowed by " + ",".join(q["narrowedBy"])) if q["narrowedBy"] else "") +
+                (("  offset " + json.dumps(q["offset"])) if q["offset"] else "") +
+                (("  SUGGEST " + json.dumps(q["suggest"])) if not q["ok"] else "")))
+        L.append("")
     L.append("closest fixtures: " + "; ".join("%s-%s %.2f" % (g["spot"], g["fixture"], g["gap"]) for g in fix_gaps[:8]))
     L.insert(0, "visibility mode: %s (ray casts every %d master px)" % (mode, step))
     open(os.path.join(OUT, "checks_%s.txt" % mode), "w").write("\n".join(L) + "\n")
     print("\n".join(L))
 
 
-JOB = {"shapes": job_shapes, "shapes_four": lambda: job_shapes({"d1", "s3", "s6", "v1"}, "shapes_four"), "plain": job_plain, "labels": job_labels, "four": job_four, "crops": job_crops, "checks_shape": lambda: job_checks(mode="shape"), "checks_box": lambda: job_checks(mode="box"), "checks": lambda: (job_checks(mode="box"), job_checks(mode="shape"))}
+JOB = {"shapes": job_shapes, "shapes_four": lambda: job_shapes(FOUR, "shapes_four"), "plain": job_plain, "labels": job_labels, "four": job_four, "crops": job_crops, "checks_shape": lambda: job_checks(mode="shape"), "checks_box": lambda: job_checks(mode="box"), "checks": lambda: (job_checks(mode="box"), job_checks(mode="shape"))}
 for j in JOBS:
     JOB[j]()
 if TIMES:
