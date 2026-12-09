@@ -10,6 +10,8 @@ Conventions: **Fact** lines carry a source link. **Assessment** lines are the re
 
 **The ask (owner, 2026-12-08):** a Stage as photoreal as Superior Drummer 3: "a completely real feeling Live Room that a band would record in". Changing how players are added, or redoing the whole Stage, is allowed.
 
+**Follow-up (2026-12-08):** a survey of 12 real studio live rooms, the room chosen as the model (Sound Emporium Studio A's size and character) and the Blender design brief (room, camera, 14 stations and 36 spots) are in `Design/research/studio-live-rooms.md`.
+
 ### A.0 Where today's Stage stands
 
 These points come from reading the repo, not the web.
