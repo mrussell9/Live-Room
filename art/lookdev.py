@@ -257,14 +257,19 @@ def apply(B, G, scene, tex):
         geo, tc = new("ShaderNodeNewGeometry"), new("ShaderNodeTexCoord")
         n1 = new("ShaderNodeTexNoise")
         n1.inputs["Scale"].default_value, n1.inputs["Detail"].default_value, n1.inputs["Roughness"].default_value = 1.6, 6.0, 0.6
+        seed = (sum(map(ord, g["id"])) % 97) * 1.37                  # each rug its own wear
+        n1.noise_dimensions = "4D"
+        n1.inputs["W"].default_value = seed
         link(geo.outputs["Position"], n1.inputs["Vector"])
         n2 = new("ShaderNodeTexNoise")                         # small worn flecks
         n2.inputs["Scale"].default_value, n2.inputs["Detail"].default_value = 38.0, 4.0
+        n2.noise_dimensions = "4D"
+        n2.inputs["W"].default_value = seed * 0.7
         link(geo.outputs["Position"], n2.inputs["Vector"])
         r1 = new("ShaderNodeValToRGB")
         r1.color_ramp.elements[0].position, r1.color_ramp.elements[1].position = 0.35, 0.72
-        r1.color_ramp.elements[0].color = (0.060, 0.080, 0.110, 1)
-        r1.color_ramp.elements[1].color = (0.115, 0.140, 0.175, 1)
+        r1.color_ramp.elements[0].color = (0.050, 0.078, 0.125, 1)
+        r1.color_ramp.elements[1].color = (0.100, 0.140, 0.205, 1)
         link(n1.outputs["Fac"], r1.inputs["Fac"])
         fl = new("ShaderNodeMath"); fl.operation = "GREATER_THAN"; fl.inputs[1].default_value = 0.66
         link(n2.outputs["Fac"], fl.inputs[0])
@@ -359,14 +364,14 @@ def apply(B, G, scene, tex):
         lt.data.energy = 0.0
         for sz in (-1, 1):
             ld = bpy.data.lights.new("sconce_wash", "SPOT")
-            ld.energy, ld.color, ld.shadow_soft_size = e * SCONCE * (0.75 if sz > 0 else 1.0), lt.data.color, 0.02
-            ld.spot_size, ld.spot_blend = radians(40 if sz > 0 else 50), 0.4
+            ld.energy, ld.color, ld.shadow_soft_size = e * SCONCE * (0.6 if sz > 0 else 1.0), lt.data.color, 0.02
+            ld.spot_size, ld.spot_blend = radians(34 if sz > 0 else 50), 0.4
             sl = bpy.data.objects.new("sconce_wash", ld)
             scene.collection.objects.link(sl)
             sl.location = (fx, c.y, c.z + sz * 0.11)
             # the up-light leans a little into the wall, so it washes the wall up to the ceiling and does not throw a
             # loose pool onto the ceiling itself
-            sl.rotation_euler = (radians(180), radians(sg * 7), 0) if sz > 0 else (0, 0, 0)
+            sl.rotation_euler = (radians(180), radians(sg * 10), 0) if sz > 0 else (0, 0, 0)
             sl.visible_camera = False
 
     # recessed downlights in the ceiling over the zones by the walls and behind the kit (as in the owner's photos),

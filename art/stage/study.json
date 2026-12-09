@@ -48,10 +48,10 @@
 
   "rugs": [
     { "id": "rug.riser", "centre": [0.0, 6.00], "size": [1.85, 2.25], "z": 0.20, "turn": 90, "image": "Assets/room/rug_kashan_a/carpet.jpg" },
-    { "id": "rug.bass", "centre": [-2.575, 6.085], "size": [2.45, 2.93], "z": 0.0, "turn": 0, "image": "Assets/room/rug_kashan_c/carpet.jpg" },
+    { "id": "rug.g1", "centre": [-2.70, 3.40], "size": [2.30, 2.50], "z": 0.0, "turn": 180, "plain": "slate" },
     { "id": "rug.g2", "centre": [2.70, 3.70], "size": [2.30, 2.50], "z": 0.0, "turn": 0, "plain": "slate" }
   ],
-  "rugsNote": "2026-12-09, after the owner's reference photos: few large rugs, square to the room, each holding a whole zone: a Persian under the kit on the riser, a Persian holding the bass rig and its board, a plain slate-blue low-pile rug holding guitar 2's stack and board; guitar 1, the singer and the keys on bare wood. stage_study.py checks every spot and every board variant is wholly on one rug or off them all.",
+  "rugsNote": "2026-12-09, after the owner's reference photos: few large rugs, square to the room, each holding a whole zone: a Persian under the kit on the riser, plain slate-blue low-pile rugs of our own holding guitar 1's combo, stand and board at front left and guitar 2's stack and board at front right (the same rug, mirrored, its wear from its own place in the room; 25 cm nearer the camera on the left to clear the bass board); the bass, the singer and the keys on bare wood (2026-12-09, the owner: symmetry). stage_study.py checks every spot and every board variant is wholly on one rug or off them all.",
   "boards": { "note": "where each place's pedalboard lies (art/pedals.py board_pose): forward of the stand, to its right, and an optional turn off square", "b1": { "forward": 0.55, "side": -0.15 } },
 
   "lights": {

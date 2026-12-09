@@ -588,6 +588,9 @@ def check_rugs_built(groups, rugs):
     fails = []
     rugs = [(g["id"], ccw(rect(g["centre"][0], g["centre"][1], g["size"][0], g["size"][1], g.get("turn", 0)))) for g in rugs]
     for name, objs in groups.items():
+        lowest = min(((o.matrix_world @ Vector(c)).z for o in objs if o.type == "MESH" for c in o.bound_box), default=1.0)
+        if lowest > 0.05:
+            continue                                              # on a wall, not standing on the floor
         P = floor_hull(objs, below=10.0)
         if len(P) < 3:
             continue
@@ -801,7 +804,8 @@ def check_view(scene, cam, places, res=(360, 216), limit=0.03):
             me.vertices.foreach_get("co", co)
             co = co.reshape(n, 3)
             M = np.array(Mc @ o.matrix_world, np.float32)
-            v = co @ M[:3, :3].T + M[:3, 3]
+            with np.errstate(all="ignore"):                     # a few helper objects are scaled to nothing
+                v = co @ M[:3, :3].T + M[:3, 3]
             z = -v[:, 2]
             zs = np.maximum(z, 1e-3)
             px = (v[:, 0] * cd.lens / zs / sw + 0.5) * W
