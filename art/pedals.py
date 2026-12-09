@@ -387,6 +387,8 @@ def board_pose(stand, opts=None):
     stand's right (default 0.12), turned to face the player at the stand, a few degrees off square (fixed per place).
     Returns (pos (x, y), yaw in degrees)."""
     opts = opts or {}
+    if "pos" in opts:                                  # a board placed on its own (a front-middle place: at the player's feet)
+        return tuple(opts["pos"]), opts.get("yaw", 0)
     a = radians(stand.get("yaw", 0))
     f, rt = (math.sin(a), -math.cos(a)), (math.cos(a), math.sin(a))
     fw, sd = opts.get("forward", 0.55), opts.get("side", 0.12)
@@ -395,11 +397,13 @@ def board_pose(stand, opts=None):
     return (sx + f[0] * fw + rt[0] * sd, sy + f[1] * fw + rt[1] * sd), stand.get("yaw", 0) + 180 + opts.get("turn", jitter)
 
 
-def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, seed=0):
+def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, seed=0, amp_via=None):
     """Build a plugin's board at floor point pos, turned yaw_deg, and lay its chain: guitar -> the first pedal's input,
     short patch leads pedal to pedal in signal order, the last pedal's output -> the amp's input jack. `guitar` is the
     instrument's jack marker, `amp` the amp's top object (its "amp_input" is found inside), `stand` the stand's spot
-    (pos, yaw) that the leads go round. Returns the leads made."""
+    (pos, yaw) that the leads go round; `amp_via`, floor points (world) the amp's lead takes after leaving the board,
+    where the amp does not stand behind the stand (the front middle places, an amp against a side wall). Returns the
+    leads made."""
     group = RS["group"]
     yaw = radians(yaw_deg)
     with group("board_" + plugin.replace(":", "_"), (pos[0], pos[1], 0.0), (0, 0, yaw)):
@@ -435,7 +439,9 @@ def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, see
         out_x = jack_of(last)[0]
         ob = Mi @ out_x
         via = [W(ob.x + 0.02, back)]
-        if Fb.y < back - 0.05:                                    # the amp is behind the board: round its right end
+        if amp_via:
+            via += [tuple(p) for p in amp_via]
+        elif Fb.y < back - 0.05:                                    # the amp is behind the board: round its right end
             via += [W(bw / 2 + 0.09, back - 0.05), W(bw / 2 + 0.11, -bd / 2)]
             if stand is not None:                                 # and past the stand on its outer side
                 S = Mi @ Vector((*stand["pos"][:2], 0))
@@ -538,27 +544,21 @@ def floor_hull(objs, below=0.12):
 
 
 def check_places(R, SPOT, variants, rugs=(), margin=0.08):
-    """Every place's board, for every plugin variant, against the riser (a visible gap of `margin`), the walls, every
-    spot's footprint (whatever gear stands there), every other place's board (every variant) and the rugs (wholly on
-    one rug or wholly off them all). Also every spot's footprint against the rugs. Returns a list of failures."""
+    """Every place at its fullest: every spot's footprint (whatever gear stands there) and every place's board, for
+    every plugin variant, against the riser (a visible gap of `margin`), the walls, the rugs (wholly on one rug or
+    wholly off them all) and each other. Within a place, keys are the other choice to a stand, an amp and a board
+    (a keyboard player stands there instead), so those pairs are not checked; a place's mic must clear everything.
+    Returns a list of failures."""
     fails = []
     rz = R["riser"]
     riser = rect(rz["centre"][0], rz["centre"][1], rz["size"][0], rz["size"][1], 0, margin)
     uf = R["room"]["usableFloor"]
     room = ccw([(uf["x"][0], uf["y"][0]), (uf["x"][1], uf["y"][0]), (uf["x"][1], uf["y"][1]), (uf["x"][0], uf["y"][1])])
     rugs = [(g["id"], ccw(rect(g["centre"][0], g["centre"][1], g["size"][0], g["size"][1], g.get("turn", 0)))) for g in rugs]
-    spots = {k: ccw(rect(s["pos"][0], s["pos"][1], s["fp"][0], s["fp"][1], s.get("yaw", 0))) for k, s in SPOT.items()}
-
-    def on_rugs(name, P):
-        hits = [rid for rid, Q in rugs if overlap(P, Q)]
-        if len(hits) > 1 or (hits and not inside(P, dict(rugs)[hits[0]])):
-            fails.append("%s is cut by a rug's edge (%s)" % (name, ", ".join(hits)))
-
-    for k, P in spots.items():
-        if k.startswith("d1."):
-            continue                                              # the kit stands on the riser and its rug
-        on_rugs("spot " + k, P)
-    boards = {}
+    items = []                                                    # (place, kind, name, outline)
+    for k, s in SPOT.items():
+        if not k.startswith("d1."):                               # the kit stands on the riser and its rug
+            items.append((s["station"], s["kind"], "spot " + k, ccw(rect(s["pos"][0], s["pos"][1], s["fp"][0], s["fp"][1], s.get("yaw", 0)))))
     for st in R["stations"]:
         stand = next((s for s in st["spots"] if s["kind"] == "stand"), None)
         if stand is None:
@@ -566,20 +566,21 @@ def check_places(R, SPOT, variants, rugs=(), margin=0.08):
         (x, y), yaw = board_pose(dict(stand, id=stand["id"]), R.get("boards", {}).get(st["id"]))
         for v in variants:
             bw, bd, _ = board_size(v)
-            boards[(st["id"], v)] = ccw(rect(x, y, bw + 0.24, bd + 0.16, yaw))     # with its plugs and leads round the ends
-    for (sid, v), P in boards.items():
-        name = "board %s at %s" % (v, sid)
+            items.append((st["id"], "board", "board %s at %s" % (v, st["id"]), ccw(rect(x, y, bw + 0.24, bd + 0.16, yaw))))   # with its plugs and leads round the ends
+    other = {"keys": {"stand", "amp", "board"}, "stand": {"keys"}, "amp": {"keys"}, "board": {"keys", "board"}}
+    for i, (sa, ka, na, P) in enumerate(items):
         if overlap(P, riser):
-            fails.append(name + " is within %.2f m of the riser" % margin)
+            fails.append(na + " is within %.2f m of the riser" % margin)
         if not inside(P, room):
-            fails.append(name + " reaches a wall")
-        for k, Q in spots.items():
+            fails.append(na + " reaches a wall")
+        hits = [rid for rid, Q in rugs if overlap(P, Q)]
+        if len(hits) > 1 or (hits and not inside(P, dict(rugs)[hits[0]])):
+            fails.append("%s is cut by a rug's edge (%s)" % (na, ", ".join(hits)))
+        for sb, kb, nb, Q in items[i + 1:]:
+            if sa == sb and kb in other.get(ka, ()):
+                continue
             if overlap(P, Q):
-                fails.append("%s overlaps spot %s" % (name, k))
-        for (sid2, v2), Q in boards.items():
-            if sid2 != sid and overlap(P, Q):
-                fails.append("%s overlaps board %s at %s" % (name, v2, sid2))
-        on_rugs(name, P)
+                fails.append("%s overlaps %s" % (na, nb))
     return sorted(set(fails))
 
 

@@ -471,18 +471,20 @@ def apply(B, G, scene, tex):
             return pedals.marker(RS, name, (0, 0, 0.005))
 
     WB = R.get("wallBox", {"y": 2.3, "z": 0.21})
-    hit = wall_at((-3.0, WB["y"], WB["z"]), (-1, 0, 0))
-    wx = hit.x if hit else -3.98
-    wall = {}
-    with group("wallbox", (wx, WB["y"], WB["z"]), (0, radians(90), 0)):       # its +Z out of the wall (+X)
-        box((0.12, 0.17, 0.02), (0, 0, 0.01), m=steel, bev=0.003, name="wallbox_plate")
-        for sx in (-1, 1):
-            for sy in (-1, 1):
-                RS["amp_screw"]((sx * 0.048, sy * 0.073, 0.02), (0, 0, 0), r=0.0026)
-        for k, yy in enumerate((-0.045, 0.0, 0.045)):
-            wall["xlr%d" % k] = xlr_socket((-0.022, yy, 0.02), (0, 0, 0), "wall_xlr%d" % k)
-        wall["phones"] = phone_socket((0.03, -0.045, 0.02), (0, 0, 0), "wall_phones")
-        wall["phones2"] = phone_socket((0.03, 0.0, 0.02), (0, 0, 0), "wall_phones2")
+    walls = {}
+    for side in (-1, 1):                    # one each side, behind the front middle places (the right one mirrors the left)
+        hit = wall_at((3.0 * side, WB["y"], WB["z"]), (side, 0, 0))
+        wx = hit.x if hit else 3.98 * side
+        wall = walls[side] = {}
+        with group("wallbox", (wx, WB["y"], WB["z"]), (0, radians(-90 * side), 0)):       # its +Z out of the wall
+            box((0.12, 0.17, 0.02), (0, 0, 0.01), m=steel, bev=0.003, name="wallbox_plate")
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    RS["amp_screw"]((sx * 0.048, sy * 0.073, 0.02), (0, 0, 0), r=0.0026)
+            for k, yy in enumerate((-0.045, 0.0, 0.045)):
+                wall["xlr%d" % k] = xlr_socket((-0.022, yy, 0.02), (0, 0, 0), "wall_xlr%d" % k)
+            wall["phones"] = phone_socket((0.03, -0.045, 0.02), (0, 0, 0), "wall_phones")
+            wall["phones2"] = phone_socket((0.03, 0.0, 0.02), (0, 0, 0), "wall_phones2")
 
     SBX = R.get("stageBox", {"x": -0.35, "fromWall": 0.42})
     hit = wall_at((SBX["x"], 7.2, 0.12), (0, 1, 0))
@@ -521,10 +523,20 @@ def apply(B, G, scene, tex):
 
     bpy.context.view_layer.update()
     tops = {o.name: o for o in bpy.data.objects if o.parent is None}
-    # the vocal mic: the model's own lead runs into the stand's base, so it goes; ours leaves the mic's connector,
-    # hangs to the floor behind the stand, goes round the base and away to the wall box
-    mic = tops.get("v1.mic_" + R["band"].get("v1.mic", ""))
-    if mic:
+    # the vocal mics at the front middle places: the model's own lead runs into the stand's base, so it goes; ours
+    # leaves the mic's connector, hangs to the floor behind the stand, goes round the base and away to the wall box on
+    # its side. Front middle right's route is the mirror of Front middle left's. Headphones hang on each stand.
+    hp = pbr("headphones", (0.02, 0.02, 0.022), rough=0.45)
+    pad = pbr("headphone_pad", (0.025, 0.024, 0.023), rough=0.7, sheen=0.5)
+    for sid, side in (("v1", -1), ("v2", 1)):
+        spot = sid + ".mic"
+        mic = tops.get(spot + "_" + R["band"].get(spot, "")) if spot in R["band"] else None
+        if not mic:
+            continue
+        wall = walls[side]
+        m = -side                                         # +1 on the left (the route as drawn), -1 mirrored
+        lw = lambda x, y, z: world(mic, x * m, y, z)
+        lf = lambda x, y: flat(mic, x * m, y)
         for o in mic.children_recursive:
             if o.name.startswith("wire"):
                 o.hide_render = o.hide_viewport = True
@@ -533,25 +545,21 @@ def apply(B, G, scene, tex):
         mj = pedals.marker(RS, "mic_out", (0, 0.159, 1.476), n.to_track_quat("Z", "Y").to_euler())
         RS["PARENTS"].pop()
         pedals.lead(RS, "lead_mic", mj, wall["xlr1"],
-                    [world(mic, 0, 0.245, 1.3), world(mic, 0.0, 0.275, 0.75), world(mic, 0.01, 0.28, 0.25), flat(mic, 0.03, 0.3),
-                     flat(mic, 0.26, 0.2), flat(mic, 0.34, -0.08), flat(mic, 0.12, -0.36), (-2.4, 2.62), (-3.3, 2.38), floor_below(wall["xlr1"])],
+                    [lw(0, 0.245, 1.3), lw(0.0, 0.275, 0.75), lw(0.01, 0.28, 0.25), lf(0.03, 0.3),
+                     lf(0.26, 0.2), lf(0.34, -0.08), lf(0.12, -0.36), (2.4 * side, 2.62), (3.3 * side, 2.38), floor_below(wall["xlr1"])],
                     kind_a="xlr", kind_b="xlr")
-    # headphones hung on the singer's mic stand: a band over the clutch, a cup each side; the cord to the wall box
-    vx, vy = SP["v1.mic"]["pos"][:2]
-    hp = pbr("headphones", (0.02, 0.02, 0.022), rough=0.45)
-    pad = pbr("headphone_pad", (0.025, 0.024, 0.023), rough=0.7, sheen=0.5)
-    with group("headphones", (vx, vy, 0.98), (0, 0, radians(SP["v1.mic"].get("yaw", 0) + 90))):
-        torus(0.09, 0.011, (0, 0, 0), (radians(90), 0, 0), hp, seg=48, rseg=10)
-        for sx in (-1, 1):
-            cyl(0.045, 0.03, (sx * 0.095, 0, -0.06), (0, radians(90), 0), hp, seg=40, bev=0.008)
-            cyl(0.04, 0.02, (sx * 0.075, 0, -0.06), (0, radians(90), 0), pad, seg=40, bev=0.008)
-        cyl(0.004, 0.012, (0.1, 0.0, -0.1), m=hp, seg=12)
-        hj = pedals.marker(RS, "headphone_cord", (0.1, 0.0, -0.106), (radians(180), 0, 0))
-    bpy.data.objects[[o.name for o in bpy.data.objects if o.name.startswith("headphones") and o.parent is None][-1]]["station"] = "v1"
-    if mic:
+        vx, vy = SP[spot]["pos"][:2]
+        with group("headphones", (vx, vy, 0.98), (0, 0, radians(SP[spot].get("yaw", 0) + 90 * m))):
+            torus(0.09, 0.011, (0, 0, 0), (radians(90), 0, 0), hp, seg=48, rseg=10)
+            for sx in (-1, 1):
+                cyl(0.045, 0.03, (sx * 0.095, 0, -0.06), (0, radians(90), 0), hp, seg=40, bev=0.008)
+                cyl(0.04, 0.02, (sx * 0.075, 0, -0.06), (0, radians(90), 0), pad, seg=40, bev=0.008)
+            cyl(0.004, 0.012, (0.1 * m, 0.0, -0.1), m=hp, seg=12)
+            hj = pedals.marker(RS, "headphone_cord", (0.1 * m, 0.0, -0.106), (radians(180), 0, 0))
+        bpy.data.objects[[o.name for o in bpy.data.objects if o.name.startswith("headphones") and o.parent is None][-1]]["station"] = sid
         pedals.lead(RS, "lead_headphones", hj, wall["phones"],
-                    [world(mic, 0.02, 0.11, 0.6), world(mic, 0.05, 0.13, 0.2), flat(mic, 0.1, 0.25), flat(mic, 0.3, 0.13),
-                     flat(mic, 0.37, -0.11), flat(mic, 0.16, -0.42), (-2.4, 2.56), (-3.3, 2.32), floor_below(wall["phones"])],
+                    [lw(0.02, 0.11, 0.6), lw(0.05, 0.13, 0.2), lf(0.1, 0.25), lf(0.3, 0.13),
+                     lf(0.37, -0.11), lf(0.16, -0.42), (2.4 * side, 2.56), (3.3 * side, 2.32), floor_below(wall["phones"])],
                     r=0.0022, kind_a="none", kind_b="straight")
 
     # the keyboard's output: a jack on its back panel, at the end nearest the back wall, to the stage box

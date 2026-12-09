@@ -30,6 +30,8 @@ sys.argv = saved
 scene, R = B["scene"], B["R"]
 if os.environ.get("LIVEROOM_VIEWS_JSON"):    # extra views for a check, from a scratch file (not committed)
     R["views"].update(json.load(open(os.environ["LIVEROOM_VIEWS_JSON"])))
+if os.environ.get("LIVEROOM_BAND"):           # another band from study.json "bands" (e.g. eight); default: the approved six
+    R["band"] = R["bands"][os.environ["LIVEROOM_BAND"]]
 
 # the item builders of art/stage_catalogue.py (its licence check included), without its jobs
 cat = open(os.path.join(HERE, "stage_catalogue.py")).read()
@@ -70,7 +72,7 @@ if os.environ.get("LIVEROOM_AMPS"):
     fails = pedals.check_places(R, B["SPOT"], VARIANTS, R["rugs"])
     if fails:
         raise SystemExit("PLACE CHECK FAILED:\n  " + "\n  ".join(fails))
-    print("PLACE CHECK: %d places x %d board variants, %d spots: clear" % (
+    print("PLACE CHECK: %d floor places at their fullest x %d board variants, %d spots: clear" % (
         sum(1 for st in R["stations"] if any(s["kind"] == "stand" for s in st["spots"])), len(VARIANTS), len(B["SPOT"])), flush=True)
 
     # each amp's plugin board on the floor in front of the player's stand, one chain from the instrument to the amp
@@ -89,7 +91,8 @@ if os.environ.get("LIVEROOM_AMPS"):
         model = R["band"].get(st + ".stand")
         gj = pedals.guitar_jack(G["RS"], tops["%s_%s" % (st + ".stand", model)], model) if model else None
         pos, yaw = pedals.board_pose(stand, R.get("boards", {}).get(st))
-        pedals.place_board(G["RS"], plugin, pos, yaw, amp=amp, guitar=gj, stand=stand, seed=len(st))
+        pedals.place_board(G["RS"], plugin, pos, yaw, amp=amp, guitar=gj, stand=stand, seed=len(st),
+                           amp_via=R.get("boards", {}).get(st, {}).get("ampVia"))
         for o in bpy.data.objects:
             if o.parent is None and o.name.startswith("board_") and "station" not in o:
                 o["station"] = st
@@ -207,6 +210,20 @@ def frames():
                                                   lens=18.0 / math.tan(f / 2), width=m.get("width"))
 
 
+if os.environ.get("LIVEROOM_EXPORT_TEST"):    # what exporting to a live engine takes (art/export_probe.py): stats, one amp, one pedal
+    sys.path.insert(0, HERE)
+    import export_probe
+    tops = {o.name: o for o in bpy.data.objects if o.parent is None}
+    amp_top = next(n for n in tops if n.startswith("g2.amp_"))
+    board_top = next(n for n in tops if n.startswith("board_") and tops[n].get("station") == "g2")
+    export_probe.run(scene, os.path.abspath(os.environ["LIVEROOM_EXPORT_TEST"]), amp_top, board_top)
+
+EEVEE = bool(os.environ.get("LIVEROOM_EEVEE"))
+if EEVEE and not os.environ.get("LIVEROOM_STUDY_BUILD_ONLY"):   # the real-time look test (art/eevee.py): Eevee, baked light
+    sys.path.insert(0, HERE)
+    import eevee
+    print("EEVEE: light bake %.1f s" % eevee.setup(scene, R, samples=SAMPLES), flush=True)
+
 times = {}
 for name, v in ([] if os.environ.get("LIVEROOM_STUDY_BUILD_ONLY") else frames()):
     if band_app_running():
@@ -222,8 +239,8 @@ for name, v in ([] if os.environ.get("LIVEROOM_STUDY_BUILD_ONLY") else frames())
     t = time.time()
     bpy.ops.render.render()
     sec = time.time() - t
-    bpy.data.images["Render Result"].save_render(os.path.join(OUT, name + ".png"))
+    bpy.data.images["Render Result"].save_render(os.path.join(OUT, name + ("_eevee" if EEVEE else "") + ".png"))
     times[name] = round(sec, 1)
-    print("RENDERED %-16s %6.1f s  %dx%d, %d samples" % (name, sec, r.resolution_x, r.resolution_y, SAMPLES), flush=True)
+    print("RENDERED %-16s %6.1f s  %dx%d, %d samples%s" % (name, sec, r.resolution_x, r.resolution_y, SAMPLES, " (Eevee)" if EEVEE else ""), flush=True)
 if times:
     json.dump(times, open(os.path.join(OUT, "times.json"), "w"), indent=1)

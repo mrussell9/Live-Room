@@ -49,10 +49,12 @@
   "rugs": [
     { "id": "rug.riser", "centre": [0.0, 6.00], "size": [1.85, 2.25], "z": 0.20, "turn": 90, "image": "Assets/room/rug_kashan_a/carpet.jpg" },
     { "id": "rug.g1", "centre": [-2.70, 3.40], "size": [2.30, 2.50], "z": 0.0, "turn": 180, "plain": "slate" },
-    { "id": "rug.g2", "centre": [2.70, 3.70], "size": [2.30, 2.50], "z": 0.0, "turn": 0, "plain": "slate" }
+    { "id": "rug.g2", "centre": [2.70, 3.40], "size": [2.30, 2.50], "z": 0.0, "turn": 0, "plain": "slate" }
   ],
-  "rugsNote": "2026-12-09, after the owner's reference photos: few large rugs, square to the room, each holding a whole zone: a Persian under the kit on the riser, plain slate-blue low-pile rugs of our own holding guitar 1's combo, stand and board at front left and guitar 2's stack and board at front right (the same rug, mirrored, its wear from its own place in the room; 25 cm nearer the camera on the left to clear the bass board); the bass, the singer and the keys on bare wood (2026-12-09, the owner: symmetry). stage_study.py checks every spot and every board variant is wholly on one rug or off them all.",
-  "boards": { "note": "where each place's pedalboard lies (art/pedals.py board_pose): forward of the stand, to its right, and an optional turn off square", "b1": { "forward": 0.55, "side": -0.15 } },
+  "rugsNote": "2026-12-09, after the owner's reference photos: few large rugs, square to the room, each holding a whole zone: a Persian under the kit on the riser, plain slate-blue low-pile rugs of our own holding Front left's and Front right's gear (the same rug, mirrored, each with its own wear; both 25 cm nearer the camera than the first right rug, to clear the bass board on the left and Middle right's board on the right); every other floor place on bare wood (2026-12-09, the owner: symmetry; 8 places). stage_study.py checks every spot and every board variant is wholly on one rug or off them all.",
+  "boards": { "note": "where each place's pedalboard lies (art/pedals.py board_pose): forward of the stand, to its right, and an optional turn off square", "b1": { "forward": 0.55, "side": -0.15 }, "g2": { "side": -0.12 }, "k1": { "side": -0.30 },
+              "v1": { "forward": 0.55, "side": 0.0, "ampVia": [[-0.42, 3.62], [-0.40, 3.95], [-0.60, 4.20], [-1.00, 4.22]] },
+              "v2": { "forward": 0.55, "side": 0.0, "ampVia": [[0.40, 4.15]] }, "m1": { "ampVia": [[2.60, 5.85], [3.05, 5.90]] } },
 
   "lights": {
     "note": "Warm, a little lighter than study 1: track spotlights on each rig, sconces, a warm wall wash; cool fills low",
@@ -74,26 +76,53 @@
         { "at": [-1.50, 2.8], "aim": [-0.75, 2.80, 0.9], "watts": 150 },
         { "at": [-1.50, 6.4], "aim": [-0.30, 6.00, 0.6], "watts": 220 } ] },
       { "rail": [[1.50, 1.5], [1.50, 7.8]], "z": 3.55, "kelvin": 2700, "fixtures": [
-        { "at": [1.50, 5.9], "aim": [2.00, 5.90, 0.7], "watts": 180 },
-        { "at": [1.50, 4.1], "aim": [2.90, 4.05, 0.5], "watts": 190 },
+        { "at": [1.50, 5.9], "aim": [2.45, 6.15, 0.7], "watts": 180 },
+        { "at": [1.50, 4.1], "aim": [3.00, 3.75, 0.5], "watts": 190 },
+        { "at": [1.50, 2.8], "aim": [0.75, 2.80, 0.9], "watts": 150 },
+        { "at": [1.50, 5.0], "aim": [3.20, 5.45, 0.6], "watts": 170 },
         { "at": [1.50, 6.4], "aim": [0.30, 6.00, 0.6], "watts": 220 },
         { "at": [1.50, 2.6], "aim": [0.00, 4.40, 0.0], "watts": 110 } ] }
     ]
   },
 
+  "placesNote": "The places (2026-12-09, the owner: 8 places, the drum riser and 7 floor places): each station is one place, ready to become the app's place table. id: the study's id (code); place: the architect's id; name: what a person reads (Back, Middle or Front, then left or right, as seen in the whole room); takes: the riser takes drummers only, every floor place takes anyone else. A floor place has a spot for every kind of gear (stand, amp, mic and keys; keys stands where the stand, amp and board would, so a keyboard player has keys and a mic, anyone else a stand, an amp, a board and a mic); every spot and every board variant fit at once (stage_study.py checks). The board lies in front of the stand (boards: forward, side, turn), or where boards.<id>.pos puts it (the front middle places: at the player's feet, behind the mic).",
   "stations": [
-    { "id": "d1", "name": "Drums", "kind": "drum", "spots": [ { "id": "d1.kit", "kind": "kit", "pos": [0.0, 6.00, 0.20], "yaw": 0 } ] },
-    { "id": "b1", "name": "Bass", "kind": "stringed", "spots": [
+    { "id": "d1", "place": "d1", "name": "Drum riser", "where": "Centre, at the back, on the riser", "takes": "drummer", "kind": "drum", "spots": [ { "id": "d1.kit", "kind": "kit", "pos": [0.0, 6.00, 0.20], "yaw": 0 } ] },
+    { "id": "b1", "place": "l1", "name": "Back left", "where": "Left arm, beside the riser", "takes": "anyone but a drummer", "kind": "floor", "spots": [
       { "id": "b1.stand", "kind": "stand", "pos": [-2.25, 5.70, 0.0], "yaw": 28 },
-      { "id": "b1.amp", "kind": "amp", "pos": [-3.00, 6.50, 0.0], "yaw": 31 } ] },
-    { "id": "g1", "name": "Guitar 1", "kind": "stringed", "spots": [
+      { "id": "b1.amp", "kind": "amp", "pos": [-3.00, 6.50, 0.0], "yaw": 31 },
+      { "id": "b1.mic", "kind": "mic", "pos": [-3.30, 5.45, 0.0], "yaw": 0 },
+      { "id": "b1.keys", "kind": "keys", "pos": [-2.20, 6.10, 0.0], "yaw": -115 } ] },
+    { "id": "g1", "place": "l2", "name": "Front left", "where": "Left arm, at the front, on the left slate rug", "takes": "anyone but a drummer", "kind": "floor", "spots": [
       { "id": "g1.stand", "kind": "stand", "pos": [-2.60, 3.45, 0.0], "yaw": 56 },
-      { "id": "g1.amp", "kind": "amp", "pos": [-3.40, 4.10, 0.0], "yaw": 54 } ] },
-    { "id": "v1", "name": "Vocals", "kind": "vocal", "spots": [ { "id": "v1.mic", "kind": "mic", "pos": [-0.70, 2.90, 0.0], "yaw": -45 } ] },
-    { "id": "g2", "name": "Guitar 2", "kind": "stringed", "spots": [
-      { "id": "g2.stand", "kind": "stand", "pos": [2.50, 3.70, 0.0], "yaw": -56 },
-      { "id": "g2.amp", "kind": "amp", "pos": [3.30, 4.40, 0.0], "yaw": -54 } ] },
-    { "id": "k1", "name": "Keys", "kind": "keys", "spots": [ { "id": "k1.keys", "kind": "keys", "pos": [2.00, 5.90, 0.0], "yaw": 115 } ] }
+      { "id": "g1.amp", "kind": "amp", "pos": [-3.40, 4.10, 0.0], "yaw": 54 },
+      { "id": "g1.mic", "kind": "mic", "pos": [-1.85, 4.25, 0.0], "yaw": 0 },
+      { "id": "g1.keys", "kind": "keys", "pos": [-2.50, 3.70, 0.0], "yaw": -80 } ] },
+    { "id": "v1", "place": "l3", "name": "Front middle left", "where": "The front row's middle, left of the line to the kit", "takes": "anyone but a drummer", "kind": "floor", "spots": [
+      { "id": "v1.mic", "kind": "mic", "pos": [-0.70, 2.90, 0.0], "yaw": -45 },
+      { "id": "v1.stand", "kind": "stand", "pos": [-1.20, 4.05, 0.0], "yaw": 55 },
+      { "id": "v1.amp", "kind": "amp", "pos": [-0.80, 4.55, 0.0], "yaw": 0 },
+      { "id": "v1.keys", "kind": "keys", "pos": [-0.80, 3.75, 0.0], "yaw": 0 } ] },
+    { "id": "v2", "place": "r3", "name": "Front middle right", "where": "The front row's middle, right of the line to the kit (the mirror of Front middle left)", "takes": "anyone but a drummer", "kind": "floor", "spots": [
+      { "id": "v2.mic", "kind": "mic", "pos": [0.70, 2.90, 0.0], "yaw": 45 },
+      { "id": "v2.stand", "kind": "stand", "pos": [1.20, 4.05, 0.0], "yaw": -55 },
+      { "id": "v2.amp", "kind": "amp", "pos": [0.80, 4.55, 0.0], "yaw": 0 },
+      { "id": "v2.keys", "kind": "keys", "pos": [0.80, 3.75, 0.0], "yaw": 0 } ] },
+    { "id": "g2", "place": "r2", "name": "Front right", "where": "Right arm, at the front, on the right slate rug (the mirror of Front left)", "takes": "anyone but a drummer", "kind": "floor", "spots": [
+      { "id": "g2.stand", "kind": "stand", "pos": [2.60, 3.45, 0.0], "yaw": -56 },
+      { "id": "g2.amp", "kind": "amp", "pos": [3.40, 4.10, 0.0], "yaw": -54 },
+      { "id": "g2.mic", "kind": "mic", "pos": [1.85, 4.25, 0.0], "yaw": 0 },
+      { "id": "g2.keys", "kind": "keys", "pos": [2.50, 3.70, 0.0], "yaw": 80 } ] },
+    { "id": "m1", "place": "r4", "name": "Middle right", "where": "Right arm, between Front right and Back right, its amp against the right wall", "takes": "anyone but a drummer", "kind": "floor", "spots": [
+      { "id": "m1.stand", "kind": "stand", "pos": [3.05, 5.35, 0.0], "yaw": -90 },
+      { "id": "m1.amp", "kind": "amp", "pos": [3.55, 5.65, 0.0], "yaw": -90 },
+      { "id": "m1.mic", "kind": "mic", "pos": [1.95, 4.95, 0.0], "yaw": 0 },
+      { "id": "m1.keys", "kind": "keys", "pos": [3.55, 5.45, 0.0], "yaw": 90 } ] },
+    { "id": "k1", "place": "r1", "name": "Back right", "where": "Right arm, beside the riser, its amp against the back wall", "takes": "anyone but a drummer", "kind": "floor", "spots": [
+      { "id": "k1.keys", "kind": "keys", "pos": [2.45, 6.15, 0.0], "yaw": 180 },
+      { "id": "k1.stand", "kind": "stand", "pos": [2.30, 7.25, 0.0], "yaw": 0 },
+      { "id": "k1.amp", "kind": "amp", "pos": [2.55, 7.95, 0.0], "yaw": 0 },
+      { "id": "k1.mic", "kind": "mic", "pos": [3.20, 6.75, 0.0], "yaw": 0 } ] }
   ],
 
   "foreground": [
@@ -104,6 +133,19 @@
 
   "band": { "d1.kit": "drums_blue", "b1.stand": "pjbass", "b1.amp": "darkglass_8x10_b7k", "g1.stand": "strat", "g1.amp": "toneking_cream",
             "v1.mic": "mic", "g2.stand": "lespaul", "g2.amp": "nolly_crunch_lead", "k1.keys": "keys" },
+  "bands": {
+    "note": "other bands for the study (LIVEROOM_BAND=<name>); 'band' above is the approved six. eight: the owner's full band (2026-12-09). fullest and fullestSwapped: every floor place with a stand, an amp, a board and a mic, the amps swapped between the two, for the place, lead and rug checks at the room's fullest",
+    "eight": { "d1.kit": "drums_blue", "b1.stand": "pjbass", "b1.amp": "darkglass_8x10_b7k", "g1.stand": "strat", "g1.amp": "toneking_cream",
+               "v1.mic": "mic", "v2.mic": "mic", "g2.stand": "lespaul", "g2.amp": "nolly_crunch_lead", "m1.stand": "acoustic", "k1.keys": "keys" },
+    "fullest": { "d1.kit": "drums_blue", "b1.stand": "pjbass", "b1.amp": "darkglass_8x10_b7k", "b1.mic": "mic", "g1.stand": "strat", "g1.amp": "nolly_crunch_lead", "g1.mic": "mic",
+               "v1.stand": "lespaul", "v1.amp": "darkglass_8x10_vdu", "v1.mic": "mic", "v2.stand": "strat", "v2.amp": "nolly_rhythm_rhythm", "v2.mic": "mic",
+               "g2.stand": "lespaul", "g2.amp": "nolly_crunch_lead", "g2.mic": "mic", "m1.stand": "pjbass", "m1.amp": "darkglass_8x10_b7k", "m1.mic": "mic",
+               "k1.stand": "strat", "k1.amp": "nolly_lead_lead", "k1.mic": "mic" },
+    "fullestSwapped": { "d1.kit": "drums_blue", "b1.stand": "strat", "b1.amp": "nolly_clean_clean", "b1.mic": "mic", "g1.stand": "pjbass", "g1.amp": "darkglass_8x10_vdu", "g1.mic": "mic",
+               "v1.stand": "strat", "v1.amp": "nolly_lead_crunch", "v1.mic": "mic", "v2.stand": "pjbass", "v2.amp": "darkglass_8x10_b7k", "v2.mic": "mic",
+               "g2.stand": "strat", "g2.amp": "toneking_red", "g2.mic": "mic", "m1.stand": "lespaul", "m1.amp": "toneking_brown", "m1.mic": "mic",
+               "k1.stand": "pjbass", "k1.amp": "darkglass_8x10_vdu", "k1.mic": "mic" }
+  },
   "cymbals": "brushed bronze; the kit model's shared grey metal becomes darker chrome",
 
   "views": {
