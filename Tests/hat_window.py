@@ -23,6 +23,7 @@ def trace(pedal):
 def launch(args):
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=lr.DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
     log = open(lr.WORK + '/app.log', 'w')
+    lr.refuse_if_another_copy()
     p = subprocess.Popen([APP] + args, env=env, stdout=log, stderr=log)
     open(lr.WORK + '/pid', 'w').write(str(p.pid))
     began = time.time()

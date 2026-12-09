@@ -59,6 +59,24 @@ def _halt(pid):
     try: os.kill(pid, signal.SIGKILL)
     except ProcessLookupError: pass
 
+def running_test_copies(mine=()):
+    """process ids of test copies (Live Room from a build-drums folder) running now, leaving out `mine`"""
+    out = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout
+    found = []
+    for line in out.splitlines():
+        pid, _, command = line.strip().partition(' ')
+        if '/build-drums/' in command and 'MacOS/Live Room' in command and int(pid) not in mine:
+            found.append(int(pid))
+    return found
+
+def refuse_if_another_copy(mine=()):
+    """only one test copy may run on this Mac (they share the audio interface and this folder's pid, port and data):
+    raises, starting nothing, while another is running"""
+    others = running_test_copies(mine)
+    if others:
+        raise RuntimeError('another test copy is running (process %s): only one at a time. Wait for it to finish, '
+                           'or stop it by its process id if it is left over' % ', '.join(map(str, others)))
+
 def start(wait_for_kit=True, args=()):
     """starts the copy (again, if a plugin takes it down while loading) and finds its port and its drummer.
     wait_for_kit=False: returns as soon as the copy answers; a drummer is found if the band has one, never waited for
@@ -76,6 +94,7 @@ def start(wait_for_kit=True, args=()):
         return None
     try:
         for attempt in range(5):
+            refuse_if_another_copy(mine=started)
             log = open(WORK + '/app.log', 'w')
             p = subprocess.Popen([APP] + list(args), env=env, stdout=log, stderr=log)
             started.append(p.pid)
@@ -126,6 +145,7 @@ def once(args, timeout=120):
     if os.path.exists(REAL + '/plugins.xml'): shutil.copy(REAL + '/plugins.xml', data + '/plugins.xml')
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=data)
     env.pop('LIVEROOM_STUDIO_TEST', None)
+    refuse_if_another_copy()
     p = subprocess.Popen([APP] + list(args), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try: return p.communicate(timeout=timeout)[0]
     except subprocess.TimeoutExpired:

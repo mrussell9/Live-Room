@@ -582,8 +582,30 @@ public:
     // A copy started with its own data folder (for testing) may run beside the real one.
     bool moreThanOneInstanceAllowed() override       { return SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty(); }
 
+    /** True for a test build (one inside a build-drums folder) started without LIVEROOM_DATA_DIR. */
+    static bool testBuildWithoutItsOwnData()
+    {
+        const auto exe = File::getSpecialLocation (File::currentExecutableFile).getFullPathName();
+        return exe.contains ("/build-drums/") && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty();
+    }
+
     void initialise (const String&) override
     {
+        // A test build (build-drums) must never open the band's own data folder: it would rewrite the band's
+        // session, songs and audio settings with an unreleased version. It starts only with its own folder
+        // (LIVEROOM_DATA_DIR, as Tests/lr.py sets); opened any other way (Finder, the Dock) it says so and quits.
+        if (testBuildWithoutItsOwnData())
+        {
+            NativeMessageBox::showForOptionsAsync (MessageBoxOptions()
+                                             .withIconType (MessageBoxIconType::WarningIcon)
+                                             .withTitle ("This is a test copy of Live Room")
+                                             .withMessage ("It only runs with its own data folder, so it cannot change the band's songs and settings. "
+                                                           "Open the installed Live Room instead.")
+                                             .withButton ("Quit", 0),
+                                         [] (int) { JUCEApplication::quit(); });
+            return;
+        }
+
         LookAndFeel::setDefaultLookAndFeel (&look);
         auto& lf = look;
         lf.setColour (ResizableWindow::backgroundColourId, ui::bg1);

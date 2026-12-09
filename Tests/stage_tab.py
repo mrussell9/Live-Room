@@ -28,6 +28,7 @@ def start_copy(wait_for_band=True):
         time.sleep(3)
         return
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=lr.DATA)
+    lr.refuse_if_another_copy()
     p = subprocess.Popen([lr.APP], env=env, stdout=open(lr.WORK + '/app.log', 'w'), stderr=subprocess.STDOUT)
     open(lr.WORK + '/pid', 'w').write(str(p.pid))
     for _ in range(60):
