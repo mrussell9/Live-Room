@@ -100,6 +100,34 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error)
         return {};
     }
 
+    // the app's table of places (StagePlaces.cpp) seats the band; a catalogue drawn for other places is refused
+    // (ids, names and kinds in order, and the orders of preference)
+    const auto& table = plan();
+    auto same = table.stations.size() == c->places.size();
+
+    for (size_t i = 0; same && i < c->places.size(); ++i)
+        same = table.stations[i].id == c->places[i].id && table.stations[i].name == c->places[i].name && table.stations[i].kind == c->places[i].kind;
+
+    const auto order = [&json] (const char* key)
+    {
+        StringArray out;
+
+        if (auto* list = json["prefer"][key].getArray())
+            for (auto& v : *list)
+                out.add (v.toString());
+
+        return out;
+    };
+
+    same = same && order ("drums") == table.drums && order ("keys") == table.keys && order ("guitar") == table.guitar
+                && order ("bass") == table.bass && order ("vocals") == table.vocals;
+
+    if (! same)
+    {
+        error = "stage.json's places are not the app's table of places (Source/StagePlaces.cpp)";
+        return {};
+    }
+
     return c;
 }
 
@@ -347,11 +375,21 @@ Rectangle<double> cropFor (const Catalogue& c, double w, double h)
 
 File artFolder()
 {
+    // (test copies only, with their own data folder, until the owner says yes to the new Stage)
     if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty())
         return {};
 
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_NO_STAGE_ART", {}).isNotEmpty())   // (a test copy asking for the older room)
+        return {};
+
+    // LIVEROOM_STAGE_ART first (the stage-artist's builds), then the catalogue built into the app (Resources/stage)
     const auto path = SystemStats::getEnvironmentVariable ("LIVEROOM_STAGE_ART", {});
-    return path.isNotEmpty() && File::isAbsolutePath (path) && File (path).getChildFile ("stage.json").existsAsFile() ? File (path) : File();
+
+    if (path.isNotEmpty())
+        return File::isAbsolutePath (path) && File (path).getChildFile ("stage.json").existsAsFile() ? File (path) : File();
+
+    const auto bundled = File::getSpecialLocation (File::currentApplicationFile).getChildFile ("Contents/Resources/stage");
+    return bundled.getChildFile ("stage.json").existsAsFile() ? bundled : File();
 }
 
 int64 footprint()

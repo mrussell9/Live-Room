@@ -54,6 +54,12 @@ target_sources(LiveRoom PRIVATE
     Source/Snapshot.mm)
 
 # Artwork rendered by art/render.py
+# The Stage's photoreal catalogue (Assets/stage/catalogue, the stage-artist's) goes into the bundle as Resources/stage
+add_custom_command(TARGET LiveRoom POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/catalogue"
+            "$<TARGET_BUNDLE_CONTENT_DIR:LiveRoom>/Resources/stage"
+    COMMENT "Copying the Stage catalogue into the bundle")
+
 juce_add_binary_data(LiveRoomAssets SOURCES
     Assets/room.jpg
     Assets/appicon.png

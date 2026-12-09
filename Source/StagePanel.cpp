@@ -1,4 +1,5 @@
 #include "StagePanel.h"
+#include "StageArt.h"
 #include "Studio/Studio.h"
 #include "Studio/Project.h"
 #include "PluginParameters.h"
@@ -4965,6 +4966,7 @@ String StagePanel::test (const StringArray& w)
             root->setProperty ("strip", var (so));
         }
         root->setProperty ("photoreal", room.photoreal());
+        root->setProperty ("artFolder", stage::artFolder().getFullPathName());
         root->setProperty ("roomView", room.describe());
         File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
     }

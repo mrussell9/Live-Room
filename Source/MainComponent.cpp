@@ -113,7 +113,7 @@ RoomComponent::RoomComponent (Engine& e)  : engine (e)
 {
     setOpaque (true);
 
-    if (const auto dir = stage::artFolder(); dir != File())   // (test copies only, while the catalogue is the half-size one)
+    if (const auto dir = stage::artFolder(); dir != File())   // (test copies only: LIVEROOM_DATA_DIR set; the catalogue from LIVEROOM_STAGE_ART or the bundle)
     {
         String error;
 
@@ -146,7 +146,7 @@ RoomComponent::RoomComponent (Engine& e)  : engine (e)
         }
         else
         {
-            DBG ("stage art: " << error);
+            Logger::writeToLog ("stage art: " + error);   // (the room keeps its older picture)
         }
     }
 }

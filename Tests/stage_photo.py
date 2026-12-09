@@ -15,7 +15,10 @@ import json, os, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
 
-ART = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else lr.REPO + '/build-art/catalogue')
+# (no argument: the catalogue built into the test copy's bundle, Resources/stage, copied from Assets/stage/catalogue;
+#  with one, that folder through LIVEROOM_STAGE_ART)
+BUNDLED = os.path.normpath(os.path.dirname(lr.APP) + '/../Resources/stage')
+ART = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else BUNDLED
 OUT = lr.REPO + '/build-art/app'
 DRIVE = lr.WORK + '/drive'
 os.makedirs(OUT, exist_ok=True)
@@ -50,8 +53,9 @@ def check(what, ok, detail=None):
 def start_copy(size, art=True):
     shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
     os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
-    if art: os.environ['LIVEROOM_STAGE_ART'] = ART
+    if art and ART != BUNDLED: os.environ['LIVEROOM_STAGE_ART'] = ART
     else: os.environ.pop('LIVEROOM_STAGE_ART', None)
+    os.environ['LIVEROOM_NO_STAGE_ART'] = '' if art else '1'   # (without the art: the bundle's copy is not used either)
     pid = lr.start(wait_for_kit=False, args=('--size', str(size[0]), str(size[1])))
     time.sleep(2)
     run('do tab stage', 'wait 600')
@@ -174,7 +178,7 @@ def sweep(size):
     timings = []
     try:
         d = settled()
-        check('%dx%d: the Stage is the photoreal room' % size, d['photoreal'])
+        check('%dx%d: the Stage is the photoreal room, from %s' % (size[0], size[1], d.get('artFolder')), d['photoreal'] and os.path.realpath(d.get('artFolder', '')) == os.path.realpath(ART))
         empty_f = d['roomView'].get('frame', {})
         check('%dx%d, no players: the strip is 96 tall and holds the empty state' % size, d['strip']['rect']['h'] == 96 and d.get('emptyCard'), d['strip']['rect'])
         check('%dx%d, no players: every place shows the room\'s own gear only' % size, all(p['house'] for p in d['roomView']['pieces']) and d['roomView']['pieces'])
@@ -326,7 +330,7 @@ def pointing():
             run('shot %s/photo-1440-drag-singer.png' % OUT)
             run('mouse window drag %.1f %.1f' % (mx, my), 'wait 100', 'mouse window up %.1f %.1f' % (mx, my), 'wait 400')
             d2 = dump()
-            check('dropped back on their own place: nothing moves, and now they are selected (%s)' % d2['selected'],
+            check('dropped back on their own place: nothing moves, and now they are selected (%s, %s, %s)' % (d2['selected'], d2['inspectorShown'], {m['name']: m.get('station') for m in d2['markers']}),
                   d2['selected'] == singer['player'] and d2['inspectorShown'] and {m['name']: m.get('station') for m in d2['markers']}['Vocalist'] == singer['station'])
         else:
             check('the new singer has a mic in the room and a front mic is free (%s, %s)' % (mic, free_v), False)
@@ -417,6 +421,26 @@ def pointing():
     finally:
         lr.stop()
 
+def refusal():
+    """a catalogue drawn for other places is refused: the older room, and the reason in the copy's log"""
+    global ART
+    print('-- a catalogue whose places are not the app\'s')
+    wrong = lr.WORK + '/wrong-catalogue'
+    shutil.rmtree(wrong, ignore_errors=True); os.makedirs(wrong)
+    j = json.load(open(BUNDLED + '/stage.json'))
+    j['stations'][0]['name'] = 'Somewhere else'
+    json.dump(j, open(wrong + '/stage.json', 'w'))
+    keep = ART; ART = wrong
+    shutil.rmtree(lr.DATA, ignore_errors=True); os.makedirs(lr.DATA)
+    start_copy((1440, 900))
+    try:
+        d = dump()
+        log = open(lr.WORK + '/app.log').read()
+        check('a catalogue whose places differ from the table is refused: the older room (%s), and the log says why' % d['photoreal'],
+              not d['photoreal'] and "not the app's table of places" in log)
+    finally:
+        lr.stop(); ART = keep
+
 def vmmap_summary(pid):
     """the copy's footprint and its biggest malloc regions, as vmmap -summary reads them (read-only)"""
     out = subprocess.run(['vmmap', '-summary', str(pid)], capture_output=True, text=True).stdout
@@ -463,6 +487,7 @@ if __name__ == '__main__':
     for size in SIZES:
         if not only or 'sizes' in only: results[size] = sweep(size)
     if not only or 'pointing' in only: pointing()
+    if not only or 'refuse' in only: refusal()
     if not only or 'repeat' in only:
         repeated()
         repeated((1920, 1080))

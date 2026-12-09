@@ -476,12 +476,22 @@ void RoomComponent::dragTo (Point<float> p)
     const Point<double> mp (crop.getX() + p.x / k, crop.getY() + p.y / k);
     String under;
 
+    // over their own gear: back where they stand, nothing targeted (a drop there leaves them; nearer floor patches
+    // behind a mic stand do not count)
+    auto onOwn = false;
+
+    if (auto* f = asFrame (shownFrame))
+        for (auto& piece : f->pieces)
+            if (piece.ownerId == dragOwner && ! piece.house)
+                if (auto* mask = art->hitMask (piece.spot, piece.item); mask != nullptr && mask->hits (mp, 127))
+                    onOwn = true;
+
     for (auto& place : art->catalogue().places)
-        if (auto* mask = art->floorMask (place.id); mask != nullptr && mask->hits (mp, 64))
+        if (auto* mask = art->floorMask (place.id); ! onOwn && mask != nullptr && mask->hits (mp, 64))
             under = place.id;
 
     // no patch there (or none in this catalogue): the place whose gear is under the pointer, nearest first
-    if (under.isEmpty())
+    if (under.isEmpty() && ! onOwn)
         if (auto* f = asFrame (shownFrame))
             for (int i = (int) f->pieces.size(); --i >= 0 && under.isEmpty();)
                 if (auto* mask = art->hitMask (f->pieces[(size_t) i].spot, f->pieces[(size_t) i].item); mask != nullptr && mask->hits (mp, 127))
@@ -492,7 +502,7 @@ void RoomComponent::dragTo (Point<float> p)
     {
         target = under;
     }
-    else
+    else if (! onOwn)
     {
         auto best = snapReach;
 

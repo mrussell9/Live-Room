@@ -143,7 +143,10 @@ try:
     check('a 3 px drag does not move the gear (%.4f -> %.4f)' % (x0, p1['posX']), near(p1['posX'], x0, 1e-5) and near(p1['posY'], y0, 1e-5))
     run('do stagetab drag %d 70 -30' % Y, 'wait 200')
     p2 = marker(dump(), Y)
-    check('a longer drag moves it, with no mode to switch (%.3f,%.3f -> %.3f,%.3f)' % (x0, y0, p2['posX'], p2['posY']), abs(p2['posX'] - x0) > 0.005 or abs(p2['posY'] - y0) > 0.005)
+    if dump().get('photoreal'):   # (the photoreal room moves a player between places, not to a free position: Tests/stage_photo.py checks it)
+        print('      (photoreal room, from %s: no free position to drag to; place moves are stage_photo\'s)' % dump().get('artFolder'))
+    else:
+        check('a longer drag moves it, with no mode to switch (%.3f,%.3f -> %.3f,%.3f)' % (x0, y0, p2['posX'], p2['posY']), abs(p2['posX'] - x0) > 0.005 or abs(p2['posY'] - y0) > 0.005)
     run('do stagetab drag %d -70 30' % Y, 'wait 200')
 
     # --- markers are status only: no fader, a line only for a problem
