@@ -43,10 +43,12 @@ CSS = css_p + '''
   .q-details { width: 1440px; margin: 10px auto 0; display: flex; gap: 16px; align-items: flex-start; }
   .q-col { display: flex; flex-direction: column; gap: 10px; font-size: var(--lr-fs-s); color: var(--lr-text-2); line-height: 1.4; }
   .q-col h4 { margin: 0; font-size: var(--lr-fs-s); font-weight: 600; color: var(--lr-text-1); }
+  .q-hint { margin-left: 2px; display: flex; align-items: center; height: 26px; padding: 0 10px; background: rgba(42,42,42,.92); border: 1px solid var(--lr-line-soft); border-radius: var(--lr-r); font-size: var(--lr-fs-s); color: var(--lr-text-1); white-space: nowrap; }
+  .pr-offer.q-quiet { background: rgba(34,34,34,.7); border-color: transparent; color: var(--lr-text-2); }
   .q-swatch { position: relative; overflow: hidden; height: 44px; background: url(img/stage-q-guitar1.jpg) 0 18% / 140% auto; outline: 1px solid #333; }
 '''
 
-HOME, G1 = 'img/stage-q-home.jpg', 'img/stage-q-guitar1.jpg'
+HOME, G1, CLOSE = 'img/stage-q-home.jpg', 'img/stage-q-guitar1-eye.jpg', 'img/stage-q-guitar1.jpg'
 MIX = ('<span class="st-mixlink"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 0 0-5.5 5.5v4.5h1.8V8a3.7 3.7 0 0 1 7.4 '
        '0v4.5h1.8V8A5.5 5.5 0 0 0 8 2.5z" fill="currentColor"/><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"/><rect x="11" y="9" '
        'width="3" height="5" rx="1" fill="currentColor"/></svg>Mix</span>')
@@ -140,30 +142,30 @@ a_body = room(HOME, 1440, ROOM_H, tags_a, john_ol, lambda T: PTR.format(x=T(398,
     f'<div class="pr-strip" style="height:{STRIP_H}px">{band(230, hover="John")}</div>'
 a = screen('<b>(a) The whole room, 1440 x 900: nobody selected, the pointer on John&rsquo;s tag.</b> What the app opens on. The approved render (<code>home_a</code>), shown whole by P1&rsquo;s rule, '
            'with a blurred copy at the sides standing in for the margin the real render will have. The art&rsquo;s band of six: Yash at Front left (Strat, cream Tone King, its board), John at Back left (bass, Darkglass 8x10, board), '
-           'Ana at Middle left (the microphone), Mason on the Drum riser, Priya at Back right (keys), Lee at Front right (Les Paul, Nolly stack, board). Every player has a <b>name tag</b>; John&rsquo;s and Priya&rsquo;s have warning dots. '
+           'Ana at Front middle (the microphone), Mason on the Drum riser, Priya at Back right (keys), Lee at Front right (Les Paul, Nolly stack, board). Every player has a <b>name tag</b>; John&rsquo;s and Priya&rsquo;s have warning dots. '
            'Pointing at John&rsquo;s tag outlines his gear (drawn here by hand, roughly; the app uses the masks) and lights his strip entry. The strip is in the order they stand, left to right across this view. '
-           'A click would select John, open Player settings and take the camera to his place. The rugs are only art. No free place in this art: see (d) for the offer pills.',
+           'A click would select John, open Player settings and take the camera to his place. The rugs are only art. No free place in this art; with one, its offer pill would show here, quiet (see (d)).',
            1440, 900, a_body,
            helpline('John.', 'Stands at Back left. No headphones chosen.', [('Click', 'show John&rsquo;s place and settings'), ('Drag', 'move to another place')]))
 
 # ---------- (b) guitar 1's view ----------
 RW = 1440 - 300
-strat = [(598, 0), (642, 0), (662, 288), (700, 298), (714, 398), (706, 466), (660, 492), (604, 484), (588, 404), (602, 300), (622, 288)]
-board = [(726, 690), (908, 474), (1032, 500), (1032, 540), (862, 766), (790, 772), (726, 724)]
-amp_ = [(276, 222), (500, 165), (532, 180), (534, 352), (360, 420), (278, 382)]
-ol_b = poly(strat, '#62c8e8', 1) + poly(amp_, '#62c8e8', 1) + poly(board, '#62c8e8', 1)
-tags_b = [('John', 'bass', 850, 288, '', 'warn'), ('Mason', 'drums', 1290, 304)]
+strat = [(735, 310), (772, 312), (764, 380), (760, 545), (800, 560), (808, 640), (790, 690), (740, 705), (695, 690), (688, 620), (700, 560), (742, 545), (740, 380)]
+amp_ = [(620, 448), (795, 438), (797, 600), (625, 602)]
+ol_b = poly(strat, '#62c8e8', 1) + poly(amp_, '#62c8e8', 1)
+tags_b = [('John', 'bass', 1215, 668, '', 'warn'), ('Ana', 'vocals', 1062, 790)]
 head = ('<div class="q-head"><span class="lr-btn"><svg width="12" height="12"><use href="#i-prev"/></svg>Whole room</span>'
-        '<span class="q-head__who" style="--lr-id:var(--lr-id-guitar)"><span class="q-head__name">Yash</span><span class="q-head__place">&middot; Front left</span></span></div>')
-b_body = room(G1, RW, ROOM_H, tags_b, ol_b, lambda T: head + PTR.format(x=T(905, 640)[0], y=T(905, 640)[1])) + \
+        '<span class="q-head__who" style="--lr-id:var(--lr-id-guitar)"><span class="q-head__name">Yash</span><span class="q-head__place">&middot; Front left</span></span>'
+        '<span class="q-hint">Showing Yash&rsquo;s place. Click Whole room, top left, or press Escape to see the whole band.</span></div>')
+b_body = room(G1, RW, ROOM_H, tags_b, ol_b, lambda T: head + PTR.format(x=T(700, 520)[0], y=T(700, 520)[1])) + \
     f'<div class="pr-strip" style="height:{STRIP_H}px">{band(180, sel="Yash")}</div>'
-b = screen('<b>(b) Yash&rsquo;s place (guitar 1&rsquo;s view), 1440 x 900, Player settings open.</b> One click on Yash&rsquo;s gear, tag or strip entry did three things: selected him (strip entry, Player settings) and moved the camera here. '
-           'The picture is the approved close-up <code>c_guitar1_amp</code>: his cream Tone King, the Strat on its stand and the Tone King board, on the slate-blue rug. '
-           'The <b>heading</b> at the top left names whose place this is and is the way back: <b>Whole room</b> (Escape and Player settings&rsquo; &times; do the same). Yash has no tag here; '
-           'John (back left, his warning dot kept) and Mason (the riser&rsquo;s edge) are in frame and keep theirs: a click on either goes to them. The selected Electric, with its amp and board, has a 1 pt selection outline (drawn by hand). '
-           'The pointer is on the board (the selection outline wins over hover, P1), and the help line says the room does not show which pedals are on. A click on bare floor or rug here does nothing. The strip, under every view, keeps its order.',
+b = screen('<b>(b) Yash&rsquo;s place (guitar 1&rsquo;s view) at eye height, 1440 x 900, Player settings open, the first view of this launch.</b> One click on Yash&rsquo;s gear, tag or strip entry selected him (strip entry, Player settings) and moved the camera here. '
+           'The picture is the study&rsquo;s <code>p_guitar1</code>, the eye-height camera the owner chose: his cream Tone King and the Strat. It is an older look, rendered before the pedalboards and the slate rugs, so <b>no board shows</b> and the rugs are the old Persian ones; the board&rsquo;s size at this height is worked out in Q2 (about 20 to 30 pt a pedal), and its help is shown in (d). '
+           'The <b>heading</b> at the top left names whose place this is, and all of it goes back to the whole room. Beside it, the <b>first-view hint</b>, once per launch, until the next click or key. Yash has no tag here; '
+           'John (his rig at the right, warning dot kept) and Ana (her microphone in the foreground) are in frame and keep theirs: a click on either goes to them. The selected Electric and its amp have a 1 pt selection outline (drawn by hand). '
+           'The pointer is on the amp. A click on bare floor or rug here does nothing. The strip, under every view, keeps its order.',
            1440, 900, b_body,
-           helpline('Yash&rsquo;s pedals,', 'the ones inside Tone King Imperial MKII. The room does not show which are on.', [('Click', 'select the electric'), ('Double-click', 'plugin window')]),
+           helpline('Yash&rsquo;s amp,', 'for the electric (the live one).', [('Click', 'select the electric'), ('Double-click', 'plugin window')]),
            insp)
 
 # ---------- (c) the move ----------
@@ -173,18 +175,18 @@ def shot(title, text, layers):
     return f'<div class="q-shot"><div class="q-frame">{frames}{{extra}}</div><div><b>{title}</b> {text}</div></div>'
 mini_head = ('<div class="q-head" style="transform:scale(.62);transform-origin:0 0"><span class="lr-btn"><svg width="12" height="12"><use href="#i-prev"/></svg>Whole room</span>'
              '<span class="q-head__who" style="--lr-id:var(--lr-id-guitar)"><span class="q-head__name">Yash</span><span class="q-head__place">&middot; Front left</span></span></div>')
-c = ('<div class="mk-cap" style="width:1440px"><b>(c) The move, whole room to Yash&rsquo;s place: push, then dissolve.</b> Real art at each step; the timing is Q8&rsquo;s. With Reduce motion: frame 1, then frame 4 when it is ready. '
+c = ('<div class="mk-cap" style="width:1440px"><b>(c) The move, whole room to Yash&rsquo;s place: push, then dissolve.</b> Real art at each step; the timing is Q8&rsquo;s. Player settings has already taken its width when the push starts (not shown in these frames). With Reduce motion: frame 1, then frame 4 when it is ready. '
      'If the pushes cannot hold about 50 frames a second, a plain 180 ms crossfade replaces frames 2 and 3.</div><div class="q-story">'
      + shot('0 ms, the click.', 'Strip entry and Player settings change at once; tags fade out over 100 ms; the new view is asked for.', [(HOME, 1, 1)]).replace('{extra}', PTR.format(x=48, y=150))
      + shot('0 to 300 ms, push.', 'The whole room grows toward Yash&rsquo;s focus box, up to 1.5 times, eased out. If his view is late, it holds here.', [(HOME, 1.5, 1)]).replace('{extra}', '')
-     + shot('Ready + 90 ms, dissolve.', 'His view fades in over 180 ms, drawn from 1.06 times down to its true size.', [(HOME, 1.5, 1), (G1, 1.03, .5)]).replace('{extra}', '')
-     + shot('Settled.', 'The heading and the others&rsquo; tags appear. Back to the whole room is the same, reversed.', [(G1, 1, 1)]).replace('{extra}', mini_head)
+     + shot('Ready + 90 ms, dissolve.', 'The heading changes and his view fades in over 180 ms, drawn from 1.06 times down to its true size. If it is late, the push eases back to 1.4 times and waits.', [(HOME, 1.5, 1), (G1, 1.03, .5)]).replace('{extra}', '')
+     + shot('Settled.', 'The others&rsquo; tags appear (and, once per launch, the hint). Back to the whole room is the same, reversed; to a player out of frame, by way of the whole room.', [(G1, 1, 1)]).replace('{extra}', mini_head)
      + '</div>')
 
 # ---------- (d) details ----------
 menu = ('<div class="lr-menu" style="position:relative;width:250px"><div class="lr-menu__item is-checked">Front left</div>'
         '<div class="lr-menu__item is-hl">Back left<span class="r" style="margin-left:auto;padding-left:16px;color:var(--lr-text-3)">John &middot; swap</span></div>'
-        '<div class="lr-menu__item">Middle left<span class="r" style="margin-left:auto;padding-left:16px;color:var(--lr-text-3)">Ana &middot; swap</span></div>'
+        '<div class="lr-menu__item">Front middle<span class="r" style="margin-left:auto;padding-left:16px;color:var(--lr-text-3)">Ana &middot; swap</span></div>'
         '<div class="lr-menu__item">Back right<span class="r" style="margin-left:auto;padding-left:16px;color:var(--lr-text-3)">free</span></div>'
         '<div class="lr-menu__item">Front right<span class="r" style="margin-left:auto;padding-left:16px;color:var(--lr-text-3)">Lee &middot; swap</span></div></div>')
 def headv(name, place, dot=None, idc="guitar"):
@@ -195,15 +197,20 @@ def headv(name, place, dot=None, idc="guitar"):
 notice = ('<div class="q-swatch" style="width:860px;height:84px"><div class="q-head"><span class="lr-btn"><svg width="12" height="12"><use href="#i-prev"/></svg>Whole room</span>'
           '<span class="q-head__who" style="--lr-id:var(--lr-id-guitar)"><span class="q-head__name">Yash</span><span class="q-head__place">&middot; Front left</span></span></div>'
           '<div class="pr-notice" style="top:42px"><i class="lr-dot lr-dot--warn"></i>Not being recorded: Priya&rsquo;s keys (no sound chosen), John&rsquo;s bass (no input chosen).</div></div>')
-offers = ('<div style="display:flex;gap:10px;position:relative;height:26px">'
+offers = ('<div style="display:flex;gap:10px;position:relative;flex-wrap:wrap">'
           '<div class="pr-offer" style="position:relative;transform:none"><svg width="12" height="12"><use href="#i-plus"/></svg>Add a player here</div>'
-          '<div class="pr-offer" style="position:relative;transform:none"><svg width="12" height="12"><use href="#i-plus"/></svg>Add a drummer here</div></div>')
+          '<div class="pr-offer" style="position:relative;transform:none"><svg width="12" height="12"><use href="#i-plus"/></svg>Add a drummer here</div>'
+          '<div class="pr-offer q-quiet" style="position:relative;transform:none"><svg width="12" height="12"><use href="#i-plus"/></svg>Add a player here</div></div>')
+board_demo = ('<div style="position:relative;height:170px;overflow:hidden;outline:1px solid #333;background:url(img/stage-q-guitar1.jpg) 62% 88% / 190% auto">'
+              '<svg style="position:absolute;left:420px;top:92px;width:14px;height:20px" viewBox="0 0 14 20"><path d="M5 1.5a1.5 1.5 0 0 1 3 0V9l1-.2a1.4 1.4 0 0 1 1.6 1l.3-.1a1.4 1.4 0 0 1 1.7 1.1 1.4 1.4 0 0 1 1.4 1.4V15c0 2.5-2 4.5-4.5 4.5H7.5A4.5 4.5 0 0 1 3.2 16L1 12a1.3 1.3 0 0 1 2.2-1.3L5 13z" fill="#fff" stroke="#000"/></svg></div>'
+              '<div class="lr-help" style="border:1px solid var(--lr-line);white-space:normal;height:auto;padding:4px 8px;flex-wrap:wrap;gap:4px 12px"><span class="lr-help__name">Yash&rsquo;s pedals:</span><span>a picture of the pedals in Tone King Imperial MKII. To turn them on or off, open the plugin.</span><span class="lr-help__act">Click<span>open the plugin window</span></span></div>')
 d = ('<div class="mk-cap" style="width:1440px"><b>(d) Details.</b></div><div class="q-details">'
      f'<div class="q-col" style="width:400px"><h4>The heading</h4>{headv("Yash", "Front left")}{headv("John", "Back left", "warn", "bass")}{headv("Christopher-Jean Baptiste", "Back right", "bad", "keys")}'
      '<div>Plain; with a warning (orange) or a failed plugin (red), the dot the tag would have carried; a long name is cut at 160 pt, the place never.</div></div>'
-     f'<div class="q-col" style="width:300px"><h4>Free places, in the whole room</h4>{offers}<div>Pointed at (or all at once in the empty band): one wording for every floor place; the riser&rsquo;s comes through the house kit. With the floor patch under it (not drawn here).</div></div>'
+     f'<div class="q-col" style="width:300px"><h4>Free places, in the whole room</h4>{offers}<div>On every free place whenever nobody is selected: full contrast with no players or one (first two), quiet once two or more are in (third), full again when pointed at, with the floor patch under it (not drawn). Help line: &ldquo;Front right. Free. Anyone but a drummer can stand here.&rdquo;</div></div>'
      f'<div class="q-col" style="width:250px"><h4>Stands at, one list</h4>{menu}<div>Yash&rsquo;s menu: the floor places left to right as they stand, his own ticked. No title, no kinds, no disabled rows. While it is open the room shows the whole room, with Back left lit (P6).</div></div>'
      '</div><div class="q-details">'
+     f'<div class="q-col" style="width:540px"><h4>The pedalboard, pointed at in Yash&rsquo;s own view (on the close-up, the one render with a board)</h4>{board_demo}<div>A pointing hand: a single click opens the plugin window, where the pedals are switched. No pedal is drawn on.</div></div>'
      f'<div class="q-col" style="width:860px"><h4>&ldquo;Not being recorded&rdquo; meets the heading (room column 860 pt: 1240 x 660, Player settings 380)</h4>{notice}'
      '<div>Centred at the top, it would touch the heading, so it moves 8 pt under it, still centred. In the whole room, and wherever it clears the heading, it stays at the top centre (P3).</div></div>'
      '</div>')
@@ -211,7 +218,7 @@ d = ('<div class="mk-cap" style="width:1440px"><b>(d) Details.</b></div><div cla
 head_html = (f'<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Live Room: Stage mockups (revision Q: the whole room and a player&rsquo;s place)</title>\n'
              f'<link rel="stylesheet" href="tokens.css">\n<style>{CSS}</style>\n</head>\n<body class="lr">{sprites}')
 title = ('<div class="mk-cap" style="font-size:15px;color:var(--lr-text-1);font-weight:600">Live Room &middot; Stage tab &middot; revision Q of 2026-12-09: the whole room and each player&rsquo;s place (spec: Design/03-stage.md)</div>'
-         '<div class="mk-cap">The pictures are the renders the owner approved on 2026-12-09, flattened: the real room is composited from layers, so the band, tags and outlines here are placed by hand. Judge the layout, heading, tags, strip and states; the outlines are rough.</div>')
+         '<div class="mk-cap">The pictures are renders, flattened (the whole room and the close-up approved on 2026-12-09; the eye-height guitarist&rsquo;s view from the earlier study): the real room is composited from layers, so the band, tags and outlines here are placed by hand. Judge the layout, heading, tags, strip and states; the outlines are rough.</div>')
 html = head_html + title + a + b + c + d + '\n</body>\n</html>\n'
 open(os.path.join(HERE, '..', 'stage-views.html'), 'w', encoding='utf-8').write(html)
 print('wrote stage-views.html', len(html))
