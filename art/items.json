@@ -105,6 +105,69 @@
   "own": {
    "licence": "own",
    "note": "modelled by script in art/ (Live Room's own work)"
+  },
+  "ph_wood_floor": {
+   "file": "build-art/lookdev/polyhaven/",
+   "title": "Wood Floor",
+   "author": "Poly Haven",
+   "url": "https://polyhaven.com/a/wood_floor",
+   "licence": "CC0-1.0",
+   "what": "The plank floor (look test only)",
+   "group": "room"
+  },
+  "ph_oak_veneer_01": {
+   "file": "build-art/lookdev/polyhaven/",
+   "title": "Oak Veneer 01",
+   "author": "Poly Haven",
+   "url": "https://polyhaven.com/a/oak_veneer_01",
+   "licence": "CC0-1.0",
+   "what": "The wall slats and QRD (look test only)",
+   "group": "room"
+  },
+  "ph_sapele_veneer": {
+   "file": "build-art/lookdev/polyhaven/",
+   "title": "Sapele Veneer",
+   "author": "Poly Haven",
+   "url": "https://polyhaven.com/a/sapele_veneer",
+   "licence": "CC0-1.0",
+   "what": "The dado panelling, doors, panel frames and riser (look test only)",
+   "group": "room"
+  },
+  "ph_rough_linen": {
+   "file": "build-art/lookdev/polyhaven/",
+   "title": "Rough Linen",
+   "author": "Poly Haven",
+   "url": "https://polyhaven.com/a/rough_linen",
+   "licence": "CC0-1.0",
+   "what": "The fabric panels, upper panels, clouds and black cloth (tinted) and the rugs' pile normal (look test only)",
+   "group": "room"
+  },
+  "ph_fabric_leather_02": {
+   "file": "build-art/lookdev/polyhaven/",
+   "title": "Fabric Leather 02",
+   "author": "Poly Haven",
+   "url": "https://polyhaven.com/a/fabric_leather_02",
+   "licence": "CC0-1.0",
+   "what": "Amp tolex (look test only)",
+   "group": "room"
+  },
+  "ph_hessian_230": {
+   "file": "build-art/lookdev/polyhaven/",
+   "title": "Hessian 230",
+   "author": "Poly Haven",
+   "url": "https://polyhaven.com/a/hessian_230",
+   "licence": "CC0-1.0",
+   "what": "Amp grille cloth weave (look test only)",
+   "group": "room"
+  },
+  "ph_comfy_cafe": {
+   "file": "build-art/lookdev/polyhaven/",
+   "title": "Comfy Cafe",
+   "author": "Poly Haven",
+   "url": "https://polyhaven.com/a/comfy_cafe",
+   "licence": "CC0-1.0",
+   "what": "Interior HDRI for fill and reflections, never seen (look test only)",
+   "group": "room"
   }
  },
  "items": [

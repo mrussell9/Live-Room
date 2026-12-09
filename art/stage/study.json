@@ -115,7 +115,9 @@
     "p_drums": { "pos": [0.55, 7.55, 1.75], "heading": 172, "pitch": -27, "lens": 24, "what": "drums: from behind the drummer, over the right shoulder" },
     "p_guitar1": { "pos": [-1.25, 1.95, 1.50], "heading": 39, "pitch": -15, "lens": 24, "what": "guitar 1: the strat and the cream combo" },
     "p_bass": { "pos": [-0.90, 3.90, 1.50], "heading": 34, "pitch": -14, "lens": 24, "what": "bass: the P-J bass and the 8x10 cab" },
-    "p_vocals": { "pos": [-2.45, 2.20, 1.60], "heading": -29, "pitch": -9, "lens": 24, "what": "vocals: over the singer's shoulder, the mic in front and the band beyond" }
+    "p_vocals": { "pos": [-2.45, 2.20, 1.60], "heading": -29, "pitch": -9, "lens": 24, "what": "vocals: over the singer's shoulder, the mic in front and the band beyond" },
+    "c_guitar1_amp": { "pos": [-2.664, 3.097, 0.95], "heading": 26.0, "pitch": -23.5, "lens": 35, "focus": [-3.3, 4.4, 0.32], "fstop": 4.0, "what": "look test close-up: guitar 1's combo from its front left" },
+    "c_bass_rig": { "pos": [-2.078, 3.433, 1.30], "heading": 9.0, "pitch": -9.5, "lens": 32, "focus": [-2.5, 6.1, 0.85], "fstop": 4.0, "what": "look test close-up: the bass rig (8x10 and preamp pedal), the bass in front" }
   },
   "moves": {
     "note": "frames of the camera moving between two views, eased in and out, endpoints included",

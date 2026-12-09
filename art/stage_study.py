@@ -40,7 +40,8 @@ G.update({"radians": math.radians, "cos": math.cos, "Vector": B["Vector"], "np":
 G.update({"__file__": os.path.join(HERE, "stage_catalogue.py"), "__name__": "stage_items", "HERE": HERE, "saved": saved})
 exec(compile(cat[start:end], G["__file__"], "exec"), G)
 builder, group = G["builder"], G["group"]
-if os.environ.get("LIVEROOM_AMPS"):          # the look test's rebuilt amps (art/amps.py), with the Poly Haven maps in that folder
+if os.environ.get("LIVEROOM_AMPS"):
+    sys.path.insert(0, HERE)          # the look test's rebuilt amps (art/amps.py), with the Poly Haven maps in that folder
     import amps
     amps.install(G["RS"], os.environ["LIVEROOM_AMPS"])
 
@@ -86,6 +87,11 @@ scene.cycles.samples = SAMPLES
 scene.cycles.seed = 0
 r.image_settings.file_format, r.image_settings.color_mode, r.image_settings.color_depth = "PNG", "RGB", "8"
 cam = scene.camera
+LOOK = None
+if os.environ.get("LIVEROOM_LOOKDEV"):     # the look test (art/lookdev.py) on the Poly Haven maps in that folder
+    sys.path.insert(0, HERE)
+    import lookdev as LOOK
+    LOOK.apply(B, G, scene, os.environ["LIVEROOM_LOOKDEV"])
 
 
 def band_app_running():
@@ -124,6 +130,8 @@ for name, v in ([] if os.environ.get("LIVEROOM_STUDY_BUILD_ONLY") else frames())
     cam.rotation_euler = (math.radians(90 + v["pitch"]), 0, math.radians(v["heading"]))
     cam.data.lens, cam.data.sensor_width, cam.data.sensor_fit = v["lens"], 36.0, "HORIZONTAL"
     cam.data.clip_start = 0.05
+    if LOOK:
+        LOOK.per_view(scene, cam, v)
     t = time.time()
     bpy.ops.render.render()
     sec = time.time() - t
