@@ -16,7 +16,14 @@ namespace stage
 
 namespace
 {
-Rectangle<int> rectOf (const var& v)   { return { (int) v[0], (int) v[1], (int) v[2], (int) v[3] }; }
+Rectangle<int> rectOf (const var& v)
+{
+    // (a missing or null box is an empty one: stage.json may say "floor": null for a catalogue made without patches)
+    if (! v.isArray() || v.size() < 4)
+        return {};
+
+    return { (int) v[0], (int) v[1], (int) v[2], (int) v[3] };
+}
 
 Kind kindOf (const String& s)
 {
@@ -38,6 +45,9 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error)
     c->dir = dir;
     c->master = { 0, 0, (int) json["master"][0], (int) json["master"][1] };
     c->safe = rectOf (json["safe"]);
+    if (const auto plate = json["plate"]["png"].toString(); plate.isNotEmpty())
+        c->plateFile = plate;
+
     c->masterPerPt = (float) c->safe.getWidth() / 816.0f;   // (art/stage/room.json tags.safeWidthPt: the smallest room)
 
     if (auto* list = json["stations"].getArray())
@@ -51,8 +61,12 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error)
             p.tagFloats = (bool) s["tagFloats"];
             p.tagWidthPt = s.hasProperty ("tagWidth") ? (float) s["tagWidth"] : 120.0f;
             p.cue = s["cue"].toString();
-            p.floorFile = s["floor"]["png"].toString();
-            p.floorBox = rectOf (s["floor"]["box"]);
+            if (s["floor"].isObject())   // (null: this catalogue has no floor patch for the place)
+            {
+                p.floorFile = s["floor"]["png"].toString();
+                p.floorBox = rectOf (s["floor"]["box"]);
+            }
+
             c->places.push_back (p);
         }
 
@@ -582,6 +596,17 @@ struct Art::Decoded
     ~Decoded()   { if (beauty != nullptr) CGImageRelease (beauty); if (shadow != nullptr) CGImageRelease (shadow); }
 };
 
+/** A layer drawn once at the picture's size, on whole pixels (P1): a change of band then only copies pixels. */
+struct Scaled
+{
+    Rectangle<int> area, shadowArea;     // in picture pixels
+    CGImageRef beauty = nullptr, shadow = nullptr;
+    int64 bytes = 0;
+    Scaled() = default;
+    Scaled (const Scaled&) = delete;
+    ~Scaled()   { if (beauty != nullptr) CGImageRelease (beauty); if (shadow != nullptr) CGImageRelease (shadow); }
+};
+
 struct Art::Base
 {
     Image picture;                       // the plate's visible part at the picture's size, on the background
@@ -589,6 +614,7 @@ struct Art::Base
     Rectangle<double> crop;
     std::map<String, Patch> patches;
     std::map<String, Outline> outlines;  // each piece's outline at this size and crop, made once (spot/item)
+    std::map<String, std::unique_ptr<Scaled>> scaled;   // each piece's layer at this size and crop, made once (spot/item)
 };
 
 Image Art::pictureFor (int w, int h)
@@ -756,9 +782,14 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
     };
 
     // the floor patches' masks, once (small: the hit areas of free places)
-    if (floors.empty())
+    if (floors.empty() && ! floorsTried)
         for (auto& p : cat->places)
         {
+            floorsTried = true;
+
+            if (p.floorFile.isEmpty())   // (no patch in this catalogue: the place is offered by its house gear alone)
+                continue;
+
             Pixels px;
 
             if (decode (cat->dir.getChildFile (p.floorFile), 1, px))
@@ -799,7 +830,7 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
 
         Pixels plate;
 
-        if (decode (cat->dir.getChildFile ("plate.png"), 4, plate, subsample))
+        if (decode (cat->dir.getChildFile (cat->plateFile), 4, plate, subsample))
         {
             ++f->decoded;
             CF<CGImageRef> image (makeImage (std::move (plate)));
@@ -808,7 +839,7 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
         }
         else
         {
-            f->missing.add ("plate.png");
+            f->missing.add (cat->plateFile);
         }
 
         // the floor patches at this size: their light, and their edges (1 pt, 2 pt, dashed)
@@ -861,26 +892,80 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
     for (auto& piece : rq.pieces)
         layers.push_back (decodedLayer (piece.spot, piece.item, *f));
 
-    {
-        DrawInto into (picture);
+    // each layer at the picture's size, made once per size and crop (resampling 40 big layers each time cost ~0.4 s)
+    std::vector<const Scaled*> drawn (rq.pieces.size(), nullptr);
 
-        for (size_t i = 0; i < rq.pieces.size(); ++i)
-            if (auto* d = layers[i]; d != nullptr && d->shadow != nullptr)
-                if (auto* info = cat->layer (rq.pieces[i].spot, rq.pieces[i].item))
+    for (size_t i = 0; i < rq.pieces.size(); ++i)
+    {
+        auto* d = layers[i];
+        auto* info = cat->layer (rq.pieces[i].spot, rq.pieces[i].item);
+
+        if (d == nullptr || info == nullptr)
+            continue;
+
+        const auto key = rq.pieces[i].spot + "/" + rq.pieces[i].item;
+        auto& slot = base->scaled[key];
+
+        if (slot == nullptr)
+        {
+            slot = std::make_unique<Scaled>();
+            const auto at = toPicture (info->box);
+            slot->area = at.getSmallestIntegerContainer().getIntersection ({ 0, 0, W, H });
+
+            if (! slot->area.isEmpty())
+            {
+                Pixels px { slot->area.getWidth(), slot->area.getHeight(), 4, std::vector<uint8> ((size_t) (slot->area.getWidth() * slot->area.getHeight() * 4), 0) };
+                CF<CGColorSpaceRef> space (CGColorSpaceCreateWithName (kCGColorSpaceSRGB));
+                CF<CGContextRef> context (CGBitmapContextCreate (px.data.data(), (size_t) px.w, (size_t) px.h, 8, (size_t) px.w * 4, space,
+                                                                 (CGBitmapInfo) kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little));
+                if (context != nullptr)
                 {
-                    // the shadow darkens what is under it by its value: black, with the shadow as its alpha
-                    const auto r = into.flipped (toPicture (info->shadowBox));
-                    CGContextSaveGState (into.context);
-                    CGContextClipToMask (into.context, r, d->shadow);
-                    CGContextSetRGBFillColor (into.context, 0, 0, 0, 1);
-                    CGContextFillRect (into.context, r);
-                    CGContextRestoreGState (into.context);
+                    const auto r = at - slot->area.getPosition().toDouble();
+                    CGContextSetInterpolationQuality (context, kCGInterpolationHigh);
+                    CGContextDrawImage (context, CGRectMake (r.getX(), px.h - r.getBottom(), r.getWidth(), r.getHeight()), d->beauty);
                 }
 
-        for (size_t i = 0; i < rq.pieces.size(); ++i)
-            if (auto* d = layers[i]; d != nullptr)
-                if (auto* info = cat->layer (rq.pieces[i].spot, rq.pieces[i].item))
-                    CGContextDrawImage (into.context, into.flipped (toPicture (info->box)), d->beauty);
+                slot->bytes += px.bytes();
+                slot->beauty = makeImage (std::move (px));
+            }
+
+            if (d->shadow != nullptr)
+            {
+                const auto sat = toPicture (info->shadowBox);
+                slot->shadowArea = sat.getSmallestIntegerContainer().getIntersection ({ 0, 0, W, H });
+
+                if (! slot->shadowArea.isEmpty())
+                {
+                    auto grey = greyAt (d->shadow, sat - slot->shadowArea.getPosition().toDouble(), slot->shadowArea.getWidth(), slot->shadowArea.getHeight());
+                    Pixels px { slot->shadowArea.getWidth(), slot->shadowArea.getHeight(), 1, std::move (grey) };
+                    slot->bytes += px.bytes();
+                    slot->shadow = makeImage (std::move (px));
+                }
+            }
+        }
+
+        drawn[i] = slot.get();
+    }
+
+    {
+        DrawInto into (picture);
+        CGContextSetInterpolationQuality (into.context, kCGInterpolationNone);   // (whole pixels, one to one)
+
+        for (auto* sc : drawn)
+            if (sc != nullptr && sc->shadow != nullptr)
+            {
+                // the shadow darkens what is under it by its value: black, with the shadow as its alpha
+                const auto r = into.flipped (sc->shadowArea.toDouble());
+                CGContextSaveGState (into.context);
+                CGContextClipToMask (into.context, r, sc->shadow);
+                CGContextSetRGBFillColor (into.context, 0, 0, 0, 1);
+                CGContextFillRect (into.context, r);
+                CGContextRestoreGState (into.context);
+            }
+
+        for (auto* sc : drawn)
+            if (sc != nullptr && sc->beauty != nullptr)
+                CGContextDrawImage (into.context, into.flipped (sc->area.toDouble()), sc->beauty);
     }
 
     // 3. each piece's outline at this size, from its alpha; its hit mask, kept for the message thread
@@ -942,6 +1027,9 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
 
     for (auto& c : cache)
         f->cacheBytes += c.second->bytes;
+
+    for (auto& sc : base->scaled)
+        f->scaledBytes += sc.second->bytes;
 
     f->baseBytes = (int64) W * H * 4;
     f->pictureBytes = (int64) W * H * 4;

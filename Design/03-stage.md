@@ -366,6 +366,7 @@ Built in a test copy only: the room draws from the art only with `LIVEROOM_STAGE
 - **Credits (P10).** Live Room > Credits..., after About and before Settings: the instruments and the room from `Assets/stage/credits.json` (built into the app), each with what it is, title and maker, what was changed, and links to its licence and source. Cmd C copies it all as text; Escape or Cmd W closes it.
 - **Removed:** the lanes, the leaders, the room dimming, gear toning and the old proof (`StageProof.h`, `Tests/stage_proof_shots.py`).
 - **Not built yet:** the house gear redrawn over a lit patch (the patch lightens it a little); the strip's scroll easing.
+- **With the full catalogue** (2026-12-09; `build-art/catalogue`, 257 layers): each test player's own instrument and amp are drawn (ES-335 or Les Paul with the Tone King combo, P bass with the Darkglass 8x10 and its pedal, Strat with the Nolly head and cab, both kits, both keyboards, the mics at Front mic 1 to 3, the acoustic); the room's own gear shows only at free places. Each layer is also kept drawn at the picture's size while the size and crop stay, so a change of band copies pixels instead of resampling. The catalogue has no floor patches (`"floor": null` for every place; its floor job was not run), so free places are offered and dropped on through their house gear, and a free front mic, which has none, only by the nearest tag within 60 pt.
 
 ### P15 (as reviewed). Open for the owner
 

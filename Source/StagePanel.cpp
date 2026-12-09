@@ -4280,6 +4280,20 @@ String StagePanel::test (const StringArray& w)
         else if (w[1] == "name")       addSheet->name.setText (w.joinIntoString (" ", 2), true);
         else if (w[1] == "code")       addSheet->code.setToggleState (w[2] == "on", dontSendNotification);
         else if (w[1] == "add")        addSheet->addNow();
+        else if (w[1] == "sound")      // sound <part of a plugin's name> | sound none: the Sound menu's choice
+        {
+            const auto wanted = w.joinIntoString (" ", 2);
+            auto found = wanted == "none" ? 1 : 0;
+
+            for (int i = 0; i < addSheet->sound.getNumItems() && found == 0; ++i)
+                if (addSheet->sound.getItemText (i).containsIgnoreCase (wanted))
+                    found = addSheet->sound.getItemId (i);
+
+            if (found == 0)
+                return "no sound called " + wanted + " in the sheet\n";
+
+            addSheet->sound.setSelectedId (found, sendNotificationSync);
+        }
         else if (w[1] == "escape")     addSheet->name.onEscapeKey();   // (Escape in the name field, where the focus is)
         else if (w[1] == "saved")      addSheet->addSaved (w[2].getIntValue());
         else if (w[1] == "wish")       { addSheet->wish = w[2] == "none" ? String() : w[2]; addSheet->repaint(); }   // as if opened from that free place (P4)

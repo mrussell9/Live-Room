@@ -1,6 +1,6 @@
 # The photoreal Stage (Design/03-stage.md revision P; Source/StageArt.*, Source/StageRoom.cpp) in a test copy with
-# LIVEROOM_STAGE_ART pointing at the stage-artist's half-size catalogue (build-art/catalogue_half; never the overnight
-# build-art/catalogue while it renders). For 1, 4, 8 and 12 players at 1240 x 760, 1440 x 900 and 1920 x 1080:
+# LIVEROOM_STAGE_ART pointing at the stage-artist's full-size catalogue (build-art/catalogue; the half-size one,
+# build-art/catalogue_half, with an argument). For 1, 4, 8 and 12 players at 1240 x 760, 1440 x 900 and 1920 x 1080:
 #   - the crop is P1's rule (the safe frame whole and as large as it can be, centred across, spare height shared as the
 #     master's margins are), checked against the stage-artist's table too;
 #   - every player in the room has a name tag inside the room, no two tags touch, and the strip's entries stand in the
@@ -15,8 +15,7 @@ import json, os, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
 
-ART = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else lr.REPO + '/build-art/catalogue_half')
-assert not ART.rstrip('/').endswith('build-art/catalogue'), 'the overnight catalogue is not to be read until the coordinator says so'
+ART = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else lr.REPO + '/build-art/catalogue')
 OUT = lr.REPO + '/build-art/app'
 DRIVE = lr.WORK + '/drive'
 os.makedirs(OUT, exist_ok=True)
@@ -25,7 +24,21 @@ MW, MH = stage['master']
 SX, SY, SW, SH = stage['safe']
 SIZES = [(1240, 760), (1440, 900), (1920, 1080)]
 BANDS = [1, 4, 8, 12]
-KINDS = [1, 2, 0, 3, 4, 1, 2, 4, 3, 1, 0]   # who joins after the first: guitar, bass, drums, keys, vocals, ...
+# The band, in the order they join (the Add player sheet: tile, sound, name). The amp sims are loaded so the room shows
+# each player's own amp (Tone King, Darkglass, Nolly); drums and keys get no plugin (Superior Drummer's samples would
+# swamp the memory figures; the kit and keyboard pictures do not depend on it).
+# Tiles: 0 Drums, 1 Electric, 2 Acoustic, 3 Bass, 4 Keys, 5 Vocals.
+BAND = [(1, 'Tone King', 'Guitarist'), (3, 'Darkglass', 'Bassist'), (0, 'none', 'Drummer'), (4, 'none', 'Keys'),
+        (5, 'none', 'Vocalist'), (1, 'Nolly', 'Guitarist 2'), (5, 'none', 'Vocalist 2'), (5, 'none', 'Vocalist 3'),
+        (3, 'Darkglass', 'Bassist 2'), (4, 'none', 'Keys 2'), (2, 'none', 'Acoustic'), (0, 'none', 'Drummer 2')]
+
+def add_player(i):
+    tile, sound, name = BAND[i]
+    ok = run('do stagetab sheet on', 'wait 200', 'do stagetab sheet tile %d' % tile, 'do stagetab sheet name %s' % name, 'wait 100')
+    if not run('do stagetab sheet sound %s' % sound):
+        print('      (no %s here: %s joins with no sound)' % (sound, name))
+        run('do stagetab sheet sound none')
+    run('do stagetab sheet add', 'wait 600')
 
 failures = []
 count = [0]
@@ -82,6 +95,15 @@ def overlap(a, b, gap=0): return a['x'] < b['x'] + b['w'] + gap and b['x'] < a['
 def inside(a, b): return a['x'] >= b['x'] - 0.5 and a['y'] >= b['y'] - 0.5 and a['x'] + a['w'] <= b['x'] + b['w'] + 0.5 and a['y'] + a['h'] <= b['y'] + b['h'] + 0.5
 def centre(r): return (r['x'] + r['w'] / 2.0, r['y'] + r['h'] / 2.0)
 
+def place_point(rv, place):
+    """a point that is the place: its floor patch's middle, or (a catalogue without patches) the middle of its biggest piece"""
+    p = next(q for q in rv['places'] if q['id'] == place)
+    if p.get('floor') and p['floor']['w'] > 0:
+        return centre(p['floor'])
+    pieces = [q for q in rv['pieces'] if q['place'] == place and q.get('rect')]
+    r = max(pieces, key=lambda q: q['rect']['w'] * q['rect']['h'])['rect']
+    return (r['x'] + r['w'] / 2, r['y'] + r['h'] * 0.6)
+
 def crop_table():
     """the stage-artist's crops for a room area (in full-size master pixels), held against P1's rule at full size"""
     print('-- the crop rule against the stage-artist\'s table (full-size master 6000 x 3600, safe [1080, 744, 3840, 2160])')
@@ -136,6 +158,8 @@ def band_checks(d, n, size, settings):
     if gaps: print('      (nothing drawn for %s: the catalogue has no picture for any spot there)' % gaps)
     check('%s: every player in the room has something drawn at their place, their own gear or the room\'s (%s bare)' % (label, [m['name'] for m in bare if drawable(m['station'])]),
           not [m for m in bare if drawable(m['station'])])
+    fallback = ['%s at %s (wanted %s)' % (p['spot'], p['place'], p.get('wanted')) for p in pieces if p['house'] and p.get('wanted') and p['place'] not in {q['id'] for q in rv['places'] if q['free']}]
+    check('%s: no player\'s own gear falls back to the room\'s %s' % (label, fallback), not fallback)
     free = {p['id'] for p in rv['places'] if p['free']}
     check('%s: free places show only the room\'s own gear' % label, all(p['house'] for p in pieces if p['place'] in free), [p for p in pieces if p['place'] in free and not p['house']][:3])
     return f
@@ -157,7 +181,7 @@ def sweep(size):
         added = 0
         for n in BANDS:
             while added < n:
-                run('do stagetab add %d' % (KINDS[added - 1] if added else 1), 'wait 150')
+                add_player(added)
                 added += 1
             run('do stagetab select none', 'do stagetab quiet', 'wait 300')
             d = settled()
@@ -172,8 +196,8 @@ def sweep(size):
         # the same copy's own figures, and what the composite holds
         d = settled()
         f = d['roomView']['frame']
-        print('   composite %dx%d: %.0f ms (plate %.0f ms); picture %.1f MB, plate kept %.1f MB, layers %.1f MB, outlines and patches %.1f MB, masks %.2f MB; footprint %.0f MB'
-              % (f['w'], f['h'], f['ms'], f['baseMs'], f['pictureMB'], f['baseMB'], f['cacheMB'], f['outlineMB'], f['maskMB'], d['roomView']['footprintMB']))
+        print('   composite %dx%d: %.0f ms (plate %.0f ms); picture %.1f MB, plate kept %.1f MB, layers %.1f MB, at this size %.1f MB, outlines and patches %.1f MB, masks %.2f MB; footprint %.0f MB'
+              % (f['w'], f['h'], f['ms'], f['baseMs'], f['pictureMB'], f['baseMB'], f['cacheMB'], f.get('scaledMB', 0), f['outlineMB'], f['maskMB'], d['roomView']['footprintMB']))
         for t in timings:
             print('   %2d players: composite %s ms (plate %s ms), footprint %.0f MB, layers %.1f MB' % (t[0], '%.0f' % t[1] if t[1] else '-', '%.0f' % t[2] if t[2] else '-', t[3], t[4] or 0))
     finally:
@@ -187,7 +211,7 @@ def without_art(size):
     start_copy(size, art=False)
     try:
         for i in range(12):
-            run('do stagetab add %d' % (KINDS[i - 1] if i else 1), 'wait 150')
+            add_player(i)
         run('do stagetab select none', 'wait 1500')
         d = dump()
         check('%dx%d without LIVEROOM_STAGE_ART: the older room picture' % size, not d['photoreal'])
@@ -209,7 +233,7 @@ def pointing():
         free = [p for p in rv['places'] if p['free']]
         k1 = next(p for p in rv['places'] if p['id'] == 'k1')
         check('Right keys is free in the real band', k1['free'])
-        fx, fy = to_window(centre(k1['floor']))
+        fx, fy = to_window(place_point(rv, 'k1'))
         run('mouse window move %.1f %.1f' % (fx, fy), 'wait 300')
         d = dump(); rv = d['roomView']
         check('pointing at Right keys\' floor offers it (hover %r, help %r)' % (rv['hoverFree'], rv['helpName']), rv['hoverFree'] == 'k1' and rv['helpName'] == 'Right keys.')
@@ -238,7 +262,7 @@ def pointing():
             run('shot %s/photo-1440-selected.png' % OUT)
             # drag the guitarist to Front middle (free): a move
             s5 = next(p for p in rv['places'] if p['id'] == 's5')
-            tx, ty = to_window(centre(s5['floor']))
+            tx, ty = to_window(place_point(rv, 's5'))
             run('mouse window down %.1f %.1f' % (gx, gy), 'mouse window drag %.1f %.1f' % ((gx + tx) / 2, (gy + ty) / 2), 'mouse window drag %.1f %.1f' % (tx, ty), 'wait 200')
             d = dump(); rv = d['roomView']
             check('dragging over Front middle targets it (%r, help %r)' % (rv['dragTarget'], rv['help']), rv['dragging'] and rv['dragTarget'] == 's5')
@@ -253,7 +277,7 @@ def pointing():
             check('Cmd Z puts them back', st[guitar['owner']] == guitar['place'], st)
             # a refused drop: the guitarist over the drum riser
             d1 = next(p for p in d['roomView']['places'] if p['id'] == 'd1')
-            rx, ry = to_window(centre(d1['floor']))
+            rx, ry = to_window(place_point(d['roomView'], 'd1'))
             run('mouse window down %.1f %.1f' % (gx, gy), 'mouse window drag %.1f %.1f' % (gx + 20, gy - 20), 'mouse window drag %.1f %.1f' % (rx, ry), 'wait 200')
             d = dump(); rv = d['roomView']
             check('over the drum riser nothing is targeted, and the help line says why (%r)' % rv['help'], rv['dragTarget'] == '' and 'plays drums' in rv['help'] or 'is for' in rv['help'])
@@ -336,11 +360,11 @@ def repeated(size=(1440, 900), times=60):
     pid = int(open(lr.WORK + '/pid').read())
     try:
         for i in range(12):
-            run('do stagetab add %d' % (KINDS[i - 1] if i else 1), 'wait 150')
+            add_player(i)
         run('do stagetab select none', 'do stagetab quiet', 'wait 300')
         settled()
         for l in vmmap_summary(pid): print('   before: ' + l)
-        prints = []
+        prints, again_ms = [], []
         for k in range(times):
             # every fifth time Player settings opens or closes: a new size, so the plate and its buffers are made again too
             if k % 5 == 4:
@@ -348,10 +372,13 @@ def repeated(size=(1440, 900), times=60):
             else:
                 run('do stagetab room again', 'wait 50')
             d = settled()
+            if k % 10 == 8:   # (a composite of the same band at the same size: only the layers drawn again)
+                again_ms.append(d['roomView']['frame']['ms'])
             if k % 10 == 9:
                 prints.append(d['roomView']['footprintMB'])
-                print('   after %2d composites: footprint %.0f MB, composite %.0f ms' % (k + 1, prints[-1], d['roomView']['frame']['ms']))
+                print('   after %2d composites: footprint %.0f MB, composite %.0f ms (plate %.0f ms)' % (k + 1, prints[-1], d['roomView']['frame']['ms'], d['roomView']['frame']['baseMs']))
         for l in vmmap_summary(pid): print('   after: ' + l)
+        print('   the same band again at the same size: %s ms' % ', '.join('%.0f' % m for m in again_ms))
         first, last = prints[1], prints[-1]
         check('the footprint levels off over %d composites (%.0f MB after 20, %.0f MB after %d: %+.0f MB)' % (times, first, last, times, last - first), last - first < 40)
     finally:
@@ -364,7 +391,9 @@ if __name__ == '__main__':
     for size in SIZES:
         if not only or 'sizes' in only: results[size] = sweep(size)
     if not only or 'pointing' in only: pointing()
-    if not only or 'repeat' in only: repeated()
+    if not only or 'repeat' in only:
+        repeated()
+        repeated((1920, 1080))
     base = without_art((1440, 900)) if not only or 'memory' in only else 0
     print('\n-- memory: twelve players at 1440 x 900 without the art: %.0f MB footprint' % base)
     for size in [z for z in SIZES if z in results]:

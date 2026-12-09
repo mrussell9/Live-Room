@@ -479,6 +479,14 @@ void RoomComponent::dragTo (Point<float> p)
         if (auto* mask = art->floorMask (place.id); mask != nullptr && mask->hits (mp, 64))
             under = place.id;
 
+    // no patch there (or none in this catalogue): the place whose gear is under the pointer, nearest first
+    if (under.isEmpty())
+        if (auto* f = asFrame (shownFrame))
+            for (int i = (int) f->pieces.size(); --i >= 0 && under.isEmpty();)
+                if (auto* mask = art->hitMask (f->pieces[(size_t) i].spot, f->pieces[(size_t) i].item); mask != nullptr && mask->hits (mp, 127))
+                    if (art->catalogue().place (f->pieces[(size_t) i].station) != nullptr)
+                        under = f->pieces[(size_t) i].station;
+
     if (acceptsDrop (dragOwner, under))
     {
         target = under;
@@ -828,6 +836,7 @@ var RoomComponent::describe() const
         fr->setProperty ("crop", rect (f->crop.toFloat()));
         fr->setProperty ("ms", f->ms);
         fr->setProperty ("baseMs", f->baseMs);
+        fr->setProperty ("scaledMB", (double) f->scaledBytes / 1048576.0);
         fr->setProperty ("decoded", f->decoded);
         fr->setProperty ("cacheMB", (double) f->cacheBytes / 1048576.0);
         fr->setProperty ("baseMB", (double) f->baseBytes / 1048576.0);

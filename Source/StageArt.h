@@ -47,6 +47,7 @@ struct Catalogue
     struct Layer   { Rectangle<int> box, shadowBox; int hitScale = 4; };
 
     File dir;
+    String plateFile = "plate.png";      // stage.json's plate.png (8-bit RGB; the JPEG beside it is for shipping, not read yet)
     Rectangle<int> master, safe;
     float masterPerPt = 1.0f;             // master pixels per point at the smallest room (P2: the tags' build checks)
     std::vector<Place> places;
@@ -132,6 +133,7 @@ public:
         std::vector<Piece> pieces;
         std::vector<Outline> outlines;     // one per piece, same order
         std::map<String, Patch> patches;   // per place
+        int64 scaledBytes = 0;             // the layers at the picture's size, kept while the size and crop stay
         double ms = 0.0, baseMs = 0.0;     // how long it took; of that, the plate (0 when it was kept)
         int64 cacheBytes = 0, baseBytes = 0, pictureBytes = 0, outlineBytes = 0, maskBytes = 0;
         int decoded = 0;                   // files decoded for it
@@ -173,6 +175,7 @@ private:
     std::unique_ptr<Base> base;
     std::vector<Image> pictures;           // composites made, reused once no frame holds them (the shown, the fading, the next)
     uint64 useCounter = 0;
+    bool floorsTried = false;
     Image pictureFor (int w, int h);
 
     std::map<String, std::shared_ptr<const Mask>> hits, floors;   // (written by the thread under the lock, read by the message thread)
