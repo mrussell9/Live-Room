@@ -1398,6 +1398,6 @@ A correction to figures quoted while working: 446, 506 and 639 MB were read afte
 - The audio rule of 9.3: the comparison ran 4 to 6 s, with no players, on the MacBook's own speakers at a 50 ms buffer, while a Blender bake was using the GPU. It showed no late block and says nothing about the rule (600 s, six plugins, the interface at its real buffer).
 - One gap of 83 ms between two frames in the first stand-in run; not explained, not seen in six later runs.
 - The knob: the binding and the gesture are written and have not been run with a plugin.
-- The environment's orientation (mirrored, turned 90 degrees) is worked out on paper only.
+- The environment's orientation was worked out on paper as mirrored and turned +90 degrees, and that was **wrong** (left and right swapped). Drawn as the background from the home view with the trial export's 512 x 256 picture, the setting that lies as the room does is not mirrored, turned -90: the back wall ahead, its door to the right of the diffuser, as in the Cycles picture. Judged by eye, one view, a small blurred picture; to be looked at again with the full-size one.
 - GPU share and power figures were taken while Blender was baking and are not quoted.
 - Switching tier raised the footprint further (681 MB after pictures and both tiers, on the amp stand-in); how much of that is the engine's cache of old render targets is not separated out.

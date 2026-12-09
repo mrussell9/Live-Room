@@ -294,8 +294,9 @@ struct Glb
     NSDictionary* doc = nil;
     const uint8_t* bin = nullptr;
     size_t binSize = 0;
+    std::string folder;                     // where the .glb is, for pictures it names by file
 
-    explicit Glb (const std::string& bytes)
+    explicit Glb (const std::string& bytes, const std::string& itsFolder = {})  : folder (itsFolder)
     {
         if (bytes.size() < 20 || std::memcmp (bytes.data(), "glTF", 4) != 0) return;
         uint32_t length = 0;
@@ -322,6 +323,8 @@ struct Glb
         NSNumber* source = textures[texture.unsignedIntegerValue][@"source"];
         if (source == nil || source.unsignedIntegerValue >= images.count) return nil;
         NSNumber* view = images[source.unsignedIntegerValue][@"bufferView"];
+        if (NSString* uri = images[source.unsignedIntegerValue][@"uri"]; view == nil && [uri isKindOfClass: [NSString class]] && ! [uri hasPrefix: @"data:"])
+            return [NSData dataWithContentsOfFile: [ns (folder) stringByAppendingPathComponent: uri.stringByRemovingPercentEncoding ?: uri]];   // (a picture kept as a file beside the model)
         if (view == nil || view.unsignedIntegerValue >= views.count || bin == nullptr) return nil;
         const auto offset = (size_t) [views[view.unsignedIntegerValue][@"byteOffset"] unsignedLongLongValue];
         const auto length = (size_t) [views[view.unsignedIntegerValue][@"byteLength"] unsignedLongLongValue];
@@ -913,7 +916,7 @@ struct Live::Impl
         {
             const auto bytes = readFile (folder + m.file);
             if (bytes.empty()) { note ("missing: " + m.file); continue; }
-            const Glb glb (bytes);
+            const Glb glb (bytes, options.folder);
             auto baked = false;
             for (NSDictionary* node in glb.doc[@"nodes"])
                 if ([node[@"extras"] isKindOfClass: [NSDictionary class]] && node[@"extras"][@"lightmap"] != nil) { baked = true; break; }
@@ -1033,14 +1036,17 @@ struct Live::Impl
     //==================================================================================================================
     /*  What the gear reflects, and its soft light (9.2): one picture of the lit, empty room from its middle
         (environment.exr, equirectangular), filtered on the GPU at start. Without it a plain dim warm light.
-        The export's picture has its middle looking along -x and runs the other way round from the engine's own
-        convention: `environmentMirror` and `environmentYaw` (degrees) in live.json turn it; the defaults fit the export. */
+        The export's picture has its middle looking along -x. Turned -90 degrees and not mirrored it lies as the room
+        does: checked by eye on 2026-12-09 by drawing the trial export's picture as the background from the home view
+        (the back wall ahead, its door to the right of the diffuser, as in the Cycles picture). The first guess, worked
+        out on paper (mirrored, +90), was wrong: it swapped left and right. `environmentMirror` and `environmentYaw`
+        (degrees) in live.json override, and `showEnvironment` draws the picture as the background to check again. */
     void surroundings (NSDictionary* manifest)
     {
         const auto strength = manifest[@"environmentStrength"] != nil ? [manifest[@"environmentStrength"] floatValue] : 1.0f;
         NSString* file = manifest[@"environment"] != nil ? manifest[@"environment"] : @"environment.exr";
-        const auto mirror = manifest[@"environmentMirror"] != nil ? (bool) [manifest[@"environmentMirror"] boolValue] : true;
-        const auto yaw = manifest[@"environmentYaw"] != nil ? [manifest[@"environmentYaw"] floatValue] : 90.0f;
+        const auto mirror = manifest[@"environmentMirror"] != nil ? (bool) [manifest[@"environmentMirror"] boolValue] : false;
+        const auto yaw = manifest[@"environmentYaw"] != nil ? [manifest[@"environmentYaw"] floatValue] : -90.0f;
         int w = 0, h = 0;
         if (auto* equirect = floatTexture (options.folder + "/" + str (file).c_str(), true, mirror, &w, &h))
         {

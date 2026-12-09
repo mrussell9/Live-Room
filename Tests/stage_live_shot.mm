@@ -31,8 +31,9 @@ static bool poseOf (NSDictionary* study, const char* name, stage::Pose& p)
         p.heading = std::atan2 (-dx, dy) * 180.0 / M_PI;
         p.pitch = std::atan2 (dz, std::sqrt (dx * dx + dy * dy)) * 180.0 / M_PI;
         p.lensMm = [c[@"lensMm"] doubleValue];
-        p.focusDistance = [c[@"fStop"] doubleValue] > 0.0 ? [c[@"focusDistance"] doubleValue] : 0.0;
-        p.fStop = c[@"fStop"] != nil ? [c[@"fStop"] doubleValue] : 4.0;
+        NSNumber* stop = [c[@"fStop"] isKindOfClass: [NSNumber class]] ? c[@"fStop"] : nil;     // (the export writes null for "everything sharp")
+        p.focusDistance = stop.doubleValue > 0.0 ? [c[@"focusDistance"] doubleValue] : 0.0;
+        p.fStop = stop != nil ? stop.doubleValue : 4.0;
         return true;
     }
     if (! [v isKindOfClass: [NSDictionary class]]) return false;
