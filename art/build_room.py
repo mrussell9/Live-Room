@@ -36,6 +36,18 @@ ROOM_JSON = os.environ.get("LIVEROOM_ROOM_JSON", os.path.join(HERE, "stage", "ro
 os.makedirs(OUT, exist_ok=True)
 
 R = json.load(open(ROOM_JSON))
+
+
+def merged(base, over):
+    """A room file may name a base room and override parts of it: dicts merge key by key, anything else is replaced."""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = merged(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
+    return out
+
+
+if "base" in R:     # e.g. art/stage/study.json: the cleaned room of the camera study, on room.json
+    R = merged(json.load(open(os.path.join(os.path.dirname(ROOM_JSON), R["base"]))), {k: v for k, v in R.items() if k != "base"})
 MW, MH = R["master"]
 SAFE = R["safe"]
 W, H = round(MW * SCALE), round(MH * SCALE)
@@ -59,6 +71,9 @@ COLOUR = {"floor": ((0.33, 0.19, 0.09), 0.42), "plaster": ((0.66, 0.63, 0.58), 0
           "riser": ((0.07, 0.04, 0.025), 0.5), "rug": ((0.20, 0.07, 0.05), 0.95), "cloud": ((0.06, 0.06, 0.065), 0.95),
           "door": ((0.13, 0.06, 0.03), 0.45), "gobo": ((0.25, 0.23, 0.20), 0.9), "drape": ((0.05, 0.05, 0.055), 0.95),
           "control_room": ((0.05, 0.05, 0.05), 0.6)}
+
+for k_, v_ in R.get("colours", {}).items():      # a room file may retint the colour look (the study's darker upper walls)
+    COLOUR[k_] = (tuple(v_[0]), v_[1])
 
 
 def grey(name, v, rough=0.75, emit=None, strength=1.0, transmission=0.0, color=None):
@@ -99,6 +114,110 @@ def emission(name, color, strength):
 
 
 M_FLOOR = grey("floor", 0.30, 0.6)
+STUDY = R.get("study", {})
+
+
+def oak_boards(m):
+    """Our own procedural floor (no texture): honey oak boards along Y, 0.14 wide and 1.2 to 2.4 long, per-board tone,
+    grain, fine seams, satin finish. Used by the camera study (art/stage/study.json, room.floorLook "oak")."""
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    n = nt.nodes.new
+    tc = n("ShaderNodeTexCoord")
+    mp = n("ShaderNodeMapping")
+    mp.inputs["Rotation"].default_value = (0, 0, math.radians(90))
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+    # each row of boards slides along its length by its own random amount, so the board ends never line up
+    sep, comb = n("ShaderNodeSeparateXYZ"), n("ShaderNodeCombineXYZ")
+    nt.links.new(mp.outputs["Vector"], sep.inputs[0])
+    row = n("ShaderNodeMath")
+    row.operation, row.inputs[1].default_value = "DIVIDE", 0.14
+    nt.links.new(sep.outputs["Y"], row.inputs[0])
+    flo = n("ShaderNodeMath")
+    flo.operation = "FLOOR"
+    nt.links.new(row.outputs[0], flo.inputs[0])
+    wn = n("ShaderNodeTexWhiteNoise")
+    wn.noise_dimensions = "1D"
+    nt.links.new(flo.outputs[0], wn.inputs["W"])
+    sh = n("ShaderNodeMath")
+    sh.operation = "MULTIPLY_ADD"
+    sh.inputs[1].default_value = 1.8
+    nt.links.new(wn.outputs["Value"], sh.inputs[0])
+    nt.links.new(sep.outputs["X"], sh.inputs[2])
+    nt.links.new(sh.outputs[0], comb.inputs["X"])
+    nt.links.new(sep.outputs["Y"], comb.inputs["Y"])
+    nt.links.new(sep.outputs["Z"], comb.inputs["Z"])
+    br = n("ShaderNodeTexBrick")
+    br.offset, br.offset_frequency, br.squash, br.squash_frequency = 0.0, 1, 1.0, 1
+    br.inputs["Scale"].default_value = 1.0
+    br.inputs["Mortar Size"].default_value = 0.0025
+    br.inputs["Mortar Smooth"].default_value = 0.3
+    br.inputs["Bias"].default_value = 0.0
+    br.inputs["Brick Width"].default_value = 1.8
+    br.inputs["Row Height"].default_value = 0.14
+    br.inputs["Color1"].default_value = (0.36, 0.20, 0.085, 1)
+    br.inputs["Color2"].default_value = (0.46, 0.28, 0.13, 1)
+    br.inputs["Mortar"].default_value = (0.06, 0.035, 0.02, 1)
+    nt.links.new(comb.outputs[0], br.inputs["Vector"])
+    wv = n("ShaderNodeTexWave")
+    wv.wave_type, wv.bands_direction = "BANDS", "Y"
+    wv.inputs["Scale"].default_value = 9.0
+    wv.inputs["Distortion"].default_value = 6.0
+    wv.inputs["Detail"].default_value = 3.0
+    wv.inputs["Detail Scale"].default_value = 1.5
+    nt.links.new(mp.outputs["Vector"], wv.inputs["Vector"])
+    st = n("ShaderNodeVectorMath")
+    st.operation = "MULTIPLY"
+    st.inputs[1].default_value = (0.25, 7.0, 1.0)
+    nt.links.new(mp.outputs["Vector"], st.inputs[0])
+    nt.links.new(st.outputs[0], wv.inputs["Vector"])
+    gr = n("ShaderNodeMapRange")
+    gr.inputs["To Min"].default_value, gr.inputs["To Max"].default_value = 0.82, 1.08
+    nt.links.new(wv.outputs["Fac"], gr.inputs["Value"])
+    mix = n("ShaderNodeMixRGB")
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Fac"].default_value = 1.0
+    nt.links.new(br.outputs["Color"], mix.inputs[1])
+    nt.links.new(gr.outputs["Result"], mix.inputs[2])
+    nt.links.new(mix.outputs["Color"], b.inputs["Base Color"])
+    wear = n("ShaderNodeTexNoise")
+    wear.inputs["Scale"].default_value = 0.6
+    wear.inputs["Detail"].default_value = 6.0
+    rr = n("ShaderNodeMapRange")
+    rr.inputs["To Min"].default_value, rr.inputs["To Max"].default_value = 0.28, 0.5
+    nt.links.new(tc.outputs["Object"], wear.inputs["Vector"])
+    nt.links.new(wear.outputs["Fac"], rr.inputs["Value"])
+    nt.links.new(rr.outputs["Result"], b.inputs["Roughness"])
+    bump = n("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.35
+    bump.inputs["Distance"].default_value = 0.002
+    nt.links.new(br.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], b.inputs["Normal"])
+    b.inputs["Specular"].default_value = 0.45
+    return m
+
+
+def image_rug(m, path):
+    """A rug from one of our CC0 carpet photographs (Assets/room/rug_*, the Met's open access)."""
+    nt = m.node_tree
+    im = nt.nodes.new("ShaderNodeTexImage")
+    im.image = bpy.data.images.load(path)
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")       # trim the photograph's edges (backdrop and worn fringe)
+    mp.inputs["Location"].default_value = (0.03, 0.025, 0)
+    mp.inputs["Scale"].default_value = (0.94, 0.95, 1)
+    nt.links.new(tc.outputs["Generated"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], im.inputs["Vector"])
+    hsv = nt.nodes.new("ShaderNodeHueSaturation")
+    hsv.inputs["Value"].default_value = 0.8
+    nt.links.new(im.outputs["Color"], hsv.inputs["Color"])
+    nt.links.new(hsv.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
+    nt.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.95
+    return m
+
+
+if R["room"].get("floorLook") == "oak":
+    oak_boards(M_FLOOR)
 M_WALL = grey("plaster", 0.62, 0.9)
 M_DADO = grey("dado", 0.16, 0.5)
 M_SLAT = grey("slat", 0.46, 0.6)
@@ -217,7 +336,7 @@ UX = rm["usableFloor"]["x"][1]
 def build_room():
     # floor (through under the glass line, and under the booth), ceiling, side and back walls
     box("floor", -HW - 0.3, HW + 0.3, rm["floorTowardCamera"], D + 2.7, -0.1, 0.0, M_FLOOR)
-    box("ceiling", -HW - 0.3, HW + 0.3, -0.3, D + 0.3, HT, HT + 0.2, M_WALL)
+    box("ceiling", -HW - 0.3, HW + 0.3, -0.3, D + 0.3, HT, HT + 0.2, grey("ceiling", 0.1) if "ceiling" in COLOUR else M_WALL)
     box("wall_left", -HW - 0.2, -HW, -0.3, D + 0.3, 0, HT, M_WALL)
     box("wall_right", HW, HW + 0.2, -0.3, D + 0.3, 0, HT, M_WALL)
     b = R["booth"]
@@ -245,8 +364,9 @@ def build_room():
     sl = rm["slats"]
     for side, sgn in (("left", -1), ("right", 1)):
         wallx = sgn * HW
-        drp = R["treatment"]["drape"]["y"]
-        runs = [(T, iso["y"][0] - 0.05), (iso["y"][1] + 0.05, D - trapL)] if side == "left" else [(T, drp[0] - 0.05), (drp[1] + 0.05, D - trapR)]
+        drp = R["treatment"]["drape"]["y"] if R["treatment"].get("drape") else None
+        runs = [(T, iso["y"][0] - 0.05), (iso["y"][1] + 0.05, D - trapL)] if side == "left" else \
+            ([(T, drp[0] - 0.05), (drp[1] + 0.05, D - trapR)] if drp else [(T, D - trapR)])
         for j, (y0, y1) in enumerate(runs):
             xs = sorted((wallx, wallx - sgn * T))
             box("dado_%s%d" % (side, j), xs[0], xs[1], y0, y1, 0, rm["dado"]["z"][1], M_DADO)
@@ -260,7 +380,7 @@ def build_room():
         while y + p["size"][0] < D - 0.6:
             if not (side == "left" and iso["y"][0] - 0.2 < y + 0.3 < iso["y"][1] + 0.2):
                 xs = sorted((wallx, wallx - sgn * p["size"][2]))
-                tilt = 0.01 if (side == "left" and k == 5) else 0.0     # one panel hung 1 cm off level
+                tilt = 0.01 if (side == "left" and k == 5 and p.get("offLevel", True)) else 0.0     # one panel hung 1 cm off level
                 box("panel_%s%d" % (side, k), xs[0], xs[1], y, y + p["size"][0], p["z"][0] + tilt, p["z"][1] + tilt,
                     M_PANEL_A if k % 2 == 0 else M_PANEL_B)
             y += p["pitch"]
@@ -322,7 +442,12 @@ def build_room():
     r = R["riser"]
     boxc("riser", r["centre"][0], r["centre"][1], 0.0, *r["size"], M_RISER)
     for g in R["rugs"]:
-        boxc(g["id"], g["centre"][0], g["centre"][1], g["z"], g["size"][0], g["size"][1], 0.012, M_RUG, turn=g["turn"])
+        if g.get("image"):      # built at the origin and then placed, so the photograph follows the rug's turn
+            o = boxc(g["id"], 0, 0, 0, g["size"][0], g["size"][1], 0.010, image_rug(grey("rug_" + g["id"], 0.2), os.path.join(HERE, "..", g["image"])))
+            o.location = (g["centre"][0], g["centre"][1], g["z"])
+            o.rotation_euler = (0, 0, math.radians(g["turn"]))
+        else:
+            boxc(g["id"], g["centre"][0], g["centre"][1], g["z"], g["size"][0], g["size"][1], 0.012, M_RUG, turn=g["turn"])
     for i, c in enumerate(R["treatment"]["clouds"]):
         w_, d_, h_ = c["size"]
         boxc("cloud%d" % i, c["centre"][0], c["centre"][1], c["bottom"], w_, d_, h_, M_CLOUD)
@@ -330,21 +455,89 @@ def build_room():
             for dy in (-1, 1):
                 p = (c["centre"][0] + dx * (w_ / 2 - 0.1), c["centre"][1] + dy * (d_ / 2 - 0.1))
                 rod("cloud%d_cable" % i, (p[0], p[1], c["bottom"] + h_), (p[0], p[1], HT), 0.003, M_METAL, seg=4)
-    for g in R["treatment"]["gobos"]:
+    for g in R["treatment"].get("gobos", []):
         o = boxc(g["id"], g["centre"][0], g["centre"][1], 0.08, *g["size"][:2], g["size"][2] - 0.08, M_GOBO)
-    dr = R["treatment"]["drape"]
+    dr = R["treatment"].get("drape")
     # folds: a row of thin slabs at alternating depths
-    k, y = 0, dr["y"][0]
-    while y < dr["y"][1]:
+    k, y = 0, dr["y"][0] if dr else 0.0
+    while dr and y < dr["y"][1]:
         inset = 0.03 if k % 2 else 0.0
         box("drape%d" % k, HW - dr["depth"] - 0.02 + inset, HW - 0.02, y, y + 0.16, dr["z"][0], dr["z"][1], M_DRAPE)
         y += 0.16
         k += 1
-    rod("drape_track", (HW - 0.08, dr["y"][0], dr["z"][1] + 0.05), (HW - 0.08, dr["y"][1], dr["z"][1] + 0.05), 0.015, M_METAL)
+    if dr:
+        rod("drape_track", (HW - 0.08, dr["y"][0], dr["z"][1] + 0.05), (HW - 0.08, dr["y"][1], dr["z"][1] + 0.05), 0.015, M_METAL)
 
     # stage boxes just below the safe frame
-    for x in (-1.8, 1.8):
+    for x in ((-1.8, 1.8) if R.get("stageBoxes", True) else ()):
         boxc("stagebox", x, 0.6, 0.0, 0.30, 0.20, 0.14, M_METAL)
+
+
+def build_front_wall():
+    """The study's front wall (Y = 0): dado and slats below the control-room glass, and a door to the control room."""
+    fw = R.get("frontWall")
+    if not fw:
+        return
+    sl, dx = rm["slats"], fw["door"]["x"]
+    win_z = R["controlRoom"]["window"]["z"][0]
+    for j, (x0, x1) in enumerate(((-HW + 0.0, dx[0] - 0.08), (dx[1] + 0.08, HW))):
+        box("dado_front%d" % j, x0, x1, 0, T, 0, rm["dado"]["z"][1], M_DADO)
+        box("cloth_front%d" % j, x0, x1, 0, T - sl["depth"], rm["dado"]["z"][1], win_z - 0.1, M_CLOTH)
+        o = box("slats_front%d" % j, x0, x0 + sl["width"], T - sl["depth"], T, rm["dado"]["z"][1], win_z - 0.1, M_SLAT)
+        pitch = sl["width"] + sl["gap"]
+        mod = o.modifiers.new("array", "ARRAY")
+        mod.count, mod.use_relative_offset, mod.use_constant_offset = int((x1 - x0) / pitch), False, True
+        mod.constant_offset_displace = (pitch, 0, 0)
+        box("sill_front%d" % j, x0, x1, 0, T + 0.03, win_z - 0.1, win_z - 0.05, M_DOOR)
+    z1 = fw["door"]["z"][1]
+    box("ctrl_door", dx[0], dx[1], 0.0, 0.06, 0, z1, M_DOOR)
+    for nm, (a0, a1, b0, b1) in {"head": (dx[0] - 0.08, dx[1] + 0.08, z1, z1 + 0.08), "jambL": (dx[0] - 0.08, dx[0], 0, z1),
+                                 "jambR": (dx[1], dx[1] + 0.08, 0, z1)}.items():
+        box("ctrl_door_" + nm, a0, a1, 0.0, T + 0.02, b0, b1, M_DOOR)
+    box("ctrl_door_handle", dx[1] - 0.18, dx[1] - 0.06, 0.06, 0.09, 1.0, 1.03, M_METAL)
+    box("ctrl_door_window", dx[0] + 0.25, dx[1] - 0.25, 0.055, 0.065, 1.35, 1.75, grey("door_window", 0.02, 0.1))
+
+
+def build_fabric_panels():
+    """The study's framed fabric panels in front of the side-wall slats, in a fixed rhythm (R["fabricPanels"])."""
+    fp = R.get("fabricPanels")
+    if not fp:
+        return
+    w, z0, z1, th, fr = fp["width"], fp["z"][0], fp["z"][1], fp["thickness"], fp["frame"]
+    for side, sgn in (("left", -1), ("right", 1)):
+        face = sgn * (HW - T)
+        for i, yc in enumerate(fp["y"][side]):
+            col = fp["colours"][i % len(fp["colours"])]
+            m = grey("fabric_%s" % "_".join("%.2f" % c for c in col), 0, 0.95, color=tuple(col))
+            xs = sorted((face, face - sgn * th))
+            box("fabric_%s%d" % (side, i), xs[0], xs[1], yc - w / 2 + fr, yc + w / 2 - fr, z0 + fr, z1 - fr, m)
+            xf = sorted((face, face - sgn * (th + 0.015)))
+            for nm, (a0, a1, b0, b1) in {"top": (yc - w / 2, yc + w / 2, z1 - fr, z1), "bottom": (yc - w / 2, yc + w / 2, z0, z0 + fr),
+                                         "near": (yc - w / 2, yc - w / 2 + fr, z0, z1), "far": (yc + w / 2 - fr, yc + w / 2, z0, z1)}.items():
+                box("fabric_%s%d_%s" % (side, i, nm), xf[0], xf[1], a0, a1, b0, b1, M_DOOR)
+
+
+def build_track_lights():
+    """The study's ceiling tracks with spotlights aimed at the gear: warm pools of light and visible lamps."""
+    for k, tr in enumerate(R["lights"].get("tracks", [])):
+        (x0, y0), (x1, y1), z = tr["rail"][0], tr["rail"][1], tr["z"]
+        rod("track%d" % k, (x0, y0, z), (x1, y1, z), 0.018, M_METAL, seg=8)
+        for yy in (y0 + 0.3, y1 - 0.3):
+            rod("track%d_hanger" % k, (x0 + (x1 - x0) * (yy - y0) / (y1 - y0 or 1), yy, z), (x0, yy, HT), 0.004, M_METAL, seg=4)
+        for j, f in enumerate(tr["fixtures"]):
+            p = Vector((f["at"][0], f["at"][1], z - 0.02))
+            aim = (Vector(f["aim"]) - p).normalized()
+            front = p + aim * 0.20
+            rod("track%d_can%d" % (k, j), p + aim * 0.04, front, 0.045, M_METAL, seg=16)
+            rod("track%d_lens%d" % (k, j), front - aim * 0.004, front + aim * 0.002, 0.036, grey("track_lens", 0.9, 0.3, emit=(1.0, 0.75, 0.45), strength=40.0), seg=16)
+            ld = bpy.data.lights.new("track%d_%d" % (k, j), "SPOT")
+            ld.energy, ld.color = f["watts"], kelvin(tr.get("kelvin", 2700))
+            ld.spot_size, ld.spot_blend, ld.shadow_soft_size = math.radians(f.get("cone", 38)), 0.6, 0.03
+            o = bpy.data.objects.new("track%d_%d" % (k, j), ld)
+            ROOM_COLL.objects.link(o)
+            o.location = front + aim * 0.01
+            o.rotation_euler = aim.to_track_quat("-Z", "Y").to_euler()
+            o["role"] = "light"
 
 
 def build_practicals():
@@ -361,17 +554,27 @@ def build_practicals():
         # The camera looks down on the pendants, so it sees their housing, not the diffuser underneath: the glowing
         # box still lights the room (and shows in the floor) but is hidden from the camera, and a dark housing that
         # only the camera sees stands in for it (phase 2: it read as a white banner at the top of the room).
+        if L.get("pendantDiffuserSeen"):
+            # seen from eye height: a dark housing over a thin glowing diffuser
+            bpy.data.objects.remove(o, do_unlink=True)
+            OBJS["lamp"][-1] = boxc("pendant%d" % i, cx, cy, p["bottom"], p["length"] - 0.02, 0.10, 0.02, M_LAMP)
+            boxc("pendant%d_housing" % i, cx, cy, p["bottom"] + 0.02, p["length"], 0.12, 0.08, M_METAL)
+            for dx in (-p["length"] / 2 + 0.1, p["length"] / 2 - 0.1):
+                rod("pendant%d_cable" % i, (cx + dx, cy, p["bottom"] + 0.1), (cx + dx, cy, HT), 0.003, M_METAL, seg=4)
+            continue
         o.visible_camera = False
         h = boxc("pendant%d_housing" % i, cx, cy, p["bottom"], p["length"], 0.12, 0.10, M_METAL)
         h.visible_diffuse = h.visible_glossy = h.visible_transmission = h.visible_volume_scatter = h.visible_shadow = False
         for dx in (-p["length"] / 2 + 0.1, p["length"] / 2 - 0.1):
             rod("pendant%d_cable" % i, (cx + dx, cy, p["bottom"] + 0.1), (cx + dx, cy, HT), 0.003, M_METAL, seg=4)
-    fl = L["floorLamp"]
-    rod("floorlamp_pole", (fl["pos"][0], fl["pos"][1], 0), (fl["pos"][0], fl["pos"][1], fl["height"] - 0.2), 0.012, M_METAL)
-    boxc("floorlamp_base", fl["pos"][0], fl["pos"][1], 0, 0.3, 0.3, 0.03, M_METAL)
-    OBJS["lamp"].append(boxc("floorlamp_shade", fl["pos"][0], fl["pos"][1], fl["height"] - 0.3, 0.32, 0.32, 0.3, M_LAMP))
-    cl = L["clipLamp"]
-    OBJS["lamp"].append(boxc("cliplamp", cl["pos"][0] - 0.08, cl["pos"][1], cl["pos"][2], 0.1, 0.1, 0.12, M_LAMP))
+    fl = L.get("floorLamp")
+    if fl:
+        rod("floorlamp_pole", (fl["pos"][0], fl["pos"][1], 0), (fl["pos"][0], fl["pos"][1], fl["height"] - 0.2), 0.012, M_METAL)
+        boxc("floorlamp_base", fl["pos"][0], fl["pos"][1], 0, 0.3, 0.3, 0.03, M_METAL)
+        OBJS["lamp"].append(boxc("floorlamp_shade", fl["pos"][0], fl["pos"][1], fl["height"] - 0.3, 0.32, 0.32, 0.3, M_LAMP))
+    cl = L.get("clipLamp")
+    if cl:
+        OBJS["lamp"].append(boxc("cliplamp", cl["pos"][0] - 0.08, cl["pos"][1], cl["pos"][2], 0.1, 0.1, 0.12, M_LAMP))
 
 
 def kelvin(k):
@@ -416,9 +619,9 @@ def build_lights():
     for i, p in enumerate(L["pendants"]):
         light("pendant%d" % i, "AREA", (p["centre"][0], p["centre"][1], p["bottom"] - 0.01), p["watts"], kelvin(2500),
               size=p["length"], size_y=0.1)
-    fl = L["floorLamp"]
+    fl = L.get("floorLamp") or {"pos": (0, 0), "height": 0, "watts": 0}
     light("floorlamp", "POINT", (fl["pos"][0], fl["pos"][1], fl["height"] - 0.15), fl["watts"], kelvin(2700), size=0.12)
-    cl = L["clipLamp"]
+    cl = L.get("clipLamp") or {"pos": (0, 0, 0), "watts": 0}
     light("cliplamp", "SPOT", (cl["pos"][0] - 0.15, cl["pos"][1], cl["pos"][2]), cl["watts"], kelvin(2700), size=0.05,
           rot=(0, math.radians(45), 0))
     bp = L["boothPendant"]
@@ -568,14 +771,17 @@ FORWARD = (CAM_ROT @ Vector((0, 0, -1))).normalized()
 
 # ----------------------------------------------------------------------------- build
 build_room()
+build_front_wall()
+build_fabric_panels()
 build_practicals()
 build_lights()
+build_track_lights()
 build_spots()
 build_foreground()
 build_shapes()
 cam = build_camera()
 for o in OBJS["ctrl"]:
-    o.visible_camera = False
+    o.visible_camera = bool(R["controlRoom"].get("seenByCamera"))
 
 r = scene.render
 r.engine = "CYCLES"
