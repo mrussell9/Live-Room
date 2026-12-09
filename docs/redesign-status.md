@@ -73,6 +73,15 @@ Stage 3 in detail (plan and what was cut: `docs/stage3-plan.md`, its last two se
 - Open after stage 3: for stage 5, the phone page labels its volume fader "Volume for everyone" though it sets only the Main mix level, and labels a player's own sends "Me" (`Assets/remote.html`, near line 1500; the desktop now says "own"); the top strip's "48 kHz · 50.2 ms", "Lim" and "Into Untitled" are jargon for a beginner; the "Hears nothing" line on narrow markers is unchecked.
 - Not checked: real mouse drags and clicks (the test drives the same handlers), real pop-up menus applying a choice (input, plugin, amp, Hears through, Remove), a confirmation answered Remove or Delete (the test calls what the answer does), the popover as a real modal box in the app in front, meters, clip lights and the R lights while recording, double-click opening a plugin window, the drum window buttons, the narrow window. Check by hand before installing.
 
+Above the Mixes faders, the engine part (plan: `docs/mixes-headroom-plan.md`, all recommendations approved by the owner 2026-12-08):
+
+- Built, with no screen and no phone command yet: a pan for every channel in the Main mix (`Engine::setPan`) and in each player's mix (`setSendPan`), on the Studio's pan law, now in `Source/PanLaw.h` (`panSides`); mute in a player's mix (`setSendMuted`); a limiter read-out for each player's mix (`Member::mixLimiterDb`); a channel meter taken before the Main mix volume and pan (`Member::sendLevel`). `Member::sends` holds level, pan and mute together (`Member::Send`). A mix on a single output keeps its pans and uses the centre (`mixIsMono`, `mainIsMono`). Recorded tracks play back with their player's Main mix pan (`TrackState::mainGainL/R`). Copy mix from carries pan and mute, and Undo copy puts them back. No solo.
+- Saved: `pan` on `Member`, `pan` and `muted` on each `Send` (session.xml, scenes, members.xml), `pan` on each `Level` (levels.xml); an attribute is written only when it is not the centre or is muted, so a band that sets none keeps the file it had.
+- No latency added (no new buffer, node or delay). Audio thread: one more ramped gain per channel, two gains instead of one per send, two more peak reads per channel, one atomic per mix.
+- Tests: `Tests/mixer_pan.py` (161 checks, 27 of them the app's own --test-mix lines; with it `mixer_tab` 90, `mixer_shots` 293, `one_home` 268, the seven Studio tests (`studio_tracks` 21, `track_colours` 9, `nested_folders` 16, `track_buses` 27, `track_effects` 15, `track_effect_timing` 4, `track_main_level` 6), `drum_sound` 10, `audio_source` 12 and `midi_input` 20 pass, 0 failed, on MacBook speakers (the interface was not connected)). It hears each mix through the Studio's test capture (`{mix: a player's id}`) and sets values through `do engine ...` (Source/Studio/StudioTest.cpp). `--test-mix` (Main.cpp) checks the two audio-thread stages sample for sample with no device.
+- Not done, for the agents after this: the pan and M controls, the pinned strip's limiter light and the players'-mix meter on the Mixes tab (ux-designer; the Mixes tab and the phones still show `Member::level`, the Main mix meter, in every mix); `sendPan`, `sendMute` and the `/state` fields (companion-sync); the architect's real-time review and the updates to `architecture.md`, `realtime-rules.md` and `protocol.md`.
+- Not checked: anything by ear on the interface (left is left in real headphones), a real stereo plugin panned (the test tone is the same on both sides; `--test-mix` checks a stereo signal in the mix stage only), late blocks and underruns with eight mixes active on the UMC1820 (0 late blocks and 0 underruns over the test run on the device the copy found).
+
 ## Decisions
 
 ### Made
@@ -105,7 +114,7 @@ Drawn in the designs but not in the engine today. Do not draw dead controls for 
 
 - A tuner.
 - Input monitoring (I) in the Studio.
-- Pan, solo and per-mix mute inside player mixes.
+- Solo inside player mixes (the owner's decision, 2026-12-08: not now). Pan and mute in a player's mix are in the engine since the mixes-headroom engine step (below); their controls are not drawn yet.
 - A stored "more me" (a ganged fader move may be possible without engine work).
 - Splitting the Main mix from the Output master.
 - The audio clip editor view; in-device plugin settings and presets; scale highlight in the piano roll.
