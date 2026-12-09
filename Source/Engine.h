@@ -5,6 +5,7 @@
 #include "Studio/Probe.h"
 #include "SecondInput.h"
 #include "PanLaw.h"
+#include "StagePlaces.h"
 
 namespace studio { class Studio; }
 
@@ -419,7 +420,14 @@ struct Member
     float ampX = -1.0f;                  // where this instrument's amp stands across the room (fraction of its width), or -1
     int ampSide = 0;                     // which side of the room it was placed on (-1 left, 1 right), to notice its owner changing sides
     int amp = 0;                         // noAmp hides this instrument's amp; anything else shows the one its plugin has
-    Point<float> pos { 0.5f, 0.7f };     // where the member stands, as a fraction of the room
+    Point<float> pos { 0.5f, 0.7f };     // where the member stands, as a fraction of the room (the old free-standing room: still drawn from, and carried in the files)
+
+    /*  On a player (ownerId == 0): the place in the room they stand at (a station id from StagePlaces.h: "s3", "d1"),
+        or empty for "not in the room". Only a picture: nothing about the sound, the mixes, the phones or recording
+        depends on it. Set by the engine only (Engine::seatEveryone, Engine::setStation); empty on an instrument.
+        stationKnown: false while a player read from a session saved before places has not been seated yet. */
+    String station;
+    bool stationKnown = true;
 
     std::optional<PluginDescription> plugin;
     bool loading = false;
@@ -633,6 +641,31 @@ public:
     bool isSaved (const Member&) const;
     Member* addSavedMember (const String& uid);      // brings one back; nullptr if there is no such member
     void forgetSavedMember (const String& uid);
+
+    /*  Places in the room (docs/stage-photoreal-plan.md 1.4 to 1.8, Design/03-stage.md P5 and P6; the rules are in
+        StagePlaces.h). Every player stands at a place of their kind, or is "not in the room" when every place of their
+        kind is taken: they play, hear and record as normal. A new player takes the next free place by the order of
+        preference; a player who is not in the room takes a place as soon as one comes free. Players are moved only
+        by setStation (Stands at), by a change of kind (a singer who takes a guitar) and by that seating. Only the
+        picture: none of these change the sound or the mixes, and phones see only /state's station. Message thread.
+    */
+    stage::Kind stationKind (const Member& player) const;   // from everything they have: a kit, else keys, else a guitar or bass, else a singer
+    bool bassFirst (const Member& player) const;            // a guitar-and-bass player whose main instrument is a bass
+    static bool notInRoom (const Member& player)            { return player.ownerId == 0 && player.station.isEmpty(); }
+    static String placeName (const String& station);        // "Front left"; empty for none
+    Member* playerAt (const String& station) const;
+    /** Whether Stands at can put this player at that place, and who stands there now (nullptr: nobody). */
+    stage::Move canSetStation (const Member& player, const String& station, Member** other = nullptr) const;
+    /** Stands at: moves the player to a free place, or swaps with the player there. Undoable (undoMove). Allowed while
+        a take is recorded: only the picture changes. Returns why not, or ok (same: nothing to do). */
+    stage::Move setStation (Member& player, const String& station);
+    bool canUndoMove() const;
+    String undoMoveName() const;                            // "Undo move Yash"
+    bool undoMove();
+    /** Where a new player who plays that would stand, wanting that place if it is free (the Add player sheet's line).
+        Empty: they would not be in the room. */
+    String wouldStandAt (InstrumentType, const String& wish = {}) const;
+    void standAtIfFree (Member& player, const String& station);   // the Add player sheet opened from a free place: no undo, no swap
 
     // A member can carry more than their main instrument: a microphone, and extra instruments to switch between.
     // Only one of a member's instruments sounds at a time; their microphone is always live.
@@ -868,7 +901,15 @@ private:
     void rememberLevels();                           // notes every level set in the room as it stands
     void recallLevels (const Array<Member*>& arrivals);   // gives arrivals, and those hearing them, the levels last used
     File metLevelsFile() const           { return dataDir.getChildFile ("levels.xml"); }
-    void applyBandXml (const XmlElement&, bool withVelocityCurves = true);
+    void applyBandXml (const XmlElement&, bool withVelocityCurves = true, bool keepPlaces = false);   // keepPlaces: a scene recall (players already here keep their places)
+    void seatEveryone();                 // StagePlaces' seat over the band as it is now (from touch); says who was seated without being moved
+    void rememberSeats();
+    struct StationMove { String uid, otherUid, from, to; };
+    std::vector<StationMove> moveUndo;   // Stands at's moves, the last at the back
+    std::map<String, String> seatedLast; // uid -> station, as seatEveryone last left it (to notice who it seated)
+    bool seatedOnce = false;
+    int seatingHeld = 0;                 // while a band is being put together (applyBandXml, attach), seating waits for the whole of it
+    bool stationBackupDue = false;       // session.xml is from before places: copied to session.xml.before-stations before it is first written
     int pickPicture (InstrumentType, bool acoustic) const;   // one the band isn't already using, if there is one
     void rewire (Member&);
     void rewireAll();

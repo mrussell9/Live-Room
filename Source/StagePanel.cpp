@@ -185,6 +185,36 @@ const String micAlwaysLive = "Microphones and audio sources are always live; M o
 const String playerLabel = "Player";
 const String playerNameHelp = "The player's name, on their phone and in the Mixes tab." + dot + "Click: rename";
 const String instrumentLabel = "Instrument";
+// where the player stands (Design/03-stage.md P5, P6): only the picture
+const String standsAtLabel = "Stands at";
+String standsAtHelp (const String& player)
+{
+    return "Where " + player + " stands in the room. Only the picture: nothing about the sound changes." + dot + "Click: choose a place, or swap with someone";
+}
+const String notInRoom = "Not in the room";
+String notInRoomNote (const String& kind, const String& player)
+{
+    return "Every " + kind + " place is taken. " + player + " still plays, hears and records as normal.";
+}
+const String placeFree = "free";
+String placeSwap (const String& other)        { return other + dot.trimEnd() + " swap"; }
+String placeRefused (const String& other, const String& plays) { return other + " " + plays; }
+const String freeWithMic = "Free places with a mic";
+String thenNotInRoom (const String& other)    { return other + " will then be not in the room. " + other + " still plays and records as normal."; }
+const String soundUnchanged = "Nothing about the sound changes.";
+String nowStandsAt (const String& player, const String& place) { return player + " now stands at " + place + "." + dot + "Cmd Z: undo"; }
+// the Add player sheet's line (P5): a reading, not a control
+const String standsAtColon = "Stands at:";
+const String notInRoomColon = "Not in the room:";
+const String placeYouClicked = " (the place you clicked)";
+String notInRoomLine (const String& kind, const String& player)
+{
+    return " every " + kind + " place is taken. " + player + " still plays, hears and records as normal.";
+}
+String wishRefused (const String& place, const String& kindPlayer, const String& player)
+{
+    return place + " is for " + kindPlayer + ", so " + player + " stands at ";
+}
 const String instrumentNameHelp = "What this instrument is called on the phone and in the Mixes tab. Clear it to go back to the usual name.";
 const String addInstrument = "+  Add instrument or microphone";
 const String addInstrumentHelp = "Gives this player a microphone, an audio source or another instrument.";
@@ -695,7 +725,7 @@ public:
         name.setColour (TextEditor::backgroundColourId, ui::well);
         name.setColour (TextEditor::outlineColourId, ui::line);
         name.setColour (TextEditor::focusedOutlineColourId, ui::sel);
-        name.onTextChange = [this] { add.setButtonText (words::addName (typedName())); resized(); };
+        name.onTextChange = [this] { add.setButtonText (words::addName (typedName())); resized(); repaint(); };
         name.onReturnKey = [this] { addNow(); };
         name.onEscapeKey = [this] { close(); };
         ui::setHelp (name, words::nameLabel, words::playerNameHelp);
@@ -791,6 +821,44 @@ public:
         repaint();
     }
 
+    /** The line at the bottom of the right column (P5): where the player will stand, as the engine would seat them now.
+        Parts in bold are marked. A reading, not a control: Stands at in Player settings is where a place is chosen. */
+    struct Part { String text; bool bold; };
+    std::vector<Part> placeLine() const
+    {
+        const auto& t = tiles[(size_t) chosen];
+        const auto who = typedName();
+        const auto place = panel.engine.wouldStandAt (t.type, wish);
+        const auto kind = t.type == InstrumentType::drums ? stage::Kind::drum : t.type == InstrumentType::keys ? stage::Kind::keys
+                        : t.type == InstrumentType::vocals ? stage::Kind::vocal : stage::Kind::stringed;
+
+        if (place.isEmpty())
+            return { { words::notInRoomColon, true }, { words::notInRoomLine (stage::kindWords (kind), who), false } };
+
+        if (wish.isNotEmpty() && place == wish)
+            return { { words::standsAtColon, true }, { " " + Engine::placeName (place) + words::placeYouClicked, false } };
+
+        if (auto* wanted = stage::plan().find (wish); wanted != nullptr && ! stage::accepts (*wanted, kind))
+            return { { words::wishRefused (wanted->name, stage::playerWord (wanted->kind), who), false }, { Engine::placeName (place), true }, { ".", false } };
+
+        return { { words::standsAtColon, true }, { " " + Engine::placeName (place), false } };
+    }
+
+    String placeLineText() const
+    {
+        String text;
+
+        for (auto& part : placeLine())
+            text << part.text;
+
+        return text;
+    }
+
+    Rectangle<int> placeLineArea() const
+    {
+        return card().withTrimmedLeft (330).reduced (16, 0).removeFromBottom (52 + 50).withTrimmedBottom (52 + 6);
+    }
+
     bool overMidi() const
     {
         const auto i = sound.getSelectedId() - 2;
@@ -835,6 +903,9 @@ public:
         const auto& t = tiles[(size_t) chosen];
         auto& m = engine.addMember (t.type, t.acoustic);
         m.name = typedName();
+
+        if (wish.isNotEmpty())
+            engine.standAtIfFree (m, wish);
 
         if (const auto i = sound.getSelectedId() - 2; isPositiveAndBelow (i, plugins.size()))
             engine.assignPlugin (m, plugins.getReference (i));
@@ -886,7 +957,7 @@ public:
     Rectangle<int> card() const
     {
         // as tall as the tiles (and the saved players above them) need, and never shorter than the fields
-        const auto tall = jmax (370, 54 + (saved.isEmpty() ? 0 : jmin (5, saved.size()) * 26 + 34) + 22 + 2 * 98 + 20 + 52);
+        const auto tall = jmax (370 + 48, 54 + (saved.isEmpty() ? 0 : jmin (5, saved.size()) * 26 + 34) + 22 + 2 * 98 + 20 + 52);   // (48: the place line, P5)
         return Rectangle<int> (680, tall).withCentre ({ getWidth() / 2, 0 }).withY (12);
     }
     Rectangle<int> savedRow (int i) const   { return { card().getX() + 16, card().getY() + 74 + i * 26, 290, 26 }; }
@@ -992,6 +1063,16 @@ public:
 
         for (const auto& [field, label] : captions)
             g.drawText (label, field->getBounds().translated (0, -17).withHeight (15), Justification::centredLeft);
+
+        // where they will stand (P5): text-2, no dot, no orange, even when they will not be in the room
+        AttributedString line;
+        line.setWordWrap (AttributedString::byWord);
+        line.setJustification (Justification::bottomLeft);
+
+        for (auto& part : placeLine())
+            line.append (part.text, part.bold ? ui::small().boldened() : ui::small(), ui::text2);
+
+        line.draw (g, placeLineArea().toFloat());
     }
 
     void mouseMove (const MouseEvent& e) override
@@ -1062,6 +1143,7 @@ public:
     }
 
     StagePanel& panel;
+    String wish;                       // opened from a free place: that place (P4); empty from the toolbar or the menu
     std::vector<Tile> tiles;
     Array<Engine::SavedMember> saved;
     Array<PluginDescription> plugins;
@@ -1413,6 +1495,35 @@ public:
         };
         close.onClick = [this] { panel.select (0); };
 
+        // Stands at (P6): a menu button reading the place's name, under the player's name
+        addAndMakeVisible (standsAt);
+        standsAt.setMouseCursor (MouseCursor::PointingHandCursor);
+        standsAt.onClick = [this] { panel.showStandsAtMenu (ownerId, standsAt.getScreenBounds()); };
+        standsAt.draw = [this] (Graphics& g, Drawn& d)
+        {
+            auto* o = panel.engine.find (ownerId);
+
+            if (o == nullptr)
+                return;
+
+            const auto area = d.getLocalBounds().toFloat().reduced (0.5f);
+            g.setColour (d.isMouseOver() ? ui::bg5 : ui::bg4);
+            g.fillRoundedRectangle (area, ui::corner);
+            g.setColour (menuOpen ? ui::sel : ui::lineCtl);
+            g.drawRoundedRectangle (area, ui::corner, 1.0f);
+
+            // the chevron at the right, as a menu's
+            const auto c = Point<float> ((float) d.getWidth() - 9.0f, (float) d.getHeight() * 0.5f);
+            Path arrow;
+            arrow.addTriangle (c.x - 3.0f, c.y - 1.5f, c.x + 3.0f, c.y - 1.5f, c.x, c.y + 1.5f);
+            g.setColour (ui::text3);
+            g.fillPath (arrow);
+
+            g.setColour (Engine::notInRoom (*o) ? ui::text2 : ui::text1);
+            g.setFont (ui::body());
+            g.drawText (panel.standsAtText (*o), d.getLocalBounds().reduced (6, 0).withTrimmedRight (14), Justification::centredLeft, true);
+        };
+
         addAndMakeVisible (add);
         ui::setStyle (add, "flat");
         add.setWantsKeyboardFocus (false);
@@ -1603,6 +1714,16 @@ public:
             instrumentName.setText (panel.engine.instrumentName (*m), dontSendNotification);
 
         ui::setHelp (*this, words::inspectorName, words::inspectorHelp (o->name));
+        ui::setHelp (standsAt, words::standsAtLabel, words::standsAtHelp (o->name));
+        standsAt.repaint();
+
+        if (const auto n = panel.notInRoomNote (*o); n != note)
+        {
+            note = n;
+            resized();
+            repaint();
+        }
+
         remove.setEnabled (! panel.engine.studio().isRecording());
         save.setButtonText (panel.engine.isSaved (*o) ? words::saveAgain : words::savePlayer);
         add.setEnabled (! panel.engine.studio().isRecording());
@@ -1639,6 +1760,14 @@ public:
         g.setColour (ui::text3);
         g.setFont (ui::small());
         g.drawText (words::playerLabel, playerName.getBounds().withY (playerName.getY() - 17).withHeight (15), Justification::centredLeft);
+        g.drawText (words::standsAtLabel, standsAt.getBounds().withY (standsAt.getY() - 17).withHeight (15), Justification::centredLeft);
+
+        if (note.isNotEmpty())   // (always on screen while they are selected and not in the room: P5)
+        {
+            g.setColour (ui::text3);
+            g.setFont (ui::small());
+            g.drawFittedText (note, noteArea, Justification::topLeft, 4, 1.0f);
+        }
         g.drawText (words::instrumentLabel, instrumentName.getBounds().withY (instrumentName.getY() - 17).withHeight (15), Justification::centredLeft);
     }
 
@@ -1651,10 +1780,15 @@ public:
         save.setBounds (foot.removeFromLeft (96));
         remove.setBounds (foot.removeFromRight (86));
 
-        headArea = area.removeFromTop (17 + 26 + 12 + rows.size() * listRowHeight + 26 + 6);
+        const auto noteWidth = area.getWidth() - 3 - 20;
+        const auto noteHeight = note.isEmpty() ? 0 : 4 + noteLines (noteWidth) * 15;
+        headArea = area.removeFromTop (17 + 26 + 12 + 17 + 26 + noteHeight + 12 + rows.size() * listRowHeight + 26 + 6);
         auto head = headArea.withTrimmedLeft (3);
         head.removeFromTop (17);
         playerName.setBounds (head.removeFromTop (26).reduced (10, 0));
+        head.removeFromTop (12 + 17);
+        standsAt.setBounds (head.removeFromTop (26).reduced (10, 0));
+        noteArea = head.removeFromTop (noteHeight).reduced (10, 0).withTrimmedTop (4);
         head.removeFromTop (12);
 
         for (auto* r : rows)
@@ -1687,7 +1821,19 @@ public:
     String shownRows;
     bool escaped = false;              // (Escape in a name field: the name it had is kept)
     int widthAtDown = 0;
+    /** How many lines the note under Stands at takes at that width (as drawFittedText lays it out, never squashed). */
+    int noteLines (int width) const
+    {
+        GlyphArrangement glyphs;
+        glyphs.addJustifiedText (ui::small(), note, 0.0f, 0.0f, (float) jmax (40, width), Justification::topLeft);
+        return jmax (1, roundToInt (glyphs.getBoundingBox (0, -1, true).getHeight() / ui::small().getHeight()));
+    }
+
     TextEditor playerName, instrumentName;
+    Drawn standsAt;                    // Stands at: the place's name, a menu
+    bool menuOpen = false;             // (its menu is showing)
+    String note;                       // under it, while the player is not in the room
+    Rectangle<int> noteArea;
     OwnedArray<Drawn> rows;
     Array<int> rowIds;
     TextButton add { words::addInstrument }, save { words::savePlayer }, remove { words::remove };
@@ -2992,6 +3138,259 @@ void StagePanel::showAttachMenu (int ownerId, Component* target)
 }
 
 //==============================================================================
+//==============================================================================
+// Stands at (Design/03-stage.md P5, P6). Everything here reads the engine; Engine::setStation does the move.
+String StagePanel::standsAtText (const Member& player) const
+{
+    return Engine::notInRoom (player) ? words::notInRoom : Engine::placeName (player.station);
+}
+
+String StagePanel::notInRoomNote (const Member& player) const
+{
+    return Engine::notInRoom (player) ? words::notInRoomNote (stage::kindWords (engine.stationKind (player)), player.name) : String();
+}
+
+String StagePanel::playsWords (const Member& player) const
+{
+    switch (engine.stationKind (player))
+    {
+        case stage::Kind::drum:      return "plays drums";
+        case stage::Kind::keys:      return "plays keys";
+        case stage::Kind::stringed:  return engine.bassFirst (player) ? "plays bass" : "plays guitar";
+        case stage::Kind::vocal:     return "sings";
+    }
+
+    return {};
+}
+
+std::vector<StagePanel::PlaceRow> StagePanel::standsAtRows (int ownerId) const
+{
+    std::vector<PlaceRow> rows;
+    auto* o = engine.find (ownerId);
+
+    if (o == nullptr || o->ownerId != 0)
+        return rows;
+
+    const auto& plan = stage::plan();
+    const auto kind = engine.stationKind (*o);
+    const auto outside = Engine::notInRoom (*o);
+
+    const auto rowFor = [&] (const String& id)
+    {
+        PlaceRow row;
+        row.station = id;
+        row.text = Engine::placeName (id);
+        Member* other = nullptr;
+        const auto answer = engine.canSetStation (*o, id, &other);
+        row.ticked = answer == stage::Move::same;
+        row.enabled = answer == stage::Move::ok || answer == stage::Move::same;
+
+        if (answer == stage::Move::otherCannotSwap && other != nullptr)
+            row.right = words::placeRefused (other->name, playsWords (*other));
+        else if (other != nullptr && ! row.ticked)
+            row.right = words::placeSwap (other->name);
+        else if (! row.ticked)
+            row.right = words::placeFree;
+
+        if (outside)
+            row.note = other != nullptr ? words::thenNotInRoom (other->name) : words::soundUnchanged;
+
+        return row;
+    };
+
+    PlaceRow title;
+    title.header = true;
+    title.text = stage::placesTitle (kind);
+    rows.push_back (title);
+
+    for (auto& id : plan.orderFor (kind, engine.bassFirst (*o)))
+        rows.push_back (rowFor (id));
+
+    // a singer may also stand at any free place with a microphone (only free ones: nobody can be swapped onto a singer place)
+    if (kind == stage::Kind::vocal)
+    {
+        std::vector<PlaceRow> free;
+
+        for (auto& id : plan.singerFallback)
+            if (engine.playerAt (id) == nullptr)
+                free.push_back (rowFor (id));
+
+        if (! free.empty())
+        {
+            PlaceRow line, head;
+            line.separator = true;
+            head.header = true;
+            head.text = words::freeWithMic;
+            rows.push_back (line);
+            rows.push_back (head);
+            rows.insert (rows.end(), free.begin(), free.end());
+        }
+    }
+
+    // where they are now, when it is not a place: ticked, not a choice
+    if (outside)
+    {
+        PlaceRow line, here;
+        line.separator = true;
+        here.text = words::notInRoom;
+        here.ticked = true;
+        here.enabled = false;
+        here.note = words::soundUnchanged;
+        rows.push_back (line);
+        rows.push_back (here);
+    }
+
+    return rows;
+}
+
+namespace
+{
+/*  The Stands at menu's rows as menu items of their own, so the menu knows which row is highlighted: the note under the
+    menu names the player a swap would leave out of the room (P6), and the room will light the highlighted place once
+    it is the photoreal picture. Drawn exactly as the look's own menu items. */
+struct StandsAtShared
+{
+    int highlighted = -1;
+};
+
+class PlaceItem final : public PopupMenu::CustomComponent
+{
+public:
+    PlaceItem (std::shared_ptr<StandsAtShared> s, int i, const String& t, const String& r, bool en, bool tick)
+        : PopupMenu::CustomComponent (en), shared (std::move (s)), index (i), text (t), right (r), enabled (en), ticked (tick) {}
+
+    void getIdealSize (int& width, int& height) override
+    {
+        width = 21 + GlyphArrangement::getStringWidthInt (ui::body(), text) + 24 + GlyphArrangement::getStringWidthInt (ui::body(), right) + 16;
+        height = ui::controlHeight;
+    }
+
+    void paint (Graphics& g) override
+    {
+        if (isItemHighlighted() && enabled)
+            shared->highlighted = index;
+        else if (shared->highlighted == index)
+            shared->highlighted = -1;
+
+        getLookAndFeel().drawPopupMenuItem (g, getLocalBounds(), false, enabled, isItemHighlighted(), ticked, false, text, right, nullptr, nullptr);
+    }
+
+    std::shared_ptr<StandsAtShared> shared;
+    int index;
+    String text, right;
+    bool enabled, ticked;
+};
+
+class PlaceNote final : public PopupMenu::CustomComponent, private Timer
+{
+public:
+    PlaceNote (std::shared_ptr<StandsAtShared> s, StringArray n, String r)  : PopupMenu::CustomComponent (false), shared (std::move (s)), notes (std::move (n)), resting (std::move (r))
+    {
+        startTimerHz (20);
+    }
+
+    void getIdealSize (int& width, int& height) override
+    {
+        width = 200;
+        height = 34;
+    }
+
+    String shown() const   { return isPositiveAndBelow (shared->highlighted, notes.size()) && notes[shared->highlighted].isNotEmpty() ? notes[shared->highlighted] : resting; }
+
+    void paint (Graphics& g) override
+    {
+        g.setColour (ui::text3);
+        g.setFont (ui::small());
+        g.drawFittedText (shown(), getLocalBounds().reduced (22, 2).withTrimmedRight (-14), Justification::centredLeft, 2, 1.0f);
+    }
+
+    void timerCallback() override
+    {
+        if (const auto now = shown(); now != drawn)
+        {
+            drawn = now;
+            repaint();
+        }
+    }
+
+    std::shared_ptr<StandsAtShared> shared;
+    StringArray notes;
+    String resting, drawn;
+};
+}
+
+void StagePanel::showStandsAtMenu (int ownerId, Rectangle<int> screenArea)
+{
+    const auto rows = standsAtRows (ownerId);
+
+    if (rows.empty())
+        return;
+
+    PopupMenu menu;
+    auto shared = std::make_shared<StandsAtShared>();
+    StringArray notes, stations;
+    String resting;
+
+    for (int i = 0; i < (int) rows.size(); ++i)
+    {
+        const auto& row = rows[(size_t) i];
+        notes.add (row.note);
+        stations.add (row.station);
+
+        if (row.separator)        menu.addSeparator();
+        else if (row.header)      menu.addSectionHeader (row.text);
+        else
+        {
+            PopupMenu::Item item;
+            item.itemID = i + 1;
+            item.isEnabled = row.enabled && ! row.ticked;
+            item.customComponent = new PlaceItem (shared, i, row.text, row.right, row.enabled, row.ticked);
+            menu.addItem (std::move (item));
+        }
+
+        if (row.note.isNotEmpty() && ! row.enabled)
+            resting = row.note;   // (the not-in-the-room row's: shown while no swap is highlighted)
+    }
+
+    if (resting.isNotEmpty())
+        menu.addCustomItem (10000, std::make_unique<PlaceNote> (shared, notes, resting), nullptr);
+
+    if (inspector != nullptr)
+    {
+        inspector->menuOpen = true;
+        inspector->standsAt.repaint();
+    }
+
+    menu.showMenuAsync (PopupMenu::Options().withTargetScreenArea (screenArea).withMinimumWidth (screenArea.getWidth()),
+                        [safe = SafePointer<StagePanel> (this), ownerId, stations] (int chosen)
+    {
+        if (safe == nullptr)
+            return;
+
+        if (safe->inspector != nullptr)
+        {
+            safe->inspector->menuOpen = false;
+            safe->inspector->standsAt.repaint();
+        }
+
+        if (chosen > 0)
+            safe->standAt (ownerId, stations[chosen - 1]);
+    });
+}
+
+void StagePanel::standAt (int ownerId, const String& station)
+{
+    auto* o = engine.find (ownerId);
+
+    if (o == nullptr)
+        return;
+
+    if (engine.setStation (*o, station) == stage::Move::ok)
+        say (words::nowStandsAt (o->name, Engine::placeName (station)));
+
+    refresh();
+}
+
 void StagePanel::fillToolbar()
 {
     const auto empty = engine.members.isEmpty();
@@ -3501,6 +3900,7 @@ String StagePanel::test (const StringArray& w)
         else if (w[1] == "add")        addSheet->addNow();
         else if (w[1] == "escape")     addSheet->name.onEscapeKey();   // (Escape in the name field, where the focus is)
         else if (w[1] == "saved")      addSheet->addSaved (w[2].getIntValue());
+        else if (w[1] == "wish")       { addSheet->wish = w[2] == "none" ? String() : w[2]; addSheet->repaint(); }   // as if opened from that free place (P4)
         else if (w[1] == "input" || w[1] == "sound" || w[1] == "hears")
         {
             // sheet input|sound|hears <text>: the choice in that menu whose text is (or holds) this
@@ -3679,6 +4079,34 @@ String StagePanel::test (const StringArray& w)
             strip->onLetter (m, w[2] == "alt" ? ModifierKeys (ModifierKeys::altModifier) : ModifierKeys());
         }
     }
+    else if (verb == "standsat")
+    {
+        // standsat <player id>: Stands at's menu, built and read (not shown): one "text|right|enabled|ticked|header|separator|note" per row
+        // standsat <player id> show: shown, as a click on the button would (for a picture)
+        // standsat <player id> <place id>: as if that row was chosen
+        if (w[2] == "show")
+        {
+            select (w[1].getIntValue());
+            update();
+
+            if (inspector == nullptr || ! inspector->isVisible())
+                return "Player settings is not open\n";
+
+            showStandsAtMenu (w[1].getIntValue(), inspector->standsAt.getScreenBounds());
+        }
+        else if (w[2].isNotEmpty())
+        {
+            standAt (w[1].getIntValue(), w[2]);
+        }
+        else
+        {
+            lastPlaces.clear();
+
+            for (auto& row : standsAtRows (w[1].getIntValue()))
+                lastPlaces.add (row.text + "|" + row.right + "|" + (row.enabled ? "1" : "0") + "|" + (row.ticked ? "1" : "0") + "|"
+                                + (row.header ? "1" : "0") + "|" + (row.separator ? "1" : "0") + "|" + row.note + "|" + row.station);
+        }
+    }
     else if (verb == "menu")
     {
         // menu <id>: the right-click menu of that instrument or player, built and read (not shown)
@@ -3783,6 +4211,7 @@ String StagePanel::test (const StringArray& w)
         root->setProperty ("scene", engine.currentScene);
         root->setProperty ("said", said);
         root->setProperty ("menu", lastMenu);
+        root->setProperty ("places", lastPlaces);
         root->setProperty ("notice", notice);
         root->setProperty ("noticeRect", noticeArea().isEmpty() ? var() : rectIn (*this, noticeArea(), *window));
         root->setProperty ("bpm", engine.transport.bpm.load());
@@ -3814,6 +4243,10 @@ String StagePanel::test (const StringArray& w)
 
             sh->setProperty ("hearsItems", hearsItems);
             sh->setProperty ("saved", addSheet->saved.size());
+            sh->setProperty ("wish", addSheet->wish);
+            sh->setProperty ("placeLine", addSheet->placeLineText());
+            sh->setProperty ("placeLineRect", rectIn (*addSheet, addSheet->placeLineArea(), *window));
+            sh->setProperty ("cardRect", rectIn (*addSheet, addSheet->card(), *window));
             root->setProperty ("sheetState", var (sh));
         }
 
@@ -3861,6 +4294,13 @@ String StagePanel::test (const StringArray& w)
             in->setProperty ("playerName", inspector->playerName.getText());
             in->setProperty ("instrumentName", inspector->instrumentName.getText());
             in->setProperty ("playerNameFocus", inspector->playerName.hasKeyboardFocus (false));
+            if (auto* o = engine.find (inspector->ownerId))
+                in->setProperty ("standsAt", standsAtText (*o));
+            in->setProperty ("standsAtRect", rectIn (inspector->standsAt, inspector->standsAt.getLocalBounds(), *window));
+            in->setProperty ("standsAtHelp", inspector->standsAt.getProperties()[ui::helpTextId].toString());
+            in->setProperty ("note", inspector->note);
+            in->setProperty ("noteRect", inspector->note.isEmpty() ? var() : rectIn (*inspector, inspector->noteArea, *window));
+            in->setProperty ("rowsTop", inspector->rows.isEmpty() ? var() : rectIn (*inspector->rows[0], inspector->rows[0]->getLocalBounds(), *window));
             in->setProperty ("rows", inspector->rowIds.size());
             in->setProperty ("header", words::inspectorName);
             in->setProperty ("closeRect", rectIn (inspector->close, inspector->close.getLocalBounds(), *window));

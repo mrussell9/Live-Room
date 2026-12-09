@@ -2,7 +2,7 @@
 
 Mockups: `Design/mockups/stage.html` (built by `Design/mockups/src/build_stage.py`). Since 2026-12-08 it shows the photoreal Stage (revision P below): a, a four-piece at 1440 with a free place offered; b, eight players at 1240 with the band strip scrolling; c, twelve players with two not in the room and the Stands at menu open; d, moving a player by dragging; e, the empty band; f, details (Add player's place line, Credits). The stage 3b screens (lanes, leaders) are in git history (commit 69df6a3 and later). Rules this follows: `Design/02-direction.md`, above all **one home per setting** (section 2 there). Words are the glossary's: player, instrument, channel, scene, setlist, song, take, live / standby, Player settings, place, Stands at, not in the room.
 
-**Read revision P first.** Where it and an older section disagree, revision P wins. Sections it replaces carry a note saying so.
+**Read revision P first.** It was approved by the owner on 2026-12-08 (P15). Where it and an older section disagree, revision P wins. Sections it replaces carry a note saying so.
 
 ---
 
@@ -150,7 +150,7 @@ A click on the house gear, the patch or the offer opens the Add player sheet wit
 
 ### P5. Add player, and "not in the room"
 
-**Seating.** After **Add**, the player takes the first free place of their kind in the room's order of preference (brief 4.3: drums d1, d2; keys k1, k2; guitar s3, s4, s1, s2, s5, s6; bass s6, s2, s1, s4, s3, s5; singers v1, v2, v3, v4; a singer with no singer place free takes any free place with a microphone). Opened from a free place, the sheet's wish is that place; if the instrument chosen does not stand there, the player is seated by the order.
+**Seating.** After **Add**, the player takes the first free place of their kind in the room's order of preference (brief 4.3: drums d1, d2; keys k1, k2; guitar s3, s4, s1, s2, s5, s6; bass s4, s6, s2, s1, s3, s5 (owner, P15); singers v1, v2, v3, v4; a singer with no singer place free takes any free place with a microphone). Opened from a free place, the sheet's wish is that place; if the instrument chosen does not stand there, the player is seated by the order.
 
 **What the sheet says.** One line at the bottom of the sheet's right column, above the footer, in `--lr-text-2`. It is a reading, not a control: Stands at in Player settings is the one home of where a player stands. It updates as the tiles and fields change:
 
@@ -321,7 +321,29 @@ Focus order on the Stage: toolbar, room, band strip, Player settings.
 
 Front mics are numbered left to right as seen in the picture (v3, v1, v2), so the first singer (v1, by the order of preference) stands at Front mic 2. "Centre" was not used for s5 because it is the pan read-out (beginner-advocate, 2026-12-08); s5 is in the front row, so **Front middle**.
 
-### P15. Open for the owner
+### P15. Decided by the owner (2026-12-08)
+
+**Approved.** The owner approved revision P on 2026-12-08 with all five recommendations below, and three art changes:
+
+- **Bass takes Front right (s4) first.** The bass order of preference becomes s4, s6, s2, s1, s3, s5 (P5's list said s6 first; the rest keep their order). The guitar order is unchanged (s3, s4, s1, s2, s5, s6), so in a four-piece the guitarist stands at Front left and the bassist at Front right.
+- **Cue mixers appear only at occupied places.** A free place shows its house gear and no cue mixer; the cue mixer on its short stand comes with a player. This changes P4's last row and its rule's "every place also keeps its fixed dressing (cue mixer on its stand...)": the cue mixer leaves the fixed dressing and becomes a place's item, drawn when someone stands there. The headphones hook stays dressing. For the shared front-mic stand (v1 to v3), it is drawn when any of the three is taken.
+- **The safe frame moves up about 120 master px**, so less near floor and more of the back of the room is kept whole. The stage-artist gives the final value in `room.json` (`safe`); P1's table is worked out again from it then.
+
+Phase 2 starts with the engine part (places, seating, not in the room, Stands at, migration), then Stands at in Player settings and Add player's line, which read straight from the engine. The compositor, the tags and the band strip come after the architect's review of the engine and the stage-artist's catalogue.
+
+The text under this heading is kept as the review left it, for the record.
+
+### P16. Phase 2, the engine part, as built (2026-12-08; for the architect's review)
+
+Built in a test copy only (`Source/StagePlaces.h/.cpp`, `Engine::seatEveryone`, `Engine::setStation`; tests `Tests/stage_places.py`). The old room picture still draws from `Member::pos`; the compositor, tags and band strip are not started.
+
+- **Singer fallback order** (P5's "any free place with a microphone", made exact): s5, s1, s2, s6, s3, s4, k2, k1, d2, d1. The guitar and bass places come first because there are six and a band seldom fills more than three, starting with Front middle (the front row's centre), then the places guitarists and bassists take last; keys next; the drum places last, since a singer on the riser looks wrong. A singer who has fallen back is never moved off a place when a guitarist arrives later (nobody is moved without being moved); that guitarist may then be not in the room before the sixth guitar or bass player. Stands at's "Free places with a mic" lists in the same order.
+- **Migration of a band saved before places** (replaces plan 1.8's "nearest legacy point", which needs a `stage.json` that does not exist yet): in band order, each player takes the first free place of their kind, in their order of preference, **on the side of the room they stood on** (old x below 0.40 left, above 0.60 right, else the middle); failing that, one in the middle; failing that, the normal order, then not in the room. The booth is never taken by side, only by order. So a left-hand guitarist goes to Front left and a right-hand bassist to Front right, as the owner's orders want, and left stays left. The old file is copied to `session.xml.before-stations` once, before the first write.
+- **Scene recall:** players already in the band keep their places; a player the scene brings in takes the scene's place if it is free, otherwise the order (an old scene with no places: the order). **Saved players:** their saved place if free, else the order.
+- **"Now stands at":** the engine's notice ("Ben now stands at Front left.", 5 s in the help line) when a player who was not in the room is seated, or a change of kind moves someone. Not yet: the tag's 1 s highlight (no tags yet).
+- **Stands at** in Player settings, under the player's name, and the Add player sheet's place line are built as P5 and P6 say. Not yet: the room lighting the highlighted menu row (needs the compositor); dragging. A choice says "Yash now stands at Front right. · Cmd Z: undo". Cmd Z on the Stage undoes the last move ("Undo move Yash" in the Edit menu) while the room is still as that move left it.
+
+### P15 (as reviewed). Open for the owner
 
 The beginner-advocate reviewed revision P on 2026-12-08; their fixes are applied above (the menu lights the room, the reassurance kept on screen, Middle for Centre, Right keys and Left keys, reasons first in refusals and in Add player, "No players yet", the floating tag's tick and checks, the tag highlight when someone is seated, Amp shown's "None", Front mics numbered left to right). On the questions below their view is given as a **recommendation awaiting the owner**; nothing here is decided.
 

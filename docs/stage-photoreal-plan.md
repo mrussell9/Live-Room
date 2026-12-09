@@ -511,6 +511,9 @@ Nobody owns art today. **Recommendation: a new agent, `stage-artist`,** owning `
 
 ### 6.4 The owner's decisions
 
+**Phase 1 approved (2026-12-08).** The owner approved `Design/03-stage.md` revision P with all five of its P15 recommendations: the house gear as drawn; standby shown only in the band strip, the room unchanged; "Not being recorded" at the top of the room; "place" as the word on screen; players can be moved during a take, with undo. Three art changes were approved with it: the bass takes Front right (s4) first (bass order s4, s6, s2, s1, s3, s5); cue mixers appear only at occupied places; the safe frame moves up about 120 master px, final value from the stage-artist. Phase 2 begins with the engine part (1.7, 1.8) in a test copy.
+
+
 **Made** (section 0): no budget; a generic studio from the room brief; an acoustic kit; licences fit for sharing; Blender allowed.
 
 **Still open:**

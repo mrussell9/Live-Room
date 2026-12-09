@@ -1513,6 +1513,8 @@ String Remote::describeBand() const
         set (person, "what", instrumentLabel (owner->type));
         set (person, "canAddMic", owner->type != InstrumentType::vocals && engine.micOf (owner->id) == nullptr);
         set (person, "saved", engine.isSaved (*owner));
+        set (person, "station", owner->station);           // where they stand in the room (a place id, "s3"), or "" (read-only: only a picture)
+        set (person, "notInRoom", Engine::notInRoom (*owner));
 
         Array<Member*> things;
         things.add (owner);

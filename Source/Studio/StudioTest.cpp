@@ -29,11 +29,14 @@
                                     (a click on the state note), forgethint (the one-time Main mix pan line); and
                                     (MainComponent::testMixer) hover <x> <y>, unhover, windowkey <key> (a key as the whole window gets it)
       do stagetab <words>           the Stage tab (StagePanel::test), with the same hover, unhover and windowkey; warning <id> clicks
-                                    a row's line ("Muted in your mix" opens that player's mix)
+                                    a row's line ("Muted in your mix" opens that player's mix); standsat <player> [show | <place>]
+                                    (Stands at's rows read, its menu shown, or a row chosen); sheet wish <place|none>
       do engine <words>             the mix engine itself, with no screen (docs/mixes-headroom-plan.md): pan <id> <-1..1> (Main mix),
                                     sendpan <owner> <id> <-1..1>, sendmute <owner> <id> <on|off> (a player's mix),
                                     mainoutput <code|off>, dump <file.json> (every pan, send, mute in a mix, single-output state,
-                                    each mix's limiter and each channel's meter before and after the Main mix volume)
+                                    each mix's limiter and each channel's meter before and after the Main mix volume);
+                                    places in the room (StagePlaces.h): station <player> <place> (Stands at), undomove,
+                                    places <file.json> (each player's station, notInRoom, kind; the undo; the last notice)
       type <text>                   replaces what is in the text field that is open (a rename, the tempo, a name panel)
       editkey <description>         a key pressed while that field has the keyboard: the field first, then whatever is above it
       do nameproject <new|rename> <name>     what the project-name panel does when its button is pressed
@@ -464,6 +467,51 @@ private:
         {
             engine.setMainOutput (w[1] == "off" ? -1 : w[1].getIntValue());
         }
+        else if (verb == "station")
+        {
+            // station <player id> <place id>: Stands at (Engine::setStation); the answer goes in the places dump as lastMove
+            auto* owner = person (w[1]);
+
+            if (owner == nullptr)
+                return "no such player: " + w[1] + "\n";
+
+            lastMove = moveWord (engine.setStation (*owner, w[2]));
+        }
+        else if (verb == "undomove")
+        {
+            lastMove = engine.undoMove() ? "undone" : "nothing";
+        }
+        else if (verb == "places")
+        {
+            // places <file.json>: every player's place (StagePlaces.h), the undo, and what the engine last said
+            auto* root = new DynamicObject();
+            Array<var> players;
+
+            for (auto* m : engine.members)
+                if (m->ownerId == 0)
+                {
+                    auto* o = new DynamicObject();
+                    o->setProperty ("id", m->id);
+                    o->setProperty ("name", m->name);
+                    o->setProperty ("uid", m->uid);
+                    o->setProperty ("station", m->station);
+                    o->setProperty ("place", Engine::placeName (m->station));
+                    o->setProperty ("notInRoom", Engine::notInRoom (*m));
+                    o->setProperty ("kind", stage::kindName (engine.stationKind (*m)));
+                    o->setProperty ("bassFirst", engine.bassFirst (*m));
+                    o->setProperty ("x", m->pos.x);
+                    players.add (var (o));
+                }
+
+            root->setProperty ("players", players);
+            root->setProperty ("canUndo", engine.canUndoMove());
+            root->setProperty ("undoName", engine.undoMoveName());
+            root->setProperty ("lastMove", lastMove);
+            root->setProperty ("notice", engine.notice);
+            root->setProperty ("room", stage::plan().roomId);
+            File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
+            return {};
+        }
         else if (verb == "dump")
         {
             auto* root = new DynamicObject();
@@ -547,6 +595,22 @@ private:
         }
 
         engine.sendChangeMessage();
+        return {};
+    }
+
+    String lastMove;   // (the last station or undomove's answer)
+
+    static String moveWord (stage::Move m)
+    {
+        switch (m)
+        {
+            case stage::Move::ok:               return "ok";
+            case stage::Move::same:             return "same";
+            case stage::Move::unknownPlace:     return "unknownPlace";
+            case stage::Move::wrongKind:        return "wrongKind";
+            case stage::Move::otherCannotSwap:  return "otherCannotSwap";
+        }
+
         return {};
     }
 

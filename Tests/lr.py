@@ -42,6 +42,14 @@ def fresh_band():
             drummer.append(old.find('PLUGIN')); drummer.set('state', old.get('state', '')); drummer.attrib.pop('inputRight', None); drummer.set('input', '-1')
     tree.write(DATA + '/session.xml', encoding='UTF-8', xml_declaration=True)
 
+def fixture_band(session_file):
+    """a new data folder holding the given session.xml (a fixture in Tests/fixtures), with the plugin list and audio device
+    of the real band copied as fresh_band does (read only), so nothing is scanned"""
+    shutil.rmtree(DATA, ignore_errors=True); os.makedirs(DATA)
+    for name in ('plugins.xml', 'audio.xml'):
+        if os.path.exists(REAL + '/' + name): shutil.copy(REAL + '/' + name, DATA + '/' + name)
+    shutil.copy(session_file, DATA + '/session.xml')
+
 def session_text(): return open(DATA + '/session.xml', encoding='utf-8').read()
 def write_session(text): open(DATA + '/session.xml', 'w', encoding='utf-8').write(text)
 

@@ -2405,7 +2405,8 @@ bool MainComponent::keyPressed (const KeyPress& key)
     // Everything else is a command of the menu bar, found by its key: space plays and stops the song on every
     // tab, K is the click, Cmd-1, 2 and 3 are the tabs.
     if (const auto id = commands.getKeyMappings()->findCommandForKeyPress (key); id != 0)
-        if (auto* row = commandRow (id); row != nullptr && ! (row->studioOnly && row->sentAsKey))   // (the Studio has already had its own keys)
+        if (auto* row = commandRow (id); row != nullptr && (! (row->studioOnly && row->sentAsKey)          // (the Studio has already had its own keys)
+                                                            || (id == cmdUndo && ! studioShown && ! mixerShown)))   // (on the Stage, Cmd Z undoes a move: P6)
             return commands.invokeDirectly (id, false);
 
     return false;
@@ -2677,7 +2678,20 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
 
     switch (id)
     {
-        case cmdUndo:           active = active && song.canUndo(); if (song.canUndo()) name = "Undo " + song.project().undo.getUndoDescription(); break;
+        case cmdUndo:
+            if (! studioShown && ! mixerShown && engine.canUndoMove())   // on the Stage: Stands at's last move (Design/03-stage.md P6)
+            {
+                active = true;
+                name = engine.undoMoveName();
+            }
+            else
+            {
+                active = active && song.canUndo();
+
+                if (song.canUndo())
+                    name = "Undo " + song.project().undo.getUndoDescription();
+            }
+            break;
         case cmdRedo:           active = active && song.canRedo(); break;
         case cmdNewSong:
         case cmdRenameSong:     active = ! recording; break;
@@ -2845,6 +2859,14 @@ bool MainComponent::perform (const InvocationInfo& info)
 
     if (row == nullptr)
         return false;
+
+    if (id == cmdUndo && ! studioShown && ! mixerShown)   // on the Stage: Stands at's last move
+    {
+        if (engine.undoMove())
+            stage->refresh();
+
+        return true;
+    }
 
     if (row->studioOnly && ! studioShown)
         return true;

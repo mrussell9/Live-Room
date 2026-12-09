@@ -1222,7 +1222,9 @@ Member& Engine::attach (Member& owner, InstrumentType type, bool acoustic, bool 
     const auto ownerPos = owner.pos;
     const auto alreadyAttached = attachmentsOf (ownerId).size();
 
+    ++seatingHeld;   // (it is not a player of its own for a moment: it must not take a place)
     auto& extra = addMember (type, acoustic);
+    --seatingHeld;
     extra.ownerId = ownerId;
     extra.source = source && type == InstrumentType::vocals;
     extra.name = ownerName + (extra.source ? " audio" : type == InstrumentType::vocals ? " mic" : " " + instrumentLabel (type).toLowerCase());
@@ -1291,6 +1293,259 @@ void Engine::placeAmp (Member& m)
             }
 
     m.ampX = 0.5f + side * 0.46f;
+}
+
+//==============================================================================
+// Places in the room (StagePlaces.h; docs/stage-photoreal-plan.md 1.4 to 1.8)
+stage::Kind Engine::stationKind (const Member& player) const
+{
+    auto kit = false, keys = false, stringed = false;
+    Array<Member*> things { find (player.id) };
+    things.addArray (attachmentsOf (player.id));
+
+    for (auto* m : things)
+        if (m != nullptr && ! m->source)
+        {
+            kit = kit || m->type == InstrumentType::drums;
+            keys = keys || m->type == InstrumentType::keys;
+            stringed = stringed || m->type == InstrumentType::guitar || m->type == InstrumentType::bass;
+        }
+
+    return kit ? stage::Kind::drum : keys ? stage::Kind::keys : stringed ? stage::Kind::stringed : stage::Kind::vocal;
+}
+
+bool Engine::bassFirst (const Member& player) const
+{
+    if (player.type == InstrumentType::guitar || player.type == InstrumentType::bass)
+        return player.type == InstrumentType::bass;
+
+    for (auto* m : attachmentsOf (player.id))
+        if (m->type == InstrumentType::guitar || m->type == InstrumentType::bass)
+            return m->type == InstrumentType::bass;
+
+    return false;
+}
+
+String Engine::placeName (const String& station)
+{
+    auto* s = stage::plan().find (station);
+    return s != nullptr ? s->name : String();
+}
+
+Member* Engine::playerAt (const String& station) const
+{
+    for (auto* m : members)
+        if (m->ownerId == 0 && station.isNotEmpty() && m->station == station)
+            return m;
+
+    return nullptr;
+}
+
+namespace
+{
+/** The band as the seating rules see it: every player, in the band's order. */
+std::vector<stage::Player> bandForSeating (const Engine& engine, Array<Member*>& players)
+{
+    std::vector<stage::Player> band;
+
+    for (auto* m : engine.members)
+    {
+        if (m->ownerId != 0)
+            continue;
+
+        stage::Player p;
+        p.key = m->uid;
+        p.kind = engine.stationKind (*m);
+        p.bassFirst = engine.bassFirst (*m);
+        p.station = m->station;
+        p.fromOldSession = ! m->stationKnown;
+        p.oldX = m->pos.x;
+        band.push_back (p);
+        players.add (m);
+    }
+
+    return band;
+}
+}
+
+void Engine::seatEveryone()
+{
+    if (seatingHeld > 0)
+        return;
+
+    for (auto* m : members)
+        if (m->ownerId != 0)   // (an instrument has no place: its player has)
+        {
+            m->station = {};
+            m->stationKnown = true;
+        }
+
+    Array<Member*> players;
+    auto band = bandForSeating (*this, players);
+    stage::seat (stage::plan(), band);
+    StringArray seated;
+
+    for (int i = 0; i < players.size(); ++i)
+    {
+        auto* m = players[i];
+        m->station = band[(size_t) i].station;
+        m->stationKnown = true;
+
+        // someone already in the band who was put at a place without being moved there: a player who was not in the
+        // room taking one that came free, or a change of kind (a singer who took a guitar) (Design/03-stage.md P5)
+        if (const auto last = seatedLast.find (m->uid); seatedOnce && last != seatedLast.end() && last->second != m->station && m->station.isNotEmpty())
+            seated.add (m->name + " now stands at " + placeName (m->station) + ".");
+    }
+
+    if (! seated.isEmpty())
+    {
+        notice = seated.joinIntoString (" ");
+        noticeUntil = Time::getMillisecondCounterHiRes() + 5000.0;
+    }
+
+    rememberSeats();
+}
+
+void Engine::rememberSeats()
+{
+    seatedLast.clear();
+
+    for (auto* m : members)
+        if (m->ownerId == 0)
+            seatedLast[m->uid] = m->station;
+
+    seatedOnce = true;
+}
+
+stage::Move Engine::canSetStation (const Member& player, const String& station, Member** other) const
+{
+    Array<Member*> players;
+    const auto band = bandForSeating (*this, players);
+    int otherIndex = -1;
+    const auto result = stage::check (stage::plan(), band, players.indexOf (const_cast<Member*> (&player)), station, otherIndex);
+
+    if (other != nullptr)
+        *other = otherIndex >= 0 ? players[otherIndex] : nullptr;
+
+    return result;
+}
+
+stage::Move Engine::setStation (Member& player, const String& station)
+{
+    Member* other = nullptr;
+    const auto result = canSetStation (player, station, &other);
+
+    if (result != stage::Move::ok)
+        return result;
+
+    moveUndo.push_back ({ player.uid, other != nullptr ? other->uid : String(), player.station, station });
+
+    if (moveUndo.size() > 50)
+        moveUndo.erase (moveUndo.begin());
+
+    if (other != nullptr)
+        other->station = player.station;
+
+    player.station = station;
+    rememberSeats();   // (moved on purpose: nothing to say)
+    seatEveryone();
+    dirty = true;      // (no touch: nothing about the sound or the mixes changes)
+    sendChangeMessage();
+    return result;
+}
+
+bool Engine::canUndoMove() const
+{
+    if (moveUndo.empty())
+        return false;
+
+    const auto& last = moveUndo.back();
+    Member* mover = nullptr;
+    Member* other = nullptr;
+
+    for (auto* m : members)
+        if (m->ownerId == 0)
+        {
+            if (m->uid == last.uid)       mover = m;
+            if (m->uid == last.otherUid)  other = m;
+        }
+
+    // only while the room is still as that move left it
+    if (mover == nullptr || mover->station != last.to)
+        return false;
+
+    if (last.otherUid.isNotEmpty())
+        return other != nullptr && other->station == last.from;
+
+    return last.from.isEmpty() || playerAt (last.from) == nullptr;
+}
+
+String Engine::undoMoveName() const
+{
+    if (! canUndoMove())
+        return {};
+
+    for (auto* m : members)
+        if (m->ownerId == 0 && m->uid == moveUndo.back().uid)
+            return "Undo move " + m->name;
+
+    return {};
+}
+
+bool Engine::undoMove()
+{
+    if (! canUndoMove())
+    {
+        if (! moveUndo.empty())
+            moveUndo.pop_back();   // (the room has changed since: that move cannot be taken back)
+
+        return false;
+    }
+
+    const auto last = moveUndo.back();
+    moveUndo.pop_back();
+
+    for (auto* m : members)
+        if (m->ownerId == 0)
+        {
+            if (m->uid == last.uid)                                     m->station = last.from;
+            else if (last.otherUid.isNotEmpty() && m->uid == last.otherUid)   m->station = last.to;
+        }
+
+    rememberSeats();
+    seatEveryone();
+    dirty = true;
+    sendChangeMessage();
+    return true;
+}
+
+String Engine::wouldStandAt (InstrumentType type, const String& wish) const
+{
+    Array<Member*> players;
+    auto band = bandForSeating (*this, players);
+    stage::Player newcomer;
+    newcomer.key = "(new)";
+    newcomer.kind = type == InstrumentType::drums ? stage::Kind::drum : type == InstrumentType::keys ? stage::Kind::keys
+                  : type == InstrumentType::vocals ? stage::Kind::vocal : stage::Kind::stringed;
+    newcomer.bassFirst = type == InstrumentType::bass;
+    newcomer.wish = wish;
+    band.push_back (newcomer);
+    stage::seat (stage::plan(), band);
+    return band.back().station;
+}
+
+void Engine::standAtIfFree (Member& player, const String& station)
+{
+    auto* s = stage::plan().find (station);
+
+    if (player.ownerId != 0 || s == nullptr || ! stage::accepts (*s, stationKind (player)) || playerAt (station) != nullptr)
+        return;
+
+    player.station = station;
+    rememberSeats();
+    seatEveryone();
+    dirty = true;
+    sendChangeMessage();
 }
 
 void Engine::rememberLevels()
@@ -1508,6 +1763,7 @@ Member* Engine::addSavedMember (const String& uid)
         m->feedNode = makeFeed (*m);
         members.add (m);
         readMember (*m, copy, asNow);
+        m->stationKnown = true;   // (their saved place is a wish: taken if free, else the order)
         arrivals.add (m);
 
         if (m->ownerId == 0)
@@ -2280,6 +2536,7 @@ void Engine::tapTempo()
 
 void Engine::touch()
 {
+    seatEveryone();
     updateBackline();
     updateMixer();
     dirty = true;
@@ -3000,6 +3257,9 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
     e->setAttribute ("active", m.activeId);
     e->setAttribute ("x", m.pos.x);
     e->setAttribute ("y", m.pos.y);
+
+    if (m.ownerId == 0)
+        e->setAttribute ("station", m.station);   // (also when empty: not in the room. Its absence marks a band saved before places)
     e->setAttribute ("input", m.inputChannel);
 
     if (m.midiInput.isNotEmpty())
@@ -3147,6 +3407,7 @@ std::unique_ptr<XmlElement> Engine::createBandXml (const String& tag, bool withV
     band->setAttribute ("bpm", transport.bpm.load());
     band->setAttribute ("beatsPerBar", transport.beatsPerBar.load());
     band->setAttribute ("click", transport.clickOn.load());
+    band->setAttribute ("stageRoom", stage::plan().roomId);   // the room the players' stations belong to
 
     if (secondInputWanted.isNotEmpty())
         band->setAttribute ("secondInput", secondInputWanted);
@@ -3176,6 +3437,8 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
 
     m.name = e.getStringAttribute ("name", defaultMemberName (type));
     m.pos = { (float) e.getDoubleAttribute ("x", 0.5), (float) e.getDoubleAttribute ("y", 0.7) };
+    m.station = e.getStringAttribute ("station");
+    m.stationKnown = e.hasAttribute ("station");   // (none: saved before places, seated by its old side; see stage::seat)
     m.model = e.getIntAttribute ("model", 0);
     m.label = e.getStringAttribute ("label");
     m.amp = e.getIntAttribute ("amp", 0);
@@ -3329,8 +3592,19 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
 /** Makes the band match a snapshot. Members and plugins that are already in place are kept running
     and only have their settings changed, so recalling a scene doesn't reload everything.
 */
-void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves)
+void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves, bool keepPlaces)
 {
+    // Seating waits for the whole band (a half-made band would seat people in places the rest of it holds).
+    ++seatingHeld;
+
+    // Where each player stands belongs to the player, not the scene (plan 1.8): on a recall, those already here keep theirs.
+    std::map<int, std::pair<String, String>> placeBefore;   // id -> (uid, station)
+
+    if (keepPlaces)
+        for (auto* m : members)
+            if (m->ownerId == 0)
+                placeBefore[m->id] = { m->uid, m->station };
+
     setMasterDb ((float) band.getDoubleAttribute ("masterDb", 0.0));
     transport.bpm.store (jlimit (30.0f, 300.0f, (float) band.getDoubleAttribute ("bpm", transport.bpm.load())));
     transport.beatsPerBar.store (jlimit (1, 12, band.getIntAttribute ("beatsPerBar", transport.beatsPerBar.load())));
@@ -3377,6 +3651,31 @@ void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves)
         nextId = jmax (nextId, id + 1);
         readMember (*m, *e, band, withVelocityCurves);
     }
+
+    if (keepPlaces)
+    {
+        StringArray kept;
+
+        for (auto* m : members)
+            if (const auto before = placeBefore.find (m->id); m->ownerId == 0 && before != placeBefore.end() && before->second.first == m->uid)
+            {
+                m->station = before->second.second;
+                m->stationKnown = true;
+                kept.add (m->station);
+            }
+
+        // a player the scene brings in takes the scene's place if it is free, else the order (an old scene has none: the order)
+        for (auto* m : members)
+            if (const auto before = placeBefore.find (m->id); m->ownerId == 0 && (before == placeBefore.end() || before->second.first != m->uid))
+            {
+                if (kept.contains (m->station))
+                    m->station = {};
+
+                m->stationKnown = true;
+            }
+    }
+
+    --seatingHeld;
 
     // Bands saved before amps had their own place in the room: give each guitar and bass an amp and a spot.
     for (auto* m : members)
@@ -3426,7 +3725,7 @@ void Engine::recallScene (int index)
     if (auto* scene = scenes[index])
     {
         currentScene = index;
-        applyBandXml (*scene->band, false);
+        applyBandXml (*scene->band, false, true);
     }
 }
 
@@ -3475,6 +3774,20 @@ void Engine::moveScene (int index, int delta)
 //==============================================================================
 void Engine::save()
 {
+    // The first save of a band read from before places: the file as it was is kept once, beside it, before it is written over.
+    const auto sessionFile = dataDir.getChildFile ("session.xml");
+    auto writeSession = true;
+
+    if (stationBackupDue)
+    {
+        const auto copy = sessionFile.getSiblingFile ("session.xml.before-stations");
+
+        if (! sessionFile.existsAsFile() || copy.existsAsFile() || sessionFile.copyFileTo (copy))
+            stationBackupDue = false;
+        else
+            writeSession = false;   // (no backup, no write: tried again at the next save)
+    }
+
     auto root = createBandXml ("LiveRoom");
     root->setAttribute ("velocityForm", 3);   // (see bringStoredVelocityUpToDate)
     root->setAttribute ("currentScene", currentScene);
@@ -3490,7 +3803,8 @@ void Engine::save()
         e->addChildElement (new XmlElement (*scene->band));
     }
 
-    root->writeTo (dataDir.getChildFile ("session.xml"));
+    if (writeSession)
+        root->writeTo (sessionFile);
 
     // (while the chosen interface is away, it is still the one to remember: not whatever stands in for it)
     if (lookingForDevice && wantedDevice != nullptr)
@@ -3518,7 +3832,7 @@ void Engine::save()
         metLevelsChanged = false;
     }
 
-    dirty = false;
+    dirty = ! writeSession;
 }
 
 void Engine::load()
@@ -3538,6 +3852,15 @@ void Engine::load()
     if (bringStoredVelocityUpToDate (library(), libraryFile()))
         saveLibrary();
 
+    // A band saved before places, or for another room: everyone is seated again (by the side they stood on), and the
+    // file is copied aside before it is first written (see save).
+    stationBackupDue = ! root->hasAttribute ("stageRoom");
+    const auto otherRoom = root->hasAttribute ("stageRoom") && root->getStringAttribute ("stageRoom") != stage::plan().roomId;
+
+    if (otherRoom)
+        for (auto* e : root->getChildWithTagNameIterator ("Member"))
+            e->removeAttribute ("station");
+
     madeUids = false;
     applyBandXml (*root);
 
@@ -3556,7 +3879,7 @@ void Engine::load()
     studioColourBy = jlimit (0, 2, root->getIntAttribute ("studioColourBy", 0));
     studioColourScheme = jmax (0, root->getIntAttribute ("studioColourScheme", 0));
     anyPlugin = root->getBoolAttribute ("anyPlugin", false);
-    dirty = madeUids;   // identities given to members saved before they had them must be written down, or they would change every launch
+    dirty = madeUids || stationBackupDue || otherRoom;   // identities given to members saved before they had them must be written down, or they would change every launch; so must places
     rememberLevels();
 
     if (broughtUpToDate)

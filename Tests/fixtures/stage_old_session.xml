@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- A band saved before places in the room existed (no stageRoom, no station): where each player stood is only
+     their old x and y in the free-standing room. Made by hand for Tests/stage_places.py; no plugins, no inputs.
+     Expected by the side rule (Source/StagePlaces.h, seat): Mason d1, Yash s3, John s4, Ana k1, Lee v1, Sam s2. -->
+<LiveRoom masterDb="0.0" directInputs="1" mainOutput="1000" outputCodes="1" bpm="120.0" beatsPerBar="4"
+          click="0" velocityForm="3" currentScene="-1" recordStems="1" studioColourBy="0" studioColourScheme="0" anyPlugin="0">
+  <Member id="1" type="0" name="Mason" model="0" amp="0" ampX="-1.0" toneKingColour="3" ampSide="0" owner="0" active="0"
+          x="0.5" y="0.6" input="-1" uid="fixture-mason"/>
+  <Member id="2" type="1" name="Yash" model="0" amp="0" ampX="0.29" toneKingColour="1" ampSide="-1" owner="0" active="0"
+          x="0.2" y="0.75" input="-1" uid="fixture-yash"/>
+  <Member id="3" type="4" name="Yash mic" model="0" amp="0" ampX="-1.0" toneKingColour="3" ampSide="0" owner="2" active="0"
+          x="0.265" y="0.77" input="-1" uid="fixture-yash-mic"/>
+  <Member id="4" type="2" name="John" model="0" amp="0" ampX="0.71" toneKingColour="3" ampSide="1" owner="0" active="0"
+          x="0.82" y="0.74" input="-1" uid="fixture-john"/>
+  <Member id="5" type="3" name="Ana" model="0" amp="0" ampX="-1.0" toneKingColour="3" ampSide="0" owner="0" active="0"
+          x="0.72" y="0.6" input="-1" uid="fixture-ana"/>
+  <Member id="6" type="4" name="Lee" model="0" amp="0" ampX="-1.0" toneKingColour="3" ampSide="0" owner="0" active="0"
+          x="0.52" y="0.86" input="-1" uid="fixture-lee"/>
+  <Member id="7" type="1" name="Sam" model="1" amp="0" ampX="0.81" toneKingColour="0" ampSide="1" owner="0" active="0"
+          x="0.66" y="0.84" input="-1" uid="fixture-sam"/>
+  <Scene name="Old three">
+    <Band masterDb="0.0" directInputs="1" mainOutput="1000" outputCodes="1" bpm="120.0" beatsPerBar="4" click="0">
+      <Member id="1" type="0" name="Mason" model="0" amp="0" ampX="-1.0" toneKingColour="3" ampSide="0" owner="0" active="0"
+              x="0.3" y="0.6" input="-1" uid="fixture-mason"/>
+      <Member id="2" type="1" name="Yash" model="0" amp="0" ampX="0.29" toneKingColour="1" ampSide="-1" owner="0" active="0"
+              x="0.8" y="0.75" input="-1" uid="fixture-yash"/>
+      <Member id="8" type="2" name="Kim" model="0" amp="0" ampX="0.71" toneKingColour="3" ampSide="1" owner="0" active="0"
+              x="0.2" y="0.74" input="-1" uid="fixture-kim"/>
+    </Band>
+  </Scene>
+</LiveRoom>

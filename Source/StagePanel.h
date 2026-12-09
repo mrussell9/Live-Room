@@ -81,6 +81,7 @@ private:
     void activate (int memberId);                          // a double-click: the plugin's window, or with none the Plugin menu in Player settings
     void showCommandMenu (int memberId, Component* target); // right-click: commands only
     StringArray lastMenu;              // (a test copy: the right-click menu's items, last built)
+    StringArray lastPlaces;            // (a test copy: Stands at's rows, last built)
     void askToRemove (int memberId, Component* near);   // near == nullptr: the Delete key (no menu, the selected one)
     void removeNow (int memberId);
     void step (bool players, int direction);
@@ -95,6 +96,21 @@ private:
     void showInputMenu (int memberId, Rectangle<int> screenArea);
     void showPluginMenu (int memberId, Rectangle<int> screenArea);
     void showAttachMenu (int ownerId, Component* target);
+
+    /*  Stands at (Design/03-stage.md P6): where a player stands, in Player settings. The menu's rows are worked out
+        from the engine each time (standsAtRows), so the menu and a test read the same thing. */
+    struct PlaceRow
+    {
+        String station, text, right;   // a place's id, its name, and at the right "free", "Lee · swap" or why it can't be chosen
+        String note;                   // shown under the menu while this row is highlighted (a player who is not in the room)
+        bool enabled = true, ticked = false, header = false, separator = false;
+    };
+    std::vector<PlaceRow> standsAtRows (int ownerId) const;
+    void showStandsAtMenu (int ownerId, Rectangle<int> screenArea);
+    void standAt (int ownerId, const String& station);
+    String standsAtText (const Member& player) const;     // "Front left", or "Not in the room"
+    String notInRoomNote (const Member& player) const;    // under it while they are not in the room; else nothing
+    String playsWords (const Member& player) const;       // "plays drums", "plays bass", "sings"
     Colour colourOf (const Member&) const;
     void loadViewSettings();
     void saveViewSettings() const;

@@ -652,6 +652,18 @@ public:
         lf.setColour (AlertWindow::textColourId, ui::text1);
         lf.setColour (AlertWindow::outlineColourId, ui::lineDark);
 
+        // `--test-places <cases.json> <answers.json>`: the seating rules for places in the room, by table (StagePlaces.h), with no
+        // window and no band (Tests/stage_places.py). Only in a test copy.
+        if (const auto places = getCommandLineParameterArray().indexOf ("--test-places");
+            places >= 0 && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+        {
+            const auto words = getCommandLineParameterArray();
+            const auto problem = stage::runTableTests (File (words[places + 1]), File (words[places + 2]));
+            std::cout << (problem.isEmpty() ? String ("PLACES done") : "PLACES " + problem) << std::endl;
+            quit();
+            return;
+        }
+
         mainWindow = std::make_unique<MainWindow> (getApplicationName());
 
         // Developer aids: `--select <member id>` selects a member; `--screenshot <file.png>` renders the
