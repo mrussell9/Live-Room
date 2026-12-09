@@ -343,6 +343,14 @@ Built in a test copy only (`Source/StagePlaces.h/.cpp`, `Engine::seatEveryone`, 
 - **"Now stands at":** the engine's notice ("Ben now stands at Front left.", 5 s in the help line) when a player who was not in the room is seated, or a change of kind moves someone. Not yet: the tag's 1 s highlight (no tags yet).
 - **Stands at** in Player settings, under the player's name, and the Add player sheet's place line are built as P5 and P6 say. Not yet: the room lighting the highlighted menu row (needs the compositor); dragging. A choice says "Yash now stands at Front right. · Cmd Z: undo". Cmd Z on the Stage undoes the last move ("Undo move Yash" in the Edit menu) while the room is still as that move left it.
 
+**Architect's review (2026-12-08), changes to the rules above** (reasons in `docs/architecture.md` 4.1):
+
+- **Migration: drummers are not seated by side.** The first drummer of a band saved before places takes the Drum riser wherever they stood; as built, a band's only drummer who had been dragged to the left went to the Second kit, beside an empty riser. Everyone else is seated by side as above. The side rule replaces the plan's nearest point for good.
+- **Saved players are seated once, when all of them has been added.** As built, a saved player with a plugin was seated half way through: a player saved before places was put on the side they stood on instead of taking the order, and a singer with a guitar was given a singer place and then moved, with a "now stands at" message nobody asked for.
+- **The backup is whole or not there:** written under another name, compared with the session, then renamed. While it cannot be made, `session.xml` is not written, at quit either.
+- Accepted as built: the singer fallback order and not moving a singer who has fallen back; scene recall keeping places; undo of the last move only, while the room is as that move left it; a move not passing through `touch()`; the table of places in code until `stage.json` exists (a test now holds it against `art/stage/room.json`).
+- **Not to be installed for the band before the room draws from places.** Until the compositor is in, Stands at and the Add player line change nothing the band can see, and the old room can still be dragged.
+
 ### P15 (as reviewed). Open for the owner
 
 The beginner-advocate reviewed revision P on 2026-12-08; their fixes are applied above (the menu lights the room, the reassurance kept on screen, Middle for Centre, Right keys and Left keys, reasons first in refusals and in Add player, "No players yet", the floating tag's tick and checks, the tag highlight when someone is seated, Amp shown's "None", Front mics numbered left to right). On the questions below their view is given as a **recommendation awaiting the owner**; nothing here is decided.

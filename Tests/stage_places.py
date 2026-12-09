@@ -11,6 +11,8 @@
 #     comes free with its "now stands at" notice, change of kind, Stands at with swap, refusal and undo (also Cmd Z on the Stage), a
 #     scene recall not moving players (an old scene's newcomer seated by the order), saved players (members.xml), a restart, and a
 #     session saved for another room seated again.
+#     Also (architect's review): the built-in table of places held against art/stage/room.json; the backup that cannot be made
+#     (session.xml is then left alone, also at quit); saved players from before places, seated once and by the order.
 #  3. Player settings' Stands at (its rows, choosing one, the "Every guitar and bass place is taken..." line) and the Add player
 #     sheet's place line, read through `do stagetab ...`.
 #  4. The real band's own session, as Tests/lr.py copies it (fresh_band; the real folder is only read): migrated with everyone at a
@@ -107,7 +109,10 @@ CASES = [
     ('old: singers left, middle, right (the booth is never taken by side)', [V('l', old=True, x=0.3), V('m', old=True, x=0.5), V('r', old=True, x=0.8)], [SEAT],
      [('seated', {'l': 'v3', 'm': 'v1', 'r': 'v2'})]),
     ('old: a drummer on the right takes the riser', [D('d', old=True, x=0.8)], [SEAT], [('seated', {'d': 'd1'})]),
-    ('old: a drummer on the left takes the second kit', [D('d', old=True, x=0.2)], [SEAT], [('seated', {'d': 'd2'})]),
+    # (drummers are not seated by side: a band's only drummer goes on the riser wherever they stood; architect's review)
+    ('old: a drummer on the left takes the riser too (never the second kit beside an empty riser)', [D('d', old=True, x=0.2)], [SEAT], [('seated', {'d': 'd1'})]),
+    ('old: two drummers take the riser and the second kit in the band\'s order', [D('a', old=True, x=0.3), D('b', old=True, x=0.5)], [SEAT],
+     [('seated', {'a': 'd1', 'b': 'd2'})]),
     ('old: a third guitarist on the left goes to the middle', [G('a', old=True, x=0.1), G('b', old=True, x=0.2), G('c', old=True, x=0.15)], [SEAT],
      [('seated', {'a': 's3', 'b': 's1', 'c': 's5'})]),
     ('old: with the middle full too, the order', [G('a', old=True, x=0.1), G('b', old=True, x=0.2), G('c', old=True, x=0.15), G('d', old=True, x=0.12)], [SEAT],
@@ -118,6 +123,30 @@ CASES = [
      [('seated', {'new': 's3', 'old': 's1'})]),
     ('old: a position out of range is a side, never a failure', [G('a', old=True, x=-5.0), G('b', old=True, x=9.0)], [SEAT], [('seated', {'a': 's3', 'b': 's4'})]),
 ]
+
+def plan_against_room(plan):
+    """The table of places is copied by hand into Source/StagePlaces.cpp until stage.json exists: it must still be what
+    art/stage/room.json says (ids, names, kinds, orders of preference), and each place's side must follow from where its
+    spots stand (their mean x: below -0.6 m left, above 0.6 m right, else the middle; the booth is apart)."""
+    room = json.load(open(os.path.dirname(HERE) + '/art/stage/room.json'))
+    check('the answer carries the built-in table of places', isinstance(plan, dict) and 'stations' in plan)
+    if not isinstance(plan, dict): return
+    check('the built-in table is for the room in art/stage/room.json', room['id'] == 'woodroom-a', room['id'])
+    built = [(p['id'], p['name'], p['kind']) for p in plan['stations']]
+    drawn = [(p['id'], p['name'], p['kind']) for p in room['stations']]
+    check('the built-in places are room.json\'s: ids, names and kinds', built == drawn, (built, drawn))
+    check('the built-in orders of preference are room.json\'s', plan['prefer'] == room['prefer'], (plan['prefer'], room['prefer']))
+    def side(place):
+        if place['id'] == 'v4': return 2
+        xs = [spot['pos'][0] for spot in place['spots']]
+        x = sum(xs) / len(xs)
+        return -1 if x < -0.6 else 1 if x > 0.6 else 0
+    sides = {p['id']: p['side'] for p in plan['stations']}
+    check('each place\'s side follows from where its spots stand in room.json', sides == {p['id']: side(p) for p in room['stations']},
+          (sides, {p['id']: side(p) for p in room['stations']}))
+    ids = [p['id'] for p in room['stations']]
+    check('a singer\'s fallback order names every place that is not a singer place, once',
+          sorted(plan['singerFallback']) == sorted(i for i in ids if not i.startswith('v')), plan['singerFallback'])
 
 def table_tests():
     print('-- the rules by table (--test-places)')
@@ -130,6 +159,7 @@ def table_tests():
     if not os.path.exists(out): return
     answers = json.load(open(out))
     check('the room is woodroom-a', answers['room'] == 'woodroom-a', answers['room'])
+    plan_against_room(answers.get('plan'))
     for (name, players, steps, expected), answer in zip(CASES, answers['cases']):
         got = answer['steps']
         ok = len(got) == len(expected)
@@ -206,6 +236,7 @@ def engine_tests():
             if os.path.exists(backup) and 'stageRoom' in open(lr.DATA + '/session.xml').read(): break
             time.sleep(0.5)
         check('the old session.xml is kept as session.xml.before-stations, byte for byte', os.path.exists(backup) and open(backup, 'rb').read() == original)
+        check('...and nothing is left under the name the copy is first written under', not os.path.exists(backup + '.part'))
         root, ms = session_members()
         check('session.xml is written with stageRoom="woodroom-a"', root.get('stageRoom') == 'woodroom-a', root.get('stageRoom'))
         check('each player is written with their station', {n: m.get('station') for n, m in ms.items() if m.get('owner') == '0'} == want,
@@ -357,6 +388,58 @@ def engine_tests():
     finally:
         lr.stop(); time.sleep(1.0)
 
+def backup_refused_test():
+    """No backup, no write: while session.xml.before-stations cannot be made, the old session.xml is not written over, not
+    by the timed save and not by the save at quit; once it can be made, it is made whole and the session is written."""
+    print('-- the one-time backup: while it cannot be made, session.xml is left alone')
+    lr.fixture_band(OLD)
+    original = open(OLD, 'rb').read()
+    backup, part = lr.DATA + '/session.xml.before-stations', lr.DATA + '/session.xml.before-stations.part'
+    os.makedirs(part); open(part + '/in-the-way', 'w').write('x')   # (the name the copy is first written under is taken by a folder)
+    start_copy()
+    try:
+        d = places()
+        check('the band is seated all the same', stations(d).get('Yash') == 's3', stations(d))
+        lr.cmd(a='volume', id=by_name(d)['Mason']['id'], db=-3.0, wait=0.1)
+        time.sleep(8.0)   # (the timed save runs about every 3 s)
+        check('with no backup possible, session.xml is not written (byte for byte the old file)', open(lr.DATA + '/session.xml', 'rb').read() == original)
+        check('...and there is no backup that could pass for one', not os.path.exists(backup))
+        lr.stop(); time.sleep(1.0)
+        check('...nor is it written at quit', open(lr.DATA + '/session.xml', 'rb').read() == original and not os.path.exists(backup))
+        shutil.rmtree(part)
+        start_copy()
+        for _ in range(40):
+            if os.path.exists(backup) and 'stageRoom' in open(lr.DATA + '/session.xml').read(): break
+            time.sleep(0.5)
+        check('once it can be made: the backup is the old file, byte for byte', os.path.exists(backup) and open(backup, 'rb').read() == original)
+        check('...session.xml is then written with its places', 'stageRoom="woodroom-a"' in open(lr.DATA + '/session.xml').read())
+        check('...and nothing is left under the copy\'s first name', not os.path.exists(part))
+    finally:
+        lr.stop(); time.sleep(1.0)
+
+def saved_player_test():
+    """A saved player is seated once, when all of them is here. Putting their plugin back reaches Engine::touch() while
+    only part of them has been added: seated then, a player saved before places would be seated by the side they stood on
+    instead of taking the order, and a singer whose guitar has not arrived yet would get a singer place and then be moved."""
+    print('-- saved players from before places (members.xml), each with a plugin to put back')
+    lr.fixture_band(OLD)
+    shutil.copy(HERE + '/fixtures/stage_old_members.xml', lr.DATA + '/members.xml')
+    start_copy()
+    try:
+        d0 = stations(places())   # Mason d1, Yash s3, John s4, Ana k1, Lee v1, Sam s2
+        lr.cmd(a='addSaved', uid='fixture-rae', wait=1.0)
+        d = places()
+        check('Rae (saved before places, stood on the right) takes the order: Left wall, not a place by side', stations(d).get('Rae') == 's1', stations(d))
+        check('...nobody else moved', all(stations(d)[n] == v for n, v in d0.items()), stations(d))
+        lr.cmd(a='removeMember', owner=by_name(d)['Rae']['id'], wait=0.5)
+        lr.cmd(a='addSaved', uid='fixture-kit', wait=1.0)
+        d = places()
+        check('Kit (a singer with a guitar) comes back as a guitar and bass player at Left wall', by_name(d).get('Kit', {}).get('kind') == 'stringed' and stations(d).get('Kit') == 's1', stations(d))
+        check('...seated once: the engine does not say Kit "now stands at" anywhere', 'Kit now stands at' not in d['notice'], d['notice'])
+        check('...nobody else moved', all(stations(d)[n] == v for n, v in d0.items()), stations(d))
+    finally:
+        lr.stop(); time.sleep(1.0)
+
 def stage_tests():
     print('-- Player settings > Stands at, and the Add player sheet\'s line')
     lr.fixture_band(OLD)
@@ -463,6 +546,8 @@ def real_band_test():
 if __name__ == '__main__':
     table_tests()
     engine_tests()
+    backup_refused_test()
+    saved_player_test()
     stage_tests()
     real_band_test()
     print('\n%d checks, %d failed' % (count[0], len(failures)))

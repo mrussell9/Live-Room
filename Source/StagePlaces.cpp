@@ -115,13 +115,16 @@ void seat (const Plan& p, std::vector<Player>& band)
     }
 
     // 2. everyone else, in the band's order: a player from a session saved before places first tries the side of the room
-    //    they stood on, then the middle; then (anyone) the order of preference and a singer's fallback; else not in the room
+    //    they stood on, then the middle (drummers excepted); then (anyone) the order of preference and a singer's fallback;
+    //    else not in the room
     for (auto& who : band)
     {
         if (who.station.isNotEmpty())
             continue;
 
-        if (who.fromOldSession)
+        // (not a drummer: the Drum riser comes first wherever they stood, or a band's only drummer who stood to the left
+        //  would be put at the Second kit, which has no kit of its own, beside an empty riser)
+        if (who.fromOldSession && who.kind != Kind::drum)
         {
             const auto side = sideOf (who.oldX);
 
@@ -243,7 +246,8 @@ String kindName (Kind k)
       {"name": ..., "players": [{"key", "kind": "drum|keys|stringed|vocal", "bass": bool, "station", "wish", "old": bool, "x": number}],
        "steps": [{"do": "seat"} | {"do": "move", "who": key, "to": place} | {"do": "remove", "who": key} | {"do": "add", "player": {...}}]}
     and the answer is, per case, every step's result ("ok", "same", "unknownPlace", "wrongKind", "otherCannotSwap", or "seated")
-    and the stations after it. The expectations are the test's own (Tests/stage_places.py).
+    and the stations after it. The expectations are the test's own (Tests/stage_places.py). The answer also carries the
+    table of places as built in ("plan"), which the test holds against art/stage/room.json.
 */
 String runTableTests (const File& in, const File& out)
 {
@@ -327,8 +331,35 @@ String runTableTests (const File& in, const File& out)
         answers.add (var (answer));
     }
 
+    // the table of places itself, so the test can hold it against art/stage/room.json while it is copied here by hand
+    const auto listOf = [] (const StringArray& ids) { Array<var> list; for (auto& id : ids) list.add (id); return var (list); };
+    Array<var> places;
+
+    for (auto& s : plan().stations)
+    {
+        auto* place = new DynamicObject();
+        place->setProperty ("id", s.id);
+        place->setProperty ("name", s.name);
+        place->setProperty ("kind", kindName (s.kind));
+        place->setProperty ("side", s.side);
+        places.add (var (place));
+    }
+
+    auto* prefer = new DynamicObject();
+    prefer->setProperty ("drums", listOf (plan().drums));
+    prefer->setProperty ("keys", listOf (plan().keys));
+    prefer->setProperty ("guitar", listOf (plan().guitar));
+    prefer->setProperty ("bass", listOf (plan().bass));
+    prefer->setProperty ("vocals", listOf (plan().vocals));
+
+    auto* table = new DynamicObject();
+    table->setProperty ("stations", places);
+    table->setProperty ("prefer", var (prefer));
+    table->setProperty ("singerFallback", listOf (plan().singerFallback));
+
     auto* doc = new DynamicObject();
     doc->setProperty ("room", plan().roomId);
+    doc->setProperty ("plan", var (table));
     doc->setProperty ("cases", answers);
     out.replaceWithText (JSON::toString (var (doc)));
     return {};

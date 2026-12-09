@@ -1,6 +1,6 @@
 # Desktop-phone control protocol
 
-Written from `Source/Remote.h`, `Source/Remote.cpp` and `Assets/remote.html` as they stood on 2026-12-07; pan, mute in my mix and the limiter (`sendPan`, `sendMute`, the new `mix` and `sends` fields) added 2026-12-08 (`docs/mixes-headroom-plan.md` 1.6, `Design/04-mixer-and-phone.md` 2.2 point 6). The page does not use them yet: it is rebuilt in stage 5. Phones send control only, never audio. Where something is not confirmed by the code it says "not verified".
+Written from `Source/Remote.h`, `Source/Remote.cpp` and `Assets/remote.html` as they stood on 2026-12-07; pan, mute in my mix and the limiter (`sendPan`, `sendMute`, the new `mix` and `sends` fields) added 2026-12-08 (`docs/mixes-headroom-plan.md` 1.6, `Design/04-mixer-and-phone.md` 2.2 point 6). The page does not use them yet: it is rebuilt in stage 5. `station` and `notInRoom` (read-only, section 5) added 2026-12-08 with places in the room (commit `e25343d`). Phones send control only, never audio. Where something is not confirmed by the code it says "not verified".
 
 ## 1. Finding the room
 
@@ -53,7 +53,7 @@ Built by `Remote::describeBand` on the message thread 10 times a second (`Remote
 ```
 { saved:[{uid,name,summary}], inputs:[names], secondInput:{wanted,open,error,channels,rate,frames,resyncs,queueMs,peaks},
   outputs:[{code,name}], plugins:{Drums:[names], Guitar:[...], ...}   (a trailing "\t" marks "advanced" choices)
-  members:[{ id, name, what, canAddMic, saved,
+  members:[{ id, name, what, canAddMic, saved, station, notInRoom,
              rig:[{id,label,type,mic,source,live,db,muted,level,input,inputRight,moduleSound,midiInput,midiInputAway,
                    plugin,loading,outs,outBuses,outBusesOn,error,ampKind,amp}],
              mix:{output,outputName,db,click,level,available,mono,limiterDb,limiting,sharers:[names],
@@ -64,6 +64,15 @@ Built by `Remote::describeBand` on the message thread 10 times a second (`Remote
 ```
 
 `mix.sends` lists every member's instruments; it does not include the Studio channel (`studioChannelId = -2`), so a phone cannot set its Studio level.
+
+Where a player stands (2026-12-08; `docs/architecture.md` 4.1). Both are on the player, never on a `rig` row, and both are **read-only**: there is no phone command that sets them (Stands at is on the Mac only), and no command, mix, level or take depends on them. A page that does not know them ignores them.
+
+| Field | Meaning | From |
+|---|---|---|
+| `station` | The id of the place in the room the player stands at: `d1`, `d2` (drum), `k1`, `k2` (keys), `s1`..`s6` (guitar and bass), `v1`..`v4` (singer); `""` when they are not in the room. An id, not words: the names ("Front left") are the Mac's, and a page that shows a place needs the room's table, which is not in `/state` yet. The ids belong to the room in use (`woodroom-a` today) and may differ in another room. | `Member::station` |
+| `notInRoom` | `true` when every place of the player's kind is taken, so they have no place in the picture. They play, hear and are recorded as normal, and every command works for them as for anyone. It is not an error and must not be shown as one. Always equal to `station == ""`. | `Engine::notInRoom` |
+
+They change when the band changes (a player is added or removed, or takes or gives up an instrument that changes the kind of place they need), when a place comes free for someone who was not in the room, and when someone is moved on the Mac. Moving a player changes nothing else in `/state` (checked by `Tests/stage_places.py`).
 
 The player's mix (2026-12-08):
 
@@ -111,7 +120,7 @@ Dispatched by `Remote::apply`. `owner` = a person's id, `id` = an instrument's i
 | `analyse` | `id` | opens Mantra and presses its "Start analysis" button by pixel check |
 
 **Band members**:
-| `addMember` | `type` (Drums/Guitar/Bass/Keys/Vocals), `acoustic` | new person |
+| `addMember` | `type` (Drums/Guitar/Bass/Keys/Vocals), `acoustic` | new person. Never refused because the room's places are full: the player is then `notInRoom` (section 5) |
 | `attach` | `owner`, `type` or `"source"`, `acoustic` | extra instrument, microphone or audio source |
 | `detach` | `id` | removes an attachment |
 | `addSaved` | `uid` | brings a saved member back |
@@ -167,6 +176,6 @@ Results: `/cmd` returns before the command runs. Commands that need an answer ca
 
 A phone can change: which instrument is live, each instrument's volume, mute, input, plugin, plugin parameters, presets and programs, the player's monitor mix (sends: level, pan and mute in that mix; mix level, click, output), adding/removing/saving/renaming members and attachments, Superior Drummer kit and pads, recording the whole band and managing band takes and songs (tabs), the count-in.
 
-Desktop only (no phone command): master volume, the Main mix pan, main output, audio device settings, tempo and click on/off for the band (`setBpm`, `setClick` are test-only via `studio`), scenes and the setlist (test-only via `scene`), the Studio's per-track recording, editing, effects, buses and export, the old direct-to-WAV recorder, plugin scanning and the advanced plugin option, the room's name, listing and password, the Studio channel's level in a monitor mix.
+Desktop only (no phone command): master volume, the Main mix pan, where a player stands in the room (Stands at and its undo; a phone only reads `station` and `notInRoom`), main output, audio device settings, tempo and click on/off for the band (`setBpm`, `setClick` are test-only via `studio`), scenes and the setlist (test-only via `scene`), the Studio's per-track recording, editing, effects, buses and export, the old direct-to-WAV recorder, plugin scanning and the advanced plugin option, the room's name, listing and password, the Studio channel's level in a monitor mix.
 
 Not enforced: any phone can send commands for any player (section 3), and in a room without a password anyone on the network can.

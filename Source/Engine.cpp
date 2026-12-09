@@ -1735,6 +1735,11 @@ Member* Engine::addSavedMember (const String& uid)
     Member* owner = nullptr;
     Array<Member*> arrivals;
 
+    // Seating waits until all of them is here (readMember reaches touch() through assignPlugin): seated half way, a singer
+    // whose guitars have not arrived yet would be given a singer place and then moved, and a player saved before places
+    // would be seated by side instead of taking the order.
+    ++seatingHeld;
+
     for (auto* e : saved->getChildWithTagNameIterator ("Member"))
     {
         XmlElement copy (*e);
@@ -1770,6 +1775,7 @@ Member* Engine::addSavedMember (const String& uid)
             owner = m;
     }
 
+    --seatingHeld;
     recallLevels (arrivals);
     updateStandby();
     touch();
@@ -3772,9 +3778,26 @@ void Engine::moveScene (int index, int delta)
 }
 
 //==============================================================================
+namespace
+{
+/** Copies a file to another name so that the name only ever holds the whole of it: copied under a name of its own,
+    read back and compared, and only then renamed. (A copy that stopped half way must never pass for the backup.) */
+bool copyWhole (const File& from, const File& to)
+{
+    const auto part = to.getSiblingFile (to.getFileName() + ".part");
+    const auto whole = part.deleteFile() && from.copyFileTo (part) && part.hasIdenticalContentTo (from) && part.moveFileTo (to);
+
+    if (! whole)
+        part.deleteFile();
+
+    return whole;
+}
+}
+
 void Engine::save()
 {
     // The first save of a band read from before places: the file as it was is kept once, beside it, before it is written over.
+    // An earlier backup is never replaced (the oldest is the one from before places).
     const auto sessionFile = dataDir.getChildFile ("session.xml");
     auto writeSession = true;
 
@@ -3782,29 +3805,33 @@ void Engine::save()
     {
         const auto copy = sessionFile.getSiblingFile ("session.xml.before-stations");
 
-        if (! sessionFile.existsAsFile() || copy.existsAsFile() || sessionFile.copyFileTo (copy))
+        if (! sessionFile.existsAsFile() || copy.existsAsFile() || copyWhole (sessionFile, copy))
             stationBackupDue = false;
         else
             writeSession = false;   // (no backup, no write: tried again at the next save)
     }
 
-    auto root = createBandXml ("LiveRoom");
-    root->setAttribute ("velocityForm", 3);   // (see bringStoredVelocityUpToDate)
-    root->setAttribute ("currentScene", currentScene);
-    root->setAttribute ("recordStems", recordStems);
-    root->setAttribute ("studioColourBy", studioColourBy);
-    root->setAttribute ("studioColourScheme", studioColourScheme);
-    root->setAttribute ("anyPlugin", anyPlugin);
-
-    for (auto* scene : scenes)
-    {
-        auto* e = root->createNewChildElement ("Scene");
-        e->setAttribute ("name", scene->name);
-        e->addChildElement (new XmlElement (*scene->band));
-    }
-
+    // (not built when it will not be written: it asks every plugin for its whole state, and a save that is waiting
+    //  for its backup is tried again every few seconds)
     if (writeSession)
+    {
+        auto root = createBandXml ("LiveRoom");
+        root->setAttribute ("velocityForm", 3);   // (see bringStoredVelocityUpToDate)
+        root->setAttribute ("currentScene", currentScene);
+        root->setAttribute ("recordStems", recordStems);
+        root->setAttribute ("studioColourBy", studioColourBy);
+        root->setAttribute ("studioColourScheme", studioColourScheme);
+        root->setAttribute ("anyPlugin", anyPlugin);
+
+        for (auto* scene : scenes)
+        {
+            auto* e = root->createNewChildElement ("Scene");
+            e->setAttribute ("name", scene->name);
+            e->addChildElement (new XmlElement (*scene->band));
+        }
+
         root->writeTo (sessionFile);
+    }
 
     // (while the chosen interface is away, it is still the one to remember: not whatever stands in for it)
     if (lookingForDevice && wantedDevice != nullptr)

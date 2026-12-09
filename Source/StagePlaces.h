@@ -64,7 +64,8 @@ String firstFree (const Plan&, const Player&, const StringArray& taken);
      2. Everyone else, in list order (earlier players first): a player from an old session (no place saved) takes the
         first free place of their kind, in their order of preference, on the side of the room they stood on (old x
         below 0.40 left, above 0.60 right, else the middle), failing that one in the middle; then, for anyone still
-        without one, firstFree; none free: not in the room.
+        without one, firstFree; none free: not in the room. Drummers are not seated by side: the first takes the
+        Drum riser wherever they stood (the Second kit is for a second drummer).
     Nobody is ever moved off a place that is theirs to make room for someone else. */
 void seat (const Plan&, std::vector<Player>&);
 

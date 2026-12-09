@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- Saved players (members.xml) from before places in the room existed: no station. Made by hand for
+     Tests/stage_places.py. Each has a PLUGIN that cannot be found, on purpose: putting a saved player's plugin back
+     reaches Engine::touch() while only part of the player has been added, which is where seating must wait.
+     Rae: a guitarist who stood on the right. Kit: a singer with a guitar (the guitar arrives after the singer). -->
+<SavedMembers velocityForm="3">
+  <SavedMember uid="fixture-rae" name="Rae" summary="Guitar">
+    <Member id="1" type="1" name="Rae" model="0" amp="0" ampX="-1.0" toneKingColour="3" ampSide="0" owner="0" active="1"
+            x="0.8" y="0.75" input="-1" uid="fixture-rae">
+      <PLUGIN name="No such amp" format="VST3" category="Fx" manufacturer="Live Room tests" version="1.0"
+              file="/nonexistent/No such amp.vst3" uniqueId="0" isInstrument="0" fileTime="0" infoUpdateTime="0"
+              numInputs="2" numOutputs="2" isShell="0" hasARAExtension="0" uid="0"/>
+    </Member>
+  </SavedMember>
+  <SavedMember uid="fixture-kit" name="Kit" summary="Kit, Guitar">
+    <Member id="1" type="4" name="Kit" model="0" amp="0" ampX="-1.0" toneKingColour="3" ampSide="0" owner="0" active="2"
+            x="0.8" y="0.8" input="-1" uid="fixture-kit">
+      <PLUGIN name="No such voice" format="VST3" category="Fx" manufacturer="Live Room tests" version="1.0"
+              file="/nonexistent/No such voice.vst3" uniqueId="0" isInstrument="0" fileTime="0" infoUpdateTime="0"
+              numInputs="2" numOutputs="2" isShell="0" hasARAExtension="0" uid="0"/>
+    </Member>
+    <Member id="2" type="1" name="Kit guitar" model="0" amp="0" ampX="-1.0" toneKingColour="3" ampSide="0" owner="1" active="0"
+            x="0.85" y="0.8" input="-1" uid="fixture-kit-guitar"/>
+  </SavedMember>
+</SavedMembers>
