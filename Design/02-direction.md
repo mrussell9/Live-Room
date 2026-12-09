@@ -278,11 +278,11 @@ Sections 1 to 4 collapse. **Narrow** (`.lr-strip--narrow`, 44 px): buttons, fade
 ## 8. The three tabs
 
 **Stage.** The room stays; it is the app's identity [Audit 6]. One view (the Perform / Edit modes were removed on 2026-12-07: with no levels on the Stage there was nothing for them to protect):
-- Each player has a marker in a lane along the front of the room, joined to their gear by a thin line: identity stripe, name, and per instrument a live light, M and a meter with clip light. A line appears under a row only for a problem (no input, no drum kit, device away, plugin failed, not being recorded), in orange or red, readable from across the room. No faders and no level numbers.
+- Each player has a marker (since the photoreal Stage, 2026-12-08: an entry in the band strip under the room, ordered as they stand, with a name tag at their place in the room; `03-stage.md` revision P): identity stripe, name, and per instrument a live light, M and a meter with clip light. A line appears under a row only for a problem (no input, no drum kit, device away, plugin failed, not being recorded), in orange or red, readable from across the room. No faders and no level numbers.
 - A player with a mix of their own has a small headphones link, "Mix", in their marker's header; it opens the Mixes tab on their mix and changes nothing else. "No headphones chosen" under the header opens it with Hears through ready.
 - **Player settings**, at the right whenever the band has players, is the only place a player is set up: name, instruments, input, plugin and its window, amp shown, save, remove (remove kept apart, with a confirm). It holds no level and no mix.
-- Clicking a player selects them; dragging their gear moves them. Current scene and next are in the toolbar. Record take is the largest control.
-- The room render is toned to sit in neutral chrome (the chrome does not change to match the room).
+- Clicking a player selects them; dragging their gear or name tag moves them to another fixed place (or Stands at in Player settings). Current scene and next are in the toolbar. Record take is the largest control.
+- The room render is shown as rendered, photoreal and undimmed (owner, 2026-12-08); the chrome stays neutral and does not change to match it.
 
 **Mixes** (the tab; formerly "Mixer"). "Choose whose mix, then the faders show that mix" is the only view [Live 2: TotalMix, UC Surface, X32]. The mix selector is in the toolbar, with More me (one control raising that player's own channels against the rest [Live 2: Wheel of Me]), Copy mix from, the mix's output and Hears the click. Strips show one level each in that mix, grouped under player headers, and fill the width (64 to 160 px each, then scrolling). A player's mix has its level pinned at the right; the Main mix's level is the Output master. No input, effects, sends or mute on these strips: those are the Stage's.
 
