@@ -986,6 +986,8 @@ The room does not change and its lights do not move. So almost all of its light 
 8. **Brushed metal** loses its stretched highlights unless set by hand: Blender 3.6's exporter does not carry anisotropy.
 9. **Procedural surfaces become textures**, so they have a finest detail. In the pedal close-up a pedal's face will be near that limit (9.6).
 
+**What the stage-artist's real-time look test found** (commit 57e2f5d; Blender's own real-time renderer, Eevee, on the approved room with eight places; `build-art/look/eight/eevee/`, beside Cycles in `build-art/look/eight/home/`). Eevee is not the engine we will use, but it is the same kind of renderer fed by the same scene, so it is the first evidence of the gap. Mean difference from the Cycles picture about 0.02 (of 1), and about 10% darker overall. Where it falls short agrees with the list above and adds to it: cymbals and small chrome go dark (there is too little for them to reflect: item 1, and the reason the environment must be baked from inside the lit room); contact shadows are weaker (item 2); baked bounce light does not follow gear that has moved (item 3); glass (item 7); and the sconces' light on the ceiling corners comes out as hard ellipses, which a lightmap baked in Cycles avoids. Its own light bake took about four minutes a view and a frame 20 to 40 s at 128 samples, which says nothing about an engine's frame time.
+
 The slat walls are the hardest single thing: hundreds of thin boxes that waste lightmap space and alias in motion. The stage-artist should expect to bake them as flat panels with the slats in a normal map and a few real slats near the cameras, and the prototype must include one slat wall.
 
 ### 9.3 Never disturbing the audio
@@ -1177,6 +1179,15 @@ void Engine::followPluginPedals();     // lamps: the pedal's switch and its sect
 | Keyboard; microphone and stand; cue mixer | 30,000; 15,000; 10,000 | 2048; 1024; 1024 |
 | **On screen, eight players** | **about 1.5 million** | |
 
+**Measured by the stage-artist's export check** (commit 57e2f5d; `art/export_probe.py`, `build-art/export_test/export_report.json`; Blender 3.6's own glTF and USD exporters, nothing installed):
+
+- **Procedural materials do not survive the export.** Tolex, grille cloth, brushed metal and the box-projected wood come out as flat colour: each must be baked to image maps first. That is 17 of the room's 32 materials, 4 to 8 on each amp and 1 to 7 on each board. So "procedural materials baked to textures" in the table above is most of the export's work, not a detail.
+- **Triangles, as modelled:** the room 163,000; the kit 89,000; the leads 80,000 together; a board 44,000 to 68,000; an amp 20,000 to 41,000; the Strat 62,000; the Les Paul 24,000; the microphone 11,000. **The P-J bass is 341,000** and must be reduced or swapped. A band of six comes to about 1.07 million in all, inside the 1.5 million budget once the bass is dealt with. The budget table's per-item figures stand as limits; the room and the kit are well under theirs, the boards at theirs.
+- **Objects:** a board is 200 to 250 separate objects, an amp 100 to 270, the kit 200. Drawn as they are, a band would be some thousands of draw calls. **Each model is merged per material before export**, except the nodes `controls.json` names (knobs, toggles, footswitches, lamps, the treadle), which stay separate so they can move.
+- An amp exported whole is a 10 MB file with its 2048 maps as JPEG; a pedal 0.3 MB.
+
+**Eight places** are in `art/stage/study.json` `stations`, with ids, names and `takes` (commit 57e2f5d): Drum riser (`d1`), Back left (`b1`), Front left (`g1`), Front middle left (`v1`), Front middle right (`v2`), Front right (`g2`), Middle right (`m1`), Back right (`k1`). Each floor place has a stand, an amp, a microphone and a keys spot. **The build's silhouette check** (no place's gear hides more than 3% of another's in the home view) passes for a band of eight and of six and fails only for the fullest room, every floor place holding an amp, a stand and a board: the two front middle places, 2.5 m from the camera, must then cover something behind them. In a live room that matters only for picking, and the pick takes the nearest shape along the ray (9.7), so what is in front is what is clicked; anything hidden in the whole room is reached through its player's own view or the band strip. Accepted, and noted here so the check's failure for that band is not read as a fault.
+
 **Loaded on demand.** At start: the room, and the models of the band as it is. A plugin's amp and board are read when a player first has that plugin (a fraction of a second, on the render thread; the old gear stays until the new is ready, then the swap). Gear nobody has is not in memory. A player's gear is held at half resolution unless theirs is the view being shown, which is what keeps a full room affordable. Until the engine has drawn its first frame after launch, the Stage shows a small stored picture of the empty room, so it is never black.
 
 **Size of the app.**
@@ -1323,6 +1334,8 @@ Nothing is installed for the band until the whole redesign is, as before. Every 
 | mobile-app, studio-features | Nothing |
 
 ### 9.10 Open for the owner
+
+**Answered on 2026-12-09 (relayed by the coordinator).** (1) Filament is approved, with its one download, exactly `filament-v1.81.1-mac.tgz` from the google/filament releases, into `third_party/filament/`, out of git, no script or installer from the archive to be run. (2) The camera moves down to the pedal. (3) Our own plain labels beside each knob; the pedals stay unlettered. (4) Set views and smooth moves only in the first version; a bounded look later; never a free camera. (6) About 250 MB more app and a 350 MB memory budget are accepted. Questions 5 and 7 to 12 are taken as accepted as recommended unless the owner says otherwise: player to player directly; the prototype judged by eye beside the Cycles pictures; a click opens the close-up and a double-click or a button the plugin window; Cmd Z undoes a knob turn; the camera moves while a take is recorded, drawn more cheaply; the amps' knobs later; the old compositor goes at L5. **L0 is started.** The list below is kept as asked.
 
 1. **The engine: Filament, with one download to approve** (`filament-v1.81.1-mac.tgz`, 45.6 MB, Apache-2.0, from the project's GitHub releases), adding an estimated 10 to 20 MB to the app. *Recommended.* With no download: SceneKit, free and on every Mac, but ended by Apple. The prototype is judged before anything else is built either way.
 2. **The pedal close-up: the camera goes down to the pedal** (it stays on the board, neighbours in sight, a soft light with the camera), or the pedal lifts up to the camera. *Recommended: the camera goes to the pedal.*
