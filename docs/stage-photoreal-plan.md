@@ -1,5 +1,7 @@
 # A photoreal Stage: plan
 
+**Revised again 2026-12-09 (evening): read section 9 first, then section 8.** The owner decided the Stage is a live, real-time 3D room with a camera that moves, and pedals whose knobs turn. Section 9 replaces the 2D method (plates and layers composited by the app: 2.4 to 2.8, 3.1 to 3.4, 8.2, 8.3); section 8's place model and its rule that the view follows the selected player stand. Where section 9 and an older section disagree, section 9 wins.
+
 **Revised 2026-12-09: read section 8 first.** The owner changed direction after trying phase 2: a smaller room, a head-on home view, and a camera that moves to each player. Section 8 replaces 1.3, the singer's fallback in 1.4, the orders in 1.5, 2.1's requirements, 2.2 (one camera), 2.6 and 3.3; where it and an older section disagree, section 8 wins.
 
 Plan only. Nothing here is built, rendered or installed. Written 2026-12-08 by the architect from `docs/competitive-research.md` (section A, commit a6ae405), `Design/03-stage.md`, `Source/StagePanel.*`, `RoomComponent` in `Source/MainComponent.*`, `Source/Art.h`, `Source/Engine.*`, `art/render.py`, `art/models.py`, `Assets/sprites.json` and `Assets/models/CREDITS.md`.
@@ -564,6 +566,8 @@ Still open: the app's extra size and keeping the catalogue in git (6.4, item 6),
 
 ## 8. Revision (2026-12-09): a small room, and a view for each player
 
+**Superseded in part the same evening by section 9 (the live room):** 8.2 (views as plates and layers, format 2), 8.3 (push, then dissolve), the `StageArt` and catalogue rows of 8.5, phases V3 and V4, and questions 4 to 6 of 8.7 are no longer the plan. 8.1 and 8.4's one rule stand, with eight places (the riser and seven floor places).
+
 Plan only. Nothing in this section is built. Written by the architect after the owner tried the phase 2 build in a test copy and changed direction. Read for it: the phase 2 code (`Source/StagePlaces.*`, `Source/StageArt.*`, `Source/StageRoom.cpp`, the band strip in `Source/StagePanel.cpp`), the catalogue (`Assets/stage/catalogue/stage.json`, `build-art/catalogue/times.json`), `Design/03-stage.md` revision P with P15 and P16, `docs/architecture.md` 4.1, and the stage-artist's study as it stood at midday (`art/stage/study.json` in the working tree, not yet committed; pictures in `build-art/study/q2`, of which I looked at `home_a`, `p_guitar1`, `p_drums` and `p_vocals` at 600 px). No code was changed and nothing was run. Every size, time and memory figure for the new shape is an estimate worked out from the measured catalogue, and is marked so.
 
 ### 8.0 What the owner decided, and what it replaces
@@ -877,3 +881,480 @@ Recommendations to the ux-designer, who owns `Design/03-stage.md`; the beginner-
 9. **Getting back:** the Whole room control, Escape and Player settings' ×; a click on bare floor does nothing in a player's view. *Recommended as written.*
 10. **Dragging only in the whole room, and a drop no longer opens Player settings.** *Recommended.*
 11. Carried from before, still open: the Blender version and colour transform before the full catalogue (6.4, item 8).
+
+---
+
+## 9. The live room (2026-12-09, evening): the Stage as a real-time 3D room
+
+Plan only, with one small measurement (9.11). Written by the architect after the owner decided, on 2026-12-09, that the Stage is a live 3D room and not pictures composited in 2D:
+
+> "I want a live room with a camera that can move around this room. This is important to later goals like how we get from the full band view to a player."
+> "I want the camera to move to the 'single member' view, not snap there."
+> "I want to be able to click a pedal on the board and have it come up so that the actual knobs can be turned without entering the plugin."
+
+Read for it: section 8, `Design/03-stage.md` revision Q, `docs/architecture.md` 4.1, `docs/realtime-rules.md`, `docs/plugin-pedals.md`, `Source/StageArt.*`, `StageRoom.cpp`, `StagePanel.cpp`, `StagePlaces.*`, `Engine::followPluginAmps`, the phone's plugin screens (`Remote::describePlugin`, the `param` command, `drawNolly`, `drawToneKing`, `drawDarkglass` in `Assets/remote.html`), `art/pedals.py`, `art/stage/study.json`, and the approved pictures `build-art/look/fix3/home/home_a.png` and `close/c_guitar1_amp.png` (both looked at). No app code was changed. No test copy was started. Nothing was downloaded or installed. The stage-artist's Eevee test and export check had produced nothing in `build-art/` when this was written, so every statement about how the approved room looks in a real-time engine is a judgement, not a result.
+
+### 9.0 What stands, and what this replaces
+
+| | |
+|---|---|
+| **Stands, from the owner** | 8 places (the drum riser and 7 floor places; the stage-artist is adding two); the band may be larger, the rest are "not in the room". The head-on home view at eye height. A floor player's view at eye height, the drummer's over the shoulder. Each guitarist's amp and pedalboard follow their plugin. The band is seated by the orders of preference on first open. The trade-offs accepted in revision Q |
+| **Stands, from section 8** | 8.1 (the place model, with 7 floor places), 8.4's one rule (the view follows the selected player), the band strip, Player settings, Stands at, undo of a move, the migration, the phases' rule "not installed before the room draws from places" |
+| **Replaced by this section** | 8.2 (views as plates and layers, catalogue format 2, its sizes and render hours), 8.3 (push, then dissolve), 8.5's rows for `StageArt` and the catalogue jobs, 8.6's phases V3 and V4, 8.7's questions 4 to 6. Sections 2.4 to 2.8 and 3.1 to 3.4 (the 2D method) no longer describe what will be built |
+| **Gone as problems** | Other players' gear in a player's view (it was 39 layers per neighbour per view; now it is simply there). 28 to 40 hours of layer rendering. A late view. The 16 Nolly rigs as 16 pictures per place (now 4 heads and 4 cabs, stacked by the app) |
+
+### 9.1 The engine
+
+**Recommended: Google Filament, drawing with Metal, behind one small interface of our own (`stage::Live`), so that the choice can be changed after the prototype without touching the Stage.** It needs one download that the owner must approve (below). If the owner wants no download at all, the fallback is SceneKit, which is on every Mac and which the probe in 9.11 ran today; its cost is that Apple has stopped developing it.
+
+What was compared, for a JUCE C++20 app built with CMake and Ninja, deployment target macOS 12:
+
+| | Quality reachable | Into a JUCE window | Size in the app | Licence | To install | Risk |
+|---|---|---|---|---|---|---|
+| **SceneKit** (Apple) | Physically based materials, image-based light, local light and reflection probes with parallax correction, area lights, shadowed spots (soft by sampling), screen-space ambient occlusion and reflections, depth of field, HDR with a colour-grading table. All present in this Mac's SDK headers (checked). A lightmap needs a shader modifier; shadows and tone curve are only partly ours to tune | An `SCNView` is an `NSView`; the API is Objective-C, which the project already compiles (`Snapshot.mm`). The easiest of all | 0 | None | Nothing | **Soft-deprecated by Apple at WWDC 2025**: it keeps working, gets only critical fixes, and Apple names no removal date. The SDK on this Mac (Xcode 27.2) carries no deprecation marks on `SCNView` or `SCNRenderer` yet. We would be building the app's signature view on a framework with no future, and could fix nothing inside it |
+| **RealityKit** on macOS (Apple) | Apple's current engine: physically based, image-based light, shadows. No lightmap slot in its standard material; little control of tone mapping and post effects | **Swift only.** The app has no Swift; CMake can build it, but every call needs a bridging layer. Drawing on demand into our own Metal texture is `RealityRenderer`, macOS 15 and later (Apple's page; not tried) | 0 | None | Nothing | Lowest platform risk, highest fit risk: aimed at AR and visionOS, the documentation for Mac use is thin, and it would raise the app's minimum macOS from 12 to 15 |
+| **Our own renderer on Metal** | Whatever we write. For a baked room and a few lit objects that is a known list: PBR shader, prefiltered environment, shadow maps, lightmap, ambient occlusion, depth of field, tone map | A `CAMetalLayer` in an `NSView`. Full control of when a frame is drawn | Under 1 MB | None | Nothing | Platform risk none; **our** risk the highest. Several thousand lines that only we maintain, and every error in them is one the owner sees as "not as good as the render". Agents cannot judge a picture as well as they can judge a test |
+| **Filament** (Google, Apache-2.0) | Built for exactly this: physically based materials that match Blender's Principled shader through glTF (clear coat, sheen, anisotropy), prefiltered image-based light, many lights with soft shadows, screen-space contact shadows, ambient occlusion, screen-space reflections, depth of field, bloom, vignette, temporal anti-aliasing, and a tone mapper we can replace with our own curve. Weak point: **one environment light per scene** (their documentation), so no local probes; lightmaps are done in the material (emissive on a second UV set), not by a built-in feature | C++ API. It draws into a `CAMetalLayer` we hand it, or into a texture; a frame is drawn only when we ask. It runs its own backend thread | Static libraries, **estimated 10 to 20 MB** on Apple silicon (not measured; the prototype measures it) | Apache-2.0: free for commercial use, a notice in Credits | **Yes: one download**, `filament-v1.81.1-mac.tgz`, 45.6 MB, from the project's GitHub releases (version of 2026-12-04, read from the release list today). It holds the libraries and the build tools (`matc`, `cmgen`, `mipgen`) | Open since 2018, kept alive by Google for Android, and released regularly (1.81.1 on 2026-12-04). If that stopped, the version we ship keeps working as long as Metal does, and the source is ours to patch. The dependency is real: a library to update and a build step for materials |
+| **bgfx** (BSD-2), **The Forge** (Apache-2.0) | Neither is a renderer. They are layers over the graphics API for teams writing their own renderer | As Metal | 1 to 5 MB | Free | A download | All the work of our own renderer, plus a dependency, for a portability we do not need |
+| **Godot** (MIT), embedded | A full engine: baked lightmaps and probes made in its own editor, reflections, depth of field, Filmic and AgX tone curves | "LibGodot" shipped in Godot 4.6 (early 2026) and lets a host own the loop. On macOS the stock library builds expose only a headless display path; drawing into a host's view is still the work of side projects (seen in their notes today; not tried). Godot also brings its own audio and input, which must be switched off | Tens of MB (estimate) | Free | The editor and a custom build of the engine | An engine inside an app that only needs a renderer. Its editor becomes part of the art pipeline. High effort, new and moving embedding code |
+| **Unreal** | The highest | Not designed to live in another app's window | Hundreds of MB | 5% of revenue above $1M for games; a paid seat licence for other software | The launcher and tens of GB | No |
+| **Unity** | High | "Unity as a library" is offered for phones; I know of no supported way into a Mac app's window (not checked today) | 100 MB or more | Free below $200K a year, then paid seats | The editor | No |
+
+**Why Filament over SceneKit.** Both can draw this room. SceneKit costs nothing today and its probes are better. But the Stage is the first thing anyone sees of Live Room and is meant to last, and the one thing known about SceneKit's future is that it has none. With Filament the tone curve, the shadows and the anti-aliasing are ours to set, the path from Blender is the well-worn one (Principled shader to glTF to Filament), and a fault can be fixed in source. **Why not our own renderer:** it removes the dependency at the price of owning every pixel error. It stays the second fallback, and the `stage::Live` interface is what keeps it possible.
+
+**To install, if this is approved** (nothing has been): the Filament release named above, unpacked under `third_party/filament` (ignored by git, like JUCE). Blender 3.6 is already here. Nothing else. Texture compression uses Filament's own `mipgen` first; if its quality is not enough, the alternative is ARM's `astcenc` (Apache-2.0, another small download, to be asked for then).
+
+**How it sits in the JUCE window. To be settled by the prototype, in this order:**
+
+| | How | For | Against |
+|---|---|---|---|
+| **B. A Metal view of its own, and one transparent overlay above it** (first choice) | The room is a native view with a `CAMetalLayer` (JUCE's `NSViewComponent`); the engine presents into it. Everything drawn over the room (tags, heading, hint, offer pills, "Not being recorded", the drag tag, **and the Add player sheet**, which today is a child of the Stage that overlaps the room) moves into one transparent JUCE component embedded above it (`addToDesktop (0, thatView)`) | No picture ever passes through the message thread or becomes a JUCE image. Moves are paced by the display | A native view covers everything JUCE paints under it, hence the overlay. Two JUCE peers in one window: key focus, command keys and VoiceOver must be shown to work. Test screenshots must be put together from the engine's frame and the overlay |
+| **A. The engine draws into an IOSurface and the Stage paints it** (fallback) | As today: `paint()` draws one picture; nothing else changes | Simplest. Overlays, sheets and screenshots work as they do now | Measured (9.11): CoreGraphics takes 2.2 ms to draw a 2120 x 1200 picture when the colour spaces match and 5.5 ms when they do not, 3.6 and 9.2 ms at 2880 x 1500, on the message thread, per frame. And JUCE 9.0.5 keeps a copy of every image it draws (9.6), about 10 to 17 MB allocated per frame of a move |
+
+A is acceptable for stills and marginal for 60 frames a second on a large window. The prototype tries B, and falls back to A only if B's focus or accessibility problems do not yield.
+
+**The interface that hides the engine** (a proposal; names may change). The only file that includes an engine header is `Source/StageLive.mm`.
+
+```
+namespace stage
+{
+struct Pose        { position, target, lensMm, focusDistance, fStop };
+struct Placed      { item, spot, transform, ownerId, memberId };          // what layout() gives today as Piece, plus where
+struct ControlLook { node, value 0..1, lit, known };                     // a knob's turn, a lamp
+struct SceneState  { items, controls, outlined owner, selected instrument, lit places, chosen place };
+
+class Live                                    // message-thread API; owns the render thread
+{
+    void setScene (SceneState);               // the latest wins, as Art::request does
+    void show (Pose);                         // a cut
+    void moveTo (CameraPath, seconds);        // the render thread runs the clock
+    Pose poseNow() const;   bool moving() const;
+    std::function<void()> onSettled;          // the overlay lays its tags out again
+    Stats stats() const;                      // frames drawn, last and worst frame time, tier, bytes held: for the tests
+    void* nativeView();
+};
+}
+```
+
+Everything else is pure and has no engine in it, so it is tested by table with no window and no GPU, as `StagePlaces` is: the scene from the band (`Source/StageScene.*`), the camera's views, paths and fit (`Source/StageCamera.*`), picking against simple shapes (9.7), and the controls table (9.5).
+
+### 9.2 Quality: staying close to the approved renders
+
+The room does not change and its lights do not move. So almost all of its light is worked out once, in Cycles, by the same scene that made the approved pictures, and the real-time engine only adds what depends on the band.
+
+| Part | How |
+|---|---|
+| **The room's own light** | **Lightmaps baked in Cycles** (diffuse, direct and indirect, no colour, 32-bit, denoised) onto a second UV set of the floor, walls, ceiling, riser, rugs, panels and traps. They hold every light's bounce and the direct light of every lamp that is not a key light (sconces, wall wash, downlights, cloud fills). This is the part that will look most like the renders, because it is the renders' own light. Baked with the room empty. A bake is hours, not days, and is redone only when the room or its lighting changes; the rule that the band's app must not be running applies to bakes as to renders |
+| **The key lights** | The eight track spots (`study.json` `lights.tracks`) stay real lights in the engine, at their real places, with shadow maps. They are what throws the guitar's and the stand's shadow across the rug in `c_guitar1_amp.png`. Their direct light is left out of the lightmaps so that it is not counted twice |
+| **The gear that changes** | Lit by those spots (with shadows), by one environment baked in Cycles from the middle of the empty room (ambient light and reflections), and by each model's own ambient-occlusion map, which does not depend on where it stands |
+| **Contact** | Screen-space ambient occlusion, and screen-space contact shadows on the key lights, so that feet, pedals and stands sit on the floor instead of floating |
+| **Reflections** | The room environment for everything; screen-space reflections on the floor if the prototype shows they help more than they shimmer |
+| **Tone** | Blender's Filmic, Medium High Contrast, at the study's exposure, **measured from Blender itself** (a colour ramp sent through its view transform) and given to the engine as its tone curve. Check: a grey card and a colour chart in the engine land within 1/255 of Blender's |
+| **Lens** | Depth of field from each view's focus distance and f-stop in the room file; the look test's vignette |
+| **A still that sharpens** | Because frames are drawn only on a change (9.3), the frame after the last change can be followed by about 8 to 16 more that accumulate (temporal anti-aliasing with a still camera), and then drawing stops. That is what tames the thin things: strings, leads, slats, knob edges. It costs a quarter of a second of GPU once per change |
+| **The measure** | The stage-artist renders **truth pictures** in Cycles (the home view and two players' views with a reference band), as the catalogue had. `Tests/stage_look.py` shows the engine's frame beside each, first for the eye, then with a number (mean difference after a small blur) whose limit is set when the owner approves the prototype |
+
+**What will visibly fall short of Cycles.** Said plainly, so that the prototype is judged against this list and not against perfection:
+
+1. **Reflections are of the room, not of the neighbours.** A lacquered guitar body, chrome hardware and the oak floor reflect a blurred copy of the empty room. In Cycles the floor shows a soft image of the amp standing on it.
+2. **One shadow per piece of gear, from its key light.** The faint second shadows from sconces and downlights are missing; ambient occlusion stands in for them.
+3. **Gear does not colour its surroundings.** A red rug's glow on a cab, a pale amp lightening the wall behind it: the lightmaps were baked with the room empty.
+4. **The ambient light on gear is the same everywhere** (one environment for the room). A guitar by the wall and one in the middle get the same fill; the key lights hide most of this.
+5. **Shadow edges** are softened by filtering, not by the lamp's true size, so they do not widen with distance as convincingly.
+6. **During a move** the picture is plainer: lower resolution on large windows, no accumulation, some shimmer on the slat walls. It sharpens when the camera stops.
+7. **Glass** (the booth window, the control-room window) shows a baked or blurred reflection that does not shift correctly as the camera moves.
+8. **Brushed metal** loses its stretched highlights unless set by hand: Blender 3.6's exporter does not carry anisotropy.
+9. **Procedural surfaces become textures**, so they have a finest detail. In the pedal close-up a pedal's face will be near that limit (9.6).
+
+The slat walls are the hardest single thing: hundreds of thin boxes that waste lightmap space and alias in motion. The stage-artist should expect to bake them as flat panels with the slats in a normal map and a few real slats near the cameras, and the prototype must include one slat wall.
+
+### 9.3 Never disturbing the audio
+
+The band plays through this Mac while the Stage is on screen. This Mac is a fanless MacBook Air (Mac17,4, Apple M5, 10 cores, 16 GB, a 2880 x 1864 display): heat it and the processor slows, and the plugins lose headroom. So the rule is about work done, not only about threads.
+
+**1. The engine draws only when something changes. It never animates on its own.**
+
+| State | Frames drawn |
+|---|---|
+| Nothing changes (the band plays, meters move in the strip, nobody touches the room) | **None.** The strip's meters are JUCE's and repaint as today; they must not make the room draw |
+| A change: the band, a plugin's amp or board, a lamp, a knob from the phone, pointing at gear (its outline), a selection, a place lighting, a window resize | One frame, then the accumulation of 9.2, then nothing. At most about half a second of drawing |
+| A camera move | At most 60 a second, for at most about 0.9 s |
+| A knob being dragged | One frame per change of value, at most 60 a second, without accumulation until release |
+| The Stage is not the showing tab, the window is hidden or covered | None. Changes are remembered and drawn when it shows again. After a minute hidden the engine gives up its render targets (not its models) |
+
+No lamp flickers, no cymbal sways, no dust drifts. Anything of that kind would need an owner's decision against this rule.
+
+**2. Threads.**
+
+| Thread | Does | Never |
+|---|---|---|
+| **Audio thread** | Nothing new. No code in `docs/realtime-rules.md` section 1 changes, and nothing the engine holds is read there | |
+| **Message thread** | Builds the `SceneState` from the band (pure data), reads plugin parameters (9.5), places the overlay, picks against simple shapes | Never calls the engine, never waits for a frame |
+| **One render thread**, owned by `stage::Live` (it replaces `stage::Art`'s thread) | Owns every engine object. Loads models and textures, runs a move's clock, draws, presents | Never touches `Engine`, a `Member` or a plugin. Never real-time priority, never in the audio workgroup. User-initiated quality of service during a move, utility otherwise |
+| The engine's own threads | Filament runs a backend thread and a few workers. Their number is to be limited to two if its configuration allows (to be confirmed in the prototype), so a frame can never occupy every performance core | |
+
+A slow frame therefore delays only the picture. The message thread, which feeds the meters and serves the phones, is not in the path of a move at all: the render thread works the camera's position out from the clock.
+
+**3. Budgets.** Targets for a 1440 x 900 window (a room area of about 2120 x 1200 pixels), a full band in the room. The probe (9.11) shows they are reachable in kind; the prototype replaces them with measurements on the real room.
+
+| | Budget |
+|---|---|
+| GPU time for a frame of a move | 8 ms (half of a 60 Hz frame) |
+| Processor time for a frame, all of the engine's threads | 4 ms |
+| Message-thread time for a frame | Under 1 ms with the view of its own (B in 9.1); under 6 ms if the picture is painted (A) |
+| Triangles on screen, worst case | 1.5 million |
+| Memory | 9.6 |
+| On a larger room area | The move is drawn at three quarters or half size and scaled up; the still that follows is full size |
+
+**4. Under pressure.** `NSProcessInfo.thermalState`, Low Power Mode and the audio engine's own counters decide a tier; the render thread reads it per frame.
+
+| Condition | What the Stage does |
+|---|---|
+| Normal | As above |
+| Thermal state "fair", Low Power Mode, **or a take is being recorded** | Moves at half size, shorter accumulation. Nothing else changes |
+| Thermal state "serious" | No moves: the camera cuts, as with Reduce Motion. Stills without accumulation |
+| Thermal state "critical" | The room keeps its last picture and redraws only for a change of band or view, at half size |
+| The audio engine counts a late block during a move (`Timeline::lateBlocks`, an atomic the message thread may read) | That move ends as a cut, and the tier drops one step for the rest of the session. Audio first, without asking |
+
+The room is never blank and never shows a wrong band: a tier changes how a picture is made, not whether.
+
+**5. The measurable rule, and its test.** `Tests/stage_live_audio.py` (qa-tester), in a `build-drums` test copy with its own data folder, output muted, six players with their plugins loaded and the test signal through each (`studio` `signal`), at the band's own device settings:
+
+- **At rest, 60 s:** `stats().framesDrawn` does not advance, and the process's CPU is within half a percentage point of the same band with the live room switched off.
+- **Ten minutes with a camera move every 2 s** (far more than anyone will do), against ten minutes with the camera still: `lateBlocks` and `underruns` no higher (expected: zero in both), `CaptureSink::dropped` zero while a take is recorded across it, and `slowestBlockMicros` no more than 20% above the still run's.
+- **Twenty minutes of the same:** the thermal state stays nominal.
+- **Sixty changes of view and of plugin:** the footprint levels off (method in 9.6).
+- Frame time: median and 95th percentile per tier, from `stats()`. GPU share from `ioreg` (`IOAccelerator` performance statistics) and energy from `top`, since `powermetrics` needs an administrator.
+
+If the first two cannot be met, the live room does not ship, whatever it looks like.
+
+### 9.4 The camera
+
+**Views are data, not pictures.** A view is a camera position, where it looks, its lens, its focus and f-stop (`study.json` already holds these for `home_a`, `p_guitar1`, `p_drums` and the others), plus the list of things that must stay in frame. There is the whole room, one view per place, and one per pedal (9.5). P1's rule of cropping a master picture goes: the room area is always filled, and the camera widens its field of view, from the designed lens, only as far as needed to keep the view's list in frame at that shape of window. The fit is a pure function with a table test.
+
+**The move** is a real camera travelling through the room.
+
+| | |
+|---|---|
+| Path | Along a small **camera graph** in the room file: the views, a few waypoints in the open middle of the horseshoe and round the sides of the riser, and the straight runs between them that are clear. The art build checks every run against every place holding its largest gear, with 30 cm to spare, as it checks leads and boards today. So the camera never passes through a cymbal, whatever the band |
+| Whole room to a player, and back | One run, or two round a corner, smoothed. 0.45 to 0.9 s by distance, eased in and out. Position, aim point, lens and focus all travel together. The horizon stays level |
+| **Player to player: directly** | **Recommended**, replacing revision Q's "by way of the whole room" for players out of frame: the camera travels the graph from one view to the other in one move, backing off a little in the middle so the eye catches the room. With a live camera this shows where the other player stands better than a stop at the whole room, and in half the time. The drummer's view, from behind the kit, is reached round the side of the riser |
+| A new click during a move | The camera turns for the new target from where it is. Left or Right held down still cuts from view to view |
+| Reduce Motion | A cut: one frame from the new view. No dissolve, as revision Q has it |
+| While Player settings opens | The room takes its new width at once and the move runs in it; a live camera does not mind a resize in the middle |
+
+**Looking around freely: not in the first version, and never without limits.** Recommended: the first version has the fixed views and the moves between them, and nothing else moves the camera. A later phase may add a **bounded look**: a drag on bare floor turns the camera a little (about 15 degrees to either side, 8 up and down) and a scroll steps in or back a little, on a leash the stage-artist sets per view, springing back on Escape or the next move. The camera machinery above already allows it; it is input and limits, no new engine work. A free camera is not recommended at any stage: people get lost in it, it needs collision, and every angle of the room and the back of every amp would have to be finished art. This is the owner's call (9.10, question 4).
+
+**Frame time.** The target is 60 frames a second for the length of a move. A move is driven by the clock, so a slow frame means fewer frames, never a longer or a jerky move. Two frames in a row over 25 ms: the rest of that move, and the next, are drawn one size step lower. One frame over 100 ms (a model arriving cold): the move ends as a cut. A model that is not loaded when the camera arrives fades in when it is; the camera does not wait for it.
+
+### 9.5 The pedal close-up, and turning the real knobs
+
+**What happens.** In a player's own view, a click on a pedal takes the camera down to that pedal: looking almost straight down from the player's side, the pedal filling a little over half the height, its neighbours in frame to either side, the floor soft behind. Its knobs turn, its footswitch and toggles click, and they set the plugin's real parameters. Left and Right step along the board in signal order. Escape, or the heading, goes back one step: pedal, player, whole room.
+
+**Recommended: the camera goes to the pedal; the pedal does not rise to the camera.** The room stays one real place, the board stays lit by the room's own light, the neighbours are in sight for stepping along, and it is the same camera machinery as every other view. A pedal lifted into the air would need its own lighting and would hide the board it came from. The cost: a pedal on the floor is lit by a spot from above and may sit in the guitar's shadow, so the close-up adds a soft light that travels with the camera, like looking down with a lamp. The owner's words were "have it come up"; if that meant the pedal itself lifting, this is the place to say so (9.10, question 2).
+
+**Labels.** The pedals carry no names and no lettering, and that stays (the makers' artwork is not ours to copy). So in the close-up each control gets a plain label of our own beside it, drawn by the overlay and anchored to the control in 3D: the words the phone already uses ("Drive", "Level", "Tone"). While a knob is turned, its value shows in the plugin's own words (`getText`: "4.5", "-12 dB").
+
+**The map.** One table, `Assets/stage/controls.json`, shared by the art and the app: for each pedal, its controls, each with the model's node, its kind, the plugin's parameter name, and how the node moves. The names below are the ones the phone page finds in the plugins today (`Assets/remote.html`); the counts agree with the knobs the art already models (`art/pedals.py` `BOARDS`).
+
+*Archetype Nolly X.* Section switches: `Active Pre FX Section`, `Active Post FX Section`.
+
+| Pedal | Knobs | Other controls | Footswitch |
+|---|---|---|---|
+| Compressor | `Compressor Compression`, `Compressor Level` | Toggle: `Compressor Attack` | `Compressor Active` |
+| Overdrive 1 | `Overdrive-1 Drive`, `Overdrive-1 Tone`, `Overdrive-1 Level` | Toggle: `Overdrive-1 Bright` | `Overdrive-1 Active` |
+| Delay 1 | `Delay-1 Mix`, `Delay-1 Feedback`, `Delay-1 Tone`, `Delay-1 Time` | Toggle: `Delay-1 Sync`. Read-out: `Delay-1 SyncNote` | `Delay-1 Active` |
+| Overdrive 2 | `Overdrive-2 Gain`, `Overdrive-2 Bass`, `Overdrive-2 Treble`, `Overdrive-2 Level` | | `Overdrive-2 Active` |
+| Delay 2 (after the amp) | `Delay-2 Mix`, `Delay-2 Feedback`, `Delay-2 Mod`, `Delay-2 Time`, `Delay-2 Low Cut`, `Delay-2 High Cut` | Toggles: `Delay-2 Sync`, `Delay-2 Ping Pong`. Read-out: `Delay-2 Note`, `Delay-2 Tempo` | `Delay-2 Active`; the second is tap tempo |
+| Reverb (after the amp) | `Reverb Mix`, `Reverb Decay`, `Reverb Low Cut`, `Reverb High Cut` | | `Reverb Active` |
+
+*Tone King Imperial MKII X.* Section switches: `Wah Section Active`, `Pre FX Section Active`, `Post FX Section Active`.
+
+| Pedal | Knobs | Other controls | Footswitch |
+|---|---|---|---|
+| Wah | None on the pedal | The treadle: `Wah Position`. Beside it in the plugin, not on the pedal: `Auto-Wah Active`, `Auto-Wah Attack`, `Auto-Wah Release`, `Auto-Wah Sensitivity` | `Wah Section Active` is its on and off |
+| Compressor | `Compressor Compression`, `Compressor Volume`, `Compressor Blend` | Toggle: `Compressor Speed` | `Compressor Active` |
+| Overdrive 1, Overdrive 2 | `Overdrive N Drive`, `Overdrive N Level`, `Overdrive N Treble`, `Overdrive N Bass` | | `Overdrive N Active` |
+| Chorus (after the amp) | `Chorus Mix`, `Chorus Rate`, `Chorus Depth` | | `Chorus Active` |
+| Delay (after the amp) | `Delay Mix`, `Delay Feedback`, `Delay HPF`, `Delay LPF`, `Delay Time L`, `Delay Time R` | Toggles: `Delay Sync`, `Delay Stereo Mode`. Read-out: `Delay Sync Note L`, `Delay Sync Note R`, `Delay Tempo` | `Delay Active`; the second is tap tempo |
+| Reverb (after the amp) | `Reverb Mix`, `Reverb Decay`, `Reverb Pre-Delay`, `Reverb Low Cut`, `Reverb High Cut` | | `Reverb Active` |
+
+*Darkglass Ultimate.* Section switches: `Pre-FX Section Active`, `Preamp Section Active`, `Post FX Section Active`.
+
+| Pedal | Knobs | Other controls | Footswitch |
+|---|---|---|---|
+| Compressor | `Compressor Compression`, `Compressor Blend`, `Compressor Level` | | `Compressor Active` |
+| Auto-wah | `Auto-Wah Sensitivity`, `Auto-Wah Range`, `Auto-Wah Attack`, `Auto-Wah Decay` | | `Auto-Wah Active` |
+| Octaver | `Octaver Octave 1`, `Octaver Level`, `Octaver Octave 2` | | `Octaver Active` |
+| Fuzz | `Fuzz Gain`, `Fuzz Tone`, `Fuzz Level`, `Fuzz Mix` | | `Fuzz Active` |
+| The preamp pedal (`Preamp Model` chooses which of the two; already followed) | `Preamp Master`, `Preamp Blend`, `Preamp Level`, `Preamp Drive`; `Preamp Bass`, `Preamp Low-Mids`, `Preamp High-Mids`, `Preamp Treble` | Toggles: `Preamp Attack`, `Preamp Grunt`, `Preamp Low-Mid Frequency`, `Preamp High-Mid Frequency`. Not on the pedal: `Preamp EQ Link`, and with the link off and distortion off the four tone knobs are the plugin's second set (`Preamp Unlinked Bass` and so on), as the phone shows | `Preamp Section Active` (bypass) and `Preamp Distortion` |
+| Chorus (after the cab) | `Chorus Rate`, `Chorus Depth`, `Chorus Mix` | Toggle: `Chorus Stereo` | `Chorus Active` |
+| Delay (after the cab) | `Delay Mix`, `Delay Feedback`, `Delay Tone`, `Delay Time`, `Delay Tape Saturation`, `Delay Modulation` | Toggles: `Delay Sync`, `Delay Ping Pong`. Read-out: `Delay Sync Note`, `Delay Tempo` | `Delay Active`; the second is tap tempo |
+
+**Asked of plugin-host before any of this is built** (phase L4; I read the names from the phone page and loaded no plugin):
+
+1. Confirm every name above against the three loaded plugins, and which parameter each knob position on each pedal's face is (the art has the positions, `docs/plugin-pedals.md` has the counts; neither has the order).
+2. Each switch's direction. Nolly's "Amp/Cab Linked" already reads opposite to its name, and Nolly's binary carries "bypass" names beside the "active" ones (`docs/plugin-pedals.md` section 6).
+3. For each toggle and read-out: how many steps, and their words.
+4. Whether any tap-tempo footswitch is a parameter. If not, it is drawn as part of the pedal and does nothing: no hover, no pointing hand, and the help line says where tap tempo is. (The rule "do not draw a control the engine cannot back" is about controls; a switch that is plainly part of a picture and never answers is the same case as the pedals were in revision Q.)
+5. Whether a knob set from the host moves in the plugin's own open window. The phone's `param` does the same call, so this is expected; it has not been watched.
+
+**Reading and writing, on the message thread only**, exactly as `followPluginAmps` does:
+
+- The parameters are found by name when the plugin instance changes, and the pointers are dropped in the same place `followPluginAmps` drops its own. A name that is not found leaves that control still and unclickable, and is logged once: a plugin update can then cost a knob, never a crash.
+- **Reading** is `getValue()` and `getText()`, JUCE's cached copies: no audio-thread work, no lock. Lamps for every board in the room are read with the amps, a few times a second (`Engine::followPluginPedals`, beside `followPluginAmps`). The pedal in close-up is read 30 times a second while the close-up is open. **No parameter listener is used:** a hosted plugin may call a listener from the audio thread, and polling a dozen cached values costs nothing and cannot break a real-time rule.
+- **Writing** is `setValueNotifyingHost`, the call the phone's `param` command already makes. At most one write per control per frame while dragging. The wrapper carries it to the plugin's audio side by its own means; Live Room adds no audio-thread code and `docs/realtime-rules.md` section 1 does not change.
+- A drag is one **gesture**: `beginChangeGesture`, the writes, `endChangeGesture`, and one `Engine::touch()` at the end, not at every step (the phone's path calls it at every step; at the rate of a drag that would mark the band changed sixty times a second).
+- A control being dragged on the Stage ignores what it reads back until a moment after release, as the phone page does (protocol 7), so it does not fight its own hand.
+
+Proposed engine surface for it (plugin-host builds it; the Stage and the tests are its only callers):
+
+```
+struct ControlValue { bool known; float value; String text; };
+ControlValue Engine::controlValue (int memberId, const String& parameterName) const;
+void Engine::beginControl (int memberId, const String& parameterName);
+void Engine::setControl   (int memberId, const String& parameterName, float value01);
+void Engine::endControl   (int memberId, const String& parameterName);
+bool Engine::canUndoControl() const;   String Engine::undoControlName() const;   bool Engine::undoControl();
+void Engine::followPluginPedals();     // lamps: the pedal's switch and its section's switch
+```
+
+| Question | Answer |
+|---|---|
+| **Undo** | Cmd Z on the Stage takes back the last gesture ("Undo Drive"), by the same rule as a move: only the most recent Stage action, and only while the parameter still reads what the gesture left it at. If the phone or the plugin's window has changed it since, the undo is no longer offered. Moves and gestures share the one list. Changes made on a phone or in the plugin's window are not undone from the Stage, as today |
+| **The phones** | No new command and no change to `/state`. The Stage and the phone write the same parameter; a phone on that plugin's screen reads the new value at its next `/values` poll (a quarter of a second), and the Stage reads a phone's change at its own next read. Two hands on one knob: the last write stays (protocol 7). For companion-sync: confirm this with a test, and write the Stage into protocol sections 7 and 9 as one more place a plugin's settings are changed from |
+| **The plugin's own window, if open** | Follows, because the write goes through the plugin's parameter (item 5 above, to be watched). A change made in that window moves the Stage's knob and lamp at the next read |
+| **The lamp** | Lit when the pedal's own switch **and** its section's switch are on, read from the real parameters. This is now backed by the engine, so it is drawn: in the close-up, in the player's view and in the whole room. A click on the footswitch lights it at once and the next read confirms it. Changes from a preset, a scene or a saved band arrive by the same read |
+| **The plugin is loading, or failed to load** | There is no parameter to read. The chosen plugin's board is still drawn (revision Q7), every lamp dark and every knob at its rest position, and **no close-up opens**: a click on a pedal does what a click on the board does today in that state (Player settings' Plugin menu, where the failure is explained). The heading's red dot already says something is wrong. "Not known" is thus never shown as "off" in a place where off would be believed |
+| **The section is switched off** | The pedals' lamps are dark and the close-up says so in its help line ("The pedals before the amp are switched off in the plugin"), with the section switch offered there. For the ux-designer |
+| **A plugin with no pedals** (Mantra, Superior Drummer) | No board, no close-up. Unchanged |
+| **The amp's own knobs, later** | **The design allows it and should.** A control is a node on a model bound to a parameter; an amp's face is one more surface in `controls.json` (Tone King: `Rhythm Channel Volume`, `Lead Channel Tone`, `Amp Reverb`, `Amp Tremolo Speed` and the rest; each Nolly head has its own set), with one more view to stand in. Nothing in the engine, the protocol or the camera changes. Not in the first version: the amps' faces need modelling to that standard first |
+
+### 9.6 The asset pipeline
+
+**From Blender to the app.** One script, `art/stage_export.py` (stage-artist), replaces the catalogue's jobs. For each thing it writes a glTF binary with compressed textures, and for the room it also bakes the light.
+
+| Step | What |
+|---|---|
+| Geometry | The same scenes that made the approved look (`stage_study.py`, `lookdev.py`, `amps.py`, `pedals.py`). **Each item once, at its own origin**, not once per place: the app puts it on a spot with the spot's position and turn from the room file |
+| Procedural materials | Baked to textures per item: base colour, normal, and one packed map for occlusion, roughness and metal. Scanned maps (Poly Haven) pass through. Box-projected room materials are baked onto real UVs |
+| The room's light | Lightmaps and the environment, as 9.2 |
+| Controls | Every knob, toggle, footswitch, treadle and lamp is its own node, named as `controls.json` names it, with its pivot on its axis. `pedals.py` already builds each knob as a group with a turn |
+| Picking shapes | For each item, a few boxes, cylinders and capsules that stand for it (9.7), written beside the model |
+| Leads | Still laid by `pedals.py`'s rules and checks, exported per place and combination of instrument and amp jack: on the order of 70 small tubes, since a lead's path depends on where its two ends are |
+| The room file | Places, spots, views, the camera graph, tag anchors and floor patches as 3D shapes, the key lights. One file, `stage.json` format 3, the single interface between art and app as before; the app still refuses a room whose places are not the engine's table |
+| Build checks, kept | Boards and gear clear of each other, leads sound, gear on one rug or none, no view hides a place. **New:** every camera run clear of the largest gear; in every view, at the smallest room area, the heading's corner clear and each pedal at least 20 pt wide; every item within its triangle and texture budget; every control in `controls.json` present as a node |
+
+**Budgets** (set here as targets; all sizes are estimates until the prototype and the first full export. The stage-artist's export check, `art/export_probe.py`, was being written as this was: it counts the real triangles and materials of every piece and lists which materials are procedural, and its numbers replace these where they differ).
+
+| | Triangles | Textures |
+|---|---|---|
+| The room, with slat walls and dressing | 250,000 | Floor 4096, other surfaces 2048; four lightmaps at 4096 |
+| A drum kit | 150,000 | 2048 |
+| A guitar or bass | 40,000 | 2048: in a player's view it stands about 1,900 pixels tall |
+| An amp, a head or a cab | 30,000 | 2048 |
+| A pedalboard with its pedals | 60,000 | 4096 for colour: a pedal in close-up is about 1,000 pixels wide, the limit named in 9.2 |
+| Keyboard; microphone and stand; cue mixer | 30,000; 15,000; 10,000 | 2048; 1024; 1024 |
+| **On screen, eight players** | **about 1.5 million** | |
+
+**Loaded on demand.** At start: the room, and the models of the band as it is. A plugin's amp and board are read when a player first has that plugin (a fraction of a second, on the render thread; the old gear stays until the new is ready, then the swap). Gear nobody has is not in memory. A player's gear is held at half resolution unless theirs is the view being shown, which is what keeps a full room affordable. Until the engine has drawn its first frame after launch, the Stage shows a small stored picture of the empty room, so it is never black.
+
+**Size of the app.**
+
+| | Estimate |
+|---|---|
+| The room: geometry, surfaces, lightmaps, environment | 110 MB |
+| Six guitars and basses, three kits, keyboard, microphone, cue mixer | 85 MB |
+| Tone King (one model, four colours), Nolly (four heads, four cabs), Darkglass (two cabs, two preamp pedals) | 55 MB |
+| Three pedalboards | 45 MB |
+| The engine's libraries | 10 to 20 MB |
+| **Total** | **about 300 MB, against 47 MB for today's catalogue** and section 8's 500 to 700 MB. **Budget: 250 MB**, to be met by supercompressed textures and by not giving every surface its largest size |
+
+It stays out of git until it is to be installed, as section 8.2 said of the catalogue, with a copy on another disk.
+
+**Memory.** The earlier budget of 150 MB for the art cannot be kept by a live room and was not kept by phase 2 either (below). **New budget: 350 MB of footprint above the same band with the art switched off, at 1440 x 900, with eight players in the room.** Estimated: the room 110, the viewed player's gear 40, seven others at half resolution 70, render targets and the layer's drawables 60 to 100, the engine 20. This is a real cost of the owner's decision and is stated as one (9.10, question 6).
+
+**What phase 2's memory taught, measured by the other architect run on 2026-12-09** (recorded here because nothing else in the repo holds it; its experiment patch, with the test aids `size <w> <h>` and `room picture <file>`, was left outside the repo at `/private/tmp/claude-501/s/031819990123/scratchpad/stage-memory-experiments.patch` and may not survive a restart):
+
+- At 1440 x 900 on a Retina display the art added about **383 MB** of footprint (644 MB against 261 MB), 384 to 400 MB with the amp plugins loaded. Runs differed by about 100 MB either way.
+- **249 MB of that was memory already freed but still counted:** the 6000 x 3600 plate went through three full-size buffers (the file, CoreGraphics' copy of the pixels, our own 82 MB copy). They are freed within 0.2 s, but malloc keeps large freed blocks dirty and they stay in the footprint. Asking malloc to give them back (`malloc_zone_pressure_relief`) freed nothing.
+- Decoding the plate straight from ImageIO into the picture it was for saved 125 to 205 MB at rest and about 200 MB at the peak, with a composite identical byte for byte.
+- What the art itself held on purpose was 70 to 77 MB.
+- **JUCE 9.0.5 keeps a copy of every image it draws** (`CoreGraphicsPixelData::createCGImage` holds a `CFData` copy until the image is next written): 15 MB for each composite on screen.
+- **The window costs about 20 MB for each drawable** at 2880 x 1800, up to three of them, and GPU allocations count in the footprint too.
+
+**Rules for the live room that follow:**
+
+1. **Textures go from the file to the GPU with no full-size buffer in between.** Compressed textures are read (or memory-mapped) in blocks and handed to Metal as they are; nothing is decoded to RGBA on the processor. Where a decode cannot be avoided, its buffer is mapped and unmapped by us (`mmap`), never taken from malloc.
+2. **No large picture is ever a JUCE `Image`.** The room's frames stay in the engine's layer (B in 9.1). Only small things (a tag, a label) are JUCE images.
+3. **Drawables and render targets are counted in the budget**: the engine's three, the window's own, and the multisample and HDR targets, which must be memoryless where Metal allows it. Given up when the Stage is hidden for a minute.
+4. **Footprint is measured by region type** (`vmmap --summary`: malloc large, IOSurface, IOAccelerator, mapped files), the live room on against off, the same band, **median of five runs**, at 1440 x 900 and 1920 x 1080, in the whole room, in a player's view, in a pedal's close-up, and after 60 changes of view and of plugin (it must level off). A single run's number is not evidence.
+
+The probe confirms the first rule from the other side: its stand-in scene, a few hundred uncompressed pictures made on the processor and handed to SceneKit, stood at 269 MB before a frame was drawn and 665 MB after (9.11).
+
+**Licences.** The method changes what is shipped: **the models themselves are now inside the app**, not pictures of them.
+
+- CC0 (Poly Haven maps, the Met's carpets) and CC BY 4.0 (the instrument models) both allow a changed model to be passed on inside an app. CC BY needs the credit, which the Credits window already gives, **and a note of what was changed**: `credits.json`'s `changed` field is empty today and must be filled (reduced, re-textured, parts separated).
+- The stage-artist checks every source again for this one question, "may the model itself be redistributed", before the full export. Anything that allowed pictures but not the files is replaced.
+- The two non-commercial models (2.10) still never ship.
+- Filament's Apache-2.0 notice, and those of the libraries inside it, go into Credits.
+- The pedals keep their rule: no name, no logo, none of the makers' line art. They now also work like the plugin's pedals; they stay our own models in our own colours with our own labels.
+- No GPL code (2.11): Blender stays a build tool.
+
+### 9.7 Picking and the interface
+
+**Picking is arithmetic on the message thread, not a mask and not a GPU read.** Each item has a few simple shapes (boxes, cylinders, capsules). A click or a move of the pointer becomes a ray from the camera, and the nearest shape it meets is the answer. This is a pure function of the scene and the camera, tested by table; it needs no frame to be drawn, so pointing costs nothing until the outline it causes; and the shapes can be made generous, which pixel masks could not: a microphone stand gets a capsule a hand wide. Knobs and switches are picked the same way in the close-up. The outline of what is pointed at or selected is drawn by the engine, one frame per change.
+
+**What revision Q keeps, and what needs revising.** The one rule (Q2), the states (Q3), the band strip (Q6), Stands at, the offers, the words, and Q12's inventory all stand. What changes:
+
+| Revision Q | Change |
+|---|---|
+| Q2, "what a view is"; fitting by P1's safe frame | A view is a camera with a list of what must be in frame (9.4). No cropping, no margins: the room fills its area |
+| Q2, "the board is a picture of what is in the plugin, not a control" | It is a control now, through the close-up. The 20 pt minimum per pedal stays, as a target large enough to click |
+| Q4, a single click on the pedalboard opens the plugin window | **A click on a pedal opens its close-up.** The plugin window stays on double-click, Cmd Return, the command menu and Player settings, and should be offered in the close-up itself. In the whole room a click on the board still goes to the player |
+| Q4, clicks in a player's view | A new level under it: the pedal close-up, with its own table of clicks (knob, toggle, footswitch, treadle, a neighbour pedal, bare floor) |
+| Q5, tag anchors per view from the stage-artist | One 3D point per place; the tag is wherever that point lands in the current view. The build check for the heading's corner becomes a check by projection |
+| Q5, the heading | Gains a level: in a close-up it must say whose pedal, and its back control goes to the player's view, not the whole room |
+| Q7, "no pedal is ever drawn as on"; the help line saying so | Lamps follow the plugin (9.5). The help line is rewritten |
+| Q7, a 150 ms crossfade when gear changes | The new model is swapped in when loaded; whether it dissolves or cuts is the ux-designer's choice (the engine can blend the last frame into the new one) |
+| Q8, push then dissolve; the late view and "Loading Yash's place..."; the fallback to a plain crossfade; "nothing is resized during the push" | A real move (9.4). There is no late view. The frame-time rules of 9.4 replace the fallback |
+| Q8, player to player out of frame by way of the whole room | Directly (9.4), if the owner agrees |
+| Q4 and P6, dragging a player onto a lit place | Unchanged for the user, in the whole room only. The lit places are flat shapes on the floor drawn by the engine; the drop is the ray meeting the floor inside one. The floating tag stays in the overlay |
+| Q4, the free-place offer pills | Unchanged; anchored to each place's 3D point |
+| Q9, keys | The close-up: Tab through the pedal's controls; Up and Down (and the scroll wheel) turn the focused knob, Shift for fine steps; Space or Return presses a switch; a double-click or Backspace returns a knob to the plugin's default; Left and Right go to the neighbour pedals; Escape goes back one level |
+| Q10, VoiceOver | The close-up's controls as sliders and switches, with the label and the plugin's value text: "Drive, 4.5", "Overdrive, on". A change of level is announced as a change of view is |
+| Q11, Q12, Q13 | The words for all of the above; Q13's "pedals are never drawn on" is withdrawn |
+| Q14, what the stage-artist owes | 9.6's list in place of plates, layers, masks and per-view anchors |
+
+**For the ux-designer to redo** (a revision R of `Design/03-stage.md`, phase L1):
+
+1. The move as it now is: timings, the path between players, what the tags and the heading do while the camera travels (recommended: as Q8 has it, tags out at the click and in at the settle).
+2. **The pedal close-up, whole:** framing, the labels and the value read-out, how a knob is dragged (recommended: up and down, as the established DAWs do, with Shift for fine), toggles and read-outs, the treadle, the lamp, the section-off state, the tap-tempo switch that is not a control, the way back, the plugin-window button, help lines.
+3. The heading with three levels.
+4. The close-up when the plugin is loading or failed (no close-up: what the click does and says).
+5. Keys and VoiceOver for the close-up.
+6. Undo's menu words ("Undo Drive").
+7. The mockup: (c) the move as a storyboard is redrawn; new frames for the close-up, its labels, a lamp on and off, and the failed plugin.
+8. Everything over the room re-housed in the overlay (9.1 B), the Add player sheet included: no visible change is intended, and the design should say so.
+
+The beginner-advocate reviews it before anything is built. Things to press on: is a pedal's close-up found without being told; are unlabelled pedals with floating labels read as the real thing or as a puzzle; is three levels of "back" one too many; does a knob turned here feel the same as on the phone.
+
+### 9.8 What carries over and what goes, by file
+
+**Code**
+
+| File | Carries over | Changes or goes |
+|---|---|---|
+| `Source/Engine.cpp/.h` (places) | All of it, as 8.5: `station`, `seatEveryone`, `seatingHeld`, `setStation`, `canSetStation`, `standAtIfFree`, `wouldStandAt`, undo of a move, the notice, `stageRoom`, the backup, scenes, saved players | The table becomes the riser and seven floor places (8.1, with the owner's eight). **New (plugin-host):** the control calls of 9.5, `followPluginPedals`, gestures in the Stage's undo list |
+| `Source/StagePlaces.h/.cpp` | `seat`, `firstFree`, `check`, `move`, the table tests | As 8.5: `makePlan`'s table, `takes`, `accepts`; migration by the orders (revision Q1) |
+| `Source/StageArt.h/.cpp` | `layout` (the band on the spots), `Piece`, `itemFor`, `ampItemFor`, `everyItemAsked`, `artFolder`, `footprint`, the refusal of a room that is not the engine's table | **Goes:** `Art` (the decoder, the compositor, the plate kept per size, scaled layers, the picture pool, the cache), `cropFor`, outlines from alphas, floor patches and hit masks as pictures, `Catalogue`'s boxes and layers. What stays moves to `StageScene` |
+| `Source/StageRoom.cpp` | Tags, pointing, dragging and its rules, lit places for the sheet and the menu, the tag flash, keys, the VoiceOver elements, the test hooks, `placesInOrder`, `placeDescription` | Positions come from projecting 3D points; `hitAt` becomes the ray pick; `artPaint` goes (the engine draws the room; the overlay draws the rest). New: the view rule, the heading, the close-up |
+| `Source/StagePanel.cpp` | The band strip and Player settings, whole | The Add player sheet is housed in the overlay. Stands at's one list (8.5) |
+| `Source/Remote.cpp`, `Assets/remote.html` | Everything. The phone is not changed | Nothing |
+| New: `Source/StageScene.*`, `StageCamera.*`, `StageControls.*` (pure), `StageLive.h/.mm` (the engine) | | 9.1 |
+| `CMakeLists.txt`, `Source/Credits.cpp` | | The engine's libraries and the material build step; the assets folder; the new notices |
+
+**Art**
+
+| File | Carries over | Changes or goes |
+|---|---|---|
+| `art/build_room.py`, `stage_study.py`, `lookdev.py`, `amps.py`, `pedals.py`, `models.py`, `items.json`, `art/stage/study.json` | All: they are the scene | The study becomes the room file; knobs and lamps become named nodes |
+| `art/stage_catalogue.py` | The licence check, pausing while the band's app runs, the machine log, restarts that skip finished work, the **truth** job | **Goes:** the plate, layer, shadow-pair, hit-mask, floor and tags jobs and the index. Replaced by `art/stage_export.py` |
+| `art/stage_composite.py`, `art/render_stage.py`'s layer runs | | Go |
+| `Assets/stage/catalogue/` (47 MB, 787 files) | Nothing | Goes when the live room can stand in for it; it stays in the tree until then because test copies build with it |
+| `Assets/stage/credits.json` | As generated | `changed` filled; the engine's notices |
+
+**Tests**
+
+| Test | Carries over | Changes or goes |
+|---|---|---|
+| `Tests/stage_places.py`, `strip.py` | As 8.5 | The eight-place table |
+| `Tests/stage_tab.py`, `stage_edges.py`, `one_home.py`, `stage_shots.py` | What they check of Player settings, the strip, selection, one home per setting | Screenshots of the room are put together from the engine's frame and the overlay |
+| `Tests/stage_photo.py` | Tags inside the room and apart, the strip's order, pointing, the offer, dragging, the refused drop, footprint with and without, levelling off | **Goes:** the crop rule, the layer and composite checks, composite time |
+| Section 8's planned `stage_views.py` | Its list of view checks | Becomes `Tests/stage_live.py`: the view rule for every way of selecting, the heading and the ways back, Reduce Motion, a click during a move, frames drawn at rest |
+| New (qa-tester) | | `--test-stage-scene` tables (scene from band, camera fit, every graph run clear, picking, projection); `Tests/stage_live_audio.py` (9.3); `Tests/stage_look.py` (9.2); `Tests/stage_pedals.py` (each knob and switch sets its parameter; the phone reads it; a phone's change moves the Stage; lamps with pedal and section; undo and when it is no longer offered; a plugin that failed; a plugin swapped in the close-up) |
+| `Tests/stage_live_probe.mm` | The probe of 9.11 | A measurement, not a test of the app |
+
+**Docs and design:** `Design/03-stage.md` gets revision R (9.7); `Design/mockups/stage-views.html` new frames; `docs/glossary.md` gains the close-up's words; `docs/architecture.md` 4.1, `docs/realtime-rules.md` 3.3 and `docs/protocol.md` 7 and 9 carry a note now and are rewritten when each part is built.
+
+### 9.9 Phases and owners
+
+Nothing is installed for the band until the whole redesign is, as before. Every phase runs in `build-drums` test copies with their own data folder, the live room behind `LIVEROOM_STAGE_LIVE=<folder>`, output muted.
+
+| Phase | What | Who | Gate |
+|---|---|---|---|
+| **L0. The prototype** | The owner approves the one download (9.1). **stage-artist:** the room with its lightmaps and environment, the cream Tone King combo, the Tone King board and a Strat, exported; one slat wall as it will really be; truth pictures of the home view and guitar 1's view with exactly that gear. **architect:** `stage::Live` on Filament in a test copy's Stage, embedded as 9.1 B, one move from the whole room to guitar 1 and back, the tiers, `stats()`. No picking, no tags, no pedals. **qa-tester:** frame time, GPU share, energy, footprint by region and audio counters while six players' plugins run (9.3's method), and the size the libraries add | stage-artist, architect, qa-tester | **The owner looks at it beside the Cycles pictures** and at the list in 9.2. The numbers meet 9.3. Settled here, by measurement: the engine (or the fallback), B or A, whether shadow maps can be kept between frames, the real sizes. If the look is not accepted, the owner chooses between SceneKit, our own renderer, and going back to section 8 |
+| **L1. Design** (beside L0) | Revision R of `Design/03-stage.md` and the mockup, on 9.4, 9.5 and 9.7 | ux-designer; beginner-advocate reviews; architect checks it against this section | The owner approves |
+| **L2. The whole room** | **stage-artist:** `art/stage_export.py`, every item, eight places, picking shapes, views, the camera graph, the checks, the licence review, credits. **ux-designer:** the eight-place table (section 8's V2), `StageScene`, the Stage in the whole-room view on the live room: overlay, tags, picking, outlines, offers, dragging, lit places, the Add player sheet, keys, VoiceOver. **qa-tester:** the scene tables, `stage_live_audio.py`, `stage_look.py`, memory, the reworked Stage tests | stage-artist, ux-designer, qa-tester; architect reviews `StageLive` and the loading | Everything phase 2's Stage did in the whole room works. Budgets met with eight players |
+| **L3. The camera** | Players' views, the moves and the graph, the heading, the ways back, Reduce Motion, the tiers and thermal rules, keys and VoiceOver for views; `Tests/stage_live.py` | ux-designer, qa-tester; architect reviews threads; beginner-advocate tries it | The owner looks. The audio rule holds while stepping through every view |
+| **L4. The pedals** | **plugin-host:** the five questions of 9.5 answered on the real plugins, `controls.json`'s parameter side, the engine's control calls, `followPluginPedals`, undo. **stage-artist:** control nodes and lamps, the close-up's texture detail, each pedal's view. **ux-designer:** the close-up. **companion-sync:** the phone and the Stage on one parameter, tested; protocol 7 and 9. **qa-tester:** `Tests/stage_pedals.py`. **beginner-advocate:** the close-up, before and after | plugin-host, stage-artist, ux-designer, companion-sync, qa-tester, beginner-advocate | Every knob and switch of the three plugins sets what it says, from the Stage and from a phone, with the plugin's window open and closed. Late blocks unchanged while knobs are dragged |
+| **L5. Finish** | The still that sharpens, if not already in. The compositor, the catalogue and their tests removed. If approved: the bounded look, the amps' knobs. QA at 1240, 1440 and 1920 with 1, 4, 8 and 10 players (two not in the room). The beginner-advocate's final pass | ux-designer, stage-artist, qa-tester, beginner-advocate; architect rewrites 4.1, realtime-rules 3.3 and the protocol notes as built | The owner looks. The decision to install is the whole redesign's |
+
+| Owner | Has |
+|---|---|
+| architect | This section; `stage::Live` in L0 and its review after; the room file's format 3; the docs; the real-time review of every phase |
+| stage-artist | The export, the bakes, the cameras and the graph, the picking shapes, control nodes, truth pictures, licences, credits |
+| ux-designer | Revision R and the mockup; `StageScene`, `StageCamera`, `StageRoom`, the overlay, the close-up |
+| plugin-host | The parameter table verified; the engine's control calls, following, undo |
+| companion-sync | The phone and Stage on one parameter; the protocol's text. No new command is expected |
+| qa-tester | The tests named in 9.8, and every measurement by the methods in 9.3 and 9.6 |
+| beginner-advocate | Reviews of L1 and L4's design; trying L3; the final pass |
+| audio-engine | No code. Reads L0's audio numbers and confirms the rule in 9.3 is the right one |
+| mobile-app, studio-features | Nothing |
+
+### 9.10 Open for the owner
+
+1. **The engine: Filament, with one download to approve** (`filament-v1.81.1-mac.tgz`, 45.6 MB, Apache-2.0, from the project's GitHub releases), adding an estimated 10 to 20 MB to the app. *Recommended.* With no download: SceneKit, free and on every Mac, but ended by Apple. The prototype is judged before anything else is built either way.
+2. **The pedal close-up: the camera goes down to the pedal** (it stays on the board, neighbours in sight, a soft light with the camera), or the pedal lifts up to the camera. *Recommended: the camera goes to the pedal.*
+3. **Labels in the close-up:** our own plain words beside each knob ("Drive", "Level"), and the value while turning; the pedals themselves stay unlettered. *Recommended.*
+4. **Looking around:** the first version has the fixed views and moves only. Later, a bounded look (a small turn and step, springing back). Never a free camera. *Recommended as written;* say if a bounded look should be in the first version.
+5. **From one player to another, the camera goes directly** through the open middle of the room, not back through the whole-room view. *Recommended;* it changes revision Q8.
+6. **The cost in size and memory:** about 250 MB more app (today's catalogue is 47 MB) and a budget of 350 MB of memory for the Stage (phase 2 measured about 380 MB, of which most was avoidable waste; a live room's is mostly real). *Recommended: accept, with the measuring in 9.6.*
+7. **What will fall short of the Cycles pictures** (9.2's list: reflections of the room and not of the neighbours, one shadow per piece of gear, plainer pictures while the camera moves). *Recommended: accept the list in principle and judge the prototype by eye beside the approved pictures.*
+8. **A click on a pedal now opens its close-up; the plugin window moves to double-click and a button in the close-up.** This replaces revision Q's single click on the board (Q17, question 2). *Recommended.*
+9. **Undo for a knob turned on the Stage:** Cmd Z takes back the last turn, by the same rule as a move. *Recommended.*
+10. **While a take is recorded,** the camera still moves, drawn more cheaply (9.3). *Recommended.* The alternative is cuts only while recording.
+11. **The amps' own knobs** in a later phase, by the same means as the pedals. *Recommended: yes, later;* the design allows it at no cost now.
+12. **The old method is removed only at L5,** when the live room does everything it did. Until then test copies can show either. *Recommended.*
+
+### 9.11 The probe, and what was not checked
+
+**What was run.** `Tests/stage_live_probe.mm`: a separate small program using only SceneKit and Metal, which are part of macOS. No JUCE, no audio, no window, no network; the band's app was not running. It draws a **stand-in** room off screen (the study's dimensions, a slat wall of about 130 boxes on each side, eight places of tori, boxes and pedalboards with knobs, a few hundred textures made on the processor, the study's eight track spots) and moves the camera from the whole-room view to guitar 1's view and back, 190 frames a run. Physically based materials, HDR, 4x multisampling, ambient occlusion, 2048-pixel shadow maps with 16 samples. The stage-artist's Blender renders were running on and off on the same GPU; runs that overlapped one are marked.
+
+| Run | GPU per frame, median (95th) | Asked-to-picture, median | CoreGraphics draw of the picture: same colour space / sRGB into Display P3 |
+|---|---|---|---|
+| 2120 x 1200, 1.17 million triangles, 4 of 8 spots shadowed | **7.6 ms** (8.3) | 9.3 ms | 2.1 / 5.4 ms |
+| The same, again | 7.7 ms (8.4) | 9.4 ms | 2.2 / 5.5 ms |
+| 2880 x 1500, the same scene | 11.3 ms (20.8) | 13.1 ms | 3.6 / 9.2 ms |
+| 2120 x 1200, 0.72 million triangles | 6.6 ms (6.9) | 8.3 ms | 2.2 / 5.5 ms |
+| 2120 x 1200, no shadows, no multisampling | 2.4 ms (8.5) | 3.8 ms | 2.2 / 5.5 ms |
+| 2120 x 1200, all 8 spots shadowed (Blender started during it) | 14.9 ms (17.4) | 17.5 ms | 2.4 / 6.0 ms |
+| 1060 x 600 (a move at half size; Blender started during it) | 3.3 ms (5.2) | 4.9 ms | 0.6 / 1.5 ms |
+
+The first frame took 50 to 500 ms (shaders and textures being made). SceneKit's own processor time was about 1.5 ms a frame. Footprint: 269 MB with the scene built, 530 to 750 MB after the frames, nearly all of it the stand-in's uncompressed textures.
+
+**What it shows.** (1) A scene of this size with four shadowed lights fits a 60 Hz frame twice over at the 1440 x 900 window's room size on this Mac, and does not fit with room to spare at the full screen: moves on large windows need the reduced size of 9.3. (2) Shadows are most of the cost (2.4 against 7.6 ms): which lights cast them, and whether their maps can be kept while nothing moves, matters more than triangle count. (3) Painting each frame as an image costs the message thread 2 to 9 ms, which is why 9.1 prefers a view of the engine's own. (4) Textures made on the processor and uploaded uncompressed cost hundreds of MB: 9.6's first rule.
+
+**What it does not show.** How the approved room looks in any real-time engine. Anything about Filament. Anything about audio: nothing was playing. The cost inside a JUCE window. Power or heat: the runs were a few seconds each.
+
+**Not verified, and marked so above:** Filament's feature list (from its documentation as I remember it; only the single environment light per scene and the release's name and size were read today); its library size in the app; whether it can keep shadow maps between frames, limit its worker threads, and use memoryless targets (from memory of its API, not from use); that a transparent JUCE overlay over a Metal view behaves for focus, keys and VoiceOver; Godot's, Unity's and Unreal's embedding and terms beyond what a short search today returned; every size in 9.6; the parameter names against the real plugins (read from the phone page only); that a parameter set by the host moves in a plugin's open window.

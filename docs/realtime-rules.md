@@ -57,6 +57,17 @@ No code in section 1 changed and nothing new crosses to the audio thread. `Membe
 
 Commands to the timeline: `Timeline::go` puts a `Start` on `waitingStarts` (under `startLock`, never touched by the audio thread); the loader thread loads the audio at the new position (`ensureLoaded`) and then `send`s it into `commandFifo` (`commandLock` is only between sending threads). `Timeline::stop` sends a `halt` directly. The audio thread drains the FIFO in `takeCommands` at the start of each device block.
 
+### 3.3 The live room (planned 2026-12-09; `docs/stage-photoreal-plan.md` section 9; nothing built)
+
+The Stage is to be drawn by a real-time 3D engine. Rules it must keep, to be checked when it is reviewed:
+
+- **Nothing in section 1 changes.** No `processBlock` reads anything the engine holds, and the engine's threads read no `Engine`, `Member` or plugin state. The message thread hands the render thread a plain description of the scene; the latest wins.
+- **One render thread, never real-time priority and never in the audio workgroup.** The engine's own worker threads are limited so that a frame cannot occupy every performance core.
+- **The engine draws only when something changes** (the band, a view, a lamp, a knob, the pointer's outline, a camera move of under a second). Never continuously: on a fanless Mac, steady GPU work is heat, and heat is lost headroom for the plugins. At rest the count of frames drawn must not advance.
+- **Plugin parameters for the pedal close-up are read and set on the message thread only**, as `Engine::followPluginAmps` reads them: `getValue()`/`getText()` to read, `setValueNotifyingHost` inside a gesture to write (the phone's `param` command already does this). **No `AudioProcessorParameter::Listener`:** a hosted plugin may call it on the audio thread. Poll instead.
+- **Audio first:** if `Timeline::lateBlocks` rises during a camera move, the move ends as a cut and the Stage draws more cheaply for the rest of the session. While a take is recorded, moves are drawn at the cheaper tier.
+- **The test:** `Tests/stage_live_audio.py` (plan 9.3, item 5): no more late blocks, underruns or dropped samples with a camera move every 2 s for ten minutes than with the camera still; `slowestBlockMicros` within 20%.
+
 ## 4. Attaching and detaching sinks safely
 
 The pattern used everywhere (`Studio::Impl::record`, `detachTaps`, `bandChanging`, `exportMix`/`finishExport`, `command` "capture" and `releaseTestCapture` for `mixSink` and `monitorSink`):
