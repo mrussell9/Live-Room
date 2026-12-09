@@ -189,7 +189,7 @@ def builder(item_id):
         return lambda: centred(0.08, lambda: RS["tone_king"](item_id.split("_")[1]))     # its cable lies out to the left
     if item_id.startswith("nolly_"):
         _, h, c = item_id.split("_")
-        return lambda: centred(0.075, lambda: nolly(h, c))
+        return lambda: centred(0.035, lambda: nolly(h, c))      # the head's cable lies out to the left; the cab is symmetric
     if item_id.startswith("darkglass_"):
         _, c, p = item_id.split("_")
         return lambda: darkglass(c, p)
@@ -236,10 +236,32 @@ def band_app_running():
 TIMES = []
 
 
-def render(path, box=None, transparent=False, mode="RGB", depth="8", label=""):
+def machine_state():
+    """Thermal and memory state, read without sudo: pmset's thermal notes and the kernel's pressure level (1 normal, 2 warn, 4 critical)."""
+    therm = subprocess.run(["pmset", "-g", "therm"], capture_output=True, text=True).stdout
+    therm = "; ".join(l.strip() for l in therm.splitlines() if l.strip() and "No " not in l) or "no thermal or performance warning"
+    level = subprocess.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"], capture_output=True, text=True).stdout.strip()
+    return therm, int(level or 0)
+
+
+def wait_for_band_app():
+    """The band's installed app pauses the run (between renders, so nothing is cut off) until it has closed. Never touched."""
     running = band_app_running()
-    if running:
-        raise SystemExit("STOPPED: the band's app is running (%s). Rendering paused." % running[0])
+    if not running:
+        return
+    t = time.time()
+    print("PAUSED %s: the band's app is running (%s); waiting for it to close" % (time.strftime("%H:%M:%S"), running[0]), flush=True)
+    while band_app_running():
+        time.sleep(30)
+    print("RESUMED %s after %.0f s" % (time.strftime("%H:%M:%S"), time.time() - t), flush=True)
+    PAUSES.append(dict(at=time.strftime("%Y-%m-%d %H:%M:%S"), seconds=round(time.time() - t)))
+
+
+PAUSES = []
+
+
+def render(path, box=None, transparent=False, mode="RGB", depth="8", label=""):
+    wait_for_band_app()
     r.film_transparent = transparent
     if box is None:
         r.use_border = False
@@ -370,6 +392,14 @@ def place_item(spot, item_id):
     return [o for o in new if o.type in ("MESH", "CURVE")], new
 
 
+def purge():
+    """Drop what a removed item left behind (glTF textures, materials, meshes), so a long run does not grow."""
+    try:
+        bpy.data.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
+    except TypeError:
+        bpy.ops.outliner.orphans_purge(do_recursive=True)
+
+
 def remove_item(spot, item_id, made):
     if item_id == "cue":
         for o in made[0]:
@@ -378,10 +408,7 @@ def remove_item(spot, item_id, made):
         return
     for o in made[1]:
         bpy.data.objects.remove(o, do_unlink=True)
-    for blocks in (bpy.data.meshes, bpy.data.curves):
-        for b in list(blocks):
-            if b.users == 0:
-                blocks.remove(b)
+    purge()
 
 
 def world_bounds(geom):
@@ -417,6 +444,14 @@ def plate_pixels():
 
 
 def job_plate():
+    p16 = os.path.join(OUT, "plate16.png")
+    if os.path.exists(p16):
+        im = bpy.data.images.load(p16)
+        size = tuple(im.size)
+        bpy.data.images.remove(im)
+        if size == (W, H):
+            print("PLATE exists at %dx%d: kept" % size)
+            return
     p16 = render(os.path.join(OUT, "plate16.png"), mode="RGB", depth="16", label="plate")
     res = bpy.data.images["Render Result"]
     s = r.image_settings
@@ -453,6 +488,7 @@ def job_layer(spot, item_id):
     rendered with the item present but unseen by the camera, divided by the crop without it (same seed, so the noise
     cancels), on display values; it holds the item's shadow and its floor reflection; rolled off and trimmed to where
     it darkens. Hit mask from the beauty's alpha, dilated, at quarter scale."""
+    layer_started = time.time()
     plate = plate_pixels()
     made = place_item(spot, item_id)
     geom = made[0]
@@ -521,7 +557,13 @@ def job_layer(spot, item_id):
     info = dict(box=beauty_box, shadowBox=shadow_box, searchBox=search_box, hitScale=4, fits=ok_fit, over=over,
                 shadowAtSearchEdge=round(edge, 3), searchTries=attempt + 1, lostBrightening=round(lost, 3),
                 bytes={k: os.path.getsize(base + e) for k, e in (("beauty", ".png"), ("shadow", ".shadow.png"), ("hit", ".hit.png"))})
+    therm, pressure = machine_state()
+    info["seconds"] = round(time.time() - layer_started, 1)
+    info["machine"] = dict(thermal=therm, memoryPressure=pressure, rssMB=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576))
     LAYERS.setdefault(spot, {})[item_id] = info
+    write_index()                     # after every layer: a restart skips what is done
+    if pressure >= 4:
+        raise SystemExit("STOPPED: memory pressure is critical; the run can be restarted and skips finished layers")
     print("LAYER %-10s %-22s fits %s %s  shadow %s of search %s" % (spot, item_id, ok_fit, over or "", shadow_box[2:], search_box[2:]))
     return info
 
@@ -530,6 +572,12 @@ BANDS = {
     # drums, guitar, bass, singer by the order of preference (bass takes Front right first)
     "four": {"d1.kit": "drums_blue", "s3.standA": "strat", "s3.amp": "toneking_cream", "cue.s3": "cue",
              "s4.standA": "pjbass", "s4.amp": "darkglass_8x10_b7k", "cue.s4": "cue", "v1.mic": "mic", "cue.v": "cue", "cue.d1": "cue"},
+    # twelve players: every place but the second kit and the booth (one drummer, two keys, six guitars and basses, three singers)
+    "twelve": {"d1.kit": "drums_black", "cue.d1": "cue", "k1.keys": "keys", "cue.k1": "cue", "k2.keys": "keys", "cue.k2": "cue",
+               "s1.standA": "lespaul", "s1.amp": "nolly_crunch_crunch", "cue.s1": "cue", "s2.standA": "es335", "s2.amp": "nolly_clean_clean", "cue.s2": "cue",
+               "s3.standA": "strat", "s3.amp": "toneking_cream", "cue.s3": "cue", "s4.standA": "pjbass", "s4.amp": "darkglass_8x10_b7k", "cue.s4": "cue",
+               "s5.standA": "acoustic", "cue.s5": "cue", "s6.standA": "pbass", "s6.amp": "darkglass_2x10_vdu", "cue.s6": "cue",
+               "v1.mic": "mic", "v2.mic": "mic", "v3.mic": "mic", "cue.v": "cue"},
 }
 
 
@@ -553,10 +601,8 @@ def job_house():
 
 
 def job_band(name):
-    for spot, item in BANDS[name].items():
-        job_layer(spot, item)
-    for spot, item in house_for(BANDS[name]).items():
-        if not os.path.exists(layer_path(spot, item) + ".png"):
+    for spot, item in list(BANDS[name].items()) + list(house_for(BANDS[name]).items()):
+        if not done(spot, item):
             job_layer(spot, item)
 
 
@@ -609,14 +655,22 @@ def job_truth(name):
     print("TRUTH %s: composite vs truth in the safe frame (0-255): %s" % (name, stats))
 
 
+def done(spot, item):
+    return item in LAYERS.get(spot, {}) and all(os.path.exists(layer_path(spot, item) + e) for e in (".png", ".shadow.png", ".hit.png"))
+
+
 def job_catalogue():
-    for s in SPOTS:
-        for i in items_for(s["id"]):
-            if not os.path.exists(layer_path(s["id"], i) + ".png"):
-                job_layer(s["id"], i)
-    for spot in CUES:
-        if not os.path.exists(layer_path(spot, "cue") + ".png"):
-            job_layer(spot, "cue")
+    todo = [(s["id"], i) for s in SPOTS for i in items_for(s["id"])] + [(c, "cue") for c in CUES]
+    left = [t for t in todo if not done(*t)]
+    print("CATALOGUE %d layers, %d done, %d to render" % (len(todo), len(todo) - len(left), len(left)), flush=True)
+    t0 = time.time()
+    for n, (sp, it) in enumerate(left):
+        job_layer(sp, it)
+        el = time.time() - t0
+        therm, pressure = machine_state()
+        print("PROGRESS %d/%d %s %s  %.0f min so far, about %.0f min left; %s; memory pressure %d; RSS %.0f MB" % (
+            n + 1, len(left), sp, it, el / 60, el / (n + 1) * (len(left) - n - 1) / 60, therm, pressure,
+            resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576), flush=True)
 
 
 FLOOR_SOFT = 0.20      # metres over which a place's floor patch fades out beyond its spots' footprints
@@ -689,6 +743,7 @@ old = json.load(open(STAGE_JSON)) if os.path.exists(STAGE_JSON) else {}
 LAYERS = old.get("layers", {})
 FLOOR = {s_["id"]: s_["floor"] for s_ in old.get("stations", []) if s_.get("floor")}
 TRUTH = old.get("truth", {})
+OLD_PAUSES = old.get("pauses", [])
 
 
 def write_index():
@@ -715,7 +770,7 @@ def write_index():
     index = dict(room=R["id"], roomVersion=R["version"], blender=bpy.app.version_string, master=[round(MW * s), round(MH * s)],
                  safe=[round(v * s) for v in SAFE], scale=s, samples=SAMPLES, prefer=R["prefer"], stations=stations, spots=spots,
                  cues={k: dict(order=order[k], anchor=[round(v, 1) for v in project(CUES[k]["pos"])]) for k in CUES}, layers=LAYERS, truth=TRUTH,
-                 plate={"png": "plate.png", "jpeg": "plate.jpg"})
+                 plate={"png": "plate.png", "jpeg": "plate.jpg"}, pauses=OLD_PAUSES + PAUSES)
     json.dump(index, open(STAGE_JSON, "w"), indent=1)
     # credits.json (Design/03-stage.md P10): one row per CC-BY work the catalogue offers, grouped as the window shows them
     offered = {i["source"] for i in ITEMS["items"]}
