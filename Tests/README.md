@@ -14,6 +14,7 @@ once to make the test band. Superior Drummer 3 and its core sound library must b
     python3 Tests/drum_page.py                # the Superior Drummer screen: one view around the piece chosen on the kit
     python3 Tests/velocity_page.py            # the velocity curve on that screen
     python3 Tests/pad_levels_page.py          # the hi-hat's levels (and each drum's) on that screen
+    python3 Tests/plugin_pedals.py            # the amp plugins' pedals: every control's parameter by name, its steps, words and direction (needs Nolly, Tone King and Darkglass; no kit needed)
     python3 Tests/mixer_pan.py                # the mix engine: pan in the Main mix and in each player's mix, mute in a mix, each mix's limiter, the meter before the Main mix volume (no kit needed)
 
 Don't rebuild while a copy is running: relinking the app stops the copy.

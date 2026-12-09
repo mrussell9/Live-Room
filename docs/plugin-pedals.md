@@ -1,6 +1,6 @@
 # The pedals inside each amp plugin
 
-Research only, 2026-12-09, by plugin-host. No code changed, no plugin loaded, no test copy started. Written for the stage-artist (the `BOARDS` table in `art/pedals.py`) and for whoever later lets the Stage follow a pedal's on/off state.
+By plugin-host, 2026-12-09, in two passes. Sections 1 to 7 were written from files and manuals with no plugin loaded, for the stage-artist (the `BOARDS` table in `art/pedals.py`). Section 8 was added the same evening with the three plugins loaded in a muted test copy (`Tests/plugin_pedals.py`), for the live Stage's pedal close-up (`docs/stage-photoreal-plan.md` 9.5): every control's parameter, range, steps and direction. What the loaded plugins showed has been corrected into sections 3, 4 and 6 and is marked "seen in the plugin's window". No app code changed.
 
 The plugins' pictures are reference for effect type, colour, layout and counts only. Nothing here is to be traced, copied or used as a texture, and no pedal carries a name, logo or the makers' line art.
 
@@ -46,14 +46,14 @@ Left out: nothing is drawn as a rack. The gate, transpose and doubler are header
 
 Signal order: guitar -> Wah -> Compressor -> Overdrive 1 -> Overdrive 2 -> amp (its own spring reverb and tremolo are on the amp) -> cab -> EQ -> Chorus -> Delay -> Reverb. The wah has its own page ahead of Pre FX; the manual does not state the order in a sentence, the order of the pages gives it.
 
-Shared look: a flat brushed-aluminium top plate, the same pale silver on every pedal (`#C1C1C1`), set into a body whose colour shows as a rim round the plate and as the skirt below it. So from above each pedal reads as silver with a coloured edge; from the player's side the coloured skirt shows. Chicken-head pointer knobs (cream, with a grey and a taupe set as well: most likely taupe on the compressor and grey on the reverb, not confirmed), one footswitch bottom centre. The lamp is white in the plugin's lamp picture; where it sits on each pedal was not seen.
+Shared look: a flat brushed-aluminium top plate, the same pale silver on every pedal (`#C1C1C1`), set into a body whose colour shows as a rim round the plate and as the skirt below it. So from above each pedal reads as silver with a coloured edge; from the player's side the coloured skirt shows. Seen in the plugin's window: cream chicken-head pointer knobs on every pedal (a knob that is out of use is drawn dark grey), each in a thin numbered scale ring of the pedal's own colour; one chrome footswitch on a hex nut at the bottom centre; a small lamp to the right of the footswitch, bright blue-white when lit and a dark hole when not; the lettering is in the pedal's colour, the name in a script hand (not ours to copy).
 
 ### Before the amp (the pedalboard)
 
 | # | Effect | Stomp box? | Main colour (about) | Knobs | Footswitches | Other |
 |---|---|---|---|---|---|---|
-| 0 | Wah, with an auto-wah mode | A treadle pedal, not a box | Black, dark grey rubber tread `#4B4B4B` | 0 on the pedal (its four settings are drawn beside it) | 0 (the treadle; on/off is a switch beside it) | Long rocker, slightly wider at one end (the top in the plugin's picture) than the other, a pivot pin showing on each side at mid length |
-| 1 | Compressor | Yes | Warm grey (taupe) body: rim `#868377`, skirt `#45433B` | 3, two at the top and one centred below | 1 | A mini toggle between the top two knobs |
+| 0 | Wah, with an auto-wah mode | A treadle pedal, not a box | Black, dark grey ribbed rubber tread `#4B4B4B` in a brushed silver frame | 0 on the pedal (its four settings are drawn beside it) | 0 (the treadle; on/off is a switch beside it) | Long rocker, slightly wider at the toe (the top in the plugin's picture) than the heel, a pivot pin showing on each side at mid length. The treadle tilts with its position: heel down at 0 %, toe down at 100 % |
+| 1 | Compressor | Yes | Warm grey (taupe) body: rim `#868377`, skirt `#45433B` | 3, two at the top and one centred below | 1 | A mini toggle between the top two knobs; a row of eleven small dots across the face below the knobs (a gain-reduction meter: not a parameter, so nothing the Stage can light) |
 | 2 | Overdrive | Yes | Teal body: rim `#478B8A`, skirt `#1D4B4A` | 4, two by two | 1 | Nothing else |
 | 3 | Overdrive (second) | Yes | Copper red body: rim `#8A503C`, skirt `#472219` | 4, two by two | 1 | Same layout as the first, colour apart |
 
@@ -62,7 +62,7 @@ Shared look: a flat brushed-aluminium top plate, the same pale silver on every p
 | # | Effect | Stomp box? | Main colour (about) | Knobs | Footswitches | Other |
 |---|---|---|---|---|---|---|
 | 4 | Chorus | Yes, standard size | Blue-grey body: rim `#7C8C91`, skirt `#404A4F` | 3, two at the top and one centred below | 1 | Nothing else |
-| 5 | Delay (stereo, tap tempo) | Yes, double width (about 1.2 wide to 1 deep) | Amber-brown body: rim `#99652D`, skirt `#523018` | 6: one each side of the read-out, four in a row below | 2, bottom left and bottom right | A wide grey-green read-out (`#626A5E`) at the top centre; two mini toggles above it |
+| 5 | Delay (stereo, tap tempo) | Yes, double width (about 1.2 wide to 1 deep) | Amber-brown body: rim `#99652D`, skirt `#523018` | 6: one each side of the read-out, four in a row below | 2, bottom left and bottom right, a lamp on the inner side of each | A wide grey-green read-out (`#626A5E`) at the top centre; two mini toggles above it. The right footswitch (tap tempo) is drawn black instead of chrome while it has no effect |
 | 6 | Reverb | Yes, about one and a quarter standard widths | Dark grey body: rim `#727170`, skirt `#393837` | 5: three in a row at the top, two below at the outer edges | 1 | Nothing else |
 
 Left out: the amp's own reverb and tremolo knobs (part of the amp face), the attenuator, gate, transpose, doubler and the 9-band EQ panel. None is a pedal.
@@ -73,24 +73,24 @@ Noticed along the way: this version of the plugin holds pictures of the combo in
 
 Signal order: bass -> Compressor -> Auto-wah -> Octaver -> Fuzz -> preamp pedal (one of two) -> cab -> EQ -> Chorus -> Delay. The manual says the auto-wah sits after the compressor by design.
 
-Shared look of the six effect pedals: matte, single-colour pastel enclosures with soft rounded edges and a darker base of the same hue, black round knobs with a white pointer line, one large dark round footswitch at the bottom centre with a small lamp to its left (blue-white when lit). Each face carries pale line art in the plugin; that is the maker's artwork and is not to be imitated.
+Shared look of the six effect pedals: matte, single-colour pastel enclosures with soft rounded edges and a darker base of the same hue, large black knobs with a flat grip across them and a white pointer line, one chrome footswitch on a hex nut at the bottom centre with a small lamp to its left (bright blue when lit, a dark bead when not: seen in the plugin's window). Each face carries thin dark line art in the plugin; that is the maker's artwork and is not to be imitated.
 
 ### Before the preamp (the pedalboard)
 
 | # | Effect | Stomp box? | Main colour (about) | Knobs | Footswitches | Other |
 |---|---|---|---|---|---|---|
-| 1 | Compressor | Yes | Pale sage green `#A8BC98` (lit top `#D7E0D0`, base `#2D3823`) | 3, two at the top and one centred below | 1 | Nothing else |
+| 1 | Compressor | Yes | Pale sage green `#A8BC98` (lit top `#D7E0D0`, base `#2D3823`) | 3, two at the top and one centred below | 1 | A row of twelve small dark lamps across the face above the footswitch (a gain-reduction meter: not a parameter, so nothing the Stage can light) |
 | 2 | Auto-wah (envelope filter) | Yes, a box, not a treadle | Lilac `#B8A6BA` (base `#524254`) | 4, two by two | 1 | Nothing else |
 | 3 | Octaver | Yes | Sand `#C2AB8E` (base `#5F4B32`) | 3, two at the top and one centred below | 1 | Nothing else |
 | 4 | Fuzz | Yes | Dusty rose `#A6797A` (base `#2D1716`) | 4, two by two | 1 | Nothing else |
-| 5 | Preamp pedal, one of two (the Stage's `b7k` / `vdu`) | Yes, double width (about 1.2 wide to 1 deep) | `b7k`: black face `#484648` on a brushed silver body `#777475`. `vdu`: brushed silver face `#B9B6B8` on the same body | 8, two rows of four | 2, bottom left and bottom right, a lamp above each | Four mini toggles between the knob rows, two in each half. This is the pedal the Stage stands on the cab today |
+| 5 | Preamp pedal, one of two (the Stage's `b7k` / `vdu`) | Yes, double width (about 1.2 wide to 1 deep) | `b7k`: black face `#484648` on a brushed silver body `#777475`. `vdu`: brushed silver face `#B9B6B8` on the same body | 8, two rows of four | 2, bottom left and bottom right, a blue lamp above each | Four mini toggles, one above the other in the middle of each half, each with three positions. Both models have the same controls in the same places (seen in the plugin's window). This is the pedal the Stage stands on the cab today |
 
 ### After the cab (drawn as pedals too)
 
 | # | Effect | Stomp box? | Main colour (about) | Knobs | Footswitches | Other |
 |---|---|---|---|---|---|---|
 | 6 | Chorus | Yes, standard size | Pale blue-grey `#AAB8C2` (base `#37434C`) | 3, two at the top and one centred below | 1 | A mini toggle between the top two knobs |
-| 7 | Delay (tape style, tap tempo) | Yes, double width | Dusty rose `#AB8488` (base `#4B2F32`), close to the fuzz | 6: one each side of the read-out, four in a row below | 2, bottom left and bottom right | A wide blue-grey read-out (`#788793`) at the top centre; two mini toggles above it |
+| 7 | Delay (tape style, tap tempo) | Yes, double width | Dusty rose `#AB8488` (base `#4B2F32`), close to the fuzz | 6: one each side of the read-out, four in a row below | 2, bottom left and bottom right, a lamp on the inner side of each | A wide blue-grey read-out (`#788793`) at the top centre; two mini toggles above it |
 
 Left out: the 9-band EQ (drawn as a black rack unit with slots lit violet, the only rack in the three plugins), the gate and transpose.
 
@@ -99,15 +99,15 @@ Left out: the 9-band EQ (drawn as a black rack unit with slots lit violet, the o
 - Sizes are not given by the plugins; proportions are. Every standard pedal is about 1 : 1.65 (a common 66 x 122 mm box fits). The double-width ones (the three tap delays and the bass preamp) are about 1.2 : 1 (roughly 145 x 120 mm). Tone King's reverb is in between.
 - Each plugin has its own family look, which is what makes the board change visibly with the plugin: Nolly is saturated brushed colour, Tone King is silver tops with coloured edges and pointer knobs, Darkglass is matte pastel. The six tables above give 4, 3 (plus a wah) and 4 (plus the preamp pedal) pedals before the amp.
 - Whether the board shows only the pedals before the amp, or the after-amp pedals too, is the owner's call. Real boards carry delay and reverb, and all three plugins draw them as pedals, but they sit after the cab in the signal, which a board in front of the amp cannot be literal about.
-- Lamp colours seen: Nolly violet, Tone King white, Darkglass blue-white. See section 6 before lighting any of them: until the engine follows the switches, a pedal's lamp is drawn dark on every pedal alike.
+- Lamp colours seen: Nolly violet (above the footswitch, in the middle of the face), Tone King blue-white (right of the footswitch), Darkglass blue (left of the footswitch). See sections 6 and 8 before lighting any of them: until the engine follows the switches, a pedal's lamp is drawn dark on every pedal alike.
 - The colours are sampled from the plugins' own pictures (shaded renders), so treat each as "about".
 
 ## 6. Can Live Room tell which pedals are switched on?
 
-Yes in principle, from the plugin's parameters, not from its saved state. Not built, and not to be drawn until it is.
+Yes, from the plugin's parameters, not from its saved state. Confirmed with the loaded plugins (section 8): every switch below exists under this name, may be set by Live Room, reads `Off` at 0 and `On` at 1, and the plugin's own window lights the lamp at 1. Not built in the engine yet, and not to be drawn until it is.
 
 What exists today:
-- Every pedal has its own on/off parameter, and each page has a section switch above them. The phone already lists and turns them (`Remote::describePlugin` in `Source/Remote.cpp`, drawn by `stomp()` in `Assets/remote.html`), so the names below are the ones the plugins report to Live Room now. They were read from `Assets/remote.html`, not re-read from the plugins for this note.
+- Every pedal has its own on/off parameter, and each page has a section switch above them. The phone already lists and turns them (`Remote::describePlugin` in `Source/Remote.cpp`, drawn by `stomp()` in `Assets/remote.html`), so the names below are the ones the plugins report to Live Room now. They were first read from `Assets/remote.html` and then checked against the loaded plugins by `Tests/plugin_pedals.py`: all are right.
 - The engine already follows other parameters of these plugins for the Stage: `Engine::followPluginAmps` (`Source/Engine.cpp`) looks parameters up by name when the plugin instance changes and reads `getValue()` on the message thread ("Amp Type", "Cab Type (Unlinked)", "Amp/Cab Linked", "Preamp Model", "Cab Type"). Pedal switches can be followed the same way: no audio-thread work, no lock, no plugin call that is not safe (the value is JUCE's cached copy).
 
 | Plugin | Section switch | Pedal switches |
@@ -118,9 +118,10 @@ What exists today:
 
 What a later change must get right:
 - A pedal is heard only when its own switch and its section's switch are both on. A lit lamp must mean both.
-- Check each switch's direction with the real plugin. Nolly's "Amp/Cab Linked" already reads the opposite way to its name, and Nolly's binary still carries "bypass" names for the pedal switches beside the "active" ones.
+- Direction, checked: every pedal switch and every section switch in all three plugins is `Off` at 0 and `On` at 1. (Nolly's binary still carries "bypass" names beside the "active" ones; the parameters it reports are the "active" ones.) The bass preamp pedal has two lamps: the left one is `Preamp Distortion`, the right one is `Preamp Section Active`, and with the section off the plugin dims the whole pedal.
 - Changes arrive from four places and all must move the picture: the plugin's own window, the phone, a plugin preset, and a saved band or scene being put back.
 - The saved state is the plugin's own opaque block. The factory preset files do show readable keys (`compressorActive`, `overdrive1Active`, `fuzzActive`, `sectionActive` and so on), but the format is undocumented and may change with a plugin update: do not parse it. Ask the loaded plugin. A player whose plugin is not loaded (failed to load, or crashed) therefore has no known pedal state, and the board must have a look for "not known" that is not "off".
+- With a section switched off, the plugin's own window dims that page's sign and leaves the page for the amp's.
 - In the factory default of all three plugins every pedal before the amp is off (Tone King's wah section too; its delay and reverb after the amp are on). A board that drew only switched-on pedals would be empty for a new player, so the board should show the plugin's pedals whether on or off, and the lamp, if ever drawn, carries the state.
 
 How to test it when it is built (test copy in `build-drums`, own data folder, output muted, owner's OK if the band may be playing):
@@ -143,7 +144,211 @@ Maker's pages:
 
 In the repo: `Source/Engine.cpp` (`pluginsFor`, `followPluginAmps`), `Source/Engine.h`, `Source/StageArt.cpp`, `Source/Art.h`, `art/amps.py`, `Assets/remote.html` (`drawNolly`, `drawToneKing`, `drawDarkglass`), `Source/Remote.cpp`.
 
-Not checked:
-- No plugin window was opened. Tone King's and Darkglass's knobs, footswitch caps, lamps and lettering are separate layers in the plugin, so their knob counts come from the knob shadows in the background pictures matched against the manuals' control lists (they agree for every pedal); which Tone King pedal wears which knob colour is a guess, and where Tone King's lamps sit was not seen.
-- Nolly's pictures are from the 1.0.0 manual; the installed plugin is 1.0.2.
-- The parameter names in section 6 were not re-read from the plugins, and no switch's direction was tested.
+The loaded plugins (second pass): `Tests/plugin_pedals.py`, and pictures of each plugin's own window taken by the test copy (`/shot`), looked at and not kept. See section 8 for what was and was not confirmed.
+
+Not checked in the first pass, and how it came out in the second:
+- No plugin window had been opened, so Tone King's and Darkglass's knobs, footswitch caps and lamps were guessed from background pictures. The windows have now been seen: the counts were right for every pedal; the knob colours, lamp places and footswitches in sections 3 and 4 are corrected from them.
+- Nolly's pictures were from the 1.0.0 manual; the installed 1.0.2 draws the same six pedals with the same controls.
+- The parameter names and each switch's direction are now tested (sections 6 and 8).
+
+## 8. Every control and its parameter, with the plugins loaded
+
+For the live Stage's pedal close-up (`docs/stage-photoreal-plan.md` 9.5), which asked five things of plugin-host. Checked on 2026-12-09 with Archetype Nolly X 1.0.2, Tone King Imperial MKII X 1.0.0 and Darkglass Ultimate 1.0.1 loaded as VST3 in a test copy (`build-drums`, its own data folder, no inputs, muted), by `Tests/plugin_pedals.py`.
+
+### 8.1 The five answers
+
+1. **Names, and which knob is which.** Every name in 9.5 is right: each parameter exists under exactly that name and is one Live Room may set (automatable). The tables in 8.3 give each control's place on its pedal's face, read from the plugins' own windows.
+2. **Direction.** Every on/off switch on or beside the pedals, the section switches included, reads `Off` at 0 and `On` at 1: 10 in Nolly, 10 in Tone King, 13 in Darkglass. The plugin's window lights the pedal's lamp at 1. No switch runs backwards.
+3. **Steps and words.** In the tables. Two-position toggles are 0 and 1, three-position ones 0, 0.5 and 1, the note choices 21 steps (`k / 20`). Knobs are continuous. The words are the plugin's own (`getText`).
+4. **Tap tempo is not a parameter**, in any of the three, automatable or not (each plugin's whole list was read: 161, 100 and 98 parameters a person would use, plus 2,080 named "MIDI CC" each, and none hidden). But the tempo it sets is one: `Delay-2 Tempo` (Nolly) and `Delay Tempo` (the other two), 40 to 240 BPM, linear (`value = (BPM - 40) / 200`). Pressing the plugin's own tap footswitch five times 0.4 s apart moved that parameter from 120.0 to 147.5, 147.8 and 146.7 BPM in the three plugins while the delay's Sync read `Tap`. So Live Room can back a tap footswitch itself: time the presses, write the tempo. It has an effect only while Sync reads `Tap`. With Sync on `Daw` or `Free`, Nolly's footswitch left the tempo alone, and Tone King draws its footswitch black.
+5. **The plugin's own window follows a parameter set from the host.** Seen for all three, with the window open while `param` (`setValueNotifyingHost`) was sent: lamps light and go dark, toggles move, knobs turn to the new angle, the delays' read-outs change their words and numbers, the wah's treadle tilts, the bass preamp pedal swaps model and dims when bypassed. The preset name gains a `*` (edited) at the first write.
+
+### 8.2 What else the close-up needs to know
+
+- **A knob's sweep.** In all three plugins a knob at 0 points to about 7 o'clock and at 1 to about 5 o'clock, clockwise through 12.
+- **The TIME knobs do two jobs.** On every delay the one TIME knob sets the time in milliseconds while Sync reads `Ms` or `Free`, and the note length while Sync reads anything else; these are two parameters (`... Time` and `... SyncNote` / `Note` / `Sync Note`). The read-out shows whichever is in use. Seen on Tone King (the knob stands at the note's value while Sync reads `Tap`, at the time's while it reads `Free`); by the manuals for the others.
+- **Tone King's TIME R** is drawn dark and does nothing while Mode reads `Single`.
+- **The tempo has no knob.** It lives in the read-out (typed, dragged, or tapped).
+- **The bass preamp's four toggles** are down at 0, in the middle at 0.5 and up at 1 (seen). The frequency toggles' words match the legend printed beside them, top to bottom. The words the plugin gives for ATTACK (`Cut`, `Boost`, `Neutral`) and GRUNT (`Neutral`, `Cut`, `Boost`) do not follow one order, and which is which was not checked by ear: show the plugin's own word for the position, never one of ours.
+- **The bass preamp's second set of tone controls.** `Preamp Unlinked Bass`, `Preamp Unlinked Low-Mids`, `Preamp Unlinked High-Mids`, `Preamp Unlinked Treble`, `Preamp Unlinked Low-Mid Frequency` and `Preamp Unlinked High-Mid Frequency` exist under those names with the same ranges and steps as the first set (confirmed). That the pedal's knobs turn this set while `Preamp EQ Link` and `Preamp Distortion` are both off is how the phone page already treats it (`drawDarkglass` in `Assets/remote.html`); it was not re-checked here.
+- **The gain-reduction dots** on Tone King's and Darkglass's compressors are meters, not parameters. Nothing can light them truthfully; leave them dark or leave them out.
+- **A section switched off:** the plugin's window dims that page's sign and goes to the amp's page. The pedals' own switches keep their values.
+- **Finding the parameters.** Each plugin lists over 2,100 parameters, so look the names up once when the plugin instance changes (as `followPluginAmps` does), not at every read.
+
+### 8.3 The controls
+
+Every row is **confirmed** with the loaded plugin unless its note says otherwise: the name, that it may be set, its words, and that a value set from the host reads back in those words (`Tests/plugin_pedals.py` checks all of it). The place on the face and the way a toggle leans were read from pictures of the plugin's window. Ranges are what the knob reads at 0 and at 1; the middle reading is given because several are not straight lines.
+
+#### Archetype Nolly X
+
+Section switches (2 steps, `Off` 0, `On` 1): `Active Pre FX Section`, `Active Post FX Section`.
+
+| Pedal | Control (the plugin's label) | Where on the face | Parameter | Range or steps, low to high | Notes |
+|---|---|---|---|---|---|
+| Compressor | COMP | top left | `Compressor Compression` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | LEVEL | top right | `Compressor Level` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | ATTACK | centre, below the knobs | `Compressor Attack` | 2 steps: `Smooth` 0 (left), `Snappy` 1 (right) |  |
+|  | footswitch | bottom centre | `Compressor Active` | 2 steps: `Off` 0, `On` 1 | lamp above it, centre |
+| Overdrive 1 | DRIVE | top left | `Overdrive-1 Drive` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | LEVEL | top right | `Overdrive-1 Level` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | TONE | bottom centre | `Overdrive-1 Tone` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | bright (a shelf sign) | between the top knobs | `Overdrive-1 Bright` | 2 steps: `Off` 0 (down), `On` 1 (up) |  |
+|  | footswitch | bottom centre | `Overdrive-1 Active` | 2 steps: `Off` 0, `On` 1 |  |
+| Delay 1 | MIX | top left | `Delay-1 Mix` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | FBK | top right | `Delay-1 Feedback` | `0 %` to `90 %` (middle `45 %`) |  |
+|  | TIME | bottom left | `Delay-1 Time` | `50 ms` to `1000 ms` (middle `525 ms`) | the time while Sync reads Ms |
+|  | TIME, in Note | the same knob | `Delay-1 SyncNote` | 21 steps: `1/64T` to `1/1D` | the note while Sync reads Note; shown in the read-out |
+|  | TONE | bottom right | `Delay-1 Tone` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | NOTE / MS | centre of the four knobs | `Delay-1 Sync` | 2 steps: `Ms` 0 (down), `Note` 1 (up) |  |
+|  | footswitch | bottom centre | `Delay-1 Active` | 2 steps: `Off` 0, `On` 1 |  |
+| Overdrive 2 | GAIN | top left | `Overdrive-2 Gain` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | LEVEL | top right | `Overdrive-2 Level` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | BASS | bottom left | `Overdrive-2 Bass` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | TREBLE | bottom right | `Overdrive-2 Treble` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | footswitch | bottom centre | `Overdrive-2 Active` | 2 steps: `Off` 0, `On` 1 |  |
+| Delay 2 (after the amp) | MIX | top left, beside the read-out | `Delay-2 Mix` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | FEEDBACK | top right, beside the read-out | `Delay-2 Feedback` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | low cut (a sign) | lower row, 1st | `Delay-2 Low Cut` | `60 Hz` to `500 Hz` (middle `280 Hz`) |  |
+|  | TIME | lower row, 2nd | `Delay-2 Time` | `21.00 ms` to `3000.00 ms` (middle `1510.50 ms`) | the time while Sync reads Free |
+|  | TIME, synced | the same knob | `Delay-2 Note` | 21 steps: `1/64T` to `1/1D` | the note while Sync reads Daw or Tap |
+|  | MOD | lower row, 3rd | `Delay-2 Mod` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | high cut (a sign) | lower row, 4th | `Delay-2 High Cut` | `500 Hz` to `5.00 kHz` (middle `2.75 kHz`) |  |
+|  | SYNC | above the read-out, left | `Delay-2 Sync` | 3 steps: `Free` 0 (left), `Daw` 0.5 (middle), `Tap` 1 (right) |  |
+|  | PING-PONG | above the read-out, right | `Delay-2 Ping Pong` | 2 steps: `Off` 0 (left), `On` 1 (right) |  |
+|  | read-out, tempo | read-out, right half | `Delay-2 Tempo` | `40.0 BPM` to `240.0 BPM` (middle `140.0 BPM`) | no knob on the pedal: typed or dragged in the read-out, or tapped |
+|  | ENGAGE | bottom left | `Delay-2 Active` | 2 steps: `Off` 0, `On` 1 | lamp to its right |
+|  | TAP TEMPO | bottom right | none | none | no parameter: see Tap tempo |
+| Reverb (after the amp) | MIX | top left | `Reverb Mix` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | DECAY | top right | `Reverb Decay` | `1.00s` to `8.50s` (middle `4.75s`) |  |
+|  | low cut (a sign) | bottom left | `Reverb Low Cut` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | high cut (a sign) | bottom right | `Reverb High Cut` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | footswitch | bottom centre | `Reverb Active` | 2 steps: `Off` 0, `On` 1 |  |
+
+#### Tone King Imperial MKII X
+
+Section switches (2 steps, `Off` 0, `On` 1): `Wah Section Active`, `Pre FX Section Active`, `Post FX Section Active`.
+
+| Pedal | Control (the plugin's label) | Where on the face | Parameter | Range or steps, low to high | Notes |
+|---|---|---|---|---|---|
+| Wah | the treadle | the whole pedal | `Wah Position` | `0 %` to `100 %` (middle `50 %`) | 0 % heel down, 100 % toe down |
+|  | WAH | beside the pedal, not on it | `Wah Section Active` | 2 steps: `Off` 0, `On` 1 | the wah's on and off |
+|  | AUTO-WAH | beside the pedal | `Auto-Wah Active` | 2 steps: `Off` 0, `On` 1 |  |
+|  | ATTACK | beside the pedal | `Auto-Wah Attack` | `10.0 ms` to `1000.0 ms` (middle `505.0 ms`) |  |
+|  | RELEASE | beside the pedal | `Auto-Wah Release` | `10.0 ms` to `1000.0 ms` (middle `505.0 ms`) |  |
+|  | SENSITIVITY | beside the pedal | `Auto-Wah Sensitivity` | `0 %` to `100 %` (middle `50 %`) |  |
+| Compressor | COMP | top left | `Compressor Compression` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | VOLUME | top right | `Compressor Volume` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | BLEND | bottom centre | `Compressor Blend` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | FAST / SLOW | between the top knobs | `Compressor Speed` | 2 steps: `Slow` 0 (down), `Fast` 1 (up) |  |
+|  | footswitch | bottom centre | `Compressor Active` | 2 steps: `Off` 0, `On` 1 | lamp to its right |
+| Overdrive 1 | DRIVE | top left | `Overdrive 1 Drive` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | LEVEL | top right | `Overdrive 1 Level` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | TREBLE | bottom left | `Overdrive 1 Treble` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | BASS | bottom right | `Overdrive 1 Bass` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | footswitch | bottom centre | `Overdrive 1 Active` | 2 steps: `Off` 0, `On` 1 | lamp to its right |
+| Overdrive 2 | DRIVE | top left | `Overdrive 2 Drive` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | LEVEL | top right | `Overdrive 2 Level` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | TREBLE | bottom left | `Overdrive 2 Treble` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | BASS | bottom right | `Overdrive 2 Bass` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | footswitch | bottom centre | `Overdrive 2 Active` | 2 steps: `Off` 0, `On` 1 | lamp to its right |
+| Chorus (after the amp) | MIX | top left | `Chorus Mix` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | RATE | top right | `Chorus Rate` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | DEPTH | bottom centre | `Chorus Depth` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | footswitch | bottom centre | `Chorus Active` | 2 steps: `Off` 0, `On` 1 | lamp to its right |
+| Delay (after the amp) | MIX | top left, beside the read-out | `Delay Mix` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | FEEDBACK | top right, beside the read-out | `Delay Feedback` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | low cut (a sign) | lower row, 1st | `Delay HPF` | `20 Hz` to `800 Hz` (middle `266 Hz`) |  |
+|  | TIME L | lower row, 2nd | `Delay Time L` | `100.0 ms` to `1100.0 ms` (middle `600.0 ms`) | the time while Sync reads Free |
+|  | TIME L, synced | the same knob | `Delay Sync Note L` | 21 steps: `1/64T` to `1/1D` | the note while Sync reads DAW or Tap |
+|  | TIME R | lower row, 3rd | `Delay Time R` | `100.0 ms` to `1100.0 ms` (middle `600.0 ms`) | dark and dead while Mode reads Single |
+|  | TIME R, synced | the same knob | `Delay Sync Note R` | 21 steps: `1/64T` to `1/1D` |  |
+|  | high cut (a sign) | lower row, 4th | `Delay LPF` | `1.00 kHz` to `16.0 kHz` (middle `4.32 kHz`) |  |
+|  | SYNC | above the read-out, left | `Delay Sync` | 3 steps: `Free` 0 (left), `DAW` 0.5 (middle), `Tap` 1 (right) |  |
+|  | MODE | above the read-out, right | `Delay Stereo Mode` | 2 steps: `Single` 0 (left), `Dual` 1 (right) |  |
+|  | read-out, tempo | read-out, right half | `Delay Tempo` | `40.0 BPM` to `240.0 BPM` (middle `140.0 BPM`) | no knob on the pedal |
+|  | ENGAGE | bottom left | `Delay Active` | 2 steps: `Off` 0, `On` 1 | lamp to its right |
+|  | TAP TEMPO | bottom right | none | none | no parameter; drawn black and dead unless Sync reads Tap |
+| Reverb (after the amp) | MIX | top left | `Reverb Mix` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | PRE DELAY | top centre | `Reverb Pre-Delay` | `1.0 ms` to `200.0 ms` (middle `63.7 ms`) |  |
+|  | DECAY | top right | `Reverb Decay` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | low cut (a sign) | lower left | `Reverb Low Cut` | `20 Hz` to `800 Hz` (middle `215 Hz`) |  |
+|  | high cut (a sign) | lower right | `Reverb High Cut` | `800 Hz` to `12.0 kHz` (middle `3.60 kHz`) |  |
+|  | footswitch | bottom centre | `Reverb Active` | 2 steps: `Off` 0, `On` 1 | lamp to its right |
+
+#### Darkglass Ultimate
+
+Section switches (2 steps, `Off` 0, `On` 1): `Pre-FX Section Active`, `Preamp Section Active`, `Post FX Section Active`.
+
+| Pedal | Control (the plugin's label) | Where on the face | Parameter | Range or steps, low to high | Notes |
+|---|---|---|---|---|---|
+| Compressor | COMP | top left | `Compressor Compression` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | LEVEL | top right | `Compressor Level` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | BLEND | bottom centre | `Compressor Blend` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | footswitch | bottom centre | `Compressor Active` | 2 steps: `Off` 0, `On` 1 | lamp to its left |
+| Auto-wah | SENSITIVITY | top left | `Auto-Wah Sensitivity` | `+18.0 dB` to `+54.0 dB` (middle `+36.0 dB`) |  |
+|  | RANGE | top right | `Auto-Wah Range` | `600 Hz` to `1.70 kHz` (middle `1.15 kHz`) |  |
+|  | ATTACK | bottom left | `Auto-Wah Attack` | `100.00 ms` to `1000.00 ms` (middle `550.00 ms`) |  |
+|  | DECAY | bottom right | `Auto-Wah Decay` | `100.00 ms` to `1000.00 ms` (middle `550.00 ms`) |  |
+|  | footswitch | bottom centre | `Auto-Wah Active` | 2 steps: `Off` 0, `On` 1 | lamp to its left |
+| Octaver | OCTAVE 1 | top left | `Octaver Octave 1` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | OCTAVE 2 | top right | `Octaver Octave 2` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | DRY LEVEL | bottom centre | `Octaver Level` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | footswitch | bottom centre | `Octaver Active` | 2 steps: `Off` 0, `On` 1 | lamp to its left |
+| Fuzz | GAIN | top left | `Fuzz Gain` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | LEVEL | top right | `Fuzz Level` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | TONE | bottom left | `Fuzz Tone` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | MIX | bottom right | `Fuzz Mix` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | footswitch | bottom centre | `Fuzz Active` | 2 steps: `Off` 0, `On` 1 | lamp to its left |
+| The preamp pedal (both models alike) | which pedal | not on the pedal | `Preamp Model` | 2 steps: `B7K` / `VDU` | already followed |
+|  | MASTER | top row, 1st | `Preamp Master` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | BLEND | top row, 2nd | `Preamp Blend` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | LEVEL | top row, 3rd | `Preamp Level` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | DRIVE | top row, 4th | `Preamp Drive` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | BASS | bottom row, 1st | `Preamp Bass` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | LO MIDS | bottom row, 2nd | `Preamp Low-Mids` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | HI MIDS | bottom row, 3rd | `Preamp High-Mids` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | TREBLE | bottom row, 4th | `Preamp Treble` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | ATTACK | left half, upper toggle | `Preamp Attack` | 3 steps: `Cut` 0 (down), `Boost` 0.5 (middle), `Neutral` 1 (up) |  |
+|  | LO MIDS (frequency) | left half, lower toggle | `Preamp Low-Mid Frequency` | 3 steps: `250 Hz` 0 (down), `1 kHz` 0.5 (middle), `500 Hz` 1 (up) |  |
+|  | GRUNT | right half, upper toggle | `Preamp Grunt` | 3 steps: `Neutral` 0 (down), `Cut` 0.5 (middle), `Boost` 1 (up) |  |
+|  | HI MIDS (frequency) | right half, lower toggle | `Preamp High-Mid Frequency` | 3 steps: `750 Hz` 0 (down), `3 kHz` 0.5 (middle), `1.5 kHz` 1 (up) |  |
+|  | DISTORTION | bottom left | `Preamp Distortion` | 2 steps: `Off` 0, `On` 1 | lamp above it |
+|  | BYPASS | bottom right | `Preamp Section Active` | 2 steps: `Off` 0, `On` 1 | lamp above it; off dims the whole pedal |
+|  | DISTORTION EQ LINK | beside the pedal, not on it | `Preamp EQ Link` | 2 steps: `Off` 0, `On` 1 |  |
+| Chorus (after the cab) | RATE | top left | `Chorus Rate` | `0.32 Hz` to `3.85 Hz` (middle `1.44 Hz`) |  |
+|  | DEPTH | top right | `Chorus Depth` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | MIX | bottom centre | `Chorus Mix` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | STEREO | between the top knobs | `Chorus Stereo` | 2 steps: `Off` 0 (down), `On` 1 (up) |  |
+|  | footswitch | bottom centre | `Chorus Active` | 2 steps: `Off` 0, `On` 1 | lamp to its left |
+| Delay (after the cab) | MIX | top left, beside the read-out | `Delay Mix` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | FEEDBACK | top right, beside the read-out | `Delay Feedback` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | TONE | lower row, 1st | `Delay Tone` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | TIME | lower row, 2nd | `Delay Time` | `7.0 ms` to `6000.0 ms` (middle `1894.7 ms`) | the time while Sync reads Free |
+|  | TIME, synced | the same knob | `Delay Sync Note` | 21 steps: `1/64T` to `1/1D` | the note while Sync reads App or Tap |
+|  | TAPE SAT | lower row, 3rd | `Delay Tape Saturation` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | TAPE MOD | lower row, 4th | `Delay Modulation` | `0 %` to `100 %` (middle `50 %`) |  |
+|  | SYNC | above the read-out, left | `Delay Sync` | 3 steps: `Free` 0 (left), `App` 0.5 (middle), `Tap` 1 (right) |  |
+|  | PING PONG | above the read-out, right | `Delay Ping Pong` | 2 steps: `Off` 0 (left), `On` 1 (right) |  |
+|  | read-out, tempo | read-out, right half | `Delay Tempo` | `40.0 BPM` to `240.0 BPM` (middle `140.0 BPM`) | no knob on the pedal |
+|  | BYPASS | bottom left | `Delay Active` | 2 steps: `Off` 0, `On` 1 | lamp to its right |
+|  | TAP-TEMPO | bottom right | none | none | no parameter; lamp to its left |
+
+### 8.4 Confirmed, and not
+
+Confirmed by the test (it fails if a plugin update changes any of it): 142 parameter names; that each may be set; every toggle's steps and words; every knob's reading at 0, 0.5 and 1; that each takes a value from the host and reads it back; that all 33 on/off switches are `Off` at 0 and `On` at 1; that no parameter is a tap-tempo button.
+
+Confirmed by looking at pictures of the plugins' windows (once, on 2026-12-09; the pictures were not kept): each control's place on its face; which way each toggle leans; lamps lit at 1 for Nolly's compressor, overdrive 1 and delay 2, Tone King's wah switch, compressor, overdrive 1, chorus and delay (and its reverb dark at 0), Darkglass's compressor, fuzz, chorus, delay and both preamp lamps; the knobs' sweep; the window following the host.
+
+Not confirmed:
+- The lamp of a pedal whose switch was not turned on while its window was watched (Nolly's delay 1, overdrive 2 and reverb, Tone King's overdrive 2, Darkglass's auto-wah and octaver): by the plugin's word `On` only.
+- The left position of Nolly's and Darkglass's delay Sync toggles (`Free`): seen in the middle and at the right only; Tone King's was seen at the left.
+- That tap tempo does nothing outside `Tap`: seen on Nolly only, once; Tone King by its black footswitch; Darkglass not at all.
+- Nothing was listened to. That `On` is the position in which the effect is heard rests on the plugin's words, its lamps, and the factory default (`compressorActive false` in `Default.xml` loads as 0, `gateActive true` as 1).
+- Which of ATTACK's and GRUNT's positions cuts and which boosts (8.2).
+- The Audio Unit builds: Live Room hosts these plugins as VST3 only.
+
+### 8.5 Running the check
+
+`python3 Tests/plugin_pedals.py` (about a minute): makes a band of two guitars and a bass with no inputs in its own data folder, loads the three plugins, checks every row above and stops its copy. `--dump <folder>` writes each plugin's parameters as JSON; `--every` lists the parameters Live Room may not set (none today). `--look <folder>` opens each plugin's window on the Mac's screen, sets parameters from the host and saves pictures to look at, then presses the tap footswitches.
+
+One thing to know about `--look`: the pages of a plugin's window are turned by a press sent to the window, and these plugins take a press only where their window is the top one on the screen at that point. With another app's window over the plugin's (the test copy is never the front app), the page does not turn; the run then says "PAGE NOT TURNED" and saves no picture of the wrong page. It worked on the first runs of the evening and not on the later ones. Setting parameters from the host needs no press and always works.

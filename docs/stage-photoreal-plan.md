@@ -1077,49 +1077,51 @@ If the first two cannot be met, the live room does not ship, whatever it looks l
 
 **Labels.** The pedals carry no names and no lettering, and that stays (the makers' artwork is not ours to copy). So in the close-up each control gets a plain label of our own beside it, drawn by the overlay and anchored to the control in 3D: the words the phone already uses ("Drive", "Level", "Tone"). While a knob is turned, its value shows in the plugin's own words (`getText`: "4.5", "-12 dB").
 
-**The map.** One table, `Assets/stage/controls.json`, shared by the art and the app: for each pedal, its controls, each with the model's node, its kind, the plugin's parameter name, and how the node moves. The names below are the ones the phone page finds in the plugins today (`Assets/remote.html`); the counts agree with the knobs the art already models (`art/pedals.py` `BOARDS`).
+**The map.** One table, `Assets/stage/controls.json`, shared by the art and the app: for each pedal, its controls, each with the model's node, its kind, the plugin's parameter name, and how the node moves. **Confirmed by plugin-host on 2026-12-09 with the three plugins loaded** (`Tests/plugin_pedals.py`; every name below was right as first written). The knobs are now listed in the order they sit on the pedal's face: the top row left to right, a semicolon, then the lower row left to right. `docs/plugin-pedals.md` section 8.3 has the full table: each control's place, range, steps, words and direction.
 
 *Archetype Nolly X.* Section switches: `Active Pre FX Section`, `Active Post FX Section`.
 
-| Pedal | Knobs | Other controls | Footswitch |
+| Pedal | Knobs, in face order | Other controls | Footswitch |
 |---|---|---|---|
-| Compressor | `Compressor Compression`, `Compressor Level` | Toggle: `Compressor Attack` | `Compressor Active` |
-| Overdrive 1 | `Overdrive-1 Drive`, `Overdrive-1 Tone`, `Overdrive-1 Level` | Toggle: `Overdrive-1 Bright` | `Overdrive-1 Active` |
-| Delay 1 | `Delay-1 Mix`, `Delay-1 Feedback`, `Delay-1 Tone`, `Delay-1 Time` | Toggle: `Delay-1 Sync`. Read-out: `Delay-1 SyncNote` | `Delay-1 Active` |
-| Overdrive 2 | `Overdrive-2 Gain`, `Overdrive-2 Bass`, `Overdrive-2 Treble`, `Overdrive-2 Level` | | `Overdrive-2 Active` |
-| Delay 2 (after the amp) | `Delay-2 Mix`, `Delay-2 Feedback`, `Delay-2 Mod`, `Delay-2 Time`, `Delay-2 Low Cut`, `Delay-2 High Cut` | Toggles: `Delay-2 Sync`, `Delay-2 Ping Pong`. Read-out: `Delay-2 Note`, `Delay-2 Tempo` | `Delay-2 Active`; the second is tap tempo |
-| Reverb (after the amp) | `Reverb Mix`, `Reverb Decay`, `Reverb Low Cut`, `Reverb High Cut` | | `Reverb Active` |
+| Compressor | `Compressor Compression`, `Compressor Level` | Toggle below the knobs: `Compressor Attack` (`Smooth` 0 left, `Snappy` 1 right) | `Compressor Active` |
+| Overdrive 1 | `Overdrive-1 Drive`, `Overdrive-1 Level`; `Overdrive-1 Tone` | Toggle between the top knobs: `Overdrive-1 Bright` (`Off` 0 down, `On` 1 up) | `Overdrive-1 Active` |
+| Delay 1 | `Delay-1 Mix`, `Delay-1 Feedback`; `Delay-1 Time`, `Delay-1 Tone` | Toggle in the middle: `Delay-1 Sync` (`Ms` 0 down, `Note` 1 up). While it reads `Note` the Time knob sets `Delay-1 SyncNote` (21 steps, `1/64T` to `1/1D`) instead, and the read-out shows whichever is in use | `Delay-1 Active` |
+| Overdrive 2 | `Overdrive-2 Gain`, `Overdrive-2 Level`; `Overdrive-2 Bass`, `Overdrive-2 Treble` | | `Overdrive-2 Active` |
+| Delay 2 (after the amp) | `Delay-2 Mix`, `Delay-2 Feedback` (either side of the read-out); `Delay-2 Low Cut`, `Delay-2 Time`, `Delay-2 Mod`, `Delay-2 High Cut` | Toggles above the read-out: `Delay-2 Sync` (`Free` 0 left, `Daw` 0.5, `Tap` 1 right), `Delay-2 Ping Pong` (`Off` 0 left, `On` 1 right). While Sync is not `Free` the Time knob sets `Delay-2 Note` (21 steps). Read-out only, no knob: `Delay-2 Tempo` (40 to 240 BPM) | Left: `Delay-2 Active`. Right: tap tempo, **not a parameter** (answer 4) |
+| Reverb (after the amp) | `Reverb Mix`, `Reverb Decay`; `Reverb Low Cut`, `Reverb High Cut` | | `Reverb Active` |
 
 *Tone King Imperial MKII X.* Section switches: `Wah Section Active`, `Pre FX Section Active`, `Post FX Section Active`.
 
-| Pedal | Knobs | Other controls | Footswitch |
+| Pedal | Knobs, in face order | Other controls | Footswitch |
 |---|---|---|---|
-| Wah | None on the pedal | The treadle: `Wah Position`. Beside it in the plugin, not on the pedal: `Auto-Wah Active`, `Auto-Wah Attack`, `Auto-Wah Release`, `Auto-Wah Sensitivity` | `Wah Section Active` is its on and off |
-| Compressor | `Compressor Compression`, `Compressor Volume`, `Compressor Blend` | Toggle: `Compressor Speed` | `Compressor Active` |
-| Overdrive 1, Overdrive 2 | `Overdrive N Drive`, `Overdrive N Level`, `Overdrive N Treble`, `Overdrive N Bass` | | `Overdrive N Active` |
-| Chorus (after the amp) | `Chorus Mix`, `Chorus Rate`, `Chorus Depth` | | `Chorus Active` |
-| Delay (after the amp) | `Delay Mix`, `Delay Feedback`, `Delay HPF`, `Delay LPF`, `Delay Time L`, `Delay Time R` | Toggles: `Delay Sync`, `Delay Stereo Mode`. Read-out: `Delay Sync Note L`, `Delay Sync Note R`, `Delay Tempo` | `Delay Active`; the second is tap tempo |
-| Reverb (after the amp) | `Reverb Mix`, `Reverb Decay`, `Reverb Pre-Delay`, `Reverb Low Cut`, `Reverb High Cut` | | `Reverb Active` |
+| Wah | None on the pedal | The treadle: `Wah Position` (0 % heel down, 100 % toe down). Beside it in the plugin, not on the pedal: `Auto-Wah Active`, `Auto-Wah Attack`, `Auto-Wah Release`, `Auto-Wah Sensitivity` | `Wah Section Active` is its on and off (a switch beside the pedal in the plugin) |
+| Compressor | `Compressor Compression`, `Compressor Volume`; `Compressor Blend` | Toggle between the top knobs: `Compressor Speed` (`Slow` 0 down, `Fast` 1 up) | `Compressor Active` |
+| Overdrive 1, Overdrive 2 | `Overdrive N Drive`, `Overdrive N Level`; `Overdrive N Treble`, `Overdrive N Bass` | | `Overdrive N Active` |
+| Chorus (after the amp) | `Chorus Mix`, `Chorus Rate`; `Chorus Depth` | | `Chorus Active` |
+| Delay (after the amp) | `Delay Mix`, `Delay Feedback` (either side of the read-out); `Delay HPF`, `Delay Time L`, `Delay Time R`, `Delay LPF` | Toggles above the read-out: `Delay Sync` (`Free` 0 left, `DAW` 0.5, `Tap` 1 right), `Delay Stereo Mode` (`Single` 0 left, `Dual` 1 right). While Sync is not `Free` the two Time knobs set `Delay Sync Note L` and `Delay Sync Note R` (21 steps). The Time R knob is dark and dead while Mode reads `Single`. Read-out only, no knob: `Delay Tempo` (40 to 240 BPM) | Left: `Delay Active`. Right: tap tempo, **not a parameter**; the plugin draws it black while Sync is not `Tap` |
+| Reverb (after the amp) | `Reverb Mix`, `Reverb Pre-Delay`, `Reverb Decay`; `Reverb Low Cut`, `Reverb High Cut` | | `Reverb Active` |
 
 *Darkglass Ultimate.* Section switches: `Pre-FX Section Active`, `Preamp Section Active`, `Post FX Section Active`.
 
-| Pedal | Knobs | Other controls | Footswitch |
+| Pedal | Knobs, in face order | Other controls | Footswitch |
 |---|---|---|---|
-| Compressor | `Compressor Compression`, `Compressor Blend`, `Compressor Level` | | `Compressor Active` |
-| Auto-wah | `Auto-Wah Sensitivity`, `Auto-Wah Range`, `Auto-Wah Attack`, `Auto-Wah Decay` | | `Auto-Wah Active` |
-| Octaver | `Octaver Octave 1`, `Octaver Level`, `Octaver Octave 2` | | `Octaver Active` |
-| Fuzz | `Fuzz Gain`, `Fuzz Tone`, `Fuzz Level`, `Fuzz Mix` | | `Fuzz Active` |
-| The preamp pedal (`Preamp Model` chooses which of the two; already followed) | `Preamp Master`, `Preamp Blend`, `Preamp Level`, `Preamp Drive`; `Preamp Bass`, `Preamp Low-Mids`, `Preamp High-Mids`, `Preamp Treble` | Toggles: `Preamp Attack`, `Preamp Grunt`, `Preamp Low-Mid Frequency`, `Preamp High-Mid Frequency`. Not on the pedal: `Preamp EQ Link`, and with the link off and distortion off the four tone knobs are the plugin's second set (`Preamp Unlinked Bass` and so on), as the phone shows | `Preamp Section Active` (bypass) and `Preamp Distortion` |
-| Chorus (after the cab) | `Chorus Rate`, `Chorus Depth`, `Chorus Mix` | Toggle: `Chorus Stereo` | `Chorus Active` |
-| Delay (after the cab) | `Delay Mix`, `Delay Feedback`, `Delay Tone`, `Delay Time`, `Delay Tape Saturation`, `Delay Modulation` | Toggles: `Delay Sync`, `Delay Ping Pong`. Read-out: `Delay Sync Note`, `Delay Tempo` | `Delay Active`; the second is tap tempo |
+| Compressor | `Compressor Compression`, `Compressor Level`; `Compressor Blend` | | `Compressor Active` |
+| Auto-wah | `Auto-Wah Sensitivity`, `Auto-Wah Range`; `Auto-Wah Attack`, `Auto-Wah Decay` | | `Auto-Wah Active` |
+| Octaver | `Octaver Octave 1`, `Octaver Octave 2`; `Octaver Level` (the dry level) | | `Octaver Active` |
+| Fuzz | `Fuzz Gain`, `Fuzz Level`; `Fuzz Tone`, `Fuzz Mix` | | `Fuzz Active` |
+| The preamp pedal (`Preamp Model` chooses which of the two, `B7K` 0, `VDU` 1; already followed; both have the same controls in the same places) | `Preamp Master`, `Preamp Blend`, `Preamp Level`, `Preamp Drive`; `Preamp Bass`, `Preamp Low-Mids`, `Preamp High-Mids`, `Preamp Treble` | Toggles, three positions each, 0 down, 0.5 middle, 1 up: in the left half `Preamp Attack` above `Preamp Low-Mid Frequency`, in the right half `Preamp Grunt` above `Preamp High-Mid Frequency`. Not on the pedal: `Preamp EQ Link`, and with the link off and distortion off the four tone knobs are the plugin's second set (`Preamp Unlinked Bass` and so on, names confirmed), as the phone shows | Left, with its own lamp: `Preamp Distortion`. Right, with its own lamp: `Preamp Section Active` (bypass); off, the plugin dims the whole pedal |
+| Chorus (after the cab) | `Chorus Rate`, `Chorus Depth`; `Chorus Mix` | Toggle between the top knobs: `Chorus Stereo` (`Off` 0 down, `On` 1 up) | `Chorus Active` |
+| Delay (after the cab) | `Delay Mix`, `Delay Feedback` (either side of the read-out); `Delay Tone`, `Delay Time`, `Delay Tape Saturation`, `Delay Modulation` | Toggles above the read-out: `Delay Sync` (`Free` 0 left, `App` 0.5, `Tap` 1 right), `Delay Ping Pong` (`Off` 0 left, `On` 1 right). While Sync is not `Free` the Time knob sets `Delay Sync Note` (21 steps). Read-out only, no knob: `Delay Tempo` (40 to 240 BPM) | Left: `Delay Active`. Right: tap tempo, **not a parameter** |
 
-**Asked of plugin-host before any of this is built** (phase L4; I read the names from the phone page and loaded no plugin):
+**Asked of plugin-host before any of this is built, and answered** (2026-12-09, plugins loaded in a muted test copy; detail and what stays unconfirmed in `docs/plugin-pedals.md` section 8):
 
-1. Confirm every name above against the three loaded plugins, and which parameter each knob position on each pedal's face is (the art has the positions, `docs/plugin-pedals.md` has the counts; neither has the order).
-2. Each switch's direction. Nolly's "Amp/Cab Linked" already reads opposite to its name, and Nolly's binary carries "bypass" names beside the "active" ones (`docs/plugin-pedals.md` section 6).
-3. For each toggle and read-out: how many steps, and their words.
-4. Whether any tap-tempo footswitch is a parameter. If not, it is drawn as part of the pedal and does nothing: no hover, no pointing hand, and the help line says where tap tempo is. (The rule "do not draw a control the engine cannot back" is about controls; a switch that is plainly part of a picture and never answers is the same case as the pedals were in revision Q.)
-5. Whether a knob set from the host moves in the plugin's own open window. The phone's `param` does the same call, so this is expected; it has not been watched.
+1. *Confirm every name above against the three loaded plugins, and which parameter each knob position on each pedal's face is.* **Every name was right** and every one may be set by Live Room. The face order is now in the tables above.
+2. *Each switch's direction.* **Every on/off switch, the section switches included, is `Off` at 0 and `On` at 1**, and the plugin's own window lights the lamp at 1. None runs backwards. (Nolly reports only the "active" parameters; the "bypass" names in its binary are not parameters.)
+3. *For each toggle and read-out: how many steps, and their words.* In the tables: two-position toggles are 0 and 1, three-position ones 0, 0.5 and 1, the note choices 21 steps. The bass preamp's words for Attack (`Cut`, `Boost`, `Neutral`) and Grunt (`Neutral`, `Cut`, `Boost`) do not follow one order: the close-up shows the plugin's own word (`getText`), never one of ours.
+4. *Whether any tap-tempo footswitch is a parameter.* **None is**, automatable or not. But the tempo it sets is: `Delay-2 Tempo` (Nolly), `Delay Tempo` (the other two), 40 to 240 BPM, linear. The plugin's own tap footswitch, pressed in its window, writes that parameter while the delay's Sync reads `Tap` (seen in all three). With Sync elsewhere it left the tempo alone on Nolly, and Tone King draws the footswitch black; Darkglass was not tried. So there are two honest choices, for the architect: (a) as written, the footswitch is part of the picture and does nothing; (b) the engine backs it: the Stage times the presses and writes the tempo, the footswitch answering only while Sync reads `Tap` and dead otherwise (as Tone King's own window draws it). Either keeps the rule that no control is drawn that the engine cannot back.
+5. *Whether a knob set from the host moves in the plugin's own open window.* **Yes, seen in all three:** lamps, toggles, knobs, the delays' read-outs, the wah's treadle and the bass preamp pedal all follow a `setValueNotifyingHost` at once, and the plugin marks its preset as edited.
+
+Three more things the loaded plugins showed, which the close-up has to allow for: the delays' Time knobs turn one of two parameters depending on Sync (above); Tone King's and Darkglass's compressors have a row of gain-reduction dots that are meters, not parameters, so they stay dark; and with a section switched off, the plugin's own window leaves that page (the Stage's help line for a switched-off section, in the table below, is the right place to say so).
 
 **Reading and writing, on the message thread only**, exactly as `followPluginAmps` does:
 
