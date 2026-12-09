@@ -5,6 +5,7 @@
 #include "Studio/StudioView.h"
 #include "MixerPanel.h"
 #include "StagePanel.h"
+#include "StageProof.h"
 
 namespace
 {
@@ -159,6 +160,75 @@ void MemberComponent::mouseDoubleClick (const MouseEvent& e)
 RoomComponent::RoomComponent (Engine& e)  : engine (e)
 {
     setOpaque (true);
+
+    if (const auto dir = stage::proof::folder(); dir != File())   // (test copies only)
+    {
+        proof = std::make_unique<stage::proof::Art> (dir);
+
+        if (! proof->isValid())
+            proof.reset();
+    }
+}
+
+RoomComponent::~RoomComponent() = default;
+
+int RoomComponent::proofHitAt (Point<float> p) const
+{
+    const auto area = imageArea();
+    const auto size = proof->masterSize();
+    return proof->hitAt ({ (p.x - area.getX()) * (float) size.x / area.getWidth(), (p.y - area.getY()) * (float) size.y / area.getHeight() });
+}
+
+bool RoomComponent::paintProof (Graphics& g)
+{
+    if (proof == nullptr)
+        return false;
+
+    g.fillAll (Colours::black);
+    const auto area = imageArea();
+    const auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+    const auto w = roundToInt (area.getWidth() * scale), h = roundToInt (area.getHeight() * scale);
+
+    if (proofImage.getWidth() != w || proofImage.getHeight() != h)
+        proofImage = proof->composite (w, h);
+
+    g.drawImage (proofImage, area);
+
+    // the hover and selection outlines, from each item's alpha
+    const auto size = proof->masterSize();
+    const auto toView = [&] (Rectangle<int> r)
+    {
+        return Rectangle<float> (area.getX() + (float) r.getX() * area.getWidth() / (float) size.x, area.getY() + (float) r.getY() * area.getHeight() / (float) size.y,
+                                 (float) r.getWidth() * area.getWidth() / (float) size.x, (float) r.getHeight() * area.getHeight() / (float) size.y);
+    };
+
+    for (int i = 0; i < proof->layers.size(); ++i)
+        if (i == proofSelected || i == proofHover)
+        {
+            const auto& L = proof->layers.getReference (i);
+            g.setColour (i == proofSelected ? ui::sel : ui::sel.withAlpha (0.6f));
+            g.drawImage (L.outline, toView (L.box), RectanglePlacement::stretchToFit, true);
+        }
+
+    return true;
+}
+
+void RoomComponent::mouseMove (const MouseEvent& e)
+{
+    if (proof == nullptr)
+        return;
+
+    const auto hit = proofHitAt (e.position);
+    setMouseCursor (hit >= 0 ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
+
+    if (std::exchange (proofHover, hit) != hit)
+        repaint();
+}
+
+void RoomComponent::mouseExit (const MouseEvent&)
+{
+    if (proof != nullptr && std::exchange (proofHover, -1) != -1)
+        repaint();
 }
 
 Rectangle<float> RoomComponent::imageArea() const
@@ -198,6 +268,9 @@ Point<float> RoomComponent::constrain (Point<float> pos) const
 
 void RoomComponent::paint (Graphics& g)
 {
+    if (paintProof (g))
+        return;
+
     g.fillAll (Colours::black);
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
     const auto& picture = roomPicture (art::room());
@@ -262,6 +335,13 @@ void RoomComponent::paint (Graphics& g)
 
 void RoomComponent::mouseDown (const MouseEvent& e)
 {
+    if (proof != nullptr)
+    {
+        proofSelected = proofHitAt (e.position);
+        repaint();
+        return;
+    }
+
     draggedAmp = 0;
     ampMoved = false;
 
@@ -347,6 +427,13 @@ void RoomComponent::select (int memberId)
 
 void RoomComponent::sync()
 {
+    if (proof != nullptr)   // (the proof shows only its rendered layers: no players' gear)
+    {
+        components.clear();
+        repaint();
+        return;
+    }
+
     for (int i = components.size(); --i >= 0;)
         if (engine.find (components[i]->memberId) == nullptr)
             components.remove (i);

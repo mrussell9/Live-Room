@@ -526,3 +526,23 @@ Nobody owns art today. **Recommendation: a new agent, `stage-artist`,** owning `
 9. **Brand names, logos and shapes** on instruments and amps before the app is shared (2.9).
 10. **"Generic" confirmed** as our own room that follows the brief, not a replica of a named studio (section 0).
 11. **When renders may run** on this Mac.
+
+---
+
+## 7. Owner's decisions (2026-12-08)
+
+The owner approved this plan's recommendations and the room brief (`Design/research/studio-live-rooms.md`) and said "start it". This settles most of 6.4's open list:
+
+- **Fixed stations, no free dragging** (1.4, 1.6), with "not shown" as the overflow.
+- **The markers go in a strip under the room**, with name tags in it (4.3).
+- **One amp per player**, the one you hear (1.5).
+- **A scene recall does not move players** (1.8).
+- **One camera** (2.2).
+- **A `stage-artist` agent** owns the art (6.2); it exists in `.claude/agents/stage-artist.md`.
+- **Renders run only when the installed app is not running** (6.4, item 11). `art/render_stage.py` checks before every render and stops if it is.
+- **Brands are stripped before the app is shared**: logos and names off instruments and amps (2.9, item 9).
+- **The room is our own**, built after the Sound Emporium A kind of room in the brief, not a replica of a named studio (section 0, item 10).
+- **Gear stays at empty stations.** This changes 3.3, where an empty station shows nothing until it is offered. Which gear an empty station shows, and how it reads as nobody's, is for phase 1's design.
+- **The control-room desk is seen only as a reflection** in the control-room glass, never as a model in view.
+
+Still open: the app's extra size and keeping the catalogue in git (6.4, item 6), and the Blender version and colour transform before the full catalogue (item 8). The proof's measurements feed both.

@@ -220,6 +220,7 @@ struct PeakHold
 }
 
 class RoomComponent;
+namespace stage::proof { class Art; }
 class RecordBandControl;
 class MixerPanel;
 class StagePanel;
@@ -255,8 +256,11 @@ class RoomComponent final : public Component
 {
 public:
     explicit RoomComponent (Engine&);
+    ~RoomComponent() override;
 
     void paint (Graphics&) override;
+    void mouseMove (const MouseEvent&) override;
+    void mouseExit (const MouseEvent&) override;
     void paintOverChildren (Graphics& g) override   { if (paintAbove != nullptr) paintAbove (g); }
     void resized() override           { layoutMembers(); }
     void mouseDown (const MouseEvent&) override;
@@ -295,6 +299,13 @@ private:
     int draggedAmp = 0;               // the instrument whose amp is being dragged along the wall, if any
     float ampStartX = 0.0f;
     bool ampMoved = false;
+
+    // TEST ONLY (StageProof.h): with LIVEROOM_STAGE_ART set in a test copy, rendered layers in place of the room
+    std::unique_ptr<stage::proof::Art> proof;
+    Image proofImage;                 // the composite, at the size and pixel scale it was last drawn
+    int proofHover = -1, proofSelected = -1;
+    bool paintProof (Graphics&);
+    int proofHitAt (Point<float>) const;
 };
 
 //==============================================================================
