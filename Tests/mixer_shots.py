@@ -111,9 +111,9 @@ def states_check(d, label, width):
     check('%s: the note and pan rows and the faders are in line on every strip (%s, faders %s)' % (label, tops, faders), len(tops) <= 1 and len(faders) == 1)
     both = [s for s in shown if s['noteLong'] == 'Muted for all|+ this mix']
     if both:
-        # (the long form wherever it fits drawn up to 15% narrower, else "Muted: all"; never cut: checked above)
-        check('%s: both mutes read "Muted for all / + this mix", or "Muted: all / + this mix" where that does not fit, at %d px (%s)' % (label, width, [s['note'] for s in both]),
-              all(s['note'] in ('Muted for all|+ this mix', 'Muted: all|+ this mix') for s in both))
+        # (the long form only at 80 px or more with 3 px clear each side, else "Muted: all"; never cut: checked above)
+        check('%s: both mutes read "Muted: all / + this mix" below 80 px, either form at 80 or more, at %d px (%s)' % (label, width, [s['note'] for s in both]),
+              all(s['note'] == 'Muted: all|+ this mix' if width < 80 else s['note'] in ('Muted for all|+ this mix', 'Muted: all|+ this mix') for s in both))
         print('      %s: both mutes at %d px read %s' % (label, width, sorted({s['note'] for s in both})))
 
 def set_states(owner, ids, own=None):
@@ -300,7 +300,8 @@ try:
     lr.cmd(a='mute', id=some, on=True, wait=0.5)
     run('do mixertab mix 0', 'wait 400', 'shot %s/mixes-muted-link.png' % OUT)
     sc = next(s for s in dump()['strips'] if s['id'] == some)
-    check('muted: the Main mix plate reads "muted for everyone" as a link (%r, %s)' % (sc['sub'], sc['subLink']), sc['sub'] == 'muted for everyone' and sc['subLink'])
+    check('muted: the Main mix note reads "Muted for / everyone ›" as a link; the plate keeps the player (%r, %s, %r)' % (sc['note'], sc['noteLink'], sc['sub']),
+          sc['note'] == 'Muted for|everyone ›' and sc['noteLink'] and 'muted' not in sc['sub'] and not sc['subLink'])
     lr.cmd(a='mute', id=some, on=False, wait=0.3)
 
     # More me: only the owner's own sends move, all by the same amount; at most 6 dB a change; there and back restores
@@ -343,14 +344,101 @@ try:
     states_check(d, '1440, a player\'s mix, every mute state, two pans, too loud', d['stripWidth'])
     check('1440: the pinned strip reads "Too loud: / lower Mix level" over a lit Lim (%r, %r)' % (d['master']['note'], d['master']['light']),
           d['master']['note'] == 'Too loud:|lower Mix level' and d['master']['light'] == 'Lim:lit')
-    check('...and the mix button has its dot (%s)' % [b['name'] for b in d['mixButtons'] if b['dot']], any(b['id'] == owner and b['dot'] for b in d['mixButtons']))
+    check('...and the mix button has its ring (%s)' % [b['name'] for b in d['mixButtons'] if b['dot']], any(b['id'] == owner and b['dot'] for b in d['mixButtons']))
     top = min(x['noteRect']['y'] for x in d['strips'] if x['visible']) - 8
     first = [x for x in d['strips'] if x['visible']]
     crop(OUT + '/mixes-pan-mute-1440.png', OUT + '/mixes-mute-states-closeup.png',
          dict(x=0, y=top, w=first[4]['rect']['x'] + first[4]['rect']['w'], h=first[0]['faderRect']['y'] + 60 - top), 1440)
     crop(OUT + '/mixes-pan-mute-1440.png', OUT + '/mixes-too-loud-closeup.png',
          dict(x=d['master']['rect']['x'] - 8, y=top, w=d['master']['rect']['w'] + 8, h=first[0]['faderRect']['y'] + 60 - top), 1440)
+    # the fader takes the height: no empty band above the notes at 1440 (the advocate's final pass)
+    sr = first[0]
+    gap = sr['noteRect']['y'] - min(x['rect']['y'] for x in d['strips'] if x['visible'])
+    print('      1440: the note row starts %d px below the strip top; the fader is %d px long' % (gap, sr['faderRect']['h']))
+    check('1440: the fader takes the height: longer than the old 500 px cap, and no empty band of more than 30 px above the notes (%d px, fader %d)' % (gap, sr['faderRect']['h']),
+          sr['faderRect']['h'] > 500 and gap <= 30)
+
+    # Lim lit without the words: an orange outline (the advocate's final pass); the top bar's Lim follows the same rule
+    for level in (0.75, 0.85, 1.0, 1.1):
+        lr.studio('signal', member=S, mode='sine', level=level, frequency=440, period=1, delay=0, wait=0.3)
+        time.sleep(4.0)
+        run('do engine dump %s/engine-lim.json' % DRIVE)
+        lim = next(m for m in json.load(open(DRIVE + '/engine-lim.json'))['mixes'] if m['owner'] == owner)['limiterDb']
+        if 0.6 < lim < 2.5: break
+    run('wait 300', 'shot %s/mixes-lim-outline-1440.png' % OUT)
+    d = dump()
+    print('      a little limiting: %.1f dB; Lim %r, words %r' % (lim, d['master']['light'], d['master']['note']))
+    if 0.6 < lim < 2.5:
+        check('1440: a little limiting: Lim an outline, no words, no ring (%r, %r)' % (d['master']['light'], d['master']['note']),
+              d['master']['light'] == 'Lim:outline' and d['master']['note'] == '' and not any(b['id'] == owner and b['dot'] for b in d['mixButtons']))
+    crop(OUT + '/mixes-lim-outline-1440.png', OUT + '/mixes-lim-outline-closeup.png',
+         dict(x=d['master']['rect']['x'] - 8, y=top, w=d['master']['rect']['w'] + 8, h=first[0]['faderRect']['y'] + 60 - top), 1440)
+    crop(OUT + '/mixes-lim-outline-1440.png', OUT + '/topbar-lim-closeup.png', dict(x=880, y=0, w=560, h=36), 1440)
     lr.studio('signal', member=S, mode='off', wait=0.2)
+
+    # the meter before the fader: three channels playing, one at the bottom, one muted in this mix, one at -20
+    more = []
+    for _ in range(2):
+        known = {m['id'] for m in lr.get('/state')['members']}
+        lr.cmd(a='plainMember', wait=0.6)
+        more.append(next(m['id'] for m in lr.get('/state')['members'] if m['id'] not in known))
+    trio = [S] + more
+    for t in trio:
+        lr.studio('signal', member=t, mode='sine', level=0.25, frequency=440, period=1, delay=0, wait=0.2)
+    run('do mixertab mix %d' % owner, 'wait 300', 'do mixertab fader %d -60' % trio[0], 'do mixertab fader %d 0' % trio[1], 'do mixertab mute %d' % trio[1],
+        'do mixertab fader %d -20' % trio[2], 'do mixertab select none', 'wait 1200', 'shot %s/mixes-prefader-1440.png' % OUT)
+    d = dump()
+    tri = [next(x for x in d['strips'] if x['id'] == t) for t in trio]
+    print('      before the fader: %s' % [(x['name'], round(x['meterLevel'], 3), x['meterDim'], x['note']) for x in tri])
+    check('the three playing channels all move their meters, before the fader (%s)' % [round(x['meterLevel'], 3) for x in tri], all(x['meterLevel'] > 0.02 for x in tri))
+    check('...at the bottom: dimmed; muted here: dimmed with its note; at -20: full strength (%s)' % [(x['meterDim'], x['note']) for x in tri],
+          tri[0]['meterDim'] and tri[1]['meterDim'] and tri[1]['note'] == 'Muted in|this mix' and not tri[2]['meterDim'])
+    x0 = min(x['rect']['x'] for x in tri); x1 = max(x['rect']['x'] + x['rect']['w'] for x in tri)
+    crop(OUT + '/mixes-prefader-1440.png', OUT + '/mixes-prefader-closeup.png', dict(x=x0, y=top, w=x1 - x0, h=tri[0]['faderRect']['y'] + tri[0]['faderRect']['h'] + 30 - top), 1440)
+    for t in trio:
+        lr.studio('signal', member=t, mode='off', wait=0.1)
+    run('do mixertab mute %d' % trio[1])
+    for t in more:
+        lr.cmd(a='removeMember', owner=t, save=False, wait=0.4)
+
+    # the unlit M's menu over a channel muted for everyone (a popup is not in a window picture: its items from the dump)
+    lr.cmd(a='mute', id=ids4[1], on=True, wait=0.4)
+    run('do mixertab mix %d' % owner, 'wait 200', 'do engine sendmute %d %d off' % (owner, ids4[1]), 'wait 200', 'do mixertab mute %d' % ids4[1], 'wait 300', 'shot %s/mixes-m-menu-1440.png' % OUT)
+    d = dump()
+    print('      the M menu: %s' % d['muteMenuItems'])
+    check('the unlit M over a channel muted for everyone opens its two items (%s)' % d['muteMenuItems'],
+          d['muteMenuItems'] == ['Unmute for everyone (on the Stage)', "Also mute in %s's mix" % next(b['name'] for b in d['mixButtons'] if b['id'] == owner)])
+    run('do mixertab mutemenu %d 0' % ids4[1])
+    lr.cmd(a='mute', id=ids4[1], on=False, wait=0.3)
+
+    # pan "off": the mix on one output, the reason once in the band
+    single = next((o['code'] for o in lr.get('/state')['outputs'] if o['code'] < 1000), None)
+    if single is not None:
+        lr.cmd(a='mixOutput', owner=owner, code=single, wait=0.5)
+        run('do mixertab mix %d' % owner, 'do mixertab select none', 'wait 500', 'shot %s/mixes-pan-off-1440.png' % OUT)
+        d = dump()
+        check('one output: pans "off", the band says why (%r)' % d['panOffLine'], d['panOffLine'] == 'One output: pan is off · choose a pair in Hears through'
+              and all(x['panShown'] == 'off' for x in d['strips'] if x['visible'] and x['hasPan']))
+    lr.cmd(a='mixOutput', owner=owner, code=was_output, wait=0.3)
+
+    # the one-time line on the first Main mix pan
+    run('do mixertab mix 0', 'do mixertab forgethint', 'wait 200', 'do mixertab pandrag %d -20' % ids4[0], 'wait 300', 'do mixertab select none', 'wait 200', 'shot %s/mixes-first-pan-1440.png' % OUT)
+    d = dump()
+    check('the first Main mix pan: the one-time line in the band (%r)' % d['hint'], d['hint'].startswith('Pan in the Main mix also sets where'))
+    run('do mixertab pandouble %d' % ids4[0])
+
+    # "Muted in your mix" on the player's own Stage marker
+    run('do mixertab mix %d' % owner, 'wait 300')
+    own_id = next((x['id'] for x in dump()['strips'] if x['visible'] and x['tag'] == 'own' and not x['standby']), None)
+    if own_id is not None:
+        was_here = next(x for x in dump()['strips'] if x['id'] == own_id)['letters'] == 'M:on'
+        lr.cmd(a='input', id=own_id, ch=0, wait=0.4)
+        run('do engine sendmute %d %d on' % (owner, own_id), 'wait 300', 'do tab stage', 'wait 800', 'shot %s/stage-muted-in-your-mix-1440.png' % OUT)
+        f = DRIVE + '/stage.json'; run('do stagetab dump ' + f); st = json.load(open(f))
+        row = next(r for m in st['markers'] for r in m['rows'] if r['id'] == own_id)
+        check('"Muted in your mix" on the player\'s Stage marker (%r)' % row['line'], row['line'] == 'Muted in your mix')
+        run('do tab mixer', 'wait 300', 'do engine sendmute %d %d %s' % (owner, own_id, 'on' if was_here else 'off'))
+        lr.cmd(a='input', id=own_id, ch=-1, wait=0.3)
     lr.cmd(a='removeMember', owner=S, save=False, wait=0.5)
     lr.cmd(a='mixOutput', owner=owner, code=was_output)
     run('do mixertab mix 0', 'do engine pan %d -0.3' % ids4[0], 'do engine pan %d 1' % ids4[1], 'do mixertab select none', 'wait 500', 'shot %s/mixes-main-pan-1440.png' % OUT)

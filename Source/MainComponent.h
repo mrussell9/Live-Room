@@ -161,6 +161,24 @@ inline void drawMeter (Graphics& g, Rectangle<float> bar, float level, bool vert
     }
 }
 
+/** The limiter light, "Lim" (the shell's Output and the Mixes tab's pinned Mix strip draw it alike): off, dark; lit
+    while the limiter holds the output down at all, an orange outline with orange letters; filled orange only while it
+    is too loud (3 dB or more, held 3 s: Member::tooLoudDb, tooLoudHoldMs), which is when the Mixes tab also says
+    "Too loud: lower Mix level" (the advocate's pass of 2026-12-08: a filled light with no words alarmed). */
+enum class LimState { off, outline, filled };
+
+inline void drawLimLight (Graphics& g, Rectangle<int> area, LimState state, const String& text = "Lim")
+{
+    const auto box = area.toFloat().reduced (0.5f);
+    g.setColour (state == LimState::filled ? warn : bg0);
+    g.fillRoundedRectangle (box, corner);
+    g.setColour (state == LimState::off ? lineSoft : warn);
+    g.drawRoundedRectangle (box, corner, 1.0f);
+    g.setColour (state == LimState::filled ? textOnLit : state == LimState::outline ? warn : textOff);
+    g.setFont (font (10.0f, Weight::bold));
+    g.drawText (text, area, Justification::centred, false);
+}
+
 /** The dB scale beside a meter (0, 6, 12, 18, 24, 36, 48, 60, without signs, as on a console): ticks and
     numbers along `area`, which runs the meter's length beside it. For a vertical meter the ticks touch the
     edge nearest the meter (`ticksAtLeft`); for a horizontal one the scale sits underneath.
@@ -426,6 +444,9 @@ private:
     Slider volume { Slider::LinearHorizontal, Slider::TextBoxRight };
     Rectangle<int> labelArea, meterArea, scaleArea, lightArea;
     float shownLevel = -1.0f, shownLimit = -1.0f, shownPeak = -1.0f;
+    uint32 tooLoudUntil = 0;              // the Lim light is filled until then (3 dB or more, held 3 s, as a player's mix)
+    ui::LimState shownLim = ui::LimState::off;
+    ui::LimState limState();
     ui::PeakHold peak;
     static constexpr int textBoxWidth = 62;
 };

@@ -73,9 +73,6 @@ String faderMutedHelp (const String& player)   { return "Nobody hears it. Unmute
 const String selectKeys = " Click to select; then Left and Right choose the next channel, Up and Down nudge its fader, Return types a level.";
 String plateHelp (const String& player)        { return player + "'s." + selectKeys; }
 String plateHelpMe (const String& player)      { return player + "'s own channel, tagged \"own\" in " + mixOf (player) + "." + selectKeys; }
-const String mutedForEveryone = "muted for everyone";
-const String mutedLinkName = "Muted for everyone";
-String mutedLinkHelp (const String& player)    { return "Set on the Stage. Click to go to the Stage, where M on " + player + "'s marker unmutes it."; }
 const String standby = "standby";
 String standbyHelp (const String& player)      { return "Not sounding. " + player + " makes it live on the Stage or from their phone. Its level can still be set here."; }
 const String standbyFaderHelp = " On standby: the level is kept and heard when it goes live.";
@@ -265,10 +262,10 @@ public:
         g.setFont (ui::strong());
         g.drawText (name, getLocalBounds().withTrimmedLeft (mixId != 0 ? 4 : 0).withTrimmedRight (6), Justification::centred, true);
 
-        if (warnDot)   // the mix is too loud (Design/04 1.6): seen from any mix
-        {
+        if (warnDot)   // the mix is too loud (Design/04 1.6): seen from any mix. A ring, not a filled dot: it ranks below
+        {              // a filled orange ("hears nothing", an unavailable output) (the advocate's pass of 2026-12-08)
             g.setColour (ui::warn);
-            g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ area.getRight() - 6.0f, area.getCentreY() }));
+            g.drawEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ area.getRight() - 6.0f, area.getCentreY() }), 1.5f);
         }
     }
 
@@ -417,10 +414,11 @@ public:
     String text;
     String shortText;                    // drawn instead when `text` does not fit whole ("Outputs 5-6" for "Outputs 5-6 (unavailable)": the orange says it, the band's warning says why)
     bool warn = false, open = false;
+    bool ringRoom = false, ring = false;   // (the mix menu) room for, and, an orange ring before the arrow: another mix is too loud
     Colour stripe;                       // a player's identity colour at the left edge (the mix menu, on a player's mix)
     std::function<void()> onClick;
 
-    int idealWidth (const String& longest) const   { return 7 + textWidth (ui::body(), longest) + 18 + 4; }
+    int idealWidth (const String& longest) const   { return 7 + textWidth (ui::body(), longest) + 18 + 4 + (ringRoom ? 10 : 0); }
     int shortestWidth() const                      { return idealWidth (shortText.isNotEmpty() ? shortText : text); }
     String shownText() const                       { return getWidth() >= idealWidth (text) || shortText.isEmpty() ? text : shortText; }
     bool cut() const                               { return getWidth() < idealWidth (shownText()); }
@@ -445,9 +443,15 @@ public:
         g.setColour (ui::text3);
         g.fillPath (arrow);
 
+        if (ring)
+        {
+            g.setColour (ui::warn);
+            g.drawEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ x - 11.0f, y }), 1.5f);
+        }
+
         g.setColour (warn ? ui::warn : ui::text1);
         g.setFont (ui::body());
-        g.drawText (shownText(), getLocalBounds().withTrimmedLeft (7).withTrimmedRight (18), Justification::centredLeft, true);
+        g.drawText (shownText(), getLocalBounds().withTrimmedLeft (7).withTrimmedRight (18 + (ringRoom ? 10 : 0)), Justification::centredLeft, true);
     }
 
     void mouseDown (const MouseEvent&) override   { if (onClick != nullptr) onClick(); }
@@ -715,6 +719,7 @@ MixerPanel::MixerPanel (Engine& e)  : engine (e)
     copyButton.onClick = [this] { showCopyMenu(); };
 
     mixMenu = std::make_unique<MenuBox>();
+    mixMenu->ringRoom = true;
     addChildComponent (*mixMenu);
     mixMenu->onClick = [this] { showMixMenu(); };
 
@@ -1099,16 +1104,14 @@ void MixerPanel::showMixMenu()
     for (int i = 0; i < mixButtons.size(); ++i)
     {
         auto* b = mixButtons[i];
-        PopupMenu::Item item (mixName (b->mixId));
+        // a mix that is too loud says so in words ("John's mix · too loud"), not with a bare dot
+        PopupMenu::Item item (mixName (b->mixId) + (tooLoud (b->mixId) ? String::fromUTF8 (" \xc2\xb7 too loud") : String()));
         item.itemID = i + 1;
         item.isTicked = b->mixId == selectedMix;
         item.isEnabled = b->isEnabled();
         item.shortcutKeyDescription = i <= 9 ? String (i) : String();
 
-        if (tooLoud (b->mixId))   // (the look draws a leading dot in the key column as an orange dot after the item: Main.cpp)
-            item.shortcutKeyDescription = String::fromUTF8 ("\xe2\x97\x8f") + item.shortcutKeyDescription;
-
-        mixMenuItems.add (item.text + (item.isTicked ? " (shown)" : "") + (item.isEnabled ? "" : " (disabled)") + (tooLoud (b->mixId) ? " (too loud)" : ""));
+        mixMenuItems.add (item.text + (item.isTicked ? " (shown)" : "") + (item.isEnabled ? "" : " (disabled)"));
         menu.addItem (item);
     }
 
@@ -1331,9 +1334,6 @@ void MixerPanel::rebuild()
 
         strip->onSelect = [this, id] (bool) { select (id); };
 
-        // "muted for everyone" on the plate: the mute's one home is the Stage, so the words lead there
-        strip->onSubLink = [this, id] { if (onShowOnStage != nullptr) onShowOnStage (id); };
-
         strip->onClearAllClips = [this]
         {
             for (auto* s : strips)      s->clearClip();
@@ -1509,15 +1509,12 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
     {
         strip.standby = c->standby;
         strip.quiet = c->muted;
-        // muted (on the Stage, for everyone) says so on the plate in every mix, as a link to the Stage
-        const auto mutedLink = c->muted && ! c->standby;
         // the player line: their name (dropped first when short: the group head names them; on their own channels the
-        // "own" tag stands for it), then the state, never cut (ChannelStrip::plateLine)
-        strip.subLead = mine || mutedLink ? String() : channel.player;   // (muted: the link reads alone, as before)
-        strip.subName = c->standby ? words::standby : mutedLink ? words::mutedForEveryone : String();
-        strip.subLink = mutedLink;
-        strip.subLinkHelpName = words::mutedLinkName;
-        strip.subLinkHelp = words::mutedLinkHelp (channel.player);
+        // "own" tag stands for it), then "standby", never cut (ChannelStrip::plateLine). Muted for everyone is said once,
+        // by the state note above the pan, which is the link to the Stage (Design/04 1.4.4; the plate no longer repeats it)
+        strip.subLead = mine ? String() : channel.player;
+        strip.subName = c->standby ? words::standby : String();
+        strip.subLink = false;
         strip.plateHelp = c->standby ? words::standbyHelp (channel.player) : mine ? words::plateHelpMe (channel.player) : words::plateHelp (channel.player);
         strip.hasMeter = strip.hasFader = true;
         strip.standbyKeepsFader = true;   // (the level's one home: set here while on standby too, heard when it goes live)
@@ -1749,7 +1746,8 @@ void MixerPanel::fillMaster()
 
     // the limiter: Lim in the button row (as the shell's), and the words while it holds the mix down hard
     const auto loud = tooLoud (owner->id);
-    s.lightLit = limShown;
+    s.lightLit = limShown || loud;
+    s.lightFilled = loud;   // (filled only while the Too loud words show; lit without them: an outline)
     s.lightHelpName = words::limName;
     s.lightHelp = words::limHelp (owner->name);
     s.note = {};
@@ -1899,6 +1897,15 @@ void MixerPanel::followLimiters()
 
     auto* owner = mixOwner();
     const auto lim = owner != nullptr && owner->mixLimiterDb > 0.3f;
+
+    // the closed mix menu (the selector at narrow widths): one ring when any mix but the one shown is too loud
+    auto other = false;
+
+    for (auto id : loud)
+        other = other || id != selectedMix;
+
+    if (std::exchange (mixMenu->ring, other) != other)
+        mixMenu->repaint();
 
     if (loud != tooLoudMixes || lim != limShown)
     {
@@ -2619,7 +2626,7 @@ var describeStrip (const ChannelStrip& s, int id, const Component& window)
     o->setProperty ("panReadRect", s.hasPan ? rectIn (s, s.panReadBounds(), window) : var());
     o->setProperty ("typing", s.isTyping() ? var (s.typingText()) : var());
     o->setProperty ("letterRect", s.letters.isEmpty() ? var() : rectIn (s, s.letterBounds (0), window));
-    o->setProperty ("light", s.light.isEmpty() ? var() : var (s.light + (s.lightLit ? ":lit" : ":off")));
+    o->setProperty ("light", s.light.isEmpty() ? var() : var (s.light + (! s.lightLit ? ":off" : s.lightFilled ? ":lit" : ":outline")));
     o->setProperty ("lightRect", s.light.isEmpty() ? var() : rectIn (s, s.lightBounds(), window));
     o->setProperty ("meterLevel", s.hasMeter ? var (s.meterNow()) : var());
     o->setProperty ("meterDim", s.hasMeter && s.meterDimmed());
@@ -2795,6 +2802,7 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("mixButtons", buttons);
         root->setProperty ("mixAsMenu", mixAsMenu);
         root->setProperty ("mixMenuText", mixMenu->text);
+        root->setProperty ("mixMenuRing", mixMenu->ring);
         root->setProperty ("mixMenuRect", rectIn (*mixMenu, mixMenu->getLocalBounds(), *window));
         root->setProperty ("mixMenuItems", mixMenuItems);
         root->setProperty ("mixMenuHelp", mixMenu->getProperties()[ui::helpTextId].toString());
@@ -2875,7 +2883,8 @@ String MixerPanel::test (const StringArray& w)
     }
     else if (verb == "openmixmenu")
     {
-        if (! mixAsMenu)
+        // openmixmenu [any]: the Mix menu (with "any", even while the mixes are buttons: to read its items)
+        if (! mixAsMenu && w[1] != "any")
             return "the mixes are buttons, not a menu\n";
 
         showMixMenu();
@@ -2985,13 +2994,13 @@ String MixerPanel::test (const StringArray& w)
     }
     else if (verb == "mutedlink")
     {
-        // mutedlink <channel id>: a click on "muted for everyone" on that strip's plate
+        // mutedlink <channel id>: a click on that strip's "Muted for everyone ›" note (the plate no longer says it)
         auto* s = stripOf (w[1].getIntValue());
 
-        if (s == nullptr || ! s->subLink || s->onSubLink == nullptr)
+        if (s == nullptr || ! s->note.link || s->onNote == nullptr)
             return "no muted link on that strip\n";
 
-        s->onSubLink();
+        s->onNote();
     }
     else
     {

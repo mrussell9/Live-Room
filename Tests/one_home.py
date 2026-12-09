@@ -231,10 +231,11 @@ try:
     at_home('Mute: Stage marker M', 'do stagetab mute %d' % chan, ['/members[%d]/rig[%d]/muted' % (Y, chan)], ('it is muted', lambda: rig(chan)['muted']))
     run('do tab mixer', 'do mixertab mix %d' % J, 'wait 300')
     s = next(x for x in mixes()['strips'] if x['id'] == chan)
-    check('...and John\'s mix shows it: "muted for everyone", a link (%r %s)' % (s['sub'], s['subLink']), s['sub'] == 'muted for everyone' and s['subLink'] and s['quiet'])
+    # (said once, by the state note, the link to the Stage; the plate keeps the player: Design/04 1.4.2, the advocate's final pass)
+    check('...and John\'s mix shows it: "Muted for / everyone ›", a link (%r %s)' % (s['note'], s['noteLink']), s['note'] == 'Muted for|everyone ›' and s['noteLink'] and s['quiet'] and not s['subLink'])
     run('do mixertab mix 0', 'wait 300')
     s = next(x for x in mixes()['strips'] if x['id'] == chan)
-    check('...and the Main mix too, with no M letter (%r %r)' % (s['sub'], s['letters']), s['sub'] == 'muted for everyone' and s['letters'] == '')
+    check('...and the Main mix too, with no M letter (%r %r)' % (s['note'], s['letters']), s['note'] == 'Muted for|everyone ›' and s['letters'] == '')
     # a fader move on a muted strip still moves only its own level (it is not a way to unmute)
     at_home('...a Main mix fader move on the muted strip', 'do mixertab fader %d -4' % chan, ['/members[%d]/rig[%d]/db' % (Y, chan)], ('and it is still muted', lambda: rig(chan)['muted']))
     run('do mixertab fader %d 0' % chan)
@@ -360,7 +361,7 @@ try:
     linked = run('do mixertab mutedlink %d' % chan, 'wait 600')
     print('      mutedlink accepted:', linked)
     tabs = windowdump()['tabs']; d = stage()
-    check('"muted for everyone" goes to the Stage with that instrument selected (%s, %s)' % ([t['on'] for t in tabs], d['selected']), tabs[0]['on'] and d['selected'] == chan)
+    check('"Muted for everyone ›" goes to the Stage with that instrument selected (%s, %s)' % ([t['on'] for t in tabs], d['selected']), tabs[0]['on'] and d['selected'] == chan)
     lr.cmd(a='mute', id=chan, on=False, wait=0.4)
 
     # ---------------------------------------------------------------- 4. scenes

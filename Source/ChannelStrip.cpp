@@ -159,17 +159,19 @@ StringArray ChannelStrip::noteShown() const
     if (note.lines.isEmpty())
         return {};
 
+    // the long form only on a strip 80 px wide or more, and with 3 px clear each side; else the short form, if there is one
+    // (the advocate's pass of 2026-12-08: "Muted for all" squeezed against the edge of a 64 px strip)
     const auto room = (float) nameRoomFor (getWidth(), size == Size::master);
     const auto fits = [room] (const StringArray& lines)
     {
         for (const auto& line : lines)
-            if ((float) widthOfText (noteFont(), line) * nameSquash > room)
+            if ((float) widthOfText (noteFont(), line) * nameSquash > room - 6.0f)
                 return false;
 
         return true;
     };
 
-    return fits (note.lines) || note.shortLines.isEmpty() ? note.lines : note.shortLines;
+    return note.shortLines.isEmpty() || (getWidth() >= 80 && fits (note.lines)) ? note.lines : note.shortLines;
 }
 
 bool ChannelStrip::noteIsCut() const
@@ -521,9 +523,12 @@ void ChannelStrip::layout()
 
     if (! panel)
     {
-        // from the bottom: the numbers, the fader and meter (never longer than 500), the letter buttons; what is spare stays empty above them
+        // from the bottom: the numbers, the fader and meter, the letter buttons; what is spare stays empty above them. With
+        // the rows above the fader (the Mixes tab) the fader takes all the height they leave: no empty band above the notes
+        // (Design/04 1.4, the advocate's pass of 2026-12-08); elsewhere it is never longer than 500
         auto read = area.removeFromBottom (20).withTrimmedBottom (2).reduced (2, 0);
-        levelsArea = area.removeFromBottom (jlimit (jmin (80, area.getHeight()), 500, area.getHeight() - (controlRows ? controlsHeight : 26)));
+        const auto longest = controlRows ? area.getHeight() : 500;
+        levelsArea = area.removeFromBottom (jlimit (jmin (80, area.getHeight()), jmax (jmin (80, area.getHeight()), longest), area.getHeight() - (controlRows ? controlsHeight : 26)));
         auto buttons = area.removeFromBottom (jmin (controlRows ? buttonRowHeight : 26, area.getHeight()));
         noteArea = panReadArea = panBarArea = lightArea = captionArea = {};
         buttonArea = buttons;
@@ -880,8 +885,10 @@ void ChannelStrip::paint (Graphics& g)
 
             if (meterFaderLine && hasFader)   // before the fader: a line at the fader's level, so the two can be compared
             {
-                g.setColour (ui::text2);
-                g.fillRect (Rectangle<float> ((float) meterArea.getX(), yOf (positionOf (faderDb)), (float) meterArea.getWidth(), 1.0f));
+                // across the meter's whole width and 2 px beyond each side (wider than the peak hold, which stays inside),
+                // brighter than the scale's ticks (the advocate's pass of 2026-12-08)
+                g.setColour (ui::text1);
+                g.fillRect (Rectangle<float> ((float) meterArea.getX() - 2.0f, yOf (positionOf (faderDb)), (float) meterArea.getWidth() + 4.0f, 1.0f));
             }
 
             ui::drawMeterScale (g, meterArea.toFloat().withX ((float) meterArea.getRight() + 2.0f).withWidth (narrow ? 6.0f : 18.0f), true, true, ! narrow);
@@ -918,6 +925,8 @@ void ChannelStrip::paint (Graphics& g)
         g.setColour (back.withAlpha (0.58f));
         g.fillRect (bodyArea.withBottom (plateArea.getY()));
     }
+
+    paintNote (g);
 
     // --- the name plate: the identity colour along its top, the name, and who or what it belongs to
     if (! plateArea.isEmpty())
@@ -1005,9 +1014,13 @@ void ChannelStrip::paint (Graphics& g)
         g.fillRect (0, 0, 1, getHeight());
 }
 
-void ChannelStrip::paintControlRows (Graphics& g)
+void ChannelStrip::paintNote (Graphics& g)
 {
-    // --- the state note: two lines, centred, each drawn up to 15% narrower before it would be cut; a link is underlined
+    // --- the state note: two lines, centred, each drawn up to 15% narrower before it would be cut; a link is underlined.
+    // Painted after a standby strip's fade, so it is never dimmed (the advocate's pass of 2026-12-08)
+    if (! controlRows)
+        return;
+
     const auto lines = noteShown();
 
     if (! lines.isEmpty())
@@ -1029,7 +1042,10 @@ void ChannelStrip::paintControlRows (Graphics& g)
             }
         }
     }
+}
 
+void ChannelStrip::paintControlRows (Graphics& g)
+{
     // --- the pan: its read-out (with the row's one "Pan" caption on the first strip), then the bar
     if (hasPan)
     {
@@ -1041,7 +1057,8 @@ void ChannelStrip::paintControlRows (Graphics& g)
         }
 
         g.setFont (panFont());
-        g.setColour (panOff ? ui::textOff : panDragging ? ui::text1 : over.what == Part::panReadPart ? ui::text1 : ui::text2);
+        // "Centre" quiet (text-3), a panned value brighter (text-2), so panned strips stand out; pointed at or moving: text-1
+        g.setColour (panOff ? ui::textOff : panDragging || over.what == Part::panReadPart ? ui::text1 : std::abs (pan) < 0.005f ? ui::text3 : ui::text2);
         g.drawText (panShown(), panReadArea, Justification::centred, false);
 
         studio::look::drawMiniSlider (g, panBarArea.toFloat(), (pan + 1.0f) * 0.5f, true,
@@ -1051,14 +1068,7 @@ void ChannelStrip::paintControlRows (Graphics& g)
     // --- a light in the button row (the pinned Mix strip's Lim): the shell's Output master light
     if (light.isNotEmpty() && ! lightArea.isEmpty())
     {
-        const auto box = lightArea.toFloat().reduced (0.5f);
-        g.setColour (lightLit ? ui::warn : ui::bg0);
-        g.fillRoundedRectangle (box, ui::corner);
-        g.setColour (lightLit ? ui::warn : ui::lineSoft);
-        g.drawRoundedRectangle (box, ui::corner, 1.0f);
-        g.setColour (lightLit ? ui::textOnLit : ui::textOff);
-        g.setFont (ui::font (10.0f, ui::Weight::bold));
-        g.drawText (light, lightArea, Justification::centred, false);
+        ui::drawLimLight (g, lightArea, ! lightLit ? ui::LimState::off : lightFilled ? ui::LimState::filled : ui::LimState::outline, light);
     }
 }
 

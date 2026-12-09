@@ -71,7 +71,7 @@ public:
 
     // --- what it shows
     Size size = Size::strip;
-    String name, subName;                // the plate's two lines (subName: a state, "standby", "muted for everyone", or a plain second line)
+    String name, subName;                // the plate's two lines (subName: a state, "standby", or a plain second line)
     String subLead;                      // the player's name before subName on the plate's second line, dropped first when the line is short (the group head names the player)
     String tag;                          // a small filled tag after the name ("own" on the listener's own channels, in the Mixer and the Stage inspector)
     Colour tagColour;                    // its colour (transparent: the identity colour)
@@ -88,13 +88,13 @@ public:
     int reservedTop = 0;                 // room kept above the buttons though it has fewer sections, so a row of strips keeps its faders in line
     String faderHelpName, faderHelp, plateHelp, meterHelp, meterHelpName;   // (meterHelpName: empty for "Level")
     int nameLines = 1;                   // how many lines the plate keeps for the channel's name (1 or 2: the Mixes tab gives every strip the same, so faders line up)
-    bool subLink = false;                // the plate's second line is a link (Mixes: "muted for everyone" leads to the Stage)
+    bool subLink = false;                // the plate's second line is a link (unused on the Mixes tab since the state note took "muted for everyone")
     String subLinkHelpName, subLinkHelp;
 
     /*  THE ROWS ABOVE THE FADER (the Mixes tab, Design/04 1.4, revision of 2026-12-08). With controlRows on, a strip or
         master strip keeps, directly above its fader and from the top: a state note (30 px: two lines of words), the pan
         (32 px: its read-out, the bar, 4 px) and the button row (24 px: the letters, or a light). They never shrink or
-        move away from the fader; the headroom above them goes first, then the fader shortens (to 80 px at least). Every
+        move away from the fader; the fader takes all the height they leave (no 500 px cap here), and shortens to 80 px at least. Every
         strip of a row keeps them, blank where it has nothing, so the faders stay in line. */
     bool controlRows = false;
     static constexpr int noteHeight = 30, panReadHeight = 14, panBarHeight = 14, panGap = 4, buttonRowHeight = 24;
@@ -135,6 +135,7 @@ public:
     /** A light in the button row (the pinned Mix strip's Lim): the shell's Output master light, the same drawing. Not a button. */
     String light;
     bool lightLit = false;
+    bool lightFilled = false;            // lit and filled (the words show too); lit alone: an orange outline
     String lightHelpName, lightHelp;
 
     /** The meter of a player's mix is before the fader (Design/04 1.4.5): a 1 px line crosses it at the fader cap's
@@ -245,6 +246,7 @@ private:
     void layout();
     void layoutRow();
     void paintRow (Graphics&);
+    void paintNote (Graphics&);
     void paintControlRows (Graphics&);
     Part partAt (Point<int>) const;
     void setHelpFor (const Part&);

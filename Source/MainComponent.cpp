@@ -1295,7 +1295,7 @@ MasterControls::MasterControls (Engine& e)  : engine (e)
     volume.setTooltip ("The level of everything that leaves Live Room. Drag to change it, double-click to return to 0 dB, click the number to type one.");
     ui::setHelp (volume, "Output master");
     volume.onValueChange = [this] { engine.setMasterDb ((float) volume.getValue()); };
-    setTooltip ("The output level after the limiter, in dB below full scale, with the highest it has reached lately. Lim lights while the limiter is holding the output down.");
+    setTooltip ("The output level after the limiter, in dB below full scale, with the highest it has reached lately. Lim: an orange outline while the limiter is holding the output down; filled orange when it is holding it down hard (too loud).");
     ui::setHelp (*this, "Output meter");
 }
 
@@ -1319,7 +1319,7 @@ void MasterControls::refresh()
         volume.setValue (engine.masterDb, dontSendNotification);
 
     if (! approximatelyEqual (shownLevel, engine.masterLevel) || ! approximatelyEqual (shownLimit, engine.limiterDb)
-        || peak.held > meterPosition (engine.masterLevel) + 0.001f)
+        || peak.held > meterPosition (engine.masterLevel) + 0.001f || limState() != shownLim)
     {
         repaint (meterArea.expanded (1));
         repaint (lightArea);
@@ -1336,16 +1336,23 @@ void MasterControls::paint (Graphics& g)
     drawMeter (g, meterArea.toFloat(), at, false, peak.update (at));
     ui::drawMeterScale (g, scaleArea.toFloat(), false);
 
-    // the limiter light: orange (a caution, not a fault) while the limiter is reducing the output
-    const auto limiting = shownLimit > 0.3f;
-    const auto light = lightArea.toFloat().reduced (0.5f);
-    g.setColour (limiting ? ui::warn : ui::bg0);
-    g.fillRoundedRectangle (light, ui::corner);
-    g.setColour (limiting ? ui::warn : ui::lineSoft);
-    g.drawRoundedRectangle (light, ui::corner, 1.0f);
-    g.setColour (limiting ? ui::textOnLit : ui::textOff);
-    g.setFont (ui::font (10.0f, ui::Weight::bold));
-    g.drawText ("Lim", lightArea, Justification::centred);
+    // the limiter light: orange (a caution, not a fault): an outline while the limiter is reducing the output, filled
+    // while it is too loud (as the Mixes tab's Lim, ui::drawLimLight)
+    shownLim = limState();
+    ui::drawLimLight (g, lightArea, shownLim);
+}
+
+ui::LimState MasterControls::limState()
+{
+    const auto now = Time::getMillisecondCounter();
+
+    if (engine.limiterDb >= Member::tooLoudDb)
+        tooLoudUntil = now + Member::tooLoudHoldMs;
+
+    if (tooLoudUntil != 0 && (int32) (tooLoudUntil - now) > 0)
+        return ui::LimState::filled;
+
+    return engine.limiterDb > 0.3f ? ui::LimState::outline : ui::LimState::off;
 }
 
 //==============================================================================

@@ -152,23 +152,24 @@ try:
     lr.cmd(a='mute', id=chan, on=True)
     time.sleep(0.5)
     sc = strip(dump(), chan)
-    check('mute: the Main mix strip says "muted for everyone" on its plate, as a link, within 0.5 s (%r, %s)' % (sc['sub'], sc['subLink']), sc['sub'] == 'muted for everyone' and sc['subLink'] and sc['quiet'])
+    check('mute: the Main mix strip says "Muted for / everyone ›" in its note, as a link, within 0.5 s; the plate keeps the player (%r, %s, %r)' % (sc['note'], sc['noteLink'], sc['sub']),
+          sc['note'] == 'Muted for|everyone ›' and sc['noteLink'] and sc['quiet'] and 'muted' not in sc['sub'] and not sc['subLink'])
     check('...and its fader\'s help names the Stage marker\'s M (%r)' % sc['faderHelp'], 'muted for everyone' in sc['faderHelp'] and "marker on the Stage" in sc['faderHelp'])
     run('do mixertab mix %d' % A, 'wait 300')
     sc = strip(dump(), chan)
-    check('...the same in a player\'s mix (%r, %s)' % (sc['sub'], sc['subLink']), sc['sub'] == 'muted for everyone' and sc['subLink'])
+    check('...the same in a player\'s mix (%r, %s, %r)' % (sc['note'], sc['noteLink'], sc['sub']), sc['note'] == 'Muted for|everyone ›' and sc['noteLink'] and 'muted' not in sc['sub'])
     run('do mixertab mutedlink %d' % chan, 'wait 500')
     run('do mixertab windowdump %s/window.json' % DRIVE)
     tabs = json.load(open(DRIVE + '/window.json'))['tabs']
     f = DRIVE + '/stage.json'
     run('do stagetab dump ' + f)
     st = json.load(open(f))
-    check('a click on "muted for everyone" shows the Stage with that instrument selected (%s, %s)' % ([t['on'] for t in tabs], st['selected']), tabs[0]['on'] and st['selected'] == chan)
+    check('a click on the "Muted for everyone ›" note shows the Stage with that instrument selected (%s, %s)' % ([t['on'] for t in tabs], st['selected']), tabs[0]['on'] and st['selected'] == chan)
     check('...and changes nothing: it is still muted', rig(chan)['muted'])
     lr.cmd(a='mute', id=chan, on=False); lr.cmd(a='volume', id=chan, db=0)
     run('do mixertab mix 0', 'wait 300')
     sc = strip(dump(), chan)
-    check('unmuted: the plate names the player again, no link (%r, %s)' % (sc['sub'], sc['subLink']), sc['sub'] != 'muted for everyone' and not sc['subLink'])
+    check('unmuted: no note, no link (%r, %r, %s)' % (sc['note'], sc['sub'], sc['subLink']), sc['note'] == '' and 'muted' not in sc['sub'] and not sc['subLink'])
 
     run('do mixertab mix %d' % A, 'wait 500')
     lr.cmd(a='send', owner=A, id=chan, db=-23)
@@ -531,25 +532,40 @@ try:
     m = dump()['master']
     check('A\'s pinned Mix strip: Lim dark, no words, with a quiet tone (%r, %r)' % (m['light'], m['note']), m['light'] == 'Lim:off' and m['note'] == '')
     check('...Lim\'s help leads with what lights it (%r)' % m['help'].get('light'), m['help'].get('light', '').startswith("Lim: Lights when %s's mix is too loud for its output" % nameA))
+    # a little limiting: Lim an orange outline, no words (Design/04 1.6, the advocate's final pass)
+    for level in (0.75, 0.85, 1.0, 1.1):
+        tone(level); time.sleep(1.0)
+        if 0.6 < elimit(A) < 2.5: break
+    m = dump()['master']; lim = elimit(A)
+    if 0.6 < lim < 2.5:
+        check('a little limiting (%.1f dB): Lim an outline, no words (%r, %r)' % (lim, m['light'], m['note']), m['light'] == 'Lim:outline' and m['note'] == '')
+    else:
+        print('      (no level between 0.6 and 2.5 dB of limiting found: %.1f; the outline is not checked here)' % lim)
     tone(1.5); time.sleep(1.2)
     d = dump(); m = d['master']; lim = elimit(A)
     print('      A\'s limiter: %.2f dB' % lim)
-    check('a tone too loud for A\'s mix: Lim lit, "Too loud: / lower Mix level" in orange, whole (%r, %r, %s, cut %s; %.1f dB)' % (m['light'], m['note'], m['noteColour'], m['noteCut'], lim),
+    check('a tone too loud for A\'s mix: Lim lit and filled, "Too loud: / lower Mix level" in orange, whole (%r, %r, %s, cut %s; %.1f dB)' % (m['light'], m['note'], m['noteColour'], m['noteCut'], lim),
           m['light'] == 'Lim:lit' and m['note'] == 'Too loud:|lower Mix level' and m['noteColour'] == 'warn' and not m['noteCut'])
     check('...its help (%r)' % m['help'].get('note'), m['help'].get('note', '').startswith("Too loud: %s's mix is too loud for its output" % nameA))
     ba = next(b for b in d['mixButtons'] if b['id'] == A)
-    check('...an orange dot on A\'s mix button, with its help (%s, %r)' % (ba['dot'], ba['help'][-45:]), ba['dot'] and ba['help'].endswith("%s's mix is too loud: lower its Mix level." % nameA))
+    check('...an orange ring on A\'s mix button, with its help (%s, %r)' % (ba['dot'], ba['help'][-45:]), ba['dot'] and ba['help'].endswith("%s's mix is too loud: lower its Mix level." % nameA))
     check('...and on nobody else\'s (%s)' % [b['name'] for b in d['mixButtons'] if b['dot']], [b['id'] for b in d['mixButtons'] if b['dot']] == [A] or all(b['id'] == A or elimit(b['id']) >= 3 for b in d['mixButtons'] if b['dot'] and b['id'] != 0))
+    check('...the closed Mix dropdown has no ring while only the mix shown is too loud (%s)' % d['mixMenuRing'], not d['mixMenuRing'] or any(b['dot'] for b in d['mixButtons'] if b['id'] != A))
     run('do mixertab mix 0', 'wait 300')
-    check('...seen from the Main mix too (%s)' % next(b for b in dump()['mixButtons'] if b['id'] == A)['dot'], next(b for b in dump()['mixButtons'] if b['id'] == A)['dot'])
+    d = dump()
+    check('...seen from the Main mix too (%s), and the closed Mix dropdown has its ring (%s)' % (next(b for b in d['mixButtons'] if b['id'] == A)['dot'], d['mixMenuRing']),
+          next(b for b in d['mixButtons'] if b['id'] == A)['dot'] and d['mixMenuRing'])
+    run('do mixertab openmixmenu any', 'wait 200', 'do mixertab closemenu', 'wait 200')
+    items = dump()['mixMenuItems']
+    check('...the Mix menu says it in words (%s)' % items, "%s's mix · too loud" % nameA in items)
     run('do mixertab mix %d' % A)
     tone(0.1); time.sleep(1.5)
     m = dump()['master']
-    check('quiet again: Lim falls at once, the words stay up to 3 s (%r, %r)' % (m['light'], m['note']), m['light'] == 'Lim:off' and m['note'] == 'Too loud:|lower Mix level')
+    check('quiet again: the words stay up to 3 s, and Lim stays filled with them (%r, %r)' % (m['light'], m['note']), m['light'] == 'Lim:lit' and m['note'] == 'Too loud:|lower Mix level')
     time.sleep(2.5)
     d = dump()
-    check('...then go, with the dot (%r, %s)' % (d['master']['note'], next(b for b in d['mixButtons'] if b['id'] == A)['dot']),
-          d['master']['note'] == '' and not next(b for b in d['mixButtons'] if b['id'] == A)['dot'])
+    check('...then go, with the ring and the light (%r, %s, %r)' % (d['master']['note'], next(b for b in d['mixButtons'] if b['id'] == A)['dot'], d['master']['light']),
+          d['master']['note'] == '' and not next(b for b in d['mixButtons'] if b['id'] == A)['dot'] and d['master']['light'] == 'Lim:off')
     lr.studio('signal', member=S, mode='off', wait=0.2)
     lr.cmd(a='removeMember', owner=S, save=False)
     time.sleep(1.0)
