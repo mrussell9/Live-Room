@@ -650,9 +650,9 @@ def order_of(spot):
     return (Vector(p) - B["CAM_POS"]).dot(B["FORWARD"])
 
 
-def composite(band):
+def composite(band, plate=None):
     """Plate, then every shadow, then every beauty far to near (plan 2.5), as the app will draw it."""
-    img = plate_pixels().copy()
+    img = (plate_pixels() if plate is None else plate).copy()
     shown = dict(band)
     shown.update(house_for(band))
     for spot, item in shown.items():
@@ -687,6 +687,18 @@ def job_truth(name):
     stats = dict(mean=round(float(d.mean()), 2), p99=float(np.percentile(d, 99)), max=int(d.max()), over8=round(float((d > 8).mean() * 100), 2))
     vis = np.clip(diff * 4, 0, 255).astype(np.uint8)
     pngio.write(os.path.join(OUT, "truth", name + ".diff.png"), vis)
+    # the shipped plate: 8-bit PNG or JPEG (the app's choice), each composited and compared with the truth
+    t8 = u8(truth).astype(int)
+    for kind, f in (("png", "plate.png"), ("jpeg", "plate.jpg")):
+        pl = load(os.path.join(OUT, f), remove=False)[..., :3]
+        c8 = u8(composite(BANDS[name], pl)).astype(int)
+        d_ = np.abs(t8 - c8).max(axis=2)[sy:sy + sh_, sx:sx + sw]
+        stats[kind] = dict(mean=round(float(d_.mean()), 2), p99=float(np.percentile(d_, 99)), max=int(d_.max()))
+        if kind == "png":
+            cpng = c8
+        else:
+            dd = np.abs(cpng - c8).max(axis=2)[sy:sy + sh_, sx:sx + sw]
+            stats["jpegVsPng"] = dict(mean=round(float(dd.mean()), 2), p99=float(np.percentile(dd, 99)), max=int(dd.max()))
     TRUTH[name] = stats
     print("TRUTH %s: composite vs truth in the safe frame (0-255): %s" % (name, stats))
 
