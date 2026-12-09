@@ -11,7 +11,8 @@ LIVEROOM_LOOKDEV names the folder of Poly Haven CC0 maps (art/stage/lookdev_sour
 - lighting: an interior HDRI as a low fill (no sun), warmer fixtures, a brighter wash on the walls;
 - camera: depth of field focused on the kit, a soft vignette in the compositor, Filmic tuned;
 - lived-in details, all our own geometry: floor cables from the instruments to the amps, a pedalboard at guitar 1,
-  headphones hung on the singer's mic stand, a set list taped to the floor (lines, no words), a glass on a coaster.
+  headphones hung on the singer's mic stand, a glass on a coaster; a wall box behind the singer and a stage box behind the
+  riser, where the mic, headphone, keys and overhead leads end (art/pedals.py lays every lead as one checked chain).
 Imports bpy: a build tool in art/, never part of the app.
 """
 import bpy, bmesh, math, os
@@ -240,6 +241,64 @@ def apply(B, G, scene, tex):
         nt.links.new(t.outputs["Color"], nm.inputs["Color"])
         nt.links.new(nm.outputs["Normal"], b.inputs["Normal"])
 
+    # plain rugs: a slate-blue, low-pile, worn rug of our own (no photograph): mottled, faded in patches, a slightly
+    # darker band round the edge, a fine weave
+    hes_n = image(P("hessian_230", "nor_gl"), False)
+    for g in R["rugs"]:
+        o = bpy.data.objects.get(g["id"])
+        if not g.get("plain") or o is None:
+            continue
+        m = bpy.data.materials.new("rugplain_" + g["id"])
+        m.use_nodes = True
+        nt = m.node_tree
+        new, link = nt.nodes.new, nt.links.new
+        b = nt.nodes["Principled BSDF"]
+        b.inputs["Roughness"].default_value, b.inputs["Specular"].default_value, b.inputs["Sheen"].default_value = 1.0, 0.2, 0.9
+        geo, tc = new("ShaderNodeNewGeometry"), new("ShaderNodeTexCoord")
+        n1 = new("ShaderNodeTexNoise")
+        n1.inputs["Scale"].default_value, n1.inputs["Detail"].default_value, n1.inputs["Roughness"].default_value = 1.6, 6.0, 0.6
+        link(geo.outputs["Position"], n1.inputs["Vector"])
+        n2 = new("ShaderNodeTexNoise")                         # small worn flecks
+        n2.inputs["Scale"].default_value, n2.inputs["Detail"].default_value = 38.0, 4.0
+        link(geo.outputs["Position"], n2.inputs["Vector"])
+        r1 = new("ShaderNodeValToRGB")
+        r1.color_ramp.elements[0].position, r1.color_ramp.elements[1].position = 0.35, 0.72
+        r1.color_ramp.elements[0].color = (0.060, 0.080, 0.110, 1)
+        r1.color_ramp.elements[1].color = (0.115, 0.140, 0.175, 1)
+        link(n1.outputs["Fac"], r1.inputs["Fac"])
+        fl = new("ShaderNodeMath"); fl.operation = "GREATER_THAN"; fl.inputs[1].default_value = 0.66
+        link(n2.outputs["Fac"], fl.inputs[0])
+        mx = new("ShaderNodeMixRGB"); mx.blend_type = "MIX"; mx.inputs["Fac"].default_value = 0.25
+        mx.inputs["Color2"].default_value = (0.16, 0.17, 0.18, 1)
+        f2 = new("ShaderNodeMath"); f2.operation = "MULTIPLY"; f2.inputs[1].default_value = 0.35
+        link(fl.outputs[0], f2.inputs[0]); link(f2.outputs[0], mx.inputs["Fac"])
+        link(r1.outputs["Color"], mx.inputs["Color1"])
+        # the edge band, from the box's own 0..1 coordinates
+        sep = new("ShaderNodeSeparateXYZ"); link(tc.outputs["Generated"], sep.inputs["Vector"])
+        ex, ey = g["size"][0], g["size"][1]
+        edge = None
+        for comp, size in (("X", ex), ("Y", ey)):
+            a = new("ShaderNodeMath"); a.operation = "SUBTRACT"; a.inputs[1].default_value = 0.5
+            link(sep.outputs[comp], a.inputs[0])
+            ab = new("ShaderNodeMath"); ab.operation = "ABSOLUTE"; link(a.outputs[0], ab.inputs[0])
+            gt = new("ShaderNodeMath"); gt.operation = "GREATER_THAN"; gt.inputs[1].default_value = 0.5 - 0.07 / size
+            link(ab.outputs[0], gt.inputs[0])
+            if edge is None:
+                edge = gt
+            else:
+                mxm = new("ShaderNodeMath"); mxm.operation = "MAXIMUM"; link(edge.outputs[0], mxm.inputs[0]); link(gt.outputs[0], mxm.inputs[1]); edge = mxm
+        dk = new("ShaderNodeMixRGB"); dk.blend_type = "MULTIPLY"
+        dk.inputs["Color2"].default_value = (0.7, 0.72, 0.78, 1)
+        link(edge.outputs[0], dk.inputs["Fac"]); link(mx.outputs["Color"], dk.inputs["Color1"])
+        link(dk.outputs["Color"], b.inputs["Base Color"])
+        mp = new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (1 / 0.09,) * 3
+        link(geo.outputs["Position"], mp.inputs["Vector"])
+        t = new("ShaderNodeTexImage"); t.image = hes_n; link(mp.outputs["Vector"], t.inputs["Vector"])
+        nm = new("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 0.9
+        link(t.outputs["Color"], nm.inputs["Color"]); link(nm.outputs["Normal"], b.inputs["Normal"])
+        o.data.materials.clear()
+        o.data.materials.append(m)
+
     # ---------------------------------------------------------------- lighting
     w = scene.world
     w.use_nodes = True
@@ -272,6 +331,38 @@ def apply(B, G, scene, tex):
         o.data.use_shadow = True
         if o.data.type in ("SPOT", "POINT"):
             o.data.shadow_soft_size = max(o.data.shadow_soft_size, 0.06)
+
+    # the sconces wash their wall up and down (as in the owner's reference): a dark bronze cylinder on a small plate,
+    # open at both ends, with a spot up and a spot down close to the wall in place of the bare glowing box and its bulb
+    bronze = pbr("sconce_bronze", (0.03, 0.022, 0.016), rough=0.35, metallic=0.8)
+    glow = pbr("sconce_glow", (1.0, 0.8, 0.55), rough=0.5, emission=(1.0, 0.72, 0.42), strength=25.0)
+    for o in [o for o in scene.objects if o.name.startswith("sconce") and o.type == "MESH"]:
+        o.hide_render = True
+        c = o.matrix_world @ (sum((Vector(v) for v in o.bound_box), Vector()) / 8)      # the box's verts are in room space
+        sg = 1 if c.x > 0 else -1
+        wall_x = c.x + sg * 0.06
+        fx = wall_x - sg * 0.075
+        box((0.012, 0.08, 0.14), (wall_x - sg * 0.006, c.y, c.z), m=bronze, bev=0.003)
+        tube((wall_x - sg * 0.012, c.y, c.z), (fx, c.y, c.z), 0.012, bronze)
+        cyl(0.045, 0.24, (fx, c.y, c.z), m=bronze, seg=40, cap=False)
+        cyl(0.043, 0.24, (fx, c.y, c.z), m=bronze, seg=40, cap=False)
+        for sz in (-1, 1):
+            cyl(0.04, 0.002, (fx, c.y, c.z + sz * 0.1), m=glow, seg=32)
+        lt = next((l for l in scene.objects if l.type == "LIGHT" and l.name.startswith("sconce") and abs(l.location.y - c.y) < 0.05
+                   and (l.location.x > 0) == (c.x > 0)), None)
+        if lt is None:
+            continue
+        e = lt.data.energy
+        lt.data.energy = 0.0
+        for sz in (-1, 1):
+            ld = bpy.data.lights.new("sconce_wash", "SPOT")
+            ld.energy, ld.color, ld.shadow_soft_size = e * 1.6, lt.data.color, 0.02
+            ld.spot_size, ld.spot_blend = radians(48), 0.35
+            sl = bpy.data.objects.new("sconce_wash", ld)
+            scene.collection.objects.link(sl)
+            sl.location = (fx, c.y, c.z + sz * 0.11)
+            sl.rotation_euler = (radians(180) if sz > 0 else 0.0, 0, 0)
+            sl.visible_camera = False
     scene.view_settings.view_transform = "Filmic"
     scene.view_settings.look = os.environ.get("LOOKDEV_LOOK", "Medium High Contrast")
     scene.view_settings.exposure = float(os.environ.get("LOOKDEV_EXPOSURE", str(scene.view_settings.exposure)))
@@ -315,49 +406,147 @@ def apply(B, G, scene, tex):
 
     import pedals
 
-    def floor_cable(points, r=0.0035, m=None):          # lying on the floor, or on a rug where it crosses one
-        cable([(p.x, p.y, pedals.ground(p.x, p.y, r)) if isinstance(p, Vector) else p for p in points], r, m or rubber, name="floor_cable")
+    # ---------------------------------------------------------------- where the room's leads go
+    # a wall box at skirting height on the left wall, behind the singer: three XLR sockets and two headphone sockets;
+    # a floor stage box behind the riser for the drum mics and the keys, its multicore into a plate on the back wall
+    def wall_at(origin, direction):
+        bpy.context.view_layer.update()
+        hit, loc, *_ = scene.ray_cast(bpy.context.evaluated_depsgraph_get(), Vector(origin), Vector(direction), distance=3.0)
+        return loc if hit else None
 
-    # leads: the pedalboards (art/pedals.py, placed by stage_study.py) lay the instrument leads; here the mic and keys,
-    # with some slack
-    v = at("v1.mic", 0.0)
-    floor_cable([v + Vector((0.12, 0.0, 0)), v + Vector((0.42, 0.22, 0)), v + Vector((0.5, 0.75, 0)), v + Vector((0.78, 1.05, 0)),
-                 Vector((-1.05, 4.75, 0)), Vector((-0.75, 5.0, 0))], 0.003)
-    k = at("k1.keys", 0.0)
-    floor_cable([k + Vector((0.0, 0.25, 0)), k + Vector((0.35, 0.42, 0)), k + Vector((0.3, 0.75, 0)), Vector((2.9, 6.6, 0)), Vector((3.6, 7.2, 0))], 0.003)
+    steel = pbr("box_steel", (0.035, 0.035, 0.038), rough=0.4, metallic=0.7)
+    socket_dark = pbr("socket_dark", (0.008, 0.008, 0.008), rough=0.6)
+    chrome = RS["amp_chrome"]()
 
-    strip_logos()
+    def xlr_socket(loc, rot, name):
+        """A panel XLR socket facing the rotated +Z: a chrome ring, a dark insert, a latch tab. Returns its marker."""
+        with group("xlr_socket", loc, rot):
+            torus(0.0115, 0.0018, (0, 0, 0.001), m=chrome, seg=32, rseg=6)
+            cyl(0.0105, 0.003, (0, 0, -0.0005), m=socket_dark, seg=32)
+            box((0.006, 0.003, 0.0015), (0, 0.014, 0.0008), m=chrome, bev=0.0004)
+            return pedals.marker(RS, name, (0, 0, 0.001))
 
-    # headphones hung on the singer's mic stand: a band over the clutch, a cup each side
+    def phone_socket(loc, rot, name):
+        with group("phone_socket", loc, rot):
+            cyl(0.0085, 0.002, (0, 0, 0.001), m=chrome, seg=6)
+            cyl(0.006, 0.004, (0, 0, 0.003), m=chrome, seg=20)
+            return pedals.marker(RS, name, (0, 0, 0.005))
+
+    WB = R.get("wallBox", {"y": 2.3, "z": 0.21})
+    hit = wall_at((-3.0, WB["y"], WB["z"]), (-1, 0, 0))
+    wx = hit.x if hit else -3.98
+    wall = {}
+    with group("wallbox", (wx, WB["y"], WB["z"]), (0, radians(90), 0)):       # its +Z out of the wall (+X)
+        box((0.12, 0.17, 0.02), (0, 0, 0.01), m=steel, bev=0.003, name="wallbox_plate")
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                RS["amp_screw"]((sx * 0.048, sy * 0.073, 0.02), (0, 0, 0), r=0.0026)
+        for k, yy in enumerate((-0.045, 0.0, 0.045)):
+            wall["xlr%d" % k] = xlr_socket((-0.022, yy, 0.02), (0, 0, 0), "wall_xlr%d" % k)
+        wall["phones"] = phone_socket((0.03, -0.045, 0.02), (0, 0, 0), "wall_phones")
+        wall["phones2"] = phone_socket((0.03, 0.0, 0.02), (0, 0, 0), "wall_phones2")
+
+    SBX = R.get("stageBox", {"x": -0.35, "fromWall": 0.42})
+    hit = wall_at((SBX["x"], 7.2, 0.12), (0, 1, 0))
+    wy = hit.y if hit else 8.4
+    by = wy - SBX["fromWall"]
+    stage = {}
+    with group("stagebox", (SBX["x"], by, 0.0)):
+        box((0.32, 0.16, 0.11), (0, 0, 0.058), m=steel, bev=0.006, name="stagebox_body")
+        for sx in (-1, 1):
+            tube((sx * 0.1, 0.0, 0.112), (sx * 0.1, 0.0, 0.135), 0.006, steel)
+        tube((-0.1, 0.0, 0.135), (0.1, 0.0, 0.135), 0.008, RS["mat_rubber"](), name="stagebox_handle")
+        for row, zz in enumerate((0.078, 0.04)):
+            for c in range(4):
+                stage["s%d" % (row * 4 + c)] = xlr_socket(((c - 1.5) * 0.068, -0.08, zz), (radians(90), 0, 0), "stage_xlr%d" % (row * 4 + c))
+        cyl(0.016, 0.02, (0, 0.088, 0.055), (radians(-90), 0, 0), RS["mat_black_metal"](), seg=24)
+        stage["multi"] = pedals.marker(RS, "stage_multi", (0, 0.098, 0.055), (radians(-90), 0, 0))
+    with group("wallplate_back", (SBX["x"], wy, 0.2), (radians(90), 0, 0)):     # +Z toward the room (-Y)
+        box((0.12, 0.12, 0.012), (0, 0, -0.004), m=steel, bev=0.002)
+        cyl(0.017, 0.01, (0, 0, 0.004), m=RS["mat_black_metal"](), seg=24)
+        stage["wall"] = pedals.marker(RS, "wall_multi", (0, 0, 0.009))
+    pedals.lead(RS, "lead_multicore", stage["multi"], stage["wall"],
+                [(SBX["x"] + 0.05, by + 0.2), (SBX["x"] + 0.03, wy - 0.12)], r=0.009, kind_a="none", kind_b="none")
+
+    def floor_below(j, out=0.1):
+        """The floor point a lead from jack j comes down to, `out` metres in front of it."""
+        J, n = pedals.jack_of(j)
+        h = Vector((n.x, n.y, 0))
+        h = h.normalized() if h.length > 1e-3 else Vector((0, -1, 0))
+        return (J + h * out).to_2d()
+
+    def world(top, *p):
+        return tuple(top.matrix_world @ Vector(p))
+
+    def flat(top, x, y):
+        return (top.matrix_world @ Vector((x, y, 0))).to_2d()
+
+    bpy.context.view_layer.update()
+    tops = {o.name: o for o in bpy.data.objects if o.parent is None}
+    # the vocal mic: the model's own lead runs into the stand's base, so it goes; ours leaves the mic's connector,
+    # hangs to the floor behind the stand, goes round the base and away to the wall box
+    mic = tops.get("v1.mic_" + R["band"].get("v1.mic", ""))
+    if mic:
+        for o in mic.children_recursive:
+            if o.name.startswith("wire"):
+                o.hide_render = o.hide_viewport = True
+        n = Vector((0, 0.905, -0.425)).normalized()
+        RS["PARENTS"].append(mic)
+        mj = pedals.marker(RS, "mic_out", (0, 0.159, 1.476), n.to_track_quat("Z", "Y").to_euler())
+        RS["PARENTS"].pop()
+        pedals.lead(RS, "lead_mic", mj, wall["xlr1"],
+                    [world(mic, 0, 0.245, 1.3), world(mic, 0.0, 0.275, 0.75), world(mic, 0.01, 0.28, 0.25), flat(mic, 0.03, 0.3),
+                     flat(mic, 0.26, 0.2), flat(mic, 0.34, -0.08), flat(mic, 0.12, -0.36), (-2.4, 2.62), (-3.3, 2.38), floor_below(wall["xlr1"])],
+                    kind_a="xlr", kind_b="xlr")
+    # headphones hung on the singer's mic stand: a band over the clutch, a cup each side; the cord to the wall box
     vx, vy = SP["v1.mic"]["pos"][:2]
     hp = pbr("headphones", (0.02, 0.02, 0.022), rough=0.45)
     pad = pbr("headphone_pad", (0.025, 0.024, 0.023), rough=0.7, sheen=0.5)
     with group("headphones", (vx, vy, 0.98), (0, 0, radians(SP["v1.mic"].get("yaw", 0) + 90))):
-        bm = bmesh.new()
-        bmesh.ops.create_circle(bm, segments=24, radius=0.09)
         torus(0.09, 0.011, (0, 0, 0), (radians(90), 0, 0), hp, seg=48, rseg=10)
         for sx in (-1, 1):
             cyl(0.045, 0.03, (sx * 0.095, 0, -0.06), (0, radians(90), 0), hp, seg=40, bev=0.008)
             cyl(0.04, 0.02, (sx * 0.075, 0, -0.06), (0, radians(90), 0), pad, seg=40, bev=0.008)
-        bm.free()
-        cable([(0.11, 0, -0.08), (0.14, 0.02, -0.3), (0.05, 0.05, -0.7), (0.1, 0.1, -0.97)], 0.002, rubber, name="hp_cable")
+        cyl(0.004, 0.012, (0.1, 0.0, -0.1), m=hp, seg=12)
+        hj = pedals.marker(RS, "headphone_cord", (0.1, 0.0, -0.106), (radians(180), 0, 0))
+    if mic:
+        pedals.lead(RS, "lead_headphones", hj, wall["phones"],
+                    [world(mic, 0.02, 0.11, 0.6), world(mic, 0.05, 0.13, 0.2), flat(mic, 0.1, 0.25), flat(mic, 0.3, 0.13),
+                     flat(mic, 0.37, -0.11), flat(mic, 0.16, -0.42), (-2.4, 2.56), (-3.3, 2.32), floor_below(wall["phones"])],
+                    r=0.0022, kind_a="none", kind_b="straight")
 
-    # a set list taped to the floor in front of the singer: a sheet with lines of dark bars, never words
-    s = at("v1.mic", 0.45, 0.15)
-    paper = pbr("paper", (0.55, 0.53, 0.48), rough=0.85)
-    ink = pbr("ink", (0.12, 0.12, 0.13), rough=0.6)
-    tape = pbr("tape", (0.55, 0.52, 0.45), rough=0.5)
-    with group("setlist", (s.x, s.y, 0.0), (0, 0, radians(SP["v1.mic"].get("yaw", 0) + 8))):
-        box((0.21, 0.297, 0.0008), (0, 0, 0.0124), m=paper)
-        rng = np.random.default_rng(7)
-        for i in range(11):                 # each line a few word-length dashes
-            x = -0.085
-            for _ in range(int(2 + rng.random() * 3)):
-                ln = 0.012 + rng.random() * 0.03
-                box((ln, 0.0035, 0.0003), (x + ln / 2, 0.12 - i * 0.022, 0.013), m=ink)
-                x += ln + 0.008
-        for sx, sy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-            box((0.05, 0.02, 0.0004), (sx * 0.1, sy * 0.145, 0.0131), (0, 0, radians(sx * sy * 35)), m=tape)
+    # the keyboard's output: a jack on its back panel, at the end nearest the back wall, to the stage box
+    keys = tops.get("k1.keys_" + R["band"].get("k1.keys", ""))
+    if keys:
+        RS["PARENTS"].append(keys)
+        cyl(0.008, 0.003, (0.5, 0.1325, 0.63), (radians(-90), 0, 0), chrome, seg=6)
+        kj = pedals.marker(RS, "keys_out", (0.5, 0.135, 0.63), (radians(-90), 0, 0))
+        RS["PARENTS"].pop()
+        k0 = flat(keys, 0.5, 0.3)
+        pedals.lead(RS, "lead_keys", kj, stage["s7"],
+                    [world(keys, 0.5, 0.2, 0.4), k0, (k0.x - 0.08, k0.y + 0.55), (1.36, 7.28), (0.55, by - 0.32), floor_below(stage["s7"])])
+
+    # the overheads: each mic's lead taped along under its boom, down the pole, off the back of the riser to the box
+    rz = R["riser"]
+    back_edge = rz["centre"][1] + rz["size"][1] / 2
+    for k, f in enumerate([f for f in R["foreground"] if f["kind"] == "overhead"]):
+        b, m = Vector(f["base"]), Vector(f["mic"])
+        top = b + Vector((0, 0, 1.75))
+        n = (top - m).normalized()
+        oj = pedals.marker(RS, "overhead_%d" % k, tuple(m - Vector((0, 0, 0.024))), n.to_track_quat("Z", "Y").to_euler())
+        under = lambda t, sag=0.0: tuple(m + (top - m) * t - Vector((0, 0, 0.022 + sag)))
+        side = 1 if b.x < 0 else -1                        # the pole's side away from the kit
+        pole = lambda z: (b.x + side * 0.02, b.y + 0.012, z)
+        sock = stage["s%d" % (0 if b.x < 0 else 3)]
+        sx = sock.matrix_world.translation.x
+        pedals.lead(RS, "lead_overhead", oj, sock,
+                    [under(0.35, 0.012), under(0.7, 0.012), under(0.95), pole(top.z - 0.1), pole(1.3), pole(0.75),
+                     (b.x + side * 0.05, b.y + 0.06, 0.38), (b.x + side * 0.06, b.y + 0.1, None),
+                     (b.x + side * 0.07, back_edge - 0.03, None), (b.x + side * 0.072, back_edge + 0.006, rz["size"][2] + 0.008),
+                     (b.x + side * 0.075, back_edge + 0.045, rz["size"][2] * 0.5), (b.x + side * 0.08, back_edge + 0.14), (sx + (0.12 if b.x > 0 else -0.12), by - 0.3),
+                     floor_below(sock)], kind_a="xlr", kind_b="xlr")
+
+    strip_logos()
 
     # a glass on a cork coaster on the riser, by the drummer's left foot
     rx, ry = R["riser"]["centre"]

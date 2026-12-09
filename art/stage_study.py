@@ -63,8 +63,18 @@ for spot, item in R["band"].items():
         builder(item)()
 bpy.context.view_layer.update()
 
+VARIANTS = ["nolly", "toneking", "darkglass:b7k", "darkglass:vdu"]
 if os.environ.get("LIVEROOM_AMPS"):
-    # each amp's plugin board on the floor in front of the player's stand, its leads from the instrument and to the amp
+    # before any board is built: every place's board, for every plugin, clear of the riser, the walls, every spot and
+    # every other board, and wholly on one rug or off them all; every spot wholly on one rug or off them all
+    fails = pedals.check_places(R, B["SPOT"], VARIANTS, R["rugs"])
+    if fails:
+        raise SystemExit("PLACE CHECK FAILED:\n  " + "\n  ".join(fails))
+    print("PLACE CHECK: %d places x %d board variants, %d spots: clear" % (
+        sum(1 for st in R["stations"] if any(s["kind"] == "stand" for s in st["spots"])), len(VARIANTS), len(B["SPOT"])), flush=True)
+
+    # each amp's plugin board on the floor in front of the player's stand, one chain from the instrument to the amp
+    tops = {o.name: o for o in bpy.data.objects if o.parent is None}
     for spot, item in R["band"].items():
         plugin = item.split("_")[0] if item.split("_")[0] in ("toneking", "nolly", "darkglass") else None
         if not plugin:
@@ -75,18 +85,11 @@ if os.environ.get("LIVEROOM_AMPS"):
             continue
         if plugin == "darkglass":
             plugin = "darkglass:" + item.split("_")[2]
-        a = math.radians(stand.get("yaw", 0))
-        f, rt = (math.sin(a), -math.cos(a)), (math.cos(a), math.sin(a))
-        sx, sy = stand["pos"][0], stand["pos"][1]
-        pos = (sx + f[0] * 0.55 + rt[0] * 0.12, sy + f[1] * 0.55 + rt[1] * 0.12)
-        amp = [o for o in bpy.data.objects if o.name.startswith("%s_%s" % (spot, item)) and o.parent is None][0]
-        jacks = [o for o in amp.children_recursive if o.name.startswith("amp_input")]
-        if jacks and not plugin.startswith("darkglass"):
-            target = jacks[0].matrix_world.translation.copy()
-        else:                                   # a bass cab's input is round the back
-            target = amp.matrix_world @ B["Vector"]((0.22, 0.3, 0.0))
-        pedals.place_board(G["RS"], plugin, pos, stand.get("yaw", 0) + 180 + rng.uniform(-6, 6), (sx + f[0] * 0.08, sy + f[1] * 0.08), target,
-                           seed=len(st), post_target=amp.matrix_world @ B["Vector"]((-0.15, 0.3, 0.0)))
+        amp = tops["%s_%s" % (spot, item)]
+        model = R["band"].get(st + ".stand")
+        gj = pedals.guitar_jack(G["RS"], tops["%s_%s" % (st + ".stand", model)], model) if model else None
+        pos, yaw = pedals.board_pose(stand, R.get("boards", {}).get(st))
+        pedals.place_board(G["RS"], plugin, pos, yaw, amp=amp, guitar=gj, stand=stand, seed=len(st))
     bpy.context.view_layer.update()
 
 
@@ -127,6 +130,33 @@ if os.environ.get("LIVEROOM_LOOKDEV"):     # the look test (art/lookdev.py) on t
     sys.path.insert(0, HERE)
     import lookdev as LOOK
     LOOK.apply(B, G, scene, os.environ["LIVEROOM_LOOKDEV"])
+
+if os.environ.get("LIVEROOM_AMPS"):
+    # every lead: ends on jacks, unbroken, never into the floor, never crossing itself or looping, never through gear
+    # or a wall; and every piece of gear and every board wholly on one rug or off them all
+    import pedals
+    tops = {o.name: o for o in bpy.data.objects if o.parent is None}
+    gear = {}
+    for spot, item in R["band"].items():
+        o = tops.get("%s_%s" % (spot, item))
+        if o is not None and not spot.startswith("d1."):
+            gear[spot] = [c for c in o.children_recursive if c.type == "MESH" and not c.hide_render]
+    for o in tops.values():
+        if o.name.startswith(("board_", "stagebox", "wallbox")):
+            gear[o.name] = [c for c in o.children_recursive if c.type == "MESH"]
+    obstacles = [(k, pedals.floor_hull(v)) for k, v in gear.items()]
+    rz = R["riser"]
+    obstacles.append(("the riser", pedals.ccw(pedals.rect(rz["centre"][0], rz["centre"][1], rz["size"][0] - 0.02, rz["size"][1] - 0.02, 0))))
+    uf = R["room"]["usableFloor"]
+    bounds = pedals.ccw([(uf["x"][0] - 0.12, uf["y"][0] - 0.1), (uf["x"][1] + 0.12, uf["y"][0] - 0.1), (uf["x"][1] + 0.12, uf["y"][1] + 0.12), (uf["x"][0] - 0.12, uf["y"][1] + 0.12)])
+    t0 = time.time()
+    fails = pedals.check_cables(obstacles, bounds) + pedals.check_rugs_built(gear, R["rugs"])
+    n = sum(1 for o in bpy.data.objects if o.get("lead"))
+    if fails and os.environ.get("LIVEROOM_CHECK_SOFT"):       # for looking into a failure: report, go on
+        print("CABLE/RUG CHECK FAILED:\n  " + "\n  ".join(fails), flush=True)
+    elif fails:
+        raise SystemExit("CABLE/RUG CHECK FAILED:\n  " + "\n  ".join(fails))
+    print("CABLE CHECK: %d leads clear; RUG CHECK: %d pieces of gear clear (%.1f s)" % (n, len(gear), time.time() - t0), flush=True)
 
 
 def band_app_running():

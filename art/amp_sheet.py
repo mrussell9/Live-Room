@@ -81,35 +81,38 @@ for dev in prefs.devices:
 scene.cycles.device = "GPU"
 
 
-def board(plugin, behind=False):
-    """The plugin's pedalboard on the floor in front of its amp (rebuilt amps only), its lead to the amp's input."""
+def board(plugin, amp):
+    """The plugin's pedalboard on the floor in front of its amp (rebuilt amps only), its lead to the amp's input jack."""
     if OLD:
         return
     bpy.context.view_layer.update()
-    jacks = [o for o in bpy.data.objects if o.name.startswith("amp_input") and o not in SET]
-    target = jacks[0].matrix_world.translation.copy() if jacks and not behind else Vector((0.22, 0.32, 0.0))
-    pedals.place_board(RS, plugin, (0.0, -0.62, 0.0), 0.0, (-0.75, -0.95), target, post_target=Vector((0.28, 0.3, 0.0)))
+    pedals.place_board(RS, plugin, (0.0, -0.62, 0.0), 0.0, amp=amp)
+    fails = pedals.check_cables()
+    if fails:
+        raise SystemExit("CABLE CHECK FAILED (%s):\n  " % plugin + "\n  ".join(fails))
 
 
 def nolly(h, c):
-    RS["nolly_cab"](c)
-    with group("head", (0, 0.01, 0.50)):
-        RS["nolly_head"](h)
-    board("nolly")
+    with group("amp") as amp:
+        RS["nolly_cab"](c)
+        with group("head", (0, 0.01, 0.50)):
+            RS["nolly_head"](h)
+    board("nolly", amp)
 
 
 def darkglass(c, p):
-    RS["darkglass_cab"](c)
-    if OLD:
-        with group("pedal", (0, 0, {"8x10": 1.23, "2x10": 0.92}[c])):
-            RS["darkglass_pedal"](p)
-    else:
-        board("darkglass:" + p, behind=True)    # the preamp pedal on the floor, its lead to the input behind the cab
+    with group("amp") as amp:
+        RS["darkglass_cab"](c)
+        if OLD:
+            with group("pedal", (0, 0, {"8x10": 1.23, "2x10": 0.92}[c])):
+                RS["darkglass_pedal"](p)
+    board("darkglass:" + p, amp)    # the preamp pedal on the floor, its lead to the jack plate on the cab's side
 
 
 def toneking(c):
-    RS["tone_king"](c)
-    board("toneking")
+    with group("amp") as amp:
+        RS["tone_king"](c)
+    board("toneking", amp)
 
 
 VARIANTS = [("toneking_" + c, lambda c=c: toneking(c)) for c in ("turquoise", "red", "brown", "cream")]

@@ -48,8 +48,11 @@
 
   "rugs": [
     { "id": "rug.riser", "centre": [0.0, 6.00], "size": [1.85, 2.25], "z": 0.20, "turn": 90, "image": "Assets/room/rug_kashan_a/carpet.jpg" },
-    { "id": "rug.front", "centre": [-2.30, 3.60], "size": [1.90, 2.60], "z": 0.0, "turn": 50, "image": "Assets/room/rug_kashan_b/carpet.jpg" }
+    { "id": "rug.bass", "centre": [-2.575, 6.085], "size": [2.45, 2.93], "z": 0.0, "turn": 0, "image": "Assets/room/rug_kashan_c/carpet.jpg" },
+    { "id": "rug.g2", "centre": [2.70, 3.70], "size": [2.30, 2.50], "z": 0.0, "turn": 0, "plain": "slate" }
   ],
+  "rugsNote": "2026-12-09, after the owner's reference photos: few large rugs, square to the room, each holding a whole zone: a Persian under the kit on the riser, a Persian holding the bass rig and its board, a plain slate-blue low-pile rug holding guitar 2's stack and board; guitar 1, the singer and the keys on bare wood. stage_study.py checks every spot and every board variant is wholly on one rug or off them all.",
+  "boards": { "note": "where each place's pedalboard lies (art/pedals.py board_pose): forward of the stand, to its right, and an optional turn off square", "b1": { "forward": 0.55, "side": -0.15 } },
 
   "lights": {
     "note": "Warm, a little lighter than study 1: track spotlights on each rig, sconces, a warm wall wash; cool fills low",
@@ -66,12 +69,12 @@
     "boothPendant": { "pos": [2.5, 9.7, 2.5], "watts": 50 },
     "tracks": [
       { "rail": [[-1.50, 1.5], [-1.50, 7.8]], "z": 3.55, "kelvin": 2700, "fixtures": [
-        { "at": [-1.50, 5.8], "aim": [-2.10, 5.70, 0.5], "watts": 190 },
-        { "at": [-1.50, 4.1], "aim": [-2.90, 4.05, 0.5], "watts": 190 },
-        { "at": [-1.50, 2.8], "aim": [-1.75, 3.00, 0.9], "watts": 150 },
+        { "at": [-1.50, 5.8], "aim": [-2.60, 6.05, 0.5], "watts": 190 },
+        { "at": [-1.50, 4.1], "aim": [-3.00, 3.75, 0.5], "watts": 190 },
+        { "at": [-1.50, 2.8], "aim": [-1.50, 2.75, 0.9], "watts": 150 },
         { "at": [-1.50, 6.4], "aim": [-0.30, 6.00, 0.6], "watts": 220 } ] },
       { "rail": [[1.50, 1.5], [1.50, 7.8]], "z": 3.55, "kelvin": 2700, "fixtures": [
-        { "at": [1.50, 5.5], "aim": [1.95, 5.50, 0.7], "watts": 180 },
+        { "at": [1.50, 5.9], "aim": [2.00, 5.90, 0.7], "watts": 180 },
         { "at": [1.50, 4.1], "aim": [2.90, 4.05, 0.5], "watts": 190 },
         { "at": [1.50, 6.4], "aim": [0.30, 6.00, 0.6], "watts": 220 },
         { "at": [1.50, 2.6], "aim": [0.00, 4.40, 0.0], "watts": 110 } ] }
@@ -81,16 +84,16 @@
   "stations": [
     { "id": "d1", "name": "Drums", "kind": "drum", "spots": [ { "id": "d1.kit", "kind": "kit", "pos": [0.0, 6.00, 0.20], "yaw": 0 } ] },
     { "id": "b1", "name": "Bass", "kind": "stringed", "spots": [
-      { "id": "b1.stand", "kind": "stand", "pos": [-1.75, 5.30, 0.0], "yaw": 28 },
-      { "id": "b1.amp", "kind": "amp", "pos": [-2.50, 6.10, 0.0], "yaw": 31 } ] },
+      { "id": "b1.stand", "kind": "stand", "pos": [-2.25, 5.70, 0.0], "yaw": 28 },
+      { "id": "b1.amp", "kind": "amp", "pos": [-3.00, 6.50, 0.0], "yaw": 31 } ] },
     { "id": "g1", "name": "Guitar 1", "kind": "stringed", "spots": [
-      { "id": "g1.stand", "kind": "stand", "pos": [-2.50, 3.70, 0.0], "yaw": 56 },
-      { "id": "g1.amp", "kind": "amp", "pos": [-3.30, 4.40, 0.0], "yaw": 54 } ] },
-    { "id": "v1", "name": "Vocals", "kind": "vocal", "spots": [ { "id": "v1.mic", "kind": "mic", "pos": [-1.60, 3.20, 0.0], "yaw": -45 } ] },
+      { "id": "g1.stand", "kind": "stand", "pos": [-2.60, 3.45, 0.0], "yaw": 56 },
+      { "id": "g1.amp", "kind": "amp", "pos": [-3.40, 4.10, 0.0], "yaw": 54 } ] },
+    { "id": "v1", "name": "Vocals", "kind": "vocal", "spots": [ { "id": "v1.mic", "kind": "mic", "pos": [-1.35, 2.95, 0.0], "yaw": -45 } ] },
     { "id": "g2", "name": "Guitar 2", "kind": "stringed", "spots": [
       { "id": "g2.stand", "kind": "stand", "pos": [2.50, 3.70, 0.0], "yaw": -56 },
       { "id": "g2.amp", "kind": "amp", "pos": [3.30, 4.40, 0.0], "yaw": -54 } ] },
-    { "id": "k1", "name": "Keys", "kind": "keys", "spots": [ { "id": "k1.keys", "kind": "keys", "pos": [1.95, 5.50, 0.0], "yaw": 115 } ] }
+    { "id": "k1", "name": "Keys", "kind": "keys", "spots": [ { "id": "k1.keys", "kind": "keys", "pos": [2.00, 5.90, 0.0], "yaw": 115 } ] }
   ],
 
   "foreground": [
@@ -110,10 +113,10 @@
     "home_c": { "pos": [0.0, 0.90, 1.40], "heading": 0, "pitch": -6, "lens": 17, "what": "home: a step in and lower, 17 mm" },
     "p_drums": { "pos": [0.55, 7.55, 1.75], "heading": 172, "pitch": -27, "lens": 24, "what": "drums: from behind the drummer, over the right shoulder" },
     "p_guitar1": { "pos": [-1.25, 1.95, 1.50], "heading": 39, "pitch": -15, "lens": 24, "what": "guitar 1: the strat and the cream combo" },
-    "p_bass": { "pos": [-0.90, 3.90, 1.50], "heading": 34, "pitch": -14, "lens": 24, "what": "bass: the P-J bass and the 8x10 cab" },
-    "p_vocals": { "pos": [-2.45, 2.20, 1.60], "heading": -29, "pitch": -9, "lens": 24, "what": "vocals: over the singer's shoulder, the mic in front and the band beyond" },
-    "c_guitar1_amp": { "pos": [-2.20, 1.75, 1.50], "heading": 5.7, "pitch": -31.0, "lens": 28, "focus": [-2.4, 3.75, 0.3], "fstop": 4.0, "what": "look test close-up: guitar 1's combo, the strat and its pedalboard" },
-    "c_bass_rig": { "pos": [-0.75, 3.20, 1.35], "heading": 27.0, "pitch": -24.0, "lens": 30, "focus": [-1.88, 5.42, 0.4], "fstop": 4.0, "what": "look test close-up: the bass rig (8x10), the bass and its preamp pedal on the floor" }
+    "p_bass": { "pos": [-1.40, 4.30, 1.50], "heading": 34, "pitch": -14, "lens": 24, "what": "bass: the P-J bass and the 8x10 cab" },
+    "p_vocals": { "pos": [-2.20, 1.95, 1.60], "heading": -29, "pitch": -9, "lens": 24, "what": "vocals: over the singer's shoulder, the mic in front and the band beyond" },
+    "c_guitar1_amp": { "pos": [-2.30, 1.50, 1.50], "heading": 5.7, "pitch": -31.0, "lens": 28, "focus": [-2.5, 3.5, 0.3], "fstop": 4.0, "what": "look test close-up: guitar 1's combo, the strat and its pedalboard" },
+    "c_bass_rig": { "pos": [-1.25, 3.60, 1.35], "heading": 27.0, "pitch": -24.0, "lens": 30, "focus": [-2.38, 5.82, 0.4], "fstop": 4.0, "what": "look test close-up: the bass rig (8x10), the bass and its preamp pedal on the floor" }
   },
   "moves": {
     "note": "frames of the camera moving between two views, eased in and out, endpoints included",

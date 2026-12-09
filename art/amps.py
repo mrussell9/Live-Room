@@ -500,6 +500,17 @@ def install(RS, tex):
         finally:
             RS["mat_steel"] = saved
             RS["cabinet"] = old_cabinet
+        # a jack plate low on the left side, near the front: the input and a parallel output (the bass's lead
+        # comes to it from the preamp pedal on the floor)
+        w, d = (0.66, 0.40) if kind == "8x10" else (0.62, 0.36)
+        x, y = -w / 2, -d / 2 + 0.1
+        box((0.004, 0.07, 0.115), (x - 0.002, y, 0.26), m=mat_black_metal(), bev=0.001, name="jack_plate")
+        for sy in (-1, 1):
+            for sz in (-1, 1):
+                screw((x - 0.004, y + sy * 0.027, 0.26 + sz * 0.048), (0, radians(-90), 0), r=0.0028)
+        for k, z in enumerate((0.282, 0.238)):
+            cyl(0.0095, 0.004, (x - 0.006, y, z), (0, radians(-90), 0), mat_chrome(), seg=6, name="amp_input" if k == 0 else "amp_jack")
+            cyl(0.0068, 0.006, (x - 0.004, y, z), (0, radians(-90), 0), mat_chrome(), seg=20)
 
     def darkglass_pedal(kind):
         """The preamp pedal, about twice life size, leaning back on a block on the cabinet (as render.py stands it):
