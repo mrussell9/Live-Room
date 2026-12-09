@@ -3,7 +3,7 @@
     /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P art/amp_sheet.py -- <out dir> <tex dir> [samples] [size] [old] [variant ...]
 
 Writes <out dir>/<variant>.png for every Tone King colour, every Nolly head and cab pair and every Darkglass cab and
-pedal pair, and sheet.png (a grid in that order). "old" renders render.py's amps instead, for comparison.
+pedal pair, each with its plugin's pedalboard on the floor in front (art/pedals.py), and sheet.png (a grid in that order). "old" renders render.py's amps instead, for comparison.
 Renders refuse to start while the band's installed app is running. Imports bpy: a build tool, never in the app.
 """
 import bpy, sys, os, math, time, json, subprocess
@@ -26,8 +26,10 @@ RS = {"__file__": os.path.join(HERE, "render.py"), "__name__": "render_defs"}
 exec(compile(src, RS["__file__"], "exec"), RS)
 sys.argv = saved
 if not OLD:
-    import amps
+    import amps, pedals
     amps.install(RS, TEX)
+    pedals.install(RS)
+    RS["AMP_OWN_CABLE"] = False      # each amp's lead comes from its pedalboard
 group = RS["group"]
 scene = bpy.context.scene
 
@@ -79,19 +81,38 @@ for dev in prefs.devices:
 scene.cycles.device = "GPU"
 
 
+def board(plugin, behind=False):
+    """The plugin's pedalboard on the floor in front of its amp (rebuilt amps only), its lead to the amp's input."""
+    if OLD:
+        return
+    bpy.context.view_layer.update()
+    jacks = [o for o in bpy.data.objects if o.name.startswith("amp_input") and o not in SET]
+    target = jacks[0].matrix_world.translation.copy() if jacks and not behind else Vector((0.22, 0.32, 0.0))
+    pedals.place_board(RS, plugin, (0.0, -0.62, 0.0), 0.0, (-0.75, -0.95), target, post_target=Vector((0.28, 0.3, 0.0)))
+
+
 def nolly(h, c):
     RS["nolly_cab"](c)
     with group("head", (0, 0.01, 0.50)):
         RS["nolly_head"](h)
+    board("nolly")
 
 
 def darkglass(c, p):
     RS["darkglass_cab"](c)
-    with group("pedal", (0, 0, {"8x10": 1.23, "2x10": 0.92}[c])):
-        RS["darkglass_pedal"](p)
+    if OLD:
+        with group("pedal", (0, 0, {"8x10": 1.23, "2x10": 0.92}[c])):
+            RS["darkglass_pedal"](p)
+    else:
+        board("darkglass:" + p, behind=True)    # the preamp pedal on the floor, its lead to the input behind the cab
 
 
-VARIANTS = [("toneking_" + c, lambda c=c: RS["tone_king"](c)) for c in ("turquoise", "red", "brown", "cream")]
+def toneking(c):
+    RS["tone_king"](c)
+    board("toneking")
+
+
+VARIANTS = [("toneking_" + c, lambda c=c: toneking(c)) for c in ("turquoise", "red", "brown", "cream")]
 VARIANTS += [("nolly_%s_%s" % (h, c), lambda h=h, c=c: nolly(h, c)) for h in ("clean", "crunch", "rhythm", "lead") for c in ("clean", "crunch", "rhythm", "lead")]
 VARIANTS += [("darkglass_%s_%s" % (c, p), lambda c=c, p=p: darkglass(c, p)) for c in ("2x10", "8x10") for p in ("b7k", "vdu")]
 
@@ -116,7 +137,8 @@ for name, build in VARIANTS:
     lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
     hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
     c = (lo + hi) / 2
-    size = max(hi.x - lo.x, hi.z - lo.z)
+    c.z = lo.z + (hi.z - lo.z) * 0.4
+    size = max(hi.x - lo.x, hi.z - lo.z, (hi.y - lo.y) * 0.9)
     dist = size * 1.5 / (36 / 50) * 0.95 * ZOOM
     direction = Vector((-0.42, -1.0, 0.28)).normalized()
     cam.location = c + direction * dist

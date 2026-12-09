@@ -27,7 +27,8 @@ def install(RS, tex):
     box, cyl, tube, sphere, torus, group, pbr = (RS[k] for k in ("box", "cyl", "tube", "sphere", "torus", "group", "pbr"))
     nodes_of, coords, noise, ramp, cable = (RS[k] for k in ("nodes_of", "coords", "noise", "ramp", "cable"))
     mat_rubber, mat_leather, mat_black_plastic, mat_white_plastic = (RS[k] for k in ("mat_rubber", "mat_leather", "mat_black_plastic", "mat_white_plastic"))
-    mat_croc, mat_perforated, valve, place, mesh_obj = (RS[k] for k in ("mat_croc", "mat_perforated", "valve", "place", "mesh_obj"))
+    mat_perforated, valve, place, mesh_obj = (RS[k] for k in ("mat_perforated", "valve", "place", "mesh_obj"))
+    own_cable = lambda: RS.get("AMP_OWN_CABLE", True)      # off when a pedalboard's lead runs to the input instead
     images = {}
 
     def image(name, colour):
@@ -96,27 +97,46 @@ def install(RS, tex):
         """Tolex: the colour over a scanned leather grain, worn at the edges."""
         if name in bpy.data.materials:
             return bpy.data.materials[name]
-        m = pbr(name, colour, rough=0.6, spec=0.35, sheen=0.12)
+        dark = max(colour) < 0.1
+        m = pbr(name, colour, rough=0.45, spec=0.5, clearcoat=0.25 if dark else 0.1, cc_rough=0.35)   # vinyl: a soft sheen
         nt, b, new, link = nodes_of(m)
-        scale = 1.0 / 0.16 * (grain / 800.0) ** 0.5           # the scan is 0.5 m across; tolex grain is finer
+        scale = 1.0 / 0.11 * (grain / 800.0) ** 0.5           # the scan is 0.5 m across; tolex grain is finer
         vec = coords(nt, scale=(scale, scale, scale))
         dif = tex_node(nt, "fabric_leather_02_diff_2k.jpg", vec)
         bw = new("ShaderNodeRGBToBW")
         link(dif.outputs["Color"], bw.inputs["Color"])
         base = mix(nt, "MULTIPLY", 1.0, colour, maprange(nt, bw.outputs["Val"], 0.93, 1.05, 0.05, 0.35))
-        col, scuff = worn(nt, base)
+        col, scuff = worn(nt, base, edge=0.08 if dark else 0.2)
         link(col, b.inputs["Base Color"])
         rough = tex_node(nt, "fabric_leather_02_rough_2k.jpg", vec, False)
-        r = maprange(nt, rough.outputs["Color"], 0.45, 0.72)
+        r = maprange(nt, rough.outputs["Color"], 0.3, 0.55)
         link(r, b.inputs["Roughness"])
         nm = new("ShaderNodeNormalMap")
-        nm.inputs["Strength"].default_value = 0.35 + depth
+        nm.inputs["Strength"].default_value = 0.8 + depth
         link(tex_node(nt, "fabric_leather_02_nor_gl_2k.jpg", vec, False).outputs["Color"], nm.inputs["Color"])
         link(nm.outputs["Normal"], b.inputs["Normal"])
         return m
 
     def mat_tolex():
-        return mat_covering("tolex", (0.012, 0.012, 0.013), 900, 0.35)
+        return mat_covering("tolex", (0.008, 0.008, 0.009), 900, 0.35)
+
+    def mat_croc():
+        """The Nolly clean amp's grey-brown covering: a fine, low-contrast pebbled tolex, not stone."""
+        if "nolly_pebble" in bpy.data.materials:
+            return bpy.data.materials["nolly_pebble"]
+        m = mat_covering("nolly_pebble", (0.05, 0.043, 0.038), 1400, 0.3)
+        nt, b, new, link = nodes_of(m)
+        v = new("ShaderNodeTexVoronoi")
+        v.feature = "DISTANCE_TO_EDGE"
+        v.inputs["Scale"].default_value = 260
+        link(coords(nt), v.inputs["Vector"])
+        bump = new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = 0.35, 0.0004
+        link(maprange(nt, v.outputs["Distance"], 0.0, 1.0, 0.0, 0.08), bump.inputs["Height"])
+        nm = [n for n in nt.nodes if n.type == "NORMAL_MAP"][0]
+        link(nm.outputs["Normal"], bump.inputs["Normal"])
+        link(bump.outputs["Normal"], b.inputs["Normal"])
+        return m
 
     def mat_grille(name, dark, light, scale=420):
         """Grille cloth: a scanned open weave (colour, normal, height), in the cloth's two thread colours; a
@@ -188,9 +208,9 @@ def install(RS, tex):
     def corner(x, y, z, sx, sy, sz, m=None):
         """A chrome corner protector: a rounded cap over the corner, with a screw on each of its three faces."""
         m = m or mat_chrome()
-        a = 0.052
-        box((a, a, a), (x - sx * a / 2 + sx * 0.004, y - sy * a / 2 + sy * 0.004, z - sz * a / 2 + sz * 0.004), m=m, bev=0.016)
-        o = 0.02
+        a = 0.04
+        box((a, a, a), (x - sx * a / 2 + sx * 0.003, y - sy * a / 2 + sy * 0.003, z - sz * a / 2 + sz * 0.003), m=m, bev=0.007)
+        o = 0.014
         screw((x + sx * 0.0045, y - sy * o, z - sz * o), (0, sx * radians(90), 0), m=m)
         screw((x - sx * o, y + sy * 0.0045, z - sz * o), (-sy * radians(90), 0, 0), m=m)
         screw((x - sx * o, y - sy * o, z + sz * 0.0045), (0, 0, 0) if sz > 0 else (radians(180), 0, 0), m=m)
@@ -258,7 +278,7 @@ def install(RS, tex):
         sphere(0.0026, (x, y - 0.019, z + 0.006), mat_chrome())
 
     def jack(x, y, z):
-        cyl(0.009, 0.004, (x, y - 0.002, z), (radians(90), 0, 0), mat_chrome(), seg=6)
+        cyl(0.009, 0.004, (x, y - 0.002, z), (radians(90), 0, 0), mat_chrome(), seg=6, name="amp_input")
         cyl(0.0065, 0.006, (x, y - 0.006, z), (radians(90), 0, 0), mat_chrome(), seg=20)
 
     # ------------------------------------------------------------------ cabinets
@@ -294,7 +314,7 @@ def install(RS, tex):
             cm = corners
             if cm is not None:
                 for sx in (-1, 1):
-                    for sz, z in ((-1, 0.02), (1, h)):
+                    for sz, z in ((-1, 0.02), (1, h)) if not RS.get("CAB_UNDER") else ((-1, 0.02),):
                         for sy, y in ((-1, -d / 2), (1, d / 2)):
                             corner(sx * w / 2, y, z, sx, sy, sz, cm)
             if h > 0.4:
@@ -348,7 +368,8 @@ def install(RS, tex):
                 toggle(x0 - 0.045, y, knob_z)
             jack_x = -w / 2 + t + 0.035
             jack(jack_x, y, knob_z)
-            cable([(jack_x, y - 0.012, knob_z), (jack_x - 0.02, y - 0.05, knob_z - 0.02), (jack_x - 0.09, y - 0.07, 0.0), (jack_x - 0.2, y - 0.05, -0.02)], 0.004, mat_rubber())
+            if own_cable():           # a lead hanging from the input, running away behind the stack
+                cable([(jack_x, y - 0.012, knob_z), (jack_x - 0.03, y - 0.04, knob_z - 0.02), (-w / 2 - 0.05, y - 0.06, -0.25), (-w / 2 - 0.07, y - 0.05, -0.49), (-w / 2 - 0.08, 0.1, -0.505), (-w / 2 - 0.06, 0.4, -0.505)], 0.004, mat_rubber())
             jewel((w * 0.3, y, knob_z), (1.0, 0.12, 0.04), 5.0)
             box((0.022, 0.008, 0.032), (w * 0.37, y - 0.002, knob_z), m=mat_black_plastic(), bev=0.002, name="rocker")
             box((0.028, 0.006, 0.038), (w * 0.37, y + 0.001, knob_z), m=mat_black_plastic(), bev=0.002)
@@ -380,7 +401,7 @@ def install(RS, tex):
 
             if corner_m is not None:
                 for sx in (-1, 1):
-                    for sz, z in ((-1, 0.0), (1, h)):
+                    for sz, z in ((1, h),):           # the bottom ones would clash with the cab's
                         for sy, cy in ((-1, front), (1, d / 2)):
                             corner(sx * w / 2, cy, z, sx, sy, sz, corner_m)
             for sx in (-1, 1):
@@ -435,7 +456,8 @@ def install(RS, tex):
             box((0.07, 0.002, 0.014), (0.195, y - 0.001, panel_z + 0.006), m=pbr("tk_plate", (0.75, 0.72, 0.62), rough=0.4), name="blank_plate")
             jack_x = -0.255
             jack(jack_x, y, panel_z)
-            cable([(jack_x, y - 0.012, panel_z), (jack_x, y - 0.045, panel_z - 0.06), (jack_x - 0.01, y - 0.055, 0.1), (jack_x - 0.05, y - 0.09, -0.015), (jack_x - 0.2, y - 0.05, -0.018)], 0.004, mat_rubber())
+            if own_cable():           # a lead hanging from the input and running away behind the combo
+                cable([(jack_x, y - 0.012, panel_z), (jack_x, y - 0.045, panel_z - 0.06), (jack_x - 0.01, y - 0.055, 0.1), (jack_x - 0.04, y - 0.07, -0.016), (jack_x - 0.07, 0.0, -0.017), (jack_x - 0.05, d / 2 + 0.25, -0.017)], 0.004, mat_rubber())
 
             top, bottom, side = panel_z - panel_h / 2 - 0.004, t, 0.045
             fy = front + 0.016
@@ -462,10 +484,22 @@ def install(RS, tex):
     def darkglass_cab(kind):
         saved = RS["mat_steel"]
         RS["mat_steel"] = lambda: mat_brushed("amp_steel", (0.55, 0.55, 0.57), 0.3)
+        old_cabinet = RS["cabinet"]
+        calls = []
+
+        def stacked(*a, **k):          # the 2x10 pair: the lower cab's top corners would clash with the upper's
+            RS["CAB_UNDER"] = kind == "2x10" and not calls
+            calls.append(1)
+            try:
+                old_cabinet(*a, **k)
+            finally:
+                RS["CAB_UNDER"] = False
+        RS["cabinet"] = stacked
         try:
             old_darkglass_cab(kind)
         finally:
             RS["mat_steel"] = saved
+            RS["cabinet"] = old_cabinet
 
     def darkglass_pedal(kind):
         """The preamp pedal, about twice life size, leaning back on a block on the cabinet (as render.py stands it):
@@ -507,7 +541,7 @@ def install(RS, tex):
                 cyl(0.015, 0.012, (sx * 0.09, -0.07, top + 0.016), m=chrome, seg=32, bev=0.003)
                 cyl(0.011, 0.006, (sx * 0.09, -0.07, top + 0.025), m=chrome, seg=32, bev=0.003)
 
-    RS.update(darkglass_pedal=darkglass_pedal)
+    RS.update(darkglass_pedal=darkglass_pedal, amp_screw=screw, amp_chrome=mat_chrome, amp_brushed=mat_brushed, amp_black_metal=mat_black_metal)
     RS.update(mat_covering=mat_covering, mat_tolex=mat_tolex, mat_grille=mat_grille, cabinet=cabinet,
               pointer_knob=pointer_knob, round_knob=round_knob, nolly_head=nolly_head, nolly_cab=nolly_cab, tone_king=tone_king,
               darkglass_cab=darkglass_cab)

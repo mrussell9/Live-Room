@@ -48,11 +48,7 @@
 
   "rugs": [
     { "id": "rug.riser", "centre": [0.0, 6.00], "size": [1.85, 2.25], "z": 0.20, "turn": 90, "image": "Assets/room/rug_kashan_a/carpet.jpg" },
-    { "id": "rug.bass", "centre": [-2.10, 5.70], "size": [1.20, 1.80], "z": 0.0, "turn": 43, "image": "Assets/room/rug_kashan_c/carpet.jpg" },
-    { "id": "rug.g1", "centre": [-2.90, 4.05], "size": [1.20, 1.80], "z": 0.0, "turn": 49, "image": "Assets/room/rug_kashan_b/carpet.jpg" },
-    { "id": "rug.vox", "centre": [-1.75, 3.00], "size": [1.00, 1.40], "z": 0.0, "turn": -45, "image": "Assets/room/rug_kashan_a/carpet.jpg" },
-    { "id": "rug.g2", "centre": [2.90, 4.05], "size": [1.20, 1.80], "z": 0.0, "turn": -49, "image": "Assets/room/rug_kashan_c/carpet.jpg" },
-    { "id": "rug.keys", "centre": [1.95, 5.50], "size": [1.10, 1.80], "z": 0.0, "turn": 25, "image": "Assets/room/rug_kashan_b/carpet.jpg" }
+    { "id": "rug.front", "centre": [-2.30, 3.60], "size": [1.90, 2.60], "z": 0.0, "turn": 50, "image": "Assets/room/rug_kashan_b/carpet.jpg" }
   ],
 
   "lights": {
@@ -99,8 +95,8 @@
 
   "foreground": [
     { "id": "boothGlass", "kind": "window", "x": [1.55, 2.55], "z": [1.10, 2.10], "y": 8.50 },
-    { "id": "oh.d1.L", "kind": "overhead", "base": [-1.10, 5.15, 0.20], "mic": [-0.55, 5.55, 2.30] },
-    { "id": "oh.d1.R", "kind": "overhead", "base": [1.10, 5.15, 0.20], "mic": [0.55, 5.55, 2.30] }
+    { "id": "oh.d1.L", "kind": "overhead", "base": [-1.05, 6.85, 0.20], "mic": [-0.42, 6.05, 1.95] },
+    { "id": "oh.d1.R", "kind": "overhead", "base": [1.05, 6.85, 0.20], "mic": [0.42, 6.05, 1.95] }
   ],
 
   "band": { "d1.kit": "drums_blue", "b1.stand": "pjbass", "b1.amp": "darkglass_8x10_b7k", "g1.stand": "strat", "g1.amp": "toneking_cream",
@@ -116,8 +112,8 @@
     "p_guitar1": { "pos": [-1.25, 1.95, 1.50], "heading": 39, "pitch": -15, "lens": 24, "what": "guitar 1: the strat and the cream combo" },
     "p_bass": { "pos": [-0.90, 3.90, 1.50], "heading": 34, "pitch": -14, "lens": 24, "what": "bass: the P-J bass and the 8x10 cab" },
     "p_vocals": { "pos": [-2.45, 2.20, 1.60], "heading": -29, "pitch": -9, "lens": 24, "what": "vocals: over the singer's shoulder, the mic in front and the band beyond" },
-    "c_guitar1_amp": { "pos": [-2.664, 3.097, 0.95], "heading": 26.0, "pitch": -23.5, "lens": 35, "focus": [-3.3, 4.4, 0.32], "fstop": 4.0, "what": "look test close-up: guitar 1's combo from its front left" },
-    "c_bass_rig": { "pos": [-2.078, 3.433, 1.30], "heading": 9.0, "pitch": -9.5, "lens": 32, "focus": [-2.5, 6.1, 0.85], "fstop": 4.0, "what": "look test close-up: the bass rig (8x10 and preamp pedal), the bass in front" }
+    "c_guitar1_amp": { "pos": [-2.20, 1.75, 1.50], "heading": 5.7, "pitch": -31.0, "lens": 28, "focus": [-2.4, 3.75, 0.3], "fstop": 4.0, "what": "look test close-up: guitar 1's combo, the strat and its pedalboard" },
+    "c_bass_rig": { "pos": [-0.75, 3.20, 1.35], "heading": 27.0, "pitch": -24.0, "lens": 30, "focus": [-1.88, 5.42, 0.4], "fstop": 4.0, "what": "look test close-up: the bass rig (8x10), the bass and its preamp pedal on the floor" }
   },
   "moves": {
     "note": "frames of the camera moving between two views, eased in and out, endpoints included",

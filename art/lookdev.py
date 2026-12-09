@@ -47,7 +47,7 @@ def apply(B, G, scene, tex):
         return lin.mean(0)
 
     def surface(name, diff, rough, nor, metres, colour, rough_range=(0.4, 0.8), normal=1.0, disp=None, rot=0.0,
-                sheen=0.0, grime=0.35, low_wall=False, sat=1.0):
+                sheen=0.0, grime=0.35, low_wall=False, sat=1.0, dust=0.0, vary=0.0, ao_dist=0.25):
         """Rebuild material `name` on the scan: diff/rough/nor are paths; metres is the scan's width in the room."""
         if name not in bpy.data.materials:
             print("LOOKDEV: no material", name)
@@ -88,7 +88,7 @@ def apply(B, G, scene, tex):
         col = mul.outputs["Color"]
         # grime: darker where surfaces meet, and (walls) low down, unevenly
         ao = new("ShaderNodeAmbientOcclusion")
-        ao.inputs["Distance"].default_value = 0.25
+        ao.inputs["Distance"].default_value = ao_dist
         g = new("ShaderNodeMapRange")
         g.inputs["To Min"].default_value, g.inputs["To Max"].default_value = 1 - grime, 1.0
         link(ao.outputs["AO"], g.inputs["Value"])
@@ -115,11 +115,47 @@ def apply(B, G, scene, tex):
             link(dirt, d2.inputs[0])
             link(both.outputs[0], d2.inputs[1])
             dirt = d2.outputs[0]
+        if vary:                  # each panel its own slightly different dye lot
+            oi = new("ShaderNodeObjectInfo")
+            hs2 = new("ShaderNodeHueSaturation")
+            vr = new("ShaderNodeMapRange")
+            vr.inputs["To Min"].default_value, vr.inputs["To Max"].default_value = 1 - vary, 1 + vary
+            link(oi.outputs["Random"], vr.inputs["Value"])
+            link(vr.outputs["Result"], hs2.inputs["Value"])
+            hr = new("ShaderNodeMapRange")
+            hr.inputs["To Min"].default_value, hr.inputs["To Max"].default_value = 0.5 - vary * 0.08, 0.5 + vary * 0.08
+            link(oi.outputs["Random"], hr.inputs["Value"])
+            link(hr.outputs["Result"], hs2.inputs["Hue"])
+            link(col, hs2.inputs["Color"])
+            col = hs2.outputs["Color"]
         gm = new("ShaderNodeMixRGB")
         gm.blend_type, gm.inputs["Fac"].default_value = "MULTIPLY", 1.0
         link(col, gm.inputs[1])
         link(dirt, gm.inputs[2])
-        link(gm.outputs["Color"], b.inputs["Base Color"])
+        final = gm.outputs["Color"]
+        if dust:                  # pale dust gathered where things stand on the floor, patchy
+            ao2 = new("ShaderNodeAmbientOcclusion")
+            ao2.inputs["Distance"].default_value = 0.12
+            inv = new("ShaderNodeMapRange")
+            inv.inputs["From Min"].default_value, inv.inputs["From Max"].default_value = 1.0, 0.55
+            link(ao2.outputs["AO"], inv.inputs["Value"])
+            nz2 = new("ShaderNodeTexNoise")
+            nz2.inputs["Scale"].default_value, nz2.inputs["Detail"].default_value = 9.0, 8.0
+            link(geo.outputs["Position"], nz2.inputs["Vector"])
+            fm = new("ShaderNodeMath")
+            fm.operation = "MULTIPLY"
+            link(inv.outputs["Result"], fm.inputs[0])
+            link(nz2.outputs["Fac"], fm.inputs[1])
+            fm2 = new("ShaderNodeMath")
+            fm2.operation = "MULTIPLY"
+            fm2.inputs[1].default_value = dust
+            link(fm.outputs[0], fm2.inputs[0])
+            dm = new("ShaderNodeMixRGB")
+            link(fm2.outputs[0], dm.inputs["Fac"])
+            link(final, dm.inputs[1])
+            dm.inputs[2].default_value = (0.2, 0.18, 0.15, 1)
+            final = dm.outputs["Color"]
+        link(final, b.inputs["Base Color"])
         if rough:
             rr = new("ShaderNodeMapRange")
             rr.inputs["To Min"].default_value, rr.inputs["To Max"].default_value = rough_range
@@ -152,7 +188,8 @@ def apply(B, G, scene, tex):
     col = lambda k, d: tuple(C[k][0]) if k in C and isinstance(C[k][0], list) else (tuple(C[k]) if k in C and len(C[k]) == 3 else d)
 
     surface("floor", P("wood_floor", "diff"), P("wood_floor", "rough"), P("wood_floor", "nor_gl"), 1.7, (0.30, 0.165, 0.075),
-            (0.3, 0.55), 0.8, disp=P("wood_floor", "disp"), grime=0.3, sat=1.1, rot=90)
+            (0.3, 0.55), 0.8, disp=P("wood_floor", "disp"), grime=0.6, sat=1.1, rot=90,
+            dust=0.55, ao_dist=0.18)
     surface("slat", P("oak_veneer_01", "diff"), P("oak_veneer_01", "rough"), P("oak_veneer_01", "nor_gl"), 1.83, col("slat", (0.58, 0.39, 0.2)),
             (0.42, 0.6), 0.6, grime=0.4)
     surface("qrd", P("oak_veneer_01", "diff"), P("oak_veneer_01", "rough"), P("oak_veneer_01", "nor_gl"), 1.83, col("qrd", (0.46, 0.31, 0.17)),
@@ -167,11 +204,23 @@ def apply(B, G, scene, tex):
         c = tuple(bpy.data.materials[name].node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value[:3]) \
             if "Principled BSDF" in bpy.data.materials[name].node_tree.nodes else (0.24, 0.03, 0.025)
         surface(name, P("rough_linen", "diff"), P("rough_linen", "rough"), P("rough_linen", "nor_gl"), 0.45, c, (0.85, 1.0), 1.0, sheen=0.15, grime=0.2)
-    for name, c in (("panel_charcoal", col("panel_charcoal", (0.09, 0.085, 0.08))), ("panel_oatmeal", col("panel_oatmeal", (0.3, 0.26, 0.2))),
-                    ("black_cloth", (0.02, 0.018, 0.016)), ("cloud", col("cloud", (0.36, 0.22, 0.11)))):
-        surface(name, P("rough_linen", "diff"), P("rough_linen", "rough"), P("rough_linen", "nor_gl"), 0.45, c, (0.85, 1.0), 1.0, sheen=0.08, grime=0.2)
+    for name, c, v in (("panel_charcoal", (0.075, 0.042, 0.026), 0.18), ("panel_oatmeal", (0.11, 0.06, 0.034), 0.18),
+                       ("black_cloth", (0.02, 0.018, 0.016), 0.0), ("cloud", (0.16, 0.085, 0.045), 0.12)):
+        surface(name, P("rough_linen", "diff"), P("rough_linen", "rough"), P("rough_linen", "nor_gl"), 0.3, c, (0.85, 1.0), 1.4, sheen=0.05, grime=0.25, vary=v)
 
-    # rugs: keep the print, add pile and lose the sheen
+    # rugs: crop the photo's pale border, a little thickness and unevenness, and pile without sheen
+    for o in [o for o in bpy.data.objects if o.name.startswith("rug.") and o.type == "MESH"]:
+        for n in o.active_material.node_tree.nodes:
+            if n.type == "MAPPING":
+                n.inputs["Location"].default_value[0], n.inputs["Location"].default_value[1] = 0.085, 0.08
+                n.inputs["Scale"].default_value[0], n.inputs["Scale"].default_value[1] = 0.83, 0.84
+        o.scale.z = 0.7
+        sd = o.modifiers.new("sub", "SUBSURF")
+        sd.subdivision_type, sd.levels, sd.render_levels = "SIMPLE", 6, 6
+        tx = bpy.data.textures.new("rug_wave_" + o.name, "CLOUDS")
+        tx.noise_scale = 0.35
+        dp = o.modifiers.new("uneven", "DISPLACE")
+        dp.texture, dp.texture_coords, dp.direction, dp.strength, dp.mid_level = tx, "GLOBAL", "Z", 0.006, 0.2
     lin_n = image(P("rough_linen", "nor_gl"), False)
     for m in bpy.data.materials:
         if not m.name.startswith("rug_"):
@@ -204,11 +253,22 @@ def apply(B, G, scene, tex):
     wn.links.new(env.outputs["Color"], bg.inputs["Color"])
     wn.links.new(bg.outputs["Background"], wo.inputs["Surface"])
     gain = float(os.environ.get("LOOKDEV_LIGHT", "1.0"))
-    wash = float(os.environ.get("LOOKDEV_WASH", "1.6"))
+    # pools on the players and the kit, little else: the clouds and the wall wash only a glow, the sconces a warm
+    # local pool on their wall, the track spot that lit the floor near the camera dimmed so the front falls off
+    mult = {"cloudfill": 0.15, "wallwash": float(os.environ.get("LOOKDEV_WASH", "0.12")), "sconce": 1.2, "track": float(os.environ.get("LOOKDEV_TRACK", "2.6")),
+            "boothpendant": 1.0, "windowfill": 0.0}
     for o in scene.objects:
         if o.type != "LIGHT":
             continue
-        o.data.energy *= gain * (wash if "wash" in o.name.lower() else 1.0)
+        k = next((k for k in mult if o.name.lower().startswith(k)), None)
+        f = mult.get(k, 1.0)
+        if o.name == "track1_3":       # aimed at the floor in front of the band
+            f = 0.2
+        if o.name in ("track0_3", "track1_2"):    # the two on the kit: the brightest pool in the room
+            f *= 1.4
+        o.data.energy *= gain * f
+        if o.data.type == "SPOT" and o.name.startswith("track"):
+            o.data.spot_size, o.data.spot_blend = radians(30), 0.5
         o.data.use_shadow = True
         if o.data.type in ("SPOT", "POINT"):
             o.data.shadow_soft_size = max(o.data.shadow_soft_size, 0.06)
@@ -227,12 +287,12 @@ def apply(B, G, scene, tex):
     rl = ct.nodes.new("CompositorNodeRLayers")
     rl.layer = bpy.context.view_layer.name
     em = ct.nodes.new("CompositorNodeEllipseMask")
-    em.width, em.height = 1.25, 1.25
+    em.width, em.height = 1.15, 1.1
     bl = ct.nodes.new("CompositorNodeBlur")
     bl.filter_type, bl.use_relative, bl.factor_x, bl.factor_y = "FAST_GAUSS", True, 35, 35
     ct.links.new(em.outputs["Mask"], bl.inputs["Image"])
     mr = ct.nodes.new("CompositorNodeMapRange")
-    mr.inputs["To Min"].default_value, mr.inputs["To Max"].default_value = 0.72, 1.0
+    mr.inputs["To Min"].default_value, mr.inputs["To Max"].default_value = 0.6, 1.0
     ct.links.new(bl.outputs["Image"], mr.inputs["Value"])
     mx = ct.nodes.new("CompositorNodeMixRGB")
     mx.blend_type = "MULTIPLY"
@@ -253,40 +313,20 @@ def apply(B, G, scene, tex):
         p = Vector((x, y, 0)) + f * fwd + r * side
         return p
 
-    def floor_cable(points, r=0.0035, m=None):
-        cable([(p.x, p.y, r + 0.001) if isinstance(p, Vector) else p for p in points], r, m or rubber, name="floor_cable")
+    import pedals
 
-    # cables: guitar 1 to its pedalboard to its amp; bass to its cab; guitar 2 to its amp; the mic and keys to the back
-    board = at("g1.stand", 0.55, -0.15)
-    g1, g1a = at("g1.stand", 0.1), at("g1.amp", 0.25)
-    floor_cable([g1, g1 + Vector((0.1, -0.2, 0)), board + Vector((-0.25, 0.05, 0)), board + Vector((-0.28, 0.0, 0))])
-    floor_cable([board + Vector((0.25, 0.08, 0)), board + Vector((0.3, 0.35, 0)), (g1a + board) / 2 + Vector((0.15, 0.2, 0)), g1a])
-    b1, b1a = at("b1.stand", 0.1), at("b1.amp", 0.25)
-    floor_cable([b1, b1 + Vector((-0.15, 0.1, 0)), (b1 + b1a) / 2 + Vector((0.1, -0.05, 0)), b1a])
-    g2, g2a = at("g2.stand", 0.1), at("g2.amp", 0.25)
-    floor_cable([g2, g2 + Vector((-0.2, 0.15, 0)), (g2 + g2a) / 2 + Vector((-0.1, 0.1, 0)), g2a])
+    def floor_cable(points, r=0.0035, m=None):          # lying on the floor, or on a rug where it crosses one
+        cable([(p.x, p.y, pedals.ground(p.x, p.y, r)) if isinstance(p, Vector) else p for p in points], r, m or rubber, name="floor_cable")
+
+    # leads: the pedalboards (art/pedals.py, placed by stage_study.py) lay the instrument leads; here the mic and keys,
+    # with some slack
     v = at("v1.mic", 0.0)
-    floor_cable([v + Vector((0.12, 0.0, 0)), v + Vector((0.35, 0.3, 0)), v + Vector((0.6, 0.9, 0)), Vector((-1.05, 4.75, 0)), Vector((-0.6, 4.98, 0))], 0.003)
+    floor_cable([v + Vector((0.12, 0.0, 0)), v + Vector((0.42, 0.22, 0)), v + Vector((0.5, 0.75, 0)), v + Vector((0.78, 1.05, 0)),
+                 Vector((-1.05, 4.75, 0)), Vector((-0.75, 5.0, 0))], 0.003)
     k = at("k1.keys", 0.0)
-    floor_cable([k + Vector((0.0, 0.25, 0)), k + Vector((0.3, 0.5, 0)), Vector((2.9, 6.6, 0)), Vector((3.6, 7.2, 0))], 0.003)
+    floor_cable([k + Vector((0.0, 0.25, 0)), k + Vector((0.35, 0.42, 0)), k + Vector((0.3, 0.75, 0)), Vector((2.9, 6.6, 0)), Vector((3.6, 7.2, 0))], 0.003)
 
-    # a pedalboard: a black tilted deck with four pedals and short patch leads
-    yaw = radians(SP["g1.stand"].get("yaw", 0))
-    with group("pedalboard", (board.x, board.y, 0.0), (0, 0, yaw)):
-        box((0.6, 0.3, 0.012), (0, 0, 0.03), (radians(-6), 0, 0), black, bev=0.003)
-        for sx in (-1, 1):
-            box((0.012, 0.3, 0.05), (sx * 0.3, 0, 0.025), m=black, bev=0.002)
-        for i, (c, w) in enumerate((((0.3, 0.24, 0.05), 0.075), ((0.04, 0.09, 0.14), 0.075), ((0.25, 0.03, 0.02), 0.12), ((0.45, 0.45, 0.44), 0.075))):
-            x = -0.22 + i * 0.145
-            pm = pbr("pedal_%d" % i, c, rough=0.35, metallic=0.4, clearcoat=0.3)
-            with group("pedal", (x, 0.0, 0.04), (radians(-6), 0, 0)):
-                box((w, 0.12, 0.05), (0, 0, 0.025), m=pm, bev=0.006)
-                for kx in ((-0.02, 0.02) if w < 0.1 else (-0.035, 0, 0.035)):
-                    cyl(0.009, 0.014, (kx, 0.035, 0.057), m=RS["mat_black_plastic"](), seg=20, bev=0.0015)
-                cyl(0.01, 0.012, (0, -0.03, 0.056), m=RS["mat_chrome"](), seg=24, bev=0.002)
-                sphere(0.003, (0, 0.005, 0.051), pbr("pedal_led", (1, 0.1, 0.05), emission=(1, 0.1, 0.05), strength=4))
-            if i < 3:
-                cable([(x + w / 2 + 0.004, 0.03, 0.07), (x + 0.07, 0.06, 0.11), (x + 0.145 - 0.04, 0.03, 0.07)], 0.003, rubber, name="patch")
+    strip_logos()
 
     # headphones hung on the singer's mic stand: a band over the clutch, a cup each side
     vx, vy = SP["v1.mic"]["pos"][:2]
@@ -333,6 +373,57 @@ def apply(B, G, scene, tex):
     bb = beer.node_tree.nodes["Principled BSDF"]
     bb.inputs["Transmission"].default_value, bb.inputs["IOR"].default_value = 0.85, 1.33
     cyl(0.032, 0.07, (gx, gy, rz + 0.044), m=beer, r2=0.029, seg=48)
+
+
+# where the makers' names are painted on the downloaded guitars' colour maps: (material, map size, x0, y0, x1, y1),
+# in pixels from the top left. Each area is filled with its own background colour wherever it differs from it.
+LOGOS = [("stratLow", 4096, 240, 2632, 580, 2760, 0.18),          # headstock: the maker's script, the model name, country
+         ("NeckMaterial", 2048, 362, 1515, 448, 1800, 0.09),       # bass headstock: script and model name (faint print)
+         ("MainBake", 2048, 1555, 640, 1712, 960, 0.18),           # Les Paul headstock face: the maker's and model's names
+         ("SmallbitsBake", 2048, 1610, 45, 1900, 178, 0.18)]       # its truss-rod cover: the model's name
+
+
+def strip_logos():
+    done = set()
+    for m in bpy.data.materials:
+        base = m.name.split(".")[0]
+        spots = [L for L in LOGOS if L[0] == base]
+        if not spots or not m.node_tree:
+            continue
+        bsdf = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if not bsdf or not bsdf.inputs["Base Color"].is_linked:
+            continue
+        node = bsdf.inputs["Base Color"].links[0].from_node
+        while node.type != "TEX_IMAGE" and node.inputs and any(i.is_linked for i in node.inputs):
+            node = next(i for i in node.inputs if i.is_linked).links[0].from_node
+        if node.type != "TEX_IMAGE" or node.image is None or node.image.name in done:
+            continue
+        im = node.image
+        W, H = im.size
+        px = np.empty(W * H * 4, np.float32)
+        im.pixels.foreach_get(px)
+        px = px.reshape(H, W, 4)
+        for _, size, x0, y0, x1, y1, thr in spots:
+            if W != size:
+                continue
+            r0, r1 = H - y1, H - y0                     # Blender's rows run from the bottom
+            area = px[r0:r1, x0:x1, :3]
+            med = np.median(area.reshape(-1, 3), axis=0)
+            diff = np.abs(area - med).sum(axis=2) > thr
+            m2 = diff.copy()                              # grow the mask a little to take the soft edges
+            for dy in (-2, -1, 1, 2):
+                m2 |= np.roll(diff, dy, 0)
+            for dx in (-2, -1, 1, 2):
+                m2 |= np.roll(diff, dx, 1)
+            keep = area[~m2]
+            fill = keep.mean(0) if len(keep) else med
+            noise = (np.random.default_rng(3).random(area.shape[:2] + (1,)) - 0.5) * 0.02
+            area[m2] = (fill + noise[m2]).clip(0, 1)
+            px[r0:r1, x0:x1, :3] = area
+            print("LOGO: cleared %d px in %s (%s)" % (int(m2.sum()), im.name, base))
+        im.pixels.foreach_set(px.ravel())
+        im.update()
+        done.add(im.name)
 
 
 def per_view(scene, cam, v, focus=(0.0, 6.0, 0.9), fstop=4.5):

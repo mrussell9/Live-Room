@@ -28,6 +28,8 @@ B = {"__file__": os.path.join(HERE, "build_room.py"), "__name__": "build_room"}
 exec(compile(open(B["__file__"]).read(), B["__file__"], "exec"), B)
 sys.argv = saved
 scene, R = B["scene"], B["R"]
+if os.environ.get("LIVEROOM_VIEWS_JSON"):    # extra views for a check, from a scratch file (not committed)
+    R["views"].update(json.load(open(os.environ["LIVEROOM_VIEWS_JSON"])))
 
 # the item builders of art/stage_catalogue.py (its licence check included), without its jobs
 cat = open(os.path.join(HERE, "stage_catalogue.py")).read()
@@ -42,17 +44,50 @@ exec(compile(cat[start:end], G["__file__"], "exec"), G)
 builder, group = G["builder"], G["group"]
 if os.environ.get("LIVEROOM_AMPS"):
     sys.path.insert(0, HERE)          # the look test's rebuilt amps (art/amps.py), with the Poly Haven maps in that folder
-    import amps
+    import amps, pedals
     amps.install(G["RS"], os.environ["LIVEROOM_AMPS"])
+    pedals.install(G["RS"])                      # each plugin's pedals on the floor in front of its player
+    G["RS"]["AMP_OWN_CABLE"] = False             # the board's lead runs to the amp's input instead
+    G["RS"]["darkglass_pedal"] = lambda kind: None   # the bass preamp pedal is on the floor now, not on the cab
 
 for o in list(B["OBJS"]["spot"].values()) + [p for ps in B["OBJS"].get("shape", {}).values() for p in ps]:
     o.hide_render = True
 
+rng = __import__("random").Random(11)
 for spot, item in R["band"].items():
     s = B["SPOT"][spot]
-    with group("%s_%s" % (spot, item), tuple(s["pos"]), (0, 0, math.radians(s.get("yaw", 0)))):
+    off = 0.0
+    if os.environ.get("LIVEROOM_LOOKDEV"):      # the look test: gear a few degrees off square, as people leave it
+        off = rng.uniform(-1.0, 1.0) if spot.startswith("d1.") else rng.uniform(-3.5, 3.5)
+    with group("%s_%s" % (spot, item), tuple(s["pos"]), (0, 0, math.radians(s.get("yaw", 0) + off))):
         builder(item)()
 bpy.context.view_layer.update()
+
+if os.environ.get("LIVEROOM_AMPS"):
+    # each amp's plugin board on the floor in front of the player's stand, its leads from the instrument and to the amp
+    for spot, item in R["band"].items():
+        plugin = item.split("_")[0] if item.split("_")[0] in ("toneking", "nolly", "darkglass") else None
+        if not plugin:
+            continue
+        st = spot.split(".")[0]
+        stand = B["SPOT"].get(st + ".stand")
+        if not stand:
+            continue
+        if plugin == "darkglass":
+            plugin = "darkglass:" + item.split("_")[2]
+        a = math.radians(stand.get("yaw", 0))
+        f, rt = (math.sin(a), -math.cos(a)), (math.cos(a), math.sin(a))
+        sx, sy = stand["pos"][0], stand["pos"][1]
+        pos = (sx + f[0] * 0.55 + rt[0] * 0.12, sy + f[1] * 0.55 + rt[1] * 0.12)
+        amp = [o for o in bpy.data.objects if o.name.startswith("%s_%s" % (spot, item)) and o.parent is None][0]
+        jacks = [o for o in amp.children_recursive if o.name.startswith("amp_input")]
+        if jacks and not plugin.startswith("darkglass"):
+            target = jacks[0].matrix_world.translation.copy()
+        else:                                   # a bass cab's input is round the back
+            target = amp.matrix_world @ B["Vector"]((0.22, 0.3, 0.0))
+        pedals.place_board(G["RS"], plugin, pos, stand.get("yaw", 0) + 180 + rng.uniform(-6, 6), (sx + f[0] * 0.08, sy + f[1] * 0.08), target,
+                           seed=len(st), post_target=amp.matrix_world @ B["Vector"]((-0.15, 0.3, 0.0)))
+    bpy.context.view_layer.update()
 
 
 def bronze_cymbals():
