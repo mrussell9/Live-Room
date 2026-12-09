@@ -135,12 +135,12 @@
       { "id": "s4.standA", "kind": "stand", "pos": [1.45, 3.90, 0.0], "yaw": 0 },
       { "id": "s4.standB", "kind": "stand", "pos": [0.90, 4.05, 0.0], "yaw": 0 },
       { "id": "s4.mic", "kind": "mic", "pos": [2.50, 3.35, 0.0], "yaw": 0 } ] },
-    { "id": "s5", "name": "Front middle", "kind": "stringed", "tag": {"under": "s5.standA", "dx": 0.35, "byHand": "on the floor between its guitar and its own amp. No position is clear of nearer gear (Front mic 1 and 2's stands and Front left's cue mixer stand in front of it); here the tag crosses 13% of what those places may show, mostly Front mic 2's stand. Floating above its guitar it sat on Left keys' keyboard"}, "note": "centre", "spots": [
+    { "id": "s5", "name": "Front middle", "kind": "stringed", "tag": {"under": "s5.standA", "dx": -0.25, "dy": 0.45, "byHand": "on the floor just left of and in front of its guitar, toward Front left's amp (moved left from beside Front mic 2's stand after the 12-player review, where it read as that mic's). No position is clear of nearer gear: the thin stands of Front left's cue mixer and of a front mic cross it (12% of the tag); its own guitar is still the nearest gear (3 pt against 11)"}, "note": "centre", "spots": [
       { "id": "s5.amp", "kind": "amp", "pos": [0.00, 5.75, 0.0], "yaw": 0 },
       { "id": "s5.standA", "kind": "stand", "pos": [-1.05, 5.05, 0.0], "yaw": 0 },
       { "id": "s5.standB", "kind": "stand", "pos": [-1.60, 5.05, 0.0], "yaw": 0 },
       { "id": "s5.mic", "kind": "mic", "pos": [0.00, 4.50, 0.0], "yaw": 0 } ] },
-    { "id": "s6", "name": "Beside the drums", "kind": "stringed", "tag": {"under": "s6.standA", "float": true}, "note": "beside the riser", "spots": [
+    { "id": "s6", "name": "Beside the drums", "kind": "stringed", "tag": {"under": "s6.standA", "float": true, "dx": 0.4, "lift": -15, "byHand": "floating over the wall just under the booth window, between its bass and its own amp (moved down and right after the 12-player review: above the bass it sat on the window's bottom edge and could be taken for the Vocal booth's tag). Passes every check"}, "note": "beside the riser", "spots": [
       { "id": "s6.amp", "kind": "amp", "pos": [3.40, 11.60, 0.0], "yaw": 0 },
       { "id": "s6.standA", "kind": "stand", "pos": [2.35, 10.90, 0.0], "yaw": 0 },
       { "id": "s6.standB", "kind": "stand", "pos": [2.90, 10.95, 0.0], "yaw": 0 },
