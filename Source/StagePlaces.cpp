@@ -172,7 +172,15 @@ Move check (const Plan& p, const std::vector<Player>& band, int who, const Strin
         if (i != who && band[(size_t) i].station == station)
             other = i;
 
-    if (other < 0 || mover.station.isEmpty())   // a free place; or the mover is not in the room, and the other leaves it
+    if (other < 0)
+        return Move::ok;
+
+    // A singer takes a drum, keys or guitar and bass place only when it is free (Stands at lists only free ones, P6): never
+    // by putting its player at a singer place or out of the room.
+    if (mover.kind == Kind::vocal && target->kind != Kind::vocal)
+        return Move::otherCannotSwap;
+
+    if (mover.station.isEmpty())   // the mover is not in the room: the other leaves it
         return Move::ok;
 
     auto* moverPlace = p.find (mover.station);

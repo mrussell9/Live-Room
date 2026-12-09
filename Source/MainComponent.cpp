@@ -2554,6 +2554,16 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
 
         root->setProperty ("menus", var (menus));
 
+        {   // the Edit menu's Undo as this tab has it: its name, whether it can be chosen, and its help
+            ApplicationCommandInfo undo (cmdUndo);
+            getCommandInfo (cmdUndo, undo);
+            auto* u = new DynamicObject();
+            u->setProperty ("name", undo.shortName);
+            u->setProperty ("help", undo.description);
+            u->setProperty ("active", (undo.flags & ApplicationCommandInfo::isDisabled) == 0);
+            root->setProperty ("undo", var (u));
+        }
+
         {   // Record take: its caption, the song menu, and the new song's name field while it is open
             auto* rb = new DynamicObject();
             const auto rect = [this] (Rectangle<int> r)
@@ -2673,13 +2683,17 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
     auto& song = engine.studio();
     const auto recording = song.isRecording();
     String name (row->name);
+    String about (row->about);
     auto active = ! row->studioOnly || studioShown;   // a Studio command keeps its name on the other tabs, and is unavailable there
     auto ticked = false;
 
     switch (id)
     {
         case cmdUndo:
-            if (! studioShown && ! mixerShown && engine.canUndoMove())   // on the Stage: Stands at's last move (Design/03-stage.md P6)
+            if (! studioShown && ! mixerShown)   // on the Stage, Undo is Stands at's last move (Design/03-stage.md P6), never the song
+                about = "Put the player you moved last back in the place they stood. Only moves to another place can be undone on the Stage";
+
+            if (! studioShown && ! mixerShown && engine.canUndoMove())
             {
                 active = true;
                 name = engine.undoMoveName();
@@ -2724,7 +2738,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         default: break;
     }
 
-    info.setInfo (name, row->about, row->menu, 0);
+    info.setInfo (name, about, row->menu, 0);
     info.setActive (active);
     info.setTicked (ticked);
 

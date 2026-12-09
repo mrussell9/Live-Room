@@ -3801,6 +3801,16 @@ void Engine::save()
     const auto sessionFile = dataDir.getChildFile ("session.xml");
     auto writeSession = true;
 
+    // A session.xml that could not be read at launch is kept aside first, whole (the band started empty: writing now
+    // would put an empty band over it). While it cannot be kept, nothing is written.
+    if (! unreadableKept)
+    {
+        if (! sessionFile.existsAsFile() || copyWhole (sessionFile, unreadableSession))
+            unreadableKept = true;
+        else
+            writeSession = false;
+    }
+
     if (stationBackupDue)
     {
         const auto copy = sessionFile.getSiblingFile ("session.xml.before-stations");
@@ -3809,6 +3819,13 @@ void Engine::save()
             stationBackupDue = false;
         else
             writeSession = false;   // (no backup, no write: tried again at the next save)
+    }
+
+    if (! writeSession)   // (said each time it is tried, so it stays on screen while it lasts)
+    {
+        notice = "Changes to the band are not being saved: Live Room could not keep a copy of the saved band first. Check that the disk has free space.";
+        noticeUntil = Time::getMillisecondCounterHiRes() + 8000.0;
+        sendChangeMessage();
     }
 
     // (not built when it will not be written: it asks every plugin for its whole state, and a save that is waiting
@@ -3868,10 +3885,27 @@ void Engine::load()
         for (auto* e : levels->getChildWithTagNameIterator ("Level"))
             metLevels[e->getStringAttribute ("between")] = { (float) e->getDoubleAttribute ("db", 0.0), clampedPan ((float) e->getDoubleAttribute ("pan", 0.0)) };
 
-    auto root = parseXML (dataDir.getChildFile ("session.xml"));
+    const auto sessionFile = dataDir.getChildFile ("session.xml");
+    auto root = parseXML (sessionFile);
 
+    if (root != nullptr && ! root->hasTagName ("LiveRoom"))
+        root.reset();
+
+    // A file that is there and cannot be read: the band starts empty, and the file is kept aside, whole, before anything
+    // can write over it (here at once, and again by save if this fails). An empty file holds nothing to keep.
     if (root == nullptr)
+    {
+        if (sessionFile.existsAsFile() && sessionFile.getSize() > 0)
+        {
+            unreadableSession = sessionFile.getSiblingFile ("session.xml.unreadable-" + Time::getCurrentTime().formatted ("%Y-%m-%d-%H%M%S"));
+            unreadableKept = copyWhole (sessionFile, unreadableSession);
+            notice = "The saved band could not be read, so Live Room started with no players. The file is kept as "
+                   + unreadableSession.getFileName() + " in the Live Room folder.";
+            noticeUntil = Time::getMillisecondCounterHiRes() + 30000.0;
+        }
+
         return;
+    }
 
     // Bands kept by earlier versions held velocity curves in other ways: put right once, before anything is made from them.
     const auto broughtUpToDate = bringStoredVelocityUpToDate (*root, dataDir.getChildFile ("session.xml"));

@@ -97,6 +97,14 @@ CASES = [
      [('seated', {'g': 's3', 's': 's5'}), ('ok', {'g': 's5', 's': 's3'})]),
     ('an unknown place is refused', four, [SEAT, MOVE('guitar', 'x9')], [('seated', seated_four), ('unknownPlace', seated_four)]),
     ('a drummer moves to the second kit', four, [SEAT, MOVE('drums', 'd2')], [('seated', seated_four), ('ok', dict(seated_four, drums='d2'))]),
+    ('a singer not in the room cannot take a taken guitar place (the menu offers only free ones)', guitars(6) + [V('v%d' % i) for i in range(1, 11)], [SEAT, MOVE('v10', 's3')],
+     [('seated', {'v10': '', 'g1': 's3'}), ('otherCannotSwap', {'v10': '', 'g1': 's3'})]),
+    ('a singer not in the room cannot take a taken drum place', guitars(6) + [V('v%d' % i) for i in range(1, 11)], [SEAT, MOVE('v10', 'd1')],
+     [('seated', {'v10': '', 'v8': 'd1'}), ('otherCannotSwap', {'v10': '', 'v8': 'd1'})]),
+    ('a singer not in the room may swap onto a singer place', guitars(6) + [V('v%d' % i) for i in range(1, 11)], [SEAT, MOVE('v10', 'v1')],
+     [('seated', {'v10': ''}), ('ok', {'v10': 'v1', 'v1': ''})]),
+    ('a singer at a singer place cannot swap with a singer at a guitar place', [V('a'), V('b', station='s5')], [SEAT, MOVE('a', 's5')],
+     [('seated', {'a': 'v1', 'b': 's5'}), ('otherCannotSwap', {'a': 'v1', 'b': 's5'})]),
     ('a player not in the room takes a taken place: the other is then not in the room', guitars(7), [SEAT, MOVE('g7', 's3')],
      [('seated', {'g7': ''}), ('ok', {'g7': 's3', 'g1': ''})]),
     # migration of old sessions: by the side of the room they stood on (x below 0.40 left, above 0.60 right), else the middle
@@ -404,6 +412,8 @@ def backup_refused_test():
         time.sleep(8.0)   # (the timed save runs about every 3 s)
         check('with no backup possible, session.xml is not written (byte for byte the old file)', open(lr.DATA + '/session.xml', 'rb').read() == original)
         check('...and there is no backup that could pass for one', not os.path.exists(backup))
+        check('...and the help line says so: "Changes to the band are not being saved: ..."',
+              places()['notice'].startswith('Changes to the band are not being saved: Live Room could not keep a copy of the saved band first.'), places()['notice'])
         lr.stop(); time.sleep(1.0)
         check('...nor is it written at quit', open(lr.DATA + '/session.xml', 'rb').read() == original and not os.path.exists(backup))
         shutil.rmtree(part)
@@ -414,6 +424,28 @@ def backup_refused_test():
         check('once it can be made: the backup is the old file, byte for byte', os.path.exists(backup) and open(backup, 'rb').read() == original)
         check('...session.xml is then written with its places', 'stageRoom="woodroom-a"' in open(lr.DATA + '/session.xml').read())
         check('...and nothing is left under the copy\'s first name', not os.path.exists(part))
+    finally:
+        lr.stop(); time.sleep(1.0)
+
+def unreadable_test():
+    """A session.xml that cannot be read: the band starts empty, and the file is kept aside whole before anything writes
+    (the save at quit would otherwise put an empty band over it)."""
+    print('-- a session.xml that cannot be read is kept aside')
+    lr.fixture_band(OLD)
+    broken = open(OLD, 'rb').read()[:900]   # (cut off half way, as a full disk might leave it)
+    open(lr.DATA + '/session.xml', 'wb').write(broken)
+    start_copy()
+    try:
+        d = places()
+        kept = [f for f in os.listdir(lr.DATA) if f.startswith('session.xml.unreadable-')]
+        check('the band starts with no players', d['players'] == [], d['players'])
+        check('the unreadable file is kept aside as session.xml.unreadable-<date>, byte for byte',
+              len(kept) == 1 and open(lr.DATA + '/' + kept[0], 'rb').read() == broken, kept)
+        check('...and nothing half-copied is left', not any(f.endswith('.part') for f in os.listdir(lr.DATA)))
+        check('the help line says so and names the file', d['notice'].startswith('The saved band could not be read, so Live Room started with no players.')
+              and kept and kept[0] in d['notice'], d['notice'])
+        lr.stop(); time.sleep(1.0)
+        check('after quitting, the kept file is still the old one', kept and open(lr.DATA + '/' + kept[0], 'rb').read() == broken)
     finally:
         lr.stop(); time.sleep(1.0)
 
@@ -471,8 +503,16 @@ def stage_tests():
         s = stage_dump()
         check('choosing Front right moves Yash (a swap with John)', stations(places())['Yash'] == 's4' and s['inspector']['standsAt'] == 'Front right')
         check('...and says so, with the undo key', s['said'].startswith('Yash now stands at Front right.') and 'Cmd Z: undo' in s['said'], s['said'])
+        f = DRIVE + '/window.json'
+        run('do stagetab windowdump ' + f)
+        undo = json.load(open(f))['undo']
+        check('on the Stage, Edit > Undo reads "Undo move Yash", with help about moves, not the song',
+              undo['name'] == 'Undo move Yash' and undo['active'] and 'song' not in undo['help'].lower() and 'place' in undo['help'], undo)
         run('do stagetab windowkey command + Z')
         check('Cmd Z puts Yash back at Front left', stations(places())['Yash'] == 's3')
+        run('do stagetab windowdump ' + f)
+        undo = json.load(open(f))['undo']
+        check('...then Undo cannot be chosen on the Stage, and its help still names moves', not undo['active'] and 'song' not in undo['help'].lower(), undo)
 
         # a guitarist who is not in the room: the note, and the menu's last rows
         for i in range(5): lr.cmd(a='addMember', type='Guitar', wait=0.2)
@@ -548,6 +588,7 @@ if __name__ == '__main__':
     engine_tests()
     backup_refused_test()
     saved_player_test()
+    unreadable_test()
     stage_tests()
     real_band_test()
     print('\n%d checks, %d failed' % (count[0], len(failures)))

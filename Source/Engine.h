@@ -910,6 +910,8 @@ private:
     bool seatedOnce = false;
     int seatingHeld = 0;                 // while a band is being put together (applyBandXml, attach), seating waits for the whole of it
     bool stationBackupDue = false;       // session.xml is from before places: copied to session.xml.before-stations before it is first written
+    File unreadableSession;              // a session.xml that could not be read at launch: kept aside under this name before anything writes over it
+    bool unreadableKept = true;          // ...false while it could not be kept: then session.xml is not written at all
     int pickPicture (InstrumentType, bool acoustic) const;   // one the band isn't already using, if there is one
     void rewire (Member&);
     void rewireAll();
