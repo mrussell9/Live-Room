@@ -483,6 +483,39 @@ def near_floor(bx, lo, hi, z, reach, front, keep):
     return ok.astype(np.float32)
 
 
+BOOTH = {"v4.mic"}      # seen only through the booth glass: drawn as a patch of the window (room.json boothGlass)
+
+
+def booth_patch(spot, item_id, made, ok_fit, over, base, layer_started):
+    """The booth's gear is behind glass, which the beauty pass would hold out. Instead the window region is rendered
+    whole with the item in it, and kept where it differs from the plate (the item, its shadow and the glass's change):
+    an opaque-where-changed patch. No shadow layer: the booth floor's shadow is in the patch."""
+    w = R["booth"]["window"]
+    yb = R["room"]["depth"]
+    corners_ = [project((x, yb, z)) for x in w["x"] for z in w["z"]]
+    bx = box_of(corners_, 6 * SCALE)
+    x, y, w_, h_ = bx
+    patch = load(render(os.path.join(TMP, "patch.png"), bx, mode="RGB", depth="16", label="%s %s booth patch" % (spot, item_id)))[..., :3]
+    plate = plate_pixels()[y:y + h_, x:x + w_]
+    diff = np.abs(patch - plate).max(axis=2)
+    k = max(2, round(4 * SCALE))
+    a = np.clip((box_blur(diff, k) - 0.004) / 0.012, 0.0, 1.0)
+    a = np.maximum(a, dilate(diff > 0.02, k).astype(float))
+    pngio.write(base + ".png", u8(np.dstack([patch, a])))
+    pngio.write(base + ".hit.png", hit_mask(u8(a)).astype(np.uint8) * 255)
+    pngio.write(base + ".shadow.png", np.zeros((1, 1), np.uint8))
+    remove_item(spot, item_id, made)
+    therm, pressure = machine_state()
+    info = dict(box=bx, shadowBox=[x, y, 1, 1], searchBox=bx, hitScale=4, fits=ok_fit, over=over, shadowAtSearchEdge=0.0, searchTries=0,
+                lostBrightening=0.0, patch=True, seconds=round(time.time() - layer_started, 1),
+                machine=dict(thermal=therm, memoryPressure=pressure, rssMB=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576)),
+                bytes={k_: os.path.getsize(base + e) for k_, e in (("beauty", ".png"), ("shadow", ".shadow.png"), ("hit", ".hit.png"))})
+    LAYERS.setdefault(spot, {})[item_id] = info
+    write_index()
+    print("LAYER %-10s %-22s booth patch %s, changed %.0f%%" % (spot, item_id, bx, (a > 0.5).mean() * 100))
+    return info
+
+
 def job_layer(spot, item_id):
     """Beauty: the item alone, the room a holdout (fixed foreground cuts it). Shadow: the same crop of the room
     rendered with the item present but unseen by the camera, divided by the crop without it (same seed, so the noise
@@ -505,6 +538,8 @@ def job_layer(spot, item_id):
     search_box = box_of([project(c) for c in around], 4 * SCALE)
     base = layer_path(spot, item_id)
 
+    if spot in BOOTH:
+        return booth_patch(spot, item_id, made, ok_fit, over, base, layer_started)
     for o in room_parts:
         o.is_holdout = o not in geom
     beauty = load(render(os.path.join(TMP, "beauty.png"), beauty_box, transparent=True, mode="RGBA", label="%s %s beauty" % (spot, item_id)))
@@ -575,7 +610,8 @@ BANDS = {
     # twelve players: every place but the second kit and the booth (one drummer, two keys, six guitars and basses, three singers)
     "twelve": {"d1.kit": "drums_black", "cue.d1": "cue", "k1.keys": "keys", "cue.k1": "cue", "k2.keys": "keys", "cue.k2": "cue",
                "s1.standA": "lespaul", "s1.amp": "nolly_crunch_crunch", "cue.s1": "cue", "s2.standA": "es335", "s2.amp": "nolly_clean_clean", "cue.s2": "cue",
-               "s3.standA": "strat", "s3.amp": "toneking_cream", "cue.s3": "cue", "s4.standA": "pjbass", "s4.amp": "darkglass_8x10_b7k", "cue.s4": "cue",
+               "s3.standA": "strat", "s3.standB": "acoustic", "s3.amp": "toneking_cream", "cue.s3": "cue",
+               "s4.standA": "pjbass", "s4.standB": "strat", "s4.amp": "darkglass_8x10_b7k", "cue.s4": "cue", "s1.standB": "strat",
                "s5.standA": "acoustic", "cue.s5": "cue", "s6.standA": "pbass", "s6.amp": "darkglass_2x10_vdu", "cue.s6": "cue",
                "v1.mic": "mic", "v2.mic": "mic", "v3.mic": "mic", "cue.v": "cue"},
 }
@@ -719,6 +755,39 @@ def resize(img, w, h):
     return a.reshape(h, w, 4)[::-1, :, :3]
 
 
+KIND_RGB = {"drum": (0.86, 0.33, 0.40), "keys": (0.60, 0.45, 0.90), "stringed": (0.95, 0.62, 0.20), "vocal": (0.30, 0.75, 0.55)}
+
+
+def draw_tags(out, band, xa, ya, k):
+    """The name tags of the band's places, as the app draws them (P2), without their text: a dark pill in the tag's
+    size in points, a stripe in the kind's colour, and the tick of a floating tag. Positions from stage.json."""
+    tags = {kk: v for kk, v in OLD_TAGS.items()}
+    tags.update(TAGS)
+    stations = {SPOT[s_]["station"] for s_ in BANDS[band] if s_ in SPOT}
+    tg = R["tags"]
+    for st in R["stations"]:
+        q = tags.get(st["id"])
+        if st["id"] not in stations or not q or not q.get("anchor"):
+            continue
+        w, h = q.get("tagWidthPt") or tg["widthPt"], tg["heightPt"]
+        ax, ay = (q["anchor"][0] - xa) * k, (q["anchor"][1] - ya) * k
+        if q.get("floating"):
+            x0, y0 = ax - w / 2, ay - tg["tickPt"] - h
+            tx = int(round(ax))
+            out[int(ay - tg["tickPt"]):int(ay), max(0, tx - 1):tx + 1] = 0.08
+        else:
+            x0, y0 = ax - w / 2, ay - h / 2
+        X0, Y0, X1, Y1 = [int(round(v)) for v in (x0, y0, x0 + w, y0 + h)]
+        X0, Y0, X1, Y1 = max(0, X0), max(0, Y0), min(out.shape[1], X1), min(out.shape[0], Y1)
+        if X0 >= X1 or Y0 >= Y1:
+            continue
+        out[Y0:Y1, X0:X1] = 0.08
+        out[Y0:Y1, X0:X0 + 3] = KIND_RGB[st["kind"]]
+        out[Y0, X0:X1] = out[Y1 - 1, X0:X1] = 0.35
+        out[Y0:Y1, X1 - 1] = 0.35
+        out[Y0 + h // 2 - 1:Y0 + h // 2 + 1, X0 + 8:min(X1 - 6, X0 + 8 + int(w * 0.5))] = 0.85   # stands in for the name
+
+
 def job_sheet(name):
     """The band composited from plate + layers, cut at the app's window shapes by the crop rule (plan 3.5) at the
     room area's size in points (window minus chrome; minus Player settings where given)."""
@@ -729,8 +798,191 @@ def job_sheet(name):
         x0, y0, cw, ch = [v * SCALE for v in B["crop_box"](aw / ah)]
         xa, ya = max(0, int(round(x0))), max(0, int(round(y0)))
         cut = img[ya:ya + int(round(ch)), xa:xa + int(round(cw))]
-        pngio.write(os.path.join(OUT, "sheet", "%s.%s.png" % (name, label)), u8(resize(cut, aw, ah)))
+        out = resize(cut, aw, ah)
+        draw_tags(out, name, xa, ya, aw / cut.shape[1])
+        pngio.write(os.path.join(OUT, "sheet", "%s.%s.png" % (name, label)), u8(out))
         print("SHEET %s %s: room area %dx%d pt from master crop %s" % (name, label, aw, ah, [round(v / SCALE) for v in (x0, y0, cw, ch)]))
+
+
+# ----------------------------------------------------------------------------- name tags (Design/03-stage.md P2) on the real catalogue
+UNDER = {"drum": "kit", "keys": "keys", "stringed": "standA", "vocal": "mic"}   # the item a taken place always shows
+
+
+def under_spot(st):
+    return st.get("tag", {}).get("under") or "%s.%s" % (st["id"], UNDER[st["kind"]])
+
+
+def gear_masks():
+    """Per spot: the union of every catalogue item's hit mask there (quarter scale, full frame), so a tag is checked
+    against whatever gear a place may show."""
+    gw, gh = -(-W // 4), -(-H // 4)
+    out = {}
+    for spot, items in LAYERS.items():
+        m = np.zeros((gh, gw), dtype=bool)
+        for item, info in items.items():
+            hm = pngio.read(layer_path(spot, item) + ".hit.png")
+            hm = (hm[..., 0] if hm.ndim == 3 else hm) > 127
+            x, y = info["box"][0] // 4, info["box"][1] // 4
+            h_, w_ = min(hm.shape[0], gh - y), min(hm.shape[1], gw - x)
+            m[y:y + h_, x:x + w_] |= hm[:h_, :w_]
+        out[spot] = m
+        if not m.any():
+            print("EMPTY MASK", spot, list(items))
+    return out
+
+
+def job_tags():
+    """Places each name tag at the smallest room area (tags.safeWidthPt across the safe frame) and checks it:
+    on the floor just in front of the place's own item (UNDER), or floating above it where no floor position passes.
+    Checks: inside the safe frame; covers no other place's gear (any item that may stand there, cue mixers included);
+    nearer its own item than any other place's gear (tag centre, picture space); covers at most maxItemCover of any of
+    its own items; 4 pt from other tags (width 64 to 120 pt). The chosen anchors are written to room.json."""
+    tg = R["tags"]
+    pt = SAFE[2] * SCALE / tg["safeWidthPt"]
+    tw, th, gap = tg["widthPt"] * pt, tg["heightPt"] * pt, tg["gapPt"] * pt
+    G = gear_masks()
+    gh, gw = next(iter(G.values())).shape
+    st_spots = {st["id"]: [sp["id"] for sp in st["spots"]] + ([cue_of(st["id"])] if cue_of(st["id"]) else []) for st in R["stations"]}
+    st_gear = {k: np.any([G[s] for s in v if s in G], axis=0) for k, v in st_spots.items()}
+    pts16 = {}
+    for k, m in st_gear.items():
+        ys, xs = np.nonzero(m[::4, ::4])
+        pts16[k] = np.stack([xs * 16 + 8, ys * 16 + 8], 1).astype(float)
+    own_pts = {}
+    for st in R["stations"]:
+        ys, xs = np.nonzero(G[under_spot(st)][::4, ::4])
+        own_pts[st["id"]] = np.stack([xs * 16 + 8, ys * 16 + 8], 1).astype(float)
+    safe = [v * SCALE for v in SAFE]
+
+    def frac(mask, rect):
+        x0, y0, x1, y1 = [int(round(v / 4)) for v in rect]
+        x0, y0, x1, y1 = max(0, x0), max(0, y0), min(gw, x1), min(gh, y1)
+        if x0 >= x1 or y0 >= y1:
+            return 0, 0
+        return int(mask[y0:y1, x0:x1].sum()), max(1, (x1 - x0) * (y1 - y0))
+
+    def rect_for(st, spec):
+        u = SPOT[under_spot(st)]
+        x, y, z = u["pos"]
+        if spec.get("float"):
+            ys, xs = np.nonzero(G[u["id"]])
+            top = ys.min() * 4
+            cx = project((x + spec.get("dx", 0.0), y, z + u["fp"][2]))[0]
+            bottom = top - (tg["floatAbovePt"] + tg["tickPt"]) * pt
+            return (cx - tw / 2, bottom - th, cx + tw / 2, bottom), (cx, bottom)
+        if st["id"] == "d1":
+            r = R["riser"]
+            fy, fz = r["centre"][1] - r["size"][1] / 2 - tg["floorInFront"], 0.0
+        elif st["id"] == "v4":
+            w = R["booth"]["window"]
+            x, fy, fz = (w["x"][0] + w["x"][1]) / 2, R["room"]["depth"] - R["room"]["treatment"] - 0.02, w["z"][0]
+        else:
+            fy, fz = y - u["fp"][1] / 2 - tg["floorInFront"], z
+        ax, ay = project((x + spec.get("dx", 0.0), fy + spec.get("dy", 0.0), fz))
+        return (ax - tw / 2, ay - th / 2, ax + tw / 2, ay + th / 2), (ax, ay)
+
+    def judge(st, spec):
+        k = st["id"]
+        rect, anchor = rect_for(st, spec)
+        c = np.array([(rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2])
+        others = [o for o in st_gear if o != k]
+        shared = {cue_of(k)} if k in ("v1", "v2", "v3") else set()
+        other_cover, on = 0, []
+        for o in others:
+            m = np.any([G[s_] for s_ in st_spots[o] if s_ in G and s_ not in shared], axis=0) if shared else st_gear[o]
+            n, area = frac(m, rect)
+            if n:
+                other_cover += n
+                on.append(o)
+        area = frac(np.ones((gh, gw), bool), rect)[1]
+        d_own = float(np.min(np.hypot(*(own_pts[k] - c).T))) if len(own_pts[k]) else 1e9
+        d_other, nearest = 1e9, None
+        for o in others:
+            if len(pts16[o]):
+                d = float(np.min(np.hypot(*(pts16[o] - c).T)))
+                if d < d_other:
+                    d_other, nearest = d, o
+        own_cover = max([frac(G[s_], rect)[0] / max(1, G[s_].sum()) for s_ in st_spots[k] if s_ in G] + [0])
+        inside = rect[0] >= safe[0] and rect[1] >= safe[1] and rect[2] <= safe[0] + safe[2] and rect[3] <= safe[1] + safe[3]
+        return dict(name=st.get("name", k), spec=spec, floating=bool(spec.get("float")), rect=[round(v) for v in rect],
+                    anchor=[round(anchor[0]), round(anchor[1])], overOtherGear=round(other_cover / area, 3), overOther=on,
+                    ownDistPt=round(d_own / pt, 1), otherDistPt=round(d_other / pt, 1), nearestOther=nearest,
+                    ownCover=round(own_cover, 3), insideSafe=inside,
+                    alone=inside and not on and d_own < d_other and own_cover <= tg["maxItemCover"])
+
+    def widths(res):
+        for k, q in res.items():
+            cx = (q["rect"][0] + q["rect"][2]) / 2
+            width, near = tg["widthPt"], []
+            for o, r2 in res.items():
+                if o != k and q["rect"][1] < r2["rect"][3] + gap and r2["rect"][1] < q["rect"][3] + gap:
+                    room_ = (abs(cx - (r2["rect"][0] + r2["rect"][2]) / 2) - gap) / pt
+                    if room_ < tg["widthPt"]:
+                        near.append(o)
+                        width = min(width, room_)
+            q["tagWidthPt"] = round(max(tg["minWidthPt"], width))
+            q["narrowedBy"] = near
+            q["tooClose"] = width < tg["minWidthPt"]
+            q["ok"] = q["alone"] and not q["tooClose"]
+
+    # candidates, cheapest first: on the floor in front of the item (small moves), then floating above it
+    cands = {}
+    for st in R["stations"]:
+        cs = []
+        for dyi in range(-3, 5):
+            for dxi in range(-8, 9):
+                cs.append((abs(dxi) * 0.05 + abs(dyi) * 0.08, dict(dx=round(dxi * 0.05, 2), dy=round(dyi * 0.05, 2))))
+        for dxi in range(-8, 9):
+            cs.append((1.0 + abs(dxi) * 0.05, dict(float=True, dx=round(dxi * 0.05, 2))))
+        cs.sort(key=lambda c_: c_[0])
+        good = []
+        for cost, spec in cs:
+            q = judge(st, spec)
+            if q["alone"]:
+                good.append(q)
+            if len(good) >= 40:
+                break
+        cands[st["id"]] = good or [judge(st, {})]
+    res = {k: v[0] for k, v in cands.items()}
+    for _ in range(4):                       # spacing between tags: move a tag to its next candidate until it fits
+        widths(res)
+        bad = [k for k, q in res.items() if q["tooClose"]]
+        if not bad:
+            break
+        for k in bad:
+            for q in cands[k]:
+                trial = dict(res)
+                trial[k] = q
+                widths(trial)
+                if not trial[k]["tooClose"]:
+                    res[k] = q
+                    break
+    widths(res)
+    # record: room.json (the anchors), stage.json (via TAGS), a table
+    room_path = os.environ.get("LIVEROOM_ROOM_JSON", os.path.join(HERE, "stage", "room.json"))
+    text = open(room_path).read()
+    for st in R["stations"]:
+        spec = dict(under=under_spot(st))
+        spec.update({k: v for k, v in res[st["id"]]["spec"].items() if v})
+        new = json.dumps(spec).replace('"', '"')
+        import re
+        line_re = re.compile(r'(\{ "id": "%s", "name": "[^"]*", "kind": "[a-z]+", )("tag": \{[^}]*\}, )?' % st["id"])
+        text, n = line_re.subn(lambda m_: m_.group(1) + '"tag": %s, ' % new, text, count=1)
+        assert n == 1, st["id"]
+    json.loads(text)
+    open(room_path, "w").write(text)
+    TAGS.clear()
+    TAGS.update(res)
+    lines = ["name tags at the smallest room area (%s pt across the safe frame; tag %d x %d pt); distances in pt from the tag's centre" % (tg["safeWidthPt"], tg["widthPt"], tg["heightPt"]),
+             "%-3s %-13s %-8s %-28s %-22s %8s %16s %8s %6s %6s %4s" % ("id", "name", "where", "anchor (room.json)", "over other gear", "own", "nearest other", "ownCov", "width", "safe", "ok")]
+    for k, q in res.items():
+        sp = {kk: vv for kk, vv in q["spec"].items() if kk != "float"}
+        lines.append("%-3s %-13s %-8s %-28s %-22s %6.0fpt %10.0fpt %-5s %7.0f%% %4dpt %6s %4s" % (
+            k, q["name"], "floating" if q["floating"] else "floor", under_spot(next(s_ for s_ in R["stations"] if s_["id"] == k)) + (" " + json.dumps(sp) if sp else ""),
+            ("%.1f%% %s" % (q["overOtherGear"] * 100, ",".join(q["overOther"]))) if q["overOther"] else "none",
+            q["ownDistPt"], q["otherDistPt"], q["nearestOther"] or "", q["ownCover"] * 100, q["tagWidthPt"], "yes" if q["insideSafe"] else "NO", "yes" if q["ok"] else "NO"))
+    open(os.path.join(OUT, "checks", "tags.txt"), "w").write("\n".join(lines) + "\n")
+    print("\n".join(lines))
 
 
 def job_checks():
@@ -744,19 +996,20 @@ LAYERS = old.get("layers", {})
 FLOOR = {s_["id"]: s_["floor"] for s_ in old.get("stations", []) if s_.get("floor")}
 TRUTH = old.get("truth", {})
 OLD_PAUSES = old.get("pauses", [])
+TAGS = {}
+OLD_TAGS = {s_["id"]: dict(anchor=s_.get("tagAnchor"), rect=s_.get("tagRect"), floating=s_.get("tagFloats"), tagWidthPt=s_.get("tagWidth"))
+            for s_ in old.get("stations", []) if s_.get("tagRect")}
 
 
 def write_index():
-    tags = {}
-    cj = os.path.join(OUT, "checks", "checks_shape.json")
-    if os.path.exists(cj):
-        tags = json.load(open(cj)).get("tags") or {}
+    tags = {k: dict(v) for k, v in OLD_TAGS.items()}
+    tags.update(TAGS)
     s = SCALE
     stations = []
     for st in R["stations"]:
         t = tags.get(st["id"], {})
         stations.append(dict(id=st["id"], kind=st["kind"], name=st.get("name", st["id"]),
-                             tagAnchor=[round(v * s) for v in t.get("anchor", [0, 0])], tagFloats=t.get("floating", False),
+                             tagAnchor=t.get("anchor"), tagRect=t.get("rect"), tagFloats=t.get("floating", False),
                              tagWidth=t.get("tagWidthPt"), cue=cue_of(st["id"]), floor=FLOOR.get(st["id"])))
     spots = []
     for sp in SPOTS:
@@ -797,6 +1050,8 @@ try:
                 job_layer(sp, it)
         elif j.startswith("sheet:"):
             job_sheet(j[6:])
+        elif j == "tags":
+            job_tags()
         elif j == "floor":
             job_floor()
         elif j == "house":

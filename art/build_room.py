@@ -358,6 +358,12 @@ def build_practicals():
         cx, cy = p["centre"]
         o = boxc("pendant%d" % i, cx, cy, p["bottom"], p["length"], 0.12, 0.10, M_LAMP)
         OBJS["lamp"].append(o)
+        # The camera looks down on the pendants, so it sees their housing, not the diffuser underneath: the glowing
+        # box still lights the room (and shows in the floor) but is hidden from the camera, and a dark housing that
+        # only the camera sees stands in for it (phase 2: it read as a white banner at the top of the room).
+        o.visible_camera = False
+        h = boxc("pendant%d_housing" % i, cx, cy, p["bottom"], p["length"], 0.12, 0.10, M_METAL)
+        h.visible_diffuse = h.visible_glossy = h.visible_transmission = h.visible_volume_scatter = h.visible_shadow = False
         for dx in (-p["length"] / 2 + 0.1, p["length"] / 2 - 0.1):
             rod("pendant%d_cable" % i, (cx + dx, cy, p["bottom"] + 0.1), (cx + dx, cy, HT), 0.003, M_METAL, seg=4)
     fl = L["floorLamp"]

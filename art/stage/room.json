@@ -12,7 +12,8 @@
     "Owner-approved with the phase 1 design (2026-12-08): bass takes Front right (s4) first; cue mixers appear only at occupied places (the plate is rendered without them; they belong to an occupied place's dressing); the safe frame moves up 120 px to [1080, 744, 3840, 2160] so the back row's floating name tags (6 pt + 4 pt tick + 18 pt above the kit, about 132 master px) fit inside it. Margins become 744 above and 696 below.",
     "Name tags (P2): k1's tag stays on the floor, 1.2 m right of the place's middle, just past the keyboard's right end (floating above the keys it covered 22% of the riser kit). s2's tag stays on the floor, 1.05 m right and 0.2 m back. s5's tag 0.10 m right (it covered 15% of v1's mic).",
     "The whole control-room glass wall, not only the glass, is hidden from camera rays: from 3.8 m the camera looks over the 2.2 m sill at the floor near the wall.",
-    "Phase 2 (2026-12-08): the kit footprint widens from 2.00 to 2.56 m, because the CC-BY kit with its cymbal stands is 2.52 m wide (the riser is 2.44, so the cymbals overhang it a little, as real ones do); d2.kit moves 0.03 m inboard to -3.42 so the wider footprint stays clear of the wall treatment. The stand footprint grows to 0.45 x 0.50 x 1.40 (a bass on our stand is 1.37 tall) and the amp footprint to 1.45 tall (the 8x10 cab with its pedal on top)"
+    "Phase 2 (2026-12-08): the kit footprint widens from 2.00 to 2.56 m, because the CC-BY kit with its cymbal stands is 2.52 m wide (the riser is 2.44, so the cymbals overhang it a little, as real ones do); d2.kit moves 0.03 m inboard to -3.42 so the wider footprint stays clear of the wall treatment. The stand footprint grows to 0.45 x 0.50 x 1.40 (a bass on our stand is 1.37 tall) and the amp footprint to 1.45 tall (the 8x10 cab with its pedal on top)",
+    "Phase 2 review (2026-12-09, beginner-advocate): stand B stands next to stand A on the side away from the amp, so each place reads as one group (guitar, guitar, amp, mic): s1.standB (-3.85, 7.60), s4.standB (0.90, 4.05), s5.standB (-1.60, 5.05). Where that side is taken it stands between stand A and the amp: s2.standB (2.90, 7.90) (the right keys are to the left), s3.standB (-2.90, 3.75) (left of stand A is outside the safe frame), s6.standB (2.90, 10.95) (the riser is to the left); s3.mic moves to (-2.20, 3.10) and s6.mic to (3.55, 10.35) to keep clear of them"
   ],
   "coordinates": "Origin: the floor at the centre of the control-room glass wall's inner face. +X to the camera's right, +Y into the room, +Z up. Yaw 0: the item's front faces -Y (the camera). Footprints are [W along X, D along Y, H], centred on the spot point; pos is [x, y, z of the surface the item stands on].",
 
@@ -114,36 +115,36 @@
     { "id": "k2", "name": "Left keys", "kind": "keys", "spots": [
       { "id": "k2.keys", "kind": "keys", "pos": [-1.00, 7.90, 0.0], "yaw": 0 },
       { "id": "k2.mic", "kind": "mic", "pos": [-1.00, 6.95, 0.0], "yaw": 0 } ] },
-    { "id": "s1", "name": "Left wall", "kind": "stringed", "note": "left wall; amp against the wall, stand A in front of it, mic in front of stand B", "spots": [
+    { "id": "s1", "name": "Left wall", "kind": "stringed", "note": "left wall; amp against the wall, stand A in front of it and stand B beside A; the mic stands away to the right, by the left keys", "spots": [
       { "id": "s1.amp", "kind": "amp", "pos": [-4.25, 8.50, 0.0], "yaw": 0 },
       { "id": "s1.standA", "kind": "stand", "pos": [-4.40, 7.60, 0.0], "yaw": 0 },
-      { "id": "s1.standB", "kind": "stand", "pos": [-2.35, 7.80, 0.0], "yaw": 0 },
+      { "id": "s1.standB", "kind": "stand", "pos": [-3.85, 7.60, 0.0], "yaw": 0 },
       { "id": "s1.mic", "kind": "mic", "pos": [-2.35, 6.85, 0.0], "yaw": 0 } ] },
-    { "id": "s2", "name": "Right wall", "kind": "stringed", "tag": { "float": false, "dx": 1.05, "dy": 0.2 }, "note": "right wall; amp against the wall, stand B in front of it, mic in front of stand A", "spots": [
+    { "id": "s2", "name": "Right wall", "kind": "stringed", "tag": { "float": false, "dx": 1.05, "dy": 0.2 }, "note": "right wall; amp against the wall, stand A to its left with stand B between them, mic in front of stand A", "spots": [
       { "id": "s2.amp", "kind": "amp", "pos": [4.25, 8.60, 0.0], "yaw": 0 },
       { "id": "s2.standA", "kind": "stand", "pos": [2.35, 7.90, 0.0], "yaw": 0 },
-      { "id": "s2.standB", "kind": "stand", "pos": [4.40, 7.70, 0.0], "yaw": 0 },
+      { "id": "s2.standB", "kind": "stand", "pos": [2.90, 7.90, 0.0], "yaw": 0 },
       { "id": "s2.mic", "kind": "mic", "pos": [2.35, 6.95, 0.0], "yaw": 0 } ] },
     { "id": "s3", "name": "Front left", "kind": "stringed", "note": "front left", "spots": [
       { "id": "s3.amp", "kind": "amp", "pos": [-2.40, 4.40, 0.0], "yaw": 0 },
       { "id": "s3.standA", "kind": "stand", "pos": [-3.45, 3.70, 0.0], "yaw": 0 },
-      { "id": "s3.standB", "kind": "stand", "pos": [-1.35, 3.70, 0.0], "yaw": 0 },
-      { "id": "s3.mic", "kind": "mic", "pos": [-2.40, 3.15, 0.0], "yaw": 0 } ] },
+      { "id": "s3.standB", "kind": "stand", "pos": [-2.90, 3.75, 0.0], "yaw": 0 },
+      { "id": "s3.mic", "kind": "mic", "pos": [-2.20, 3.10, 0.0], "yaw": 0 } ] },
     { "id": "s4", "name": "Front right", "kind": "stringed", "note": "front right", "spots": [
       { "id": "s4.amp", "kind": "amp", "pos": [2.50, 4.60, 0.0], "yaw": 0 },
       { "id": "s4.standA", "kind": "stand", "pos": [1.45, 3.90, 0.0], "yaw": 0 },
-      { "id": "s4.standB", "kind": "stand", "pos": [3.55, 3.90, 0.0], "yaw": 0 },
+      { "id": "s4.standB", "kind": "stand", "pos": [0.90, 4.05, 0.0], "yaw": 0 },
       { "id": "s4.mic", "kind": "mic", "pos": [2.50, 3.35, 0.0], "yaw": 0 } ] },
     { "id": "s5", "name": "Front middle", "kind": "stringed", "tag": { "dx": 0.10 }, "note": "centre", "spots": [
       { "id": "s5.amp", "kind": "amp", "pos": [0.00, 5.75, 0.0], "yaw": 0 },
       { "id": "s5.standA", "kind": "stand", "pos": [-1.05, 5.05, 0.0], "yaw": 0 },
-      { "id": "s5.standB", "kind": "stand", "pos": [1.05, 5.05, 0.0], "yaw": 0 },
+      { "id": "s5.standB", "kind": "stand", "pos": [-1.60, 5.05, 0.0], "yaw": 0 },
       { "id": "s5.mic", "kind": "mic", "pos": [0.00, 4.50, 0.0], "yaw": 0 } ] },
     { "id": "s6", "name": "Beside the drums", "kind": "stringed", "note": "beside the riser", "spots": [
       { "id": "s6.amp", "kind": "amp", "pos": [3.40, 11.60, 0.0], "yaw": 0 },
       { "id": "s6.standA", "kind": "stand", "pos": [2.35, 10.90, 0.0], "yaw": 0 },
-      { "id": "s6.standB", "kind": "stand", "pos": [4.35, 10.90, 0.0], "yaw": 0 },
-      { "id": "s6.mic", "kind": "mic", "pos": [3.40, 10.35, 0.0], "yaw": 0 } ] },
+      { "id": "s6.standB", "kind": "stand", "pos": [2.90, 10.95, 0.0], "yaw": 0 },
+      { "id": "s6.mic", "kind": "mic", "pos": [3.55, 10.35, 0.0], "yaw": 0 } ] },
     { "id": "v1", "name": "Front mic 2", "kind": "vocal", "spots": [ { "id": "v1.mic", "kind": "mic", "pos": [-0.45, 3.50, 0.0], "yaw": 0 } ] },
     { "id": "v2", "name": "Front mic 3", "kind": "vocal", "spots": [ { "id": "v2.mic", "kind": "mic", "pos": [0.55, 3.30, 0.0], "yaw": 0 } ] },
     { "id": "v3", "name": "Front mic 1", "kind": "vocal", "spots": [ { "id": "v3.mic", "kind": "mic", "pos": [-1.00, 2.20, 0.0], "yaw": 0 } ] },
