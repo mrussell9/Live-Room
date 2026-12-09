@@ -11,9 +11,10 @@
 #   --look <folder>   also opens each plugin's own window ON THE MAC'S SCREEN, sets parameters from the host and saves
 #                     pictures of the window, to see that it follows; then presses each delay's tap-tempo footswitch
 #                     in time and prints what the tempo parameter did. Pictures are to be looked at, nothing is asserted.
-#                     The pages are turned by pressing in the window, and the plugins take a press only where their
-#                     window is the top one on the screen at that point: with another app's window over it the page
-#                     does not turn, and the run says so ("PAGE NOT TURNED") rather than save a picture of the wrong page.
+#                     The pages are turned by pressing in the window, and the press does not always land (on some
+#                     runs none did; another app's window over the plugin's is suspected, not proven). The run then
+#                     says "PAGE NOT TURNED" rather than save a picture of the wrong page, and its tap readings mean
+#                     nothing. That check has so far only been run when the presses failed.
 import lr, json, os, re, sys, time
 from lr import *
 fails = []
