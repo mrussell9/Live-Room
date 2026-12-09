@@ -93,6 +93,30 @@ juce_add_binary_data(LiveRoomAssets SOURCES
     Assets/remote.html
     Assets/stage/credits.json)
 
+# The live 3D room (docs/stage-photoreal-plan.md section 9; phase L0, a prototype). OFF unless asked for: the installed
+# app is built without it. ON needs Filament unpacked in third_party/filament (not in git), and even then the room
+# shows only in a test copy started with LIVEROOM_STAGE_LIVE=<folder>. Only Source/StageLive.mm sees the engine.
+option(LIVEROOM_STAGE_LIVE "Build the prototype of the live 3D room (needs third_party/filament)" OFF)
+if(LIVEROOM_STAGE_LIVE)
+    set(LIVEROOM_FILAMENT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/filament/v1.81.1/filament")
+    if(NOT EXISTS "${LIVEROOM_FILAMENT}/lib/arm64/libfilament.a")
+        message(FATAL_ERROR "LIVEROOM_STAGE_LIVE is ON but Filament is not in ${LIVEROOM_FILAMENT}")
+    endif()
+    target_sources(LiveRoom PRIVATE Source/StageLive.mm Source/StageLiveView.cpp)
+    # Filament is built without run-time type information, and its tone curve is subclassed in StageLive.mm
+    set_source_files_properties(Source/StageLive.mm PROPERTIES
+        COMPILE_OPTIONS "-fno-rtti"
+        INCLUDE_DIRECTORIES "${LIVEROOM_FILAMENT}/include")
+    target_compile_definitions(LiveRoom PRIVATE LIVEROOM_STAGE_LIVE=1)
+    file(STRINGS Tests/stage_live_libs.txt LIVEROOM_FILAMENT_LIBS)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS Tests/stage_live_libs.txt)
+    separate_arguments(LIVEROOM_FILAMENT_LIBS)
+    target_link_directories(LiveRoom PRIVATE "${LIVEROOM_FILAMENT}/lib/arm64")
+    target_link_libraries(LiveRoom PRIVATE ${LIVEROOM_FILAMENT_LIBS}
+        "-framework Metal" "-framework QuartzCore" "-framework CoreVideo" "-framework IOKit"
+        "-framework UniformTypeIdentifiers" "-framework OpenGL" "-framework IOSurface")
+endif()
+
 target_compile_definitions(LiveRoom PRIVATE
     JUCE_PLUGINHOST_VST3=1
     JUCE_PLUGINHOST_AU=1

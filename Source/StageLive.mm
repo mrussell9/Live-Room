@@ -1,0 +1,1455 @@
+/*  THE LIVE ROOM, the engine's side (docs/stage-photoreal-plan.md section 9; phase L0, the prototype).
+
+    The only file that includes the engine's headers. See StageLive.h for what the rest of the app may know, and for
+    the threads. In short: the message thread leaves the latest wish in `Wish` under a short lock; one render thread,
+    which owns everything of Filament's, picks it up, draws while something is changing and sleeps otherwise.
+
+    Filament starts threads of its own (one that talks to Metal, and its job workers, limited here to two). None of
+    them is a real-time thread and none joins the audio workgroup. */
+
+#include "StageLive.h"
+
+#import <AppKit/AppKit.h>
+#import <ImageIO/ImageIO.h>
+#import <Metal/Metal.h>
+#import <QuartzCore/CAMetalLayer.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+
+#include <dlfcn.h>
+#include <mach/mach.h>
+#include <pthread.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <sstream>
+#include <thread>
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Weverything"
+#include <backend/PixelBufferDescriptor.h>
+#include <filament/Camera.h>
+#include <filament/ColorGrading.h>
+#include <filament/Engine.h>
+#include <filament/IndirectLight.h>
+#include <filamat/MaterialBuilder.h>
+#include <filament/LightManager.h>
+#include <filament/Material.h>
+#include <filament/MaterialInstance.h>
+#include <filament/TextureSampler.h>
+#include <filament/Options.h>
+#include <filament/RenderableManager.h>
+#include <filament/Renderer.h>
+#include <filament/Scene.h>
+#include <filament/Skybox.h>
+#include <filament/SwapChain.h>
+#include <filament/Texture.h>
+#include <filament/ToneMapper.h>
+#include <filament/TransformManager.h>
+#include <filament/View.h>
+#include <filament/Viewport.h>
+#include <filament-iblprefilter/IBLPrefilterContext.h>
+#include <gltfio/AssetLoader.h>
+#include <gltfio/FilamentAsset.h>
+#include <gltfio/MaterialProvider.h>
+#include <gltfio/ResourceLoader.h>
+#include <gltfio/TextureProvider.h>
+#include <gltfio/materials/uberarchive.h>
+#include <math/mat3.h>
+#include <math/mat4.h>
+#include <math/vec3.h>
+#include <utils/EntityManager.h>
+#include <utils/NameComponentManager.h>
+#pragma clang diagnostic pop
+
+//======================================================================================================================
+/*  The view the room is drawn in. Its layer is a CAMetalLayer the engine presents into. It takes no mouse: a click goes
+    to whatever of Live Room's is at that point (the Stage does its own picking, plan 9.7). */
+@interface LiveRoomMetalView : NSView
+@end
+
+@implementation LiveRoomMetalView
+- (instancetype) initWithFrame: (NSRect) frame
+{
+    if ((self = [super initWithFrame: frame]) != nil)
+    {
+        self.wantsLayer = YES;
+        self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawNever;
+    }
+    return self;
+}
+- (CALayer*) makeBackingLayer
+{
+    CAMetalLayer* layer = [CAMetalLayer layer];
+    layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+    layer.opaque = YES;
+    layer.framebufferOnly = NO;                         // (L0 reads frames back for its pictures)
+    layer.allowsNextDrawableTimeout = YES;
+    if (CGColorSpaceRef srgb = CGColorSpaceCreateWithName (kCGColorSpaceSRGB))
+    {
+        layer.colorspace = srgb;                        // the pictures are sRGB, whatever the display is
+        CGColorSpaceRelease (srgb);
+    }
+    return layer;
+}
+- (BOOL) wantsUpdateLayer            { return YES; }
+- (BOOL) isOpaque                    { return YES; }
+- (NSView*) hitTest: (NSPoint) point { (void) point; return nil; }
+@end
+
+//======================================================================================================================
+namespace stage
+{
+namespace
+{
+using namespace filament;
+using filament::math::double3;
+using filament::math::float3;
+using filament::math::mat3f;
+using filament::math::mat4f;
+using Clock = std::chrono::steady_clock;
+
+std::string str (NSString* s)             { const char* c = [s isKindOfClass: [NSString class]] ? [s UTF8String] : nullptr; return c != nullptr ? c : ""; }
+NSString* ns (const std::string& s)       { NSString* n = [NSString stringWithUTF8String: s.c_str()]; return n != nil ? n : @""; }
+
+double msSince (Clock::time_point t)   { return std::chrono::duration<double, std::milli> (Clock::now() - t).count(); }
+
+/** The study's metres (x across, y into the room, z up) as the models have them (y up, -z into the room). */
+double3 fromStudy (double x, double y, double z)   { return { x, z, -y }; }
+
+double3 lookDirection (const Pose& p)
+{
+    const auto h = p.heading * M_PI / 180.0, t = p.pitch * M_PI / 180.0;
+    const double dx = -std::sin (h) * std::cos (t), dy = std::cos (h) * std::cos (t), dz = std::sin (t);
+    return fromStudy (dx, dy, dz);
+}
+
+double ease (double t)   { t = std::clamp (t, 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+
+Pose between (const Pose& a, const Pose& b, double t)
+{
+    const auto e = ease (t);
+    const auto mix = [e] (double from, double to) { return from + (to - from) * e; };
+    auto turn = std::fmod (b.heading - a.heading, 360.0);
+    if (turn > 180.0)  turn -= 360.0;
+    if (turn < -180.0) turn += 360.0;
+
+    Pose p;
+    p.x = mix (a.x, b.x);  p.y = mix (a.y, b.y);  p.z = mix (a.z, b.z);
+    p.heading = a.heading + turn * e;
+    p.pitch = mix (a.pitch, b.pitch);
+    p.lensMm = std::exp (mix (std::log (a.lensMm), std::log (b.lensMm)));
+    p.focusDistance = mix (a.focusDistance, b.focusDistance);
+    p.fStop = mix (a.fStop, b.fStop);
+    return p;
+}
+
+//======================================================================================================================
+/*  Blender's Filmic with a look, read from Blender's own tables (9.2: "Filmic measured from Blender"). The tables are
+    read from the Blender on this Mac while this is a prototype; shipping them is a licence question for L1.
+
+    scene linear (Rec.709) -> log2 over 25 stops -> the desaturation cube -> the look's contrast curve -> display.
+    The engine wants linear Rec.2020 in and out, and applies the display's curve itself, so the display value is
+    taken back through the sRGB curve before it is returned. */
+struct BlenderFilmic final : public ToneMapper
+{
+    std::vector<float> curve;               // the look's 1D table over 0..1
+    std::vector<float> cube;                // the desaturation cube, r fastest... as read (see at())
+    int n = 0;
+    bool ok = false;
+
+    bool load (const std::string& folder, const std::string& look)
+    {
+        {
+            std::ifstream in (folder + "/" + look);
+            std::string line;
+            bool values = false;
+            while (std::getline (in, line))
+            {
+                if (line.find ('{') != std::string::npos) { values = true; continue; }
+                if (line.find ('}') != std::string::npos) break;
+                if (values) curve.push_back (std::strtof (line.c_str(), nullptr));
+            }
+        }
+        {
+            std::ifstream in (folder + "/filmic_desat65cube.spi3d");
+            std::string line;
+            std::getline (in, line); std::getline (in, line);
+            int a = 0, b = 0, c = 0;
+            in >> a >> b >> c;
+            if (a > 1 && a == b && b == c)
+            {
+                n = a;
+                cube.assign ((size_t) (n * n * n * 3), 0.0f);
+                int i, j, k; float r, g, bl;
+                while (in >> i >> j >> k >> r >> g >> bl)
+                    if (i >= 0 && i < n && j >= 0 && j < n && k >= 0 && k < n)
+                    {
+                        auto* at = &cube[(size_t) (((i * n + j) * n + k) * 3)];
+                        at[0] = r; at[1] = g; at[2] = bl;
+                    }
+            }
+        }
+        ok = curve.size() >= 16 && n > 1;
+        return ok;
+    }
+
+    float3 cubeAt (float3 c) const
+    {
+        const auto f = c * (float) (n - 1);
+        const int i0 = std::clamp ((int) f.x, 0, n - 2), j0 = std::clamp ((int) f.y, 0, n - 2), k0 = std::clamp ((int) f.z, 0, n - 2);
+        const float u = std::clamp (f.x - (float) i0, 0.0f, 1.0f), v = std::clamp (f.y - (float) j0, 0.0f, 1.0f), w = std::clamp (f.z - (float) k0, 0.0f, 1.0f);
+        const auto at = [this] (int i, int j, int k) { auto* p = &cube[(size_t) (((i * n + j) * n + k) * 3)]; return float3 { p[0], p[1], p[2] }; };
+        const auto x00 = at (i0, j0, k0) * (1 - u) + at (i0 + 1, j0, k0) * u,         x10 = at (i0, j0 + 1, k0) * (1 - u) + at (i0 + 1, j0 + 1, k0) * u;
+        const auto x01 = at (i0, j0, k0 + 1) * (1 - u) + at (i0 + 1, j0, k0 + 1) * u, x11 = at (i0, j0 + 1, k0 + 1) * (1 - u) + at (i0 + 1, j0 + 1, k0 + 1) * u;
+        return (x00 * (1 - v) + x10 * v) * (1 - w) + (x01 * (1 - v) + x11 * v) * w;
+    }
+
+    float curveAt (float x) const
+    {
+        const auto f = std::clamp (x, 0.0f, 1.0f) * (float) (curve.size() - 1);
+        const auto i = std::min ((size_t) f, curve.size() - 2);
+        return curve[i] + (curve[i + 1] - curve[i]) * (f - (float) i);
+    }
+
+    float3 operator() (float3 c) const noexcept override
+    {
+        static const mat3f to709   {  1.6605f, -0.1246f, -0.0182f,   -0.5876f,  1.1329f, -0.1006f,   -0.0728f, -0.0083f,  1.1187f };
+        static const mat3f to2020  {  0.6274f,  0.0691f,  0.0164f,    0.3293f,  0.9195f,  0.0880f,    0.0433f,  0.0113f,  0.8956f };
+        auto v = to709 * c;
+        const auto shape = [] (float x)
+        {
+            const float lo = -12.473931188f, hi = 12.526068812f;
+            return std::clamp ((std::log2 (std::max (x, 1.0e-9f)) - lo) / (hi - lo), 0.0f, 1.0f);
+        };
+        v = cubeAt ({ shape (v.x), shape (v.y), shape (v.z) }) / 0.66f;
+        const auto linear = [] (float s) { return s <= 0.04045f ? s / 12.92f : std::pow ((s + 0.055f) / 1.055f, 2.4f); };
+        return to2020 * float3 { linear (curveAt (v.x)), linear (curveAt (v.y)), linear (curveAt (v.z)) };
+    }
+};
+
+//======================================================================================================================
+std::string readFile (const std::string& path)
+{
+    std::ifstream in (path, std::ios::binary);
+    std::stringstream s;
+    s << in.rdbuf();
+    return s.str();
+}
+
+id jsonOf (const std::string& text)
+{
+    if (text.empty()) return nil;
+    NSData* data = [NSData dataWithBytes: text.data() length: text.size()];
+    return [NSJSONSerialization JSONObjectWithData: data options: 0 error: nil];
+}
+
+double numberAt (NSArray* a, NSUInteger i, double fallback = 0.0)
+{
+    return (a != nil && [a isKindOfClass: [NSArray class]] && i < a.count) ? [a[i] doubleValue] : fallback;
+}
+
+/** How many triangles a .glb draws: each mesh's index counts, times the nodes that use it. */
+long long trianglesIn (const std::string& glb)
+{
+    if (glb.size() < 20 || std::memcmp (glb.data(), "glTF", 4) != 0) return 0;
+    uint32_t length = 0;
+    std::memcpy (&length, glb.data() + 12, 4);
+    if (20 + (size_t) length > glb.size()) return 0;
+    NSDictionary* doc = jsonOf (glb.substr (20, length));
+    if (! [doc isKindOfClass: [NSDictionary class]]) return 0;
+    NSArray* accessors = doc[@"accessors"];
+    NSArray* meshes = doc[@"meshes"];
+    std::vector<long long> perMesh;
+    for (NSDictionary* mesh in meshes)
+    {
+        long long count = 0;
+        for (NSDictionary* prim in mesh[@"primitives"])
+        {
+            NSNumber* indices = prim[@"indices"];
+            NSNumber* position = prim[@"attributes"][@"POSITION"];
+            NSNumber* use = indices != nil ? indices : position;
+            if (use != nil && use.unsignedIntegerValue < accessors.count)
+                count += [accessors[use.unsignedIntegerValue][@"count"] longLongValue] / 3;
+        }
+        perMesh.push_back (count);
+    }
+    long long total = 0;
+    for (NSDictionary* node in doc[@"nodes"])
+        if (NSNumber* mesh = node[@"mesh"]; mesh != nil && mesh.unsignedIntegerValue < perMesh.size())
+            total += perMesh[mesh.unsignedIntegerValue];
+    return total;
+}
+
+/** A .glb taken apart: its description and its binary part (the pictures are in there). */
+struct Glb
+{
+    NSDictionary* doc = nil;
+    const uint8_t* bin = nullptr;
+    size_t binSize = 0;
+
+    explicit Glb (const std::string& bytes)
+    {
+        if (bytes.size() < 20 || std::memcmp (bytes.data(), "glTF", 4) != 0) return;
+        uint32_t length = 0;
+        std::memcpy (&length, bytes.data() + 12, 4);
+        if (20 + (size_t) length > bytes.size()) return;
+        doc = jsonOf (bytes.substr (20, length));
+        if (! [doc isKindOfClass: [NSDictionary class]]) { doc = nil; return; }
+        const auto next = 20 + (size_t) length;
+        if (next + 8 <= bytes.size())
+        {
+            uint32_t size = 0;
+            std::memcpy (&size, bytes.data() + next, 4);
+            if (next + 8 + size <= bytes.size()) { bin = (const uint8_t*) bytes.data() + next + 8; binSize = size; }
+        }
+    }
+
+    /** The encoded bytes (PNG, JPEG) of the picture a texture uses. */
+    NSData* picture (NSNumber* texture) const
+    {
+        NSArray* textures = doc[@"textures"];
+        NSArray* images = doc[@"images"];
+        NSArray* views = doc[@"bufferViews"];
+        if (texture == nil || texture.unsignedIntegerValue >= textures.count) return nil;
+        NSNumber* source = textures[texture.unsignedIntegerValue][@"source"];
+        if (source == nil || source.unsignedIntegerValue >= images.count) return nil;
+        NSNumber* view = images[source.unsignedIntegerValue][@"bufferView"];
+        if (view == nil || view.unsignedIntegerValue >= views.count || bin == nullptr) return nil;
+        const auto offset = (size_t) [views[view.unsignedIntegerValue][@"byteOffset"] unsignedLongLongValue];
+        const auto length = (size_t) [views[view.unsignedIntegerValue][@"byteLength"] unsignedLongLongValue];
+        if (offset + length > binSize) return nil;
+        return [NSData dataWithBytesNoCopy: (void*) (bin + offset) length: length freeWhenDone: NO];
+    }
+};
+
+/*  The engine's model loader keeps a second set of texture coordinates only if the model's own material uses one.
+    The export's room materials do not (a lightmap is not something glTF can say), so before the room is handed to the
+    loader each of its materials is given a reference that does: its emissive picture, on set 1 (and a colour picture
+    on set 0 if it had none, so that the two sets keep their order). The pictures named are never used: the room's
+    meshes get the room's own material (lightTheRoom). Returns the .glb again with that change, or "" if it cannot. */
+std::string withSecondCoordinates (const std::string& bytes)
+{
+    if (bytes.size() < 20 || std::memcmp (bytes.data(), "glTF", 4) != 0) return {};
+    uint32_t length = 0;
+    std::memcpy (&length, bytes.data() + 12, 4);
+    const auto binAt = 20 + (size_t) length;
+    if (binAt > bytes.size()) return {};
+    NSData* json = [NSData dataWithBytes: bytes.data() + 20 length: length];
+    NSMutableDictionary* doc = [NSJSONSerialization JSONObjectWithData: json options: NSJSONReadingMutableContainers error: nil];
+    if (! [doc isKindOfClass: [NSMutableDictionary class]] || [doc[@"textures"] count] == 0) return {};
+
+    for (NSMutableDictionary* material in doc[@"materials"])
+    {
+        NSMutableDictionary* pbr = material[@"pbrMetallicRoughness"];
+        if (pbr == nil) { pbr = [NSMutableDictionary dictionary]; material[@"pbrMetallicRoughness"] = pbr; }
+        if (pbr[@"baseColorTexture"] == nil) pbr[@"baseColorTexture"] = @{ @"index": @0, @"texCoord": @0 };
+        material[@"emissiveTexture"] = @{ @"index": @0, @"texCoord": @1 };
+    }
+
+    NSData* changed = [NSJSONSerialization dataWithJSONObject: doc options: 0 error: nil];
+    if (changed == nil) return {};
+    std::string text ((const char*) changed.bytes, changed.length);
+    while (text.size() % 4 != 0) text += ' ';
+
+    std::string out;
+    const auto u32 = [&out] (uint32_t v) { out.append ((const char*) &v, 4); };
+    const auto rest = bytes.size() - binAt;
+    out.append ("glTF", 4); u32 (2); u32 ((uint32_t) (12 + 8 + text.size() + rest));
+    u32 ((uint32_t) text.size()); out.append ("JSON", 4); out += text;
+    out.append (bytes, binAt, rest);
+    return out;
+}
+
+/** Linear RGB of a lamp's colour temperature, brightest channel 1 (a fit good enough for 2000 to 6500 K). */
+float3 kelvin (double k)
+{
+    const double t = k / 100.0;
+    const double r = t <= 66.0 ? 255.0 : 329.698727446 * std::pow (t - 60.0, -0.1332047592);
+    const double g = t <= 66.0 ? 99.4708025861 * std::log (t) - 161.1195681661 : 288.1221695283 * std::pow (t - 60.0, -0.0755148492);
+    const double b = t >= 66.0 ? 255.0 : (t <= 19.0 ? 0.0 : 138.5177312231 * std::log (t - 10.0) - 305.0447927307);
+    const auto lin = [] (double v) { v = std::clamp (v / 255.0, 0.0, 1.0); return (float) std::pow (v, 2.2); };
+    return { lin (r), lin (g), lin (b) };
+}
+
+bool writePng (const std::string& file, const uint8_t* rgba, int w, int h, bool flip)
+{
+    std::vector<uint8_t> rows ((size_t) w * (size_t) h * 4);
+    for (int y = 0; y < h; ++y)
+        std::memcpy (rows.data() + (size_t) y * (size_t) w * 4, rgba + (size_t) (flip ? h - 1 - y : y) * (size_t) w * 4, (size_t) w * 4);
+
+    bool ok = false;
+    CGColorSpaceRef space = CGColorSpaceCreateWithName (kCGColorSpaceSRGB);
+    CGDataProviderRef provider = CGDataProviderCreateWithData (nullptr, rows.data(), rows.size(), nullptr);
+    CGImageRef image = CGImageCreate ((size_t) w, (size_t) h, 8, 32, (size_t) w * 4, space,
+                                      (CGBitmapInfo) ((uint32_t) kCGBitmapByteOrderDefault | (uint32_t) kCGImageAlphaNoneSkipLast),
+                                      provider, nullptr, false, kCGRenderingIntentDefault);
+    NSURL* url = [NSURL fileURLWithPath: ns (file)];
+    if (CGImageDestinationRef dest = CGImageDestinationCreateWithURL ((__bridge CFURLRef) url, (__bridge CFStringRef) UTTypePNG.identifier, 1, nullptr))
+    {
+        CGImageDestinationAddImage (dest, image, nullptr);
+        ok = CGImageDestinationFinalize (dest);
+        CFRelease (dest);
+    }
+    CGImageRelease (image); CGDataProviderRelease (provider); CGColorSpaceRelease (space);
+    return ok;
+}
+
+struct Control
+{
+    utils::Entity entity;
+    mat4f rest;
+    float3 axis { 0, 1, 0 };
+    float from = -150.0f, to = 150.0f;      // degrees at 0 and at 1; or metres along the axis if `slides`
+    bool slides = false;
+};
+} // namespace
+
+//======================================================================================================================
+struct Live::Impl
+{
+    Options options;
+    LiveRoomMetalView* view = nil;
+    CAMetalLayer* layer = nil;
+
+    std::thread thread;
+    mutable std::mutex lock;                // guards `wish`, `shown`, `published`; held only to copy
+    std::condition_variable wake;
+
+    struct Wish
+    {
+        bool quit = false, dirty = true;
+        int width = 0, height = 0;
+        std::optional<Pose> cut;
+        std::optional<std::pair<Pose, double>> move;
+        std::vector<std::pair<std::string, float>> controls;
+        std::vector<std::string> shots;
+        int tier = 0;
+        bool resetStats = false;
+    } wish;
+
+    Pose shown;                             // where the camera was in the last frame
+    LiveStats published;
+    std::atomic<bool> movingNow { false };
+    std::atomic<int> shotsDone { 0 };
+
+    // ---- the render thread's own, from here down ----
+    Engine* engine = nullptr;
+    Renderer* renderer = nullptr;
+    SwapChain* swapChain = nullptr;
+    Scene* scene = nullptr;
+    View* sceneView = nullptr;
+    Camera* camera = nullptr;
+    utils::Entity cameraEntity;
+    ColorGrading* grading = nullptr;
+    IndirectLight* indirect = nullptr;
+    Skybox* skybox = nullptr;
+    Texture* environment = nullptr;
+    Texture* reflections = nullptr;
+    Texture* irradiance = nullptr;
+    utils::NameComponentManager* names = nullptr;
+    gltfio::MaterialProvider* materials = nullptr;
+    gltfio::AssetLoader* loader = nullptr;
+    gltfio::ResourceLoader* resources = nullptr;
+    gltfio::TextureProvider* stb = nullptr;
+    gltfio::TextureProvider* ktx = nullptr;
+    gltfio::ResourceLoader* shapesOnly = nullptr;       // for the room: its shapes, not its pictures (those go to its own material)
+    Material* roomMaterial = nullptr;
+    std::vector<MaterialInstance*> roomInstances;
+    std::vector<Texture*> ownTextures;
+    std::map<std::string, Texture*> lightmaps;
+    Texture* white = nullptr;
+    Texture* flat = nullptr;
+    float lightmapScale = 1.0f;
+    double lastFloatMean = 0.0;
+    long long textureBytes = 0;
+    std::vector<gltfio::FilamentAsset*> assets;
+    std::vector<utils::Entity> lights;
+    std::map<std::string, Control> controls;
+    BlenderFilmic filmic;
+
+    int width = 0, height = 0, tier = -1;
+    Pose pose, moveFrom, moveTo;
+    Clock::time_point moveStart;
+    double moveSeconds = 0.0;
+    bool inMove = false;
+    double exposureStops = 0.0;
+    float spotScale = 1.0f;
+    int shadowMap = 2048;
+    LiveStats stats;
+    std::vector<double> frameMs, gpuMs, intervalMs;
+    uint32_t lastGpuFrame = 0;
+    Clock::time_point started, lastFrameEnd;
+    bool hadFrame = false;
+
+    //==================================================================================================================
+    void note (const std::string& s)   { stats.notes.push_back (s); }
+
+    void publish()
+    {
+        const auto sorted = [] (std::vector<double> v) { std::sort (v.begin(), v.end()); return v; };
+        const auto at = [] (const std::vector<double>& v, double q) { return v.empty() ? 0.0 : v[std::min (v.size() - 1, (size_t) (q * (double) v.size()))]; };
+        const auto f = sorted (frameMs), g = sorted (gpuMs), i = sorted (intervalMs);
+        stats.medianFrameMs = at (f, 0.5);  stats.p95FrameMs = at (f, 0.95);  stats.worstFrameMs = f.empty() ? 0.0 : f.back();
+        stats.medianGpuMs = at (g, 0.5);    stats.p95GpuMs = at (g, 0.95);    stats.worstGpuMs = g.empty() ? 0.0 : g.back();
+        stats.medianIntervalMs = at (i, 0.5);  stats.worstIntervalMs = i.empty() ? 0.0 : i.back();
+        stats.framesSinceReset = (long long) frameMs.size();
+        stats.width = width; stats.height = height; stats.tier = tier; stats.moving = inMove;
+
+        thread_basic_info_data_t info;
+        mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+        const auto self = mach_thread_self();
+        if (thread_info (self, THREAD_BASIC_INFO, (thread_info_t) &info, &count) == KERN_SUCCESS)
+            stats.renderThreadCpuSeconds = (double) info.user_time.seconds + (double) info.user_time.microseconds * 1.0e-6
+                                         + (double) info.system_time.seconds + (double) info.system_time.microseconds * 1.0e-6;
+        mach_port_deallocate (mach_task_self(), self);
+
+        const std::lock_guard<std::mutex> guard (lock);
+        published = stats;
+        shown = pose;
+    }
+
+    //==================================================================================================================
+    bool start()
+    {
+        started = Clock::now();
+
+        Engine::Config config;
+        config.jobSystemThreadCount = 2;                        // (9.3: the engine's workers are limited to two)
+        engine = Engine::Builder().backend (Engine::Backend::METAL).config (&config).build();
+        if (engine == nullptr) { stats.error = "the 3D engine would not start"; return false; }
+
+        swapChain = layer != nil ? engine->createSwapChain ((__bridge void*) layer, SwapChain::CONFIG_READABLE)
+                                 : engine->createSwapChain ((uint32_t) width, (uint32_t) height, SwapChain::CONFIG_READABLE);
+        renderer = engine->createRenderer();
+        scene = engine->createScene();
+        sceneView = engine->createView();
+        cameraEntity = utils::EntityManager::get().create();
+        camera = engine->createCamera (cameraEntity);
+        camera->setExposure (1.0f);                             // the models' light is in the renders' own units (see lights())
+        sceneView->setScene (scene);
+        sceneView->setCamera (camera);
+
+        Renderer::ClearOptions clear;
+        clear.clearColor = { 0.0f, 0.0f, 0.0f, 1.0f };
+        clear.clear = true;
+        renderer->setClearOptions (clear);
+
+        NSDictionary* manifest = jsonOf (readFile (options.folder + "/live.json"));
+        if (! [manifest isKindOfClass: [NSDictionary class]]) { manifest = @{}; note ("no live.json: every .glb in the folder, lights from the study"); }
+
+        exposureStops = manifest[@"exposure"] != nil ? [manifest[@"exposure"] doubleValue] : -1.5;
+        spotScale = manifest[@"spotScale"] != nil ? [manifest[@"spotScale"] floatValue] : 1.0f;
+        shadowMap = manifest[@"shadowMap"] != nil ? [manifest[@"shadowMap"] intValue] : 2048;
+        lightmapScale = manifest[@"lightmapScale"] != nil ? [manifest[@"lightmapScale"] floatValue] : 1.0f;
+
+        look (manifest);
+        models (manifest);
+        light (manifest);
+        surroundings (manifest);
+        parts (manifest);
+        return true;
+    }
+
+    //==================================================================================================================
+    void look (NSDictionary* manifest)
+    {
+        NSString* folder = manifest[@"filmicFolder"] != nil ? manifest[@"filmicFolder"]
+                                                            : @"/Applications/Blender.app/Contents/Resources/3.6/datafiles/colormanagement/filmic";
+        NSString* table = manifest[@"filmicLook"] != nil ? manifest[@"filmicLook"] : @"filmic_to_0-85_1-011.spi1d";   // Medium High Contrast
+        ColorGrading::Builder builder;
+        builder.quality (ColorGrading::QualityLevel::ULTRA).exposure ((float) exposureStops);
+        if (filmic.load (str (folder).c_str(), str (table).c_str()))
+        {
+            builder.toneMapper (&filmic);
+            note ("tone curve: Blender's Filmic, " + std::string (str (table).c_str()));
+        }
+        else
+        {
+            static const ACESLegacyToneMapper fallback;
+            builder.toneMapper (&fallback);
+            note ("tone curve: the engine's own (Blender's Filmic tables were not found)");
+        }
+        grading = builder.build (*engine);
+        sceneView->setColorGrading (grading);
+    }
+
+    //==================================================================================================================
+    /*  Pictures the engine's own loader does not handle for us: the room's maps (so that they can go to the room's own
+        material) and the float pictures (the lightmaps, the surroundings). Each is decoded by ImageIO into one buffer
+        which is handed to the engine and freed when it has been sent to the GPU: no second copy is kept (9.6's rule). */
+    Texture* pictureTexture (NSData* encoded, bool colour)
+    {
+        if (encoded == nil) return nullptr;
+        CGImageSourceRef source = CGImageSourceCreateWithData ((__bridge CFDataRef) encoded, nullptr);
+        if (source == nullptr) return nullptr;
+        CGImageRef image = CGImageSourceCreateImageAtIndex (source, 0, nullptr);
+        CFRelease (source);
+        if (image == nullptr) return nullptr;
+
+        const auto w = CGImageGetWidth (image), h = CGImageGetHeight (image);
+        auto* pixels = (uint8_t*) std::calloc (w * h, 4);
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();          // (no colour conversion: the maps' own numbers)
+        CGContextRef ctx = CGBitmapContextCreate (pixels, w, h, 8, w * 4, space, (CGBitmapInfo) ((uint32_t) kCGBitmapByteOrderDefault | (uint32_t) kCGImageAlphaNoneSkipLast));
+        CGColorSpaceRelease (space);
+        if (ctx == nullptr) { std::free (pixels); CGImageRelease (image); return nullptr; }
+        CGContextSetBlendMode (ctx, kCGBlendModeCopy);
+        CGContextDrawImage (ctx, CGRectMake (0, 0, (CGFloat) w, (CGFloat) h), image);
+        CGContextRelease (ctx);
+        CGImageRelease (image);
+
+        auto* texture = Texture::Builder().width ((uint32_t) w).height ((uint32_t) h).levels (0xff)
+                            .format (colour ? Texture::InternalFormat::SRGB8_A8 : Texture::InternalFormat::RGBA8)
+                            .sampler (Texture::Sampler::SAMPLER_2D).usage (Texture::Usage::DEFAULT | Texture::Usage::GEN_MIPMAPPABLE).build (*engine);
+        texture->setImage (*engine, 0, Texture::PixelBufferDescriptor (pixels, w * h * 4, Texture::Format::RGBA, Texture::Type::UBYTE,
+                                                                       [] (void* buffer, size_t, void*) { std::free (buffer); }));
+        texture->generateMipmaps (*engine);
+        ownTextures.push_back (texture);
+        textureBytes += (long long) (w * h * 4 * 4 / 3);
+        ++stats.textures;
+        return texture;
+    }
+
+    Texture* solid (uint8_t r, uint8_t g, uint8_t b)
+    {
+        auto* pixel = (uint8_t*) std::malloc (4);
+        pixel[0] = r; pixel[1] = g; pixel[2] = b; pixel[3] = 255;
+        auto* texture = Texture::Builder().width (1).height (1).levels (1).format (Texture::InternalFormat::RGBA8).sampler (Texture::Sampler::SAMPLER_2D).build (*engine);
+        texture->setImage (*engine, 0, Texture::PixelBufferDescriptor (pixel, 4, Texture::Format::RGBA, Texture::Type::UBYTE, [] (void* buffer, size_t, void*) { std::free (buffer); }));
+        ownTextures.push_back (texture);
+        return texture;
+    }
+
+    /** An .exr (or .hdr) as a texture of small floats (4 bytes a pixel). `mirror` flips it left to right. */
+    Texture* floatTexture (const std::string& file, bool mips, bool mirror, int* widthOut = nullptr, int* heightOut = nullptr)
+    {
+        NSURL* url = [NSURL fileURLWithPath: ns (file)];
+        CGImageSourceRef source = CGImageSourceCreateWithURL ((__bridge CFURLRef) url, nullptr);
+        if (source == nullptr) return nullptr;
+        CGImageRef image = CGImageSourceCreateImageAtIndex (source, 0, nullptr);
+        CFRelease (source);
+        if (image == nullptr) return nullptr;
+
+        const auto w = CGImageGetWidth (image), h = CGImageGetHeight (image);
+        auto* half = (uint16_t*) std::calloc (w * h, 8);
+        CGColorSpaceRef space = CGColorSpaceCreateWithName (kCGColorSpaceExtendedLinearSRGB);
+        CGContextRef ctx = CGBitmapContextCreate (half, w, h, 16, w * 8, space,
+                                                  (CGBitmapInfo) ((uint32_t) kCGBitmapFloatComponents | (uint32_t) kCGBitmapByteOrder16Little | (uint32_t) kCGImageAlphaNoneSkipLast));
+        CGColorSpaceRelease (space);
+        if (ctx == nullptr) { std::free (half); CGImageRelease (image); return nullptr; }
+        CGContextSetBlendMode (ctx, kCGBlendModeCopy);
+        CGContextDrawImage (ctx, CGRectMake (0, 0, (CGFloat) w, (CGFloat) h), image);
+        CGContextRelease (ctx);
+        CGImageRelease (image);
+
+        // packed as the GPU keeps it: 11, 11 and 10 bits of float, no sign
+        const auto pack = [] (float v, int mantissaBits) -> uint32_t
+        {
+            const auto scale = (float) (1 << mantissaBits);
+            const uint32_t most = (30u << mantissaBits) | ((1u << mantissaBits) - 1u);
+            if (! (v > 0.0f)) return 0;
+            int e = 0;
+            const auto m = std::frexp (v, &e);
+            auto exponent = e + 14;
+            if (exponent <= 0) return std::min ((uint32_t) (v * scale * 16384.0f + 0.5f), (1u << mantissaBits));
+            auto mantissa = (int) ((m * 2.0f - 1.0f) * scale + 0.5f);
+            if (mantissa >= (1 << mantissaBits)) { mantissa = 0; ++exponent; }
+            if (exponent >= 31) return most;
+            return ((uint32_t) exponent << mantissaBits) | (uint32_t) mantissa;
+        };
+        auto* packed = (uint32_t*) std::malloc (w * h * 4);
+        double sum = 0.0;
+        for (size_t y = 0; y < h; ++y)
+            for (size_t x = 0; x < w; ++x)
+            {
+                const auto* from = (const __fp16*) (half + (y * w + (mirror ? w - 1 - x : x)) * 4);
+                const float r = (float) from[0], g = (float) from[1], b = (float) from[2];
+                sum += (double) g;
+                packed[y * w + x] = pack (r, 6) | (pack (g, 6) << 11) | (pack (b, 5) << 22);
+            }
+        std::free (half);
+        lastFloatMean = sum / (double) std::max<size_t> (1, w * h);
+
+        auto builder = Texture::Builder();
+        builder.width ((uint32_t) w).height ((uint32_t) h).levels (mips ? 0xff : 1).format (Texture::InternalFormat::R11F_G11F_B10F).sampler (Texture::Sampler::SAMPLER_2D);
+        if (mips) builder.usage (Texture::Usage::DEFAULT | Texture::Usage::GEN_MIPMAPPABLE);
+        auto* texture = builder.build (*engine);
+        texture->setImage (*engine, 0, Texture::PixelBufferDescriptor (packed, w * h * 4, Texture::Format::RGB, Texture::Type::UINT_10F_11F_11F_REV,
+                                                                       [] (void* buffer, size_t, void*) { std::free (buffer); }));
+        if (mips) texture->generateMipmaps (*engine);
+        textureBytes += (long long) (w * h * 4 * (mips ? 4 : 3) / 3);
+        ++stats.textures;
+        if (widthOut != nullptr)  *widthOut = (int) w;
+        if (heightOut != nullptr) *heightOut = (int) h;
+        return texture;
+    }
+
+    //==================================================================================================================
+    /*  The room's own material (9.2): what a surface shows is its colour times the light baked for that spot (the
+        lightmap, on the second set of texture coordinates), plus the live track spots with their shadows, plus what it
+        reflects of the room. The baked light takes the place of the engine's own soft light, which is switched off
+        for these surfaces so that it is not counted twice.
+
+        It is built from its text when the room loads, with the engine's own material builder (about a second).
+        A shipped app would carry it ready-made (Filament's matc at build time); L0 runs nothing from the download. */
+    bool makeRoomMaterial()
+    {
+        static const char* code = R"(
+            void material(inout MaterialInputs material) {
+                vec2 uv = getUV0();
+                vec3 n = texture(materialParams_normalMap, uv).xyz * 2.0 - 1.0;
+                material.normal = normalize(mix(vec3(0.0, 0.0, 1.0), n, materialParams.factors.w));
+                prepareMaterial(material);
+                vec4 base = materialParams.baseColorFactor * texture(materialParams_baseColorMap, uv);
+                vec4 orm = texture(materialParams_ormMap, uv);
+                material.baseColor = vec4(base.rgb, 1.0);
+                material.roughness = materialParams.factors.x * orm.g;
+                material.metallic = materialParams.factors.y * orm.b;
+                material.ambientOcclusion = 0.0;
+                vec3 baked = texture(materialParams_lightMap, getUV1()).rgb * materialParams.factors.z;
+                material.emissive = vec4(base.rgb * (1.0 - material.metallic) * baked, 0.0);
+            }
+        )";
+
+        using Builder = filamat::MaterialBuilder;
+        Builder::init();
+        Builder builder;
+        builder.name ("LiveRoom room")
+               .shading (Builder::Shading::LIT)
+               .require (VertexAttribute::UV0)
+               .require (VertexAttribute::UV1)
+               .flipUV (false)
+               .parameter ("baseColorMap", Builder::SamplerType::SAMPLER_2D)
+               .parameter ("ormMap", Builder::SamplerType::SAMPLER_2D)
+               .parameter ("normalMap", Builder::SamplerType::SAMPLER_2D)
+               .parameter ("lightMap", Builder::SamplerType::SAMPLER_2D)
+               .parameter ("baseColorFactor", Builder::UniformType::FLOAT4)
+               .parameter ("factors", Builder::UniformType::FLOAT4)        // roughness, metal, the baked light's scale, the normal map's weight
+               .specularAmbientOcclusion (Builder::SpecularAmbientOcclusion::NONE)
+               .material (code)
+               .targetApi (Builder::TargetApi::METAL)
+               .platform (Builder::Platform::DESKTOP)
+               .optimization (Builder::Optimization::PERFORMANCE);
+        const auto began = Clock::now();
+        auto package = builder.build (engine->getJobSystem());
+        const auto valid = package.isValid();
+        if (valid) roomMaterial = Material::Builder().package (package.getData(), package.getSize()).build (*engine);
+        Builder::shutdown();
+        char line[96];
+        std::snprintf (line, sizeof (line), "the room's material was built in %.0f ms", msSince (began));
+        note (valid && roomMaterial != nullptr ? line : "the room's material could not be built: the room is drawn without its baked light");
+        return roomMaterial != nullptr;
+    }
+
+    /** Gives the meshes that name a lightmap the room's own material, with the maps of the model's material. */
+    void lightTheRoom (gltfio::FilamentAsset* asset, const Glb& glb)
+    {
+        if (roomMaterial == nullptr && ! makeRoomMaterial()) return;
+        if (white == nullptr) { white = solid (255, 255, 255); flat = solid (128, 128, 255); }
+
+        std::map<std::string, NSDictionary*> described;
+        for (NSDictionary* m in glb.doc[@"materials"])
+            if (NSString* name = m[@"name"]) described[str (name).c_str()] = m;
+
+        TextureSampler tiled (TextureSampler::MinFilter::LINEAR_MIPMAP_LINEAR, TextureSampler::MagFilter::LINEAR, TextureSampler::WrapMode::REPEAT);
+        tiled.setAnisotropy (8.0f);
+        const TextureSampler plain (TextureSampler::MinFilter::LINEAR, TextureSampler::MagFilter::LINEAR, TextureSampler::WrapMode::CLAMP_TO_EDGE);
+
+        std::map<unsigned long, Texture*> pictures;         // by the model's texture number: each is sent to the GPU once
+        const auto picture = [&] (NSNumber* index, bool colour) -> Texture*
+        {
+            if (index == nil) return nullptr;
+            const auto found = pictures.find (index.unsignedLongValue);
+            if (found != pictures.end()) return found->second;
+            return pictures[index.unsignedLongValue] = pictureTexture (glb.picture (index), colour);
+        };
+
+        std::map<std::string, MaterialInstance*> made;
+        auto& rm = engine->getRenderableManager();
+        int lit = 0, left = 0;
+        for (size_t i = 0; i < asset->getRenderableEntityCount(); ++i)
+        {
+            const auto entity = asset->getRenderableEntities()[i];
+            const char* extras = asset->getExtras (entity);
+            NSDictionary* said = jsonOf (extras != nullptr ? extras : "");
+            NSString* lightmap = [said isKindOfClass: [NSDictionary class]] ? said[@"lightmap"] : nil;
+            if (lightmap == nil) { ++left; continue; }
+
+            auto found = lightmaps.find (str (lightmap).c_str());
+            if (found == lightmaps.end())
+            {
+                auto* texture = floatTexture (options.folder + "/" + str (lightmap).c_str(), false, false);
+                if (texture == nullptr) note (std::string ("missing or unreadable: ") + str (lightmap).c_str());
+                else
+                {
+                    ownTextures.push_back (texture);
+                    char line[160];
+                    std::snprintf (line, sizeof (line), "%s: mean %.4f", str (lightmap).c_str(), lastFloatMean);
+                    note (line);
+                }
+                found = lightmaps.emplace (str (lightmap).c_str(), texture).first;
+            }
+            if (found->second == nullptr) { ++left; continue; }
+
+            const auto instance = rm.getInstance (entity);
+            for (size_t prim = 0; prim < rm.getPrimitiveCount (instance); ++prim)
+            {
+                auto* was = rm.getMaterialInstanceAt (instance, prim);
+                const std::string name = was != nullptr ? was->getName() : "";
+                const auto about = described.find (name);
+                if (about == described.end() || [about->second[@"alphaMode"] isEqual: @"BLEND"]) { ++left; continue; }
+
+                auto& mine = made[name + "|" + str (lightmap).c_str()];
+                if (mine == nullptr)
+                {
+                    NSDictionary* m = about->second;
+                    NSDictionary* pbr = m[@"pbrMetallicRoughness"];
+                    NSArray* factor = pbr[@"baseColorFactor"];
+                    auto* base = picture (pbr[@"baseColorTexture"][@"index"], true);
+                    auto* orm = picture (pbr[@"metallicRoughnessTexture"][@"index"], false);
+                    auto* normal = picture (m[@"normalTexture"][@"index"], false);
+                    mine = roomMaterial->createInstance (name.c_str());
+                    mine->setParameter ("baseColorFactor", filament::math::float4 { (float) numberAt (factor, 0, 1.0), (float) numberAt (factor, 1, 1.0), (float) numberAt (factor, 2, 1.0), 1.0f });
+                    mine->setParameter ("factors", filament::math::float4 { pbr[@"roughnessFactor"] != nil ? [pbr[@"roughnessFactor"] floatValue] : 1.0f,
+                                                                            pbr[@"metallicFactor"] != nil ? [pbr[@"metallicFactor"] floatValue] : 1.0f,
+                                                                            lightmapScale, normal != nullptr ? 1.0f : 0.0f });
+                    mine->setParameter ("baseColorMap", base != nullptr ? base : white, tiled);
+                    mine->setParameter ("ormMap", orm != nullptr ? orm : white, tiled);
+                    mine->setParameter ("normalMap", normal != nullptr ? normal : flat, tiled);
+                    mine->setParameter ("lightMap", found->second, plain);
+                    roomInstances.push_back (mine);
+                }
+                rm.setMaterialInstanceAt (instance, prim, mine);
+                ++lit;
+            }
+        }
+        char line[160];
+        std::snprintf (line, sizeof (line), "the room: %d meshes with baked light (%d materials, %d pictures), %d left as modelled", lit, (int) made.size(), (int) pictures.size(), left);
+        note (line);
+    }
+
+    //==================================================================================================================
+    /*  What is in the folder (the stage-artist's export, art/live_export.py): room.glb and the gear's .glb files,
+        placements.json (where each piece of gear stands), and live.json if the engine is to be told otherwise
+        (`models`: [{ "file", "at": [x,y,z], "yaw": degrees, "castsShadows" }]). */
+    void models (NSDictionary* manifest)
+    {
+        names = new utils::NameComponentManager (utils::EntityManager::get());
+        materials = gltfio::createUbershaderProvider (engine, UBERARCHIVE_DEFAULT_DATA, UBERARCHIVE_DEFAULT_SIZE);
+        gltfio::AssetConfiguration assetConfig {};
+        assetConfig.engine = engine;
+        assetConfig.materials = materials;
+        assetConfig.names = names;
+        loader = gltfio::AssetLoader::create (assetConfig);
+
+        const auto folder = options.folder + "/";
+        gltfio::ResourceConfiguration resourceConfig {};
+        resourceConfig.engine = engine;
+       #pragma clang diagnostic push
+       #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        resourceConfig.gltfPath = folder.c_str();
+       #pragma clang diagnostic pop
+        resourceConfig.normalizeSkinningWeights = true;
+        resources = new gltfio::ResourceLoader (resourceConfig);
+        shapesOnly = new gltfio::ResourceLoader (resourceConfig);
+        stb = gltfio::createStbProvider (engine);
+        ktx = gltfio::createKtx2Provider (engine);
+        resources->addTextureProvider ("image/png", stb);
+        resources->addTextureProvider ("image/jpeg", stb);
+        resources->addTextureProvider ("image/ktx2", ktx);
+
+        struct Model { std::string file; double x = 0, y = 0, z = 0, yaw = 0; bool shadows = true, placed = false; };
+        std::vector<Model> wanted;
+        for (id entry in manifest[@"models"])
+        {
+            Model m;
+            if ([entry isKindOfClass: [NSString class]]) m.file = str (entry);
+            else if ([entry isKindOfClass: [NSDictionary class]])
+            {
+                m.file = str (entry[@"file"]);
+                if (NSArray* at = entry[@"at"]) { m.x = numberAt (at, 0); m.y = numberAt (at, 1); m.z = numberAt (at, 2); m.placed = true; }
+                if (entry[@"yaw"] != nil) { m.yaw = [entry[@"yaw"] doubleValue]; m.placed = true; }
+                if (entry[@"castsShadows"] != nil) m.shadows = [entry[@"castsShadows"] boolValue];
+            }
+            if (! m.file.empty()) wanted.push_back (m);
+        }
+        if (wanted.empty())
+        {
+            NSDictionary* placements = jsonOf (readFile (folder + "placements.json"));
+            NSArray* found = [[NSFileManager defaultManager] contentsOfDirectoryAtPath: ns (options.folder) error: nil];
+            for (NSString* name in [found sortedArrayUsingSelector: @selector (compare:)])
+                if ([name.pathExtension.lowercaseString isEqualToString: @"glb"])
+                {
+                    Model m;
+                    m.file = str (name).c_str();
+                    NSDictionary* where = [placements isKindOfClass: [NSDictionary class]] ? placements[name.stringByDeletingPathExtension] : nil;
+                    if ([where isKindOfClass: [NSDictionary class]])
+                    {
+                        m.x = numberAt (where[@"position"], 0); m.y = numberAt (where[@"position"], 1); m.z = numberAt (where[@"position"], 2);
+                        m.yaw = [where[@"yawDeg"] doubleValue];
+                        m.placed = true;
+                    }
+                    wanted.push_back (m);
+                }
+        }
+
+        auto& rm = engine->getRenderableManager();
+        auto& tcm = engine->getTransformManager();
+        for (const auto& m : wanted)
+        {
+            const auto bytes = readFile (folder + m.file);
+            if (bytes.empty()) { note ("missing: " + m.file); continue; }
+            const Glb glb (bytes);
+            auto baked = false;
+            for (NSDictionary* node in glb.doc[@"nodes"])
+                if ([node[@"extras"] isKindOfClass: [NSDictionary class]] && node[@"extras"][@"lightmap"] != nil) { baked = true; break; }
+
+            const auto given = baked ? withSecondCoordinates (bytes) : std::string();
+            if (baked && given.empty()) note (m.file + ": has no pictures at all, so its baked light cannot be laid on it");
+            const auto& use = given.empty() ? bytes : given;
+            auto* asset = loader->createAsset ((const uint8_t*) use.data(), (uint32_t) use.size());
+            if (asset == nullptr) { note ("could not be read: " + m.file); continue; }
+            if (! (baked ? shapesOnly : resources)->loadResources (asset)) note ("some of it could not be read: " + m.file);
+            if (baked) lightTheRoom (asset, glb);
+            asset->releaseSourceData();
+
+            if (m.placed)
+            {
+                const auto at = fromStudy (m.x, m.y, m.z);
+                const auto root = tcm.getInstance (asset->getRoot());
+                tcm.setTransform (root, mat4f::translation (float3 { (float) at.x, (float) at.y, (float) at.z })
+                                          * mat4f::rotation ((float) (m.yaw * M_PI / 180.0), float3 { 0, 1, 0 }));
+            }
+
+            for (size_t i = 0; i < asset->getRenderableEntityCount(); ++i)
+            {
+                const auto r = rm.getInstance (asset->getRenderableEntities()[i]);
+                rm.setCastShadows (r, m.shadows);
+                rm.setReceiveShadows (r, true);
+                rm.setScreenSpaceContactShadows (r, false);
+            }
+            scene->addEntities (asset->getRenderableEntities(), asset->getRenderableEntityCount());   // (the models' own lamps are left out: the lights come from lights.json)
+            assets.push_back (asset);
+            stats.renderables += (int) asset->getRenderableEntityCount();
+            const auto tris = trianglesIn (bytes);
+            stats.triangles += tris;
+            const auto box = asset->getBoundingBox();       // (as exported, before any placing; said in the study's metres)
+            char line[320];
+            std::snprintf (line, sizeof (line), "%s: %lld triangles, %d objects, %.1f MB%s, x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f", m.file.c_str(), tris,
+                           (int) asset->getRenderableEntityCount(), (double) bytes.size() / 1.0e6, m.placed ? ", placed" : "",
+                           (double) box.min.x, (double) box.max.x, (double) -box.max.z, (double) -box.min.z, (double) box.min.y, (double) box.max.y);
+            note (line);
+        }
+        if (assets.empty()) note ("nothing to draw: no .glb in " + options.folder);
+    }
+
+    //==================================================================================================================
+    /*  The lights that stay live (9.2): the track spots, with shadows. Everything else is in the room's baked light.
+        lights.json (the export's): { "lights": [{ "position", "direction", "colourLinear", "watts" (Blender's),
+        "coneDeg", "blend", "castsShadow" }] }. Without it, the study's track fixtures at their plain watts.
+
+        Units: the camera's exposure is 1, so a surface's value is its light in the renders' own units. A Blender spot of
+        P watts gives P / (4 pi^2) per steradian in those units (Cycles' convention). `spotScale` in live.json trims it. */
+    void light (NSDictionary* manifest)
+    {
+        struct Spot { double3 at, dir; float3 colour { 1.0f, 0.75f, 0.5f }; double watts = 100.0, cone = 30.0, blend = 0.5; bool shadow = true; };
+        std::vector<Spot> spots;
+        NSDictionary* file = jsonOf (readFile (options.folder + "/lights.json"));
+        if (NSArray* given = [file isKindOfClass: [NSDictionary class]] ? file[@"lights"] : nil)
+        {
+            for (NSDictionary* l in given)
+            {
+                Spot s;
+                s.at = fromStudy (numberAt (l[@"position"], 0), numberAt (l[@"position"], 1), numberAt (l[@"position"], 2));
+                s.dir = fromStudy (numberAt (l[@"direction"], 0), numberAt (l[@"direction"], 1), numberAt (l[@"direction"], 2, -1.0));
+                if (NSArray* c = l[@"colourLinear"]) s.colour = { (float) numberAt (c, 0, 1.0), (float) numberAt (c, 1, 1.0), (float) numberAt (c, 2, 1.0) };
+                if (l[@"watts"] != nil)       s.watts = [l[@"watts"] doubleValue];
+                if (l[@"coneDeg"] != nil)     s.cone = [l[@"coneDeg"] doubleValue];
+                if (l[@"blend"] != nil)       s.blend = [l[@"blend"] doubleValue];
+                if (l[@"castsShadow"] != nil) s.shadow = [l[@"castsShadow"] boolValue];
+                spots.push_back (s);
+            }
+        }
+        else if (NSDictionary* study = jsonOf (readFile (options.studyFile)); [study isKindOfClass: [NSDictionary class]])
+        {
+            for (NSDictionary* track in study[@"lights"][@"tracks"])
+                for (NSDictionary* f in track[@"fixtures"])
+                {
+                    Spot s;
+                    const double3 at { numberAt (f[@"at"], 0), numberAt (f[@"at"], 1), [track[@"z"] doubleValue] - 0.12 };
+                    const double3 aim { numberAt (f[@"aim"], 0), numberAt (f[@"aim"], 1), numberAt (f[@"aim"], 2) };
+                    s.at = fromStudy (at.x, at.y, at.z);
+                    s.dir = fromStudy (aim.x - at.x, aim.y - at.y, aim.z - at.z);
+                    s.watts = [f[@"watts"] doubleValue];
+                    s.colour = kelvin (track[@"kelvin"] != nil ? [track[@"kelvin"] doubleValue] : 2700.0);
+                    spots.push_back (s);
+                }
+            if (! spots.empty()) note ("lights: the study's track fixtures at their plain watts (no lights.json)");
+        }
+
+        const auto most = manifest[@"shadowedSpots"] != nil ? [manifest[@"shadowedSpots"] intValue] : 64;
+        for (const auto& s : spots)
+        {
+            const auto dir = normalize (s.dir);
+            const auto outer = (float) (s.cone * 0.5 * M_PI / 180.0);
+            const auto inner = outer * (float) (1.0 - std::clamp (s.blend, 0.0, 1.0));
+            const auto shadowed = s.shadow && stats.shadowedLights < most;
+            LightManager::ShadowOptions shadow;
+            shadow.mapSize = (uint32_t) shadowMap;
+            shadow.shadowNearHint = 0.3f;
+            shadow.shadowFarHint = 8.0f;
+            const auto e = utils::EntityManager::get().create();
+            LightManager::Builder (LightManager::Type::SPOT)
+                .position ({ (float) s.at.x, (float) s.at.y, (float) s.at.z })
+                .direction ({ (float) dir.x, (float) dir.y, (float) dir.z })
+                .color (s.colour)
+                .intensityCandela ((float) (s.watts / (4.0 * M_PI * M_PI)) * spotScale)
+                .falloff (14.0f)
+                .spotLightCone (inner, outer)
+                .castShadows (shadowed)
+                .shadowOptions (shadow)
+                .build (*engine, e);
+            scene->addEntity (e);
+            lights.push_back (e);
+            stats.shadowedLights += shadowed ? 1 : 0;
+        }
+        stats.lights = (int) lights.size();
+    }
+
+    //==================================================================================================================
+    /*  What the gear reflects, and its soft light (9.2): one picture of the lit, empty room from its middle
+        (environment.exr, equirectangular), filtered on the GPU at start. Without it a plain dim warm light.
+        The export's picture has its middle looking along -x and runs the other way round from the engine's own
+        convention: `environmentMirror` and `environmentYaw` (degrees) in live.json turn it; the defaults fit the export. */
+    void surroundings (NSDictionary* manifest)
+    {
+        const auto strength = manifest[@"environmentStrength"] != nil ? [manifest[@"environmentStrength"] floatValue] : 1.0f;
+        NSString* file = manifest[@"environment"] != nil ? manifest[@"environment"] : @"environment.exr";
+        const auto mirror = manifest[@"environmentMirror"] != nil ? (bool) [manifest[@"environmentMirror"] boolValue] : true;
+        const auto yaw = manifest[@"environmentYaw"] != nil ? [manifest[@"environmentYaw"] floatValue] : 90.0f;
+        int w = 0, h = 0;
+        if (auto* equirect = floatTexture (options.folder + "/" + str (file).c_str(), true, mirror, &w, &h))
+        {
+            IBLPrefilterContext context (*engine);
+            IBLPrefilterContext::EquirectangularToCubemap toCube (context);
+            IBLPrefilterContext::SpecularFilter specular (context);
+            IBLPrefilterContext::IrradianceFilter diffuse (context);
+            environment = toCube (equirect);
+            reflections = specular (IBLPrefilterContext::SpecularFilter::Options {}, environment);
+            irradiance = diffuse (IBLPrefilterContext::IrradianceFilter::Options {}, environment);
+            engine->destroy (equirect);
+            const auto turn = mat3f::rotation (yaw * (float) M_PI / 180.0f, float3 { 0, 1, 0 });
+            indirect = IndirectLight::Builder().reflections (reflections).irradiance (irradiance).intensity (strength).rotation (turn).build (*engine);
+            char line[200];
+            std::snprintf (line, sizeof (line), "surroundings: %s, %d x %d, mean %.4f", str (file).c_str(), w, h, lastFloatMean);
+            note (line);
+            if ([manifest[@"showEnvironment"] boolValue])
+            {
+                skybox = Skybox::Builder().environment (environment).intensity (strength).build (*engine);
+                scene->setSkybox (skybox);
+            }
+        }
+        else
+        {
+            const auto dim = manifest[@"ambient"] != nil ? [manifest[@"ambient"] floatValue] : 0.06f;
+            const float3 sh[1] = { float3 { 1.0f, 0.82f, 0.64f } * dim };
+            indirect = IndirectLight::Builder().irradiance (1, sh).intensity (strength).build (*engine);
+            note ("surroundings: no environment picture; a plain dim light instead");
+        }
+        scene->setIndirectLight (indirect);
+    }
+
+    //==================================================================================================================
+    /*  The parts that move (9.5). controls.json (the export's): { "controls": [{ "node", "kind", "parameter",
+        "move": { "type": "rotate", "axis": "x|y|z" (the model's own, z up), "fromDeg", "toDeg", "restDeg" }
+                | { "type": "translate", "axis", "travelM" } }] }. A part is called by its node's name. */
+    void parts (NSDictionary*)
+    {
+        NSDictionary* file = jsonOf (readFile (options.folder + "/controls.json"));
+        if (! [file isKindOfClass: [NSDictionary class]]) return;
+        auto& tcm = engine->getTransformManager();
+        int lamps = 0;
+        for (NSDictionary* c in file[@"controls"])
+        {
+            NSString* node = c[@"node"];
+            NSDictionary* move = c[@"move"];
+            NSString* type = move[@"type"];
+            if (node == nil || type == nil) continue;
+            if ([type isEqual: @"emission"]) { ++lamps; continue; }
+            Control control;
+            for (auto* asset : assets)
+                if (const auto e = asset->getFirstEntityByName (str (node).c_str()); ! e.isNull()) { control.entity = e; break; }
+            if (control.entity.isNull()) { note (std::string ("no part called ") + str (node).c_str()); continue; }
+            control.rest = tcm.getTransform (tcm.getInstance (control.entity));
+            NSString* axis = move[@"axis"];
+            control.axis = [axis isEqual: @"x"] ? float3 { 1, 0, 0 } : [axis isEqual: @"y"] ? float3 { 0, 0, -1 } : float3 { 0, 1, 0 };   // (the model's z is up; the export's y is)
+            if ([type isEqual: @"translate"])
+            {
+                control.slides = true;
+                control.from = 0.0f;
+                control.to = [move[@"travelM"] floatValue];
+            }
+            else
+            {
+                const auto rest = [move[@"restDeg"] floatValue];
+                control.from = [move[@"fromDeg"] floatValue] - rest;
+                control.to = [move[@"toDeg"] floatValue] - rest;
+            }
+            controls[str (node).c_str()] = control;
+        }
+        char line[120];
+        std::snprintf (line, sizeof (line), "%d moving parts (%d lamps not yet lit by the engine)", (int) controls.size(), lamps);
+        note (line);
+    }
+
+    void turn (const std::string& name, float value)
+    {
+        const auto found = controls.find (name);
+        if (found == controls.end()) return;
+        const auto& c = found->second;
+        const auto amount = c.from + (c.to - c.from) * std::clamp (value, 0.0f, 1.0f);
+        auto& tcm = engine->getTransformManager();
+        tcm.setTransform (tcm.getInstance (c.entity),
+                          c.rest * (c.slides ? mat4f::translation (c.axis * amount) : mat4f::rotation (amount * (float) M_PI / 180.0f, c.axis)));
+    }
+
+    //==================================================================================================================
+    void applyTier (int wanted)
+    {
+        if (wanted == tier) return;
+        tier = wanted;
+
+        MultiSampleAntiAliasingOptions msaa;
+        msaa.enabled = tier == 0;
+        msaa.sampleCount = 4;
+        sceneView->setMultiSampleAntiAliasingOptions (msaa);
+        sceneView->setAntiAliasing (AntiAliasing::FXAA);
+        sceneView->setDithering (Dithering::TEMPORAL);
+
+        AmbientOcclusionOptions ao;
+        ao.enabled = tier == 0;
+        ao.radius = 0.25f;
+        ao.intensity = 1.0f;
+        ao.quality = QualityLevel::MEDIUM;
+        sceneView->setAmbientOcclusionOptions (ao);
+
+        BloomOptions bloom;
+        bloom.enabled = tier == 0;
+        bloom.strength = 0.04f;
+        sceneView->setBloomOptions (bloom);
+
+        sceneView->setShadowingEnabled (tier < 2);
+        sceneView->setShadowType (ShadowType::PCF);
+
+        DynamicResolutionOptions scale;         // (a fixed size step, not the engine's own governor: 9.3's tiers decide)
+        scale.enabled = tier > 0;
+        scale.homogeneousScaling = true;
+        scale.minScale = scale.maxScale = { tier == 1 ? 0.75f : 0.5f, tier == 1 ? 0.75f : 0.5f };
+        scale.quality = QualityLevel::MEDIUM;
+        sceneView->setDynamicResolutionOptions (scale);
+    }
+
+    void aim()
+    {
+        const auto aspect = height > 0 ? (double) width / (double) height : 1.6;
+        const auto vertical = 2.0 * std::atan ((18.0 / pose.lensMm) / aspect) * 180.0 / M_PI;      // a 36 mm wide frame, as Blender's
+        camera->setProjection (vertical, aspect, 0.05, 60.0, Camera::Fov::VERTICAL);
+        const auto eye = fromStudy (pose.x, pose.y, pose.z);
+        camera->lookAt (eye, eye + lookDirection (pose), double3 { 0.0, 1.0, 0.0 });
+
+        DepthOfFieldOptions dof;
+        dof.enabled = tier == 0 && pose.focusDistance > 0.0;
+        if (dof.enabled)
+        {
+            camera->setFocusDistance ((float) pose.focusDistance);
+            camera->setExposure ((float) pose.fStop, 1.0f / 125.0f, 100.0f);    // (sets the aperture the blur is worked out from...)
+            camera->setExposure (1.0f);                                         // (...and the exposure stays 1)
+        }
+        sceneView->setDepthOfFieldOptions (dof);
+    }
+
+    //==================================================================================================================
+    void run()
+    {
+        pthread_setname_np ("Live Room stage");
+        pthread_set_qos_class_self_np (QOS_CLASS_USER_INITIATED, 0);    // below the interface's own drawing; far below audio
+
+        {
+            const std::lock_guard<std::mutex> guard (lock);
+            width = wish.width; height = wish.height;
+        }
+
+        @autoreleasepool
+        {
+            if (! start())
+            {
+                publish();
+                return;
+            }
+        }
+
+        std::vector<std::string> shots;
+        int settle = 0;
+        auto nextTick = Clock::now();
+
+        for (;;)
+        {
+            @autoreleasepool
+            {
+                {
+                    std::unique_lock<std::mutex> guard (lock);
+                    wake.wait (guard, [&] { return wish.quit || wish.dirty || wish.resetStats || inMove || settle > 0; });
+                    if (wish.quit) break;
+
+                    if (wish.width != width || wish.height != height) { width = wish.width; height = wish.height; }
+                    if (wish.cut)       { pose = *wish.cut; inMove = false; wish.cut.reset(); }
+                    if (wish.move)      { moveFrom = pose; moveTo = wish.move->first; moveSeconds = std::max (0.01, wish.move->second); moveStart = Clock::now(); inMove = true; wish.move.reset(); hadFrame = false; }
+                    for (const auto& c : wish.controls) turn (c.first, c.second);
+                    wish.controls.clear();
+                    for (auto& s : wish.shots) shots.push_back (std::move (s));
+                    wish.shots.clear();
+                    if (wish.resetStats) { frameMs.clear(); gpuMs.clear(); intervalMs.clear(); stats.slowFrames = 0; wish.resetStats = false; }
+                    applyTier (wish.tier);
+                    if (wish.dirty) settle = std::max (settle, 2);
+                    wish.dirty = false;
+                }
+
+                if (inMove)
+                {
+                    const auto t = std::chrono::duration<double> (Clock::now() - moveStart).count() / moveSeconds;
+                    pose = between (moveFrom, moveTo, t);
+                    if (t >= 1.0) { pose = moveTo; inMove = false; settle = std::max (settle, 2); }
+                }
+                movingNow.store (inMove);
+
+                if (width < 8 || height < 8) { settle = 0; publish(); continue; }
+                if (! inMove && settle == 0 && shots.empty()) { publish(); continue; }      // (only the counters were asked about)
+                sceneView->setViewport ({ 0, 0, (uint32_t) width, (uint32_t) height });
+                aim();
+
+                const auto frameStart = Clock::now();
+                if (renderer->beginFrame (swapChain))
+                {
+                    renderer->render (sceneView);
+                    for (const auto& file : shots)
+                    {
+                        struct Job { std::string file; int w, h; std::vector<uint8_t> pixels; std::atomic<int>* done; };
+                        auto* job = new Job { file, width, height, std::vector<uint8_t> ((size_t) width * (size_t) height * 4), &shotsDone };
+                        renderer->readPixels (0, 0, (uint32_t) width, (uint32_t) height,
+                            backend::PixelBufferDescriptor (job->pixels.data(), job->pixels.size(), backend::PixelDataFormat::RGBA, backend::PixelDataType::UBYTE,
+                                [] (void*, size_t, void* user)
+                                {
+                                    auto* j = static_cast<Job*> (user);
+                                    writePng (j->file, j->pixels.data(), j->w, j->h, false);
+                                    j->done->fetch_add (1);
+                                    delete j;
+                                }, job));
+                    }
+                    renderer->endFrame();
+                    if (! shots.empty()) { shots.clear(); engine->flushAndWait(); }
+
+                    const auto took = msSince (frameStart);
+                    frameMs.push_back (took);
+                    stats.lastFrameMs = took;
+                    stats.slowFrames += took > 25.0 ? 1 : 0;
+                    ++stats.frames;
+                    if (hadFrame && inMove) intervalMs.push_back (msSince (lastFrameEnd));
+                    lastFrameEnd = Clock::now(); hadFrame = true;
+                    if (! stats.ready) { engine->flushAndWait(); stats.ready = true; stats.loadMs = msSince (started); }
+
+                    for (const auto& info : renderer->getFrameInfoHistory (8))
+                        if (info.frameId > lastGpuFrame && info.gpuFrameDuration > 0)
+                        {
+                            gpuMs.push_back ((double) info.gpuFrameDuration * 1.0e-6);
+                            lastGpuFrame = info.frameId;
+                        }
+                    if (frameMs.size() > 20000) { frameMs.erase (frameMs.begin(), frameMs.begin() + 10000); }
+                    if (gpuMs.size() > 20000)   { gpuMs.erase (gpuMs.begin(), gpuMs.begin() + 10000); }
+                    if (intervalMs.size() > 20000) { intervalMs.erase (intervalMs.begin(), intervalMs.begin() + 10000); }
+                }
+                if (! inMove && settle > 0) --settle;
+                publish();
+
+                // one frame per display refresh while something moves; nothing at all at rest
+                nextTick = std::max (nextTick + std::chrono::microseconds (16667), Clock::now() - std::chrono::milliseconds (4));
+                if (inMove || settle > 0) std::this_thread::sleep_until (nextTick);
+            }
+        }
+
+        stop();
+    }
+
+    void stop()
+    {
+        engine->flushAndWait();
+        for (auto e : lights) { engine->destroy (e); utils::EntityManager::get().destroy (e); }
+        for (auto* asset : assets) { scene->removeEntities (asset->getEntities(), asset->getEntityCount()); loader->destroyAsset (asset); }
+        for (auto* instance : roomInstances) engine->destroy (instance);
+        if (roomMaterial != nullptr) engine->destroy (roomMaterial);
+        for (auto* texture : ownTextures) engine->destroy (texture);
+        if (materials != nullptr) materials->destroyMaterials();
+        delete resources;
+        delete shapesOnly;
+        delete stb; delete ktx;
+        delete materials;
+        if (loader != nullptr) gltfio::AssetLoader::destroy (&loader);
+        delete names;
+        engine->destroy (indirect); engine->destroy (skybox);
+        engine->destroy (reflections); engine->destroy (irradiance); engine->destroy (environment);
+        engine->destroy (grading);
+        engine->destroy (sceneView); engine->destroy (scene); engine->destroy (renderer);
+        engine->destroyCameraComponent (cameraEntity);
+        utils::EntityManager::get().destroy (cameraEntity);
+        engine->destroy (swapChain);
+        Engine::destroy (&engine);
+    }
+};
+
+//======================================================================================================================
+/** How warm the Mac is: 0 nominal, 1 fair (or Low Power Mode), 2 serious, 3 critical. Any thread. */
+int thermalLevel()
+{
+    NSProcessInfo* info = [NSProcessInfo processInfo];
+    int level = 0;
+    switch (info.thermalState)
+    {
+        case NSProcessInfoThermalStateNominal:  level = 0; break;
+        case NSProcessInfoThermalStateFair:     level = 1; break;
+        case NSProcessInfoThermalStateSerious:  level = 2; break;
+        case NSProcessInfoThermalStateCritical: level = 3; break;
+    }
+    if (@available (macOS 12.0, *))
+        if (info.lowPowerModeEnabled) level = std::max (level, 1);
+    return level;
+}
+
+/** A picture of the window a view is in, as the window server has put it together (the Metal view and whatever is
+    over it included). A test's aid: a window may always be read by its own app. False if this macOS will not do it. */
+bool captureWindowOf (void* nsView, const std::string& pngFile)
+{
+    NSView* view = (NSView*) nsView;
+    if (view == nil || view.window == nil) return false;
+    using Capture = CGImageRef (*) (CGRect, uint32_t, uint32_t, uint32_t);
+    auto* capture = (Capture) dlsym (RTLD_DEFAULT, "CGWindowListCreateImage");
+    if (capture == nullptr) return false;
+    CGImageRef image = capture (CGRectNull, 1u << 3 /* this window only */, (uint32_t) view.window.windowNumber, 1u << 0 /* without its shadow */);
+    if (image == nullptr) return false;
+    bool ok = false;
+    NSURL* url = [NSURL fileURLWithPath: ns (pngFile)];
+    if (CGImageDestinationRef dest = CGImageDestinationCreateWithURL ((__bridge CFURLRef) url, (__bridge CFStringRef) UTTypePNG.identifier, 1, nullptr))
+    {
+        CGImageDestinationAddImage (dest, image, nullptr);
+        ok = CGImageDestinationFinalize (dest);
+        CFRelease (dest);
+    }
+    CGImageRelease (image);
+    return ok;
+}
+
+/** Puts one of the window's views just above another (the overlay above the room's view). Message thread. */
+void placeAbove (void* above, void* below)
+{
+    NSView* a = (NSView*) above;
+    NSView* b = (NSView*) below;
+    if (a == nil || b == nil || a.superview == nil) return;
+    [a retain];
+    NSView* parent = a.superview;
+    [a removeFromSuperview];
+    [parent addSubview: a positioned: NSWindowAbove relativeTo: (b.superview == parent ? b : nil)];
+    [a release];
+}
+
+//======================================================================================================================
+Live::Live (const Options& o) : impl (std::make_unique<Impl>())
+{
+    impl->options = o;
+    impl->wish.width = o.width; impl->wish.height = o.height;
+    if (! o.headless)
+    {
+        impl->view = [[LiveRoomMetalView alloc] initWithFrame: NSMakeRect (0, 0, 100, 100)];
+        impl->layer = (CAMetalLayer*) [impl->view.layer retain];
+        impl->layer.drawableSize = CGSizeMake (o.width, o.height);
+    }
+    impl->thread = std::thread ([p = impl.get()] { p->run(); });
+}
+
+Live::~Live()
+{
+    {
+        const std::lock_guard<std::mutex> guard (impl->lock);
+        impl->wish.quit = true;
+    }
+    impl->wake.notify_all();
+    if (impl->thread.joinable()) impl->thread.join();
+    [impl->layer release];
+    [impl->view release];
+}
+
+void* Live::nativeView() const   { return (void*) impl->view; }
+
+void Live::setSize (int w, int h)
+{
+    if (w < 1 || h < 1) return;
+    if (impl->layer != nil) impl->layer.drawableSize = CGSizeMake (w, h);
+    { const std::lock_guard<std::mutex> guard (impl->lock); impl->wish.width = w; impl->wish.height = h; impl->wish.dirty = true; }
+    impl->wake.notify_all();
+}
+
+void Live::show (const Pose& p)
+{
+    { const std::lock_guard<std::mutex> guard (impl->lock); impl->wish.cut = p; impl->wish.move.reset(); impl->wish.dirty = true; }
+    impl->wake.notify_all();
+}
+
+void Live::moveTo (const Pose& p, double seconds)
+{
+    { const std::lock_guard<std::mutex> guard (impl->lock); impl->wish.move = std::make_pair (p, seconds); impl->wish.dirty = true; }
+    impl->movingNow.store (true);
+    impl->wake.notify_all();
+}
+
+Pose Live::poseNow() const   { const std::lock_guard<std::mutex> guard (impl->lock); return impl->shown; }
+bool Live::moving() const    { return impl->movingNow.load(); }
+
+void Live::setControl (const std::string& name, float value)
+{
+    {
+        const std::lock_guard<std::mutex> guard (impl->lock);
+        auto& list = impl->wish.controls;
+        const auto same = std::find_if (list.begin(), list.end(), [&] (const auto& c) { return c.first == name; });
+        if (same != list.end()) same->second = value; else list.emplace_back (name, value);     // the latest wins
+        impl->wish.dirty = true;
+    }
+    impl->wake.notify_all();
+}
+
+void Live::setTier (int tier)
+{
+    { const std::lock_guard<std::mutex> guard (impl->lock); if (impl->wish.tier == tier) return; impl->wish.tier = std::clamp (tier, 0, 2); impl->wish.dirty = true; }
+    impl->wake.notify_all();
+}
+
+void Live::shot (const std::string& file)
+{
+    { const std::lock_guard<std::mutex> guard (impl->lock); impl->wish.shots.push_back (file); impl->wish.dirty = true; }
+    impl->wake.notify_all();
+}
+
+int Live::shotsWritten() const   { return impl->shotsDone.load(); }
+
+LiveStats Live::stats() const    { const std::lock_guard<std::mutex> guard (impl->lock); return impl->published; }
+
+void Live::resetStats()
+{
+    { const std::lock_guard<std::mutex> guard (impl->lock); impl->wish.resetStats = true; impl->wish.dirty = true; }
+    impl->wake.notify_all();
+}
+
+} // namespace stage

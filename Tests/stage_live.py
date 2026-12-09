@@ -1,0 +1,282 @@
+# The live 3D room, phase L0 (docs/stage-photoreal-plan.md 9.3, 9.9, 9.11): the prototype in a test copy.
+# Needs the test build made with the live room on (cmake -S . -B build-drums -DLIVEROOM_STAGE_LIVE=ON) and Filament in
+# third_party/filament. The copy is started with LIVEROOM_STAGE_LIVE=<the exported room> and is otherwise the usual
+# silent test copy with its own data folder (Tests/lr.py); never the real app.
+#
+#   python3 Tests/stage_live.py [folder] [--seconds N] [--band] [--size W H] [--knob <control> <plugin> <parameter>]
+#
+#   folder      the exported room (default build-art/live)
+#   --seconds   how long each half of the audio comparison runs (default 60; the plan's rule asks for 600)
+#   --band      six players with their amp plugins loaded (no inputs: nothing is heard), so the audio thread has work
+#   --knob      binds a part of the model to a plugin parameter and turns it (needs --band)
+#
+# What it does:
+#   1. the room loads and draws; the engine's notes on what it loaded
+#   2. at rest it draws nothing (frames counted over 10 s)
+#   3. pictures: the whole room and guitar 1's view as the engine drew them, and the window put together
+#   4. a move from the whole room to guitar 1 and back: frame times
+#   5. the audio thread at rest and with a move every 2 s: late blocks, the slowest block, the device's own count
+#   6. the GPU's share, the copy's CPU and power while moving and at rest (ioreg, top)
+#   7. memory by kind (vmmap --summary), three readings
+#   8. a knob bound to a plugin's parameter: the part follows the plugin, and a turn sets the plugin
+# Pictures and figures go to build-art/live-test/ (not in git). Look at the pictures.
+import json, os, re, shutil, statistics, subprocess, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lr
+
+args = sys.argv[1:]
+def option(name, count=1, default=None):
+    if name not in args: return default
+    i = args.index(name); values = args[i + 1:i + 1 + count]; del args[i:i + 1 + count]
+    return values if count > 1 else (values[0] if count == 1 else True)
+SECONDS = float(option('--seconds', 1, '60'))
+BAND = option('--band', 0, False)
+SIZE = option('--size', 2, ['1440', '900'])
+KNOB = option('--knob', 3, None)
+VIEW = option('--view', 1, 'p_guitar1')
+ROOM = os.path.abspath(args[0]) if args else lr.REPO + '/build-art/live'
+STUDY = ROOM + '/study.json' if os.path.exists(ROOM + '/study.json') else lr.REPO + '/art/stage/study.json'
+OUT = lr.REPO + '/build-art/live-test'
+DRIVE = lr.WORK + '/drive'
+os.makedirs(OUT, exist_ok=True)
+
+failures = []
+figures = {}
+def check(what, ok, detail=None):
+    print(('ok    ' if ok else 'FAIL  ') + what + ('' if detail is None else '   %s' % (detail,))); sys.stdout.flush()
+    if not ok: failures.append(what)
+
+def run(*lines, timeout=120):
+    done = DRIVE + '/done.txt'
+    if os.path.exists(done): os.remove(done)
+    open(DRIVE + '/run.tmp', 'w').write('\n'.join(lines) + '\n'); os.replace(DRIVE + '/run.tmp', DRIVE + '/run.txt')
+    for _ in range(int(timeout * 10)):
+        time.sleep(0.1)
+        if not os.path.exists(DRIVE + '/run.txt') and os.path.exists(done):
+            text = open(done).read()
+            if text.strip() != 'ok': print('driver:', text.strip())
+            return text.strip() == 'ok'
+    raise Exception('the driver did not finish: %r' % (lines,))
+
+def room(words, wait=0): return run('do stagetab liveroom ' + words, *(['wait %d' % wait] if wait else []))
+def stats(reset=False):
+    f = DRIVE + '/live.json'
+    if os.path.exists(f): os.remove(f)
+    room('stats %s%s' % (f, ' reset' if reset else ''))
+    return json.load(open(f))
+def audio(): return lr.get('/state')['studio']
+def others(): return subprocess.run('ps -axo pid,command | grep "MacOS/Live Room" | grep -v grep', shell=True, capture_output=True, text=True).stdout.strip()
+
+def gpu_share():
+    out = subprocess.run(['ioreg', '-r', '-d', '1', '-w', '0', '-c', 'IOAccelerator'], capture_output=True, text=True).stdout
+    m = re.search(r'"Device Utilization %"=(\d+)', out)
+    return int(m.group(1)) if m else None
+
+def top(pid):
+    """the copy's CPU % and top's power figure, over one second"""
+    out = subprocess.run(['top', '-l', '2', '-s', '1', '-pid', str(pid), '-stats', 'pid,cpu,power'], capture_output=True, text=True).stdout
+    rows = [l.split() for l in out.splitlines() if l.strip().startswith(str(pid))]
+    return (float(rows[-1][1]), float(rows[-1][2])) if rows else (None, None)
+
+def memory(pid):
+    out = subprocess.run(['vmmap', '--summary', str(pid)], capture_output=True, text=True).stdout
+    found = {}
+    m = re.search(r'Physical footprint:\s+([\d.]+)([KMG])', out)
+    unit = {'K': 1 / 1024, 'M': 1.0, 'G': 1024.0}
+    if m: found['footprint'] = round(float(m.group(1)) * unit[m.group(2)], 1)
+    for line in out.splitlines():
+        # REGION TYPE   VIRTUAL  RESIDENT  DIRTY  SWAPPED ...
+        m = re.match(r'^([A-Za-z_][A-Za-z_ ().-]*?)\s+([\d.]+[KMG])\s+([\d.]+[KMG])\s+([\d.]+[KMG])\s+([\d.]+[KMG])', line)
+        if m and m.group(1).strip() not in ('TOTAL', 'TOTAL, minus reserved VM space'):
+            mb = lambda s: float(s[:-1]) * unit[s[-1]]
+            dirty = mb(m.group(4)) + mb(m.group(5))
+            if dirty >= 4.0: found[m.group(1).strip()] = round(dirty, 1)
+    return found
+
+def moving(seconds, sample=None):
+    """a move every 2 s, between the whole room and the player's view, for `seconds`; calls sample() once per move"""
+    end = time.time() + seconds; there = False; taken = []
+    while time.time() < end:
+        there = not there
+        began = time.time()
+        room('view %s 0.8' % (VIEW if there else 'home_a'))
+        if sample is not None:
+            time.sleep(0.25); taken.append(sample())
+        time.sleep(max(0.0, 2.0 - (time.time() - began)))
+    room('view home_a 0.8', wait=1200)
+    return taken
+
+EMPTY = '''<?xml version="1.0" encoding="UTF-8"?>
+
+<LiveRoom masterDb="0.0" directInputs="1" mainOutput="1000" outputCodes="1" bpm="120.0" beatsPerBar="4"
+          click="0" velocityForm="3" currentScene="-1" recordStems="1" studioColourBy="0" studioColourScheme="0" anyPlugin="0"/>
+'''
+PLAYERS = [('Guitar', 'Tone King Imperial MKII X'), ('Guitar', 'Archetype Nolly X'), ('Bass', 'Darkglass Ultimate'),
+           ('Guitar', 'Tone King Imperial MKII X'), ('Guitar', 'Archetype Nolly X'), ('Bass', 'Darkglass Ultimate')]
+def rigs(): return [r for m in lr.get('/state')['members'] for r in m['rig']]
+
+before = others()
+if before: print('running before the test:\n' + before)
+assert os.path.isdir(ROOM), 'no exported room at ' + ROOM
+shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
+os.makedirs(lr.WORK, exist_ok=True)
+open(lr.WORK + '/empty_session.xml', 'w', encoding='utf-8').write(EMPTY)
+lr.fixture_band(lr.WORK + '/empty_session.xml')
+os.environ.update(LIVEROOM_STUDIO_TEST=DRIVE, LIVEROOM_STAGE_LIVE=ROOM, LIVEROOM_STAGE_STUDY=STUDY, LIVEROOM_NO_STAGE_ART='1')
+pid = lr.start(wait_for_kit=False, args=('--size', SIZE[0], SIZE[1]))
+try:
+    time.sleep(2)
+    ids = {}
+    if BAND:
+        for kind, plugin in PLAYERS:
+            had = {r['id'] for r in rigs()}
+            lr.cmd(a='addMember', type=kind, wait=0.3)
+            for _ in range(40):
+                new = [r['id'] for r in rigs() if r['id'] not in had]
+                if new: break
+                time.sleep(0.25)
+            lr.cmd(a='plugin', id=new[0], name=plugin, wait=0.5)
+            lr.cmd(a='input', id=new[0], ch=-1, wait=0.2)
+            ids.setdefault(plugin, new[0])
+        for _ in range(120):
+            if all(not r.get('loading') for r in rigs()): break
+            time.sleep(0.5)
+        loaded = [r.get('plugin') for r in rigs()]
+        check('six players with their amp plugins, no inputs', len(loaded) == 6 and all(loaded), loaded)
+        time.sleep(3)
+
+    run('do tab stage', 'wait 800')
+
+    # 1. it loads and draws
+    s = {}
+    for _ in range(240):
+        s = stats()
+        if s.get('ready') or s.get('error'): break
+        time.sleep(0.5)
+    check('the room loaded and a frame was drawn', s.get('ready') and not s.get('error'), 'in %.0f ms; %s' % (s.get('loadMs', 0), s.get('error', '')))
+    for n in s.get('notes', []): print('        ' + n)
+    print('        %s triangles, %s objects, %s lights (%s with shadows), drawn at %s x %s' % (s.get('triangles'), s.get('objects'), s.get('lights'), s.get('shadowedLights'), s.get('width'), s.get('height')))
+    figures['loaded'] = {k: s.get(k) for k in ('loadMs', 'triangles', 'objects', 'lights', 'shadowedLights', 'width', 'height', 'notes')}
+    check('the overlay (Live Room\'s own interface over the engine\'s view) is on the window', s.get('overlayOnDesktop'), s.get('overlayBounds'))
+
+    # 2. nothing is drawn at rest
+    room('view home_a', wait=1500)
+    a = stats()['frames']; time.sleep(10); b = stats()['frames']
+    check('at rest for 10 s the engine drew no frame', b == a, '%d frames' % (b - a))
+    figures['framesAtRest10s'] = b - a
+
+    # 3. pictures
+    for name, view in (('home', 'home_a'), ('player', VIEW)):
+        room('view ' + view, wait=600)
+        shots = stats()['shots']
+        room('shot %s/%s_engine.png' % (OUT, name))
+        for _ in range(100):
+            if stats()['shots'] > shots: break
+            time.sleep(0.1)
+        room('windowshot %s/%s_window.png' % (OUT, name), wait=300)
+        # the window as the window server shows it would prove the overlay sits over the Metal view; without the owner's
+        # Screen Recording permission (or with the display asleep) macOS hands back a blank picture, which proves nothing
+        screen = '%s/%s_screen.png' % (OUT, name)
+        if os.path.exists(screen): os.remove(screen)
+        got = run('do stagetab liveroom screenshot ' + screen, 'wait 200')
+        if got and os.path.exists(screen) and os.path.getsize(screen) < 200000:
+            os.remove(screen); got = False
+        figures.setdefault('screenPictures', {})[name] = bool(got)
+        if not got: print('        (no usable picture of the window from the window server: the overlay over the engine\'s view is not seen by this test)')
+        check('picture: %s (%s)' % (name, view), os.path.exists('%s/%s_engine.png' % (OUT, name)) and os.path.exists('%s/%s_window.png' % (OUT, name)))
+    room('view home_a', wait=600)
+
+    # 4. the move
+    stats(reset=True); time.sleep(0.3)
+    for i in range(6):
+        room('view %s 0.8' % (VIEW if i % 2 == 0 else 'home_a'), wait=1300)
+    m = stats()
+    print('        the move, 6 legs of 0.8 s: %d frames; frame (render thread) median %.2f p95 %.2f worst %.2f ms; GPU median %.2f p95 %.2f worst %.2f ms; between frames median %.2f worst %.2f ms; %d over 25 ms'
+          % (m['framesSinceReset'], m['frameMs']['median'], m['frameMs']['p95'], m['frameMs']['worst'], m['gpuMs']['median'], m['gpuMs']['p95'], m['gpuMs']['worst'],
+             m['intervalMs']['median'], m['intervalMs']['worst'], m['slowFrames']))
+    check('the move drew about 60 frames a second', m['framesSinceReset'] >= 6 * 0.8 * 60 * 0.85, '%d frames in 4.8 s of moving' % m['framesSinceReset'])
+    check('no frame of the move was later than 25 ms after the one before', m['intervalMs']['worst'] <= 25.0, 'worst %.1f ms' % m['intervalMs']['worst'])
+    figures['move'] = {k: m[k] for k in ('framesSinceReset', 'frameMs', 'gpuMs', 'intervalMs', 'slowFrames', 'tier')}
+
+    # 5 and 6. the audio thread, the GPU and the power: at rest, then moving
+    def half(name, work):
+        lr.studio('resetCounters', wait=0.3)
+        frames = stats()['frames']
+        samples = work()
+        st = audio()
+        made = stats()['frames'] - frames
+        blocks = max(1, st.get('blocks', 1))
+        r = dict(lateBlocks=st.get('lateBlocks'), underruns=st.get('underruns'), slowestBlockMicros=st.get('slowestBlockMicros'), deviceXruns=st.get('deviceXruns'),
+                 blocks=st.get('blocks'), meanBlockMicros=round(st.get('blockMicros', 0) / blocks, 1), frames=made,
+                 gpuShare=[x[0] for x in samples], cpu=[x[1] for x in samples], power=[x[2] for x in samples])
+        med = lambda v: statistics.median([x for x in v if x is not None]) if any(x is not None for x in v) else None
+        r['gpuShareMedian'], r['cpuMedian'], r['powerMedian'] = med(r['gpuShare']), med(r['cpuMedian'] if False else r['cpu']), med(r['power'])
+        print('        %-7s %5.0f s: %s late blocks, slowest block %s us, mean %s us, device xruns %s, %d frames drawn; GPU %s%%, CPU %s%%, power %s'
+              % (name, SECONDS, r['lateBlocks'], r['slowestBlockMicros'], r['meanBlockMicros'], r['deviceXruns'], made, r['gpuShareMedian'], r['cpuMedian'], r['powerMedian']))
+        return r
+    def sample():
+        g = gpu_share(); c, p = top(pid); return (g, c, p)
+    def resting():
+        end = time.time() + SECONDS; taken = []
+        while time.time() < end: taken.append(sample()); time.sleep(1.0)
+        return taken
+    xruns0 = audio().get('deviceXruns', 0)
+    rest = half('at rest', resting)
+    move = half('moving', lambda: moving(SECONDS, sample))
+    rest['deviceXruns'] -= xruns0; move['deviceXruns'] -= xruns0 + rest['deviceXruns']
+    figures['audio'] = dict(seconds=SECONDS, band=bool(BAND), rest=rest, moving=move)
+    check('at rest through the whole run the engine drew no frame', rest['frames'] == 0, '%d frames' % rest['frames'])
+    check('moving made no more late blocks than at rest', move['lateBlocks'] <= rest['lateBlocks'], '%s moving, %s at rest' % (move['lateBlocks'], rest['lateBlocks']))
+    check('moving made no more device xruns than at rest', move['deviceXruns'] <= rest['deviceXruns'], '%s moving, %s at rest' % (move['deviceXruns'], rest['deviceXruns']))
+    check('the slowest audio block while moving is within 20% of the slowest at rest', move['slowestBlockMicros'] <= rest['slowestBlockMicros'] * 1.2 + 50,
+          '%s us moving, %s us at rest' % (move['slowestBlockMicros'], rest['slowestBlockMicros']))
+
+    # 7. memory by kind
+    readings = []
+    for i in range(3):
+        room('view %s 0.8' % VIEW, wait=1200); room('view home_a 0.8', wait=1200)
+        readings.append(memory(pid))
+    kinds = sorted({k for r in readings for k in r})
+    figures['memoryMB'] = {k: statistics.median([r.get(k, 0.0) for r in readings]) for k in kinds}
+    print('        memory (MB, dirty and swapped, median of 3): ' + ', '.join('%s %.0f' % (k, figures['memoryMB'][k]) for k in sorted(kinds, key=lambda k: -figures['memoryMB'][k])[:10]))
+
+    # the tiers: the same move drawn more cheaply
+    figures['tiers'] = {}
+    for tier in (1, 2):
+        room('tier %d' % tier, wait=300); stats(reset=True)
+        for i in range(4): room('view %s 0.8' % (VIEW if i % 2 == 0 else 'home_a'), wait=1300)
+        t = stats()
+        figures['tiers'][tier] = {k: t[k] for k in ('framesSinceReset', 'frameMs', 'gpuMs', 'intervalMs', 'slowFrames')}
+        room('view %s' % VIEW, wait=400); room('shot %s/player_tier%d_engine.png' % (OUT, tier), wait=600)
+        print('        tier %d: GPU median %.2f p95 %.2f ms' % (tier, t['gpuMs']['median'], t['gpuMs']['p95']))
+    room('tier auto'); room('view home_a', wait=400)
+
+    # 8. the knob
+    if KNOB and BAND:
+        control, plugin, parameter = KNOB
+        member = ids.get(plugin)
+        ok = room('bind %s %s %s' % (control, member, parameter))
+        check('the plugin has a parameter called "%s"' % parameter, ok)
+        if ok:
+            seen = []
+            for v in (0.2, 0.8, 0.5):
+                room('turn %s %s' % (control, v), wait=300)
+                b = [x for x in stats()['bindings'] if x['control'] == control][0]
+                seen.append((v, round(b['value'], 3), b.get('text')))
+            check('a turn on the Stage sets the plugin\'s own parameter', all(abs(v - got) < 0.02 for v, got, _ in seen), seen)
+            room('view c_pedal 0.9', wait=1400)
+            for v, name in ((0.0, 'knob_low'), (1.0, 'knob_high')):
+                room('turn %s %s' % (control, v), wait=400)
+                room('shot %s/%s_engine.png' % (OUT, name), wait=800)
+            figures['knob'] = dict(control=control, plugin=plugin, parameter=parameter, seen=seen)
+            room('view home_a 0.9', wait=1400)
+
+    json.dump(figures, open(OUT + '/figures.json', 'w'), indent=1)
+finally:
+    lr.stop()
+    time.sleep(1.0)
+    after = others()
+    print('running after the test: ' + (after if after else 'no Live Room at all (the installed app was not running before either)' if not before else 'nothing'))
+print('\n%d failed' % len(failures) if failures else '\nall passed')
+for f in failures: print('   ' + f)
+sys.exit(1 if failures else 0)

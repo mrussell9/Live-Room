@@ -134,6 +134,9 @@ private:
 
     Engine& engine;
     std::unique_ptr<Inspector> inspector;
+   #if LIVEROOM_STAGE_LIVE
+    std::unique_ptr<class StageLiveView> liveView;      // the live 3D room over the room (a prototype; StageLiveView.h)
+   #endif
     std::unique_ptr<AddSheet> addSheet;
     Component::SafePointer<CallOutBox> scenesBox;
     Component::SafePointer<Component> scenesPopover;   // (the ScenesPopover inside scenesBox, while it is open)
