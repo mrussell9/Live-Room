@@ -1,5 +1,7 @@
 # A photoreal Stage: plan
 
+**Revised 2026-12-09: read section 8 first.** The owner changed direction after trying phase 2: a smaller room, a head-on home view, and a camera that moves to each player. Section 8 replaces 1.3, the singer's fallback in 1.4, the orders in 1.5, 2.1's requirements, 2.2 (one camera), 2.6 and 3.3; where it and an older section disagree, section 8 wins.
+
 Plan only. Nothing here is built, rendered or installed. Written 2026-12-08 by the architect from `docs/competitive-research.md` (section A, commit a6ae405), `Design/03-stage.md`, `Source/StagePanel.*`, `RoomComponent` in `Source/MainComponent.*`, `Source/Art.h`, `Source/Engine.*`, `art/render.py`, `art/models.py`, `Assets/sprites.json` and `Assets/models/CREDITS.md`.
 
 The owner's ask: a Stage as photoreal as Superior Drummer 3, "a completely real feeling Live Room that a band would record in". Redoing the whole Stage and how players are added is allowed.
@@ -52,6 +54,8 @@ The pipeline makes gear sit in the room correctly: right perspective, right ligh
 A station has an `id` (`d1`), a `kind` (`drum`, `keys`, `stringed`, `vocal`), its spots, a `tagAnchor` (where the player's name tag is drawn, 4.3), a floor decal (3.3) and a place in each instrument's order of preference (1.5).
 
 ### 1.3 How many
+
+*Replaced by 8.1 (2026-12-09): six or seven places (the owner's to settle), the riser and floor places that take any player who is not a drummer.*
 
 This is the capacity the room brief must find floor for. The brief may move, rename or regroup them; the counts are the requirement.
 
@@ -157,6 +161,8 @@ What this plan needs from the room brief:
 
 ### 2.2 The camera
 
+*Replaced by 8.2 and 8.3 (2026-12-09): a home view and a view per place, each with its own plate and layers. What this section says about one camera holds for each of them.*
+
 **One camera, fixed.** A second view would be a second catalogue (2.6 doubled); not planned.
 
 Position, height, tilt and lens are *per the room brief*, in `room.json`. Every picture (the room, each item, each shadow) is rendered through this one camera with the same lights and the same colour settings. Cropping happens by render region, never by moving the camera. No depth of field in the render (a soft edge on a layer cannot be composited correctly); if the look wants it, it is a mild grade applied identically to the plate and to every layer by the script.
@@ -224,6 +230,8 @@ Boxes are in master pixels. File names follow from the spot and item ids.
 7. Above the picture, as ordinary components: name tags, then whatever the Stage lays over the room.
 
 ### 2.6 How many renders, how big
+
+*Replaced by 8.2 (2026-12-09). The measured figures for the catalogue as built are there.*
 
 Items today: 4 guitars and 3 basses (stands), 24 amp rigs, 2 kits, 1 keyboard, 1 microphone.
 
@@ -356,6 +364,8 @@ The room itself has nothing that moves at 30 Hz (meters are in the markers), so 
 - **Hooks that change shape.** `onActivate` and `onContextMenu` pass a `Component*` today (the `MemberComponent`, to place a menu). They pass the item's screen rectangle instead; `StagePanel::showCommandMenu` and `activate` follow.
 
 ### 3.3 Empty stations: offering a place
+
+*Changed by 8.0 and 8.4 (2026-12-09): a free place shows bare floor (the house kit on the riser stays), so the floor patch is its only target.*
 
 Each station has one extra render: a **floor decal**, a soft patch of light on the floor where its gear would stand, in the room's perspective (14 small one-channel files). It is the empty station's hit area and its picture:
 
@@ -540,12 +550,330 @@ The owner approved this plan's recommendations and the room brief (`Design/resea
 - **The markers go in a strip under the room**, with name tags in it (4.3).
 - **One amp per player**, the one you hear (1.5).
 - **A scene recall does not move players** (1.8).
-- **One camera** (2.2).
+- **One camera** (2.2). *Withdrawn 2026-12-09: section 8.*
 - **A `stage-artist` agent** owns the art (6.2); it exists in `.claude/agents/stage-artist.md`.
 - **Renders run only when the installed app is not running** (6.4, item 11). `art/render_stage.py` checks before every render and stops if it is.
 - **Brands are stripped before the app is shared**: logos and names off instruments and amps (2.9, item 9).
 - **The room is our own**, built after the Sound Emporium A kind of room in the brief, not a replica of a named studio (section 0, item 10).
-- **Gear stays at empty stations.** This changes 3.3, where an empty station shows nothing until it is offered. Which gear an empty station shows, and how it reads as nobody's, is for phase 1's design.
+- **Gear stays at empty stations.** *Withdrawn 2026-12-09 except for the kit on the riser: section 8.* This changes 3.3, where an empty station shows nothing until it is offered. Which gear an empty station shows, and how it reads as nobody's, is for phase 1's design.
 - **The control-room desk is seen only as a reflection** in the control-room glass, never as a model in view.
 
 Still open: the app's extra size and keeping the catalogue in git (6.4, item 6), and the Blender version and colour transform before the full catalogue (item 8). The proof's measurements feed both.
+
+---
+
+## 8. Revision (2026-12-09): a small room, and a view for each player
+
+Plan only. Nothing in this section is built. Written by the architect after the owner tried the phase 2 build in a test copy and changed direction. Read for it: the phase 2 code (`Source/StagePlaces.*`, `Source/StageArt.*`, `Source/StageRoom.cpp`, the band strip in `Source/StagePanel.cpp`), the catalogue (`Assets/stage/catalogue/stage.json`, `build-art/catalogue/times.json`), `Design/03-stage.md` revision P with P15 and P16, `docs/architecture.md` 4.1, and the stage-artist's study as it stood at midday (`art/stage/study.json` in the working tree, not yet committed; pictures in `build-art/study/q2`, of which I looked at `home_a`, `p_guitar1`, `p_drums` and `p_vocals` at 600 px). No code was changed and nothing was run. Every size, time and memory figure for the new shape is an estimate worked out from the measured catalogue, and is marked so.
+
+### 8.0 What the owner decided, and what it replaces
+
+| Decision (2026-12-09) | Consequence |
+|---|---|
+| Drop the wide, raised view of 14 places. A band is rarely more than 5 or 6 | The table of 14 places, its 36 spots and its catalogue (257 layers, 47 MB) are replaced. Fewer, larger places (8.1) |
+| The Stage should feel intimate, like Superior Drummer: standing in the room, looking at each player's gear | Eye-height cameras, close to the gear. Gear is several times larger on screen, so each picture is several times larger on disk (8.2) |
+| **Home view:** head-on at eye height, straight at the kit on its riser, the band in a horseshoe around it, every player visible | One view of the whole room, as phase 2 has, from a new camera |
+| **Clicking a player moves the camera to that player.** Each player has a view of their own rig | "One camera" (2.2, section 7) is withdrawn. There are several fixed cameras: home, and one per place (8.2), and a move between them (8.3) |
+| Free places show empty floor. The house kit on the riser may stay | "Gear stays at empty stations" (section 7) is withdrawn except for the kit. The house combo, the empty keys stands and the second kit's throne go |
+| The room is inspired by Sound Emporium A, cleaned up and smaller | The stage-artist's study: 8.0 x 8.5 x 4.0 m at midday. The owner's photos in `build-art/reference/` are reference only: nothing from them is traced, textured from or shipped, and the room stays our own (section 7) |
+
+**Still standing:** the method (a plate per camera, every item rendered in the spot it stands in, with its shadow and hit mask, composited by the app in 2D: 2.4, 3.1, 3.2); which item stands in which spot (1.5's table); one amp per player; fixed places with no free dragging (1.6); the one stored value and its files (1.7, 1.8); assets, licences, credits and no GPL code (2.9 to 2.11); the band strip, name tags, Stands at and "not in the room" (revision P); every engine rule in `docs/architecture.md` 4.1 except the table itself.
+
+**Replaced by this section:** 1.3 (how many), the singer's fallback in 1.4, the orders in 1.5, 2.1's five requirements, 2.2 (one camera), 2.3's one master for everything, 2.6 (counts and sizes), 3.3 and revision P's P4 (house gear at free places), P1's size table, P2's rules for twelve tags, P5's orders and kinds in words, P14's place names.
+
+### 8.1 The place model
+
+**Recommended: seven places. The drum riser, and six floor places in a horseshoe that opens toward the home camera, three on each arm.** The study has six (the riser and five); the seventh mirrors its front-left place at the front right. Nothing stands on the camera's line to the kit.
+
+| | Six (the study's) | **Seven (recommended)** | Eight |
+|---|---|---|---|
+| Seats | A six-piece fills the room; any move is then a swap | A six-piece with one place spare, or a seven-piece | |
+| Cost | The base | One more view and 39 more layers in every view that sees it: about a fifth more catalogue and render time (8.2) | Needs a place on the camera's line to the kit, or a second row. Not recommended |
+
+The number is the owner's to settle when he looks at the study (8.7, question 1).
+
+**Places stop having an instrument kind.** With 14 places there were six for guitars and basses, two for keys, four for singers. With six floor places, fixed kinds would turn away ordinary bands (three guitarists and a bassist; two keyboard players). And the reason for kinds has gone: a free place now shows empty floor, so nothing in the room says what it is for. So:
+
+- **The drum riser takes a drummer, and only a drummer.** (Today any place takes a singer. A singer on the riser would stand beside the house kit.)
+- **A floor place takes anyone who is not a drummer:** a guitarist or bassist, a keyboard player, a singer.
+- A floor place has every spot it may need: `standA`, `standB`, `amp`, `mic`, `keys`, `cue`. What is drawn follows from what the player has, by 1.5's table, unchanged. A keyboard player's keyboard stands where a guitarist's stands and amp would; the two are never drawn together (a keyboard player's guitar stays "not shown", as P7 has it), so their footprints may overlap.
+- If the floor does not allow six full places, the stage-artist may make a place **microphone only**. So the table says, per place, which kinds of player it takes (`takes`), and `stage::accepts` becomes a lookup instead of the rule "any place takes a singer". Requirement: at least five places that take a guitar or bass rig or a keyboard.
+
+A player's own kind (`Engine::stationKind`: a kit, else a keyboard, else a guitar or bass, else a singer) stays. It no longer decides which places they may take (beyond drummer or not); it decides which spots they use and which order of preference they follow.
+
+**What happens to each part of phase 2's model:**
+
+| Phase 2 | Now |
+|---|---|
+| 14 places: `d1 d2`, `k1 k2`, `s1..s6`, `v1..v4`; room `woodroom-a` | 7 (or 6): the riser and the floor places, in a new room with a new id (the study uses `woodroom-b`). New ids by position, not by instrument (suggested: `d1`; `l1 l2 l3` and `r1 r2 r3`, from beside the drums to the front). Names are the ux-designer's (working names: Drum riser; Back left, Left, Front left; Back right, Right, Front right) |
+| Second kit, keys places, front mics, vocal booth as places | Gone. A second drummer is not in the room (question 2). The booth may stay as a door and a window in the wall; nobody stands in it |
+| Five orders of preference, by instrument | Stay, as data: each is now an order over the same floor places (drums: the riser). They are the room's, set with the study. Working proposal: bass `l1 r1 l2 r2 l3 r3` (beside the drums first), keys `r1 l1 r2 l2 r3 l3`, guitar `l2 r2 l3 r3 l1 r1`, singers `l3 r3 l2 r2 l1 r1`. The owner's "bass takes Front right first" was about the old room and needs saying again for this one (question 8) |
+| The singer's fallback order, and "a singer who has fallen back is not moved" | Gone as a separate list: a singer's order covers every floor place. The rule under it stays: nobody is moved off a place to make room |
+| House gear at free places (P4) | Only the house kit on the riser. `house_combo`, `house_keys`, `house_throne` and the front mics' shared cue stand leave the catalogue. A cue mixer still comes with a player |
+| "Something at every occupied place" (P16: a missing picture falls back to the house item) | Falls back to another model of the same kind, as built; then nothing, with a line in the log. Only an unfinished catalogue can lack a picture |
+| "Not in the room" | Stays, exactly as built: the overflow. It now starts at the eighth player (or the seventh, with six places), at a second drummer, and at a player with a rig when only a microphone-only place is free. They play, hear and record as normal; Add is never refused |
+| Stands at, swaps, refusals, undo of a move, the "now stands at" notice | Stay. Stands at lists every floor place in one list (no "Free places with a mic" part). The only refusals left: a drummer and a floor place, anyone else and the riser, and a rig at a microphone-only place |
+| `Member::station`, `stationKnown`, `seatEveryone`, `seatingHeld`, `setStation`, `stageRoom`, scenes keeping places, saved players' wish, `/state`'s `station` | Unchanged |
+| Strip order: across the picture, by tag | Across the **home** view, whatever view is showing. Around the horseshoe that is also left to right: left arm front to back, the riser, right arm back to front |
+
+**The migration already built.** `session.xml.before-stations`, the whole-or-not-there backup, the carried `x`, `y`, `ampX` and `ampSide`, seating by the side of the room each player stood on, and the first drummer taking the riser all stay as they are.
+
+**Must the migration rule change before any install? The rule, no. Its table, yes.** The band's own session has no `stageRoom` (nothing from the redesign is installed), so it will be migrated exactly once, straight from the old free positions into whichever table the installed build carries. That must be the new one:
+
+1. Replace the table in `stage::makePlan` (room id, places, `takes`, sides, orders) and `stage::accepts`. The side rule works unchanged on it: the left arm is side -1, the right arm +1, the riser 0. A player who stood in the middle (old x from 0.40 to 0.60) finds no middle floor place and falls through to their order, which the code already does.
+2. By the rule (not run), the band's own three land on the sides phase 2 gave them: Yash (x 0.35) at the first free left place in the guitar order, John (0.81) at the first free right place in the bass order, Mason on the riser. `Tests/stage_places.py` part 4 prints what really happens on a copy of their session; the owner should see it before any install.
+3. **No build that carries the 14-place table is ever installed.** If one were, nothing would be lost (a session saved for another room is seated again, and the backup stays the oldest file), but the band would be shuffled twice.
+4. One thing to tidy, not urgent: a session from *another room* is seated again by the old `x` (dropping `station` makes the player look like one from before places). That is right today, while `x` is still what the old room shows. Once the old room is gone and `x` is no longer kept current, it must seat by the order instead. Do it when `x` and `y` stop being written (4.1: one release after the redesign is installed for good).
+
+Phase 2's rule stands: not installed before the room draws from places.
+
+### 8.2 Views
+
+**A view is one fixed camera: its plate and its own layers.** There is the **home** view and **one view per place**: 8 views for 7 places. A place's view exists whether or not anyone stands there; it is shown only through a player.
+
+**What each view holds.** Exactly what the one catalogue holds today, per view:
+
+| | Home | A place's view |
+|---|---|---|
+| Plate | The empty room from the home camera | The empty room from that place's camera |
+| Layers (beauty, shadow, hit mask), per spot and item | Every spot of every place | **Every spot that can be seen in that view's frame:** the place's own, and those of any other place in the frame |
+| Draw order | Its own: `order` depends on the camera, so it moves from the spot to the view | Its own |
+| Name-tag anchors | Every place | Every *other* place in the frame. The viewed player is named by the view's heading, not a tag (8.4) |
+| Floor patches | Every place (a free place is now bare floor, so the patch is its only target: the floor job is no longer optional) | None: places are offered and moved only in the home view |
+| `focus` | Per place: the box of its spots in this view, where the move heads (8.3) | Per other place in the frame |
+| Safe frame and master | Its own: every place's largest gear inside the safe frame | Its own: that place's largest rig whole inside the safe frame; other places may be cut by the frame |
+| Truth pictures | A band of four and a full room | The same two bands, through this camera |
+
+**How a player's gear is drawn in other players' views: truthfully, from that view's own layers.** The study shows this cannot be avoided: in the guitarist's view the singer's microphone stands in the foreground and the bass rig fills the right of the frame; the singer's view looks over the microphone at the bass rig, the kit and the keys. So Lee's bass in Yash's view is `views/<Yash's place>/layers/<Lee's place>.standA/pjbass.png`: the same spot and item ids as everywhere, rendered through Yash's camera. A free neighbour is bare floor. A spot that is outside a view's master frame is not listed in that view and is not drawn there.
+
+Rules for the cameras (stage-artist; build checks as in 2.4):
+- In a place's view, that place's largest rig is at least about 85% visible with every other place holding its largest gear. In the home view, every place's at least about 70% (2.1's figure).
+- Each camera is chosen to keep other places' gear in frame *small in number*: every other place in the frame costs that view 39 layers.
+- The kit from the drummer's side, looking down at it, is the cheapest drummer's view: little else is in frame. A view over the kit at the whole band costs as much as the home view.
+
+**The catalogue's shape (format 2).** The one interface between the art and the app, as `stage.json` is today:
+
+```
+Assets/stage/catalogue/
+  stage.json                   the room: read at start
+  credits.json
+  views/<view>/view.json       one view: read when that view is first shown
+  views/<view>/plate.*
+  views/<view>/layers/<spot>/<item>.png   .shadow.png   .hit.png
+  views/<view>/floor/<place>.png          (home only)
+
+stage.json:  { "format": 2, "room": "woodroom-b", "roomVersion": 1, "blender": "3.6.0",
+               "stations": [ { "id": "l2", "name": "Left", "takes": ["stringed", "keys", "vocal"], "side": -1, "strip": 2 } ],
+               "prefer":   { "drums": ["d1"], "keys": [...], "guitar": [...], "bass": [...], "vocals": [...] },
+               "spots":    [ { "id": "l2.amp", "station": "l2", "kind": "amp", "house": null } ],
+               "views":    [ { "id": "home", "dir": "views/home" }, { "id": "l2", "station": "l2", "dir": "views/l2" } ] }
+
+view.json:   { "id": "l2", "station": "l2", "roomVersion": 1, "master": [w, h], "safe": [x, y, w, h], "plate": "plate.png",
+               "spots":    { "l2.amp": { "order": 40, "anchor": [x, y] } },          only the spots this view shows
+               "stations": { "l1": { "tagAnchor": [x, y], "tagFloats": false, "tagWidth": 120, "focus": [x, y, w, h], "floor": null } },
+               "layers":   { "l2.amp": { "toneking_cream": { "box": [x, y, w, h], "shadowBox": [x, y, w, h], "hitScale": 4 } } },
+               "truth":    { ... } }
+```
+
+- Spot ids, item ids and places are the room's and the same in every view. So `stage::layout` (the band on the spots) stays one function with no view in it; the compositor keeps the pieces whose spot the view lists and sorts them by the view's `order`.
+- Build check: in every view, every spot it lists has every item its kind takes. Otherwise a guitar would be there in the home view and missing in a neighbour's.
+- The app refuses a view whose `roomVersion` is not `stage.json`'s, as it refuses a catalogue whose places are not the engine's table (P16, kept). So the engine's table and the catalogue change together.
+- No reading of format 1. The old catalogue is replaced, not carried.
+
+**Size and render time.** Measured, for today's one view: 257 layers, 47 MB (plate 11.6, beauties 30.5, shadows 5.2), 787 files; 158 minutes of rendering, of which 127 are the two renders behind each shadow and 4 the plate. A beauty costs 0.7 to 1.1 bytes per pixel of its box as PNG.
+
+Estimated, for seven places and eight views at today's master size (6000 x 3600) and settings:
+
+| | Layers | Size as PNG | Why |
+|---|---|---|---|
+| A floor place's spots | 39: two stands x 6 guitars and basses, 24 amp rigs, a mic, a keyboard, a cue mixer | | The amp rigs are 24 of the 39 |
+| The riser's spots | 5: three kits (blue, black, house), a mic, a cue mixer | | |
+| Home view | 239 | about 60 MB | Gear about twice the pixels it has today |
+| A floor place's view | 120 to 200: its own 39, plus two to four other places | about 65 to 90 MB | Its own rig is 6 to 8 times today's pixels: a guitar on its stand about 1,900 px tall, 0.5 to 1.2 MB a layer |
+| The drummer's view | 45 to 240 | about 30 to 75 MB | A kit filling the frame is about 5 MB a layer |
+| **All eight** | **about 1,000 to 1,700** (today 257) | **about 500 to 700 MB** (today 47) | |
+| Render time | | **about 28 to 40 hours** of this Mac (today 2.6) | By pixels, at today's 3.4 minutes per megapixel of layer box. Nights, and only while the band's app is not running |
+
+That is too much to accept as it stands. The levers, in the order I would pull them:
+
+1. **Fewer other places in each frame** (camera choice). The largest lever and it costs nothing: a view that sees two neighbours instead of four is a third smaller.
+2. **A smaller master: 4800 x 2880, safe frame 3072 x 1728** (the script's scale 0.8). Still within a few percent of pixel for pixel on a 13-inch Air, a 16-inch MacBook Pro and a 4K display at 2x; enlarged about 1.4 times on a 5K display at full screen (today's master: about 1.15). 64% of the pixels, bytes and minutes. Trade-off: softness on the largest displays.
+3. **Beauties as a JPEG for colour with an 8-bit PNG for alpha, and JPEG plates.** A guess of three to five times smaller for the large, mostly opaque close-up layers; not measured. Costs a little decode time and needs the truth check run on what ships. The stage-artist's check turned a JPEG plate down for today's catalogue (1.0 to 1.3 of 255 off the PNG on average, against 0.5 allowed; noted in `stage.json`), so this lever means a looser tolerance, judged by eye. Size only: it saves no render time.
+4. **Split the Nolly rigs into a cab and a head** (2.4 allowed this beyond 30 combinations): 16 rigs become 4 cabs and 4 heads, 39 layers a place become 31. Trade-off: the head's contact shadow on the cab is approximate, and that is seen more in a close-up than it was from across the room.
+5. **Six places instead of seven:** about a sixth less.
+6. Last resort: **two neighbouring places share one camera.** Fewer views, but no longer a view of one's own rig, which is what the owner asked for.
+
+With levers 1 to 3 the estimate is about 100 to 200 MB in the app and 17 to 26 hours of rendering. **Recommendation: a budget of 200 MB for the catalogue in the app, and a pilot before the full render** (8.6, phase V3) that measures one home view and two place views for real. The estimates above are the weakest numbers in this plan.
+
+**Git.** A catalogue of this size cannot go into the repository at every re-render (each one adds its whole size to the history; the 47 MB one is already in). Recommendation: the multi-view catalogue stays in `build-art/` (ignored by git) until the look is approved; test copies read it through `LIVEROOM_STAGE_ART`, as built; it is committed once, when it is to be installed, and a copy is kept on another disk meanwhile, because losing it costs the render again. This is 6.4's item 6, still open, now larger (question 5).
+
+**Memory.** The budget stays 150 MB for the art. Today a test copy with the art is reported to have 200 to 300 MB more footprint than one without (the coordinator's figure; I did not measure it), while the art's own count of what it holds was about 37 MB at 1440 x 900 with the half-size catalogue (P16). So most of the cost is in nothing the code keeps on purpose, and it is not explained yet.
+
+- **Views do not multiply the steady cost, if they load lazily.** Only one view is on screen. The compositor already keeps one plate at the picture's size and never two ("the old one goes before the new is made"), and a pool of finished pictures. A view's close-up layers are larger at their source size, but they are scaled once to the picture's size and the source need not be kept.
+- **What views add is the peak during a move:** the picture being left, the picture being made, and the new view's plate while it is decoded (86 MB at 6000 x 3600; 55 MB at 4800 x 2880).
+- **Rule: one view live.** Start-up reads `stage.json` and the home view. A view's `view.json`, plate, layers and masks are read when it is first shown. When the view changes, the view being left gives up its decoded layers, its scaled layers, its outlines and its masks before the new view's are made; its finished picture is kept until the move ends. The home view's `view.json` (not its pictures) stays in memory always: the strip's order and the moves' `focus` boxes come from it. The decoded-layer cache is keyed by view and may shrink from 64 MB: after scaling, a source layer is only needed again at a new window size.
+- **Keeping home's finished picture** while a player's view is showing makes the way back instant. It is one picture (13 MB at 1440 x 900 on a Retina display, 50 MB at 2560 x 1440), and the pool already holds it. Keep it while it fits; drop it first under pressure.
+- **Before any of this is multiplied by eight, find the unexplained 160 to 260 MB.** Candidates, none measured: freed blocks that malloc keeps after a large transient decode (P16 saw this with composites); ImageIO's or CoreGraphics' own caches behind the `CGImage`s; copies made when a JUCE native image is drawn. Things to try: transient buffers from `mmap`, unmapped when done, so they return to the system at once; JPEG plates, which ImageIO can decode straight to a half or a quarter; not keeping source layers after scaling. This is phase V3's first job, and a gate: no full catalogue is rendered until a view's real footprint is known.
+- **How it is measured from now on:** footprint with the art minus footprint with `LIVEROOM_NO_STAGE_ART=1`, the same band, median of five runs (the footprint varies a lot between runs, P16); at 1440 x 900 and 1920 x 1080; in the home view, in a place's view, and after 60 changes of view (it must level off).
+
+**Threads and real-time.** Unchanged: `stage::Art`'s one low-priority thread decodes and builds; the message thread draws. The audio thread reads nothing of this, and `docs/realtime-rules.md` is not touched. A change of view is a burst of about half a second on that one thread, at the moment of a click. It is allowed while a take is recorded, as a move of a player is; QA counts late blocks while stepping through the views with a full band and its plugins loaded, before it is called safe.
+
+### 8.3 The move between views
+
+| | What it is | Art cost | App cost | Verdict |
+|---|---|---|---|---|
+| **A. Crossfade** | The old picture dissolves into the new, about 180 ms | None | None beyond what a move already needs: two finished pictures. The fade exists (150 ms, for a change of band) | The floor. Honest, a little flat: no sense of moving, and for a moment two rooms show through each other |
+| **B. A rendered camera move** | 12 to 15 whole frames per move, played like a film | **Cannot hold the band's gear.** The frames are of one fixed scene, and the band's gear is the app's layers. To keep the gear, every frame would need every layer: 15 frames x about 240 layers x 7 moves is about 25,000 layers, a hundred times today's catalogue. Frames of the empty room alone: about 100 frames, 7 hours, about 200 MB, and everyone's gear would vanish for the move and pop back | A frame player | **No.** The stage-artist's move frames in the study are worth looking at as a picture of what a move should feel like, not as a thing to ship |
+| **C. Push, then dissolve** (2.5D) | The picture on screen is enlarged toward the clicked player's rig, as if stepping toward it, and dissolves into that player's view, which arrives a little enlarged and settles | None. The `focus` box per place comes from the layer boxes the catalogue already has | Two pictures drawn scaled, for under half a second, on the message thread. No new memory | **Recommended** |
+| D. Each item slides from where it is in one view to where it is in the other | A real 2.5D tween of every layer | None | A composite of about 20 layers on every frame. Wobbles when the camera turns a lot, which here it does | Not now. Format 2 holds what it would need (every item's box in both views), so it stays possible |
+
+**Recommended: C, built on top of A.**
+
+- **At the click** the selection changes at once (the strip, Player settings), and the picture starts to grow toward the player's `focus` box: up to about 1.5 times over about 300 ms, eased. The new view is asked for at the same moment. So the click answers within a frame even when the view is cold.
+- **When the new view is ready** (a guess of 0.2 to 0.5 s cold: one plate and a few layers to decode; to be measured) it fades in over about 180 ms, drawn from about 1.06 times down to its true size. If it is late, the old picture holds at its largest; the room is never blank and never shows a wrong picture.
+- **Back to the whole room** is the same in reverse: the home picture (usually still kept) fades in drawn enlarged about the place, and settles.
+- **From one player to another:** toward the other's `focus` if they are in the frame; else a plain dissolve with the settle.
+- **A new click during a move** wins: the move in flight jumps to its end and the new one starts. Left or Right held down therefore cuts from view to view, without a queue of moves.
+- **Reduce motion:** no push and no fade. The picture changes when the new view is ready, as everywhere else in the app.
+- **Cost to check:** two scaled image draws per frame at 2560 x 1440 on a Retina display on this Mac. If it does not hold about 50 frames a second, the push is dropped and A remains. Nothing else depends on it.
+- **Build order:** A first, since C needs everything A needs; C is then one transform on each picture.
+
+A cheaper kind of view was considered and set aside: a player's "view" as a longer lens from the home camera. The move would then be an exact zoom. But the back places would be seen from across the room through the front ones, and it is not a view of the kit from the drummer's side. It stays the fallback if a camera per place proves too costly.
+
+### 8.4 The interface
+
+Recommendations to the ux-designer, who owns `Design/03-stage.md`; the beginner-advocate reviews before anything is built.
+
+**One rule decides which view shows: the view follows the selected player.**
+
+> A player is selected: the room shows their place. Nobody is selected, or the selected player is not in the room: the whole room. While a place is being chosen (the Add player sheet is open, or the Stands at menu): the whole room.
+
+- It is worked out from state the Stage already has (`wantedView()`, one pure function to test). Nothing new is saved: not in the session, not in `stage-view.xml`, not in `/state`. The app opens on the whole room with nobody selected, as it opens with Player settings closed today.
+- **So selecting a player does both: the camera goes to them and Player settings opens.** The owner asked for the first; the second is phase 2's rule, approved on 2026-12-08 (it opens whenever a player is selected). Every way of selecting moves the camera: their gear, their tag, their strip entry, Left and Right, a warning line, Add player (the camera goes to the newcomer's rig, which is a good first sight of them).
+- The other design, a view that is independent of the selection, gives states that need explaining ("why am I looking at John's rig and editing Yash?") and doubles what must be tested. Not recommended. This is the central question for the owner (question 3).
+- Trade-off, stated plainly: with Player settings open, the whole room is seen only while choosing a place. Someone who wants to see the band while changing a player's settings cannot. Meters, mutes and warnings for everyone are in the band strip, which never leaves.
+- Player settings opening narrows the room at the same moment. Order: Player settings opens at once (the picture stretches, as on any resize), and the move runs in the room's new size.
+
+**What stays from phase 2, and what changes:**
+
+| | Stays | Changes |
+|---|---|---|
+| **Band strip** | Everything: entries, widths, scrolling, warnings, heights. It is under every view | Its order comes from the home view always. It is now also how you go from one player to another without going home: a click on an entry selects, and the camera goes there directly |
+| **Name tags** | In the home view, as built. Seven tags are easy where twelve were not: the hand-set places and the back-row rules of P2 go | **In a place's view:** the viewed player has no tag on their gear. The view has a **heading** at the top left of the picture: the way back ("Whole room"), then the player's colour, name and place. Other players in the frame keep their tags, at that view's own anchors, so the amp at the edge has a name; a click on their tag or gear goes to them |
+| **Stands at** | The menu, swaps, undo, the notice | One list of the floor places. While the menu is open the room shows the whole room, so the place that lights for the highlighted row (built) can be seen; after the choice the camera goes to the player at their new place. Without motion: two cuts |
+| **Dragging** | In the home view, as built: press and move 4 pt on gear or a tag, the places that would take them light, drop to move or swap | **Not in a place's view**: the targets are out of frame. Stands at is the way from there. And **a drop no longer selects the player** (as built, Player settings opens on the drop): with this rule the camera would leave after every drop, in the middle of arranging the room |
+| **The free-place offer** | In the home view: pointing at a free place shows its floor patch and the offer; a click opens Add player for it; while the sheet is open every free place that would take the player shows | One wording for the floor places ("Add a player here"); the riser keeps "Add a drummer here", offered through the house kit. A free place is bare floor now, so the patch is its only target. Whether its rug stays when the place is free is question 7; a rug in the plate costs nothing and gives the eye and the pointer something to find. No offers in a place's view |
+| **Hit testing** | Per view, from that view's hit masks, front to back | In a place's view: the player's own gear selects that instrument (double-click: its plugin window, which is what a close-up of an amp invites); another player's gear or tag selects them |
+| **Outlines** | From the view's own alphas, made per size as now. Pointing outlines as built | For the ux-designer: whether the viewed player's rig carries the selection outline all the time. The view already says who is selected; my lean is pointing only, plus the selected instrument |
+| **Credits** | Unchanged: `credits.json` is the room's | |
+| **Player settings** | Stands at, the "Not shown in the room" lines | "Amp shown: The room's amp" goes with the house combo: a guitar with no amp plugin stands with no amp, and the row reads None |
+| **"Not being recorded"** | At the top of the room, in every view | Must not meet the heading at 1240 x 660 with Player settings at 380 (a QA check, as the riser's floating tag was) |
+| **Standby** | Not shown in the room (P8) | For the ux-designer to look at again: in a close-up of one player's two guitars, which one is live may deserve a cue. Not decided here |
+| **The phone** | Nothing changes. The phone shows no room | |
+
+**Getting back to the whole room:**
+
+| Way | Recommended | Why |
+|---|---|---|
+| The heading's **Whole room** control, in every place's view | Yes | The one way that can be seen. It deselects |
+| **Escape** | Yes | It already means "close the menu, sheet or drag, then deselect". The view follows |
+| Player settings' **×** | Yes | It already deselects |
+| **The strip** | It goes to another player, not home | A click on another entry is a move sideways. No hidden "click the selected one again" |
+| **A click on bare floor or wall** | **No, in a place's view** | In a close-up most of the picture is floor and wall, and gear is thin (a mic stand): a near miss would throw the user out to the whole room with a camera move. In the home view it still deselects, as built (it matters there for a selected player who is not in the room) |
+
+**Keyboard.**
+
+| Key | On the Stage |
+|---|---|
+| Left / Right | Previous / next player in strip order; the camera follows (held down: cuts, 8.3). Players not in the room: the whole room |
+| Up / Down | Previous / next instrument of that player. The view does not change |
+| Tab, room focused, home view | Through the places, free ones included, as built. Return or Space: select (the camera goes), or Add player for a free place |
+| Tab, room focused, a place's view | Whole room first, then the other players in the frame. Return or Space activates |
+| Escape | Menu, sheet or drag first; then deselect, which is the whole room |
+| No key moves a player between places | As P11: Stands at is the keyboard's way |
+
+**VoiceOver.** The room stays a group, "Room", and gains a value: "Whole room" or "Yash's place, Front left". A change of view is announced once ("Showing Yash's place, Front left." / "Showing the whole room."). In the home view: one element per place, as built. In a place's view: the Whole room button; the place itself, with the description built for P11; one button per other player in the frame ("Lee, Left. Go to Lee."). The words are checked by test as now; VoiceOver itself has still not been run.
+
+**The empty band** shows the home view: the room, the house kit, the floor places bare (or their rugs), and "No players yet" in the strip, as built.
+
+**Not in this revision:** clicking single drums or cymbals in the drummer's view; a small plan of the horseshoe as a way to move about (an idea for the ux-designer, not asked for); an animated band; depth of field.
+
+### 8.5 What carries over, and what is thrown away
+
+**Code**
+
+| File | Carries over | Changes or goes |
+|---|---|---|
+| `Source/Engine.cpp/.h` (places) | All of it: `station`, `stationKnown`, `seatEveryone`, `seatingHeld`, `setStation`, `canSetStation`, `standAtIfFree`, `wouldStandAt`, undo of a move, the notice, `stageRoom`, the backup, scenes and saved players | Nothing but what follows from the table. `stationKind` and `bassFirst` stay |
+| `Source/StagePlaces.h/.cpp` | `seat`, `firstFree`, `check`, `move`, the side rule, the table-test runner | `makePlan`'s table; `Station::kind` becomes `takes`; `accepts`; `singerFallback` goes; the words for kinds of place (`kindWords`, `placesTitle`) go or shrink |
+| `Source/StageArt.h/.cpp` | The ImageIO decoding into our own buffers, the compositor (shadows, then beauties far to near), the plate kept per size, scaled layers, outlines, patches, masks, the picture pool, the cache, `cropFor`, `itemFor`, `ampItemFor`, `everyItemAsked`, the refusal of a catalogue that is not the engine's table | `Catalogue` splits into the room and its views; `order` comes from the view; `layout` loses the house fallbacks and the shared front-mic cue; `Art::request` takes a view; lazy loading and release per view |
+| `Source/StageRoom.cpp` | Tags, pointing, hit testing, dragging, lit places for the sheet and the menu, the tag flash, keys, the VoiceOver elements, the test hooks | Each works on the current view. New: `wantedView`, the move, the heading with Whole room. A drop no longer selects |
+| `Source/StagePanel.cpp` | The band strip whole. Player settings' Stands at, the "not shown" and "not in the room" lines, Add player's place line | The strip's order from the home view; Stands at's one list; wording without kinds of place; "The room's amp" goes |
+| `Source/Credits.cpp`, the CMake copy of `Assets/stage/catalogue` into the bundle | Unchanged | The folder is larger and has subfolders |
+
+**Art**
+
+| File | Carries over | Changes or goes |
+|---|---|---|
+| `art/stage_catalogue.py` | The jobs: plate, layer (beauty, shadow by the with-and-without pair, hit mask), truth, floor, tags, index; the licence build check; pausing while the band's app runs; the per-layer machine log; restarts that skip finished layers | Every job takes a view (a camera); the index is format 2; the completeness check per view; `booth_patch` and the house items other than the kit go |
+| `art/build_room.py`, `art/render.py`, `art/models.py`, `art/pngio.py`, `art/items.json` | All, with the room options the study added | `items.json` loses `house_combo`, `house_keys`, `house_throne` |
+| `art/stage/study.json`, `art/stage_study.py` | The study becomes the new room file | |
+| `art/stage/room.json` (`woodroom-a`) | The format | Its 14 stations, 36 spots, raised camera, hand-set tags and `changesFromBrief` |
+| `Assets/stage/catalogue/` (47 MB, 787 files) | Nothing | Replaced whole. It stays in the tree until the new one can stand in for it (test copies build with it), and in git history after |
+| `Assets/stage/credits.json` | As generated | Fewer house items |
+
+**Design and docs**
+
+| File | Carries over | Changes or goes |
+|---|---|---|
+| `Design/03-stage.md` revision P | P3 (strip), P6 (moving) mostly, P7, P8, P9, P10 (Credits), P13's lines | P1's size table, P2 for twelve tags, P4, P5's orders and kinds, P11 and P14 in part. A new revision (the ux-designer's) on this section |
+| `Design/mockups/stage.html` | Frames a (four at 1440), d (dragging), e (empty band), f (details) as a base | b (eight at 1240) and c (twelve) as room pictures; new frames for a place's view and the move |
+| `Design/research/studio-live-rooms.md` | Materials, lighting, dressing | Its plan of 14 stations and its camera |
+| `docs/glossary.md` | place, Stands at, not in the room, name tag, band strip, Credits | Place names; house gear (now only the kit); a word for the home view ("Whole room" is the working one) |
+| `docs/architecture.md` 4.1 | Every rule | The table's row and the singer's fallback paragraph, when the table is built. A note is there now |
+| `docs/protocol.md` (`/state`'s `station` and `notInRoom`) | The two fields, read-only; no command | The ids listed for `station`, and `notInRoom`'s "every place of the player's kind", when the table is built |
+
+**Tests**
+
+| Test | Carries over | Changes or goes |
+|---|---|---|
+| `Tests/stage_places.py` | Its four parts and its fixtures (`Tests/fixtures/stage_old_session.xml`, `stage_old_members.xml`): the rules by table, migration by side, the backup (also when it cannot be made), scenes, saved players, another room, undo, Stands at, the real band's session | The tables are written again for seven places. Out: the singer's fallback, the second kit, the booth, refusals between kinds of floor place. In: any floor place takes any non-drummer, a second drummer and an eighth player not in the room, a microphone-only place if there is one. `plan_against_room` holds the table against the new room file |
+| `Tests/strip.py` | Unchanged | |
+| `Tests/stage_tab.py`, `stage_edges.py`, `one_home.py`, `stage_shots.py` | All of what they check about Player settings, the strip, selection across tabs, one home per setting. The strip with up to 12 players still matters: players not in the room have entries | Wherever they select a player with the art on, the view now changes: checks that then click in the room must be made for the view they are in. Place ids in expectations |
+| `Tests/stage_photo.py` | The crop rule; tags inside the room and not touching; the strip in tag order; pointing, the offer, dragging, the refused drop; composite time; the footprint with and without the art; 60 composites levelling off | Pointed at the home view; bands of 1, 4, 6, 7 and 9 (two not in the room) in place of 1, 4, 8, 12; the check that a drop selects turns round |
+| New: `Tests/stage_views.py` (qa-tester) | | Each place's view shows that place's pieces and only spots the view lists; `wantedView` for every way of selecting and deselecting; Whole room, Escape and ×; bare floor does nothing in a place's view; the sheet and the Stands at menu show the whole room; a new click during a move wins; Reduce motion; click-to-view time; footprint per view and after 60 changes of view; late blocks while stepping through views |
+
+### 8.6 Phases and owners
+
+| Phase | What | Who | Gate |
+|---|---|---|---|
+| **V0. The study** (running) | The home view, the players' views, frames of a camera move. Asked of it by this plan as well: whether six floor places fit with every rig seen from home; for each place's view, which other places are in the frame; one place's own-rig layers rendered for real at full size and at 0.8 (bytes and seconds); the same view shown at both sizes on the owner's display | stage-artist | The owner looks: the room, the cameras, six or seven places, the orders |
+| **V1. Design** | A new revision of `Design/03-stage.md` and its mockup on 8.4: the home view, a guitarist's view, the drummer's view, the heading and Whole room, tags in a place's view, the move as a storyboard, Stands at and Add player showing the whole room, keys, VoiceOver, the words | ux-designer; beginner-advocate reviews; architect checks it against this section | The owner approves |
+| **V2. The places** (beside V1, once the number is settled) | The new table, `takes`, `accepts`; Stands at's one list; the wording; `Tests/stage_places.py` written again; where the band's own three land, printed | ux-designer builds (as in phase 2), qa-tester tests, architect reviews | The table tests pass; the owner has seen the band's seating. Until the pilot catalogue exists, a test copy with the new table refuses the old catalogue and shows the older room: expected |
+| **V3. The pilot** | Catalogue format 2 with the home view and two places' views (the riser and one floor place), a band of four, real size. App: views, lazy loading, the crossfade (8.3 A). First job: where the unexplained footprint goes (8.2) | stage-artist, ux-designer, qa-tester | Measured, not guessed: MB and minutes per view, click-to-view time, footprint per view and after 60 changes, late blocks. The owner looks. Then: render it all, or pull levers first |
+| **V4. All of it** | The full catalogue (nights, never while the band's app runs); the push (8.3 C); tags per view; the heading; keys and VoiceOver; `Tests/stage_views.py` and the reworked tests | stage-artist, ux-designer, qa-tester; architect reviews the loading and release code | QA at 1240, 1440 and 1920 with 1, 4, 6, 7 and 9 players; the beginner-advocate's final pass; the owner looks |
+| **Then** | The decision to install is the whole redesign's, as before (the migration runs then, once). The look (our own kit and bass, materials: 6.1's phase 3) and the polish (the "Recording" sign: phase 4) follow on this shape, and each new look is a re-render of eight views | | |
+
+| Owner | Has |
+|---|---|
+| architect | This section; format 2; the table's shape and the migration answer; `docs/architecture.md` 4.1; reviews of V2 and of V4's loading code |
+| stage-artist | The room, the cameras and their checks, the catalogue in format 2, the measurements of V0 and V3, `credits.json` |
+| ux-designer | The design revision and mockup; `StagePlaces`' table, `StageArt`, `StageRoom`, `StagePanel` |
+| qa-tester | `stage_places.py` again, `stage_views.py`, the reworked Stage tests, memory and timing by the method in 8.2 |
+| beginner-advocate | The review of V1 and the final pass of V4. Things to press on: is it plain how to get back; does a click that moves the camera and opens Player settings at once read as one act or two; are bare free places findable |
+| companion-sync, mobile-app | Nothing to build. `/state`'s `station` carries new ids; it is read-only and the phone page does not use it |
+| audio-engine, plugin-host, studio-features | Nothing. No audio-thread code changes |
+
+### 8.7 Open for the owner
+
+1. **Six places or seven?** *Recommended: seven* (the riser and six floor places), about a fifth more catalogue than six. Eight is not recommended.
+2. **A second drummer is not in the room** (they play and record as normal). *Recommended: accept;* a second kit does not fit an intimate room.
+3. **Does clicking a player both move the camera and open Player settings?** *Recommended: yes, one act;* the view always follows the selected player, and the whole room is what you see with nobody selected or while choosing a place.
+4. **Other players' gear in a player's view is drawn as it really is,** which is what makes the catalogue large. *Recommended: yes,* with cameras chosen to keep few others in frame. The alternative, empty floor around the viewed player, would show a room that is not the band's.
+5. **Size:** a budget of about 200 MB more app (the unconstrained estimate is 500 to 700 MB), 17 to 40 hours of rendering over several nights, and the catalogue kept out of git until it is to be installed. Which levers in 8.2 are acceptable: the smaller master (softer on a 5K display), JPEG beauties, split Nolly rigs.
+6. **The move:** *recommended: push, then dissolve.* A rendered camera move cannot carry the band's own gear.
+7. **Free places:** bare floor, or the place's rug stays (*recommended: the rug stays;* it is part of the room picture and shows where a place is). The house kit on the riser: *recommended: stays.*
+8. **The orders of preference in the new room:** who goes beside the drums first, where the first guitarist and the first singer stand. The working proposal is in 8.1.
+9. **Getting back:** the Whole room control, Escape and Player settings' ×; a click on bare floor does nothing in a player's view. *Recommended as written.*
+10. **Dragging only in the whole room, and a drop no longer opens Player settings.** *Recommended.*
+11. Carried from before, still open: the Blender version and colour transform before the full catalogue (6.4, item 8).
