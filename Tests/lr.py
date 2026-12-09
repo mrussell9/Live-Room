@@ -118,6 +118,19 @@ def start(wait_for_kit=True, args=()):
     for pid in started: _halt(pid)
     raise Exception('the test copy would not start')
 
+def once(args, timeout=120):
+    """runs the copy with one of its command-line aids that report and quit by themselves (--test-mix, --test-limiter...)
+    and returns what it printed. Its own data folder with no band in it (only the plugin list, so nothing is scanned)."""
+    assert os.path.exists(APP), 'build it first: cmake --build build-drums'
+    data = WORK + '/once-data'; shutil.rmtree(data, ignore_errors=True); os.makedirs(data)
+    if os.path.exists(REAL + '/plugins.xml'): shutil.copy(REAL + '/plugins.xml', data + '/plugins.xml')
+    env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=data)
+    env.pop('LIVEROOM_STUDIO_TEST', None)
+    p = subprocess.Popen([APP] + list(args), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try: return p.communicate(timeout=timeout)[0]
+    except subprocess.TimeoutExpired:
+        _halt(p.pid); raise
+
 import atexit
 atexit.register(lambda: stop())   # (a check that falls over half-way still stops its copy)
 
