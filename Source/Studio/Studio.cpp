@@ -1003,7 +1003,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 state = std::make_shared<TrackState>();
 
             plan.state = state;
-            state->mainGain.store (mainGainOf (track));
+            setMainGainOf (track, *state);
             state->latency.store (effectLatencyOf (track));
 
             if (plan.kind != TrackPlan::Kind::midi && ! effectsHeld)
@@ -2936,13 +2936,17 @@ struct Studio::Impl final : private ValueTree::Listener,
         return total;
     }
 
-    float mainGainOf (const ValueTree& track)
+    /** A recorded track plays at its player's Main mix volume and pan, as they are now (a track of no one: at its own alone). */
+    void setMainGainOf (const ValueTree& track, TrackState& state)
     {
+        auto left = 1.0f, right = 1.0f;
+
         if (textOf (track, ids::kind) == "audio")
             if (auto* m = memberWithUid (textOf (track, ids::member)))
-                return Decibels::decibelsToGain (m->gainDb, -60.0f);
+                engine.mainGains (*m, left, right);
 
-        return 1.0f;
+        state.mainGainL.store (left, std::memory_order_relaxed);
+        state.mainGainR.store (right, std::memory_order_relaxed);
     }
 
     void timerCallback() override
@@ -2973,7 +2977,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             if (track.hasType (ids::TRACK))
                 if (const auto found = trackStates.find ((int) intOf (track, ids::id)); found != trackStates.end())
                 {
-                    found->second->mainGain.store (mainGainOf (track));
+                    setMainGainOf (track, *found->second);
                     found->second->latency.store (effectLatencyOf (track));   // (a plugin can change its own delay as it is set)
                 }
 
@@ -3063,6 +3067,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (testCapture != nullptr)
         {
             engine.masterStage().mixSink.store (nullptr);
+            engine.masterStage().monitorSink.store (nullptr);
             timeline.waitForAudioThread();
             testCapture.reset();
         }
@@ -3499,17 +3504,28 @@ struct Studio::Impl final : private ValueTree::Listener,
         else if (what == "capture")
         {
             // keeps what the main mix produces while the timeline rolls: {seconds} starts, {file} writes it out
+            // ({mix: a player's id}: what that player's own mix sends to its output instead; nothing if they have no mix)
             if (c.hasProperty ("seconds"))
             {
                 releaseTestCapture();
                 const auto rate = deviceRate() > 0.0 ? deviceRate() : 48000.0;
                 testCapture = std::make_unique<CaptureSink> (2, (int) (rate * jlimit (1.0, 1200.0, (double) c["seconds"])));
                 testCapture->gate = (bool) c["always"] ? nullptr : &timeline.now.rolling;   // (always: stopped too, to hear a tail)
-                engine.masterStage().mixSink.store (testCapture.get());
+
+                if (! c.hasProperty ("mix"))
+                {
+                    engine.masterStage().mixSink.store (testCapture.get());
+                }
+                else if (auto* listener = engine.find ((int) c["mix"]); listener != nullptr && listener->mixIndex >= 0)
+                {
+                    engine.masterStage().monitorSinkMix.store (listener->mixIndex);
+                    engine.masterStage().monitorSink.store (testCapture.get());
+                }
             }
             else if (testCapture != nullptr)
             {
                 engine.masterStage().mixSink.store (nullptr);
+                engine.masterStage().monitorSink.store (nullptr);
                 timeline.waitForAudioThread();
                 AudioBuffer<float> all;
                 const auto count = testCapture->pull (all);

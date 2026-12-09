@@ -677,11 +677,11 @@ public:
             MasterProcessor stage (clock);
             stage.prepareToPlay (48000.0, 512);
             stage.setMix (1, true, 1.0f, false, false);
-            stage.setSend (1, 3, 0.5f);                 // mix 1 hears slot 3 at half level
+            stage.setSend (1, 3, 0.5f, 0.5f);           // mix 1 hears slot 3 at half level
             stage.setMix (2, true, 2.0f, false, false);
             stage.setMix (3, true, 1.0f, false, true);   // mix 3 is going to a single output, so it is folded to mono
-            stage.setSend (3, 5, 1.0f);
-            stage.setSend (2, 3, 4.0f);                 // mix 2 hears it far too loud, to exercise its limiter
+            stage.setSend (3, 5, 1.0f, 1.0f);
+            stage.setSend (2, 3, 4.0f, 4.0f);           // mix 2 hears it far too loud, to exercise its limiter
             const auto channels = MasterProcessor::firstSendChannel + maxSlots * 2;
             AudioBuffer<float> buffer (channels, 512);
             MidiBuffer midi;
@@ -707,6 +707,209 @@ public:
                 report << ", mix " << mix << " " << String (buffer.getMagnitude (MasterProcessor::firstMixChannel + mix * 2, 0, 512), 3);
 
             std::cout << "MIXER slot 3 carries a 0.5 tone -> " << report << "  (expect main 0, mix 0 0, mix 1 0.25, mix 2 at the 0.891 ceiling, mix 3 0.4: left-only 0.8 folded to mono)" << std::endl;
+
+            // Pan and mute in a mix (docs/mixes-headroom-plan.md 1.4). Each line ends in "ok" or "WRONG".
+            {
+                const auto says = [] (const String& what, bool right, const String& detail = {})
+                {
+                    std::cout << "MIXPAN " << what << (detail.isNotEmpty() ? " (" + detail + ")" : String()) << ": " << (right ? "ok" : "WRONG") << std::endl;
+                };
+
+                // The law itself, and the gains the engine hands over: at the centre exactly the level's own gain, bit for bit.
+                float l = 0.0f, r = 0.0f;
+                panSides (0.0f, l, r);    says ("law centre 1, 1", l == 1.0f && r == 1.0f);
+                panSides (-1.0f, l, r);   says ("law left 1, 0", l == 1.0f && r == 0.0f);
+                panSides (1.0f, l, r);    says ("law right 0, 1", l == 0.0f && r == 1.0f);
+                panSides (0.5f, l, r);    says ("law half right 0.5, 1", l == 0.5f && r == 1.0f);
+                panSides (-0.25f, l, r);  says ("law quarter left 1, 0.75", l == 1.0f && r == 0.75f);
+                panSides (7.0f, l, r);    says ("law past the end counts as the end", l == 0.0f && r == 1.0f);
+                panSides (std::numeric_limits<float>::quiet_NaN(), l, r);   says ("law not a number counts as centre", l == 1.0f && r == 1.0f);
+
+                auto sameAsBefore = true, neverLouder = true;
+
+                for (float db = -70.0f; db <= 12.0f; db += 0.37f)
+                {
+                    const auto before = Decibels::decibelsToGain (db, -60.0f);   // what the engine handed over before there was a pan
+                    Engine::sendSides ({ db, 0.0f, false }, false, l, r);
+                    sameAsBefore = sameAsBefore && std::memcmp (&l, &before, sizeof (float)) == 0 && std::memcmp (&r, &before, sizeof (float)) == 0;
+                    Engine::mainSides (db, 0.0f, false, l, r);
+                    sameAsBefore = sameAsBefore && std::memcmp (&l, &before, sizeof (float)) == 0 && std::memcmp (&r, &before, sizeof (float)) == 0;
+
+                    for (float pan = -1.0f; pan <= 1.0f; pan += 0.125f)
+                    {
+                        Engine::sendSides ({ db, pan, false }, false, l, r);
+                        neverLouder = neverLouder && l <= before && r <= before && (l == before || r == before);
+                    }
+                }
+
+                says ("centre gains are bit for bit the gain without a pan (sends and Main mix, -70..12 dB)", sameAsBefore);
+                says ("no pan makes either side louder, and one side is always at the full level", neverLouder);
+                Engine::sendSides ({ -6.0f, -1.0f, true }, false, l, r);    says ("muted in a mix: 0, 0", l == 0.0f && r == 0.0f);
+                Engine::sendSides ({ -6.0f, -1.0f, false }, true, l, r);
+                says ("a mix on a single output uses the centre", l == Decibels::decibelsToGain (-6.0f, -60.0f) && r == l);
+                Engine::mainSides (-6.0f, 1.0f, true, l, r);
+                says ("the Main mix on a single output uses the centre", l == Decibels::decibelsToGain (-6.0f, -60.0f) && r == l);
+
+                // The master stage. Slot 3 carries the same tone on both sides (a mono instrument); slot 5 a different one on each.
+                Transport clock2;
+                MasterProcessor mixes (clock2);
+                mixes.prepareToPlay (48000.0, 512);
+                const auto level = 0.5f;
+                float monoL = 0.0f, monoR = 0.0f;
+                Engine::sendSides ({ 0.0f, -1.0f, false }, true, monoL, monoR);   // panned fully left, in a mix on a single output
+
+                mixes.setMix (0, true, 1.0f, false, false);   mixes.setSend (0, 3, level, level);            // centre
+                mixes.setMix (1, true, 1.0f, false, false);   mixes.setSend (1, 3, level, 0.0f);             // fully left
+                mixes.setMix (2, true, 1.0f, false, false);   mixes.setSend (2, 3, 0.0f, level);             // fully right
+                mixes.setMix (4, true, 1.0f, false, false);   mixes.setSend (4, 3, 0.0f, 0.0f);              // muted in this mix
+                mixes.setMix (5, true, 1.0f, false, true);    mixes.setSend (5, 3, monoL, monoR);            // single output, "panned" left
+                mixes.setMix (6, true, 1.0f, false, false);   mixes.setSend (6, 5, 1.0f, 0.0f);              // a stereo sound fully left
+                mixes.setMix (7, true, 1.0f, false, false);   mixes.setSend (7, 3, 1.0f, 1.0f);              // moved while it sounds, below
+
+                AudioBuffer<float> io (channels, 512), in (2, 512);
+                const auto out = [&io] (int mix, int side) { return io.getReadPointer (MasterProcessor::firstMixChannel + mix * 2 + side); };
+                const auto peakOf = [&io] (int mix, int side) { return io.getMagnitude (MasterProcessor::firstMixChannel + mix * 2 + side, 0, 512); };
+
+                const auto runBlock = [&] (int block)
+                {
+                    io.clear();
+
+                    for (int i = 0; i < 512; ++i)
+                    {
+                        const auto tone = 0.5f * std::sin ((float) (block * 512 + i) * 0.05f);
+                        in.setSample (0, i, tone);
+                        in.setSample (1, i, 0.25f * std::sin ((float) (block * 512 + i) * 0.031f));
+
+                        for (int ch = 0; ch < 2; ++ch)
+                            io.setSample (MasterProcessor::firstSendChannel + 3 * 2 + ch, i, tone);
+
+                        io.setSample (MasterProcessor::firstSendChannel + 5 * 2, i, tone);                   // slot 5: the tone on the left,
+                        io.setSample (MasterProcessor::firstSendChannel + 5 * 2 + 1, i, in.getSample (1, i)); // another on the right
+                    }
+
+                    mixes.processBlock (io, midi);
+                };
+
+                for (int block = 0; block < 4; ++block)
+                    runBlock (block);
+
+                auto exact = true, leftOnly = true, rightOnly = true, silent = true, monoSame = true, balance = true;
+
+                for (int i = 0; i < 512; ++i)
+                {
+                    const auto was = in.getSample (0, i) * level;   // what a mix was given before there was a pan: the signal times the level
+                    exact = exact && out (0, 0)[i] == was && out (0, 1)[i] == was;
+                    leftOnly = leftOnly && out (1, 0)[i] == was && out (1, 1)[i] == 0.0f;
+                    rightOnly = rightOnly && out (2, 0)[i] == 0.0f && out (2, 1)[i] == was;
+                    silent = silent && out (4, 0)[i] == 0.0f && out (4, 1)[i] == 0.0f;
+                    monoSame = monoSame && out (5, 0)[i] == in.getSample (0, i) && out (5, 1)[i] == in.getSample (0, i);   // (both sides of the same tone at 0 dB, halved and added)
+                    balance = balance && out (6, 0)[i] == in.getSample (0, i) && out (6, 1)[i] == 0.0f;                     // (the right side is dropped, not folded into the left)
+                }
+
+                says ("a centred send comes out sample for sample as the signal times its level", exact);
+                says ("panned fully left in one mix: that mix's left only", leftOnly, "left " + String (peakOf (1, 0), 3) + " right " + String (peakOf (1, 1), 3));
+                says ("panned fully right in another: its right only", rightOnly, "left " + String (peakOf (2, 0), 3) + " right " + String (peakOf (2, 1), 3));
+                says ("and unchanged in a mix that left it at the centre", exact, "left " + String (peakOf (0, 0), 3) + " right " + String (peakOf (0, 1), 3));
+                says ("muted in a mix: silent in that mix only", silent && exact, "muted " + String (peakOf (4, 0), 3) + " other " + String (peakOf (0, 0), 3));
+                says ("a mix on a single output ignores pan", monoSame, "left " + String (peakOf (5, 0), 3) + " right " + String (peakOf (5, 1), 3));
+                says ("a stereo sound fully left: its right side dropped, not folded in", balance);
+
+                // A pan moved while it sounds is ramped across the block: no sample jumps by more than the tone itself moves.
+                mixes.setSend (7, 3, 1.0f, 0.0f);
+                auto last = out (7, 1)[511];
+                runBlock (4);
+                auto biggestStep = 0.0f;
+
+                for (int i = 0; i < 512; ++i)
+                {
+                    biggestStep = jmax (biggestStep, std::abs (out (7, 1)[i] - last));
+                    last = out (7, 1)[i];
+                }
+
+                says ("a pan moved while it sounds is ramped, not jumped", biggestStep < 0.03f && std::abs (out (7, 1)[511]) < 0.002f && peakOf (7, 1) > 0.05f,
+                      "biggest step " + String (biggestStep, 4));
+                runBlock (5);
+                says ("and has arrived a block later", peakOf (7, 1) == 0.0f && peakOf (7, 0) > 0.4f);
+
+                // Each mix's own limiter read-out: a mix that is too loud reports it, the others stay idle.
+                mixes.setSend (2, 3, 0.0f, 4.0f);
+                for (int mix = 0; mix < maxMixes; ++mix)   mixes.readMixReduction (mix);
+                runBlock (6);
+                runBlock (7);
+                const auto pushed = mixes.readMixReduction (2), idle = mixes.readMixReduction (0);
+                says ("a mix that is too loud reports its own limiter, another stays idle", pushed < 0.9f && idle == 1.0f && mixes.readMixReduction (2) == 1.0f,
+                      "pushed " + String (pushed, 3) + " idle " + String (idle, 3));
+
+                // The volume stage (Main mix): centre exact, pan ramped to one side, and the meter before the volume.
+                GainProcessor volume;
+                volume.setPlayConfigDetails (2, 4, 48000.0, 512);
+                const auto gain = Decibels::decibelsToGain (-7.3f, -60.0f);
+                volume.setGain (gain, gain);
+                volume.prepareToPlay (48000.0, 512);
+                AudioBuffer<float> strip (4, 512);
+
+                const auto runStrip = [&] (int block)
+                {
+                    strip.clear();
+
+                    for (int i = 0; i < 512; ++i)
+                        for (int ch = 0; ch < 2; ++ch)
+                            strip.setSample (ch, i, 0.5f * std::sin ((float) (block * 512 + i) * 0.05f));
+
+                    in.copyFrom (0, 0, strip, 0, 0, 512);
+                    volume.processBlock (strip, midi);
+                };
+
+                runStrip (0);
+                auto stripExact = true, sendUntouched = true;
+
+                for (int i = 0; i < 512; ++i)
+                {
+                    stripExact = stripExact && strip.getSample (0, i) == in.getSample (0, i) * gain && strip.getSample (1, i) == in.getSample (0, i) * gain;
+                    sendUntouched = sendUntouched && strip.getSample (2, i) == in.getSample (0, i) && strip.getSample (3, i) == in.getSample (0, i);
+                }
+
+                says ("Main mix: a centred channel comes out sample for sample as the signal times its volume", stripExact);
+                volume.readPeak();
+                volume.readSendPeak();
+                float left = 0.0f, right = 0.0f;
+                Engine::mainSides (-7.3f, -1.0f, false, left, right);
+                volume.setGain (left, right);
+
+                for (int block = 1; block < 8; ++block)   // (the ramp is 30 ms: three blocks)
+                    runStrip (block);
+
+                auto pannedLeft = true;
+
+                for (int i = 0; i < 512; ++i)
+                {
+                    pannedLeft = pannedLeft && strip.getSample (0, i) == in.getSample (0, i) * gain && strip.getSample (1, i) == 0.0f;
+                    sendUntouched = sendUntouched && strip.getSample (2, i) == in.getSample (0, i) && strip.getSample (3, i) == in.getSample (0, i);
+                }
+
+                says ("Main mix: panned fully left, the left is unchanged and the right is silent", pannedLeft);
+                says ("the copy for the players' mixes is before the Main mix volume and pan", sendUntouched);
+                volume.setGain (0.0f, 0.0f);   // turned right down in the Main mix
+
+                for (int block = 8; block < 16; ++block)
+                    runStrip (block);
+
+                volume.readPeak();
+                volume.readSendPeak();
+                runStrip (16);
+                const auto after = volume.readPeak(), before = volume.readSendPeak();
+                says ("turned down in the Main mix, the meter before the volume still shows it", after == 0.0f && before > 0.49f,
+                      "after " + String (after, 3) + " before " + String (before, 3));
+                volume.setMuted (true);
+
+                for (int block = 17; block < 24; ++block)
+                    runStrip (block);
+
+                volume.readSendPeak();
+                runStrip (24);
+                says ("muted for everyone, it shows nothing", volume.readSendPeak() == 0.0f);
+            }
+
             quit();
             return;
         }

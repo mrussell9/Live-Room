@@ -330,8 +330,10 @@ GainProcessor::GainProcessor()
 
 void GainProcessor::prepareToPlay (double sampleRate, int)
 {
-    smoothed.reset (sampleRate, 0.03);
-    smoothed.setCurrentAndTargetValue (muted.load() ? 0.0f : gain.load());
+    smoothedL.reset (sampleRate, 0.03);
+    smoothedL.setCurrentAndTargetValue (muted.load() ? 0.0f : gainL.load());
+    smoothedR.reset (sampleRate, 0.03);
+    smoothedR.setCurrentAndTargetValue (muted.load() ? 0.0f : gainR.load());
     gate.reset (sampleRate, 0.03);
     gate.setCurrentAndTargetValue (muted.load() ? 0.0f : 1.0f);
 }
@@ -355,24 +357,36 @@ void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         trimNowR = wantR;
     }
 
-    // the monitor-mix feed: a copy taken before the volume, silenced only by mute
+    // the monitor-mix feed: a copy taken before the volume and the pan, silenced only by mute
     gate.setTargetValue (isMuted ? 0.0f : 1.0f);
     const auto gateStart = gate.getCurrentValue();
     const auto gateEnd = gate.skip (n);
 
     if (buffer.getNumChannels() >= 4)
-        for (int ch = 0; ch < 2; ++ch)
-            buffer.copyFromWithRamp (ch + 2, 0, buffer.getReadPointer (ch), n, gateStart, gateEnd);
+    {
+        auto sent = 0.0f;   // its own meter: what the players' mixes are given, whatever the Main mix volume is
 
-    smoothed.setTargetValue (isMuted ? 0.0f : gain.load());
-    const auto start = smoothed.getCurrentValue();
-    const auto end = smoothed.skip (n);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            buffer.copyFromWithRamp (ch + 2, 0, buffer.getReadPointer (ch), n, gateStart, gateEnd);
+            sent = jmax (sent, buffer.getMagnitude (ch + 2, 0, n));
+        }
+
+        if (sent > sendPeak.load (std::memory_order_relaxed))
+            sendPeak.store (sent, std::memory_order_relaxed);
+    }
+
+    // the Main mix volume and pan: one gain for each side, each ramped (at the centre the two are the same)
+    smoothedL.setTargetValue (isMuted ? 0.0f : gainL.load());
+    smoothedR.setTargetValue (isMuted ? 0.0f : gainR.load());
+    const float start[2] = { smoothedL.getCurrentValue(), smoothedR.getCurrentValue() };
+    const float end[2] = { smoothedL.skip (n), smoothedR.skip (n) };
 
     auto pk = 0.0f;
 
     for (int ch = 0; ch < jmin (2, buffer.getNumChannels()); ++ch)
     {
-        buffer.applyGainRamp (ch, 0, n, start, end);
+        buffer.applyGainRamp (ch, 0, n, start[ch], end[ch]);
         pk = jmax (pk, buffer.getMagnitude (ch, 0, n));
     }
 
@@ -451,6 +465,9 @@ MasterProcessor::MasterProcessor (Transport& t)
       transport (t)
 {
     mixEnvelope.fill (1.0f);
+
+    for (auto& lowest : mixReductions)
+        lowest.store (1.0f);
 }
 
 void MasterProcessor::setMix (int mix, bool active, float gain, bool click, bool mono)
@@ -619,7 +636,11 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         for (int i = 0; i < n; ++i)
             left[i] = right[i] = 0.5f * (left[i] + right[i]);
 
-    // Personal monitor mixes: each one is its own balance of the slots, plus the click, through its own limiter.
+    // (a test copy listening to one player's mix)
+    auto* monitor = monitorSink.load (std::memory_order_acquire);
+    const auto monitorMix = monitor != nullptr ? monitorSinkMix.load (std::memory_order_relaxed) : -1;
+
+    // Personal monitor mixes: each one is its own balance and placing of the slots, plus the click, through its own limiter.
     for (int mix = 0; mix < maxMixes; ++mix)
     {
         const auto outChannel = firstMixChannel + mix * 2;
@@ -629,13 +650,13 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
 
         buffer.clear (outChannel, 0, n);
         buffer.clear (outChannel + 1, 0, n);
-        auto* nowGains = &sendNow[(size_t) (mix * maxSlots)];
+        auto* nowGains = &sendNow[(size_t) (mix * maxSlots * 2)];   // [slot][side]
         const auto k = (size_t) mix;
 
         if (! (hasSends && mixActive[k].load()))
         {
-            for (int slot = 0; slot < maxSlots; ++slot)
-                nowGains[slot] = 0.0f;
+            for (int i = 0; i < maxSlots * 2; ++i)
+                nowGains[i] = 0.0f;
 
             mixGainNow[k] = mixGains[k].load();
             continue;
@@ -643,13 +664,18 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
 
         for (int slot = 0; slot < maxSlots; ++slot)
         {
-            const auto target = sendTargets[(size_t) (mix * maxSlots + slot)].load();
+            // This mix's level for the slot with this mix's pan in it: a gain for each side (the same at the centre).
+            const auto at = (size_t) ((mix * maxSlots + slot) * 2);
+            const auto targetL = sendTargets[at].load(), targetR = sendTargets[at + 1].load();
+            auto& nowL = nowGains[slot * 2];
+            auto& nowR = nowGains[slot * 2 + 1];
 
-            if (target > 0.0f || nowGains[slot] > 0.0f)   // fade to the new level across the block, so fader moves don't click
+            if (targetL > 0.0f || targetR > 0.0f || nowL > 0.0f || nowR > 0.0f)   // fade to the new level across the block, so fader and pan moves don't click
             {
-                buffer.addFromWithRamp (outChannel, 0, sends.getReadPointer (slot * 2), n, nowGains[slot], target);
-                buffer.addFromWithRamp (outChannel + 1, 0, sends.getReadPointer (slot * 2 + 1), n, nowGains[slot], target);
-                nowGains[slot] = target;
+                buffer.addFromWithRamp (outChannel, 0, sends.getReadPointer (slot * 2), n, nowL, targetL);
+                buffer.addFromWithRamp (outChannel + 1, 0, sends.getReadPointer (slot * 2 + 1), n, nowR, targetR);
+                nowL = targetL;
+                nowR = targetR;
             }
         }
 
@@ -659,7 +685,7 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         const auto gainStep = (gainTarget - mixGainNow[k]) / (float) n;
         const auto withClick = mixClick[k].load();
         const auto mono = mixMono[k].load();
-        auto g = mixGainNow[k], env = mixEnvelope[k], mixLoudest = 0.0f;
+        auto g = mixGainNow[k], env = mixEnvelope[k], mixLoudest = 0.0f, mixHardest = 1.0f;
 
         for (int i = 0; i < n; ++i)
         {
@@ -684,6 +710,7 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
             outL[i] = l * env;
             outR[i] = r * env;
             mixLoudest = jmax (mixLoudest, level * env);
+            mixHardest = jmin (mixHardest, env);
         }
 
         mixGainNow[k] = gainTarget;
@@ -691,6 +718,15 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
 
         if (mixLoudest > mixPeaks[k].load())
             mixPeaks[k].store (mixLoudest);
+
+        if (mixHardest < mixReductions[k].load (std::memory_order_relaxed))   // this mix's limiter, for its light
+            mixReductions[k].store (mixHardest, std::memory_order_relaxed);
+
+        if (mix == monitorMix)
+        {
+            const float* both[2] = { outL, outR };
+            monitor->push (both, 2, n);
+        }
     }
 }
 
@@ -1261,13 +1297,18 @@ void Engine::rememberLevels()
 {
     for (auto* listener : members)
         if (listener->ownerId == 0)
-            for (const auto& [channelId, db] : listener->sends)
+            for (const auto& [channelId, send] : listener->sends)
                 if (auto* source = find (channelId))
-                    if (const auto key = metKey (*listener, *source); metLevels.find (key) == metLevels.end() || ! approximatelyEqual (metLevels[key], db))
+                {
+                    const auto key = metKey (*listener, *source);
+
+                    if (const auto found = metLevels.find (key);
+                        found == metLevels.end() || ! approximatelyEqual (found->second.db, send.db) || ! approximatelyEqual (found->second.pan, send.pan))
                     {
-                        metLevels[key] = db;
+                        metLevels[key] = { send.db, send.pan };   // (the level and the place; never a mute: nobody comes back silenced in someone's ears)
                         metLevelsChanged = true;
                     }
+                }
 }
 
 void Engine::recallLevels (const Array<Member*>& arrivals)
@@ -1279,7 +1320,11 @@ void Engine::recallLevels (const Array<Member*>& arrivals)
             for (auto* source : members)
                 if (arrivals.contains (listener) || arrivals.contains (source))
                     if (const auto found = metLevels.find (metKey (*listener, *source)); found != metLevels.end())
-                        listener->sends[source->id] = found->second;
+                    {
+                        auto& send = listener->sends[source->id];
+                        send.db = found->second.db;
+                        send.pan = found->second.pan;
+                    }
 }
 
 AudioProcessorGraph::Node::Ptr Engine::makeFeed (Member& m)
@@ -1947,8 +1992,39 @@ void Engine::setInput (Member& m, int channel)
 void Engine::setGainDb (Member& m, float db)
 {
     m.gainDb = db;
-    static_cast<GainProcessor*> (m.gainNode->getProcessor())->setGain (Decibels::decibelsToGain (db, -60.0f));
+    pushMainGain (m);
     dirty = true;
+}
+
+void Engine::setPan (Member& m, float pan)
+{
+    m.pan = clampedPan (pan);
+    pushMainGain (m);
+    dirty = true;
+}
+
+void Engine::mainSides (float gainDb, float pan, bool monoOutput, float& left, float& right) noexcept
+{
+    // (a single output plays both sides added together: a pan there would only be a hidden volume, so the centre is used)
+    const auto gain = Decibels::decibelsToGain (gainDb, -60.0f);
+    panSides (monoOutput ? 0.0f : pan, left, right);
+    left *= gain;     // (at the centre: gain times exactly 1, which is the gain itself)
+    right *= gain;
+}
+
+void Engine::mainGains (const Member& m, float& left, float& right) const
+{
+    mainSides (m.gainDb, m.pan, mainIsMono(), left, right);
+}
+
+void Engine::pushMainGain (Member& m)
+{
+    if (m.gainNode == nullptr)
+        return;
+
+    float left, right;
+    mainGains (m, left, right);
+    static_cast<GainProcessor*> (m.gainNode->getProcessor())->setGain (left, right);
 }
 
 void Engine::setMuted (Member& m, bool muted)
@@ -2226,24 +2302,74 @@ int Engine::freeSlot() const
     return -1;   // the mixer is full: this one still plays in the main mix, but not in the monitor mixes
 }
 
-float Engine::sendDb (const Member& owner, int channelId) const
+Member::Send Engine::sendOf (const Member& owner, int channelId) const
 {
     const auto found = owner.sends.find (channelId);
-    return found != owner.sends.end() ? found->second : 0.0f;
+    return found != owner.sends.end() ? found->second : Member::Send();
+}
+
+float Engine::sendDb (const Member& owner, int channelId) const      { return sendOf (owner, channelId).db; }
+float Engine::sendPan (const Member& owner, int channelId) const     { return sendOf (owner, channelId).pan; }
+bool Engine::sendMuted (const Member& owner, int channelId) const    { return sendOf (owner, channelId).muted; }
+
+void Engine::rememberSend (const Member& owner, int channelId)
+{
+    if (auto* source = find (channelId))   // remembered by who they are, for when they next share a room
+    {
+        const auto send = sendOf (owner, channelId);
+        metLevels[metKey (owner, *source)] = { send.db, send.pan };
+        metLevelsChanged = true;
+    }
 }
 
 void Engine::setSendDb (Member& owner, int channelId, float db)
 {
-    owner.sends[channelId] = db;
-
-    if (auto* source = find (channelId))   // remembered by who they are, for when they next share a room
-    {
-        metLevels[metKey (owner, *source)] = db;
-        metLevelsChanged = true;
-    }
-
+    owner.sends[channelId].db = db;
+    rememberSend (owner, channelId);
     updateMixer();
     dirty = true;
+}
+
+void Engine::setSendPan (Member& owner, int channelId, float pan)
+{
+    if (channelId == studioChannelId)   // the song's playback is a finished stereo mix: it is not placed
+        return;
+
+    owner.sends[channelId].pan = clampedPan (pan);
+    rememberSend (owner, channelId);
+    updateMixer();
+    dirty = true;
+}
+
+void Engine::setSendMuted (Member& owner, int channelId, bool muted)
+{
+    owner.sends[channelId].muted = muted;   // (not remembered between people: see rememberLevels)
+    updateMixer();
+    dirty = true;
+}
+
+void Engine::setSend (Member& owner, int channelId, Member::Send send)
+{
+    send.pan = channelId == studioChannelId ? 0.0f : clampedPan (send.pan);
+    owner.sends[channelId] = send;
+    rememberSend (owner, channelId);
+    updateMixer();
+    dirty = true;
+}
+
+void Engine::sendSides (const Member::Send& send, bool monoOutput, float& left, float& right) noexcept
+{
+    if (send.muted)   // silent in this mix alone
+    {
+        left = right = 0.0f;
+        return;
+    }
+
+    // (a mix on a single output has both sides added together: its pans are kept but the centre is used)
+    const auto level = Decibels::decibelsToGain (send.db, -60.0f);
+    panSides (monoOutput ? 0.0f : send.pan, left, right);
+    left *= level;    // (at the centre: level times exactly 1, which is the level itself)
+    right *= level;
 }
 
 void Engine::setMixLevelDb (Member& owner, float db)
@@ -2352,7 +2478,11 @@ void Engine::updateMixer()
     for (auto* m : members)
         m->mixIndex = (m->ownerId == 0 && next < maxMixes) ? next++ : -1;
 
-    stage->setMainMono (mainOutput >= 0 && ! isStereoOutput (mainOutput));
+    stage->setMainMono (mainIsMono());
+
+    for (auto* m : members)   // (the Main mix may have moved between a single output and a pair: a pan counts only on a pair)
+        pushMainGain (*m);
+
     String routing;
     routing << "main>" << mainOutput << ";";
 
@@ -2365,22 +2495,23 @@ void Engine::updateMixer()
                 owner = m;
 
         const auto active = owner != nullptr && owner->mixOutput >= 0;
-        stage->setMix (mix, active, active ? Decibels::decibelsToGain (owner->mixLevelDb, -60.0f) : 0.0f, active && owner->mixClick,
-                       active && ! isStereoOutput (owner->mixOutput));
+        const auto mono = active && mixIsMono (*owner);
+        stage->setMix (mix, active, active ? Decibels::decibelsToGain (owner->mixLevelDb, -60.0f) : 0.0f, active && owner->mixClick, mono);
 
         for (int slot = 0; slot < maxSlots; ++slot)
         {
-            auto gain = 0.0f;
+            // This mix's level and pan for the slot, as a gain for each side; nothing when it is muted in this mix.
+            auto left = 0.0f, right = 0.0f;
 
             if (active)
                 for (auto* m : members)
                     if (m->slot == slot)
-                        gain = Decibels::decibelsToGain (sendDb (*owner, m->id), -60.0f);
+                        sendSides (sendOf (*owner, m->id), mono, left, right);
 
             if (active && slot == studioSlot)   // the Studio's recorded tracks, heard like one more instrument
-                gain = Decibels::decibelsToGain (sendDb (*owner, studioChannelId), -60.0f);
+                sendSides (sendOf (*owner, studioChannelId), mono, left, right);
 
-            stage->setSend (mix, slot, gain);
+            stage->setSend (mix, slot, left, right);
         }
 
         if (active)
@@ -2719,8 +2850,21 @@ void Engine::updateMeters()
     masterLevel = jmax (out->readPeak(), masterLevel * 0.85f);
 
     for (auto* m : members)
+    {
         if (m->mixIndex >= 0)
+        {
             m->mixMeter = jmax (out->readMixPeak (m->mixIndex), m->mixMeter * 0.85f);
+            m->mixLimiterDb = jmax (-Decibels::gainToDecibels (out->readMixReduction (m->mixIndex), -60.0f), m->mixLimiterDb * 0.8f);   // (as the Main mix's, below)
+
+            if (m->mixLimiterDb < 0.05f)
+                m->mixLimiterDb = 0.0f;
+        }
+        else
+        {
+            m->mixLimiterDb = 0.0f;
+        }
+    }
+
     limiterDb = jmax (-Decibels::gainToDecibels (out->readReduction(), -60.0f), limiterDb * 0.8f);
 
     if (masterLevel < 0.0005f)   masterLevel = 0.0f;
@@ -2728,11 +2872,17 @@ void Engine::updateMeters()
 
     for (auto* m : members)
     {
-        const auto pk = static_cast<GainProcessor*> (m->gainNode->getProcessor())->readPeak();
+        auto* stage = static_cast<GainProcessor*> (m->gainNode->getProcessor());
+        const auto pk = stage->readPeak();
         m->level = jmax (pk, m->level * 0.85f);
 
         if (m->level < 0.0005f)
             m->level = 0.0f;
+
+        m->sendLevel = jmax (stage->readSendPeak(), m->sendLevel * 0.85f);   // before the Main mix volume: what the players' mixes are given
+
+        if (m->sendLevel < 0.0005f)
+            m->sendLevel = 0.0f;
     }
 }
 
@@ -2852,6 +3002,10 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
         e->setAttribute ("inputRight", m.inputRight);
 
     e->setAttribute ("gainDb", m.gainDb);
+
+    if (m.pan != 0.0f)   // (no attribute: the centre, as in every band saved before there was a pan)
+        e->setAttribute ("pan", m.pan);
+
     e->setAttribute ("muted", m.muted);
 
     if (m.moduleSound)
@@ -2863,11 +3017,17 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
         e->setAttribute ("mixLevelDb", m.mixLevelDb);
         e->setAttribute ("mixClick", m.mixClick);
 
-        for (auto& [channelId, db] : m.sends)
+        for (auto& [channelId, s] : m.sends)
         {
             auto* send = e->createNewChildElement ("Send");
             send->setAttribute ("to", channelId);
-            send->setAttribute ("db", db);
+            send->setAttribute ("db", s.db);
+
+            if (s.pan != 0.0f)   // (no attribute: the centre, and not muted in this mix)
+                send->setAttribute ("pan", s.pan);
+
+            if (s.muted)
+                send->setAttribute ("muted", true);
         }
     }
 
@@ -3025,6 +3185,7 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
         m.inputChannel = -1;
 
     m.muted = e.getBoolAttribute ("muted");
+    m.pan = clampedPan ((float) e.getDoubleAttribute ("pan", 0.0));   // (handed to the volume stage by setGainDb, below)
     m.moduleSound = e.getBoolAttribute ("moduleSound");
     m.mixOutput = e.getIntAttribute ("mixOutput", -1);
 
@@ -3035,7 +3196,12 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
     m.sends.clear();
 
     for (auto* send : e.getChildWithTagNameIterator ("Send"))
-        m.sends[send->getIntAttribute ("to")] = (float) send->getDoubleAttribute ("db", 0.0);
+    {
+        const auto to = send->getIntAttribute ("to");
+        m.sends[to] = { (float) send->getDoubleAttribute ("db", 0.0),
+                        to == studioChannelId ? 0.0f : clampedPan ((float) send->getDoubleAttribute ("pan", 0.0)),
+                        send->getBoolAttribute ("muted") };
+    }
 
     if (withVelocityCurves)   // (not from a scene: recalling one leaves the member's curves as they are)
     {
@@ -3328,11 +3494,14 @@ void Engine::save()
     {
         XmlElement levels ("Levels");
 
-        for (const auto& [key, db] : metLevels)
+        for (const auto& [key, met] : metLevels)
         {
             auto* e = levels.createNewChildElement ("Level");
             e->setAttribute ("between", key);
-            e->setAttribute ("db", db);
+            e->setAttribute ("db", met.db);
+
+            if (met.pan != 0.0f)   // (no attribute: the centre)
+                e->setAttribute ("pan", met.pan);
         }
 
         levels.writeTo (metLevelsFile());
@@ -3346,7 +3515,7 @@ void Engine::load()
 {
     if (const auto levels = parseXML (metLevelsFile()))
         for (auto* e : levels->getChildWithTagNameIterator ("Level"))
-            metLevels[e->getStringAttribute ("between")] = (float) e->getDoubleAttribute ("db", 0.0);
+            metLevels[e->getStringAttribute ("between")] = { (float) e->getDoubleAttribute ("db", 0.0), clampedPan ((float) e->getDoubleAttribute ("pan", 0.0)) };
 
     auto root = parseXML (dataDir.getChildFile ("session.xml"));
 

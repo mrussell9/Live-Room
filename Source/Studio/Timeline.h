@@ -176,7 +176,7 @@ struct TrackState   // lives as long as the track does, across snapshots
 {
     std::atomic<float> peak { 0.0f };
     std::atomic<CaptureSink*> stem { nullptr };   // export: this track's own file
-    std::atomic<float> mainGain { 1.0f };          // an audio track's player's volume in the main mix, as it is now (see StudioMix)
+    std::atomic<float> mainGainL { 1.0f }, mainGainR { 1.0f };   // an audio track's player's volume and pan in the main mix, as they are now: a gain for each side (see StudioMix)
 
     std::atomic<int> latency { 0 };                // how late the track's effects deliver its sound, in samples: its clips are read that far ahead
 

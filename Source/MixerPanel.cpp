@@ -937,14 +937,15 @@ void MixerPanel::copyMix (int toMixId, int fromMixId)
 
     for (const auto& c : channels)
     {
-        undoSends[c.id] = engine.sendDb (*to, c.id);
-        float db = 0.0f;
+        // level, pan and "mute in this mix" travel together (docs/mixes-headroom-plan.md 1.5)
+        const auto before = engine.sendOf (*to, c.id);
+        undoSends[c.id] = before;
+        Member::Send send { before.db, 0.0f, false };   // (the song has no Main mix level: copying from the Main mix leaves its level, and like every channel then it is not muted in this mix)
 
-        if (from != nullptr)                           db = engine.sendDb (*from, c.id);
-        else if (auto* m = engine.find (c.id))         db = m->gainDb;   // (the Main mix: each channel's own level; sends are before that fader)
-        else                                           db = engine.sendDb (*to, c.id);   // (the song has no Main mix level: it stays)
+        if (from != nullptr)                           send = engine.sendOf (*from, c.id);
+        else if (auto* m = engine.find (c.id))         send = { m->gainDb, engine.pan (*m), false };   // (the Main mix: each channel's own level and pan; it has no mute of this kind. Sends are before that fader)
 
-        engine.setSendDb (*to, c.id, db);
+        engine.setSend (*to, c.id, send);
     }
 
     engine.sendChangeMessage();
@@ -958,9 +959,9 @@ void MixerPanel::undoCopy()
 
     if (to != nullptr)
     {
-        for (const auto& [id, db] : undoSends)
+        for (const auto& [id, send] : undoSends)
             if (id == Engine::studioChannelId || engine.find (id) != nullptr)
-                engine.setSendDb (*to, id, db);
+                engine.setSend (*to, id, send);
 
         engine.sendChangeMessage();
         say (words::uncopied (to->name));

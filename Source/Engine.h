@@ -4,6 +4,7 @@
 #include "Studio/Timeline.h"
 #include "Studio/Probe.h"
 #include "SecondInput.h"
+#include "PanLaw.h"
 
 namespace studio { class Studio; }
 
@@ -46,7 +47,7 @@ private:
 };
 
 //==============================================================================
-/** Stereo volume/mute stage with a peak meter, placed after each member's plugin. */
+/** Stereo volume/pan/mute stage with a peak meter, placed after each member's plugin. */
 class GainProcessor final : public AudioProcessor
 {
 public:
@@ -54,9 +55,13 @@ public:
 
     RecorderTap tap;              // this member's own track, when recording separate files
 
-    void setGain (float linear)   { gain.store (linear); }
+    /*  The Main mix volume with the Main mix pan already worked into it (see panSides): one gain for each side,
+        worked out on the message thread. Both are ramped. At the centre the two are the same number.
+    */
+    void setGain (float left, float right)   { gainL.store (left); gainR.store (right); }
     void setMuted (bool m)        { muted.store (m); }
-    float readPeak()              { return peak.exchange (0.0f); }
+    float readPeak()              { return peak.exchange (0.0f); }       // after the Main mix volume and pan
+    float readSendPeak()          { return sendPeak.exchange (0.0f); }   // what the players' mixes are given: before that volume and pan, after mute
 
     /*  For the Studio. `wetSink` records what comes in (after the plugin, before any volume); `stemSink` takes
         what goes out, when the timeline is exported track by track. The trim is the volume and pan of the
@@ -65,9 +70,9 @@ public:
     std::atomic<studio::CaptureSink*> wetSink { nullptr }, stemSink { nullptr };
     void setTrim (float left, float right)   { trimL.store (left, std::memory_order_relaxed); trimR.store (right, std::memory_order_relaxed); }
 
-    /*  Channels 0-1 carry the signal after this member's volume, for the main mix.
-        Channels 2-3 carry it before the volume (but still silenced by mute), for the personal
-        monitor mixes, so each musician's own balance is independent of the main one.
+    /*  Channels 0-1 carry the signal after this member's volume and pan, for the main mix.
+        Channels 2-3 carry it before the volume and pan (but still silenced by mute), for the personal
+        monitor mixes, so each musician's own balance and placing is independent of the main one.
     */
 
     const String getName() const override                 { return "Gain"; }
@@ -88,9 +93,9 @@ public:
     void setStateInformation (const void*, int) override  {}
 
 private:
-    std::atomic<float> gain { 1.0f }, peak { 0.0f };
+    std::atomic<float> gainL { 1.0f }, gainR { 1.0f }, peak { 0.0f }, sendPeak { 0.0f };
     std::atomic<bool> muted { false };
-    SmoothedValue<float> smoothed { 1.0f }, gate { 1.0f };
+    SmoothedValue<float> smoothedL { 1.0f }, smoothedR { 1.0f }, gate { 1.0f };
     std::atomic<float> trimL { 1.0f }, trimR { 1.0f };
     float trimNowL = 1.0f, trimNowR = 1.0f;
 };
@@ -180,10 +185,26 @@ public:
         after them come a stereo pair for every monitor mix, each with its own balance, level and limiter.
     */
     static constexpr int firstSendChannel = 2, firstMixChannel = 2;
-    void setSend (int mix, int slot, float level)  { sendTargets[(size_t) (mix * maxSlots + slot)].store (level); }
+    /*  How much of a slot one mix hears, on each side: the send level with that mix's own pan worked into it
+        (see panSides), 0 and 0 when the slot is muted in that mix. Worked out on the message thread; the audio
+        thread ramps each side to it across a block.
+    */
+    void setSend (int mix, int slot, float left, float right)
+    {
+        const auto at = (size_t) ((mix * maxSlots + slot) * 2);
+        sendTargets[at].store (left);
+        sendTargets[at + 1].store (right);
+    }
     void setMix (int mix, bool active, float gain, bool click, bool mono);
     void setMainMono (bool mono)                   { mainMono.store (mono); }   // fold the main mix to one channel on its way out
     float readMixPeak (int mix)                    { return mixPeaks[(size_t) mix].exchange (0.0f); }
+    float readMixReduction (int mix)               { return mixReductions[(size_t) mix].exchange (1.0f); }   // that mix's own limiter: its lowest gain since the last call (1 = idle)
+
+    /*  A test copy's ear in one player's mix: what that mix sends to its output (after its level, mono fold,
+        click and limiter). Attached and taken away like mixSink; `monitorSinkMix` is set before the sink is.
+    */
+    std::atomic<studio::CaptureSink*> monitorSink { nullptr };
+    std::atomic<int> monitorSinkMix { 0 };
 
     const String getName() const override                 { return "Master"; }
     void prepareToPlay (double sampleRate, int) override;
@@ -215,9 +236,9 @@ private:
     float clickLevel = 0.0f, clickPhase = 0.0f, clickStep = 0.0f, clickDecay = 0.999f;
 
     // monitor mixes
-    std::array<std::atomic<float>, maxMixes * maxSlots> sendTargets {};
-    std::array<float, maxMixes * maxSlots> sendNow {};
-    std::array<std::atomic<float>, maxMixes> mixGains {}, mixPeaks {};
+    std::array<std::atomic<float>, maxMixes * maxSlots * 2> sendTargets {};   // [mix][slot][side]
+    std::array<float, maxMixes * maxSlots * 2> sendNow {};
+    std::array<std::atomic<float>, maxMixes> mixGains {}, mixPeaks {}, mixReductions {};
     std::array<std::atomic<bool>, maxMixes> mixActive {}, mixClick {}, mixMono {};
     std::atomic<bool> mainMono { false };
     std::array<float, maxMixes> mixGainNow {}, mixEnvelope {};
@@ -408,6 +429,7 @@ struct Member
 
     int inputChannel = 0;                // device input feeding the plugin, -1 for none
     float gainDb = 0.0f;
+    float pan = 0.0f;                    // where it sits in the Main mix: -1 left .. 0 centre .. +1 right (see panSides). Set with Engine::setPan
     bool muted = false;
     bool moduleSound = false;            // drums: the kit module's own sound (its stereo input pair) is heard, and the plugin stays loaded but silent
     bool hearsModule() const { return type == InstrumentType::drums && moduleSound && plugin && inputChannel >= 0 && inputRight >= 0; }
@@ -421,8 +443,20 @@ struct Member
     int mixOutput = -1;                  // where it plays from: an output code (see Engine::outputChoices), or -1 for off
     float mixLevelDb = 0.0f;
     bool mixClick = true;                // whether they hear the click
-    std::map<int, float> sends;          // their level for each instrument, by its id, in dB (0 if not listed)
+    /*  What they hear of one instrument in their own mix: its level in dB, where it sits (-1 left .. +1 right)
+        and whether it is silent in this mix alone ("mute in this mix": nobody else's ears change). By the
+        instrument's id; one not listed is at 0 dB, in the centre, not muted. Set through the Engine's setters.
+    */
+    struct Send
+    {
+        float db = 0.0f, pan = 0.0f;
+        bool muted = false;
+        bool operator== (const Send& o) const   { return approximatelyEqual (db, o.db) && approximatelyEqual (pan, o.pan) && muted == o.muted; }
+        bool operator!= (const Send& o) const   { return ! operator== (o); }
+    };
+    std::map<int, Send> sends;
     float mixMeter = 0.0f;
+    float mixLimiterDb = 0.0f;           // how hard their mix's own limiter is working right now, in dB of reduction (0 = idle)
 
     AudioProcessorGraph::Node::Ptr pluginNode, gainNode;
     AudioProcessorGraph::Node::Ptr tapNode;    // an OutputTap, while the plugin has more than one pair of outputs
@@ -434,7 +468,8 @@ struct Member
     std::shared_ptr<studio::MidiRoute> midiRoute;
     AudioProcessorGraph::Node::Ptr feedNode;   // stands between the input and the plugin: the Studio's way in (Studio/Timeline.h)
     std::unique_ptr<DocumentWindow> window;
-    float level = 0.0f;                  // smoothed meter value for the UI
+    float level = 0.0f;                  // smoothed meter value for the UI: after the Main mix volume and pan
+    float sendLevel = 0.0f;              // the same for what the players' mixes are given: before the Main mix volume and pan, after mute
 
     bool isInstrumentPlugin() const      { return plugin && plugin->isInstrument; }
 
@@ -697,6 +732,20 @@ public:
     void setGainDb (Member&, float db);
     void setMuted (Member&, bool);
 
+    /*  Where an instrument sits in the Main mix: -1 left .. 0 centre .. +1 right, on the Studio's pan law (PanLaw.h).
+        Kept and saved whatever the Main mix plays from; while that is a single output it is not applied (centre
+        is used: see mainIsMono), and it comes back when a stereo pair is chosen. Takes play back with it.
+        Like setGainDb it sends no change message.
+    */
+    float pan (const Member& m) const    { return m.pan; }
+    void setPan (Member&, float pan);
+    bool mainIsMono() const              { return mainOutput >= 0 && ! isStereoOutput (mainOutput); }
+
+    /** The Main mix gain of each side of an instrument as it is now: its volume times its pan (centre when the
+        Main mix plays from a single output). At the centre both are exactly the volume's own gain. */
+    void mainGains (const Member&, float& left, float& right) const;
+    static void mainSides (float gainDb, float pan, bool monoOutput, float& left, float& right) noexcept;
+
     // Recording: the full mix, plus (optionally) a separate file for every member who has a plugin.
     void startRecording();
     void stopRecording();
@@ -718,6 +767,26 @@ public:
     // Personal monitor mixes: each band member's own balance of everything, on their own output pair.
     float sendDb (const Member& owner, int channelId) const;
     void setSendDb (Member& owner, int channelId, float db);
+
+    /*  In a player's own mix, each channel also has a place (pan, -1..1, the same law as the Main mix) and a mute
+        of its own ("mute in this mix"): both change that mix and nobody else's ears. The song's playback
+        (studioChannelId) is a finished stereo mix: it has no pan, and setSendPan refuses it. A mix that plays
+        from a single output (mixIsMono) keeps its pans but uses the centre. A pan between two people is
+        remembered like their level (levels.xml); a mute is not. None of these sends a change message.
+    */
+    float sendPan (const Member& owner, int channelId) const;
+    void setSendPan (Member& owner, int channelId, float pan);
+    bool sendMuted (const Member& owner, int channelId) const;
+    void setSendMuted (Member& owner, int channelId, bool muted);
+    bool mixIsMono (const Member& owner) const   { return owner.mixOutput >= 0 && ! isStereoOutput (owner.mixOutput); }
+
+    /*  All three at once (Copy mix from, and its undo): level, pan and mute of one channel in one mix. */
+    Member::Send sendOf (const Member& owner, int channelId) const;
+    void setSend (Member& owner, int channelId, Member::Send);
+
+    /** The gain of each side that a mix is given for one send: level times pan (centre on a single output),
+        nothing when muted in that mix. At the centre both are exactly the level's own gain. */
+    static void sendSides (const Member::Send&, bool monoOutput, float& left, float& right) noexcept;
     void setMixOutput (Member& owner, int outputCode);
 
     /*  Where a mix plays from is stored as an output code: -1 is off; 0, 1, 2... is a single output
@@ -786,7 +855,8 @@ private:
         people are in the room together again each hears the other as they last had them. People who have
         never met start at the usual level.
     */
-    std::map<String, float> metLevels;   // "listener's uid|instrument's uid" -> dB
+    struct Met { float db = 0.0f, pan = 0.0f; };
+    std::map<String, Met> metLevels;     // "listener's uid|instrument's uid" -> the level (dB) and the place (pan) last used
     bool metLevelsChanged = false, madeUids = false;
     static String metKey (const Member& listener, const Member& source)   { return listener.uid + "|" + source.uid; }
     void rememberLevels();                           // notes every level set in the room as it stands
@@ -797,6 +867,8 @@ private:
     void rewire (Member&);
     void rewireAll();
     void updateMixer();
+    void pushMainGain (Member&);         // hands the member's volume stage its Main mix gain for each side
+    void rememberSend (const Member& owner, int channelId);
     void placeAmp (Member&);             // finds a free spot in the backline for a guitar or bass amp
     void updateBackline();               // gives every amp in use a spot, and frees the spots of amps no longer used
     int freeSlot() const;

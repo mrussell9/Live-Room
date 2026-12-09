@@ -84,7 +84,7 @@ private:
     */
     float moreMe (int mixId) const;
     String setMoreMe (int mixId, float target);
-    void copyMix (int toMixId, int fromMixId);       // send levels only; from 0: each channel as it stands in the Main mix
+    void copyMix (int toMixId, int fromMixId);       // each channel's level, pan and mute in this mix; from 0: as it stands in the Main mix (level and pan, no mute)
     void undoCopy();
     bool canUndoCopy() const               { return undoMix != 0 && undoMix == selectedMix && ! undoSends.empty(); }
     void showCopyMenu();
@@ -142,7 +142,7 @@ private:
 
     // what Copy mix replaced, so it can be brought back (one step; there is no mix history in the engine)
     int undoMix = 0;
-    std::map<int, float> undoSends;
+    std::map<int, Member::Send> undoSends;           // (level, pan and mute in this mix, as they were)
 
     // the band under it, the strips, and the mix's own strip pinned at the right
     Rectangle<int> bandArea;

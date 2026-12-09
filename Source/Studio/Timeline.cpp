@@ -1,5 +1,6 @@
 #include "Timeline.h"
 #include "../Engine.h"
+#include "../PanLaw.h"
 
 namespace studio
 {
@@ -12,14 +13,14 @@ float towards (float value, float target, float most) noexcept
 }
 
 /** Track volume and pan as the gain of each side. Centre is full on both sides, so a recording plays back
-    at the level it was made.
+    at the level it was made. The pan law is the one the Main mix and the players' mixes use (PanLaw.h).
 */
 void sideGains (const TrackPlan& track, int64 t, float& left, float& right) noexcept
 {
     const auto gain = Decibels::decibelsToGain (track.gainDb.at (t), -90.0f);
-    const auto pan = jlimit (-1.0f, 1.0f, track.pan.at (t));
-    left = gain * jmin (1.0f, 1.0f - pan);
-    right = gain * jmin (1.0f, 1.0f + pan);
+    panSides (track.pan.at (t), left, right);
+    left *= gain;
+    right *= gain;
 }
 
 bool silencedByRecording (const TrackPlan& track, const Timeline::Block& b) noexcept
@@ -1253,14 +1254,14 @@ bool StudioMix::renderTrack (const TrackPlan& track, const Timeline::Block& b, i
         FloatVectorOperations::copy (right, io.getReadPointer (effect.outs == 1 ? 0 : 1), n);
     }
 
-    // What was recorded was taken before the player's volume in the main mix, so that volume is applied
-    // here: a take plays back with the balance the main mix has, like a MIDI track (which passes through
-    // the player's own volume stage). The track's own volume and pan are on top of it.
-    const auto mainGain = st.mainGain.load (std::memory_order_relaxed);
+    // What was recorded was taken before the player's volume and pan in the main mix, so those are applied
+    // here: a take plays back with the balance and the placing the main mix has, like a MIDI track (which
+    // passes through the player's own volume stage). The track's own volume and pan are on top of it.
+    const auto mainGainL = st.mainGainL.load (std::memory_order_relaxed), mainGainR = st.mainGainR.load (std::memory_order_relaxed);
     float endL, endR;
     sideGains (track, b.pos + n, endL, endR);
-    endL *= mainGain;
-    endR *= mainGain;
+    endL *= mainGainL;
+    endR *= mainGainR;
 
     if (! b.rolling)
     {
@@ -1277,8 +1278,8 @@ bool StudioMix::renderTrack (const TrackPlan& track, const Timeline::Block& b, i
     else if (! st.primed || b.flush)
     {
         sideGains (track, b.pos, st.gainL, st.gainR);
-        st.gainL *= mainGain;
-        st.gainR *= mainGain;
+        st.gainL *= mainGainL;
+        st.gainR *= mainGainR;
         st.primed = true;
     }
 

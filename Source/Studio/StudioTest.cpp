@@ -25,6 +25,10 @@
                                     output, openoutput, closemenu, clicktick, mutedlink, dump <file.json>; and (MainComponent::testMixer) hover <x> <y>,
                                     unhover, windowkey <key> (a key as the whole window gets it)
       do stagetab <words>           the Stage tab (StagePanel::test), with the same hover, unhover and windowkey
+      do engine <words>             the mix engine itself, with no screen (docs/mixes-headroom-plan.md): pan <id> <-1..1> (Main mix),
+                                    sendpan <owner> <id> <-1..1>, sendmute <owner> <id> <on|off> (a player's mix),
+                                    mainoutput <code|off>, dump <file.json> (every pan, send, mute in a mix, single-output state,
+                                    each mix's limiter and each channel's meter before and after the Main mix volume)
       type <text>                   replaces what is in the text field that is open (a rename, the tempo, a name panel)
       editkey <description>         a key pressed while that field has the keyboard: the field first, then whatever is above it
       do nameproject <new|rename> <name>     what the project-name panel does when its button is pressed
@@ -369,6 +373,12 @@ private:
                     errors << window->testMixer (rest);
                 }
             }
+            else if (verb == "engine")
+            {
+                StringArray rest (words);
+                rest.removeRange (0, 2);
+                errors << testEngine (rest);
+            }
             else if (verb == "stagetab")
             {
                 // the Stage tab (StagePanel::test): select, live, mute, state, menu, warning, drag, scene, ..., dump <file.json>
@@ -415,6 +425,124 @@ private:
         {
             errors << "unknown: " << line << "\n";
         }
+    }
+
+    /*  The mix engine with no screen in between: what the Mixes tab and the phones will call (Engine.h: setPan,
+        setSendPan, setSendMuted, mainIsMono, mixIsMono, Member::mixLimiterDb, Member::sendLevel).
+    */
+    String testEngine (const StringArray& w)
+    {
+        auto& engine = view.engine;
+        const auto verb = w[0];
+        const auto person = [&engine] (const String& id) { auto* m = engine.find (id.getIntValue()); return m != nullptr && m->ownerId == 0 ? m : nullptr; };
+
+        if (verb == "pan")
+        {
+            auto* m = engine.find (w[1].getIntValue());
+
+            if (m == nullptr)
+                return "no such channel: " + w[1] + "\n";
+
+            engine.setPan (*m, w[2].getFloatValue());
+        }
+        else if (verb == "sendpan" || verb == "sendmute")
+        {
+            auto* owner = person (w[1]);
+
+            if (owner == nullptr)
+                return "no such player: " + w[1] + "\n";
+
+            if (verb == "sendpan")   engine.setSendPan (*owner, w[2].getIntValue(), w[3].getFloatValue());
+            else                     engine.setSendMuted (*owner, w[2].getIntValue(), w[3] == "on");
+        }
+        else if (verb == "mainoutput")
+        {
+            engine.setMainOutput (w[1] == "off" ? -1 : w[1].getIntValue());
+        }
+        else if (verb == "dump")
+        {
+            auto* root = new DynamicObject();
+            root->setProperty ("mainMono", engine.mainIsMono());
+            root->setProperty ("mainOutput", engine.mainOutput);
+            root->setProperty ("limiterDb", engine.limiterDb);
+            Array<var> channels, mixes, outputs;
+
+            for (const auto code : engine.outputChoices())
+                outputs.add (code);
+
+            root->setProperty ("outputChoices", outputs);
+
+            for (auto* m : engine.members)
+            {
+                float left = 0.0f, right = 0.0f;
+                engine.mainGains (*m, left, right);
+                auto* o = new DynamicObject();
+                o->setProperty ("id", m->id);
+                o->setProperty ("owner", m->ownerId);
+                o->setProperty ("name", m->name);
+                o->setProperty ("uid", m->uid);
+                o->setProperty ("slot", m->slot);
+                o->setProperty ("gainDb", m->gainDb);
+                o->setProperty ("pan", engine.pan (*m));
+                o->setProperty ("gainLeft", left);        // (what the volume stage was handed for each side)
+                o->setProperty ("gainRight", right);
+                o->setProperty ("muted", m->muted);
+                o->setProperty ("standby", m->standby);
+                o->setProperty ("level", m->level);          // after the Main mix volume and pan
+                o->setProperty ("sendLevel", m->sendLevel);  // before them: what the players' mixes are given
+                channels.add (var (o));
+            }
+
+            for (auto* owner : engine.members)
+            {
+                if (owner->ownerId != 0)
+                    continue;
+
+                auto* o = new DynamicObject();
+                o->setProperty ("owner", owner->id);
+                o->setProperty ("name", owner->name);
+                o->setProperty ("mixIndex", owner->mixIndex);
+                o->setProperty ("output", owner->mixOutput);
+                o->setProperty ("mono", engine.mixIsMono (*owner));
+                o->setProperty ("levelDb", owner->mixLevelDb);
+                o->setProperty ("level", owner->mixMeter);
+                o->setProperty ("limiterDb", owner->mixLimiterDb);
+                Array<var> sends;
+
+                const auto add = [&] (int id)
+                {
+                    float left = 0.0f, right = 0.0f;
+                    Engine::sendSides (engine.sendOf (*owner, id), engine.mixIsMono (*owner), left, right);
+                    auto* s = new DynamicObject();
+                    s->setProperty ("id", id);
+                    s->setProperty ("db", engine.sendDb (*owner, id));
+                    s->setProperty ("pan", engine.sendPan (*owner, id));
+                    s->setProperty ("mutedHere", engine.sendMuted (*owner, id));
+                    s->setProperty ("gainLeft", left);
+                    s->setProperty ("gainRight", right);
+                    sends.add (var (s));
+                };
+
+                for (auto* m : engine.members)
+                    add (m->id);
+
+                add (Engine::studioChannelId);
+                o->setProperty ("sends", sends);
+                mixes.add (var (o));
+            }
+
+            root->setProperty ("channels", channels);
+            root->setProperty ("mixes", mixes);
+            File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
+            return {};
+        }
+        else
+        {
+            return "unknown: engine " + w.joinIntoString (" ") + "\n";
+        }
+
+        engine.sendChangeMessage();
+        return {};
     }
 
     var describe()
