@@ -1,6 +1,6 @@
 # Real-time rules
 
-Rules for any code that runs on the audio thread, taken from what the code already does and from standard practice. Written 2026-12-07 against `Source/Engine.*`, `Source/SecondInput.h` and `Source/Studio/Timeline.*`, `Studio.cpp`. A band plays live through this app: a dropout is heard by everyone in their headphones, so these rules come before convenience.
+Rules for any code that runs on the audio thread, taken from what the code already does and from standard practice. Written 2026-12-07 against `Source/Engine.*`, `Source/SecondInput.h` and `Source/Studio/Timeline.*`, `Studio.cpp`; section 3 brought up to date 2026-12-08 for pan, mute in a mix and the new meters (commit `c391ae0`, reviewed: section 3.1). A band plays live through this app: a dropout is heard by everyone in their headphones, so these rules come before convenience.
 
 ## 1. What runs on the audio thread
 
@@ -24,15 +24,15 @@ In anything listed in section 1:
 5. **No waiting.** No `sleep`, no `wait`, no spinning on another thread.
 6. **Bounded work.** Loops are bounded by the block size or fixed tables (`maxSlots`, `maxMixes`, `OutputTap::mostPairs`, `StudioMix::mostBuses`, 16 MIDI channels x 128 notes).
 7. **Never pass bad numbers to the speakers.** Non-finite samples become silence and everything goes through a limiter at `MasterProcessor::ceiling` (main mix and each monitor mix, `MasterProcessor::processBlock`). Keep both.
-8. **Smooth every change you can hear.** Gains ramp across the block (`SmoothedValue` in `GainProcessor`, `addFromWithRamp` for sends, `mixGainNow` for mix levels, `Timeline` fades of `jumpFadeSeconds` on stop/jump, `gate` on armed tracks).
+8. **Smooth every change you can hear.** Gains ramp across the block (a `SmoothedValue` for each side in `GainProcessor`, `addFromWithRamp` for each side of a send, `mixGainNow` for mix levels, `Timeline` fades of `jumpFadeSeconds` on stop/jump, `gate` on armed tracks). A pan is never applied on the audio thread as a pan: the message thread turns it into a gain for each side (`panSides` in `Source/PanLaw.h`) and the audio thread ramps those like any level. A mute is a gain of 0 reached by the same ramp, never a branch that cuts the signal.
 
 ## 3. How data crosses threads today
 
 | Mechanism | Example | Direction |
 |---|---|---|
-| Plain atomics for single values | `GainProcessor::gain`, `muted`, `trimL/R`; `MasterProcessor::sendTargets`, `mixGains`, `mixActive`; all of `Transport`; `TrackState::mainGain`, `latency`; `Timeline::graphLatency`, `bandPass` | message -> audio |
-| Peak meters read with `exchange(0)` | `GainProcessor::readPeak`, `MasterProcessor::readPeak/readMixPeak/readReduction`, `TrackState::peak`, `OutputTap::loudest` | audio -> message (`Engine::updateMeters`, 30 Hz) |
-| Atomic pointer to a sink, `memory_order_acquire` on load | `GainProcessor::wetSink`, `stemSink`; `MemberFeed::drySink`, `midiSink`; `OutputTap::sinks[]`; `MasterProcessor::mixSink`; `TrackState::stem` | message attaches, audio pushes |
+| Plain atomics for single values | `GainProcessor::gainL`, `gainR` (the Main mix volume with its pan worked in, one per side), `muted`, `trimL/R`; `MasterProcessor::sendTargets` (`[mix][slot][side]`: a send's level with that mix's pan and mute worked in), `mixGains`, `mixActive`, `mixClick`, `mixMono`, `mainMono`; all of `Transport`; `TrackState::mainGainL`, `mainGainR`, `latency`; `Timeline::graphLatency`, `bandPass` | message -> audio |
+| Peak meters read with `exchange(0)`, limiter read-outs with `exchange(1)` | `GainProcessor::readPeak` (after the Main mix volume and pan), `readSendPeak` (`sendPeak`: the send copy, before them); `MasterProcessor::readPeak/readMixPeak`, `readReduction`, `readMixReduction` (`mixReductions`, one per mix); `TrackState::peak`; `OutputTap::loudest` | audio -> message (`Engine::updateMeters`, 30 Hz, the only reader) |
+| Atomic pointer to a sink, `memory_order_acquire` on load | `GainProcessor::wetSink`, `stemSink`; `MemberFeed::drySink`, `midiSink`; `OutputTap::sinks[]`; `MasterProcessor::mixSink`, `monitorSink` (a test copy's ear in one player's mix, with `monitorSinkMix` stored before it); `TrackState::stem` | message attaches, audio pushes |
 | Lock-free SPSC queue (`AbstractFifo` over preallocated storage) | `CaptureSink` (audio pushes, recorder/export thread pulls); `MidiSink`; `Timeline::commandFifo` (64 `Command`s) | both ways |
 | Immutable snapshot swapped by pointer | `Timeline::setSnapshot`: builds `Snapshot` on the message thread, stores the raw pointer in `liveSnapshot` (release), keeps the `shared_ptr` in `heldSnapshot`, `retire`s the old one | message -> audio |
 | Immutable tables swapped the same way | `MemberFeed::setVelocityTable`, `setHatPedalTable`, `setTestNotes` (atomic raw pointer + held `shared_ptr` + `retire`) | message -> audio |
@@ -44,11 +44,18 @@ In anything listed in section 1:
 | Drift-corrected ring | `SecondInput`: device thread writes and publishes `written` (release); main audio thread reads with its own `readPos` | second device -> audio |
 | Packed atomic request | `MemberFeed::audition` stores note/velocity in one `uint32`; `processBlock` `exchange(0)`s it | message -> audio |
 
+### 3.1 What is accepted about these, and why (review of `c391ae0`, 2026-12-08)
+
+- **Values that belong together but are separate atomics** (`gainL`/`gainR`, the two sides of a `sendTargets` entry, `mainGainL`/`mainGainR`, like `trimL`/`trimR` and the four values of `setMix` before them). The audio thread can read a new left with an old right for one block. Both are ramped and the next block brings the other, so the worst case is one block of a pan that is part way there. Accepted. Do not add a lock, a sequence counter or a packed 64-bit value for it: nothing audible is gained and the code gets harder to check. This is only acceptable because every such value is ramped; a pair that must switch on the same sample (a routing change, a mono fold together with its gains) may not be done this way.
+- **Meters: load, compare, store on the audio thread; `exchange` on the message thread** (`peak`, `sendPeak`, `mixPeaks`, `mixReductions`, `reduction`). Not atomic as a whole: if the read lands between the audio thread's load and its store, one block's peak can be lost or shown one tick late. Accepted for a meter. Never use this pattern for anything that is not a display value, and keep one reader per value (`Engine::updateMeters`): a second reader would steal peaks from the first.
+- **Storing a value the audio thread already has** (`Engine::updateMixer` stores all `sendTargets` and every member's `gainL`/`gainR` on each call, so on every send-fader move) is harmless: the ramps start only when a target actually changes. The cost is on the message thread (at most 8 mixes x 24 slots and 23 members of arithmetic per call) and has not been a problem; if it ever shows up, store only what changed rather than adding state to the audio thread.
+- **A test-only tap in the shipping path** (`MasterProcessor::monitorSink`). Allowed under these conditions, all of which it meets: it is an atomic sink pointer following section 4; in the installed app it is always null and costs one load per block; the only code that sets it is reachable only in a test copy (`Studio::Impl::command` "capture", reached only through the phone server's `studio` action, which `Remote.cpp` refuses unless `LIVEROOM_DATA_DIR` is set); its node is never removed while it is set (the master node lives until `Engine::~Engine`, which destroys the Studio, and with it the capture, first). The reason to allow it rather than compile it out: the tests then measure the binary the band runs. No other test-only work may be added to a `processBlock`.
+
 Commands to the timeline: `Timeline::go` puts a `Start` on `waitingStarts` (under `startLock`, never touched by the audio thread); the loader thread loads the audio at the new position (`ensureLoaded`) and then `send`s it into `commandFifo` (`commandLock` is only between sending threads). `Timeline::stop` sends a `halt` directly. The audio thread drains the FIFO in `takeCommands` at the start of each device block.
 
 ## 4. Attaching and detaching sinks safely
 
-The pattern used everywhere (`Studio::Impl::record`, `detachTaps`, `bandChanging`, `exportMix`/`finishExport`, `command` "capture"):
+The pattern used everywhere (`Studio::Impl::record`, `detachTaps`, `bandChanging`, `exportMix`/`finishExport`, `command` "capture" and `releaseTestCapture` for `mixSink` and `monitorSink`):
 
 1. Create the sink fully on the message thread (`std::make_unique<CaptureSink> (channels, frames)`: all memory allocated here). Set `skip`, `remaining`, `gate` before publishing.
 2. Publish with `atomicPointer.store (sink)`. The audio thread starts pushing at its next block.
@@ -94,7 +101,8 @@ Graph topology changes (`addNode`, `removeNode`, `addConnection` in `Engine::rew
 - Graph changes: call `onBandChanging` before removing a node a sink might be attached to; call `rewire` after changing a member's plugin or inputs.
 - Splitting blocks: anything that must happen at an exact sample goes through `Timeline::makeBlocks`, so each graph block is continuous.
 - Device changes: `Engine::changeListenerCallback` ends recordings and rewires; `Studio::Impl::readyEffectsFor` takes effects out of the snapshot, `waitForAudioThread`, re-prepares, and puts them back. Follow the same order for anything else that must be re-prepared.
-- Gains and mixes: keep the order in `MasterProcessor::processBlock` (sends copied first, master gain, click, NaN guard, limiter, taps, mono fold, then monitor mixes each with their own limiter).
+- Gains and mixes: keep the order in `MasterProcessor::processBlock` (sends copied first, master gain, click, NaN guard, limiter, taps, mono fold, then monitor mixes each with their own limiter) and in `GainProcessor::processBlock` (`wetSink`, track trim, the send copy and its peak, then the Main mix volume and pan, its peak, `tap`, `stemSink`: `docs/architecture.md` section 2). The `wetSink` tap and the send copy must stay before the volume and pan: takes are recorded without them, and a player's mix must not follow the Main mix.
+- Pan: add no pan arithmetic to a `processBlock` for the live mixes. Change `panSides` or the message-thread helpers (`Engine::mainSides`, `sendSides`) instead; at the centre both sides must stay exactly the level's own gain (`--test-mix` checks it bit for bit). In the mix loop of `MasterProcessor::processBlock`, the skip test must look at both sides, old and new, and an inactive mix must zero all `maxSlots * 2` of its `sendNow`.
 - Test with a test copy: `Timeline::lateBlocks`, `slowestBlockMicros`, `underruns` and `CaptureSink::dropped` are the counters to watch (reported by the Studio test describe in `/state.studio`, test copies only). Thread sanitizer build folders exist (`build-review-tsan`, `build-studio-tsan`); how they are configured is not verified.
 
 ## 8. Checklist for an audio-thread change

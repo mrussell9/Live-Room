@@ -1,6 +1,6 @@
 # Mixes tab: what goes in the space above the faders (plan)
 
-Architect's plan, 2026-12-08. Nothing here is built. The owner wrote: "There is a ton of space above the slider panels in mixer. Maybe we can add a 'pan' knob and something else useful."
+Architect's plan, 2026-12-08. Built since: the engine part (pan, mute in a mix, each mix's limiter read-out, the meter before the Main mix volume; commit `c391ae0`), reviewed for real-time safety the same day (`docs/realtime-rules.md` 3.1) and written into `docs/architecture.md` sections 2 and 3. Not built: the controls, the phone commands (`docs/protocol.md` waits for them). The owner wrote: "There is a ton of space above the slider panels in mixer. Maybe we can add a 'pan' knob and something else useful."
 
 Read for this plan: `docs/architecture.md`, `docs/realtime-rules.md`, `docs/protocol.md`, `docs/product-direction.md`, `Design/04-mixer-and-phone.md` (with its revisions), `Design/02-direction.md` 6.1, and the code in `Source/Engine.h/.cpp` (`GainProcessor`, `MasterProcessor`, `updateMixer`, `writeMember`/`readMember`, `levels.xml`), `Source/ChannelStrip.h/.cpp`, `Source/MixerPanel.h/.cpp`, `Source/Remote.cpp`, `Source/Studio/Timeline.cpp`, `Source/Studio/Studio.cpp`. Not checked: nothing was run. What is said about other products (Aviom, Behringer P16 and X32, Allen & Heath ME, Pro Tools, Logic) is from memory of how they work, not re-read for this plan.
 

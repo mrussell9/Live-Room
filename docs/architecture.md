@@ -1,6 +1,6 @@
 # Live Room architecture
 
-Written from the code as it stood on 2026-12-07 (commit `d4bf58f`, plus uncommitted work by other sessions). Where something could not be confirmed from the code it says "not verified". Read `docs/realtime-rules.md` before touching anything that runs on the audio thread, and `docs/protocol.md` before touching the phone server.
+Written from the code as it stood on 2026-12-07 (commit `d4bf58f`, plus uncommitted work by other sessions). Sections 2 and 3 were brought up to date on 2026-12-08 for pan, mute in a mix and the two new meters (commit `c391ae0`, plan `docs/mixes-headroom-plan.md`). Where something could not be confirmed from the code it says "not verified". Read `docs/realtime-rules.md` before touching anything that runs on the audio thread, and `docs/protocol.md` before touching the phone server.
 
 ## 1. Processes and threads
 
@@ -34,8 +34,8 @@ audioIn ch (or secondIn ch for inputs >= Engine::secondInputBase = 1000)
    -> feedNode   studio::MemberFeed   (mono in; MIDI from midiIn or the member's MidiRoute)
    -> pluginNode the hosted VST3     (effect: feed ch 0-1 -> plugin ins; instrument: MIDI only)
    -> gainNode   GainProcessor       (in 0-1; out "Out" 0-1 and "Send" 2-3)
-        out 0-1 -> master in 0-1                                   (main mix, post-fader)
-        out 2-3 -> master in firstSendChannel + slot*2 (+0,+1)     (monitor sends, pre-fader, post-mute)
+        out 0-1 -> master in 0-1                                   (Main mix: after the member's volume and Main mix pan)
+        out 2-3 -> master in firstSendChannel + slot*2 (+0,+1)     (sends to the players' mixes: before that volume and pan, after mute)
    tapNode OutputTap  <- every plugin output pair, when the plugin has more than one pair (drum plugins)
 ```
 
@@ -45,7 +45,16 @@ audioIn ch (or secondIn ch for inputs >= Engine::secondInputBase = 1000)
 - `studioMix` out 0-1 -> master in 0-1 and -> master send slot `Engine::studioSlot` (= `maxSlots - 1` = 23).
 - `MemberFeed` passes input and MIDI through unchanged when idle; while the timeline rolls it can replace live MIDI with the member's MIDI track (section 7), and it hosts the dry/MIDI recording taps. It also applies velocity curves (`VelocityTable`) and the hi-hat pedal table (`HatPedalTable`) to all MIDI before the plugin (`MemberFeed::shapeVelocities`).
 
-`GainProcessor::processBlock` order: `wetSink` tap (after plugin, before any volume) -> track trim (`setTrim`, volume/pan of a MIDI track playing through this member) -> copy to send channels 2-3 with the mute gate -> volume ramp (`gain`, muted -> 0) on 0-1 -> peak meter -> `tap` (old recorder) -> `stemSink` (export).
+`GainProcessor::processBlock` order (keep it: section 3 depends on it):
+
+1. `wetSink` tap: after the plugin, before any volume or pan. This is what a take records.
+2. Track trim (`setTrim`: the volume and pan of a MIDI track playing through this member).
+3. Copy to the send channels 2-3 through the mute gate (`gate`, 30 ms), and that copy's own peak (`sendPeak`, read with `readSendPeak`): what the players' mixes are given.
+4. The Main mix volume and pan on 0-1: one gain for each side (`gainL`, `gainR`, set together by `setGain (left, right)`), each ramped over 30 ms by its own `SmoothedValue`; mute drives both to 0. At the centre the two gains are the same number.
+5. Peak meter (`peak`, read with `readPeak`): after the volume and pan.
+6. `tap` (old recorder) and `stemSink` (export): after the volume and pan.
+
+The stage does no pan arithmetic. `Engine::pushMainGain` works out the two gains on the message thread (`Engine::mainSides`) and hands them over as two atomics.
 
 ## 3. The mix model
 
@@ -53,17 +62,57 @@ Constants (`Engine.h`): `maxSlots = 24` mixer slots, `maxMixes = 8` monitor mixe
 
 **Slots.** Each member gets a slot from `Engine::freeSlot()` (0..22). Slot 23 is the Studio. A member with slot -1 (mixer full) is in the main mix but in no monitor mix.
 
+**Every channel has one setting per mix.** In the Main mix: a volume (`gainDb`) and a pan (`pan`). In each player's mix: a level, a pan and a mute of its own (`Member::Send`, below). Nothing a player sets in their own mix changes the Main mix or anyone else's ears, and the Main mix volume and pan never reach a player's mix of the live sound. "Muted for everyone" (`Member::muted`, and standby) is the one setting that silences a channel in every mix.
+
+**Pan law** (`Source/PanLaw.h`, `panSides`): `left = min (1, 1 - pan)`, `right = min (1, 1 + pan)`, pan from -1 (left) through 0 to +1 (right). One function for the Studio's tracks (`sideGains` in `Timeline.cpp`), the Main mix (`Engine::mainSides`) and every send (`Engine::sendSides`). Every channel is a stereo pair by the time it reaches the volume stage, so for a mono instrument the law places it and for a stereo plugin it is a balance (fully left drops the right side; it is not folded into the left). Decisions and reasons:
+- Centre is exactly 1 on both sides, so a centred channel has, bit for bit, the gain it had before there was a pan. No saved band, scene or take changes level. (`--test-mix` checks this with `memcmp` from -70 to +12 dB.)
+- No pan makes a side louder, so a pan cannot push a mix into its limiter.
+- Trade-off, accepted: a mono instrument panned hard to one side is about 3 dB quieter through speakers than at the centre (the textbook constant-power law would keep it level but turn every centred channel down 3 dB). This puts stability and "nothing changed for a band that never pans" ahead of convention.
+- All pan arithmetic happens on the message thread. The audio thread is handed a gain for each side and only ramps it (`docs/realtime-rules.md` section 3).
+
 **Main mix** (`MasterProcessor::processBlock`, output channels 0-1):
-1. Sum of every `GainProcessor` out 0-1 (post member volume and mute) plus `StudioMix`.
+1. Sum of every `GainProcessor` out 0-1 (after the member's volume `Member::gainDb`, its Main mix pan `Member::pan` and mute) plus `StudioMix`.
 2. Master volume (`Engine::setMasterDb` -> `MasterProcessor::setGain`, 30 ms smoothing).
 3. Click added after the master volume (so it stays audible), delayed by `transport.clickDelay` (graph latency) through `clickLine`.
 4. Non-finite samples replaced by silence; peak limiter: instant attack to the ceiling, ~120 ms release (`envelope`).
 5. `tap` (old recorder) and `mixSink` (Studio export, test capture) take the stereo result.
 6. If `Engine::mainOutput` is a single output, it is folded to mono (`setMainMono`).
 
-**Monitor mixes** (output channels `firstMixChannel + mix*2`): one per band member who owns no other member (`ownerId == 0`), the first 8 in `members` order (`Engine::updateMixer` sets `Member::mixIndex`). For each active mix: sum over slots of the pre-fader send signal times `sendTargets[mix][slot]` (ramped per block), times the mix level (`mixLevelDb`), folded to mono if its output is a single channel, plus the click if `mixClick`, then its own NaN guard and limiter. **Master volume does not affect monitor mixes; a member's own volume (`gainDb`) does not affect sends; mute does.**
+**Monitor mixes** (the players' mixes; output channels `firstMixChannel + mix*2`): one per band member who owns no other member (`ownerId == 0`), the first 8 in `members` order (`Engine::updateMixer` sets `Member::mixIndex`). For each active mix: for every slot, the left side of its send signal times `sendTargets[mix][slot][left]` and the right side times `sendTargets[mix][slot][right]` (each ramped across the block; a slot whose four gains, old and new, are all 0 is skipped), summed; times the mix level (`mixLevelDb`); folded to mono if its output is a single channel; plus the click if `mixClick`; then its own NaN guard and limiter. The limiter's lowest gain since the last read is kept per mix (`mixReductions`, `readMixReduction`). **Master volume does not affect monitor mixes; a member's own volume and Main mix pan (`gainDb`, `pan`) do not affect sends; "muted for everyone" does.**
 
-**Send levels** live on the listener: `Member::sends` maps instrument id -> dB (absent = 0 dB, so a new instrument is heard at unity in every mix). The Studio's slot uses `Engine::studioChannelId = -2`. `Engine::setSendDb` also records the level in `metLevels` keyed `"listenerUid|sourceUid"` (saved to `levels.xml`), and `recallLevels` restores it when the same two people share a room again.
+**Sends** live on the listener: `Member::sends` maps instrument id -> `Member::Send { db, pan, muted }` (absent = 0 dB, centre, not muted, so a new instrument is heard at unity in every mix). `muted` is "mute in this mix": silent in that listener's mix only. `Engine::updateMixer` turns each into the two gains (`sendSides`: level times `panSides`, or 0 and 0 when muted in that mix) and stores them with `MasterProcessor::setSend (mix, slot, left, right)`. The Studio's slot uses `Engine::studioChannelId = -2`; it is a finished stereo mix, so it has a level and a mute but no pan (`setSendPan` refuses it, `setSend` and `readMember` force 0). Setters: `setSendDb`, `setSendPan`, `setSendMuted`, and `setSend` for all three at once (Copy mix from and its undo, `MixerPanel::copyMix`). None of them sends a change message.
+
+**Remembered between people.** `setSendDb`, `setSendPan` and `setSend` also record the level and the pan in `metLevels` keyed `"listenerUid|sourceUid"` (`Met { db, pan }`, saved to `levels.xml`), and `recallLevels` restores both when the same two people share a room again. A mute is never remembered there, so nobody returns silenced in someone else's ears. A saved player's own mix (`members.xml`) does keep its mutes: they come back hearing what they heard.
+
+**A mix on a single output is mono.** `Engine::mainIsMono()` and `mixIsMono (owner)`: the output code is a single output, so both sides are averaged (`mainMono`, `mixMono`). A pan there would only be a hidden volume, so the engine uses the centre for every channel of that mix (`mainSides` / `sendSides` with `monoOutput`), keeps the stored pans, and applies them again when a stereo pair is chosen. `updateMixer` pushes every member's Main mix gains on each call for this reason (the Main mix may have moved between a single output and a pair). Known consequence, not yet decided otherwise: while the Main mix plays from a single output, everything that follows the Main mix pan (below) is centred too, including an export made then.
+
+**Meters** (`Engine::updateMeters`, 30 Hz, message thread, the only reader):
+
+| Value | Taken | For |
+|---|---|---|
+| `Member::level` (`GainProcessor::readPeak`) | after the Main mix volume and pan | the channel's meter in the Main mix |
+| `Member::sendLevel` (`readSendPeak`) | on the send copy: before the Main mix volume and pan, after "muted for everyone" | the channel's meter in a player's mix (a channel turned down in the room still shows) |
+| `Member::mixMeter` (`readMixPeak`) | a player's mix after its limiter | the mix's own meter |
+| `Member::mixLimiterDb` (`readMixReduction`) | that mix's limiter, dB of reduction | the mix's own limiter light |
+| `Engine::masterLevel`, `limiterDb` | the Main mix after its limiter | the shell's Output meter and Lim |
+
+`sendLevel` is one value per channel, before any listener's level, pan or mute in a mix: it shows that the channel is arriving, not how loud one listener has it.
+
+**What the Main mix volume and pan reach, and what a player's mix settings reach:**
+
+| | Main mix volume and pan | A player's level, pan, mute in their mix |
+|---|---|---|
+| A take on disk (wet, dry, MIDI, a plugin's separate outputs) | No. Taken before any volume or pan (`wetSink`, `drySink`, `midiSink`, `OutputTap`) | No |
+| Live sound in the Main mix | Yes | No |
+| Live sound in a player's mix | No | Yes, that player's only |
+| A recorded audio track playing back | Yes: `TrackState::mainGainL/R` (each side's gain, refreshed every 50 ms by `Studio::Impl::setMainGainOf`), with the track's own volume and pan on top | Only as part of the song channel (slot 23): one level and mute per listener for all Studio audio, which arrives already placed by the Main mix |
+| A MIDI track playing through the member's plugin | Yes (it passes through the member's `GainProcessor`) | Yes, like the live instrument |
+| Exported mix and stems (`mixSink`, `TrackState::stem`, `stemSink`) | Yes: a stem is the track as it sits in the Main mix (its own volume and pan times the player's Main mix volume and pan; taken before any bus it feeds, the master volume and the limiter) | No |
+| The old recorder's `Mix.wav` and per-member files (`tap`) | Yes | No |
+
+So "every take is kept wet, dry and as MIDI" is untouched by pan: the files in `media/` are before volume and pan, and only renderings of the mix (playback, export, the old recorder) carry them.
+
+**Saving.** `pan` on the `Member` element; `pan` and `muted` on each `Send`; `pan` on each `Level` in `levels.xml`. Each is written only when it is not the centre / is muted, and an absent attribute reads as centre and not muted, so files from before pan load unchanged and need no version mark. Scenes and saved players hold the band as `writeMember` writes it, so they carry pans and mutes in a mix. A scene saved before pan existed therefore recalls every pan to the centre and clears every mute in a mix, the same way it recalls its levels over whatever was set since (a scene is the whole mix; pan changes are ramped, so the recall does not click).
 
 **Outputs.** An output code (`Engine::outputChoices`): `-1` off, `0..n-1` a single output (mix folded to mono), `Engine::stereoOutput (1000) + n` the pair `2n+1, 2n+2`. `mainOutput` defaults to outputs 1-2. `Member::mixOutput` defaults to -1 (off); a mix is active only when its output is set. `updateMixer` rewires master -> `audioOut` only when the routing string changes. Two mixes on the same output are summed; `Engine::sharersOf` reports this for the UI. There is no fixed assignment of interface outputs to people: whatever the user picks.
 
@@ -113,7 +162,7 @@ All times are int64 samples at the project rate. Clips are windows onto files; e
 
 **Band takes** (`Impl::recordBand`, also from the phone): records every non-standby member that has been given what plays it (the one rule, `playsInBandTake`, also behind `Studio::wouldRecordInBandTake` and the Stage's R lights; an instrument plugin with no MIDI device chosen, `Member::midiInput` empty, is left out: no wet, MIDI or separate-output track of it is made or armed, since nothing plays it and its input is not heard; so is anything else with no input chosen, `Member::inputChannel` < 0, with an amp or effect plugin or without: no wet or dry track, since nothing comes in; the exception is a drum kit heard as its module's own sound, `Member::hearsModule`, which comes in through its input pair and is recorded; a chosen device that is not connected now stays in the take. What is missing is one fact, `Impl::missing`, behind both the rule and the words for it, `Studio::notChosen`: "No input chosen", "No drum kit chosen" / "No keyboard chosen" / "No MIDI device chosen", the only place they are written; the Stage's rows, inspector and "Not being recorded" sentence and `nothingToRecord`, Record take's refusal, read them there), from position 0 after the count-in, into tracks inside the folder "Full Band Live Takes"; `Timeline::bandPass` silences existing tracks in that folder; the result becomes a `BANDTAKE` ("Take N") and arming is restored. Note: a band take records each member's wet + dry/MIDI tracks, not the main mix.
 
-**Playback.** `Impl::rebuild` flattens the project into an immutable `Snapshot` (`TrackPlan`s with `ClipPlan`s, `MidiEvent`s, `EffectPlan`s, bus slots, curves) and hands it over with `Timeline::setSnapshot`. Triggered by any tree change (`AsyncUpdater`), a band change (`bandSignature`), effect load, device change. Tracks are omitted if the project rate differs from the device (`rateMatches`). `StudioMix::processBlock`: audio tracks -> their bus or the main mix (via the master bus if there is one), sends to buses, buses, then the master. Each audio track: clips read `TrackState::latency` samples ahead (effect latency of its own chain + its bus + master), effects processed with a try-lock on the plugin's callback lock, then gain/pan times `mainGain` (the member's current main-mix volume). Effects keep running after stop while `ringing` (until 0.4 s quiet or 30 s). MIDI tracks play through the member's plugin via `MemberFeed`, only while one of their clip spans is under the playhead and the track is audible and not armed; `endNotes` cleans up hanging notes. Studio audio reaches monitor mixes only through slot 23 (one send level per listener for all Studio audio); MIDI tracks follow that member's sends.
+**Playback.** `Impl::rebuild` flattens the project into an immutable `Snapshot` (`TrackPlan`s with `ClipPlan`s, `MidiEvent`s, `EffectPlan`s, bus slots, curves) and hands it over with `Timeline::setSnapshot`. Triggered by any tree change (`AsyncUpdater`), a band change (`bandSignature`), effect load, device change. Tracks are omitted if the project rate differs from the device (`rateMatches`). `StudioMix::processBlock`: audio tracks -> their bus or the main mix (via the master bus if there is one), sends to buses, buses, then the master. Each audio track: clips read `TrackState::latency` samples ahead (effect latency of its own chain + its bus + master), effects processed with a try-lock on the plugin's callback lock, then gain/pan times `mainGainL/R` (the member's current Main mix volume and pan, a gain for each side; see section 3). Effects keep running after stop while `ringing` (until 0.4 s quiet or 30 s). MIDI tracks play through the member's plugin via `MemberFeed`, only while one of their clip spans is under the playhead and the track is audible and not armed; `endNotes` cleans up hanging notes. Studio audio reaches monitor mixes only through slot 23 (one send level per listener for all Studio audio); MIDI tracks follow that member's sends.
 
 **Export** (`Impl::exportMix`): removes the timeline as the device callback, `graph.setNonRealtime(true)`, suspends plugins no track plays, renders on the export thread, writes mix and optional stems via `CaptureSink`s with `skip` = latency, then restores the device callback.
 
