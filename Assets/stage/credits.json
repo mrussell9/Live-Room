@@ -1,0 +1,87 @@
+{
+ "note": "Written by art/stage_catalogue.py from art/items.json. Read by the Credits window (Design/03-stage.md P10).",
+ "instruments": [
+  {
+   "what": "Electric guitar, sunburst",
+   "title": "Stratocaster",
+   "author": "varin",
+   "licence": "CC BY 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "changed": null,
+   "source": "https://sketchfab.com/3d-models/stratocaster-2a29975b708b4106a84d5b51e3ede608"
+  },
+  {
+   "what": "Electric guitar, single cutaway",
+   "title": "Epiphone Les Paul Standard",
+   "author": "proudlove1",
+   "licence": "CC BY 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "changed": null,
+   "source": "https://sketchfab.com/3d-models/epiphone-les-paul-standard-bd6d9c5cb48743288106cfa1d527932c"
+  },
+  {
+   "what": "Electric guitar, semi-hollow, cherry",
+   "title": "Gibson ES-335 Bigsby Cherry Electric Guitar",
+   "author": "petshopboy6900",
+   "licence": "CC BY 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "changed": null,
+   "source": "https://sketchfab.com/3d-models/gibson-es-335-bigsby-cherry-electric-guitar-19c2d407936348fea793733a44e95342"
+  },
+  {
+   "what": "Acoustic guitar",
+   "title": "Acoustic Guitar",
+   "author": "Blaž Mraz (Mraz3D)",
+   "licence": "CC BY 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "changed": null,
+   "source": "https://sketchfab.com/Mraz3D"
+  },
+  {
+   "what": "Bass guitar, green",
+   "title": "Fender PJ Bass",
+   "author": "Ryan_Nein",
+   "licence": "CC BY 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "changed": null,
+   "source": "https://sketchfab.com/3d-models/fender-pj-bass-50bdb58f21dd4d2bb6d4b884b760ce52"
+  },
+  {
+   "what": "Bass guitar, second model",
+   "title": "Percussion bass guitar",
+   "author": "Kanade_Tatibana",
+   "licence": "CC BY 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "changed": null,
+   "source": "https://sketchfab.com/3d-models/percussion-bass-guitar-d1f04fc920b8425a9a78b057b532dd89"
+  },
+  {
+   "what": "Drum kit: the blue and black kits, and the room's own kit",
+   "title": "Drum Kit",
+   "author": "art.katja",
+   "licence": "CC BY 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "changed": "black and natural-wood shells for two of the kits",
+   "source": "https://sketchfab.com/3d-models/drum-kit-898f2f4ba1704abe9c784066e2b0f751"
+  },
+  {
+   "what": "Keyboard",
+   "title": "Yamaha Keyboard",
+   "author": "Ryan_Nein",
+   "licence": "CC BY 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "changed": null,
+   "source": "https://sketchfab.com/3d-models/yamaha-keyboard-2aa552c16dc745a888a3a8ba31d84822"
+  },
+  {
+   "what": "Vocal microphone on its stand",
+   "title": "microphone",
+   "author": "ssmilerok",
+   "licence": "CC BY 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "changed": null,
+   "source": "https://sketchfab.com/3d-models/microphone-545b82406abf465cb0fd91a4be42ac05"
+  }
+ ],
+ "room": []
+}

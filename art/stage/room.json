@@ -11,7 +11,8 @@
     "The drape is hung within the wall treatment's 0.15 m (no slats behind it) so it takes no floor from s6.standB.",
     "Owner-approved with the phase 1 design (2026-12-08): bass takes Front right (s4) first; cue mixers appear only at occupied places (the plate is rendered without them; they belong to an occupied place's dressing); the safe frame moves up 120 px to [1080, 744, 3840, 2160] so the back row's floating name tags (6 pt + 4 pt tick + 18 pt above the kit, about 132 master px) fit inside it. Margins become 744 above and 696 below.",
     "Name tags (P2): k1's tag stays on the floor, 1.2 m right of the place's middle, just past the keyboard's right end (floating above the keys it covered 22% of the riser kit). s2's tag stays on the floor, 1.05 m right and 0.2 m back. s5's tag 0.10 m right (it covered 15% of v1's mic).",
-    "The whole control-room glass wall, not only the glass, is hidden from camera rays: from 3.8 m the camera looks over the 2.2 m sill at the floor near the wall."
+    "The whole control-room glass wall, not only the glass, is hidden from camera rays: from 3.8 m the camera looks over the 2.2 m sill at the floor near the wall.",
+    "Phase 2 (2026-12-08): the kit footprint widens from 2.00 to 2.56 m, because the CC-BY kit with its cymbal stands is 2.52 m wide (the riser is 2.44, so the cymbals overhang it a little, as real ones do); d2.kit moves 0.03 m inboard to -3.42 so the wider footprint stays clear of the wall treatment. The stand footprint grows to 0.45 x 0.50 x 1.40 (a bass on our stand is 1.37 tall) and the amp footprint to 1.45 tall (the 8x10 cab with its pedal on top)"
   ],
   "coordinates": "Origin: the floor at the centre of the control-room glass wall's inner face. +X to the camera's right, +Y into the room, +Z up. Yaw 0: the item's front faces -Y (the camera). Footprints are [W along X, D along Y, H], centred on the spot point; pos is [x, y, z of the surface the item stands on].",
 
@@ -93,10 +94,10 @@
   },
 
   "kinds": {
-    "kit":  { "footprint": [2.00, 1.70, 1.95], "note": "shells, cymbals, hardware, throne, kick and snare mics; overheads are room dressing" },
+    "kit":  { "footprint": [2.56, 1.70, 1.95], "note": "shells, cymbals, hardware, throne, kick and snare mics; overheads are room dressing. 2.56 wide: the CC-BY kit with its cymbal stands is 2.52" },
     "keys": { "footprint": [1.45, 0.55, 1.05], "note": "keyboard on an X stand, sustain pedal, stool tucked under" },
-    "stand": { "footprint": [0.45, 0.45, 1.15], "note": "a guitar or bass on its stand" },
-    "amp":  { "footprint": [0.80, 0.45, 1.40], "note": "the largest rig, head on cab" },
+    "stand": { "footprint": [0.45, 0.50, 1.40], "note": "a guitar or bass on its stand (a bass on our stand is 1.37 tall; the stand's feet are kept within 0.45 x 0.50)" },
+    "amp":  { "footprint": [0.80, 0.45, 1.45], "note": "the largest rig, head on cab (the Darkglass 8x10 with its pedal on top is 1.44)" },
     "mic":  { "footprint": [0.55, 0.55, 1.80], "note": "boom stand; the boom swings to the side (up to 60 degrees), never over the amp" }
   },
 
@@ -105,7 +106,7 @@
       { "id": "d1.kit", "kind": "kit", "pos": [0.40, 10.30, 0.20], "yaw": 0 },
       { "id": "d1.mic", "kind": "mic", "pos": [-1.35, 10.30, 0.0], "yaw": 0, "boom": "over the hi-hat side" } ] },
     { "id": "d2", "name": "Second kit", "kind": "drum", "note": "on the floor, on its own rug", "spots": [
-      { "id": "d2.kit", "kind": "kit", "pos": [-3.45, 10.50, 0.0], "yaw": 0 },
+      { "id": "d2.kit", "kind": "kit", "pos": [-3.42, 10.50, 0.0], "yaw": 0 },
       { "id": "d2.mic", "kind": "mic", "pos": [-2.00, 8.90, 0.0], "yaw": 0, "boom": "swung back toward the kit" } ] },
     { "id": "k1", "name": "Right keys", "kind": "keys", "tag": { "float": false, "dx": 1.2 }, "spots": [
       { "id": "k1.keys", "kind": "keys", "pos": [0.90, 7.70, 0.0], "yaw": 0 },

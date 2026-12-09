@@ -1,0 +1,358 @@
+{
+ "note": "The Stage catalogue's items and where each comes from. art/stage_catalogue.py refuses any licence not in 'allowed' and writes Assets/stage/credits.json from the CC-BY entries. Brand names in ids and 'what' are for the band's own use; strip them before the app is shared (owner, 2026-12-08).",
+ "allowed": [
+  "CC0-1.0",
+  "CC-BY-4.0",
+  "own"
+ ],
+ "removed": [
+  {
+   "id": "ric4001",
+   "file": "Assets/models/Bass/Rickenbacker4001/rickenbacker_4001.glb",
+   "licence": "CC-BY-NC-SA-4.0",
+   "why": "non-commercial; basses offer two models until our own bass is modelled (plan 2.10)"
+  },
+  {
+   "id": "drums_black (old model)",
+   "file": "Assets/models/Drums/drum_set.glb",
+   "licence": "CC-BY-NC-4.0",
+   "why": "non-commercial; 'Black kit' is now a black finish of the CC-BY kit (plan 2.10)"
+  }
+ ],
+ "sources": {
+  "strat": {
+   "file": "Assets/models/Guitar/Stratocaster/stratocaster.glb",
+   "title": "Stratocaster",
+   "author": "varin",
+   "url": "https://sketchfab.com/3d-models/stratocaster-2a29975b708b4106a84d5b51e3ede608",
+   "licence": "CC-BY-4.0",
+   "what": "Electric guitar, sunburst",
+   "group": "instruments"
+  },
+  "lespaul": {
+   "file": "Assets/models/Guitar/LesPaul/epiphone_les_paul_standard.glb",
+   "title": "Epiphone Les Paul Standard",
+   "author": "proudlove1",
+   "url": "https://sketchfab.com/3d-models/epiphone-les-paul-standard-bd6d9c5cb48743288106cfa1d527932c",
+   "licence": "CC-BY-4.0",
+   "what": "Electric guitar, single cutaway",
+   "group": "instruments"
+  },
+  "es335": {
+   "file": "Assets/models/Guitar/ES335/gibson_es-335_bigsby_cherry_electric_guitar.glb",
+   "title": "Gibson ES-335 Bigsby Cherry Electric Guitar",
+   "author": "petshopboy6900",
+   "url": "https://sketchfab.com/3d-models/gibson-es-335-bigsby-cherry-electric-guitar-19c2d407936348fea793733a44e95342",
+   "licence": "CC-BY-4.0",
+   "what": "Electric guitar, semi-hollow, cherry",
+   "group": "instruments"
+  },
+  "acoustic": {
+   "file": "Assets/models/Guitar/Acoustic/acoustic_guitar.glb",
+   "title": "Acoustic Guitar",
+   "author": "Blaž Mraz (Mraz3D)",
+   "url": "https://sketchfab.com/Mraz3D",
+   "licence": "CC-BY-4.0",
+   "what": "Acoustic guitar",
+   "group": "instruments"
+  },
+  "pjbass": {
+   "file": "Assets/models/Bass/PJBass/fender_pj_bass.glb",
+   "title": "Fender PJ Bass",
+   "author": "Ryan_Nein",
+   "url": "https://sketchfab.com/3d-models/fender-pj-bass-50bdb58f21dd4d2bb6d4b884b760ce52",
+   "licence": "CC-BY-4.0",
+   "what": "Bass guitar, green",
+   "group": "instruments"
+  },
+  "pbass": {
+   "file": "Assets/models/Bass/PBass/percussion_bass_guitar.glb",
+   "title": "Percussion bass guitar",
+   "author": "Kanade_Tatibana",
+   "url": "https://sketchfab.com/3d-models/percussion-bass-guitar-d1f04fc920b8425a9a78b057b532dd89",
+   "licence": "CC-BY-4.0",
+   "what": "Bass guitar, second model",
+   "group": "instruments"
+  },
+  "drum_kit": {
+   "file": "Assets/models/Drums/drum_kit.glb",
+   "title": "Drum Kit",
+   "author": "art.katja",
+   "url": "https://sketchfab.com/3d-models/drum-kit-898f2f4ba1704abe9c784066e2b0f751",
+   "licence": "CC-BY-4.0",
+   "what": "Drum kit: the blue and black kits, and the room's own kit",
+   "changed": "black and natural-wood shells for two of the kits",
+   "group": "instruments"
+  },
+  "keys": {
+   "file": "Assets/models/Keys/yamaha_keyboard.glb",
+   "title": "Yamaha Keyboard",
+   "author": "Ryan_Nein",
+   "url": "https://sketchfab.com/3d-models/yamaha-keyboard-2aa552c16dc745a888a3a8ba31d84822",
+   "licence": "CC-BY-4.0",
+   "what": "Keyboard",
+   "group": "instruments"
+  },
+  "mic": {
+   "file": "Assets/models/Microphone/microphone.glb",
+   "title": "microphone",
+   "author": "ssmilerok",
+   "url": "https://sketchfab.com/3d-models/microphone-545b82406abf465cb0fd91a4be42ac05",
+   "licence": "CC-BY-4.0",
+   "what": "Vocal microphone on its stand",
+   "group": "instruments"
+  },
+  "own": {
+   "licence": "own",
+   "note": "modelled by script in art/ (Live Room's own work)"
+  }
+ },
+ "items": [
+  {
+   "id": "strat",
+   "kind": "stand",
+   "source": "strat",
+   "what": "Guitar: a solid-body electric, on a stand (stand: Live Room)"
+  },
+  {
+   "id": "lespaul",
+   "kind": "stand",
+   "source": "lespaul",
+   "what": "Guitar: a single-cut electric, on a stand (stand: Live Room)"
+  },
+  {
+   "id": "es335",
+   "kind": "stand",
+   "source": "es335",
+   "what": "Guitar: a semi-hollow electric, on a stand (stand: Live Room)"
+  },
+  {
+   "id": "acoustic",
+   "kind": "stand",
+   "source": "acoustic",
+   "what": "Guitar: an acoustic, on a stand (stand: Live Room)"
+  },
+  {
+   "id": "pjbass",
+   "kind": "stand",
+   "source": "pjbass",
+   "what": "Bass: a four-string electric, on a stand (stand: Live Room)"
+  },
+  {
+   "id": "pbass",
+   "kind": "stand",
+   "source": "pbass",
+   "what": "Bass: a four-string electric, second model, on a stand (stand: Live Room)"
+  },
+  {
+   "id": "toneking_turquoise",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Tone King Imperial MKII picture, turquoise"
+  },
+  {
+   "id": "toneking_red",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Tone King Imperial MKII picture, red"
+  },
+  {
+   "id": "toneking_brown",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Tone King Imperial MKII picture, brown"
+  },
+  {
+   "id": "toneking_cream",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Tone King Imperial MKII picture, cream"
+  },
+  {
+   "id": "nolly_clean_clean",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, clean head on clean cab"
+  },
+  {
+   "id": "nolly_clean_crunch",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, clean head on crunch cab"
+  },
+  {
+   "id": "nolly_clean_rhythm",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, clean head on rhythm cab"
+  },
+  {
+   "id": "nolly_clean_lead",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, clean head on lead cab"
+  },
+  {
+   "id": "nolly_crunch_clean",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, crunch head on clean cab"
+  },
+  {
+   "id": "nolly_crunch_crunch",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, crunch head on crunch cab"
+  },
+  {
+   "id": "nolly_crunch_rhythm",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, crunch head on rhythm cab"
+  },
+  {
+   "id": "nolly_crunch_lead",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, crunch head on lead cab"
+  },
+  {
+   "id": "nolly_rhythm_clean",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, rhythm head on clean cab"
+  },
+  {
+   "id": "nolly_rhythm_crunch",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, rhythm head on crunch cab"
+  },
+  {
+   "id": "nolly_rhythm_rhythm",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, rhythm head on rhythm cab"
+  },
+  {
+   "id": "nolly_rhythm_lead",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, rhythm head on lead cab"
+  },
+  {
+   "id": "nolly_lead_clean",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, lead head on clean cab"
+  },
+  {
+   "id": "nolly_lead_crunch",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, lead head on crunch cab"
+  },
+  {
+   "id": "nolly_lead_rhythm",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, lead head on rhythm cab"
+  },
+  {
+   "id": "nolly_lead_lead",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Archetype Nolly picture, lead head on lead cab"
+  },
+  {
+   "id": "darkglass_2x10_b7k",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Darkglass Ultimate picture, 2x10 cabinet with the B7K pedal"
+  },
+  {
+   "id": "darkglass_2x10_vdu",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Darkglass Ultimate picture, 2x10 cabinet with the VDU pedal"
+  },
+  {
+   "id": "darkglass_8x10_b7k",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Darkglass Ultimate picture, 8x10 cabinet with the B7K pedal"
+  },
+  {
+   "id": "darkglass_8x10_vdu",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: Darkglass Ultimate picture, 8x10 cabinet with the VDU pedal"
+  },
+  {
+   "id": "drums_blue",
+   "kind": "kit",
+   "source": "drum_kit",
+   "what": "Drum kit, blue (throne: Live Room)"
+  },
+  {
+   "id": "drums_black",
+   "kind": "kit",
+   "source": "drum_kit",
+   "what": "Drum kit, black (throne: Live Room)",
+   "changed": "shell colour changed to black by Live Room"
+  },
+  {
+   "id": "keys",
+   "kind": "keys",
+   "source": "keys",
+   "what": "Keyboard"
+  },
+  {
+   "id": "mic",
+   "kind": "mic",
+   "source": "mic",
+   "what": "Vocal microphone on its stand"
+  },
+  {
+   "id": "house_kit",
+   "kind": "kit",
+   "source": "drum_kit",
+   "what": "House kit on the drum riser, natural wood (throne: Live Room)",
+   "changed": "shell colour changed to natural wood by Live Room",
+   "house": true,
+   "spots": [
+    "d1.kit"
+   ]
+  },
+  {
+   "id": "house_throne",
+   "kind": "kit",
+   "source": "own",
+   "what": "A drum throne at the second kit",
+   "house": true,
+   "spots": [
+    "d2.kit"
+   ]
+  },
+  {
+   "id": "house_keys",
+   "kind": "keys",
+   "source": "own",
+   "what": "An empty keyboard stand and stool",
+   "house": true
+  },
+  {
+   "id": "house_combo",
+   "kind": "amp",
+   "source": "own",
+   "what": "The house amp: a small black combo",
+   "house": true
+  },
+  {
+   "id": "cue",
+   "kind": "cue",
+   "source": "own",
+   "what": "A cue mixer on its short stand, at an occupied place"
+  }
+ ]
+}

@@ -51,9 +51,21 @@ scene.collection.children.link(LABEL_COLL)
 MATS = {}
 
 
+LOOK = os.environ.get("LIVEROOM_LOOK", "grey")
+# The "colour" look (phase 2, art/stage_catalogue.py): plain colours of the brief's materials (4.6), no textures yet
+COLOUR = {"floor": ((0.33, 0.19, 0.09), 0.42), "plaster": ((0.66, 0.63, 0.58), 0.9), "dado": ((0.10, 0.04, 0.025), 0.45),
+          "slat": ((0.50, 0.33, 0.17), 0.55), "black_cloth": ((0.015, 0.015, 0.015), 0.95), "panel_oatmeal": ((0.46, 0.41, 0.32), 0.95),
+          "panel_charcoal": ((0.06, 0.06, 0.065), 0.95), "trap": ((0.07, 0.07, 0.075), 0.95), "qrd": ((0.55, 0.42, 0.27), 0.55),
+          "riser": ((0.07, 0.04, 0.025), 0.5), "rug": ((0.20, 0.07, 0.05), 0.95), "cloud": ((0.06, 0.06, 0.065), 0.95),
+          "door": ((0.13, 0.06, 0.03), 0.45), "gobo": ((0.25, 0.23, 0.20), 0.9), "drape": ((0.05, 0.05, 0.055), 0.95),
+          "control_room": ((0.05, 0.05, 0.05), 0.6)}
+
+
 def grey(name, v, rough=0.75, emit=None, strength=1.0, transmission=0.0, color=None):
     if name in MATS:
         return MATS[name]
+    if LOOK == "colour" and name in COLOUR:
+        color, rough = COLOUR[name]
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     b = m.node_tree.nodes["Principled BSDF"]
@@ -1185,7 +1197,7 @@ def job_checks(step=2, mode="box"):
     print("\n".join(L))
 
 
-JOB = {"shapes": job_shapes, "shapes_four": lambda: job_shapes(FOUR, "shapes_four"), "plain": job_plain, "labels": job_labels, "four": job_four, "crops": job_crops, "checks_shape": lambda: job_checks(mode="shape"), "checks_box": lambda: job_checks(mode="box"), "checks": lambda: (job_checks(mode="box"), job_checks(mode="shape"))}
+JOB = {"none": lambda: None, "shapes": job_shapes, "shapes_four": lambda: job_shapes(FOUR, "shapes_four"), "plain": job_plain, "labels": job_labels, "four": job_four, "crops": job_crops, "checks_shape": lambda: job_checks(mode="shape"), "checks_box": lambda: job_checks(mode="box"), "checks": lambda: (job_checks(mode="box"), job_checks(mode="shape"))}
 for j in JOBS:
     JOB[j]()
 if TIMES:
