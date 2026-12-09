@@ -7,14 +7,14 @@
 #  3. The phone's own commands (the ones Assets/remote.html posts) still do what they did, and show on the desktop.
 #  4. Scenes recall what was set on the Mixes tab; Update and Save as new are only in the setlist popover.
 #  5. Mixes opens on the Main mix (tab, View > Mixes, Cmd 2) and on a player's mix only from the Mix link / "No headphones chosen".
-#  6. The marker lane at a wide window too (no overlap, inside the room, gear 12 px above the lane), and 1 to 12 players at
-#     1240 with Player settings at 380 px and at its usual width (more than eight take a third lane).
+#  6. The band strip (Design/03-stage.md P3) at a wide window too, and 1 to 12 players at 1240 with Player settings at
+#     380 px and at its usual width (one row; it scrolls when they do not fit, the edge buttons counting those out of sight).
 #  7. Everything set above survives a restart (autosave, then SIGTERM, then start again).
 # Silent test copy, its own data folder (Tests/lr.py); never the real app; nothing records or makes sound.
 #   python3 Tests/one_home.py
 import json, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import lr
+import lr, strip
 
 DRIVE = lr.WORK + '/drive-onehome'
 failures = []
@@ -435,7 +435,7 @@ try:
 finally:
     lr.stop(); time.sleep(1)
 
-# ---------------------------------------------------------------- 6. the marker lane at a wide window
+# ---------------------------------------------------------------- 6. the band strip at a wide window
 def overlap(a, b): return a['x'] < b['x'] + b['w'] and b['x'] < a['x'] + a['w'] and a['y'] < b['y'] + b['h'] and b['y'] < a['y'] + a['h']
 def inside(a, b): return a['x'] >= b['x'] and a['y'] >= b['y'] and a['x'] + a['w'] <= b['x'] + b['w'] and a['y'] + a['h'] <= b['y'] + b['h']
 
@@ -455,16 +455,8 @@ try:
             d = stage()
             check('%d@2200: the player just added is selected (%s)' % (n, d['selected']), d['selected'] == d['markers'][-1]['player'] or d['selected'] in [m['player'] for m in d['markers']])
         run('do stagetab quiet', 'wait 400')
-        d = stage(); ms = d['markers']; L = d['room']['w'] - 16
-        lanes = -(-n // max(1, (L + 8) // 176))
-        check('%d@2200: %d markers, %d lane(s) (room %d)' % (n, len(ms), d['lanes'], d['room']['w']), len(ms) == n and d['lanes'] == lanes)
-        check('%d@2200: no overlap, inside the room, not over any floor mat' % n,
-              not any(overlap(a['rect'], b['rect']) for i, a in enumerate(ms) for b in ms[i + 1:]) and all(inside(m['rect'], d['room']) for m in ms)
-              and not any(overlap(m['rect'], o['mat']) for m in ms for o in ms))
-        top = min(m['rect']['y'] for m in ms)
-        low = max(o['mat']['y'] + o['mat']['h'] for o in ms)
-        check('%d@2200: every floor mat ends 12 px or more above the lane (%d <= %d - 12)' % (n, low, top), low <= top - 12)
-        check('%d@2200: markers 168..240 wide and widths %s' % (n, sorted({m['rect']['w'] for m in ms})), all(168 <= m['rect']['w'] <= 240 for m in ms))
+        d = stage(); ms = d['markers']
+        check('%d@2200: %d markers, the band strip\'s rule %s' % (n, len(ms), strip.problems(d)), len(ms) == n and not strip.problems(d))
     # selection after remove: the neighbour, never none
     d = stage(); ms = d['markers']
     victim = ms[2]['player']
@@ -481,8 +473,7 @@ finally:
 
 # ---------------------------------------------------------------- 6b. the narrowest window, the widest Player settings, an old stage-view.xml, more than eight players
 def lane_sweep(label, most):
-    """1 to `most` players: no marker overlaps another or any mat, every one inside the room, 168..240 wide, as few lanes as
-    hold them at 168 px, the gear 12 px or more above the top lane. The app allows more than eight players (the ninth on has no mix)."""
+    """1 to `most` players: the band strip's rule (Tests/strip.py) at every count. The app allows more than eight players (the ninth on has no mix)."""
     d = stage()
     players = [m['player'] for m in d['markers']]
     for p_ in players[1:]:
@@ -492,16 +483,9 @@ def lane_sweep(label, most):
         if n > 1:
             run('do stagetab add %d' % kinds[n - 2], 'wait 500')
         run('do stagetab quiet', 'wait 400')
-        d = stage(); ms = d['markers']; L = d['room']['w'] - 16
-        lanes = -(-n // max(1, (L + 8) // 176))
-        check('%d@%s: %d markers, %d lane(s) (want %d), room %d' % (n, label, len(ms), d['lanes'], lanes, d['room']['w']), len(ms) == n and d['lanes'] == lanes)
-        ov = [(a['name'], b['name']) for i, a in enumerate(ms) for b in ms[i + 1:] if overlap(a['rect'], b['rect'])]
-        out = [m['name'] for m in ms if not inside(m['rect'], d['room'])]
-        mt = [(m['name'], o['name']) for m in ms for o in ms if overlap(m['rect'], o['mat'])]
-        check('%d@%s: no overlap, inside the room, not over a mat (overlap %s, outside %s, mats %s; room %s, rects %s)' % (n, label, ov[:3], out[:3], mt[:3], d['room'], [(m['rect']['x'], m['rect']['y'], m['rect']['w']) for m in ms]), not ov and not out and not mt)
-        check('%d@%s: markers 168..240 wide (%s)' % (n, label, sorted({m['rect']['w'] for m in ms})), all(168 <= m['rect']['w'] <= 240 for m in ms))
-        top = min(m['rect']['y'] for m in ms); low = max(o['mat']['y'] + o['mat']['h'] for o in ms)
-        check('%d@%s: every floor mat ends 12 px or more above the top lane (%d <= %d - 12)' % (n, label, low, top), low <= top - 12)
+        d = stage(); ms = d['markers']
+        check('%d@%s: %d markers, the band strip\'s rule %s (strip %s, hidden %d+%d)' % (n, label, len(ms), strip.problems(d), d['strip']['rect'], d['strip']['hiddenLeft'], d['strip']['hiddenRight']),
+              len(ms) == n and not strip.problems(d))
     return d
 
 lr.fresh_band()
@@ -517,7 +501,8 @@ try:
     check('...selecting a player opens it (%s)' % d['inspector']['rect'], d['inspectorShown'])
     check('...and its width is kept: Player settings %d px wide' % d['inspector']['rect']['w'], d['inspector']['rect']['w'] >= 370)
     d = lane_sweep('1240 wide Player settings', 12)
-    check('...twelve players at 1240 with Player settings at 380 px take three lanes (%s)' % d['lanes'], d['lanes'] == 3)
+    check('...twelve players at 1240 with Player settings at 380 px: one row that scrolls, %d out of sight counted at the edges' % (d['strip']['hiddenLeft'] + d['strip']['hiddenRight']),
+          d['strip']['hiddenLeft'] + d['strip']['hiddenRight'] > 0)
 finally:
     lr.stop(); time.sleep(1)
 xml = open(lr.DATA + '/stage-view.xml').read()

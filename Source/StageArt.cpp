@@ -1,0 +1,899 @@
+// (Apple's headers first, with their Point and Component kept out of JUCE's way)
+#define Point CarbonDummyPointName
+#define Component CarbonDummyCompName
+#include <CoreGraphics/CoreGraphics.h>
+#include <ImageIO/ImageIO.h>
+#include <mach/mach.h>
+#undef Point
+#undef Component
+
+#include "StageArt.h"
+
+namespace stage
+{
+//==============================================================================
+// stage.json
+
+namespace
+{
+Rectangle<int> rectOf (const var& v)   { return { (int) v[0], (int) v[1], (int) v[2], (int) v[3] }; }
+
+Kind kindOf (const String& s)
+{
+    return s == "drum" ? Kind::drum : s == "keys" ? Kind::keys : s == "stringed" ? Kind::stringed : Kind::vocal;
+}
+}
+
+std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error)
+{
+    const auto json = JSON::parse (dir.getChildFile ("stage.json"));
+
+    if (! json.isObject())
+    {
+        error = "no stage.json in " + dir.getFullPathName();
+        return {};
+    }
+
+    auto c = std::make_unique<Catalogue>();
+    c->dir = dir;
+    c->master = { 0, 0, (int) json["master"][0], (int) json["master"][1] };
+    c->safe = rectOf (json["safe"]);
+    c->masterPerPt = (float) c->safe.getWidth() / 816.0f;   // (art/stage/room.json tags.safeWidthPt: the smallest room)
+
+    if (auto* list = json["stations"].getArray())
+        for (auto& s : *list)
+        {
+            Place p;
+            p.id = s["id"].toString();
+            p.name = s["name"].toString();
+            p.kind = kindOf (s["kind"].toString());
+            p.tagAnchor = { (float) s["tagAnchor"][0], (float) s["tagAnchor"][1] };
+            p.tagFloats = (bool) s["tagFloats"];
+            p.tagWidthPt = s.hasProperty ("tagWidth") ? (float) s["tagWidth"] : 120.0f;
+            p.cue = s["cue"].toString();
+            p.floorFile = s["floor"]["png"].toString();
+            p.floorBox = rectOf (s["floor"]["box"]);
+            c->places.push_back (p);
+        }
+
+    if (auto* list = json["spots"].getArray())
+        for (auto& s : *list)
+            c->spots.push_back ({ s["id"].toString(), s["station"].toString(), s["kind"].toString(), s["house"].toString(), (int) s["order"] });
+
+    if (auto* cues = json["cues"].getDynamicObject())
+        for (auto& cue : cues->getProperties())
+            c->spots.push_back ({ cue.name.toString(), cue.name.toString().fromFirstOccurrenceOf (".", false, false), "cue", {}, (int) cue.value["order"] });
+
+    if (auto* spots = json["layers"].getDynamicObject())
+        for (auto& spot : spots->getProperties())
+            if (auto* items = spot.value.getDynamicObject())
+                for (auto& item : items->getProperties())
+                    c->layers[spot.name.toString()][item.name.toString()] = { rectOf (item.value["box"]), rectOf (item.value["shadowBox"]),
+                                                                              item.value.hasProperty ("hitScale") ? (int) item.value["hitScale"] : 4 };
+
+    std::stable_sort (c->spots.begin(), c->spots.end(), [] (const Spot& a, const Spot& b) { return a.order < b.order; });
+
+    if (c->master.isEmpty() || c->safe.isEmpty() || c->places.empty())
+    {
+        error = "stage.json has no master, safe frame or places";
+        return {};
+    }
+
+    return c;
+}
+
+const Catalogue::Place* Catalogue::place (const String& id) const
+{
+    for (auto& p : places)
+        if (p.id == id)
+            return &p;
+
+    return nullptr;
+}
+
+const Catalogue::Spot* Catalogue::spot (const String& id) const
+{
+    for (auto& s : spots)
+        if (s.id == id)
+            return &s;
+
+    return nullptr;
+}
+
+const Catalogue::Layer* Catalogue::layer (const String& spotId, const String& item) const
+{
+    if (const auto s = layers.find (spotId); s != layers.end())
+        if (const auto i = s->second.find (item); i != s->second.end())
+            return &i->second;
+
+    return nullptr;
+}
+
+File Catalogue::file (const String& spotId, const String& item, const String& suffix) const
+{
+    return dir.getChildFile ("layers").getChildFile (spotId).getChildFile (item + suffix);
+}
+
+//==============================================================================
+// the band on the spots
+
+String itemFor (const Member& m)
+{
+    const auto pick = [&m] (std::initializer_list<const char*> names)
+    {
+        const auto n = (int) names.size();
+        return String (names.begin()[((m.model % n) + n) % n]);
+    };
+
+    switch (m.type)
+    {
+        case InstrumentType::drums:   return pick ({ "drums_blue", "drums_black" });
+        case InstrumentType::guitar:  return pick ({ "strat", "lespaul", "es335", "acoustic" });
+        case InstrumentType::bass:    return m.model == 1 ? "pjbass" : "pbass";   // (art::models' third bass, the 4001, is not in the room's catalogue)
+        case InstrumentType::keys:    return "keys";
+        case InstrumentType::vocals:  return "mic";
+    }
+
+    return {};
+}
+
+String ampItemFor (const Member& m)
+{
+    if (! m.usesAmp())
+        return {};
+
+    static const char* const nolly[] = { "clean", "crunch", "rhythm", "lead" };
+
+    if (m.followsToneKing())
+    {
+        static const char* const colours[] = { "turquoise", "red", "brown", "cream" };
+        return String ("toneking_") + colours[jlimit (0, 3, m.toneKingColour)];
+    }
+
+    if (m.followsNolly())
+        return String ("nolly_") + nolly[jlimit (0, 3, m.nollyHead)] + "_" + nolly[jlimit (0, 3, m.nollyCab)];
+
+    if (m.followsDarkglass())
+        return String ("darkglass_") + (m.darkglassCab == 1 ? "8x10" : "2x10") + "_" + (m.darkglassPedal == 1 ? "vdu" : "b7k");
+
+    return {};
+}
+
+std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
+{
+    std::map<String, const Member*> at;   // place -> the player standing there
+
+    for (auto* m : engine.members)
+        if (m->ownerId == 0 && m->station.isNotEmpty())
+            at[m->station] = m;
+
+    std::vector<Piece> out;
+
+    // one spot: the player's item if the catalogue has its picture, else the room's own item there, if any
+    const auto put = [&] (const Catalogue::Spot& s, const String& item, int ownerId, int memberId)
+    {
+        if (item.isNotEmpty() && c.layer (s.id, item) != nullptr)
+            return out.push_back ({ s.id, item, s.station, s.order, ownerId, memberId, false, {} });
+
+        if (s.house.isNotEmpty() && c.layer (s.id, s.house) != nullptr)
+            out.push_back ({ s.id, s.house, s.station, s.order, ownerId, 0, true, item });
+    };
+
+    for (auto& s : c.spots)
+    {
+        if (s.kind == "cue")   // a cue mixer only at an occupied place (owner, P15); the front mics' one when any of the three is
+        {
+            const auto taken = s.station == "v" ? (at.count ("v1") + at.count ("v2") + at.count ("v3")) > 0 : at.count (s.station) > 0;
+
+            if (taken && c.layer (s.id, "cue") != nullptr)
+                out.push_back ({ s.id, "cue", s.station, s.order, s.station == "v" ? 0 : at[s.station]->id, 0, false, {} });
+
+            continue;
+        }
+
+        const auto found = at.find (s.station);
+
+        if (found == at.end())
+        {
+            put (s, {}, 0, 0);
+            continue;
+        }
+
+        auto& player = *found->second;
+        const auto instruments = engine.instrumentsOf (player);
+        auto* live = engine.activeInstrument (player);
+        auto* mic = player.type == InstrumentType::vocals ? &player : engine.micOf (player.id);
+        const Member* chosen = nullptr;
+        String item;
+
+        const auto first = [&instruments] (std::function<bool (const Member&)> wanted) -> const Member*
+        {
+            for (auto* m : instruments)
+                if (wanted (*m))
+                    return m;
+
+            return nullptr;
+        };
+
+        if (s.kind == "kit")
+        {
+            chosen = first ([] (const Member& m) { return m.type == InstrumentType::drums; });
+        }
+        else if (s.kind == "keys")
+        {
+            chosen = first ([] (const Member& m) { return m.type == InstrumentType::keys; });
+        }
+        else if (s.kind == "stand")   // A: the first guitar or bass, B: the second; with three or more the live one is always drawn (on B)
+        {
+            Array<const Member*> stringed;
+
+            for (auto* m : instruments)
+                if (m->type == InstrumentType::guitar || m->type == InstrumentType::bass)
+                    stringed.add (m);
+
+            const auto b = s.id.endsWith ("standB");
+
+            if (b && stringed.size() >= 3 && live != nullptr && stringed.indexOf (live) >= 2)
+                chosen = live;
+            else
+                chosen = stringed[b ? 1 : 0];
+        }
+        else if (s.kind == "amp")   // the live instrument's amp; with nothing live (or no amp on it), the first that has one
+        {
+            if (live != nullptr && live->usesAmp())
+                chosen = live;
+            else
+                chosen = first ([] (const Member& m) { return m.usesAmp(); });
+
+            item = chosen != nullptr ? ampItemFor (*chosen) : String();
+        }
+        else if (s.kind == "mic")
+        {
+            chosen = mic;
+        }
+
+        if (chosen != nullptr && item.isEmpty())
+            item = itemFor (*chosen);
+
+        put (s, item, player.id, chosen != nullptr ? chosen->id : 0);
+    }
+
+    return out;   // (far to near: the spots are sorted by order)
+}
+
+Rectangle<double> cropFor (const Catalogue& c, double w, double h)
+{
+    const auto safe = c.safe.toDouble();
+
+    if (w <= 0.0 || h <= 0.0)
+        return safe;
+
+    const auto s = jmin (w / safe.getWidth(), h / safe.getHeight());
+    const auto vw = w / s, vh = h / s;
+    const auto above = safe.getY(), below = (double) c.master.getHeight() - safe.getBottom();
+    const auto share = above + below > 0.0 ? above / (above + below) : 0.5;
+    return { safe.getCentreX() - vw * 0.5, safe.getY() - (vh - safe.getHeight()) * share, vw, vh };
+}
+
+File artFolder()
+{
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty())
+        return {};
+
+    const auto path = SystemStats::getEnvironmentVariable ("LIVEROOM_STAGE_ART", {});
+    return path.isNotEmpty() && File::isAbsolutePath (path) && File (path).getChildFile ("stage.json").existsAsFile() ? File (path) : File();
+}
+
+int64 footprint()
+{
+    task_vm_info_data_t info {};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    return task_info (mach_task_self(), TASK_VM_INFO, (task_info_t) &info, &count) == KERN_SUCCESS ? (int64) info.phys_footprint : 0;
+}
+
+bool Art::Mask::hits (Point<double> p, int threshold) const
+{
+    const auto x = (int) std::floor ((p.x - box.getX()) / scale), y = (int) std::floor ((p.y - box.getY()) / scale);
+    return x >= 0 && y >= 0 && x < w && y < h && a[(size_t) (y * w + x)] > threshold;
+}
+
+//==============================================================================
+// decoding: ImageIO into buffers of our own, the bytes as the file holds them (sRGB, as the art script writes them)
+
+namespace
+{
+template <typename T> struct CF
+{
+    T ref = nullptr;
+    CF (T r = nullptr) : ref (r) {}
+    ~CF()                       { if (ref != nullptr) CFRelease (ref); }
+    CF (const CF&) = delete;
+    CF& operator= (const CF&) = delete;
+    operator T() const          { return ref; }
+};
+
+/** Decoded pixels, tight rows: one channel (grey), or four (premultiplied B, G, R, A as JUCE and CoreGraphics keep them). */
+struct Pixels
+{
+    int w = 0, h = 0, channels = 1;
+    std::vector<uint8> data;
+    int64 bytes() const   { return (int64) data.size(); }
+};
+
+bool decode (const File& file, int channels, Pixels& out, int subsample = 1)
+{
+    MemoryBlock bytes;
+
+    if (! file.loadFileAsData (bytes) || bytes.isEmpty())
+        return false;
+
+    CF<CFDataRef> data (CFDataCreateWithBytesNoCopy (nullptr, (const UInt8*) bytes.getData(), (CFIndex) bytes.getSize(), kCFAllocatorNull));
+    CF<CGImageSourceRef> source (CGImageSourceCreateWithData (data, nullptr));
+
+    if (source == nullptr)
+        return false;
+
+    const int factor = subsample;
+    CF<CFNumberRef> factorNumber (CFNumberCreate (nullptr, kCFNumberIntType, &factor));
+    const void* keys[] = { kCGImageSourceShouldCache, kCGImageSourceSubsampleFactor };
+    const void* values[] = { kCFBooleanFalse, factorNumber.ref };
+    CF<CFDictionaryRef> options (CFDictionaryCreate (nullptr, keys, values, subsample > 1 ? 2 : 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks));
+    CF<CGImageRef> image (CGImageSourceCreateImageAtIndex (source, 0, options));
+
+    if (image == nullptr)
+        return false;
+
+    const auto w = (int) CGImageGetWidth (image), h = (int) CGImageGetHeight (image);
+    const auto bpc = (int) CGImageGetBitsPerComponent (image), bpp = (int) CGImageGetBitsPerPixel (image);
+    const auto stride = (int) CGImageGetBytesPerRow (image);
+    const auto alpha = CGImageGetAlphaInfo (image);
+    const auto little = (CGImageGetBitmapInfo (image) & kCGBitmapByteOrderMask) == kCGBitmapByteOrder32Little;
+    out.w = w;
+    out.h = h;
+    out.channels = channels;
+    out.data.assign ((size_t) (w * h * channels), 0);
+
+    if (bpc == 8 && (bpp == 8 || bpp == 16 || bpp == 24 || bpp == 32))
+    {
+        CF<CFDataRef> raw (CGDataProviderCopyData (CGImageGetDataProvider (image)));
+
+        if (raw == nullptr)
+            return false;
+
+        const auto* src = CFDataGetBytePtr (raw);
+        const auto comps = bpp / 8;
+        const auto first = alpha == kCGImageAlphaFirst || alpha == kCGImageAlphaPremultipliedFirst || alpha == kCGImageAlphaNoneSkipFirst;
+        const auto hasAlpha = alpha == kCGImageAlphaFirst || alpha == kCGImageAlphaLast || alpha == kCGImageAlphaPremultipliedFirst
+                           || alpha == kCGImageAlphaPremultipliedLast || alpha == kCGImageAlphaOnly;
+        const auto premultiplied = alpha == kCGImageAlphaPremultipliedFirst || alpha == kCGImageAlphaPremultipliedLast;
+
+        // where each channel is in a pixel: r, g, b, a (-1: none)
+        int r = 0, g = 0, b = 0, a = -1;
+
+        if (comps == 1)        { r = g = b = 0; a = alpha == kCGImageAlphaOnly ? 0 : -1; }
+        else if (comps == 2)   { r = g = b = first ? 1 : 0; a = hasAlpha ? (first ? 0 : 1) : -1; }
+        else if (comps == 3)   { r = 0; g = 1; b = 2; }
+        else
+        {
+            int order[4];   // big-endian: as stored
+            if (first) { order[0] = 3; order[1] = 0; order[2] = 1; order[3] = 2; }   // A R G B -> index of r,g,b,a
+            else       { order[0] = 0; order[1] = 1; order[2] = 2; order[3] = 3; }   // R G B A
+            r = order[0]; g = order[1]; b = order[2]; a = hasAlpha ? order[3] : -1;
+
+            if (little)   // 32-bit little-endian: the bytes reversed
+            {
+                r = 3 - r; g = 3 - g; b = 3 - b;
+                if (a >= 0) a = 3 - a;
+            }
+        }
+
+        for (int y = 0; y < h; ++y)
+        {
+            const auto* row = src + (size_t) y * (size_t) stride;
+            auto* to = out.data.data() + (size_t) (y * w * channels);
+
+            for (int x = 0; x < w; ++x, row += comps, to += channels)
+            {
+                if (channels == 1)
+                {
+                    to[0] = row[r];
+                    continue;
+                }
+
+                const int av = a >= 0 ? row[a] : 255;
+                int rv = row[r], gv = row[g], bv = row[b];
+
+                if (! premultiplied && av < 255)
+                {
+                    rv = (rv * av + 127) / 255;
+                    gv = (gv * av + 127) / 255;
+                    bv = (bv * av + 127) / 255;
+                }
+
+                to[0] = (uint8) bv; to[1] = (uint8) gv; to[2] = (uint8) rv; to[3] = (uint8) av;
+            }
+        }
+
+        return true;
+    }
+
+    // anything else (16 bits a channel): drawn by CoreGraphics into our own buffer
+    CF<CGColorSpaceRef> space (channels == 1 ? CGColorSpaceCreateDeviceGray() : CGColorSpaceCreateWithName (kCGColorSpaceSRGB));
+    CF<CGContextRef> context (CGBitmapContextCreate (out.data.data(), (size_t) w, (size_t) h, 8, (size_t) (w * channels), space,
+                                                     channels == 1 ? (CGBitmapInfo) kCGImageAlphaNone
+                                                                   : (CGBitmapInfo) kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little));
+    if (context == nullptr)
+        return false;
+
+    CGContextDrawImage (context, CGRectMake (0, 0, w, h), image);
+    return true;
+}
+
+/** A CGImage over pixels it owns from now on (freed with it). */
+CGImageRef makeImage (Pixels&& pixels)
+{
+    auto* owned = new std::vector<uint8> (std::move (pixels.data));
+    CF<CGDataProviderRef> provider (CGDataProviderCreateWithData (owned, owned->data(), owned->size(),
+                                                                  [] (void* info, const void*, size_t) { delete (std::vector<uint8>*) info; }));
+    CF<CGColorSpaceRef> space (pixels.channels == 1 ? CGColorSpaceCreateDeviceGray() : CGColorSpaceCreateWithName (kCGColorSpaceSRGB));
+    return CGImageCreate ((size_t) pixels.w, (size_t) pixels.h, 8, (size_t) (8 * pixels.channels), (size_t) (pixels.w * pixels.channels), space,
+                          pixels.channels == 1 ? (CGBitmapInfo) kCGImageAlphaNone : (CGBitmapInfo) kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little,
+                          provider, nullptr, false, kCGRenderingIntentDefault);
+}
+
+/** A CoreGraphics context drawing straight into a JUCE ARGB image (premultiplied BGRA, sRGB: as JUCE's own). */
+struct DrawInto
+{
+    DrawInto (Image& image)  : data (image, Image::BitmapData::readWrite)
+    {
+        CF<CGColorSpaceRef> space (CGColorSpaceCreateWithName (kCGColorSpaceSRGB));
+        context = CGBitmapContextCreate (data.data, (size_t) data.width, (size_t) data.height, 8, (size_t) data.lineStride, space,
+                                         (CGBitmapInfo) kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+        CGContextSetInterpolationQuality (context, kCGInterpolationHigh);
+    }
+
+    ~DrawInto()   { if (context != nullptr) CGContextRelease (context); }
+
+    /** A rectangle in picture pixels, y down, as CoreGraphics wants it (y up). */
+    CGRect flipped (Rectangle<double> r) const   { return CGRectMake (r.getX(), data.height - r.getBottom(), r.getWidth(), r.getHeight()); }
+
+    Image::BitmapData data;
+    CGContextRef context = nullptr;
+};
+
+/** The alpha of a picture, drawn at another size into one channel of our own (w x h). */
+std::vector<uint8> alphaAt (CGImageRef image, Rectangle<double> where, int w, int h)
+{
+    std::vector<uint8> a ((size_t) (w * h), 0);
+    CF<CGContextRef> context (CGBitmapContextCreate (a.data(), (size_t) w, (size_t) h, 8, (size_t) w, nullptr, (CGBitmapInfo) kCGImageAlphaOnly));
+
+    if (context != nullptr)
+    {
+        CGContextSetInterpolationQuality (context, kCGInterpolationHigh);
+        CGContextDrawImage (context, CGRectMake (where.getX(), h - where.getBottom(), where.getWidth(), where.getHeight()), image);
+    }
+
+    return a;
+}
+
+/** A grey picture (a floor patch) drawn at another size into one grey channel of our own: its values, not its alpha. */
+std::vector<uint8> greyAt (CGImageRef image, Rectangle<double> where, int w, int h)
+{
+    std::vector<uint8> a ((size_t) (w * h), 0);
+    CF<CGColorSpaceRef> grey (CGColorSpaceCreateDeviceGray());
+    CF<CGContextRef> context (CGBitmapContextCreate (a.data(), (size_t) w, (size_t) h, 8, (size_t) w, grey, (CGBitmapInfo) kCGImageAlphaNone));
+
+    if (context != nullptr)
+    {
+        CGContextSetInterpolationQuality (context, kCGInterpolationHigh);
+        CGContextDrawImage (context, CGRectMake (where.getX(), h - where.getBottom(), where.getWidth(), where.getHeight()), image);
+    }
+
+    return a;
+}
+
+/** The pixels within r of a shape (a > threshold), minus the shape: a ring r pixels wide, as one channel. */
+std::vector<uint8> ring (const std::vector<uint8>& a, int w, int h, int r, int threshold)
+{
+    std::vector<uint8> inside ((size_t) (w * h)), out ((size_t) (w * h), 0);
+
+    for (size_t i = 0; i < inside.size(); ++i)
+        inside[i] = a[i] > threshold ? 1 : 0;
+
+    std::vector<Point<int>> disc;
+
+    for (int dy = -r; dy <= r; ++dy)
+        for (int dx = -r; dx <= r; ++dx)
+            if (dx * dx + dy * dy <= r * r + r)   // (a round pen)
+                disc.push_back ({ dx, dy });
+
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+        {
+            if (inside[(size_t) (y * w + x)])
+                continue;
+
+            for (auto d : disc)
+            {
+                const auto nx = x + d.x, ny = y + d.y;
+
+                if (nx >= 0 && ny >= 0 && nx < w && ny < h && inside[(size_t) (ny * w + nx)])
+                {
+                    out[(size_t) (y * w + x)] = 255;
+                    break;
+                }
+            }
+        }
+
+    return out;
+}
+
+Image channelImage (const std::vector<uint8>& a, int w, int h)
+{
+    Image image (Image::SingleChannel, jmax (1, w), jmax (1, h), true);
+    Image::BitmapData to (image, Image::BitmapData::writeOnly);
+
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            *to.getPixelPointer (x, y) = a[(size_t) (y * w + x)];
+
+    return image;
+}
+
+int64 channelBytes (const Image& i)   { return i.isValid() ? (int64) i.getWidth() * i.getHeight() : 0; }
+}
+
+//==============================================================================
+struct Art::Decoded
+{
+    CGImageRef beauty = nullptr, shadow = nullptr;
+    int64 bytes = 0;
+    uint64 lastUse = 0;
+    ~Decoded()   { if (beauty != nullptr) CGImageRelease (beauty); if (shadow != nullptr) CGImageRelease (shadow); }
+};
+
+struct Art::Base
+{
+    Image picture;                       // the plate's visible part at the picture's size, on the background
+    int w = 0, h = 0;
+    Rectangle<double> crop;
+    std::map<String, Patch> patches;
+};
+
+Art::Art (std::unique_ptr<Catalogue> c)  : Thread ("Live Room stage art"), cat (std::move (c))
+{
+    startThread (Thread::Priority::low);
+}
+
+Art::~Art()
+{
+    cancelPendingUpdate();
+    signalThreadShouldExit();
+    notify();
+    stopThread (5000);
+}
+
+void Art::request (const std::vector<Piece>& pieces, int w, int h, float scale, Rectangle<double> crop)
+{
+    const ScopedLock sl (lock);
+    pending = Request { pieces, jmax (1, w), jmax (1, h), scale, crop };
+    notify();
+}
+
+std::shared_ptr<const Art::Frame> Art::latest() const
+{
+    const ScopedLock sl (lock);
+    return frame;
+}
+
+bool Art::busy() const
+{
+    const ScopedLock sl (lock);
+    return working || pending.has_value();
+}
+
+const Art::Mask* Art::hitMask (const String& spot, const String& item) const
+{
+    const ScopedLock sl (lock);
+    const auto found = hits.find (spot + "/" + item);
+    return found != hits.end() ? found->second.get() : nullptr;
+}
+
+const Art::Mask* Art::floorMask (const String& placeId) const
+{
+    const ScopedLock sl (lock);
+    const auto found = floors.find (placeId);
+    return found != floors.end() ? found->second.get() : nullptr;
+}
+
+void Art::handleAsyncUpdate()
+{
+    if (onReady != nullptr)
+        onReady();
+}
+
+void Art::run()
+{
+    while (! threadShouldExit())
+    {
+        std::optional<Request> next;
+        {
+            const ScopedLock sl (lock);
+            std::swap (next, pending);
+            working = next.has_value();
+        }
+
+        if (! next.has_value())
+        {
+            wait (-1);
+            continue;
+        }
+
+        auto built = build (*next);
+        {
+            const ScopedLock sl (lock);
+            frame = std::move (built);
+            working = false;
+        }
+        triggerAsyncUpdate();
+    }
+}
+
+Art::Decoded* Art::decodedLayer (const String& spotId, const String& item, Frame& f)
+{
+    const auto key = spotId + "/" + item;
+
+    if (auto found = cache.find (key); found != cache.end())
+    {
+        found->second->lastUse = ++useCounter;
+        return found->second.get();
+    }
+
+    Pixels beauty, shadow;
+
+    if (! decode (cat->file (spotId, item, ".png"), 4, beauty))
+    {
+        f.missing.add (key);
+        return nullptr;
+    }
+
+    ++f.decoded;
+    auto d = std::make_unique<Decoded>();
+    d->bytes = beauty.bytes();
+    d->beauty = makeImage (std::move (beauty));
+
+    if (decode (cat->file (spotId, item, ".shadow.png"), 1, shadow))
+    {
+        ++f.decoded;
+        d->bytes += shadow.bytes();
+        d->shadow = makeImage (std::move (shadow));
+    }
+
+    d->lastUse = ++useCounter;
+    return (cache[key] = std::move (d)).get();
+}
+
+void Art::trimCache (int64 limit)
+{
+    for (;;)
+    {
+        int64 total = 0;
+        auto oldest = cache.end();
+
+        for (auto i = cache.begin(); i != cache.end(); ++i)
+        {
+            total += i->second->bytes;
+
+            if (oldest == cache.end() || i->second->lastUse < oldest->second->lastUse)
+                oldest = i;
+        }
+
+        if (total <= limit || oldest == cache.end())
+            return;
+
+        cache.erase (oldest);
+    }
+}
+
+std::shared_ptr<Art::Frame> Art::build (const Request& rq)
+{
+    const auto started = Time::getMillisecondCounterHiRes();
+    auto f = std::make_shared<Frame>();
+    f->crop = rq.crop;
+    f->scale = rq.scale;
+    f->pieces = rq.pieces;
+    const auto W = rq.w, H = rq.h;
+    const auto sx = (double) W / rq.crop.getWidth(), sy = (double) H / rq.crop.getHeight();
+    const auto toPicture = [&] (Rectangle<int> master)
+    {
+        return Rectangle<double> ((master.getX() - rq.crop.getX()) * sx, (master.getY() - rq.crop.getY()) * sy, master.getWidth() * sx, master.getHeight() * sy);
+    };
+
+    // the floor patches' masks, once (small: the hit areas of free places)
+    if (floors.empty())
+        for (auto& p : cat->places)
+        {
+            Pixels px;
+
+            if (decode (cat->dir.getChildFile (p.floorFile), 1, px))
+            {
+                auto m = std::make_shared<Mask>();
+                m->box = p.floorBox;
+                m->scale = 1;
+                m->w = px.w;
+                m->h = px.h;
+                m->a = std::move (px.data);
+                const ScopedLock sl (lock);
+                floors[p.id] = m;
+            }
+            else
+            {
+                f->missing.add (p.floorFile);
+            }
+        }
+
+    // 1. the plate's visible part, kept while the size and crop stay (a change of band needs only the layers again)
+    if (base == nullptr || base->w != W || base->h != H || base->crop != rq.crop)
+    {
+        base.reset();   // (the old one goes before the new is made: never two plates at once)
+        const auto b0 = Time::getMillisecondCounterHiRes();
+        auto b = std::make_unique<Base>();
+        b->w = W;
+        b->h = H;
+        b->crop = rq.crop;
+        b->picture = Image (Image::ARGB, W, H, false, NativeImageType());
+        b->picture.clear (b->picture.getBounds(), background);
+
+        const auto plateArea = toPicture (cat->master);
+        int subsample = 1;   // a picture well under half the master's size: the plate decoded at half (or a quarter) size
+
+        while (subsample < 4 && plateArea.getWidth() * (subsample * 2) <= (double) cat->master.getWidth() * 1.05)
+            subsample *= 2;
+
+        Pixels plate;
+
+        if (decode (cat->dir.getChildFile ("plate.png"), 4, plate, subsample))
+        {
+            ++f->decoded;
+            CF<CGImageRef> image (makeImage (std::move (plate)));
+            DrawInto into (b->picture);
+            CGContextDrawImage (into.context, into.flipped (plateArea), image);
+        }
+        else
+        {
+            f->missing.add ("plate.png");
+        }
+
+        // the floor patches at this size: their light, and their edges (1 pt, 2 pt, dashed)
+        for (auto& p : cat->places)
+        {
+            const auto mask = floorMask (p.id);
+
+            if (mask == nullptr)
+                continue;
+
+            const auto at = toPicture (p.floorBox);
+            const auto pad = (int) std::ceil (2.0 * rq.scale) + 2;
+            const auto area = at.getSmallestIntegerContainer().expanded (pad);
+            Pixels px { mask->w, mask->h, 1, mask->a };
+            CF<CGImageRef> image (makeImage (std::move (px)));
+            const auto a = greyAt (image, at - area.getPosition().toDouble(), area.getWidth(), area.getHeight());
+            Patch patch;
+            patch.area = area;
+            patch.fill = channelImage (a, area.getWidth(), area.getHeight());
+            const auto thin = ring (a, area.getWidth(), area.getHeight(), jmax (1, roundToInt (rq.scale)), 110);
+            patch.edge = channelImage (thin, area.getWidth(), area.getHeight());
+            patch.wide = channelImage (ring (a, area.getWidth(), area.getHeight(), jmax (2, roundToInt (2.0f * rq.scale)), 110), area.getWidth(), area.getHeight());
+            auto dashed = thin;
+            const auto dash = jmax (3, roundToInt (4.0f * rq.scale));
+
+            for (int y = 0; y < area.getHeight(); ++y)
+                for (int x = 0; x < area.getWidth(); ++x)
+                    if (((x + area.getX()) / dash) % 2 == 1)
+                        dashed[(size_t) (y * area.getWidth() + x)] = 0;
+
+            patch.dashed = channelImage (dashed, area.getWidth(), area.getHeight());
+            b->patches[p.id] = std::move (patch);
+        }
+
+        base = std::move (b);
+        f->baseMs = Time::getMillisecondCounterHiRes() - b0;
+    }
+
+    // 2. every shadow, then every beauty far to near, over a copy of the plate
+    Image picture = base->picture.createCopy();
+    std::vector<Decoded*> layers;
+
+    for (auto& piece : rq.pieces)
+        layers.push_back (decodedLayer (piece.spot, piece.item, *f));
+
+    {
+        DrawInto into (picture);
+
+        for (size_t i = 0; i < rq.pieces.size(); ++i)
+            if (auto* d = layers[i]; d != nullptr && d->shadow != nullptr)
+                if (auto* info = cat->layer (rq.pieces[i].spot, rq.pieces[i].item))
+                {
+                    // the shadow darkens what is under it by its value: black, with the shadow as its alpha
+                    const auto r = into.flipped (toPicture (info->shadowBox));
+                    CGContextSaveGState (into.context);
+                    CGContextClipToMask (into.context, r, d->shadow);
+                    CGContextSetRGBFillColor (into.context, 0, 0, 0, 1);
+                    CGContextFillRect (into.context, r);
+                    CGContextRestoreGState (into.context);
+                }
+
+        for (size_t i = 0; i < rq.pieces.size(); ++i)
+            if (auto* d = layers[i]; d != nullptr)
+                if (auto* info = cat->layer (rq.pieces[i].spot, rq.pieces[i].item))
+                    CGContextDrawImage (into.context, into.flipped (toPicture (info->box)), d->beauty);
+    }
+
+    // 3. each piece's outline at this size, from its alpha; its hit mask, kept for the message thread
+    for (size_t i = 0; i < rq.pieces.size(); ++i)
+    {
+        Outline o;
+        auto* info = cat->layer (rq.pieces[i].spot, rq.pieces[i].item);
+
+        if (auto* d = layers[i]; d != nullptr && info != nullptr)
+        {
+            const auto at = toPicture (info->box);
+            const auto pad = (int) std::ceil (2.0 * rq.scale) + 2;
+            o.area = at.getSmallestIntegerContainer().expanded (pad);
+            const auto aw = o.area.getWidth(), ah = o.area.getHeight();
+            const auto a = alphaAt (d->beauty, at - o.area.getPosition().toDouble(), aw, ah);
+            o.thin = channelImage (ring (a, aw, ah, jmax (1, roundToInt (rq.scale)), 100), aw, ah);
+            o.thick = channelImage (ring (a, aw, ah, jmax (2, roundToInt (2.0f * rq.scale)), 100), aw, ah);
+            f->outlineBytes += channelBytes (o.thin) + channelBytes (o.thick);
+        }
+
+        f->outlines.push_back (std::move (o));
+
+        const auto key = rq.pieces[i].spot + "/" + rq.pieces[i].item;
+        bool known;
+        {
+            const ScopedLock sl (lock);
+            known = hits.count (key) > 0;
+        }
+
+        if (! known && info != nullptr)
+        {
+            Pixels px;
+
+            if (decode (cat->file (rq.pieces[i].spot, rq.pieces[i].item, ".hit.png"), 1, px))
+            {
+                auto m = std::make_shared<Mask>();
+                m->box = info->box;
+                m->scale = info->hitScale;
+                m->w = px.w;
+                m->h = px.h;
+                m->a = std::move (px.data);
+                const ScopedLock sl (lock);
+                hits[key] = m;
+            }
+        }
+    }
+
+    trimCache (cacheLimit);
+    f->picture = picture;
+    f->patches = base->patches;
+    f->ms = Time::getMillisecondCounterHiRes() - started;
+
+    for (auto& c : cache)
+        f->cacheBytes += c.second->bytes;
+
+    f->baseBytes = (int64) W * H * 4;
+    f->pictureBytes = (int64) W * H * 4;
+
+    for (auto& p : f->patches)
+        f->outlineBytes += channelBytes (p.second.fill) + channelBytes (p.second.edge) + channelBytes (p.second.wide) + channelBytes (p.second.dashed);
+    {
+        const ScopedLock sl (lock);
+
+        for (auto& m : hits)     f->maskBytes += (int64) m.second->a.size();
+        for (auto& m : floors)   f->maskBytes += (int64) m.second->a.size();
+    }
+
+    return f;
+}
+}

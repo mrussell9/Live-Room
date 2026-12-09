@@ -1,7 +1,8 @@
 # Pictures of the Stage tab (redesign stage 3b, one home per setting) for comparing with Design/mockups/stage.html, and
-# the marker lane: for 1 to 8 players at 1440 and 1 to 12 at 1240 no marker overlaps another or any player's gear, and
-# as few lanes appear as hold every marker at 168 px or more (one, two, three), with Player settings open and closed
-# (owner's review, 2026-12-08: it closes; the room and its lane then take the whole width). At 1240 x 760 after the type
+# the band strip (Design/03-stage.md P3; Tests/strip.py): for 1 to 8 players at 1440 and 1 to 12 at 1240, one row under
+# the room, 168 to 240 wide, none overlapping, scrolling with counted edge buttons when they do not fit, with Player
+# settings open and closed (owner's review, 2026-12-08: it closes; the room and the strip then take the whole width).
+# The photoreal room's own pictures and checks are Tests/stage_photo.py. At 1240 x 760 after the type
 # step (one point larger everywhere) nothing in the toolbar is cut or overlapping, and Record take's "Song" caption gives
 # way in its turn. Silent test copy with its own data folder (Tests/lr.py); never
 # the real app.
@@ -9,7 +10,7 @@
 # Pictures go to Design/build/stage3b/.
 import json, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import lr
+import lr, strip
 
 OUT = lr.REPO + '/Design/build/stage3b'
 DRIVE = lr.WORK + '/drive'
@@ -55,29 +56,12 @@ def overlap(a, b): return a['x'] < b['x'] + b['w'] and b['x'] < a['x'] + a['w'] 
 def inside(a, b): return a['x'] >= b['x'] and a['y'] >= b['y'] and a['x'] + a['w'] <= b['x'] + b['w'] and a['y'] + a['h'] <= b['y'] + b['h']
 
 def lane_checks(d, n, width):
-    """the marker lane, for a band of n players at this window width"""
+    """the band strip, for a band of n players at this window width"""
     ms = d['markers']
-    L = d['room']['w'] - 16
-    per = max(1, (L + 8) // 176)           # (how many 168 px markers with 8 px gaps fit side by side)
-    lanes = -(-n // per)                    # (as few lanes as hold them all: one, two, three...)
-    print('      %d players at %d: lanes %s, room %d, markers %s' % (n, width, d['lanes'], d['room']['w'], [(m['name'], m['lane'], m['rect']['x'], m['rect']['y'], m['rect']['w']) for m in ms]))
+    print('      %d players at %d: strip %s, hidden %d+%d, markers %s' % (n, width, d['strip']['rect'], d['strip']['hiddenLeft'], d['strip']['hiddenRight'], [(m['name'], m['rect']['x'], m['rect']['w']) for m in ms]))
     check('%d@%d: one marker per player (%d)' % (n, width, len(ms)), len(ms) == n)
-    check('%d@%d: %d lane(s), as %d markers of 168 px fit side by side in %d px (%s)' % (n, width, lanes, per, L, d['lanes']), d['lanes'] == lanes)
-    counts = [sum(1 for m in ms if m['lane'] == k) for k in range(lanes)]
-    check('%d@%d: players dealt to the lanes in turn, none fuller than fits (%s per lane)' % (n, width, counts), all(0 < c <= per for c in counts) and max(counts) - min(counts) <= 1)
-    check('%d@%d: no marker overlaps another' % (n, width), not any(overlap(a['rect'], b['rect']) for i, a in enumerate(ms) for b in ms[i + 1:]))
-    # the plan's rule is the floor mats: a sprite's box holds transparent space around the drawing, so sprite boxes are printed, not checked (the pictures are looked at)
-    hits = [(m['name'], o['name']) for m in ms for o in ms if overlap(m['rect'], o['mat'])]
-    check('%d@%d: no marker overlaps any player\'s floor mat %s' % (n, width, hits[:2]), not hits)
-    boxes = [(m['name'], o['name']) for m in ms for o in ms for g in ([o['gear']] if isinstance(o.get('gear'), dict) else list(o.get('gear') or [])) if overlap(m['rect'], g)]
-    if boxes: print('      (sprite boxes a marker crosses, for information: %s)' % boxes[:4])
-    check('%d@%d: every marker is inside the room' % (n, width), all(inside(m['rect'], d['room']) for m in ms))
-    widths = {m['lane']: m['rect']['w'] for m in ms}
-    check('%d@%d: markers are 168 to 240 px wide (%s)' % (n, width, sorted({m['rect']['w'] for m in ms})), all(168 <= m['rect']['w'] <= 240 for m in ms))
+    check('%d@%d: the band strip\'s rule %s' % (n, width, strip.problems(d)), not strip.problems(d))
     check('%d@%d: no marker has a fader' % (n, width), all(r['fader'] is None for m in ms for r in m['rows']))
-    # the leaders are drawn by the room, under every marker (beginner-advocate 2026-12-08: with 12 players they crossed markers' text)
-    check('%d@%d: the leader lines are drawn under the markers (by %s, under %s, %d drawn)' % (n, width, d['leadersBy'], d['leadersUnderMarkers'], d['leadersDrawn']),
-          d['leadersBy'] == 'room' and d['leadersUnderMarkers'] and (n == 0 or d['leadersDrawn'] > 0))
     # the marker's help line: "Their settings are at the right" only while Player settings is open
     want = 'Their settings are at the right' if d['inspectorShown'] else 'Click to open their settings'
     other = 'Click to open their settings' if d['inspectorShown'] else 'Their settings are at the right'
@@ -104,7 +88,7 @@ def sweep(width, height, pictures, most=8):
             lane_checks(d, n, width)
             if n in pictures:
                 run('shot %s/%s' % (OUT, pictures[n]))
-            # closed: the room takes the whole width, and the lane re-flows by the same rule
+            # closed: the room takes the whole width, and the strip re-flows by the same rule
             run('do stagetab select none', 'wait 400')
             d = dump()
             check('%d@%d: closed, the room is the whole width (%d of %d)' % (n, width, d['room']['w'], width), not d['inspectorShown'] and d['room']['w'] == width)
@@ -187,7 +171,7 @@ try:
 finally:
     lr.stop()
 
-# --- the marker lane, 1 to 8 players at 1440 and 1 to 12 at 1240 (the narrowest window; more than 8 players take a third lane)
+# --- the band strip, 1 to 8 players at 1440 and 1 to 12 at 1240 (the narrowest window; the strip scrolls when they do not fit)
 sweep(1440, 900, {4: 'stage-4-players-1440.png', 8: 'stage-8-players-1440.png'})
 sweep(1240, 760, {8: 'stage-8-players-1240.png', 10: 'stage-10-players-1240.png', 12: 'stage-12-players-1240.png'}, most=12)
 
@@ -209,7 +193,9 @@ try:
     check('1240: no toolbar item reaches Record take (%s)' % rb['rect'], all(t['rect']['x'] + t['rect']['w'] <= rb['rect']['x'] for t in tb))
     check('1240: Record take keeps its "Song" caption, whole (%r, fits %s)' % (rb['caption'], rb['captionFits']), rb['caption'] == 'Song' and rb['captionFits'])
     check('1240: Add player keeps its words (%s)' % tb[0]['name'], tb[0]['name'].endswith('Add player'))
-    check('1240: Player settings fits beside the lane, nothing overlaps it', not any(overlap(m['rect'], d['inspector']['rect']) for m in d['markers']))
+    s_ = d['strip']['rect']
+    check('1240: Player settings fits beside the band strip, nothing in sight overlaps it', s_['x'] + s_['w'] <= d['inspector']['rect']['x'] + 0.5
+          and not any(overlap(m['rect'], d['inspector']['rect']) for m in d['markers'] if m['rect']['x'] + m['rect']['w'] <= s_['x'] + s_['w']))
     check('1240: the markers\' names fit their headers (%s)' % [(m['name'], m['nameWidth'], m['nameRoom']) for m in d['markers'] if m['nameWidth'] > m['nameRoom']],
           all(m['nameWidth'] <= m['nameRoom'] for m in d['markers']))
     # narrower still (a test copy may be made smaller than the app allows): the caption is the last thing to go

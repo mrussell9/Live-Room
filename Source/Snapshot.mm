@@ -122,3 +122,11 @@ juce::Image makeQrCode (const juce::String& text)
         return juce::ImageFileFormat::loadFrom (png.bytes, (size_t) png.length);
     }
 }
+
+bool systemReducesMotion();
+
+/** The Mac's Accessibility > Display > Reduce motion (Design/03-stage.md P11: no crossfades, no tag highlight). */
+bool systemReducesMotion()
+{
+    return [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion];
+}

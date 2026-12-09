@@ -27,6 +27,9 @@ target_sources(LiveRoom PRIVATE
     Source/MixerPanel.cpp
     Source/StagePanel.cpp
     Source/StagePlaces.cpp
+    Source/StageArt.cpp
+    Source/StageRoom.cpp
+    Source/Credits.cpp
     Source/InspectorList.cpp
     Source/Remote.cpp
     Source/DrumNotes.cpp
@@ -81,7 +84,8 @@ juce_add_binary_data(LiveRoomAssets SOURCES
     Assets/bass_ric4001.png
     Assets/keys.png
     Assets/vocals.png
-    Assets/remote.html)
+    Assets/remote.html
+    Assets/stage/credits.json)
 
 target_compile_definitions(LiveRoom PRIVATE
     JUCE_PLUGINHOST_VST3=1
@@ -95,6 +99,7 @@ target_link_libraries(LiveRoom PRIVATE
     LiveRoomAssets
     juce::juce_audio_utils
     "-framework CoreImage"
+    "-framework ImageIO"
     sqlite3
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)

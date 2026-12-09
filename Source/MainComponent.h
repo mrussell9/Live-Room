@@ -238,7 +238,10 @@ struct PeakHold
 }
 
 class RoomComponent;
+void showCredits();                  // Live Room > Credits... (Credits.cpp; Design/03-stage.md P10)
+String creditsText();                // its words, as plain text (a test copy)
 namespace stage::proof { class Art; }
+namespace stage { class Art; struct Piece; }
 class RecordBandControl;
 class MixerPanel;
 class StagePanel;
@@ -270,7 +273,8 @@ private:
 };
 
 //==============================================================================
-class RoomComponent final : public Component
+class RoomComponent final : public Component,
+                            private Timer
 {
 public:
     explicit RoomComponent (Engine&);
@@ -284,6 +288,7 @@ public:
     void mouseDown (const MouseEvent&) override;
     void mouseDrag (const MouseEvent&) override;
     void mouseUp (const MouseEvent&) override;
+    void mouseDoubleClick (const MouseEvent&) override;
 
     void sync();                      // match the member components to the engine's band
     void layoutMembers();
@@ -295,7 +300,8 @@ public:
     /** The Stage's marker lane starts at this y (the room's own): gear is drawn no lower than 12 px above it. The
         stored positions are not changed. -1: no lane. True if it changed (the band was laid out again). */
     bool setFloorLimit (float y);
-    void setHover (int ownerId)       { if (hoverId != ownerId) { hoverId = ownerId; repaint(); } }   // a player's marker is pointed at: their gear is ringed
+    void setHover (int ownerId)       { if (hoverId != ownerId || (art != nullptr && hoverOwner != ownerId)) { hoverId = ownerId; hoverOwner = art != nullptr ? ownerId : hoverOwner; repaint(); } }   // a player's entry is pointed at: their gear is outlined
+    Point<float> standPoint (int ownerId) const;    // where a player stands across the picture (their tag; the old room: their mat), for the strip's order
 
     Engine& engine;
     int selectedId = 0, hoverId = 0;
@@ -303,6 +309,33 @@ public:
     std::function<void (int memberId)> onPick;         // (without it, a click selects the player)
     std::function<void (int memberId, Component* target)> onActivate, onContextMenu;
     std::function<void (Graphics&)> paintAbove;        // drawn over the gear, under whatever sits over the room (the Stage's leaders, under its markers)
+
+    /*  THE PHOTOREAL ROOM (Design/03-stage.md revision P; StageArt.h; drawn by StageRoom.cpp). In a test copy with
+        LIVEROOM_STAGE_ART set, the room is the rendered plate with the band's gear composited in place: no member
+        components, no mats, no backline. Players stand at places; their gear is outlined from its own shape; name tags
+        mark who stands where; a free place is offered under the pointer; a player is moved by dragging to a place. */
+    bool photoreal() const            { return art != nullptr; }
+    std::function<void (const String& place)> onOffer;                 // a free place clicked: Add player, for that place
+    std::function<void (int ownerId, const String& place)> onMoveTo;   // a drop on a place that takes them (a move or a swap)
+    std::function<void (int ownerId)> onPoint;                         // the pointer is over a player's gear or tag (0: nobody): the strip lights their entry
+    std::function<Colour (int ownerId)> identityOf, warningOf;         // a tag's stripe, and its dot (transparent: none)
+    std::function<bool()> canAdd;                                      // false while a take is recorded: free places offer nothing
+    std::function<String (int ownerId, const String& place)> refusalOf;   // why a player cannot be dropped at a place ("Mason plays drums.")
+    int selectedMemberId = 0;                                          // the selected instrument (selectedId is its player)
+    /** The Add player sheet: every free place it could seat its player at lit, `chosen` with the 2 pt edge and an offer
+        reading `label` (empty places: nothing lit). */
+    void lightPlaces (const StringArray& places, const String& chosen, const String& label);
+    /** Stands at's highlighted row: that place lit as a drop target, the player there outlined; and the player's own
+        place with its dashed edge while the menu is open (empty: nothing). */
+    void lightMenuPlace (int ownerId, const String& place);
+    void flashTag (int ownerId);                                       // a player who just took a place: their tag lit for about 1 s
+    bool dragging() const             { return dragOwner != 0 && dragStarted; }
+    void cancelDrag();
+    Point<int> bareFloor() const;                                      // (a test copy) a point on bare floor: no gear, tag or free place
+    var describe() const;                                              // a test copy's dump: crop, pieces, tags, timing and memory
+    String artTest (const StringArray& words);                        // a test copy's verbs for the room (StagePanel::test, "room ...")
+    Rectangle<float> masterToView (Rectangle<float> master) const;
+    Point<float> masterToView (Point<float> master) const;
 
 
 private:
@@ -318,12 +351,45 @@ private:
     float ampStartX = 0.0f;
     bool ampMoved = false;
 
-    // TEST ONLY (StageProof.h): with LIVEROOM_STAGE_ART set in a test copy, rendered layers in place of the room
-    std::unique_ptr<stage::proof::Art> proof;
-    Image proofImage;                 // the composite, at the size and pixel scale it was last drawn
-    int proofHover = -1, proofSelected = -1;
-    bool paintProof (Graphics&);
-    int proofHitAt (Point<float>) const;
+    // the photoreal room (StageRoom.cpp)
+    std::unique_ptr<stage::Art> art;
+    std::vector<stage::Piece> pieces;                 // the band on the spots, as last asked for
+    std::shared_ptr<const void> shownFrame, fadingFrame;   // (stage::Art::Frame) the composite drawn, and the one it replaces while it fades in
+    double fadeStarted = 0.0;
+    Rectangle<int> askedSize;                          // the room area the last composite was asked for (points), and its scale
+    float askedScale = 0.0f;
+    double resizedAt = 0.0;
+
+    struct Tag { int ownerId; String place; Rectangle<float> box; bool floats; String text; };
+    std::vector<Tag> tags;                             // in-room players' name tags, as last drawn (nearest last)
+    int hoverOwner = 0, hoverMember = 0, hoverPiece = -1;
+    String hoverFree;                                  // a free place under the pointer (offered)
+    StringArray litPlaces;                             // the Add player sheet's places
+    String litChosen, litLabel;
+    int menuOwner = 0;                                 // Stands at's menu is open for this player...
+    String menuPlace;                                  // ...with this place highlighted
+    std::map<int, double> flashes;                     // tags lit since (ms)
+    int downOwner = 0, downMember = 0, dragOwner = 0;
+    String downFree;
+    bool dragStarted = false;
+    Point<float> dragAt;
+    String dragTarget;
+    int dragSwap = 0;
+
+    void artLayout();                                  // the band changed, or the size: ask for a composite if what is wanted differs
+    void artPaint (Graphics&);
+    void artTimer();
+    void timerCallback() override     { artTimer(); }
+    void layoutTags();
+    void pointAt (Point<float>);                       // what is under a point: sets hover*, the help line, the cursor
+    struct Hit { int ownerId = 0, memberId = 0, piece = -1; String freePlace; bool tag = false; };
+    Hit hitAt (Point<float>) const;
+    Rectangle<double> currentCrop() const;
+    void dragTo (Point<float>);
+    bool acceptsDrop (int ownerId, const String& place, int* swapWith = nullptr) const;
+    void artMouseDown (const MouseEvent&);
+    void artMouseDrag (const MouseEvent&);
+    void artMouseUp (const MouseEvent&);
 };
 
 //==============================================================================

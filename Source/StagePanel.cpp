@@ -207,6 +207,20 @@ String nowStandsAt (const String& player, const String& place) { return player +
 const String standsAtColon = "Stands at:";
 const String notInRoomColon = "Not in the room:";
 const String placeYouClicked = " (the place you clicked)";
+// the band strip (P3) and the room's not-in-the-room line (P5)
+String notInRoomStripHelp (const String& kind, const String& player)
+{
+    return "Every " + kind + " place is taken, so " + player + " has no place in the room. " + player + " plays, hears and records as normal." + dot
+         + "Click: open " + player + "'s settings (Stands at)";
+}
+String morePlayers (int n)                     { return String (n) + (n == 1 ? " more player." : " more players."); }
+String moreHelp (int warnings)
+{
+    return (warnings == 0 ? String() : warnings == 1 ? String ("One has a warning.") : String (warnings) + " have a warning.") + (warnings > 0 ? dot : String())
+         + "Click: scroll" + dot + "Shift-scroll: scroll";
+}
+const String emptyOr = "or click a place in the room";
+String wrongPlace (const String& place, const String& kindPlayer)   { return place + " is for " + kindPlayer + "."; }
 String notInRoomLine (const String& kind, const String& player)
 {
     return " every " + kind + " place is taken. " + player + " still plays, hears and records as normal.";
@@ -247,7 +261,13 @@ const String openWindowHelp = "Opens the plugin's own window, with all its contr
 const String presetName = "Preset";
 const String presetHelp = "The plugin's preset or kit, as Live Room last read it. Change it in the plugin's window.";
 const String ampLabel = "Amp shown";
-const String ampHelp = "Which amp stands in the room for this instrument. Only the picture; the sound is the plugin's." + dot + "Click: choose";
+const String ampHelp = "Which amp stands in the room for this instrument. Only the picture; the sound is the plugin's. The room shows the amp of the instrument that is live." + dot + "Click: choose";
+const String noAmpShown = "None: the room's own amp is shown";
+const String noAmpShownHelp = "This instrument's plugin has no amp of its own, so the room shows its own plain amp at this place.";
+// an instrument the player's place has no spot for (P7): said only here, in Player settings
+const String notShownName = "Not shown in the room";
+String notShown (const String& why)            { return "Not shown in the room: " + why; }
+const String notShownHelp = "Only the picture: it plays, is heard and records as normal.";
 const String matchesPlugin = "Matches the plugin";
 const String nowhereYet = "No headphones chosen";
 const String nowhereYetFull = "No headphones chosen (every headphone output is in use)";
@@ -264,7 +284,7 @@ const String removePlayerText = "This can't be undone. Save player first to add 
 const String removeButton = "Remove";
 
 // the empty room
-const String emptyTitle = "The room is empty";
+const String emptyTitle = "No players yet";
 const String emptyText = "Add each person in the band. Then choose the input they plug into and the sound they play through.";
 const String playsThrough = "Sound plays through: ";
 const String change = "Change...";
@@ -423,7 +443,7 @@ public:
         mixLink.onClick = [this] { panel.mixLinkClicked (ownerId); };
     }
 
-    static constexpr int headHeight = 22, lineHeight = 17;
+    static constexpr int headHeight = 22, lineHeight = 17, outsideHeight = 19;
 
     static int mixLinkWidth()   { return 6 + 12 + 4 + GlyphArrangement::getStringWidthInt (ui::small(), words::mixLink) + 6; }
 
@@ -457,7 +477,7 @@ public:
 
     int idealHeight() const
     {
-        auto h = headHeight + 2 + (hearsNothing ? lineHeight + 2 : 0);
+        auto h = headHeight + 2 + (hearsNothing ? lineHeight + 2 : 0) + (outside ? outsideHeight : 0);
 
         for (const auto& r : rows)
             h += ChannelStrip::rowHeight + (r.line.isNotEmpty() ? lineHeight : 0);
@@ -472,6 +492,7 @@ public:
         mixLink.setVisible (hasMix);
         mixLink.setBounds (hasMix ? head.removeFromRight (mixLinkWidth()).reduced (0, 3) : Rectangle<int>());
         hearsArea = hearsNothing ? area.removeFromTop (lineHeight + 2) : Rectangle<int>();
+        outsideArea = outside ? area.removeFromTop (outsideHeight) : Rectangle<int>();
 
         for (auto& r : rows)
         {
@@ -486,7 +507,7 @@ public:
     {
         const auto selected = panel.room.selectedId == ownerId;
         const auto bounds = getLocalBounds();
-        g.setColour (selected ? ui::bg3 : ui::bg2);
+        g.setColour (selected || panel.pointedOwner == ownerId ? ui::bg3 : ui::bg2);
         g.fillRect (bounds);
 
         auto head = bounds.reduced (1).withTrimmedLeft (2).withHeight (headHeight);
@@ -509,6 +530,13 @@ public:
             line.removeFromLeft (10);
             g.setFont (ui::small());
             g.drawText (words::hearsNothing, line, Justification::centredLeft, true);
+        }
+
+        if (! outsideArea.isEmpty())   // not in the room: how the room is, not a problem (grey, no dot)
+        {
+            g.setColour (ui::text3);
+            g.setFont (ui::small());
+            g.drawText (words::notInRoom, outsideArea.withTrimmedLeft (10).withTrimmedRight (8), Justification::centredLeft, true);
         }
 
         for (const auto& r : rows)
@@ -563,6 +591,12 @@ public:
             text = words::hearsNothingHelp (name);
         }
 
+        if (outsideArea.contains (e.getPosition()))
+        {
+            title = words::notInRoom + ".";
+            text = outsideHelp;
+        }
+
         for (const auto& r : rows)
             if (r.lineArea.contains (e.getPosition()))
             {
@@ -588,6 +622,9 @@ public:
         if (hearsArea.contains (e.getPosition()))
             return;   // (on mouse-up: the player's mix, with its Hears through menu)
 
+        if (outsideArea.contains (e.getPosition()))
+            return;   // (on mouse-up: their settings, with Stands at's menu open)
+
         for (const auto& r : rows)
             if (r.lineArea.contains (e.getPosition()))
                 return panel.select (r.id);
@@ -599,6 +636,9 @@ public:
     {
         if (hearsArea.contains (e.getPosition()) && hearsArea.contains (e.getMouseDownPosition()))
             return panel.hearsLineClicked (ownerId);
+
+        if (outsideArea.contains (e.getPosition()) && outsideArea.contains (e.getMouseDownPosition()))
+            return panel.outsideLineClicked (ownerId);
 
         for (const auto& r : rows)
             if (r.lineArea.contains (e.getPosition()) && getLocalBounds().contains (e.getPosition()))
@@ -623,7 +663,9 @@ public:
     const int ownerId;
     String name;
     Colour identity;
-    int lane = 0;                      // which lane it stands in (0: the upper; 1, 2: lower ones)
+    bool outside = false;              // not in the room (P5): one grey line under the header
+    String outsideHelp;
+    Rectangle<int> outsideArea;
     bool hearsNothing = false;         // a player with a mix of their own, playing from no output
     bool hasMix = false;               // a player with a mix of their own: the header has the link to it
     Rectangle<int> hearsArea;
@@ -632,55 +674,56 @@ public:
 };
 
 //==============================================================================
-/** With nobody in the room: a title, a sentence, Add player, and where the sound plays through. */
+/** The empty band, in the band strip (Design/03-stage.md P9): a title, a sentence, Add player and "or click a place in
+    the room"; on a row of its own, where the sound plays through when that is the Mac's own speakers or nothing. */
 class StagePanel::EmptyCard final : public Component
 {
 public:
     explicit EmptyCard (StagePanel& p)  : panel (p)
     {
         addAndMakeVisible (add);
-        addAndMakeVisible (change);
-        ui::setStyle (add, "primary");
+        addChildComponent (change);
         ui::setStyle (change, "flat");
         ui::setHelp (add, words::addPlayer, words::addPlayerHelp);
         ui::setHelp (change, words::change, words::audioHelp);
         add.onClick = [this] { panel.showAddSheet(); };
         change.onClick = [this] { if (panel.onAudioSettings != nullptr) panel.onAudioSettings(); };
-        setSize (520, 150);
     }
+
+    static constexpr int height = 96;
 
     void paint (Graphics& g) override
     {
-        auto area = getLocalBounds();
-        g.setColour (ui::bg2.withAlpha (0.94f));
-        g.fillRect (area);
-        g.setColour (ui::lineDark);
-        g.drawRect (area, 1);
-        area = area.reduced (20, 16);
+        auto area = getLocalBounds().withTrimmedLeft (11).withTrimmedRight (8);
         g.setColour (ui::text1);
         g.setFont (ui::title());
-        g.drawText (words::emptyTitle, area.removeFromTop (20), Justification::centred);
+        g.drawText (words::emptyTitle, area.withY (8).withHeight (18), Justification::centredLeft, true);
         g.setColour (ui::text2);
         g.setFont (ui::body());
-        g.drawFittedText (words::emptyText, area.removeFromTop (36), Justification::centred, 2);
-
-        auto line = Rectangle<int> (0, change.getY(), getWidth(), change.getHeight());
-        const auto device = deviceName();
-        const auto text = words::playsThrough + (device.isNotEmpty() ? device : String ("nothing")) + ".";
-        const auto w = GlyphArrangement::getStringWidthInt (ui::small(), text) + 6 + change.getWidth();
-        line = line.withSizeKeepingCentre (w, line.getHeight());
-        g.setColour (builtIn() || device.isEmpty() ? ui::warn : ui::text3);
+        g.drawText (words::emptyText, area.withY (27).withHeight (18), Justification::centredLeft, true);
+        g.setColour (ui::text3);
         g.setFont (ui::small());
-        g.drawText (text, line.withWidth (w - change.getWidth()), Justification::centredLeft, false);
+        g.drawText (words::emptyOr, area.withLeft (add.getRight() + 10).withY (add.getY()).withHeight (add.getHeight()), Justification::centredLeft, true);
+
+        if (change.isVisible())
+        {
+            g.setColour (ui::warn);
+            g.drawText (deviceText(), area.withY (change.getY()).withHeight (change.getHeight()).withRight (change.getX() - 6), Justification::centredLeft, true);
+        }
     }
 
     void resized() override
     {
-        add.setBounds (Rectangle<int> (100, ui::controlHeight).withCentre ({ getWidth() / 2, 92 }));
+        add.setBounds (11, 50, 100, ui::controlHeight);
+        const auto warn = builtIn() || deviceName().isEmpty();
+        change.setVisible (warn);
+        change.setBounds (11 + GlyphArrangement::getStringWidthInt (ui::small(), deviceText()) + 6, 76, 64, 18);
+    }
+
+    String deviceText() const
+    {
         const auto device = deviceName();
-        const auto text = words::playsThrough + (device.isNotEmpty() ? device : String ("nothing")) + ".";
-        const auto w = GlyphArrangement::getStringWidthInt (ui::small(), text) + 6 + 64;
-        change.setBounds ((getWidth() - w) / 2 + w - 64, 116, 64, 20);
+        return words::playsThrough + (device.isNotEmpty() ? device : String ("nothing")) + ".";
     }
 
     String deviceName() const
@@ -698,6 +741,89 @@ public:
 
     StagePanel& panel;
     TextButton add { "Add player" }, change { "Change..." };
+};
+
+//==============================================================================
+/** THE BAND STRIP (Design/03-stage.md P3): under the room, one row of entries (the markers) in the order the players
+    stand, those not in the room last after a divider. It scrolls sideways when the entries at 168 do not fit, with a
+    button over each edge that hides entries ("‹ 3", "3 ›"). StagePanel::placeMarkers lays it out. */
+class StagePanel::Strip final : public Component,
+                                private Timer
+{
+public:
+    explicit Strip (StagePanel& p)  : panel (p)
+    {
+        for (auto* b : { &left, &right })
+        {
+            addChildComponent (*b);
+            b->setMouseCursor (MouseCursor::PointingHandCursor);
+        }
+
+        left.draw = [this] (Graphics& g, Drawn& d) { paintMore (g, d, true); };
+        right.draw = [this] (Graphics& g, Drawn& d) { paintMore (g, d, false); };
+        left.onClick = [this] { panel.scrollStrip (panel.stripScroll - (getWidth() - 16), true); };
+        right.onClick = [this] { panel.scrollStrip (panel.stripScroll + (getWidth() - 16), true); };
+    }
+
+    void paint (Graphics& g) override
+    {
+        g.fillAll (ui::bg1);
+        g.setColour (ui::lineSoft);
+        g.fillRect (0, 0, getWidth(), 1);
+
+        if (dividerX >= 0)   // between the players in the room and those who are not
+            g.fillRect (dividerX, 6, 1, getHeight() - 10);
+    }
+
+    void paintMore (Graphics& g, Drawn& d, bool atLeft)
+    {
+        // a fade over the edge, the count of hidden entries, and a dot when any of them has a warning
+        const auto b = d.getLocalBounds().toFloat();
+        g.setGradientFill (ColourGradient (ui::bg1, atLeft ? b.getX() : b.getRight(), 0.0f, ui::bg1.withAlpha (0.0f), atLeft ? b.getRight() : b.getX(), 0.0f, false));
+        g.fillRect (b);
+        auto pill = b.withSizeKeepingCentre (26.0f, 22.0f);
+        g.setColour (d.isMouseOver() ? ui::bg5 : ui::bg4);
+        g.fillRoundedRectangle (pill, ui::corner);
+        g.setColour (ui::lineCtl);
+        g.drawRoundedRectangle (pill.reduced (0.5f), ui::corner, 1.0f);
+        const auto count = atLeft ? hiddenLeft : hiddenRight;
+        const auto text = atLeft ? String::fromUTF8 ("\xe2\x80\xb9 ") + String (count) : String (count) + String::fromUTF8 (" \xe2\x80\xba");
+        g.setColour (ui::text1);
+        g.setFont (ui::small());
+        g.drawText (text, pill, Justification::centred, false);
+        const auto dot = atLeft ? leftDot : rightDot;
+
+        if (! dot.isTransparent())
+        {
+            g.setColour (dot);
+            g.fillEllipse (pill.getRight() - 5.0f, pill.getY() - 1.0f, 6.0f, 6.0f);
+        }
+    }
+
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& wheel) override
+    {
+        auto dx = wheel.deltaX;
+
+        if (approximatelyEqual (dx, 0.0f) && e.mods.isShiftDown())   // (Shift-scroll: sideways)
+            dx = wheel.deltaY;
+
+        if (approximatelyEqual (dx, 0.0f))
+            return;
+
+        panel.scrollStrip (panel.stripScroll - roundToInt (dx * 300.0f), false);
+        startTimer (180);   // (when it stops: to an entry's left edge)
+    }
+
+    void timerCallback() override
+    {
+        stopTimer();
+        panel.scrollStrip (panel.stripScroll, true);
+    }
+
+    StagePanel& panel;
+    Drawn left, right;
+    int dividerX = -1, hiddenLeft = 0, hiddenRight = 0;
+    Colour leftDot, rightDot;
 };
 
 namespace { void confirm (Component& near, const String& title, const String& message, const String& button, std::function<void()> then); }
@@ -725,7 +851,7 @@ public:
         name.setColour (TextEditor::backgroundColourId, ui::well);
         name.setColour (TextEditor::outlineColourId, ui::line);
         name.setColour (TextEditor::focusedOutlineColourId, ui::sel);
-        name.onTextChange = [this] { add.setButtonText (words::addName (typedName())); resized(); repaint(); };
+        name.onTextChange = [this] { add.setButtonText (words::addName (typedName())); resized(); repaint(); panel.lightAddPlaces(); };
         name.onReturnKey = [this] { addNow(); };
         name.onEscapeKey = [this] { close(); };
         ui::setHelp (name, words::nameLabel, words::playerNameHelp);
@@ -819,6 +945,24 @@ public:
         hears.setSelectedId (first >= 0 ? first + 2 : 1, dontSendNotification);
         resized();
         repaint();
+        panel.lightAddPlaces();
+    }
+
+    /** Opened from a free place (P4): the tile for the place's kind, and that place wished for. */
+    void openFor (const String& place)
+    {
+        if (auto* station = stage::plan().find (place))
+        {
+            wish = place;
+            choose (station->kind == stage::Kind::drum ? 0 : station->kind == stage::Kind::keys ? 4 : station->kind == stage::Kind::vocal ? 5 : 1);
+        }
+    }
+
+    stage::Kind chosenKind() const
+    {
+        const auto type = tiles[(size_t) chosen].type;
+        return type == InstrumentType::drums ? stage::Kind::drum : type == InstrumentType::keys ? stage::Kind::keys
+             : type == InstrumentType::vocals ? stage::Kind::vocal : stage::Kind::stringed;
     }
 
     /** The line at the bottom of the right column (P5): where the player will stand, as the engine would seat them now.
@@ -1884,10 +2028,37 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     room.onActivate = [this] (int id, Component*) { activate (id); };
     room.onPick = [this] (int id) { select (id); };   // (empty floor: nobody, and Player settings closes)
     room.onLayout = [this] { placeMarkers(); };
-    room.paintAbove = [this] (Graphics& g) { paintLeaders (g); };   // (the leaders: under the markers, which sit over the room)
+
+    // the photoreal room (Design/03-stage.md P1 to P6): free places offered, drops, the strip lit from the room
+    room.onOffer = [this] (const String& place) { showAddSheet (place); };
+    room.onMoveTo = [this] (int ownerId, const String& place) { standAt (ownerId, place); };
+    room.onPoint = [this] (int ownerId)
+    {
+        if (std::exchange (pointedOwner, ownerId) != ownerId)
+            for (auto* mk : markers)
+                mk->repaint();
+    };
+    room.identityOf = [this] (int ownerId) { auto* o = engine.find (ownerId); return o != nullptr ? colourOf (*o) : ui::text3; };
+    room.warningOf = [this] (int ownerId)
+    {
+        // the worst warning line of theirs in the strip: red for a failed plugin, else orange (P2)
+        Colour worst;
+
+        for (auto* mk : markers)
+            if (mk->ownerId == ownerId)
+                for (auto& r : mk->rows)
+                    if (r.line.isNotEmpty() && ! r.mixMute && (r.dot == ui::bad || r.dot == ui::warn))
+                        worst = r.dot == ui::bad || worst == ui::bad ? ui::bad : ui::warn;
+
+        return worst;
+    };
+    room.canAdd = [this] { return ! engine.studio().isRecording(); };
+    room.refusalOf = [this] (int ownerId, const String& place) { return dropRefusal (ownerId, place); };
     picker = std::make_unique<ChannelControls> (hidden, engine, [this] { return engine.find (menuTarget); });
+    strip = std::make_unique<Strip> (*this);
+    addAndMakeVisible (*strip);
     emptyCard = std::make_unique<EmptyCard> (*this);
-    addChildComponent (*emptyCard);
+    strip->addChildComponent (*emptyCard);
     loadViewSettings();
 
     // --- the toolbar
@@ -2069,8 +2240,13 @@ void StagePanel::select (int memberId)
     // a player (their own instrument), one of their instruments, or nobody
     auto* m = engine.find (memberId);
     selectedId = m != nullptr ? m->id : 0;
+    room.selectedMemberId = selectedId;
     room.select (m == nullptr ? 0 : m->ownerId != 0 ? m->ownerId : m->id);
+    room.repaint();
     fillMarkers();
+
+    if (room.selectedId != 0)
+        showInStrip (room.selectedId);
 
     if (settingsWanted() != inspector->isVisible())
         resized();   // (Player settings opens or closes with the selection: the room and its lane take the width)
@@ -2090,6 +2266,20 @@ void StagePanel::update()
 
     room.sync();
     fillToolbar();
+
+    // a player the engine seated (a place came free, or they changed kind): their tag lit for about 1 s (P5)
+    for (auto* m : engine.members)
+        if (m->ownerId == 0)
+        {
+            const auto known = seenStations.find (m->id);
+
+            if (known != seenStations.end() && known->second != m->station && m->station.isNotEmpty() && m->id != movedByHand)
+                room.flashTag (m->id);
+
+            seenStations[m->id] = m->station;
+        }
+
+    movedByHand = 0;
 
     if (structure() != shownStructure)
         rebuildMarkers();
@@ -2188,6 +2378,34 @@ void StagePanel::added (int memberId)
     select (memberId);
 }
 
+void StagePanel::showAddSheet (const String& place)
+{
+    showAddSheet();
+
+    if (addSheet != nullptr && place.isNotEmpty())
+        addSheet->openFor (place);
+}
+
+void StagePanel::lightAddPlaces()
+{
+    // every free place the sheet could seat its player at, the one they would take with the 2 pt edge and their name (P4)
+    if (addSheet == nullptr)
+        return room.lightPlaces ({}, {}, {});
+
+    const auto kind = addSheet->chosenKind();
+    const auto chosen = engine.wouldStandAt (addSheet->tiles[(size_t) addSheet->chosen].type, addSheet->wish);
+    StringArray places;
+
+    for (auto& id : stage::plan().orderFor (kind, addSheet->tiles[(size_t) addSheet->chosen].type == InstrumentType::bass))
+        if (engine.playerAt (id) == nullptr)
+            places.add (id);
+
+    if (chosen.isNotEmpty())
+        places.addIfNotAlreadyThere (chosen);
+
+    room.lightPlaces (places, chosen, addSheet->typedName());
+}
+
 void StagePanel::showAddSheet()
 {
     if (engine.studio().isRecording())
@@ -2202,11 +2420,13 @@ void StagePanel::showAddSheet()
     addSheet->toFront (true);
     addSheet->name.grabKeyboardFocus();
     addSheet->name.selectAll();
+    lightAddPlaces();
 }
 
 void StagePanel::closeAddSheet()
 {
     addSheet.reset();
+    room.lightPlaces ({}, {}, {});
 
     if (isShowing())
         grabKeyboardFocus();
@@ -2224,6 +2444,10 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
     const auto instrument = engine.instrumentName (m);
     const auto recording = engine.studio().isRecording();
     list.begin();
+
+    // an instrument the place has no spot for: one grey line, first (P7)
+    if (const auto why = notShownReason (m); why.isNotEmpty())
+        list.addRow (InspectorList::text ({}, words::notShown (why), words::notShownName, words::notShownHelp, ui::text3));
 
     // --- State: live or standby (the only place an instrument is put on standby; the marker's light only makes one live)
     if (m.type != InstrumentType::vocals)
@@ -2282,6 +2506,8 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
     if ((m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && m.followsPlugin())
         list.addRow (InspectorList::slot (words::ampLabel, ampNames (m)[ampChoice (m)], true, words::ampLabel, words::ampHelp),
                      [this, id] (bool, Rectangle<int> area) { showAmpMenu (id, area); });
+    else if ((m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && room.photoreal())   // (nothing to choose: grey, not a menu)
+        list.addRow (InspectorList::text (words::ampLabel, words::noAmpShown, words::ampLabel, words::noAmpShownHelp, ui::text3));
 
     if (list.finish (String (id)))
         inspector->resized();
@@ -2459,7 +2685,10 @@ void StagePanel::showCommandMenu (int memberId, Component* target)
         return;
 
     const auto ownerId = o != nullptr ? o->id : 0;
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (target), [safe = SafePointer<StagePanel> (this), memberId, ownerId] (int chosen)
+    // (from the photoreal room there is no component per item: the menu opens at the pointer)
+    const auto options = target == &room ? PopupMenu::Options().withTargetScreenArea (Rectangle<int> (1, 1).withPosition (Desktop::getMousePosition()))
+                                         : PopupMenu::Options().withTargetComponent (target);
+    menu.showMenuAsync (options, [safe = SafePointer<StagePanel> (this), memberId, ownerId] (int chosen)
     {
         if (safe == nullptr)
             return;
@@ -2589,9 +2818,13 @@ void StagePanel::step (bool players, int direction)
     auto* m = engine.find (selectedId);
     const auto ownerId = m == nullptr ? 0 : m->ownerId != 0 ? m->ownerId : m->id;
 
-    for (auto* c : engine.members)
-        if (players ? c->ownerId == 0 : (c->id == ownerId || c->ownerId == ownerId))
-            ids.add (c->id);
+    if (players)   // in strip order: where they stand across the room, those not in the room last (P11)
+        for (auto* mk : stripOrder())
+            ids.add (mk->ownerId);
+    else
+        for (auto* c : engine.members)
+            if (c->id == ownerId || c->ownerId == ownerId)
+                ids.add (c->id);
 
     if (ids.isEmpty())
         return;
@@ -2676,7 +2909,7 @@ void StagePanel::rebuildMarkers()
             continue;
 
         auto* marker = markers.add (new Marker (*this, owner->id));
-        addAndMakeVisible (marker);
+        strip->addAndMakeVisible (marker);
 
         for (auto* m : engine.members)
         {
@@ -2759,6 +2992,10 @@ void StagePanel::fillMarkers()
 
         marker->name = owner->name;
         marker->identity = colourOf (*owner);
+        const auto outside = Engine::notInRoom (*owner);
+        heightsChanged = heightsChanged || marker->outside != outside;
+        marker->outside = outside;
+        marker->outsideHelp = outside ? words::notInRoomStripHelp (stage::kindWords (engine.stationKind (*owner)), owner->name) : String();
         const auto hearsNothing = owner->mixIndex >= 0 && owner->mixOutput < 0;
         heightsChanged = heightsChanged || marker->hearsNothing != hearsNothing;
         marker->hearsNothing = hearsNothing;
@@ -2823,6 +3060,8 @@ void StagePanel::fillMarkers()
     }
 
     if (heightsChanged)
+        resized();   // (the strip may grow: a warning is never hidden)
+    else if (strip != nullptr && ! markers.isEmpty() && markers.getFirst()->getParentComponent() == strip.get())
         placeMarkers();
 
     // the sentence kept on screen while a take is recorded: who is left out of it, and why
@@ -2926,94 +3165,141 @@ void StagePanel::readPresets()
     }
 }
 
-void StagePanel::placeMarkers()
+std::vector<StagePanel::Marker*> StagePanel::stripOrder() const
 {
-    /*  THE LANE (Design/03-stage.md 4.3). Markers stand in lanes along the front of the room, 8 px in from its
-        left, right and bottom, never over each other or the gear. With n in a lane L px wide each is
-        w = (L - 8 (n - 1)) / n wide, kept within 168 to 240. As few lanes as let every lane's markers stand at
-        168 or more: one, two, three... Players in order of where they stand are dealt to the lanes in turn, from
-        the upper lane down (with two: the 1st, 3rd... upper, the 2nd, 4th... lower), each lane with its own width.
-        Inside a lane each marker wishes to stand under its player's gear; a pass from the left and one from the
-        right keep 8 px between them and the lane's ends. Then the room is told where the top lane's top is, so it
-        draws the gear above it.
-    */
-    const auto roomArea = room.getBounds();
-    const auto laneLeft = roomArea.getX() + 8, laneRight = roomArea.getRight() - 8, length = laneRight - laneLeft;
-    constexpr int gap = 8, smallest = 168, widest = 240;
+    // in the room: by where the tag stands across the picture (the same x: the nearer place first); then those who are
+    // not in the room, in the order they were added
+    std::vector<Marker*> in, out;
 
-    struct Place { Marker* marker; float wish; int lane; };
-    std::vector<Place> order;
-
-    for (auto* marker : markers)
+    for (auto* mk : markers)
     {
-        const auto mat = room.matOf (marker->ownerId) + room.getPosition().toFloat();
-        order.push_back ({ marker, mat.isEmpty() ? (float) roomArea.getCentreX() : mat.getCentreX(), 0 });
+        auto* o = engine.find (mk->ownerId);
+        (o != nullptr && Engine::notInRoom (*o) ? out : in).push_back (mk);
     }
 
-    std::stable_sort (order.begin(), order.end(), [] (const Place& a, const Place& b)
+    std::stable_sort (in.begin(), in.end(), [this] (Marker* a, Marker* b)
     {
-        return a.wish != b.wish ? a.wish < b.wish : a.marker->ownerId < b.marker->ownerId;
+        const auto pa = room.standPoint (a->ownerId), pb = room.standPoint (b->ownerId);
+        return std::abs (pa.x - pb.x) > 0.5f ? pa.x < pb.x : pa.y > pb.y;
     });
 
-    const auto n = (int) order.size();
-    const auto perLane = jmax (1, (length + gap) / (smallest + gap));   // (how many fit side by side at 168; at least one)
-    laneCount = n == 0 ? 0 : (n + perLane - 1) / perLane;
+    in.insert (in.end(), out.begin(), out.end());
+    return in;
+}
 
-    for (int i = 0; i < n; ++i)
-        order[(size_t) i].lane = i % laneCount;
-
-    // each lane's height (its tallest marker); the lowest lane stands on the bottom, the others above it
-    std::vector<int> heights ((size_t) laneCount), tops ((size_t) laneCount);
-
-    for (auto& p : order)
-        heights[(size_t) p.lane] = jmax (heights[(size_t) p.lane], p.marker->idealHeight());
-
-    for (int lane = laneCount, below = roomArea.getBottom() - 8 + gap; --lane >= 0;)
-    {
-        tops[(size_t) lane] = below - gap - heights[(size_t) lane];
-        below = tops[(size_t) lane];
-    }
-
-    laneTop = laneCount == 0 ? roomArea.getBottom() : tops[0];
-
-    // the gear stands above the lane: if where that is changed, the room lays the band out again (and calls this again)
-    if (room.setFloorLimit (laneCount == 0 ? -1.0f : (float) (laneTop - roomArea.getY())))
+void StagePanel::placeMarkers()
+{
+    /*  THE BAND STRIP (Design/03-stage.md P3). One row, 8 px in from the strip's ends: with n entries and the row
+        L px wide each is w = (L - 8 (n - 1)) / n, kept within 168 to 240. When n at 168 do not fit, they stay 168
+        and the strip scrolls sideways; a button over each edge hiding entries says how many.
+    */
+    if (strip == nullptr)
         return;
 
-    for (int lane = 0; lane < laneCount; ++lane)
+    constexpr int gap = 8, smallest = 168, widest = 240, pad = 8;
+    const auto order = stripOrder();
+    const auto n = (int) order.size();
+    const auto length = strip->getWidth() - pad * 2;
+    const auto w = n == 0 ? 0 : jlimit (smallest, widest, (length - gap * (n - 1)) / n);
+    stripEntry = w;
+    stripContent = n == 0 ? 0 : n * w + gap * (n - 1);
+    stripScroll = jlimit (0, jmax (0, stripContent - length), stripScroll);
+    strip->dividerX = -1;
+    strip->hiddenLeft = strip->hiddenRight = 0;
+    strip->leftDot = strip->rightDot = {};
+    const auto inner = strip->getHeight() - 8;
+
+    for (int i = 0; i < n; ++i)
     {
-        std::vector<Place*> in;
+        auto* mk = order[(size_t) i];
+        const auto x = pad + i * (w + gap) - stripScroll;
+        mk->setBounds (x, 4, w, jmin (inner, mk->idealHeight()));
+        mk->layout();
+        mk->setVisible (true);
 
-        for (auto& p : order)
-            if (p.lane == lane)
-                in.push_back (&p);
+        if (i > 0 && mk->outside && ! order[(size_t) i - 1]->outside)
+            strip->dividerX = x - gap / 2;
 
-        const auto k = (int) in.size();
-        const auto w = jlimit (smallest, widest, (length - gap * (k - 1)) / jmax (1, k));
-        std::vector<int> xs ((size_t) k);
+        // hidden past an edge: counted, and its warning shown on the edge's button
+        const auto hiddenL = x < pad - 1, hiddenR = x + w > strip->getWidth() - pad + 1;
 
-        for (int i = 0; i < k; ++i)   // left to right: where it wishes to be, or just after the one before
-            xs[(size_t) i] = jmax (roundToInt (in[(size_t) i]->wish) - w / 2, i > 0 ? xs[(size_t) i - 1] + w + gap : laneLeft, laneLeft);
-
-        for (int i = k; --i >= 0;)    // right to left: back inside the lane's right end, and before the one after
-            xs[(size_t) i] = jmin (xs[(size_t) i], i < k - 1 ? xs[(size_t) i + 1] - gap - w : laneRight - w, laneRight - w);
-
-        for (int i = 0; i < k; ++i)
+        if (hiddenL || hiddenR)
         {
-            auto* marker = in[(size_t) i]->marker;
-            marker->lane = lane;
-            marker->setBounds (xs[(size_t) i], tops[lane], w, marker->idealHeight());
-            marker->layout();
-            marker->setVisible (room.isVisible());
+            (hiddenL ? strip->hiddenLeft : strip->hiddenRight)++;
+            auto& dot = hiddenL ? strip->leftDot : strip->rightDot;
+            const auto warn = room.warningOf != nullptr ? room.warningOf (mk->ownerId) : Colour();
+
+            if (! warn.isTransparent() && dot != ui::bad)
+                dot = warn;
         }
     }
 
-    // (the selected player's marker on top, for its outline)
-    for (auto* marker : markers)
-        if (marker->ownerId == room.selectedId)
-            marker->toFront (false);
+    const auto buttonAt = [this] (Drawn& b, bool show, bool atLeft, int count, Colour dot)
+    {
+        b.setVisible (show);
+        b.setBounds (atLeft ? 0 : strip->getWidth() - 28, 1, 28, strip->getHeight() - 1);
+        ui::setHelp (b, words::morePlayers (count), words::moreHelp (dot.isTransparent() ? 0 : 1));
+        b.toFront (false);
+        b.repaint();
+    };
 
-    repaint();   // (the leaders)
+    buttonAt (strip->left, strip->hiddenLeft > 0, true, strip->hiddenLeft, strip->leftDot);
+    buttonAt (strip->right, strip->hiddenRight > 0, false, strip->hiddenRight, strip->rightDot);
+    strip->repaint();
+}
+
+void StagePanel::scrollStrip (int to, bool snap)
+{
+    const auto length = strip->getWidth() - 16;
+    const auto step = stripEntry + 8;
+
+    if (snap && step > 8)   // (to an entry's left edge)
+        to = roundToInt ((float) to / (float) step) * step;
+
+    to = jlimit (0, jmax (0, stripContent - length), to);
+
+    if (to != stripScroll)
+    {
+        stripScroll = to;
+        placeMarkers();
+    }
+}
+
+void StagePanel::showInStrip (int ownerId)
+{
+    const auto order = stripOrder();
+    const auto length = strip->getWidth() - 16;
+
+    for (int i = 0; i < (int) order.size(); ++i)
+        if (order[(size_t) i]->ownerId == ownerId)
+        {
+            const auto x = i * (stripEntry + 8);
+
+            if (x < stripScroll)
+                scrollStrip (x, false);
+            else if (x + stripEntry > stripScroll + length)
+                scrollStrip (x + stripEntry - length, false);
+        }
+}
+
+String StagePanel::dropRefusal (int ownerId, const String& place) const
+{
+    auto* o = engine.find (ownerId);
+    auto* station = stage::plan().find (place);
+
+    if (o == nullptr || station == nullptr)
+        return {};
+
+    Member* other = nullptr;
+    const auto answer = engine.canSetStation (*o, place, &other);
+
+    if (answer == stage::Move::wrongKind)
+        return words::wrongPlace (station->name, stage::playerWord (station->kind));
+
+    if (answer == stage::Move::otherCannotSwap && other != nullptr)
+        return words::placeRefused (other->name, playsWords (*other)) + ".";
+
+    return {};
 }
 
 //==============================================================================
@@ -3140,6 +3426,50 @@ void StagePanel::showAttachMenu (int ownerId, Component* target)
 //==============================================================================
 //==============================================================================
 // Stands at (Design/03-stage.md P5, P6). Everything here reads the engine; Engine::setStation does the move.
+String StagePanel::notShownReason (const Member& m) const
+{
+    // what the place's spots cannot show (P7; plan 1.5): a place has a kit, a keyboard, two stands, one amp, one mic as its kind allows
+    auto* o = m.ownerId != 0 ? engine.find (m.ownerId) : &m;
+
+    if (o == nullptr || Engine::notInRoom (*o) || ! room.photoreal())
+        return {};
+
+    auto* place = stage::plan().find (o->station);
+
+    if (place == nullptr)
+        return {};
+
+    const auto kind = stage::kindWords (place->kind);
+    const String article ("a ");   // (every kind's words take "a": a drum, a keys, a guitar and bass, a singer place)
+
+    switch (m.type)
+    {
+        case InstrumentType::drums:   return place->kind == stage::Kind::drum ? String() : article + kind + " place has no room for a kit.";
+        case InstrumentType::keys:    return place->kind == stage::Kind::keys ? String() : article + kind + " place has no keyboard stand.";
+        case InstrumentType::guitar:
+        case InstrumentType::bass:
+        {
+            if (place->kind != stage::Kind::stringed)
+                return article + kind + " place has no guitar stand.";
+
+            Array<Member*> stringed;
+
+            for (auto* i : engine.instrumentsOf (*o))
+                if (i->type == InstrumentType::guitar || i->type == InstrumentType::bass)
+                    stringed.add (i);
+
+            auto* live = engine.activeInstrument (*o);
+            const auto at = stringed.indexOf (engine.find (m.id));
+            const auto shown = at == 0 || (at == 1 && (live == nullptr || stringed.indexOf (live) < 2)) || (at >= 2 && live != nullptr && live->id == m.id);
+            return shown ? String() : String ("a place has two guitar stands, and the live guitar is always on one.");
+        }
+        case InstrumentType::vocals:
+            return m.source || engine.micOf (o->id) == &m || &m == o ? String() : String ("a place has one microphone.");
+    }
+
+    return {};
+}
+
 String StagePanel::standsAtText (const Member& player) const
 {
     return Engine::notInRoom (player) ? words::notInRoom : Engine::placeName (player.station);
@@ -3251,6 +3581,13 @@ namespace
 struct StandsAtShared
 {
     int highlighted = -1;
+    std::function<void (int row)> onHighlight;   // the room lights the highlighted row's place (P6)
+
+    void set (int row)
+    {
+        if (std::exchange (highlighted, row) != row && onHighlight != nullptr)
+            onHighlight (row);
+    }
 };
 
 class PlaceItem final : public PopupMenu::CustomComponent
@@ -3268,9 +3605,9 @@ public:
     void paint (Graphics& g) override
     {
         if (isItemHighlighted() && enabled)
-            shared->highlighted = index;
+            shared->set (index);
         else if (shared->highlighted == index)
-            shared->highlighted = -1;
+            shared->set (-1);
 
         getLookAndFeel().drawPopupMenuItem (g, getLocalBounds(), false, enabled, isItemHighlighted(), ticked, false, text, right, nullptr, nullptr);
     }
@@ -3361,6 +3698,14 @@ void StagePanel::showStandsAtMenu (int ownerId, Rectangle<int> screenArea)
         inspector->standsAt.repaint();
     }
 
+    // the room follows the menu: the highlighted row's place lit as a drop target, the player's own place dashed
+    room.lightMenuPlace (ownerId, {});
+    shared->onHighlight = [safe = SafePointer<StagePanel> (this), ownerId, stations] (int row)
+    {
+        if (safe != nullptr)
+            safe->room.lightMenuPlace (ownerId, stations[row]);
+    };
+
     menu.showMenuAsync (PopupMenu::Options().withTargetScreenArea (screenArea).withMinimumWidth (screenArea.getWidth()),
                         [safe = SafePointer<StagePanel> (this), ownerId, stations] (int chosen)
     {
@@ -3372,6 +3717,8 @@ void StagePanel::showStandsAtMenu (int ownerId, Rectangle<int> screenArea)
             safe->inspector->menuOpen = false;
             safe->inspector->standsAt.repaint();
         }
+
+        safe->room.lightMenuPlace (0, {});
 
         if (chosen > 0)
             safe->standAt (ownerId, stations[chosen - 1]);
@@ -3386,9 +3733,23 @@ void StagePanel::standAt (int ownerId, const String& station)
         return;
 
     if (engine.setStation (*o, station) == stage::Move::ok)
+    {
+        movedByHand = ownerId;   // (moved by hand: their tag jumps there, unlit)
         say (words::nowStandsAt (o->name, Engine::placeName (station)));
+    }
 
     refresh();
+}
+
+void StagePanel::outsideLineClicked (int ownerId)
+{
+    // "Not in the room" on an entry (P5): the player selected, Player settings open with Stands at's menu
+    select (ownerId);
+    MessageManager::callAsync ([safe = SafePointer<StagePanel> (this), ownerId]
+    {
+        if (safe != nullptr && safe->inspector->isVisible())
+            safe->showStandsAtMenu (ownerId, safe->inspector->standsAt.getScreenBounds());
+    });
 }
 
 void StagePanel::fillToolbar()
@@ -3517,12 +3878,36 @@ void StagePanel::resized()
     if (showIt)
         inspector->setBounds (area.removeFromRight (inspectorWidth));
 
+    // the band strip under the room (P3): as tall as its tallest entry, with room for one warning line more than the
+    // band needs now; it grows at once when a line would not fit, shrinks only when the band changes; at most 40%
+    int tallest = 0;
+
+    for (auto* mk : markers)
+        tallest = jmax (tallest, mk->idealHeight());
+
+    if (engine.members.isEmpty())
+    {
+        stripHeight = EmptyCard::height;
+        stripShape = {};
+    }
+    else if (const auto shape = structure(); shape != stripShape)
+    {
+        stripShape = shape;
+        stripHeight = tallest + Marker::lineHeight + 8;
+    }
+    else
+    {
+        stripHeight = jmax (stripHeight, tallest + 8);
+    }
+
+    strip->setBounds (area.removeFromBottom (jmin (stripHeight, (int) (area.getHeight() * 0.4f))));
     room.setBounds (area);
+    emptyCard->setVisible (engine.members.isEmpty());
+    emptyCard->setBounds (strip->getLocalBounds());
 
     if (addSheet != nullptr)
         addSheet->setBounds (getLocalBounds().withTrimmedTop (barHeight));
-    emptyCard->setVisible (engine.members.isEmpty());
-    emptyCard->setBounds (emptyCard->getBounds().withCentre (area.getCentre()));
+
     placeMarkers();
 }
 
@@ -3537,46 +3922,6 @@ Rectangle<int> StagePanel::noticeArea() const
     const auto width = jmin (room.getWidth() - 24, textWidth + 40);
     const auto height = textWidth + 40 > room.getWidth() - 24 ? 46 : 30;
     return Rectangle<int> (width, height).withCentre ({ room.getCentreX(), 0 }).withY (room.getY() + 10);
-}
-
-void StagePanel::paintLeaders (Graphics& g)
-{
-    // the leaders: a thin line in the player's colour from the front of their gear to the top of their marker.
-    // Drawn by the room, so they run under the markers, never across their words (beginner-advocate, 2026-12-08:
-    // with 12 players they crossed other markers' text). With two lanes, the lower lane's would run behind the upper
-    // markers: only the selected and the pointed-at player's are drawn then (never a web of them).
-    // (in the room's own coordinates)
-    leadersDrawn = 0;
-
-    if (! room.isVisible() || addSheet != nullptr)
-        return;
-
-    const auto origin = room.getPosition().toFloat();
-
-    for (auto* marker : markers)
-    {
-        const auto selected = marker->ownerId == room.selectedId, pointed = marker->ownerId == room.hoverId;
-
-        if (! marker->isVisible() || (marker->lane > 0 && ! selected && ! pointed))
-            continue;
-
-        const auto mat = room.matOf (marker->ownerId);
-
-        if (mat.isEmpty())
-            continue;
-
-        const auto box = marker->getBounds().toFloat() - origin;
-        const auto from = Point<float> (mat.getCentreX(), mat.getBottom());
-        const auto to = Point<float> (jlimit (box.getX() + 12.0f, box.getRight() - 12.0f, from.x), box.getY());
-
-        if (to.y <= from.y + 1.0f)
-            continue;
-
-        auto* owner = engine.find (marker->ownerId);
-        g.setColour (selected ? ui::sel : owner != nullptr ? colourOf (*owner).withAlpha (0.6f) : ui::text3);
-        g.drawLine ({ from, to }, 1.0f);
-        ++leadersDrawn;
-    }
 }
 
 void StagePanel::paintOverChildren (Graphics& g)
@@ -3691,6 +4036,12 @@ bool StagePanel::keyPressed (const KeyPress& key)
         if (addSheet != nullptr && addSheet->isVisible())
         {
             closeAddSheet();
+            return true;
+        }
+
+        if (room.dragging())   // (a drag first: nothing changes)
+        {
+            room.cancelDrag();
             return true;
         }
 
@@ -3823,7 +4174,10 @@ String StagePanel::test (const StringArray& w)
         auto at = Point<int> (-1, -1);
         const auto top = room.getHeight() / 3;
 
-        for (int y = (laneCount > 0 ? jmin (room.getHeight() - 4, laneTop - room.getY() - 6) : room.getHeight() - 4); y > top && at.x < 0; y -= 7)
+        if (room.photoreal())
+            at = room.bareFloor();
+
+        for (int y = room.getHeight() - 4; y > top && at.x < 0 && ! room.photoreal(); y -= 7)
             for (int x = 20; x < room.getWidth() - 20 && at.x < 0; x += 9)
                 if (room.getComponentAt (x, y) == &room)
                 {
@@ -4391,7 +4745,12 @@ String StagePanel::test (const StringArray& w)
             }
 
             o->setProperty ("rect", rectIn (*mk, mk->getLocalBounds(), *window));
-            o->setProperty ("lane", mk->lane);
+            o->setProperty ("outside", mk->outside ? words::notInRoom : String());
+            o->setProperty ("outsideRect", rectIn (*mk, mk->outsideArea, *window));
+            o->setProperty ("pointed", pointedOwner == mk->ownerId);
+
+            if (auto* owner = engine.find (mk->ownerId))
+                o->setProperty ("station", owner->station);
             o->setProperty ("mat", rectIn (room, room.matOf (mk->ownerId).getSmallestIntegerContainer(), *window));
             Array<var> gear;   // (every piece of the player's gear drawn in the room)
 
@@ -4444,18 +4803,30 @@ String StagePanel::test (const StringArray& w)
 
         root->setProperty ("markers", list);
         {
-            // the leaders are drawn by the room, which lies under every marker (beginner-advocate, 2026-12-08)
-            auto under = true;
+            // the band strip (P3): where it is, its entries in order, how far it is scrolled, its edge buttons
+            auto* so = new DynamicObject();
+            so->setProperty ("rect", rectIn (*strip, strip->getLocalBounds(), *window));
+            so->setProperty ("entry", stripEntry);
+            so->setProperty ("content", stripContent);
+            so->setProperty ("scroll", stripScroll);
+            so->setProperty ("divider", strip->dividerX);
+            so->setProperty ("hiddenLeft", strip->hiddenLeft);
+            so->setProperty ("hiddenRight", strip->hiddenRight);
+            so->setProperty ("leftDot", strip->leftDot.isTransparent() ? String() : strip->leftDot == ui::bad ? String ("red") : String ("orange"));
+            so->setProperty ("rightDot", strip->rightDot.isTransparent() ? String() : strip->rightDot == ui::bad ? String ("red") : String ("orange"));
+            so->setProperty ("leftRect", rectIn (strip->left, strip->left.getLocalBounds(), *window));
+            so->setProperty ("rightRect", rectIn (strip->right, strip->right.getLocalBounds(), *window));
+            so->setProperty ("rightHelp", strip->right.getProperties()[ui::helpNameId].toString() + " " + strip->right.getProperties()[ui::helpTextId].toString());
+            Array<var> order;
 
-            for (auto* mk : markers)
-                under = under && getIndexOfChildComponent (&room) < getIndexOfChildComponent (mk) && mk->getParentComponent() == this;
+            for (auto* mk : stripOrder())
+                order.add (mk->ownerId);
 
-            root->setProperty ("leadersBy", "room");
-            root->setProperty ("leadersUnderMarkers", under);
-            root->setProperty ("leadersDrawn", leadersDrawn);
+            so->setProperty ("order", order);
+            root->setProperty ("strip", var (so));
         }
-        root->setProperty ("lanes", laneCount);
-        root->setProperty ("laneTop", window->getLocalPoint (this, Point<int> (0, laneTop)).y);
+        root->setProperty ("photoreal", room.photoreal());
+        root->setProperty ("roomView", room.describe());
         File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
     }
     else

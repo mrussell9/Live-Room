@@ -1,0 +1,287 @@
+# The photoreal Stage (Design/03-stage.md revision P; Source/StageArt.*, Source/StageRoom.cpp) in a test copy with
+# LIVEROOM_STAGE_ART pointing at the stage-artist's half-size catalogue (build-art/catalogue_half; never the overnight
+# build-art/catalogue while it renders). For 1, 4, 8 and 12 players at 1240 x 760, 1440 x 900 and 1920 x 1080:
+#   - the crop is P1's rule (the safe frame whole and as large as it can be, centred across, spare height shared as the
+#     master's margins are), checked against the stage-artist's table too;
+#   - every player in the room has a name tag inside the room, no two tags touch, and the strip's entries stand in the
+#     order of the tags across the picture, those not in the room last, each 168 to 240 wide (P3's rule);
+#   - the composite's time and memory, the copy's footprint, and the same band's footprint without the art.
+# Then, at 1440: pointing at a free place offers it, a click opens Add player for it; gear and tags select; a drag
+# moves a player (and swaps); a refused drop changes nothing; the outline and patch pictures.
+# Pictures go to build-art/app/ (not in git); look at them.
+#   python3 Tests/stage_photo.py [catalogue folder]
+# Silent test copy with its own data folder (Tests/lr.py); never the real app.
+import json, os, shutil, subprocess, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lr
+
+ART = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else lr.REPO + '/build-art/catalogue_half')
+assert not ART.rstrip('/').endswith('build-art/catalogue'), 'the overnight catalogue is not to be read until the coordinator says so'
+OUT = lr.REPO + '/build-art/app'
+DRIVE = lr.WORK + '/drive'
+os.makedirs(OUT, exist_ok=True)
+stage = json.load(open(ART + '/stage.json'))
+MW, MH = stage['master']
+SX, SY, SW, SH = stage['safe']
+SIZES = [(1240, 760), (1440, 900), (1920, 1080)]
+BANDS = [1, 4, 8, 12]
+KINDS = [1, 2, 0, 3, 4, 1, 2, 4, 3, 1, 0]   # who joins after the first: guitar, bass, drums, keys, vocals, ...
+
+failures = []
+count = [0]
+def check(what, ok, detail=None):
+    count[0] += 1
+    print(('ok    ' if ok else 'FAIL  ') + what + ('' if ok or detail is None else '   %r' % (detail,)))
+    if not ok: failures.append(what)
+
+def start_copy(size, art=True):
+    shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
+    os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
+    if art: os.environ['LIVEROOM_STAGE_ART'] = ART
+    else: os.environ.pop('LIVEROOM_STAGE_ART', None)
+    pid = lr.start(wait_for_kit=False, args=('--size', str(size[0]), str(size[1])))
+    time.sleep(2)
+    run('do tab stage', 'wait 600')
+    return pid
+
+def run(*lines, timeout=60):
+    done = DRIVE + '/done.txt'
+    if os.path.exists(done): os.remove(done)
+    open(DRIVE + '/run.tmp', 'w').write('\n'.join(lines) + '\n'); os.replace(DRIVE + '/run.tmp', DRIVE + '/run.txt')
+    for _ in range(int(timeout * 10)):
+        time.sleep(0.1)
+        if not os.path.exists(DRIVE + '/run.txt') and os.path.exists(done):
+            text = open(done).read()
+            if text.strip() != 'ok': print('driver:', text.strip())
+            return text.strip() == 'ok'
+    raise Exception('the driver did not finish: %r' % (lines,))
+
+def dump():
+    f = DRIVE + '/stage.json'
+    if os.path.exists(f): os.remove(f)
+    run('do stagetab dump ' + f)
+    return json.load(open(f))
+
+def settled(timeout=30.0):
+    """the dump once the composite in view is the one asked for (the art thread has finished)"""
+    end = time.time() + timeout
+    while True:
+        d = dump()
+        rv = d.get('roomView', {})
+        if (not rv.get('busy') and rv.get('frame', {}).get('current')) or time.time() > end:
+            return d
+        time.sleep(0.3)
+
+def crop_for(w, h):
+    s = min(w / SW, h / SH)
+    vw, vh = w / s, h / s
+    above, below = SY, MH - (SY + SH)
+    return (SX + SW / 2 - vw / 2, SY - (vh - SH) * above / (above + below), vw, vh)
+
+def overlap(a, b, gap=0): return a['x'] < b['x'] + b['w'] + gap and b['x'] < a['x'] + a['w'] + gap and a['y'] < b['y'] + b['h'] + gap and b['y'] < a['y'] + a['h'] + gap
+def inside(a, b): return a['x'] >= b['x'] - 0.5 and a['y'] >= b['y'] - 0.5 and a['x'] + a['w'] <= b['x'] + b['w'] + 0.5 and a['y'] + a['h'] <= b['y'] + b['h'] + 0.5
+def centre(r): return (r['x'] + r['w'] / 2.0, r['y'] + r['h'] / 2.0)
+
+def crop_table():
+    """the stage-artist's crops for a room area (in full-size master pixels), held against P1's rule at full size"""
+    print('-- the crop rule against the stage-artist\'s table (full-size master 6000 x 3600, safe [1080, 744, 3840, 2160])')
+    table = [((1240, 585), (711, 744, 4578, 2160)), ((1240, 508), (364, 744, 5272, 2160)), ((2560, 1410), (1039, 744, 3922, 2160)),
+             ((2560, 1250), (788, 744, 4424, 2160)), ((860, 585), (1080, 510, 3840, 2612))]
+    for (w, h), want in table:
+        s = min(w / 3840, h / 2160); vw, vh = w / s, h / s
+        got = (3000 - vw / 2, 744 - (vh - 2160) * 744 / (744 + 696), vw, vh)
+        check('room area %dx%d shows %s (rule: %s)' % (w, h, want, tuple(round(v) for v in got)), all(abs(a - b) <= 1.5 for a, b in zip(got, want)))
+
+def band_checks(d, n, size, settings):
+    rv = d['roomView']
+    room = d['room']
+    label = '%d@%dx%d%s' % (n, size[0], size[1], ' (settings open)' if settings else '')
+    want = crop_for(room['w'], room['h'])
+    got = (rv['crop']['x'], rv['crop']['y'], rv['crop']['w'], rv['crop']['h'])
+    check('%s: the crop is P1\'s rule for a %dx%d room area' % (label, room['w'], room['h']), all(abs(a - b) < 0.6 for a, b in zip(got, want)), (got, want))
+    safe = rv['safeShown']
+    check('%s: the safe frame is shown whole and fills the width or the height' % label,
+          safe['x'] >= -0.6 and safe['y'] >= -0.6 and safe['x'] + safe['w'] <= room['w'] + 0.6 and safe['y'] + safe['h'] <= room['h'] + 0.6
+          and (abs(safe['w'] - room['w']) < 1 or abs(safe['h'] - room['h']) < 1), safe)
+    f = rv.get('frame', {})
+    check('%s: the composite is the room area at the display\'s pixels (%sx%s, scale %s)' % (label, f.get('w'), f.get('h'), f.get('scale')),
+          f.get('current') and abs(f['w'] - room['w'] * f['scale']) <= 1 and abs(f['h'] - room['h'] * f['scale']) <= 1, f)
+    check('%s: every picture the catalogue names was read (%s)' % (label, f.get('missing')), not f.get('missing'))
+    players = [m for m in d['markers']]
+    inroom = [m for m in players if m.get('station')]
+    tags = rv['tags']
+    roomRect = {'x': 0, 'y': 0, 'w': room['w'], 'h': room['h']}
+    check('%s: one name tag per player in the room (%d of %d players)' % (label, len(tags), len(players)), len(tags) == len(inroom))
+    check('%s: every tag is inside the room' % label, all(inside(t['rect'], roomRect) for t in tags), [t['rect'] for t in tags if not inside(t['rect'], roomRect)])
+    touching = [(a['text'], b['text']) for i, a in enumerate(tags) for b in tags[i + 1:] if overlap(a['rect'], b['rect'], 2)]
+    check('%s: no two tags touch (2 pt) %s' % (label, touching), not touching)
+    # the strip: in the order the tags stand across the picture, those not in the room last
+    by_owner = {t['owner']: centre(t['rect'])[0] for t in tags}
+    order = d['strip']['order']
+    xs = [by_owner[o] for o in order if o in by_owner]
+    outside = [o for o in order if o not in by_owner]
+    check('%s: the strip\'s entries stand in the order of the tags across the room, those not in the room last' % label,
+          xs == sorted(xs) and order[len(xs):] == outside, (order, by_owner))
+    L = d['strip']['rect']['w'] - 16
+    w = max(168, min(240, (L - 8 * (n - 1)) // n)) if n else 0
+    check('%s: each entry is %d wide (P3\'s rule for %d in %d)' % (label, w, n, L), all(m['rect']['w'] == w for m in players), sorted({m['rect']['w'] for m in players}))
+    # every player's own gear that the catalogue has is drawn, and nothing of theirs stands at another place
+    pieces = rv['pieces']
+    wrong = [p for p in pieces if p['owner'] and p['place'] != 'v' and next((m for m in players if m['player'] == p['owner']), {}).get('station') != p['place']]
+    check('%s: every piece at an occupied place is its player\'s place' % label, not wrong, wrong[:3])
+    free = {p['id'] for p in rv['places'] if p['free']}
+    check('%s: free places show only the room\'s own gear' % label, all(p['house'] for p in pieces if p['place'] in free), [p for p in pieces if p['place'] in free and not p['house']][:3])
+    return f
+
+def sweep(size):
+    print('-- %dx%d' % size)
+    shutil.rmtree(lr.DATA, ignore_errors=True); os.makedirs(lr.DATA)
+    if os.path.exists(lr.REAL + '/plugins.xml'): shutil.copy(lr.REAL + '/plugins.xml', lr.DATA + '/plugins.xml')
+    start_copy(size)
+    timings = []
+    try:
+        d = settled()
+        check('%dx%d: the Stage is the photoreal room' % size, d['photoreal'])
+        empty_f = d['roomView'].get('frame', {})
+        check('%dx%d, no players: the strip is 96 tall and holds the empty state' % size, d['strip']['rect']['h'] == 96 and d.get('emptyCard'), d['strip']['rect'])
+        check('%dx%d, no players: every place shows the room\'s own gear only' % size, all(p['house'] for p in d['roomView']['pieces']) and d['roomView']['pieces'])
+        run('shot %s/photo-%d-0.png' % (OUT, size[0]))
+        timings.append((0, empty_f.get('ms'), empty_f.get('baseMs'), d['roomView']['footprintMB'], empty_f.get('cacheMB')))
+        added = 0
+        for n in BANDS:
+            while added < n:
+                run('do stagetab add %d' % (KINDS[added - 1] if added else 1), 'wait 150')
+                added += 1
+            run('do stagetab select none', 'do stagetab quiet', 'wait 300')
+            d = settled()
+            f = band_checks(d, n, size, False)
+            timings.append((n, f.get('ms'), f.get('baseMs'), d['roomView']['footprintMB'], f.get('cacheMB')))
+            run('shot %s/photo-%d-%d.png' % (OUT, size[0], n))
+            # Player settings open: the room narrows, the picture rescales, the strip re-flows
+            run('do stagetab select %d' % d['markers'][0]['player'], 'do stagetab quiet', 'wait 300')
+            d = settled()
+            band_checks(d, n, size, True)
+            run('shot %s/photo-%d-%d-settings.png' % (OUT, size[0], n))
+        # the same copy's own figures, and what the composite holds
+        d = settled()
+        f = d['roomView']['frame']
+        print('   composite %dx%d: %.0f ms (plate %.0f ms); picture %.1f MB, plate kept %.1f MB, layers %.1f MB, outlines and patches %.1f MB, masks %.2f MB; footprint %.0f MB'
+              % (f['w'], f['h'], f['ms'], f['baseMs'], f['pictureMB'], f['baseMB'], f['cacheMB'], f['outlineMB'], f['maskMB'], d['roomView']['footprintMB']))
+        for t in timings:
+            print('   %2d players: composite %s ms (plate %s ms), footprint %.0f MB, layers %.1f MB' % (t[0], '%.0f' % t[1] if t[1] else '-', '%.0f' % t[2] if t[2] else '-', t[3], t[4] or 0))
+    finally:
+        lr.stop()
+    return timings
+
+def without_art(size):
+    """the same twelve players with the older room picture: the footprint the art is compared with"""
+    shutil.rmtree(lr.DATA, ignore_errors=True); os.makedirs(lr.DATA)
+    if os.path.exists(lr.REAL + '/plugins.xml'): shutil.copy(lr.REAL + '/plugins.xml', lr.DATA + '/plugins.xml')
+    start_copy(size, art=False)
+    try:
+        for i in range(12):
+            run('do stagetab add %d' % (KINDS[i - 1] if i else 1), 'wait 150')
+        run('do stagetab select none', 'wait 1500')
+        d = dump()
+        check('%dx%d without LIVEROOM_STAGE_ART: the older room picture' % size, not d['photoreal'])
+        return d['roomView'].get('footprintMB') or float(subprocess.run(['ps', '-o', 'rss=', '-p', open(lr.WORK + '/pid').read()], capture_output=True, text=True).stdout) / 1024
+    finally:
+        lr.stop()
+
+def pointing():
+    """at 1440: offer, select, outline, drag, swap, refusal"""
+    print('-- pointing and dragging at 1440 x 900')
+    lr.fresh_band()   # (the real band: a drummer, a guitarist, a bassist, with their plugins)
+    start_copy((1440, 900))
+    try:
+        run('do stagetab select none', 'wait 300')
+        d = settled()
+        rv = d['roomView']
+        room = d['room']
+        to_window = lambda p: (room['x'] + p[0], room['y'] + p[1])
+        free = [p for p in rv['places'] if p['free']]
+        k1 = next(p for p in rv['places'] if p['id'] == 'k1')
+        check('Right keys is free in the real band', k1['free'])
+        fx, fy = to_window(centre(k1['floor']))
+        run('mouse window move %.1f %.1f' % (fx, fy), 'wait 300')
+        d = dump(); rv = d['roomView']
+        check('pointing at Right keys\' floor offers it (hover %r, help %r)' % (rv['hoverFree'], rv['helpName']), rv['hoverFree'] == 'k1' and rv['helpName'] == 'Right keys.')
+        run('shot %s/photo-1440-offer.png' % OUT)
+        run('mouse window down %.1f %.1f' % (fx, fy), 'mouse window up %.1f %.1f' % (fx, fy), 'wait 400')
+        d = dump()
+        check('a click on it opens Add player, the place wished for and Keys chosen (%r)' % d.get('sheetState', {}).get('placeLine'),
+              d.get('sheetState', {}).get('wish') == 'k1' and 'Right keys' in d.get('sheetState', {}).get('placeLine', ''))
+        check('...and the room lights the place the player will take, with their name', d['roomView']['litChosen'] == 'k1' and d['roomView']['litLabel'], d['roomView']['litLabel'])
+        run('shot %s/photo-1440-sheet.png' % OUT)
+        run('do stagetab sheet off', 'wait 300')
+        # select a guitarist by their gear
+        d = settled(); rv = d['roomView']
+        guitar = next((p for p in rv['pieces'] if p['owner'] and not p['house'] and p['spot'].endswith('standA')), None)
+        check('the real band\'s guitarist has a guitar on a stand', guitar is not None, [p['spot'] + '/' + p['item'] for p in rv['pieces'] if p['owner']])
+        if guitar:
+            gx, gy = to_window((guitar['rect']['x'] + guitar['rect']['w'] * 0.5, guitar['rect']['y'] + guitar['rect']['h'] * 0.55))
+            run('mouse window move %.1f %.1f' % (gx, gy), 'wait 300')
+            d = dump(); rv = d['roomView']
+            check('pointing at the guitar outlines its player and lights their strip entry (%r)' % rv['helpName'],
+                  rv['hoverOwner'] == guitar['owner'] and any(m['pointed'] for m in d['markers'] if m['player'] == guitar['owner']))
+            run('shot %s/photo-1440-hover.png' % OUT)
+            run('mouse window down %.1f %.1f' % (gx, gy), 'mouse window up %.1f %.1f' % (gx, gy), 'wait 400')
+            d = dump(); rv = d['roomView']
+            check('a click selects the guitar and its player; Player settings opens', rv['selected'] == guitar['owner'] and rv['selectedMember'] == guitar['member'] and d['inspectorShown'])
+            run('shot %s/photo-1440-selected.png' % OUT)
+            # drag the guitarist to Front middle (free): a move
+            s5 = next(p for p in rv['places'] if p['id'] == 's5')
+            tx, ty = to_window(centre(s5['floor']))
+            run('mouse window down %.1f %.1f' % (gx, gy), 'mouse window drag %.1f %.1f' % ((gx + tx) / 2, (gy + ty) / 2), 'mouse window drag %.1f %.1f' % (tx, ty), 'wait 200')
+            d = dump(); rv = d['roomView']
+            check('dragging over Front middle targets it (%r, help %r)' % (rv['dragTarget'], rv['help']), rv['dragging'] and rv['dragTarget'] == 's5')
+            run('shot %s/photo-1440-drag.png' % OUT)
+            run('mouse window up %.1f %.1f' % (tx, ty), 'wait 500')
+            d = settled()
+            st = {m['player']: m['station'] for m in d['markers']}
+            check('the drop moves the guitarist to Front middle', st[guitar['owner']] == 's5', st)
+            run('do stagetab windowkey command + Z', 'wait 500')
+            d = settled()
+            st = {m['player']: m['station'] for m in d['markers']}
+            check('Cmd Z puts them back', st[guitar['owner']] == guitar['place'], st)
+            # a refused drop: the guitarist over the drum riser
+            d1 = next(p for p in d['roomView']['places'] if p['id'] == 'd1')
+            rx, ry = to_window(centre(d1['floor']))
+            run('mouse window down %.1f %.1f' % (gx, gy), 'mouse window drag %.1f %.1f' % (gx + 20, gy - 20), 'mouse window drag %.1f %.1f' % (rx, ry), 'wait 200')
+            d = dump(); rv = d['roomView']
+            check('over the drum riser nothing is targeted, and the help line says why (%r)' % rv['help'], rv['dragTarget'] == '' and 'plays drums' in rv['help'] or 'is for' in rv['help'])
+            run('mouse window up %.1f %.1f' % (rx, ry), 'wait 400')
+            d = settled()
+            st2 = {m['player']: m['station'] for m in d['markers']}
+            check('...and the drop there changes nothing', st2 == st, (st, st2))
+        # Live Room > Credits... (P10): every model in Assets/stage/credits.json, its maker and licence, in the window's words
+        run('do stagetab credits %s/credits.txt' % DRIVE, 'wait 200')
+        text = open(DRIVE + '/credits.txt').read() if os.path.exists(DRIVE + '/credits.txt') else ''
+        listed = json.load(open(lr.REPO + '/Assets/stage/credits.json'))
+        items = listed['instruments'] + listed.get('room', [])
+        missing = [i['title'] for i in items if i['title'] not in text or i['author'] not in text or i['licence'] not in text]
+        check('the Credits window lists all %d models with maker and licence %s' % (len(items), missing), items and not missing)
+        run('do stagetab credits open', 'wait 600', 'shot %s/photo-credits.png' % OUT)
+        # bare floor deselects
+        run('do stagetab floor', 'wait 300')
+        d = dump()
+        check('a click on bare floor deselects and closes Player settings', d['roomView']['selected'] == 0 and not d['inspectorShown'])
+    finally:
+        lr.stop()
+
+if __name__ == '__main__':
+    only = os.environ.get('PHOTO_ONLY', '')   # (e.g. PHOTO_ONLY=pointing,memory: those parts alone)
+    crop_table()
+    results = {}
+    for size in SIZES:
+        if not only or 'sizes' in only: results[size] = sweep(size)
+    if not only or 'pointing' in only: pointing()
+    base = without_art((1440, 900)) if not only or 'memory' in only else 0
+    print('\n-- memory: twelve players at 1440 x 900 without the art: %.0f MB footprint' % base)
+    for size in [z for z in SIZES if z in results]:
+        t = results[size][-1]
+        print('   %dx%d with the art, twelve players: %.0f MB footprint (%+.0f MB), composite %.0f ms' % (size[0], size[1], t[3], t[3] - base, t[1] or 0))
+    print('\n%d checks, %d failed' % (count[0], len(failures)))
+    for f in failures: print('  FAIL', f)
+    print('pictures in', OUT)
+    sys.exit(1 if failures else 0)

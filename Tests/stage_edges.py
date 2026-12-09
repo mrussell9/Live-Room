@@ -6,7 +6,7 @@
 #   python3 Tests/stage_edges.py
 import json, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import lr
+import lr, strip
 
 DRIVE = lr.WORK + '/drive-stageedges'
 failures = []
@@ -49,7 +49,7 @@ def open_on(d, who): return d['selected'] == who and d['inspectorShown'] and d['
 def closed(d): return d['selected'] == 0 and not d['inspectorShown']
 def overlap(a, b): return a['x'] < b['x'] + b['w'] and b['x'] < a['x'] + a['w'] and a['y'] < b['y'] + b['h'] and b['y'] < a['y'] + a['h']
 def inside(a, b): return a['x'] >= b['x'] and a['y'] >= b['y'] and a['x'] + a['w'] <= b['x'] + b['w'] and a['y'] + a['h'] <= b['y'] + b['h']
-def lane_ok(d): return all(inside(m['rect'], d['room']) for m in d['markers']) and not any(overlap(a['rect'], b['rect']) for i, a in enumerate(d['markers']) for b in d['markers'][i + 1:])
+def lane_ok(d): return not strip.problems(d)   # (the band strip's rule, P3)
 
 lr.fresh_band()
 start_copy()
@@ -150,7 +150,7 @@ try:
     n0 = len(players()); lr.cmd(a='addMember', type='bass', acoustic=False, wait=1.0)
     d = dump()
     check('the phone adds a player with Player settings closed: it stays closed, nobody selected (%d -> %d)' % (n0, len(players())), len(players()) == n0 + 1 and closed(d) and len(d['markers']) == n0 + 1)
-    check('...and the lane re-flows inside the room, none overlapping', lane_ok(d) and d['room']['w'] == full)
+    check('...and the band strip re-flows under the room, none overlapping', lane_ok(d) and d['room']['w'] == full)
     run('do stagetab select %d' % Y, 'wait 300')
     lr.cmd(a='addMember', type='keys', acoustic=False, wait=1.0)
     d = dump()

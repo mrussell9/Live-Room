@@ -11,7 +11,7 @@
 import json, os, re, shutil, subprocess, sys, time
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import lr
+import lr, strip
 
 DRIVE = lr.WORK + '/drive-stagetab'
 failures = []
@@ -105,7 +105,7 @@ try:
     run('do stagetab select %d' % Y, 'wait 300')
     d2 = dump()
     check('open: it says "Their settings are at the right" (%r)' % d2['markers'][0]['help'], all(m['help'].endswith('Their settings are at the right') for m in d2['markers']))
-    check('the leaders are drawn by the room, under the markers (%s, %s)' % (d2['leadersBy'], d2['leadersUnderMarkers']), d2['leadersBy'] == 'room' and d2['leadersUnderMarkers'])
+    check('no leaders and no lanes: the markers are the band strip under the room (P3) %s' % strip.problems(d2), 'leadersBy' not in d2 and 'lanes' not in d2 and not strip.problems(d2))
     run('do stagetab select none', 'wait 300')
     full = d['room']['w']
     run('do stagetab select %d' % Y, 'wait 200')
@@ -119,12 +119,7 @@ try:
     d = dump()
     check('a click on the x closes it and deselects; the room takes the whole width (%s, %s, %d)' % (d['selected'], d['inspectorShown'], d['room']['w']),
           d['selected'] == 0 and not d['inspectorShown'] and d['room']['w'] == full)
-    widths = sorted({m['rect']['w'] for m in d['markers']})
-    check('...the lane re-flows in the wider room: markers inside it, none overlapping, 168 to 240 px (%s)' % widths,
-          all(m['rect']['x'] >= d['room']['x'] and m['rect']['x'] + m['rect']['w'] <= d['room']['x'] + d['room']['w'] for m in d['markers'])
-          and all(168 <= w <= 240 for w in widths)
-          and not any(a['rect']['x'] < b['rect']['x'] + b['rect']['w'] and b['rect']['x'] < a['rect']['x'] + a['rect']['w'] and a['rect']['y'] < b['rect']['y'] + b['rect']['h'] and b['rect']['y'] < a['rect']['y'] + a['rect']['h']
-                      for i, a in enumerate(d['markers']) for b in d['markers'][i + 1:]))
+    check('...the band strip re-flows under the wider room %s' % strip.problems(d), not strip.problems(d))
     run('do stagetab select %d' % J, 'wait 200')
     check('selecting again opens it again, for that player', dump()['inspectorShown'] and dump()['selected'] == J)
     run('do stagetab floor', 'wait 200')

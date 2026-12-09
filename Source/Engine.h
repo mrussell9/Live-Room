@@ -27,6 +27,7 @@ String defaultMemberName (InstrumentType); // "Drummer", "Guitarist", ...
 
 /** Captures the pixels of a native view (used to grab a plugin's own UI as a member's picture). */
 Image captureNativeView (void* nsView);
+bool systemReducesMotion();                // Accessibility > Display > Reduce motion (Snapshot.mm)
 
 /** Clicks inside a native view at a fraction of its size from the top left (a developer aid). */
 void clickNativeView (void* nsView, float xFraction, float yFraction);

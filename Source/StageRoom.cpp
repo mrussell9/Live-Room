@@ -1,0 +1,955 @@
+#include "MainComponent.h"
+#include "StageArt.h"
+
+/*  THE PHOTOREAL ROOM's drawing and pointing: RoomComponent in art mode (MainComponent.h; Design/03-stage.md
+    revision P, P1, P2, P4, P6, P13). The composite comes from stage::Art's thread; here it is drawn, then the floor
+    patches, the outlines, the name tags and, while dragging, the lifted tag. Message thread only.
+*/
+using Frame = stage::Art::Frame;
+
+namespace
+{
+const Frame* asFrame (const std::shared_ptr<const void>& p)   { return static_cast<const Frame*> (p.get()); }
+
+constexpr float tagHeight = 18.0f, tagPad = 6.0f, tagStripe = 3.0f, tagDot = 6.0f;
+constexpr float floatGap = 6.0f, tickLength = 4.0f;   // a floating tag: 6 pt above its gear, a 4 pt tick under it (P2)
+constexpr float snapReach = 60.0f;                     // a drop finds the nearest place that takes the player within this (P6)
+constexpr double fadeMs = 150.0, settleMs = 150.0, flashMs = 1000.0;
+
+Font tagFont()   { return ui::font (11.0f, ui::Weight::bold); }
+
+String offerWords (stage::Kind k)
+{
+    switch (k)
+    {
+        case stage::Kind::drum:      return "Add a drummer here";
+        case stage::Kind::keys:      return "Add a keyboard player here";
+        case stage::Kind::stringed:  return "Add a guitarist or bassist here";
+        case stage::Kind::vocal:     return "Add a singer here";
+    }
+
+    return {};
+}
+
+String houseWords (const String& spotKind)
+{
+    if (spotKind == "kit")   return "kit";
+    if (spotKind == "keys")  return "keyboard stand";
+    if (spotKind == "amp")   return "amp";
+    return "gear";
+}
+
+const String clickHint = "Click: select", dragHint = "Drag: move to another place", dot = String (" ") + String::fromUTF8 ("\xc2\xb7") + " ";
+const String toArrow = String::fromUTF8 ("\xe2\x86\x92 "), swapArrow = String::fromUTF8 ("\xe2\x87\x84 ");
+}
+
+//==============================================================================
+Rectangle<double> RoomComponent::currentCrop() const
+{
+    return stage::cropFor (art->catalogue(), getWidth(), getHeight());
+}
+
+Point<float> RoomComponent::masterToView (Point<float> m) const
+{
+    const auto crop = currentCrop();
+    const auto k = (double) getWidth() / crop.getWidth();
+    return { (float) ((m.x - crop.getX()) * k), (float) ((m.y - crop.getY()) * k) };
+}
+
+Rectangle<float> RoomComponent::masterToView (Rectangle<float> m) const
+{
+    const auto crop = currentCrop();
+    const auto k = (float) ((double) getWidth() / crop.getWidth());
+    return { (float) ((m.getX() - crop.getX()) * k), (float) ((m.getY() - crop.getY()) * k), m.getWidth() * k, m.getHeight() * k };
+}
+
+void RoomComponent::artLayout()
+{
+    if (art == nullptr || getWidth() <= 0 || getHeight() <= 0)
+        return;
+
+    auto wanted = stage::layout (art->catalogue(), engine);
+    auto* display = Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
+    const auto scale = (float) ((display != nullptr ? display->scale : 1.0) * Component::getApproximateScaleFactorForComponent (this));
+    const auto bandChanged = wanted != pieces;
+    const auto sizeChanged = askedSize != getLocalBounds() || ! approximatelyEqual (askedScale, scale);
+    pieces = std::move (wanted);
+
+    if (sizeChanged && shownFrame != nullptr && askedScale > 0.0f)
+    {
+        // resizing: the last picture is stretched, and the sharp one is asked for once the size has settled (P1)
+        askedSize = getLocalBounds();
+        askedScale = scale;
+        resizedAt = Time::getMillisecondCounterHiRes();
+        startTimerHz (30);
+    }
+    else if (sizeChanged || bandChanged)
+    {
+        askedSize = getLocalBounds();
+        askedScale = scale;
+        resizedAt = 0.0;
+        art->request (pieces, roundToInt (getWidth() * scale), roundToInt (getHeight() * scale), scale, currentCrop());
+    }
+
+    layoutTags();
+    repaint();
+}
+
+void RoomComponent::artTimer()
+{
+    const auto now = Time::getMillisecondCounterHiRes();
+    auto busy = false;
+
+    if (resizedAt > 0.0)
+    {
+        if (now - resizedAt >= settleMs)
+        {
+            resizedAt = 0.0;
+            art->request (pieces, roundToInt (askedSize.getWidth() * askedScale), roundToInt (askedSize.getHeight() * askedScale), askedScale, currentCrop());
+        }
+        else
+        {
+            busy = true;
+        }
+    }
+
+    if (fadingFrame != nullptr)
+    {
+        if (now - fadeStarted >= fadeMs)
+            fadingFrame.reset();
+        else
+            busy = true;
+
+        repaint();
+    }
+
+    for (auto i = flashes.begin(); i != flashes.end();)
+    {
+        if (now - i->second >= flashMs)
+        {
+            i = flashes.erase (i);
+            repaint();
+        }
+        else
+        {
+            busy = true;
+            ++i;
+        }
+    }
+
+    if (! busy)
+        stopTimer();
+}
+
+void RoomComponent::flashTag (int ownerId)
+{
+    if (art == nullptr || systemReducesMotion())
+        return;
+
+    flashes[ownerId] = Time::getMillisecondCounterHiRes();
+    startTimerHz (30);
+    repaint();
+}
+
+void RoomComponent::lightPlaces (const StringArray& places, const String& chosen, const String& label)
+{
+    if (litPlaces == places && litChosen == chosen && litLabel == label)
+        return;
+
+    litPlaces = places;
+    litChosen = chosen;
+    litLabel = label;
+    repaint();
+}
+
+void RoomComponent::lightMenuPlace (int ownerId, const String& place)
+{
+    if (menuOwner == ownerId && menuPlace == place)
+        return;
+
+    menuOwner = ownerId;
+    menuPlace = place;
+    repaint();
+}
+
+//==============================================================================
+void RoomComponent::layoutTags()
+{
+    tags.clear();
+
+    if (art == nullptr)
+        return;
+
+    const auto& cat = art->catalogue();
+    const auto crop = currentCrop();
+    const auto k = (float) ((double) getWidth() / crop.getWidth());
+    const auto grow = jmax (1.0f, (float) cat.safe.getWidth() * k / 816.0f);   // tags may widen as the room grows (P2: limits are for the smallest room)
+
+    for (auto* m : engine.members)
+    {
+        if (m->ownerId != 0 || m->station.isEmpty())
+            continue;
+
+        auto* place = cat.place (m->station);
+
+        if (place == nullptr)
+            continue;
+
+        const auto hasDot = warningOf != nullptr && ! warningOf (m->id).isTransparent();
+        const auto textW = (float) GlyphArrangement::getStringWidthInt (tagFont(), m->name);
+        const auto w = jmin (place->tagWidthPt * grow, tagStripe + tagPad + textW + (hasDot ? 4.0f + tagDot : 0.0f) + tagPad);
+        const auto anchor = masterToView (place->tagAnchor);
+        Rectangle<float> box;
+
+        if (place->tagFloats)   // its bottom stands 6 pt above the gear's top, whatever the room's size (the anchor is for the smallest room)
+        {
+            const auto gearTop = masterToView (Point<float> (place->tagAnchor.x, place->tagAnchor.y + (floatGap + tickLength) * cat.masterPerPt)).y;
+            box = { anchor.x - w * 0.5f, gearTop - floatGap - tickLength - tagHeight, w, tagHeight };
+        }
+        else
+        {
+            box = Rectangle<float> (w, tagHeight).withCentre (anchor);
+        }
+
+        tags.push_back ({ m->id, m->station, box, place->tagFloats, m->name });
+    }
+
+    // nearest place last (drawn over, and found first): by how far down the picture its tag stands
+    std::stable_sort (tags.begin(), tags.end(), [&cat] (const Tag& a, const Tag& b)
+    {
+        return cat.place (a.place)->tagAnchor.y < cat.place (b.place)->tagAnchor.y;
+    });
+}
+
+//==============================================================================
+RoomComponent::Hit RoomComponent::hitAt (Point<float> p) const
+{
+    Hit hit;
+
+    if (art == nullptr)
+        return hit;
+
+    for (auto t = tags.rbegin(); t != tags.rend(); ++t)
+        if (t->box.contains (p))
+        {
+            hit.ownerId = t->ownerId;
+            hit.tag = true;
+
+            if (auto* o = engine.find (t->ownerId))
+                if (auto* live = engine.activeInstrument (*o))
+                    hit.memberId = live->id;
+
+            if (hit.memberId == 0)
+                hit.memberId = t->ownerId;
+
+            return hit;
+        }
+
+    const auto crop = currentCrop();
+    const auto k = (double) getWidth() / crop.getWidth();
+    const Point<double> mp (crop.getX() + p.x / k, crop.getY() + p.y / k);
+
+    if (auto* f = asFrame (shownFrame))
+        for (int i = (int) f->pieces.size(); --i >= 0;)
+        {
+            const auto& piece = f->pieces[(size_t) i];
+            auto* mask = art->hitMask (piece.spot, piece.item);
+
+            if (mask == nullptr || ! mask->hits (mp, 127))
+                continue;
+
+            if (piece.ownerId != 0)   // a player's gear, or the room's own gear at their place: them
+            {
+                if (engine.find (piece.ownerId) == nullptr)
+                    continue;
+
+                hit.ownerId = piece.ownerId;
+                hit.memberId = piece.memberId != 0 && engine.find (piece.memberId) != nullptr ? piece.memberId : piece.ownerId;
+                hit.piece = i;
+                return hit;
+            }
+
+            if (piece.station != "v" && engine.playerAt (piece.station) == nullptr)   // the room's own gear at a free place: the place
+            {
+                hit.freePlace = piece.station;
+                hit.piece = i;
+                return hit;
+            }
+        }
+
+    for (auto& place : art->catalogue().places)
+        if (engine.playerAt (place.id) == nullptr)
+            if (auto* mask = art->floorMask (place.id); mask != nullptr && mask->hits (mp, 64))
+            {
+                hit.freePlace = place.id;
+                return hit;
+            }
+
+    return hit;
+}
+
+bool RoomComponent::acceptsDrop (int ownerId, const String& place, int* swapWith) const
+{
+    auto* o = engine.find (ownerId);
+
+    if (o == nullptr || place.isEmpty())
+        return false;
+
+    Member* other = nullptr;
+    const auto ok = engine.canSetStation (*o, place, &other) == stage::Move::ok;
+
+    if (swapWith != nullptr)
+        *swapWith = ok && other != nullptr ? other->id : 0;
+
+    return ok;
+}
+
+void RoomComponent::pointAt (Point<float> p)
+{
+    const auto hit = hitAt (p);
+    const auto adding = canAdd == nullptr || canAdd();
+    const auto freePlace = adding ? hit.freePlace : String();
+    String name, text;
+
+    if (hit.ownerId != 0)
+    {
+        auto* o = engine.find (hit.ownerId);
+        auto* m = engine.find (hit.memberId);
+        const auto place = o != nullptr ? Engine::placeName (o->station) : String();
+        const auto* piece = hit.piece >= 0 && asFrame (shownFrame) != nullptr ? &asFrame (shownFrame)->pieces[(size_t) hit.piece] : nullptr;
+        const auto* spot = piece != nullptr ? art->catalogue().spot (piece->spot) : nullptr;
+
+        if (o == nullptr)
+        {
+        }
+        else if (hit.tag)
+        {
+            name = o->name + ".";
+            text = "Stands at " + place + "." + dot + clickHint + dot + dragHint;
+        }
+        else if (piece != nullptr && piece->house)
+        {
+            name = o->name + "'s place, " + place + ".";
+            text = "The room's own " + houseWords (spot != nullptr ? spot->kind : String()) + "." + dot + "Click: select " + o->name;
+        }
+        else if (spot != nullptr && spot->kind == "amp" && m != nullptr)
+        {
+            name = o->name + "'s amp,";
+            text = "for their " + engine.instrumentName (*m) + (m->standby ? "." : " (the live one).") + dot + clickHint + dot + dragHint;
+        }
+        else if (m != nullptr)
+        {
+            name = o->name + "'s " + engine.instrumentName (*m) + ".";
+            text = "Stands at " + place + "." + dot + clickHint + dot + "Double-click: plugin window" + dot + dragHint;
+        }
+    }
+    else if (hit.freePlace.isNotEmpty())
+    {
+        auto* place = art->catalogue().place (hit.freePlace);
+        name = (place != nullptr ? place->name : hit.freePlace) + ".";
+        text = adding ? "Free " + stage::kindWords (place != nullptr ? place->kind : stage::Kind::vocal) + " place." + dot + "Click: add a player here"
+                      : String ("Not while recording: press Stop first.");
+    }
+    else
+    {
+        name = "The room.";
+        text = "Click: deselect";
+    }
+
+    if (hoverOwner != hit.ownerId && onPoint != nullptr)
+        onPoint (hit.ownerId);
+
+    const auto changed = hoverOwner != hit.ownerId || hoverMember != hit.memberId || hoverPiece != hit.piece || hoverFree != freePlace;
+    hoverOwner = hit.ownerId;
+    hoverMember = hit.memberId;
+    hoverPiece = hit.piece;
+    hoverFree = freePlace;
+    hoverId = hit.ownerId;
+    ui::setHelp (*this, name, text);
+    setMouseCursor (hit.ownerId != 0 || freePlace.isNotEmpty() ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
+
+    if (changed)
+        repaint();
+}
+
+//==============================================================================
+void RoomComponent::artMouseDown (const MouseEvent& e)
+{
+    const auto hit = hitAt (e.position);
+    downOwner = hit.ownerId;
+    downMember = hit.memberId;
+    downFree = (canAdd == nullptr || canAdd()) ? hit.freePlace : String();
+    dragOwner = 0;
+    dragStarted = false;
+
+    if (e.mods.isPopupMenu())
+    {
+        if (hit.ownerId != 0 && onContextMenu != nullptr)
+            onContextMenu (hit.memberId, this);
+
+        downOwner = 0;
+        return;
+    }
+
+    if (hit.ownerId != 0)
+        dragOwner = hit.ownerId;
+}
+
+void RoomComponent::artMouseDrag (const MouseEvent& e)
+{
+    if (dragOwner == 0 || (! dragStarted && e.getDistanceFromDragStart() < 4))
+        return;
+
+    if (! dragStarted)
+    {
+        dragStarted = true;
+        pick (downMember);   // (the player is selected as the drag starts; their gear stays where it is)
+    }
+
+    dragTo (e.position);
+}
+
+void RoomComponent::artMouseUp (const MouseEvent& e)
+{
+    if (dragging())
+    {
+        const auto owner = dragOwner;
+        const auto target = dragTarget;
+        dragOwner = 0;
+        dragStarted = false;
+        dragTarget = {};
+        dragSwap = 0;
+        repaint();
+
+        if (target.isNotEmpty() && onMoveTo != nullptr)
+            onMoveTo (owner, target);
+
+        pointAt (e.position);
+        return;
+    }
+
+    dragOwner = 0;
+
+    if (e.mods.isPopupMenu() || e.getDistanceFromDragStart() >= 4)
+        return;
+
+    if (downOwner != 0)
+        pick (downMember);
+    else if (downFree.isNotEmpty() && onOffer != nullptr)
+        onOffer (downFree);
+    else
+        pick (0);
+}
+
+void RoomComponent::mouseDoubleClick (const MouseEvent& e)
+{
+    if (art == nullptr || e.mods.isPopupMenu())
+        return;
+
+    const auto hit = hitAt (e.position);
+
+    if (hit.ownerId != 0 && ! hit.tag && onActivate != nullptr)
+        if (auto* m = engine.find (hit.memberId); m != nullptr && m->type != InstrumentType::vocals)
+            onActivate (hit.memberId, this);
+}
+
+void RoomComponent::cancelDrag()
+{
+    dragOwner = 0;
+    dragStarted = false;
+    dragTarget = {};
+    dragSwap = 0;
+    repaint();
+}
+
+void RoomComponent::dragTo (Point<float> p)
+{
+    dragAt = p;
+    String target;
+
+    // the place whose patch is under the pointer; failing that, the nearest that takes them, within 60 pt of its tag
+    const auto crop = currentCrop();
+    const auto k = (double) getWidth() / crop.getWidth();
+    const Point<double> mp (crop.getX() + p.x / k, crop.getY() + p.y / k);
+    String under;
+
+    for (auto& place : art->catalogue().places)
+        if (auto* mask = art->floorMask (place.id); mask != nullptr && mask->hits (mp, 64))
+            under = place.id;
+
+    if (acceptsDrop (dragOwner, under))
+    {
+        target = under;
+    }
+    else
+    {
+        auto best = snapReach;
+
+        for (auto& place : art->catalogue().places)
+            if (acceptsDrop (dragOwner, place.id))
+                if (const auto d = masterToView (place.tagAnchor).getDistanceFrom (p); d < best)
+                {
+                    best = d;
+                    target = place.id;
+                }
+    }
+
+    dragTarget = target;
+    acceptsDrop (dragOwner, target, &dragSwap);
+    auto* o = engine.find (dragOwner);
+    String text = "Drop on a lit place.";
+
+    if (target.isNotEmpty())
+    {
+        auto* other = engine.find (dragSwap);
+        text += dot + (other != nullptr ? swapArrow + "Swap with " + other->name : toArrow + Engine::placeName (target));
+    }
+    else if (under.isNotEmpty() && refusalOf != nullptr && o != nullptr && o->station != under)
+    {
+        text += dot + refusalOf (dragOwner, under);
+    }
+
+    ui::setHelp (*this, o != nullptr ? "Move " + o->name + "." : String(), text + dot + "Escape: cancel");
+    repaint();
+}
+
+//==============================================================================
+void RoomComponent::artPaint (Graphics& g)
+{
+    g.fillAll (ui::bg0);
+    const auto crop = currentCrop();
+    const auto k = (double) getWidth() / crop.getWidth();
+    const auto& cat = art->catalogue();
+
+    const auto destOf = [&] (const Frame& f)
+    {
+        return Rectangle<double> ((f.crop.getX() - crop.getX()) * k, (f.crop.getY() - crop.getY()) * k, f.crop.getWidth() * k, f.crop.getHeight() * k).toFloat();
+    };
+
+    // a rectangle in a frame's picture pixels, in the room's points
+    const auto pictureToView = [&] (const Frame& f, Rectangle<int> r)
+    {
+        const auto dest = destOf (f);
+        const auto px = dest.getWidth() / (float) f.picture.getWidth(), py = dest.getHeight() / (float) f.picture.getHeight();
+        return Rectangle<float> (dest.getX() + (float) r.getX() * px, dest.getY() + (float) r.getY() * py, (float) r.getWidth() * px, (float) r.getHeight() * py);
+    };
+
+    auto* f = asFrame (shownFrame);
+
+    if (f == nullptr)
+        return;   // (until the first composite: the window's grey, never a wrong picture)
+
+    g.setImageResamplingQuality (Graphics::mediumResamplingQuality);
+
+    if (auto* old = asFrame (fadingFrame))
+    {
+        g.drawImage (old->picture, destOf (*old));
+        g.setOpacity ((float) jlimit (0.0, 1.0, (Time::getMillisecondCounterHiRes() - fadeStarted) / fadeMs));
+    }
+
+    g.drawImage (f->picture, destOf (*f));
+    g.setOpacity (1.0f);
+
+    // where the master's margin runs out, the picture fades into the window's grey over 64 pt (P1)
+    {
+        const auto plate = masterToView (cat.master.toFloat());
+        const auto b = getLocalBounds().toFloat();
+        const auto edge = [&] (Rectangle<float> band, Point<float> from, Point<float> to)
+        {
+            g.setGradientFill (ColourGradient (ui::bg0, from, ui::bg0.withAlpha (0.0f), to, false));
+            g.fillRect (band);
+        };
+
+        if (plate.getX() > 0.5f)              edge (b.withWidth (plate.getX() + 64.0f), { plate.getX(), 0 }, { plate.getX() + 64.0f, 0 });
+        if (plate.getRight() < b.getRight() - 0.5f)  edge (b.withLeft (plate.getRight() - 64.0f), { plate.getRight(), 0 }, { plate.getRight() - 64.0f, 0 });
+        if (plate.getY() > 0.5f)              edge (b.withHeight (plate.getY() + 64.0f), { 0, plate.getY() }, { 0, plate.getY() + 64.0f });
+        if (plate.getBottom() < b.getBottom() - 0.5f) edge (b.withTop (plate.getBottom() - 64.0f), { 0, plate.getBottom() }, { 0, plate.getBottom() - 64.0f });
+
+        g.setColour (ui::bg0);
+        g.fillRect (b.withRight (plate.getX()));
+        g.fillRect (b.withLeft (plate.getRight()));
+        g.fillRect (b.withBottom (plate.getY()));
+        g.fillRect (b.withTop (plate.getBottom()));
+    }
+
+    // the floor patches: a free place under the pointer; the places a drag, Stands at or the Add player sheet would use (P4, P6)
+    enum class Edge { none, thin, wide, dashed };
+    const auto patch = [&] (const String& place, float light, Edge edge, Colour edgeColour)
+    {
+        const auto found = f->patches.find (place);
+
+        if (found == f->patches.end())
+            return;
+
+        const auto& p = found->second;
+        const auto area = pictureToView (*f, p.area);
+
+        if (light > 0.0f)
+        {
+            g.setColour (Colours::white.withAlpha (light));
+            g.drawImage (p.fill, area, RectanglePlacement::stretchToFit, true);
+        }
+
+        const auto& ring = edge == Edge::thin ? p.edge : edge == Edge::wide ? p.wide : edge == Edge::dashed ? p.dashed : Image();
+
+        if (ring.isValid())
+        {
+            g.setColour (edgeColour);
+            g.drawImage (ring, area, RectanglePlacement::stretchToFit, true);
+        }
+    };
+
+    const auto rim = ui::text1.withAlpha (0.85f);
+    auto* dragged = dragging() ? engine.find (dragOwner) : nullptr;
+    auto* menuPlayer = menuOwner != 0 ? engine.find (menuOwner) : nullptr;
+    int swapOutline = 0;
+
+    if (dragged != nullptr)
+    {
+        for (auto& place : cat.places)
+            if (place.id != dragTarget && acceptsDrop (dragOwner, place.id))
+                patch (place.id, 0.14f, Edge::thin, rim);
+
+        patch (dragged->station, 0.0f, Edge::dashed, ui::sel);
+
+        if (dragTarget.isNotEmpty())
+            patch (dragTarget, 0.26f, Edge::wide, ui::sel);
+
+        swapOutline = dragSwap;
+    }
+    else if (menuPlayer != nullptr)
+    {
+        patch (menuPlayer->station, 0.0f, Edge::dashed, ui::sel);
+
+        if (menuPlace.isNotEmpty() && acceptsDrop (menuOwner, menuPlace, &swapOutline))
+            patch (menuPlace, 0.26f, Edge::wide, ui::sel);
+    }
+    else if (! litPlaces.isEmpty())
+    {
+        for (auto& place : litPlaces)
+            if (place != litChosen)
+                patch (place, 0.14f, Edge::thin, rim);
+
+        patch (litChosen, 0.26f, Edge::wide, ui::sel);
+    }
+    else if (hoverFree.isNotEmpty())
+    {
+        patch (hoverFree, 0.18f, Edge::thin, rim);
+    }
+
+    // the outlines, from each piece's own shape, over nearer gear too (P1)
+    for (size_t i = 0; i < f->pieces.size() && i < f->outlines.size(); ++i)
+    {
+        const auto& piece = f->pieces[i];
+        const auto& o = f->outlines[i];
+        const auto own = ! piece.house && piece.memberId != 0;
+        const Image* ring = nullptr;
+        Colour colour;
+
+        if (own && piece.ownerId == selectedId)
+        {
+            const auto instrument = selectedMemberId != 0 && piece.memberId == selectedMemberId;
+            ring = instrument ? &o.thick : &o.thin;
+            colour = instrument ? ui::sel : ui::sel.withAlpha (0.5f);
+        }
+        else if (own && piece.ownerId != 0 && (piece.ownerId == hoverOwner || piece.ownerId == swapOutline))
+        {
+            ring = &o.thin;
+            colour = ui::text2;
+        }
+        else if (piece.house && piece.ownerId == 0 && piece.station == hoverFree && dragged == nullptr)
+        {
+            ring = &o.thin;
+            colour = ui::text2;
+        }
+
+        if (ring != nullptr && ring->isValid())
+        {
+            g.setColour (colour);
+            g.drawImage (*ring, pictureToView (*f, o.area), RectanglePlacement::stretchToFit, true);
+        }
+    }
+
+    // the name tags, nearest last (P2)
+    const auto now = Time::getMillisecondCounterHiRes();
+
+    for (auto& t : tags)
+    {
+        const auto selected = t.ownerId == selectedId;
+        const auto lit = t.ownerId == hoverOwner || flashes.count (t.ownerId) > 0;
+        const auto ground = selected ? ui::bg5 : lit ? ui::bg4 : ui::bg2.withAlpha (0.9f);
+        auto box = t.box;
+
+        if (t.floats)   // the tick under its middle, pointing down to the gear
+        {
+            Path tick;
+            const auto c = box.getCentreX();
+            tick.addTriangle (c - 4.0f, box.getBottom() - 0.5f, c + 4.0f, box.getBottom() - 0.5f, c, box.getBottom() + tickLength);
+            g.setColour (ground);
+            g.fillPath (tick);
+            g.setColour (selected ? ui::sel : ui::lineSoft);
+            g.strokePath (tick, PathStrokeType (1.0f));
+        }
+
+        g.setColour (ground);
+        g.fillRoundedRectangle (box, ui::corner);
+        {
+            Graphics::ScopedSaveState s (g);
+            Path clip;
+            clip.addRoundedRectangle (box, ui::corner);
+            g.reduceClipRegion (clip);
+            g.setColour (identityOf != nullptr ? identityOf (t.ownerId) : ui::text3);
+            g.fillRect (box.withWidth (tagStripe));
+        }
+
+        g.setColour (selected ? ui::sel : ui::lineSoft);
+        g.drawRoundedRectangle (box.reduced (0.5f), ui::corner, 1.0f);
+
+        auto text = box.withTrimmedLeft (tagStripe + tagPad).withTrimmedRight (tagPad);
+        const auto warn = warningOf != nullptr ? warningOf (t.ownerId) : Colours::transparentBlack;
+
+        if (! warn.isTransparent())
+        {
+            g.setColour (warn);
+            g.fillEllipse (Rectangle<float> (tagDot, tagDot).withCentre ({ text.getRight() - tagDot * 0.5f, text.getCentreY() }));
+            text.removeFromRight (tagDot + 4.0f);
+        }
+
+        g.setColour (ui::text1);
+        g.setFont (tagFont());
+        g.drawText (t.text, text, Justification::centredLeft, true);
+    }
+
+    ignoreUnused (now);
+
+    // the offer at a free place: a pill where its tag would be, "+ Add a ... here" (or the Add player sheet's player's name)
+    const auto offer = [&] (const String& placeId, const String& words)
+    {
+        auto* place = cat.place (placeId);
+
+        if (place == nullptr || words.isEmpty())
+            return;
+
+        const auto font = ui::small();
+        const auto w = 8.0f + 10.0f + 6.0f + (float) GlyphArrangement::getStringWidthInt (font, words) + 8.0f;
+        const auto anchor = masterToView (place->tagAnchor);
+        auto box = place->tagFloats ? Rectangle<float> (anchor.x - w * 0.5f, masterToView (Point<float> (place->tagAnchor.x, place->tagAnchor.y + (floatGap + tickLength) * cat.masterPerPt)).y - floatGap - tickLength - 20.0f, w, 20.0f)
+                                    : Rectangle<float> (w, 20.0f).withCentre (anchor);
+        box = box.constrainedWithin (getLocalBounds().toFloat().reduced (4.0f));
+        g.setColour (ui::bg3.withAlpha (0.94f));
+        g.fillRoundedRectangle (box, 10.0f);
+        g.setColour (ui::lineSoft);
+        g.drawRoundedRectangle (box.reduced (0.5f), 10.0f, 1.0f);
+        auto r = box.withTrimmedLeft (8.0f);
+        const auto plus = r.removeFromLeft (10.0f).withSizeKeepingCentre (10.0f, 10.0f);
+        g.setColour (ui::text1);
+        g.fillRect (plus.withSizeKeepingCentre (10.0f, 1.5f));
+        g.fillRect (plus.withSizeKeepingCentre (1.5f, 10.0f));
+        r.removeFromLeft (6.0f);
+        g.setFont (font);
+        g.drawText (words, r, Justification::centredLeft, false);
+    };
+
+    if (dragged == nullptr && menuPlayer == nullptr)
+    {
+        if (! litPlaces.isEmpty() && litChosen.isNotEmpty())
+            offer (litChosen, litLabel);
+        else if (hoverFree.isNotEmpty())
+            if (auto* place = cat.place (hoverFree))
+                offer (hoverFree, offerWords (place->kind));
+    }
+
+    // while dragging: a copy of their tag follows the pointer, lifted, with the result added (P6)
+    if (dragged != nullptr)
+    {
+        String words = dragged->name;
+
+        if (dragTarget.isNotEmpty())
+        {
+            auto* other = engine.find (dragSwap);
+            words += "  " + (other != nullptr ? swapArrow + "Swap with " + other->name : toArrow + Engine::placeName (dragTarget));
+        }
+
+        const auto w = tagStripe + tagPad + (float) GlyphArrangement::getStringWidthInt (tagFont(), words) + tagPad;
+        const auto box = Rectangle<float> (w, tagHeight).withPosition (dragAt.x + 10.0f, dragAt.y + 12.0f);
+        DropShadow (Colours::black.withAlpha (0.5f), 10, { 0, 3 }).drawForRectangle (g, box.getSmallestIntegerContainer());
+        g.setColour (ui::bg4);
+        g.fillRoundedRectangle (box, ui::corner);
+        g.setColour (identityOf != nullptr ? identityOf (dragOwner) : ui::text3);
+        g.fillRect (box.withWidth (tagStripe));
+        g.setColour (ui::lineSoft);
+        g.drawRoundedRectangle (box.reduced (0.5f), ui::corner, 1.0f);
+        g.setColour (ui::text1);
+        g.setFont (tagFont());
+        g.drawText (words, box.withTrimmedLeft (tagStripe + tagPad), Justification::centredLeft, false);
+    }
+}
+
+//==============================================================================
+var RoomComponent::describe() const
+{
+    auto* o = new DynamicObject();
+
+    if (art == nullptr)
+        return var (o);
+
+    const auto rect = [] (Rectangle<float> r)
+    {
+        auto* x = new DynamicObject();
+        x->setProperty ("x", r.getX()); x->setProperty ("y", r.getY()); x->setProperty ("w", r.getWidth()); x->setProperty ("h", r.getHeight());
+        return var (x);
+    };
+
+    const auto crop = currentCrop();
+    const auto& cat = art->catalogue();
+    o->setProperty ("crop", rect (crop.toFloat()));
+    o->setProperty ("master", rect (cat.master.toFloat()));
+    o->setProperty ("safeShown", rect (masterToView (cat.safe.toFloat())));
+    o->setProperty ("busy", art->busy() || resizedAt > 0.0);
+    o->setProperty ("footprintMB", (double) stage::footprint() / 1048576.0);
+
+    if (auto* f = asFrame (shownFrame))
+    {
+        auto* fr = new DynamicObject();
+        fr->setProperty ("w", f->picture.getWidth());
+        fr->setProperty ("h", f->picture.getHeight());
+        fr->setProperty ("scale", f->scale);
+        fr->setProperty ("crop", rect (f->crop.toFloat()));
+        fr->setProperty ("ms", f->ms);
+        fr->setProperty ("baseMs", f->baseMs);
+        fr->setProperty ("decoded", f->decoded);
+        fr->setProperty ("cacheMB", (double) f->cacheBytes / 1048576.0);
+        fr->setProperty ("baseMB", (double) f->baseBytes / 1048576.0);
+        fr->setProperty ("pictureMB", (double) f->pictureBytes / 1048576.0);
+        fr->setProperty ("outlineMB", (double) f->outlineBytes / 1048576.0);
+        fr->setProperty ("maskMB", (double) f->maskBytes / 1048576.0);
+        fr->setProperty ("missing", f->missing);
+        fr->setProperty ("current", f->crop == crop && f->pieces == pieces);
+        o->setProperty ("frame", var (fr));
+    }
+
+    Array<var> list;
+
+    for (auto& p : pieces)
+    {
+        auto* x = new DynamicObject();
+        x->setProperty ("spot", p.spot);
+        x->setProperty ("item", p.item);
+        x->setProperty ("place", p.station);
+        x->setProperty ("owner", p.ownerId);
+        x->setProperty ("member", p.memberId);
+        x->setProperty ("house", p.house);
+
+        if (p.wanted.isNotEmpty())
+            x->setProperty ("wanted", p.wanted);
+
+        if (auto* info = cat.layer (p.spot, p.item))
+            x->setProperty ("rect", rect (masterToView (info->box.toFloat())));
+
+        list.add (var (x));
+    }
+
+    o->setProperty ("pieces", list);
+    Array<var> tagList;
+
+    for (auto& t : tags)
+    {
+        auto* x = new DynamicObject();
+        x->setProperty ("owner", t.ownerId);
+        x->setProperty ("place", t.place);
+        x->setProperty ("text", t.text);
+        x->setProperty ("floats", t.floats);
+        x->setProperty ("rect", rect (t.box));
+        x->setProperty ("flash", flashes.count (t.ownerId) > 0);
+        tagList.add (var (x));
+    }
+
+    o->setProperty ("tags", tagList);
+    Array<var> places;
+
+    for (auto& p : cat.places)
+    {
+        auto* x = new DynamicObject();
+        x->setProperty ("id", p.id);
+        x->setProperty ("name", p.name);
+        x->setProperty ("free", engine.playerAt (p.id) == nullptr);
+        x->setProperty ("tagAnchor", rect (Rectangle<float> (0, 0, 0, 0).withPosition (masterToView (p.tagAnchor))));
+        x->setProperty ("floor", rect (masterToView (p.floorBox.toFloat())));
+        places.add (var (x));
+    }
+
+    o->setProperty ("places", places);
+    o->setProperty ("hoverOwner", hoverOwner);
+    o->setProperty ("hoverMember", hoverMember);
+    o->setProperty ("hoverFree", hoverFree);
+    o->setProperty ("selected", selectedId);
+    o->setProperty ("selectedMember", selectedMemberId);
+    o->setProperty ("lit", litPlaces);
+    o->setProperty ("litChosen", litChosen);
+    o->setProperty ("litLabel", litLabel);
+    o->setProperty ("menuOwner", menuOwner);
+    o->setProperty ("menuPlace", menuPlace);
+    o->setProperty ("dragging", dragging());
+    o->setProperty ("dragTarget", dragTarget);
+    o->setProperty ("dragSwap", dragSwap);
+    o->setProperty ("helpName", getProperties()[ui::helpNameId].toString());
+    o->setProperty ("help", getProperties()[ui::helpTextId].toString());
+    return var (o);
+}
+
+String RoomComponent::artTest (const StringArray& w)
+{
+    if (art == nullptr)
+        return "no art: set LIVEROOM_STAGE_ART in a test copy";
+
+    // room point <x> <y>: as if the pointer rested there (room coordinates)
+    if (w[1] == "point" && w.size() >= 4)
+    {
+        pointAt ({ w[2].getFloatValue(), w[3].getFloatValue() });
+        return {};
+    }
+
+    // room cache <MB>: the decoded-layer budget (to measure what it costs)
+    if (w[1] == "cache" && w.size() >= 3)
+    {
+        art->cacheLimit = (int64) (w[2].getDoubleValue() * 1048576.0);
+        return {};
+    }
+
+    return "room: point <x> <y> | cache <MB>";
+}
+
+Point<float> RoomComponent::standPoint (int ownerId) const
+{
+    if (art != nullptr)
+    {
+        for (auto& t : tags)
+            if (t.ownerId == ownerId)
+                return t.box.getCentre();
+
+        if (auto* o = engine.find (ownerId))
+            if (auto* place = art->catalogue().place (o->station))
+                return masterToView (place->tagAnchor);
+
+        return { 1.0e6f, 0.0f };
+    }
+
+    const auto mat = matOf (ownerId);
+    return mat.isEmpty() ? Point<float> ((float) getWidth() * 0.5f, 0.0f) : Point<float> (mat.getCentreX(), mat.getBottom());
+}
+
+Point<int> RoomComponent::bareFloor() const
+{
+    // from the front of the room back, the middle out: the first point nothing claims
+    for (int y = getHeight() - 6; y > getHeight() / 3; y -= 7)
+        for (int i = 0; i < getWidth() / 9; ++i)
+        {
+            const auto x = getWidth() / 2 + (i % 2 == 0 ? 1 : -1) * (i / 2) * 9;
+            const auto hit = hitAt ({ (float) x, (float) y });
+
+            if (hit.ownerId == 0 && hit.freePlace.isEmpty() && hit.piece < 0)
+                return { x, y };
+        }
+
+    return { -1, -1 };
+}

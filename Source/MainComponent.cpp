@@ -5,7 +5,7 @@
 #include "Studio/StudioView.h"
 #include "MixerPanel.h"
 #include "StagePanel.h"
-#include "StageProof.h"
+#include "StageArt.h"
 
 namespace
 {
@@ -22,57 +22,9 @@ void drawCaption (Graphics& g, const String& text, Rectangle<int> area, Justific
     g.drawText (text, area, justification);
 }
 
-/*  THE ROOM'S TONE (Design/03-stage.md, section 2): the render sits at about 42% of its colour and 46% of its
-    brightness, so the grey chrome and the markers read over it; the gear is a little brighter (80%) so the players
-    stand out; an instrument on standby is grey and faded. The three numbers are kept here, together, and each
-    toned picture is made once and kept: nothing is filtered while painting.
-*/
-constexpr float roomColour = 0.42f, roomBrightness = 0.46f, gearTone = 0.80f;
-
-Image toned (const Image& source, float saturation, float brightness, float contrast = 1.0f, float alpha = 1.0f)
-{
-    auto copy = source.convertedToFormat (Image::ARGB);
-    copy.duplicateIfShared();
-    Image::BitmapData data (copy, Image::BitmapData::readWrite);
-
-    for (int y = 0; y < data.height; ++y)
-        for (int x = 0; x < data.width; ++x)
-        {
-            auto* p = data.getPixelPointer (x, y);   // (premultiplied BGRA: scaling the colours keeps them premultiplied)
-            const auto a = (float) p[3];
-            const auto grey = 0.114f * p[0] + 0.587f * p[1] + 0.299f * p[2];
-
-            for (int c = 0; c < 3; ++c)
-            {
-                auto v = (grey + ((float) p[c] - grey) * saturation) * brightness;
-                v = (v - a * 0.5f) * contrast + a * 0.5f;
-                p[c] = (uint8) jlimit (0.0f, a, v * alpha);
-            }
-
-            p[3] = (uint8) jlimit (0.0f, 255.0f, a * alpha);
-        }
-
-    return copy;
-}
-
-const Image& kept (const Image& source, int kind, std::function<Image (const Image&)> make)
-{
-    static std::map<std::pair<ImagePixelData*, int>, Image> copies;
-    auto& copy = copies[{ source.getPixelData().get(), kind }];
-
-    if (copy.isNull())
-        copy = make (source);
-
-    return copy;
-}
-
-const Image& roomPicture (const Image& source)   { return kept (source, 0, [] (const Image& i) { return toned (i, roomColour, roomBrightness, 1.06f); }); }
-const Image& gearPicture (const Image& source)   { return kept (source, 1, [] (const Image& i) { return toned (i, gearTone, gearTone); }); }
-
-/** A greyed, faded copy of an instrument's picture, for one its owner has switched away from. */
-const Image& standbyPicture (const Image& source)   { return kept (source, 2, [] (const Image& i) { return toned (i, 0.0f, 0.62f, 1.0f, 0.6f); }); }
-
-const Image& gearOrStandby (const Image& source, bool standby)   { return standby ? standbyPicture (source) : gearPicture (source); }
+/*  The room as rendered (Design/03-stage.md P1 and P12): no dimming of the room, no tone on the gear, and standby
+    changes nothing in the room (P8): the strip says it. (The older room picture, drawn when there is no catalogue.) */
+const Image& gearOrStandby (const Image& source, bool)   { return source; }
 }
 
 //==============================================================================
@@ -161,74 +113,62 @@ RoomComponent::RoomComponent (Engine& e)  : engine (e)
 {
     setOpaque (true);
 
-    if (const auto dir = stage::proof::folder(); dir != File())   // (test copies only)
+    if (const auto dir = stage::artFolder(); dir != File())   // (test copies only, while the catalogue is the half-size one)
     {
-        proof = std::make_unique<stage::proof::Art> (dir);
+        String error;
 
-        if (! proof->isValid())
-            proof.reset();
+        if (auto catalogue = stage::Catalogue::read (dir, error))
+        {
+            art = std::make_unique<stage::Art> (std::move (catalogue));
+            art->background = ui::bg0;
+            art->onReady = [this]
+            {
+                auto latest = art->latest();
+
+                if (latest == nullptr || latest.get() == shownFrame.get())
+                    return;
+
+                // a new band in the same picture fades in over about 150 ms (P6; none with Reduce motion); a new size does not
+                auto* old = static_cast<const stage::Art::Frame*> (shownFrame.get());
+
+                if (old != nullptr && old->crop == latest->crop && old->picture.getBounds() == latest->picture.getBounds() && ! systemReducesMotion())
+                {
+                    fadingFrame = shownFrame;
+                    fadeStarted = Time::getMillisecondCounterHiRes();
+                    startTimerHz (60);
+                }
+
+                shownFrame = latest;
+                repaint();
+            };
+        }
+        else
+        {
+            DBG ("stage art: " << error);
+        }
     }
 }
 
 RoomComponent::~RoomComponent() = default;
 
-int RoomComponent::proofHitAt (Point<float> p) const
-{
-    const auto area = imageArea();
-    const auto size = proof->masterSize();
-    return proof->hitAt ({ (p.x - area.getX()) * (float) size.x / area.getWidth(), (p.y - area.getY()) * (float) size.y / area.getHeight() });
-}
-
-bool RoomComponent::paintProof (Graphics& g)
-{
-    if (proof == nullptr)
-        return false;
-
-    g.fillAll (Colours::black);
-    const auto area = imageArea();
-    const auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
-    const auto w = roundToInt (area.getWidth() * scale), h = roundToInt (area.getHeight() * scale);
-
-    if (proofImage.getWidth() != w || proofImage.getHeight() != h)
-        proofImage = proof->composite (w, h);
-
-    g.drawImage (proofImage, area);
-
-    // the hover and selection outlines, from each item's alpha
-    const auto size = proof->masterSize();
-    const auto toView = [&] (Rectangle<int> r)
-    {
-        return Rectangle<float> (area.getX() + (float) r.getX() * area.getWidth() / (float) size.x, area.getY() + (float) r.getY() * area.getHeight() / (float) size.y,
-                                 (float) r.getWidth() * area.getWidth() / (float) size.x, (float) r.getHeight() * area.getHeight() / (float) size.y);
-    };
-
-    for (int i = 0; i < proof->layers.size(); ++i)
-        if (i == proofSelected || i == proofHover)
-        {
-            const auto& L = proof->layers.getReference (i);
-            g.setColour (i == proofSelected ? ui::sel : ui::sel.withAlpha (0.6f));
-            g.drawImage (L.outline, toView (L.box), RectanglePlacement::stretchToFit, true);
-        }
-
-    return true;
-}
-
 void RoomComponent::mouseMove (const MouseEvent& e)
 {
-    if (proof == nullptr)
-        return;
-
-    const auto hit = proofHitAt (e.position);
-    setMouseCursor (hit >= 0 ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
-
-    if (std::exchange (proofHover, hit) != hit)
-        repaint();
+    if (art != nullptr && ! dragging())
+        pointAt (e.position);
 }
 
 void RoomComponent::mouseExit (const MouseEvent&)
 {
-    if (proof != nullptr && std::exchange (proofHover, -1) != -1)
-        repaint();
+    if (art == nullptr || dragging())
+        return;
+
+    if (hoverOwner != 0 && onPoint != nullptr)
+        onPoint (0);
+
+    hoverOwner = hoverMember = hoverId = 0;
+    hoverPiece = -1;
+    hoverFree = {};
+    repaint();
 }
 
 Rectangle<float> RoomComponent::imageArea() const
@@ -268,30 +208,18 @@ Point<float> RoomComponent::constrain (Point<float> pos) const
 
 void RoomComponent::paint (Graphics& g)
 {
-    if (paintProof (g))
-        return;
+    if (art != nullptr)
+        return artPaint (g);
 
     g.fillAll (Colours::black);
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
-    const auto& picture = roomPicture (art::room());
+    const auto& picture = art::room();
     const auto area = imageArea();
     g.drawImage (picture, area);
 
     if (area.getBottom() < (float) getHeight() - 0.5f)   // (the picture moved up for the marker lanes: its front row of floor carries on below)
         g.drawImage (picture, (int) area.getX(), (int) area.getBottom() - 1, (int) std::ceil (area.getWidth()), getHeight() - (int) area.getBottom() + 1,
                      0, picture.getHeight() - 2, picture.getWidth(), 2);
-
-    // a soft dark fade at the top and the sides, into the chrome around it
-    {
-        const auto shade = ui::bg1;
-        const auto b = getLocalBounds().toFloat();
-        g.setGradientFill (ColourGradient (shade.withAlpha (0.85f), 0.0f, 0.0f, shade.withAlpha (0.0f), 0.0f, 70.0f, false));
-        g.fillRect (b.withHeight (70.0f));
-        g.setGradientFill (ColourGradient (shade.withAlpha (0.55f), 0.0f, 0.0f, shade.withAlpha (0.0f), 110.0f, 0.0f, false));
-        g.fillRect (b.withWidth (110.0f));
-        g.setGradientFill (ColourGradient (shade.withAlpha (0.55f), b.getRight(), 0.0f, shade.withAlpha (0.0f), b.getRight() - 110.0f, 0.0f, false));
-        g.fillRect (b.withLeft (b.getRight() - 110.0f));
-    }
 
     // Amps that live against the back wall go in first, so the whole band is drawn in front of them.
     for (auto& amp : backAmps)
@@ -335,12 +263,8 @@ void RoomComponent::paint (Graphics& g)
 
 void RoomComponent::mouseDown (const MouseEvent& e)
 {
-    if (proof != nullptr)
-    {
-        proofSelected = proofHitAt (e.position);
-        repaint();
-        return;
-    }
+    if (art != nullptr)
+        return artMouseDown (e);
 
     draggedAmp = 0;
     ampMoved = false;
@@ -397,6 +321,9 @@ Rectangle<float> RoomComponent::matOf (int ownerId) const
 
 void RoomComponent::mouseDrag (const MouseEvent& e)
 {
+    if (art != nullptr)
+        return artMouseDrag (e);
+
     if (auto* m = engine.find (draggedAmp); m != nullptr && (ampMoved || e.getDistanceFromDragStart() >= 4))   // (after 4 px: a click is never a move)
     {
         m->ampX = jlimit (0.04f, 0.96f, ampStartX + (float) e.getDistanceFromDragStartX() / imageArea().getWidth());
@@ -405,8 +332,11 @@ void RoomComponent::mouseDrag (const MouseEvent& e)
     }
 }
 
-void RoomComponent::mouseUp (const MouseEvent&)
+void RoomComponent::mouseUp (const MouseEvent& e)
 {
+    if (art != nullptr)
+        return artMouseUp (e);
+
     if (std::exchange (ampMoved, false))
         engine.touch();
 
@@ -427,10 +357,14 @@ void RoomComponent::select (int memberId)
 
 void RoomComponent::sync()
 {
-    if (proof != nullptr)   // (the proof shows only its rendered layers: no players' gear)
+    if (art != nullptr)   // (the photoreal room draws the band from the catalogue: no member components)
     {
         components.clear();
-        repaint();
+
+        if (selectedId != 0 && engine.find (selectedId) == nullptr)
+            select (0);
+
+        artLayout();
         return;
     }
 
@@ -458,6 +392,9 @@ void RoomComponent::sync()
 
 void RoomComponent::layoutMembers()
 {
+    if (art != nullptr)
+        return artLayout();
+
     /*  Each member gets a compact "station": their instruments side by side, each one's amp directly
         behind it, their microphone at the front corner, all on one mat with one name plate.
         Distances here are in metres; `across` runs along the stage and `towardsAudience` out of it.
@@ -1826,7 +1763,7 @@ enum Commands : CommandID
     cmdAudioTrack, cmdMidiTrack, cmdBus, cmdFolder, cmdMaster,
     cmdPlay, cmdRecord, cmdToStart, cmdPrevMarker, cmdNextMarker, cmdLoop, cmdPunch, cmdClick, cmdTap,
     cmdPrevScene, cmdNextScene, cmdUpdateScene, cmdSaveScene,
-    cmdSettings, cmdAudioSettings, cmdPhones, cmdMidiMonitor, cmdHatPedal, cmdDrumNotes, cmdMinimise, cmdZoomWindow,
+    cmdSettings, cmdAudioSettings, cmdCredits, cmdPhones, cmdMidiMonitor, cmdHatPedal, cmdDrumNotes, cmdMinimise, cmdZoomWindow,
     firstOpenSong = 0x3000, firstCountIn = 0x3400, firstSavedPlayer = 0x3500
 };
 
@@ -1903,6 +1840,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdHatPedal,      "Hi-hat pedal...",          "Window", {},                             false, false, "What the kit's hi-hat pedal sends" },
         { cmdDrumNotes,     "Drum notes...",            "Window", {},                             false, false, "Which note each pad of the kit plays, with Learn" },
 
+        { cmdCredits,       "Credits...",               "App", {},                                false, false, "Opens the list of the free models and pictures the room is built from, with their makers and licences" },
         { cmdSettings,      "Settings...",              "App", KeyPress (',', cmd, 0),            false, false, "" },
         { cmdAudioSettings, "Audio settings...",        "App", {},                                false, false, "" },
     };
@@ -2007,6 +1945,7 @@ MainComponent::MainComponent()
    #if JUCE_MAC
     {
         PopupMenu appItems;
+        appItems.addCommandItem (&commands, cmdCredits);   // (after About Live Room, before Settings: P10)
         appItems.addCommandItem (&commands, cmdSettings);
         appItems.addCommandItem (&commands, cmdAudioSettings);
         MenuBarModel::setMacMainMenu (this, &appItems);
@@ -2596,6 +2535,14 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
         return true;
     }
 
+    if (words[0] == "credits")   // credits <file.txt>: the Credits window's text written out | credits open: the window
+    {
+        if (words[1] == "open")   showCredits();
+        else                      File (words[1]).replaceWithText (creditsText());
+
+        return true;
+    }
+
     if (words[0] == "windowsize")   // windowsize <w> <h>: the window's contents at that size (below the smallest the app allows too, to see what gives way)
     {
         if (auto* window = findParentComponentOfClass<ResizableWindow>())
@@ -2925,6 +2872,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdSaveScene:      showMixer (false); stage->saveNewScene(); break;
 
         case cmdSettings:       showSettingsMenu(); break;
+        case cmdCredits:        showCredits(); break;
         case cmdAudioSettings:  showAudioSettings(); break;
         case cmdPhones:         showPhones(); break;
         case cmdMidiMonitor:    showMidi(); break;

@@ -42,6 +42,7 @@ public:
     std::function<void()> onHatPedal, onShowPhones;
     std::function<void (Component* from)> onMidiMonitor;
     void showAddSheet();               // Add player: the sheet over the Stage
+    void showAddSheet (const String& place);   // ...opened from a free place in the room (P4): its kind chosen, that place wished for
     void closeAddSheet();
     void added (int memberId);         // something was just added: it selected, the inspector open
     int toolbarRightReserve = 0;       // room left free at the toolbar's right end for Record take
@@ -55,6 +56,7 @@ private:
     class Drawn;
     class TempoField;
     class Marker;
+    class Strip;
     class EmptyCard;
     class Inspector;
     class ScenesPopover;
@@ -64,7 +66,12 @@ private:
     String structure() const;
     void rebuildMarkers();
     void fillMarkers();
-    void placeMarkers();
+    void placeMarkers();               // the band strip under the room (Design/03-stage.md P3): entries in the order the players stand
+    std::vector<Marker*> stripOrder() const;   // in-room players by where their tag stands across the picture, then those not in the room
+    void scrollStrip (int to, bool snap);
+    void showInStrip (int ownerId);    // scrolls the strip so this player's entry is whole
+    String dropRefusal (int ownerId, const String& place) const;   // why a drop or a menu row cannot put them there
+    void lightAddPlaces();             // the Add player sheet's places, lit in the room (P4)
     void fillRow (ChannelStrip&, Member&);
     std::unique_ptr<ChannelStrip> makeRow (int memberId);   // a compact strip for an instrument, its callbacks set
     void fillInspector();
@@ -91,7 +98,8 @@ private:
     bool leftOutOfTake (const Member&) const;              // ...and this one is live but has none: it says so until Stop
     Rectangle<int> noticeArea() const;                     // where the sentence naming them is drawn
     void mixLinkClicked (int ownerId);                     // the headphones link on a marker: the Mixes tab on their mix
-    void hearsLineClicked (int ownerId);                   // "No headphones chosen" on a marker: their mix on the Mixes tab, Hears through open
+    void hearsLineClicked (int ownerId);
+    void outsideLineClicked (int ownerId);                 // "Not in the room" on an entry: their settings, Stands at's menu open                   // "No headphones chosen" on a marker: their mix on the Mixes tab, Hears through open
     void soundLineClicked (int memberId, Rectangle<int> screenArea);
     void showInputMenu (int memberId, Rectangle<int> screenArea);
     void showPluginMenu (int memberId, Rectangle<int> screenArea);
@@ -111,6 +119,7 @@ private:
     String standsAtText (const Member& player) const;     // "Front left", or "Not in the room"
     String notInRoomNote (const Member& player) const;    // under it while they are not in the room; else nothing
     String playsWords (const Member& player) const;       // "plays drums", "plays bass", "sings"
+    String notShownReason (const Member& instrument) const;   // why the room cannot show it (P7: its place has no spot for it); empty: shown
     Colour colourOf (const Member&) const;
     void loadViewSettings();
     void saveViewSettings() const;
@@ -139,9 +148,13 @@ private:
     std::map<int, String> presetNames; // by instrument id: what readPresets last found
     int presetTurn = 0, presetTicks = 0, recordingTicks = 0;
     bool shownRecording = false;       // whether a take was being recorded when the markers were last filled
-    void paintLeaders (Graphics&);     // the lines from gear to markers, drawn by the room so they run under the markers
-    int leadersDrawn = 0;              // (a test copy) how many the room drew last time
-    int laneCount = 0, laneTop = 0;    // the markers' lanes along the front of the room (0, 1, 2 or more), and the top of the upper one
+    std::unique_ptr<Strip> strip;      // the band strip: the markers stand in it, in one row
+    int stripHeight = 0;               // its height now: grows at once when a line would not fit, shrinks only when the band changes (P3)
+    String stripShape;                 // the band's structure stripHeight was worked out for
+    int stripScroll = 0, stripContent = 0, stripEntry = 0;   // how far it is scrolled sideways, how wide its row is, an entry's width
+    int pointedOwner = 0;              // a player whose gear or tag is under the pointer in the room: their entry lit
+    std::map<int, String> seenStations;   // where each player stood at the last update (to light a tag the engine moved, P5)
+    int movedByHand = 0;               // a player just moved by Stands at or a drop (their tag is not lit)
     String fieldKeyTaker;              // (a test copy: who took the last "fieldkey")
     Point<int> floorAt { -1, -1 };     // (a test copy: where the last "floor" click landed, in the room)
     String openedRow;                  // (a test copy: the Player settings row a warning's click opened, last)
