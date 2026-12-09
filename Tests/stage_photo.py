@@ -129,6 +129,13 @@ def band_checks(d, n, size, settings):
     pieces = rv['pieces']
     wrong = [p for p in pieces if p['owner'] and p['place'] != 'v' and next((m for m in players if m['player'] == p['owner']), {}).get('station') != p['place']]
     check('%s: every piece at an occupied place is its player\'s place' % label, not wrong, wrong[:3])
+    bare = [m for m in inroom if not any(p['place'] == m['station'] for p in pieces)]
+    # (a place none of whose spots the half catalogue has pictures for, a front mic but the first, is the catalogue's gap, not the app's)
+    drawable = lambda place: any(stage['layers'].get(sp['id']) for sp in stage['spots'] if sp['station'] == place)
+    gaps = [m['name'] + ' at ' + m['station'] for m in bare if not drawable(m['station'])]
+    if gaps: print('      (nothing drawn for %s: the catalogue has no picture for any spot there)' % gaps)
+    check('%s: every player in the room has something drawn at their place, their own gear or the room\'s (%s bare)' % (label, [m['name'] for m in bare if drawable(m['station'])]),
+          not [m for m in bare if drawable(m['station'])])
     free = {p['id'] for p in rv['places'] if p['free']}
     check('%s: free places show only the room\'s own gear' % label, all(p['house'] for p in pieces if p['place'] in free), [p for p in pieces if p['place'] in free and not p['house']][:3])
     return f
@@ -254,6 +261,12 @@ def pointing():
             d = settled()
             st2 = {m['player']: m['station'] for m in d['markers']}
             check('...and the drop there changes nothing', st2 == st, (st, st2))
+        # every item the room can ask for is one the stage-artist's catalogue makes (art/items.json): with the full
+        # catalogue, each player's own instrument and amp are drawn
+        run('do stagetab room items %s/items.txt' % DRIVE, 'wait 100')
+        asked = open(DRIVE + '/items.txt').read().split()
+        made = {i['id'] for i in json.load(open(lr.REPO + '/art/items.json'))['items']}
+        check('every item id the room can ask for (%d) is in art/items.json %s' % (len(asked), sorted(set(asked) - made)), asked and set(asked) <= made)
         # Live Room > Credits... (P10): every model in Assets/stage/credits.json, its maker and licence, in the window's words
         run('do stagetab credits %s/credits.txt' % DRIVE, 'wait 200')
         text = open(DRIVE + '/credits.txt').read() if os.path.exists(DRIVE + '/credits.txt') else ''
@@ -262,10 +275,85 @@ def pointing():
         missing = [i['title'] for i in items if i['title'] not in text or i['author'] not in text or i['licence'] not in text]
         check('the Credits window lists all %d models with maker and licence %s' % (len(items), missing), items and not missing)
         run('do stagetab credits open', 'wait 600', 'shot %s/photo-credits.png' % OUT)
+        # P11: Tab through the places in strip order, free ones too; Return acts; VoiceOver's group and elements
+        run('do stagetab select none', 'wait 200')
+        d = settled(); rv = d['roomView']
+        order = [e['place'] for e in rv['voiceOver']]
+        check('VoiceOver: the room is a group "Room" with one element per place (%d of %d), each a button in it' % (len(order), len(rv['places'])),
+              rv['voiceOverGroup'] == 'Room' and len(order) == len(rv['places']) and all(e['role'] == 'button' and e['press'] for e in rv['voiceOver']))
+        taken = {m['station']: m for m in d['markers'] if m.get('station')}
+        strip_places = [next(m['station'] for m in d['markers'] if m['player'] == o) for o in d['strip']['order'] if any(m['player'] == o and m.get('station') for m in d['markers'])]
+        check('...in strip order: the occupied places in the order of the strip\'s entries (%s, %s)' % ([p for p in order if p in taken], strip_places), [p for p in order if p in taken] == strip_places)
+        yash = next(m for m in d['markers'] if m['name'] == 'Yash')
+        said = next(e for e in rv['voiceOver'] if e['place'] == yash['station'])
+        check('...an occupied place says who, where, each instrument live or standby, and the warning (%r)' % said['title'],
+              said['title'].startswith('Yash, Front left.') and ', live.' in said['title'] and 'standby.' in said['title'] and 'Warning:' in said['title'] and said['menu'])
+        k1 = next(e for e in rv['voiceOver'] if e['place'] == 'k1')
+        check('...a free place says so and offers Add player (%r)' % k1['title'], k1['title'] == 'Right keys, free keys place. Add a player here.' and not k1['menu'])
+        seen = []
+        for i in range(len(order)):
+            run('do stagetab room key tab', 'wait 120')
+            seen.append(dump()['roomView']['focusedPlace'])
+        check('Tab steps through every place in that order (%s)' % seen, seen == order)
+        run('do stagetab room key shift + tab', 'wait 120')
+        check('Shift Tab steps back (%s)' % dump()['roomView']['focusedPlace'], dump()['roomView']['focusedPlace'] == order[-2])
+        while dump()['roomView']['focusedPlace'] != 'k1':
+            run('do stagetab room key shift + tab', 'wait 80')
+        d = dump()
+        check('a focused free place shows its patch and offer (hover %r)' % d['roomView']['hoverFree'], d['roomView']['hoverFree'] == 'k1')
+        run('shot %s/photo-1440-tab-free.png' % OUT)
+        run('do stagetab room key return', 'wait 400')
+        d = dump()
+        check('Return on it opens Add player for that place', d.get('sheetState', {}).get('wish') == 'k1')
+        run('do stagetab sheet off', 'wait 300')
+        while dump()['roomView']['focusedPlace'] != yash['station']:
+            run('do stagetab room key tab', 'wait 80')
+        d = dump()
+        check('a focused occupied place outlines its player (hover %s)' % d['roomView']['hoverOwner'], d['roomView']['hoverOwner'] == yash['player'])
+        run('shot %s/photo-1440-tab-player.png' % OUT)
+        run('do stagetab room key spacebar', 'wait 300')
+        d = dump()
+        check('Space selects the player there', d['selected'] == yash['player'] and d['inspectorShown'])
         # bare floor deselects
         run('do stagetab floor', 'wait 300')
         d = dump()
         check('a click on bare floor deselects and closes Player settings', d['roomView']['selected'] == 0 and not d['inspectorShown'])
+    finally:
+        lr.stop()
+
+def vmmap_summary(pid):
+    """the copy's footprint and its biggest malloc regions, as vmmap -summary reads them (read-only)"""
+    out = subprocess.run(['vmmap', '-summary', str(pid)], capture_output=True, text=True).stdout
+    keep = [l for l in out.splitlines() if l.startswith(('Physical footprint', 'MALLOC_LARGE', 'MALLOC_SMALL', 'MALLOC_TINY', 'CG image', 'CoreGraphics', 'IOSurface', 'ImageIO', 'TOTAL'))]
+    return keep
+
+def repeated(size=(1440, 900), times=60):
+    """the same twelve players composited again and again: the footprint must level off, not keep climbing"""
+    print('-- repeated composites at %dx%d, twelve players' % size)
+    shutil.rmtree(lr.DATA, ignore_errors=True); os.makedirs(lr.DATA)
+    if os.path.exists(lr.REAL + '/plugins.xml'): shutil.copy(lr.REAL + '/plugins.xml', lr.DATA + '/plugins.xml')
+    start_copy(size)
+    pid = int(open(lr.WORK + '/pid').read())
+    try:
+        for i in range(12):
+            run('do stagetab add %d' % (KINDS[i - 1] if i else 1), 'wait 150')
+        run('do stagetab select none', 'do stagetab quiet', 'wait 300')
+        settled()
+        for l in vmmap_summary(pid): print('   before: ' + l)
+        prints = []
+        for k in range(times):
+            # every fifth time Player settings opens or closes: a new size, so the plate and its buffers are made again too
+            if k % 5 == 4:
+                run('do stagetab select %s' % ('none' if k % 10 == 9 else '%d' % dump()['markers'][0]['player']), 'wait 400')
+            else:
+                run('do stagetab room again', 'wait 50')
+            d = settled()
+            if k % 10 == 9:
+                prints.append(d['roomView']['footprintMB'])
+                print('   after %2d composites: footprint %.0f MB, composite %.0f ms' % (k + 1, prints[-1], d['roomView']['frame']['ms']))
+        for l in vmmap_summary(pid): print('   after: ' + l)
+        first, last = prints[1], prints[-1]
+        check('the footprint levels off over %d composites (%.0f MB after 20, %.0f MB after %d: %+.0f MB)' % (times, first, last, times, last - first), last - first < 40)
     finally:
         lr.stop()
 
@@ -276,6 +364,7 @@ if __name__ == '__main__':
     for size in SIZES:
         if not only or 'sizes' in only: results[size] = sweep(size)
     if not only or 'pointing' in only: pointing()
+    if not only or 'repeat' in only: repeated()
     base = without_art((1440, 900)) if not only or 'memory' in only else 0
     print('\n-- memory: twelve players at 1440 x 900 without the art: %.0f MB footprint' % base)
     for size in [z for z in SIZES if z in results]:

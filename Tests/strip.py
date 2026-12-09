@@ -27,12 +27,21 @@ def problems(d):
     pairs = [(a['name'], b['name']) for i, a in enumerate(ms) for b in ms[i + 1:] if overlap(a['rect'], b['rect'])]
     if pairs:
         out.append('markers overlap %s' % pairs[:3])
-    seen = [m for m in ms if m['rect']['x'] >= s['x'] - 0.5 and m['rect']['x'] + m['rect']['w'] <= s['x'] + s['w'] + 0.5]
+    # wholly in sight: inside the strip and clear of any edge button that is shown (an entry under one counts as hidden)
+    lo = s['x'] + (28 if d['strip']['hiddenLeft'] else 0)
+    hi = s['x'] + s['w'] - (28 if d['strip']['hiddenRight'] else 0)
+    seen = [m for m in ms if m['rect']['x'] >= lo - 0.5 and m['rect']['x'] + m['rect']['w'] <= hi + 0.5]
     hidden = d['strip']['hiddenLeft'] + d['strip']['hiddenRight']
     if len(seen) + hidden < n:
         out.append('%d markers in sight and %d counted at the edges, of %d' % (len(seen), hidden, n))
     if hidden == 0 and len(seen) != n:
         out.append('markers out of sight with no edge button counting them')
+    shown = [m for m in ms if m.get('visible', True)]
+    if len(shown) != len(seen) or any(m not in seen for m in shown):
+        out.append('drawn entries %s are not the ones wholly in sight %s' % ([m['name'] for m in shown], [m['name'] for m in seen]))
+    for side, count in (('leftRect', d['strip']['hiddenLeft']), ('rightRect', d['strip']['hiddenRight'])):
+        if count and any(overlap(m['rect'], d['strip'][side]) for m in shown):
+            out.append('the %s edge button covers part of an entry' % side[:-4])
     if 'inspector' in d and d.get('inspectorShown'):
         r = d['inspector']['rect']
         if any(overlap(m['rect'], r) for m in seen):

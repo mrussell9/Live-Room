@@ -2052,6 +2052,20 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
 
         return worst;
     };
+    room.warningTextOf = [this] (int ownerId)
+    {
+        // every warning line of theirs in the strip, for VoiceOver (P11)
+        StringArray said;
+
+        for (auto* mk : markers)
+            if (mk->ownerId == ownerId)
+                for (auto& r : mk->rows)
+                    if (r.line.isNotEmpty() && ! r.mixMute && (r.dot == ui::bad || r.dot == ui::warn))
+                        said.addIfNotAlreadyThere (r.line);
+
+        return said.joinIntoString (". ");
+    };
+    room.onMove = [this] (int ownerId, Rectangle<int> screenArea) { select (ownerId); showStandsAtMenu (ownerId, screenArea); };
     room.canAdd = [this] { return ! engine.studio().isRecording(); };
     room.refusalOf = [this] (int ownerId, const String& place) { return dropRefusal (ownerId, place); };
     picker = std::make_unique<ChannelControls> (hidden, engine, [this] { return engine.find (menuTarget); });
@@ -3208,6 +3222,9 @@ void StagePanel::placeMarkers()
     strip->hiddenLeft = strip->hiddenRight = 0;
     strip->leftDot = strip->rightDot = {};
     const auto inner = strip->getHeight() - 8;
+    // which edges have a button: any entry past them at all
+    const auto cutLeft = stripScroll > 0;
+    const auto cutRight = stripContent - stripScroll > length;
 
     for (int i = 0; i < n; ++i)
     {
@@ -3220,11 +3237,15 @@ void StagePanel::placeMarkers()
         if (i > 0 && mk->outside && ! order[(size_t) i - 1]->outside)
             strip->dividerX = x - gap / 2;
 
-        // hidden past an edge: counted, and its warning shown on the edge's button
-        const auto hiddenL = x < pad - 1, hiddenR = x + w > strip->getWidth() - pad + 1;
+        // hidden past an edge: counted, and its warning shown on the edge's button. An edge with a button keeps the
+        // button's 28 pt clear: an entry reaching under it counts as hidden there too
+        const auto hiddenL = x < (cutLeft ? 28 + 2 : pad - 1), hiddenR = x + w > strip->getWidth() - (cutRight ? 28 + 2 : pad - 1);
 
         if (hiddenL || hiddenR)
         {
+            // an entry cut by an edge is counted on that edge's button and not drawn under it: the button never covers
+            // part of an entry (its Mix link or M), it stands over the fade alone
+            mk->setVisible (false);
             (hiddenL ? strip->hiddenLeft : strip->hiddenRight)++;
             auto& dot = hiddenL ? strip->leftDot : strip->rightDot;
             const auto warn = room.warningOf != nullptr ? room.warningOf (mk->ownerId) : Colour();
@@ -3273,12 +3294,14 @@ void StagePanel::showInStrip (int ownerId)
     for (int i = 0; i < (int) order.size(); ++i)
         if (order[(size_t) i]->ownerId == ownerId)
         {
+            // clear of the edge buttons too (28 pt over each edge with entries past it; 22 more than the strip's pad)
             const auto x = i * (stripEntry + 8);
+            const auto button = 22 + 2;
 
-            if (x < stripScroll)
-                scrollStrip (x, false);
-            else if (x + stripEntry > stripScroll + length)
-                scrollStrip (x + stripEntry - length, false);
+            if (x < stripScroll + (stripScroll > 0 ? button : 0))
+                scrollStrip (jmax (0, x - (x > 0 ? button : 0)), false);
+            else if (x + stripEntry > stripScroll + length - (stripContent - stripScroll > length ? button : 0))
+                scrollStrip (x + stripEntry - length + (x + stripEntry < stripContent ? button : 0), false);
         }
 }
 
@@ -4167,6 +4190,11 @@ String StagePanel::test (const StringArray& w)
     if (verb == "select")
     {
         select (w[1] == "none" ? 0 : w[1].getIntValue());
+    }
+    else if (verb == "room")   // room point x y | cache MB | again: the photoreal room's own (RoomComponent::artTest)
+    {
+        if (const auto said = room.artTest (w); said.isNotEmpty())
+            return said;
     }
     else if (verb == "floor")
     {

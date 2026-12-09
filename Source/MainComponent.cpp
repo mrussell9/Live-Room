@@ -121,6 +121,8 @@ RoomComponent::RoomComponent (Engine& e)  : engine (e)
         {
             art = std::make_unique<stage::Art> (std::move (catalogue));
             art->background = ui::bg0;
+            setWantsKeyboardFocus (true);   // (Tab through the places, P11)
+            setTitle ("Room");
             art->onReady = [this]
             {
                 auto latest = art->latest();
@@ -153,13 +155,22 @@ RoomComponent::~RoomComponent() = default;
 
 void RoomComponent::mouseMove (const MouseEvent& e)
 {
-    if (art != nullptr && ! dragging())
+    // (JUCE sends a move after the room changes even if the pointer has not: that one must not undo a place Tab is on)
+    const auto moved = e.position != lastPointer;
+    lastPointer = e.position;
+
+    if (art != nullptr && ! dragging() && (moved || focusedPlace.isEmpty()))
+    {
+        if (moved)
+            focusedPlace = {};
+
         pointAt (e.position);
+    }
 }
 
 void RoomComponent::mouseExit (const MouseEvent&)
 {
-    if (art == nullptr || dragging())
+    if (art == nullptr || dragging() || focusedPlace.isNotEmpty())
         return;
 
     if (hoverOwner != 0 && onPoint != nullptr)

@@ -159,6 +159,36 @@ String ampItemFor (const Member& m)
     return {};
 }
 
+StringArray everyItemAsked()
+{
+    StringArray out { "drums_blue", "drums_black", "strat", "lespaul", "es335", "acoustic", "pbass", "pjbass", "keys", "mic", "cue" };
+    static const char* const nolly[] = { "clean", "crunch", "rhythm", "lead" };
+
+    for (auto c : { "turquoise", "red", "brown", "cream" })
+        out.add (String ("toneking_") + c);
+
+    for (auto h : nolly)
+        for (auto c : nolly)
+            out.add (String ("nolly_") + h + "_" + c);
+
+    for (auto cab : { "2x10", "8x10" })
+        for (auto pedal : { "b7k", "vdu" })
+            out.add (String ("darkglass_") + cab + "_" + pedal);
+
+    // (and what the two functions above really give, for every model number and choice a member can hold)
+    Member m;
+
+    for (auto type : { InstrumentType::drums, InstrumentType::guitar, InstrumentType::bass, InstrumentType::keys, InstrumentType::vocals })
+        for (int model = -1; model < 6; ++model)
+        {
+            m.type = type;
+            m.model = model;
+            out.addIfNotAlreadyThere (itemFor (m));
+        }
+
+    return out;
+}
+
 std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
 {
     std::map<String, const Member*> at;   // place -> the player standing there
@@ -558,7 +588,23 @@ struct Art::Base
     int w = 0, h = 0;
     Rectangle<double> crop;
     std::map<String, Patch> patches;
+    std::map<String, Outline> outlines;  // each piece's outline at this size and crop, made once (spot/item)
 };
+
+Image Art::pictureFor (int w, int h)
+{
+    // a composite no frame holds any more (only this list does) is drawn over again: the same blocks, not new ones each time
+    // (memory, 2026-12-08: a new 21 MB picture per composite at 1920 kept malloc's freed blocks growing)
+    pictures.erase (std::remove_if (pictures.begin(), pictures.end(), [w, h] (const Image& i)
+                                    { return (i.getWidth() != w || i.getHeight() != h) && i.getReferenceCount() <= 1; }), pictures.end());
+
+    for (auto& i : pictures)
+        if (i.getReferenceCount() <= 1)
+            return i;
+
+    pictures.push_back (Image (Image::ARGB, w, h, false, NativeImageType()));
+    return pictures.back();
+}
 
 Art::Art (std::unique_ptr<Catalogue> c)  : Thread ("Live Room stage art"), cat (std::move (c))
 {
@@ -736,6 +782,7 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
     if (base == nullptr || base->w != W || base->h != H || base->crop != rq.crop)
     {
         base.reset();   // (the old one goes before the new is made: never two plates at once)
+        pictures.erase (std::remove_if (pictures.begin(), pictures.end(), [] (const Image& i) { return i.getReferenceCount() <= 1; }), pictures.end());
         const auto b0 = Time::getMillisecondCounterHiRes();
         auto b = std::make_unique<Base>();
         b->w = W;
@@ -801,7 +848,14 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
     }
 
     // 2. every shadow, then every beauty far to near, over a copy of the plate
-    Image picture = base->picture.createCopy();
+    Image picture = pictureFor (W, H);
+    {
+        const Image::BitmapData from (base->picture, Image::BitmapData::readOnly);
+        const Image::BitmapData to (picture, Image::BitmapData::writeOnly);
+
+        for (int y = 0; y < H; ++y)
+            memcpy (to.getLinePointer (y), from.getLinePointer (y), (size_t) W * 4);
+    }
     std::vector<Decoded*> layers;
 
     for (auto& piece : rq.pieces)
@@ -834,8 +888,14 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
     {
         Outline o;
         auto* info = cat->layer (rq.pieces[i].spot, rq.pieces[i].item);
+        const auto outlineKey = rq.pieces[i].spot + "/" + rq.pieces[i].item;
 
-        if (auto* d = layers[i]; d != nullptr && info != nullptr)
+        if (auto made = base->outlines.find (outlineKey); made != base->outlines.end())
+        {
+            o = made->second;   // (the same images: shared, not copied)
+            f->outlineBytes += channelBytes (o.thin) + channelBytes (o.thick);
+        }
+        else if (auto* d = layers[i]; d != nullptr && info != nullptr)
         {
             const auto at = toPicture (info->box);
             const auto pad = (int) std::ceil (2.0 * rq.scale) + 2;
@@ -845,6 +905,7 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
             o.thin = channelImage (ring (a, aw, ah, jmax (1, roundToInt (rq.scale)), 100), aw, ah);
             o.thick = channelImage (ring (a, aw, ah, jmax (2, roundToInt (2.0f * rq.scale)), 100), aw, ah);
             f->outlineBytes += channelBytes (o.thin) + channelBytes (o.thick);
+            base->outlines[outlineKey] = o;
         }
 
         f->outlines.push_back (std::move (o));

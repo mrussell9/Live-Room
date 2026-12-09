@@ -81,6 +81,7 @@ std::vector<Piece> layout (const Catalogue&, const Engine&);
     ("toneking_cream", "nolly_rhythm_lead", "darkglass_8x10_b7k"); empty for none. */
 String itemFor (const Member&);
 String ampItemFor (const Member&);
+StringArray everyItemAsked();   // every item id itemFor and ampItemFor can ask for (a test holds it against art/items.json)
 
 /** P1: the part of the master shown in a room area w x h (any unit): the safe frame whole and as large as it can be,
     centred across; spare height shared as the master's margins above and below it are. May reach past the master. */
@@ -170,7 +171,9 @@ private:
     // the background thread's own
     std::map<String, std::unique_ptr<Decoded>> cache;
     std::unique_ptr<Base> base;
+    std::vector<Image> pictures;           // composites made, reused once no frame holds them (the shown, the fading, the next)
     uint64 useCounter = 0;
+    Image pictureFor (int w, int h);
 
     std::map<String, std::shared_ptr<const Mask>> hits, floors;   // (written by the thread under the lock, read by the message thread)
     JUCE_DECLARE_NON_COPYABLE (Art)

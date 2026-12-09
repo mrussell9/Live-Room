@@ -219,6 +219,8 @@ void RoomComponent::layoutTags()
     {
         return cat.place (a.place)->tagAnchor.y < cat.place (b.place)->tagAnchor.y;
     });
+
+    layoutPlaceElements();
 }
 
 //==============================================================================
@@ -759,6 +761,15 @@ void RoomComponent::artPaint (Graphics& g)
                 offer (hoverFree, offerWords (place->kind));
     }
 
+    // the keyboard's focus on an occupied place: a focus ring around its tag (P11; a free place shows its patch and offer)
+    if (focusedPlace.isNotEmpty() && hasKeyboardFocus (false) && dragged == nullptr)
+        for (auto& t : tags)
+            if (t.place == focusedPlace)
+            {
+                g.setColour (ui::sel);
+                g.drawRoundedRectangle (t.box.expanded (2.5f), ui::corner + 2.0f, 2.0f);
+            }
+
     // while dragging: a copy of their tag follows the pointer, lifted, with the result added (P6)
     if (dragged != nullptr)
     {
@@ -882,6 +893,30 @@ var RoomComponent::describe() const
     o->setProperty ("hoverOwner", hoverOwner);
     o->setProperty ("hoverMember", hoverMember);
     o->setProperty ("hoverFree", hoverFree);
+    o->setProperty ("focusedPlace", focusedPlace);
+    o->setProperty ("hasFocus", hasKeyboardFocus (false));
+    {
+        // what VoiceOver is given (P11): the room's group, and its elements in order, with their words
+        Array<var> elements;
+
+        for (auto* e : placeElements)
+            if (auto* h = e->getAccessibilityHandler())
+            {
+                auto* x = new DynamicObject();
+                x->setProperty ("place", e->getComponentID());
+                x->setProperty ("role", h->getRole() == AccessibilityRole::button ? "button" : "other");
+                x->setProperty ("title", h->getTitle());
+                x->setProperty ("help", h->getHelp());
+                x->setProperty ("press", h->getActions().contains (AccessibilityActionType::press));
+                x->setProperty ("menu", h->getActions().contains (AccessibilityActionType::showMenu));
+                x->setProperty ("parent", h->getParent() != nullptr ? h->getParent()->getTitle() : String());
+                elements.add (var (x));
+            }
+
+        o->setProperty ("voiceOver", elements);
+        auto* own = const_cast<RoomComponent*> (this)->getAccessibilityHandler();
+        o->setProperty ("voiceOverGroup", own != nullptr && own->getRole() == AccessibilityRole::group ? own->getTitle() : String());
+    }
     o->setProperty ("selected", selectedId);
     o->setProperty ("selectedMember", selectedMemberId);
     o->setProperty ("lit", litPlaces);
@@ -916,7 +951,29 @@ String RoomComponent::artTest (const StringArray& w)
         return {};
     }
 
-    return "room: point <x> <y> | cache <MB>";
+    // room key <description>: a key as the room gets it with the keyboard focus on it (Tab, shift + Tab, return, space).
+    // (The focus is not grabbed: a test copy's window is not the key window, and asking for it there only loses the place.)
+    if (w[1] == "key")
+    {
+        const auto key = KeyPress::createFromDescription (w.joinIntoString (" ", 2));
+        return key.isValid() && keyPressed (key) ? String() : "key not taken by the room: " + w.joinIntoString (" ", 2);
+    }
+
+    // room items <file>: every item id the room can ask the catalogue for, one a line
+    if (w[1] == "items" && w.size() >= 3)
+    {
+        File (w[2]).replaceWithText (stage::everyItemAsked().joinIntoString ("\n"));
+        return {};
+    }
+
+    // room again: the same band composited once more (memory: does the footprint climb over repeated composites?)
+    if (w[1] == "again")
+    {
+        art->request (pieces, roundToInt (getWidth() * askedScale), roundToInt (getHeight() * askedScale), askedScale, currentCrop());
+        return {};
+    }
+
+    return "room: point <x> <y> | cache <MB> | again";
 }
 
 Point<float> RoomComponent::standPoint (int ownerId) const
@@ -952,4 +1009,249 @@ Point<int> RoomComponent::bareFloor() const
         }
 
     return { -1, -1 };
+}
+
+//==============================================================================
+/*  KEYBOARD AND VOICEOVER (Design/03-stage.md P11). Tab and Shift Tab step through the places in strip order, free ones
+    included; past the last (or before the first) the focus moves on to the band strip (or back to the toolbar) as usual.
+    An occupied place gets the hover outline and a focus ring on its tag; a free place shows its patch and offer. Return or
+    Space selects the player there, or opens Add player for the free place. VoiceOver sees the room as a group "Room" with
+    one element per place, in the same order.
+*/
+StringArray RoomComponent::placesInOrder() const
+{
+    if (art == nullptr)
+        return {};
+
+    struct At { String id; Point<float> p; };
+    std::vector<At> all;
+
+    for (auto& place : art->catalogue().places)
+    {
+        auto p = masterToView (place.tagAnchor);
+
+        for (auto& t : tags)   // (an occupied place: where its tag is, as the strip orders players)
+            if (t.place == place.id)
+                p = t.box.getCentre();
+
+        all.push_back ({ place.id, p });
+    }
+
+    std::stable_sort (all.begin(), all.end(), [] (const At& a, const At& b)
+    {
+        return std::abs (a.p.x - b.p.x) > 0.5f ? a.p.x < b.p.x : a.p.y > b.p.y;
+    });
+
+    StringArray out;
+
+    for (auto& a : all)
+        out.add (a.id);
+
+    return out;
+}
+
+String RoomComponent::placeDescription (const String& placeId) const
+{
+    auto* place = art != nullptr ? art->catalogue().place (placeId) : nullptr;
+
+    if (place == nullptr)
+        return {};
+
+    if (auto* o = engine.playerAt (placeId))
+    {
+        // "Yash, Front left. Electric guitar, live. Acoustic guitar, standby. Vocals. Warning: no input chosen."
+        String said = o->name + ", " + place->name + ".";
+
+        for (auto* m : engine.instrumentsOf (*o))
+            said << " " << engine.instrumentName (*m) << (m->type == InstrumentType::vocals ? String() : m->standby ? String (", standby") : String (", live")) << ".";
+
+        if (const auto warning = warningTextOf != nullptr ? warningTextOf (o->id) : String(); warning.isNotEmpty())
+            said << " Warning: " << warning << ".";
+
+        return said;
+    }
+
+    return place->name + ", free " + stage::kindWords (place->kind) + " place." + ((canAdd == nullptr || canAdd()) ? " Add a player here." : " Not while recording.");
+}
+
+void RoomComponent::activatePlace (const String& placeId)
+{
+    if (auto* o = engine.playerAt (placeId))
+        pick (o->id);
+    else if ((canAdd == nullptr || canAdd()) && onOffer != nullptr)
+        onOffer (placeId);
+}
+
+void RoomComponent::focusPlace (const String& placeId)
+{
+    focusedPlace = placeId;
+    auto* o = placeId.isNotEmpty() ? engine.playerAt (placeId) : nullptr;
+    const auto owner = o != nullptr ? o->id : 0;
+
+    if (hoverOwner != owner && onPoint != nullptr)
+        onPoint (owner);
+
+    hoverOwner = hoverId = owner;
+    hoverMember = 0;
+    hoverPiece = -1;
+    hoverFree = o == nullptr && (canAdd == nullptr || canAdd()) ? placeId : String();
+    ui::setHelp (*this, placeId.isNotEmpty() ? placeDescription (placeId) : String(), placeId.isEmpty() ? String()
+                 : o != nullptr ? String ("Return: select ") + o->name : String ("Return: add a player here"));
+
+    for (auto* e : placeElements)
+        if (e->getComponentID() == placeId)
+            if (auto* h = e->getAccessibilityHandler())
+                h->grabFocus();
+
+    repaint();
+}
+
+bool RoomComponent::keyPressed (const KeyPress& key)
+{
+    if (art == nullptr)
+        return false;
+
+    const auto order = placesInOrder();
+
+    if (key.getKeyCode() == KeyPress::tabKey && ! order.isEmpty())
+    {
+        const auto back = key.getModifiers().isShiftDown();
+        const auto at = order.indexOf (focusedPlace);
+        const auto next = focusedPlace.isEmpty() ? (back ? order.size() - 1 : 0) : at + (back ? -1 : 1);
+
+        if (! isPositiveAndBelow (next, order.size()))
+        {
+            focusPlace ({});
+            return false;   // (past either end: the focus moves on, as Tab does)
+        }
+
+        focusPlace (order[next]);
+        return true;
+    }
+
+    if ((key == KeyPress::returnKey || key == KeyPress::spaceKey) && focusedPlace.isNotEmpty())
+    {
+        activatePlace (focusedPlace);
+        return true;
+    }
+
+    return false;
+}
+
+void RoomComponent::focusGained (FocusChangeType cause)
+{
+    // arriving by Tab: on the first place at once (P11: the room's Tab steps are its places)
+    if (cause == focusChangedByTabKey && focusedPlace.isEmpty() && art != nullptr)
+        if (const auto order = placesInOrder(); ! order.isEmpty())
+            focusPlace (order[0]);
+}
+
+void RoomComponent::focusLost (FocusChangeType)
+{
+    if (focusedPlace.isNotEmpty())
+    {
+        focusedPlace = {};
+        hoverFree = {};
+        repaint();
+    }
+}
+
+namespace
+{
+/** One place, for VoiceOver: no pixels, no mouse; its words and actions are the room's. */
+struct PlaceElement final : public Component
+{
+    PlaceElement (RoomComponent& r, const String& id)  : room (r)
+    {
+        setComponentID (id);
+        setInterceptsMouseClicks (false, false);
+        setWantsKeyboardFocus (false);
+    }
+
+    std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override
+    {
+        auto actions = AccessibilityActions().addAction (AccessibilityActionType::press, [this] { room.activatePlace (getComponentID()); });
+        auto* o = room.engine.playerAt (getComponentID());
+
+        if (o != nullptr)
+        {
+            const auto id = o->id;
+            actions.addAction (AccessibilityActionType::showMenu, [this, id]
+            {
+                if (room.onMove != nullptr)
+                    room.onMove (id, localAreaToGlobal (getLocalBounds()));
+            });
+        }
+
+        struct Handler final : public AccessibilityHandler
+        {
+            Handler (PlaceElement& e, AccessibilityActions a)  : AccessibilityHandler (e, AccessibilityRole::button, std::move (a)), element (e) {}
+            String getTitle() const override        { return element.room.placeDescription (element.getComponentID()); }
+            String getHelp() const override
+            {
+                return element.room.engine.playerAt (element.getComponentID()) != nullptr
+                         ? String ("Press: select. Show menu: move them (Stands at)") : String ("Press: add player");
+            }
+            PlaceElement& element;
+        };
+
+        return std::make_unique<Handler> (*this, std::move (actions));
+    }
+
+    RoomComponent& room;
+};
+}
+
+void RoomComponent::layoutPlaceElements()
+{
+    if (art == nullptr)
+        return;
+
+    const auto order = placesInOrder();
+    auto same = placeElements.size() == order.size();
+
+    for (int i = 0; same && i < order.size(); ++i)
+        same = placeElements[i]->getComponentID() == order[i];
+
+    if (! same)
+    {
+        placeElements.clear();
+
+        for (auto& id : order)
+            addAndMakeVisible (placeElements.add (new PlaceElement (*this, id)));
+    }
+
+    // each over its tag (an occupied place) or its floor patch (a free one), so VoiceOver's cursor shows where it is
+    for (auto* e : placeElements)
+    {
+        auto area = Rectangle<float>();
+
+        for (auto& t : tags)
+            if (t.place == e->getComponentID())
+                area = t.box;
+
+        if (area.isEmpty())
+            if (auto* place = art->catalogue().place (e->getComponentID()))
+                area = masterToView (place->floorBox.toFloat());
+
+        e->setBounds (area.getSmallestIntegerContainer());
+
+        if (auto* h = e->getAccessibilityHandler())
+            h->notifyAccessibilityEvent (AccessibilityEvent::titleChanged);
+    }
+}
+
+std::unique_ptr<AccessibilityHandler> RoomComponent::createAccessibilityHandler()
+{
+    if (art == nullptr)
+        return Component::createAccessibilityHandler();
+
+    struct Handler final : public AccessibilityHandler
+    {
+        explicit Handler (RoomComponent& r)  : AccessibilityHandler (r, AccessibilityRole::group) {}
+        String getTitle() const override   { return "Room"; }
+        String getHelp() const override    { return "Every place in the room, in the band strip's order. Tab moves through them"; }
+    };
+
+    return std::make_unique<Handler> (*this);
 }

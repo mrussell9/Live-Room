@@ -320,6 +320,19 @@ public:
     std::function<void (int ownerId)> onPoint;                         // the pointer is over a player's gear or tag (0: nobody): the strip lights their entry
     std::function<Colour (int ownerId)> identityOf, warningOf;         // a tag's stripe, and its dot (transparent: none)
     std::function<bool()> canAdd;                                      // false while a take is recorded: free places offer nothing
+    std::function<String (int ownerId)> warningTextOf;                 // their warning lines, for VoiceOver ("No input chosen")
+    std::function<void (int ownerId, Rectangle<int> screenArea)> onMove;   // VoiceOver's Move on a place: Stands at, there
+    /** P11: Tab and Shift Tab step through the places in strip order (free ones too), Return or Space acts on the focused
+        one; VoiceOver sees a group "Room" with one element per place. */
+    bool keyPressed (const KeyPress&) override;
+    void focusLost (FocusChangeType) override;
+    void focusGained (FocusChangeType) override;
+    std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override;
+    StringArray placesInOrder() const;                                 // every place, in strip order (across the picture, nearer first)
+    String placeDescription (const String& place) const;               // VoiceOver's words for a place
+    void activatePlace (const String& place);                          // Return, Space, or VoiceOver's press: select, or Add player
+    String focusedPlace;                                               // the place Tab is on (empty: none)
+    Point<float> lastPointer { -1.0f, -1.0f };
     std::function<String (int ownerId, const String& place)> refusalOf;   // why a player cannot be dropped at a place ("Mason plays drums.")
     int selectedMemberId = 0;                                          // the selected instrument (selectedId is its player)
     /** The Add player sheet: every free place it could seat its player at lit, `chosen` with the 2 pt edge and an offer
@@ -361,6 +374,9 @@ private:
     double resizedAt = 0.0;
 
     struct Tag { int ownerId; String place; Rectangle<float> box; bool floats; String text; };
+    OwnedArray<Component> placeElements;               // VoiceOver's elements, one per place (invisible to the mouse)
+    void layoutPlaceElements();
+    void focusPlace (const String& place);
     std::vector<Tag> tags;                             // in-room players' name tags, as last drawn (nearest last)
     int hoverOwner = 0, hoverMember = 0, hoverPiece = -1;
     String hoverFree;                                  // a free place under the pointer (offered)
