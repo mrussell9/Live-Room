@@ -56,6 +56,7 @@ CSS2 = r'''
   .pr-tag { position: absolute; z-index: 6; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; height: 18px; padding: 0 6px 0 5px; background: rgba(34,34,34,.9); border: 1px solid var(--lr-line); border-left: 3px solid var(--lr-id); border-radius: var(--lr-r); font-size: var(--lr-fs-s); font-weight: 600; color: var(--lr-text-1); white-space: nowrap; max-width: 120px; box-sizing: border-box; }
   .pr-tag > span { overflow: hidden; text-overflow: ellipsis; }
   .pr-tag .lr-dot { width: 6px; height: 6px; flex: none; }
+  .pr-tag.is-float::after { content: ""; position: absolute; left: 50%; bottom: -5px; margin-left: -4px; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 4px solid rgba(34,34,34,.9); }
   .pr-tag.is-selected { background: var(--lr-bg-5); outline: 1px solid var(--lr-sel); }
   .pr-tag.is-hover { background: var(--lr-bg-4); }
   .pr-tag.is-ghost { opacity: .45; }
@@ -134,17 +135,17 @@ def ppm(Y):
 PLACES = {
     "d1": ("drum", "Drum riser", {"kit": (0.40, 10.30), "mic": (-1.35, 10.30)}, (0.40, 9.05)),
     "d2": ("drum", "Second kit", {"kit": (-3.45, 10.50), "mic": (-2.00, 8.90)}, (-3.45, 9.20)),
-    "k1": ("keys", "Keys, right", {"keys": (0.90, 7.70), "mic": (0.90, 6.75)}, (0.90, 6.35)),
-    "k2": ("keys", "Keys, left", {"keys": (-1.00, 7.90), "mic": (-1.00, 6.95)}, (-1.00, 6.55)),
+    "k1": ("keys", "Right keys", {"keys": (0.90, 7.70), "mic": (0.90, 6.75)}, (0.90, 6.35)),
+    "k2": ("keys", "Left keys", {"keys": (-1.00, 7.90), "mic": (-1.00, 6.95)}, (-1.00, 6.55)),
     "s1": ("strung", "Left wall", {"amp": (-3.40, 8.50), "A": (-4.45, 7.80), "B": (-2.35, 7.80), "mic": (-3.40, 7.25)}, (-3.40, 6.85)),
     "s2": ("strung", "Right wall", {"amp": (3.40, 8.60), "A": (2.35, 7.90), "B": (4.45, 7.90), "mic": (3.40, 7.35)}, (3.40, 6.95)),
     "s3": ("strung", "Front left", {"amp": (-2.40, 4.40), "A": (-3.45, 3.70), "B": (-1.35, 3.70), "mic": (-2.40, 3.15)}, (-2.40, 2.75)),
     "s4": ("strung", "Front right", {"amp": (2.50, 4.60), "A": (1.45, 3.90), "B": (3.55, 3.90), "mic": (2.50, 3.35)}, (2.50, 2.95)),
-    "s5": ("strung", "Centre", {"amp": (0.00, 5.75), "A": (-1.05, 5.05), "B": (1.05, 5.05), "mic": (0.00, 4.50)}, (0.00, 4.15)),
+    "s5": ("strung", "Front middle", {"amp": (0.00, 5.75), "A": (-1.05, 5.05), "B": (1.05, 5.05), "mic": (0.00, 4.50)}, (0.00, 4.15)),
     "s6": ("strung", "Beside the drums", {"amp": (3.40, 11.60), "A": (2.35, 10.90), "B": (4.45, 10.90), "mic": (3.40, 10.35)}, (3.40, 9.95)),
-    "v1": ("singer", "Front mic 1", {"mic": (-0.45, 3.50)}, (-0.45, 3.10)),
-    "v2": ("singer", "Front mic 2", {"mic": (0.55, 3.30)}, (0.55, 2.90)),
-    "v3": ("singer", "Front mic 3", {"mic": (-1.00, 2.20)}, (-1.00, 1.80)),
+    "v1": ("singer", "Front mic 2", {"mic": (-0.45, 3.50)}, (-0.45, 3.10)),
+    "v2": ("singer", "Front mic 3", {"mic": (0.55, 3.30)}, (0.55, 2.90)),
+    "v3": ("singer", "Front mic 1", {"mic": (-1.00, 2.20)}, (-1.00, 1.80)),
     "v4": ("singer", "Vocal booth", {"mic": (2.75, 13.20)}, (2.75, 12.90)),
 }
 # tag anchors: on the floor 0.2 m in front of the place's front-most spot (the riser's front edge for the Drum riser)
@@ -326,6 +327,8 @@ def room(players, area_w, area_h, *, hover_free="", patches=(), target="", here=
             cls = " is-selected" if p.sel else (" is-hover" if p.hover else "")
             if drag and drag[0] is p:
                 cls += " is-ghost"
+            if len(PLACES[pid][3]) > 2:
+                cls += " is-float"
             tags.append(f'<div class="pr-tag{cls}" style="--lr-id:{ID[p.idc]};left:{tx:.0f}px;top:{ty:.0f}px"><span>{p.name}</span>{dot}</div>')
         elif hover_free == pid:
             tags.append(f'<div class="pr-offer" style="left:{tx:.0f}px;top:{ty:.0f}px"><svg width="12" height="12"><use href="#i-plus"/></svg>Add a {KIND_WORDS[kind]} here</div>')
@@ -501,9 +504,9 @@ def band4(rec=False):
 
 pa = band4()
 A = screen("<b>(a) A four-piece at 1440 x 900, Yash selected, the pointer on a free place.</b> The room is shown as rendered, undimmed, and fills the Stage above the band strip. "
-           "Mason stands at the Drum riser, Yash at Front left, John Beside the drums, Ana at Front mic 1 (the brief&rsquo;s order of preference). "
+           "Mason stands at the Drum riser, Yash at Front left, John Beside the drums, Ana at Front mic 2 (the first singer place by the brief&rsquo;s order; front mics are numbered left to right). "
            "Each has a <b>name tag</b> on the floor at their place; John&rsquo;s has an orange dot (no headphones chosen). Yash&rsquo;s gear is outlined from its masks, the live electric and its amp "
-           "in 2 pt, the rest of his gear fainter; nothing else in the room changes. Free places keep the room&rsquo;s own plain gear (black combos, folded mic stands, empty keys stands). "
+           "in 2 pt, the rest of his gear fainter; nothing else in the room changes. Free places keep the room&rsquo;s own plain gear (black combos, empty keys stands, a throne at the second kit). "
            "The pointer is on Front right: its house gear is outlined and the offer &ldquo;+ Add a guitarist or bassist here&rdquo; sits where a tag would. "
            "The band strip under the room carries each player&rsquo;s marker, in the order they stand, including Ana&rsquo;s &ldquo;Muted in your mix&rdquo;. "
            "Player settings gains <b>Stands at</b>.",
@@ -543,7 +546,7 @@ def band12():
         Pl("Kit", "d", "d2", {"kit": "kit"}, [g("Pads", rec=True)]),
         Pl("Priya", "k", "k1", {"keys": "keys"}, [g("Keys", rec=True)]),
         Pl("Yash", "g", "s3", {"A": "strat", "amp": "toneking", "mic": "mic"}, [g("Vocals", fixed=True, rec=True), g("Electric", rec=True)]),
-        Pl("Lee", "g", "s4", {"A": "es335", "amp": "nolly"}, [g("Electric", rec=True)]),
+        Pl("Lee", "g", "s4", {"A": "es335", "amp": "nolly"}, [g("Electric", rec=True)], hover=True),
         Pl("Rui", "g", "s5", {"A": "lespaul", "amp": "toneking_red"}, [g("Electric", rec=True)]),
         Pl("Ana", "g", "s1", {"A": "acoustic", "mic": "mic"}, [g("Acoustic", rec=True), g("Vocals", fixed=True, rec=True)]),
         Pl("John", "b", "s6", {"A": "pbass", "amp": "darkglass"}, [g("Bass", rec=True)]),
@@ -559,22 +562,22 @@ menu_c = ('<div class="lr-menu pr-menu" style="left:1176px;top:178px;width:258px
           '<div class="lr-menu__item is-hl">Front right<span class="r">Lee &middot; swap</span></div>'
           '<div class="lr-menu__item">Left wall<span class="r">Ana &middot; swap</span></div>'
           '<div class="lr-menu__item">Right wall<span class="r">Sam &middot; swap</span></div>'
-          '<div class="lr-menu__item">Centre<span class="r">Rui &middot; swap</span></div>'
+          '<div class="lr-menu__item">Front middle<span class="r">Rui &middot; swap</span></div>'
           '<div class="lr-menu__item">Beside the drums<span class="r">John &middot; swap</span></div>'
           '<div class="lr-menu__sep"></div><div class="lr-menu__item is-checked is-disabled">Not in the room</div>'
-          '<div class="lr-menu__title" style="height:auto;padding:2px 12px 6px 22px;white-space:normal;line-height:1.35">A swap puts the other player out of the room. Nothing about the sound changes.</div></div>')
+          '<div class="lr-menu__title" style="height:auto;padding:2px 12px 6px 22px;white-space:normal;line-height:1.35">Lee will then be not in the room. Lee still plays and records as normal.</div></div>')
 C = screen("<b>(c) Twelve players at 1440 x 900, take 4 being recorded, Ben selected.</b> Two drummers, one keyboard player, eight guitarists and bassists and a singer. "
            "The six guitar and bass places are full, so Ben and Tom are <b>not in the room</b>: no gear, no tag, and their entries stand last in the strip, after a divider, "
            "with the grey line &ldquo;Not in the room&rdquo;. They play, hear and record as normal (R lit). Player settings: Stands at reads &ldquo;Not in the room&rdquo; "
-           "with &ldquo;Every guitar and bass place is taken.&rdquo; under it; its menu is open, offering a swap with each player at a guitar and bass place. "
-           "Twelve tags, none touching. The free places (Keys, left, two front mics, the booth) keep their house gear. "
+           "with &ldquo;Every guitar and bass place is taken. Ben still plays, hears and records as normal.&rdquo; under it; its menu is open, offering a swap with each player at a guitar and bass place. The highlighted row, Front right, lights that place in the room as a drag would (floor patch, 2 pt edge) and outlines Lee&rsquo;s gear; the menu&rsquo;s note names him. "
+           "Twelve tags, none touching. The free places (Left keys, two front mics, the booth) keep their house gear. "
            "&ldquo;Not being recorded&rdquo; stays at the top of the room for the length of the take.",
            1440, 900, pc,
-           panel=settings_html(pc[10], "Electric", stands="Not in the room", stands_note="Every guitar and bass place is taken.",
+           panel=settings_html(pc[10], "Electric", stands="Not in the room", stands_note="Every guitar and bass place is taken. Ben still plays, hears and records as normal.",
                                plugin="Archetype Nolly", preset="Rhythm", amp_shown="Matches the plugin"),
            overlay=menu_c,
            recording=True,
-           room_kw=dict(notice="Not being recorded: Zoe&rsquo;s vocals (no input chosen).", strip_kw=dict(scroll_left=6)),
+           room_kw=dict(notice="Not being recorded: Zoe&rsquo;s vocals (no input chosen).", strip_kw=dict(scroll_left=6), patches=("s4",), target="s4"),
            hl=helpline("Stands at", "Where Ben stands in the room. Only the picture: nothing about the sound changes.", [("Click", "choose a place, or swap with someone")],
                        right="Recording"))
 
@@ -594,12 +597,12 @@ D = screen("<b>(d) Moving a player by dragging (1440).</b> John&rsquo;s bass was
            hl=helpline("Move John", "Drop on a lit place.", [("", "&#8644; Swap with Yash"), ("Esc", "cancel")]))
 
 # ---------------------------------------------------------------- (e) the empty band
-empty_strip = ('<div class="pr-strip" style="height:96px"><div class="pr-empty"><div class="pr-empty__title">The room is empty</div>'
+empty_strip = ('<div class="pr-strip" style="height:96px"><div class="pr-empty"><div class="pr-empty__title">No players yet</div>'
                '<div class="pr-empty__row">Add each person in the band. Then choose the input they plug into and the sound they play through.</div>'
                '<div class="pr-empty__row"><span class="lr-btn lr-btn--default">Add player</span><span class="lr-t3">or click a place in the room</span>'
                '<span style="margin-left:18px;color:var(--lr-warn)">Sound plays through: MacBook Air Speakers.</span><span class="lr-t3" style="text-decoration:underline">Change...</span></div></div></div>')
-E = screen("<b>(e) The empty band (1440).</b> The empty state moves from the middle of the room into the band strip, so the room shows whole: the house kit on the riser, "
-           "the house combos, empty keys stands and folded mic stands. The pointer is on the riser, which offers &ldquo;+ Add a drummer here&rdquo;. "
+E = screen("<b>(e) The empty band, &ldquo;No players yet&rdquo; (1440).</b> The empty state moves from the middle of the room into the band strip, so the room shows whole: the house kit on the riser, "
+           "the house combos, empty keys stands and the second kit&rsquo;s throne. The pointer is on the riser, which offers &ldquo;+ Add a drummer here&rdquo;. "
            "The engine line (sound on the Mac&rsquo;s speakers) stays with the empty state, as in today&rsquo;s app.",
            1440, 900, [], room_kw=dict(hover_free="d1"), empty_strip=empty_strip,
            hl=helpline("Drum riser", "Free drum place.", [("Click", "add a player here")]))
@@ -611,7 +614,7 @@ Right: the Credits window, from Live Room &gt; Credits... (titles and authors he
  <div class="pr-card" style="width:520px"><div class="pr-card__title">Add player: where they will stand</div>
   <div class="pr-standline"><span class="k">A free place by the order</span><b>Stands at:</b> Front left</div>
   <div class="pr-standline"><span class="k">Opened by clicking a free place that takes them</span><b>Stands at:</b> Beside the drums (the place you clicked)</div>
-  <div class="pr-standline"><span class="k">Opened from a place that does not take them</span><b>Stands at:</b> Keys, right. Beside the drums is for a guitarist or bassist.</div>
+  <div class="pr-standline"><span class="k">Opened from a place that does not take them</span>Beside the drums is for a guitarist or bassist, so Ana stands at <b>Right keys</b>.</div>
   <div class="pr-standline" style="border-bottom:0"><span class="k">Every place of their kind is taken (grey, no dot; Add stays enabled)</span><b>Not in the room:</b> every guitar and bass place is taken. Ben still plays, hears and records as normal.</div>
  </div>
  <div class="pr-card" style="width:520px"><div class="pr-card__title">Credits</div>
@@ -623,7 +626,7 @@ Right: the Credits window, from Live Room &gt; Credits... (titles and authors he
    <div class="row"><b>Keyboard</b> &middot; &ldquo;Model title&rdquo; by Author name &middot; <a>CC BY 4.0</a> &middot; <a>Source</a></div>
    <h4>Room</h4>
    <div class="row"><b>Rugs</b> &middot; photographs from a museum&rsquo;s open-access collection &middot; <a>CC0</a></div>
-   <p class="dim">Everything else in the room was made for Live Room. CC0 works need no credit and are not listed.</p>
+   <p class="dim">Everything else in the room was made for Live Room.</p>
   </div>
  </div>
 </div>'''
