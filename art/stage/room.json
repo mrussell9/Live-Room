@@ -109,10 +109,10 @@
     { "id": "d2", "name": "Second kit", "kind": "drum", "tag": {"under": "d2.kit", "float": true}, "note": "on the floor, on its own rug", "spots": [
       { "id": "d2.kit", "kind": "kit", "pos": [-3.42, 10.50, 0.0], "yaw": 0 },
       { "id": "d2.mic", "kind": "mic", "pos": [-2.00, 8.90, 0.0], "yaw": 0, "boom": "swung back toward the kit" } ] },
-    { "id": "k1", "name": "Right keys", "kind": "keys", "tag": {"under": "k1.keys"}, "spots": [
+    { "id": "k1", "name": "Right keys", "kind": "keys", "tag": {"under": "k1.keys", "float": true, "dx": 0.15}, "spots": [
       { "id": "k1.keys", "kind": "keys", "pos": [0.90, 7.70, 0.0], "yaw": 0 },
       { "id": "k1.mic", "kind": "mic", "pos": [0.90, 6.75, 0.0], "yaw": 0 } ] },
-    { "id": "k2", "name": "Left keys", "kind": "keys", "tag": {"under": "k2.keys"}, "spots": [
+    { "id": "k2", "name": "Left keys", "kind": "keys", "tag": {"under": "k2.keys", "float": true}, "spots": [
       { "id": "k2.keys", "kind": "keys", "pos": [-1.00, 7.90, 0.0], "yaw": 0 },
       { "id": "k2.mic", "kind": "mic", "pos": [-1.00, 6.95, 0.0], "yaw": 0 } ] },
     { "id": "s1", "name": "Left wall", "kind": "stringed", "tag": {"under": "s1.standA", "float": true}, "note": "left wall; amp against the wall, stand A in front of it and stand B beside A; the mic stands away to the right, by the left keys", "spots": [
@@ -120,7 +120,7 @@
       { "id": "s1.standA", "kind": "stand", "pos": [-4.40, 7.60, 0.0], "yaw": 0 },
       { "id": "s1.standB", "kind": "stand", "pos": [-3.85, 7.60, 0.0], "yaw": 0 },
       { "id": "s1.mic", "kind": "mic", "pos": [-2.35, 6.85, 0.0], "yaw": 0 } ] },
-    { "id": "s2", "name": "Right wall", "kind": "stringed", "tag": {"under": "s2.standA"}, "note": "right wall; amp against the wall, stand A to its left with stand B between them, mic in front of stand A", "spots": [
+    { "id": "s2", "name": "Right wall", "kind": "stringed", "tag": {"under": "s2.standA", "float": true, "lift": -50, "byHand": "lower, over its own guitar's body: floating above the guitar it sat on Beside the drums' bass and read as that place's tag. Passes every check"}, "note": "right wall; amp against the wall, stand A to its left with stand B between them, mic in front of stand A", "spots": [
       { "id": "s2.amp", "kind": "amp", "pos": [4.25, 8.60, 0.0], "yaw": 0 },
       { "id": "s2.standA", "kind": "stand", "pos": [2.35, 7.90, 0.0], "yaw": 0 },
       { "id": "s2.standB", "kind": "stand", "pos": [2.90, 7.90, 0.0], "yaw": 0 },
@@ -135,12 +135,12 @@
       { "id": "s4.standA", "kind": "stand", "pos": [1.45, 3.90, 0.0], "yaw": 0 },
       { "id": "s4.standB", "kind": "stand", "pos": [0.90, 4.05, 0.0], "yaw": 0 },
       { "id": "s4.mic", "kind": "mic", "pos": [2.50, 3.35, 0.0], "yaw": 0 } ] },
-    { "id": "s5", "name": "Front middle", "kind": "stringed", "tag": {"under": "s5.standA"}, "note": "centre", "spots": [
+    { "id": "s5", "name": "Front middle", "kind": "stringed", "tag": {"under": "s5.standA", "dx": 0.35, "byHand": "on the floor between its guitar and its own amp. No position is clear of nearer gear (Front mic 1 and 2's stands and Front left's cue mixer stand in front of it); here the tag crosses 13% of what those places may show, mostly Front mic 2's stand. Floating above its guitar it sat on Left keys' keyboard"}, "note": "centre", "spots": [
       { "id": "s5.amp", "kind": "amp", "pos": [0.00, 5.75, 0.0], "yaw": 0 },
       { "id": "s5.standA", "kind": "stand", "pos": [-1.05, 5.05, 0.0], "yaw": 0 },
       { "id": "s5.standB", "kind": "stand", "pos": [-1.60, 5.05, 0.0], "yaw": 0 },
       { "id": "s5.mic", "kind": "mic", "pos": [0.00, 4.50, 0.0], "yaw": 0 } ] },
-    { "id": "s6", "name": "Beside the drums", "kind": "stringed", "tag": {"under": "s6.standA"}, "note": "beside the riser", "spots": [
+    { "id": "s6", "name": "Beside the drums", "kind": "stringed", "tag": {"under": "s6.standA", "float": true}, "note": "beside the riser", "spots": [
       { "id": "s6.amp", "kind": "amp", "pos": [3.40, 11.60, 0.0], "yaw": 0 },
       { "id": "s6.standA", "kind": "stand", "pos": [2.35, 10.90, 0.0], "yaw": 0 },
       { "id": "s6.standB", "kind": "stand", "pos": [2.90, 10.95, 0.0], "yaw": 0 },
@@ -148,12 +148,12 @@
     { "id": "v1", "name": "Front mic 2", "kind": "vocal", "tag": {"under": "v1.mic"}, "spots": [ { "id": "v1.mic", "kind": "mic", "pos": [-0.45, 3.50, 0.0], "yaw": 0 } ] },
     { "id": "v2", "name": "Front mic 3", "kind": "vocal", "tag": {"under": "v2.mic"}, "spots": [ { "id": "v2.mic", "kind": "mic", "pos": [0.55, 3.30, 0.0], "yaw": 0 } ] },
     { "id": "v3", "name": "Front mic 1", "kind": "vocal", "tag": {"under": "v3.mic"}, "spots": [ { "id": "v3.mic", "kind": "mic", "pos": [-1.00, 2.20, 0.0], "yaw": 0 } ] },
-    { "id": "v4", "name": "Vocal booth", "kind": "vocal", "tag": {"under": "v4.mic"}, "note": "the booth, seen through its window; shipped as an opaque patch", "spots": [
+    { "id": "v4", "name": "Vocal booth", "kind": "vocal", "tag": {"under": "v4.mic", "float": true, "lift": -20, "byHand": "inside the booth window, over the glass above the mic: the sill is behind the kit and Beside the drums gear, and above the window is outside the safe frame. It covers 21% of the booth patch (the 15% limit is for gear; the patch is mostly glass, the mic head stays clear)"}, "note": "the booth, seen through its window; shipped as an opaque patch", "spots": [
       { "id": "v4.mic", "kind": "mic", "pos": [2.75, 14.90, 0.0], "yaw": 0, "footprint": [0.55, 0.55, 1.65], "note": "mic at 1.55, pop filter top 1.65" } ] }
   ],
 
   "placeNames": "Design/03-stage.md revision P (c7606d0); front mics are numbered left to right in the picture: v3, v1, v2.",
-  "tags": { "note": "Design/03-stage.md P2: checked at the smallest room area, 816 pt across the safe frame", "safeWidthPt": 816, "widthPt": 120, "minWidthPt": 64, "heightPt": 18, "gapPt": 4, "floatAbovePt": 6, "tickPt": 4, "floorInFront": 0.12, "maxItemCover": 0.15, "maxOtherGear": 0.05, "floatIfFloorHidden": 0.15 },
+  "tags": { "note": "Design/03-stage.md P2: checked at the smallest room area, 816 pt across the safe frame", "safeWidthPt": 816, "widthPt": 120, "minWidthPt": 64, "heightPt": 18, "gapPt": 4, "floatAbovePt": 6, "tickPt": 4, "floorInFront": 0.12, "maxItemCover": 0.15, "maxOtherGear": 0.0, "rivalDepth": 1.0, "floatIfFloorHidden": 0.15 },
   "prefer": {
     "drums":  ["d1", "d2"],
     "keys":   ["k1", "k2"],

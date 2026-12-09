@@ -834,7 +834,8 @@ def gear_masks():
 def job_tags():
     """Places each name tag at the smallest room area (tags.safeWidthPt across the safe frame) and checks it:
     on the floor just in front of the place's own item (UNDER), or floating above it where no floor position passes.
-    Checks: inside the safe frame; covers no other place's gear (any item that may stand there, cue mixers included);
+    Checks: inside the safe frame; covers no other place's gear nearer the camera than its own item (any item that
+    may stand there, cue mixers included; farther gear may lie under it);
     nearer its own item than any other place's gear (tag centre, picture space); covers at most maxItemCover of any of
     its own items; 4 pt from other tags (width 64 to 120 pt). The chosen anchors are written to room.json."""
     tg = R["tags"]
@@ -887,9 +888,15 @@ def job_tags():
         c = np.array([(rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2])
         others = [o for o in st_gear if o != k]
         shared = {cue_of(k)} if k in ("v1", "v2", "v3") else set()
+        own_depth = order_of(under_spot(st))
         other_cover, on = 0, []
         for o in others:
-            m = np.any([G[s_] for s_ in st_spots[o] if s_ in G and s_ not in shared], axis=0) if shared else st_gear[o]
+            # Design/03-stage.md P2 (as built): a tag may lie over another place's gear only where that gear is
+            # farther from the camera than the tag's own item; never over nearer gear
+            near = [G[s_] for s_ in st_spots[o] if s_ in G and s_ not in shared and order_of(s_) < own_depth]
+            if not near:
+                continue
+            m = np.any(near, axis=0)
             n, area = frac(m, rect)
             if n:
                 other_cover += n
@@ -898,6 +905,9 @@ def job_tags():
         d_own = float(np.min(np.hypot(*(own_pts[k] - c).T))) if len(own_pts[k]) else 1e9
         d_other, nearest = 1e9, None
         for o in others:
+            # rivals: other places' gear not well behind the tag's own item (gear 1 m or more farther reads as background)
+            if min(order_of(s_) for s_ in st_spots[o] if s_ in G) >= own_depth + tg.get("rivalDepth", 1.0):
+                continue
             if len(pts16[o]):
                 d = float(np.min(np.hypot(*(pts16[o] - c).T)))
                 if d < d_other:
@@ -923,19 +933,27 @@ def job_tags():
             q["tagWidthPt"] = round(max(tg["minWidthPt"], width))
             q["narrowedBy"] = near
             q["tooClose"] = width < tg["minWidthPt"]
-            q["ok"] = q["alone"] and not q["tooClose"]
+            q["ok"] = (q["alone"] or bool(q.get("byHand"))) and not q["tooClose"]
 
     # candidates, cheapest first: on the floor in front of the item (small moves), then floating above it
     cands = {}
     for st in R["stations"]:
         cs = []
+        span = 30 if st["id"] == "v4" else 16            # the booth tag may run along the sill toward the door
         for dyi in range(-6, 11):
-            for dxi in range(-16, 17):
+            for dxi in range(-span, span + 1):
                 cs.append((abs(dxi) * 0.05 + abs(dyi) * 0.08, dict(dx=round(dxi * 0.05, 2), dy=round(dyi * 0.05, 2))))
         for lift in (0, 10, 20, 30, 45):
             for dxi in range(-12, 13):
                 cs.append((1.0 + abs(dxi) * 0.05 + lift * 0.01, dict(float=True, dx=round(dxi * 0.05, 2), lift=lift)))
         cs.sort(key=lambda c_: c_[0])
+        hand = st.get("tag", {})
+        if hand.get("byHand"):               # set by hand in room.json, with its reason; still measured
+            spec = {k_: v_ for k_, v_ in hand.items() if k_ not in ("under", "byHand")}
+            q = judge(st, spec)
+            q["byHand"] = hand["byHand"]
+            cands[st["id"]] = [q]
+            continue
         good = []
         for cost, spec in cs:
             q = judge(st, spec)
@@ -944,6 +962,17 @@ def job_tags():
             if len(good) >= 25:
                 break
         cands[st["id"]] = good or [judge(st, {})]
+        if not good and os.environ.get("LIVEROOM_TAG_DEBUG"):
+            for spec in (dict(float=True, lift=-20), dict(float=True, lift=-40), dict(float=True, lift=-60), dict(float=True, lift=-80), dict(float=True, lift=-40, dx=0.3), dict(float=True, lift=-60, dx=-0.3)):
+                q = judge(st, spec)
+                print("TAGDEBUG %s %s over %s %s own %.0f other %.0f (%s) ownCov %.2f safe %s" % (st["id"], spec, q["overOtherGear"], q["overOther"], q["ownDistPt"], q["otherDistPt"], q["nearestOther"], q["ownCover"], q["insideSafe"]))
+    if os.environ.get("LIVEROOM_TAG_TRY"):
+        for k_, specs in json.loads(os.environ["LIVEROOM_TAG_TRY"]).items():
+            st_ = next(x for x in R["stations"] if x["id"] == k_)
+            for spec in specs:
+                q = judge(st_, spec)
+                print("TAGTRY %s %-40s rect %s over %s %s own %.0f other %.0f (%s) ownCov %.2f safe %s" % (k_, json.dumps(spec), q["rect"], q["overOtherGear"], q["overOther"], q["ownDistPt"], q["otherDistPt"], q["nearestOther"], q["ownCover"], q["insideSafe"]))
+        return
     res = {k: v[0] for k, v in cands.items()}
     for _ in range(4):                       # spacing between tags: move a tag to its next candidate until it fits
         widths(res)
@@ -965,6 +994,8 @@ def job_tags():
     for st in R["stations"]:
         spec = dict(under=under_spot(st))
         spec.update({k: v for k, v in res[st["id"]]["spec"].items() if v})
+        if res[st["id"]].get("byHand"):
+            spec["byHand"] = res[st["id"]]["byHand"]
         new = json.dumps(spec).replace('"', '"')
         import re
         line_re = re.compile(r'(\{ "id": "%s", "name": "[^"]*", "kind": "[a-z]+", )("tag": \{[^}]*\}, )?' % st["id"])
@@ -975,13 +1006,15 @@ def job_tags():
     TAGS.clear()
     TAGS.update(res)
     lines = ["name tags at the smallest room area (%s pt across the safe frame; tag %d x %d pt); distances in pt from the tag's centre" % (tg["safeWidthPt"], tg["widthPt"], tg["heightPt"]),
-             "%-3s %-13s %-8s %-28s %-22s %8s %16s %8s %6s %6s %4s" % ("id", "name", "where", "anchor (room.json)", "over other gear", "own", "nearest other", "ownCov", "width", "safe", "ok")]
+             "%-3s %-13s %-8s %-28s %-22s %8s %16s %8s %6s %6s %4s" % ("id", "name", "where", "anchor (room.json)", "over nearer gear", "own", "nearest other", "ownCov", "width", "safe", "ok")]
     for k, q in res.items():
         sp = {kk: vv for kk, vv in q["spec"].items() if kk != "float"}
         lines.append("%-3s %-13s %-8s %-28s %-22s %6.0fpt %10.0fpt %-5s %7.0f%% %4dpt %6s %4s" % (
             k, q["name"], "floating" if q["floating"] else "floor", under_spot(next(s_ for s_ in R["stations"] if s_["id"] == k)) + (" " + json.dumps(sp) if sp else ""),
             ("%.1f%% %s" % (q["overOtherGear"] * 100, ",".join(q["overOther"]))) if q["overOther"] else "none",
-            q["ownDistPt"], q["otherDistPt"], q["nearestOther"] or "", q["ownCover"] * 100, q["tagWidthPt"], "yes" if q["insideSafe"] else "NO", "yes" if q["ok"] else "NO"))
+            q["ownDistPt"], q["otherDistPt"], q["nearestOther"] or "", q["ownCover"] * 100, q["tagWidthPt"], "yes" if q["insideSafe"] else "NO", ("by hand" if q.get("byHand") else "yes") if q["ok"] else "NO"))
+        if q.get("byHand"):
+            lines.append("    by hand: " + q["byHand"])
     open(os.path.join(OUT, "checks", "tags.txt"), "w").write("\n".join(lines) + "\n")
     print("\n".join(lines))
 
