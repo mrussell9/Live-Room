@@ -66,12 +66,12 @@
     "pendantDiffuserSeen": true,
     "floorLamp": null,
     "clipLamp": null,
-    "boothPendant": { "pos": [2.5, 9.7, 2.5], "watts": 50 },
+    "downlights": [[-2.7, 2.0], [-2.7, 4.6], [-2.7, 7.1], [2.7, 2.0], [2.7, 4.6], [2.7, 7.1], [-0.9, 7.6], [0.9, 7.6]], "boothPendant": { "pos": [2.5, 9.7, 2.5], "watts": 50 },
     "tracks": [
       { "rail": [[-1.50, 1.5], [-1.50, 7.8]], "z": 3.55, "kelvin": 2700, "fixtures": [
         { "at": [-1.50, 5.8], "aim": [-2.60, 6.05, 0.5], "watts": 190 },
         { "at": [-1.50, 4.1], "aim": [-3.00, 3.75, 0.5], "watts": 190 },
-        { "at": [-1.50, 2.8], "aim": [-1.50, 2.75, 0.9], "watts": 150 },
+        { "at": [-1.50, 2.8], "aim": [-0.75, 2.80, 0.9], "watts": 150 },
         { "at": [-1.50, 6.4], "aim": [-0.30, 6.00, 0.6], "watts": 220 } ] },
       { "rail": [[1.50, 1.5], [1.50, 7.8]], "z": 3.55, "kelvin": 2700, "fixtures": [
         { "at": [1.50, 5.9], "aim": [2.00, 5.90, 0.7], "watts": 180 },
@@ -89,7 +89,7 @@
     { "id": "g1", "name": "Guitar 1", "kind": "stringed", "spots": [
       { "id": "g1.stand", "kind": "stand", "pos": [-2.60, 3.45, 0.0], "yaw": 56 },
       { "id": "g1.amp", "kind": "amp", "pos": [-3.40, 4.10, 0.0], "yaw": 54 } ] },
-    { "id": "v1", "name": "Vocals", "kind": "vocal", "spots": [ { "id": "v1.mic", "kind": "mic", "pos": [-1.35, 2.95, 0.0], "yaw": -45 } ] },
+    { "id": "v1", "name": "Vocals", "kind": "vocal", "spots": [ { "id": "v1.mic", "kind": "mic", "pos": [-0.70, 2.90, 0.0], "yaw": -45 } ] },
     { "id": "g2", "name": "Guitar 2", "kind": "stringed", "spots": [
       { "id": "g2.stand", "kind": "stand", "pos": [2.50, 3.70, 0.0], "yaw": -56 },
       { "id": "g2.amp", "kind": "amp", "pos": [3.30, 4.40, 0.0], "yaw": -54 } ] },
@@ -114,7 +114,7 @@
     "p_drums": { "pos": [0.55, 7.55, 1.75], "heading": 172, "pitch": -27, "lens": 24, "what": "drums: from behind the drummer, over the right shoulder" },
     "p_guitar1": { "pos": [-1.25, 1.95, 1.50], "heading": 39, "pitch": -15, "lens": 24, "what": "guitar 1: the strat and the cream combo" },
     "p_bass": { "pos": [-1.40, 4.30, 1.50], "heading": 34, "pitch": -14, "lens": 24, "what": "bass: the P-J bass and the 8x10 cab" },
-    "p_vocals": { "pos": [-2.20, 1.95, 1.60], "heading": -29, "pitch": -9, "lens": 24, "what": "vocals: over the singer's shoulder, the mic in front and the band beyond" },
+    "p_vocals": { "pos": [-1.55, 1.90, 1.60], "heading": -29, "pitch": -9, "lens": 24, "what": "vocals: over the singer's shoulder, the mic in front and the band beyond" },
     "c_guitar1_amp": { "pos": [-2.30, 1.50, 1.50], "heading": 5.7, "pitch": -31.0, "lens": 28, "focus": [-2.5, 3.5, 0.3], "fstop": 4.0, "what": "look test close-up: guitar 1's combo, the strat and its pedalboard" },
     "c_bass_rig": { "pos": [-1.25, 3.60, 1.35], "heading": 27.0, "pitch": -24.0, "lens": 30, "focus": [-2.38, 5.82, 0.4], "fstop": 4.0, "what": "look test close-up: the bass rig (8x10), the bass and its preamp pedal on the floor" }
   },

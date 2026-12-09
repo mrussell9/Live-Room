@@ -737,3 +737,93 @@ def guitar_jack(RS, stand_obj, model):
         return marker(RS, "guitar_" + model, loc, Vector(n).normalized().to_track_quat("Z", "Y").to_euler())
     finally:
         RS["PARENTS"].pop()
+
+
+# ----------------------------------------------------------------------------- what each place hides in a view
+def _raster(tris, W, H):
+    """Coverage and nearest depth of projected triangles (an (n, 3, 3) array of x, y in pixels and depth) on a W x H
+    grid. Triangles under two pixels across are marked at their corners and centre; larger ones are filled."""
+    import numpy as np
+    depth = np.full((H, W), np.inf, np.float32)
+    if not len(tris):
+        return depth
+    span = tris[:, :, :2].max(1) - tris[:, :, :2].min(1)
+    small = (span < 2.0).all(1)
+    pts = np.concatenate([tris[small].reshape(-1, 3), tris[small].mean(1)])
+    xi, yi = pts[:, 0].astype(int), pts[:, 1].astype(int)
+    ok = (xi >= 0) & (xi < W) & (yi >= 0) & (yi < H)
+    np.minimum.at(depth, (yi[ok], xi[ok]), pts[ok, 2])
+    for t in tris[~small]:
+        x0, y0 = np.floor(t[:, :2].min(0)).astype(int)
+        x1, y1 = np.ceil(t[:, :2].max(0)).astype(int)
+        x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, W - 1), min(y1, H - 1)
+        if x1 < x0 or y1 < y0:
+            continue
+        gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = t
+        den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+        if abs(den) < 1e-9:
+            continue
+        l1 = ((by - cy) * (gx - cx) + (cx - bx) * (gy - cy)) / den
+        l2 = ((cy - ay) * (gx - cx) + (ax - cx) * (gy - cy)) / den
+        l3 = 1 - l1 - l2
+        inside_ = (l1 >= -0.01) & (l2 >= -0.01) & (l3 >= -0.01)
+        z = l1 * az + l2 * bz + l3 * cz
+        sub = depth[y0:y1 + 1, x0:x1 + 1]
+        np.minimum(sub, np.where(inside_, z, np.inf), out=sub)
+    return depth
+
+
+def check_view(scene, cam, places, res=(360, 216), limit=0.03):
+    """In the view of `cam`: for each pair of places ({place: [objects]}), how much of one place's gear the other's
+    hides. Fails when a place's gear hides more than `limit` of another place's silhouette. Leads (curves) are not
+    counted: thin cables may cross. Returns (failures, {(front, behind): fraction})."""
+    import numpy as np
+    from bpy_extras.object_utils import world_to_camera_view
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    W, H = res
+    Mc = cam.matrix_world.inverted()
+    cd = cam.data
+    sw = cd.sensor_width
+    sh = sw * H / W
+    maps = {}
+    for place, objs in places.items():
+        tris = []
+        for o in objs:
+            if o.type != "MESH" or o.hide_render:
+                continue
+            ev = o.evaluated_get(dg)
+            me = ev.to_mesh()
+            me.calc_loop_triangles()
+            n = len(me.vertices)
+            co = np.empty(n * 3, np.float32)
+            me.vertices.foreach_get("co", co)
+            co = co.reshape(n, 3)
+            M = np.array(Mc @ o.matrix_world, np.float32)
+            v = co @ M[:3, :3].T + M[:3, 3]
+            z = -v[:, 2]
+            zs = np.maximum(z, 1e-3)
+            px = (v[:, 0] * cd.lens / zs / sw + 0.5) * W
+            py = (0.5 - v[:, 1] * cd.lens / zs / sh) * H
+            tri = np.empty(len(me.loop_triangles) * 3, np.int32)
+            me.loop_triangles.foreach_get("vertices", tri)
+            tri = tri.reshape(-1, 3)
+            P = np.stack([px, py, z], 1)[tri]
+            P = P[(P[:, :, 2] > 0.05).all(1)]
+            tris.append(P)
+            ev.to_mesh_clear()
+        maps[place] = _raster(np.concatenate(tris) if tris else np.zeros((0, 3, 3), np.float32), W, H)
+    fails, hidden = [], {}
+    for b, db in maps.items():
+        area = np.isfinite(db).sum()
+        if not area:
+            continue
+        for a, da in maps.items():
+            if a == b:
+                continue
+            frac = float(((da < db - 0.02) & np.isfinite(db)).sum()) / area
+            hidden[(a, b)] = frac
+            if frac > limit:
+                fails.append("%s hides %.0f%% of %s" % (a, frac * 100, b))
+    return fails, hidden

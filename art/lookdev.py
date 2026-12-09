@@ -314,7 +314,10 @@ def apply(B, G, scene, tex):
     gain = float(os.environ.get("LOOKDEV_LIGHT", "1.0"))
     # pools on the players and the kit, little else: the clouds and the wall wash only a glow, the sconces a warm
     # local pool on their wall, the track spot that lit the floor near the camera dimmed so the front falls off
-    mult = {"cloudfill": 0.15, "wallwash": float(os.environ.get("LOOKDEV_WASH", "0.12")), "sconce": 1.2, "track": float(os.environ.get("LOOKDEV_TRACK", "2.6")),
+    SCONCE = float(os.environ.get("LOOKDEV_SCONCE", "3.5"))      # each wash spot, times the old bulb
+    DOWN = float(os.environ.get("LOOKDEV_DOWN", "60"))            # watts per downlight
+    CEIL = float(os.environ.get("LOOKDEV_CEIL", "120"))           # watts, the ceiling fill
+    mult = {"cloudfill": 0.15, "wallwash": float(os.environ.get("LOOKDEV_WASH", "0.3")), "sconce": 1.2, "track": float(os.environ.get("LOOKDEV_TRACK", "2.6")),
             "boothpendant": 1.0, "windowfill": 0.0}
     for o in scene.objects:
         if o.type != "LIGHT":
@@ -356,13 +359,43 @@ def apply(B, G, scene, tex):
         lt.data.energy = 0.0
         for sz in (-1, 1):
             ld = bpy.data.lights.new("sconce_wash", "SPOT")
-            ld.energy, ld.color, ld.shadow_soft_size = e * 1.6, lt.data.color, 0.02
-            ld.spot_size, ld.spot_blend = radians(48), 0.35
+            ld.energy, ld.color, ld.shadow_soft_size = e * SCONCE * (0.75 if sz > 0 else 1.0), lt.data.color, 0.02
+            ld.spot_size, ld.spot_blend = radians(40 if sz > 0 else 50), 0.4
             sl = bpy.data.objects.new("sconce_wash", ld)
             scene.collection.objects.link(sl)
             sl.location = (fx, c.y, c.z + sz * 0.11)
-            sl.rotation_euler = (radians(180) if sz > 0 else 0.0, 0, 0)
+            # the up-light leans a little into the wall, so it washes the wall up to the ceiling and does not throw a
+            # loose pool onto the ceiling itself
+            sl.rotation_euler = (radians(180), radians(sg * 7), 0) if sz > 0 else (0, 0, 0)
             sl.visible_camera = False
+
+    # recessed downlights in the ceiling over the zones by the walls and behind the kit (as in the owner's photos),
+    # and a soft fill that lights the ceiling itself
+    def ceiling_at(x, y):
+        bpy.context.view_layer.update()
+        hit, loc, *_ = scene.ray_cast(bpy.context.evaluated_depsgraph_get(), Vector((x, y, 2.5)), Vector((0, 0, 1)), distance=3.0)
+        return loc.z if hit else R["room"]["height"]
+    trim = pbr("downlight_trim", (0.5, 0.48, 0.45), rough=0.35, metallic=0.6)
+    lens = pbr("downlight_lens", (1.0, 0.85, 0.65), rough=0.4, emission=(1.0, 0.78, 0.5), strength=30.0)
+    for x, y in R["lights"].get("downlights", []):
+        zc = ceiling_at(x, y)
+        torus(0.05, 0.007, (x, y, zc - 0.004), m=trim, seg=32, rseg=6)
+        cyl(0.046, 0.004, (x, y, zc - 0.002), m=lens, seg=32)
+        ld = bpy.data.lights.new("downlight", "SPOT")
+        ld.energy, ld.color, ld.shadow_soft_size = DOWN, (1.0, 0.78, 0.55), 0.04
+        ld.spot_size, ld.spot_blend = radians(70), 0.6
+        dl = bpy.data.objects.new("downlight", ld)
+        scene.collection.objects.link(dl)
+        dl.location = (x, y, zc - 0.03)
+        dl.visible_camera = False
+    ld = bpy.data.lights.new("ceilingfill", "AREA")
+    ld.shape, ld.size, ld.size_y = "RECTANGLE", R["room"]["width"] - 1.0, R["room"]["depth"] - 1.0
+    ld.energy, ld.color = CEIL, (1.0, 0.8, 0.6)
+    cf = bpy.data.objects.new("ceilingfill", ld)
+    scene.collection.objects.link(cf)
+    cf.location = (0.0, R["room"]["depth"] / 2, 2.9)
+    cf.rotation_euler = (radians(180), 0, 0)            # facing up
+    cf.visible_camera = False
     scene.view_settings.view_transform = "Filmic"
     scene.view_settings.look = os.environ.get("LOOKDEV_LOOK", "Medium High Contrast")
     scene.view_settings.exposure = float(os.environ.get("LOOKDEV_EXPOSURE", str(scene.view_settings.exposure)))
@@ -509,6 +542,7 @@ def apply(B, G, scene, tex):
             cyl(0.04, 0.02, (sx * 0.075, 0, -0.06), (0, radians(90), 0), pad, seg=40, bev=0.008)
         cyl(0.004, 0.012, (0.1, 0.0, -0.1), m=hp, seg=12)
         hj = pedals.marker(RS, "headphone_cord", (0.1, 0.0, -0.106), (radians(180), 0, 0))
+    bpy.data.objects[[o.name for o in bpy.data.objects if o.name.startswith("headphones") and o.parent is None][-1]]["station"] = "v1"
     if mic:
         pedals.lead(RS, "lead_headphones", hj, wall["phones"],
                     [world(mic, 0.02, 0.11, 0.6), world(mic, 0.05, 0.13, 0.2), flat(mic, 0.1, 0.25), flat(mic, 0.3, 0.13),

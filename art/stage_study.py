@@ -90,6 +90,9 @@ if os.environ.get("LIVEROOM_AMPS"):
         gj = pedals.guitar_jack(G["RS"], tops["%s_%s" % (st + ".stand", model)], model) if model else None
         pos, yaw = pedals.board_pose(stand, R.get("boards", {}).get(st))
         pedals.place_board(G["RS"], plugin, pos, yaw, amp=amp, guitar=gj, stand=stand, seed=len(st))
+        for o in bpy.data.objects:
+            if o.parent is None and o.name.startswith("board_") and "station" not in o:
+                o["station"] = st
     bpy.context.view_layer.update()
 
 
@@ -151,6 +154,25 @@ if os.environ.get("LIVEROOM_AMPS"):
     bounds = pedals.ccw([(uf["x"][0] - 0.12, uf["y"][0] - 0.1), (uf["x"][1] + 0.12, uf["y"][0] - 0.1), (uf["x"][1] + 0.12, uf["y"][1] + 0.12), (uf["x"][0] - 0.12, uf["y"][1] + 0.12)])
     t0 = time.time()
     fails = pedals.check_cables(obstacles, bounds) + pedals.check_rugs_built(gear, R["rugs"])
+    # in the home view(s), no place's gear may hide another's (leads excepted)
+    places = {}
+    SIDS = {st["id"] for st in R["stations"]}
+    for o in tops.values():
+        st = o.get("station") or (o.name.split(".")[0] if o.name.split(".")[0] in SIDS and o.name[len(o.name.split(".")[0]):].startswith(".") else None)
+        if o.name.startswith("oh.d1"):
+            st = "d1"
+        if st:
+            places.setdefault(st, []).extend([o] + list(o.children_recursive))
+    for vname in R.get("silhouetteViews", ["home_a"]):
+        v = R["views"][vname]
+        cam = scene.camera
+        cam.location = v["pos"]
+        cam.rotation_euler = (math.radians(90 + v["pitch"]), 0, math.radians(v["heading"]))
+        cam.data.lens, cam.data.sensor_width, cam.data.sensor_fit = v["lens"], 36.0, "HORIZONTAL"
+        vf, hidden = pedals.check_view(scene, cam, places)
+        fails += ["in %s: %s" % (vname, f) for f in vf]
+        worst = sorted(hidden.items(), key=lambda kv: -kv[1])[:4]
+        print("VIEW CHECK %s: worst %s" % (vname, ", ".join("%s over %s %.1f%%" % (a, b, f * 100) for (a, b), f in worst)), flush=True)
     n = sum(1 for o in bpy.data.objects if o.get("lead"))
     if fails and os.environ.get("LIVEROOM_CHECK_SOFT"):       # for looking into a failure: report, go on
         print("CABLE/RUG CHECK FAILED:\n  " + "\n  ".join(fails), flush=True)
