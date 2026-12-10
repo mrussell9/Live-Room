@@ -44,6 +44,8 @@ def blender_running():
 SIZE = option('--size', 2, ['1440', '900'])
 KNOB = option('--knob', 3, None)
 VIEW = option('--view', 1, 'p_guitar1')
+FIRSTMOVE = option('--firstmove', 0, False)     # the first move after loading, as with a player in the band: its frames, its gaps and why (run it with and without LIVEROOM_STAGE_LIVE_WARM=1)
+SESSION = option('--session', 1, None)          # <seconds at rest>: what the memory settles at: ten moves through every view and tier, then the rest; no picture taken
 BASELINE = option('--baseline', 0, False)      # the same copy without the live room: its memory only, to take away
 ROOM = os.path.abspath(args[0]) if args else lr.REPO + '/build-art/live'
 STUDY = ROOM + '/study.json' if os.path.exists(ROOM + '/study.json') else lr.REPO + '/art/stage/study.json'
@@ -181,6 +183,53 @@ try:
     figures['loaded'] = {k: s.get(k) for k in ('loadMs', 'triangles', 'objects', 'lights', 'shadowedLights', 'width', 'height', 'notes')}
     check('the overlay (Live Room\'s own interface over the engine\'s view) is on the window', s.get('overlayOnDesktop'), s.get('overlayBounds'))
 
+    if FIRSTMOVE:
+        # The first move after loading and the three after it, as with a player in the band (drawn at tier 1). A gap is the
+        # time from one frame of a move to the next; the engine says what came before each one over 25 ms.
+        room('cheapmoves on'); room('view home_a')
+        time.sleep(3.0); stats(reset=True); time.sleep(0.3)
+        total = {'gaps': 0, 'skipped': 0, 'frames': 0}
+        for leg, view in enumerate((VIEW, 'home_a', VIEW, 'home_a')):
+            room('view %s 0.8' % view, wait=1600)
+            m = stats()
+            print('        move %d after loading: %d frames; between frames median %.2f worst %.2f ms; gaps over 25 ms: %d; ticks the engine said to skip: %d; render thread worst %.2f ms; GPU worst %.2f ms%s'
+                  % (leg + 1, m['framesSinceReset'], m['intervalMs']['median'], m['intervalMs']['worst'], m.get('gapsOver25', 0), m.get('skippedFrames', 0),
+                     m['frameMs']['worst'], m['gpuMs']['worst'], '   [Blender is running: not a result]' if blender_running() else ''))
+            for g in m.get('gaps', []): print('          ' + g)
+            total['gaps'] += m.get('gapsOver25', 0); total['skipped'] += m.get('skippedFrames', 0); total['frames'] += m['framesSinceReset']
+            stats(reset=True); time.sleep(0.3)
+        print('        four moves: %(frames)d frames, %(gaps)d gaps over 25 ms, %(skipped)d ticks skipped' % total)
+        for n in stats().get('notes', []):
+            if 'warmed' in n: print('        ' + n)
+        raise SystemExit(0)
+
+    if SESSION is not None:
+        # What a session's memory settles at (plan 9.6): no picture is taken, so none of the test's own buffers are in it.
+        # The moves as the Stage makes them with a player in the band (drawn at tier 1, the still at the full tier), two
+        # with tier 1 held and two with tier 2, through the export's views and the study's.
+        def reading(name):
+            m = memory(pid); g = stats().get('gpuMB', 0.0)
+            print('        %-20s footprint %.0f MB, GPU by Metal\'s count %.0f MB: %s' % (name, m.get('footprint', 0), g,
+                  ', '.join('%s %.0f' % (k, m[k]) for k in sorted((k for k in m if k != 'footprint'), key=lambda k: -m[k])[:9])))
+            sys.stdout.flush()
+            figures.setdefault('session', {})[name] = dict(m, gpuMB=g)
+            return m
+        room('cheapmoves on')
+        time.sleep(1.0); reading('loaded')
+        views = ['guitar1', 'pedal_od1', 'guitar1', 'home', 'p_drums', 'home', 'p_guitar1', 'p_bass', 'p_vocals', 'home']
+        for i, (view, tier) in enumerate(zip(views, [0, 0, 0, 0, 1, 1, 2, 2, 0, 0])):
+            room('tier %d' % tier); room('view %s 1.2' % view, wait=2100)
+            if i == 3: reading('after four moves')
+        time.sleep(1.0); reading('after ten moves')
+        a = stats()['frames']; time.sleep(float(SESSION)); b = stats()['frames']
+        settled = reading('after %g s at rest' % float(SESSION))
+        check('at rest the engine drew no frame', b == a, '%d frames' % (b - a))
+        try: base = json.load(open(OUT + '/baseline.json')).get('footprint')
+        except Exception: base = None
+        if base: print('        over the same copy without the live room (%.0f MB, from --baseline): %.0f MB' % (base, settled.get('footprint', 0) - base))
+        json.dump(figures, open(OUT + '/session.json', 'w'), indent=1)
+        raise SystemExit(1 if failures else 0)
+
     if STRIP:
         folder = OUT + '/strip_%s_%s' % tuple(STRIP)
         os.makedirs(folder, exist_ok=True)
@@ -246,10 +295,15 @@ try:
     for i in range(6):
         room('view %s 0.8' % (VIEW if i % 2 == 0 else 'home_a'), wait=1300)
     m = stats()
-    print('        the move, 6 legs of 0.8 s: %d frames; frame (render thread) median %.2f p95 %.2f worst %.2f ms; GPU median %.2f p95 %.2f worst %.2f ms; between frames median %.2f worst %.2f ms; %d over 25 ms'
+    print('        the move, 6 legs of 0.8 s: %d frames; frame (render thread) median %.2f p95 %.2f worst %.2f ms; GPU median %.2f p95 %.2f worst %.2f ms; between frames median %.2f worst %.2f ms; %d frames took the render thread over 25 ms'
           % (m['framesSinceReset'], m['frameMs']['median'], m['frameMs']['p95'], m['frameMs']['worst'], m['gpuMs']['median'], m['gpuMs']['p95'], m['gpuMs']['worst'],
              m['intervalMs']['median'], m['intervalMs']['worst'], m['slowFrames']))
     check('the move drew about 60 frames a second', m['framesSinceReset'] >= 6 * 0.8 * 60 * 0.85, '%d frames in 4.8 s of moving' % m['framesSinceReset'])
+    # (two different things, which the line above once ran together: "slow frames" are frames the render thread took over
+    # 25 ms to hand to the engine; a gap is the time from one frame of a move to the next, and can be long with no slow
+    # frame when the engine skips a frame because its GPU work is behind, or the thread wakes late. The engine says which.)
+    print('        gaps over 25 ms between frames: %d; ticks the engine said to skip: %d' % (m.get('gapsOver25', 0), m.get('skippedFrames', 0)))
+    for g in m.get('gaps', []): print('          ' + g)
     check('no frame of the move was later than 25 ms after the one before', m['intervalMs']['worst'] <= 25.0, 'worst %.1f ms' % m['intervalMs']['worst'])
     figures['move'] = {k: m[k] for k in ('framesSinceReset', 'frameMs', 'gpuMs', 'intervalMs', 'slowFrames', 'tier')}
 

@@ -66,6 +66,21 @@ int main (int argc, char** argv)
         if (NSData* cams = [NSData dataWithContentsOfFile: [[NSString stringWithUTF8String: argv[1]] stringByAppendingPathComponent: @"cameras.json"]])
             study[@"cameras"] = [NSJSONSerialization JSONObjectWithData: cams options: 0 error: nil];
         stage::Pose first, second;
+        // STAGE_LIVE_POSE="x y z  tx ty tz  lensMm closeUp": a camera given outright (where it stands, what it looks at), in
+        // place of a named view: for a pedal's close-up worked out from boards.json (Tests/stage_live_boards.py)
+        if (const char* given = std::getenv ("STAGE_LIVE_POSE"))
+        {
+            double v[8] = { 0, 0, 1.5, 0, 4, 1, 18, 0 };
+            std::sscanf (given, "%lf %lf %lf %lf %lf %lf %lf %lf", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
+            const double dx = v[3] - v[0], dy = v[4] - v[1], dz = v[5] - v[2];
+            first.x = v[0]; first.y = v[1]; first.z = v[2];
+            first.heading = std::atan2 (-dx, dy) * 180.0 / M_PI;
+            first.pitch = std::atan2 (dz, std::sqrt (dx * dx + dy * dy)) * 180.0 / M_PI;
+            first.lensMm = v[6]; first.closeUp = v[7];
+            first.subject = std::sqrt (dx * dx + dy * dy + dz * dz);
+            first.focusDistance = 0.0;
+        }
+        else
         if (! poseOf (study, argv[3], first)) { std::printf ("no view called %s\n", argv[3]); return 2; }
 
         stage::Live::Options o;
@@ -119,6 +134,86 @@ int main (int argc, char** argv)
             std::printf ("did not start: %s\n", live.stats().error.c_str());
             return 1;
         }
+        // STAGE_LIVE_AFTERLOAD=1: what the memory does in the seconds after loading, first with no frame drawn, then with a
+        // few (is it time or frames that gives the loading buffers back?)
+        if (std::getenv ("STAGE_LIVE_AFTERLOAD") != nullptr)
+        {
+            id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+            const auto began = std::chrono::steady_clock::now();
+            const auto say = [&] (const char* what)
+            {
+                task_vm_info_data_t info; mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+                task_info (mach_task_self(), TASK_VM_INFO, (task_info_t) &info, &count);
+                std::printf ("%5.1f s  %-22s footprint %.0f MB, GPU %.0f MB, frames %lld\n", std::chrono::duration<double> (std::chrono::steady_clock::now() - began).count(), what,
+                             (double) info.phys_footprint / 1048576.0, (double) device.currentAllocatedSize / 1048576.0, live.stats().frames);
+            };
+            say ("loaded");
+            for (int i = 0; i < 6; ++i) { std::this_thread::sleep_for (std::chrono::milliseconds (500)); say ("at rest"); }
+            for (int i = 0; i < 8; ++i) { live.show (first); std::this_thread::sleep_for (std::chrono::milliseconds (250)); say ("after a cut (2 frames)"); }
+            for (int i = 0; i < 4; ++i) { std::this_thread::sleep_for (std::chrono::milliseconds (500)); say ("at rest"); }
+            return 0;
+        }
+
+        // STAGE_LIVE_SESSION="<folder> <seconds at rest>": what a session's memory settles at (plan 9.6). No picture is
+        // taken (a picture's read-back buffer is the test's own). Ten moves through STAGE_LIVE_SESSION_VIEWS (names
+        // separated by spaces) as the Stage makes them with a player in the band (moves at tier 1, the still at the
+        // full tier), two of them with tier 1 held and two with tier 2, then the rest. At each stage the footprint, the
+        // GPU's own count and `vmmap --summary` of this process into <folder>/<stage>.txt (Tests/stage_live_memory.py reads them).
+        if (const char* session = std::getenv ("STAGE_LIVE_SESSION"))
+        {
+            NSArray* words = [[NSString stringWithUTF8String: session] componentsSeparatedByString: @" "];
+            NSString* folder = words.firstObject;
+            const double restSeconds = words.count > 1 ? [words[1] doubleValue] : 120.0;
+            [[NSFileManager defaultManager] createDirectoryAtPath: folder withIntermediateDirectories: YES attributes: nil error: nil];
+            id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+            const auto stage = [&] (const char* name)
+            {
+                task_vm_info_data_t info; mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+                task_info (mach_task_self(), TASK_VM_INFO, (task_info_t) &info, &count);
+                std::printf ("stage %s: footprint %.1f MB, highest so far %.1f MB, GPU by Metal's count %.1f MB\n", name,
+                             (double) info.phys_footprint / 1048576.0, (double) info.ledger_phys_footprint_peak / 1048576.0, (double) device.currentAllocatedSize / 1048576.0);
+                std::fflush (stdout);
+                std::system ([[NSString stringWithFormat: @"vmmap --summary %d > '%@/%s.txt' 2>/dev/null", (int) getpid(), folder, name] UTF8String]);
+            };
+            std::vector<std::string> views;
+            const char* named = std::getenv ("STAGE_LIVE_SESSION_VIEWS");
+            for (NSString* word in [[NSString stringWithUTF8String: named != nullptr ? named : "guitar1 pedal_od1 guitar1 home p_drums home p_guitar1 p_bass p_vocals home"] componentsSeparatedByString: @" "])
+                if (word.length > 0) views.push_back (word.UTF8String);
+            live.setMovesCheaply (std::getenv ("STAGE_LIVE_SESSION_FULLMOVES") == nullptr);
+            std::this_thread::sleep_for (std::chrono::milliseconds (1000));
+            stage ("1_loaded");
+            const int tiers[10] = { 0, 0, 0, 0, 1, 1, 2, 2, 0, 0 };
+            int cuts = 0;
+            for (int i = 0; i < 10; ++i)
+            {
+                stage::Pose to;
+                const auto& name = views[(size_t) i % views.size()];
+                if (! poseOf (study, name.c_str(), to)) { std::printf ("no view called %s\n", name.c_str()); return 2; }
+                live.setTier (tiers[i]);
+                live.moveTo (to, 1.2);
+                std::this_thread::sleep_for (std::chrono::milliseconds (60));
+                wait ([&] { return ! live.moving(); }, 8.0);
+                cuts += live.stats().routeClear ? 0 : 1;
+                std::this_thread::sleep_for (std::chrono::milliseconds (800));      // (the still and its extras arriving)
+                if (i == 3) stage ("2_after_four_moves");
+            }
+            std::this_thread::sleep_for (std::chrono::milliseconds (1000));
+            stage ("3_after_ten_moves");
+            const auto framesBefore = live.stats().frames;
+            wait ([] { return false; }, restSeconds);
+            stage ("4_after_the_rest");
+            const auto t = live.stats();
+            std::printf ("session: %d of 10 moves were cuts; %lld frames drawn in the rest; %lld frames in all; %d x %d; load %.0f ms\n",
+                         cuts, t.frames - framesBefore, t.frames, t.width, t.height, t.loadMs);
+            for (const auto& n : t.notes) if (n.find ("target") != std::string::npos || n.find ("warmed") != std::string::npos) std::printf ("note: %s\n", n.c_str());
+            if (const char* hold = std::getenv ("STAGE_LIVE_HOLD"))     // (for heap or malloc_history from outside)
+            {
+                std::fprintf (stderr, "holding %d\n", (int) getpid()); std::fflush (stderr);
+                wait ([] { return false; }, std::atof (hold));
+            }
+            return 0;
+        }
+
         live.shot (argv[6]);
         const bool wrote = wait ([&] { return live.shotsWritten() >= 1; }, 20.0);
 

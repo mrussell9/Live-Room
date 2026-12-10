@@ -55,7 +55,14 @@ struct LiveStats
     double lastFrameMs = 0.0, worstFrameMs = 0.0, medianFrameMs = 0.0, p95FrameMs = 0.0;   // on the render thread, ask to handed over
     double medianGpuMs = 0.0, p95GpuMs = 0.0, worstGpuMs = 0.0;                            // on the GPU (0 if the engine does not say)
     double medianIntervalMs = 0.0, worstIntervalMs = 0.0;                                  // between frames, while moving
-    int slowFrames = 0;                     // frames over 25 ms since the reset
+    int slowFrames = 0;                     // frames that took the render thread over 25 ms to hand to the engine, since the reset (not gaps: see below)
+    // Gaps: the time from one frame of a move to the next. A gap can be long with no slow frame: the render thread
+    // hands a frame over in under a millisecond, and the frame is late when the engine says "skip this one" (its GPU
+    // work is behind) or when the thread itself wakes late.
+    int gapsOver25 = 0;                     // gaps over 25 ms since the reset (worstIntervalMs is the longest)
+    int skippedFrames = 0;                  // ticks of a move on which the engine said to skip the frame, since the reset
+    std::vector<std::string> gaps;          // the first eight gaps over 25 ms, each with what came before it
+    bool readable = true;                   // the frames can be read back (shot): a test's need
     double renderThreadCpuSeconds = 0.0;    // the render thread's own CPU time since the start
     double loadMs = 0.0;                    // start to first frame
     long long triangles = 0;
@@ -140,6 +147,10 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl;
 };
+
+/** What this process holds on the GPU by Metal's own count, in MB (textures, render targets, buffers; the whole app's, not
+    only the room's). A test's figure. Any thread. */
+double gpuAllocatedMB();
 
 /** How warm the Mac is: 0 nominal, 1 fair (or Low Power Mode), 2 serious, 3 critical. Any thread. */
 int thermalLevel();

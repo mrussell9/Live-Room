@@ -151,6 +151,9 @@ struct BlenderFilmic final : public ToneMapper
     int n = 0;
     bool ok = false;
 
+    /** After the engine has built its own table from this one: the tables read from disk are not needed again. */
+    void forget()   { curve = {}; cube = {}; }
+
     bool load (const std::string& folder, const std::string& look)
     {
         {
@@ -566,7 +569,14 @@ struct Live::Impl
     int msaa = 4;
     float fullScale = 1.0f;
     bool softShadows = false, occlusion = true;
-    bool trimWanted = false, untrimmed = false;       // untrimmed: frames have been drawn since the targets were last given back
+    bool readable = true;
+    // The memory cuts of plan 9.6 (2026-12-10). Each can be left out by name in LIVEROOM_STAGE_LIVE_KEEP (words separated
+    // by spaces), so that a test can measure what each one gives: "staging cube".
+    bool cutStaging = true, cutCube = true;
+    int loadingTicks = 0;
+    int moveFrame = 0;                      // frames drawn in the move now running
+    bool skippedSince = false;              // the engine said "skip" since the last frame drawn
+    double wokeLateMs = 0.0;                // how late the render thread woke for this tick
     bool warmUpWanted = false;              // live.json `warmUp`; a test may switch it on with LIVEROOM_STAGE_LIVE_WARM=1
     bool depthOfField = true;               // live.json `depthOfField`; a test may switch it off with LIVEROOM_STAGE_LIVE_DOF=0
     long long textureBytes = 0;
@@ -637,12 +647,23 @@ struct Live::Impl
     {
         started = Clock::now();
 
+        if (const char* keep = std::getenv ("LIVEROOM_STAGE_LIVE_KEEP"))
+        {
+            const std::string words = std::string (" ") + keep + " ";
+            const auto kept = [&words] (const char* w) { return words.find (std::string (" ") + w + " ") != std::string::npos; };
+            cutStaging = ! kept ("staging"); cutCube = ! kept ("cube");
+            note (std::string ("memory cuts left out by the test: ") + keep);
+        }
         Engine::Config config;
         config.jobSystemThreadCount = 2;                        // (9.3: the engine's workers are limited to two)
         engine = Engine::Builder().backend (Engine::Backend::METAL).config (&config).build();
         if (engine == nullptr) { stats.error = "the 3D engine would not start"; return false; }
 
-        swapChain = layer != nil ? engine->createSwapChain ((__bridge void*) layer, SwapChain::CONFIG_READABLE)
+        // Readable (frames can be copied back for a test's picture) unless LIVEROOM_STAGE_LIVE_SHOTS=0. Outside tests
+        // nothing reads a frame back; what the flag costs is measured in plan 9.11.
+        if (const char* off = std::getenv ("LIVEROOM_STAGE_LIVE_SHOTS"); off != nullptr && off[0] == '0' && layer != nil) readable = false;
+        stats.readable = readable;
+        swapChain = layer != nil ? engine->createSwapChain ((__bridge void*) layer, readable ? SwapChain::CONFIG_READABLE : 0)
                                  : engine->createSwapChain ((uint32_t) width, (uint32_t) height, SwapChain::CONFIG_READABLE);
         renderer = engine->createRenderer();
         scene = engine->createScene();
@@ -658,8 +679,19 @@ struct Live::Impl
         clear.clear = true;
         renderer->setClearOptions (clear);
 
-        NSDictionary* manifest = jsonOf (readFile (options.folder + "/live.json"));
+        // (a test may name its own list of models and settings in place of the folder's live.json: LIVEROOM_STAGE_LIVE_MANIFEST=<file>)
+        const char* ownManifest = std::getenv ("LIVEROOM_STAGE_LIVE_MANIFEST");
+        NSDictionary* manifest = jsonOf (readFile (ownManifest != nullptr ? std::string (ownManifest) : options.folder + "/live.json"));
         if (! [manifest isKindOfClass: [NSDictionary class]]) { manifest = @{}; note ("no live.json: every .glb in the folder, lights from the study"); }
+        // LIVEROOM_STAGE_LIVE_SET="msaa=0 shadowMap=512": numbers put over live.json's, for a test that measures what a setting costs
+        if (const char* set = std::getenv ("LIVEROOM_STAGE_LIVE_SET"))
+        {
+            NSMutableDictionary* changed = [manifest mutableCopy];
+            for (NSString* pair in [[NSString stringWithUTF8String: set] componentsSeparatedByString: @" "])
+                if (NSArray* kv = [pair componentsSeparatedByString: @"="]; kv.count == 2) changed[kv[0]] = @([kv[1] doubleValue]);
+            manifest = changed;
+            note (std::string ("live.json's settings changed by the test: ") + set);
+        }
 
         // the look the room's Cycles pictures are shown with comes with the export (lights.json's "look"); live.json may trim it
         NSDictionary* exported = jsonOf (readFile (options.folder + "/lights.json"));
@@ -679,15 +711,10 @@ struct Live::Impl
         softShadows = [manifest[@"softShadows"] boolValue];
         occlusion = manifest[@"occlusion"] != nil ? (bool) [manifest[@"occlusion"] boolValue] : true;
         depthOfField = manifest[@"depthOfField"] != nil ? (bool) [manifest[@"depthOfField"] boolValue] : true;
-        // Both are off unless asked for (live.json `warmUp`, `trimTargets`; LIVEROOM_STAGE_LIVE_WARM=1, LIVEROOM_STAGE_LIVE_TRIM=1).
-        // Measured in the app on 2026-12-10, before any picture: 545 MB without the warm-up, 723 MB with it, 692 MB with
-        // it and the trim. The warm-up's 150 to 180 MB stay, and whether it removes the late first frame of a move is not
-        // yet measured (a Blender export was running). The trim gave back 112 MB of GPU memory in the engine alone and
-        // little in the app, and its empty frames have not been seen on a real screen.
+        // The warm-up is off unless asked for (live.json `warmUp`, LIVEROOM_STAGE_LIVE_WARM=1): it left 150 to 180 MB
+        // behind in the app (plan 9.11), which the 600 MB limit has no room for.
         warmUpWanted = manifest[@"warmUp"] != nil ? (bool) [manifest[@"warmUp"] boolValue] : false;
-        trimWanted = manifest[@"trimTargets"] != nil ? (bool) [manifest[@"trimTargets"] boolValue] : false;
         if (const char* set = std::getenv ("LIVEROOM_STAGE_LIVE_WARM")) warmUpWanted = set[0] == '1';
-        if (const char* set = std::getenv ("LIVEROOM_STAGE_LIVE_TRIM")) trimWanted = set[0] == '1';
         if (const char* off = std::getenv ("LIVEROOM_STAGE_LIVE_DOF"); off != nullptr && off[0] == '0') depthOfField = false;
 
         look (manifest);
@@ -725,6 +752,7 @@ struct Live::Impl
         }
         grading = builder.build (*engine);
         sceneView->setColorGrading (grading);
+        filmic.forget();                        // (the tables are in the engine's own now: 3 MB)
     }
 
     //==================================================================================================================
@@ -1157,11 +1185,11 @@ struct Live::Impl
         resources = new gltfio::ResourceLoader (resourceConfig);
         shapesOnly = new gltfio::ResourceLoader (resourceConfig);
         stb = gltfio::createStbProvider (engine);
-        ktx = gltfio::createKtx2Provider (engine);
+        // (no reader for KTX2 pictures: the exports have none, ours are KTX 1 read by gearPictures, and making that reader
+        // builds 13.5 MB of tables that then stay for good: measured with heap on 2026-12-10)
         gearPictures = std::make_unique<GearPictures> (*this);     // (ours in place of the reader's own decoder: 9.11's memory cuts)
         resources->addTextureProvider ("image/png", gearPictures.get());
         resources->addTextureProvider ("image/jpeg", gearPictures.get());
-        resources->addTextureProvider ("image/ktx2", ktx);
 
         struct Model { std::string file; double x = 0, y = 0, z = 0, yaw = 0; bool shadows = true, placed = false; };
         std::vector<Model> wanted;
@@ -1452,6 +1480,7 @@ struct Live::Impl
                 skybox = Skybox::Builder().environment (environment).intensity (strength).build (*engine);
                 scene->setSkybox (skybox);
             }
+            else if (cutCube) { engine->destroy (environment); environment = nullptr; }      // (only the two filtered from it are used again)
         }
         else
         {
@@ -1641,25 +1670,6 @@ struct Live::Impl
         sceneView->setDepthOfFieldOptions (dof);
     }
 
-    /** Gives back the render targets the engine keeps for frames it is no longer drawing (another tier's sizes, the
-        depth of field's, the warm-up's). The engine drops them only as frames go by, and at rest no frame goes by: so
-        when the room comes to rest, frames with nothing in them are counted off. Off unless asked for
-        (LIVEROOM_STAGE_LIVE_TRIM=1): see where the switch is read. */
-    void trimTargets()
-    {
-        if (! trimWanted || ! untrimmed) return;
-        // (frames with nothing drawn in them: the engine counts them, drops what it has not used for some frames, and
-        // with no pass to the screen no picture is handed to the window)
-        for (int i = 0; i < 36; ++i)
-        {
-            renderer->beginFrame (swapChain);
-            renderer->endFrame();
-            if (i % 6 == 5) engine->flushAndWait();        // (or the engine's own record of frame times fills up and it says so)
-        }
-        engine->flushAndWait();
-        untrimmed = false;
-    }
-
     /** Before the first frame is shown: the whole room drawn once round from its middle at the two tiers a move uses,
         black, so that everything the GPU prepares on first use (each material's programs at each tier, every shadow map,
         every picture's first upload) is prepared before the first move and not in its first frames. Measured before
@@ -1692,11 +1702,9 @@ struct Live::Impl
                 renderer->endFrame();
                 engine->flushAndWait();
                 ++drawn;
-                untrimmed = true;
             }
         }
         engine->flushAndWait();
-        trimTargets();
         camera->setExposure (1.0f);
         pose = kept; inMove = wasMoving;
         applyTier (keptTier);
@@ -1767,7 +1775,7 @@ struct Live::Impl
                         for (const auto& b : gearBoxes)  keepOut.push_back (path::grown (b, keepOutMargin));
                         for (const auto& b : extraBoxes) keepOut.push_back (path::grown (b, keepOutMargin));
                         moveRoute = path::route (moveFrom, moveTo, keepOut, roomInside);
-                        moveSeconds = std::max (0.01, wish.move->second); moveStart = Clock::now(); inMove = true; wish.move.reset(); hadFrame = false;
+                        moveSeconds = std::max (0.01, wish.move->second); moveStart = Clock::now(); inMove = true; wish.move.reset(); hadFrame = false; moveFrame = 0; skippedSince = false;
                         // no way round that stays out of everything (the table has one: from a pedal straight to behind the kit):
                         // a cut, never a flight through gear. The Stage is to go by way of the player's view instead (L3).
                         if (! moveRoute.clear) { pose = moveEnd; inMove = false; settle = std::max (settle, 2); }
@@ -1776,7 +1784,7 @@ struct Live::Impl
                     wish.controls.clear();
                     for (auto& s : wish.shots) shots.push_back (std::move (s));
                     wish.shots.clear();
-                    if (wish.resetStats) { frameMs.clear(); gpuMs.clear(); intervalMs.clear(); stats.slowFrames = 0; wish.resetStats = false; }
+                    if (wish.resetStats) { frameMs.clear(); gpuMs.clear(); intervalMs.clear(); stats.slowFrames = 0; stats.gapsOver25 = 0; stats.skippedFrames = 0; stats.gaps.clear(); wish.resetStats = false; }
                     if (! wish.strip.empty()) { stripFolder = std::move (wish.strip); wish.strip.clear(); stripCount = 0; stripAfter = 0; }
                     wantedTier = wish.tier;
                     cheapMoves = wish.cheapMoves;
@@ -1816,7 +1824,6 @@ struct Live::Impl
                 if (renderer->beginFrame (swapChain))
                 {
                     renderer->render (sceneView);
-                    untrimmed = true;
                     if (! stripFolder.empty() && ((inMove && moveT >= 0.9) || (! inMove && stripCount > 0)))
                     {
                         char name[96];
@@ -1847,9 +1854,31 @@ struct Live::Impl
                     stats.lastFrameMs = took;
                     stats.slowFrames += took > 25.0 ? 1 : 0;
                     ++stats.frames;
-                    if (hadFrame && inMove) intervalMs.push_back (msSince (lastFrameEnd));
+                    if (inMove) ++moveFrame;
+                    if (hadFrame && inMove)
+                    {
+                        const auto gap = msSince (lastFrameEnd);
+                        intervalMs.push_back (gap);
+                        if (gap > 25.0)
+                        {
+                            ++stats.gapsOver25;
+                            if (stats.gaps.size() < 8)
+                            {
+                                char why[200];
+                                if (skippedSince)           std::snprintf (why, sizeof (why), "the engine said to skip the frame before it (its GPU work was behind)");
+                                else if (wokeLateMs > 4.0)  std::snprintf (why, sizeof (why), "the render thread woke %.1f ms late", wokeLateMs);
+                                else if (took > 8.0)        std::snprintf (why, sizeof (why), "the frame took the render thread %.1f ms to hand over", took);
+                                else                        std::snprintf (why, sizeof (why), "no cause seen by the render thread");
+                                char line[280];
+                                std::snprintf (line, sizeof (line), "%.1f ms before frame %d of a move, tier %d: %s", gap, moveFrame, tier, why);
+                                stats.gaps.push_back (line);
+                            }
+                        }
+                    }
+                    skippedSince = false;
                     lastFrameEnd = Clock::now(); hadFrame = true;
                     if (! stats.ready) { engine->flushAndWait(); stats.ready = true; stats.loadMs = msSince (started); }
+
 
                     for (const auto& info : renderer->getFrameInfoHistory (8))
                         if (info.frameId > lastGpuFrame && info.gpuFrameDuration > 0)
@@ -1861,13 +1890,19 @@ struct Live::Impl
                     if (gpuMs.size() > 20000)   { gpuMs.erase (gpuMs.begin(), gpuMs.begin() + 10000); }
                     if (intervalMs.size() > 20000) { intervalMs.erase (intervalMs.begin(), intervalMs.begin() + 10000); }
                 }
+                else if (inMove) { ++stats.skippedFrames; skippedSince = true; }
                 if (! inMove && settle > 0) --settle;
-                if (! inMove && settle == 0 && shots.empty()) trimTargets();        // (coming to rest)
+                // Ten more frames of the first still, so that the engine gives back the buffers each picture went to the GPU
+                // through: it does so only after ten more frames have been drawn, and at rest none is (110 MB until the
+                // first move otherwise; measured with the engine alone, plan 9.11). Counted as drawn, not as ticks, the
+                // engine being free to skip a tick; given up after two seconds of ticks.
+                if (cutStaging && stats.ready && stats.frames < 14 && ++loadingTicks < 120) settle = std::max (settle, 1);
                 publish();
 
                 // one frame per display refresh while something moves; nothing at all at rest
                 nextTick = std::max (nextTick + std::chrono::microseconds (16667), Clock::now() - std::chrono::milliseconds (4));
-                if (inMove || settle > 0) std::this_thread::sleep_until (nextTick);
+                if (inMove || settle > 0) { std::this_thread::sleep_until (nextTick); wokeLateMs = std::max (0.0, msSince (nextTick)); }
+                else wokeLateMs = 0.0;
             }
         }
 
@@ -1890,7 +1925,7 @@ struct Live::Impl
         if (loader != nullptr) gltfio::AssetLoader::destroy (&loader);
         delete names;
         engine->destroy (indirect); engine->destroy (skybox);
-        engine->destroy (reflections); engine->destroy (irradiance); engine->destroy (environment);
+        engine->destroy (reflections); engine->destroy (irradiance); if (environment != nullptr) engine->destroy (environment);
         engine->destroy (grading);
         engine->destroy (sceneView); engine->destroy (scene); engine->destroy (renderer);
         engine->destroyCameraComponent (cameraEntity);
@@ -1964,6 +1999,12 @@ Live::Live (const Options& o) : impl (std::make_unique<Impl>())
         impl->view = [[LiveRoomMetalView alloc] initWithFrame: NSMakeRect (0, 0, 100, 100)];
         impl->layer = (CAMetalLayer*) [impl->view.layer retain];
         impl->layer.drawableSize = CGSizeMake (o.width, o.height);
+        // The window keeps three pictures in turn (the layer's own default), each the room area's size: 16 MB at
+        // 2880 x 1428. Two would do at one frame a refresh and save one, and LIVEROOM_STAGE_LIVE_DRAWABLES=2 asks for
+        // that; it is not the default because the frame test did not show it free (plan 9.11: one late frame in eight
+        // runs of the first moves with two, none in eight with three).
+        if (const char* two = std::getenv ("LIVEROOM_STAGE_LIVE_DRAWABLES"); two != nullptr && two[0] == '2') impl->layer.maximumDrawableCount = 2;
+        if (const char* off = std::getenv ("LIVEROOM_STAGE_LIVE_SHOTS"); off != nullptr && off[0] == '0') impl->layer.framebufferOnly = YES;
     }
     impl->thread = std::thread ([p = impl.get()] { p->run(); });
 }
@@ -2059,6 +2100,15 @@ void Live::shot (const std::string& file)
 }
 
 int Live::shotsWritten() const   { return impl->shotsDone.load(); }
+
+double gpuAllocatedMB()
+{
+    @autoreleasepool
+    {
+        id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+        return device != nil ? (double) device.currentAllocatedSize / 1048576.0 : 0.0;
+    }
+}
 
 LiveStats Live::stats() const    { const std::lock_guard<std::mutex> guard (impl->lock); return impl->published; }
 

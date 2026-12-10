@@ -295,6 +295,11 @@ String StageLiveView::test (const StringArray& w)
         group ("gpuMs", s.medianGpuMs, s.p95GpuMs, s.worstGpuMs);
         group ("intervalMs", s.medianIntervalMs, 0.0, s.worstIntervalMs);
         root->setProperty ("slowFrames", s.slowFrames);
+        root->setProperty ("gapsOver25", s.gapsOver25);
+        root->setProperty ("skippedFrames", s.skippedFrames);
+        { Array<var> gaps; for (const auto& g : s.gaps) gaps.add (String (g)); root->setProperty ("gaps", gaps); }
+        root->setProperty ("gpuMB", stage::gpuAllocatedMB());
+        root->setProperty ("readable", s.readable);
         root->setProperty ("renderThreadCpuSeconds", s.renderThreadCpuSeconds);
         root->setProperty ("loadMs", s.loadMs);
         root->setProperty ("triangles", (int64) s.triangles);
