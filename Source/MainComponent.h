@@ -679,6 +679,7 @@ private:
     Component::SafePointer<DialogWindow> drumWindow;   // see showDrumNotes
     Component::SafePointer<DialogWindow> hatWindow;    // see showHatPedal
     int ticks = 0;
+    std::unique_ptr<class PluginEmbedTrial> embedTrial;   // EMBED TRIAL (PluginEmbedTrial.h): null unless a test copy asks for it
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };

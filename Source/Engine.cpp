@@ -1954,6 +1954,9 @@ void Engine::loadEffect (const PluginDescription& desc, std::function<void (std:
 
 void Engine::clearPlugin (Member& m)
 {
+    if (onPluginGoing != nullptr)
+        onPluginGoing (m.id);   // EMBED TRIAL: an editor standing in the Stage goes before its plugin does
+
     m.window.reset();
     ++m.loadSerial;
     m.loading = false;
@@ -1998,6 +2001,9 @@ void Engine::openEditor (Member& m)
 
     if (auto* p = m.processor())
     {
+        if (onPluginGoing != nullptr)
+            onPluginGoing (m.id);   // EMBED TRIAL: a plugin has one editor; the one standing in the Stage goes, or this window would be a list of sliders
+
         const auto id = m.id;
         m.window = std::make_unique<PluginWindow> (m.name + " - " + p->getName(), *p,
                                                    [this, id]

@@ -6,6 +6,7 @@
 #include "MixerPanel.h"
 #include "StagePanel.h"
 #include "StageArt.h"
+#include "PluginEmbedTrial.h"   // EMBED TRIAL
 
 namespace
 {
@@ -1963,6 +1964,13 @@ MainComponent::MainComponent()
     }
    #endif
 
+    // EMBED TRIAL (PluginEmbedTrial.h): only in a test copy started with LIVEROOM_EMBED_TRIAL=1
+    if (PluginEmbedTrial::wanted())
+    {
+        embedTrial = std::make_unique<PluginEmbedTrial> (engine, stage->room, *this, [this] { return stage->selected(); }, [this] (int id) { stage->select (id); });
+        engine.onPluginGoing = [this] (int id) { embedTrial->pluginGoing (id); };
+    }
+
     // Developer aid, only in a test copy: the Studio's test driver (StudioTest.cpp) lives in the Studio tab, so open it.
     if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty() && SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_TEST", {}).isNotEmpty())
         MessageManager::callAsync ([safe = SafePointer<MainComponent> (this)] { if (safe != nullptr) safe->showStudio(); });
@@ -1980,6 +1988,8 @@ MainComponent::~MainComponent()
    #endif
 
     setApplicationCommandManagerToWatch (nullptr);
+    engine.onPluginGoing = nullptr;   // EMBED TRIAL
+    embedTrial.reset();               // (its editors go before the Stage and the engine do)
     studioView.reset();   // (it listens to the engine, so it goes first)
     engine.studio().removeChangeListener (this);
     engine.removeChangeListener (this);
@@ -2449,6 +2459,12 @@ void MainComponent::showMixer (bool show, int mixOwnerId)
 
 bool MainComponent::testWindow (const StringArray& words, String& result)
 {
+    if (words[0] == "embed" && embedTrial != nullptr)   // EMBED TRIAL: embed <verb> ... (PluginEmbedTrial::test)
+    {
+        result = embedTrial->test (words);
+        return true;
+    }
+
     if (words[0] == "hover")   // hover <x> <y> (window coordinates): as if the pointer rested there, for the help line
     {
         const Point<int> at (words[1].getIntValue(), words[2].getIntValue());

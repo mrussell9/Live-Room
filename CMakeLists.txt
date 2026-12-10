@@ -23,6 +23,7 @@ target_sources(LiveRoom PRIVATE
     Source/Main.cpp
     Source/Engine.cpp
     Source/PluginPedals.cpp
+    Source/PluginEmbedTrial.cpp   # EMBED TRIAL (with the .mm below)
     Source/MainComponent.cpp
     Source/ChannelStrip.cpp
     Source/MixerPanel.cpp
@@ -52,6 +53,7 @@ target_sources(LiveRoom PRIVATE
     Source/Studio/StudioView.cpp
     Source/Studio/TrackHeader.cpp
     Source/Studio/TransportBar.cpp
+    Source/PluginEmbedTrial.mm
     Source/Snapshot.mm)
 
 # Artwork rendered by art/render.py

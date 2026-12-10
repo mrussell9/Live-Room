@@ -621,6 +621,7 @@ public:
         recalled or the audio device changes (member id 0 = anything might), so a recording can be finished first.
     */
     std::function<void (int memberId)> onBandChanging;
+    std::function<void (int memberId)> onPluginGoing;   // EMBED TRIAL (PluginEmbedTrial.h): a plugin is about to be taken away, or its own window opened; unset outside the trial
 
     void setPlaying (bool);
     void setBpm (float);
