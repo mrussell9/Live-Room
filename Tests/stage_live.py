@@ -34,6 +34,7 @@ SECONDS = float(option('--seconds', 1, '60'))
 BAND = option('--band', 0, False)
 TIER = option('--tier', 1, None)                # hold this tier (0 full, 1, 2) for the audio halves, the frames and the knob, in place of the view's own choice
 FRAMES = option('--frames', 0, False)           # six pictures along the move home -> guitar1 -> pedal_od1 (the export's cameras), into OUT/owner
+STRIP = option('--strip', 2, None)              # <from> <to>: every frame around the end of that move (drawn at tier 1, its still at the full tier), into OUT/strip
 ROUNDS = int(option('--rounds', 1, '1'))       # the at-rest and moving halves alternate this many times (plan 9.3's long test: --band --seconds 60 --rounds 5)
 
 def blender_running():
@@ -179,6 +180,26 @@ try:
     print('        %s triangles, %s objects, %s lights (%s with shadows), drawn at %s x %s' % (s.get('triangles'), s.get('objects'), s.get('lights'), s.get('shadowedLights'), s.get('width'), s.get('height')))
     figures['loaded'] = {k: s.get(k) for k in ('loadMs', 'triangles', 'objects', 'lights', 'shadowedLights', 'width', 'height', 'notes')}
     check('the overlay (Live Room\'s own interface over the engine\'s view) is on the window', s.get('overlayOnDesktop'), s.get('overlayBounds'))
+
+    if STRIP:
+        folder = OUT + '/strip_%s_%s' % tuple(STRIP)
+        os.makedirs(folder, exist_ok=True)
+        for f in os.listdir(folder):
+            if f.startswith('strip_') and f.endswith('.png'): os.remove(os.path.join(folder, f))
+        room('tier 0'); room('cheapmoves on'); room('view %s' % STRIP[0], wait=1500)
+        room('strip ' + folder); room('view %s 6.0' % STRIP[1], wait=6000)       # (slow: writing a frame takes about 0.4 s, and the move runs by the clock)
+        for _ in range(60):
+            time.sleep(0.5)
+            if len([f for f in os.listdir(folder) if f.startswith('strip_')]) >= 24 and not stats()['moving']: break
+        time.sleep(1.0)
+        made = sorted(f for f in os.listdir(folder) if f.startswith('strip_'))
+        check('the frames around the end of the move were written', len(made) >= 24, '%d in %s' % (len(made), folder))
+        print('        ' + ' '.join(f[6:-4] for f in made))
+        # the same still at tier 1, to tell what the change of tier alone does (the last moving frame is not quite at the end)
+        room('cheapmoves off'); room('tier 1', wait=400); room('shot %s/still_tier1.png' % folder, wait=1500)
+        room('tier 0', wait=400); room('shot %s/still_tier0.png' % folder, wait=1500)
+        room('tier auto'); room('cheapmoves auto')
+        raise SystemExit(1 if failures else 0)
 
     # 2. nothing is drawn at rest
     room('view home_a', wait=1500)

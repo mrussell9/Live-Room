@@ -3,7 +3,7 @@
 Cycles picture by numbers instead of by eye. No engine, no app: it only reads PNG files (8 bits, RGB or RGBA).
 
     python3 Tests/stage_live_patches.py <x,y[,r]> [<x,y[,r]> ...] -- <picture.png> [<picture.png> ...]
-    python3 Tests/stage_live_patches.py --sheet <out.png> <x0,y0,x1,y1> <picture.png> [<picture.png> ...]
+    python3 Tests/stage_live_patches.py --sheet <out.png> <x0,y0,x1,y1> [--zoom N] <picture.png> [<picture.png> ...]
 
 The second form cuts the same part out of each picture and sets the parts side by side, two across, in one picture to
 look at (the first is top left).
@@ -72,13 +72,13 @@ def write_png(path, w, h, rows):
     open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b''))
 
 
-def sheet(out, box, paths, across=2):
+def sheet(out, box, paths, across=2, zoom=1):
     """The same part (x0,y0,x1,y1 as fractions) of several pictures of one size, set side by side with a white line between."""
     tiles = []
     for path in paths:
         w, h, bpp, rows = read_png(path)
         x0, y0, x1, y1 = int(box[0] * w), int(box[1] * h), int(box[2] * w), int(box[3] * h)
-        tiles.append([bytearray(b''.join(bytes(rows[y][x * bpp:x * bpp + 3]) for x in range(x0, x1))) for y in range(y0, y1)])
+        tiles.append([bytearray(b''.join(bytes(rows[y][x * bpp:x * bpp + 3]) * zoom for x in range(x0, x1))) for y in range(y0, y1) for _ in range(zoom)])
     tw, th = len(tiles[0][0]) // 3, len(tiles[0])
     lines = []
     for r in range(0, len(tiles), across):
@@ -95,7 +95,9 @@ def sheet(out, box, paths, across=2):
 if __name__ == '__main__':
     args = sys.argv[1:]
     if args and args[0] == '--sheet':       # --sheet <out.png> <x0,y0,x1,y1> <picture.png> ...
-        sheet(args[1], [float(v) for v in args[2].split(',')], args[3:]); sys.exit(0)
+        zoom = 1
+        if '--zoom' in args: i = args.index('--zoom'); zoom = int(args[i + 1]); del args[i:i + 2]       # each pixel drawn zoom x zoom
+        sheet(args[1], [float(v) for v in args[2].split(',')], args[3:], zoom=zoom); sys.exit(0)
     if '--' not in args: sys.exit(__doc__)
     spots = [tuple(float(v) for v in a.split(',')) for a in args[:args.index('--')]]
     for path in args[args.index('--') + 1:]:

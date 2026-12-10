@@ -37,6 +37,11 @@ static bool poseOf (NSDictionary* study, const char* name, stage::Pose& p)
         NSNumber* stop = [c[@"fStop"] isKindOfClass: [NSNumber class]] ? c[@"fStop"] : nil;     // (the export writes null for "everything sharp")
         p.focusDistance = stop.doubleValue > 0.0 ? [c[@"focusDistance"] doubleValue] : 0.0;
         p.fStop = stop != nil ? stop.doubleValue : 4.0;
+        p.subject = std::sqrt (dx * dx + dy * dy + dz * dz);
+        p.closeUp = c[@"closeUp"] != nil ? [c[@"closeUp"] doubleValue] : (std::strncmp (name, "pedal", 5) == 0 ? 1.0 : 0.0);
+        for (NSArray* b in c[@"keep"])
+            if ([b isKindOfClass: [NSArray class]] && b.count == 6)
+                p.keep.push_back ({ [b[0] doubleValue], [b[1] doubleValue], [b[2] doubleValue], [b[3] doubleValue], [b[4] doubleValue], [b[5] doubleValue] });
         return true;
     }
     if (! [v isKindOfClass: [NSDictionary class]]) return false;
@@ -67,6 +72,42 @@ int main (int argc, char** argv)
         o.folder = argv[1]; o.studyFile = argv[2]; o.width = std::atoi (argv[4]); o.height = std::atoi (argv[5]); o.headless = true;
         stage::Live live (o);
         if (argc > 9) live.setTier (std::atoi (argv[9]));
+
+        // Aids for settling the camera rules and the close-up's light by eye, all as numbers separated by spaces:
+        //   STAGE_LIVE_CLOSELIGHT  watts r g b [right up back [reach [cone [size]]]]
+        //   STAGE_LIVE_SAFE        left top right bottom (fractions of the picture the interface covers)
+        //   STAGE_LIVE_KEEP        boxes (six numbers each) the first view must hold whole;  STAGE_LIVE_KEEP2: the second view's
+        //   STAGE_LIVE_KEEPOUT     boxes the camera must not fly through (the kit's stand-in)
+        //   STAGE_LIVE_ALONG       "<n> <file prefix>": n pictures along a slow move from the first view to the second
+        const auto numbers = [] (const char* name)
+        {
+            std::vector<double> v;
+            if (const char* text = std::getenv (name))
+                for (NSString* word in [[NSString stringWithUTF8String: text] componentsSeparatedByCharactersInSet: [NSCharacterSet whitespaceCharacterSet]])
+                    if (word.length > 0) v.push_back (word.doubleValue);
+            return v;
+        };
+        const auto boxes = [&numbers] (const char* name)
+        {
+            std::vector<stage::Box> b;
+            const auto v = numbers (name);
+            for (size_t i = 0; i + 5 < v.size(); i += 6) b.push_back ({ v[i], v[i + 1], v[i + 2], v[i + 3], v[i + 4], v[i + 5] });
+            return b;
+        };
+        if (const auto v = numbers ("STAGE_LIVE_CLOSELIGHT"); ! v.empty())
+        {
+            stage::Live::CloseUpLight l;
+            l.watts = v[0];
+            if (v.size() > 3) { l.r = (float) v[1]; l.g = (float) v[2]; l.b = (float) v[3]; }
+            if (v.size() > 6) { l.right = v[4]; l.up = v[5]; l.back = v[6]; }
+            if (v.size() > 7) l.reachM = v[7];
+            if (v.size() > 8) l.coneDeg = v[8];
+            if (v.size() > 9) l.sizeM = v[9];
+            live.setCloseUpLight (l);
+        }
+        if (const auto v = numbers ("STAGE_LIVE_SAFE"); v.size() == 4) live.setSafeArea (v[0], v[1], v[2], v[3]);
+        if (const auto b = boxes ("STAGE_LIVE_KEEP"); ! b.empty()) first.keep = b;
+        if (const auto b = boxes ("STAGE_LIVE_KEEPOUT"); ! b.empty()) live.setKeepOut (b);
         live.show (first);
         const auto wait = [&] (auto done, double seconds)
         {
@@ -85,7 +126,39 @@ int main (int argc, char** argv)
         std::printf ("{\"wrote\": %s, \"loadMs\": %.0f, \"triangles\": %lld, \"objects\": %d, \"lights\": %d, \"shadowed\": %d, \"width\": %d, \"height\": %d, \"tier\": %d",
                      wrote ? "true" : "false", s.loadMs, s.triangles, s.renderables, s.lights, s.shadowedLights, s.width, s.height, s.tier);
 
-        if (argc > 8 && poseOf (study, argv[7], second))
+        std::printf (", \"lensMm\": %.2f, \"rigWhole\": %s", s.lensMm, s.rigWhole ? "true" : "false");
+        std::printf (", \"placed\": {");
+        for (size_t i = 0; i < s.placed.size(); ++i)
+            std::printf ("%s\"%s\": [%.3f, %.3f, %.3f, %.3f, %.3f, %.3f]", i ? ", " : "", s.placed[i].first.c_str(), s.placed[i].second.x0, s.placed[i].second.y0, s.placed[i].second.z0,
+                         s.placed[i].second.x1, s.placed[i].second.y1, s.placed[i].second.z1);
+        std::printf ("}");
+
+        if (const auto v = numbers ("STAGE_LIVE_ALONG"); argc > 7 && ! v.empty() && poseOf (study, argv[7], second))
+        {
+            // pictures along the move, taken while it runs slowly (the engine writes the frame it has just drawn)
+            if (const auto b = boxes ("STAGE_LIVE_KEEP2"); ! b.empty()) second.keep = b;
+            if (const auto d = numbers ("STAGE_LIVE_SUBJECT2"); ! d.empty()) second.subject = d[0];     // (metres to what the second view looks at, for a study view that does not say)
+            NSArray* words = [[NSString stringWithUTF8String: std::getenv ("STAGE_LIVE_ALONG")] componentsSeparatedByString: @" "];
+            const int n = std::max (2, (int) v[0]);
+            const double seconds = 2.0 * n;
+            live.moveTo (second, seconds);
+            const auto began = std::chrono::steady_clock::now();
+            std::printf (", \"along\": [");
+            for (int i = 1; i <= n; ++i)
+            {
+                // (the last is taken after the move has ended: the view at rest)
+                std::this_thread::sleep_until (began + std::chrono::duration_cast<std::chrono::steady_clock::duration> (std::chrono::duration<double> (seconds * i / n + (i == n ? 0.6 : 0.0))));
+                const auto before = live.shotsWritten();
+                live.shot ([[NSString stringWithFormat: @"%@_%d.png", words.lastObject, i] UTF8String]);
+                wait ([&] { return live.shotsWritten() > before; }, 20.0);
+                const auto p = live.poseNow();
+                std::printf ("%s[%.2f, %.2f, %.2f, %.0f, %.0f]", i > 1 ? ", " : "", p.x, p.y, p.z, p.heading, p.pitch);
+            }
+            const auto r = live.stats();
+            std::printf ("], \"route\": {\"turnDeg\": %.0f, \"liftDeg\": %.0f, \"backOff\": %.2f, \"metres\": %.2f, \"clear\": %s, \"blocked\": %d}",
+                         r.routeTurnDeg, r.routeLiftDeg, r.routeBackOff, r.routeMetres, r.routeClear ? "true" : "false", r.routeBlocked);
+        }
+        else if (argc > 8 && poseOf (study, argv[7], second))
         {
             const double seconds = std::atof (argv[8]);
             std::this_thread::sleep_for (std::chrono::milliseconds (300));

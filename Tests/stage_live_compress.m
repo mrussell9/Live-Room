@@ -1,13 +1,16 @@
 /*  Writes GPU-compressed copies of the pictures inside a live room export's models, so the engine never opens a picture
     out to 4 bytes a pixel (plan 9.6 and 9.11: the trial room's 51 PNG pictures cost 990 MB that way).
 
-        stage_live_compress <export folder> [--block8 <part of a name>[,<part>...]] --maps
+        stage_live_compress <export folder> [--block8 <part of a name>[,<part>...]] [--plain <part of a name>[,...]] --maps
+        stage_live_compress <export folder> --lights
         stage_live_compress <export folder> [--block8 <part of a name>[,<part>...]] <model.glb> [<model.glb> ...]
 
     --maps is for the export as delivered: every picture once, as maps/<name>.png, named by the models; the compressed
     copy is compressed/<name>.ktx. The second form is for a model that carries its pictures inside it.
         stage_live_compress --astc <file.png> <out.astc>
 
+    --plain: pictures whose name holds one of these words get no compressed copy (and lose one they had): the engine then
+    decodes the PNG and sends it uncompressed, four times the memory. For a lettering map, if 4 x 4 blocks blur the words.
     --block8: pictures whose name holds one of these words (say _orm, or a material's name) are written as ASTC 8 x 8
     (2 bits a pixel) in place of 4 x 4 (8 bits). macOS's encoder offers those two sizes and no 6 x 6.
 
@@ -77,6 +80,78 @@ static CGImageRef imageOf (NSData* encoded)
     return image;
 }
 
+/** A light picture (.exr: a lightmap, the surroundings) as the GPU keeps it, every size of it: 11, 11 and 10 bits of
+    float in 4 bytes a pixel (GL_R11F_G11F_B10F), in a KTX 1 file. The engine then maps the file and sends it as it is,
+    where it used to decode the .exr on the heap at every start (a 2048 x 2048 lightmap: 33 MB of half floats, 17 MB
+    packed and ImageIO's own buffers, all freed afterwards but counted against the app until the system wants them). */
+static uint32_t packFloat (float v, int mantissaBits)
+{
+    const float scale = (float) (1 << mantissaBits);
+    const uint32_t most = (30u << mantissaBits) | ((1u << mantissaBits) - 1u);
+    if (! (v > 0.0f)) return 0;
+    int e = 0;
+    const float m = frexpf (v, &e);
+    int exponent = e + 14;
+    if (exponent <= 0) return MIN ((uint32_t) (v * scale * 16384.0f + 0.5f), (1u << mantissaBits));
+    int mantissa = (int) ((m * 2.0f - 1.0f) * scale + 0.5f);
+    if (mantissa >= (1 << mantissaBits)) { mantissa = 0; ++exponent; }
+    if (exponent >= 31) return most;
+    return ((uint32_t) exponent << mantissaBits) | (uint32_t) mantissa;
+}
+
+static NSData* floatKtxOf (NSString* path, size_t* wOut, size_t* hOut, int* levelsMade)
+{
+    CGImageSourceRef source = CGImageSourceCreateWithURL ((__bridge CFURLRef) [NSURL fileURLWithPath: path], NULL);
+    if (source == NULL) return nil;
+    CGImageRef image = CGImageSourceCreateImageAtIndex (source, 0, NULL);
+    CFRelease (source);
+    if (image == NULL) return nil;
+    size_t w = CGImageGetWidth (image), h = CGImageGetHeight (image);
+    float* rgba = calloc (w * h, 16);
+    CGColorSpaceRef space = CGColorSpaceCreateWithName (kCGColorSpaceExtendedLinearSRGB);
+    CGContextRef ctx = CGBitmapContextCreate (rgba, w, h, 32, w * 16, space,
+                                              (CGBitmapInfo) ((uint32_t) kCGBitmapFloatComponents | (uint32_t) kCGBitmapByteOrder32Little | (uint32_t) kCGImageAlphaNoneSkipLast));
+    CGColorSpaceRelease (space);
+    if (ctx == NULL) { free (rgba); CGImageRelease (image); return nil; }
+    CGContextSetBlendMode (ctx, kCGBlendModeCopy);
+    CGContextDrawImage (ctx, CGRectMake (0, 0, (CGFloat) w, (CGFloat) h), image);
+    CGContextRelease (ctx);
+    CGImageRelease (image);
+
+    uint32_t levels = 1;
+    while ((w >> levels) > 0 || (h >> levels) > 0) ++levels;
+    static const uint8_t magic[12] = { 0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n' };
+    const uint32_t head[13] = { 0x04030201, 0x8C3B /* UNSIGNED_INT_10F_11F_11F_REV */, 4, 0x1907 /* RGB */, 0x8C3A /* R11F_G11F_B10F */, 0x1907, (uint32_t) w, (uint32_t) h, 0, 0, 1, levels, 0 };
+    NSMutableData* file = [NSMutableData dataWithBytes: magic length: 12];
+    [file appendBytes: head length: sizeof (head)];
+    *wOut = w; *hOut = h;
+    for (uint32_t level = 0; level < levels; ++level)
+    {
+        const uint32_t size = (uint32_t) (w * h * 4);
+        [file appendBytes: &size length: 4];
+        uint32_t* packed = malloc (size);
+        for (size_t i = 0; i < w * h; ++i)
+            packed[i] = packFloat (rgba[i * 4], 6) | (packFloat (rgba[i * 4 + 1], 6) << 11) | (packFloat (rgba[i * 4 + 2], 5) << 22);
+        [file appendBytes: packed length: size];
+        free (packed);
+        if (level + 1 == levels) break;
+        // the next size down: the mean of each two by two (light adds, so a plain mean is right)
+        const size_t nw = MAX ((size_t) 1, w / 2), nh = MAX ((size_t) 1, h / 2);
+        float* next = calloc (nw * nh, 16);
+        for (size_t y = 0; y < nh; ++y)
+            for (size_t x = 0; x < nw; ++x)
+                for (int c = 0; c < 3; ++c)
+                {
+                    const size_t x0 = MIN (w - 1, x * 2), x1 = MIN (w - 1, x * 2 + 1), y0 = MIN (h - 1, y * 2), y1 = MIN (h - 1, y * 2 + 1);
+                    next[(y * nw + x) * 4 + c] = 0.25f * (rgba[(y0 * w + x0) * 4 + c] + rgba[(y0 * w + x1) * 4 + c] + rgba[(y1 * w + x0) * 4 + c] + rgba[(y1 * w + x1) * 4 + c]);
+                }
+        free (rgba); rgba = next; w = nw; h = nh;
+    }
+    free (rgba);
+    *levelsMade = (int) levels;
+    return file;
+}
+
 static NSData* ktxOf (CGImageRef image, int* levelsMade, int block)
 {
     const size_t w = CGImageGetWidth (image), h = CGImageGetHeight (image);
@@ -126,9 +201,32 @@ int main (int argc, const char** argv)
         const CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
 
         NSArray* coarse = @[];
+        NSArray* plain = @[];       // (--plain: pictures left without a compressed copy, which the engine then sends uncompressed: for lettering, if 4 x 4 blurs it)
         for (int a = 2; a < argc; ++a)
         {
             if (strcmp (argv[a], "--block8") == 0 && a + 1 < argc) { coarse = [@(argv[++a]) componentsSeparatedByString: @","]; continue; }
+            if (strcmp (argv[a], "--plain") == 0 && a + 1 < argc)  { plain = [@(argv[++a]) componentsSeparatedByString: @","]; continue; }
+            if (strcmp (argv[a], "--lights") == 0)
+            {
+                // the export's light pictures (lightmap_<n>.exr, environment.exr): compressed/<name>.ktx, as the GPU keeps them
+                for (NSString* file in [[[NSFileManager defaultManager] contentsOfDirectoryAtPath: folder error: nil] sortedArrayUsingSelector: @selector (compare:)])
+                {
+                    if (! [file.pathExtension.lowercaseString isEqualToString: @"exr"]) continue;
+                    @autoreleasepool
+                    {
+                        size_t w = 0, h = 0; int levels = 0;
+                        NSData* ktx = floatKtxOf ([folder stringByAppendingPathComponent: file], &w, &h, &levels);
+                        NSString* name = [file.stringByDeletingPathExtension stringByAppendingPathExtension: @"ktx"];
+                        if (ktx == nil || ! [ktx writeToFile: [outFolder stringByAppendingPathComponent: name] atomically: YES]) { ++failed; printf ("FAILED  %s\n", name.UTF8String); }
+                        else
+                        {
+                            ++written; ktxBytes += (long long) ktx.length;
+                            printf ("%-44s %5zu x %-5zu %2d sizes  small floats  %7.2f MB\n", name.UTF8String, w, h, levels, (double) ktx.length / 1e6);
+                        }
+                    }
+                }
+                continue;
+            }
             if (strcmp (argv[a], "--maps") == 0)
             {
                 // the export's own layout: every picture once, as maps/<name>.png, named by the models; the copy is compressed/<name>.ktx
@@ -136,6 +234,16 @@ int main (int argc, const char** argv)
                 for (NSString* file in [[[NSFileManager defaultManager] contentsOfDirectoryAtPath: maps error: nil] sortedArrayUsingSelector: @selector (compare:)])
                 {
                     if (! [file.pathExtension.lowercaseString isEqualToString: @"png"] && ! [file.pathExtension.lowercaseString isEqualToString: @"jpg"]) continue;
+                    {
+                        BOOL left = NO;
+                        for (NSString* word in plain) if (word.length > 0 && [file containsString: word]) left = YES;
+                        if (left)
+                        {
+                            [[NSFileManager defaultManager] removeItemAtPath: [outFolder stringByAppendingPathComponent: [file.stringByDeletingPathExtension stringByAppendingPathExtension: @"ktx"]] error: nil];
+                            printf ("%-44s left plain (no compressed copy)\n", file.UTF8String);
+                            continue;
+                        }
+                    }
                     @autoreleasepool
                     {
                         NSData* encoded = [NSData dataWithContentsOfFile: [maps stringByAppendingPathComponent: file]];

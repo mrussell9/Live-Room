@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 
 #if LIVEROOM_STAGE_LIVE
 
@@ -62,6 +63,8 @@ private:
     bool overlayOn() const   { return overlayWanted; }
     bool overlayWanted = true;
     int manualTier = -1, lateSeen = 0, lateHold = 0;
+    std::map<String, std::vector<stage::Box>> testKeep;      // (tests: what a view must hold whole, until the export's cameras say)
+    int cheapMovesOverride = -1;            // (tests: 0 never, 1 always, -1 the rule: whenever there is a player)
     String heading { "Whole room" };
 };
 

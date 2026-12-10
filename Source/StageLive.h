@@ -27,6 +27,9 @@
 namespace stage
 {
 
+/** A box in the study's metres. */
+struct Box { double x0 = 0, y0 = 0, z0 = 0, x1 = 0, y1 = 0, z1 = 0; };
+
 /** Where the camera is and how it looks, as the study's `views` give it. */
 struct Pose
 {
@@ -36,6 +39,10 @@ struct Pose
     double lensMm = 18.0;                   // on a 36 mm wide frame, as Blender's camera
     double focusDistance = 0.0;             // metres; 0: everything sharp
     double fStop = 4.0;
+    double closeUp = 0.0;                   // 0..1: how much of the close-up's own light this view has (a pedal's view: 1)
+    double subject = 0.0;                   // metres from the camera to what the view looks at (a move turns about it); 0: not given
+    std::vector<Box> keep;                  // what must be whole inside the safe area at any shape of window (plan 9.4: the rig)
+    double shiftX = 0.0, shiftY = 0.0;      // the engine's own: where the middle of the picture is put (the middle of the safe area)
 };
 
 /** What the engine has been doing: read by the tests and by the tier rules. All times in milliseconds. */
@@ -56,6 +63,13 @@ struct LiveStats
     int width = 0, height = 0;              // pixels drawn into
     int tier = 0;
     bool moving = false;
+    double lensMm = 0.0;                    // the lens the last frame was drawn with (the view's own, or wider to keep its rig whole)
+    bool rigWhole = true;                   // false: the view's `keep` does not fit even at the widest lens
+    // the last move's way round (StageLivePath.h): the whole turn, the lift, the backing off, the metres flown, and whether it was clear
+    double routeTurnDeg = 0.0, routeLiftDeg = 0.0, routeBackOff = 0.0, routeMetres = 0.0;
+    bool routeClear = true;
+    int routeBlocked = 0;
+    std::vector<std::pair<std::string, Box>> placed;   // each model's box in the room, as placed (the room itself left out)
     std::vector<std::string> notes;         // what was loaded and what was missing, in words
 };
 
@@ -88,6 +102,32 @@ public:
 
     /** 0: everything. 1: cheaper (a take is being recorded, or the Mac is warm). 2: cheapest (the audio is late, or hot). */
     void setTier (int);
+    /** With players' sound running: a move is drawn at tier 1 whatever the tier set, and the full tier only for the still
+        the move ends on, its extras fading in over 0.3 s (plan 9.3; measured in 9.11: the full tier while moving made
+        some audio blocks half as long again). */
+    void setMovesCheaply (bool);
+    /** Tests: every frame from the last tenth of the next move to 22 frames after it, as strip_<n>_tier<t>_arrive<percent>.png. */
+    void strip (const std::string& folder);
+
+    /** The close-up's own light (plan 9.5): a soft, near-white lamp that travels with the camera and comes up as the
+        camera goes down to a pedal (Pose::closeUp), so that a silver plate reads as silver while the room stays warm
+        round it. All of it is data, so that it can be settled on the real board: watts as Blender's, a linear colour,
+        where the lamp is from the camera (metres to its right, above it, behind it), how far it reaches and how broad it is. */
+    struct CloseUpLight
+    {
+        double watts = 10.0; float r = 1.0f, g = 0.97f, b = 0.93f;
+        double right = 0.0, up = 0.31, back = -0.09;    // (the default is where a plate lying flat mirrors the lamp to the camera of the first pedal view)
+        double reachM = 2.5, coneDeg = 100.0;
+        double sizeM = 0.4;                             // the lamp is five, at the middle and the corners of a square this wide: a soft box, so that a metal plate has something broad to reflect
+    };
+    void setCloseUpLight (const CloseUpLight&);
+
+    /** The part of the room area the interface never covers, as fractions taken off each side (plan 9.4). A view's
+        `keep` is held inside it: the lens widens, the picture is never cut. */
+    void setSafeArea (double left, double top, double right, double bottom);
+    /** Boxes the camera must not pass through, beside the placed gear and the walls, which the engine knows itself
+        (the kit on its riser until the export carries it). As modelled: the engine adds the 30 cm. */
+    void setKeepOut (const std::vector<Box>&);
 
     /** Writes the next finished frame as a PNG (for the tests: what the engine drew, exactly). */
     void shot (const std::string& pngFile);

@@ -95,6 +95,15 @@ bool StageLiveView::poseOf (const String& view, stage::Pose& p) const
         p.lensMm = c["lensMm"];
         p.focusDistance = c.hasProperty ("fStop") && (double) c["fStop"] > 0.0 ? (double) c["focusDistance"] : 0.0;
         p.fStop = c.hasProperty ("fStop") ? (double) c["fStop"] : 4.0;
+        p.subject = std::sqrt (dx * dx + dy * dy + dz * dz);           // (the target is what the view looks at: a move turns about it)
+        p.closeUp = c.hasProperty ("closeUp") ? (double) c["closeUp"] : (view.startsWith ("pedal") ? 1.0 : 0.0);     // (the close-up's own light)
+        // "keep": [[x0, y0, z0, x1, y1, z1], ...]: what must be whole in the picture at any shape of window (plan 9.4; the
+        // export does not write it yet: until it does a test gives it with `keep`)
+        p.keep.clear();
+        if (const auto* keep = c["keep"].getArray())
+            for (const auto& b : *keep)
+                if (b.isArray() && b.size() == 6) p.keep.push_back ({ b[0], b[1], b[2], b[3], b[4], b[5] });
+        if (const auto found = testKeep.find (view); found != testKeep.end()) p.keep = found->second;
         return true;
     }
 
@@ -103,6 +112,10 @@ bool StageLiveView::poseOf (const String& view, stage::Pose& p) const
     p.x = v["pos"][0]; p.y = v["pos"][1]; p.z = v["pos"][2];
     p.heading = v["heading"]; p.pitch = v["pitch"]; p.lensMm = v["lens"];
     p.focusDistance = 0.0;
+    p.subject = 0.0;
+    p.closeUp = 0.0;
+    p.keep.clear();
+    if (const auto found = testKeep.find (view); found != testKeep.end()) p.keep = found->second;
 
     if (v["focus"].isArray())
     {
@@ -185,6 +198,7 @@ void StageLiveView::timerCallback()
     if (stage::thermalLevel() >= 2)     tier = 2;
     if (lateHold > 0)                   tier = 2;
     live->setTier (manualTier >= 0 ? manualTier : tier);
+    live->setMovesCheaply (cheapMovesOverride >= 0 ? cheapMovesOverride == 1 : ! engine.members.isEmpty());      // (any player's sound: plan 9.3)
 }
 
 //==============================================================================
@@ -212,6 +226,30 @@ String StageLiveView::test (const StringArray& w)
         if (overlay != nullptr) { overlay->heading = heading; overlay->tag = heading == "Whole room" ? String() : String ("Guitar 1"); overlay->repaint(); }
     }
     else if (verb == "tier")      { manualTier = w[2] == "auto" ? -1 : w[2].getIntValue(); }
+    else if (verb == "strip")     { live->strip (w[2].toStdString()); }
+    else if (verb == "closelight")
+    {
+        // closelight <watts> [<r> <g> <b> [<right> <up> <back> [<reach m> [<cone deg> [<size m>]]]]]: to settle the close-up's light by eye
+        stage::Live::CloseUpLight l;
+        l.watts = w[2].getDoubleValue();
+        if (w.size() > 5)  { l.r = w[3].getFloatValue(); l.g = w[4].getFloatValue(); l.b = w[5].getFloatValue(); }
+        if (w.size() > 8)  { l.right = w[6].getDoubleValue(); l.up = w[7].getDoubleValue(); l.back = w[8].getDoubleValue(); }
+        if (w.size() > 9)  l.reachM = w[9].getDoubleValue();
+        if (w.size() > 10) l.coneDeg = w[10].getDoubleValue();
+        if (w.size() > 11) l.sizeM = w[11].getDoubleValue();
+        live->setCloseUpLight (l);
+    }
+    else if (verb == "safe")      { live->setSafeArea (w[2].getDoubleValue(), w[3].getDoubleValue(), w[4].getDoubleValue(), w[5].getDoubleValue()); }
+    else if (verb == "keepout" || verb == "keep")
+    {
+        // keepout <six numbers> [<six numbers> ...]: boxes the camera must not pass through (the kit's stand-in)
+        // keep <view> <six numbers> [...]: what that view must hold whole, until the export says
+        std::vector<stage::Box> boxes;
+        for (int i = verb == "keep" ? 3 : 2; i + 5 < w.size(); i += 6)
+            boxes.push_back ({ w[i].getDoubleValue(), w[i + 1].getDoubleValue(), w[i + 2].getDoubleValue(), w[i + 3].getDoubleValue(), w[i + 4].getDoubleValue(), w[i + 5].getDoubleValue() });
+        if (verb == "keep") testKeep[w[2]] = boxes; else live->setKeepOut (boxes);
+    }
+    else if (verb == "cheapmoves") { cheapMovesOverride = w[2] == "auto" ? -1 : w[2] == "on" ? 1 : 0; }
     else if (verb == "shot")      { live->shot (w[2].toStdString()); }
     else if (verb == "control")   { live->setControl (w[2].toStdString(), w[3].getFloatValue()); }
     else if (verb == "overlay")   { overlayWanted = w[2] != "off"; place(); }
@@ -266,6 +304,21 @@ String StageLiveView::test (const StringArray& w)
         root->setProperty ("width", s.width);
         root->setProperty ("height", s.height);
         root->setProperty ("tier", s.tier);
+        root->setProperty ("lensMm", s.lensMm);
+        root->setProperty ("rigWhole", s.rigWhole);
+        {
+            auto* route = new DynamicObject();
+            route->setProperty ("turnDeg", s.routeTurnDeg); route->setProperty ("liftDeg", s.routeLiftDeg); route->setProperty ("backOff", s.routeBackOff);
+            route->setProperty ("metres", s.routeMetres); route->setProperty ("clear", s.routeClear); route->setProperty ("blocked", s.routeBlocked);
+            root->setProperty ("route", var (route));
+            auto* placed = new DynamicObject();
+            for (const auto& m : s.placed)
+                placed->setProperty (Identifier (String (m.first).upToLastOccurrenceOf (".", false, false)), Array<var> { m.second.x0, m.second.y0, m.second.z0, m.second.x1, m.second.y1, m.second.z1 });
+            root->setProperty ("placed", var (placed));
+            const auto now = live->poseNow();
+            root->setProperty ("pose", Array<var> { now.x, now.y, now.z, now.heading, now.pitch });
+        }
+        root->setProperty ("cheapMoves", cheapMovesOverride >= 0 ? cheapMovesOverride == 1 : ! engine.members.isEmpty());
         root->setProperty ("lateHold", lateHold);
         root->setProperty ("recording", engine.studio().isRecording());
         root->setProperty ("moving", s.moving);

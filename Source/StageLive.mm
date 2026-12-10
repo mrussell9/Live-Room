@@ -8,6 +8,7 @@
     them is a real-time thread and none joins the audio workgroup. */
 
 #include "StageLive.h"
+#include "StageLivePath.h"
 
 #import <AppKit/AppKit.h>
 #import <ImageIO/ImageIO.h>
@@ -17,6 +18,7 @@
 
 #include <array>
 #include <deque>
+#include <functional>
 #include <dlfcn.h>
 #include <mach/mach.h>
 #include <pthread.h>
@@ -133,71 +135,7 @@ double3 lookDirection (const Pose& p)
     return fromStudy (dx, dy, dz);
 }
 
-double ease (double t)   { t = std::clamp (t, 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
-
-/** Where a pose looks, in the study's metres: the point on the floor ahead of it, or 3 m ahead if it looks level or up. */
-static void lookPoint (const Pose& p, double& x, double& y, double& z, double& dx, double& dy, double& dz)
-{
-    const auto h = p.heading * M_PI / 180.0, t = p.pitch * M_PI / 180.0;
-    dx = -std::sin (h) * std::cos (t); dy = std::cos (h) * std::cos (t); dz = std::sin (t);
-    const auto d = dz < -0.05 ? std::min (8.0, p.z / -dz) : 3.0;
-    x = p.x + dx * d; y = p.y + dy * d; z = p.z + dz * d;
-}
-
-/** A pose part of the way from one view to another.
-
-    The place moves in a straight line, eased. The direction is not the two directions blended (that made the camera
-    stare at the floor beside the microphone stand half way down to a pedal: plan 9.11): the point looked at moves from
-    the first view's to the second's, so the camera keeps something in view all the way.
-
-    Focus: when either end has a depth of field, the focus stays on that end's subject for the whole move (its distance
-    from the moving camera is worked out each frame) and the aperture opens or closes between f/22 and that view's own.
-    Blending the two focus distances put the focus a hand's breadth from the lens half way down, and the whole
-    picture went to a blur. */
-Pose between (const Pose& a, const Pose& b, double t)
-{
-    const auto e = ease (t);
-    const auto mix = [e] (double from, double to) { return from + (to - from) * e; };
-    if (t <= 0.0) return a;
-    if (t >= 1.0) return b;
-
-    Pose p;
-    p.x = mix (a.x, b.x);  p.y = mix (a.y, b.y);  p.z = mix (a.z, b.z);
-    p.lensMm = std::exp (mix (std::log (a.lensMm), std::log (b.lensMm)));
-
-    double ax, ay, az, bx, by, bz, adx, ady, adz, bdx, bdy, bdz;
-    lookPoint (a, ax, ay, az, adx, ady, adz);
-    lookPoint (b, bx, by, bz, bdx, bdy, bdz);
-    const double lx = mix (ax, bx) - p.x, ly = mix (ay, by) - p.y, lz = mix (az, bz) - p.z;
-    const auto length = std::sqrt (lx * lx + ly * ly + lz * lz);
-    if (length > 1.0e-6)
-    {
-        p.heading = std::atan2 (-lx, ly) * 180.0 / M_PI;
-        p.pitch = std::asin (std::clamp (lz / length, -1.0, 1.0)) * 180.0 / M_PI;
-        // Looking steeply down, the heading is which way up the picture is, and the point looked at says little about it:
-        // followed alone, it turned a pedal board a quarter turn in the last tenth of the move. So, once the camera looks
-        // down steeply, the heading leans toward the end view's own as the move goes on. (Leaning all the way through
-        // was tried: half way down the camera looked at the drum riser.)
-        auto turn = std::fmod (b.heading - p.heading, 360.0);
-        if (turn > 180.0)  turn -= 360.0;
-        if (turn < -180.0) turn += 360.0;
-        const auto steep = std::clamp ((-p.pitch - 45.0) / 25.0, 0.0, 1.0);       // (only while looking down more steeply than 45 degrees, fully past 70)
-        p.heading += turn * e * steep * steep * (3.0 - 2.0 * steep);
-    }
-    else { p.heading = b.heading; p.pitch = b.pitch; }
-
-    p.focusDistance = 0.0;
-    p.fStop = b.fStop;
-    if (a.focusDistance > 0.0 || b.focusDistance > 0.0)
-    {
-        const auto& held = b.focusDistance > 0.0 ? b : a;                 // (the end whose subject stays sharp)
-        const auto& dir = b.focusDistance > 0.0 ? std::array<double, 3> { bdx, bdy, bdz } : std::array<double, 3> { adx, ady, adz };
-        const double fx = held.x + dir[0] * held.focusDistance - p.x, fy = held.y + dir[1] * held.focusDistance - p.y, fz = held.z + dir[2] * held.focusDistance - p.z;
-        p.focusDistance = std::max (0.05, std::sqrt (fx * fx + fy * fy + fz * fz));
-        p.fStop = mix (a.focusDistance > 0.0 && a.fStop > 0.0 ? a.fStop : 22.0, b.focusDistance > 0.0 && b.fStop > 0.0 ? b.fStop : 22.0);
-    }
-    return p;
-}
+using stage::path::ease;
 
 //======================================================================================================================
 /*  Blender's Filmic with a look, read from Blender's own tables (9.2: "Filmic measured from Blender"). The tables are
@@ -405,12 +343,31 @@ struct Glb
     }
 };
 
+/** A picture that the engine's model reader must not read from its file: its entry becomes twelve bytes that only say
+    its number ("LRPIC" and seven digits, as a data: address). The reader reads a picture's whole .png into memory before
+    it asks who decodes it; for a picture with a compressed copy those bytes were read, compared and thrown away, and
+    stayed counted against the app (plan 9.11). GearPictures knows a picture by this number. */
+void numberThePictures (NSMutableDictionary* doc, const std::function<bool (unsigned long)>& which)
+{
+    NSMutableArray* images = doc[@"images"];
+    if (! [images isKindOfClass: [NSMutableArray class]] || ! which) return;
+    for (NSUInteger n = 0; n < images.count; ++n)
+    {
+        if (! which ((unsigned long) n)) continue;
+        NSString* tag = [NSString stringWithFormat: @"LRPIC%07lu", (unsigned long) n];
+        NSString* address = [@"data:image/png;base64," stringByAppendingString: [[tag dataUsingEncoding: NSASCIIStringEncoding] base64EncodedStringWithOptions: 0]];
+        NSMutableDictionary* entry = [NSMutableDictionary dictionaryWithDictionary: @{ @"uri": address, @"mimeType": @"image/png" }];
+        if (NSString* name = images[n][@"name"]) entry[@"name"] = name;
+        images[n] = entry;
+    }
+}
+
 /*  The engine's model loader keeps a second set of texture coordinates only if the model's own material uses one.
     The export's room materials do not (a lightmap is not something glTF can say), so before the room is handed to the
     loader each of its materials is given a reference that does: its emissive picture, on set 1 (and a colour picture
     on set 0 if it had none, so that the two sets keep their order). The pictures named are never used: the room's
     meshes get the room's own material (lightTheRoom). Returns the .glb again with that change, or "" if it cannot. */
-std::string withSecondCoordinates (const std::string& bytes)
+std::string withSecondCoordinates (const std::string& bytes, const std::function<bool (unsigned long)>& numbered = {})
 {
     if (bytes.size() < 20 || std::memcmp (bytes.data(), "glTF", 4) != 0) return {};
     uint32_t length = 0;
@@ -423,11 +380,20 @@ std::string withSecondCoordinates (const std::string& bytes)
 
     for (NSMutableDictionary* material in doc[@"materials"])
     {
+        // A material that glows (the downlights' lenses, the sconces, the track heads' lenses, the screen) is left as it
+        // is: its meshes carry no baked light and keep the engine's own material, and the picture reference given to the
+        // others below would multiply its glow by a picture that is never loaded. That is why the ceiling's recessed
+        // lamps were dark until 2026-12-10.
+        auto glows = false;
+        if (NSArray* e = material[@"emissiveFactor"]; [e isKindOfClass: [NSArray class]])
+            for (NSNumber* v in e) glows = glows || v.doubleValue > 0.0;
+        if (glows && material[@"emissiveTexture"] == nil) continue;
         NSMutableDictionary* pbr = material[@"pbrMetallicRoughness"];
         if (pbr == nil) { pbr = [NSMutableDictionary dictionary]; material[@"pbrMetallicRoughness"] = pbr; }
         if (pbr[@"baseColorTexture"] == nil) pbr[@"baseColorTexture"] = @{ @"index": @0, @"texCoord": @0 };
         material[@"emissiveTexture"] = @{ @"index": @0, @"texCoord": @1 };
     }
+    numberThePictures (doc, numbered);
 
     NSData* changed = [NSJSONSerialization dataWithJSONObject: doc options: NSJSONWritingWithoutEscapingSlashes error: nil];     // ("image\/png" is not a kind of picture the reader knows)
     if (changed == nil) return {};
@@ -449,7 +415,7 @@ std::string withSecondCoordinates (const std::string& bytes)
     anti-aliasing's samples living only inside the GPU's pass: 232 MB at 2880 x 1428 for a jewel six pixels wide.
     Transmission and volume do the same by design. Returns the .glb without them and says which materials had them;
     "" if there was nothing to take out (the caller then uses the file as it is). */
-std::string withoutCostlyExtensions (const std::string& bytes, std::string& said)
+std::string withoutCostlyExtensions (const std::string& bytes, std::string& said, const std::function<bool (unsigned long)>& numbered = {})
 {
     if (bytes.size() < 20 || std::memcmp (bytes.data(), "glTF", 4) != 0) return {};
     uint32_t length = 0;
@@ -470,7 +436,9 @@ std::string withoutCostlyExtensions (const std::string& bytes, std::string& said
         if (had) { said += (taken++ ? ", " : "") + std::string (str (material[@"name"] ?: @"(unnamed)").c_str()); }
         if (extensions.count == 0) [material removeObjectForKey: @"extensions"];
     }
-    if (taken == 0) return {};
+    auto anyNumbered = false;
+    numberThePictures (doc, [&] (unsigned long n) { const auto yes = numbered && numbered (n); anyNumbered = anyNumbered || yes; return yes; });
+    if (taken == 0 && ! anyNumbered) return {};
     for (NSString* key in @[ @"extensionsUsed", @"extensionsRequired" ])
         if (NSArray* used = doc[key]) doc[key] = [used filteredArrayUsingPredicate: [NSPredicate predicateWithBlock: ^BOOL (id name, NSDictionary*) { return ! [costly containsObject: name]; }]];
 
@@ -551,8 +519,14 @@ struct Live::Impl
         std::vector<std::pair<std::string, float>> controls;
         std::vector<std::string> shots;
         int tier = 0;
+        std::optional<path::SafeArea> safe;
+        std::optional<Live::CloseUpLight> closeUpLight;
+        std::optional<std::vector<Box>> keepOut;
+        std::string strip;                  // (tests: a folder for every frame around the end of the next move)
+        bool cheapMoves = false;            // (plan 9.3: with players' sound running, a move is drawn at tier 1 and only its last still at the full tier)
         bool resetStats = false;
     } wish;
+    float arrive = 1.0f, arriveShown = -1.0f;   // how far the full tier's extras have faded in after a cheap move (0..1), and what was last set
 
     Pose shown;                             // where the camera was in the last frame
     LiveStats published;
@@ -588,9 +562,13 @@ struct Live::Impl
     Texture* flat = nullptr;
     float lightmapScale = 1.0f;
     double lastFloatMean = 0.0;
+    int readyLightPictures = 0, decodedLightPictures = 0;
     int msaa = 4;
     float fullScale = 1.0f;
     bool softShadows = false, occlusion = true;
+    bool trimWanted = false, untrimmed = false;       // untrimmed: frames have been drawn since the targets were last given back
+    bool warmUpWanted = false;              // live.json `warmUp`; a test may switch it on with LIVEROOM_STAGE_LIVE_WARM=1
+    bool depthOfField = true;               // live.json `depthOfField`; a test may switch it off with LIVEROOM_STAGE_LIVE_DOF=0
     long long textureBytes = 0;
     int compressedPictures = 0;
     std::vector<gltfio::FilamentAsset*> assets;
@@ -602,7 +580,16 @@ struct Live::Impl
     BlenderFilmic filmic;
 
     int width = 0, height = 0, tier = -1;
-    Pose pose, moveFrom, moveTo;
+    Pose pose, moveFrom, moveTo, moveEnd;           // moveTo: the end with its lens already fitted; moveEnd: the view as given
+    path::Route moveRoute;
+    path::SafeArea safe;
+    std::vector<Box> gearBoxes, extraBoxes;         // as modelled; keepOut() grows them
+    Box roomInside;                                 // where the camera may be: the walls and ceiling moved in
+    double keepOutMargin = 0.3;                     // metres the camera stays from gear, the kit and the walls (plan 9.4)
+    path::Fit fitted;                               // the lens of the frame being drawn
+    Live::CloseUpLight closeUp;                     // lights.json `closeUp`, live.json `closeUpLight`, or a test's
+    std::array<utils::Entity, 5> closeUpLamps;       // the middle and the four corners of the soft box
+    double dofNearest = 1.0;                        // no depth of field for a view focused nearer than this (a close-up is to work in)
     Clock::time_point moveStart;
     double moveSeconds = 0.0;
     bool inMove = false;
@@ -628,6 +615,9 @@ struct Live::Impl
         stats.medianIntervalMs = at (i, 0.5);  stats.worstIntervalMs = i.empty() ? 0.0 : i.back();
         stats.framesSinceReset = (long long) frameMs.size();
         stats.width = width; stats.height = height; stats.tier = tier; stats.moving = inMove;
+        stats.lensMm = fitted.lensMm; stats.rigWhole = fitted.whole;
+        stats.routeTurnDeg = moveRoute.turnDeg; stats.routeLiftDeg = moveRoute.liftDeg; stats.routeBackOff = moveRoute.backOff;
+        stats.routeMetres = moveRoute.length; stats.routeClear = moveRoute.clear; stats.routeBlocked = moveRoute.blocked;
 
         thread_basic_info_data_t info;
         mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
@@ -688,9 +678,26 @@ struct Live::Impl
         fullScale = manifest[@"renderScale"] != nil ? [manifest[@"renderScale"] floatValue] : 1.0f;   // of the view's pixels, at tier 0
         softShadows = [manifest[@"softShadows"] boolValue];
         occlusion = manifest[@"occlusion"] != nil ? (bool) [manifest[@"occlusion"] boolValue] : true;
+        depthOfField = manifest[@"depthOfField"] != nil ? (bool) [manifest[@"depthOfField"] boolValue] : true;
+        // Both are off unless asked for (live.json `warmUp`, `trimTargets`; LIVEROOM_STAGE_LIVE_WARM=1, LIVEROOM_STAGE_LIVE_TRIM=1).
+        // Measured in the app on 2026-12-10, before any picture: 545 MB without the warm-up, 723 MB with it, 692 MB with
+        // it and the trim. The warm-up's 150 to 180 MB stay, and whether it removes the late first frame of a move is not
+        // yet measured (a Blender export was running). The trim gave back 112 MB of GPU memory in the engine alone and
+        // little in the app, and its empty frames have not been seen on a real screen.
+        warmUpWanted = manifest[@"warmUp"] != nil ? (bool) [manifest[@"warmUp"] boolValue] : false;
+        trimWanted = manifest[@"trimTargets"] != nil ? (bool) [manifest[@"trimTargets"] boolValue] : false;
+        if (const char* set = std::getenv ("LIVEROOM_STAGE_LIVE_WARM")) warmUpWanted = set[0] == '1';
+        if (const char* set = std::getenv ("LIVEROOM_STAGE_LIVE_TRIM")) trimWanted = set[0] == '1';
+        if (const char* off = std::getenv ("LIVEROOM_STAGE_LIVE_DOF"); off != nullptr && off[0] == '0') depthOfField = false;
 
         look (manifest);
         models (manifest);
+        if (NSDictionary* study = jsonOf (readFile (options.studyFile)); [study isKindOfClass: [NSDictionary class]] && [study[@"room"] isKindOfClass: [NSDictionary class]])
+        {
+            // where the camera may be: inside the walls by the margin, off the floor, and under the track lights
+            const auto w = [study[@"room"][@"width"] doubleValue], d = [study[@"room"][@"depth"] doubleValue], h = [study[@"room"][@"height"] doubleValue];
+            if (w > 1.0 && d > 1.0 && h > 1.0) roomInside = { -w * 0.5 + keepOutMargin, keepOutMargin, 0.15, w * 0.5 - keepOutMargin, d - keepOutMargin, std::min (h - keepOutMargin, 2.9) };
+        }
         light (manifest);
         surroundings (manifest);
         parts (manifest);
@@ -803,54 +810,36 @@ struct Live::Impl
     struct GearPictures : gltfio::TextureProvider
     {
         Impl& owner;
-        struct Known { std::string head; size_t size; NSData* compressed; };
-        std::vector<Known> known;
+        std::vector<NSData*> known;         // the compressed copy of each of the model's pictures, by its number; nil where there is none
         std::deque<Texture*> ready;
         size_t pushed = 0, popped = 0;
         int readCompressed = 0, decoded = 0;
 
         explicit GearPictures (Impl& o) : owner (o) {}
 
-        void expect (const std::string& bytes, const Glb& glb)
+        /** Before a model is read: which of its pictures have a compressed copy. Those are numbered in the model given to
+            the reader (numberThePictures), so the reader hands us twelve bytes and never opens the .png. */
+        void expect (const Glb& glb)
         {
             known.clear();
             NSArray* images = glb.doc[@"images"];
-            NSArray* views = glb.doc[@"bufferViews"];
             for (NSUInteger n = 0; n < images.count; ++n)
-            {
-                NSData* copy = glb.compressedCopy (images[n], (unsigned long) n);
-                if (copy == nil) continue;
-                NSNumber* view = images[n][@"bufferView"];
-                NSString* uri = images[n][@"uri"];
-                if (view != nil && view.unsignedIntegerValue < views.count && glb.bin != nullptr)
-                {
-                    const auto offset = (size_t) [views[view.unsignedIntegerValue][@"byteOffset"] unsignedLongLongValue];
-                    const auto length = (size_t) [views[view.unsignedIntegerValue][@"byteLength"] unsignedLongLongValue];
-                    if (offset + length <= glb.binSize) known.push_back ({ std::string ((const char*) glb.bin + offset, std::min<size_t> (length, 256)), length, copy });
-                }
-                else if ([uri isKindOfClass: [NSString class]])
-                {
-                    // a picture kept as a file: the reader reads the file and hands us its bytes, known by length and first bytes
-                    NSString* path = [ns (glb.folder) stringByAppendingPathComponent: uri.stringByRemovingPercentEncoding ?: uri];
-                    NSFileHandle* handle = [NSFileHandle fileHandleForReadingAtPath: path];
-                    NSData* head = [handle readDataOfLength: 256];
-                    const auto length = (size_t) [[[NSFileManager defaultManager] attributesOfItemAtPath: path error: nil] fileSize];
-                    [handle closeFile];
-                    if (head.length > 0) known.push_back ({ std::string ((const char*) head.bytes, head.length), length, copy });
-                }
-            }
-            (void) bytes;
+                known.push_back (glb.compressedCopy (images[n], (unsigned long) n));
         }
+        bool has (unsigned long n) const    { return n < known.size() && known[n] != nil; }
 
         Texture* pushTexture (const uint8_t* data, size_t byteCount, const char*, TextureFlags flags) override
         {
             const bool colour = any (flags & TextureFlags::sRGB);
             Texture* made = nullptr;
-            // the reader hands us its own copy of the file's bytes: the picture is known by its length and its first bytes
-            for (const auto& k : known)
-                if (k.size == byteCount && k.compressed != nil && std::memcmp (k.head.data(), data, std::min (byteCount, k.head.size())) == 0)
-                    if ((made = owner.compressedTexture (k.compressed, colour, false)) != nullptr) { ++readCompressed; break; }
-            if (made == nullptr)
+            auto numbered = false;
+            if (byteCount == 12 && std::memcmp (data, "LRPIC", 5) == 0)
+            {
+                numbered = true;
+                const auto n = (size_t) std::strtoul (std::string ((const char*) data + 5, 7).c_str(), nullptr, 10);
+                if (n < known.size() && known[n] != nil && (made = owner.compressedTexture (known[n], colour, false)) != nullptr) ++readCompressed;
+            }
+            if (made == nullptr && ! numbered)
             {
                 made = owner.pictureTexture ([NSData dataWithBytesNoCopy: (void*) data length: byteCount freeWhenDone: NO], colour, false);
                 if (made != nullptr) ++decoded;
@@ -881,8 +870,61 @@ struct Live::Impl
     }
 
     /** An .exr (or .hdr) as a texture of small floats (4 bytes a pixel). `mirror` flips it left to right. */
+    /** The same picture already as the GPU keeps it (compressed/<name>.ktx, written by Tests/stage_live_compress.m
+        --lights): the file is mapped and sent as it is, nothing decoded and nothing on the heap. */
+    Texture* readyFloatTexture (const std::string& file, bool mips, int* widthOut, int* heightOut)
+    {
+        NSString* path = ns (file);
+        NSString* copy = [[[path.stringByDeletingLastPathComponent stringByAppendingPathComponent: @"compressed"]
+                              stringByAppendingPathComponent: path.lastPathComponent.stringByDeletingPathExtension] stringByAppendingPathExtension: @"ktx"];
+        NSData* mapped = [NSData dataWithContentsOfFile: copy options: NSDataReadingMappedAlways error: nil];
+        static const uint8_t magic[12] = { 0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n' };
+        if (mapped == nil || mapped.length < 68 || std::memcmp (mapped.bytes, magic, 12) != 0) return nullptr;
+        uint32_t head[13];
+        std::memcpy (head, (const uint8_t*) mapped.bytes + 12, sizeof (head));
+        const uint32_t w = head[6], h = head[7], levels = head[11];
+        if (head[0] != 0x04030201 || head[1] != 0x8C3B || head[4] != 0x8C3A || head[10] != 1 || levels == 0 || w == 0 || h == 0) return nullptr;
+
+        const auto wanted = mips ? levels : 1u;
+        // (the surroundings' filter makes the smaller sizes again itself, and the engine refuses unless the picture allows it)
+        auto* texture = Texture::Builder().width (w).height (h).levels ((uint8_t) wanted).format (Texture::InternalFormat::R11F_G11F_B10F)
+                            .sampler (Texture::Sampler::SAMPLER_2D).usage (Texture::Usage::DEFAULT | Texture::Usage::GEN_MIPMAPPABLE).build (*engine);
+        size_t at = 64 + head[12];
+        for (uint32_t level = 0; level < levels; ++level)
+        {
+            uint32_t size = 0;
+            if (at + 4 > mapped.length) break;
+            std::memcpy (&size, (const uint8_t*) mapped.bytes + at, 4);
+            at += 4;
+            const auto lw = std::max (1u, w >> level), lh = std::max (1u, h >> level);
+            if (size != lw * lh * 4 || at + size > mapped.length) break;
+            if (level < wanted)
+                texture->setImage (*engine, level, Texture::PixelBufferDescriptor ((const uint8_t*) mapped.bytes + at, size, Texture::Format::RGB, Texture::Type::UINT_10F_11F_11F_REV,
+                                       [] (void*, size_t, void* held) { CFRelease ((CFTypeRef) held); }, (void*) CFBridgingRetain (mapped)));
+            if (level + 1 == levels)
+            {
+                // the smallest size is one pixel: the whole picture's mean (its green, as the decoded path notes)
+                uint32_t one = 0;
+                std::memcpy (&one, (const uint8_t*) mapped.bytes + at, 4);
+                const auto g = (one >> 11) & 0x7ffu;
+                lastFloatMean = (g >> 6) == 0 ? (double) (g & 63u) / 64.0 / 16384.0 : std::ldexp (1.0 + (double) (g & 63u) / 64.0, (int) (g >> 6) - 15);
+                textureBytes += (long long) ((size_t) w * h * 4 * (mips ? 4 : 3) / 3);
+                ++stats.textures; ++readyLightPictures;
+                if (widthOut != nullptr)  *widthOut = (int) w;
+                if (heightOut != nullptr) *heightOut = (int) h;
+                return texture;
+            }
+            at += size;
+        }
+        engine->destroy (texture);
+        return nullptr;
+    }
+
     Texture* floatTexture (const std::string& file, bool mips, bool mirror, int* widthOut = nullptr, int* heightOut = nullptr)
     {
+        if (! mirror)
+            if (auto* ready = readyFloatTexture (file, mips, widthOut, heightOut)) return ready;
+        ++decodedLightPictures;
         NSURL* url = [NSURL fileURLWithPath: ns (file)];
         CGImageSourceRef source = CGImageSourceCreateWithURL ((__bridge CFURLRef) url, nullptr);
         if (source == nullptr) return nullptr;
@@ -1168,11 +1210,13 @@ struct Live::Impl
                 if ([node[@"extras"] isKindOfClass: [NSDictionary class]] && node[@"extras"][@"lightmap"] != nil) { baked = true; break; }
 
             std::string costly;
-            const auto given = baked ? withSecondCoordinates (bytes) : withoutCostlyExtensions (bytes, costly);
+            if (! baked) gearPictures->expect (glb);
+            // (the room's pictures are all read by lightTheRoom from the model as it is: the reader is to open none of them)
+            const auto given = baked ? withSecondCoordinates (bytes, [] (unsigned long) { return true; })
+                                     : withoutCostlyExtensions (bytes, costly, [this] (unsigned long n) { return gearPictures->has (n); });
             if (baked && given.empty()) note (m.file + ": has no pictures at all, so its baked light cannot be laid on it");
             if (! costly.empty()) note (m.file + ": refraction and specular extensions left out (they make the engine draw the screen twice): " + costly);
             const auto compressedBefore = gearPictures->readCompressed, decodedBefore = gearPictures->decoded;
-            if (! baked) gearPictures->expect (bytes, glb);
             const auto& use = given.empty() ? bytes : given;
             auto* asset = loader->createAsset ((const uint8_t*) use.data(), (uint32_t) use.size());
             if (asset == nullptr) { note ("could not be read: " + m.file); continue; }
@@ -1204,6 +1248,25 @@ struct Live::Impl
             const auto tris = trianglesIn (bytes);
             stats.triangles += tris;
             const auto box = asset->getBoundingBox();       // (as exported, before any placing; said in the study's metres)
+            if (! baked)
+            {
+                // the model's box in the room: its corners turned and moved as the model was (the study's x, y, z)
+                Box placed { 1.0e9, 1.0e9, 1.0e9, -1.0e9, -1.0e9, -1.0e9 };
+                const auto yaw = m.placed ? m.yaw * M_PI / 180.0 : 0.0;
+                for (int corner = 0; corner < 8; ++corner)
+                {
+                    const double mx = (corner & 1) ? box.max.x : box.min.x, my = (corner & 2) ? box.max.y : box.min.y, mz = (corner & 4) ? box.max.z : box.min.z;
+                    // (a turn about the model's up by yaw, then the place; the models have y up and -z into the room)
+                    const auto wx = std::cos (yaw) * mx + std::sin (yaw) * mz + (m.placed ? fromStudy (m.x, m.y, m.z).x : 0.0);
+                    const auto wz = -std::sin (yaw) * mx + std::cos (yaw) * mz + (m.placed ? fromStudy (m.x, m.y, m.z).z : 0.0);
+                    const auto wy = my + (m.placed ? fromStudy (m.x, m.y, m.z).y : 0.0);
+                    placed.x0 = std::min (placed.x0, wx); placed.x1 = std::max (placed.x1, wx);
+                    placed.y0 = std::min (placed.y0, -wz); placed.y1 = std::max (placed.y1, -wz);
+                    placed.z0 = std::min (placed.z0, wy); placed.z1 = std::max (placed.z1, wy);
+                }
+                stats.placed.push_back ({ m.file, placed });
+                if (m.file.rfind ("leads", 0) != 0) gearBoxes.push_back (placed);     // (leads lie on the floor from place to place: nothing to fly round)
+            }
             char line[320];
             std::snprintf (line, sizeof (line), "%s: %lld triangles, %d objects, %.1f MB%s, x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f", m.file.c_str(), tris,
                            (int) asset->getRenderableEntityCount(), (double) bytes.size() / 1.0e6, m.placed ? ", placed" : "",
@@ -1261,11 +1324,21 @@ struct Live::Impl
         }
 
         const auto most = manifest[@"shadowedSpots"] != nil ? [manifest[@"shadowedSpots"] intValue] : 64;
+        const auto spotInnerAsBefore = (bool) [manifest[@"spotInnerAsBefore"] boolValue];
         for (const auto& s : spots)
         {
             const auto dir = normalize (s.dir);
             const auto outer = (float) (s.cone * 0.5 * M_PI / 180.0);
-            const auto inner = outer * (float) (1.0 - std::clamp (s.blend, 0.0, 1.0));
+            // Blender's blend is not a fraction of the angle: a spot is at full strength until the cosine of the angle is
+            // within blend x (1 - cos(half cone)) of the edge's, and falls from there as a smoothstep. The engine falls as
+            // the square of a straight line in the cosine; the two would agree at half strength with the engine's inner
+            // cone 0.707 of Blender's band inside the edge, and 0.8 sits closest to the Cycles home picture over twelve
+            // patches of floor and rug (0.707, 0.8 and 0.9 tried: the pools' middles within 3%, their edges 5 to 18% over). (Until 2026-12-10 the inner cone was (1 - blend) x the half angle:
+            // for a 30 degree spot with blend 0.5, 7.5 degrees where Blender is at full strength out to 10.6, so
+            // everything in the outer half of a pool was up to four times too dark.)
+            const auto band = (1.0 - std::cos ((double) outer)) * std::clamp (s.blend, 0.0, 1.0);
+            const auto inner = spotInnerAsBefore ? outer * (float) (1.0 - std::clamp (s.blend, 0.0, 1.0))
+                                                 : (float) std::acos (std::min (1.0, std::cos ((double) outer) + 0.8 * band));
             const auto shadowed = s.shadow && stats.shadowedLights < most;
             LightManager::ShadowOptions shadow;
             shadow.mapSize = (uint32_t) shadowMapFar;       // (every spot starts coarse; sharpenShadowsFor picks the ones over the view)
@@ -1292,6 +1365,54 @@ struct Live::Impl
             stats.shadowedLights += shadowed ? 1 : 0;
         }
         stats.lights = (int) lights.size();
+
+        // the close-up's own lamp (Live::CloseUpLight): dark until a view asks for it, never a shadow
+        const auto read = [this] (NSDictionary* d)
+        {
+            if (! [d isKindOfClass: [NSDictionary class]]) return;
+            if (d[@"watts"] != nil)   closeUp.watts = [d[@"watts"] doubleValue];
+            if (NSArray* c = d[@"colourLinear"]) { closeUp.r = (float) numberAt (c, 0, 1.0); closeUp.g = (float) numberAt (c, 1, 1.0); closeUp.b = (float) numberAt (c, 2, 1.0); }
+            if (NSArray* o = d[@"offset"]) { closeUp.right = numberAt (o, 0); closeUp.up = numberAt (o, 1); closeUp.back = numberAt (o, 2); }
+            if (d[@"reachM"] != nil)  closeUp.reachM = [d[@"reachM"] doubleValue];
+            if (d[@"coneDeg"] != nil) closeUp.coneDeg = [d[@"coneDeg"] doubleValue];
+            if (d[@"sizeM"] != nil)   closeUp.sizeM = [d[@"sizeM"] doubleValue];
+        };
+        read ([file isKindOfClass: [NSDictionary class]] ? file[@"closeUp"] : nil);
+        read (manifest[@"closeUpLight"]);
+        if (manifest[@"depthOfFieldNearest"] != nil) dofNearest = [manifest[@"depthOfFieldNearest"] doubleValue];
+        for (auto& lamp : closeUpLamps)
+        {
+            lamp = utils::EntityManager::get().create();
+            LightManager::Builder (LightManager::Type::SPOT).position ({ 0.0f, 2.0f, 0.0f }).direction ({ 0.0f, -1.0f, 0.0f }).color ({ closeUp.r, closeUp.g, closeUp.b })
+                .intensityCandela (0.0f).falloff ((float) closeUp.reachM).spotLightCone (0.5f, 0.87f).castShadows (false).build (*engine, lamp);
+            scene->addEntity (lamp);
+        }
+    }
+
+    /** Puts the close-up's lamp beside the camera, pointed at what the view looks at, as bright as the view asks. */
+    void lightTheCloseUp (const double3& eye, const double3& ahead)
+    {
+        auto& lm = engine->getLightManager();
+        const auto much = std::clamp (pose.closeUp, 0.0, 1.0);
+        const auto side = normalize (cross (ahead, double3 { 0.0, 1.0, 0.0 }));
+        const auto above = cross (side, ahead);
+        const auto middle = eye + side * closeUp.right + above * closeUp.up - ahead * closeUp.back;
+        const auto subject = eye + ahead * std::max (0.2, path::subjectDistance (pose));
+        const auto outer = (float) (std::clamp (closeUp.coneDeg, 10.0, 170.0) * 0.5 * M_PI / 180.0);
+        for (size_t n = 0; n < closeUpLamps.size(); ++n)
+        {
+            const auto lamp = lm.getInstance (closeUpLamps[n]);
+            if (! lamp.isValid()) continue;
+            lm.setIntensityCandela (lamp, (float) (closeUp.watts / (4.0 * M_PI) * much / (double) closeUpLamps.size()));
+            if (much <= 0.0) continue;
+            const auto at = n == 4 ? middle : middle + side * ((n & 1) ? 0.5 : -0.5) * closeUp.sizeM + above * ((n & 2) ? 0.5 : -0.5) * closeUp.sizeM;
+            const auto to = normalize (subject - at);
+            lm.setPosition (lamp, { (float) at.x, (float) at.y, (float) at.z });
+            lm.setDirection (lamp, { (float) to.x, (float) to.y, (float) to.z });
+            lm.setColor (lamp, { closeUp.r, closeUp.g, closeUp.b });
+            lm.setFalloff (lamp, (float) closeUp.reachM);
+            lm.setSpotLightCone (lamp, outer * 0.6f, outer);
+        }
     }
 
     //==================================================================================================================
@@ -1323,6 +1444,8 @@ struct Live::Impl
             indirect = IndirectLight::Builder().reflections (reflections).irradiance (irradiance).intensity (strength).rotation (turn).build (*engine);
             char line[200];
             std::snprintf (line, sizeof (line), "surroundings: %s, %d x %d, mean %.4f", str (file).c_str(), w, h, lastFloatMean);
+            note (line);
+            std::snprintf (line, sizeof (line), "light pictures: %d sent as stored (compressed/*.ktx), %d decoded from .exr", readyLightPictures, decodedLightPictures);
             note (line);
             if ([manifest[@"showEnvironment"] boolValue])
             {
@@ -1427,6 +1550,7 @@ struct Live::Impl
     {
         if (wanted == tier) return;
         tier = wanted;
+        arriveShown = -1.0f;
 
         MultiSampleAntiAliasingOptions msaa;
         msaa.enabled = tier == 0 && this->msaa > 1;
@@ -1459,16 +1583,47 @@ struct Live::Impl
         sceneView->setDynamicResolutionOptions (scale);
     }
 
+    /** After a move drawn at tier 1 the full tier does not arrive all at once: the size and the anti-aliasing change on the
+        frame the camera stops (it reads as the picture coming to rest), and occlusion, bloom and the depth of field come
+        up over the next 18 frames (0.3 s), so nothing darkens or blooms in a jump. Costs 18 full-tier frames a move. */
+    void applyArrival()
+    {
+        if (tier != 0 || arrive == arriveShown) return;
+        arriveShown = arrive;
+        const auto f = arrive * arrive * (3.0f - 2.0f * arrive);
+
+        AmbientOcclusionOptions ao;
+        ao.enabled = occlusion && f > 0.01f;
+        ao.radius = 0.25f;
+        ao.intensity = f;
+        ao.quality = QualityLevel::MEDIUM;
+        sceneView->setAmbientOcclusionOptions (ao);
+
+        BloomOptions bloom;
+        bloom.enabled = f > 0.01f;
+        bloom.strength = 0.04f * f;
+        sceneView->setBloomOptions (bloom);
+    }
+
     void aim()
     {
         const auto aspect = height > 0 ? (double) width / (double) height : 1.6;
-        const auto vertical = 2.0 * std::atan ((18.0 / pose.lensMm) / aspect) * 180.0 / M_PI;      // a 36 mm wide frame, as Blender's
+        // at rest the view's lens is fitted to this window (its rig whole inside the safe area: plan 9.4); in a move the
+        // two ends were fitted when it started and the lens travels between them
+        if (inMove) { fitted.lensMm = pose.lensMm; fitted.shiftX = pose.shiftX; fitted.shiftY = pose.shiftY; }
+        else fitted = path::fitLens (pose, pose.keep, aspect, safe);
+        const auto vertical = 2.0 * std::atan ((18.0 / fitted.lensMm) / aspect) * 180.0 / M_PI;    // a 36 mm wide frame, as Blender's
         camera->setProjection (vertical, aspect, 0.05, 60.0, Camera::Fov::VERTICAL);
+        camera->setShift ({ fitted.shiftX, fitted.shiftY });
         const auto eye = fromStudy (pose.x, pose.y, pose.z);
         camera->lookAt (eye, eye + lookDirection (pose), double3 { 0.0, 1.0, 0.0 });
+        lightTheCloseUp (eye, lookDirection (pose));
 
         DepthOfFieldOptions dof;
-        dof.enabled = tier == 0 && pose.focusDistance > 0.0;
+        // Not in a close-up: the engine's depth of field is worked out at half size and softens what is in focus too. At
+        // 0.54 m and f/5.6 it left no knob's pointer readable, where the same picture without it is crisp (looked at side
+        // by side on 2026-12-10). A close-up is a view to work in, so it is drawn sharp.
+        dof.enabled = depthOfField && tier == 0 && pose.focusDistance >= dofNearest && arrive > 0.01f;
         if (dof.enabled)
         {
             camera->setFocusDistance ((float) pose.focusDistance);
@@ -1481,8 +1636,74 @@ struct Live::Impl
             camera->setExposure (stop, 1.0f, 120.0f * stop * stop);
             // the engine takes the frame as 24 mm high; ours is 36 mm wide as Blender's, so the blur is scaled to match
             dof.cocScale = (float) ((36.0 / (height > 0 ? (double) width / (double) height : 1.6)) / 24.0);
+            dof.cocScale *= arrive * arrive * (3.0f - 2.0f * arrive);          // (the blur comes up with the rest of the full tier: applyArrival)
         }
         sceneView->setDepthOfFieldOptions (dof);
+    }
+
+    /** Gives back the render targets the engine keeps for frames it is no longer drawing (another tier's sizes, the
+        depth of field's, the warm-up's). The engine drops them only as frames go by, and at rest no frame goes by: so
+        when the room comes to rest, frames with nothing in them are counted off. Off unless asked for
+        (LIVEROOM_STAGE_LIVE_TRIM=1): see where the switch is read. */
+    void trimTargets()
+    {
+        if (! trimWanted || ! untrimmed) return;
+        // (frames with nothing drawn in them: the engine counts them, drops what it has not used for some frames, and
+        // with no pass to the screen no picture is handed to the window)
+        for (int i = 0; i < 36; ++i)
+        {
+            renderer->beginFrame (swapChain);
+            renderer->endFrame();
+            if (i % 6 == 5) engine->flushAndWait();        // (or the engine's own record of frame times fills up and it says so)
+        }
+        engine->flushAndWait();
+        untrimmed = false;
+    }
+
+    /** Before the first frame is shown: the whole room drawn once round from its middle at the two tiers a move uses,
+        black, so that everything the GPU prepares on first use (each material's programs at each tier, every shadow map,
+        every picture's first upload) is prepared before the first move and not in its first frames. Measured before
+        this: one frame 31.5 ms late in the first move after loading, in five runs of five (plan 9.11). */
+    void warmUp()
+    {
+        const auto began = Clock::now();
+        const auto kept = pose;
+        const auto keptTier = tier;
+        const auto wasMoving = inMove;
+        inMove = false;
+        camera->setExposure (1.0e-6f);                      // (black: these frames reach the screen)
+        sceneView->setViewport ({ 0, 0, (uint32_t) width, (uint32_t) height });
+        auto drawn = 0;
+        for (const auto t : { 1, 0 })
+        {
+            applyTier (t);
+            arrive = 1.0f; applyArrival();
+            for (int turn = 0; turn < 6; ++turn)
+            {
+                pose = Pose {};
+                pose.x = 0.0; pose.y = roomInside.y1 > roomInside.y0 ? (roomInside.y0 + roomInside.y1) * 0.5 : 4.0; pose.z = 1.6;
+                pose.heading = 60.0 * turn; pose.pitch = -25.0; pose.lensMm = 14.0;
+                pose.focusDistance = t == 0 ? 3.0 : 0.0;        // (the full tier's depth of field too)
+                pose.closeUp = 0.01;                            // (and the close-up's lamps)
+                aim();
+                // (the engine may say "skip this frame" when it is behind; a frame may be drawn all the same, and here every one counts)
+                renderer->beginFrame (swapChain);
+                renderer->render (sceneView);
+                renderer->endFrame();
+                engine->flushAndWait();
+                ++drawn;
+                untrimmed = true;
+            }
+        }
+        engine->flushAndWait();
+        trimTargets();
+        camera->setExposure (1.0f);
+        pose = kept; inMove = wasMoving;
+        applyTier (keptTier);
+        arrive = 1.0f; arriveShown = -1.0f; applyArrival();
+        char line[160];
+        std::snprintf (line, sizeof (line), "warmed up before the first frame: %d frames in %.0f ms", drawn, msSince (began));
+        note (line);
     }
 
     //==================================================================================================================
@@ -1507,6 +1728,12 @@ struct Live::Impl
 
         std::vector<std::string> shots;
         int settle = 0;
+        int wantedTier = 0;
+        bool cheapMoves = false;
+        std::string stripFolder;
+        int stripCount = 0, stripAfter = 0;
+        double moveT = 1.0;
+        bool warmed = false;
         auto nextTick = Clock::now();
 
         for (;;)
@@ -1520,13 +1747,39 @@ struct Live::Impl
 
                     if (wish.width != width || wish.height != height) { width = wish.width; height = wish.height; }
                     if (wish.cut)       { pose = *wish.cut; inMove = false; wish.cut.reset(); sharpenShadowsFor (pose); }
-                    if (wish.move)      { sharpenShadowsFor (wish.move->first); moveFrom = pose; moveTo = wish.move->first; moveSeconds = std::max (0.01, wish.move->second); moveStart = Clock::now(); inMove = true; wish.move.reset(); hadFrame = false; }
+                    if (wish.safe)      { safe = *wish.safe; wish.safe.reset(); }
+                    if (wish.closeUpLight) { closeUp = *wish.closeUpLight; wish.closeUpLight.reset(); }
+                    if (wish.keepOut)   { extraBoxes = std::move (*wish.keepOut); wish.keepOut.reset(); }
+                    if (wish.move)
+                    {
+                        sharpenShadowsFor (wish.move->first);
+                        const auto aspect = height > 0 ? (double) width / (double) height : 1.6;
+                        // from where the camera is, as it is drawn (its lens as fitted), to the view with its lens fitted
+                        moveFrom = pose;
+                        if (! inMove) { const auto f = path::fitLens (pose, pose.keep, aspect, safe); moveFrom.lensMm = f.lensMm; moveFrom.shiftX = f.shiftX; moveFrom.shiftY = f.shiftY; }
+                        moveFrom.keep.clear();
+                        moveEnd = wish.move->first;
+                        moveTo = moveEnd;
+                        { const auto f = path::fitLens (moveEnd, moveEnd.keep, aspect, safe); moveTo.lensMm = f.lensMm; moveTo.shiftX = f.shiftX; moveTo.shiftY = f.shiftY; }
+                        moveTo.keep.clear();
+                        if (moveFrom.subject <= 0.0) moveFrom.subject = path::subjectDistance (moveFrom);
+                        std::vector<Box> keepOut;
+                        for (const auto& b : gearBoxes)  keepOut.push_back (path::grown (b, keepOutMargin));
+                        for (const auto& b : extraBoxes) keepOut.push_back (path::grown (b, keepOutMargin));
+                        moveRoute = path::route (moveFrom, moveTo, keepOut, roomInside);
+                        moveSeconds = std::max (0.01, wish.move->second); moveStart = Clock::now(); inMove = true; wish.move.reset(); hadFrame = false;
+                        // no way round that stays out of everything (the table has one: from a pedal straight to behind the kit):
+                        // a cut, never a flight through gear. The Stage is to go by way of the player's view instead (L3).
+                        if (! moveRoute.clear) { pose = moveEnd; inMove = false; settle = std::max (settle, 2); }
+                    }
                     for (const auto& c : wish.controls) turn (c.first, c.second);
                     wish.controls.clear();
                     for (auto& s : wish.shots) shots.push_back (std::move (s));
                     wish.shots.clear();
                     if (wish.resetStats) { frameMs.clear(); gpuMs.clear(); intervalMs.clear(); stats.slowFrames = 0; wish.resetStats = false; }
-                    applyTier (wish.tier);
+                    if (! wish.strip.empty()) { stripFolder = std::move (wish.strip); wish.strip.clear(); stripCount = 0; stripAfter = 0; }
+                    wantedTier = wish.tier;
+                    cheapMoves = wish.cheapMoves;
                     if (wish.dirty) settle = std::max (settle, 2);
                     wish.dirty = false;
                 }
@@ -1534,13 +1787,28 @@ struct Live::Impl
                 if (inMove)
                 {
                     const auto t = std::chrono::duration<double> (Clock::now() - moveStart).count() / moveSeconds;
-                    pose = between (moveFrom, moveTo, t);
-                    if (t >= 1.0) { pose = moveTo; inMove = false; settle = std::max (settle, 2); }
+                    pose = path::along (moveFrom, moveTo, moveRoute, t);
+                    moveT = t;
+                    if (t >= 1.0) { pose = moveEnd; inMove = false; settle = std::max (settle, 2); }
                 }
+
+                // the tier this frame is drawn at (see Wish::cheapMoves)
+                if (cheapMoves && wantedTier == 0)
+                {
+                    if (inMove) { applyTier (1); arrive = 0.0f; }
+                    else
+                    {
+                        applyTier (0);
+                        if (arrive < 1.0f) { arrive = std::min (1.0f, arrive + 1.0f / 18.0f); settle = std::max (settle, 2); }
+                    }
+                }
+                else { applyTier (wantedTier); arrive = 1.0f; }
+                applyArrival();
                 movingNow.store (inMove);
 
                 if (width < 8 || height < 8) { settle = 0; publish(); continue; }
                 if (! inMove && settle == 0 && shots.empty()) { publish(); continue; }      // (only the counters were asked about)
+                if (! warmed) { if (warmUpWanted) warmUp(); warmed = true; }
                 sceneView->setViewport ({ 0, 0, (uint32_t) width, (uint32_t) height });
                 aim();
 
@@ -1548,6 +1816,15 @@ struct Live::Impl
                 if (renderer->beginFrame (swapChain))
                 {
                     renderer->render (sceneView);
+                    untrimmed = true;
+                    if (! stripFolder.empty() && ((inMove && moveT >= 0.9) || (! inMove && stripCount > 0)))
+                    {
+                        char name[96];
+                        snprintf (name, sizeof (name), "/strip_%02d_tier%d_arrive%03d.png", stripCount++, tier, (int) std::lround (arrive * 100.0f));
+                        shots.push_back (stripFolder + name);
+                        if (! inMove && ++stripAfter >= 22) stripFolder.clear();
+                        else settle = std::max (settle, 2);
+                    }
                     for (const auto& file : shots)
                     {
                         struct Job { std::string file; int w, h; std::vector<uint8_t> pixels; std::atomic<int>* done; };
@@ -1585,6 +1862,7 @@ struct Live::Impl
                     if (intervalMs.size() > 20000) { intervalMs.erase (intervalMs.begin(), intervalMs.begin() + 10000); }
                 }
                 if (! inMove && settle > 0) --settle;
+                if (! inMove && settle == 0 && shots.empty()) trimTargets();        // (coming to rest)
                 publish();
 
                 // one frame per display refresh while something moves; nothing at all at rest
@@ -1744,6 +2022,34 @@ void Live::setTier (int tier)
 {
     { const std::lock_guard<std::mutex> guard (impl->lock); if (impl->wish.tier == tier) return; impl->wish.tier = std::clamp (tier, 0, 2); impl->wish.dirty = true; }
     impl->wake.notify_all();
+}
+
+void Live::setSafeArea (double left, double top, double right, double bottom)
+{
+    { const std::lock_guard<std::mutex> guard (impl->lock); impl->wish.safe = path::SafeArea { left, top, right, bottom }; impl->wish.dirty = true; }
+    impl->wake.notify_one();
+}
+
+void Live::setCloseUpLight (const CloseUpLight& l)
+{
+    { const std::lock_guard<std::mutex> guard (impl->lock); impl->wish.closeUpLight = l; impl->wish.dirty = true; }
+    impl->wake.notify_one();
+}
+
+void Live::setKeepOut (const std::vector<Box>& boxes)
+{
+    const std::lock_guard<std::mutex> guard (impl->lock); impl->wish.keepOut = boxes;
+}
+
+void Live::strip (const std::string& folder)
+{
+    const std::lock_guard<std::mutex> guard (impl->lock); impl->wish.strip = folder;
+}
+
+void Live::setMovesCheaply (bool cheap)
+{
+    { const std::lock_guard<std::mutex> guard (impl->lock); if (impl->wish.cheapMoves == cheap) return; impl->wish.cheapMoves = cheap; }
+    // (no frame is asked for: it only changes how the next move is drawn)
 }
 
 void Live::shot (const std::string& file)
