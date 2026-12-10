@@ -8,11 +8,13 @@ Mockups: `Design/mockups/stage-views.html` (revision R: the live room, a player'
 
 ## Revision R (2026-12-10): the live room, and turning a pedal's real knobs
 
-The Stage is a live 3D room drawn by an engine inside the app (`docs/stage-photoreal-plan.md` section 9). The owner saw the prototype on 2026-12-10 and said to go ahead: "I want the camera to move to the 'single member' view, not snap there. I want to be able to click a pedal on the board and have it come up so that the actual knobs can be turned without entering the plugin." And, the same day: "make sure when we move to the close up view we get the entire rig in the image and the drums should move to behind the kit". This revision designs that. **Design only: nothing here is built.** Where R and Q differ, R wins; R15 lists what it replaces. **To be reviewed by the beginner-advocate before anything is built** (R17).
+The Stage is a live 3D room drawn by an engine inside the app (`docs/stage-photoreal-plan.md` section 9). The owner saw the prototype on 2026-12-10 and said to go ahead: "I want the camera to move to the 'single member' view, not snap there. I want to be able to click a pedal on the board and have it come up so that the actual knobs can be turned without entering the plugin." And, the same day: "make sure when we move to the close up view we get the entire rig in the image and the drums should move to behind the kit". This revision designs that. Where R and Q differ, R wins; R15 lists what it replaces.
 
-Mockup: `Design/mockups/stage-views.html`: (a) the whole room; (b) Yash's place with his entire rig; (c) the close-up of his Overdrive 1; (d) the busiest Nolly pedal, and two pedals at the smallest window; (e) the Darkglass preamp in a 1240 x 660 window; (f) states; (g) the move and its timing; (h) the safe area and the drummer's place. (b)'s picture is a stand-in cut from the approved whole room, because the prototype's own view cuts the board off; (c)'s is the prototype's, brightened; the pedals of (d) and (e) and the wah are plain drawings. Revision Q's mockup is in git history.
+**Approved by the owner on 2026-12-10** ("Yes, build it"), with the five recommendations in R18. The same day two things were worked in: the pedals will carry the plugin's plain words, because the owner said ours do not look like the plugin's (R6), and the beginner-advocate's review (R17). **Design only: nothing here is built yet.**
 
-**Settled by the owner, not reopened:** eight places; a larger band plays on with the rest not in the room; the whole room head-on at eye height; a click on a player moves the camera to their place; a floor player's view at eye height and holding their **entire rig**; the drummer's from **behind the kit**; a click on a pedal moves the camera down to it; set views and smooth moves only; our own plain labels on unlettered pedals; amp and board follow the plugin.
+Mockup: `Design/mockups/stage-views.html`: (a) the whole room; (b) Yash's place with his entire rig; (c) the close-up of his Overdrive 1; (d) the busiest Nolly pedal, and the size at which the names switch from the pedal's to ours; (e) the Darkglass preamp in a 1240 x 660 window and larger; (f) states; (g) the move and its timing; (h) the safe area and the drummer's place. (b)'s picture is a stand-in cut from the approved whole room, because the prototype's own view cuts the board off; every pedal seen from close by is a plain drawing of what the art will print and colour, not the art. Revision Q's mockup is in git history.
+
+**Settled by the owner, not reopened:** eight places; a larger band plays on with the rest not in the room; the whole room head-on at eye height; a click on a player moves the camera to their place; a floor player's view at eye height and holding their **entire rig**; the drummer's from **behind the kit**; a click on a pedal moves the camera down to it; set views and smooth moves only; plain functional words printed on the pedals as the plugin has them, and no maker's name, model name or logo; amp and board follow the plugin.
 
 ### R1. The eight places
 
@@ -92,57 +94,76 @@ If a model is not loaded when the camera stops, it fades in when it is; its labe
 
 With the whole board always in sight at a player's place, that is where it is shown. Three things, from always there to once:
 
-1. **The Pedals tag**, always, centred under the board's near edge, 22 pt: **Pedals** *Tone King Imperial MKII* ›. It is a button. A click goes to the first pedal in signal order that is on, or to the first pedal. The same tag says when the pedals cannot be opened (R9).
-2. **The pedal under the pointer answers alone.** It gets a 1.5 pt light outline, not the whole board; the pointer is a pointing hand; a small tag over it says what it is and its state: **Overdrive 1** *on*. Moving along the board names every pedal in turn, which is also how one finds the right one. The help line says the rest.
-3. **The first-view hint**, once per launch, when the player has pedals: "This is Yash's place. Click a pedal to turn its knobs. Escape, or Whole room at the top left, goes back."
+1. **The Pedals tag**, always, centred under the board's near edge, 22 pt: **Pedals** turn their knobs ›. It is a button. A click goes to the first pedal in signal order that is on; if none is, to the first that has knobs. Never to the wah unless the wah is on. The same tag says when there is no sound (R9).
+2. **The pedal under the pointer answers alone.** It gets a 1.5 pt light outline, not the whole board; the pointer is a pointing hand; a small tag over it says what it is and its state: **Overdrive 1** *on*. The help line says the rest.
+3. **The pedals hint**, once per launch, the first time a player with pedals is shown: "This is Yash's place. Click a pedal to turn its knobs. Escape, or Whole room at the top left, goes back." It has **its own count**: having seen Q11's hint at a singer's place does not use it up.
 
-Also in the command menu: **Show pedals**. A lit lamp is on a lit pedal at every level, which by itself says the board is alive. Nothing pulses or glows to attract.
+Also in the command menu: **Show pedals**. A lit lamp is on a lit pedal at every level. Nothing pulses or glows to attract. In the whole room a click on a board goes to its player, as Q4 has it.
 
-In the whole room a click on a board goes to its player, as Q4 has it: the pedals are too small to choose between there.
+**A double-click on a pedal only goes down to it.** It does not open the plugin window: the first click has already started the camera, and the window would cover what one asked to see. The window opens from its button, Cmd Return and the command menu. (A double-click on the instrument or the amp opens it, as before.)
 
 ### R6. The close-up
 
-**The picture.** The pedal from its player's side, nearly straight down, its knob end away from you. The pedal's face fills the safe area's height less the row of labels above it (up to 5.5 pt per millimetre, so that a large window shows more neighbours and not a giant pedal): about 575 pt tall at 1440 x 900, 335 at 1240 x 660. At least a third of the next pedal shows at each side. Everything is in focus on the pedal's face and its neighbours' faces; only the floor may be soft.
+**The picture.** The pedal from its player's side, nearly straight down, its knob end away from you. Its face fills the safe area's height less one row of values above it (24 pt), up to 5.5 pt per millimetre, so that a large window shows more neighbours and not a giant pedal. A neighbour shows at each side where the board has one (two thirds of a standard pedal in most windows; beside a double-width pedal at 1440 x 900 only its edge). Everything is in focus on the pedal's face and its neighbours' faces; only the floor may be soft.
 
-**The pedal's name** is on the pedal, in the bare space between knobs and footswitch, where a real pedal prints it: 15 pt, 600, on a dark plate (`rgba(18,18,18,.86)`). **The neighbours carry theirs** in the same spot, smaller and grey: a click on a neighbour, anywhere, steps to it. A name never covers a lamp: on Nolly's pedals, whose lamp is in the middle, it stands between the lamp and the footswitch. The names are ours, from the overlay; the pedal models stay unlettered.
+**The pedal carries its own words** (owner, 2026-12-10: ours did not look like the plugin's). The art prints what the plugin prints, in plain type: the knobs' names, the switches' words, scale numbers, and a general pedal name (DRIVE, SMOOTH / SNAPPY, 0 to 10, OVERDRIVE 1). No maker's or model's name, no logo, no script hand copied. So a guitarist who knows the plugin knows this pedal. **Live Room adds only what a pedal cannot show: the values.**
 
-**Each control's name and value stand clear of the controls**, always both, all the time:
+**One rule for our words: a name of ours stands on the printed word and covers it. There are never two sets of words.**
 
-| Where | What |
+| The printed name | What is drawn over the pedal |
 |---|---|
-| **The upper row of knobs**, and switches above the read-out | Above the pedal's far edge, each over its own knob |
-| **The lower row**, or a single knob below | Under the knob, on the bare face |
-| **A switch between the rows** | Its name to its left, its word to its right |
-| **A switch between the two upper knobs** (Nolly Overdrive 1, Tone King Compressor, Darkglass Chorus) | Above the pedal's edge too, one line higher than the knobs' labels |
-| **A footswitch** | Under it, its state |
+| **Can be read** | Nothing on it. Only the value, in its own place |
+| **Too small:** a printed capital under **7 pt** tall on screen | Our full name on every printed name of that pedal |
+| **Cryptic, at any size:** a sign (low cut, high cut, bright), **FBK** (Feedback), **COMP** (Squeeze), **MODE** (Stereo mode) | Our full name on that one |
+| **Hidden** by a knob from this camera | As cryptic. The art should leave none (R16) |
 
-No pedal in the three plugins has more than two rows of knobs, so no knob's label ever lies between rows or over a knob's pointer. A label is one line, **Drive** 50 % (12 pt; name 600 `--lr-text-1`, value 400 `--lr-text-2`, tabular figures), 18 pt tall on the dark plate. Where a row's labels would come within 4 pt of each other, **that whole row** puts its values under the names (32 pt). If even that is too tight, the row shows names only, and a value joins its name while it is pointed at, focused or turned. Estimated from text width, with the longest values, for 16 crowded rows of the three plugins: at 1440 x 900 with Player settings open all 16 fit on one line; at the smallest window most take two, and three do not fit in two by the estimate and need the last step: both rows of Darkglass's auto-wah, and the upper row of Tone King's delay (by a hair). To be measured in the app. Four pedals were drawn and their labels measured (below, and Nolly's Overdrive 1). The value is the plugin's own text ("50 %", "-12.0 dB", "1/8D"), never ours.
+- **The size is judged once for the whole pedal,** from its smallest printed name at the camera's end position, so a pedal never has half its names ours for want of size. With the capitals R16 asks for (2.3 to 2.5 mm) every pedal is read as printed in every window, 1240 x 660 included (7.1 pt and up). As the art stood on 2026-12-10 (1.95 mm, the plugins' own proportion) the names would be ours at 1240 x 660 on every pedal but Nolly's Delay 2, and the pedal's own from 1240 x 760 up. The rule stays, for a smaller picture or a pedal to come.
+- **LO MIDS / HI MIDS** count as readable. At the small size and in the help line they are Low mids, High mids.
+- **The pedal's own name is printed large** (about 4 mm) and is read at every size, on the neighbours too. The overlay adds no name plates.
+- A label that covers a printed word is at least as wide as the word and opaque (`#151515`), so that nothing shows through. 18 pt tall, 12 pt, 600, `--lr-text-1`. The values' plates cover nothing and keep `rgba(18,18,18,.86)`.
 
-**Pointed at:** the label goes to `--lr-bg-4`, the pointer becomes the up-and-down drag cursor, the help line says what the knob does. **While it turns:** the label has a 1 pt `--lr-sel` edge and its value is bright; the help line's text gives way to the value (as every fader does). The label is part of its control: dragging the label turns the knob, so a small knob is never a small target. The neighbours are darker than the pedal by the art's light, not by a shade of ours.
+**Where the values stand.** The same place at every size, so nothing moves when the names switch. 12 pt, 400, `--lr-text-2`, tabular figures, on the same plate:
 
-**Worked cases** (the mockup's):
+| Control | Its value |
+|---|---|
+| The upper row of knobs; a switch beside or between them | Above the pedal's far edge, over its own control |
+| The lower row of knobs | Under the knob (under its name, where the name is printed below the knob) |
+| A knob alone in its row | Beside its name, on the same line |
+| The preamp's switches | Attack, Grunt: at the switch's right, level with it. The two "mids at": under their name |
+| A switch with its positions printed (SMOOTH / SNAPPY, FAST / SLOW, NOTE / MS) | **On the chosen word**, covering it: the plate is what says which one is chosen |
+| A footswitch | Under it: **On**, **Off**, **On, not heard** |
 
-| | Tone King, Overdrive 1 | Nolly, Delay 2 (the busiest) | Darkglass, Preamp |
-|---|---|---|---|
-| Above | Drive, Level | Mix, **Sync** Daw, **Ping pong** Off, Feedback | Master, Blend, Level, Drive |
-| Between | | (the read-out) | **Attack** Neutral, **Low mids at** 500 Hz; **Grunt** Cut, **High mids at** 750 Hz |
-| Under | Treble, Bass | Low cut, **Time** or **Note**, Mod, High cut | Bass, Low mids, High mids, Treble |
-| Footswitches | On / Off | Left: On / Off. Right: none (below) | Left: Distortion on / off. Right: **Preamp on / off** |
-| 1140 x 682 | One line everywhere | One line everywhere | One line everywhere |
-| 860 x 442 | One line (just) | Both rows with values under the names | Upper row one line, lower row values under the names |
+The value is the plugin's own text ("50 %", "2.75 kHz", "1/8D"), never ours, with one exception: the position in which an echo follows the song is called **Band tempo** (below).
 
-- **Time does two jobs.** On a delay, while Sync reads Ms or Free the knob is **Time** and shows milliseconds; otherwise it is **Note**, shows the note ("1/8D") and moves in its 21 steps. The label changes with the switch, at once. Tone King's delay has two: **Time L**, **Time R** (Note L, Note R).
-- **The read-out** shows what the delay runs on: the time or the note, and the tempo only while Sync reads Tap. It is a reading, not a control.
-- **Tone King's Time R** while Stereo mode reads Single: grey label without a value, the knob still. Help: "Time R works when Stereo mode is Dual."
-- **The tap footswitch** on the three delays is no parameter. No label, no hand, no click. Pointed at, the help line says so (R11), because a musician will try it.
-- **The preamp's right footswitch** is BYPASS in the plugin, where on means the preamp is working. Here it reads **Preamp on / Preamp off**. Which of the two pedals it is stands in the name in the plugin's own word: **Preamp · B7K**. Choosing the other is done in the plugin window.
-- **The preamp's second EQ.** With EQ link and Distortion both off, the lower row (and the two "mids at" switches) set the plugin's second set, as the phone has it. The labels stay and a word joins the name: **Preamp · B7K · EQ for distortion off**.
-- **The wah** has no knob, footswitch or lamp. Its treadle is the control: drag it up towards **Toe** or down towards **Heel**, label **Position** 50 %. Its on and off is beside the pedal in the plugin; here it is a small button on the name plate, **Wah** [On]. Its auto-wah settings are in the plugin window; while auto-wah is on the help line says so.
+**Clear of the knob.** A label keeps 4 pt from the furthest its knob's pointer reaches **at any setting and as seen from this camera**, not from where the pointer stands now (on the prototype's picture Tone King's pointers cross the labels above them). If the room above the pedal is too small for that, the pedal is drawn smaller, not the label moved.
+
+**Pointed at, and in the hand:**
+
+| | Name and value | The control |
+|---|---|---|
+| **Resting** | As above | |
+| **Pointed at** (the control or its label) | The value's label also gives the full name, unless our name is already there: **Drive** 50 %. It goes to `--lr-bg-4` | A 1.5 pt `--lr-sel` ring. The pointer is the up-and-down drag cursor (a switch: the hand) |
+| **Turning** | The same, with a 1 pt `--lr-sel` edge and a bright value | The same ring |
+
+So the full name and value are always to be had, at every size. **Pointing at a label lights its control, and pointing at a control lights its label.** For a switch between knobs a 1 pt `--lr-sel` line joins the two while either is pointed at. The label is part of its control: dragging it turns the knob, so a small knob is never a small target.
+
+**The help line keeps its sentence while a knob turns:** "***Drive, 50 %.*** How much grit the pedal adds." Only the value in it changes. (Elsewhere the line gives way to the value; here the person is learning what the knob does while turning it.)
+
+**Worked cases** (drawn in the mockup): Tone King's Overdrive 1; Nolly's Delay 2, Overdrive 1 and Compressor; Darkglass's preamp, the hardest, whose eight knobs, four switches and two footswitches all have name and value at 1240 x 660. Beyond the mockup, **all 19 pedals with knobs, in the sizes and places of `art/pedal_shapes.py`** as it stood on 2026-12-10, were laid out with their longest values at four room sizes (860 x 442 to 1620 x 862) and checked by measured text (word widths of the print are estimated). With R16's requests applied, nothing touches: no label another label, a printed word it does not cover, a knob, a switch, a footswitch or a lamp. Without them six pedals have faults, the preamp and the three double-width delays at every size. The check is of a flat drawing, not of the camera's picture, and does not count the scale numbers (at 1240 x 660 Stereo mode comes against the 5 over Tone King's Feedback).
+
+- **Time does two jobs.** The knob is printed TIME and is called **Time** in both. While Sync reads Ms or Free it shows milliseconds; otherwise a note ("1/8D") in 21 steps. The help line spells the note out: "***Time, 1/8D.*** How long until the echo: a dotted eighth note." D is dotted, T is triplet. (The first form of R changed the label to Note; with TIME printed on the pedal that would be a second name for one knob.)
+- **Band tempo.** The plugins call one position of Sync Daw (Nolly), DAW (Tone King) and App (Darkglass). It means one thing: the echo follows the song's tempo in the toolbar, which Live Room gives to every plugin. It reads **Band tempo** on all three. Free and Tap keep their words. Nolly's Delay 1 has NOTE and MS printed at its switch; they stay, and the help line says the rest.
+- **The read-out** shows what the echo runs on: the time or the note, and the tempo only while Sync reads Tap. It is a reading, not a control, and the overlay writes it: the art prints no words in it.
+- **Tone King's Time R** while Stereo mode reads Single: a grey name without a value, and the knob still. Help: "Time R works when Stereo mode is Dual."
+- **The tap footswitch** on the three delays is drawn as not available: a black cap (as Tone King's plugin draws it when it has no effect), a grey **Tap tempo** on its printed word, no hand. A click on it says, in the bottom band: "Tap works only in the plugin's window for now." [**Open plugin window**]. The toolbar's Tap is not offered as a way round: that it reaches the echo in Band tempo has not been tested.
+- **The preamp's right footswitch** is BYPASS in the plugin, where on means the preamp is working. It reads **Preamp on / Preamp off**, and the art leaves BYPASS out. The left one is printed DISTORTION and reads On / Off. Which of the two preamps it is stands in the heading, in the plugin's own word (**Preamp · B7K**), not on the pedal.
+- **The preamp's second EQ.** With EQ link and Distortion both off, the lower row and the two "mids at" switches set the plugin's second set, as the phone has it. The name does not change. The bottom band says: "With Distortion off, the preamp has its own Bass, Mids and Treble. You are turning those."
+- **The wah** has no knob, footswitch or lamp. Its treadle is the control: drag it up towards **Toe** or down towards **Heel**, label **Position** 50 %. Its **On** or **Off** stands under the treadle, where every other pedal has it, and is a button (the plugin's switch is beside the pedal, not on it). Its auto-wah settings are in the plugin window; while auto-wah is on the help line says so.
 - **Gain-reduction dots** on the compressors are meters nobody can read out: the art leaves them out.
 
 **What the close-up does not show** is everything that is not on the pedal (tempo by hand, auto-wah, EQ link, preamp model, the amp's knobs): that is the plugin window.
 
-**Open plugin window** stands at the top right, 8 in, a default button, 26 pt: the same words as in Player settings. Cmd Return, the command menu and a double-click on the pedal's bare face do the same. The close-up stays open under the window and the two follow each other.
+**Open plugin window** stands at the top right, 8 in, a default button, 26 pt: the same words as in Player settings. Cmd Return and the command menu do the same. The close-up stays open under the window and the two follow each other.
 
 ### R7. Turning, switching, undoing
 
@@ -152,17 +173,18 @@ Gestures are the ones every fader and knob has (`02-direction.md` section 5), so
 |---|---|
 | **Drag a knob or its label up or down** | Turns it. 200 pt is the whole range. Sideways does nothing. The pointer is hidden while dragging and comes back where it was |
 | **Shift** while dragging | Fine: one tenth |
-| **Scroll** over a knob | Turns it, 2% a notch (Shift: fine). Needs the pointer to have moved onto the knob: a scroll that began elsewhere does not start turning it |
+| **Scroll** over a knob | Nothing, until that knob has been clicked or has the focus; then it turns, 2% a notch (Shift: fine). Scrolling a page habitually must not change a sound |
 | **Double-click** a knob or label | The plugin's own default (question 3 to plugin-host, R16) |
 | **Escape while dragging** | Puts the knob back to where the drag began, and stays here |
-| **Click a switch** (toggle) or its label | The next position. On three positions: up, then round. The word says which |
+| **Click a switch** (toggle) or its label | The next position; a click on a printed position goes to that one |
 | **Click a footswitch** or its word | On or off. The lamp lights at once |
 | **Drag the wah's treadle** | Moves it; it stays where it is left |
 | **Click a neighbour** | Goes to that pedal |
-| **Click the pedal's bare face, the board or the floor** | Nothing. A near miss between knobs must not throw anyone out |
-| **Double-click the bare face** | Plugin window |
+| **Click or double-click the pedal's bare face, the board or the floor** | Nothing. A near miss between knobs must not throw anyone out |
 | **Right-click** | The command menu: Open plugin window, Show pedals (in a player's place), and the player's own commands |
 | **Cmd Z** | Takes back the last turn or press, while nothing else has changed that control since: **Undo Drive**, **Undo Overdrive 1 on/off**, **Undo Sync**. One list with moves between places; no redo, as today |
+
+**Turning a knob on a pedal that is off** works: one sets a pedal before stepping on it. With the first turn the bottom band says **"Overdrive 1 is off, so you won't hear this yet."** [**Switch it on**], until the pedal is on or one leaves it. The preamp: "The preamp is off, so ...". The wah: "The wah is off, so ...".
 
 Allowed while a take is recorded: it is playing, not setting up. What is heard is recorded in the wet track, as when a knob is turned on a phone.
 
@@ -170,19 +192,21 @@ Allowed while a take is recorded: it is playing, not setting up. What is heard i
 
 ### R8. The way back, through three levels
 
-**The heading is a path.** Same place, same height, always from the left; each step down adds one part, so nothing already read moves:
+**The heading is a path.** Same place, same height, always from the left. **The button with the chevron is always the way one level up;** there is only one.
 
 | Level | Heading |
 |---|---|
 | Whole room | None |
 | A player's place | [‹ Whole room] › ▌Yash · Front left |
-| A pedal | [Whole room] › [▌Yash · Front left] › **Overdrive 1** |
+| A pedal | Whole room › [‹ ▌Yash · Front left] › **Overdrive 1** ▾ |
 
-A click on a part goes there. **Whole room** is always the first thing at the top left and always means the same. In a player's place the whole heading goes back, as Q5 has it; at a pedal the player's part goes to their place and the pedal's name is only a name. The player's warning dot stays on their part. The name is cut at 160 pt, never the place or the pedal.
+- **Whole room** is always the first thing at the top left and always means the same. At a pedal it is quiet text (12 pt, `--lr-text-2`, no button face; a click still goes there), so that the eye finds Yash first.
+- **The pedal's name is a small menu** of all the pedals in signal order, each with *on*, *off* or *on, not heard*, the open one marked. A click goes there. It is the quick way along a board of seven, and the only list of them with their names.
+- The player's warning dot stays on their part. The name is cut at 160 pt, never the place or the pedal. In a player's place the whole heading goes back, as Q5 has it.
 
-**Escape goes up one level at a time:** a menu or a drag first, then pedal, then player, then the whole room. Other ways: the player's strip entry goes from a pedal to their place (it is the one case where clicking the selected entry does something); the Stage tab and Player settings' × go to the whole room from anywhere.
+**Escape goes up one level at a time:** a menu or a drag first, then pedal, then player, then the whole room. Other ways: the player's strip entry goes from a pedal to their place (it is the one case where clicking the selected entry does something); the Stage tab and Player settings' × go to the whole room from anywhere, and the ×'s help line says so.
 
-**The first close-up of a launch** has a hint in the bottom band, until the next click or key or for 10 s: "Drag a knob up or down to turn it. Escape goes back to Yash's place."
+**The first close-up of a launch** has a hint in the bottom band, until the next click or key or for 10 s: "Drag a knob up or down to turn it. Escape goes back to Yash's place." **The wah has its own**, the first time it is opened: "Drag the pedal up towards Toe or down towards Heel."
 
 ### R9. When the plugin is loading, has failed, or changes
 
@@ -190,24 +214,27 @@ One rule: **the close-up is open only while there is a real plugin behind it.** 
 
 | What happens | While at the player's place | While the pedal is open |
 |---|---|---|
-| **The plugin is loading** | The board of the chosen plugin is drawn, lamps dark. The Pedals tag: **Pedals** *Tone King Imperial MKII is loading...* A click on it or a pedal does nothing but say the same in the help line | Only when **the same plugin** loads again (a scene, a saved band): the close-up **stays**. Names stay, values read "...", the footswitch's word is "Loading...", lamp dark, nothing turns. When it is ready the values come back. A drag in progress ends |
-| **It could not be loaded** | The tag: red dot, **Pedals** *Tone King Imperial MKII could not be loaded*. A click on it or on a pedal opens Player settings' Plugin menu, where it is put right | The camera goes up to the player's place, which says the above |
-| **It is changed to another plugin** (Player settings, a phone, a scene) | Amp and board change in place. The new models replace the old in one frame when they are loaded (no fade of one amp through another) | The camera goes up, so the amp and board are seen to change, and one sentence stands at the top for 6 s: "Yash's sound is now Archetype Nolly X, so the room is back at Yash's place." |
+| **The plugin is loading** | The board of the chosen plugin is drawn, lamps dark. The tag: **Tone King Imperial MKII is loading** *it sounds as soon as it is ready*. A click on it or a pedal does nothing but say the same in the help line | Only when **the same plugin** loads again (a saved band is opened): the close-up **stays**. Values read "...", the footswitch's word is "Loading...", lamp dark, nothing turns. The band: "It sounds as soon as it is ready." When it is, the values come back. A drag in progress ends |
+| **It could not be loaded** | The instrument is **silent** (the engine does not let the dry sound through), and that is what is said first. The tag: red dot, **Yash's electric is silent** *choose its plugin again* ›, for as long as it is so. Its help line gives the stored reason. A click on it, or on a pedal, does what the button does | The camera goes up, and for 6 s the top says: **"Yash's electric is silent: Tone King Imperial MKII could not be loaded."** [**Choose it again**] |
+| **... and a take is being recorded** | Red dot, **"Yash's electric is silent in this take. Press Stop, then choose it again."** at the top until Stop. No button: a plugin cannot be chosen during a take. The tag: *choose its plugin again after Stop*, no chevron | The camera goes up; the same |
+| **It is changed to another plugin** (Player settings, a phone, a scene) | Amp and board change in place, in one frame, when the new models are loaded (no fade of one amp through another) | The camera goes up, so the amp and board are seen to change. At the top for 6 s: "Yash's plugin was changed to Archetype Nolly X. These are its pedals." |
 | **Its plugin is removed, or has no pedals** | No board, no tag | The camera goes up. "Yash's sound has no pedals now." |
-| **Another of their instruments goes live** | The board becomes that instrument's | The camera goes up. "Yash's Bass is live now, with its own pedals." (no pedals: the line above) |
+| **Another of their instruments goes live** | The board becomes that instrument's | The camera goes up. "Yash's bass is live now. These are its pedals." (no pedals: the line above) |
 | **The player is removed, or a scene leaves them out** | The whole room | The whole room |
-| **One control is not found** (a plugin update) | | Its label is grey, with no value, and it does not turn. Help: "Live Room cannot reach this control in this version of the plugin. · Cmd Return: plugin window" |
+| **One control is not found** (a plugin update) | | A grey name of ours on it, no value, and it does not turn. Help: "Live Room cannot reach this control in this version of the plugin. · Cmd Return: plugin window" |
 
-**A row of pedals switched off.** Each plugin has a switch over all pedals before the amp, and one over those after it. With it off, none of them is heard whatever its own footswitch says. Then every lamp in that row is dark; a footswitch that is on reads **On, not heard**; and the bottom band says **"The pedals before the amp are switched off in the plugin."** [**Switch them on**]. ("after the amp"; Darkglass: "before the preamp", "after the cab".) Grey, not orange: somebody chose it. A press on the footswitch changes only that pedal. At the player's place the pointer tag reads "Overdrive 1 *on, not heard*".
+**What "Choose it again" does:** loads the same plugin once more **with the settings it had**. Today there is no such way: choosing the same plugin in Player settings' menu while it is already chosen does nothing, and going by way of No plugin starts it with default settings (read in `ChannelControls`, `assignPlugin` and `clearPlugin`, not tried). It needs a small piece of the engine (R16) before the button may be drawn. Until then the button opens Player settings' Plugin menu.
 
-**The bottom band holds one message**, in this order: "Not being recorded" (a pedal's top row of labels needs the top), the switched-off row, the hint.
+**A row of pedals switched off.** Each plugin has a switch over all pedals before the amp, and one over those after it. With it off, none of them is heard whatever its own footswitch says. Then every lamp in that row is dark; a footswitch that is on reads **On, not heard**; and the bottom band says **"All the pedals before the amp are switched off together in the plugin."** [**Switch the row back on**]. ("after the amp"; Darkglass: "before the preamp", "after the cab".) Grey, not orange: somebody chose it. A press on the footswitch changes only that pedal. At the player's place the pointer tag reads "Overdrive 1 *on, not heard*".
+
+**The bottom band holds one message,** the first of these that is true: "Not being recorded" (the row of values needs the top); loading; the row is off; the pedal is off and a knob was turned; Tap works only in the plugin's window (6 s, after a click); the preamp's second EQ; a hint. The row comes before the pedal because switching the pedal on would still make no sound.
 
 ### R10. Keys
 
 | Key | At a pedal |
 |---|---|
 | **Left / Right** | The pedal before or after, in signal order; at the ends nothing. (At a player's place: the next player, as in Q9) |
-| **Tab / Shift Tab** | Through the heading's parts, the plugin window button, then the controls in reading order (upper row, between, lower row, footswitches). A focused control has the 1 pt `--lr-sel` edge on its label |
+| **Tab / Shift Tab** | Through the heading (Yash, the pedal's menu, Whole room), the plugin window button, then the controls in reading order (upper row, between, lower row, footswitches), then the message's button. A focused control looks as if pointed at, with the 1 pt `--lr-sel` edge on its label |
 | **Up / Down** | Turn the focused knob 1%, Shift 0.1%; a switch or note: one step |
 | **Space or Return**, on a focused switch or footswitch | Press it |
 | **Backspace**, on a focused knob | The plugin's default |
@@ -221,58 +248,76 @@ At a player's place Tab reaches the Pedals tag after the heading; Return on it g
 
 - Arriving: "Showing Overdrive 1, Yash's pedals, 3 of 7. On." Back: "Showing Yash's place, Front left."
 - The room's value: "Overdrive 1, Yash's pedals".
-- A knob is a slider: "Drive, 50 %". A switch: "Sync, Daw, 2 of 3". A footswitch: "Overdrive 1, on", and with the row off "on, not heard". The wah: "Position, 50 %, heel to toe".
-- The Pedals tag is a button with its whole text. The neighbours: "Compressor, off. Go to Compressor."
-- A value is spoken when a key changes it, not while another hand does.
+- A knob is a slider: "Drive, 50 %", always our full name, whatever is printed. A note is spoken in full: "Time, a dotted eighth note". A switch: "Sync, Band tempo, 2 of 3". A footswitch: "Overdrive 1, on", and with the row off "on, not heard". The wah: "Position, 50 %, heel to toe". The tap footswitch: "Tap tempo, not available here".
+- The Pedals tag is a button: "Yash's pedals. Turn their knobs." The neighbours: "Compressor, off. Go to Compressor."
+- A message in the band is spoken once when it comes. A value is spoken when a key changes it, not while another hand does.
 
 ### R12. Every visible word
 
-Labels are the phone's words, so a knob has one name everywhere. Where the phone disagrees with itself, the first is used and the phone should follow (companion work, R16): **Squeeze** on all three compressors (the phone says "Comp" on Darkglass); **Sensitivity** ("Sens"); **Low mids / High mids** and **Low mids at / High mids at** ("Lo mids").
+Our names are the phone's words, so a knob has one name everywhere (R16 lists where the phone has to follow). **(?)** marks a sentence plugin-host must confirm against the plugin before it is shown; until then that control's help line has its name, value and actions only.
 
-| Control | Label | Help line's sentence |
+| Control | Our name | Help line's sentence |
 |---|---|---|
-| Compression | **Squeeze** | Evens out loud and quiet notes. |
-| Drive, Gain | **Drive**, **Gain** (as the pedal has it) | How much grit the pedal adds. |
-| Level, Volume, Master | as named | How loud the sound leaves the pedal. |
-| Tone | **Tone** | Darker to the left, brighter to the right. |
+| Compression (COMP) | **Squeeze** | Evens out loud and quiet notes. |
+| Drive, Gain | as printed | How much grit the pedal adds. |
+| Level, Volume (pedals) | as printed | How loud the sound leaves the pedal. |
+| Level (Darkglass preamp) | **Level** | How loud the distorted sound is, before it is blended. **(?)** |
+| Master (Darkglass preamp) | **Master** | How loud the whole preamp is. **(?)** |
+| Tone | **Tone** | Darker to the left, brighter to the right. **(?)** |
 | Bass, Treble, Low mids, High mids | as named | How much low end. / How much high end. / How much of the low middle. / How much of the high middle. |
-| Low mids at, High mids at | as named | Which part of the low (high) middle the knob changes. |
-| Blend, Mix | as named | How much of the effect is mixed with the straight sound. |
-| Time, Note | as named | How long until the echo. / How long until the echo, as a note. |
-| Feedback | **Feedback** | How many times the echo repeats. |
-| Mod, Tape mod | as named | Makes the echoes waver. |
+| Low mids at, High mids at | as named | Which part of the low (high) middle the Low mids (High mids) knob changes. |
+| Blend, Mix | as printed | How much of the effect is mixed with your untouched sound. |
+| Time | **Time** | How long until the echo. With a note: How long until the echo: a dotted eighth note. |
+| Feedback (FBK) | **Feedback** | How many times the echo repeats. |
+| Mod, Tape mod | as printed | Makes the echoes waver. |
 | Tape sat | **Tape sat** | Makes the echoes rougher, like old tape. |
-| Low cut, High cut | as named | Takes low (high) sound out of the effect. |
+| Low cut, High cut (signs) | as named | Takes low (high) sound out of the effect. |
 | Decay (reverb) | **Decay** | How long the room rings. |
 | Pre-delay | **Pre-delay** | A short gap before the reverb starts. |
-| Rate, Depth | as named | How fast it sways. / How far it sways. |
-| Octave 1, Octave 2, Dry level | as named | How loud this lower note is. / How loud the straight sound is. |
-| Sensitivity, Range, Attack, Decay (auto-wah) | as named | How easily playing opens it. / How far it opens. / How fast it opens. / How fast it closes. |
-| Attack, Grunt, Speed, Bright, Sync, Ping pong, Stereo, Stereo mode | as named, with the plugin's word | No sentence for Attack and Grunt beyond "Changes the preamp's attack (low-end grit)." until plugin-host has confirmed which position does what; Sync: "What the echo keeps time with."; Ping pong: "Echoes jump from side to side."; Bright: "Adds sparkle." |
+| Rate, Depth | as printed | How fast it sways. / How far it sways. |
+| Octave 1, Octave 2, Dry level | as printed | How loud this lower note is. / How loud your untouched sound is. |
+| Sensitivity, Range, Attack, Decay (auto-wah) | as printed | How easily playing opens it. / How far it opens. / How fast it opens. / How fast it closes. |
+| Attack (Darkglass preamp) | **Attack** | How much of the string's bite goes into the distortion: Boost for more, Cut for less. **(?)** |
+| Grunt (Darkglass preamp) | **Grunt** | How much low end goes into the distortion: Boost for thicker, Cut for tighter. **(?)** |
+| Attack (Nolly compressor) | **Attack** | Snappy lets the pick through before it squeezes; Smooth catches it sooner. **(?)** |
+| Speed (Tone King compressor) | **Speed** | How quickly it lets go after a loud note. **(?)** |
+| Bright (a sign) | **Bright** | Adds sparkle. |
+| Sync | **Sync** | What the echo keeps time with. Band tempo: the song's tempo. / Free: the Time knob, in milliseconds. / Tap: the tempo tapped in the plugin's window. (Delay 1: Note: the song's tempo. Ms: the Time knob, in milliseconds.) |
+| Ping pong | **Ping pong** | Echoes jump from side to side. |
+| Stereo (chorus), Stereo mode (delay) | as named | Spreads it left and right. / Dual: left and right echo at their own times. |
+
+| Notes, spelled out | |
+|---|---|
+| 1/1, 1/2, 1/4, 1/8, 1/16, 1/32, 1/64 | a whole note, a half note, a quarter note, an eighth note, a sixteenth note, a thirty-second note, a sixty-fourth note |
+| ...D, ...T | a dotted eighth note; an eighth-note triplet |
 
 | Where | Words |
 |---|---|
 | First view of a player with pedals | "This is Yash's place. Click a pedal to turn its knobs. Escape, or Whole room at the top left, goes back." (No pedals: Q11's hint) |
-| First close-up | "Drag a knob up or down to turn it. Escape goes back to Yash's place." |
-| Pointer tag | **Overdrive 1** on / off / on, not heard |
-| Pedals tag | **Pedals** *plugin* › · *plugin* is loading... · *plugin* could not be loaded |
+| First close-up; the wah's | "Drag a knob up or down to turn it. Escape goes back to Yash's place." / "Drag the pedal up towards Toe or down towards Heel." |
+| Pointer tag; the pedal menu | **Overdrive 1** on / off / on, not heard |
+| Pedals tag | **Pedals** turn their knobs › (and R9's) |
 | Command menu | Show pedals |
-| Messages | R9's |
+| Messages and their buttons | R6, R7, R9 |
 
 **Help lines**
 
 | Under the pointer | Help line |
 |---|---|
-| A pedal, at its player's place | ***Overdrive 1,*** one of Yash's pedals in Tone King Imperial MKII. It is on. · Click: go down to it and turn its knobs · Double-click: plugin window |
-| The Pedals tag | ***Yash's pedals.*** · Click: go down to them |
+| A pedal, at its player's place | ***Overdrive 1,*** one of Yash's pedals in Tone King Imperial MKII. It is on. · Click: go down to it and turn its knobs |
+| The Pedals tag | ***Yash's pedals,*** in Tone King Imperial MKII. · Click: go down to them |
+| The tag, plugin failed | ***Tone King Imperial MKII could not be loaded.*** *the stored reason* · Click: choose it again |
 | A board in the whole room | ***Yash's pedals.*** · Click: show Yash's place |
 | A knob | ***Drive, 50 %.*** How much grit the pedal adds. · Drag up or down: turn · Shift: fine · Double-click: the plugin's default |
-| A switch | ***Sync, Daw.*** What the echo keeps time with. · Click: next position |
+| A switch | ***Sync, Band tempo.*** What the echo keeps time with: the song's tempo. · Click: next position |
 | A footswitch | ***Overdrive 1, on.*** · Click: switch it off |
-| The tap footswitch | ***Tap tempo.*** Works only in the plugin's own window. · Cmd Return: plugin window |
+| The tap footswitch | ***Tap tempo.*** Works only in the plugin's window for now. · Cmd Return: plugin window |
 | A neighbour | ***Compressor.*** It is off. · Click or Left: go to it |
 | The player in the heading, at a pedal | ***Yash's place.*** · Click or Escape: back up to it |
-| The pedal's bare face | ***Overdrive 1.*** · Double-click: plugin window · Left and Right: the other pedals · Escape: back to Yash's place |
+| Whole room in the heading, at a pedal | ***Whole room.*** · Click: back to the whole band |
+| The pedal's name in the heading | ***Overdrive 1.*** · Click: all of Yash's pedals · Left and Right: the next one |
+| The pedal's bare face | ***Overdrive 1.*** · Left and Right: the other pedals · Escape: back to Yash's place |
+| Player settings' × | ***Close Player settings.*** · Click: close, and back to the whole room |
 
 ### R13. Everything over the room moves into one overlay
 
@@ -280,7 +325,7 @@ Tags, heading, hint, offers, "Not being recorded", the drag tag and the Add play
 
 ### R14. Nothing drawn that the engine cannot back
 
-Every knob, switch, lamp, section switch and read-out above is a parameter confirmed with the plugins loaded (`docs/plugin-pedals.md` section 8), read and set by the calls proposed in plan 9.5. Q13's "pedals are never drawn on" is withdrawn: a lamp is lit when the pedal's switch and its row's switch are both on. Left out, because nothing backs them: the tap footswitch, the compressors' meter dots, typing a value (`02-direction.md`'s gesture; question 3), the tempo. **Not confirmed, and so questions, not promises:** R16.
+Every knob, switch, lamp, section switch and read-out above is a parameter confirmed with the plugins loaded (`docs/plugin-pedals.md` section 8), read and set by the calls proposed in plan 9.5. Q13's "pedals are never drawn on" is withdrawn: a lamp is lit when the pedal's switch and its row's switch are both on. Left out, because nothing backs them: the compressors' meter dots, typing a value (`02-direction.md`'s gesture; question 3), the tempo. The tap footswitch is there because the pedal has one, drawn as not available. **Choose it again** waits for its piece of the engine (R9). **Not confirmed, and so questions, not promises:** R16.
 
 ### R15. What R replaces in Q
 
@@ -288,9 +333,9 @@ Every knob, switch, lamp, section switch and read-out above is a parameter confi
 |---|---|
 | Q1, five places | Eight, named (R1) |
 | Q2, views fitted by a safe frame; the riser's view over the shoulder; pedals at least 20 pt wide; "the board is a picture, not a control" | R3; behind the kit; R3's sizes; it is a control through the close-up |
-| Q4, a click on the board opens the plugin window | Opens the pedal (R5). A double-click opens the window as before; the first click has started the camera |
+| Q4, a click on the board opens the plugin window; so does a double-click | Both open the pedal (R5). On the instrument and the amp a double-click opens the window as before |
 | Q5, the heading | A path (R8); it changes at the click |
-| Q5, the first-view hint | New words when there are pedals (R5) |
+| Q5, the first-view hint | New words, and a count of its own, when there are pedals (R5) |
 | Q6, a click on the selected strip entry does nothing | From a pedal it goes to the player's place |
 | Q7, 150 ms crossfades; no pedal drawn as on | A swap in one frame when loaded; lamps follow the plugin |
 | Q8, push then dissolve; by way of the whole room; the late view and "Loading Yash's place..." | A real move (R4) |
@@ -306,9 +351,18 @@ Everything else in Q stands: the one rule, the states, the offers, moving player
 2. The drummer's camera behind the kit, and a spot for the drummer's microphone (the study's riser has none).
 3. The whole room's camera too: in the approved picture the amps at Front left and Front right touch or cross the picture's edge.
 4. Per pedal: a camera in the close-up's frame (R6), the board's neighbours at least a third in frame, all in focus, lit evenly from the camera's side.
-5. The Darkglass preamp's four switches stacked two and two in the middle of each half, as the plugin has them; `art/pedals.py` has all four in one line. The compressors' meter dots left out.
-6. Per pedal, as data beside `controls.json`: each control's point, the pedal's far edge, the name's point (between knobs and footswitch), which controls form the upper and the lower row; the order along the board.
-7. Click shapes: a pedal's whole share of the board at a player's place; knobs at least as large as their scale ring.
+5. **The lettering,** against `art/pedal_shapes.py` as it stood on 2026-12-10 (distances in mm, y down from the far edge). All of it was laid out and checked together (R6).
+   - Knob and switch names with capitals of **2.4 on Nolly's pedals, 2.5 on Tone King's, 2.3 on Darkglass's** (now 1.95), except Tone King's delay, 2.35. They are then read in every window and our names are needed only for the cryptic ones.
+   - 4.5 : 1 against the face as lit in the close-up. Every word clear of its knob and pointer at every setting, seen from the close-up's camera.
+   - **Not printed,** because it would contradict or double what the overlay says: BYPASS (the preamp, Darkglass's delay), DAW, APP, words inside the read-outs, and the preamp's 500 | 1K | 250 and 1.5K | 3K | 750: they run into LO MIDS and TREBLE, and the value says it. Darkglass's delay may have ENGAGE, as the other two.
+   - **Nolly's Delay 2:** the lower row's four names and signs above their knobs (13 from the knob's middle), not below; below, the High cut value meets Tap tempo in every window.
+   - **Darkglass's delay:** SYNC and PING PONG above their switches (7.6), not beside; PING PONG runs into the Feedback knob.
+   - **Darkglass's chorus:** STEREO below its switch, as it is now. **Nolly's compressor:** SMOOTH and SNAPPY starting 6.2 from the switch, as now.
+   - **The pedal's name** a little lower on single pedals: Tone King's at 76 (now 73.5), Darkglass's at 69 (now 67). **Tone King's delay:** the two footswitches and their words 1.5 lower.
+   - FEEDBACK rather than FBK on Nolly's Delay 1 if it fits; if not, ours covers it. OVERDRIVE 1, DELAY 1 without the hyphen, as the heading writes them.
+6. **The switches' places** in `art/pedal_shapes.py` are right and replace what this section asked of `art/pedals.py`. The compressors' meter dots left out. The tap footswitch with a black cap on all three delays (now Tone King's only).
+7. Per pedal, as data beside `controls.json`: each control's point and its highest reach; **each printed word's box** (names, and every printed position of a switch) and its capital height; the pedal's far edge; which controls form the upper and the lower row; the order along the board.
+8. Click shapes: a pedal's whole share of the board at a player's place; knobs at least as large as their scale ring.
 
 **architect / engine**
 1. The camera's end position at the moment a move starts, and `onSettled` when the camera stops, before the sharpening; the picture must not shift by more than half a point when it sharpens.
@@ -317,30 +371,55 @@ Everything else in Q stands: the one rule, the states, the offers, moving player
 4. The widest lens allowed (24 mm in 9.4) is too long for the drummer at the smallest window: about 19 mm is needed by arithmetic.
 5. The outline for one pedal, not the whole board.
 6. A sharpening that waits while a knob is held.
+7. **Load the failed plugin again with the settings it had** ("Choose it again", R9): the settings are still kept in `pendingState` after a failure; nothing loads them again today. Not while a take is recorded.
+8. Whether a take keeps a dry track for an instrument whose plugin failed: if it does, the message during a take can say so, which is a comfort. Until it is known, nothing is promised.
 
 **plugin-host, questions**
 1. The section switches may be set from the Stage (they are confirmed parameters; R9's button sets one). Does switching a row on change anything else in the plugin?
 2. `beginControl` to `endControl` when the plugin is unloaded in the middle: the drag must end safely.
 3. `getDefaultValue` for these plugins, so that a double-click means something; and whether text can be turned into a value, so that a typed value can come later. Neither is in 9.5's surface.
 4. What the wah's treadle reads while auto-wah is on.
-5. Which of Attack's and Grunt's positions cut and boost (still open in section 8.4).
-6. The help sentences of R12 against the plugins' manuals.
+5. Every sentence marked **(?)** in R12: Darkglass's Level, Master, Attack and Grunt (the words the plugin reports for their positions do not follow one order, `docs/plugin-pedals.md` 8.2), Nolly's Attack, Tone King's Speed, and Tone on each pedal.
+6. Which of the preamp's knobs are heard with Distortion off, and that its lower row sets the second set then.
+7. The rest of R12's sentences against the plugins' manuals.
+8. Whether the toolbar's Tap changes the echo while Sync is on Band tempo. Only when it has been tried may the tap footswitch's message mention it.
 
-**companion-sync, mobile-app:** one parameter moved from the Stage and a phone at once (plan 9.5); R12's four words on the phone.
+**companion-sync, mobile-app:** one parameter moved from the Stage and a phone at once (plan 9.5). **The phone's words to match** (`Assets/remote.html`):
+- Sync's DAW and App become **Band tempo** on all three delays, in the slide switches and in Darkglass's little screen.
+- Darkglass: Comp becomes **Squeeze**, Sens **Sensitivity**, Lo mids / Hi mids **Low mids** / **High mids**, Lo mids at / Hi mids at **Low mids at** / **High mids at**.
+- The phone calls the synced time **Note** (Note L, Note R) and shows it beside Time. The phone has two controls there, the pedal one; they can stay, if the phone spells the note out as R12 does.
+- Darkglass's Bypass caption becomes **Preamp on / Preamp off**.
 
 **qa-tester:** labels never touch each other, the heading or the picture's edge, for every pedal of the three plugins at every row of R3's table; a drag ends when the plugin goes; Escape through all three levels; R9's table; Backspace on a focused knob never opens Remove.
 
-### R17. For the beginner-advocate
+### R17. The beginner-advocate's review (2026-12-10), and what came of it
 
-Is a pedal found without being told, at the smallest window too? Is the board's turn-round on the way down confusing? Are names outside the pedal read as belonging to their knobs? Is "On, not heard" understood? Is the silent tap footswitch a puzzle? Are three levels one too many, with the path in the corner? Do R12's sentences help someone who has never owned a pedal?
+| Finding | Now |
+|---|---|
+| Turning a knob on a pedal that is off does nothing one can hear | R7: a message with **Switch it on**. The tag goes to a pedal that is on, or has knobs; the wah has its own hint |
+| The way up one level is not the thing that looks like a button | R8: the chevron is on the player; Whole room is quiet; the ×'s help says where it goes |
+| A failed plugin is said as a technical fact | R9: "silent" first, then what to do; a version for while a take is recorded |
+| Daw, App, 1/8D | R6, R12: Band tempo; notes spelled out |
+| "Pedals *plugin*" does not say what one can do; no list of the pedals | R5, R8 |
+| Level and Master, Attack and Grunt sound alike | R12, with what plugin-host must confirm |
+| The silent tap footswitch is a puzzle | R6: grey, black, and it answers a click |
+| Help vanishes while turning; labels under pointers; which label is whose | R6 |
+| "Switch them on" is unclear | R9: "Switch the row back on" |
+| A double-click opens a window one did not ask for; a scroll turns a knob | R5, R7 |
 
-### R18. Open for the owner
+**Changed a little on the way in, and why.** (1) During a take the failed plugin's message has no button, because the app does not let a plugin be chosen while recording; it says "Press Stop, then choose it again." (2) "Choose it again" needs a piece of the engine first, or it would lose the player's settings (R9). (3) Nolly's Delay 1 keeps its printed NOTE rather than Band tempo: the word is on the pedal, beside MS, and the help line says it is the song's tempo. (4) The knob stays **Time** when it shows a note, since the pedal says TIME.
 
-1. **The tap footswitch** does nothing here, on one delay of each plugin. *Recommended: leave it dead in the first version, with the help line saying where it works, and make it work right after the knobs do* (the phone already times the taps for one of the plugins).
-2. **The wah's on and off** as a small button on its name, because the real switch is not on the pedal. *Recommended:* without it the wah is the one pedal that cannot be switched on here.
-3. **A change of plugin while a pedal is open takes the camera up** to the player's place. *Recommended,* so the new amp and board are seen. The alternative, staying down on the new board's first pedal, hides what changed.
-4. **The pedals are small at a player's place,** because the entire rig is in the picture: about 14 pt wide at the smallest window for a singing guitarist. *Recommended: accept it,* with the Pedals tag and generous click areas, and move the microphone's spot nearer the guitar.
-5. **Values always shown beside the names,** not only while turning. *Recommended:* it is how one sees what a pedal is set to without touching it. The alternative is cleaner and says less.
+**For the next review:** is the switch from printed names to ours noticed at all (only if the capitals stay small), are the preamp's two LO MIDS told apart by knob and switch, and is a plate on the chosen word (Smooth) understood as "this one"?
+
+### R18. The owner's answers (2026-12-10)
+
+All five recommendations were approved.
+
+1. **The tap footswitch** does nothing in the first version and says so; it is made to work right after the knobs are.
+2. **The wah's on and off** can be switched here. Since the beginner review it stands under the treadle, not on the name.
+3. **A change of plugin while a pedal is open takes the camera up** to the player's place.
+4. **The pedals are small at a player's place,** because the entire rig is in the picture. Accepted, with the Pedals tag and generous click areas, and the microphone's spot moved nearer the guitar.
+5. **Values are always shown,** not only while turning.
 
 ---
 
