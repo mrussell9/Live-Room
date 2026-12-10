@@ -1,7 +1,11 @@
 /*  Writes GPU-compressed copies of the pictures inside a live room export's models, so the engine never opens a picture
     out to 4 bytes a pixel (plan 9.6 and 9.11: the trial room's 51 PNG pictures cost 990 MB that way).
 
-        stage_live_compress <export folder> <model.glb> [<model.glb> ...] | --astc <file.png> <out.astc>
+        stage_live_compress <export folder> [--block8 <part of a name>[,<part>...]] <model.glb> [<model.glb> ...]
+        stage_live_compress --astc <file.png> <out.astc>
+
+    --block8: pictures whose name holds one of these words (say _orm, or a material's name) are written as ASTC 8 x 8
+    (2 bits a pixel) in place of 4 x 4 (8 bits). macOS's encoder offers those two sizes and no 6 x 6.
 
     For picture n of <model>.glb it writes <export folder>/compressed/<model>.image<n>.ktx: a KTX 1 file holding the picture
     and every smaller size of it down to 1 x 1, each as ASTC 4 x 4 (8 bits a pixel, a quarter of RGBA). The encoder is
@@ -39,18 +43,24 @@ static CGImageRef atSize (CGImageRef image, size_t w, size_t h)
     return made;
 }
 
-/** One size as ASTC 4 x 4 blocks, without the .astc file's 16-byte header (or with it, for --astc). */
-static NSData* astc (CGImageRef image, BOOL withHeader)
+/** One size as ASTC blocks of 4 x 4 or 8 x 8, without the .astc file's 16-byte header (or with it, for --astc). */
+static NSData* astc (CGImageRef image, BOOL withHeader, int block)
 {
     NSMutableData* out = [NSMutableData data];
     CGImageDestinationRef to = CGImageDestinationCreateWithData ((__bridge CFMutableDataRef) out, CFSTR ("org.khronos.astc"), 1, NULL);
     if (to == NULL) return nil;
-    CGImageDestinationAddImage (to, image, NULL);
+    NSDictionary* options = nil;
+    if (block == 8)
+    {
+        if (@available (macOS 16, *)) options = @{ (__bridge NSString*) kCGImagePropertyASTCBlockSize: (__bridge NSString*) kCGImagePropertyASTCBlockSize8x8 };
+        else { CFRelease (to); return nil; }
+    }
+    CGImageDestinationAddImage (to, image, (__bridge CFDictionaryRef) options);
     const bool ok = CGImageDestinationFinalize (to);
     CFRelease (to);
-    const size_t w = CGImageGetWidth (image), h = CGImageGetHeight (image), want = ((w + 3) / 4) * ((h + 3) / 4) * 16;
+    const size_t b4 = (size_t) block, w = CGImageGetWidth (image), h = CGImageGetHeight (image), want = ((w + b4 - 1) / b4) * ((h + b4 - 1) / b4) * 16;
     const uint8_t* b = out.bytes;
-    if (! ok || out.length != 16 + want || b[0] != 0x13 || b[1] != 0xAB || b[4] != 4 || b[5] != 4) return nil;      // (not plain 4 x 4 blocks: refuse it)
+    if (! ok || out.length != 16 + want || b[0] != 0x13 || b[1] != 0xAB || b[4] != block || b[5] != block) return nil;      // (not plain blocks of the size asked for: refuse it)
     return withHeader ? out : [out subdataWithRange: NSMakeRange (16, want)];
 }
 
@@ -63,14 +73,14 @@ static CGImageRef imageOf (NSData* encoded)
     return image;
 }
 
-static NSData* ktxOf (CGImageRef image, int* levelsMade)
+static NSData* ktxOf (CGImageRef image, int* levelsMade, int block)
 {
     const size_t w = CGImageGetWidth (image), h = CGImageGetHeight (image);
     uint32_t levels = 1;
     while ((w >> levels) > 0 || (h >> levels) > 0) ++levels;
 
     static const uint8_t magic[12] = { 0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n' };
-    const uint32_t head[13] = { 0x04030201, 0, 1, 0, 0x93B0 /* RGBA ASTC 4x4 */, 0x1908 /* RGBA */, (uint32_t) w, (uint32_t) h, 0, 0, 1, levels, 0 };
+    const uint32_t head[13] = { 0x04030201, 0, 1, 0, block == 8 ? 0x93B7u /* RGBA ASTC 8x8 */ : 0x93B0u /* RGBA ASTC 4x4 */, 0x1908 /* RGBA */, (uint32_t) w, (uint32_t) h, 0, 0, 1, levels, 0 };
     NSMutableData* file = [NSMutableData dataWithBytes: magic length: 12];
     [file appendBytes: head length: sizeof (head)];
     for (uint32_t level = 0; level < levels; ++level)
@@ -79,7 +89,7 @@ static NSData* ktxOf (CGImageRef image, int* levelsMade)
         {
             const size_t lw = MAX ((size_t) 1, w >> level), lh = MAX ((size_t) 1, h >> level);
             CGImageRef sized = atSize (image, lw, lh);
-            NSData* blocks = sized != NULL ? astc (sized, NO) : nil;
+            NSData* blocks = sized != NULL ? astc (sized, NO, block) : nil;
             if (sized != NULL) CGImageRelease (sized);
             if (blocks == nil) return nil;
             const uint32_t size = (uint32_t) blocks.length;         // (always a multiple of 16: no padding to add)
@@ -99,7 +109,7 @@ int main (int argc, const char** argv)
         {
             CGImageRef image = imageOf ([NSData dataWithContentsOfFile: @(argv[2])]);
             CGImageRef plain = image != NULL ? atSize (image, CGImageGetWidth (image), CGImageGetHeight (image)) : NULL;
-            NSData* out = plain != NULL ? astc (plain, YES) : nil;
+            NSData* out = plain != NULL ? astc (plain, YES, 4) : nil;
             return out != nil && [out writeToFile: @(argv[3]) atomically: YES] ? 0 : 1;
         }
         if (argc < 3) { fprintf (stderr, "stage_live_compress <export folder> <model.glb> [<model.glb> ...]\n"); return 2; }
@@ -111,8 +121,10 @@ int main (int argc, const char** argv)
         int written = 0, failed = 0;
         const CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
 
+        NSArray* coarse = @[];
         for (int a = 2; a < argc; ++a)
         {
+            if (strcmp (argv[a], "--block8") == 0 && a + 1 < argc) { coarse = [@(argv[++a]) componentsSeparatedByString: @","]; continue; }
             NSString* model = @(argv[a]);
             NSData* glb = [NSData dataWithContentsOfFile: [folder stringByAppendingPathComponent: model] options: NSDataReadingMappedIfSafe error: nil];
             const uint8_t* b = glb.bytes;
@@ -132,7 +144,9 @@ int main (int argc, const char** argv)
                     const size_t offset = [views[view.unsignedIntegerValue][@"byteOffset"] unsignedLongLongValue], length = [views[view.unsignedIntegerValue][@"byteLength"] unsignedLongLongValue];
                     CGImageRef image = imageOf ([glb subdataWithRange: NSMakeRange (bin + offset, length)]);
                     int levels = 0;
-                    NSData* ktx = image != NULL ? ktxOf (image, &levels) : nil;
+                    int block = 4;
+                    for (NSString* word in coarse) if (word.length > 0 && [[images[n][@"name"] description] containsString: word]) block = 8;
+                    NSData* ktx = image != NULL ? ktxOf (image, &levels, block) : nil;
                     NSString* name = [NSString stringWithFormat: @"%@.image%lu.ktx", model.stringByDeletingPathExtension, (unsigned long) n];
                     if (ktx == nil || ! [ktx writeToFile: [outFolder stringByAppendingPathComponent: name] atomically: YES])
                     {
@@ -143,7 +157,7 @@ int main (int argc, const char** argv)
                     {
                         const size_t w = CGImageGetWidth (image), h = CGImageGetHeight (image);
                         ++written; pngBytes += (long long) length; ktxBytes += (long long) ktx.length; rgbaBytes += (long long) (w * h * 4 * 4 / 3);
-                        printf ("%-28s %5zu x %-5zu %2d sizes  PNG %8.2f MB  compressed %7.2f MB  %s\n", name.UTF8String, w, h, levels, (double) length / 1e6, (double) ktx.length / 1e6, [images[n][@"name"] description].UTF8String);
+                        printf ("%-28s %5zu x %-5zu %2d sizes  %dx%d  PNG %8.2f MB  compressed %7.2f MB  %s\n", name.UTF8String, w, h, levels, block, block, (double) length / 1e6, (double) ktx.length / 1e6, [images[n][@"name"] description].UTF8String);
                     }
                     if (image != NULL) CGImageRelease (image);
                 }

@@ -3,6 +3,10 @@
 Cycles picture by numbers instead of by eye. No engine, no app: it only reads PNG files (8 bits, RGB or RGBA).
 
     python3 Tests/stage_live_patches.py <x,y[,r]> [<x,y[,r]> ...] -- <picture.png> [<picture.png> ...]
+    python3 Tests/stage_live_patches.py --sheet <out.png> <x0,y0,x1,y1> <picture.png> [<picture.png> ...]
+
+The second form cuts the same part out of each picture and sets the parts side by side, two across, in one picture to
+look at (the first is top left).
 
 x and y are fractions of the picture's width and height (so pictures of different sizes can be compared), r the patch's
 half-size as a fraction of the width (default 0.02). Prints, per picture and patch, the mean R G B (0..255) and the mean
@@ -62,8 +66,36 @@ def patch(picture, x, y, r):
     return [t / n for t in total], lin / n
 
 
+def write_png(path, w, h, rows):
+    raw = b''.join(b'\x00' + bytes(r) for r in rows)
+    chunk = lambda kind, data: struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+    open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b''))
+
+
+def sheet(out, box, paths, across=2):
+    """The same part (x0,y0,x1,y1 as fractions) of several pictures of one size, set side by side with a white line between."""
+    tiles = []
+    for path in paths:
+        w, h, bpp, rows = read_png(path)
+        x0, y0, x1, y1 = int(box[0] * w), int(box[1] * h), int(box[2] * w), int(box[3] * h)
+        tiles.append([bytearray(b''.join(bytes(rows[y][x * bpp:x * bpp + 3]) for x in range(x0, x1))) for y in range(y0, y1)])
+    tw, th = len(tiles[0][0]) // 3, len(tiles[0])
+    lines = []
+    for r in range(0, len(tiles), across):
+        group = tiles[r:r + across]
+        for y in range(th):
+            line = bytearray()
+            for t in group: line += t[y] + b'\xff\xff\xff' * 2
+            line += b'\x00' * ((tw + 2) * 3 * (across - len(group)))
+            lines.append(line)
+        lines += [bytearray(b'\xff' * ((tw + 2) * 3 * across))] * 2
+    write_png(out, (tw + 2) * across, len(lines), lines)
+
+
 if __name__ == '__main__':
     args = sys.argv[1:]
+    if args and args[0] == '--sheet':       # --sheet <out.png> <x0,y0,x1,y1> <picture.png> ...
+        sheet(args[1], [float(v) for v in args[2].split(',')], args[3:]); sys.exit(0)
     if '--' not in args: sys.exit(__doc__)
     spots = [tuple(float(v) for v in a.split(',')) for a in args[:args.index('--')]]
     for path in args[args.index('--') + 1:]:

@@ -15,6 +15,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+#include <deque>
 #include <dlfcn.h>
 #include <mach/mach.h>
 #include <pthread.h>
@@ -370,11 +371,55 @@ std::string withSecondCoordinates (const std::string& bytes)
         material[@"emissiveTexture"] = @{ @"index": @0, @"texCoord": @1 };
     }
 
-    NSData* changed = [NSJSONSerialization dataWithJSONObject: doc options: 0 error: nil];
+    NSData* changed = [NSJSONSerialization dataWithJSONObject: doc options: NSJSONWritingWithoutEscapingSlashes error: nil];     // ("image\/png" is not a kind of picture the reader knows)
     if (changed == nil) return {};
     std::string text ((const char*) changed.bytes, changed.length);
     while (text.size() % 4 != 0) text += ' ';
 
+    std::string out;
+    const auto u32 = [&out] (uint32_t v) { out.append ((const char*) &v, 4); };
+    const auto rest = bytes.size() - binAt;
+    out.append ("glTF", 4); u32 (2); u32 ((uint32_t) (12 + 8 + text.size() + rest));
+    u32 ((uint32_t) text.size()); out.append ("JSON", 4); out += text;
+    out.append (bytes, binAt, rest);
+    return out;
+}
+
+/** A piece of gear without the glTF material extensions that make the engine draw the screen twice. Measured on the
+    trial amp (plan 9.11): KHR_materials_ior and KHR_materials_specular on two small materials (a pilot jewel, a leather
+    handle) select the engine's refracting material, which keeps a blurred copy of the whole screen and stops 4x
+    anti-aliasing's samples living only inside the GPU's pass: 232 MB at 2880 x 1428 for a jewel six pixels wide.
+    Transmission and volume do the same by design. Returns the .glb without them and says which materials had them;
+    "" if there was nothing to take out (the caller then uses the file as it is). */
+std::string withoutCostlyExtensions (const std::string& bytes, std::string& said)
+{
+    if (bytes.size() < 20 || std::memcmp (bytes.data(), "glTF", 4) != 0) return {};
+    uint32_t length = 0;
+    std::memcpy (&length, bytes.data() + 12, 4);
+    const auto binAt = 20 + (size_t) length;
+    if (binAt > bytes.size()) return {};
+    NSMutableDictionary* doc = [NSJSONSerialization JSONObjectWithData: [NSData dataWithBytes: bytes.data() + 20 length: length] options: NSJSONReadingMutableContainers error: nil];
+    if (! [doc isKindOfClass: [NSMutableDictionary class]]) return {};
+
+    NSArray* costly = @[ @"KHR_materials_ior", @"KHR_materials_specular", @"KHR_materials_transmission", @"KHR_materials_volume" ];
+    int taken = 0;
+    for (NSMutableDictionary* material in doc[@"materials"])
+    {
+        NSMutableDictionary* extensions = material[@"extensions"];
+        if (! [extensions isKindOfClass: [NSMutableDictionary class]]) continue;
+        auto had = false;
+        for (NSString* name in costly) if (extensions[name] != nil) { [extensions removeObjectForKey: name]; had = true; }
+        if (had) { said += (taken++ ? ", " : "") + std::string (str (material[@"name"] ?: @"(unnamed)").c_str()); }
+        if (extensions.count == 0) [material removeObjectForKey: @"extensions"];
+    }
+    if (taken == 0) return {};
+    for (NSString* key in @[ @"extensionsUsed", @"extensionsRequired" ])
+        if (NSArray* used = doc[key]) doc[key] = [used filteredArrayUsingPredicate: [NSPredicate predicateWithBlock: ^BOOL (id name, NSDictionary*) { return ! [costly containsObject: name]; }]];
+
+    NSData* changed = [NSJSONSerialization dataWithJSONObject: doc options: NSJSONWritingWithoutEscapingSlashes error: nil];     // ("image\/png" is not a kind of picture the reader knows)
+    if (changed == nil) return {};
+    std::string text ((const char*) changed.bytes, changed.length);
+    while (text.size() % 4 != 0) text += ' ';
     std::string out;
     const auto u32 = [&out] (uint32_t v) { out.append ((const char*) &v, 4); };
     const auto rest = bytes.size() - binAt;
@@ -492,6 +537,9 @@ struct Live::Impl
     int compressedPictures = 0;
     std::vector<gltfio::FilamentAsset*> assets;
     std::vector<utils::Entity> lights;
+    struct ShadowedSpot { utils::Entity light; double3 lands; int mapSize; };
+    std::vector<ShadowedSpot> shadowedSpots;
+    int shadowMapFar = 1024, shadowNear = 2;
     std::map<std::string, Control> controls;
     BlenderFilmic filmic;
 
@@ -502,7 +550,7 @@ struct Live::Impl
     bool inMove = false;
     double exposureStops = 0.0;
     float spotScale = 1.0f;
-    int shadowMap = 2048;
+    int shadowMap = 1024;
     LiveStats stats;
     std::vector<double> frameMs, gpuMs, intervalMs;
     uint32_t lastGpuFrame = 0;
@@ -567,7 +615,12 @@ struct Live::Impl
 
         exposureStops = manifest[@"exposure"] != nil ? [manifest[@"exposure"] doubleValue] : -1.0;      // (the exposure the room's Cycles pictures are made at; the export does not carry it yet)
         spotScale = manifest[@"spotScale"] != nil ? [manifest[@"spotScale"] floatValue] : 1.0f;
-        shadowMap = manifest[@"shadowMap"] != nil ? [manifest[@"shadowMap"] intValue] : 2048;
+        // 1024 for every spot. Measured (plan 9.11): ten maps at 2048 are 49 MB more than ten at 1024 and the amp's shadow looks
+        // the same; two at 2048 with eight at 1024 cost as much as ten at 2048, because the engine keeps every map at the
+        // size of the largest. So sharpenShadowsFor below gains nothing with this engine and does nothing by default.
+        shadowMap = manifest[@"shadowMap"] != nil ? [manifest[@"shadowMap"] intValue] : 1024;
+        shadowMapFar = manifest[@"shadowMapFar"] != nil ? [manifest[@"shadowMapFar"] intValue] : std::min (1024, shadowMap);
+        shadowNear = manifest[@"shadowNear"] != nil ? [manifest[@"shadowNear"] intValue] : 2;
         lightmapScale = manifest[@"lightmapScale"] != nil ? [manifest[@"lightmapScale"] floatValue] : 1.0f;
         msaa = manifest[@"msaa"] != nil ? [manifest[@"msaa"] intValue] : 4;                     // 4, or 0 for none
         fullScale = manifest[@"renderScale"] != nil ? [manifest[@"renderScale"] floatValue] : 1.0f;   // of the view's pixels, at tier 0
@@ -609,7 +662,7 @@ struct Live::Impl
     /*  Pictures the engine's own loader does not handle for us: the room's maps (so that they can go to the room's own
         material) and the float pictures (the lightmaps, the surroundings). Each is decoded by ImageIO into one buffer
         which is handed to the engine and freed when it has been sent to the GPU: no second copy is kept (9.6's rule). */
-    Texture* pictureTexture (NSData* encoded, bool colour)
+    Texture* pictureTexture (NSData* encoded, bool colour, bool ours = true)
     {
         if (encoded == nil) return nullptr;
         CGImageSourceRef source = CGImageSourceCreateWithData ((__bridge CFDataRef) encoded, nullptr);
@@ -635,26 +688,29 @@ struct Live::Impl
         texture->setImage (*engine, 0, Texture::PixelBufferDescriptor (pixels, w * h * 4, Texture::Format::RGBA, Texture::Type::UBYTE,
                                                                        [] (void* buffer, size_t, void*) { std::free (buffer); }));
         texture->generateMipmaps (*engine);
-        ownTextures.push_back (texture);
+        if (ours) ownTextures.push_back (texture);
         textureBytes += (long long) (w * h * 4 * 4 / 3);
         ++stats.textures;
         return texture;
     }
 
-    /** A picture already compressed for the GPU (ASTC 4x4 in a KTX 1 file, every size of it inside): each size is sent as
+    /** A picture already compressed for the GPU (ASTC 4x4 or 8x8 in a KTX 1 file, every size of it inside): each size is sent as
         it is, never opened out to 4 bytes a pixel. A sixteenth of the bytes of pictureTexture() on the way in (nothing is
         decoded) and a quarter once there. Returns nullptr for anything it does not know, and the caller decodes the PNG. */
-    Texture* compressedTexture (NSData* file, bool colour)
+    Texture* compressedTexture (NSData* file, bool colour, bool ours = true)
     {
         static const uint8_t magic[12] = { 0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n' };
         if (file == nil || file.length < 68 || std::memcmp (file.bytes, magic, 12) != 0) return nullptr;
         uint32_t head[13];
         std::memcpy (head, (const uint8_t*) file.bytes + 12, sizeof (head));
         const uint32_t glFormat = head[4], w = head[6], h = head[7], faces = head[10], levels = head[11], keyBytes = head[12];
-        if (head[0] != 0x04030201 || glFormat != 0x93B0 || faces != 1 || levels == 0 || w == 0 || h == 0) return nullptr;    // (0x93B0: RGBA ASTC 4x4)
+        const uint32_t block = glFormat == 0x93B0 ? 4u : glFormat == 0x93B7 ? 8u : 0u;        // (RGBA ASTC 4x4, or 8x8)
+        if (head[0] != 0x04030201 || block == 0 || faces != 1 || levels == 0 || w == 0 || h == 0) return nullptr;
 
-        const auto format = colour ? Texture::InternalFormat::SRGB8_ALPHA8_ASTC_4x4 : Texture::InternalFormat::RGBA_ASTC_4x4;
-        const auto kind = colour ? backend::CompressedPixelDataType::SRGB8_ALPHA8_ASTC_4x4 : backend::CompressedPixelDataType::RGBA_ASTC_4x4;
+        const auto format = block == 8 ? (colour ? Texture::InternalFormat::SRGB8_ALPHA8_ASTC_8x8 : Texture::InternalFormat::RGBA_ASTC_8x8)
+                                       : (colour ? Texture::InternalFormat::SRGB8_ALPHA8_ASTC_4x4 : Texture::InternalFormat::RGBA_ASTC_4x4);
+        const auto kind = block == 8 ? (colour ? backend::CompressedPixelDataType::SRGB8_ALPHA8_ASTC_8x8 : backend::CompressedPixelDataType::RGBA_ASTC_8x8)
+                                     : (colour ? backend::CompressedPixelDataType::SRGB8_ALPHA8_ASTC_4x4 : backend::CompressedPixelDataType::RGBA_ASTC_4x4);
         if (! Texture::isTextureFormatSupported (*engine, format)) return nullptr;
 
         auto* texture = Texture::Builder().width (w).height (h).levels ((uint8_t) levels).format (format)
@@ -667,17 +723,77 @@ struct Live::Impl
             std::memcpy (&size, (const uint8_t*) file.bytes + at, 4);
             at += 4;
             const auto lw = std::max (1u, w >> level), lh = std::max (1u, h >> level);
-            if (size != ((lw + 3) / 4) * ((lh + 3) / 4) * 16 || at + size > file.length) break;
+            if (size != ((lw + block - 1) / block) * ((lh + block - 1) / block) * 16 || at + size > file.length) break;
             // the file stays mapped until the engine has sent this size to the GPU (the descriptor holds it)
             texture->setImage (*engine, level, Texture::PixelBufferDescriptor ((const uint8_t*) file.bytes + at, size, kind, size,
                                    [] (void*, size_t, void* held) { CFRelease ((CFTypeRef) held); }, (void*) CFBridgingRetain (file)));
             at += (size + 3) & ~3u;
             total += size;
-            if (level + 1 == levels) { ownTextures.push_back (texture); textureBytes += (long long) total; ++stats.textures; ++compressedPictures; return texture; }
+            if (level + 1 == levels) { if (ours) ownTextures.push_back (texture); textureBytes += (long long) total; ++stats.textures; ++compressedPictures; return texture; }
         }
         engine->destroy (texture);      // (a file cut short)
         return nullptr;
     }
+
+    /** The gear's pictures, for the engine's glTF reader: the compressed copy where there is one, else the PNG decoded
+        here. One texture for each picture (the reader asks once per picture and colour kind), made at once; the reader's
+        asset owns it. Before a model is read, `expect` is told where its pictures lie in the file. */
+    struct GearPictures : gltfio::TextureProvider
+    {
+        Impl& owner;
+        struct Known { const uint8_t* data; size_t size; NSData* compressed; };
+        std::vector<Known> known;
+        std::deque<Texture*> ready;
+        size_t pushed = 0, popped = 0;
+        int readCompressed = 0, decoded = 0;
+
+        explicit GearPictures (Impl& o) : owner (o) {}
+
+        void expect (const std::string& bytes, const Glb& glb)
+        {
+            known.clear();
+            NSArray* images = glb.doc[@"images"];
+            NSArray* views = glb.doc[@"bufferViews"];
+            for (NSUInteger n = 0; n < images.count; ++n)
+            {
+                NSNumber* view = images[n][@"bufferView"];
+                if (view == nil || view.unsignedIntegerValue >= views.count || glb.bin == nullptr) continue;
+                const auto offset = (size_t) [views[view.unsignedIntegerValue][@"byteOffset"] unsignedLongLongValue];
+                const auto length = (size_t) [views[view.unsignedIntegerValue][@"byteLength"] unsignedLongLongValue];
+                if (offset + length > glb.binSize) continue;
+                NSString* file = [NSString stringWithFormat: @"%@/compressed/%@.image%lu.ktx", ns (glb.folder), ns (glb.stem), (unsigned long) n];
+                known.push_back ({ glb.bin + offset, length, [NSData dataWithContentsOfFile: file options: NSDataReadingMappedIfSafe error: nil] });
+            }
+            (void) bytes;
+        }
+
+        Texture* pushTexture (const uint8_t* data, size_t byteCount, const char*, TextureFlags flags) override
+        {
+            const bool colour = any (flags & TextureFlags::sRGB);
+            Texture* made = nullptr;
+            // the reader hands us its own copy of the file's bytes: the picture is known by its length and its first bytes
+            for (const auto& k : known)
+                if (k.size == byteCount && k.compressed != nil && std::memcmp (k.data, data, std::min<size_t> (byteCount, 256)) == 0)
+                    if ((made = owner.compressedTexture (k.compressed, colour, false)) != nullptr) { ++readCompressed; break; }
+            if (made == nullptr)
+            {
+                made = owner.pictureTexture ([NSData dataWithBytesNoCopy: (void*) data length: byteCount freeWhenDone: NO], colour, false);
+                if (made != nullptr) ++decoded;
+            }
+            if (made != nullptr) { ++pushed; ready.push_back (made); }
+            return made;
+        }
+        Texture* popTexture() override              { if (ready.empty()) return nullptr; auto* t = ready.front(); ready.pop_front(); ++popped; return t; }
+        void updateQueue() override                 {}
+        const char* getPushMessage() const override { return nullptr; }
+        const char* getPopMessage() const override  { return nullptr; }
+        void waitForCompletion() override           {}
+        void cancelDecoding() override              {}
+        size_t getPushedCount() const override      { return pushed; }
+        size_t getPoppedCount() const override      { return popped; }
+        size_t getDecodedCount() const override     { return pushed; }
+    };
+    std::unique_ptr<GearPictures> gearPictures;
 
     Texture* solid (uint8_t r, uint8_t g, uint8_t b)
     {
@@ -924,8 +1040,9 @@ struct Live::Impl
         shapesOnly = new gltfio::ResourceLoader (resourceConfig);
         stb = gltfio::createStbProvider (engine);
         ktx = gltfio::createKtx2Provider (engine);
-        resources->addTextureProvider ("image/png", stb);
-        resources->addTextureProvider ("image/jpeg", stb);
+        gearPictures = std::make_unique<GearPictures> (*this);     // (ours in place of the reader's own decoder: 9.11's memory cuts)
+        resources->addTextureProvider ("image/png", gearPictures.get());
+        resources->addTextureProvider ("image/jpeg", gearPictures.get());
         resources->addTextureProvider ("image/ktx2", ktx);
 
         struct Model { std::string file; double x = 0, y = 0, z = 0, yaw = 0; bool shadows = true, placed = false; };
@@ -974,13 +1091,20 @@ struct Live::Impl
             for (NSDictionary* node in glb.doc[@"nodes"])
                 if ([node[@"extras"] isKindOfClass: [NSDictionary class]] && node[@"extras"][@"lightmap"] != nil) { baked = true; break; }
 
-            const auto given = baked ? withSecondCoordinates (bytes) : std::string();
+            std::string costly;
+            const auto given = baked ? withSecondCoordinates (bytes) : withoutCostlyExtensions (bytes, costly);
             if (baked && given.empty()) note (m.file + ": has no pictures at all, so its baked light cannot be laid on it");
+            if (! costly.empty()) note (m.file + ": refraction and specular extensions left out (they make the engine draw the screen twice): " + costly);
+            const auto compressedBefore = gearPictures->readCompressed, decodedBefore = gearPictures->decoded;
+            if (! baked) gearPictures->expect (bytes, glb);
             const auto& use = given.empty() ? bytes : given;
             auto* asset = loader->createAsset ((const uint8_t*) use.data(), (uint32_t) use.size());
             if (asset == nullptr) { note ("could not be read: " + m.file); continue; }
             if (! (baked ? shapesOnly : resources)->loadResources (asset)) note ("some of it could not be read: " + m.file);
             if (baked) lightTheRoom (asset, glb);
+            gearPictures->known.clear();
+            if (! baked) note (m.file + ": " + std::to_string (gearPictures->readCompressed - compressedBefore) + " pictures read compressed, "
+                                      + std::to_string (gearPictures->decoded - decodedBefore) + " decoded from PNG");
             asset->releaseSourceData();
 
             if (m.placed)
@@ -1068,10 +1192,11 @@ struct Live::Impl
             const auto inner = outer * (float) (1.0 - std::clamp (s.blend, 0.0, 1.0));
             const auto shadowed = s.shadow && stats.shadowedLights < most;
             LightManager::ShadowOptions shadow;
-            shadow.mapSize = (uint32_t) shadowMap;
+            shadow.mapSize = (uint32_t) shadowMapFar;       // (every spot starts coarse; sharpenShadowsFor picks the ones over the view)
             shadow.shadowNearHint = 0.3f;
             shadow.shadowFarHint = 8.0f;
             const auto e = utils::EntityManager::get().create();
+            if (shadowed) shadowedSpots.push_back ({ e, s.at + dir * (dir.y < -0.05 ? -s.at.y / dir.y : 3.0), 0 });
             LightManager::Builder (LightManager::Type::SPOT)
                 .position ({ (float) s.at.x, (float) s.at.y, (float) s.at.z })
                 .direction ({ (float) dir.x, (float) dir.y, (float) dir.z })
@@ -1190,6 +1315,34 @@ struct Live::Impl
     }
 
     //==================================================================================================================
+    /** Shadow maps cost by their size (ten at 2048 are 81 MB, ten at 1024 are 20: plan 9.11), and only the shadows near
+        the viewed player are seen close. The `shadowNear` spots that land nearest where a view looks get `shadowMap`
+        (2048); the rest keep `shadowMapFar` (1024). Called on the render thread when a view is set or a move begins. */
+    void sharpenShadowsFor (const Pose& to)
+    {
+        if (shadowedSpots.empty() || shadowMap == shadowMapFar) return;
+        const auto eye = fromStudy (to.x, to.y, to.z);
+        const auto dir = lookDirection (to);
+        const auto looked = eye + dir * (dir.y < -0.05 ? std::min (8.0, -eye.y / dir.y) : 4.0);
+        std::vector<size_t> order (shadowedSpots.size());
+        for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+        const auto far = [&] (size_t i) { const auto d = shadowedSpots[i].lands - looked; return d.x * d.x + d.z * d.z; };
+        std::sort (order.begin(), order.end(), [&] (size_t a, size_t b) { return far (a) < far (b); });
+        auto& lm = engine->getLightManager();
+        for (size_t n = 0; n < order.size(); ++n)
+        {
+            auto& spot = shadowedSpots[order[n]];
+            const auto size = (int) n < shadowNear ? shadowMap : shadowMapFar;
+            if (spot.mapSize == size) continue;
+            spot.mapSize = size;
+            LightManager::ShadowOptions shadow;
+            shadow.mapSize = (uint32_t) size;
+            shadow.shadowNearHint = 0.3f;
+            shadow.shadowFarHint = 8.0f;
+            lm.setShadowOptions (lm.getInstance (spot.light), shadow);
+        }
+    }
+
     void applyTier (int wanted)
     {
         if (wanted == tier) return;
@@ -1279,8 +1432,8 @@ struct Live::Impl
                     if (wish.quit) break;
 
                     if (wish.width != width || wish.height != height) { width = wish.width; height = wish.height; }
-                    if (wish.cut)       { pose = *wish.cut; inMove = false; wish.cut.reset(); }
-                    if (wish.move)      { moveFrom = pose; moveTo = wish.move->first; moveSeconds = std::max (0.01, wish.move->second); moveStart = Clock::now(); inMove = true; wish.move.reset(); hadFrame = false; }
+                    if (wish.cut)       { pose = *wish.cut; inMove = false; wish.cut.reset(); sharpenShadowsFor (pose); }
+                    if (wish.move)      { sharpenShadowsFor (wish.move->first); moveFrom = pose; moveTo = wish.move->first; moveSeconds = std::max (0.01, wish.move->second); moveStart = Clock::now(); inMove = true; wish.move.reset(); hadFrame = false; }
                     for (const auto& c : wish.controls) turn (c.first, c.second);
                     wish.controls.clear();
                     for (auto& s : wish.shots) shots.push_back (std::move (s));
