@@ -352,3 +352,94 @@ Not confirmed:
 `python3 Tests/plugin_pedals.py` (about a minute): makes a band of two guitars and a bass with no inputs in its own data folder, loads the three plugins, checks every row above and stops its copy. `--dump <folder>` writes each plugin's parameters as JSON; `--every` lists the parameters Live Room may not set (none today). `--look <folder>` opens each plugin's window on the Mac's screen, sets parameters from the host and saves pictures to look at, then presses the tap footswitches.
 
 One thing to know about `--look`: the pages of a plugin's window are turned by a press sent to the window (`click`), and that press does not always land. On the first runs of the evening every press landed, and the pictures and the tap-tempo readings in this section come from those runs. On the later runs no press landed in any of the three plugins: the windows stayed on the amp's page and the tap footswitch did nothing. Why was not established; the likeliest cause is another app's window lying over the plugin's (the test copy is never the front app), but that was not tested. The run now compares the window's picture before and after a press, says "PAGE NOT TURNED" and saves no picture of the wrong page; that check has only been run in the failing state, so its passing side is untried. Setting parameters from the host needs no press and worked on every run.
+
+## 9. The Stage's pedal calls, as built
+
+Built on 2026-12-10 for `docs/stage-photoreal-plan.md` 9.5 and `Design/03-stage.md` R6 to R9. The code is `Source/PluginPedals.cpp` (types in `Source/PluginPedals.h`, declarations in `Source/Engine.h` under "The pedals inside a player's plugin"). Checked by `Tests/stage_pedals.py` with the three plugins of section 8 loaded as VST3.
+
+### 9.1 The calls
+
+All on `Engine`, message thread only. A control is named by its plugin parameter's name, as `controls.json` has it.
+
+| Call | What it does |
+|---|---|
+| `ControlValue controlValue (int memberId, const String& parameterName) const` | Reads a control. `known` is false when there is no plugin behind it (none, loading, could not be loaded) or no such parameter: then nothing else in it means anything. Otherwise `value` (0..1), `text` (the plugin's words), `parameter` (the one actually read), `second` (doing its second job, 9.3), `idle` (does nothing as the plugin is set now), `steps` (0 for a smooth knob, else 2, 3 or 21), `defaultValue`, `defaultText` |
+| `bool beginControl (int memberId, const String& parameterName, const String& undoName = {})` | Takes hold. False, doing nothing, for an unknown or idle control or one already held. `undoName` is the Stage's own label for Undo ("Drive") |
+| `bool setControl (int memberId, const String& parameterName, float value01)` | Sets it, clamped, rounded to the nearest step. False when it is not held |
+| `bool endControl (int memberId, const String& parameterName)` | Lets go. If the value moved: the band is saved once (`touch()`), and the gesture can be undone as one |
+| `bool cancelControl (int memberId, const String& parameterName)` | Lets go and puts back what the gesture began with; nothing to undo (Escape in the middle of a drag) |
+| `bool resetControl (int memberId, const String& parameterName, const String& undoName = {})` | One gesture to the plugin's default (double-click) |
+| `bool controlHeld (int memberId, const String& parameterName) const` | Between `beginControl` and its end |
+| `bool canUndoControl() const`, `String undoControlName() const`, `bool undoControl()` | The last gesture, if it was the last thing done on the Stage and its control still reads what the gesture left |
+| `bool canUndoOnStage() const`, `String undoOnStageName() const`, `bool undoOnStage()` | The last thing done on the Stage, a gesture or a move to another place, whichever was later. The Stage's Undo command uses these |
+| `PedalLamp pedalLamp (int memberId, const String& switchParameter) const`, `std::vector<PedalLamp> pedalLamps (int memberId) const` | A pedal's lamp: `known`, `on` (its own switch), `rowOn` (the switch over its row), `lit()` (both), `notHeard()` (on, but its whole row is off), `row` (before the amp, after it, or its own pedal's), `rowParameter`. `pedalLamps` is the plugin's pedals in signal order, empty for a plugin without pedals |
+| `void followPluginPedals()` | Called from the app's timer beside `followPluginAmps`, about three times a second: sends the engine's change message when any lamp has changed, by any hand |
+
+A control with two jobs is always asked for and turned by its first name (`Delay Time L`, `Preamp Bass`); the engine reads and sets whichever parameter is in use and says which in `ControlValue::parameter`.
+
+### 9.2 How it behaves
+
+- **Threads.** Nothing here runs on the audio thread and nothing was added to it. A value is written with `setValueNotifyingHost` on the message thread, as the phone's `param` does; JUCE's VST3 wrapper hands it to the audio side through its own lock-free cache. No parameter listeners. The parameters are found by name once for each plugin instance (all that the plugin lets a host set, not only the pedals') and dropped in `Engine::clearPlugin` before the plugin's node is removed.
+- **A plugin that goes in the middle of a drag** (changed for another, taken away, or its player removed): `clearPlugin` ends the gesture on the parameter while it is still alive and forgets that plugin's parameters and its gestures to undo. The rest of the drag does nothing: `setControl` and `endControl` return false. While the new plugin loads, and for a plugin that could not be loaded, every control reads not known and every lamp is there but not known.
+- **A scene or saved band of the same plugin does not unload it** (a correction to R9 and plan 9.5, which expected a "loading" state there): Live Room keeps the plugin running and hands it the scene's settings. A knob in hand stays in hand, reads the scene's value until the hand moves, and the drag carries on and ends as ever. A gesture from before the scene is no longer offered for undo if the scene moved its knob.
+- **Undo.** One list for the Stage, moves and gestures in the order they were done, 50 deep. Only the last is offered. A gesture is offered only while its control still reads what the gesture left it at (a phone, the plugin's own window or a scene may have moved it since); putting the value back by any hand makes it offered again. Undoing one that can no longer be undone forgets it and returns false, and the one before it is then offered. Nothing is offered while any control is held. The undo itself is a gesture (the band is saved once).
+- **Text.** `getText` is not a cached copy in JUCE (a correction to plan 9.5): it asks the plugin's controller, on the message thread. Here a control's text is asked for again only when its value has changed or after half a second, so reading a pedal's controls 30 times a second costs one atomic read each.
+- **Values hold.** A value set from the host read back unchanged in every case tried, so "still reads what the gesture left" is tested exactly (to 0.0001, or to under half a step).
+- **What the plugins give as their settings lags a write by a moment.** A scene kept in the same instant as a parameter write held the old value; one kept 20 ms later held the new one, in all three plugins. Nothing by hand is that fast. A test must wait before keeping or recalling a scene.
+
+### 9.3 Second jobs, idle controls, lamps
+
+- **Time knobs.** `Delay-1 Time` sets `Delay-1 SyncNote` while `Delay-1 Sync` reads `Note`; `Delay-2 Time` sets `Delay-2 Note`, Tone King's `Delay Time L` and `R` set `Delay Sync Note L` and `R`, Darkglass's `Delay Time` sets `Delay Sync Note`, each while its Sync reads anything but `Free`.
+- **Tone King's `Delay Time R`** is idle while `Delay Stereo Mode` reads `Single`: it reads, and cannot be taken hold of.
+- **The bass preamp's tone controls** (`Preamp Bass`, `Low-Mids`, `High-Mids`, `Treble` and the two frequency toggles) set the `Preamp Unlinked ...` set while `Preamp EQ Link` and `Preamp Distortion` are both off, and the first set otherwise. **Confirmed**, two ways: by sound (a 60 Hz tone through the preamp alone: in that one state `Preamp Unlinked Bass` moved it by 28.1 dB and `Preamp Bass` by 0.0; in the other three states the reverse), and in the plugin's own window, whose knobs stood at the second set's values in that state only. So the phone's page (`drawDarkglass`) was right.
+- **Lamps.** Nolly: compressor, overdrive 1, delay 1, overdrive 2 under `Active Pre FX Section`; delay 2, reverb under `Active Post FX Section`. Tone King: `Wah Section Active` (no row over it), compressor and the two overdrives under `Pre FX Section Active`, chorus, delay, reverb under `Post FX Section Active`. Darkglass: compressor, auto-wah, octaver, fuzz under `Pre-FX Section Active`; `Preamp Section Active` (the preamp's Bypass lamp, no row); `Preamp Distortion` under `Preamp Section Active`; chorus, delay under `Post FX Section Active`. One difference from the plugin's own window: with the preamp bypassed and Distortion on, the plugin keeps the Distortion lamp lit and dims the whole pedal; here it reads "on, not heard".
+
+### 9.4 Defaults and typed values
+
+- **`getDefaultValue` is useful** and is in `ControlValue`. Knobs 50 %, pedal switches `Off`, section switches `On`, delay times 80 ms (Nolly's delay 1) and 500 ms, notes 1/8 and 1/4, tempo 120 BPM. They are the parameters' own defaults, not what the plugin's "Default" preset loads: Tone King's `Reverb Mix` defaults to 50 % and loads at 16 %, Nolly's `Delay-2 Ping Pong` defaults to `On` and loads `Off`, Darkglass's `Preamp Attack` defaults to `Neutral` and loads `Boost`. So a double-click gives "the middle", not "as it came".
+- **Text can be turned into a value** (`getValueForText`; not in the surface, nothing uses it yet). It takes the plugin's own text and a bare number in the unit shown: `75 %` and `75` give 75 %, `250 ms` and `250` give 250.0 ms, `2940` and `2940 Hz` give 2.94 kHz, `36` gives +36.0 dB, `140` gives 140.0 BPM, `1/8D` and `Fast` give themselves. It does not refuse what it cannot read: `0.75` gave 1 %, `loud` 0 %, `0.25 s` the lowest time, `1/8 D` the shortest note, `fast` and `1` gave `Slow`, and Nolly's `Reverb Decay` took `4.75s` and `4.75 s` but read `4.75` as its lowest. A typed value must be read back and shown, and anything that is not a number or one of the control's own words refused by Live Room before the plugin is asked.
+
+### 9.5 What was measured about the plugins (2026-12-10)
+
+`python3 Tests/stage_pedals.py --answers`: a tone in place of the player's input, the Main mix captured, the copy's output muted. Nothing was listened to by ear. One run each unless said.
+
+1. **Switching a row on or off changes nothing else**: no other parameter of the plugin moved (161, 100 and 98 parameters compared), in all three, for every section switch. In the test.
+2. **The wah's treadle while auto-wah is on** (Tone King): `Wah Position` keeps the value it was given; the plugin does not move it as the wah sweeps, and its window shows the knob at that value, not dimmed. The sound no longer follows it: an 880 Hz tone came out within 0.2 dB with the treadle at 0, 50 and 100 % (2.2 dB apart with auto-wah off). One frequency, a steady tone. The manual does not say.
+3. **Attack and Grunt** (Darkglass preamp, Distortion on): the plugin's words are true to the sound. Attack on `Boost` raised a 3 kHz tone by 5 dB and a 6 kHz tone by 11 dB against `Neutral`; `Cut` lowered them by 3 and 6 dB. Grunt on `Boost` raised an 80 Hz tone by 7 dB against `Neutral`, `Cut` lowered it by 7 dB. The words stand at different positions on the two switches (8.3): keep showing the plugin's word.
+4. **Which of the preamp's knobs are heard.** With Distortion off: Master and the tone controls only; Blend, Level, Drive, Attack and Grunt moved nothing (0.0 dB), as the manual's hint says. With Distortion on: all of them. Level and Drive do nothing with Blend at 0 % and Level moved the output by 14 dB over the middle half of its travel with Blend at 100 %: Level is the distorted sound's loudness before the blend. Master moved the output by the same 17 dB in every state: it is the whole preamp's loudness.
+5. **Tone.** Nolly's `Overdrive-1 Tone`: brighter to the right (a 3 kHz tone 16 dB louder at 100 % than at 0 %, a 150 Hz tone unchanged). Darkglass's `Fuzz Tone` and `Delay Tone`: brighter and thinner to the right (3 kHz up 8 and 14 dB, 150 Hz down 11 and 9 dB). Nolly's `Delay-1 Tone`: not confirmed; the measurement was too quiet to read (a 150 Hz tone fell 17 dB from left to right, a 3 kHz tone did not move). Tone King has no Tone knob.
+6. **Nolly's compressor Attack.** `Snappy` let the start of a loud note through 12 to 23 dB above where it settled, for under 40 ms; `Smooth` was within 4 dB of settled after 4 ms. Two runs. Letting go was the same in both.
+7. **Tone King's compressor Speed.** `Fast` clamps sooner (settled within 12 ms; `Slow` took about 40 ms) and lets go more slowly: after a loud note the quiet one was back within half a second on `Slow` and still 7 to 10 dB down after 0.9 s on `Fast`. At Compression 100 % and 50 %. The manual says only that the switch changes "attack and release speed behavior".
+8. **The band's tempo and the echoes** (the tempo set through `Engine::setBpm`, which the toolbar's Tap and tempo box call; the Tap button itself was not pressed). A quarter-note echo at 120, 80 and 150:
+   - Nolly's delay 2 on `Daw` and Darkglass's delay on `App` follow at once, band stopped or playing: 500, 750 and 400 ms.
+   - **Tone King's delay on `DAW` did not follow**: 500 ms at every tempo, stopped or playing, after Play was pressed again, after Sync and the pedal were switched off and on. It does follow the note (1/8 gave 250 ms) and, on `Tap`, its own `Delay Tempo`. Why is not established.
+   - **Nolly's delay 1 on `Note` took the band's tempo only when Play was pressed** (750 ms after Play at 80, 600 ms after Play at 100, 400 ms after Play at 150) and kept it through tempo changes, playing or stopped. Before the first Play it read 500 ms in one run and 574 to 600 ms in another. Why is not established.
+
+### 9.6 The help sentences of R12 against the plugins and their manuals
+
+Confirmed by the measurements above: Level and Master (Darkglass preamp), Attack and Grunt, Nolly's Attack, Tone on Nolly's overdrive 1 and on Darkglass's fuzz and delay ("darker to the left, brighter to the right" holds; on the two Darkglass pedals the right is also thinner).
+
+Not as written:
+- **Speed (Tone King compressor)**, "How quickly it lets go after a loud note": measured the other way round for letting go. What `Fast` does sooner is clamp down.
+- **Range (Darkglass auto-wah)**, "How far it opens": the manual has it as "the minimum cutoff frequency of the envelope filter" (600 Hz to 1.70 kHz), that is where the sweep starts, not how far it goes. Not measured.
+- **Sync, "Band tempo: the song's tempo"**: true of Nolly's delay 2 and Darkglass's delay; not of Tone King's delay as measured, and of Nolly's delay 1 only from the next Play (9.5, 8).
+
+Agree with the manuals (not measured): Compression, Drive and Gain, Level and Volume on the pedals, Blend and Mix, Feedback, Low cut and High cut, Rate and Depth, Octave 1, Octave 2 and Dry level, the auto-wahs' Sensitivity, Attack and Decay or Release, Mod and Tape mod, Tape sat, Ping pong, Stereo and Stereo mode, Time, Low mids at and High mids at.
+
+The manuals cannot settle: Tone King's reverb Pre-delay and Decay (the manual's lines for them are another control's text; the parameter reads 1.0 to 200.0 ms and 0 to 100 %), Bright (Nolly's manual was read only for the delays, compressor and reverb), and which position of Attack and Grunt does what (measured instead).
+
+### 9.7 Tap tempo: not built, and what it takes
+
+No parameter is a tap button (8.1, 4); the tempo it sets is one (`Delay-2 Tempo`, `Delay Tempo`; `value = (BPM - 40) / 200`), heard only while Sync reads `Tap` (seen again here on Tone King: 240 BPM gave a 250 ms quarter note).
+
+- One call, `tapControl (memberId, tempoParameter)`, message thread: keeps the times of the last presses (up to five; a gap over two seconds starts again, as the phone's bass page does), and from the second press writes `60000 * (n - 1) / (last - first)` BPM, held to 40 to 240, into the tempo parameter. The press's time should be the mouse event's, not the time the call runs.
+- A run of taps is one gesture: begun at the second press, ended by `followPluginPedals` when two seconds pass without a press, so it is saved once and undone as one.
+- Refused, returning false, unless Sync reads `Tap`: the footswitch's lamp or cap can be drawn from `controlValue` of the Sync parameter.
+- The phone's page should then call the same thing, so both taps agree.
+- A test like 9.5's last: five presses 0.4 s apart, the tempo parameter near 150 BPM, the echo measured.
+
+### 9.8 Running the checks, and trying it with the real plugins
+
+`python3 Tests/stage_pedals.py` (about five minutes; needs the three plugins installed, no instruments, makes no sound). It drives the calls through two things that exist only in a test copy: the command `pedal` (`do`: begin, set, end, cancel, reset, turn, undo, undoStage, follow, lamp, watch, textValue, move) and `GET /pedals?id=`. `--answers` runs the measurements of 9.5 instead.
+
+By hand, in a test copy with a guitar on Tone King and a bass on Darkglass, once the Stage's close-up calls these: turn Drive on the Stage with the plugin's window open and watch its knob follow, and the phone's page follow at its next read; turn it in the plugin's window and watch the Stage follow and Undo go grey; switch Pre FX off in the plugin and see the row's lamps read "on, not heard"; on the bass, switch EQ link and Distortion off and see the four tone knobs jump to the second set in both places; change the plugin on the phone while a knob is held on the Mac.
