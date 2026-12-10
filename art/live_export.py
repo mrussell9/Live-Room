@@ -386,15 +386,19 @@ def shrink(a, size):
     return a
 
 
-def write_map(name, kind, rgb, use, density=None):
+def write_map(name, kind, rgb, use, density=None, alpha=None):
     """One map as maps/<name>_<kind>.png (8 bit; basecolor in sRGB, the others plain numbers), listed in maps.json. The
     same name is the picture's name inside the .glb. rgb holds the file's own numbers."""
     full = "%s_%s" % (name, kind)
     h, w = rgb.shape[:2]
-    im = bpy.data.images.new(full, w, h, alpha=False)
+    im = bpy.data.images.new(full, w, h, alpha=alpha is not None)
     im.colorspace_settings.name = "sRGB" if kind == "basecolor" else "Non-Color"
+    if alpha is not None:
+        im.alpha_mode = "CHANNEL_PACKED"                     # the colour under a hole is kept, so edges do not darken
     a = np.ones((h, w, 4), np.float32)
     a[..., :3] = np.clip(rgb, 0, 1)
+    if alpha is not None:
+        a[..., 3] = alpha
     im.pixels.foreach_set(a.ravel())
     im.filepath_raw = os.path.join(OUT, "maps", full + ".png")
     im.file_format = "PNG"
@@ -707,6 +711,30 @@ def fine_material(m):
     r, g, b, x = m["lr_fine"]
     c = mapped_material(m.name + "_fine", FINE["brush"], tuple(v * (1 + grain) for v in (r, g, b)))
     c["lr_along"] = "X" if x > 0.5 else "Y"
+    return c
+
+
+AMP_TILES = {}
+
+
+def amp_material(m):
+    """An amp's covering, cloth or mesh (amp_shapes.MATS): its colour on a repeating picture all the amps share, with the
+    picture's own see-through part. The amps' shapes already carry the picture's coordinates in real size."""
+    import amp_shapes as A
+    name, s = m["lr_tile"], A.MATS[m.name.split(".")[0][len("amp2_"):]]
+    if name not in AMP_TILES:
+        t = A.tile(name)
+        shape = (t["colour"] if t["colour"] is not None else t["alpha"]).shape[:2]
+        px = round(shape[1] / t["size"][0])
+        AMP_TILES[name] = {"basecolor": write_map("tile_amp_" + name, "basecolor", to_srgb(t["colour"] if t["colour"] is not None else np.ones((*shape, 3))), ["amps"], px, alpha=t["alpha"])}
+        if t["normal"] is not None:
+            AMP_TILES[name]["normal"] = write_map("tile_amp_" + name, "normal", t["normal"], ["amps"], px)
+    c = mapped_material(m.name + "_tile", AMP_TILES[name], s["colour"], rough=s["rough"], metal=s["metal"])
+    if A.tile(name)["alpha"] is not None:
+        pb = principled(c)
+        im = next(n for n in c.node_tree.nodes if n.type == "TEX_IMAGE" and n.image == AMP_TILES[name]["basecolor"])
+        c.node_tree.links.new(im.outputs["Alpha"], pb.inputs["Alpha"])
+        c.blend_method = "BLEND"
     return c
 
 
@@ -1625,7 +1653,7 @@ def gear_item(key, top, extra=(), atlas=2048, budget=None, controls_from=None, c
     new, bake = {}, []
     for m in mats:
         k = kind_of(m)
-        c = fine_material(m) if m.get("lr_fine") or m.get("lr_tread") else constants_only(m)
+        c = amp_material(m) if m.get("lr_tile") else fine_material(m) if m.get("lr_fine") or m.get("lr_tread") else constants_only(m)
         if c is not None:
             new[m] = c
         elif k == "uvimage":

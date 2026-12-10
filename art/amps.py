@@ -556,4 +556,7 @@ def install(RS, tex):
     RS.update(mat_covering=mat_covering, mat_tolex=mat_tolex, mat_grille=mat_grille, cabinet=cabinet,
               pointer_knob=pointer_knob, round_knob=round_knob, nolly_head=nolly_head, nolly_cab=nolly_cab, tone_king=tone_king,
               darkglass_cab=darkglass_cab)
+    if os.environ.get("LIVEROOM_NEW_AMPS"):       # the amps as their plugins show them; asked for by name until they are approved
+        import amp_shapes
+        amp_shapes.install(RS)
     return RS
