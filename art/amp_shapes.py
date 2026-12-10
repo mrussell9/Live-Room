@@ -4,6 +4,7 @@ colours, Archetype Nolly's four heads and four cabs, Darkglass's 2x10 pair and 8
     LIVEROOM_NEW_AMPS=1                            # amps.install(RS, tex) then puts these in place: same names, same jacks
     amp_shapes.build(name)                         # the shapes alone as plain numbers, without Blender
     python3 art/amp_shapes.py                      # (any Python with numpy) triangles and picture memory of every amp
+    python3 art/amp_shapes.py --boxes              # their sizes into art/stage/gear_shapes.json, for the room's file
 
 Measured by eye against pictures of the plugins' own windows and manual (proportions, places, colours, knob kinds and
 counts); nothing was traced, imported or used as a picture, and the cut patterns of the two grille plates are our own.
@@ -124,15 +125,15 @@ def tk_cloth(dark, mid, light, accent, seed):
 
 
 def tile_cloth_striped(n=512):
-    """Grey and black lying cords, twisted, loosely enough woven to see the speakers through."""
+    """Fine lying cords in two greys, twisted, a thin mesh the speakers show through."""
     u, v = grid(n)
-    rows = 24
+    rows = 40
     y = v * rows
     j, fy = np.floor(y).astype(int), y % 1 - 0.5
     cord = np.sqrt(np.clip(1 - (fy / 0.47) ** 2, 0, 1))
-    twist = 0.5 + 0.5 * np.cos(2 * pi * (u * 40 + fy * 1.1 * np.where(j % 2, 1, -1)))
-    c = np.where(j % 3 == 2, 0.055, np.where(j % 3 == 1, 0.27, 0.36)) * (0.5 + 0.5 * twist) * (0.35 + 0.65 * cord)
-    return dict(size=(0.066, 0.066), height=cord * 0.4 + 0.15 * twist * cord, colour=grey(c), alpha=0.35 + 0.47 * step(0.15, 0.7, cord))
+    twist = 0.5 + 0.5 * np.cos(2 * pi * (u * 52 + fy * 1.1 * np.where(j % 2, 1, -1)))
+    c = np.where(j % 4 == 3, 0.19, np.where(j % 4 == 1, 0.27, 0.33)) * (0.62 + 0.38 * twist) * (0.55 + 0.45 * cord)
+    return dict(size=(0.066, 0.066), height=cord * 0.25 + 0.10 * twist * cord, colour=grey(c), alpha=0.22 + 0.42 * step(0.15, 0.7, cord))
 
 
 def tile_cloth_black(n=512):
@@ -403,7 +404,7 @@ class Build:
         n, v = len(section), [tuple(p[i] + out[i] * b + np.array((0, a, 0))) for i in range(len(p)) for a, b in section]
         f = [(a * n + i, (a + 1) * n + i, (a + 1) * n + (i + 1) % n, a * n + (i + 1) % n) for a in range(len(p) - 1) for i in range(n)]
         f += [tuple(range(n)), tuple((len(p) - 1) * n + i for i in range(n))[::-1]]
-        self.mesh(name, v, f, mat, smooth)
+        self.mesh(name, v, [q[::-1] for q in f], mat, smooth)
 
     def rod(self, name, path, r, mat, seg=8):
         self.sweep(name, path, [(r * cos(2 * pi * i / seg), r * sin(2 * pi * i / seg)) for i in range(seg)], mat)
@@ -416,17 +417,18 @@ class Build:
         with self.facing("screw", x, y, z):
             self.turned("screw_head", [(r, 0), (r * .92, r * .30), (r * .5, r * .48)], mat, 8)
 
-    def chicken(self, x, y, z, size, mat, mark, turn):
-        """The pointer knob of the plugins' amps: a domed skirt, the pointer moulded across it, a line on its tip."""
+    def chicken(self, x, y, z, size, mat, mark, turn, skirt=1.0):
+        """The pointer knob of the plugins' amps: a domed skirt, the pointer moulded across it, a line on its tip.
+        size: 1 is a pointer 20.5 mm long; skirt: how much wider its base is than a pedal's."""
         s = size * MM
         with self.facing("knob", x, y, z, turn):
-            R = 6.2 * s
+            R = 6.2 * s * skirt
             self.turned("skirt", [(R, 0), (R, .0016 * size), (R * .95, .0027 * size), (R * .80, .0048 * size), (R * .50, .0066 * size)], mat, 24)
             rows = [(-10.6, 3.2, 2.5, 8.6, .6), (-10.1, 3.5, 2.75, 9.5, .5), (-6.5, 3.35, 2.4, 10.3, .6), (1.0, 2.7, 1.75, 10.6, 1.6), (4.5, 2.0, 1.25, 10.1, 2.2), (7.5, 1.35, .85, 9.2, 2.8), (9.9, .80, .5, 7.8, 3.4)]
             ring = lambda q: [(sx * s, q[0] * s, sz * s) for sx, sz in ((-q[1], q[4]), (q[1], q[4]), (q[2], q[3] - .5), (q[2] * .55, q[3]), (-q[2] * .55, q[3]), (-q[2], q[3] - .5))]
             n, v = 6, [p for q in rows for p in ring(q)]
             f = [(a * n + i, (a + 1) * n + i, (a + 1) * n + (i + 1) % n, a * n + (i + 1) % n) for a in range(len(rows) - 1) for i in range(n)]
-            f = [q[::-1] for q in f] + [tuple(range(n))[::-1], tuple((len(rows) - 1) * n + i for i in range(n))]
+            f += [tuple(range(n)), tuple((len(rows) - 1) * n + i for i in range(n))[::-1]]
             self.mesh("pointer", v, f, mat, 32)
             h = lambda t: float(np.interp(t, [q[0] for q in rows], [q[3] for q in rows])) + .08
             self.mesh("mark", [(sx * .38 * s, t * s, h(t) * s) for t in (4.5, 7.5, 9.7) for sx in (-1, 1)], [(0, 1, 3, 2), (2, 3, 5, 4)], mark)
@@ -466,7 +468,7 @@ class Build:
         v += [(x - hw, y, z - h / 2), (x + hw, y, z - h / 2), (x - hw, y, z + h / 2), (x + hw, y, z + h / 2)]
         self.mesh("rocker", v, [(0, 1, 3, 2), (2, 3, 5, 4), (4, 5, 7, 6), (8, 9, 1, 0), (6, 7, 11, 10), (8, 0, 2, 4, 6, 10), (1, 9, 11, 7, 5, 3)], "rocker_red", 10)
 
-    def scale(self, x, y, z, r, mat, dots=11, size=.0009):
+    def scale(self, x, y, z, r, mat, dots=11, size=.0009, line=0.0):
         """The ring of small marks round a knob, open at the bottom."""
         v, f = [], []
         for k in range(dots):
@@ -474,6 +476,10 @@ class Build:
             b = len(v)
             v += [(x + r * cos(a) + size * cos(q * pi / 3), y, z + r * sin(a) + size * sin(q * pi / 3)) for q in range(6)]
             f.append(tuple(range(b, b + 6)))
+        if line:                                              # the thin ring the marks sit on
+            b, n = len(v), 30
+            v += [(x + q * cos(radians(225 - 270 * k / n)), y + .00002, z + q * sin(radians(225 - 270 * k / n))) for k in range(n + 1) for q in (r - line / 2, r + line / 2)]
+            f += [(b + 2 * k, b + 2 * k + 2, b + 2 * k + 3, b + 2 * k + 1) for k in range(n)]
         self.mesh("scale", v, f, mat)
 
     def foot(self, x, y, z, r=.021, h=.02):
@@ -617,7 +623,7 @@ class Build:
                 v.append((half * t - lean * c * q * thick, a * wide, mid + c * q * thick))
         m = 8
         f = [(a * m + i, (a + 1) * m + i, (a + 1) * m + (i + 1) % m, a * m + (i + 1) % m) for a in range(n) for i in range(m)]
-        self.mesh("strap", v, f + [tuple(range(m)), tuple(n * m + i for i in range(m))[::-1]], mat, 50)
+        self.mesh("strap", v, [q[::-1] for q in f] + [tuple(range(m))[::-1], tuple(n * m + i for i in range(m))], mat, 50)
         for s in (-1, 1):
             with self.at("pin", (s * half * .88, 0, z)):
                 self.turned("handle_pin", [(.0095, 0), (.0095, .003), (.0045, .005), (.0045, .012)], "amp_chrome2", 12)
@@ -646,8 +652,8 @@ def tone_king(b, colour):
             b.block("field", X(c) - X(a), ph - .004, y, y - .0005, panel, cx=(X(a) + X(c)) / 2, cz=pz, r=.003, e=.0002, seg=2)
         y -= .0006
         for i, (f, word) in enumerate(zip((.135, .197, .259, .3945, .4565, .5185, .580, .6505, .7145), ("VOLUME", "TONE", "MID BITE", "VOLUME", "TREBLE", "BASS", "REVERB", "SPEED", "DEPTH"))):
-            b.scale(X(f), y, pz - .001, .0160, ink)
-            b.chicken(X(f), y, pz - .001, 1.75, knob, "amp_ink_dark", turn_of(i))
+            b.scale(X(f), y, pz - .001, .0170, ink, line=.0004)
+            b.chicken(X(f), y, pz - .001, 1.75, knob, "amp_ink_dark", turn_of(i), 1.20)
             b.word(word, X(f), pz - .0225, y, 2.6, ink)
         for x0, x1, word in ((.112, .284, "LEAD CHANNEL"), (.362, .534, "RHYTHM CHANNEL"), (.625, .740, "TREMOLO")):
             m, half = (x0 + x1) / 2, len(word) * .0013 + .004                 # a thin bracket either side of the heading
@@ -684,11 +690,11 @@ def tone_king(b, colour):
 
 
 HEADS = {     # width, height, the panel's share of it, shell, corners, jack hole..., the knobs' places across and words
-    "clean": dict(w=.66, h=.290, panel=.25, shell="cover_croc", corner="amp_black_steel", face="panel_iron", knob=("knob_white2", "amp_ink_dark", 2.15), ink="amp_ink_white", rocker=.823, toggle=.165, rules=(),
+    "clean": dict(w=.66, h=.290, panel=.25, shell="cover_croc", corner="amp_black_steel", face="panel_iron", knob=("knob_white2", "amp_ink_dark", 2.30, 1.10), ink="amp_ink_white", rocker=.823, toggle=.165, rules=(),
                   at=(.240, .337, .435, .534, .631, .728), words=("GAIN", "BASS", "MIDDLE", "TREBLE", "MASTER", "OUTPUT")),
-    "crunch": dict(w=.66, h=.272, panel=.277, shell="cover_cream", corner="amp_chrome2", face="panel_iron_dark", knob=("knob_black2", "amp_ink_white", 1.75), ink="amp_ink_white", rocker=.832, toggle=.136, rules=(.236, .475),
+    "crunch": dict(w=.66, h=.272, panel=.277, shell="cover_cream", corner="amp_chrome2", face="panel_iron_dark", knob=("knob_black2", "amp_ink_white", 2.00, .90), ink="amp_ink_white", rocker=.832, toggle=.136, rules=(.236, .475),
                    at=(.197, .277, .356, .435, .515, .595, .674, .752), words=("GAIN", "BASS", "MID", "TREBLE", "PRESENCE", "DEPTH", "MASTER", "OUTPUT")),
-    "rhythm": dict(w=.66, h=.272, panel=.270, shell="cover_black", corner="amp_black_steel", face="panel_bone", knob=("knob_black2", "amp_ink_white", 1.75), ink="amp_ink_dark", rocker=.833, toggle=None, rules=(.195, .453),
+    "rhythm": dict(w=.66, h=.272, panel=.270, shell="cover_black", corner="amp_black_steel", face="panel_bone", knob=("knob_black2", "amp_ink_white", 2.00, .90), ink="amp_ink_dark", rocker=.833, toggle=None, rules=(.195, .453),
                    at=(.149, .237, .325, .409, .496, .584, .668, .754), words=("GAIN", "BASS", "MID", "TREBLE", "RESONANCE", "PRESENCE", "MASTER", "OUTPUT")),
     "lead": dict(w=.58, h=.242, panel=.345, shell="chassis_black", corner=None, face="chassis_black", knob=None, ink="amp_ink_white", rocker=.840, toggle=None, rules=(),
                  at=(.154, .273, .392, .510, .630, .747), words=("GAIN", "BASS", "MIDDLE", "TREBLE", "MASTER", "OUTPUT")),
@@ -753,9 +759,9 @@ def nolly_head(b, kind):
                 b.scale(X(f), y, zc, .0225, k["ink"], size=.0007)
                 b.word(word, X(f), zc + .0285, y, 3.0, k["ink"])
             else:
-                m, mark, size = k["knob"]
+                m, mark, size, wide = k["knob"]
                 b.scale(X(f), y, zc, 9.6 * size * MM, k["ink"], size=.0008)
-                b.chicken(X(f), y, zc, size, m, mark, turn_of(i + 2))
+                b.chicken(X(f), y, zc, size, m, mark, turn_of(i + 2), wide)
                 b.word(word, X(f), zc + ph * .40, y, 3.0, k["ink"])
         for f in k["rules"]:
             b.mesh("rule", [(X(f) - .0003, y, zc - ph * .28), (X(f) + .0003, y, zc - ph * .28), (X(f) + .0003, y, zc + ph * .34), (X(f) - .0003, y, zc + ph * .34)], [(0, 1, 2, 3)], k["ink"])
@@ -785,10 +791,10 @@ def nolly_head(b, kind):
                 b.foot(sx * (w / 2 - .09), cy, 0.0, .030 if kind != "lead" else .024, .022)
 
 
-CAB = dict(w=.74, d=.34, low=.50, tall=.74)        # low: the two upper speakers, as much of the cab as the plugin shows; tall: all four
+CAB = dict(w=.74, d=.34, tall=.74, low=.50)        # tall: the whole cab with its four speakers, the one in use (2026-12-10); low: only the upper two
 
 
-def nolly_cab(b, kind, tall=False):
+def nolly_cab(b, kind, tall=True):
     w, d, h, t = CAB["w"], CAB["d"], CAB["tall" if tall else "low"], .032
     front, foot = -d / 2, .02
     shell, corner, grille, edge = {"clean": ("cover_croc", "amp_black_steel", "mesh_honeycomb", None), "crunch": ("cover_cream", "amp_chrome2", "cloth_grey_striped", None),
@@ -911,7 +917,7 @@ for _c in TK:
 for _h in HEADS:
     AMPS["nolly_head_" + _h] = lambda b, c=_h: nolly_head(b, c)
     AMPS["nolly_cab_" + _h] = lambda b, c=_h: nolly_cab(b, c)
-    AMPS["nolly_cab_tall_" + _h] = lambda b, c=_h: nolly_cab(b, c, True)
+    AMPS["nolly_cab_low_" + _h] = lambda b, c=_h: nolly_cab(b, c, False)
 AMPS["darkglass_2x10"] = lambda b: darkglass_cab(b, "2x10")
 AMPS["darkglass_8x10"] = lambda b: darkglass_cab(b, "8x10")
 
@@ -1022,8 +1028,8 @@ class Scene:
 
 
 def install(RS):
-    """Puts these amps in place of the old ones under the same names. RS["NOLLY_CAB_TALL"] = True builds the guitar cabs at
-    their full height with all four speakers (a head then stands at cab_top(RS))."""
+    """Puts these amps in place of the old ones under the same names. A guitar head stands at RS["cab_top"]() over
+    the floor; RS["NOLLY_CAB_LOW"] = True asks for the low cab."""
     to = lambda: Build(Scene(RS))
 
     def lead(x, y, z, back, floor):
@@ -1034,14 +1040,66 @@ def install(RS):
         tone_king(to(), colour)
         lead(-.255, -.125, .48, .38, .004)
 
-    RS.update(tone_king=tk, nolly_head=lambda kind: nolly_head(to(), kind), nolly_cab=lambda kind: nolly_cab(to(), kind, RS.get("NOLLY_CAB_TALL", False)),
-              darkglass_cab=lambda kind: darkglass_cab(to(), kind), cab_top=lambda: CAB["tall" if RS.get("NOLLY_CAB_TALL") else "low"])
+    RS.update(tone_king=tk, nolly_head=lambda kind: nolly_head(to(), kind), nolly_cab=lambda kind: nolly_cab(to(), kind, not RS.get("NOLLY_CAB_LOW")),
+              darkglass_cab=lambda kind: darkglass_cab(to(), kind), cab_top=lambda: CAB["low" if RS.get("NOLLY_CAB_LOW") else "tall"])
     for c in TK:                                   # render.py's table tells its callers which colours there are
         RS["TONE_KING"].setdefault(c, {})
     return RS
 
 
+def palette():
+    """The plain colours of every amp side by side on one small picture, so an amp draws them all at once: where each
+    material's patch is (u, v), and the picture's colour and its roughness and metal (linear). Glowing and see-through
+    ones keep their own material."""
+    names = [k for k, m in MATS.items() if not m["tile"] and "glow" not in m and "alpha" not in m]
+    n, px = 8, 16
+    assert len(names) <= n * n
+    colour, orm, where = np.zeros((n * px, n * px, 3)), np.ones((n * px, n * px, 3)), {}
+    for i, k in enumerate(names):
+        r, c, m = i // n, i % n, MATS[k]
+        patch = (slice(r * px, (r + 1) * px), slice(c * px, (c + 1) * px))
+        colour[patch], orm[patch] = m["colour"], (1.0, m["rough"], m["metal"])
+        where[k] = ((c + .5) / n, (r + .5) / n)
+    return where, colour, orm
+
+
+def boxes():
+    """Writes every amp's box and click shapes into art/stage/gear_shapes.json, measured on these shapes. An item's frame is
+    the catalogue's (stage_catalogue.centred: an amp a little to the right of its spot, its lead's side free)."""
+    import json, re
+    p = os.path.join(HERE, "stage", "gear_shapes.json")
+    doc = json.load(open(p))
+    right = {"toneking": .08, "nolly": .035, "darkglass": 0.0}
+    extent = {n: (lambda v: (v.min(0), v.max(0)))(np.concatenate([q[1] for q in build(n).parts])) for n in AMPS}
+    r = lambda v: [round(float(c), 3) + 0.0 for c in v]
+    ids = [i for g in doc["items"] if g["kind"] == "amp" for i in g["ids"]]
+    ids += [i for i in ("toneking_black",) if i not in ids]
+    out, seen = [], {}
+    for i in ids:
+        a = i.split("_")
+        stack = {"toneking": [("tone_king_" + a[1], (0, 0, 0))], "darkglass": [("darkglass_" + a[1], (0, 0, 0))],
+                 "nolly": [("nolly_cab_" + a[-1], (0, 0, 0)), ("nolly_head_" + a[1], (0, .01, CAB["tall"]))]}[a[0]]
+        shapes, lo, hi = [], [], []
+        for n, at in stack:
+            l, h = extent[n][0] + at + (right[a[0]], 0, 0), extent[n][1] + at + (right[a[0]], 0, 0)
+            lo.append(l), hi.append(h)
+            shapes.append({"type": "box", "at": r((l + h) / 2), "size": r(h - l)})
+        rec = {"kind": "amp", "measured": True, "keep": r(np.min(lo, 0)) + r(np.max(hi, 0)), "shapes": shapes}
+        key = json.dumps(rec)
+        if key in seen:
+            seen[key]["ids"].append(i)
+        else:
+            out.append(seen.setdefault(key, {"ids": [i], **rec}))
+    rest = [g for g in doc["items"] if g["kind"] != "amp"]
+    line = lambda g: "  " + json.dumps(g)
+    with open(p, "w") as f:
+        f.write('{\n "note": %s,\n "items": [\n%s\n ]\n}\n' % (json.dumps(doc["note"]), ",\n".join(line(g) for g in out + rest)))
+    print("%d amps measured, %d different boxes" % (len(ids), len(out)))
+
+
 if __name__ == "__main__":
+    if "--boxes" in sys.argv:
+        sys.exit(boxes())
     used = set()
     print("%-24s %9s %8s %10s  pictures" % ("amp", "triangles", "letters", "materials"))
     for n in AMPS:

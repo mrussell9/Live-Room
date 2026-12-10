@@ -714,7 +714,7 @@ def fine_material(m):
     return c
 
 
-AMP_TILES = {}
+AMP_TILES, PALETTE = {}, {}
 
 
 def amp_material(m):
@@ -736,6 +736,16 @@ def amp_material(m):
         c.node_tree.links.new(im.outputs["Alpha"], pb.inputs["Alpha"])
         c.blend_method = "BLEND"
     return c
+
+
+def palette():
+    """One material for all the amps' plain colours (amp_shapes.palette): fewer draws an amp."""
+    if not PALETTE:
+        import amp_shapes as A
+        where, colour, orm = A.palette()
+        maps = {"basecolor": write_map("amp_colours", "basecolor", to_srgb(colour), ["amps"]), "orm": write_map("amp_colours", "orm", orm, ["amps"])}
+        PALETTE.update(where=where, material=mapped_material("amp_colours", maps))
+    return PALETTE
 
 
 def is_emissive(m):
@@ -1679,6 +1689,15 @@ def gear_item(key, top, extra=(), atlas=2048, budget=None, controls_from=None, c
                         for li in p.loop_indices:
                             c = me.vertices[me.loops[li].vertex_index].co
                             me.uv_layers["UVMap"].data[li].uv = (c.x / BRUSHED_M, (c.y + c.z) / BRUSHED_M)
+    for o in objs:                                          # an amp's plain colours: each face on its colour's patch
+        for i, s in enumerate(o.material_slots):
+            n = s.material.name.split(".")[0] if s.material else ""
+            if n.startswith("amp2_") and n[5:] in palette()["where"]:
+                new[s.material] = PALETTE["material"]
+                for p in o.data.polygons:
+                    if p.material_index == i:
+                        for li in p.loop_indices:
+                            o.data.uv_layers["UVMap"].data[li].uv = PALETTE["where"][n[5:]]
     if bake:
         test = lambda o, p: o.material_slots and o.material_slots[p.material_index].material in bake
         some = [o for o in objs if any(test(o, p) for p in o.data.polygons)]

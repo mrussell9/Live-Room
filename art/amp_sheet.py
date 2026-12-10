@@ -95,7 +95,7 @@ def board(plugin, amp):
 def nolly(h, c):
     with group("amp") as amp:
         RS["nolly_cab"](c)
-        with group("head", (0, 0.01, 0.50)):
+        with group("head", (0, 0.01, RS.get("cab_top", lambda: 0.50)())):
             RS["nolly_head"](h)
     board("nolly", amp)
 
@@ -115,7 +115,7 @@ def toneking(c):
     board("toneking", amp)
 
 
-VARIANTS = [("toneking_" + c, lambda c=c: toneking(c)) for c in ("turquoise", "red", "brown", "cream")]
+VARIANTS = [("toneking_" + c, lambda c=c: toneking(c)) for c in ("turquoise", "red", "brown", "cream") + (("black",) if "black" in RS["TONE_KING"] else ())]
 VARIANTS += [("nolly_%s_%s" % (h, c), lambda h=h, c=c: nolly(h, c)) for h in ("clean", "crunch", "rhythm", "lead") for c in ("clean", "crunch", "rhythm", "lead")]
 VARIANTS += [("darkglass_%s_%s" % (c, p), lambda c=c, p=p: darkglass(c, p)) for c in ("2x10", "8x10") for p in ("b7k", "vdu")]
 

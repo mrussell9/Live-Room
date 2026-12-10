@@ -1,5 +1,6 @@
 {
  "note": "The Stage catalogue's items and where each comes from. art/stage_catalogue.py refuses any licence not in 'allowed' and writes Assets/stage/credits.json from the CC-BY entries. Brand names in ids and 'what' are for the band's own use; strip them before the app is shared (owner, 2026-12-08).",
+ "ownAmps": "The amps and cabs are our own work (art/amp_shapes.py, 2026-12-10): shapes measured by eye against pictures of the plugins' windows and manual, nothing traced, imported or used as a picture. The cut patterns of the two see-through amp plates (the cream head's lozenges of bars, the black head's turning hexagons) are our own designs, not the plugin's, and stay so. Every covering, cloth and mesh picture is made from numbers in that file. Printed words are plain functional ones, set in Roboto Medium (Apache License 2.0, art/fonts/Roboto-License.txt). No maker's name, logo, badge, signature or model name.",
  "allowed": [
   "CC0-1.0",
   "CC-BY-4.0",

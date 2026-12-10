@@ -167,7 +167,7 @@ def house_keys():
 
 def nolly(head, cab):
     RS["nolly_cab"](cab)
-    with group("head", (0, 0.01, 0.50)):
+    with group("head", (0, 0.01, RS.get("cab_top", lambda: 0.50)())):
         RS["nolly_head"](head)
 
 
