@@ -44,17 +44,20 @@ FINAL = os.path.abspath(os.environ.get("LIVEROOM_LIVE", "build-art/live"))
 OUT = FINAL + ".new"                       # written here, moved into place in one step at the very end
 if os.path.isdir(OUT):
     shutil.rmtree(OUT)
+BOARDS_ONLY = os.environ.get("LIVE_STEPS") in ("boards", "boards,check")          # the four boards (and the close-up's check), the rest of the delivery as it was
+if BOARDS_ONLY:
+    shutil.copytree(FINAL, OUT)
 LM = int(os.environ.get("LIVE_LM", "2048"))
 LM_SAMPLES = int(os.environ.get("LIVE_LM_SAMPLES", "128"))
 ENV_W = int(os.environ.get("LIVE_ENV", "2048"))
 CHECK_W = int(os.environ.get("LIVE_CHECK_WIDTH", "1500"))
-STEPS = set((os.environ.get("LIVE_STEPS") or "room,gear,check").split(","))
+STEPS = set((os.environ.get("LIVE_STEPS") or "room,gear,boards,check").split(","))
 os.makedirs(OUT, exist_ok=True)
 os.makedirs(os.path.join(OUT, "check"), exist_ok=True)
 os.makedirs(os.path.join(OUT, "maps"), exist_ok=True)
-MAPS = []                                  # every map written, its size and use (maps.json)
+MAPS = [m for m in json.load(open(os.path.join(OUT, "maps.json")))["maps"] if m["usedBy"] != ["boards"]] if BOARDS_ONLY else []      # every map written, its size and use (maps.json)
 REPORT = {"settings": {"lightmap": LM, "lightmapSamples": LM_SAMPLES, "environment": ENV_W}, "notClean": [], "times": {}}
-BUDGET = {"room": 250000, "guitar": 40000, "amp": 30000, "board": 60000, "mic": 15000}
+BUDGET = {"room": 250000, "guitar": 40000, "amp": 30000, "board": None, "mic": 15000}      # (a board is never thinned: its print is geometry)
 T0 = time.time()
 
 
@@ -102,6 +105,8 @@ MIC = top_of("v1.mic_")
 PHONES = [o for o in TOPS.values() if o.name.startswith("headphones") and o.get("station") == "v1"]
 LEADS = [o for o in scene.objects if o.get("lead")]
 PLUGS = [o for o in TOPS.values() if o.name.startswith("plug")]
+LEADS_WRONG = __import__("pedals").check_cables()          # every lead meets its jacks and stays whole: asked now, while the floor and rugs it lies on still have their names
+print("LEADS of the room: %s" % (LEADS_WRONG or "clear"), flush=True)
 
 
 def plugs_of(lead):
@@ -659,9 +664,74 @@ def brushed_map(rough, size=512):
     return BRUSHED[rough]
 
 
+FINE_M, FINE = 0.06, {}
+
+
+def periodic(rng, size, across, along, octaves=3):
+    """Smooth repeating noise, 0 to 1, about 0.5: cells across the picture's rows and along its columns."""
+    out, total = np.zeros((size, size)), 0.0
+    smooth = lambda x: x * x * (3 - 2 * x)
+    for k in range(octaves):
+        ny, nx, amp = min(size, across * 2 ** k), min(size, along * 2 ** k), 0.5 ** k
+        g = rng.random((ny, nx))
+        y, x = np.arange(size) / size * ny, np.arange(size) / size * nx
+        iy, ix = y.astype(int), x.astype(int)
+        fy, fx = smooth(y - iy)[:, None], smooth(x - ix)[None]
+        at = lambda a, b: g[(iy + a) % ny][:, (ix + b) % nx]
+        out += amp * ((at(0, 0) * (1 - fx) + at(0, 1) * fx) * (1 - fy) + (at(1, 0) * (1 - fx) + at(1, 1) * fx) * fy)
+        total += amp
+    return out / total
+
+
+def fine_material(m):
+    """The pedals' brushed plates (pedal_shapes.brushed) and the wah's tread, on two pictures all the boards share: the
+    brushing 6 cm wide, streaks along u, as a light and dark to multiply a colour by and as roughness; the tread's grain."""
+    pb = principled(m)
+    if m.get("lr_tread"):
+        if "tread" not in FINE:
+            h = periodic(np.random.default_rng(11), 512, 54, 54, 2)
+            step = FINE_M / 512
+            gx, gy = [(np.roll(h, -1, a) - np.roll(h, 1, a)) * 0.0002 / (2 * step) for a in (1, 0)]
+            n = np.stack([-gx, -gy, np.ones_like(gx)], -1)
+            n /= np.linalg.norm(n, axis=-1, keepdims=True)
+            FINE["tread"] = write_map("tile_pedal_tread", "normal", n * 0.5 + 0.5, ["boards"], round(512 / FINE_M))
+        c = mapped_material(m.name + "_fine", {"normal": FINE["tread"]}, tuple(pb.inputs["Base Color"].default_value[:3]), rough=pb.inputs["Roughness"].default_value, metal=0.0)
+        c["lr_along"] = "X"
+        return c
+    grain = 0.045
+    if "brush" not in FINE:
+        t = np.clip((periodic(np.random.default_rng(5), 1024, 312, 4) - 0.3) / 0.4, 0, 1)[..., None]
+        light = (1 - grain + 2 * grain * t) / (1 + grain)
+        FINE["brush"] = {"basecolor": write_map("tile_pedal_brushing", "basecolor", to_srgb(np.repeat(light, 3, -1)), ["boards"], round(1024 / FINE_M)),
+                         "orm": write_map("tile_pedal_brushing", "orm", np.concatenate([np.ones_like(t), 0.31 + 0.13 * t, np.full_like(t, 0.36)], -1), ["boards"], round(1024 / FINE_M))}
+    r, g, b, x = m["lr_fine"]
+    c = mapped_material(m.name + "_fine", FINE["brush"], tuple(v * (1 + grain) for v in (r, g, b)))
+    c["lr_along"] = "X" if x > 0.5 else "Y"
+    return c
+
+
 def is_emissive(m):
     p = principled(m)
     return bool(p) and p.inputs["Emission Strength"].default_value > 0 and max(p.inputs["Emission"].default_value[:3]) > 0
+
+
+def hard_edges(o):
+    """Write a mesh's smoothing angle into its edges. A joined mesh has one angle, the first part's, so without this a nut
+    came out round and a plug's steps melted together (seen in the close-up)."""
+    me = o.data
+    if me.has_custom_normals:
+        return
+    if me.use_auto_smooth and me.auto_smooth_angle < math.pi - 0.001:
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        for e in bm.edges:
+            if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > me.auto_smooth_angle:
+                e.smooth = False
+        bm.to_mesh(me)
+        bm.free()
+    elif not me.use_auto_smooth:                            # (no angle: its marked edges were not used either)
+        me.edges.foreach_set("use_edge_sharp", [False] * len(me.edges))
+    me.use_auto_smooth, me.auto_smooth_angle = True, math.pi
 
 
 def join(objs, name):
@@ -669,6 +739,8 @@ def join(objs, name):
     objs = [o for o in objs if o.type == "MESH"]
     if not objs:
         return None
+    for o in objs:
+        hard_edges(o)
     select_only(objs, objs[0])
     if len(objs) > 1:
         bpy.ops.object.join()
@@ -740,6 +812,7 @@ def cam_from(rec, cam):
 
 def render_to(sc, rec, path, width, samples=64):
     cam = sc.camera
+    lamps = close_up_lamps(sc, rec) if rec.get("closeUp") else []
     cam_from(rec, cam)
     sc.render.resolution_x, sc.render.resolution_y = width, round(width * 0.6)
     sc.render.resolution_percentage = 100
@@ -747,6 +820,8 @@ def render_to(sc, rec, path, width, samples=64):
     sc.render.filepath = path
     t = time.time()
     bpy.ops.render.render(write_still=True, scene=sc.name)
+    for o in lamps:
+        bpy.data.objects.remove(o)
     return round(time.time() - t, 1)
 
 
@@ -791,21 +866,75 @@ SECTION = {"comp": "Pre FX Section Active", "od1": "Pre FX Section Active", "od2
 LAMP_ON = [0.72, 0.84, 1.0]   # blue-white
 
 
-def name_controls():
+UPDOWN, LEFTRIGHT = {"axis": "x", "deg": [20.0, -20.0]}, {"axis": "y", "deg": [-20.0, 20.0]}
+
+
+def sw(steps, how, lean, **kw):
+    n = len(steps)
+    return dict(steps=[[k / (n - 1), w] for k, w in enumerate(steps)], axis=how["axis"], lean=lean,
+                deg=how["deg"] if n == 2 else [how["deg"][0], 0.0, how["deg"][1]], **kw)
+
+
+def pct(**names):
+    """Knobs that read 0 to 100 percent: name in the node="the parameter"."""
+    return [(k, v, PCT) for k, v in names.items()]
+
+
+NOLLY_PEDALS = [                              # docs/plugin-pedals.md 8.3, each control in pedal_shapes.BOARDS' order
+    ("comp", pct(compression="Compressor Compression", level="Compressor Level"), [("attack", "Compressor Attack", sw(["Smooth", "Snappy"], LEFTRIGHT, "left, right"))], [("active", "Compressor Active")]),
+    ("od1", pct(drive="Overdrive-1 Drive", level="Overdrive-1 Level", tone="Overdrive-1 Tone"), [("bright", "Overdrive-1 Bright", sw(["Off", "On"], UPDOWN, "down, up"))], [("active", "Overdrive-1 Active")]),
+    ("delay1", [("mix", "Delay-1 Mix", PCT), ("feedback", "Delay-1 Feedback", {"low": "0 %", "high": "90 %"}),
+                ("time", "Delay-1 Time", {"low": "50 ms", "high": "1000 ms", "alsoParameter": "Delay-1 SyncNote", "note": "the time while Sync reads Ms, the note (21 steps) while it reads Note"}), ("tone", "Delay-1 Tone", PCT)],
+     [("sync", "Delay-1 Sync", sw(["Ms", "Note"], UPDOWN, "down, up"))], [("active", "Delay-1 Active")]),
+    ("od2", pct(gain="Overdrive-2 Gain", level="Overdrive-2 Level", bass="Overdrive-2 Bass", treble="Overdrive-2 Treble"), [], [("active", "Overdrive-2 Active")]),
+    ("delay2", [("mix", "Delay-2 Mix", PCT), ("feedback", "Delay-2 Feedback", PCT), ("low_cut", "Delay-2 Low Cut", {"low": "60 Hz", "high": "500 Hz"}),
+                ("time", "Delay-2 Time", {"low": "21.00 ms", "high": "3000.00 ms", "alsoParameter": "Delay-2 Note", "note": "the time while Sync reads Free, the note (21 steps) while it reads Daw or Tap"}),
+                ("mod", "Delay-2 Mod", PCT), ("high_cut", "Delay-2 High Cut", {"low": "500 Hz", "high": "5.00 kHz"})],
+     [("sync", "Delay-2 Sync", sw(["Free", "Daw", "Tap"], LEFTRIGHT, "left, middle, right")), ("ping_pong", "Delay-2 Ping Pong", sw(["Off", "On"], LEFTRIGHT, "left, right"))], [("engage", "Delay-2 Active"), ("tap", None)]),
+    ("reverb", [("mix", "Reverb Mix", PCT), ("decay", "Reverb Decay", {"low": "1.00s", "high": "8.50s"}), ("low_cut", "Reverb Low Cut", PCT), ("high_cut", "Reverb High Cut", PCT)], [], [("active", "Reverb Active")]),
+]
+UNSURE = "the plugin's words for its positions do not follow one order (docs/plugin-pedals.md 8.2): show the plugin's own word, never one of ours"
+DG_PEDALS = [
+    ("comp", pct(compression="Compressor Compression", level="Compressor Level", blend="Compressor Blend"), [], [("active", "Compressor Active")]),
+    ("autowah", [("sensitivity", "Auto-Wah Sensitivity", {"low": "+18.0 dB", "high": "+54.0 dB"}), ("range", "Auto-Wah Range", {"low": "600 Hz", "high": "1.70 kHz"}),
+                 ("attack", "Auto-Wah Attack", {"low": "100.00 ms", "high": "1000.00 ms"}), ("decay", "Auto-Wah Decay", {"low": "100.00 ms", "high": "1000.00 ms"})], [], [("active", "Auto-Wah Active")]),
+    ("octaver", pct(octave_1="Octaver Octave 1", octave_2="Octaver Octave 2", dry_level="Octaver Level"), [], [("active", "Octaver Active")]),
+    ("fuzz", pct(gain="Fuzz Gain", level="Fuzz Level", tone="Fuzz Tone", mix="Fuzz Mix"), [], [("active", "Fuzz Active")]),
+    ("preamp", pct(master="Preamp Master", blend="Preamp Blend", level="Preamp Level", drive="Preamp Drive", bass="Preamp Bass", low_mids="Preamp Low-Mids", high_mids="Preamp High-Mids", treble="Preamp Treble"),
+     [("attack", "Preamp Attack", sw(["Cut", "Boost", "Neutral"], UPDOWN, "down, middle, up", note=UNSURE)), ("low_mids_at", "Preamp Low-Mid Frequency", sw(["250 Hz", "1 kHz", "500 Hz"], UPDOWN, "down, middle, up")),
+      ("grunt", "Preamp Grunt", sw(["Neutral", "Cut", "Boost"], UPDOWN, "down, middle, up", note=UNSURE)), ("high_mids_at", "Preamp High-Mid Frequency", sw(["750 Hz", "3 kHz", "1.5 kHz"], UPDOWN, "down, middle, up"))],
+     [("distortion", "Preamp Distortion"), ("active", "Preamp Section Active")]),
+    ("chorus", [("rate", "Chorus Rate", {"low": "0.32 Hz", "high": "3.85 Hz"}), ("depth", "Chorus Depth", PCT), ("mix", "Chorus Mix", PCT)], [("stereo", "Chorus Stereo", sw(["Off", "On"], UPDOWN, "down, up"))], [("active", "Chorus Active")]),
+    ("delay", [("mix", "Delay Mix", PCT), ("feedback", "Delay Feedback", PCT), ("tone", "Delay Tone", PCT),
+               ("time", "Delay Time", {"low": "7.0 ms", "high": "6000.0 ms", "alsoParameter": "Delay Sync Note", "note": "the time while Sync reads Free, the note (21 steps) while it reads App or Tap"}),
+               ("tape_saturation", "Delay Tape Saturation", PCT), ("tape_modulation", "Delay Modulation", PCT)],
+     [("sync", "Delay Sync", sw(["Free", "App", "Tap"], LEFTRIGHT, "left, middle, right")), ("ping_pong", "Delay Ping Pong", sw(["Off", "On"], LEFTRIGHT, "left, right"))], [("engage", "Delay Active"), ("tap", None)]),
+]
+two_rows = lambda pre, post, a, b: {**{p: a for p in pre}, **{p: b for p in post}}
+FACES = {                                     # plugin: (short name in the nodes, its pedals, each pedal's section switch, its lamps' colour)
+    "toneking": ("tk", TK_PEDALS, SECTION, LAMP_ON),
+    "nolly": ("nolly", NOLLY_PEDALS, two_rows(("comp", "od1", "delay1", "od2"), ("delay2", "reverb"), "Active Pre FX Section", "Active Post FX Section"), [0.46, 0.30, 0.95]),
+    "darkglass": ("dg", DG_PEDALS, dict(two_rows(("comp", "autowah", "octaver", "fuzz"), ("chorus", "delay"), "Pre-FX Section Active", "Post FX Section Active"), preamp="Preamp Section Active"), [0.45, 0.62, 1.0]),
+}
+
+
+def name_controls(plugin, board):
+    """Name a board's control nodes pedal.<tk|nolly|dg>.<pedal>.<kind>.<control> and say what each is and how it moves."""
     import pedals
-    spec = pedals.BOARDS["toneking"]
-    specs = [None] + spec["pre"] + spec["post"]
+    short, table, section, lamp_on = FACES[plugin.split(":")[0]]
+    spec = pedals.BOARDS[plugin.split(":")[0]]
+    specs = ([None] if spec.get("wah") else []) + spec["pre"] + spec["post"]
     groups = []
     for g in ("pedals_pre", "pedals_post"):
-        grp = next(c for c in BOARD.children_recursive if c.name.startswith(g))
+        grp = next(c for c in board.children_recursive if c.name.startswith(g))
         groups += [c for c in grp.children if c.name.startswith(("pedal", "wah")) and c.type == "EMPTY"]
-    inv = BOARD.matrix_world.inverted()
+    inv = board.matrix_world.inverted()
     groups.sort(key=lambda c: (inv @ c.matrix_world.translation).x)   # along the board's own x, in signal order
-    assert len(groups) == len(TK_PEDALS), [g.name for g in groups]
+    assert len(groups) == len(table), [g.name for g in groups]
     controls = []
     pedal_nodes = {}
-    for (pid, knobs, toggles, switches), node, sp in zip(TK_PEDALS, groups, specs):
-        node.name = "pedal.tk.%s" % pid
+    for (pid, knobs, toggles, switches), node, sp in zip(table, groups, specs):
+        node.name = "pedal.%s.%s" % (short, pid)
         pedal_nodes[pid] = node
         kids = [c for c in node.children if c.type == "EMPTY"]
         if pid == "wah":
@@ -817,48 +946,172 @@ def name_controls():
                                      "Auto-Wah Active and its three knobs sit beside the pedal in the plugin, not on it: no node"})
             continue
         ks = [c for c in kids if c.name.startswith("pedal_knob")]
-        spots = pedals.knob_spots(sp["knobs"], *sp["size"])
+        spots = pedals.knob_spots(sp)
         assert len(ks) == len(spots) == len(knobs), (pid, len(ks), len(spots), len(knobs))
         for c in ks:
             x, y = c.location.x, c.location.y
             k = min(range(len(spots)), key=lambda i: (spots[i][0] - x) ** 2 + (spots[i][1] - y) ** 2)
             nm, par, ex = knobs[k]
-            c.name = "pedal.tk.%s.knob.%s" % (pid, nm)
+            c.name = "pedal.%s.%s.knob.%s" % (short, pid, nm)
             rec = {"node": c.name, "pedal": pid, "kind": "knob", "parameter": par, "range": [ex["low"], ex["high"]],
                    "move": {"type": "rotate", "axis": "z", "fromDeg": 150.0, "toDeg": -150.0, "restDeg": round(degrees(c.rotation_euler.z), 2)},
                    "faceIndex": k}
             if "alsoParameter" in ex:
                 rec["alsoParameter"], rec["note"] = ex["alsoParameter"], ex["note"]
             controls.append(rec)
-        tg = sorted([c for c in kids if c.name.startswith("pedal_toggle")], key=lambda c: c.location.x)
+        tg = [c for c in kids if c.name.startswith("pedal_toggle")]
+        where = [pedals.at(sp, t[0], t[1]) for t in sp.get("toggles", [])]                  # (in the layout's own order)
+        tg = [min(tg, key=lambda c: (c.location.x - x) ** 2 + (c.location.y - y) ** 2) for x, y in where]
         assert len(tg) == len(toggles), (pid, len(tg))
         for c, (nm, par, ex) in zip(tg, toggles):
-            c.name = "pedal.tk.%s.toggle.%s" % (pid, nm)
-            controls.append({"node": c.name, "pedal": pid, "kind": "toggle", "parameter": par, "steps": ex["steps"],
-                             "move": {"type": "rotate", "axis": ex["axis"], "stepDeg": ex["deg"]}, "lean": ex["lean"]})
+            c.name = "pedal.%s.%s.toggle.%s" % (short, pid, nm)
+            c.rotation_euler = [radians(ex["deg"][0]) if ex["axis"] == a else 0.0 for a in "xyz"]          # drawn at its first step
+            rec = {"node": c.name, "pedal": pid, "kind": "toggle", "parameter": par, "steps": ex["steps"],
+                   "move": {"type": "rotate", "axis": ex["axis"], "fromDeg": ex["deg"][0], "toDeg": ex["deg"][-1], "restDeg": ex["deg"][0], "stepDeg": ex["deg"]},
+                   "lean": ex["lean"]}
+            if "note" in ex:
+                rec["note"] = ex["note"]
+            controls.append(rec)
         fs = sorted([c for c in kids if c.name.startswith("pedal_footswitch")], key=lambda c: c.location.x)
         lp = sorted([c for c in kids if c.name.startswith("pedal_lamp")], key=lambda c: c.location.x)
         assert len(fs) == len(lp) == len(switches), (pid, len(fs), len(lp))
         for c, l, (nm, par) in zip(fs, lp, switches):
-            c.name = "pedal.tk.%s.footswitch.%s" % (pid, nm)
+            c.name = "pedal.%s.%s.footswitch.%s" % (short, pid, nm)
             rec = {"node": c.name, "pedal": pid, "kind": "footswitch", "parameter": par, "steps": [[0, "Off"], [1, "On"]] if par else None,
                    "move": {"type": "translate", "axis": "z", "travelM": -0.002, "momentary": True}}
             if par is None:
-                rec["note"] = ("tap tempo: no parameter. Live Room times the presses and writes Delay Tempo, 40 to 240 BPM, "
-                               "value = (BPM - 40) / 200; it has an effect only while Delay Sync reads Tap, and the plugin draws it black otherwise")
-                rec["writes"] = "Delay Tempo"
+                rec["note"] = ("tap tempo: no parameter. Live Room times the presses and writes the delay's tempo, 40 to 240 BPM, "
+                               "value = (BPM - 40) / 200; it has an effect only while the delay's Sync reads Tap")
+                rec["writes"] = "Delay-2 Tempo" if short == "nolly" else "Delay Tempo"
             controls.append(rec)
-            l.name = "pedal.tk.%s.lamp.%s" % (pid, nm)
+            l.name = "pedal.%s.%s.lamp.%s" % (short, pid, nm)
             controls.append({"node": l.name, "pedal": pid, "kind": "lamp", "parameter": None,
-                             "follows": [par, SECTION[pid]] if par else None,
-                             "move": {"type": "emission", "offColour": "dark", "onColour": LAMP_ON},
+                             "follows": [par, section[pid]] if par else None,
+                             "move": {"type": "emission", "offColour": "dark", "onColour": lamp_on},
                              "note": "lit while every parameter in follows is On" if par else
                                      "the tap footswitch's lamp: what lights it in the plugin was not checked; leave it dark"})
     return controls, pedal_nodes
 
 
-CONTROLS, PEDAL_NODES = name_controls()
-CAMS["pedal_od1"] = pedal_camera(PEDAL_NODES["od1"])
+def board_data(plugin, board, file, controls):
+    """What the close-up's labels and clicks need of one board, beside its controls: everything in the pedal's own frame,
+    millimetres, x from the pedal's middle, y from its far edge toward the player, z up from its face."""
+    import pedals
+    from pedal_shapes import MM
+    name = plugin.split(":")[0]
+    short = FACES[name][0]
+    spec = pedals.BOARDS[name]
+    sps = ([None] if spec.get("wah") else []) + spec["pre"] + spec["post"]
+    inv = board.matrix_world.inverted()
+    reach = {"nolly": 8.6, "toneking": 11.1, "darkglass": 8.4}[name]                 # the furthest any part of a knob gets from its axis, at any setting
+    ring = {"nolly": 10.7, "toneking": 12.6, "darkglass": 10.2}[name]                # the outside of its scale, figures included
+    tall = {"nolly": 15.0, "toneking": 10.7, "darkglass": 14.0}[name]
+    bw, bd, _ = pedals.board_size(plugin)
+    out, spans = [], []
+    for sp, row in zip(sps, FACES[name][1]):
+        pid = row[0]
+        node = next(c for c in board.children_recursive if c.name == "pedal.%s.%s" % (short, pid))
+        M = inv @ node.matrix_world
+        w, d = (sp["mm"] if sp else (101.0, 246.0))
+        spans.append((M.translation.x * 1000, w))
+        rec = {"pedal": pid, "node": node.name, "place": {"position": [round(c, 5) for c in M.translation], "tiltDeg": round(degrees(M.to_euler().x), 2)}, "sizeMm": [w, d]}
+        mine = [c for c in controls if c["pedal"] == pid]
+        node_of = lambda kind, k: [c["node"] for c in mine if c["kind"] == kind][k]
+        if sp is None:
+            rec.update(faceMm=52.0, controls=[{"node": mine[0]["node"], "kind": "treadle", "at": [0, d / 2], "click": {"box": [0, d / 2, w, d]}}], words=[], rows={})
+            out.append(rec)
+            continue
+        face = {"nolly": 46.0, "toneking": 47.6, "darkglass": 50.5 if sp.get("preamp") else 46.0}[name]
+        knob_node = {c["faceIndex"]: c["node"] for c in mine if c["kind"] == "knob"}
+        rows = sorted({k["y"] for k in sp["knobs"]})
+        cs = []
+        for k, kn in enumerate(sp["knobs"]):
+            cs.append({"node": knob_node[k], "kind": "knob", "at": [kn["x"], kn["y"]], "reachMm": reach, "topMm": tall, "ringMm": ring, "click": {"circle": [kn["x"], kn["y"], ring + 0.5]}})
+        for k, t in enumerate(sp.get("toggles", [])):
+            cs.append({"node": node_of("toggle", k), "kind": "toggle", "at": [t[0], t[1]], "reachMm": 5.7, "topMm": 12.9, "click": {"box": [t[0], t[1], 12.5, 14.0]}})
+        foot = {"nolly": 97.0, "toneking": 94.5, "darkglass": 84.0}[name]
+        span = {"nolly": 43.5, "toneking": 54.0, "darkglass": 47.0}[name]
+        feet = [(-span, sp["foot"]), (span, sp["foot"])] if "double" in sp else [(0.0, foot)]
+        lamps = [pedals_lamp(node, sp, l["node"], MM) for l in mine if l["kind"] == "lamp"]
+        for k, (x, y) in enumerate(feet):
+            cs.append({"node": node_of("footswitch", k), "kind": "footswitch", "at": [x, y], "reachMm": 9.0, "topMm": 13.6, "click": {"circle": [x, y, 11.5]}, "lampAt": lamps[k]})
+        rec.update(faceMm=face, controls=cs, words=G["RS"]["pedal_printed"][plugin][sp["id"]])
+        rec["rows"] = {"upper": [knob_node[k] for k, kn in enumerate(sp["knobs"]) if kn["y"] == rows[0]],
+                       "lower": [knob_node[k] for k, kn in enumerate(sp["knobs"]) if len(rows) > 1 and kn["y"] == rows[-1]]}
+        rec["scaleFigures"] = name == "toneking"
+        if "screen" in sp:
+            x, y, sw_, sh = sp["screen"]
+            rec["readOut"] = {"box": [x, y, sw_, sh], "zMm": 0.7, "colourLinear": None, "note": "the glass inside its frame; empty in the art, its text is the app's"}
+        out.append(rec)
+    # a pedal's whole share of the board, for a click at a player's place: to the middle of the gap, the board's whole depth
+    edges = [-bw * 500] + [((a + wa / 2) + (b - wb / 2)) / 2 for (a, wa), (b, wb) in zip(spans, spans[1:])] + [bw * 500]
+    for k, rec in enumerate(out):
+        rec["share"] = {"boxM": [round(edges[k] / 1000, 4), round(-bd / 2, 4), 0.0, round(edges[k + 1] / 1000, 4), round(bd / 2, 4), 0.125], "frame": "the board's: x0, y0, z0, x1, y1, z1"}
+        rec["order"] = k
+        # the close-up at 1440 x 900 (a room area of 1140 x 682 points, R3 and R6): the face fills what is left between the
+        # heading, the bottom row and one row of values above it, 5.5 points a millimetre at most
+        w, d = rec["sizeMm"]
+        W, H, top, bottom, above, lens = 1140.0, 682.0, 44.0, 36.0, 24.0, 85.0
+        s = min(5.5, (H - top - bottom - above) / d)
+        dist = lens / 36.0 * W / s / 1000
+        node = next(c for c in board.children_recursive if c.name == rec["node"])
+        N = inv @ node.matrix_world
+        up_mm = ((top + above) - bottom) / 2 / s                       # how far the picture's middle lies beyond the face's
+        tgt = N @ Vector((0, up_mm / 1000, rec["faceMm"] / 1000))
+        n = (N.to_3x3() @ Vector((0, 0, 1))).normalized()               # the face's normal in the board's frame: + is toward the player
+        slope = math.atan2(-n.y, n.z)
+        lean = max(radians(4), slope)                                  # nearly straight down, always from the player's side, or the picture turns over
+        eye = tgt + Vector((0, -math.sin(lean), math.cos(lean))) * dist
+        off = 2 * (lean - slope)                                       # where the plate mirrors a lamp to the camera, from the camera
+        rec["closeUp"] = {"position": [round(c, 4) for c in eye], "target": [round(c, 4) for c in tgt], "up": [0, 0, 1], "lensMm": lens, "sensorWidthMm": 36.0, "sensorFit": "horizontal",
+                          "focusDistance": round(dist, 4), "fStop": None, "pointsPerMm": round(s, 3), "mirrorOffset": [0.0, round(dist * math.sin(off), 4), round(-dist * (1 - math.cos(off)), 4)], "frame": "the board's, metres"}
+    return {"board": file, "plugin": plugin, "pedals": out}
+
+
+def pedals_lamp(node, sp, name, MM):
+    l = next(c for c in node.children_recursive if c.name == name)
+    return [round(l.location.x / MM, 2), round((sp["size"][1] / 2 - l.location.y) / MM, 2)]
+
+
+CONTROLS, PEDAL_NODES = name_controls("toneking", BOARD)
+TK_DATA = board_data("toneking", BOARD, "tk_board.glb", CONTROLS)
+
+
+def in_room(rec, top):
+    """A close-up of boards.json in the room's frame, for a board that stands there."""
+    M = top.matrix_world
+    return dict({k: v for k, v in rec.items() if k not in ("frame", "pointsPerMm", "mirrorOffset")}, position=[round(c, 4) for c in M @ Vector(rec["position"])],
+                target=[round(c, 4) for c in M @ Vector(rec["target"])], closeUp=1.0, up=[0, 0, 1], what="close-up on %s" % rec.get("what", ""))
+
+
+CAMS["pedal_od1"] = in_room(dict(next(q for q in TK_DATA["pedals"] if q["pedal"] == "od1")["closeUp"], what="pedal.tk.od1"), BOARD)
+if BOARDS_ONLY:                                             # the other views stay as delivered
+    CAMS = dict(json.load(open(os.path.join(OUT, "cameras.json"))), pedal_od1=CAMS["pedal_od1"])
+CLOSE_UP = {}                                               # the close-up's own lamp as it was settled (plan 9.5): carried over, it is the engine's
+if os.path.exists(os.path.join(FINAL, "lights.json")):
+    CLOSE_UP = json.load(open(os.path.join(FINAL, "lights.json"))).get("closeUp") or {}
+
+
+def close_up_lamps(sc, rec):
+    """The engine's close-up light (Source/StageLive.h CloseUpLight) in a Cycles scene: five spots at the middle and corners of a square."""
+    c = dict({"watts": 10.0, "colourLinear": [1.0, 0.97, 0.93], "offset": [0.0, 0.31, -0.09], "coneDeg": 100.0, "sizeM": 0.4}, **CLOSE_UP)
+    eye, at = Vector(rec["position"]), Vector(rec["target"])
+    ahead = (at - eye).normalized()
+    side = ahead.cross(Vector((0, 0, 1))).normalized()
+    above = side.cross(ahead)
+    mid = eye + side * c["offset"][0] + above * c["offset"][1] - ahead * c["offset"][2]
+    out = []
+    for dx, dy in ((0, 0), (-.5, -.5), (.5, -.5), (-.5, .5), (.5, .5)):
+        ld = bpy.data.lights.new("close_up", "SPOT")
+        ld.energy, ld.color, ld.spot_size, ld.spot_blend, ld.shadow_soft_size = c["watts"] / 5, c["colourLinear"], radians(c["coneDeg"]), 0.3, 0.05
+        o = bpy.data.objects.new("close_up", ld)
+        o.location = mid + side * dx * c["sizeM"] + above * dy * c["sizeM"]
+        o.rotation_euler = (at - o.location).to_track_quat("-Z", "Y").to_euler()
+        sc.collection.objects.link(o)
+        out.append(o)
+    return out
+
+
 PLACEMENTS = {}
 for key, top in (("tk_combo_cream", AMP), ("tk_board", BOARD), ("strat_stand", GUITAR), ("mic_stand", MIC)):
     m = top.matrix_world
@@ -881,6 +1134,8 @@ if "check" in STEPS and CHECK_W:
     guard("the original pictures")
     t = time.time()
     for k, rec in CAMS.items():
+        if BOARDS_ONLY and k not in ("pedal_od1", "home"):
+            continue
         CHECK[k] = render_to(scene, rec, os.path.join(OUT, "check", "%s_original.png" % k), CHECK_W)
     lap("originals", t)
 
@@ -894,13 +1149,14 @@ for l in TRACKS:
                    "direction": [round(c, 4) for c in aim], "colourLinear": [round(c, 4) for c in d.color],
                    "watts": round(d.energy, 2), "coneDeg": round(degrees(d.spot_size), 2), "blend": round(d.spot_blend, 3),
                    "radiusM": round(d.shadow_soft_size, 4), "castsShadow": True})
-json.dump({"note": "The track spots (study.json lights.tracks, with the look test's multiplier): live lights with shadow maps in "
-                   "the engine. Blender watts. Their direct light is not in the lightmaps; their bounced light is. look is what the "
-                   "Cycles pictures (check/*_original.png) are shown with.",
-           "look": {"display": scene.display_settings.display_device, "viewTransform": scene.view_settings.view_transform, "contrast": scene.view_settings.look,
-                    "exposureStops": round(scene.view_settings.exposure, 4), "gamma": round(scene.view_settings.gamma, 4)},
-           "lightmapScale": 1.0, "lights": LIGHTS},
-          open(os.path.join(OUT, "lights.json"), "w"), indent=1)
+if not BOARDS_ONLY:
+    json.dump({"note": "The track spots (study.json lights.tracks, with the look test's multiplier): live lights with shadow maps in "
+                       "the engine. Blender watts. Their direct light is not in the lightmaps; their bounced light is. look is what the "
+                       "Cycles pictures (check/*_original.png) are shown with.",
+               "look": {"display": scene.display_settings.display_device, "viewTransform": scene.view_settings.view_transform, "contrast": scene.view_settings.look,
+                        "exposureStops": round(scene.view_settings.exposure, 4), "gamma": round(scene.view_settings.gamma, 4)},
+               "lightmapScale": 1.0, **({"closeUp": CLOSE_UP} if CLOSE_UP else {}), "lights": LIGHTS},
+              open(os.path.join(OUT, "lights.json"), "w"), indent=1)
 REPORT["lights"] = len(LIGHTS)
 if len(LIGHTS) != 8:
     note("%d track spots, not 8: the two added for the 8-place room (Front middle right, Middle right) are in" % len(LIGHTS))
@@ -1343,7 +1599,7 @@ def own_maps(m, name, use, base=2048, other=1024):
     return mapped_material(m.name + "_maps", maps)
 
 
-def gear_item(key, top, extra=(), atlas=2048, budget=None, controls_from=None):
+def gear_item(key, top, extra=(), atlas=2048, budget=None, controls_from=None, controls=None):
     """One item at its own origin: procedural materials baked to one atlas, merged per material, controls kept as
     their own nodes (pivots unchanged). Returns its export record."""
     t = time.time()
@@ -1351,14 +1607,14 @@ def gear_item(key, top, extra=(), atlas=2048, budget=None, controls_from=None):
     objs = realise(drawn(tree(top) + [c for e in extra for c in tree(e)]))
     ctrl_roots = []
     if controls_from:
-        ctrl_roots = [c for c in controls_from.children_recursive if c.name.startswith("pedal.tk.") and c.name.count(".") >= 4]
+        ctrl_roots = [c for c in controls_from.children_recursive if c.name.startswith("pedal.") and c.name.count(".") >= 4]
     ctrl_of = {}
     for c in ctrl_roots:
         for d in c.children_recursive:
             ctrl_of[d] = c
     pedal_of = {}
     if controls_from:
-        for p in [c for c in controls_from.children_recursive if c.name.startswith("pedal.tk.") and c.name.count(".") == 2]:
+        for p in [c for c in controls_from.children_recursive if c.name.startswith("pedal.") and c.name.count(".") == 2]:
             for d in p.children_recursive:
                 pedal_of.setdefault(d, p)
     for o in objs:
@@ -1369,13 +1625,23 @@ def gear_item(key, top, extra=(), atlas=2048, budget=None, controls_from=None):
     new, bake = {}, []
     for m in mats:
         k = kind_of(m)
-        c = constants_only(m)
+        c = fine_material(m) if m.get("lr_fine") or m.get("lr_tread") else constants_only(m)
         if c is not None:
             new[m] = c
         elif k == "uvimage":
-            new[m] = own_maps(m, key + "_" + m.name, [key])
+            new[m] = own_maps(m, os.path.basename(key) + "_" + m.name, [key])
         elif k == "bake":
             bake.append(m)
+    for o in objs:                                          # the pedals' plates and the wah's tread: one picture, in real size
+        for i, s in enumerate(o.material_slots):
+            along = new[s.material].get("lr_along") if s.material in new else None
+            if along:
+                me = o.data
+                for p in me.polygons:
+                    if p.material_index == i:
+                        for li in p.loop_indices:
+                            c = me.vertices[me.loops[li].vertex_index].co
+                            me.uv_layers["UVMap"].data[li].uv = (c.x / FINE_M, c.y / FINE_M) if along == "X" else (c.y / FINE_M, c.x / FINE_M)
     for o in objs:                                          # brushed metal: the streaks along the part's own x
         for i, s in enumerate(o.material_slots):
             if s.material in new and new[s.material].get("lr_brushed"):
@@ -1408,7 +1674,7 @@ def gear_item(key, top, extra=(), atlas=2048, budget=None, controls_from=None):
         j = join(parts, key + "_bake")
         for m in bake:
             rewire(m)
-        baked = bake_maps(j, atlas, key, [key + ": " + ", ".join(sorted(m.name for m in bake))], density=round(atlas * math.sqrt(0.6 / area)),
+        baked = bake_maps(j, atlas, os.path.basename(key), [key + ": " + ", ".join(sorted(m.name for m in bake))], density=round(atlas * math.sqrt(0.6 / area)),
                           clearcoat=float(np.mean([principled(m).inputs["Clearcoat"].default_value for m in bake])))
         bpy.data.objects.remove(j)
         new.update({m: baked for m in bake})
@@ -1492,7 +1758,7 @@ def gear_item(key, top, extra=(), atlas=2048, budget=None, controls_from=None):
             head = f.read(20)
             doc = json.loads(f.read(int.from_bytes(head[12:16], "little")))
         have = {n["name"] for n in doc["nodes"]}
-        lost = [c["node"] for c in CONTROLS if c["node"] not in have] + [n for n in pedal_nodes if n not in have]
+        lost = [c["node"] for c in (controls or CONTROLS) if c["node"] not in have] + [n for n in pedal_nodes if n not in have]
         if lost:
             raise SystemExit("STOPPED: nodes named in controls.json are not in %s.glb: %s" % (key, lost))
     lap("gear " + key, t)
@@ -1579,7 +1845,7 @@ def inspect_glb(path):
 
 def leads_item(place):
     t = time.time()
-    ls = [l for l in LEADS if LEAD_PLACE[l.name] == place]
+    ls = [l for l in LEADS if LEAD_PLACE[l.name] == place and not l.name.startswith("patch")]          # (the patch leads are the board's)
     objs = []
     for l in ls:
         objs += realise([l]) + plugs_of(l)
@@ -1598,7 +1864,6 @@ if "room" in STEPS:
 if "gear" in STEPS:
     REPORT["gear"] = {
         "tk_combo_cream": gear_item("tk_combo_cream", AMP, atlas=2048, budget=BUDGET["amp"]),
-        "tk_board": gear_item("tk_board", BOARD, budget=BUDGET["board"], controls_from=BOARD),
         "strat_stand": gear_item("strat_stand", GUITAR, atlas=2048, budget=BUDGET["guitar"]),
         "mic_stand": gear_item("mic_stand", MIC, extra=PHONES, atlas=1024, budget=BUDGET["mic"]),
         "leads_g1": leads_item("g1"), "leads_v1": leads_item("v1")}
@@ -1701,6 +1966,8 @@ def check():
     sky = w.node_tree.nodes["Background"].inputs["Strength"]
     times = {}
     for k, rec in CAMS.items():
+        if BOARDS_ONLY and k not in ("pedal_od1", "home"):
+            continue
         guard("the check")
         base = os.path.join(OUT, "check", k)
         t1 = time.time()
@@ -1738,11 +2005,77 @@ def check():
     lap("check", t)
 
 
+if BOARDS_ONLY:                                  # the place's own two leads: its patch leads are in the board now
+    REPORT["gear"] = {"leads_g1": leads_item("g1")}
+def stands_right(plugin, board):
+    """A board's pedals stand on its deck, none in it or over it, and the far edge is the higher one. Returns what is wrong."""
+    import pedals
+    bad, inv, worst = [], board.matrix_world.inverted(), 0.0
+    tops = [c for c in board.children_recursive if c.name.startswith("pedal.") and c.name.count(".") == 2]
+    for p in tops:
+        low = 9.0
+        for o in p.children_recursive:
+            if o.type == "MESH" and o.visible_get():
+                for v in o.data.vertices:
+                    q = inv @ (o.matrix_world @ v.co)
+                    low = min(low, q.z - pedals.deck_top(q.y))
+        worst = max(worst, abs(low))
+        if not -0.0015 < low < 0.0015:
+            bad.append("%s stands %.1f mm off the deck" % (p.name, low * 1000))
+        if (inv @ p.matrix_world).to_euler().x <= 0:
+            bad.append(p.name + " slopes away from the player")
+    print("ON THE DECK %s: %d pedals, at most %.2f mm off %s" % (plugin, len(tops), worst * 1000, bad or ""), flush=True)
+    return bad
+
+
+if "boards" in STEPS:
+    import pedals as PEDALS
+    patches = lambda ls: [x for l in ls for x in [l] + plugs_of(l)]
+    tk = patches([l for l in LEADS if l.name.startswith("patch") and LEAD_PLACE.get(l.name) == "g1"])          # (before the other boards' plugs)
+    data, also = [], {}
+    WRONG = list(LEADS_WRONG)
+    for plugin, key in (("nolly", "boards/nolly_board"), ("darkglass:b7k", "boards/dg_board_b7k"), ("darkglass:vdu", "boards/dg_board_vdu")):
+        had = set(scene.objects)
+        PLUGS.clear()
+        _, ls = PEDALS.place_board(G["RS"], plugin, (0.0, 0.0), 0.0)
+        top = next(o for o in scene.objects if o not in had and o.parent is None and o.name.startswith("board_"))
+        PLUGS.extend(o for o in scene.objects if o not in had and o.name.startswith("plug"))
+        bpy.context.view_layer.update()
+        if plugin.endswith("vdu"):               # the same pedals with the other preamp: the same nodes, so the first one's names give way
+            for o in bpy.data.objects:
+                if o.name.startswith("pedal.dg."):
+                    o.name = "was." + o.name
+        cs, _ = name_controls(plugin, top)
+        WRONG += stands_right(plugin, top)
+        mine = [f for f in PEDALS.check_cables() if any(f.startswith(l.name + " (") for l in ls)]
+        print("LEADS of %s: %s" % (plugin, mine or "clear"), flush=True)
+        WRONG += mine
+        data.append(board_data(plugin, top, key + ".glb", cs))
+        also[plugin] = cs
+        REPORT.setdefault("gear", {})[key] = None
+        os.makedirs(os.path.join(OUT, "boards"), exist_ok=True)
+        REPORT["gear"][key] = gear_item(key, top, extra=patches(ls), controls_from=top, controls=cs)
+    WRONG += stands_right("toneking", BOARD)
+    if WRONG:
+        raise SystemExit("STOPPED: %s; the delivered folder was not touched" % "; ".join(WRONG))
+    data.insert(0, TK_DATA)
+    REPORT["gear"]["tk_board"] = gear_item("tk_board", BOARD, extra=tk, controls_from=BOARD, controls=CONTROLS)
+    json.dump({"note": "The other plugins' boards: the same form as controls.json, one list for each board of boards/. Both Darkglass boards have the same nodes (only the preamp's face differs).",
+               "boards": {"boards/nolly_board.glb": also["nolly"], "boards/dg_board_b7k.glb": also["darkglass:b7k"], "boards/dg_board_vdu.glb": also["darkglass:vdu"]}},
+              open(os.path.join(OUT, "controls_more.json"), "w"), indent=1)
+    json.dump({"note": "What the close-up's labels and clicks need of every board (art/live_export.py, from art/pedal_shapes.py's own layout). at, boxes, circles and words are millimetres in the "
+                       "pedal's own frame: x from its middle, y from its far edge toward the player (box: middle x, middle y, width, height; circle: x, y, radius). place: the pedal's origin in the "
+                       "board's frame, metres, y away from the player, and its tilt about x; its face is faceMm above that origin. words: every printed word and sign but the knobs' scale figures; of says "
+                       "what it belongs to (knob <faceIndex>, toggle <n>, footswitch <n>, pedal), cap is its capitals' height. reachMm: the furthest any part of a control gets from its point at any setting; "
+                       "topMm: how high it stands over the face. click: what may be clicked in the close-up (never smaller than the knob's scale); share: the pedal's part of the board, for a click at a "
+                       "player's place. closeUp.mirrorOffset: where a lamp stands from that camera (right, up, back, metres) when the flat plate mirrors it to the lens. pedals are in signal order, left to right along the board as its player sees it.",
+               "boards": data}, open(os.path.join(OUT, "boards.json"), "w"), indent=1)
+
 if "check" in STEPS and CHECK_W:
     check()
 
 for m in MAPS:
-    if m["kind"] == "lightmap":
+    if m["kind"] == "lightmap" or BOARDS_ONLY and "seen" in m:
         continue
     if any(u in NEAR for u in m["usedBy"]) or m["map"].startswith(("tile_", "room_")) and not m["map"].startswith("tile_brushed"):
         near = min([NEAR.get(u, 99.0) for u in m["usedBy"]])
@@ -1764,8 +2097,19 @@ print("TEXTURES %s" % json.dumps(REPORT["textures"]), flush=True)
 REPORT["files"] = {f: os.path.getsize(os.path.join(OUT, f)) for f in sorted(os.listdir(OUT)) if os.path.isfile(os.path.join(OUT, f))}
 REPORT["maps"] = {f: os.path.getsize(os.path.join(OUT, "maps", f)) for f in sorted(os.listdir(os.path.join(OUT, "maps")))} if os.path.isdir(os.path.join(OUT, "maps")) else {}
 REPORT["times"]["total"] = round(time.time() - T0, 1)
-json.dump(REPORT, open(os.path.join(OUT, "report.json"), "w"), indent=1)
-if STEPS >= {"room", "gear", "check"}:      # whole: into place in one step, so nobody reads half an export
+json.dump(REPORT, open(os.path.join(OUT, "report_boards.json" if BOARDS_ONLY else "report.json"), "w"), indent=1)
+if BOARDS_ONLY or STEPS >= {"room", "gear", "boards"}:         # the GPU's copies of the pictures and lightmaps, always of this very delivery
+    import subprocess, tempfile
+    tool = os.path.join(tempfile.mkdtemp(), "stage_live_compress")
+    src = os.path.join(G["HERE"], "..", "Tests", "stage_live_compress.m")
+    subprocess.run(["clang", "-fobjc-arc", "-O2", src, "-o", tool, "-framework", "Foundation", "-framework", "CoreGraphics", "-framework", "ImageIO"], check=True)
+    for what in ("--maps", "--lights"):
+        done = subprocess.run([tool, OUT, what], capture_output=True, text=True)
+        print("COMPRESS", what, done.returncode, (done.stdout + done.stderr)[-400:], flush=True)
+        if done.returncode:
+            raise SystemExit("STOPPED: the compressed copies could not be made, the delivered folder was not touched")
+
+if BOARDS_ONLY or STEPS >= {"room", "gear", "boards", "check"}:      # whole: into place in one step, so nobody reads half an export
     old = FINAL + ".old"
     if os.path.isdir(old):
         shutil.rmtree(old)

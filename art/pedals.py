@@ -11,19 +11,14 @@ front of its player, and every lead in the room laid as one checked chain.
 The pedals are those docs/plugin-pedals.md lists for each plugin, in signal order left to right: the pedals before
 the amp (for Darkglass, ending with its preamp pedal, black face for b7k, silver for vdu), then a gap and the pedals the
 plugin puts after the amp (on by default; LIVEROOM_POST_FX=0 drops them). A black aluminium deck carries them. Their
-jacks are on their backs (input left, output right). The chain: the instrument's output jack -> the first pedal's input,
+jacks are on their backs, or in their sides for Nolly (input left, output right). The chain: the instrument's output jack -> the first pedal's input,
 short right-angle patch leads pedal to pedal in order -> the last pedal's output -> the amp's input jack (a combo's or a
 head's front panel, a bass cab's side plate). Each lead is one tube through the points it is given, lying on the floor
 (or a rug, riser or deck) between its ends and rising only to its plugs; jacks are marked by empties ("jack:<kind>",
 +Z out of the socket) so the checks can find both ends of every lead.
 
-Each plugin has its family look: Nolly brushed one-colour tops over a dark base with black skirted knobs and a chrome
-footswitch, the lamp above it; Tone King a pale brushed-aluminium plate set into a coloured body with cream
-chicken-head knobs, each in a thin scale ring of the pedal's colour, the lamp to the footswitch's right (and a wah in
-a brushed silver frame first); Darkglass matte pastel bodies with black round knobs and a large dark footswitch, the
-lamp to its left (docs/plugin-pedals.md 3, 4, 8). Every lamp is drawn dark, alike: the stills cannot tell which pedals
-are on (the live room lights them from the switches). Plugin pictures were reference for type, colour, counts and
-layout only; no name, logo or line art is drawn, faces are plain.
+The pedals' shapes, layouts and printed words are art/pedal_shapes.py's. Every lamp is drawn dark, alike: the stills
+cannot tell which pedals are on (the live room lights them from the switches).
 Imports bpy: a build tool in art/, never part of the app.
 """
 import bpy, math, os
@@ -31,208 +26,32 @@ from math import radians
 from mathutils import Vector, Matrix
 
 
-def lin(hexstr):
-    """An sRGB hex colour as linear RGB."""
-    c = [int(hexstr[i:i + 2], 16) / 255 for i in (1, 3, 5)]
-    return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c)
+from pedal_shapes import BOARDS, Shapes, at, knob_spots, lin          # the pedals themselves, and every one's layout
 
-
-STD, DOUBLE = (0.066, 0.122), (0.145, 0.12)
-# knob layouts: "2" two at the top; "2+1" two at the top, one centred below; "2x2"; "6" one each side of a read-out
-# and four in a row below; "3+2" three at the top, two at the outer edges below; "4+4" two rows of four
-BOARDS = {
-    "nolly": dict(style="nolly", lamp=lin("#8A5CC8"), pre=[
-        dict(top=lin("#D0CFCB"), size=STD, knobs="2", switches=1, toggles=[(0, -0.002)]),            # compressor
-        dict(top=lin("#5F9C8E"), size=STD, knobs="2+1", switches=1, toggles=[(0, 0.036)]),          # overdrive
-        dict(top=lin("#9170A0"), size=STD, knobs="2x2", switches=1, toggles=[(0, 0.018)], readout=True),   # delay
-        dict(top=lin("#D07750"), size=STD, knobs="2x2", switches=1),                                  # overdrive 2
-    ], post=[
-        dict(top=lin("#7C9397"), size=(0.15, 0.12), knobs="6", switches=2, toggles=[(-0.012, 0.052), (0.012, 0.052)], readout=True),  # delay
-        dict(top=lin("#A76D78"), size=STD, knobs="2x2", switches=1),                                  # reverb
-    ]),
-    "toneking": dict(style="toneking", lamp=(0.72, 0.84, 1.0), wah=True, pre=[
-        dict(rim=lin("#868377"), body=lin("#45433B"), size=STD, knobs="2+1", switches=1, toggles=[(0, 0.036)]),   # compressor
-        dict(rim=lin("#478B8A"), body=lin("#1D4B4A"), size=STD, knobs="2x2", switches=1),            # overdrive
-        dict(rim=lin("#8A503C"), body=lin("#472219"), size=STD, knobs="2x2", switches=1),            # overdrive 2
-    ], post=[
-        dict(rim=lin("#7C8C91"), body=lin("#404A4F"), size=STD, knobs="2+1", switches=1),            # chorus
-        dict(rim=lin("#99652D"), body=lin("#523018"), size=(0.145, 0.12), knobs="6", switches=2, toggles=[(-0.012, 0.052), (0.012, 0.052)],
-             readout=lin("#626A5E")),                                                                 # delay
-        dict(rim=lin("#727170"), body=lin("#393837"), size=(0.085, 0.122), knobs="3+2", switches=1),   # reverb
-    ]),
-    "darkglass": dict(style="darkglass", lamp=(0.7, 0.8, 1.0), pre=[
-        dict(top=lin("#A8BC98"), base=lin("#2D3823"), size=STD, knobs="2+1", switches=1),            # compressor
-        dict(top=lin("#B8A6BA"), base=lin("#524254"), size=STD, knobs="2x2", switches=1),            # auto-wah
-        dict(top=lin("#C2AB8E"), base=lin("#5F4B32"), size=STD, knobs="2+1", switches=1),            # octaver
-        dict(top=lin("#A6797A"), base=lin("#2D1716"), size=STD, knobs="2x2", switches=1),            # fuzz
-        dict(preamp=True, size=(0.15, 0.12), knobs="4+4", switches=2),                                # the preamp pedal
-    ], post=[
-        dict(top=lin("#AAB8C2"), base=lin("#37434C"), size=STD, knobs="2+1", switches=1, toggles=[(0, 0.036)]),   # chorus
-        dict(top=lin("#AB8488"), base=lin("#4B2F32"), size=DOUBLE, knobs="6", switches=2, toggles=[(-0.012, 0.052), (0.012, 0.052)],
-             readout=lin("#788793")),                                                                 # delay
-    ]),
-}
 POST_FX = os.environ.get("LIVEROOM_POST_FX", "1") != "0"
 
 
-def knob_spots(layout, w, d):
-    """Knob centres (x, y) on a pedal's top, +y toward its far (knob) end."""
-    t, m = d / 2 - 0.022, d / 2 - 0.048
-    if layout == "2":
-        return [(-w * 0.22, t), (w * 0.22, t)]
-    if layout == "2+1":
-        return [(-w * 0.22, t), (w * 0.22, t), (0, m)]
-    if layout == "2x2":
-        return [(-w * 0.22, t), (w * 0.22, t), (-w * 0.22, m), (w * 0.22, m)]
-    if layout == "6":
-        return [(-w * 0.36, t), (w * 0.36, t)] + [((i - 1.5) * w * 0.22, m) for i in range(4)]
-    if layout == "3+2":
-        return [(-w * 0.3, t), (0, t), (w * 0.3, t), (-w * 0.3, m), (w * 0.3, m)]
-    if layout == "4+4":
-        return [((i - 1.5) * w * 0.22, t) for i in range(4)] + [((i - 1.5) * w * 0.22, m - 0.008) for i in range(4)]
-    raise ValueError(layout)
-
-
 def install(RS):
-    box, cyl, tube, sphere, torus, group, pbr, cable = (RS[k] for k in ("box", "cyl", "tube", "sphere", "torus", "group", "pbr", "cable"))
-    chrome, rubber, brushed = RS["amp_chrome"](), RS["mat_rubber"](), RS["amp_brushed"]
-    line = pbr("knob_line", (0.85, 0.85, 0.82), rough=0.4)
-    jack_marker = lambda kind, loc, rot: marker(RS, kind, loc, rot)
-
-    def mat_key(prefix, c):
-        return "%s_%.3f_%.3f_%.3f" % (prefix, *c)
-
-    def skirted(x, y, z, turn, m):                 # Nolly: black skirted knob, a pointer dot
-        with group("pedal_knob", (x, y, z), (0, 0, turn)):
-            cyl(0.0095, 0.003, (0, 0, 0.0015), m=m, seg=32, bev=0.0008)
-            cyl(0.0068, 0.011, (0, 0, 0.0085), m=m, r2=0.006, seg=24, bev=0.001)
-            sphere(0.0011, (0, 0.0045, 0.0141), line)
-
-    def round_black(x, y, z, turn, m, r=0.0078):  # Darkglass: black round knob, a white line
-        with group("pedal_knob", (x, y, z), (0, 0, turn)):
-            cyl(r, 0.012, (0, 0, 0.006), m=m, r2=r * 0.92, seg=28, bev=0.0012)
-            box((0.0012, r * 0.8, 0.0006), (0, r * 0.45, 0.0121), m=line)
-
-    def chicken(x, y, z, turn, m):                 # Tone King: chicken-head pointer knob
-        with group("pedal_knob", (x, y, z), (0, 0, turn)):
-            cyl(0.0085, 0.003, (0, 0, 0.0015), m=m, seg=28, bev=0.0008)
-            cyl(0.0055, 0.008, (0, 0, 0.007), m=m, r2=0.005, seg=20, bev=0.001)
-            box((0.0045, 0.019, 0.006), (0, 0.003, 0.012), m=m, bev=0.0018)
-            box((0.0008, 0.008, 0.0005), (0, 0.008, 0.0152), m=pbr("knob_line_dark", (0.05, 0.05, 0.05), rough=0.5))
-
-    def footswitch(x, y, z, dark=False):
-        with group("pedal_footswitch", (x, y, z)):      # its own node (the live room presses it), pivot on its axis
-            cyl(0.0105, 0.003, (0, 0, 0.0015), m=chrome, seg=6, bev=0.0005)
-            if dark:                                   # Darkglass: a large dark round cap
-                cyl(0.0115, 0.009, (0, 0, 0.0075), m=pbr("fs_dark", (0.02, 0.02, 0.022), rough=0.35), seg=32, bev=0.002)
-            else:
-                cyl(0.0072, 0.008, (0, 0, 0.007), m=chrome, seg=24, bev=0.0014)
-                cyl(0.0052, 0.004, (0, 0, 0.012), m=chrome, seg=24, bev=0.0012)
-
-    def lamp(x, y, z, c):
-        """A pilot lamp, drawn dark: whether the pedal is on is not known to the app yet."""
-        with group("pedal_lamp", (x, y, z)):
-            torus(0.0038, 0.0009, (0, 0, 0.0005), m=chrome, seg=20, rseg=6)
-            sphere(0.0027, (0, 0, 0.0008), pbr(mat_key("lamp_off", c), tuple(v * 0.12 for v in c), rough=0.06, spec=0.8), (1, 1, 0.6))
-
-    def toggle(x, y, z):
-        with group("pedal_toggle", (x, y, z)):          # its own node, the lever's pivot at its base
-            cyl(0.0042, 0.002, (0, 0, 0.001), m=chrome, seg=6)
-            tube((0, 0, 0.002), (0, 0.003, 0.011), 0.0013, chrome, seg=8)
-            sphere(0.0018, (0, 0.003, 0.011), chrome)
-
-    def readout(x, y, z, w, c):
-        box((w, 0.014, 0.0012), (x, y, z + 0.0006), m=pbr(mat_key("readout", c), c, rough=0.15, spec=0.6), bev=0.0004)
-
-    def back_jack(x, y, z, kind):
-        """A jack on a back face at y (facing +Y): a hex nut and a sleeve. Returns the jack's marker (its +Z outward)."""
-        cyl(0.0078, 0.0025, (x, y + 0.00125, z), (radians(-90), 0, 0), chrome, seg=6)
-        cyl(0.0058, 0.005, (x, y + 0.0035, z), (radians(-90), 0, 0), chrome, seg=16)
-        return jack_marker("pedal_" + kind, (x, y + 0.006, z), (radians(-90), 0, 0))
-
-    def pedal(style, sp, i, lamp_c, preamp_kind=None):
-        """One pedal at the origin, its footswitch end toward -Y. Returns (w, d, h)."""
-        w, d = sp["size"]
-        h = 0.052 if sp.get("preamp") else 0.048
-        if style == "nolly":                       # dark base, brushed one-colour top
-            base = pbr("nolly_base", (0.02, 0.02, 0.022), rough=0.45, metallic=0.5)
-            box((w, d, h * 0.35), (0, 0, h * 0.175 + 0.002), m=base, bev=0.003)
-            box((w, d, h * 0.65), (0, 0, h * 0.35 + h * 0.325 + 0.002), m=brushed(mat_key("nolly_top", sp["top"]), sp["top"], 0.32), bev=0.004)
-            km = pbr("pedal_knob_black", (0.015, 0.015, 0.016), rough=0.32)
-            knob = lambda x, y, z, t: skirted(x, y, z, t, km)
-        elif style == "toneking":                  # coloured body and rim, a pale brushed plate set into the top
-            box((w, d, h), (0, 0, h / 2 + 0.002), m=pbr(mat_key("tk_body", sp["body"]), sp["body"], rough=0.4, metallic=0.4, clearcoat=0.3), bev=0.004)
-            box((w - 0.002, d - 0.002, 0.003), (0, 0, h + 0.0015), m=pbr(mat_key("tk_rim", sp["rim"]), sp["rim"], rough=0.35, metallic=0.5), bev=0.0015)
-            box((w - 0.009, d - 0.009, 0.0012), (0, 0, h + 0.003), m=brushed("tk_pedal_plate", lin("#C1C1C1"), 0.26))
-            h += 0.0035
-            km = pbr("tk_knob", (0.72, 0.68, 0.52), rough=0.3, clearcoat=0.3)   # every knob cream (plugin-pedals 3, 8)
-            ring = pbr(mat_key("tk_ring", sp["rim"]), sp["rim"], rough=0.4, metallic=0.3)
-
-            def knob(x, y, z, t):                  # the knob turns; its thin scale ring in the pedal's colour stays
-                torus(0.0122, 0.0006, (x, y, z + 0.0002), m=ring, seg=40, rseg=6)
-                chicken(x, y, z, t, km)
-        else:                                      # Darkglass: matte pastel over a darker base; the preamp brushed silver
-            km = pbr("dg_knob_black", (0.012, 0.012, 0.013), rough=0.3, spec=0.6)
-            if sp.get("preamp"):
-                box((w, d, h), (0, 0, h / 2 + 0.002), m=brushed("dg_pre_body", lin("#777475"), 0.25), bev=0.005)
-                face = (pbr("dg_pre_face_black", lin("#484648"), rough=0.4, metallic=0.4) if preamp_kind == "b7k"
-                        else brushed("dg_pre_face_silver", lin("#B9B6B8"), 0.26))
-                box((w - 0.008, d - 0.008, 0.0015), (0, 0, h + 0.00275), m=face, bev=0.0006)
-                h += 0.0025
-            else:
-                box((w, d, h * 0.25), (0, 0, h * 0.125 + 0.002), m=pbr(mat_key("dg_base", sp["base"]), sp["base"], rough=0.6), bev=0.003)
-                box((w, d, h * 0.75), (0, 0, h * 0.25 + h * 0.375 + 0.002), m=pbr(mat_key("dg_top", sp["top"]), sp["top"], rough=0.62, spec=0.35), bev=0.006)
-            knob = lambda x, y, z, t: round_black(x, y, z, t, km)
-        top = h + 0.002
-        for k, (x, y) in enumerate(knob_spots(sp["knobs"], w, d)):
-            knob(x, y, top, radians(-130 + (k * 97 + i * 53) % 260))
-        for tx, ty in sp.get("toggles", []):
-            toggle(tx, ty if ty < d / 2 - 0.01 else d / 2 - 0.012, top)
-        if sp.get("preamp"):
-            for sx in (-1, 1):
-                for tx in (0.022, 0.042):
-                    toggle(sx * tx, d / 2 - 0.036, top)
-        if sp.get("readout"):
-            rc = sp["readout"] if isinstance(sp["readout"], tuple) else (0.02, 0.025, 0.03)
-            readout(0, d / 2 - 0.02, top, min(0.05, w * 0.4), rc)
-        ns = sp["switches"]
-        for k in range(ns):
-            fx = 0.0 if ns == 1 else (-1 if k == 0 else 1) * w * 0.3
-            footswitch(fx, -d / 2 + 0.024, top, dark=(style == "darkglass"))
-            if style == "darkglass":
-                lamp(fx - 0.018 if ns == 1 else fx, -d / 2 + 0.024 if ns == 1 else -d / 2 + 0.046, top, lamp_c)
-            elif style == "nolly":
-                lamp(fx, -d / 2 + 0.05 if ns == 1 else -d / 2 + 0.048, top, lamp_c)
-            else:                                  # Tone King: to the footswitch's right; on the delay, its inner side
-                lamp(fx + 0.016 if ns == 1 else fx - (-1 if k == 0 else 1) * 0.016, -d / 2 + 0.024, top, lamp_c)
-        jacks = [back_jack(sx * (w / 2 - 0.014), d / 2, h * 0.5, nm) for sx, nm in ((-1, "in"), (1, "out"))]   # top-mounted: on the back face
-        return w, d, h, jacks
-
-    def wah(i):
-        """Tone King's wah: a black treadle on a pivot in a brushed silver frame, a dark rubber tread, a little wider at the toe."""
-        w, d = 0.1, 0.25
-        body = pbr("wah_body", (0.012, 0.012, 0.013), rough=0.4, metallic=0.4)
-        box((w, d, 0.045), (0, 0, 0.0245), m=brushed("wah_frame", lin("#C1C1C1"), 0.26), bev=0.006)   # a brushed silver frame
-        with group("treadle", (0, 0, 0.055), (radians(-6), 0, 0)):
-            box((w - 0.004, d - 0.02, 0.012), (0, 0, 0.0), m=body, bev=0.004)
-            box((w - 0.016, d - 0.05, 0.003), (0, 0.005, 0.007), m=pbr("wah_tread", lin("#4B4B4B"), rough=0.85), bev=0.001)
-        for sx in (-1, 1):
-            cyl(0.006, 0.006, (sx * (w / 2 + 0.002), 0, 0.05), (0, radians(90), 0), chrome, seg=16)
-        return [back_jack(sx * 0.03, d / 2, 0.026, nm) for sx, nm in ((-1, "in"), (1, "out"))]
-        return w, d, 0.06
+    box, cyl, group = RS["box"], RS["cyl"], RS["group"]
+    rubber = RS["mat_rubber"]()
+    made = {}
 
     def board(plugin):
-        """The board for a plugin at the origin, footswitches toward -Y, jacks on the pedals' backs (+Y). Returns the
-        jack markers in signal order: [(in, out) for each pedal], the wah first, the after-amp pedals last."""
+        """The board for a plugin at the origin, footswitches toward -Y. Returns the jack markers in signal order:
+        [(in, out) for each pedal], the wah first, the after-amp pedals last."""
         kind = plugin.split(":")[1] if ":" in plugin else None
         spec = BOARDS[plugin.split(":")[0]]
-        style, lamp_c = spec["style"], spec["lamp"]
+        S = made.setdefault("shapes", None) or Shapes(RS)
+        made["shapes"] = S
+        S.printed = {}
+        RS.setdefault("pedal_printed", {})[plugin] = S.printed          # every printed word's box (Shapes.begin_print)
         groups = [("pre", spec["pre"])] + ([("post", spec["post"])] if POST_FX else [])
         bw, bd, total = board_size(plugin)
+        gap = spec["gap"]
         deck = RS["amp_black_metal"]()
         chain = []
         with group("pedalboard_" + plugin.replace(":", "_"), (0, 0, 0)):
-            box((bw, bd, 0.012), (0, 0, 0.034), (radians(-7), 0, 0), deck, bev=0.003, name="deck")
+            box((bw, bd, 0.012), (0, 0, 0.034), (SLOPE, 0, 0), deck, bev=0.003, name="deck")
             for sx in (-1, 1):
                 box((0.012, bd, 0.05), (sx * bw / 2, 0, 0.025), m=deck, bev=0.002, name="deck_side")
             for cy in (-bd / 2 + 0.03, bd / 2 - 0.03):
@@ -243,31 +62,39 @@ def install(RS):
             for gname, peds in groups:
                 with group("pedals_" + gname, (0, 0, 0)):          # its own group: the after-amp pedals can go
                     if gname == "pre" and spec.get("wah"):
-                        with group("wah", (x + 0.05, 0.0, 0.042), (radians(-7), 0, 0)):
-                            chain.append(tuple(wah(k)))
-                        x += 0.1 + GAP
+                        # (its base is modelled 2 mm above its origin)
+                        with group("wah", (x + 0.05, 0.0, deck_top(0.0) - 0.002), (SLOPE, 0, 0)):
+                            chain.append(tuple(S.wah(k)))
+                        x += 0.1 + gap
                     for sp in peds:
                         w = sp["size"][0]
-                        yoff = -0.01 - (0.12 - sp["size"][1]) / 2
-                        with group("pedal", (x + w / 2, yoff, 0.042), (radians(-7), 0, 0)):
-                            chain.append(tuple(pedal(style, sp, k, lamp_c, kind)[3]))
-                        x += w + GAP
+                        yoff = -0.01 - (0.12 - sp["size"][1]) / 2          # footswitch ends in line
+                        with group("pedal", (x + w / 2, yoff, deck_top(yoff)), (SLOPE, 0, 0)):
+                            chain.append(tuple(S.pedal(spec["style"], sp, k, kind)[3]))
+                        x += w + gap
                         k += 1
-                x += GROUP_GAP - GAP
+                x += GROUP_GAP - gap
         return chain
 
     RS["pedalboard"] = board
 
 
-GAP, GROUP_GAP = 0.014, 0.05
+GROUP_GAP = 0.05
+SLOPE = radians(7)                                           # the deck rises away from the player, as a real board's does
+
+
+def deck_top(y):
+    """The height of the deck's upper face at y (the board's own frame, + away from the player)."""
+    return 0.034 + 0.006 / math.cos(SLOPE) + y * math.tan(SLOPE)
 
 
 def board_size(plugin):
     """(deck width, deck depth, width of the pedals) for a plugin's board."""
     spec = BOARDS[plugin.split(":")[0]]
-    widths = [(0.1 + GAP if spec.get("wah") else 0) + sum(sp["size"][0] for sp in spec["pre"]) + GAP * (len(spec["pre"]) - 1)]
+    gap = spec["gap"]
+    widths = [(0.1 + gap if spec.get("wah") else 0) + sum(sp["size"][0] for sp in spec["pre"]) + gap * (len(spec["pre"]) - 1)]
     if POST_FX:
-        widths.append(sum(sp["size"][0] for sp in spec["post"]) + GAP * (len(spec["post"]) - 1))
+        widths.append(sum(sp["size"][0] for sp in spec["post"]) + gap * (len(spec["post"]) - 1))
     total = sum(widths) + GROUP_GAP * (len(widths) - 1)
     return total + 0.06, (0.3 if spec.get("wah") else 0.2), total
 
@@ -422,12 +249,14 @@ def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, see
     W = lambda x, y: (M @ Vector((x, y, 0.0))).to_2d()          # board frame -> world floor point
     bw, bd, _ = board_size(plugin)
     leads = []
+    flat = plugin.startswith("nolly")                            # its jacks are in the sides, with flat angle plugs of their own
+    plug, end = ("none", "none") if flat else ("right", "straight")
     for i, ((_, out), (nxt, _)) in enumerate(zip(chain, chain[1:])):
         A, B = jack_of(out)[0], jack_of(nxt)[0]
         span = (B - A).length
         lift = 0.012 + 0.25 * span
         mid = (A + B) / 2 + (M.to_3x3() @ Vector((0, 0.022 + 0.1 * span, 0))) + Vector((0, 0, lift * 0.3))
-        leads.append(lead(RS, "patch", out, nxt, [tuple(mid)], r=0.0026, kind_a="right", kind_b="right", step=0.004))
+        leads.append(lead(RS, "patch", out, nxt, [tuple(mid)], r=0.0026, kind_a=plug, kind_b=plug, step=0.004))
     first, last = chain[0][0], chain[-1][1]
     back = bd / 2 + 0.07                                         # just off the deck, behind the pedals
     if amp is not None:
@@ -461,7 +290,7 @@ def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, see
             side = Vector((-d.y, d.x, 0)).normalized() * (0.06 if seed % 2 else -0.06) if d.length > 0.3 else Vector()
             via.append(W(*(mid + side).to_2d()))
         via += [F.to_2d()] + hang
-        leads.append(lead(RS, "lead_amp", last, target, via))
+        leads.append(lead(RS, "lead_amp", last, target, via, kind_a=end))
     if guitar is not None:
         G, gn = jack_of(guitar)
         tip = G + gn * 0.034
@@ -475,7 +304,7 @@ def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, see
         if lb.y < back - 0.05:                                    # round the board's left end to its back
             via += [W(min(-bw / 2 - 0.1, lb.x - 0.05), min(lb.y, -bd / 2 - 0.06)), W(-bw / 2 - 0.1, 0.0), W(-bw / 2 - 0.07, back - 0.02)]
         via += [W(ib.x - 0.03, back)]
-        leads.append(lead(RS, "lead_in", guitar, first, via))
+        leads.append(lead(RS, "lead_in", guitar, first, via, kind_b=end))
     return chain, leads
 
 
