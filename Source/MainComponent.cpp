@@ -2370,7 +2370,10 @@ void MainComponent::timerCallback()
     engine.updateMeters();
 
     if (ticks % 6 == 0)   // a few times a second is plenty for following a plugin's amp choice
+    {
         engine.followPluginAmps();
+        engine.followPluginPedals();   // (and the lamps of its pedals)
+    }
     if (stage->isVisible())
         stage->tick();
 
@@ -2651,10 +2654,10 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
             if (! studioShown && ! mixerShown)   // on the Stage, Undo is Stands at's last move (Design/03-stage.md P6), never the song
                 about = "Put the player you moved last back in the place they stood. Only moves to another place can be undone on the Stage";
 
-            if (! studioShown && ! mixerShown && engine.canUndoMove())
+            if (! studioShown && ! mixerShown && engine.canUndoOnStage())   // (a move, or a pedal's knob: whichever was last)
             {
                 active = true;
-                name = engine.undoMoveName();
+                name = engine.undoOnStageName();
             }
             else
             {
@@ -2834,7 +2837,7 @@ bool MainComponent::perform (const InvocationInfo& info)
 
     if (id == cmdUndo && ! studioShown && ! mixerShown)   // on the Stage: Stands at's last move
     {
-        if (engine.undoMove())
+        if (engine.undoOnStage())
             stage->refresh();
 
         return true;

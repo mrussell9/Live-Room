@@ -1256,6 +1256,17 @@ void Remote::answer (StreamingSocket& socket)
 
         replyText (socket, text.isEmpty() ? "503 Service Unavailable" : "200 OK", "application/json", text.isEmpty() ? String ("{}") : text);
     }
+    else if (method == "GET" && path == "/pedals" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: what the Stage's pedal calls give for one instrument (Tests/stage_pedals.py)
+        const auto text = askMessageThread ([weak = WeakReference<Engine> (&engine), id = idIn (query)]
+        {
+            auto* target = weak.get();
+            return target != nullptr ? target->testPedals (id) : String();
+        });
+
+        replyText (socket, text.isEmpty() ? "503 Service Unavailable" : "200 OK", "application/json", text.isEmpty() ? String ("{}") : text);
+    }
     else if (method == "GET" && path == "/shot")
     {
         // a picture of a plugin's own window as it is on the computer's screen right now (empty if it isn't open)
@@ -1955,6 +1966,11 @@ void Remote::apply (Engine& engine, const var& command)
     {
         // developer aid, only in a test copy: drives the Studio's engine (see Studio.cpp, Impl::command)
         engine.timeline.command (command);
+    }
+    else if (action == "pedal" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: the Stage's pedal calls (Engine.h, PluginPedals.cpp), for Tests/stage_pedals.py
+        engine.testPedalCommand (command);
     }
     else if (action == "plainMember" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {

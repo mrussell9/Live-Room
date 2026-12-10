@@ -1438,7 +1438,7 @@ stage::Move Engine::setStation (Member& player, const String& station)
     if (result != stage::Move::ok)
         return result;
 
-    moveUndo.push_back ({ player.uid, other != nullptr ? other->uid : String(), player.station, station });
+    moveUndo.push_back ({ player.uid, other != nullptr ? other->uid : String(), player.station, station, ++stageUndoSerial });
 
     if (moveUndo.size() > 50)
         moveUndo.erase (moveUndo.begin());
@@ -1456,7 +1456,7 @@ stage::Move Engine::setStation (Member& player, const String& station)
 
 bool Engine::canUndoMove() const
 {
-    if (moveUndo.empty())
+    if (moveUndo.empty() || stageUndoIsControl())   // (a pedal's knob was turned since: that is what Undo takes back first)
         return false;
 
     const auto& last = moveUndo.back();
@@ -1496,7 +1496,7 @@ bool Engine::undoMove()
 {
     if (! canUndoMove())
     {
-        if (! moveUndo.empty())
+        if (! moveUndo.empty() && ! stageUndoIsControl())
             moveUndo.pop_back();   // (the room has changed since: that move cannot be taken back)
 
         return false;
@@ -1962,6 +1962,7 @@ void Engine::clearPlugin (Member& m)
     m.plugin.reset();
     rebuildHatPedalTable (m);
     rebuildVelocityTable (m);
+    dropPedals (m);            // a knob being turned on the Stage is let go of first (PluginPedals.cpp)
     m.nollySource = nullptr;   // its parameters are about to go away
     m.nollyAmpParam = m.nollyCabParam = m.nollyLinkParam = nullptr;
     m.darkglassPedalParam = m.darkglassCabParam = nullptr;

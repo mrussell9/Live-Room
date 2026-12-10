@@ -6,6 +6,7 @@
 #include "SecondInput.h"
 #include "PanLaw.h"
 #include "StagePlaces.h"
+#include "PluginPedals.h"
 
 namespace studio { class Studio; }
 
@@ -853,6 +854,47 @@ public:
 
     void updateMeters();
     void followPluginAmps();             // keeps plugin-specific amps in the room matching what the plugin itself shows
+
+    /*  The pedals inside a player's plugin, read and set from the Stage (docs/stage-photoreal-plan.md 9.5,
+        docs/plugin-pedals.md section 9; the code is in PluginPedals.cpp). A control is named by its plugin
+        parameter's name ("Overdrive 1 Drive"). Message thread only. The Stage and the tests are the only callers.
+
+        Reading: controlValue, any time, for any parameter the plugin lets a host set. A control with two jobs is asked
+        for by its first name and answers for whichever it is doing (ControlValue::second, ::parameter).
+
+        Turning: beginControl, setControl as often as wanted, endControl: one gesture, saved once, undone as one.
+        undoName is what Undo is to call it ("Drive", "Overdrive 1 on/off"): the Stage's own label. Each returns false,
+        doing nothing, when there is nothing to turn: no plugin, no such parameter, a control that is idle, or a gesture
+        that was not begun or has been ended for it (its plugin was unloaded or changed in the middle of the drag: the
+        rest of the drag is then ignored). A value is rounded to the control's nearest step. cancelControl ends a gesture
+        by putting back what it began with, and leaves nothing to undo. resetControl is one gesture to the plugin's default.
+
+        Undo: only the last thing done on the Stage, a move to another place or a gesture here, whichever was later
+        (canUndoOnStage and its two neighbours choose; the menu uses those). A gesture can be taken back only while its
+        control still reads what the gesture left it at. Undoing what can no longer be undone forgets it and returns false.
+
+        Lamps: pedalLamps is a plugin's pedals in signal order (empty for a plugin without pedals), each known or not.
+        followPluginPedals, called a few times a second beside followPluginAmps, sends a change message when a lamp has
+        changed by any hand.
+    */
+    ControlValue controlValue (int memberId, const String& parameterName) const;
+    bool beginControl (int memberId, const String& parameterName, const String& undoName = {});
+    bool setControl (int memberId, const String& parameterName, float value01);
+    bool endControl (int memberId, const String& parameterName);
+    bool cancelControl (int memberId, const String& parameterName);
+    bool resetControl (int memberId, const String& parameterName, const String& undoName = {});
+    bool controlHeld (int memberId, const String& parameterName) const;   // between beginControl and its end
+    bool canUndoControl() const;
+    String undoControlName() const;      // "Undo Drive"
+    bool undoControl();
+    bool canUndoOnStage() const;         // a gesture or a move, whichever was the last thing done on the Stage
+    String undoOnStageName() const;
+    bool undoOnStage();
+    PedalLamp pedalLamp (int memberId, const String& switchParameter) const;
+    std::vector<PedalLamp> pedalLamps (int memberId) const;
+    void followPluginPedals();
+    String testPedals (int memberId);    // (a test copy only: Tests/stage_pedals.py)
+    void testPedalCommand (const var&);
     void playTestNote (int midiNote);    // developer aid: sends one note to every instrument plugin
     String describeLevels() const;       // developer aid: each member's output level and the master's
     void saveIfDirty()                   { if (dirty) save(); }
@@ -905,8 +947,14 @@ private:
     void applyBandXml (const XmlElement&, bool withVelocityCurves = true, bool keepPlaces = false);   // keepPlaces: a scene recall (players already here keep their places)
     void seatEveryone();                 // StagePlaces' seat over the band as it is now (from touch); says who was seated without being moved
     void rememberSeats();
-    struct StationMove { String uid, otherUid, from, to; };
+    struct StationMove { String uid, otherUid, from, to; uint64 serial = 0; };
     std::vector<StationMove> moveUndo;   // Stands at's moves, the last at the back
+    uint64 stageUndoSerial = 0;          // counts moves and pedal gestures together: the later of the two lists' last is the one Undo offers
+    struct PedalBook;                    // (PluginPedals.cpp) each plugin's parameters by name, the gesture in hand, the gestures to undo
+    mutable std::shared_ptr<PedalBook> pedalBook;
+    PedalBook& pedals() const;
+    void dropPedals (Member&);           // before a member's plugin goes: ends a gesture on it, forgets its parameters and its undo
+    bool stageUndoIsControl() const;     // the last thing done on the Stage was a pedal gesture, not a move
     std::map<String, String> seatedLast; // uid -> station, as seatEveryone last left it (to notice who it seated)
     bool seatedOnce = false;
     int seatingHeld = 0;                 // while a band is being put together (applyBandXml, attach), seating waits for the whole of it

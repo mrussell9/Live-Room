@@ -22,6 +22,7 @@ juce_generate_juce_header(LiveRoom)
 target_sources(LiveRoom PRIVATE
     Source/Main.cpp
     Source/Engine.cpp
+    Source/PluginPedals.cpp
     Source/MainComponent.cpp
     Source/ChannelStrip.cpp
     Source/MixerPanel.cpp
