@@ -295,8 +295,9 @@ struct Glb
     const uint8_t* bin = nullptr;
     size_t binSize = 0;
     std::string folder;                     // where the .glb is, for pictures it names by file
+    std::string stem;                       // its file name without ".glb", for the compressed copies of its pictures
 
-    explicit Glb (const std::string& bytes, const std::string& itsFolder = {})  : folder (itsFolder)
+    explicit Glb (const std::string& bytes, const std::string& itsFolder = {}, const std::string& itsStem = {})  : folder (itsFolder), stem (itsStem)
     {
         if (bytes.size() < 20 || std::memcmp (bytes.data(), "glTF", 4) != 0) return;
         uint32_t length = 0;
@@ -311,6 +312,18 @@ struct Glb
             std::memcpy (&size, bytes.data() + next, 4);
             if (next + 8 + size <= bytes.size()) { bin = (const uint8_t*) bytes.data() + next + 8; binSize = size; }
         }
+    }
+
+    /** The compressed copy of the picture a texture uses, if Tests/stage_live_compress.m has written one:
+        <folder>/compressed/<model>.image<n>.ktx. Mapped, not read: only the pages sent to the GPU are touched. */
+    NSData* compressedPicture (NSNumber* texture) const
+    {
+        NSArray* textures = doc[@"textures"];
+        if (stem.empty() || texture == nil || texture.unsignedIntegerValue >= textures.count) return nil;
+        NSNumber* source = textures[texture.unsignedIntegerValue][@"source"];
+        if (source == nil) return nil;
+        NSString* file = [NSString stringWithFormat: @"%@/compressed/%@.image%lu.ktx", ns (folder), ns (stem), source.unsignedLongValue];
+        return [NSData dataWithContentsOfFile: file options: NSDataReadingMappedIfSafe error: nil];
     }
 
     /** The encoded bytes (PNG, JPEG) of the picture a texture uses. */
@@ -476,6 +489,7 @@ struct Live::Impl
     float fullScale = 1.0f;
     bool softShadows = false, occlusion = true;
     long long textureBytes = 0;
+    int compressedPictures = 0;
     std::vector<gltfio::FilamentAsset*> assets;
     std::vector<utils::Entity> lights;
     std::map<std::string, Control> controls;
@@ -625,6 +639,44 @@ struct Live::Impl
         textureBytes += (long long) (w * h * 4 * 4 / 3);
         ++stats.textures;
         return texture;
+    }
+
+    /** A picture already compressed for the GPU (ASTC 4x4 in a KTX 1 file, every size of it inside): each size is sent as
+        it is, never opened out to 4 bytes a pixel. A sixteenth of the bytes of pictureTexture() on the way in (nothing is
+        decoded) and a quarter once there. Returns nullptr for anything it does not know, and the caller decodes the PNG. */
+    Texture* compressedTexture (NSData* file, bool colour)
+    {
+        static const uint8_t magic[12] = { 0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n' };
+        if (file == nil || file.length < 68 || std::memcmp (file.bytes, magic, 12) != 0) return nullptr;
+        uint32_t head[13];
+        std::memcpy (head, (const uint8_t*) file.bytes + 12, sizeof (head));
+        const uint32_t glFormat = head[4], w = head[6], h = head[7], faces = head[10], levels = head[11], keyBytes = head[12];
+        if (head[0] != 0x04030201 || glFormat != 0x93B0 || faces != 1 || levels == 0 || w == 0 || h == 0) return nullptr;    // (0x93B0: RGBA ASTC 4x4)
+
+        const auto format = colour ? Texture::InternalFormat::SRGB8_ALPHA8_ASTC_4x4 : Texture::InternalFormat::RGBA_ASTC_4x4;
+        const auto kind = colour ? backend::CompressedPixelDataType::SRGB8_ALPHA8_ASTC_4x4 : backend::CompressedPixelDataType::RGBA_ASTC_4x4;
+        if (! Texture::isTextureFormatSupported (*engine, format)) return nullptr;
+
+        auto* texture = Texture::Builder().width (w).height (h).levels ((uint8_t) levels).format (format)
+                            .sampler (Texture::Sampler::SAMPLER_2D).build (*engine);
+        size_t at = 64 + keyBytes, total = 0;
+        for (uint32_t level = 0; level < levels; ++level)
+        {
+            uint32_t size = 0;
+            if (at + 4 > file.length) break;
+            std::memcpy (&size, (const uint8_t*) file.bytes + at, 4);
+            at += 4;
+            const auto lw = std::max (1u, w >> level), lh = std::max (1u, h >> level);
+            if (size != ((lw + 3) / 4) * ((lh + 3) / 4) * 16 || at + size > file.length) break;
+            // the file stays mapped until the engine has sent this size to the GPU (the descriptor holds it)
+            texture->setImage (*engine, level, Texture::PixelBufferDescriptor ((const uint8_t*) file.bytes + at, size, kind, size,
+                                   [] (void*, size_t, void* held) { CFRelease ((CFTypeRef) held); }, (void*) CFBridgingRetain (file)));
+            at += (size + 3) & ~3u;
+            total += size;
+            if (level + 1 == levels) { ownTextures.push_back (texture); textureBytes += (long long) total; ++stats.textures; ++compressedPictures; return texture; }
+        }
+        engine->destroy (texture);      // (a file cut short)
+        return nullptr;
     }
 
     Texture* solid (uint8_t r, uint8_t g, uint8_t b)
@@ -778,6 +830,7 @@ struct Live::Impl
             if (index == nil) return nullptr;
             const auto found = pictures.find (index.unsignedLongValue);
             if (found != pictures.end()) return found->second;
+            if (auto* ready = compressedTexture (glb.compressedPicture (index), colour)) return pictures[index.unsignedLongValue] = ready;
             return pictures[index.unsignedLongValue] = pictureTexture (glb.picture (index), colour);
         };
 
@@ -841,7 +894,7 @@ struct Live::Impl
             }
         }
         char line[160];
-        std::snprintf (line, sizeof (line), "the room: %d meshes with baked light (%d materials, %d pictures), %d left as modelled", lit, (int) made.size(), (int) pictures.size(), left);
+        std::snprintf (line, sizeof (line), "the room: %d meshes with baked light (%d materials, %d pictures, %d of them read compressed), %d left as modelled", lit, (int) made.size(), (int) pictures.size(), compressedPictures, left);
         note (line);
     }
 
@@ -916,7 +969,7 @@ struct Live::Impl
         {
             const auto bytes = readFile (folder + m.file);
             if (bytes.empty()) { note ("missing: " + m.file); continue; }
-            const Glb glb (bytes, options.folder);
+            const Glb glb (bytes, options.folder, m.file.size() > 4 ? m.file.substr (0, m.file.size() - 4) : m.file);
             auto baked = false;
             for (NSDictionary* node in glb.doc[@"nodes"])
                 if ([node[@"extras"] isKindOfClass: [NSDictionary class]] && node[@"extras"][@"lightmap"] != nil) { baked = true; break; }

@@ -3,7 +3,7 @@
 # third_party/filament. The copy is started with LIVEROOM_STAGE_LIVE=<the exported room> and is otherwise the usual
 # silent test copy with its own data folder (Tests/lr.py); never the real app.
 #
-#   python3 Tests/stage_live.py [folder] [--seconds N] [--band] [--size W H] [--knob <control> <plugin> <parameter>] [--baseline]
+#   python3 Tests/stage_live.py [folder] [--seconds N] [--rounds R] [--band] [--size W H] [--knob <control> <plugin> <parameter>] [--baseline]
 #
 #   folder      the exported room (default build-art/live)
 #   --seconds   how long each half of the audio comparison runs (default 60; the plan's rule asks for 600; 0 leaves it out)
@@ -32,6 +32,12 @@ def option(name, count=1, default=None):
     return values if count > 1 else (values[0] if count == 1 else True)
 SECONDS = float(option('--seconds', 1, '60'))
 BAND = option('--band', 0, False)
+ROUNDS = int(option('--rounds', 1, '1'))       # the at-rest and moving halves alternate this many times (plan 9.3's long test: --band --seconds 60 --rounds 5)
+
+def blender_running():
+    # a Blender bake on the same GPU and CPU makes every timing here worthless: the figures are printed, marked, and must be repeated
+    out = subprocess.run(['ps', '-axo', 'comm='], capture_output=True, text=True).stdout
+    return any(line.strip().endswith('/Contents/MacOS/Blender') for line in out.splitlines())
 SIZE = option('--size', 2, ['1440', '900'])
 KNOB = option('--knob', 3, None)
 VIEW = option('--view', 1, 'p_guitar1')
@@ -254,14 +260,37 @@ try:
             end = time.time() + SECONDS; taken = []
             while time.time() < end: taken.append(sample()); time.sleep(1.0)
             return taken
-        rest = half('at rest', resting)
-        move = half('moving', lambda: moving(SECONDS, sample))
-        figures['audio'] = dict(seconds=SECONDS, band=bool(BAND), rest=rest, moving=move)
+        # alternating halves: one slow block in one half of one pair says little; the same lean over several pairs says more
+        baking = blender_running()
+        rests, moves = [], []
+        for n in range(ROUNDS):
+            rests.append(half('at rest', resting))
+            moves.append(half('moving', lambda: moving(SECONDS, sample)))
+            baking = baking or blender_running()
+        def together(halves):
+            blocks = sum(h['blocks'] or 0 for h in halves)
+            return dict(lateBlocks=sum(h['lateBlocks'] or 0 for h in halves), underruns=sum(h['underruns'] or 0 for h in halves),
+                        deviceXruns=sum(h['deviceXruns'] or 0 for h in halves), blocks=blocks, frames=sum(h['frames'] for h in halves),
+                        slowestBlockMicros=max(h['slowestBlockMicros'] or 0 for h in halves),
+                        slowestBlockMicrosEach=[h['slowestBlockMicros'] for h in halves],
+                        slowestBlockMicrosMedian=statistics.median([h['slowestBlockMicros'] or 0 for h in halves]),
+                        meanBlockMicros=round(sum((h['meanBlockMicros'] or 0) * (h['blocks'] or 0) for h in halves) / max(1, blocks), 1), halves=halves)
+        rest, move = together(rests), together(moves)
+        figures['audio'] = dict(seconds=SECONDS, rounds=ROUNDS, band=bool(BAND), blenderRunning=baking, rest=rest, moving=move)
+        if ROUNDS > 1:
+            print('        %d rounds: slowest block of each half at rest %s us, moving %s us; moving was the slower in %d of %d pairs'
+                  % (ROUNDS, rest['slowestBlockMicrosEach'], move['slowestBlockMicrosEach'],
+                     sum(1 for a, b in zip(rests, moves) if (b['slowestBlockMicros'] or 0) > (a['slowestBlockMicros'] or 0)), ROUNDS))
+        check('no Blender process ran during the audio halves (if one did, every timing above is to be repeated)', not baking)
         check('at rest through the whole run the engine drew no frame', rest['frames'] == 0, '%d frames' % rest['frames'])
         check('moving made no more late blocks than at rest', move['lateBlocks'] <= rest['lateBlocks'], '%s moving, %s at rest' % (move['lateBlocks'], rest['lateBlocks']))
         check('moving made no more device xruns than at rest', move['deviceXruns'] <= rest['deviceXruns'], '%s moving, %s at rest' % (move['deviceXruns'], rest['deviceXruns']))
         check('the slowest audio block while moving is within 20% of the slowest at rest', move['slowestBlockMicros'] <= rest['slowestBlockMicros'] * 1.2 + 50,
               '%s us moving, %s us at rest' % (move['slowestBlockMicros'], rest['slowestBlockMicros']))
+        if ROUNDS > 1:
+            check('the middle slowest block of the moving halves is within 20% of the middle one at rest',
+                  move['slowestBlockMicrosMedian'] <= rest['slowestBlockMicrosMedian'] * 1.2 + 50,
+                  '%s us moving, %s us at rest' % (move['slowestBlockMicrosMedian'], rest['slowestBlockMicrosMedian']))
 
     # the tiers: the same move drawn more cheaply
     figures['tiers'] = {}

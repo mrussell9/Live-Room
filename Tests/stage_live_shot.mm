@@ -13,6 +13,9 @@
     Run:
       stage_live_shot <folder> <study.json> <view> <width> <height> <out.png> [<second view> <seconds> <tier>]  */
 
+#import <Metal/Metal.h>
+#include <mach/mach.h>
+#include <unistd.h>
 #include "StageLive.h"
 #import <Foundation/Foundation.h>
 #include <chrono>
@@ -102,6 +105,21 @@ int main (int argc, char** argv)
                          "\"gpuMs\": {\"median\": %.2f, \"p95\": %.2f, \"worst\": %.2f}, \"intervalMs\": {\"median\": %.2f, \"worst\": %.2f}, \"slowFrames\": %d, \"renderThreadCpuS\": %.2f",
                          restAfter - restBefore, s.framesSinceReset, s.medianFrameMs, s.p95FrameMs, s.worstFrameMs, s.medianGpuMs, s.p95GpuMs, s.worstGpuMs,
                          s.medianIntervalMs, s.worstIntervalMs, s.slowFrames, s.renderThreadCpuSeconds);
+        }
+        // memory, as Activity Monitor counts it (dirty and compressed pages), now and at its highest; and, for a closer look
+        // with vmmap or footprint from outside, the process stays up for STAGE_LIVE_HOLD seconds with its number printed
+        {
+            task_vm_info_data_t info; mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+            if (task_info (mach_task_self(), TASK_VM_INFO, (task_info_t) &info, &count) == KERN_SUCCESS)
+                std::printf (", \"footprintMB\": %.1f, \"peakFootprintMB\": %.1f", (double) info.phys_footprint / 1048576.0, (double) info.ledger_phys_footprint_peak / 1048576.0);
+            // what this process holds on the GPU, by Metal's own count (textures, render targets, buffers)
+            if (id<MTLDevice> device = MTLCreateSystemDefaultDevice())
+                std::printf (", \"gpuAllocatedMB\": %.1f", (double) device.currentAllocatedSize / 1048576.0);
+            if (const char* hold = std::getenv ("STAGE_LIVE_HOLD"))
+            {
+                std::fprintf (stderr, "holding %d\n", (int) getpid()); std::fflush (stderr);
+                wait ([] { return false; }, std::atof (hold));
+            }
         }
         std::printf (", \"notes\": [");
         for (size_t i = 0; i < s.notes.size(); ++i) std::printf ("%s\"%s\"", i ? ", " : "", s.notes[i].c_str());
