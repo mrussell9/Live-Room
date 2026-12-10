@@ -551,7 +551,7 @@ struct Live::Impl
         NSDictionary* manifest = jsonOf (readFile (options.folder + "/live.json"));
         if (! [manifest isKindOfClass: [NSDictionary class]]) { manifest = @{}; note ("no live.json: every .glb in the folder, lights from the study"); }
 
-        exposureStops = manifest[@"exposure"] != nil ? [manifest[@"exposure"] doubleValue] : -1.5;
+        exposureStops = manifest[@"exposure"] != nil ? [manifest[@"exposure"] doubleValue] : -1.0;      // (the exposure the room's Cycles pictures are made at; the export does not carry it yet)
         spotScale = manifest[@"spotScale"] != nil ? [manifest[@"spotScale"] floatValue] : 1.0f;
         shadowMap = manifest[@"shadowMap"] != nil ? [manifest[@"shadowMap"] intValue] : 2048;
         lightmapScale = manifest[@"lightmapScale"] != nil ? [manifest[@"lightmapScale"] floatValue] : 1.0f;
@@ -966,7 +966,10 @@ struct Live::Impl
         "coneDeg", "blend", "castsShadow" }] }. Without it, the study's track fixtures at their plain watts.
 
         Units: the camera's exposure is 1, so a surface's value is its light in the renders' own units. A Blender spot of
-        P watts gives P / (4 pi^2) per steradian in those units (Cycles' convention). `spotScale` in live.json trims it. */
+        P watts gives P / (4 pi) per steradian in those units: Cycles draws a matt surface of colour c at distance d as
+        c P / (4 pi^2 d^2), and the engine draws it as c / pi times the intensity over d^2. (The first version divided by
+        pi twice and the spots came out pi times too dim: seen beside the Cycles home view, plan 9.11.) `spotScale` in
+        live.json trims it. */
     void light (NSDictionary* manifest)
     {
         struct Spot { double3 at, dir; float3 colour { 1.0f, 0.75f, 0.5f }; double watts = 100.0, cone = 30.0, blend = 0.5; bool shadow = true; };
@@ -1020,7 +1023,7 @@ struct Live::Impl
                 .position ({ (float) s.at.x, (float) s.at.y, (float) s.at.z })
                 .direction ({ (float) dir.x, (float) dir.y, (float) dir.z })
                 .color (s.colour)
-                .intensityCandela ((float) (s.watts / (4.0 * M_PI * M_PI)) * spotScale)
+                .intensityCandela ((float) (s.watts / (4.0 * M_PI)) * spotScale)
                 .falloff (14.0f)
                 .spotLightCone (inner, outer)
                 .castShadows (shadowed)

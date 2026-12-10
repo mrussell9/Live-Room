@@ -175,8 +175,9 @@ void StageLiveView::timerCallback()
 
     // audio first (plan 9.3): less is drawn while a take is recorded, when the Mac is warm, and when the audio was late
     const auto late = engine.timeline.lateBlocks.load();
-    if (late != lateSeen) { lateSeen = late; lateHold = 30 * 20; }      // (cheapest for 20 s after a late block)
+    if (late > lateSeen) lateHold = 30 * 20;        // (cheapest for 20 s after a late block; a count set back to 0 by a test is not one)
     else if (lateHold > 0) --lateHold;
+    lateSeen = late;
 
     auto tier = 0;
     if (engine.studio().isRecording())  tier = 1;
@@ -265,6 +266,8 @@ String StageLiveView::test (const StringArray& w)
         root->setProperty ("width", s.width);
         root->setProperty ("height", s.height);
         root->setProperty ("tier", s.tier);
+        root->setProperty ("lateHold", lateHold);
+        root->setProperty ("recording", engine.studio().isRecording());
         root->setProperty ("moving", s.moving);
         root->setProperty ("shots", live->shotsWritten());
         root->setProperty ("thermal", stage::thermalLevel());

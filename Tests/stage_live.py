@@ -225,19 +225,28 @@ try:
     # 5 and 6. the audio thread, the GPU and the power: at rest, then moving
     if SECONDS > 0:
         def half(name, work):
+            # a late block while the band's plugins loaded holds the cheapest tier for 20 s, and leaving it is a change that
+            # draws: wait it out, so "no frame at rest" measures rest (both six-plugin runs drew 2 frames this way)
+            for _ in range(60):
+                if stats().get('lateHold', 0) == 0: break
+                time.sleep(0.5)
             lr.studio('resetCounters', wait=0.3)
-            frames = stats()['frames']
+            xruns = audio().get('deviceXruns', 0)
+            s0 = stats(); frames = s0['frames']
             samples = work()
             st = audio()
-            made = stats()['frames'] - frames
+            s1 = stats(); made = s1['frames'] - frames
+            st['deviceXruns'] = st.get('deviceXruns', 0) - xruns      # (the device's count is never set back: what this half added)
+            why = dict(tier=(s0['tier'], s1['tier']), thermal=(s0['thermal'], s1['thermal']), lateHold=(s0['lateHold'], s1['lateHold']), recording=(s0['recording'], s1['recording']))
             blocks = max(1, st.get('blocks', 1))
             r = dict(lateBlocks=st.get('lateBlocks'), underruns=st.get('underruns'), slowestBlockMicros=st.get('slowestBlockMicros'), deviceXruns=st.get('deviceXruns'),
-                     blocks=st.get('blocks'), meanBlockMicros=round(st.get('blockMicros', 0) / blocks, 1), frames=made,
+                     blocks=st.get('blocks'), meanBlockMicros=round(st.get('blockMicros', 0) / blocks, 1), frames=made, state=why,
                      gpuShare=[x[0] for x in samples], cpu=[x[1] for x in samples], power=[x[2] for x in samples])
             med = lambda v: statistics.median([x for x in v if x is not None]) if any(x is not None for x in v) else None
             r['gpuShareMedian'], r['cpuMedian'], r['powerMedian'] = med(r['gpuShare']), med(r['cpuMedian'] if False else r['cpu']), med(r['power'])
             print('        %-7s %5.0f s: %s late blocks, slowest block %s us, mean %s us, device xruns %s, %d frames drawn; GPU %s%%, CPU %s%%, power %s'
                   % (name, SECONDS, r['lateBlocks'], r['slowestBlockMicros'], r['meanBlockMicros'], r['deviceXruns'], made, r['gpuShareMedian'], r['cpuMedian'], r['powerMedian']))
+            print('                 tier, warmth, late-audio hold, recording at its start and end: %s' % why)
             return r
         def sample():
             g = gpu_share(); c, p = top(pid); return (g, c, p)
@@ -245,10 +254,8 @@ try:
             end = time.time() + SECONDS; taken = []
             while time.time() < end: taken.append(sample()); time.sleep(1.0)
             return taken
-        xruns0 = audio().get('deviceXruns', 0)
         rest = half('at rest', resting)
         move = half('moving', lambda: moving(SECONDS, sample))
-        rest['deviceXruns'] -= xruns0; move['deviceXruns'] -= xruns0 + rest['deviceXruns']
         figures['audio'] = dict(seconds=SECONDS, band=bool(BAND), rest=rest, moving=move)
         check('at rest through the whole run the engine drew no frame', rest['frames'] == 0, '%d frames' % rest['frames'])
         check('moving made no more late blocks than at rest', move['lateBlocks'] <= rest['lateBlocks'], '%s moving, %s at rest' % (move['lateBlocks'], rest['lateBlocks']))
@@ -284,12 +291,17 @@ try:
                 b = [x for x in stats()['bindings'] if x['control'] == control][0]
                 seen.append((v, round(b['value'], 3), b.get('text')))
             check('a turn on the Stage sets the plugin\'s own parameter', all(abs(v - got) < 0.02 for v, got, _ in seen), seen)
-            room('view pedal_od1 0.9', wait=1400)
-            for v, name in ((0.0, 'knob_low'), (1.0, 'knob_high')):
-                room('turn %s %s' % (control, v), wait=400)
-                room('shot %s/%s_engine.png' % (OUT, name), wait=800)
-            figures['knob'] = dict(control=control, plugin=plugin, parameter=parameter, seen=seen)
-            room('view home_a 0.9', wait=1400)
+            figures['knob'] = dict(control=control, plugin=plugin, parameter=parameter, seen=seen, pictured=False)
+            for name in ('knob_low', 'knob_high'):      # (none left over from another room)
+                if os.path.exists('%s/%s_engine.png' % (OUT, name)): os.remove('%s/%s_engine.png' % (OUT, name))
+            if os.path.exists(ROOM + '/cameras.json') and 'pedal_od1' in json.load(open(ROOM + '/cameras.json')) and room('view pedal_od1 0.9', wait=1400):
+                for v, name in ((0.0, 'knob_low'), (1.0, 'knob_high')):
+                    room('turn %s %s' % (control, v), wait=400)
+                    room('shot %s/%s_engine.png' % (OUT, name), wait=800)
+                figures['knob']['pictured'] = True
+                room('view home_a 0.9', wait=1400)
+            else:
+                print('        (this room has no close-up view of a pedal: the plugin was set and read back, the knob was not pictured)')
 
     json.dump(figures, open(OUT + '/figures%s.json' % ('_band' if BAND else ''), 'w'), indent=1)
 finally:
