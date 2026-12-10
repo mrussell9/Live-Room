@@ -1962,6 +1962,8 @@ void Engine::clearPlugin (Member& m)
     m.plugin.reset();
     rebuildHatPedalTable (m);
     rebuildVelocityTable (m);
+    // This must stay before graph.removeNode below: dropPedals ends a gesture on the plugin's parameter and forgets
+    // the parameters it had found by name, and both need the plugin still alive (architect's review of 2645f5d).
     dropPedals (m);            // a knob being turned on the Stage is let go of first (PluginPedals.cpp)
     m.nollySource = nullptr;   // its parameters are about to go away
     m.nollyAmpParam = m.nollyCabParam = m.nollyLinkParam = nullptr;
