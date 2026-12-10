@@ -15,7 +15,7 @@ LIVEROOM_LOOKDEV names the folder of Poly Haven CC0 maps (art/stage/lookdev_sour
   riser, where the mic, headphone, keys and overhead leads end (art/pedals.py lays every lead as one checked chain).
 Imports bpy: a build tool in art/, never part of the app.
 """
-import bpy, bmesh, math, os
+import json, bpy, bmesh, math, os
 import numpy as np
 from math import radians, sin, cos
 from mathutils import Vector
@@ -86,6 +86,9 @@ def apply(B, G, scene, tex):
         mul.blend_type, mul.inputs["Fac"].default_value = "MULTIPLY", 1.0
         link(col, mul.inputs[1])
         mul.inputs[2].default_value = (*gain, 1)
+        mul.name = "lr_tiled"     # the scan in this surface's colour, before grime and dye lots (art/live_export.py)
+        m["lr_surface"] = json.dumps(dict(diff=diff, rough=rough, nor=nor, disp=disp, metres=metres, colour=list(colour), mean=[float(c) for c in mean],
+                                          roughRange=list(rough_range), normal=normal, rot=rot, sat=sat))
         col = mul.outputs["Color"]
         # grime: darker where surfaces meet, and (walls) low down, unevenly
         ao = new("ShaderNodeAmbientOcclusion")

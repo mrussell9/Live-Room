@@ -18,9 +18,11 @@ head's front panel, a bass cab's side plate). Each lead is one tube through the 
 +Z out of the socket) so the checks can find both ends of every lead.
 
 Each plugin has its family look: Nolly brushed one-colour tops over a dark base with black skirted knobs and a chrome
-footswitch; Tone King a pale brushed-aluminium plate set into a coloured body with chicken-head knobs (and a wah
-treadle first); Darkglass matte pastel bodies with black round knobs and a large dark footswitch. Every lamp is drawn
-dark, alike: the app cannot yet tell which pedals are on. Plugin pictures were reference for type, colour, counts and
+footswitch, the lamp above it; Tone King a pale brushed-aluminium plate set into a coloured body with cream
+chicken-head knobs, each in a thin scale ring of the pedal's colour, the lamp to the footswitch's right (and a wah in
+a brushed silver frame first); Darkglass matte pastel bodies with black round knobs and a large dark footswitch, the
+lamp to its left (docs/plugin-pedals.md 3, 4, 8). Every lamp is drawn dark, alike: the stills cannot tell which pedals
+are on (the live room lights them from the switches). Plugin pictures were reference for type, colour, counts and
 layout only; no name, logo or line art is drawn, faces are plain.
 Imports bpy: a build tool in art/, never part of the app.
 """
@@ -48,15 +50,15 @@ BOARDS = {
         dict(top=lin("#7C9397"), size=(0.15, 0.12), knobs="6", switches=2, toggles=[(-0.012, 0.052), (0.012, 0.052)], readout=True),  # delay
         dict(top=lin("#A76D78"), size=STD, knobs="2x2", switches=1),                                  # reverb
     ]),
-    "toneking": dict(style="toneking", lamp=(0.9, 0.9, 0.88), wah=True, pre=[
-        dict(rim=lin("#868377"), body=lin("#45433B"), size=STD, knobs="2+1", switches=1, toggles=[(0, 0.036)], knob="taupe"),   # compressor
+    "toneking": dict(style="toneking", lamp=(0.72, 0.84, 1.0), wah=True, pre=[
+        dict(rim=lin("#868377"), body=lin("#45433B"), size=STD, knobs="2+1", switches=1, toggles=[(0, 0.036)]),   # compressor
         dict(rim=lin("#478B8A"), body=lin("#1D4B4A"), size=STD, knobs="2x2", switches=1),            # overdrive
         dict(rim=lin("#8A503C"), body=lin("#472219"), size=STD, knobs="2x2", switches=1),            # overdrive 2
     ], post=[
         dict(rim=lin("#7C8C91"), body=lin("#404A4F"), size=STD, knobs="2+1", switches=1),            # chorus
         dict(rim=lin("#99652D"), body=lin("#523018"), size=(0.145, 0.12), knobs="6", switches=2, toggles=[(-0.012, 0.052), (0.012, 0.052)],
              readout=lin("#626A5E")),                                                                 # delay
-        dict(rim=lin("#727170"), body=lin("#393837"), size=(0.085, 0.122), knobs="3+2", switches=1, knob="grey"),   # reverb
+        dict(rim=lin("#727170"), body=lin("#393837"), size=(0.085, 0.122), knobs="3+2", switches=1),   # reverb
     ]),
     "darkglass": dict(style="darkglass", lamp=(0.7, 0.8, 1.0), pre=[
         dict(top=lin("#A8BC98"), base=lin("#2D3823"), size=STD, knobs="2+1", switches=1),            # compressor
@@ -119,22 +121,25 @@ def install(RS):
             box((0.0008, 0.008, 0.0005), (0, 0.008, 0.0152), m=pbr("knob_line_dark", (0.05, 0.05, 0.05), rough=0.5))
 
     def footswitch(x, y, z, dark=False):
-        cyl(0.0105, 0.003, (x, y, z + 0.0015), m=chrome, seg=6, bev=0.0005)
-        if dark:                                   # Darkglass: a large dark round cap
-            cyl(0.0115, 0.009, (x, y, z + 0.0075), m=pbr("fs_dark", (0.02, 0.02, 0.022), rough=0.35), seg=32, bev=0.002)
-        else:
-            cyl(0.0072, 0.008, (x, y, z + 0.007), m=chrome, seg=24, bev=0.0014)
-            cyl(0.0052, 0.004, (x, y, z + 0.012), m=chrome, seg=24, bev=0.0012)
+        with group("pedal_footswitch", (x, y, z)):      # its own node (the live room presses it), pivot on its axis
+            cyl(0.0105, 0.003, (0, 0, 0.0015), m=chrome, seg=6, bev=0.0005)
+            if dark:                                   # Darkglass: a large dark round cap
+                cyl(0.0115, 0.009, (0, 0, 0.0075), m=pbr("fs_dark", (0.02, 0.02, 0.022), rough=0.35), seg=32, bev=0.002)
+            else:
+                cyl(0.0072, 0.008, (0, 0, 0.007), m=chrome, seg=24, bev=0.0014)
+                cyl(0.0052, 0.004, (0, 0, 0.012), m=chrome, seg=24, bev=0.0012)
 
     def lamp(x, y, z, c):
         """A pilot lamp, drawn dark: whether the pedal is on is not known to the app yet."""
-        torus(0.0038, 0.0009, (x, y, z + 0.0005), m=chrome, seg=20, rseg=6)
-        sphere(0.0027, (x, y, z + 0.0008), pbr(mat_key("lamp_off", c), tuple(v * 0.12 for v in c), rough=0.06, spec=0.8), (1, 1, 0.6))
+        with group("pedal_lamp", (x, y, z)):
+            torus(0.0038, 0.0009, (0, 0, 0.0005), m=chrome, seg=20, rseg=6)
+            sphere(0.0027, (0, 0, 0.0008), pbr(mat_key("lamp_off", c), tuple(v * 0.12 for v in c), rough=0.06, spec=0.8), (1, 1, 0.6))
 
     def toggle(x, y, z):
-        cyl(0.0042, 0.002, (x, y, z + 0.001), m=chrome, seg=6)
-        tube((x, y, z + 0.002), (x, y + 0.003, z + 0.011), 0.0013, chrome, seg=8)
-        sphere(0.0018, (x, y + 0.003, z + 0.011), chrome)
+        with group("pedal_toggle", (x, y, z)):          # its own node, the lever's pivot at its base
+            cyl(0.0042, 0.002, (0, 0, 0.001), m=chrome, seg=6)
+            tube((0, 0, 0.002), (0, 0.003, 0.011), 0.0013, chrome, seg=8)
+            sphere(0.0018, (0, 0.003, 0.011), chrome)
 
     def readout(x, y, z, w, c):
         box((w, 0.014, 0.0012), (x, y, z + 0.0006), m=pbr(mat_key("readout", c), c, rough=0.15, spec=0.6), bev=0.0004)
@@ -158,11 +163,14 @@ def install(RS):
         elif style == "toneking":                  # coloured body and rim, a pale brushed plate set into the top
             box((w, d, h), (0, 0, h / 2 + 0.002), m=pbr(mat_key("tk_body", sp["body"]), sp["body"], rough=0.4, metallic=0.4, clearcoat=0.3), bev=0.004)
             box((w - 0.002, d - 0.002, 0.003), (0, 0, h + 0.0015), m=pbr(mat_key("tk_rim", sp["rim"]), sp["rim"], rough=0.35, metallic=0.5), bev=0.0015)
-            box((w - 0.009, d - 0.009, 0.0012), (0, 0, h + 0.003), m=brushed("tk_plate", lin("#C1C1C1"), 0.26))
+            box((w - 0.009, d - 0.009, 0.0012), (0, 0, h + 0.003), m=brushed("tk_pedal_plate", lin("#C1C1C1"), 0.26))
             h += 0.0035
-            km = {"taupe": pbr("tk_knob_taupe", lin("#8E8570"), rough=0.3, clearcoat=0.3),
-                  "grey": pbr("tk_knob_grey", lin("#8C8C8A"), rough=0.3, clearcoat=0.3)}.get(sp.get("knob"), pbr("tk_knob", (0.72, 0.68, 0.52), rough=0.3, clearcoat=0.3))
-            knob = lambda x, y, z, t: chicken(x, y, z, t, km)
+            km = pbr("tk_knob", (0.72, 0.68, 0.52), rough=0.3, clearcoat=0.3)   # every knob cream (plugin-pedals 3, 8)
+            ring = pbr(mat_key("tk_ring", sp["rim"]), sp["rim"], rough=0.4, metallic=0.3)
+
+            def knob(x, y, z, t):                  # the knob turns; its thin scale ring in the pedal's colour stays
+                torus(0.0122, 0.0006, (x, y, z + 0.0002), m=ring, seg=40, rseg=6)
+                chicken(x, y, z, t, km)
         else:                                      # Darkglass: matte pastel over a darker base; the preamp brushed silver
             km = pbr("dg_knob_black", (0.012, 0.012, 0.013), rough=0.3, spec=0.6)
             if sp.get("preamp"):
@@ -195,16 +203,16 @@ def install(RS):
                 lamp(fx - 0.018 if ns == 1 else fx, -d / 2 + 0.024 if ns == 1 else -d / 2 + 0.046, top, lamp_c)
             elif style == "nolly":
                 lamp(fx, -d / 2 + 0.05 if ns == 1 else -d / 2 + 0.048, top, lamp_c)
-            else:
-                lamp(fx + 0.016 if ns == 1 else fx, -d / 2 + 0.024 if ns == 1 else -d / 2 + 0.046, top, lamp_c)
+            else:                                  # Tone King: to the footswitch's right; on the delay, its inner side
+                lamp(fx + 0.016 if ns == 1 else fx - (-1 if k == 0 else 1) * 0.016, -d / 2 + 0.024, top, lamp_c)
         jacks = [back_jack(sx * (w / 2 - 0.014), d / 2, h * 0.5, nm) for sx, nm in ((-1, "in"), (1, "out"))]   # top-mounted: on the back face
         return w, d, h, jacks
 
     def wah(i):
-        """Tone King's wah: a black treadle on a pivot, a dark rubber tread, a little wider at the toe."""
+        """Tone King's wah: a black treadle on a pivot in a brushed silver frame, a dark rubber tread, a little wider at the toe."""
         w, d = 0.1, 0.25
         body = pbr("wah_body", (0.012, 0.012, 0.013), rough=0.4, metallic=0.4)
-        box((w, d, 0.045), (0, 0, 0.0245), m=body, bev=0.006)
+        box((w, d, 0.045), (0, 0, 0.0245), m=brushed("wah_frame", lin("#C1C1C1"), 0.26), bev=0.006)   # a brushed silver frame
         with group("treadle", (0, 0, 0.055), (radians(-6), 0, 0)):
             box((w - 0.004, d - 0.02, 0.012), (0, 0, 0.0), m=body, bev=0.004)
             box((w - 0.016, d - 0.05, 0.003), (0, 0.005, 0.007), m=pbr("wah_tread", lin("#4B4B4B"), rough=0.85), bev=0.001)

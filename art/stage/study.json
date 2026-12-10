@@ -134,9 +134,10 @@
   "band": { "d1.kit": "drums_blue", "b1.stand": "pjbass", "b1.amp": "darkglass_8x10_b7k", "g1.stand": "strat", "g1.amp": "toneking_cream",
             "v1.mic": "mic", "g2.stand": "lespaul", "g2.amp": "nolly_crunch_lead", "k1.keys": "keys" },
   "bands": {
-    "note": "other bands for the study (LIVEROOM_BAND=<name>); 'band' above is the approved six. eight: the owner's full band (2026-12-09). fullest and fullestSwapped: every floor place with a stand, an amp, a board and a mic, the amps swapped between the two, for the place, lead and rug checks at the room's fullest",
+    "note": "other bands for the study (LIVEROOM_BAND=<name>); 'band' above is the approved six. eight: the owner's full band (2026-12-09). live0: the live room's prototype (phase L0): guitar 1's Strat, cream Tone King and its board, and the Front middle left mic. fullest and fullestSwapped: every floor place with a stand, an amp, a board and a mic, the amps swapped between the two, for the place, lead and rug checks at the room's fullest",
     "eight": { "d1.kit": "drums_blue", "b1.stand": "pjbass", "b1.amp": "darkglass_8x10_b7k", "g1.stand": "strat", "g1.amp": "toneking_cream",
                "v1.mic": "mic", "v2.mic": "mic", "g2.stand": "lespaul", "g2.amp": "nolly_crunch_lead", "m1.stand": "acoustic", "k1.keys": "keys" },
+    "live0": { "g1.stand": "strat", "g1.amp": "toneking_cream", "v1.mic": "mic" },
     "fullest": { "d1.kit": "drums_blue", "b1.stand": "pjbass", "b1.amp": "darkglass_8x10_b7k", "b1.mic": "mic", "g1.stand": "strat", "g1.amp": "nolly_crunch_lead", "g1.mic": "mic",
                "v1.stand": "lespaul", "v1.amp": "darkglass_8x10_vdu", "v1.mic": "mic", "v2.stand": "strat", "v2.amp": "nolly_rhythm_rhythm", "v2.mic": "mic",
                "g2.stand": "lespaul", "g2.amp": "nolly_crunch_lead", "g2.mic": "mic", "m1.stand": "pjbass", "m1.amp": "darkglass_8x10_b7k", "m1.mic": "mic",
