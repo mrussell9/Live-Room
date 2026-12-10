@@ -15,6 +15,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+#include <array>
 #include <deque>
 #include <dlfcn.h>
 #include <mach/mach.h>
@@ -134,21 +135,67 @@ double3 lookDirection (const Pose& p)
 
 double ease (double t)   { t = std::clamp (t, 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
 
+/** Where a pose looks, in the study's metres: the point on the floor ahead of it, or 3 m ahead if it looks level or up. */
+static void lookPoint (const Pose& p, double& x, double& y, double& z, double& dx, double& dy, double& dz)
+{
+    const auto h = p.heading * M_PI / 180.0, t = p.pitch * M_PI / 180.0;
+    dx = -std::sin (h) * std::cos (t); dy = std::cos (h) * std::cos (t); dz = std::sin (t);
+    const auto d = dz < -0.05 ? std::min (8.0, p.z / -dz) : 3.0;
+    x = p.x + dx * d; y = p.y + dy * d; z = p.z + dz * d;
+}
+
+/** A pose part of the way from one view to another.
+
+    The place moves in a straight line, eased. The direction is not the two directions blended (that made the camera
+    stare at the floor beside the microphone stand half way down to a pedal: plan 9.11): the point looked at moves from
+    the first view's to the second's, so the camera keeps something in view all the way.
+
+    Focus: when either end has a depth of field, the focus stays on that end's subject for the whole move (its distance
+    from the moving camera is worked out each frame) and the aperture opens or closes between f/22 and that view's own.
+    Blending the two focus distances put the focus a hand's breadth from the lens half way down, and the whole
+    picture went to a blur. */
 Pose between (const Pose& a, const Pose& b, double t)
 {
     const auto e = ease (t);
     const auto mix = [e] (double from, double to) { return from + (to - from) * e; };
-    auto turn = std::fmod (b.heading - a.heading, 360.0);
-    if (turn > 180.0)  turn -= 360.0;
-    if (turn < -180.0) turn += 360.0;
+    if (t <= 0.0) return a;
+    if (t >= 1.0) return b;
 
     Pose p;
     p.x = mix (a.x, b.x);  p.y = mix (a.y, b.y);  p.z = mix (a.z, b.z);
-    p.heading = a.heading + turn * e;
-    p.pitch = mix (a.pitch, b.pitch);
     p.lensMm = std::exp (mix (std::log (a.lensMm), std::log (b.lensMm)));
-    p.focusDistance = mix (a.focusDistance, b.focusDistance);
-    p.fStop = mix (a.fStop, b.fStop);
+
+    double ax, ay, az, bx, by, bz, adx, ady, adz, bdx, bdy, bdz;
+    lookPoint (a, ax, ay, az, adx, ady, adz);
+    lookPoint (b, bx, by, bz, bdx, bdy, bdz);
+    const double lx = mix (ax, bx) - p.x, ly = mix (ay, by) - p.y, lz = mix (az, bz) - p.z;
+    const auto length = std::sqrt (lx * lx + ly * ly + lz * lz);
+    if (length > 1.0e-6)
+    {
+        p.heading = std::atan2 (-lx, ly) * 180.0 / M_PI;
+        p.pitch = std::asin (std::clamp (lz / length, -1.0, 1.0)) * 180.0 / M_PI;
+        // Looking steeply down, the heading is which way up the picture is, and the point looked at says little about it:
+        // followed alone, it turned a pedal board a quarter turn in the last tenth of the move. So, once the camera looks
+        // down steeply, the heading leans toward the end view's own as the move goes on. (Leaning all the way through
+        // was tried: half way down the camera looked at the drum riser.)
+        auto turn = std::fmod (b.heading - p.heading, 360.0);
+        if (turn > 180.0)  turn -= 360.0;
+        if (turn < -180.0) turn += 360.0;
+        const auto steep = std::clamp ((-p.pitch - 45.0) / 25.0, 0.0, 1.0);       // (only while looking down more steeply than 45 degrees, fully past 70)
+        p.heading += turn * e * steep * steep * (3.0 - 2.0 * steep);
+    }
+    else { p.heading = b.heading; p.pitch = b.pitch; }
+
+    p.focusDistance = 0.0;
+    p.fStop = b.fStop;
+    if (a.focusDistance > 0.0 || b.focusDistance > 0.0)
+    {
+        const auto& held = b.focusDistance > 0.0 ? b : a;                 // (the end whose subject stays sharp)
+        const auto& dir = b.focusDistance > 0.0 ? std::array<double, 3> { bdx, bdy, bdz } : std::array<double, 3> { adx, ady, adz };
+        const double fx = held.x + dir[0] * held.focusDistance - p.x, fy = held.y + dir[1] * held.focusDistance - p.y, fz = held.z + dir[2] * held.focusDistance - p.z;
+        p.focusDistance = std::max (0.05, std::sqrt (fx * fx + fy * fy + fz * fz));
+        p.fStop = mix (a.focusDistance > 0.0 && a.fStop > 0.0 ? a.fStop : 22.0, b.focusDistance > 0.0 && b.fStop > 0.0 ? b.fStop : 22.0);
+    }
     return p;
 }
 
@@ -322,8 +369,19 @@ struct Glb
         NSArray* textures = doc[@"textures"];
         if (stem.empty() || texture == nil || texture.unsignedIntegerValue >= textures.count) return nil;
         NSNumber* source = textures[texture.unsignedIntegerValue][@"source"];
-        if (source == nil) return nil;
-        NSString* file = [NSString stringWithFormat: @"%@/compressed/%@.image%lu.ktx", ns (folder), ns (stem), source.unsignedLongValue];
+        NSArray* images = doc[@"images"];
+        if (source == nil || source.unsignedIntegerValue >= images.count) return nil;
+        return compressedCopy (images[source.unsignedIntegerValue], source.unsignedLongValue);
+    }
+
+    /** A picture the model names by file (maps/<name>.png) has its copy at compressed/<name>.ktx; one inside the model at
+        compressed/<model>.image<n>.ktx. */
+    NSData* compressedCopy (NSDictionary* image, unsigned long n) const
+    {
+        NSString* uri = image[@"uri"];
+        NSString* file = [uri isKindOfClass: [NSString class]] && ! [uri hasPrefix: @"data:"]
+                            ? [NSString stringWithFormat: @"%@/compressed/%@.ktx", ns (folder), (uri.stringByRemovingPercentEncoding ?: uri).lastPathComponent.stringByDeletingPathExtension]
+                            : [NSString stringWithFormat: @"%@/compressed/%@.image%lu.ktx", ns (folder), ns (stem), n];
         return [NSData dataWithContentsOfFile: file options: NSDataReadingMappedIfSafe error: nil];
     }
 
@@ -613,7 +671,10 @@ struct Live::Impl
         NSDictionary* manifest = jsonOf (readFile (options.folder + "/live.json"));
         if (! [manifest isKindOfClass: [NSDictionary class]]) { manifest = @{}; note ("no live.json: every .glb in the folder, lights from the study"); }
 
-        exposureStops = manifest[@"exposure"] != nil ? [manifest[@"exposure"] doubleValue] : -1.0;      // (the exposure the room's Cycles pictures are made at; the export does not carry it yet)
+        // the look the room's Cycles pictures are shown with comes with the export (lights.json's "look"); live.json may trim it
+        NSDictionary* exported = jsonOf (readFile (options.folder + "/lights.json"));
+        NSDictionary* shownWith = [exported isKindOfClass: [NSDictionary class]] && [exported[@"look"] isKindOfClass: [NSDictionary class]] ? exported[@"look"] : @{};
+        exposureStops = manifest[@"exposure"] != nil ? [manifest[@"exposure"] doubleValue] : shownWith[@"exposureStops"] != nil ? [shownWith[@"exposureStops"] doubleValue] : -1.0;
         spotScale = manifest[@"spotScale"] != nil ? [manifest[@"spotScale"] floatValue] : 1.0f;
         // 1024 for every spot. Measured (plan 9.11): ten maps at 2048 are 49 MB more than ten at 1024 and the amp's shadow looks
         // the same; two at 2048 with eight at 1024 cost as much as ten at 2048, because the engine keeps every map at the
@@ -621,7 +682,8 @@ struct Live::Impl
         shadowMap = manifest[@"shadowMap"] != nil ? [manifest[@"shadowMap"] intValue] : 1024;
         shadowMapFar = manifest[@"shadowMapFar"] != nil ? [manifest[@"shadowMapFar"] intValue] : std::min (1024, shadowMap);
         shadowNear = manifest[@"shadowNear"] != nil ? [manifest[@"shadowNear"] intValue] : 2;
-        lightmapScale = manifest[@"lightmapScale"] != nil ? [manifest[@"lightmapScale"] floatValue] : 1.0f;
+        lightmapScale = manifest[@"lightmapScale"] != nil ? [manifest[@"lightmapScale"] floatValue]
+                      : [exported isKindOfClass: [NSDictionary class]] && exported[@"lightmapScale"] != nil ? [exported[@"lightmapScale"] floatValue] : 1.0f;
         msaa = manifest[@"msaa"] != nil ? [manifest[@"msaa"] intValue] : 4;                     // 4, or 0 for none
         fullScale = manifest[@"renderScale"] != nil ? [manifest[@"renderScale"] floatValue] : 1.0f;   // of the view's pixels, at tier 0
         softShadows = [manifest[@"softShadows"] boolValue];
@@ -741,7 +803,7 @@ struct Live::Impl
     struct GearPictures : gltfio::TextureProvider
     {
         Impl& owner;
-        struct Known { const uint8_t* data; size_t size; NSData* compressed; };
+        struct Known { std::string head; size_t size; NSData* compressed; };
         std::vector<Known> known;
         std::deque<Texture*> ready;
         size_t pushed = 0, popped = 0;
@@ -756,13 +818,26 @@ struct Live::Impl
             NSArray* views = glb.doc[@"bufferViews"];
             for (NSUInteger n = 0; n < images.count; ++n)
             {
+                NSData* copy = glb.compressedCopy (images[n], (unsigned long) n);
+                if (copy == nil) continue;
                 NSNumber* view = images[n][@"bufferView"];
-                if (view == nil || view.unsignedIntegerValue >= views.count || glb.bin == nullptr) continue;
-                const auto offset = (size_t) [views[view.unsignedIntegerValue][@"byteOffset"] unsignedLongLongValue];
-                const auto length = (size_t) [views[view.unsignedIntegerValue][@"byteLength"] unsignedLongLongValue];
-                if (offset + length > glb.binSize) continue;
-                NSString* file = [NSString stringWithFormat: @"%@/compressed/%@.image%lu.ktx", ns (glb.folder), ns (glb.stem), (unsigned long) n];
-                known.push_back ({ glb.bin + offset, length, [NSData dataWithContentsOfFile: file options: NSDataReadingMappedIfSafe error: nil] });
+                NSString* uri = images[n][@"uri"];
+                if (view != nil && view.unsignedIntegerValue < views.count && glb.bin != nullptr)
+                {
+                    const auto offset = (size_t) [views[view.unsignedIntegerValue][@"byteOffset"] unsignedLongLongValue];
+                    const auto length = (size_t) [views[view.unsignedIntegerValue][@"byteLength"] unsignedLongLongValue];
+                    if (offset + length <= glb.binSize) known.push_back ({ std::string ((const char*) glb.bin + offset, std::min<size_t> (length, 256)), length, copy });
+                }
+                else if ([uri isKindOfClass: [NSString class]])
+                {
+                    // a picture kept as a file: the reader reads the file and hands us its bytes, known by length and first bytes
+                    NSString* path = [ns (glb.folder) stringByAppendingPathComponent: uri.stringByRemovingPercentEncoding ?: uri];
+                    NSFileHandle* handle = [NSFileHandle fileHandleForReadingAtPath: path];
+                    NSData* head = [handle readDataOfLength: 256];
+                    const auto length = (size_t) [[[NSFileManager defaultManager] attributesOfItemAtPath: path error: nil] fileSize];
+                    [handle closeFile];
+                    if (head.length > 0) known.push_back ({ std::string ((const char*) head.bytes, head.length), length, copy });
+                }
             }
             (void) bytes;
         }
@@ -773,7 +848,7 @@ struct Live::Impl
             Texture* made = nullptr;
             // the reader hands us its own copy of the file's bytes: the picture is known by its length and its first bytes
             for (const auto& k : known)
-                if (k.size == byteCount && k.compressed != nil && std::memcmp (k.data, data, std::min<size_t> (byteCount, 256)) == 0)
+                if (k.size == byteCount && k.compressed != nil && std::memcmp (k.head.data(), data, std::min (byteCount, k.head.size())) == 0)
                     if ((made = owner.compressedTexture (k.compressed, colour, false)) != nullptr) { ++readCompressed; break; }
             if (made == nullptr)
             {
@@ -1033,7 +1108,8 @@ struct Live::Impl
         resourceConfig.engine = engine;
        #pragma clang diagnostic push
        #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        resourceConfig.gltfPath = folder.c_str();
+        const auto beside = folder + "model.gltf";              // (the reader looks for a model's pictures beside this file; it need not exist)
+        resourceConfig.gltfPath = beside.c_str();
        #pragma clang diagnostic pop
         resourceConfig.normalizeSkinningWeights = true;
         resources = new gltfio::ResourceLoader (resourceConfig);
@@ -1195,6 +1271,10 @@ struct Live::Impl
             shadow.mapSize = (uint32_t) shadowMapFar;       // (every spot starts coarse; sharpenShadowsFor picks the ones over the view)
             shadow.shadowNearHint = 0.3f;
             shadow.shadowFarHint = 8.0f;
+            if (manifest[@"shadowNormalBias"] != nil)   shadow.normalBias = [manifest[@"shadowNormalBias"] floatValue];
+            if (manifest[@"shadowConstantBias"] != nil) shadow.constantBias = [manifest[@"shadowConstantBias"] floatValue];
+            if (manifest[@"shadowNearHint"] != nil)     shadow.shadowNearHint = [manifest[@"shadowNearHint"] floatValue];
+            if (manifest[@"shadowBulb"] != nil)         shadow.shadowBulbRadius = [manifest[@"shadowBulb"] floatValue];
             const auto e = utils::EntityManager::get().create();
             if (shadowed) shadowedSpots.push_back ({ e, s.at + dir * (dir.y < -0.05 ? -s.at.y / dir.y : 3.0), 0 });
             LightManager::Builder (LightManager::Type::SPOT)
@@ -1392,8 +1472,15 @@ struct Live::Impl
         if (dof.enabled)
         {
             camera->setFocusDistance ((float) pose.focusDistance);
-            camera->setExposure ((float) pose.fStop, 1.0f / 125.0f, 100.0f);    // (sets the aperture the blur is worked out from...)
-            camera->setExposure (1.0f);                                         // (...and the exposure stays 1)
+            // The aperture the blur is worked out from, with a shutter time that keeps the exposure at 1 (the engine's
+            // exposure is 1 / (1.2 N^2 / t x 100 / ISO)). The first version set the aperture and then the exposure "back to
+            // 1", which is f/1 to the engine: the pedal close-up came out a blur beside Cycles (plan 9.11).
+            // (by the sensitivity, not the shutter: the engine holds the shutter to 60 s, and at f/22 that made the gear ten
+            // times darker for the first frames of a move down to a pedal)
+            const auto stop = (float) std::clamp (pose.fStop, 0.5, 32.0);
+            camera->setExposure (stop, 1.0f, 120.0f * stop * stop);
+            // the engine takes the frame as 24 mm high; ours is 36 mm wide as Blender's, so the blur is scaled to match
+            dof.cocScale = (float) ((36.0 / (height > 0 ? (double) width / (double) height : 1.6)) / 24.0);
         }
         sceneView->setDepthOfFieldOptions (dof);
     }

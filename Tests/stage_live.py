@@ -3,7 +3,7 @@
 # third_party/filament. The copy is started with LIVEROOM_STAGE_LIVE=<the exported room> and is otherwise the usual
 # silent test copy with its own data folder (Tests/lr.py); never the real app.
 #
-#   python3 Tests/stage_live.py [folder] [--seconds N] [--rounds R] [--band] [--size W H] [--knob <control> <plugin> <parameter>] [--baseline]
+#   python3 Tests/stage_live.py [folder] [--seconds N] [--rounds R] [--tier T] [--frames] [--band] [--size W H] [--knob <control> <plugin> <parameter>] [--baseline]
 #
 #   folder      the exported room (default build-art/live)
 #   --seconds   how long each half of the audio comparison runs (default 60; the plan's rule asks for 600; 0 leaves it out)
@@ -32,6 +32,8 @@ def option(name, count=1, default=None):
     return values if count > 1 else (values[0] if count == 1 else True)
 SECONDS = float(option('--seconds', 1, '60'))
 BAND = option('--band', 0, False)
+TIER = option('--tier', 1, None)                # hold this tier (0 full, 1, 2) for the audio halves, the frames and the knob, in place of the view's own choice
+FRAMES = option('--frames', 0, False)           # six pictures along the move home -> guitar1 -> pedal_od1 (the export's cameras), into OUT/owner
 ROUNDS = int(option('--rounds', 1, '1'))       # the at-rest and moving halves alternate this many times (plan 9.3's long test: --band --seconds 60 --rounds 5)
 
 def blender_running():
@@ -195,6 +197,8 @@ try:
     figures['memoryReadings'] = [r.get('footprint') for r in readings]
     print('        memory before any picture (MB, dirty and swapped, median of 3; footprints %s): ' % figures['memoryReadings'] + ', '.join('%s %.0f' % (k, figures['memoryMB'][k]) for k in sorted(kinds, key=lambda k: -figures['memoryMB'][k])[:10]))
 
+    if TIER is not None: room('tier %s' % TIER, wait=500)
+
     # 3. pictures
     for name, view in (('home', 'home_a'), ('player', VIEW)):
         room('view ' + view, wait=600)
@@ -261,6 +265,7 @@ try:
             while time.time() < end: taken.append(sample()); time.sleep(1.0)
             return taken
         # alternating halves: one slow block in one half of one pair says little; the same lean over several pairs says more
+        if TIER is not None: room('tier %s' % TIER, wait=500)
         baking = blender_running()
         rests, moves = [], []
         for n in range(ROUNDS):
@@ -308,6 +313,22 @@ try:
     print('        memory after the pictures and tiers: footprint %s (MALLOC_LARGE (empty) %s)' % (after.get('footprint'), after.get('MALLOC_LARGE (empty)')))
 
     # 8. the knob
+    OWNER = OUT + '/owner'
+    os.makedirs(OWNER, exist_ok=True)
+    if TIER is not None: room('tier %s' % TIER, wait=500)
+    if FRAMES:
+        # the move as it is drawn: a slow move, a picture asked for every 0.9 s while it runs (the engine writes what it has just drawn)
+        room('view home', wait=900)
+        n = 0
+        for to in ('guitar1', 'pedal_od1'):
+            room('view %s 3.0' % to, wait=350)
+            for _ in range(3):
+                n += 1
+                room('shot %s/move_%d_engine.png' % (OWNER, n), wait=900)
+            time.sleep(1.2)
+        figures['moveFrames'] = n
+        room('view home 0.9', wait=1400)
+
     if KNOB and BAND:
         control, plugin, parameter = KNOB
         member = ids.get(plugin)
@@ -324,10 +345,14 @@ try:
             for name in ('knob_low', 'knob_high'):      # (none left over from another room)
                 if os.path.exists('%s/%s_engine.png' % (OUT, name)): os.remove('%s/%s_engine.png' % (OUT, name))
             if os.path.exists(ROOM + '/cameras.json') and 'pedal_od1' in json.load(open(ROOM + '/cameras.json')) and room('view pedal_od1 0.9', wait=1400):
-                for v, name in ((0.0, 'knob_low'), (1.0, 'knob_high')):
-                    room('turn %s %s' % (control, v), wait=400)
-                    room('shot %s/%s_engine.png' % (OUT, name), wait=800)
-                figures['knob']['pictured'] = True
+                shown = []
+                for v, name in ((0.2, 'knob_20'), (0.5, 'knob_50'), (0.8, 'knob_80')):
+                    room('turn %s %s' % (control, v), wait=500)
+                    b = [x for x in stats()['bindings'] if x['control'] == control][0]      # (what the plugin itself says after the turn)
+                    room('shot %s/%s_engine.png' % (OWNER, name), wait=900)
+                    shown.append((name, v, round(b['value'], 3), b.get('text')))
+                print('        the knob pictured at three settings, with the plugin\'s own read-back: %s' % shown)
+                figures['knob']['pictured'] = True; figures['knob']['shown'] = shown
                 room('view home_a 0.9', wait=1400)
             else:
                 print('        (this room has no close-up view of a pedal: the plugin was set and read back, the knob was not pictured)')

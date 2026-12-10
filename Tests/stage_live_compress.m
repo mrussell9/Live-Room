@@ -1,7 +1,11 @@
 /*  Writes GPU-compressed copies of the pictures inside a live room export's models, so the engine never opens a picture
     out to 4 bytes a pixel (plan 9.6 and 9.11: the trial room's 51 PNG pictures cost 990 MB that way).
 
+        stage_live_compress <export folder> [--block8 <part of a name>[,<part>...]] --maps
         stage_live_compress <export folder> [--block8 <part of a name>[,<part>...]] <model.glb> [<model.glb> ...]
+
+    --maps is for the export as delivered: every picture once, as maps/<name>.png, named by the models; the compressed
+    copy is compressed/<name>.ktx. The second form is for a model that carries its pictures inside it.
         stage_live_compress --astc <file.png> <out.astc>
 
     --block8: pictures whose name holds one of these words (say _orm, or a material's name) are written as ASTC 8 x 8
@@ -125,6 +129,33 @@ int main (int argc, const char** argv)
         for (int a = 2; a < argc; ++a)
         {
             if (strcmp (argv[a], "--block8") == 0 && a + 1 < argc) { coarse = [@(argv[++a]) componentsSeparatedByString: @","]; continue; }
+            if (strcmp (argv[a], "--maps") == 0)
+            {
+                // the export's own layout: every picture once, as maps/<name>.png, named by the models; the copy is compressed/<name>.ktx
+                NSString* maps = [folder stringByAppendingPathComponent: @"maps"];
+                for (NSString* file in [[[NSFileManager defaultManager] contentsOfDirectoryAtPath: maps error: nil] sortedArrayUsingSelector: @selector (compare:)])
+                {
+                    if (! [file.pathExtension.lowercaseString isEqualToString: @"png"] && ! [file.pathExtension.lowercaseString isEqualToString: @"jpg"]) continue;
+                    @autoreleasepool
+                    {
+                        NSData* encoded = [NSData dataWithContentsOfFile: [maps stringByAppendingPathComponent: file]];
+                        CGImageRef image = imageOf (encoded);
+                        int levels = 0, block = 4;
+                        for (NSString* word in coarse) if (word.length > 0 && [file containsString: word]) block = 8;
+                        NSData* ktx = image != NULL ? ktxOf (image, &levels, block) : nil;
+                        NSString* name = [file.stringByDeletingPathExtension stringByAppendingPathExtension: @"ktx"];
+                        if (ktx == nil || ! [ktx writeToFile: [outFolder stringByAppendingPathComponent: name] atomically: YES]) { ++failed; printf ("FAILED  %s\n", name.UTF8String); }
+                        else
+                        {
+                            const size_t w = CGImageGetWidth (image), h = CGImageGetHeight (image);
+                            ++written; pngBytes += (long long) encoded.length; ktxBytes += (long long) ktx.length; rgbaBytes += (long long) (w * h * 4 * 4 / 3);
+                            printf ("%-44s %5zu x %-5zu %2d sizes  %dx%d  PNG %8.2f MB  compressed %7.2f MB\n", name.UTF8String, w, h, levels, block, block, (double) encoded.length / 1e6, (double) ktx.length / 1e6);
+                        }
+                        if (image != NULL) CGImageRelease (image);
+                    }
+                }
+                continue;
+            }
             NSString* model = @(argv[a]);
             NSData* glb = [NSData dataWithContentsOfFile: [folder stringByAppendingPathComponent: model] options: NSDataReadingMappedIfSafe error: nil];
             const uint8_t* b = glb.bytes;
