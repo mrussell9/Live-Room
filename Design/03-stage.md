@@ -135,6 +135,8 @@ Also in the command menu: **Show pedals**. A lit lamp is on a lit pedal at every
 
 The value is the plugin's own text ("50 %", "2.75 kHz", "1/8D"), never ours, with one exception: the position in which an echo follows the song is called **Band tempo** (below).
 
+**The pedal's likeness comes first** (owner, 2026-12-10). The art keeps the plugin's words where the plugin has them; where one of them is in the way, **our label gives way, never the print**. At rest a value that would touch a printed word it does not cover, a control or another label moves up to 12 pt sideways, then to the other side of its control or name; if no place is clear it is left out until its control is pointed at. The label of the control pointed at is always whole and drawn over whatever is there; a label under it steps aside. Built as `placeLabels` (`Source/StageLabels`). On the art's pedals of 2026-12-10 nothing has to be left out at any size.
+
 **Clear of the knob.** A label keeps 4 pt from the furthest its knob's pointer reaches **at any setting and as seen from this camera**, not from where the pointer stands now (on the prototype's picture Tone King's pointers cross the labels above them). If the room above the pedal is too small for that, the pedal is drawn smaller, not the label moved.
 
 **Pointed at, and in the hand:**
@@ -374,6 +376,11 @@ Everything else in Q stands: the one rule, the states, the offers, moving player
 7. **Load the failed plugin again with the settings it had** ("Choose it again", R9): the settings are still kept in `pendingState` after a failure; nothing loads them again today. Not while a take is recorded.
 8. Whether a take keeps a dry track for an instrument whose plugin failed: if it does, the message during a take can say so, which is a comfort. Until it is known, nothing is promised.
 
+9. **The change to the eight places** (`stage::eightPlaces()`, built and tested, not in use). In one step, when the old room picture goes:
+   - `stage::plan()` returns the eight places. `Engine`'s code asks only `plan()`, `accepts`, `seat`, `check` and `move`, so **no rule in `Engine.cpp` changes** (read, not tried). Its comments do: "by the side they stood on" (`load`), the example ids (`Engine.h`, `Remote.cpp`).
+   - The migration then follows Q1's decision: a band from before places, and one saved for another room, is seated by the orders (`Plan::seatsOldSessionsBySide` is false). The backup stays as it is. The new floor ids (l1 to r4) are none of the old ones, so a place in an old scene or a saved player is unknown and the order is used; d1 is the riser in both.
+   - With it, or the app says wrong things: `StagePanel.cpp` (Stands at's one list; the words for kinds of place in Add player, the refusals and "not in the room"; the "not shown in the room" lines), `StageRoom.cpp` (offer words), `StageArt.cpp` (it refuses a catalogue of other places, so the pictures of the old room no longer load), `docs/protocol.md`'s ids, and `Tests/stage_places.py` parts 1 to 4, `strip.py`, `stage_photo.py`.
+
 **plugin-host, questions**
 1. The section switches may be set from the Stage (they are confirmed parameters; R9's button sets one). Does switching a row on change anything else in the plugin?
 2. `beginControl` to `endControl` when the plugin is unloaded in the middle: the drag must end safely.
@@ -389,6 +396,8 @@ Everything else in Q stands: the one rule, the states, the offers, moving player
 - Darkglass: Comp becomes **Squeeze**, Sens **Sensitivity**, Lo mids / Hi mids **Low mids** / **High mids**, Lo mids at / Hi mids at **Low mids at** / **High mids at**.
 - The phone calls the synced time **Note** (Note L, Note R) and shows it beside Time. The phone has two controls there, the pedal one; they can stay, if the phone spells the note out as R12 does.
 - Darkglass's Bypass caption becomes **Preamp on / Preamp off**.
+
+**stage-artist, the room's file for pointing, labels and framing.** What `Source/StageScene` reads today, with the test's own room as the example (`Tests/stage_scene.py`, `room_file`): per place its spots, the **board's** among them, with position and turn; a floor outline; the one point its name tag hangs on. Per model: the box a view must keep whole (the kit's without its overheads' stands); simple shapes to click (box, capsule, cylinder), generous for thin things; for a board, each pedal's two sides on the deck in signal order; for each control, a shape named by pedal and control. Ids: the app's places are study.json's `place` (l1, r4), not its `id` (b1, m1).
 
 **qa-tester:** labels never touch each other, the heading or the picture's edge, for every pedal of the three plugins at every row of R3's table; a drag ends when the plugin goes; Escape through all three levels; R9's table; Backspace on a focused knob never opens Remove.
 

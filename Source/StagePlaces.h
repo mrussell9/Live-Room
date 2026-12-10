@@ -25,6 +25,8 @@ struct Station
     String id, name;
     Kind kind;
     int side;                  // where it is across the room as the camera sees it: -1 left, 0 the middle, 1 right, 2 apart (the booth); old sessions keep their side (see seat)
+    std::vector<Kind> takes {};   // who may stand there; empty: the older rule, its own kind and any singer (see accepts). With this filled, `kind` says only drum or floor
+    String art {};             // the place's id in the art's files, where that is another one (art/stage/study.json: "g1" for l2); empty: the same
 };
 
 struct Plan
@@ -33,6 +35,7 @@ struct Plan
     std::vector<Station> stations;
     StringArray drums, keys, guitar, bass, vocals;     // the orders of preference, per the room brief (bass: Front right first, owner 2026-12-08)
     StringArray singerFallback;                        // where a singer stands when every singer place is taken: any free place with a microphone
+    bool seatsOldSessionsBySide = true;                // a band from before places: by the side of the room each stood on, or (false) by the orders alone
 
     const Station* find (const String& id) const;
     StringArray orderFor (Kind, bool bassFirst) const; // the places of that kind, in the order a player of that kind takes them
@@ -40,7 +43,12 @@ struct Plan
 
 const Plan& plan();                                    // the room in use
 
-/** A place takes a player of its own kind; any place takes a singer (every place has a microphone). */
+/** The live room's places: the drum riser, for a drummer only, and seven floor places, for anyone else (docs/stage-photoreal-plan.md
+    8.1, with the owner's eight; names and orders Design/03-stage.md R1; art/stage/study.json). NOT IN USE: plan() is
+    still the older room, and the app seats by that, until the engine's part is changed with it. */
+const Plan& eightPlaces();
+
+/** A place takes the kinds it lists (Station::takes). One that lists none: a player of its own kind, and any singer. */
 bool accepts (const Station&, Kind);
 
 /** One player, as the seating rules see them. key: anything that names them (the engine uses the uid). */
@@ -65,7 +73,8 @@ String firstFree (const Plan&, const Player&, const StringArray& taken);
         first free place of their kind, in their order of preference, on the side of the room they stood on (old x
         below 0.40 left, above 0.60 right, else the middle), failing that one in the middle; then, for anyone still
         without one, firstFree; none free: not in the room. Drummers are not seated by side: the first takes the
-        Drum riser wherever they stood (the Second kit is for a second drummer).
+        Drum riser wherever they stood (the Second kit is for a second drummer). Nobody is in a room whose plan says so
+        (seatsOldSessionsBySide false, the eight places): a band from before places is seated by the orders.
     Nobody is ever moved off a place that is theirs to make room for someone else. */
 void seat (const Plan&, std::vector<Player>&);
 
@@ -92,6 +101,7 @@ String placesTitle (Kind);                             // "Drum places", "Keys p
 String playerWord (Kind);                              // "a drummer", "a keyboard player", "a guitarist or bassist", "a singer"
 String kindName (Kind);                                // "drum", ... as in session dumps and tests
 
-/** Runs the table tests in a JSON file and writes what came out (a test copy's `--test-places <in> <out>`). */
+/** Runs the table tests in a JSON file and writes what came out (a test copy's `--test-places <in> <out>`).
+    The file's "room": "eight" runs its cases on eightPlaces() instead of the room in use. */
 String runTableTests (const File& in, const File& out);
 }

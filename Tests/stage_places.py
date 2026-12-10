@@ -18,9 +18,14 @@
 #  4. The real band's own session, as Tests/lr.py copies it (fresh_band; the real folder is only read): migrated with everyone at a
 #     place of their kind, nobody twice, the backup made. What it gives is printed for the owner to see.
 #
+#  5. The live room's eight places by table (StagePlaces' eightPlaces, not in use yet: the app still seats by the room above):
+#     the table held against art/stage/study.json, who each place takes, the orders, the band of eight, swaps, refusals, and a
+#     band from before places seated by the orders.
+#
 # Silent test copy, its own data folder (Tests/lr.py); never the real app, never port 8750.
-#   python3 Tests/stage_places.py
-import json, os, shutil, sys, time
+#   python3 Tests/stage_places.py              (everything)
+#   python3 Tests/stage_places.py tables       (parts 1 and 5 only: no window, no band)
+import json, os, shutil, subprocess, sys, time
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
@@ -164,13 +169,16 @@ def table_tests():
     src, out = lr.WORK + '/places-in.json', lr.WORK + '/places-out.json'
     json.dump(dict(cases=cases), open(src, 'w'))
     if os.path.exists(out): os.remove(out)
-    said = lr.once(['--test-places', src, out], timeout=60)
+    said = run_tables(src, out)
     check('the table runner ran', 'PLACES done' in said and os.path.exists(out), said[-300:])
     if not os.path.exists(out): return
     answers = json.load(open(out))
     check('the room is woodroom-a', answers['room'] == 'woodroom-a', answers['room'])
     plan_against_room(answers.get('plan'))
-    for (name, players, steps, expected), answer in zip(CASES, answers['cases']):
+    against(CASES, answers)
+
+def against(cases, answers):
+    for (name, players, steps, expected), answer in zip(cases, answers['cases']):
         got = answer['steps']
         ok = len(got) == len(expected)
         for (result, want), step in zip(expected, got):
@@ -179,6 +187,64 @@ def table_tests():
             held = [v for v in step['stations'].values() if v]
             ok = ok and len(held) == len(set(held))
         check(name, ok, json.dumps(got))
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# 5. the eight places by table
+FLOOR = ['l2', 'l1', 'l3', 'r3', 'r1', 'r4', 'r2']
+eight = [G('Yash'), B('John'), V('Ana'), D('Mason'), V('Ben'), K('Priya'), G('Lee'), G('Zoe')]
+seated_eight = {'Yash': 'l2', 'John': 'l1', 'Ana': 'l3', 'Mason': 'd1', 'Ben': 'r3', 'Priya': 'r1', 'Lee': 'r2', 'Zoe': 'r4'}
+EIGHT = [
+    ('the band of eight lands as in the approved picture', eight, [SEAT], [('seated', seated_eight)]),
+    ('the band\'s own three: Front left, Back left, the riser', [G('Yash'), B('John'), D('Mason')], [SEAT], [('seated', {'Yash': 'l2', 'John': 'l1', 'Mason': 'd1'})]),
+    ('...and the same from before places, whatever side they stood on', [G('Yash', old=True, x=0.35), B('John', old=True, x=0.81), D('Mason', old=True, x=0.5)], [SEAT],
+     [('seated', {'Yash': 'l2', 'John': 'l1', 'Mason': 'd1'})]),
+    ('seven guitarists fill the floor in their order, the eighth is not in the room (never the riser)', guitars(8), [SEAT],
+     [('seated', dict(zip(['g%d' % i for i in range(1, 9)], ['l2', 'r2', 'r4', 'r3', 'l3', 'r1', 'l1', ''])))]),
+    ('seven bassists in theirs', [B('b%d' % i) for i in range(1, 8)], [SEAT], [('seated', dict(zip(['b%d' % i for i in range(1, 8)], ['l1', 'r4', 'r1', 'r2', 'l2', 'l3', 'r3'])))]),
+    ('seven keyboard players in theirs', [K('k%d' % i) for i in range(1, 8)], [SEAT], [('seated', dict(zip(['k%d' % i for i in range(1, 8)], ['r1', 'l1', 'r4', 'r2', 'l2', 'r3', 'l3'])))]),
+    ('seven singers in theirs, the eighth not on the riser though it is free', [V('v%d' % i) for i in range(1, 9)], [SEAT],
+     [('seated', dict(zip(['v%d' % i for i in range(1, 9)], ['l3', 'r3', 'r4', 'r2', 'l2', 'r1', 'l1', ''])))]),
+    ('a second drummer is not in the room though the floor is free', [D('a'), D('b')], [SEAT], [('seated', {'a': 'd1', 'b': ''})]),
+    ('...and takes the riser when the first leaves', [D('a'), D('b')], [SEAT, REMOVE('a')], [('seated', {'b': ''}), ('seated', {'b': 'd1'})]),
+    ('a player keeps their floor place when they change from guitar to keys or to singing', [K('a', station='l2'), V('b', station='r4')], [SEAT], [('seated', {'a': 'l2', 'b': 'r4'})]),
+    ('a guitarist who becomes a drummer goes to the riser', [D('a', station='l2')], [SEAT], [('seated', {'a': 'd1'})]),
+    ('a place of the older room is unknown here: seated by the order', [G('a', station='s3'), V('b', station='v1')], [SEAT], [('seated', {'a': 'l2', 'b': 'l3'})]),
+    ('a wish is taken if free (Add player from a place)', [V('a', wish='r1')], [SEAT], [('seated', {'a': 'r1'})]),
+    ('a drummer\'s wish for the floor, and a singer\'s for the riser, give the order', [D('a', wish='l2'), V('b', wish='d1')], [SEAT], [('seated', {'a': 'd1', 'b': 'l3'})]),
+    ('a singer and a guitarist change over', eight, [SEAT, MOVE('Ana', 'l2')], [('seated', seated_eight), ('ok', dict(seated_eight, Ana='l2', Yash='l3'))]),
+    ('a guitarist and a keyboard player change over', eight, [SEAT, MOVE('Yash', 'r1')], [('seated', seated_eight), ('ok', dict(seated_eight, Yash='r1', Priya='l2'))]),
+    ('nobody but a drummer on the riser', eight, [SEAT, MOVE('Ana', 'd1')], [('seated', seated_eight), ('wrongKind', seated_eight)]),
+    ('a drummer nowhere on the floor', eight, [SEAT, MOVE('Mason', 'l2')], [('seated', seated_eight), ('wrongKind', seated_eight)]),
+    ('a player not in the room takes a place, and the other is then not in it', guitars(7) + [V('late')], [SEAT, MOVE('late', 'l2')],
+     [('seated', {'late': ''}), ('ok', {'late': 'l2', 'g1': ''})]),
+    ('earlier players first, and nobody twice', [V('a', station='l2'), G('b', station='l2')], [SEAT], [('seated', {'a': 'l2', 'b': 'r2'})]),
+]
+
+def eight_tests():
+    print('-- the eight places by table (--test-places, room "eight")')
+    src, out = lr.WORK + '/places8-in.json', lr.WORK + '/places8-out.json'
+    json.dump(dict(room='eight', cases=[dict(name=n, players=p, steps=s) for n, p, s, _ in EIGHT]), open(src, 'w'))
+    if os.path.exists(out): os.remove(out)
+    said = run_tables(src, out)
+    check('the table runner ran for the eight places', 'PLACES done' in said and os.path.exists(out), said[-300:])
+    if not os.path.exists(out): return
+    answers = json.load(open(out)); plan = answers['plan']
+    study = json.load(open(os.path.dirname(HERE) + '/art/stage/study.json'))
+    check('it is another room than the one in use', answers['room'] == 'woodroom-b', answers['room'])
+    check('the places are study.json\'s: ids, the art\'s own ids and names', {(p['id'], p['art'], p['name']) for p in plan['stations']} == {(p['place'], p['id'], p['name']) for p in study['stations']},
+          ([(p['id'], p['name']) for p in plan['stations']], [(p['place'], p['name']) for p in study['stations']]))
+    takes = {p['place']: ['drum'] if p['takes'] == 'drummer' else ['stringed', 'keys', 'vocal'] for p in study['stations']}
+    check('the riser takes a drummer only, every floor place anyone else', {p['id']: p['takes'] for p in plan['stations']} == takes, plan['stations'])
+    orders = plan['prefer']
+    check('every order but the drummer\'s names every floor place once', all(sorted(orders[k]) == sorted(FLOOR) for k in ('keys', 'guitar', 'bass', 'vocals')) and orders['drums'] == ['d1'], orders)
+    sides = {p['place']: sum(q['pos'][0] for q in p['spots']) / len(p['spots']) for p in study['stations']}
+    check('each place\'s side follows from where its spots stand', {p['id']: p['side'] for p in plan['stations']} == {k: -1 if x < -0.6 else 1 if x > 0.6 else 0 for k, x in sides.items()}, sides)
+    against(EIGHT, answers)
+
+def run_tables(src, out):
+    runner = os.environ.get('LIVEROOM_SCENE_RUNNER')      # (a small program with the same arguments instead of the app; Tests/stage_scene.py)
+    if runner: return subprocess.run([runner, '--test-places', src, out], capture_output=True, text=True).stdout
+    return lr.once(['--test-places', src, out], timeout=60)
 
 # ---------------------------------------------------------------------------------------------------------------------------
 # 2 and 3. the engine and the Stage, in a test copy
@@ -587,12 +653,14 @@ def real_band_test():
 
 if __name__ == '__main__':
     table_tests()
-    engine_tests()
-    backup_refused_test()
-    saved_player_test()
-    unreadable_test()
-    stage_tests()
-    real_band_test()
+    eight_tests()
+    if sys.argv[1:] != ['tables']:
+        engine_tests()
+        backup_refused_test()
+        saved_player_test()
+        unreadable_test()
+        stage_tests()
+        real_band_test()
     print('\n%d checks, %d failed' % (count[0], len(failures)))
     for f in failures: print('  FAIL', f)
     sys.exit(1 if failures else 0)

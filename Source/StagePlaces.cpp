@@ -38,6 +38,33 @@ Plan makePlan()
     return p;
 }
 
+Plan makeEightPlaces()
+{
+    // art/stage/study.json's stations (2026-12-09), in the order of the band strip. The ids say where a place is (l and r from
+    // beside the riser to the front, r4 added after), because a session keeps them and the art's say what stood there first.
+    const std::vector<Kind> floor { Kind::stringed, Kind::keys, Kind::vocal };
+    Plan p;
+    p.roomId = "woodroom-b";
+    p.stations = {
+        { "l2", "Front left",         Kind::stringed, -1, floor, "g1" },
+        { "l1", "Back left",          Kind::stringed, -1, floor, "b1" },
+        { "l3", "Front middle left",  Kind::stringed, -1, floor, "v1" },
+        { "d1", "Drum riser",         Kind::drum,      0, { Kind::drum }, "d1" },
+        { "r3", "Front middle right", Kind::stringed,  1, floor, "v2" },
+        { "r1", "Back right",         Kind::stringed,  1, floor, "k1" },
+        { "r4", "Middle right",       Kind::stringed,  1, floor, "m1" },
+        { "r2", "Front right",        Kind::stringed,  1, floor, "g2" },
+    };
+    // Design/03-stage.md R1: the owner's band of eight lands as in the approved picture.
+    p.drums  = { "d1" };
+    p.guitar = { "l2", "r2", "r4", "r3", "l3", "r1", "l1" };
+    p.bass   = { "l1", "r4", "r1", "r2", "l2", "l3", "r3" };
+    p.keys   = { "r1", "l1", "r4", "r2", "l2", "r3", "l3" };
+    p.vocals = { "l3", "r3", "r4", "r2", "l2", "r1", "l1" };
+    p.seatsOldSessionsBySide = false;      // (owner, 2026-12-09: Design/03-stage.md Q1)
+    return p;
+}
+
 int sideOf (float oldX)
 {
     if (! std::isfinite (oldX))
@@ -50,6 +77,12 @@ int sideOf (float oldX)
 const Plan& plan()
 {
     static const Plan p = makePlan();
+    return p;
+}
+
+const Plan& eightPlaces()
+{
+    static const Plan p = makeEightPlaces();
     return p;
 }
 
@@ -77,6 +110,9 @@ StringArray Plan::orderFor (Kind kind, bool bassFirst) const
 
 bool accepts (const Station& s, Kind kind)
 {
+    if (! s.takes.empty())
+        return std::find (s.takes.begin(), s.takes.end(), kind) != s.takes.end();
+
     return kind == Kind::vocal || s.kind == kind;
 }
 
@@ -124,7 +160,7 @@ void seat (const Plan& p, std::vector<Player>& band)
 
         // (not a drummer: the Drum riser comes first wherever they stood, or a band's only drummer who stood to the left
         //  would be put at the Second kit, which has no kit of its own, beside an empty riser)
-        if (who.fromOldSession && who.kind != Kind::drum)
+        if (p.seatsOldSessionsBySide && who.fromOldSession && who.kind != Kind::drum)
         {
             const auto side = sideOf (who.oldX);
 
@@ -176,8 +212,9 @@ Move check (const Plan& p, const std::vector<Player>& band, int who, const Strin
         return Move::ok;
 
     // A singer takes a drum, keys or guitar and bass place only when it is free (Stands at lists only free ones, P6): never
-    // by putting its player at a singer place or out of the room.
-    if (mover.kind == Kind::vocal && target->kind != Kind::vocal)
+    // by putting its player at a singer place or out of the room. (Not where places list who they take: a singer and a
+    // guitarist at two floor places simply change over.)
+    if (target->takes.empty() && mover.kind == Kind::vocal && target->kind != Kind::vocal)
         return Move::otherCannotSwap;
 
     if (mover.station.isEmpty())   // the mover is not in the room: the other leaves it
@@ -264,6 +301,7 @@ String runTableTests (const File& in, const File& out)
     if (! root.isObject())
         return "could not read " + in.getFullPathName();
 
+    const auto& room = root["room"].toString() == "eight" ? eightPlaces() : plan();
     const auto kindOf = [] (const String& name)
     {
         return name == "drum" ? Kind::drum : name == "keys" ? Kind::keys : name == "stringed" ? Kind::stringed : Kind::vocal;
@@ -301,7 +339,7 @@ String runTableTests (const File& in, const File& out)
 
             if (what == "move")
             {
-                switch (move (plan(), band, indexOf (step["who"].toString()), step["to"].toString()))
+                switch (move (room, band, indexOf (step["who"].toString()), step["to"].toString()))
                 {
                     case Move::ok:               result = "ok"; break;
                     case Move::same:             result = "same"; break;
@@ -320,7 +358,7 @@ String runTableTests (const File& in, const File& out)
                 band.push_back (playerOf (step["player"]));
             }
 
-            seat (plan(), band);   // (after every step, as the engine does after every change)
+            seat (room, band);   // (after every step, as the engine does after every change)
 
             auto* o = new DynamicObject();
             o->setProperty ("result", result);
@@ -343,30 +381,42 @@ String runTableTests (const File& in, const File& out)
     const auto listOf = [] (const StringArray& ids) { Array<var> list; for (auto& id : ids) list.add (id); return var (list); };
     Array<var> places;
 
-    for (auto& s : plan().stations)
+    for (auto& s : room.stations)
     {
         auto* place = new DynamicObject();
         place->setProperty ("id", s.id);
         place->setProperty ("name", s.name);
         place->setProperty ("kind", kindName (s.kind));
         place->setProperty ("side", s.side);
+
+        if (! s.takes.empty())
+        {
+            Array<var> takes;
+
+            for (auto kind : s.takes)
+                takes.add (kindName (kind));
+
+            place->setProperty ("takes", takes);
+            place->setProperty ("art", s.art);
+        }
+
         places.add (var (place));
     }
 
     auto* prefer = new DynamicObject();
-    prefer->setProperty ("drums", listOf (plan().drums));
-    prefer->setProperty ("keys", listOf (plan().keys));
-    prefer->setProperty ("guitar", listOf (plan().guitar));
-    prefer->setProperty ("bass", listOf (plan().bass));
-    prefer->setProperty ("vocals", listOf (plan().vocals));
+    prefer->setProperty ("drums", listOf (room.drums));
+    prefer->setProperty ("keys", listOf (room.keys));
+    prefer->setProperty ("guitar", listOf (room.guitar));
+    prefer->setProperty ("bass", listOf (room.bass));
+    prefer->setProperty ("vocals", listOf (room.vocals));
 
     auto* table = new DynamicObject();
     table->setProperty ("stations", places);
     table->setProperty ("prefer", var (prefer));
-    table->setProperty ("singerFallback", listOf (plan().singerFallback));
+    table->setProperty ("singerFallback", listOf (room.singerFallback));
 
     auto* doc = new DynamicObject();
-    doc->setProperty ("room", plan().roomId);
+    doc->setProperty ("room", room.roomId);
     doc->setProperty ("plan", var (table));
     doc->setProperty ("cases", answers);
     out.replaceWithText (JSON::toString (var (doc)));
