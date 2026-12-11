@@ -1,4 +1,5 @@
 #include "StudioView.h"
+#include "../StageArt.h"
 
 /*  A developer's aid, only in a test copy (LIVEROOM_DATA_DIR set) started with LIVEROOM_STUDIO_TEST=<folder>.
 
@@ -36,7 +37,13 @@
                                     mainoutput <code|off>, dump <file.json> (every pan, send, mute in a mix, single-output state,
                                     each mix's limiter and each channel's meter before and after the Main mix volume);
                                     places in the room (StagePlaces.h): station <player> <place> (Stands at), undomove,
-                                    places <file.json> (each player's station, notInRoom, kind; the undo; the last notice)
+                                    places <file.json> (each player's station, notInRoom, kind; the undo; the last notice);
+                                    pieces <catalogue folder> <file.json> (the band laid out on that catalogue's spots by
+                                    stage::layout, StageArt.h: no picture is read or made, and no path may hold a space);
+                                    pieces <catalogue folder> <file.json> equipment <player> <instrument> (that player's gear
+                                    in an equipment room's catalogue, stage::layoutEquipment; instrument 0: the live one);
+                                    rooms <live catalogue> <equipment catalogue> <w> <h> <player> <file.json> (what the two
+                                    rooms' pictures cost together at w x h pixels, stage::measureRooms: no window)
       type <text>                   replaces what is in the text field that is open (a rename, the tempo, a name panel)
       editkey <description>         a key pressed while that field has the keyboard: the field first, then whatever is above it
       do nameproject <new|rename> <name>     what the project-name panel does when its button is pressed
@@ -517,6 +524,47 @@ private:
             root->setProperty ("notice", engine.notice);
             root->setProperty ("room", stage::plan().roomId);
             File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
+            return {};
+        }
+        else if (verb == "rooms")
+        {
+            if (const auto wrong = stage::measureRooms (File (w[1]), File (w[2]), w[3].getIntValue(), w[4].getIntValue(), engine, w[5].getIntValue(), File (w[6])); wrong.isNotEmpty())
+                return wrong + "\n";
+
+            return {};
+        }
+        else if (verb == "pieces")
+        {
+            // pieces <catalogue folder> <file.json>: what stands on each spot for the band as it is (stage::layout);
+            // with "equipment <player> <instrument>" after it, that player's gear in the equipment room (layoutEquipment)
+            String error;
+            const auto equipment = w[3] == "equipment";
+            const auto catalogue = stage::Catalogue::read (File (w[1]), error, equipment ? stage::Room::equipment : stage::Room::live);
+            auto* root = new DynamicObject();
+            Array<var> pieces;
+
+            if (catalogue != nullptr)
+                for (auto& p : equipment ? stage::layoutEquipment (*catalogue, engine, w[4].getIntValue(), w[5].getIntValue())
+                                         : stage::layout (*catalogue, engine))
+                {
+                    auto* o = new DynamicObject();
+                    o->setProperty ("spot", p.spot);
+                    o->setProperty ("item", p.item);
+                    o->setProperty ("place", p.station);
+                    o->setProperty ("order", p.order);
+                    o->setProperty ("owner", p.ownerId);
+                    o->setProperty ("member", p.memberId);
+                    o->setProperty ("house", p.house);
+
+                    if (auto* spot = catalogue->spot (p.spot))
+                        o->setProperty ("kind", spot->kind);
+
+                    pieces.add (var (o));
+                }
+
+            root->setProperty ("error", error);
+            root->setProperty ("pieces", pieces);
+            File (w[2]).replaceWithText (JSON::toString (var (root)));
             return {};
         }
         else if (verb == "dump")

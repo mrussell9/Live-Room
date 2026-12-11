@@ -15,6 +15,14 @@
     The catalogue is the one built into the app (Resources/stage); a test copy may name another with
     LIVEROOM_STAGE_ART=<catalogue folder>. With none that fits the app's places the Stage draws the older room picture.
 
+    TWO ROOMS (Design/03-stage.md revision T). The live room, with the band on its eight places, and the equipment
+    room, with one player's own gear at the front of a room that is otherwise scenery. Each is a catalogue of the same
+    format with its own table: the live room's places must be the app's (StagePlaces.cpp), as before; the equipment
+    room's is one place, "eq". Catalogue::read is told which it is reading and refuses the other. Each room has its own
+    Art. Only one room's pictures are decoded at a time: an Art that is asked for a composite makes every other Art let
+    go of all it holds but the frame it last made (the picture that is shown, or slid away), and an Art nothing has been
+    asked of for a while does the same by itself. What a room costs is then its one picture and its outlines.
+
     Threads: Catalogue and layout are message-thread work (layout reads the Engine). Art owns one low-priority thread
     ("Live Room stage art") that decodes files and builds pictures; it never touches the Engine or a Member, and
     nothing here goes near the audio thread. Pictures are decoded with ImageIO (no JUCE image loader: it decodes a
@@ -26,6 +34,9 @@
 */
 namespace stage
 {
+/** Which room a catalogue is of (see TWO ROOMS above). */
+enum class Room { live, equipment };
+
 /** stage.json, read once. Boxes are in master pixels (the half-size catalogue's master is 3000 x 1800). */
 struct Catalogue
 {
@@ -43,25 +54,32 @@ struct Catalogue
 
     struct Spot
     {
-        String id, station, kind, house; // kind: kit, keys, stand, amp, mic, cue. house: the room's own item there, if any
+        String id, station, kind, house; // kind: kit, keys, stand, amp, board, lead, mic (and cue, in the older room). house: the room's own item there, if any
         int order = 0;                    // far (low) to near (high)
     };
 
     struct Layer   { Rectangle<int> box, shadowBox; int hitScale = 4; };
 
     File dir;
+    Room room = Room::live;
     String plateFile = "plate.png";      // stage.json's plate.png (8-bit RGB; the JPEG beside it is for shipping, not read yet)
     struct SmallerPlate { String file; double scale = 1.0; };
     std::vector<SmallerPlate> smallerPlates;   // the same plate scaled down once by the art ("plate@60.png", 0.6), for windows that need no more
     std::map<String, StringArray> standIn;     // an item with no picture in a spot: these, in order, may stand in for it
     std::map<String, String> plain;            // "amp", "bassAmp": the unbranded amp for a plugin the app does not know
+    std::map<String, String> leads;            // the leads' picture for an amp as drawn ("toneking_red": "lead_toneking"), or for an amp with one
+                                               // board ("darkglass_2x10+board_darkglass_vdu"), which is looked for first
     Rectangle<int> master, safe;
     float masterPerPt = 1.0f;             // master pixels per point at the smallest room (P2: the tags' build checks)
     std::vector<Place> places;
     std::vector<Spot> spots;              // the cue mixers' spots too
     std::map<String, std::map<String, Layer>> layers;
 
-    static std::unique_ptr<Catalogue> read (const File& dir, String& error);
+    /*  Room::live: the places must be the app's table, ids and names in order and the orders of preference, or the
+        catalogue is refused. Room::equipment: exactly one place, "eq" (its spots: eq.stand, eq.stand2, eq.stand3, eq.amp,
+        eq.board, eq.lead, eq.kit, eq.keys, eq.mic, eq.mic2; one that is missing is simply not drawn); a live room's
+        catalogue is refused here, and this one there. */
+    static std::unique_ptr<Catalogue> read (const File& dir, String& error, Room = Room::live);
     const Place* place (const String& id) const;
     const Spot* spot (const String& id) const;
     const Layer* layer (const String& spot, const String& item) const;
@@ -82,22 +100,44 @@ struct Piece
     bool operator!= (const Piece& o) const   { return ! operator== (o); }
 };
 
-/** The band on the spots: every place's pieces, the player's or the room's own, far to near. */
+/** The band on the spots: every place's pieces, the player's or the room's own, far to near.
+
+    A place shows one setup: a keyboard, or a guitar or bass with its rig, never both (the live instrument decides; with
+    nothing live, the player's first instrument that is one of them). Where a place has one stand it holds the live
+    guitar or bass, else the one the amp belongs to, else the first.
+
+    The rig is the amp, the pedalboard and the leads between them and the instrument. The board and the leads are all or
+    nothing, and never without their amp: a board is shown only when the amp of the same plugin is drawn there (not a
+    plain one, not the room's own), an instrument is drawn on the stand, the board's picture is there and the catalogue
+    names a picture of the leads for that amp (Catalogue::leads) which is there too. So no lead ever runs to something
+    that is not drawn, and no board lies there without its leads (Tests/stage_leads.py). */
 std::vector<Piece> layout (const Catalogue&, const Engine&);
 
+/** The equipment room (revision T3): one player's own gear on the front spots of an equipment catalogue, far to near.
+    Centre: the instrument shown (the one given; else the live one; else their first): a guitar or bass on eq.stand with
+    its rig (eq.amp, eq.board, eq.lead, by layout's rules), a kit on eq.kit, a keyboard on eq.keys, a singer's
+    microphone on eq.mic. Right: up to two other guitars or basses of theirs (eq.stand2, eq.stand3). Left: their own
+    microphone when it is not in the centre (eq.mic2). Anything more is not drawn. Nothing for a player who is not there. */
+std::vector<Piece> layoutEquipment (const Catalogue&, const Engine&, int playerId, int shownInstrumentId);
+
 /** The catalogue's item for an instrument's picture ("strat", "drums_black") or for the amp it plays through
-    ("toneking_cream", "nolly_rhythm_lead", "darkglass_8x10_b7k"); empty for none. */
+    ("toneking_cream", "nolly_rhythm_lead", "darkglass_8x10": the cab alone, its pedal is on the board) or for the
+    pedalboard of that plugin ("board_toneking", "board_nolly", "board_darkglass_b7k", "board_darkglass_vdu"); empty for
+    none. The leads' pictures are named by the catalogue, not here (Catalogue::leads). */
 String itemFor (const Member&);
 String ampItemFor (const Member&);
-StringArray everyItemAsked();   // every item id itemFor and ampItemFor can ask for (a test holds it against art/items.json)
+String boardItemFor (const Member&);
+StringArray everyItemAsked();   // every item id the three above can ask for (a test holds it against art/items.json)
 
 /** P1: the part of the master shown in a room area w x h (any unit): the safe frame whole and as large as it can be,
     centred across; spare height shared as the master's margins above and below it are. May reach past the master. */
 Rectangle<double> cropFor (const Catalogue&, double w, double h);
 
-/** The catalogue folder: the one built into the app; in a test copy (LIVEROOM_DATA_DIR set) LIVEROOM_STAGE_ART names
-    another, and LIVEROOM_NO_STAGE_ART asks for none. None: the Stage draws the older room picture. */
-File artFolder();
+/** The catalogue folder: the one built into the app (Resources/stage; the equipment room's is Resources/stage-equipment);
+    in a test copy (LIVEROOM_DATA_DIR set) LIVEROOM_STAGE_ART names another (LIVEROOM_EQUIPMENT_ART for the equipment
+    room), and LIVEROOM_NO_STAGE_ART asks for none of either. None: the Stage draws the older room picture, and the
+    equipment room its plain ground. */
+File artFolder (Room = Room::live);
 
 /** This process's physical footprint, in bytes (what Activity Monitor calls Memory). */
 int64 footprint();
@@ -148,8 +188,16 @@ public:
         StringArray missing;               // pictures stage.json names that could not be read
     };
 
-    /** Asks for a composite (message thread). It replaces any not started yet; onReady is called when it is there. */
+    /** Asks for a composite (message thread). It replaces any not started yet; onReady is called when it is there.
+        Every other Art is told to rest: one room's pictures at a time. */
     void request (const std::vector<Piece>&, int pixelW, int pixelH, float scale, Rectangle<double> crop);
+
+    /** This room is not the one being worked in: once it has nothing left to build it lets go of the plate at the
+        picture's size, the decoded pictures, the layers at that size and every composite no frame holds. latest() and
+        the hit masks stay, so what it shows can still be drawn, slid and pointed at. The next request builds them again
+        (the plate's time, about 0.2 s at 1440 x 900). It also happens by itself restAfterMs after the last composite. */
+    void rest();
+    int restAfterMs = 10000;               // (set before the first request; a test may shorten it)
     std::shared_ptr<const Frame> latest() const;
     std::function<void()> onReady;
     bool busy() const;
@@ -178,6 +226,7 @@ private:
     std::optional<Request> pending;
     std::shared_ptr<const Frame> frame;
     bool working = false;
+    bool restAsked = false;
 
     // the background thread's own
     std::map<String, std::unique_ptr<Decoded>> cache;
@@ -185,9 +234,18 @@ private:
     std::vector<Image> pictures;           // composites made, reused once no frame holds them (the shown, the fading, the next)
     uint64 useCounter = 0;
     bool floorsTried = false;
+    bool holding = false;                  // something rest() would let go of is held
     Image pictureFor (int w, int h);
+    void letGo();
 
     std::map<String, std::shared_ptr<const Mask>> hits, floors;   // (written by the thread under the lock, read by the message thread)
     JUCE_DECLARE_NON_COPYABLE (Art)
 };
+
+/** Test aid (the driver's `do engine rooms`, Tests/stage_rooms.py): what the two rooms cost together at a picture of
+    w x h pixels. Builds the live room for the band as it is, then the equipment room for one player (the live room then
+    rests), goes back and forth as a person would, lets both rest and closes them, and writes this process's footprint
+    and each frame's own figures after every step to a JSON file. No window is involved, so any size can be asked for
+    (a 5K screen's). It holds the message thread until it is done. Empty when it went through, else what was wrong. */
+String measureRooms (const File& liveCatalogue, const File& equipmentCatalogue, int w, int h, const Engine&, int playerId, const File& out);
 }

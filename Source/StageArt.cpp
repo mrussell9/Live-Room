@@ -32,7 +32,7 @@ Kind kindOf (const String& s)
 }
 }
 
-std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error)
+std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error, Room room)
 {
     const auto json = JSON::parse (dir.getChildFile ("stage.json"));
 
@@ -44,6 +44,7 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error)
 
     auto c = std::make_unique<Catalogue>();
     c->dir = dir;
+    c->room = room;
     c->master = { 0, 0, (int) json["master"][0], (int) json["master"][1] };
     c->safe = rectOf (json["safe"]);
     if (const auto plate = json["plate"]["png"].toString(); plate.isNotEmpty())
@@ -67,6 +68,11 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error)
         for (auto& kind : plain->getProperties())
             c->plain[kind.name.toString()] = kind.value.toString();
 
+    // which picture of the leads goes with an amp as drawn, or with an amp and one board ("<amp>+<board>")
+    if (auto* leads = json["leads"].getDynamicObject())
+        for (auto& amp : leads->getProperties())
+            c->leads[amp.name.toString()] = amp.value.toString();
+
     c->masterPerPt = (float) c->safe.getWidth() / 816.0f;   // (art/stage/room.json tags.safeWidthPt: the smallest room)
 
     if (auto* list = json["stations"].getArray())
@@ -76,14 +82,19 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error)
             p.id = s["id"].toString();
             p.name = s["name"].toString();
             p.kind = kindOf (s["kind"].toString());
-            // (a catalogue still being made can lack a place's tag: it is not used, and the room keeps its older picture)
-            if (! s["tagAnchor"].isArray() || s["tagAnchor"].size() < 2)
+            // (a catalogue still being made can lack a place's tag: it is not used, and the room keeps its older picture.
+            //  The equipment room has no name tags)
+            const auto tagged = s["tagAnchor"].isArray() && s["tagAnchor"].size() >= 2;
+
+            if (! tagged && room == Room::live)
             {
                 error = "stage.json has no name tag for " + p.id + " (is the catalogue still being made?)";
                 return {};
             }
 
-            p.tagAnchor = { (float) s["tagAnchor"][0], (float) s["tagAnchor"][1] };
+            if (tagged)
+                p.tagAnchor = { (float) s["tagAnchor"][0], (float) s["tagAnchor"][1] };
+
             p.tagFloats = (bool) s["tagFloats"];
             p.tagWidthPt = s["tagWidth"].isVoid() || s["tagWidth"].isUndefined() ? 120.0f : (float) s["tagWidth"];
             p.cue = s["cue"].toString();
@@ -117,6 +128,18 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error)
     {
         error = "stage.json has no master, safe frame or places";
         return {};
+    }
+
+    // the equipment room (revision T) is one place and has no table to be held against; a live room's catalogue is not one
+    if (room == Room::equipment)
+    {
+        if (c->places.size() != 1 || c->places.front().id != "eq")
+        {
+            error = "stage.json is not an equipment room's: its one place must be \"eq\"";
+            return {};
+        }
+
+        return c;
     }
 
     // the app's table of places (StagePlaces.cpp) seats the band; a catalogue drawn for other places is refused (ids and
@@ -222,8 +245,20 @@ String ampItemFor (const Member& m)
     if (m.followsNolly())
         return String ("nolly_") + nolly[jlimit (0, 3, m.nollyHead)] + "_" + nolly[jlimit (0, 3, m.nollyCab)];
 
-    if (m.followsDarkglass())
-        return String ("darkglass_") + (m.darkglassCab == 1 ? "8x10" : "2x10") + "_" + (m.darkglassPedal == 1 ? "vdu" : "b7k");
+    if (m.followsDarkglass())   // (the cab alone: its pedal lies on the board since the room of eight, plan 10.1)
+        return String ("darkglass_") + (m.darkglassCab == 1 ? "8x10" : "2x10");
+
+    return {};
+}
+
+String boardItemFor (const Member& m)
+{
+    if (! m.usesAmp())   // (a hidden amp hides the whole rig; a plugin the app does not know has no board)
+        return {};
+
+    if (m.followsToneKing())    return "board_toneking";
+    if (m.followsNolly())       return "board_nolly";
+    if (m.followsDarkglass())   return m.darkglassPedal == 1 ? "board_darkglass_vdu" : "board_darkglass_b7k";
 
     return {};
 }
@@ -240,9 +275,8 @@ StringArray everyItemAsked()
         for (auto c : nolly)
             out.add (String ("nolly_") + h + "_" + c);
 
-    for (auto cab : { "2x10", "8x10" })
-        for (auto pedal : { "b7k", "vdu" })
-            out.add (String ("darkglass_") + cab + "_" + pedal);
+    for (auto item : { "darkglass_2x10", "darkglass_8x10", "board_toneking", "board_nolly", "board_darkglass_b7k", "board_darkglass_vdu" })
+        out.add (item);
 
     // (and what the two functions above really give, for every model number and choice a member can hold)
     Member m;
@@ -258,6 +292,78 @@ StringArray everyItemAsked()
     return out;
 }
 
+namespace
+{
+// What a spot shows when asked for an item: the item if the catalogue has its picture there; else what stage.json says
+// may stand in for it, electric for electric, bass for bass (P16, decided 2026-12-09; the table is the catalogue's own
+// since 2026-12-10, plan 10.4); else the room's own item there, if any.
+struct Shown { String item; bool house = false; };
+
+Shown shownIn (const Catalogue& c, const Catalogue::Spot& s, const String& item)
+{
+    if (item.isNotEmpty() && c.layer (s.id, item) != nullptr)
+        return { item, false };
+
+    if (const auto others = c.standIn.find (item); others != c.standIn.end())
+        for (auto& other : others->second)
+            if (c.layer (s.id, other) != nullptr)
+                return { other, false };
+
+    if (s.house.isNotEmpty() && c.layer (s.id, s.house) != nullptr)
+        return { s.house, true };
+
+    return {};
+}
+
+bool stringedType (const Member& m)   { return m.type == InstrumentType::guitar || m.type == InstrumentType::bass; }
+
+// The amp item for an instrument, and whether it is the plugin's own (false: the catalogue's plain amp for a guitar or
+// bass through a plugin the app does not know, plan 10.4; an empty item: no amp).
+struct AmpAsked { String item; bool own = false; };
+
+AmpAsked ampAskedFor (const Catalogue& c, const Member& m)
+{
+    if (m.usesAmp())
+        return { ampItemFor (m), true };
+
+    if (stringedType (m) && m.plugin.has_value() && m.amp != noAmp && ! m.followsPlugin())
+        if (const auto plain = c.plain.find (m.type == InstrumentType::bass ? "bassAmp" : "amp"); plain != c.plain.end())
+            return { plain->second, false };
+
+    return {};
+}
+
+// The pedalboard and the leads that go with an amp as it is drawn: both or neither (see layout in the header). Empty
+// unless the amp drawn is the plugin's own, an instrument is drawn on the stand, the board's picture is there and the
+// catalogue names a picture of the leads for that amp (with that board first) which is there too.
+struct BoardAndLeads { String board, leads; };
+
+BoardAndLeads boardAndLeads (const Catalogue& c, const Member& rig, const Shown& amp, const Shown& stand,
+                             const Catalogue::Spot* boardSpot, const Catalogue::Spot* leadSpot)
+{
+    if (boardSpot == nullptr || leadSpot == nullptr || ! rig.usesAmp())
+        return {};
+
+    if (amp.item.isEmpty() || amp.house || stand.item.isEmpty() || stand.house)
+        return {};   // (the amp or the instrument has no picture here: the leads would run to nothing)
+
+    const auto board = boardItemFor (rig);
+
+    if (board.isEmpty() || c.layer (boardSpot->id, board) == nullptr)
+        return {};
+
+    auto leads = c.leads.find (amp.item + "+" + board);
+
+    if (leads == c.leads.end())
+        leads = c.leads.find (amp.item);
+
+    if (leads == c.leads.end() || c.layer (leadSpot->id, leads->second) == nullptr)
+        return {};
+
+    return { board, leads->second };
+}
+}
+
 std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
 {
     std::map<String, const Member*> at;   // place -> the player standing there
@@ -268,21 +374,172 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
 
     std::vector<Piece> out;
 
-    // one spot: the player's item if the catalogue has its picture, else the room's own item there, if any
+    const auto resolve = [&c] (const Catalogue::Spot& s, const String& item)   { return shownIn (c, s, item); };
+
     const auto put = [&] (const Catalogue::Spot& s, const String& item, int ownerId, int memberId)
     {
-        if (item.isNotEmpty() && c.layer (s.id, item) != nullptr)
-            return out.push_back ({ s.id, item, s.station, s.order, ownerId, memberId, false, {} });
+        if (const auto shown = resolve (s, item); shown.house)
+            out.push_back ({ s.id, shown.item, s.station, s.order, ownerId, 0, true, item });
+        else if (shown.item.isNotEmpty())
+            out.push_back ({ s.id, shown.item, s.station, s.order, ownerId, memberId, false, {} });
+    };
 
-        // no picture of that model here: what stage.json says may stand in for it, electric for electric, bass for bass
-        // (P16, decided 2026-12-09; the table is the catalogue's own since 2026-12-10, plan 10.4)
-        if (const auto others = c.standIn.find (item); others != c.standIn.end())
-            for (auto& other : others->second)
-                if (c.layer (s.id, other) != nullptr)
-                    return out.push_back ({ s.id, other, s.station, s.order, ownerId, memberId, false, {} });
+    const auto spotOf = [&c] (const String& station, const char* kind) -> const Catalogue::Spot*
+    {
+        for (auto& s : c.spots)
+            if (s.station == station && s.kind == kind)
+                return &s;
 
-        if (s.house.isNotEmpty() && c.layer (s.id, s.house) != nullptr)
-            out.push_back ({ s.id, s.house, s.station, s.order, ownerId, 0, true, item });
+        return nullptr;
+    };
+
+    const auto standsAt = [&c] (const String& station)
+    {
+        auto n = 0;
+
+        for (auto& s : c.spots)
+            n += s.station == station && s.kind == "stand" ? 1 : 0;
+
+        return n;
+    };
+
+    // Which instrument of the player a spot is for, and the item asked for it (kit, keys, stand, amp, mic).
+    struct Wanted { const Member* member = nullptr; String item; };
+
+    const auto wantedAt = [&] (const Catalogue::Spot& s, const Member& player) -> Wanted
+    {
+        const auto instruments = engine.instrumentsOf (player);
+        auto* live = engine.activeInstrument (player);
+        const Member* chosen = nullptr;
+        String item;
+
+        const auto first = [&instruments] (std::function<bool (const Member&)> wanted) -> const Member*
+        {
+            for (auto* m : instruments)
+                if (wanted (*m))
+                    return m;
+
+            return nullptr;
+        };
+
+        // the instrument whose amp is drawn: the live one's; with nothing live (or no amp on it), the first that has one
+        const auto rig = live != nullptr && live->usesAmp() ? live : first ([] (const Member& m) { return m.usesAmp(); });
+
+        if (s.kind == "kit")
+        {
+            chosen = first ([] (const Member& m) { return m.type == InstrumentType::drums; });
+        }
+        else if (s.kind == "keys")
+        {
+            chosen = first ([] (const Member& m) { return m.type == InstrumentType::keys; });
+        }
+        else if (s.kind == "stand")
+        {
+            Array<const Member*> stringed;
+
+            for (auto* m : instruments)
+                if (stringedType (*m))
+                    stringed.add (m);
+
+            if (standsAt (s.station) == 1)
+            {
+                // one stand (the room of eight): the live guitar or bass; else the one the amp belongs to; else the first
+                chosen = live != nullptr && stringed.contains (live) ? live
+                       : rig != nullptr && stringed.contains (rig)   ? rig
+                                                                     : stringed[0];
+            }
+            else   // A: the first guitar or bass, B: the second; with three or more the live one is always drawn (on B)
+            {
+                const auto b = s.id.endsWith ("standB");
+
+                if (b && stringed.size() >= 3 && live != nullptr && stringed.indexOf (live) >= 2)
+                    chosen = live;
+                else
+                    chosen = stringed[b ? 1 : 0];
+            }
+        }
+        else if (s.kind == "amp")
+        {
+            chosen = rig;
+            item = chosen != nullptr ? ampItemFor (*chosen) : String();
+
+            // a guitar or bass through a plugin the app does not know: the catalogue's plain amp, if it has one (plan 10.4)
+            if (chosen == nullptr)
+                if (auto* other = first ([&c] (const Member& m) { return ampAskedFor (c, m).item.isNotEmpty(); }))
+                {
+                    chosen = other;
+                    item = ampAskedFor (c, *other).item;
+                }
+        }
+        else if (s.kind == "mic")
+        {
+            chosen = player.type == InstrumentType::vocals ? &player : engine.micOf (player.id);
+        }
+
+        if (chosen != nullptr && item.isEmpty())
+            item = itemFor (*chosen);
+
+        return { chosen, item };
+    };
+
+    // A place shows a keyboard, or a guitar or bass with its rig, never both: in the room of eight the keyboard stands
+    // where the stand, the amp and the board do. The live instrument decides; with nothing live (or a microphone), the
+    // player's first instrument that is one of them. True: this kind of spot is left empty for this player.
+    const auto leftOut = [&] (const Catalogue::Spot& s, const Member& player)
+    {
+        const auto forKeys = s.kind == "keys";
+        const auto forStringed = s.kind == "stand" || s.kind == "amp" || s.kind == "board" || s.kind == "lead";
+
+        if (! forKeys && ! forStringed)
+            return false;
+
+        const Member* decides = nullptr;
+        auto keys = false, stringed = false;
+
+        for (auto* m : engine.instrumentsOf (player))
+        {
+            const auto k = m->type == InstrumentType::keys, g = stringedType (*m);
+            keys = keys || k;
+            stringed = stringed || g;
+
+            if (decides == nullptr && (k || g))
+                decides = m;
+        }
+
+        if (! (keys && stringed))
+            return false;
+
+        if (auto* live = engine.activeInstrument (player); live != nullptr && (live->type == InstrumentType::keys || stringedType (*live)))
+            decides = live;
+
+        return (decides->type == InstrumentType::keys) != forKeys;
+    };
+
+    // The pedalboard and the leads of a place: all or nothing, and never without the amp they belong to (see the header).
+    struct Rig { const Member* member = nullptr; String board, leads; };
+
+    const auto rigAt = [&] (const String& station, const Member& player) -> Rig
+    {
+        auto* ampSpot = spotOf (station, "amp");
+        auto* standSpot = spotOf (station, "stand");
+
+        if (ampSpot == nullptr || standSpot == nullptr)
+            return {};
+
+        const auto amp = wantedAt (*ampSpot, player);
+
+        if (amp.member == nullptr)
+            return {};
+
+        const auto stand = wantedAt (*standSpot, player);
+        const auto both = boardAndLeads (c, *amp.member, resolve (*ampSpot, amp.item),
+                                         stand.member != nullptr ? resolve (*standSpot, stand.item) : Shown(),
+                                         spotOf (station, "board"), spotOf (station, "lead"));
+
+        if (both.board.isEmpty())
+            return {};
+
+        return { amp.member, both.board, both.leads };
     };
 
     for (auto& s : c.spots)
@@ -306,79 +563,97 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
         }
 
         auto& player = *found->second;
-        const auto instruments = engine.instrumentsOf (player);
-        auto* live = engine.activeInstrument (player);
-        auto* mic = player.type == InstrumentType::vocals ? &player : engine.micOf (player.id);
-        const Member* chosen = nullptr;
-        String item;
 
-        const auto first = [&instruments] (std::function<bool (const Member&)> wanted) -> const Member*
+        if (leftOut (s, player))
+            continue;
+
+        if (s.kind == "board" || s.kind == "lead")
         {
-            for (auto* m : instruments)
-                if (wanted (*m))
-                    return m;
+            if (const auto rig = rigAt (s.station, player); rig.member != nullptr)
+            {
+                if (s.kind == "board")
+                    out.push_back ({ s.id, rig.board, s.station, s.order, player.id, rig.member->id, false, {} });
+                else   // (the leads are the player's, and no instrument's: nothing to point at)
+                    out.push_back ({ s.id, rig.leads, s.station, s.order, player.id, 0, false, {} });
+            }
 
-            return nullptr;
-        };
-
-        if (s.kind == "kit")
-        {
-            chosen = first ([] (const Member& m) { return m.type == InstrumentType::drums; });
-        }
-        else if (s.kind == "keys")
-        {
-            chosen = first ([] (const Member& m) { return m.type == InstrumentType::keys; });
-        }
-        else if (s.kind == "stand")   // A: the first guitar or bass, B: the second; with three or more the live one is always drawn (on B)
-        {
-            Array<const Member*> stringed;
-
-            for (auto* m : instruments)
-                if (m->type == InstrumentType::guitar || m->type == InstrumentType::bass)
-                    stringed.add (m);
-
-            const auto b = s.id.endsWith ("standB");
-
-            if (b && stringed.size() >= 3 && live != nullptr && stringed.indexOf (live) >= 2)
-                chosen = live;
-            else
-                chosen = stringed[b ? 1 : 0];
-        }
-        else if (s.kind == "amp")   // the live instrument's amp; with nothing live (or no amp on it), the first that has one
-        {
-            if (live != nullptr && live->usesAmp())
-                chosen = live;
-            else
-                chosen = first ([] (const Member& m) { return m.usesAmp(); });
-
-            item = chosen != nullptr ? ampItemFor (*chosen) : String();
-
-            // a guitar or bass through a plugin the app does not know: the catalogue's plain amp, if it has one (plan 10.4)
-            if (chosen == nullptr && ! c.plain.empty())
-                if (auto* other = first ([] (const Member& m) { return (m.type == InstrumentType::guitar || m.type == InstrumentType::bass)
-                                                                    && m.plugin.has_value() && m.amp != noAmp && ! m.followsPlugin(); }))
-                {
-                    const auto plain = c.plain.find (other->type == InstrumentType::bass ? "bassAmp" : "amp");
-
-                    if (plain != c.plain.end())
-                    {
-                        chosen = other;
-                        item = plain->second;
-                    }
-                }
-        }
-        else if (s.kind == "mic")
-        {
-            chosen = mic;
+            continue;
         }
 
-        if (chosen != nullptr && item.isEmpty())
-            item = itemFor (*chosen);
-
-        put (s, item, player.id, chosen != nullptr ? chosen->id : 0);
+        const auto wanted = wantedAt (s, player);
+        put (s, wanted.item, player.id, wanted.member != nullptr ? wanted.member->id : 0);
     }
 
     return out;   // (far to near: the spots are sorted by order)
+}
+
+std::vector<Piece> layoutEquipment (const Catalogue& c, const Engine& engine, int playerId, int shownInstrumentId)
+{
+    std::vector<Piece> out;
+    auto* player = engine.find (playerId);
+
+    if (player == nullptr || player->ownerId != 0 || c.places.empty())
+        return out;
+
+    const auto place = c.places.front().id;
+    const auto instruments = engine.instrumentsOf (*player);
+    const Member* mic = player->type == InstrumentType::vocals ? player : engine.micOf (player->id);
+
+    // the centre: the instrument asked for; else the live one; else their first; a singer's microphone
+    const Member* centre = mic != nullptr && mic->id == shownInstrumentId ? mic : nullptr;
+
+    for (auto* m : instruments)
+        if (m->id == shownInstrumentId)
+            centre = m;
+
+    if (centre == nullptr)   centre = engine.activeInstrument (*player);
+    if (centre == nullptr)   centre = instruments.isEmpty() ? mic : instruments.getFirst();
+
+    if (centre == nullptr)
+        return out;
+
+    const auto put = [&] (const char* spotId, const String& item, const Member& m) -> Shown
+    {
+        auto* s = c.spot (spotId);
+        const auto shown = s != nullptr ? shownIn (c, *s, item) : Shown();
+
+        if (shown.item.isNotEmpty() && ! shown.house)
+            out.push_back ({ s->id, shown.item, place, s->order, player->id, m.id, false, {} });
+
+        return shown.house ? Shown() : shown;
+    };
+
+    if (stringedType (*centre))
+    {
+        const auto stand = put ("eq.stand", itemFor (*centre), *centre);
+        const auto asked = ampAskedFor (c, *centre);
+        const auto amp = asked.item.isNotEmpty() ? put ("eq.amp", asked.item, *centre) : Shown();
+
+        if (asked.own)
+            if (const auto both = boardAndLeads (c, *centre, amp, stand, c.spot ("eq.board"), c.spot ("eq.lead")); both.board.isNotEmpty())
+            {
+                put ("eq.board", both.board, *centre);
+
+                if (auto* s = c.spot ("eq.lead"))   // (the leads are the player's, and no instrument's: nothing to point at)
+                    out.push_back ({ s->id, both.leads, place, s->order, player->id, 0, false, {} });
+            }
+    }
+    else if (centre->type == InstrumentType::drums)   put ("eq.kit", itemFor (*centre), *centre);
+    else if (centre->type == InstrumentType::keys)    put ("eq.keys", itemFor (*centre), *centre);
+    else                                              put ("eq.mic", itemFor (*centre), *centre);
+
+    // to the right, up to two other guitars or basses of theirs; to the left, their microphone when it is not in the centre
+    auto others = 0;
+
+    for (auto* m : instruments)
+        if (m != centre && stringedType (*m) && others < 2)
+            put (others++ == 0 ? "eq.stand2" : "eq.stand3", itemFor (*m), *m);
+
+    if (mic != nullptr && mic != centre)
+        put ("eq.mic2", itemFor (*mic), *mic);
+
+    std::stable_sort (out.begin(), out.end(), [] (const Piece& a, const Piece& b) { return a.order < b.order; });
+    return out;
 }
 
 Rectangle<double> cropFor (const Catalogue& c, double w, double h)
@@ -395,22 +670,24 @@ Rectangle<double> cropFor (const Catalogue& c, double w, double h)
     return { safe.getCentreX() - vw * 0.5, safe.getY() - (vh - safe.getHeight()) * share, vw, vh };
 }
 
-File artFolder()
+File artFolder (Room room)
 {
     // The room is the catalogue built into the app (Resources/stage), in every copy (2026-12-10: the still room is the
-    // Stage's home, plan 10). The two switches are for test copies, which have a data folder of their own.
+    // Stage's home, plan 10); the equipment room's is beside it. The switches are for test copies, which have a data
+    // folder of their own.
     const auto testCopy = SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty();
 
     if (testCopy && SystemStats::getEnvironmentVariable ("LIVEROOM_NO_STAGE_ART", {}).isNotEmpty())   // (asking for the older room)
         return {};
 
-    // LIVEROOM_STAGE_ART: another catalogue folder (the stage-artist's builds)
-    const auto path = testCopy ? SystemStats::getEnvironmentVariable ("LIVEROOM_STAGE_ART", {}) : String();
+    // LIVEROOM_STAGE_ART, LIVEROOM_EQUIPMENT_ART: another catalogue folder (the stage-artist's builds)
+    const auto path = testCopy ? SystemStats::getEnvironmentVariable (room == Room::live ? "LIVEROOM_STAGE_ART" : "LIVEROOM_EQUIPMENT_ART", {}) : String();
 
     if (path.isNotEmpty())
         return File::isAbsolutePath (path) && File (path).getChildFile ("stage.json").existsAsFile() ? File (path) : File();
 
-    const auto bundled = File::getSpecialLocation (File::currentApplicationFile).getChildFile ("Contents/Resources/stage");
+    const auto bundled = File::getSpecialLocation (File::currentApplicationFile)
+                             .getChildFile (room == Room::live ? "Contents/Resources/stage" : "Contents/Resources/stage-equipment");
     return bundled.getChildFile ("stage.json").existsAsFile() ? bundled : File();
 }
 
@@ -774,13 +1051,26 @@ Image Art::pictureFor (int w, int h)
     return pictures.back();
 }
 
+namespace
+{
+Array<Art*>& everyRoom()   // (message thread only: made, asked and deleted there)
+{
+    static Array<Art*> all;
+    return all;
+}
+}
+
 Art::Art (std::unique_ptr<Catalogue> c)  : Thread ("Live Room stage art"), cat (std::move (c))
 {
+    JUCE_ASSERT_MESSAGE_THREAD
+    everyRoom().add (this);
     startThread (Thread::Priority::low);
 }
 
 Art::~Art()
 {
+    JUCE_ASSERT_MESSAGE_THREAD
+    everyRoom().removeFirstMatchingValue (this);
     cancelPendingUpdate();
     signalThreadShouldExit();
     notify();
@@ -789,9 +1079,33 @@ Art::~Art()
 
 void Art::request (const std::vector<Piece>& pieces, int w, int h, float scale, Rectangle<double> crop)
 {
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    for (auto* other : everyRoom())   // one room's pictures at a time (see TWO ROOMS in the header)
+        if (other != this)
+            other->rest();
+
     const ScopedLock sl (lock);
     pending = Request { pieces, jmax (1, w), jmax (1, h), scale, crop };
+    restAsked = false;   // (this room is the one wanted now)
     notify();
+}
+
+void Art::rest()
+{
+    const ScopedLock sl (lock);
+    restAsked = true;
+    notify();
+}
+
+void Art::letGo()
+{
+    // (the background thread's own: the frame last made keeps its picture, its outlines and its patches, which are
+    //  shared images, and the hit masks stay for the message thread)
+    base.reset();
+    cache.clear();
+    pictures.clear();
+    holding = false;
 }
 
 std::shared_ptr<const Art::Frame> Art::latest() const
@@ -831,18 +1145,31 @@ void Art::run()
     while (! threadShouldExit())
     {
         std::optional<Request> next;
+        auto resting = false;
         {
             const ScopedLock sl (lock);
             std::swap (next, pending);
             working = next.has_value();
+            resting = restAsked && ! working;
+            restAsked = restAsked && working;   // (asked while there is still something to build: after it)
         }
 
         if (! next.has_value())
         {
-            wait (-1);
+            if (resting && holding)
+                letGo();
+
+            // nothing asked of this room for a while: the same, by itself
+            if (! wait (holding ? restAfterMs : -1) && holding)
+            {
+                const ScopedLock sl (lock);
+                restAsked = ! pending.has_value();
+            }
+
             continue;
         }
 
+        holding = true;
         auto built = build (*next);
         {
             const ScopedLock sl (lock);
@@ -1208,5 +1535,120 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
     }
 
     return f;
+}
+
+String measureRooms (const File& liveDir, const File& equipmentDir, int w, int h, const Engine& engine, int playerId, const File& out)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    String error;
+    auto liveCat = Catalogue::read (liveDir, error);
+
+    if (liveCat == nullptr)
+        return "the live room: " + error;
+
+    auto eqCat = Catalogue::read (equipmentDir, error, Room::equipment);
+
+    if (eqCat == nullptr)
+        return "the equipment room: " + error;
+
+    Array<var> steps;
+    const auto megabytes = [] (int64 bytes) { return (double) bytes / 1048576.0; };
+    const auto start = footprint();
+
+    const auto note = [&] (const String& what, const Art* shown)
+    {
+        auto* o = new DynamicObject();
+        o->setProperty ("step", what);
+        o->setProperty ("footprintMB", megabytes (footprint()));
+        o->setProperty ("overStartMB", megabytes (footprint() - start));
+
+        if (shown != nullptr)
+            if (const auto f = shown->latest())
+            {
+                o->setProperty ("ms", f->ms);
+                o->setProperty ("plateMs", f->baseMs);
+                o->setProperty ("pieces", (int) f->pieces.size());
+                o->setProperty ("missing", f->missing.size());
+                o->setProperty ("pictureMB", megabytes (f->pictureBytes));
+                o->setProperty ("plateMB", megabytes (f->baseBytes));
+                o->setProperty ("decodedMB", megabytes (f->cacheBytes));
+                o->setProperty ("scaledMB", megabytes (f->scaledBytes));
+                o->setProperty ("outlineMB", megabytes (f->outlineBytes));
+                o->setProperty ("maskMB", megabytes (f->maskBytes));
+            }
+
+        steps.add (var (o));
+    };
+
+    // (the art thread hands a frame over under its lock: the message thread, which this holds, is not needed for it)
+    const auto built = [] (Art& art, const std::shared_ptr<const Art::Frame>& old)
+    {
+        for (int i = 0; i < 3000; ++i)
+        {
+            if (const auto f = art.latest(); f != nullptr && f != old && ! art.busy())
+                return true;
+
+            Thread::sleep (10);
+        }
+
+        return false;
+    };
+
+    note ("before", nullptr);
+    {
+        Art live (std::move (liveCat));
+        const auto livePieces = layout (live.catalogue(), engine);
+        const auto liveCrop = cropFor (live.catalogue(), w, h);
+        live.request (livePieces, w, h, 2.0f, liveCrop);
+
+        if (! built (live, nullptr))
+            return "the live room's picture was not made in 30 s";
+
+        note ("the live room built", &live);
+
+        Art equipment (std::move (eqCat));
+        const auto eqPieces = layoutEquipment (equipment.catalogue(), engine, playerId, 0);
+        const auto eqCrop = cropFor (equipment.catalogue(), w, h);
+        equipment.request (eqPieces, w, h, 2.0f, eqCrop);
+
+        if (! built (equipment, nullptr))
+            return "the equipment room's picture was not made in 30 s";
+
+        Thread::sleep (500);   // (the live room lets go on its own thread)
+        note ("the equipment room built, the live room resting", &equipment);
+
+        auto before = live.latest();
+        live.request (livePieces, w, h, 2.0f, liveCrop);
+        built (live, before);
+        Thread::sleep (500);
+        note ("the live room built again, the equipment room resting", &live);
+
+        for (int i = 0; i < 5; ++i)   // back and forth, as a person choosing gear for one player after another
+        {
+            before = equipment.latest();
+            equipment.request (eqPieces, w, h, 2.0f, eqCrop);
+            built (equipment, before);
+            before = live.latest();
+            live.request (livePieces, w, h, 2.0f, liveCrop);
+            built (live, before);
+        }
+
+        Thread::sleep (500);
+        note ("after five more visits to each", &live);
+
+        live.rest();
+        Thread::sleep (500);
+        note ("both resting", &live);
+    }
+
+    Thread::sleep (300);
+    note ("both closed", nullptr);
+
+    auto* root = new DynamicObject();
+    root->setProperty ("w", w);
+    root->setProperty ("h", h);
+    root->setProperty ("steps", steps);
+    out.replaceWithText (JSON::toString (var (root)));
+    return {};
 }
 }
