@@ -55,7 +55,7 @@ Built by `Remote::describeBand` on the message thread 10 times a second (`Remote
   outputs:[{code,name}], plugins:{Drums:[names], Guitar:[...], ...}   (a trailing "\t" marks "advanced" choices)
   members:[{ id, name, what, canAddMic, saved, station, notInRoom,
              rig:[{id,label,type,mic,source,live,db,muted,level,input,inputRight,moduleSound,midiInput,midiInputAway,
-                   plugin,loading,outs,outBuses,outBusesOn,error,errorKind,ampKind,amp}],
+                   plugin,loading,outs,outBuses,outBusesOn,error,errorKind,ampKind,amp,kept}],
              mix:{output,outputName,db,click,level,available,mono,limiterDb,limiting,sharers:[names],
                   sends:[{id,who,label,mine,db,pan,mutedHere,stereo,level}]} }],
   band:{ song, songs, recording, recordingBand, countingIn, exporting, takeName, elapsed, playing, position, length,
@@ -111,7 +111,7 @@ Dispatched by `Remote::apply`. `owner` = a person's id, `id` = an instrument's i
 `send`, `sendPan` and `sendMute` share their rules: `owner` must be a person (an attached instrument as owner is ignored), `id` must be a member or attachment that exists (any player's, the owner's own included); otherwise nothing happens. Each changes its one value and no other (level, pan and mute of a channel are separate). They work while the band is recorded or a mix is exported: a player's own mix is not part of the take. There is no undo for any of them, as on the Mac (Undo copy on the Mixes tab is the only undo for a mix); the Studio's undo does not reach them. They are saved with the band (`Send` in `session.xml`, scenes, saved players); a pan between two people is also remembered in `levels.xml`, a mute is not. There is no phone command for the Main mix pan: it is set on the Mac only (the Main mix is leaving the phone in stage 5).
 
 **Plugins**:
-| `plugin` | `id`, `name` ("" clears) | must be one of `pluginChoices(type)`. Decided 2026-12-10, not in the code yet: nothing happens while the band is recorded or counted in, as with `live` (docs/architecture.md section 6); the page shows why from `recording` in `/state` |
+| `plugin` | `id`, `name` ("" clears) | must be one of `pluginChoices(type)`. Decided 2026-12-10, not in the code yet: nothing happens while the band is recorded or counted in, as with `live` (docs/architecture.md section 6); the page shows why from `recording` in `/state`. Decided 2026-12-10, plugin-host builds it: the instrument keeps the outgoing plugin's settings and gets back the ones it kept for the plugin chosen, exactly as on the Mac (`Engine::choosePlugin`); choosing the plugin it already has does nothing. `rig[].kept` lists the names of the plugins it holds settings for, most recent first (names only, never the settings; absent or empty: none). There is no command to start a plugin fresh or to discard kept settings |
 | `loadAgain` | `id` | a plugin that is missing or failed to load (`errorKind` in the row: `"missing"` not on this Mac, `"failed"` there but would not load, `""` otherwise) is tried again, with the settings kept for it since the band was read; nothing happens for a plugin that is running or loading. Decided 2026-12-10, not in the code yet: nor while the band is recorded or counted in. Like `plugin`, the server does not check whose instrument it is (section 9, "Not enforced"); the page offers it on the player's own instruments only |
 | `param` | `id`, `i`, `v` 0..1 | `setValueNotifyingHost`, automatable parameters only |
 | `preset` | `id`, `n` | Neural DSP preset file, or Superior Drummer kit preset |

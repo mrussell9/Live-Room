@@ -117,10 +117,13 @@ if __name__ == '__main__':
                            % (s['pieces'], s['missing'], s['ms'], s['plateMs'], s['pictureMB'], s['plateMB'], s['decodedMB'], s['scaledMB'], s['outlineMB'], s['maskMB'])
                 print('   run %d  %-58s %+7.1f MB%s' % (n + 1, s['step'], s['overStartMB'], held if n == 0 else ''))
         def middle(step): return statistics.median(next(s['overStartMB'] for s in steps if s['step'] == step) for steps in runs)
-        in_use = max(middle(s) for s in ('the equipment room built, the live room resting', 'the live room built again, the equipment room resting', 'after five more visits to each'))
+        in_use = max(middle(s) for s in ('the equipment room built, the live room resting', 'the live room built again, the equipment room resting',
+                                         'after five more visits to each', 'after twenty-five more visits to each'))
+        grew = middle('after twenty-five more visits to each') - middle('after five more visits to each')
         print('   middle of %d: one room at work and the other resting, at most %+.1f MB; both resting %+.1f MB; both closed %+.1f MB'
               % (len(runs), in_use, middle('both resting'), middle('both closed')))
         check('%s: both rooms within %d MB of the app without them (%.0f MB)' % (name, budget, in_use), in_use <= budget)
+        check('%s: level by the fifth visit (twenty more visits to each room added %+.1f MB; 15 is allowed)' % (name, grew), grew <= 15)
         check('%s: every picture the layouts asked for was there' % name, all(s.get('missing', 0) == 0 for steps in runs for s in steps))
     print('%d checks, %d failed' % (L.count[0], len(L.failures)))
     sys.exit(1 if L.failures else 0)

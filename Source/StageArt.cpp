@@ -1640,18 +1640,25 @@ String measureRooms (const File& liveDir, const File& equipmentDir, int w, int h
         Thread::sleep (500);
         note ("the live room built again, the equipment room resting", &live);
 
-        for (int i = 0; i < 5; ++i)   // back and forth, as a person choosing gear for one player after another
+        const auto visits = [&] (int times)   // back and forth, as a person choosing gear for one player after another
         {
-            before = equipment.latest();
-            equipment.request (eqPieces, w, h, 2.0f, eqCrop);
-            built (equipment, before);
-            before = live.latest();
-            live.request (livePieces, w, h, 2.0f, liveCrop);
-            built (live, before);
-        }
+            for (int i = 0; i < times; ++i)
+            {
+                before = equipment.latest();
+                equipment.request (eqPieces, w, h, 2.0f, eqCrop);
+                built (equipment, before);
+                before = live.latest();
+                live.request (livePieces, w, h, 2.0f, liveCrop);
+                built (live, before);
+            }
 
-        Thread::sleep (500);
+            Thread::sleep (500);
+        };
+
+        visits (5);
         note ("after five more visits to each", &live);
+        visits (20);   // (does it level off? the plan's method: it must)
+        note ("after twenty-five more visits to each", &live);
 
         live.rest();
         Thread::sleep (500);
