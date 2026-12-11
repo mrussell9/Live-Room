@@ -78,6 +78,29 @@ try:
     run('shot %s/changed.png' % SHOTS)
     do('screen gear press plugin ' + was, 900); settle(); do('screen gear back')
 
+    print('== the whole way: the room, a player, another guitar, another plugin, and the room again')
+    do('select none', 1500); whole = {(p['spot'], p['item']) for p in dump()['roomView']['pieces'] if p['member'] == r['id']}
+    run('shot %s/way-1-room.png' % SHOTS); do('select %d' % r['id'], 900); room(); run('shot %s/way-2-gear.png' % SHOTS)
+    looks = [i for i in dump()['screen']['gear']['items'] if i['key'].startswith('look ')]; had = next(i['key'] for i in looks if i['on'])
+    stood = next((p['item'] for p in room()['pieces'] if p['spot'] == 'eq.stand'), None)
+    do('screen gear press ' + next(i['key'] for i in looks if not i['on']), 900); now = room(); stands = next((p['item'] for p in now['pieces'] if p['spot'] == 'eq.stand'), None)
+    check('the other guitar stands in the equipment room', stands is not None and stands != stood and 'eq.stand ' + stands in now['drawn'], (stood, stands, now['drawn']))
+    run('shot %s/way-3-another-guitar.png' % SHOTS)
+    do('screen gear press choose'); do('screen gear press ' + lists[0]['key'], 300); settle(); do('screen gear back', 1200); now = room()
+    plays = next((p['item'] for p in now['pieces'] if p['spot'] == 'eq.amp'), None)
+    check('the other plugin\'s amp stands there', plays is not None and plays != amp and 'eq.amp ' + plays in now['drawn'], (amp, plays))
+    run('shot %s/way-4-another-plugin.png' % SHOTS); do('select none', 1300)
+    run('shot %s/way-5-room-outlined.png' % SHOTS); time.sleep(1.5)
+    then = {(p['spot'], p['item']) for p in dump()['roomView']['pieces'] if p['member'] == r['id']}
+    made = json.load(open(os.environ['LIVEROOM_STAGE_ART'] + '/stage.json'))['layers'] if os.environ.get('LIVEROOM_STAGE_ART') else {}
+    at = next(s for s, _ in whole if s.endswith('.stand')).split('.')[0]; family = plays.split('_')[0]   # (the two rooms need not have the same one of a plugin's amps yet)
+    if stands in made.get(at + '.stand', []): check('the whole room has the new guitar', any(i == stands for _, i in then), (whole, then))
+    else: print('NOT CHECKED: the new guitar in the whole room (no picture of %s at %s yet)' % (stands, at))
+    if plays in made.get(at + '.amp', []) or any(i.startswith(family) for s, i in then if s.endswith('.amp')): check('...and the new amp', any(i.startswith(family) for s, i in then if s.endswith('.amp')), (whole, then))
+    else: print('NOT CHECKED: the new amp in the whole room (no picture of %s at %s yet)' % (plays, at))
+    run('shot %s/way-6-room.png' % SHOTS); do('select %d' % r['id'], 900)
+    do('screen gear press ' + had); do('screen gear press choose'); do('screen gear press plugin ' + was, 900); settle(); do('screen gear back')
+
     print('== sizes, and the live room again')
     for w, h in ((1120, 720), (1920, 1080)):
         run('size %d %d' % (w, h), 'wait 900'); g = room(); check('%d x %d: the picture is there' % (w, h), not g['missing'] and bool(g['drawn']), g); run('shot %s/size-%d.png' % (SHOTS, w))
