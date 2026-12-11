@@ -113,7 +113,7 @@
    "author": "Poly Haven",
    "url": "https://polyhaven.com/a/wood_floor",
    "licence": "CC0-1.0",
-   "what": "The plank floor (look test only)",
+   "what": "The plank floor",
    "group": "room"
   },
   "ph_oak_veneer_01": {
@@ -122,7 +122,7 @@
    "author": "Poly Haven",
    "url": "https://polyhaven.com/a/oak_veneer_01",
    "licence": "CC0-1.0",
-   "what": "The wall slats and QRD (look test only)",
+   "what": "The wall slats and QRD",
    "group": "room"
   },
   "ph_sapele_veneer": {
@@ -131,7 +131,7 @@
    "author": "Poly Haven",
    "url": "https://polyhaven.com/a/sapele_veneer",
    "licence": "CC0-1.0",
-   "what": "The dado panelling, doors, panel frames and riser (look test only)",
+   "what": "The dado panelling, doors, panel frames and riser",
    "group": "room"
   },
   "ph_rough_linen": {
@@ -140,7 +140,7 @@
    "author": "Poly Haven",
    "url": "https://polyhaven.com/a/rough_linen",
    "licence": "CC0-1.0",
-   "what": "The fabric panels, upper panels, clouds and black cloth (tinted) and the rugs' pile normal (look test only)",
+   "what": "The fabric panels, upper panels, clouds and black cloth (tinted) and the rugs' pile normal",
    "group": "room"
   },
   "ph_fabric_leather_02": {
@@ -149,7 +149,7 @@
    "author": "Poly Haven",
    "url": "https://polyhaven.com/a/fabric_leather_02",
    "licence": "CC0-1.0",
-   "what": "Amp tolex (look test only)",
+   "what": "Amp tolex",
    "group": "room"
   },
   "ph_hessian_230": {
@@ -158,7 +158,7 @@
    "author": "Poly Haven",
    "url": "https://polyhaven.com/a/hessian_230",
    "licence": "CC0-1.0",
-   "what": "Amp grille cloth weave (look test only)",
+   "what": "Amp grille cloth weave",
    "group": "room"
   },
   "ph_comfy_cafe": {
@@ -167,7 +167,16 @@
    "author": "Poly Haven",
    "url": "https://polyhaven.com/a/comfy_cafe",
    "licence": "CC0-1.0",
-   "what": "Interior HDRI for fill and reflections, never seen (look test only)",
+   "what": "Interior HDRI for fill and reflections, never seen",
+   "group": "room"
+  },
+  "met_rug_kashan_a": {
+   "file": "Assets/room/rug_kashan_a/carpet.jpg",
+   "title": "Silk Kashan Carpet (DT5450)",
+   "author": "The Metropolitan Museum of Art, Open Access",
+   "url": "https://commons.wikimedia.org/wiki/File:Silk_Kashan_Carpet_MET_DT5450.jpg",
+   "licence": "CC0-1.0",
+   "what": "The rug on the drum riser (a photograph of a carpet)",
    "group": "room"
   }
  },

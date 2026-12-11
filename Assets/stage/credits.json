@@ -83,5 +83,78 @@
    "source": "https://sketchfab.com/3d-models/microphone-545b82406abf465cb0fd91a4be42ac05"
   }
  ],
- "room": []
+ "room": [
+  {
+   "what": "The plank floor",
+   "title": "Wood Floor",
+   "author": "Poly Haven",
+   "licence": "CC0 1.0",
+   "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "changed": null,
+   "source": "https://polyhaven.com/a/wood_floor"
+  },
+  {
+   "what": "The wall slats and QRD",
+   "title": "Oak Veneer 01",
+   "author": "Poly Haven",
+   "licence": "CC0 1.0",
+   "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "changed": null,
+   "source": "https://polyhaven.com/a/oak_veneer_01"
+  },
+  {
+   "what": "The dado panelling, doors, panel frames and riser",
+   "title": "Sapele Veneer",
+   "author": "Poly Haven",
+   "licence": "CC0 1.0",
+   "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "changed": null,
+   "source": "https://polyhaven.com/a/sapele_veneer"
+  },
+  {
+   "what": "The fabric panels, upper panels, clouds and black cloth (tinted) and the rugs' pile normal",
+   "title": "Rough Linen",
+   "author": "Poly Haven",
+   "licence": "CC0 1.0",
+   "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "changed": null,
+   "source": "https://polyhaven.com/a/rough_linen"
+  },
+  {
+   "what": "Amp tolex",
+   "title": "Fabric Leather 02",
+   "author": "Poly Haven",
+   "licence": "CC0 1.0",
+   "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "changed": null,
+   "source": "https://polyhaven.com/a/fabric_leather_02"
+  },
+  {
+   "what": "Amp grille cloth weave",
+   "title": "Hessian 230",
+   "author": "Poly Haven",
+   "licence": "CC0 1.0",
+   "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "changed": null,
+   "source": "https://polyhaven.com/a/hessian_230"
+  },
+  {
+   "what": "Interior HDRI for fill and reflections, never seen",
+   "title": "Comfy Cafe",
+   "author": "Poly Haven",
+   "licence": "CC0 1.0",
+   "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "changed": null,
+   "source": "https://polyhaven.com/a/comfy_cafe"
+  },
+  {
+   "what": "The rug on the drum riser (a photograph of a carpet)",
+   "title": "Silk Kashan Carpet (DT5450)",
+   "author": "The Metropolitan Museum of Art, Open Access",
+   "licence": "CC0 1.0",
+   "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "changed": null,
+   "source": "https://commons.wikimedia.org/wiki/File:Silk_Kashan_Carpet_MET_DT5450.jpg"
+  }
+ ]
 }

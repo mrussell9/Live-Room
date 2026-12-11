@@ -997,16 +997,27 @@ def write_index():
                  oneOf=R.get("oneOf", []), layers=LAYERS, truth=TRUTH, pauses=OLD_PAUSES + PAUSES)
     json.dump(index, open(STAGE_JSON + ".new", "w"), indent=1)
     os.replace(STAGE_JSON + ".new", STAGE_JSON)
-    # credits.json (Design/03-stage.md P10): one row per CC-BY work the catalogue offers, grouped as the window shows them
-    offered = {i["source"] for i in ITEMS["items"]}
+    write_credits(ITEMS, OUT)
+
+
+LICENCES = {"CC-BY-4.0": ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+            "CC0-1.0": ("CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/")}
+
+
+def write_credits(items, out):
+    """credits.json (Design/03-stage.md P10), grouped as the window shows them: every outside work in the pictures, by its
+    licence. Instruments: each CC-BY model the catalogue offers. Room: every outside texture, HDRI and photograph the room is
+    built from (CC0 needs no credit, but the window names it so anyone can see where each came from)."""
+    offered = {i["source"] for i in items["items"]}
     credits = {"note": "Written by art/stage_catalogue.py from art/items.json. Read by the Credits window (Design/03-stage.md P10).",
                "instruments": [], "room": []}
-    for key, src_ in ITEMS["sources"].items():
-        if key not in offered or src_["licence"] != "CC-BY-4.0":
+    for key, src_ in items["sources"].items():
+        if src_["licence"] not in LICENCES or (src_.get("group") != "room" and key not in offered):
             continue
-        credits[src_.get("group", "room")].append(dict(what=src_["what"], title=src_["title"], author=src_["author"], licence="CC BY 4.0",
-                                                       licenceUrl="https://creativecommons.org/licenses/by/4.0/", changed=src_.get("changed"), source=src_["url"]))
-    json.dump(credits, open(os.path.join(OUT, "credits.json"), "w"), indent=1, ensure_ascii=False)
+        name, url = LICENCES[src_["licence"]]
+        credits[src_.get("group", "room")].append(dict(what=src_["what"], title=src_["title"], author=src_["author"], licence=name,
+                                                       licenceUrl=url, changed=src_.get("changed"), source=src_["url"]))
+    json.dump(credits, open(os.path.join(out, "credits.json"), "w"), indent=1, ensure_ascii=False)
 
 
 CUTOUTS = ["strat", "lespaul", "es335", "acoustic", "pbass", "pjbass", "drums_blue", "drums_black", "keys", "mic", "toneking_turquoise", "toneking_red",
