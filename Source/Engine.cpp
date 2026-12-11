@@ -1423,6 +1423,16 @@ bool Engine::canUndoMove() const
         return false;
 
     const auto& last = moveUndo.back();
+
+    if (last.pictureTo >= 0)   // a picture: while the instrument is here and still looks as that step left it
+    {
+        for (auto* m : members)
+            if (m->uid == last.uid)
+                return m->model == last.pictureTo;
+
+        return false;
+    }
+
     Member* mover = nullptr;
     Member* other = nullptr;
 
@@ -1448,9 +1458,11 @@ String Engine::undoMoveName() const
     if (! canUndoMove())
         return {};
 
+    const auto& last = moveUndo.back();
+
     for (auto* m : members)
-        if (m->ownerId == 0 && m->uid == moveUndo.back().uid)
-            return "Undo move " + m->name;
+        if (last.pictureTo >= 0 ? m->uid == last.uid : (m->ownerId == 0 && m->uid == last.uid))
+            return last.pictureTo >= 0 ? "Undo picture of " + (m->label.isNotEmpty() ? m->label : m->name) : "Undo move " + m->name;
 
     return {};
 }
@@ -1468,6 +1480,17 @@ bool Engine::undoMove()
     const auto last = moveUndo.back();
     moveUndo.pop_back();
 
+    if (last.pictureTo >= 0)
+    {
+        for (auto* m : members)
+            if (m->uid == last.uid)
+                m->model = last.pictureFrom;
+
+        dirty = true;
+        sendChangeMessage();
+        return true;
+    }
+
     for (auto* m : members)
         if (m->ownerId == 0)
         {
@@ -1478,6 +1501,35 @@ bool Engine::undoMove()
     rememberSeats();
     seatEveryone();
     dirty = true;
+    sendChangeMessage();
+    return true;
+}
+
+bool Engine::setPicture (Member& instrument, int model)
+{
+    // The pictures its type has (as pickPicture). The acoustic guitar is another instrument, not another picture of
+    // an electric one: it has no amp and is named for what it is, so neither is offered the other's.
+    const auto has = [&instrument] (int wanted)
+    {
+        switch (instrument.type)
+        {
+            case InstrumentType::guitar:  return wanted >= 0 && wanted < guitarModels && wanted != acousticModel && ! instrument.isAcoustic();
+            case InstrumentType::bass:    return wanted >= 0 && wanted < 3;
+            case InstrumentType::drums:   return wanted >= 0 && wanted < 2;
+            default:                      return wanted == 0;
+        }
+    };
+
+    if (! has (model) || model == instrument.model || ! pluginChangesAllowed())
+        return false;
+
+    moveUndo.push_back ({ instrument.uid, String(), String(), String(), ++stageUndoSerial, instrument.model, model });
+
+    if (moveUndo.size() > 50)
+        moveUndo.erase (moveUndo.begin());
+
+    instrument.model = model;
+    dirty = true;      // (no touch: only a picture, as setStation)
     sendChangeMessage();
     return true;
 }
@@ -1824,13 +1876,85 @@ static int toneKingPluginColour()
 
 bool Engine::pluginChangesAllowed() const
 {
-    return studioPtr == nullptr || ! (studioPtr->isRecording() || studioPtr->isCountingIn());
+    return ! pretendTake && (studioPtr == nullptr || ! (studioPtr->isRecording() || studioPtr->isCountingIn()));
+}
+
+bool isSamePlugin (const PluginDescription& a, const PluginDescription& b)
+{
+    return a.pluginFormatName == b.pluginFormatName && a.uniqueId == b.uniqueId;
+}
+
+bool Engine::pluginSettingsKept (const Member& m, const PluginDescription& plugin)
+{
+    return std::any_of (m.kept.begin(), m.kept.end(), [&plugin] (const KeptSettings& k) { return isSamePlugin (k.plugin, plugin); });
+}
+
+bool Engine::choosePlugin (Member& m, const PluginDescription* wanted)
+{
+    if (! pluginChangesAllowed() || (wanted == nullptr && ! m.plugin))
+        return false;
+
+    if (wanted != nullptr && m.plugin && isSamePlugin (*m.plugin, *wanted))
+    {
+        if (m.loading || m.processor() != nullptr)
+            return false;   // (already there: nothing happens)
+
+        // there but missing or failed: the one chosen (where the scan found it), with the settings it had
+        const auto settings = m.pendingState;
+        const auto description = *wanted;
+        assignPlugin (m, description, settings, true);
+        return true;
+    }
+
+    // The editor goes first (which is also what reads Superior Drummer's editor-side settings); then the outgoing
+    // plugin's settings are read and kept, in place of an older set for the same plugin.
+    editors.release (m);
+
+    if (m.plugin)
+    {
+        KeptSettings going;
+        going.plugin = *m.plugin;
+
+        if (auto* p = m.processor())   p->getStateInformation (going.state);
+        else                           going.state = m.pendingState;   // (loading, missing or failed)
+
+        if (! going.state.isEmpty())
+        {
+            m.kept.erase (std::remove_if (m.kept.begin(), m.kept.end(), [&going] (const KeptSettings& k) { return isSamePlugin (k.plugin, going.plugin); }), m.kept.end());
+            m.kept.insert (m.kept.begin(), std::move (going));
+
+            if ((int) m.kept.size() > Member::mostKept)
+                m.kept.resize ((size_t) Member::mostKept);
+        }
+    }
+
+    if (wanted == nullptr)
+    {
+        clearPlugin (m);
+        return true;
+    }
+
+    const auto description = *wanted;   // (a copy: `wanted` may point into m.kept, which assignPlugin changes)
+    MemoryBlock given;
+
+    for (const auto& k : m.kept)
+        if (isSamePlugin (k.plugin, description))
+        {
+            given = k.state;
+            break;
+        }
+
+    assignPlugin (m, description, given);   // (which takes that set out of the list)
+    return true;
 }
 
 void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock state, bool restoring)
 {
     if (! restoring && ! pluginChangesAllowed())
         return;   // (not while a take is recorded: see pluginChangesAllowed)
+
+    // however it arrives, the list of kept settings never names the plugin the instrument has
+    m.kept.erase (std::remove_if (m.kept.begin(), m.kept.end(), [&desc] (const KeptSettings& k) { return isSamePlugin (k.plugin, desc); }), m.kept.end());
 
     const auto wasToneKing = m.plugin && m.plugin->name.containsIgnoreCase ("Tone King");   // (before clearPlugin forgets it)
     clearPlugin (m);
@@ -1918,8 +2042,7 @@ bool Engine::loadPluginAgain (Member& m)
     // the computer's): that one, with the kept settings.
     if (File::isAbsolutePath (description.fileOrIdentifier) && ! File (description.fileOrIdentifier).exists())
         for (const auto& found : knownPlugins.getTypes())
-            if (found.pluginFormatName == description.pluginFormatName && found.uniqueId == description.uniqueId
-                && found.isInstrument == description.isInstrument && File (found.fileOrIdentifier).exists())
+            if (isSamePlugin (found, description) && found.isInstrument == description.isInstrument && File (found.fileOrIdentifier).exists())
             {
                 description = found;
                 break;
@@ -3361,6 +3484,17 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
         e->setAttribute ("state", state.toBase64Encoding());
     }
 
+    // The settings of plugins it had before: with a whole band and a saved player, not with a scene (ten scenes
+    // would hold ten copies). The description is a grandchild, so a build from before this, which reads the
+    // member's own PLUGIN child, is not misled.
+    if (withVelocityCurves)
+        for (const auto& k : m.kept)
+        {
+            auto* kept = e->createNewChildElement ("Kept");
+            kept->setAttribute ("state", k.state.toBase64Encoding());
+            kept->addChildElement (k.plugin.createXml().release());
+        }
+
     if (m.uid.isNotEmpty())
         e->setAttribute ("uid", m.uid);
 }
@@ -3389,6 +3523,8 @@ std::unique_ptr<XmlElement> Engine::createBandXml (const String& tag, bool withV
 /*  Sets one instrument or microphone up from its saved form (see writeMember). A plugin that is already
     running and is the right one is kept and only handed its settings.
 */
+static bool keepsItsPlugin (const Member&, const PluginDescription&);   // (with sceneRefusedNow, below)
+
 void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band, bool withVelocityCurves)
 {
     const auto type = m.type;
@@ -3517,6 +3653,23 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
     const auto hasPlugin = pluginXml != nullptr && desc.loadFromXml (*pluginXml);
     state.fromBase64Encoding (e.getStringAttribute ("state"));
 
+    // Kept settings come with a whole band or a saved player; a scene neither brings nor changes them.
+    if (withVelocityCurves)
+    {
+        m.kept.clear();
+
+        for (auto* k : e.getChildWithTagNameIterator ("Kept"))
+        {
+            KeptSettings one;
+            auto* described = k->getChildByName ("PLUGIN");
+
+            if (described != nullptr && one.plugin.loadFromXml (*described) && one.state.fromBase64Encoding (k->getStringAttribute ("state"))
+                && ! one.state.isEmpty() && ! (hasPlugin && isSamePlugin (one.plugin, desc)) && ! pluginSettingsKept (m, one.plugin)
+                && (int) m.kept.size() < Member::mostKept)
+                m.kept.push_back (std::move (one));
+        }
+    }
+
     // The hi-hat's notes in the kit these settings hold (a scene can bring another kit), from the stored text:
     // the plugin itself isn't asked. Only looked at for a drummer with pedal settings of their own.
     if (hasPlugin && m.hatPedal.follow && desc.name.containsIgnoreCase ("Superior Drummer"))
@@ -3529,7 +3682,7 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
         if (m.plugin)
             clearPlugin (m);
     }
-    else if (m.plugin && m.loadError.isEmpty() && m.plugin->createIdentifierString() == desc.createIdentifierString())
+    else if (keepsItsPlugin (m, desc))
     {
         // Same plugin as now: keep it running and just hand it the scene's settings, if they differ.
         if (auto* p = m.processor())
@@ -3682,24 +3835,92 @@ void Engine::updateScene (int index)
     }
 }
 
-void Engine::recallScene (int index)
+/*  Whether an instrument that is read from a band or a scene naming this plugin keeps the plugin it has (readMember
+    then only hands it the settings) instead of loading one. One test for readMember and for sceneRefusedNow, so
+    the judge and the recall cannot disagree. A plugin still loading with the same description counts as the same. */
+static bool keepsItsPlugin (const Member& m, const PluginDescription& named)
 {
+    return m.plugin && m.loadError.isEmpty() && m.plugin->createIdentifierString() == named.createIdentifierString();
+}
+
+String Engine::sceneRefusedNow (int index) const
+{
+    auto* scene = scenes[index];
+
+    if (scene == nullptr || pluginChangesAllowed())
+        return {};
+
+    const auto& band = *scene->band;
+    const auto saved = [&band] (int id) -> const XmlElement*
+    {
+        for (auto* e : band.getChildWithTagNameIterator ("Member"))
+            if (e->getIntAttribute ("id") == id)
+                return e;
+
+        return nullptr;
+    };
+    const auto whose = [this] (const Member& m)   { auto* owner = m.ownerId != 0 ? find (m.ownerId) : nullptr; return owner != nullptr ? owner->name : m.name; };
+
+    for (auto* m : members)
+    {
+        const auto* e = saved (m->id);
+
+        // gone from the scene, or another kind under the same id (which is removed and made anew)
+        if (e == nullptr || (InstrumentType) jlimit (0, 4, e->getIntAttribute ("type")) != m->type)
+            return "This scene removes " + whose (*m) + ". Press Stop first.";
+
+        PluginDescription named;
+        auto* pluginXml = e->getChildByName ("PLUGIN");
+        const auto hasPlugin = pluginXml != nullptr && named.loadFromXml (*pluginXml);
+
+        if (hasPlugin ? ! keepsItsPlugin (*m, named) : m->plugin.has_value())
+            return "This scene changes " + whose (*m) + "'s plugin. Press Stop first.";
+    }
+
+    // Which instrument a player has live: a band take has no track for one on standby, which is why `live` is
+    // refused during a take everywhere else. (Its own reason, apart from the two above: architect's addition, to be
+    // confirmed by the owner; this loop is all there is to take out.)
+    for (auto* m : members)
+        if (const auto* e = saved (m->id); m->ownerId == 0 && e != nullptr && e->getIntAttribute ("active", 0) != m->activeId)
+            return "This scene changes what " + m->name + " plays. Press Stop first.";
+
+    for (auto* e : band.getChildWithTagNameIterator ("Member"))
+        if (find (e->getIntAttribute ("id")) == nullptr)
+        {
+            const auto* owner = e->getIntAttribute ("owner", 0) != 0 ? saved (e->getIntAttribute ("owner", 0)) : nullptr;
+            return "This scene adds " + (owner != nullptr ? owner : e)->getStringAttribute ("name") + ". Press Stop first.";
+        }
+
+    return {};
+}
+
+bool Engine::recallScene (int index)
+{
+    if (const auto why = sceneRefusedNow (index); why.isNotEmpty())
+    {
+        notice = why;   // (the same words for the keys, the setlist's buttons and a test copy's `scene`)
+        noticeUntil = Time::getMillisecondCounterHiRes() + 8000.0;
+        sendChangeMessage();
+        return false;
+    }
+
     if (auto* scene = scenes[index])
     {
         currentScene = index;
         applyBandXml (*scene->band, false, true);
+        return true;
     }
+
+    return false;
 }
 
-void Engine::stepScene (int delta)
+bool Engine::stepScene (int delta)
 {
     if (scenes.isEmpty())
-        return;
+        return false;
 
     const auto next = currentScene < 0 ? 0 : jlimit (0, scenes.size() - 1, currentScene + delta);
-
-    if (next != currentScene)
-        recallScene (next);
+    return next != currentScene && recallScene (next);
 }
 
 void Engine::renameScene (int index, const String& name)
@@ -3752,6 +3973,10 @@ bool copyWhole (const File& from, const File& to)
 
 void Engine::save()
 {
+    // (how long this took, for whoever asks: every running plugin is asked for its settings here, on the message thread)
+    const auto began = Time::getMillisecondCounterHiRes();
+    const ScopeGuard timed { [this, began] { lastSaveMs = Time::getMillisecondCounterHiRes() - began; } };
+
     // The first save of a band read from before places: the file as it was is kept once, beside it, before it is written over.
     // An earlier backup is never replaced (the oldest is the one from before places).
     const auto sessionFile = dataDir.getChildFile ("session.xml");

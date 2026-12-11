@@ -412,6 +412,19 @@ private:
     and Engine::loadPluginAgain tries again with both. Message thread only. */
 enum class LoadFailure { none, missing, failed };
 
+/*  One plugin's settings, kept with an instrument that has had that plugin and now has another (or none), so that
+    changing Tone King to Nolly and back loses nothing (Member::kept, Engine::choosePlugin; docs/architecture.md
+    section 6). Message thread only. */
+struct KeptSettings
+{
+    PluginDescription plugin;
+    MemoryBlock state;
+};
+
+/** Whether two descriptions are the same plugin, wherever its file is: format name and unique id agree. The one test
+    for "the same plugin" in kept settings and in Engine::loadPluginAgain's search for a plugin in another folder. */
+bool isSamePlugin (const PluginDescription&, const PluginDescription&);
+
 struct Member
 {
     int id = 0;
@@ -443,6 +456,13 @@ struct Member
     LoadFailure loadFailure = LoadFailure::none;   // set with loadError, and cleared with it
     int loadSerial = 0;
     MemoryBlock pendingState;            // plugin state kept while the plugin isn't instantiated
+
+    /*  The settings of plugins this instrument had before, most recent first, at most mostKept (the oldest goes).
+        Never the plugin it has now (Engine::assignPlugin drops the set of the plugin that arrives). Written with a
+        whole band and a saved player, not with a scene. Changed only by Engine::choosePlugin, assignPlugin and
+        readMember. */
+    std::vector<KeptSettings> kept;
+    static constexpr int mostKept = 8;
 
     int inputChannel = 0;                // device input feeding the plugin, -1 for none
     float gainDb = 0.0f;
@@ -669,8 +689,16 @@ public:
         a take is recorded: only the picture changes. Returns why not, or ok (same: nothing to do). */
     stage::Move setStation (Member& player, const String& station);
     bool canUndoMove() const;
-    String undoMoveName() const;                            // "Undo move Yash"
+    String undoMoveName() const;                            // "Undo move Yash"; for a picture "Undo picture of Tele"
     bool undoMove();
+    /** How an instrument looks in the rooms (Member::model, an index into art::models for its type). Only a picture:
+        no sound, mix, phone or take reads it. Refuses a picture its type does not have (an electric guitar is not
+        given the acoustic's, nor the other way: that is another instrument), and any change while the
+        band is recorded or counted in (the sidebar has one rule for all it offers). Returns whether it changed.
+        Undoable in the same list as Stands at's moves (undoMove, canUndoMove, undoMoveName): Cmd Z on the Stage
+        takes back whichever was done last. A picture step can be taken back while the instrument is still in the
+        band and still has the picture the step gave it. */
+    bool setPicture (Member& instrument, int model);
     /** Where a new player who plays that would stand, wanting that place if it is free (the Add player sheet's line).
         Empty: they would not be in the room. */
     String wouldStandAt (InstrumentType, const String& wish = {}) const;
@@ -756,6 +784,16 @@ public:
         the input stays exactly as it was saved, "No input" included.
     */
     void assignPlugin (Member&, const PluginDescription&, MemoryBlock state = {}, bool restoring = false);
+    /** A person's choice of plugin for an instrument (the Stage's sidebar, the older menu, a phone's `plugin`); null:
+        No plugin. The outgoing plugin's settings are kept with the instrument (Member::kept) and the chosen plugin
+        gets the set kept for it, if there is one. Returns whether anything was done: not while the band is recorded
+        or counted in (pluginChangesAllowed), and not for the plugin already there, running or loading. The plugin
+        already there but missing or failed is tried again with its settings, as loadPluginAgain. Every other way a
+        plugin arrives (a session, a scene, a saved player) is assignPlugin and keeps nothing. Reads the outgoing
+        plugin's settings on the message thread, as a save does. Message thread only. */
+    bool choosePlugin (Member&, const PluginDescription* wanted);
+    /** Whether choosing that plugin for this instrument would give settings back (the sidebar's "settings kept"). */
+    static bool pluginSettingsKept (const Member&, const PluginDescription&);
     /*  A plugin that is missing or failed to load, tried again: the same description and the settings kept for it
         since the band was read (which a second failure keeps too, and a save writes out again), as the band has
         them: inputs and "No input" stay as they are. False, and nothing done, unless the member has a plugin
@@ -768,6 +806,8 @@ public:
         goes mid-take changes both, and the rest of the take is out of time with its beginning for everybody
         (architect's review of 4888a2c). Message thread only. */
     bool pluginChangesAllowed() const;
+    bool pretendTake = false;            // a test copy only (Remote's `pretendTake`): pluginChangesAllowed answers as during a take, with no take and no audio device needed
+    double lastSaveMs = 0.0;             // how long the last save() took on the message thread (a test copy's /state says it)
     void clearPlugin (Member&);
     /*  The members' plugin editors: in a window of their own, or handed to the Stage. Everything that makes,
         pictures, presses or closes one goes through here (PluginEditors.h). */
@@ -937,8 +977,18 @@ public:
 
     int addScene();                      // snapshots the band as a new scene at the end of the setlist
     void updateScene (int index);        // overwrites a scene with the band as it is now
-    void recallScene (int index);
-    void stepScene (int delta);          // next (+1) or previous (-1) scene in the setlist
+    /*  Why this scene cannot be recalled now, or nothing. While the band is recorded or counted in a scene is
+        recalled as at any other time unless the take could not survive it: it would load, change or remove a
+        player's plugin (another than the one running, none where there is one, one where there is none, or the same
+        one where it is missing or failed and would be loaded), add or remove a player or an instrument (or bring one
+        of another kind under the same id), or change which instrument a player has live. Reads the scene against
+        the band and changes nothing; the first reason in the band's order, with the player's name. Empty whenever
+        pluginChangesAllowed(). (docs/architecture.md section 5; architect's review of c99375f.) */
+    String sceneRefusedNow (int index) const;
+    /*  Both ask sceneRefusedNow first. Refused: nothing changes, currentScene stays, the reason goes into `notice`
+        (never half a scene). They say whether a scene was recalled. */
+    bool recallScene (int index);
+    bool stepScene (int delta);          // next (+1) or previous (-1) scene in the setlist
     void renameScene (int index, const String& name);
     void deleteScene (int index);
     void moveScene (int index, int delta);
@@ -969,8 +1019,8 @@ private:
     void applyBandXml (const XmlElement&, bool withVelocityCurves = true, bool keepPlaces = false);   // keepPlaces: a scene recall (players already here keep their places)
     void seatEveryone();                 // StagePlaces' seat over the band as it is now (from touch); says who was seated without being moved
     void rememberSeats();
-    struct StationMove { String uid, otherUid, from, to; uint64 serial = 0; };
-    std::vector<StationMove> moveUndo;   // Stands at's moves, the last at the back
+    struct StationMove { String uid, otherUid, from, to; uint64 serial = 0; int pictureFrom = -1, pictureTo = -1; };   // pictureTo >= 0: a picture step (uid: the instrument's)
+    std::vector<StationMove> moveUndo;   // Stands at's moves and setPicture's steps, the last at the back
     uint64 stageUndoSerial = 0;          // counts moves and pedal gestures together: the later of the two lists' last is the one Undo offers
     struct PedalBook;                    // (PluginPedals.cpp) each plugin's parameters by name, the gesture in hand, the gestures to undo
     mutable std::shared_ptr<PedalBook> pedalBook;

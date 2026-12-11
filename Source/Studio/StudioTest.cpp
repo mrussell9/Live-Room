@@ -526,6 +526,16 @@ private:
 
             lastMove = moveWord (engine.setStation (*owner, w[2]));
         }
+        else if (verb == "picture")
+        {
+            // picture <instrument id> <model>: how it looks (Engine::setPicture); the answer goes in the places dump as lastMove
+            auto* m = engine.find (w[1].getIntValue());
+
+            if (m == nullptr)
+                return "no such instrument: " + w[1] + "\n";
+
+            lastMove = engine.setPicture (*m, w[2].getIntValue()) ? "changed" : "refused";
+        }
         else if (verb == "undomove")
         {
             lastMove = engine.undoMove() ? "undone" : "nothing";
@@ -553,6 +563,16 @@ private:
                 }
 
             root->setProperty ("players", players);
+
+            {
+                auto* pictures = new DynamicObject();   // every instrument's picture, by id (Member::model)
+
+                for (auto* m : engine.members)
+                    pictures->setProperty (String (m->id), m->model);
+
+                root->setProperty ("pictures", var (pictures));
+            }
+
             root->setProperty ("canUndo", engine.canUndoMove());
             root->setProperty ("undoName", engine.undoMoveName());
             root->setProperty ("lastMove", lastMove);

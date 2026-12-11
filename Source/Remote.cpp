@@ -1548,6 +1548,15 @@ String Remote::describeBand() const
             set (row, "midiInput", m->midiInput);
             set (row, "midiInputAway", engine.midiInputAway (*m));
             set (row, "plugin", m->plugin ? m->plugin->name : String());
+
+            {
+                Array<var> kept;   // the plugins it holds settings for, most recent first: names only, never the settings
+
+                for (const auto& k : m->kept)
+                    kept.add (k.plugin.name);
+
+                set (row, "kept", kept);
+            }
             set (row, "loading", m->loading);
 
             if (auto* p = m->processor())   // (how many outputs its plugin has: a drum plugin can have one per drum)
@@ -1656,6 +1665,9 @@ String Remote::describeBand() const
     // aid for driving a test copy, and nothing a phone in the room uses or should be told.
     if (engine.timeline.describe != nullptr && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
         set (root, "studio", engine.timeline.describe());
+
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+        set (root, "saveMs", engine.lastSaveMs);   // (a test copy only: how long the band's last save took)
 
     return JSON::toString (root, true);
 }
@@ -1869,20 +1881,20 @@ void Remote::apply (Engine& engine, const var& command)
         if (! engine.pluginChangesAllowed())
             return;
 
+        // Engine::choosePlugin, as a choice on the Mac: the outgoing plugin's settings are kept with the instrument
+        // and the chosen one gets back the set kept for it. The plugin already there: nothing happens.
         const auto name = command["name"].toString();
 
         if (name.isEmpty())
         {
-            engine.clearPlugin (*thing);
+            engine.choosePlugin (*thing, nullptr);
         }
         else
         {
             for (const auto& choice : engine.pluginChoices (thing->type))
                 if (choice.name == name)
                 {
-                    if (! (thing->plugin && thing->plugin->name == name))
-                        engine.assignPlugin (*thing, choice);
-
+                    engine.choosePlugin (*thing, &choice);
                     break;
                 }
         }
@@ -1985,11 +1997,17 @@ void Remote::apply (Engine& engine, const var& command)
         // developer aid, only in a test copy: a member with no plugin and no input, for measuring the engine itself
         engine.addMember (InstrumentType::vocals);
     }
+    else if (action == "pretendTake" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: what is refused during a take, judged without one (a Mac whose audio
+        // device is not running cannot start a take)
+        engine.pretendTake = (bool) command["on"];
+    }
     else if (action == "scene" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {
         // developer aid, only in a test copy: {n: -1} keeps the band as a new scene, {n: 0...} recalls one
         if ((int) command["n"] < 0)   engine.addScene();
-        else                          engine.recallScene ((int) command["n"]);
+        else                          engine.recallScene ((int) command["n"]);   // (refused, with the reason in the notice, if a take being recorded could not survive it)
     }
     else if (action == "windowClose" && thing != nullptr)
     {

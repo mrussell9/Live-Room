@@ -146,7 +146,7 @@ These are ignored by the real app. They also cannot be reached from another mach
 | `studio` | `do`, ... | `Studio::Impl::command` (below) |
 | `drumWriteFile` | `id`, `file` | replaces Superior Drummer's settings text from a file |
 | `plainMember` | | adds a plugin-less vocals member |
-| `scene` | `n` (-1 = add) | add or recall a scene. **Only in a test copy** (a developer aid in `Remote.cpp`; the installed app's phones have no scene command). Decided 2026-12-11, not in the code yet (plugin-host): while the band is recorded or counted in, a recall that would change a player's plugin, the players themselves or who is live is refused whole and `Engine::notice` says why; any other recall works as always (docs/architecture.md section 5). Adding a scene is always allowed |
+| `scene` | `n` (-1 = add) | add or recall a scene. **Only in a test copy** (a developer aid in `Remote.cpp`; the installed app's phones have no scene command). In the code (`Engine::sceneRefusedNow`; a test copy also has `pretendTake` {`on`}, which makes the engine answer as during a take): while the band is recorded or counted in, a recall that would change a player's plugin, the players themselves or who is live is refused whole and `Engine::notice` says why; any other recall works as always (docs/architecture.md section 5). Adding a scene is always allowed |
 | `drumHit` | `note`, `vel`, `choke`, `ms` | as if a kit note arrived (`DrumHits`, `HatTrace`) |
 | `drumPedal` | `at`, `ms` | as if the hi-hat pedal moved |
 | `midiInput` | `id`, `device` | `setMidiInput` ("" none, "*" all) |
