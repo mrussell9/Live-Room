@@ -12,6 +12,8 @@ The owner tried the real plugin windows inside the Stage in a test copy and chos
 
 **Design only; nothing here is built.** Where S and R, Q or P differ, S wins. S11 says what still holds. Mockup: `Design/mockups/rig-screen.html`. It shows the plugins' own pictures only on a Mac that has `build-art/handoff/plugin-embed/`; they carry makers' names and are not in git. Without them a plain box stands in.
 
+**Reviewed by the beginner-advocate on 2026-12-10;** their points are worked in, the largest in S3.1.
+
 **Measured by plugin-host** (commit 216844a, `Tests/plugin_embed.py`, a test copy) and used below:
 
 | Fact | Number |
@@ -58,7 +60,7 @@ It covers the whole Stage below the toolbar, the full width of the window.
 | 1440 x 900 (the owner's) | 663, 82 % | **738, 92 %** | 778, 97 % |
 | 1920 x 1080 | 843, 100 % | **918, 100 %** | 100 % |
 
-- **Thin strip, recommended.** While a player's screen is open the strip is one 40 pt row: per player the identity stripe, name, warning dot, **M** and the live instrument's meter. A click goes to that player. It keeps what a band needs (who is playing, who is muted, who has a problem, one click to the next player) and gives the plugin 88 pt. It is thin for **every** player's screen, so it never changes height between players.
+- **Thin strip, recommended.** While a player's screen is open the strip is one 40 pt row: per player the identity stripe, name, warning dot, **M** (at least 9 pt from the name, so that a click on one does not hit the other) and the live instrument's meter. Short of room the meter narrows; the name is never cut. A click goes to that player. It keeps what a band needs (who is playing, who is muted, who has a problem, one click to the next player) and gives the plugin 88 pt. It is thin for **every** player's screen, so it never changes height between players.
 - **Not hidden.** Another 5 % for Superior Drummer is not worth losing the way to the next player and everybody's meters.
 - **Header not merged into the toolbar.** The toolbar is full at 1240, and scenes, Next and Record take are needed while a sound is being set.
 - A four-pixel gain: the header is 32, the height of every toolbar, not the trial's 36.
@@ -73,7 +75,7 @@ It covers the whole Stage below the toolbar, the full width of the window.
 
 **Superior Drummer is fitted by its own Scale first** (View menu), if the test shows that Live Room can use it: its words are then drawn sharp, not shrunk. The sizes above are the space it has either way. Where its Scale does not reach, Live Room draws it smaller, as in the trial and the mockup. The strip stays for the drummer too (settled 2026-12-10): without it there would be only 5 points more.
 
-Superior Drummer is never drawn larger than its own size; from a window 967 high it is whole. When Live Room draws it smaller, the **help line** of Own window says by how much (S10); the button reads only "Own window", because "Own window · 62 %" reads as one thing. At 62 % its small words are hard to read and its own window is the cure, so then the button keeps its words at every width.
+Superior Drummer is never drawn larger than its own size; from a window 967 high it is whole. When Live Room draws it smaller, the button reads **Open full size** at every width, and its help line says by how much (S10). At 62 % its small words are hard to read, and its own window is the cure.
 
 **The bare sides** are plain `--lr-bg-1` ground, the plugin centred between them. Not the room behind, not a blur, no controls: the plugin's own ground is near black and anything livelier beside it competes with it. A click there does nothing (a near miss of a knob must not throw anyone out). When Player settings opens, it takes the right side first.
 
@@ -91,26 +93,42 @@ Left to right, one row, 32 pt, `--lr-bg-3`:
 |---|---|---|
 | **‹ Whole room** | A default button with a chevron. Always first, always visible: with a plugin holding the keyboard, Escape cannot be counted on | Selection |
 | **Name** | Stripe, name | |
-| **Instruments** | One tab per instrument, a green dot on the live one, an orange or red dot for a warning. A click **shows** that instrument's plugin; it does not make it live. One instrument: plain text, no tab. More than fit: a menu | Selection |
-| **Make live** | Only when the instrument shown is on standby: "Standby · **Make live**". Grey while a take is recorded | The marker's live light |
-| **Plugin** | A menu: every plugin for this kind of instrument, No plugin. Grey while a take is recorded | Player settings' Plugin row, moved here |
-| **Preset** (a kit: **Kit**) | A menu of the plugin's presets, the one in use ticked, "edited" in grey when it was changed. Left out when the plugin has none we can read | The phones' preset list and command (`presets::load`, Superior Drummer's kit presets). The desktop only reads it today |
-| **Own window** | Opens the plugin at its own size in its own window (S5) | `openEditor`, Cmd Return |
+| **Instruments** | One tab per instrument. The shown one is **underlined, not lit**, because showing an instrument does not switch it on. A green dot is live, a hollow one is standby with the word "standby", an orange one needs fixing. One instrument: its name and dot, no underline | Selection |
+| **M** | Mute for everyone, beside the instrument and **not** beside the Main mix. Checked in the engine: it silences the instrument in the Main mix **and in every headphone mix**; its own track is still recorded, because that is taken before the mute. Help: "**Mute for everyone.** Nobody hears Yash's electric, in the room or in any headphones. A take still records it." | `setMuted` |
+| **Sound** (caption) | A menu: every plugin for this kind of instrument, No plugin. Grey while a take is recorded | Player settings' Plugin row, moved here |
+| **Preset** (caption) | A menu of the plugin's presets (Superior Drummer: its kits), the one in use ticked, "edited" in grey when it was changed. Left out when the plugin has none we can read | The phones' preset list and command (`presets::load`, Superior Drummer's kit presets). The desktop only reads it today |
+| **Own window** | Opens the plugin in its own window (S5). While Live Room draws it smaller it reads **Open full size** | `openEditor`, Cmd Return |
 | *(space)* | | |
-| **Mix** | The headphones link: opens the Mixes tab on their mix | The marker's Mix link |
-| **In the Main mix**: M, a short fader, dB | How loud this instrument is in the Main mix. Help: "The level in the Main mix. Headphones have their own mixes." | `setGainDb`, mute for everyone |
-| **Player settings** | Opens and closes the panel. An orange dot when something in it needs fixing | |
+| Headphones icon, **Yash's mix** | Opens the Mixes tab on their mix. **An orange dot here when no headphones are chosen,** since that is where they are chosen | The marker's Mix link |
+| **In the Main mix**: a short fader, dB | How loud this instrument is in the Main mix. Help: "The level in the Main mix. Headphones have their own mixes." | `setGainDb` |
+| **Player settings** | Opens and closes the panel; lit whenever the panel is open. In a narrow window a person icon, never a second gear. An orange dot only for what is fixed in it (the input) | |
 
-**What gives way, in this order:** the words "In the Main mix"; Preset to 110 wide, Plugin to 140 (names cut with "…", whole in the help line); Own window (unless the plugin is drawn smaller) and Player settings to their icons; the instrument tabs to a menu. Never: Whole room, the name, M, the level. At 1240 with three instruments this all fits.
+**What gives way, in this order:** Sound and Preset, down to 84 wide (names cut with "…", whole in the help line); the words of Player settings and, unless it reads Open full size, of Own window; with three instruments or more, the word "standby" on the tabs that are not shown. **Never: Whole room, the name, M, the words "In the Main mix", the level.** Checked in the mockup: three instruments fit at 1240.
 
-**One home per setting.** Plugin, Preset and Own window **leave** Player settings. The Main mix level is the exception: its home is the Mixes tab, and here it would be a second control of the same value. *Recommended all the same*, because "turn me down a bit" is what people reach for right after changing a sound; it is the owner's rule, so it is the owner's call (S14). If no: the same place shows the level as a reading that links to the Mixes tab, and M stays.
+**One home per setting.** Plugin, Preset and Own window **leave** Player settings. The Main mix level is the exception: its home is the Mixes tab, and here it would be a second control of the same value. *Recommended all the same*, because "turn me down a bit" is what people reach for right after changing a sound; it is the owner's rule, so it is the owner's call (S14). If no: the same place shows the level as a reading that links to the Mixes tab.
+
+### S3.1. What needs fixing is always said
+
+A take must not lose a player unnoticed, and with a plugin open a dot is not enough. So the **help line** carries it, on every tab, at its left end, on a dark orange ground:
+
+> ● Priya's keys will not be recorded: no plugin chosen. <u>Choose a plugin</u>   <u>1 more</u>
+
+- **It costs no height.** The help line is already there on every tab. Over the bare sides it would not fit (Mantra at 1440 leaves 106 each); as a line of its own under the header it would take 24 from every plugin (Superior Drummer 62 to 59 % at 1240 x 660). It does not cover the help either: that goes on to its right. It comes back while there is something to say even if the person has hidden it, as a Studio message does today.
+- **Which problems.** Everything of the player whose screen is open (no input, no headphones, no sound, a plugin that failed or is missing, a device not connected); and, on every screen, **any** player a take would leave out or record without their sound. Another player's missing headphones stay a dot and a line in the strip.
+- **One at a time:** this player's first, then the others in strip order. **1 more** opens a menu of them all.
+- **A click goes to the fix:** Player settings at Input; the Sound menu; the Mixes tab with Hears through open.
+- **Before a take:** "... **will not be recorded:** no input chosen. Choose an input". **During one:** "... **is not being recorded:** no input chosen. **Press Stop, then choose an input.**" without a link, as the choice is grey then. Live too late: "... it went live after the take began. The next take records it."
+- **It never stops anybody.** Record take works as always and asks nothing. Who is left out is the engine's rule (`wouldRecordInBandTake`), which can be asked before a take as well as during one.
+- **In the whole room** the reason also stands under the instrument's name in the strip, as built: "No input chosen". The sentence at the top of the room during a take goes: the help line says it.
+- **Grey, not orange,** in the same place and beside an orange one: a shown instrument on standby, "Yash's acoustic is on standby: nobody hears it. Make live"; a kit set to its module's own sound while Superior Drummer is shown, "You hear the drum module, not Superior Drummer."
+- **Orange, not red,** for a failed plugin: red is for recording and clipping.
 
 ### S4. Player settings
 
 **It may be open beside a plugin, and it almost never costs anything:** at the three sizes in S2 the Neural DSP plugins and Superior Drummer fit beside the 300 pt panel at full height. Only Mantra gets smaller, and only at 1440 x 900 (1140 x 686 instead of 1227 x 738).
 
 - **Closed at first,** since the header has what one changes often. Its state is kept while the app runs.
-- **Opens by itself** when a warning is clicked ("No input chosen" opens it at Input), and for a player without a plugin (S6).
+- **Opens by itself** when the line in S3.1 is clicked ("No input chosen" opens it at Input), and for a player without a plugin (S6).
 - **Holds:** the player's name; Stands at; the instruments with live / standby and Add instrument or microphone; the instrument's name; Input (and MIDI monitor...); Kit setup (Drum pads..., Hi-hat pedal...); Amp shown; Save player; Remove....
 - **Gone from it:** Plugin, Preset, Window (S3).
 - It is a panel of the player's screen, under the header; closing it no longer leaves the player.
@@ -127,13 +145,13 @@ A plugin's window is a native view: whatever Live Room paints is **under** it. I
 | Menus from the header, toolbar, strip | Windows of their own, above the plugin. Nothing to do |
 | Small panels that point at their button (scenes, phones, MIDI monitor, limiter) | Open in windows of their own while a plugin shows (patch 0002's `callOut`) |
 | A question (Remove..., Forget, unsaved) and any sheet that covers the Stage | The picture, dimmed with the rest. The plugin returns on the answer |
-| **Add player** | The screen slides away first: the sheet belongs to the whole room |
+| **Add player** | The screen slides away first: the sheet belongs to the whole room. **Add ends on the new player's screen**, where S3.1 says what they still need |
 | Tooltips and notices | This design has none over the plugin: the help line has both. (plugin-host's rule: a tip that is needed is a desktop window) |
 | Dragging | Nothing is dragged across a player's screen |
 | The plugin makes itself another size | It is fitted to the space again and centred |
 
 **One view per plugin: here, or in its own window, never both.**
-- **Own window** hides it here and opens it there. Here: "**Superior Drummer 3 is open in its own window.**" [**Bring it to the front**] [**Show it here**]. Closing that window brings it back here.
+- **Own window** hides it here and opens it there. Here: "**Superior Drummer 3 is open in its own window.** It is still playing. Close that window to have it here again." [**Bring it to the front**] [**Show it here**]. Closing that window brings it back here.
 - **Selecting a player whose plugin is already in its own window leaves it there** and shows the same message. *This differs from the trial, which took it away:* somebody put it there, perhaps on a second screen.
 - A phone that opens or closes the plugin's window does exactly the same.
 
@@ -145,18 +163,20 @@ Their screen must be worth opening, with only what the engine knows. The body ha
 
 | Who | Headline | Below it |
 |---|---|---|
-| Singer, acoustic, any live instrument | **Zoe plays straight into the room.** (Ben **sings**) | "The sound goes from the audio interface to the headphones and the recording as it is. A plugin can add to it." [**Choose a plugin...**] |
-| Drummer on the module's own sound | **Mason's kit plays its own sound.** | "The drum module makes the sound." [**Choose a plugin...**] |
-| Drums or keys over MIDI, no plugin | **Priya's keys make no sound yet.** | "They send notes, and a plugin turns notes into sound." [**Choose a plugin...**] |
+| Any live instrument; a singer | **Zoe plays without a plugin.** (Ben **sings**) | "The sound goes to the headphones and the recording as it comes in. A plugin can add to it." [**Choose a plugin...**] |
+| Keys or drums with no plugin and no input | **Priya's keys make no sound yet.** | "Choose a keyboard plugin to play through. If the keyboard has sounds of its own, plug it into the audio interface and choose that input instead." [**Choose a plugin...**] |
+| **An instrument on standby,** with no plugin | **Yash's acoustic is on standby.** | "Nobody hears it, and a take does not record it. Make it live to play it instead of the electric." [**Make live**] [**Choose a plugin...**] Of the lines below only Input and Headphones |
 
-Then four lines, each a reading with a green or orange dot, each a link to the one place that changes it. No setting is made here.
+*Corrected:* without a plugin Live Room treats keys and drums as an input, not as MIDI (`Studio::missing`). With no input either, they are **left out of a take altogether**; the earlier "only its notes" was wrong. And a kit on its module's own sound still has Superior Drummer chosen (`hearsModule`), so its screen is Superior Drummer, with S3.1's grey line.
+
+Then four lines, each a reading with a green or orange dot and a link to the one place that changes it: a chevron at the right end, and the whole line lights under the pointer. No setting is made here.
 
 | Line | Right | Not right, and where a click goes |
 |---|---|---|
-| **Input** | Plugged into Input 4 | No input chosen → Player settings, Input |
-| **Signal** | a meter (the channel's level before the Main mix) | "Nothing is coming in yet. Play something." Grey, not orange: silence is not a fault. Muted or on standby it says that instead, because this level is taken after the mute |
+| **Input** | Set to Input 4 (we know what is chosen, not what is plugged in) | No input chosen → Player settings, Input |
+| **Sound coming in** | a meter (the channel's level before the Main mix) | "Nothing yet. Play something." Grey: silence is not a fault. Muted, it says "Muted for everyone", because this level is taken after the mute. **With nothing that could sound: "No sound until you choose a plugin"** |
 | **Headphones** | Hears through Outputs 5 + 6 | No headphones chosen → the Mixes tab, Hears through |
-| **Take** | Will be recorded | Will not be recorded, with its reason → what fixes it. On standby, grey: "Not recorded while on standby". MIDI with no plugin: "Only its notes: there is no sound to record" (the engine takes it into a band take; what that take holds is for qa-tester to confirm) |
+| **Record take** | Will be recorded (during one: Being recorded) | Will not be recorded → what fixes it |
 
 Below: [**Open Zoe's mix**]. Under the meter, when its red light has come on: "Too loud at the input. Turn that input's knob on the audio interface down a little." No tuner and no input gain: the engine has neither.
 
@@ -168,21 +188,23 @@ Below: [**Open Zoe's mix**]. Under the meter, when its red light has come on: "T
 
 | State | In the body | Header and the rest |
 |---|---|---|
-| **Loading** | "**Tone King Imperial MKII X is loading.** It sounds as soon as it is ready." | Plugin reads its name; Preset grey |
-| **Could not be loaded** | "**Yash's electric is silent.** Tone King Imperial MKII X could not be loaded." The stored reason in small grey. [**Choose it again**] [**Choose another...**] | Red dot on the tab, the strip and the name tag |
+| **Loading** | A turning ring (still with Reduce Motion), "**Tone King Imperial MKII X is loading.** Yash's electric is silent until it is ready. The rest of the band can play." | Plugin reads its name; Preset grey |
+| **Could not be loaded** | "**Yash's electric is silent.** Tone King Imperial MKII X could not be loaded." [**Load it again**] [**Choose another...**] "If it fails again, choose another. Your settings are kept until you do." The plugin's own reason is in the help line of Load it again | Orange dot on the tab, the strip and the name tag; S3.1 |
 | **Missing** (not on this Mac) | "**Yash's electric is silent.** Archetype Nolly X is not installed on this Mac." [**Choose another...**] "Install it and open Live Room again, and it comes back with its settings." | The same |
-| **... while a take is recorded** | The same first sentence, then "Press Stop, then choose it again." No buttons | |
+| **... while a take is recorded** | The same first sentence, then "Press Stop, then load it again." No buttons | |
 | **None chosen** | S6 | Plugin reads **No plugin** |
 | **In its own window** | S5 | Own window lit |
 | **Changed from a phone or a scene** | Loading, then the new plugin. The player's screen stays | Help line, 6 s: "Yash's plugin was changed to Archetype Nolly X." |
 | **A setting or preset changed on a phone** | The plugin shows it itself | Preset follows |
-| **Another instrument goes live** | Nothing moves: the instrument shown stays | The green dot moves; "Standby · Make live" comes if it was this one |
+| **Another instrument goes live** | Nothing moves: the instrument shown stays | The green dot moves; S3.1's grey line comes if it was this one |
 | **The instrument shown is removed** | Their live instrument's plugin | |
 | **The player is removed,** or a scene leaves them out | The screen slides away | Help line: "Yash is not in this scene." |
 | **Recording** | The plugin, usable | Plugin, Preset, Make live and Remove... grey. Recording itself is in the top strip and on Stop |
-| **Not being recorded** | If it is this player: a 24 pt orange line under the header, "Yash's electric is not being recorded: no input chosen.", until Stop. It is the one thing that may take height from the plugin | In the whole room: the sentence at the top, as built |
+| **Not being recorded** | S3.1, for any player | |
 
-Two need the engine first, and their buttons are not drawn before: **Choose it again** must load the same plugin *with the settings it had* (they are kept after a failure; nothing loads them today), and **Missing** must be told apart from failed.
+**Load it again** needs nothing new in the engine, by reading: a failed plugin's settings are kept (`pendingState`), and `assignPlugin` takes them, with `restoring` so that "No input" stays. Not tried. **Missing** must be told apart from failed: JUCE can say whether the plugin still exists (`doesPluginStillExist`); the engine has to pass it on. Until it does, a missing plugin reads as failed.
+
+Verbs follow the instrument: Yash's electric **is**, Priya's keys **are**, Mason's drums **are**, Ana's vocals **are**.
 
 ### S8. The still room
 
@@ -201,6 +223,8 @@ One picture, one camera: the whole room, head-on at eye height, as approved, hol
 - **Selection is not drawn in the room:** a selected player's screen covers it. The player last looked at keeps the keyboard's focus ring on their tag.
 - **Tags** as P2 and Q5's whole room: stripe, name, warning dot. They never touch each other (`placeTags`, patch 0001).
 - **The strip** is at its full height (P3) in the whole room, with every instrument and warning.
+- **Add player, drawn** in the mockup as it is built: the free places are lit, the one the new player takes has the blue edge and their name on its pill, and the sheet says "Stands at: **Front middle right**". In a full room: "**Not in the room:** every place is taken. Sam still plays, hears and records as normal."
+- **The strip scrolls** when its entries at 168 do not fit (eight players at 1240, nine at 1440): "1 ›" at the edge, as built. The thin strip shows all nine.
 - **Players not in the room** (a ninth, or a second drummer): no gear, no tag; their entry after the strip's divider, and their screen says under Stands at "Every place is taken. Ben still plays, hears and records as normal."
 - **The pedalboard in the picture** is a picture. Click: the player's screen, like any of their gear.
 - **Gear follows the band:** a new plugin, amp colour or live instrument changes the picture (150 ms crossfade, as built; none with Reduce Motion), seen when one comes back.
@@ -237,13 +261,15 @@ A plugin that has been clicked holds the keyboard. Measured: keys the Neural DSP
 | Whole room | **Whole room.** Back to the whole band. · Click |
 | An instrument's tab | ***Acoustic,*** on standby. · Click: show it here (it does not go live) |
 | Make live | **Make live.** The acoustic sounds instead of the electric. · Click |
-| Plugin | **Plugin.** What makes Yash's sound. · Click: choose another |
+| Sound | **Sound.** The plugin that makes Yash's sound: Tone King Imperial MKII X. · Click: choose another |
 | Preset | **Preset.** Edge of breakup, edited. · Click: choose another |
-| Own window, under 100 % | **Own window.** Superior Drummer is drawn at 62 % here. · Click: open it full size |
+| Open full size | **Open full size.** Superior Drummer 3 is drawn at 62 % here. · Click: open it in a window of its own |
+| Yash's mix | **Yash's mix.** What Yash hears in their headphones. · Click: open it on the Mixes tab |
 | Level | **In the Main mix.** How loud Yash's electric is in the Main mix. Headphones have their own mixes. · Drag |
-| M | **Mute.** Nobody hears Yash's electric. · Click |
+| M | **Mute for everyone.** Nobody hears Yash's electric, in the room or in any headphones. A take still records it. · Click |
 | A thin strip entry | ***John.*** *Warning, if any.* · Click: go to John |
-| The plugin, the bare sides | ***Tone King Imperial MKII X.*** · Whole room, top left: back to the band |
+| The plugin, the bare sides | Click Whole room, top left, to go back to the band |
+| The same, Superior Drummer | Superior Drummer's own record button does not record the band. To record the band: Record take, top right |
 
 Words no longer used: Pedals (the tag), Show pedals, Yash's place (as a view), Heading, Close-up, the pedal controls' names of R12 on the desktop. The phone keeps its own.
 
@@ -290,11 +316,11 @@ So that the code can be cleaned up. **Nothing is to be deleted before the owner 
 5. Superior Drummer drawn smaller: dragging kit pieces, knobs and grooves, not only a click. And first: its own Scale and Size (S2). Can Live Room set it, in which steps, and does it change the own window too?
 6. Presets on the desktop: the menu's list, "edited", and whether the plugin's own window shows a preset we loaded.
 
-**architect / engine:** Choose it again with its settings; Missing told apart from failed (S7); `onPluginGoing` as a real part of the engine; S11's recommendation.
+**architect / engine:** Missing told apart from failed (S7); what each player lacks, asked from any tab (today `StagePanel::soundLine`, inside the Stage); `onPluginGoing` as a real part of the engine; S11's recommendation.
 **stage-artist:** one home picture's layers for the eight places, whole at S8's sizes; the hit masks; each tag's point. No other camera.
 **companion-sync:** the phone's preset command and the header's menu changing one plugin at once.
-**qa-tester:** S5's table, each row with a real plugin; S7's table; the header at 1240 with three instruments; a Backspace in a plugin never offers Remove.
-**beginner-advocate:** is "In the Main mix" clearly not my headphones; is it clear that an instrument's tab shows and does not make live; are S6's four lines understood; is "Mix" beside "In the Main mix" taken for the same thing.
+**qa-tester:** S5's table, each row with a real plugin; S7's table; the header at 1240 with three instruments; a Backspace in a plugin never offers Remove; Load it again brings the settings back, also after a second failure; what a take holds for a player whose plugin failed.
+**beginner-advocate:** reviewed; a second look at S3.1 in the mockup, since it is new.
 
 ### S14. Open for the owner
 
