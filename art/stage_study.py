@@ -4,7 +4,7 @@
 
 The room is art/build_room.py on art/stage/study.json (room.json cleaned: no gobos, floor lamp, clip lamp, stage boxes or
 cue-mixer stand-ins; treatment in a regular pattern; oak boards; warm fixtures). The gear is today's models, built by the
-item builders of art/stage_catalogue.py. Views are named in study.json ("views"); default: all of them.
+builders of art/stage_items.py. Views are named in study.json ("views"); default: all of them.
 Not a catalogue: no layers, masks or plates. Outputs go to <out dir> (use build-art/study, git-ignored).
 Renders refuse to start while the band's installed app is running.
 """
@@ -21,7 +21,7 @@ os.makedirs(OUT, exist_ok=True)
 
 # the room: art/build_room.py on study.json, colour look, no job
 os.environ["LIVEROOM_LOOK"] = "colour"
-os.environ["LIVEROOM_ROOM_JSON"] = os.path.join(HERE, "stage", "study.json")
+os.environ["LIVEROOM_ROOM_JSON"] = os.path.join(HERE, "stage", os.environ.get("LIVEROOM_STAGE_ROOM", "study") + ".json")     # or "equipment"
 saved = sys.argv
 sys.argv = [saved[0], "--", os.path.join(OUT, "tmp"), "16", "0.5", DEVICE, "none"]
 B = {"__file__": os.path.join(HERE, "build_room.py"), "__name__": "build_room"}
@@ -33,16 +33,13 @@ if os.environ.get("LIVEROOM_VIEWS_JSON"):    # extra views for a check, from a s
 if os.environ.get("LIVEROOM_BAND"):           # another band from study.json "bands" (e.g. eight); default: the approved six
     R["band"] = R["bands"][os.environ["LIVEROOM_BAND"]]
 
-# the item builders of art/stage_catalogue.py (its licence check included), without its jobs
-cat = open(os.path.join(HERE, "stage_catalogue.py")).read()
-start = cat.index("# ----------------------------------------------------------------------------- item builders")
-end = cat.index("CUES = {")
+# the item builders, with their licence check
 src = open(os.path.join(HERE, "render.py")).read().split("# ----------------------------------------------------------------------------- render setup")[0]
 src = src.replace("bpy.ops.wm.read_factory_settings(use_empty=True)", "")
 G = dict(B)
 G.update({"radians": math.radians, "cos": math.cos, "Vector": B["Vector"], "np": __import__("numpy"), "math": math, "json": json, "os": os})
-G.update({"__file__": os.path.join(HERE, "stage_catalogue.py"), "__name__": "stage_items", "HERE": HERE, "saved": saved})
-exec(compile(cat[start:end], G["__file__"], "exec"), G)
+G.update({"__file__": os.path.join(HERE, "stage_items.py"), "__name__": "stage_items", "HERE": HERE, "saved": saved})
+exec(compile(open(G["__file__"]).read(), G["__file__"], "exec"), G)
 builder, group = G["builder"], G["group"]
 if os.environ.get("LIVEROOM_AMPS"):
     sys.path.insert(0, HERE)          # the look test's rebuilt amps (art/amps.py), with the Poly Haven maps in that folder
@@ -55,12 +52,24 @@ if os.environ.get("LIVEROOM_AMPS"):
 for o in list(B["OBJS"]["spot"].values()) + [p for ps in B["OBJS"].get("shape", {}).values() for p in ps]:
     o.hide_render = True
 
-rng = __import__("random").Random(11)
+def spot_turns():
+    """Degrees each spot's gear stands off square, as people leave it: fixed per spot, whatever the band. The band of
+    eight's are those of the pictures the owner approved (2026-12-10)."""
+    Random = __import__("random").Random
+    rng, out = Random(11), {}
+    for k in R["bands"]["eight"]:
+        out[k] = rng.uniform(-1.0, 1.0) if k.startswith("d1.") else rng.uniform(-3.5, 3.5)
+    for k in B["SPOT"]:
+        out.setdefault(k, Random("spot " + k).uniform(-3.5, 3.5))
+    return out
+
+
+TURNS = spot_turns()
 for spot, item in R["band"].items():
     s = B["SPOT"][spot]
     off = 0.0
     if os.environ.get("LIVEROOM_LOOKDEV"):      # the look test: gear a few degrees off square, as people leave it
-        off = rng.uniform(-1.0, 1.0) if spot.startswith("d1.") else rng.uniform(-3.5, 3.5)
+        off = TURNS[spot]
     with group("%s_%s" % (spot, item), tuple(s["pos"]), (0, 0, math.radians(s.get("yaw", 0) + off))):
         builder(item)()
 bpy.context.view_layer.update()
@@ -69,7 +78,7 @@ VARIANTS = ["nolly", "toneking", "darkglass:b7k", "darkglass:vdu"]
 if os.environ.get("LIVEROOM_AMPS"):
     # before any board is built: every place's board, for every plugin, clear of the riser, the walls, every spot and
     # every other board, and wholly on one rug or off them all; every spot wholly on one rug or off them all
-    fails = pedals.check_places(R, B["SPOT"], VARIANTS, R["rugs"])
+    fails = pedals.check_places(R, B["SPOT"], VARIANTS, R["rugs"]) if R.get("checkPlaces", True) else []
     if fails:
         raise SystemExit("PLACE CHECK FAILED:\n  " + "\n  ".join(fails))
     print("PLACE CHECK: %d floor places at their fullest x %d board variants, %d spots: clear" % (
@@ -99,13 +108,13 @@ if os.environ.get("LIVEROOM_AMPS"):
     bpy.context.view_layer.update()
 
 
-def bronze_cymbals():
+def bronze_cymbals(objs=None):
     """The kit model shares one flat grey "Metal" between its cymbals and its hardware, which renders chalk white:
     the cymbals (its "Circle" discs of Metal, 0.3 m across or more) become brushed bronze, the hardware darker chrome."""
     bronze = G["pbr"]("study_bronze", (0.62, 0.40, 0.15), rough=0.32, metallic=1.0, aniso=0.5)
     chrome = G["pbr"]("study_chrome", (0.55, 0.55, 0.57), rough=0.22, metallic=1.0)
     n = 0
-    for o in bpy.data.objects:
+    for o in objs or bpy.data.objects:
         if o.type != "MESH" or not o.name.startswith(("Circle", "Cylinder", "Cube")):
             continue
         for slot in o.material_slots:
@@ -136,6 +145,9 @@ if os.environ.get("LIVEROOM_LOOKDEV"):     # the look test (art/lookdev.py) on t
     sys.path.insert(0, HERE)
     import lookdev as LOOK
     LOOK.apply(B, G, scene, os.environ["LIVEROOM_LOOKDEV"])
+    if R.get("furnish"):                   # the equipment room's furniture
+        import equipment
+        equipment.furnish(B, G, scene)
 
 if os.environ.get("LIVEROOM_AMPS"):
     # every lead: ends on jacks, unbroken, never into the floor, never crossing itself or looping, never through gear
@@ -156,7 +168,7 @@ if os.environ.get("LIVEROOM_AMPS"):
     uf = R["room"]["usableFloor"]
     bounds = pedals.ccw([(uf["x"][0] - 0.12, uf["y"][0] - 0.1), (uf["x"][1] + 0.12, uf["y"][0] - 0.1), (uf["x"][1] + 0.12, uf["y"][1] + 0.12), (uf["x"][0] - 0.12, uf["y"][1] + 0.12)])
     t0 = time.time()
-    fails = pedals.check_cables(obstacles, bounds) + pedals.check_rugs_built(gear, R["rugs"])
+    fails = pedals.check_cables(obstacles, bounds, stands={k: pedals.solid(v) for k, v in gear.items() if k.endswith(".stand")}) + pedals.check_rugs_built(gear, R["rugs"])
     # in the home view(s), no place's gear may hide another's (leads excepted)
     places = {}
     SIDS = {st["id"] for st in R["stations"]}

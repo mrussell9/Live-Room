@@ -12,6 +12,8 @@
     "plasterFrom": 3.7
   },
   "stageBoxes": false,
+  "safe": [1080, 930, 3840, 1820],
+  "safeNote": "in the 6000 x 3600 master, whose middle is the camera's axis: the whole width of the approved picture (views.home_a), and the height of it that a 1440 x 900 window shows, so the room is there exactly as approved (2026-12-10)",
   "colours": { "plaster": [[0.34, 0.25, 0.17], 0.85], "qrd": [[0.46, 0.31, 0.17], 0.55], "ceiling": [[0.13, 0.075, 0.04], 0.7],
                "panel_oatmeal": [[0.09, 0.085, 0.08], 0.95], "panel_charcoal": [[0.09, 0.085, 0.08], 0.95], "cloud": [[0.36, 0.22, 0.11], 0.6],
                "dado": [[0.17, 0.075, 0.04], 0.45], "slat": [[0.58, 0.39, 0.20], 0.55] },
@@ -73,12 +75,13 @@
       { "rail": [[-1.50, 1.5], [-1.50, 7.8]], "z": 3.55, "kelvin": 2700, "fixtures": [
         { "at": [-1.50, 5.8], "aim": [-2.60, 6.05, 0.5], "watts": 190 },
         { "at": [-1.50, 4.1], "aim": [-3.00, 3.75, 0.5], "watts": 190 },
-        { "at": [-1.50, 2.8], "aim": [-0.75, 2.80, 0.9], "watts": 150 },
-        { "at": [-1.50, 6.4], "aim": [-0.30, 6.00, 0.6], "watts": 220 } ] },
+        { "at": [-1.50, 2.8], "aim": [-0.75, 2.80, 0.9], "watts": 150, "soft": 0.30 },
+        { "at": [-1.50, 6.4], "aim": [-0.30, 6.00, 0.6], "watts": 220 },
+        { "at": [-1.50, 4.9], "aim": [-2.95, 6.40, 0.75], "watts": 90, "cone": 30, "what": "the bass rig's cab (2026-12-10): a little more light, so that it reads" } ] },
       { "rail": [[1.50, 1.5], [1.50, 7.8]], "z": 3.55, "kelvin": 2700, "fixtures": [
         { "at": [1.50, 5.9], "aim": [2.45, 6.15, 0.7], "watts": 180 },
         { "at": [1.50, 4.1], "aim": [3.00, 3.75, 0.5], "watts": 190 },
-        { "at": [1.50, 2.8], "aim": [0.75, 2.80, 0.9], "watts": 150 },
+        { "at": [1.50, 2.8], "aim": [0.75, 2.80, 0.9], "watts": 150, "soft": 0.30 },
         { "at": [1.50, 5.0], "aim": [3.20, 5.45, 0.6], "watts": 170 },
         { "at": [1.50, 6.4], "aim": [0.30, 6.00, 0.6], "watts": 220 },
         { "at": [1.50, 2.6], "aim": [0.00, 4.40, 0.0], "watts": 110 } ] }
@@ -87,7 +90,8 @@
 
   "placesNote": "The places (2026-12-09, the owner: 8 places, the drum riser and 7 floor places): each station is one place, ready to become the app's place table. id: the study's id (code); place: the architect's id; name: what a person reads (Back, Middle or Front, then left or right, as seen in the whole room); takes: the riser takes drummers only, every floor place takes anyone else. A floor place has a spot for every kind of gear (stand, amp, mic and keys; keys stands where the stand, amp and board would, so a keyboard player has keys and a mic, anyone else a stand, an amp, a board and a mic); every spot and every board variant fit at once (stage_study.py checks). The board lies in front of the stand (boards: forward, side, turn), or where boards.<id>.pos puts it (the front middle places: at the player's feet, behind the mic).",
   "stations": [
-    { "id": "d1", "place": "d1", "name": "Drum riser", "where": "Centre, at the back, on the riser", "takes": "drummer", "kind": "drum", "spots": [ { "id": "d1.kit", "kind": "kit", "pos": [0.0, 6.00, 0.20], "yaw": 0 } ] },
+    { "id": "d1", "place": "d1", "name": "Drum riser", "where": "Centre, at the back, on the riser", "takes": "drummer", "kind": "drum", "spots": [ { "id": "d1.kit", "kind": "kit", "pos": [0.0, 6.00, 0.20], "yaw": 0 },
+      { "id": "d1.mic", "kind": "mic", "pos": [-0.62, 6.72, 0.20], "yaw": 0 } ] },
     { "id": "b1", "place": "l1", "name": "Back left", "where": "Left arm, beside the riser", "takes": "anyone but a drummer", "kind": "floor", "spots": [
       { "id": "b1.stand", "kind": "stand", "pos": [-2.25, 5.70, 0.0], "yaw": 28 },
       { "id": "b1.amp", "kind": "amp", "pos": [-3.00, 6.50, 0.0], "yaw": 31 },
@@ -143,6 +147,7 @@
                "v1.stand": "lespaul", "v1.amp": "nolly_rhythm_rhythm", "v1.mic": "mic", "v2.stand": "strat", "v2.amp": "toneking_turquoise", "v2.mic": "mic",
                "g2.stand": "lespaul", "g2.amp": "nolly_crunch_crunch", "g2.mic": "mic", "m1.stand": "es335", "m1.amp": "toneking_red", "m1.mic": "mic",
                "k1.keys": "keys", "k1.mic": "mic" },
+    "empty": {},
     "live0": { "g1.stand": "strat", "g1.amp": "toneking_cream", "v1.mic": "mic" },
     "fullest": { "d1.kit": "drums_blue", "b1.stand": "pjbass", "b1.amp": "darkglass_8x10_b7k", "b1.mic": "mic", "g1.stand": "strat", "g1.amp": "nolly_crunch_lead", "g1.mic": "mic",
                "v1.stand": "lespaul", "v1.amp": "darkglass_8x10_vdu", "v1.mic": "mic", "v2.stand": "strat", "v2.amp": "nolly_rhythm_rhythm", "v2.mic": "mic",

@@ -911,7 +911,62 @@ def darkglass_cab(b, kind):
                 b.turned("jack_hole", [(.0034, .0088)], "amp_gap", 12)
 
 
-AMPS = {}
+def plain_amp(b, kind):
+    """The amp of a player whose plugin the app does not know: nobody's in particular, black, no words, no name.
+    combo: one speaker under a row of knobs; basscab: four speakers with a small head on them."""
+    if kind == "combo":
+        w, h, d, z0, n = .54, .45, .25, 0.0, 1
+    else:
+        w, h, d, z0, n = .60, .62, .38, 0.0, 2
+    t, front, foot = .020, -d / 2, .02
+
+    def panel(iw, ph, pz, y, knobs):
+        b.block("panel", iw - .001, ph, y + .012, y, "panel_iron_dark", cz=pz, r=.001, e=.0005, seg=1)
+        for i in range(knobs):
+            x = (i - (knobs - 1) / 2) * .050 + .010
+            b.scale(x, y - .0002, pz, .0185, "amp_ink_white", size=.0007)
+            b.spun(x, y - .0002, pz, .0140, turn_of(i + 1))
+        b.jack(-iw / 2 + .034, y - .0002, pz)
+        b.toggle(iw / 2 - .038, y - .0002, pz, size=1.1)
+
+    with b.at("plain_" + kind, (0, 0, 0)):
+        H = h - foot
+        b.shell(w, H, d, t, .060, "cover_black", r=.010, edge=.009, z0=foot)
+        iw, top = w - 2 * t, h - t
+        if kind == "combo":
+            panel(iw, .060, top - .030, front + .014, 6)
+            top -= .064
+        gz, gh = (foot + t + top) / 2, top - foot - t
+        b.mesh("liner", [(-iw / 2, front + .0595, foot + t), (iw / 2, front + .0595, foot + t), (iw / 2, front + .0595, top), (-iw / 2, front + .0595, top)], [(0, 1, 2, 3)], "baffle_black")
+        b.see_through("grille", iw, gh, 0, gz, front + .014, "cloth_plain_black")
+        for sz in ((-1, 1) if n == 2 else (0,)):
+            for sx in ((-1, 1) if n == 2 else (0,)):
+                x, z, r = sx * iw * .25, gz + sz * gh * .25, .127 if n == 2 else .150
+                b.baffle(x, front + .044, z, iw / n, gh / n, x, z, r * .99)
+                b.speaker(x, front + .044, z, r)
+        for sx in (-1, 1):
+            for sz, z in ((1, h), (-1, foot)):
+                for sy, y in ((-1, front), (1, d / 2)):
+                    b.corner(sx * w / 2, y, z, sx, sy, sz, "amp_black_steel", L=.036)
+            for y in (front + .05, d / 2 - .05):
+                b.foot(sx * (w / 2 - .06), y, foot)
+            if n == 2:
+                b.side_handle(sx * w / 2, sx, h * .62)
+        if n == 1:
+            for sx in (-1, 1):
+                b.slab("handle_cap", (.050, .030, .010), (sx * .125, 0, h), "amp_black_steel", .0015)
+            b.strap(.102, h + .005, .012, "leather_black2", w=.022, h=.007)
+        else:                                                                  # the head: a low steel box on the cab
+            hw, hh, hd = .44, .100, .26
+            with b.at("plain_head", (0, .02, h + .012)):
+                b.block("head", hw, hh, hd / 2, -hd / 2, "chassis_black", cz=hh / 2, r=.005, e=.003, seg=4, back=True)
+                panel(hw - .030, hh - .026, hh / 2, -hd / 2 - .004, 5)
+                for sx in (-1, 1):
+                    for cy in (-hd / 2 + .04, hd / 2 - .04):
+                        b.foot(sx * (hw / 2 - .05), cy, 0.0, .014, .012)
+
+
+AMPS = {"plain_combo": lambda b: plain_amp(b, "combo"), "plain_basscab": lambda b: plain_amp(b, "basscab")}
 for _c in TK:
     AMPS["tone_king_" + _c] = lambda b, c=_c: tone_king(b, c)
 for _h in HEADS:
@@ -1041,7 +1096,7 @@ def install(RS):
         lead(-.255, -.125, .48, .38, .004)
 
     RS.update(tone_king=tk, nolly_head=lambda kind: nolly_head(to(), kind), nolly_cab=lambda kind: nolly_cab(to(), kind, not RS.get("NOLLY_CAB_LOW")),
-              darkglass_cab=lambda kind: darkglass_cab(to(), kind), cab_top=lambda: CAB["low" if RS.get("NOLLY_CAB_LOW") else "tall"])
+              darkglass_cab=lambda kind: darkglass_cab(to(), kind), plain_amp=lambda kind: plain_amp(to(), kind), cab_top=lambda: CAB["low" if RS.get("NOLLY_CAB_LOW") else "tall"])
     for c in TK:                                   # render.py's table tells its callers which colours there are
         RS["TONE_KING"].setdefault(c, {})
     return RS
@@ -1065,7 +1120,7 @@ def palette():
 
 def boxes():
     """Writes every amp's box and click shapes into art/stage/gear_shapes.json, measured on these shapes. An item's frame is
-    the catalogue's (stage_catalogue.centred: an amp a little to the right of its spot, its lead's side free)."""
+    the catalogue's (stage_items.centred: an amp a little to the right of its spot, its lead's side free)."""
     import json, re
     p = os.path.join(HERE, "stage", "gear_shapes.json")
     doc = json.load(open(p))

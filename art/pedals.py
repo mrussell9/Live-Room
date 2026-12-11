@@ -276,7 +276,9 @@ def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, see
         Fb = Mi @ Vector((F.x, F.y, 0))
         out_x = jack_of(last)[0]
         ob = Mi @ out_x
-        via = [over_edge(ob.x + 0.008), W(ob.x + 0.02, back)]
+        # the same first steps at a place whatever the amp, easing toward the side the lead then takes
+        sx = -1 if amp_via and (Mi @ Vector((*amp_via[0], 0))).x < ob.x else 1
+        via = [over_edge(ob.x + sx * 0.008), W(ob.x + sx * 0.015, back), W(ob.x + sx * 0.034, back + 0.026), W(ob.x + sx * 0.072, back + 0.034)]
         if amp_via:
             via += [tuple(p) for p in amp_via]
         elif Fb.y < back - 0.05:                                    # the amp is behind the board: round its right end
@@ -303,10 +305,38 @@ def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, see
         ib = Mi @ jack_of(first)[0]
         lb = Mi @ Vector((land.x, land.y, 0))
         if lb.y < back - 0.05:                                    # round the board's left end to its back
-            via += [W(min(-bw / 2 - 0.1, lb.x - 0.05), min(lb.y, -bd / 2 - 0.06)), W(-bw / 2 - 0.1, 0.0), W(-bw / 2 - 0.07, back - 0.02)]
-        via += [W(ib.x - 0.03, back), over_edge(ib.x - 0.008)]
+            via += [W(min(-bw / 2 - 0.1, lb.x - 0.05), min(lb.y + 0.04, -bd / 2 - 0.06)), W(-bw / 2 - 0.1, 0.0), W(-bw / 2 - 0.07, back - 0.02)]
+        via += [W(ib.x - 0.072, back + 0.030), W(ib.x - 0.034, back + 0.024), W(ib.x - 0.015, back), over_edge(ib.x - 0.008)]
         leads.append(lead(RS, "lead_in", guitar, first, via, kind_b=end))
     return chain, leads
+
+
+def split_lead(o, at_board, keep):
+    """For the still room's layers: a lead's last stretch at its board (from 9 cm off the deck's edge to the pedal's
+    jack) belongs to the board's picture, the rest to the place's lead picture. Keeps one of the two ("board" or
+    "lead"); they overlap by 2 cm. at_board: the pedal's jack (world). Returns the curve, trimmed, or None."""
+    P = [p.co[:3] for p in o.data.splines[0].points]
+    if (Vector(P[0]) - at_board).length > (Vector(P[-1]) - at_board).length:
+        P.reverse()
+    run, cut_at = 0.0, None
+    floor = min(p[2] for p in P[:60])
+    for i in range(1, len(P)):                                   # from the jack: down to the floor, then 2 cm along it
+        if P[i][2] < floor + 0.004:
+            run += (Vector(P[i]) - Vector(P[i - 1])).length
+            if run > 0.02:
+                cut_at = i
+                break
+    if cut_at is None:
+        raise RuntimeError("%s never reaches the floor by its board" % o.name)
+    P = P[:cut_at + 1] if keep == "board" else P[max(0, cut_at - 2):]
+    cu = o.data
+    cu.splines.clear()
+    sp = cu.splines.new("POLY")
+    sp.use_smooth = True
+    sp.points.add(len(P) - 1)
+    for q, p in zip(sp.points, P):
+        q.co = (*p, 1.0)
+    return o
 
 
 # ----------------------------------------------------------------------------- checks
@@ -439,10 +469,23 @@ def check_rugs_built(groups, rugs):
     return fails
 
 
-def check_cables(obstacles=(), bounds=None, allow_free=()):
+def solid(objs):
+    """A tree of some objects' faces in the room, to measure how near a point comes to them."""
+    from mathutils.bvhtree import BVHTree
+    V, F = [], []
+    for o in objs:
+        if o.type == "MESH" and len(o.data.polygons):
+            n = len(V)
+            V += [o.matrix_world @ v.co for v in o.data.vertices]
+            F += [tuple(n + i for i in p.vertices) for p in o.data.polygons]
+    return BVHTree.FromPolygons(V, F)
+
+
+def check_cables(obstacles=(), bounds=None, allow_free=(), stands=None):
     """Every lead: both ends at a jack's plug, one unbroken tube that never dips into the floor, never crosses
     itself, makes no loop, and (where it lies on the floor away from its ends) passes through no gear outline in
-    `obstacles` ([(name, polygon)]) and stays inside `bounds` (a polygon). Returns a list of failures."""
+    `obstacles` ([(name, polygon)]; between a stand's feet, where `stands` has it as {name: solid()}, it only has to
+    stay clear of the feet themselves) and stays inside `bounds` (a polygon). Returns a list of failures."""
     fails = []
     leads = [o for o in bpy.data.objects if o.type == "CURVE" and o.get("lead")]
     hidden = []
@@ -518,6 +561,10 @@ def check_cables(obstacles=(), bounds=None, allow_free=()):
                 if name == "the riser" and p.z > 0.1:
                     continue
                 if poly and inside(q, poly):
+                    if stands and name in stands:
+                        near = stands[name].find_nearest(p)
+                        if near[0] is None or near[3] > r + 0.004:
+                            continue
                     fails.append(nm + ": lies through %s at (%.2f, %.2f)" % (name, p.x, p.y))
                     break
             if bounds and not inside(q, bounds):
@@ -570,10 +617,17 @@ GUITAR_JACKS = {
 }
 
 
-def guitar_jack(RS, stand_obj, model):
-    """A jack marker at the output of the instrument on a stand group (made by guitar_on_stand)."""
+# Where the still room's leads meet every instrument (2026-12-10): one picture of a place's leads serves all six that may
+# stand there, so they go up behind the lower bout, where every body hides them (the instrument is drawn over the
+# lead). art/stage_catalogue.py's job "order" checks each instrument over each place's leads.
+COMMON_JACK = ((0.090, 0.050, 0.085), (0.45, 0.25, -0.85))
+
+
+def guitar_jack(RS, stand_obj, model, common=True):
+    """A jack marker at the instrument on a stand group (made by guitar_on_stand): the still room's common point, or
+    (common=False) its own output."""
     holder = next(o for o in stand_obj.children_recursive if o.name.startswith("guitar") and o.type == "EMPTY")
-    loc, n = GUITAR_JACKS[model]
+    loc, n = COMMON_JACK if common else GUITAR_JACKS[model]
     RS["PARENTS"].append(holder)
     try:
         return marker(RS, "guitar_" + model, loc, Vector(n).normalized().to_track_quat("Z", "Y").to_euler())
@@ -616,47 +670,52 @@ def _raster(tris, W, H):
     return depth
 
 
-def check_view(scene, cam, places, res=(360, 216), limit=0.03):
-    """In the view of `cam`: for each pair of places ({place: [objects]}), how much of one place's gear the other's
-    hides. Fails when a place's gear hides more than `limit` of another place's silhouette. Leads (curves) are not
-    counted: thin cables may cross. Returns (failures, {(front, behind): fraction})."""
+def depth_map(cam, objs, res):
+    """The nearest depth of some objects (meshes, and leads) per pixel of a res = (w, h) picture from `cam`, inf where
+    there is none: drawn from their triangles, no render."""
     import numpy as np
-    from bpy_extras.object_utils import world_to_camera_view
-    bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
     W, H = res
     Mc = cam.matrix_world.inverted()
     cd = cam.data
     sw = cd.sensor_width
     sh = sw * H / W
-    maps = {}
-    for place, objs in places.items():
-        tris = []
-        for o in objs:
-            if o.type != "MESH" or o.hide_render:
-                continue
-            ev = o.evaluated_get(dg)
-            me = ev.to_mesh()
-            me.calc_loop_triangles()
-            n = len(me.vertices)
-            co = np.empty(n * 3, np.float32)
-            me.vertices.foreach_get("co", co)
-            co = co.reshape(n, 3)
-            M = np.array(Mc @ o.matrix_world, np.float32)
-            with np.errstate(all="ignore"):                     # a few helper objects are scaled to nothing
-                v = co @ M[:3, :3].T + M[:3, 3]
-            z = -v[:, 2]
-            zs = np.maximum(z, 1e-3)
-            px = (v[:, 0] * cd.lens / zs / sw + 0.5) * W
-            py = (0.5 - v[:, 1] * cd.lens / zs / sh) * H
-            tri = np.empty(len(me.loop_triangles) * 3, np.int32)
-            me.loop_triangles.foreach_get("vertices", tri)
-            tri = tri.reshape(-1, 3)
-            P = np.stack([px, py, z], 1)[tri]
-            P = P[(P[:, :, 2] > 0.05).all(1)]
-            tris.append(P)
+    tris = []
+    for o in objs:
+        if o.type not in ("MESH", "CURVE") or o.hide_render:
+            continue
+        ev = o.evaluated_get(dg)
+        me = ev.to_mesh()
+        if me is None or not len(me.vertices):
             ev.to_mesh_clear()
-        maps[place] = _raster(np.concatenate(tris) if tris else np.zeros((0, 3, 3), np.float32), W, H)
+            continue
+        me.calc_loop_triangles()
+        n = len(me.vertices)
+        co = np.empty(n * 3, np.float32)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(n, 3)
+        M = np.array(Mc @ o.matrix_world, np.float32)
+        with np.errstate(all="ignore"):                     # a few helper objects are scaled to nothing
+            v = co @ M[:3, :3].T + M[:3, 3]
+        z = -v[:, 2]
+        zs = np.maximum(z, 1e-3)
+        px = (v[:, 0] * cd.lens / zs / sw + 0.5) * W
+        py = (0.5 - v[:, 1] * cd.lens / zs / sh) * H
+        tri = np.empty(len(me.loop_triangles) * 3, np.int32)
+        me.loop_triangles.foreach_get("vertices", tri)
+        P = np.stack([px, py, z], 1)[tri.reshape(-1, 3)]
+        tris.append(P[(P[:, :, 2] > 0.05).all(1)])
+        ev.to_mesh_clear()
+    return _raster(np.concatenate(tris) if tris else np.zeros((0, 3, 3), np.float32), W, H)
+
+
+def check_view(scene, cam, places, res=(360, 216), limit=0.03):
+    """In the view of `cam`: for each pair of places ({place: [objects]}), how much of one place's gear the other's
+    hides. Fails when a place's gear hides more than `limit` of another place's silhouette. Leads (curves) are not
+    counted: thin cables may cross. Returns (failures, {(front, behind): fraction})."""
+    import numpy as np
+    bpy.context.view_layer.update()
+    maps = {place: depth_map(cam, [o for o in objs if o.type == "MESH"], res) for place, objs in places.items()}
     fails, hidden = [], {}
     for b, db in maps.items():
         area = np.isfinite(db).sum()

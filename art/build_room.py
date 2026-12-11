@@ -46,7 +46,7 @@ def merged(base, over):
     return out
 
 
-if "base" in R:     # e.g. art/stage/study.json: the cleaned room of the camera study, on room.json
+while "base" in R:     # e.g. art/stage/study.json: the cleaned room of the camera study, on room.json
     R = merged(json.load(open(os.path.join(os.path.dirname(ROOM_JSON), R["base"]))), {k: v for k, v in R.items() if k != "base"})
 MW, MH = R["master"]
 SAFE = R["safe"]

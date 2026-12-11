@@ -342,6 +342,9 @@ def apply(B, G, scene, tex):
         o.data.use_shadow = True
         if o.data.type in ("SPOT", "POINT"):
             o.data.shadow_soft_size = max(o.data.shadow_soft_size, 0.06)
+            j = o.name.split(".")[0][5:].split("_") if k == "track" else ()
+            if len(j) == 2:            # a fixture of the study may ask for softer shadows (its lamp's radius, metres)
+                o.data.shadow_soft_size = max(o.data.shadow_soft_size, R["lights"]["tracks"][int(j[0])]["fixtures"][int(j[1])].get("soft", 0.0))
 
     # the sconces wash their wall up and down (as in the owner's reference): a dark bronze cylinder on a small plate,
     # open at both ends, with a spot up and a spot down close to the wall in place of the bare glowing box and its bulb
@@ -531,11 +534,9 @@ def apply(B, G, scene, tex):
     # its side. Front middle right's route is the mirror of Front middle left's. Headphones hang on each stand.
     hp = pbr("headphones", (0.02, 0.02, 0.022), rough=0.45)
     pad = pbr("headphone_pad", (0.025, 0.024, 0.023), rough=0.7, sheen=0.5)
-    for sid, side in (("v1", -1), ("v2", 1)):
-        spot = sid + ".mic"
-        mic = tops.get(spot + "_" + R["band"].get(spot, "")) if spot in R["band"] else None
-        if not mic:
-            continue
+    def mic_leads(sid, mic):
+        """The lead, and the headphones with theirs, of the microphone standing at a front middle place."""
+        spot, side = sid + ".mic", -1 if sid == "v1" else 1
         wall = walls[side]
         m = -side                                         # +1 on the left (the route as drawn), -1 mirrored
         lw = lambda x, y, z: world(mic, x * m, y, z)
@@ -565,9 +566,13 @@ def apply(B, G, scene, tex):
                      lf(0.37, -0.11), lf(0.16, -0.42), (2.4 * side, 2.56), (3.3 * side, 2.32), floor_below(wall["phones"])],
                     r=0.0022, kind_a="none", kind_b="straight")
 
+    for sid in ("v1", "v2"):
+        mic = tops.get(sid + ".mic_" + R["band"].get(sid + ".mic", ""))
+        if mic:
+            mic_leads(sid, mic)
+
     # the keyboard's output: a jack on its back panel, at the end nearest the back wall, to the stage box
-    keys = tops.get("k1.keys_" + R["band"].get("k1.keys", ""))
-    if keys:
+    def keys_lead(keys):
         RS["PARENTS"].append(keys)
         cyl(0.008, 0.003, (0.5, 0.1325, 0.63), (radians(-90), 0, 0), chrome, seg=6)
         kj = pedals.marker(RS, "keys_out", (0.5, 0.135, 0.63), (radians(-90), 0, 0))
@@ -576,7 +581,12 @@ def apply(B, G, scene, tex):
         pedals.lead(RS, "lead_keys", kj, stage["s7"],
                     [world(keys, 0.5, 0.2, 0.4), k0, (k0.x - 0.08, k0.y + 0.55), (1.36, 7.28), (0.55, by - 0.32), floor_below(stage["s7"])])
 
+    keys = tops.get("k1.keys_" + R["band"].get("k1.keys", ""))
+    if keys:
+        keys_lead(keys)
+
     # the overheads: each mic's lead taped along under its boom, down the pole, off the back of the riser to the box
+    before = set(bpy.data.objects)
     rz = R["riser"]
     back_edge = rz["centre"][1] + rz["size"][1] / 2
     for k, f in enumerate([f for f in R["foreground"] if f["kind"] == "overhead"]):
@@ -597,9 +607,13 @@ def apply(B, G, scene, tex):
                      (b.x + side * 0.08, back_edge + 0.14), (sx + (0.12 if b.x > 0 else -0.12), by - 0.3),
                      floor_below(sock)], kind_a="xlr", kind_b="xlr")
 
+    # what the catalogue (art/stage_catalogue.py) needs to lay the same leads for one piece of gear at a time
+    apply.parts = dict(mic_leads=mic_leads, keys_lead=keys_lead,
+                       overheads=[o for o in bpy.data.objects if o not in before or o.name.startswith("oh.d1")])
     strip_logos()
 
-    # a glass on a cork coaster on the riser, by the drummer's left foot
+    # a glass on a cork coaster on the riser, by the drummer's left foot (a study's dressing: the catalogue hides it)
+    before = set(bpy.data.objects)
     rx, ry = R["riser"]["centre"]
     rz = R["riser"]["size"][2]
     gx, gy = rx - R["riser"]["size"][0] / 2 + 0.18, ry - R["riser"]["size"][1] / 2 + 0.2
@@ -613,6 +627,7 @@ def apply(B, G, scene, tex):
     bb = beer.node_tree.nodes["Principled BSDF"]
     bb.inputs["Transmission"].default_value, bb.inputs["IOR"].default_value = 0.85, 1.33
     cyl(0.032, 0.07, (gx, gy, rz + 0.044), m=beer, r2=0.029, seg=48)
+    apply.parts["dressing"] = [o for o in bpy.data.objects if o not in before]
 
 
 # where the makers' names are painted on the downloaded guitars' colour maps: (material, map size, x0, y0, x1, y1),

@@ -329,28 +329,94 @@
    "what": "Amp: Archetype Nolly picture, lead head on lead cab"
   },
   {
-   "id": "darkglass_2x10_b7k",
+   "id": "darkglass_2x10",
    "kind": "amp",
    "source": "own",
-   "what": "Amp: Darkglass Ultimate picture, 2x10 cabinet with the B7K pedal"
+   "what": "Amp: Darkglass Ultimate picture, the pair of 2x10 cabinets"
   },
   {
-   "id": "darkglass_2x10_vdu",
+   "id": "darkglass_8x10",
    "kind": "amp",
    "source": "own",
-   "what": "Amp: Darkglass Ultimate picture, 2x10 cabinet with the VDU pedal"
+   "what": "Amp: Darkglass Ultimate picture, the 8x10 cabinet"
   },
   {
-   "id": "darkglass_8x10_b7k",
+   "id": "plain_combo",
    "kind": "amp",
    "source": "own",
-   "what": "Amp: Darkglass Ultimate picture, 8x10 cabinet with the B7K pedal"
+   "what": "Amp: a plain black combo, for a guitar plugin the app does not know"
   },
   {
-   "id": "darkglass_8x10_vdu",
+   "id": "plain_basscab",
    "kind": "amp",
    "source": "own",
-   "what": "Amp: Darkglass Ultimate picture, 8x10 cabinet with the VDU pedal"
+   "what": "Amp: a plain black bass cabinet and head, for a bass plugin the app does not know"
+  },
+  {
+   "id": "board_toneking",
+   "kind": "board",
+   "source": "own",
+   "what": "Pedalboard: Tone King's pedals"
+  },
+  {
+   "id": "board_nolly",
+   "kind": "board",
+   "source": "own",
+   "what": "Pedalboard: Archetype Nolly's pedals"
+  },
+  {
+   "id": "board_darkglass_b7k",
+   "kind": "board",
+   "source": "own",
+   "what": "Pedalboard: Darkglass's pedals, the preamp in its black finish"
+  },
+  {
+   "id": "board_darkglass_vdu",
+   "kind": "board",
+   "source": "own",
+   "what": "Pedalboard: Darkglass's pedals, the preamp in its silver finish"
+  },
+  {
+   "id": "lead_toneking",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to pedalboard to the Tone King combo"
+  },
+  {
+   "id": "lead_nolly_clean",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to pedalboard to the Nolly clean head"
+  },
+  {
+   "id": "lead_nolly_crunch",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to pedalboard to the Nolly crunch head"
+  },
+  {
+   "id": "lead_nolly_rhythm",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to pedalboard to the Nolly rhythm head"
+  },
+  {
+   "id": "lead_nolly_lead",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to pedalboard to the Nolly lead head"
+  },
+  {
+   "id": "lead_darkglass_2x10",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to pedalboard to the Darkglass 2x10 cabinet"
+  },
+  {
+   "id": "lead_darkglass_8x10",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to pedalboard to the Darkglass 8x10 cabinet"
   },
   {
    "id": "drums_blue",
@@ -376,47 +442,54 @@
    "kind": "mic",
    "source": "mic",
    "what": "Vocal microphone on its stand"
-  },
-  {
-   "id": "house_kit",
-   "kind": "kit",
-   "source": "drum_kit",
-   "what": "House kit on the drum riser, natural wood (throne: Live Room)",
-   "changed": "shell colour changed to natural wood by Live Room",
-   "house": true,
-   "spots": [
-    "d1.kit"
-   ]
-  },
-  {
-   "id": "house_throne",
-   "kind": "kit",
-   "source": "own",
-   "what": "A drum throne at the second kit",
-   "house": true,
-   "spots": [
-    "d2.kit"
-   ]
-  },
-  {
-   "id": "house_keys",
-   "kind": "keys",
-   "source": "own",
-   "what": "An empty keyboard stand and stool",
-   "house": true
-  },
-  {
-   "id": "house_combo",
-   "kind": "amp",
-   "source": "own",
-   "what": "The house amp: a small black combo",
-   "house": true
-  },
-  {
-   "id": "cue",
-   "kind": "cue",
-   "source": "own",
-   "what": "A cue mixer on its short stand, at an occupied place"
   }
- ]
+ ],
+ "standIn": {
+  "strat": [
+   "lespaul",
+   "es335"
+  ],
+  "lespaul": [
+   "strat",
+   "es335"
+  ],
+  "es335": [
+   "strat",
+   "lespaul"
+  ],
+  "acoustic": [
+   "es335",
+   "strat",
+   "lespaul"
+  ],
+  "pbass": [
+   "pjbass"
+  ],
+  "pjbass": [
+   "pbass"
+  ],
+  "drums_blue": [
+   "drums_black"
+  ],
+  "drums_black": [
+   "drums_blue"
+  ],
+  "darkglass_2x10_b7k": [
+   "darkglass_2x10"
+  ],
+  "darkglass_2x10_vdu": [
+   "darkglass_2x10"
+  ],
+  "darkglass_8x10_b7k": [
+   "darkglass_8x10"
+  ],
+  "darkglass_8x10_vdu": [
+   "darkglass_8x10"
+  ]
+ },
+ "standInNote": "what may stand in for an item the catalogue has no picture of in a spot, in the order to try them (stage.json 'standIn'); the darkglass_<cab>_<pedal> names are the ones the app asked for when the pedal stood on the cab",
+ "plain": {
+  "amp": "plain_combo",
+  "bassAmp": "plain_basscab"
+ }
 }
