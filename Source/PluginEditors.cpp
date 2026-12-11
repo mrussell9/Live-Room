@@ -82,12 +82,24 @@ void PluginEditors::openOwnWindow (Member& m)
     }
 
     const auto id = m.id;
-    m.window = std::make_unique<OwnWindow> (m.name + " - " + p->getName(), *p,
-                                            [this, id]
-                                            {
-                                                if (auto* member = engine.find (id))
-                                                    closeOwnWindow (*member);
-                                            });
+    auto window = std::make_unique<OwnWindow> (m.name + " - " + p->getName(), *p,
+                                               [this, id]
+                                               {
+                                                   if (auto* member = engine.find (id))
+                                                       closeOwnWindow (*member);
+                                               });
+
+    // A plugin that runs the event loop while it makes its editor lets a phone's command take the plugin, or the
+    // player, away underneath (none known to do it). Then `m` may be gone and the editor belongs to a plugin that
+    // is: it cannot be deleted safely (an editor's destructor asks its plugin), so it is hidden and left.
+    if (auto* now = engine.find (id); now != &m || now->processor() != p)
+    {
+        window->setVisible (false);
+        (void) window.release();
+        return;
+    }
+
+    m.window = std::move (window);
 
     engine.sendChangeMessage();
 }
@@ -135,10 +147,18 @@ AudioProcessorEditor* PluginEditors::takeForStage (Member& m)
         return nullptr;
     }
 
+    const auto id = m.id;
     auto* editor = p->createEditorAndMakeActive();
 
     if (editor == nullptr)
         return nullptr;
+
+    // (as in openOwnWindow: the plugin or the player taken away while the editor was being made. Hidden and left)
+    if (auto* now = engine.find (id); now != &m || now->processor() != p)
+    {
+        editor->setVisible (false);
+        return nullptr;
+    }
 
     OnStage s;
     s.editor = editor;

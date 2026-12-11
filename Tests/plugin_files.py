@@ -174,7 +174,7 @@ try:
         say('        while Tone King shows, before quitting: %s' % (shown or 'the files are as they were'))
         lr.stop(); time.sleep(1.5)
         check('the copy has gone', not alive(pid))
-        same('after Live Room quit with Tone King showing and three views kept')
+        same('after Live Room quit with Tone King showing and another kept')
 
     if 'crash' in PARTS:
         say('\n== a crash (the copy killed outright) with a plugin showing and others kept')

@@ -41,7 +41,8 @@ public:
     explicit PluginScreen (Engine&);
     ~PluginScreen() override;
 
-    static constexpr int editorsKept = 4;     // until the unlocked run says what hidden editors cost
+    static constexpr int editorsKept = 2;     // the one shown and the one before it (architect's review of c99375f: four cost about 475 MB,
+                                              // Superior Drummer's alone 272, and each is a plugin's interface code running during takes)
     static constexpr int picturesKept = 8;    // one for each player a band has; all but the shown one at half size
 
     //==============================================================================
@@ -99,7 +100,10 @@ private:
         Point<int> size;          // of the plugin when it was taken, in points
         bool resizable = false;
         double taken = 0.0;
+        const void* of = nullptr; // the plugin it is a picture of: its processor's address, compared and never used
     };
+    const Picture* pictureFor (int memberId) const;   // the member's picture, if it is of the plugin they have running now
+    void dropStalePictures();                         // those of players who have gone, or of a plugin that has
 
     struct Fitted
     {
@@ -176,6 +180,9 @@ std::unique_ptr<PluginPlace> makePluginScreen (Engine&);
 
 // PluginScreen.mm: what only Cocoa can say or do
 bool pluginScreenHasKeyboard (void* hostView);      // the window's first responder is that view or inside it
+/** True only inside the call that hands a plain key from a plugin on to the main window (PluginScreen::keyFromPlugin).
+    The main window's keyPressed takes nothing while a plugin's view has the keyboard, except then. */
+bool pluginScreenHandingOn();
 void pluginScreenKeyboardTo (void* windowView);     // that view becomes the window's first responder; the window's place among windows is left alone
 
 juce::String pluginScreenTestViews (void* hostView);

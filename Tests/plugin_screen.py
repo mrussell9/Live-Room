@@ -1,7 +1,7 @@
 # A player's real plugin inside Live Room's window (Source/PluginScreen.h; the screen around it is PlayerScreen,
 # Tests/stage_screen.py). A silent test copy with its own data folder and a band made here: two guitars (Tone King,
 # Nolly), a bass (Darkglass), drums (Superior Drummer 3) and a third guitar (Tone King), so that five plugins want
-# the four kept views. Never the real app, no input, nothing heard.
+# the two kept views. Never the real app, no input, nothing heard.
 #   python3 Tests/plugin_screen.py [--out folder] [--only a,b,...]
 #     parts: show,players,sizes,cover,back,kept,window,change (run unless --only), and, only when named: keys (keys put
 #     into the copy's own event queue for its window, which is not brought to the front; a take that R starts is
@@ -158,7 +158,7 @@ try:
         check('each plugin left behind has its picture kept for the next visit (none comes back blank while the display is awake)', not blankAwake and (all(i in pics for i in (G1, G2, B)) or 'asleep' in log), (pics, blankAwake))
         check('...and no kept picture is blank, at half its size either', not any(x.get('blank') for x in plug()['pictures']), plug()['pictures'])
         do('activate %d' % G1, 100); p0 = plug(); p = live()
-        check('back to Tone King: its picture at once (%s), then its kept view, not made again (%.0f ms)' % (p0['state'], p['showMs']), p0['state'] == 'ready' and p['live'] and p['makeMs'] == 0 and p['made'] == 4, (p0['state'], p['makeMs'], p['made']))
+        check('back to Tone King: its picture at once (%s), then its view, made again since only two are kept (%.0f ms; made %d in all)' % (p0['state'], p['showMs'], p['made']), p0['state'] == 'ready' and p['live'] and p['makeMs'] > 0, (p0['state'], p['makeMs'], p['made']))
 
     if 'sizes' in PARTS:
         say('\n== the window made smaller and larger')
@@ -207,7 +207,7 @@ try:
         check('...and back on the Stage it returns', p['live'], p)
 
     if 'kept' in PARTS:
-        say('\n== five plugins, four kept')
+        say('\n== five plugins, two kept')
         def memory():   # (the copy's memory as Activity Monitor counts it, and what it has resident)
             t = subprocess.run(['top', '-l', '1', '-pid', str(pid), '-stats', 'mem'], capture_output=True, text=True).stdout.strip().split('\n')[-1].strip()
             return '%s (resident %d MB)' % (t, int(subprocess.run(['ps', '-o', 'rss=', '-p', str(pid)], capture_output=True, text=True).stdout or 0) // 1024)
@@ -217,7 +217,7 @@ try:
             do('activate %d' % i, 100); p = live(); most = max(most, len(p['kept']))
             say('        %-26s shown in %4.0f ms (made %4.0f ms); kept %s; memory %s' % (rigs()[i]['plugin'], p['showMs'], p['makeMs'], [k['member'] for k in p['kept']], memory()))
         p = plug()
-        check('never more than four views kept, the one used longest ago let go (made %d, let go %d)' % (p['made'], p['letGo']), most == 4 and p['letGo'] >= 1 and all(k['alive'] for k in p['kept']), (most, p['kept']))
+        check('never more than two views kept (the one shown and the one before it), the one used longest ago let go (made %d, let go %d)' % (p['made'], p['letGo']), most == 2 and p['letGo'] >= 1 and all(k['alive'] for k in p['kept']), (most, p['kept']))
         check('only the shown one is visible', [k['member'] for k in p['kept'] if k['visible']] == [p['member']], p['kept'])
 
     if 'window' in PARTS:
@@ -292,8 +292,8 @@ try:
         words('key r', 700); rec = recording(); st = lr.get('/state')['studio']
         say('        after R: %s; the screen: %s' % ({k: v for k, v in st.items() if isinstance(v, (bool, str, int)) and v not in (False, '', 0)}, {k: v for k, v in dump()['screen'].items() if k != 'plugin'}))
         lr.cmd(a='bandStop', tag=9, wait=1.0)
-        check('R is handed on to Record take, which starts a take (stopped at once) or says why it cannot in a copy without inputs',
-              'R' in plug()['keysHandedOn'].upper() and (rec or 'Nothing can be recorded yet' in str(st.get('notice'))), (rec, plug()['keysHandedOn'], st.get('notice')))
+        check('R is handed on to Record take, which starts a take (stopped at once) or says why it cannot (a copy without inputs; a Mac whose audio is asleep)',
+              'R' in plug()['keysHandedOn'].upper() and (rec or 'Nothing can be recorded yet' in str(st.get('notice')) or 'audio device is not running' in str(st.get('notice'))), (rec, plug()['keysHandedOn'], st.get('notice')))
         words('keyboard', 200); words('clearkeys', 100); words('key 2 cmd', 700); d = dump()
         say('        after Cmd 2: handed on %r, dropped %r, live %s, showing %s' % (d['screen']['plugin']['keysHandedOn'], d['screen']['plugin']['keysDropped'], d['screen']['plugin']['live'], d['screen']['plugin']['showing']))
         if cmdWorksHere:

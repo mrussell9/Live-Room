@@ -54,7 +54,16 @@ struct PluginScreen::Host final : public Component
     }
 
     void paint (Graphics& g) override                   { g.fillAll (ground); }
-    bool keyPressed (const KeyPress& key) override      { return owner.keyFromPlugin (key); }
+    /*  A key the plugin left unused. With Command or Control down it is not ours to end: AppKit offers such a key to
+        the views first (the plugin had it) and to the menu bar last, where every Command shortcut of Live Room's is,
+        and JUCE gives each peer one look at it. Taken here it would never reach the menu bar. Plain keys end here. */
+    bool keyPressed (const KeyPress& key) override
+    {
+        if (key.getModifiers().isCommandDown() || key.getModifiers().isCtrlDown())
+            return false;
+
+        return owner.keyFromPlugin (key);
+    }
     void mouseDown (const MouseEvent&) override         { owner.giveKeyboardBack (false); }   // the bare ground is Live Room's: a press there takes the keyboard back
 
     PluginScreen& owner;
@@ -64,9 +73,12 @@ struct PluginScreen::Host final : public Component
 std::unique_ptr<PluginPlace> makePluginScreen (Engine& engine)   { return std::make_unique<PluginScreen> (engine); }
 
 namespace { PluginScreen* lastMade = nullptr; }   // whose callback PluginEditors::onLeavingStage is
+namespace { bool handingOn = false; }
+bool pluginScreenHandingOn()   { return handingOn; }
 
 PluginScreen::PluginScreen (Engine& e) : engine (e)
 {
+    jassert (lastMade == nullptr);   // one holder of the Stage's editors at a time (PluginEditors has one callback)
     lastMade = this;
 
     // (the one holder of the Stage's editors sets the one callback; a copy started for the trial sets its own after this)
@@ -119,7 +131,27 @@ PluginPlace::State PluginScreen::state() const
         if (k.memberId == shownId && k.editor != nullptr)
             return State::ready;
 
-    return pictures.count (shownId) > 0 ? State::ready : State::opening;
+    return pictureFor (shownId) != nullptr ? State::ready : State::opening;
+}
+
+const PluginScreen::Picture* PluginScreen::pictureFor (int memberId) const
+{
+    // A picture is of one plugin. After a change of plugin, No plugin or a load that failed, the one kept under the
+    // player's number is of something that is no longer there: it is not shown and does not make the place ready.
+    const auto found = pictures.find (memberId);
+    auto* m = engine.find (memberId);
+
+    if (found == pictures.end() || m == nullptr || m->processor() == nullptr || m->processor() != found->second.of)
+        return nullptr;
+
+    return &found->second;
+}
+
+void PluginScreen::dropStalePictures()
+{
+    for (auto p = pictures.begin(); p != pictures.end();)
+        if (pictureFor (p->first) == nullptr)   p = pictures.erase (p);
+        else                                    ++p;
 }
 
 Rectangle<int> PluginScreen::pluginBounds() const
@@ -132,8 +164,8 @@ Rectangle<int> PluginScreen::pluginBounds() const
             if (k.memberId == shownId && k.editor != nullptr)
                 return k.editor->getBounds().getIntersection (getLocalBounds());
 
-    if (const auto found = pictures.find (shownId); found != pictures.end())
-        return fitted (getLocalBounds(), found->second.size, found->second.resizable).at.getIntersection (getLocalBounds());
+    if (const auto* picture = pictureFor (shownId))
+        return fitted (getLocalBounds(), picture->size, picture->resizable).at.getIntersection (getLocalBounds());
 
     return {};
 }
@@ -453,6 +485,7 @@ void PluginScreen::takePicture()
         p.resizable = false;
     }
 
+    p.of = m->processor();
     pictures[shownId] = p;
     trimPictures();
 }
@@ -560,11 +593,15 @@ void PluginScreen::editorLeavingStage (int memberId)
     forget (memberId);
     ++letGo;
 
-    // (told once the editor is gone: the screen may ask the engine about it from inside onChange)
+    // (told once the editor is gone and the engine has settled: the screen may ask the engine about it from inside
+    // onChange. A picture of a player who has gone, or of a plugin that has, goes now.)
     MessageManager::callAsync ([safe = SafePointer<PluginScreen> (this)]
     {
         if (safe != nullptr)
+        {
+            safe->dropStalePictures();
             safe->changed();
+        }
     });
 }
 
@@ -654,7 +691,9 @@ void PluginScreen::timerCallback()
 }
 
 /*  Whether a press at the plugin's place would go to something of Live Room's other than this component: a sheet,
-    a question, a panel. Asked of Live Room's own components, which the plugin's view is not one of. */
+    a question, a panel. Asked of Live Room's own components, which the plugin's view is not one of.
+    Only a net, and it sees only components that take clicks. The rule stays that whoever draws over the plugin's
+    place covers it first (cover, uncover): a notice or a drag picture, which take no clicks, is not seen here. */
 bool PluginScreen::somethingOver() const
 {
     auto* peer = getPeer();
@@ -694,14 +733,15 @@ Component* PluginScreen::windowContents() const
 void PluginScreen::giveKeyboardBack (bool onlyIfInside)
 {
     auto* hostPeer = host != nullptr ? host->getPeer() : nullptr;
+    auto* mainPeer = getPeer();   // (asked now: the pointer kept from ensureHost is only as fresh as the last time the host was placed)
 
-    if (hostPeer == nullptr || hostParent == nullptr)
+    if (hostPeer == nullptr || mainPeer == nullptr || mainPeer == hostPeer)
         return;
 
     if (onlyIfInside && ! pluginScreenHasKeyboard (hostPeer->getNativeHandle()))
         return;
 
-    pluginScreenKeyboardTo (hostParent);
+    pluginScreenKeyboardTo (mainPeer->getNativeHandle());
 
     if (auto* contents = windowContents(); contents != nullptr && contents != this && contents->isShowing())
         if (Component::getCurrentlyFocusedComponent() == nullptr)
@@ -720,7 +760,10 @@ bool PluginScreen::keyFromPlugin (const KeyPress& key)
     // window, whose menu-bar keys would act on a key that was meant to be dropped, or on one a second time.
     if (handedOn (key))
         if (auto* contents = windowContents(); contents != nullptr && contents != this)
+        {
+            const ScopedValueSetter<bool> now (handingOn, true);   // (the main window takes no key while a plugin has the keyboard, but this one)
             contents->keyPressed (key);
+        }
 
     return true;
 }
@@ -752,12 +795,12 @@ void PluginScreen::paint (Graphics& g)
     if (live || shownId == 0)
         return;
 
-    if (const auto found = pictures.find (shownId); found != pictures.end() && found->second.image.isValid())
+    if (const auto* picture = pictureFor (shownId); picture != nullptr && picture->image.isValid())
     {
-        const auto at = fitted (getLocalBounds(), found->second.size, found->second.resizable).at;
+        const auto at = fitted (getLocalBounds(), picture->size, picture->resizable).at;
         g.reduceClipRegion (getLocalBounds());
         g.setImageResamplingQuality (Graphics::mediumResamplingQuality);
-        g.drawImage (found->second.image, at.toFloat());
+        g.drawImage (picture->image, at.toFloat());
     }
 }
 
