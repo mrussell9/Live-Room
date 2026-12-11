@@ -112,7 +112,7 @@ Dispatched by `Remote::apply`. `owner` = a person's id, `id` = an instrument's i
 
 **Plugins**:
 | `plugin` | `id`, `name` ("" clears) | must be one of `pluginChoices(type)`. Decided 2026-12-10, not in the code yet: nothing happens while the band is recorded or counted in, as with `live` (docs/architecture.md section 6); the page shows why from `recording` in `/state` |
-| `loadAgain` | `id` | a plugin that is missing or failed to load (`errorKind` in the row: `"missing"` not on this Mac, `"failed"` there but would not load, `""` otherwise) is tried again, with the settings kept for it since the band was read; nothing happens for a plugin that is running or loading. Decided 2026-12-10, not in the code yet: nor while the band is recorded or counted in. Like `plugin`, the server does not check whose instrument it is (section 6, "Not enforced"); the page offers it on the player's own instruments only |
+| `loadAgain` | `id` | a plugin that is missing or failed to load (`errorKind` in the row: `"missing"` not on this Mac, `"failed"` there but would not load, `""` otherwise) is tried again, with the settings kept for it since the band was read; nothing happens for a plugin that is running or loading. Decided 2026-12-10, not in the code yet: nor while the band is recorded or counted in. Like `plugin`, the server does not check whose instrument it is (section 9, "Not enforced"); the page offers it on the player's own instruments only |
 | `param` | `id`, `i`, `v` 0..1 | `setValueNotifyingHost`, automatable parameters only |
 | `preset` | `id`, `n` | Neural DSP preset file, or Superior Drummer kit preset |
 | `program` | `id`, `n` | `setCurrentProgram` |
