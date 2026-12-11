@@ -1,6 +1,7 @@
 #include "MainComponent.h"
 #include "DrumNotesPanel.h"
 #include "PluginParameters.h"
+#include "PluginScreen.h"
 #include "Art.h"
 #include "Studio/StudioView.h"
 #include "MixerPanel.h"
@@ -2617,9 +2618,9 @@ void MainComponent::recordTake()
 
 bool MainComponent::takesFromPlugin (const KeyPress& key)
 {
-    // Escape, every Command shortcut, and the plain keys that run the band on any tab (Play, Record take, Click and the
+    // Escape and the plain keys that run the band on any tab (Play, Record take, Click and the
     // scenes: the Transport menu's own). Never Delete, Return, M or the arrows: those act on the Stage behind the plugin.
-    if (key.getModifiers().isCommandDown() || key == KeyPress (KeyPress::escapeKey))
+    if (key == KeyPress (KeyPress::escapeKey))
         return true;
 
     for (auto& row : commandRows())
@@ -2631,6 +2632,11 @@ bool MainComponent::takesFromPlugin (const KeyPress& key)
 
 bool MainComponent::keyPressed (const KeyPress& key)
 {
+    // While a plugin's own view has the keyboard its keys are its own: what it has no use for comes back one key at a time
+    // (takesFromPlugin), and a Command shortcut reaches the menu bar after the plugin has had it.
+    if (pluginScreenAnyHasKeyboard() && ! pluginScreenHandingOn())
+        return false;
+
     // While a name is being typed anywhere in the window, no key is a shortcut: what the text field did not use is dropped.
     if (dynamic_cast<TextEditor*> (getCurrentlyFocusedComponent()) != nullptr || recordBand->typing())
         return false;
