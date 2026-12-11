@@ -15,6 +15,10 @@
 #      changed it: Member::arrivedState); a kit with a drum's level changed, another kit preset loaded over it, put
 #      back; during a take a kit preset, put back and another drum are refused, a level is not
 #   6. a second Superior Drummer, newly arrived, with a drum turned down before its first kit preset: kept
+#   7. a scene that would give Superior Drummer another kit, or another drum in one place, is refused whole during a
+#      take with its reason (Engine::sceneRefusedNow; docs/architecture.md section 5); the same kit with another
+#      level is recalled; outside a take all of them are. Through the test copy's `scene`, which is
+#      Engine::recallScene as the keys and the setlist's buttons are (those are Tests/plugin_edges.py's)
 # Needs Tone King Imperial MKII X (with its preset files), Archetype Nolly X and Superior Drummer 3 (VST3).
 # Run: python3 Tests/plugin_edited.py
 import lr, json, os, shutil, subprocess, sys, time
@@ -57,6 +61,11 @@ def engine(line):
     f = DRIVE + '/places.json'
     if os.path.exists(f): os.remove(f)
     run('do engine ' + line, 'do engine places ' + f); time.sleep(0.4); return json.load(open(f))['lastMove']
+def places():
+    """the engine's own account (the test driver's places dump): `notice` is what it last said to the band"""
+    f = DRIVE + '/places.json'
+    if os.path.exists(f): os.remove(f)
+    run('do engine places ' + f); return json.load(open(f))
 def rigs(): return {r['id']: r for m in lr.get('/state')['members'] for r in m['rig']}
 def kept(i): r = rigs()[i]; return (r.get('edited'), r.get('editedName'))
 def values(i): return lr.get('/values?id=%d' % i)
@@ -274,6 +283,54 @@ try:
                   v.get('preset') == K and kept(D2) == want, (v.get('preset'), kept(D2), want))
             move = engine('editedback %d' % D2); time.sleep(1.5); v = values(D2); now = next((p for p in v.get('kit', []) if p['box'] == piece['box']), {})
             check('and put back (%s): "%s" with that drum at %.1f dB' % (move, v0.get('presetName'), piece['db'] - 4.0), move == 'back' and v.get('presetName') == v0.get('presetName') and abs((now.get('db') or 99) - (piece['db'] - 4.0)) < 0.15, (move, v.get('presetName'), now.get('db')))
+
+            say('\n== 7. a scene that would give Superior Drummer another kit')
+            who = next(m['name'] for m in lr.get('/state')['members'] if any(r['id'] == D2 for r in m['rig']))
+            words = "This scene changes %s's drum kit. Press Stop first." % who
+            def kit_now():
+                v = values(D2); q = next((q for q in v.get('kit', []) if q['box'] == piece['box']), {})
+                return (v.get('presetName'), q.get('name'), q.get('db'))
+            def like(a, b): return a[0] == b[0] and a[1] == b[1] and abs((a[2] if a[2] is not None else 99) - b[2]) < 0.15
+            def recall(n, wait=3.0): lr.cmd(a='scene', n=n, wait=wait); return places()['notice']
+            n0 = len(saved().findall('Scene')); base = kit_now(); quieter = (base[0], base[1], base[2] - 3.0)
+            lr.cmd(a='scene', n=-1, wait=0.8); A = n0                                                    # the kit as it is
+            lr.cmd(a='kitLevel', id=D2, box=piece['box'], db=quieter[2], wait=2.5); lr.cmd(a='scene', n=-1, wait=0.8); B = n0 + 1   # the same kit, a level changed
+            lr.cmd(a='kitLevel', id=D2, box=piece['box'], db=base[2], wait=2.5)
+            other = [c for c in lr.get('/kitchoices?id=%d&box=%d' % (D2, piece['box'])).get('choices', []) if not c.get('current')]
+            C = swapped = None
+            if other:
+                lr.cmd(a='kitDrum', id=D2, box=piece['box'], drum=other[0]['drum'], wait=4.0); swapped = kit_now()
+                if swapped[1] != base[1]: lr.cmd(a='scene', n=-1, wait=0.8); C = n0 + 2                  # one drum swapped
+            Kx = next(n for n in range(len(kits)) if kits[n] != base[0] and n != K)
+            preset(D2, Kx, wait=60); lr.cmd(a='scene', n=-1, wait=0.8); Dn = n0 + (3 if C is not None else 2)   # another kit
+            made = len(saved().findall('Scene'))
+            check('four scenes kept: the kit as it is, the same kit with %s 3 dB down, %s, and the kit "%s"' % (piece.get('label') or piece['box'], 'one with "%s" there' % swapped[1] if C is not None else '(no other drum could be put there: NOT CHECKED)', kits[Kx]),
+                  made == Dn + 1 and kit_now()[0] == kits[Kx], (n0, made, kit_now()))
+            a = (recall(A), kit_now()); b = (recall(B), kit_now()); c = (recall(C), kit_now()) if C is not None else None; d = (recall(Dn, wait=4.0), kit_now()); back = (recall(A, wait=4.0), kit_now())
+            check('outside a take every one of them is recalled: the kit as it was, the level, the other drum, the other kit, and back',
+                  like(a[1], base) and like(b[1], quieter) and (c is None or c[1][1] == swapped[1]) and d[1][0] == kits[Kx] and like(back[1], base) and not any(x is not None and x[0] == words for x in (a, b, c, d, back)), (a, b, c, d, back))
+            lr.cmd(a='pretendTake', on=True, wait=0.3)
+            try:
+                n = recall(Dn); k = kit_now()
+                check('during a take (pretended) the scene with the kit "%s" is refused with "%s", and the kit is as it was' % (kits[Kx], words), n == words and like(k, base), (n, k))
+                if C is not None:
+                    n = recall(C); k = kit_now()
+                    check('the scene with one drum swapped is refused with the same words, the kit as it was', n == words and like(k, base), (n, k))
+                n = recall(B); k = kit_now()
+                check('the scene with the same kit and another level is recalled during the take (%.1f dB)' % quieter[2], like(k, quieter), (n, k))
+                n = recall(A); k = kit_now()
+                check('and the scene of the kit as it was, too', like(k, base), (n, k))
+            finally:
+                lr.cmd(a='pretendTake', on=False, wait=0.3)
+            def taking(): return lr.get('/state')['band'].get('recordingBand') is True
+            lr.cmd(a='countIn', bars=0, wait=0.2); lr.cmd(a='bandRecord', tag=41, wait=1.0)
+            if not taking():
+                say('        NOT CHECKED with a real take: none could start (%s)' % (lr.get('/state')['band'].get('result') or {}).get('message'))
+            else:
+                n = recall(Dn, wait=1.5); still = taking(); k = kit_now()
+                if still: check('with a real take running: refused with the same words, the kit as it was, the take running on', n == words and like(k, base), (n, k))
+                else:     say('        NOT CHECKED with a real take: it ended by itself before the scene was recalled')
+                lr.cmd(a='bandStop', tag=42, wait=1.5)
     check('the copy is alive at the end', subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()[:1] not in ('', 'Z'))
 finally:
     lr.stop()

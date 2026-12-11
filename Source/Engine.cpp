@@ -3929,6 +3929,32 @@ static bool keepsItsPlugin (const Member& m, const PluginDescription& named)
     return m.plugin && m.loadError.isEmpty() && m.plugin->createIdentifierString() == named.createIdentifierString();
 }
 
+/*  Whether two kits would have Superior Drummer play from the same samples: the same places, and in each the same
+    drum from the same library hit with the same thing, or nothing in both. Levels, curves, notes and the mixer are
+    not looked at: changing those reads nothing from disk. (Engine::sceneRefusedNow; docs/architecture.md section 5.) */
+static bool sameSamples (const superior::Kit& a, const superior::Kit& b)
+{
+    if (! a.valid || ! b.valid || a.pieces.size() != b.pieces.size())
+        return false;
+
+    for (const auto& piece : a.pieces)
+    {
+        const superior::Piece* other = nullptr;
+
+        for (const auto& candidate : b.pieces)
+            if (candidate.box == piece.box && candidate.position == piece.position)
+                other = &candidate;
+
+        if (other == nullptr || other->empty != piece.empty)
+            return false;
+
+        if (! piece.empty && (other->library != piece.library || other->drum != piece.drum || other->tool != piece.tool))
+            return false;
+    }
+
+    return true;
+}
+
 String Engine::sceneRefusedNow (int index) const
 {
     auto* scene = scenes[index];
@@ -3965,6 +3991,16 @@ String Engine::sceneRefusedNow (int index) const
 
         if (hasPlugin ? ! keepsItsPlugin (*m, named) : m->plugin.has_value())
             return "This scene changes " + whose (*m) + "'s plugin. Press Stop first.";
+
+        // Superior Drummer, kept and running: a scene that gives it another kit, or another drum in one place, would
+        // have it read samples from disk while the take runs (the rule of Engine::presetLoadAllowed, here for a
+        // scene; coordinator, 2026-12-11). Judged from the scene's saved settings against the kit running now: one
+        // read of the plugin on the message thread, which the recall would make anyway. No settings saved for it:
+        // nothing would change. Either kit unreadable: it cannot be judged, and is refused (never half a scene).
+        if (hasPlugin && isSuperior (*m) && m->processor() != nullptr)
+            if (MemoryBlock state; state.fromBase64Encoding (e->getStringAttribute ("state")) && ! state.isEmpty())
+                if (! sameSamples (superior::describe (superior::textIn (state)), superior::describe (superior::read (*m->processor()))))
+                    return "This scene changes " + whose (*m) + "'s drum kit. Press Stop first.";
     }
 
     // Which instrument a player has live: a band take has no track for one on standby, which is why `live` is
