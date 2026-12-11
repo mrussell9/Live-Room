@@ -745,6 +745,7 @@ bool Project::create (const File& projectsFolder, const String& wantedName, doub
     // Only now, with the new project safely on disk, does it take the old one's place.
     tree.copyPropertiesAndChildrenFrom (fresh, nullptr);
     projectFolder = newFolder;
+    ++opened;
     undo.clearUndoHistory();
     watcher->namesHandedOut.clear();
     dirty = false;
@@ -774,6 +775,7 @@ bool Project::open (const File& folderToOpen)
 
     tree.copyPropertiesAndChildrenFrom (mended, nullptr);
     projectFolder = folderToOpen;
+    ++opened;
     undo.clearUndoHistory();
     watcher->namesHandedOut.clear();
 

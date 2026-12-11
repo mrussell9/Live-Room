@@ -117,6 +117,7 @@ private:
     Rectangle<int> cornerArea, statusArea, widthCaption, heightCaption;
     int statusRightEdge = 0;
     String shownFolder;
+    int shownOpened = 0;
     int lastTrack = 0;                   // the track clicked last: its header, or a clip on it
     void trackClicked (int trackId);
     void showPanelTrack();               // scrolls so that the track stands above the panel

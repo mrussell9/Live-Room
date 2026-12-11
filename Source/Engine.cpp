@@ -4039,11 +4039,23 @@ String Engine::sceneRefusedNow (int index) const
     return {};
 }
 
+void Engine::forgetRefusal()
+{
+    if (const auto said = std::exchange (refusal, String()); said.isNotEmpty() && said == notice)   // (not somebody else's, put there since)
+    {
+        notice.clear();
+        noticeUntil = 0.0;
+        sendChangeMessage();
+    }
+}
+
 bool Engine::recallScene (int index)
 {
+    forgetRefusal();
+
     if (const auto why = sceneRefusedNow (index); why.isNotEmpty())
     {
-        notice = why;   // (the same words for the keys, the setlist's buttons and a test copy's `scene`)
+        notice = refusal = why;   // (the same words for the keys, the setlist's buttons and a test copy's `scene`)
         noticeUntil = Time::getMillisecondCounterHiRes() + 8000.0;
         sendChangeMessage();
         return false;
@@ -4061,6 +4073,8 @@ bool Engine::recallScene (int index)
 
 bool Engine::stepScene (int delta)
 {
+    forgetRefusal();   // (also when there is nowhere to go)
+
     if (scenes.isEmpty())
         return false;
 

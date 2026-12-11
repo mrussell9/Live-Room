@@ -309,6 +309,7 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     engine.addChangeListener (this);
     arrange.daw.addChangeListener (this);
     shownFolder = arrange.project.folder().getFullPathName();
+    shownOpened = arrange.project.timesOpened();
 
     vblank = std::make_unique<VBlankAttachment> (this, [this] { frame(); });
     startTimerHz (30);
@@ -497,10 +498,20 @@ void StudioView::visibilityChanged()
 void StudioView::changeListenerCallback (ChangeBroadcaster*)
 {
     // the transport, the project or the band changed
-    if (const auto folder = arrange.project.folder().getFullPathName(); folder != shownFolder)
+    if (const auto folder = arrange.project.folder().getFullPathName(); folder != shownFolder || shownOpened != arrange.project.timesOpened())
     {
         shownFolder = folder;
-        projectSwitched();
+
+        if (std::exchange (shownOpened, arrange.project.timesOpened()) != arrange.project.timesOpened())
+        {
+            projectSwitched();
+        }
+        else   // the same song, given a folder (its first take) or a name: what is chosen and open stays, only its files are elsewhere
+        {
+            arrange.peaks.clear();
+            arrange.invalidate();   // (the clips laid out hold the old pictures: they ask again)
+            arrangeChanged (Arrange::content | Arrange::status);
+        }
     }
 
     bar.refresh();

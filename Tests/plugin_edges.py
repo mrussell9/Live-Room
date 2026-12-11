@@ -157,7 +157,7 @@ def part_scenes():
     for key in ('page down', 'page down', 'page up'):
         run('do stagetab windowkey ' + key, 'wait 300'); d = stagedump()
         check('%s while a take is on: %s, still scene 0' % (key, 'refused with the words' if key == 'page down' else 'nothing to go back to'),
-              (places()['notice'] == refused if key == 'page down' else True) and d['scene'] == 0, (places()['notice'], d['scene'], rigs()[G]['plugin']))
+              (places()['notice'] == (refused if key == 'page down' else '')) and d['scene'] == 0, (places()['notice'], d['scene'], rigs()[G]['plugin']))
         check('...nothing changed: Tone King runs and does not load', rigs()[G]['plugin'] == TK and not rigs()[G].get('loading') and d['scene'] == 0, (rigs()[G]['plugin'], d['scene']))
     d = stagedump(); pl = d['screen']['plugin']
     say('        (the refusal is Engine::notice, drawn in the window\'s status line at the bottom, not by the Stage: its place is not in the Stage dump)')

@@ -93,6 +93,7 @@ public:
     bool save();                         // writes project.xml (safely: a failed write never loses the last good one)
     bool isDirty() const;                // changed since it was last saved or opened
     File folder() const;                 // empty until created or opened
+    int timesOpened() const              { return opened; }   // another song stands here when this has changed; not when the same one was given a folder or a name
     File mediaFolder() const;
     File mediaFile (const String& fileName) const;
     File newMediaFile (const String& wantedName) const;   // a name in media/ that isn't in use ("John - Bass 3.wav")
@@ -233,6 +234,7 @@ public:
 private:
     int takeId();
     File projectFolder;
+    int opened = 0;
     bool dirty = false;
     struct Watcher;
     std::unique_ptr<Watcher> watcher;    // notes changes, for isDirty()

@@ -918,6 +918,7 @@ public:
     int studioColourBy = 0, studioColourScheme = 0;   // how the Studio colours its tracks (studio::ColourBy, and which of studio::colourSchemes)
     String notice;                       // a short message for the status line (e.g. where a recording was saved)
     double noticeUntil = 0.0;
+    String refusal;                      // the notice a refused scene put there last
 
     void setMasterDb (float db);
     float masterDb = 0.0f;
@@ -1047,6 +1048,7 @@ public:
     /*  Both ask sceneRefusedNow first. Refused: nothing changes, currentScene stays, the reason goes into `notice`
         (never half a scene). They say whether a scene was recalled. */
     bool recallScene (int index);
+    void forgetRefusal();                // the notice of a refused scene goes: another scene action, or Stop (it also goes by itself after eight seconds)
     bool stepScene (int delta);          // next (+1) or previous (-1) scene in the setlist
     void renameScene (int index, const String& name);
     void deleteScene (int index);
