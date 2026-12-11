@@ -55,6 +55,7 @@ target_sources(LiveRoom PRIVATE
     Source/Studio/Ruler.cpp
     Source/Studio/SongTabs.cpp
     Source/Studio/StudioMixer.cpp
+    Source/Studio/EffectsPanel.cpp
     Source/Studio/StudioSheets.cpp
     Source/Studio/StudioTest.cpp
     Source/Studio/StudioView.cpp

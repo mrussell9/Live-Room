@@ -1,0 +1,134 @@
+# The Studio's effects panel (Design/03-stage.md T10): a track's effects under the tracks, one of them open. A silent test
+# copy with its own data folder (Tests/lr.py); never the real app; nothing is played or recorded. The plugin's own view is a
+# placeholder here (LIVEROOM_PLUGIN_PLACEHOLDER), which keeps the calls it was given. The effects are macOS's own.
+#   python3 Tests/studio_effects_panel.py [picture folder]
+import json, os, shutil, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lr
+
+SHOTS = sys.argv[1] if len(sys.argv) > 1 else lr.REPO + '/build-art/handoff/studio-effects'
+DRIVE = lr.WORK + '/drive-effectspanel'
+fails = []
+def check(what, ok, detail=''):
+    print(('ok    ' if ok else 'FAIL  ') + what + ((' | %s' % (detail,)) if detail != '' and not ok else '')); sys.stdout.flush()
+    if not ok: fails.append(what)
+def run(*lines, timeout=60):
+    done = DRIVE + '/done.txt'
+    if os.path.exists(done): os.remove(done)
+    open(DRIVE + '/run.tmp', 'w').write('\n'.join(lines) + '\n'); os.replace(DRIVE + '/run.tmp', DRIVE + '/run.txt')
+    for _ in range(timeout * 10):
+        time.sleep(0.1)
+        if not os.path.exists(DRIVE + '/run.txt') and os.path.exists(done):
+            text = open(done).read().strip()
+            if text != 'ok': print('   driver:', text)
+            return text == 'ok'
+    raise Exception('the driver did not finish: %r' % (lines,))
+def fx(line, wait=400): return run('do effects ' + line, 'wait %d' % wait)
+def panel():
+    f = DRIVE + '/fx.json'
+    if os.path.exists(f): os.remove(f)
+    run('do effects dump ' + f); return json.load(open(f))
+def key(k): run('key ' + k, 'wait 400')
+def shot(name): run('shot %s/%s.png' % (SHOTS, name))
+def tracks(): return lr.get('/state')['studio']['tracks']
+def track(name): return next(t for t in tracks() if t['name'] == name)
+def chain(name): return [(e['id'], e['name']) for e in track(name)['effects']]
+def buttons(p): return [b['text'] for b in p['buttons']]
+def loaded(name):
+    for _ in range(40):
+        if all(e['loaded'] for e in track(name)['effects']): return
+        time.sleep(0.5)
+def row(name):
+    f = DRIVE + '/out.json'
+    if os.path.exists(f): os.remove(f)
+    run('dump ' + f); d = json.load(open(f)); return d, next(r for r in d['rows'] if r['id'] == track(name)['id'])
+def header(name):   # scrolled to, and a click on its header
+    d, r = row(name); run('do scroll %d %d' % (d['scrollX'], r['y'] + d['scrollY']), 'wait 200'); d, r = row(name)
+    run('mouse headers down 8 %d' % (r['y'] + 12), 'mouse headers up 8 %d' % (r['y'] + 12), 'wait 400')
+
+os.makedirs(SHOTS, exist_ok=True)
+lr.fresh_band()
+shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
+os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
+os.environ['LIVEROOM_PLUGIN_PLACEHOLDER'] = '1'
+lr.start(wait_for_kit=False); time.sleep(3)
+try:
+    run('do tab studio', 'size 1440 900', 'wait 800')
+    for name in ('Lead vocals', 'Guitar', 'Bass', 'Keys', 'Strings', 'Backing vocals'): lr.studio('addTrack', name=name, kind='audio', source='wet', wait=0.3)
+    lr.studio('addTrack', name='Notes', kind='midi', wait=0.4)
+    V = track('Lead vocals')['id']
+    for p in ('AUParametricEQ', 'AUPeakLimiter', 'AUDelay'): lr.studio('addEffect', track=V, plugin=p, wait=0.5)
+    loaded('Lead vocals'); ids = [i for i, _ in chain('Lead vocals')]
+    last = 'Backing vocals'; lr.studio('addEffect', track=track(last)['id'], plugin='AUMatrixReverb', wait=0.5); loaded(last)
+
+    print('== opening')
+    p = panel(); check('it is offered where a plugin can be shown, and closed at first', p['available'] and not p['open'])
+    fx('open %d %d' % (V, ids[1])); p = panel()
+    check('a click on an effect opens the panel with it', p['open'] and p['effect'] == ids[1] and p['state'] == 'plugin', (p['open'], p['effect'], p['state']))
+    check('...the others are folded, in the order the sound passes', [f['id'] for f in p['folds']] == [ids[0], ids[2]] and p['folds'][0]['rect']['x'] < p['body']['x'] < p['folds'][1]['rect']['x'], p['folds'])
+    check('...each 30 wide', all(f['rect']['w'] == 30 for f in p['folds']))
+    check('...its plugin has the place', p['placeShown'] and p['place']['effect'] == 'effect %d' % ids[1] and p['place']['live'], p['place'])
+    check('...the header has Bigger, Own window, Close', buttons(p)[:3] == ['Bigger', 'Own window', 'Close'], buttons(p))
+    check('...and its track is marked', p['marked'] == V)
+    shot('01-open')
+    fx('fold %d' % ids[0]); p = panel(); check('a click on a folded one opens it instead', p['effect'] == ids[0] and [f['id'] for f in p['folds']] == ids[1:], p['folds'])
+    calls = p['place']['calls'].split('; '); check('...the place was told once', calls[-1] == 'effect %d' % ids[0] or 'rest' in calls[-1], calls[-4:])
+
+    print('== height')
+    fx('place wants 800 360'); p = panel(); check('as high as the plugin needs', p['bounds']['h'] == 360 + 37, p['bounds'])
+    fx('place wants 800 900'); p = panel(); check('...up to 56 % of the window', p['bounds']['h'] == int(p['windowHeight'] * 56 / 100), (p['bounds'], p['windowHeight']))
+    shot('02-high')
+    fx('press Bigger'); p = panel(); check('Bigger: the ruler and the track keep their room', p['bigger'] and p['viewHeight'] >= min(p['rowHeight'], 160) and p['rowTop'] >= 0 and 'Smaller' in buttons(p), (p['viewHeight'], p['rowHeight'], p['rowTop']))
+    shot('03-bigger'); fx('press Smaller'); fx('height 300'); check('dragged to a height, it stays', panel()['bounds']['h'] == 300)
+    fx('height 10'); check('...never too low to use', panel()['bounds']['h'] == 200, panel()['bounds']); fx('height 0')
+
+    print('== following the track')
+    header(last); p = panel()
+    check('another track clicked: its effects', p['track'] == track(last)['id'] and p['title'] == 'MatrixReverb', (p['track'], p['title']))
+    check('...and it stands in sight above the panel', p['rowTop'] >= 0 and p['rowTop'] + min(p['rowHeight'], p['viewHeight']) <= p['viewHeight'], (p['rowTop'], p['rowHeight'], p['viewHeight']))
+    shot('04-another-track')
+    header('Guitar'); p = panel(); check('a track without effects says so, and offers one', p['state'] == 'none' and p['heading'] == 'No effects on Guitar.' and 'Add effect' in buttons(p), (p['heading'], buttons(p)))
+    check('...no plugin is left in the window', not p['placeShown'] and not p['place']['effect'], p['place']); shot('05-none')
+    header('Notes'); p = panel(); check('a MIDI track without a player says why it is silent', p['state'] == 'midi' and p['heading'] == 'Notes is silent.', p['heading'])
+    header('Lead vocals'); check('back: the one that was open', panel()['effect'] == ids[0], panel()['effect'])
+
+    print('== on and off, own window, removing')
+    fx('light %d' % ids[1]); p = panel(); check('a folded one\'s light turns it off, and it stays folded', next(f for f in p['folds'] if f['id'] == ids[1])['off'] and p['effect'] == ids[0])
+    fx('light %d' % ids[1])
+    high = panel()['bounds']['h']; fx('press Own window', 900); p = panel(); check('Own window: the panel gave its view up and says where it is', p['state'] == 'ownWindow' and not p['place']['effect'] and buttons(p)[-2:] == ['Bring it to the front', 'Show it here'], (p['state'], buttons(p)))
+    check('...at the height it had', p['bounds']['h'] == high, (p['bounds']['h'], high))
+    shot('06-own-window'); fx('press Show it here', 700); p = panel(); check('...and back', p['state'] == 'plugin' and p['place']['effect'] == 'effect %d' % ids[0], p['state'])
+    lr.studio('removeEffect', effect=ids[0], wait=0.7); p = panel()
+    check('the open one removed: its view is given up first, the next one opens', p['effect'] == ids[1] and p['place']['effect'] == 'effect %d' % ids[1] and 'no effect' in p['place']['calls'], (p['effect'], p['place']['calls'][-120:]))
+    lr.studio('undo', wait=0.8); loaded('Lead vocals'); check('undo: it is back in the chain', len(panel()['folds']) == 2)
+
+    print('== one place for three')
+    key('x'); check('the mixer takes its place', not panel()['open']); shot('07-mixer')
+    key('d'); p = panel(); check('D opens it again, on the same track', p['open'] and p['track'] == V)
+    key('escape'); key('escape'); p = panel(); check('Escape closes it, and no plugin is left', not p['open'] and not p['place']['effect'], (p['open'], p['place']['effect']))
+    key('d'); run('do settings', 'wait 500'); check('a sheet over the Studio: the plugin is covered', panel()['place']['covers'] == 'sheet', panel()['place']['covers'])
+    run('do close', 'wait 500'); check('...and uncovered after it', panel()['place']['covers'] == '' and panel()['place']['live'])
+    run('do tab stage', 'wait 600'); check('another tab: the plugin is not at rest in the window', not panel()['place']['atRest']); run('do tab studio', 'wait 600'); check('...back: it is', panel()['place']['live'])
+
+    print('== a drummer\'s MIDI track')
+    drummer = next(m for m in lr.get('/state')['members'] for r in m['rig'] if r.get('type') == 'Drums')
+    lr.studio('arm', member=lr.DRUMS, on=True, wait=0.8)
+    midi = next((t for t in tracks() if t['kind'] == 'midi' and t['name'] != 'Notes'), None)
+    if midi:
+        for _ in range(60):
+            if all(not r.get('loading') for m in lr.get('/state')['members'] for r in m['rig']): break
+            time.sleep(0.5)
+        header(midi['name']); p = panel(); check('Superior Drummer: it needs more room', p['heading'] == 'Superior Drummer 3 needs more room.' and 'Open it on the Stage' in buttons(p), (p['heading'], buttons(p))); shot('08-drums')
+        fx('press Open it on the Stage', 1200); s = DRIVE + '/st.json'; run('do stagetab dump ' + s); d = json.load(open(s))['screen']
+        check('...it opens on the Stage, in Sound', d['open'] and d['view'] == 'sound', (d['open'], d['view'])); shot('09-on-the-stage')
+        run('do stagetab screen press back', 'wait 900'); p = panel(); check('...and Studio in its header comes back here', p['open'] and p['place']['atRest'], (p['open'], p['place'])); shot('10-back-in-the-studio')
+    else: check('the drummer has a MIDI track', False, [(t['name'], t['kind']) for t in tracks()])
+
+    print('== small window')
+    header('Lead vocals'); run('size 1100 700', 'wait 700'); p = panel()
+    check('the smallest window: the track still in sight', p['viewHeight'] >= min(p['rowHeight'], 160) and p['rowTop'] >= 0, (p['viewHeight'], p['rowHeight'], p['rowTop']))
+    right = max(b['rect']['x'] + b['rect']['w'] for b in p['buttons'] if b['rect']['y'] < 40); left = min(b['rect']['x'] for b in p['buttons'] if b['rect']['y'] < 40 and b['rect']['w'] > 24)
+    check('...and the header fits', p['titleRect']['x'] + p['titleRect']['w'] <= left and right <= p['bounds']['w'], (p['titleRect'], left)); shot('11-small')
+finally:
+    lr.stop()
+print('%d failed' % len(fails)); sys.exit(1 if fails else 0)

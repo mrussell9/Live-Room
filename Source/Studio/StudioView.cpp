@@ -236,6 +236,20 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     mixerButton.outlined = true;
     mixerButton.onClick = [this] { showMixer (! mixer.isVisible()); };
 
+    addChildComponent (effects);
+    addChildComponent (effectsButton);
+    effectsButton.label = "Effects";
+    effectsButton.outlined = true;
+    effectsButton.onClick = [this] { showEffects (! effects.isVisible()); };
+    effectsButton.setVisible (effects.available());
+    effects.onClose = [this] { showEffects (false); };
+    effects.onHeight = [this] { if (effects.isVisible()) { resized(); showPanelTrack(); } };
+    effects.onOpenOnStage = [this] (int id) { if (onOpenOnStage != nullptr) onOpenOnStage (id); };
+    arrange.onTrackClicked = [this] (int id) { trackClicked (id); };
+
+    if (effects.available())
+        arrange.showEffectInPanel = [this] (int track, int effect) { openEffectInPanel (track, effect); };
+
     for (auto* b : { &settingsButton, &addButton, &zoomOutButton, &zoomInButton, &zoomFitButton, &shorterButton, &tallerButton })
         addAndMakeVisible (b);
 
@@ -335,6 +349,13 @@ void StudioView::resized()
     heightCaption = zoom.removeFromRight (48);
     zoom.removeFromRight (10);
     mixerButton.setBounds (zoom.removeFromRight (58).withSizeKeepingCentre (58, 18));
+
+    if (effectsButton.isVisible())
+    {
+        zoom.removeFromRight (6);
+        effectsButton.setBounds (zoom.removeFromRight (62).withSizeKeepingCentre (62, 18));
+    }
+
     statusRightEdge = zoom.getRight() - 6;
 
     emptyState->setBounds (area);
@@ -344,6 +365,18 @@ void StudioView::resized()
 
     if (pianoRoll.isVisible())   // the piano roll takes the lower part, under the tracks
         pianoRoll.setBounds (area.removeFromBottom (jlimit (220, 460, area.getHeight() * 46 / 100)));
+
+    if (effects.isVisible())     // a track's effects, under the tracks: the ruler and that track always keep their room
+    {
+        auto keep = look::rulerHeight + look::scrollBarSize;
+
+        for (auto& row : arrange.rows())
+            if (row.id == effects.trackShown())
+                keep += jmin (row.height, 160);
+
+        auto* window = getTopLevelComponent();
+        effects.setBounds (area.removeFromBottom (effects.heightIn (window != nullptr ? window->getHeight() : getHeight(), jmax (0, area.getHeight() - keep))));
+    }
 
     auto left = area.removeFromLeft (look::headerWidth);
     cornerArea = left.removeFromTop (look::rulerHeight);
@@ -403,7 +436,7 @@ void StudioView::paintOverChildren (Graphics& g)
     // a hairline between the headers and the lanes
     g.setColour (Colours::black.withAlpha (0.6f));
     g.fillRect (look::headerWidth - 1, cornerArea.getY(), 1,
-                (mixer.isVisible() ? mixer.getY() : statusArea.getY()) - cornerArea.getY());
+                (mixer.isVisible() ? mixer.getY() : effects.isVisible() ? effects.getY() : statusArea.getY()) - cornerArea.getY());
 
     // tracks but nothing on them yet: say what to do next
     if (const auto hint = hintForEmptyLanes(); hint.isNotEmpty())
@@ -449,6 +482,8 @@ String StudioView::hintForEmptyLanes()
 //==============================================================================
 void StudioView::visibilityChanged()
 {
+    effects.setOnScreen (isVisible());
+
     if (isShowing())
     {
         emptyState->setVisible (arrange.rows().empty());
@@ -497,6 +532,9 @@ void StudioView::projectSwitched()
     if (pianoRoll.isVisible())
         openPianoRoll (0);
 
+    showEffects (false);
+    effects.songChanged();
+    lastTrack = arrange.panelTrack = 0;
     arrange.invalidate();
     arrange.scrollX = arrange.leftEdge();
     arrange.scrollY = 0;
@@ -513,6 +551,20 @@ void StudioView::arrangeChanged (int what)
 {
     if (mixer.isVisible() && (what & (Arrange::tracks | Arrange::content | Arrange::status)) != 0)
         mixer.refresh();
+
+    if ((what & Arrange::selection) != 0 && ! arrange.selected.empty())   // a clip clicked: its track
+    {
+        auto row = -1;
+
+        if (arrange.find (*arrange.selected.begin(), &row) != nullptr && isPositiveAndBelow (row, (int) arrange.rows().size()) && arrange.rows()[(size_t) row].id != lastTrack)
+            trackClicked (arrange.rows()[(size_t) row].id);
+    }
+
+    if (effects.isVisible() && (what & (Arrange::tracks | Arrange::content | Arrange::status)) != 0)
+    {
+        effects.refresh();
+        arrange.panelTrack = effects.trackShown();
+    }
 
     if ((what & Arrange::tracks) != 0)
     {
@@ -585,6 +637,8 @@ void StudioView::timerCallback()
 
     if (mixer.isVisible())
         mixer.tick();
+
+    effects.tick();
 
     const auto rolling = arrange.daw.isPlaying() || arrange.daw.isRecording();
 
@@ -688,6 +742,9 @@ void StudioView::frame()
 
 void StudioView::openPianoRoll (int clipId)
 {
+    if (clipId != 0)
+        showEffects (false);
+
     if (clipId != 0 && mixer.isVisible())   // (they share the lower part of the view)
     {
         mixer.setVisible (false);
@@ -838,6 +895,7 @@ bool StudioView::keyPressed (const KeyPress& key)
     if (cmd && letter ('a'))                                         { arrange.selectAll(); return true; }
     if (cmd && letter ('e'))                                         { showExport(); return true; }
     if (! cmd && ! shift && ! mods.isAltDown() && letter ('x'))      { showMixer (! mixer.isVisible()); return true; }
+    if (! cmd && ! shift && ! mods.isAltDown() && ! mods.isCtrlDown() && letter ('d') && effects.available())   { showEffects (! effects.isVisible()); return true; }
     if (cmd && (code == '=' || code == '+'))                         { zoomInButton.onClick(); return true; }
     if (cmd && code == '-')                                          { zoomOutButton.onClick(); return true; }
     if (key == KeyPress::deleteKey || key == KeyPress::backspaceKey) { arrange.deleteSelected(); return true; }
@@ -851,6 +909,10 @@ bool StudioView::keyPressed (const KeyPress& key)
         {
             arrange.splitTool = false;
             arrangeChanged (Arrange::view);
+        }
+        else if (arrange.selected.empty() && effects.isVisible())
+        {
+            showEffects (false);
         }
         else
         {
@@ -962,6 +1024,7 @@ void StudioView::addTrack (const String& kind)
 void StudioView::showSheet (std::unique_ptr<Component> card)
 {
     sheet = std::make_unique<Sheet> (*this, std::move (card));
+    effects.setCovered (true);   // (a plugin's own view would lie over it)
     addAndMakeVisible (*sheet);
     sheet->setBounds (getLocalBounds());
     sheet->toFront (true);
@@ -975,6 +1038,7 @@ void StudioView::closeSheet()
         if (safe != nullptr)
         {
             safe->sheet.reset();
+            safe->effects.setCovered (false);
             safe->grabKeyboardFocus();
         }
     });
@@ -984,6 +1048,9 @@ void StudioView::showMixer (bool show)
 {
     if (show == mixer.isVisible())
         return;
+
+    if (show)
+        showEffects (false);
 
     if (show && pianoRoll.isVisible())
         openPianoRoll (0);   // (they share the lower part of the view)
@@ -996,6 +1063,87 @@ void StudioView::showMixer (bool show)
 
     resized();
     repaint();
+}
+
+void StudioView::showEffects (bool show)
+{
+    if (show == effects.isVisible() || (show && ! effects.available()))
+        return;
+
+    if (show)
+    {
+        showMixer (false);
+
+        if (pianoRoll.isVisible())
+            openPianoRoll (0);
+
+        // the track clicked last; else the first with effects, or the first there is
+        auto track = lastTrack;
+
+        if (! arrange.project.trackWithId (track).isValid())
+        {
+            track = 0;
+
+            for (auto& row : arrange.rows())
+                if (! row.folder && (track == 0 || ! arrange.project.effectsOf (row.node).isEmpty()))
+                {
+                    track = row.id;
+
+                    if (! arrange.project.effectsOf (row.node).isEmpty())
+                        break;
+                }
+        }
+
+        effects.showTrack (track);
+    }
+
+    effects.setOpen (show);
+    effects.setOnScreen (isVisible());
+    effectsButton.setToggleState (show, dontSendNotification);
+    arrange.panelTrack = effects.trackShown();
+    resized();
+    showPanelTrack();
+    headers.repaint();
+    repaint();
+}
+
+void StudioView::openEffectInPanel (int trackId, int effectId)
+{
+    lastTrack = trackId;
+    effects.showEffect (trackId, effectId);
+    showEffects (true);
+    trackClicked (trackId);
+}
+
+void StudioView::trackClicked (int trackId)
+{
+    lastTrack = trackId;
+
+    if (! effects.isVisible())
+        return;
+
+    effects.showTrack (trackId);
+    arrange.panelTrack = effects.trackShown();
+    showPanelTrack();
+    headers.repaint();
+}
+
+void StudioView::showPanelTrack()
+{
+    if (! effects.isVisible())
+        return;
+
+    for (auto& row : arrange.rows())
+        if (row.id == effects.trackShown())
+        {
+            const auto height = jmin (row.height, arrange.viewHeight);
+            const auto y = jlimit (row.y + height - arrange.viewHeight, row.y, arrange.scrollY);
+
+            if (y != arrange.scrollY)
+                arrange.setScroll (arrange.scrollX, y);
+
+            return;
+        }
 }
 
 void StudioView::showSettings()

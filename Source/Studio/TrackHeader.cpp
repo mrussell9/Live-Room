@@ -465,7 +465,7 @@ void TrackHeader::paint (Graphics& g)
     const auto muted = flagIn (track, ids::mute);
     const auto colour = look::colourOf (track);
 
-    g.fillAll (ui::panel);
+    g.fillAll (a.panelTrack != 0 && a.panelTrack == (int) numberIn (track, ids::id) ? ui::selRow : ui::panel);   // (marked: its effects are in the panel)
 
     if (isFolder())
     {
@@ -622,6 +622,9 @@ void TrackHeader::mouseMove (const MouseEvent& e)
 
 void TrackHeader::mouseDown (const MouseEvent& e)
 {
+    if (a.onTrackClicked != nullptr)
+        a.onTrackClicked ((int) numberIn (track, ids::id));
+
     if (a.locked())   // (no menu, no resizing, no dragging to another place)
         return;
 
@@ -725,6 +728,60 @@ bool TrackHeader::hasEffects() const
     return textIn (track, ids::kind) == "audio";
 }
 
+namespace
+{
+/** The effect plugins to choose from, numbered from `first`: the installed ones, then the ones that come with macOS. */
+PopupMenu effectChoicesMenu (const Array<PluginDescription>& choices, int first)
+{
+    PopupMenu add, apple;
+
+    for (int i = 0; i < choices.size(); ++i)
+    {
+        const auto& choice = choices.getReference (i);
+
+        if (choice.pluginFormatName == "AudioUnit" && choice.manufacturerName == "Apple")
+            apple.addItem (first + i, choice.name.startsWith ("AU") ? choice.name.substring (2) : choice.name);
+        else
+            add.addItem (first + i, choice.name + (choice.manufacturerName.isNotEmpty() ? "  -  " + choice.manufacturerName : String()));
+    }
+
+    if (apple.getNumItems() > 0)
+    {
+        add.addSeparator();
+        add.addSubMenu ("Built into macOS", apple);
+    }
+
+    if (choices.isEmpty())
+        add.addItem (-1, "No effect plugins are installed", false);
+
+    return add;
+}
+
+void addChosenEffect (Arrange& a, const ValueTree& track, const PluginDescription& choice)
+{
+    const auto id = (int) numberIn (track, ids::id);
+
+    if (! a.daw.addEffect (id, choice))
+        return a.say ("Effects can't be changed while recording or exporting");
+
+    if (const auto all = a.project.effectsOf (track); a.showEffectInPanel != nullptr && ! all.isEmpty())
+        a.showEffectInPanel (id, (int) numberIn (all.getLast(), ids::id));   // (the new one opens in the panel)
+}
+}
+
+void showAddEffectMenu (Arrange& a, const ValueTree& track, Component* target)
+{
+    if (textIn (track, ids::kind) != "audio" || a.locked())
+        return;
+
+    const auto choices = a.daw.effectChoices();
+    effectChoicesMenu (choices, 1).showMenuAsync (PopupMenu::Options().withTargetComponent (target), [&arrange = a, node = track, choices] (int result)
+    {
+        if (node.getParent().isValid() && isPositiveAndBelow (result - 1, choices.size()))
+            addChosenEffect (arrange, node, choices.getReference (result - 1));
+    });
+}
+
 void showEffectsMenu (Arrange& a, const ValueTree& track, Component* target)
 {
     if (textIn (track, ids::kind) != "audio" || a.locked())
@@ -750,38 +807,15 @@ void showEffectsMenu (Arrange& a, const ValueTree& track, Component* target)
         sub.addItem (firstEffect + k * each + later, "Move later", k < effects.size() - 1);
         sub.addSeparator();
         sub.addItem (firstEffect + k * each + removeIt, "Remove");
-        menu.addSubMenu (String (k + 1) + ".  " + textIn (effect, ids::name) + (status.isNotEmpty() ? "  (" + status + ")" : off ? String ("  (off)") : String()), sub);
+        menu.addSubMenu (String (k + 1) + ".  " + effectName (effect) + (status.isNotEmpty() ? "  (" + status + ")" : off ? String ("  (off)") : String()), sub,
+                         true, nullptr, false, status.isEmpty() || a.showEffectInPanel != nullptr ? firstEffect + k * each + open : 0);   // (a click on its name opens it)
     }
 
     if (effects.isEmpty())
         menu.addItem (-1, "None yet: the track plays as it was recorded", false);
 
     menu.addSeparator();
-    PopupMenu add;
-
-    // the ones that come with macOS (Audio Units by Apple) in a group of their own, after the player's own plugins
-    PopupMenu apple;
-
-    for (int i = 0; i < choices.size(); ++i)
-    {
-        const auto& choice = choices.getReference (i);
-
-        if (choice.pluginFormatName == "AudioUnit" && choice.manufacturerName == "Apple")
-            apple.addItem (firstChoice + i, choice.name.startsWith ("AU") ? choice.name.substring (2) : choice.name);
-        else
-            add.addItem (firstChoice + i, choice.name + (choice.manufacturerName.isNotEmpty() ? "  -  " + choice.manufacturerName : String()));
-    }
-
-    if (apple.getNumItems() > 0)
-    {
-        add.addSeparator();
-        add.addSubMenu ("Built into macOS", apple);
-    }
-
-    if (choices.isEmpty())
-        add.addItem (-1, "No effect plugins are installed", false);
-
-    menu.addSubMenu ("Add effect", add);
+    menu.addSubMenu ("Add effect", effectChoicesMenu (choices, firstChoice));
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (target),
                         [&arrange = a, node = track, choices, effects] (int result)
@@ -799,7 +833,7 @@ void showEffectsMenu (Arrange& a, const ValueTree& track, Component* target)
 
             switch ((result - firstEffect) % each)
             {
-                case open:      arrange.daw.openEffect (id); break;
+                case open:      arrange.openEffect ((int) numberIn (node, ids::id), id); break;
                 case onOff:     arrange.daw.setEffectBypassed (id, ! flagIn (effect, ids::bypass)); break;
                 case earlier:   arrange.daw.moveEffect (id, -1); break;
                 case later:     arrange.daw.moveEffect (id, 1); break;
@@ -808,8 +842,7 @@ void showEffectsMenu (Arrange& a, const ValueTree& track, Component* target)
         }
         else if (isPositiveAndBelow (result - firstChoice, choices.size()))
         {
-            if (! arrange.daw.addEffect ((int) numberIn (node, ids::id), choices.getReference (result - firstChoice)))
-                arrange.say ("Effects can't be changed while recording or exporting");
+            addChosenEffect (arrange, node, choices.getReference (result - firstChoice));
         }
     });
 }

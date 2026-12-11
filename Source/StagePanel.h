@@ -57,6 +57,8 @@ public:
     std::function<void (int memberId)> onDrumNotes, onSelectionChanged;
     std::function<void (int playerId, bool withOutputMenu)> onOpenMix;   // the Mixes tab, on this player's mix (the Mix link; "No headphones chosen" with its Hears through menu open)
     std::function<void()> onHatPedal, onShowPhones;
+    void openFromStudio (int memberId);      // a track's plugin is its player's: their screen, with the way back to the Studio
+    std::function<void()> onBackToStudio;
     std::function<void (Component* from)> onMidiMonitor;
     void showAddSheet();               // Add player: the sheet over the Stage
     void showAddSheet (const String& place);   // ...opened from a free place in the room (P4): its kind chosen, that place wished for
@@ -70,6 +72,7 @@ public:
     RoomComponent room;
 
 private:
+    bool fromStudio = false;                 // the player's screen was opened from a track (openFromStudio)
     class Drawn;
     class TempoField;
     class Marker;

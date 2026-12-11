@@ -2096,6 +2096,7 @@ MainComponent::MainComponent()
     stage->onRightNarrow = [this] { placeRecordBand(); };
     stage->onSelectionChanged = [this] (int) { updateNeeds(); updateHelpLine(); };
     stage->onShowPhones = [this] { showPhones(); };
+    stage->onBackToStudio = [this] { showStudio(); };
     stage->onMessage = [this] (const String& text) { stageIdle = text; updateHelpLine(); };
     stage->onAudioSettings = [this] { showAudioSettings(); };
     stage->onDrumNotes = [this] (int id) { showDrumNotes (id); };
@@ -2315,6 +2316,7 @@ studio::StudioView& MainComponent::studioTab_()
             studioSaved = right;
             updateHelpLine();
         };
+        studioView->onOpenOnStage = [this] (int memberId) { showMixer (false); stage->openFromStudio (memberId); };
         studioView->drawOwnStatus = ! helpLine.isVisible();
         resized();
     }

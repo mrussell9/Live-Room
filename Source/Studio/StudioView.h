@@ -4,6 +4,7 @@
 #include "PianoRoll.h"
 #include "SongTabs.h"
 #include "StudioMixer.h"
+#include "EffectsPanel.h"
 
 /** The Studio tab: Live Room's arrange view.
 
@@ -60,6 +61,10 @@ public:
     void openPianoRoll (int clipId);     // 0 closes it
     MixerPane mixer { arrange };         // the song's mixer, in the same place (one or the other)
     void showMixer (bool);
+    EffectsPanel effects { arrange };    // a track's effects, in the same place again
+    void showEffects (bool);             // (nothing where the panel cannot show a plugin)
+    void openEffectInPanel (int trackId, int effectId);
+    std::function<void (int memberId)> onOpenOnStage;   // a MIDI track's plugin is its player's
     ScrollBar acrossBar { false }, downBar { true };
     int64 shownPosition() const                   { return playheadAt; }
 
@@ -101,6 +106,7 @@ private:
                zoomFitButton { "Fit", icons::fit(), "Zoom to the selection, or to everything (Z)" },
                shorterButton { "Shorter", icons::minus(), "Shorter tracks (Alt-Cmd-scroll)" },
                tallerButton { "Taller", icons::plus(), "Taller tracks (Alt-Cmd-scroll)" },
+               effectsButton { "Effects", {}, "The effects of the track you click: each with its own plugin (D)" },
                mixerButton { "Mixer", {}, "The song's mixer: a channel strip for every track, bus and the master (X)" };
     std::unique_ptr<Playhead> playhead;
     std::unique_ptr<EmptyState> emptyState;
@@ -111,6 +117,9 @@ private:
     Rectangle<int> cornerArea, statusArea, widthCaption, heightCaption;
     int statusRightEdge = 0;
     String shownFolder;
+    int lastTrack = 0;                   // the track clicked last: its header, or a clip on it
+    void trackClicked (int trackId);
+    void showPanelTrack();               // scrolls so that the track stands above the panel
     bool settingBars = false, fitWhenSized = true;
     uint32 statusSaidAt = 0;
     String statusLeft, statusRight;

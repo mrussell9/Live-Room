@@ -22,6 +22,30 @@ public:
         }
     }
 
+    bool canShowEffects() const override   { return canShowPlugins(); }
+
+    void setEffect (AudioProcessor* p, const String& key) override
+    {
+        if (std::exchange (effectKey, key) != key)
+        {
+            effectName = p != nullptr ? p->getName() : String();
+            note (key.isEmpty() ? "no effect" : key);
+            changed();
+        }
+    }
+
+    Point<int> wantedSize() const override   { return wanted; }
+
+    String test (const StringArray& w) override
+    {
+        if (w[0] != "wants")
+            return "wants <width> <height>\n";
+
+        wanted = { w[1].getIntValue(), w[2].getIntValue() };   // (as if the plugin asked for this size)
+        changed();
+        return {};
+    }
+
     void setAtRest (bool now) override
     {
         if (std::exchange (atRest, now) != now)
@@ -43,9 +67,9 @@ public:
         }
     }
 
-    State state() const override                   { return member != 0 ? State::ready : State::nobody; }
-    bool pluginIsLive() const override             { return member != 0 && atRest && covers.isEmpty(); }
-    Rectangle<int> pluginBounds() const override   { return member != 0 ? getLocalBounds().reduced (24) : Rectangle<int>(); }
+    State state() const override                   { return somebody() ? State::ready : State::nobody; }
+    bool pluginIsLive() const override             { return somebody() && atRest && covers.isEmpty(); }
+    Rectangle<int> pluginBounds() const override   { return somebody() ? getLocalBounds().reduced (24) : Rectangle<int>(); }
     float scale() const override                   { return 1.0f; }
     bool wholeFits() const override                { return true; }
 
@@ -53,7 +77,9 @@ public:
     {
         auto* m = engine.find (member);
 
-        if (m == nullptr || ! m->plugin)
+        const auto name = effectKey.isNotEmpty() ? effectName : m != nullptr && m->plugin ? m->plugin->name : String();
+
+        if (name.isEmpty())
             return;
 
         auto r = pluginBounds();
@@ -62,7 +88,7 @@ public:
         r = r.withSizeKeepingCentre (r.getWidth() - 16, 44);
         g.setColour (ui::text2);
         g.setFont (ui::body());
-        g.drawText (m->plugin->name, r.removeFromTop (22), Justification::centred, true);
+        g.drawText (name, r.removeFromTop (22), Justification::centred, true);
         g.setColour (ui::text3);
         g.setFont (ui::small());
         g.drawText ("Placeholder in a test copy: the plugin's own view goes here", r, Justification::centred, true);
@@ -73,6 +99,8 @@ public:
         auto* o = new DynamicObject();
         o->setProperty ("placeholder", true);
         o->setProperty ("member", member);
+        o->setProperty ("effect", effectKey);
+        o->setProperty ("effectName", effectName);
         o->setProperty ("atRest", atRest);
         o->setProperty ("live", pluginIsLive());
         o->setProperty ("covers", covers.joinIntoString (","));
@@ -81,6 +109,8 @@ public:
     }
 
 private:
+    bool somebody() const   { return member != 0 || effectKey.isNotEmpty(); }
+
     void note (const String& call)
     {
         calls.add (call);
@@ -100,6 +130,8 @@ private:
     Engine& engine;
     int member = 0;
     bool atRest = false;
+    String effectKey, effectName;
+    Point<int> wanted;
     StringArray covers, calls;
 };
 }

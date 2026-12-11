@@ -126,13 +126,13 @@ public:
         for (auto* c : { &back, &gearView, &soundView, &sound, &preset, &window, &mix })
             addAndMakeVisible (c);
 
-        back.draw = [] (Graphics& g, Item& b, bool over, bool down)
+        back.draw = [this] (Graphics& g, Item& b, bool over, bool down)
         {
             Item::ground (g, b.getLocalBounds(), over, down, false, true);
             chevron (g, { 12.0f, (float) b.getHeight() * 0.5f }, -1, ui::text1);
             g.setColour (ui::text1);
             g.setFont (ui::strong());
-            g.drawText ("Whole room", b.getLocalBounds().withTrimmedLeft (20), Justification::centredLeft, false);
+            g.drawText (backText, b.getLocalBounds().withTrimmedLeft (20), Justification::centredLeft, false);
         };
         back.says ("Whole room", "Back to the whole band." + dot + "Click");
         back.onClick = [this] { if (screen.onBack != nullptr) screen.onBack(); };
@@ -412,7 +412,7 @@ public:
         const auto words = ui::body();
         captionFont = ui::caption();
         constexpr int gap = 6, divide = 13, letter = 18, smallest = 84, widest = 190;
-        const auto backWidth = 20 + widthOf ("Whole room", ui::strong()) + 9;
+        const auto backWidth = 20 + widthOf (backText, ui::strong()) + 9;
         const auto nameWidth = 4 + 9 + widthOf (name, ui::title()) + 6;
         const auto hasPreset = preset.isVisible();
         const auto menuWants = [&] (const String& text, int extra) { return jlimit (smallest, widest, widthOf (text, words) + 7 + 7 + 8 + 4 + 4 + extra); };
@@ -574,6 +574,16 @@ public:
 
     PlayerScreen& screen;
     Engine& engine;
+    String backText { "Whole room" };
+
+    void setBack (bool toStudio)
+    {
+        backText = toStudio ? "Studio" : "Whole room";
+        back.says (backText, toStudio ? "Back to the song." + dot + "Click" : "Back to the whole band." + dot + "Click");
+        layout();
+        repaint();
+    }
+
     Item back { "back" }, gearView { "gear" }, soundView { "soundview" }, sound { "sound" }, preset { "preset" }, window { "window" }, mix { "mix" };
     Slider level { Slider::LinearHorizontal, Slider::TextBoxRight };
     OwnedArray<Tab> tabs;
@@ -830,6 +840,8 @@ GearSidebar::Preset PlayerScreen::presetOf (const Member& m) const
 
     return p;
 }
+
+void PlayerScreen::setBackToStudio (bool toStudio)   { header->setBack (toStudio); }
 
 void PlayerScreen::setHome (Rectangle<int> area)
 {

@@ -2250,13 +2250,19 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     thin = std::make_unique<ThinStrip> (engine);
     addChildComponent (*thin);
     screen->colourOf = thin->colourOf = [this] (const Member& m) { return colourOf (m); };
-    screen->onBack = [this] { select (0); };
+    screen->onBack = [this]
+    {
+        if (fromStudio && onBackToStudio != nullptr)
+            onBackToStudio();   // (the other tab first: nothing slides away on the way there)
+
+        select (0);
+    };
     screen->onInstrument = [this] (int id) { select (id); };
     joinSidebar();
     screen->onOpenMix = [this] (int id, bool outputs) { outputs ? hearsLineClicked (id) : mixLinkClicked (id); };
     screen->say = [this] (const String& t) { say (t); };
     screen->onArrived = [this] { resized(); };
-    screen->onGone = [this] { room.lookAgain(); };   // (what changed meanwhile is outlined once: T4)
+    screen->onGone = [this] { fromStudio = false; screen->setBackToStudio (false); room.lookAgain(); };   // (what changed meanwhile is outlined once: T4)
     thin->onPlayer = [this] (int id) { openPlayerScreen (id); };
     thin->onContext = [this] (int id) { showCommandMenu (liveOf (id), thin.get()); };
     thin->warningOf = [this] (int id)
@@ -3086,6 +3092,13 @@ void StagePanel::setState (int memberId, bool makeLive)
     else if (! m->standby)   engine.setActive (*owner, -1);     // (a player has one live instrument: this one goes to standby, none is live)
 
     refresh();
+}
+
+void StagePanel::openFromStudio (int memberId)
+{
+    activate (memberId);
+    fromStudio = screens && selectedId != 0;
+    screen->setBackToStudio (fromStudio);
 }
 
 void StagePanel::activate (int memberId)

@@ -117,6 +117,10 @@ public:
     enum { view = 1, content = 2, tracks = 4, selection = 8, status = 16 };
     std::function<void (int)> onChange;
     std::function<void (int clipId)> openMidiClip;   // opens the piano roll on that clip
+    std::function<void (int trackId)> onTrackClicked;                 // a track's header: the effects panel follows
+    std::function<void (int trackId, int effectId)> showEffectInPanel;   // set where the panel can show a plugin; without it an effect opens in its own window
+    void openEffect (int trackId, int effectId)   { showEffectInPanel != nullptr ? showEffectInPanel (trackId, effectId) : daw.openEffect (effectId); }
+    int panelTrack = 0;                  // the track whose effects the panel shows (0: no panel): its header is marked
     std::function<void()> wantFocus;     // gives the keyboard back to the Studio (after a click in the lanes, or typing a name)
 
     //==========================================================================
@@ -425,7 +429,14 @@ void showTakeMenu (Arrange&, int trackId, int pass);
 int passHolding (Arrange&, int trackId, int clipId);   // which take of that track the clip belongs to now, or 0
 
 /** The menus a track's effects and its routing are changed from (the track's header and its strip in the mixer). */
+inline String effectName (const ValueTree& effect)   // macOS's own are called AUDelay and so on: without the AU
+{
+    const auto name = textIn (effect, ids::name);
+    return textIn (effect, ids::plugin).startsWith ("AudioUnit") && name.startsWith ("AU") && name.length() > 3 ? name.substring (2) : name;
+}
+
 void showEffectsMenu (Arrange&, const ValueTree& track, Component* target);
+void showAddEffectMenu (Arrange&, const ValueTree& track, Component* target);   // only the plugins to choose from
 void showRoutingMenu (Arrange&, const ValueTree& track, Component* target);   // where it plays into, and what it sends to
 float meterPosition (float gain);   // how far up a meter a level reaches: nothing at -54 dB, full at 0 dB
 

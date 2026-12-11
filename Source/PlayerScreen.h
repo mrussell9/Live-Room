@@ -37,6 +37,7 @@ public:
     int shown() const                            { return shownId; }
     void refresh();                              // the band, a plugin or a level changed: reads the engine again
     void tick();                                 // 30 times a second: meters, and what no message tells of
+    void setBackToStudio (bool);                 // opened from the Studio: the header's first button says so (T10)
     void cover (const String& reason);           // something of ours is about to be drawn over the plugin
     void uncover (const String& reason);
 

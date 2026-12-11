@@ -126,7 +126,12 @@ public:
     Array<int> outputsInUse (const ValueTree& track) const;      // the pairs that have carried sound since the plugin was loaded
     int addOutputTracks (const ValueTree& beside, const Array<int>& pairs);   // returns how many tracks were made
     void setEffectBypassed (int effectId, bool bypassed);
-    void openEffect (int effectId);                              // its own window
+    void openEffect (int effectId);                              // its own window (or that window to the front)
+    void closeEffectWindow (int effectId);                       // its settings are kept first
+    bool effectInOwnWindow (int effectId) const;
+    void setEffectInPanel (int effectId);                        // the one the effects panel shows: its settings are kept like an open window's (0: none)
+    AudioProcessor* effectProcessor (int effectId) const;        // none while it is loading, or if it could not be loaded
+    std::function<void (int effectId)> onEffectGoing;            // its plugin is about to be let go: give its view up before this returns
     String effectStatus (int effectId) const;                    // empty when it is working; else "Loading..." or what went wrong
 
     float trackLevel (int trackId) const;        // 0..1 peak since last asked, for the meters

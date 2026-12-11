@@ -47,6 +47,11 @@ public:
     virtual bool canShowPlugins() const        { return true; }
 
     virtual void setMember (int instrumentId) = 0;    // whose plugin; 0 nobody. The same one again changes nothing
+    /** For the Studio's effects panel (studio::EffectsPanel) instead of setMember: a track's effect, with a key that stays
+        its own while this song is open; null: nobody. When the call returns, the editor of the one before has been given
+        up: the Studio may delete that plugin next. */
+    virtual void setEffect (AudioProcessor*, const String& /*key*/)   {}
+    virtual bool canShowEffects() const        { return false; }      // until it can, an effect opens in a window of its own
     virtual void setAtRest (bool) = 0;                // false while the screen slides or fades
     virtual void cover (const String& reason) = 0;    // something of ours is about to be drawn over it; counted by reason
     virtual void uncover (const String& reason) = 0;

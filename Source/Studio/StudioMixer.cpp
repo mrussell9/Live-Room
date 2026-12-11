@@ -234,7 +234,7 @@ public:
             for (int i = 0; i < effects.size() && i < 3; ++i, y += 14)
             {
                 const auto off = flagIn (effects.getReference (i), ids::bypass);
-                auto name = textIn (effects.getReference (i), ids::name);
+                auto name = effectName (effects.getReference (i));
 
                 if (i == 2 && effects.size() > 3)
                     name = "+" + String (effects.size() - 2) + " more";
@@ -295,7 +295,17 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         if (effectsArea.contains (e.getPosition()) && isAudio())
-            showEffectsMenu (a, track, this);
+        {
+            // an effect's name opens it in the panel; the rest of the box, and a right-click, the menu
+            const auto effects = a.project.effectsOf (track);
+            const auto row = (e.y - effectsArea.getY() - 13) / 14;
+            const auto onName = e.y >= effectsArea.getY() + 13 && row < jmin (3, effects.size()) && ! (row == 2 && effects.size() > 3);
+
+            if (onName && a.showEffectInPanel != nullptr && ! e.mods.isPopupMenu())
+                a.showEffectInPanel ((int) numberIn (track, ids::id), (int) numberIn (effects.getReference (row), ids::id));
+            else
+                showEffectsMenu (a, track, this);
+        }
         else if (routingArea.contains (e.getPosition()))
             showRoutingMenu (a, track, this);
     }
