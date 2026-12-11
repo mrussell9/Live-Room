@@ -102,6 +102,14 @@ try:
     check('the open one removed: its view is given up first, the next one opens', p['effect'] == ids[1] and p['place']['effect'] == 'effect %d' % ids[1] and 'no effect' in p['place']['calls'], (p['effect'], p['place']['calls'][-120:]))
     lr.studio('undo', wait=0.8); loaded('Lead vocals'); check('undo: it is back in the chain', len(panel()['folds']) == 2)
 
+    print('== a plugin larger than its place')
+    fx('open %d %d' % (V, ids[1])); fx('place wants 900 380'); p = panel(); check('one that can be made to fit: no bars', p['bars'].strip() == '', p['bars'])
+    fx('place wants 900 900 fixed'); p = panel(); check('one that cannot, too high: a bar down the side', p['bars'].strip() == 'down', p['bars'])
+    fx('scroll 0 120'); check('...the bar moves the plugin', panel()['place']['scrolled'] == '0 120', panel()['place']['scrolled'])
+    fx('scroll 0 5000'); far = int(panel()['place']['scrolled'].split()[1]); check('...no further than its end', 120 < far < 900, far); shot('12-larger-than-the-place')
+    fx('place wants 3000 900 fixed'); check('...too wide as well: both bars', panel()['bars'].split() == ['down', 'across'], panel()['bars'])
+    fx('place wants 900 380'); p = panel(); check('...and none again when it fits', p['bars'].strip() == '' and p['place']['scrolled'] == '0 0', (p['bars'], p['place']['scrolled']))
+
     print('== what is changed in the panel is kept with the song')
     fx('open %d %d' % (V, ids[1])); before = panel()['control']; new = 0.25 if before > 0.5 else 0.75
     fx('turn %d 0 %s' % (ids[1], new), 3600)   # (it is read every three seconds while it shows)

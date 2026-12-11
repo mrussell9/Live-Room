@@ -68,6 +68,7 @@ public:
         used now, and onChange fires when that changes. Whoever owns the place draws the bars. */
     virtual void setScroll (Point<int>)        {}
     virtual Point<int> scrolled() const        { return {}; }
+    virtual Point<int> mostScroll() const      { return {}; }    // as far as it can go now; nothing: all of it is in sight
 
     std::function<void()> onChange;                   // any of the five above changed: shown, gone, failed to open, resized
 

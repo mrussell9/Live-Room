@@ -1929,7 +1929,7 @@ enum Commands : CommandID
 {
     cmdNewSong = 0x2000, cmdRenameSong, cmdCloseSong, cmdExport, cmdShowSongFiles, cmdAddPlayer,
     cmdUndo, cmdRedo, cmdDuplicate, cmdDelete, cmdSelectAll, cmdSplit, cmdMuteClip, cmdSnap, cmdSplitTool,
-    cmdStage, cmdMixer, cmdStudio, cmdSongMixer, cmdHelpLine, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, cmdFollow,
+    cmdStage, cmdMixer, cmdStudio, cmdSongMixer, cmdTrackEffects, cmdHelpLine, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, cmdFollow,
     cmdAudioTrack, cmdMidiTrack, cmdBus, cmdFolder, cmdMaster,
     cmdPlay, cmdRecord, cmdToStart, cmdPrevMarker, cmdNextMarker, cmdLoop, cmdPunch, cmdClick, cmdTap,
     cmdPrevScene, cmdNextScene, cmdUpdateScene, cmdSaveScene,
@@ -1974,6 +1974,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdMixer,         "Mixes",                    "View", KeyPress ('2', cmd, 0),           false, false, "The Main mix, and each player's own mix" },
         { cmdStudio,        "Studio",                   "View", KeyPress ('3', cmd, 0),           false, false, "The song: its tracks, takes and timeline" },
         { cmdSongMixer,     "Song mixer",               "View", KeyPress ('x'),                   true,  true,  "A channel strip for every track of the song" },
+        { cmdTrackEffects,  "Track effects",            "View", KeyPress ('d'),                   true,  true,  "The effects of the track you clicked last, with their own controls" },
         { cmdHelpLine,      "Hover help",               "View", KeyPress ('?'),                   false, false, "The line along the bottom that says what is under the pointer" },
         { cmdZoomIn,        "Zoom in",                  "View", KeyPress ('=', cmd, 0),           true,  true,  "" },
         { cmdZoomOut,       "Zoom out",                 "View", KeyPress ('-', cmd, 0),           true,  true,  "" },
@@ -3065,6 +3066,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmdMixer:          ticked = mixerShown; break;
         case cmdStudio:         ticked = studioShown; break;
         case cmdHelpLine:       ticked = helpShown; break;
+        case cmdTrackEffects:   ticked = studioShown && studioView != nullptr && studioView->effects.isVisible(); active = studioShown && studioView != nullptr && studioView->effects.available(); break;
         case cmdSongMixer:      ticked = studioShown && studioView != nullptr && studioView->mixer.isVisible(); break;
         case cmdClick:          ticked = engine.transport.clickOn.load(); break;
         case cmdRecord:         name = recording ? "Stop recording" : "Record take"; break;
@@ -3151,7 +3153,7 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
     }
     else if (name == "View")
     {
-        add ({ cmdStage, cmdMixer, cmdStudio, 0, cmdSongMixer, cmdHelpLine, 0, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, 0, cmdFollow });
+        add ({ cmdStage, cmdMixer, cmdStudio, 0, cmdSongMixer, cmdTrackEffects, cmdHelpLine, 0, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, 0, cmdFollow });
     }
     else if (name == "Track")
     {

@@ -15,7 +15,8 @@
     Studio's sheets call setCovered first, and menus are windows of their own. Message thread only. */
 namespace studio
 {
-class EffectsPanel final : public Component
+class EffectsPanel final : public Component,
+                           private ScrollBar::Listener
 {
 public:
     explicit EffectsPanel (Arrange&);
@@ -63,6 +64,8 @@ private:
     void addEffect (Component* target);
     void tellPlace();                             // the plugin's view is told what it shows
     String signature() const;
+    void scrollBarMoved (ScrollBar*, double) override;
+    void layPlace();                              // the plugin's place, and bars beside it for one that is larger and cannot be made smaller
 
     Arrange& a;
     std::unique_ptr<PluginPlace> place;
@@ -80,6 +83,8 @@ private:
                closeButton { "Close", icons::cross(), "Close the effects (D)" },
                addButton { "Add effect", icons::plus(), "Add an effect after the ones already here" },
                firstAction { "First action", {} }, secondAction { "Second action", {} };
+    ScrollBar down { true }, across { false };
+    static constexpr int barWidth = 10;
     Rectangle<int> nameArea, body, messageArea;
     String heading, sentence;
 

@@ -196,6 +196,15 @@ EffectsPanel::EffectsPanel (Arrange& arrange)  : a (arrange), place (PluginPlace
         };
     }
 
+    for (auto* bar : { &down, &across })
+    {
+        bar->setAutoHide (false);
+        bar->addListener (this);
+        addChildComponent (bar);
+    }
+
+    down.setTitle ("More of the plugin, above and below");
+    across.setTitle ("More of the plugin, to the left and right");
     addChildComponent (*title);
     addAndMakeVisible (*gripBar);
 
@@ -611,6 +620,42 @@ int EffectsPanel::heightIn (int windowHeight, int most) const
     return jmax (jmin (smallest, most), jmin (most, bigger ? most : dragged > 0 ? dragged : usual));
 }
 
+void EffectsPanel::layPlace()
+{
+    if (place == nullptr)
+        return;
+
+    // the plugin's whole size, as far as it is out of sight now: a bar takes room of its own, for nothing can be drawn over a plugin
+    const auto most = isOpen && stateNow() == State::plugin ? place->mostScroll() : Point<int>();
+    const Point<int> whole (most.x > 0 ? place->getWidth() + most.x : 0, most.y > 0 ? place->getHeight() + most.y : 0);
+    auto showDown = whole.y > body.getHeight();
+    const auto showAcross = whole.x > body.getWidth() - (showDown ? barWidth : 0);
+    showDown = showDown || (showAcross && whole.y > body.getHeight() - barWidth);
+
+    auto area = body;
+    auto foot = showAcross ? area.removeFromBottom (barWidth) : Rectangle<int>();
+    const auto side = showDown ? area.removeFromRight (barWidth) : Rectangle<int>();
+    down.setVisible (showDown);
+    across.setVisible (showAcross);
+    down.setBounds (side);
+    across.setBounds (foot.withWidth (jmin (foot.getWidth(), area.getWidth())));
+    place->setBounds (area);
+
+    const auto at = place->scrolled();
+    down.setRangeLimits (0.0, jmax (1, whole.y), dontSendNotification);
+    down.setCurrentRange (at.y, area.getHeight(), dontSendNotification);
+    down.setSingleStepSize (24.0);
+    across.setRangeLimits (0.0, jmax (1, whole.x), dontSendNotification);
+    across.setCurrentRange (at.x, area.getWidth(), dontSendNotification);
+    across.setSingleStepSize (24.0);
+}
+
+void EffectsPanel::scrollBarMoved (ScrollBar*, double)
+{
+    if (place != nullptr)
+        place->setScroll ({ across.isVisible() ? roundToInt (across.getCurrentRangeStart()) : 0, down.isVisible() ? roundToInt (down.getCurrentRangeStart()) : 0 });
+}
+
 void EffectsPanel::resized()
 {
     auto area = getLocalBounds();
@@ -649,8 +694,7 @@ void EffectsPanel::resized()
 
     body = area;
 
-    if (place != nullptr)
-        place->setBounds (body);
+    layPlace();
 
     // a message stands in the middle, its buttons under it
     const auto lines = 20 + (sentence.isNotEmpty() ? 20 : 0);
@@ -742,6 +786,7 @@ var EffectsPanel::describe() const
     o->setProperty ("titleOff", title->isVisible() && title->off);
     o->setProperty ("titleRect", boxOf (title->getBounds()));
     o->setProperty ("place", place != nullptr ? place->describe() : var());
+    o->setProperty ("bars", String (down.isVisible() ? "down" : "") + (across.isVisible() ? " across" : ""));
     o->setProperty ("placeShown", place != nullptr && place->isVisible());
     return var (o);
 }
@@ -768,6 +813,7 @@ String EffectsPanel::test (const StringArray& w)
     if (w[0] == "fold")     { open (w[1].getIntValue()); return {}; }
     if (w[0] == "light")    { toggle (w[1].getIntValue()); return {}; }
     if (w[0] == "height")   { dragged = w[1].getIntValue(); bigger = false; refresh(); if (onHeight != nullptr) onHeight(); return {}; }
+    if (w[0] == "scroll")   { down.setCurrentRangeStart (w[2].getIntValue(), sendNotificationSync); across.setCurrentRangeStart (w[1].getIntValue(), sendNotificationSync); return {}; }
     if (w[0] == "place")    { StringArray r (w); r.remove (0); return place != nullptr ? place->test (r) : String ("no place\n"); }
 
     return "effects: " + w.joinIntoString (" ") + "?\n";

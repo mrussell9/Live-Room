@@ -35,13 +35,28 @@ public:
     }
 
     Point<int> wantedSize() const override   { return wanted; }
+    Point<int> mostScroll() const override   { return fixed && effectKey.isNotEmpty() ? Point<int> (jmax (0, wanted.x - getWidth()), jmax (0, wanted.y - getHeight())) : Point<int>(); }
+    Point<int> scrolled() const override     { const auto most = mostScroll(); return { jlimit (0, most.x, scroll.x), jlimit (0, most.y, scroll.y) }; }
+
+    void setScroll (Point<int> to) override
+    {
+        const auto before = scrolled();
+        scroll = to;
+        scroll = scrolled();
+
+        if (scroll != before)
+            changed();
+    }
+
+    void resized() override                  { changed(); }
 
     String test (const StringArray& w) override
     {
         if (w[0] != "wants")
-            return "wants <width> <height>\n";
+            return "wants <width> <height> [fixed]\n";
 
-        wanted = { w[1].getIntValue(), w[2].getIntValue() };   // (as if the plugin asked for this size)
+        wanted = { w[1].getIntValue(), w[2].getIntValue() };   // (as if the plugin asked for this size; fixed: and takes no other)
+        fixed = w[3] == "fixed";
         changed();
         return {};
     }
@@ -104,6 +119,7 @@ public:
         o->setProperty ("atRest", atRest);
         o->setProperty ("live", pluginIsLive());
         o->setProperty ("covers", covers.joinIntoString (","));
+        o->setProperty ("scrolled", String (scrolled().x) + " " + String (scrolled().y));
         o->setProperty ("calls", calls.joinIntoString ("; "));
         return var (o);
     }
@@ -132,6 +148,8 @@ private:
     bool atRest = false;
     String effectKey, effectName;
     Point<int> wanted;
+    Point<int> scroll;
+    bool fixed = false;
     StringArray covers, calls;
 };
 }
