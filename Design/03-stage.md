@@ -80,6 +80,7 @@ Nothing is dragged here.
 
 - **Here:** the new piece fades in over the old (250 ms), and a 2 pt outline goes round it and fades (1.5 s). The help line says what happened: "**Yash's electric** now plays through Archetype Nolly X. Tone King Imperial MKII X's settings are kept. Put it back."
 - **Back in the live room:** what changed while one was away gets the same outline once, when the slide has ended.
+- **As built (2026-12-11):** the outline starts when the new picture is there, not when it is asked for, and follows the piece's own shape. A click on the pedals opens the plugin, as the amp does.
 - No light, camera or other piece moves. With Reduce Motion the piece changes at once and the outline stays 1.5 s.
 - **While a plugin loads,** the old amp stays until the new one plays. The sidebar's plugin card says "Loading. Yash's electric is silent until it is ready."
 
