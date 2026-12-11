@@ -40,10 +40,11 @@ function trouble(p) {
   for (const i of p.ins) {
     const s = stateOf(p, i); if (i.standby) continue;
     const cut = (why, next, go) => out.push({ i, left: 1, why, text: rec() ? `${inst(i)} ${is(i)} not being recorded: ${low(why)}. Press Stop, then ${low(next)}.` : `${inst(i)} will not be recorded: ${low(why)}.`, act: rec() ? '' : next, go });
+    const mute = (why, next) => rec() ? `${inst(i)} ${is(i)} silent in this take: ${why}. What they play is still kept. Press Stop, then ${next}.` : `${inst(i)} will be silent in the take: ${why}. What they play is still kept.`;
     if (s === 'noinput' || s === 'left' || i.noinput) cut('No input chosen', 'Choose an input', 'set');
     else if (i.nosound) cut('No plugin chosen', 'Choose a plugin', 'plug');
-    else if (s === 'failed') out.push({ i, left: 1, why: 'Could not be loaded', text: `${inst(i)} ${is(i)} silent: ${PLUG[i.plug].name} could not be loaded.`, act: 'Load it again', go: 'load' });
-    else if (s === 'missing') out.push({ i, left: 1, why: 'Not on this Mac', text: `${inst(i)} ${is(i)} silent: ${PLUG[i.plug].name} is not installed on this Mac.`, act: 'Choose another', go: 'plug' });
+    else if (s === 'failed') out.push({ i, left: 1, mend: 1, why: 'Could not be loaded', text: mute('the plugin failed to load', 'load it again'), act: rec() ? '' : 'Load it again', go: 'load' });
+    else if (s === 'missing') out.push({ i, left: 1, mend: 1, why: 'Not on this Mac', text: mute('the plugin is not on this Mac', 'choose another'), act: rec() ? '' : 'Choose another', go: 'plug' });
   }
   if (p.deaf) out.push({ why: 'No headphones chosen', text: `${p.name} hears nothing: no headphones chosen.`, act: 'Choose headphones', go: 'mix' });
   return out;
@@ -58,9 +59,9 @@ function menu(from, rows, title) {
   win.append(m); const a = from.getBoundingClientRect(), w = win.getBoundingClientRect(), down = a.bottom - w.top + m.offsetHeight + 4 < w.height; m.style.left = clamp(a.left - w.left, 4, w.width - m.offsetWidth - 4) + 'px'; m.style.top = (down ? a.bottom - w.top + 2 : a.top - w.top - m.offsetHeight - 2) + 'px';
 }
 const list = from => menu(from, problems().map(t => [t.text + ' ', t.act, t.act ? () => go(t) : null]), 'What needs fixing');
-const lost = () => BAND.flatMap(q => trouble(q)).filter(t => t.left).length;
+const lost = () => BAND.flatMap(q => trouble(q)).filter(t => t.left).length, mend = () => BAND.some(q => trouble(q).some(t => t.mend));
 /* the sign beside Record take, and beside the clock during a take */
-function sign() { const n = lost(); if (!n) return null; const b = $('button', 'rs-sign', null, { 'aria-label': n + ' left out of the take' }); b.innerHTML = dot('warn') + n + ' left out'; b.onclick = e => { e.stopPropagation(); list(b); }; return tells(b, () => [n + ' left out.', rec() ? 'This take does not record everyone.' : 'A take would not record everyone. You can record anyway.', [['Click', 'see who, and why']]]); }
+function sign() { const n = lost(); if (!n) return null; const says = n + (mend() ? ' to fix' : ' left out'), b = $('button', 'rs-sign', null, { 'aria-label': says }); b.innerHTML = dot('warn') + says; b.onclick = e => { e.stopPropagation(); list(b); }; return tells(b, () => [says + '.', mend() ? 'Not everyone\'s sound would be in the take.' + (rec() ? '' : ' You can record anyway.') : rec() ? 'This take does not record everyone.' : 'A take would not record everyone. You can record anyway.', [['Click', 'see who, and why']]]); }
 /* the help line: what needs fixing stands at its left and stays; beside it, what is under the pointer */
 function tell() {
   helpEl.textContent = ''; const p = ST.tab === 'stage' && ST.who && who(ST.who), all = ST.tab === 'studio' && !rec() ? [] : problems();
