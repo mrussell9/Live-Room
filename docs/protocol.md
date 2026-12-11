@@ -146,7 +146,7 @@ These are ignored by the real app. They also cannot be reached from another mach
 | `studio` | `do`, ... | `Studio::Impl::command` (below) |
 | `drumWriteFile` | `id`, `file` | replaces Superior Drummer's settings text from a file |
 | `plainMember` | | adds a plugin-less vocals member |
-| `scene` | `n` (-1 = add) | add or recall a scene |
+| `scene` | `n` (-1 = add) | add or recall a scene. Decided 2026-12-11, not in the code yet (plugin-host): a recall does nothing while the band is recorded or counted in, like `plugin` (docs/architecture.md section 5); the page shows why from `recording` in `/state`. Adding a scene is always allowed |
 | `drumHit` | `note`, `vel`, `choke`, `ms` | as if a kit note arrived (`DrumHits`, `HatTrace`) |
 | `drumPedal` | `at`, `ms` | as if the hi-hat pedal moved |
 | `midiInput` | `id`, `device` | `setMidiInput` ("" none, "*" all) |
