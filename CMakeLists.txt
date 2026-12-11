@@ -32,6 +32,7 @@ target_sources(LiveRoom PRIVATE
     Source/PlayerNeeds.cpp
     Source/PlayerScreen.cpp
     Source/PluginPlace.cpp
+    Source/PluginScreen.cpp
     Source/StagePlaces.cpp
     Source/StageArt.cpp
     Source/StageRoom.cpp
@@ -58,6 +59,7 @@ target_sources(LiveRoom PRIVATE
     Source/Studio/TrackHeader.cpp
     Source/Studio/TransportBar.cpp
     Source/PluginEmbedTrial.mm
+    Source/PluginScreen.mm
     Source/Snapshot.mm)
 
 # Artwork rendered by art/render.py

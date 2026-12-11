@@ -1822,8 +1822,17 @@ static int toneKingPluginColour()
     return StringArray { "Turquoise", "Red", "Brown", "Cream" }.indexOf (name);
 }
 
+bool Engine::pluginChangesAllowed() const
+{
+    return studioPtr == nullptr || ! (studioPtr->isRecording() || studioPtr->isCountingIn());
+}
+
 void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock state, bool restoring)
 {
+    if (! restoring && ! pluginChangesAllowed())
+        return;   // (not while a take is recorded: see pluginChangesAllowed)
+
+    const auto wasToneKing = m.plugin && m.plugin->name.containsIgnoreCase ("Tone King");   // (before clearPlugin forgets it)
     clearPlugin (m);
 
     // An amp or effect plugin needs something to work on: newly chosen, it starts with the first input.
@@ -1833,7 +1842,7 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
 
     // A newly assigned Tone King starts in the colour the plugin is showing; after that each member's amp
     // colour in the room is their own choice (the plugin can only show one colour for all its copies).
-    if (desc.name.containsIgnoreCase ("Tone King") && ! (m.plugin && m.plugin->name.containsIgnoreCase ("Tone King")) && state.isEmpty())
+    if (desc.name.containsIgnoreCase ("Tone King") && ! wasToneKing && state.isEmpty() && ! restoring)
         if (const auto colour = toneKingPluginColour(); colour >= 0)
             m.toneKingColour = colour;
 
@@ -1898,12 +1907,23 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
 
 bool Engine::loadPluginAgain (Member& m)
 {
-    if (! m.plugin || m.loading || m.processor() != nullptr)
+    if (! m.plugin || m.loading || m.processor() != nullptr || ! pluginChangesAllowed())
         return false;
 
     // Copies first: assignPlugin begins by clearing the member's plugin, which resets both of these.
-    const auto description = *m.plugin;
+    auto description = *m.plugin;
     const auto settings = m.pendingState;
+
+    // Not where the band says it is, but the scan found the same plugin elsewhere (the user's VST3 folder against
+    // the computer's): that one, with the kept settings.
+    if (File::isAbsolutePath (description.fileOrIdentifier) && ! File (description.fileOrIdentifier).exists())
+        for (const auto& found : knownPlugins.getTypes())
+            if (found.pluginFormatName == description.pluginFormatName && found.uniqueId == description.uniqueId
+                && found.isInstrument == description.isInstrument && File (found.fileOrIdentifier).exists())
+            {
+                description = found;
+                break;
+            }
     assignPlugin (m, description, settings, true);
     return true;
 }

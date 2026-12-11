@@ -1,7 +1,8 @@
 # A plugin that is not on this Mac, and one that is there but will not load (Engine: LoadFailure, loadPluginAgain).
 # The copy is silent and has no inputs. Nothing of the owner's is touched: the band's own session file is made to
 # name a plugin file that does not exist (missing) and an empty folder called a plugin (failed), both in the test's
-# own work folder; "there again" is a link in that folder to the real plugin.
+# own work folder. The missing one also has an identity no plugin here has; "there again" gives it Tone King's own
+# identity back with the file still gone, and Load it again finds Tone King where this Mac has it.
 #   1. each is told from the other, at the moment the load failed (the row's errorKind)
 #   2. "Load it again" (the loadAgain action) fails again and keeps the settings; so does saving, and reading the
 #      song again; then the plugin is there, and loads with the settings it had before it went missing
@@ -9,7 +10,8 @@
 #      The guitarist: a wet track that is silent and a dry track; the drummer: a wet track that is silent and
 #      the notes played. (With no input there is nothing to hear on the dry track either: that it holds what was
 #      played is not shown here.)
-#   4. Load it again during a take: the take goes on
+#   4. Load it again during a take is refused (a plugin arriving mid-take would put the rest of the take out of time
+#      for everybody); the take goes on, and after Stop it loads. Choosing a plugin from a phone is refused the same way
 # Needs Tone King Imperial MKII X and Superior Drummer 3 (VST3).   Run: python3 Tests/plugin_failed.py
 import lr, glob, json, os, sys, time, wave
 import xml.etree.ElementTree as ET
@@ -23,6 +25,14 @@ TONEKING, SUPERIOR = 'Tone King Imperial MKII X', 'Superior Drummer 3'
 REVERB, SET_TO = 37, 0.73          # Tone King's Reverb knob: the setting that has to come back
 GONE = lr.WORK + '/failed/Gone Amp.vst3'            # not there (until the link is made)
 BROKEN = lr.WORK + '/failed/Broken Drums.vst3'      # there, and not a plugin: an empty folder
+
+def start_when_free():
+    """the copy is started four times here; a copy of somebody else's may be running in between: waited for, never stopped"""
+    import subprocess
+    for _ in range(600):
+        if not subprocess.run('ps -axo command | grep "MacOS/Live Room" | grep -v grep | grep build-drums', shell=True, capture_output=True, text=True).stdout.strip(): break
+        time.sleep(1)
+    return lr.start(wait_for_kit=False)
 
 fails = []
 def check(what, ok, detail=''):
@@ -57,7 +67,7 @@ try:
     shutil.rmtree(lr.WORK + '/failed', ignore_errors=True); os.makedirs(BROKEN)
     f = lr.WORK + '/empty_session.xml'; open(f, 'w', encoding='utf-8').write(EMPTY)
     lr.fixture_band(f)
-    pid = lr.start(wait_for_kit=False); time.sleep(2); ids = {}
+    pid = start_when_free(); time.sleep(2); ids = {}
     for kind, plugin in (('Guitar', TONEKING), ('Drums', SUPERIOR)):
         had = set(rigs())
         lr.cmd(a='addMember', type=kind, wait=0.3)
@@ -67,6 +77,9 @@ try:
             time.sleep(0.25)
         lr.cmd(a='plugin', id=new[0], name=plugin, wait=0.5); ids[plugin] = new[0]
     settle(240)
+    for _ in range(240):   # (a load may not have begun when settle looked: wait until both name their plugin and neither is loading)
+        if all(r.get('plugin') and not r.get('loading') for r in rigs().values()): break
+        time.sleep(0.5)
     G, D = ids[TONEKING], ids[SUPERIOR]
     check('the band: a guitarist with Tone King and a drummer with Superior Drummer, both running', all(r.get('plugin') and not r.get('error') for r in rigs().values()), kinds())
     lr.cmd(a='param', id=G, i=REVERB, v=SET_TO, wait=0.5)
@@ -80,11 +93,16 @@ try:
     real = {i: m.find('PLUGIN').get('file') for i, m in was.items()}
     kept = {i: m.get('state') for i, m in was.items()}
     say('        the settings saved: Tone King %d characters, Superior Drummer %d' % (len(kept[G]), len(kept[D])))
+    # Missing: a file that is not there, and an identity no plugin on this Mac has (Load it again looks for the
+    # same plugin elsewhere on the Mac when the band's file is gone: with Tone King's own identity it would find it).
+    realIdentity = {a: was[G].find('PLUGIN').get(a) for a in ('uniqueId', 'uid')}
     was[G].find('PLUGIN').set('file', GONE); was[D].find('PLUGIN').set('file', BROKEN)
+    for a, v in realIdentity.items():
+        if v is not None: was[G].find('PLUGIN').set(a, '7f0a0b0c')
     ET.ElementTree(root).write(lr.DATA + '/session.xml', encoding='UTF-8', xml_declaration=True)
 
     say('\n== 1. missing, and failed')
-    pid = lr.start(wait_for_kit=False); settle()
+    pid = start_when_free(); settle()
     k = kinds(); say('        %s' % k)
     check('the plugin whose file is not there: missing', k[G][0] == 'missing' and k[G][1] != '' and k[G][2] == TONEKING, k[G])
     check('the plugin whose file is there and will not load: failed', k[D][0] == 'failed' and k[D][1] != '' and k[D][2] == SUPERIOR, k[D])
@@ -135,19 +153,33 @@ try:
     lr.stop(); time.sleep(1.0)
     now = players(session())
     check('saved on closing: the settings are still the ones the band had', now[G].get('state') == kept[G] and now[D].get('state') == kept[D])
-    pid = lr.start(wait_for_kit=False); settle()
+    # The plugin has been installed since, but not where the band's file says: its own identity again, the file
+    # still one that is not there. Reading the song does not go looking; Load it again does.
+    root = session(); again = players(root)
+    for a, v in realIdentity.items():
+        if v is not None: again[G].find('PLUGIN').set(a, v)
+    ET.ElementTree(root).write(lr.DATA + '/session.xml', encoding='UTF-8', xml_declaration=True)
+    pid = start_when_free(); settle()
     k = kinds(); check('read again: missing and failed as before', k[G][0] == 'missing' and k[D][0] == 'failed', k)
-    say('\n== 4. the plugin is there, and Load it again is pressed during a take')
+    say('\n== 4. the plugin is on this Mac again (elsewhere than the band\'s file says), and Load it again is pressed during a take')
     lr.cmd(a='bandRecord', tag=3, wait=1.0)
     check('a second take is being recorded', lr.get('/state')['band'].get('recordingBand') is True, lr.get('/state')['band'].get('result'))
-    os.symlink(real[G], GONE)   # the plugin is "installed" where the band expects it: a link, in the test's own folder
     lr.cmd(a='loadAgain', id=G, wait=0.5); settle()
-    k = kinds(); check('with the plugin there, Load it again loads it', k[G][0] == '' and k[G][1] == '', k[G])
+    k = kinds(); check('during the take Load it again is refused: still missing, nothing loading', k[G][0] == 'missing' and not rigs()[G].get('loading'), k[G])
+    lr.cmd(a='plugin', id=G, name='Archetype Nolly X', wait=0.5); settle()
+    k = kinds(); check('...and so is another plugin chosen from a phone', k[G][2] == TONEKING and k[G][0] == 'missing', k[G])
+    lr.cmd(a='plugin', id=G, name='', wait=0.5)
+    k = kinds(); check('...and No plugin', k[G][2] == TONEKING, k[G])
     band = lr.get('/state')['band']
-    check('and the take goes on', band.get('recordingBand') is True, (band.get('recording'), band.get('message')))
+    check('the take goes on', band.get('recordingBand') is True, (band.get('recording'), band.get('message')))
     time.sleep(1.0); lr.cmd(a='bandStop', tag=4, wait=1.5)
     band = lr.get('/state')['band']
     check('stopped: two takes, the new one chosen', len(band.get('takes') or []) == 2 and [t['name'] for t in band['takes'] if t.get('chosen')] == ['Take 2'], band.get('takes'))
+    lr.cmd(a='loadAgain', id=G, wait=0.5); settle()
+    for _ in range(40):   # (the row is read a moment after the plugin arrives)
+        if kinds()[G][0] == '' and not rigs()[G].get('loading'): break
+        time.sleep(0.5)
+    k = kinds(); check('after Stop, Load it again finds the same plugin where this Mac has it, and loads it', k[G][0] == '' and k[G][1] == '', k[G])
     try: back = lr.get('/values?id=%d' % G)['v'][REVERB]
     except Exception as e: back = repr(e)
     check('and it has the settings it had before it went missing (Reverb %.2f)' % SET_TO, isinstance(back, float) and abs(back - before) < 0.01, back)

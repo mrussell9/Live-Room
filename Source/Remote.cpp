@@ -1865,6 +1865,10 @@ void Remote::apply (Engine& engine, const var& command)
     }
     else if (action == "plugin" && thing != nullptr)
     {
+        // (not while a take is recorded, like `live`: Engine::pluginChangesAllowed; the phone sees the state it had)
+        if (! engine.pluginChangesAllowed())
+            return;
+
         const auto name = command["name"].toString();
 
         if (name.isEmpty())
@@ -1899,9 +1903,12 @@ void Remote::apply (Engine& engine, const var& command)
     {
         engine.loadPluginAgain (*thing);   // a plugin that is missing or failed: the same one again, with the settings kept for it
     }
-    else if (action == "window" && thing != nullptr && thing->processor() != nullptr)
+    else if (action == "window" && thing != nullptr && thing->processor() != nullptr && ! engine.editors.showing (*thing))
     {
-        engine.openEditor (*thing);   // shows the plugin's own window on the computer
+        // shows the plugin's own window on the computer. Not when the plugin is already showing there, on the Stage
+        // or in its window: a phone does not rearrange the Mac's screen under the person at it, and /shot and
+        // click reach the plugin where it shows (architect's review of 8a340b2)
+        engine.openEditor (*thing);
     }
     else if (action == "addMember" || action == "attach")
     {

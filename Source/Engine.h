@@ -761,6 +761,13 @@ public:
         them: inputs and "No input" stay as they are. False, and nothing done, unless the member has a plugin
         that is neither running nor loading. */
     bool loadPluginAgain (Member&);
+    /*  False while a take is being recorded or counted in. Choosing a plugin, "No plugin" and Load it again then
+        do nothing (assignPlugin unless restoring, and loadPluginAgain, refuse by themselves; whoever offers
+        "No plugin" asks here first and says "Not while recording: press Stop first."). The reason: a take fixes
+        each track's shift when it starts, from the graph's delay and the plugin's own; a plugin that arrives or
+        goes mid-take changes both, and the rest of the take is out of time with its beginning for everybody
+        (architect's review of 4888a2c). Message thread only. */
+    bool pluginChangesAllowed() const;
     void clearPlugin (Member&);
     /*  The members' plugin editors: in a window of their own, or handed to the Stage. Everything that makes,
         pictures, presses or closes one goes through here (PluginEditors.h). */

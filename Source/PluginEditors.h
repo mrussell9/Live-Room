@@ -49,7 +49,10 @@ public:
 
     /*  Called just before an editor on the Stage is deleted for a reason the Stage did not ask for: its own
         window is being opened, or the plugin is going. The Stage lets go of its pointer; it must not call
-        leaveStage from here. */
+        leaveStage from here, and takeForStage gives it nothing for that member until the editor is gone (the
+        plugin may be about to be removed). One callback, because an editor has one holder: whoever holds the
+        Stage's editors sets it, with a SafePointer to itself captured, and clears it when it goes (architect's
+        review of 8a340b2). */
     std::function<void (int memberId)> onLeavingStage;
 
     //==============================================================================
@@ -77,6 +80,7 @@ private:
 
     Engine& engine;
     std::map<int, OnStage> stage;
+    int goingId = 0;            // the member whose editor letGo is deleting now: takeForStage gives nothing for it
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginEditors)
 };

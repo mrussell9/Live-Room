@@ -113,6 +113,9 @@ AudioProcessorEditor* PluginEditors::takeForStage (Member& m)
     if (m.window != nullptr)   // its own window wins until it is closed
         return nullptr;
 
+    if (m.id == goingId)       // its editor is being deleted now, and its plugin may be next
+        return nullptr;
+
     auto* p = m.processor();
 
     if (p == nullptr)
@@ -163,6 +166,8 @@ void PluginEditors::letGo (int memberId, bool tellStage, bool sync)
 
     if (held.editor == nullptr)
         return;
+
+    const ScopedValueSetter<int> going (goingId, memberId);   // (takeForStage gives nothing for this member until its editor is gone)
 
     if (tellStage && onLeavingStage != nullptr)
         onLeavingStage (memberId);
