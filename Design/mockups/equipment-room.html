@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Live Room: the equipment room (Design/03-stage.md, revision T)</title><link rel="stylesheet" href="tokens.css">
+<!-- For the team. The room behind is a STAND-IN put together from pictures we have; the stage-artist's plate replaces it.
+     Query, for pictures: ?bare=1&size=1440x900&who=yash&view=room|gear|plugin|studio&ins=0&list=1&q=&add=0|1&rec=1
+     The plugins' own pictures come from build-art/rig-plugins (makers' names: never in git); without them, a plain box. -->
+<style>
+*{box-sizing:border-box} html,body{margin:0;background:#060606} body{font:13px/1.35 -apple-system,"SF Pro Text",sans-serif;color:var(--lr-text-1)}
+button,input{font:inherit;color:inherit} button{cursor:pointer}
+.mk{padding:10px 16px;color:#b4b4b4;font-size:12px;max-width:1400px;line-height:1.5} .bare .mk{display:none}
+.win{position:relative;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;background:var(--lr-bg-1);outline:1px solid #333}
+.bar{height:32px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--lr-bg-3);border-bottom:1px solid var(--lr-line);white-space:nowrap;overflow:hidden}
+.bar .g{flex:1}
+.b{height:24px;padding:0 10px;border:1px solid var(--lr-line-ctl);border-radius:3px;background:var(--lr-bg-4);display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none}
+.b:hover{background:var(--lr-bg-5)} .b.main{background:#d2d2d2;color:#141414;font-weight:600} .b.main:hover{background:#e4e4e4} .b.flat{background:none;border-color:transparent;color:var(--lr-text-2)} .b.flat:hover{color:var(--lr-text-1);background:var(--lr-bg-4)}
+.b.rec{color:#fff;background:#5e211d} .b.on{background:#d2d2d2;color:#141414} .b.danger{color:#f08a80} .is-off{opacity:.42;pointer-events:none}
+.sw{display:inline-flex;flex:none} .sw .b{border-radius:0;margin-left:-1px} .sw .b:first-child{border-radius:3px 0 0 3px;margin:0} .sw .b:last-child{border-radius:0 3px 3px 0}
+.who{align-self:stretch;display:flex;align-items:center;padding:0 8px 0 10px;border-left:4px solid var(--c);font-size:15px;font-weight:600}
+.sel{flex:1;min-width:0;height:24px;padding:0 20px 0 8px;border:1px solid var(--lr-line-ctl);border-radius:3px;background:var(--lr-bg-4);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative}
+.sel:after{content:"";position:absolute;right:8px;top:10px;border:3.5px solid transparent;border-top-color:var(--lr-text-3)} .sel:hover{background:var(--lr-bg-5)} .sel.need{outline:1px solid var(--lr-warn);color:#f0a24c}
+.fld{flex:1;min-width:0;height:24px;padding:0 8px;border:1px solid var(--lr-line);border-radius:3px;background:var(--lr-bg-0);outline:none} .fld:focus{border-color:var(--lr-sel)}
+.met{height:6px;border-radius:1px;background:linear-gradient(90deg,var(--lr-meter-lo) 0 var(--l,0%),var(--lr-bg-0) var(--l,0%))}
+.main-a{position:relative;flex:1;min-height:0;display:flex;overflow:hidden}
+.view{position:relative;flex:1;min-width:0;overflow:hidden;background:#000}
+.side{width:320px;flex:none;background:var(--lr-bg-2);border-left:1px solid var(--lr-line);display:flex;flex-direction:column;overflow:hidden}
+.side .in{flex:1;min-height:0;overflow:auto;scrollbar-width:none} .side .in::-webkit-scrollbar{display:none}
+.sec{border-bottom:1px solid var(--lr-line);padding:8px 12px 10px} .sec h4{margin:0 0 6px;font-size:12px;font-weight:600;color:var(--lr-text-2);display:flex;align-items:center} .sec h4 .b{margin-left:auto;height:20px;padding:0 6px;font-weight:400;font-size:12px}
+.row{display:flex;align-items:center;gap:8px;min-height:24px;margin-top:6px} .row>label{flex:0 0 78px;color:var(--lr-text-2)} .note{margin:6px 0 0;font-size:12px;color:var(--lr-text-3)}
+.it{display:flex;align-items:center;gap:10px;width:100%;height:44px;padding:0 8px 0 6px;border:1px solid transparent;border-radius:3px;background:none;text-align:left} .it:hover{background:var(--lr-bg-3)} .it.is{background:var(--lr-sel-row);border-color:#4b7f90}
+.it .t{flex:1;min-width:0} .it .t b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .it .t small{font-size:12px;color:var(--lr-text-3)} .it i{font-style:normal;font-size:12px;color:var(--lr-text-3)}
+.dot{width:8px;height:8px;border-radius:50%;background:#3fbf5c;display:inline-block;flex:none} .dot.o{background:none;box-shadow:inset 0 0 0 1px #8c8c8c} .dot.w{background:var(--lr-warn)}
+.th{position:relative;flex:none;width:48px;height:36px;border-radius:2px;background:#3a3a3a;overflow:hidden} .th img{position:absolute}
+.looks{display:flex;gap:6px} .looks button{flex:1;height:66px;border:1px solid var(--lr-line-ctl);border-radius:3px;background:#3a3a3a;position:relative;overflow:hidden;padding:0} .looks button:hover{background:#4a4a4a} .looks .is{outline:2px solid var(--lr-sel);outline-offset:-1px} .looks img{position:absolute}
+.card{display:flex;gap:10px;align-items:center} .card .th{width:84px;height:60px} .card b{display:block;font-weight:600} .card small{color:var(--lr-text-3);font-size:12px}
+.msg{padding:9px 12px;background:#3a2a16;color:#f0a24c;border-bottom:1px solid var(--lr-line);display:flex;align-items:center;gap:8px} .msg.grey{background:var(--lr-bg-4);color:var(--lr-text-1)} .msg .b{margin-left:auto}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px} .tiles button{height:92px;border:1px solid var(--lr-line-ctl);border-radius:3px;background:var(--lr-bg-4);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:6px 0} .tiles button:hover{background:var(--lr-bg-5)} .tiles .th{width:84px;height:58px;background:none}
+.strip{height:40px;flex:none;display:flex;gap:6px;padding:5px 8px;background:var(--lr-bg-1);border-top:1px solid var(--lr-line)} .strip>button{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:1px solid var(--lr-line);border-left:3px solid var(--c);border-radius:2px;background:var(--lr-bg-2);padding:0 8px;font-weight:600} .strip>button:hover{background:var(--lr-bg-3)} .strip .is{outline:1px solid var(--lr-sel);background:var(--lr-bg-3)} .strip .met{flex:1}
+.full{height:74px} .full>div{flex:1;min-width:0;border:1px solid var(--lr-line);border-left:3px solid var(--c);border-radius:2px;background:var(--lr-bg-2);cursor:pointer} .full>div:hover{outline:1px solid var(--lr-text-3)} .full h5{margin:0;height:26px;display:flex;align-items:center;padding:0 4px 0 8px;font-size:14px;background:var(--lr-bg-3)} .full h5 .b{margin-left:auto;height:20px;padding:0 6px;font-size:12px;font-weight:400} .full p{margin:0;padding:6px 8px;display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden} .full .met{flex:1}
+.help{height:22px;flex:none;display:flex;align-items:center;padding:0 10px;background:var(--lr-bg-3);border-top:1px solid var(--lr-line);color:var(--lr-text-2);font-size:12px;white-space:nowrap;overflow:hidden} .help b{color:var(--lr-text-1);margin-right:6px} .help u{cursor:pointer;margin-left:8px;color:var(--lr-text-1)}
+.tag{position:absolute;transform:translateX(-50%);height:20px;padding:0 7px;border:1px solid var(--lr-line);border-left:3px solid var(--c);border-radius:2px;background:rgba(34,34,34,.92);font-size:13px;line-height:18px;cursor:pointer} .tag:hover{background:var(--lr-bg-5)}
+.rhit{position:absolute;background:none;border:0}
+body.bare .pc.new,body.bare .pc.new .gimg{animation:none}
+/* the stand-in equipment room, 1440 x 900 */
+.sc{position:absolute;width:1440px;height:900px;transform-origin:0 0;overflow:hidden;background:#15100b}
+.wall{position:absolute;left:0;right:0;top:0;height:560px;background:linear-gradient(#0008,#0002 40%,#0000),url(../../Assets/room/raw_plank_wall/diffuse.jpg) 0 0/900px;filter:brightness(.42) sepia(.35) saturate(1.2)}
+.dado{position:absolute;left:0;right:0;top:470px;height:92px;background:#2a130b;box-shadow:inset 0 4px 0 #3d1e11}
+.flo{position:absolute;left:-900px;right:-900px;top:560px;height:560px;transform-origin:50% 0;transform:perspective(700px) rotateX(62deg);background:url(../../Assets/room/weathered_brown_planks/diffuse.jpg) 50% 0/700px;filter:brightness(.62) sepia(.4) saturate(1.35)}
+.rug{position:absolute;left:170px;top:640px;width:1100px;height:560px;transform:perspective(900px) rotateX(58deg);transform-origin:50% 0;background:#33414d;border:10px solid #27323c}
+.pool{position:absolute;pointer-events:none;border-radius:50%;filter:blur(30px)}
+.bg{filter:brightness(.4) sepia(.22) blur(1.3px)} .bg,.bg *{pointer-events:none} .bg>*{position:absolute}
+.gimg{position:absolute;clip-path:inset(0 0 var(--cut,22%) 0)} .gimg img{display:block;width:100%}
+.gimg s{position:absolute;border-radius:40%;filter:blur(1.2px)}
+.pc{position:absolute;transition:opacity .25s;cursor:default} .pc.click{cursor:pointer} .pc.click:hover .gimg{filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #ddd)} .pc .sh{position:absolute;border-radius:50%;background:#000a;filter:blur(12px)}
+.pc.new .gimg{animation:lit 1.6s} .pc.new{animation:come .25s} @keyframes come{from{opacity:0}} @keyframes lit{0%,55%{filter:brightness(1.35) drop-shadow(0 0 14px #ffd9a0aa)}}
+.case{border-radius:10px;background:linear-gradient(90deg,#1b1b1b,#4a4a4a 45%,#222);box-shadow:inset 0 10px 0 #555,inset 0 -8px 0 #111} .case:after{content:"";position:absolute;left:0;right:0;top:46%;height:9px;background:#777}
+.shelf{background:#3b2415;box-shadow:0 3px 0 #1c110a}
+.plug{position:absolute;background:#141414;border:1px solid #333;display:flex;align-items:center;justify-content:center;color:#8c8c8c;font-size:15px;overflow:hidden} .plug img{width:100%;height:100%;display:block}
+.trk{display:flex;height:56px;border-bottom:1px solid var(--lr-line)} .trk>div:first-child{width:190px;flex:none;background:var(--lr-bg-2);border-left:4px solid var(--c);padding:8px 10px} .trk.is>div:first-child{background:var(--lr-bg-5)} .trk .l{flex:1;background:var(--lr-bg-0);position:relative} .trk .l i{position:absolute;top:3px;bottom:3px;background:color-mix(in srgb,var(--c) 45%,#222);border-radius:2px}
+</style></head><body>
+<div class="mk"><b>The equipment room.</b> Click a player: their gear. Double-click a player, or Plugin on their card: their plugin. While a plugin is open the strip changes player and stays in plugins. The room behind is a stand-in; nothing in it can be clicked. <a style="color:#9cd" href="?view=studio">Studio effects</a></div>
+<div class="win" id="w"></div>
+<script>
+const Q=new URLSearchParams(location.search),$=(h)=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstChild},A='../../Assets/';
+if(Q.get('bare'))document.body.classList.add('bare');
+const [W,H]=(Q.get('size')||'1440x900').split('x').map(Number);
+// makers' names on the old pictures' headstocks, covered: x%, y%, w%, h%, turn, colour
+const COVER={guitar_strat:[[52.6,17.3,3.4,3.2,-66,'#c98f4c']],guitar_lespaul:[[49.3,11.9,7.4,2,-4,'#1b1614'],[51.4,14.2,2.6,4.6,12,'#1b1614']],guitar_es335:[[47.6,9.6,7.6,1.9,-4,'#241c1a']],bass_pbass:[[53,13.1,2.8,3.4,12,'#c98a3a']],bass_pjbass:[[52,14.9,3,2.6,-60,'#d8b98c']]};
+const ASP={guitar_strat:988/468,guitar_lespaul:988/468,guitar_es335:988/468,guitar_acoustic:988/468,bass_pbass:1092/468,bass_pjbass:1092/468,drums_blue:1300/1664,drums_black:1300/1664,keys:832/1040,vocals:1196/676};
+const g=(n,w,cut=22,st='')=>`<div class="gimg" style="width:${w}px;--cut:${cut}%;${st}"><img src="${A}${n}.png">${(COVER[n]||[]).map(c=>`<s style="left:${c[0]}%;top:${c[1]}%;width:${c[2]}%;height:${c[3]}%;transform:rotate(${c[4]}deg);background:${c[5]}"></s>`).join('')}</div>`;
+// small pictures: name -> width, left, top inside a 48x36 box (scaled by k)
+const TH={guitar_strat:[62,-11,-42],guitar_lespaul:[62,-8,-40],guitar_es335:[62,-9,-38],guitar_acoustic:[62,-8,-34],bass_pbass:[58,-6,-52],bass_pjbass:[58,-6,-52],drums_blue:[62,-7,-9],drums_black:[62,-7,-9],keys:[64,-8,-10],vocals:[60,-6,-4],toneking_cream:[52,-2,-9],toneking_red:[52,-2,-9],nolly_head_crunch:[60,-6,-2],darkglass_cab_2x10:[54,-3,-18]};
+const th=(n,k=1,cls='th')=>{if(n==='unit')return `<span class="${cls}"><svg viewBox="0 0 84 60" width="100%" height="100%"><rect x="8" y="20" width="68" height="20" rx="1.500" fill="#1d1d1d" stroke="#777"/><circle cx="20" cy="30" r="4" fill="#666"/><circle cx="32" cy="30" r="4" fill="#666"/><circle cx="44" cy="30" r="4" fill="#666"/><rect x="56" y="27" width="13" height="6" fill="#3a3a3a"/></svg></span>`;const t=TH[n]||[48,0,0];return `<span class="${cls}"><img src="${A}${n}.png" style="width:${t[0]*k}px;left:${t[1]*k}px;top:${t[2]*k}px"></span>`};
+const PL={tk:{n:'Tone King Imperial MKII X',m:'Neural DSP',p:'toneking_cream',f:'toneking',w:1024,h:782},no:{n:'Archetype Nolly X',m:'Neural DSP',p:'nolly_head_crunch',f:'nolly',w:1024,h:782},dg:{n:'Darkglass Ultimate',m:'Neural DSP',p:'darkglass_cab_2x10',f:'darkglass',w:1024,h:782},sd:{n:'Superior Drummer 3',m:'Toontrack',p:'drums_black',f:'sd3',w:1190,h:805},ma:{n:'Mantra',m:'Neural DSP',p:'vocals',f:'mantra',w:1280,h:770}};
+const MORE=['Amp Room Bundle','Blue Chorus','Clean Machine','Deep Plate','Echo Tape','Fuzz Garden','Guitar Suite 5','Heavy Rig'].map(n=>({n,m:'Another maker',p:'unit'}));
+const E='Electric',LOOK={guitar:['guitar_strat','guitar_lespaul','guitar_es335'],acoustic:['guitar_acoustic'],bass:['bass_pbass','bass_pjbass'],drums:['drums_blue','drums_black'],keys:['keys'],voice:['vocals']};
+const ins=(n,k,l,pl,input,pre)=>({n,k,l,pl,input,pre});
+const B=[
+ {id:'yash',n:'Yash',c:'#e2cf38',at:'Front left',x:12,y:73,hit:[4,45,24,37],hp:'Outputs 1 + 2',i:[ins(E,'guitar',0,'tk','Input 1','Edge of breakup'),ins('Acoustic','acoustic',0,'','Input 2','')]},
+ {id:'john',n:'John',c:'#58c777',at:'Back left',x:30,y:65,hit:[24,39,12,24],hp:'Outputs 3 + 4',i:[ins('Bass','bass',1,'dg','Input 3','Clean and round')]},
+ {id:'mason',n:'Mason',c:'#e5677f',at:'On the riser',x:50.6,y:61,hit:[40,32,20,29],hp:'Outputs 5 + 6',i:[ins('Drums','drums',0,'sd','MIDI: drum kit','Studio kit')]},
+ {id:'ana',n:'Ana',c:'#5fb8e8',at:'Front middle left',x:38,y:84,hit:[33,32,9,52],hp:'Outputs 7 + 8',i:[ins('Vocals','voice',0,'ma','Input 4','Warm lead')]},
+ {id:'ben',n:'Ben',c:'#9d8cf0',at:'Front middle right',x:62,y:84,hit:[58,32,9,52],hp:'Outputs 9 + 10',i:[ins('Vocals','voice',0,'','Input 5','')]},
+ {id:'priya',n:'Priya',c:'#e88fd0',at:'Back middle right',x:69,y:60,hit:[63,47,13,12],hp:'Outputs 11 + 12',i:[ins('Keys','keys',0,'','','')]},
+ {id:'zoe',n:'Zoe',c:'#e8a15c',at:'Back right',x:78,y:62,hit:[75,42,6,20],hp:'Outputs 13 + 14',i:[ins('Acoustic','acoustic',0,'','Input 6','')]},
+ {id:'lee',n:'Lee',c:'#c9d45c',at:'Front right',x:88,y:78,hit:[74,45,25,36],hp:'Outputs 15 + 16',i:[ins(E,'guitar',1,'no','Input 7','Big crunch')]}];
+B[0].i[1].off=1;
+const s={view:Q.get('view')||(Q.get('who')||Q.get('add')?'gear':'room'),who:Math.max(0,B.findIndex(b=>b.id===(Q.get('who')||'yash'))),ins:+(Q.get('ins')||0),list:Q.get('list')==='1',q:Q.get('q')||'',all:Q.get('all')==='1',add:Q.get('add'),rec:Q.get('rec')==='1',say:'',fresh:''};
+if(Q.get('pick'))setTimeout(()=>{choose(Q.get('pick'))},60);
+if(s.add==='1')addOne('guitar');
+function addOne(k){const n={guitar:E,acoustic:'Acoustic',bass:'Bass',drums:'Drums',keys:'Keys',voice:'Vocals'}[k];B.push({id:'sam',n:'Sam',c:'#6fd3c4',at:'Not in the room',hp:'',isNew:1,i:[ins(n,k,k==='guitar'?2:0,k==='guitar'?'':'','','')]});s.who=B.length-1;s.ins=0;s.add='1';s.view='gear';s.fresh='standA'}
+const cur=()=>B[s.who],I=()=>cur().i[s.ins];
+let last='';function choose(k){const i=I(),old=i.pl;i.kept=i.kept||{};i.pl=k;i.pre=k==='no'?'Big crunch':k==='tk'?'Edge of breakup':'';s.list=false;s.fresh='amp';const nm=k?(PL[k]||MORE[k]).n:'No plugin';last=old;s.say=`<b>${cur().n}'s ${i.n.toLowerCase()}</b> now plays through ${nm}. ${old?`${PL[old].n}'s settings are kept. <u onclick="choose('${old}')">Put it back</u>`:''}`;draw()}
+function look(n){I().l=n;s.fresh='standA';s.say=`<b>${cur().n}'s ${I().n.toLowerCase()}</b> looks different in the room. It sounds the same: the plugin makes the sound.`;draw()}
+const go=(v,o={})=>{Object.assign(s,{view:v,list:false,fresh:'',say:'',add:null},o);draw()};
+/* ---- the stand-in room */
+function scene(w,h){
+ const r=Math.max(w/1440,h/900)*1.0,sc=$(`<div class="sc" style="transform:translate(${(w-1440*r)/2}px,${(h-900*r)*.62}px) scale(${r})"></div>`);
+ const back=['guitar_acoustic','guitar_es335','guitar_strat','bass_pbass','guitar_lespaul','bass_pjbass','guitar_acoustic','guitar_strat','guitar_es335'];
+ sc.innerHTML=`<div class="wall"></div><div class="dado"></div><div class="flo"></div>
+ <div class="pool" style="left:80px;top:40px;width:260px;height:380px;background:#ffb45a22"></div><div class="pool" style="left:1100px;top:40px;width:260px;height:380px;background:#ffb45a22"></div><div class="pool" style="left:420px;top:60px;width:600px;height:420px;background:#ffb45a1c"></div>
+ <div class="bg" style="position:absolute;inset:0">
+ <div class="shelf" style="left:380px;top:520px;width:680px;height:34px"></div>
+ ${back.map((n,i)=>g(n,150,21,`left:${365+i*70}px;top:${/bass/.test(n)?250:262}px`)).join('')}
+ <div class="shelf" style="left:30px;top:300px;width:270px;height:12px"></div>
+ ${g('nolly_head_rhythm',170,14,'left:20px;top:214px')}${g('nolly_head_lead',150,14,'left:170px;top:226px')}
+ ${g('nolly_cab_lead',210,28,'left:20px;top:372px')}${g('toneking_brown',190,27,'left:170px;top:372px')}${g('darkglass_cab_8x10',170,23,'left:-70px;top:330px')}
+ <div class="shelf" style="left:1120px;top:190px;width:290px;height:10px"></div>${[0,1,2,3,4].map(i=>`<div style="left:${1140+i*54}px;top:128px;width:16px;height:60px;border-radius:9px 9px 3px 3px;background:linear-gradient(#999 0 34%,#333 35%)"></div>`).join('')}
+ <div class="case" style="left:1110px;top:400px;width:130px;height:150px"></div><div class="case" style="left:1128px;top:290px;width:100px;height:108px"></div><div class="case" style="left:1250px;top:350px;width:170px;height:205px"></div><div class="case" style="left:1275px;top:262px;width:118px;height:86px"></div>
+ </div><div class="rug"></div><div class="pool" style="left:300px;top:610px;width:860px;height:300px;background:#ffcf8a1f"></div><div id="front"></div>
+ <div style="position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 62%,#0000 45%,#000a 100%)"></div>`;
+ return sc}
+function front(sc){const p=cur(),f=sc.querySelector('#front');if(!p||(s.add==='0'))return;
+ const i=I(),pc=(id,html,x,y,sh,click,say)=>{const e=$(`<div class="pc ${click?'click':''} ${s.fresh===id?'new':''}" style="left:${x}px;top:${y}px"><div class="sh" style="${sh}"></div>${html}</div>`);e.title=say||'';if(click)e.onclick=click;f.append(e)};
+ const open=()=>i.pl&&go('plugin');
+ const others=p.i.filter((_,n)=>n!==s.ins);
+ others.slice(0,2).forEach((o,n)=>{const l=LOOK[o.k][o.l];if(/guitar|bass/.test(l))pc('B'+n,g(l,250,22,'filter:brightness(.82) sepia(.15)'),980+n*150,212,'left:40px;top:385px;width:170px;height:26px',()=>{s.ins=p.i.indexOf(o);s.fresh='';draw()},o.n)});
+ const l=LOOK[i.k][i.l];
+ if(i.k==='drums')pc('standA',g(l,840,24,'filter:brightness(.9) sepia(.15)'),300,250,'left:150px;top:470px;width:560px;height:50px',open,'Open the plugin');
+ else if(i.k==='keys')pc('standA',g(l,640,22,'filter:brightness(.95) sepia(.15)'),400,330,'left:130px;top:385px;width:380px;height:34px',open,'');
+ else if(i.k==='voice')pc('standA',g(l,360,9,'filter:brightness(1) sepia(.15)'),540,180,'left:100px;top:560px;width:170px;height:34px',open,'');
+ else{const a=i.pl&&(PL[i.pl]||MORE[i.pl]).p;
+  if(i.k!=='acoustic'){if(a==='unit'||!a)pc('amp',`<div class="gimg" style="width:330px;--cut:27%;filter:grayscale(1) brightness(.42) sepia(.1)"><img src="${A}nolly_cab_lead.png"></div>`,690,330,'left:30px;top:265px;width:280px;height:36px',open);
+   else if(a==='nolly_head_crunch')pc('amp',g('nolly_cab_crunch',400,27,'filter:brightness(.8) sepia(.2)')+g(a,330,14,'left:35px;top:-46px;position:absolute;filter:brightness(.8) sepia(.2)'),650,300,'left:40px;top:320px;width:330px;height:40px',open,'Open the plugin');
+   else pc('amp',g(a,370,/dark/.test(a)?25:27,'filter:brightness(.82) sepia(.15)'),670,/dark/.test(a)?200:262,'left:30px;top:'+(/dark/.test(a)?410:325)+'px;width:310px;height:40px',open,'Open the plugin')}
+  pc('standA',g(l,330,22,'filter:brightness(.95) sepia(.12)'),430,/bass/.test(l)?118:188,'left:50px;top:'+(/bass/.test(l)?590:530)+'px;width:230px;height:34px',()=>{},i.n)}
+}
+/* ---- the sidebar */
+function side(){const el=$('<div class="side"></div>'),p=cur();
+ if(s.add==='0'){el.innerHTML=`<div class="bar"><b>Add player</b><span class="g"></span><button class="b flat" onclick="go('room')">Cancel</button></div><div class="in"><div class="sec"><h4>What do they play?</h4><div class="tiles">${[['guitar','Electric','guitar_strat'],['acoustic','Acoustic','guitar_acoustic'],['bass','Bass','bass_pjbass'],['drums','Drums','drums_blue'],['keys','Keys','keys'],['voice','Vocals','vocals']].map(t=>`<button onclick="addOne('${t[0]}');draw()">${th(t[2],1.6)}${t[1]}</button>`).join('')}</div><p class="note">They can have more than one instrument. You add those next.</p></div><div class="sec"><h4>Saved players</h4>${[['Dana','Bass, Darkglass Ultimate','bass_pbass'],['Theo','Keys','keys']].map(t=>`<button class="it">${th(t[2])}<span class="t"><b>${t[0]}</b><small>${t[1]}</small></span></button>`).join('')}</div></div>`;return el}
+ const i=I(),pl=i.pl&&(PL[i.pl]||MORE[i.pl]),off=s.rec?'is-off':'';
+ if(s.list){const made=i.k==='bass'?['dg']:i.k==='drums'||i.k==='keys'?['sd']:i.k==='voice'?['ma']:['no','tk'],m=t=>t.toLowerCase().includes(s.q.toLowerCase());
+  const row=(k,o)=>`<button class="it ${k===i.pl?'is':''}" style="height:52px" onclick="choose(${typeof k==='number'?k:`'${k}'`})">${th(o.p,1.3).replace('class="th"','class="th" style="width:62px;height:44px"')}<span class="t"><b>${o.n}</b><small>${o.m}${k===last?' · settings kept':''}</small></span>${k===i.pl?'<i>In use</i>':''}</button>`;
+  const a=made.filter(k=>m(PL[k].n)).map(k=>row(k,PL[k])).join(''),b=(s.all?MORE:[]).map((o,n)=>m(o.n)?row(n,o):'').join('');
+  el.innerHTML=`<div class="bar" style="padding-left:4px"><button class="b flat" onclick="s.list=false;draw()">‹ ${i.n}</button><b>Choose a plugin</b></div><div style="padding:8px 12px;border-bottom:1px solid var(--lr-line);display:flex"><input class="fld" placeholder="Search" value="${s.q}" oninput="s.q=this.value;const n=side();this.closest('.side').querySelector('.in').replaceWith(n.querySelector('.in'))"></div><div class="in">${a?`<div class="sec"><h4>Made for ${i.n.toLowerCase()}</h4>${a}</div>`:''}${b?`<div class="sec"><h4>Other plugins</h4>${b}</div>`:''}${!a&&!b?'<div class="sec"><p class="note">No plugin by that name.</p></div>':''}<div class="sec"><button class="it ${i.pl?'':'is'}" onclick="choose('')"><span class="th"></span><span class="t"><b>No plugin</b><small>Heard as it comes in</small></span></button></div></div><div style="padding:8px 12px;border-top:1px solid var(--lr-line);color:var(--lr-text-2)"><label><input type="checkbox" ${s.all?'checked':''} onchange="s.all=this.checked;draw()"> Show every amp and effect plugin</label></div>`;return el}
+ const LN=LOOK[i.k];
+ el.innerHTML=`${s.rec?'<div class="msg grey">Recording. Press Stop to change gear.</div>':p.isNew?`<div class="msg"><span class="dot w"></span><span>${p.hp&&i.input?p.n+' is ready to play.':'Choose '+[!i.input&&'an input',!p.hp&&'headphones'].filter(Boolean).join(' and ')+'.'}</span><button class="b" onclick="cur().isNew=0;go('room')">Done</button></div>`:''}<div class="in">
+ <div class="sec"><h4>Instruments <button class="b flat ${off}">+ Add</button></h4>${p.i.map((o,n)=>`<button class="it ${n===s.ins?'is':''}" onclick="s.ins=${n};s.fresh='';draw()">${th(LOOK[o.k][o.l])}<span class="t"><b>${o.n}</b><small>${o.pl?PL[o.pl]?PL[o.pl].n:MORE[o.pl].n:'No plugin'}</small></span><span class="dot ${o.off?'o':''}"></span><i class="${off}" ${o.off?'style="color:var(--lr-text-1);text-decoration:underline"':''} onclick="event.stopPropagation();cur().i.forEach((q,k)=>q.off=k!==${n});draw()">${o.off?'Make live':'Live'}</i></button>`).join('')}
+ ${LN.length>1?`<div class="looks ${off}" style="margin-top:8px">${LN.map((n,k)=>`<button class="${k===i.l?'is':''}" onclick="look(${k})">${th(n,1.75).replace(/<span class="th">|<\/span>/g,'')}</button>`).join('')}</div><p class="note">Only how it looks in the room.</p>`:''}</div>
+ <div class="sec"><h4>Plugin</h4><div class="card">${th(pl?pl.p:'unit',1.7)}<span style="flex:1;min-width:0"><b>${pl?pl.n:'No plugin'}</b><small>${pl?pl.m:'Heard as it comes in'}</small></span></div><div class="row">${pl?`<button class="b main" style="flex:1;justify-content:center" onclick="go('plugin')">Open plugin</button>`:''}<button class="b ${off}" ${pl?'':'style="flex:1;justify-content:center"'} onclick="s.list=true;draw()">${pl?'Change...':'Choose a plugin...'}</button></div>${pl?`<div class="row ${off}"><label>Preset</label><button class="sel">${i.pre||'Default'}</button></div>`:''}${/toneking/.test(pl&&pl.p)?`<div class="row"><label>Amp colour</label><button class="sel">Cream</button></div>`:''}</div>
+ <div class="sec"><h4>Input</h4><div class="row" style="margin:0"><button class="sel ${i.input||i.k==='keys'?'':'need'}" onclick="I().input='Input 8';draw()">${i.input||'Choose an input'}</button></div><div class="met" style="margin-top:8px;--l:${i.input?58:0}%"></div></div>
+ <div class="sec"><h4>${p.n}</h4><div class="row"><label>Name</label><input class="fld" value="${p.n}"></div><div class="row"><label>Stands at</label><button class="sel ${off}">${p.at}</button></div><div class="row"><label>Headphones</label><button class="sel ${p.hp?'':'need'}" onclick="cur().hp='Outputs 1 + 2';draw()">${p.hp||'Choose headphones'}</button></div><div class="row"><button class="b">Save player</button><span style="flex:1"></span><button class="b danger ${off}">Remove ${p.n}...</button></div></div></div>`;return el}
+/* ---- the window */
+function plug(w,h,f,n,pw,ph){const r=Math.min(w/pw,h/ph,f==='sd3'?1:2),a=Math.round(pw*r),b=Math.round(ph*r);return `<div class="plug" style="left:${(w-a)/2}px;top:${(h-b)/2}px;width:${a}px;height:${b}px">${f?`<img src="../../build-art/rig-plugins/${f}.png" onerror="this.parentNode.textContent='${n}'">`:n}</div>`}
+function draw(){const w=document.getElementById('w');w.style.width=W+'px';w.style.height=H+'px';w.innerHTML='';const p=cur(),i=p&&p.i[s.ins]||p.i[0];
+ const tab=s.view==='studio';
+ w.append($(`<div class="bar" style="padding-left:78px"><span class="sw">${['Stage','Mixes','Studio'].map(t=>`<button class="b ${(t==='Studio')===tab&&t!=='Mixes'?'on':''}" onclick="go('${t==='Studio'?'studio':'room'}')">${t}</button>`).join('')}</span><span class="g"></span>${tab?'':`<button class="b ${s.rec?'is-off':''}" onclick="s.who=0;go('gear',{add:'0'})">+ Add player</button>`}<button class="b rec" onclick="s.rec=!s.rec;draw()">${s.rec?'Stop':'Record take'}</button></div>`));
+ if(tab)return studio(w);
+ if(s.view!=='room'&&s.add!=='0')w.append($(`<div class="bar"><button class="b" onclick="go('room')">‹ Whole room</button><span class="who" style="--c:${p.c}">${p.n}</span><span class="sw"><button class="b ${s.view==='gear'?'on':''}" onclick="go('gear')">Gear</button><button class="b ${s.view==='plugin'?'on':''} ${i.pl?'':'is-off'}" onclick="go('plugin')">Plugin</button></span>${s.view==='plugin'?`${p.i.length>1?`<span class="sw">${p.i.map((o,n)=>`<button class="b ${n===s.ins?'on':''}" onclick="s.ins=${n};draw()">${o.n}</button>`).join('')}</span>`:''}<button class="b flat" onclick="go('gear',{list:true})" title="Choose another plugin">${i.pl?PL[i.pl].n:'No plugin'}</button><span style="color:var(--lr-text-2)">Preset</span><button class="sel ${s.rec?'is-off':''}" style="flex:0 1 170px">${i.pre||'Default'}</button>`:''}<span class="g"></span>${s.view==='plugin'?'<button class="b flat" title="In a window of its own">Pop out</button>':''}<button class="b">${p.n}'s mix</button><button class="b">M</button><span class="met" style="width:90px;--l:56%"></span></div>`));
+ const m=$('<div class="main-a"></div>');w.append(m);
+ const thin=s.view!=='room';
+ const st=$(`<div class="strip ${thin?'':'full'}"></div>`);
+ B.forEach((b,n)=>{const e=thin?$(`<button style="--c:${b.c}" class="${n===s.who&&s.add!=='0'?'is':''}">${b.n}<span class="met" style="--l:${30+n*13%50}%"></span></button>`):$(`<div style="--c:${b.c}"><h5>${b.n}${b.i[0].pl?'<button class="b">Plugin</button>':''}</h5><p><span class="dot"></span>${b.i[0].n}<span class="met" style="--l:${30+n*13%50}%"></span></p></div>`);
+  e.onclick=ev=>{s.who=n;s.ins=0;go(ev.target.matches('.b')||(s.view==='plugin'&&b.i[0].pl)?'plugin':'gear')};e.ondblclick=()=>{s.who=n;s.ins=0;go(b.i[0].pl?'plugin':'gear')};st.append(e)});
+ w.append(st);
+ w.append($(`<div class="help">${s.say||(s.view==='room'?'<b>Yash</b> Stands at Front left. Click: their gear · Double-click: their plugin · Drag: move':s.add==='0'?'<b>Add player</b> Choose what they play. You can change everything afterwards.':s.view==='gear'?`<b>${p.n}'s gear</b> Choose on the right. Click ${i.k==='drums'?'the kit':i.k==='keys'?'the keyboard':i.k==='voice'?'the microphone':'the amp'} to open the plugin.`:`<b>${i.pl?PL[i.pl].n:''}</b> ${p.n}'s ${i.n.toLowerCase()}. Choose another player below to see theirs.`)}</div>`));
+ const v=$('<div class="view"></div>');m.append(v);
+ if(s.view==='gear')m.append(side());
+ const vw=v.clientWidth,vh=v.clientHeight;
+ if(s.view==='room'){const r=Math.max(vw/1600,vh/1000),pw=1600*r,ph=1000*r,x=(vw-pw)/2,y=(vh-ph)*.7;v.innerHTML=`<img src="img/stage-t-room.jpg" style="position:absolute;left:${x}px;top:${y}px;width:${pw}px;height:${ph}px">`;
+  B.filter(b=>b.hit).forEach((b,n)=>{const c=()=>{s.who=n;go('gear')},d=()=>{s.who=n;go(b.i[0].pl?'plugin':'gear')};const t=$(`<span class="tag" style="--c:${b.c};left:${x+b.x/100*pw}px;top:${y+b.y/100*ph}px">${b.n}</span>`),q=$(`<button class="rhit" style="left:${x+b.hit[0]/100*pw}px;top:${y+b.hit[1]/100*ph}px;width:${b.hit[2]/100*pw}px;height:${b.hit[3]/100*ph}px"></button>`);for(const e of[q,t]){let k;e.onclick=()=>{clearTimeout(k);k=setTimeout(c,220)};e.ondblclick=()=>{clearTimeout(k);d()};v.append(e)}})}
+ else if(s.view==='gear'){const sc=scene(vw,vh);front(sc);v.append(sc)}
+ else if(i.pl){const o=PL[i.pl];v.style.background='var(--lr-bg-1)';v.innerHTML=plug(vw,vh,o.f,o.n,o.w,o.h)}}
+/* ---- phase two: a Studio track's effect */
+function studio(w){const T=[['Drums',B[2].c],['Bass',B[1].c],['Lead guitar',B[7].c],['Lead vocals',B[3].c],['Backing vocals',B[4].c]];
+ const lower=Math.round(Math.min(H*.56,470));
+ w.append($(`<div class="bar"><span class="sw"><button class="b on">Pointer</button><button class="b">Cut</button></span><span class="g"></span><span style="color:var(--lr-text-2)">Song: Late train</span></div>`));
+ const a=$(`<div style="flex:1;min-height:0;overflow:hidden;position:relative"><div style="height:22px;background:var(--lr-bg-3)"></div></div>`);
+ T.slice(H<700?3:1).forEach(([n,c])=>a.append($(`<div class="trk ${n==='Lead vocals'?'is':''}" style="--c:${c}"><div><b>${n}</b><br><small style="color:var(--lr-text-3)">Wet</small></div><div class="l"><i style="left:3%;width:38%"></i><i style="left:44%;width:41%"></i></div></div>`)));a.append($('<div style="position:absolute;left:46%;top:0;bottom:0;width:1px;background:#eee"></div>'));w.append(a);
+ const z=$(`<div style="height:${lower}px;flex:none;display:flex;flex-direction:column;border-top:1px solid #000;background:var(--lr-bg-2)"><div class="bar"><span class="sw"><button class="b">Mixer</button><button class="b">Editor</button><button class="b on">Effects</button></span><span style="color:var(--lr-text-2)">Lead vocals</span><span class="g"></span><button class="b flat">Bigger</button><button class="b flat">Pop out</button><button class="b flat">Close</button></div><div style="flex:1;display:flex;min-height:0"></div></div>`),f=z.lastChild;
+ const fold=n=>`<button style="width:30px;border:0;border-right:1px solid var(--lr-line);background:var(--lr-bg-3);padding:8px 0;display:flex;flex-direction:column;align-items:center;gap:8px"><span class="dot"></span><span style="writing-mode:vertical-rl">${n}</span></button>`;
+ f.innerHTML=`<div style="width:194px;border-right:1px solid var(--lr-line);padding:10px 12px;--c:${B[3].c}"><b>Lead vocals</b><p class="note">3 effects</p><p><button class="b">+ Add effect</button></p></div>${fold('Clean Machine')}<div style="flex:1;position:relative;background:var(--lr-bg-1)" id="pz"></div>${fold('Deep Plate')}`;w.append(z);w.append($('<div class="help"><b>Mantra</b> Effect 2 on Lead vocals. Click another effect to open it here instead.</div>'));
+ const q=f.querySelector('#pz');q.innerHTML=plug(q.clientWidth,q.clientHeight,'mantra','Mantra',1280,770)}
+draw();
+addEventListener('keydown',e=>{if(e.key==='Escape')go('room')});
+</script></body></html>
