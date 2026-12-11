@@ -2,13 +2,14 @@
 # copy with its own data folder (Tests/lr.py); never the real app; nothing is played or recorded. The plugin's own view is a
 # placeholder here (LIVEROOM_PLUGIN_PLACEHOLDER), which keeps the calls it was given. The effects are macOS's own.
 #   python3 Tests/studio_effects_panel.py [picture folder]
-import json, os, shutil, sys, time
+import json, os, re, shutil, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
 
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else lr.REPO + '/build-art/handoff/studio-effects'
 DRIVE = lr.WORK + '/drive-effectspanel'
 fails = []
+TAKE = 'Recording. Press Stop to change effects.'
 def check(what, ok, detail=''):
     print(('ok    ' if ok else 'FAIL  ') + what + ((' | %s' % (detail,)) if detail != '' and not ok else '')); sys.stdout.flush()
     if not ok: fails.append(what)
@@ -74,6 +75,10 @@ try:
     fx('fold %d' % ids[0]); p = panel(); check('a click on a folded one opens it instead', p['effect'] == ids[0] and [f['id'] for f in p['folds']] == ids[1:], p['folds'])
     calls = p['place']['calls'].split('; '); check('...the place was told once', calls[-1] == 'effect %d' % ids[0] or 'rest' in calls[-1], calls[-4:])
 
+    fx('take on'); p = panel(); add = next(b for b in p['buttons'] if b['text'] == 'Add effect')
+    check('during a take: Add effect is grey, and the header says why', not add['enabled'] and p['recording'] == TAKE, (add, p['recording'])); shot('14-in-a-take')
+    fx('take off'); check('...and not after it', panel()['recording'] == '')
+
     print('== height')
     fx('place wants 800 360'); p = panel(); check('as high as the plugin needs', p['bounds']['h'] == 360 + 37, p['bounds'])
     fx('place wants 800 900'); p = panel(); check('...up to 56 % of the window', p['bounds']['h'] == int(p['windowHeight'] * 56 / 100), (p['bounds'], p['windowHeight']))
@@ -89,6 +94,8 @@ try:
     shot('04-another-track')
     header('Guitar'); p = panel(); check('a track without effects says so, and offers one', p['state'] == 'none' and p['heading'] == 'No effects on Guitar.' and 'Add effect' in buttons(p), (p['heading'], buttons(p)))
     check('...no plugin is left in the window', not p['placeShown'] and not p['place']['effect'], p['place']); shot('05-none')
+    fx('take on'); p = panel(); add = next(b for b in p['buttons'] if b['text'] == 'Add effect')
+    check('...during a take Add effect is grey, and why is said over it', not add['enabled'] and p['sentence'] == TAKE, (add, p['sentence'])); shot('13-none-in-a-take'); fx('take off')
     header('Notes'); p = panel(); check('a MIDI track without a player says why it is silent', p['state'] == 'midi' and p['heading'] == 'Notes is silent.', p['heading'])
     header('Lead vocals'); check('back: the one that was open', panel()['effect'] == ids[0], panel()['effect'])
 
@@ -119,6 +126,16 @@ try:
     run('do switchsong %s' % song, 'wait 1500'); loaded('Lead vocals')
     V = track('Lead vocals')['id']; ids = [e['id'] for e in track('Lead vocals')['effects']]; fx('open %d %d' % (V, ids[1])); p = panel()
     check('the song opened again: the change made in the panel is there', abs(p['control'] - new) < 0.02 and abs(before - new) > 0.1, (before, new, p['control']))
+
+    print('== an effect that cannot be loaded')
+    run('do newsong Third', 'wait 900'); f = os.path.join(home, song, 'project.xml'); text = open(f, encoding='utf-8').read()
+    broken = re.sub(r'<FX [^>]*AUDelay[^>]*>', lambda m: re.sub(r' plugin="[^"]*"', ' plugin="AudioUnit-Gone-0-0"', m.group(0)), text); assert broken != text
+    open(f, 'w', encoding='utf-8').write(broken); run('do switchsong %s' % song, 'wait 1500')
+    V = track('Lead vocals')['id']; ids = [e['id'] for e in track('Lead vocals')['effects']]; fx('open %d %d' % (V, ids[2])); p = panel()
+    check('it says so, and offers to load it again before removing it', p['state'] == 'failed' and buttons(p)[-2:] == ['Load it again', 'Remove it'], (p['state'], buttons(p))); shot('15-failed')
+    fx('press Load it again', 900); check('...tried again: still in the chain, and still said', panel()['state'] == 'failed' and len(track('Lead vocals')['effects']) == 3)
+    run('do newsong Fourth', 'wait 900'); open(f, 'w', encoding='utf-8').write(text); run('do switchsong %s' % song, 'wait 1500'); loaded('Lead vocals')
+    V = track('Lead vocals')['id']; ids = [e['id'] for e in track('Lead vocals')['effects']]; fx('open %d %d' % (V, ids[1]))
 
     print('== one place for three')
     key('x'); check('the mixer takes its place', not panel()['open']); shot('07-mixer')

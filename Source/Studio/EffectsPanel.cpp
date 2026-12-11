@@ -25,6 +25,8 @@ void drawLight (Graphics& g, Point<float> centre, bool off, bool loading, bool b
     g.fillEllipse (r);
 }
 
+const char* const notWhileRecording = "Recording. Press Stop to change effects.";
+
 var boxOf (Rectangle<int> r)
 {
     auto* o = new DynamicObject();
@@ -249,7 +251,11 @@ EffectsPanel::EffectsPanel (Arrange& arrange)  : a (arrange), place (PluginPlace
         {
             case State::none:        addEffect (&firstAction); break;
             case State::ownWindow:   a.daw.openEffect (openId()); break;   // (to the front)
-            case State::failed:      if (! a.locked()) a.daw.removeEffect (openId()); break;
+            case State::failed:
+                if (! a.locked() && a.daw.loadEffectAgain (openId()))
+                    if (const auto still = a.daw.effectStatus (openId()); still.isNotEmpty() && ! still.startsWith ("Loading"))
+                        a.say ("Tried again. " + still.trimCharactersAtEnd (".") + ".");   // (it failed at once, with the same words here: the press must be seen to do something)
+                break;
             case State::midi:        if (auto* m = player(); m != nullptr && onOpenOnStage != nullptr) onOpenOnStage (m->id); break;
             default:                 break;
         }
@@ -260,6 +266,10 @@ EffectsPanel::EffectsPanel (Arrange& arrange)  : a (arrange), place (PluginPlace
         {
             a.daw.closeEffectWindow (openId());
             refresh();
+        }
+        else if (stateNow() == State::failed && ! a.locked())
+        {
+            a.daw.removeEffect (openId());
         }
     };
 
@@ -442,7 +452,7 @@ void EffectsPanel::refresh()
     const auto name = textIn (t, ids::name);
     const auto all = effects();
     const auto openNow = openId();
-    const auto editable = ! a.locked (false);
+    const auto editable = ! pretendTake && ! a.locked (false);
     shownSignature = signature();
 
     // the folded ones are kept from one time to the next: this may be called from a click on one of them
@@ -490,6 +500,7 @@ void EffectsPanel::refresh()
 
         case State::none:
             heading = "No effects on " + name + ".";
+            sentence = editable ? String() : notWhileRecording;
             firstAction.label = "Add effect";
             break;
 
@@ -500,7 +511,8 @@ void EffectsPanel::refresh()
         case State::failed:
             heading = openName + " is not working.";
             sentence = a.daw.effectStatus (openNow) + ". The track plays without it.";
-            firstAction.label = "Remove it";
+            firstAction.label = "Load it again";
+            secondAction.label = "Remove it";
             break;
 
         case State::ownWindow:
@@ -547,6 +559,8 @@ void EffectsPanel::refresh()
     firstAction.setEnabled (state == State::ownWindow || state == State::midi || editable);
     secondAction.setVisible (secondAction.label.isNotEmpty());
     secondAction.setTitle (secondAction.label);
+    secondAction.setEnabled (state == State::ownWindow || editable);
+    recordingText = editable || all.isEmpty() ? String() : String (notWhileRecording);   // (beside the title, where Add effect has gone grey)
     biggerButton.label = bigger ? "Smaller" : "Bigger";
     biggerButton.setTitle (biggerButton.label);
     biggerButton.setTooltip (bigger ? "Back to the height the effect needs" : "As much room as there is, with this track still in sight");
@@ -669,6 +683,7 @@ void EffectsPanel::resized()
         put (windowButton, buttonWidth (windowButton));
 
     put (biggerButton, jmax (widthOf ("Smaller", ui::body()), widthOf ("Bigger", ui::body())) + 22);
+    recordingArea = recordingText.isNotEmpty() ? bar.removeFromRight (jmin (widthOf (recordingText, ui::body()) + 12, bar.getWidth() / 2)) : Rectangle<int>();
     const auto name = widthOf (textIn (track(), ids::name), ui::title()) + 14;
     const auto titleWidth = title->isVisible() ? title->idealWidth() : 0;
     nameArea = bar.removeFromLeft (jmin (name, jmax (60, bar.getWidth() - jmin (titleWidth, 160) - 12)));
@@ -726,6 +741,13 @@ void EffectsPanel::paint (Graphics& g)
         g.drawText (textIn (t, ids::name), nameArea.withTrimmedLeft (10), Justification::centredLeft, true);
     }
 
+    if (! recordingArea.isEmpty())
+    {
+        g.setColour (ui::text2);
+        g.setFont (ui::body());
+        g.drawText (recordingText, recordingArea, Justification::centredLeft, true);
+    }
+
     if (addButton.isVisible())
     {
         g.setColour (ui::bg2);
@@ -756,6 +778,7 @@ var EffectsPanel::describe() const
     o->setProperty ("state", states[(int) stateNow()]);
     o->setProperty ("heading", heading);
     o->setProperty ("sentence", sentence);
+    o->setProperty ("recording", recordingText);
     o->setProperty ("bigger", bigger);
     o->setProperty ("bounds", boxOf (getBounds()));
     o->setProperty ("body", boxOf (body));
@@ -812,6 +835,7 @@ String EffectsPanel::test (const StringArray& w)
     }
 
     if (w[0] == "fold")     { open (w[1].getIntValue()); return {}; }
+    if (w[0] == "take")     { pretendTake = w[1] == "on"; refresh(); return {}; }
     if (w[0] == "light")    { toggle (w[1].getIntValue()); return {}; }
     if (w[0] == "height")   { dragged = w[1].getIntValue(); bigger = false; refresh(); if (onHeight != nullptr) onHeight(); return {}; }
     if (w[0] == "scroll")   { down.setCurrentRangeStart (w[2].getIntValue(), sendNotificationSync); across.setCurrentRangeStart (w[1].getIntValue(), sendNotificationSync); return {}; }

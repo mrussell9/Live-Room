@@ -71,6 +71,7 @@ private:
     std::unique_ptr<PluginPlace> place;
     int trackId = 0, told = 0;                    // (told: the effect the place was given last)
     std::map<int, int> openOn;                    // by track: the effect that was open on it last
+    bool pretendTake = false;                     // (a test copy: as while a take is recorded)
     bool isOpen = false, onScreen = true, covered = false, bigger = false;
     int dragged = 0, heightAtDown = 0;            // the height it was dragged to; 0: as the plugin needs
     mutable int needed = 0;                       // the height the last plugin asked for: kept while there is only something to say, so the tracks stay put
@@ -85,8 +86,8 @@ private:
                firstAction { "First action", {} }, secondAction { "Second action", {} };
     ScrollBar down { true }, across { false };
     static constexpr int barWidth = 10;
-    Rectangle<int> nameArea, body, messageArea;
-    String heading, sentence;
+    Rectangle<int> nameArea, recordingArea, body, messageArea;
+    String heading, sentence, recordingText;      // (recordingText: why Add effect is grey during a take)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EffectsPanel)
 };

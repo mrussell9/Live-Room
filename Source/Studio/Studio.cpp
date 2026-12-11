@@ -826,6 +826,19 @@ struct Studio::Impl final : private ValueTree::Listener,
         project.removeEffect (project.effectWithId (effectId));
     }
 
+    bool loadEffectAgain (int effectId)
+    {
+        const auto found = effects.find (effectId);
+        const auto node = project.effectWithId (effectId);
+
+        if (recording != nullptr || exporting != nullptr || found == effects.end() || found->second->loading || found->second->plugin != nullptr || ! node.isValid())
+            return false;
+
+        startEffect (node);
+        triggerAsyncUpdate();
+        return true;
+    }
+
     void moveEffect (int effectId, int by)
     {
         if (recording != nullptr || exporting != nullptr)
@@ -1901,8 +1914,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         switch (missing (m))
         {
             case Missing::input:        return "No input chosen";
-            case Missing::midiDevice:   return m.type == InstrumentType::drums ? "No drum kit chosen"
-                                             : m.type == InstrumentType::keys ? "No keyboard chosen" : "No MIDI device chosen";
+            case Missing::midiDevice:   return m.type == InstrumentType::drums ? "Electronic kit not chosen"
+                                             : m.type == InstrumentType::keys ? "Keyboard not chosen" : "No MIDI device chosen";
             case Missing::nothing:      break;
         }
 
@@ -1923,7 +1936,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
     /** Why Record take has nobody to record. A band with no instruments at all is empty; otherwise each live
         instrument left out is named with its reason, notChosen, as on the Stage (its row says "<reason>: not
-        being recorded"): "Nothing can be recorded yet: Mason's drums (no drum kit chosen), Yash's electric (no input chosen)."
+        being recorded"): "Nothing can be recorded yet: Mason's drums (electronic kit not chosen), Yash's electric (no input chosen)."
     */
     String nothingToRecord() const
     {
@@ -2540,6 +2553,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (recording == nullptr)
             return;
 
+        tookSomething = false;
+        tookGaps.clear();
         auto rec = std::move (recording);
 
         if (timeline.capturesFinished() == rec->serialAtStart)   // still being made: stop the timeline first
@@ -2689,15 +2704,31 @@ struct Studio::Impl final : private ValueTree::Listener,
             lost += take->sink != nullptr ? take->sink->dropped.load() : 0;
 
         if (lost > 0)
-            tell ("The disk could not keep up: " + String (lost) + " samples of the recording are missing (there is silence in their place).");
+        {
+            const String gaps = "The disk could not keep up: " + String (lost) + " samples of the recording are missing (there is silence in their place).";
+            tookGaps = " " + gaps;
+            tell (gaps);
+        }
 
         journalDone = true;   // its takes are on the timeline: it goes as soon as the project is safely saved
+
+        tookSomething = anything;
 
         if (! anything || saveNow())
             removeFinishedJournal();
 
         changed();
     }
+
+    //==========================================================================
+    /** A recording that ended by itself: what became of it first, so that a narrow window cannot cut that off. */
+    void tellStopped (const String& why)
+    {
+        tell (String (tookSomething ? "The take was kept." : "Nothing was recorded.") + " Recording stopped: " + why + tookGaps);
+    }
+
+    bool tookSomething = false;      // whether the recording that ended last left anything
+    String tookGaps;                 // what is missing in it, if the disk could not keep up
 
     //==========================================================================
     // EXPORT
@@ -2946,8 +2977,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             {
                 halt();
                 finishRecording();
-                tell (memberId == 0 ? "Recording stopped: the audio device changed. What was recorded has been kept."
-                                    : "Recording stopped: someone being recorded left, or their plugin was changed. What was recorded has been kept.");
+                tellStopped (memberId == 0 ? "the audio device changed." : "someone being recorded left, or their plugin was changed.");
             }
         }
 
@@ -3088,8 +3118,10 @@ struct Studio::Impl final : private ValueTree::Listener,
                 const auto wasRecording = recording != nullptr;
                 finishRecording();
                 halt();
-                tell (wasRecording ? "Recording stopped: the audio device is not running. What was recorded has been kept."
-                                   : "Stopped: the audio device is not running.");
+                
+                if (wasRecording)   tellStopped ("the audio device is not running.");
+                else                tell ("Stopped: the audio device is not running.");
+
                 engine.sendChangeMessage();
             }
         }
@@ -3101,7 +3133,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             if (recording->diskFailed.load())
             {
                 finishRecording();
-                tell ("Recording stopped: the disk is full or could not be written to. What was recorded up to then has been kept.");
+                tellStopped ("the disk is full or could not be written to.");
             }
             else if (now - spaceCheckedAt > 1000)
             {
@@ -3110,7 +3142,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 if (project.mediaFolder().getBytesFreeOnVolume() < headroomBytes())
                 {
                     finishRecording();
-                    tell ("Recording stopped: the disk is nearly full. What was recorded has been kept.");
+                    tellStopped ("the disk is nearly full.");
                 }
             }
         }
@@ -3704,6 +3736,7 @@ int64 Studio::punchEnd() const                 { return impl->punchTo; }
 Array<PluginDescription> Studio::effectChoices() const              { return impl->engine.effectChoices(); }
 bool Studio::addEffect (int trackId, const PluginDescription& d)     { return impl->addEffect (trackId, d); }
 void Studio::removeEffect (int effectId)                             { impl->removeEffect (effectId); }
+bool Studio::loadEffectAgain (int effectId)                          { return impl->loadEffectAgain (effectId); }
 void Studio::moveEffect (int effectId, int by)                       { impl->moveEffect (effectId, by); }
 int Studio::outputPairsOf (const ValueTree& track) const
 {

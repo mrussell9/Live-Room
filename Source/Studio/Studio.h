@@ -76,7 +76,7 @@ public:
     bool wouldRecordInBandTake (const String& uid) const;
     /** What this instrument has not been given that it cannot be heard without, in the words shown for it:
         "No input chosen" (it comes in through an input and none is chosen), or for one played over MIDI with
-        no MIDI device chosen "No drum kit chosen" / "No keyboard chosen" / "No MIDI device chosen". Empty when
+        no MIDI device chosen "Electronic kit not chosen" / "Keyboard not chosen" / "No MIDI device chosen". Empty when
         nothing is missing. Every live instrument wouldRecordInBandTake leaves out has one, and it is the reason:
         the Stage's rows, inspector and "Not being recorded" sentence and recordBand's refusal all take the words
         from here, the only place they are written. (A kit heard as its module's own sound can have one and
@@ -118,6 +118,7 @@ public:
     Array<PluginDescription> effectChoices() const;              // every installed plugin that is not a MIDI instrument
     bool addEffect (int trackId, const PluginDescription&);      // at the end of the track's effects
     void removeEffect (int effectId);
+    bool loadEffectAgain (int effectId);                         // one that could not be loaded, with the settings the song has for it. False: nothing done
     void moveEffect (int effectId, int by);                      // earlier (-1) or later (+1) in its track's chain
 
     /** Separate outputs: a plugin with several stereo outputs (a drum plugin with one per drum) can have each
