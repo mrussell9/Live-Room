@@ -66,20 +66,19 @@ target_sources(LiveRoom PRIVATE
     Source/Snapshot.mm)
 
 # Artwork rendered by art/render.py
-# The Stage's photoreal catalogue (Assets/stage/catalogue, the stage-artist's) goes into the bundle as Resources/stage
+# The Stage's two picture sets (the stage-artist's) go into the bundle: Assets/stage/catalogue as Resources/stage (the
+# live room) and Assets/stage/equipment as Resources/stage-equipment (the equipment room), where stage::artFolder looks.
+# Each is MIRRORED (cmake/mirror_folder.cmake): the bundle's folder holds exactly what the source holds, so a set that
+# was replaced leaves nothing behind in the app, and a build that changed no picture copies none. The folders are looked
+# for when the app is linked, not when cmake is run; a set that is not there leaves its room plain.
 add_custom_command(TARGET LiveRoom POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/catalogue"
-            "$<TARGET_BUNDLE_CONTENT_DIR:LiveRoom>/Resources/stage"
-    COMMENT "Copying the Stage catalogue into the bundle")
-
-# The equipment room's catalogue (Assets/stage/equipment, the stage-artist's) goes in as Resources/stage-equipment, where
-# stage::artFolder (Room::equipment) looks. The folder is looked for when the app is linked, not when cmake is run: until
-# the pictures are there nothing is copied and the equipment room is drawn plain.
-add_custom_command(TARGET LiveRoom POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/catalogue"
+            -D "TO=$<TARGET_BUNDLE_CONTENT_DIR:LiveRoom>/Resources/stage"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mirror_folder.cmake"
     COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/equipment"
             -D "TO=$<TARGET_BUNDLE_CONTENT_DIR:LiveRoom>/Resources/stage-equipment"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/copy_folder_if_there.cmake"
-    COMMENT "Copying the equipment room's catalogue into the bundle, if there is one")
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mirror_folder.cmake"
+    COMMENT "The Stage's pictures in the bundle made the same as Assets/stage")
 
 juce_add_binary_data(LiveRoomAssets SOURCES
     Assets/room.jpg
