@@ -18,13 +18,15 @@ The owner tried the real plugin windows inside the Stage in a test copy and chos
 |---|---|
 | Neural DSP plugins keep their shape | 1024 x 782 (1.31 : 1), from 512 x 391 to 2048 x 1564 |
 | Mantra keeps its shape | 1280 x 770 (1.66 : 1), from 640 x 385 to 2560 x 1540 |
-| Superior Drummer 3 cannot be resized | Always 1190 x 805. Live Room can draw it smaller; a click still landed on the right tab at 82 % |
+| Superior Drummer 3 ignores the size it is asked for | Always 1190 x 805 in the trial. It has a Scale and Size of its own in its View menu, remembered per host; fitting it that way is **not tested yet**. Live Room can draw it smaller; a click still landed on the right tab at 82 % |
 | Sliding the live plugin | Stalls for 140 to 240 ms. Sliding a picture of it: worst gap 24 ms |
 | From the click to the plugin, picture slide, plugin made each time | 400 to 630 ms |
 | The same with the plugin's view kept from last time, no slide | 150 to 280 ms. Four kept views: no measurable memory |
 | Late audio blocks, six plugins, one shown or switching every 2 s | None in 10 minutes, **with the display locked** (nothing was being drawn) |
 
-**Not known, and not to be relied on:** the plugins' own menus and file windows inside our window (the Mac was locked, none was ever seen); typing inside a plugin; the sound while the display is drawing. S13 lists them as checks that come before building on them.
+**Reported by plugin-host after that:** the plugins' own menus open as windows of their own over the Stage, and Escape closes the menu while the plugin stays. Typing in a plugin's field works, and Space and R then belong to the field.
+
+**Not known, and not to be relied on:** the plugins' file windows; fitting Superior Drummer by its own Scale; the sound while the display is drawing (S13).
 
 ### S1. Two levels
 
@@ -69,7 +71,9 @@ It covers the whole Stage below the toolbar, the full width of the window.
 | 1440 x 900 | 966 x 738 | 1227 x 738 | 1091 x 738, 92 % |
 | 1920 x 1080 | 1202 x 918 | 1526 x 918 | 1190 x 805, 100 % |
 
-Superior Drummer is never drawn larger than its own size; from a window 967 high it is whole. **Below 100 % the header's button says so** ("Own window · 62 %"), because at 62 % its small words are hard to read and its own window is the cure.
+**Superior Drummer is fitted by its own Scale first** (View menu), if the test shows that Live Room can use it: its words are then drawn sharp, not shrunk. The sizes above are the space it has either way. Where its Scale does not reach, Live Room draws it smaller, as in the trial and the mockup. *If neither is good enough,* the coordinator's second choice is the drummer's screen over the whole height below the toolbar, without the strip. That goes against "thin for every player" and "not hidden" above, and gains 5 points (67 % for 62 %, 97 % for 92 %): **open**.
+
+Superior Drummer is never drawn larger than its own size; from a window 967 high it is whole. **When Live Room draws it smaller, the header's button says so** ("Own window · 62 %"), because at 62 % its small words are hard to read and its own window is the cure.
 
 **The bare sides** are plain `--lr-bg-1` ground, the plugin centred between them. Not the room behind, not a blur, no controls: the plugin's own ground is near black and anything livelier beside it competes with it. A click there does nothing (a near miss of a knob must not throw anyone out). When Player settings opens, it takes the right side first.
 
@@ -124,7 +128,7 @@ A plugin's window is a native view: whatever Live Room paints is **under** it. I
 | Small panels that point at their button (scenes, phones, MIDI monitor, limiter) | Open in windows of their own while a plugin shows (patch 0002's `callOut`) |
 | A question (Remove..., Forget, unsaved) and any sheet that covers the Stage | The picture, dimmed with the rest. The plugin returns on the answer |
 | **Add player** | The screen slides away first: the sheet belongs to the whole room |
-| Tooltips and notices | There are none over the plugin: the help line has both |
+| Tooltips and notices | This design has none over the plugin: the help line has both. (plugin-host's rule: a tip that is needed is a desktop window) |
 | Dragging | Nothing is dragged across a player's screen |
 | The plugin makes itself another size | It is fitted to the space again and centred |
 
@@ -216,7 +220,8 @@ A plugin that has been clicked holds the keyboard. Measured: keys the Neural DSP
 | Cmd Return | | Own window, and back |
 
 - **Handed on from a plugin:** Escape, and the shell's single keys (R, K, Page Up, Page Down). **Never handed on: Delete, Return, M, arrows.** Otherwise a Backspace that a plugin had no use for would offer to remove the player.
-- **Typing inside a plugin must never reach us.** Space is taken by the menu bar even while a plugin holds the keyboard, so a space typed in a preset's name may start the song, and an R may start a take. **Not tried.** Until it is shown to be safe, no single key of ours acts while a plugin holds the keyboard; Space is judged by the same test.
+- **Typing in a plugin's field** stays there, Space and R included (plugin-host). With no field in use, Space reaches Live Room. Delete, Return, M and arrows are still never handed on.
+- **Superior Drummer keeps letters and Escape** when it was clicked last. That is why **Whole room** is a button that is always in sight.
 
 ### S10. VoiceOver and the words
 
@@ -278,11 +283,11 @@ So that the code can be cleaned up. **Nothing is to be deleted before the owner 
 ### S13. What others must provide
 
 **plugin-host, before building on it** (the display on and unlocked):
-1. The plugins' own menus, preset lists and file windows: do they open in the right place, above our window, at 62 % and 92 % too?
-2. Typing in a plugin's name or search field: do Space, R, K reach us (S9)?
+1. The plugins' file windows; and their menus in the right place when the plugin is drawn smaller. (Menus at full size: done.)
+2. K and Page Up / Down while a plugin's field is in use. (Space and R: done.)
 3. Six plugins with the display drawing: late blocks, with a busy plugin shown.
 4. The picture and the plugin swapped in one frame, without a flash; the picture taken often enough to be right.
-5. Superior Drummer drawn smaller: dragging kit pieces, knobs and grooves, not only a click. Does it have a smaller window size of its own?
+5. Superior Drummer drawn smaller: dragging kit pieces, knobs and grooves, not only a click. And first: its own Scale and Size (S2). Can Live Room set it, in which steps, and does it change the own window too?
 6. Presets on the desktop: the menu's list, "edited", and whether the plugin's own window shows a preset we loaded.
 
 **architect / engine:** Choose it again with its settings; Missing told apart from failed (S7); `onPluginGoing` as a real part of the engine; S11's recommendation.
