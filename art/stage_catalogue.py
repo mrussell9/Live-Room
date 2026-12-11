@@ -557,7 +557,7 @@ def layer_path(spot, item):
 
 
 SEEN = None
-WALLS = ((2, -1, 0.0), (2, 1, R["room"]["height"]), (0, -1, -R["room"]["width"] / 2), (0, 1, R["room"]["width"] / 2), (1, 1, R["room"]["depth"]))
+WALLS = ((2, -1, 0.0), (2, 1, R["room"]["height"]), (0, -1, 0.1 - R["room"]["width"] / 2), (0, 1, R["room"]["width"] / 2 - 0.1), (1, 1, R["room"]["depth"]))
 
 
 def near_item(bx, lo, hi, reach, front):
@@ -571,16 +571,59 @@ def near_item(bx, lo, hi, reach, front):
     px, py = np.meshgrid(np.arange(x0, x0 + w) + 0.5, np.arange(y0, y0 + h) + 0.5)
     far = SEEN[np.minimum(py.astype(int) // 4, SEEN.shape[0] - 1), np.minimum(px.astype(int) // 4, SEEN.shape[1] - 1)]
     d = np.stack([(px - W / 2) / FOCAL, -(py - H / 2) / FOCAL, -np.ones_like(px)], -1) @ rot.T
-    # what reaches past the camera (the floor, the nearest wall boards) is not in the depth: the room's own box there
+    # what reaches past the camera (the floor, the nearest wall boards) is not in the depth: never farther than the room's own box
     with np.errstate(divide="ignore", invalid="ignore"):
         walls = [np.where(d[..., a] * s_ > 1e-6, (v - c[a]) / d[..., a], np.inf) for a, s_, v in WALLS]
-    far = np.where(np.isfinite(far), far, np.minimum.reduce(walls))
+    far = np.minimum(far, np.minimum.reduce(walls))
     P = c + d * far[..., None]
     out = np.zeros(px.shape)
     for axis, low, high in ((0, reach, reach), (1, front, reach), (2, 1.0, 0.35 * reach + 0.05)):
         out = np.hypot(out, np.maximum((lo[axis] - P[..., axis]) / low, (P[..., axis] - hi[axis]) / high).clip(0))
     u = np.clip((1.0 - out) / 0.3, 0, 1)
     return (u * u * (3 - 2 * u)).astype(np.float32)
+
+
+def warm_shadow(base, b8, item_box, box, lit, bare, dark):
+    """A shadow picture is one grey, but in the kit's shade the lamps' white goes and the warm light stays: in grey the
+    red rug under it turns a murky green. What the grey takes too much of, colour by colour, is put back as a thin veil
+    in the kit's own picture, around and between the kit. Writes the shadow and the beauty again; returns the beauty's box."""
+    x, y, w, h = box
+    ratio = np.stack([twice(lit[..., k] / np.maximum(bare[..., k], 1e-3)) for k in range(3)], -1)
+    lum_ratio = np.maximum(twice(lum(lit) / np.maximum(lum(bare), 1e-4)), 1e-3)
+    grey = (1 - dark)[..., None]
+    want = np.clip(ratio / lum_ratio[..., None], 0.5, 1.6)                   # each colour against the grey
+    soft = np.clip(dark / 0.10, 0, 1)[..., None]                              # only where there is a shadow
+    want = 1 + (want - 1) * soft
+    room = plate_pixels()[y:y + h, x:x + w]
+    low = want.min(axis=2, keepdims=True).clip(0, 1)                          # the grey must leave no colour too bright
+    under = room * grey * low
+    veil = np.maximum(np.clip(room * grey * want, 0, 1) - under, 0)
+    alpha = np.clip(4 * (veil / np.maximum(1 - under, 1e-3)).max(axis=2), 0, 1)
+    k = box_blur(veil.max(axis=2), 2)
+    alpha = np.where(k < 0.75 / 255, 0, np.maximum(alpha, 8 / 255))
+    colour = np.clip(under + veil / np.maximum(alpha, 1e-3)[..., None], 0, 1)
+    sh = np.where(alpha > 0, 1 - grey[..., 0] * low[..., 0], dark)
+    ys, xs = np.nonzero(sh >= 0.5 / 255)
+    X0, Y0, X1, Y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    pngio.write(base + ".shadow.png", u8(sh[Y0:Y1, X0:X1]))
+    shadow_box = [x + int(X0), y + int(Y0), int(X1 - X0), int(Y1 - Y0)]
+    # the kit over its veil, in one picture
+    ux0, uy0 = min(x, item_box[0]), min(y, item_box[1])
+    ux1, uy1 = max(x + w, item_box[0] + item_box[2]), max(y + h, item_box[1] + item_box[3])
+    C, A = np.zeros((uy1 - uy0, ux1 - ux0, 3)), np.zeros((uy1 - uy0, ux1 - ux0))
+    C[y - uy0:y - uy0 + h, x - ux0:x - ux0 + w], A[y - uy0:y - uy0 + h, x - ux0:x - ux0 + w] = colour, alpha
+    sl = (slice(item_box[1] - uy0, item_box[1] - uy0 + item_box[3]), slice(item_box[0] - ux0, item_box[0] - ux0 + item_box[2]))
+    f = b8.astype(np.float32) / 255
+    fa, own = f[..., 3], np.zeros_like(A)
+    own[sl] = fa
+    both = fa + (1 - fa) * A[sl]
+    C[sl] = (f[..., :3] * fa[..., None] + C[sl] * ((1 - fa) * A[sl])[..., None]) / np.maximum(both, 1e-4)[..., None]
+    A[sl] = both
+    ys, xs = np.nonzero(A >= 0.5 / 255)
+    X0, Y0, X1, Y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    pngio.write(base + ".png", u8(np.dstack([C, A])[Y0:Y1, X0:X1]))
+    pngio.write(base + ".hit.png", hit_mask(own[Y0:Y1, X0:X1] * 255).astype(np.uint8) * 255)
+    return [ux0 + int(X0), uy0 + int(Y0), int(X1 - X0), int(Y1 - Y0)], shadow_box
 
 
 def job_layer(spot, item):
@@ -650,11 +693,14 @@ def job_layer(spot, item):
     ys, xs = np.nonzero(dark >= 0.5 / 255)
     tx0, ty0, tx1, ty1 = (max(0, xs.min() - 1), max(0, ys.min() - 1), min(w, xs.max() + 2), min(h, ys.max() + 2)) if len(xs) else (0, 0, 1, 1)
     pngio.write(base + ".shadow.png", u8(dark[ty0:ty1, tx0:tx1]))
+    shadow_box = [x + int(tx0), y + int(ty0), int(tx1 - tx0), int(ty1 - ty0)]
+    if kind == "kit":
+        item_box, shadow_box = warm_shadow(base, b8, item_box, search_box, lit, bare_[hy:hy + hh, hx:hx + hw], dark)
     remove_item(made)
     therm, pressure = machine_state()
     files = [e for e in (".png", ".shadow.png", ".hit.png") if e != ".hit.png" or kind != "lead"]
     LAYERS.setdefault(spot, {})[item] = dict(
-        box=item_box, shadowBox=[x + int(tx0), y + int(ty0), int(tx1 - tx0), int(ty1 - ty0)], hitScale=4,
+        box=item_box, shadowBox=shadow_box, hitScale=4,
         cutByItsBox=edge_alpha > 3 and not (beauty_box[0] == 0 or beauty_box[0] + beauty_box[2] == W or beauty_box[1] + beauty_box[3] == H),
         shadowAtSearchEdge=round(edge, 3), searchTries=attempt + 1, lostBrightening=round(lost, 3), seconds=round(time.time() - started_, 1),
         bytes=sum(os.path.getsize(base + e) for e in files), memoryMB=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576))
@@ -680,7 +726,10 @@ def run_layers(todo):
 
 
 def everything(place=None):
-    return [(s, i) for s in SPOTS if place in (None, SPOTS[s][0]) for i in items_for(s)]
+    """Every picture; the pilot's and every amp at the place a band fills first come first."""
+    todo = [(s, i) for s in SPOTS if place in (None, SPOTS[s][0]) for i in items_for(s)]
+    first = pilot() + [(s, i) for s in ("g1.amp", "g2.amp") if s in SPOTS for i in items_for(s)]
+    return [t for t in first if t in todo] + [t for t in todo if t not in first]
 
 
 def pilot():

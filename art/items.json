@@ -445,48 +445,39 @@
   }
  ],
  "standIn": {
-  "strat": [
-   "lespaul",
-   "es335"
-  ],
-  "lespaul": [
-   "strat",
-   "es335"
-  ],
-  "es335": [
-   "strat",
-   "lespaul"
-  ],
-  "acoustic": [
-   "es335",
-   "strat",
-   "lespaul"
-  ],
-  "pbass": [
-   "pjbass"
-  ],
-  "pjbass": [
-   "pbass"
-  ],
-  "drums_blue": [
-   "drums_black"
-  ],
-  "drums_black": [
-   "drums_blue"
-  ],
-  "darkglass_2x10_b7k": [
-   "darkglass_2x10"
-  ],
-  "darkglass_2x10_vdu": [
-   "darkglass_2x10"
-  ],
-  "darkglass_8x10_b7k": [
-   "darkglass_8x10"
-  ],
-  "darkglass_8x10_vdu": [
-   "darkglass_8x10"
-  ]
- },
+    "strat": ["lespaul", "es335"],
+    "lespaul": ["strat", "es335"],
+    "es335": ["strat", "lespaul"],
+    "acoustic": ["es335", "strat", "lespaul"],
+    "pbass": ["pjbass"],
+    "pjbass": ["pbass"],
+    "drums_blue": ["drums_black"],
+    "drums_black": ["drums_blue"],
+    "darkglass_2x10_b7k": ["darkglass_2x10"],
+    "darkglass_2x10_vdu": ["darkglass_2x10"],
+    "darkglass_8x10_b7k": ["darkglass_8x10"],
+    "darkglass_8x10_vdu": ["darkglass_8x10"],
+    "toneking_turquoise": ["toneking_red", "toneking_brown", "toneking_cream"],
+    "toneking_red": ["toneking_turquoise", "toneking_brown", "toneking_cream"],
+    "toneking_brown": ["toneking_turquoise", "toneking_red", "toneking_cream"],
+    "toneking_cream": ["toneking_turquoise", "toneking_red", "toneking_brown"],
+    "nolly_clean_clean": ["nolly_clean_crunch", "nolly_clean_rhythm", "nolly_clean_lead", "nolly_crunch_clean", "nolly_rhythm_clean", "nolly_lead_clean"],
+    "nolly_clean_crunch": ["nolly_clean_clean", "nolly_clean_rhythm", "nolly_clean_lead", "nolly_crunch_crunch", "nolly_rhythm_crunch", "nolly_lead_crunch"],
+    "nolly_clean_rhythm": ["nolly_clean_clean", "nolly_clean_crunch", "nolly_clean_lead", "nolly_crunch_rhythm", "nolly_rhythm_rhythm", "nolly_lead_rhythm"],
+    "nolly_clean_lead": ["nolly_clean_clean", "nolly_clean_crunch", "nolly_clean_rhythm", "nolly_crunch_lead", "nolly_rhythm_lead", "nolly_lead_lead"],
+    "nolly_crunch_clean": ["nolly_crunch_crunch", "nolly_crunch_rhythm", "nolly_crunch_lead", "nolly_clean_clean", "nolly_rhythm_clean", "nolly_lead_clean"],
+    "nolly_crunch_crunch": ["nolly_crunch_clean", "nolly_crunch_rhythm", "nolly_crunch_lead", "nolly_clean_crunch", "nolly_rhythm_crunch", "nolly_lead_crunch"],
+    "nolly_crunch_rhythm": ["nolly_crunch_clean", "nolly_crunch_crunch", "nolly_crunch_lead", "nolly_clean_rhythm", "nolly_rhythm_rhythm", "nolly_lead_rhythm"],
+    "nolly_crunch_lead": ["nolly_crunch_clean", "nolly_crunch_crunch", "nolly_crunch_rhythm", "nolly_clean_lead", "nolly_rhythm_lead", "nolly_lead_lead"],
+    "nolly_rhythm_clean": ["nolly_rhythm_crunch", "nolly_rhythm_rhythm", "nolly_rhythm_lead", "nolly_clean_clean", "nolly_crunch_clean", "nolly_lead_clean"],
+    "nolly_rhythm_crunch": ["nolly_rhythm_clean", "nolly_rhythm_rhythm", "nolly_rhythm_lead", "nolly_clean_crunch", "nolly_crunch_crunch", "nolly_lead_crunch"],
+    "nolly_rhythm_rhythm": ["nolly_rhythm_clean", "nolly_rhythm_crunch", "nolly_rhythm_lead", "nolly_clean_rhythm", "nolly_crunch_rhythm", "nolly_lead_rhythm"],
+    "nolly_rhythm_lead": ["nolly_rhythm_clean", "nolly_rhythm_crunch", "nolly_rhythm_rhythm", "nolly_clean_lead", "nolly_crunch_lead", "nolly_lead_lead"],
+    "nolly_lead_clean": ["nolly_lead_crunch", "nolly_lead_rhythm", "nolly_lead_lead", "nolly_clean_clean", "nolly_crunch_clean", "nolly_rhythm_clean"],
+    "nolly_lead_crunch": ["nolly_lead_clean", "nolly_lead_rhythm", "nolly_lead_lead", "nolly_clean_crunch", "nolly_crunch_crunch", "nolly_rhythm_crunch"],
+    "nolly_lead_rhythm": ["nolly_lead_clean", "nolly_lead_crunch", "nolly_lead_lead", "nolly_clean_rhythm", "nolly_crunch_rhythm", "nolly_rhythm_rhythm"],
+    "nolly_lead_lead": ["nolly_lead_clean", "nolly_lead_crunch", "nolly_lead_rhythm", "nolly_clean_lead", "nolly_crunch_lead", "nolly_rhythm_lead"]
+  },
  "standInNote": "what may stand in for an item the catalogue has no picture of in a spot, in the order to try them (stage.json 'standIn'); the darkglass_<cab>_<pedal> names are the ones the app asked for when the pedal stood on the cab",
  "plain": {
   "amp": "plain_combo",

@@ -1,0 +1,70 @@
+{
+  "base": "study.json",
+  "id": "equipment-room",
+  "version": 1,
+  "note": "The equipment room (2026-12-10): one still picture behind every player's own screen. The live room's shell, floor and woods with other furniture (art/equipment.py): a wall of guitars, amps, shelves of drums and microphones, cases. Scenery only. The player's own gear stands at the front on the rug, as layers, in the spots below: the kit, or the keyboard, or the instrument with its amp, board and leads, or the microphone ('oneOf'); and beside it their other instruments and their own microphone. Rendered by art/stage_catalogue.py with LIVEROOM_STAGE_ROOM=equipment.",
+  "furnish": true,
+  "checkPlaces": false,
+  "master": [2880, 1800],
+  "safe": [90, 150, 2700, 1500],
+
+  "room": { "depth": 7.6, "height": 3.3, "usableFloor": { "x": [-3.85, 3.85], "y": [0.15, 7.45] }, "panels": { "z": [2.80, 3.20], "size": [0.6, 0.4, 0.06], "pitch": 0.95, "offLevel": false } },
+  "riser": { "centre": [0.0, -5.0], "size": [1.0, 1.0, 0.05] },
+  "controlRoom": { "window": { "x": [-2.6, 2.6], "z": [1.9, 3.0] } },
+  "fabricPanels": null,
+  "treatment": {
+    "qrd": { "x": [3.2, 3.4], "z": [0.9, 2.6], "depth": 0.02, "prime": 3, "fin": 0.015 },
+    "cornerTraps": [ { "corner": "back-left", "face": 0.02, "z": [0.0, 3.2] }, { "corner": "back-right", "face": 0.02, "z": [0.0, 3.2] } ],
+    "clouds": [ { "centre": [0.0, 3.40], "size": [3.6, 1.6, 0.08], "bottom": 3.00 } ]
+  },
+  "rugs": [ { "id": "rug.eq", "centre": [0.0, 4.30], "size": [4.90, 2.60], "z": 0.0, "turn": 0, "plain": "slate" } ],
+  "stageBox": { "x": -3.6, "fromWall": 0.42 },
+
+  "lights": {
+    "cloudFill": { "kelvin": 3200, "watts": 420, "under": "the cloud over the rug" },
+    "wallWash": { "kelvin": 2700, "watts": 60, "z": 2.2, "walls": ["left", "right"] },
+    "sconces": [ { "pos": [-3.845, 1.80, 2.15], "watts": 35 }, { "pos": [-3.845, 4.30, 2.15], "watts": 35 }, { "pos": [3.845, 1.80, 2.15], "watts": 35 }, { "pos": [3.845, 4.30, 2.15], "watts": 35 } ],
+    "downlights": [[-2.9, 6.9], [2.9, 6.9]],
+    "tracks": [
+      { "rail": [[-1.70, 1.2], [-1.70, 6.8]], "z": 3.05, "kelvin": 2700, "fixtures": [
+        { "at": [-1.70, 2.2], "aim": [-0.50, 4.10, 0.6], "watts": 130, "soft": 0.10 },
+        { "at": [-1.70, 5.6], "aim": [-0.30, 4.30, 0.8], "watts": 70, "soft": 0.10 },
+        { "at": [-1.70, 5.0], "aim": [-3.00, 6.90, 0.8], "watts": 28 },
+        { "at": [-1.70, 5.2], "aim": [-1.30, 7.20, 1.7], "watts": 12 } ] },
+      { "rail": [[1.70, 1.2], [1.70, 6.8]], "z": 3.05, "kelvin": 2700, "fixtures": [
+        { "at": [1.70, 2.2], "aim": [0.60, 4.20, 0.6], "watts": 130, "soft": 0.10 },
+        { "at": [1.70, 5.6], "aim": [0.60, 4.50, 0.8], "watts": 70, "soft": 0.10 },
+        { "at": [1.70, 5.2], "aim": [1.30, 7.20, 1.7], "watts": 12 },
+        { "at": [1.70, 2.6], "aim": [1.70, 4.50, 0.6], "watts": 300, "soft": 0.10, "what": "the other instruments (art/lookdev.py takes this fixture down to a fifth)" },
+        { "at": [1.70, 5.0], "aim": [3.00, 6.90, 0.9], "watts": 28 } ] }
+    ]
+  },
+
+  "views": { "home_a": { "pos": [0.0, 0.30, 1.40], "heading": 0, "pitch": -9, "lens": 32, "fstop": 1.0, "focus": [0.0, 3.9, 0.6], "what": "straight at the back wall, which is dark and out of focus: scenery, not a choice (the room only: gear is rendered sharp)" } },
+
+  "oneOf": [["eq.kit"], ["eq.keys"], ["eq.stand", "eq.amp", "eq.board", "eq.lead"], ["eq.mic"]],
+  "boards": { "eq": { "forward": 0.55, "side": 0.10, "turn": 3 } },
+  "stations": [
+    { "id": "eq", "name": "Equipment room", "kind": "floor", "spots": [
+      { "id": "eq.kit", "kind": "kit", "pos": [0.0, 4.75, 0.0], "yaw": 0 },
+      { "id": "eq.keys", "kind": "keys", "pos": [0.0, 4.15, 0.0], "yaw": 0 },
+      { "id": "eq.stand", "kind": "stand", "pos": [-0.42, 4.15, 0.0], "yaw": 8 },
+      { "id": "eq.amp", "kind": "amp", "pos": [0.42, 4.75, 0.0], "yaw": -6 },
+      { "id": "eq.mic", "kind": "mic", "pos": [0.0, 4.00, 0.0], "yaw": 20 },
+      { "id": "eq.stand2", "kind": "stand", "pos": [1.58, 4.70, 0.0], "yaw": -12 },
+      { "id": "eq.stand3", "kind": "stand", "pos": [2.08, 4.62, 0.0], "yaw": -18 },
+      { "id": "eq.mic2", "kind": "mic", "pos": [-1.78, 4.60, 0.0], "yaw": 30 } ] }
+  ],
+  "foreground": [],
+  "band": {},
+  "bands": {
+    "eight": {},
+    "empty": {},
+    "guitarist": { "eq.stand": "strat", "eq.amp": "toneking_cream", "eq.stand2": "lespaul", "eq.stand3": "acoustic", "eq.mic2": "mic" },
+    "guitarist2": { "eq.stand": "lespaul", "eq.amp": "nolly_crunch_crunch", "eq.stand2": "strat" },
+    "bassist": { "eq.stand": "pbass", "eq.amp": "darkglass_8x10_b7k", "eq.stand2": "pjbass" },
+    "drummer": { "eq.kit": "drums_blue", "eq.mic2": "mic", "eq.stand2": "es335" },
+    "singer": { "eq.mic": "mic", "eq.stand2": "acoustic" },
+    "keyboard": { "eq.keys": "keys", "eq.mic2": "mic" }
+  }
+}

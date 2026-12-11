@@ -271,13 +271,13 @@ def apply(B, G, scene, tex):
         link(geo.outputs["Position"], n2.inputs["Vector"])
         r1 = new("ShaderNodeValToRGB")
         r1.color_ramp.elements[0].position, r1.color_ramp.elements[1].position = 0.35, 0.72
-        r1.color_ramp.elements[0].color = (0.050, 0.078, 0.125, 1)
-        r1.color_ramp.elements[1].color = (0.100, 0.140, 0.205, 1)
+        r1.color_ramp.elements[0].color = (0.034, 0.072, 0.170, 1)          # bluer than it looks: the warm lamps take most of it away
+        r1.color_ramp.elements[1].color = (0.068, 0.130, 0.280, 1)
         link(n1.outputs["Fac"], r1.inputs["Fac"])
         fl = new("ShaderNodeMath"); fl.operation = "GREATER_THAN"; fl.inputs[1].default_value = 0.66
         link(n2.outputs["Fac"], fl.inputs[0])
         mx = new("ShaderNodeMixRGB"); mx.blend_type = "MIX"; mx.inputs["Fac"].default_value = 0.25
-        mx.inputs["Color2"].default_value = (0.16, 0.17, 0.18, 1)
+        mx.inputs["Color2"].default_value = (0.13, 0.16, 0.23, 1)
         f2 = new("ShaderNodeMath"); f2.operation = "MULTIPLY"; f2.inputs[1].default_value = 0.35
         link(fl.outputs[0], f2.inputs[0]); link(f2.outputs[0], mx.inputs["Fac"])
         link(r1.outputs["Color"], mx.inputs["Color1"])
