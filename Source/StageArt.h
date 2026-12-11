@@ -158,7 +158,8 @@ public:
     const Mask* hitMask (const String& spot, const String& item) const;
     const Mask* floorMask (const String& place) const;
 
-    int64 cacheLimit = 64 * 1024 * 1024;   // decoded layers kept for the next composite (least recently used out first)
+    int64 cacheLimit = 24 * 1024 * 1024;   // decoded layers kept for the next composite (least recently used out first). They are only
+                                           // needed again at another window size: 24 MB holds a band of eight's (64 until 2026-12-10, plan 10.3)
     Colour background { 0xff121212 };      // where the picture has no plate (set before the first request)
 
 private:

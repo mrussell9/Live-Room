@@ -1598,7 +1598,7 @@ Plan only. Nothing in this section was built, rendered or run; every figure is m
 - **The room is a still picture, the home screen.** One fixed camera, eight places, each player's real gear in their place, free places empty.
 - **Clicking a player shows their real plugin window inside the Stage** (plugin-host's trial, 216844a; its plan for the real embedding comes separately and is reviewed against this section).
 
-Still standing: section 8.1's place model with the owner's eight places (`stage::eightPlaces()`, `Design/03-stage.md` R1), sections 1.4 to 1.8 (who stands where, "not in the room", the migration), and the 2D method of sections 2.4, 2.5, 2.7 and 3.1 to 3.4, which this section returns to. `PluginPedals` stays: the phones use it.
+Still standing: section 8.1's place model with the owner's eight places (`stage::eightPlaces()`, `Design/03-stage.md` R1), sections 1.4 to 1.8 (who stands where, "not in the room", the migration), and the 2D method of sections 2.4, 2.5, 2.7 and 3.1 to 3.4, which this section returns to. `PluginPedals` goes with the live room (10.7): it was written for knobs turned in the room, and the phone page never used it (corrected 2026-12-10; plugin-host's finding).
 
 Why this is the cheaper and safer choice, from what L0 measured (9.11): the engine cost 388 MB over the app after use with one rig in the room (eight players estimated at 490 to 560, more while moving), 18 MB of binary, and its full-quality frames were not shown to leave the audio alone (21 late blocks in three minutes of moving). A still room is drawn by the same code as the rest of the interface, on a change and not per frame.
 
@@ -1664,11 +1664,28 @@ Nolly's sixteen head-and-cab pairs stay whole rigs (the head's contact on the ca
 | **Held on purpose, estimated** | **about 85** | **about 230** |
 
 - **Measured on the old room, as built today: 383 MB over** at 1440 x 900 Retina, of which 249 MB was memory already freed but still counted (the 6000 x 3600 plate passing through three full-size buffers) and 70 to 77 MB held on purpose. With the plate decoded straight into its picture: 125 to 205 MB less. So today's code with that one fix is at about 180 to 260 MB, and the table above is where it should settle once the rest is done.
-- **To do, in this order:** (1) the plate fix; (2) every large buffer that lives for one composite taken with `mmap` and given back, never from malloc, which keeps freed large blocks counted (measured again in L0); (3) a second plate at 60% (3600 x 2160) used whenever the window needs no more, which is every laptop screen at its default size: 31 MB decoded in place of 86; (4) the decoded-source limit down to 24 MB; (5) on screens over 3000 pixels across, no spare composite.
+- **To do, in this order:** (1) the plate fix; (2) every large buffer that lives for one composite taken with `mmap` and given back, never from malloc, which keeps freed large blocks counted (measured again in L0); (3) a second plate at 70% (4200 x 2520; first written here as 60%, which measuring showed too small) used whenever the window needs no more: 42 MB decoded in place of 86; (4) the decoded-source limit down to 24 MB; (5) on screens over 3000 pixels across, no spare composite.
 - **Budget: 150 MB at 1440 x 900 Retina, 250 MB on a 5K screen at full window**, by the method of 9.6 (footprint by kind, art on against off, median of five runs, and after 60 changes of band it must level off). The live room measured 388 MB with one rig.
 - The plugin window shown over the room is the plugin's own memory and is there today whenever a player opens it.
 
-**Audio.** Nothing is drawn per frame and no thread here reads the engine or a plugin. A composite is a burst of well under a second on one low-priority thread at a click. That is the same risk as phase 2 had, and it was planned to be measured but the docs record no result: qa-tester counts late blocks with six plugins loaded while the band is changed and the window resized, before the still room is called safe (10.6). `docs/realtime-rules.md` 3.3 is superseded with section 9.
+**Measured on the old room, 2026-12-10 (`Tests/stage_still.py`; commit 6b739c2 and the one after).** Twelve players, four amp plugins, a window of 1440 x 900 on this Mac's Retina screen (the room's picture is 2880 x 1398), footprint by `vmmap`, the middle of three runs, against the same band and the same steps with the art off (469 MB with the band in, 483 after use):
+
+| The art adds | Before | After |
+|---|---|---|
+| With the band just in the room | 313 MB | **141 MB** |
+| After use (20 composites, Player settings opened and closed, the window made larger and smaller) and 5 s of rest | 155 MB | **111 MB** |
+| At the highest point of the run | 445 MB | 304 MB |
+
+- What changed: the plate is drawn by ImageIO straight into the picture it is for (to-do 1), that picture is mapped memory and not malloc's (to-do 2, for the one large buffer that is ours), the decoded-source limit is 24 MB (to-do 4). Freed-but-counted large blocks fell from 93 to 108 MB to 40 (the app without the art has 48).
+- The picture is the same wherever the same gear stands: outside the two columns where the runs' guitars were different models, 7,984 pixels of 4 million differed, by 4 of 255 at most, all beside one of those guitars; none anywhere else.
+- **Under the budget of 150 MB at this size.** Not measured: any larger screen, the new room, eight players (fewer pictures than twelve, so no worse).
+- A smaller plate (to-do 3) was tried on a copy of the catalogue: at this window the room needs the plate at 65%, so a 60% one is never used; a **70% one (4200 x 2520)** is, and lowered the highest point by about 60 MB (808 against 884) and nothing else. The app reads `"plate": { "smaller": [ { "png": "plate@70.png", "scale": 0.7 } ] }` when a catalogue has it. Worth one more file; the render list now says 70%. Where no gear stands the room drawn from it differs from the full plate's by 0.42 of 255 on average.
+- To-do 5 (no spare composite on large screens) is not done: with nothing larger than this screen to measure on, it would be a guess.
+- `Tests/stage_photo.py` after the change: 409 checks passed (pointing 45, a foreign catalogue refused 6, three sizes 351, sixty composites at two sizes 7: the footprint moved by 0 MB from the 20th to the 60th).
+
+**Audio, measured the same day.** While composites were built and the window resized, against the same seconds at rest, in a muted test copy with no inputs on the device the copy found (not the band's interface): four amp plugins, three runs of 12 s: **no late block, no underrun, no device xrun**; slowest block 843 to 927 us in use against 751 to 770 at rest, and 766 to 829 against 770 to 809 with the art off, so the room's pictures cost the audio thread nothing that ordinary use of the window does not. Six amp plugins, two runs of 13 s: none again; slowest block 1,955 and 1,772 us in use, 2,137 and 1,127 at rest. Not measured: the band's interface and buffer size, Superior Drummer loaded, a take being recorded.
+
+**Audio, by design.** Nothing is drawn per frame and no thread here reads the engine or a plugin. A composite is a burst of well under a second on one low-priority thread at a click. That is the same risk as phase 2 had, and it was planned to be measured but the docs record no result: qa-tester counts late blocks with six plugins loaded while the band is changed and the window resized, before the still room is called safe (10.6). `docs/realtime-rules.md` 3.3 is superseded with section 9.
 
 ### 10.4 Gear that follows the plugin, and gear nobody drew
 
@@ -1706,12 +1723,12 @@ No depth of field. Room `woodroom-b`, 8.0 x 8.5 x 4.0 m, `roomVersion` 1.
 
 | File | What | Count |
 |---|---|---|
-| `plate.png`, `plate@60.png` | The empty room, 6000 x 3600 RGB, and the same picture scaled once to 3600 x 2160 | 2 |
+| `plate.png`, `plate@70.png` | The empty room, 6000 x 3600 RGB, and the same picture scaled once to 4200 x 2520, named in `stage.json` as `"plate": { "png": "plate.png", "smaller": [ { "png": "plate@70.png", "scale": 0.7 } ] }` | 2 |
 | `layers/<spot>/<item>.png` | Beauty: the item alone, lit by the room, with alpha, cropped to its box; nearer room objects as holdouts | 255 |
 | `layers/<spot>/<item>.shadow.png` | Shadow: one channel, how much the item darkens the room, in its own larger box | 255 |
 | `layers/<spot>/<item>.hit.png` | Hit mask: the alpha grown 6 px, holes filled, quarter size | 255 |
 | `floor/<place>.png` | Floor patch, one channel, all eight places | 8 |
-| `stage.json`, `credits.json` | The index (2.5's shape, plus `standIn`, `plain` and the `board` spots) and the credits | 2 |
+| `stage.json`, `credits.json` | The index (2.5's shape, plus `standIn`, `plain` and the `board` spots) and the credits. `standIn` and `plain` are read by the app since 6b739c2; `art/stage_catalogue.py`'s index job does not write them yet (the old catalogue's `standIn` was added by hand) | 2 |
 
 **Spots**, by the art's place ids (`d1`, `b1`, `g1`, `v1`, `v2`, `g2`, `m1`, `k1`): `d1.kit`, `d1.mic`; for each of the seven floor places `<p>.stand`, `<p>.amp`, `<p>.board`, `<p>.mic`, `<p>.keys`. Positions as in the study; the board by `art/pedals.py` `board_pose`.
 
@@ -1763,10 +1780,11 @@ The amps and pedals are the rebuilt ones (`art/amp_shapes.py`, `art/pedal_shapes
 | The art export (stage-artist) | `art/live_export.py`, `art/room_file.py`, `art/export_probe.py`, `art/stage_views.py` (players' views), `art/rig_pictures.py` (the drawn rig screens); `build-art/live`, `build-art/live-test`, `build-art/rig-mockup` (not in git) | stage-artist's call. `amp_shapes.py`, `pedal_shapes.py`, `pedals.py`, the study and `stage_catalogue.py` stay: they make the still room |
 | Design (ux-designer) | `Design/03-stage.md` revision R and the views of Q; `Design/mockups/stage-views.html`, `rig-screen.html` | Marked superseded by revision S, not deleted: they record what was tried |
 | The embed trial (plugin-host) | `Source/PluginEmbedTrial.h/.cpp/.mm`, its two `CMakeLists.txt` lines, every line marked `EMBED TRIAL` in `Engine.cpp/.h` and `MainComponent.cpp/.h`, `Tests/plugin_embed.py` | **Only when the real embedding replaces it**, in the commit that adds the real one |
-| Stays | `Source/PluginPedals.*`, `Tests/plugin_pedals.py`, `docs/plugin-pedals.md` (the phones); `Source/StageArt.*`, `StagePlaces.*`, `StageRoom.cpp`, `StagePanel.*`; `Tests/stage_photo.py`, `stage_places.py`. `Tests/stage_pedals.py` and the Stage's part of `PluginPedals` (knobs turned in the room, the Stage's undo): plugin-host says what the phones still need | |
+| The pedals in the room (plugin-host) | `Source/PluginPedals.*`; in the engine `followPluginPedals`, `dropPedals`, the pedal book and the pedal half of `canUndoOnStage` and `undoOnStage` (Undo of a move to another place stays); the lamp timer's line in `MainComponent.cpp`; the test aid in `Remote::apply`; `Tests/plugin_pedals.py`, `Tests/stage_pedals.py` | **Corrected 2026-12-10: it goes, after the tag.** An earlier version of this table kept it "for the phones". The phone page does not use it: it draws its own pedals and sets the plugin with `param` (plugin-host checked: only Edit > Undo, the lamp timer, two test aids and the old Stage call it). With no knob to turn in the room, nothing a person sees needs it. One commit, after the tag, with the phone's `param` command and one plugin page checked before and after. `clearPlugin` then has no `dropPedals` line; `editors.release` stays before `graph.removeNode` |
+| Stays | `docs/plugin-pedals.md` (what was learned about the three plugins' parameters, the tempo finding included: the phone's pages lean on it); `Source/StageArt.*`, `StagePlaces.*`, `StageRoom.cpp`, `StagePanel.*`; `Tests/stage_photo.py`, `stage_still.py`, `stage_places.py` | |
 | Docs (architect) | Section 9 here and `docs/realtime-rules.md` 3.3 stay as the record, marked superseded; `docs/architecture.md` 4.1 is rewritten for the still room when step 2 is built | With the removal commit |
 
-After the removal: `Tests/stage_photo.py`, `stage_places.py`, `stage_tab.py` and `plugin_pedals.py` pass on a `build-drums` configured without the option, and `git grep -i "stagelive\|filament"` finds only docs and credits.
+After the removal: `Tests/stage_photo.py`, `stage_places.py` and `stage_tab.py` pass on a `build-drums` configured without the option, and `git grep -i "stagelive\|filament"` finds only docs and credits.
 
 ### 10.8 Not checked
 

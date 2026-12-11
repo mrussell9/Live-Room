@@ -980,7 +980,7 @@ var RoomComponent::describe() const
 String RoomComponent::artTest (const StringArray& w)
 {
     if (art == nullptr)
-        return "no art: set LIVEROOM_STAGE_ART in a test copy";
+        return "no art: this copy has no catalogue that fits its places";
 
     // room point <x> <y>: as if the pointer rested there (room coordinates)
     if (w[1] == "point" && w.size() >= 4)
