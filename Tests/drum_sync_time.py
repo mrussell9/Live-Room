@@ -26,10 +26,10 @@ def timed(path):
 def line(name, t): print('%-52s middle %6.1f ms, least %6.1f, most %6.1f' % (name, statistics.median(t), min(t), max(t)))
 
 if __name__ == '__main__':
-    lr.fresh_band()
-    for _ in range(240):
+    for _ in range(240):   # (another check's copy is waited for, never stopped; and its data folder is not touched meanwhile)
         if not lr.running_test_copies(): break
         time.sleep(5)
+    lr.fresh_band()
     lr.start()
     try:
         time.sleep(3)
@@ -43,5 +43,22 @@ if __name__ == '__main__':
         line('syncDrumSettings, nothing changed, and its description', sync)
         print('so: the read about %.1f ms, the sync at most about %.1f ms, of the message thread each time'
               % (statistics.median(read) - statistics.median(hop), statistics.median(sync) - statistics.median(hop)))
+
+        # The audio thread meanwhile: the plugin is asked for its settings while it is playing nothing but still being
+        # run. Late blocks and the slowest block over 60 syncs, against the same seconds with nothing asked.
+        def counted(work):
+            lr.studio('resetCounters', wait=0.3)
+            x0 = lr.get('/state')['studio'].get('deviceXruns') or 0
+            t0 = time.perf_counter(); work(); secs = time.perf_counter() - t0
+            st = lr.get('/state')['studio']
+            return secs, st.get('lateBlocks'), st.get('underruns'), (st.get('deviceXruns') or 0) - x0, st.get('slowestBlockMicros')
+        def syncs():
+            for _ in range(60):
+                lr.get('/drummap?id=%d' % lr.DRUMS, raw=True); time.sleep(0.05)
+        busy = counted(syncs)
+        rest = counted(lambda: time.sleep(busy[0]))
+        for name, c in (('60 syncs', busy), ('at rest ', rest)):
+            print('audio, %s %4.1f s: %s late blocks, %s underruns, device xruns %s, slowest block %s us' % ((name,) + c))
+        print('%s  reading the settings made no late block and no device xrun' % ('ok  ' if not busy[1] and not busy[3] else 'FAIL'))
     finally:
         lr.stop()
