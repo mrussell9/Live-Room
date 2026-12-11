@@ -496,6 +496,18 @@ String GearRoom::test (const StringArray& w)
     if (found < 0 && w[1] != "background")
         return "nothing stands at " + w[1] + "\n";
 
+    if (art != nullptr && found >= 0)   // with pictures, a place where a person's pointer would really be on it
+    {
+        const auto box = areaOf (w[1]);
+        auto reached = false;
+
+        for (int i = 0; i < 40 * 40 && ! reached; ++i)
+            reached = at ({ box.getX() + box.getWidth() * ((float) (i % 40) + 0.5f) / 40.0f, box.getY() + box.getHeight() * ((float) (i / 40) + 0.5f) / 40.0f }) == found;
+
+        if (! reached)
+            return "nothing of " + w[1] + " can be pointed at\n";
+    }
+
     if (w[0] == "point")   pointAt (found);
     else                   click (found);
 

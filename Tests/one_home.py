@@ -308,7 +308,13 @@ try:
         ('renameMember', dict(a='renameMember', owner=Y, name='Yashu'), lambda: member(Y)['name'] == 'Yashu', ['/members[%d]/name' % Y]),
         ('input', dict(a='input', id=electric, ch=1),               lambda: rig(electric)['input'] >= 0, ['/members[%d]/rig[%d]/' % (Y, electric)]),
     ]
+    def offered():   # (a Mac whose display sleeps takes its speakers away and gives them back: without a device there is no output to choose, and the app rightly takes none)
+        for _ in range(60):
+            if outs[0] in [o['code'] for o in state()['outputs']]: return True
+            time.sleep(0.5)
+        return False
     for label, c, ok, allowed in phone:
+        if label == 'mixOutput' and not offered(): print('NOT CHECKED: phone mixOutput (no audio device for 30 s)'); continue
         b = snap(); lr.cmd(wait=0.5, **c); a = snap()
         ch, within = only(b, a, allowed) if allowed else (changed(b, a), True)
         check('phone %s: works, and only its own value changes (%s)' % (label, ch[:4]) + ('' if ok() else ' [value not as sent: %s]' % rig(chan).get('input')), ok() and within)

@@ -695,6 +695,11 @@ private:
     void placeRecordBand();
     std::unique_ptr<RecordBandControl> recordBand;   // in the Stage and Mixer toolbar: one press records the whole band into a song
     Array<needs::Need> needList;       // as last looked at
+    double deviceGoneSince = 0.0;      // no audio device: since when (0: there is one)
+    bool deviceGone = false;           // ...for long enough to be said at the foot of the window, with what to do
+    String missingDevice() const;      // "UMC1820 is not connected"; empty when no device is known
+    String pretendGone;                // a test copy: as if the device of this name had gone
+    static constexpr double deviceGoneMs = 6000.0;   // (a device that is only opened again, or changed, is back before)
     needs::Note needNote;
     String signShown;                  // how the sign stands now (the toolbars are laid out again when that changes)
     std::unique_ptr<Button> needsSign; // "1 left out": left of Record take; during a band take left of the clock, on every tab

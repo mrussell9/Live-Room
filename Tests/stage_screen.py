@@ -223,6 +223,11 @@ try:
         check('nine players at %s: the strip has them all in sight, M on each, at least 9 from the name' % size, len(thin) == 9 and all(t['area']['x'] + t['area']['w'] <= int(size.split()[0]) for t in thin) and all(t['muteGap'] >= 9 for t in thin), [(t['name'], t['nameCut'], t['muteGap'], t['area']) for t in thin])
         print('        names cut: %s' % [t['name'] for t in thin if t['nameCut']])
         fits('the ninth player at %s' % size, d['screen']); shot('19-nine-' + size.split()[0])
+        before = needs(); do('nodevice MacBook Air Speakers', 700); n = needs()
+        check('...the audio device gone: said whole at the top', n['engineWhole'], n)
+        check('...which one and what to do at the foot, whole, with its link, before everything else', n['line'].startswith('Nobody can hear anything:') and 'MacBook Air Speakers is not connected. Connect it again, or pick another in' in n['line'] and n['action'] == 'Audio settings' and not n['cut'] and n['more'] == len(n['list']), n)
+        shot('20-no-device-' + size.split()[0]); do('nodevice off', 700)
+        if n['list']: check('...and the others are back after it', needs()['line'] == before['line'] or before['line'].startswith('Nobody'), needs()['line'])
 finally:
     lr.stop()
 left = lr.running_test_copies()

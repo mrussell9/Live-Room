@@ -2068,7 +2068,7 @@ MainComponent::MainComponent()
     needsSign = std::make_unique<NeedsSign>();
     addChildComponent (*needsSign);
     needsSign->onClick = [this] { showNeeds (needsSign->getScreenBounds()); };
-    helpLine.onFix = [this] { if (! needList.isEmpty()) mend (needList.getFirst()); };
+    helpLine.onFix = [this] { if (deviceGone) showAudioSettings(); else if (! needList.isEmpty()) mend (needList.getFirst()); };
     helpLine.onMore = [this] (Rectangle<int> at) { showNeeds (at); };
     helpLine.onNote = [this] { if (stage != nullptr) stage->makeLive (needNote.memberId); };
 
@@ -2360,7 +2360,7 @@ void MainComponent::updateShell()
     auto colour = ui::text2;
     String text, tip;
 
-    if (auto* device = engine.deviceManager.getCurrentAudioDevice())
+    if (auto* device = pretendGone.isEmpty() ? engine.deviceManager.getCurrentAudioDevice() : nullptr)
     {
         const auto sr = device->getCurrentSampleRate();
         const auto latencyMs = sr > 0 ? 1000.0 * (device->getCurrentBufferSizeSamples() + device->getInputLatencyInSamples() + device->getOutputLatencyInSamples()) / sr : 0.0;
@@ -2390,8 +2390,23 @@ void MainComponent::updateShell()
     {
         light = ui::bad;
         colour = ui::text1;
-        text = engine.deviceSummary();
-        tip = "There is no audio device to play through. Click for Audio settings.";
+        // (short, so that it is never cut: the foot of the window says which device, and what to do)
+        const auto missing = missingDevice();
+        text = missing.isNotEmpty() ? "No sound: device not connected" : "No sound: no audio device";
+        tip = missing.isNotEmpty() ? missing + ". Connect it again, or click to pick another in Audio settings."
+                    : String ("There is no audio device to play through. Click to pick one in Audio settings.");
+    }
+
+    {
+        const auto now = Time::getMillisecondCounterHiRes();
+        const auto there = pretendGone.isEmpty() && engine.deviceManager.getCurrentAudioDevice() != nullptr;
+        deviceGoneSince = there ? 0.0 : deviceGoneSince > 0.0 ? deviceGoneSince : now;
+
+        if (const auto gone = ! there && (now - deviceGoneSince >= deviceGoneMs || pretendGone.isNotEmpty()); std::exchange (deviceGone, gone) != gone)
+        {
+            updateNeeds();
+            updateHelpLine();
+        }
     }
 
     engineStatus.set (light, {}, text, {}, colour);
@@ -2407,6 +2422,12 @@ void MainComponent::updateShell()
         resized();
         repaint (0, 0, getWidth(), ui::shellHeight);
     }
+}
+
+String MainComponent::missingDevice() const
+{
+    const auto said = engine.deviceSummary();
+    return pretendGone.isNotEmpty() ? pretendGone + " is not connected" : said.contains (" is not connected") ? said.upToFirstOccurrenceOf (" - ", false, false) : String();
 }
 
 void MainComponent::updateHelpLine()
@@ -2428,7 +2449,7 @@ void MainComponent::updateHelpLine()
     helpLine.setIdleText (studioShown ? studioIdle : mixerShown ? mixerIdle : stageIdle.isNotEmpty() || stage == nullptr ? stageIdle : stage->idleHelp());
 
     // A message must be seen even with the help line hidden: the line comes back while there is one.
-    const auto wanted = helpShown || studioMessage.isNotEmpty() || ! needList.isEmpty();
+    const auto wanted = helpShown || studioMessage.isNotEmpty() || ! needList.isEmpty() || deviceGone;
 
     if (wanted != helpLine.isVisible())
     {
@@ -2467,6 +2488,12 @@ void MainComponent::updateNeeds()
     {
         const auto& n = needList.getReference (0);
         line = { n.who, n.strong, n.rest, n.action, needList.size() - 1, {}, {} };
+    }
+
+    if (deviceGone)   // before all of them, on every tab: nobody hears anything
+    {
+        const auto what = missingDevice();
+        line = { "Nobody can hear anything:", {}, what.isNotEmpty() ? what + ". Connect it again, or pick another in" : String ("there is no audio device. Pick one in"), "Audio settings", needList.size(), {}, {} };
     }
 
     line.note = needNote.text;
@@ -2775,6 +2802,13 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
         return true;
     }
 
+    if (words[0] == "nodevice")   // nodevice <name>|off: as if the audio device of that name had gone
+    {
+        pretendGone = words[1] == "off" ? String() : words.joinIntoString (" ", 1);
+        updateShell();
+        return true;
+    }
+
     if (words[0] == "fix")   // fix <n>: the list's n-th row, as chosen; fix note: the grey line's link
     {
         updateNeeds();
@@ -2852,6 +2886,7 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
             o->setProperty ("clockX", recordingState.getX());
             o->setProperty ("clockWhole", recordingState.getWidth() >= recordingState.idealWidth());
             o->setProperty ("engineRight", engineStatus.getX());
+            o->setProperty ("engineWhole", engineStatus.getWidth() >= engineStatus.idealWidth());
             Array<var> list;
 
             for (auto& each : needList)
