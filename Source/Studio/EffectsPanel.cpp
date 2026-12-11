@@ -199,6 +199,7 @@ EffectsPanel::EffectsPanel (Arrange& arrange)  : a (arrange), place (PluginPlace
     for (auto* bar : { &down, &across })
     {
         bar->setAutoHide (false);
+        bar->getProperties().set ("bright", true);
         bar->addListener (this);
         addChildComponent (bar);
     }

@@ -537,7 +537,7 @@ struct BandLook final : public LookAndFeel_V4
         ui::drawMeter (g, Rectangle<float> ((float) width, (float) height).reduced (1.0f), ui::meterPosition (level), false);
     }
 
-    void drawScrollbar (Graphics& g, ScrollBar&, int x, int y, int width, int height, bool vertical, int thumbStart, int thumbSize, bool over, bool down) override
+    void drawScrollbar (Graphics& g, ScrollBar& bar, int x, int y, int width, int height, bool vertical, int thumbStart, int thumbSize, bool over, bool down) override
     {
         g.setColour (ui::bg1);
         g.fillRect (x, y, width, height);
@@ -545,7 +545,8 @@ struct BandLook final : public LookAndFeel_V4
         if (thumbSize > 0)
         {
             const auto thumb = vertical ? Rectangle<int> (x, thumbStart, width, thumbSize) : Rectangle<int> (thumbStart, y, thumbSize, height);
-            g.setColour (down || over ? ui::tick : ui::bg5);
+            const auto bright = (bool) bar.getProperties()["bright"];   // (one that stands alone beside a plugin, on a near black ground)
+            g.setColour (down || over ? (bright ? ui::text2 : ui::tick) : bright ? ui::text3 : ui::bg5);
             g.fillRoundedRectangle (thumb.toFloat().reduced (2.0f), ui::corner);
         }
     }
