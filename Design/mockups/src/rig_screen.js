@@ -40,7 +40,8 @@ function trouble(p) {
   for (const i of p.ins) {
     const s = stateOf(p, i); if (i.standby) continue;
     const cut = (why, next, go) => out.push({ i, left: 1, why, text: rec() ? `${inst(i)} ${is(i)} not being recorded: ${low(why)}. Press Stop, then ${low(next)}.` : `${inst(i)} will not be recorded: ${low(why)}.`, act: rec() ? '' : next, go });
-    const mute = (why, next) => rec() ? `${inst(i)} ${is(i)} silent in this take: ${why}. What they play is still kept. Press Stop, then ${next}.` : `${inst(i)} will be silent in the take: ${why}. What they play is still kept.`;
+    const kept = ['drums', 'keys'].includes(low(i.name)) ? ' What they play is still kept.' : '';
+    const mute = (why, next) => rec() ? `${inst(i)} ${is(i)} silent in this take: ${why}.${kept} Press Stop, then ${next}.` : `${inst(i)} will be silent in the take: ${why}.${kept}`;
     if (s === 'noinput' || s === 'left' || i.noinput) cut('No input chosen', 'Choose an input', 'set');
     else if (i.nosound) cut('No plugin chosen', 'Choose a plugin', 'plug');
     else if (s === 'failed') out.push({ i, left: 1, mend: 1, why: 'Could not be loaded', text: mute('the plugin failed to load', 'load it again'), act: rec() ? '' : 'Load it again', go: 'load' });

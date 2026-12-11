@@ -83,6 +83,8 @@ Why: the audit's section 5 reached the same split; instrument plugins keep a fix
 - **Studio**: the recordings and the Song mixer.
 - **Shell strip**: only the global things (section 1.3), including the Output master.
 
+**One exception (the owner, 2026-12-10):** an instrument's level in the Main mix, whose home is the Mixes tab, may also be changed in the header of its player's screen on the Stage (`Design/03-stage.md` S3). It is the same value.
+
 What the rule allows, so it is applied the same way everywhere:
 - A **command** (an action, not a value) has one button where it belongs, plus its menu-bar item and key; a right-click menu may repeat commands, never settings.
 - A **status** may be shown wherever it helps (a meter, "muted for everyone", "standby"), but only as a reading, never as a second control.

@@ -10,7 +10,7 @@ Mockups: `Design/mockups/rig-screen.html` (revision S: the still room and a play
 
 The owner tried the real plugin windows inside the Stage in a test copy and chose them over everything drawn: "is any of this really better then just opening a full screen version of the plugin itself?" So the room is a **still picture** and the home screen, and clicking a player slides in **their actual plugin**, under a Live Room header, with the band strip below. The live 3D room, its camera moves, the pedal close-up and our drawn pedals are stopped (S12).
 
-**Design only; nothing here is built.** Where S and R, Q or P differ, S wins. S11 says what still holds. Mockup: `Design/mockups/rig-screen.html`. It shows the plugins' own pictures only on a Mac that has `build-art/handoff/plugin-embed/`; they carry makers' names and are not in git. Without them a plain box stands in.
+**Approved by the owner on 2026-12-10,** including both points of S14: the Main mix level in the header and choosing a preset there. **Being built;** `docs/redesign-status.md` says what is in. Where S and R, Q or P differ, S wins. S11 says what still holds. Mockup: `Design/mockups/rig-screen.html`. It shows the plugins' own pictures only on a Mac that has `build-art/handoff/plugin-embed/`; they carry makers' names and are not in git. Without them a plain box stands in.
 
 **Reviewed by the beginner-advocate on 2026-12-10;** their points are worked in, the largest in S3.1.
 
@@ -105,7 +105,7 @@ Left to right, one row, 32 pt, `--lr-bg-3`:
 
 **What gives way, in this order:** Sound and Preset, down to 84 wide (names cut with "…", whole in the help line); the words of Player settings and, unless it reads Open full size, of Own window; with three instruments or more, the word "standby" on the tabs that are not shown. **Never: Whole room, the name, M, the words "In the Main mix", the level.** Checked in the mockup: three instruments fit at 1240.
 
-**One home per setting.** Plugin, Preset and Own window **leave** Player settings. The Main mix level is the exception: its home is the Mixes tab, and here it would be a second control of the same value. *Recommended all the same*, because "turn me down a bit" is what people reach for right after changing a sound; it is the owner's rule, so it is the owner's call (S14). If no: the same place shows the level as a reading that links to the Mixes tab.
+**One home per setting.** Plugin, Preset and Own window **leave** Player settings. The Main mix level is the exception: its home is the Mixes tab, and here it is a second control of the same value, because "turn me down a bit" is what people reach for right after changing a sound. **The owner allowed this one exception on 2026-12-10** (`Design/02-direction.md` section 2).
 
 ### S3.1. What needs fixing is always said
 
@@ -121,7 +121,7 @@ A take must not lose a player unnoticed, and with a plugin open a dot is not eno
 - **One at a time:** this player's first, then the others in strip order. **1 more** opens the list of them all.
 - **A click goes to the fix:** Player settings at Input; the Sound menu; the Mixes tab with Hears through open.
 - **Before a take:** "... **will not be recorded:** no input chosen. Choose an input". **During one:** "... **is not being recorded:** no input chosen. **Press Stop, then choose an input.**" without a link, as the choice is grey then. Live too late: "... it went live after the take began. The next take records it."
-- **A failed or missing plugin is not "left out".** Before: "Yash's electric **will be silent in the take:** the plugin failed to load. What they play is still kept. Load it again". During: "Yash's electric **is silent in this take:** the plugin failed to load. What they play is still kept. Press Stop, then load it again." (Missing: "the plugin is not on this Mac", Choose another.) ***"Still kept" is read in the code, not tested:*** with an input chosen, `Studio::recordBand` and `tracksFor` give the player both tracks, the plugin's one silent, the other with what they played (the dry sound; MIDI for drums and keys), to be played through the plugin later. **qa-tester confirms it before this is built; if it is not so, the sentence goes.**
+- **A failed or missing plugin is not "left out".** Before: "Yash's electric **will be silent in the take:** the plugin failed to load. Load it again". During: "Yash's electric **is silent in this take:** the plugin failed to load. Press Stop, then load it again." (Missing: "the plugin is not on this Mac", Choose another.) **"What they play is still kept" is said only of an instrument played over MIDI** (drums, keys). Tested in a band take with both plugins failed (4888a2c, `Tests/plugin_failed.py`): the drummer's notes were in the take. A guitarist, bassist or singer got a dry track of the right length, but what is in it could not be shown without the interface, so **for them the sentence is left out** until that is tested: "Yash's electric will be silent in the take: the plugin failed to load. Load it again".
 - **It never stops anybody.** Record take works as always and asks nothing. Who is left out is the engine's rule (`wouldRecordInBandTake`), which can be asked before a take as well as during one.
 - **In the whole room** the reason also stands under the instrument's name in the strip, as built: "No input chosen". The sentence at the top of the room during a take goes: the help line says it.
 - **Grey, not orange,** in the same place and beside an orange one: a shown instrument on standby, "Yash's acoustic is on standby: nobody hears it. Make live"; a kit set to its module's own sound while Superior Drummer is shown, "You hear the drum module, not Superior Drummer."
@@ -323,10 +323,10 @@ So that the code can be cleaned up. **Nothing is to be deleted before the owner 
 **architect / engine:** Missing told apart from failed (S7); what each player lacks, asked from any tab (today `StagePanel::soundLine`, inside the Stage); `onPluginGoing` as a real part of the engine; S11's recommendation.
 **stage-artist:** one home picture's layers for the eight places, whole at S8's sizes; the hit masks; each tag's point. No other camera.
 **companion-sync:** the phone's preset command and the header's menu changing one plugin at once.
-**qa-tester:** S5's table, each row with a real plugin; S7's table; the header at 1240 with three instruments; a Backspace in a plugin never offers Remove; Load it again brings the settings back, also after a second failure; **what a take holds for a player whose plugin failed** (S3.1's "still kept": guitar, bass, voice, and drums and keys over MIDI), before it is built.
+**qa-tester:** S5's table, each row with a real plugin; S7's table; the header at 1240 with three instruments; a Backspace in a plugin never offers Remove; Load it again brings the settings back, also after a second failure; **what the dry track of a guitar, bass or voice holds after a take with a failed plugin,** with the interface connected (S3.1; drums and keys over MIDI are done).
 **beginner-advocate:** reviewed; S3.1 looked at again, the sign and M's place are from that second review (2026-12-10).
 
-### S14. Open for the owner
+### S14. Decided by the owner (2026-12-10: yes to both)
 
 1. **May the header change a player's Main mix level?** It bends "every setting has exactly one home" (2026-12-07). *Recommended: yes.* S3 has the version for no.
 2. **Choosing a preset from the header.** It was decided against for stage 3; the phones can already do it. *Recommended: yes.*
