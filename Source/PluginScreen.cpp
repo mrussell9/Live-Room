@@ -156,7 +156,7 @@ PluginScreen::Subject PluginScreen::subject (int id) const
         if (id != 0 && id == shownId && effectProcessor != nullptr)
         {
             s.there = true;
-            s.processor = effectProcessor;
+            s.processor = effectProcessor.get();
             s.elsewhere = effectProcessor->getActiveEditor() != nullptr && ! engine.editors.inStudio (id);
             s.pluginName = effectProcessor->getName();
         }
@@ -175,7 +175,7 @@ PluginScreen::Subject PluginScreen::subject (int id) const
 AudioProcessorEditor* PluginScreen::takeEditor (int id)
 {
     if (effects)
-        return id == shownId && effectProcessor != nullptr ? engine.editors.takeForStudio (id, *effectProcessor) : nullptr;
+        return id == shownId && effectProcessor != nullptr ? engine.editors.takeForStudio (id, effectProcessor) : nullptr;
 
     auto* m = engine.find (id);
     return m != nullptr ? engine.editors.takeForStage (*m) : nullptr;
@@ -308,7 +308,7 @@ void PluginScreen::setMember (int id)
     is handed back before this returns, whatever comes next, because the Studio may delete that plugin as soon as
     it does (Studio::onEffectGoing, a song closing, its own window about to open). Its picture goes too: a place
     for effects keeps the picture of the one it shows and no other. */
-void PluginScreen::setEffect (AudioProcessor* p, const String& key)
+void PluginScreen::setEffect (std::shared_ptr<AudioProcessor> p, const String& key)
 {
     JUCE_ASSERT_MESSAGE_THREAD
     jassert (shownId == 0 || effects);
@@ -334,7 +334,7 @@ void PluginScreen::setEffect (AudioProcessor* p, const String& key)
     }
 
     shownId = 0;            // (nobody for a moment, so that show() sees a change even when the number is the same)
-    effectProcessor = id != 0 ? p : nullptr;
+    effectProcessor = id != 0 ? p : nullptr;   // (the one before is let go here, after its editor was handed back above)
     noEditorOf = nullptr;
 
     if (id != 0)
@@ -747,6 +747,15 @@ void PluginScreen::setScroll (Point<int> to)
         changed();
 }
 
+Point<int> PluginScreen::mostScroll() const
+{
+    for (auto& k : kept)
+        if (k.memberId == shownId && k.editor != nullptr && host != nullptr)
+            return { jmax (0, k.editor->getWidth() - host->getWidth()), jmax (0, k.editor->getHeight() - host->getHeight()) };
+
+    return {};
+}
+
 Point<int> PluginScreen::scrolled() const
 {
     for (auto& k : kept)
@@ -1006,6 +1015,7 @@ var PluginScreen::describe() const
     o->setProperty ("effects", effects);
     o->setProperty ("effect", effects && shownId != 0 ? "effect " + String (shownId) : String());   // (as the Studio names it)
     o->setProperty ("scrolled", String (scrolled().x) + " " + String (scrolled().y));
+    o->setProperty ("mostScroll", String (mostScroll().x) + " " + String (mostScroll().y));
     o->setProperty ("yielded", yielded);
     o->setProperty ("madeToLeave", madeToLeave);   // (how often the other place went live and made this one leave first)
     o->setProperty ("timesLive", timesLive);

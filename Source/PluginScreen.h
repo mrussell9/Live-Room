@@ -35,7 +35,8 @@
     tells it setEffect instead of setMember). It is the same component with another subject: a track effect's
     processor, given by the Studio, where the Stage's has a member looked up in the engine. It keeps one editor,
     the one it shows, and one picture; its editor comes from PluginEditors::takeForStudio and is handed back
-    before setEffect returns, because the Studio may delete the plugin next. THE TWO ARE NEVER LIVE TOGETHER,
+    before setEffect returns, because the Studio may let the plugin go next. The plugin itself is held by the
+    shared pointer the Studio gives, here while the effect is shown and in PluginEditors while its editor lives. THE TWO ARE NEVER LIVE TOGETHER,
     whichever tab shows: the one that goes live makes the other leave first (liveOne in the .cpp), so at most
     one host view is visible in the window at any moment (architect, 2026-12-11).
 
@@ -57,7 +58,7 @@ public:
     //==============================================================================
     // PluginPlace
     void setMember (int instrumentId) override;
-    void setEffect (AudioProcessor*, const String& key) override;   // key: "effect <number>", the Studio's own number for it
+    void setEffect (std::shared_ptr<AudioProcessor>, const String& key) override;   // key: "effect <number>", the Studio's own number for it
     bool canShowEffects() const override        { return true; }
     void setAtRest (bool) override;
     void cover (const String& reason) override;
@@ -88,6 +89,7 @@ public:
         the place draws the bars. */
     void setScroll (Point<int>) override;
     Point<int> scrolled() const override;
+    Point<int> mostScroll() const override;   // the editor's size less the place, never below nothing: how far setScroll can take it
     var describe() const override;
 
     /*  A test copy: "member <id>", "rest on|off", "cover <reason>", "uncover <reason>", "state <file>",
@@ -186,7 +188,7 @@ private:
 
     int shownId = 0;
     bool effects = false;                       // the Studio's place: shownId is an effect's number and effectProcessor its plugin
-    AudioProcessor* effectProcessor = nullptr;  // (the Studio's, alive until setEffect is told another or none)
+    std::shared_ptr<AudioProcessor> effectProcessor;   // the Studio's own pointer to it, kept while this place shows the effect: it is asked about twenty times a second (subject)
     bool yielded = false;                       // the other place went live and made this one leave: it waits until that one has left
     Point<int> scrollAsked;
     bool atRest = false, live = false, whole = true, fitting = false, settling = false;

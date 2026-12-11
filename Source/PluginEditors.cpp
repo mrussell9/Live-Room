@@ -175,13 +175,16 @@ void PluginEditors::leaveStage (int memberId)
 }
 
 //==============================================================================
-AudioProcessorEditor* PluginEditors::takeForStudio (int effectId, AudioProcessor& p)
+AudioProcessorEditor* PluginEditors::takeForStudio (int effectId, const std::shared_ptr<AudioProcessor>& plugin)
 {
     JUCE_ASSERT_MESSAGE_THREAD
     const Key key { true, effectId };
 
-    if (key == going)
+    if (plugin == nullptr || key == going || key == making)
         return nullptr;
+
+    const auto holding = plugin;   // (the plugin lives until this function ends, and after it for as long as the entry does)
+    auto& p = *holding;
 
     if (auto* already = held (key, p))
         return already;
@@ -191,15 +194,24 @@ AudioProcessorEditor* PluginEditors::takeForStudio (int effectId, AudioProcessor
     if (p.getActiveEditor() != nullptr)
         return nullptr;
 
-    // (The plugin cannot be held alive across this call as a member's is: the Studio owns it and gives a plain
-    // pointer. A plugin that runs the event loop while it makes its editor could have its effect removed
-    // underneath; none is known to do it, and the Studio's own window has the same exposure.)
+    // A plugin that runs the event loop while it makes its editor lets the effect be removed underneath (none is
+    // known to do it). `holding` keeps the plugin alive across the call, as the member's node does on the Stage;
+    // if the effect was released meanwhile (the Studio always releases before it lets a plugin go), the editor is
+    // deleted here, first, and the plugin goes when this function ends, on the message thread.
+    const ScopedValueSetter<Key> now (making, key);
+    const ScopedValueSetter<bool> flag (releasedWhileMaking, false);
     auto* editor = p.createEditorAndMakeActive();
 
     if (editor == nullptr)
         editor = new GenericAudioProcessorEditor (p);   // a plugin with no window of its own: its parameters as sliders
 
-    return keep (key, p, editor);
+    if (releasedWhileMaking)
+    {
+        delete editor;
+        return nullptr;
+    }
+
+    return keep (key, p, editor, holding);
 }
 
 void PluginEditors::leaveStudio (int effectId)
@@ -238,11 +250,12 @@ AudioProcessorEditor* PluginEditors::held (Key key, const AudioProcessor& p)
     return nullptr;
 }
 
-AudioProcessorEditor* PluginEditors::keep (Key key, AudioProcessor& p, AudioProcessorEditor* editor)
+AudioProcessorEditor* PluginEditors::keep (Key key, AudioProcessor& p, AudioProcessorEditor* editor, std::shared_ptr<AudioProcessor> alive)
 {
     Held h;
     h.editor = editor;
     h.of = &p;
+    h.alive = std::move (alive);
     h.arrived = editor->getLocalBounds();
     h.resizable = editor->isResizable();
     editors[key] = h;
@@ -251,11 +264,15 @@ AudioProcessorEditor* PluginEditors::keep (Key key, AudioProcessor& p, AudioProc
 
 void PluginEditors::letGo (Key key, bool tellPlace, bool sync)
 {
+    if (key == making)
+        releasedWhileMaking = true;   // (asked to go while takeForStudio is still making it: that call deletes it)
+
     const auto found = editors.find (key);
 
     if (found == editors.end())
         return;
 
+    // (a copy: with it an effect's plugin is kept alive to the end of this function, past the deleting of its editor)
     const auto h = found->second;
     editors.erase (found);   // (first: whatever is called below finds it gone, and cannot come round again)
 

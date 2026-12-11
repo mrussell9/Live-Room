@@ -24,7 +24,7 @@ public:
 
     bool canShowEffects() const override   { return canShowPlugins(); }
 
-    void setEffect (AudioProcessor* p, const String& key) override
+    void setEffect (std::shared_ptr<AudioProcessor> p, const String& key) override
     {
         if (std::exchange (effectKey, key) != key)
         {

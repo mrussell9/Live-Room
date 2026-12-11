@@ -130,7 +130,7 @@ public:
     void closeEffectWindow (int effectId);                       // its settings are kept first
     bool effectInOwnWindow (int effectId) const;
     void setEffectInPanel (int effectId);                        // the one the effects panel shows: its settings are kept like an open window's (0: none)
-    AudioProcessor* effectProcessor (int effectId) const;        // none while it is loading, or if it could not be loaded
+    std::shared_ptr<AudioProcessor> effectProcessor (int effectId) const;   // none while it is loading, or if it could not be loaded. Whoever shows its editor keeps this for as long as the editor lives
     std::function<void (int effectId)> onEffectGoing;            // its plugin is about to be let go: give its view up before this returns
     String effectStatus (int effectId) const;                    // empty when it is working; else "Loading..." or what went wrong
 

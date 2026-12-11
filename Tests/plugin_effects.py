@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
 
 DRIVE = lr.WORK + '/drive-plugineffects'
+SHOTS = lr.REPO + '/build-art/handoff/plugin-screen-native'
 HOME = os.path.expanduser('~')
 EMPTY = '''<?xml version="1.0" encoding="UTF-8"?>
 
@@ -124,6 +125,7 @@ try:
     say('        Nolly in the panel: its own window would be %s, it stands at %s in %s; whole %s' % (pl['wanted'], pl['bounds'], pl['area'], pl['wholeFits']))
     check('...the panel is as high as the plugin would like, up to 56 %% of the window (the place %d high, the window %d)' % (pl['area']['h'], p['windowHeight']), pl['area']['h'] >= min(int(pl['wanted'].split('x')[1]), int(p['windowHeight'] * 56 / 100) - 60), (pl['area'], pl['wanted'], p['windowHeight']))
     time.sleep(0.8); same('Nolly showing as an effect')
+    os.makedirs(SHOTS, exist_ok=True); fx('place windowshot %s/effect-nolly.png' % SHOTS, 600)
     fx('fold %d' % delay); pl = live(effect=delay)
     check('AUDelay, an Audio Unit, opened instead: its view is in the panel', pl['live'] and pl['state'] == 'ready' and pl['effect'] == 'effect %d' % delay, {k: pl[k] for k in ('live', 'state', 'effect', 'wanted', 'bounds')})
     check('...and Nolly\'s editor was handed back first: the place keeps the one it shows', kept(pl) == [delay] and pl['made'] == 2 and pl['letGo'] == 0, (kept(pl), pl['made'], pl['letGo']))
@@ -159,7 +161,11 @@ try:
     made = place()['made']
     lr.studio('removeEffect', effect=nolly, wait=1.0); p = panel(); pl = live(effect=delay)
     check('the open effect removed while its view is live: the copy is alive, the next one is shown', alive() and p['effect'] == delay and pl['live'] and kept(pl) == [delay], (p['effect'], pl['live'], kept(pl)))
-    lr.studio('undo', wait=1.0); loaded('Vocals'); now = chain('Vocals')
+    lr.studio('undo', wait=1.0)
+    for _ in range(40):   # (a busy Mac: the undo is waited for, then the plugin's loading)
+        if len(chain('Vocals')) == 3: break
+        time.sleep(0.25)
+    loaded('Vocals'); now = chain('Vocals')
     check('undo: it is back in the chain, loaded', len(now) == 3 and alive(), now)
     nolly = [i for i in now if i not in (delay, eq)][0] if len(now) == 3 else nolly
     fx('open %d %d' % (V, nolly)); pl = live(effect=nolly); check('...and opens in the panel again', pl['live'] and kept(pl) == [nolly], (pl['live'], kept(pl)))
@@ -167,7 +173,11 @@ try:
     check('a fourth effect added (Tone King)', len(tone) == 1, chain('Vocals'))
     if tone:
         fx('open %d %d' % (V, tone[0])); pl = live(effect=tone[0]); check('...and opened: live', pl['live'] and kept(pl) == tone, (pl['live'], kept(pl)))
-        lr.studio('undo', wait=1.0); pl = place(); p = panel()
+        lr.studio('undo', wait=1.0)
+        for _ in range(40):
+            if tone[0] not in chain('Vocals'): break
+            time.sleep(0.25)
+        pl = place(); p = panel()
         check('Add effect taken back while its view is live: the copy is alive, its editor is not kept, the effect is gone', alive() and tone[0] not in kept(pl) and tone[0] not in chain('Vocals') and pl.get('effect') != 'effect %d' % tone[0], (kept(pl), chain('Vocals'), pl.get('effect')))
     same('an effect removed, undone, added and taken back')
     fx('open %d %d' % (V, nolly)); pl = live(effect=nolly)
@@ -195,12 +205,22 @@ try:
     fx('height 200', 800); pl = live(effect=nolly); h = next(k['at']['h'] for k in pl['kept'] if k['member'] == nolly)
     say('        the panel at its lowest: the place is %s, Nolly is %d high there (its own window would be %s), whole %s' % (pl['area'], h, pl['wanted'], pl['wholeFits']))
     if not pl['wholeFits']:
+        check('...how far it can be scrolled is said for the bars: its height less the place\'s (%s)' % pl['mostScroll'], pl['mostScroll'] == '0 %d' % (h - pl['area']['h']), (pl['mostScroll'], h, pl['area']))
         fx('place scroll 0 10000', 300); pl = place(); sx, sy = [int(x) for x in pl['scrolled'].split()]
         check('a plugin taller than its place is scrolled to its bottom edge and no further (%s of %d less %d)' % (pl['scrolled'], h, pl['area']['h']), sy == h - pl['area']['h'] and sx == 0 and pl['live'], (pl['scrolled'], h, pl['area']))
         fx('place scroll 0 0', 300); check('...and back to its top', place()['scrolled'] == '0 0', place()['scrolled'])
+        # the panel's own bar (the ux-designer's, 92e5a44): beside the plugin's view, never over it, and it moves the plugin
+        p = panel(); pl = p['place']; inWindow = pl['inWindow']
+        check('the panel shows its bar at the right, beside the place (the place %d wide in a body of %d)' % (pl['area']['w'], p['body']['w']), 'down' in p['bars'] and pl['area']['w'] < p['body']['w'] and pl['live'], (p['bars'], pl['area'], p['body']))
+        fx('scroll 0 120', 400); pl = place()
+        check('the bar moved to 120 moves the plugin by 120', pl['scrolled'] == '0 120' and pl['live'], pl['scrolled'])
+        os.makedirs(SHOTS, exist_ok=True); fx('place windowshot %s/effect-scrolled.png' % SHOTS, 600)
+        say('        picture: %s/effect-scrolled.png (the place in the window: %s)' % (SHOTS, inWindow))
+        fx('scroll 0 0', 300)
     else:
         say('        NOT CHECKED: scrolling. Nolly answered the panel\'s lowest height with a size that fits (it can be resized)')
-    fx('height 0', 800); live(effect=nolly); time.sleep(0.5)
+    fx('height 0', 800); pl = live(effect=nolly); time.sleep(0.5)
+    check('at the panel\'s usual height all of it is in sight: nothing to scroll', place()['mostScroll'] == '0 0' and place()['wholeFits'], (place()['mostScroll'], place()['wholeFits']))
     same('the panel made low and high again')
 
     say('\n== 6. what is changed in the panel is kept with the song')

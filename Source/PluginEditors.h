@@ -67,9 +67,13 @@ public:
     /*  The effect's editor for the panel's place: made now, or the one already handed over. Null, and no fault,
         while the plugin has an editor somewhere else (its own window is open). A plugin with no editor of its
         own gets JUCE's list of its parameters, as in its own window. The place never deletes it: leaveStudio
-        does, with the first size given back as on the Stage. The processor must stay alive until leaveStudio or
-        releaseEffect has returned: the Studio promises it (Studio::onEffectGoing). */
-    AudioProcessorEditor* takeForStudio (int effectId, AudioProcessor&);
+        does, with the first size given back as on the Stage.
+        The plugin is the Studio's own shared pointer to it (Studio::effectProcessor): a copy is kept here with the
+        editor and let go only after the editor has been deleted, so the plugin cannot go while its editor is being
+        made nor under an editor, whatever order the Studio does things in (architect, 2026-12-11). The Studio
+        still releases first (Studio::onEffectGoing, releaseEffect); this is the net under that promise. If the
+        effect was released while its editor was being made, the editor is deleted and nothing is given. */
+    AudioProcessorEditor* takeForStudio (int effectId, const std::shared_ptr<AudioProcessor>&);
     void leaveStudio (int effectId);
     bool inStudio (int effectId) const;
 
@@ -106,18 +110,21 @@ private:
     {
         Component::SafePointer<AudioProcessorEditor> editor;
         const AudioProcessor* of = nullptr;   // the plugin it is the editor of: compared, never used
+        std::shared_ptr<AudioProcessor> alive; // an effect's plugin, kept alive until its editor has been deleted (a member's is the engine's)
         Rectangle<int> arrived;     // its size when it was made: what its own window would have opened at
         bool resizable = false;
     };
 
     AudioProcessorEditor* held (Key, const AudioProcessor&);   // the one already handed over, if it is this plugin's
-    AudioProcessorEditor* keep (Key, AudioProcessor&, AudioProcessorEditor*);
+    AudioProcessorEditor* keep (Key, AudioProcessor&, AudioProcessorEditor*, std::shared_ptr<AudioProcessor> alive = {});
     void letGo (Key, bool tellPlace, bool sync);
     Component* shownComponent (const Member&) const;
 
     Engine& engine;
     std::map<Key, Held> editors;
     Key going;                  // whose editor letGo is deleting now: nothing is given for it until it is gone
+    Key making;                 // whose editor takeForStudio is making now
+    bool releasedWhileMaking = false;   // ...and it was released meanwhile: the editor is deleted as soon as it is made
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginEditors)
 };

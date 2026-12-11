@@ -589,10 +589,11 @@ struct Studio::Impl final : private ValueTree::Listener,
     */
     struct EffectWindow final : public DocumentWindow
     {
-        EffectWindow (const String& title, AudioProcessor& p, std::function<void()> onCloseIn)
+        EffectWindow (const String& title, std::shared_ptr<AudioProcessor> plugin, std::function<void()> onCloseIn)
             : DocumentWindow (title, Colour (0xff1a1a1a), DocumentWindow::closeButton | DocumentWindow::minimiseButton),
-              onClose (std::move (onCloseIn))
+              onClose (std::move (onCloseIn)), keptAlive (std::move (plugin))
         {
+            auto& p = *keptAlive;
             setUsingNativeTitleBar (true);
             AudioProcessorEditor* editor = p.hasEditor() ? p.createEditorIfNeeded() : nullptr;
 
@@ -614,6 +615,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         }
 
         std::function<void()> onClose;
+        std::shared_ptr<AudioProcessor> keptAlive;   // the plugin lives as long as its editor does, whatever lets go of the effect meanwhile (architect, 2026-12-11); the destructor above deletes the editor first
     };
 
     struct LiveEffect
@@ -860,7 +862,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         engine.editors.releaseEffect (effectId);
 
         const auto node = project.effectWithId (effectId);
-        live.window = std::make_unique<EffectWindow> (textOf (node.getParent(), ids::name) + " - " + live.plugin->getName(), *live.plugin,
+        live.window = std::make_unique<EffectWindow> (textOf (node.getParent(), ids::name) + " - " + live.plugin->getName(), std::shared_ptr<AudioProcessor> (live.plugin),
                                                       [this, effectId]
                                                       {
                                                           if (const auto still = effects.find (effectId); still != effects.end())
@@ -3711,7 +3713,7 @@ void Studio::openEffect (int effectId)                               { impl->ope
 void Studio::closeEffectWindow (int effectId)                        { impl->closeEffectWindow (effectId); }
 bool Studio::effectInOwnWindow (int effectId) const                  { const auto e = impl->effects.find (effectId); return e != impl->effects.end() && e->second->window != nullptr; }
 void Studio::setEffectInPanel (int effectId)                         { impl->setEffectInPanel (effectId); }
-AudioProcessor* Studio::effectProcessor (int effectId) const         { const auto e = impl->effects.find (effectId); return e != impl->effects.end() ? e->second->plugin.get() : nullptr; }
+std::shared_ptr<AudioProcessor> Studio::effectProcessor (int effectId) const   { const auto e = impl->effects.find (effectId); return e != impl->effects.end() ? std::shared_ptr<AudioProcessor> (e->second->plugin) : nullptr; }
 String Studio::effectStatus (int effectId) const                     { return impl->effectStatus (effectId); }
 
 Array<ValueTree> Studio::tracksFor (int memberId)        { return impl->tracksFor (memberId); }

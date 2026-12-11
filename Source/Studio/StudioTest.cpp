@@ -71,7 +71,7 @@ private:
 
         if (auto* o = d.getDynamicObject())
         {
-            if (auto* p = view.arrange.daw.effectProcessor ((int) d["effect"]); p != nullptr && ! p->getParameters().isEmpty())
+            if (const auto p = view.arrange.daw.effectProcessor ((int) d["effect"]); p != nullptr && ! p->getParameters().isEmpty())
                 o->setProperty ("control", p->getParameters()[0]->getValue());   // (the open effect's first control)
 
             o->setProperty ("viewHeight", view.arrange.viewHeight);
@@ -386,7 +386,7 @@ private:
                 else if (rest[0] == "dump")    dumpEffects (File (line.fromFirstOccurrenceOf ("dump ", false, false).trim()));
                 else if (rest[0] == "turn")    // a person turning a control of the effect's own
                 {
-                    if (auto* p = a.daw.effectProcessor (rest[1].getIntValue()); p != nullptr && isPositiveAndBelow (rest[2].getIntValue(), p->getParameters().size()))
+                    if (const auto p = a.daw.effectProcessor (rest[1].getIntValue()); p != nullptr && isPositiveAndBelow (rest[2].getIntValue(), p->getParameters().size()))
                         p->getParameters()[rest[2].getIntValue()]->setValueNotifyingHost (rest[3].getFloatValue());
                     else
                         errors << "no such control\n";
