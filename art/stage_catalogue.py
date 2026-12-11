@@ -994,7 +994,7 @@ def write_index():
 
 
 CUTOUTS = ["strat", "lespaul", "es335", "acoustic", "pbass", "pjbass", "drums_blue", "drums_black", "keys", "mic", "toneking_turquoise", "toneking_red",
-           "toneking_brown", "toneking_cream", "nolly_crunch_crunch", "darkglass_2x10", "plain_combo", "plain_basscab", "plain_rack"]
+           "toneking_brown", "toneking_cream", "nolly_crunch_crunch", "darkglass_2x10", "plain_combo", "plain_basscab", "unit"]
 
 
 def plain_rack():
@@ -1049,7 +1049,7 @@ def job_cutouts():
             continue
         before = set(bpy.data.objects)
         with group("cut_" + item, (0, 0, 0), (0, 0, radians(-24 if item.startswith("drums") else -32))):
-            (plain_rack if item == "plain_rack" else builder(item))()
+            (plain_rack if item == "unit" else builder(item))()
         if item.startswith("drums"):
             STUDY["bronze_cymbals"]([o for o in bpy.data.objects if o not in before])
         lookdev.strip_logos()

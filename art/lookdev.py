@@ -514,6 +514,14 @@ def apply(B, G, scene, tex):
     pedals.lead(RS, "lead_multicore", stage["multi"], stage["wall"],
                 [(SBX["x"] + 0.05, by + 0.2), (SBX["x"] + 0.03, wy - 0.12)], r=0.009, kind_a="none", kind_b="none")
 
+    # a floor box at the foot of the riser, between the two singers, for their microphones and headphones
+    FB, centre = R.get("floorBox"), {}
+    if FB:
+        with group("floorbox", (FB["x"], FB["y"], 0.0)):
+            box((0.30, 0.10, 0.075), (0, 0, 0.0415), m=steel, bev=0.006, name="floorbox_body")
+            for name, x, make in (("mic-1", -0.105, xlr_socket), ("phones-1", -0.04, phone_socket), ("phones1", 0.04, phone_socket), ("mic1", 0.105, xlr_socket)):
+                centre[name] = make((x, -0.05, 0.04), (radians(90), 0, 0), "floor_" + name)
+
     def floor_below(j, out=0.1):
         """The floor point a lead from jack j comes down to, `out` metres in front of it."""
         J, n = pedals.jack_of(j)
@@ -548,7 +556,13 @@ def apply(B, G, scene, tex):
         RS["PARENTS"].append(mic)
         mj = pedals.marker(RS, "mic_out", (0, 0.159, 1.476), n.to_track_quat("Z", "Y").to_euler())
         RS["PARENTS"].pop()
-        pedals.lead(RS, "lead_mic", mj, wall["xlr1"],
+        # from the stand straight back up the middle of the floor to the box, never over the rugs; without a box, round
+        # the base and away to the wall on its own side
+        back = lambda pts: [(FB["x"] + side * x, y) for x, y in pts]
+        pedals.lead(RS, "lead_mic", mj, centre["mic%d" % side],
+                    [lw(0, 0.245, 1.3), lw(0.0, 0.275, 0.75), lw(0.0, 0.30, 0.3), lw(0.015, 0.36, 0.075), lf(0.03, 0.47)]
+                    + back([(0.235, 3.48), (0.15, 3.85), (0.125, 4.3)]) + [floor_below(centre["mic%d" % side])],
+                    kind_a="xlr", kind_b="xlr") if FB else pedals.lead(RS, "lead_mic", mj, wall["xlr1"],
                     [lw(0, 0.245, 1.3), lw(0.0, 0.275, 0.75), lw(0.01, 0.28, 0.25), lf(0.03, 0.3),
                      lf(0.26, 0.2), lf(0.34, -0.08), lf(0.12, -0.36), (2.4 * side, 2.62), (3.3 * side, 2.38), floor_below(wall["xlr1"])],
                     kind_a="xlr", kind_b="xlr")
@@ -561,7 +575,10 @@ def apply(B, G, scene, tex):
             cyl(0.004, 0.012, (0.1 * m, 0.0, -0.1), m=hp, seg=12)
             hj = pedals.marker(RS, "headphone_cord", (0.1 * m, 0.0, -0.106), (radians(180), 0, 0))
         bpy.data.objects[[o.name for o in bpy.data.objects if o.name.startswith("headphones") and o.parent is None][-1]]["station"] = sid
-        pedals.lead(RS, "lead_headphones", hj, wall["phones"],
+        pedals.lead(RS, "lead_headphones", hj, centre["phones%d" % side],
+                    [lw(0.02, 0.11, 0.6), lw(0.045, 0.14, 0.27), lw(0.075, 0.20, 0.07), lf(0.10, 0.30)]
+                    + back([(0.25, 3.25), (0.12, 3.62), (0.055, 4.2)]) + [floor_below(centre["phones%d" % side])],
+                    r=0.0022, kind_a="none", kind_b="straight") if FB else pedals.lead(RS, "lead_headphones", hj, wall["phones"],
                     [lw(0.02, 0.11, 0.6), lw(0.05, 0.13, 0.2), lf(0.1, 0.25), lf(0.3, 0.13),
                      lf(0.37, -0.11), lf(0.16, -0.42), (2.4 * side, 2.56), (3.3 * side, 2.32), floor_below(wall["phones"])],
                     r=0.0022, kind_a="none", kind_b="straight")

@@ -18,6 +18,7 @@
     "clouds": [ { "centre": [0.0, 3.40], "size": [3.6, 1.6, 0.08], "bottom": 3.00 } ]
   },
   "rugs": [ { "id": "rug.eq", "centre": [0.0, 4.30], "size": [4.90, 2.60], "z": 0.0, "turn": 0, "plain": "slate" } ],
+  "floorBox": null,
   "stageBox": { "x": -3.6, "fromWall": 0.42 },
 
   "lights": {
@@ -30,12 +31,14 @@
         { "at": [-1.70, 2.2], "aim": [-0.50, 4.10, 0.6], "watts": 130, "soft": 0.10 },
         { "at": [-1.70, 5.6], "aim": [-0.30, 4.30, 0.8], "watts": 70, "soft": 0.10 },
         { "at": [-1.70, 5.0], "aim": [-3.00, 6.90, 0.8], "watts": 28 },
-        { "at": [-1.70, 5.2], "aim": [-1.30, 7.20, 1.7], "watts": 12 } ] },
+        { "at": [-1.70, 5.2], "aim": [-1.30, 7.20, 1.7], "watts": 12 },
+        { "at": [-1.70, 3.0], "aim": [-1.78, 4.60, 1.0], "watts": 130, "soft": 0.10, "what": "the microphone's stand, from the front" },
+        { "at": [-1.70, 6.1], "aim": [-1.78, 4.60, 1.1], "watts": 60, "soft": 0.15, "what": "the same from behind: an edge along the black pole" } ] },
       { "rail": [[1.70, 1.2], [1.70, 6.8]], "z": 3.05, "kelvin": 2700, "fixtures": [
         { "at": [1.70, 2.2], "aim": [0.60, 4.20, 0.6], "watts": 130, "soft": 0.10 },
         { "at": [1.70, 5.6], "aim": [0.60, 4.50, 0.8], "watts": 70, "soft": 0.10 },
         { "at": [1.70, 5.2], "aim": [1.30, 7.20, 1.7], "watts": 12 },
-        { "at": [1.70, 2.6], "aim": [1.70, 4.50, 0.6], "watts": 300, "soft": 0.10, "what": "the other instruments (art/lookdev.py takes this fixture down to a fifth)" },
+        { "at": [1.70, 2.6], "aim": [1.70, 4.50, 0.6], "watts": 480, "soft": 0.10, "what": "the other instruments (art/lookdev.py takes this fixture down to a fifth)" },
         { "at": [1.70, 5.0], "aim": [3.00, 6.90, 0.9], "watts": 28 } ] }
     ]
   },
@@ -50,10 +53,10 @@
       { "id": "eq.keys", "kind": "keys", "pos": [0.0, 4.15, 0.0], "yaw": 0 },
       { "id": "eq.stand", "kind": "stand", "pos": [-0.42, 4.15, 0.0], "yaw": 8 },
       { "id": "eq.amp", "kind": "amp", "pos": [0.42, 4.75, 0.0], "yaw": -6 },
-      { "id": "eq.mic", "kind": "mic", "pos": [0.0, 4.00, 0.0], "yaw": 20 },
+      { "id": "eq.mic", "kind": "mic", "pos": [0.0, 4.00, 0.0], "yaw": -45 },
       { "id": "eq.stand2", "kind": "stand", "pos": [1.58, 4.70, 0.0], "yaw": -12 },
       { "id": "eq.stand3", "kind": "stand", "pos": [2.08, 4.62, 0.0], "yaw": -18 },
-      { "id": "eq.mic2", "kind": "mic", "pos": [-1.78, 4.60, 0.0], "yaw": 30 } ] }
+      { "id": "eq.mic2", "kind": "mic", "pos": [-1.78, 4.60, 0.0], "yaw": -50 } ] }
   ],
   "foreground": [],
   "band": {},

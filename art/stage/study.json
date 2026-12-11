@@ -12,6 +12,7 @@
     "plasterFrom": 3.7
   },
   "stageBoxes": false,
+  "floorBox": { "x": 0.0, "y": 4.94, "what": "at the foot of the riser: the singers' microphones and headphones plug in here" },
   "safe": [1080, 930, 3840, 1820],
   "safeNote": "in the 6000 x 3600 master, whose middle is the camera's axis: the whole width of the approved picture (views.home_a), and the height of it that a 1440 x 900 window shows, so the room is there exactly as approved (2026-12-10)",
   "colours": { "plaster": [[0.34, 0.25, 0.17], 0.85], "qrd": [[0.46, 0.31, 0.17], 0.55], "ceiling": [[0.13, 0.075, 0.04], 0.7],

@@ -168,7 +168,7 @@ def furnish(B, G, scene):
     rail_z = 2.46
     box((4.30, 0.035, 0.12), (0, wall - 0.035, rail_z), m=wood, bev=0.006, name="eq_rail")
     hung = [("es335", GREEN), ("strat", TEAL), ("banjo", None), ("pjbass", BLUE), ("acoustic", WINE), ("small", SMOKE),
-            ("lespaul", BLACK), ("banjo", None), ("es335", BLACK), ("strat", OLIVE)]
+            ("lespaul", BLACK), ("acoustic", BLACK), ("es335", BLACK), ("strat", OLIVE)]
     for i, (m, t) in enumerate(hung):
         x = (i - (len(hung) - 1) / 2) * 0.425
         L = {"banjo": 0.915, "small": 0.64}.get(m) or RS["models"].LIBRARY[m]["length"]
@@ -422,6 +422,9 @@ def furnish(B, G, scene):
     # a guitar case on end between the amps and the racks, leaning on the wall
     guitar_case(RS, covering["tweed"], brass, -2.073, wall - 0.21, rnd, claim, 0)
 
+    for o in bpy.data.objects:                                       # no mirror image of the big soft light in lacquer and chrome
+        if o.name.startswith(("cloudfill", "track1_3", "track1_lens3")):    # (the spot on the other instruments: straight off a headstock)
+            o.visible_glossy = False
     print("EQUIPMENT ROOM: %d pieces on the floor and the wall, %d on the shelves, none in another" % (len(taken), len(shelf)), flush=True)
     import lookdev
     lookdev.strip_logos()

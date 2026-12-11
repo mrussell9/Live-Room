@@ -16,8 +16,9 @@ def _chunk(kind, data):
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
 
 
-def write(path, a, level=9):
-    """a: uint8 array, (h, w) for grey, (h, w, 3) RGB or (h, w, 4) straight-alpha RGBA."""
+def write(path, a, level=7):
+    """a: uint8 array, (h, w) for grey, (h, w, 3) RGB or (h, w, 4) straight-alpha RGBA. Level 9 took up to 15 minutes
+    on one dark picture; this is within 2 % of its size in under a second."""
     a = np.ascontiguousarray(a, dtype=np.uint8)
     if a.ndim == 2:
         a = a[..., None]
@@ -30,7 +31,8 @@ def write(path, a, level=9):
     with open(path, "wb") as f:
         f.write(_SIG)
         f.write(_chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, _TYPES[c], 0, 0, 0)))
-        f.write(_chunk(b"IDAT", zlib.compress(rows.tobytes(), level)))
+        z = zlib.compressobj(level, zlib.DEFLATED, 15, 9, zlib.Z_FILTERED)
+        f.write(_chunk(b"IDAT", z.compress(rows.tobytes()) + z.flush()))
         f.write(_chunk(b"IEND", b""))
 
 
