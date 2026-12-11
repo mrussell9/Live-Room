@@ -583,6 +583,21 @@ def near_item(bx, lo, hi, reach, front):
     return (u * u * (3 - 2 * u)).astype(np.float32)
 
 
+def joined(alpha, own, bs=4):
+    """1 where the picture hangs together with the item itself (own), 0 on specks of veil apart from it, such as on the
+    chrome of a thing in the background: the app's outline would ring them."""
+    h, w = alpha.shape
+    H4, W4 = -(-h // bs), -(-w // bs)
+    grid = lambda a, lim: np.pad(a > lim, ((0, H4 * bs - h), (0, W4 * bs - w))).reshape(H4, bs, W4, bs).any((1, 3))
+    on, keep = grid(alpha, 4 / 255), grid(own, 0.5)
+    while True:
+        k = np.pad(keep, 1)
+        grown = on & (k[1:-1, 1:-1] | k[:-2, 1:-1] | k[2:, 1:-1] | k[1:-1, :-2] | k[1:-1, 2:]) | keep
+        if (grown == keep).all():
+            return np.repeat(np.repeat(keep, bs, 0), bs, 1)[:h, :w]
+        keep = grown
+
+
 def warm_shadow(base, b8, item_box, box, lit, bare, dark):
     """A shadow picture is one grey, but in the kit's shade the lamps' white goes and the warm light stays: in grey the
     red rug under it turns a murky green. What the grey takes too much of, colour by colour, is put back as a thin veil
@@ -619,6 +634,7 @@ def warm_shadow(base, b8, item_box, box, lit, bare, dark):
     both = fa + (1 - fa) * A[sl]
     C[sl] = (f[..., :3] * fa[..., None] + C[sl] * ((1 - fa) * A[sl])[..., None]) / np.maximum(both, 1e-4)[..., None]
     A[sl] = both
+    A *= joined(A, own)
     ys, xs = np.nonzero(A >= 0.5 / 255)
     X0, Y0, X1, Y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
     pngio.write(base + ".png", u8(np.dstack([C, A])[Y0:Y1, X0:X1]))
@@ -726,9 +742,9 @@ def run_layers(todo):
 
 
 def everything(place=None):
-    """Every picture; the pilot's and every amp at the place a band fills first come first."""
+    """Every picture; the pilot's and everything at the places a band fills first come first."""
     todo = [(s, i) for s in SPOTS if place in (None, SPOTS[s][0]) for i in items_for(s)]
-    first = pilot() + [(s, i) for s in ("g1.amp", "g2.amp") if s in SPOTS for i in items_for(s)]
+    first = pilot() + [(s, i) for s in ("g1.stand", "g2.stand", "b1.stand", "d1.kit", "g1.board", "g1.lead", "g1.amp", "g2.board", "g2.lead", "g2.amp") if s in SPOTS for i in items_for(s)]
     return [t for t in first if t in todo] + [t for t in todo if t not in first]
 
 
