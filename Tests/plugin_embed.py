@@ -10,7 +10,12 @@
 #     --mantra  a singer with Mantra as a fifth player
 #     --sound   instead of the rest: six plugins, three stretches of SECONDS each (nothing embedded, one embedded,
 #               a different player every 2 s): late blocks and the slowest block
-#     --only    some of: embed,mouse,keys,window,clip,slide,keep,popups,sizes,swap
+#     --only    some of: embed,mouse,keys,window,clip,slide,keep,popups,sizes,swap, and (not run unless named)
+#               keys2 (typing in the plugins' own text fields, then Space, R and Escape), ownview (keys and a menu with
+#               the area as a view of its own), cpu (what hidden, kept editors cost)
+#     --look    SECONDS: Superior Drummer on the Stage, drawn smaller to fit, the copy in front and left alone for
+#               that long, for a person to look at it on the real screen and hold the mouse over the plugin's
+#               controls for its tips; click the other players in the band strip to see theirs. Then it stops.
 #
 # The trial's words (do stagetab embed <word> ...), all in PluginEmbedTrial::test:
 #   show <id> | hide | follow on|off (the Stage's selection) | keep on|off (editors kept open) | fit on|off (a resizable
@@ -34,6 +39,7 @@ OUT = os.path.abspath(option('--out', 1, lr.REPO + '/build-art/handoff/plugin-em
 MANTRA = option('--mantra', 0, False)
 SOUND = float(option('--sound', 1, '0'))
 ONLY = option('--only', 1, None)
+LOOK = float(option('--look', 1, '0'))
 PARTS = ONLY.split(',') if ONLY else ['embed', 'mouse', 'keys', 'window', 'clip', 'slide', 'keep', 'popups', 'sizes', 'swap']
 DRIVE = lr.WORK + '/drive'
 os.makedirs(OUT, exist_ok=True)
@@ -91,6 +97,12 @@ def shot(name, plugin=False):
     f = OUT + '/' + name; embed('shot %s%s' % (f, ' plugin' if plugin else ''))
     say('        picture: %s' % f); return f
 def playing(): return lr.get('/state')['studio']['playing']
+def recording(): return lr.get('/state')['studio']['recording'] or lr.get('/state')['studio']['recordingBand']
+def cpu_seconds(pid):
+    t = subprocess.run(['ps', '-o', 'cputime=', '-p', str(pid)], capture_output=True, text=True).stdout.strip().split(':')
+    return sum(float(x) * 60 ** n for n, x in enumerate(reversed(t))) if t != [''] else 0.0
+def cpu_over(pid, secs):
+    a = cpu_seconds(pid); time.sleep(secs); return 100.0 * (cpu_seconds(pid) - a) / secs
 def audio(): return lr.get('/state')['studio']
 def alive(pid): return subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()[:1] not in ('', 'Z')
 def locked(): return '<true/>' in subprocess.run('ioreg -n Root -d1 -a | grep -A1 CGSSessionScreenIsLocked', shell=True, capture_output=True, text=True).stdout
@@ -161,6 +173,11 @@ try:
         pid, ids = make_band(BAND + ([('Vocals', 'Mantra')] if MANTRA else []))
         ID = dict(ids); TK, SD, NO, DG = ID['Tone King Imperial MKII X'], ID['Superior Drummer 3'], ID['Archetype Nolly X'], ID['Darkglass Ultimate']
         embed('zoomfit on'); embed('forward on')
+        if LOOK > 0:
+            PARTS = []
+            select(SD, 2500); infront = front(); s = state()
+            say('Superior Drummer is on the Stage at %.0f %% (copy in front: %s, Mac locked: %s). Left alone for %.0f s: look, and hold the mouse over its controls.' % (100 * s['zoom'], infront, locked(), LOOK))
+            time.sleep(LOOK); select(0, 500)
         s = state(); say('window %s, room %s; macOS lets this copy picture the screen: %s' % (R(s['windowSize']), R(s['room']), s['screenAccess']))
 
         if 'embed' in PARTS:
@@ -279,6 +296,12 @@ try:
                     for plugin, i in ids[:4]:
                         select(i, 1800); s = state()
                         say('        %-8s %-26s %s; %s' % (mode, plugin, steps(s), last(s)))
+            embed('slide live'); embed('keep on')
+            for rnd in range(3):
+                for plugin, i in ids[:4]:
+                    select(i, 1800); s = state()
+                    say('        live, editors kept open, round %d  %-26s %s; %s' % (rnd + 1, plugin, steps(s), last(s)))
+            embed('keep off'); select(0, 500)
             embed('slide off'); select(TK, 1500); embed('at 0.5', wait=300); shot('slide-halfway-toneking-%s.png' % TAG); embed('at 0')
             select(0, 500); embed('ownview on'); embed('slide live')
             for plugin, i in ids[:4]:
@@ -314,8 +337,76 @@ try:
             shot('popup-sd3-view-window-%s.png' % TAG)
             for w in ws[1:]: embed('winshot %d %s/popup-sd3-view-%d.png' % (w[0], OUT, w[0]))
             embed('key escape', wait=600); embed('click 0.5 0.6', wait=600); say('        after Escape and a press elsewhere: %s' % shown_windows())
+            def popup(name, i, x, y, tag, window=False):
+                select(i, 2200); infront = front(); before = shown_windows()
+                embed('click %s%s %s' % ('window ' if window else '', x, y), wait=1300); ws = [w for w in shown_windows() if w not in before]
+                say('        %s (copy in front: %s, Mac locked: %s): %s' % (name, infront, locked(), ws or 'no new window'))
+                for w in ws: embed('winshot %d %s/popup-%s-%d.png' % (w[0], OUT, tag, w[0]))
+                if ws: shot('popup-%s-window-%s.png' % (tag, TAG))
+                embed('key escape', wait=700); left = [w for w in shown_windows() if w not in before]
+                say('             after Escape: %s; panel %s' % (left or 'closed', 'open' if state()['visible'] else 'CLOSED'))
+                if left: embed('key escape', wait=700)
+            popup('Tone King\'s folder button (a file window)', TK, 0.702, 0.174, 'toneking-folder')
+            popup('Tone King\'s three dots', TK, 0.725, 0.115, 'toneking-dots')
+            popup('Nolly\'s preset list', NO, 0.578, 0.174, 'nolly-presets')
+            popup('Darkglass\'s preset list', DG, 0.63, 0.172, 'darkglass-presets')
+            popup('Superior Drummer\'s preset list', SD, 0.767, 0.024, 'sd3-preset')
+            popup('Live Room\'s own scenes list, which drops over the plugin', TK, 0.16, 0.057, 'liveroom-scenes', window=True)
+            popup('Live Room\'s own song list', TK, 0.85, 0.057, 'liveroom-song', window=True)
             select(TK, 2000); run('do stagetab sheet on', 'wait 800'); shot('addplayer-sheet-over-plugin-%s.png' % TAG)
             run('do stagetab sheet off', 'wait 400'); select(0, 500)
+
+        if 'keys2' in PARTS:
+            say('\n== 8b. typing in a plugin\'s own text field, and Space, R and Escape afterwards (Mac locked: %s)' % locked())
+            def then_keys(label):
+                for key in ('space', 'space', 'r', 'escape'):
+                    was, rec = playing(), recording(); embed('clearkeys'); embed('key ' + key, wait=600); s = state()
+                    say('        %-28s %-7s Play/Stop %s; recording %s -> %s; frame saw %s; panel %s'
+                        % (label, key, 'toggled' if playing() != was else 'unchanged', rec, recording(), s['keysAtTop'], 'open' if s['visible'] else 'closed'))
+                    if recording() and not rec: embed('key r', wait=800); say('             (the take stopped again: %s)' % (not recording()))
+                if playing(): embed('focus'); embed('key space', wait=500)
+                if recording(): embed('focus'); embed('key r', wait=800)
+            select(SD, 2500); infront = front(); embed('click 0.351 0.0253', wait=1200); embed('click 0.0377 0.326', wait=800)
+            for key in ('a', '1', 'k'): embed('key ' + key, wait=300)
+            shot('keys-sd3-search-typed.png', True); say('        Superior Drummer\'s Grooves search, a 1 k typed (copy in front: %s): see the picture' % infront)
+            embed('key escape', wait=600); shot('keys-sd3-search-left.png', True)
+            then_keys('Superior Drummer, field left:')
+            embed('click 0.281 0.0253', wait=800)
+            select(SD, 2500); front(); embed('click 0.5 0.6', wait=600); then_keys('Superior Drummer, kit pressed:')
+            select(TK, 2000); front(); embed('click 0.577 0.446', wait=600); then_keys('Tone King, knob pressed:')
+            select(TK, 2000); front(); embed('click 0.674 0.115', wait=1200); shot('keys-toneking-saveas.png', True)
+            for key in ('a', '1'): embed('key ' + key, wait=300)
+            shot('keys-toneking-saveas-typed.png', True); say('        Tone King\'s Save as, a 1 typed: see the pictures (Escape next; nothing is saved)')
+            embed('key escape', wait=800); shot('keys-toneking-saveas-escaped.png', True)
+            then_keys('Tone King, Save as left:'); select(0, 600)
+
+        if 'ownview' in PARTS:
+            say('\n== 8c. the area as a view of its own (the real hosting): mouse, keys and a menu (Mac locked: %s)' % locked())
+            select(0, 500); embed('ownview on'); embed('forward on'); select(TK, 2000); infront = front(); v0 = lr.get('/values?id=%d' % TK)['v']
+            embed('drag 0.577 0.446 0.577 0.30', wait=900); v1 = lr.get('/values?id=%d' % TK)['v']
+            say('        Tone King\'s Reverb knob dragged (copy in front: %s): %s' % (infront, [(n, v0[n], v1[n]) for n in range(len(v0)) if abs(v0[n] - v1[n]) > 1e-4]))
+            embed('dblclick 0.577 0.446', wait=600); s = state(); say('        keyboard held by: %s; Live Room\'s focus: %s' % (s['keyboard'], s['focus']))
+            for key in ('space', 'space', 'a', 'escape'):
+                was = playing(); embed('clearkeys'); embed('key ' + key, wait=500); s = state()
+                say('        %-7s Play/Stop %s; reached Live Room\'s contents %s, its window frame %s; panel %s' % (key, 'toggled' if playing() != was else 'unchanged', s['keysSeen'], s['keysAtTop'], 'open' if s['visible'] else 'closed'))
+            if playing(): embed('focus'); embed('key space', wait=500)
+            select(TK, 2000); front(); wins = [(w['title'], w['w'], w['h'], w['x'], w['y']) for w in windows() if w['visible']]
+            embed('click 0.556 0.173', wait=1200); now = [(w['title'], w['w'], w['h'], w['x'], w['y']) for w in windows() if w['visible']]
+            say('        Tone King\'s preset list: windows before %s, after %s' % (wins, [w for w in now if w not in wins]))
+            embed('key escape', wait=600); select(SD, 2500); front(); embed('click 0.153 0.0245', wait=1200)
+            say('        Superior Drummer\'s View menu: %s' % [(w['title'], w['w'], w['h']) for w in windows() if w['visible']][1:]); embed('key escape', wait=600)
+            select(0, 500); embed('ownview off')
+
+        if 'cpu' in PARTS:
+            say('\n== 7b. what editors cost the app while they are kept (whole app, all threads, 10 s each; Mac locked: %s)' % locked())
+            embed('keep off'); select(0, 1000); say('        nothing open:                      %5.1f %% of one core' % cpu_over(pid, 10))
+            for plugin, i in ids[:4]:
+                select(i, 2500); say('        %-26s shown:   %5.1f %%' % (plugin, cpu_over(pid, 10)))
+            select(0, 1000); embed('keep on')
+            for plugin, i in ids[:4]: select(i, 2000)
+            select(0, 1500); say('        four kept open, all hidden:        %5.1f %%  (held %d)' % (cpu_over(pid, 10), len(state()['held'])))
+            select(TK, 2000); say('        four kept open, Tone King shown:   %5.1f %%' % cpu_over(pid, 10))
+            embed('keep off'); select(0, 1000); say('        let go of again:                   %5.1f %%' % cpu_over(pid, 10))
 
         if 'sizes' in PARTS:
             say('\n== 9. other window sizes (Player settings open): the room, the area under the header, and what each plugin is given')
