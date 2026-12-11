@@ -2667,8 +2667,8 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
     switch (id)
     {
         case cmdUndo:
-            if (! studioShown && ! mixerShown)   // on the Stage, Undo is Stands at's last move (Design/03-stage.md P6), never the song
-                about = "Put the player you moved last back in the place they stood. Only moves to another place can be undone on the Stage";
+            if (! studioShown && ! mixerShown)   // on the Stage, Undo is the Stage's own (Design/03-stage.md P6, R7), never the song's
+                about = "Take back the last thing done on the Stage: a knob or switch of a pedal, or a move to another place";
 
             if (! studioShown && ! mixerShown && engine.canUndoOnStage())   // (a move, or a pedal's knob: whichever was last)
             {
@@ -2851,7 +2851,7 @@ bool MainComponent::perform (const InvocationInfo& info)
     if (row == nullptr)
         return false;
 
-    if (id == cmdUndo && ! studioShown && ! mixerShown)   // on the Stage: Stands at's last move
+    if (id == cmdUndo && ! studioShown && ! mixerShown)   // on the Stage: the last move to another place, or the last turn of a pedal's knob
     {
         if (engine.undoOnStage())
             stage->refresh();

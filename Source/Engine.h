@@ -432,12 +432,10 @@ struct Member
     int amp = 0;                         // noAmp hides this instrument's amp; anything else shows the one its plugin has
     Point<float> pos { 0.5f, 0.7f };     // where the member stands, as a fraction of the room (the old free-standing room: still drawn from, and carried in the files)
 
-    /*  On a player (ownerId == 0): the place in the room they stand at (a station id from StagePlaces.h: "s3", "d1"),
+    /*  On a player (ownerId == 0): the place in the room they stand at (a station id from StagePlaces.h: "l2", "d1"),
         or empty for "not in the room". Only a picture: nothing about the sound, the mixes, the phones or recording
-        depends on it. Set by the engine only (Engine::seatEveryone, Engine::setStation); empty on an instrument.
-        stationKnown: false while a player read from a session saved before places has not been seated yet. */
+        depends on it. Set by the engine only (Engine::seatEveryone, Engine::setStation); empty on an instrument. */
     String station;
-    bool stationKnown = true;
 
     std::optional<PluginDescription> plugin;
     bool loading = false;
@@ -654,10 +652,10 @@ public:
     void forgetSavedMember (const String& uid);
 
     /*  Places in the room (docs/stage-photoreal-plan.md 1.4 to 1.8, Design/03-stage.md P5 and P6; the rules are in
-        StagePlaces.h). Every player stands at a place of their kind, or is "not in the room" when every place of their
-        kind is taken: they play, hear and record as normal. A new player takes the next free place by the order of
+        StagePlaces.h). A drummer stands at the drum riser, anyone else at a floor place, or a player is "not in the room" when
+        those are taken: they play, hear and record as normal. A new player takes the next free place by the order of
         preference; a player who is not in the room takes a place as soon as one comes free. Players are moved only
-        by setStation (Stands at), by a change of kind (a singer who takes a guitar) and by that seating. Only the
+        by setStation (Stands at), by a change of kind (someone who takes up the drums, or puts them down) and by that seating. Only the
         picture: none of these change the sound or the mixes, and phones see only /state's station. Message thread.
     */
     stage::Kind stationKind (const Member& player) const;   // from everything they have: a kit, else keys, else a guitar or bass, else a singer
@@ -975,7 +973,7 @@ private:
     std::map<String, String> seatedLast; // uid -> station, as seatEveryone last left it (to notice who it seated)
     bool seatedOnce = false;
     int seatingHeld = 0;                 // while a band is being put together (applyBandXml, attach), seating waits for the whole of it
-    bool stationBackupDue = false;       // session.xml is from before places: copied to session.xml.before-stations before it is first written
+    String stationBackupDue;             // the saved band is from before places, or for another room: session.xml is copied to this name before it is first written
     File unreadableSession;              // a session.xml that could not be read at launch: kept aside under this name before anything writes over it
     bool unreadableKept = true;          // ...false while it could not be kept: then session.xml is not written at all
     int pickPicture (InstrumentType, bool acoustic) const;   // one the band isn't already using, if there is one

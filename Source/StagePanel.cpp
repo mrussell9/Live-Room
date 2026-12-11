@@ -194,17 +194,18 @@ const String instrumentLabel = "Instrument";
 const String standsAtLabel = "Stands at";
 String standsAtHelp (const String& player)
 {
-    return "Where " + player + " stands in the room. Only the picture: nothing about the sound changes." + dot + "Click: choose a place, or swap with someone";
+    return "Where " + player + " stands in the room. Left and right are as you see the band in the whole room. Only the picture: nothing about the sound changes." + dot + "Click: choose a place, or swap with someone";
 }
 const String notInRoom = "Not in the room";
-String notInRoomNote (const String& kind, const String& player)
+// (a drummer stands only at the riser, anyone else at any floor place: the room's places have no kinds on screen, Q1)
+String allTaken (bool drummer)                { return drummer ? "the drum riser is taken." : "every place is taken."; }
+String notInRoomNote (bool drummer, const String& player)
 {
-    return "Every " + kind + " place is taken. " + player + " still plays, hears and records as normal.";
+    return allTaken (drummer).replaceSection (0, 1, drummer ? "T" : "E") + " " + player + " still plays, hears and records as normal.";
 }
 const String placeFree = "free";
 String placeSwap (const String& other)        { return other + dot.trimEnd() + " swap"; }
 String placeRefused (const String& other, const String& plays) { return other + " " + plays; }
-const String freeWithMic = "Free places with a mic";
 String thenNotInRoom (const String& other)    { return other + " will then be not in the room. " + other + " still plays and records as normal."; }
 const String soundUnchanged = "Nothing about the sound changes.";
 String nowStandsAt (const String& player, const String& place) { return player + " now stands at " + place + "." + dot + "Cmd Z: undo"; }
@@ -219,9 +220,9 @@ String noMixHelp (const String& player)
     return "Live Room can carry eight player mixes, and they are all taken. " + player + " hears another player's mix or the Main mix.";
 }
 // the band strip (P3) and the room's not-in-the-room line (P5)
-String notInRoomStripHelp (const String& kind, const String& player)
+String notInRoomStripHelp (bool drummer, const String& player)
 {
-    return "Every " + kind + " place is taken, so " + player + " has no place in the room. " + player + " plays, hears and records as normal." + dot
+    return notInRoomNote (drummer, player) + dot
          + "Click: open " + player + "'s settings (Stands at)";
 }
 String morePlayers (int n)                     { return String (n) + (n == 1 ? " more player." : " more players."); }
@@ -231,14 +232,16 @@ String moreHelp (int warnings)
          + "Click: scroll" + dot + "Shift-scroll: scroll";
 }
 const String emptyOr = "or click a place in the room";
-String wrongPlace (const String& place, const String& kindPlayer)   { return place + " is for " + kindPlayer + "."; }
-String notInRoomLine (const String& kind, const String& player)
+// why a drop is refused: the riser for anyone but a drummer, a floor place for a drummer
+String wrongPlace (bool riser)                { return riser ? "The drum riser is for a drummer." : "The drum riser is the only place for a kit."; }
+String notInRoomLine (bool drummer, const String& player)
 {
-    return " every " + kind + " place is taken. " + player + " still plays, hears and records as normal.";
+    return " " + allTaken (drummer) + " " + player + " still plays, hears and records as normal.";
 }
-String wishRefused (const String& place, const String& kindPlayer, const String& player)
+/** The sheet was opened from a place this player cannot stand at. The place they get follows, in bold. */
+String wishRefused (bool riser, const String& player)
 {
-    return place + " is for " + kindPlayer + ", so " + player + " stands at ";
+    return (riser ? String ("The drum riser is for a drummer, so ") : String ("Drummers stand at the drum riser, so ")) + player + " stands at " + (riser ? "" : "the ");
 }
 const String instrumentNameHelp = "What this instrument is called on the phone and in the Mixes tab. Clear it to go back to the usual name.";
 const String addInstrument = "+  Add instrument or microphone";
@@ -273,11 +276,15 @@ const String presetName = "Preset";
 const String presetHelp = "The plugin's preset or kit, as Live Room last read it. Change it in the plugin's window.";
 const String ampLabel = "Amp shown";
 const String ampHelp = "Which amp stands in the room for this instrument. Only the picture; the sound is the plugin's. The room shows the amp of the instrument that is live." + dot + "Click: choose";
-const String noAmpShown = "The room's amp";   // (the reason, "this sound has no amp", is in its help: the full line did not fit the row)
-const String noAmpShownHelp = "This sound has no amp, so the room shows its own plain amp at this place.";
+const String noAmpShown = "None";   // (the reason is in its help: the full line did not fit the row)
+const String noAmpShownHelp = "This sound has no amp, so no amp stands at this place.";
 // an instrument the player's place has no spot for (P7): said only here, in Player settings
 const String notShownName = "Not shown in the room";
 String notShown (const String& why)            { return "Not shown in the room: " + why + " It plays and records as normal."; }
+const String riserShows = "the drum riser shows only a kit.";
+const String keysOrGuitar = "a place shows a keyboard or a guitar with its amp, not both.";
+const String oneStand = "a place has one guitar stand, and the live guitar has it.";
+const String oneMic = "a place has one microphone, and another of theirs has it.";
 const String notShownHelp = "Only the picture: it plays, is heard and records as normal.";
 const String matchesPlugin = "Matches the plugin";
 const String nowhereYet = "No headphones chosen";
@@ -982,7 +989,7 @@ public:
         if (auto* station = stage::plan().find (place))
         {
             wish = place;
-            choose (station->kind == stage::Kind::drum ? 0 : station->kind == stage::Kind::keys ? 4 : station->kind == stage::Kind::vocal ? 5 : 1);
+            choose (station->isRiser() ? 0 : 1);   // (a floor place takes anyone but a drummer: the first such tile, as the sheet itself opens)
         }
     }
 
@@ -1005,13 +1012,13 @@ public:
                         : t.type == InstrumentType::vocals ? stage::Kind::vocal : stage::Kind::stringed;
 
         if (place.isEmpty())
-            return { { words::notInRoomColon, true }, { words::notInRoomLine (stage::kindWords (kind), who), false } };
+            return { { words::notInRoomColon, true }, { words::notInRoomLine (kind == stage::Kind::drum, who), false } };
 
         if (wish.isNotEmpty() && place == wish)
             return { { words::standsAtColon, true }, { " " + Engine::placeName (place) + words::placeYouClicked, false } };
 
         if (auto* wanted = stage::plan().find (wish); wanted != nullptr && ! stage::accepts (*wanted, kind))
-            return { { words::wishRefused (wanted->name, stage::playerWord (wanted->kind), who), false }, { Engine::placeName (place), true }, { ".", false } };
+            return { { words::wishRefused (wanted->isRiser(), who), false }, { Engine::placeName (place), true }, { ".", false } };
 
         return { { words::standsAtColon, true }, { " " + Engine::placeName (place), false } };
     }
@@ -2617,7 +2624,7 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
     if ((m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && m.followsPlugin())
         list.addRow (InspectorList::slot (words::ampLabel, ampNames (m)[ampChoice (m)], true, words::ampLabel, words::ampHelp),
                      [this, id] (bool, Rectangle<int> area) { showAmpMenu (id, area); });
-    else if ((m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && room.photoreal() && notShownReason (m).isEmpty())   // (nothing to choose: grey, not a menu; not said for an instrument not shown at all)
+    else if ((m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && roomShowsPlaces() && notShownReason (m).isEmpty())   // (nothing to choose: grey, not a menu; not said for an instrument not shown at all)
         list.addRow (InspectorList::text (words::ampLabel, words::noAmpShown, words::ampLabel, words::noAmpShownHelp, ui::text3));
 
     if (list.finish (String (id)))
@@ -3108,7 +3115,7 @@ void StagePanel::fillMarkers()
         const auto outside = Engine::notInRoom (*owner);
         heightsChanged = heightsChanged || marker->outside != outside;
         marker->outside = outside;
-        marker->outsideHelp = outside ? words::notInRoomStripHelp (stage::kindWords (engine.stationKind (*owner)), owner->name) : String();
+        marker->outsideHelp = outside ? words::notInRoomStripHelp (engine.stationKind (*owner) == stage::Kind::drum, owner->name) : String();
         const auto hearsNothing = owner->mixIndex >= 0 && owner->mixOutput < 0;
         heightsChanged = heightsChanged || marker->hearsNothing != hearsNothing;
         marker->hearsNothing = hearsNothing;
@@ -3417,7 +3424,7 @@ String StagePanel::dropRefusal (int ownerId, const String& place) const
     const auto answer = engine.canSetStation (*o, place, &other);
 
     if (answer == stage::Move::wrongKind)
-        return words::wrongPlace (station->name, stage::playerWord (station->kind));
+        return words::wrongPlace (station->isRiser());
 
     if (answer == stage::Move::otherCannotSwap && other != nullptr)
         return words::placeRefused (other->name, playsWords (*other)) + ".";
@@ -3551,29 +3558,27 @@ void StagePanel::showAttachMenu (int ownerId, Component* target)
 // Stands at (Design/03-stage.md P5, P6). Everything here reads the engine; Engine::setStation does the move.
 String StagePanel::notShownReason (const Member& m) const
 {
-    // what the place's spots cannot show (P7; plan 1.5): a place has a kit, a keyboard, two stands, one amp, one mic as its kind allows
+    // what the place's spots cannot show (Q1, Q11): the riser has a kit; a floor place a keyboard, or one guitar or bass with
+    // its amp; and a microphone
     auto* o = m.ownerId != 0 ? engine.find (m.ownerId) : &m;
 
-    if (o == nullptr || Engine::notInRoom (*o) || ! room.photoreal())
+    if (o == nullptr || Engine::notInRoom (*o) || ! roomShowsPlaces())
         return {};
 
-    auto* place = stage::plan().find (o->station);
-
-    if (place == nullptr)
-        return {};
-
-    const auto kind = stage::kindWords (place->kind);
-    const String article ("a ");   // (every kind's words take "a": a drum, a keys, a guitar and bass, a singer place)
+    const auto kind = engine.stationKind (*o);
 
     switch (m.type)
     {
-        case InstrumentType::drums:   return place->kind == stage::Kind::drum ? String() : "there is no room for a kit at " + article + kind + " place.";
-        case InstrumentType::keys:    return place->kind == stage::Kind::keys ? String() : "there is no keyboard stand at " + article + kind + " place.";
+        case InstrumentType::drums:   return {};   // (a player with a kit is a drummer, and stands at the riser)
+        case InstrumentType::keys:    return kind == stage::Kind::drum ? words::riserShows : String();
         case InstrumentType::guitar:
         case InstrumentType::bass:
         {
-            if (place->kind != stage::Kind::stringed)
-                return "there is no guitar stand at " + article + kind + " place.";
+            if (kind == stage::Kind::drum)
+                return words::riserShows;
+
+            if (kind == stage::Kind::keys)
+                return words::keysOrGuitar;
 
             Array<Member*> stringed;
 
@@ -3582,15 +3587,29 @@ String StagePanel::notShownReason (const Member& m) const
                     stringed.add (i);
 
             auto* live = engine.activeInstrument (*o);
-            const auto at = stringed.indexOf (engine.find (m.id));
-            const auto shown = at == 0 || (at == 1 && (live == nullptr || stringed.indexOf (live) < 2)) || (at >= 2 && live != nullptr && live->id == m.id);
-            return shown ? String() : String ("there are two guitar stands, and the live guitar always has one.");
+            const auto* shown = live != nullptr && stringed.contains (live) ? live : stringed.getFirst();
+            return shown == nullptr || shown->id == m.id ? String() : words::oneStand;
         }
         case InstrumentType::vocals:
-            return m.source || engine.micOf (o->id) == &m || &m == o ? String() : String ("there is one microphone, and another of theirs has it.");
+            if (m.source)
+                return {};
+
+            if (kind == stage::Kind::drum)
+                return words::riserShows;
+
+            return engine.micOf (o->id) == &m || &m == o ? String() : words::oneMic;
     }
 
     return {};
+}
+
+bool StagePanel::roomShowsPlaces() const
+{
+   #if LIVEROOM_STAGE_LIVE
+    if (liveView != nullptr)
+        return true;
+   #endif
+    return room.photoreal();
 }
 
 String StagePanel::standsAtText (const Member& player) const
@@ -3600,7 +3619,7 @@ String StagePanel::standsAtText (const Member& player) const
 
 String StagePanel::notInRoomNote (const Member& player) const
 {
-    return Engine::notInRoom (player) ? words::notInRoomNote (stage::kindWords (engine.stationKind (player)), player.name) : String();
+    return Engine::notInRoom (player) ? words::notInRoomNote (engine.stationKind (player) == stage::Kind::drum, player.name) : String();
 }
 
 String StagePanel::playsWords (const Member& player) const
@@ -3624,7 +3643,6 @@ std::vector<StagePanel::PlaceRow> StagePanel::standsAtRows (int ownerId) const
     if (o == nullptr || o->ownerId != 0)
         return rows;
 
-    const auto& plan = stage::plan();
     const auto kind = engine.stationKind (*o);
     const auto outside = Engine::notInRoom (*o);
 
@@ -3651,34 +3669,10 @@ std::vector<StagePanel::PlaceRow> StagePanel::standsAtRows (int ownerId) const
         return row;
     };
 
-    PlaceRow title;
-    title.header = true;
-    title.text = stage::placesTitle (kind);
-    rows.push_back (title);
-
-    for (auto& id : plan.orderFor (kind, engine.bassFirst (*o)))
-        rows.push_back (rowFor (id));
-
-    // a singer may also stand at any free place with a microphone (only free ones: nobody can be swapped onto a singer place)
-    if (kind == stage::Kind::vocal)
-    {
-        std::vector<PlaceRow> free;
-
-        for (auto& id : plan.singerFallback)
-            if (engine.playerAt (id) == nullptr)
-                free.push_back (rowFor (id));
-
-        if (! free.empty())
-        {
-            PlaceRow line, head;
-            line.separator = true;
-            head.header = true;
-            head.text = words::freeWithMic;
-            rows.push_back (line);
-            rows.push_back (head);
-            rows.insert (rows.end(), free.begin(), free.end());
-        }
-    }
+    // one row for every place they could stand at, in the order of the band strip (a drummer: only the riser)
+    for (auto& station : stage::plan().stations)
+        if (stage::accepts (station, kind))
+            rows.push_back (rowFor (station.id));
 
     // where they are now, when it is not a place: ticked, not a choice
     if (outside)

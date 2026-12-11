@@ -69,7 +69,7 @@ Where a player stands (2026-12-08; `docs/architecture.md` 4.1). Both are on the 
 
 | Field | Meaning | From |
 |---|---|---|
-| `station` | The id of the place in the room the player stands at: `d1`, `d2` (drum), `k1`, `k2` (keys), `s1`..`s6` (guitar and bass), `v1`..`v4` (singer); `""` when they are not in the room. An id, not words: the names ("Front left") are the Mac's, and a page that shows a place needs the room's table, which is not in `/state` yet. The ids belong to the room in use (`woodroom-a` today) and may differ in another room. | `Member::station` |
+| `station` | The id of the place in the room the player stands at: `d1` (the drum riser) or `l1` `l2` `l3` `r1` `r2` `r3` `r4` (the floor); `""` when they are not in the room. An id, not words: the names ("Front left") are the Mac's, and a page that shows a place needs the room's table, which is not in `/state` yet. The ids belong to the room in use (`woodroom-b`; until 2026-12-10 `woodroom-a`, with other ids) and may differ in another room. | `Member::station` |
 | `notInRoom` | `true` when every place of the player's kind is taken, so they have no place in the picture. They play, hear and are recorded as normal, and every command works for them as for anyone. It is not an error and must not be shown as one. Always equal to `station == ""`. | `Engine::notInRoom` |
 
 They change when the band changes (a player is added or removed, or takes or gives up an instrument that changes the kind of place they need), when a place comes free for someone who was not in the room, and when someone is moved on the Mac. Moving a player changes nothing else in `/state` (checked by `Tests/stage_places.py`).

@@ -175,7 +175,7 @@ def undo_rules(ids):
 
     print('one list with Stands at\'s moves')
     was = look(i)['station']; moved = None
-    for station in ('s1', 's2', 's5', 's6', 's3', 's4'):
+    for station in ('r4', 'r3', 'l3', 'r2', 'l1', 'l2'):
         if station != was and pedal('move', i, station=station)['ok']: moved = station; break
     d = look(i); check('the player was moved to another place (%s to %s), and Undo offers the move' % (was, moved), moved is not None and d['station'] == moved and d['undo']['move'] and d['undo']['stageName'].startswith('Undo move') and not d['undo']['control'], d['undo'])
     d = turn(i, a, 0.25, undo='Level')

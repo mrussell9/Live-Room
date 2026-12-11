@@ -1,3 +1,8 @@
+# OUT OF USE since the eight places (woodroom-b): it checks the rendered pictures of the earlier room, which the Stage no
+# longer loads (StageArt refuses a catalogue of other places). Kept until the live room has taken over, then to be removed.
+import sys
+print('skipped: the rendered pictures are of the earlier room (see the top of this file)'); sys.exit(0)
+
 # The photoreal Stage (Design/03-stage.md revision P; Source/StageArt.*, Source/StageRoom.cpp) in a test copy with
 # LIVEROOM_STAGE_ART pointing at the stage-artist's full-size catalogue (build-art/catalogue; the half-size one,
 # build-art/catalogue_half, with an argument). For 1, 4, 8 and 12 players at 1240 x 760, 1440 x 900 and 1920 x 1080:

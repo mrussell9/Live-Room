@@ -119,6 +119,7 @@ private:
     String standsAtText (const Member& player) const;     // "Front left", or "Not in the room"
     String notInRoomNote (const Member& player) const;    // under it while they are not in the room; else nothing
     String playsWords (const Member& player) const;       // "plays drums", "plays bass", "sings"
+    bool roomShowsPlaces() const;                        // the room draws each player at their place (not the older free-standing picture)
     String notShownReason (const Member& instrument) const;   // why the room cannot show it (P7: its place has no spot for it); empty: shown
     Colour colourOf (const Member&) const;
     void loadViewSettings();

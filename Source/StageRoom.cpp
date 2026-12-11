@@ -18,18 +18,7 @@ constexpr double fadeMs = 150.0, settleMs = 150.0, flashMs = 1000.0;
 
 Font tagFont()   { return ui::font (11.0f, ui::Weight::bold); }
 
-String offerWords (stage::Kind k)
-{
-    switch (k)
-    {
-        case stage::Kind::drum:      return "Add a drummer here";
-        case stage::Kind::keys:      return "Add a keyboard player here";
-        case stage::Kind::stringed:  return "Add a guitarist or bassist here";
-        case stage::Kind::vocal:     return "Add a singer here";
-    }
-
-    return {};
-}
+String offerWords (stage::Kind k)   { return k == stage::Kind::drum ? "Add a drummer here" : "Add a player here"; }
 
 String houseWords (const String& spotKind)
 {
@@ -349,7 +338,8 @@ void RoomComponent::pointAt (Point<float> p)
     {
         auto* place = art->catalogue().place (hit.freePlace);
         name = (place != nullptr ? place->name : hit.freePlace) + ".";
-        text = adding ? "Free " + stage::kindWords (place != nullptr ? place->kind : stage::Kind::vocal) + " place." + dot + "Click: add a player here"
+        text = adding ? (place != nullptr && place->kind == stage::Kind::drum ? "Free: a place for a drummer." + dot + "Click: add a drummer here"
+                                                                                  : "Free. Anyone but a drummer can stand here." + dot + "Click: add a player here")
                       : String ("Not while recording: press Stop first.");
     }
     else
@@ -788,8 +778,8 @@ void RoomComponent::artPaint (Graphics& g)
     };
 
     // while dragging, a free place with no gear of its own (a front mic) shows its name, so there is something to drop on
-    // ("Front mic 3", no plus: a move adds nobody; owner's answer, 2026-12-09). The targeted one gives way to the
-    // drag's own label, "Vocalist -> Front mic 3", which stands at the same point.
+    // ("Front right", no plus: a move adds nobody; owner's answer, 2026-12-09). The targeted one gives way to the
+    // drag's own label, "Vocalist -> Front right", which stands at the same point.
     for (auto& id : dragOffers())
         if (auto* place = cat.place (id); place != nullptr && id != dragTarget)
             offer (id, place->name, false);
@@ -1111,7 +1101,7 @@ StringArray RoomComponent::placesInOrder() const
 
 String RoomComponent::placeDescription (const String& placeId) const
 {
-    auto* place = art != nullptr ? art->catalogue().place (placeId) : nullptr;
+    auto* place = stage::plan().find (placeId);   // (the live room's tags and elements say the same words: StageRoomView)
 
     if (place == nullptr)
         return {};
@@ -1139,10 +1129,10 @@ String RoomComponent::placeDescription (const String& placeId) const
         return said;
     }
 
-    // "Right keys, free. A place for a keyboard player. Add a player here." (beginner-advocate S4)
-    const auto who = place->kind == stage::Kind::drum ? "a drummer" : place->kind == stage::Kind::keys ? "a keyboard player"
-                   : place->kind == stage::Kind::stringed ? "a guitarist or bassist" : "a singer";
-    return place->name + ", free. A place for " + who + "." + ((canAdd == nullptr || canAdd()) ? " Add a player here." : " Not while recording.");
+    // "Front right, free. Anyone but a drummer can stand here. Add a player here." (beginner-advocate S4)
+    const String who = place->isRiser() ? "A place for a drummer." : "Anyone but a drummer can stand here.";
+    const String add = place->isRiser() ? " Add a drummer here." : " Add a player here.";
+    return place->name + ", free. " + who + ((canAdd == nullptr || canAdd()) ? add : String (" Not while recording."));
 }
 
 void RoomComponent::activatePlace (const String& placeId)

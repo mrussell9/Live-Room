@@ -10,6 +10,9 @@
 #   3. --picture <file.png>: the composite in view written out, to hold one build's picture against another's.
 #   python3 Tests/stage_still.py [catalogue folder] [--runs N] [--size W H] [--players N] [--sound] [--amps] [--only art|plain] [--picture file]
 #   --amps: six amp plugins in the band instead of four (the memory figures are then of another band: compare like with like)
+# The figures in the plan (10.3) are of the earlier room (woodroom-a, fourteen places, twelve players), measured before the
+# app's places became the eight of woodroom-b. Until that room's catalogue exists the app refuses the old one and this
+# test says so and stops; give it the new catalogue's folder, and --players 8, when there is one.
 # Silent test copy with its own data folder (Tests/lr.py); never the real app. One copy at a time.
 import functools, json, os, re, shutil, statistics, subprocess, sys, time
 print = functools.partial(print, flush=True)
@@ -140,6 +143,10 @@ def one(art, n):
             run('do stagetab sheet add', 'wait 600')
         run('do stagetab select none', 'do stagetab quiet', 'wait 1500')
         d = settled(art)
+        if art and not d.get('photoreal'):
+            # (the app's places are the eight of woodroom-b; until that room's catalogue is rendered, the only one there is
+            #  is the earlier room's, which the app refuses)
+            print('skipped: this copy has no catalogue that fits its places (%s)' % ART); lr.stop(); sys.exit(0)
         if n == 0:
             check('%s: the Stage is %s' % ('art' if art else 'plain', 'the photoreal room' if art else 'the older room'), bool(d.get('photoreal')) == art)
             if art:

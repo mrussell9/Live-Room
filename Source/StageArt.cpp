@@ -119,13 +119,14 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error)
         return {};
     }
 
-    // the app's table of places (StagePlaces.cpp) seats the band; a catalogue drawn for other places is refused
-    // (ids, names and kinds in order, and the orders of preference)
+    // the app's table of places (StagePlaces.cpp) seats the band; a catalogue drawn for other places is refused (ids and
+    // names in order, and the orders of preference). The pictures made for the older room of 14 places are, since
+    // 2026-12-10: the Stage then keeps its older room picture (RoomComponent without art)
     const auto& table = plan();
     auto same = table.stations.size() == c->places.size();
 
     for (size_t i = 0; same && i < c->places.size(); ++i)
-        same = table.stations[i].id == c->places[i].id && table.stations[i].name == c->places[i].name && table.stations[i].kind == c->places[i].kind;
+        same = table.stations[i].id == c->places[i].id && table.stations[i].name == c->places[i].name;
 
     const auto order = [&json] (const char* key)
     {

@@ -1730,7 +1730,7 @@ No depth of field. Room `woodroom-b`, 8.0 x 8.5 x 4.0 m, `roomVersion` 1.
 | `floor/<place>.png` | Floor patch, one channel, all eight places | 8 |
 | `stage.json`, `credits.json` | The index (2.5's shape, plus `standIn`, `plain` and the `board` spots) and the credits. `standIn` and `plain` are read by the app since 6b739c2; `art/stage_catalogue.py`'s index job does not write them yet (the old catalogue's `standIn` was added by hand) | 2 |
 
-**Spots**, by the art's place ids (`d1`, `b1`, `g1`, `v1`, `v2`, `g2`, `m1`, `k1`): `d1.kit`, `d1.mic`; for each of the seven floor places `<p>.stand`, `<p>.amp`, `<p>.board`, `<p>.mic`, `<p>.keys`. Positions as in the study; the board by `art/pedals.py` `board_pose`.
+**Places and spots.** `stage.json`'s `stations` carry the **app's** place ids, names and order (`Source/StagePlaces.cpp`: the strip's order, `d1` and `l1 l2 l3 r1 r2 r3 r4`, names as R1), each with `"art": "<the study's id>"`; the app refuses a catalogue whose ids and names are not its own, in order. Each spot's `station` is the app's id too. Spot ids and their folders are only names to the app and may keep the study's (`g1.amp` for Front left's amp). Spots, by the study's ids (`d1`, `b1`, `g1`, `v1`, `v2`, `g2`, `m1`, `k1`): `d1.kit`, `d1.mic`; for each of the seven floor places `<p>.stand`, `<p>.amp`, `<p>.board`, `<p>.mic`, `<p>.keys`. Positions as in the study; the board by `art/pedals.py` `board_pose`.
 
 **Items.**
 

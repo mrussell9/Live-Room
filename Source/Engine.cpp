@@ -1327,8 +1327,6 @@ std::vector<stage::Player> bandForSeating (const Engine& engine, Array<Member*>&
         p.kind = engine.stationKind (*m);
         p.bassFirst = engine.bassFirst (*m);
         p.station = m->station;
-        p.fromOldSession = ! m->stationKnown;
-        p.oldX = m->pos.x;
         band.push_back (p);
         players.add (m);
     }
@@ -1344,10 +1342,7 @@ void Engine::seatEveryone()
 
     for (auto* m : members)
         if (m->ownerId != 0)   // (an instrument has no place: its player has)
-        {
             m->station = {};
-            m->stationKnown = true;
-        }
 
     Array<Member*> players;
     auto band = bandForSeating (*this, players);
@@ -1358,10 +1353,9 @@ void Engine::seatEveryone()
     {
         auto* m = players[i];
         m->station = band[(size_t) i].station;
-        m->stationKnown = true;
 
         // someone already in the band who was put at a place without being moved there: a player who was not in the
-        // room taking one that came free, or a change of kind (a singer who took a guitar) (Design/03-stage.md P5)
+        // room taking one that came free, or a change of kind (a drummer who put the sticks down) (Design/03-stage.md P5)
         if (const auto last = seatedLast.find (m->uid); seatedOnce && last != seatedLast.end() && last->second != m->station && m->station.isNotEmpty())
             seated.add (m->name + " now stands at " + placeName (m->station) + ".");
     }
@@ -1705,8 +1699,7 @@ Member* Engine::addSavedMember (const String& uid)
     Array<Member*> arrivals;
 
     // Seating waits until all of them is here (readMember reaches touch() through assignPlugin): seated half way, a singer
-    // whose guitars have not arrived yet would be given a singer place and then moved, and a player saved before places
-    // would be seated by side instead of taking the order.
+    // whose drum kit has not arrived yet would be given a floor place and then moved.
     ++seatingHeld;
 
     for (auto* e : saved->getChildWithTagNameIterator ("Member"))
@@ -1737,7 +1730,6 @@ Member* Engine::addSavedMember (const String& uid)
         m->feedNode = makeFeed (*m);
         members.add (m);
         readMember (*m, copy, asNow);
-        m->stationKnown = true;   // (their saved place is a wish: taken if free, else the order)
         arrivals.add (m);
 
         if (m->ownerId == 0)
@@ -3394,7 +3386,6 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
     m.name = e.getStringAttribute ("name", defaultMemberName (type));
     m.pos = { (float) e.getDoubleAttribute ("x", 0.5), (float) e.getDoubleAttribute ("y", 0.7) };
     m.station = e.getStringAttribute ("station");
-    m.stationKnown = e.hasAttribute ("station");   // (none: saved before places, seated by its old side; see stage::seat)
     m.model = e.getIntAttribute ("model", 0);
     m.label = e.getStringAttribute ("label");
     m.amp = e.getIntAttribute ("amp", 0);
@@ -3616,19 +3607,14 @@ void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves, bool
             if (const auto before = placeBefore.find (m->id); m->ownerId == 0 && before != placeBefore.end() && before->second.first == m->uid)
             {
                 m->station = before->second.second;
-                m->stationKnown = true;
                 kept.add (m->station);
             }
 
         // a player the scene brings in takes the scene's place if it is free, else the order (an old scene has none: the order)
         for (auto* m : members)
             if (const auto before = placeBefore.find (m->id); m->ownerId == 0 && (before == placeBefore.end() || before->second.first != m->uid))
-            {
                 if (kept.contains (m->station))
                     m->station = {};
-
-                m->stationKnown = true;
-            }
     }
 
     --seatingHeld;
@@ -3761,12 +3747,12 @@ void Engine::save()
             writeSession = false;
     }
 
-    if (stationBackupDue)
+    if (stationBackupDue.isNotEmpty())
     {
-        const auto copy = sessionFile.getSiblingFile ("session.xml.before-stations");
+        const auto copy = sessionFile.getSiblingFile (stationBackupDue);
 
         if (! sessionFile.existsAsFile() || copy.existsAsFile() || copyWhole (sessionFile, copy))
-            stationBackupDue = false;
+            stationBackupDue = {};
         else
             writeSession = false;   // (no backup, no write: tried again at the next save)
     }
@@ -3863,10 +3849,12 @@ void Engine::load()
     if (bringStoredVelocityUpToDate (library(), libraryFile()))
         saveLibrary();
 
-    // A band saved before places, or for another room: everyone is seated again (by the side they stood on), and the
-    // file is copied aside before it is first written (see save).
-    stationBackupDue = ! root->hasAttribute ("stageRoom");
-    const auto otherRoom = root->hasAttribute ("stageRoom") && root->getStringAttribute ("stageRoom") != stage::plan().roomId;
+    // A band saved before places, or for another room: everyone is seated again (by the orders of preference), and the
+    // file is copied aside before it is first written (see save). Each has its own name, so a band that has come through
+    // both keeps both copies.
+    const auto savedRoom = root->getStringAttribute ("stageRoom");
+    const auto otherRoom = savedRoom.isNotEmpty() && savedRoom != stage::plan().roomId;
+    stationBackupDue = savedRoom.isEmpty() ? "session.xml.before-stations" : otherRoom ? "session.xml.before-" + stage::plan().roomId : String();
 
     if (otherRoom)
         for (auto* e : root->getChildWithTagNameIterator ("Member"))
@@ -3890,7 +3878,7 @@ void Engine::load()
     studioColourBy = jlimit (0, 2, root->getIntAttribute ("studioColourBy", 0));
     studioColourScheme = jmax (0, root->getIntAttribute ("studioColourScheme", 0));
     anyPlugin = root->getBoolAttribute ("anyPlugin", false);
-    dirty = madeUids || stationBackupDue || otherRoom;   // identities given to members saved before they had them must be written down, or they would change every launch; so must places
+    dirty = madeUids || stationBackupDue.isNotEmpty();   // identities given to members saved before they had them must be written down, or they would change every launch; so must places
     rememberLevels();
 
     if (broughtUpToDate)
