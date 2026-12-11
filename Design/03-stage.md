@@ -93,8 +93,8 @@ Left to right, one row, 32 pt, `--lr-bg-3`:
 |---|---|---|
 | **‹ Whole room** | A default button with a chevron. Always first, always visible: with a plugin holding the keyboard, Escape cannot be counted on | Selection |
 | **Name** | Stripe, name | |
-| **Instruments** | One tab per instrument. The shown one is **underlined, not lit**, because showing an instrument does not switch it on. A green dot is live, a hollow one is standby with the word "standby", an orange one needs fixing. One instrument: its name and dot, no underline | Selection |
-| **M** | Mute for everyone, beside the instrument and **not** beside the Main mix. Checked in the engine: it silences the instrument in the Main mix **and in every headphone mix**; its own track is still recorded, because that is taken before the mute. Help: "**Mute for everyone.** Nobody hears Yash's electric, in the room or in any headphones. A take still records it." | `setMuted` |
+| **Instruments** | One tab per instrument. The shown one is **underlined, not lit**, because showing an instrument does not switch it on. A green dot is live, a hollow one is standby with the word "standby", an orange one needs fixing. One instrument: its name and dot, no underline. **M stands inside the shown tab,** so it can only be that instrument's; a tab that is not shown has its M only while it is muted | Selection |
+| **M** | Mute for everyone, in the instrument's own tab and **not** beside the Main mix. Checked in the engine: it silences the instrument in the Main mix **and in every headphone mix**; its own track is still recorded, because that is taken before the mute. Help: "**Mute for everyone.** Nobody hears Yash's electric, in the room or in any headphones. A take still records it." | `setMuted` |
 | **Sound** (caption) | A menu: every plugin for this kind of instrument, No plugin. Grey while a take is recorded | Player settings' Plugin row, moved here |
 | **Preset** (caption) | A menu of the plugin's presets (Superior Drummer: its kits), the one in use ticked, "edited" in grey when it was changed. Left out when the plugin has none we can read | The phones' preset list and command (`presets::load`, Superior Drummer's kit presets). The desktop only reads it today |
 | **Own window** | Opens the plugin in its own window (S5). While Live Room draws it smaller it reads **Open full size** | `openEditor`, Cmd Return |
@@ -109,13 +109,16 @@ Left to right, one row, 32 pt, `--lr-bg-3`:
 
 ### S3.1. What needs fixing is always said
 
-A take must not lose a player unnoticed, and with a plugin open a dot is not enough. So the **help line** carries it, on every tab, at its left end, on a dark orange ground:
+A take must not lose a player unnoticed, and with a plugin open a dot is not enough. So it is said in two places: in words in the **help line**, at its left end on a dark orange ground, and as a small **sign** where the finger goes, beside Record take:
 
 > ● Priya's keys will not be recorded: no plugin chosen. <u>Choose a plugin</u>   <u>1 more</u>
 
-- **It costs no height.** The help line is already there on every tab. Over the bare sides it would not fit (Mantra at 1440 leaves 106 each); as a line of its own under the header it would take 24 from every plugin (Superior Drummer 62 to 59 % at 1240 x 660). It does not cover the help either: that goes on to its right. It comes back while there is something to say even if the person has hidden it, as a Studio message does today.
+- **The sign:** "● **1 left out**", orange, left of Song and Record take (Stage and Mixes). During a take it stands left of the clock in the top strip instead, on every tab. It counts instruments a take leaves out or would record without their sound. A click opens the list "What needs fixing", the same one as **1 more**, each row with its link. Help: "**1 left out.** A take would not record everyone. You can record anyway." It is a reading with a list, never a question: Record take does not wait for it.
+- **On the Studio tab** neither shows before a take: there is no Record take there, and its own Record (and R) records the armed tracks, so "left out" would not be true. During a band take both show there too.
+- **Room for the sign, at 1240** (widths read from `layoutToolbar`, `MixerPanel::resized` and `MainComponent::resized`; drawn in the mockup, not built). Stage: the beat lights give way, as they already do first; nothing else. Mixes: the steps there are give way a little earlier. The top strip: the audio interface's reading is cut first, as today, never the clock or the sign.
+- **The line costs no height.** The help line is already there. Over the bare sides it would not fit (Mantra at 1440 leaves 106 each); as a line of its own under the header it would take 24 from every plugin (Superior Drummer 62 to 59 % at 1240 x 660). It does not cover the help either: that goes on to its right. It comes back while there is something to say even if the person has hidden it, as a Studio message does today.
 - **Which problems.** Everything of the player whose screen is open (no input, no headphones, no sound, a plugin that failed or is missing, a device not connected); and, on every screen, **any** player a take would leave out or record without their sound. Another player's missing headphones stay a dot and a line in the strip.
-- **One at a time:** this player's first, then the others in strip order. **1 more** opens a menu of them all.
+- **One at a time:** this player's first, then the others in strip order. **1 more** opens the list of them all.
 - **A click goes to the fix:** Player settings at Input; the Sound menu; the Mixes tab with Hears through open.
 - **Before a take:** "... **will not be recorded:** no input chosen. Choose an input". **During one:** "... **is not being recorded:** no input chosen. **Press Stop, then choose an input.**" without a link, as the choice is grey then. Live too late: "... it went live after the take began. The next take records it."
 - **It never stops anybody.** Record take works as always and asks nothing. Who is left out is the engine's rule (`wouldRecordInBandTake`), which can be asked before a take as well as during one.
@@ -164,7 +167,7 @@ Their screen must be worth opening, with only what the engine knows. The body ha
 | Who | Headline | Below it |
 |---|---|---|
 | Any live instrument; a singer | **Zoe plays without a plugin.** (Ben **sings**) | "The sound goes to the headphones and the recording as it comes in. A plugin can add to it." [**Choose a plugin...**] |
-| Keys or drums with no plugin and no input | **Priya's keys make no sound yet.** | "Choose a keyboard plugin to play through. If the keyboard has sounds of its own, plug it into the audio interface and choose that input instead." [**Choose a plugin...**] |
+| Keys or drums with no plugin and no input | **Priya's keys make no sound yet.** | "Choose a keyboard plugin to play through." [**Choose a plugin...**] |
 | **An instrument on standby,** with no plugin | **Yash's acoustic is on standby.** | "Nobody hears it, and a take does not record it. Make it live to play it instead of the electric." [**Make live**] [**Choose a plugin...**] Of the lines below only Input and Headphones |
 
 *Corrected:* without a plugin Live Room treats keys and drums as an input, not as MIDI (`Studio::missing`). With no input either, they are **left out of a take altogether**; the earlier "only its notes" was wrong. And a kit on its module's own sound still has Superior Drummer chosen (`hearsModule`), so its screen is Superior Drummer, with S3.1's grey line.
@@ -173,7 +176,7 @@ Then four lines, each a reading with a green or orange dot and a link to the one
 
 | Line | Right | Not right, and where a click goes |
 |---|---|---|
-| **Input** | Set to Input 4 (we know what is chosen, not what is plugged in) | No input chosen → Player settings, Input |
+| **Input** | Set to Input 4 (we know what is chosen, not what is plugged in). **Keys or drums with no plugin and no input: grey, "Only needed if the keyboard has its own sounds"** (the drum module), and Player settings' Input is not orange either: one order at a time, and it is the plugin | No input chosen → Player settings, Input |
 | **Sound coming in** | a meter (the channel's level before the Main mix) | "Nothing yet. Play something." Grey: silence is not a fault. Muted, it says "Muted for everyone", because this level is taken after the mute. **With nothing that could sound: "No sound until you choose a plugin"** |
 | **Headphones** | Hears through Outputs 5 + 6 | No headphones chosen → the Mixes tab, Hears through |
 | **Record take** | Will be recorded (during one: Being recorded) | Will not be recorded → what fixes it |
@@ -223,7 +226,7 @@ One picture, one camera: the whole room, head-on at eye height, as approved, hol
 - **Selection is not drawn in the room:** a selected player's screen covers it. The player last looked at keeps the keyboard's focus ring on their tag.
 - **Tags** as P2 and Q5's whole room: stripe, name, warning dot. They never touch each other (`placeTags`, patch 0001).
 - **The strip** is at its full height (P3) in the whole room, with every instrument and warning.
-- **Add player, drawn** in the mockup as it is built: the free places are lit, the one the new player takes has the blue edge and their name on its pill, and the sheet says "Stands at: **Front middle right**". In a full room: "**Not in the room:** every place is taken. Sam still plays, hears and records as normal."
+- **Add player, drawn** in the mockup nearly as it is built. Two changes: "Hears through" reads **Headphones** here, and Input starts at **Choose an input**, with **Choose later** as the last row of its list. Add works without choosing, and the new player's screen then says what is missing. (A single MIDI device is still chosen by itself.) As built: the free places are lit, the one the new player takes has the blue edge and their name on its pill, and the sheet says "Stands at: **Front middle right**". In a full room: "**Not in the room:** every place is taken. Sam still plays, hears and records as normal."
 - **The strip scrolls** when its entries at 168 do not fit (eight players at 1240, nine at 1440): "1 ›" at the edge, as built. The thin strip shows all nine.
 - **Players not in the room** (a ninth, or a second drummer): no gear, no tag; their entry after the strip's divider, and their screen says under Stands at "Every place is taken. Ben still plays, hears and records as normal."
 - **The pedalboard in the picture** is a picture. Click: the player's screen, like any of their gear.
@@ -320,7 +323,7 @@ So that the code can be cleaned up. **Nothing is to be deleted before the owner 
 **stage-artist:** one home picture's layers for the eight places, whole at S8's sizes; the hit masks; each tag's point. No other camera.
 **companion-sync:** the phone's preset command and the header's menu changing one plugin at once.
 **qa-tester:** S5's table, each row with a real plugin; S7's table; the header at 1240 with three instruments; a Backspace in a plugin never offers Remove; Load it again brings the settings back, also after a second failure; what a take holds for a player whose plugin failed.
-**beginner-advocate:** reviewed; a second look at S3.1 in the mockup, since it is new.
+**beginner-advocate:** reviewed; S3.1 looked at again, the sign and M's place are from that second review (2026-12-10).
 
 ### S14. Open for the owner
 
