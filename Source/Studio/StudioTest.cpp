@@ -546,6 +546,18 @@ private:
 
             lastMove = engine.setPicture (*m, w[2].getIntValue()) ? "changed" : "refused";
         }
+        else if (verb == "putback")
+        {
+            // putback <instrument id> [which]: Put it back, as the sidebar does it: Engine::choosePlugin with the
+            // description that is in the list of kept settings itself (the first one's, or the one at that index)
+            auto* m = engine.find (w[1].getIntValue());
+            const auto which = (size_t) jmax (0, w[2].getIntValue());
+
+            if (m == nullptr || which >= m->kept.size())
+                return "nothing kept there: " + w[1] + " " + w[2] + "\n";
+
+            lastMove = engine.choosePlugin (*m, &m->kept[which].plugin) ? "chosen" : "nothing";
+        }
         else if (verb == "undomove")
         {
             lastMove = engine.undoMove() ? "undone" : "nothing";

@@ -72,21 +72,36 @@ struct PluginScreen::Host final : public Component
 //==============================================================================
 std::unique_ptr<PluginPlace> makePluginScreen (Engine& engine)   { return std::make_unique<PluginScreen> (engine); }
 
-namespace { PluginScreen* lastMade = nullptr; }   // whose callback PluginEditors::onLeavingStage is
+/*  Every PluginScreen there is, message thread only: the Stage's, and since the Studio's effects panel a second one
+    (studio::EffectsPanel makes its own through PluginPlace::make). PluginEditors has one callback; it is set while
+    there is any screen and tells whichever of them holds that member's editor (the others answer that it is not
+    theirs). Before this list the screen made last took the callback from the one made first. */
+namespace { std::vector<PluginScreen*> screens; }
 namespace { bool handingOn = false; }
 bool pluginScreenHandingOn()   { return handingOn; }
+bool pluginScreenAnyHasKeyboard()   { return PluginScreen::anyHasKeyboard(); }
+
+bool PluginScreen::anyHasKeyboard()
+{
+    for (auto* s : screens)
+        if (auto* peer = s->host != nullptr ? s->host->getPeer() : nullptr; peer != nullptr && pluginScreenHasKeyboard (peer->getNativeHandle()))
+            return true;
+
+    return false;
+}
 
 PluginScreen::PluginScreen (Engine& e) : engine (e)
 {
-    jassert (lastMade == nullptr);   // one holder of the Stage's editors at a time (PluginEditors has one callback)
-    lastMade = this;
+    screens.push_back (this);
 
-    // (the one holder of the Stage's editors sets the one callback; a copy started for the trial sets its own after this)
-    engine.editors.onLeavingStage = [safe = Component::SafePointer<PluginScreen> (this)] (int id)
-    {
-        if (safe != nullptr)
-            safe->editorLeavingStage (id);
-    };
+    if (screens.size() == 1)
+        engine.editors.onLeavingStage = [] (int id)
+        {
+            for (auto* s : std::vector<PluginScreen*> (screens))   // (a copy: a screen told may tell others)
+                if (std::find (screens.begin(), screens.end(), s) != screens.end())
+                    s->editorLeavingStage (id);
+        };
+
     setInterceptsMouseClicks (true, false);   // (a near miss of a knob, on the picture or beside it, does nothing and goes nowhere)
 }
 
@@ -94,11 +109,10 @@ PluginScreen::~PluginScreen()
 {
     stopTimer();
 
-    if (lastMade == this)
-    {
-        lastMade = nullptr;
-        engine.editors.onLeavingStage = nullptr;   // (ours, or already cleared: a later holder would have made itself lastMade)
-    }
+    screens.erase (std::remove (screens.begin(), screens.end(), this), screens.end());
+
+    if (screens.empty())
+        engine.editors.onLeavingStage = nullptr;
 
     closing = true;   // (the window may be going too: the keyboard is left to it)
     watch (false);

@@ -82,6 +82,7 @@ void PluginEditors::openOwnWindow (Member& m)
     }
 
     const auto id = m.id;
+    const AudioProcessorGraph::Node::Ptr holding = m.pluginNode;   // (the plugin lives until this function ends, whatever happens meanwhile)
     auto window = std::make_unique<OwnWindow> (m.name + " - " + p->getName(), *p,
                                                [this, id]
                                                {
@@ -90,12 +91,12 @@ void PluginEditors::openOwnWindow (Member& m)
                                                });
 
     // A plugin that runs the event loop while it makes its editor lets a phone's command take the plugin, or the
-    // player, away underneath (none known to do it). Then `m` may be gone and the editor belongs to a plugin that
-    // is: it cannot be deleted safely (an editor's destructor asks its plugin), so it is hidden and left.
+    // player, away underneath (none known to do it). Then `m` may be gone. The window and its editor are deleted
+    // here, while `holding` still keeps the plugin alive (an editor's destructor asks its plugin); the plugin goes
+    // when this function ends, on the message thread (architect's review of 0efcfd0).
     if (auto* now = engine.find (id); now != &m || now->processor() != p)
     {
-        window->setVisible (false);
-        (void) window.release();
+        window.reset();
         return;
     }
 
@@ -148,15 +149,16 @@ AudioProcessorEditor* PluginEditors::takeForStage (Member& m)
     }
 
     const auto id = m.id;
+    const AudioProcessorGraph::Node::Ptr holding = m.pluginNode;   // (as in openOwnWindow: the plugin lives until this function ends)
     auto* editor = p->createEditorAndMakeActive();
 
     if (editor == nullptr)
         return nullptr;
 
-    // (as in openOwnWindow: the plugin or the player taken away while the editor was being made. Hidden and left)
+    // the plugin or the player taken away while the editor was being made: the editor is deleted first, its plugin after
     if (auto* now = engine.find (id); now != &m || now->processor() != p)
     {
-        editor->setVisible (false);
+        delete editor;
         return nullptr;
     }
 

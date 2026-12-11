@@ -1426,6 +1426,9 @@ bool Engine::canUndoMove() const
 
     if (last.pictureTo >= 0)   // a picture: while the instrument is here and still looks as that step left it
     {
+        if (! pluginChangesAllowed())
+            return false;   // (not during a take, as setPicture itself: the sidebar's one rule has no back door)
+
         for (auto* m : members)
             if (m->uid == last.uid)
                 return m->model == last.pictureTo;
@@ -1889,8 +1892,14 @@ bool Engine::pluginSettingsKept (const Member& m, const PluginDescription& plugi
     return std::any_of (m.kept.begin(), m.kept.end(), [&plugin] (const KeptSettings& k) { return isSamePlugin (k.plugin, plugin); });
 }
 
-bool Engine::choosePlugin (Member& m, const PluginDescription* wanted)
+bool Engine::choosePlugin (Member& m, const PluginDescription* wantedIn)
 {
+    // A copy, made before anything is touched: Put it back passes the description that is in m.kept itself, and the
+    // list is changed below (the outgoing set goes in at its front, the oldest may go). Only the copy is used.
+    // (Found by the architect in 0763eb7, which copied it after the insert: Tests/plugin_kept.py part 0.)
+    const std::optional<PluginDescription> chosen = wantedIn != nullptr ? std::optional<PluginDescription> (*wantedIn) : std::nullopt;
+    const auto* wanted = chosen ? &*chosen : nullptr;
+
     if (! pluginChangesAllowed() || (wanted == nullptr && ! m.plugin))
         return false;
 
@@ -1901,14 +1910,27 @@ bool Engine::choosePlugin (Member& m, const PluginDescription* wanted)
 
         // there but missing or failed: the one chosen (where the scan found it), with the settings it had
         const auto settings = m.pendingState;
-        const auto description = *wanted;
-        assignPlugin (m, description, settings, true);
+        assignPlugin (m, *wanted, settings, true);
         return true;
     }
 
     // The editor goes first (which is also what reads Superior Drummer's editor-side settings); then the outgoing
     // plugin's settings are read and kept, in place of an older set for the same plugin.
     editors.release (m);
+
+    // The chosen plugin's own set leaves the list before the outgoing one goes in: with the list full, the insert
+    // below would otherwise push out a set for nothing, and the chosen plugin's own if it was the oldest
+    // (Tests/plugin_kept.py part 6).
+    MemoryBlock given;
+
+    if (wanted != nullptr)
+        for (auto k = m.kept.begin(); k != m.kept.end(); ++k)
+            if (isSamePlugin (k->plugin, *wanted))
+            {
+                given = std::move (k->state);
+                m.kept.erase (k);
+                break;
+            }
 
     if (m.plugin)
     {
@@ -1934,17 +1956,7 @@ bool Engine::choosePlugin (Member& m, const PluginDescription* wanted)
         return true;
     }
 
-    const auto description = *wanted;   // (a copy: `wanted` may point into m.kept, which assignPlugin changes)
-    MemoryBlock given;
-
-    for (const auto& k : m.kept)
-        if (isSamePlugin (k.plugin, description))
-        {
-            given = k.state;
-            break;
-        }
-
-    assignPlugin (m, description, given);   // (which takes that set out of the list)
+    assignPlugin (m, *wanted, given);
     return true;
 }
 
@@ -3859,15 +3871,19 @@ String Engine::sceneRefusedNow (int index) const
 
         return nullptr;
     };
+    const auto typeOf = [] (const XmlElement& e)   { return (InstrumentType) jlimit (0, 4, e.getIntAttribute ("type")); };
+    // a player by name ("Yash"), one of their instruments as theirs ("Yash's bass", or by the name its player gave it)
+    const auto named = [] (const String& owner, const String& label, InstrumentType type)   { return owner + "'s " + (label.isNotEmpty() ? label : instrumentLabel (type).toLowerCase()); };
     const auto whose = [this] (const Member& m)   { auto* owner = m.ownerId != 0 ? find (m.ownerId) : nullptr; return owner != nullptr ? owner->name : m.name; };
+    const auto thing = [this, &named] (const Member& m)   { auto* owner = m.ownerId != 0 ? find (m.ownerId) : nullptr; return owner != nullptr ? named (owner->name, m.label, m.type) : m.name; };
 
     for (auto* m : members)
     {
         const auto* e = saved (m->id);
 
         // gone from the scene, or another kind under the same id (which is removed and made anew)
-        if (e == nullptr || (InstrumentType) jlimit (0, 4, e->getIntAttribute ("type")) != m->type)
-            return "This scene removes " + whose (*m) + ". Press Stop first.";
+        if (e == nullptr || typeOf (*e) != m->type)
+            return "This scene removes " + thing (*m) + ". Press Stop first.";
 
         PluginDescription named;
         auto* pluginXml = e->getChildByName ("PLUGIN");
@@ -3880,15 +3896,34 @@ String Engine::sceneRefusedNow (int index) const
     // Which instrument a player has live: a band take has no track for one on standby, which is why `live` is
     // refused during a take everywhere else. (Its own reason, apart from the two above: architect's addition, to be
     // confirmed by the owner; this loop is all there is to take out.)
+    // Compared as what would be live, resolved as activeInstrument resolves it (below 0 nobody; the instrument with
+    // that number if the player has it; else their first), not as the numbers saved: a scene saved with 0, or with
+    // the number of an instrument since removed, changes nothing and is not refused.
     for (auto* m : members)
-        if (const auto* e = saved (m->id); m->ownerId == 0 && e != nullptr && e->getIntAttribute ("active", 0) != m->activeId)
-            return "This scene changes what " + m->name + " plays. Press Stop first.";
+        if (const auto* e = saved (m->id); m->ownerId == 0 && e != nullptr)
+        {
+            Array<int> theirs;
+
+            if (typeOf (*e) != InstrumentType::vocals)
+                theirs.add (m->id);
+
+            for (auto* other : band.getChildWithTagNameIterator ("Member"))
+                if (other->getIntAttribute ("owner", 0) == m->id && typeOf (*other) != InstrumentType::vocals)
+                    theirs.add (other->getIntAttribute ("id"));
+
+            const auto number = e->getIntAttribute ("active", 0);
+            const auto would = number < 0 ? -1 : theirs.contains (number) ? number : theirs.isEmpty() ? -1 : theirs.getFirst();
+            auto* now = activeInstrument (*m);
+
+            if (would != (now != nullptr ? now->id : -1))
+                return "This scene changes what " + m->name + " plays. Press Stop first.";
+        }
 
     for (auto* e : band.getChildWithTagNameIterator ("Member"))
         if (find (e->getIntAttribute ("id")) == nullptr)
         {
             const auto* owner = e->getIntAttribute ("owner", 0) != 0 ? saved (e->getIntAttribute ("owner", 0)) : nullptr;
-            return "This scene adds " + (owner != nullptr ? owner : e)->getStringAttribute ("name") + ". Press Stop first.";
+            return "This scene adds " + (owner != nullptr ? named (owner->getStringAttribute ("name"), e->getStringAttribute ("label"), typeOf (*e)) : e->getStringAttribute ("name")) + ". Press Stop first.";
         }
 
     return {};

@@ -73,7 +73,7 @@ def phone_shot(i):
 def picture(name, verb='windowshot'):
     f = '%s/%s.png' % (OUT, name); words('%s %s' % (verb, f), 500); return os.path.exists(f) and os.path.getsize(f)
 def watched():
-    files = glob.glob(HOME + '/Library/Application Support/Neural DSP/*/*.settings') + [HOME + '/Library/Preferences/com.toontrack.superior3.plist', HOME + '/Library/Preferences/com.toontrack.common.plist', HOME + '/Library/Application Support/Toontrack/Superior3/DefaultProject', HOME + '/Library/Application Support/Toontrack/Superior3/BoxState']
+    files = glob.glob(HOME + '/Library/Application Support/Neural DSP/*/*.settings') + [HOME + '/Library/Preferences/com.toontrack.superior3.plist', HOME + '/Library/Preferences/com.toontrack.common.plist', HOME + '/Library/Application Support/Toontrack/Superior3/DefaultProject']   # (not BoxState: Superior Drummer writes it when a copy is unloaded; left alone and reported, 2026-12-11)
     return {f: open(f, 'rb').read() for f in files if os.path.exists(f)}
 def alive(pid): return subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()[:1] not in ('', 'Z')
 def locked(): return '<true/>' in subprocess.run('ioreg -n Root -d1 -a | grep -A1 CGSSessionScreenIsLocked', shell=True, capture_output=True, text=True).stdout
@@ -83,6 +83,7 @@ def centred(p):
 
 os.makedirs(OUT, exist_ok=True)
 files_before = watched()
+box_before = open(HOME + '/Library/Application Support/Toontrack/Superior3/BoxState', 'rb').read() if os.path.exists(HOME + '/Library/Application Support/Toontrack/Superior3/BoxState') else None
 f = lr.WORK + '/empty_session.xml'; os.makedirs(lr.WORK, exist_ok=True); open(f, 'w', encoding='utf-8').write(EMPTY)
 lr.fixture_band(f)
 import shutil
@@ -279,7 +280,9 @@ try:
         check('the keyboard is in the plugin, as after a click on it (%s)' % k, ok and k.endswith('plugin'), k)
         words('clearkeys', 100); was = playing()
         words('key space', 500); p = plug()
-        check('Space, which Tone King has no use for, comes up and is handed on: play starts', 'spacebar' in p['keysHandedOn'] and playing() != was, (p['keysHandedOn'], p['keysDropped'], playing()))
+        asleep = not (lr.get('/state').get('studio') or {}).get('blocks')   # (no audio block yet: the Mac's audio is asleep, and play cannot start)
+        if asleep and playing() == was: say('        NOT CHECKED: that play starts. The audio device is not running (the Mac asleep); the key was handed on all the same')
+        check('Space, which Tone King has no use for, comes up and is handed on: play starts', 'spacebar' in p['keysHandedOn'] and (playing() != was or asleep), (p['keysHandedOn'], p['keysDropped'], playing()))
         words('key space', 500); check('...and again: it stops', playing() == was)
         say('        the keyboard after Space: %s' % keyboard())
         words('keyboard', 200); words('key backspace', 500); p = plug()
@@ -322,6 +325,8 @@ finally:
 
 time.sleep(1.0)
 after = watched()
+BOXFILE = HOME + '/Library/Application Support/Toontrack/Superior3/BoxState'
+if os.path.exists(BOXFILE) and open(BOXFILE, 'rb').read() != box_before: say('        BoxState (reported only): written by Superior Drummer during this run, %d bytes' % os.path.getsize(BOXFILE))
 changed = [f.replace(HOME, '~') for f in files_before if after.get(f) != files_before[f]]
 check('the plugins\' own settings files are as they were (%d files)' % len(files_before), not changed, changed)
 print('\nall passed' if not fails else '\n%d FAILED:\n  %s' % (len(fails), '\n  '.join(fails)))

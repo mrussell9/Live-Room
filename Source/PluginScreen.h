@@ -43,6 +43,7 @@ public:
 
     static constexpr int editorsKept = 2;     // the one shown and the one before it (architect's review of c99375f: four cost about 475 MB,
                                               // Superior Drummer's alone 272, and each is a plugin's interface code running during takes)
+    static bool anyHasKeyboard();             // (pluginScreenAnyHasKeyboard)
     static constexpr int picturesKept = 8;    // one for each player a band has; all but the shown one at half size
 
     //==============================================================================
@@ -183,6 +184,9 @@ bool pluginScreenHasKeyboard (void* hostView);      // the window's first respon
 /** True only inside the call that hands a plain key from a plugin on to the main window (PluginScreen::keyFromPlugin).
     The main window's keyPressed takes nothing while a plugin's view has the keyboard, except then. */
 bool pluginScreenHandingOn();
+/** Whether a plugin's view in any PluginScreen (the Stage's, the Studio's) has the keyboard. For the main window's
+    keyPressed, which then takes nothing but the key handed on (pluginScreenHandingOn). */
+bool pluginScreenAnyHasKeyboard();
 void pluginScreenKeyboardTo (void* windowView);     // that view becomes the window's first responder; the window's place among windows is left alone
 
 juce::String pluginScreenTestViews (void* hostView);

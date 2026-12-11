@@ -2,6 +2,7 @@
 # picture with its undo (Engine::setPicture, in the same list as Stands at's moves). docs/architecture.md section 6.
 # The copy is silent and has no inputs; nothing of the owner's is touched. Every choice of plugin here is a phone's
 # `plugin`, which is Engine::choosePlugin: the Mac's own lists are the Stage's (their tests).
+#   0. Put it back: the choice taken from the list of kept settings itself (and in part 6 with the list full)
 #   1. Tone King's Reverb set, Tone King to Nolly and back: the settings byte for byte, and in the files as <Kept>
 #   2. the same through No plugin; the plugin it already has: nothing happens
 #   3. a scene neither holds nor changes the list; a scene that brings a plugin drops that plugin's set
@@ -27,6 +28,7 @@ DRIVE = lr.WORK + '/drive-pluginkept'
 GONE = lr.WORK + '/kept/Gone Amp.vst3'
 
 fails = []
+class OnlyThis(Exception): pass
 def check(what, ok, detail=''):
     print(('  ok    ' if ok else '  FAIL  ') + what + ((' | ' + str(detail)) if detail != '' else '')); sys.stdout.flush()
     if not ok: fails.append(what)
@@ -82,7 +84,8 @@ def kept_in(m): return [(k.find('PLUGIN').get('name'), k.get('state')) for k in 
 
 # The plugins' own files, which every host on this Mac shares: read at the start and compared at the end. Superior
 # Drummer writes BoxState (which boxes at the right of its window are open) whenever one of its copies is unloaded
-# while the host runs, in any host; part 9 unloads one. It is put back as it was found.
+# while the host runs, in any host; part 9 unloads one. That file is left as the plugin writes it and only reported
+# (decided 2026-12-11: the plugin fills it again in normal use); the others may not change.
 import glob, plistlib
 HOME = os.path.expanduser('~')
 SHARED = [f for f in sorted(glob.glob(HOME + '/Library/Application Support/Neural DSP/*/*.settings')) + [HOME + '/Library/Preferences/com.toontrack.superior3.plist', HOME + '/Library/Preferences/com.toontrack.common.plist']
@@ -112,6 +115,27 @@ try:
     G, D = ids[TK], ids[SD]
     check('the band: a guitarist with Tone King and a drummer with Superior Drummer, both running, nothing kept',
           all(r.get('plugin') and not r.get('error') and r.get('kept') == [] for r in rigs().values()), {i: (r.get('plugin'), r.get('kept')) for i, r in rigs().items()})
+
+    say('\n== 0. Put it back: the choice taken from the list of kept settings itself (python3 Tests/plugin_kept.py --putback runs only this)')
+    lr.cmd(a='param', id=G, i=REVERB, v=0.41, wait=0.5); r = choose(G, NO)
+    check('Tone King (Reverb 0.41) changed for Nolly: Tone King\'s set is the one kept', r.get('plugin') == NO and r.get('kept') == [TK], (r.get('plugin'), r.get('kept')))
+    p = places('putback %d' % G)
+    for _ in range(120):
+        r = rigs()[G]
+        if not r.get('loading'): break
+        time.sleep(0.25)
+    time.sleep(0.5); r = rigs()[G]
+    check('Put it back (%s): Tone King runs again with Reverb 0.41, and Nolly\'s set is the one kept now' % p['lastMove'],
+          p['lastMove'] == 'chosen' and r.get('plugin') == TK and not r.get('error') and r.get('kept') == [NO] and abs(reverb(G) - 0.41) < 0.01, (r.get('plugin'), r.get('error'), r.get('kept'), reverb(G) if r.get('plugin') == TK and not r.get('error') else None))
+    p = places('putback %d' % G); time.sleep(0.5)
+    for _ in range(120):
+        r = rigs()[G]
+        if not r.get('loading'): break
+        time.sleep(0.25)
+    r = rigs()[G]
+    check('...and once more: Nolly back, Tone King\'s set kept', r.get('plugin') == NO and r.get('kept') == [TK], (r.get('plugin'), r.get('kept')))
+    choose(G, TK)   # (Tone King again for part 1; Nolly's untouched set stays kept and is given back there)
+    if '--putback' in sys.argv: raise OnlyThis()
 
     say('\n== 1. Tone King to Nolly and back')
     lr.cmd(a='param', id=G, i=REVERB, v=SET_TO, wait=0.5)
@@ -186,6 +210,12 @@ try:
         k = ET.SubElement(m, 'Kept'); k.set('state', S0); p = ET.SubElement(k, 'PLUGIN')
         for a, v in member(root, G).find('PLUGIN').attrib.items(): p.set(a, v)
         p.set('name', 'Amp %d' % n); p.set('descriptiveName', 'Amp %d' % n); p.set('file', lr.WORK + '/kept/Amp %d.vst3' % n); p.set('uniqueId', '%x' % (0x7f0a0b00 + n)); p.set('uid', '%x' % (0x7f0a0b00 + n))
+    # two more scenes, copies of the first with the number saved for who is live changed: 0, and an instrument that is gone
+    import copy
+    first = tree.getroot().findall('Scene')[0]
+    for number in ('0', '999'):
+        made = copy.deepcopy(first); made.set('name', 'live ' + number)
+        [x for x in made.iter('Member') if x.get('id') == str(G)][0].set('active', number); tree.getroot().append(made)
     tree.write(lr.DATA + '/session.xml', encoding='UTF-8', xml_declaration=True)
     pid = start_when_free(); time.sleep(2); settle(); r = rigs()[G]
     check('a band with eight sets kept for one instrument: all eight read, in order', r.get('kept') == ['Amp %d' % n for n in range(1, 9)], r.get('kept'))
@@ -193,7 +223,29 @@ try:
     check('one more (Tone King, on choosing Nolly): Tone King first, the oldest gone, eight in all', r.get('kept') == [TK] + ['Amp %d' % n for n in range(1, 8)], r.get('kept'))
     k = kept_in(member(saved(), G))
     check('...and so in the file', [n for n, _ in k] == [TK] + ['Amp %d' % n for n in range(1, 8)], [n for n, _ in k])
-    choose(G, TK)
+    def putback(which):
+        p = places('putback %d %d' % (G, which)); time.sleep(0.5)
+        for _ in range(120):
+            if not rigs()[G].get('loading'): break
+            time.sleep(0.25)
+        time.sleep(0.3); return p['lastMove'], rigs()[G]
+    # the list is full (Tone King's set and seven more). The oldest is chosen from the list itself: its own set must
+    # not be the one pushed out by Nolly's coming in, and nothing else is lost either
+    how, r = putback(7)
+    check('with the list full, the oldest set chosen from the list itself (%s): Amp 7 is the instrument\'s plugin (missing on this Mac), Nolly\'s set goes in at the front, eight in all and none lost' % how,
+          how == 'chosen' and r.get('plugin') == 'Amp 7' and r.get('errorKind') == 'missing' and r.get('kept') == [NO, TK] + ['Amp %d' % n for n in range(1, 7)], (r.get('plugin'), r.get('errorKind'), r.get('kept')))
+    own = member(saved(), G)
+    check('...and Amp 7 has the settings that were kept for it, in the file (not an empty plugin)', own.find('PLUGIN').get('name') == 'Amp 7' and own.get('state') == S0, (own.find('PLUGIN').get('name'), len(own.get('state') or ''), len(S0)))
+    how, r = putback(1)
+    check('Put it back with the list full again (%s): Tone King runs with Reverb %.2f, Amp 7\'s set goes in at the front, eight in all and none lost' % (how, SET_TO),
+          r.get('plugin') == TK and not r.get('error') and r.get('kept') == ['Amp 7', NO] + ['Amp %d' % n for n in range(1, 7)] and abs(reverb(G) - SET_TO) < 0.01, (r.get('plugin'), r.get('error'), r.get('kept')))
+    # who is live, as a scene saves it: scenes 2 and 3 are the first scene with that number 0 and 999
+    lr.cmd(a='live', owner=G, id=G, wait=0.4); lr.cmd(a='pretendTake', on=True, wait=0.3); got = []
+    for n in (1, 2):
+        lr.cmd(a='param', id=G, i=REVERB, v=0.2, wait=0.3); lr.cmd(a='scene', n=n, wait=0.8); got.append((places()['notice'], round(reverb(G), 2)))
+    lr.cmd(a='pretendTake', on=False, wait=0.3)
+    check('during a take, a scene whose saved number for who is live is 0, and one that names an instrument since gone: neither changes who is live, so both are recalled (Reverb %.2f again), not refused' % SET_TO,
+          all(not notice.startswith('This scene') and abs(rv - SET_TO) < 0.01 for notice, rv in got), got)
 
     say('\n== 8. the picture (before the take, which needs nothing else changed)')
     p = places(); was = p['pictures'][str(G)]; other = (was + 1) % 3; third = (was + 2) % 3
@@ -216,8 +268,9 @@ try:
     p = places('picture %d %d' % (G, other)); check('the picture is in the band\'s file after a save', member(saved(), G).get('model') == str(other), member(saved(), G).get('model'))
 
     say('\n== 7. during a take')
-    # Scenes for it, made first. 1 (kept in part 3): Tone King and Superior Drummer. 2: Nolly for the guitarist.
-    # 3: the band with a singer more. 4: the guitarist with a bass too, and the bass live.
+    # Scenes for it, made first. 1 (kept in part 3): Tone King and Superior Drummer. 2 and 3: made by hand in part 6.
+    # 4: Nolly for the guitarist. 5: the band with a singer more. 6: the guitarist with a bass too, and the bass live.
+    # 7: the band as it is for the take.
     listNow = rigs()[G].get('kept')
     choose(G, NO); lr.cmd(a='scene', n=-1, wait=0.5); choose(G, TK)
     def arrived(had):
@@ -239,17 +292,19 @@ try:
     # and the same on a Mac whose audio device is not running. A real take follows in 7b, where one can start.
     real = False
     def running(): return True
+    listNow = rigs()[G].get('kept')   # (after the scenes were made: choosing Nolly and Tone King for them has changed its order)
     lr.cmd(a='pretendTake', on=True, wait=0.3)
     r = choose(G, NO, wait=False); check('another plugin from a phone: refused, Tone King stays and the list is as it was', r.get('plugin') == TK and r.get('kept') == listNow and not r.get('loading'), (r.get('plugin'), r.get('kept')))
     r = choose(G, '', wait=False); check('No plugin: refused', r.get('plugin') == TK)
-    p = places('picture %d %d' % (G, was)); check('a picture: refused', p['lastMove'] == 'refused' and p['pictures'][str(G)] == other, p['lastMove'])
+    p = places('picture %d %d' % (G, was)); check('a picture: refused, and the last picture step cannot be undone now either', p['lastMove'] == 'refused' and p['pictures'][str(G)] == other and not p['canUndo'], (p['lastMove'], p['canUndo']))
     before = band_now()
-    for n, words, what in ((1, 'This scene changes %s\'s plugin. Press Stop first.' % guitarist, 'a scene with another plugin'),
+    for n, words, what in ((3, 'This scene changes %s\'s plugin. Press Stop first.' % guitarist, 'a scene with another plugin'),
                            (0, 'This scene removes %s. Press Stop first.' % singerName, 'a scene without the singer'),
-                           (3, 'This scene changes what %s plays. Press Stop first.' % guitarist, 'a scene with the guitarist\'s bass live')):
+                           (4, 'This scene removes %s\'s bass. Press Stop first.' % guitarist, 'a scene without the guitarist\'s bass'),
+                           (5, 'This scene changes what %s plays. Press Stop first.' % guitarist, 'a scene with the guitarist\'s bass live')):
         lr.cmd(a='scene', n=n, wait=0.6); notice = places()['notice']
         check('%s: refused with "%s", the band as it was, the take running' % (what, words), notice == words and band_now() == before and running(), (notice, band_now() == before))
-    lr.cmd(a='scene', n=4, wait=0.8); r = rigs()[G]
+    lr.cmd(a='scene', n=6, wait=0.8); r = rigs()[G]
     check('the scene of the band as it is, with other settings and another level: applied during the take (Reverb %.2f again, the level 0 dB), nothing loads, the list left alone' % SET_TO,
           abs(reverb(G) - SET_TO) < 0.01 and abs(r.get('db')) < 0.01 and not r.get('loading') and r.get('kept') == listNow and running(), (reverb(G), r.get('db'), r.get('kept')))
     if real:
@@ -257,31 +312,31 @@ try:
         check('the take ends at Stop', band.get('recordingBand') is not True, band.get('result'))
     else:
         lr.cmd(a='pretendTake', on=False, wait=0.3)
-    lr.cmd(a='scene', n=3, wait=0.8); check('after Stop the scene with the bass live is recalled', rigs()[bass].get('live') is True and not rigs()[G].get('live'), (rigs()[bass].get('live'), rigs()[G].get('live')))
-    lr.cmd(a='scene', n=1, wait=0.8); settle(); check('...and the one with Nolly', rigs()[G].get('plugin') == NO, rigs()[G].get('plugin'))
+    lr.cmd(a='scene', n=5, wait=0.8); check('after Stop the scene with the bass live is recalled', rigs()[bass].get('live') is True and not rigs()[G].get('live'), (rigs()[bass].get('live'), rigs()[G].get('live')))
+    lr.cmd(a='scene', n=3, wait=0.8); settle(); check('...and the one with Nolly', rigs()[G].get('plugin') == NO, rigs()[G].get('plugin'))
     lr.cmd(a='scene', n=0, wait=0.8); settle(); check('...and the one without the singer, which removes them', singer not in rigs() and rigs()[G].get('plugin') == TK, sorted(rigs()))
     if real: lr.cmd(a='countIn', bars=0, wait=0.2); lr.cmd(a='bandRecord', tag=3, wait=1.0)
     else:    lr.cmd(a='pretendTake', on=True, wait=0.3)
     before = band_now()
-    lr.cmd(a='scene', n=2, wait=0.6); notice = places()['notice']
+    lr.cmd(a='scene', n=4, wait=0.6); notice = places()['notice']
     check('a second take; a scene with a singer more: refused with "This scene adds %s. Press Stop first."' % singerName, notice == 'This scene adds %s. Press Stop first.' % singerName and band_now() == before and running(), notice)
     if real: lr.cmd(a='bandStop', tag=4, wait=1.5)
     else:    lr.cmd(a='pretendTake', on=False, wait=0.3)
-    lr.cmd(a='scene', n=2, wait=0.8); settle(); check('after Stop it is recalled: the singer is back', len(rigs()) == len(json.loads(before)) + 1, sorted(rigs()))
+    lr.cmd(a='scene', n=4, wait=0.8); settle(); check('after Stop it is recalled: the singer is back', len(rigs()) == len(json.loads(before)) + 1, sorted(rigs()))
     r = choose(G, NO); check('and Nolly is chosen from a phone', r.get('plugin') == NO, r.get('plugin'))
 
     say('\n== 7b. the same with a real take')
-    choose(G, TK); lr.cmd(a='scene', n=4, wait=0.8); settle(); before = band_now()   # (the band as scene 5 has it; the singer is here again)
+    choose(G, TK); lr.cmd(a='scene', n=6, wait=0.8); settle(); before = band_now()   # (the band as scene 5 has it; the singer is here again)
     def recording(): return lr.get('/state')['band'].get('recordingBand') is True
     lr.cmd(a='countIn', bars=0, wait=0.2); lr.cmd(a='bandRecord', tag=5, wait=1.0)
     if not recording():
         say('        NOT CHECKED: no take could start (%s)' % (lr.get('/state')['band'].get('result') or {}).get('message'))
     else:
-        lr.cmd(a='scene', n=1, wait=0.5); notice = places()['notice']; same = band_now() == before
+        lr.cmd(a='scene', n=3, wait=0.5); notice = places()['notice']; same = band_now() == before
         r = choose(G, NO, wait=False); p = places('picture %d %d' % (G, was)); still = recording()
         if still:
             check('a scene with another plugin, another plugin from a phone and a picture: all refused, the take running', notice.startswith('This scene changes') and same and r.get('plugin') == TK and p['lastMove'] == 'refused', (notice, same, r.get('plugin'), p['lastMove']))
-            lr.cmd(a='param', id=G, i=REVERB, v=0.2, wait=0.3); lr.cmd(a='scene', n=4, wait=0.8)
+            lr.cmd(a='param', id=G, i=REVERB, v=0.2, wait=0.3); lr.cmd(a='scene', n=6, wait=0.8)
             if recording(): check('the scene of the band as it is: applied, the take running on', abs(reverb(G) - SET_TO) < 0.01, reverb(G))
             else:           say('        NOT CHECKED: the take ended by itself before the scene was recalled (the Mac\'s audio stopped)')
         else:
@@ -299,6 +354,8 @@ try:
     say('        three more saves: %s ms' % ', '.join('%.1f' % x for x in t))
     r = choose(D, SD); check('Superior Drummer chosen again: it loads with its set, and the list is empty', r.get('plugin') == SD and not r.get('error') and r.get('kept') == [], (r.get('plugin'), r.get('error'), r.get('kept')))
     check('the copy is alive at the end', subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()[:1] not in ('', 'Z'))
+except OnlyThis:
+    pass
 finally:
     lr.stop()
 
@@ -306,9 +363,8 @@ time.sleep(0.5)
 changed = [f for f in SHARED if meaning(f, open(f, 'rb').read()) != meaning(f, shared_before[f])]
 box = [f for f in changed if f.endswith('/BoxState')]
 for f in box:
-    say('        Superior Drummer wrote %s (%d bytes, was %d): put back as it was found' % (f.replace(HOME + '/Library/', ''), os.path.getsize(f), len(shared_before[f])))
-    open(f, 'wb').write(shared_before[f])
-check('the plugins\' own files are as they were (%d files; BoxState apart, which Superior Drummer writes when it is unloaded)' % len(SHARED), [f for f in changed if f not in box] == [], [f.replace(HOME + '/Library/', '') for f in changed if f not in box])
+    say('        Superior Drummer wrote %s (%d bytes, was %d): left as the plugin wrote it' % (f.replace(HOME + '/Library/', ''), os.path.getsize(f), len(shared_before[f])))
+check('the plugins\' own files are as they were (%d files; and BoxState, which Superior Drummer writes when it is unloaded and which is only reported)' % (len(SHARED) - 1), [f for f in changed if f not in box] == [], [f.replace(HOME + '/Library/', '') for f in changed if f not in box])
 
 say('\n%s' % ('all passed' if not fails else '%d FAILED:\n  ' % len(fails) + '\n  '.join(fails)))
 sys.exit(1 if fails else 0)
