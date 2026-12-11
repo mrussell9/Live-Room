@@ -146,7 +146,7 @@ Built (`Engine::choosePlugin`, 0763eb7): when a person's choice replaces a plugi
 | Who | What |
 |---|---|
 | **stage-artist** | A second catalogue in `stage.json`'s format: the plate, and `eq.stand`, `stand2`, `stand3`, `amp`, `board`, `lead`, `kit`, `keys`, `mic`, `mic2`. 58 layers. Then 19 cut-outs for the sidebar. Agreed 2026-12-10. Models, materials and scripts are reused; no live-room layer can be, because the view differs |
-| **architect** | `stage::Catalogue::read` must take a catalogue that is not the eight places. Say where a second `stage::Art` sits in the memory budget: the two rooms are never both needed at full size |
+| **architect** | `stage::Catalogue::read` must take a catalogue that is not the eight places. Say where a second `stage::Art` sits in the memory budget: the two rooms are never both needed at full size. *Answered 2026-12-11:* only one room's pictures are decoded at a time, and the two together may cost at most **170 MB at a 1440 x 900 Retina window** and 250 MB on a 5K screen, over the app with neither room, and must be level after twenty more visits to each. The first figure was 150 MB; it changed because the two rooms on the real pictures peak at 159 MB (the pieces pass 53 MB through malloc at each visit to the live room), settle at 137 to 146 and stay level. Putting the pieces in mapped memory is the way back under 150 if it is ever needed (`docs/stage-photoreal-plan.md` 10.3) |
 | **plugin-host** | `setPicture (Member&, int model)`, refused during a take. T6's kept settings. Plugin menus and places as in S |
 | **ux-designer** | The view, the sidebar (from `StagePanel::Inspector`'s rows), the plugin list, Add player, the strip card's button |
 
