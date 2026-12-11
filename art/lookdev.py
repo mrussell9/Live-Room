@@ -315,7 +315,7 @@ def apply(B, G, scene, tex):
     env = wn.nodes.new("ShaderNodeTexEnvironment")
     env.image = bpy.data.images.load(os.path.join(tex, "comfy_cafe_2k.hdr"))
     bg = wn.nodes.new("ShaderNodeBackground")
-    bg.inputs["Strength"].default_value = float(os.environ.get("LOOKDEV_HDRI", "0.12"))
+    bg.inputs["Strength"].default_value = float(os.environ.get("LOOKDEV_HDRI", "0.03"))
     wo = wn.nodes.new("ShaderNodeOutputWorld")
     wn.links.new(env.outputs["Color"], bg.inputs["Color"])
     wn.links.new(bg.outputs["Background"], wo.inputs["Surface"])
@@ -406,7 +406,7 @@ def apply(B, G, scene, tex):
     cf.visible_camera = False
     scene.view_settings.view_transform = "Filmic"
     scene.view_settings.look = os.environ.get("LOOKDEV_LOOK", "Medium High Contrast")
-    scene.view_settings.exposure = float(os.environ.get("LOOKDEV_EXPOSURE", str(scene.view_settings.exposure)))
+    scene.view_settings.exposure = float(os.environ.get("LOOKDEV_EXPOSURE", "-1.0"))
     scene.cycles.max_bounces, scene.cycles.diffuse_bounces, scene.cycles.glossy_bounces = 8, 4, 4
     scene.cycles.sample_clamp_indirect = 8.0
     scene.cycles.blur_glossy = 0.6
@@ -581,7 +581,7 @@ def apply(B, G, scene, tex):
     back_edge = rz["centre"][1] + rz["size"][1] / 2
     for k, f in enumerate([f for f in R["foreground"] if f["kind"] == "overhead"]):
         b, m = Vector(f["base"]), Vector(f["mic"])
-        top = b + Vector((0, 0, 1.75))
+        top = b + Vector((0, 0, f.get("pole", 1.75)))
         n = (top - m).normalized()
         oj = pedals.marker(RS, "overhead_%d" % k, tuple(m - Vector((0, 0, 0.024))), n.to_track_quat("Z", "Y").to_euler())
         under = lambda t, sag=0.0: tuple(m + (top - m) * t - Vector((0, 0, 0.022 + sag)))
@@ -591,9 +591,10 @@ def apply(B, G, scene, tex):
         sx = sock.matrix_world.translation.x
         pedals.lead(RS, "lead_overhead", oj, sock,
                     [under(0.35, 0.012), under(0.7, 0.012), under(0.95), pole(top.z - 0.1), pole(1.3), pole(0.75),
-                     (b.x + side * 0.05, b.y + 0.06, 0.38), (b.x + side * 0.06, b.y + 0.1, None),
-                     (b.x + side * 0.07, back_edge - 0.03, None), (b.x + side * 0.072, back_edge + 0.006, rz["size"][2] + 0.008),
-                     (b.x + side * 0.075, back_edge + 0.045, rz["size"][2] * 0.5), (b.x + side * 0.08, back_edge + 0.14), (sx + (0.12 if b.x > 0 else -0.12), by - 0.3),
+                     (b.x + side * 0.05, b.y + 0.06, b.z + 0.18), (b.x + side * 0.06, b.y + 0.1, None),
+                     *([(b.x + side * 0.07, back_edge - 0.03, None), (b.x + side * 0.072, back_edge + 0.006, rz["size"][2] + 0.008),
+                        (b.x + side * 0.075, back_edge + 0.045, rz["size"][2] * 0.5)] if b.z > 0.05 else []),          # (a stand on the riser; else along the floor)
+                     (b.x + side * 0.08, back_edge + 0.14), (sx + (0.12 if b.x > 0 else -0.12), by - 0.3),
                      floor_below(sock)], kind_a="xlr", kind_b="xlr")
 
     strip_logos()
@@ -616,14 +617,29 @@ def apply(B, G, scene, tex):
 
 # where the makers' names are painted on the downloaded guitars' colour maps: (material, map size, x0, y0, x1, y1),
 # in pixels from the top left. Each area is filled with its own background colour wherever it differs from it.
-LOGOS = [("stratLow", 4096, 240, 2632, 580, 2760, 0.18),          # headstock: the maker's script, the model name, country
-         ("NeckMaterial", 2048, 362, 1515, 448, 1800, 0.09),       # bass headstock: script and model name (faint print)
-         ("MainBake", 2048, 1555, 640, 1712, 960, 0.18),           # Les Paul headstock face: the maker's and model's names
-         ("SmallbitsBake", 2048, 1610, 45, 1900, 178, 0.18)]       # its truss-rod cover: the model's name
+# (material, picture size, x0, y0, x1, y1 from the top left, how): "all" replaces the whole area, "dark" and "light" only what
+# is that much darker or lighter than the area's own middle colour; filled in along the grain, across or (", up") down the picture.
+# The lettering is in the roughness and normal pictures too, so every picture of the material is cleared over the same pixels.
+LOGOS = [("stratLow", 4096, 240, 2632, 420, 2700, "dark 0.10"),              # headstock: model name, country
+         ("stratLow", 4096, 392, 2648, 570, 2752, "dark 0.10"),              # the maker's script
+         ("NeckMaterial", 2048, 374, 1505, 436, 1788, "dark 0.10 up"),       # bass headstock: script and model name
+         ("NeckMaterial", 2048, 216, 1658, 244, 1772, "dark 0.10 up"),       # the serial number on its back
+         ("MainBake", 2048, 1552, 630, 1718, 952, "all"),                    # single-cutaway headstock: the maker's and model's names
+         ("SmallbitsBake", 2048, 1610, 45, 1910, 182, "all"),                # its truss-rod cover
+         ("SmallbitsBake", 2048, 800, 752, 858, 908, "all"),                 # the tuners' maker
+         ("Material_003_1001", 4096, 1056, 3500, 1316, 3680, "all"),         # semi-hollow headstock: the maker's name
+         ("Material_003_1001", 4096, 1106, 3220, 1236, 3424, "all"),         # and its inlay
+         ("Material_003_1001", 4096, 34, 2950, 126, 3545, "all"),            # the plate by the tailpiece
+         ("Material_003_1001", 4096, 3700, 3532, 3796, 3652, "all"),         # the label inside
+         ("KeyboardMaterial", 2048, 500, 830, 538, 950, "all"),              # the keyboard's maker
+         ("KeyboardMaterial", 2048, 1400, 705, 1492, 1048, "all"),           # and again, only embossed (normal map), on its back panel
+         ("Material_003_1001", 4096, 400, 2560, 630, 2760, "all"),           # semi-hollow: country and serial number, back of the headstock
+         ("Material", 2048, 1018, 16, 1130, 68, "light 0.10"),               # white bass: a name scratched on the headstock's back
+         ("Material", 2048, 84, 208, 192, 254, "light 0.10")]                # and on its front
 
 
 def strip_logos():
-    done = set()
+    done, mask = set(), {}
     for m in bpy.data.materials:
         base = m.name.split(".")[0]
         spots = [L for L in LOGOS if L[0] == base]
@@ -635,34 +651,57 @@ def strip_logos():
         node = bsdf.inputs["Base Color"].links[0].from_node
         while node.type != "TEX_IMAGE" and node.inputs and any(i.is_linked for i in node.inputs):
             node = next(i for i in node.inputs if i.is_linked).links[0].from_node
-        if node.type != "TEX_IMAGE" or node.image is None or node.image.name in done:
+        if node.type != "TEX_IMAGE" or node.image is None:
             continue
-        im = node.image
-        W, H = im.size
-        px = np.empty(W * H * 4, np.float32)
-        im.pixels.foreach_get(px)
-        px = px.reshape(H, W, 4)
-        for _, size, x0, y0, x1, y1, thr in spots:
-            if W != size:
+        colour = node.image
+        rest = [n.image for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image is not None and n.image != colour]
+        for im in [colour] + rest:                         # the colour first: it says where the letters are
+            if im.name in done:
                 continue
-            r0, r1 = H - y1, H - y0                     # Blender's rows run from the bottom
-            area = px[r0:r1, x0:x1, :3]
-            med = np.median(area.reshape(-1, 3), axis=0)
-            diff = np.abs(area - med).sum(axis=2) > thr
-            m2 = diff.copy()                              # grow the mask a little to take the soft edges
-            for dy in (-2, -1, 1, 2):
-                m2 |= np.roll(diff, dy, 0)
-            for dx in (-2, -1, 1, 2):
-                m2 |= np.roll(diff, dx, 1)
-            keep = area[~m2]
-            fill = keep.mean(0) if len(keep) else med
-            noise = (np.random.default_rng(3).random(area.shape[:2] + (1,)) - 0.5) * 0.02
-            area[m2] = (fill + noise[m2]).clip(0, 1)
-            px[r0:r1, x0:x1, :3] = area
-            print("LOGO: cleared %d px in %s (%s)" % (int(m2.sum()), im.name, base))
-        im.pixels.foreach_set(px.ravel())
-        im.update()
-        done.add(im.name)
+            W, H = im.size
+            px = np.empty(W * H * 4, np.float32)
+            im.pixels.foreach_get(px)
+            px = px.reshape(H, W, 4)
+            top = px[::-1]                                # Blender's rows run from the bottom
+            count = 0
+            for L in spots:
+                _, size, x0, y0, x1, y1, how = L
+                if colour.size[0] != size:
+                    continue
+                k = W / size
+                a = top[round(y0 * k):round(y1 * k), round(x0 * k):round(x1 * k), :3]
+                if how == "all":
+                    hit = np.ones(a.shape[:2], bool)
+                    hit[:2], hit[-2:], hit[:, :2], hit[:, -2:] = False, False, False, False
+                elif im is colour:
+                    away = (a - np.median(a.reshape(-1, 3), axis=0)).sum(2)
+                    hit = (away > float(how.split()[1])) if how.startswith("light") else (away < -float(how.split()[1]))
+                    for _ in range(3 if size < 4096 else 5):                 # the soft edges too
+                        g = hit.copy()
+                        g[1:] |= hit[:-1]; g[:-1] |= hit[1:]; g[:, 1:] |= hit[:, :-1]; g[:, :-1] |= hit[:, 1:]
+                        hit = g
+                    mask[L] = hit
+                else:
+                    if L not in mask:
+                        continue
+                    h0 = mask[L]
+                    hit = h0[(np.arange(a.shape[0]) * h0.shape[0] // a.shape[0])][:, (np.arange(a.shape[1]) * h0.shape[1] // a.shape[1])]
+                b, h = (a.transpose(1, 0, 2), hit.T) if how.endswith("up") else (a, hit)
+                grain = np.random.default_rng(3).normal(0, 0.006 if im is colour else 0.0, b.shape[:2] + (1,))
+                good = b[~h]
+                for r in range(b.shape[0]):
+                    ok = np.flatnonzero(~h[r])
+                    bad = np.flatnonzero(h[r])
+                    if len(bad):
+                        for c in range(3):
+                            b[r, bad, c] = np.interp(bad, ok, b[r, ok, c]) if len(ok) else np.median(good[:, c])
+                        b[r, bad] = (b[r, bad] + grain[r, bad]).clip(0, 1)
+                count += int(hit.sum())
+            done.add(im.name)
+            if count:
+                im.pixels.foreach_set(px.ravel())
+                im.update()
+                print("LOGO: cleared %d px in %s (%s)" % (count, im.name, base))
 
 
 def per_view(scene, cam, v, focus=(0.0, 6.0, 0.9), fstop=4.5):

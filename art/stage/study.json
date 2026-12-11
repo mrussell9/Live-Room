@@ -52,7 +52,7 @@
     { "id": "rug.g2", "centre": [2.70, 3.40], "size": [2.30, 2.50], "z": 0.0, "turn": 0, "plain": "slate" }
   ],
   "rugsNote": "2026-12-09, after the owner's reference photos: few large rugs, square to the room, each holding a whole zone: a Persian under the kit on the riser, plain slate-blue low-pile rugs of our own holding Front left's and Front right's gear (the same rug, mirrored, each with its own wear; both 25 cm nearer the camera than the first right rug, to clear the bass board on the left and Middle right's board on the right); every other floor place on bare wood (2026-12-09, the owner: symmetry; 8 places). stage_study.py checks every spot and every board variant is wholly on one rug or off them all.",
-  "boards": { "note": "where each place's pedalboard lies (art/pedals.py board_pose): forward of the stand, to its right, and an optional turn off square", "b1": { "forward": 0.55, "side": -0.15 }, "g2": { "side": -0.12 }, "k1": { "side": -0.30 },
+  "boards": { "note": "where each place's pedalboard lies (art/pedals.py board_pose): forward of the stand, to its right, and an optional turn off square", "b1": { "forward": 0.55, "side": -0.15 }, "g2": { "side": -0.12, "ampVia": [[1.78, 3.62], [2.05, 3.74], [2.50, 3.75], [2.90, 3.84]] }, "k1": { "side": -0.30 },
               "v1": { "forward": 0.55, "side": 0.0, "ampVia": [[-0.42, 3.62], [-0.40, 3.95], [-0.60, 4.20], [-1.00, 4.22]] },
               "v2": { "forward": 0.55, "side": 0.0, "ampVia": [[0.40, 4.15]] }, "m1": { "ampVia": [[2.60, 5.85], [3.05, 5.90]] } },
 
@@ -96,8 +96,8 @@
     { "id": "g1", "place": "l2", "name": "Front left", "where": "Left arm, at the front, on the left slate rug", "takes": "anyone but a drummer", "kind": "floor", "spots": [
       { "id": "g1.stand", "kind": "stand", "pos": [-2.60, 3.45, 0.0], "yaw": 56 },
       { "id": "g1.amp", "kind": "amp", "pos": [-3.40, 4.10, 0.0], "yaw": 54 },
-      { "id": "g1.mic", "kind": "mic", "pos": [-1.85, 4.25, 0.0], "yaw": 0 },
-      { "id": "g1.keys", "kind": "keys", "pos": [-2.50, 3.70, 0.0], "yaw": -80 } ] },
+      { "id": "g1.mic", "kind": "mic", "pos": [-2.65, 4.10, 0.0], "yaw": 0 },
+      { "id": "g1.keys", "kind": "keys", "pos": [-2.10, 3.70, 0.0], "yaw": -90 } ] },
     { "id": "v1", "place": "l3", "name": "Front middle left", "where": "The front row's middle, left of the line to the kit", "takes": "anyone but a drummer", "kind": "floor", "spots": [
       { "id": "v1.mic", "kind": "mic", "pos": [-0.70, 2.90, 0.0], "yaw": -45 },
       { "id": "v1.stand", "kind": "stand", "pos": [-1.20, 4.05, 0.0], "yaw": 55 },
@@ -111,12 +111,12 @@
     { "id": "g2", "place": "r2", "name": "Front right", "where": "Right arm, at the front, on the right slate rug (the mirror of Front left)", "takes": "anyone but a drummer", "kind": "floor", "spots": [
       { "id": "g2.stand", "kind": "stand", "pos": [2.60, 3.45, 0.0], "yaw": -56 },
       { "id": "g2.amp", "kind": "amp", "pos": [3.40, 4.10, 0.0], "yaw": -54 },
-      { "id": "g2.mic", "kind": "mic", "pos": [1.85, 4.25, 0.0], "yaw": 0 },
-      { "id": "g2.keys", "kind": "keys", "pos": [2.50, 3.70, 0.0], "yaw": 80 } ] },
+      { "id": "g2.mic", "kind": "mic", "pos": [2.65, 4.10, 0.0], "yaw": 0 },
+      { "id": "g2.keys", "kind": "keys", "pos": [2.10, 3.70, 0.0], "yaw": 90 } ] },
     { "id": "m1", "place": "r4", "name": "Middle right", "where": "Right arm, between Front right and Back right, its amp against the right wall", "takes": "anyone but a drummer", "kind": "floor", "spots": [
       { "id": "m1.stand", "kind": "stand", "pos": [3.05, 5.35, 0.0], "yaw": -90 },
       { "id": "m1.amp", "kind": "amp", "pos": [3.55, 5.65, 0.0], "yaw": -90 },
-      { "id": "m1.mic", "kind": "mic", "pos": [1.95, 4.95, 0.0], "yaw": 0 },
+      { "id": "m1.mic", "kind": "mic", "pos": [3.06, 4.87, 0.0], "yaw": 0, "footprint": [0.42, 0.42, 1.8] },
       { "id": "m1.keys", "kind": "keys", "pos": [3.55, 5.45, 0.0], "yaw": 90 } ] },
     { "id": "k1", "place": "r1", "name": "Back right", "where": "Right arm, beside the riser, its amp against the back wall", "takes": "anyone but a drummer", "kind": "floor", "spots": [
       { "id": "k1.keys", "kind": "keys", "pos": [2.45, 6.15, 0.0], "yaw": 180 },
@@ -127,8 +127,8 @@
 
   "foreground": [
     { "id": "boothGlass", "kind": "window", "x": [1.55, 2.55], "z": [1.10, 2.10], "y": 8.50 },
-    { "id": "oh.d1.L", "kind": "overhead", "base": [-1.05, 6.85, 0.20], "mic": [-0.42, 6.05, 1.95] },
-    { "id": "oh.d1.R", "kind": "overhead", "base": [1.05, 6.85, 0.20], "mic": [0.42, 6.05, 1.95] }
+    { "id": "oh.d1.L", "kind": "overhead", "base": [-1.37, 6.70, 0.0], "pole": 1.95, "mic": [-0.42, 6.05, 1.98], "legs": [0.26, 180] },
+    { "id": "oh.d1.R", "kind": "overhead", "base": [1.37, 6.70, 0.0], "pole": 1.95, "mic": [0.42, 6.05, 1.98], "legs": [0.26, 0] }
   ],
 
   "band": { "d1.kit": "drums_blue", "b1.stand": "pjbass", "b1.amp": "darkglass_8x10_b7k", "g1.stand": "strat", "g1.amp": "toneking_cream",
@@ -136,7 +136,13 @@
   "bands": {
     "note": "other bands for the study (LIVEROOM_BAND=<name>); 'band' above is the approved six. eight: the owner's full band (2026-12-09). live0: the live room's prototype (phase L0): guitar 1's Strat, cream Tone King and its board, and the Front middle left mic. fullest and fullestSwapped: every floor place with a stand, an amp, a board and a mic, the amps swapped between the two, for the place, lead and rug checks at the room's fullest",
     "eight": { "d1.kit": "drums_blue", "b1.stand": "pjbass", "b1.amp": "darkglass_8x10_b7k", "g1.stand": "strat", "g1.amp": "toneking_cream",
-               "v1.mic": "mic", "v2.mic": "mic", "g2.stand": "lespaul", "g2.amp": "nolly_crunch_lead", "m1.stand": "acoustic", "k1.keys": "keys" },
+               "v1.mic": "mic", "v2.mic": "mic", "g2.stand": "lespaul", "g2.amp": "nolly_crunch_crunch", "m1.stand": "acoustic", "k1.keys": "keys" },
+    "five": { "d1.kit": "drums_blue", "b1.stand": "pjbass", "b1.amp": "darkglass_2x10_b7k", "g1.stand": "strat", "g1.amp": "toneking_cream",
+              "v1.mic": "mic", "g2.stand": "lespaul", "g2.amp": "nolly_crunch_crunch" },
+    "full8": { "d1.kit": "drums_blue", "b1.stand": "pjbass", "b1.amp": "darkglass_8x10_b7k", "b1.mic": "mic", "g1.stand": "strat", "g1.amp": "toneking_cream", "g1.mic": "mic",
+               "v1.stand": "lespaul", "v1.amp": "nolly_rhythm_rhythm", "v1.mic": "mic", "v2.stand": "strat", "v2.amp": "toneking_turquoise", "v2.mic": "mic",
+               "g2.stand": "lespaul", "g2.amp": "nolly_crunch_crunch", "g2.mic": "mic", "m1.stand": "es335", "m1.amp": "toneking_red", "m1.mic": "mic",
+               "k1.keys": "keys", "k1.mic": "mic" },
     "live0": { "g1.stand": "strat", "g1.amp": "toneking_cream", "v1.mic": "mic" },
     "fullest": { "d1.kit": "drums_blue", "b1.stand": "pjbass", "b1.amp": "darkglass_8x10_b7k", "b1.mic": "mic", "g1.stand": "strat", "g1.amp": "nolly_crunch_lead", "g1.mic": "mic",
                "v1.stand": "lespaul", "v1.amp": "darkglass_8x10_vdu", "v1.mic": "mic", "v2.stand": "strat", "v2.amp": "nolly_rhythm_rhythm", "v2.mic": "mic",
@@ -151,7 +157,7 @@
 
   "views": {
     "note": "heading: degrees about Z, 0 looks into the room (+Y) at the kit, 90 looks left (-X). pitch: degrees, negative looks down. width: render width (default from the command line).",
-    "home_a": { "pos": [0.0, 0.45, 1.50], "heading": 0, "pitch": -7, "lens": 18, "what": "home: from the open end, 1.5 m, 18 mm" },
+    "home_a": { "pos": [0.0, 0.30, 1.50], "heading": 0, "pitch": -9, "lens": 17, "what": "home: from the open end, 1.5 m, 17 mm (2026-12-10: 0.15 m back and wider, so the front amps clear the edges)" },
     "home_b": { "pos": [0.0, 0.30, 1.60], "heading": 0, "pitch": -8, "lens": 20, "what": "home: a step back and a little higher, 20 mm" },
     "home_c": { "pos": [0.0, 0.90, 1.40], "heading": 0, "pitch": -6, "lens": 17, "what": "home: a step in and lower, 17 mm" },
     "p_drums": { "pos": [0.55, 7.55, 1.75], "heading": 172, "pitch": -27, "lens": 24, "what": "drums: from behind the drummer, over the right shoulder" },

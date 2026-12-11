@@ -392,7 +392,7 @@ class Shapes:
             ink = "#262528" if silver else ink
             self.slab("pedal_body", w, d, .0055, self.edge(.0026, .002, h, 5, .001), self.pbr("dg_polished", (0.60, 0.59, 0.60), rough=0.17, metallic=0.95), seg=8)
             face = self.brushed("dg_face_silver", lin("#C4C2C4"), 0.36, metallic=0.4, grain=0.04) if silver else self.pbr("dg_face_black", lin("#3D3B3E"), rough=0.48, metallic=0.2)
-            self.slab("pedal_plate", w - .0076, d - .0076, .0026, [(0, h - .0003), (0, h + .0003), (.0003, h + .0005)], face, seg=4, bottom=False)
+            self.slab("pedal_plate", w - .0076, d - .0076, .0026, [(0, h - .0003), (0, h + .0003), (.0003, h + .0005)], face, seg=4, bottom=False, smooth=30)   # (30: its flat face shaded flat, not as one with its edge)
             h += .0005
         else:
             h, lamp = 0.046, (0.45, 0.62, 1.0)

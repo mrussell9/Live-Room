@@ -258,6 +258,7 @@ def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, see
         mid = (A + B) / 2 + (M.to_3x3() @ Vector((0, 0.022 + 0.1 * span, 0))) + Vector((0, 0, lift * 0.3))
         leads.append(lead(RS, "patch", out, nxt, [tuple(mid)], r=0.0026, kind_a=plug, kind_b=plug, step=0.004))
     first, last = chain[0][0], chain[-1][1]
+    over_edge = lambda x: (*W(x, bd / 2 + 0.016), deck_top(bd / 2) + 0.012)   # clear of the deck's far edge, then down to the floor
     back = bd / 2 + 0.07                                         # just off the deck, behind the pedals
     if amp is not None:
         target = [o for o in amp.children_recursive if o.name.startswith("amp_input")][0]
@@ -275,7 +276,7 @@ def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, see
         Fb = Mi @ Vector((F.x, F.y, 0))
         out_x = jack_of(last)[0]
         ob = Mi @ out_x
-        via = [W(ob.x + 0.02, back)]
+        via = [over_edge(ob.x + 0.008), W(ob.x + 0.02, back)]
         if amp_via:
             via += [tuple(p) for p in amp_via]
         elif Fb.y < back - 0.05:                                    # the amp is behind the board: round its right end
@@ -303,7 +304,7 @@ def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, see
         lb = Mi @ Vector((land.x, land.y, 0))
         if lb.y < back - 0.05:                                    # round the board's left end to its back
             via += [W(min(-bw / 2 - 0.1, lb.x - 0.05), min(lb.y, -bd / 2 - 0.06)), W(-bw / 2 - 0.1, 0.0), W(-bw / 2 - 0.07, back - 0.02)]
-        via += [W(ib.x - 0.03, back)]
+        via += [W(ib.x - 0.03, back), over_edge(ib.x - 0.008)]
         leads.append(lead(RS, "lead_in", guitar, first, via, kind_b=end))
     return chain, leads
 
@@ -565,7 +566,7 @@ GUITAR_JACKS = {
     "pjbass": ((0.085, 0.006, 0.054), (0.2, -0.9, -0.4)),
     "lespaul": ((0.128, 0.0475, 0.058), (0.65, 0.0, -0.76)),
     "es335": ((0.13, -0.03, 0.06), (0.3, -0.9, -0.3)),
-    "acoustic": ((0.0, 0.03, -0.005), (0.0, 0.0, -1.0)),
+    "acoustic": ((-0.0075, 0.048, 0.0), (0.0, 0.0, -1.0)),    # the strap button at its foot
 }
 
 

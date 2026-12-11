@@ -18,7 +18,8 @@ LIBRARY = {
     "strat":       dict(file="Guitar/Stratocaster/stratocaster.glb", kind="guitar", length=0.99),
     "lespaul":     dict(file="Guitar/LesPaul/epiphone_les_paul_standard.glb", kind="guitar", length=1.0),
     "es335":       dict(file="Guitar/ES335/gibson_es-335_bigsby_cherry_electric_guitar.glb", kind="guitar", length=1.05),
-    "acoustic":    dict(file="Guitar/Acoustic/acoustic_guitar.glb", kind="guitar", length=1.03),
+    "acoustic":    dict(file="Guitar/Acoustic/acoustic_guitar.glb", kind="guitar", length=1.03,
+                        remove=("Legs_", "Pading", "Joint_", "Bar_")),     # it comes on a wooden stand of its own
     "pjbass":      dict(file="Bass/PJBass/fender_pj_bass.glb", kind="guitar", length=1.17),
     "pbass":       dict(file="Bass/PBass/percussion_bass_guitar.glb", kind="guitar", length=1.17),
     "ric4001":     dict(file="Bass/Rickenbacker4001/rickenbacker_4001.glb", kind="guitar", length=1.14),

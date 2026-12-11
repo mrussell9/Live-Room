@@ -651,13 +651,14 @@ def build_foreground():
         parts = []
         if f["kind"] == "overhead":
             b, m = Vector(f["base"]), Vector(f["mic"])
-            top = b + Vector((0, 0, 1.75))
+            top = b + Vector((0, 0, f.get("pole", 1.75)))
             parts.append(rod(f["id"] + "_pole", b + Vector((0, 0, 0.05)), top, 0.013, M_METAL, role="fg"))
             parts.append(rod(f["id"] + "_boom", top, m, 0.009, M_METAL, role="fg"))
             parts.append(rod(f["id"] + "_mic", m, m + (m - top).normalized() * 0.16, 0.02, M_METAL, role="fg"))
+            spread, turn = f.get("legs", [0.32, math.degrees(0.4)])          # how far its feet reach, and the first one's direction
             for a in range(3):
-                ang = a * 2 * math.pi / 3 + 0.4
-                parts.append(rod(f["id"] + "_leg%d" % a, b + Vector((0, 0, 0.35)), b + Vector((0.32 * math.cos(ang), 0.32 * math.sin(ang), 0.0)), 0.009, M_METAL, role="fg"))
+                ang = a * 2 * math.pi / 3 + math.radians(turn)
+                parts.append(rod(f["id"] + "_leg%d" % a, b + Vector((0, 0, 0.35)), b + Vector((spread * math.cos(ang), spread * math.sin(ang), 0.0)), 0.009, M_METAL, role="fg"))
         elif f["kind"] == "tallStand":
             b, m = Vector(f["base"]), Vector(f["mic"])
             parts.append(rod(f["id"] + "_pole", b, m, 0.011, M_METAL, role="fg"))

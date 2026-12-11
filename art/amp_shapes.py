@@ -1,7 +1,7 @@
 """The amps themselves (2026-12-10, rebuilt so that each looks like the one in its plugin): the Tone King combo in five
 colours, Archetype Nolly's four heads and four cabs, Darkglass's 2x10 pair and 8x10.
 
-    LIVEROOM_NEW_AMPS=1                            # amps.install(RS, tex) then puts these in place: same names, same jacks
+    # the default since 2026-12-10 (LIVEROOM_NEW_AMPS=0: the amps before): amps.install(RS, tex) then puts these in place: same names, same jacks
     amp_shapes.build(name)                         # the shapes alone as plain numbers, without Blender
     python3 art/amp_shapes.py                      # (any Python with numpy) triangles and picture memory of every amp
     python3 art/amp_shapes.py --boxes              # their sizes into art/stage/gear_shapes.json, for the room's file
@@ -132,8 +132,8 @@ def tile_cloth_striped(n=512):
     j, fy = np.floor(y).astype(int), y % 1 - 0.5
     cord = np.sqrt(np.clip(1 - (fy / 0.47) ** 2, 0, 1))
     twist = 0.5 + 0.5 * np.cos(2 * pi * (u * 52 + fy * 1.1 * np.where(j % 2, 1, -1)))
-    c = np.where(j % 4 == 3, 0.19, np.where(j % 4 == 1, 0.27, 0.33)) * (0.62 + 0.38 * twist) * (0.55 + 0.45 * cord)
-    return dict(size=(0.066, 0.066), height=cord * 0.25 + 0.10 * twist * cord, colour=grey(c), alpha=0.22 + 0.42 * step(0.15, 0.7, cord))
+    c = np.where(j % 4 == 3, 0.52, np.where(j % 4 == 1, 0.68, 0.82)) * (0.62 + 0.38 * twist) * (0.55 + 0.45 * cord)
+    return dict(size=(0.066, 0.066), height=cord * 0.25 + 0.10 * twist * cord, colour=grey(c), alpha=0.14 + 0.34 * step(0.15, 0.7, cord))
 
 
 def tile_cloth_black(n=512):
@@ -263,7 +263,7 @@ MATS = {
     "amp_black": M((.014, .014, .015), .45), "amp_gap": M((.003, .003, .003), .9), "amp_rubber": M((.018, .018, .018), .75),
     "knob_ivory2": M("#E6E0CA", .34, clearcoat=.25), "knob_white2": M("#F1F0EC", .32, clearcoat=.25), "knob_black2": M((.012, .012, .013), .30, clearcoat=.2),
     "knob_spun": M((.055, .055, .058), .27, .85), "amp_ink_dark": M((.012, .012, .012), .5), "amp_ink_white": M((.80, .80, .78), .5), "amp_ink_cream": M("#D8CDA8", .5),
-    "lamp_pearl": M((.80, .80, .76), .12, glow=(1.0, .93, .80), strength=1.2), "rocker_red": M((.42, .010, .008), .22, glow=(1.0, .05, .03), strength=.9),
+    "lamp_pearl": M((.80, .80, .76), .12, glow=(1.0, .93, .80), strength=.6), "rocker_red": M((.42, .010, .008), .22, glow=(1.0, .05, .03), strength=.22),
     "valve_glass2": M((.35, .37, .40), .04, alpha=.16), "valve_grey": M((.10, .10, .11), .45, .7), "valve_silver": M((.55, .55, .56), .2, 1.0),
     "valve_hot": M((1, .42, .12), .5, glow=(1.0, .36, .07), strength=14.0),
     "transformer_black": M((.020, .020, .021), .42, .3), "transformer_pale": M((.50, .50, .49), .35, .6), "chassis_grey": M((.30, .30, .31), .4, .8), "chassis_dark": M((.02, .02, .02), .5, .6),
