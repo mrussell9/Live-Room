@@ -1562,6 +1562,7 @@ String Remote::describeBand() const
                 set (row, "outBusesOn", on);
             }
             set (row, "error", m->loadError);
+            set (row, "errorKind", m->loadFailure == LoadFailure::missing ? "missing" : m->loadFailure == LoadFailure::failed ? "failed" : "");
 
             const auto stringed = m->type == InstrumentType::guitar || m->type == InstrumentType::bass;
             set (row, "ampKind", ! stringed ? "" : m->followsToneKing() ? "toneking" : (m->followsNolly() || m->followsDarkglass()) ? "nolly" : "");
@@ -1893,6 +1894,10 @@ void Remote::apply (Engine& engine, const var& command)
             thing->toneKingColour = jlimit (0, 3, choice);
 
         engine.touch();
+    }
+    else if (action == "loadAgain" && thing != nullptr)
+    {
+        engine.loadPluginAgain (*thing);   // a plugin that is missing or failed: the same one again, with the settings kept for it
     }
     else if (action == "window" && thing != nullptr && thing->processor() != nullptr)
     {

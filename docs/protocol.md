@@ -55,7 +55,7 @@ Built by `Remote::describeBand` on the message thread 10 times a second (`Remote
   outputs:[{code,name}], plugins:{Drums:[names], Guitar:[...], ...}   (a trailing "\t" marks "advanced" choices)
   members:[{ id, name, what, canAddMic, saved, station, notInRoom,
              rig:[{id,label,type,mic,source,live,db,muted,level,input,inputRight,moduleSound,midiInput,midiInputAway,
-                   plugin,loading,outs,outBuses,outBusesOn,error,ampKind,amp}],
+                   plugin,loading,outs,outBuses,outBusesOn,error,errorKind,ampKind,amp}],
              mix:{output,outputName,db,click,level,available,mono,limiterDb,limiting,sharers:[names],
                   sends:[{id,who,label,mine,db,pan,mutedHere,stereo,level}]} }],
   band:{ song, songs, recording, recordingBand, countingIn, exporting, takeName, elapsed, playing, position, length,
@@ -112,6 +112,7 @@ Dispatched by `Remote::apply`. `owner` = a person's id, `id` = an instrument's i
 
 **Plugins**:
 | `plugin` | `id`, `name` ("" clears) | must be one of `pluginChoices(type)` |
+| `loadAgain` | `id` | a plugin that is missing or failed to load (`errorKind` in the row: `"missing"` not on this Mac, `"failed"` there but would not load, `""` otherwise) is tried again, with the settings kept for it since the band was read; nothing happens for a plugin that is running or loading |
 | `param` | `id`, `i`, `v` 0..1 | `setValueNotifyingHost`, automatable parameters only |
 | `preset` | `id`, `n` | Neural DSP preset file, or Superior Drummer kit preset |
 | `program` | `id`, `n` | `setCurrentProgram` |

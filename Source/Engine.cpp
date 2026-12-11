@@ -1877,6 +1877,13 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
             if (instance == nullptr)
             {
                 member->loadError = error.isNotEmpty() ? error : "Couldn't load plugin";
+
+                // Missing or failed, decided now. A VST3 is a file at a path; anything else is named by an
+                // identifier, and is here if the scan found it. (The settings stay in pendingState either way.)
+                if (const auto& d = *member->plugin; File::isAbsolutePath (d.fileOrIdentifier))
+                    member->loadFailure = File (d.fileOrIdentifier).exists() ? LoadFailure::failed : LoadFailure::missing;
+                else
+                    member->loadFailure = weak->knownPlugins.getTypeForIdentifierString (d.createIdentifierString()) != nullptr ? LoadFailure::failed : LoadFailure::missing;
             }
             else
             {
@@ -1895,6 +1902,18 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
         });
 
     touch();
+}
+
+bool Engine::loadPluginAgain (Member& m)
+{
+    if (! m.plugin || m.loading || m.processor() != nullptr)
+        return false;
+
+    // Copies first: assignPlugin begins by clearing the member's plugin, which resets both of these.
+    const auto description = *m.plugin;
+    const auto settings = m.pendingState;
+    assignPlugin (m, description, settings, true);
+    return true;
 }
 
 Array<PluginDescription> Engine::effectChoices() const
@@ -1927,6 +1946,7 @@ void Engine::clearPlugin (Member& m)
     ++m.loadSerial;
     m.loading = false;
     m.loadError.clear();
+    m.loadFailure = LoadFailure::none;
     m.pendingState.reset();
     m.plugin.reset();
     rebuildHatPedalTable (m);

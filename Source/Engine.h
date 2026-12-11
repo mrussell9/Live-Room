@@ -405,6 +405,13 @@ private:
 };
 
 //==============================================================================
+/*  Why a member's plugin is not running after a load was tried (Member::loadFailure), decided at the moment the
+    load failed. missing: the plugin is not on this computer (its file is not where the band says it is; for a
+    plugin the system names rather than a file, it is not among those found). failed: it is there and would not
+    load. The member keeps its description and its settings either way (Member::plugin, Member::pendingState),
+    and Engine::loadPluginAgain tries again with both. Message thread only. */
+enum class LoadFailure { none, missing, failed };
+
 struct Member
 {
     int id = 0;
@@ -435,6 +442,7 @@ struct Member
     std::optional<PluginDescription> plugin;
     bool loading = false;
     String loadError;
+    LoadFailure loadFailure = LoadFailure::none;   // set with loadError, and cleared with it
     int loadSerial = 0;
     MemoryBlock pendingState;            // plugin state kept while the plugin isn't instantiated
 
@@ -750,6 +758,11 @@ public:
         the input stays exactly as it was saved, "No input" included.
     */
     void assignPlugin (Member&, const PluginDescription&, MemoryBlock state = {}, bool restoring = false);
+    /*  A plugin that is missing or failed to load, tried again: the same description and the settings kept for it
+        since the band was read (which a second failure keeps too, and a save writes out again), as the band has
+        them: inputs and "No input" stay as they are. False, and nothing done, unless the member has a plugin
+        that is neither running nor loading. */
+    bool loadPluginAgain (Member&);
     void clearPlugin (Member&);
     /*  The members' plugin editors: in a window of their own, or handed to the Stage. Everything that makes,
         pictures, presses or closes one goes through here (PluginEditors.h). */
