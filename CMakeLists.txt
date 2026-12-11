@@ -72,6 +72,15 @@ add_custom_command(TARGET LiveRoom POST_BUILD
             "$<TARGET_BUNDLE_CONTENT_DIR:LiveRoom>/Resources/stage"
     COMMENT "Copying the Stage catalogue into the bundle")
 
+# The equipment room's catalogue (Assets/stage/equipment, the stage-artist's) goes in as Resources/stage-equipment, where
+# stage::artFolder (Room::equipment) looks. The folder is looked for when the app is linked, not when cmake is run: until
+# the pictures are there nothing is copied and the equipment room is drawn plain.
+add_custom_command(TARGET LiveRoom POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/equipment"
+            -D "TO=$<TARGET_BUNDLE_CONTENT_DIR:LiveRoom>/Resources/stage-equipment"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/copy_folder_if_there.cmake"
+    COMMENT "Copying the equipment room's catalogue into the bundle, if there is one")
+
 juce_add_binary_data(LiveRoomAssets SOURCES
     Assets/room.jpg
     Assets/appicon.png
