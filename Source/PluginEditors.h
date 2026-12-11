@@ -5,7 +5,8 @@
 struct Member;
 class Engine;
 
-/*  The one owner of the members' plugin editors.
+/*  The one owner of the plugins' editors: the members', and the Studio's track effects' when they stand in the
+    effects panel (architect, 2026-12-11: a second place under this one owner, not a second owner).
 
     A plugin has one editor. It is in one of two places: in a window of its own (Member::window, as it always
     was), or handed to the Stage, which stands it inside Live Room's window. Asked for a second editor, JUCE
@@ -16,6 +17,12 @@ class Engine;
     The rule between the two places: the plugin's own window wins until it is closed. Opening it takes the
     editor from the Stage (the Stage is told first, through onLeavingStage); while it is open the Stage is
     given nothing.
+
+    The Studio's effects (studio::EffectsPanel, through the second PluginScreen): an effect's editor is kept here
+    under the effect's number, as a member's is under the member's. The two places never show a plugin together
+    (PluginScreen sees to it), and each has its one callback. An effect's own window is the Studio's
+    (Studio.cpp, EffectWindow): it calls releaseEffect before it makes its editor, and takeForStudio gives
+    nothing while the plugin has an editor anywhere else.
 
     Message thread only. Nothing here is called from, or waits for, the audio thread.
 */
@@ -56,6 +63,23 @@ public:
     std::function<void (int memberId)> onLeavingStage;
 
     //==============================================================================
+    // the Studio's effects panel
+    /*  The effect's editor for the panel's place: made now, or the one already handed over. Null, and no fault,
+        while the plugin has an editor somewhere else (its own window is open). A plugin with no editor of its
+        own gets JUCE's list of its parameters, as in its own window. The place never deletes it: leaveStudio
+        does, with the first size given back as on the Stage. The processor must stay alive until leaveStudio or
+        releaseEffect has returned: the Studio promises it (Studio::onEffectGoing). */
+    AudioProcessorEditor* takeForStudio (int effectId, AudioProcessor&);
+    void leaveStudio (int effectId);
+    bool inStudio (int effectId) const;
+
+    /*  The effect's plugin is about to be let go, or its own window is about to make its editor: the one in the
+        panel goes first (the panel's place is told, onLeavingStudio). Nothing happens if none is held. */
+    void releaseEffect (int effectId);
+
+    std::function<void (int effectId)> onLeavingStudio;   // as onLeavingStage, for the Studio's place
+
+    //==============================================================================
     void release (Member&);    // the plugin is about to be taken away (Engine::clearPlugin): its window or its editor on the Stage goes
     void releaseAll();         // the engine is closing
 
@@ -68,19 +92,32 @@ public:
     bool giveSizeBack = true;   // (a test may switch it off to see what a plugin does with a size it was left at)
 
 private:
-    struct OnStage
+    /*  Whose editor: a member's (held by the Stage's place) or an effect's (held by the Studio's). The two kinds
+        of number are counted apart, so the kind is part of the key. */
+    struct Key
+    {
+        bool effect = false;
+        int id = 0;
+        bool operator< (const Key& o) const    { return effect != o.effect ? o.effect : id < o.id; }
+        bool operator== (const Key& o) const   { return effect == o.effect && id == o.id; }
+    };
+
+    struct Held
     {
         Component::SafePointer<AudioProcessorEditor> editor;
+        const AudioProcessor* of = nullptr;   // the plugin it is the editor of: compared, never used
         Rectangle<int> arrived;     // its size when it was made: what its own window would have opened at
         bool resizable = false;
     };
 
-    void letGo (int memberId, bool tellStage, bool sync);
+    AudioProcessorEditor* held (Key, const AudioProcessor&);   // the one already handed over, if it is this plugin's
+    AudioProcessorEditor* keep (Key, AudioProcessor&, AudioProcessorEditor*);
+    void letGo (Key, bool tellPlace, bool sync);
     Component* shownComponent (const Member&) const;
 
     Engine& engine;
-    std::map<int, OnStage> stage;
-    int goingId = 0;            // the member whose editor letGo is deleting now: takeForStage gives nothing for it
+    std::map<Key, Held> editors;
+    Key going;                  // whose editor letGo is deleting now: nothing is given for it until it is gone
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginEditors)
 };

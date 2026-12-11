@@ -41,7 +41,7 @@ PluginEditors::PluginEditors (Engine& e) : engine (e) {}
 
 PluginEditors::~PluginEditors()
 {
-    jassert (stage.empty());   // (Engine's destructor calls releaseAll while the members are still there)
+    jassert (editors.empty());   // (Engine's destructor calls releaseAll while the members are still there)
 }
 
 PluginEditors::Place PluginEditors::placeOf (const Member& m) const
@@ -53,8 +53,14 @@ PluginEditors::Place PluginEditors::placeOf (const Member& m) const
 
 bool PluginEditors::onStage (int memberId) const
 {
-    const auto found = stage.find (memberId);
-    return found != stage.end() && found->second.editor != nullptr;
+    const auto found = editors.find ({ false, memberId });
+    return found != editors.end() && found->second.editor != nullptr;
+}
+
+bool PluginEditors::inStudio (int effectId) const
+{
+    const auto found = editors.find ({ true, effectId });
+    return found != editors.end() && found->second.editor != nullptr;
 }
 
 //==============================================================================
@@ -73,7 +79,7 @@ void PluginEditors::openOwnWindow (Member& m)
     if (p == nullptr)
         return;
 
-    letGo (m.id, true, true);   // one editor: the Stage's goes, and the window gets a new one
+    letGo ({ false, m.id }, true, true);   // one editor: the Stage's goes, and the window gets a new one
 
     if (p->getActiveEditor() != nullptr)
     {
@@ -126,7 +132,9 @@ AudioProcessorEditor* PluginEditors::takeForStage (Member& m)
     if (m.window != nullptr)   // its own window wins until it is closed
         return nullptr;
 
-    if (m.id == goingId)       // its editor is being deleted now, and its plugin may be next
+    const Key key { false, m.id };
+
+    if (key == going)          // its editor is being deleted now, and its plugin may be next
         return nullptr;
 
     auto* p = m.processor();
@@ -134,13 +142,8 @@ AudioProcessorEditor* PluginEditors::takeForStage (Member& m)
     if (p == nullptr)
         return nullptr;
 
-    if (const auto found = stage.find (m.id); found != stage.end())
-    {
-        if (found->second.editor != nullptr)
-            return found->second.editor;
-
-        stage.erase (found);   // (deleted behind our back: JUCE's pointer is null with it)
-    }
+    if (auto* already = held (key, *p))
+        return already;
 
     if (p->getActiveEditor() != nullptr)
     {
@@ -162,48 +165,120 @@ AudioProcessorEditor* PluginEditors::takeForStage (Member& m)
         return nullptr;
     }
 
-    OnStage s;
-    s.editor = editor;
-    s.arrived = editor->getLocalBounds();
-    s.resizable = editor->isResizable();
-    stage[m.id] = s;
-    return editor;
+    return keep (key, *p, editor);
 }
 
 void PluginEditors::leaveStage (int memberId)
 {
     JUCE_ASSERT_MESSAGE_THREAD
-    letGo (memberId, false, true);
+    letGo ({ false, memberId }, false, true);
 }
 
-void PluginEditors::letGo (int memberId, bool tellStage, bool sync)
+//==============================================================================
+AudioProcessorEditor* PluginEditors::takeForStudio (int effectId, AudioProcessor& p)
 {
-    const auto found = stage.find (memberId);
+    JUCE_ASSERT_MESSAGE_THREAD
+    const Key key { true, effectId };
 
-    if (found == stage.end())
-        return;
+    if (key == going)
+        return nullptr;
 
-    const auto held = found->second;
-    stage.erase (found);   // (first: whatever is called below finds it gone, and cannot come round again)
+    if (auto* already = held (key, p))
+        return already;
 
-    if (held.editor == nullptr)
-        return;
+    // An effect has one editor like any plugin. With its own window open (the Studio's EffectWindow) the place is
+    // given nothing and says so; that is no fault, so no assert (architect, 2026-12-11).
+    if (p.getActiveEditor() != nullptr)
+        return nullptr;
 
-    const ScopedValueSetter<int> going (goingId, memberId);   // (takeForStage gives nothing for this member until its editor is gone)
+    // (The plugin cannot be held alive across this call as a member's is: the Studio owns it and gives a plain
+    // pointer. A plugin that runs the event loop while it makes its editor could have its effect removed
+    // underneath; none is known to do it, and the Studio's own window has the same exposure.)
+    auto* editor = p.createEditorAndMakeActive();
 
-    if (tellStage && onLeavingStage != nullptr)
-        onLeavingStage (memberId);
+    if (editor == nullptr)
+        editor = new GenericAudioProcessorEditor (p);   // a plugin with no window of its own: its parameters as sliders
 
-    if (held.editor != nullptr)
+    return keep (key, p, editor);
+}
+
+void PluginEditors::leaveStudio (int effectId)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    letGo ({ true, effectId }, false, false);
+}
+
+void PluginEditors::releaseEffect (int effectId)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    letGo ({ true, effectId }, true, false);
+}
+
+//==============================================================================
+AudioProcessorEditor* PluginEditors::held (Key key, const AudioProcessor& p)
+{
+    const auto found = editors.find (key);
+
+    if (found == editors.end())
+        return nullptr;
+
+    if (found->second.editor != nullptr && found->second.of == &p)
+        return found->second.editor;
+
+    if (found->second.editor == nullptr)
     {
-        if (giveSizeBack && held.resizable && held.editor->getLocalBounds() != held.arrived)
-            held.editor->setSize (held.arrived.getWidth(), held.arrived.getHeight());
-
-        delete held.editor.getComponent();
+        editors.erase (found);   // (deleted behind our back: JUCE's pointer is null with it)
+        return nullptr;
     }
 
-    if (sync)
-        if (auto* m = engine.find (memberId); m != nullptr && m->processor() != nullptr)
+    // Another plugin under the same number, and the editor of the one before still here: whoever changed the
+    // plugin did not release it first (Engine::clearPlugin and Studio::onEffectGoing both do). It goes now.
+    jassertfalse;
+    letGo (key, true, false);
+    return nullptr;
+}
+
+AudioProcessorEditor* PluginEditors::keep (Key key, AudioProcessor& p, AudioProcessorEditor* editor)
+{
+    Held h;
+    h.editor = editor;
+    h.of = &p;
+    h.arrived = editor->getLocalBounds();
+    h.resizable = editor->isResizable();
+    editors[key] = h;
+    return editor;
+}
+
+void PluginEditors::letGo (Key key, bool tellPlace, bool sync)
+{
+    const auto found = editors.find (key);
+
+    if (found == editors.end())
+        return;
+
+    const auto h = found->second;
+    editors.erase (found);   // (first: whatever is called below finds it gone, and cannot come round again)
+
+    if (h.editor == nullptr)
+        return;
+
+    const ScopedValueSetter<Key> now (going, key);   // (nothing is given for this key until its editor is gone)
+
+    // the place that holds it is told, and only that one: an editor has one holder
+    if (tellPlace)
+        if (auto& tell = key.effect ? onLeavingStudio : onLeavingStage; tell != nullptr)
+            tell (key.id);
+
+    if (h.editor != nullptr)
+    {
+        if (giveSizeBack && h.resizable && h.editor->getLocalBounds() != h.arrived)
+            h.editor->setSize (h.arrived.getWidth(), h.arrived.getHeight());
+
+        delete h.editor.getComponent();
+    }
+
+    if (sync && ! key.effect)   // (Superior Drummer's editor-side settings: a member's plugin only)
+        if (auto* m = engine.find (key.id); m != nullptr && m->processor() != nullptr)
             engine.syncDrumSettings (*m);   // (what was changed in Superior Drummer while it stood on the Stage)
 }
 
@@ -211,7 +286,7 @@ void PluginEditors::letGo (int memberId, bool tellStage, bool sync)
 void PluginEditors::release (Member& m)
 {
     JUCE_ASSERT_MESSAGE_THREAD
-    letGo (m.id, true, false);
+    letGo ({ false, m.id }, true, false);
     m.window.reset();
 }
 
@@ -219,8 +294,8 @@ void PluginEditors::releaseAll()
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
-    while (! stage.empty())
-        letGo (stage.begin()->first, true, false);
+    while (! editors.empty())
+        letGo (editors.begin()->first, true, false);
 
     for (auto* m : engine.members)
         m->window.reset();
@@ -232,7 +307,7 @@ Component* PluginEditors::shownComponent (const Member& m) const
     if (m.window != nullptr)
         return m.window->getContentComponent();
 
-    if (const auto found = stage.find (m.id); found != stage.end() && found->second.editor != nullptr && found->second.editor->isShowing())
+    if (const auto found = editors.find ({ false, m.id }); found != editors.end() && found->second.editor != nullptr && found->second.editor->isShowing())
         return found->second.editor.getComponent();
 
     return nullptr;

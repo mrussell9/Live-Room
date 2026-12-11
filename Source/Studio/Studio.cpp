@@ -672,6 +672,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (owner.onEffectGoing != nullptr)
             owner.onEffectGoing (effectId);
 
+        engine.editors.releaseEffect (effectId);   // (the net under the panel's own call: no editor of it is left anywhere)
+
         if (effectInPanel == effectId)
             effectInPanel = 0;
     }
@@ -851,6 +853,11 @@ struct Studio::Impl final : private ValueTree::Listener,
             live.window->toFront (true);
             return;
         }
+
+        // One editor to a plugin: the one in the effects panel goes first, whichever road led here (the panel's
+        // own button gives it up itself; the phones' and tests' openEffect does not pass the panel). EffectWindow
+        // would otherwise be handed that same editor and take it out of the panel's view.
+        engine.editors.releaseEffect (effectId);
 
         const auto node = project.effectWithId (effectId);
         live.window = std::make_unique<EffectWindow> (textOf (node.getParent(), ids::name) + " - " + live.plugin->getName(), *live.plugin,

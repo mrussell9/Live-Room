@@ -167,6 +167,31 @@ void pluginScreenTestKey (void* windowView, int keyCode, const juce::String& cha
 /*  Who has the keyboard in that window: "live room" (the window's own view), "plugin" (something inside the host
     view), "host" (the host view itself), or the class of whatever else. With "key" before it when the window is
     the key window and the app is in front. */
+/*  The main window's view as the system has it: how many views it holds directly, and how many of those are not
+    hidden. Each plugin place puts one there (its host view): at most one of them may be in sight at a time. */
+juce::String pluginScreenTestChildViews (void* windowView);
+
+juce::String pluginScreenTestChildViews (void* windowView)
+{
+    @autoreleasepool
+    {
+        NSView* view = (__bridge NSView*) windowView;
+
+        if (view == nil)
+            return "no view";
+
+        int all = 0, shown = 0;
+
+        for (NSView* child in view.subviews)
+        {
+            ++all;
+            shown += child.isHidden ? 0 : 1;
+        }
+
+        return juce::String (all) + " views, " + juce::String (shown) + " not hidden";
+    }
+}
+
 juce::String pluginScreenTestResponder (void* windowView, void* hostView)
 {
     @autoreleasepool

@@ -31,6 +31,14 @@
     Backspace the plugin ignored never removes a player. The keyboard is given back to Live Room before the
     plugin's view is hidden or deleted, and by a press on the bare ground beside the plugin.
 
+    A second one for the Studio's effects (studio::EffectsPanel makes its own through PluginPlace::make, and
+    tells it setEffect instead of setMember). It is the same component with another subject: a track effect's
+    processor, given by the Studio, where the Stage's has a member looked up in the engine. It keeps one editor,
+    the one it shows, and one picture; its editor comes from PluginEditors::takeForStudio and is handed back
+    before setEffect returns, because the Studio may delete the plugin next. THE TWO ARE NEVER LIVE TOGETHER,
+    whichever tab shows: the one that goes live makes the other leave first (liveOne in the .cpp), so at most
+    one host view is visible in the window at any moment (architect, 2026-12-11).
+
     Message thread only. Nothing here is called from, waits for, or adds anything to the audio thread.
 */
 class PluginScreen final : public PluginPlace,
@@ -49,6 +57,8 @@ public:
     //==============================================================================
     // PluginPlace
     void setMember (int instrumentId) override;
+    void setEffect (AudioProcessor*, const String& key) override;   // key: "effect <number>", the Studio's own number for it
+    bool canShowEffects() const override        { return true; }
     void setAtRest (bool) override;
     void cover (const String& reason) override;
     void uncover (const String& reason) override;
@@ -61,7 +71,8 @@ public:
 
     /*  For the line PlayerScreen writes when a plugin that cannot be resized is taller or wider than its place
         ("In its own menu, choose View, then Scale, then 90 %").
-        wantedSize: the plugin's own view as it asks to be now, uncut. Empty until there is an editor.
+        wantedSize: the plugin's own view as it asks to be now, uncut; for a plugin that can be resized (which is
+        fitted to the place, whatever it asked) the size it arrived with. Empty until there is an editor.
         ownScalePercent: Superior Drummer's own Scale now. The plugin tells a host its size, never its scale, so it
         is read from the size: 100 times the size over one of its two known sizes at 100 % (1190 x 805 as it
         comes, 1150 x 734 at its smallest), where that is one of the steps its menu has. 0 for any other plugin and
@@ -69,12 +80,21 @@ public:
         */
     Point<int> wantedSize() const override;
     int ownScalePercent() const override;
+
+    /*  A plugin that cannot be resized and is larger than its place (wholeFits() false) stands with its top left
+        in view. This moves it: how far its top left is up and left out of sight, kept between nothing and
+        wantedSize() less the place. What is asked for is remembered and what can be given is used, so a place that
+        grows gives back what it can. scrolled() is what is used now; onChange when that changes. Whoever owns
+        the place draws the bars. */
+    void setScroll (Point<int>) override;
+    Point<int> scrolled() const override;
     var describe() const override;
 
     /*  A test copy: "member <id>", "rest on|off", "cover <reason>", "uncover <reason>", "state <file>",
         "shot <file.png>" (what stands in the area now: the plugin's view, or this component's picture), "windowshot <file.png>" (the whole window as the system draws it), "activate" (the copy in front), "keyboard"
         (into the plugin, as a click on it does), "key <name> [cmd]" (a key through the app's own queue),
-        "clearkeys". Empty if understood. */
+        "clearkeys", "scroll <x> <y>", "golive" (into the window although its tab is hidden: for the rule that
+        the other place leaves first). Empty if understood. */
     String test (const StringArray& words) override;
 
     //==============================================================================
@@ -92,6 +112,7 @@ private:
         int memberId = 0;
         Component::SafePointer<AudioProcessorEditor> editor;
         bool resizable = false;
+        Point<int> arrived;       // its size when it was made, before it was fitted to this place
         double lastShown = 0.0;
     };
 
@@ -104,6 +125,21 @@ private:
         const void* of = nullptr; // the plugin it is a picture of: its processor's address, compared and never used
     };
     const Picture* pictureFor (int memberId) const;   // the member's picture, if it is of the plugin they have running now
+
+    /*  Whose plugin a number stands for: a member's, read from the engine, or (the Studio's place) the effect
+        setEffect gave. Everything else here goes by the number alone. */
+    struct Subject
+    {
+        bool there = false;                   // it has a plugin chosen (which may be loading, missing or failed)
+        AudioProcessor* processor = nullptr;  // running
+        bool elsewhere = false;               // its editor is in a window of its own: nothing is shown here
+        String pluginName;
+    };
+    Subject subject (int id) const;
+    AudioProcessorEditor* takeEditor (int id);   // PluginEditors::takeForStage or takeForStudio
+    void handBack (int id);                      // PluginEditors::leaveStage or leaveStudio
+    void show (int id);                          // setMember and setEffect: another one is shown, or nobody
+    int mostEditors() const                     { return effects ? 1 : editorsKept; }
     void dropStalePictures();                         // those of players who have gone, or of a plugin that has
 
     struct Fitted
@@ -114,7 +150,7 @@ private:
     };
 
     /*  THE ONE REPLACEABLE PART: where a plugin of this size stands in an area of that size. */
-    static Fitted fitted (Rectangle<int> area, Point<int> size, bool resizable);
+    static Fitted fitted (Rectangle<int> area, Point<int> size, bool resizable, Point<int> scroll = {});
 
     void editorLeavingStage (int memberId);   // PluginEditors::onLeavingStage, which this component sets
     void componentMovedOrResized (Component&, bool wasMoved, bool wasResized) override;
@@ -122,7 +158,7 @@ private:
     void timerCallback() override;
 
     void update();                              // brings what is in the window into line with what should be
-    bool goLive (Member&);
+    bool goLive (int id);
     void leaveLive (bool takePicture);
     void fitEditor (Kept&);
     void placeHost();
@@ -149,6 +185,10 @@ private:
     std::map<int, Picture> pictures;
 
     int shownId = 0;
+    bool effects = false;                       // the Studio's place: shownId is an effect's number and effectProcessor its plugin
+    AudioProcessor* effectProcessor = nullptr;  // (the Studio's, alive until setEffect is told another or none)
+    bool yielded = false;                       // the other place went live and made this one leave: it waits until that one has left
+    Point<int> scrollAsked;
     bool atRest = false, live = false, whole = true, fitting = false, settling = false;
     bool updating = false, again = false, closing = false;
     Array<Component::SafePointer<Component>> watched;   // the parents listened to
@@ -170,7 +210,7 @@ private:
 
     // for the tests: what the last steps cost, and the keys that came up from a plugin
     double lastMakeMs = 0.0, lastShowMs = 0.0, lastPictureMs = 0.0;
-    int made = 0, letGo = 0, netCovers = 0;
+    int made = 0, letGo = 0, netCovers = 0, madeToLeave = 0, timesLive = 0;
     StringArray keysHandedOn, keysDropped, pictureLog;
     String lastPicture;
 
@@ -198,3 +238,4 @@ void pluginScreenTestActivate (void* windowView);
 bool pluginScreenTestKeyboardInto (void* hostView, float xFraction, float yFraction);
 void pluginScreenTestKey (void* windowView, int keyCode, const juce::String& characters, bool command);
 juce::String pluginScreenTestResponder (void* windowView, void* hostView);
+juce::String pluginScreenTestChildViews (void* windowView);   // "2 views, 1 not hidden": the main view's own children, as the system has them

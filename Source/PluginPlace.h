@@ -63,6 +63,11 @@ public:
     virtual bool wholeFits() const = 0;               // false: part of it is out of sight, and the header says that
     virtual Point<int> wantedSize() const      { return {}; }    // the plugin's own view as it asks to be now, uncut; empty until it is made
     virtual int ownScalePercent() const        { return 0; }     // Superior Drummer's own Scale now; 0: another plugin, or it cannot be told
+    /** A plugin larger than the place that cannot be made smaller (wholeFits() false): how far its top left is moved up
+        and left out of sight. Kept by the place between nothing and wantedSize() less the place; scrolled() is what is
+        used now, and onChange fires when that changes. Whoever owns the place draws the bars. */
+    virtual void setScroll (Point<int>)        {}
+    virtual Point<int> scrolled() const        { return {}; }
 
     std::function<void()> onChange;                   // any of the five above changed: shown, gone, failed to open, resized
 

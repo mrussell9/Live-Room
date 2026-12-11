@@ -13,7 +13,9 @@
 #
 # The files are only read here, with one exception: if a step leaves one changed at the end, it is written back
 # as it was read at the start, and the test fails saying so.
-#   python3 Tests/plugin_files.py [--only steps,quit,crash]
+# The last part is the same for a track's effect in the Studio's effects panel (PluginEditors::takeForStudio): a
+# Neural DSP amp used as a track effect, and an Audio Unit beside it.
+#   python3 Tests/plugin_files.py [--only steps,quit,crash,effects]
 # A silent test copy with its own data folder; never the real app, no input, nothing heard.
 import glob, json, os, plistlib, re, shutil, signal, subprocess, sys, time, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -21,7 +23,7 @@ import lr
 
 def option(name, default):
     return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
-PARTS = option('--only', 'steps,quit,crash').split(',')
+PARTS = option('--only', 'steps,quit,crash,effects').split(',')
 DRIVE = lr.WORK + '/drive-pluginfiles'
 HOME = os.path.expanduser('~')
 EMPTY = '''<?xml version="1.0" encoding="UTF-8"?>
@@ -61,6 +63,24 @@ def live(wanted=True, seconds=8.0):
         if bool(p.get('live')) == wanted or time.time() > end: return p
         time.sleep(0.15)
 def rigs(): return {r['id']: r for m in lr.get('/state')['members'] for r in m['rig']}
+# the Studio's effects panel and its plugin place
+def fx(line, wait=400): return run('do effects ' + line, 'wait %d' % wait)
+def panel():
+    f = DRIVE + '/fx.json'
+    if os.path.exists(f): os.remove(f)
+    run('do effects dump ' + f); return json.load(open(f))
+def fxlive(effect, seconds=10.0):
+    end = time.time() + seconds
+    while True:
+        p = panel()['place']
+        if (p.get('live') and p.get('effect') == 'effect %d' % effect) or time.time() > end: return p
+        time.sleep(0.2)
+def effects_of(name):
+    for _ in range(120):
+        e = next((t for t in lr.get('/state')['studio']['tracks'] if t['name'] == name), {'effects': []})['effects']
+        if e and all(x['loaded'] for x in e): return [x['id'] for x in e]
+        time.sleep(0.5)
+    return []
 def settle(n=240):
     for _ in range(n):
         time.sleep(0.5)
@@ -83,7 +103,12 @@ def start():
 # ---- the files ------------------------------------------------------------------------------------------------
 NEURAL = sorted(glob.glob(HOME + '/Library/Application Support/Neural DSP/*/*.settings'))
 PLISTS = [HOME + '/Library/Preferences/com.toontrack.superior3.plist', HOME + '/Library/Preferences/com.toontrack.common.plist']
-TOON = [HOME + '/Library/Application Support/Toontrack/Superior3/' + n for n in ('DefaultProject', 'BoxState')]
+TOON = [HOME + '/Library/Application Support/Toontrack/Superior3/DefaultProject']
+# Superior Drummer writes BoxState (which boxes at the right of its window are open) whenever a copy of it is unloaded
+# while its host runs, in any host. It is left as the plugin writes it and only reported (decided 2026-12-11).
+BOX = HOME + '/Library/Application Support/Toontrack/Superior3/BoxState'
+def box(): return open(BOX, 'rb').read() if os.path.exists(BOX) else None
+BOX_START = box()
 FILES = [f for f in NEURAL + PLISTS + TOON if os.path.exists(f)]
 def read(): return {f: open(f, 'rb').read() for f in FILES}
 def meaning(f, data):
@@ -195,12 +220,72 @@ try:
         run('do tab stage', 'wait 600'); do('activate %d' % G1, 200); p = live(); time.sleep(0.8)
         check('started again after the kill: the plugins load and Tone King shows', p['live'], p.get('state'))
         do('select none', 600)
+
+    if 'effects' in PARTS:
+        say('\n== a track\'s effect in the Studio\'s effects panel: Tone King and Nolly as track effects, and an Audio Unit')
+        if not alive(pid): pid = start()
+        def studio_track():
+            run('do tab studio', 'size 1440 900', 'wait 800')
+            if not any(t['name'] == 'Amped' for t in lr.get('/state')['studio']['tracks']):
+                lr.studio('addTrack', name='Amped', kind='audio', source='wet', wait=0.4)
+                t = next(t for t in lr.get('/state')['studio']['tracks'] if t['name'] == 'Amped')['id']
+                for plugin in (TK, 'AUDelay', NO): lr.studio('addEffect', track=t, plugin=plugin, wait=0.6)
+            return next(t for t in lr.get('/state')['studio']['tracks'] if t['name'] == 'Amped')['id'], effects_of('Amped')
+        T, chain = studio_track()
+        check('a track with Tone King, AUDelay and Nolly as its effects, loaded', len(chain) == 3, chain)
+        tone, delay, nolly = (chain + [0, 0, 0])[:3]
+        same('the effects loaded, no view made')
+        fx('open %d %d' % (T, tone)); p = fxlive(tone); time.sleep(1.0)
+        check('Tone King shows in the panel as an effect', p['live'] and p['effects'], (p['live'], p.get('state')))
+        same('Tone King opened as an effect, fitted to %dx%d (its own window would be %s)' % (p['bounds']['w'], p['bounds']['h'], p['wanted']), shown=True)
+        for h in (260, 480, 200, 0):
+            fx('height %d' % h, 700); p = fxlive(tone); time.sleep(0.8)
+            same('the panel made %s, Tone King now %dx%d' % ('%d high' % h if h else 'its usual height', p['bounds']['w'], p['bounds']['h']), shown=True)
+        fx('press Bigger', 700); p = fxlive(tone); time.sleep(0.8); same('Bigger, Tone King now %dx%d' % (p['bounds']['w'], p['bounds']['h']), shown=True); fx('press Smaller', 700); fxlive(tone)
+        fx('fold %d' % delay); p = fxlive(delay); time.sleep(0.8)
+        same('the Audio Unit opened instead: Tone King\'s editor handed back (kept %s)' % [k['member'] for k in p['kept']], shown=True)
+        fx('fold %d' % nolly); p = fxlive(nolly); time.sleep(0.8); same('Nolly opened as an effect', shown=True)
+        for i in (tone, nolly, delay, tone, nolly, tone):
+            fx('fold %d' % i, 150); fxlive(i)
+        time.sleep(0.8); same('from effect to effect six times', shown=True)
+        fx('press Own window', 1500); time.sleep(1.0); st = panel()['state']
+        same('Tone King in its own window as an effect (the panel says %s)' % st, shown=True)
+        fx('press Show it here', 1200); fxlive(tone); time.sleep(0.8); same('...that window closed, back in the panel', shown=True)
+        lr.studio('openEffect', effect=tone, wait=1.5); time.sleep(0.8); st = panel()['state']
+        same('its own window opened by the Studio\'s command while it stood in the panel (the panel says %s)' % st, shown=True)
+        fx('press Show it here', 1200); fxlive(tone); time.sleep(0.8)
+        run('do tab stage', 'wait 500'); do('activate %d' % G1, 200); live(); time.sleep(0.8)
+        same('to the Stage with the player\'s own Tone King showing, the effect\'s editor kept hidden', shown=True)
+        run('do tab studio', 'wait 600'); fxlive(tone); time.sleep(0.8); same('back in the Studio', shown=True)
+        lr.studio('removeEffect', effect=tone, wait=1.0); time.sleep(0.8); same('Tone King removed as an effect while it showed')
+        lr.studio('undo', wait=1.2); chain = effects_of('Amped'); tone = [i for i in chain if i not in (delay, nolly)][0]
+        fx('open %d %d' % (T, tone)); fxlive(tone); time.sleep(0.8); same('undone and opened again', shown=True)
+        run('do newsong Another', 'wait 1200'); time.sleep(0.8); same('another song opened while it showed')
+        T, chain = studio_track(); tone, delay, nolly = (chain + [0, 0, 0])[:3]
+        fx('open %d %d' % (T, nolly)); fxlive(nolly); fx('height 300', 700); p = fxlive(nolly); time.sleep(0.8)
+        shown = differences(START, read())
+        say('        while Nolly shows as an effect at %dx%d, before quitting: %s' % (p['bounds']['w'], p['bounds']['h'], shown or 'the files are as they were'))
+        lr.stop(); time.sleep(1.5)
+        check('the copy has gone', not alive(pid))
+        same('after Live Room quit with Nolly showing as an effect')
+        pid = start()
+        T, chain = studio_track(); tone, delay, nolly = (chain + [0, 0, 0])[:3]
+        fx('open %d %d' % (T, tone)); fxlive(tone); fx('height 300', 700); p = fxlive(tone); time.sleep(1.0)
+        shown = differences(START, read())
+        say('        while Tone King shows as an effect at %dx%d, before the kill: %s' % (p['bounds']['w'], p['bounds']['h'], shown or 'the files are as they were'))
+        check('...it is live, at another size than its own window\'s (%s)' % p['wanted'], p['live'] and '%dx%d' % (p['bounds']['w'], p['bounds']['h']) != p['wanted'], (p['live'], p['bounds'], p['wanted']))
+        os.kill(pid, signal.SIGKILL); time.sleep(2.0)
+        check('the copy has gone', not alive(pid))
+        left = differences(START, read())
+        check('after the kill with an effect showing: the files are as they were', not left, left)
+        if left: say('        LEFT CHANGED BY A CRASH: %s' % left)
 finally:
     lr.stop()
 
 time.sleep(1.5)
 end = differences(START, read())
 check('at the end: the %d files are as they were at the start' % len(FILES), not end, end)
+say('        BoxState (reported only): %s' % ('as it was' if box() == BOX_START else 'written by Superior Drummer, %s bytes, was %s' % (len(box() or b''), len(BOX_START or b''))))
 if end:
     # put back as read at the start (only files whose meaning changed), and said loudly
     now = read()

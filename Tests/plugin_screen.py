@@ -302,12 +302,38 @@ try:
         if cmdWorksHere:
             check('Cmd 2 goes to the Mixes tab; the plugin\'s view leaves and the keyboard is Live Room\'s again (%s)' % d['screen']['plugin']['keyboard'], not d['screen']['plugin']['live'] and d['screen']['plugin']['keyboard'].endswith('live room'), d['screen']['plugin']['keyboard'])
             words('key 1 cmd', 700); p = live(); check('...Cmd 1: back on the Stage with the plugin', p['live'])
+            # Cmd Z, of which the Stage has one of its own (it takes back the last move or picture), with the keyboard
+            # in the plugin: the main window may not act on it before the plugin has had it (MainComponent::keyPressed
+            # answers no while a plugin has the keyboard), and the menu bar gets it once at most. Two picture steps
+            # are made first: if Live Room acted on the key twice, both would be gone.
+            def engine(*lines):
+                f = DRIVE + '/places.json'
+                if os.path.exists(f): os.remove(f)
+                run(*(['do engine ' + l for l in lines] + ['do engine places ' + f])); return json.load(open(f))
+            first = engine()['pictures'][str(G1)]; others = [m for m in (0, 1, 2, 3) if m != first]; steps = []
+            for m in others:
+                if len(steps) < 2 and engine('picture %d %d' % (G1, m))['lastMove'] == 'changed': steps.append(m)
+            if len(steps) == 2:
+                do('activate %d' % G1, 200); live(); words('keyboard', 300); k = keyboard(); words('clearkeys', 100)
+                words('key z cmd', 800); e = engine(); p = plug(); now = e['pictures'][str(G1)]
+                say('        Cmd Z with the keyboard in the plugin (%s): the guitar\'s picture %d, then %d, then %d, now %d; Undo is %r; the host component handed on %r and dropped %r'
+                    % (k, first, steps[0], steps[1], now, e['undoName'], p['keysHandedOn'], p['keysDropped']))
+                check('Cmd Z with the keyboard in a plugin is acted on by Live Room once at most (the picture is the last one, or the one before if the plugin left the key to the menu bar; never the first), and the host component neither hands it on nor swallows it',
+                      k.endswith('plugin') and now in (steps[1], steps[0]) and p['keysHandedOn'] == '' and p['keysDropped'] == '', (k, now, steps, p['keysHandedOn'], p['keysDropped']))
+                say('        %s' % ('Tone King took Cmd Z itself, or nobody did: Live Room\'s picture step is still there' if now == steps[1] else 'Tone King left Cmd Z alone and the menu bar\'s Undo took back one picture step'))
+                do('select none', 400); do('activate %d' % G1, 200); live()
+            else:
+                say('        NOT CHECKED: Cmd Z with the keyboard in a plugin (two picture steps could not be made: %s)' % steps)
         else:
-            say('        NOT CHECKED: Command shortcuts with the keyboard in a plugin. A Command key sent this way does not reach the menu bar even with the keyboard in Live Room; press Cmd 2 by hand with a plugin clicked.')
+            say('        NOT CHECKED: Command shortcuts with the keyboard in a plugin (Cmd 2 to another tab, Cmd Z once at most). A Command key sent this way reaches the app only while the copy is the app in front (not when the Mac is locked, and not behind another app: this test never brings its copy to the front by itself); run this part with the copy in front, and press Cmd 2 and Cmd Z by hand with a plugin clicked.')
         words('keyboard', 200); words('key escape', 900); d = dump(); k = d['screen']['plugin']['keyboard']
         check('Escape, which Tone King leaves alone, goes back to the whole room; the keyboard is Live Room\'s (%s)' % k, not d['screen']['visible'] and k.endswith('live room'), (d['screen']['visible'], k))
         # (each of the two is a check only if the keyboard really was in the plugin just before)
-        do('activate %d' % G1, 200); p1 = live(); into = words('keyboard', 200); k1 = keyboard()
+        # (the view may leave for a moment after it first shows, while its place settles: asked again until it has the keyboard)
+        do('activate %d' % G1, 200)
+        for _ in range(4):
+            p1 = live(); time.sleep(0.4); p1 = live(); into = words('keyboard', 200); k1 = keyboard()
+            if into and k1.endswith('plugin'): break
         do('activate %d' % G2, 200); p = live()
         check('player to player with the keyboard in the plugin (%s): it is given back before the view is hidden (%s)' % (k1, p['keyboard']),
               bool(p1['live']) and into and k1.endswith('plugin') and p['keyboard'].endswith('live room'), (p1['live'], p1['state'] if 'state' in p1 else '', into, k1, p['keyboard']))

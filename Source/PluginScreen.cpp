@@ -77,6 +77,9 @@ std::unique_ptr<PluginPlace> makePluginScreen (Engine& engine)   { return std::m
     there is any screen and tells whichever of them holds that member's editor (the others answer that it is not
     theirs). Before this list the screen made last took the callback from the one made first. */
 namespace { std::vector<PluginScreen*> screens; }
+/*  The one whose plugin's view is in the window, if any. goLive makes it leave before another goes live, so the
+    Stage's view and the Studio's are never in the window together whatever the tabs do. */
+namespace { PluginScreen* liveOne = nullptr; }
 namespace { bool handingOn = false; }
 bool pluginScreenHandingOn()   { return handingOn; }
 bool pluginScreenAnyHasKeyboard()   { return PluginScreen::anyHasKeyboard(); }
@@ -95,12 +98,18 @@ PluginScreen::PluginScreen (Engine& e) : engine (e)
     screens.push_back (this);
 
     if (screens.size() == 1)
-        engine.editors.onLeavingStage = [] (int id)
+    {
+        // one callback per place: a member's editor is the Stage's place's, an effect's the Studio's
+        const auto tell = [] (int id, bool effect)
         {
             for (auto* s : std::vector<PluginScreen*> (screens))   // (a copy: a screen told may tell others)
-                if (std::find (screens.begin(), screens.end(), s) != screens.end())
+                if (std::find (screens.begin(), screens.end(), s) != screens.end() && s->effects == effect)
                     s->editorLeavingStage (id);
         };
+
+        engine.editors.onLeavingStage  = [tell] (int id)   { tell (id, false); };
+        engine.editors.onLeavingStudio = [tell] (int id)   { tell (id, true); };
+    }
 
     setInterceptsMouseClicks (true, false);   // (a near miss of a knob, on the picture or beside it, does nothing and goes nowhere)
 }
@@ -112,7 +121,10 @@ PluginScreen::~PluginScreen()
     screens.erase (std::remove (screens.begin(), screens.end(), this), screens.end());
 
     if (screens.empty())
+    {
         engine.editors.onLeavingStage = nullptr;
+        engine.editors.onLeavingStudio = nullptr;
+    }
 
     closing = true;   // (the window may be going too: the keyboard is left to it)
     watch (false);
@@ -124,21 +136,65 @@ PluginScreen::~PluginScreen()
     {
         const auto id = kept.back().memberId;
         forget (id);
-        engine.editors.leaveStage (id);   // (its first size asked for again, deleted, Superior Drummer's changes kept)
+        handBack (id);   // (its first size asked for again, deleted, Superior Drummer's changes kept)
     }
+
+    if (liveOne == this)
+        liveOne = nullptr;
 
     host.reset();
 }
 
 //==============================================================================
+PluginScreen::Subject PluginScreen::subject (int id) const
+{
+    Subject s;
+
+    if (effects)
+    {
+        // (only the one shown is known here: the Studio gives a plugin with its number, and takes it back)
+        if (id != 0 && id == shownId && effectProcessor != nullptr)
+        {
+            s.there = true;
+            s.processor = effectProcessor;
+            s.elsewhere = effectProcessor->getActiveEditor() != nullptr && ! engine.editors.inStudio (id);
+            s.pluginName = effectProcessor->getName();
+        }
+    }
+    else if (auto* m = engine.find (id); m != nullptr && m->plugin)
+    {
+        s.there = true;
+        s.processor = m->processor();
+        s.elsewhere = m->window != nullptr;
+        s.pluginName = m->plugin->name;
+    }
+
+    return s;
+}
+
+AudioProcessorEditor* PluginScreen::takeEditor (int id)
+{
+    if (effects)
+        return id == shownId && effectProcessor != nullptr ? engine.editors.takeForStudio (id, *effectProcessor) : nullptr;
+
+    auto* m = engine.find (id);
+    return m != nullptr ? engine.editors.takeForStage (*m) : nullptr;
+}
+
+void PluginScreen::handBack (int id)
+{
+    if (effects)   engine.editors.leaveStudio (id);
+    else           engine.editors.leaveStage (id);
+}
+
 PluginPlace::State PluginScreen::state() const
 {
-    auto* m = engine.find (shownId);
+    const auto who = subject (shownId);
 
-    if (m == nullptr || ! m->plugin)
+    if (! who.there)
         return State::nobody;
 
-    if (auto* p = m->processor(); p != nullptr && p == noEditorOf)
+    if (who.processor != nullptr && who.processor == noEditorOf)
         return State::noEditor;
 
     for (auto& k : kept)
@@ -153,9 +209,9 @@ const PluginScreen::Picture* PluginScreen::pictureFor (int memberId) const
     // A picture is of one plugin. After a change of plugin, No plugin or a load that failed, the one kept under the
     // player's number is of something that is no longer there: it is not shown and does not make the place ready.
     const auto found = pictures.find (memberId);
-    auto* m = engine.find (memberId);
+    const auto* running = subject (memberId).processor;
 
-    if (found == pictures.end() || m == nullptr || m->processor() == nullptr || m->processor() != found->second.of)
+    if (found == pictures.end() || running == nullptr || running != found->second.of)
         return nullptr;
 
     return &found->second;
@@ -179,26 +235,28 @@ Rectangle<int> PluginScreen::pluginBounds() const
                 return k.editor->getBounds().getIntersection (getLocalBounds());
 
     if (const auto* picture = pictureFor (shownId))
-        return fitted (getLocalBounds(), picture->size, picture->resizable).at.getIntersection (getLocalBounds());
+        return fitted (getLocalBounds(), picture->size, picture->resizable).at.getIntersection (getLocalBounds());   // (a picture is of the part that was in sight: never scrolled)
 
     return {};
 }
 
 Point<int> PluginScreen::wantedSize() const
 {
+    // One that can be resized has been fitted to this place, so its size now says nothing about what it would
+    // like: for it, the size it arrived with (what its own window opens at). The Studio's panel takes its height
+    // from this, and would otherwise be given back the height it had.
     for (auto& k : kept)
         if (k.memberId == shownId && k.editor != nullptr)
-            return { k.editor->getWidth(), k.editor->getHeight() };
+            return k.resizable && k.arrived.x > 0 ? k.arrived : Point<int> (k.editor->getWidth(), k.editor->getHeight());
 
     return {};
 }
 
 int PluginScreen::ownScalePercent() const
 {
-    auto* m = engine.find (shownId);
     const auto size = wantedSize();
 
-    if (m == nullptr || ! m->plugin || ! m->plugin->name.containsIgnoreCase ("Superior Drummer") || size.x <= 0)
+    if (! subject (shownId).pluginName.containsIgnoreCase ("Superior Drummer") || size.x <= 0)
         return 0;
 
     // (its View > Scale menu, and its two sizes at 100 %: read on 2026-12-10 from Superior Drummer 3.4.4)
@@ -213,7 +271,7 @@ int PluginScreen::ownScalePercent() const
 /*  THE ONE REPLACEABLE PART. A plugin that can be resized keeps its shape and takes the largest size that fits
     (the plugin itself has the last word: fitEditor asks it, and what it answers with is placed). One that cannot
     stands at its own size: centred where there is room, its top left in view where there is not. */
-PluginScreen::Fitted PluginScreen::fitted (Rectangle<int> area, Point<int> size, bool resizable)
+PluginScreen::Fitted PluginScreen::fitted (Rectangle<int> area, Point<int> size, bool resizable, Point<int> scroll)
 {
     Fitted f;
 
@@ -231,15 +289,69 @@ PluginScreen::Fitted PluginScreen::fitted (Rectangle<int> area, Point<int> size,
 
     f.at = { area.getX() + jmax (0, (area.getWidth() - w) / 2), area.getY() + jmax (0, (area.getHeight() - h) / 2), w, h };
     f.whole = w <= area.getWidth() && h <= area.getHeight();
+
+    // larger than the area: moved up and left by what was asked, never further than its far edges
+    f.at.translate (-jlimit (0, jmax (0, w - area.getWidth()), scroll.x), -jlimit (0, jmax (0, h - area.getHeight()), scroll.y));
     return f;
 }
 
 //==============================================================================
 void PluginScreen::setMember (int id)
 {
-    if (id == shownId)
+    jassert (! effects);   // (a place is the Stage's or the Studio's, not both)
+
+    if (id != shownId && ! effects)
+        show (id);
+}
+
+/*  The Studio's place. Another effect, the same one with another plugin, or nobody: the editor of the one before
+    is handed back before this returns, whatever comes next, because the Studio may delete that plugin as soon as
+    it does (Studio::onEffectGoing, a song closing, its own window about to open). Its picture goes too: a place
+    for effects keeps the picture of the one it shows and no other. */
+void PluginScreen::setEffect (AudioProcessor* p, const String& key)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    jassert (shownId == 0 || effects);
+    effects = true;
+
+    const auto id = p != nullptr ? key.getTrailingIntValue() : 0;
+    jassert (p == nullptr || id != 0);
+
+    if (id == shownId && p == effectProcessor)
         return;
 
+    const auto was = shownId;
+
+    if (was != 0)
+    {
+        if (live)
+            leaveLive (false);   // (no picture: its plugin may be on its way out, and the picture would be dropped below)
+
+        forget (was);
+        handBack (was);
+        pictures.clear();
+        scrollAsked = {};
+    }
+
+    shownId = 0;            // (nobody for a moment, so that show() sees a change even when the number is the same)
+    effectProcessor = id != 0 ? p : nullptr;
+    noEditorOf = nullptr;
+
+    if (id != 0)
+    {
+        show (id);
+    }
+    else
+    {
+        settling = false;
+        stopTimer();
+        repaint();
+        update();
+    }
+}
+
+void PluginScreen::show (int id)
+{
     const auto was = shownId;
 
     if (live)
@@ -252,7 +364,7 @@ void PluginScreen::setMember (int id)
 
         // what was changed in Superior Drummer while it stood here is kept now, as when its own window closes:
         // a kept editor may not be deleted for a long time
-        if (auto* m = engine.find (was); m != nullptr && m->processor() != nullptr)
+        if (auto* m = effects ? nullptr : engine.find (was); m != nullptr && m->processor() != nullptr)
             engine.syncDrumSettings (*m);
     }
 
@@ -313,18 +425,21 @@ void PluginScreen::update()
     do
     {
         again = false;
-        auto* m = engine.find (shownId);
+        const auto who = subject (shownId);
 
-        if (noEditorOf != nullptr && (m == nullptr || m->processor() != noEditorOf))
+        if (noEditorOf != nullptr && who.processor != noEditorOf)
             noEditorOf = nullptr;   // (another plugin, or another player: asked afresh)
 
-        const auto can = m != nullptr && m->processor() != nullptr && m->window == nullptr && m->processor() != noEditorOf;
+        const auto can = who.processor != nullptr && ! who.elsewhere && who.processor != noEditorOf;
         const auto want = can && atRest && covers.isEmpty() && isShowing() && ! getLocalBounds().isEmpty();
+
+        if (! want)
+            yielded = false;   // (it waits for the other place only as long as it goes on wanting)
 
         if (want && ! live)
         {
-            if (nowMs() >= notBefore)
-                goLive (*m);
+            if (nowMs() >= notBefore && ! (yielded && liveOne != nullptr && liveOne != this))
+                goLive (shownId);
         }
         else if (! want && live)
         {
@@ -351,7 +466,7 @@ bool PluginScreen::ensureHost()
     {
         const auto id = kept.back().memberId;
         forget (id);
-        engine.editors.leaveStage (id);
+        handBack (id);
         ++letGo;
     }
 
@@ -377,29 +492,51 @@ void PluginScreen::placeHost()
     }
 }
 
-bool PluginScreen::goLive (Member& m)
+bool PluginScreen::goLive (int id)
 {
     if (! ensureHost())
         return false;
 
+    // Never two in the window: the place that is live now leaves first, with its picture, and waits until this one
+    // has left again (yielded). In the ordinary case it has left already, because its tab was hidden.
+    if (auto* other = liveOne; other != nullptr && other != this)
+    {
+        other->yielded = true;
+        ++other->madeToLeave;
+        jassert (other->live);
+        other->leaveLive (true);
+        jassert (liveOne == nullptr);
+
+        MessageManager::callAsync ([safe = SafePointer<PluginScreen> (other)]
+        {
+            if (safe != nullptr)
+                safe->changed();
+        });
+    }
+
     const auto started = nowMs();
-    auto* k = keptFor (m.id);
+    auto* k = keptFor (id);
 
     if (k == nullptr || k->editor == nullptr)
     {
-        forget (m.id);
-        auto* editor = engine.editors.takeForStage (m);   // (made now: this is what takes a plugin a tenth of a second or more)
+        forget (id);
+        auto* editor = takeEditor (id);   // (made now: this is what takes a plugin a tenth of a second or more)
 
         if (editor == nullptr)
         {
-            noEditorOf = m.processor();
+            // a member's plugin with no editor is not asked again; an effect's always has one (a list of sliders at
+            // the least), and gives none only while it stands somewhere else, which is asked again
+            if (! effects)
+                noEditorOf = subject (id).processor;
+
             return false;
         }
 
         Kept made_;
-        made_.memberId = m.id;
+        made_.memberId = id;
         made_.editor = editor;
         made_.resizable = editor->isResizable();
+        made_.arrived = { editor->getWidth(), editor->getHeight() };
         editor->setVisible (false);
         host->addChildComponent (editor);
         kept.push_back (made_);
@@ -413,7 +550,7 @@ bool PluginScreen::goLive (Member& m)
     }
 
     for (auto& other : kept)
-        if (other.memberId != m.id && other.editor != nullptr)
+        if (other.memberId != id && other.editor != nullptr)
             other.editor->setVisible (false);
 
     k->lastShown = nowMs();
@@ -423,6 +560,8 @@ bool PluginScreen::goLive (Member& m)
     fitEditor (*k);
     host->setVisible (true);
     live = true;
+    ++timesLive;
+    liveOne = this;
     settling = false;
     lastShowMs = nowMs() - started;
     trimKept();
@@ -446,18 +585,36 @@ void PluginScreen::leaveLive (bool picture)
     if (host != nullptr)
         host->setVisible (false);
 
+    if (liveOne == this)
+    {
+        liveOne = nullptr;
+
+        // a place that was made to leave for this one may come back
+        for (auto* s : screens)
+            if (s != this && s->yielded)
+            {
+                s->yielded = false;
+
+                MessageManager::callAsync ([safe = SafePointer<PluginScreen> (s)]
+                {
+                    if (safe != nullptr)
+                        safe->update();
+                });
+            }
+    }
+
     repaint();
 }
 
 /*  The plugin as it is drawn now, kept for the moments its view is not in the window. */
 void PluginScreen::takePicture()
 {
-    auto* m = engine.find (shownId);
+    const auto* running = subject (shownId).processor;
     auto* k = keptFor (shownId);
 
-    if (m == nullptr || k == nullptr || k->editor == nullptr || ! k->editor->isShowing())
+    if (running == nullptr || k == nullptr || k->editor == nullptr || ! k->editor->isShowing())
     {
-        lastPicture = "member " + String (shownId) + ": nothing showing (" + String (m != nullptr ? 1 : 0) + String (k != nullptr ? 1 : 0)
+        lastPicture = "member " + String (shownId) + ": nothing showing (" + String (running != nullptr ? 1 : 0) + String (k != nullptr ? 1 : 0)
                         + String (k != nullptr && k->editor != nullptr ? 1 : 0) + String (k != nullptr && k->editor != nullptr && k->editor->isShowing() ? 1 : 0) + ")";
         return;
     }
@@ -499,7 +656,7 @@ void PluginScreen::takePicture()
         p.resizable = false;
     }
 
-    p.of = m->processor();
+    p.of = running;
     pictures[shownId] = p;
     trimPictures();
 }
@@ -519,7 +676,7 @@ void PluginScreen::fitEditor (Kept& k)
         if (k.resizable && ! area.isEmpty())
             k.editor->setSize (area.getWidth(), area.getHeight());
 
-        const auto f = fitted (area, { k.editor->getWidth(), k.editor->getHeight() }, false);
+        const auto f = fitted (area, { k.editor->getWidth(), k.editor->getHeight() }, false, scrollAsked);
         k.editor->setTopLeftPosition (f.at.getPosition());
         whole = f.whole;
         shownScale = f.scale;
@@ -559,7 +716,7 @@ void PluginScreen::forget (int memberId)
 
 void PluginScreen::trimKept()
 {
-    while ((int) kept.size() > editorsKept)
+    while ((int) kept.size() > mostEditors())
     {
         auto oldest = kept.end();
 
@@ -572,9 +729,31 @@ void PluginScreen::trimKept()
 
         const auto id = oldest->memberId;
         forget (id);
-        engine.editors.leaveStage (id);
+        handBack (id);
         ++letGo;
     }
+}
+
+//==============================================================================
+void PluginScreen::setScroll (Point<int> to)
+{
+    const auto before = scrolled();
+    scrollAsked = { jmax (0, to.x), jmax (0, to.y) };
+
+    if (auto* k = keptFor (shownId); k != nullptr && k->editor != nullptr)
+        fitEditor (*k);
+
+    if (scrolled() != before)
+        changed();
+}
+
+Point<int> PluginScreen::scrolled() const
+{
+    for (auto& k : kept)
+        if (k.memberId == shownId && k.editor != nullptr && host != nullptr)
+            return { jmax (0, -k.editor->getX()), jmax (0, -k.editor->getY()) };
+
+    return {};
 }
 
 void PluginScreen::trimPictures()
@@ -824,6 +1003,33 @@ var PluginScreen::describe() const
     auto* o = new DynamicObject();
     const auto s = state();
     o->setProperty ("member", shownId);
+    o->setProperty ("effects", effects);
+    o->setProperty ("effect", effects && shownId != 0 ? "effect " + String (shownId) : String());   // (as the Studio names it)
+    o->setProperty ("scrolled", String (scrolled().x) + " " + String (scrolled().y));
+    o->setProperty ("yielded", yielded);
+    o->setProperty ("madeToLeave", madeToLeave);   // (how often the other place went live and made this one leave first)
+    o->setProperty ("timesLive", timesLive);
+    o->setProperty ("screens", (int) screens.size());
+
+    {
+        // every place's host view as the window has it: at most one may be visible (the architect's rule), and the
+        // place that is live is the one whose it is
+        int hosts = 0, visible = 0, liveNow = 0;
+
+        for (auto* s : screens)
+        {
+            hosts += s->host != nullptr ? 1 : 0;
+            visible += s->host != nullptr && s->host->isVisible() ? 1 : 0;
+            liveNow += s->live ? 1 : 0;
+        }
+
+        o->setProperty ("hostViews", hosts);
+        o->setProperty ("hostViewsVisible", visible);
+        o->setProperty ("placesLive", liveNow);
+        o->setProperty ("isLiveOne", liveOne == this);
+        o->setProperty ("windowChildViews", getPeer() != nullptr ? pluginScreenTestChildViews (getPeer()->getNativeHandle()) : String ("no window"));
+    }
+
     o->setProperty ("state", s == State::nobody ? "nobody" : s == State::opening ? "opening" : s == State::ready ? "ready" : "noEditor");
     o->setProperty ("live", live);
     o->setProperty ("atRest", atRest);
@@ -895,6 +1101,12 @@ String PluginScreen::test (const StringArray& w)
     else if (verb == "cover")       cover (w[1]);
     else if (verb == "uncover")     uncover (w[1]);
     else if (verb == "clearkeys")   { keysHandedOn.clear(); keysDropped.clear(); }
+    else if (verb == "scroll")      setScroll ({ w[1].getIntValue(), w[2].getIntValue() });
+    else if (verb == "golive")      // put in the window whether it should be or not (its tab hidden): what the other place then does is the test
+    {
+        if (shownId == 0 || ! goLive (shownId))
+            return "plugin screen: could not go live\n";
+    }
     else if (verb == "activate")    pluginScreenTestActivate (hostParent);
     else if (verb == "keyboard")    // keyboard [x y]: into the plugin at that point of the area (fractions; the middle of the plugin if none)
     {
@@ -925,7 +1137,7 @@ String PluginScreen::test (const StringArray& w)
     }
     else if (verb == "pictry")      // the picture asked for now, both ways, and whether each came back blank (nothing is kept)
     {
-        auto* m = engine.find (shownId);
+        auto* m = effects ? nullptr : engine.find (shownId);   // (the old way pictures a member's editor: not for an effect)
         auto* k = keptFor (shownId);
 
         if (! live || m == nullptr || k == nullptr || k->editor == nullptr || host == nullptr || host->getPeer() == nullptr)
@@ -983,8 +1195,18 @@ String PluginScreen::test (const StringArray& w)
     else if (verb == "shot")
     {
         // what stands in the area now: the plugin's own view as the system draws it, or what this component paints
-        auto* m = engine.find (shownId);
-        const auto image = live && m != nullptr ? engine.editors.picture (*m) : createComponentSnapshot (getLocalBounds(), true, 2.0f);
+        Image image;
+
+        if (auto* k = keptFor (shownId); live && k != nullptr && k->editor != nullptr && host != nullptr && host->getPeer() != nullptr)
+        {
+            const auto part = k->editor->getBounds().getIntersection (host->getLocalBounds());
+            image = pluginScreenPicture (host->getPeer()->getNativeHandle(), part.getX(), part.getY(), part.getWidth(), part.getHeight());
+        }
+        else
+        {
+            image = createComponentSnapshot (getLocalBounds(), true, 2.0f);
+        }
+
         File file (w[1]);
         file.deleteFile();
 
