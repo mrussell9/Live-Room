@@ -1541,6 +1541,13 @@ String PlayerScreen::test (const StringArray& w)
 {
     const auto press = [] (Button& b) { if (b.isVisible() && b.isEnabled() && b.onClick != nullptr) { b.onClick(); return String(); } return String ("not to be pressed"); };
 
+    if (w[0] == "plugin")   // plugin <words>: for the plugin's place
+    {
+        auto rest = w;
+        rest.remove (0);
+        return plugin->test (rest);
+    }
+
     if (w[0] == "elsewhere")   // elsewhere on | off: as in a copy that cannot show a plugin here
     {
         pretendElsewhere = w[1] != "off";

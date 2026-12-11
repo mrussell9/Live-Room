@@ -2822,6 +2822,7 @@ void StagePanel::showAddSheet()
 
 void StagePanel::closeAddSheet()
 {
+    addWhenGone = false;   // (cancelled while the player's screen was still sliding away: it does not open after all)
     addSheet.reset();
     room.lightPlaces ({}, {}, {});
 
@@ -4421,7 +4422,9 @@ void StagePanel::showScenes (bool pinned)
     if (pinned)   // (for a test copy, which is never the app in front: the same box, not modal, so it is not closed at once)
     {
         pinnedScenes = std::move (content);
-        pinnedScenesBox = std::make_unique<CallOutBox> (*pinnedScenes, area, window);
+        pinnedScenesBox = pluginMayShow() ? std::make_unique<CallOutBox> (*pinnedScenes, sceneSelector->getScreenBounds(), nullptr)
+                                          : std::make_unique<CallOutBox> (*pinnedScenes, area, window);
+        pinnedScenesBox->setVisible (true);
         scenesBox = pinnedScenesBox.get();
         return;
     }
@@ -4506,6 +4509,9 @@ bool StagePanel::keyPressed (const KeyPress& key)
             closeAddSheet();
             return true;
         }
+
+        if (std::exchange (addWhenGone, false))   // (Add player is on its way, behind a screen still sliding away)
+            return true;
 
         if (room.dragging())   // (a drag first: nothing changes)
         {
@@ -4696,6 +4702,11 @@ String StagePanel::test (const StringArray& w)
         c.mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                &c, &c, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, false));
     }
+    else if (verb == "settings")   // settings on|off: Player settings beside the player shown, however it was left
+    {
+        if (selectedId != 0 && settingsWanted() != (w[1] != "off"))
+            toggleSettings();
+    }
     else if (verb == "answer")   // answer <0 Cancel | 1>: the question that is open, as its button would
     {
         auto* question = dynamic_cast<AlertWindow*> (Component::getCurrentlyModalComponent());
@@ -4751,8 +4762,8 @@ String StagePanel::test (const StringArray& w)
     {
         // sheet on|off | tile <n> | name <text> | code on|off | add | saved <n>: the Add player sheet, as the mouse and keys would
         if (w[1] == "on")              showAddSheet();
+        else if (w[1] == "off")        closeAddSheet();   // (also while it waits for a player's screen to go away)
         else if (addSheet == nullptr)  return "the sheet is not open\n";
-        else if (w[1] == "off")        closeAddSheet();
         else if (w[1] == "tile")       addSheet->choose (w[2].getIntValue());
         else if (w[1] == "name")       addSheet->name.setText (w.joinIntoString (" ", 2), true);
         else if (w[1] == "code")       addSheet->code.setToggleState (w[2] == "on", dontSendNotification);
@@ -5102,6 +5113,7 @@ String StagePanel::test (const StringArray& w)
 
         root->setProperty ("scenes", names);
         root->setProperty ("popover", scenesBox != nullptr && scenesBox->isVisible());
+        root->setProperty ("popoverOwnWindow", scenesBox != nullptr && scenesBox->isOnDesktop());
         root->setProperty ("sheet", addSheet != nullptr && addSheet->isVisible());
 
         if (addSheet != nullptr)
@@ -5163,7 +5175,7 @@ String StagePanel::test (const StringArray& w)
         root->setProperty ("toolbar", items);
         root->setProperty ("empty", engine.members.isEmpty());
         root->setProperty ("emptyCard", emptyCard->isVisible());
-        root->setProperty ("inspectorShown", inspector->isVisible());
+        root->setProperty ("inspectorShown", inspector->isVisible() && (! screens || selectedId != 0));
         root->setProperty ("inspectorWidth", inspectorWidth);
         root->setProperty ("fieldKeyTaker", fieldKeyTaker);
         root->setProperty ("floorAt", floorAt.x < 0 ? var() : rectIn (room, Rectangle<int> (floorAt.x, floorAt.y, 1, 1), *window));

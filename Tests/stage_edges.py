@@ -1,5 +1,5 @@
-# The Stage's Player settings (owner's review 2026-12-08: it closes with its x, a click on empty floor or Escape, and opens on a
-# selection), the edges Tests/stage_tab.py does not reach: the Add player sheet open while it closes, Escape and a click on the floor
+# The Stage's Player settings (owner's review 2026-12-08: since revision S it stands beside a
+# player's screen, which Whole room, Escape or a click on empty floor closes), the edges Tests/stage_tab.py does not reach: the Add player sheet open while it closes, Escape and a click on the floor
 # while a name is being typed in it, removing the last player, the selection across the tabs (both ways, an instrument, the Mix
 # strip, the Studio), scenes, a restart after it was open, and the phone adding and removing players while it is closed or open.
 # Silent test copy with its own data folder (Tests/lr.py); never the real app. Nothing here records or makes sound.
@@ -62,27 +62,28 @@ try:
     check('the band opens with nobody selected and Player settings closed', closed(d))
     full = d['room']['w']
 
-    # --- closing with the Add player sheet open
-    run('do stagetab select %d' % Y, 'do stagetab sheet on', 'wait 300')
+    # --- Add player with a player's screen open: the screen goes away first (a plugin would be above the sheet: revision S, S5)
+    run('do stagetab select %d' % Y, 'wait 600', 'do stagetab settings on', 'wait 200')
+    check('Yash selected, Player settings open', open_on(dump(), Y))
+    run('do stagetab sheet on', 'wait 900')
     d = dump()
-    check('Add player sheet over an open Player settings: both open, Yash selected (sheet %s)' % d['sheet'], d['sheet'] and open_on(d, Y))
+    check('Add player: the whole room, and the sheet over it (%s, %s)' % (d['sheet'], d['selected']), d['sheet'] and closed(d))
     run('do stagetab key escape', 'wait 300')
     d = dump()
-    check('Escape closes the sheet first and leaves Yash selected, Player settings open (%s, %s)' % (d['sheet'], d['selected']), not d['sheet'] and open_on(d, Y))
-    run('do stagetab sheet on', 'wait 300', 'do stagetab close', 'wait 300')
-    d = dump()
-    check('the x with the sheet open closes Player settings and deselects (%s, %s); the sheet is still there (%s)' % (d['selected'], d['inspectorShown'], d['sheet']), closed(d) and d['sheet'])
-    run('do stagetab floor', 'wait 300')
+    check('Escape closes the sheet, in the whole room (%s, %s)' % (d['sheet'], d['selected']), not d['sheet'] and closed(d))
+    run('do stagetab select %d' % Y, 'wait 600', 'do stagetab sheet on', 'do stagetab key escape', 'wait 900')
+    check('Escape while the screen is still going away: the sheet does not come', not dump()['sheet'])
+    run('do stagetab sheet on', 'wait 300', 'do stagetab floor', 'wait 300')
     d = dump()
     print('      (a click on empty floor with the sheet open: sheet %s, selected %s)' % (d['sheet'], d['selected']))
     before = len(players())
     run('do stagetab sheet tile 3', 'do stagetab sheet name Edge', 'wait 200', 'do stagetab sheet add', 'wait 900')
     d = dump()
     new = next((m for m in players() if m['name'] == 'Edge'), None)
-    check('Add on the sheet adds the player (%d -> %d) and opens Player settings on them' % (before, len(players())), new is not None and len(players()) == before + 1 and open_on(d, new['id']) and not d['sheet'])
+    check('Add on the sheet adds the player (%d -> %d) and opens their screen' % (before, len(players())), new is not None and len(players()) == before + 1 and d['selected'] == new['id'] and d['screen']['open'] and not d['sheet'])
 
     # --- a name being typed in Player settings
-    run('do stagetab select %d' % Y, 'wait 200')
+    run('do stagetab select %d' % Y, 'wait 600', 'do stagetab settings on', 'wait 200')
     d = dump(); was = d['inspector']['playerName']
     run('do stagetab typing player Zed', 'wait 200')
     d = dump()
@@ -93,65 +94,68 @@ try:
     d = dump()
     check('Escape in the name field is the field\'s (taker %r), the panel stays open on Yash and the name is as it was (%r)' % (d['fieldKeyTaker'], d['inspector']['playerName']),
           d['fieldKeyTaker'] == 'the text field' and open_on(d, Y) and d['inspector']['playerName'] == was and owner(Y)['name'] == was)
-    run('do stagetab key escape', 'wait 200')
-    check('...a second Escape (no field) then closes it', closed(dump()))
+    run('do stagetab key escape', 'wait 700')
+    check('...a second Escape (no field) then goes back to the whole room', closed(dump()))
     # a half-typed name, then the three ways out: what happens to the name?
-    for how, tail, lines in (('the x', 'x', ['do stagetab close']), ('a click on empty floor', 'floor', ['do stagetab floor']), ('Escape on the Stage', 'esc', ['do stagetab key escape'])):
+    for how, tail, lines in (('Whole room', 'x', ['do stagetab screen press back']), ('a click on empty floor', 'floor', ['do stagetab floor']), ('Escape on the Stage', 'esc', ['do stagetab key escape'])):
         typed = 'Zed ' + tail
-        run('do stagetab select %d' % Y, 'wait 200', 'do stagetab typing player ' + typed, 'wait 200', *lines, 'wait 400')
+        run('do stagetab select %d' % Y, 'wait 600', 'do stagetab settings on', 'do stagetab typing player ' + typed, 'wait 200', *lines, 'wait 700')
         d = dump(); name = owner(Y)['name']
         print('      (%s with "%s" typed: Yash is now %r, panel %s)' % (how, typed, name, 'closed' if closed(d) else 'open'))
-        check('%s closes Player settings with a name half typed' % how, closed(d))
+        check('%s goes back to the whole room with a name half typed' % how, closed(d))
         check('%s: the name is the typed one or the old one, never empty or half (%r)' % (how, name), name in (was, typed))
         run('do stagetab select %d' % Y, 'do stagetab name player %s' % was, 'wait 300')   # (put it back)
         run('do stagetab select none', 'wait 200')
     check('the copy is alive after all of that', alive(pid))
 
     # --- selection across the tabs
-    run('do stagetab select %d' % Y, 'wait 200', 'do tab mixer', 'wait 300', 'do tab stage', 'wait 300')
+    run('do stagetab select %d' % Y, 'wait 600', 'do stagetab settings on', 'do tab mixer', 'wait 300', 'do tab stage', 'wait 300')
     check('Stage -> Mixes -> Stage: Yash is still selected, panel open', open_on(dump(), Y))
     run('do tab mixer', 'wait 300', 'do mixertab select none', 'wait 200', 'do tab stage', 'wait 300')
     d = dump()
     print('      (Mixes with its selection cleared, back on the Stage: selected %s, panel %s)' % (d['selected'], d['inspectorShown']))
     # (information only: no click on Mixes leaves nobody selected, only this hook does; the Stage keeps its own selection then)
-    run('do stagetab select none', 'wait 200', 'do tab mixer', 'wait 300')
+    run('do stagetab select none', 'wait 700', 'do tab mixer', 'wait 300')
     ych = owner(Y)['rig'][0]['id']
     run('do mixertab select %d' % ych, 'wait 200', 'do tab stage', 'wait 400')
     d = dump()
-    check('Mixes: a channel selected there, then the Stage: Player settings opens on its player (%s)' % d['selected'], d['selected'] == ych and d['inspectorShown'] and d['inspector']['player'] == Y)
+    check('Mixes: a channel selected there, then the Stage: the whole room stays the whole room (revision S) (%s)' % d['selected'], closed(d))
+    run('do stagetab select %d' % J, 'wait 600', 'do tab mixer', 'wait 300', 'do mixertab select %d' % ych, 'wait 200', 'do tab stage', 'wait 500')
+    d = dump()
+    check('...with a player\'s screen open: the channel chosen on Mixes is the one shown (%s)' % d['selected'], d['selected'] == ych and d['screen']['open'])
     # an instrument that is not the player's first
     run('do stagetab add 1 to %d' % J, 'wait 500')
     extra = max(r['id'] for r in owner(J)['rig'])
-    run('do stagetab select none', 'wait 200', 'do tab mixer', 'wait 300', 'do mixertab select %d' % extra, 'wait 200', 'do tab stage', 'wait 400')
+    run('do stagetab select %d' % Y, 'wait 600', 'do tab mixer', 'wait 300', 'do mixertab select %d' % extra, 'wait 200', 'do tab stage', 'wait 500')
     d = dump()
-    check('a second instrument selected on Mixes, then the Stage: that instrument is selected, panel open on John (%s)' % d['selected'],
-          d['selected'] == extra and d['inspectorShown'] and d['inspector']['player'] == J)
+    check('a second instrument selected on Mixes, then the Stage: that instrument is shown, on John\'s screen (%s)' % d['selected'],
+          d['selected'] == extra and d['screen']['open'] and d['screen']['shown'] == extra)
     run('do tab mixer', 'wait 300', 'do mixertab select mix', 'wait 200', 'do tab stage', 'wait 300')
     d = dump()
     print('      (the Mix strip selected on Mixes, back on the Stage: selected %s, panel %s)' % (d['selected'], d['inspectorShown']))
-    check('...the Mix strip is no player: nobody is left half selected (closed on nobody, or open on a real player)', closed(d) or (d['selected'] > 0 and d['inspectorShown']))
+    check('...the Mix strip is no player: nobody is left half selected (closed on nobody, or open on a real player)', closed(d) or (d['selected'] > 0 and d['screen']['open']))
     # the Studio
-    run('do stagetab select %d' % Y, 'wait 200', 'do tab studio', 'wait 500', 'do tab stage', 'wait 400')
+    run('do stagetab select %d' % Y, 'wait 600', 'do stagetab settings on', 'do tab studio', 'wait 500', 'do tab stage', 'wait 400')
     check('Stage -> Studio -> Stage: Yash still selected, panel open', open_on(dump(), Y))
-    run('do stagetab select none', 'wait 200', 'do tab studio', 'wait 500', 'do tab mixer', 'wait 300', 'do tab stage', 'wait 400')
+    run('do stagetab select none', 'wait 700', 'do tab studio', 'wait 500', 'do tab mixer', 'wait 300', 'do tab stage', 'wait 400')
     check('Stage (nobody) -> Studio -> Mixes -> Stage: still nobody, panel closed', closed(dump()))
-    run('do stagetab select %d' % Y, 'wait 200', 'do tab studio', 'wait 500', 'do tab mixer', 'wait 300', 'do tab stage', 'wait 400')
+    run('do stagetab select %d' % Y, 'wait 600', 'do stagetab settings on', 'do tab studio', 'wait 500', 'do tab mixer', 'wait 300', 'do tab stage', 'wait 400')
     check('Stage (Yash) -> Studio -> Mixes -> Stage: Yash still selected', open_on(dump(), Y))
 
     # --- scenes: recall does not change the selection or the panel; a scene never stores them
-    run('do stagetab select %d' % Y, 'wait 200', 'do stagetab scene new Edge scene', 'wait 400', 'do stagetab scene recall 0', 'wait 600')
+    run('do stagetab select %d' % Y, 'wait 600', 'do stagetab settings on', 'do stagetab scene new Edge scene', 'wait 400', 'do stagetab scene recall 0', 'wait 600')
     d = dump()
     check('a scene recalled with Yash selected: still selected, panel open (%s, %s)' % (d['selected'], d['inspectorShown']), open_on(d, Y))
-    run('do stagetab select none', 'wait 200', 'do stagetab scene recall 0', 'wait 600')
+    run('do stagetab select none', 'wait 700', 'do stagetab scene recall 0', 'wait 600')
     check('a scene recalled with nobody selected: still nobody, panel closed', closed(dump()))
 
     # --- the phone adds and removes players
-    run('do stagetab select none', 'wait 200')
+    run('do stagetab select none', 'wait 700')
     n0 = len(players()); lr.cmd(a='addMember', type='bass', acoustic=False, wait=1.0)
     d = dump()
     check('the phone adds a player with Player settings closed: it stays closed, nobody selected (%d -> %d)' % (n0, len(players())), len(players()) == n0 + 1 and closed(d) and len(d['markers']) == n0 + 1)
     check('...and the band strip re-flows under the room, none overlapping', lane_ok(d) and d['room']['w'] == full)
-    run('do stagetab select %d' % Y, 'wait 300')
+    run('do stagetab select %d' % Y, 'wait 600', 'do stagetab settings on', 'wait 200')
     lr.cmd(a='addMember', type='keys', acoustic=False, wait=1.0)
     d = dump()
     check('the phone adds a player with Player settings open on Yash: still open on Yash (%d players)' % len(players()), open_on(d, Y) and lane_ok(d))
@@ -162,15 +166,15 @@ try:
     lr.cmd(a='removeMember', owner=Y, wait=1.0)
     d = dump()
     print('      (the phone removed the selected player: selected %s, panel %s)' % (d['selected'], d['inspectorShown']))
-    check('the phone removes the selected player: the panel is closed on nobody, or open on a player who is there', lane_ok(d) and (closed(d) or (d['inspectorShown'] and owner(d['inspector']['player']) is not None)))
-    check('...and the room has the full width if it closed (%d)' % d['room']['w'], d['inspectorShown'] or d['room']['w'] == full)
+    check('the phone removes the player shown: the whole room, and the help line says who went (%r)' % d['said'], lane_ok(d) and closed(d) and d['said'] == 'Yash is not in the band now.')
+    check('...and the room has the full width (%d)' % d['room']['w'], d['room']['w'] == full)
 
     # --- removing the last player (on the desktop, the panel open on them)
     for m in players()[1:]:
         run('do stagetab remove %d now' % m['id'], 'wait 400')
     only = players()
     check('one player left (%d)' % len(only), len(only) == 1)
-    run('do stagetab select %d' % only[0]['id'], 'wait 200')
+    run('do stagetab select %d' % only[0]['id'], 'wait 600', 'do stagetab settings on', 'wait 200')
     check('...selected, Player settings open', open_on(dump(), only[0]['id']))
     run('do stagetab remove %d now' % only[0]['id'], 'wait 600')
     d = dump()
@@ -181,8 +185,8 @@ try:
     check('...still alive', alive(pid))
     run('do stagetab add 1', 'wait 800')
     d = dump()
-    check('Add player on an empty band selects the new player and opens Player settings (%s)' % d['selected'], d['selected'] != 0 and d['inspectorShown'] and len(d['markers']) == 1)
-    run('do stagetab select %d' % d['selected'], 'wait 300')
+    check('Add player on an empty band opens the new player\'s screen (%s)' % d['selected'], d['selected'] != 0 and d['screen']['open'] and len(d['markers']) == 1)
+    run('do stagetab select %d' % d['selected'], 'do stagetab settings on', 'wait 300')
     time.sleep(2.0)   # (saved with Player settings open)
 finally:
     lr.stop()
@@ -194,9 +198,9 @@ try:
     run('do tab stage', 'wait 600')
     d = dump()
     check('restarted after being open on a player: opens closed, nobody selected (%s, %s)' % (d['selected'], d['inspectorShown']), closed(d))
-    run('do stagetab select %d' % players()[0]['id'], 'wait 300')
+    run('do stagetab select %d' % players()[0]['id'], 'wait 600', 'do stagetab settings on', 'wait 300')
     d = dump()
-    check('...selecting opens it again at a width between 280 and 380 (%s)' % d['inspectorWidth'], d['inspectorShown'] and 280 <= d['inspectorWidth'] <= 380)
+    check('...and it opens again beside a player at a width between 280 and 380 (%s)' % d['inspectorWidth'], d['inspectorShown'] and 280 <= d['inspectorWidth'] <= 380)
 finally:
     lr.stop()
 check('the copy exited', not alive(pid))

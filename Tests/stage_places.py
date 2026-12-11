@@ -442,7 +442,7 @@ def stage_tests():
     try:
         d = places()
         yash, lee = by_name(d)['Yash']['id'], by_name(d)['Lee']['id']
-        run('do stagetab select %d' % yash)
+        run('do stagetab select %d' % yash, 'wait 600', 'do stagetab settings on', 'wait 200')   # (beside the player's screen: revision S)
         s = stage_dump()
         ins = s.get('inspector', {})
         check('Player settings shows Stands at: Front left', ins.get('standsAt') == 'Front left', ins.get('standsAt'))
@@ -479,7 +479,7 @@ def stage_tests():
         d = places()
         ben = [p for p in d['players'] if p['notInRoom']][0]
         lr.cmd(a='renameMember', owner=ben['id'], name='Ben', wait=0.3)
-        run('do stagetab select %d' % ben['id'])
+        run('do stagetab select %d' % ben['id'], 'wait 600', 'do stagetab settings on', 'wait 200')
         ins = stage_dump()['inspector']
         check('Stands at reads "Not in the room"', ins['standsAt'] == 'Not in the room', ins['standsAt'])
         check('...with "Every place is taken. Ben still plays, hears and records as normal." under it',
@@ -501,7 +501,7 @@ def stage_tests():
 
         # the Add player sheet's line (Q11)
         line = lambda: stage_dump()['sheetState']['placeLine']
-        run('do stagetab select none', 'do stagetab sheet on', 'do stagetab sheet tile 1')
+        run('do stagetab select none', 'wait 700', 'do stagetab sheet on', 'do stagetab sheet tile 1')
         sh = stage_dump()['sheetState']
         check('Add player with the floor full: "Not in the room: every place is taken. ... still plays, hears and records as normal."',
               sh['placeLine'].startswith('Not in the room: every place is taken.') and sh['placeLine'].endswith('still plays, hears and records as normal.'), sh['placeLine'])

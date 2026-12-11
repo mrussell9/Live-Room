@@ -42,7 +42,7 @@ def problems(d):
     for side, count in (('leftRect', d['strip']['hiddenLeft']), ('rightRect', d['strip']['hiddenRight'])):
         if count and any(overlap(m['rect'], d['strip'][side]) for m in shown):
             out.append('the %s edge button covers part of an entry' % side[:-4])
-    if 'inspector' in d and d.get('inspectorShown'):
+    if 'inspector' in d and d.get('inspectorShown') and not d.get('screen', {}).get('open'):   # (over a player's screen the thin strip stands in for this one)
         r = d['inspector']['rect']
         if any(overlap(m['rect'], r) for m in seen):
             out.append('a marker in sight is under Player settings')

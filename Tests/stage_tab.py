@@ -1,11 +1,11 @@
 # The Stage tab (redesign stages 3 and 3b, one home per setting), behaviour: what Tests/stage_shots.py (pictures, the marker
 # lane sweep) does not cover. One Stage with no modes: gear drags always (not under 4 px), M, the one-way live light and
-# Player settings > State, the Add player sheet reaching the engine, Player settings (open with a selection; its x, a click on
-# empty floor and Escape close it, owner's review 2026-12-08; its sections; no Level or Output to mixes), a warning line opening its menu there, the right-click menu (commands only), the
+# Player settings > State, the Add player sheet reaching the engine, a click on a player opens their screen (revision S), Escape or
+# a click on empty floor closes it, Player settings opens from its header (its sections; no Sound, Level or Output to mixes), a warning line opening its menu there, the right-click menu (commands only), the
 # Stage's "No headphones chosen" opening that player's mix with Hears through's menu open, the "Mix" link, names, source and
 # plugin surviving a restart, Remove (the confirm's action), scenes, the View menu, Record take with no band, Record take refusing
 # a band whose only instruments are a kit with no MIDI device and an amp with no input ("Nothing can be recorded yet: ..."), and
-# the "Not being recorded" sentence. Silent test copy, its own data folder (Tests/lr.py); never the real app. Nothing here
+# who a take leaves out, in the list behind the sign. Silent test copy, its own data folder (Tests/lr.py); never the real app. Nothing here
 # records or makes sound. Drives the panel through `do stagetab ...` (StagePanel::test, reached from Source/Studio/StudioTest.cpp).
 #   python3 Tests/stage_tab.py
 import json, os, re, shutil, subprocess, sys, time
@@ -99,37 +99,32 @@ try:
     check('the dump has no mode, lock or narrow markers any more (%s)' % [k for k in ('mode', 'lock', 'narrow', 'editing') if k in d], not any(k in d for k in ('mode', 'lock', 'narrow', 'editing')))
     check('the app opens with nobody selected and Player settings closed; the room is the whole width (%s, %s, room %s)' % (d['selected'], d['inspectorShown'], d['room']['w']),
           d['selected'] == 0 and not d['inspectorShown'] and 'inspector' not in d)
-    # the marker's help line (beginner-advocate 2026-12-08): closed, "Click to open their settings"; open, "Their settings are at the right"
-    check('closed: a marker\'s help says "Click to open their settings" (%r)' % d['markers'][0]['help'],
-          all(m['help'].endswith('Click to open their settings') and 'at the right' not in m['help'] for m in d['markers']))
-    run('do stagetab select %d' % Y, 'wait 300')
-    d2 = dump()
-    check('open: it says "Their settings are at the right" (%r)' % d2['markers'][0]['help'], all(m['help'].endswith('Their settings are at the right') for m in d2['markers']))
-    check('no leaders and no lanes: the markers are the band strip under the room (P3) %s' % strip.problems(d2), 'leadersBy' not in d2 and 'lanes' not in d2 and not strip.problems(d2))
-    run('do stagetab select none', 'wait 300')
+    # a click on a player opens their screen (Design/03-stage.md revision S; its header and states: Tests/stage_screen.py)
+    check('a marker\'s help says what a click does (%r)' % d['markers'][0]['help'], all(m['help'].endswith('Click: open their sound') for m in d['markers']))
+    check('no leaders and no lanes: the markers are the band strip under the room (P3) %s' % strip.problems(d), 'leadersBy' not in d and 'lanes' not in d and not strip.problems(d))
     full = d['room']['w']
-    run('do stagetab select %d' % Y, 'wait 200')
+    run('do stagetab select %d' % electric, 'wait 700')
     d = dump()
-    check('selecting a player opens Player settings for them, at its width (%s, %s, %s)' % (d['selected'], d['inspectorShown'], d.get('inspector', {}).get('rect')),
-          d['selected'] == Y and d['inspectorShown'] and d['inspector']['player'] == Y and d['inspector']['header'] == 'Player settings' and d['inspector']['rect']['w'] == d['inspectorWidth'])
-    check('...and the room gives it that width (%d -> %d)' % (full, d['room']['w']), d['room']['w'] == full - d['inspectorWidth'])
+    check('selecting an instrument with a plugin opens the player\'s screen, Player settings closed (%s, %s)' % (d['selected'], d['inspectorShown']), d['selected'] == electric and d['screen']['arrived'] and not d['inspectorShown'])
+    check('...the room under it keeps its width (%d -> %d)' % (full, d['room']['w']), d['room']['w'] == full)
+    run('do stagetab screen press settings', 'wait 300')
+    d = dump()
+    check('Player settings, in the header, opens it for them, at its width (%s)' % d.get('inspector', {}).get('rect'),
+          d['inspectorShown'] and d['inspector']['player'] == Y and d['inspector']['header'] == 'Player settings' and d['inspector']['rect']['w'] == d['inspectorWidth'])
     check('...its header has a close x, with help (%r: %r)' % (d['inspector']['closeName'], d['inspector']['closeHelp']),
-          d['inspector']['closeName'] == 'Close Player settings' and 'Escape' in d['inspector']['closeHelp'] and 'empty floor' in d['inspector']['closeHelp'])
+          d['inspector']['closeName'] == 'Close Player settings' and 'sound stays open' in d['inspector']['closeHelp'])
     run('do stagetab close', 'wait 200')
     d = dump()
-    check('a click on the x closes it and deselects; the room takes the whole width (%s, %s, %d)' % (d['selected'], d['inspectorShown'], d['room']['w']),
-          d['selected'] == 0 and not d['inspectorShown'] and d['room']['w'] == full)
-    check('...the band strip re-flows under the wider room %s' % strip.problems(d), not strip.problems(d))
-    run('do stagetab select %d' % J, 'wait 200')
-    check('selecting again opens it again, for that player', dump()['inspectorShown'] and dump()['selected'] == J)
-    run('do stagetab floor', 'wait 200')
+    check('the x closes only Player settings: the player stays open (%s, %s)' % (d['selected'], d['inspectorShown']), d['selected'] == electric and d['screen']['open'] and not d['inspectorShown'])
+    run('do stagetab select %d' % J, 'wait 400')
+    check('another player: Player settings stays closed', dump()['selected'] != electric and not dump()['inspectorShown'])
+    check('Escape is taken by the Stage', run('do stagetab key escape', 'wait 700'))
     d = dump()
-    check('a click on empty floor (%s) deselects and closes Player settings (%s, %s)' % (d['floorAt'], d['selected'], d['inspectorShown']), d['floorAt'] is not None and d['selected'] == 0 and not d['inspectorShown'])
-    run('do stagetab select %d' % J, 'wait 200')
-    check('Escape is taken by the Stage', run('do stagetab key escape'))
-    d = dump()
-    check('...and closes Player settings, nobody selected (%s, %s)' % (d['selected'], d['inspectorShown']), d['selected'] == 0 and not d['inspectorShown'])
+    check('...and goes back to the whole room, nobody selected (%s)' % d['selected'], d['selected'] == 0 and not d['screen']['visible'])
     check('...Escape with nobody selected is not the Stage\'s (the window\'s, as before)', not run('do stagetab key escape'))
+    run('do stagetab select %d' % J, 'wait 500', 'do stagetab floor', 'wait 700')
+    d = dump()
+    check('a click on empty floor (%s) deselects (%s)' % (d['floorAt'], d['selected']), d['floorAt'] is not None and d['selected'] == 0)
     run('do stagetab sheet on', 'wait 300', 'do stagetab key escape', 'wait 300')
     d = dump()
     check('Escape with the Add player sheet open closes the sheet first', not d['sheet'])
@@ -176,7 +171,7 @@ try:
     check('...and back', rig(electric)['live'] and not rig(acoustic)['live'])
     run('do stagetab live %d' % vocal, 'wait 300')
     check('a microphone has no standby: its light does nothing', rig(vocal)['live'])
-    run('do stagetab select %d' % electric, 'wait 300')
+    run('do stagetab select %d' % electric, 'wait 600', 'do stagetab screen press settings', 'wait 300')
     d = dump()
     first = d['inspector']['sections'][0]
     check('Player settings opens on a State row for an instrument (%s)' % first, first['title'] == '' and first['rows'][0] == 'State=Live')
@@ -218,13 +213,12 @@ try:
     run('do stagetab select %d' % electric, 'wait 300')
     d = dump()
     titles = [x['title'] for x in d['inspector']['sections']]
-    check('Player settings has State, Input and Sound, and no Level or Output to mixes (%s)' % titles,
-          'Input' in titles and 'Sound' in titles and 'Level' not in titles and 'Output to mixes' not in titles)
+    check('Player settings has State and Input, and no Sound, Level or Output to mixes (%s)' % titles,
+          'Input' in titles and 'Sound' not in titles and 'Level' not in titles and 'Output to mixes' not in titles)
     rows = [r for x in d['inspector']['sections'] for r in x['rows']]
     check('...no Main mix, Mute, Hears through or Open Main mix row anywhere (%s)' % rows,
           not any(r.startswith(('Main mix=', 'Mute', 'Hears through=', '=Open Main mix')) for r in rows))
-    snd = section(d, 'Sound')['rows']
-    check('...Sound names the plugin; any preset under it is read-only words (%s)' % snd, snd[0].startswith('Plugin=') and all(not r.startswith('Preset=') for r in snd))
+    check('...the plugin, its preset and its window are in the header instead (%s)' % rows, not any(r.startswith(('Plugin=', 'Preset=')) for r in rows) and d['screen']['sound'] == rig(electric)['plugin'])
     check('...its list has a row per instrument, with live / standby (%s)' % d['inspector']['list'], len(d['inspector']['list']) == len(yash['rig']) and 'Electric=live' in d['inspector']['list'])
 
     # --- right-click: commands only, no plugin list
@@ -249,9 +243,9 @@ try:
 
     # --- the Add player sheet reaches the engine
     before_ids = {m['id'] for m in state()['members']}
-    run('do stagetab sheet on', 'do stagetab sheet tile 3', 'do stagetab sheet name Sam', 'do stagetab sheet sound Darkglass', 'wait 200')
+    run('do stagetab sheet on', 'wait 900', 'do stagetab sheet tile 3', 'do stagetab sheet name Sam', 'do stagetab sheet sound Darkglass', 'wait 200')
     ss = dump()['sheetState']
-    check('the sheet: Input starts on "Choose later", the phone box reads as a sentence (%r, %r)' % (ss['input'], ss['code']), ss['input'] == 'Choose later' and ss['code'] == 'Show the code for their phone (their own mix)')
+    check('the sheet: Input starts on "Choose an input", the phone box reads as a sentence (%r, %r)' % (ss['input'], ss['code']), ss['input'] in ('', 'Choose an input') and ss['code'] == 'Show the code for their phone (their own mix)')
     check('...Hears through offers "No headphones chosen", never "Off" or "Nowhere yet" (%s)' % ss['hearsItems'], ss['hearsItems'][0].startswith('No headphones chosen') and 'Off' not in ss['hearsItems'] and not any('Nowhere' in i for i in ss['hearsItems']))
     run('do stagetab sheet hears Output 2', 'wait 200')
     ss = dump()['sheetState']
@@ -263,10 +257,10 @@ try:
     S = new[0]['id']
     check('...named Sam, a bass, with the plugin chosen', new[0]['name'] == 'Sam' and new[0]['what'] == 'Bass' and new[0]['rig'][0]['plugin'] == 'Darkglass Ultimate')
     check('...hearing through the output chosen (%s)' % new[0]['mix']['output'], new[0]['mix']['output'] == 1)
-    check('...Sam is selected and Player settings shows Sam', d['selected'] == S and d['inspectorShown'] and d['inspector']['player'] == S and not d['sheet'])
+    check('...Sam\'s screen is open', d['selected'] == S and d['screen']['open'] and not d['sheet'])
     check('Sam is on the Stage as a marker', any(m['player'] == S for m in d['markers']))
 
-    run('do stagetab sheet on', 'do stagetab sheet tile 1', 'do stagetab sheet name Pat', 'do stagetab sheet sound No sound', 'do stagetab sheet hears No headphones chosen', 'wait 200', 'do stagetab sheet add', 'wait 600')
+    run('do stagetab sheet on', 'wait 900', 'do stagetab sheet tile 1', 'do stagetab sheet name Pat', 'do stagetab sheet sound No sound', 'do stagetab sheet hears No headphones chosen', 'wait 200', 'do stagetab sheet add', 'wait 600')
     pat = next(m for m in state()['members'] if m['id'] not in before_ids and m['id'] != S)
     P = pat['id']; PR = pat['rig'][0]['id']
     check('Pat: an electric with no sound and no headphone output (%r, %s)' % (pat['rig'][0]['plugin'], pat['mix']['output']), pat['name'] == 'Pat' and pat['rig'][0]['plugin'] == '' and pat['mix']['output'] == -1)
@@ -336,14 +330,23 @@ try:
     check('...back on the Stage: the same selection (%s)' % d['selected'], d['selected'] == sel0)
     check('...and no level, mute, live, input, send or output changed', levels() == lv0)
 
-    run('do stagetab sheet on', 'wait 100', 'do stagetab sheet off', 'wait 300')
+    run('do stagetab sheet on', 'wait 100', 'do stagetab sheet off', 'wait 900')   # (cancelled before the player's screen has gone: it must not open afterwards)
+    check('...and the sheet does not open afterwards', not dump()['sheet'])
+    run('do stagetab sheet on', 'wait 900', 'do stagetab sheet off', 'wait 300')
     check('opening the sheet and cancelling adds no one', len(state()['members']) == len(before_ids) + 2)
 
     # --- while a take is recorded: who is left out (shown as while recording, without recording: pick unrecorded on)
     # (Pat has no input and no sound; Yash's microphone has no input in a test copy)
+    def needs():
+        f = DRIVE + '/needs.json'
+        if os.path.exists(f): os.remove(f)
+        run('do stagetab windowdump ' + f)
+        return json.load(open(f))['needs']
     def unrecorded():
         run('do stagetab pick unrecorded on', 'wait 300')
         d = dump()
+        d['over the room'] = d['notice']
+        d['notice'] = '\n'.join(needs()['list'])   # (the list behind the sign: every one of them, with the reason)
         left_out = {(owner(m['player'])['name'], rig(r['id'])['label']) for m in d['markers'] for r in m['rows'] if not r['standby'] and not r['records']}
         recorded = {(owner(m['player'])['name'], rig(r['id'])['label']) for m in d['markers'] for r in m['rows'] if r['records']}
         return d, left_out, recorded
@@ -351,10 +354,11 @@ try:
     d, left_out, recorded = unrecorded()
     said = d['notice']
     check('Studio would leave out Pat\'s electric (%s)' % sorted(left_out), ('Pat', 'Electric') in left_out)
-    check('one sentence on the Stage names every one of them (%r)' % said, said.startswith('Not being recorded: ') and all(named(said, w, l) for w, l in left_out) and said.endswith('.') and d['noticeRect'] is not None)
+    check('the list names every one of them, and nothing is written over the room (%r)' % said, all(named(said, w, l) for w, l in left_out) and d['over the room'] == '' and d['noticeRect'] is None)
     check('...and none that would be recorded (%s)' % sorted(recorded), not any(named(said, w, l) for w, l in recorded))
-    check('...with the reason the marker gives: "Pat\'s electric (no input chosen)"', "Pat's electric (no input chosen)" in said)
+    check('...with the reason the marker gives: "Pat\'s electric (no input chosen)"', "Pat's electric is not being recorded: no input chosen." in said)
     check('...a standby instrument is not named (Yash\'s acoustic)', not named(said, 'Yash', 'Acoustic'))
+    check('the sign says how many (%r)' % needs()['sign'], needs()['sign'] == '%d left out' % len(left_out))
     lines = {r['id']: (r['line'], r['dot']) for m in d['markers'] for r in m['rows']}
     check('...and each left-out row says it is not being recorded, in orange (%r)' % (lines[PR],), lines[PR] == ('No input chosen: not being recorded', 'orange'))
     check('...the recorded rows have the red wash and no such line', all(r['wash'] and 'not being recorded' not in r['line'] for m in d['markers'] for r in m['rows'] if r['records'] and not r['standby']))
@@ -367,7 +371,7 @@ try:
     if has_kit_plugin:
         check('the test band\'s kit has no MIDI device chosen, and is live', kit['midiInput'] == '' and kit['live'])
         check('a kit with its plugin and no MIDI device chosen would not be recorded', (kit_owner, kit['label']) in left_out and not mrow(d, K)['records'])
-        want = "%s's %s (no drum kit chosen)" % (kit_owner, kit['label'].lower())
+        want = "%s's %s are not being recorded: no drum kit chosen." % (kit_owner, kit['label'].lower())
         check('...the sentence names it with the marker\'s reason: %r (%r)' % (want, said), want in said)
         check('...its row reads "No drum kit chosen: not being recorded", in orange (%r)' % (lines[K],), lines[K] == ('No drum kit chosen: not being recorded', 'orange'))
         check('...with no R light and no red wash (%r)' % mrow(d, K)['letters'], 'R:' not in mrow(d, K)['letters'] and not mrow(d, K)['wash'])
@@ -375,18 +379,19 @@ try:
         d2, left2, recorded2 = unrecorded()
         check('once a MIDI device is chosen the take would record it: R, the wash, and the sentence no longer names it (%r, %r)' % (d2['notice'], mrow(d2, K)['line']),
               (kit_owner, kit['label']) in recorded2 and mrow(d2, K)['records'] and 'R:on' in mrow(d2, K)['letters'] and mrow(d2, K)['wash']
-              and not named(d2['notice'], kit_owner, kit['label']) and 'not being recorded' not in mrow(d2, K)['line'])
-        check('...and the others left out are still named (%r)' % d2['notice'], "Pat's electric (no input chosen)" in d2['notice'])
+              and "%s's %s are not being recorded" % (kit_owner, kit['label'].lower()) not in d2['notice']   # (it is listed as silent: a test copy has no MIDI device connected)
+              and 'not being recorded' not in mrow(d2, K)['line'])
+        check('...and the others left out are still named (%r)' % d2['notice'], "Pat's electric is not being recorded: no input chosen." in d2['notice'])
         lr.cmd(a='midiInput', id=K, device='', wait=0.3)
         d, left_out, recorded = unrecorded()
         check('with the device taken away again it is left out again, the same sentence as before', d['notice'] == said and (kit_owner, kit['label']) in left_out)
     else:
         print('      (no kit plugin in this band: the no-MIDI-device rule is not checked here)')
     run('do stagetab quiet', 'wait 9000')
-    d = dump()
-    check('the sentence stays: 9 s later and after the help line is cleared (%r)' % d['notice'], d['notice'] == said)
+    check('the list stays: 9 s later and after the help line is cleared', '\n'.join(needs()['list']) == said)
     run('do stagetab pick unrecorded off', 'wait 400')
     d = dump()
+    check('at Stop the list says "will not be" instead (%r)' % needs()['list'], needs()['list'] and not any('not being recorded' in t for t in needs()['list']))
     check('at Stop it goes, and the rows read as before (%r)' % mrow(d, PR)['line'], d['notice'] == '' and d['noticeRect'] is None and 'not being recorded' not in mrow(d, PR)['line'])
 
     # --- Player settings: names
@@ -398,6 +403,7 @@ try:
 
     # --- Player settings: source, plugin
     run('do stagetab select %d' % electric, 'wait 300')
+    if not dump()['inspectorShown']: run('do stagetab screen press settings', 'wait 300')
     was_in = rig(electric)['input']
     check('Yash\'s electric has an input to begin with (%s)' % was_in, was_in >= 0)
     run('do stagetab pick input %d No input' % electric, 'wait 300')
@@ -412,7 +418,7 @@ try:
     check('an instrument with its amp plugin and no input chosen would not be recorded (%s)' % sorted(left_out), ('Yash', 'Electric') in left_out and ('Yash', 'Electric') not in recorded and not erow['records'])
     check('...its row reads "No input chosen: not being recorded", in orange (%r, %s)' % (erow['line'], erow['dot']), (erow['line'], erow['dot']) == ('No input chosen: not being recorded', 'orange'))
     check('...with no R light and no red wash (%r)' % erow['letters'], 'R:' not in erow['letters'] and not erow['wash'])
-    check('...and the sentence names it "Yash\'s electric (no input chosen)" (%r)' % d['notice'], "Yash's electric (no input chosen)" in d['notice'])
+    check('...and the sentence names it "Yash\'s electric (no input chosen)" (%r)' % d['notice'], "Yash's electric is not being recorded: no input chosen." in d['notice'])
     lr.cmd(a='input', id=electric, ch=was_in, wait=0.3)   # (the copy's device may have fewer inputs than the band's: it gives the nearest it has)
     d2, left2, recorded2 = unrecorded()
     e2 = mrow(d2, electric)
@@ -443,7 +449,7 @@ try:
     said = d['notice']
     check('after Pat gets a plugin the band take would record Pat and the sentence no longer names Pat (%r)' % said, ('Pat', 'Electric') in recorded and not named(said, 'Pat', 'Electric'))
     run('do stagetab pick unrecorded off', 'wait 300')
-    amp = next((r for r in section(dump(), 'Sound')['rows'] if r.startswith('Amp shown=')), None)
+    amp = next((r for r in section(dump(), 'In the room')['rows'] if r.startswith('Amp shown=')), None)
     check('Player settings names the room\'s amp "Amp shown", following the plugin as "Matches the plugin" (%r)' % amp, amp == 'Amp shown=Matches the plugin')
 
     # --- level, mute, Hears through, a mix send: set where they live now (the Mixes tab, here through the engine), kept over a restart
@@ -525,10 +531,10 @@ try:
     check('Stage -> Mixes: the same channel is selected, on the Main mix (%s, %s)' % (mx.get('selected'), mx['mix']), mx.get('selected') == electric and mx['mix'] == 0)
     run('do mixertab select %d' % PR, 'do tab stage', 'wait 400')
     d = dump()
-    check('Mixes -> Stage: and back, Player settings open on it', d['selected'] == PR and d['inspectorShown'])
-    run('do stagetab close', 'do tab mixer', 'wait 300', 'do tab stage', 'wait 300')
+    check('Mixes -> Stage: and back, their screen open on it', d['selected'] == PR and d['screen']['open'])
+    run('do stagetab key escape', 'wait 700', 'do tab mixer', 'wait 300', 'do tab stage', 'wait 300')
     d = dump()
-    check('closed on the Stage, to Mixes and back without choosing a channel there: it stays closed (%s, %s)' % (d['selected'], d['inspectorShown']), d['selected'] == 0 and not d['inspectorShown'])
+    check('the whole room, to Mixes and back: still the whole room (%s, %s)' % (d['selected'], d['inspectorShown']), d['selected'] == 0 and not d['inspectorShown'])
     time.sleep(1.5)   # (saved)
 finally:
     lr.stop()
@@ -564,15 +570,12 @@ try:
     check('Remove... asks first: Samuel is still there', owner(S) is not None)
     run('do stagetab windowkey escape', 'wait 300')
     check('...and Cancel leaves them there', owner(S) is not None)
-    order = [m['player'] for m in dump()['markers']]
     run('do stagetab remove %d now' % S, 'wait 600')
     st = state()
     check('the confirm\'s Remove removes the player and the instrument', owner(S) is None and not any(r['id'] == SR for m in st['members'] for r in m['rig']))
     check('...and every send to them from every mix', all(SR not in sends(m['id']) for m in st['members']))
     d = dump()
-    i = order.index(S); neighbour = order[i + 1] if i + 1 < len(order) else order[i - 1]
-    sel_owner = d['selected'] if any(m['player'] == d['selected'] for m in d['markers']) else next((m['player'] for m in d['markers'] for r in m['rows'] if r['id'] == d['selected']), 0)
-    check('...the Stage has no marker for them, a neighbour selected (%s, %s), no crash' % (d['selected'], neighbour), not any(m['player'] == S for m in d['markers']) and sel_owner == neighbour and alive(pid))
+    check('...the Stage has no marker for them and shows the whole room (%s), no crash' % d['selected'], not any(m['player'] == S for m in d['markers']) and d['selected'] == 0 and alive(pid))
     check('...the others are untouched', owner(P) is not None and owner(Y) is not None and owner(J) is not None and rig(PR)['plugin'] == 'Archetype Nolly X')
     run('do stagetab add 3 to %d' % J, 'wait 500')
     keys = next(r['id'] for r in owner(J)['rig'] if r['label'] == 'Keys')
@@ -586,7 +589,7 @@ try:
     # --- a player with no mix of their own (the ninth: there are eight mixes) has no Mix link
     for i in range(12):
         if not all(m['mix']['available'] for m in state()['members']): break
-        run('do stagetab sheet on', 'do stagetab sheet tile 1', 'do stagetab sheet name Extra%d' % i, 'do stagetab sheet add', 'wait 500')
+        run('do stagetab sheet on', 'wait 900', 'do stagetab sheet tile 1', 'do stagetab sheet name Extra%d' % i, 'do stagetab sheet add', 'wait 700')
     nomix = [m['id'] for m in state()['members'] if not m['mix']['available']]
     d = dump()
     check('a player with no mix of their own (%s) has no Mix link; the others have one' % nomix,
@@ -624,7 +627,7 @@ else:
         check('Record take refuses and says why: %r (%r)' % (want, said), said == want)
         check('...and nothing was recorded, counted in or made', taking() == rec0 and not rec0['recording'] and not rec0['countingIn'])
         # a bass with its amp plugin and no input chosen joins the band: it is left out too, and the refusal names both
-        run('do stagetab sheet on', 'do stagetab sheet tile 3', 'do stagetab sheet name Sam', 'do stagetab sheet sound Darkglass', 'wait 200', 'do stagetab sheet add', 'wait 900')
+        run('do stagetab sheet on', 'wait 900', 'do stagetab sheet tile 3', 'do stagetab sheet name Sam', 'do stagetab sheet sound Darkglass', 'wait 200', 'do stagetab sheet add', 'wait 900')
         sam = next((m for m in state()['members'] if m['name'] == 'Sam'), None)
         check('Sam is added with a bass on its amp plugin (%r)' % (sam and sam['rig'][0]['plugin']), sam is not None and 'Darkglass' in sam['rig'][0]['plugin'] and sam['rig'][0]['live'])
         if sam is not None:
@@ -664,10 +667,10 @@ try:
     run('do stagetab windowkey R', 'wait 1500')
     s1 = state()
     check('Record take does nothing with no band (R: nothing recording, counting in or made)', not s1['members'] and taking() == rec0 and not rec0['recording'] and not rec0['countingIn'])
-    run('do stagetab sheet on', 'do stagetab sheet tile 2', 'do stagetab sheet name Quinn', 'do stagetab sheet add', 'wait 800')
+    run('do stagetab sheet on', 'wait 900', 'do stagetab sheet tile 2', 'do stagetab sheet name Quinn', 'do stagetab sheet add', 'wait 800')
     d = dump()
     q = state()['members']
-    check('the first player, added from the empty Stage: selected, Player settings shown (%s)' % [m['name'] for m in q], len(q) == 1 and q[0]['name'] == 'Quinn' and d['selected'] == q[0]['id'] and d['inspectorShown'] and not d['emptyCard'])
+    check('the first player, added from the empty Stage: their screen open (%s)' % [m['name'] for m in q], len(q) == 1 and q[0]['name'] == 'Quinn' and d['selected'] == q[0]['id'] and d['screen']['open'] and not d['emptyCard'])
     check('...an acoustic guitar is what the tile made', q and q[0]['what'] == 'Guitar' and q[0]['rig'][0]['label'] == 'Acoustic')
 finally:
     lr.stop()

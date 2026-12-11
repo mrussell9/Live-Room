@@ -56,8 +56,11 @@ public:
     virtual Rectangle<int> pluginBounds() const = 0;  // where the plugin is, in this component; empty until it is known
     virtual float scale() const = 0;                  // 1 its own size or larger; 0.62: drawn at 62 %. The header says so
     virtual bool wholeFits() const = 0;               // false: part of it is out of sight, and the header says that
+    virtual Point<int> wantedSize() const      { return {}; }    // the plugin's own view as it asks to be now, uncut; empty until it is made
+    virtual int ownScalePercent() const        { return 0; }     // Superior Drummer's own Scale now; 0: another plugin, or it cannot be told
 
     std::function<void()> onChange;                   // any of the five above changed: shown, gone, failed to open, resized
 
     virtual var describe() const               { return {}; }    // (a test copy)
+    virtual String test (const StringArray&)   { return "nothing to test here"; }   // (a test copy: screen plugin <words>; empty if understood)
 };

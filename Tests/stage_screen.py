@@ -52,6 +52,7 @@ os.makedirs(SHOTS, exist_ok=True)
 lr.fresh_band()
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
+os.environ['LIVEROOM_PLUGIN_PLACEHOLDER'] = '1'   # (the real plugin views have a test of their own)
 pid = lr.start(wait_for_kit=False); time.sleep(3)
 try:
     settle()
@@ -135,6 +136,13 @@ try:
     check('a copy that cannot show plugins here offers the plugin\'s own window', s['state'] == 'elsewhere' and s['message']['first'] == 'Open its window', s.get('message'))
     shot('15-elsewhere'); do('screen press first', 1500)
     check('...and it opens', dump()['screen']['state'] == 'ownWindow'); do('screen press second', 600); do('screen elsewhere off')
+
+    print('== the scenes panel')
+    do('popover on', 600); d = dump()
+    check('over a plugin it is a window of its own', d['popover'] and d['popoverOwnWindow'], (d['popover'], d['popoverOwnWindow']))
+    do('popover off', 400); do('select none', 900); do('popover on', 600); d = dump()
+    check('...in the whole room it is inside the window, as before', d['popover'] and not d['popoverOwnWindow'], (d['popover'], d['popoverOwnWindow']))
+    do('popover off', 400); do('select %d' % electric, 900)
 
     print('== a question over the plugin')
     do('remove %d' % electric, 500)
