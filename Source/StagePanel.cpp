@@ -4696,6 +4696,15 @@ String StagePanel::test (const StringArray& w)
         c.mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                &c, &c, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, false));
     }
+    else if (verb == "answer")   // answer <0 Cancel | 1>: the question that is open, as its button would
+    {
+        auto* question = dynamic_cast<AlertWindow*> (Component::getCurrentlyModalComponent());
+
+        if (question == nullptr)
+            return "no question is open\n";
+
+        question->exitModalState (w[1].getIntValue());
+    }
     else if (verb == "screen")   // screen press back | window | settings | mix | first | second | live | tab <id> | mute <id> | row <n>; level <dB>; preset <n>
     {
         if (w[1] == "thin" || w[1] == "thinmute")

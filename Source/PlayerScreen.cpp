@@ -347,11 +347,9 @@ public:
 
         windowOpen = state == State::ownWindow;
         drawnAt = 1.0f;
-       #if LIVEROOM_PLUGIN_SCREEN
         if (state == State::plugin)
-            drawnAt = screen.plugin.wholeFits() ? jmin (1.0f, screen.plugin.scale()) : 0.0f;
-       #endif
-        window.setVisible (state == State::plugin || windowOpen || state == State::noWindow);
+            drawnAt = screen.plugin->wholeFits() ? jmin (1.0f, screen.plugin->scale()) : 0.0f;
+        window.setVisible (state == State::plugin || windowOpen || state == State::noWindow || state == State::elsewhere);
         window.says (windowText(), (drawnAt >= 0.995f ? String() : soundText + (drawnAt > 0.0f ? " is drawn at " + String (roundToInt (drawnAt * 100.0f)) + " % here." : " does not fit here whole.") + dot)
                                    + "Click: " + (windowOpen ? "show it here again" : "open it in a window of its own") + dot + "Cmd Return");
 
@@ -991,10 +989,9 @@ PlayerScreen::PlayerScreen (Engine& e)  : engine (e)
     plain = std::make_unique<Plain> (*this);
     ground = std::make_unique<Ground>();
     addAndMakeVisible (*ground);
-   #if LIVEROOM_PLUGIN_SCREEN
-    addChildComponent (plugin);
-    plugin.onChange = [this] { fill(); };
-   #endif
+    plugin = PluginPlace::make (engine);
+    addChildComponent (*plugin);
+    plugin->onChange = [this] { fill(); };
     addChildComponent (*message);
     addChildComponent (*plain);
     addAndMakeVisible (*header);
@@ -1020,9 +1017,8 @@ PlayerScreen::State PlayerScreen::state() const
     if (m->loading)                       return State::loading;
     if (m->processor() == nullptr)        return m->loadFailure == LoadFailure::missing ? State::missing : m->loadError.isNotEmpty() ? State::failed : State::loading;
     if (engine.editors.placeOf (*m) == PluginEditors::Place::ownWindow)   return State::ownWindow;
-   #if LIVEROOM_PLUGIN_SCREEN
-    if (plugin.state() == PluginScreen::State::noEditor)                  return State::noWindow;
-   #endif
+    if (pretendElsewhere || ! plugin->canShowPlugins())                   return State::elsewhere;
+    if (plugin->state() == PluginPlace::State::noEditor)                  return State::noWindow;
     return State::plugin;
 }
 
@@ -1067,9 +1063,7 @@ void PlayerScreen::show (int instrumentId, bool animate)
         toFront (false);
     }
 
-   #if LIVEROOM_PLUGIN_SCREEN
-    plugin.setMember (m->plugin ? shownId : 0);
-   #endif
+    plugin->setMember (m->plugin ? shownId : 0);
     place();
     fill();
 
@@ -1132,9 +1126,7 @@ void PlayerScreen::timerCallback()
     else
     {
         shownId = 0;
-       #if LIVEROOM_PLUGIN_SCREEN
-        plugin.setMember (0);
-       #endif
+        plugin->setMember (0);
         setVisible (false);
 
         if (onGone != nullptr)
@@ -1151,25 +1143,17 @@ void PlayerScreen::place()
 void PlayerScreen::setAtRest (bool now)
 {
     atRest = now;
-   #if LIVEROOM_PLUGIN_SCREEN
-    plugin.setAtRest (now);
-   #endif
+    plugin->setAtRest (now);
 }
 
 void PlayerScreen::cover (const String& reason)
 {
-    ignoreUnused (reason);
-   #if LIVEROOM_PLUGIN_SCREEN
-    plugin.cover (reason);
-   #endif
+    plugin->cover (reason);
 }
 
 void PlayerScreen::uncover (const String& reason)
 {
-    ignoreUnused (reason);
-   #if LIVEROOM_PLUGIN_SCREEN
-    plugin.uncover (reason);
-   #endif
+    plugin->uncover (reason);
 }
 
 void PlayerScreen::setSettings (Component* panel, int width)
@@ -1193,9 +1177,7 @@ void PlayerScreen::refresh()
     if (member() == nullptr)
         return;   // (the Stage, whose selection it was, says what is shown next)
 
-   #if LIVEROOM_PLUGIN_SCREEN
-    plugin.setMember (member()->plugin ? shownId : 0);
-   #endif
+    plugin->setMember (member()->plugin ? shownId : 0);
     readPreset (false);
     fill();
 }
@@ -1267,6 +1249,10 @@ void PlayerScreen::fill()
             message->set (name + " has no window.", "It plays all the same.", {}, false, "Show its controls as a list", [this, id] { if (auto* c = engine.find (id)) engine.openEditor (*c); }, "Its settings, in a window of its own.");
             break;
 
+        case State::elsewhere:
+            message->set (name + " opens in its own window.", "It is playing all the same.", {}, false, "Open its window", [this, id] { if (auto* c = engine.find (id)) { engine.openEditor (*c); refresh(); } }, "The plugin, above Live Room.");
+            break;
+
         case State::plain:
         case State::plugin:
         case State::none:
@@ -1279,13 +1265,9 @@ void PlayerScreen::fill()
     if (now == State::plain)
         plain->fill();
 
-   #if LIVEROOM_PLUGIN_SCREEN
-    plugin.setVisible (now == State::plugin);
-    const auto waiting = now == State::plugin && plugin.state() == PluginScreen::State::opening && plugin.pluginBounds().isEmpty();
+    plugin->setVisible (now == State::plugin);
+    const auto waiting = now == State::plugin && plugin->state() == PluginPlace::State::opening && plugin->pluginBounds().isEmpty();
     ground->say (waiting ? (Time::getMillisecondCounterHiRes() - openingSince > 1000.0 ? "Opening " + name + "..." : name) : String());
-   #else
-    ground->say (now == State::plugin ? name : String());
-   #endif
 
     header->fill();
 }
@@ -1304,9 +1286,7 @@ void PlayerScreen::resized()
     ground->setBounds (body);
     message->setBounds (body);
     plain->setBounds (body);
-   #if LIVEROOM_PLUGIN_SCREEN
-    plugin.setBounds (body);
-   #endif
+    plugin->setBounds (body);
 }
 
 //==============================================================================
@@ -1482,7 +1462,7 @@ void PlayerScreen::toggleOwnWindow()
 var PlayerScreen::describe() const
 {
     auto* o = new DynamicObject();
-    static const char* const names[] { "none", "plain", "loading", "failed", "missing", "ownWindow", "noWindow", "plugin" };
+    static const char* const names[] { "none", "plain", "loading", "failed", "missing", "ownWindow", "noWindow", "elsewhere", "plugin" };
     o->setProperty ("open", isOpen());
     o->setProperty ("arrived", hasArrived());
     o->setProperty ("visible", isVisible());
@@ -1553,18 +1533,20 @@ var PlayerScreen::describe() const
         o->setProperty ("makeLive", plain->live.isVisible());
     }
 
-   #if LIVEROOM_PLUGIN_SCREEN
-    o->setProperty ("pluginLive", plugin.pluginIsLive());
-    o->setProperty ("pluginBounds", boxOf (plugin.pluginBounds()));
-    o->setProperty ("pluginState", (int) plugin.state());
-    o->setProperty ("scale", plugin.scale());
-   #endif
+    o->setProperty ("plugin", plugin->describe());
     return var (o);
 }
 
 String PlayerScreen::test (const StringArray& w)
 {
     const auto press = [] (Button& b) { if (b.isVisible() && b.isEnabled() && b.onClick != nullptr) { b.onClick(); return String(); } return String ("not to be pressed"); };
+
+    if (w[0] == "elsewhere")   // elsewhere on | off: as in a copy that cannot show a plugin here
+    {
+        pretendElsewhere = w[1] != "off";
+        refresh();
+        return {};
+    }
 
     if (w[0] == "press")
     {

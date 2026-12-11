@@ -3,16 +3,11 @@
 #include "PlayerNeeds.h"
 #include "ChannelStrip.h"
 
-#if __has_include("PluginScreen.h")
- #include "PluginScreen.h"
- #define LIVEROOM_PLUGIN_SCREEN 1
-#else
- #define LIVEROOM_PLUGIN_SCREEN 0   // (the plugin's own part is being written: until it is here, its place is plain ground with the plugin's name)
-#endif
+#include "PluginPlace.h"
 
 /*  A PLAYER'S SCREEN (Design/03-stage.md revision S): their real plugin under a Live Room header, over the Stage's
     room, with the band in one thin row below (ThinStrip). What stands here for a player without a plugin, one whose
-    plugin is loading, failed, missing or in its own window is drawn by this file; the plugin itself is PluginScreen's.
+    plugin is loading, failed, missing or in its own window is drawn by this file; the plugin itself is PluginPlace's.
 
     It owns no settings: every control changes the engine through the calls the rest of the app uses, or asks the
     Stage (the callbacks) for what the Stage owns: who is selected, the menus, Player settings. Message thread only.
@@ -45,7 +40,6 @@ public:
     std::function<void (int memberId, Rectangle<int> screenArea)> onPluginMenu;
     std::function<void (int playerId, bool withOutputMenu)> onOpenMix;
     std::function<void (const String&)> say;
-    std::function<String (int memberId)> outputName;   // "Outputs 5 + 6"
     std::function<Colour (const Member&)> colourOf;
     bool settingsOpen = false;                   // how Player settings' button is drawn
     bool pretendTake = false;
@@ -60,7 +54,7 @@ public:
     var describe() const;                        // a test copy: the state, and where everything stands
     String test (const StringArray& words);      // a test copy: "press <part>", "level <dB>", "row <n>"
 
-    enum class State { none, plain, loading, failed, missing, ownWindow, noWindow, plugin };
+    enum class State { none, plain, loading, failed, missing, ownWindow, noWindow, elsewhere, plugin };   // elsewhere: this copy cannot show a plugin here, only in its own window
     State state() const;
 
 private:
@@ -87,9 +81,7 @@ private:
     std::unique_ptr<Message> message;
     std::unique_ptr<Plain> plain;
     std::unique_ptr<Ground> ground;
-   #if LIVEROOM_PLUGIN_SCREEN
-    PluginScreen plugin { engine };
-   #endif
+    std::unique_ptr<PluginPlace> plugin;
     Component::SafePointer<Component> settings;
     int settingsWidth = 300;
     Rectangle<int> home, body;
@@ -99,6 +91,7 @@ private:
     double startedAt = 0.0, openingSince = 0.0;
     PresetState preset;
     int presetOf = 0;
+    bool pretendElsewhere = false;               // (a test copy: as where plugins cannot be shown here)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlayerScreen)
 };

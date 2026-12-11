@@ -31,6 +31,7 @@ target_sources(LiveRoom PRIVATE
     Source/StagePanel.cpp
     Source/PlayerNeeds.cpp
     Source/PlayerScreen.cpp
+    Source/PluginPlace.cpp
     Source/StagePlaces.cpp
     Source/StageArt.cpp
     Source/StageRoom.cpp

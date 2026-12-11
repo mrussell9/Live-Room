@@ -1,9 +1,12 @@
 # A player's screen (Design/03-stage.md revision S): the header, the thin strip, what stands in the plugin's place when
 # there is none to show, the warning line, the sign and its list. A silent test copy of the band with its own data folder
 # (Tests/lr.py), with a keyboard player added who has nothing chosen; never the real app. Nothing is recorded: "during a
-# take" is the Stage's own pretence (pick unrecorded on).
+# take" is the Stage's own pretence (pick unrecorded on). The plugin's own view is not written yet: a placeholder stands
+# there (Source/PluginPlace.h) and keeps the calls it is given, which are checked here. The second copy has a plugin whose
+# file is missing, one that is there and will not load, and nine players.
 #   python3 Tests/stage_screen.py [picture folder]     pictures of every state go there: they show makers' names, keep them out of git
 import json, os, shutil, sys, time
+import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
 
@@ -73,6 +76,8 @@ try:
     check('...Player settings is closed at first', not s['settings'] and not d['inspectorShown'])
     check('...the plugin is named, with its preset and its own window', s['sound'] == rigs()[electric]['plugin'] and s['state'] == 'plugin' and s['presetShown'] and s['window'] != '', (s['sound'], s['state'], s['presetShown'], s['window']))
     check('...one tab per instrument, the shown one with its M', [t['id'] for t in s['tabs']] == [r['id'] for r in who['Yash']['rig']] and [t['muteShown'] for t in s['tabs']] == [t['shown'] for t in s['tabs']], s['tabs'])
+    p = s['plugin']
+    check('the plugin\'s place was told: not at rest, whose, at rest', p['calls'] == 'member %d; rest' % electric and p['live'] and p['atRest'], p)
     fits('Yash at 1440', s)
     thin = d['thin']
     check('the thin strip has everybody, names whole, M at least 9 from the name', thin is not None and len(thin) == len(band) and not any(t['nameCut'] for t in thin) and all(t['muteGap'] >= 9 for t in thin), thin)
@@ -107,6 +112,7 @@ try:
     d = dump(); s = d['screen']
     check('the thin strip goes to another player, at once, Player settings as it was', s['arrived'] and d['selected'] == s['shown'] and d['inspectorShown'], s)
     check('...the drummer\'s help line says where the band is recorded', 'Record take, top right' in d['idleHelp'], d['idleHelp'])
+    check('...player to player, the plugin\'s place stays at rest', s['plugin']['calls'].split('; ')[-1] == 'member %d' % s['shown'] and s['plugin']['calls'].count('slide') == 0, s['plugin']['calls'])
     shot('05-drums-settings'); do('close')
     check('the x of Player settings closes it and leaves the player open', dump()['screen']['open'] and not dump()['inspectorShown'])
     run('size 1240 660', 'wait 600')
@@ -123,6 +129,18 @@ try:
     check('...going away and coming back leaves it there', dump()['screen']['state'] == 'ownWindow')
     do('screen press second', 900)
     check('...Show it here brings it back', dump()['screen']['state'] == 'plugin', dump()['screen']['state'])
+
+    do('screen elsewhere on')
+    s = dump()['screen']
+    check('a copy that cannot show plugins here offers the plugin\'s own window', s['state'] == 'elsewhere' and s['message']['first'] == 'Open its window', s.get('message'))
+    shot('15-elsewhere'); do('screen press first', 1500)
+    check('...and it opens', dump()['screen']['state'] == 'ownWindow'); do('screen press second', 600); do('screen elsewhere off')
+
+    print('== a question over the plugin')
+    do('remove %d' % electric, 500)
+    check('asked about removing: the plugin is covered, not live', dump()['screen']['plugin']['covers'] == 'question' and not dump()['screen']['plugin']['live'], dump()['screen']['plugin'])
+    do('answer 0', 500)
+    check('...and back after Cancel', dump()['screen']['plugin']['covers'] == '' and dump()['screen']['plugin']['live'] and electric in rigs(), dump()['screen']['plugin'])
 
     print('== somebody with nothing chosen')
     do('add 3', 900)
@@ -161,6 +179,9 @@ try:
 
     print('== keys')
     check('Escape goes back to the whole room', run('do stagetab key escape', 'wait 700') and not dump()['screen']['visible'])
+    do('select %d' % electric, 700); do('select none', 900)
+    c = dump()['screen']['plugin']['calls'].split('; ')[-4:]
+    check('in and out, the plugin\'s place is told in order', c == ['member %d' % electric, 'rest', 'slide', 'member 0'], c)
     do('select %d' % electric, 600); do('sheet on', 900)
     d = dump()
     check('Add player: the screen goes away first, then the sheet', d['sheet'] and not d['screen']['visible'] and d['sheetState']['input'] in ('', 'Choose an input'), d.get('sheetState'))
@@ -169,6 +190,45 @@ try:
     print('== on the other tabs')
     run('do tab mixer', 'wait 600'); shot('13-mixes'); run('do tab studio', 'wait 900'); shot('14-studio'); run('do tab stage', 'wait 500')
     check('after the Mixes and Studio tabs the Stage is as it was: the whole room', dump()['selected'] == 0)
+    time.sleep(1.5)
+finally:
+    lr.stop()
+
+print('== a plugin that is missing, one that will not load, and nine players')
+f = lr.DATA + '/session.xml'; tree = ET.parse(f)
+broken = lr.WORK + '/failed/Broken Drums.vst3'; shutil.rmtree(lr.WORK + '/failed', ignore_errors=True); os.makedirs(broken)
+for m in tree.getroot().findall('Member'):
+    if int(m.get('id')) == electric: m.find('PLUGIN').set('file', lr.WORK + '/failed/Gone Amp.vst3')
+    if int(m.get('id')) == M: m.find('PLUGIN').set('file', broken)
+tree.write(f, encoding='UTF-8', xml_declaration=True)
+shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
+lr.start(wait_for_kit=False); time.sleep(3)
+try:
+    settle(); run('do tab stage', 'size 1440 900', 'wait 600')
+    do('select %d' % electric, 800)
+    d = dump(); s = d['screen']; print('        %s' % s.get('message'))
+    check('missing: whose sound is silent, what is missing, and one way on', s['state'] == 'missing' and s['message']['title'] == "Yash's electric is silent." and s['message']['first'] == 'Choose another...', s.get('message'))
+    check('...the plugin\'s place is not shown', s['sound'] != '' and s['state'] != 'plugin'); shot('16-missing')
+    do('select %d' % M, 800)
+    s = dump()['screen']; print('        %s' % s.get('message'))
+    check('failed: Load it again, or another', s['state'] == 'failed' and s['message']['title'] == "Mason's drums are silent." and [s['message']['first'], s['message']['second']] == ['Load it again', 'Choose another...'], s.get('message'))
+    shot('17-failed'); do('screen press first', 2500)
+    check('...Load it again tries, and says the same when it fails again', settle() and dump()['screen']['state'] == 'failed')
+    n = needs(); print('        %s' % n['list'])
+    check('the line and the list say both, and what is kept only where that is known', any("Yash's electric" in t for t in n['list']) and any("Mason's drums" in t for t in n['list']) and not any('still kept' in t and 'electric' in t for t in n['list']), n['list'])
+    lr.cmd(a='midiInput', id=M, device='*', wait=0.4)   # (every MIDI device: a test copy listens to no real one)
+    do('pick unrecorded on', 600); n = needs(); print('        in a take: %s' % n['list'])
+    s = dump()['screen']
+    check('...in a take the screen says Press Stop first, with no button', 'Press Stop, then load it again.' in s['message']['text'] and s['message']['first'] == '', s['message'])
+    check('..."still kept" is said of the drums, not of the guitar', any('kept' in t for t in n['list'] if 'drums' in t) and not any('kept' in t for t in n['list'] if 'electric' in t), n['list'])
+    shot('18-failed-in-a-take'); do('pick unrecorded off')
+    while len(state()['members']) < 9: do('add 1', 500)
+    for size in ('1440 900', '1240 660'):
+        run('size ' + size, 'wait 600')
+        d = dump(); thin = d['thin']
+        check('nine players at %s: the strip has them all in sight, M on each, at least 9 from the name' % size, len(thin) == 9 and all(t['area']['x'] + t['area']['w'] <= int(size.split()[0]) for t in thin) and all(t['muteGap'] >= 9 for t in thin), [(t['name'], t['nameCut'], t['muteGap'], t['area']) for t in thin])
+        print('        names cut: %s' % [t['name'] for t in thin if t['nameCut']])
+        fits('the ninth player at %s' % size, d['screen']); shot('19-nine-' + size.split()[0])
 finally:
     lr.stop()
 left = lr.running_test_copies()

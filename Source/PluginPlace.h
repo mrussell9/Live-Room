@@ -1,0 +1,63 @@
+#pragma once
+
+#include <JuceHeader.h>
+
+class Engine;
+
+/*  WHERE A PLAYER'S PLUGIN STANDS on their screen (Design/03-stage.md revision S): the line between what Live Room draws
+    (PlayerScreen: the header, the messages, the slide) and the plugin's own native view (plugin-host's, not written yet).
+    PlayerScreen owns one of these, made by make(), and knows nothing else about the plugin's view. Until the real one is
+    written make() gives a placeholder that says so, for test copies only: anywhere else canShowPlugins() is false and the
+    screen offers the plugin's own window instead.
+
+    What PlayerScreen promises:
+    - setBounds: always a plain rectangle of the main window, under the header and left of Player settings. While the screen
+      slides it is the parent that moves; setAtRest (false) came before it.
+    - Coming in: setAtRest (false), setMember (id), the slide, setAtRest (true). Player to player: only setMember, still at
+      rest. Leaving: setAtRest (false), the slide, setMember (0).
+    - Nothing of ours is drawn over this rectangle while pluginIsLive(), except between cover() and uncover().
+    - Whether the plugin is missing, failed, loading or in its own window is read from the engine (Member::loadFailure,
+      PluginEditors::placeOf), not from here: the component is then hidden, not told.
+
+    What the plugin's view promises:
+    - A native view is above everything we paint, so it is in the window only at rest and uncovered. Otherwise a picture of
+      it stands in the same place. Never a flash of nothing between the two.
+    - Size: as it is when it fits; asked to resize, if it can; otherwise drawn smaller. Superior Drummer: its own Scale
+      first, then drawn smaller; never clipped is the goal (S2). Until then wholeFits() says false and the header says so.
+    - Keys it hands on to the window when the plugin did not take them: Escape, Space, R, K, Page Up, Page Down and the
+      Command shortcuts. Never Delete, Backspace, Return, M or the arrows.
+    - Its editor comes from PluginEditors (takeForStage, leaveStage), nowhere else.
+
+    Keys go to the main window's content component (MainComponent::keyPressed), which asks the tab first, then the menu bar.
+
+    Message thread only. */
+class PluginPlace : public Component
+{
+public:
+    enum class State
+    {
+        nobody,      // setMember (0)
+        opening,     // its view is being made. PlayerScreen writes "Opening ..." after a second
+        ready,       // its view, or the picture of it, is there
+        noEditor     // the plugin has none: PlayerScreen offers its list of controls
+    };
+
+    static std::unique_ptr<PluginPlace> make (Engine&);
+
+    virtual bool canShowPlugins() const        { return true; }
+
+    virtual void setMember (int instrumentId) = 0;    // whose plugin; 0 nobody. The same one again changes nothing
+    virtual void setAtRest (bool) = 0;                // false while the screen slides or fades
+    virtual void cover (const String& reason) = 0;    // something of ours is about to be drawn over it; counted by reason
+    virtual void uncover (const String& reason) = 0;
+
+    virtual State state() const = 0;
+    virtual bool pluginIsLive() const = 0;            // the real view is in the window now, above all we paint
+    virtual Rectangle<int> pluginBounds() const = 0;  // where the plugin is, in this component; empty until it is known
+    virtual float scale() const = 0;                  // 1 its own size or larger; 0.62: drawn at 62 %. The header says so
+    virtual bool wholeFits() const = 0;               // false: part of it is out of sight, and the header says that
+
+    std::function<void()> onChange;                   // any of the five above changed: shown, gone, failed to open, resized
+
+    virtual var describe() const               { return {}; }    // (a test copy)
+};
