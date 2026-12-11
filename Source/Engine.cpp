@@ -1882,6 +1882,11 @@ bool Engine::pluginChangesAllowed() const
     return ! pretendTake && (studioPtr == nullptr || ! (studioPtr->isRecording() || studioPtr->isCountingIn()));
 }
 
+bool Engine::presetLoadAllowed (const Member& m) const
+{
+    return pluginChangesAllowed() || ! isSuperior (m);
+}
+
 bool isSamePlugin (const PluginDescription& a, const PluginDescription& b)
 {
     return a.pluginFormatName == b.pluginFormatName && a.uniqueId == b.uniqueId;
@@ -1979,6 +1984,16 @@ bool Engine::keepEdited (Member& m, const String& presetName)
     if (now.state.isEmpty())
         return false;
 
+    // Still exactly as the plugin arrived, with no settings given: nobody has changed anything, and what looks
+    // edited is the plugin's own doing (Superior Drummer's default kit is marked as changed). Nothing to keep.
+    if (! m.arrivedState.isEmpty())
+    {
+        if (now.state == m.arrivedState)
+            return false;
+
+        m.arrivedState.reset();   // (changed once: from now on the usual rule)
+    }
+
     m.edited = std::move (now);
     return true;
 }
@@ -1990,8 +2005,7 @@ bool Engine::putEditedBack (Member& m, const String* editedNow)
     const std::optional<String> nowName = editedNow != nullptr ? std::optional<String> (*editedNow) : std::nullopt;
     auto* p = m.processor();
 
-    // (Refused during a take as the Mac's preset menu is, not because the take could not survive it: see Engine.h.)
-    if (! pluginChangesAllowed() || p == nullptr || ! m.plugin || ! m.edited || ! isSamePlugin (m.edited->plugin, *m.plugin))
+    if (! presetLoadAllowed (m) || p == nullptr || ! m.plugin || ! m.edited || ! isSamePlugin (m.edited->plugin, *m.plugin))
         return false;
 
     const auto back = std::move (*m.edited);
@@ -2070,7 +2084,9 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
             }
             else
             {
-                if (! member->pendingState.isEmpty())
+                const auto bySelf = member->pendingState.isEmpty();   // (no settings given: a plugin newly chosen)
+
+                if (! bySelf)
                     instance->setStateInformation (member->pendingState.getData(), (int) member->pendingState.getSize());
 
                 member->pendingState.reset();
@@ -2079,6 +2095,14 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
                 weak->rewire (*member);
                 weak->rebuildVelocityTable (*member);
                 weak->syncDrumSettings (*member, true);   // (Superior Drummer: the member's own curves and hi-hat, whatever the settings held)
+
+                // As it is now, with nothing changed by anybody: what Engine::keepEdited compares with before it
+                // keeps a set (Member::arrivedState). After the line above, which may write into Superior Drummer.
+                member->arrivedState.reset();
+
+                if (bySelf)
+                    if (auto* p = member->processor())
+                        p->getStateInformation (member->arrivedState);
             }
 
             weak->touch();
@@ -2143,6 +2167,7 @@ void Engine::clearPlugin (Member& m)
     m.pendingState.reset();
     m.plugin.reset();
     m.edited.reset();   // (edited settings kept before a preset: for the plugin it had)
+    m.arrivedState.reset();
     rebuildHatPedalTable (m);
     rebuildVelocityTable (m);
     // This must stay before graph.removeNode below: dropPedals ends a gesture on the plugin's parameter and forgets

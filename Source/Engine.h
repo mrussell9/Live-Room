@@ -484,6 +484,14 @@ struct Member
         again). */
     std::optional<EditedPreset> edited;
 
+    /*  The plugin's whole state as it was once it had loaded, when it arrived with no settings given (a plugin newly
+        chosen; not one from a band, a scene, a saved player or the kept settings). Empty otherwise, and from the
+        first time the state is found to differ. While the state is still exactly this, nobody has changed anything:
+        what looks edited is what the plugin did by itself (Superior Drummer arrives with its default kit marked as
+        changed), and Engine::keepEdited keeps nothing. Set where the plugin arrives (Engine::assignPlugin), cleared
+        by keepEdited and clearPlugin. */
+    MemoryBlock arrivedState;
+
     int inputChannel = 0;                // device input feeding the plugin, -1 for none
     float gainDb = 0.0f;
     float pan = 0.0f;                    // where it sits in the Main mix: -1 left .. 0 centre .. +1 right (see panSides). Set with Engine::setPan
@@ -821,7 +829,9 @@ public:
         files. Superior Drummer: what was changed inside its own view is taken into the member's copy first
         (syncDrumSettings), since loading a kit writes that copy into the plugin. Reads the settings on the message
         thread, as a save does, and may be called with the plugin's editor showing and while a take is recorded
-        (it changes nothing in the plugin). False, and nothing kept: no running plugin, or it gave no settings.
+        (it changes nothing in the plugin). False, and nothing kept: no running plugin, it gave no settings, or
+        the settings are still exactly the ones the plugin arrived with by itself (Member::arrivedState: nobody
+        has changed anything, so there is nothing of anybody's to put back).
         If the load then fails, the caller puts the set that was in Member::edited before this call in its place
         again (it copies it first), so that an older set is not lost to a load that did nothing. Message thread
         only. */
@@ -830,12 +840,10 @@ public:
         Superior Drummer, the member's curves and hi-hat as they are now (syncDrumSettings, as applying a scene
         does), then touch(). `editedNow`: null if the settings there now are a preset as its file has it; else the
         name of the preset they were edited from (empty: they match none), and they are kept in turn, so that
-        putting one edited sound back never drops another. False, and nothing done: while the band is recorded
-        or counted in, with no running plugin, with nothing kept, or if what was kept is another plugin's.
-        The refusal during a take is the screen's rule, to match the Mac's preset menu (PlayerScreen::loadPreset
-        refuses then), not a need of the engine's: this is setStateInformation, as a phone's preset and a scene
-        that only changes settings, both allowed during a take. It asks pluginChangesAllowed() only for "recorded
-        or counted in"; no plugin is loaded, changed or removed here. Sound with the plugin's editor showing, as a
+        putting one edited sound back never drops another. False, and nothing done: with no running plugin, with
+        nothing kept, if what was kept is another plugin's, or where a preset may not be loaded now
+        (presetLoadAllowed: a Superior Drummer kit while the band is recorded or counted in; an amp's or effect's
+        set is put back during a take, as its presets are loaded). Sound with the plugin's editor showing, as a
         scene is. Message thread only. */
     bool putEditedBack (Member&, const String* editedNow = nullptr);
     /*  A plugin that is missing or failed to load, tried again: the same description and the settings kept for it
@@ -850,6 +858,13 @@ public:
         goes mid-take changes both, and the rest of the take is out of time with its beginning for everybody
         (architect's review of 4888a2c). Message thread only. */
     bool pluginChangesAllowed() const;
+    /*  Whether a preset may be loaded into this instrument's plugin now, or its edited settings put back: the one
+        rule for the Mac's preset menu, the phones' `preset` and putEditedBack (coordinator, 2026-12-11). Always for
+        an amp or effect, during a take too: a guitarist changes preset between verse and chorus, the plugin stays
+        in the graph and only its settings change. Not for Superior Drummer while the band is recorded or counted
+        in: a kit load makes it read samples from disk while the take runs. A phone's `kitDrum` asks here too (one
+        drum's samples); `kitLevel` does not (a level, nothing loads). Message thread only. */
+    bool presetLoadAllowed (const Member&) const;
     bool pretendTake = false;            // a test copy only (Remote's `pretendTake`): pluginChangesAllowed answers as during a take, with no take and no audio device needed
     double lastSaveMs = 0.0;             // how long the last save() took on the message thread (a test copy's /state says it)
     void clearPlugin (Member&);

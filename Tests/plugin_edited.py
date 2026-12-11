@@ -7,10 +7,14 @@
 #      preset it came from; put back value for value and, in the band's file, byte for byte; a second time: nothing
 #   2. put back with the settings there now changed too: they are kept in turn, and come back as well; the name
 #      taken from the kept set itself (the string that is moved from)
-#   3. during a take (pretended): keeping reads only and is allowed, putting back is refused and changes nothing
+#   3. during a take (pretended), an amp: a phone's preset is loaded and keeps the changed one, and it is put back
+#      (Engine::presetLoadAllowed: the one rule for the Mac's menu, the phones and put back)
 #   4. the set goes with the plugin, and nothing of it is written with the band
 #   4b. a scene that leaves the settings as they are leaves the set; one that hands over other settings takes it
-#   5. Superior Drummer: a kit with a drum's level changed, another kit preset loaded over it, put back
+#   5. Superior Drummer: the kit it arrives with, which the plugin itself marks as changed, is not kept (nobody
+#      changed it: Member::arrivedState); a kit with a drum's level changed, another kit preset loaded over it, put
+#      back; during a take a kit preset, put back and another drum are refused, a level is not
+#   6. a second Superior Drummer, newly arrived, with a drum turned down before its first kit preset: kept
 # Needs Tone King Imperial MKII X (with its preset files), Archetype Nolly X and Superior Drummer 3 (VST3).
 # Run: python3 Tests/plugin_edited.py
 import lr, json, os, shutil, subprocess, sys, time
@@ -165,17 +169,22 @@ try:
         check('put back with the name taken from the kept set itself: the name survives (it is copied before the set is moved)',
               move == 'back' and kept(G) == (True, 'My own name') and same(v['v'], V2), (move, kept(G)))
 
-        say('\n== 3. during a take (pretended)')
+        say('\n== 3. during a take (pretended): an amp\'s presets and its edited set are not held back')
         lr.cmd(a='pretendTake', on=True, wait=0.3)
         try:
+            v3 = turn(G, to); V3 = v3['v']
+            v = preset(G, B)
+            check('a phone loads "%s" over the changed "%s" during the take: loaded, and the changed one kept (the set kept by hand gives way)' % (names[B], names[C]),
+                  v.get('preset') == B and v.get('presetEdited') is False and kept(G) == (True, names[C]) and not same(v['v'], V3), (v.get('preset'), v.get('presetEdited'), kept(G)))
             move = engine('editedback %d' % G); v = values(G)
-            check('put back is refused: nothing changes and the set stays', move == 'nothing' and kept(G) == (True, 'My own name') and same(v['v'], V2), (move, kept(G)))
-            move = engine('keepedited %d In the take' % G); v = values(G)
-            check('keeping is allowed (it only reads): the plugin is as it was', move == 'kept' and kept(G) == (True, 'In the take') and same(v['v'], V2), (move, kept(G)))
+            check('put back during the take (%s): the changed "%s" with Reverb %.2f is there again, nothing more to put back' % (move, names[C], to),
+                  move == 'back' and same(v['v'], V3) and v.get('preset') == C and v.get('presetEdited') is True and kept(G) == (False, ''), (move, v.get('preset'), v.get('presetEdited'), kept(G)))
+            move = engine('keepedited %d In the take' % G)
+            check('keeping by hand during the take (it only reads)', move == 'kept' and kept(G) == (True, 'In the take') and same(values(G)['v'], V3), (move, kept(G)))
         finally:
             lr.cmd(a='pretendTake', on=False, wait=0.3)
-        move = engine('editedback %d' % G)
-        check('after Stop it is put back', move == 'back' and kept(G) == (False, '') and same(values(G)['v'], V2), (move, kept(G)))
+        move = engine('editedback %d' % G); v = turn(G, to2)
+        check('after Stop: put back once more, and Reverb turned to %.2f again for the parts below' % to2, move == 'back' and kept(G) == (False, '') and same(v['v'], V2), (move, kept(G)))
 
         say('\n== 4. the set goes with the plugin')
         move = engine('keepedited %d Before Nolly' % G); had = kept(G)
@@ -203,11 +212,11 @@ try:
         say('        NOT CHECKED: Superior Drummer shows %s kit presets (kit readable: %s)' % (v.get('presetCount'), v.get('kitValid')))
     else:
         kits = [p['name'] for p in lr.get('/params?id=%d' % D).get('presets', [])]
-        say('        as it arrives: kit "%s" (preset %s of %d), changed %s' % (v.get('presetName'), v.get('preset'), v.get('presetCount'), v.get('presetEdited')))
+        say('        as it arrives: kit "%s" (preset %s of %d), changed %s' % (v.get('presetName'), v.get('preset'), v.get('presetCount'), v.get('presetEdited'))); arrived = v
         K1 = 0 if v.get('preset') != 0 else 1; K2 = next(n for n in range(len(kits)) if n != K1 and kits[n] != kits[K1])
         t0 = time.time(); v = preset(D, K1, wait=60); first = kept(D)
         check('a phone loads the kit "%s" (%.1f s)' % (kits[K1], time.time() - t0), v.get('preset') == K1 and v.get('presetName') == kits[K1], (v.get('preset'), v.get('presetName'), v.get('presetEdited')))
-        say('        the kit before it %s' % ('was kept: %r' % (first,) if first[0] else 'was a preset as its file has it: nothing kept'))
+        check('the kit the plugin arrived with ("%s", marked as changed by the plugin itself) is not kept: nobody changed it' % arrived.get('presetName'), first == (False, ''), first)
         piece = next((p for p in v.get('kit', []) if not p.get('empty') and p.get('db') is not None), None)
         if piece is None:
             say('        NOT CHECKED: no drum in the kit to change the level of')
@@ -220,11 +229,51 @@ try:
             t0 = time.time(); v = preset(D, K2, wait=60)
             check('a phone loads the kit "%s" over it (%.1f s): it is loaded, and the changed "%s" is kept by its name' % (kits[K2], time.time() - t0, kits[K1]),
                   v.get('preset') == K2 and kept(D) == (True, kits[K1]), (v.get('preset'), v.get('presetName'), kept(D)))
+            lr.cmd(a='pretendTake', on=True, wait=0.3)
+            try:
+                lr.cmd(a='preset', id=D, n=K1, wait=3.0); v = values(D)
+                check('during a take (pretended) a phone\'s kit preset does nothing: the kit is still "%s", the set still kept' % kits[K2], v.get('preset') == K2 and v.get('presetName') == kits[K2] and kept(D) == (True, kits[K1]), (v.get('preset'), v.get('presetName'), kept(D)))
+                move = engine('editedback %d' % D); time.sleep(1.0); v = values(D)
+                check('and the kit kept is not put back (%s): still "%s", the set still kept' % (move, kits[K2]), move == 'nothing' and v.get('presetName') == kits[K2] and kept(D) == (True, kits[K1]), (move, v.get('presetName'), kept(D)))
+                here = next(p for p in v['kit'] if p['box'] == piece['box'])
+                other = [c for c in lr.get('/kitchoices?id=%d&box=%d' % (D, piece['box'])).get('choices', []) if not c.get('current')]
+                if other:
+                    lr.cmd(a='kitDrum', id=D, box=piece['box'], drum=other[0]['drum'], wait=3.0); after = next(p for p in values(D)['kit'] if p['box'] == piece['box'])
+                    check('another drum for %s ("%s") from a phone does nothing either: it is still "%s"' % (here.get('label') or piece['box'], other[0].get('name'), here.get('name')), after.get('name') == here.get('name') and after.get('maker') == here.get('maker'), (here.get('name'), after.get('name')))
+                else:
+                    say('        NOT CHECKED: Superior Drummer offers no other drum for %s' % (here.get('label') or piece['box']))
+                lr.cmd(a='kitLevel', id=D, box=piece['box'], db=here['db'] - 2.0, wait=2.5); after = next(p for p in values(D)['kit'] if p['box'] == piece['box'])
+                check('a drum\'s level from a phone is still allowed during the take (%.1f to %.1f dB)' % (here['db'], after['db']), abs(after['db'] - (here['db'] - 2.0)) < 0.15, (here['db'], after['db']))
+            finally:
+                lr.cmd(a='pretendTake', on=False, wait=0.3)
             t0 = time.time(); move = engine('editedback %d' % D); took = time.time() - t0; time.sleep(1.5); v = values(D)
             L = {p['box']: p['db'] for p in v.get('kit', [])}
             check('put back (%s, %.1f s with the driver\'s wait): the kit is "%s", changed, every drum at the level it had, nothing more to put back' % (move, took, kits[K1]),
                   move == 'back' and v.get('presetName') == kits[K1] and v.get('presetEdited') is True and L == L1 and kept(D) == (False, ''),
                   (move, v.get('presetName'), v.get('presetEdited'), kept(D), [(b, L.get(b), L1[b]) for b in L1 if L.get(b) != L1[b]][:6]))
+        say('\n== 6. a second Superior Drummer, newly arrived, changed before its first kit preset')
+        r = choose(D, ''); had = set(rigs())
+        lr.cmd(a='addMember', type='Drums', wait=0.3)
+        for _ in range(40):
+            new = [i for i in rigs() if i not in had]
+            if new: break
+            time.sleep(0.25)
+        D2 = new[0]; r2 = choose(D2, SD)
+        for _ in range(120):
+            v0 = values(D2)
+            if (v0.get('presetCount') or 0) >= 2 and v0.get('kitValid'): break
+            time.sleep(0.5)
+        piece = next((p for p in v0.get('kit', []) if not p.get('empty') and p.get('db') is not None), None)
+        if r.get('plugin') or r2.get('plugin') != SD or not v0.get('kitValid') or piece is None:
+            say('        NOT CHECKED: the second drummer\'s Superior Drummer did not arrive with a readable kit (%s, %s)' % (r2.get('plugin'), v0.get('kitValid')))
+        else:
+            lr.cmd(a='kitLevel', id=D2, box=piece['box'], db=piece['db'] - 4.0, wait=2.5)
+            K = 0 if v0.get('preset') != 0 else 1; v = preset(D2, K, wait=60)
+            want = (True, v0.get('presetName') if v0.get('preset', -1) >= 0 else '')
+            check('the kit it arrived with ("%s"), with %s turned down by 4 dB, then "%s" from a phone: this time it is kept' % (v0.get('presetName'), piece.get('label') or piece['box'], kits[K]),
+                  v.get('preset') == K and kept(D2) == want, (v.get('preset'), kept(D2), want))
+            move = engine('editedback %d' % D2); time.sleep(1.5); v = values(D2); now = next((p for p in v.get('kit', []) if p['box'] == piece['box']), {})
+            check('and put back (%s): "%s" with that drum at %.1f dB' % (move, v0.get('presetName'), piece['db'] - 4.0), move == 'back' and v.get('presetName') == v0.get('presetName') and abs((now.get('db') or 99) - (piece['db'] - 4.0)) < 0.15, (move, v.get('presetName'), now.get('db')))
     check('the copy is alive at the end', subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()[:1] not in ('', 'Z'))
 finally:
     lr.stop()

@@ -2080,6 +2080,12 @@ void Remote::apply (Engine& engine, const var& command)
     else if ((action == "kitLevel" || action == "kitDrum" || (action == "preset" && thing != nullptr && isSuperior (*thing)))
              && thing != nullptr && thing->processor() != nullptr && isSuperior (*thing))
     {
+        // A kit preset or another drum makes Superior Drummer read samples from disk: not while the band is recorded
+        // or counted in (Engine::presetLoadAllowed, the Mac's rule too; the phone sees the state it had). A level is
+        // only a level and stays allowed.
+        if (action != "kitLevel" && ! engine.presetLoadAllowed (*thing))
+            return;
+
         // Superior Drummer: each of these edits its settings text and hands it back (about a second's work)
         const auto text = superior::read (*thing->processor());
         String changed;
