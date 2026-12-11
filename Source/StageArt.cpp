@@ -1085,8 +1085,25 @@ void Art::request (const std::vector<Piece>& pieces, int w, int h, float scale, 
         if (other != this)
             other->rest();
 
+    // Never more pixels than the art has for this crop. A larger picture is the plate and every layer scaled up, which
+    // looks no sharper than the view scaling the finished picture (it does: it draws a frame into its crop's rectangle
+    // whatever the picture's size) and costs the square of it in memory: 48 MB a picture at 5120 x 2478 against 27.
+    // And CoreGraphics kept a buffer of the picture's size for every plate it scaled up by a third, counted and never
+    // given back (2026-12-10, Tests/stage_rooms.py: +48 MB a visit at 5120 wide from a 3840 crop, 768 MB after
+    // thirteen; none at 3840, at 3000 or at 2880). `scale` stays picture pixels per point, so lines keep their width.
+    w = jmax (1, w);
+    h = jmax (1, h);
+
+    if (const auto most = (int) std::floor (crop.getWidth()); most >= 1 && w > most)
+    {
+        const auto k = (double) most / (double) w;
+        h = jmax (1, roundToInt ((double) h * k));
+        scale = (float) ((double) scale * k);
+        w = most;
+    }
+
     const ScopedLock sl (lock);
-    pending = Request { pieces, jmax (1, w), jmax (1, h), scale, crop };
+    pending = Request { pieces, w, h, scale, crop };
     restAsked = false;   // (this room is the one wanted now)
     notify();
 }

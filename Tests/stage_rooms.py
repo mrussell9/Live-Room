@@ -1,0 +1,126 @@
+# What the two rooms' pictures cost together (Design/03-stage.md revision T9; docs/stage-photoreal-plan.md 10.3): the live
+# room with a band of eight in it and the equipment room with one player's gear, at the picture a 1440 x 900 Retina
+# window gives the room (2880 x 1398) and at a 5K screen's (5120 x 2478). The budgets are 150 MB and 250 MB over the app
+# without either room. Only one room's pictures are decoded at a time (Source/StageArt.h, TWO ROOMS): this measures
+# what that leaves, with no window involved (`do engine rooms ...`, stage::measureRooms), in a fresh test copy per size
+# so that one size's freed memory does not hide the next one's.
+#   python3 Tests/stage_rooms.py [live catalogue] [equipment catalogue] [--runs N]
+# With no catalogues given it makes two STAND-INS from the earlier room's pictures (Assets/stage/catalogue): the app's
+# eight places and the equipment room's spots laid over that room's spots, with the new safe frame (3840 x 1820) and a
+# 75% plate. The pictures are the wrong ones, their sizes are the right ones: a stand-in's figures are of memory, not
+# of how anything looks. Give the stage-artist's two folders when they exist.
+# Silent test copy with its own data folder (Tests/lr.py); never the real app. One copy at a time: it waits for another.
+import functools, json, os, shutil, statistics, subprocess, sys, time
+print = functools.partial(print, flush=True)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lr
+import stage_leads as L
+
+RUNS = 2
+if '--runs' in sys.argv:
+    i = sys.argv.index('--runs'); RUNS = int(sys.argv[i + 1]); del sys.argv[i:i + 2]
+SIZES = [(2880, 1398, 150, 'a 1440 x 900 Retina window'), (5120, 2478, 250, 'a 5K screen')]
+OLD = lr.REPO + '/Assets/stage/catalogue'
+OUT = L.DRIVE + '/rooms.json'
+check = L.check
+
+def standins():
+    """two catalogues of the right sizes from the earlier room's pictures; returns their folders"""
+    old = json.load(open(OLD + '/stage.json'))
+    stations, prefer = L.app_table()
+    live, eq = lr.WORK + '/standin-live', lr.WORK + '/standin-equipment'
+    for d in (live, eq): shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+    plate75 = lr.WORK + '/standin-plate@75.png'
+    if not os.path.exists(plate75):
+        subprocess.run(['sips', '-z', '2700', '4500', OLD + '/plate.png', '--out', plate75], capture_output=True, check=True)
+    for d in (live, eq):
+        os.symlink(OLD + '/plate.png', d + '/plate.png'); os.symlink(plate75, d + '/plate@75.png')
+    plate = {'png': 'plate.png', 'smaller': [{'png': 'plate@75.png', 'scale': 0.75}]}
+    safe = [1080, 914, 3840, 1820]
+    stand_in = dict(old.get('standIn', {}))
+    stand_in.update({'darkglass_2x10': ['darkglass_2x10_b7k'], 'darkglass_8x10': ['darkglass_8x10_b7k']})
+
+    # the live room: each of the app's places over one of the earlier room's, one stand each
+    over = {'l2': ['s3.amp', 's3.standA', 's3.mic'], 'l1': ['s1.amp', 's1.standA', 's1.mic'], 'l3': ['s5.amp', 's5.standA', 's5.mic'],
+            'd1': ['d1.kit', 'd1.mic'], 'r3': ['s6.amp', 's6.standA', 's6.mic'], 'r1': ['s2.amp', 's2.standA', 's2.mic', 'k1.keys'],
+            'r4': ['k2.keys', 'k2.mic'], 'r2': ['s4.amp', 's4.standA', 's4.mic']}
+    old_spots = {s['id']: s for s in old['spots']}
+    old_places = {s['id']: s for s in old['stations']}
+    os.symlink(OLD + '/layers', live + '/layers')
+    if os.path.isdir(OLD + '/floor'): os.symlink(OLD + '/floor', live + '/floor')
+    doc = {'master': old['master'], 'safe': safe, 'plate': plate, 'prefer': prefer, 'standIn': stand_in, 'stations': [], 'spots': [], 'layers': {}}
+    for sid, name, art in stations:
+        was = old_places[over[sid][0].split('.')[0]]
+        doc['stations'].append({'id': sid, 'name': name, 'art': art, 'tagAnchor': was['tagAnchor'], 'tagWidth': was.get('tagWidth', 120), 'floor': was.get('floor')})
+        for spot in over[sid]:
+            doc['spots'].append({'id': spot, 'station': sid, 'kind': old_spots[spot]['kind'], 'order': old_spots[spot]['order']})
+            doc['layers'][spot] = old['layers'][spot]
+    json.dump(doc, open(live + '/stage.json', 'w'))
+
+    # the equipment room: its ten spots less the two the earlier room has nothing for (no board, no leads)
+    front = {'eq.amp': 's3.amp', 'eq.stand': 's3.standA', 'eq.stand2': 's4.standA', 'eq.stand3': 's4.standB', 'eq.mic': 'v3.mic', 'eq.mic2': 's3.mic',
+             'eq.kit': 'd1.kit', 'eq.keys': 'k1.keys'}
+    os.makedirs(eq + '/layers')
+    doc = {'master': old['master'], 'safe': safe, 'plate': plate, 'standIn': stand_in, 'stations': [{'id': 'eq', 'name': 'Equipment room'}], 'spots': [], 'layers': {}}
+    for spot, was in front.items():
+        os.symlink(OLD + '/layers/' + was, eq + '/layers/' + spot)
+        doc['spots'].append({'id': spot, 'station': 'eq', 'kind': old_spots[was]['kind'], 'order': old_spots[was]['order']})
+        doc['layers'][spot] = old['layers'][was]
+    json.dump(doc, open(eq + '/stage.json', 'w'))
+    return live, eq
+
+def band():
+    """eight players, the amp plugins loaded where this Mac has them; returns the player whose gear the equipment room shows"""
+    first, _ = L.add('Guitar', 'Tone King')
+    L.attach(first, 'Guitar', acoustic=True)
+    lr.cmd(a='attach', owner=first, type='Vocals', wait=0.6)
+    L.add('Bass', 'Darkglass'); L.add('Drums'); L.add('Keys'); L.add('Vocals'); L.add('Guitar', 'Nolly'); L.add('Vocals'); L.add('Guitar', acoustic=True)
+    return first
+
+def one(live, eq, w, h):
+    for _ in range(240):   # (another check's copy is waited for, never stopped; and its data folder is not touched meanwhile)
+        if not lr.running_test_copies(): break
+        time.sleep(5)
+    shutil.rmtree(lr.DATA, ignore_errors=True); os.makedirs(lr.DATA)
+    if os.path.exists(lr.REAL + '/plugins.xml'): shutil.copy(lr.REAL + '/plugins.xml', lr.DATA + '/plugins.xml')
+    shutil.rmtree(L.DRIVE, ignore_errors=True); os.makedirs(L.DRIVE)
+    os.environ['LIVEROOM_STUDIO_TEST'] = L.DRIVE
+    os.environ['LIVEROOM_NO_STAGE_ART'] = '1'   # (the window's own room stays the plain one: only the two measured here hold pictures)
+    lr.start(wait_for_kit=False)
+    try:
+        time.sleep(2)
+        player = band()
+        time.sleep(3)
+        if os.path.exists(OUT): os.remove(OUT)
+        if not L.run('do engine rooms %s %s %d %d %d %s' % (live, eq, w, h, player, OUT), timeout=240): return None
+        return json.load(open(OUT))['steps']
+    finally:
+        lr.stop()
+        os.environ.pop('LIVEROOM_NO_STAGE_ART', None)
+
+if __name__ == '__main__':
+    if len(sys.argv) >= 3: live, eq, what = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), 'the catalogues given'
+    elif os.path.isdir(OLD + '/layers'): (live, eq), what = standins(), 'STAND-INS made of the earlier room\'s pictures'
+    else:
+        print('nothing to run on: no catalogues given, and the earlier room\'s pictures are gone'); sys.exit(0)
+    print('-- %s; %d runs a size' % (what, RUNS))
+    for w, h, budget, name in SIZES:
+        runs = [r for r in (one(live, eq, w, h) for _ in range(RUNS)) if r]
+        if not runs:
+            check('%s: the two rooms were measured' % name, False); continue
+        print('-- %s, the room\'s picture %d x %d' % (name, w, h))
+        for n, steps in enumerate(runs):
+            for s in steps:
+                held = ''
+                if 'pictureMB' in s:
+                    held = '   (%d pieces, %d missing, %.0f ms, plate %.0f ms; picture %.1f, plate %.1f, decoded %.1f, at this size %.1f, outlines %.1f, masks %.1f MB)' \
+                           % (s['pieces'], s['missing'], s['ms'], s['plateMs'], s['pictureMB'], s['plateMB'], s['decodedMB'], s['scaledMB'], s['outlineMB'], s['maskMB'])
+                print('   run %d  %-58s %+7.1f MB%s' % (n + 1, s['step'], s['overStartMB'], held if n == 0 else ''))
+        def middle(step): return statistics.median(next(s['overStartMB'] for s in steps if s['step'] == step) for steps in runs)
+        in_use = max(middle(s) for s in ('the equipment room built, the live room resting', 'the live room built again, the equipment room resting', 'after five more visits to each'))
+        print('   middle of %d: one room at work and the other resting, at most %+.1f MB; both resting %+.1f MB; both closed %+.1f MB'
+              % (len(runs), in_use, middle('both resting'), middle('both closed')))
+        check('%s: both rooms within %d MB of the app without them (%.0f MB)' % (name, budget, in_use), in_use <= budget)
+        check('%s: every picture the layouts asked for was there' % name, all(s.get('missing', 0) == 0 for steps in runs for s in steps))
+    print('%d checks, %d failed' % (L.count[0], len(L.failures)))
+    sys.exit(1 if L.failures else 0)

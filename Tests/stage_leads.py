@@ -97,11 +97,19 @@ def pieces():
 def members(): return lr.get('/state')['members']
 def player(pid): return next(m for m in members() if m['id'] == pid)
 
+def arrived(look, seconds=10):
+    """what `look` finds, asked again while the app is busy (a plugin being loaded holds it for a moment)"""
+    for _ in range(seconds * 4):
+        found = look()
+        if found is not None: return found
+        time.sleep(0.25)
+    raise Exception('the app did not do what it was asked within %d s' % seconds)
+
 def add(kind, plugin=None, acoustic=False):
     """a new player; returns (player id, instrument id), with the plugin loaded if one is asked for (None: not on this Mac)"""
     before = {m['id'] for m in members()}
     lr.cmd(a='addMember', type=kind, acoustic=acoustic, wait=0.6)
-    new = next(m for m in members() if m['id'] not in before)
+    new = arrived(lambda: next((m for m in members() if m['id'] not in before), None))
     inst = new['rig'][0]['id']
     if plugin and not choose(inst, kind, plugin): return new['id'], None
     return new['id'], inst
@@ -109,7 +117,7 @@ def add(kind, plugin=None, acoustic=False):
 def attach(owner, kind, plugin=None, acoustic=False):
     before = {r['id'] for r in player(owner)['rig']}
     lr.cmd(a='attach', owner=owner, type=kind, acoustic=acoustic, wait=0.6)
-    inst = next(r['id'] for r in player(owner)['rig'] if r['id'] not in before)
+    inst = arrived(lambda: next((r['id'] for r in player(owner)['rig'] if r['id'] not in before), None))
     if plugin and not choose(inst, kind, plugin): return None
     return inst
 

@@ -175,7 +175,7 @@ public:
 
     struct Frame
     {
-        Image picture;                     // the composite, at exactly the room area's device pixels
+        Image picture;                     // the composite: at the room area's device pixels, or at the art's own size where that is smaller (request)
         Rectangle<double> crop;            // the part of the master it shows
         float scale = 1.0f;                // picture pixels per point
         std::vector<Piece> pieces;
@@ -189,6 +189,8 @@ public:
     };
 
     /** Asks for a composite (message thread). It replaces any not started yet; onReady is called when it is there.
+        The picture made is never larger than the crop is in the art's own pixels (a 5K room gets the art 1:1 and the view
+        scales it): read a frame's size and scale from the frame, not from what was asked.
         Every other Art is told to rest: one room's pictures at a time. */
     void request (const std::vector<Piece>&, int pixelW, int pixelH, float scale, Rectangle<double> crop);
 
