@@ -71,9 +71,9 @@ It covers the whole Stage below the toolbar, the full width of the window.
 | 1440 x 900 | 966 x 738 | 1227 x 738 | 1091 x 738, 92 % |
 | 1920 x 1080 | 1202 x 918 | 1526 x 918 | 1190 x 805, 100 % |
 
-**Superior Drummer is fitted by its own Scale first** (View menu), if the test shows that Live Room can use it: its words are then drawn sharp, not shrunk. The sizes above are the space it has either way. Where its Scale does not reach, Live Room draws it smaller, as in the trial and the mockup. *If neither is good enough,* the coordinator's second choice is the drummer's screen over the whole height below the toolbar, without the strip. That goes against "thin for every player" and "not hidden" above, and gains 5 points (67 % for 62 %, 97 % for 92 %): **open**.
+**Superior Drummer is fitted by its own Scale first** (View menu), if the test shows that Live Room can use it: its words are then drawn sharp, not shrunk. The sizes above are the space it has either way. Where its Scale does not reach, Live Room draws it smaller, as in the trial and the mockup. The strip stays for the drummer too (settled 2026-12-10): without it there would be only 5 points more.
 
-Superior Drummer is never drawn larger than its own size; from a window 967 high it is whole. **When Live Room draws it smaller, the header's button says so** ("Own window · 62 %"), because at 62 % its small words are hard to read and its own window is the cure.
+Superior Drummer is never drawn larger than its own size; from a window 967 high it is whole. When Live Room draws it smaller, the **help line** of Own window says by how much (S10); the button reads only "Own window", because "Own window · 62 %" reads as one thing. At 62 % its small words are hard to read and its own window is the cure, so then the button keeps its words at every width.
 
 **The bare sides** are plain `--lr-bg-1` ground, the plugin centred between them. Not the room behind, not a blur, no controls: the plugin's own ground is near black and anything livelier beside it competes with it. A click there does nothing (a near miss of a knob must not throw anyone out). When Player settings opens, it takes the right side first.
 
@@ -101,7 +101,7 @@ Left to right, one row, 32 pt, `--lr-bg-3`:
 | **In the Main mix**: M, a short fader, dB | How loud this instrument is in the Main mix. Help: "The level in the Main mix. Headphones have their own mixes." | `setGainDb`, mute for everyone |
 | **Player settings** | Opens and closes the panel. An orange dot when something in it needs fixing | |
 
-**What gives way, in this order:** the words "In the Main mix"; Preset to 110 wide, Plugin to 140 (names cut with "…", whole in the help line); Own window and Player settings to their icons; the instrument tabs to a menu. Never: Whole room, the name, M, the level. At 1240 with three instruments this all fits.
+**What gives way, in this order:** the words "In the Main mix"; Preset to 110 wide, Plugin to 140 (names cut with "…", whole in the help line); Own window (unless the plugin is drawn smaller) and Player settings to their icons; the instrument tabs to a menu. Never: Whole room, the name, M, the level. At 1240 with three instruments this all fits.
 
 **One home per setting.** Plugin, Preset and Own window **leave** Player settings. The Main mix level is the exception: its home is the Mixes tab, and here it would be a second control of the same value. *Recommended all the same*, because "turn me down a bit" is what people reach for right after changing a sound; it is the owner's rule, so it is the owner's call (S14). If no: the same place shows the level as a reading that links to the Mixes tab, and M stays.
 
@@ -239,7 +239,7 @@ A plugin that has been clicked holds the keyboard. Measured: keys the Neural DSP
 | Make live | **Make live.** The acoustic sounds instead of the electric. · Click |
 | Plugin | **Plugin.** What makes Yash's sound. · Click: choose another |
 | Preset | **Preset.** Edge of breakup, edited. · Click: choose another |
-| Own window, under 100 % | **Own window.** Superior Drummer cannot be made smaller, so it is drawn at 62 % here. · Click: open it full size |
+| Own window, under 100 % | **Own window.** Superior Drummer is drawn at 62 % here. · Click: open it full size |
 | Level | **In the Main mix.** How loud Yash's electric is in the Main mix. Headphones have their own mixes. · Drag |
 | M | **Mute.** Nobody hears Yash's electric. · Click |
 | A thin strip entry | ***John.*** *Warning, if any.* · Click: go to John |
@@ -294,7 +294,7 @@ So that the code can be cleaned up. **Nothing is to be deleted before the owner 
 **stage-artist:** one home picture's layers for the eight places, whole at S8's sizes; the hit masks; each tag's point. No other camera.
 **companion-sync:** the phone's preset command and the header's menu changing one plugin at once.
 **qa-tester:** S5's table, each row with a real plugin; S7's table; the header at 1240 with three instruments; a Backspace in a plugin never offers Remove.
-**beginner-advocate:** is "In the Main mix" clearly not my headphones; is it clear that an instrument's tab shows and does not make live; are S6's four lines understood; is "Own window · 62 %" understood.
+**beginner-advocate:** is "In the Main mix" clearly not my headphones; is it clear that an instrument's tab shows and does not make live; are S6's four lines understood; is "Mix" beside "In the Main mix" taken for the same thing.
 
 ### S14. Open for the owner
 
