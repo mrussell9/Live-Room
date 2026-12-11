@@ -91,10 +91,10 @@ Nothing is dragged here.
 | Section | Holds | From |
 |---|---|---|
 | **Instruments** | A row for each instrument and microphone: picture, name, plugin, **Live** or **Make live**. **+ Add instrument** | Player settings' list |
-| | Inside the chosen one's row, for a guitar, bass or kit, headed **How it looks:** the pictures it can have, and Amp colour or Amp shown. After a click: "Only the picture changed. The sound is the same." | New (T9); Player settings |
-| **Sound** | Picture, name, maker. **Open plugin** · **Change...** · **Put Tone King Imperial MKII X back** · Preset · Drum pads..., Hi-hat pedal... (drums) | Player settings, the header's Sound menu |
-| **Input** | The menu, and a meter | Player settings |
-| **Headphones** | The menu. Directly under Input, so that the smallest window shows both | Was only in Mixes |
+| | Inside the chosen one's row, for a guitar, bass or kit, headed **How it looks (picture only):** the pictures it can have, and Amp colour or Amp shown. After a click: "Only the picture changed. The sound is the same.", gone as soon as the plugin, the preset or the amp changes | New (T9); Player settings |
+| **Input** | One row: the menu, and a meter under it | Player settings |
+| **Headphones** | One row: the menu. Directly under Input, and both above Sound since 2026-12-11, so that the smallest window shows both for a player with three instruments | Was only in Mixes |
+| **Sound** | Picture (the amp as the room draws it: its colour, head and cabinet), name, maker. **Open *plugin*** · **Change...** · "The sound changed: ..." after a change · **Put Tone King Imperial MKII X back** "with the settings it had" · Preset · **Put my edited Yikes back** · Drum pads..., Hi-hat pedal... (drums) | Player settings, the header's Sound menu |
 | *The player's name* | Name · Stands at · Save player · **Remove *Name*...** While adding, Name stands first of all | Player settings |
 
 - **Instrument name and Standby:** double-click a row to rename it; right-click for Rename, Put on standby and Remove. Standby is also the menu behind the word **Live**, so nothing is only under a right-click.
@@ -132,7 +132,7 @@ Built (`Engine::choosePlugin`, 0763eb7): when a person's choice replaces a plugi
 
 | State | Here |
 |---|---|
-| **Recording, or counting in** | Gear and Sound can be looked at, and plugins played with. The sidebar begins "Recording. Press Stop to change gear." Grey: + Add instrument, Make live, How it looks, Change..., Put back, Preset, Input, Stands at, Remove. Not grey: Open plugin, names, and Headphones where the Mixes tab allows it. + Add player is grey in the toolbar |
+| **Recording, or counting in** | Gear and Sound can be looked at, and plugins played with. The sidebar begins "Recording. Press Stop to change gear." Grey: + Add instrument, Make live, How it looks, Change..., Put back, a drum kit's Preset (its samples load), Input, Stands at, Remove. Not grey: an amp's or effect's Preset and "Put my edited ... back" (a sound changed between verse and chorus; the phones follow the same rule), Open plugin, names, and Headphones where the Mixes tab allows it. + Add player is grey in the toolbar |
 | **Plugin failed or missing** | Its card is orange with S7's sentence and [**Load it again**] or [**Choose another...**]. The amp stays in the picture |
 | **No plugin** | **Sound** in the header is grey. The card: "No plugin. No amp or effects: the plain sound." [**Choose a plugin...**]. Keys and drums: "No sound yet." S6's screen is no longer needed |
 | **In its own window** | S5. The sidebar's button reads **Bring it to the front** |
@@ -375,7 +375,7 @@ Below: [**Open Zoe's mix**]. Under the meter, when its red light has come on: "T
 | **Another instrument goes live** | Nothing moves: the instrument shown stays | The green dot moves; S3.1's grey line comes if it was this one |
 | **The instrument shown is removed** | Their live instrument's plugin | |
 | **The player is removed,** or a scene leaves them out | The screen slides away | Help line: "Yash is not in this scene." |
-| **Recording** | The plugin, usable | Plugin, Preset, Make live and Remove... grey. Recording itself is in the top strip and on Stop |
+| **Recording** | The plugin, usable | Plugin, a drum kit's Preset, Make live and Remove... grey; an amp's or effect's Preset is not. Recording itself is in the top strip and on Stop |
 | **Not being recorded** | S3.1, for any player | |
 
 **Load it again** needs nothing new in the engine, by reading: a failed plugin's settings are kept (`pendingState`), and `assignPlugin` takes them, with `restoring` so that "No input" stays. Not tried. **Missing** must be told apart from failed: JUCE can say whether the plugin still exists (`doesPluginStillExist`); the engine has to pass it on. Until it does, a missing plugin reads as failed.
@@ -1237,7 +1237,7 @@ Every function of today's Stage, Player settings, band strip and Add player shee
 | M: mute for everyone (Opt-click: all) | Built | The same | None |
 | Meters, clip lights (click to clear) | Built | The same | None |
 | Mix link: open their mix on the Mixes tab | Built | The same | None |
-| Warning lines (No input chosen, No drum kit chosen, device not connected, No sound chosen, Loading..., could not be loaded, not being recorded): a click opens the fix in Player settings | Built | The same; selecting moves the camera to them | None |
+| Warning lines (No input chosen, Electronic kit not chosen, device not connected, No sound chosen, Loading..., could not be loaded, not being recorded): a click opens the fix in Player settings | Built | The same; selecting moves the camera to them | None |
 | No headphones chosen: opens their mix with Hears through | Built | The same | None |
 | Muted in your mix: opens their mix | Built | The same | None |
 | No mix of their own (past the eighth player) | Built | The same | None |
@@ -1447,7 +1447,7 @@ The strip replaces the marker lane (section 4.3) and carries everything a marker
 - Header (22 pt): 3 pt identity stripe down the whole left edge, name, and the **Mix** link at the right on a player with a mix of their own.
 - Under the header, only when it applies: **No headphones chosen** (orange, a link to Hears through), **No mix of their own** (grey, no dot: a player past the eighth; help "Live Room can carry eight player mixes, and they are all taken. *Name* hears another player's mix or the Main mix."; beginner-advocate 2026-12-09), or **Not in the room** (P5, grey).
 - One 26 pt row per instrument: live light, name, R (count-in and recording), M, meter, clip light.
-- The warning lines under a row (17 pt): No input chosen, No drum kit chosen, device not connected, No sound chosen, Loading..., could not be loaded, not being recorded, and **Muted in your mix** (mute blue, underlined, a link to the player's mix; only on the player's own instrument in their own mix; only when no line above applies). Click behaviour as in 4.2.
+- The warning lines under a row (17 pt): No input chosen, Electronic kit not chosen, device not connected, No sound chosen, Loading..., could not be loaded, not being recorded, and **Muted in your mix** (mute blue, underlined, a link to the player's mix; only on the player's own instrument in their own mix; only when no line above applies). Click behaviour as in 4.2.
 - Selected entry: `--lr-bg-3` ground and a 1 pt `--lr-sel` outline; the selected instrument's row outlined, as before.
 
 **Width.** As the marker rule: with *n* entries and the strip *L* pt wide inside 8 pt padding, every entry is (*L* - 8 x (*n* - 1)) / *n* wide, between 168 and 240. When *n* entries at 168 do not fit, they stay 168 and the strip scrolls sideways.

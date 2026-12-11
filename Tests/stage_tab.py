@@ -216,7 +216,9 @@ try:
     check('Pat\'s marker says what is missing (%r)' % row['line'], row['line'] == 'No input chosen')
     d = dump()
     check('Pat hears nothing: the marker says so under the name (%r)' % marker(d, P)['hearsNothing'], marker(d, P)['hearsNothing'] == 'No headphones chosen')
-    check('...and no one with an output has that line', all(m['hearsNothing'] == '' for m in d['markers'] if m['player'] != P and owner(m['player'])['mix']['output'] >= 0))
+    others = [(m['player'], m['hearsNothing']) for m in d['markers'] if m['player'] != P and owner(m['player'])['mix']['output'] >= 0]
+    # (one whose output the test copy's device lacks says "Outputs 5-6 not connected" instead: a different line, and right)
+    check('...and no one with an output has that line %s' % others, all(h == '' or h.endswith(' not connected') for _, h in others), others)
 
     # --- a warning line opens the gear at what is missing
     run('do stagetab select %d' % electric, 'do stagetab warning %d' % PR, 'wait 700')
@@ -317,9 +319,9 @@ try:
     if has_kit_plugin:
         check('the test band\'s kit has no MIDI device chosen, and is live', kit['midiInput'] == '' and kit['live'])
         check('a kit with its plugin and no MIDI device chosen would not be recorded', (kit_owner, kit['label']) in left_out and not mrow(d, K)['records'])
-        want = "%s's %s are not being recorded: no drum kit chosen." % (kit_owner, kit['label'].lower())
+        want = "%s's %s are not being recorded: electronic kit not chosen." % (kit_owner, kit['label'].lower())
         check('...the sentence names it with the marker\'s reason: %r (%r)' % (want, said), want in said)
-        check('...its row reads "No drum kit chosen: not being recorded", in orange (%r)' % (lines[K],), lines[K] == ('No drum kit chosen: not being recorded', 'orange'))
+        check('...its row reads "Electronic kit not chosen: not being recorded", in orange (%r)' % (lines[K],), lines[K] == ('Electronic kit not chosen: not being recorded', 'orange'))
         check('...with no R light and no red wash (%r)' % mrow(d, K)['letters'], 'R:' not in mrow(d, K)['letters'] and not mrow(d, K)['wash'])
         lr.cmd(a='midiInput', id=K, device='*', wait=0.3)   # (every MIDI device; a test copy listens to no real one)
         d2, left2, recorded2 = unrecorded()
@@ -384,7 +386,7 @@ try:
     drums = [r for m in dump()['markers'] for r in m['rows'] if (rig(r['id']) or {}).get('type') == 'Drums']
     print('      drums rows:', [(r['line'], r['dot']) for r in drums])
     if drums and any('Superior' in (rig(r['id'])['plugin'] or '') for r in drums):
-        check('a kit with no MIDI device reads "No drum kit chosen"', any(r['line'] == 'No drum kit chosen' for r in drums))
+        check('a kit with no MIDI device reads "Electronic kit not chosen"', any(r['line'] == 'Electronic kit not chosen' for r in drums))
     run('do stagetab select %d' % PR, 'do stagetab pick plugin %d Archetype Nolly' % PR, 'wait 500')
     check('Plugin > Archetype Nolly X assigns it', settle(lambda: rig(PR)['plugin'] == 'Archetype Nolly X'))
     check('...and, newly chosen for an instrument with no input yet, the amp starts on the first input (%s)' % rig(PR)['input'], rig(PR)['input'] == 0)
@@ -568,7 +570,7 @@ else:
         rec0 = taking()
         run('do stagetab windowkey R', 'wait 1500')
         said = state()['studio']['message']
-        want = "Nothing can be recorded yet: %s's %s (no drum kit chosen)." % (members[0]['name'], kit['label'].lower())
+        want = "Nothing can be recorded yet: %s's %s (electronic kit not chosen)." % (members[0]['name'], kit['label'].lower())
         check('Record take refuses and says why: %r (%r)' % (want, said), said == want)
         check('...and nothing was recorded, counted in or made', taking() == rec0 and not rec0['recording'] and not rec0['countingIn'])
         # a bass with its amp plugin and no input chosen joins the band: it is left out too, and the refusal names both
@@ -585,7 +587,7 @@ else:
             rec1 = taking()
             run('do stagetab windowkey R', 'wait 1500')
             said = state()['studio']['message']
-            want = "Nothing can be recorded yet: %s's %s (no drum kit chosen), Sam's %s (no input chosen)." % (members[0]['name'], kit['label'].lower(), rig(SB)['label'].lower())
+            want = "Nothing can be recorded yet: %s's %s (electronic kit not chosen), Sam's %s (no input chosen)." % (members[0]['name'], kit['label'].lower(), rig(SB)['label'].lower())
             check('Record take refuses and names both, each with its row\'s reason: %r (%r)' % (want, said), said == want)
             check('...and nothing was recorded, counted in or made', taking() == rec1 and not rec1['recording'] and not rec1['countingIn'])
     finally:

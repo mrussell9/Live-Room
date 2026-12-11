@@ -20,6 +20,18 @@ String shortWords (const Engine&, const Member&);
 /** Whether a click can mend it (loading mends itself). */
 inline bool isProblem (Why w)   { return w != Why::nothing && w != Why::loading; }
 
+/** Whether a player can hear their mix. noOutputs: what was chosen stands (it works again when the interface is back), but
+    the audio device that plays now does not have it. No device at all is not asked here: nobody hears anything then. */
+enum class Ears { fine, notChosen, noOutputs };
+Ears ears (const Engine&, const Member& player);
+/** It in the few words under a player's name: "No headphones chosen", "Outputs 5-6 not connected". Empty: they hear. */
+String earsWords (const Engine&, const Member& player);
+/** It as a sentence after "Yash hears nothing: ", with what to do up to where the link takes over. */
+String earsReason (const Engine&, const Member& player);
+/** Whether a device's name is that of an audio interface, as far as a name can tell: not the Mac's own sound, a screen's,
+    a pair of headphones or a loudspeaker. */
+bool isInterface (const String& deviceName);
+
 struct Take
 {
     bool recording = false;   // a band take is being recorded

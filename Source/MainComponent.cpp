@@ -2394,7 +2394,7 @@ void MainComponent::updateShell()
         // (short, so that it is never cut: the foot of the window says which device, and what to do)
         const auto missing = missingDevice();
         text = missing.isNotEmpty() ? "No sound: device not connected" : "No sound: no audio device";
-        tip = missing.isNotEmpty() ? missing + ". Connect it again, or click to pick another in Audio settings."
+        tip = missing.isNotEmpty() ? missing + ". Sound comes back by itself when it is connected. Click to pick another in Audio settings."
                     : String ("There is no audio device to play through. Click to pick one in Audio settings.");
     }
 
@@ -2494,7 +2494,10 @@ void MainComponent::updateNeeds()
     if (deviceGone)   // before all of them, on every tab: nobody hears anything
     {
         const auto what = missingDevice();
-        line = { "Nobody can hear anything:", {}, what.isNotEmpty() ? what + ". Connect it again, or pick another in" : String ("there is no audio device. Pick one in"), "Audio settings", needList.size(), {}, {} };
+        const auto device = what.upToLastOccurrenceOf (" is not connected", false, false);
+        line = { "Nobody can hear anything:", {}, what.isEmpty() ? String ("there is no audio device.")
+                                                  : (needs::isInterface (device) ? String ("the audio interface") : device) + " is not connected. Sound comes back by itself when it is connected.",
+                 what.isEmpty() ? "Pick one" : "Pick another", needList.size(), {}, {} };
     }
 
     line.note = needNote.text;
@@ -2590,6 +2593,9 @@ void MainComponent::studioChanged()
 
     if (message != studioMessage || state != studioState)
     {
+        if (state == 0 && studioState != 0)
+            engine.forgetRefusal();   // (Stop was pressed: "Press Stop first." is answered)
+
         studioMessage = message;
         studioState = state;
         updateHelpLine();
@@ -2687,7 +2693,15 @@ bool MainComponent::keyPressed (const KeyPress& key)
     if (const auto id = commands.getKeyMappings()->findCommandForKeyPress (key); id != 0)
         if (auto* row = commandRow (id); row != nullptr && (! (row->studioOnly && row->sentAsKey)          // (the Studio has already had its own keys)
                                                             || (id == cmdUndo && ! studioShown && ! mixerShown)))   // (on the Stage, Cmd Z undoes a move: P6)
-            return commands.invokeDirectly (id, false);
+        {
+            if (commands.invokeDirectly (id, false))
+                return true;
+
+            if (id == cmdPrevScene || id == cmdNextScene)   // (no scene that way: still a scene action, so a refusal's notice goes)
+                engine.forgetRefusal();
+
+            return false;
+        }
 
     return false;
 }

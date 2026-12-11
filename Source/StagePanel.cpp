@@ -92,7 +92,7 @@ String meterHelp (const String& player)
 {
     return "How loud this is right now. The white line holds the last peak. Louder in " + player + "'s headphones: Mix link. Louder in the room: Mixes tab, Main mix.";
 }
-// (what an instrument has not been given, "No input chosen", "No drum kit chosen" / "No keyboard chosen" / "No MIDI
+// (what an instrument has not been given, "No input chosen", "Electronic kit not chosen" / "Keyboard not chosen" / "No MIDI
 //  device chosen", is worded by studio::Studio::notChosen, which is also Record take's reason for leaving it out)
 const String fixIt = "Click: fix it in their gear";
 const String noInputHelp = "Nothing is plugged in for this yet, so it makes no sound and is not recorded." + dot + fixIt;
@@ -114,7 +114,7 @@ String failedHelp (const String& why)        { return why + dot + fixIt; }
 const String noSound = "No sound chosen";
 const String noSoundHelp = "Nothing makes this one's sound yet." + dot + "Click: choose a plugin";
 // while a take is recorded: the live instruments left out of it, kept on screen until Stop
-// "Not being recorded: Yash's vocals (no input chosen), Mason's drums (no drum kit chosen)."
+// "Not being recorded: Yash's vocals (no input chosen), Mason's drums (electronic kit not chosen)."
 // (who is left out is Studio's rule, wouldRecordInBandTake; the reason is the row's own line, Studio's notChosen)
 String leftOut (const String& player, const String& instrument, const String& why)   { return player + "'s " + instrument.toLowerCase() + " (" + why.toLowerCase() + ")"; }
 String unrecorded (const StringArray& who)   { return "Not being recorded: " + who.joinIntoString (", ") + "."; }
@@ -124,6 +124,7 @@ const String notRecordedHelp = "This take has no track for it. Choose what is mi
 // a player whose own mix plays from no output: their headphones are silent
 const String hearsNothing = "No headphones chosen";
 String hearsNothingHelp (const String& player) { return player + " hears nothing: their mix is not sent to any headphone output yet." + dot + "Click: choose where they hear, on the Mixes tab"; }
+String noOutputsHelp (const String& player, const String& reason)   { return player + " hears nothing: " + reason + " choose other headphones." + dot + "Click: choose, on the Mixes tab"; }
 // a player's own instrument muted in their own mix (the Mixes tab's M, Design/04 1.4.2): they would see a live, unmuted
 // instrument and hear nothing, so their marker says so, in mute blue, as a link to their mix
 const String mutedInYourMix = "Muted in your mix";
@@ -137,7 +138,7 @@ String mixLinkName (const String& player)    { return player + "'s mix"; }
 String mixLinkHelp (const String& player, bool silent)
 {
     return "What " + player + " hears in their headphones, on the Mixes tab. Nothing changes until you move something there." + dot + "Click: open"
-         + (silent ? " (" + hearsNothing + ": " + player + " hears nothing yet; their mix plays from no output.)" : String());
+         + (silent ? " (" + player + " hears nothing now: their mix plays from no output.)" : String());
 }
 
 // the add menu on a marker
@@ -163,7 +164,7 @@ const String noSoundChoice = "No sound for now";
 const String keysChooseLater = "Choose later";   // (Keys' first choice: Live Room has no keyboard sound of its own; owner, 2026-12-09)
 const String noKeysSound = "Live Room has no keyboard sound of its own yet. Choose a keyboard plugin in their gear.";
 const String hearsLabel = "Headphones";   // (the sheet's word; on the Mixes tab the menu is Hears through)
-const String chooseInput = "Choose an input", chooseKeyboard = "Choose a keyboard", chooseKit = "Choose a drum kit", chooseMidi = "Choose a MIDI device";
+const String chooseInput = "Choose an input", chooseKeyboard = "Choose your keyboard", chooseKit = "Choose your electronic kit", chooseMidi = "Choose a MIDI device";
 const String hearsHelp = "The headphone output this player's own mix plays from.";
 const String showCode = "Show the code for their phone (their own mix)";
 const String showCodeHelp = "Opens Room and phones, so the player can scan the code and get their own mix on their phone.";
@@ -292,11 +293,11 @@ const String noAmpShown = "None";   // (the reason is in its help: the full line
 const String noAmpShownHelp = "This sound has no amp, so no amp stands at this place.";
 // an instrument the player's place has no spot for (P7): said only here, in Player settings
 const String notShownName = "Not shown in the room";
-String notShown (const String& why)            { return "Not shown in the room: " + why + " It plays and records as normal."; }
+String notShown (const String& why, bool standby)   { return "Not shown in the whole room: " + why + (standby ? "" : " It plays and records as normal."); }
 const String riserShows = "the drum riser shows only a kit.";
 const String keysOrGuitar = "a place shows a keyboard or a guitar with its amp, not both.";
-const String oneStand = "a place has one guitar stand, and the live guitar has it.";
-const String oneMic = "a place has one microphone, and another of theirs has it.";
+const String oneStand = "there is one guitar stand, and the live guitar has it.";
+const String oneMic = "there is one microphone, and another of theirs has it.";
 const String notShownHelp = "Only the picture: it plays, is heard and records as normal.";
 const String matchesPlugin = "Matches the plugin";
 const String nowhereYet = "No headphones chosen";
@@ -473,12 +474,16 @@ public:
         mixLink.onClick = [this] { panel.mixLinkClicked (ownerId); };
         addChildComponent (soundLink);
         soundLink.setMouseCursor (MouseCursor::PointingHandCursor);
-        soundLink.draw = [] (Graphics& g, Drawn& c) { paintSoundLink (g, c); };
+        soundLink.draw = [] (Graphics& g, Drawn& c) { paintLink (g, c, "Sound"); };
+        addChildComponent (gearLink);
+        gearLink.setMouseCursor (MouseCursor::PointingHandCursor);
+        gearLink.draw = [] (Graphics& g, Drawn& c) { paintLink (g, c, "Gear"); };
+        gearLink.onClick = [this] { panel.select (panel.liveOf (ownerId)); panel.screen->showSound (false); };   // (during a take too: looking is free)
         soundLink.onClick = [this] { panel.activate (panel.liveOf (ownerId)); };
     }
 
-    /** The short way to their plugin, for whoever never thinks of a double-click (T2). */
-    static void paintSoundLink (Graphics& g, Drawn& c)
+    /** The short ways to their gear and to their plugin, for whoever never thinks of a click on the card or a double-click (T2). */
+    static void paintLink (Graphics& g, Drawn& c, const String& text)
     {
         const auto over = c.isMouseOver (true), down = c.isMouseButtonDown();
         const auto box = c.getLocalBounds().toFloat().reduced (0.5f);
@@ -488,10 +493,18 @@ public:
         g.drawRoundedRectangle (box, ui::corner, 1.0f);
         g.setColour (over ? ui::text1 : ui::text2);
         g.setFont (ui::small());
-        g.drawText ("Sound", c.getLocalBounds(), Justification::centred, false);
+        g.drawText (text, c.getLocalBounds(), Justification::centred, false);
     }
 
     static int soundLinkWidth()   { return GlyphArrangement::getStringWidthInt (ui::small(), "Sound") + 13; }
+    static int gearLinkWidth()    { return GlyphArrangement::getStringWidthInt (ui::small(), "Gear") + 13; }
+
+    /** Whether a card this wide has room for Gear with the player's whole name: Mix gives up its word first. The strip gives it
+        to every card or to none; a click anywhere on the card opens their gear either way. */
+    bool gearFits (int cardWidth) const
+    {
+        return 8 + GlyphArrangement::getStringWidthInt (ui::heading(), name) + 6 + gearLinkWidth() + 2 + (hasSound ? soundLinkWidth() + 2 : 0) + (hasMix ? 24 : 0) <= cardWidth - 4;
+    }
 
     static constexpr int headHeight = 22, lineHeight = 17, outsideHeight = 19;
 
@@ -541,11 +554,13 @@ public:
         auto head = area.removeFromTop (headHeight);
         mixLink.setVisible (hasMix);
         // (a long name on a narrow card: the link to the mix keeps its headphones and leaves out the word)
-        const auto needs = 8 + GlyphArrangement::getStringWidthInt (ui::heading(), name) + 6 + (hasSound ? soundLinkWidth() + 2 : 0);
+        const auto needs = 8 + GlyphArrangement::getStringWidthInt (ui::heading(), name) + 6 + (hasSound ? soundLinkWidth() + 2 : 0) + (hasGear ? gearLinkWidth() + 2 : 0);
         const auto mixWidth = needs + mixLinkWidth() > head.getWidth() ? 24 : mixLinkWidth();
         mixLink.setBounds (hasMix ? head.removeFromRight (mixWidth).reduced (0, 3) : Rectangle<int>());
         soundLink.setVisible (hasSound);
         soundLink.setBounds (hasSound ? head.removeFromRight (soundLinkWidth() + 2).reduced (1, 2) : Rectangle<int>());
+        gearLink.setVisible (hasGear);
+        gearLink.setBounds (hasGear ? head.removeFromRight (gearLinkWidth() + 2).reduced (1, 2) : Rectangle<int>());
         hearsArea = hearsNothing ? area.removeFromTop (lineHeight + 2) : Rectangle<int>();
         noMixArea = ! hasMix ? area.removeFromTop (outsideHeight) : Rectangle<int>();
         outsideArea = outside ? area.removeFromTop (outsideHeight) : Rectangle<int>();
@@ -556,6 +571,9 @@ public:
             r.lineArea = r.line.isNotEmpty() ? area.removeFromTop (lineHeight) : Rectangle<int>();
         }
     }
+
+    /** Where the header's links begin (its width: there are none). */
+    int linksFrom() const   { return gearLink.isVisible() ? gearLink.getX() : soundLink.isVisible() ? soundLink.getX() : mixLink.isVisible() ? mixLink.getX() : getWidth(); }
 
     void resized() override   { layout(); }
 
@@ -575,7 +593,7 @@ public:
 
         g.setColour (ui::text1);
         g.setFont (ui::heading());
-        const auto right = soundLink.isVisible() ? soundLink.getX() : mixLink.isVisible() ? mixLink.getX() : text.getRight();   // (the name stops short of the link)
+        const auto right = linksFrom() < getWidth() ? linksFrom() : text.getRight();   // (the name stops short of the links)
         g.drawText (name, text.withRight (jmin (text.getRight(), right - 4)), Justification::centredLeft, true);
 
         if (! hearsArea.isEmpty())   // their own mix plays from no output: their headphones are silent
@@ -585,7 +603,7 @@ public:
             g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ (float) line.getX() + 3.0f, (float) line.getCentreY() }));
             line.removeFromLeft (10);
             g.setFont (ui::small());
-            g.drawText (words::hearsNothing, line, Justification::centredLeft, true);
+            g.drawText (hearsWords, line, Justification::centredLeft, true);
         }
 
         if (! noMixArea.isEmpty())     // past the eighth player: no mix of their own (grey, no dot: how it is, not a fault)
@@ -650,8 +668,8 @@ public:
 
         if (hearsArea.contains (e.getPosition()))
         {
-            title = words::hearsNothing;
-            text = words::hearsNothingHelp (name);
+            title = hearsWords;
+            text = hearsHelp;
         }
 
         if (outsideArea.contains (e.getPosition()))
@@ -745,12 +763,14 @@ public:
     bool outside = false;              // not in the room (P5): one grey line under the header
     String outsideHelp;
     Rectangle<int> outsideArea, noMixArea;
-    bool hearsNothing = false;         // a player with a mix of their own, playing from no output
+    bool hearsNothing = false;         // a player with a mix of their own, playing from no output, or from one the device does not have
+    String hearsWords, hearsHelp;
     bool hasSound = false;             // what they play has a plugin: the header has Sound
     bool hasMix = false;               // a player with a mix of their own: the header has the link to it
     Rectangle<int> hearsArea;
     std::vector<Row> rows;
-    Drawn mixLink, soundLink;
+    bool hasGear = false;              // the strip has room for Gear on every card
+    Drawn mixLink, soundLink, gearLink;
 };
 
 //==============================================================================
@@ -2004,7 +2024,7 @@ public:
         // an instrument the place has no spot for: its grey line under the Instrument field, wrapped (P7; S3: a list row cut it short)
         const auto why = panel.notShownReason (*m);
 
-        if (const auto n = why.isEmpty() ? String() : words::notShown (why); n != shownNote)
+        if (const auto n = why.isEmpty() ? String() : words::notShown (why, m->standby); n != shownNote)
         {
             shownNote = n;
             resized();
@@ -2214,6 +2234,10 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
         Colour worst;
 
         for (auto* mk : markers)
+            if (mk->ownerId == ownerId && mk->hearsNothing)   // (as in the thin strip)
+                worst = ui::warn;
+
+        for (auto* mk : markers)
             if (mk->ownerId == ownerId)
                 for (auto& r : mk->rows)
                     if (r.line.isNotEmpty() && ! r.mixMute && (r.dot == ui::bad || r.dot == ui::warn))
@@ -2225,6 +2249,10 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     {
         // every warning line of theirs in the strip, for VoiceOver (P11)
         StringArray said;
+
+        for (auto* mk : markers)
+            if (mk->ownerId == ownerId && mk->hearsNothing)
+                said.add (mk->hearsWords);
 
         for (auto* mk : markers)
             if (mk->ownerId == ownerId)
@@ -2272,7 +2300,7 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
         if (o != nullptr)
             for (auto& n : needs::of (engine, *o, take()))
                 if (auto* m = engine.find (n.memberId))
-                    return n.headphones ? words::hearsNothing : n.late ? words::wentLiveLate : needs::shortWords (engine, *m);
+                    return n.headphones ? needs::earsWords (engine, *o) : n.late ? words::wentLiveLate : needs::shortWords (engine, *m);
 
         return String();
     };
@@ -2583,6 +2611,7 @@ void StagePanel::joinSidebar()
     s.onInputMenu = [this] (int id, Rectangle<int> at) { showInputMenu (id, at); };
     s.onAmpMenu = [this] (int id, Rectangle<int> at) { showAmpMenu (id, at); };
     s.onPresetMenu = [this] (int, Rectangle<int> at) { screen->showPresetMenu (at); };
+    s.onEditedBack = [this] (int) { screen->putEditedBack(); };
     s.onStandsAtMenu = [this] (int id, Rectangle<int> at) { showStandsAtMenu (id, at); };
     s.onAddInstrumentMenu = [this] (int id, Component& from) { showAttachMenu (id, &from); };
     s.onAskToRemove = [this] (int id) { screen->sidebar->settingUp() && engine.find (id) != nullptr && engine.find (id)->ownerId == 0 ? removeNow (id) : askToRemove (id, nullptr); };
@@ -2603,7 +2632,7 @@ void StagePanel::joinSidebar()
     s.colourOf = [this] (const Member& m) { return colourOf (m); };
     s.standsAtText = [this] (const Member& p) { return standsAtText (p); };
     s.standsAtNote = [this] (const Member& p) { return notInRoomNote (p); };
-    s.notShownNote = [this] (const Member& m) { const auto why = notShownReason (m); return why.isEmpty() ? String() : words::notShown (why); };
+    s.notShownNote = [this] (const Member& m) { const auto why = notShownReason (m); return why.isEmpty() ? String() : words::notShown (why, m.standby); };
     s.ampText = [] (const Member& m) { return (m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && m.followsPlugin() ? ampNames (m)[ampChoice (m)] : String(); };
     s.presetOf = [this] (const Member& m) { return screen->presetOf (m); };
 }
@@ -3170,7 +3199,8 @@ void StagePanel::showCommandMenu (int memberId, Component* target)
     if (o != nullptr)
         menu.addItem (savePlayer, engine.isSaved (*o) ? words::saveAgain : words::savePlayer);
 
-    menu.addItem (removeItem, words::remove, ! engine.studio().isRecording());
+    // (a player's first instrument cannot go without them: said here, and asked at once)
+    menu.addItem (removeItem, m->ownerId == 0 ? "Remove " + m->name + "..." : words::remove, ! engine.studio().isRecording());
     lastMenu.clear();
 
     for (PopupMenu::MenuItemIterator it (menu); it.next();)
@@ -3205,7 +3235,7 @@ void StagePanel::showCommandMenu (int memberId, Component* target)
             if (auto* owner = safe->engine.find (ownerId))
                 safe->say (words::saved (owner->name));
         }
-        else if (chosen == removeItem)                           safe->askToRemove (memberId, safe.getComponent());
+        else if (chosen == removeItem)                           safe->askToRemove (memberId, c->ownerId == 0 ? nullptr : safe.getComponent());
     });
 }
 
@@ -3513,7 +3543,16 @@ void StagePanel::fillMarkers()
         heightsChanged = heightsChanged || marker->outside != outside;
         marker->outside = outside;
         marker->outsideHelp = outside ? words::notInRoomStripHelp (engine.stationKind (*owner) == stage::Kind::drum, owner->name) : String();
-        const auto hearsNothing = owner->mixIndex >= 0 && owner->mixOutput < 0;
+        const auto ears = needs::ears (engine, *owner);
+        const auto hearsNothing = ears != needs::Ears::fine;
+        marker->hearsHelp = ears == needs::Ears::noOutputs ? words::noOutputsHelp (owner->name, needs::earsReason (engine, *owner)) : words::hearsNothingHelp (owner->name);
+
+        if (const auto said = needs::earsWords (engine, *owner); said != marker->hearsWords)
+        {
+            marker->hearsWords = said;
+            marker->repaint();
+        }
+
         heightsChanged = heightsChanged || marker->hearsNothing != hearsNothing;
         marker->hearsNothing = hearsNothing;
         const auto hasMix = owner->mixIndex >= 0;
@@ -3531,7 +3570,9 @@ void StagePanel::fillMarkers()
         }
 
         if (hasSound)
-            ui::setHelp (marker->soundLink, needs::possessive (engine, *plays) + ".", "Click: open " + plays->plugin->name);
+            ui::setHelp (marker->soundLink, "Sound.", owner->name + "'s " + (plays->type == InstrumentType::guitar || plays->type == InstrumentType::bass ? "amp and effects" : "plugin") + ": " + plays->plugin->name + "." + words::dot + "Click: open it");
+
+        ui::setHelp (marker->gearLink, "Gear.", owner->name + "'s instruments, plugin, input and headphones." + words::dot + "Click: open them");
 
         ui::setHelp (marker->mixLink, words::mixLinkName (owner->name), words::mixLinkHelp (owner->name, hearsNothing));
 
@@ -3717,6 +3758,7 @@ void StagePanel::placeMarkers()
     strip->hiddenLeft = strip->hiddenRight = 0;
     strip->leftDot = strip->rightDot = {};
     const auto inner = strip->getHeight() - 8;
+    const auto gears = screens && std::all_of (order.begin(), order.end(), [w] (Marker* mk) { return mk->gearFits (w); });
     // which edges have a button: any entry past them at all
     const auto cutLeft = stripScroll > 0;
     const auto cutRight = stripContent - stripScroll > length;
@@ -3725,6 +3767,7 @@ void StagePanel::placeMarkers()
     {
         auto* mk = order[(size_t) i];
         const auto x = pad + i * (w + gap) - stripScroll;
+        mk->hasGear = gears;
         mk->setBounds (x, 4, w, jmin (inner, mk->idealHeight()));
         mk->layout();
         mk->setVisible (true);
@@ -5355,13 +5398,17 @@ String StagePanel::test (const StringArray& w)
             o->setProperty ("player", mk->ownerId);
             o->setProperty ("name", mk->name);
             o->setProperty ("visible", mk->isVisible());
-            o->setProperty ("hearsNothing", mk->hearsArea.isEmpty() ? String() : words::hearsNothing);
+            o->setProperty ("hearsNothing", mk->hearsArea.isEmpty() ? String() : mk->hearsWords);
             o->setProperty ("mixLink", mk->mixLink.isVisible() ? words::mixLink : String());
             o->setProperty ("mixLinkHelp", mk->mixLink.getProperties()[ui::helpTextId].toString());
             o->setProperty ("mixLinkWarn", false);   // (never orange: the "No headphones chosen" line is the one warning)
             o->setProperty ("mixLinkRect", rectIn (*mk, mk->mixLink.getBounds(), *window));
             // (the room the name has in the header, and what it needs: from after the stripe and grip to short of the link or +)
-            o->setProperty ("nameRoom", (mk->mixLink.isVisible() ? mk->mixLink.getX() : mk->getWidth() - 9) - 4 - 11);
+            o->setProperty ("nameRoom", jmin (mk->linksFrom(), mk->getWidth() - 9) - 4 - 11);
+            o->setProperty ("gearLink", mk->gearLink.isVisible());
+            o->setProperty ("gearLinkHelp", mk->gearLink.getProperties()[ui::helpTextId].toString());
+            o->setProperty ("soundLinkHelp", mk->soundLink.getProperties()[ui::helpTextId].toString());
+            o->setProperty ("hearsHelp", mk->hearsNothing ? mk->hearsHelp : String());
             o->setProperty ("nameWidth", GlyphArrangement::getStringWidthInt (ui::heading(), mk->name));
 
             if (auto* owner = engine.find (mk->ownerId))

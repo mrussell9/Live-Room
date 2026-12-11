@@ -51,7 +51,16 @@ os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE; os.environ['LIVEROOM_PLUGIN_PLACEHOL
 lr.start(wait_for_kit=False); time.sleep(3)
 try:
     settle(); run('do tab stage', 'size 1440 900', 'wait 900')
-    do('select none', 900); before = [(p['spot'], p['item']) for p in dump()['roomView']['pieces']]
+    do('select none', 900); wholeNow = dump()['roomView']['pieces']; before = [(p['spot'], p['item']) for p in wholeNow]
+    made = json.load(open(os.environ['LIVEROOM_STAGE_ART'] + '/stage.json'))['layers'] if os.environ.get('LIVEROOM_STAGE_ART') else {}
+    def agree(name, rid, eq):   # the equipment room and the whole room show the same amp, instrument, board, kit and keys for one instrument
+        for p in eq:
+            kind = p['spot'].split('.')[1]
+            if kind not in ('amp', 'stand', 'board', 'kit', 'keys'): continue
+            there = [w for w in wholeNow if w['member'] == rid and w['spot'].split('.')[1] == kind]
+            if there: check('%s: the whole room has the same %s (%s)' % (name, kind, p['item']), there[0]['item'] == p['item'], (p['item'], there[0]['spot'], there[0]['item']))
+            elif any(p['item'] in made.get(sp, []) for sp in made if sp.endswith('.' + kind)): print('      %s: the whole room shows no %s for it (it is not shown there: %s)' % (name, kind, p['item']))
+            else: print('NOT CHECKED: %s\'s %s in the whole room (no picture of %s there)' % (name, kind, p['item']))
     for m in members():
         for r in m['rig']:
             do('select %d' % r['id'], 700); g = room(); spots = [p['spot'] for p in g['pieces']]
@@ -61,6 +70,7 @@ try:
             if not centre: print('      %s: no picture of it yet (%s)' % (name, g['drawn'] or 'empty front'))
             check('%s: all that is laid out is drawn' % name, all((p['spot'] + ' ' + p['item']) in g['drawn'] for p in g['pieces']), g['drawn'])
             for s in spots: check('%s: %s can be pointed at' % (name, s), do('screen room point ' + s, 100))
+            agree(name, r['id'], centre)
             run('shot %s/%s.png' % (SHOTS, name.lower().replace(' ', '-')))
 
     print('== a change')

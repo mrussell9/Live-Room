@@ -40,7 +40,7 @@ public:
     void chooseNoPlugin();
     void putBack();
 
-    struct Preset { bool shown = false, edited = false; String name; };
+    struct Preset { bool shown = false, edited = false; String name, kept; };       // kept: "Put my edited Yikes back", or empty
 
     // what the Stage does for it
     std::function<void (int instrumentId)> onSelect, onOpenPlugin, onDrumNotes, onAskToRemove;
@@ -49,6 +49,7 @@ public:
     std::function<void (Component&)> onMidiMonitor;
     std::function<void (int instrumentId, bool live)> onState;
     std::function<void (int instrumentId, Rectangle<int> screenArea)> onInputMenu, onAmpMenu, onPresetMenu;
+    std::function<void (int instrumentId)> onEditedBack;
     std::function<void (int playerId, Rectangle<int> screenArea)> onStandsAtMenu;
     std::function<void (int playerId, Component&)> onAddInstrumentMenu;
     std::function<void (const String& title, const String& text, const String& button, std::function<void()> yes)> onAsk;
@@ -73,11 +74,14 @@ private:
     void lay();                                  // the page, from what the engine says now
     void layPlayer();
     void layPlugins();
+    void layChanged (const Member&);             // "The sound changed: ...", and the way back
+    String soundNow() const;
     void layAdd();
     void layBar();
     void changePlugin (int instrumentId, std::optional<PluginDescription>);   // none: No plugin
     void showHeadphonesMenu (Rectangle<int> screenArea);
     void showRowMenu (int instrumentId);
+    String removeWords (const Member&) const;
     void renameInstrument (int instrumentId);
     void commitName();
     Member* instrument() const                   { return engine.find (shownId); }
@@ -98,6 +102,8 @@ private:
     Page page = Page::player;
     int shownId = 0, newId = 0, ticks = 0;
     bool heard = false;                          // sound has come in from the new player since they were added
+    String lookSaidFor, changedTo;              // what the sound was when lookSaid was said; the plugin the sound changed to
+    int changedId = 0;                           // the instrument whose sound was changed here last, while it is shown
     String wish, lookSaid, search, opened;       // opened: (a test copy) the field a warning's link opened, last
     int highlighted = -1;                        // in the plugin list, by the arrow keys
     Array<PluginDescription> listed;             // the list as it is shown
@@ -124,6 +130,7 @@ namespace gear
 File folder();                                   // the equipment room's pictures; LIVEROOM_EQUIPMENT_ART in a test copy
 void drawCutout (Graphics&, Rectangle<int> area, const String& item);
 String itemForPlugin (const String& pluginName, InstrumentType);   // the picture that stands for a plugin; "unit" for one we do not know
+String itemForSound (const Member&);             // the same for what an instrument has: its amp as the room draws it
 String lookName (InstrumentType, int model);     // "Sunburst", "Black kit": what a picture shows, never a maker
 Array<int> looksFor (const Member&);             // the pictures it can have (an electric never the acoustic)
 }

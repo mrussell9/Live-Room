@@ -15,6 +15,54 @@ bool noSoundAtAll (const Member& m)
 }
 
 String lowerFirst (const String& s)   { return s.substring (0, 1).toLowerCase() + s.substring (1); }
+
+/** "Outputs 5-6", "Output 5". */
+String outputs (int code)   { return Engine::outputName (code).upToFirstOccurrenceOf (" (", false, false); }
+}
+
+bool isInterface (const String& name)
+{
+    for (auto* word : { "MacBook", "iMac", "Mac mini", "Mac Studio", "Mac Pro", "Built-in", "Speaker", "Headphone", "AirPods", "Beats", "Display", "HDMI", "TV", "iPhone", "iPad" })
+        if (name.containsIgnoreCase (word))
+            return false;
+
+    return name.isNotEmpty();
+}
+
+Ears ears (const Engine& engine, const Member& player)
+{
+    if (player.mixIndex < 0)        return Ears::fine;
+    if (player.mixOutput < 0)       return Ears::notChosen;
+
+    const auto there = engine.outputChoices();
+    return there.isEmpty() || there.contains (player.mixOutput) ? Ears::fine : Ears::noOutputs;
+}
+
+String earsWords (const Engine& engine, const Member& player)
+{
+    switch (ears (engine, player))
+    {
+        case Ears::notChosen:   return "No headphones chosen";
+        case Ears::noOutputs:   return outputs (player.mixOutput) + " not connected";
+        case Ears::fine:        break;
+    }
+
+    return {};
+}
+
+String earsReason (const Engine& engine, const Member& player)
+{
+    const auto now = ears (engine, player);
+
+    if (now == Ears::notChosen)
+        return "no headphones chosen.";
+
+    if (now == Ears::fine)
+        return {};
+
+    auto* device = engine.deviceManager.getCurrentAudioDevice();
+    const auto name = device != nullptr ? device->getName() : String();
+    return name + " has no " + lowerFirst (outputs (player.mixOutput)) + ". Connect " + (isInterface (name) ? "the interface that has" : "the audio interface") + ", or";
 }
 
 Why whatIsWrong (const Engine& engine, const Member& m)
@@ -113,7 +161,7 @@ Array<Need> of (Engine& engine, const Member& player, const Take& take)
             String choose;
 
             if (n.why == Why::plugin)            { choose = "Choose a plugin"; n.fix = Fix::plugin; }
-            else if (n.why == Why::midiDevice)   { choose = m->type == InstrumentType::drums ? "Choose a drum kit" : m->type == InstrumentType::keys ? "Choose a keyboard" : "Choose a MIDI device"; n.fix = Fix::input; }
+            else if (n.why == Why::midiDevice)   { choose = m->type == InstrumentType::drums ? "Choose your electronic kit" : m->type == InstrumentType::keys ? "Choose your keyboard" : "Choose a MIDI device"; n.fix = Fix::input; }
             else                                 { choose = "Choose an input"; n.fix = Fix::input; }
 
             n.strong = take.recording ? are + " not being recorded:" : String ("will not be recorded:");
@@ -147,15 +195,15 @@ Array<Need> of (Engine& engine, const Member& player, const Take& take)
         }
     }
 
-    if (player.mixIndex >= 0 && player.mixOutput < 0)
+    if (const auto hears = ears (engine, player); hears != Ears::fine)
     {
         Need n;
         n.playerId = n.memberId = player.id;
         n.headphones = true;
         n.who = player.name;
         n.strong = "hears nothing:";
-        n.rest = "no headphones chosen.";
-        n.action = "Choose headphones";
+        n.rest = earsReason (engine, player);
+        n.action = hears == Ears::notChosen ? "Choose headphones" : "choose other headphones";
         n.fix = Fix::headphones;
         found.add (n);
     }

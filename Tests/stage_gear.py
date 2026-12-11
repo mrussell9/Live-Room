@@ -3,7 +3,7 @@
 # take" is the Stage's own pretence (pick unrecorded on). The plugin's own view is a placeholder here (it has a test of its
 # own). No sound is played: "ready to play" is checked only as far as what is asked for before sound comes in.
 #   python3 Tests/stage_gear.py [picture folder]      the pictures name plugins: keep them out of git
-import json, os, re, shutil, sys, time
+import json, os, re, shutil, sys, time, xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
 
@@ -38,6 +38,10 @@ def settle(seconds=90):
         time.sleep(0.5)
     return False
 def screen(): return dump()['screen']
+def needs():
+    f = DRIVE + '/needs.json'
+    if os.path.exists(f): os.remove(f)
+    run('do stagetab windowdump ' + f); return json.load(open(f))['needs']
 def gear(): return screen()['gear']
 def items(g): return {i['key']: i for i in g['items']}
 def news():   # the whole room's outlined pieces, once its picture has them
@@ -54,6 +58,9 @@ lr.fresh_band()
 session = open(lr.DATA + '/session.xml').read()   # (the amp in the one colour that has a picture so far, so that the room has something new to outline)
 open(lr.DATA + '/session.xml', 'w').write(re.sub('toneKingColour="\\d"', 'toneKingColour="3"', session))
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
+tree = ET.parse(lr.DATA + '/session.xml')   # (John's headphones on an output no device here has, as after the interface has gone)
+john = next(m for m in tree.getroot().findall('Member') if m.get('name') == 'John'); john.set('mixOutput', '1020'); tree.getroot().set('outputCodes', '1')
+tree.write(lr.DATA + '/session.xml', encoding='UTF-8', xml_declaration=True)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 os.environ['LIVEROOM_PLUGIN_PLACEHOLDER'] = '1'
 NEW_ROOM = lr.REPO + '/build-art/still-catalogue'   # (the room the owner chose, where its pictures have been made: no picture of the older one is taken)
@@ -68,6 +75,21 @@ try:
     acoustic = next(r['id'] for r in who['Yash']['rig'] if r['label'] == 'Acoustic')
     drums = next(r['id'] for m in band for r in m['rig'] if r.get('type') == 'Drums')
     was = rigs()[electric]['plugin']
+
+    print('== the cards')
+    J = who['John']['id']; mk = {m['name']: m for m in dump()['markers']}; device = state().get('device') or ''
+    check('Gear and Sound stand on every card, and no name is cut', all(m['gearLink'] and m['nameWidth'] <= m['nameRoom'] for m in mk.values()), [(m['name'], m['gearLink'], m['nameWidth'], m['nameRoom']) for m in mk.values()])
+    check('...Sound says what it opens, in plain words', mk['Yash']['soundLinkHelp'].startswith("Yash's amp and effects: "), mk['Yash']['soundLinkHelp'])
+    check('John\'s outputs are not on this device: his card says so', mk['John']['hearsNothing'] == 'Outputs 41-42 not connected' and 'has no outputs 41-42' in mk['John']['hearsHelp'], (mk['John']['hearsNothing'], mk['John']['hearsHelp']))
+    shot('00-cards')
+    do('select %d' % J, 900); g = gear(); k = items(g); n = needs(); print('        %s  [%s]' % (n['line'], n['action']))
+    check('...his gear says it too, in orange', k['headphones']['text'] == 'Outputs 41-42 not connected' and k['headphones']['warn'], k['headphones'])
+    said = [t for t in n['list'] if t.startswith('John hears nothing: ')]
+    check('...and the line what to do, with the choice as its link', len(said) == 1 and 'has no outputs 41-42. Connect the ' in said[0] and said[0].endswith(', or [choose other headphones]'), n['list'])
+    check('...what he chose is kept', next(m for m in state()['members'] if m['id'] == J)['mix']['output'] == 1020)
+    shot('00b-no-such-outputs'); there = state()['outputs'][-1]['code']; lr.cmd(a='mixOutput', owner=J, code=there, wait=0.6)
+    check('...chosen again, nothing is said', not [t for t in needs()['list'] if t.startswith('John hears')] and not items(gear())['headphones']['warn'], needs()['list'])
+    do('select none', 900)
 
     print('== Gear and Sound')
     do('select %d' % electric, 900); s = screen(); g = s['gear']
@@ -109,8 +131,10 @@ try:
     if other:
         do('screen gear press plugin ' + other, 900); settle()
         check('a click puts the other plugin in, with no question', rigs()[electric]['plugin'] == other, rigs()[electric]['plugin'])
-        check('...and the list stays open', gear()['page'] == 'plugins'); shot('05-changed')
-        do('screen gear back'); k = items(gear())
+        g = gear(); check('...and the list stays open', g['page'] == 'plugins'); shot('05-changed')
+        check('...and says what changed, with the way back and what it brings back, all in sight', 'The sound changed: %s.' % other in g['text'] and items(g).get('put back', {}).get('text') == 'Put %s back' % was and 'with the settings it had' in g['text'], g['text'][:400])
+        do('screen gear back'); g = gear(); k = items(g); shot('05a-changed-on-the-card')
+        check('the Sound card says the same', 'The sound changed: %s.' % other in g['text'] and 'with the settings it had' in g['text'], g['text'][-900:])
         do('screen gear press choose'); row = next(i for i in gear()['items'] if i['key'] == 'plugin ' + was)
         check('the one it had says its settings are kept', 'settings kept' in json.dumps(row) + gear()['text'], row); do('screen gear back')
         check('the Sound card offers the one before', k.get('put back', {}).get('text') == 'Put %s back' % was, k.get('put back'))
@@ -135,7 +159,30 @@ try:
         check('a picture chosen: it is the one in use, the sound is the same', items(g)[new]['on'] and rigs()[electric]['plugin'] == sound and 'Only the picture changed. The sound is the same.' in g['text'], g['text'][-300:])
         shot('05c-how-it-looks'); run('do engine undomove', 'wait 500')
         check('...undone with the moves in the room', not items(gear())[new]['on'])
-    else: check('a guitar has more than one picture to choose', False, [i['key'] for i in gear()['items']])
+        if other:
+            do('screen gear press ' + new); check('...said again', 'Only the picture changed.' in gear()['text'])
+            do('screen gear press put back', 900); settle(); time.sleep(0.5); g = gear()
+            check('the plugin changed after it: the sound is no longer said to be the same', 'Only the picture changed.' not in g['text'] and 'The sound changed: ' in g['text'], g['text'][-700:])
+            do('screen gear press put back', 900); settle()
+            do('screen gear press ' + next(i['key'] for i in gear()['items'] if i['key'].startswith('look ') and not i['on'])); said = 'Only the picture changed.' in gear()['text']
+            lr.cmd(a='plugin', id=electric, name=other, wait=0.5); settle(); time.sleep(0.5)
+            check('...nor when a phone changed it', said and 'Only the picture changed.' not in gear()['text'], said)
+            do('screen gear press put back', 900); settle()
+    print('== an instrument the whole room has no place for')
+    do('select %d' % acoustic, 900); g = gear(); check('a guitar on standby: why it is not there, and nothing about playing', 'Not shown in the whole room: there is one guitar stand, and the live guitar has it.' in g['text'] and 'plays and records' not in g['text'], g['text'][-900:])
+    first = who['Yash']['rig'][0]['id']; do('select %d' % first, 600); a = gear()['remove']; do('select %d' % next(r['id'] for r in who['Yash']['rig'] if r['id'] != first and r['id'] != electric), 600); b = gear()['remove']; print('        %s / %s' % (a, b))
+    check('Remove in a row\'s menu says what goes: the first instrument takes the player along', a == 'Remove Yash...' and b.startswith('Remove ') and 'Yash' not in b, (a, b)); do('select %d' % electric, 600)
+    print('== a preset over an edited one')
+    do('activate %d' % electric, 900); do('screen preset 0', 2000); one = screen()['preset']; before = lr.get('/values?id=%d' % electric)['v']
+    do('screen press gear', 700); check('a preset as it comes: its name, and nothing to put back once it is in place of another', one and not screen()['presetEdited'], one)
+    lr.cmd(a='param', id=electric, i=12, v=0.37 if before[12] > 0.5 else 0.81, wait=0.5); time.sleep(2.5); edited = lr.get('/values?id=%d' % electric)['v']
+    if edited[12] == before[12] or not screen()['presetEdited']: check('a control was turned, and the preset is edited', False, (before[12], edited[12], screen()['preset']))
+    do('screen preset 1', 2000); two = screen()['preset']; g = gear(); k = items(g); shot('05d-edited-kept')
+    check('a preset chosen over an edited one: the edited one can be put back, by its name', two != one and k.get('edited back', {}).get('text') == 'Put my edited %s back' % one, (one, two, k.get('edited back')))
+    do('screen gear press edited back', 2500); now = lr.get('/values?id=%d' % electric)['v']
+    check('...and it comes back as it was', screen()['preset'] == one and screen()['presetEdited'] and now[12] == edited[12], (screen()['preset'], screen()['presetEdited'], edited[12], now[12]))
+    check('...with nothing more to put back', 'edited back' not in items(gear()), items(gear()).get('edited back'))
+    if len(looks) < 2: check('a guitar has more than one picture to choose', False, [i['key'] for i in gear()['items']])
 
     print('== while recording')
     do('screen gear back'); do('pick unrecorded on', 700); g = gear(); k = items(g)
@@ -143,6 +190,19 @@ try:
     check('during a take the gear cannot be changed', not grey and 'Recording. Press Stop to change gear.' in g['text'], grey)
     check('...headphones and the plugin can be opened', k['headphones']['enabled'] and k['open']['enabled'])
     shot('06-recording'); do('pick unrecorded off', 600)
+
+    print('== presets during a take (the coordinator\'s rule: an amp\'s may change, a drum kit\'s may not)')
+    lr.cmd(a='pretendTake', on=True, wait=0.3); do('select %d' % electric, 600); do('activate %d' % electric, 900); was = screen()['preset']
+    check('during a take the amp\'s preset can be chosen', items(gear()).get('preset', {}).get('enabled'), items(gear()).get('preset'))
+    do('screen preset 1' if was == one else 'screen preset 0', 2000); check('...and is loaded', screen()['preset'] != was, (was, screen()['preset']))
+    v = lr.get('/values?id=%d' % electric)['v']; lr.cmd(a='param', id=electric, i=12, v=0.37 if v[12] > 0.5 else 0.81, wait=0.5); time.sleep(2.5); turned = screen()['preset']
+    do('screen preset 0' if turned != one else 'screen preset 1', 2000); do('screen press gear', 700); k = items(gear())
+    check('...an edited one chosen over during a take can be put back', k.get('edited back', {}).get('enabled'), k.get('edited back'))
+    do('screen gear press edited back', 2500); check('...and comes back during the take', screen()['preset'] == turned and screen()['presetEdited'], (turned, screen()['preset'], screen()['presetEdited']))
+    do('select %d' % drums, 600); do('activate %d' % drums, 1500); k = items(gear())
+    if 'preset' in k: check('...the drum kit\'s preset cannot (its samples would load)', not k['preset']['enabled'], k['preset'])
+    else: print('NOT CHECKED: the drum kit\'s preset during a take (no preset row for the drums here: %s)' % sorted(k))
+    lr.cmd(a='pretendTake', on=False, wait=0.3); do('select %d' % electric, 600)
 
     print('== adding a player')
     before = len(state()['members'])
@@ -169,10 +229,13 @@ try:
         shot('11-added-with-a-plugin')
     lr.cmd(a='input', id=taken, ch=was_input, wait=0.4)
     run('size 1240 660', 'wait 600'); g = gear(); b = items(g)['headphones']['box']
-    check('the smallest window shows the headphones, or scrolls to them', g['height'] >= g['room'], (b, g['height'], g['room'])); shot('09-smallest')
+    check('the smallest window: Input and Headphones in sight for somebody new', b['y'] + b['h'] <= g['room'], (b, g['height'], g['room'])); shot('09-smallest')
     check('...its header fits', screen()['overflow'] == 0); run('size 1440 900', 'wait 500')
     do('screen gear press finish', 900); check('Finish later: the whole room, and Sam stays', not screen()['open'] and any(m['name'] == 'Sam' for m in state()['members']))
     if os.environ.get('LIVEROOM_STAGE_ART'): time.sleep(2); shot('10-whole-room')
+    run('size 1240 660', 'wait 500')
+    do('select %d' % electric, 900); g = gear(); k = items(g); check('the smallest window, a player with three instruments: Input and Headphones in sight, not scrolled', all(k[n]['box']['y'] >= 0 and k[n]['box']['y'] + k[n]['box']['h'] <= g['room'] for n in ('input', 'headphones')), (k['input']['box'], k['headphones']['box'], g['room'])); shot('09b-smallest-three')
+    run('size 1440 900', 'wait 500')
     do('remove %d' % new, 600); do('answer 1', 900)
     check('Sam is removed again', len(state()['members']) == before, len(state()['members']))
 finally:

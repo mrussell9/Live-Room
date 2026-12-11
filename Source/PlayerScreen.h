@@ -54,6 +54,7 @@ public:
     void showPluginList();                       // Gear, with the sidebar's list of plugins open: the one place a plugin is chosen
     void showPresetMenu (Rectangle<int> screenArea);
     GearSidebar::Preset presetOf (const Member&) const;
+    void putEditedBack();                         // the settings the last preset was loaded over
 
     std::unique_ptr<GearSidebar> sidebar;        // (the Stage sets its callbacks)
     std::unique_ptr<GearRoom> gearRoom;
@@ -75,6 +76,7 @@ private:
     Member* member() const                       { return engine.find (shownId); }
     Member* player() const;
     bool recording() const;
+    bool kitRefused (const Member&) const;
     void timerCallback() override;
     void place();
     void setAtRest (bool);
@@ -83,6 +85,7 @@ private:
     void readPreset (bool force);
     String tooTallText() const;
     void loadPreset (int index);
+    static String editedWords (const Member&);
 
     struct PresetState { bool readable = false, edited = false; String name; int index = -1; };
 
@@ -93,7 +96,7 @@ private:
     std::unique_ptr<PluginPlace> plugin;
     Rectangle<int> home, body, tallArea;         // tallArea: the line over a Superior Drummer that does not fit; empty otherwise
     String tallText;
-    Label tallLine;
+    Label tallLine;                               // Superior Drummer is larger than its place: how it is, not a fault (grey)
     int shownId = 0, ticks = 0;
     bool wanted = false, moving = false, fades = false, atRest = false;
     float progress = 0.0f, from = 0.0f;

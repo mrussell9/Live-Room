@@ -203,7 +203,7 @@ public:
         mix.onClick = [this]
         {
             if (auto* p = screen.player(); p != nullptr && screen.onOpenMix != nullptr)
-                screen.onOpenMix (p->id, p->mixOutput < 0);
+                screen.onOpenMix (p->id, deaf);
         };
 
         addAndMakeVisible (level);
@@ -355,8 +355,9 @@ public:
         preset.setVisible (showsSound && screen.preset.readable);
         presetText = screen.preset.name.isNotEmpty() ? screen.preset.name : String ("None");
         presetEdited = screen.preset.edited && screen.preset.name.isNotEmpty();
-        preset.setEnabled (! recording && ! failed && m->processor() != nullptr);
-        preset.says ("Preset", recording ? String ("Not while recording: press Stop first.") : presetText + (presetEdited ? ", edited." : ".") + dot + "Click: choose another");
+        const auto kitRefused = screen.kitRefused (*m);   // (an amp's or effect's preset may change during a take)
+        preset.setEnabled (! kitRefused && ! failed && m->processor() != nullptr);
+        preset.says ("Preset", kitRefused ? String ("Not while recording: press Stop first.") : presetText + (presetEdited ? ", edited." : ".") + dot + "Click: choose another");
 
         windowOpen = state == State::ownWindow;
         drawnAt = 1.0f;
@@ -368,8 +369,9 @@ public:
 
         mixText = p->name + "'s mix";
         mix.setVisible (p->mixIndex >= 0);
-        deaf = p->mixIndex >= 0 && p->mixOutput < 0;
-        mix.says (mixText, deaf ? p->name + " hears nothing: no headphones chosen." + dot + "Click: choose headphones, on the Mixes tab"
+        const auto ears = needs::ears (engine, *p);
+        deaf = ears != needs::Ears::fine;
+        mix.says (mixText, deaf ? p->name + " hears nothing: " + needs::earsReason (engine, *p) + (ears == needs::Ears::noOutputs ? " choose other headphones." : "") + dot + "Click: choose headphones, on the Mixes tab"
                                 : "What " + p->name + " hears in their headphones." + dot + "Click: open it on the Mixes tab");
 
         level.setTitle (needs::possessive (engine, *m) + " in the Main mix");
@@ -749,16 +751,20 @@ PlayerScreen::PlayerScreen (Engine& e)  : engine (e)
     addAndMakeVisible (*header);
     addChildComponent (tallLine);
     tallLine.setFont (ui::body());
-    tallLine.setColour (Label::textColourId, amber);
-    tallLine.setColour (Label::backgroundColourId, Colour (0xff3a2a16));
+    tallLine.setColour (Label::textColourId, ui::text2);
+    tallLine.setColour (Label::backgroundColourId, ui::bg3);
     tallLine.setBorderSize ({ 0, 12, 0, 12 });
-    ui::setHelp (tallLine, "Superior Drummer's size", "Only its own menu can change it. It remembers the size, also in other apps that show it, and this line goes once it fits.");
+    ui::setHelp (tallLine, "Superior Drummer's size", "Its own menu sets how large it is drawn. It remembers that, also in other apps that show it, and this line goes once it fits.");
     setVisible (false);
 }
 
 PlayerScreen::~PlayerScreen()   { stopTimer(); }
 
 bool PlayerScreen::recording() const   { return pretendTake || engine.studio().isRecording(); }
+
+/** A preset or "Put my edited ... back" during a take: allowed for an amp or effect (a sound changed between verse and
+    chorus), refused for Superior Drummer, whose kit's samples load (the coordinator's rule, the same on the phones). */
+bool PlayerScreen::kitRefused (const Member& m) const   { return ! engine.presetLoadAllowed (m) || (isSuperior (m) && recording()); }   // (recording(): a picture's pretended take too)
 
 Member* PlayerScreen::player() const
 {
@@ -836,9 +842,33 @@ GearSidebar::Preset PlayerScreen::presetOf (const Member& m) const
         p.shown = preset.readable;
         p.edited = preset.edited;
         p.name = preset.name;
+        p.kept = editedWords (m);
     }
 
     return p;
+}
+
+/** The way back to the settings a preset was loaded over (Engine::keepEdited); empty: there are none. */
+String PlayerScreen::editedWords (const Member& m)
+{
+    return ! m.edited ? String() : m.edited->name.isNotEmpty() ? "Put my edited " + m.edited->name + " back" : String ("Put my own settings back");
+}
+
+void PlayerScreen::putEditedBack()
+{
+    auto* m = member();
+
+    if (m == nullptr || kitRefused (*m))
+        return;
+
+    readPreset (true);
+    const auto now = preset;   // (what was changed since is kept in its turn)
+
+    if (engine.putEditedBack (*m, now.edited || now.name.isEmpty() ? &now.name : nullptr))
+        engine.touch();
+
+    readPreset (true);
+    fill();
 }
 
 void PlayerScreen::setBackToStudio (bool toStudio)   { header->setBack (toStudio); }
@@ -1128,15 +1158,19 @@ String PlayerScreen::tooTallText() const
 
     const auto start = wants.y > body.getHeight() ? String ("Superior Drummer is taller than this space. ") : String ("Superior Drummer is wider than this space. ");
     const auto now = plugin->ownScalePercent();
+    // (a window of its own is as large as it asks: the quick way, where this screen has room for that)
+    const auto* display = Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
+    const auto window = display != nullptr && wants.x <= (int) display->userBounds.getWidth() && wants.y + 28 <= (int) display->userBounds.getHeight();
+    const auto way = window ? start + "Click Open full size, above. Or in its own menu" : start + "In its own menu";
 
     if (now <= 0)
-        return start + "In its own menu, choose View, then Scale, then a smaller number.";
+        return way + ", choose View, then Scale, then a smaller number.";
 
     for (const auto step : { 250, 200, 150, 125, 100, 90, 80, 70, 50 })   // (its menu's)
         if (step < now && wants.y * step <= body.getHeight() * now && wants.x * step <= body.getWidth() * now)
-            return start + "In its own menu, choose View, then Scale, then " + String (step) + " %.";
+            return way + ", choose View, then Scale, then " + String (step) + " %.";
 
-    return start + "Click Own window, above, to see all of it.";
+    return window ? start + "Click Open full size, above." : start.trimEnd();
 }
 
 void PlayerScreen::paint (Graphics& g)
@@ -1228,11 +1262,24 @@ void PlayerScreen::showPresetMenu (Rectangle<int> screenArea)
 {
     auto* m = member();
 
-    if (m == nullptr || ! m->plugin || recording())
+    if (m == nullptr || ! m->plugin || kitRefused (*m))
         return;
 
     readPreset (true);
     PopupMenu menu;
+    constexpr int putBack = 1000000;
+
+    if (const auto back = editedWords (*m); back.isNotEmpty())
+    {
+        menu.addItem (putBack, back);
+        menu.addSeparator();
+    }
+    else if (preset.edited && preset.name.isNotEmpty())   // (said before anything is chosen, where the choice is made)
+    {
+        menu.addItem (putBack + 1, "Your changes to " + preset.name + " are kept, to put back", false);
+        menu.addSeparator();
+    }
+
     std::vector<std::pair<String, PopupMenu>> groups;   // in the order they come
     String current;
 
@@ -1273,8 +1320,9 @@ void PlayerScreen::showPresetMenu (Rectangle<int> screenArea)
     menu.showMenuAsync (PopupMenu::Options().withTargetScreenArea (screenArea).withMinimumWidth (screenArea.getWidth()),
                         [safe = SafePointer<PlayerScreen> (this), id = m->id] (int chosen)
     {
-        if (safe != nullptr && chosen > 0 && safe->shownId == id)
-            safe->loadPreset (chosen - 1);
+        if (safe == nullptr || chosen <= 0 || safe->shownId != id)   return;
+        if (chosen == putBack)                                       safe->putEditedBack();
+        else if (chosen < putBack)                                   safe->loadPreset (chosen - 1);
     });
 }
 
@@ -1283,11 +1331,18 @@ void PlayerScreen::loadPreset (int index)
     // (as the phone's preset command: Remote.cpp)
     auto* m = member();
 
-    if (m == nullptr || m->processor() == nullptr || ! m->plugin || recording())
+    if (m == nullptr || m->processor() == nullptr || ! m->plugin || kitRefused (*m))
         return;
 
     auto loaded = false;
     String name;
+
+    // Settings no preset holds are kept first, so that they can be put back
+    readPreset (true);
+
+    const auto keptBefore = m->edited;
+    const auto keeps = (preset.edited || preset.name.isEmpty()) && engine.keepEdited (*m, preset.name);
+    const auto was = preset.name;
 
     if (isSuperior (*m))
     {
@@ -1308,8 +1363,12 @@ void PlayerScreen::loadPreset (int index)
 
     if (loaded)
         engine.touch();
-    else if (say != nullptr)
-        say (name + " could not be loaded. The sound is as it was.");
+    else
+        m->edited = keptBefore;
+
+    if (say != nullptr)
+        say (! loaded ? name + " could not be loaded. The sound is as it was."
+                      : name + " is loaded." + (! keeps ? String() : was.isNotEmpty() ? " Your edited " + was + " is kept, at the top of the presets." : String (" Your own settings are kept, at the top of the presets.")));
 
     readPreset (true);
     fill();
@@ -1437,6 +1496,7 @@ String PlayerScreen::test (const StringArray& w)
     }
     else if (w[0] == "level")    { header->level.setValue (w[1].getDoubleValue(), sendNotificationSync); return {}; }
     else if (w[0] == "preset")   { loadPreset (w[1].getIntValue()); return {}; }
+    else if (w[0] == "editedback")   { putEditedBack(); return {}; }
 
     return "unknown: screen " + w.joinIntoString (" ");
 }

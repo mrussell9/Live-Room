@@ -225,8 +225,9 @@ try:
         fits('the ninth player at %s' % size, d['screen']); shot('19-nine-' + size.split()[0])
         before = needs(); do('nodevice MacBook Air Speakers', 700); n = needs()
         check('...the audio device gone: said whole at the top', n['engineWhole'], n)
-        check('...which one and what to do at the foot, whole, with its link, before everything else', n['line'].startswith('Nobody can hear anything:') and 'MacBook Air Speakers is not connected. Connect it again, or pick another in' in n['line'] and n['action'] == 'Audio settings' and not n['cut'] and n['more'] == len(n['list']), n)
-        shot('20-no-device-' + size.split()[0]); do('nodevice off', 700)
+        check('...which one and what to do at the foot, whole, with its link, before everything else', n['line'].startswith('Nobody can hear anything:') and 'MacBook Air Speakers is not connected. Sound comes back by itself when it is connected.' in n['line'] and n['action'] == 'Pick another' and not n['cut'] and n['more'] == len(n['list']), n)
+        shot('20-no-device-' + size.split()[0]); do('nodevice UMC1820', 700); n = needs()
+        check('...an audio interface is called that', 'the audio interface is not connected.' in n['line'], n['line']); do('nodevice off', 700)
         if n['list']: check('...and the others are back after it', needs()['line'] == before['line'] or before['line'].startswith('Nobody'), needs()['line'])
 finally:
     lr.stop()
