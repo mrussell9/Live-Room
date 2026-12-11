@@ -23,6 +23,7 @@ target_sources(LiveRoom PRIVATE
     Source/Main.cpp
     Source/Engine.cpp
     Source/PluginPedals.cpp
+    Source/PluginEditors.cpp
     Source/PluginEmbedTrial.cpp   # EMBED TRIAL (with the .mm below)
     Source/MainComponent.cpp
     Source/ChannelStrip.cpp

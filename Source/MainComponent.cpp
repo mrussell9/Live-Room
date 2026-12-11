@@ -1968,7 +1968,7 @@ MainComponent::MainComponent()
     if (PluginEmbedTrial::wanted())
     {
         embedTrial = std::make_unique<PluginEmbedTrial> (engine, stage->room, *this, [this] { return stage->selected(); }, [this] (int id) { stage->select (id); });
-        engine.onPluginGoing = [this] (int id) { embedTrial->pluginGoing (id); };
+        engine.editors.onLeavingStage = [this] (int id) { embedTrial->pluginGoing (id); };
     }
 
     // Developer aid, only in a test copy: the Studio's test driver (StudioTest.cpp) lives in the Studio tab, so open it.
@@ -1988,7 +1988,7 @@ MainComponent::~MainComponent()
    #endif
 
     setApplicationCommandManagerToWatch (nullptr);
-    engine.onPluginGoing = nullptr;   // EMBED TRIAL
+    engine.editors.onLeavingStage = nullptr;   // EMBED TRIAL
     embedTrial.reset();               // (its editors go before the Stage and the engine do)
     studioView.reset();   // (it listens to the engine, so it goes first)
     engine.studio().removeChangeListener (this);

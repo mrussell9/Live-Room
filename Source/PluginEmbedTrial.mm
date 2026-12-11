@@ -13,6 +13,7 @@ void embedTrialActivate (void* windowView);
 void embedTrialKey (void* windowView, int keyCode, const juce::String& characters, bool command);
 void embedTrialDrag (void* windowView, float x0, float y0, float x1, float y1, bool rightButton, int clicks);
 juce::Image embedTrialWindowPicture (int index);
+void* embedTrialWindowContent (int index);
 int embedTrialZoom (void* pluginView, int naturalWidth, int naturalHeight, float scale, juce::String* found);
 bool embedTrialScreenAccess();
 
@@ -140,6 +141,15 @@ juce::Image embedTrialWindowPicture (int index)
     }
 }
 
+void* embedTrialWindowContent (int index)
+{
+    @autoreleasepool
+    {
+        NSArray<NSWindow*>* all = NSApp.windows;
+        return index >= 0 && index < (int) all.count ? (__bridge void*) all[(NSUInteger) index].contentView : nullptr;
+    }
+}
+
 void embedTrialActivate (void* windowView)
 {
     @autoreleasepool
@@ -234,7 +244,9 @@ void embedTrialDrag (void* windowView, float x0, float y0, float x1, float y1, b
         if (target == nil)
             return;
 
-        [window makeKeyAndOrderFront: nil];
+        if (window.level == NSNormalWindowLevel && window.canBecomeKeyWindow)   // (not a menu: asked to take the keys, it would close)
+            [window makeKeyAndOrderFront: nil];
+
         [target mouseMoved: make (NSEventTypeMouseMoved, from, 0)];
 
         const auto moves = (std::abs (x0 - x1) < 1.0e-6f && std::abs (y0 - y1) < 1.0e-6f) ? 0 : 8;

@@ -7,6 +7,7 @@
 #include "PanLaw.h"
 #include "StagePlaces.h"
 #include "PluginPedals.h"
+#include "PluginEditors.h"
 
 namespace studio { class Studio; }
 
@@ -621,7 +622,6 @@ public:
         recalled or the audio device changes (member id 0 = anything might), so a recording can be finished first.
     */
     std::function<void (int memberId)> onBandChanging;
-    std::function<void (int memberId)> onPluginGoing;   // EMBED TRIAL (PluginEmbedTrial.h): a plugin is about to be taken away, or its own window opened; unset outside the trial
 
     void setPlaying (bool);
     void setBpm (float);
@@ -751,7 +751,10 @@ public:
     */
     void assignPlugin (Member&, const PluginDescription&, MemoryBlock state = {}, bool restoring = false);
     void clearPlugin (Member&);
-    void openEditor (Member&);
+    /*  The members' plugin editors: in a window of their own, or handed to the Stage. Everything that makes,
+        pictures, presses or closes one goes through here (PluginEditors.h). */
+    PluginEditors editors { *this };
+    void openEditor (Member&);           // the plugin's own window (editors.openOwnWindow)
     bool capturePicture (Member&);       // grabs the open plugin editor as the member's picture
     void clickEditor (Member&, float xFraction, float yFraction);   // developer aid: clicks in the open plugin window
     void clearPicture (Member&);

@@ -1269,17 +1269,13 @@ void Remote::answer (StreamingSocket& socket)
     }
     else if (method == "GET" && path == "/shot")
     {
-        // a picture of a plugin's own window as it is on the computer's screen right now (empty if it isn't open)
+        // a picture of a plugin's own view as it is on the computer's screen right now: in its own window, or on
+        // the Stage (empty if it is showing in neither)
         const auto encoded = askMessageThread ([weak = WeakReference<Engine> (&engine), id = idIn (query)]
         {
             auto* target = weak.get();
             auto* m = target != nullptr ? target->find (id) : nullptr;
-            auto* peer = m != nullptr && m->window != nullptr ? m->window->getPeer() : nullptr;
-
-            if (peer == nullptr)
-                return String();
-
-            auto image = captureNativeView (peer->getNativeHandle());
+            auto image = m != nullptr ? target->editors.picture (*m) : Image();
 
             if (! image.isValid())
                 return String();
@@ -1985,30 +1981,24 @@ void Remote::apply (Engine& engine, const var& command)
     }
     else if (action == "windowClose" && thing != nullptr)
     {
-        if (thing->window != nullptr)
-        {
-            thing->window.reset();
-            engine.sendChangeMessage();
-        }
+        engine.editors.closeOwnWindow (*thing);   // (keeps what was changed in Superior Drummer there, and tells the app)
     }
     else if (action == "analyse" && thing != nullptr && thing->processor() != nullptr)
     {
         // Mantra's Sculpt has to listen to the voice before it can work, and offers that only as a button in
-        // its own window. So: open the window, and if the blue "Start analysis" button is showing where it
-        // normally sits, press it (checking it went, and pressing once more if not).
-        engine.openEditor (*thing);
+        // its own window. So: open the window (unless the plugin is showing on the Stage), and if the blue
+        // "Start analysis" button is showing where it normally sits, press it (checking it went, and pressing
+        // once more if not).
+        if (! engine.editors.showing (*thing))
+            engine.openEditor (*thing);
+
         static constexpr float startX = 0.4967f, startY = 0.579f;   // where the button sits, as a fraction of the window
 
         struct Press
         {
-            static bool buttonShowing (Member& m)
+            static bool buttonShowing (Engine& e, Member& m)
             {
-                auto* peer = m.window != nullptr ? m.window->getPeer() : nullptr;
-
-                if (peer == nullptr)
-                    return false;
-
-                const auto image = captureNativeView (peer->getNativeHandle());
+                const auto image = e.editors.picture (m);
 
                 if (! image.isValid())
                     return false;
@@ -2023,7 +2013,7 @@ void Remote::apply (Engine& engine, const var& command)
                 auto* target = weak.get();
                 auto* m = target != nullptr ? target->find (id) : nullptr;
 
-                if (m == nullptr || m->window == nullptr || ! buttonShowing (*m))
+                if (m == nullptr || ! buttonShowing (*target, *m))
                     return;
 
                 target->clickEditor (*m, startX, startY);
@@ -2035,9 +2025,10 @@ void Remote::apply (Engine& engine, const var& command)
 
         Timer::callAfterDelay (1500, [weak = WeakReference<Engine> (&engine), id = thing->id] { Press::attempt (weak, id, 2); });
     }
-    else if (action == "click" && thing != nullptr && thing->window != nullptr)
+    else if (action == "click" && thing != nullptr && engine.editors.showing (*thing))
     {
-        // presses a point in the plugin's own window, for the things a plugin offers only as a button there
+        // presses a point in the plugin's own view (in its own window, or on the Stage), for the things a plugin
+        // offers only as a button there
         engine.clickEditor (*thing, jlimit (0.0f, 1.0f, (float) (double) command["x"]), jlimit (0.0f, 1.0f, (float) (double) command["y"]));
     }
     else if (action == "param" && thing != nullptr && thing->processor() != nullptr)

@@ -34,7 +34,7 @@ All responses are JSON unless noted. `id` is a member id. Requests are read with
 | `GET /state` | | The band state (section 5). Served from a cached string, no message-thread wait. |
 | `GET /params` | `id` | Full description of the member's plugin: `{id, plugin, params:[{i,name,group,unit,kind:"switch"|"choice"|"knob",default,reads|options}], programs, presets, presetCount, preset, presetEdited, kit..., v, t, count, windowOpen, program}`. 503 `{}` on timeout. |
 | `GET /values` | `id` | The same without the descriptions: `{id, plugin, v:[values 0..1], t:[texts], count, preset, presetEdited, windowOpen, program, kit...}`. |
-| `GET /shot` | `id`, `k` | JPEG of the plugin's window on the Mac (max 1400 px wide), 404 if not open. |
+| `GET /shot` | `id`, `k` | JPEG of the plugin's own view on the Mac, in its own window or while it stands on the Stage (max 1400 px wide), 404 if it is showing in neither. |
 | `GET /kitchoices` | `id`, `box` | Superior Drummer: `{label, box, choices:[{drum,name,maker,current}]}` |
 | `GET /drummap` | `id` | Superior Drummer notes, curves, hi-hat pedal, the player's own kit, `result` of the last drum change (`{tag, ok, message, ms}`), recent `hits`. Test copies add `stateReads`, `stateWrites`. |
 | `GET /drumstate` | `id` | text/plain: Superior Drummer's raw settings text (developer aid, not gated). |
@@ -115,8 +115,8 @@ Dispatched by `Remote::apply`. `owner` = a person's id, `id` = an instrument's i
 | `param` | `id`, `i`, `v` 0..1 | `setValueNotifyingHost`, automatable parameters only |
 | `preset` | `id`, `n` | Neural DSP preset file, or Superior Drummer kit preset |
 | `program` | `id`, `n` | `setCurrentProgram` |
-| `window` / `windowClose` | `id` | opens/closes the plugin window on the Mac |
-| `click` | `id`, `x`, `y` 0..1 | clicks inside the open plugin window on the Mac |
+| `window` / `windowClose` | `id` | opens/closes the plugin's own window on the Mac. A plugin has one editor (`Source/PluginEditors.h`): opening its own window takes it from the Stage, and it stays in that window until the window is closed. `windowOpen` in `/values` is that window only |
+| `click` | `id`, `x`, `y` 0..1 | clicks inside the plugin's own view on the Mac: in its own window, or where it shows on the Stage |
 | `analyse` | `id` | opens Mantra and presses its "Start analysis" button by pixel check |
 
 **Band members**:

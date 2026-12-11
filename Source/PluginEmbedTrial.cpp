@@ -70,11 +70,12 @@ PluginEmbedTrial::PluginEmbedTrial (Engine& e, Component& roomArea, Component& w
 
     ownWindow.onClick = [this]
     {
-        // one editor for each plugin: ours is given up, then the plugin's own window is opened as it always was
+        // one editor for each plugin. In its own window: "Show it here" closes that window, and the timer brings
+        // the plugin back. Here: its own window is opened, and the owner of editors takes ours for it.
         if (auto* m = engine.find (shownId); m != nullptr && m->processor() != nullptr)
         {
-            forget (shownId, true);
-            engine.openEditor (*m);
+            if (m->window != nullptr)   engine.editors.closeOwnWindow (*m);
+            else                        engine.openEditor (*m);
         }
     };
 
@@ -258,16 +259,14 @@ AudioProcessorEditor* PluginEmbedTrial::make (Member& m)
 {
     auto* p = m.processor();
 
-    // (hasEditor is not asked first: JUCE answers it by making a second view of the plugin and throwing it away,
-    //  150 to 250 ms with these plugins; createEditorIfNeeded returns nothing when there is no window to give)
-    if (p == nullptr || p->getActiveEditor() != nullptr)
+    if (p == nullptr)
         return nullptr;
 
     Held h;
     h.memberId = m.id;
     h.footprintBefore = footprintNow();
     const auto started = nowMs();
-    auto* editor = p->createEditorIfNeeded();
+    auto* editor = engine.editors.takeForStage (m);   // (the one owner of editors: nothing while the plugin's own window is open)
 
     if (editor == nullptr)
         return nullptr;
@@ -288,25 +287,17 @@ void PluginEmbedTrial::forget (int memberId, bool deleteIt)
         if (held[i].memberId == memberId)
         {
             auto editor = held[i].editor;
-            const auto natural = held[i].natural;
-            const auto resizable = held[i].resizable;
             held.erase (held.begin() + (std::ptrdiff_t) i);
 
             if (editor != nullptr)
             {
                 editor->removeComponentListener (this);
 
-                if (deleteIt && editor->getParentComponent() == &body)   // (still ours: the plugin's own window may have taken it)
+                // (the owner asks the plugin for the size it arrived with, then deletes it: PluginEditors::leaveStage)
+                if (deleteIt)
                 {
-                    // These plugins write the size of their window into a settings file every host shares when the
-                    // editor closes (Neural DSP: plugin.settings). Asked for its first size again, the file stays as it was.
-                    if (giveSizeBack && resizable && editor->getLocalBounds() != natural)
-                    {
-                        const ScopedValueSetter<bool> guard (fitting, true);
-                        editor->setSize (natural.getWidth(), natural.getHeight());
-                    }
-
-                    delete editor.getComponent();
+                    const ScopedValueSetter<bool> guard (fitting, true);
+                    engine.editors.leaveStage (memberId);
                 }
             }
 
@@ -316,7 +307,7 @@ void PluginEmbedTrial::forget (int memberId, bool deleteIt)
 
 void PluginEmbedTrial::pluginGoing (int memberId)
 {
-    forget (memberId, true);
+    forget (memberId, false);   // (PluginEditors::onLeavingStage: the owner deletes the editor itself, right after this)
 
     if (noEditorId == memberId)
         noEditorId = 0;
@@ -428,11 +419,12 @@ void PluginEmbedTrial::bring()
         return;
     }
 
-    if (m->window != nullptr)   // one editor for each plugin: its own window closes, as its close button would
+    if (m->window != nullptr)   // one editor for each plugin, and its own window wins until it is closed
     {
-        m->window.reset();
-        engine.syncDrumSettings (*m);
-        engine.sendChangeMessage();
+        inOwnWindow = true;
+        body.message = "Open in its own window. Close that window to have it here again.";
+        body.repaint();
+        return;
     }
 
     const auto started = nowMs();
@@ -539,6 +531,9 @@ void PluginEmbedTrial::timerCallback()
         topLevel = window.getTopLevelComponent();
         topLevel->addKeyListener (&topKeys);
     }
+
+    if (const auto text = String (inOwnWindow ? "Show it here" : "Open in its own window"); ownWindow.getButtonText() != text)
+        ownWindow.setButtonText (text);
 
     if (sliding)
     {
@@ -825,7 +820,8 @@ String PluginEmbedTrial::test (const StringArray& w)
     else if (verb == "activate")   embedTrialActivate (windowView());
     else if (verb == "clearkeys")  { keysSeen.clear(); keysAtTop.clear(); }
     else if (verb == "forward")    forward = on;
-    else if (verb == "givesizeback") giveSizeBack = on;
+    else if (verb == "givesizeback") { giveSizeBack = on; engine.editors.giveSizeBack = on; }
+    else if (verb == "ownwindow")  ownWindow.onClick();   // the header's button: "Open in its own window", or "Show it here"
     else if (verb == "refocus")    refocus = on;
     else if (verb == "focus")      window.grabKeyboardFocus();
     else if (verb == "size" && editor != nullptr)
@@ -849,6 +845,17 @@ String PluginEmbedTrial::test (const StringArray& w)
     }
     else if (verb == "click" || verb == "rightclick" || verb == "dblclick")   // click <x> <y>: in the plugin's view, as fractions of it | click window <x> <y>: of the window
     {
+        // click popup <index> <x> <y>: in another window of the app (a plugin's menu), by its place in the windows list, as fractions of it
+        if (w[2] == "popup")
+        {
+            if (auto* view = embedTrialWindowContent (w[3].getIntValue()))
+                embedTrialDrag (view, w[4].getFloatValue(), w[5].getFloatValue(), w[4].getFloatValue(), w[5].getFloatValue(), verb == "rightclick", clicks);
+            else
+                return "embed click popup: no such window: " + w[3] + "\n";
+
+            return {};
+        }
+
         const auto whole = w[2] == "window";
         const auto at = whole ? Point<float> (w[3].getFloatValue(), w[4].getFloatValue()) : inWindow (w[2].getFloatValue(), w[3].getFloatValue());
         embedTrialDrag (windowView(), at.x, at.y, at.x, at.y, verb == "rightclick", clicks);
@@ -858,12 +865,21 @@ String PluginEmbedTrial::test (const StringArray& w)
         const auto from = inWindow (w[2].getFloatValue(), w[3].getFloatValue()), to = inWindow (w[4].getFloatValue(), w[5].getFloatValue());
         embedTrialDrag (windowView(), from.x, from.y, to.x, to.y, false);
     }
-    else if (verb == "key")   // key <space|escape|return|a letter> [cmd]: a key through the app's own event queue, as a pressed one arrives
+    else if (verb == "key")   // key <space|escape|return|up|down|left|right|a letter> [cmd]: a key through the app's own event queue, as a pressed one arrives
     {
-        const auto name = w[2];
-        const auto code = name == "space" ? 49 : name == "escape" ? 53 : name == "return" ? 36 : name == "r" ? 15 : name == "k" ? 40 : name == "a" ? 0 : name == "z" ? 6 : name == "1" ? 18 : 7;
-        const auto text = name == "space" ? String (" ") : name == "escape" ? String::charToString (27) : name == "return" ? String ("\r") : name;
-        embedTrialKey (windowView(), code, text, w[3] == "cmd");
+        struct Key { const char* name; int code; juce_wchar character; };
+        static const Key keys[] = { { "space", 49, ' ' }, { "escape", 53, 27 }, { "return", 36, '\r' },
+                                    { "up", 126, 0xF700 }, { "down", 125, 0xF701 }, { "left", 123, 0xF702 }, { "right", 124, 0xF703 },
+                                    { "r", 15, 'r' }, { "k", 40, 'k' }, { "a", 0, 'a' }, { "z", 6, 'z' }, { "1", 18, '1' } };
+
+        for (const auto& k : keys)
+            if (w[2] == k.name)
+            {
+                embedTrialKey (windowView(), k.code, String::charToString (k.character), w[3] == "cmd");
+                return {};
+            }
+
+        return "embed key: no such key: " + w[2] + "\n";
     }
     else
     {

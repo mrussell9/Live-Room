@@ -733,36 +733,6 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
 //==============================================================================
 namespace
 {
-struct PluginWindow final : public DocumentWindow
-{
-    PluginWindow (const String& title, AudioProcessor& p, std::function<void()> onCloseIn)
-        : DocumentWindow (title, Colour (0xff1a1a1a), DocumentWindow::closeButton | DocumentWindow::minimiseButton),
-          onClose (std::move (onCloseIn))
-    {
-        setUsingNativeTitleBar (true);
-
-        AudioProcessorEditor* editor = p.hasEditor() ? p.createEditorIfNeeded() : nullptr;
-
-        if (editor == nullptr)
-            editor = new GenericAudioProcessorEditor (p);
-
-        setContentOwned (editor, true);
-        setResizable (editor->isResizable(), false);
-        centreWithSize (getWidth(), getHeight());
-        setVisible (true);
-    }
-
-    ~PluginWindow() override   { clearContentComponent(); }
-
-    void closeButtonPressed() override
-    {
-        auto f = onClose;   // the callback deletes this window
-        f();
-    }
-
-    std::function<void()> onClose;
-};
-
 Point<float> pickSpot (InstrumentType type, const OwnedArray<Member>& members)
 {
     using P = Point<float>;
@@ -918,8 +888,7 @@ Engine::~Engine()
     scanner.reset();
     save();
 
-    for (auto* m : members)
-        m->window.reset();
+    editors.releaseAll();   // (every plugin window, and any editor standing on the Stage)
 
     deviceManager.removeChangeListener (this);
     deviceManager.removeMidiInputDeviceCallback ({}, &midiRouter);
@@ -1954,10 +1923,7 @@ void Engine::loadEffect (const PluginDescription& desc, std::function<void (std:
 
 void Engine::clearPlugin (Member& m)
 {
-    if (onPluginGoing != nullptr)
-        onPluginGoing (m.id);   // EMBED TRIAL: an editor standing in the Stage goes before its plugin does
-
-    m.window.reset();
+    editors.release (m);   // (its own window, or its editor on the Stage: the editor goes before its plugin does)
     ++m.loadSerial;
     m.loading = false;
     m.loadError.clear();
@@ -1993,32 +1959,7 @@ void Engine::clearPlugin (Member& m)
 
 void Engine::openEditor (Member& m)
 {
-    if (m.window != nullptr)
-    {
-        m.window->toFront (true);
-        return;
-    }
-
-    if (auto* p = m.processor())
-    {
-        if (onPluginGoing != nullptr)
-            onPluginGoing (m.id);   // EMBED TRIAL: a plugin has one editor; the one standing in the Stage goes, or this window would be a list of sliders
-
-        const auto id = m.id;
-        m.window = std::make_unique<PluginWindow> (m.name + " - " + p->getName(), *p,
-                                                   [this, id]
-                                                   {
-                                                       if (auto* member = find (id))
-                                                       {
-                                                           member->window.reset();
-                                                           syncDrumSettings (*member);   // (what was changed in Superior Drummer's own window)
-                                                       }
-
-                                                       sendChangeMessage();
-                                                   });
-
-        sendChangeMessage();
-    }
+    editors.openOwnWindow (m);
 }
 
 File Engine::pictureFile (const Member& m) const
@@ -2028,29 +1969,11 @@ File Engine::pictureFile (const Member& m) const
 
 bool Engine::capturePicture (Member& m)
 {
-    if (m.window == nullptr)
+    // the plugin's own view, wherever it is showing: in its own window, or on the Stage
+    auto picture = editors.picture (m);
+
+    if (! picture.isValid())
         return false;
-
-    auto* content = m.window->getContentComponent();
-    auto* peer = m.window->getPeer();
-
-    if (content == nullptr || peer == nullptr)
-        return false;
-
-    auto image = captureNativeView (peer->getNativeHandle());
-
-    if (! image.isValid())
-        return false;
-
-    // Trim the window chrome so only the plugin's own view is left.
-    const auto scale = (float) image.getWidth() / (float) jmax (1, m.window->getWidth());
-    const auto area = (m.window->getLocalArea (content, content->getLocalBounds()).toFloat() * scale)
-                          .toNearestInt().getIntersection (image.getBounds());
-
-    if (area.isEmpty())
-        return false;
-
-    auto picture = image.getClippedImage (area);
 
     // Superior Drummer: keep just the kit view, without the menus, side panel and song track.
     if (m.plugin && m.plugin->name.containsIgnoreCase ("Superior Drummer"))
@@ -2084,9 +2007,7 @@ bool Engine::capturePicture (Member& m)
 
 void Engine::clickEditor (Member& m, float xFraction, float yFraction)
 {
-    if (m.window != nullptr)
-        if (auto* peer = m.window->getPeer())
-            clickNativeView (peer->getNativeHandle(), xFraction, yFraction);
+    editors.press (m, xFraction, yFraction);
 }
 
 void Engine::clearPicture (Member& m)

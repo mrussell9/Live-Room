@@ -17,8 +17,9 @@
 #   plugin asked for the whole area) | zoomfit on|off (a fixed plugin drawn smaller to fit) | zoom <f> | scale <f> (the
 #   plugin asked to scale itself) | size <w> <h> | ownview on|off (the area a view of its own, which clips the plugin) |
 #   slide off|live|picture | at <fraction> | forward on|off (keys the plugin had no use for handed to Live Room) |
-#   refocus on|off | givesizeback on|off | activate | focus | key <name> [cmd] | click/dblclick/rightclick <x> <y> |
-#   click window <x> <y> | drag <x0> <y0> <x1> <y1> | shot <file> [plugin] | state/probe/windows <file> | winshot <n> <file>
+#   refocus on|off | givesizeback on|off | ownwindow (the header's button) | activate | focus |
+#   key <space|escape|return|up|down|left|right|r|k|a|z|1> [cmd] | click/dblclick/rightclick <x> <y> |
+#   click window <x> <y> | click popup <window's place in the list> <x> <y> | drag <x0> <y0> <x1> <y1> | shot <file> [plugin] | state/probe/windows <file> | winshot <n> <file>
 # Mouse presses go straight to the view under the point and keys through the app's own queue; neither needs a macOS
 # permission. Superior Drummer takes no press while another app is in front: the script says when that was so.
 import lr, glob, hashlib, json, os, re, subprocess, sys, time
@@ -218,23 +219,41 @@ try:
             if stage()['click']: embed('focus'); embed('key k', wait=400)
 
         if 'window' in PARTS:
-            say('\n== 4. the plugin\'s own window and the embedded one: only one of the two exists')
+            say('\n== 4. the plugin\'s own window and the Stage: one editor, and its own window wins until it is closed (PluginEditors)')
+            def shot_of(i): return lr.get('/shot?id=%d' % i, raw=True)
+            def own_windows(): return [(w['title'], '%dx%d' % (w['w'], w['h'])) for w in windows() if w['visible']][1:]
             for plugin, i in ((('Tone King Imperial MKII X', TK), ('Superior Drummer 3', SD))):
                 select(0, 500); lr.cmd(a='window', id=i, wait=1.5)
                 check('%s: its own window opens' % plugin, lr.get('/values?id=%d' % i)['windowOpen'])
-                select(i, 2500); s = state()
-                check('%s: selecting the player closes that window and shows the plugin here' % plugin, s.get('editor') is not None and not s['windowOpen'], s['message'])
+                select(i, 2000); s = state()
+                check('%s: the player selected, its own window stays and the panel says so' % plugin, s['windowOpen'] and s['inOwnWindow'] and s.get('editor') is None, s['message'])
+                embed('ownwindow', wait=2000); s = state()
+                check('%s: "Show it here" closes that window and the plugin is here' % plugin, s.get('editor') is not None and s['editor']['showing'] and not s['windowOpen'] and not own_windows(), (s['message'], own_windows()))
+                here = shot_of(i)
+                check('%s: the phone\'s picture of it is taken from the Stage' % plugin, len(here) > 2000, len(here))
                 lr.cmd(a='window', id=i, wait=2.0); s = state()
-                check('%s: asked for its own window while embedded, it moves there and the panel says so' % plugin, s['windowOpen'] and s['inOwnWindow'] and s.get('editor') is None, s['message'])
-                own = [(w['title'], '%dx%d' % (w['w'], w['h'])) for w in windows() if w['visible']]
-                check('%s: that window holds the plugin, not a list of sliders (468 wide)' % plugin, len(own) == 2 and not own[1][1].startswith('468x'), own)
+                check('%s: asked for its own window while here, it moves there and the panel says so' % plugin, s['windowOpen'] and s['inOwnWindow'] and s.get('editor') is None, s['message'])
+                own = own_windows()
+                check('%s: that window holds the plugin, not a list of sliders (468 wide)' % plugin, len(own) == 1 and not own[0][1].startswith('468x'), own)
+                check('%s: the phone\'s picture of it is taken from that window' % plugin, len(shot_of(i)) > 2000)
                 lr.cmd(a='windowClose', id=i, wait=2.0); s = state()
-                check('%s: that window closed, it is back here' % plugin, s.get('editor') is not None and s['editor']['showing'] and not s['windowOpen'], s['message'])
+                check('%s: that window closed from the phone, it is back here' % plugin, s.get('editor') is not None and s['editor']['showing'] and not s['windowOpen'], s['message'])
                 for n in range(3):   # (and three more times round)
                     lr.cmd(a='window', id=i, wait=0.8); lr.cmd(a='windowClose', id=i, wait=0.8)
                 check('%s: three more times there and back, the copy still runs' % plugin, alive(pid) and state().get('editor') is not None)
+            # the phone's press, on the Stage: Tone King's Gate switch (a press needs the copy in front for some plugins)
+            select(TK, 2000); infront = front(); v0 = lr.get('/values?id=%d' % TK)['v']
+            lr.cmd(a='click', id=TK, x=0.208, y=0.115, wait=1.0); v1 = lr.get('/values?id=%d' % TK)['v']
+            say('        the phone\'s press on Tone King\'s Gate switch while it is on the Stage (copy in front: %s, Mac locked: %s): parameters changed %s'
+                % (infront, locked(), [(n, v0[n], v1[n]) for n in range(len(v0)) if abs(v0[n] - v1[n]) > 1e-4]))
+            if v0 != v1: lr.cmd(a='click', id=TK, x=0.208, y=0.115, wait=0.6)
             for n in range(24): select([TK, SD, NO, DG, 0][n % 5], 150)
             select(0, 800); check('24 quick changes of player (150 ms apart): the copy still runs, the panel is closed', alive(pid) and not state()['visible'])
+            lr.cmd(a='window', id=NO, wait=1.2); lr.cmd(a='plugin', id=NO, name='Tone King Imperial MKII X', wait=0.5)
+            for _ in range(60):
+                time.sleep(0.5)
+                if all(not r.get('loading') for r in rigs()): break
+            check('another plugin chosen while the old one\'s own window is open: the window goes with the old plugin', not lr.get('/values?id=%d' % NO)['windowOpen'] and not own_windows() and alive(pid), own_windows())
             say('        the Neural DSP window sizes on file now: %s' % window_sizes())
 
         if 'clip' in PARTS:
@@ -311,12 +330,13 @@ try:
 
         if 'swap' in PARTS:
             say('\n== 10. the plugin taken away while it is embedded')
-            select(NO, 2000); lr.cmd(a='plugin', id=NO, name='Tone King Imperial MKII X', wait=0.5)
+            has = {r['id']: r.get('plugin') for r in rigs()}[NO]; other = 'Archetype Nolly X' if has != 'Archetype Nolly X' else 'Tone King Imperial MKII X'
+            select(NO, 2000); lr.cmd(a='plugin', id=NO, name=other, wait=0.5)
             for _ in range(60):
                 time.sleep(0.5)
                 if all(not r.get('loading') for r in rigs()): break
             time.sleep(2); s = state()
-            check('the plugin changed for another while embedded: the copy runs and the new one is shown', alive(pid) and s.get('editor') is not None and s['plugin'] == 'Tone King Imperial MKII X', (s['plugin'], s['message']))
+            check('the plugin changed for another while embedded: the copy runs and the new one is shown', alive(pid) and s.get('editor') is not None and s['plugin'] == other, (s['plugin'], s['message']))
             select(0, 500)
         check('the copy is still running at the end', alive(pid))
 finally:

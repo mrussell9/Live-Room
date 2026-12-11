@@ -135,5 +135,6 @@ void embedTrialActivate (void* windowView);                              // the 
 void embedTrialKey (void* windowView, int keyCode, const juce::String& characters, bool command);   // a key as the app's own queue gets one
 void embedTrialDrag (void* windowView, float x0, float y0, float x1, float y1, bool rightButton, int clicks = 1);  // press, move, let go (fractions of the view)
 juce::Image embedTrialWindowPicture (int index);                         // one of the app's windows, by its place in embedTrialWindows
+void* embedTrialWindowContent (int index);             // the contents view of that window of the app, by its place in embedTrialWindows
 int embedTrialZoom (void* pluginView, int naturalWidth, int naturalHeight, float scale, juce::String* found = nullptr);   // the view draws that many points into a frame `scale` times as large; true if it had to be put right
 bool embedTrialScreenAccess();                                           // whether macOS lets this process picture the screen (asks nothing)
