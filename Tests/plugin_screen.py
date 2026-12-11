@@ -73,7 +73,7 @@ def phone_shot(i):
 def picture(name, verb='windowshot'):
     f = '%s/%s.png' % (OUT, name); words('%s %s' % (verb, f), 500); return os.path.exists(f) and os.path.getsize(f)
 def watched():
-    files = glob.glob(HOME + '/Library/Application Support/Neural DSP/*/*.settings') + [HOME + '/Library/Preferences/com.toontrack.superior3.plist', HOME + '/Library/Preferences/com.toontrack.common.plist']
+    files = glob.glob(HOME + '/Library/Application Support/Neural DSP/*/*.settings') + [HOME + '/Library/Preferences/com.toontrack.superior3.plist', HOME + '/Library/Preferences/com.toontrack.common.plist', HOME + '/Library/Application Support/Toontrack/Superior3/DefaultProject', HOME + '/Library/Application Support/Toontrack/Superior3/BoxState']
     return {f: open(f, 'rb').read() for f in files if os.path.exists(f)}
 def alive(pid): return subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()[:1] not in ('', 'Z')
 def locked(): return '<true/>' in subprocess.run('ioreg -n Root -d1 -a | grep -A1 CGSSessionScreenIsLocked', shell=True, capture_output=True, text=True).stdout
@@ -208,10 +208,14 @@ try:
 
     if 'kept' in PARTS:
         say('\n== five plugins, four kept')
+        def memory():   # (the copy's memory as Activity Monitor counts it, and what it has resident)
+            t = subprocess.run(['top', '-l', '1', '-pid', str(pid), '-stats', 'mem'], capture_output=True, text=True).stdout.strip().split('\n')[-1].strip()
+            return '%s (resident %d MB)' % (t, int(subprocess.run(['ps', '-o', 'rss=', '-p', str(pid)], capture_output=True, text=True).stdout or 0) // 1024)
+        say('        memory before, with %d views made: %s' % (len(plug()['kept']), memory()))
         most = 0
         for i in (G1, G2, B, D, G3, G1, D, G3):
             do('activate %d' % i, 100); p = live(); most = max(most, len(p['kept']))
-            say('        %-26s shown in %4.0f ms (made %4.0f ms); kept %s' % (rigs()[i]['plugin'], p['showMs'], p['makeMs'], [k['member'] for k in p['kept']]))
+            say('        %-26s shown in %4.0f ms (made %4.0f ms); kept %s; memory %s' % (rigs()[i]['plugin'], p['showMs'], p['makeMs'], [k['member'] for k in p['kept']], memory()))
         p = plug()
         check('never more than four views kept, the one used longest ago let go (made %d, let go %d)' % (p['made'], p['letGo']), most == 4 and p['letGo'] >= 1 and all(k['alive'] for k in p['kept']), (most, p['kept']))
         check('only the shown one is visible', [k['member'] for k in p['kept'] if k['visible']] == [p['member']], p['kept'])
@@ -299,11 +303,13 @@ try:
             say('        NOT CHECKED: Command shortcuts with the keyboard in a plugin. A Command key sent this way does not reach the menu bar even with the keyboard in Live Room; press Cmd 2 by hand with a plugin clicked.')
         words('keyboard', 200); words('key escape', 900); d = dump(); k = d['screen']['plugin']['keyboard']
         check('Escape, which Tone King leaves alone, goes back to the whole room; the keyboard is Live Room\'s (%s)' % k, not d['screen']['visible'] and k.endswith('live room'), (d['screen']['visible'], k))
-        do('activate %d' % G1, 200); live(); words('keyboard', 200)
+        # (each of the two is a check only if the keyboard really was in the plugin just before)
+        do('activate %d' % G1, 200); p1 = live(); into = words('keyboard', 200); k1 = keyboard()
         do('activate %d' % G2, 200); p = live()
-        check('player to player with the keyboard in the plugin: it is given back before the view is hidden (%s)' % p['keyboard'], p['keyboard'].endswith('live room'), p['keyboard'])
-        words('keyboard', 200); words('cover test', 200); k = keyboard(); words('uncover test', 200); live()
-        check('...and before it is covered (%s)' % k, k.endswith('live room'), k)
+        check('player to player with the keyboard in the plugin (%s): it is given back before the view is hidden (%s)' % (k1, p['keyboard']),
+              bool(p1['live']) and into and k1.endswith('plugin') and p['keyboard'].endswith('live room'), (p1['live'], p1['state'] if 'state' in p1 else '', into, k1, p['keyboard']))
+        into = words('keyboard', 200); k1 = keyboard(); words('cover test', 200); k = keyboard(); words('uncover test', 200); live()
+        check('...and before it is covered (%s, then %s)' % (k1, k), into and k1.endswith('plugin') and k.endswith('live room'), (into, k1, k))
 
     run('do stagetab select none', 'wait 600')
     check('the copy is alive at the end', alive(pid))
