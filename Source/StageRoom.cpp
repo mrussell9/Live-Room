@@ -1018,7 +1018,21 @@ String RoomComponent::artTest (const StringArray& w)
         return {};
     }
 
-    return "room: point <x> <y> | cache <MB> | again";
+    // room picture <file.png>: the composite in view, pixel for pixel (to hold one build's picture against another's)
+    if (w[1] == "picture" && w.size() >= 3)
+    {
+        auto* f = asFrame (shownFrame);
+
+        if (f == nullptr)
+            return "room picture: no composite yet";
+
+        const File file (w.joinIntoString (" ", 2));
+        file.deleteFile();
+        FileOutputStream out (file);
+        return out.openedOk() && PNGImageFormat().writeImageToStream (f->picture, out) ? String() : "room picture: could not write " + file.getFullPathName();
+    }
+
+    return "room: point <x> <y> | cache <MB> | key <key> | items <file> | again | picture <file.png>";
 }
 
 Point<float> RoomComponent::standPoint (int ownerId) const

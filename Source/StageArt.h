@@ -12,14 +12,17 @@
     every shadow, every beauty far to near. paint() draws that one image and the outlines; nothing is scaled or
     filtered while painting.
 
-    TEST ONLY while the catalogue is the half-size one: the art is read only in a test copy (LIVEROOM_DATA_DIR set)
-    with LIVEROOM_STAGE_ART=<catalogue folder>. Without it the Stage draws the older room picture.
+    The catalogue is the one built into the app (Resources/stage); a test copy may name another with
+    LIVEROOM_STAGE_ART=<catalogue folder>. With none that fits the app's places the Stage draws the older room picture.
 
     Threads: Catalogue and layout are message-thread work (layout reads the Engine). Art owns one low-priority thread
     ("Live Room stage art") that decodes files and builds pictures; it never touches the Engine or a Member, and
-    nothing here goes near the audio thread. Pictures are decoded with ImageIO into buffers of our own (no JUCE
-    image loader: it decodes a grey PNG into four bytes a pixel and copies it twice), and kept only as long as the
-    budget allows (layer cache, least recently used out first).
+    nothing here goes near the audio thread. Pictures are decoded with ImageIO (no JUCE image loader: it decodes a
+    grey PNG into four bytes a pixel and copies it twice), and kept only as long as the budget allows (layer cache,
+    least recently used out first).
+    Memory (plan 10.3): no large buffer that lives for one composite comes from malloc, which keeps freed large blocks
+    counted against the app. The plate is drawn by ImageIO straight into the picture it is for, and that picture is
+    mapped memory of our own (Mapped in the .cpp), given back the moment it is let go.
 */
 namespace stage
 {
@@ -48,6 +51,10 @@ struct Catalogue
 
     File dir;
     String plateFile = "plate.png";      // stage.json's plate.png (8-bit RGB; the JPEG beside it is for shipping, not read yet)
+    struct SmallerPlate { String file; double scale = 1.0; };
+    std::vector<SmallerPlate> smallerPlates;   // the same plate scaled down once by the art ("plate@60.png", 0.6), for windows that need no more
+    std::map<String, StringArray> standIn;     // an item with no picture in a spot: these, in order, may stand in for it
+    std::map<String, String> plain;            // "amp", "bassAmp": the unbranded amp for a plugin the app does not know
     Rectangle<int> master, safe;
     float masterPerPt = 1.0f;             // master pixels per point at the smallest room (P2: the tags' build checks)
     std::vector<Place> places;
@@ -88,7 +95,8 @@ StringArray everyItemAsked();   // every item id itemFor and ampItemFor can ask 
     centred across; spare height shared as the master's margins above and below it are. May reach past the master. */
 Rectangle<double> cropFor (const Catalogue&, double w, double h);
 
-/** The catalogue folder for a test copy (LIVEROOM_DATA_DIR and LIVEROOM_STAGE_ART set), else none. */
+/** The catalogue folder: the one built into the app; in a test copy (LIVEROOM_DATA_DIR set) LIVEROOM_STAGE_ART names
+    another, and LIVEROOM_NO_STAGE_ART asks for none. None: the Stage draws the older room picture. */
 File artFolder();
 
 /** This process's physical footprint, in bytes (what Activity Monitor calls Memory). */

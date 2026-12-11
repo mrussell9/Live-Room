@@ -4,6 +4,7 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <ImageIO/ImageIO.h>
 #include <mach/mach.h>
+#include <sys/mman.h>
 #undef Point
 #undef Component
 
@@ -47,6 +48,24 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error)
     c->safe = rectOf (json["safe"]);
     if (const auto plate = json["plate"]["png"].toString(); plate.isNotEmpty())
         c->plateFile = plate;
+
+    // the same plate at smaller sizes, if the catalogue has them ("smaller": [ { "png": "plate@60.png", "scale": 0.6 } ])
+    if (auto* list = json["plate"]["smaller"].getArray())
+        for (auto& v : *list)
+            if (const auto scale = (double) v["scale"]; scale > 0.0 && scale < 1.0 && dir.getChildFile (v["png"].toString()).existsAsFile())
+                c->smallerPlates.push_back ({ v["png"].toString(), scale });
+
+    // what stands in for an item the catalogue has no picture of in a spot, in the order to try them; and the plain,
+    // unbranded gear for a plugin the app does not know (docs/stage-photoreal-plan.md 10.4)
+    if (auto* standIns = json["standIn"].getDynamicObject())
+        for (auto& item : standIns->getProperties())
+            if (auto* list = item.value.getArray())
+                for (auto& other : *list)
+                    c->standIn[item.name.toString()].add (other.toString());
+
+    if (auto* plain = json["plain"].getDynamicObject())
+        for (auto& kind : plain->getProperties())
+            c->plain[kind.name.toString()] = kind.value.toString();
 
     c->masterPerPt = (float) c->safe.getWidth() / 816.0f;   // (art/stage/room.json tags.safeWidthPt: the smallest room)
 
@@ -238,20 +257,6 @@ StringArray everyItemAsked()
     return out;
 }
 
-// the other models of an item's kind, in the order to try them
-static StringArray sameKind (const String& item)
-{
-    for (const auto& kind : { StringArray { "strat", "lespaul", "es335" }, StringArray { "pbass", "pjbass" }, StringArray { "drums_blue", "drums_black" } })
-        if (kind.contains (item))
-        {
-            auto others = kind;
-            others.removeString (item);
-            return others;
-        }
-
-    return {};   // (an acoustic has no other model: it falls to the room's own item, if the spot has one)
-}
-
 std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
 {
     std::map<String, const Member*> at;   // place -> the player standing there
@@ -268,10 +273,12 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
         if (item.isNotEmpty() && c.layer (s.id, item) != nullptr)
             return out.push_back ({ s.id, item, s.station, s.order, ownerId, memberId, false, {} });
 
-        // no picture of that model here: another model of the same kind, electric for electric, bass for bass (P16, decided 2026-12-09)
-        for (auto& other : sameKind (item))
-            if (c.layer (s.id, other) != nullptr)
-                return out.push_back ({ s.id, other, s.station, s.order, ownerId, memberId, false, {} });
+        // no picture of that model here: what stage.json says may stand in for it, electric for electric, bass for bass
+        // (P16, decided 2026-12-09; the table is the catalogue's own since 2026-12-10, plan 10.4)
+        if (const auto others = c.standIn.find (item); others != c.standIn.end())
+            for (auto& other : others->second)
+                if (c.layer (s.id, other) != nullptr)
+                    return out.push_back ({ s.id, other, s.station, s.order, ownerId, memberId, false, {} });
 
         if (s.house.isNotEmpty() && c.layer (s.id, s.house) != nullptr)
             out.push_back ({ s.id, s.house, s.station, s.order, ownerId, 0, true, item });
@@ -344,6 +351,20 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
                 chosen = first ([] (const Member& m) { return m.usesAmp(); });
 
             item = chosen != nullptr ? ampItemFor (*chosen) : String();
+
+            // a guitar or bass through a plugin the app does not know: the catalogue's plain amp, if it has one (plan 10.4)
+            if (chosen == nullptr && ! c.plain.empty())
+                if (auto* other = first ([] (const Member& m) { return (m.type == InstrumentType::guitar || m.type == InstrumentType::bass)
+                                                                    && m.plugin.has_value() && m.amp != noAmp && ! m.followsPlugin(); }))
+                {
+                    const auto plain = c.plain.find (other->type == InstrumentType::bass ? "bassAmp" : "amp");
+
+                    if (plain != c.plain.end())
+                    {
+                        chosen = other;
+                        item = plain->second;
+                    }
+                }
         }
         else if (s.kind == "mic")
         {
@@ -375,15 +396,15 @@ Rectangle<double> cropFor (const Catalogue& c, double w, double h)
 
 File artFolder()
 {
-    // (test copies only, with their own data folder, until the owner says yes to the new Stage)
-    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty())
+    // The room is the catalogue built into the app (Resources/stage), in every copy (2026-12-10: the still room is the
+    // Stage's home, plan 10). The two switches are for test copies, which have a data folder of their own.
+    const auto testCopy = SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty();
+
+    if (testCopy && SystemStats::getEnvironmentVariable ("LIVEROOM_NO_STAGE_ART", {}).isNotEmpty())   // (asking for the older room)
         return {};
 
-    if (SystemStats::getEnvironmentVariable ("LIVEROOM_NO_STAGE_ART", {}).isNotEmpty())   // (a test copy asking for the older room)
-        return {};
-
-    // LIVEROOM_STAGE_ART first (the stage-artist's builds), then the catalogue built into the app (Resources/stage)
-    const auto path = SystemStats::getEnvironmentVariable ("LIVEROOM_STAGE_ART", {});
+    // LIVEROOM_STAGE_ART: another catalogue folder (the stage-artist's builds)
+    const auto path = testCopy ? SystemStats::getEnvironmentVariable ("LIVEROOM_STAGE_ART", {}) : String();
 
     if (path.isNotEmpty())
         return File::isAbsolutePath (path) && File (path).getChildFile ("stage.json").existsAsFile() ? File (path) : File();
@@ -537,6 +558,62 @@ bool decode (const File& file, int channels, Pixels& out, int subsample = 1)
     return true;
 }
 
+/** Memory of our own for a large picture, straight from the system and given back to it the moment it is let go.
+    (malloc keeps large freed blocks counted against the app: measured, plan 9.6 and 10.3.) Zeroed when made. */
+struct Mapped
+{
+    Mapped() = default;
+    explicit Mapped (size_t bytes)  : size (bytes)
+    {
+        auto* p = bytes > 0 ? mmap (nullptr, bytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0) : MAP_FAILED;
+        data = p == MAP_FAILED ? nullptr : (uint8*) p;
+
+        if (data == nullptr)
+            size = 0;
+    }
+
+    Mapped (const Mapped&) = delete;
+    Mapped& operator= (const Mapped&) = delete;
+    Mapped (Mapped&& o) noexcept  : data (o.data), size (o.size)   { o.data = nullptr; o.size = 0; }
+    Mapped& operator= (Mapped&& o) noexcept                         { std::swap (data, o.data); std::swap (size, o.size); return *this; }
+    ~Mapped()   { if (data != nullptr) munmap (data, size); }
+
+    uint8* data = nullptr;
+    size_t size = 0;
+};
+
+/** A file's picture as ImageIO hands it out: decoded when it is drawn, into ImageIO's own memory, and not kept. Its
+    numbers are taken as sRGB whatever the file says, as decode() takes them. */
+CGImageRef openImage (const File& file, int subsample = 1)
+{
+    const auto path = file.getFullPathName().toStdString();
+    CF<CFURLRef> url (CFURLCreateFromFileSystemRepresentation (nullptr, (const UInt8*) path.data(), (CFIndex) path.size(), false));
+    CF<CGImageSourceRef> source (url != nullptr ? CGImageSourceCreateWithURL (url, nullptr) : nullptr);
+
+    if (source == nullptr)
+        return nullptr;
+
+    const int factor = subsample;
+    CF<CFNumberRef> factorNumber (CFNumberCreate (nullptr, kCFNumberIntType, &factor));
+    const void* keys[] = { kCGImageSourceShouldCache, kCGImageSourceSubsampleFactor };
+    const void* values[] = { kCFBooleanFalse, factorNumber.ref };
+    CF<CFDictionaryRef> options (CFDictionaryCreate (nullptr, keys, values, subsample > 1 ? 2 : 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks));
+    auto* image = CGImageSourceCreateImageAtIndex (source, 0, options);
+
+    if (image != nullptr && CGColorSpaceGetModel (CGImageGetColorSpace (image)) == kCGColorSpaceModelRGB)
+    {
+        CF<CGColorSpaceRef> space (CGColorSpaceCreateWithName (kCGColorSpaceSRGB));
+
+        if (auto* same = CGImageCreateCopyWithColorSpace (image, space))
+        {
+            CGImageRelease (image);
+            image = same;
+        }
+    }
+
+    return image;
+}
+
 /** A CGImage over pixels it owns from now on (freed with it). */
 CGImageRef makeImage (Pixels&& pixels)
 {
@@ -673,7 +750,7 @@ struct Scaled
 
 struct Art::Base
 {
-    Image picture;                       // the plate's visible part at the picture's size, on the background
+    Mapped picture;                      // the plate's visible part at the picture's size, on the background: premultiplied B, G, R, A, rows of w * 4
     int w = 0, h = 0;
     Rectangle<double> crop;
     std::map<String, Patch> patches;
@@ -883,28 +960,50 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
         b->w = W;
         b->h = H;
         b->crop = rq.crop;
-        b->picture = Image (Image::ARGB, W, H, false, NativeImageType());
-        b->picture.clear (b->picture.getBounds(), background);
+        b->picture = Mapped ((size_t) W * (size_t) H * 4);
 
+        // The plate is drawn by ImageIO straight into that picture: the file is never read into a buffer of ours and its
+        // full-size pixels are never held by us (three full-size buffers passed through malloc here until 2026-12-10, 250 MB
+        // that stayed counted after they were freed). The smallest plate that is large enough: one the art scaled down
+        // ("smaller"), else the full one decoded at half or a quarter size when the picture is well under that.
         const auto plateArea = toPicture (cat->master);
-        int subsample = 1;   // a picture well under half the master's size: the plate decoded at half (or a quarter) size
+        auto plateFile = cat->plateFile;
+        auto plateWidth = (double) cat->master.getWidth();
 
-        while (subsample < 4 && plateArea.getWidth() * (subsample * 2) <= (double) cat->master.getWidth() * 1.05)
+        for (auto& smaller : cat->smallerPlates)
+            if (const auto w = cat->master.getWidth() * smaller.scale; w < plateWidth && plateArea.getWidth() <= w * 1.05)
+            {
+                plateFile = smaller.file;
+                plateWidth = w;
+            }
+
+        int subsample = 1;
+
+        while (subsample < 4 && plateArea.getWidth() * (subsample * 2) <= plateWidth * 1.05)
             subsample *= 2;
 
-        Pixels plate;
+        CF<CGColorSpaceRef> space (CGColorSpaceCreateWithName (kCGColorSpaceSRGB));
+        CF<CGContextRef> context (b->picture.data != nullptr
+                                    ? CGBitmapContextCreate (b->picture.data, (size_t) W, (size_t) H, 8, (size_t) W * 4, space,
+                                                             (CGBitmapInfo) kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little)
+                                    : nullptr);
+        CF<CGImageRef> image (openImage (cat->dir.getChildFile (plateFile), subsample));
 
-        if (decode (cat->dir.getChildFile (cat->plateFile), 4, plate, subsample))
+        if (context != nullptr)
         {
-            ++f->decoded;
-            CF<CGImageRef> image (makeImage (std::move (plate)));
-            DrawInto into (b->picture);
-            CGContextDrawImage (into.context, into.flipped (plateArea), image);
+            CGContextSetRGBFillColor (context, background.getFloatRed(), background.getFloatGreen(), background.getFloatBlue(), 1.0);
+            CGContextFillRect (context, CGRectMake (0, 0, W, H));
+
+            if (image != nullptr)
+            {
+                ++f->decoded;
+                CGContextSetInterpolationQuality (context, kCGInterpolationHigh);
+                CGContextDrawImage (context, CGRectMake (plateArea.getX(), H - plateArea.getBottom(), plateArea.getWidth(), plateArea.getHeight()), image);
+            }
         }
-        else
-        {
-            f->missing.add (cat->plateFile);
-        }
+
+        if (image == nullptr || context == nullptr)
+            f->missing.add (plateFile);
 
         // the floor patches at this size: their light, and their edges (1 pt, 2 pt, dashed)
         for (auto& p : cat->places)
@@ -945,11 +1044,11 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
     // 2. every shadow, then every beauty far to near, over a copy of the plate
     Image picture = pictureFor (W, H);
     {
-        const Image::BitmapData from (base->picture, Image::BitmapData::readOnly);
         const Image::BitmapData to (picture, Image::BitmapData::writeOnly);
 
-        for (int y = 0; y < H; ++y)
-            memcpy (to.getLinePointer (y), from.getLinePointer (y), (size_t) W * 4);
+        if (base->picture.data != nullptr)
+            for (int y = 0; y < H; ++y)
+                memcpy (to.getLinePointer (y), base->picture.data + (size_t) y * (size_t) W * 4, (size_t) W * 4);
     }
     std::vector<Decoded*> layers;
 

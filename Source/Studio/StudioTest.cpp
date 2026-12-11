@@ -244,6 +244,13 @@ private:
                 }
             }
         }
+        else if (what == "size")
+        {
+            // size <width> <height>: the window's contents at that size, as --size sets it at the start (a window resized by hand)
+            if (auto* window = view.getParentComponent())
+                if (auto* top = dynamic_cast<ResizableWindow*> (window->getTopLevelComponent()))
+                    top->setContentComponentSize ((int) number (1), (int) number (2));
+        }
         else if (what == "shot")
         {
             if (auto* window = view.getParentComponent())
