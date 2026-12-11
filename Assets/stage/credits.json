@@ -155,6 +155,15 @@
    "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
    "changed": null,
    "source": "https://commons.wikimedia.org/wiki/File:Silk_Kashan_Carpet_MET_DT5450.jpg"
+  },
+  {
+   "what": "The typeface of the pedals' printed words",
+   "title": "Roboto Medium",
+   "author": "Christian Robertson, Google",
+   "licence": "Apache License 2.0",
+   "licenceUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+   "changed": null,
+   "source": "https://fonts.google.com/specimen/Roboto"
   }
  ]
 }
