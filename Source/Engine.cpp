@@ -1960,6 +1960,52 @@ bool Engine::choosePlugin (Member& m, const PluginDescription* wantedIn)
     return true;
 }
 
+bool Engine::keepEdited (Member& m, const String& presetName)
+{
+    auto* p = m.processor();
+
+    if (p == nullptr || ! m.plugin)
+        return false;
+
+    // Superior Drummer: curves and hi-hat changed inside its own view reach the member's copy only when the view
+    // leaves, and loading a kit writes that copy into the plugin. Taken now, they outlast the load.
+    syncDrumSettings (m);
+
+    EditedPreset now;
+    now.plugin = *m.plugin;
+    now.name = presetName;
+    p->getStateInformation (now.state);
+
+    if (now.state.isEmpty())
+        return false;
+
+    m.edited = std::move (now);
+    return true;
+}
+
+bool Engine::putEditedBack (Member& m, const String* editedNow)
+{
+    // A copy first: the name may be the one in m.edited itself, which is moved from below (as choosePlugin's
+    // description, which was in the list it changed).
+    const std::optional<String> nowName = editedNow != nullptr ? std::optional<String> (*editedNow) : std::nullopt;
+    auto* p = m.processor();
+
+    // (Refused during a take as the Mac's preset menu is, not because the take could not survive it: see Engine.h.)
+    if (! pluginChangesAllowed() || p == nullptr || ! m.plugin || ! m.edited || ! isSamePlugin (m.edited->plugin, *m.plugin))
+        return false;
+
+    const auto back = std::move (*m.edited);
+    m.edited.reset();
+
+    if (nowName)
+        keepEdited (m, *nowName);   // (what is there now is edited too: kept in turn)
+
+    p->setStateInformation (back.state.getData(), (int) back.state.getSize());
+    syncDrumSettings (m, true);   // (Superior Drummer: its curves and hi-hat are the member's, whatever the settings held)
+    touch();
+    return true;
+}
+
 void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock state, bool restoring)
 {
     if (! restoring && ! pluginChangesAllowed())
@@ -2096,6 +2142,7 @@ void Engine::clearPlugin (Member& m)
     m.loadFailure = LoadFailure::none;
     m.pendingState.reset();
     m.plugin.reset();
+    m.edited.reset();   // (edited settings kept before a preset: for the plugin it had)
     rebuildHatPedalTable (m);
     rebuildVelocityTable (m);
     // This must stay before graph.removeNode below: dropPedals ends a gesture on the plugin's parameter and forgets
@@ -3706,11 +3753,13 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
             {
                 p->setStateInformation (state.getData(), (int) state.getSize());
                 syncDrumSettings (m, true);   // (Superior Drummer: its curves and hi-hat are the member's, whatever the scene held)
+                m.edited.reset();   // (other settings now: the edited set kept before a preset is from before them)
             }
         }
         else
         {
             m.pendingState = state;   // still loading: it will pick this up when it arrives
+            m.edited.reset();
         }
     }
     else

@@ -558,6 +558,36 @@ private:
 
             lastMove = engine.choosePlugin (*m, &m->kept[which].plugin) ? "chosen" : "nothing";
         }
+        else if (verb == "keepedited")
+        {
+            // keepedited <instrument id> [name...]: Engine::keepEdited, as just before a preset is loaded
+            auto* m = engine.find (w[1].getIntValue());
+
+            if (m == nullptr)
+                return "no such instrument: " + w[1] + "\n";
+
+            lastMove = engine.keepEdited (*m, w.joinIntoString (" ", 2).trim()) ? "kept" : "nothing";
+        }
+        else if (verb == "editedback")
+        {
+            // editedback <instrument id> [as [name...]]: Engine::putEditedBack; with "as", what is there now is kept
+            // in turn under that name (the name kept already can be asked for with "as same", which passes the
+            // string that is in Member::edited itself)
+            auto* m = engine.find (w[1].getIntValue());
+
+            if (m == nullptr)
+                return "no such instrument: " + w[1] + "\n";
+
+            if (w[2] != "as")
+                lastMove = engine.putEditedBack (*m) ? "back" : "nothing";
+            else if (w[3] == "same" && m->edited)
+                lastMove = engine.putEditedBack (*m, &m->edited->name) ? "back" : "nothing";
+            else
+            {
+                const auto name = w.joinIntoString (" ", 3).trim();
+                lastMove = engine.putEditedBack (*m, &name) ? "back" : "nothing";
+            }
+        }
         else if (verb == "undomove")
         {
             lastMove = engine.undoMove() ? "undone" : "nothing";

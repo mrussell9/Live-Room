@@ -1557,6 +1557,11 @@ String Remote::describeBand() const
 
                 set (row, "kept", kept);
             }
+
+            // edited settings a preset was loaded over, which can be put back (Engine::keepEdited): whether, and the
+            // preset they were edited from ("": they matched none). Never the settings.
+            set (row, "edited", m->edited.has_value());
+            set (row, "editedName", m->edited ? m->edited->name : String());
             set (row, "loading", m->loading);
 
             if (auto* p = m->processor())   // (how many outputs its plugin has: a drum plugin can have one per drum)
@@ -2085,10 +2090,21 @@ void Remote::apply (Engine& engine, const var& command)
             changed = superior::withDrum (text, (int) command["box"], command["drum"].toString());
         else if (isPositiveAndBelow ((int) command["n"], superior::kitPresets().size()))
         {
+            // A kit that matches no preset, or one changed since its preset was loaded, is kept first (as
+            // PlayerScreen::loadPreset: Engine::keepEdited), so that the desktop can offer to put it back.
+            const auto kit = superior::describe (text);
+            const auto from = kit.valid ? superior::currentPreset (kit) : -1;
+            const auto keptBefore = thing->edited;
+            const auto kept = kit.valid && (from < 0 || kit.altered) && engine.keepEdited (*thing, from >= 0 ? kit.preset : String());
+
             if (superior::loadPreset (*thing->processor(), superior::kitPresets().getReference ((int) command["n"])))
             {
                 engine.touch();
                 engine.syncDrumSettings (*thing, true);   // (the member's curves and hi-hat, into the new kit)
+            }
+            else if (kept)
+            {
+                thing->edited = keptBefore;   // (nothing was loaded: the set kept before this one stays the one to put back)
             }
         }
 
@@ -2165,8 +2181,20 @@ void Remote::apply (Engine& engine, const var& command)
         const auto onDisk = presets::listFor (thing->plugin->name);
         const auto index = (int) command["n"];
 
-        if (isPositiveAndBelow (index, onDisk.size()) && presets::load (*thing->processor(), onDisk.getReference (index)))
-            engine.touch();
+        if (isPositiveAndBelow (index, onDisk.size()))
+        {
+            // Settings that match no preset, or a preset changed since it was loaded, are kept first (as
+            // PlayerScreen::loadPreset: Engine::keepEdited), so that the desktop can offer to put them back.
+            const auto was = presets::statusOf (*thing->processor(), onDisk);
+            const auto keptBefore = thing->edited;
+            const auto kept = (was.index < 0 || was.edited)
+                              && engine.keepEdited (*thing, was.index >= 0 ? onDisk.getReference (was.index).name : String());
+
+            if (presets::load (*thing->processor(), onDisk.getReference (index)))
+                engine.touch();
+            else if (kept)
+                thing->edited = keptBefore;   // (nothing was loaded: the set kept before this one stays the one to put back)
+        }
     }
     else if (action == "program" && thing != nullptr && thing->processor() != nullptr)
     {

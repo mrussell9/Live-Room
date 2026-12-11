@@ -425,6 +425,17 @@ struct KeptSettings
     for "the same plugin" in kept settings and in Engine::loadPluginAgain's search for a plugin in another folder. */
 bool isSamePlugin (const PluginDescription&, const PluginDescription&);
 
+/*  The settings an instrument's plugin had just before a preset was loaded over them, when they would otherwise have
+    been lost: they matched no preset, or the preset they came from had been changed (Member::edited,
+    Engine::keepEdited, Engine::putEditedBack). `name`: the preset they were edited from, empty if they matched none.
+    In memory only: not written with a band, a scene or a saved player. Message thread only. */
+struct EditedPreset
+{
+    PluginDescription plugin;
+    String name;
+    MemoryBlock state;
+};
+
 struct Member
 {
     int id = 0;
@@ -463,6 +474,15 @@ struct Member
         readMember. */
     std::vector<KeptSettings> kept;
     static constexpr int mostKept = 8;
+
+    /*  The edited settings a preset was last loaded over, for the plugin the instrument has now (one set: a later
+        one takes its place). Gone when they are put back, when the plugin goes or changes (Engine::clearPlugin),
+        when a scene or a band hands the instrument other settings (Engine::readMember; a scene that leaves its
+        settings as they are leaves this set too; a band read from a file starts with none) and when the app
+        quits. Changed only by Engine::keepEdited, putEditedBack, clearPlugin and readMember, and by whoever asked
+        for the load, if the load then failed (the set that was there before the load is put in its place
+        again). */
+    std::optional<EditedPreset> edited;
 
     int inputChannel = 0;                // device input feeding the plugin, -1 for none
     float gainDb = 0.0f;
@@ -794,6 +814,30 @@ public:
     bool choosePlugin (Member&, const PluginDescription* wanted);
     /** Whether choosing that plugin for this instrument would give settings back (the sidebar's "settings kept"). */
     static bool pluginSettingsKept (const Member&, const PluginDescription&);
+    /** Keeps the running plugin's settings as they are now (Member::edited), in place of a set kept earlier. Called
+        just before a preset is loaded over settings that would otherwise be lost without a word: they match no
+        preset, or the preset they came from (`presetName`) has been changed since. Whether that is so is the
+        caller's to find out (PlayerScreen::loadPreset, the phones' `preset`): the engine does not read preset
+        files. Superior Drummer: what was changed inside its own view is taken into the member's copy first
+        (syncDrumSettings), since loading a kit writes that copy into the plugin. Reads the settings on the message
+        thread, as a save does, and may be called with the plugin's editor showing and while a take is recorded
+        (it changes nothing in the plugin). False, and nothing kept: no running plugin, or it gave no settings.
+        If the load then fails, the caller puts the set that was in Member::edited before this call in its place
+        again (it copies it first), so that an older set is not lost to a load that did nothing. Message thread
+        only. */
+    bool keepEdited (Member&, const String& presetName);
+    /** Hands the settings kept by keepEdited back to the plugin and forgets them: setStateInformation, then, for
+        Superior Drummer, the member's curves and hi-hat as they are now (syncDrumSettings, as applying a scene
+        does), then touch(). `editedNow`: null if the settings there now are a preset as its file has it; else the
+        name of the preset they were edited from (empty: they match none), and they are kept in turn, so that
+        putting one edited sound back never drops another. False, and nothing done: while the band is recorded
+        or counted in, with no running plugin, with nothing kept, or if what was kept is another plugin's.
+        The refusal during a take is the screen's rule, to match the Mac's preset menu (PlayerScreen::loadPreset
+        refuses then), not a need of the engine's: this is setStateInformation, as a phone's preset and a scene
+        that only changes settings, both allowed during a take. It asks pluginChangesAllowed() only for "recorded
+        or counted in"; no plugin is loaded, changed or removed here. Sound with the plugin's editor showing, as a
+        scene is. Message thread only. */
+    bool putEditedBack (Member&, const String* editedNow = nullptr);
     /*  A plugin that is missing or failed to load, tried again: the same description and the settings kept for it
         since the band was read (which a second failure keeps too, and a save writes out again), as the band has
         them: inputs and "No input" stay as they are. False, and nothing done, unless the member has a plugin
