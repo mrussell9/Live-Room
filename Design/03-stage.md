@@ -1,12 +1,306 @@
 # Stage tab: design spec
 
-Mockups: `Design/mockups/stage-views.html` (revision R: the live room, a player's place, the pedal close-up, the move, the safe area; built by `Design/mockups/src/build_stage_views.py`) and `Design/mockups/stage.html` (revision P, the 14-place room; built by `Design/mockups/src/build_stage.py`). Revision P's frames: a, a four-piece at 1440 with a free place offered; b, eight players at 1240; c, twelve players with two not in the room and Stands at open; d, dragging; e, the empty band; f, details. The stage 3b screens (lanes, leaders) are in git history (commit 69df6a3 and later). Rules this follows: `Design/02-direction.md`, above all **one home per setting** (section 2 there). Words are the glossary's: player, instrument, channel, scene, setlist, song, take, live / standby, Player settings, place, Stands at, not in the room, Whole room.
+Mockups: `Design/mockups/rig-screen.html` (revision S: the still room and a player's real plugin; built by `Design/mockups/src/build_rig_screen.py`), `Design/mockups/stage-views.html` (revision R, stopped: the live room, a player's place, the pedal close-up, the move, the safe area; built by `Design/mockups/src/build_stage_views.py`) and `Design/mockups/stage.html` (revision P, the 14-place room; built by `Design/mockups/src/build_stage.py`). Revision P's frames: a, a four-piece at 1440 with a free place offered; b, eight players at 1240; c, twelve players with two not in the room and Stands at open; d, dragging; e, the empty band; f, details. The stage 3b screens (lanes, leaders) are in git history (commit 69df6a3 and later). Rules this follows: `Design/02-direction.md`, above all **one home per setting** (section 2 there). Words are the glossary's: player, instrument, channel, scene, setlist, song, take, live / standby, Player settings, place, Stands at, not in the room, Whole room.
 
-**Read revision R first** (2026-12-10: the live 3D room, the entire rig in a player's view, and turning a pedal's real knobs), then revision Q (2026-12-09: a small room, the whole room and a view for each player). Where R and Q disagree, R wins (R15). Where Q and revision P disagree, Q wins; Q15 and Q16 say what P loses and keeps. Revision P was approved by the owner on 2026-12-08 (P15); where it and an older section disagree, P wins over the older section.
+**Read revision S first** (2026-12-10: the room is a still picture, and a player's real plugin slides in over it; mockup `Design/mockups/rig-screen.html`). It replaces revision R and the views of revision Q; S11 says what still holds. Before it: **revision R** (2026-12-10: the live 3D room, the entire rig in a player's view, and turning a pedal's real knobs), then revision Q (2026-12-09: a small room, the whole room and a view for each player). Where R and Q disagree, R wins (R15). Where Q and revision P disagree, Q wins; Q15 and Q16 say what P loses and keeps. Revision P was approved by the owner on 2026-12-08 (P15); where it and an older section disagree, P wins over the older section.
+
+---
+
+## Revision S (2026-12-10): a still room, and each player's real plugin
+
+The owner tried the real plugin windows inside the Stage in a test copy and chose them over everything drawn: "is any of this really better then just opening a full screen version of the plugin itself?" So the room is a **still picture** and the home screen, and clicking a player slides in **their actual plugin**, under a Live Room header, with the band strip below. The live 3D room, its camera moves, the pedal close-up and our drawn pedals are stopped (S12).
+
+**Design only; nothing here is built.** Where S and R, Q or P differ, S wins. S11 says what still holds. Mockup: `Design/mockups/rig-screen.html`. It shows the plugins' own pictures only on a Mac that has `build-art/handoff/plugin-embed/`; they carry makers' names and are not in git. Without them a plain box stands in.
+
+**Measured by plugin-host** (commit 216844a, `Tests/plugin_embed.py`, a test copy) and used below:
+
+| Fact | Number |
+|---|---|
+| Neural DSP plugins keep their shape | 1024 x 782 (1.31 : 1), from 512 x 391 to 2048 x 1564 |
+| Mantra keeps its shape | 1280 x 770 (1.66 : 1), from 640 x 385 to 2560 x 1540 |
+| Superior Drummer 3 cannot be resized | Always 1190 x 805. Live Room can draw it smaller; a click still landed on the right tab at 82 % |
+| Sliding the live plugin | Stalls for 140 to 240 ms. Sliding a picture of it: worst gap 24 ms |
+| From the click to the plugin, picture slide, plugin made each time | 400 to 630 ms |
+| The same with the plugin's view kept from last time, no slide | 150 to 280 ms. Four kept views: no measurable memory |
+| Late audio blocks, six plugins, one shown or switching every 2 s | None in 10 minutes, **with the display locked** (nothing was being drawn) |
+
+**Not known, and not to be relied on:** the plugins' own menus and file windows inside our window (the Mac was locked, none was ever seen); typing inside a plugin; the sound while the display is drawing. S13 lists them as checks that come before building on them.
+
+### S1. Two levels
+
+| Level | Shows | How one gets there |
+|---|---|---|
+| **The whole room** | The still room, a name tag on every player, the band strip | The app opens here |
+| **A player's screen** | The header, their plugin (or S6's screen), the thin strip | Click their gear, tag or strip entry |
+
+Q2's rule becomes: *a player is selected: their screen shows. Nobody is selected: the whole room.* A player who is not in the room has a screen like anyone else. While Add player is open, or a player is dragged, the whole room shows.
+
+### S2. The player's screen
+
+It covers the whole Stage below the toolbar, the full width of the window.
+
+```
+┌ toolbar: Add player · scenes · click, tempo · Song · Record take ──────────────── 32 ┐
+├ header (S3) ───────────────────────────────────────────────────────────────────── 32 ┤
+│ plain ground   │   the plugin, centred, as large as fits   │  Player settings (S4)   │
+├ thin strip (S2) ──────────────────────────────────────────────────────────────── 40 ┤
+└ help line ────────────────────────────────────────────────────────────────────────── ┘
+```
+
+**Height is what is scarce.** Every one of these plugins is limited by height, not width. What each way of winning height gives Superior Drummer:
+
+| Window | Full strip (about 111), 36 header, as tried | **Thin strip 40, header 32 (recommended)** | No strip, header 32 |
+|---|---|---|---|
+| 1240 x 660 | 423 high, 53 % | **498, 62 %** | 538, 67 % |
+| 1240 x 760 | 523, 65 % | **598, 74 %** | 638, 79 % |
+| 1440 x 900 (the owner's) | 663, 82 % | **738, 92 %** | 778, 97 % |
+| 1920 x 1080 | 843, 100 % | **918, 100 %** | 100 % |
+
+- **Thin strip, recommended.** While a player's screen is open the strip is one 40 pt row: per player the identity stripe, name, warning dot, **M** and the live instrument's meter. A click goes to that player. It keeps what a band needs (who is playing, who is muted, who has a problem, one click to the next player) and gives the plugin 88 pt. It is thin for **every** player's screen, so it never changes height between players.
+- **Not hidden.** Another 5 % for Superior Drummer is not worth losing the way to the next player and everybody's meters.
+- **Header not merged into the toolbar.** The toolbar is full at 1240, and scenes, Next and Record take are needed while a sound is being set.
+- A four-pixel gain: the header is 32, the height of every toolbar, not the trial's 36.
+
+**What each plugin gets** (window less 90 for the bars and help line, 32, 40):
+
+| Window | Neural DSP | Mantra | Superior Drummer |
+|---|---|---|---|
+| 1240 x 660 | 652 x 498 | 828 x 498 | 736 x 498, 62 % |
+| 1440 x 900 | 966 x 738 | 1227 x 738 | 1091 x 738, 92 % |
+| 1920 x 1080 | 1202 x 918 | 1526 x 918 | 1190 x 805, 100 % |
+
+Superior Drummer is never drawn larger than its own size; from a window 967 high it is whole. **Below 100 % the header's button says so** ("Own window · 62 %"), because at 62 % its small words are hard to read and its own window is the cure.
+
+**The bare sides** are plain `--lr-bg-1` ground, the plugin centred between them. Not the room behind, not a blur, no controls: the plugin's own ground is near black and anything livelier beside it competes with it. A click there does nothing (a near miss of a knob must not throw anyone out). When Player settings opens, it takes the right side first.
+
+**Moving in.** A click: the header, the thin strip's selected entry and the help line change at once; the screen slides in from the right over 250 ms carrying the plugin's **last picture from this session**; when it has arrived and the plugin has drawn, the plugin takes the picture's place in one frame. The room does not move. The first time there is no picture: the plain ground with the plugin's name, and after one second "Opening Tone King Imperial MKII X...". Clicks before the plugin is there do nothing. The strip keeps its full height until the screen has arrived, and the screen slides over its upper part, so nothing jumps.
+- **To another player:** no slide. The header changes at once and the body goes to their picture, then their plugin.
+- **Back:** the plugin is swapped for its picture, the screen slides out, the keyboard goes to that player's name tag.
+- **Reduce Motion:** a 200 ms fade, no slide.
+- **Kept views.** A plugin's view is kept, hidden, once it has been opened, so the second visit is quick. plugin-host decides when one is let go.
+
+### S3. The header
+
+Left to right, one row, 32 pt, `--lr-bg-3`:
+
+| Part | What it is | Backed by |
+|---|---|---|
+| **‹ Whole room** | A default button with a chevron. Always first, always visible: with a plugin holding the keyboard, Escape cannot be counted on | Selection |
+| **Name** | Stripe, name | |
+| **Instruments** | One tab per instrument, a green dot on the live one, an orange or red dot for a warning. A click **shows** that instrument's plugin; it does not make it live. One instrument: plain text, no tab. More than fit: a menu | Selection |
+| **Make live** | Only when the instrument shown is on standby: "Standby · **Make live**". Grey while a take is recorded | The marker's live light |
+| **Plugin** | A menu: every plugin for this kind of instrument, No plugin. Grey while a take is recorded | Player settings' Plugin row, moved here |
+| **Preset** (a kit: **Kit**) | A menu of the plugin's presets, the one in use ticked, "edited" in grey when it was changed. Left out when the plugin has none we can read | The phones' preset list and command (`presets::load`, Superior Drummer's kit presets). The desktop only reads it today |
+| **Own window** | Opens the plugin at its own size in its own window (S5) | `openEditor`, Cmd Return |
+| *(space)* | | |
+| **Mix** | The headphones link: opens the Mixes tab on their mix | The marker's Mix link |
+| **In the Main mix**: M, a short fader, dB | How loud this instrument is in the Main mix. Help: "The level in the Main mix. Headphones have their own mixes." | `setGainDb`, mute for everyone |
+| **Player settings** | Opens and closes the panel. An orange dot when something in it needs fixing | |
+
+**What gives way, in this order:** the words "In the Main mix"; Preset to 110 wide, Plugin to 140 (names cut with "…", whole in the help line); Own window and Player settings to their icons; the instrument tabs to a menu. Never: Whole room, the name, M, the level. At 1240 with three instruments this all fits.
+
+**One home per setting.** Plugin, Preset and Own window **leave** Player settings. The Main mix level is the exception: its home is the Mixes tab, and here it would be a second control of the same value. *Recommended all the same*, because "turn me down a bit" is what people reach for right after changing a sound; it is the owner's rule, so it is the owner's call (S14). If no: the same place shows the level as a reading that links to the Mixes tab, and M stays.
+
+### S4. Player settings
+
+**It may be open beside a plugin, and it almost never costs anything:** at the three sizes in S2 the Neural DSP plugins and Superior Drummer fit beside the 300 pt panel at full height. Only Mantra gets smaller, and only at 1440 x 900 (1140 x 686 instead of 1227 x 738).
+
+- **Closed at first,** since the header has what one changes often. Its state is kept while the app runs.
+- **Opens by itself** when a warning is clicked ("No input chosen" opens it at Input), and for a player without a plugin (S6).
+- **Holds:** the player's name; Stands at; the instruments with live / standby and Add instrument or microphone; the instrument's name; Input (and MIDI monitor...); Kit setup (Drum pads..., Hi-hat pedal...); Amp shown; Save player; Remove....
+- **Gone from it:** Plugin, Preset, Window (S3).
+- It is a panel of the player's screen, under the header; closing it no longer leaves the player.
+- **Stands at** is a menu of the places with who stands there. The room no longer comes into view behind it: that would take the plugin away and bring it back for one choice. After a choice the help line says "Yash now stands at Back right. · Edit > Undo move".
+
+### S5. The plugin is above everything we draw
+
+A plugin's window is a native view: whatever Live Room paints is **under** it. In the trial the Add player sheet opened behind the plugin. The rule:
+
+> **Nothing of ours is ever drawn over a live plugin. Before anything must, the plugin is hidden and its picture stands in its place, in the same frame; when that thing closes, the plugin comes back.**
+
+| Thing | What happens |
+|---|---|
+| Menus from the header, toolbar, strip | Windows of their own, above the plugin. Nothing to do |
+| Small panels that point at their button (scenes, phones, MIDI monitor, limiter) | Open in windows of their own while a plugin shows (patch 0002's `callOut`) |
+| A question (Remove..., Forget, unsaved) and any sheet that covers the Stage | The picture, dimmed with the rest. The plugin returns on the answer |
+| **Add player** | The screen slides away first: the sheet belongs to the whole room |
+| Tooltips and notices | There are none over the plugin: the help line has both |
+| Dragging | Nothing is dragged across a player's screen |
+| The plugin makes itself another size | It is fitted to the space again and centred |
+
+**One view per plugin: here, or in its own window, never both.**
+- **Own window** hides it here and opens it there. Here: "**Superior Drummer 3 is open in its own window.**" [**Bring it to the front**] [**Show it here**]. Closing that window brings it back here.
+- **Selecting a player whose plugin is already in its own window leaves it there** and shows the same message. *This differs from the trial, which took it away:* somebody put it there, perhaps on a second screen.
+- A phone that opens or closes the plugin's window does exactly the same.
+
+**Neural DSP's shared size.** These plugins write the size of their window into a file that every program shares. As in the trial, the plugin is given its own size back before its view is closed, so Live Room never changes how it opens elsewhere.
+
+### S6. A player without a plugin
+
+Their screen must be worth opening, with only what the engine knows. The body has their instrument's picture at the left and, at the right, **what the plugin would have been: an answer to "is this one ready to play?"** Player settings is open beside it.
+
+| Who | Headline | Below it |
+|---|---|---|
+| Singer, acoustic, any live instrument | **Zoe plays straight into the room.** (Ben **sings**) | "The sound goes from the audio interface to the headphones and the recording as it is. A plugin can add to it." [**Choose a plugin...**] |
+| Drummer on the module's own sound | **Mason's kit plays its own sound.** | "The drum module makes the sound." [**Choose a plugin...**] |
+| Drums or keys over MIDI, no plugin | **Priya's keys make no sound yet.** | "They send notes, and a plugin turns notes into sound." [**Choose a plugin...**] |
+
+Then four lines, each a reading with a green or orange dot, each a link to the one place that changes it. No setting is made here.
+
+| Line | Right | Not right, and where a click goes |
+|---|---|---|
+| **Input** | Plugged into Input 4 | No input chosen → Player settings, Input |
+| **Signal** | a meter (the channel's level before the Main mix) | "Nothing is coming in yet. Play something." Grey, not orange: silence is not a fault. Muted or on standby it says that instead, because this level is taken after the mute |
+| **Headphones** | Hears through Outputs 5 + 6 | No headphones chosen → the Mixes tab, Hears through |
+| **Take** | Will be recorded | Will not be recorded, with its reason → what fixes it. On standby, grey: "Not recorded while on standby". MIDI with no plugin: "Only its notes: there is no sound to record" (the engine takes it into a band take; what that take holds is for qa-tester to confirm) |
+
+Below: [**Open Zoe's mix**]. Under the meter, when its red light has come on: "Too loud at the input. Turn that input's knob on the audio interface down a little." No tuner and no input gain: the engine has neither.
+
+**Drummers on another drum plugin, keys on a keyboard plugin:** their plugin, as everybody. Drum pads... and Hi-hat pedal... show only with Superior Drummer, as built.
+**A plugin with no window of its own:** "This plugin has no window." [**Show its controls as a list**] (its own window, as today).
+**A microphone beside a guitar** is another tab with this same screen. It is always live, so it never shows Make live.
+
+### S7. Every state
+
+| State | In the body | Header and the rest |
+|---|---|---|
+| **Loading** | "**Tone King Imperial MKII X is loading.** It sounds as soon as it is ready." | Plugin reads its name; Preset grey |
+| **Could not be loaded** | "**Yash's electric is silent.** Tone King Imperial MKII X could not be loaded." The stored reason in small grey. [**Choose it again**] [**Choose another...**] | Red dot on the tab, the strip and the name tag |
+| **Missing** (not on this Mac) | "**Yash's electric is silent.** Archetype Nolly X is not installed on this Mac." [**Choose another...**] "Install it and open Live Room again, and it comes back with its settings." | The same |
+| **... while a take is recorded** | The same first sentence, then "Press Stop, then choose it again." No buttons | |
+| **None chosen** | S6 | Plugin reads **No plugin** |
+| **In its own window** | S5 | Own window lit |
+| **Changed from a phone or a scene** | Loading, then the new plugin. The player's screen stays | Help line, 6 s: "Yash's plugin was changed to Archetype Nolly X." |
+| **A setting or preset changed on a phone** | The plugin shows it itself | Preset follows |
+| **Another instrument goes live** | Nothing moves: the instrument shown stays | The green dot moves; "Standby · Make live" comes if it was this one |
+| **The instrument shown is removed** | Their live instrument's plugin | |
+| **The player is removed,** or a scene leaves them out | The screen slides away | Help line: "Yash is not in this scene." |
+| **Recording** | The plugin, usable | Plugin, Preset, Make live and Remove... grey. Recording itself is in the top strip and on Stop |
+| **Not being recorded** | If it is this player: a 24 pt orange line under the header, "Yash's electric is not being recorded: no input chosen.", until Stop. It is the one thing that may take height from the plugin | In the whole room: the sentence at the top, as built |
+
+Two need the engine first, and their buttons are not drawn before: **Choose it again** must load the same plugin *with the settings it had* (they are kept after a failure; nothing loads them today), and **Missing** must be told apart from failed.
+
+### S8. The still room
+
+One picture, one camera: the whole room, head-on at eye height, as approved, holding the real band's gear at the eight places (R1's names and orders). It never moves, dims or blurs; the player's screen covers it.
+
+| Action | Result |
+|---|---|
+| Click a player's gear or tag | Their screen. Gear shows that instrument; a tag, their live one; an amp, the instrument it belongs to |
+| Point at gear, a tag or a strip entry | 1 pt `--lr-text-2` round all that player's gear, their tag and entry lit |
+| Double-click an instrument | **The same as a click.** The plugin is right there. (Own window: Cmd Return or the header) |
+| Right-click | The command menu, without selecting (Q4) |
+| Drag gear or a tag onto a place | Moves them, or swaps with who stands there (P6). The drop does not open anyone. The drummer does not drag |
+| A free place | Bare floor with its pill, **+ Add a player here** (riser: **+ Add a drummer here**), quiet once two players are in (Q4). A click opens Add player for it |
+| Click bare floor | Nothing |
+
+- **Selection is not drawn in the room:** a selected player's screen covers it. The player last looked at keeps the keyboard's focus ring on their tag.
+- **Tags** as P2 and Q5's whole room: stripe, name, warning dot. They never touch each other (`placeTags`, patch 0001).
+- **The strip** is at its full height (P3) in the whole room, with every instrument and warning.
+- **Players not in the room** (a ninth, or a second drummer): no gear, no tag; their entry after the strip's divider, and their screen says under Stands at "Every place is taken. Ben still plays, hears and records as normal."
+- **The pedalboard in the picture** is a picture. Click: the player's screen, like any of their gear.
+- **Gear follows the band:** a new plugin, amp colour or live instrument changes the picture (150 ms crossfade, as built; none with Reduce Motion), seen when one comes back.
+- **The picture fills the room area** and is cut only at the ceiling and the front of the floor. No gear or tag may be cut at any row of R3's table, 1240 x 442 included. *The approved picture cuts the amps at Front left and Front right, and in the smallest window the microphones' feet: for the stage-artist.*
+
+### S9. Keys
+
+A plugin that has been clicked holds the keyboard. Measured: keys the Neural DSP plugins do not use come back to us; Superior Drummer keeps letters and Escape. So **nothing depends on a key while a plugin shows**: every action has a button in the header or toolbar.
+
+| Key | Whole room | A player's screen |
+|---|---|---|
+| Left / Right | Moves the focus from tag to tag, in strip order. Return opens | The player before or after, **only while Live Room has the keyboard** |
+| Tab | Through every place, free ones included | Header, plugin (one stop), Player settings, strip |
+| Return, Space on a tag | Opens their screen | |
+| Escape | A menu or drag first | A menu first, then the whole room. Works from a Neural DSP plugin, **not from Superior Drummer** |
+| Space (no tag focused) | Play / Stop | Play / Stop: measured, from inside both kinds of plugin |
+| Cmd Return | | Own window, and back |
+
+- **Handed on from a plugin:** Escape, and the shell's single keys (R, K, Page Up, Page Down). **Never handed on: Delete, Return, M, arrows.** Otherwise a Backspace that a plugin had no use for would offer to remove the player.
+- **Typing inside a plugin must never reach us.** Space is taken by the menu bar even while a plugin holds the keyboard, so a space typed in a preset's name may start the song, and an R may start a take. **Not tried.** Until it is shown to be safe, no single key of ours acts while a plugin holds the keyboard; Space is judged by the same test.
+
+### S10. VoiceOver and the words
+
+- The room: one button per place (Q10's whole-room words; "Press: open their screen").
+- Opening: "Yash, Electric. Tone King Imperial MKII X." Back: "The whole room."
+- The header is a toolbar named "Yash". Tabs: "Electric, live, 1 of 3". The plugin is one element, named after it; what is inside is the plugin's own affair.
+- Swapping plugin and picture is not announced.
+
+| Under the pointer | Help line |
+|---|---|
+| Gear, whole room | ***Yash's electric,*** through Tone King Imperial MKII X. · Click: open it · Drag: move Yash to another place |
+| Tag, whole room | ***Yash.*** Stands at Front left. *Warning, if any.* · Click: open their sound · Drag: move |
+| Whole room | **Whole room.** Back to the whole band. · Click |
+| An instrument's tab | ***Acoustic,*** on standby. · Click: show it here (it does not go live) |
+| Make live | **Make live.** The acoustic sounds instead of the electric. · Click |
+| Plugin | **Plugin.** What makes Yash's sound. · Click: choose another |
+| Preset | **Preset.** Edge of breakup, edited. · Click: choose another |
+| Own window, under 100 % | **Own window.** Superior Drummer cannot be made smaller, so it is drawn at 62 % here. · Click: open it full size |
+| Level | **In the Main mix.** How loud Yash's electric is in the Main mix. Headphones have their own mixes. · Drag |
+| M | **Mute.** Nobody hears Yash's electric. · Click |
+| A thin strip entry | ***John.*** *Warning, if any.* · Click: go to John |
+| The plugin, the bare sides | ***Tone King Imperial MKII X.*** · Whole room, top left: back to the band |
+
+Words no longer used: Pedals (the tag), Show pedals, Yash's place (as a view), Heading, Close-up, the pedal controls' names of R12 on the desktop. The phone keeps its own.
+
+### S11. What still holds
+
+| From | Kept | Not kept |
+|---|---|---|
+| **R** | R1 (eight places, names, orders); the owner's words about silence (R9) | R2 to R8, R10 to R14, R16's lists for cameras, lettering and lamps |
+| **Q** | Q1's place rules and the first move by the orders; Q3's whole room, Add player, dragging, empty band, first run; Q4's "in the whole room"; Q6's order; Q10's whole room; Q12 but for the player's view | The views, the heading and hint (Q5), Q7, Q8, Stands at showing the room, a click on the board opening a window (a click on anything opens the screen) |
+| **P** | P2 tags, P3 full strip, P5 not in the room, P6 drag and swap, P7, P8, P10 | |
+
+**The held patches** (`build-art/handoff/ux-scene/`, never compiled). Read against this spec, not tried:
+
+| Patch | Survives | Goes |
+|---|---|---|
+| **0001** | The eight places in `StagePlaces`, `Engine`, Stands at, the Add player sheet, the words and refusals; the copy of the band made before it is re-seated; `placeTags` and its rule, moved to `StagePlaces`; `Tests/stage_places.py`, the docs' words | `StageCamera`, `StageScene`, `StageLabels`, `StageSceneTest` in the build; `--test-stage-scene`; its changes to revision R's text |
+| **0002** | As behaviour: offer pills on every free place, a drop that does not select, a right-click that does not select, help lines, Tab and Return, VoiceOver's words; `callOut` (its condition becomes "a plugin is showing"); the checks of `Tests/stage_room.py` | `FloatOver` and everything that kept our interface above the engine's view; pointing by rays; every line that speaks to `StageLiveView` |
+
+**Recommended for the build:** put 0002's behaviour into `StageRoom`, which already draws a still picture with tags, outlines, dragging and swaps and is tested, rather than finish `StageRoomView`, which exists to lie over a moving engine. `StageArt` (gear layers on one picture, hit masks) is then the room's painter again, with a new set of pictures. The architect decides.
+
+### S12. Dropped, by name
+
+So that the code can be cleaned up. **Nothing is to be deleted before the owner of each file agrees;** git keeps it all.
+
+| What | Files |
+|---|---|
+| The live 3D room | `Source/StageLive.h`, `.mm`, `StageLivePath.h`, `StageLiveView.h`, `.cpp`; `LIVEROOM_STAGE_LIVE` and Filament in `CMakeLists.txt`; `third_party/filament` (not in git); `Tests/stage_live*` |
+| Camera, pointing by rays, pedal labels | `Source/StageCamera.*`, `StageScene.*`, `StageLabels.*`, `StageSceneTest.cpp`; `Tests/stage_scene.py`, `Tests/fixtures/stage_pedal_words.json` |
+| The Stage's knob and lamp calls | `beginControl` to `pedalLamp` in `Engine.h`, `Source/PluginPedals.*`, `Tests/stage_pedals.py`, `Tests/plugin_pedals.py`. Only the Stage and the tests call them; plugin-host and companion-sync say whether the phone will want them |
+| The drawn pedals and turning knobs | `art/rig_pictures.py`, `room_file.py`, `live_export.py`, `export_probe.py`; `build-art/live`, `rig-mockup`. **Not** `art/pedals.py`, `pedal_shapes.py`, `amps.py`, `amp_shapes.py`: the gear in the room picture is made with them (`lookdev.py` imports them) |
+| Players' views | The per-place cameras in `art/stage_views.py` and `art/stage/study.json`, all but the home view |
+| The trial | `Source/PluginEmbedTrial.*`, every line marked EMBED TRIAL, once the real thing replaces it. `Tests/plugin_embed.py` becomes its test |
+| Mockups | `Design/mockups/stage-views.html` and its builder stay as history; the drawn pedals of `rig-screen.html` are in git at e34f51c |
+
+`docs/plugin-pedals.md` stays: it is what is known of these plugins, and the phone uses it.
+
+### S13. What others must provide
+
+**plugin-host, before building on it** (the display on and unlocked):
+1. The plugins' own menus, preset lists and file windows: do they open in the right place, above our window, at 62 % and 92 % too?
+2. Typing in a plugin's name or search field: do Space, R, K reach us (S9)?
+3. Six plugins with the display drawing: late blocks, with a busy plugin shown.
+4. The picture and the plugin swapped in one frame, without a flash; the picture taken often enough to be right.
+5. Superior Drummer drawn smaller: dragging kit pieces, knobs and grooves, not only a click. Does it have a smaller window size of its own?
+6. Presets on the desktop: the menu's list, "edited", and whether the plugin's own window shows a preset we loaded.
+
+**architect / engine:** Choose it again with its settings; Missing told apart from failed (S7); `onPluginGoing` as a real part of the engine; S11's recommendation.
+**stage-artist:** one home picture's layers for the eight places, whole at S8's sizes; the hit masks; each tag's point. No other camera.
+**companion-sync:** the phone's preset command and the header's menu changing one plugin at once.
+**qa-tester:** S5's table, each row with a real plugin; S7's table; the header at 1240 with three instruments; a Backspace in a plugin never offers Remove.
+**beginner-advocate:** is "In the Main mix" clearly not my headphones; is it clear that an instrument's tab shows and does not make live; are S6's four lines understood; is "Own window · 62 %" understood.
+
+### S14. Open for the owner
+
+1. **May the header change a player's Main mix level?** It bends "every setting has exactly one home" (2026-12-07). *Recommended: yes.* S3 has the version for no.
+2. **Choosing a preset from the header.** It was decided against for stage 3; the phones can already do it. *Recommended: yes.*
 
 ---
 
 ## Revision R (2026-12-10): the live room, and turning a pedal's real knobs
+
+*Stopped the same day and replaced by revision S. Still in force: R1 (the eight places).*
 
 The Stage is a live 3D room drawn by an engine inside the app (`docs/stage-photoreal-plan.md` section 9). The owner saw the prototype on 2026-12-10 and said to go ahead: "I want the camera to move to the 'single member' view, not snap there. I want to be able to click a pedal on the board and have it come up so that the actual knobs can be turned without entering the plugin." And, the same day: "make sure when we move to the close up view we get the entire rig in the image and the drums should move to behind the kit". This revision designs that. Where R and Q differ, R wins; R15 lists what it replaces.
 
