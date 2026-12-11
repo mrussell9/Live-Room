@@ -1,5 +1,7 @@
 # A photoreal Stage: plan
 
+**Revised 2026-12-10 (evening): read section 10 first.** The owner stopped the live 3D room, the camera moves and the drawn rig screens. The Stage's room is a still picture drawn from layered pictures, and a click on a player shows their real plugin window. Section 10 supersedes section 9 and section 8's views and moves (8.2 to 8.4); section 8.1's places and the 2D method of sections 2 and 3 stand again.
+
 **Revised again 2026-12-09 (evening): read section 9 first, then section 8.** The owner decided the Stage is a live, real-time 3D room with a camera that moves, and pedals whose knobs turn. Section 9 replaces the 2D method (plates and layers composited by the app: 2.4 to 2.8, 3.1 to 3.4, 8.2, 8.3); section 8's place model and its rule that the view follows the selected player stand. Where section 9 and an older section disagree, section 9 wins.
 
 **Revised 2026-12-09: read section 8 first.** The owner changed direction after trying phase 2: a smaller room, a head-on home view, and a camera that moves to each player. Section 8 replaces 1.3, the singer's fallback in 1.4, the orders in 1.5, 2.1's requirements, 2.2 (one camera), 2.6 and 3.3; where it and an older section disagree, section 8 wins.
@@ -886,6 +888,8 @@ Recommendations to the ux-designer, who owns `Design/03-stage.md`; the beginner-
 
 ## 9. The live room (2026-12-09, evening): the Stage as a real-time 3D room
 
+**Superseded on 2026-12-10 by section 10.** The owner stopped the live room after the prototype (L0). This section is kept as the record of what was planned, built and measured; 9.11 holds the measurements the decision rests on. Nothing here is to be built. The code is listed for removal in 10.7.
+
 Plan only, with one small measurement (9.11). Written by the architect after the owner decided, on 2026-12-09, that the Stage is a live 3D room and not pictures composited in 2D:
 
 > "I want a live room with a camera that can move around this room. This is important to later goals like how we get from the full band view to a player."
@@ -1583,3 +1587,187 @@ The jagged shadow under the amp's top edge seen on the trial amp was looked for 
 *Not done, of what was asked:* the way by the player's view in place of a cut and the count of cuts (3 of the session's 10 moves were cuts); one lens rule; the end camera at a move's start and `onSettled`; the safe area in points; outlines and floor patches; fading named pieces; alpha kept in compressed pictures for the amps' cloth; `setScene`. None was started.
 
 *Still not done.* The move down to a pedal and a knob seen turning with its parameter (no board model yet). Tier 0 on a real room. Embedding B on screen (the "window" pictures the test writes are put together by the app from its own painting and the engine's frame; they show the layout, not the screen). Lamps are not lit. The engine reads `controls.json`'s 36 moving parts and finds none of them in the trial, because the board is not there; that the names match the board's nodes is unchecked.
+
+---
+
+## 10. The still room (2026-12-10, evening): one picture as the home screen, and the real plugin window
+
+Plan only. Nothing in this section was built, rendered or run; every figure is marked measured (and where) or estimated. Written by the architect after the owner decided on 2026-12-10:
+
+- **The live 3D room, the camera moves and the drawn rig screens stop.** Section 9 is superseded, and with it section 8's views, moves and place-view cameras (8.2 to 8.4).
+- **The room is a still picture, the home screen.** One fixed camera, eight places, each player's real gear in their place, free places empty.
+- **Clicking a player shows their real plugin window inside the Stage** (plugin-host's trial, 216844a; its plan for the real embedding comes separately and is reviewed against this section).
+
+Still standing: section 8.1's place model with the owner's eight places (`stage::eightPlaces()`, `Design/03-stage.md` R1), sections 1.4 to 1.8 (who stands where, "not in the room", the migration), and the 2D method of sections 2.4, 2.5, 2.7 and 3.1 to 3.4, which this section returns to. `PluginPedals` stays: the phones use it.
+
+Why this is the cheaper and safer choice, from what L0 measured (9.11): the engine cost 388 MB over the app after use with one rig in the room (eight players estimated at 490 to 560, more while moving), 18 MB of binary, and its full-quality frames were not shown to leave the audio alone (21 late blocks in three minutes of moving). A still room is drawn by the same code as the rest of the interface, on a change and not per frame.
+
+### 10.1 What `Source/StageArt` already does
+
+It is the right base and most of the work is done. Built and tested in test copies (`Tests/stage_photo.py`, on the 14-place room `woodroom-a`):
+
+| Asked for | Today |
+|---|---|
+| One fixed camera, gear per place | `stage.json` lists places, spots and, per spot, a picture of every item that can stand there. `stage::layout` puts the band on the spots |
+| Correct shadows | Each item has its own shadow picture, rendered in the room at that spot (contact shadow, rug or wood, that place's lamp). All shadows are drawn onto the room before any gear |
+| Correct overlaps | Gear is drawn far to near by each spot's `order`. The art build checks by depth that the order holds for the largest items |
+| Gear follows the plugin | `ampItemFor` reads Tone King's colour, Nolly's head and cab, Darkglass's cab and pedal (`Engine::followPluginAmps`); a change asks for a new composite |
+| Free places empty | A free place draws nothing unless the spot has a room-owned item |
+| Unknown gear | Another model of the same kind, then the room's own item, then nothing |
+| Clicks and outlines | Hit masks and outlines from each picture's alpha; floor patches for free places |
+| No load on the interface | One low-priority thread decodes and builds one composite at the window's exact pixels; `paint()` draws one image. 50 to 68 ms a composite (measured, proof) |
+| Truth | Composite against a full render: mean difference 1.8 and 2.5 of 255 (measured, proof) |
+
+**What it needs** (owner of each in 10.6):
+
+1. **The new room.** A catalogue for the small room (`woodroom-b`) from the home camera, and the eight-place table put in use (`plan()` returning `eightPlaces()`, with the engine's part). `Station::art` already maps the app's place ids to the art's (`l2` to `g1`).
+2. **Pedalboards.** A spot kind `board` per floor place, and `boardItemFor (Member)` beside `ampItemFor`. The Darkglass pedal moves from the top of the cab to the board, so the amp item becomes the cab alone (`darkglass_2x10`, `darkglass_8x10`).
+3. **Fallbacks as data, not code.** `stage.json` gains `"standIn": { "<item>": ["<item>", ...] }` and `"plain": { "amp": "plain_combo", "bassAmp": "plain_basscab" }`; `sameKind()` in the code goes. See 10.4.
+4. **The memory fixes already found** (9.6, measured by the other architect run on 2026-12-09; the patch is at `/private/tmp/claude-501/s/031819990123/scratchpad/stage-memory-experiments.patch` and is not in the repo): the plate decoded straight into the picture it is for. See 10.3.
+5. **Out of test-only.** The room is read from the bundle without `LIVEROOM_STAGE_ART`; the older drawn room goes when the still room is approved.
+6. Dropped from the model, to keep the catalogue small: the second stand per place, the cue mixers, the room's own amps and keys. One instrument on a stand per player; a player's second instrument is not shown (as 1.5 has a keyboard player's guitar).
+
+Not needed: views, a camera, a catalogue "format 2", any 3D code.
+
+### 10.2 Per-place layers against simpler ways
+
+| Way | Pictures | Why not |
+|---|---|---|
+| **A. A picture of each item in each spot, with its shadow (today's)** | about 255 | Recommended |
+| B. One picture of each item, placed and scaled by the app, with a drawn shadow (the first Stage's way) | about 35 | Wrong for this camera: at 17 mm the same amp is seen from a different side at every place, lit by a different lamp, on rug or on wood. Shadows and overlaps would be guessed. This is what the photoreal work replaced |
+| C. One picture of each place, whole, per combination of gear | 6 x 24 x 5 x 2 per place: thousands | Too many |
+| D. Whole-room pictures per band | without limit | Not possible |
+| E. Pictures made when needed | none shipped | The renderer cannot ship (GPL, 2.11) and takes minutes |
+
+A's one known limit: an item's shadow falling **on another item** (the amp's on the board, a microphone stand's across an amp) and light bounced between items are not drawn, because shadows go onto the room only. Phase 2 kept spots about 0.4 m apart for this; the small room is tighter. It is measured, not assumed: the truth pictures of 10.5 compare the composite with a real render of the fullest band. If it shows, the remedy is the stage-artist moving a spot a few centimetres, not a second mechanism.
+
+Nolly's sixteen head-and-cab pairs stay whole rigs (the head's contact on the cab is right). Splitting them would save about 55 pictures and under 10 MB; not worth the seam.
+
+### 10.3 Pictures, size and memory
+
+**Pictures** (10.5 has the list): 252 for the seven floor places (36 each), 3 for the riser: **255 items in place, each three files, plus 8 floor patches, two plates and two JSON files: 777 files.** Today's catalogue for the old room is 257 and 787.
+
+**App size: about 45 to 60 MB for the catalogue** (estimated from the old room's measured 47 MB for 257 layers at a similar size of gear in the frame: plate 11.6, beauties 30.5, shadows 5.2). It replaces the 47 MB one already in the repo, so the redesign's app stays about as large as its test builds are now; the installed app, which has no catalogue, grows by that much. The program itself stays at about 30 MB (the engine would have added 18.4, measured).
+
+**Render time: about 3 to 4 hours of this Mac, one night** (estimated from 158 minutes measured for the old catalogue). Never while the band's app is running; the script already refuses.
+
+**Memory**, over the same band with the art off. One full picture of the room area is 12.4 MB at 1440 x 900 on a Retina screen (2280 x 1364 pixels), 22.3 MB at 1920 x 1080 Retina, 44.2 MB at 2560 x 1440 Retina (a 5K screen, full window), 11 MB at 2560 x 1440 not Retina.
+
+| | 1440 x 900 Retina | 5K, full window |
+|---|---|---|
+| The composite on screen | 12 | 44 |
+| JUCE's own copy of an image it draws (9.6) | 12 | 44 |
+| The room at this size, kept so a change of band only redraws gear | 12 | 44 |
+| A spare composite (the one being built) | 12 | 44 |
+| Gear at this size, outlines, masks, patches | 10 | 30 |
+| Decoded source pictures kept (limit lowered from 64) | 24 | 24 |
+| **Held on purpose, estimated** | **about 85** | **about 230** |
+
+- **Measured on the old room, as built today: 383 MB over** at 1440 x 900 Retina, of which 249 MB was memory already freed but still counted (the 6000 x 3600 plate passing through three full-size buffers) and 70 to 77 MB held on purpose. With the plate decoded straight into its picture: 125 to 205 MB less. So today's code with that one fix is at about 180 to 260 MB, and the table above is where it should settle once the rest is done.
+- **To do, in this order:** (1) the plate fix; (2) every large buffer that lives for one composite taken with `mmap` and given back, never from malloc, which keeps freed large blocks counted (measured again in L0); (3) a second plate at 60% (3600 x 2160) used whenever the window needs no more, which is every laptop screen at its default size: 31 MB decoded in place of 86; (4) the decoded-source limit down to 24 MB; (5) on screens over 3000 pixels across, no spare composite.
+- **Budget: 150 MB at 1440 x 900 Retina, 250 MB on a 5K screen at full window**, by the method of 9.6 (footprint by kind, art on against off, median of five runs, and after 60 changes of band it must level off). The live room measured 388 MB with one rig.
+- The plugin window shown over the room is the plugin's own memory and is there today whenever a player opens it.
+
+**Audio.** Nothing is drawn per frame and no thread here reads the engine or a plugin. A composite is a burst of well under a second on one low-priority thread at a click. That is the same risk as phase 2 had, and it was planned to be measured but the docs record no result: qa-tester counts late blocks with six plugins loaded while the band is changed and the window resized, before the still room is called safe (10.6). `docs/realtime-rules.md` 3.3 is superseded with section 9.
+
+### 10.4 Gear that follows the plugin, and gear nobody drew
+
+| The player has | Stand | Amp | Board |
+|---|---|---|---|
+| Tone King | their guitar | `toneking_<colour>` | `board_toneking` |
+| Nolly | their guitar | `nolly_<head>_<cab>`, the tall cab | `board_nolly` |
+| Darkglass | their bass | `darkglass_2x10` or `darkglass_8x10` | `board_darkglass_b7k` or `_vdu` |
+| A plugin the app does not know, on a guitar | their guitar | `plain_combo` | none |
+| The same, on a bass | their bass | `plain_basscab` | none |
+| No plugin | their instrument | none | none |
+| Keys, a singer, a drummer | keyboard; microphone; kit | none | none |
+
+- An unknown plugin gets a plain black amp with no name on it and **no board**: a board would show pedals the plugin may not have.
+- An instrument model with no picture takes the next of its kind from `standIn` (a guitar for a guitar, a bass for a bass), as today. A kind of instrument the app gains later, before it has a picture, stands as a microphone if it comes in through one, else as nothing but its name tag; the tag and Player settings always work, picture or not.
+- A missing picture never breaks the room: stand-in, then nothing, with a line in the log. `everyItemAsked()` is held against the catalogue by a test, as today.
+- **Adding gear later** (2.7 stands): a model in `art/`, a line in `art/items.json`, 7 pictures (one per floor place, minutes of rendering), the index. Where the plugin's name alone decides, no app change beyond one line in `ampItemFor` or `boardItemFor`; where a setting decides (a colour, a cab), plugin-host adds the reading as it did for the three we have.
+
+Lamps, knob positions and which pedal is on are **not** shown in the room: a board is about 85 points wide at 1440 x 900. The real plugin window shows them.
+
+### 10.5 The render list (stage-artist)
+
+**Camera, one, fixed: `home`.** The study's `views.home_a` in `art/stage/study.json`. Two versions exist and the owner picks one before anything is rendered, because every picture depends on it:
+
+| | Position (m) | Heading | Pitch | Lens across the safe frame |
+|---|---|---|---|---|
+| Committed (approved 2026-12-09) | 0.00, 0.45, 1.50 | 0 (at the kit) | -7° | 18 mm on 36 mm |
+| Candidate (2026-12-10, uncommitted: "so the front amps clear the edges") | 0.00, 0.30, 1.50 | 0 | -9° | 17 mm on 36 mm |
+
+No depth of field. Room `woodroom-b`, 8.0 x 8.5 x 4.0 m, `roomVersion` 1.
+
+**Sizes.** Master 6000 x 3600, safe frame 3840 x 2160 inside it (as the code and `art/build_room.py` have them; `cropFor` and the `crops` job are unchanged). The safe frame is the approved view exactly, so the camera that renders the master has the same position and direction and a lens of 17 x 3840 / 6000 = **10.88 mm** (11.52 mm for the 18 mm version). The safe frame's place in the master is the artist's, set so that the `crops` job passes for every room area in `art/stage_views.py`'s `AREAS`. Colour as approved (the look of `build-art/look`), 8-bit, written after the colour transform.
+
+**Files**, in `Assets/stage/catalogue/` (kept in `build-art/catalogue` until approved, as 8.2's git rule says):
+
+| File | What | Count |
+|---|---|---|
+| `plate.png`, `plate@60.png` | The empty room, 6000 x 3600 RGB, and the same picture scaled once to 3600 x 2160 | 2 |
+| `layers/<spot>/<item>.png` | Beauty: the item alone, lit by the room, with alpha, cropped to its box; nearer room objects as holdouts | 255 |
+| `layers/<spot>/<item>.shadow.png` | Shadow: one channel, how much the item darkens the room, in its own larger box | 255 |
+| `layers/<spot>/<item>.hit.png` | Hit mask: the alpha grown 6 px, holes filled, quarter size | 255 |
+| `floor/<place>.png` | Floor patch, one channel, all eight places | 8 |
+| `stage.json`, `credits.json` | The index (2.5's shape, plus `standIn`, `plain` and the `board` spots) and the credits | 2 |
+
+**Spots**, by the art's place ids (`d1`, `b1`, `g1`, `v1`, `v2`, `g2`, `m1`, `k1`): `d1.kit`, `d1.mic`; for each of the seven floor places `<p>.stand`, `<p>.amp`, `<p>.board`, `<p>.mic`, `<p>.keys`. Positions as in the study; the board by `art/pedals.py` `board_pose`.
+
+**Items.**
+
+| Spot kind | Items | Each place |
+|---|---|---|
+| `stand` | `strat`, `lespaul`, `es335`, `acoustic`, `pjbass`, `pbass` | 6 |
+| `amp` | `toneking_turquoise`, `_red`, `_brown`, `_cream`; `nolly_<head>_<cab>` for clean, crunch, rhythm, lead each way (16), with the tall cab (`CAB["tall"]` 0.74 m in `art/amp_shapes.py`, the head on it: about 1.0 m, and the spot's footprint must hold it); `darkglass_2x10`, `darkglass_8x10`; `plain_combo`, `plain_basscab` (new, unbranded, no words) | 24 |
+| `board` | `board_toneking`, `board_nolly`, `board_darkglass_b7k`, `board_darkglass_vdu` (the four of `boards.json`, from `art/pedal_shapes.py`) | 4 |
+| `mic` | `mic` | 1 |
+| `keys` | `keys` | 1 |
+| `kit` (riser) | `drums_blue`, `drums_black`; and `mic` in `d1.mic` | 3 |
+
+The amps and pedals are the rebuilt ones (`art/amp_shapes.py`, `art/pedal_shapes.py`); the amps are still "off until approved" and need the owner's yes before the night's render. The kit's overhead microphones belong in the kit's pictures, not the plate, so a free riser is bare. Leads on the floor: the artist's call; if drawn, one `lead` picture per floor place (board to amp), shown when the place has both.
+
+**Checks the build must pass** (2.4's, on the new room): every spot has every item of its kind; the largest item in every spot is inside the safe frame; no shadow is cut by its box; the draw order holds by depth for every pair of spots whose boxes overlap, with the largest items; every item in `everyItemAsked()` and in `standIn` exists.
+
+**Truth pictures** (build only, in `build-art/`): the study's bands `eight`, `full8` and `fullest`, really in the room, each beside its composite, with the difference. These are what the owner and the artist look at for "correct shadows and overlaps".
+
+### 10.6 Order of work, to a Stage the owner can try
+
+| Step | Who | What | Done when |
+|---|---|---|---|
+| **0. Decisions** | owner | The home camera (10.5); the rebuilt amps; riser bare when free; the tag (10.7) | Said |
+| **1. The pilot** | stage-artist | The plate, the floor patches, the layers of the band `eight` and of `fullest` (about 45 items), `stage.json` with the board spots, the three truth pictures. About an hour of rendering | Truth pictures within phase 2's difference, looked at |
+| | ux-designer | `Design/03-stage.md` revision S: the still room as home, a click on a player opening their plugin window in the Stage, tags, free places, Add player; what of R and Q goes. beginner-advocate reviews | Reviewed |
+| | plugin-host | The plan for the real embedding (architect reviews); `boardItemFor`; `ampItemFor`'s new Darkglass ids | Reviewed |
+| **2. The room in a test copy** | ux-designer | The eight-place table in use with the engine's part (audio-engine reviews the engine change); `board` spots in `layout`; `standIn` from `stage.json`; the pilot catalogue shown | **The owner can try it here:** his band in the still room, in a test copy |
+| | architect | Reviews the memory change (10.3, steps 1 to 4) before it is built by ux-designer | |
+| **3. The full catalogue** | stage-artist | All 255, one night, the build checks | Checks pass |
+| **4. The plugin window** | plugin-host, ux-designer | The real embedding in place of the trial | The owner can click a player and use their plugin |
+| **5. Proof** | qa-tester | `Tests/stage_photo.py` on the new room; memory by 9.6's method at 1440 x 900 and the largest screen to hand; late blocks with six plugins while the band changes and the window is resized; `Tests/stage_places.py` part 4 on a copy of the band's session | Figures in this plan |
+| | beginner-advocate | Final pass | |
+| **6. Taking out** | 10.7 | May start as soon as step 0's tag is made; it blocks nothing | |
+| **7. Install** | owner | Only on the owner's yes to `./deploy.sh`. 8.1's rule stands: no build with the 14-place table is ever installed | |
+
+### 10.7 What to take out, and how
+
+**Keep it as a tag, not a branch.** `git tag -a live-room-prototype` on the last commit that still has everything, before the first removal. A tag cannot drift and nobody will work on it; `git checkout live-room-prototype` brings every file back. Local unless the owner asks for it pushed. What a tag does **not** keep, because neither is in git: `third_party/filament` (174 MB; the same `filament-v1.81.1-mac.tgz` would be a new download needing the owner's yes) and `build-art/live` (262 MB; hours of export). Recommended: leave those two folders on the disk until the still room is installed, then delete them with the owner's yes.
+
+**Nothing is deleted before the coordinator agrees.** The list, by owner:
+
+| What | Files | How |
+|---|---|---|
+| The live room's engine (architect) | `Source/StageLive.h`, `StageLive.mm`, `StageLivePath.h`, `StageLiveView.h`, `StageLiveView.cpp`; the `LIVEROOM_STAGE_LIVE` option and its block in `CMakeLists.txt`; the lines in `Source/StagePanel.cpp/.h` and `StageCamera.h` that name them | First `cmake -S . -B build-drums -DLIVEROOM_STAGE_LIVE=OFF` and a build, which shows what else leans on it (`build-drums` is configured ON today; removing the files first would break it). Then one commit |
+| Its tests (architect) | `Tests/stage_live.py`, `stage_live_boards.py`, `stage_live_build.sh`, `stage_live_compress.m`, `stage_live_fixture.py`, `stage_live_libs.txt`, `stage_live_memory.py`, `stage_live_patches.py`, `stage_live_path.cpp`, `stage_live_path.py`, `stage_live_probe.mm`, `stage_live_shapes.py`, `stage_live_shot.mm` | Same commit. The six-plugin late-block count in `stage_live.py` is worth keeping: qa-tester moves it into the still room's test first |
+| The camera and scene code (ux-designer) | `Source/StageCamera.*`, `StageScene.*`, `StageSceneTest.cpp`, `Tests/stage_scene.py`; `StageLabels.*` if the still room's tags do not use it | ux-designer's call, file by file. I have not read them. `eightPlaces()` is in `StagePlaces` and stays |
+| The art export (stage-artist) | `art/live_export.py`, `art/room_file.py`, `art/export_probe.py`, `art/stage_views.py` (players' views), `art/rig_pictures.py` (the drawn rig screens); `build-art/live`, `build-art/live-test`, `build-art/rig-mockup` (not in git) | stage-artist's call. `amp_shapes.py`, `pedal_shapes.py`, `pedals.py`, the study and `stage_catalogue.py` stay: they make the still room |
+| Design (ux-designer) | `Design/03-stage.md` revision R and the views of Q; `Design/mockups/stage-views.html`, `rig-screen.html` | Marked superseded by revision S, not deleted: they record what was tried |
+| The embed trial (plugin-host) | `Source/PluginEmbedTrial.h/.cpp/.mm`, its two `CMakeLists.txt` lines, every line marked `EMBED TRIAL` in `Engine.cpp/.h` and `MainComponent.cpp/.h`, `Tests/plugin_embed.py` | **Only when the real embedding replaces it**, in the commit that adds the real one |
+| Stays | `Source/PluginPedals.*`, `Tests/plugin_pedals.py`, `docs/plugin-pedals.md` (the phones); `Source/StageArt.*`, `StagePlaces.*`, `StageRoom.cpp`, `StagePanel.*`; `Tests/stage_photo.py`, `stage_places.py`. `Tests/stage_pedals.py` and the Stage's part of `PluginPedals` (knobs turned in the room, the Stage's undo): plugin-host says what the phones still need | |
+| Docs (architect) | Section 9 here and `docs/realtime-rules.md` 3.3 stay as the record, marked superseded; `docs/architecture.md` 4.1 is rewritten for the still room when step 2 is built | With the removal commit |
+
+After the removal: `Tests/stage_photo.py`, `stage_places.py`, `stage_tab.py` and `plugin_pedals.py` pass on a `build-drums` configured without the option, and `git grep -i "stagelive\|filament"` finds only docs and credits.
+
+### 10.8 Not checked
+
+Nothing was run for this section. Not known until measured: the new catalogue's real size and render time; the still room's footprint on the new room and on any screen larger than this Mac's; whether item-on-item shadows show in the small room; late blocks during composites with a full band. I did not read `StageCamera`, `StageScene`, `StageLabels`, `StageRoom.cpp` or the embed trial's code for this plan, only where they are named.

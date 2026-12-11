@@ -59,6 +59,8 @@ Commands to the timeline: `Timeline::go` puts a `Start` on `waitingStarts` (unde
 
 ### 3.3 The live room (planned 2026-12-09; `docs/stage-photoreal-plan.md` section 9; phase L0, the prototype, built behind a switch in test copies only)
 
+**Superseded on 2026-12-10.** The owner stopped the live room; the Stage's room is a still picture drawn by `stage::Art` (`docs/stage-photoreal-plan.md` section 10). The rules below are kept as the record until the engine's code is removed (plan 10.7) and bind nothing new. The still room adds no rule: its one low-priority thread decodes pictures and builds a composite, reads no `Engine`, `Member` or plugin state, and nothing in `processBlock` reads what it holds. Still to be measured before it is called safe: late blocks with six plugins loaded while composites are built (plan 10.6, step 5).
+
 The Stage is to be drawn by a real-time 3D engine. Rules it must keep, to be checked when it is reviewed:
 
 - **Nothing in section 1 changes.** No `processBlock` reads anything the engine holds, and the engine's threads read no `Engine`, `Member` or plugin state. The message thread hands the render thread a plain description of the scene; the latest wins.
