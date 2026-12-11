@@ -9,15 +9,19 @@
 #      the helpers mute a test copy).
 #   3. --picture <file.png>: the composite in view written out, to hold one build's picture against another's.
 #   python3 Tests/stage_still.py [catalogue folder] [--runs N] [--size W H] [--players N] [--sound] [--amps] [--only art|plain] [--picture file]
-#   --amps: six amp plugins in the band instead of four (the memory figures are then of another band: compare like with like)
-# The figures in the plan (10.3) are of the earlier room (woodroom-a, fourteen places, twelve players), measured before the
-# app's places became the eight of woodroom-b. Until that room's catalogue exists the app refuses the old one and this
-# test says so and stops; give it the new catalogue's folder, and --players 8, when there is one.
+#   --amps: five amp plugins in the band instead of three (the memory figures are then of another band: compare like with like)
+# The figures in the plan (10.3) under "the earlier room" are of woodroom-a (fourteen places, twelve players), measured
+# before the app's places became the eight of woodroom-b. Give the folder of a catalogue that fits the app's eight places
+# (the stage-artist's build-art/still-catalogue until it is in Assets/stage); with one that does not fit, the app refuses
+# it and this test says so and stops.
+# The band is made with the phone's commands (Tests/stage_leads.py's helpers), as a band is in the other Stage tests: the
+# Add player sheet this test used to drive is not the way players are added any more.
 # Silent test copy with its own data folder (Tests/lr.py); never the real app. One copy at a time.
 import functools, json, os, re, shutil, statistics, subprocess, sys, time
 print = functools.partial(print, flush=True)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
+import stage_leads as L
 
 def option(name, count, default):
     if name not in sys.argv: return default
@@ -28,7 +32,7 @@ def option(name, count, default):
 
 RUNS = int(option('--runs', 1, '3'))
 SIZE = tuple(int(v) for v in option('--size', 2, ('1440', '900')))
-PLAYERS = int(option('--players', 1, '12'))
+PLAYERS = int(option('--players', 1, '8'))
 SOUND = option('--sound', 0, False)
 AMPS = option('--amps', 0, False)
 ONLY = option('--only', 1, '')
@@ -38,16 +42,16 @@ ART = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else BUNDLED
 DRIVE = lr.WORK + '/drive'
 USES = 20          # composites in the "use" part
 LARGER = (SIZE[0] + 200, SIZE[1] + 120)
-# Tiles: 0 Drums, 1 Electric, 2 Acoustic, 3 Bass, 4 Keys, 5 Vocals (Tests/stage_photo.py's band: the amp sims are loaded,
-# so the room shows each player's own amp and the audio thread has work; drums and keys get no plugin)
-BAND = [(1, 'Tone King', 'Guitarist'), (3, 'Darkglass', 'Bassist'), (0, 'none', 'Drummer'), (4, 'none', 'Keys'),
-        (5, 'none', 'Vocalist'), (1, 'Nolly', 'Guitarist 2'), (5, 'none', 'Vocalist 2'), (5, 'none', 'Vocalist 3'),
-        (3, 'Darkglass', 'Bassist 2'), (4, 'none', 'Keys 2'), (2, 'none', 'Acoustic'), (0, 'none', 'Drummer 2')]
+# (kind, plugin, acoustic): the amp sims are loaded, so the room shows each player's own amp and the audio thread has work;
+# drums, keys and vocals get no plugin asked for. The first eight are the band of the app's eight places.
+BAND = [('Guitar', 'Tone King', False), ('Bass', 'Darkglass', False), ('Drums', None, False), ('Keys', None, False),
+        ('Vocals', None, False), ('Guitar', 'Nolly', False), ('Vocals', None, False), ('Guitar', None, True),
+        ('Bass', 'Darkglass', False), ('Keys', None, False), ('Vocals', None, False), ('Drums', None, False)]
 
-# --amps: six of the twelve play through an amp plugin (every guitar and bass place of the older room), for the audio count
+# --amps: five of the eight play through an amp plugin, for the audio count
 if AMPS:
-    BAND[9] = (1, 'Tone King', 'Guitarist 3')
-    BAND[10] = (1, 'Nolly', 'Guitarist 4')
+    BAND[6] = ('Guitar', 'Tone King', False)
+    BAND[7] = ('Bass', 'Darkglass', False)
 
 failures, count = [], [0]
 def check(what, ok, detail=None):
@@ -137,15 +141,13 @@ def one(art, n):
         time.sleep(2)
         run('do tab stage', 'wait 600')
         for i in range(PLAYERS):
-            tile, sound, name = BAND[i % len(BAND)]
-            run('do stagetab sheet on', 'wait 200', 'do stagetab sheet tile %d' % tile, 'do stagetab sheet name %s' % name, 'wait 100')
-            if not run('do stagetab sheet sound %s' % sound): run('do stagetab sheet sound none')
-            run('do stagetab sheet add', 'wait 600')
+            kind, plugin, acoustic = BAND[i % len(BAND)]
+            L.add(kind, plugin, acoustic)   # (a plugin that is not on this Mac is said at the end, and the player stands without it)
+        run('wait 600')
         run('do stagetab select none', 'do stagetab quiet', 'wait 1500')
         d = settled(art)
         if art and not d.get('photoreal'):
-            # (the app's places are the eight of woodroom-b; until that room's catalogue is rendered, the only one there is
-            #  is the earlier room's, which the app refuses)
+            # (the app's places are the eight of woodroom-b: a catalogue of another room's places is refused)
             print('skipped: this copy has no catalogue that fits its places (%s)' % ART); lr.stop(); sys.exit(0)
         if n == 0:
             check('%s: the Stage is %s' % ('art' if art else 'plain', 'the photoreal room' if art else 'the older room'), bool(d.get('photoreal')) == art)
@@ -217,5 +219,6 @@ if __name__ == '__main__':
                 check('building the room\'s pictures made no late block', late['use'] == 0, late)
                 check('...and no device xrun', xr['use'] <= xr['rest'], xr)
     json.dump(dict(size=SIZE, players=PLAYERS, runs=RUNS, art=ART, results=results, summary=summary), open(lr.WORK + '/stage_still.json', 'w'), indent=1)
+    for what in sorted(set(L.not_run)): print('not as asked: ' + what)
     print('\n%d checks, %d failed' % (count[0], len(failures)))
     sys.exit(1 if failures else 0)
