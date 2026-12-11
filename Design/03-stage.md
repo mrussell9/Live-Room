@@ -110,9 +110,7 @@ Nothing is dragged here.
 
 ### T6. Changing a plugin never loses a sound
 
-Today `assignPlugin` throws the old plugin's settings away. **Wanted from the engine:** before a person's choice replaces a plugin that is running, keep its settings with the instrument, one set per plugin, saved with the band. Choosing that plugin again, or **Put it back**, restores them. Its row then says "settings kept". **Put ... back** stands on the Sound card until the next change of plugin, not only in the help line.
-
-Being built by the architect and plugin-host. **Until it is in, the app asks first:** "Change Yash's plugin? The settings of Tone King Imperial MKII X are lost unless you save them as a preset in the plugin." [Cancel] [**Change**].
+Built (`Engine::choosePlugin`, 0763eb7): when a person's choice replaces a plugin, its settings are kept with the instrument, one set per plugin, the latest eight, saved with the band. Choosing that plugin again, or **Put it back**, restores them. Its row says "settings kept", and the help line after a change "Tone King Imperial MKII X's settings are kept." **Put ... back** on the Sound card names the plugin replaced last. So nothing is asked before a change.
 
 **Two players with the same guitar** is fine: it is only a picture, and the engine allows it. Nothing is ever "taken".
 

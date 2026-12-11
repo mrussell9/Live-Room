@@ -12,28 +12,6 @@ constexpr int margin = 12, inner = GearSidebar::width - 1 - 2 * margin;
 
 int widthOf (const String& text, const Font& font)   { return GlyphArrangement::getStringWidthInt (font, text) + 1; }
 
-/*  The calls for a picture chosen and for settings kept are the engine's, being built (T6, T9). These ask for them by
-    name, so the sidebar has the pictures, and loses its question, the moment Engine has them, and compiles until then. */
-template <typename E> constexpr bool canSetPicture   = requires (E& e, Member& m) { e.setPicture (m, 0); };
-template <typename E> constexpr bool canKeepSettings = requires (E& e, const Member& m, const PluginDescription& d) { e.pluginSettingsKept (m, d); };
-
-template <typename E> void setPicture (E& e, Member& m, int model)
-{
-    if constexpr (canSetPicture<E>)
-        e.setPicture (m, model);
-}
-
-template <typename E> bool settingsKept (E& e, const Member& m, const PluginDescription& d)
-{
-    if constexpr (canKeepSettings<E>)   return e.pluginSettingsKept (m, d);
-    else                                return false;
-}
-
-bool samePlugin (const PluginDescription& a, const PluginDescription& b)
-{
-    return a.pluginFormatName == b.pluginFormatName && a.uniqueId == b.uniqueId && a.name == b.name;
-}
-
 /** Whether it makes no sound worth playing until a plugin is chosen: a guitar or bass has no amp, keys and drums nothing at all. */
 bool wantsPlugin (const Member& m)
 {
@@ -56,11 +34,7 @@ namespace gear
 {
 File folder()
 {
-    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
-        if (const auto path = SystemStats::getEnvironmentVariable ("LIVEROOM_EQUIPMENT_ART", {}); File::isAbsolutePath (path))
-            return File (path);
-
-    return File::getSpecialLocation (File::currentApplicationFile).getChildFile ("Contents/Resources/equipment");
+    return stage::artFolder (stage::Room::equipment);
 }
 
 String itemForPlugin (const String& name, InstrumentType type)
@@ -92,7 +66,7 @@ void drawCutout (Graphics& g, Rectangle<int> area, const String& item)
     g.setColour (ui::bg3);
     g.fillRoundedRectangle (area.toFloat(), ui::corner);
 
-    if (const auto file = folder().getChildFile ("cutouts").getChildFile (item + ".png"); file.existsAsFile())
+    if (const auto file = folder() == File() ? File() : folder().getChildFile ("cutouts").getChildFile (item + ".png"); file.existsAsFile())
         if (const auto image = ImageCache::getFromFile (file); image.isValid())
         {
             g.setImageResamplingQuality (Graphics::highResamplingQuality);
@@ -479,33 +453,27 @@ void GearSidebar::showRowMenu (int id)
 // CHOOSING A PLUGIN (T5, T6)
 void GearSidebar::choosePlugin (const PluginDescription& wanted)
 {
-    if (auto* m = instrument(); m != nullptr && ! (m->plugin && samePlugin (*m->plugin, wanted)))
-        changePlugin (m->id, wanted, {}, true);
+    changePlugin (shownId, wanted);
 }
 
 void GearSidebar::chooseNoPlugin()
 {
-    if (auto* m = instrument(); m != nullptr && m->plugin)
-        changePlugin (m->id, {}, {}, true);
+    changePlugin (shownId, {});
 }
 
 void GearSidebar::putBack()
 {
-    const auto found = undo.find (shownId);
-
-    if (found == undo.end() || instrument() == nullptr)
-        return;
-
-    // (the settings it had when it was replaced; what it replaces now can be put back the same way, so nothing is asked)
-    const auto was = found->second;
-    changePlugin (shownId, was.plugin, was.settings, false);
+    if (auto* m = instrument(); m != nullptr && ! m->kept.empty())
+        changePlugin (shownId, m->kept.front().plugin);
 }
 
-void GearSidebar::changePlugin (int id, std::optional<PluginDescription> wanted, MemoryBlock settings, bool ask)
+/** Nothing is asked: the engine keeps the settings of the one that goes, and gives a plugin it has had before its own
+    back (Engine::choosePlugin). */
+void GearSidebar::changePlugin (int id, std::optional<PluginDescription> wanted)
 {
-    auto* m = engine.find (id);
+    auto* c = engine.find (id);
 
-    if (m == nullptr)
+    if (c == nullptr)
         return;
 
     if (recording())
@@ -514,63 +482,43 @@ void GearSidebar::changePlugin (int id, std::optional<PluginDescription> wanted,
         return;
     }
 
-    const auto go = [safe = SafePointer<GearSidebar> (this), id, wanted, settings]
+    const auto hadInput = c->inputChannel >= 0;
+    const auto gone = c->plugin ? c->plugin->name : String();
+
+    if (! engine.choosePlugin (*c, wanted ? &*wanted : nullptr))
+        return;
+
+    const auto whose = needs::possessive (engine, *c);
+
+    if (wanted)
     {
-        auto* c = safe != nullptr ? safe->engine.find (id) : nullptr;
+        // The engine starts an amp on input 1. Not when somebody else plays into that one: then it stays to be chosen, in orange
+        if (! hadInput && c->inputChannel >= 0)
+            for (auto* other : engine.members)
+                if ((other->ownerId != 0 ? other->ownerId : other->id) != (c->ownerId != 0 ? c->ownerId : c->id)
+                    && ! other->isInstrumentPlugin() && (other->inputChannel == c->inputChannel || other->inputRight == c->inputChannel))
+                {
+                    engine.setInput (*c, -1);
+                    break;
+                }
 
-        if (c == nullptr || safe->recording())
-            return;
+        // played over MIDI with no device chosen: the only one there is, or all of them (as Add player always did)
+        if (wanted->isInstrument && c->midiInput.isEmpty())
+            if (const auto devices = engine.midiInputNames(); ! devices.isEmpty())
+                engine.setMidiInput (*c, devices.size() == 1 ? devices[0] : String (Member::everyMidiDevice));
+    }
 
-        auto& engine = safe->engine;
-        Undo before;
-        before.plugin = c->plugin;
+    engine.touch();
 
-        if (auto* p = c->processor())   p->getStateInformation (before.settings);
-        else                            before.settings = c->pendingState;
+    if (say != nullptr)
+    {
+        const auto keeps = ! c->kept.empty() && gone.isNotEmpty() && c->kept.front().plugin.name == gone;
+        say (whose + (wanted ? " now " + String (needs::isMany (engine, *c) ? "play" : "plays") + " through " + wanted->name + "."
+                             : " " + needs::isOrAre (engine, *c) + " without a plugin now: the plain sound.")
+             + (keeps ? " " + gone + "'s settings are kept." : String()));
+    }
 
-        const auto whose = needs::possessive (engine, *c);
-
-        if (wanted)
-        {
-            const auto hadInput = c->inputChannel >= 0;
-            engine.assignPlugin (*c, *wanted, settings);
-
-            // The engine starts an amp on input 1. Not when somebody else plays into that one: then it stays to be chosen, in orange
-            if (! hadInput && c->inputChannel >= 0)
-                for (auto* other : engine.members)
-                    if ((other->ownerId != 0 ? other->ownerId : other->id) != (c->ownerId != 0 ? c->ownerId : c->id)
-                        && ! other->isInstrumentPlugin() && (other->inputChannel == c->inputChannel || other->inputRight == c->inputChannel))
-                    {
-                        engine.setInput (*c, -1);
-                        break;
-                    }
-
-            // played over MIDI with no device chosen: the only one there is, or all of them (as Add player always did)
-            if (wanted->isInstrument && c->midiInput.isEmpty())
-                if (const auto devices = engine.midiInputNames(); ! devices.isEmpty())
-                    engine.setMidiInput (*c, devices.size() == 1 ? devices[0] : String (Member::everyMidiDevice));
-        }
-        else
-        {
-            engine.clearPlugin (*c);
-        }
-
-        engine.touch();
-        safe->undo[id] = before;
-
-        if (safe->say != nullptr)
-            safe->say (whose + (wanted ? " now " + String (needs::isMany (engine, *c) ? "play" : "plays") + " through " + wanted->name + "."
-                                       : " " + needs::isOrAre (engine, *c) + " without a plugin now: the plain sound."));
-
-        safe->lay();
-    };
-
-    if (ask && m->plugin && ! canKeepSettings<Engine> && onAsk != nullptr)
-        return onAsk ("Change " + needs::possessive (engine, *m) + " plugin?",
-                      "The settings of " + m->plugin->name + " can be put back until the next change. After that they are gone, unless you save them as a preset in the plugin.",
-                      "Change", go);
-
-    go();
+    lay();
 }
 
 void GearSidebar::showHeadphonesMenu (Rectangle<int> screenArea)
@@ -974,7 +922,7 @@ void GearSidebar::layPlayer()
             const auto top = y;
             const auto looks = chosen ? gear::looksFor (*c) : Array<int>();
             const auto amp = chosen && ampText != nullptr ? ampText (*c) : String();
-            const auto hasLooks = canSetPicture<Engine> && looks.size() > 1;
+            const auto hasLooks = looks.size() > 1;
             const auto note = chosen && notShownNote != nullptr ? notShownNote (*c) : String();
             const auto tall = 44 + (hasLooks ? 22 + 62 + 6 : 0) + (hasLooks && lookSaid.isNotEmpty() ? 20 : 0) + (amp.isNotEmpty() ? 30 : 0) + (note.isNotEmpty() ? 36 : 0);
             const Rectangle<int> box { margin - 4, top, inner + 8, tall };
@@ -1056,7 +1004,7 @@ void GearSidebar::layPlayer()
                     {
                         if (auto* t = engine.find (cid); t != nullptr && t->model != model)
                         {
-                            setPicture (engine, *t, model);
+                            engine.setPicture (*t, model);
                             lookSaid = "Only the picture changed. The sound is the same.";
 
                             if (say != nullptr)
@@ -1168,12 +1116,12 @@ void GearSidebar::layPlayer()
         y += ui::largeHeight + 8;
     }
 
-    if (const auto was = undo.find (id); was != undo.end())
+    if (! m->kept.empty())
     {
         Look link;
         link.link = true;
         link.enabled = free;
-        const auto text = was->second.plugin ? "Put " + was->second.plugin->name + " back" : String ("Go back to no plugin");
+        const auto text = "Put " + m->kept.front().plugin.name + " back";
         item ("put back", { margin, y, jmin (inner, widthOf (text, ui::small())), 18 }, text, link, [this] (Item&) { putBack(); }, "With the settings it had.");
         y += 24;
     }
@@ -1276,7 +1224,6 @@ void GearSidebar::layPlugins()
 
     int madeFor = 0;
     const auto all = engine.pluginChoices (m->type, &madeFor);
-    const auto kept = undo.find (m->id);
     listed.clearQuick();
     y = 10;
     auto section = -1;
@@ -1299,17 +1246,13 @@ void GearSidebar::layPlugins()
 
         const auto index = listed.size();
         listed.add (d);
-        const auto inUse = m->plugin && samePlugin (*m->plugin, d);
-        const auto keeps = settingsKept (engine, *m, d) || (kept != undo.end() && kept->second.plugin && samePlugin (*kept->second.plugin, d));
+        const auto inUse = m->plugin && isSamePlugin (*m->plugin, d);
+        const auto keeps = Engine::pluginSettingsKept (*m, d);
         const auto sub = d.manufacturerName + (! inUse && keeps ? dot + "settings kept" : String());
         Look look;
         look.on = inUse;
         auto& row = item ("plugin " + d.name, { margin - 4, y, inner + 8, 52 }, d.name, look, [this, d] (Item&)
         {
-            // the one replaced last: with the settings it had
-            if (const auto was = undo.find (shownId); was != undo.end() && was->second.plugin && samePlugin (*was->second.plugin, d))
-                return putBack();
-
             choosePlugin (d);
         }, sub + (inUse ? String (". In use.") : "." + dot + "Click: choose it"));
         row.paintIt = [name = d.name, sub, inUse, art = gear::itemForPlugin (d.name, m->type), lit = index == highlighted, loading = inUse && m->loading] (Graphics& g, Rectangle<int> r, bool over)

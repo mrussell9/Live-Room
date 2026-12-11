@@ -32,7 +32,7 @@
       do stagetab <words>           the Stage tab (StagePanel::test), with the same hover, unhover and windowkey; warning <id> clicks
                                     a row's line ("Muted in your mix" opens that player's mix); standsat <player> [show | <place>]
                                     (Stands at's rows read, its menu shown, or a row chosen); sheet wish <place|none>
-      do effects <words>            a track's effects panel: open <track> <effect>, show [off], dump <file.json>, and (EffectsPanel::test)
+      do effects <words>            a track's effects panel: open <track> <effect>, show [off], dump <file.json>, turn <effect> <control> <0..1>, and (EffectsPanel::test)
                                     press <button>, fold <effect>, light <effect>, height <points>, place wants <w> <h>
       do engine <words>             the mix engine itself, with no screen (docs/mixes-headroom-plan.md): pan <id> <-1..1> (Main mix),
                                     sendpan <owner> <id> <-1..1>, sendmute <owner> <id> <on|off> (a player's mix),
@@ -71,6 +71,9 @@ private:
 
         if (auto* o = d.getDynamicObject())
         {
+            if (auto* p = view.arrange.daw.effectProcessor ((int) d["effect"]); p != nullptr && ! p->getParameters().isEmpty())
+                o->setProperty ("control", p->getParameters()[0]->getValue());   // (the open effect's first control)
+
             o->setProperty ("viewHeight", view.arrange.viewHeight);
             o->setProperty ("windowHeight", view.getTopLevelComponent()->getHeight());
             o->setProperty ("marked", view.arrange.panelTrack);
@@ -381,6 +384,13 @@ private:
                 else if (rest[0] == "show")    view.showEffects (rest[1] != "off");
                 else if (rest[0] == "menu")    showEffectsMenu (a, a.project.trackWithId (rest[1].getIntValue()), &view.headers);
                 else if (rest[0] == "dump")    dumpEffects (File (line.fromFirstOccurrenceOf ("dump ", false, false).trim()));
+                else if (rest[0] == "turn")    // a person turning a control of the effect's own
+                {
+                    if (auto* p = a.daw.effectProcessor (rest[1].getIntValue()); p != nullptr && isPositiveAndBelow (rest[2].getIntValue(), p->getParameters().size()))
+                        p->getParameters()[rest[2].getIntValue()]->setValueNotifyingHost (rest[3].getFloatValue());
+                    else
+                        errors << "no such control\n";
+                }
                 else                           errors << view.effects.test (rest);
             }
             else if (verb == "newsong")      { if (! a.daw.newSong (line.fromFirstOccurrenceOf ("newsong ", false, false))) errors << "newSong refused\n"; }

@@ -17,6 +17,164 @@ GearRoom::GearRoom (Engine& e)  : engine (e)
 {
     setTitle ("The equipment room");
     setWantsKeyboardFocus (false);
+
+    if (const auto dir = stage::artFolder (stage::Room::equipment); dir != File())
+    {
+        String error;
+
+        if (auto catalogue = stage::Catalogue::read (dir, error, stage::Room::equipment))
+        {
+            art = std::make_unique<stage::Art> (std::move (catalogue));
+            art->background = ui::bg0;
+            art->onReady = [this] { ready(); };
+        }
+        else
+        {
+            Logger::writeToLog ("equipment room art: " + error);   // (the plain blocks)
+        }
+    }
+}
+
+//==============================================================================
+// THE PICTURE
+Rectangle<double> GearRoom::crop() const   { return stage::cropFor (art->catalogue(), getWidth(), getHeight()); }
+
+void GearRoom::ask()
+{
+    if (art == nullptr || ! isVisible() || getWidth() <= 0 || getHeight() <= 0)   // (one room's pictures at a time: never while the live room shows)
+        return;
+
+    auto* m = engine.find (shownId);
+    auto wanted = m != nullptr ? stage::layoutEquipment (art->catalogue(), engine, m->ownerId != 0 ? m->ownerId : m->id, shownId) : std::vector<stage::Piece>();
+    auto* display = Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
+    const auto scale = (float) ((display != nullptr ? display->scale : 1.0) * Component::getApproximateScaleFactorForComponent (this));
+
+    if (shown != nullptr && wanted == asked && askedSize == getLocalBounds() && approximatelyEqual (askedScale, scale))
+        return;
+
+    asked = std::move (wanted);
+    askedSize = getLocalBounds();
+    askedScale = scale;
+    resizedAt = 0.0;
+    art->request (asked, roundToInt ((float) getWidth() * scale), roundToInt ((float) getHeight() * scale), scale, crop());
+}
+
+void GearRoom::ready()
+{
+    auto latest = art->latest();
+
+    if (latest == nullptr || latest == shown)
+        return;
+
+    const auto now = Time::getMillisecondCounterHiRes();
+
+    // another piece in the same picture fades in over the old one (T4); a new size does not
+    if (shown != nullptr && shown->crop == latest->crop && shown->picture.getBounds() == latest->picture.getBounds() && ! systemReducesMotion())
+    {
+        fading = shown;
+        fadeStarted = now;
+        startTimerHz (60);
+    }
+
+    shown = latest;
+
+    for (auto& [spot, since] : lit)
+        if (since <= 0.0)
+            since = now;
+
+    repaint();
+}
+
+void GearRoom::timerCallback()
+{
+    const auto now = Time::getMillisecondCounterHiRes();
+
+    if (fading != nullptr)
+    {
+        if (now - fadeStarted >= fadeMs)
+            fading.reset();
+
+        repaint();
+    }
+
+    if (resizedAt > 0.0 && now - resizedAt >= settleMs)
+    {
+        resizedAt = 0.0;
+        ask();
+    }
+
+    if (fading == nullptr && resizedAt <= 0.0)
+        stopTimer();
+}
+
+void GearRoom::resized()
+{
+    if (art == nullptr)
+        return;
+
+    if (shown == nullptr)
+        return ask();
+
+    resizedAt = Time::getMillisecondCounterHiRes();   // (the last picture is stretched until the size has settled)
+    startTimerHz (60);
+}
+
+void GearRoom::visibilityChanged()
+{
+    if (isVisible())
+        ask();
+}
+
+const stage::Art::Outline* GearRoom::outlineOf (const String& spot) const
+{
+    if (shown != nullptr)
+        for (size_t i = 0; i < shown->pieces.size() && i < shown->outlines.size(); ++i)
+            if (shown->pieces[i].spot == spot)
+                return &shown->outlines[i];
+
+    return nullptr;
+}
+
+void GearRoom::paintPicture (Graphics& g)
+{
+    g.fillAll (ui::bg0);
+
+    if (shown == nullptr)
+        return;
+
+    const auto c = crop();
+    const auto k = (double) getWidth() / c.getWidth();
+    const auto destOf = [&] (const Frame& f) { return Rectangle<double> ((f.crop.getX() - c.getX()) * k, (f.crop.getY() - c.getY()) * k, f.crop.getWidth() * k, f.crop.getHeight() * k).toFloat(); };
+    const auto now = Time::getMillisecondCounterHiRes();
+    g.setImageResamplingQuality (Graphics::mediumResamplingQuality);
+
+    if (fading != nullptr)
+    {
+        g.drawImage (fading->picture, destOf (*fading));
+        g.setOpacity ((float) jlimit (0.0, 1.0, (now - fadeStarted) / fadeMs));
+    }
+
+    const auto dest = destOf (*shown);
+    g.drawImage (shown->picture, dest);
+    g.setOpacity (1.0f);
+
+    const auto ring = [&] (const String& spot, bool thick, Colour colour)
+    {
+        if (auto* o = outlineOf (spot))
+        {
+            const auto px = dest.getWidth() / (float) shown->picture.getWidth(), py = dest.getHeight() / (float) shown->picture.getHeight();
+            g.setColour (colour);
+            g.drawImage (thick ? o->thick : o->thin, { dest.getX() + (float) o->area.getX() * px, dest.getY() + (float) o->area.getY() * py, (float) o->area.getWidth() * px, (float) o->area.getHeight() * py },
+                         RectanglePlacement::stretchToFit, true);
+        }
+    };
+
+    if (isPositiveAndBelow (pointed, (int) front.size()))
+        ring (front[(size_t) pointed].spot, false, ui::text2);
+
+    for (auto& [spot, since] : lit)
+        if (since > 0.0)
+            ring (spot, true, Colours::white.withAlpha ((float) jlimit (0.0, 1.0, 1.0 - (now - since) / litMs)));
 }
 
 std::vector<GearRoom::Piece> GearRoom::pieces() const
@@ -28,6 +186,16 @@ std::vector<GearRoom::Piece> GearRoom::pieces() const
         return out;
 
     const auto ownerId = m->ownerId != 0 ? m->ownerId : m->id;
+
+    if (art != nullptr)
+    {
+        for (auto& p : stage::layoutEquipment (art->catalogue(), engine, ownerId, shownId))
+            if (p.memberId != 0)   // (the leads are nothing to point at)
+                out.push_back ({ p.spot, p.item, p.memberId, p.memberId == shownId && p.spot != "eq.stand" });
+
+        return out;
+    }
+
     const auto stringed = [] (const Member& c) { return c.type == InstrumentType::guitar || c.type == InstrumentType::bass; };
     auto others = 0;
 
@@ -68,6 +236,7 @@ void GearRoom::show (int instrumentId)
     front = pieces();
     lit.clear();         // (another player's gear, or another of theirs: nothing of it is a change)
     pointed = -2;
+    ask();
     repaint();
 }
 
@@ -84,9 +253,10 @@ void GearRoom::refresh()
 
     for (auto& p : now)
         if (std::find (front.begin(), front.end(), p) == front.end())
-            lit[p.spot] = Time::getMillisecondCounterHiRes();
+            lit[p.spot] = art != nullptr ? 0.0 : Time::getMillisecondCounterHiRes();
 
     front = now;
+    ask();
     repaint();
 }
 
@@ -103,13 +273,28 @@ void GearRoom::tick()
     const auto now = Time::getMillisecondCounterHiRes();
 
     for (auto i = lit.begin(); i != lit.end();)
-        i = now - i->second > litMs ? lit.erase (i) : std::next (i);
+        i = i->second > 0.0 && now - i->second > litMs ? lit.erase (i) : std::next (i);
 
     repaint();
 }
 
 Rectangle<float> GearRoom::areaOf (const String& id) const
 {
+    if (art != nullptr)
+    {
+        if (shown != nullptr)
+            for (auto& p : shown->pieces)
+                if (auto* layer = p.spot == id ? art->catalogue().layer (p.spot, p.item) : nullptr)
+                {
+                    const auto c = crop();
+                    const auto k = (double) getWidth() / c.getWidth();
+                    const auto r = layer->box.toDouble();
+                    return Rectangle<double> ((r.getX() - c.getX()) * k, (r.getY() - c.getY()) * k, r.getWidth() * k, r.getHeight() * k).toFloat();
+                }
+
+        return {};
+    }
+
     // the safe frame, 2700 x 1500, whole and as large as it can be, centred
     const auto b = getLocalBounds().toFloat();
     const auto w = jmin (b.getWidth(), b.getHeight() * 1.8f);
@@ -124,6 +309,28 @@ Rectangle<float> GearRoom::areaOf (const String& id) const
 
 int GearRoom::at (Point<float> p) const
 {
+    if (art != nullptr)
+    {
+        if (shown == nullptr)
+            return -1;
+
+        const auto c = crop();
+        const auto k = (double) getWidth() / c.getWidth();
+        const Point<double> mp (c.getX() + p.x / k, c.getY() + p.y / k);
+
+        for (int i = (int) shown->pieces.size(); --i >= 0;)   // (the nearest first, by its own shape)
+        {
+            const auto& piece = shown->pieces[(size_t) i];
+
+            if (auto* mask = piece.memberId != 0 ? art->hitMask (piece.spot, piece.item) : nullptr; mask != nullptr && mask->hits (mp, 127))
+                for (int n = 0; n < (int) front.size(); ++n)
+                    if (front[(size_t) n].spot == piece.spot)
+                        return n;
+        }
+
+        return -1;
+    }
+
     auto found = -1, nearest = -1;
 
     for (int i = 0; i < (int) front.size(); ++i)
@@ -159,9 +366,9 @@ void GearRoom::pointAt (int piece)
         const auto& p = front[(size_t) piece];
         auto* c = engine.find (p.memberId);
         const auto name = c != nullptr ? needs::possessive (engine, *c) : String();
-        const auto amp = p.spot == "eq.amp";
+        const auto amp = p.spot == "eq.amp", board = p.spot == "eq.board";
 
-        ui::setHelp (*this, name + (amp ? " amp." : "."), ! presses ? "Choose how it looks on the right."
+        ui::setHelp (*this, name + (amp ? " amp." : board ? " pedals." : "."), ! presses ? "Choose how it looks on the right."
                                                          : ! p.opens ? "Click: show its gear"
                                                          : c != nullptr && c->plugin ? "Click: open " + c->plugin->name
                                                          : String ("Click the ") + (amp ? "amp" : p.spot == "eq.kit" ? "kit" : p.spot == "eq.keys" ? "keyboard" : "microphone") + " to choose a plugin.");
@@ -203,6 +410,9 @@ void GearRoom::mouseUp (const MouseEvent& e)
 
 void GearRoom::paint (Graphics& g)
 {
+    if (art != nullptr)
+        return paintPicture (g);
+
     const auto b = getLocalBounds();
     const auto horizon = b.getY() + roundToInt ((float) b.getHeight() * 0.58f);
     g.fillAll (Colour (0xff17120e));
@@ -257,7 +467,21 @@ var GearRoom::describe() const
 
     o->setProperty ("pieces", list);
     o->setProperty ("help", getProperties()[ui::helpTextId]);
-    o->setProperty ("plain", true);
+    o->setProperty ("plain", art == nullptr);
+
+    if (art != nullptr)
+    {
+        StringArray drawn;
+
+        if (shown != nullptr)
+            for (auto& p : shown->pieces)
+                drawn.add (p.spot + " " + p.item);
+
+        o->setProperty ("drawn", drawn.joinIntoString (", "));
+        o->setProperty ("missing", shown != nullptr ? shown->missing.joinIntoString (", ") : String());
+        o->setProperty ("busy", art->busy() || resizedAt > 0.0 || fading != nullptr);
+    }
+
     return var (o);
 }
 

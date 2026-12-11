@@ -1139,7 +1139,7 @@ public:
             engine.standAtIfFree (m, wish);
 
         if (const auto i = sound.getSelectedId() - 2; isPositiveAndBelow (i, plugins.size()))
-            engine.assignPlugin (m, plugins.getReference (i));
+            engine.choosePlugin (m, &plugins.getReference (i));
 
         if (const auto in = input.getSelectedId(); in >= 1000)     engine.setInput (m, in - 1000);
         else if (in >= 100)                                       engine.setMidiInput (m, midi[in - 100]);

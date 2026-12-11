@@ -102,6 +102,16 @@ try:
     check('the open one removed: its view is given up first, the next one opens', p['effect'] == ids[1] and p['place']['effect'] == 'effect %d' % ids[1] and 'no effect' in p['place']['calls'], (p['effect'], p['place']['calls'][-120:]))
     lr.studio('undo', wait=0.8); loaded('Lead vocals'); check('undo: it is back in the chain', len(panel()['folds']) == 2)
 
+    print('== what is changed in the panel is kept with the song')
+    fx('open %d %d' % (V, ids[1])); before = panel()['control']; new = 0.25 if before > 0.5 else 0.75
+    fx('turn %d 0 %s' % (ids[1], new), 3600)   # (it is read every three seconds while it shows)
+    run('do newsong Another', 'wait 900'); check('another song: no plugin of the one before is left', not panel()['place']['effect'] and not panel()['open'], panel()['place'])
+    home = os.path.join(lr.WORK, 'data', 'Projects')   # (the song had no folder before it was left: it is given one then)
+    song = max((f for f in os.listdir(home) if f != 'Another'), key=lambda f: os.path.getmtime(os.path.join(home, f, 'project.xml')))
+    run('do switchsong %s' % song, 'wait 1500'); loaded('Lead vocals')
+    V = track('Lead vocals')['id']; ids = [e['id'] for e in track('Lead vocals')['effects']]; fx('open %d %d' % (V, ids[1])); p = panel()
+    check('the song opened again: the change made in the panel is there', abs(p['control'] - new) < 0.02 and abs(before - new) > 0.1, (before, new, p['control']))
+
     print('== one place for three')
     key('x'); check('the mixer takes its place', not panel()['open']); shot('07-mixer')
     key('d'); p = panel(); check('D opens it again, on the same track', p['open'] and p['track'] == V)

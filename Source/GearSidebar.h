@@ -69,14 +69,13 @@ public:
 private:
     class Item;
     class Body;
-    struct Undo { std::optional<PluginDescription> plugin; MemoryBlock settings; };
 
     void lay();                                  // the page, from what the engine says now
     void layPlayer();
     void layPlugins();
     void layAdd();
     void layBar();
-    void changePlugin (int instrumentId, std::optional<PluginDescription>, MemoryBlock settings, bool ask);
+    void changePlugin (int instrumentId, std::optional<PluginDescription>);   // none: No plugin
     void showHeadphonesMenu (Rectangle<int> screenArea);
     void showRowMenu (int instrumentId);
     void renameInstrument (int instrumentId);
@@ -100,7 +99,6 @@ private:
     int shownId = 0, newId = 0, ticks = 0;
     bool heard = false;                          // sound has come in from the new player since they were added
     String wish, lookSaid, search, opened;       // opened: (a test copy) the field a warning's link opened, last
-    std::map<int, Undo> undo;                    // per instrument: what the last choice replaced
     int highlighted = -1;                        // in the plugin list, by the arrow keys
     Array<PluginDescription> listed;             // the list as it is shown
 

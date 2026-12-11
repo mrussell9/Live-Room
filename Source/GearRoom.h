@@ -1,15 +1,18 @@
 #pragma once
 
 #include "ChannelStrip.h"
+#include "StageArt.h"
 
 /*  THE EQUIPMENT ROOM (Design/03-stage.md revision T, T3 and T4): one still picture, the same for everybody, with the
     chosen player's own gear at the front. What is behind is scenery: pointing at it changes only the help line.
 
-    The pictures are the stage-artist's second catalogue (Resources/equipment, art/stage/equipment.json). Until it is there
-    the front is drawn as plain blocks with names on them, on a dark ground: never the older room.
+    The pictures are the stage-artist's second catalogue (stage::artFolder (Room::equipment), art/stage/equipment.json), put
+    together by a stage::Art of its own; what stands where is stage::layoutEquipment's. Without a catalogue the front is
+    drawn as plain blocks with names on them, on a dark ground: never the older room.
 
     It owns no settings and keeps ids, never a Member*. Message thread only. */
-class GearRoom final : public Component
+class GearRoom final : public Component,
+                       private Timer
 {
 public:
     explicit GearRoom (Engine&);
@@ -32,6 +35,8 @@ public:
     std::function<void (int instrumentId)> onOpenPlugin, onChoosePlugin, onInstrument;
 
     void paint (Graphics&) override;
+    void resized() override;
+    void visibilityChanged() override;
     void mouseMove (const MouseEvent&) override;
     void mouseExit (const MouseEvent&) override;
     void mouseUp (const MouseEvent&) override;
@@ -39,6 +44,13 @@ public:
     String test (const StringArray& words);      // a test copy: "click <spot>", "point <spot>|background"
 
 private:
+    using Frame = stage::Art::Frame;
+    void timerCallback() override;               // a fade, and the sharp picture once a new size has settled
+    void ask();                                  // the picture of what stands there now, at this size
+    void ready();
+    Rectangle<double> crop() const;
+    void paintPicture (Graphics&);
+    const stage::Art::Outline* outlineOf (const String& spot) const;
     Rectangle<float> areaOf (const String& spot) const;
     int at (Point<float>) const;                 // which piece, the nearest first; -1: the scenery
     void pointAt (int piece);
@@ -47,7 +59,14 @@ private:
     Engine& engine;
     int shownId = 0, pointed = -2;
     std::vector<Piece> front;
-    std::map<String, double> lit;                // a spot whose piece is new, and since when
+    std::map<String, double> lit;                // a spot whose piece is new, and since when (0: its picture is still being made)
+    std::unique_ptr<stage::Art> art;             // none: the plain blocks
+    std::vector<stage::Piece> asked;
+    Rectangle<int> askedSize;
+    float askedScale = 0.0f;
+    std::shared_ptr<const Frame> shown, fading;
+    double fadeStarted = 0.0, resizedAt = 0.0;
+    static constexpr double fadeMs = 250.0, settleMs = 150.0;
     static constexpr double litMs = 1500.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GearRoom)

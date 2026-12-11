@@ -628,9 +628,9 @@ ChannelControls::ChannelControls (Component& parent, Engine& e, std::function<Me
             const auto id = pluginBox.getSelectedId();
 
             if (id == noPlugin)
-                engine.clearPlugin (*m);
+                engine.choosePlugin (*m, nullptr);
             else if (isPositiveAndBelow (id - firstPlugin, choices.size()))
-                engine.assignPlugin (*m, choices[id - firstPlugin]);
+                engine.choosePlugin (*m, &choices.getReference (id - firstPlugin));
         }
     };
 

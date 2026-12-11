@@ -111,6 +111,8 @@ try:
         check('a click puts the other plugin in, with no question', rigs()[electric]['plugin'] == other, rigs()[electric]['plugin'])
         check('...and the list stays open', gear()['page'] == 'plugins'); shot('05-changed')
         do('screen gear back'); k = items(gear())
+        do('screen gear press choose'); row = next(i for i in gear()['items'] if i['key'] == 'plugin ' + was)
+        check('the one it had says its settings are kept', 'settings kept' in json.dumps(row) + gear()['text'], row); do('screen gear back')
         check('the Sound card offers the one before', k.get('put back', {}).get('text') == 'Put %s back' % was, k.get('put back'))
         do('select none', 2500)
         do('select %d' % electric, 900); there = roomful()
@@ -124,6 +126,16 @@ try:
         do('select %d' % electric, 900)
     else:
         print('        only one plugin for a guitar on this Mac: changing not checked')
+
+    print('== how it looks')
+    do('screen gear back'); looks = [i for i in gear()['items'] if i['key'].startswith('look ')]
+    if len(looks) > 1:
+        new = next(i['key'] for i in looks if not i['on']); sound = rigs()[electric]['plugin']
+        do('screen gear press ' + new); g = gear()
+        check('a picture chosen: it is the one in use, the sound is the same', items(g)[new]['on'] and rigs()[electric]['plugin'] == sound and 'Only the picture changed. The sound is the same.' in g['text'], g['text'][-300:])
+        shot('05c-how-it-looks'); run('do engine undomove', 'wait 500')
+        check('...undone with the moves in the room', not items(gear())[new]['on'])
+    else: check('a guitar has more than one picture to choose', False, [i['key'] for i in gear()['items']])
 
     print('== while recording')
     do('screen gear back'); do('pick unrecorded on', 700); g = gear(); k = items(g)
