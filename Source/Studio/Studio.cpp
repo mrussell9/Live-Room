@@ -848,7 +848,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (found == effects.end() || found->second->plugin == nullptr)
             return;
 
-        auto& live = *found->second;
+        const auto holding = found->second;   // (the record outlives the making of its window: see below)
+        auto& live = *holding;
 
         if (live.window != nullptr)
         {
@@ -862,7 +863,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         engine.editors.releaseEffect (effectId);
 
         const auto node = project.effectWithId (effectId);
-        live.window = std::make_unique<EffectWindow> (textOf (node.getParent(), ids::name) + " - " + live.plugin->getName(), std::shared_ptr<AudioProcessor> (live.plugin),
+        auto window = std::make_unique<EffectWindow> (textOf (node.getParent(), ids::name) + " - " + live.plugin->getName(), std::shared_ptr<AudioProcessor> (live.plugin),
                                                       [this, effectId]
                                                       {
                                                           if (const auto still = effects.find (effectId); still != effects.end())
@@ -871,6 +872,13 @@ struct Studio::Impl final : private ValueTree::Listener,
                                                               still->second->window.reset();
                                                           }
                                                       });
+
+        // A plugin that runs the event loop while it makes its editor lets the effect be removed, or another plugin
+        // put under its number, underneath (none is known to do it): syncEffects has then let go of the record this
+        // function began with. The window is kept only if the effect is still the one it was; otherwise it goes
+        // here, its editor first, then its hold on the plugin (architect's review of 87010b5).
+        if (const auto still = effects.find (effectId); still != effects.end() && still->second == holding)
+            live.window = std::move (window);
     }
 
     void closeEffectWindow (int effectId)

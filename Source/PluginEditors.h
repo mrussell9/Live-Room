@@ -123,6 +123,9 @@ private:
     Engine& engine;
     std::map<Key, Held> editors;
     Key going;                  // whose editor letGo is deleting now: nothing is given for it until it is gone
+    // One slot, not a list, and that rests on two things true today: there is one place for effects (the Studio's
+    // panel), and it leaves an effect before it asks for another (PluginScreen::update is not entered twice). A
+    // second place for effects must make this a list first (architect's review of 87010b5).
     Key making;                 // whose editor takeForStudio is making now
     bool releasedWhileMaking = false;   // ...and it was released meanwhile: the editor is deleted as soon as it is made
 
