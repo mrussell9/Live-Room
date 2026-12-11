@@ -343,6 +343,10 @@ public:
         place with its dashed edge while the menu is open (empty: nothing). */
     void lightMenuPlace (int ownerId, const String& place);
     void flashTag (int ownerId);                                       // a player who just took a place: their tag lit for about 1 s
+    /** A player's screen covers the room from lookAway to lookAgain: what of the players' gear is new or other since then
+        gets a 2 pt outline once, fading over 1.5 s, as soon as the room shows it (T4). */
+    void lookAway();
+    void lookAgain();
     bool dragging() const             { return dragOwner != 0 && dragStarted; }
     void cancelDrag();
     Point<int> bareFloor() const;                                      // (a test copy) a point on bare floor: no gear, tag or free place
@@ -389,6 +393,9 @@ private:
     int menuOwner = 0;                                 // Stands at's menu is open for this player...
     String menuPlace;                                  // ...with this place highlighted
     std::map<int, double> flashes;                     // tags lit since (ms)
+    bool away = false;                                 // a player's screen covers the room...
+    std::vector<stage::Piece> leftWith, news;          // ...which looked like this before; and what is outlined because it changed
+    double newsStarted = 0.0, newsAsked = 0.0;         // (ms; started 0: waiting for the picture that has it)
     int downOwner = 0, downMember = 0, dragOwner = 0;
     String downFree;
     bool dragStarted = false;

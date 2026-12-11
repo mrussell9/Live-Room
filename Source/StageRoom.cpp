@@ -14,7 +14,7 @@ const Frame* asFrame (const std::shared_ptr<const void>& p)   { return static_ca
 constexpr float tagHeight = 18.0f, tagPad = 6.0f, tagStripe = 3.0f, tagDot = 6.0f;
 constexpr float floatGap = 6.0f, tickLength = 4.0f;   // a floating tag: 6 pt above its gear, a 4 pt tick under it (P2)
 constexpr float snapReach = 60.0f;                     // a drop finds the nearest place that takes the player within this (P6)
-constexpr double fadeMs = 150.0, settleMs = 150.0, flashMs = 1000.0;
+constexpr double fadeMs = 150.0, settleMs = 150.0, flashMs = 1000.0, newsMs = 1500.0;
 
 Font tagFont()   { return ui::font (11.0f, ui::Weight::bold); }
 
@@ -126,8 +126,48 @@ void RoomComponent::artTimer()
         }
     }
 
+    if (! news.empty())
+    {
+        // the outline begins when the picture on screen has the new gear in it (or after 4 s without one)
+        const auto* f = asFrame (shownFrame);
+
+        if (newsStarted <= 0.0 && ((f != nullptr && f->pieces == pieces && fadingFrame == nullptr) || now - newsAsked > 4000.0))
+            newsStarted = now;
+
+        if (newsStarted > 0.0 && now - newsStarted >= newsMs)
+            news.clear();
+        else
+            busy = true;
+
+        repaint();
+    }
+
     if (! busy)
         stopTimer();
+}
+
+void RoomComponent::lookAway()
+{
+    news.clear();
+
+    if (! std::exchange (away, true))
+        leftWith = pieces;
+}
+
+void RoomComponent::lookAgain()
+{
+    if (! std::exchange (away, false) || art == nullptr)
+        return;
+
+    for (auto& p : pieces)
+        if (! p.house && p.memberId != 0 && std::find (leftWith.begin(), leftWith.end(), p) == leftWith.end())
+            news.push_back (p);
+
+    newsStarted = 0.0;
+    newsAsked = Time::getMillisecondCounterHiRes();
+
+    if (! news.empty())
+        startTimerHz (30);
 }
 
 void RoomComponent::flashTag (int ownerId)
@@ -685,6 +725,12 @@ void RoomComponent::artPaint (Graphics& g)
             colour = ui::text2;
         }
 
+        if (dragged == nullptr && newsStarted > 0.0 && std::find (news.begin(), news.end(), piece) != news.end())
+        {
+            ring = &o.thick;
+            colour = Colours::white.withAlpha ((float) jlimit (0.0, 1.0, 1.0 - (Time::getMillisecondCounterHiRes() - newsStarted) / newsMs));
+        }
+
         if (ring != nullptr && ring->isValid())
         {
             g.setColour (colour);
@@ -883,6 +929,7 @@ var RoomComponent::describe() const
         x->setProperty ("owner", p.ownerId);
         x->setProperty ("member", p.memberId);
         x->setProperty ("house", p.house);
+        x->setProperty ("news", newsStarted > 0.0 && std::find (news.begin(), news.end(), p) != news.end());
 
         if (p.wanted.isNotEmpty())
             x->setProperty ("wanted", p.wanted);

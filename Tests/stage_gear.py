@@ -3,7 +3,7 @@
 # take" is the Stage's own pretence (pick unrecorded on). The plugin's own view is a placeholder here (it has a test of its
 # own). No sound is played: "ready to play" is checked only as far as what is asked for before sound comes in.
 #   python3 Tests/stage_gear.py [picture folder]      the pictures name plugins: keep them out of git
-import json, os, shutil, sys, time
+import json, os, re, shutil, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
 
@@ -40,10 +40,19 @@ def settle(seconds=90):
 def screen(): return dump()['screen']
 def gear(): return screen()['gear']
 def items(g): return {i['key']: i for i in g['items']}
+def news():   # the whole room's outlined pieces, once its picture has them
+    for _ in range(12):
+        n = sorted((p['spot'], p['item'], p['member']) for p in dump()['roomView']['pieces'] if p['news'])
+        if n: return n
+        time.sleep(0.1)
+    return []
+def roomful(): return {(p['spot'], p['item'], p['member']) for p in dump()['roomView']['pieces'] if p['member'] and not p['house']}
 def pieces(s): return {p['spot']: (p['item'], p['member']) for p in s['room']['pieces']}
 
 os.makedirs(SHOTS, exist_ok=True)
 lr.fresh_band()
+session = open(lr.DATA + '/session.xml').read()   # (the amp in the one colour that has a picture so far, so that the room has something new to outline)
+open(lr.DATA + '/session.xml', 'w').write(re.sub('toneKingColour="\\d"', 'toneKingColour="3"', session))
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 os.environ['LIVEROOM_PLUGIN_PLACEHOLDER'] = '1'
@@ -98,15 +107,21 @@ try:
     do('screen gear search zzzz'); check('nothing found is said', 'No plugin by that name.' in gear()['text'])
     do('screen gear search'); other = next((i['text'] for i in listed if not i['on']), None)
     if other:
-        do('screen gear press plugin ' + other, 600); do('answer 0', 500)
-        check('it asks first, and Cancel changes nothing', rigs()[electric]['plugin'] == was, rigs()[electric]['plugin'])
-        do('screen gear press plugin ' + other, 600); do('answer 1', 900); settle()
-        check('Change puts the other plugin in', rigs()[electric]['plugin'] == other, rigs()[electric]['plugin'])
+        do('screen gear press plugin ' + other, 900); settle()
+        check('a click puts the other plugin in, with no question', rigs()[electric]['plugin'] == other, rigs()[electric]['plugin'])
         check('...and the list stays open', gear()['page'] == 'plugins'); shot('05-changed')
         do('screen gear back'); k = items(gear())
         check('the Sound card offers the one before', k.get('put back', {}).get('text') == 'Put %s back' % was, k.get('put back'))
+        do('select none', 2500)
+        do('select %d' % electric, 900); there = roomful()
         do('screen gear press put back', 900); settle()
         check('...and it comes back, with no question', rigs()[electric]['plugin'] == was, rigs()[electric]['plugin'])
+        do('select none', 700); n = news(); shot('05b-outlined-in-the-room'); new = sorted(roomful() - there)
+        check('back in the whole room: what is new there is outlined, and only that', new and n == new, (n, new))
+        time.sleep(1.8); check('...once: the outline has gone', not news(), news())
+        do('select %d' % electric, 900); do('select none', 700)
+        check('...and a look at the gear without a change outlines nothing', not news(), news())
+        do('select %d' % electric, 900)
     else:
         print('        only one plugin for a guitar on this Mac: changing not checked')
 

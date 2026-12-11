@@ -2256,6 +2256,7 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     screen->onOpenMix = [this] (int id, bool outputs) { outputs ? hearsLineClicked (id) : mixLinkClicked (id); };
     screen->say = [this] (const String& t) { say (t); };
     screen->onArrived = [this] { resized(); };
+    screen->onGone = [this] { room.lookAgain(); };   // (what changed meanwhile is outlined once: T4)
     thin->onPlayer = [this] (int id) { openPlayerScreen (id); };
     thin->onContext = [this] (int id) { showCommandMenu (liveOf (id), thin.get()); };
     thin->warningOf = [this] (int id)
@@ -2465,6 +2466,10 @@ void StagePanel::select (int memberId)
         shownOwnerName = o != nullptr ? o->name : String();
 
         const auto opens = selectedId != 0 && ! screen->isOpen();
+
+        if (opens)
+            room.lookAway();
+
         resized();   // (where the screen stands, before it is shown)
 
         if (selectedId != 0)   screen->show (selectedId, isShowing());
@@ -2822,6 +2827,7 @@ void StagePanel::showAddSheet (const String& place)
         shownOwner = 0;
         room.selectedMemberId = 0;
         room.select (0);
+        room.lookAway();
         screen->startAdding (place, isShowing());
         thin->setSelected (0);
         fillMarkers();
