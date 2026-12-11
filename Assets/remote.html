@@ -118,6 +118,7 @@
   .sheetrow .tick { color:var(--accent); font-weight:700; width:18px; text-align:right; }
   .pickpreset button { flex:none; }
   .pickpreset button.arrow { width:44px; padding:0 0 2px; font-size:20px; }
+  .pickpreset button[disabled], button.sd-act[disabled], .sd-mine button.kitchange[disabled] { opacity:.4; }
   .pickpreset button.mute { padding:0 12px; font-size:15px; }
   .sub { color:var(--dim); margin:-2px 0 6px; font-size:14px; }
 
@@ -1111,6 +1112,10 @@ window.addEventListener('unhandledrejection', function (e) { window.onerror('pro
 <script>
 'use strict';
 const app = document.getElementById('app'), lostBar = document.getElementById('lost');
+// A drum kit (a preset, or another drum in one place) is not loaded while the band is recorded or counted in: Superior
+// Drummer would read samples during the take (Engine::presetLoadAllowed). The Mac's preset says the same words.
+var kitRefusal = 'Not while recording: press Stop first.';
+function kitLocked() { const b = band && band.band; return !!b && (b.recording || b.countingIn); }
 let band = null, me = 0, shape = '', updaters = [], held = {}, pending = {}, dragging = 0, lastContact = Date.now();
 let lastError = 'no answer';
 let view = null, desc = null, vals = null, section = '', tick = 0;   // the plugin being edited, if any
@@ -3493,6 +3498,7 @@ function sdDrawKit(lay) {
 
 // The list of drums that can go in one place of the kit; tap one to load it there.
 function openKitChoices(st, box) {
+  if (kitLocked()) { toast(kitRefusal, true); return; }   // (the engine refuses kitDrum then: the samples would load during the take)
   closePresets();
   const pc = sdKit().find(k => k.box === box) || {};
   const cover = el('div', 'sheet'), head = el('div', 'sheethead'), list = el('div', 'sheetlist');
@@ -3515,6 +3521,7 @@ function openKitChoices(st, box) {
       text.append(el('b', '', sdName(c.name)), el('small', '', c.maker || ''));
       row.append(text, el('span', 'tick', on ? '✓' : ''));
       row.addEventListener('click', () => {
+        if (!on && kitLocked()) { toast(kitRefusal, true); closePresets(); return; }
         if (!on) {
           const now = sdKit().find(k => k.box === box) || {};
           st.swap[box] = { drum: c.drum, name: c.name, maker: c.maker || '' };
@@ -4456,10 +4463,10 @@ function drawSuperior() {
       head.append(text, move, remove);
       mine.append(head);
       if (piece && piece.kinds) {   // a cymbal: which one, and it stays that kind of cymbal whatever kit is loaded
-        const row = el('div', 'sd-mine'), t = el('div', 'sd-mine-text'), name = el('span', ''), change = el('button', '', 'Change');
+        const row = el('div', 'sd-mine'), t = el('div', 'sd-mine-text'), name = el('span', ''), change = el('button', 'kitchange', 'Change');
         const kinds = piece.kinds.join(', ').toLowerCase();
         t.append(el('b', '', pad.type ? pad.type + ' cymbal' : 'Cymbal'), name);
-        updaters.push(() => { const now = pieceOf(pad.box), sw = st.swap[pad.box]; write(name, sw ? 'Loading ' + sdName(sw.name) + '…' : now && !now.empty ? sdName(now.name) : 'Nothing there'); });
+        updaters.push(() => { const now = pieceOf(pad.box), sw = st.swap[pad.box]; change.disabled = kitLocked(); write(name, sw ? 'Loading ' + sdName(sw.name) + '…' : now && !now.empty ? sdName(now.name) : 'Nothing there'); });
         change.addEventListener('click', () => openKitChoices(st, pad.box));
         row.append(t, change);
         mine.append(row);
@@ -4600,7 +4607,8 @@ function drawSuperior() {
     headRow.append(title, status);
     act.append(actText, el('i', '', '›'));
     act.addEventListener('click', () => openKitChoices(st, sel));
-    info.append(headRow, name, maker, act);
+    const lockedAct = el('p', 'hint', kitRefusal);
+    info.append(headRow, name, maker, act, lockedAct);
     updaters.push(() => {
       const now = pieceOf(sel);
       if (!now) return;
@@ -4610,6 +4618,8 @@ function drawSuperior() {
       write(name, empty ? 'Nothing here yet' : sdName(swap ? swap.name : now.name));
       write(maker, empty ? 'This place in the kit is empty.' : [swap ? swap.maker : now.maker, !swap && now.tool && now.tool !== 'Drumsticks' ? now.tool : ''].filter(Boolean).join(' · '));
       act.classList.toggle('on', empty);
+      act.disabled = kitLocked();
+      lockedAct.style.display = kitLocked() ? '' : 'none';
       const kind = /hat/i.test(now.kind) ? 'hi-hat' : /cymbal|ride|crash|china|splash/i.test(now.kind) ? 'cymbal' : /kick|snare|tom/i.test(now.kind) ? 'drum' : 'sound';
       write(actText, empty ? 'Add a ' + kind : 'Change ' + kind);
     });
@@ -5215,7 +5225,8 @@ function showPlugin() {
     text.append(label, edited);
     sel.append(text, caret);
     const show = n => { shown = n; label.textContent = n >= 0 && desc.presets[n] ? desc.presets[n].name : 'Not a saved preset'; };
-    const choose = n => { hold(key); show(n); post({ a: 'preset', id: view.id, n }); };
+    const kit = /superior/i.test(desc.plugin);
+    const choose = n => { if (kit && kitLocked()) { toast(kitRefusal, true); return; } hold(key); show(n); post({ a: 'preset', id: view.id, n }); };
     const count = desc.presets.length;
     const arrow = (text, by) => {
       const b = el('button', 'arrow', text);
@@ -5229,7 +5240,12 @@ function showPlugin() {
       return b;
     };
     sel.addEventListener('click', () => openPresets(() => shown, choose));
+    const lockedLine = el('p', 'hint', kitRefusal);
     updaters.push(() => {
+      // a drum kit's preset waits for Stop (its samples would load during the take); an amp's or effect's does not
+      const locked = kit && kitLocked();
+      for (const b of bar.querySelectorAll('button.arrow, button.presetname')) b.disabled = locked;
+      lockedLine.style.display = locked ? '' : 'none';
       if (free(key) && now() !== shown) show(now());
       // changed since it was loaded: say so beside the name (picking the preset again puts it back)
       edited.style.display = vals && vals.presetEdited && shown >= 0 && free(key) ? '' : 'none';
@@ -5238,6 +5254,7 @@ function showPlugin() {
     bar.append(arrow('‹', -1), sel, arrow('›', 1));
     if (desc.bypass) bar.append(bypassButton());
     app.append(bar);
+    if (kit) app.append(lockedLine);
   } else if (desc.prev || desc.next || desc.bypass) {
     const bar = el('div', 'presets');
     const step = (param, label) => {
