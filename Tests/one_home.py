@@ -7,20 +7,20 @@
 #  3. The phone's own commands (the ones Assets/remote.html posts) still do what they did, and show on the desktop.
 #  4. Scenes recall what was set on the Mixes tab; Update and Save as new are only in the setlist popover.
 #  5. Mixes opens on the Main mix (tab, View > Mixes, Cmd 2) and on a player's mix only from the Mix link / "No headphones chosen".
-#  6. The band strip (Design/03-stage.md P3) at a wide window too, and 1 to 12 players at 1240 with Player settings at
+#  6. The band strip (Design/03-stage.md P3) at a wide window too, and 1 to 12 players at 1240 with their gear at
 #     380 px and at its usual width (one row; it scrolls when they do not fit, the edge buttons counting those out of sight).
 #  7. Everything set above survives a restart (autosave, then SIGTERM, then start again).
 # Silent test copy, its own data folder (Tests/lr.py); never the real app; nothing records or makes sound.
 #   python3 Tests/one_home.py
 import json, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import lr, strip
+import lr, sidebar, strip
 
 DRIVE = lr.WORK + '/drive-onehome'
 failures = []
 
-def check(what, ok):
-    print(('ok    ' if ok else 'FAIL  ') + what, flush=True)
+def check(what, ok, detail=''):
+    print(('ok    ' if ok else 'FAIL  ') + what + ('' if ok or detail == '' else ' | %s' % (detail,)), flush=True)
     if not ok: failures.append(what)
 
 def start_copy(args=()):
@@ -131,7 +131,7 @@ try:
         before_s, before_ui = snap(), (stage() if panel == 'stage' else mixes())
         # (select an instrument first, so that M would have something to mute if it still did)
         if panel == 'mixer': run('do mixertab select %d' % chan)
-        else: run('do stagetab select %d' % chan, 'wait 700', 'do stagetab settings on', 'wait 300')
+        else: run('do stagetab select %d' % chan, 'wait 700', 'wait 300')
         for key in (('P', 'G', 'I', 'shift + P', 'shift + G', 'shift + I') if panel == 'stage' else ('P', 'G', 'I', 'M', 'shift + P', 'shift + G', 'shift + I', 'shift + M')):
             for how in ('%stab key' % ('stage' if panel == 'stage' else 'mixer'), '%stab windowkey' % ('stage' if panel == 'stage' else 'mixer')):
                 ok = run('do %s %s' % (how, key))
@@ -145,7 +145,7 @@ try:
         check('%s: keys P, G, I (and M on Mixes) (panel and window) change nothing in /state (%s)' % (panel, c[:4]), not c)
         ui = stage() if panel == 'stage' else mixes()
         if panel == 'stage':
-            check('stage: ...nor the Stage (selection, Player settings shown, toolbar)', ui['selected'] == chan and ui['inspectorShown'] and [t['name'] for t in ui['toolbar']] == [t['name'] for t in before_ui['toolbar']])
+            check('stage: ...nor the Stage (selection, their gear shown, toolbar)', ui['selected'] == chan and ui['screen']['view'] == 'gear' and [t['name'] for t in ui['toolbar']] == [t['name'] for t in before_ui['toolbar']])
         else:
             check('mixes: ...nor which mix is shown, the strips or the toolbar', ui['mix'] == before_ui['mix'] and len(ui['strips']) == len(before_ui['strips']) and ui['pinned'] == before_ui['pinned'])
 
@@ -168,10 +168,8 @@ try:
     check('the Stage toolbar has no Update, Save as new, Perform, Edit or lock (%s)' % names, not any(re.match(r'(Update|Save as new|Perform|Edit|Lock)', n) for n in names))
     check('no marker row has a fader or a value (%s)' % [(r['id'], r['fader']) for m in d['markers'] for r in m['rows'] if r['fader'] is not None], all(r['fader'] is None for m in d['markers'] for r in m['rows']))
     check('no marker has a grip, plus or header drag in its dump (%s)' % sorted({k for m in d['markers'] for k in m if k in ('grip', 'plus', 'drag')}), True)
-    titles = [s['title'] for s in d['inspector']['sections']]
-    check('Player settings has no Level or Output to mixes section (%s)' % titles, 'Level' not in titles and 'Output to mixes' not in titles)
-    rows = [r for s in d['inspector']['sections'] for r in s['rows']]
-    check('...and no row for Main mix, Mute, Hears through or Open in Mixes (%s)' % rows, not any(re.search(r'Main mix|Mute|Hears through|Open in|Open Main|Output', r) for r in rows))
+    words = [i['key'] for i in d['screen']['gear']['items']]
+    check('their gear has no level, mute or mix in it: those are in the header and on the Mixes tab (%s)' % words, not any(re.search(r'level|mute|mix', k, re.I) for k in words))
 
     run('do tab mixer', 'wait 300')
     for mix in [0, Y, J]:
@@ -243,16 +241,17 @@ try:
     at_home('Mute off: Stage marker M', 'do stagetab mute %d' % chan, ['/members[%d]/rig[%d]/muted' % (Y, chan)], ('it is not muted', lambda: not rig(chan)['muted']))
 
     # live / standby
-    run('do stagetab select %d' % acoustic, 'wait 600', 'do stagetab settings on', 'wait 200')
+    run('do stagetab select %d' % acoustic, 'wait 600', 'wait 200')
     at_home('Live light on a standby instrument', 'do stagetab live %d' % acoustic, ['/members[%d]/rig[' % Y], ('acoustic live, electric on standby', lambda: rig(acoustic)['live'] and not rig(electric)['live']))
     b = snap(); run('do stagetab live %d' % acoustic, 'wait 400'); a = snap()
     check('Live light, one way: a click on a live light changes nothing (%s)' % changed(b, a)[:3], not changed(b, a) and rig(acoustic)['live'])
-    at_home('State > Standby (Player settings): the live one goes to standby', 'do stagetab state %d standby' % acoustic, ['/members[%d]/rig[' % Y], ('nothing is live for Yash', lambda: not rig(acoustic)['live'] and not rig(electric)['live']))
+    at_home('State > Standby (their gear): the live one goes to standby', 'do stagetab state %d standby' % acoustic, ['/members[%d]/rig[' % Y], ('nothing is live for Yash', lambda: not rig(acoustic)['live'] and not rig(electric)['live']))
     at_home('State > Live', 'do stagetab state %d live' % electric, ['/members[%d]/rig[' % Y], ('the electric is live, the acoustic on standby', lambda: rig(electric)['live'] and not rig(acoustic)['live']))
     b = snap(); run('do stagetab state %d live' % electric, 'wait 300'); check('State > Live on the live one: no change', not changed(b, snap()))
-    # the list's word in Player settings is State's other face: same rule, same one change
-    at_home('Player settings list: a click on "live" puts it on standby', 'do stagetab liststate %d' % electric, ['/members[%d]/rig[' % Y], ('nothing is live for Yash', lambda: not rig(electric)['live'] and not rig(acoustic)['live']))
-    at_home('Player settings list: a click on "standby" makes it live', 'do stagetab liststate %d' % electric, ['/members[%d]/rig[' % Y], ('the electric is live again', lambda: rig(electric)['live'] and not rig(acoustic)['live']))
+    # the list's word in their gear is State's other face: same rule, same one change
+    run('do stagetab select %d' % electric, 'wait 400'); run('do stagetab live %d' % electric, 'wait 400')
+    at_home('Make live, in their gear', 'do stagetab screen gear press live %d' % acoustic, ['/members[%d]/rig[' % Y], ('the acoustic is live', lambda: rig(acoustic)['live'] and not rig(electric)['live']))
+    run('do stagetab live %d' % electric, 'wait 400')
 
     # a standby instrument's levels: still set at their one home, the Mixes tab, and only there
     run('do tab mixer', 'do mixertab mix 0', 'wait 300')
@@ -264,28 +263,22 @@ try:
             ('the acoustic is live at -14, -19 in John\'s mix', lambda: rig(acoustic)['live'] and near(rig(acoustic)['db'], -14) and near(sends(J)[acoustic], -19)))
     run('do stagetab live %d' % electric, 'do tab mixer', 'do mixertab mix 0', 'do mixertab fader %d 0' % acoustic, 'do mixertab mix %d' % J, 'do mixertab fader %d 0' % acoustic, 'do tab stage', 'wait 300')
 
-    # input and plugin: Player settings only
+    # input and plugin: their gear only
     cur_in = rig(electric)['input']
-    at_home('Source > No input (Player settings)', 'do stagetab pick input %d No input' % electric, ['/members[%d]/rig[%d]/' % (Y, electric)], ('input -1', lambda: rig(electric)['input'] == -1))
+    at_home('Source > No input (their gear)', 'do stagetab pick input %d No input' % electric, ['/members[%d]/rig[%d]/' % (Y, electric)], ('input -1', lambda: rig(electric)['input'] == -1))
     run('do stagetab pick input %d %s' % (electric, 'Input 1'), 'wait 400')
     print('      input after choosing "Input 1":', rig(electric)['input'], '(was %s)' % cur_in)
 
-    # the Add player sheet's Hears through
-    n0 = len(state()['members'])
-    run('do stagetab sheet on', 'wait 900', 'do stagetab sheet tile 1', 'do stagetab sheet name Zed', 'wait 200')
-    opts = None
-    run('do stagetab sheet hears No headphones chosen')
-    run('do stagetab sheet add', 'wait 800')
+    # a new player: added with one click, no headphones chosen unless an output is free; nobody else changes
+    sidebar.add(run, 'Acoustic', 'Zed')
     z = next((m for m in state()['members'] if m['name'] == 'Zed'), None)
-    check('Add player sheet: Zed added, hearing through "No headphones chosen" (output %s)' % (z or {}).get('mix', {}).get('output'), z is not None and z['mix']['output'] == -1)
+    check('Add player: Zed is added', z is not None)
     if z:
         Z = z['id']
+        run('do stagetab pick hears %d -1' % Z, 'wait 300')
+        check('...hearing through nothing (%s)' % member(Z)['mix']['output'], member(Z)['mix']['output'] == -1)
         run('do stagetab remove %d now' % Z, 'wait 400')
         check('...and removed again (no Mix link left behind)', member(Z) is None and all(Z not in sends(m['id']) for m in state()['members']))
-        run('do stagetab sheet on', 'wait 900', 'do stagetab sheet tile 1', 'do stagetab sheet name Zed', 'do stagetab sheet hears %s' % 'Outputs', 'do stagetab sheet add', 'wait 800')
-        z2 = next((m for m in state()['members'] if m['name'] == 'Zed'), None)
-        print('      sheet "Hears through" choosing text "Outputs" gave output', None if z2 is None else z2['mix']['output'])
-        if z2: run('do stagetab remove %d now' % z2['id'], 'wait 400')
 
     # Copy mix from, undo
     run('do tab mixer', 'do mixertab mix %d' % J, 'wait 300')
@@ -430,8 +423,8 @@ try:
           got[0] == outs[2] and got[1] and near(got[2], -8) and near(got[3], -12) and near(got[4], -26))
     run('do tab stage', 'wait 300')
     d = stage()
-    check('restart: nobody selected, Player settings closed (it opens with a selection, owner 2026-12-08), the toolbar as before (%s, %s)' % (d['selected'], d['inspectorShown']),
-          d['selected'] == 0 and not d['inspectorShown'] and not any(t['name'] in ('Update', 'Save as new...') for t in d['toolbar']))
+    check('restart: nobody selected, no gear open (it opens with a selection, owner 2026-12-08), the toolbar as before (%s, %s)' % (d['selected'], d['screen']['open']),
+          d['selected'] == 0 and not d['screen']['open'] and not any(t['name'] in ('Update', 'Save as new...') for t in d['toolbar']))
 finally:
     lr.stop(); time.sleep(1)
 
@@ -467,12 +460,12 @@ try:
     lone = [m['player'] for m in d['markers']]
     run('do stagetab floor', 'wait 700')
     d = stage()
-    check('a click on empty floor deselects and closes Player settings; the room is the whole width (%s, %s, %d)' % (d['selected'], d['inspectorShown'], d['room']['w']),
-          d['selected'] == 0 and not d['inspectorShown'] and d['room']['w'] == 2200)
+    check('a click on empty floor deselects and closes their gear; the room is the whole width (%s, %s, %d)' % (d['selected'], d['screen']['open'], d['room']['w']),
+          d['selected'] == 0 and not d['screen']['open'] and d['room']['w'] == 2200)
 finally:
     lr.stop(); time.sleep(1)
 
-# ---------------------------------------------------------------- 6b. the narrowest window, the widest Player settings, an old stage-view.xml, more than eight players
+# ---------------------------------------------------------------- 6b. the narrowest window, the widest their gear, an old stage-view.xml, more than eight players
 def lane_sweep(label, most):
     """1 to `most` players: the band strip's rule (Tests/strip.py) at every count. The app allows more than eight players (the ninth on has no mix)."""
     d = stage()
@@ -496,13 +489,12 @@ pid = int(open(lr.WORK + '/pid').read())
 try:
     run('do tab stage', 'wait 600')
     d = stage()
-    check('an old stage-view.xml (editing, lockLevels) starts fine: Stage shown, no mode in the dump, Player settings closed (nobody selected)', alive(pid) and not d['inspectorShown'] and 'mode' not in d and 'editing' not in d)
-    run('do stagetab select %d' % d['markers'][0]['player'], 'wait 600', 'do stagetab settings on', 'wait 300')
+    check('an old stage-view.xml (editing, lockLevels) starts fine: Stage shown, no mode in the dump, no gear open (nobody selected)', alive(pid) and not d['screen']['open'] and 'mode' not in d and 'editing' not in d)
+    run('do stagetab select %d' % d['markers'][0]['player'], 'wait 600', 'wait 300')
     d = stage()
-    check('...it opens beside a player (%s)' % d['inspector']['rect'], d['inspectorShown'])
-    check('...and its width is kept: Player settings %d px wide' % d['inspector']['rect']['w'], d['inspector']['rect']['w'] >= 370)
-    d = lane_sweep('1240 wide Player settings', 12)
-    check('...twelve players at 1240 with Player settings at 380 px: one row that scrolls, %d out of sight counted at the edges' % (d['strip']['hiddenLeft'] + d['strip']['hiddenRight']),
+    check('...a player\'s gear opens', d['screen']['view'] == 'gear')
+    d = lane_sweep('1240 wide, a player open', 12)
+    check('...twelve players at 1240 with their gear at 380 px: one row that scrolls, %d out of sight counted at the edges' % (d['strip']['hiddenLeft'] + d['strip']['hiddenRight']),
           d['strip']['hiddenLeft'] + d['strip']['hiddenRight'] > 0)
 finally:
     lr.stop(); time.sleep(1)
@@ -515,8 +507,7 @@ start_copy(args=('--size', '1240', '760'))
 pid = int(open(lr.WORK + '/pid').read())
 try:
     run('do tab stage', 'wait 600')
-    run('do stagetab select %d' % stage()['markers'][0]['player'], 'wait 600', 'do stagetab settings on', 'wait 300')
-    print('      Player settings at its usual width: %d px' % stage()['inspector']['rect']['w'])
+    run('do stagetab select %d' % stage()['markers'][0]['player'], 'wait 600', 'wait 300')
     lane_sweep('1240', 12)
 finally:
     lr.stop(); time.sleep(1)

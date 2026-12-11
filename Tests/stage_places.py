@@ -13,8 +13,8 @@
 #     (members.xml), a restart, and a session saved for the older room (woodroom-a), seated again with a backup of its own,
 #     session.xml.before-woodroom-b.
 #     Also: the backup that cannot be made (session.xml is then left alone, also at quit); saved players from before places.
-#  3. Player settings' Stands at (its one list in strip order, choosing one, the "Every place is taken..." line) and the Add
-#     player sheet's place line, read through `do stagetab ...`.
+#  3. Stands at in a player's gear (its one list in strip order, choosing one, the "Every place is taken..." line) and where
+#     a new player stands, read through `do stagetab ...`.
 #  4. The real band's own session, as Tests/lr.py copies it (fresh_band; the real folder is only read): migrated with everyone at a
 #     place that takes them, nobody twice, the backup made. What it gives is printed for the owner to see.
 #
@@ -24,7 +24,7 @@
 import json, os, shutil, subprocess, sys, time
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import lr
+import lr, sidebar
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OLD = HERE + '/fixtures/stage_old_session.xml'
@@ -436,19 +436,18 @@ def saved_player_test():
         lr.stop(); time.sleep(1.0)
 
 def stage_tests():
-    print('-- Player settings > Stands at, and the Add player sheet\'s line')
+    print('-- Stands at, in their gear, and where a new player stands')
     lr.fixture_band(OLD)
     start_copy()
     try:
         d = places()
         yash, lee = by_name(d)['Yash']['id'], by_name(d)['Lee']['id']
-        run('do stagetab select %d' % yash, 'wait 600', 'do stagetab settings on', 'wait 200')   # (beside the player's screen: revision S)
+        run('do stagetab select %d' % yash, 'wait 600', 'wait 200')   # (beside the player's screen: revision S)
         s = stage_dump()
-        ins = s.get('inspector', {})
-        check('Player settings shows Stands at: Front left', ins.get('standsAt') == 'Front left', ins.get('standsAt'))
-        check('...with its help line', ins.get('standsAtHelp', '').startswith('Where Yash stands in the room. Left and right are as you see the band in the whole room. Only the picture: nothing about the sound changes.'), ins.get('standsAtHelp'))
-        check('...no note while Yash is in the room', ins.get('note') == '')
-        check('...Stands at sits under the name and above the instrument list', ins['standsAtRect']['y'] < ins['rowsTop']['y'], (ins.get('standsAtRect'), ins.get('rowsTop')))
+        k = sidebar.items(s)
+        check('their gear shows Stands at: Front left', k['stands at']['text'] == 'Front left', k['stands at'])
+        check('...with its help line', k['stands at']['help'].startswith('Where Yash stands in the room. Only the picture.'), k['stands at']['help'])
+        check('...no note while Yash is in the room', 'Every place is taken' not in s['screen']['gear']['text'])
         run('do stagetab standsat %d' % yash)
         rows = [r.split('|') for r in stage_dump()['places']]
         check('the menu has no titles and one row per floor place, in the strip\'s order, Front left ticked',
@@ -461,7 +460,7 @@ def stage_tests():
         check('a drummer\'s menu has one row, Drum riser', [r.split('|')[0] for r in stage_dump()['places']] == ['Drum riser'], stage_dump()['places'])
         run('do stagetab standsat %d l1' % yash)
         s = stage_dump()
-        check('choosing Back left moves Yash (a swap with John)', stations(places())['Yash'] == 'l1' and s['inspector']['standsAt'] == 'Back left')
+        check('choosing Back left moves Yash (a swap with John)', stations(places())['Yash'] == 'l1' and sidebar.items(s)['stands at']['text'] == 'Back left')
         check('...and says so, with the undo key', s['said'].startswith('Yash now stands at Back left.') and 'Cmd Z: undo' in s['said'], s['said'])
         f = DRIVE + '/window.json'
         run('do stagetab windowdump ' + f)
@@ -479,12 +478,11 @@ def stage_tests():
         d = places()
         ben = [p for p in d['players'] if p['notInRoom']][0]
         lr.cmd(a='renameMember', owner=ben['id'], name='Ben', wait=0.3)
-        run('do stagetab select %d' % ben['id'], 'wait 600', 'do stagetab settings on', 'wait 200')
-        ins = stage_dump()['inspector']
-        check('Stands at reads "Not in the room"', ins['standsAt'] == 'Not in the room', ins['standsAt'])
+        run('do stagetab select %d' % ben['id'], 'wait 600', 'wait 200')
+        s = stage_dump(); k = sidebar.items(s)
+        check('Stands at reads "Not in the room"', k['stands at']['text'] == 'Not in the room', k['stands at'])
         check('...with "Every place is taken. Ben still plays, hears and records as normal." under it',
-              ins['note'] == 'Every place is taken. Ben still plays, hears and records as normal.', ins['note'])
-        check('...the note sits between Stands at and the instruments', ins['noteRect'] and ins['standsAtRect']['y'] < ins['noteRect']['y'] < ins['rowsTop']['y'], (ins.get('noteRect'), ins.get('rowsTop')))
+              'Every place is taken. Ben still plays, hears and records as normal.' in s['screen']['gear']['text'])
         run('do stagetab standsat %d' % ben['id'])
         rows = [r.split('|') for r in stage_dump()['places']]
         last = rows[-1]
@@ -499,35 +497,22 @@ def stage_tests():
                 'shot ' + lr.WORK + '/places-ben-menu.png', 'do stagetab quiet')
             print('   pictures:', lr.WORK + '/places-ben.png', lr.WORK + '/places-ben-menu.png')
 
-        # the Add player sheet's line (Q11)
-        line = lambda: stage_dump()['sheetState']['placeLine']
-        run('do stagetab select none', 'wait 700', 'do stagetab sheet on', 'do stagetab sheet tile 1')
-        sh = stage_dump()['sheetState']
-        check('Add player with the floor full: "Not in the room: every place is taken. ... still plays, hears and records as normal."',
-              sh['placeLine'].startswith('Not in the room: every place is taken.') and sh['placeLine'].endswith('still plays, hears and records as normal.'), sh['placeLine'])
-        check('...the line sits in the right column, above the footer', sh['placeLineRect']['y'] + sh['placeLineRect']['h'] <= sh['cardRect']['y'] + sh['cardRect']['h'] - 52, (sh['placeLineRect'], sh['cardRect']))
-        run('do stagetab sheet tile 0', 'do stagetab sheet name Max')
-        check('a second drummer: "Not in the room: the drum riser is taken. Max still plays, hears and records as normal."',
-              line() == 'Not in the room: the drum riser is taken. Max still plays, hears and records as normal.', line())
-        run('do stagetab sheet off')
+        # a new player: where they stand is seen in the room, and said in their gear (T7)
         for p in places()['players']:      # those not in the room go, then Sam: Front right is the only free place
             if p['notInRoom'] and p['name'] != 'Ben': lr.cmd(a='removeMember', owner=p['id'], wait=0.3)
         lr.cmd(a='removeMember', owner=ben['id'], wait=0.3)
         lr.cmd(a='removeMember', owner=by_name(places())['Sam']['id'], wait=0.3)
-        run('do stagetab sheet on', 'do stagetab sheet tile 4', 'do stagetab sheet name Zoe')
-        check('a keyboard player: "Stands at: Front right"', line() == 'Stands at: Front right', line())
-        run('do stagetab sheet wish d1')
-        check('opened from the riser: "The drum riser is for a drummer, so Zoe stands at Front right."', line() == 'The drum riser is for a drummer, so Zoe stands at Front right.', line())
-        run('do stagetab sheet tile 5', 'do stagetab sheet name Zoe', 'do stagetab sheet wish r2')
-        check('a singer opened from the free Front right: "Stands at: Front right (the place you clicked)"', line() == 'Stands at: Front right (the place you clicked)', line())
-        run('do stagetab sheet add')
-        time.sleep(0.5)
-        check('...and Add puts Zoe there', stations(places()).get('Zoe') == 'r2', stations(places()))
+        sidebar.add(run, 'Vocals', 'Zoe', place='r2')
+        check('a singer added from the free Front right stands there', stations(places()).get('Zoe') == 'r2', stations(places()))
+        sidebar.add(run, 'Keys', 'Max', finish=False)
+        check('one more, with the floor full: their gear says so, and that they play as normal', 'Every place is taken. Max still plays, hears and records as normal.' in stage_dump()['screen']['gear']['text'])
+        lr.cmd(a='removeMember', owner=by_name(places())['Max']['id'], wait=0.3)
+        sidebar.add(run, 'Drums', 'Max')
+        check('a second drummer is not in the room: the riser is taken', [p['notInRoom'] for p in places()['players'] if p['name'] == 'Max'] == [True])
+        lr.cmd(a='removeMember', owner=by_name(places())['Max']['id'], wait=0.3)
         lr.cmd(a='removeMember', owner=by_name(places())['Mason']['id'], wait=0.3)
-        run('do stagetab sheet on', 'do stagetab sheet tile 0', 'do stagetab sheet name Max', 'do stagetab sheet wish l3')
-        check('a drummer opened from a floor place: "Drummers stand at the drum riser, so Max stands at the Drum riser."',
-              line() == 'Drummers stand at the drum riser, so Max stands at the Drum riser.', line())
-        run('do stagetab sheet off')
+        sidebar.add(run, 'Drums', 'Max', place='l3')
+        check('a drummer added from a floor place stands at the drum riser', stations(places()).get('Max') == 'd1', stations(places()))
     finally:
         lr.stop(); time.sleep(1.0)
 

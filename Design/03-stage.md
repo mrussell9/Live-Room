@@ -10,32 +10,33 @@ Mockups: `Design/mockups/rig-screen.html` (revision S: the still room and a play
 
 ## Revision T (2026-12-10): the equipment room
 
-**Proposed,** to be built straight away. Mockup: `Design/mockups/equipment-room.html`. Its room is a stand-in made of old pictures; nothing of it is to be shown to the owner as the result. Where T and S differ, T wins (T11).
+**Agreed with the coordinator on 2026-12-10, reviewed by the beginner-advocate the same day (their points are worked in; the mockup is older than them), and being built.** Mockup: `Design/mockups/equipment-room.html`. Its room is a stand-in made of old pictures; nothing of it is to be shown to the owner as the result. Where T and S differ, T wins (T11).
 
 The owner asked for an equipment room "that happens when you click player", "the same room for everyone", where "you can change gear and the sidebar comes up"; then: "the gear in the background shouldn't be clickable, just there to add atmosphere. The sidebar should be used to pic and choose gear". Plugins always open inside Live Room. Decided by the coordinator from that: the player's own gear can be clicked; a double-click goes straight to the plugin; one small button pops a plugin out; Add player happens here; the Stage first, the Studio second.
 
 ### T1. Three views, one row
 
 ```
-Whole room   →   Gear (the equipment room)   →   Plugin
+Whole room   →   Gear (the equipment room)   →   Sound (the plugin)
 ```
 
 | View | Shows | How one gets there |
 |---|---|---|
 | **Whole room** | S8, unchanged | The app opens here. **‹ Whole room**, Escape |
 | **Gear** | The equipment room with this player's gear at the front, the sidebar beside it, the thin strip | Click a player: gear, tag or strip card |
-| **Plugin** | Their plugin, the full width, the thin strip (S2) | Double-click a player · **Plugin** on their strip card · their amp, kit, keyboard or microphone in the equipment room · **Open plugin** in the sidebar · **Plugin** in the header |
+| **Sound** | Their plugin, the full width, the thin strip (S2) | Double-click a player · **Sound** on their strip card · their amp, kit, keyboard or microphone in the equipment room · **Open plugin** in the sidebar · **Sound** in the header |
 
-- The header (32) has **‹ Whole room**, the player's name, and the switch **Gear | Plugin**. It is the same bar in both views.
-- **Changing player in the strip keeps the view:** Gear stays Gear, Plugin stays Plugin. A player with no plugin shows Gear, and the next player with one shows Plugin again.
-- **A double-click does not make the single click wait.** The first click starts the slide to Gear; a second within the system's double-click time, on the same player, goes on to Plugin.
+- The Stage's toolbar (scenes, click, tempo, song, Record take) stays above, as in S2. The mockup leaves most of it out.
+- The header (32) is the same bar in both views: **‹ Whole room**, the player's name, the switch **Gear | Sound**; at the right their mix, **In the Main mix** with its level (S14, the owner's). In both views it has the instruments' tabs with **M** inside the shown one (S3). In Sound it also has the plugin's name, **Preset** (S14) and **Own window**, which reads **Open full size** when the plugin is drawn smaller than it is.
+- **Changing player in the strip keeps the view:** Gear stays Gear, Sound stays Sound. A player with no plugin shows Gear, and the next player with one shows Sound again.
+- **A double-click does not make the single click wait.** The first click starts the slide to Gear; a second within the system's double-click time, on the same player, goes on to Sound.
 - The slides are S2's (a picture slides, never the live plugin; a fade with Reduce Motion).
 
 ### T2. Clicks
 
 | I want to | Revision S, as built | T |
 |---|---|---|
-| Change my sound (open my plugin) | 1 | **1 double-click**, or 1 click on **Plugin** on my card |
+| Change my sound (open my plugin) | 1 | **1 double-click**, or 1 click on **Sound** on my card |
 | Go to another player's plugin, a plugin being open | 1 | **1** |
 | Choose another preset, the plugin being open | 2 | **2** |
 | Choose another plugin, from the whole room | 3 | **3** (player, Change..., the plugin) |
@@ -44,11 +45,11 @@ Whole room   →   Gear (the equipment room)   →   Plugin
 | Add a player, the rest later | 3 | **2** (Add player, what they play). A saved player: 2 |
 | Add a player ready to play | 9 | **9** (the same, then plugin 2, input 2, headphones 2, Done) |
 
-The price: opening a plugin from the room is a double-click instead of a click. That is why the card has a **Plugin** button: a double-click alone is something a beginner never finds.
+The price: opening a plugin from the room is a double-click instead of a click. That is why the card has a **Sound** button: a double-click alone is something a beginner never finds.
 
 ### T3. The room
 
-One still picture, the same for everyone: racks of guitars and basses, amps, cases, microphones, darker than the front. **Scenery only:** no hover, no click, no highlight, no tooltip, and it need not match what can be chosen.
+One still picture, the same for everyone: racks of guitars and basses, amps, cases, microphones, darker than the front. **Scenery only:** no click, no highlight, no other cursor, and it need not match what can be chosen. Pointing at it changes only the help line: "Just scenery. Choose Yash's gear on the right."
 
 **At the front, the player's own gear,** lit best:
 
@@ -58,12 +59,18 @@ One still picture, the same for everyone: racks of guitars and basses, amps, cas
 | Right | Up to two other guitars or basses of theirs |
 | Left | Their own microphone, when they are not a singer |
 
-Anything more is only in the sidebar's list. The pictures follow the live room's rules: `itemFor`, `ampItemFor`, and the plain amp for a plugin we have no picture of. An acoustic has no amp.
+Anything more is only in the sidebar's list. The pictures follow the live room's rules: `itemFor`, `ampItemFor`, and the plain amp for a plugin we have no picture of.
+
+**Three rules, the same in both rooms** (from the architect, 2026-12-10; `docs/stage-photoreal-plan.md` 10.4):
+
+1. **Amp, pedalboard and leads are one rig.** The board and the leads show only together, and only with the plugin's own amp and an instrument on the stand. Hiding the amp hides them too. A plugin we have no picture of gets the plain amp and no board.
+2. **In the live room a place shows a keyboard or a guitar's rig, never both.** The live instrument decides; with nothing live, the player's first of the two. The one stand shows the live guitar or bass, else the one the amp belongs to, else the first.
+3. **An acoustic's amp follows its plugin.** Without a plugin it has none. Played through a plugin with an amp, it shows that rig.
 
 | Action on the player's gear | Result |
 |---|---|
 | Point at it | The 1 pt outline, as in the live room |
-| Click the amp, kit, keyboard or singer's microphone | Their plugin. With none: the sidebar's plugin list |
+| Click the amp, kit, keyboard or singer's microphone | Their plugin. With none: the sidebar's plugin list (help line: "Click the amp to choose a plugin.") |
 | Click the guitar or bass shown in the centre | Nothing. It is chosen already |
 | Click another instrument | It comes to the centre and the sidebar shows it. It does not go live |
 
@@ -82,29 +89,30 @@ Nothing is dragged here.
 
 | Section | Holds | From |
 |---|---|---|
-| **Instruments** | A row for each instrument and microphone: picture, name, plugin, **Live** or **Make live**. **+ Add** | Player settings' list, the header's tabs |
-| | Under the rows, for a guitar, bass or kit: the pictures it can have. "Only how it looks in the room." | New (T9) |
-| **Plugin** | Picture, name, maker. **Open plugin** · **Change...** · Preset · Amp colour or Amp shown · Drum pads..., Hi-hat pedal... (drums) | Player settings, the header's Sound menu |
+| **Instruments** | A row for each instrument and microphone: picture, name, plugin, **Live** or **Make live**. **+ Add instrument** | Player settings' list |
+| | Inside the chosen one's row, for a guitar, bass or kit, headed **How it looks:** the pictures it can have, and Amp colour or Amp shown. After a click: "Only the picture changed. The sound is the same." | New (T9); Player settings |
+| **Sound** | Picture, name, maker. **Open plugin** · **Change...** · **Put Tone King Imperial MKII X back** · Preset · Drum pads..., Hi-hat pedal... (drums) | Player settings, the header's Sound menu |
 | **Input** | The menu, and a meter | Player settings |
-| *The player's name* | Name · Stands at · Headphones · Save player · **Remove *Name*...** | Player settings; Headphones was only in Mixes |
+| **Headphones** | The menu. Directly under Input, so that the smallest window shows both | Was only in Mixes |
+| *The player's name* | Name · Stands at · Save player · **Remove *Name*...** While adding, Name stands first of all | Player settings |
 
 - **Instrument name and Standby:** double-click a row to rename it; right-click for Rename, Put on standby and Remove. Standby is also the menu behind the word **Live**, so nothing is only under a right-click.
-- **One home.** A setting is never on screen twice. Preset is in the sidebar in Gear and in the header in Plugin, where there is no sidebar. Choosing a plugin is only ever the sidebar's list.
-- **One exception, on purpose: Headphones.** The Mixes tab keeps Hears through, because a mixer is where a professional looks for an output. Both are the same menu.
+- **One home.** A setting is never on screen twice. Preset is in the sidebar in Gear and in the header in Sound, where there is no sidebar. Choosing a plugin is only ever the sidebar's list.
+- **One exception, agreed: Headphones.** The Mixes tab keeps Hears through, because a mixer is where a professional looks for an output. Both are the same menu.
 - **What is missing is orange** here as in S3.1, and the same links lead here: Choose an input, Choose headphones, Choose a plugin.
 
 **The plugin list** takes the sidebar's place: **‹ Electric**, a search field with the cursor in it, then rows of 52 with a picture, the name and the maker.
 
-- **Made for electric** first; below it **Other plugins**, when **Show every amp and effect plugin** is ticked at the foot. (Today's "Allow any plugin on guitars, basses and vocals", which leaves the Settings menu.) Then **No plugin**.
+- **Made for electric** first; below it **Other plugins**, when **Show every amp and effect plugin** is ticked at the foot. (Today's "Allow any plugin on guitars, basses and vocals", which leaves the Settings menu.) Then **No plugin**: "No amp or effects: the plain sound."
 - A plugin we have no picture of gets a plain rack unit and its name. Our pictures carry no makers' names; our text does.
-- One click chooses and goes back to the sidebar. Up, Down and Return do the same from the search field. Escape goes back without choosing.
+- One click chooses. **The list stays open,** so that several can be tried; **‹ Electric** or Escape goes back. Up, Down and Return do the same from the search field.
 - Nothing found: "No plugin by that name." No plugin of the kind on this Mac: "No plugins for drums on this Mac. Install one, then press Look for new plugins." [**Look for new plugins**] (today's rescan).
 
 ### T6. Changing a plugin never loses a sound
 
-Today `assignPlugin` throws the old plugin's settings away. **Wanted from the engine:** before a person's choice replaces a plugin that is running, keep its settings with the instrument, one set per plugin, saved with the band. Choosing that plugin again, or **Put it back**, restores them. Its row then says "settings kept".
+Today `assignPlugin` throws the old plugin's settings away. **Wanted from the engine:** before a person's choice replaces a plugin that is running, keep its settings with the instrument, one set per plugin, saved with the band. Choosing that plugin again, or **Put it back**, restores them. Its row then says "settings kept". **Put ... back** stands on the Sound card until the next change of plugin, not only in the help line.
 
-**Until that is in, the app asks first:** "Change Yash's plugin? The settings of Tone King Imperial MKII X are lost unless you save them as a preset in the plugin." [Cancel] [**Change**].
+Being built by the architect and plugin-host. **Until it is in, the app asks first:** "Change Yash's plugin? The settings of Tone King Imperial MKII X are lost unless you save them as a preset in the plugin." [Cancel] [**Change**].
 
 **Two players with the same guitar** is fine: it is only a picture, and the engine allows it. Nothing is ever "taken".
 
@@ -113,10 +121,11 @@ Today `assignPlugin` throws the old plugin's settings away. **Wanted from the en
 **+ Add player,** or a free place in the live room, opens the equipment room with an empty front. This **replaces the Add player sheet.**
 
 1. The sidebar asks "**What do they play?**": Electric, Acoustic, Bass, Drums, Keys, Vocals. Below: **Saved players**. [**Cancel**]
-2. A click adds them, at once and for real, and their gear appears. The sidebar is now the ordinary one, with the name field ready to type in and a bar at the top: "**Choose an input and headphones.**" [**Done**]. The rest is the same as for anybody, so there is nothing to learn twice, and they hear themselves while they set up.
-3. The bar counts down to "**Sam is ready to play.**" Done goes to the whole room. So does leaving early: the player stays, with S3.1's warning.
+2. A click adds them, at once and for real, and their gear appears. The sidebar is now the ordinary one, with Name first and ready to type in, and an orange bar at the top: "Choose **a plugin**, **an input** and **headphones**." Each of those words goes to its field. [**Finish later**]
+   A guitar or bass without a plugin has no amp sound, and keys and drums have none at all, so for them the plugin is asked for too. Live Room never chooses it for them. A singer or an acoustic is not asked.
+3. When nothing is missing: "**Play something: the bar should move.**" Only when sound has come in: "**Sam is ready to play.**" [**Done**]. Done goes to the whole room. So does leaving early: the player stays, with S3.1's warning.
 
-- The defaults, the place they get and the full room are S8's. A drummer gets the riser.
+- The defaults, the place they get and the full room are S8's. A drummer gets the drum riser.
 - To take it back: **Remove Sam...**, which does not ask again while the bar is showing.
 - The empty band's first screen leads here too.
 
@@ -124,10 +133,11 @@ Today `assignPlugin` throws the old plugin's settings away. **Wanted from the en
 
 | State | Here |
 |---|---|
-| **Recording, or counting in** | Gear and Plugin can be looked at, and plugins played with. The sidebar begins "Recording. Press Stop to change gear." Grey: + Add, Make live, the pictures, Change..., Preset, Stands at, Input, Remove. Not grey: Open plugin, names, and Headphones where the Mixes tab allows it. + Add player is grey in the toolbar |
+| **Recording, or counting in** | Gear and Sound can be looked at, and plugins played with. The sidebar begins "Recording. Press Stop to change gear." Grey: + Add instrument, Make live, How it looks, Change..., Put back, Preset, Input, Stands at, Remove. Not grey: Open plugin, names, and Headphones where the Mixes tab allows it. + Add player is grey in the toolbar |
 | **Plugin failed or missing** | Its card is orange with S7's sentence and [**Load it again**] or [**Choose another...**]. The amp stays in the picture |
-| **No plugin** | **Plugin** in the header is grey. The card: "No plugin. Heard as it comes in." [**Choose a plugin...**]. Keys and drums: "No sound yet." S6's screen is no longer needed |
-| **Popped out** | S5. The sidebar's button reads **Bring it to the front** |
+| **No plugin** | **Sound** in the header is grey. The card: "No plugin. No amp or effects: the plain sound." [**Choose a plugin...**]. Keys and drums: "No sound yet." S6's screen is no longer needed |
+| **In its own window** | S5. The sidebar's button reads **Bring it to the front** |
+| **Superior Drummer does not fit** | It takes no size from Live Room. It shows at full size, cut off, under one line: "Superior Drummer is taller than this space. In its own menu, choose View, then Scale, then 90 %." The number is the largest of its own steps (50, 70, 80, 90, 100...) that fits the space without the line. When its Scale cannot be told: "then a smaller number". When no step fits: "Click Own window, above, to see all of it." The line goes as soon as it fits. The plugin remembers the Scale itself, and uses it in Ableton Live on the same Mac too |
 | **Changed from a phone or scene** | The picture and the sidebar follow, with the outline (T4) |
 | **The player is removed** | The whole room |
 | **The room's pictures are missing** | The same front on a plain dark ground. The sidebar does not depend on the picture |
@@ -148,7 +158,7 @@ Until the pictures come, a test copy draws the front from plain blocks with name
 Today each effect opens its own window (`EffectWindow`). Instead it opens in a panel at the **bottom of the Studio, below the tracks,** so that the track being worked on stays in sight.
 
 - **The track scrolls into view above the panel** and stays selected. The timeline never gets smaller than the ruler and that track.
-- The panel: a 32 header (the track, **Bigger**, **Pop out**, **Close**), and the track's effects in the order the sound passes. **One is open and shows its plugin;** the others are folded to a 30 column with their light and name. Click one to open it instead. This is `06-studio-lower.md` 4's chain with the real plugin in the device's body, in place of our own list of its settings.
+- The panel: a 32 header (the track, **Bigger**, **Own window**, **Close**), and the track's effects in the order the sound passes. **One is open and shows its plugin;** the others are folded to a 30 column with their light and name. Click one to open it instead. **How one gets there:** a click on an effect's name, in the track's effects menu or its mixer strip, opens the panel with that effect. Add effect opens the new one there. This is `06-studio-lower.md` 4's chain with the real plugin in the device's body, in place of our own list of its settings.
 - It starts as high as the plugin needs, up to 56 % of the window. Drag its top edge, or **Bigger**, for the most there is. A plugin that resizes is fitted. One that does not and is still too high is scrolled inside the panel: **to be tried by plugin-host.**
 - Another track selected: its open effect shows, or its first. A track without effects: "No effects on Lead vocals." [**Add effect**]
 - A MIDI track's plugin is its player's. It opens here as any other; Superior Drummer (always 1190 x 805) is too high, so there the panel says "Superior Drummer 3 needs more room." [**Open it on the Stage**], and the Stage's header then has **‹ Studio**.
@@ -159,14 +169,12 @@ Today each effect opens its own window (`EffectWindow`). Instead it opens in a p
 | S | Now |
 |---|---|
 | S1, S8: a click on a player opens their plugin; a double-click is the same | T1 |
-| S3: the header's Sound menu, the instruments' tabs in Gear, Player settings' button, Own window | The sidebar; the tabs stay in Plugin; **Pop out** |
+| S3: the header's Sound menu and Player settings' button | The sidebar. The tabs and Own window stay in the header |
 | S4: Player settings beside the plugin | Only in Gear. The plugin always has the full width |
 | S6: a screen for a player without a plugin | Gear |
 | S8: the Add player sheet | T7 |
 
 Kept: S2's height and strip, S3.1's warnings, S5, S7's plugin states, S9 to S13.
-
-**For the beginner-advocate:** the words Gear, Plugin, Pop out and Make live; whether a beginner finds the plugin from the Gear view; the plugin list; Add player without a sheet.
 
 ---
 
@@ -425,7 +433,7 @@ A plugin that has been clicked holds the keyboard. Measured: keys the Neural DSP
 | Under the pointer | Help line |
 |---|---|
 | Gear, whole room | ***Yash's electric,*** through Tone King Imperial MKII X. · Click: open it · Drag: move Yash to another place |
-| Tag, whole room | ***Yash.*** Stands at Front left. *Warning, if any.* · Click: open their sound · Drag: move |
+| Tag, whole room | ***Yash.*** Stands at Front left. *Warning, if any.* · Click: their gear · Double-click: their sound · Drag: move |
 | Whole room | **Whole room.** Back to the whole band. · Click |
 | An instrument's tab | ***Acoustic,*** on standby. · Click: show it here (it does not go live) |
 | Make live | **Make live.** The acoustic sounds instead of the electric. · Click |

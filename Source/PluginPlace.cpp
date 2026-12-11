@@ -1,4 +1,5 @@
 #include "PluginPlace.h"
+#include "PluginScreen.h"
 #include "Engine.h"
 #include "MainComponent.h"
 
@@ -103,4 +104,11 @@ private:
 };
 }
 
-std::unique_ptr<PluginPlace> PluginPlace::make (Engine& engine)   { return std::make_unique<Placeholder> (engine); }
+std::unique_ptr<PluginPlace> PluginPlace::make (Engine& engine)
+{
+    // (a test copy may ask for the placeholder, which keeps the calls it is given: Tests/stage_screen.py)
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty() && SystemStats::getEnvironmentVariable ("LIVEROOM_PLUGIN_PLACEHOLDER", {}).isNotEmpty())
+        return std::make_unique<Placeholder> (engine);
+
+    return makePluginScreen (engine);
+}

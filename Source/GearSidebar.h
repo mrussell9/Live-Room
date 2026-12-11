@@ -1,0 +1,131 @@
+#pragma once
+
+#include "ChannelStrip.h"
+
+/*  THE GEAR SIDEBAR (Design/03-stage.md revision T, T5 to T8): everything about a player that is chosen, beside the
+    equipment room. It is what Player settings was. Three pages: the player; the plugin list, in the player's place; and
+    "What do they play?", for adding somebody.
+
+    It changes the engine only through the calls the rest of the app uses, and asks the Stage (the callbacks) for what
+    the Stage owns: who is selected, the menus shared with the rest of it, the questions. It keeps ids, never a Member*.
+    Message thread only.
+
+    How it is drawn: lay() walks the page from the top once to write down everything it would show (`signature`); only if
+    that differs from what stands there are the pieces made again. So a refresh costs no component, and nothing can be shown
+    that the engine does not say now. */
+class GearSidebar final : public Component
+{
+public:
+    explicit GearSidebar (Engine&);
+    ~GearSidebar() override;
+
+    static constexpr int width = 320;
+    enum class Page { player, plugins, add };
+
+    void show (int instrumentId);                // whose (0: nobody). The plugin list stays only for the same instrument
+    void showPlugins();                          // the list, its search field ready to type in
+    void showPlayer();
+    void startAdding (const String& place);      // "What do they play?"; place: the free place it was asked from, or empty
+    void addKind (InstrumentType, bool acoustic);
+    bool adding() const                          { return page == Page::add; }
+    bool settingUp() const                       { return newId != 0; }   // somebody just added, not yet Done
+    void finishAdding();                         // Done, Finish later, or the Stage went elsewhere
+    bool escape();                               // the list closes, or the adding. False: there was nothing to close
+    Rectangle<int> areaOf (const String& key);   // on the screen, scrolled into view
+    void openMenu (needs::Fix);                  // Input's, Headphones' or the plugin list: where a warning's link leads
+    void refresh();                              // the band changed
+    void tick();                                 // 30 times a second
+
+    void choosePlugin (const PluginDescription&);
+    void chooseNoPlugin();
+    void putBack();
+
+    struct Preset { bool shown = false, edited = false; String name; };
+
+    // what the Stage does for it
+    std::function<void (int instrumentId)> onSelect, onOpenPlugin, onDrumNotes, onAskToRemove;
+    std::function<void (int instrumentId)> onAdded;                                  // a new player, already in the band
+    std::function<void()> onHatPedal, onFinished, onCancelled;
+    std::function<void (Component&)> onMidiMonitor;
+    std::function<void (int instrumentId, bool live)> onState;
+    std::function<void (int instrumentId, Rectangle<int> screenArea)> onInputMenu, onAmpMenu, onPresetMenu;
+    std::function<void (int playerId, Rectangle<int> screenArea)> onStandsAtMenu;
+    std::function<void (int playerId, Component&)> onAddInstrumentMenu;
+    std::function<void (const String& title, const String& text, const String& button, std::function<void()> yes)> onAsk;
+    std::function<void (const String&)> say;
+    std::function<Colour (const Member&)> colourOf;
+    std::function<String (const Member& player)> standsAtText, standsAtNote;
+    std::function<String (const Member& instrument)> notShownNote, ampText;          // ampText: "Cream combo", or empty for no such row
+    std::function<Preset (const Member& instrument)> presetOf;
+    bool pretendTake = false;
+
+    void paint (Graphics&) override;
+    void paintOverChildren (Graphics&) override;
+    void resized() override;
+    bool keyPressed (const KeyPress&) override;  // Up and Down in the plugin list
+    var describe() const;                        // a test copy: every piece with its words, whether it can be pressed, and where it is
+    String test (const StringArray& words);      // a test copy: "press <words of a piece>", "search <text>", "name <text>"
+
+private:
+    class Item;
+    class Body;
+    struct Undo { std::optional<PluginDescription> plugin; MemoryBlock settings; };
+
+    void lay();                                  // the page, from what the engine says now
+    void layPlayer();
+    void layPlugins();
+    void layAdd();
+    void layBar();
+    void changePlugin (int instrumentId, std::optional<PluginDescription>, MemoryBlock settings, bool ask);
+    void showHeadphonesMenu (Rectangle<int> screenArea);
+    void showRowMenu (int instrumentId);
+    void renameInstrument (int instrumentId);
+    void commitName();
+    Member* instrument() const                   { return engine.find (shownId); }
+    Member* player() const;
+    bool recording() const;
+
+    // the pieces, from the top down. Each writes itself into the signature and, when `making`, is made
+    struct Look { bool enabled = true, warn = false, on = false, primary = false, danger = false, menu = false, link = false; };
+    Item& item (const String& key, Rectangle<int> area, const String& words, Look, std::function<void (Item&)> press, const String& help = {});
+    void words (Rectangle<int> area, const String&, Font, Colour, Justification = Justification::centredLeft, int lines = 1);
+    void ground (Rectangle<int> area, Colour fill, Colour edge = Colours::transparentBlack);
+    void picture (Rectangle<int> area, const String& gearItem);
+    void heading (const String&, const String& action = {}, std::function<void (Item&)> press = {}, const String& help = {});
+    void menuRow (const String& key, const String& caption, const String& text, Look, std::function<void (Item&)> press, const String& help);
+    void rule();
+
+    Engine& engine;
+    Page page = Page::player;
+    int shownId = 0, newId = 0, ticks = 0;
+    bool heard = false;                          // sound has come in from the new player since they were added
+    String wish, lookSaid, search, opened;       // opened: (a test copy) the field a warning's link opened, last
+    std::map<int, Undo> undo;                    // per instrument: what the last choice replaced
+    int highlighted = -1;                        // in the plugin list, by the arrow keys
+    Array<PluginDescription> listed;             // the list as it is shown
+
+    Viewport port;
+    std::unique_ptr<Body> body;
+    OwnedArray<Item> items, gone;                // gone: pieces taken away while one of them may still be in its own click
+    std::vector<std::function<void (Graphics&)>> drawn;
+    TextEditor name, searchField;
+    std::unique_ptr<Item> unmade;                // while a page is only being written down: somewhere for the caller's extras to go
+    std::unique_ptr<Item> back;                  // the way out of the list, or of adding
+    int y = 0, meterAt = -1;
+    bool making = false, nameShown = false;
+    String signature, writing;
+    ui::PeakHold peak;
+    float level = 0.0f, shownPeak = 0.0f;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GearSidebar)
+};
+
+/** The gear's pictures outside the room: a cut-out the art has made, else a plain drawing with no maker on it. */
+namespace gear
+{
+File folder();                                   // the equipment room's pictures; LIVEROOM_EQUIPMENT_ART in a test copy
+void drawCutout (Graphics&, Rectangle<int> area, const String& item);
+String itemForPlugin (const String& pluginName, InstrumentType);   // the picture that stands for a plugin; "unit" for one we do not know
+String lookName (InstrumentType, int model);     // "Sunburst", "Black kit": what a picture shows, never a maker
+Array<int> looksFor (const Member&);             // the pictures it can have (an electric never the acoustic)
+}

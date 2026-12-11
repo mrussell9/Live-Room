@@ -10,7 +10,7 @@
 # Pictures go to Design/build/stage3b/.
 import json, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import lr, strip
+import lr, sidebar, strip
 
 OUT = lr.REPO + '/Design/build/stage3b'
 DRIVE = lr.WORK + '/drive'
@@ -45,8 +45,8 @@ def dump():
     return json.load(open(f))
 
 failures = []
-def check(what, ok):
-    print(('ok    ' if ok else 'FAIL  ') + what)
+def check(what, ok, detail=''):
+    print(('ok    ' if ok else 'FAIL  ') + what + ('' if ok or detail == '' else ' | %s' % (detail,)))
     if not ok: failures.append(what)
 
 def state(): time.sleep(0.3); return lr.get('/state')
@@ -63,7 +63,7 @@ def lane_checks(d, n, width):
     check('%d@%d: the band strip\'s rule %s' % (n, width, strip.problems(d)), not strip.problems(d))
     check('%d@%d: no marker has a fader' % (n, width), all(r['fader'] is None for m in ms for r in m['rows']))
     # the marker's help line (revision S: a click opens the player's screen)
-    check('%d@%d: the markers\' help says what a click does (%r)' % (n, width, ms[0]['help'] if ms else None), all(m['help'].endswith('Click: open their sound') for m in ms))
+    check('%d@%d: the markers\' help says what a click does (%r)' % (n, width, ms[0]['help'] if ms else None), all(m['help'].endswith('Double-click: their sound') for m in ms))
 
 def sweep(width, height, pictures, most=8):
     """from one player to `most` at this window size: the lane at each count"""
@@ -89,7 +89,7 @@ def sweep(width, height, pictures, most=8):
                 run('shot %s/%s' % (OUT, pictures[n]))
             run('do stagetab select none', 'wait 700')
             d = dump()
-            check('%d@%d: the whole room again, the room is the whole width (%d of %d)' % (n, width, d['room']['w'], width), not d['inspectorShown'] and d['room']['w'] == width)
+            check('%d@%d: the whole room again, the room is the whole width (%d of %d)' % (n, width, d['room']['w'], width), not d['screen']['open'] and d['room']['w'] == width)
             lane_checks(d, n, width)
             if n in pictures:
                 run('shot %s/%s' % (OUT, pictures[n].replace('.png', '-closed.png')))
@@ -103,34 +103,26 @@ try:
     time.sleep(3)   # (plugins settle)
     run('do tab stage', 'wait 600', 'do stagetab quiet', 'wait 300', 'shot %s/stage-3-players-closed.png' % OUT)
     d = dump()
-    check('the Stage opens with nobody selected and Player settings closed; the room is the whole width (%s, %s)' % (d['selected'], d['room']['w']),
-          d['selected'] == 0 and not d['inspectorShown'] and d['room']['w'] == 1440)
-    run('do stagetab select %d' % d['markers'][0]['player'], 'wait 600', 'do stagetab settings on', 'do stagetab quiet', 'wait 400', 'shot %s/stage-3-players.png' % OUT)
+    check('the Stage opens with nobody selected and no gear open; the room is the whole width (%s, %s)' % (d['selected'], d['room']['w']),
+          d['selected'] == 0 and not d['screen']['open'] and d['room']['w'] == 1440)
+    run('do stagetab select %d' % d['markers'][0]['player'], 'wait 600', 'do stagetab quiet', 'wait 400', 'shot %s/stage-3-players.png' % OUT)
     d = dump()
     names = [i['name'] for i in d['toolbar']]
     print('      toolbar:', names)
     check('the toolbar starts with Add player, enabled (%s)' % names[:2], (names[0].startswith('Add player') or names[0].startswith('+')) and d['toolbar'][0]['enabled'])
     check('the toolbar has no Perform / Edit, Update or Save as new... (%s)' % names, not any(n in ('Perform', 'Edit', 'Update', 'Save as new...') for n in names))
     check('Next is one button with the next scene\'s name or none (%s)' % [n for n in names if 'ext' in n], sum(1 for n in names if n.startswith('Next')) <= 1)
-    check('a player selected, Player settings beside their screen, for them, at its width (%s, %s)' % (d['selected'], d.get('inspector', {}).get('rect')),
-          d['inspectorShown'] and d['inspector']['header'] == 'Player settings' and d['selected'] == d['markers'][0]['player'] and d['inspector']['rect']['w'] == d['inspectorWidth'])
-    cr, ir = d['inspector']['closeRect'], d['inspector']['rect']
-    check('...with a close x at the top right of its header (%s in %s)' % (cr, ir), cr['x'] + cr['w'] >= ir['x'] + ir['w'] - 2 and cr['y'] <= ir['y'] + 2 and cr['h'] <= 24 and cr['w'] >= 20)
-    check('Player settings ends above the thin strip', d['inspector']['rect']['y'] + d['inspector']['rect']['h'] <= min(t['area']['y'] for t in d['thin']) + d['screen']['bounds']['y'] + d['screen']['bounds']['h'])
+    b, g = d['screen']['body'], d['screen']['gear']
+    check('a player selected: their gear, the sidebar beside the picture for the whole height (%s)' % b, d['selected'] == d['markers'][0]['player'] and d['screen']['view'] == 'gear' and g['page'] == 'player' and g['room'] == b['h'])
     lane_checks(d, len(d['markers']), 1440)
     ms = d['markers']
     healthy = [r for m in ms for r in m['rows'] if not r['standby'] and r['line'] == '']
     check('healthy rows have no line under them (%d of them)' % len(healthy), len(healthy) > 0)
-    # Player settings for the drummer
-    run('do stagetab select %d' % lr.DRUMS, 'do stagetab quiet', 'wait 500', 'do stagetab settings on', 'wait 300', 'shot %s/player-settings-drummer.png' % OUT)
-    ins = dump()['inspector']
-    titles = [x['title'] for x in ins['sections']]
-    print('      drummer:', json.dumps(ins['sections'])[:500])
-    check('a drummer\'s Player settings: State, Input, no Sound (it is in the header); Kit setup with a kit on Superior Drummer (%s)' % titles,
-          ins['sections'][0]['rows'][0].startswith('State=') and 'Input' in titles and 'Sound' not in titles
-          and ('Kit setup' in titles or 'Superior' not in (rig_of(lr.DRUMS)['plugin'] or '')))
-    check('...and no Level or Output to mixes (%s)' % titles, 'Level' not in titles and 'Output to mixes' not in titles)
-    check('...its list says "live" or "standby" on every row (%s)' % ins['list'], ins['list'] and all(x.endswith('=live') or x.endswith('=standby') for x in ins['list']))
+    # their gear for the drummer
+    run('do stagetab select %d' % lr.DRUMS, 'do stagetab quiet', 'wait 500', 'wait 300', 'shot %s/player-settings-drummer.png' % OUT)
+    k = sidebar.keys(dump())
+    print('      drummer:', k)
+    check('a drummer\'s gear: input and headphones; the pads and the hi-hat with a kit on Superior Drummer', 'input' in k and 'headphones' in k and (('pads' in k and 'hat' in k) == ('Superior' in (rig_of(lr.DRUMS)['plugin'] or ''))), k)
     # a player with three warnings: Yash's vocals have no input in a test copy, the electric loses its input, a second microphone (live, no input)
     yash = next(m for m in state()['members'] if m['name'] == 'Yash')
     el = next(r for r in yash['rig'] if r['label'] == 'Electric')
@@ -183,7 +175,7 @@ try:
     time.sleep(3)
     run('do tab stage', 'wait 600', 'do stagetab quiet', 'wait 300', 'shot %s/stage-1240-closed.png' % OUT)
     d = dump()
-    run('do stagetab select %d' % d['markers'][0]['player'], 'wait 600', 'do stagetab settings on', 'do stagetab quiet', 'wait 400', 'shot %s/stage-1240-open.png' % OUT)
+    run('do stagetab select %d' % d['markers'][0]['player'], 'wait 600', 'do stagetab quiet', 'wait 400', 'shot %s/stage-1240-open.png' % OUT)
     d = dump()
     run('do stagetab windowdump %s/window.json' % DRIVE)
     w = json.load(open(DRIVE + '/window.json'))
@@ -194,8 +186,6 @@ try:
     check('1240: no toolbar item reaches Record take (%s)' % rb['rect'], all(t['rect']['x'] + t['rect']['w'] <= rb['rect']['x'] for t in tb))
     check('1240: Record take keeps its "Song" caption, whole (%r, fits %s)' % (rb['caption'], rb['captionFits']), rb['caption'] == 'Song' and rb['captionFits'])
     check('1240: Add player keeps its words (%s)' % tb[0]['name'], tb[0]['name'].endswith('Add player'))
-    b = d['screen']['body']
-    check('1240: Player settings stands beside the plugin\'s place, not over it (%s, %s)' % (b, d['inspector']['rect']), b['w'] + d['inspector']['rect']['w'] == 1240 and d['inspector']['rect']['x'] >= b['x'] + b['w'])
     check('1240: the markers\' names fit their headers (%s)' % [(m['name'], m['nameWidth'], m['nameRoom']) for m in d['markers'] if m['nameWidth'] > m['nameRoom']],
           all(m['nameWidth'] <= m['nameRoom'] for m in d['markers']))
     # narrower still (a test copy may be made smaller than the app allows): the caption is the last thing to go
@@ -226,7 +216,7 @@ start_copy(wait_for_band=False)
 try:
     run('do tab stage', 'wait 600', 'shot %s/empty.png' % OUT)
     d = dump()
-    check('an empty band shows the empty card, no markers and no Player settings', d['empty'] and d['emptyCard'] and not d['markers'] and not d['inspectorShown'])
+    check('an empty band shows the empty card, no markers and no gear open', d['empty'] and d['emptyCard'] and not d['markers'] and not d['screen']['open'])
 finally:
     lr.stop()
 

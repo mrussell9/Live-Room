@@ -2613,6 +2613,20 @@ void MainComponent::recordTake()
     else                                             recordBand->press();              // the whole band, as one take
 }
 
+bool MainComponent::takesFromPlugin (const KeyPress& key)
+{
+    // Escape, every Command shortcut, and the plain keys that run the band on any tab (Play, Record take, Click and the
+    // scenes: the Transport menu's own). Never Delete, Return, M or the arrows: those act on the Stage behind the plugin.
+    if (key.getModifiers().isCommandDown() || key == KeyPress (KeyPress::escapeKey))
+        return true;
+
+    for (auto& row : commandRows())
+        if (String (row.menu) == "Transport" && ! row.studioOnly && row.key.isValid() && ! row.key.getModifiers().isAnyModifierKeyDown() && row.key == key)
+            return true;
+
+    return false;
+}
+
 bool MainComponent::keyPressed (const KeyPress& key)
 {
     // While a name is being typed anywhere in the window, no key is a shortcut: what the text field did not use is dropped.
@@ -3317,7 +3331,7 @@ void MainComponent::pinPanel (const String& name)
 void MainComponent::showSettingsMenu()
 {
     // The things that are set up once, or only looked at when something is wrong, kept out of the way of playing.
-    enum { audio = 1, phones, stems, recordings, rescan, midi, anyPlugin, wavFiles, secondBase = 100 };
+    enum { audio = 1, phones, stems, recordings, rescan, midi, wavFiles, secondBase = 100 };
 
     PopupMenu menu;
     menu.addItem (audio, "Audio settings...");
@@ -3341,9 +3355,6 @@ void MainComponent::showSettingsMenu()
     menu.addItem (stems, "Also record a separate file for each player", ! engine.isRecording(), engine.recordStems);
     menu.addItem (recordings, "Show recordings in Finder");
     menu.addSeparator();
-    menu.addSectionHeader ("Advanced");
-    menu.addItem (anyPlugin, "Allow any plugin on guitars, basses and vocals", true, engine.anyPlugin);
-    menu.addSeparator();
     menu.addSectionHeader ("Troubleshooting");
     menu.addItem (rescan, "Rescan plugins", ! engine.isScanning());
     menu.addItem (midi, "MIDI monitor...");
@@ -3356,7 +3367,6 @@ void MainComponent::showSettingsMenu()
         else if (result == phones)     showPhones();
         else if (result == midi)       showMidi();
         else if (result == rescan)     engine.startScan();
-        else if (result == anyPlugin)  engine.setAnyPlugin (! engine.anyPlugin);
         else if (result == wavFiles)   { if (engine.isRecording()) engine.stopRecording(); else engine.startRecording(); updateShell(); }
         else if (result == stems)
         {

@@ -28,7 +28,7 @@ String houseWords (const String& spotKind)
     return "gear";
 }
 
-const String clickHint = "Click: select", dragHint = "Drag: move to another place", dot = String (" ") + String::fromUTF8 ("\xc2\xb7") + " ";
+const String clickHint = "Click: their gear" + String::fromUTF8 (" \xc2\xb7 ") + "Double-click: their sound", dragHint = "Drag: move to another place", dot = String (" ") + String::fromUTF8 ("\xc2\xb7") + " ";
 const String toArrow = String::fromUTF8 ("\xe2\x86\x92 "), swapArrow = String::fromUTF8 ("\xe2\x87\x84 ");
 }
 
@@ -321,7 +321,7 @@ void RoomComponent::pointAt (Point<float> p)
         else if (piece != nullptr && piece->house)
         {
             name = o->name + "'s place, " + place + ".";
-            text = "The room's own " + houseWords (spot != nullptr ? spot->kind : String()) + "." + dot + "Click: select " + o->name;
+            text = "The room's own " + houseWords (spot != nullptr ? spot->kind : String()) + "." + dot + clickHint;
         }
         else if (spot != nullptr && spot->kind == "amp" && m != nullptr)
         {
@@ -331,7 +331,7 @@ void RoomComponent::pointAt (Point<float> p)
         else if (m != nullptr)
         {
             name = o->name + "'s " + engine.instrumentName (*m) + ".";
-            text = "Stands at " + place + "." + dot + clickHint + dot + "Double-click: plugin window" + dot + dragHint;
+            text = "Stands at " + place + "." + dot + clickHint + dot + dragHint;
         }
     }
     else if (hit.freePlace.isNotEmpty())
@@ -345,7 +345,7 @@ void RoomComponent::pointAt (Point<float> p)
     else
     {
         name = "The room.";
-        text = "Click: deselect";
+        text = selectedId != 0 ? "Click: deselect" : "Click a player: their gear. Double-click: their sound.";
     }
 
     if (hoverOwner != hit.ownerId && onPoint != nullptr)

@@ -3,10 +3,13 @@
 #include "PlayerNeeds.h"
 #include "ChannelStrip.h"
 
+#include "GearRoom.h"
+#include "GearSidebar.h"
 #include "PluginPlace.h"
 
-/*  A PLAYER'S SCREEN (Design/03-stage.md revision S): their real plugin under a Live Room header, over the Stage's
-    room, with the band in one thin row below (ThinStrip). What stands here for a player without a plugin, one whose
+/*  A PLAYER'S SCREEN (Design/03-stage.md revisions S and T), over the Stage's room, with the band in one thin row below
+    (ThinStrip). Two views under one header: GEAR, the equipment room with the sidebar beside it, where everything of theirs
+    is chosen and where somebody new is added; and SOUND, their real plugin. What stands in Sound for one whose
     plugin is loading, failed, missing or in its own window is drawn by this file; the plugin itself is PluginPlace's.
 
     It owns no settings: every control changes the engine through the calls the rest of the app uses, or asks the
@@ -25,43 +28,47 @@ public:
     void setHome (Rectangle<int>);               // where it stands when it has arrived
     void show (int instrumentId, bool animate);  // that instrument's screen: slides in if none was open; to another player, no slide
     void goAway (bool animate);                  // slides out; onGone when it has
-    bool isOpen() const                          { return wanted && shownId != 0; }
+    void showSound (bool);                       // Sound or Gear, kept from player to player; one without a plugin shows Gear all the same
+    bool soundShows() const;                     // ...which of the two it is now
+    void startAdding (const String& place, bool animate);   // the equipment room with nobody's gear in it: "What do they play?"
+    bool adding() const                          { return wanted && shownId == 0 && sidebar->adding(); }
+    bool isOpen() const                          { return wanted && (shownId != 0 || adding()); }
     bool hasArrived() const                      { return wanted && progress >= 1.0f; }
     int shown() const                            { return shownId; }
-    void setSettings (Component* panel, int width);   // Player settings, standing at the right under the header (null: closed)
     void refresh();                              // the band, a plugin or a level changed: reads the engine again
     void tick();                                 // 30 times a second: meters, and what no message tells of
     void cover (const String& reason);           // something of ours is about to be drawn over the plugin
     void uncover (const String& reason);
 
     // --- what it asks of the Stage
-    std::function<void()> onBack, onToggleSettings, onArrived, onGone;
-    std::function<void (int memberId)> onInstrument, onMakeLive, onFixInput;
-    std::function<void (int memberId, Rectangle<int> screenArea)> onPluginMenu;
+    std::function<void()> onBack, onArrived, onGone;
+    std::function<void (int memberId)> onInstrument;
     std::function<void (int playerId, bool withOutputMenu)> onOpenMix;
     std::function<void (const String&)> say;
     std::function<Colour (const Member&)> colourOf;
-    bool settingsOpen = false;                   // how Player settings' button is drawn
     bool pretendTake = false;
 
     // --- what the menus and Cmd Return do, wherever they are asked from
     void toggleOwnWindow();
-    void showPluginMenu();                       // from the Sound menu's button
-    void showPresetMenu();
+    void showPluginList();                       // Gear, with the sidebar's list of plugins open: the one place a plugin is chosen
+    void showPresetMenu (Rectangle<int> screenArea);
+    GearSidebar::Preset presetOf (const Member&) const;
+
+    std::unique_ptr<GearSidebar> sidebar;        // (the Stage sets its callbacks)
+    std::unique_ptr<GearRoom> gearRoom;
 
     void paint (Graphics&) override;
     void resized() override;
     var describe() const;                        // a test copy: the state, and where everything stands
     String test (const StringArray& words);      // a test copy: "press <part>", "level <dB>", "row <n>"
 
-    enum class State { none, plain, loading, failed, missing, ownWindow, noWindow, elsewhere, plugin };   // elsewhere: this copy cannot show a plugin here, only in its own window
+    enum class State { none, noPlugin, loading, failed, missing, ownWindow, noWindow, elsewhere, plugin };   // elsewhere: this copy cannot show a plugin here, only in its own window
     State state() const;
 
 private:
     class Item;
     class Header;
     class Message;
-    class Plain;
     class Ground;
 
     Member* member() const                       { return engine.find (shownId); }
@@ -70,8 +77,10 @@ private:
     void timerCallback() override;
     void place();
     void setAtRest (bool);
+    void slideIn (bool animate);
     void fill();
     void readPreset (bool force);
+    String tooTallText() const;
     void loadPreset (int index);
 
     struct PresetState { bool readable = false, edited = false; String name; int index = -1; };
@@ -79,18 +88,18 @@ private:
     Engine& engine;
     std::unique_ptr<Header> header;
     std::unique_ptr<Message> message;
-    std::unique_ptr<Plain> plain;
     std::unique_ptr<Ground> ground;
     std::unique_ptr<PluginPlace> plugin;
-    Component::SafePointer<Component> settings;
-    int settingsWidth = 300;
-    Rectangle<int> home, body;
+    Rectangle<int> home, body, tallArea;         // tallArea: the line over a Superior Drummer that does not fit; empty otherwise
+    String tallText;
+    Label tallLine;
     int shownId = 0, ticks = 0;
     bool wanted = false, moving = false, fades = false, atRest = false;
     float progress = 0.0f, from = 0.0f;
     double startedAt = 0.0, openingSince = 0.0;
     PresetState preset;
-    int presetOf = 0;
+    int presetFor = 0;
+    bool soundWanted = false;                    // the view asked for last
     bool pretendElsewhere = false;               // (a test copy: as where plugins cannot be shown here)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlayerScreen)

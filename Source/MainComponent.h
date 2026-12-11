@@ -626,6 +626,8 @@ public:
     void paintOverChildren (Graphics&) override;
     void resized() override;
     bool keyPressed (const KeyPress&) override;
+    /** Of the keys a plugin on a player's screen had no use for: is this one Live Room's (PluginScreen hands it to keyPressed), or is it dropped? */
+    static bool takesFromPlugin (const KeyPress&);
     void selectMember (int memberId);
     Engine& getEngine()                { return engine; }
     void showPhones();                 // opens the panel that tells phones how to connect

@@ -33,7 +33,7 @@ public:
     void tick();
     void select (int memberId);        // a player or one of their instruments (0: nobody)
     int selected() const               { return selectedId; }
-    bool settingsWanted() const;       // Player settings is open: a panel of the player's screen, opened from its header (S4); without the screens, while someone is selected
+    bool settingsWanted() const;       // the older panel is open (only without the players' screens: their gear is in GearSidebar)
 
     /*  A PLAYER'S SCREEN (Design/03-stage.md revision S; PlayerScreen.h). Somebody is selected: their screen shows, over the
         room. Nobody is: the whole room. `screens` is off only in a test copy that runs the embed trial, which stands
@@ -122,8 +122,10 @@ private:
     int liveOf (int ownerId) const;                        // the instrument a player is playing (their screen opens on it)
     void openPlayerScreen (int ownerId)  { select (liveOf (ownerId)); }
     void fillScreen();
-    void toggleSettings();
-    void openInput (int memberId);                         // Player settings at Input, its menu open
+    void joinSidebar();                                    // what the gear's sidebar asks of the Stage
+    void openGear (int memberId, needs::Fix);              // their gear, at what mends this: its menu or list open
+    bool screenWanted() const;                             // somebody's screen, or the adding of somebody, is over the room
+    void letSecondClickThrough();                          // a double-click on a player is two clicks in the room, though the first one opened their gear (T1)
     void showInputMenu (int memberId, Rectangle<int> screenArea);
     void showPluginMenu (int memberId, Rectangle<int> screenArea);
     void showAttachMenu (int ownerId, Component* target);
@@ -163,12 +165,9 @@ private:
    #endif
     std::unique_ptr<PlayerScreen> screen;               // over the room while somebody is selected
     std::unique_ptr<ThinStrip> thin;                    // under it: the band in one row
-    bool settingsOpen = false;                          // Player settings, as it was last left while a plugin shows (S4: closed at first)
-    int settingsClosedFor = 0;                          // ...and the one without a plugin it was closed on: it opens by itself for the others (S6)
     int shownOwner = 0;                                 // whose screen it is, kept for when their instrument or they go
     String shownOwnerName;
-    bool addWhenGone = false;                           // Add player was asked for: the screen slides away first (S5)
-    String addWish;                                     // ...for this place
+    int secondClicks = 0;
     std::unique_ptr<AddSheet> addSheet;
     Component::SafePointer<CallOutBox> scenesBox;
     Component::SafePointer<Component> scenesPopover;   // (the ScenesPopover inside scenesBox, while it is open)

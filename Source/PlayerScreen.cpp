@@ -42,16 +42,6 @@ void windowIcon (Graphics& g, Rectangle<float> box, Colour colour)
     g.fillRect (r.withHeight (3.0f).reduced (1.0f, 0.0f));
 }
 
-void personIcon (Graphics& g, Rectangle<float> box, Colour colour)
-{
-    const auto c = box.getCentre();
-    g.setColour (colour);
-    g.fillEllipse (Rectangle<float> (5.0f, 5.0f).withCentre ({ c.x, c.y - 3.0f }));
-    Path body;
-    body.addPieSegment (Rectangle<float> (11.0f, 11.0f).withCentre ({ c.x, c.y + 6.0f }), -MathConstants<float>::halfPi, MathConstants<float>::halfPi, 0.0f);
-    g.fillPath (body);
-}
-
 void lamp (Graphics& g, Point<float> c, Colour colour, bool hollow = false, float size = 6.0f)
 {
     const auto r = Rectangle<float> (size, size).withCentre (c);
@@ -125,7 +115,7 @@ public:
 };
 
 //==============================================================================
-/** S3: Whole room, who it is, their instruments, Sound, Preset, Own window | their mix, the Main mix level, Player settings. */
+/** T1: Whole room, who it is, Gear | Sound, their instruments; in Sound the plugin, Preset and Own window | their mix, the Main mix level. */
 class PlayerScreen::Header final : public Component
 {
 public:
@@ -133,7 +123,7 @@ public:
     {
         setFocusContainerType (FocusContainerType::focusContainer);
 
-        for (auto* c : { &back, &sound, &preset, &window, &mix, &settings })
+        for (auto* c : { &back, &gearView, &soundView, &sound, &preset, &window, &mix })
             addAndMakeVisible (c);
 
         back.draw = [] (Graphics& g, Item& b, bool over, bool down)
@@ -147,10 +137,32 @@ public:
         back.says ("Whole room", "Back to the whole band." + dot + "Click");
         back.onClick = [this] { if (screen.onBack != nullptr) screen.onBack(); };
 
+        // the switch: two halves of one button, the one that shows lit
+        for (auto* b : { &gearView, &soundView })
+        {
+            const auto isSound = b == &soundView;
+            b->draw = [this, isSound] (Graphics& g, Item& i, bool over, bool down)
+            {
+                const auto on = screen.soundShows() == isSound;
+                const auto enabled = i.isEnabled();
+                auto r = i.getLocalBounds().toFloat().reduced (0.5f);
+                Path p;
+                p.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight(), ui::corner, ui::corner, ! isSound, isSound, ! isSound, isSound);
+                g.setColour (! enabled ? ui::bg3 : on ? (over ? ui::litHover : ui::lit) : down ? ui::bg2 : over ? ui::bg5 : ui::bg4);
+                g.fillPath (p);
+                g.setColour (ui::lineCtl);
+                g.strokePath (p, PathStrokeType (1.0f));
+                g.setColour (! enabled ? ui::textOff : on ? ui::textOnLit : ui::text1);
+                g.setFont (ui::strong());
+                g.drawText (isSound ? "Sound" : "Gear", i.getLocalBounds(), Justification::centred, false);
+            };
+            b->onClick = [this, isSound] { screen.showSound (isSound); };
+        }
+
         sound.draw = [this] (Graphics& g, Item& b, bool over, bool down) { paintMenu (g, b, over, down, soundText, {}); };
-        sound.onClick = [this] { screen.showPluginMenu(); };
+        sound.onClick = [this] { screen.showPluginList(); };
         preset.draw = [this] (Graphics& g, Item& b, bool over, bool down) { paintMenu (g, b, over, down, presetText, presetEdited ? String ("edited") : String()); };
-        preset.onClick = [this] { screen.showPresetMenu(); };
+        preset.onClick = [this] { screen.showPresetMenu (preset.getScreenBounds()); };
 
         window.draw = [this] (Graphics& g, Item& b, bool over, bool down)
         {
@@ -194,29 +206,6 @@ public:
                 screen.onOpenMix (p->id, p->mixOutput < 0);
         };
 
-        settings.draw = [this] (Graphics& g, Item& b, bool over, bool down)
-        {
-            const auto on = screen.settingsOpen;
-            Item::ground (g, b.getLocalBounds(), over, down, on, true);
-            const auto colour = on ? ui::textOnLit : ui::text1;
-            auto r = b.getLocalBounds();
-
-            if (inputNeedsIt)
-                lamp (g, settingsWords ? r.removeFromLeft (18).toFloat().getCentre().translated (2.0f, 0.0f) : Point<float> ((float) r.getRight() - 6.0f, 6.0f), ui::warn);
-
-            if (settingsWords)
-            {
-                g.setColour (colour);
-                g.setFont (ui::strong());
-                g.drawText ("Player settings", r, Justification::centred, false);
-            }
-            else
-            {
-                personIcon (g, r.toFloat(), colour);
-            }
-        };
-        settings.onClick = [this] { if (screen.onToggleSettings != nullptr) screen.onToggleSettings(); };
-
         addAndMakeVisible (level);
         level.setRange (-60.0, 12.0, 0.1);
         level.setDoubleClickReturnValue (true, 0.0);
@@ -252,8 +241,25 @@ public:
         auto* m = screen.member();
         auto* p = screen.player();
 
-        if (m == nullptr || p == nullptr)
+        const auto nobody = m == nullptr || p == nullptr;
+
+        for (auto* c : std::initializer_list<Component*> { &gearView, &soundView, &level })
+            c->setVisible (! nobody);
+
+        if (nobody)   // ("What do they play?": nobody's yet)
+        {
+            for (auto* c : { &sound, &preset, &window, &mix })
+                c->setVisible (false);
+
+            tabs.clear();
+            shownTabs.clear();
+            name = screen.adding() ? "Add player" : "";
+            identity = Colours::transparentBlack;
+            setTitle (name);
+            layout();
+            repaint();
             return;
+        }
 
         setTitle (p->name);
         name = p->name;
@@ -335,11 +341,18 @@ public:
 
         const auto state = screen.state();
         const auto failed = state == State::failed || state == State::missing;
+        const auto showsSound = screen.soundShows();
+        gearView.setToggleState (! showsSound, dontSendNotification);
+        soundView.setToggleState (showsSound, dontSendNotification);
+        gearView.says ("Gear", showsSound ? "The equipment room: choose " + p->name + "'s gear, input and headphones." + dot + "Click" : "The equipment room. It shows now.");
+        soundView.setEnabled (m->plugin.has_value());
+        soundView.says ("Sound", ! m->plugin ? String ("No plugin. Choose one on the right.") : showsSound ? m->plugin->name + ". It shows now." : m->plugin->name + ", with all its controls." + dot + "Click");
+        sound.setVisible (showsSound);
         soundText = m->plugin ? m->plugin->name : String ("No plugin");
         sound.setEnabled (! recording);
-        sound.says ("Sound", recording ? String ("Not while recording: press Stop first.")
+        sound.says ("Plugin", recording ? String ("Not while recording: press Stop first.")
                                        : m->plugin ? "The plugin that makes " + p->name + "'s sound: " + soundText + "." + dot + "Click: choose another" : "No plugin chosen." + dot + "Click: choose one");
-        preset.setVisible (m->plugin.has_value() && screen.preset.readable);
+        preset.setVisible (showsSound && screen.preset.readable);
         presetText = screen.preset.name.isNotEmpty() ? screen.preset.name : String ("None");
         presetEdited = screen.preset.edited && screen.preset.name.isNotEmpty();
         preset.setEnabled (! recording && ! failed && m->processor() != nullptr);
@@ -349,7 +362,7 @@ public:
         drawnAt = 1.0f;
         if (state == State::plugin)
             drawnAt = screen.plugin->wholeFits() ? jmin (1.0f, screen.plugin->scale()) : 0.0f;
-        window.setVisible (state == State::plugin || windowOpen || state == State::noWindow || state == State::elsewhere);
+        window.setVisible (showsSound && (state == State::plugin || windowOpen || state == State::noWindow || state == State::elsewhere));
         window.says (windowText(), (drawnAt >= 0.995f ? String() : soundText + (drawnAt > 0.0f ? " is drawn at " + String (roundToInt (drawnAt * 100.0f)) + " % here." : " does not fit here whole.") + dot)
                                    + "Click: " + (windowOpen ? "show it here again" : "open it in a window of its own") + dot + "Cmd Return");
 
@@ -365,12 +378,6 @@ public:
         if (! level.isMouseButtonDown (true))
             level.setValue (m->gainDb, dontSendNotification);
 
-        inputNeedsIt = false;
-
-        for (auto& n : needs::of (engine, *p, needs::Take::now (engine, screen.pretendTake)))
-            inputNeedsIt = inputNeedsIt || n.fix == needs::Fix::input;
-
-        settings.says ("Player settings", "Name, place, instruments and input." + dot + "Click: " + (screen.settingsOpen ? "close" : "open"));
         layout();
         repaint();
     }
@@ -399,8 +406,8 @@ public:
 
     void layout()
     {
-        /*  What gives way, in this order (S3): Sound and Preset down to 84; the words of Player settings and, unless it
-            reads Open full size, of Own window; with three instruments or more "standby" on the tabs not shown. */
+        /*  What gives way, in this order (S3, T1): the plugin's name and Preset down to 84; unless it reads Open full
+            size, the words of Own window; with three instruments or more "standby" on the tabs not shown. */
         auto bar = getLocalBounds().withTrimmedBottom (1).reduced (8, 0);
         const auto words = ui::body();
         captionFont = ui::caption();
@@ -410,7 +417,8 @@ public:
         const auto hasPreset = preset.isVisible();
         const auto menuWants = [&] (const String& text, int extra) { return jlimit (smallest, widest, widthOf (text, words) + 7 + 7 + 8 + 4 + 4 + extra); };
         const auto soundWants = menuWants (soundText, 0), presetWants = menuWants (presetText, presetEdited ? widthOf ("edited", words) + 8 : 0);
-        const auto soundCaption = widthOf ("Sound", captionFont) + 5, presetCaption = widthOf ("Preset", captionFont) + 5;
+        const auto half = widthOf ("Sound", ui::strong()) + 16;
+        const auto presetCaption = widthOf ("Preset", captionFont) + 5;
         mainCaption = widthOf ("In the Main mix", captionFont) + 6;
         const auto levelWidth = 78 + 4 + 62;
 
@@ -421,12 +429,13 @@ public:
         const auto showsWords = [&] (const Tab& t, int dropped) { return dropped < 2 || t.shown || tabs.size() < 3; };
         const auto needed = [&] (int dropped)
         {
-            auto w = backWidth + gap + nameWidth;
+            auto w = backWidth + gap + nameWidth + 2 * half + gap;
 
             for (auto* t : tabs)
                 w += tabWidth (*t, showsWords (*t, dropped));
 
-            w += divide + soundCaption + smallest + gap + (hasPreset ? presetCaption + smallest + gap : 0);
+            if (sound.isVisible())
+                w += divide + smallest + gap + (hasPreset ? presetCaption + smallest + gap : 0);
 
             if (window.isVisible())
                 w += (dropped < 1 || windowText() != "Own window" ? 26 + widthOf (windowText(), ui::strong()) + 8 : 26) + gap;
@@ -434,7 +443,7 @@ public:
             if (mix.isVisible())
                 w += 6 + 12 + 5 + widthOf (mixText, words) + (deaf ? 12 : 0) + 6 + divide;
 
-            return w + mainCaption + levelWidth + divide + (dropped < 1 ? widthOf ("Player settings", ui::strong()) + 18 + (inputNeedsIt ? 12 : 0) : 26);
+            return w + mainCaption + levelWidth;
         };
 
         int dropped = 0;
@@ -459,7 +468,6 @@ public:
             presetWidth += jmin (presetMore, spare - first);
         }
 
-        settingsWords = dropped < 1;
         windowWords = dropped < 1 || windowText() != "Own window";
         dividers.clearQuick();
 
@@ -473,6 +481,15 @@ public:
         put (back, bar.removeFromLeft (backWidth));
         bar.removeFromLeft (gap);
         nameArea = bar.removeFromLeft (nameWidth);
+        presetCaptionArea = mainCaptionArea = {};
+        overflow = 0;
+
+        if (! gearView.isVisible())
+            return;
+
+        put (gearView, bar.removeFromLeft (half));
+        put (soundView, bar.removeFromLeft (half));
+        bar.removeFromLeft (gap);
 
         for (auto* t : tabs)
         {
@@ -486,28 +503,31 @@ public:
             t->show.setBounds (t->mute.isVisible() ? r.withTrimmedRight (9 + letter + 3) : r);
         }
 
-        line (false);
-        soundCaptionArea = bar.removeFromLeft (soundCaption);
-        put (sound, bar.removeFromLeft (soundWidth));
-        bar.removeFromLeft (gap);
+        auto leftEnd = bar.getX();
+
+        if (sound.isVisible())
+        {
+            line (false);
+            put (sound, bar.removeFromLeft (soundWidth));
+            leftEnd = sound.getRight();
+            bar.removeFromLeft (gap);
+        }
 
         if (hasPreset)
         {
             presetCaptionArea = bar.removeFromLeft (presetCaption);
             put (preset, bar.removeFromLeft (presetWidth));
+            leftEnd = preset.getRight();
             bar.removeFromLeft (gap);
-        }
-        else
-        {
-            presetCaptionArea = {};
         }
 
         if (window.isVisible())
+        {
             put (window, bar.removeFromLeft (windowWords ? 26 + widthOf (windowText(), ui::strong()) + 8 : 26));
+            leftEnd = window.getRight();
+        }
 
         // from the right
-        put (settings, bar.removeFromRight (settingsWords ? widthOf ("Player settings", ui::strong()) + 18 + (inputNeedsIt ? 12 : 0) : 26));
-        line (true);
         put (level, bar.removeFromRight (levelWidth));
         mainCaptionArea = bar.removeFromRight (mainCaption);
 
@@ -517,7 +537,7 @@ public:
             put (mix, bar.removeFromRight (6 + 12 + 5 + widthOf (mixText, words) + (deaf ? 12 : 0) + 6));
         }
 
-        overflow = jmax (0, (window.isVisible() ? window.getRight() : (hasPreset ? preset.getRight() : sound.getRight())) - (mix.isVisible() ? mix.getX() : mainCaptionArea.getX()));
+        overflow = jmax (0, leftEnd - (mix.isVisible() ? mix.getX() : mainCaptionArea.getX()));
     }
 
     void resized() override   { layout(); }
@@ -548,23 +568,22 @@ public:
 
         g.setFont (captionFont);
         g.setColour (ui::text3);
-        g.drawText ("Sound", soundCaptionArea, Justification::centredLeft, false);
         g.drawText ("Preset", presetCaptionArea, Justification::centredLeft, false);
         g.drawText ("In the Main mix", mainCaptionArea, Justification::centredLeft, false);
     }
 
     PlayerScreen& screen;
     Engine& engine;
-    Item back { "back" }, sound { "sound" }, preset { "preset" }, window { "window" }, mix { "mix" }, settings { "settings" };
+    Item back { "back" }, gearView { "gear" }, soundView { "soundview" }, sound { "sound" }, preset { "preset" }, window { "window" }, mix { "mix" };
     Slider level { Slider::LinearHorizontal, Slider::TextBoxRight };
     OwnedArray<Tab> tabs;
     String shownTabs, name, soundText, presetText, mixText;
     Colour identity;
     Font captionFont { ui::caption() };
     float drawnAt = 1.0f;
-    bool presetEdited = false, windowOpen = false, windowWords = true, settingsWords = true, deaf = false, inputNeedsIt = false;
+    bool presetEdited = false, windowOpen = false, windowWords = true, deaf = false;
     int mainCaption = 0, overflow = 0;
-    Rectangle<int> nameArea, soundCaptionArea, presetCaptionArea, mainCaptionArea;
+    Rectangle<int> nameArea, presetCaptionArea, mainCaptionArea;
     Array<int> dividers;
 };
 
@@ -685,285 +704,6 @@ public:
 };
 
 //==============================================================================
-/** S6: a player without a plugin. Is this one ready to play? Four readings, each a link to the one place that changes it. */
-class PlayerScreen::Plain final : public Component
-{
-public:
-    explicit Plain (PlayerScreen& s)  : screen (s), engine (s.engine)
-    {
-        for (auto* b : { &live, &choose, &mix })
-        {
-            addChildComponent (b);
-            b->setWantsKeyboardFocus (false);
-        }
-
-        live.onClick = [this] { if (screen.onMakeLive != nullptr) screen.onMakeLive (screen.shownId); };
-        choose.onClick = [this] { if (screen.onPluginMenu != nullptr) screen.onPluginMenu (screen.shownId, choose.getScreenBounds()); };
-        mix.onClick = [this] { openMix (false); };
-        ui::setHelp (choose, "Choose a plugin.", "An amp, an effect or an instrument for this sound." + dot + "Click");
-    }
-
-    enum class Look { good, bad, quiet };
-
-    struct Row final
-    {
-        explicit Row (const String& id) : item (id) {}
-        Item item;
-        String caption, text;
-        Look look = Look::good;
-        bool meter = false;
-        std::function<void()> go;
-    };
-
-    void openMix (bool outputs)
-    {
-        if (auto* p = screen.player(); p != nullptr && screen.onOpenMix != nullptr)
-            screen.onOpenMix (p->id, outputs);
-    }
-
-    Row& row (const String& id, const String& caption, const String& what, Look look, const String& help, std::function<void()> go)
-    {
-        auto* r = used < rows.size() ? rows[used] : rows.add (new Row (id));
-        ++used;
-
-        if (r->item.getParentComponent() == nullptr)
-        {
-            addAndMakeVisible (r->item);
-            r->item.draw = [this, r] (Graphics& g, Item& b, bool over, bool) { paintRow (g, *r, b.getLocalBounds(), over); };
-            r->item.onClick = [r] { if (const auto act = r->go) act(); };
-        }
-
-        r->caption = caption;
-        r->text = what;
-        r->look = look;
-        r->meter = false;
-        r->go = std::move (go);
-        r->item.setVisible (true);
-        r->item.says (caption + ": " + what, help);
-        return *r;
-    }
-
-    void fill()
-    {
-        auto* m = screen.member();
-        auto* p = screen.player();
-
-        if (m == nullptr || p == nullptr)
-            return;
-
-        picture = art::sprite (m->type, m->model).image;
-        const auto words = needs::instrumentWords (engine, *m), whose = needs::possessive (engine, *m), are = needs::isOrAre (engine, *m);
-        const auto why = needs::whatIsWrong (engine, *m);
-        const auto silent = why == needs::Why::plugin;   // keys or drums with nothing to sound through
-        const auto recording = screen.recording();
-        const auto take = needs::Take::now (engine, screen.pretendTake);
-        const auto id = m->id;
-
-        if (m->standby)
-        {
-            String instead;
-
-            if (auto* other = engine.find (p->activeId != 0 ? p->activeId : p->id); other != nullptr && other != m && ! other->standby)
-                instead = " instead of the " + needs::instrumentWords (engine, *other);
-
-            title = whose + " " + are + " on standby.";
-            text = needs::isMany (engine, *m) ? "Nobody hears them, and a take does not record them. Make them live to play them" + instead + "."
-                                              : "Nobody hears it, and a take does not record it. Make it live to play it" + instead + ".";
-        }
-        else if (silent)
-        {
-            title = whose + " " + (are == "are" ? "make" : "makes") + " no sound yet.";
-            text = m->type == InstrumentType::drums ? "Choose a drum plugin to play through." : "Choose a keyboard plugin to play through.";
-        }
-        else
-        {
-            title = p->name + (m->source ? "'s " + words + " plays" : m->type == InstrumentType::vocals ? " sings" : " plays") + " without a plugin.";
-            text = "The sound goes to the headphones and the recording as it comes in. A plugin can add to it.";
-        }
-
-        used = 0;
-        const auto toInput = [this, id] { if (screen.onFixInput != nullptr) screen.onFixInput (id); };
-        const auto toPlugin = [this] { if (screen.onPluginMenu != nullptr) screen.onPluginMenu (screen.shownId, choose.getScreenBounds()); };
-        const auto noInput = m->inputChannel < 0;
-
-        row ("input", "Input", silent ? (m->type == InstrumentType::drums ? "Only needed for the drum module's own sounds" : "Only needed if the keyboard has its own sounds")
-                                      : noInput ? "No input chosen" : "Set to " + engine.inputName (m->inputChannel),
-             silent ? Look::quiet : noInput ? (m->standby ? Look::quiet : Look::bad) : Look::good, "Click: Input, in Player settings", toInput);
-
-        meterRow = nullptr;
-
-        if (! m->standby)
-        {
-            auto& r = row ("sound", "Sound coming in", silent ? "No sound until you choose a plugin" : m->muted ? "Muted for everyone" : "Nothing yet. Play something.",
-                           Look::quiet, silent ? "Click: choose a plugin" : "How much of it arrives." + dot + "Click: Input, in Player settings", silent ? std::function<void()> (toPlugin) : toInput);
-            r.meter = ! silent && ! m->muted && ! noInput;
-
-            if (noInput && ! silent)
-                r.text = "Nothing yet. Choose an input first.";
-
-            meterRow = r.meter ? &r : nullptr;
-        }
-
-        if (p->mixIndex >= 0)
-            row ("headphones", "Headphones", p->mixOutput < 0 ? String ("No headphones chosen") : "Hears through " + Engine::outputName (p->mixOutput),
-                 p->mixOutput < 0 ? Look::bad : Look::good, "Click: Hears through, on the Mixes tab", [this] { openMix (true); });
-
-        if (! m->standby)
-        {
-            const auto in = take.recording ? take.has (engine, *m) : engine.studio().wouldRecordInBandTake (m->uid);
-            row ("take", "Record take", take.recording ? (in ? "Being recorded" : "Not being recorded") : in ? "Will be recorded" : "Will not be recorded",
-                 in ? Look::good : Look::bad, in ? "Record take, top right, records the whole band." : silent ? "Click: choose a plugin" : "Click: choose an input",
-                 in ? std::function<void()>() : silent ? std::function<void()> (toPlugin) : toInput);
-        }
-
-        for (int i = used; i < rows.size(); ++i)
-            rows[i]->item.setVisible (false);
-
-        live.setVisible (m->standby);
-        live.setEnabled (! recording);
-        ui::setHelp (live, "Make live.", recording ? String ("Not while recording: press Stop first.") : "The " + words + (are == "are" ? " sound" : " sounds") + " instead of what is live now." + dot + "Click");
-        choose.setVisible (true);
-        choose.setEnabled (! recording);
-        ui::setStyle (choose, m->standby ? "" : "primary");
-        ui::setStyle (live, "primary");
-        mix.setButtonText ("Open " + p->name + "'s mix");
-        ui::setHelp (mix, "Open " + p->name + "'s mix.", "What " + p->name + " hears in their headphones." + dot + "Click: open it on the Mixes tab");
-        mix.setVisible (p->mixIndex >= 0);
-        resized();
-        repaint();
-    }
-
-    void tick()
-    {
-        auto* m = screen.member();
-
-        if (m == nullptr || meterRow == nullptr)
-            return;
-
-        const auto now = ui::meterPosition (m->sendLevel);
-        const auto held = peak.update (now);
-
-        if (m->sendLevel >= 0.999f)
-            tooLoudUntil = Time::getMillisecondCounter() + 8000;
-
-        const auto loud = tooLoudUntil != 0 && Time::getMillisecondCounter() < tooLoudUntil;
-
-        if (std::exchange (tooLoud, loud) != loud)
-            repaint();
-
-        if (std::abs (now - level) > 0.002f || ! approximatelyEqual (held, shownPeak))
-        {
-            level = now;
-            shownPeak = held;
-            meterRow->item.repaint();
-        }
-    }
-
-    void paintRow (Graphics& g, Row& r, Rectangle<int> area, bool over)
-    {
-        g.setColour (over ? ui::bg3 : ui::bg2);
-        g.fillRect (area);
-        auto a = area.reduced (12, 0);
-        const auto sounding = r.meter && level > 0.02f;
-        lamp (g, a.removeFromLeft (7).toFloat().getCentre(), r.look == Look::bad ? ui::warn : r.look == Look::good || sounding ? ui::mon : ui::text3, r.look == Look::quiet && ! sounding, 7.0f);
-        a.removeFromLeft (10);
-        g.setColour (ui::text2);
-        g.setFont (ui::body());
-        g.drawText (r.caption, a.removeFromLeft (116), Justification::centredLeft, false);
-
-        if (r.go != nullptr)
-            chevron (g, a.removeFromRight (8).toFloat().getCentre(), 1, over ? ui::text1 : ui::text2);
-
-        a.removeFromRight (8);
-
-        if (sounding)
-            return ui::drawMeter (g, a.toFloat().withSizeKeepingCentre ((float) a.getWidth(), 7.0f), level, false, shownPeak);
-
-        g.setColour (r.look == Look::bad ? amber : r.look == Look::quiet ? ui::text2 : ui::text1);
-        g.drawText (r.text, a, Justification::centredLeft, true);
-
-        if (over && r.go != nullptr)
-            g.fillRect (a.getX(), a.getCentreY() + 8, jmin (a.getWidth(), widthOf (r.text, ui::body())), 1);
-    }
-
-    void resized() override
-    {
-        constexpr int rowHeight = 34;
-        auto area = getLocalBounds().reduced (24, 16);
-        const auto sideWidth = jmin (500, area.getWidth() * 62 / 100);
-        const auto picWidth = jmin (area.getWidth() * 30 / 100, area.getWidth() - sideWidth - 24);
-        const auto gap = jmax (16, area.getWidth() * 4 / 100);
-        area = area.withSizeKeepingCentre (jmin (area.getWidth(), picWidth + gap + sideWidth), area.getHeight());
-        pictureArea = area.removeFromLeft (picWidth).withSizeKeepingCentre (picWidth, area.getHeight() * 82 / 100);
-        area.removeFromLeft (gap);
-
-        const auto lines = Message::linesOf (text, ui::body(), area.getWidth());
-        const auto tall = 26 + 6 + lines * 19 + 14 + 26 + 18 + used * rowHeight + 2 + 24 + (mix.isVisible() ? 26 : 0);
-        auto r = area.withSizeKeepingCentre (area.getWidth(), jmin (tall, area.getHeight()));
-        titleArea = r.removeFromTop (26);
-        r.removeFromTop (6);
-        textArea = r.removeFromTop (lines * 19);
-        r.removeFromTop (14);
-        auto buttons = r.removeFromTop (26);
-
-        for (auto* b : { &live, &choose })
-            if (b->isVisible())
-            {
-                b->setBounds (buttons.removeFromLeft (Message::buttonWidth (*b)));
-                buttons.removeFromLeft (8);
-            }
-
-        r.removeFromTop (18);
-        listArea = r.removeFromTop (used * rowHeight + 2);
-        auto list = listArea.reduced (1);
-
-        for (int i = 0; i < used; ++i)
-            rows[i]->item.setBounds (list.removeFromTop (rowHeight).withTrimmedBottom (i + 1 < used ? 1 : 0));
-
-        tooLoudArea = r.removeFromTop (24);
-        mix.setBounds (r.removeFromTop (26).withWidth (Message::buttonWidth (mix)));
-    }
-
-    void paint (Graphics& g) override
-    {
-        g.fillAll (ui::bg1);
-
-        if (picture.isValid())
-            g.drawImage (picture, pictureArea.toFloat(), RectanglePlacement::centred);
-
-        g.setColour (ui::text1);
-        g.setFont (ui::font (17.0f, ui::Weight::bold));
-        g.drawText (title, titleArea, Justification::centredLeft, true);
-        g.setColour (ui::text2);
-        g.setFont (ui::body());
-        g.drawFittedText (text, textArea, Justification::topLeft, 3, 1.0f);
-        g.setColour (ui::lineSoft);
-        g.fillRect (listArea);
-
-        if (tooLoud)
-        {
-            g.setColour (amber);
-            g.setFont (ui::small());
-            g.drawText ("Too loud at the input. Turn that input's knob on the audio interface down a little.", tooLoudArea, Justification::centredLeft, true);
-        }
-    }
-
-    PlayerScreen& screen;
-    Engine& engine;
-    OwnedArray<Row> rows;
-    Row* meterRow = nullptr;
-    int used = 0;
-    Image picture;
-    String title, text;
-    TextButton live { "Make live" }, choose { "Choose a plugin..." }, mix;
-    ui::PeakHold peak;
-    float level = 0.0f, shownPeak = 0.0f;
-    uint32 tooLoudUntil = 0;
-    bool tooLoud = false;
-    Rectangle<int> pictureArea, titleArea, textArea, listArea, tooLoudArea;
-};
-
-//==============================================================================
 /** What is behind the plugin, and its name until it is there. A click on it does nothing (a near miss of a knob). */
 class PlayerScreen::Ground final : public Component
 {
@@ -986,15 +726,23 @@ PlayerScreen::PlayerScreen (Engine& e)  : engine (e)
 {
     header = std::make_unique<Header> (*this);
     message = std::make_unique<Message>();
-    plain = std::make_unique<Plain> (*this);
+    sidebar = std::make_unique<GearSidebar> (engine);
+    gearRoom = std::make_unique<GearRoom> (engine);
     ground = std::make_unique<Ground>();
     addAndMakeVisible (*ground);
     plugin = PluginPlace::make (engine);
     addChildComponent (*plugin);
     plugin->onChange = [this] { fill(); };
     addChildComponent (*message);
-    addChildComponent (*plain);
+    addChildComponent (*gearRoom);
+    addChildComponent (*sidebar);
     addAndMakeVisible (*header);
+    addChildComponent (tallLine);
+    tallLine.setFont (ui::body());
+    tallLine.setColour (Label::textColourId, amber);
+    tallLine.setColour (Label::backgroundColourId, Colour (0xff3a2a16));
+    tallLine.setBorderSize ({ 0, 12, 0, 12 });
+    ui::setHelp (tallLine, "Superior Drummer's size", "Only its own menu can change it. It remembers the size, also in other apps that show it, and this line goes once it fits.");
     setVisible (false);
 }
 
@@ -1013,13 +761,74 @@ PlayerScreen::State PlayerScreen::state() const
     auto* m = member();
 
     if (m == nullptr)                     return State::none;
-    if (! m->plugin)                      return State::plain;
+    if (! m->plugin)                      return State::noPlugin;
     if (m->loading)                       return State::loading;
     if (m->processor() == nullptr)        return m->loadFailure == LoadFailure::missing ? State::missing : m->loadError.isNotEmpty() ? State::failed : State::loading;
     if (engine.editors.placeOf (*m) == PluginEditors::Place::ownWindow)   return State::ownWindow;
     if (pretendElsewhere || ! plugin->canShowPlugins())                   return State::elsewhere;
     if (plugin->state() == PluginPlace::State::noEditor)                  return State::noWindow;
     return State::plugin;
+}
+
+bool PlayerScreen::soundShows() const
+{
+    // (one without a plugin has nothing to show in Sound: Gear, and the next player with one shows Sound again)
+    auto* m = member();
+    return soundWanted && m != nullptr && m->plugin.has_value();
+}
+
+void PlayerScreen::showSound (bool yes)
+{
+    const auto was = soundShows();
+    soundWanted = yes;
+
+    if (shownId == 0 || soundShows() == was)
+        return;
+
+    if (was)   // (the list is for choosing, and was left when the plugin was opened)
+        sidebar->showPlayer();
+
+    openingSince = Time::getMillisecondCounterHiRes();
+    plugin->setMember (soundShows() ? shownId : 0);
+    fill();
+    resized();
+}
+
+void PlayerScreen::showPluginList()
+{
+    if (recording())
+    {
+        if (say != nullptr) say ("Not while recording: press Stop first.");
+        return;
+    }
+
+    showSound (false);
+    sidebar->showPlugins();
+}
+
+void PlayerScreen::startAdding (const String& place, bool animate)
+{
+    shownId = 0;
+    soundWanted = false;
+    plugin->setMember (0);
+    sidebar->startAdding (place);
+    gearRoom->show (0);
+    slideIn (animate);
+    AccessibilityHandler::postAnnouncement ("Add player. What do they play?", AccessibilityHandler::AnnouncementPriority::medium);
+}
+
+GearSidebar::Preset PlayerScreen::presetOf (const Member& m) const
+{
+    GearSidebar::Preset p;
+
+    if (m.id == shownId && presetFor == shownId)
+    {
+        p.shown = preset.readable;
+        p.edited = preset.edited;
+        p.name = preset.name;
+    }
+
+    return p;
 }
 
 void PlayerScreen::setHome (Rectangle<int> area)
@@ -1039,14 +848,24 @@ void PlayerScreen::show (int instrumentId, bool animate)
         return goAway (animate);
 
     const auto wasShown = std::exchange (shownId, m->id);
-    const auto first = ! wanted;
-    wanted = true;
 
     if (wasShown != shownId)
     {
         openingSince = Time::getMillisecondCounterHiRes();
         readPreset (true);
     }
+
+    sidebar->show (shownId);
+    gearRoom->show (shownId);
+    plugin->setMember (soundShows() ? shownId : 0);
+    slideIn (animate);
+    AccessibilityHandler::postAnnouncement (player()->name + ", " + engine.instrumentName (*m) + ". " + (m->plugin ? m->plugin->name : String ("No plugin")) + ".", AccessibilityHandler::AnnouncementPriority::medium);
+}
+
+void PlayerScreen::slideIn (bool animate)
+{
+    const auto first = ! wanted;
+    wanted = true;
 
     if (first)
     {
@@ -1063,9 +882,9 @@ void PlayerScreen::show (int instrumentId, bool animate)
         toFront (false);
     }
 
-    plugin->setMember (m->plugin ? shownId : 0);
     place();
     fill();
+    resized();
 
     if (moving)
     {
@@ -1078,8 +897,6 @@ void PlayerScreen::show (int instrumentId, bool animate)
         if (first && onArrived != nullptr)
             onArrived();
     }
-
-    AccessibilityHandler::postAnnouncement (player()->name + ", " + engine.instrumentName (*m) + ". " + (m->plugin ? m->plugin->name : String ("No plugin")) + ".", AccessibilityHandler::AnnouncementPriority::medium);
 }
 
 void PlayerScreen::goAway (bool animate)
@@ -1126,6 +943,9 @@ void PlayerScreen::timerCallback()
     else
     {
         shownId = 0;
+        soundWanted = false;   // (the next click on a player is Gear again: T1)
+        sidebar->show (0);
+        gearRoom->show (0);
         plugin->setMember (0);
         setVisible (false);
 
@@ -1156,39 +976,39 @@ void PlayerScreen::uncover (const String& reason)
     plugin->uncover (reason);
 }
 
-void PlayerScreen::setSettings (Component* panel, int width)
-{
-    settings = panel;
-    settingsWidth = width;
-
-    if (panel != nullptr && panel->getParentComponent() != this)
-        addAndMakeVisible (panel);
-
-    settingsOpen = panel != nullptr;
-    resized();
-    header->fill();
-}
-
 void PlayerScreen::refresh()
 {
-    if (shownId == 0)
+    sidebar->pretendTake = pretendTake;
+
+    if (adding())
+    {
+        sidebar->refresh();
+        header->fill();
         return;
+    }
 
     if (member() == nullptr)
-        return;   // (the Stage, whose selection it was, says what is shown next)
+        return;   // (nobody; or the Stage, whose selection it was, says what is shown next)
 
-    plugin->setMember (member()->plugin ? shownId : 0);
+    plugin->setMember (soundShows() ? shownId : 0);
+    sidebar->refresh();
+    gearRoom->refresh();
     readPreset (false);
     fill();
 }
 
 void PlayerScreen::tick()
 {
-    if (shownId == 0 || member() == nullptr)
+    if (! isVisible())
+        return;
+
+    sidebar->tick();
+
+    if (member() == nullptr)
         return;
 
     ++ticks;
-    plain->tick();
+    gearRoom->tick();
 
     if (message->isVisible() && message->waiting)
         message->repaint (message->ring);
@@ -1203,17 +1023,25 @@ void PlayerScreen::tick()
 void PlayerScreen::fill()
 {
     auto* m = member();
-    auto* p = player();
+    const auto gear = ! soundShows();
+    gearRoom->setVisible (gear);
+    sidebar->setVisible (gear);
 
-    if (m == nullptr || p == nullptr)
+    if (gear || m == nullptr)   // (the equipment room: nothing of the plugin's is in the window)
+    {
+        message->setVisible (false);
+        plugin->setVisible (false);
+        ground->say ({});
+        header->fill();
         return;
+    }
 
     const auto now = state();
     const auto id = m->id;
     const auto whose = needs::possessive (engine, *m), are = needs::isOrAre (engine, *m);
     const auto name = m->plugin ? m->plugin->name : String();
     const auto taking = recording();
-    const auto chooseAnother = [this] { if (onPluginMenu != nullptr) onPluginMenu (shownId, message->second.isVisible() ? message->second.getScreenBounds() : message->first.getScreenBounds()); };
+    const auto chooseAnother = [this] { showPluginList(); };
     const String chooseHelp = "Another plugin in its place.";
 
     switch (now)
@@ -1253,40 +1081,76 @@ void PlayerScreen::fill()
             message->set (name + " opens in its own window.", "It is playing all the same.", {}, false, "Open its window", [this, id] { if (auto* c = engine.find (id)) { engine.openEditor (*c); refresh(); } }, "The plugin, above Live Room.");
             break;
 
-        case State::plain:
+        case State::noPlugin:
         case State::plugin:
         case State::none:
             break;
     }
 
-    message->setVisible (now != State::plain && now != State::plugin && now != State::none);
-    plain->setVisible (now == State::plain);
-
-    if (now == State::plain)
-        plain->fill();
-
+    message->setVisible (now != State::noPlugin && now != State::plugin && now != State::none);
     plugin->setVisible (now == State::plugin);
+
+    if (const auto tall = tooTallText(); tall != tallText)
+    {
+        tallText = tall;
+        tallLine.setText (tall, dontSendNotification);
+        resized();
+        repaint();
+    }
+
     const auto waiting = now == State::plugin && plugin->state() == PluginPlace::State::opening && plugin->pluginBounds().isEmpty();
     ground->say (waiting ? (Time::getMillisecondCounterHiRes() - openingSince > 1000.0 ? "Opening " + name + "..." : name) : String());
 
     header->fill();
 }
 
-void PlayerScreen::paint (Graphics& g)   { g.fillAll (ui::bg1); }
+String PlayerScreen::tooTallText() const
+{
+    /*  Superior Drummer takes no size from us, but has a Scale of its own that it remembers. Told against the body without
+        this line, so the line never decides for itself (agreed with plugin-host, 2026-12-10). */
+    auto* m = member();
+    const auto wants = plugin->wantedSize();
+
+    if (state() != State::plugin || m == nullptr || ! isSuperior (*m) || wants.x <= 0 || wants.y <= 0 || (wants.y <= body.getHeight() && wants.x <= body.getWidth()))
+        return {};
+
+    const auto start = wants.y > body.getHeight() ? String ("Superior Drummer is taller than this space. ") : String ("Superior Drummer is wider than this space. ");
+    const auto now = plugin->ownScalePercent();
+
+    if (now <= 0)
+        return start + "In its own menu, choose View, then Scale, then a smaller number.";
+
+    for (const auto step : { 250, 200, 150, 125, 100, 90, 80, 70, 50 })   // (its menu's)
+        if (step < now && wants.y * step <= body.getHeight() * now && wants.x * step <= body.getWidth() * now)
+            return start + "In its own menu, choose View, then Scale, then " + String (step) + " %.";
+
+    return start + "Click Own window, above, to see all of it.";
+}
+
+void PlayerScreen::paint (Graphics& g)
+{
+    g.fillAll (ui::bg1);
+}
 
 void PlayerScreen::resized()
 {
     auto area = getLocalBounds();
     header->setBounds (area.removeFromTop (headerHeight));
 
-    if (settings != nullptr)
-        settings->setBounds (area.removeFromRight (settingsWidth));
+    if (! soundShows())
+    {
+        auto gear = area;
+        sidebar->setBounds (gear.removeFromRight (GearSidebar::width));
+        gearRoom->setBounds (gear);
+    }
 
     body = area;
+    tallArea = soundShows() && tallText.isNotEmpty() ? area.removeFromTop (26) : Rectangle<int>();
+    tallLine.setVisible (! tallArea.isEmpty());
+    tallLine.setBounds (tallArea);
     ground->setBounds (body);
     message->setBounds (body);
-    plain->setBounds (body);
-    plugin->setBounds (body);
+    plugin->setBounds (area);
 }
 
 //==============================================================================
@@ -1303,8 +1167,8 @@ void PlayerScreen::readPreset (bool force)
         return;
     }
 
-    const auto changed = force || presetOf != m->id;
-    presetOf = m->id;
+    const auto changed = force || presetFor != m->id;
+    presetFor = m->id;
     PresetState now;
 
     if (isSuperior (*m))
@@ -1348,13 +1212,7 @@ void PlayerScreen::readPreset (bool force)
         header->fill();
 }
 
-void PlayerScreen::showPluginMenu()
-{
-    if (onPluginMenu != nullptr)
-        onPluginMenu (shownId, header->sound.getScreenBounds());
-}
-
-void PlayerScreen::showPresetMenu()
+void PlayerScreen::showPresetMenu (Rectangle<int> screenArea)
 {
     auto* m = member();
 
@@ -1400,7 +1258,7 @@ void PlayerScreen::showPresetMenu()
         else                      menu.addSubMenu (group, items, true, nullptr, group == current);
     }
 
-    menu.showMenuAsync (PopupMenu::Options().withTargetScreenArea (header->preset.getScreenBounds()).withMinimumWidth (header->preset.getWidth()),
+    menu.showMenuAsync (PopupMenu::Options().withTargetScreenArea (screenArea).withMinimumWidth (screenArea.getWidth()),
                         [safe = SafePointer<PlayerScreen> (this), id = m->id] (int chosen)
     {
         if (safe != nullptr && chosen > 0 && safe->shownId == id)
@@ -1462,7 +1320,7 @@ void PlayerScreen::toggleOwnWindow()
 var PlayerScreen::describe() const
 {
     auto* o = new DynamicObject();
-    static const char* const names[] { "none", "plain", "loading", "failed", "missing", "ownWindow", "noWindow", "elsewhere", "plugin" };
+    static const char* const names[] { "none", "noPlugin", "loading", "failed", "missing", "ownWindow", "noWindow", "elsewhere", "plugin" };
     o->setProperty ("open", isOpen());
     o->setProperty ("arrived", hasArrived());
     o->setProperty ("visible", isVisible());
@@ -1470,17 +1328,19 @@ var PlayerScreen::describe() const
     o->setProperty ("state", names[(int) state()]);
     o->setProperty ("bounds", boxOf (getBounds()));
     o->setProperty ("body", boxOf (body));
-    o->setProperty ("settings", settings != nullptr);
+    o->setProperty ("view", adding() ? "adding" : shownId == 0 ? "" : soundShows() ? "sound" : "gear");
+    o->setProperty ("gear", sidebar->describe());
+    o->setProperty ("room", gearRoom->describe());
     o->setProperty ("sound", header->soundText);
+    o->setProperty ("tall", tallText);
     o->setProperty ("preset", preset.name);
     o->setProperty ("presetEdited", preset.edited);
     o->setProperty ("presetShown", header->preset.isVisible());
     o->setProperty ("window", header->window.isVisible() ? header->windowText() : String());
     o->setProperty ("level", header->level.getValue());
     o->setProperty ("overflow", header->overflow);
-    o->setProperty ("settingsWords", header->settingsWords);
     o->setProperty ("ground", ground->words);
-    Array<var> tabs, rows;
+    Array<var> tabs;
 
     for (auto* t : header->tabs)
     {
@@ -1498,7 +1358,7 @@ var PlayerScreen::describe() const
     o->setProperty ("tabs", tabs);
     auto* items = new DynamicObject();
 
-    for (auto* c : { &header->back, &header->sound, &header->preset, &header->window, &header->mix, &header->settings })
+    for (auto* c : { &header->back, &header->gearView, &header->soundView, &header->sound, &header->preset, &header->window, &header->mix })
         if (c->isVisible())
             items->setProperty (c->getName(), boxOf (c->getBounds()));
 
@@ -1516,23 +1376,6 @@ var PlayerScreen::describe() const
         o->setProperty ("message", var (v));
     }
 
-    if (plain->isVisible())
-    {
-        for (int i = 0; i < plain->used; ++i)
-        {
-            auto* v = new DynamicObject();
-            v->setProperty ("caption", plain->rows[i]->caption);
-            v->setProperty ("text", plain->rows[i]->text);
-            v->setProperty ("warns", plain->rows[i]->look == Plain::Look::bad);
-            rows.add (var (v));
-        }
-
-        o->setProperty ("title", plain->title);
-        o->setProperty ("text", plain->text);
-        o->setProperty ("rows", rows);
-        o->setProperty ("makeLive", plain->live.isVisible());
-    }
-
     o->setProperty ("plugin", plugin->describe());
     return var (o);
 }
@@ -1548,6 +1391,13 @@ String PlayerScreen::test (const StringArray& w)
         return plugin->test (rest);
     }
 
+    if (w[0] == "gear" || w[0] == "room")   // gear <words>: for the sidebar; room <words>: for the equipment room
+    {
+        auto rest = w;
+        rest.remove (0);
+        return w[0] == "gear" ? sidebar->test (rest) : gearRoom->test (rest);
+    }
+
     if (w[0] == "elsewhere")   // elsewhere on | off: as in a copy that cannot show a plugin here
     {
         pretendElsewhere = w[1] != "off";
@@ -1559,11 +1409,12 @@ String PlayerScreen::test (const StringArray& w)
     {
         if (w[1] == "back")       return press (header->back);
         if (w[1] == "window")     return press (header->window);
-        if (w[1] == "settings")   return press (header->settings);
+        if (w[1] == "gear")       return press (header->gearView);
+        if (w[1] == "soundview")  return press (header->soundView);
+        if (w[1] == "sound")      return press (header->sound);
         if (w[1] == "mix")        return press (header->mix);
         if (w[1] == "first")      return message->isVisible() ? press (message->first) : String ("no message");
         if (w[1] == "second")     return message->isVisible() ? press (message->second) : String ("no message");
-        if (w[1] == "live")       return press (plain->live);
 
         for (auto* t : header->tabs)
         {
@@ -1571,9 +1422,6 @@ String PlayerScreen::test (const StringArray& w)
             if (w[1] == "mute" && t->id == w[2].getIntValue())   return press (t->mute);
         }
 
-        for (int i = 0; i < plain->used; ++i)
-            if (w[1] == "row" && i == w[2].getIntValue() && plain->rows[i]->go != nullptr)
-                return plain->rows[i]->go(), String();
     }
     else if (w[0] == "level")    { header->level.setValue (w[1].getDoubleValue(), sendNotificationSync); return {}; }
     else if (w[0] == "preset")   { loadPreset (w[1].getIntValue()); return {}; }

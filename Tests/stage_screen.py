@@ -1,4 +1,4 @@
-# A player's screen (Design/03-stage.md revision S): the header, the thin strip, what stands in the plugin's place when
+# A player's screen, in Sound (Design/03-stage.md revisions S and T; Gear: Tests/stage_gear.py): the header, the thin strip, what stands in the plugin's place when
 # there is none to show, the warning line, the sign and its list. A silent test copy of the band with its own data folder
 # (Tests/lr.py), with a keyboard player added who has nothing chosen; never the real app. Nothing is recorded: "during a
 # take" is the Stage's own pretence (pick unrecorded on). The plugin's own view is not written yet: a placeholder stands
@@ -8,7 +8,7 @@
 import json, os, shutil, sys, time
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import lr
+import lr, sidebar
 
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else lr.REPO + '/build-art/handoff/player-screen'
 DRIVE = lr.WORK + '/drive-stagescreen'
@@ -66,15 +66,15 @@ try:
     print('== the whole room')
     d = dump()
     check('the app opens on the whole room: no screen, no thin strip', d['screens'] and not d['screen']['open'] and not d['screen']['visible'] and d['thin'] is None and d['selected'] == 0)
-    check('its help line says what a click does', d['idleHelp'] == 'Click a player to open their sound', d['idleHelp'])
+    check('its help line says what a click does', d['idleHelp'] == 'Click a player: their gear. Double-click: their sound.', d['idleHelp'])
     shot('01-whole-room')
 
     print('== in')
-    do('select %d' % electric, 900)
+    do('activate %d' % electric, 900)
     d = dump(); s = d['screen']
-    check('a player selected: their screen is open and has arrived', s['open'] and s['arrived'] and s['shown'] == electric, s)
+    check('a player double-clicked: their screen is open and has arrived', s['open'] and s['arrived'] and s['shown'] == electric, s)
     check('...over the room, 40 above the bottom of the Stage, the header 32 high', s['bounds']['h'] - s['body']['h'] == 32 and s['bounds']['w'] == 1440 and s['body']['h'] == 900 - 162, (s['bounds'], s['body']))
-    check('...Player settings is closed at first', not s['settings'] and not d['inspectorShown'])
+    check('...in Sound, with no sidebar', s['view'] == 'sound')
     check('...the plugin is named, with its preset and its own window', s['sound'] == rigs()[electric]['plugin'] and s['state'] == 'plugin' and s['presetShown'] and s['window'] != '', (s['sound'], s['state'], s['presetShown'], s['window']))
     check('...one tab per instrument, the shown one with its M', [t['id'] for t in s['tabs']] == [r['id'] for r in who['Yash']['rig']] and [t['muteShown'] for t in s['tabs']] == [t['shown'] for t in s['tabs']], s['tabs'])
     p = s['plugin']
@@ -103,22 +103,15 @@ try:
     check('...Make live makes it live, and the screen stays', rigs()[acoustic]['live'] and dump()['screen']['shown'] == acoustic and needs()['note'] == '', needs())
     do('screen press tab %d' % electric); run('do stagetab fix note', 'wait 500'); do('screen press mute %d' % electric)
     check('...and back', rigs()[electric]['live'] and not rigs()[electric]['muted'])
-    do('screen press settings', 500)
-    d = dump(); s = d['screen']
-    check('Player settings opens beside the plugin, under the header, 300 wide', d['inspectorShown'] and s['body']['w'] == 1140 and d['inspector']['rect']['w'] == 300, (s['body'], d['inspectorShown']))
-    titles = [x['title'] for x in d['inspector']['sections']]
-    check('...with no Sound in it: that is in the header', 'Sound' not in titles and 'Input' in titles, titles)
-    shot('04-settings')
     do('screen thin %d' % M, 700)
     d = dump(); s = d['screen']
-    check('the thin strip goes to another player, at once, Player settings as it was', s['arrived'] and d['selected'] == s['shown'] and d['inspectorShown'], s)
+    check('the thin strip goes to another player, at once, still in Sound', s['arrived'] and d['selected'] == s['shown'] and s['view'] == 'sound', s)
     check('...the drummer\'s help line says where the band is recorded', 'Record take, top right' in d['idleHelp'], d['idleHelp'])
     check('...player to player, the plugin\'s place stays at rest', s['plugin']['calls'].split('; ')[-1] == 'member %d' % s['shown'] and s['plugin']['calls'].count('slide') == 0, s['plugin']['calls'])
-    shot('05-drums-settings'); do('close')
-    check('the x of Player settings closes it and leaves the player open', dump()['screen']['open'] and not dump()['inspectorShown'])
+    shot('05-drums')
     run('size 1240 660', 'wait 600')
     for m in band:
-        do('select %d' % next(r['id'] for r in m['rig'] if r['live']), 500); fits('%s at 1240' % m['name'], dump()['screen'])
+        do('activate %d' % next(r['id'] for r in m['rig'] if r['live']), 500); fits('%s at 1240' % m['name'], dump()['screen'])
     shot('06-smallest'); run('size 1440 900', 'wait 400')
 
     print('== its own window')
@@ -142,7 +135,7 @@ try:
     check('over a plugin it is a window of its own', d['popover'] and d['popoverOwnWindow'], (d['popover'], d['popoverOwnWindow']))
     do('popover off', 400); do('select none', 900); do('popover on', 600); d = dump()
     check('...in the whole room it is inside the window, as before', d['popover'] and not d['popoverOwnWindow'], (d['popover'], d['popoverOwnWindow']))
-    do('popover off', 400); do('select %d' % electric, 900)
+    do('popover off', 400); do('activate %d' % electric, 900)
 
     print('== a question over the plugin')
     do('remove %d' % electric, 500)
@@ -153,11 +146,8 @@ try:
     print('== somebody with nothing chosen')
     do('add 3', 900)
     d = dump(); s = d['screen']; K = s['shown']; keys = rigs()[K]
-    check('Add player ends on the new player\'s screen', s['open'] and s['state'] == 'plain', (K, s['state']))
-    check('...keys with nothing to sound through say so', s['title'] == 'Keys make no sound yet.' and s['text'] == 'Choose a keyboard plugin to play through.', (s['title'], s['text']))
-    rows = {r['caption']: r for r in s['rows']}
-    check('...the lines', [r['caption'] for r in s['rows']] == ['Input', 'Sound coming in', 'Headphones', 'Record take'] and not rows['Input']['warns'] and rows['Record take']['text'] == 'Will not be recorded', s['rows'])
-    check('...Player settings is open by itself', d['inspectorShown'])
+    check('a new player\'s screen shows their gear: there is no plugin to show', s['open'] and s['view'] == 'gear', (K, s['view']))
+    check('...keys with nothing to sound through say so', 'No sound yet' in s['gear']['text'] and sidebar.items(d)['choose']['text'] == 'Choose a plugin...')
     n = needs()
     check('the line says it, with the fix', n['line'] == "Keys will not be recorded: no plugin chosen." and n['action'] == 'Choose a plugin', n)
     check('...the sign counts whoever a take would lose, left of Record take', n['sign'].endswith('left out') and n['signRight'] <= n['recordX'], n)
@@ -173,7 +163,7 @@ try:
     if i is not None:
         run('do stagetab fix %d' % i, 'wait 900')
         d = dump()
-        check('a fix opens that player, at the one place that mends it', d['screen']['open'] and d['inspectorShown'] and d['inspector']['openedRow'] == 'Source', (d['screen']['open'], d['inspectorShown']))
+        check('a fix opens that player, at the one place that mends it', d['screen']['view'] == 'gear' and d['screen']['gear']['opened'] == 'input', (d['screen']['view'], d['screen']['gear']['opened']))
         do('select none', 700)
 
     print('== while a take is recorded (pretended)')
@@ -187,13 +177,9 @@ try:
 
     print('== keys')
     check('Escape goes back to the whole room', run('do stagetab key escape', 'wait 700') and not dump()['screen']['visible'])
-    do('select %d' % electric, 700); do('select none', 900)
+    do('activate %d' % electric, 900); do('select none', 900)
     c = dump()['screen']['plugin']['calls'].split('; ')[-4:]
     check('in and out, the plugin\'s place is told in order', c == ['member %d' % electric, 'rest', 'slide', 'member 0'], c)
-    do('select %d' % electric, 600); do('sheet on', 900)
-    d = dump()
-    check('Add player: the screen goes away first, then the sheet', d['sheet'] and not d['screen']['visible'] and d['sheetState']['input'] in ('', 'Choose an input'), d.get('sheetState'))
-    shot('12-add-player'); do('sheet off', 400)
 
     print('== on the other tabs')
     run('do tab mixer', 'wait 600'); shot('13-mixes'); run('do tab studio', 'wait 900'); shot('14-studio'); run('do tab stage', 'wait 500')
@@ -213,7 +199,7 @@ shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 lr.start(wait_for_kit=False); time.sleep(3)
 try:
     settle(); run('do tab stage', 'size 1440 900', 'wait 600')
-    do('select %d' % electric, 800)
+    do('activate %d' % electric, 800)
     d = dump(); s = d['screen']; print('        %s' % s.get('message'))
     check('missing: whose sound is silent, what is missing, and one way on', s['state'] == 'missing' and s['message']['title'] == "Yash's electric is silent." and s['message']['first'] == 'Choose another...', s.get('message'))
     check('...the plugin\'s place is not shown', s['sound'] != '' and s['state'] != 'plugin'); shot('16-missing')
