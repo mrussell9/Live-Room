@@ -41,7 +41,7 @@ String itemForPlugin (const String& name, InstrumentType type)
 {
     if (name.containsIgnoreCase ("Tone King"))          return "toneking_cream";
     if (name.containsIgnoreCase ("Nolly"))              return "nolly_crunch_crunch";
-    if (name.containsIgnoreCase ("Darkglass"))          return "darkglass_2x10_b7k";
+    if (name.containsIgnoreCase ("Darkglass"))          return "darkglass_2x10";
     if (name.containsIgnoreCase ("Superior Drummer") && type == InstrumentType::drums)   return "drums_black";
     return "unit";
 }
@@ -61,6 +61,40 @@ Array<int> looksFor (const Member& m)
     return {};
 }
 
+/** The part of a small picture that tells one thing from another at 40 to 80 wide: a guitar's body, a microphone's head,
+    all of anything else; as wide as the place it is for. */
+static Rectangle<int> partShown (const Image& image, const String& item, float aspect)
+{
+    static std::map<String, Rectangle<int>> found;   // (message thread; the gear without the empty ground around it)
+
+    if (found.count (item) == 0)
+    {
+        auto box = image.getBounds();
+        const Image::BitmapData data (image, Image::BitmapData::readOnly);
+        int left = box.getWidth(), top = box.getHeight(), right = 0, bottom = 0;
+
+        for (int y = 0; y < data.height; ++y)
+            for (int x = 0; x < data.width; ++x)
+                if (data.getPixelColour (x, y).getAlpha() > 24)
+                {
+                    left = jmin (left, x);    right = jmax (right, x + 1);
+                    top = jmin (top, y);      bottom = jmax (bottom, y + 1);
+                }
+
+        found[item] = right > left ? Rectangle<int>::leftTopRightBottom (left, top, right, bottom) : box;
+    }
+
+    auto r = found[item].toFloat();
+
+    if (StringArray { "strat", "lespaul", "es335", "acoustic", "pbass", "pjbass" }.contains (item))   // (the neck runs on out of the top, the stand out of the foot)
+        r = r.withTop (r.getY() + r.getHeight() * 0.40f).withHeight (r.getHeight() * 0.42f);
+    else if (item == "mic")
+        r = r.withHeight (r.getHeight() * 0.36f);
+
+    r = r.getWidth() < r.getHeight() * aspect ? r.withSizeKeepingCentre (r.getHeight() * aspect, r.getHeight()) : r.withSizeKeepingCentre (r.getWidth(), r.getWidth() / aspect);
+    return r.expanded (r.getWidth() * 0.03f, r.getHeight() * 0.03f).getSmallestIntegerContainer();
+}
+
 void drawCutout (Graphics& g, Rectangle<int> area, const String& item)
 {
     g.setColour (ui::bg3);
@@ -69,8 +103,15 @@ void drawCutout (Graphics& g, Rectangle<int> area, const String& item)
     if (const auto file = folder() == File() ? File() : folder().getChildFile ("cutouts").getChildFile (item + ".png"); file.existsAsFile())
         if (const auto image = ImageCache::getFromFile (file); image.isValid())
         {
+            const auto place = area.reduced (1);
+            const auto part = partShown (image, item, (float) place.getWidth() / (float) jmax (1, place.getHeight()));
+            Graphics::ScopedSaveState state (g);
+            g.setColour (ui::bg5);   // (black gear must be seen on it)
+            g.fillRoundedRectangle (area.toFloat(), ui::corner);
+            g.reduceClipRegion (place);
             g.setImageResamplingQuality (Graphics::highResamplingQuality);
-            g.drawImage (image, area.reduced (1).toFloat(), RectanglePlacement::centred);
+            const auto k = (float) place.getWidth() / (float) part.getWidth();
+            g.drawImageTransformed (image, AffineTransform::translation ((float) -part.getX(), (float) -part.getY()).scaled (k).translated ((float) place.getX(), (float) place.getY()));
             return;
         }
 
