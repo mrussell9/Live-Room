@@ -2,6 +2,7 @@
 
 #include "Engine.h"
 #include "Remote.h"
+#include "PlayerNeeds.h"
 
 namespace ui
 {
@@ -581,6 +582,21 @@ public:
     void setMessage (const String& message, Colour messageColour, const String& state);
 
     std::function<void()> onDismiss;
+
+    /** What needs fixing (Design/03-stage.md S3.1), at the left end on a dark orange ground: "Priya's keys", "will not be
+        recorded:", "no plugin chosen.", a link that mends it, and how many more there are. Beside it, in grey, what
+        is so and no fault (an instrument on standby). They stay whatever the pointer is over. */
+    struct Need { String who, strong, rest, action; int more = 0; String note, noteAction;
+                  bool operator== (const Need& o) const { return who == o.who && strong == o.strong && rest == o.rest && action == o.action && more == o.more && note == o.note && noteAction == o.noteAction; } };
+    void setNeed (const Need&);
+    const Need& shownNeed() const      { return need; }
+    bool needIsCut() const             { return needCut; }            // (a test copy)
+    std::function<void()> onFix, onNote;
+    std::function<void (Rectangle<int> screenArea)> onMore;
+    Rectangle<int> moreBounds() const  { return moreArea; }
+    void mouseMove (const MouseEvent&) override;
+    void mouseExit (const MouseEvent&) override;
+
     Component::SafePointer<Component> pretendUnder;   // developer aid (StudioTest "hover"): what to treat as under the pointer
 
 private:
@@ -588,7 +604,11 @@ private:
 
     String name, text, idle, message, state;
     Colour messageLight;
-    Rectangle<int> messageArea;
+    Rectangle<int> messageArea, fixArea, moreArea, noteArea;
+    Need need;
+    bool needCut = false;
+    int overLink = 0;                  // 1 the fix, 2 "1 more", 3 the note's
+    int linkAt (Point<int>) const;
 };
 
 //==============================================================================
@@ -641,6 +661,9 @@ private:
     void showSettingsMenu();           // everything that is set up once and then left alone
     void updateShell();                // the recording state and the engine's health, in the shell strip
     void updateHelpLine();
+    void updateNeeds();                // what needs fixing: the help line's orange line and the sign (S3.1), on every tab
+    void showNeeds (Rectangle<int> screenArea);   // the list "What needs fixing"
+    void mend (const needs::Need&);
     void studioChanged();              // the Studio's message or its recording state changed: both are shown on every tab
     void recordTake();                 // Record take: the whole band (Stage, Mixer) or the armed tracks (Studio); stops a recording
     void tabChanged();
@@ -662,6 +685,10 @@ private:
     Rectangle<int> recordBandArea;   // where the Stage and Mixer toolbars are (Record take at its right end)
     void placeRecordBand();
     std::unique_ptr<RecordBandControl> recordBand;   // in the Stage and Mixer toolbar: one press records the whole band into a song
+    Array<needs::Need> needList;       // as last looked at
+    needs::Note needNote;
+    String signShown;                  // how the sign stands now (the toolbars are laid out again when that changes)
+    std::unique_ptr<Button> needsSign; // "1 left out": left of Record take; during a band take left of the clock, on every tab
     StatusReadout recordingState, engineStatus;      // in the shell strip
     TextButton stopButton { "Stop" };                // beside the recording state while a recording is going on
     TextButton settingsButton { "Settings" };

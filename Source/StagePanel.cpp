@@ -1,4 +1,6 @@
 #include "StagePanel.h"
+#include "PlayerScreen.h"
+#include "PluginEmbedTrial.h"
 #include "StageArt.h"
 #include "Studio/Studio.h"
 #include "Studio/Project.h"
@@ -62,8 +64,11 @@ const String cancel = "Cancel";
 
 // the markers
 // (Player settings open: "Their settings are at the right"; closed, nothing is at the right: the click opens it)
-String markerHelp (int n, bool settingsOpen)
+String markerHelp (int n, bool settingsOpen, bool screens)
 {
+    if (screens)
+        return String (n) + (n == 1 ? " instrument" : " instruments") + dot + "Click: open their sound";
+
     return String (n) + (n == 1 ? " instrument" : " instruments") + dot + (settingsOpen ? "Click: select" + dot + "Their settings are at the right" : String ("Click to open their settings"));
 }
 const String addTo = "Add to ";
@@ -100,8 +105,11 @@ String noMidiHelp (InstrumentType type)
 String deviceAway (const String& device)     { return device + " not connected"; }
 const String deviceAwayHelp = "It plays again as soon as the device is back." + dot + fixIt;
 String loadingSound (const String& plugin)   { return "Loading " + plugin + "..."; }
+const String backHelp = "Click Whole room, top left, to go back to the band";
+const String recordsHere = "Superior Drummer's own record button does not record the band. To record the band: Record take, top right";
+const String openHelp = "Click a player to open their sound";
+const String thenRight = "Click: their sound, where it can be loaded again";
 const String loadingHelp = "The plugin is being loaded; it sounds as soon as it is ready.";
-String failed (const String& plugin)         { return plugin + " could not be loaded"; }
 String failedHelp (const String& why)        { return why + dot + fixIt; }
 const String noSound = "No sound chosen";
 const String noSoundHelp = "Nothing makes this one's sound yet." + dot + "Click: choose a plugin";
@@ -154,7 +162,8 @@ const String soundLabel = "Sound";
 const String noSoundChoice = "No sound for now";
 const String keysChooseLater = "Choose later";   // (Keys' first choice: Live Room has no keyboard sound of its own; owner, 2026-12-09)
 const String noKeysSound = "Live Room has no keyboard sound of its own yet. Choose a keyboard plugin in Player settings.";
-const String hearsLabel = "Hears through";
+const String hearsLabel = "Headphones";   // (the sheet's word; on the Mixes tab the menu is Hears through)
+const String chooseInput = "Choose an input", chooseKeyboard = "Choose a keyboard", chooseKit = "Choose a drum kit", chooseMidi = "Choose a MIDI device";
 const String hearsHelp = "The headphone output this player's own mix plays from.";
 const String showCode = "Show the code for their phone (their own mix)";
 const String showCodeHelp = "Opens Room and phones, so the player can scan the code and get their own mix on their phone.";
@@ -180,6 +189,7 @@ String inspectorHelp (const String& player)
     return "How " + (player.isNotEmpty() ? player : String ("the player")) + " is set up: their instruments, inputs and sounds. Levels and headphones are on the Mixes tab.";
 }
 const String closeName = "Close Player settings";
+const String closeHelpScreen = "The player's sound stays open. Player settings, top right, opens it again.";
 const String closeHelp = "Gives the room the whole width. Click a player to open it again." + dot + "Escape" + dot + "A click on empty floor does the same";
 const String stateLabel = "State";
 const String stateHelp = "Live: the instrument being played now. Standby: loaded but silent." + dot + "Click: choose";
@@ -264,6 +274,8 @@ const String drumPads = "Drum pads...";
 const String drumPadsHelp = "Choose which sound each pad on your kit plays.";
 const String hatPedal = "Hi-hat pedal...";
 const String hatPedalHelp = "How far the hi-hat opens as the pedal moves, and what the pedal sends.";
+const String pictureSection = "In the room";
+const String pictureSectionHelp = "How this instrument looks in the room. Only the picture: the sound is the plugin's.";
 const String soundSection = "Sound";
 const String soundSectionHelp = "The plugin that makes this instrument's sound.";
 const String pluginLabel = "Plugin";
@@ -640,7 +652,7 @@ public:
             ui::setHelp (*this, title, text);
     }
 
-    String markerHelpText() const   { return words::markerHelp ((int) rows.size(), panel.settingsWanted()); }
+    String markerHelpText() const   { return words::markerHelp ((int) rows.size(), panel.settingsWanted(), panel.screens); }
 
     void mouseEnter (const MouseEvent&) override   { panel.room.setHover (ownerId); panel.repaint(); }
     void mouseExit (const MouseEvent&) override    { if (panel.room.hoverId == ownerId) { panel.room.setHover (0); panel.repaint(); } }
@@ -659,9 +671,9 @@ public:
 
         for (const auto& r : rows)
             if (r.lineArea.contains (e.getPosition()))
-                return panel.select (r.id);
+                return panel.screens ? void() : panel.select (r.id);   // (with a player's screen: on mouse-up, with the fix)
 
-        panel.select (ownerId);
+        panel.screens ? panel.openPlayerScreen (ownerId) : panel.select (ownerId);
     }
 
     void mouseUp (const MouseEvent& e) override
@@ -858,7 +870,7 @@ public:
     Colour leftDot, rightDot;
 };
 
-namespace { void confirm (Component& near, const String& title, const String& message, const String& button, std::function<void()> then); }
+namespace { void confirm (Component& near, const String& title, const String& message, const String& button, std::function<void()> then, std::function<void()> answered = {}); }
 
 //==============================================================================
 /** The Add player sheet (spec section 7): saved players and six tiles at the left, the new player's name,
@@ -1046,8 +1058,10 @@ public:
 
     void fillInputs()
     {
+        // nothing is chosen at first and Add does not wait for it: the new player's screen says what is missing (S8)
+        const auto type = tiles[(size_t) chosen].type;
         input.clear (dontSendNotification);
-        input.addItem (words::later, 1);
+        input.setTextWhenNothingSelected (! overMidi() ? words::chooseInput : type == InstrumentType::keys ? words::chooseKeyboard : type == InstrumentType::drums ? words::chooseKit : words::chooseMidi);
 
         if (overMidi())
         {
@@ -1059,7 +1073,8 @@ public:
             for (int i = 0; i < midi.size(); ++i)
                 input.addItem (midi[i], 100 + i);
 
-            input.setSelectedId (midi.size() == 1 ? 100 : midi.size() >= 2 ? 2 : 1, dontSendNotification);
+            input.addItem (words::later, 1);
+            input.setSelectedId (midi.size() == 1 ? 100 : midi.size() >= 2 ? 2 : 0, dontSendNotification);
         }
         else
         {
@@ -1068,7 +1083,8 @@ public:
             for (int i = 0; i < names.size(); ++i)
                 input.addItem (names[i], 1000 + i);
 
-            input.setSelectedId (1, dontSendNotification);
+            input.addItem (words::later, 1);
+            input.setSelectedId (0, dontSendNotification);
         }
     }
 
@@ -1696,7 +1712,7 @@ public:
         // the close button at the header's right: Player settings goes, and the room takes the whole width
         addAndMakeVisible (close);
         close.setMouseCursor (MouseCursor::PointingHandCursor);
-        ui::setHelp (close, words::closeName, words::closeHelp);
+        ui::setHelp (close, words::closeName, p.screens ? words::closeHelpScreen : words::closeHelp);
         close.draw = [] (Graphics& g, Drawn& d)
         {
             const auto over = d.isMouseOver();
@@ -1714,7 +1730,7 @@ public:
             g.drawLine (c.x - r, c.y - r, c.x + r, c.y + r, 1.6f);
             g.drawLine (c.x - r, c.y + r, c.x + r, c.y - r, 1.6f);
         };
-        close.onClick = [this] { panel.select (0); };
+        close.onClick = [this] { panel.screens ? panel.toggleSettings() : panel.select (0); };
 
         // Stands at (P6): a menu button reading the place's name, under the player's name
         addAndMakeVisible (standsAt);
@@ -2108,12 +2124,16 @@ void drawMetronome (Graphics& g, Rectangle<float> box, Colour colour)
     g.drawLine (c.x, c.y + 3.5f, c.x + 4.5f, c.y - 4.0f, 1.3f);
 }
 
-/** Asks before something that can't be undone; `then` runs only on yes. */
-void confirm (Component& near, const String& title, const String& message, const String& button, std::function<void()> then)
+/** Asks before something that can't be undone; `then` runs only on yes, `answered` before it on either answer. */
+void confirm (Component& near, const String& title, const String& message, const String& button, std::function<void()> then, std::function<void()> answered)
 {
     AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::WarningIcon).withTitle (title).withMessage (message)
                                                .withButton (button, 1).withButton (words::cancel, 0).withAssociatedComponent (&near),
-                            [then] (int result) { if (result == 1 && then != nullptr) then(); });
+                            [then, answered] (int result)
+                            {
+                                if (answered != nullptr)               answered();
+                                if (result == 1 && then != nullptr)    then();
+                            });
 }
 }
 
@@ -2129,11 +2149,17 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
         room.addAndMakeVisible (*liveView);
     }
    #endif
+    screens = ! PluginEmbedTrial::wanted();
     inspector = std::make_unique<Inspector> (*this);
     addChildComponent (*inspector);
     room.onContextMenu = [this] (int id, Component* target) { showCommandMenu (id, target); };
     room.onActivate = [this] (int id, Component*) { activate (id); };
-    room.onPick = [this] (int id) { select (id); };   // (empty floor: nobody, and Player settings closes)
+    room.onPick = [this] (int id)   // (empty floor: nobody, and Player settings closes)
+    {
+        // (a player's own id is also what a click on their place or tag gives: their screen opens on what they play)
+        auto* m = engine.find (id);
+        select (screens && m != nullptr && m->standby ? liveOf (m->ownerId != 0 ? m->ownerId : id) : id);
+    };
     room.onLayout = [this] { placeMarkers(); };
 
     // the photoreal room (Design/03-stage.md P1 to P6): free places offered, drops, the strip lit from the room
@@ -2173,7 +2199,7 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
 
         return said.joinIntoString (". ");
     };
-    room.onMove = [this] (int ownerId, Rectangle<int> screenArea) { select (ownerId); showStandsAtMenu (ownerId, screenArea); };
+    room.onMove = [this] (int ownerId, Rectangle<int> screenArea) { if (! screens) select (ownerId); showStandsAtMenu (ownerId, screenArea); };
     room.canAdd = [this] { return ! engine.studio().isRecording(); };
     room.refusalOf = [this] (int ownerId, const String& place) { return dropRefusal (ownerId, place); };
     picker = std::make_unique<ChannelControls> (hidden, engine, [this] { return engine.find (menuTarget); });
@@ -2181,6 +2207,40 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     addAndMakeVisible (*strip);
     emptyCard = std::make_unique<EmptyCard> (*this);
     strip->addChildComponent (*emptyCard);
+
+    // a player's screen, over the room (Design/03-stage.md revision S)
+    screen = std::make_unique<PlayerScreen> (engine);
+    addChildComponent (*screen);
+    thin = std::make_unique<ThinStrip> (engine);
+    addChildComponent (*thin);
+    screen->colourOf = thin->colourOf = [this] (const Member& m) { return colourOf (m); };
+    screen->onBack = [this] { select (0); };
+    screen->onInstrument = [this] (int id) { select (id); };
+    screen->onMakeLive = [this] (int id) { setState (id, true); };
+    screen->onToggleSettings = [this] { toggleSettings(); };
+    screen->onFixInput = [this] (int id) { openInput (id); };
+    screen->onPluginMenu = [this] (int id, Rectangle<int> at) { showPluginMenu (id, at); };
+    screen->onOpenMix = [this] (int id, bool outputs) { outputs ? hearsLineClicked (id) : mixLinkClicked (id); };
+    screen->say = [this] (const String& t) { say (t); };
+    screen->onArrived = [this] { resized(); };
+    screen->onGone = [this]
+    {
+        if (std::exchange (addWhenGone, false))
+            showAddSheet (std::exchange (addWish, String()));
+    };
+    thin->onPlayer = [this] (int id) { openPlayerScreen (id); };
+    thin->onContext = [this] (int id) { showCommandMenu (liveOf (id), thin.get()); };
+    thin->warningOf = [this] (int id)
+    {
+        auto* o = engine.find (id);
+
+        if (o != nullptr)
+            for (auto& n : needs::of (engine, *o, take()))
+                if (auto* m = engine.find (n.memberId))
+                    return n.headphones ? words::hearsNothing : n.late ? words::wentLiveLate : needs::shortWords (engine, *m);
+
+        return String();
+    };
     loadViewSettings();
 
     // --- the toolbar
@@ -2370,8 +2430,27 @@ void StagePanel::select (int memberId)
     if (room.selectedId != 0)
         showInStrip (room.selectedId);
 
-    if (settingsWanted() != inspector->isVisible())
+    if (screens)
+    {
+        auto* o = m == nullptr ? nullptr : m->ownerId != 0 ? engine.find (m->ownerId) : m;
+        shownOwner = o != nullptr ? o->id : 0;
+        shownOwnerName = o != nullptr ? o->name : String();
+
+        if (selectedId != 0)
+            addWhenGone = false;   // (somebody was opened meanwhile: the sheet is not wanted any more)
+
+        resized();   // (where the screen stands, before it is shown)
+
+        if (selectedId != 0)   screen->show (selectedId, isShowing());
+        else                   screen->goAway (isShowing());
+
+        thin->setSelected (shownOwner);
+        resized();
+    }
+    else if (settingsWanted() != inspector->isVisible())
+    {
         resized();   // (Player settings opens or closes with the selection: the room and its lane take the width)
+    }
 
     fillInspector();
 
@@ -2384,7 +2463,21 @@ void StagePanel::update()
     stale = false;
 
     if (selectedId != 0 && engine.find (selectedId) == nullptr)
-        select (0);
+    {
+        // the instrument shown is gone: what they play now; the player is (removed, or a scene without them): the whole room
+        if (screens && engine.find (shownOwner) != nullptr)
+        {
+            openPlayerScreen (shownOwner);
+        }
+        else
+        {
+            const auto name = shownOwnerName;
+            select (0);
+
+            if (screens && name.isNotEmpty())
+                say (name + " is not in the band now.");
+        }
+    }
 
     room.sync();
     fillToolbar();
@@ -2409,7 +2502,166 @@ void StagePanel::update()
     fillMarkers();
     fillInspector();
     resized();
+    fillScreen();
     repaint();
+}
+
+//==============================================================================
+// A PLAYER'S SCREEN (Design/03-stage.md revision S)
+bool StagePanel::settingsWanted() const
+{
+    auto* m = engine.find (selectedId);
+
+    if (m == nullptr || engine.members.isEmpty())
+        return false;
+
+    // (with a plugin: as it was left. Without one it opens by itself, until it is closed on that one: S4, S6)
+    return ! screens || (m->plugin ? settingsOpen : settingsClosedFor != m->id);
+}
+
+void StagePanel::toggleSettings()
+{
+    auto* m = engine.find (selectedId);
+
+    if (m == nullptr)
+        return;
+
+    if (m->plugin)   settingsOpen = ! settingsOpen;
+    else             settingsClosedFor = settingsWanted() ? m->id : 0;
+
+    resized();
+    fillInspector();
+}
+
+int StagePanel::openPlayer() const   { return screens && selectedId != 0 ? shownOwner : 0; }
+
+Array<int> StagePanel::playersInOrder() const
+{
+    Array<int> ids;
+
+    for (auto* mk : stripOrder())
+        ids.add (mk->ownerId);
+
+    return ids;
+}
+
+needs::Take StagePanel::take() const   { return needs::Take::now (engine, pretendTake); }
+
+int StagePanel::liveOf (int ownerId) const
+{
+    // what they are playing; a player with only a microphone live: the microphone; nothing live: their own instrument
+    Member* found = nullptr;
+
+    for (auto* m : engine.members)
+        if ((m->id == ownerId || m->ownerId == ownerId) && ! m->standby
+            && (found == nullptr || (found->type == InstrumentType::vocals && m->type != InstrumentType::vocals)))
+            found = m;
+
+    return found != nullptr ? found->id : ownerId;
+}
+
+void StagePanel::fillScreen()
+{
+    if (! screens)
+        return;
+
+    Array<int> ids;
+    auto outside = -1;
+
+    for (auto* mk : stripOrder())
+    {
+        if (outside < 0 && mk->outside)
+            outside = ids.size();
+
+        ids.add (mk->ownerId);
+    }
+
+    screen->pretendTake = pretendTake;
+    thin->setPlayers (ids, outside);
+    screen->refresh();
+}
+
+String StagePanel::idleHelp() const
+{
+    if (! screens || engine.members.isEmpty())
+        return {};
+
+    if (auto* m = engine.find (selectedId))
+        return m->processor() != nullptr && isSuperior (*m) ? words::recordsHere : words::backHelp;
+
+    return words::openHelp;
+}
+
+bool StagePanel::pluginMayShow() const   { return screens && isVisible() && screen->isVisible(); }
+
+void StagePanel::callOut (std::unique_ptr<Component> content, Component& from, Component& window, bool ownWindow)
+{
+    // a small panel pointing at its button: inside the window, or in a window of its own while a plugin, which is above
+    // everything we draw, may be under it (S5)
+    if (ownWindow)   CallOutBox::launchAsynchronously (std::move (content), from.getScreenBounds(), nullptr);
+    else             CallOutBox::launchAsynchronously (std::move (content), window.getLocalArea (&from, from.getLocalBounds()), &window);
+}
+
+void StagePanel::openInput (int memberId)
+{
+    if (engine.studio().isRecording())
+        return say (words::notWhileRecording);
+
+    if (auto* m = engine.find (memberId))
+    {
+        if (m->plugin)
+            settingsOpen = true;
+
+        settingsClosedFor = 0;
+        select (memberId);
+    }
+
+    MessageManager::callAsync ([safe = SafePointer<StagePanel> (this), memberId]
+    {
+        if (safe == nullptr || safe->selectedId != memberId)
+            return;
+
+        safe->update();
+
+        if (safe->inspector->isVisible())
+        {
+            safe->openedRow = words::sourceLabel;
+            safe->inspector->list.clickRow (words::inputSection, words::sourceLabel);
+        }
+    });
+}
+
+void StagePanel::goToFix (const needs::Need& n)
+{
+    if (n.fix == needs::Fix::headphones)
+        return hearsLineClicked (n.playerId);
+
+    auto* m = engine.find (n.memberId);
+
+    if (m == nullptr)
+        return;
+
+    if (n.fix == needs::Fix::input)
+        return openInput (n.memberId);
+
+    select (n.memberId);
+
+    if (engine.studio().isRecording())
+        return;
+
+    if (n.fix == needs::Fix::loadAgain)
+        engine.loadPluginAgain (*m);
+    else if (n.fix == needs::Fix::plugin)
+        MessageManager::callAsync ([safe = SafePointer<StagePanel> (this), id = n.memberId]
+        {
+            if (safe != nullptr && safe->selectedId == id)
+            {
+                safe->openedRow = words::pluginLabel;
+                safe->screen->showPluginMenu();
+            }
+        });
+
+    refresh();
 }
 
 void StagePanel::tick()
@@ -2424,6 +2676,14 @@ void StagePanel::tick()
         for (auto& r : marker->rows)
             r.strip->tick();
 
+    if (screens && selectedId != 0)
+    {
+        screen->tick();
+        thin->tick();
+
+        if (presetTicks % 10 == 0)
+            thin->refresh();
+    }
 
     if (const auto now = engine.studio().isRecording(); now != shownRecording)   // (the live lights and Player settings' state words are disabled while recording)
     {
@@ -2502,6 +2762,9 @@ void StagePanel::added (int memberId)
 
 void StagePanel::showAddSheet (const String& place)
 {
+    if (screens && screen->isVisible())
+        addWish = place;
+
     showAddSheet();
 
     if (addSheet != nullptr && place.isNotEmpty())
@@ -2536,6 +2799,18 @@ void StagePanel::showAddSheet()
     if (addSheet != nullptr)
         return;
 
+    if (screens && screen->isVisible())   // (the sheet belongs to the whole room, and a plugin is above all we draw: S5)
+    {
+        select (0);
+        addWhenGone = true;
+
+        if (! screen->isVisible())   // (gone at once: the Stage is not showing)
+            showAddSheet (std::exchange (addWish, String()));
+
+        return;
+    }
+
+    addWhenGone = false;
     addSheet = std::make_unique<AddSheet> (*this);
     addAndMakeVisible (*addSheet);
     addSheet->setBounds (getLocalBounds().withTrimmedTop (barHeight));
@@ -2587,7 +2862,9 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
     else
         source.text = engine.inputName (m.inputChannel) + (m.takesPair() && m.inputRight >= 0 ? " + " + String (m.inputRight % Engine::secondInputBase + 1) : String());
 
-    source.colour = (m.isInstrumentPlugin() ? m.midiInput.isEmpty() || engine.midiInputAway (m) : m.inputChannel < 0) ? (m.standby ? ui::text3 : ui::warn) : Colour();   // (grey on standby, as the marker)
+    // (drums and keys without a plugin: what they lack is the plugin, and an input is only for a module's own sounds)
+    const auto needsPlugin = ! m.plugin && (m.type == InstrumentType::drums || m.type == InstrumentType::keys);
+    source.colour = needsPlugin ? Colour() : (m.isInstrumentPlugin() ? m.midiInput.isEmpty() || engine.midiInputAway (m) : m.inputChannel < 0) ? (m.standby ? ui::text3 : ui::warn) : Colour();   // (grey on standby, as the marker)
     source.enabled = ! recording;
     list.addRow (source, [this, id] (bool doubleClick, Rectangle<int> area) { if (! doubleClick) showInputMenu (id, area); });
 
@@ -2603,6 +2880,16 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
                      [this, id] (bool, Rectangle<int>) { if (onDrumNotes != nullptr) onDrumNotes (id); });
         list.addRow (InspectorList::slot ({}, words::hatPedal, false, words::hatPedal.dropLastCharacters (3), words::hatPedalHelp),
                      [this] (bool, Rectangle<int>) { if (onHatPedal != nullptr) onHatPedal(); });
+    }
+
+    if (screens)   // (the plugin, its preset and its window are in the header of the player's screen: S3, one home per setting)
+    {
+        fillAmpRow (list, m);
+
+        if (list.finish (String (id)))
+            inspector->resized();
+
+        return;
     }
 
     // --- Sound: the plugin, its window, and the amp that stands in the room
@@ -2621,14 +2908,27 @@ void StagePanel::fillSections (InspectorList& list, Member& m, Member& o)
     window.enabled = m.processor() != nullptr;
     list.addRow (window, [this, id] (bool, Rectangle<int>) { if (auto* c = engine.find (id); c != nullptr && c->processor() != nullptr) engine.openEditor (*c); });
 
-    if ((m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && m.followsPlugin())
-        list.addRow (InspectorList::slot (words::ampLabel, ampNames (m)[ampChoice (m)], true, words::ampLabel, words::ampHelp),
-                     [this, id] (bool, Rectangle<int> area) { showAmpMenu (id, area); });
-    else if ((m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && roomShowsPlaces() && notShownReason (m).isEmpty())   // (nothing to choose: grey, not a menu; not said for an instrument not shown at all)
-        list.addRow (InspectorList::text (words::ampLabel, words::noAmpShown, words::ampLabel, words::noAmpShownHelp, ui::text3));
+    fillAmpRow (list, m);
 
     if (list.finish (String (id)))
         inspector->resized();
+}
+
+void StagePanel::fillAmpRow (InspectorList& list, Member& m)
+{
+    const auto id = m.id;
+    const auto stringed = m.type == InstrumentType::guitar || m.type == InstrumentType::bass;
+    const auto choice = stringed && m.followsPlugin();
+    const auto none = stringed && ! choice && roomShowsPlaces() && notShownReason (m).isEmpty();
+
+    if (screens && (choice || none))   // (the Sound section it used to end has gone to the header)
+        list.addSection (words::pictureSection, words::pictureSectionHelp);
+
+    if (choice)
+        list.addRow (InspectorList::slot (words::ampLabel, ampNames (m)[ampChoice (m)], true, words::ampLabel, words::ampHelp),
+                     [this, id] (bool, Rectangle<int> area) { showAmpMenu (id, area); });
+    else if (none)   // (nothing to choose: grey, not a menu; not said for an instrument not shown at all)
+        list.addRow (InspectorList::text (words::ampLabel, words::noAmpShown, words::ampLabel, words::noAmpShownHelp, ui::text3));
 }
 
 StringArray StagePanel::ampNames (const Member& m)
@@ -2744,6 +3044,9 @@ void StagePanel::activate (int memberId)
     if (m == nullptr)
         return;
 
+    if (screens)   // (the plugin is right there: the same as a click, S8)
+        return select (memberId);
+
     if (m->processor() != nullptr)
         return engine.openEditor (*m);
 
@@ -2775,7 +3078,10 @@ void StagePanel::showCommandMenu (int memberId, Component* target)
         return;
 
     auto* o = m->ownerId != 0 ? engine.find (m->ownerId) : m;
-    select (memberId);
+
+    if (! screens)   // (with a player's screen a right-click opens nobody: Q4)
+        select (memberId);
+
     enum { openWindow = 1, pads, pedal, savePlayer, removeItem };
     PopupMenu menu;
     menu.addSectionHeader (o != nullptr ? o->name + words::dot.trimEnd() + " " + engine.instrumentName (*m) : engine.instrumentName (*m));
@@ -2869,10 +3175,16 @@ void StagePanel::askToRemove (int memberId, Component* near)
 
     const auto removeIt = [this] (int id, const String& what, const String& text)
     {
+        screen->cover ("question");   // (the plugin's picture stands in until the answer: S5)
         confirm (*this, words::removeTitle (what), text, words::removeButton, [safe = SafePointer<StagePanel> (this), id]
         {
             if (safe != nullptr)
                 safe->removeNow (id);
+        },
+        [safe = SafePointer<StagePanel> (this)]
+        {
+            if (safe != nullptr)
+                safe->screen->uncover ("question");
         });
     };
 
@@ -2922,6 +3234,14 @@ void StagePanel::removeNow (int memberId)
     else if (const auto at = players.indexOf (goneOwner); at >= 0)
         next = players[at + 1 < players.size() ? at + 1 : at - 1];
 
+    if (screens)   // (update() says what is shown next: what the player plays now, or the whole room with the player gone)
+    {
+        ignoreUnused (next);
+        engine.removeMember (memberId);
+        shownOwnerName = {};
+        return update();
+    }
+
     select (0);
     engine.removeMember (memberId);
     select (next);
@@ -2948,6 +3268,10 @@ void StagePanel::step (bool players, int direction)
         return;
 
     const auto at = ids.indexOf (players ? ownerId : selectedId);
+
+    if (screens && players)
+        return openPlayerScreen (ids[at < 0 ? 0 : jlimit (0, ids.size() - 1, at + direction)]);
+
     select (ids[at < 0 ? (direction > 0 ? 0 : ids.size() - 1) : jlimit (0, ids.size() - 1, at + direction)]);
 }
 
@@ -3140,11 +3464,12 @@ void StagePanel::fillMarkers()
             fillRow (*r.strip, *m);
             Colour dot;
             auto line = soundLine (*m, dot);   // (a line only for a problem: nothing when all is well)
-            r.lineHelp = m->loading ? words::loadingHelp
-                       : dot == ui::bad ? words::failedHelp (m->loadError.isNotEmpty() ? m->loadError : line)
-                       : line == words::noSound ? words::noSoundHelp
-                       : line != studio::Studio::notChosen (*m) ? words::deviceAwayHelp
-                       : m->isInstrumentPlugin() ? words::noMidiHelp (m->type) : words::noInputHelp;
+            const auto why = needs::whatIsWrong (engine, *m);
+            r.lineHelp = why == needs::Why::loading ? words::loadingHelp
+                       : why == needs::Why::failed || why == needs::Why::missing ? words::failedHelp (m->loadError.isNotEmpty() ? m->loadError : line)
+                       : why == needs::Why::plugin ? words::noSoundHelp
+                       : why == needs::Why::deviceAway ? words::deviceAwayHelp
+                       : why == needs::Why::midiDevice ? words::noMidiHelp (m->type) : words::noInputHelp;
 
             if (m->standby && dot == ui::warn)   // (a missing input on an instrument not in use: noted, not a warning)
                 dot = ui::text3;
@@ -3197,7 +3522,7 @@ void StagePanel::fillMarkers()
             who.add (words::leftOut (owner != nullptr ? owner->name : String(), engine.instrumentName (*m), dot == ui::warn ? why : words::wentLiveLate));
         }
 
-    const auto text = who.isEmpty() ? String() : words::unrecorded (who);
+    const auto text = who.isEmpty() || screens ? String() : words::unrecorded (who);   // (with a player's screen the help line says it, on every tab: S3.1)
 
     if (text != notice)
     {
@@ -3224,27 +3549,9 @@ bool StagePanel::leftOutOfTake (const Member& m) const
 
 String StagePanel::soundLine (const Member& m, Colour& dot) const
 {
-    dot = {};
-
-    // (no input chosen, or no MIDI device for an instrument played over MIDI: Studio's words, its reason for leaving it out of a take)
-    if (const auto missing = studio::Studio::notChosen (m); missing.isNotEmpty())
-    {
-        dot = ui::warn;
-        return missing;
-    }
-
-    if (m.isInstrumentPlugin() && engine.midiInputAway (m))
-    {
-        dot = ui::warn;
-        return words::deviceAway (m.midiInput == Member::everyMidiDevice ? String ("MIDI device") : m.midiInput);
-    }
-
-    // (an instrument with no plugin plays what comes in: the module's or the amp's own sound, or a microphone as it is)
-    if (! m.plugin)                       return {};
-    if (m.loading)                        return words::loadingSound (m.plugin->name);
-    if (m.loadError.isNotEmpty())         { dot = ui::bad; return words::failed (m.plugin->name); }
-
-    return {};   // (what it plays through is in Player settings, not on the marker)
+    const auto why = needs::whatIsWrong (engine, m);
+    dot = needs::isProblem (why) ? ui::warn : Colour();   // (a failed plugin too: red is for recording and clipping, S3.1)
+    return needs::shortWords (engine, m);   // (what it plays through is in its player's screen, not on the marker)
 }
 
 void StagePanel::readPresets()
@@ -3450,7 +3757,17 @@ void StagePanel::soundLineClicked (int memberId, Rectangle<int> screenArea)
         return select (memberId);
 
     // the fix happens in its one home: the instrument selected, and its Source or Plugin row's menu opened in Player settings
-    const auto plugin = line == words::noSound || dot == ui::bad;
+    const auto why = needs::whatIsWrong (engine, *m);
+    const auto plugin = why == needs::Why::plugin || why == needs::Why::failed || why == needs::Why::missing;
+
+    if (screens)
+    {
+        needs::Need n;
+        n.playerId = m->ownerId != 0 ? m->ownerId : m->id;
+        n.memberId = m->id;
+        n.fix = ! plugin ? needs::Fix::input : why == needs::Why::plugin ? needs::Fix::plugin : needs::Fix::playerScreen;   // (failed: their screen has Load it again)
+        return goToFix (n);
+    }
     ignoreUnused (screenArea);
     select (memberId);
 
@@ -3861,7 +4178,9 @@ void StagePanel::standAt (int ownerId, const String& station)
 void StagePanel::outsideLineClicked (int ownerId)
 {
     // "Not in the room" on an entry (P5): the player selected, Player settings open with Stands at's menu
-    select (ownerId);
+    settingsOpen = true;
+    settingsClosedFor = 0;
+    screens ? openPlayerScreen (ownerId) : select (ownerId);
     MessageManager::callAsync ([safe = SafePointer<StagePanel> (this), ownerId]
     {
         if (safe != nullptr && safe->inspector->isVisible())
@@ -3986,14 +4305,40 @@ void StagePanel::resized()
     auto area = getLocalBounds().withTrimmedTop (barHeight);
     const auto showIt = settingsWanted();   // (open while someone is selected; closed, the room takes the whole width)
 
-    if (showIt != inspector->isVisible())
+    if (screens)
     {
-        inspector->setVisible (showIt);
-        fillInspector();
-    }
+        // over the room and the upper part of the strip, which keep their places under it, so nothing jumps while it
+        // slides; the band's thin row takes the bottom once it has arrived (S2)
+        auto under = area;
+        const auto row = under.removeFromBottom (ThinStrip::height);
+        const auto showThin = selectedId != 0 && screen->hasArrived();
+        screen->setHome (under);
+        thin->setBounds (row);
+        thin->setVisible (showThin);
 
-    if (showIt)
-        inspector->setBounds (area.removeFromRight (inspectorWidth));
+        if (selectedId != 0)   // (sliding out, it keeps what it had)
+        {
+            const auto changed = showIt != inspector->isVisible() || inspector->getParentComponent() != screen.get() || inspector->getWidth() != inspectorWidth;
+            inspector->setVisible (showIt);
+
+            if (changed)
+            {
+                screen->setSettings (showIt ? inspector.get() : nullptr, inspectorWidth);
+                fillInspector();
+            }
+        }
+    }
+    else
+    {
+        if (showIt != inspector->isVisible())
+        {
+            inspector->setVisible (showIt);
+            fillInspector();
+        }
+
+        if (showIt)
+            inspector->setBounds (area.removeFromRight (inspectorWidth));
+    }
 
     // the band strip under the room (P3): as tall as its tallest entry, with room for one warning line more than the
     // band needs now; it grows at once when a line would not fit, shrinks only when the band changes; at most 40%
@@ -4081,7 +4426,10 @@ void StagePanel::showScenes (bool pinned)
         return;
     }
 
-    scenesBox = &CallOutBox::launchAsynchronously (std::move (content), area, window);
+    if (pluginMayShow())   // (a window of its own, above a plugin: S5)
+        scenesBox = &CallOutBox::launchAsynchronously (std::move (content), sceneSelector->getScreenBounds(), nullptr);
+    else
+        scenesBox = &CallOutBox::launchAsynchronously (std::move (content), area, window);
 }
 
 void StagePanel::updateScene()
@@ -4177,6 +4525,9 @@ bool StagePanel::keyPressed (const KeyPress& key)
 
     const auto plain = ! mods.isAnyModifierKeyDown();
 
+    if (screens && selectedId == 0)
+        return false;   // (the whole room: its places have the keys, Tab and Return: RoomComponent::keyPressed)
+
     if (plain && (key.isKeyCode (KeyPress::leftKey) || key.isKeyCode (KeyPress::rightKey)))
     {
         step (true, key.isKeyCode (KeyPress::leftKey) ? -1 : 1);
@@ -4205,7 +4556,9 @@ bool StagePanel::keyPressed (const KeyPress& key)
 
     if (key.isKeyCode (KeyPress::returnKey) && mods.isCommandDown())
     {
-        if (m->processor() != nullptr)
+        if (screens)
+            screen->toggleOwnWindow();
+        else if (m->processor() != nullptr)
             engine.openEditor (*m);
 
         return true;
@@ -4343,6 +4696,17 @@ String StagePanel::test (const StringArray& w)
         c.mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                &c, &c, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, false));
     }
+    else if (verb == "screen")   // screen press back | window | settings | mix | first | second | live | tab <id> | mute <id> | row <n>; level <dB>; preset <n>
+    {
+        if (w[1] == "thin" || w[1] == "thinmute")
+            return thin->press (w[2].getIntValue(), w[1] == "thinmute") ? String() : String ("no such player");
+
+        auto rest = w;
+        rest.remove (0);
+
+        if (const auto problem = screen->test (rest); problem.isNotEmpty())
+            return problem;
+    }
     else if (verb == "quiet")
     {
         // quiet: nothing said in the help line, no menu open (before a picture)
@@ -4460,6 +4824,7 @@ String StagePanel::test (const StringArray& w)
             // would record now (for a check and a picture without recording anything)
             pretendTake = w[2] != "off";
             fillMarkers();
+            fillScreen();
         }
         else if (w[1] == "hears")
         {
@@ -4707,6 +5072,10 @@ String StagePanel::test (const StringArray& w)
         auto* window = getTopLevelComponent();
         auto* root = new DynamicObject();
         root->setProperty ("selected", selected());
+        root->setProperty ("screens", screens);
+        root->setProperty ("screen", screen->describe());
+        root->setProperty ("thin", thin->isVisible() ? thin->describe() : var());
+        root->setProperty ("idleHelp", idleHelp());
         root->setProperty ("room", rectIn (room, room.getLocalBounds(), *window));
         root->setProperty ("scene", engine.currentScene);
         root->setProperty ("said", said);

@@ -1404,6 +1404,37 @@ void HelpLine::setMessage (const String& newMessage, Colour light, const String&
     }
 }
 
+void HelpLine::setNeed (const Need& now)
+{
+    if (! (need == now))
+    {
+        need = now;
+        setTitle ((need.who + " " + need.strong + " " + need.rest).trim());
+        repaint();
+    }
+}
+
+int HelpLine::linkAt (Point<int> at) const
+{
+    return fixArea.contains (at) ? 1 : moreArea.contains (at) ? 2 : noteArea.contains (at) ? 3 : 0;
+}
+
+void HelpLine::mouseMove (const MouseEvent& e)
+{
+    if (const auto now = linkAt (e.getPosition()); now != overLink)
+    {
+        overLink = now;
+        setMouseCursor (now != 0 ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
+        repaint();
+    }
+}
+
+void HelpLine::mouseExit (const MouseEvent&)
+{
+    if (std::exchange (overLink, 0) != 0)
+        repaint();
+}
+
 void HelpLine::timerCallback()
 {
     if (! isShowing())
@@ -1446,6 +1477,89 @@ void HelpLine::paint (Graphics& g)
     g.setColour (ui::lineDark);
     g.fillRect (0, 0, getWidth(), 1);
     auto area = getLocalBounds().withTrimmedTop (1).reduced (8, 0);
+
+    // the left end: what needs fixing, on its own ground, always whole; beside it, in grey, what is so and no fault
+    fixArea = moreArea = noteArea = {};
+    needCut = false;
+
+    const auto widthIn = [] (const Font& f, const String& t) { return t.isEmpty() ? 0 : GlyphArrangement::getStringWidthInt (f, t) + 1; };
+    const auto link = [&] (Rectangle<int>& r, const String& t, int which)
+    {
+        const auto box = r.removeFromLeft (widthIn (ui::small(), t));
+        g.setColour (overLink == which ? Colours::white : ui::text1);
+        g.setFont (ui::small());
+        g.drawText (t, box, Justification::centredLeft, false);
+        g.fillRect (box.getX(), box.getCentreY() + 7, box.getWidth() - 1, 1);
+        return box.expanded (3, 0).withTop (0).withBottom (getHeight());
+    };
+
+    if (need.who.isNotEmpty())
+    {
+        const auto small = ui::small(), strong = ui::font (11.0f, ui::Weight::bold);
+        const auto more = need.more > 0 ? String (need.more) + " more" : String();
+        const auto links = (need.action.isNotEmpty() ? 8 + widthIn (small, need.action) : 0) + (more.isNotEmpty() ? 12 + widthIn (small, more) : 0);
+        const auto words = widthIn (small, need.who + " ") + widthIn (strong, need.strong) + 4 + widthIn (small, need.rest);
+        auto r = Rectangle<int> (0, 1, jmin (getWidth(), 8 + 14 + words + links + 12), getHeight() - 1);
+        needCut = 8 + 14 + words + links + 12 > getWidth();
+        area.setLeft (r.getRight() + 10);
+        g.setColour (Colour (0xff3a2a16));
+        g.fillRect (r);
+        r.removeFromLeft (8);
+        r.removeFromRight (12);
+        const Colour orange (0xfff0a24c);
+        g.setColour (ui::warn);
+        g.fillEllipse (r.removeFromLeft (7).toFloat().withSizeKeepingCentre (7.0f, 7.0f));
+        r.removeFromLeft (7);
+        auto text = r.removeFromLeft (r.getWidth() - links);
+        g.setColour (orange);
+        g.setFont (small);
+        g.drawText (need.who, text.removeFromLeft (widthIn (small, need.who + " ")), Justification::centredLeft, false);
+        g.setFont (strong);
+        g.drawText (need.strong, text.removeFromLeft (widthIn (strong, need.strong) + 4), Justification::centredLeft, false);
+        g.setFont (small);
+        g.drawText (need.rest, text, Justification::centredLeft, true);
+
+        if (need.action.isNotEmpty())
+        {
+            r.removeFromLeft (8);
+            fixArea = link (r, need.action, 1);
+        }
+
+        if (more.isNotEmpty())
+        {
+            r.removeFromLeft (12);
+            moreArea = link (r, more, 2);
+        }
+    }
+
+    if (need.note.isNotEmpty())
+    {
+        const auto width = 8 + widthIn (ui::small(), need.note) + (need.noteAction.isNotEmpty() ? 8 + widthIn (ui::small(), need.noteAction) : 0) + 10;
+
+        if (width <= area.getRight() - (area.getX() - 8))
+        {
+            auto r = Rectangle<int> (need.who.isNotEmpty() ? area.getX() - 6 : 0, 1, width, getHeight() - 1);
+            area.setLeft (r.getRight() + 10);
+            g.setColour (ui::bg4);
+            g.fillRect (r);
+            r.removeFromLeft (8);
+            g.setColour (ui::text1);
+            g.setFont (ui::small());
+            g.drawText (need.note, r.removeFromLeft (widthIn (ui::small(), need.note)), Justification::centredLeft, false);
+
+            if (need.noteAction.isNotEmpty())
+            {
+                r.removeFromLeft (8);
+                noteArea = link (r, need.noteAction, 3);
+            }
+        }
+    }
+
+    if (area.getWidth() < 40)
+    {
+        messageArea = {};
+        return;
+    }
 
     // the right-hand end: whether everything is saved, and before it the latest message with its light
     if (state.isNotEmpty())
@@ -1507,9 +1621,52 @@ void HelpLine::paint (Graphics& g)
 
 void HelpLine::mouseUp (const MouseEvent& e)
 {
+    switch (linkAt (e.getPosition()))
+    {
+        case 1:   if (onFix != nullptr)  onFix();   return;
+        case 2:   if (onMore != nullptr) onMore (localAreaToGlobal (moreArea));   return;
+        case 3:   if (onNote != nullptr) onNote();  return;
+        default:  break;
+    }
+
     if (onDismiss != nullptr && messageArea.contains (e.getPosition()))
         onDismiss();
 }
+
+//==============================================================================
+/** THE SIGN beside Record take (Design/03-stage.md S3.1): "1 left out", "2 to fix". A reading with a list behind it: it
+    never stops a recording. During a band take it stands left of the clock instead, on every tab. */
+class NeedsSign final : public Button
+{
+public:
+    NeedsSign() : Button ("needs")   { setWantsKeyboardFocus (false); setMouseCursor (MouseCursor::PointingHandCursor); }
+
+    void set (const String& words, const String& help)
+    {
+        if (words != getButtonText())
+            setButtonText (words);
+
+        setTitle (words);
+        ui::setHelp (*this, words + ".", help);
+    }
+
+    int idealWidth() const   { return 8 + 6 + 6 + GlyphArrangement::getStringWidthInt (ui::small(), getButtonText()) + 1 + 8; }
+
+    void paintButton (Graphics& g, bool over, bool) override
+    {
+        const auto box = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (Colour (over ? 0xff4a3519 : 0xff3a2a16));
+        g.fillRoundedRectangle (box, ui::corner);
+        g.setColour (Colour (0xff7a5424));
+        g.drawRoundedRectangle (box, ui::corner, 1.0f);
+        auto r = getLocalBounds().withTrimmedLeft (8);
+        g.setColour (ui::warn);
+        g.fillEllipse (r.removeFromLeft (6).toFloat().withSizeKeepingCentre (6.0f, 6.0f));
+        g.setColour (Colour (0xfff0a24c));
+        g.setFont (ui::small());
+        g.drawText (getButtonText(), r.withTrimmedLeft (6), Justification::centredLeft, false);
+    }
+};
 
 //==============================================================================
 /** RECORD TAKE, in the Stage and Mixer toolbar: the one record action. One press records every player of the
@@ -1907,6 +2064,13 @@ MainComponent::MainComponent()
     for (auto* c : std::initializer_list<Component*> { &recordingState, &engineStatus, &settingsButton, &helpLine })
         addAndMakeVisible (c);
 
+    needsSign = std::make_unique<NeedsSign>();
+    addChildComponent (*needsSign);
+    needsSign->onClick = [this] { showNeeds (needsSign->getScreenBounds()); };
+    helpLine.onFix = [this] { if (! needList.isEmpty()) mend (needList.getFirst()); };
+    helpLine.onMore = [this] (Rectangle<int> at) { showNeeds (at); };
+    helpLine.onNote = [this] { if (stage != nullptr) stage->makeLive (needNote.memberId); };
+
     addChildComponent (stopButton);
     stopButton.setTooltip ("Stop the recording (space bar)");
     stopButton.onClick = [this]
@@ -1930,6 +2094,7 @@ MainComponent::MainComponent()
     stage->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Stage's own toolbar
     stage->toolbarRightReserveNoCaption = RecordBandControl::noCaptionWidth + 8;   // (a narrow Stage: no "Song" caption)
     stage->onRightNarrow = [this] { placeRecordBand(); };
+    stage->onSelectionChanged = [this] (int) { updateNeeds(); updateHelpLine(); };
     stage->onShowPhones = [this] { showPhones(); };
     stage->onMessage = [this] (const String& text) { stageIdle = text; updateHelpLine(); };
     stage->onAudioSettings = [this] { showAudioSettings(); };
@@ -2067,7 +2232,9 @@ void MainComponent::resized()
     shell.removeFromRight (13);
     masterControls.setBounds (shell.removeFromRight (MasterControls::width));
     shell.removeFromRight (13);
-    const auto statusWidth = jmin (engineStatus.idealWidth(), 380, jmax (120, shell.getWidth() - 300));   // (a long name is cut short, never the recording clock)
+    const auto signInShell = needsSign != nullptr && needsSign->isVisible() && stage != nullptr && stage->take().recording;
+    const auto signWidth = signInShell ? static_cast<NeedsSign&> (*needsSign).idealWidth() : 0;
+    const auto statusWidth = jmin (engineStatus.idealWidth(), 380, jmax (120, shell.getWidth() - (signInShell ? jmax (300, 13 + 56 + recordingState.idealWidth() + 6 + signWidth) : 300)));   // (a long name is cut short, never the recording clock)
     engineStatus.setBounds (shell.removeFromRight (statusWidth).withSizeKeepingCentre (statusWidth, ui::controlHeight));
     shell.removeFromRight (13);
 
@@ -2077,8 +2244,14 @@ void MainComponent::resized()
         shell.removeFromRight (4);
     }
 
-    const auto stateWidth = jmin (recordingState.idealWidth(), shell.getWidth());
+    const auto stateWidth = jmin (recordingState.idealWidth(), shell.getWidth() - (signInShell ? signWidth + 6 : 0));
     recordingState.setBounds (shell.removeFromRight (stateWidth).withSizeKeepingCentre (stateWidth, ui::controlHeight));
+
+    if (signInShell)
+    {
+        shell.removeFromRight (6);
+        needsSign->setBounds (shell.removeFromRight (signWidth).withSizeKeepingCentre (signWidth, ui::controlHeight));
+    }
 
     // the hover-help line along the bottom
     if (helpLine.isVisible())
@@ -2112,6 +2285,13 @@ void MainComponent::placeRecordBand()
 
     recordBand->setBounds (recordBandArea.withHeight (ui::toolbarHeight - 1).withTrimmedRight (8).removeFromRight (recordBand->currentWidth()));
     recordBand->toFront (false);
+
+    if (needsSign != nullptr && needsSign->isVisible() && ! stage->take().recording)   // (left of Song and Record take)
+    {
+        const auto width = static_cast<NeedsSign&> (*needsSign).idealWidth();
+        needsSign->setBounds (recordBandArea.withHeight (ui::toolbarHeight - 1).withRight (recordBand->getX() - 6).removeFromRight (width).withSizeKeepingCentre (width, ui::controlHeight));
+        needsSign->toFront (false);
+    }
 }
 
 void MainComponent::startNewSongInTopBar()
@@ -2242,10 +2422,10 @@ void MainComponent::updateHelpLine()
         helpLine.setMessage (statusText, ui::text3, studioShown ? studioSaved : String());
     }
 
-    helpLine.setIdleText (studioShown ? studioIdle : mixerShown ? mixerIdle : stageIdle);
+    helpLine.setIdleText (studioShown ? studioIdle : mixerShown ? mixerIdle : stageIdle.isNotEmpty() || stage == nullptr ? stageIdle : stage->idleHelp());
 
     // A message must be seen even with the help line hidden: the line comes back while there is one.
-    const auto wanted = helpShown || studioMessage.isNotEmpty();
+    const auto wanted = helpShown || studioMessage.isNotEmpty() || ! needList.isEmpty();
 
     if (wanted != helpLine.isVisible())
     {
@@ -2261,6 +2441,96 @@ void MainComponent::updateHelpLine()
         resized();
         repaint();
     }
+}
+
+void MainComponent::updateNeeds()
+{
+    // S3.1: a take must not lose a player unnoticed. This player's first, then whoever a take would lose, in the strip's
+    // order. The Studio tab has no Record take (its Record is the armed tracks), so before a band take it says nothing.
+    if (stage == nullptr || recordBand == nullptr || needsSign == nullptr || ! stage->screens)
+        return;
+
+    const auto take = stage->take();
+    const auto onStage = ! mixerShown && ! studioShown;
+    const auto quiet = studioShown && ! take.recording;
+    const auto had = ! needList.isEmpty();
+    needList = quiet ? Array<needs::Need>() : needs::all (engine, onStage ? stage->openPlayer() : 0, stage->playersInOrder(), take);
+    auto* shown = onStage && stage->openPlayer() != 0 ? engine.find (stage->selected()) : nullptr;
+    needNote = shown != nullptr ? needs::note (engine, *shown, take) : needs::Note();
+
+    HelpLine::Need line;
+
+    if (! needList.isEmpty())
+    {
+        const auto& n = needList.getReference (0);
+        line = { n.who, n.strong, n.rest, n.action, needList.size() - 1, {}, {} };
+    }
+
+    line.note = needNote.text;
+    line.noteAction = needNote.action;
+    helpLine.setNeed (line);
+
+    auto& sign = static_cast<NeedsSign&> (*needsSign);
+    const auto words = needs::sign (needList);
+    sign.set (words.isEmpty() ? sign.getButtonText() : words, needs::signHelp (needList, take));
+    const auto show = words.isNotEmpty() && (take.recording || ! studioShown);
+
+    // the toolbars keep room for it at the left of Record take, and shed what they shed first
+    const auto room = show && ! take.recording ? sign.idealWidth() + 6 : 0;
+    const auto state = String ((int) show) + (take.recording ? "r" : "") + String (sign.idealWidth());
+
+    if (std::exchange (signShown, state) != state)
+    {
+        sign.setVisible (show);
+        stage->toolbarRightReserve = RecordBandControl::width + 8 + room;
+        stage->toolbarRightReserveNoCaption = RecordBandControl::noCaptionWidth + 8 + room;
+        mixer->toolbarRightReserve = RecordBandControl::width + 8 + room;
+        mixer->toolbarRightReserveNarrow = RecordBandControl::narrowWidth + 8 + room;
+        resized();
+        stage->resized();
+        mixer->resized();
+        placeRecordBand();
+        repaint();
+    }
+
+    if (had != ! needList.isEmpty())
+        updateHelpLine();   // (a hidden help line comes back while there is something to fix)
+}
+
+void MainComponent::mend (const needs::Need& n)
+{
+    if (n.fix == needs::Fix::none || n.action.isEmpty())
+        return;
+
+    if (n.fix != needs::Fix::headphones)
+        showMixer (false);
+
+    stage->goToFix (n);
+}
+
+void MainComponent::showNeeds (Rectangle<int> at)
+{
+    // "What needs fixing": every one of them with its link. A menu, so it is above a plugin too.
+    if (needList.isEmpty())
+        return;
+
+    PopupMenu menu;
+    menu.addSectionHeader ("What needs fixing");
+
+    for (int i = 0; i < needList.size(); ++i)
+    {
+        const auto& n = needList.getReference (i);
+        PopupMenu::Item item (n.text() + (n.action.isNotEmpty() ? "  " + n.action + "..." : String()));
+        item.itemID = i + 1;
+        item.isEnabled = n.action.isNotEmpty();
+        menu.addItem (std::move (item));
+    }
+
+    menu.showMenuAsync (PopupMenu::Options().withTargetScreenArea (at), [safe = SafePointer<MainComponent> (this), list = needList] (int chosen)
+    {
+        if (safe != nullptr && isPositiveAndBelow (chosen - 1, list.size()))
+            safe->mend (list.getReference (chosen - 1));
+    });
 }
 
 void MainComponent::setHelpShown (bool shouldShow)
@@ -2387,6 +2657,9 @@ void MainComponent::timerCallback()
     if (stage->isVisible())
         stage->tick();
 
+    if (ticks % 6 == 0)
+        updateNeeds();
+
     masterControls.refresh();
 
     if (mixerShown)
@@ -2415,6 +2688,7 @@ void MainComponent::tabChanged()
     studioTab.setToggleState (studioShown, dontSendNotification);
     resized();
     studioChanged();
+    updateNeeds();
     updateHelpLine();
     repaint();
 }
@@ -2425,7 +2699,8 @@ void MainComponent::showMixer (bool show, int mixOwnerId)
     // (nobody selected on the Stage, Player settings closed: nobody on the Mixes tab either, so coming back does not open it)
     const auto handOver = show && ! mixerShown;
 
-    if (! show && mixerShown && mixer->selected() != 0)
+    // (with a player's screen: only while one is open. The whole room stays the whole room: revision S)
+    if (! show && mixerShown && mixer->selected() != 0 && (! stage->screens || stage->selected() != 0))
         stage->select (mixer->selected());
 
     mixerShown = show;
@@ -2478,11 +2753,25 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
         return true;
     }
 
+    if (words[0] == "fix")   // fix <n>: the list's n-th row, as chosen; fix note: the grey line's link
+    {
+        updateNeeds();
+
+        if (words[1] == "note")                                                  helpLine.onNote();
+        else if (isPositiveAndBelow (words[1].getIntValue(), needList.size()))   mend (Array<needs::Need> (needList)[words[1].getIntValue()]);
+        else                                                                     result = "no such need";
+
+        return true;
+    }
+
     if (words[0] == "unhover")
     {
         helpLine.pretendUnder = nullptr;
         return true;
     }
+
+    if (words[0] == "windowdump")
+        updateNeeds();
 
     if (words[0] == "windowdump")   // windowdump <file.json>: the tab buttons' words and tooltips, and each menu's items with their keys
     {
@@ -2522,6 +2811,33 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
         }
 
         root->setProperty ("menus", var (menus));
+
+        {   // what needs fixing: the help line's orange line, the grey one, the sign, the list
+            auto* o = new DynamicObject();
+            const auto& n = helpLine.shownNeed();
+            o->setProperty ("line", (n.who + " " + n.strong + " " + n.rest).trim());
+            o->setProperty ("action", n.action);
+            o->setProperty ("more", n.more);
+            o->setProperty ("note", n.note);
+            o->setProperty ("noteAction", n.noteAction);
+            o->setProperty ("cut", helpLine.needIsCut());
+            o->setProperty ("helpLine", helpLine.isVisible());
+            o->setProperty ("sign", needsSign->isVisible() ? needsSign->getButtonText() : String());
+            o->setProperty ("signX", needsSign->getX());
+            o->setProperty ("signRight", needsSign->getRight());
+            o->setProperty ("signY", needsSign->getY());
+            o->setProperty ("recordX", recordBand->getX());
+            o->setProperty ("clockX", recordingState.getX());
+            o->setProperty ("clockWhole", recordingState.getWidth() >= recordingState.idealWidth());
+            o->setProperty ("engineRight", engineStatus.getX());
+            Array<var> list;
+
+            for (auto& each : needList)
+                list.add (each.text() + (each.action.isNotEmpty() ? " [" + each.action + "]" : String()));
+
+            o->setProperty ("list", list);
+            root->setProperty ("needs", var (o));
+        }
 
         {   // the Edit menu's Undo as this tab has it: its name, whether it can be chosen, and its help
             ApplicationCommandInfo undo (cmdUndo);
@@ -2927,13 +3243,13 @@ bool MainComponent::perform (const InvocationInfo& info)
 //==============================================================================
 void MainComponent::showPhones()
 {
-    CallOutBox::launchAsynchronously (std::make_unique<RemotePanel> (remote), getLocalArea (&settingsButton, settingsButton.getLocalBounds()), this);
+    StagePanel::callOut (std::make_unique<RemotePanel> (remote), settingsButton, *this, stage->pluginMayShow());
 }
 
 void MainComponent::showMidi (Component* from)
 {
     auto* target = from != nullptr ? from : static_cast<Component*> (&settingsButton);
-    CallOutBox::launchAsynchronously (std::make_unique<MidiMonitor> (engine), getLocalArea (target, target->getLocalBounds()), this);
+    StagePanel::callOut (std::make_unique<MidiMonitor> (engine), *target, *this, stage->pluginMayShow());
 }
 
 void MainComponent::showHatPedal()

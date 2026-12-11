@@ -1,6 +1,10 @@
 #pragma once
 
 #include "InspectorList.h"
+#include "PlayerNeeds.h"
+
+class PlayerScreen;
+class ThinStrip;
 
 //==============================================================================
 /** THE STAGE TAB (Design/03-stage.md; the plan is docs/stage3-plan.md). The room with the band standing in it,
@@ -29,7 +33,20 @@ public:
     void tick();
     void select (int memberId);        // a player or one of their instruments (0: nobody)
     int selected() const               { return selectedId; }
-    bool settingsWanted() const        { return selectedId != 0 && ! engine.members.isEmpty(); }   // Player settings is open while someone is selected
+    bool settingsWanted() const;       // Player settings is open: a panel of the player's screen, opened from its header (S4); without the screens, while someone is selected
+
+    /*  A PLAYER'S SCREEN (Design/03-stage.md revision S; PlayerScreen.h). Somebody is selected: their screen shows, over the
+        room. Nobody is: the whole room. `screens` is off only in a test copy that runs the embed trial, which stands
+        in the same place: the Stage is then as it was before revision S. */
+    bool screens = true;
+    int openPlayer() const;                              // whose screen is open (0: the whole room)
+    Array<int> playersInOrder() const;                   // as the strip has them
+    needs::Take take() const;                            // the band take being recorded, if one is
+    void goToFix (const needs::Need&);                   // S3.1: the one place that mends it
+    void makeLive (int memberId)       { setState (memberId, true); }
+    String idleHelp() const;                             // the help line while the pointer is over nothing in particular
+    bool pluginMayShow() const;                          // small panels open in windows of their own then (S5): a plugin is above all we draw
+    static void callOut (std::unique_ptr<Component> content, Component& from, Component& window, bool ownWindow);
     void saveNewScene();               // the band as it is now, as a new scene after the current one, then its name is typed
     void updateScene();                // the current scene replaced with the band as it is now (the setlist's Update, Cmd S)
     String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do stagetab ..."): puts the tab in a given state
@@ -76,6 +93,7 @@ private:
     std::unique_ptr<ChannelStrip> makeRow (int memberId);   // a compact strip for an instrument, its callbacks set
     void fillInspector();
     void fillSections (InspectorList&, Member& instrument, Member& player);
+    void fillAmpRow (InspectorList&, Member& instrument);
     static StringArray ampNames (const Member&);
     static int ampChoice (const Member&);
     void showAmpMenu (int memberId, Rectangle<int> screenArea);
@@ -101,6 +119,11 @@ private:
     void hearsLineClicked (int ownerId);
     void outsideLineClicked (int ownerId);                 // "Not in the room" on an entry: their settings, Stands at's menu open                   // "No headphones chosen" on a marker: their mix on the Mixes tab, Hears through open
     void soundLineClicked (int memberId, Rectangle<int> screenArea);
+    int liveOf (int ownerId) const;                        // the instrument a player is playing (their screen opens on it)
+    void openPlayerScreen (int ownerId)  { select (liveOf (ownerId)); }
+    void fillScreen();
+    void toggleSettings();
+    void openInput (int memberId);                         // Player settings at Input, its menu open
     void showInputMenu (int memberId, Rectangle<int> screenArea);
     void showPluginMenu (int memberId, Rectangle<int> screenArea);
     void showAttachMenu (int ownerId, Component* target);
@@ -138,6 +161,14 @@ private:
    #if LIVEROOM_STAGE_LIVE
     std::unique_ptr<class StageLiveView> liveView;      // the live 3D room over the room (a prototype; StageLiveView.h)
    #endif
+    std::unique_ptr<PlayerScreen> screen;               // over the room while somebody is selected
+    std::unique_ptr<ThinStrip> thin;                    // under it: the band in one row
+    bool settingsOpen = false;                          // Player settings, as it was last left while a plugin shows (S4: closed at first)
+    int settingsClosedFor = 0;                          // ...and the one without a plugin it was closed on: it opens by itself for the others (S6)
+    int shownOwner = 0;                                 // whose screen it is, kept for when their instrument or they go
+    String shownOwnerName;
+    bool addWhenGone = false;                           // Add player was asked for: the screen slides away first (S5)
+    String addWish;                                     // ...for this place
     std::unique_ptr<AddSheet> addSheet;
     Component::SafePointer<CallOutBox> scenesBox;
     Component::SafePointer<Component> scenesPopover;   // (the ScenesPopover inside scenesBox, while it is open)
