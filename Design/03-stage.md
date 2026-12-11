@@ -326,6 +326,16 @@ So that the code can be cleaned up. **Nothing is to be deleted before the owner 
 **qa-tester:** S5's table, each row with a real plugin; S7's table; the header at 1240 with three instruments; a Backspace in a plugin never offers Remove; Load it again brings the settings back, also after a second failure; **what the dry track of a guitar, bass or voice holds after a take with a failed plugin,** with the interface connected (S3.1; drums and keys over MIDI are done).
 **beginner-advocate:** reviewed; S3.1 looked at again, the sign and M's place are from that second review (2026-12-10).
 
+### S13.1 As built (2026-12-10)
+
+Live Room's part is in `Source/PlayerScreen`, `PlayerNeeds` and `PluginPlace`, joined in `StagePanel` and `MainComponent`; checked by `Tests/stage_screen.py`. The plugin's own view comes from plugin-host behind `Source/PluginPlace.h`. Where it differs from the text above, or adds to it:
+
+- **A chosen keyboard or drum kit that is not connected** counts in the line, the list and the sign as "to fix": the player is in the take and silent.
+- **Amp shown** stands in Player settings under its own heading, **In the room**, since the Sound section has gone to the header.
+- **A player still called what they play** ("Keys", on the keys) is named once: "Keys will not be recorded", not "Keys's keys".
+- **Drums or keys without a plugin:** Source in Player settings has no orange dot. What they lack is the plugin.
+- **A copy that cannot show a plugin in the window** says "Tone King Imperial MKII X opens in its own window.", with **Open its window**. It goes when plugin-host's part is in.
+
 ### S14. Decided by the owner (2026-12-10: yes to both)
 
 1. **May the header change a player's Main mix level?** It bends "every setting has exactly one home" (2026-12-07). *Recommended: yes.* S3 has the version for no.
