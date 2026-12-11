@@ -272,7 +272,7 @@ So that the code can be cleaned up. **Nothing is to be deleted before the owner 
 |---|---|
 | The live 3D room | `Source/StageLive.h`, `.mm`, `StageLivePath.h`, `StageLiveView.h`, `.cpp`; `LIVEROOM_STAGE_LIVE` and Filament in `CMakeLists.txt`; `third_party/filament` (not in git); `Tests/stage_live*` |
 | Camera, pointing by rays, pedal labels | `Source/StageCamera.*`, `StageScene.*`, `StageLabels.*`, `StageSceneTest.cpp`; `Tests/stage_scene.py`, `Tests/fixtures/stage_pedal_words.json` |
-| The Stage's knob and lamp calls | `beginControl` to `pedalLamp` in `Engine.h`, `Source/PluginPedals.*`, `Tests/stage_pedals.py`, `Tests/plugin_pedals.py`. Only the Stage and the tests call them; plugin-host and companion-sync say whether the phone will want them |
+| The Stage's knob and lamp calls | `beginControl` to `pedalLamp` in `Engine.h`, `Source/PluginPedals.*`, `Tests/stage_pedals.py`, `Tests/plugin_pedals.py`. Only the Stage, the app's lamp timer and the tests call them today. The architect's plan (`docs/stage-photoreal-plan.md` section 10) keeps them for the phones, which do not use them yet: **keep until plugin-host and companion-sync have said** |
 | The drawn pedals and turning knobs | `art/rig_pictures.py`, `room_file.py`, `live_export.py`, `export_probe.py`; `build-art/live`, `rig-mockup`. **Not** `art/pedals.py`, `pedal_shapes.py`, `amps.py`, `amp_shapes.py`: the gear in the room picture is made with them (`lookdev.py` imports them) |
 | Players' views | The per-place cameras in `art/stage_views.py` and `art/stage/study.json`, all but the home view |
 | The trial | `Source/PluginEmbedTrial.*`, every line marked EMBED TRIAL, once the real thing replaces it. `Tests/plugin_embed.py` becomes its test |
