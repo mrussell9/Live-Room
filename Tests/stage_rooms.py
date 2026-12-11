@@ -1,7 +1,9 @@
 # What the two rooms' pictures cost together (Design/03-stage.md revision T9; docs/stage-photoreal-plan.md 10.3): the live
 # room with a band of eight in it and the equipment room with one player's gear, at the picture a 1440 x 900 Retina
-# window gives the room (2880 x 1398) and at a 5K screen's (5120 x 2478). The budgets are 150 MB and 250 MB over the app
-# without either room. Only one room's pictures are decoded at a time (Source/StageArt.h, TWO ROOMS): this measures
+# window gives the room (2880 x 1398), at a MacBook Air's largest setting (1710 x 1112 points: 3420 x 1822, the same
+# 201 points of the window's height not the room's) and at a 5K screen's (5120 x 2478). The budgets are 150 MB and
+# 250 MB over the app without either room; the Air's largest setting has no budget of its own (the design names none),
+# its figure is printed and it must be level like the others. Only one room's pictures are decoded at a time (Source/StageArt.h, TWO ROOMS): this measures
 # what that leaves, with no window involved (`do engine rooms ...`, stage::measureRooms), in a fresh test copy per size
 # so that one size's freed memory does not hide the next one's.
 #   python3 Tests/stage_rooms.py [live catalogue] [equipment catalogue] [--runs N]
@@ -19,7 +21,8 @@ import stage_leads as L
 RUNS = 2
 if '--runs' in sys.argv:
     i = sys.argv.index('--runs'); RUNS = int(sys.argv[i + 1]); del sys.argv[i:i + 2]
-SIZES = [(2880, 1398, 150, 'a 1440 x 900 Retina window'), (5120, 2478, 250, 'a 5K screen')]
+SIZES = [(2880, 1398, 150, 'a 1440 x 900 Retina window'), (3420, 1822, None, 'a MacBook Air at its largest setting (1710 x 1112)'),
+         (5120, 2478, 250, 'a 5K screen')]
 OLD = lr.REPO + '/Assets/stage/catalogue'
 OUT = L.DRIVE + '/rooms.json'
 check = L.check
@@ -122,7 +125,8 @@ if __name__ == '__main__':
         grew = middle('after twenty-five more visits to each') - middle('after five more visits to each')
         print('   middle of %d: one room at work and the other resting, at most %+.1f MB; both resting %+.1f MB; both closed %+.1f MB'
               % (len(runs), in_use, middle('both resting'), middle('both closed')))
-        check('%s: both rooms within %d MB of the app without them (%.0f MB)' % (name, budget, in_use), in_use <= budget)
+        if budget is None: print('      %s: no budget of its own; %.0f MB over the app without the rooms' % (name, in_use))
+        else: check('%s: both rooms within %d MB of the app without them (%.0f MB)' % (name, budget, in_use), in_use <= budget)
         check('%s: level by the fifth visit (twenty more visits to each room added %+.1f MB; 15 is allowed)' % (name, grew), grew <= 15)
         check('%s: every picture the layouts asked for was there' % name, all(s.get('missing', 0) == 0 for steps in runs for s in steps))
     print('%d checks, %d failed' % (L.count[0], len(L.failures)))

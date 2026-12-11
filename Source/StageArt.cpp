@@ -10,6 +10,14 @@
 
 #include "StageArt.h"
 
+// JUCE's own description of what its CoreGraphics drawing asks an image for (the CGImage to draw), and the pointer
+// type it is written with. Neither is among the headers JUCE hands out to plain C++, and the JUCE in third_party/ is
+// the one this is written against (9.0.5): MappedPixels below answers it, so that a picture kept in our own memory is
+// drawn without JUCE first copying it. After a JUCE update, see that ImagePixelData::getNativeExtensions is still
+// what juce_CoreGraphicsContext_mac.mm calls.
+#include <juce_core/native/juce_CFHelpers_mac.h>
+#include <juce_graphics/images/juce_ImagePixelDataNativeExtensions.h>
+
 namespace stage
 {
 //==============================================================================
@@ -860,6 +868,144 @@ struct Mapped
     size_t size = 0;
 };
 
+/** A finished picture in memory of our own (Mapped), as a JUCE image the views draw like any other (premultiplied
+    B, G, R, A in rows of width x 4: what JUCE's own ARGB image and DrawInto expect).
+
+    Why not JUCE's own image (NativeImageType): its pixels come from malloc, a block of the picture's size made at each
+    visit to a room and freed at the next. CoreGraphics takes its buffers for drawing the plate from the same allocator
+    and keeps them, marked as memory the system may empty, which costs nothing; but one that lands where a freed
+    picture was cannot be emptied, and stays counted. Measured 2026-12-11 (plan 10.3): the two rooms taking turns on a
+    5K screen, 568 MB after twenty-five visits and not level; in a model of nothing but the plate draw and a picture,
+    +445 MB with the picture from malloc, +49 MB (the two pictures) with it mapped, and all of that back when both
+    close. JUCE's image also copied its pixels once more for CoreGraphics, through malloc, the first time each frame was
+    painted. Here the CGImage JUCE asks for is made over these very bytes.
+
+    The mapping is let go when the last of this object and any CGImage made over it has gone (the provider keeps the
+    mapping, not this object, which keeps the image). The bytes are written only by Art's thread and only while no
+    frame holds the picture (Art::pictureFor); every write forgets the CGImage first. */
+class MappedPixels final : public ImagePixelData
+{
+public:
+    MappedPixels (int w, int h)
+        : ImagePixelData (Image::ARGB, w, h),
+          lineStride (jmax (1, w) * 4),
+          memory (std::make_shared<Mapped> ((size_t) lineStride * (size_t) jmax (1, h)))
+    {
+    }
+
+    ~MappedPixels() override   { forgetImage(); }
+
+    bool ok() const   { return memory->data != nullptr; }
+
+    std::unique_ptr<LowLevelGraphicsContext> createLowLevelContext() override
+    {
+        forgetImage();
+        sendDataChangeMessage();
+        return std::make_unique<LowLevelGraphicsSoftwareRenderer> (Image (ImagePixelData::Ptr (this)));
+    }
+
+    void initialiseBitmapData (Image::BitmapData& bitmap, int x, int y, Image::BitmapData::ReadWriteMode mode) override
+    {
+        const auto offset = (size_t) x * 4 + (size_t) y * (size_t) lineStride;
+        bitmap.data = memory->data + offset;
+        bitmap.size = (size_t) lineStride * (size_t) height - offset;
+        bitmap.pixelFormat = pixelFormat;
+        bitmap.lineStride = lineStride;
+        bitmap.pixelStride = 4;
+
+        if (mode != Image::BitmapData::readOnly)
+        {
+            forgetImage();
+            sendDataChangeMessage();
+        }
+    }
+
+    Ptr clone() override;
+    std::unique_ptr<ImageType> createType() const override;
+
+    NativeExtensions getNativeExtensions() override
+    {
+        struct Wrapped
+        {
+            CGContextRef getCGContext() const                                  { return nullptr; }   // (nothing of JUCE's draws into a picture this way)
+            CFUniquePtr<CGImageRef> getCGImage (CGColorSpaceRef space) const   { return self->image (space); }
+            juce::Point<int> getTopLeft() const                                { return {}; }
+
+            ReferenceCountedObjectPtr<MappedPixels> self;
+        };
+
+        return NativeExtensions { Wrapped { this } };
+    }
+
+private:
+    /** The picture as a CGImage over the mapped bytes themselves, made once and kept until the bytes are next written. */
+    CFUniquePtr<CGImageRef> image (CGColorSpaceRef space)
+    {
+        const std::lock_guard<std::mutex> sl (imageLock);
+
+        if (made == nullptr && ok())
+        {
+            auto* kept = new std::shared_ptr<Mapped> (memory);
+            CF<CGDataProviderRef> provider (CGDataProviderCreateWithData (kept, memory->data, memory->size,
+                                                                           [] (void* info, const void*, size_t) { delete (std::shared_ptr<Mapped>*) info; }));
+            if (provider != nullptr)
+                made = CGImageCreate ((size_t) width, (size_t) height, 8, 32, (size_t) lineStride, space,
+                                      (CGBitmapInfo) kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little,
+                                      provider, nullptr, true, kCGRenderingIntentDefault);
+        }
+
+        // (none: JUCE then copies the pixels itself, as it does for any image that is not its own)
+        return CFUniquePtr<CGImageRef> { made != nullptr ? CGImageRetain (made) : nullptr };
+    }
+
+    void forgetImage()
+    {
+        const std::lock_guard<std::mutex> sl (imageLock);
+
+        if (made != nullptr)
+            CGImageRelease (made);
+
+        made = nullptr;
+    }
+
+    const int lineStride;
+    std::shared_ptr<Mapped> memory;
+    std::mutex imageLock;
+    CGImageRef made = nullptr;
+};
+
+/** What makes another image like a picture (a copy of one, say): mapped too when it is ARGB, else JUCE's own. */
+struct MappedImageType final : public ImageType
+{
+    ImagePixelData::Ptr create (Image::PixelFormat format, int w, int h, bool clear) const override
+    {
+        if (format == Image::ARGB)
+            if (ImagePixelData::Ptr mapped (new MappedPixels (w, h)); static_cast<MappedPixels*> (mapped.get())->ok())
+                return mapped;   // (mapped memory arrives zeroed)
+
+        return NativeImageType().create (format, w, h, clear);
+    }
+
+    int getTypeID() const override   { return 0x4c52; }   // (JUCE's own are 1, 2 and 3)
+};
+
+ImagePixelData::Ptr MappedPixels::clone()
+{
+    auto copy = MappedImageType().create (pixelFormat, width, height, false);
+
+    if (ok())
+    {
+        const Image::BitmapData to (Image (copy), Image::BitmapData::writeOnly);
+
+        for (int y = 0; y < height; ++y)
+            memcpy (to.getLinePointer (y), memory->data + (size_t) y * (size_t) lineStride, (size_t) lineStride);
+    }
+
+    return copy;
+}
+
+std::unique_ptr<ImageType> MappedPixels::createType() const   { return std::make_unique<MappedImageType>(); }
+
 /** A file's picture as ImageIO hands it out: decoded when it is drawn, into ImageIO's own memory, and not kept. Its
     numbers are taken as sRGB whatever the file says, as decode() takes them. */
 CGImageRef openImage (const File& file, int subsample = 1)
@@ -1038,8 +1184,9 @@ struct Art::Base
 
 Image Art::pictureFor (int w, int h)
 {
-    // a composite no frame holds any more (only this list does) is drawn over again: the same blocks, not new ones each time
-    // (memory, 2026-12-08: a new 21 MB picture per composite at 1920 kept malloc's freed blocks growing)
+    // a composite no frame holds any more (only this list does) is drawn over again: the same memory, not new each time
+    // (2026-12-08: a new 21 MB picture per composite at 1920 kept malloc's freed blocks growing; since 2026-12-11 a
+    //  picture is not malloc's at all)
     pictures.erase (std::remove_if (pictures.begin(), pictures.end(), [w, h] (const Image& i)
                                     { return (i.getWidth() != w || i.getHeight() != h) && i.getReferenceCount() <= 1; }), pictures.end());
 
@@ -1047,7 +1194,8 @@ Image Art::pictureFor (int w, int h)
         if (i.getReferenceCount() <= 1)
             return i;
 
-    pictures.push_back (Image (Image::ARGB, w, h, false, NativeImageType()));
+    // in memory of our own, not malloc's (see MappedPixels); JUCE's own image only if the system would not map it
+    pictures.push_back (Image (MappedImageType().create (Image::ARGB, w, h, false)));
     return pictures.back();
 }
 
@@ -1088,9 +1236,10 @@ void Art::request (const std::vector<Piece>& pieces, int w, int h, float scale, 
     // Never more pixels than the art has for this crop. A larger picture is the plate and every layer scaled up, which
     // looks no sharper than the view scaling the finished picture (it does: it draws a frame into its crop's rectangle
     // whatever the picture's size) and costs the square of it in memory: 48 MB a picture at 5120 x 2478 against 27.
-    // And CoreGraphics kept a buffer of the picture's size for every plate it scaled up by a third, counted and never
-    // given back (2026-12-10, Tests/stage_rooms.py: +48 MB a visit at 5120 wide from a 3840 crop, 768 MB after
-    // thirteen; none at 3840, at 3000 or at 2880). `scale` stays picture pixels per point, so lines keep their width.
+    // (2026-12-10, Tests/stage_rooms.py: +48 MB a visit at 5120 wide from a 3840 crop, 768 MB after thirteen, put down
+    // then to CoreGraphics keeping a buffer for every plate it scaled up. That was the wrong owner: it was the
+    // pictures passing through malloc, see MappedPixels. The cap stays for the reason above.) `scale` stays picture
+    // pixels per point, so lines keep their width.
     w = jmax (1, w);
     h = jmax (1, h);
 
