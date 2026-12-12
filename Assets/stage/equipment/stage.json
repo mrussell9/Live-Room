@@ -1,0 +1,3573 @@
+{
+ "room": "equipment-room",
+ "roomVersion": 2,
+ "blender": "3.6.0",
+ "master": [
+  2880,
+  1800
+ ],
+ "safe": [
+  90,
+  150,
+  2700,
+  1500
+ ],
+ "scale": 1.0,
+ "samples": 64,
+ "plate": {
+  "png": "plate.png",
+  "jpeg": "plate.jpg",
+  "smaller": [
+   {
+    "png": "plate@75.png",
+    "scale": 0.75
+   }
+  ]
+ },
+ "standIn": {
+  "strat": [
+   "lespaul",
+   "es335"
+  ],
+  "lespaul": [
+   "strat",
+   "es335"
+  ],
+  "es335": [
+   "strat",
+   "lespaul"
+  ],
+  "acoustic": [
+   "es335",
+   "strat",
+   "lespaul"
+  ],
+  "pbass": [
+   "pjbass"
+  ],
+  "pjbass": [
+   "pbass"
+  ],
+  "drums_blue": [
+   "drums_black"
+  ],
+  "drums_black": [
+   "drums_blue"
+  ],
+  "darkglass_2x10_b7k": [
+   "darkglass_2x10"
+  ],
+  "darkglass_2x10_vdu": [
+   "darkglass_2x10"
+  ],
+  "darkglass_8x10_b7k": [
+   "darkglass_8x10"
+  ],
+  "darkglass_8x10_vdu": [
+   "darkglass_8x10"
+  ],
+  "toneking_turquoise": [
+   "toneking_red",
+   "toneking_brown",
+   "toneking_cream"
+  ],
+  "toneking_red": [
+   "toneking_turquoise",
+   "toneking_brown",
+   "toneking_cream"
+  ],
+  "toneking_brown": [
+   "toneking_turquoise",
+   "toneking_red",
+   "toneking_cream"
+  ],
+  "toneking_cream": [
+   "toneking_turquoise",
+   "toneking_red",
+   "toneking_brown"
+  ],
+  "nolly_clean_clean": [
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_clean",
+   "nolly_rhythm_clean",
+   "nolly_lead_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead",
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead"
+  ],
+  "nolly_clean_crunch": [
+   "nolly_clean_clean",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_crunch",
+   "nolly_rhythm_crunch",
+   "nolly_lead_crunch",
+   "nolly_crunch_clean",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead",
+   "nolly_lead_clean",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead"
+  ],
+  "nolly_clean_rhythm": [
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_lead",
+   "nolly_crunch_rhythm",
+   "nolly_rhythm_rhythm",
+   "nolly_lead_rhythm",
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_lead",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_lead",
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_lead"
+  ],
+  "nolly_clean_lead": [
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_crunch_lead",
+   "nolly_rhythm_lead",
+   "nolly_lead_lead",
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm",
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm"
+  ],
+  "nolly_crunch_clean": [
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_clean_clean",
+   "nolly_rhythm_clean",
+   "nolly_lead_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead",
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead"
+  ],
+  "nolly_crunch_crunch": [
+   "nolly_crunch_clean",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_clean_crunch",
+   "nolly_rhythm_crunch",
+   "nolly_lead_crunch",
+   "nolly_clean_clean",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead",
+   "nolly_lead_clean",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead"
+  ],
+  "nolly_crunch_rhythm": [
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_lead",
+   "nolly_clean_rhythm",
+   "nolly_rhythm_rhythm",
+   "nolly_lead_rhythm",
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_lead",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_lead",
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_lead"
+  ],
+  "nolly_crunch_lead": [
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_clean_lead",
+   "nolly_rhythm_lead",
+   "nolly_lead_lead",
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm",
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm"
+  ],
+  "nolly_rhythm_clean": [
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead",
+   "nolly_clean_clean",
+   "nolly_crunch_clean",
+   "nolly_lead_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead"
+  ],
+  "nolly_rhythm_crunch": [
+   "nolly_rhythm_clean",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead",
+   "nolly_clean_crunch",
+   "nolly_crunch_crunch",
+   "nolly_lead_crunch",
+   "nolly_clean_clean",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_clean",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_lead_clean",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead"
+  ],
+  "nolly_rhythm_rhythm": [
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_lead",
+   "nolly_clean_rhythm",
+   "nolly_crunch_rhythm",
+   "nolly_lead_rhythm",
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_lead",
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_lead",
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_lead"
+  ],
+  "nolly_rhythm_lead": [
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_lead",
+   "nolly_lead_lead",
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm"
+  ],
+  "nolly_lead_clean": [
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead",
+   "nolly_clean_clean",
+   "nolly_crunch_clean",
+   "nolly_rhythm_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead"
+  ],
+  "nolly_lead_crunch": [
+   "nolly_lead_clean",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead",
+   "nolly_clean_crunch",
+   "nolly_crunch_crunch",
+   "nolly_rhythm_crunch",
+   "nolly_clean_clean",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_clean",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead"
+  ],
+  "nolly_lead_rhythm": [
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_lead",
+   "nolly_clean_rhythm",
+   "nolly_crunch_rhythm",
+   "nolly_rhythm_rhythm",
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_lead",
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_lead",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_lead"
+  ],
+  "nolly_lead_lead": [
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_lead",
+   "nolly_rhythm_lead",
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm"
+  ]
+ },
+ "plain": {
+  "amp": "plain_combo",
+  "bassAmp": "plain_basscab"
+ },
+ "leads": {
+  "toneking_turquoise": "lead_toneking",
+  "toneking_red": "lead_toneking",
+  "toneking_brown": "lead_toneking",
+  "toneking_cream": "lead_toneking",
+  "nolly_clean_clean": "lead_nolly_clean",
+  "nolly_clean_crunch": "lead_nolly_clean",
+  "nolly_clean_rhythm": "lead_nolly_clean",
+  "nolly_clean_lead": "lead_nolly_clean",
+  "nolly_crunch_clean": "lead_nolly_crunch",
+  "nolly_crunch_crunch": "lead_nolly_crunch",
+  "nolly_crunch_rhythm": "lead_nolly_crunch",
+  "nolly_crunch_lead": "lead_nolly_crunch",
+  "nolly_rhythm_clean": "lead_nolly_rhythm",
+  "nolly_rhythm_crunch": "lead_nolly_rhythm",
+  "nolly_rhythm_rhythm": "lead_nolly_rhythm",
+  "nolly_rhythm_lead": "lead_nolly_rhythm",
+  "nolly_lead_clean": "lead_nolly_lead",
+  "nolly_lead_crunch": "lead_nolly_lead",
+  "nolly_lead_rhythm": "lead_nolly_lead",
+  "nolly_lead_lead": "lead_nolly_lead",
+  "darkglass_2x10": "lead_darkglass_2x10",
+  "darkglass_8x10": "lead_darkglass_8x10"
+ },
+ "prefer": {},
+ "stations": [
+  {
+   "id": "eq",
+   "name": "Equipment room: kit",
+   "art": "eq",
+   "kind": "floor",
+   "tagAnchor": null,
+   "tagFloats": false,
+   "tagWidth": null,
+   "floor": null
+  },
+  {
+   "id": "eq1",
+   "name": "Equipment room: left",
+   "art": "eq1",
+   "kind": "floor",
+   "tagAnchor": null,
+   "tagFloats": false,
+   "tagWidth": null,
+   "floor": null
+  },
+  {
+   "id": "eq2",
+   "name": "Equipment room: centre",
+   "art": "eq2",
+   "kind": "floor",
+   "tagAnchor": null,
+   "tagFloats": false,
+   "tagWidth": null,
+   "floor": null
+  },
+  {
+   "id": "eq3",
+   "name": "Equipment room: right",
+   "art": "eq3",
+   "kind": "floor",
+   "tagAnchor": null,
+   "tagFloats": false,
+   "tagWidth": null,
+   "floor": null
+  }
+ ],
+ "spots": [
+  {
+   "id": "eq.kit",
+   "station": "eq",
+   "kind": "kit",
+   "order": 10
+  },
+  {
+   "id": "eq1.amp",
+   "station": "eq1",
+   "kind": "amp",
+   "order": 20
+  },
+  {
+   "id": "eq2.amp",
+   "station": "eq2",
+   "kind": "amp",
+   "order": 30
+  },
+  {
+   "id": "eq3.amp",
+   "station": "eq3",
+   "kind": "amp",
+   "order": 40
+  },
+  {
+   "id": "eq1.lead",
+   "station": "eq1",
+   "kind": "lead",
+   "order": 50
+  },
+  {
+   "id": "eq2.lead",
+   "station": "eq2",
+   "kind": "lead",
+   "order": 60
+  },
+  {
+   "id": "eq3.lead",
+   "station": "eq3",
+   "kind": "lead",
+   "order": 70
+  },
+  {
+   "id": "eq1.keys",
+   "station": "eq1",
+   "kind": "keys",
+   "order": 80
+  },
+  {
+   "id": "eq2.keys",
+   "station": "eq2",
+   "kind": "keys",
+   "order": 90
+  },
+  {
+   "id": "eq3.keys",
+   "station": "eq3",
+   "kind": "keys",
+   "order": 100
+  },
+  {
+   "id": "eq1.stand",
+   "station": "eq1",
+   "kind": "stand",
+   "order": 110
+  },
+  {
+   "id": "eq2.stand",
+   "station": "eq2",
+   "kind": "stand",
+   "order": 120
+  },
+  {
+   "id": "eq3.stand",
+   "station": "eq3",
+   "kind": "stand",
+   "order": 130
+  },
+  {
+   "id": "eq1.mic",
+   "station": "eq1",
+   "kind": "mic",
+   "order": 140
+  },
+  {
+   "id": "eq2.mic",
+   "station": "eq2",
+   "kind": "mic",
+   "order": 150
+  },
+  {
+   "id": "eq3.mic",
+   "station": "eq3",
+   "kind": "mic",
+   "order": 160
+  },
+  {
+   "id": "eq2.board",
+   "station": "eq2",
+   "kind": "board",
+   "order": 170
+  },
+  {
+   "id": "eq3.board",
+   "station": "eq3",
+   "kind": "board",
+   "order": 180
+  },
+  {
+   "id": "eq1.board",
+   "station": "eq1",
+   "kind": "board",
+   "order": 190
+  }
+ ],
+ "oneOf": [
+  [
+   "eq.kit"
+  ],
+  [
+   "eq1.keys"
+  ],
+  [
+   "eq1.stand",
+   "eq1.amp",
+   "eq1.board",
+   "eq1.lead"
+  ],
+  [
+   "eq1.mic"
+  ],
+  [
+   "eq2.keys"
+  ],
+  [
+   "eq2.stand",
+   "eq2.amp",
+   "eq2.board",
+   "eq2.lead"
+  ],
+  [
+   "eq2.mic"
+  ],
+  [
+   "eq3.keys"
+  ],
+  [
+   "eq3.stand",
+   "eq3.amp",
+   "eq3.board",
+   "eq3.lead"
+  ],
+  [
+   "eq3.mic"
+  ]
+ ],
+ "layers": {
+  "eq2.stand": {
+   "strat": {
+    "box": [
+     1179,
+     705,
+     235,
+     645
+    ],
+    "shadowBox": [
+     1047,
+     1172,
+     717,
+     325
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.11,
+    "seconds": 83.0,
+    "bytes": 144216,
+    "memoryMB": 7959
+   },
+   "lespaul": {
+    "box": [
+     1179,
+     701,
+     235,
+     649
+    ],
+    "shadowBox": [
+     1054,
+     1170,
+     717,
+     330
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.205,
+    "seconds": 31.2,
+    "bytes": 131338,
+    "memoryMB": 8059
+   },
+   "es335": {
+    "box": [
+     1171,
+     676,
+     243,
+     674
+    ],
+    "shadowBox": [
+     1030,
+     1139,
+     742,
+     369
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.146,
+    "seconds": 45.5,
+    "bytes": 168789,
+    "memoryMB": 8977
+   },
+   "acoustic": {
+    "box": [
+     1179,
+     686,
+     235,
+     664
+    ],
+    "shadowBox": [
+     1021,
+     1150,
+     750,
+     355
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.161,
+    "seconds": 38.1,
+    "bytes": 158318,
+    "memoryMB": 8977
+   },
+   "pjbass": {
+    "box": [
+     1179,
+     611,
+     235,
+     739
+    ],
+    "shadowBox": [
+     1033,
+     1096,
+     746,
+     411
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.09,
+    "seconds": 50.2,
+    "bytes": 174522,
+    "memoryMB": 8977
+   },
+   "pbass": {
+    "box": [
+     1179,
+     611,
+     235,
+     739
+    ],
+    "shadowBox": [
+     1051,
+     1096,
+     749,
+     427
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.126,
+    "seconds": 49.8,
+    "bytes": 165099,
+    "memoryMB": 8977
+   }
+  },
+  "eq2.board": {
+   "board_toneking": {
+    "box": [
+     1121,
+     1326,
+     482,
+     164
+    ],
+    "shadowBox": [
+     1090,
+     1357,
+     534,
+     142
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.049,
+    "seconds": 19.7,
+    "bytes": 74974,
+    "memoryMB": 8059
+   },
+   "board_nolly": {
+    "box": [
+     1153,
+     1339,
+     416,
+     135
+    ],
+    "shadowBox": [
+     1124,
+     1370,
+     465,
+     114
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.037,
+    "seconds": 16.3,
+    "bytes": 53914,
+    "memoryMB": 8059
+   },
+   "board_darkglass_b7k": {
+    "box": [
+     1115,
+     1339,
+     487,
+     137
+    ],
+    "shadowBox": [
+     1083,
+     1368,
+     538,
+     117
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.056,
+    "seconds": 19.8,
+    "bytes": 67173,
+    "memoryMB": 8977
+   },
+   "board_darkglass_vdu": {
+    "box": [
+     1115,
+     1339,
+     487,
+     137
+    ],
+    "shadowBox": [
+     1083,
+     1368,
+     538,
+     117
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.056,
+    "seconds": 18.0,
+    "bytes": 67860,
+    "memoryMB": 8977
+   }
+  },
+  "eq2.amp": {
+   "toneking_cream": {
+    "box": [
+     1515,
+     985,
+     298,
+     274
+    ],
+    "shadowBox": [
+     1363,
+     1087,
+     581,
+     226
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.725,
+    "seconds": 16.2,
+    "bytes": 165909,
+    "memoryMB": 8059
+   },
+   "nolly_crunch_crunch": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1178,
+     1055,
+     865,
+     347
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.88,
+    "seconds": 29.2,
+    "bytes": 294107,
+    "memoryMB": 8059
+   },
+   "toneking_red": {
+    "box": [
+     1515,
+     985,
+     298,
+     274
+    ],
+    "shadowBox": [
+     1362,
+     1086,
+     602,
+     226
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.696,
+    "seconds": 15.8,
+    "bytes": 180162,
+    "memoryMB": 8059
+   },
+   "toneking_turquoise": {
+    "box": [
+     1515,
+     985,
+     298,
+     274
+    ],
+    "shadowBox": [
+     1363,
+     1087,
+     588,
+     224
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.699,
+    "seconds": 15.0,
+    "bytes": 182423,
+    "memoryMB": 8977
+   },
+   "toneking_brown": {
+    "box": [
+     1515,
+     985,
+     298,
+     274
+    ],
+    "shadowBox": [
+     1362,
+     1086,
+     603,
+     227
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.683,
+    "seconds": 13.8,
+    "bytes": 166123,
+    "memoryMB": 8977
+   },
+   "nolly_clean_clean": {
+    "box": [
+     1459,
+     745,
+     371,
+     521
+    ],
+    "shadowBox": [
+     1178,
+     1055,
+     873,
+     357
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.342,
+    "seconds": 28.8,
+    "bytes": 301749,
+    "memoryMB": 8977
+   },
+   "nolly_clean_crunch": {
+    "box": [
+     1459,
+     745,
+     371,
+     521
+    ],
+    "shadowBox": [
+     1180,
+     1055,
+     863,
+     352
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.476,
+    "seconds": 29.6,
+    "bytes": 268573,
+    "memoryMB": 8977
+   },
+   "nolly_clean_rhythm": {
+    "box": [
+     1459,
+     745,
+     371,
+     521
+    ],
+    "shadowBox": [
+     1178,
+     1055,
+     873,
+     357
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.311,
+    "seconds": 30.7,
+    "bytes": 257278,
+    "memoryMB": 8977
+   },
+   "nolly_clean_lead": {
+    "box": [
+     1459,
+     745,
+     371,
+     521
+    ],
+    "shadowBox": [
+     1178,
+     1055,
+     873,
+     357
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.31,
+    "seconds": 28.0,
+    "bytes": 281924,
+    "memoryMB": 8977
+   },
+   "nolly_crunch_clean": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1177,
+     1055,
+     873,
+     353
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.689,
+    "seconds": 29.0,
+    "bytes": 327295,
+    "memoryMB": 8977
+   },
+   "nolly_crunch_rhythm": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1176,
+     1055,
+     875,
+     354
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.667,
+    "seconds": 29.3,
+    "bytes": 283873,
+    "memoryMB": 8977
+   },
+   "nolly_crunch_lead": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1176,
+     1055,
+     875,
+     354
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.666,
+    "seconds": 29.0,
+    "bytes": 307869,
+    "memoryMB": 8977
+   },
+   "nolly_rhythm_clean": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1176,
+     1055,
+     875,
+     356
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.601,
+    "seconds": 29.9,
+    "bytes": 303416,
+    "memoryMB": 8977
+   },
+   "nolly_rhythm_crunch": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1177,
+     1055,
+     867,
+     348
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.737,
+    "seconds": 30.5,
+    "bytes": 268386,
+    "memoryMB": 8977
+   },
+   "nolly_rhythm_rhythm": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1176,
+     1055,
+     876,
+     357
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.58,
+    "seconds": 28.9,
+    "bytes": 259342,
+    "memoryMB": 8977
+   },
+   "nolly_rhythm_lead": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1176,
+     1055,
+     876,
+     357
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.58,
+    "seconds": 28.4,
+    "bytes": 283544,
+    "memoryMB": 8977
+   },
+   "nolly_lead_clean": {
+    "box": [
+     1459,
+     756,
+     371,
+     510
+    ],
+    "shadowBox": [
+     1184,
+     1055,
+     861,
+     349
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.566,
+    "seconds": 26.1,
+    "bytes": 283523,
+    "memoryMB": 8977
+   },
+   "nolly_lead_crunch": {
+    "box": [
+     1459,
+     756,
+     371,
+     510
+    ],
+    "shadowBox": [
+     1185,
+     1055,
+     851,
+     337
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.709,
+    "seconds": 26.7,
+    "bytes": 249202,
+    "memoryMB": 8977
+   },
+   "nolly_lead_rhythm": {
+    "box": [
+     1459,
+     756,
+     371,
+     510
+    ],
+    "shadowBox": [
+     1184,
+     1055,
+     862,
+     349
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.545,
+    "seconds": 25.9,
+    "bytes": 239673,
+    "memoryMB": 8977
+   },
+   "nolly_lead_lead": {
+    "box": [
+     1459,
+     756,
+     371,
+     510
+    ],
+    "shadowBox": [
+     1184,
+     1055,
+     862,
+     351
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.545,
+    "seconds": 37.4,
+    "bytes": 263717,
+    "memoryMB": 8977
+   },
+   "darkglass_2x10": {
+    "box": [
+     1469,
+     806,
+     316,
+     460
+    ],
+    "shadowBox": [
+     1226,
+     1063,
+     755,
+     340
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.251,
+    "seconds": 23.2,
+    "bytes": 186845,
+    "memoryMB": 8977
+   },
+   "darkglass_8x10": {
+    "box": [
+     1458,
+     670,
+     343,
+     599
+    ],
+    "shadowBox": [
+     1132,
+     1043,
+     932,
+     467
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.289,
+    "seconds": 33.8,
+    "bytes": 264391,
+    "memoryMB": 8977
+   },
+   "plain_combo": {
+    "box": [
+     1491,
+     1019,
+     268,
+     238
+    ],
+    "shadowBox": [
+     1356,
+     1090,
+     532,
+     217
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.262,
+    "seconds": 11.9,
+    "bytes": 82985,
+    "memoryMB": 8977
+   },
+   "plain_basscab": {
+    "box": [
+     1474,
+     893,
+     303,
+     375
+    ],
+    "shadowBox": [
+     1281,
+     1071,
+     656,
+     273
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.274,
+    "seconds": 23.2,
+    "bytes": 139119,
+    "memoryMB": 8977
+   }
+  },
+  "eq2.lead": {
+   "lead_toneking": {
+    "box": [
+     1045,
+     1027,
+     607,
+     473
+    ],
+    "shadowBox": [
+     1036,
+     1231,
+     622,
+     276
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.165,
+    "seconds": 19.4,
+    "bytes": 120139,
+    "memoryMB": 8059
+   },
+   "lead_nolly_crunch": {
+    "box": [
+     1058,
+     867,
+     554,
+     618
+    ],
+    "shadowBox": [
+     1051,
+     1231,
+     570,
+     264
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.296,
+    "seconds": 18.5,
+    "bytes": 139794,
+    "memoryMB": 8059
+   },
+   "lead_nolly_clean": {
+    "box": [
+     1058,
+     867,
+     554,
+     618
+    ],
+    "shadowBox": [
+     1051,
+     1231,
+     569,
+     265
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.302,
+    "seconds": 19.1,
+    "bytes": 139646,
+    "memoryMB": 8977
+   },
+   "lead_nolly_rhythm": {
+    "box": [
+     1058,
+     867,
+     554,
+     618
+    ],
+    "shadowBox": [
+     1051,
+     1231,
+     569,
+     265
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.302,
+    "seconds": 20.7,
+    "bytes": 139674,
+    "memoryMB": 8977
+   },
+   "lead_nolly_lead": {
+    "box": [
+     1058,
+     875,
+     554,
+     610
+    ],
+    "shadowBox": [
+     1049,
+     1228,
+     572,
+     267
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.298,
+    "seconds": 19.8,
+    "bytes": 139636,
+    "memoryMB": 8977
+   },
+   "lead_darkglass_2x10": {
+    "box": [
+     1042,
+     1112,
+     608,
+     374
+    ],
+    "shadowBox": [
+     1033,
+     1220,
+     625,
+     277
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.054,
+    "seconds": 17.3,
+    "bytes": 98084,
+    "memoryMB": 8977
+   },
+   "lead_darkglass_8x10": {
+    "box": [
+     1042,
+     1114,
+     608,
+     372
+    ],
+    "shadowBox": [
+     1033,
+     1220,
+     625,
+     277
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.054,
+    "seconds": 18.1,
+    "bytes": 97464,
+    "memoryMB": 8977
+   }
+  },
+  "eq.kit": {
+   "drums_blue": {
+    "box": [
+     1015,
+     496,
+     941,
+     568
+    ],
+    "shadowBox": [
+     824,
+     628,
+     1277,
+     488
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.019,
+    "searchTries": 1,
+    "lostBrightening": 0.232,
+    "seconds": 51.2,
+    "bytes": 738406,
+    "memoryMB": 8059
+   },
+   "drums_black": {
+    "box": [
+     1015,
+     496,
+     941,
+     569
+    ],
+    "shadowBox": [
+     824,
+     628,
+     1277,
+     488
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.019,
+    "searchTries": 1,
+    "lostBrightening": 0.229,
+    "seconds": 53.8,
+    "bytes": 729405,
+    "memoryMB": 8137
+   }
+  },
+  "eq3.stand": {
+   "acoustic": {
+    "box": [
+     1993,
+     686,
+     247,
+     662
+    ],
+    "shadowBox": [
+     1848,
+     1085,
+     627,
+     430
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.533,
+    "seconds": 29.0,
+    "bytes": 171075,
+    "memoryMB": 8137
+   },
+   "es335": {
+    "box": [
+     1988,
+     676,
+     252,
+     672
+    ],
+    "shadowBox": [
+     1853,
+     1084,
+     615,
+     443
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.202,
+    "seconds": 29.2,
+    "bytes": 182936,
+    "memoryMB": 8137
+   },
+   "strat": {
+    "box": [
+     1997,
+     706,
+     243,
+     642
+    ],
+    "shadowBox": [
+     1860,
+     1091,
+     564,
+     415
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.141,
+    "seconds": 28.4,
+    "bytes": 153263,
+    "memoryMB": 8977
+   },
+   "lespaul": {
+    "box": [
+     1997,
+     701,
+     243,
+     647
+    ],
+    "shadowBox": [
+     1862,
+     1091,
+     593,
+     421
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.145,
+    "seconds": 28.7,
+    "bytes": 139871,
+    "memoryMB": 8977
+   },
+   "pjbass": {
+    "box": [
+     1997,
+     611,
+     243,
+     737
+    ],
+    "shadowBox": [
+     1855,
+     1076,
+     618,
+     456
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.193,
+    "seconds": 34.6,
+    "bytes": 186081,
+    "memoryMB": 8977
+   },
+   "pbass": {
+    "box": [
+     1997,
+     612,
+     243,
+     736
+    ],
+    "shadowBox": [
+     1845,
+     1075,
+     621,
+     462
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.261,
+    "seconds": 33.3,
+    "bytes": 176015,
+    "memoryMB": 8977
+   }
+  },
+  "eq3.board": {
+   "board_toneking": {
+    "box": [
+     1963,
+     1347,
+     538,
+     140
+    ],
+    "shadowBox": [
+     1949,
+     1366,
+     581,
+     131
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.056,
+    "seconds": 18.9,
+    "bytes": 74188,
+    "memoryMB": 8137
+   },
+   "board_nolly": {
+    "box": [
+     1999,
+     1348,
+     459,
+     122
+    ],
+    "shadowBox": [
+     1983,
+     1375,
+     495,
+     104
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.063,
+    "seconds": 15.9,
+    "bytes": 53263,
+    "memoryMB": 8137
+   },
+   "board_darkglass_b7k": {
+    "box": [
+     1963,
+     1347,
+     530,
+     124
+    ],
+    "shadowBox": [
+     1946,
+     1377,
+     571,
+     103
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.057,
+    "seconds": 17.6,
+    "bytes": 66556,
+    "memoryMB": 8977
+   },
+   "board_darkglass_vdu": {
+    "box": [
+     1963,
+     1347,
+     530,
+     124
+    ],
+    "shadowBox": [
+     1946,
+     1377,
+     571,
+     103
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.057,
+    "seconds": 17.6,
+    "bytes": 67328,
+    "memoryMB": 8977
+   }
+  },
+  "eq3.amp": {
+   "toneking_cream": {
+    "box": [
+     2233,
+     986,
+     357,
+     277
+    ],
+    "shadowBox": [
+     2103,
+     1158,
+     652,
+     173
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.625,
+    "seconds": 15.7,
+    "bytes": 155862,
+    "memoryMB": 8137
+   },
+   "nolly_crunch_crunch": {
+    "box": [
+     2177,
+     741,
+     443,
+     529
+    ],
+    "shadowBox": [
+     2080,
+     1130,
+     755,
+     204
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.568,
+    "seconds": 24.9,
+    "bytes": 290893,
+    "memoryMB": 8137
+   },
+   "toneking_turquoise": {
+    "box": [
+     2233,
+     986,
+     357,
+     277
+    ],
+    "shadowBox": [
+     2098,
+     1158,
+     660,
+     139
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.616,
+    "seconds": 17.4,
+    "bytes": 176555,
+    "memoryMB": 8977
+   },
+   "toneking_red": {
+    "box": [
+     2233,
+     986,
+     357,
+     277
+    ],
+    "shadowBox": [
+     2071,
+     1158,
+     687,
+     140
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.611,
+    "seconds": 16.6,
+    "bytes": 175758,
+    "memoryMB": 8977
+   },
+   "toneking_brown": {
+    "box": [
+     2233,
+     986,
+     357,
+     277
+    ],
+    "shadowBox": [
+     2070,
+     1158,
+     689,
+     170
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.611,
+    "seconds": 16.1,
+    "bytes": 156293,
+    "memoryMB": 8977
+   },
+   "nolly_clean_clean": {
+    "box": [
+     2177,
+     745,
+     443,
+     524
+    ],
+    "shadowBox": [
+     2039,
+     1130,
+     824,
+     315
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.292,
+    "seconds": 26.1,
+    "bytes": 284280,
+    "memoryMB": 8977
+   },
+   "nolly_clean_crunch": {
+    "box": [
+     2177,
+     745,
+     443,
+     525
+    ],
+    "shadowBox": [
+     2079,
+     1130,
+     757,
+     196
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.407,
+    "seconds": 26.7,
+    "bytes": 259928,
+    "memoryMB": 8977
+   },
+   "nolly_clean_rhythm": {
+    "box": [
+     2177,
+     745,
+     443,
+     524
+    ],
+    "shadowBox": [
+     2018,
+     1130,
+     846,
+     314
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.288,
+    "seconds": 24.7,
+    "bytes": 242494,
+    "memoryMB": 8977
+   },
+   "nolly_clean_lead": {
+    "box": [
+     2177,
+     745,
+     443,
+     524
+    ],
+    "shadowBox": [
+     2018,
+     1130,
+     845,
+     315
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.288,
+    "seconds": 23.6,
+    "bytes": 265100,
+    "memoryMB": 8977
+   },
+   "nolly_crunch_clean": {
+    "box": [
+     2177,
+     741,
+     443,
+     528
+    ],
+    "shadowBox": [
+     2040,
+     1130,
+     811,
+     339
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.457,
+    "seconds": 23.0,
+    "bytes": 315753,
+    "memoryMB": 8977
+   },
+   "nolly_crunch_rhythm": {
+    "box": [
+     2177,
+     741,
+     443,
+     528
+    ],
+    "shadowBox": [
+     2035,
+     1130,
+     816,
+     340
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.445,
+    "seconds": 31.7,
+    "bytes": 273593,
+    "memoryMB": 8977
+   },
+   "nolly_crunch_lead": {
+    "box": [
+     2177,
+     741,
+     443,
+     528
+    ],
+    "shadowBox": [
+     2035,
+     1130,
+     816,
+     340
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.445,
+    "seconds": 25.2,
+    "bytes": 296153,
+    "memoryMB": 8977
+   },
+   "nolly_rhythm_clean": {
+    "box": [
+     2177,
+     741,
+     443,
+     528
+    ],
+    "shadowBox": [
+     1987,
+     1130,
+     893,
+     371
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.453,
+    "seconds": 24.8,
+    "bytes": 286164,
+    "memoryMB": 8977
+   },
+   "nolly_rhythm_crunch": {
+    "box": [
+     2177,
+     741,
+     443,
+     529
+    ],
+    "shadowBox": [
+     2072,
+     1130,
+     763,
+     206
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.549,
+    "seconds": 24.2,
+    "bytes": 258952,
+    "memoryMB": 8977
+   },
+   "nolly_rhythm_rhythm": {
+    "box": [
+     2177,
+     741,
+     443,
+     528
+    ],
+    "shadowBox": [
+     1977,
+     1130,
+     903,
+     371
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.447,
+    "seconds": 22.4,
+    "bytes": 244284,
+    "memoryMB": 8977
+   },
+   "nolly_rhythm_lead": {
+    "box": [
+     2177,
+     741,
+     443,
+     528
+    ],
+    "shadowBox": [
+     1977,
+     1130,
+     903,
+     371
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.445,
+    "seconds": 24.3,
+    "bytes": 267536,
+    "memoryMB": 8977
+   },
+   "nolly_lead_clean": {
+    "box": [
+     2177,
+     756,
+     443,
+     513
+    ],
+    "shadowBox": [
+     2030,
+     1131,
+     849,
+     360
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.388,
+    "seconds": 24.2,
+    "bytes": 268290,
+    "memoryMB": 8977
+   },
+   "nolly_lead_crunch": {
+    "box": [
+     2177,
+     756,
+     443,
+     514
+    ],
+    "shadowBox": [
+     2060,
+     1132,
+     776,
+     201
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.484,
+    "seconds": 25.1,
+    "bytes": 243178,
+    "memoryMB": 8977
+   },
+   "nolly_lead_rhythm": {
+    "box": [
+     2177,
+     756,
+     443,
+     513
+    ],
+    "shadowBox": [
+     1983,
+     1131,
+     896,
+     360
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.378,
+    "seconds": 24.1,
+    "bytes": 226361,
+    "memoryMB": 8977
+   },
+   "nolly_lead_lead": {
+    "box": [
+     2177,
+     756,
+     443,
+     513
+    ],
+    "shadowBox": [
+     1983,
+     1131,
+     896,
+     360
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.378,
+    "seconds": 23.1,
+    "bytes": 248851,
+    "memoryMB": 8977
+   },
+   "darkglass_2x10": {
+    "box": [
+     2187,
+     805,
+     393,
+     464
+    ],
+    "shadowBox": [
+     2036,
+     1139,
+     799,
+     300
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.468,
+    "seconds": 22.0,
+    "bytes": 185312,
+    "memoryMB": 8977
+   },
+   "darkglass_8x10": {
+    "box": [
+     2176,
+     669,
+     432,
+     604
+    ],
+    "shadowBox": [
+     1948,
+     1119,
+     932,
+     385
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.188,
+    "seconds": 27.3,
+    "bytes": 258633,
+    "memoryMB": 8977
+   },
+   "plain_combo": {
+    "box": [
+     2210,
+     1018,
+     318,
+     241
+    ],
+    "shadowBox": [
+     2071,
+     1160,
+     621,
+     162
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.216,
+    "seconds": 13.8,
+    "bytes": 79719,
+    "memoryMB": 8977
+   },
+   "plain_basscab": {
+    "box": [
+     2191,
+     892,
+     371,
+     378
+    ],
+    "shadowBox": [
+     2030,
+     1149,
+     716,
+     221
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.288,
+    "seconds": 18.2,
+    "bytes": 136044,
+    "memoryMB": 8977
+   }
+  },
+  "eq3.lead": {
+   "lead_toneking": {
+    "box": [
+     1839,
+     1026,
+     719,
+     472
+    ],
+    "shadowBox": [
+     1831,
+     1223,
+     737,
+     286
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.177,
+    "seconds": 18.7,
+    "bytes": 137446,
+    "memoryMB": 8137
+   },
+   "lead_nolly_crunch": {
+    "box": [
+     1851,
+     866,
+     660,
+     616
+    ],
+    "shadowBox": [
+     1842,
+     1219,
+     678,
+     275
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.353,
+    "seconds": 21.4,
+    "bytes": 160185,
+    "memoryMB": 8137
+   },
+   "lead_nolly_clean": {
+    "box": [
+     1851,
+     866,
+     660,
+     616
+    ],
+    "shadowBox": [
+     1842,
+     1219,
+     677,
+     275
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.365,
+    "seconds": 21.1,
+    "bytes": 160054,
+    "memoryMB": 8977
+   },
+   "lead_nolly_rhythm": {
+    "box": [
+     1851,
+     866,
+     660,
+     616
+    ],
+    "shadowBox": [
+     1842,
+     1219,
+     677,
+     275
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.365,
+    "seconds": 22.0,
+    "bytes": 160142,
+    "memoryMB": 8977
+   },
+   "lead_nolly_lead": {
+    "box": [
+     1851,
+     874,
+     660,
+     608
+    ],
+    "shadowBox": [
+     1842,
+     1223,
+     678,
+     271
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.296,
+    "seconds": 20.3,
+    "bytes": 159206,
+    "memoryMB": 8977
+   },
+   "lead_darkglass_2x10": {
+    "box": [
+     1838,
+     1109,
+     711,
+     374
+    ],
+    "shadowBox": [
+     1828,
+     1211,
+     731,
+     283
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.065,
+    "seconds": 18.9,
+    "bytes": 110599,
+    "memoryMB": 8977
+   },
+   "lead_darkglass_8x10": {
+    "box": [
+     1838,
+     1111,
+     711,
+     372
+    ],
+    "shadowBox": [
+     1828,
+     1211,
+     731,
+     283
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.054,
+    "seconds": 17.7,
+    "bytes": 109878,
+    "memoryMB": 8977
+   }
+  },
+  "eq1.mic": {
+   "mic": {
+    "box": [
+     393,
+     434,
+     298,
+     975
+    ],
+    "shadowBox": [
+     0,
+     1169,
+     884,
+     587
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.031,
+    "seconds": 33.7,
+    "bytes": 184766,
+    "memoryMB": 8137
+   }
+  },
+  "eq2.mic": {
+   "mic": {
+    "box": [
+     1324,
+     434,
+     273,
+     975
+    ],
+    "shadowBox": [
+     1090,
+     1304,
+     740,
+     227
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.009,
+    "seconds": 55.4,
+    "bytes": 143191,
+    "memoryMB": 8137
+   }
+  },
+  "eq1.stand": {
+   "strat": {
+    "box": [
+     595,
+     705,
+     247,
+     646
+    ],
+    "shadowBox": [
+     373,
+     1139,
+     571,
+     370
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.075,
+    "seconds": 24.7,
+    "bytes": 153293,
+    "memoryMB": 8977
+   },
+   "lespaul": {
+    "box": [
+     595,
+     701,
+     247,
+     650
+    ],
+    "shadowBox": [
+     371,
+     1091,
+     580,
+     421
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.087,
+    "seconds": 25.1,
+    "bytes": 140686,
+    "memoryMB": 8977
+   },
+   "es335": {
+    "box": [
+     595,
+     676,
+     247,
+     675
+    ],
+    "shadowBox": [
+     324,
+     1102,
+     626,
+     416
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.071,
+    "seconds": 28.1,
+    "bytes": 179780,
+    "memoryMB": 8977
+   },
+   "acoustic": {
+    "box": [
+     595,
+     686,
+     247,
+     665
+    ],
+    "shadowBox": [
+     330,
+     1111,
+     618,
+     383
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.073,
+    "seconds": 26.9,
+    "bytes": 168025,
+    "memoryMB": 8977
+   },
+   "pjbass": {
+    "box": [
+     595,
+     611,
+     247,
+     740
+    ],
+    "shadowBox": [
+     316,
+     1104,
+     645,
+     380
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.077,
+    "seconds": 30.1,
+    "bytes": 184480,
+    "memoryMB": 8977
+   },
+   "pbass": {
+    "box": [
+     595,
+     611,
+     247,
+     740
+    ],
+    "shadowBox": [
+     326,
+     1106,
+     625,
+     370
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.103,
+    "seconds": 30.8,
+    "bytes": 176030,
+    "memoryMB": 8977
+   }
+  },
+  "eq1.amp": {
+   "toneking_turquoise": {
+    "box": [
+     351,
+     983,
+     347,
+     275
+    ],
+    "shadowBox": [
+     187,
+     1158,
+     626,
+     118
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.43,
+    "seconds": 14.3,
+    "bytes": 165179,
+    "memoryMB": 8977
+   },
+   "toneking_red": {
+    "box": [
+     351,
+     983,
+     347,
+     275
+    ],
+    "shadowBox": [
+     186,
+     1158,
+     642,
+     122
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.43,
+    "seconds": 15.1,
+    "bytes": 165622,
+    "memoryMB": 8977
+   },
+   "toneking_brown": {
+    "box": [
+     351,
+     983,
+     347,
+     275
+    ],
+    "shadowBox": [
+     186,
+     1158,
+     647,
+     140
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.431,
+    "seconds": 14.8,
+    "bytes": 145812,
+    "memoryMB": 8977
+   },
+   "toneking_cream": {
+    "box": [
+     351,
+     983,
+     347,
+     275
+    ],
+    "shadowBox": [
+     189,
+     1158,
+     608,
+     145
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.432,
+    "seconds": 14.9,
+    "bytes": 145843,
+    "memoryMB": 8977
+   },
+   "nolly_clean_clean": {
+    "box": [
+     273,
+     744,
+     440,
+     524
+    ],
+    "shadowBox": [
+     4,
+     1130,
+     933,
+     253
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.141,
+    "seconds": 22.8,
+    "bytes": 275454,
+    "memoryMB": 8977
+   },
+   "nolly_clean_crunch": {
+    "box": [
+     273,
+     744,
+     440,
+     524
+    ],
+    "shadowBox": [
+     58,
+     1130,
+     767,
+     199
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.158,
+    "seconds": 24.7,
+    "bytes": 258586,
+    "memoryMB": 8977
+   },
+   "nolly_clean_rhythm": {
+    "box": [
+     273,
+     744,
+     440,
+     524
+    ],
+    "shadowBox": [
+     4,
+     1130,
+     942,
+     255
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.139,
+    "seconds": 23.0,
+    "bytes": 231330,
+    "memoryMB": 8977
+   },
+   "nolly_clean_lead": {
+    "box": [
+     273,
+     744,
+     440,
+     524
+    ],
+    "shadowBox": [
+     1,
+     1130,
+     945,
+     256
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.139,
+    "seconds": 22.6,
+    "bytes": 256463,
+    "memoryMB": 8977
+   },
+   "nolly_crunch_clean": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     50,
+     1130,
+     894,
+     363
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.394,
+    "seconds": 24.3,
+    "bytes": 307363,
+    "memoryMB": 8977
+   },
+   "nolly_crunch_crunch": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     55,
+     1130,
+     790,
+     206
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.411,
+    "seconds": 26.0,
+    "bytes": 288487,
+    "memoryMB": 8977
+   },
+   "nolly_crunch_rhythm": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     49,
+     1130,
+     896,
+     364
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.394,
+    "seconds": 24.0,
+    "bytes": 262342,
+    "memoryMB": 8977
+   },
+   "nolly_crunch_lead": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     49,
+     1130,
+     896,
+     364
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.393,
+    "seconds": 24.5,
+    "bytes": 288854,
+    "memoryMB": 8977
+   },
+   "nolly_rhythm_clean": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     52,
+     1130,
+     893,
+     366
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.368,
+    "seconds": 27.6,
+    "bytes": 277732,
+    "memoryMB": 8977
+   },
+   "nolly_rhythm_crunch": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     55,
+     1130,
+     791,
+     207
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.384,
+    "seconds": 28.0,
+    "bytes": 258333,
+    "memoryMB": 8977
+   },
+   "nolly_rhythm_rhythm": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     52,
+     1130,
+     893,
+     367
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.365,
+    "seconds": 25.7,
+    "bytes": 233360,
+    "memoryMB": 8977
+   },
+   "nolly_rhythm_lead": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     52,
+     1130,
+     893,
+     367
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.365,
+    "seconds": 25.6,
+    "bytes": 259585,
+    "memoryMB": 8977
+   },
+   "nolly_lead_clean": {
+    "box": [
+     273,
+     755,
+     440,
+     513
+    ],
+    "shadowBox": [
+     52,
+     1131,
+     886,
+     365
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.392,
+    "seconds": 27.6,
+    "bytes": 261494,
+    "memoryMB": 8977
+   },
+   "nolly_lead_crunch": {
+    "box": [
+     273,
+     755,
+     440,
+     513
+    ],
+    "shadowBox": [
+     57,
+     1131,
+     782,
+     208
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.409,
+    "seconds": 27.4,
+    "bytes": 242367,
+    "memoryMB": 8977
+   },
+   "nolly_lead_rhythm": {
+    "box": [
+     273,
+     755,
+     440,
+     513
+    ],
+    "shadowBox": [
+     52,
+     1131,
+     887,
+     365
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.39,
+    "seconds": 23.4,
+    "bytes": 216542,
+    "memoryMB": 8977
+   },
+   "nolly_lead_lead": {
+    "box": [
+     273,
+     755,
+     440,
+     513
+    ],
+    "shadowBox": [
+     52,
+     1131,
+     887,
+     365
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.39,
+    "seconds": 25.0,
+    "bytes": 242321,
+    "memoryMB": 8977
+   },
+   "darkglass_2x10": {
+    "box": [
+     276,
+     805,
+     395,
+     464
+    ],
+    "shadowBox": [
+     69,
+     1139,
+     795,
+     243
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.105,
+    "seconds": 19.6,
+    "bytes": 177897,
+    "memoryMB": 8977
+   },
+   "darkglass_8x10": {
+    "box": [
+     246,
+     669,
+     435,
+     604
+    ],
+    "shadowBox": [
+     0,
+     1119,
+     921,
+     328
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.138,
+    "seconds": 28.2,
+    "bytes": 252556,
+    "memoryMB": 8977
+   },
+   "plain_combo": {
+    "box": [
+     329,
+     1018,
+     319,
+     241
+    ],
+    "shadowBox": [
+     166,
+     1164,
+     633,
+     157
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.201,
+    "seconds": 14.4,
+    "bytes": 75803,
+    "memoryMB": 8977
+   },
+   "plain_basscab": {
+    "box": [
+     293,
+     892,
+     374,
+     379
+    ],
+    "shadowBox": [
+     109,
+     1149,
+     733,
+     208
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.177,
+    "seconds": 16.5,
+    "bytes": 129811,
+    "memoryMB": 8977
+   }
+  },
+  "eq1.keys": {
+   "keys": {
+    "box": [
+     231,
+     928,
+     748,
+     403
+    ],
+    "shadowBox": [
+     17,
+     1195,
+     1121,
+     288
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.585,
+    "seconds": 22.5,
+    "bytes": 224033,
+    "memoryMB": 8977
+   }
+  },
+  "eq2.keys": {
+   "keys": {
+    "box": [
+     1088,
+     930,
+     704,
+     398
+    ],
+    "shadowBox": [
+     932,
+     1195,
+     1020,
+     253
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.512,
+    "seconds": 24.1,
+    "bytes": 218994,
+    "memoryMB": 8977
+   }
+  },
+  "eq3.keys": {
+   "keys": {
+    "box": [
+     1901,
+     930,
+     743,
+     399
+    ],
+    "shadowBox": [
+     1743,
+     1195,
+     1103,
+     297
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.622,
+    "seconds": 22.0,
+    "bytes": 224307,
+    "memoryMB": 8977
+   }
+  },
+  "eq3.mic": {
+   "mic": {
+    "box": [
+     2189,
+     435,
+     254,
+     973
+    ],
+    "shadowBox": [
+     1917,
+     1124,
+     962,
+     324
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.11,
+    "seconds": 35.8,
+    "bytes": 152639,
+    "memoryMB": 8977
+   }
+  },
+  "eq1.board": {
+   "board_toneking": {
+    "box": [
+     260,
+     1330,
+     547,
+     178
+    ],
+    "shadowBox": [
+     236,
+     1355,
+     585,
+     163
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.057,
+    "seconds": 20.9,
+    "bytes": 85697,
+    "memoryMB": 8977
+   },
+   "board_nolly": {
+    "box": [
+     301,
+     1344,
+     471,
+     147
+    ],
+    "shadowBox": [
+     279,
+     1368,
+     507,
+     134
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.06,
+    "seconds": 18.4,
+    "bytes": 61105,
+    "memoryMB": 8977
+   },
+   "board_darkglass_b7k": {
+    "box": [
+     265,
+     1343,
+     544,
+     151
+    ],
+    "shadowBox": [
+     239,
+     1368,
+     584,
+     136
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.05,
+    "seconds": 19.3,
+    "bytes": 76322,
+    "memoryMB": 8977
+   },
+   "board_darkglass_vdu": {
+    "box": [
+     265,
+     1343,
+     544,
+     151
+    ],
+    "shadowBox": [
+     239,
+     1368,
+     584,
+     136
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.05,
+    "seconds": 19.6,
+    "bytes": 77129,
+    "memoryMB": 8977
+   }
+  },
+  "eq1.lead": {
+   "lead_toneking": {
+    "box": [
+     195,
+     1033,
+     679,
+     486
+    ],
+    "shadowBox": [
+     185,
+     1252,
+     697,
+     276
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.122,
+    "seconds": 21.6,
+    "bytes": 123990,
+    "memoryMB": 8977
+   },
+   "lead_nolly_clean": {
+    "box": [
+     245,
+     873,
+     597,
+     630
+    ],
+    "shadowBox": [
+     235,
+     1260,
+     616,
+     254
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.196,
+    "seconds": 21.2,
+    "bytes": 140938,
+    "memoryMB": 8977
+   },
+   "lead_nolly_crunch": {
+    "box": [
+     245,
+     872,
+     597,
+     631
+    ],
+    "shadowBox": [
+     235,
+     1260,
+     616,
+     254
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.2,
+    "seconds": 22.8,
+    "bytes": 141186,
+    "memoryMB": 8977
+   },
+   "lead_nolly_rhythm": {
+    "box": [
+     245,
+     873,
+     597,
+     630
+    ],
+    "shadowBox": [
+     235,
+     1260,
+     616,
+     254
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.196,
+    "seconds": 21.3,
+    "bytes": 141064,
+    "memoryMB": 8977
+   },
+   "lead_nolly_lead": {
+    "box": [
+     245,
+     880,
+     597,
+     623
+    ],
+    "shadowBox": [
+     235,
+     1259,
+     616,
+     255
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.172,
+    "seconds": 18.6,
+    "bytes": 139987,
+    "memoryMB": 8977
+   },
+   "lead_darkglass_2x10": {
+    "box": [
+     201,
+     1126,
+     678,
+     379
+    ],
+    "shadowBox": [
+     191,
+     1236,
+     692,
+     281
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.069,
+    "seconds": 16.7,
+    "bytes": 102581,
+    "memoryMB": 8977
+   },
+   "lead_darkglass_8x10": {
+    "box": [
+     201,
+     1129,
+     678,
+     376
+    ],
+    "shadowBox": [
+     191,
+     1241,
+     692,
+     276
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.071,
+    "seconds": 21.6,
+    "bytes": 102064,
+    "memoryMB": 8977
+   }
+  }
+ },
+ "truth": {
+  "bassist": {
+   "mean": 1.24,
+   "p99": 6.0,
+   "max": 116,
+   "over8": 0.5
+  },
+  "drummer": {
+   "mean": 1.48,
+   "p99": 7.0,
+   "max": 88,
+   "over8": 0.5
+  },
+  "drummer3": {
+   "mean": 1.75,
+   "p99": 9.0,
+   "max": 103,
+   "over8": 1.12
+  },
+  "full3": {
+   "mean": 2.11,
+   "p99": 11.0,
+   "max": 155,
+   "over8": 1.87
+  },
+  "guitarist": {
+   "mean": 1.49,
+   "p99": 6.0,
+   "max": 69,
+   "over8": 0.45
+  },
+  "guitarist2": {
+   "mean": 1.51,
+   "p99": 6.0,
+   "max": 111,
+   "over8": 0.55
+  },
+  "guitarist3": {
+   "mean": 1.62,
+   "p99": 8.0,
+   "max": 105,
+   "over8": 0.9
+  },
+  "keyboard": {
+   "mean": 1.37,
+   "p99": 6.0,
+   "max": 84,
+   "over8": 0.36
+  },
+  "singer": {
+   "mean": 1.09,
+   "p99": 3.0,
+   "max": 101,
+   "over8": 0.09
+  }
+ },
+ "pauses": [],
+ "exposure": 0.5,
+ "liftCheck": {
+  "curveWorst": 1.64
+ }
+}
