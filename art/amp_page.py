@@ -58,12 +58,12 @@ def lin(h):
 
 A.MATS.update({
     "page_tolex_black": A.M((.040, .040, .043), .40, tile="tolex"), "page_tolex_cream": A.M("#D9CFB8", .50, tile="tolex"),
-    "page_tolex_dark": A.M((.022, .022, .023), .58, tile="croc"), "page_tolex_grey": A.M((.075, .075, .080), .50, tile="tolex"),
+    "page_tolex_dark": A.M((.022, .022, .023), .58, tile="croc"), "page_tolex_grey": A.M((.14, .14, .145), .48, tile="tolex"),
     "page_cloth_dark": A.M((1, 1, 1), .78, tile="page_sp"), "page_cloth_thin": A.M((1, 1, 1), .78, tile="page_sp_thin"),
-    "page_piping": A.M("#D6CDB6", .42, clearcoat=.2), "page_cloth_wheat": A.M((1, 1, 1), .85, tile="page_wheat"),
+    "page_piping": A.M("#D6CDB6", .42, clearcoat=.2), "page_cloth_black": A.M((1, 1, 1), .80, tile="page_black"), "page_cloth_wheat": A.M((1, 1, 1), .85, tile="page_wheat"),
     "page_mesh": A.M((.045, .045, .048), .40, .7, tile="expanded"),
     "page_panel": A.M((.5, .5, .5), .35, .8), "page_panel_bright": A.M((.6, .6, .6), .3, .85), "page_panel_black": A.M((.030, .030, .032), .45, .3),
-    "page_panel_bass": A.M((.11, .11, .115), .40, .5),
+    "page_panel_bass": A.M((.028, .028, .030), .42, .4),
     "page_rail": A.M((.020, .020, .021), .50),
     "page_jewel": A.M((.30, .03, .02), .12), "page_alu": A.M((.62, .62, .63), .24, .95),
     "page_bulb": A.M((1, .5, .2), .3), "page_bulb_socket": A.M((.02, .02, .02), .4, .6), "page_jewel_glass": A.M((1, .16, .05), .04),
@@ -79,7 +79,7 @@ def brushed(S):
     for name, colour, rough in (("amp2_brushed_plain", (.30, .30, .31), .30), ("amp2_brushed_bright", (.55, .54, .51), .28)):
         if name in bpy.data.materials:
             continue
-        m = pbr(name, colour, rough=rough, metallic=.85, spec=.4, aniso=.6)
+        m = pbr(name, colour, rough=rough, metallic=.85, spec=.4, aniso=0.0)
         nt = m.node_tree
         b = nt.nodes["Principled BSDF"]
         co, mp, nz = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeMapping"), nt.nodes.new("ShaderNodeTexNoise")
@@ -236,10 +236,10 @@ def powder(name, colour, bare=(.55, .55, .56)):
 
 
 HEADS = {     # shell, grille, panel, ink (the printed scale), knob style, corners
-    "plain": dict(shell="page_tolex_black", grille="page_cloth_dark", panel="brushed_plain", ink="amp_ink_dark", knob="amp", corner="amp_black_steel", h=.265),
+    "plain": dict(shell="page_tolex_black", grille="page_cloth_dark", panel="brushed_plain", ink="amp_ink_dark", knob="amp", corner="amp_black_steel", h=.265, piping=True),
     "bright": dict(shell="page_tolex_cream", grille="page_cloth_wheat", panel="brushed_bright", ink="amp_ink_dark", knob="cream", corner="amp_chrome2", h=.265),
     "dark": dict(shell="page_tolex_dark", grille="page_mesh", panel="page_panel_black", ink="amp_ink_white", knob="amp", corner="amp_black_steel", h=.265),
-    "bass": dict(shell="page_tolex_grey", grille="page_cloth_dark", panel="page_panel_bass", ink="amp_ink_white", knob="amp", corner="amp_black_steel", h=.300, d=.30),
+    "bass": dict(shell="page_tolex_grey", grille="page_cloth_black", panel="page_panel_bass", ink="amp_ink_white", knob="amp", corner="amp_black_steel", h=.300, d=.30),
 }
 CABS = {      # width, height, depth, speakers (columns, rows, radius), open back
     "1x12": dict(w=.66, h=.46, d=.28, cols=1, rows=1, r=.150, open=True),
@@ -325,7 +325,8 @@ def head(b, look):
         gh, gz = h - t - gz0, (gz0 + h - t) / 2
         b.see_through("grille", iw - .002, gh, 0, gz, front + .006, L["grille"], None)
         b.mesh("grille_back", [(-iw / 2, front + .012, gz0), (iw / 2, front + .012, gz0), (iw / 2, front + .012, h - t), (-iw / 2, front + .012, h - t)], [(0, 1, 2, 3)], "baffle_black")
-        piping(b, iw - .003, gh - .001, gz, front + .0050)
+        if L.get("piping"):
+            piping(b, iw - .003, gh - .001, gz, front + .0050)
         panel_print(b, y, zc, L["ink"])
         b.jack(JACK_X, y, zc)
         with b.facing("lamp_at", LAMP_X, y, zc):
@@ -382,8 +383,6 @@ def cab(b, kind, look="plain"):
                     b.corner(sx * w / 2, y, z, sx, sy, sz, L["corner"], L=.040, r=.011)
             for y in (front + .06, d / 2 - .06):
                 b.foot(sx * (w / 2 - .07), y, foot)
-        if C.get("open"):
-            b.strap(.11, h + .005, .012, "leather_black2", w=.022, h=.007)
     return dict(w=w, h=h, d=d, speakers=speakers, r=C["r"], front=front)
 
 
@@ -581,6 +580,7 @@ def setup_render():
     scene.cycles.samples = SAMPLES
     scene.cycles.use_denoising, scene.cycles.denoiser = True, "OPENIMAGEDENOISE"
     scene.cycles.max_bounces = 8
+    scene.cycles.caustics_reflective = False         # no light thrown off the chrome toggle onto the panel (a pale streak)
     scene.view_settings.view_transform, scene.view_settings.look = "Filmic", "Medium High Contrast"
     scene.view_settings.exposure = EXPOSURE[0]
     r.image_settings.file_format, r.image_settings.color_mode, r.image_settings.color_depth = "PNG", "RGBA", "8"
@@ -684,7 +684,7 @@ def job_amp(look, kind):
     b, S = A.Build(A.Scene(RS)), Shapes(RS)
     brushed(S)
     bulb = special_materials()
-    c = cab(b, kind, "bright" if look == "bright" else "plain")
+    c = cab(b, kind, "plain")
     lift = c["h"] + .014
     with group("head_on", (0, -.01, lift)):
         hd = head(b, look)
@@ -695,7 +695,7 @@ def job_amp(look, kind):
     aim = (0, -.01 - hd["d"] / 2, lift + hd["h"] * .40)
     fw = HEAD_W / .84                                   # the head 84 % of the frame's width
     top = lift + hd["h"] + .030                          # its handle's top, then a little air
-    camera((0, -7.0, zc), aim, fw, centre=(0, top - fw * H / W / 2 - .012))
+    plate_cam = camera((0, -7.0, zc), aim, fw, centre=(0, top - fw * H / W / 2 - .012))
     # (the camera level with the panel; the frame's foot cuts the cab)
     finish()
     EXPOSURE[0] = .35
@@ -707,6 +707,9 @@ def job_amp(look, kind):
     for k in knobs:
         for o in tagged(k.name):
             o.visible_camera = o.visible_glossy = False      # the knob caps are the filmstrip's; their shadows stay
+    for o in bpy.data.objects:                         # the key light seen in the chrome lever, seen again in the panel,
+        if o.name.split(".")[0] == "lever":             # made a pale streak beside the toggle: the panel does not see the lever
+            o.visible_glossy = False
     bsdf = bulb.node_tree.nodes["Principled BSDF"]
     lamp = tagged("lamp_at")
     times = {}
@@ -721,6 +724,27 @@ def job_amp(look, kind):
                       for n, k in zip(("Gain", "Bass", "Middle", "Treble", "Presence", "Volume"), knobs)],
                knobStyle=style, on=dict(file=name + "/on.png", at=lb[:2], size=[lb[2] - lb[0], lb[3] - lb[1]], centre=px(head_obj.matrix_world @ Vector((LAMP_X, hd["y"], hd["zc"])))),
                jack=px(head_obj.matrix_world @ Vector((JACK_X, hd["y"], hd["zc"]))), seconds=times)
+    # the Sound card's picture (168 x 120 at 2x): the whole head on the whole cab, knobs on, the lamp off
+    for k in knobs:
+        for o in tagged(k.name):
+            o.visible_camera = o.visible_glossy = True
+    bsdf.inputs["Emission Strength"].default_value = 0.0
+    tall, wide = lift + hd["h"] + .03, max(c["w"], HEAD_W)
+    cw = max(wide * 1.12, tall * 1.12 * 168 / 120)
+    camera((0, -7.0, tall * .55), (0, -.15, 0), cw, centre=(0, tall / 2 - .005))
+    r = scene.render
+    r.resolution_x, r.resolution_y = 672, 480
+    times["card"] = render(os.path.join(d, "card.png"))
+    rec["card"] = name + "/card.png"
+    if kind == "2x12":                                  # the head's own small picture, from its place on the 2 x 12
+        hw = HEAD_W * 1.10
+        camera((0, -7.0, zc), aim, hw, centre=(0, lift + hd["h"] / 2 + .005))
+        r.resolution_x, r.resolution_y = 448, 320
+        times["thumb"] = render(os.path.join(OUT, "thumb_head_%s.png" % look))
+    scene.camera = plate_cam
+    setup_render()
+    scene.camera = plate_cam
+    setup_render()
     TABLE["plates"][name] = rec
     save_table()
 
@@ -742,6 +766,12 @@ def job_cab(kind):
     d = os.path.join(OUT, name)
     os.makedirs(d, exist_ok=True)
     times = {"plate": render(os.path.join(d, "plate.png"))}
+    keep = (scene.camera, EXPOSURE[0])
+    camera((0, -7.0, c["h"] * .5), (0, c["front"], 0), max(c["w"] * 1.14, c["h"] * 1.14 * 1.4), centre=(0, c["h"] * .5))
+    scene.render.resolution_x, scene.render.resolution_y = 448, 320
+    times["thumb"] = render(os.path.join(OUT, "thumb_cab_%s.png" % kind))
+    scene.camera = keep[0]
+    setup_render()
     sx, sy, sz = c["speakers"][-1 if len(c["speakers"]) < 4 else 3]           # the lower right speaker (the only one in a 1x12)
     r = c["r"]
     spots = {"Middle": 0.0, "Halfway": .45, "Edge": .82}
@@ -810,6 +840,15 @@ def job_pedals():
     fs.location.z -= .0022
     times["footswitch_down"] = render(os.path.join(d, "footswitch_down.png"), fb, soft=True)
     fs.location.z += .0022
+    for k in knobs:                                      # the pedal's own small picture: knobs on, LED off
+        for o in tagged(k.name):
+            o.visible_camera = o.visible_glossy = True
+    keep = scene.camera
+    camera((0, -.38, 1.6), aim, .16)
+    scene.render.resolution_x, scene.render.resolution_y = 448, 320
+    times["thumb"] = render(os.path.join(OUT, "thumb_pedal.png"))
+    scene.camera = keep
+    setup_render()
     ped = [o for o in bpy.data.objects if o.name.startswith("pedal") and o.type == "EMPTY" and o.parent and o.parent.name.startswith("board")][0]
     TABLE["plates"]["pedals"] = dict(file="pedals/plate.png", size=[W, H], knobStyle="boost",
                                      knobs=[dict(name=n, centre=px(k.matrix_world.translation), radius=round(abs(px(k.matrix_world @ Vector((KNOB_R["boost"], 0, 0)))[0] - px(k.matrix_world.translation)[0]), 1)) for n, k in zip(("Drive", "Tight"), knobs)],
@@ -836,7 +875,7 @@ def job_knobs(style):
     scene.render.film_transparent = True
     bx = box_of(list(mine), 8)
     c = px(k.matrix_world.translation)
-    half = int(max(c[0] - bx[0], bx[2] - c[0], c[1] - bx[1], bx[3] - c[1])) + 2
+    half = 56                                           # 112 x 112 frames; the Boost's knob (about 100 px) fits too
     bx = [int(c[0]) - half, int(c[1]) - half, int(c[0]) + half, int(c[1]) + half]
     scene.render.use_persistent_data = True
     d = os.path.join(OUT, "knobs_" + style)
@@ -924,8 +963,86 @@ def job_preview():
         print("PREVIEW", name, flush=True)
 
 
+def job_pack(ship):
+    """What the app ships, from the renders: plates and mic layers as JPEG (quality 85, through macOS's sips), the lit and
+    pressed layers as PNG with alpha, each knob style as one strip of 101 frames (PNG, alpha), the small pictures, and
+    page.json with every file and position. Mic layers are opaque JPEG: the app fades their outer 16 px (feather)."""
+    import pngio
+    ship = os.path.abspath(ship)
+    os.makedirs(ship, exist_ok=True)
+    tmp = os.path.join(ship, ".tmp.png")
+
+    def load(p):
+        im = bpy.data.images.load(os.path.join(OUT, p))
+        im.colorspace_settings.name = "Non-Color"
+        w, h = im.size
+        a = np.array(im.pixels[:], np.float32).reshape(h, w, im.channels)[::-1]
+        bpy.data.images.remove(im)
+        return np.clip(a * 255 + .5, 0, 255).astype(np.uint8)
+
+    def jpeg(a, name):
+        """Blender's own JPEG writer (libjpeg, quality 85, chroma at half size): about 40 % smaller than sips at the same
+        number. The view transform is set to Standard so the picture's bytes go out as they are."""
+        pngio.write(tmp, a[..., :3])
+        scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure = "Standard", "None", 0.0
+        st = scene.render.image_settings
+        st.file_format, st.color_mode, st.quality = "JPEG", "RGB", 85
+        im = bpy.data.images.load(tmp)
+        im.save_render(os.path.join(ship, name), scene=scene)
+        bpy.data.images.remove(im)
+        return name
+
+    def png(a, name):
+        if a.shape[-1] == 4:                            # nothing under no alpha: it packs smaller
+            a = a.copy()
+            a[a[..., 3] == 0, :3] = 0
+        pngio.write(os.path.join(ship, name), a, level=9)
+        return name
+
+    def pool(a, f):
+        h, w = a.shape[0] // f * f, a.shape[1] // f * f
+        return (a[:h, :w].astype(np.float32).reshape(h // f, f, w // f, f, -1).mean((1, 3)) + .5).astype(np.uint8)
+
+    out = {"note": "Design/07-built-in-amp.md A16. Positions in plate pixels (2240 x 1136, x right, y down). Layers with 'at' are laid on "
+                   "their plate at that point; 'feather' px at a layer's edges fade to the plate.", "plates": {}, "knobs": {}, "small": {}}
+    for name, rec in TABLE["plates"].items():
+        r = json.loads(json.dumps(rec))
+        r.pop("seconds", None)
+        r["file"] = jpeg(load(rec["file"]), name + ".jpg")
+        if "on" in rec:                                 # one lit lamp per head: the head stands in the same place on every cab
+            twin = TABLE["plates"].get("amp_%s_2x12" % rec["head"], rec)
+            if twin["on"]["at"] == rec["on"]["at"] and twin["on"]["size"] == rec["on"]["size"]:
+                r["on"]["file"] = "amp_%s_on.png" % rec["head"]
+                if not os.path.exists(os.path.join(ship, r["on"]["file"])):
+                    png(load(twin["on"]["file"]), r["on"]["file"])
+            else:
+                r["on"]["file"] = png(load(rec["on"]["file"]), name + "_on.png")
+        if "led" in rec:
+            r["led"]["file"] = png(load(rec["led"]["file"]), name + "_led_on.png")
+        if "footswitch" in rec:
+            r["footswitch"]["down"] = png(load(rec["footswitch"]["down"]), name + "_footswitch_down.png")
+        for word, m in rec.get("mics", {}).items():
+            r["mics"][word]["file"] = jpeg(load(m["file"]), "%s_mic_%s.jpg" % (name, word.lower()))
+            r["mics"][word]["feather"] = 16
+        if "card" in rec:
+            r["card"] = jpeg(pool(load(rec["card"]), 4), name + "_card.jpg")
+        out["plates"][name] = r
+    for style, k in TABLE.get("knobs", {}).items():
+        frames = [load("knobs_%s/%03d.png" % (style, f)) for f in range(101)]
+        out["knobs"][style] = dict(file=png(np.concatenate(frames, 0), "knob_%s.png" % style), frames=101, size=k["size"], centre=k["centre"],
+                                   layout="frames stacked top to bottom, frame 0 (the knob at 0) first", turn=k["turn"])
+    for f in sorted(os.listdir(OUT)):
+        if f.startswith("thumb_") and f.endswith(".png"):
+            a, key = load(f), f[6:-4]
+            out["small"][key] = dict(row=jpeg(pool(a, 4), key + "_112x80.jpg"), list=jpeg(pool(a[10:310, 4:444], 5), key + "_88x60.jpg"))
+    os.remove(tmp)
+    json.dump(out, open(os.path.join(ship, "page.json"), "w"), indent=1)
+    total = sum(os.path.getsize(os.path.join(ship, f)) for f in os.listdir(ship))
+    print("PACKED %d files, %.2f MB" % (len(os.listdir(ship)), total / 1e6), flush=True)
+
+
 started = time.time()
 for j in JOBS:
     name, *args = j.split(":")
-    {"amp": job_amp, "cab": job_cab, "pedals": job_pedals, "knobs": job_knobs, "preview": job_preview}[name](*args)
+    {"amp": job_amp, "cab": job_cab, "pedals": job_pedals, "knobs": job_knobs, "preview": job_preview, "pack": job_pack}[name](*args)
 print("DONE in %.1f s" % (time.time() - started))
