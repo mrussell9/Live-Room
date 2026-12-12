@@ -67,6 +67,8 @@ A.MATS.update({
     "page_rail": A.M((.020, .020, .021), .50),
     "page_jewel": A.M((.30, .03, .02), .12), "page_alu": A.M((.62, .62, .63), .24, .95),
     "page_bulb": A.M((1, .5, .2), .3), "page_bulb_socket": A.M((.02, .02, .02), .4, .6), "page_jewel_glass": A.M((1, .16, .05), .04),
+    "page_baffle": A.M((.080, .075, .070), .85), "page_cone": A.M((.006, .006, .006), .9), "page_surround": A.M((.016, .015, .015), .9),
+    "page_cap": A.M((.075, .072, .068), .6),
     "brushed_plain": A.M((.42, .42, .43), .34, .8), "brushed_bright": A.M((.62, .61, .58), .30, .85),
 })
 
@@ -132,7 +134,7 @@ def tile_saltpepper(n=768, thin=False):
     k = lambda c: np.array(A.lin(c))
     pal = np.where(pick[..., None] > .90, k("#8E8B85"), np.where(pick[..., None] > .66, k("#4A4844"), np.where(pick[..., None] > .33, k("#1E1D1C"), k("#141413"))))
     c = pal[i, j] * (0.30 + 0.70 * h[..., None]) * (1 + 0.05 * A.wave(u, v, 74, 8, 60, 40)[..., None])
-    a = (0.12 + 0.62 * A.step(0.2, 0.6, h)) if thin else (0.82 + 0.18 * A.step(0.1, 0.5, h))
+    a = (0.44 + 0.30 * A.step(0.2, 0.6, h)) if thin else (0.82 + 0.18 * A.step(0.1, 0.5, h))
     return dict(size=(0.06, 0.06), height=h * 0.45, colour=c, alpha=a)
 
 
@@ -343,6 +345,15 @@ def head(b, look):
     return dict(w=w, h=h, d=d, zc=zc, y=y)
 
 
+def flat_speaker(b, x, y, z, r):
+    """A speaker as it shows through grille cloth: no relief, only tone. A dark cone, a slightly lighter surround ring
+    and a pale dust cap, flat discs just in front of the baffle board, which is a little lighter than the cone."""
+    with b.facing("speaker", x, y, z):
+        b.turned("surround", [(r, .0004), (r * .80, .0004)], "page_surround", 64, close=False)
+        b.turned("cone", [(r * .80, .0006), (r * .19, .0006)], "page_cone", 64, close=False)
+        b.turned("cap", [(r * .19, .0008), (r * .0001, .0008)], "page_cap", 48, close=False)
+
+
 def cab(b, kind, look="plain"):
     C = CABS[kind]
     L = HEADS[look]
@@ -353,7 +364,7 @@ def cab(b, kind, look="plain"):
         b.shell(w, H_, d, t, .060, L["shell"], r=.012, edge=.011, z0=foot)
         iw, ih = w - 2 * t, H_ - 2 * t
         yb = front + .040
-        b.mesh("liner", [(-iw / 2, yb + .0005, cz - ih / 2), (iw / 2, yb + .0005, cz - ih / 2), (iw / 2, yb + .0005, cz + ih / 2), (-iw / 2, yb + .0005, cz + ih / 2)], [(0, 1, 2, 3)], "baffle_black")
+        b.mesh("liner", [(-iw / 2, yb + .0005, cz - ih / 2), (iw / 2, yb + .0005, cz - ih / 2), (iw / 2, yb + .0005, cz + ih / 2), (-iw / 2, yb + .0005, cz + ih / 2)], [(0, 1, 2, 3)], "page_baffle")
         b.see_through("grille", iw - .002, ih - .002, 0, cz, front + .012, "page_cloth_thin" if L["grille"] == "page_cloth_dark" else L["grille"], None)
         piping(b, iw - .004, ih - .004, cz, front + .0105, r=.0018)
         speakers = []
@@ -361,8 +372,7 @@ def cab(b, kind, look="plain"):
             for col in range(C["cols"]):
                 x = (col - (C["cols"] - 1) / 2) * iw / C["cols"]
                 z = cz + ((C["rows"] - 1) / 2 - row) * ih / C["rows"]
-                b.baffle(x, yb, z, iw / C["cols"], ih / C["rows"], x, z, C["r"] * .99)
-                b.speaker(x, yb, z, C["r"])
+                flat_speaker(b, x, yb, z, C["r"])
                 speakers.append((x, yb, z))
         for sx in (-1, 1):
             if C["rows"] > 1:
@@ -378,32 +388,32 @@ def cab(b, kind, look="plain"):
 
 
 def mic_stand(S, at, aim):
-    """A dynamic instrument microphone on a short floor stand in front of the cab, as an engineer sets one: a round iron
-    base, a short pole, a swivel clip; the mic on the speaker's axis line as seen from above (10 degrees off), tipped
-    down 38 degrees from above so its body shows from the front, its front 3 cm off the cloth at the chosen spot."""
+    """A dynamic instrument microphone as engineers set one on a cab: a short floor stand with a horizontal boom, the mic
+    on the boom's end, level, its grille an inch off the cloth at the chosen spot, turned 35 degrees in plan toward the
+    camera's right so its body shows three-quarter on from the front."""
     black = pbr("page_stand_black", (.014, .014, .015), rough=.38, metallic=.6)
     body = bumped(pbr("page_mic_body", (.022, .022, .024), rough=.36, metallic=.5, clearcoat=.4, cc_rough=.1), 900, .04)
     grille = bumped(pbr("page_mic_grille", (.58, .58, .59), rough=.30, metallic=1.0), 700, .6, kind="mesh")
     chrome = pbr("page_chrome", (.80, .80, .80), rough=.05, metallic=1.0)
     aim = Vector(aim)
-    a, e = radians(10), radians(38)
-    d = Vector((-sin(a) * cos(e), cos(a) * cos(e), -sin(e))).normalized()      # the way the mic points
-    front = aim - d * (.030 / d.y)
+    a = radians(35)
+    d = Vector((-sin(a), cos(a), 0.0))                                   # the way the mic points: into the cab, leftward
+    front = aim - d * (.025 / d.y)
     L = .160
     tail = front - d * L
     rot = d.to_track_quat("Z", "Y").to_euler()
     with group("mic", (0, 0, 0)) as g:
-        clip = tail + d * .045
-        base = (clip.x + .065, clip.y - .03, 0.0)                     # beside the mic, so the pole hides none of it
+        clip = tail + d * .040
+        end = tail - d * .020                                            # the boom's end, just behind the mic's tail
+        pole_at = end - d * .20                                          # the boom runs back along the mic's line
+        top = end.z + .012
+        base = (pole_at.x, pole_at.y, 0.0)
         S.lathe("stand_base", [(.105, 0), (.105, .009), (.098, .015), (.020, .021), (.012, .025)], black, base, seg=48)
-        top = clip.z - .028
-        RS["cyl"](.0095, top - .02, (base[0], base[1], .02 + (top - .02) / 2), m=black, seg=20)
-        RS["cyl"](.012, .022, (base[0], base[1], top - .02), m=black, seg=20)                    # the height clutch
-        knuckle = Vector((base[0], base[1], top + .008))
-        clip = clip + Vector((0, 0, 0))
-        RS["sphere"](.010, tuple(knuckle), m=black)
-        arm = clip - knuckle
-        RS["cyl"](.0055, arm.length, tuple(knuckle + arm / 2), arm.to_track_quat("Z", "Y").to_euler(), black, seg=14)
+        RS["cyl"](.0095, top - .045, (base[0], base[1], .02 + (top - .045) / 2), m=black, seg=20)
+        RS["cyl"](.012, .03, (base[0], base[1], top - .035), m=black, seg=20)                    # the height clutch
+        RS["sphere"](.013, (pole_at.x, pole_at.y, top - .012), m=black)                         # the boom's clutch
+        boom = Vector((end.x, end.y, end.z)) - Vector((pole_at.x, pole_at.y, end.z))
+        RS["cyl"](.0060, boom.length + .035, tuple(Vector((pole_at.x, pole_at.y, end.z)) + boom / 2 - d * .0175), rot, black, seg=16)
         S.lathe("mic_clip", [(.0150, -.012), (.0150, .012)], black, tuple(clip), rot, seg=28, top=False, bottom=False)
         # the mic along d: the connector end, a plain body, a bright ring, a flat-faced mesh head
         S.lathe("mic_tail", [(.0001, -.001), (.0095, 0), (.0110, .004), (.0110, .010)], chrome, tuple(tail), rot, seg=36)
