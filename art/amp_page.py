@@ -690,6 +690,8 @@ def save_table():
 
 # ----------------------------------------------------------------------------- jobs
 def job_amp(look, kind):
+    global H
+    H = 1136
     clear()
     stage()
     b, S = A.Build(A.Scene(RS)), Shapes(RS)
@@ -766,6 +768,8 @@ CAB_POOL = {"1x12": .33, "2x12": .36, "4x10": .62, "4x12": 1.13}   # the wall's 
 
 
 def job_cab(kind):
+    global H
+    H = 1136
     clear()
     stage(.22)
     b, S = A.Build(A.Scene(RS)), Shapes(RS)
@@ -809,26 +813,76 @@ def job_cab(kind):
     save_table()
 
 
-BOARD = (.142, .170, .008, .013)    # the pedalboard: width, depth, the frame's rails, its middle (y; the pedal is at .005):
-# a small board, a few cm of cover round the Boost (the page shows the plate from (240, 150), 1760 x 890: oak all round)
-# the Boost's light: the key high and soft, a little left of the camera, so the board's shadow is short and soft and the
-# oak above and beside the board is even (the page takes its ground from the top rows); the rims low (from behind they
-# lit the back of the floor more than the front)
-PEDALS = dict(frame=float(os.environ.get("PEDAL_FRAME", ".64")), light=float(os.environ.get("PEDAL_LIGHT", ".65")), floor_y=float(os.environ.get("PEDAL_FLOOR_Y", "-.069")), key_x=float(os.environ.get("PEDAL_KEY_X", "-.4")), key_y=float(os.environ.get("PEDAL_KEY_Y", "-1.2")), key_z=float(os.environ.get("PEDAL_KEY_Z", "2.6")), key_size=float(os.environ.get("PEDAL_KEY_SIZE", "1.4")), key=float(os.environ.get("PEDAL_KEY", "1.6")), rim=float(os.environ.get("PEDAL_RIM", ".15")))
+PEDAL_H = 1476                      # the Pedals plate is the whole page behind the strip: 1120 x 738 points at 2x
+# a slatted pedalboard of the common kind, sized for three pedals, the Boost in the middle: four flat rails with gaps
+# between them, solid end plates, rubber feet, the back raised; W, D, rail width, gap, rail thickness, back raised by
+BOARD = dict(w=.34, rails=4, rail=.032, gap=.020, t=.011, rise=.035, front=.024, plate=.010)
+# the camera's frame width, the oak's brightness, the planks' phase, the key (where, how large, how strong), the rims
+PEDALS = dict(frame=float(os.environ.get("PEDAL_FRAME", ".43")), light=float(os.environ.get("PEDAL_LIGHT", ".65")), floor_y=float(os.environ.get("PEDAL_FLOOR_Y", ".351")),
+              key_x=float(os.environ.get("PEDAL_KEY_X", "-.4")), key_y=float(os.environ.get("PEDAL_KEY_Y", "-1.2")), key_z=float(os.environ.get("PEDAL_KEY_Z", "2.6")),
+              key_size=float(os.environ.get("PEDAL_KEY_SIZE", "1.4")), key=float(os.environ.get("PEDAL_KEY", "1.6")), rim=float(os.environ.get("PEDAL_RIM", ".15")),
+              cables=os.environ.get("PEDAL_CABLES", "0") == "1")   # (cables: tried, read as wire hooks; left out)
+
+
+def prism(name, poly, x0, x1, m, bev=0.0):
+    """A solid from a polygon in the y-z plane, from x0 to x1 (an end plate)."""
+    import bmesh
+    bm = bmesh.new()
+    a = [bm.verts.new((x0, y, z)) for y, z in poly]
+    b = [bm.verts.new((x1, y, z)) for y, z in poly]
+    bm.faces.new(a[::-1])
+    bm.faces.new(b)
+    n = len(poly)
+    for k in range(n):
+        bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    o = RS["place"](RS["mesh_obj"](name, bm, smooth=bev > 0), (0, 0, 0), (0, 0, 0), m)
+    if bev:
+        RS["bevel"](o, bev, 3)
+    return o
+
+
+def cable(name, pts, r, m, seg=12, sub=6):
+    """A cable along a path (Catmull-Rom through the points), its section kept level (the path never runs straight up)."""
+    import bmesh
+    P = [Vector(q) for q in pts]
+    P = [P[0]] + P + [P[-1]]
+    path = []
+    for k in range(1, len(P) - 2):
+        p0, p1, p2, p3 = P[k - 1], P[k], P[k + 1], P[k + 2]
+        for i in range(sub):
+            t = i / sub
+            path.append(.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
+    path.append(P[-2])
+    bm = bmesh.new()
+    rings = []
+    for k, c in enumerate(path):
+        tg = (path[min(k + 1, len(path) - 1)] - path[max(k - 1, 0)]).normalized()
+        n = tg.cross(Vector((0, 0, 1)))
+        n = n.normalized() if n.length > 1e-6 else Vector((1, 0, 0))
+        bn = n.cross(tg).normalized()
+        rings.append([bm.verts.new(c + (n * cos(2 * pi * j / seg) + bn * sin(2 * pi * j / seg)) * r) for j in range(seg)])
+    for a, b in zip(rings, rings[1:]):
+        for j in range(seg):
+            bm.faces.new((a[j], a[(j + 1) % seg], b[(j + 1) % seg], b[j]))
+    bm.faces.new(rings[0][::-1])
+    bm.faces.new(rings[-1])
+    return RS["place"](RS["mesh_obj"](name, bm), (0, 0, 0), (0, 0, 0), m)
 
 
 def job_pedals():
+    global H
+    H = PEDAL_H
     clear()
     stage(PEDALS["light"])                              # (the oak as bright as the lit boards beside a cab on the Cab page)
-    bpy.data.objects["stage_floor"].location.y += PEDALS["floor_y"]     # (the planks' seams away from the rows the page samples)
+    bpy.data.objects["stage_floor"].location.y += PEDALS["floor_y"]     # (seams clear of the board's back edge, a lighter plank along the top)
     S = Shapes(RS)
     S.chrome = pbr("page_chrome", (.80, .80, .80), rough=.05, metallic=1.0)
-    # the Boost on a small pedalboard standing on the Cab page's oak floor (the owner: "the pedals on a pedal board on
-    # the floor"): a slanted deck covered in dark hook-and-loop, a dark aluminium frame round it standing a little proud
-    # of the cover, the floor showing all round (the page fades the plate's top rows into a colour taken there, so the
-    # board stops short of the frame's top). The cover's top is where it always was, so the pedal, its knobs, LED and
-    # footswitch stand exactly where they did (page.json unchanged).
-    deck = pbr("page_deck", (.016, .016, .017), rough=.45, metallic=.7)
+    # The Boost on a slatted pedalboard standing on the Cab page's oak floor (the owner: "the pedals on a pedal board on
+    # the floor"; the first board, a carpeted tray, was "pretty bad looking"): dark anodised aluminium rails with a fine
+    # blasted finish and rounded edges, the oak showing through the gaps, end plates, rubber feet, the back raised.
+    alu = bumped(pbr("page_rail_alu", (.016, .016, .018), rough=.55, metallic=.75, spec=.4), 2500, .08, detail=4.0)
+    rubber = pbr("page_foot", (.010, .010, .010), rough=.75)
     loop = pbr("page_loop", (.030, .030, .032), rough=1.0, spec=.25, sheen=.8)
     nt = loop.node_tree
     co, nz, cr = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeTexNoise"), nt.nodes.new("ShaderNodeMapRange")
@@ -841,21 +895,47 @@ def job_pedals():
     for a, b in ((co.outputs["Object"], nz.inputs["Vector"]), (nz.outputs["Fac"], cr.inputs["Value"]), (cr.outputs[0], mul.inputs[2]),
                  (mul.outputs[0], nt.nodes["Principled BSDF"].inputs["Base Color"]), (nz.outputs["Fac"], bump.inputs["Height"]), (bump.outputs["Normal"], nt.nodes["Principled BSDF"].inputs["Normal"])):
         nt.links.new(a, b)
-    bw, bd, rail, by = BOARD
-    with group("board", (0, 0, 0), (radians(5), 0, 0)):
-        RS["box"]((bw - 2 * rail, bd - 2 * rail, .012), (0, by, .034), m=deck, name="deck")
-        RS["box"]((bw - 2 * rail, bd - 2 * rail, .0015), (0, by, .04075), m=loop, name="loop_fabric")    # the deck's hook-and-loop cover
-        z0, z1 = -.012, .0435                            # the frame: from below the floor (the slant lifts its back) to 2 mm proud of the cover
+    lead = pbr("page_cable", (.016, .016, .018), rough=.42, spec=.4)
+    plug = pbr("page_plug", (.020, .020, .022), rough=.35, metallic=.3, clearcoat=.3)
+    B = BOARD
+    D = B["rails"] * B["rail"] + (B["rails"] - 1) * B["gap"]
+    th = math.asin(B["rise"] / D)
+    feet = .004
+    y0 = -D / 2 * cos(th)
+    for sx in (-1, 1):                                    # rubber feet under the end plates, front and back
+        for yy in (y0 + .012, y0 + D * cos(th) - .012):
+            RS["cyl"](.0085, feet, (sx * (B["w"] / 2 - B["plate"] / 2), yy, feet / 2), m=rubber, seg=24, bev=.001)
+    with group("board", (0, y0, B["front"]), (th, 0, 0)):  # (local: y up the slope from the front edge, z 0 on the rails' tops)
+        L = B["w"] - 2 * B["plate"] + .002
+        for k in range(B["rails"]):
+            yc = k * (B["rail"] + B["gap"]) + B["rail"] / 2
+            RS["box"]((L, B["rail"], B["t"]), (0, yc, -B["t"] / 2), m=alu, bev=.0035, name="board_rail")
+            if min(yc + B["rail"] / 2, D / 2 + .061) - max(yc - B["rail"] / 2, D / 2 - .057) > .015:   # the rails the pedal stands on
+                RS["box"]((.070, B["rail"] - .004, .0012), (0, yc, .0006), m=loop, name="board_tape")  # hook-and-loop under the pedal
+        bottom = lambda y: (feet - B["front"] - y * sin(th)) / cos(th)
+        poly = [(-.001, -.002), (D + .001, -.002), (D + .001, bottom(D + .001) + .002), (D - .03, bottom(D - .03)), (.02, bottom(.02)), (-.001, bottom(-.001) + .002)]
         for sx in (-1, 1):
-            RS["box"]((rail, bd, z1 - z0), (sx * (bw - rail) / 2, by, (z0 + z1) / 2), m=deck, bev=.003, name="board_side")
-        for sy in (-1, 1):
-            RS["box"]((bw - 2 * rail + .001, rail, z1 - z0), (0, by + sy * (bd - rail) / 2, (z0 + z1) / 2), m=deck, bev=.003, name="board_end")
-        with group("pedal", (0, .005, .0415)) as ped:
+            x = sx * (B["w"] / 2 - B["plate"] / 2)
+            prism("board_end", poly, x - B["plate"] / 2, x + B["plate"] / 2, alu, bev=.0025)
+        with group("pedal", (0, D / 2 + .002, .0012)) as ped:
             p = boost(S)
             knobs = [knob(S, "pageknob%d" % i, (x, y, p["h"]), (0, 0, 0), "boost") for i, (x, y) in enumerate(p["knobs"])]
+        if PEDALS["cables"]:                            # pancake plugs in the two jacks, short cables down through the gap behind the pedal, under the board
+            yb, zc = D / 2 + .002 + p["d"] / 2, .0012 + p["h"] * .5
+            gy = min((k * (B["rail"] + B["gap"]) - B["gap"] / 2 for k in range(1, B["rails"])), key=lambda g: abs(g - yb - .012))   # the gap just behind the pedal
+            for sx in (-1, 1):
+                x = sx * (p["w"] / 2 - .016)
+                RS["cyl"](.0105, .0075, (x, yb + .0062, zc), (radians(-90), 0, 0), plug, seg=32, bev=.002, name="board_plug")
+                cable("board_cable", [(x + sx * .0095, yb + .0062, zc - .003), (x + sx * .020, yb + .009, .007), (x + sx * .030, gy + .004, -.004),
+                                      (x + sx * .034, gy, -.020)], .0026, lead)
     bpy.context.view_layer.update()
-    aim = (0, .005, .07)
+    aim = (0, 0, .045)
     camera((0, -1.10, 4.3), aim, PEDALS["frame"])
+    board = [o for o in bpy.data.objects if o.name.startswith(("board_", "pageknob", "pedal")) and o.type == "MESH"] + tagged("board")
+    low = box_of(board, 0)[3]                            # the board's foot in the frame, then the frame moved so it stands 110 px off the plate's foot
+    scene.camera.data.shift_y += ((H - 110) - low) / W
+    bpy.context.view_layer.update()
+    bx = box_of(board, 0)
     EXPOSURE[0] = -.3
     lights(aim, .6, key=PEDALS["key"], pool=0.0, rim=PEDALS["rim"], key_at=(PEDALS["key_x"], PEDALS["key_y"], PEDALS["key_z"]), key_size=PEDALS["key_size"])
     setup_render()
@@ -885,7 +965,7 @@ def job_pedals():
     scene.camera = keep
     setup_render()
     ped = [o for o in bpy.data.objects if o.name.startswith("pedal") and o.type == "EMPTY" and o.parent and o.parent.name.startswith("board")][0]
-    TABLE["plates"]["pedals"] = dict(file="pedals/plate.png", size=[W, H], knobStyle="boost",
+    TABLE["plates"]["pedals"] = dict(file="pedals/plate.png", size=[W, H], view=[0, 0, W, H], boostLine=min(H - 30, bx[3] + 50), board=bx, knobStyle="boost",
                                      knobs=[dict(name=n, centre=px(k.matrix_world.translation), radius=round(abs(px(k.matrix_world @ Vector((KNOB_R["boost"], 0, 0)))[0] - px(k.matrix_world.translation)[0]), 1)) for n, k in zip(("Drive", "Tight"), knobs)],
                                      led=dict(file="pedals/led_on.png", at=lb[:2], size=[lb[2] - lb[0], lb[3] - lb[1]], centre=px(ped.matrix_world @ Vector((p["led"][0], p["led"][1], p["h"])))),
                                      footswitch=dict(down="pedals/footswitch_down.png", at=fb[:2], size=[fb[2] - fb[0], fb[3] - fb[1]], centre=px(ped.matrix_world @ Vector((p["foot"][0], p["foot"][1], p["h"])))),
