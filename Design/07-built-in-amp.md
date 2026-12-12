@@ -1,10 +1,10 @@
 # The built-in amp: design spec
 
-Phase 3 of `docs/nam-plan.md`, with the owner's answers in its section 8a. Mockup: `Design/mockups/amp.html`, with still pictures in `Design/mockups/img/amp-*.jpg`. Rules this follows: `Design/02-direction.md` (above all **one home per setting**), `Design/03-stage.md` revisions U, T and S (the equipment room, the sidebar, the plugin beside it), and the glossary. Its proposed new words are in A12.
+Phase 3 of `docs/nam-plan.md`, with the owner's answers in its section 8a. Mockup: `Design/mockups/amp.html`, for layout and words only: its head, cab and pedal are flat stand-ins and must not be shown to the owner (the owner, 2026-12-12: "that amp looks terrible"). There are no still pictures until the rendered gear of A16 exists. Rules this follows: `Design/02-direction.md` (above all **one home per setting**), `Design/03-stage.md` revisions U, T and S (the equipment room, the sidebar, the plugin beside it), and the glossary. Its proposed new words are in A12.
 
-**Status:** proposed on 2026-12-12 and reviewed by the beginner-advocate the same day (A15 lists what changed). The engine is being built by plugin-host now. **Nothing here may be drawn before the engine part behind it exists** (A13 lists what each part needs).
+**Status:** proposed on 2026-12-12 and reviewed by the beginner-advocate the same day (A15 lists what changed). Revised the same day after the owner saw the mockup: the amp has no name (A12, A14.1), and its pictures are photoreal renders (A16). The engine is being built by plugin-host now. **Nothing here may be drawn before the engine part behind it exists** (A13 lists what each part needs).
 
-Working name: **Live Room Amp**. The name is the owner's to choose (A14). In this spec, "the amp" means this built-in plugin, and "an amp sound" means one `.nam` file.
+**It has no name** (the owner, 2026-12-12: "why are we naming it?"). Where a plugin's name would go it is described plainly as **Built-in amp**, words for what it is, not a product name. Where the app says what is loaded, the amp sound's own name ("Crunch") does the work. In this spec, "the amp" means this built-in plugin, and "an amp sound" means one `.nam` file.
 
 ---
 
@@ -21,7 +21,7 @@ Everything in `03-stage.md` U and T holds. The amp opens where every plugin open
 
 | Way in | Opens on |
 |---|---|
-| **Open Live Room Amp** on the sidebar's Sound card, a double-click on the player in the live room, **Sound** on their card | The page the player last looked at in this run of the app, else **Amp** |
+| **Open amp** on the sidebar's Sound card, a double-click on the player in the live room, **Sound** on their card | The page the player last looked at in this run of the app, else **Amp** |
 | In the equipment room, a click on the **head** | **Amp** |
 | In the equipment room, a click on the **pedals** | **Pedals** |
 | In the equipment room, a click on the **cab** | **Cab** (new: the cab is a piece of its own; plan 3.2) |
@@ -192,8 +192,8 @@ This is what every player sees first in the first release. Choosing the built-in
 | Each row | The name, from the file name and ready to change · its state · for an amp sound, **How it looks (picture only)**: the generic heads, the plain one chosen at first |
 | States | "Checking..." (a spinner, at most a few seconds) · "Ready" · or one refusal sentence, in orange: |
 | | "This file is not an amp sound Live Room can read. It may be damaged, or not an amp sound. Amp sounds end in .nam." |
-| | "This amp sound is stereo. Live Room's amp takes sounds made in mono. Look for a mono version of it." |
-| | "This amp sound was made for 44.1 kHz. Live Room's amp takes sounds made for 48 kHz. Look for a 48 kHz version of it, or choose another." |
+| | "This amp sound is stereo. The built-in amp takes sounds made in mono. Look for a mono version of it." |
+| | "This amp sound was made for 44.1 kHz. The built-in amp takes sounds made for 48 kHz. Look for a 48 kHz version of it, or choose another." |
 | | "This amp sound is too heavy to play live with a whole band. Choose a lighter version of it if there is one, or another sound." |
 | | Every refusal says what to do next. "48 kHz" and "44.1 kHz" never break across lines (a no-break space). |
 | | "The band has this sound already, as Crunch." (the same contents under another name) |
@@ -243,14 +243,15 @@ A band file can come from another computer without its sounds (plan 2.4). In tha
 
 ## A10. The sidebar and the plugin list
 
-- **The plugin list (T5):** the built-in amp is the first row under "Made for electric" (and bass). Picture: the plain head. Name **Live Room Amp**, with the grey line "Built in. Plays amp sounds you add." While the band has no amp sounds yet: "Built in. No amp sounds yet: until then, the guitar as it comes in." Never "missing on this Mac".
-- **Choosing it** works like any plugin: T6's kept settings, **Put ... back**, "The sound changed: Live Room Amp."
-- **The Sound card:** a picture of the head on its cab, as the room draws them. The name, **Live Room Amp**, and below it, in place of the maker, the amp sound and the cab: "Crunch · 2 x 12". Then **Open Live Room Amp** (**Close Live Room Amp** while it shows), **Change...** and the Preset row.
+- **The plugin list (T5):** the built-in amp is the first row under "Made for electric" (and bass). Picture: the plain head. The row reads **Built-in amp**, with the grey line "Plays amp sounds you add." While the band has no amp sounds yet: "No amp sounds yet: until then, the guitar as it comes in." Never "missing on this Mac". No maker is shown (there is none).
+- **Choosing it** works like any plugin: T6's kept settings, **Put ... back**. The help line says "The sound changed: the built-in amp, Crunch."
+- **The instrument's row** in the sidebar shows the amp sound where other plugins show their name: "Electric / Crunch".
+- **The Sound card:** the rendered head on its cab (A16). The first line is the amp sound, **Crunch**; below it, in place of the maker, "Built-in amp · 2 x 12". Then **Open amp** (**Close amp** while it shows), **Change...** and the Preset row. With no amp sound: **Built-in amp**, and below it, in grey, "No amp sound yet".
 - **How it looks (picture only)** in the instrument's row is unchanged: it is the guitar's picture. The head's look belongs to the amp sound (A5), and there is no **Amp colour** for this amp (plan 3.2).
 
 ## A11. The phone, briefly
 
-The phone's plugin page (the one reached by **Edit Tone King Imperial MKII X ›** today) becomes **Edit Live Room Amp ›**. Its layout uses the same parts as the current phone pages (`Design/04-mixer-and-phone.md`):
+The phone's plugin page (the one reached by **Edit Tone King Imperial MKII X ›** today) becomes **Edit amp ›**, and the page's title is the amp sound, **Crunch**, with "Yash · Electric · Built-in amp" under it. Its layout uses the same parts as the current phone pages (`Design/04-mixer-and-phone.md`):
 
 - At the top, the preset with ‹ › and EDITED, as today.
 - **Input level** (meter only), then **Gate** (on/off and a slider) and **Output level** (a slider).
@@ -258,7 +259,7 @@ The phone's plugin page (the one reached by **Edit Tone King Imperial MKII X ›
   - **Pedals:** Boost on/off, Drive, Tight.
   - **Amp:** the amp sound as a list to pick from (names with their small head picture), then the six sliders with **Volume first**, then Gain, Bass, Middle, Treble, Presence.
   - **Cab:** the cab as a list, Cab on/off, and Mic position as a three-way switch.
-- **Adding sounds is the computer's.** The phone's empty state reads: "No amp sounds yet. Add them on the computer: Yash's gear, Live Room Amp, Add amp sounds..."
+- **Adding sounds is the computer's.** The phone's empty state reads: "No amp sounds yet. Add them on the computer: Yash's gear, Open amp, Add amp sounds..."
 - A missing sound is said in the same words as on the desktop.
 
 Protocol: `amps`, `cabs`, `amp`, `cab`, `mic`, `ampSound`, `cabSound` (plan 2.8). mobile-app draws it in phase 6.
@@ -269,7 +270,7 @@ Protocol: `amps`, `cabs`, `amp`, `cab`, `mic`, `ampSound`, `cabSound` (plan 2.8)
 
 | Use | Means | Do not use |
 |---|---|---|
-| **Live Room Amp** (working name) | The amp built into Live Room, offered first to guitars and basses. Plays amp sounds and cabs that players add | NAM, Neural Amp Modeler (except in Credits), "our amp" |
+| **Built-in amp** | A plain description, not a name: the amp that comes with Live Room, offered first to guitars and basses. Plays amp sounds and cabs that players add. Shown only where a plugin's name would go; where the app says what is loaded, the amp sound's name is used ("Crunch"). Buttons say **Open amp**, **Close amp**, **Edit amp** | Live Room Amp, any product name, NAM, Neural Amp Modeler (except in Credits), "our amp" |
 | **Amp sound** | One `.nam` file: a recording of one real amp at one setting. The band's, chosen on the Amp page. "amp sound files (.nam)" where the file type must be named | Model, capture, profile, NAM, tone |
 | **Cab** | One `.wav` file: a recording of a speaker cabinet through a microphone. Chosen on the Cab page. **Cab off**: the amp sound plays without one | IR, impulse response, cabinet sim, speaker |
 | **Mic position** | Where the cab's microphone points at the speaker: **Middle**, **Halfway**, **Edge**, as many as the cab has files for | Mic placement, cap, cone, distance |
@@ -310,8 +311,8 @@ Protocol: `amps`, `cabs`, `amp`, `cab`, `mic`, `ampSound`, `cabSound` (plan 2.8)
 
 ## A14. Open for the owner
 
-1. **The name.** "Live Room Amp" is a working name. It shows in the plugin list, on the Sound card, on the open button and on the phone.
-2. **Heads.** One look per amp sound is impossible, because players add the sounds. The proposal is **four heads**: plain, bright (a clean amp's look), dark (a high-gain look) and bass, plus **four cabs**: 1 x 12, 2 x 12, 4 x 12 and bass 4 x 10. A player picks the head for each sound they add. More heads cost more pictures.
+1. **The name. Decided by the owner, 2026-12-12:** no name ("why are we naming it?"). It is described as **Built-in amp**, and the amp sound's own name says what is loaded (A10, A12).
+2. **Heads** (A16 gives the stage-artist's brief for them). One look per amp sound is impossible, because players add the sounds. The proposal is **four heads**: plain, bright (a clean amp's look), dark (a high-gain look) and bass, plus **four cabs**: 1 x 12, 2 x 12, 4 x 12 and bass 4 x 10. A player picks the head for each sound they add. More heads cost more pictures.
 3. **The picture budget** (plan 4.2): 25 MB for the rooms and 12 MB for the page. The page needs each head and cab front on, large, once, plus a pedal and a background. With four heads and four cabs that should fit in 12 MB, to be confirmed by the stage-artist.
 4. **Where to find sounds. Decided by the owner, 2026-12-12:** "We do not need to tell them where to get them just that they don't have any." No website and no search words: the empty card says only that there are no amp sounds (or cabs) yet, with the Add button (A6).
 5. **Presets shared by the band. Decided by the owner, 2026-12-12:** shared by the band. A preset one player saves is every player's, and saving one another player is using now asks first (A8).
@@ -337,3 +338,62 @@ All fifteen points were taken, point 1 then undone by the owner's decision on A1
 | 13 | The first sound's confirmation | Said on the page under the chooser for 4 s, as well as in the help line (A7) |
 | 14 | Button names | **Add amp sounds...** and **Add cabs...** everywhere (A5 to A7, A11, A12) |
 | 15 | The phone | Volume first among the sliders (A11, mockup) |
+| | **After the owner saw the mockup (2026-12-12)** | The name went: "Built-in amp" where a plugin name goes, the amp sound's name elsewhere (A10 to A12). The flat drawn gear is retired; the page waits for the renders of A16 |
+
+## A16. The page's pictures: the brief for stage-artist
+
+The owner's verdict on the drawn gear (2026-12-12): "that amp looks terrible". The page's amp must look as real as Neural DSP's pages: **rendered, photoreal, generic gear**, front on, in the same light family as the rooms. Nothing in this section is drawn by the app except the knob names, the mic position dots and the page's controls (strip, page row, chooser). Same rules as the rooms: no maker's name, logo, badge, script plate or recognisable trade dress (no maker's panel layout, grille cloth pattern or piping); commercial-safe licences for every texture and model.
+
+**Light.** The rooms' light family: warm key from upper left, soft fill, a dark stage-like floor and back, gentle falloff to the edges. The amp reads as standing in the room, not on white.
+
+**Views (one camera per page, front on, eye level with the panel, a long lens so the front is nearly flat and knobs are not distorted):**
+
+| Page | In view |
+|---|---|
+| **Amp** | The head, large, front on, its control panel the main subject; under it the top of its cab, cut off by the frame's foot, so it reads as a head on a cab |
+| **Cab** | The cab, front on, grille large, with a dynamic microphone on a short stand in front of one speaker. The grille cloth thin enough that the speakers show faintly behind it, so the mic positions make sense |
+| **Pedals** | A dark pedalboard seen from above, at a slight angle, with one **Boost** pedal in the middle: two knobs (Drive, Tight), a footswitch, one LED, the word "Boost" printed on it. Nothing else on the board |
+
+**Gear to render (as proposed in A14.2, the owner to confirm the count):**
+
+| Heads | Look |
+|---|---|
+| **Plain** (the default) | Black tolex, dark grille, brushed metal panel, black knobs |
+| **Bright** (a clean amp's look) | Light cream tolex, light wheat grille, bright metal panel, cream or black knobs |
+| **Dark** (a high-gain look) | Black textured tolex, black metal mesh front, black panel, black knobs with a light pointer line |
+| **Bass** | Dark grey, a deeper head, plain panel |
+
+| Cabs | |
+|---|---|
+| **1 x 12** | Open back, shown front on |
+| **2 x 12** | Closed back |
+| **4 x 12** | Closed back, straight front |
+| **Bass 4 x 10** | Closed back |
+
+Each cab matches every head in width or sits naturally under it (the Amp page shows the head on the top of the cab chosen on the Cab page). Cabs come in the plain colours, and also in the bright head's colours if the budget allows.
+
+**Every head has the same panel plan:** an input jack at the left, then **six knobs in one row** at even spacing (Gain, Bass, Middle, Treble, Presence, Volume, in that order), then an **ON light**, then the power switch. The knob names are drawn by the app under each knob in the panel's print colour, so the panel carries no words; a 0 to 10 scale printed round each knob is welcome. The app reads the knob centres from a table.
+
+**The knob style:** a real amp knob, about 25 mm across: a skirted black bakelite knob with a knurled side, a flat top with a white pointer line, and a slight sheen from the key light. One style on the plain, dark and bass heads; the bright head may use a lighter cap. The Boost's knobs are smaller (about 18 mm) in the same style.
+
+**Layers (each one a separate image, aligned to the plate):**
+
+| Layer | Why |
+|---|---|
+| **The plate** for each head on each cab, each cab with its mic, and the board with the pedal: everything that never moves, with the knob skirts' shadows but no knob caps | The page's background |
+| **Knob filmstrip**: the knob cap rendered from the page's camera in the page's light, **101 frames** from 0 to 10 (a 300 degree turn, 7 o'clock to 5 o'clock), with its own contact shadow on a transparent ground. One per knob style and size | Knobs that turn, with the light staying put on the cap as it turns, as real |
+| **ON light**: off and on (the on frame with its glow, to be added over the plate) | Lit when the amp plays; dark with no sound (A6) |
+| **Footswitch**: up and pressed, with its shadow; the Boost's **LED** off and on (with glow) | The Boost on and off |
+| **The microphone**: one layer per mic position (Middle, Halfway, Edge) for each cab, the mic and its stand with their shadow on the grille | Mic position, so the shadow falls rightly at each place |
+| **Cab off**: none; the app dims the plate | |
+
+**Sizes.** At 1440 x 900 the page's picture area is 1120 x 568 points (below the strip, page row and chooser), so the plates are **2240 x 1136 px** (2x), JPEG, and the app scales them down for smaller windows (920 x 498 at 1240 x 660) and up a little for larger ones. Masters at 4x stay in `art/`. Knob frames: **112 x 112 px** (2x of 56 pt) for the amp knobs and **88 x 88 px** for the Boost's, packed as one strip image per style, PNG with alpha. Lights, footswitch and mic layers at the plate's 2x scale, cropped to their area with their offset in the table.
+
+**Small pictures**, from the same renders: the page row (pedal, head, cab) at **112 x 80 px**; the list's thumbnails (each head, each cab) at **88 x 60 px**; the Sound card's head on cab at **168 x 120 px**. All at 2x.
+
+**The table** (JSON, beside the pictures, as for the rooms): for each plate its file, size and, in plate pixels, the six knob centres and radius, the ON light, the input jack, the footswitch and LED, and each mic position's centre on the speaker (for the dots).
+
+**Budget:** the page's pictures within 12 MB (plan 4.2): about 4 heads x 4 cabs plates if every head is rendered on every cab, so stage-artist may instead render heads and cabs as separate plates that the app stacks (the head plate with its foot, the cab plate's top), which cuts it to 4 + 4. stage-artist to choose and say which.
+
+**Until the renders exist** the page is not shown to the owner. The mockup's flat drawings are only for layout.
+
