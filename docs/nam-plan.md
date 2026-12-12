@@ -230,6 +230,8 @@ Order: 0 first. Then 1, 2, 3 and 4 side by side. 5 needs 1, 3 and 4. 6 and 7 nee
 
 **Phases 0 and 1 are built (2026-12-12): section 5a.**
 
+**Transpose (a pitch shifter before the amp, the owner's request of 2026-12-12) is planned and not built: section 5c.**
+
 Docs when built, not before: `docs/architecture.md` section 6 (the built-in format, the state, the files), `docs/realtime-rules.md` sections 1 and 3 (the amp's block, the loader thread, the three slots), `docs/protocol.md` (the new fields and commands), `docs/glossary.md` (the words).
 
 ## 5a. Phases 0 and 1 as built (plugin-host, 2026-12-12)
@@ -344,6 +346,180 @@ The page itself only; the rooms' pictures (`ampItemFor` and the rest) and the ph
 - **Presets:** the sidebar's Preset row for the amp has ‹ ›, **Save as a new preset...**, **Save changes to X** (asks first when another player is on it), and the list is read again each time.
 - **Not built:** mic positions (every cab is one file); the rooms' amp and cab pictures; the "1 to fix" count for a missing amp sound; Remove from the list.
 - **Tests:** `Tests/amp_page.py`.
+
+## 5c. Transpose (planned by the architect, 2026-12-12; not built)
+
+The owner asked for a Transpose control on Neural Amp Modeler, like Neural DSP's: the guitar's pitch moved by whole semitones before the amp, so a player can play songs in drop tunings without retuning. The owner said "Yes, build it" to a pitch shifter of our own: in the time domain, short windows, no third-party library, nothing downloaded. plugin-host builds from this section. Nothing in it is built.
+
+**What the numbers below are.** The method was written out in plain Python and run on made-up signals (sines, plucked strings made by Karplus-Strong, power chords of three of them, a riff of eight muted hits a second): `docs/transpose-design-check.py`, no audio, nothing of the app. Every figure marked "design check" comes from it. It is not the C++, it has not met a real guitar, and nobody has listened to it. `Tests/amp_transpose.py` replaces it.
+
+### 1. Where it sits
+
+`bad numbers out -> input meter -> Input level -> TRANSPOSE -> the gate listens -> Boost -> Gain -> amp sound -> the gate closes -> tone -> cab -> Volume, Output level`
+
+- **After Input level, before the gate listens.** Confirmed. The gate then judges the very signal the amp is about to get, in time with it, so the gate behaves the same with Transpose on and off, and the delay Transpose adds stays inside one stage. Before the amp sound, as on the plugins players know: the amp distorts the lowered note, which is the sound of a guitar tuned down. After the amp it would shift the distortion's overtones and sound like an effect.
+- **The input meter stays where it is: before Input level, so before Transpose.** It answers "is the interface's own gain set well?" (`docs/realtime-rules.md` 3.4). Transpose does not change level, so the meter would read the same either way; it must not come to depend on a setting.
+- **The dry take is the guitar as played, not transposed** (it is tapped before the amp); the wet take is transposed. That is right: the dry take is the instrument. Whatever later plays a dry take through the amp again (phase 8) must carry the player's Transpose with the amp's settings, which it does: it is one of them.
+- **In the code:** `Impl::piece`'s first loop is cut in two. Loop A: scrub, input peak, Input level, into a scratch piece. Then the transposer, in place (at 0 it only copies the piece into its ring and leaves it alone). Loop B: the gate's listening, Boost, Gain, as now. The arithmetic on each sample is unchanged, so at 0 the output is the same bytes as before the feature (test 9.2 holds it).
+
+### 2. The parameter
+
+| | |
+|---|---|
+| id, name | `transpose`, shown as **Transpose** |
+| Range | -12 to +12 semitones, whole steps, 0 at the start |
+| Kind | An `AudioParameterFloat` with a step of 1 (so `createState` and `setState`, which know floats and switches, keep it with no new branch), in a small subclass that answers `isDiscrete()` true. Text: "-2", "0", "+2"; label "semitones" |
+| Place | Group **Levels**, after `output`: the list is Input level, Gate, Gate on, Output level, Transpose. `input` must stay first and `cabOn` last (`AmpTest.cpp` leans on both) |
+| Audio thread | Read once for each piece, rounded to a whole number |
+
+- **0 is off, exactly.** Nothing is multiplied, nothing is delayed, the samples are the ones that came in. The one thing that still runs is a copy of each piece into the transposer's ring (64 floats), so that there is real sound to start from the moment it is switched on. That is far below anything that can be measured beside one amp sound, and it is why switching on needs no fade from silence.
+- **Phones need nothing new in `Remote.cpp` or `Assets/remote.html`** (read, not run). `describePlugin` lists every automatable parameter of the tree; one that is discrete with 2 to 64 steps is sent as a `choice` with its texts; the phone draws a choice of more than four as a list to pick from. So Transpose is a list of 25 entries in Levels, and `param` with `v = n / 24` sets it (`RangedAudioParameter` snaps to the step). A list and not a slider is also what the engine wants: a pick is one change, a dragged slider would pass through every semitone on the way. `docs/protocol.md`: no change.
+- **Until the page has its control (T5 in section 8), only a phone or a scene can set it.** A guitar that is suddenly low with nothing on the desktop saying why is not to reach the band: no deploy between the engine and the page control.
+
+### 3. Settings, presets, scenes
+
+- **It is the player's, like Input level and Output level** (the owner; commit `6db8ec9`). `playersOwn` in `Amp.cpp` becomes `input`, `output`, `transpose`, and that one list is all four places: `savePreset` writes none of them, `loadPreset` and `putBack` leave the player's as it is now (`withLevelsAsNow`), `sameSettings` does not look, so picking a Transpose never marks a preset edited.
+- **It is in the amp's own settings** (`createState`), so in the band's file, scenes, kept settings and saved players. A scene puts it back: a song in D comes with its scene.
+- **Written only when it is not 0**, exactly as `input` is and for the same reason: settings written before the feature have none, and must still be the same bytes when written again (scene recall compares bytes). The four conditions in `docs/realtime-rules.md` 3.4 for `input` bind `transpose` word for word: one writer, `setState` gives a missing setting its start value, **the start value can never move from 0**, and this is not a general rule.
+- **During a take** it changes like any knob (a scene that only changes the amp's settings is recalled during a take): the change is a 20 ms crossfade, nothing is loaded.
+
+### 4. The method
+
+One read tap on a ring of the input, moving at the pitch ratio `r = 2^(st/12)`, spliced by whole repeats of the sound. A class of its own, **`amp::Transposer` in `Source/AmpTranspose.h`**, with no JUCE in it, so that a small program can test it alone (as `Tests/amp_heap.cpp` tests Core):
+
+```
+void prepare (double rate) noexcept;        // clears. Nothing is allocated: everything is in the object
+void setSemitones (int) noexcept;           // -12..12. Audio thread, at the start of a piece
+void process (float* io, int n) noexcept;   // n <= 64. At 0 and settled: copies io into the ring, leaves io alone
+bool active() const noexcept;               // false at 0 once the fade has ended
+void clear() noexcept;                      // with the amp's other memories (reset)
+// for tests, the audio thread's own, read between blocks: splices, forced splices, searches, attacks, the tap's delay
+```
+
+1. **The ring** holds the last 8192 samples of the input (after Input level). Written always.
+2. **The tap** is `d` samples behind the newest sample. Each sample `d += 1 - r`: shifting down it falls behind, shifting up it catches up. It is read with a 4-point cubic. That alone is the pitch change, and it is exact.
+3. **Down (r < 1): when the tap has fallen a whole repeat behind, it jumps forward by that repeat.** A try is made once `d - Dmin` reaches `want`. The repeat is searched among the jumps `Llo .. min (d - Dmin, Lmax)`: the 384 samples just played are compared with the 384 samples the same distance further on (normalised correlation; first on a copy thinned 4 to 1, then within 4 samples at the full rate, then between samples by a parabola, because the tap's place is fractional anyway). **Taken: the shortest jump that is a peak inside the searched range, at least 0.93, and within 0.05 of the best.** A peak at the very edge of what can be reached yet is not taken: 48 samples later it is tried again. That rule is what makes a sine come out a sine (the design check's first version, without it, was up to 20 cents out). After a good jump of `L`, `want = L + 8`.
+4. **If no good repeat is found by `Lmax`,** the best there is is taken (a forced splice). This is where the artefacts live: sounds that do not repeat within `Lmax` (wide chords, noise).
+5. **Up (r > 1): when the tap reaches `Dmin (r)` it jumps back** by a repeat found the same way among `Llo .. Lmax` (all of it is in the past, so one search). `Dmin (r) = 16 + X (r - 1)`: room for the old tap to keep running through the crossfade.
+6. **A jump is a crossfade** of `X` samples between the old tap and the new one, raised cosine, the two weights adding to 1 (the two are the same sound a repeat apart, so they add in step). No search while one runs, and never two searches in one piece.
+7. **Quiet** (the compared window under about -60 dBFS): no search, jump by `Llo`. So between notes the tap stays within a few milliseconds, and nothing is spent on hiss.
+8. **At a picked attack the tap goes back to the shortest delay.** Every 16 samples the level of the last 64 is compared with the 256 that ended 160 earlier; a rise of about 8 dB (6 times the power) above a floor sends a new tap to `Don` = 112 samples behind (up: `max (112, Dmin + Llo)`), under a 96-sample crossfade, at most once in 30 ms. The jump is hidden by the attack it serves. Without it the design check's riff came out 2 to 27 ms late hit by hit, which is what a player feels as a sluggish, uneven guitar; with it, 2.5 to 4.5 ms on every chord hit. **Build it second, behind one constant, after 1 to 7 hold their figures.** The design check's detector misses a note picked again at the level it was already ringing at (it caught 4 of 9 single-note hits at -2, and its way of timing those attacks is rough); looking at the difference between neighbouring samples (a pick is bright) is the first thing to try, on real dry takes.
+9. **On and off.** From 0: the tap starts at `Dmin` (up: `Dmin + Llo`) and a mix goes 0 to 1 over 20 ms: `x + mix * (shifted - x)`, as the Boost's switch does. To 0: the mix goes to 0 with the tap still running, then everything stops. Between two shifts that are not 0 the ratio simply changes: the tap's place is continuous, so there is no step in the sound; if the tap is now nearer than the new `Dmin`, it jumps at once.
+
+| Constant (samples at 48 kHz; worked out from the rate in `prepare`) | Value | Why |
+|---|---|---|
+| Ring | 8192 | `Lmax` + the window + the largest delay, with room; a power of two |
+| `Dmin` (down) | 16 | Room for the cubic and nothing more |
+| `X`, a splice's crossfade | 192 (4 ms) | Short enough to sit inside one period of a low E |
+| The compared window | 384 (8 ms) | Tells a low string's period from half of it |
+| `Llo` | `max (96, (X + 96) * abs (1 - r))` | Never a jump so short that the next one is due before this crossfade is over |
+| **`Lmax`, the longest jump** | **1200 (25 ms)** | See 5: the one constant that trades delay against clean low chords |
+| A good match | 0.93 | Starting value |
+| The on/off fade | 960 (20 ms) | |
+| Attack: `Don`, its crossfade, the rise, the pause | 112, 96, 6 times the power, 1440 | Starting values; to be set on real takes |
+
+The structure (1 to 9) and `Lmax` are the plan's. The other constants are starting values that plugin-host may move against the tests' figures, writing down what moved and why.
+
+**Known weaknesses, accepted:** no filter against aliasing when shifting up (a guitar's signal has little above 12 kHz; measured in 9.1); the 4-point cubic dulls the very top slightly (it is in front of an amp); large shifts splice often (at +12 on a low E, a third of the time is crossfade) and sound like a pitch pedal, not like another guitar; open chords of many strings will flutter; after an attack an upward shift has less than a repeat of the new note to jump back into, so its first splice is poor (the design check: half of the splices forced on the riff at +2).
+
+### 5. The delay it adds
+
+At 0: none. Otherwise the delay is not one number. It runs up from `Dmin` as a note rings, to one repeat of what is being played, and jumps back. How far it runs depends on the note, hardly on the shift; the shift sets how fast (each sample, 5.6 % of a sample at -1, 11 % at -2, 25 % at -5, 50 % at -12, 100 % at +12).
+
+| Played (design check, -1 to -5) | The delay runs between | On average |
+|---|---|---|
+| A picked attack, with step 8 (power chords, -2, -5, +2) | 2.5 to 4.5 ms | about 3 ms |
+| The attack after a rest, without step 8 (by rule 7, not measured) | under 3 ms | |
+| Low E ringing (82 Hz) | 0.7 and 13.6 ms | 7 ms |
+| D string ringing (147 Hz) | 0.7 and 8.3 ms | 4 to 5 ms |
+| High E ringing (330 Hz) | 0.7 and 4.5 ms | 2 to 3 ms |
+| D5 power chord ringing (D3 A3 D4) | 0.7 and 15 ms | 8 ms |
+| A5 ringing (A2 E3 A3) | 0.7 and 20 ms | 10 ms |
+| E5 on the low E ringing (E2 B2 E3) | 0.7 and 26 ms | 13 to 15 ms |
+
+- **With the shift:** shifting down by an octave adds about 2 ms (the tap falls back during the crossfade). Shifting up, the floor is `Dmin (r)`: 0.8 ms at +2, 2.3 ms at +7, 4.3 ms at +12. The ceiling for anything is `Dmin + Lmax` and a millisecond or two: about 28 ms down, 30 ms at +12.
+- **Against the target of about 10 ms:** met where timing is felt, on attacks (step 8), and on average for ringing single notes. Not met at the top of a ringing low E's run (13.6 ms), nor while a low power chord rings (up to 20 to 26 ms): a power chord repeats only every two periods of its root, 24 ms on the low E, and a clean splice needs one whole repeat. **This is the trade, and it was looked at both ways.** With `Lmax` at 13 ms every splice of every power chord tried was forced, at matches averaging 0.54 to 0.74 and as low as 0.35 (expected to be heard as flutter going into the amp), and the average delay was no lower (8 to 11 ms). With 25 ms none was forced and every one matched at 0.97 or better. So: 25 ms, the attack carried by step 8, and the owner's ear decides between renders of both (section 10).
+- **Pitch:** exact. Design check: 0.00 cents on sines at 82, 110 and 330 Hz and on plucked strings (82, 147, 330 Hz) against their own pitch, at all seven shifts; a sine comes out with everything else 60 to 110 dB below it; no forced splice on any single note. 988 Hz is in the test and was not in the design check.
+
+### 6. What is reported as latency: nothing
+
+**`getLatencySamples()` stays 0, also with Transpose on.** This is a written exception to "never hide a delay" (`docs/realtime-rules.md` 5), for these reasons:
+
+- **What the engine does with a player's plugin latency today** (read in `juce_AudioProcessorGraph.cpp` and `Studio.cpp`): the graph reads every node's figure only when it builds a render sequence, which happens when the band's wiring changes (`Engine::rewire`), not when a plugin changes its figure; nothing in Live Room listens for that. It then delays every other path into the mixes to match, and `Studio::Impl::timerCallback` passes the total to the click. So a figure reported by one amp would make **all the other players' live sound and the click later by the same amount**, and it would happen as a step in everybody's headphones at some unrelated moment (the next time anyone's wiring changes), and again when Transpose goes back to 0.
+- The delay is not one figure anyway (section 5).
+- One player choosing a drop tuning must cost that player a few milliseconds, never the band.
+- **Not hidden from us:** the transposer's tap delay is in `testDescribe` and the tests measure it. **Takes:** a wet take's `Take::shift` adds the plugin's reported figure (`Studio.cpp`, `record`), so a transposed wet take is not moved: its attacks sit about 3 ms after the dry take's. That is what was heard in the room, and it is left so. If it is ever to be lined up, add the attack figure (`Don` + half its crossfade, 160 samples) to the wet take's shift in that one place; not now.
+
+### 7. Real-time rules for the build
+
+`docs/realtime-rules.md` section 2 in full, and from 3.4:
+
+- **No memory is asked for anywhere, `prepare` included.** The ring, the thinned copies for the search (at most 400 floats) and the fade tables are fixed-size members of `Transposer`, which lives in `Impl`.
+- **All of it is the audio thread's own.** The only thing shared is one more parameter read as an atomic. No lock, no logging, no new thread, nothing for the sanitizer to find.
+- **Bounded work.** Each sample: one write, one or two cubic reads, a few additions. A search: at most 300 jumps of 96 thinned samples and 9 of 384, about 35 000 multiply-adds, at most once in a piece. In the worst case (-12 on a sound with no repeat) a search every 96 samples.
+- **Budget, to be measured (9.1):** on average under 1 % of a 64-sample piece's time at -1 to -5 and under 2 % at +-12; the worst piece under 40 microseconds (3 %). One amp sound at Full is 2.7 %. If it is over: thin 8 to 1 for the first pass before anything else.
+- **Numbers.** The ring only ever holds finite samples (the scrub is before it). The correlation divides by the two windows' energy with a floor added; the quiet rule keeps it away from 0 over 0. `ScopedNoDenormals` covers the block.
+- **The mix is advanced on every sample while the transposer is active, and the transposer is active until the mix has reached 0** (the rule the Input knob's review wrote down, and why the Boost needs its `skip`).
+- **Reviewed by the architect against section 8 of the rules before it is merged**, and `docs/realtime-rules.md` sections 1 and 3.4 are brought up to date then.
+
+### 8. Who builds what, in order
+
+| Step | What | Who |
+|---|---|---|
+| T1 | `Source/AmpTranspose.h` (method steps 1 to 7 and 9) with `Tests/amp_transpose.cpp/.py`. Its figures against section 5. Then step 8, with the riff test | plugin-host |
+| T2 | The listening files (9.1, last line) to the owner; `Lmax` settled | plugin-host renders, **the owner listens** |
+| T3 | The parameter, the settings and presets, its place in `Impl::piece`, `--test-amp` and `Tests/amp_engine.py`, `Tests/amp_band.py` | plugin-host |
+| T4 | Real-time review; the docs (`realtime-rules.md` 1 and 3.4, `architecture.md`, `nam-plan.md` "as built") | architect |
+| T5 | The page's control and its words, then the beginner-advocate's pass | ux-designer |
+| T6 | Six amps all transposed at 64 samples on the band's interface (`Tests/umc_six_amps.py`), with the owner's OK for the time on the interface | qa-tester |
+
+T1 touches no file of the app that is built into it; T3 is the first change to `Amp.cpp`. No deploy before T5.
+
+### 9. The tests plugin-host adds
+
+All in `Tests/`. None makes a sound.
+
+**9.1 `Tests/amp_transpose.py` with `Tests/amp_transpose.cpp`** (a program of its own built by the test with `clang++`, as `amp_heap.py` does; includes only `Source/AmpTranspose.h`; no test copy, no device). Pieces of 64, of 32, and of every length from 1 to 64.
+
+- **Pitch.** A sine (82.41, 110, 329.63, 987.77 Hz) and a plucked string made in the program (the same three low ones) at -12, -5, -2, -1, +2, +7, +12. The output's frequency against the input's, both measured the same way: within 3 cents of `2^(st/12)`. (Design check: 0.00.)
+- **Clean.** A sine in: everything that is not the sine at least 55 dB below it at -1 to -5, at least 40 dB at the other shifts. Plucked strings and the three power chords at -1 to -5: no forced splice, every match at least 0.9.
+- **Delay.** The tap's delay, least, most and average, for every case, printed and held under: low E at most 14 ms (15 at -12), E5 chord at most 27 ms, anything at most `Dmin + Lmax` + 4 ms. The riff (eight muted hits a second, single low E and E5 chord, at -2, -5, +2): every chord attack out within 5 ms; the single-note figures printed, and held once the detector is set.
+- **0 is untouched.** At 0 from the first piece, and again after -5 then 0 once 20 ms have passed: every sample of `io` the same bits as went in, and `active()` false.
+- **Numbers.** Silence, a steady offset, full-scale square, noise, a signal at 1e-39, each at -12, -2 and +12 for 10 s: every sample finite, none a denormal, none beyond 1.5 times the input's largest.
+- **No heap call** on the processing thread from the first piece, through a shift changed every 50 ms and all the inputs above (`malloc_logger`, as `amp_heap.cpp` counts). 0 is the rule.
+- **Cost.** Time for each piece over 20 s of plucked string, chord and noise at -1, -5, -12, +12 and 0: average and worst, against the budget in section 7; at 0, no more than the copy.
+- **No click when switched.** A 110 Hz sine and a plucked string, the shift changed 0, -2, -5, 0, +7, 0 every 300 ms and at 200 places chosen by a fixed seed inside pieces: the largest step from one sample to the next never more than twice that of the steady shifted sound.
+- **Aliasing going up.** A plucked high E at +12: what lands below 12 kHz that is not a partial of the note, printed (accepted, not a rule yet).
+- **For the owner's ears, not played by the test:** it writes `.wav` files into the test's work folder (never the repo): the plucked strings, chords and riff at -2 and -5 with `Lmax` 25 ms and 13 ms, with and without step 8; and, given the path of a dry guitar take as an argument, the same from that. Real takes are what settle `Lmax` and the detector.
+
+**9.2 `--test-amp` (`Source/AmpTest.cpp`) and `Tests/amp_engine.py`**, the amp whole, offline:
+
+- **First, before `Amp.cpp` is touched:** a fixed run (a made-up amp sound from a fixed seed, a cab, the knobs off their middles, noise and a tone in, blocks of 64 and of odd lengths) gives its print (`printOf`), and that print is written into the test. After the feature it must be the same print at Transpose 0: **0 is the same bytes as the build before.**
+- The parameter: there, `transpose`, -12 to 12, 25 steps, discrete, 0 at the start, its texts; `input` still first, `cabOn` still last.
+- Settings: not written at 0; written at -2 and read back; settings without it give 0 with the knob at -5 before; the same bytes there and back.
+- Presets, the tests of `6db8ec9` again for the third setting: a saved preset holds none; a file made by hand with `transpose="-3.00"` is read past; loading leaves the player's; picking one never marks edited; put back leaves it as now; a scene puts it back.
+- At -5 and +7 through the whole amp: heap calls 0 (the count the test already makes), `latency` 0, bad blocks 0, in blocks of 32 and 64 and pieces of 1 to 64.
+- Switched under a tone through the whole amp: no step (as the amp-sound swap is tested).
+
+**9.3 `Tests/amp_band.py`** (one muted test copy): `/params` lists Transpose last in Levels, as a `choice` of 25 with "0" in the middle; `param` sets -2 and `/values` and the settings say so; two scenes (0 and -2) each put it back; `preset` leaves it; `presetEdited` stays false; `graphLatency` in `/state.studio` is what it was with Transpose on; no late block more than before while it is switched.
+
+**Not covered by any of this:** how it sounds. Only the listening files and then a test copy with a guitar can say, and both need the owner.
+
+### 10. Not built now
+
+- **The control on the page.** ux-designer designs it once T3 is in (where on the strip, the words, whether it says what the open strings become), then the beginner-advocate reads it. Nothing is drawn before the engine part exists.
+- Cents (fine tuning), a different shift for each string, a harmony (the shifted sound beside the played one), a capo display.
+- A tuner that knows about it. A tuner, when there is one, listens before Transpose: it tunes the guitar, not the amp.
+- Lining up wet takes (section 6). Reporting latency. Any rate but 48 kHz (the amp plays only there).
+- A filter against aliasing for upward shifts, unless 9.1 shows it is needed.
+- Basses below a low E (41 Hz, a 24 ms period) are just inside `Lmax`; a five-string's low B (32 ms) is not, and will flutter on its lowest notes.
+
+### 11. For the owner
+
+1. **Hear it before it is wired in (T2).** Two renders of the same playing: jumps up to 25 ms (clean low power chords, which then trail by up to 25 ms while they ring) and up to 13 ms (tighter, but low power chords flutter). The plan takes 25 ms. Best made from one of the band's own dry guitar takes: say which take may be read (it is only read).
+2. **The delay is small on attacks and larger on ringing low notes** (section 5). That is the nature of doing this without a library and without a long window. If a guitar and a test copy show that it is felt, the answer is `Lmax` and the attack detector, not a different place in the chain.
+3. **Bass:** fine down to a four-string's low E, not a five-string's low B. Say if a five-string matters.
+4. **A transposed wet take is not lined up with its dry take** (about 3 ms on attacks; section 6). Left as heard in the room unless the owner wants otherwise.
 
 ## 6. Risks
 
