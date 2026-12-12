@@ -426,8 +426,7 @@ def boost(S):
     """The Boost on its board: a slate enclosure, two knob places, a footswitch, one LED, the word Boost. The knobs are layers."""
     w, d, h = .066, .118, .046
     paint = powder("boost_paint", lin("#3E4A57"))
-    edge = pbr("boost_base", lin("#20262D"), rough=.5, metallic=.3)
-    S.slab("pedal_base", w, d, .0045, S.edge(.0004, .002, h - .011, 1, .0012), edge)
+    S.slab("pedal_base", w, d, .0045, S.edge(.0004, .002, h - .011, 1, .0012), paint)    # (one painted casting: its sides show on the floor)
     S.slab("pedal_body", w, d, .0045, S.edge(.0024, h - .0106, h, 5), paint, seg=8, bottom=False)
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -762,9 +761,40 @@ def job_amp(look, kind):
     save_table()
 
 
-CAB_POOL = {"1x12": .33, "2x12": .36, "4x10": .62, "4x12": 1.13}   # the wall's warm pool on each cab's plate, so the wall just
-# above the cab (where the page takes its ground) is the amp plates' colour: the pool's bright middle sits higher or lower
-# behind the cab's top as the cab is shorter or taller
+CAB_POOL = {"1x12": .33, "2x12": .36, "4x10": .62, "4x12": 1.13}   # the wall's warm pool on each cab's plate (the camera now
+# sees the wall flat, CAB_WALL; the pool still lights the cab's back edges as it did)
+
+
+CAB_WALL = tuple(float(v) for v in os.environ.get("CAB_WALL", ".038,.0232,.0138").split(","))   # the wall as the camera sees it
+# on the Cab page, linear: flat, the page's ground (503B28) from the top of the plate down to the floor
+
+
+def flat_wall(colour, contact=.008, dark=.55):
+    """The back wall, to the camera, one even colour right down to the floor (the owner: "Rerender the wall"; the lit wall
+    darkened toward the floor and the page kept that dark band with the floor), with only a thin soft contact line where it
+    meets the boards (contact metres tall, dark at the floor). Everything else (the cab's bounce, reflections) still sees
+    the lit wall, so the cab looks as it did."""
+    m = bpy.data.materials["page_wall"]
+    nt = m.node_tree
+    new, link = nt.nodes.new, nt.links.new
+    out = nt.nodes["Material Output"]
+    lit = out.inputs["Surface"].links[0].from_socket
+    em, mix, lp = new("ShaderNodeEmission"), new("ShaderNodeMixShader"), new("ShaderNodeLightPath")
+    geo, sep, ramp, mul = new("ShaderNodeNewGeometry"), new("ShaderNodeSeparateXYZ"), new("ShaderNodeMapRange"), new("ShaderNodeMixRGB")
+    ramp.interpolation_type = "SMOOTHSTEP"
+    ramp.inputs["From Min"].default_value, ramp.inputs["From Max"].default_value = 0.0, contact
+    ramp.inputs["To Min"].default_value, ramp.inputs["To Max"].default_value = dark, 1.0
+    mul.blend_type, mul.inputs[0].default_value = "MULTIPLY", 1.0
+    mul.inputs[1].default_value = (*colour, 1)
+    link(geo.outputs["Position"], sep.inputs[0])
+    link(sep.outputs["Z"], ramp.inputs["Value"])
+    link(ramp.outputs[0], mul.inputs[2])
+    link(mul.outputs[0], em.inputs["Color"])
+    em.inputs["Strength"].default_value = 1.0
+    link(lp.outputs["Is Camera Ray"], mix.inputs[0])
+    link(lit, mix.inputs[1])
+    link(em.outputs[0], mix.inputs[2])
+    link(mix.outputs[0], out.inputs["Surface"])
 
 
 def job_cab(kind):
@@ -772,6 +802,7 @@ def job_cab(kind):
     H = 1136
     clear()
     stage(.22)
+    flat_wall(CAB_WALL)
     b, S = A.Build(A.Scene(RS)), Shapes(RS)
     c = cab(b, kind)
     finish()
@@ -781,6 +812,9 @@ def job_cab(kind):
     camera((0, -7.0, c["h"] * .5), (0, c["front"], 0), fw, centre=(0, c["h"] * .5 - .03))
     EXPOSURE[0] = 1.0
     lights(mid, max(.9, c["h"] * 1.2), key=1.3, key_at=(-.9, -2.4, 1.1), key_size=.35, pool=float(os.environ.get("CAB_POOL", CAB_POOL[kind])), pool_k=2400)
+    wash = float(os.environ.get("CAB_WASH", "160"))       # a broad soft light over the far boards, so the floor is lit right to the wall
+    if wash:
+        area("wash", (0, 1.7, 1.6), (0, 2.45, 0), wash, 3.0, 4500)
     setup_render()
     name = "cab_" + kind
     d = os.path.join(OUT, name)
@@ -814,61 +848,17 @@ def job_cab(kind):
 
 
 PEDAL_H = 1476                      # the Pedals plate is the whole page behind the strip: 1120 x 738 points at 2x
-# a slatted pedalboard of the common kind, sized for three pedals, the Boost in the middle: four flat rails with gaps
-# between them, solid end plates, rubber feet, the back raised; W, D, rail width, gap, rail thickness, back raised by
-BOARD = dict(w=.34, rails=4, rail=.032, gap=.020, t=.011, rise=.035, front=.024, plate=.010)
-# the camera's frame width, the oak's brightness, the planks' phase, the key (where, how large, how strong), the rims
-PEDALS = dict(frame=float(os.environ.get("PEDAL_FRAME", ".43")), light=float(os.environ.get("PEDAL_LIGHT", ".65")), floor_y=float(os.environ.get("PEDAL_FLOOR_Y", ".281")),
+# The Boost stands right on the oak (the owner: "Let's not worry about a pedal board, put them right on the floor"). The
+# camera looks down at it from in front, tilted, so the floor recedes toward the top of the frame, and a real depth of
+# field focused on the pedal leaves the far floor behind the page's strip and chain softly out of focus ("a strip out of
+# focus for the top pieces, not a full dark brown bar"): the same oak, blurred, no darkening.
+# The frame's width at the pedal, the oak's brightness, the planks' phase and width, the camera's elevation (degrees
+# above the floor) and distance, the f-number, where the pedal's top edge stands in the plate, the key and the rims
+PEDALS = dict(frame=float(os.environ.get("PEDAL_FRAME", ".43")), light=float(os.environ.get("PEDAL_LIGHT", ".65")), floor_y=float(os.environ.get("PEDAL_FLOOR_Y", ".381")),
+              plank=float(os.environ.get("PEDAL_PLANK", "2.0")), elev=float(os.environ.get("PEDAL_ELEV", "38")), dist=float(os.environ.get("PEDAL_DIST", "2.5")),
+              fstop=float(os.environ.get("PEDAL_FSTOP", "3.2")), top=float(os.environ.get("PEDAL_TOP", "600")),
               key_x=float(os.environ.get("PEDAL_KEY_X", "-.4")), key_y=float(os.environ.get("PEDAL_KEY_Y", "-1.2")), key_z=float(os.environ.get("PEDAL_KEY_Z", "2.6")),
-              key_size=float(os.environ.get("PEDAL_KEY_SIZE", "1.4")), key=float(os.environ.get("PEDAL_KEY", "1.6")), rim=float(os.environ.get("PEDAL_RIM", ".15")),
-              plank=float(os.environ.get("PEDAL_PLANK", "1.3")),
-              cables=os.environ.get("PEDAL_CABLES", "0") == "1")   # (cables: tried, read as wire hooks; left out)
-
-
-def prism(name, poly, x0, x1, m, bev=0.0):
-    """A solid from a polygon in the y-z plane, from x0 to x1 (an end plate)."""
-    import bmesh
-    bm = bmesh.new()
-    a = [bm.verts.new((x0, y, z)) for y, z in poly]
-    b = [bm.verts.new((x1, y, z)) for y, z in poly]
-    bm.faces.new(a[::-1])
-    bm.faces.new(b)
-    n = len(poly)
-    for k in range(n):
-        bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    o = RS["place"](RS["mesh_obj"](name, bm, smooth=bev > 0), (0, 0, 0), (0, 0, 0), m)
-    if bev:
-        RS["bevel"](o, bev, 3)
-    return o
-
-
-def cable(name, pts, r, m, seg=12, sub=6):
-    """A cable along a path (Catmull-Rom through the points), its section kept level (the path never runs straight up)."""
-    import bmesh
-    P = [Vector(q) for q in pts]
-    P = [P[0]] + P + [P[-1]]
-    path = []
-    for k in range(1, len(P) - 2):
-        p0, p1, p2, p3 = P[k - 1], P[k], P[k + 1], P[k + 2]
-        for i in range(sub):
-            t = i / sub
-            path.append(.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
-    path.append(P[-2])
-    bm = bmesh.new()
-    rings = []
-    for k, c in enumerate(path):
-        tg = (path[min(k + 1, len(path) - 1)] - path[max(k - 1, 0)]).normalized()
-        n = tg.cross(Vector((0, 0, 1)))
-        n = n.normalized() if n.length > 1e-6 else Vector((1, 0, 0))
-        bn = n.cross(tg).normalized()
-        rings.append([bm.verts.new(c + (n * cos(2 * pi * j / seg) + bn * sin(2 * pi * j / seg)) * r) for j in range(seg)])
-    for a, b in zip(rings, rings[1:]):
-        for j in range(seg):
-            bm.faces.new((a[j], a[(j + 1) % seg], b[(j + 1) % seg], b[j]))
-    bm.faces.new(rings[0][::-1])
-    bm.faces.new(rings[-1])
-    return RS["place"](RS["mesh_obj"](name, bm), (0, 0, 0), (0, 0, 0), m)
+              key_size=float(os.environ.get("PEDAL_KEY_SIZE", "1.4")), key=float(os.environ.get("PEDAL_KEY", "1.6")), rim=float(os.environ.get("PEDAL_RIM", ".15")))
 
 
 def job_pedals():
@@ -876,70 +866,30 @@ def job_pedals():
     H = PEDAL_H
     clear()
     stage(PEDALS["light"])                              # (the oak as bright as the lit boards beside a cab on the Cab page)
-    bpy.data.objects["stage_floor"].location.y += PEDALS["floor_y"]     # (one seam, under the board; none in the page's strip and chain, y 0-340)
-    for n in bpy.data.materials["page_floor"].node_tree.nodes:     # wider planks here, so one spans the page's strip and chain (no seam in y 0-340)
+    bpy.data.objects["stage_floor"].location.y += PEDALS["floor_y"]     # (the planks' phase: no seam behind the strip and chain, none behind the pedal)
+    for n in bpy.data.materials["page_floor"].node_tree.nodes:     # wider planks here than on the Cab page
         if n.type == "MAPPING" and abs(n.inputs["Location"].default_value[0] - .43) < 1e-6:
             n.inputs["Scale"].default_value[1] = 1 / PEDALS["plank"]
     S = Shapes(RS)
     S.chrome = pbr("page_chrome", (.80, .80, .80), rough=.05, metallic=1.0)
-    # The Boost on a slatted pedalboard standing on the Cab page's oak floor (the owner: "the pedals on a pedal board on
-    # the floor"; the first board, a carpeted tray, was "pretty bad looking"): dark anodised aluminium rails with a fine
-    # blasted finish and rounded edges, the oak showing through the gaps, end plates, rubber feet, the back raised.
-    alu = bumped(pbr("page_rail_alu", (.016, .016, .018), rough=.55, metallic=.75, spec=.4), 2500, .08, detail=4.0)
-    rubber = pbr("page_foot", (.010, .010, .010), rough=.75)
-    loop = pbr("page_loop", (.030, .030, .032), rough=1.0, spec=.25, sheen=.8)
-    nt = loop.node_tree
-    co, nz, cr = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeTexNoise"), nt.nodes.new("ShaderNodeMapRange")
-    nz.inputs["Scale"].default_value, nz.inputs["Detail"].default_value, nz.inputs["Roughness"].default_value = 700.0, 12.0, .75
-    cr.inputs["To Min"].default_value, cr.inputs["To Max"].default_value = .45, 1.5
-    mul = nt.nodes.new("ShaderNodeMixRGB")
-    mul.blend_type, mul.inputs[0].default_value, mul.inputs[1].default_value = "MULTIPLY", 1.0, (.030, .030, .032, 1)
-    bump = nt.nodes.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = .9
-    for a, b in ((co.outputs["Object"], nz.inputs["Vector"]), (nz.outputs["Fac"], cr.inputs["Value"]), (cr.outputs[0], mul.inputs[2]),
-                 (mul.outputs[0], nt.nodes["Principled BSDF"].inputs["Base Color"]), (nz.outputs["Fac"], bump.inputs["Height"]), (bump.outputs["Normal"], nt.nodes["Principled BSDF"].inputs["Normal"])):
-        nt.links.new(a, b)
-    lead = pbr("page_cable", (.016, .016, .018), rough=.42, spec=.4)
-    plug = pbr("page_plug", (.020, .020, .022), rough=.35, metallic=.3, clearcoat=.3)
-    B = BOARD
-    D = B["rails"] * B["rail"] + (B["rails"] - 1) * B["gap"]
-    th = math.asin(B["rise"] / D)
-    feet = .004
-    y0 = -D / 2 * cos(th)
-    for sx in (-1, 1):                                    # rubber feet under the end plates, front and back
-        for yy in (y0 + .012, y0 + D * cos(th) - .012):
-            RS["cyl"](.0085, feet, (sx * (B["w"] / 2 - B["plate"] / 2), yy, feet / 2), m=rubber, seg=24, bev=.001)
-    with group("board", (0, y0, B["front"]), (th, 0, 0)):  # (local: y up the slope from the front edge, z 0 on the rails' tops)
-        L = B["w"] - 2 * B["plate"] + .002
-        for k in range(B["rails"]):
-            yc = k * (B["rail"] + B["gap"]) + B["rail"] / 2
-            RS["box"]((L, B["rail"], B["t"]), (0, yc, -B["t"] / 2), m=alu, bev=.0035, name="board_rail")
-            if min(yc + B["rail"] / 2, D / 2 + .061) - max(yc - B["rail"] / 2, D / 2 - .057) > .015:   # the rails the pedal stands on
-                RS["box"]((.070, B["rail"] - .004, .0012), (0, yc, .0006), m=loop, name="board_tape")  # hook-and-loop under the pedal
-        bottom = lambda y: (feet - B["front"] - y * sin(th)) / cos(th)
-        poly = [(-.001, -.002), (D + .001, -.002), (D + .001, bottom(D + .001) + .002), (D - .03, bottom(D - .03)), (.02, bottom(.02)), (-.001, bottom(-.001) + .002)]
-        for sx in (-1, 1):
-            x = sx * (B["w"] / 2 - B["plate"] / 2)
-            prism("board_end", poly, x - B["plate"] / 2, x + B["plate"] / 2, alu, bev=.0025)
-        with group("pedal", (0, D / 2 + .002, .0012)) as ped:
-            p = boost(S)
-            knobs = [knob(S, "pageknob%d" % i, (x, y, p["h"]), (0, 0, 0), "boost") for i, (x, y) in enumerate(p["knobs"])]
-        if PEDALS["cables"]:                            # pancake plugs in the two jacks, short cables down through the gap behind the pedal, under the board
-            yb, zc = D / 2 + .002 + p["d"] / 2, .0012 + p["h"] * .5
-            gy = min((k * (B["rail"] + B["gap"]) - B["gap"] / 2 for k in range(1, B["rails"])), key=lambda g: abs(g - yb - .012))   # the gap just behind the pedal
-            for sx in (-1, 1):
-                x = sx * (p["w"] / 2 - .016)
-                RS["cyl"](.0105, .0075, (x, yb + .0062, zc), (radians(-90), 0, 0), plug, seg=32, bev=.002, name="board_plug")
-                cable("board_cable", [(x + sx * .0095, yb + .0062, zc - .003), (x + sx * .020, yb + .009, .007), (x + sx * .030, gy + .004, -.004),
-                                      (x + sx * .034, gy, -.020)], .0026, lead)
+    with group("pedal", (0, 0, 0)) as ped:
+        p = boost(S)
+        knobs = [knob(S, "pageknob%d" % i, (x, y, p["h"]), (0, 0, 0), "boost") for i, (x, y) in enumerate(p["knobs"])]
     bpy.context.view_layer.update()
-    aim = (0, 0, .045)
-    camera((0, -1.10, 4.3), aim, PEDALS["frame"])
-    board = [o for o in bpy.data.objects if o.name.startswith(("board_", "pageknob", "pedal")) and o.type == "MESH"] + tagged("board")
-    low = box_of(board, 0)[3]                            # the board's foot in the frame, then the frame moved so it stands 110 px off the plate's foot
-    scene.camera.data.shift_y += ((H - 110) - low) / W
+    aim = Vector((0, 0, p["h"]))
+    e = radians(PEDALS["elev"])
+    cam = camera(aim + PEDALS["dist"] * Vector((0, -cos(e), sin(e))), aim, PEDALS["frame"])
+    gear = tagged("pedal")
+    top = box_of(gear, 0)[1]                             # the pedal's top edge (its jacks) moved to PEDALS["top"] in the plate
+    cam.data.shift_y += (PEDALS["top"] - top) / W
     bpy.context.view_layer.update()
-    bx = box_of(board, 0)
+    bx = box_of(gear, 0)
+    focus = (Vector((0, (p["knobs"][0][1] + p["foot"][1]) / 2, p["h"])))   # between the knobs and the footswitch, on the pedal's top
+    fwd = cam.matrix_world.to_quaternion() @ Vector((0, 0, -1))
+    cam.data.dof.use_dof = True
+    cam.data.dof.focus_distance = (focus - cam.location).dot(fwd)
+    cam.data.dof.aperture_fstop = PEDALS["fstop"]
+    cam.data.dof.aperture_blades = 0
     EXPOSURE[0] = -.3
     lights(aim, .6, key=PEDALS["key"], pool=0.0, rim=PEDALS["rim"], key_at=(PEDALS["key_x"], PEDALS["key_y"], PEDALS["key_z"]), key_size=PEDALS["key_size"])
     setup_render()
@@ -968,8 +918,7 @@ def job_pedals():
     times["thumb"] = render(os.path.join(OUT, "thumb_pedal.png"))
     scene.camera = keep
     setup_render()
-    ped = [o for o in bpy.data.objects if o.name.startswith("pedal") and o.type == "EMPTY" and o.parent and o.parent.name.startswith("board")][0]
-    TABLE["plates"]["pedals"] = dict(file="pedals/plate.png", size=[W, H], view=[0, 0, W, H], boostLine=min(H - 30, bx[3] + 50), board=bx, knobStyle="boost",
+    TABLE["plates"]["pedals"] = dict(file="pedals/plate.png", size=[W, H], view=[0, 0, W, H], boostLine=min(H - 30, bx[3] + 60), pedal=bx, knobStyle="boost",
                                      knobs=[dict(name=n, centre=px(k.matrix_world.translation), radius=round(abs(px(k.matrix_world @ Vector((KNOB_R["boost"], 0, 0)))[0] - px(k.matrix_world.translation)[0]), 1)) for n, k in zip(("Drive", "Tight"), knobs)],
                                      led=dict(file="pedals/led_on.png", at=lb[:2], size=[lb[2] - lb[0], lb[3] - lb[1]], centre=px(ped.matrix_world @ Vector((p["led"][0], p["led"][1], p["h"])))),
                                      footswitch=dict(down="pedals/footswitch_down.png", at=fb[:2], size=[fb[2] - fb[0], fb[3] - fb[1]], centre=px(ped.matrix_world @ Vector((p["foot"][0], p["foot"][1], p["h"])))),
@@ -994,8 +943,13 @@ def job_knobs(style):
     scene.render.film_transparent = True
     bx = box_of(list(mine), 8)
     c = px(k.matrix_world.translation)
-    half = 56                                           # 112 x 112 frames; the Boost's knob (about 100 px) fits too
+    half = 56                                           # 112 x 112 frames, round the knob's foot
     bx = [int(c[0]) - half, int(c[1]) - half, int(c[0]) + half, int(c[1]) + half]
+    if style == "boost":                                 # the Boost's camera looks at the knob from in front, its cap above
+        seen = box_of(list(mine), 6)                     # its foot: a square round the knob as seen
+        half = (max(seen[2] - seen[0], seen[3] - seen[1]) + 1) // 2
+        mx, my = (seen[0] + seen[2]) // 2, (seen[1] + seen[3]) // 2
+        bx = [mx - half, my - half, mx + half, my + half]
     scene.render.use_persistent_data = True
     d = os.path.join(OUT, "knobs_" + style)
     os.makedirs(d, exist_ok=True)
