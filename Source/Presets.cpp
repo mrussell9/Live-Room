@@ -5,6 +5,9 @@ namespace presets
 namespace
 {
 constexpr uint32 xmlMagic = 0x21324356;   // "VC2!": how JUCE marks a block of settings stored as XML
+constexpr const char* pageField = "selectedSection";   // at the top of the settings: which page of the window is showing
+constexpr const char* changedField = "presetChanged";   // in subModels/preset: the plugin's own mark that its preset was changed
+constexpr const char* uidField = "presetUid";   // at the top: which preset file the settings came from (the hash of its path; 0 none)
 
 std::unique_ptr<XmlElement> xmlFromBlock (const void* data, size_t size)
 {
@@ -45,6 +48,13 @@ struct OpenedState
     {
         MemoryBlock state;
         processor.getStateInformation (state);
+        open (state);
+    }
+
+    explicit OpenedState (const MemoryBlock& state)   { open (state); }   // (a state the plugin gave earlier)
+
+    void open (const MemoryBlock& state)
+    {
         wrapper = xmlFromBlock (state.getData(), state.getSize());
         component = wrapper != nullptr ? wrapper->getChildByName ("IComponent") : nullptr;
 
@@ -195,7 +205,8 @@ Status statusOf (AudioProcessor& processor, const Array<Preset>& list)
     if (! state.valid())
         return status;
 
-    const auto uid = state.model->getStringAttribute ("presetUid").getLargeIntValue();
+    status.page = state.model->getIntAttribute (pageField, -1);
+    const auto uid = state.model->getStringAttribute (uidField).getLargeIntValue();
 
     for (int i = 0; i < list.size(); ++i)
         if (list.getReference (i).file.getFullPathName().hashCode64() == uid)
@@ -228,11 +239,99 @@ bool load (AudioProcessor& processor, const Preset& preset)
     if (const auto xml = settings.createXml())
     {
         overlay (*state.model, *xml);
-        state.model->setAttribute ("presetUid", String (preset.file.getFullPathName().hashCode64()));
+        state.model->setAttribute (uidField, String (preset.file.getFullPathName().hashCode64()));
         state.store (processor);
         return true;
     }
 
     return false;
+}
+
+//==============================================================================
+/*  The pages in the order of the pictures along the top of each window, counted from 0 (Tone King has a wah before
+    its pedals), and whether a window that is already made follows the page all the way. Read from the plugins'
+    states and parameter order, then looked at in pictures: Tests/plugin_page.py --observe and --nolly. */
+struct KnownPages { const char* name; int pedals, amp; bool openFollows; };
+
+static const KnownPages* knownPages (const String& pluginName)
+{
+    static const KnownPages known[] = { { "Tone King Imperial MKII X", 1, 2, true },
+                                        { "Archetype Nolly X",         0, 1, false },
+                                        { "Darkglass Ultimate",        0, 1, true } };
+
+    for (const auto& k : known)
+        if (pluginName == k.name)
+            return &k;
+
+    return nullptr;
+}
+
+int pageNumber (const String& pluginName, Page page)
+{
+    if (const auto* k = knownPages (pluginName))
+        return page == Page::amp ? k->amp : k->pedals;
+
+    return -1;
+}
+
+bool openWindowFollowsPage (const String& pluginName)
+{
+    const auto* k = knownPages (pluginName);
+    return k != nullptr && k->openFollows;
+}
+
+int pageOf (AudioProcessor& processor)
+{
+    const OpenedState state (processor);
+    return state.valid() ? state.model->getIntAttribute (pageField, -1) : -1;
+}
+
+bool showPage (AudioProcessor& processor, int number)
+{
+    OpenedState state (processor);
+
+    if (! state.valid() || number < 0 || ! state.model->hasAttribute (pageField))
+        return false;
+
+    state.model->setAttribute (pageField, number);
+    state.store (processor);
+    return true;
+}
+
+bool sameButPage (const MemoryBlock& a, const MemoryBlock& b, bool orWhichPreset)
+{
+    if (a == b)
+        return true;
+
+    OpenedState one (a), other (b);
+
+    if (! one.valid() || ! other.valid())
+        return false;
+
+    // everything around the plugin's own settings must agree as it stands
+    one.component->deleteAllTextElements();
+    other.component->deleteAllTextElements();
+
+    if (! one.wrapper->isEquivalentTo (other.wrapper.get(), true))
+        return false;
+
+    // The page, and the plugin's own "changed" mark on its preset: Archetype Nolly sets that by itself whenever it
+    // is handed settings, its own unchanged ones included (measured, Tests/plugin_page.py --states), so it says
+    // nothing about whether anybody turned a knob. A knob turned differs in its own value.
+    for (auto* model : { one.model.get(), other.model.get() })
+    {
+        model->removeAttribute (pageField);
+
+        // A plugin newly made says "no preset" (0) and names its Default a moment later, by itself, with no setting
+        // changed (measured, Tests/plugin_page.py --fresh): for "is it still as it arrived" that is no difference.
+        if (orWhichPreset)
+            model->removeAttribute (uidField);
+
+        if (auto* sub = model->getChildByName ("subModels"))
+            if (auto* preset = sub->getChildByName ("preset"))
+                preset->removeAttribute (changedField);
+    }
+
+    return one.model->isEquivalentTo (other.model.get(), true);
 }
 }

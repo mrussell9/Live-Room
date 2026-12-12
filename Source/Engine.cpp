@@ -2,6 +2,7 @@
 #include "Studio/Studio.h"
 #include "PluginParameters.h"
 #include "SuperiorState.h"
+#include "Presets.h"
 
 String instrumentLabel (InstrumentType t)
 {
@@ -1906,6 +1907,37 @@ bool Engine::presetLoadAllowed (const Member& m) const
     return pluginChangesAllowed() || ! isSuperior (m);
 }
 
+bool Engine::showPluginPage (Member& m, PluginPage page)
+{
+    JUCE_ASSERT_MESSAGE_THREAD   // (the plugin is asked for its state and handed it back: never from the audio thread)
+
+    auto* p = m.processor();
+    const auto wanted = p != nullptr && m.plugin ? presets::pageNumber (m.plugin->name, page == PluginPage::amp ? presets::Page::amp : presets::Page::pedals) : -1;
+
+    if (wanted < 0)
+        return false;
+
+    const auto showing = presets::pageOf (*p);
+
+    if (showing < 0)
+        return false;
+
+    if (showing == wanted)
+        return true;
+
+    // Recorded or counted in: the state is not touched (handing a plugin its whole state is what a preset load is).
+    if (! pluginChangesAllowed())
+        return false;
+
+    // A window that would not follow all the way (Nolly's leaves the mark under its row of pictures where it was) goes
+    // first, so that it is made anew on the page: about a tenth of a second when it is next shown. Not the plugin's
+    // own window, which the player put there and which would close: it shows the page with its mark left behind.
+    if (! presets::openWindowFollowsPage (m.plugin->name) && editors.placeOf (m) != PluginEditors::Place::ownWindow)
+        editors.release (m);
+
+    return presets::showPage (*p, wanted);
+}
+
 bool isSamePlugin (const PluginDescription& a, const PluginDescription& b)
 {
     return a.pluginFormatName == b.pluginFormatName && a.uniqueId == b.uniqueId;
@@ -2007,7 +2039,9 @@ bool Engine::keepEdited (Member& m, const String& presetName)
     // edited is the plugin's own doing (Superior Drummer's default kit is marked as changed). Nothing to keep.
     if (! m.arrivedState.isEmpty())
     {
-        if (now.state == m.arrivedState)
+        // (the page showing is not a setting, Engine::showPluginPage; nor is the preset's name, which a Neural DSP
+        // plugin gives itself a moment after it arrives)
+        if (presets::sameButPage (now.state, m.arrivedState, true))
             return false;
 
         m.arrivedState.reset();   // (changed once: from now on the usual rule)
@@ -3793,7 +3827,9 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
             MemoryBlock current;
             p->getStateInformation (current);
 
-            if (! state.isEmpty() && current != state)
+            // (the same but for the page its window shows is the same: a page turned, Engine::showPluginPage, is no
+            // reason to hand the plugin everything again or to forget the edited set)
+            if (! state.isEmpty() && ! presets::sameButPage (current, state))
             {
                 p->setStateInformation (state.getData(), (int) state.getSize());
                 syncDrumSettings (m, true);   // (Superior Drummer: its curves and hi-hat are the member's, whatever the scene held)

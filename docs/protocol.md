@@ -33,7 +33,7 @@ All responses are JSON unless noted. `id` is a member id. Requests are read with
 | `POST /unlock` | body `{password}` | see section 2 |
 | `GET /state` | | The band state (section 5). Served from a cached string, no message-thread wait. |
 | `GET /params` | `id` | Full description of the member's plugin: `{id, plugin, params:[{i,name,group,unit,kind:"switch"|"choice"|"knob",default,reads|options}], programs, presets, presetCount, preset, presetEdited, kit..., v, t, count, windowOpen, program}`. 503 `{}` on timeout. |
-| `GET /values` | `id` | The same without the descriptions: `{id, plugin, v:[values 0..1], t:[texts], count, preset, presetEdited, windowOpen, program, kit...}`. |
+| `GET /values` | `id` | The same without the descriptions: `{id, plugin, v:[values 0..1], t:[texts], count, preset, presetEdited, page, windowOpen, program, kit...}`. `page` (every plugin but Superior Drummer) is the number of the page the plugin's own window shows, which only the Neural DSP plugins say, and -1 otherwise; read only, and nothing on the phone page uses it yet (architecture section 6, "The plugin's page"). |
 | `GET /shot` | `id`, `k` | JPEG of the plugin's own view on the Mac, in its own window or while it stands on the Stage (max 1400 px wide), 404 if it is showing in neither. |
 | `GET /kitchoices` | `id`, `box` | Superior Drummer: `{label, box, choices:[{drum,name,maker,current}]}` |
 | `GET /drummap` | `id` | Superior Drummer notes, curves, hi-hat pedal, the player's own kit, `result` of the last drum change (`{tag, ok, message, ms}`), recent `hits`. Test copies add `stateReads`, `stateWrites`. |

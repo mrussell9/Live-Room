@@ -1,5 +1,6 @@
 #include "StudioView.h"
 #include "../StageArt.h"
+#include "../Presets.h"
 
 /*  A developer's aid, only in a test copy (LIVEROOM_DATA_DIR set) started with LIVEROOM_STUDIO_TEST=<folder>.
 
@@ -587,6 +588,33 @@ private:
                 const auto name = w.joinIntoString (" ", 3).trim();
                 lastMove = engine.putEditedBack (*m, &name) ? "back" : "nothing";
             }
+        }
+        else if (verb == "page")
+        {
+            // page <instrument id> pedals|amp|<number>: Engine::showPluginPage, or the page with that number as it is
+            // (presets::showPage, for finding out which number is which page)
+            auto* m = engine.find (w[1].getIntValue());
+
+            if (m == nullptr || m->processor() == nullptr)
+                return "no running plugin there: " + w[1] + "\n";
+
+            if (w[2] == "pedals" || w[2] == "amp")
+                lastMove = engine.showPluginPage (*m, w[2] == "amp" ? PluginPage::amp : PluginPage::pedals) ? "shown" : "nothing";
+            else
+                lastMove = presets::showPage (*m->processor(), w[2].getIntValue()) ? "shown" : "nothing";
+        }
+        else if (verb == "arrived")
+        {
+            // arrived <instrument id> <file>: the state the plugin arrived with (Member::arrivedState; an empty line if
+            // none is held) and its state now, one to a line, as a saved band writes a state
+            auto* m = engine.find (w[1].getIntValue());
+
+            if (m == nullptr || m->processor() == nullptr)
+                return "no running plugin there: " + w[1] + "\n";
+
+            MemoryBlock now;
+            m->processor()->getStateInformation (now);
+            File (w[2]).replaceWithText (m->arrivedState.toBase64Encoding() + "\n" + now.toBase64Encoding() + "\n");
         }
         else if (verb == "undomove")
         {

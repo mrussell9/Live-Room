@@ -1814,6 +1814,7 @@ String Remote::describePlugin (Engine& engine, int memberId, bool full)
         const auto loaded = presets::statusOf (*processor, onDisk);
         set (root, "preset", loaded.index);
         set (root, "presetEdited", loaded.edited);
+        set (root, "page", loaded.page);   // (which page of its own window a Neural DSP plugin shows: presets::pageOf; -1 unknown)
     }
 
     Array<var> values, texts;

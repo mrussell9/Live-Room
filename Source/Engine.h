@@ -425,6 +425,9 @@ struct KeptSettings
     for "the same plugin" in kept settings and in Engine::loadPluginAgain's search for a plugin in another folder. */
 bool isSamePlugin (const PluginDescription&, const PluginDescription&);
 
+/** A page of a plugin's own window that the Stage can ask for (Engine::showPluginPage). */
+enum class PluginPage { pedals, amp };
+
 /*  The settings an instrument's plugin had just before a preset was loaded over them, when they would otherwise have
     been lost: they matched no preset, or the preset they came from had been changed (Member::edited,
     Engine::keepEdited, Engine::putEditedBack). `name`: the preset they were edited from, empty if they matched none.
@@ -486,7 +489,8 @@ struct Member
 
     /*  The plugin's whole state as it was once it had loaded, when it arrived with no settings given (a plugin newly
         chosen; not one from a band, a scene, a saved player or the kept settings). Empty otherwise, and from the
-        first time the state is found to differ. While the state is still exactly this, nobody has changed anything:
+        first time the state is found to differ. While the state is still this (exactly, or but for what is not a
+        setting: presets::sameButPage), nobody has changed anything:
         what looks edited is what the plugin did by itself (Superior Drummer arrives with its default kit marked as
         changed), and Engine::keepEdited keeps nothing. Set where the plugin arrives (Engine::assignPlugin), cleared
         by keepEdited and clearPlugin. */
@@ -837,7 +841,7 @@ public:
         (syncDrumSettings), since loading a kit writes that copy into the plugin. Reads the settings on the message
         thread, as a save does, and may be called with the plugin's editor showing and while a take is recorded
         (it changes nothing in the plugin). False, and nothing kept: no running plugin, it gave no settings, or
-        the settings are still exactly the ones the plugin arrived with by itself (Member::arrivedState: nobody
+        the settings are still the ones the plugin arrived with by itself (Member::arrivedState: nobody
         has changed anything, so there is nothing of anybody's to put back).
         If the load then fails, the caller puts the set that was in Member::edited before this call in its place
         again (it copies it first), so that an older set is not lost to a load that did nothing. Message thread
@@ -872,6 +876,18 @@ public:
         in: a kit load makes it read samples from disk while the take runs. A phone's `kitDrum` asks here too (one
         drum's samples); `kitLevel` does not (a level, nothing loads). Message thread only. */
     bool presetLoadAllowed (const Member&) const;
+    /** Has the instrument's plugin show that page of its own window (the Stage: a click on a player's pedals or amp).
+        Neural DSP plugins only (presets::pageNumber knows their pages): the page is a field in the plugin's state,
+        changed there and handed back as a preset load hands settings back. True: the plugin is on that page (it
+        already was, or has been handed it). False, and nothing touched: no running plugin, a plugin whose pages
+        Live Room doesn't know, a state that can't be read, or while the band is recorded or counted in and the
+        page would have to change (the state is not touched during a take: the caller opens the plugin on whatever
+        page it shows). A plugin whose window, once made, does not follow the page all the way (Nolly:
+        presets::openWindowFollowsPage) has its editor let go first, unless it is in its own window, and the place
+        that shows it makes it again on the page (about a tenth of a second). Not a change of settings: no touch(),
+        nothing kept, and Engine::keepEdited's comparison with the state a plugin arrived with leaves the page out.
+        Message thread only. */
+    bool showPluginPage (Member&, PluginPage);
     bool pretendTake = false;            // a test copy only (Remote's `pretendTake`): pluginChangesAllowed answers as during a take, with no take and no audio device needed
     double lastSaveMs = 0.0;             // how long the last save() took on the message thread (a test copy's /state says it)
     void clearPlugin (Member&);
