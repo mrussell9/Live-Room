@@ -128,22 +128,22 @@ function ampView(){
 }
 function side(){
  const miss=F=='missing', empty=F=='empty';
- const sub=empty?'<small class="grey">No amp sound yet</small>':miss?'<small class="warn">Not on this computer</small>':'<small>Built-in amp · 2 x 12</small>';
- return `<div class="sec"><h4>Instruments</h4><div class="it is"><span class="th"><svg width="30" height="30" viewBox="0 0 30 30"><path d="M20 2l2 2-7 9a6 6 0 1 1-4 3z" fill="#c98f4c" stroke="#222"/></svg></span><div><b>Electric</b><small>${F=='empty'?'Built-in amp':'Crunch'}</small></div><span class="r"><span class="dot"></span> Live</span></div>
+ const sub=empty?'<small class="grey">No amp sound yet</small>':miss?'<small class="warn">Crunch is missing</small>':'<small>Crunch · 2 x 12</small>';
+ return `<div class="sec"><h4>Instruments</h4><div class="it is"><span class="th"><svg width="30" height="30" viewBox="0 0 30 30"><path d="M20 2l2 2-7 9a6 6 0 1 1-4 3z" fill="#c98f4c" stroke="#222"/></svg></span><div><b>Electric</b><small>Neural Amp Modeler</small></div><span class="r"><span class="dot"></span> Live</span></div>
   <div class="it"><span class="th"><svg width="30" height="30" viewBox="0 0 30 30"><rect x="11" y="3" width="8" height="13" rx="4" fill="#888"/><rect x="14" y="16" width="2" height="11" fill="#666"/></svg></span><div><b>Mic</b><small style="color:var(--lr-warn)">No input chosen</small></div><span class="r"><span class="dot" style="background:var(--lr-warn)"></span> Live</span></div></div>
  <div class="sec"><div class="row" style="margin:0"><label>Input</label><span class="sel">Input 1</span></div><div class="row"><label></label><div class="met"><div style="width:58%;height:100%;background:var(--lr-meter-lo)"></div></div></div>
   <div class="row"><label>Headphones</label><span class="sel">Outputs 1-2 (stereo)</span></div></div>
  <div class="sec"><h4>Sound</h4>
   ${miss?`<div class="warn" style="font-size:12px;margin-bottom:8px">Yash's electric is silent: the amp sound Crunch is not on this computer. <span class="link" style="color:var(--lr-warn)">Find the file...</span></div>`:''}
-  <div class="card"><span class="th" style="width:84px;height:60px">${icon.amp}</span><div><b>${F=='empty'?'Built-in amp':'Crunch'}</b>${sub}</div></div>
-  <div style="display:flex;gap:8px;margin-top:10px"><button class="b" style="flex:1;justify-content:center">Close amp</button><button class="b">Change...</button></div>
+  <div class="card"><span class="th" style="width:84px;height:60px">${icon.amp}</span><div><b>Neural Amp Modeler</b>${sub}</div></div>
+  <div style="display:flex;gap:8px;margin-top:10px"><button class="b" style="flex:1;justify-content:center">Close Neural Amp Modeler</button><button class="b">Change...</button></div>
   <div class="row"><label>Preset</label><span class="sel" style="min-width:0;padding-right:24px">${empty?'No preset':'Crunch rhythm<i>edited</i>'}</span>${empty?'':'<button class="b" style="padding:0 6px;flex:none">‹</button><button class="b" style="padding:0 6px;flex:none;margin-left:-4px">›</button>'}</div>${empty||F=='preset'?'':'<div class="row" style="margin-top:4px"><label></label><span class="link">Save as a new preset...</span></div>'}
   ${F=='preset'?`<div class="row"><label></label><span class="link">Put my edited Clean bright back</span></div>`:''}</div>
  <div class="sec"><h4>Yash</h4><div class="row" style="margin:0"><label>Name</label><span style="flex:1;height:24px;padding:0 8px;border:1px solid var(--lr-line);border-radius:3px;background:var(--lr-bg-0);display:flex;align-items:center">Yash</span></div></div>
  ${F=='preset'?`<div class="menu" style="left:8px;top:356px"><div>Put my edited Clean bright back</div><hr><div>Clean bright</div><div class="on">Crunch rhythm &nbsp;✓</div><div>Lead</div><hr><div>Save changes to Crunch rhythm</div><div>Save as a new preset...</div></div>`:''}`;
 }
 const help={amp:'<b>Gain</b> How hard your guitar hits the amp. More gives more grit, as far as this amp sound goes. · 6.5',pedals:'<b>Boost on</b> Click the footswitch to turn it off.',cab:'<b>Mic position</b> Where the microphone points at the speaker. Middle: brighter. Edge: warmer.',
- empty:'<b>Built-in amp</b> No amp sound yet. Add amp sounds, or drop .nam files on this page.',list:'<b>Crunch</b> Yash\'s electric plays through Crunch. Up and Down try others.',add:'<b>Add 3 amp sounds</b> Checking each file. A file Live Room cannot play is left out, with the reason.',
+ empty:'<b>Neural Amp Modeler</b> No amp sound yet. Add amp sounds, or drop .nam files on this page.',list:'<b>Crunch</b> Yash\'s electric plays through Crunch. Up and Down try others.',add:'<b>Add 3 amp sounds</b> Checking each file. A file Live Room cannot play is left out, with the reason.',
  preset:'<b>Preset</b> Everything on the three pages, saved. The band\'s presets: every player can use them.',missing:'<b>Yash\'s electric is silent</b> Its amp sound is not on this computer. Find the file...'}[F];
 function desk(){return `<div class="win">
  <div class="bar shell"><span style="display:flex;gap:7px;margin-right:6px">${['#ff5f57','#febc2e','#28c840'].map(c=>`<i style="width:12px;height:12px;border-radius:50%;background:${c}"></i>`).join('')}</span><span class="tab on">Stage</span><span class="tab">Mixes</span><span class="tab">Studio</span><span class="g"></span><span class="grey">● Not recording</span><span style="color:var(--lr-warn)">● MacBook Air Speakers · 48 kHz</span><span class="b">0.0 dB</span></div>
@@ -154,7 +154,7 @@ function desk(){return `<div class="win">
  <div class="help">${help}</div></div>`}
 function phone(){return `<div style="width:390px;height:844px;margin:0 auto;background:#16181c;color:#eee;font:15px -apple-system,sans-serif;overflow:hidden;padding:14px 16px">
  <div style="display:flex;align-items:center"><b style="letter-spacing:.14em;font-size:13px">LIVE ROOM</b><span style="margin-left:auto;border:1px solid #444;border-radius:10px;padding:6px 12px;font-size:13px">‹ Back</span></div>
- <h2 style="margin:12px 0 0;font-size:24px">Crunch</h2><div style="color:#999;font-size:13px">Yash · Electric · Built-in amp</div>
+ <h2 style="margin:12px 0 0;font-size:24px">Neural Amp Modeler</h2><div style="color:#999;font-size:13px">Yash · Electric · Crunch</div>
  <div style="display:flex;gap:8px;margin:12px 0"><span style="background:#262a31;border-radius:10px;padding:10px 14px">‹</span><span style="flex:1;background:#262a31;border-radius:10px;padding:6px 14px"><b>Crunch rhythm</b><div style="color:#6ab0f0;font-size:10px;letter-spacing:.1em">EDITED</div></span><span style="background:#262a31;border-radius:10px;padding:10px 14px">›</span></div>
  <div style="background:#1f2228;border-radius:14px;padding:12px 14px"><div style="font-size:12px;color:#999;letter-spacing:.08em">INPUT LEVEL</div><div style="height:6px;background:#0e0f11;border-radius:3px;margin:8px 0;position:relative"><div style="position:absolute;left:52%;width:28%;top:0;bottom:0;outline:1px solid #3fbf5f"></div><div style="width:64%;height:100%;background:#36b556;border-radius:3px"></div></div>
  <div style="display:flex;align-items:center;gap:10px;margin-top:8px"><span>Gate</span><span class="sw on"></span><div style="flex:1;height:4px;background:#0e0f11;border-radius:2px"><div style="width:30%;height:100%;background:#e0a44c"></div></div></div>

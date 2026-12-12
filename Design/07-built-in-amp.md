@@ -4,7 +4,7 @@ Phase 3 of `docs/nam-plan.md`, with the owner's answers in its section 8a. Mocku
 
 **Status:** proposed on 2026-12-12 and reviewed by the beginner-advocate the same day (A15 lists what changed). Revised the same day after the owner saw the mockup: the amp has no name (A12, A14.1), and its pictures are photoreal renders (A16). The engine is being built by plugin-host now. **Nothing here may be drawn before the engine part behind it exists** (A13 lists what each part needs).
 
-**It has no name** (the owner, 2026-12-12: "why are we naming it?"). Where a plugin's name would go it is described plainly as **Built-in amp**, words for what it is, not a product name. Where the app says what is loaded, the amp sound's own name ("Crunch") does the work. In this spec, "the amp" means this built-in plugin, and "an amp sound" means one `.nam` file.
+**Its name is Neural Amp Modeler**, the name of what it is (the owner, 2026-12-12: "Shouldn't the plugin list just say NAM or Neural Amp Modeler or something"). It is not given a Live Room product name. It is listed like every other plugin: its name, then a grey maker line, **"Built in · plays .nam amp sounds"**. The name also helps players recognise the `.nam` files they add. **NAM** is used only where space is tight (A12). In this spec, "the amp" means this built-in plugin, and "an amp sound" means one `.nam` file.
 
 ---
 
@@ -21,7 +21,7 @@ Everything in `03-stage.md` U and T holds. The amp opens where every plugin open
 
 | Way in | Opens on |
 |---|---|
-| **Open amp** on the sidebar's Sound card, a double-click on the player in the live room, **Sound** on their card | The page the player last looked at in this run of the app, else **Amp** |
+| **Open Neural Amp Modeler** on the sidebar's Sound card, a double-click on the player in the live room, **Sound** on their card | The page the player last looked at in this run of the app, else **Amp** |
 | In the equipment room, a click on the **head** | **Amp** |
 | In the equipment room, a click on the **pedals** | **Pedals** |
 | In the equipment room, a click on the **cab** | **Cab** (new: the cab is a piece of its own; plan 3.2) |
@@ -243,15 +243,21 @@ A band file can come from another computer without its sounds (plan 2.4). In tha
 
 ## A10. The sidebar and the plugin list
 
-- **The plugin list (T5):** the built-in amp is the first row under "Made for electric" (and bass). Picture: the plain head. The row reads **Built-in amp**, with the grey line "Plays amp sounds you add." While the band has no amp sounds yet: "No amp sounds yet: until then, the guitar as it comes in." Never "missing on this Mac". No maker is shown (there is none).
-- **Choosing it** works like any plugin: T6's kept settings, **Put ... back**. The help line says "The sound changed: the built-in amp, Crunch."
-- **The instrument's row** in the sidebar shows the amp sound where other plugins show their name: "Electric / Crunch".
-- **The Sound card:** the rendered head on its cab (A16). The first line is the amp sound, **Crunch**; below it, in place of the maker, "Built-in amp · 2 x 12". Then **Open amp** (**Close amp** while it shows), **Change...** and the Preset row. With no amp sound: **Built-in amp**, and below it, in grey, "No amp sound yet".
+- **The plugin list (T5):** the built-in amp is the first row under "Made for electric" (and bass). Picture: the plain head. The row reads **Neural Amp Modeler**, with the grey maker line "Built in · plays .nam amp sounds", the same pattern as every other row (name, then maker). While the band has no amp sounds yet the grey line reads "Built in · no amp sounds yet". Never "missing on this Mac".
+- **Choosing it** works like any plugin: T6's kept settings, **Put ... back**, "The sound changed: Neural Amp Modeler."
+- **The instrument's row** in the sidebar shows the plugin's name as for any plugin: "Electric / Neural Amp Modeler".
+- **The Sound card:** the rendered head on its cab (A16). The name, **Neural Amp Modeler**, and below it, where other plugins have their maker, what is loaded: "Crunch · 2 x 12" (with no amp sound: "No amp sound yet", in grey). Then **Open Neural Amp Modeler** (**Close Neural Amp Modeler** while it shows), **Change...** and the Preset row.
+- **Credits** (03 P10, Live Room > Credits...) gains a section, **The amp**, read from the amps' `credits.json` (plan 4.1), with the licence notices the code's licences require. Each entry: what it is in our words, the author, the licence, and the full licence text behind a disclosure:
+  - **NeuralAmpModelerCore**: "Runs the amp sounds." Steven Atkinson and contributors. MIT. The copyright line exactly as in the LICENSE file of the pinned version (v0.6.2).
+  - **nlohmann/json**: "Reads the amp sound files." Niels Lohmann. MIT (if it arrives inside Core's tree, plan 1).
+  - **Eigen**: "The arithmetic behind the amp." The Eigen authors. MPL-2.0, unmodified, with a link to its source.
+  - Each amp sound or cab that comes with Live Room, if any (plan 4.1).
+  architect keeps the licence table (plan 1); plugin-host checks the names and copyright lines against the pinned sources.
 - **How it looks (picture only)** in the instrument's row is unchanged: it is the guitar's picture. The head's look belongs to the amp sound (A5), and there is no **Amp colour** for this amp (plan 3.2).
 
 ## A11. The phone, briefly
 
-The phone's plugin page (the one reached by **Edit Tone King Imperial MKII X ›** today) becomes **Edit amp ›**, and the page's title is the amp sound, **Crunch**, with "Yash · Electric · Built-in amp" under it. Its layout uses the same parts as the current phone pages (`Design/04-mixer-and-phone.md`):
+The phone's plugin page (the one reached by **Edit Tone King Imperial MKII X ›** today) becomes **Edit Neural Amp Modeler ›**, and the page's title is **Neural Amp Modeler**, with "Yash · Electric · Crunch" under it. Where a phone row is narrow (the player list's one-line rows) it says **NAM**. Its layout uses the same parts as the current phone pages (`Design/04-mixer-and-phone.md`):
 
 - At the top, the preset with ‹ › and EDITED, as today.
 - **Input level** (meter only), then **Gate** (on/off and a slider) and **Output level** (a slider).
@@ -259,7 +265,7 @@ The phone's plugin page (the one reached by **Edit Tone King Imperial MKII X ›
   - **Pedals:** Boost on/off, Drive, Tight.
   - **Amp:** the amp sound as a list to pick from (names with their small head picture), then the six sliders with **Volume first**, then Gain, Bass, Middle, Treble, Presence.
   - **Cab:** the cab as a list, Cab on/off, and Mic position as a three-way switch.
-- **Adding sounds is the computer's.** The phone's empty state reads: "No amp sounds yet. Add them on the computer: Yash's gear, Open amp, Add amp sounds..."
+- **Adding sounds is the computer's.** The phone's empty state reads: "No amp sounds yet. Add them on the computer: Yash's gear, Open Neural Amp Modeler, Add amp sounds..."
 - A missing sound is said in the same words as on the desktop.
 
 Protocol: `amps`, `cabs`, `amp`, `cab`, `mic`, `ampSound`, `cabSound` (plan 2.8). mobile-app draws it in phase 6.
@@ -270,7 +276,7 @@ Protocol: `amps`, `cabs`, `amp`, `cab`, `mic`, `ampSound`, `cabSound` (plan 2.8)
 
 | Use | Means | Do not use |
 |---|---|---|
-| **Built-in amp** | A plain description, not a name: the amp that comes with Live Room, offered first to guitars and basses. Plays amp sounds and cabs that players add. Shown only where a plugin's name would go; where the app says what is loaded, the amp sound's name is used ("Crunch"). Buttons say **Open amp**, **Close amp**, **Edit amp** | Live Room Amp, any product name, NAM, Neural Amp Modeler (except in Credits), "our amp" |
+| **Neural Amp Modeler** (**NAM** where space is tight) | The amp built into Live Room, under the name of what it is (the open-source NeuralAmpModelerCore). Offered first to guitars and basses. Plays amp sounds (.nam) and cabs that players add. Its maker line: "Built in · plays .nam amp sounds". **NAM** only where a row is too narrow for the full name, such as the phone's narrow rows | Live Room Amp, "Built-in amp" as a name, "our amp" |
 | **Amp sound** | One `.nam` file: a recording of one real amp at one setting. The band's, chosen on the Amp page. "amp sound files (.nam)" where the file type must be named | Model, capture, profile, NAM, tone |
 | **Cab** | One `.wav` file: a recording of a speaker cabinet through a microphone. Chosen on the Cab page. **Cab off**: the amp sound plays without one | IR, impulse response, cabinet sim, speaker |
 | **Mic position** | Where the cab's microphone points at the speaker: **Middle**, **Halfway**, **Edge**, as many as the cab has files for | Mic placement, cap, cone, distance |
@@ -285,7 +291,7 @@ Protocol: `amps`, `cabs`, `amp`, `cab`, `mic`, `ampSound`, `cabSound` (plan 2.8)
 | **No amp sound yet**, **No cab yet** | The empty states. Never orange: the amp plays | Error, missing (for this case) |
 | **Find the file...** | For a sound the band file names but this computer does not have | Relink, locate |
 
-**Words that do not appear:** NAM, model, capture, IR, impulse response, A1, A2, Lite, Full, calibration, dBu, threshold, fingerprint and `gear_type`. Credits names Neural Amp Modeler and its licence.
+**Words that do not appear:** NAM (except as the short name, above), model, capture, IR, impulse response, A1, A2, Lite, Full, calibration, dBu, threshold, fingerprint and `gear_type`. Credits carries the notices (A10, Credits).
 
 **One exception:** the Cab page's help says "(other apps call these IRs)", once. It is never used as the app's own name.
 
@@ -311,7 +317,7 @@ Protocol: `amps`, `cabs`, `amp`, `cab`, `mic`, `ampSound`, `cabSound` (plan 2.8)
 
 ## A14. Open for the owner
 
-1. **The name. Decided by the owner, 2026-12-12:** no name ("why are we naming it?"). It is described as **Built-in amp**, and the amp sound's own name says what is loaded (A10, A12).
+1. **The name. Decided by the owner, 2026-12-12:** first no Live Room name ("why are we naming it?"), then: "Shouldn't the plugin list just say NAM or Neural Amp Modeler or something". It is **Neural Amp Modeler**, NAM where space is tight, with the maker line "Built in · plays .nam amp sounds" (A10 to A12).
 2. **Heads** (A16 gives the stage-artist's brief for them). One look per amp sound is impossible, because players add the sounds. The proposal is **four heads**: plain, bright (a clean amp's look), dark (a high-gain look) and bass, plus **four cabs**: 1 x 12, 2 x 12, 4 x 12 and bass 4 x 10. A player picks the head for each sound they add. More heads cost more pictures.
 3. **The picture budget** (plan 4.2): 25 MB for the rooms and 12 MB for the page. The page needs each head and cab front on, large, once, plus a pedal and a background. With four heads and four cabs that should fit in 12 MB, to be confirmed by the stage-artist.
 4. **Where to find sounds. Decided by the owner, 2026-12-12:** "We do not need to tell them where to get them just that they don't have any." No website and no search words: the empty card says only that there are no amp sounds (or cabs) yet, with the Add button (A6).
@@ -338,7 +344,7 @@ All fifteen points were taken, point 1 then undone by the owner's decision on A1
 | 13 | The first sound's confirmation | Said on the page under the chooser for 4 s, as well as in the help line (A7) |
 | 14 | Button names | **Add amp sounds...** and **Add cabs...** everywhere (A5 to A7, A11, A12) |
 | 15 | The phone | Volume first among the sliders (A11, mockup) |
-| | **After the owner saw the mockup (2026-12-12)** | The name went: "Built-in amp" where a plugin name goes, the amp sound's name elsewhere (A10 to A12). The flat drawn gear is retired; the page waits for the renders of A16 |
+| | **After the owner saw the mockup (2026-12-12)** | No Live Room name: it is listed as **Neural Amp Modeler** (NAM where tight), maker line "Built in · plays .nam amp sounds", with a Credits entry for NeuralAmpModelerCore and its libraries (A10 to A12, A14.1). The flat drawn gear is retired; the page waits for the renders of A16 |
 
 ## A16. The page's pictures: the brief for stage-artist
 
