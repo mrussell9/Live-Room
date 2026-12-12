@@ -8,7 +8,11 @@
 #               3. with the editor kept but not in view; 4. during a take (pretended) nothing is touched;
 #               5. a newly chosen plugin whose page was turned is still "as it arrived": its first preset keeps
 #               nothing; 6. a scene recalled after a page was turned leaves the settings and the edited set alone
-#               (Engine::readMember). Pictures go to --out and have to be looked at; the numbers are checked
+#               (Engine::readMember); 7. what is heard meanwhile: a tone through each plugin while its page is
+#               turned five times. Tone King's and Nolly's stays whole. Darkglass Ultimate goes silent for 62 to
+#               83 ms at each turn (it does with any settings handed to it): the owner accepted that on
+#               2026-12-11, to revisit if it bothers the band, so it is printed and not checked; that Darkglass
+#               turns is checked. Pictures go to --out and have to be looked at; the numbers are checked
 #               from /values.
 #   --sound     What the player hears across a page turn, measured (nothing is heard: the copy is muted, a made-up
 #               tone stands in for the input and the Main mix is kept in memory), and late blocks with six amps.
@@ -154,6 +158,54 @@ def gone_for(times_before, seconds=4.0):
         time.sleep(0.03)
     return False, seconds, plug()
 
+# ---- the sound, measured: a made-up tone in place of an instrument's input, the Main mix kept in memory (the copy is muted)
+import math
+def audio(): return lr.get('/state')['studio']
+def db(x): return 20 * math.log10(max(x, 1e-9))
+def only(i):
+    for r in rigs().values(): lr.cmd(a='mute', id=r['id'], on=r['id'] != i)
+def tone(i, f, level=0.1): lr.studio('signal', member=i, mode='sine', level=level, frequency=f, period=1, delay=0, wait=0.3)
+def quiet(i): lr.studio('signal', member=i, mode='off', period=1, delay=0, wait=0.2)
+def kept_while(seconds, work):
+    f = lr.WORK + '/page-sound.wav'
+    if os.path.exists(f): os.remove(f)
+    lr.studio('capture', always=True, seconds=seconds + 3.0, wait=0.3); t0 = time.time(); work()
+    time.sleep(max(0.0, seconds - (time.time() - t0))); lr.studio('capture', file=f, wait=0.8)
+    try: return list(lr.readwav(f)[0])
+    except Exception: return []
+def account(x, period, ref=None):
+    """the level in windows of one period, and each sample against the one a period before"""
+    x = x[period * 20:len(x) - period * 4]   # (the first and last moments of the keeping are not the plugin's)
+    if len(x) < period * 100: return None
+    env = [math.sqrt(sum(v * v for v in x[i:i + period]) / period) for i in range(0, len(x) - period, period)]
+    mid = sorted(env)[len(env) // 2]; peak = max(abs(v) for v in x)
+    jump = [abs(x[i] - x[i - period]) for i in range(period, len(x))]
+    out = dict(level=db(mid), peak=db(peak), low=db(min(env) / max(mid, 1e-9)), high=db(max(env) / max(mid, 1e-9)), jump=db(max(jump) / max(peak, 1e-9)), seconds=len(x) / RATE)
+    base = ref or out
+    floor = 10 ** ((base['jump'] + 6) / 20) * peak           # twice the largest jump of the quiet stretch
+    events = []
+    for i, j in enumerate(jump):
+        if j > floor and (not events or i - events[-1][1] > RATE // 20): events.append([i, i, j])
+        elif j > floor: events[-1][1] = i; events[-1][2] = max(events[-1][2], j)
+    out['events'] = [(round((a + period) / RATE, 2), round(1000.0 * (b - a) / RATE, 1), round(db(j / max(peak, 1e-9)), 1)) for a, b, j in events]
+    dips = []; run_ = 0
+    for e in env + [mid]:
+        if e < mid * 0.708: run_ += 1
+        else:
+            if run_: dips.append(round(1000.0 * run_ * period / RATE, 1))
+            run_ = 0
+    out['dips'] = dips
+    return out
+def told(name, a):
+    if a is None: say('      %-30s nothing kept' % name); return
+    say('      %-30s %4.1f s at %6.1f dB (peak %5.1f): level from %+5.2f to %+5.2f dB of its middle; stretches 3 dB or more down: %s; largest jump against a period before %6.1f dB of the peak; jumps over twice the quiet stretch\'s: %d%s'
+        % (name, a['seconds'], a['level'], a['peak'], a['low'], a['high'], a['dips'] or 'none', a['jump'], len(a['events']), (' at ' + ', '.join('%.2f s (%.1f ms, %.1f dB)' % e for e in a['events'][:14])) if a['events'] else ''))
+def state_of(i):
+    """the plugin's whole state as a saved band writes it (the band is saved now)"""
+    save_now(); root = ET.parse(lr.DATA + '/session.xml').getroot()
+    return {int(m.get('id')): m.get('state') for m in root.findall('Member')}[i]
+RATE, PERIOD = 48000, 200   # (the tone has a whole number of samples to a period; RATE is read from the copy)
+
 if not any(a in sys.argv for a in ('--observe', '--nolly', '--states', '--fresh', '--sound')):
     os.makedirs(OUT, exist_ok=True); before = shared(); pid = None
     try:
@@ -231,6 +283,30 @@ if not any(a in sys.argv for a in ('--observe', '--nolly', '--states', '--fresh'
         lr.cmd(a='param', id=G, i=REVERB, v=to2, wait=0.5); lr.cmd(a='scene', n=0, wait=1.0); v = lr.get('/values?id=%d' % G)
         check('Reverb turned again and the scene recalled: the scene\'s settings are handed over (Reverb back, the page the scene was saved on) and the set is gone',
               abs(v['v'][REVERB] - to) < 0.01 and v.get('page') == was and kept(G) == (False, ''), (v['v'][REVERB], v.get('page'), kept(G)))
+        say('\n== 7. what is heard while a page is asked for: a tone through each, the Main mix kept (nothing is heard: the copy is muted)')
+        st = audio(); RATE = int(st.get('deviceRate') or 48000); F = RATE / PERIOD
+        lr.cmd(a='preset', id=N, n=0, wait=1.5)   # (Nolly's Default again: the preset part 5 loaded moves the level by itself, a decibel either way, which would hide a small dip)
+        def asks(i): return lambda: run('wait 500', *(['do engine page %d pedals' % i, 'wait 500', 'do engine page %d amp' % i, 'wait 500'] * 2 + ['do engine page %d pedals' % i, 'wait 500']))   # (five, so that a page that turns ends on the other one)
+        def whole(a, still): return a is not None and not a['dips'] and not a['events'] and a['low'] > still['low'] - 0.5 and a['high'] < still['high'] + 0.5
+        for plugin, i in ((DG, B), (TK, G), (NO, N)):
+            lr.cmd(a='volume', id=i, db=-24, wait=0.2)   # (far below the Main mix's limiter, which would level a dip out)
+            only(i); tone(i, F); time.sleep(2.0); say('   %s (the instrument at %s dB)' % (plugin, rigs()[i].get('db')))
+            still = account(kept_while(4.0, lambda: None), PERIOD); told('nothing done', still)
+            ok = still is not None and still['level'] > -80 and still['low'] > -1 and still['high'] < 1 and still['jump'] < -20
+            # (state_of saves the band by moving the first instrument's level and putting it at 0 dB: Tone King, the first, is
+            # measured 24 dB louder from here on, still 14 dB under full scale; its level within each stretch is what counts)
+            engine('page %d amp' % i); before_, p0 = state_of(i), page(i); a = account(kept_while(4.5, asks(i)), PERIOD, still); told('a page asked for five times', a); after_ = state_of(i)
+            turned = page(i) != p0 and after_ != before_
+            if plugin == DG:
+                # Darkglass goes silent for a moment whenever it is handed settings, a page among them. The owner accepted that
+                # on 2026-12-11 (to revisit if it bothers the band): measured and printed here, not held against it.
+                check('Darkglass: a tone comes out steady and its page is turned five times (from %s it ends on %s). Each turn silences it: %s ms 3 dB or more down (accepted by the owner, 2026-12-11; printed, not checked)' % (p0, page(i), a and a['dips']),
+                      ok and a is not None and turned, (ok, p0, page(i)))
+            else:
+                check('%s: a tone comes out steady, its page is turned five times (from %s it ends on %s) and the tone stays whole (no gap, no dip, no jump)' % (plugin, p0, page(i)),
+                      ok and whole(a, still) and turned, (ok, a and (a['low'], a['high'], a['dips'], a['events'][:3]), p0, page(i)))
+            quiet(i)
+        for r in rigs().values(): lr.cmd(a='mute', id=r['id'], on=False)
         check('the copy is alive at the end', subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()[:1] not in ('', 'Z'))
     finally:
         lr.stop()
@@ -376,47 +452,6 @@ if '--sound' in sys.argv:
     #   b. six amps at once (two of each), all with a tone, Nolly in view: late blocks, underruns and the slowest
     #      block over 15 s with nothing done and over thirty page turns, three times by turns, at the copy's block
     #      size and at 64 samples.
-    import math
-    def audio(): return lr.get('/state')['studio']
-    def db(x): return 20 * math.log10(max(x, 1e-9))
-    def only(i):
-        for r in rigs().values(): lr.cmd(a='mute', id=r['id'], on=r['id'] != i)
-    def tone(i, f, level=0.1): lr.studio('signal', member=i, mode='sine', level=level, frequency=f, period=1, delay=0, wait=0.3)
-    def quiet(i): lr.studio('signal', member=i, mode='off', period=1, delay=0, wait=0.2)
-    def kept_while(seconds, work):
-        f = lr.WORK + '/page-sound.wav'
-        if os.path.exists(f): os.remove(f)
-        lr.studio('capture', always=True, seconds=seconds + 3.0, wait=0.3); t0 = time.time(); work()
-        time.sleep(max(0.0, seconds - (time.time() - t0))); lr.studio('capture', file=f, wait=0.8)
-        try: return list(lr.readwav(f)[0])
-        except Exception: return []
-    def account(x, period, ref=None):
-        """the level in windows of one period, and each sample against the one a period before"""
-        x = x[period * 20:len(x) - period * 4]   # (the first and last moments of the keeping are not the plugin's)
-        if len(x) < period * 100: return None
-        env = [math.sqrt(sum(v * v for v in x[i:i + period]) / period) for i in range(0, len(x) - period, period)]
-        mid = sorted(env)[len(env) // 2]; peak = max(abs(v) for v in x)
-        jump = [abs(x[i] - x[i - period]) for i in range(period, len(x))]
-        out = dict(level=db(mid), peak=db(peak), low=db(min(env) / max(mid, 1e-9)), high=db(max(env) / max(mid, 1e-9)), jump=db(max(jump) / max(peak, 1e-9)), seconds=len(x) / RATE)
-        base = ref or out
-        floor = 10 ** ((base['jump'] + 6) / 20) * peak           # twice the largest jump of the quiet stretch
-        events = []
-        for i, j in enumerate(jump):
-            if j > floor and (not events or i - events[-1][1] > RATE // 20): events.append([i, i, j])
-            elif j > floor: events[-1][1] = i; events[-1][2] = max(events[-1][2], j)
-        out['events'] = [(round((a + period) / RATE, 2), round(1000.0 * (b - a) / RATE, 1), round(db(j / max(peak, 1e-9)), 1)) for a, b, j in events]
-        dips = []; run_ = 0
-        for e in env + [mid]:
-            if e < mid * 0.708: run_ += 1
-            else:
-                if run_: dips.append(round(1000.0 * run_ * period / RATE, 1))
-                run_ = 0
-        out['dips'] = dips
-        return out
-    def told(name, a):
-        if a is None: say('      %-30s nothing kept' % name); return
-        say('      %-30s %4.1f s at %6.1f dB (peak %5.1f): level from %+5.2f to %+5.2f dB of its middle; stretches 3 dB or more down: %s; largest jump against a period before %6.1f dB of the peak; jumps over twice the quiet stretch\'s: %d%s'
-            % (name, a['seconds'], a['level'], a['peak'], a['low'], a['high'], a['dips'] or 'none', a['jump'], len(a['events']), (' at ' + ', '.join('%.2f s (%.1f ms, %.1f dB)' % e for e in a['events'][:14])) if a['events'] else ''))
     before = shared(); pid = None
     try:
         f = lr.WORK + '/empty_session.xml'; os.makedirs(lr.WORK, exist_ok=True); open(f, 'w', encoding='utf-8').write(EMPTY)
@@ -453,10 +488,12 @@ if '--sound' in sys.argv:
                 for k in range(4): lr.cmd(a='preset', id=i, n=0, wait=1.0)   # (the preset it is on, loaded again by a phone: the same sound before and after)
             told('its preset loaded again x4 (phone)', account(kept_while(5.5, phone_presets), PERIOD, still))
             a = account(kept_while(11.5, turns(i)), PERIOD, still); told('ten page turns, its window not made', a)
-            say('        (the page went %s -> %s -> ...: now %s)' % (p0, 'the other', page(i)))
+            if plugin != DG:   # (Darkglass's silences are printed above: accepted by the owner on 2026-12-11, to revisit if they bother the band)
+                check('%s: its page turned ten times, the tone stays whole (no stretch 3 dB down, no jump over twice the quiet stretch\'s)' % plugin, a is not None and not a['dips'] and not a['events'], a and (a['dips'], a['events'][:3]))
             do('activate %d' % i, 200); live(); time.sleep(1.5)
             still2 = account(kept_while(4.0, lambda: None), PERIOD, still); told('its window in view, nothing done', still2)
             b = account(kept_while(11.5, turns(i)), PERIOD, still); told('ten page turns, window in view', b)
+            if plugin != DG: check('%s: the same with its window in view' % plugin, b is not None and not b['dips'] and not b['events'], b and (b['dips'], b['events'][:3]))
             quiet(i)
 
         say('\n== b. six amps at once, all with a tone: what the audio thread does meanwhile')

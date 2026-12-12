@@ -880,9 +880,11 @@ public:
         Neural DSP plugins only (presets::pageNumber knows their pages): the page is a field in the plugin's state,
         changed there and handed back as a preset load hands settings back. True: the plugin is on that page (it
         already was, or has been handed it). False, and nothing touched: no running plugin, a plugin whose pages
-        Live Room doesn't know, a state that can't be read, or while the band is recorded or counted in and the
-        page would have to change (the state is not touched during a take: the caller opens the plugin on whatever
-        page it shows). A plugin whose window, once made, does not follow the page all the way (Nolly:
+        Live Room doesn't know, a state that can't be read, a plugin marked as one whose sound a page
+        turn interrupts (presets::pageTurnInterruptsSound: none today; Darkglass Ultimate drops out for 62 to 83 ms
+        at a turn, accepted by the owner on 2026-12-11), or while the band is recorded or counted in and the
+        page would have to change (the state is not touched during a take). In every such case the caller opens
+        the plugin on whatever page it shows. A plugin whose window, once made, does not follow the page all the way (Nolly:
         presets::openWindowFollowsPage) has its editor let go first, unless it is in its own window, and the place
         that shows it makes it again on the page (about a tenth of a second). Not a change of settings: no touch(),
         nothing kept, and Engine::keepEdited's comparison with the state a plugin arrived with leaves the page out.

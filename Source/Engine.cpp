@@ -1917,6 +1917,12 @@ bool Engine::showPluginPage (Member& m, PluginPage page)
     if (wanted < 0)
         return false;
 
+    // A plugin marked as one whose sound a page turn interrupts is never handed a page, nor asked for its state:
+    // nothing is touched. None is marked today (Darkglass goes silent for a moment and the owner accepted it,
+    // 2026-12-11: Presets.cpp's table).
+    if (presets::pageTurnInterruptsSound (m.plugin->name))
+        return false;
+
     const auto showing = presets::pageOf (*p);
 
     if (showing < 0)

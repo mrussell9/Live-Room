@@ -45,6 +45,14 @@ int pageNumber (const String& pluginName, Page);
     its window has to be made after the page is set (looked at: Tests/plugin_page.py --observe, --nolly). */
 bool openWindowFollowsPage (const String& pluginName);
 
+/** Whether this plugin is marked as one whose page is never turned because being handed settings, the page among
+    them, interrupts its sound. Engine::showPluginPage leaves such a plugin alone (it opens on whatever page it
+    shows). A property in the table of known pages in Presets.cpp, the one place to mark a plugin. No plugin is
+    marked today: Darkglass Ultimate does go silent for 62 to 83 ms at each page turn (up to 433 ms with its window
+    in view; Tests/plugin_page.py --sound), which the owner accepted on 2026-12-11, to revisit if it bothers the
+    band. */
+bool pageTurnInterruptsSound (const String& pluginName);
+
 /** The number of the page the plugin's state says is showing, or -1 if the state can't be read. */
 int pageOf (AudioProcessor&);
 

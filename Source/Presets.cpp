@@ -250,14 +250,19 @@ bool load (AudioProcessor& processor, const Preset& preset)
 //==============================================================================
 /*  The pages in the order of the pictures along the top of each window, counted from 0 (Tone King has a wah before
     its pedals), and whether a window that is already made follows the page all the way. Read from the plugins'
-    states and parameter order, then looked at in pictures: Tests/plugin_page.py --observe and --nolly. */
-struct KnownPages { const char* name; int pedals, amp; bool openFollows; };
+    states and parameter order, then looked at in pictures: Tests/plugin_page.py --observe and --nolly.
+    interrupts: this plugin is never handed a page, because being handed settings silences it for a moment and
+    that was judged too much for a click on a picture. A plugin is marked here and nowhere else. None is marked
+    today: Darkglass Ultimate does go silent (62 to 83 ms at each turn, up to 433 ms with its window in view:
+    Tests/plugin_page.py --sound), and the owner accepted that on 2026-12-11, to revisit if it bothers the band.
+    Its `false` below is the one word to change then. */
+struct KnownPages { const char* name; int pedals, amp; bool openFollows, interrupts; };
 
 static const KnownPages* knownPages (const String& pluginName)
 {
-    static const KnownPages known[] = { { "Tone King Imperial MKII X", 1, 2, true },
-                                        { "Archetype Nolly X",         0, 1, false },
-                                        { "Darkglass Ultimate",        0, 1, true } };
+    static const KnownPages known[] = { { "Tone King Imperial MKII X", 1, 2, true,  false },
+                                        { "Archetype Nolly X",         0, 1, false, false },
+                                        { "Darkglass Ultimate",        0, 1, true,  false } };   // (goes silent at each turn: accepted, see above)
 
     for (const auto& k : known)
         if (pluginName == k.name)
@@ -278,6 +283,12 @@ bool openWindowFollowsPage (const String& pluginName)
 {
     const auto* k = knownPages (pluginName);
     return k != nullptr && k->openFollows;
+}
+
+bool pageTurnInterruptsSound (const String& pluginName)
+{
+    const auto* k = knownPages (pluginName);
+    return k != nullptr && k->interrupts;
 }
 
 int pageOf (AudioProcessor& processor)
