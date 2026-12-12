@@ -227,8 +227,24 @@ void RoomComponent::layoutTags()
         const auto hasDot = warningOf != nullptr && ! warningOf (m->id).isTransparent();
         const auto textW = (float) GlyphArrangement::getStringWidthInt (tagFont(), m->name);
         const auto w = jmin (place->tagWidthPt * grow, tagStripe + tagPad + textW + (hasDot ? 4.0f + tagDot : 0.0f) + tagPad);
-        const auto anchor = masterToView (place->tagAnchor);
+        auto anchor = masterToView (place->tagAnchor);
         Rectangle<float> box;
+
+        // A tag never stands on empty floor below its player's gear (QA's six players, 2026-12-11): a front place's anchor
+        // is set for a singer's microphone, far forward, and a guitarist's stand, amp and board stand further back. Then
+        // it goes up to the bottom of what is drawn there, as at every other place.
+        if (! place->tagFloats)
+        {
+            auto lowest = -1;
+
+            for (auto& p : pieces)   // (what is asked to be drawn: the tag is laid out before the picture comes)
+                if (p.ownerId == m->id && ! p.house && ! p.spot.endsWith (".lead"))
+                    if (auto* l = cat.layer (p.spot, p.item))
+                        lowest = jmax (lowest, l->box.getBottom());
+
+            if (lowest > 0 && place->tagAnchor.y > (float) lowest + 20.0f * cat.masterPerPt)
+                anchor = masterToView (Point<float> (place->tagAnchor.x, (float) lowest));
+        }
 
         if (place->tagFloats)   // its bottom stands 6 pt above the gear's top, whatever the room's size (the anchor is for the smallest room)
         {
@@ -365,8 +381,8 @@ void RoomComponent::pointAt (Point<float> p)
         }
         else if (spot != nullptr && spot->kind == "amp" && m != nullptr)
         {
-            name = o->name + "'s amp,";
-            text = "for their " + engine.instrumentName (*m) + (m->standby ? "." : " (the live one).") + dot + clickHint + dot + dragHint;
+            name = o->name + "'s amp.";   // (the help line sets name and words apart: the name is a sentence of its own)
+            text = "For their " + engine.instrumentName (*m).toLowerCase() + (m->standby ? ", on standby." : ", the live one.") + dot + clickHint + dot + dragHint;
         }
         else if (m != nullptr)
         {

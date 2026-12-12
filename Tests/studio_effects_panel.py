@@ -156,6 +156,9 @@ try:
         header(midi['name']); p = panel(); check('Superior Drummer: it needs more room', p['heading'] == 'Superior Drummer 3 needs more room.' and 'Open it on the Stage' in buttons(p), (p['heading'], buttons(p))); shot('08-drums')
         fx('press Open it on the Stage', 1200); s = DRIVE + '/st.json'; run('do stagetab dump ' + s); d = json.load(open(s))['screen']
         check('...it opens on the Stage, in Sound', d['open'] and d['view'] == 'sound', (d['open'], d['view'])); shot('09-on-the-stage')
+        # (since revision U the Sound view's back goes to the player's Gear, whose header says Studio: two presses)
+        run('do stagetab screen press back', 'wait 900'); s = DRIVE + '/st.json'; run('do stagetab dump ' + s); d = json.load(open(s))['screen']
+        check('...back from Sound goes to the player\'s gear, where the header says Studio', d['open'] and d['view'] == 'gear', (d['open'], d['view']))
         run('do stagetab screen press back', 'wait 900'); p = panel(); check('...and Studio in its header comes back here', p['open'] and p['place']['atRest'], (p['open'], p['place'])); shot('10-back-in-the-studio')
     else: check('the drummer has a MIDI track', False, [(t['name'], t['kind']) for t in tracks()])
 

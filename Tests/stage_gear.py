@@ -52,6 +52,9 @@ def news():   # the live room's outlined pieces, once its picture has them
     return []
 def roomful(): return {(p['spot'], p['item'], p['member']) for p in dump()['roomView']['pieces'] if p['member'] and not p['house']}
 def pieces(s): return {p['spot']: (p['item'], p['member']) for p in s['room']['pieces']}
+def middle(): return 'eq2' if any(p['spot'].startswith('eq2.') for p in screen()['room']['pieces']) else 'eq'   # (the three places of U, 85f0d14; the older room's one)
+def amp_of(member):   # the spot of that instrument's amp in the equipment room as it is drawn now
+    return next((p['spot'] for p in screen()['room']['pieces'] if p['spot'].endswith('.amp') and p['member'] == member), 'eq.amp')
 
 os.makedirs(SHOTS, exist_ok=True)
 lr.fresh_band()
@@ -95,13 +98,13 @@ try:
     do('select %d' % electric, 900); s = screen(); g = s['gear']
     check('a click on a player opens their gear', s['view'] == 'gear' and s['arrived'] and g['page'] == 'player' and g['shown'] == electric, (s['view'], g['page'], g['shown']))
     check('...no plugin is open there', s['plugin']['member'] == 0, s['plugin'])
-    check('...their instrument stands in the middle, with its amp', pieces(s).get('eq.stand', ('', 0))[1] == electric and pieces(s).get('eq.amp', ('', 0))[1] == electric, pieces(s))
+    check('...their instrument stands in the middle, with its amp', pieces(s).get(middle() + '.stand', ('', 0))[1] == electric and pieces(s).get(middle() + '.amp', ('', 0))[1] == electric, pieces(s))
     keys = [i['key'] for i in g['items']]
     check('...Headphones directly under Input', keys.index('headphones') == keys.index('input') + 1, keys)
     check('...the level stands in the header', 'level' in s['items'])
     check('...the header fits', s['overflow'] == 0)
     shot('01-gear')
-    do('screen room click eq.amp', 900); s = screen()
+    do('screen room click ' + amp_of(electric), 900); s = screen()
     check('a click on the amp opens the plugin', s['view'] == 'sound' and s['plugin']['member'] == electric, (s['view'], s['plugin']['member']))
     check('...with the level in the header, and no Gear / Sound switch, tabs or menus there (the owner, 2026-12-11)', 'level' in s['items'] and not {'gear', 'soundview', 'sound', 'preset'} & set(s['items']) and not s['tabs'], (list(s['items']), s['tabs']))
     check('...the back button says where it goes: Yash\'s gear', s['back'] == "Yash's gear", s.get('back'))
@@ -114,7 +117,7 @@ try:
     do('select none', 900); check('the live room again', not screen()['open'])
     do('activate %d' % electric, 900); check('a double-click goes straight to Sound', screen()['view'] == 'sound')
     check('...and its back button goes to the gear, which is beside it (U2)', screen()['back'] == "Yash's gear", screen()['back'])
-    do('screen press back', 900); check('...and does', screen()['view'] == 'gear' and screen()['open']); do('select none', 900); do('select %d' % electric, 900); do('screen room click eq.amp', 900); check('...a click on the amp in Gear: the plugin, its back button says Yash\'s gear', screen()['view'] == 'sound' and screen()['back'] == "Yash's gear", screen()['back']); do('key escape', 700); check('Escape from the plugin opened in Gear: Gear', screen()['view'] == 'gear' and screen()['open'], screen()['view'])
+    do('screen press back', 900); check('...and does', screen()['view'] == 'gear' and screen()['open']); do('select none', 900); do('select %d' % electric, 900); do('screen room click ' + amp_of(electric), 900); check('...a click on the amp in Gear: the plugin, its back button says Yash\'s gear', screen()['view'] == 'sound' and screen()['back'] == "Yash's gear", screen()['back']); do('key escape', 700); check('Escape from the plugin opened in Gear: Gear', screen()['view'] == 'gear' and screen()['open'], screen()['view'])
     do('key escape', 900); check('...and Escape again: the live room', not screen()['open'])
     do('activate %d' % electric, 900)
     do('screen press back', 900); do('screen press back', 900); do('select %d' % electric, 900)

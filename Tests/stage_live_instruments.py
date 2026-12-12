@@ -133,6 +133,29 @@ try:
     check('the kit and the microphone are both on the riser', d.get('kit') == M and d.get('mic') == mic, d)
     shot('03-drummer-with-mic')
     do('remove %d now' % mic, 900)
+
+    print('== a guitarist at a front middle place: the name tag stands at their gear (QA\'s six players, 2026-12-11)')
+    do('select 0', 600); added = []
+    for n in range(5):
+        lr.cmd(a='addMember', type='Guitar', wait=0.6)
+        st = {p['id']: p for p in state()['members']}
+        added = [m for m in st.values() if m['id'] not in (Y, M) and m['name'] not in ('John',)]
+        if any(m.get('station') in ('l3', 'r3') for m in st.values() if any(r.get('type') == 'Guitar' for r in m['rig'])): break
+    time.sleep(2.5)
+    v = dump()['roomView']; front = [t for t in v['tags'] if t['place'] in ('l3', 'r3')]
+    check('a guitarist stands at a front middle place', bool(front), [(t['text'], t['place']) for t in v['tags']])
+    for t in front:
+        gear = [p['rect'] for p in v['pieces'] if p['owner'] == t['owner'] and not p['house'] and not p['spot'].endswith('.lead') and 'rect' in p]
+        cy = t['rect']['y'] + t['rect']['h'] / 2
+        bottom = max(r['y'] + r['h'] for r in gear) if gear else None
+        check('%s\'s tag at %s stands at their gear, not on the floor below it (tag centre %.0f, gear bottom %s)' % (t['text'], t['place'], cy, bottom and round(bottom)),
+              bottom is not None and cy <= bottom + 2, (t['rect'], gear))
+        amp = next((p for p in v['pieces'] if p['owner'] == t['owner'] and p['spot'].endswith('.amp') and 'rect' in p), None)
+        if amp:
+            r = amp['rect']; run('do stagetab room point %d %d' % (r['x'] + r['w'] * 0.25, r['y'] + r['h'] * 0.3), 'wait 300'); rv = dump()['roomView']
+            check('pointing at their amp: the help line reads %r / %r, a sentence each' % (rv['helpName'], rv['help'][:60]),
+                  rv['helpName'] == t['text'] + "'s amp." and rv['help'].startswith('For their electric, the live one.'), (rv['helpName'], rv['help']))
+    shot('09-front-middle-tag')
 finally:
     lr.stop()
 print('%d failed' % len(fails)); sys.exit(1 if fails else 0)
