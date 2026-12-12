@@ -46,6 +46,9 @@ struct Rig
         for (int i = 0; i < samples; ++i, ++n)
             d[i] = level * (float) std::sin (MathConstants<double>::twoPi * (double) (n % tonePeriod) / tonePeriod);
 
+        if (! exactlyEqual (scale, 1.0f))   // (one more multiplication of each sample, as a level knob before the amp would make)
+            FloatVectorOperations::multiply (d, scale, samples);
+
         countingThread = pthread_self();
         const auto t0 = Time::getHighResolutionTicks();
         p.processBlock (buffer, midi);
@@ -85,8 +88,56 @@ struct Rig
     MidiBuffer midi;
     int block;
     int64 n = 0;
+    float scale = 1.0f;
     double lastSeconds = 0.0;
 };
+
+// A setting by what it is called: never by where it stands in the list (a setting added moves the ones after it).
+AudioProcessorParameter* named (Processor& p, const String& name)
+{
+    for (auto* q : p.getParameters())
+        if (q->getName (40) == name)
+            return q;
+
+    return nullptr;
+}
+
+// Sixteen letters that are the same only when every bit of every sample is (FNV-1a, 64 bits; a zero is a zero,
+// whichever sign it carries).
+String printOf (const std::vector<float>& v)
+{
+    uint64 h = 1469598103934665603ull;
+
+    for (auto x : v)
+    {
+        if (x == 0.0f)
+            x = 0.0f;
+
+        uint32 bits;
+        std::memcpy (&bits, &x, sizeof (bits));
+
+        for (int b = 0; b < 4; ++b)
+        {
+            h ^= (bits >> (8 * b)) & 0xffu;
+            h *= 1099511628211ull;
+        }
+    }
+
+    return String::toHexString ((int64) h).paddedLeft ('0', 16);
+}
+
+// Silence until nothing in the amp remembers what was played (the gate shut, every filter run down, every knob
+// arrived), then the tone from its first sample: two amps set alike give the same samples from here, bit for bit,
+// whatever each played before.
+std::vector<float> fromRest (Rig& rig, double seconds, float level)
+{
+    rig.play (8.0, 0.0f);
+    rig.n = 0;
+    rig.p.readInputPeak();
+    std::vector<float> out;
+    rig.play (seconds, level, &out);
+    return out;
+}
 
 double rmsOf (const std::vector<float>& v, size_t from, size_t to)
 {
@@ -357,7 +408,7 @@ String runOfflineTests (const File& folder, const File& report)
         Array<var> moved;
         auto allFiniteHere = true;
 
-        auto* boostSwitch = rig.p.getParameters()[3];
+        auto* boostSwitch = named (rig.p, "Boost");
         moved.add (boostSwitch->getName (40));   // (the first entry: which switch was taken for the Boost's)
 
         for (auto* p : rig.p.getParameters())
@@ -412,7 +463,7 @@ String runOfflineTests (const File& folder, const File& report)
 
         // The gate: a tone 10 dB under where it opens is shut out; with the gate switched off it is heard.
         {
-            auto* gateOn = rig.p.getParameters()[1];
+            auto* gateOn = named (rig.p, "Gate on");
             std::vector<float> shut, open;
             rig.play (0.8, 0.0001f);
             rig.play (0.3, 0.0001f, &shut);
@@ -482,7 +533,7 @@ String runOfflineTests (const File& folder, const File& report)
         presetStatus (one.p, presetFiles(), index, edited);
         pr->setProperty ("listed", presetFiles().size());
         pr->setProperty ("onIt", index == 0 && ! edited);
-        params[0]->setValueNotifyingHost (0.9f);
+        named (one.p, "Gate")->setValueNotifyingHost (0.9f);
         presetStatus (one.p, presetFiles(), index, edited);
         pr->setProperty ("editedAfterAKnob", index == 0 && edited);
         pr->setProperty ("loaded", presetFiles().size() == 1 && loadPreset (one.p, presetFiles().getReference (0).file));
@@ -618,6 +669,266 @@ String runOfflineTests (const File& folder, const File& report)
         measure ("A2 Lite with cab", a2, cab, 6, 64);
         setQuality (Quality::full);
         root->setProperty ("cost", costs);
+    }
+
+    // 11. Input: a level in dB before everything else in the amp (the gate's listening, the Boost, Gain, the amp sound).
+    {
+        auto o = new DynamicObject();
+        const auto text = XmlElement::TextFormat().singleLine();
+        heapCalls = 0;
+        auto arrived = true;
+
+        const auto with = [&arrived] (Rig& rig, const String& sound)
+        {
+            arrived = rig.settle (1) && arrived;
+
+            if (sound.isNotEmpty())
+            {
+                rig.p.setAmpSound (sound);
+                arrived = rig.settle (rig.p.swapsDone() + 1) && arrived;
+            }
+        };
+
+        const auto boosted = [] (Rig& rig)
+        {
+            named (rig.p, "Boost")->setValueNotifyingHost (1.0f);
+            named (rig.p, "Drive")->setValueNotifyingHost (0.7f);
+            named (rig.p, "Tight")->setValueNotifyingHost (0.6f);
+            named (rig.p, "Gain")->setValueNotifyingHost (0.7f);
+        };
+
+        // At 0 dB the amp is the amp it was before it had the knob, bit for bit: a second of the tone through an amp
+        // sound, from rest, as it comes and with the Boost on, as fingerprints (amp_engine.py holds what they were in
+        // the build before the knob). The first is made twice: by an amp whose Input was never touched, and by one
+        // that played other things beforehand with Input at +6 dB and then had it put back to 0 dB the way a phone, a
+        // scene or a preset does (through the plugin's 0-to-1 value, which gives 0.0000002 dB and not the number 0).
+        {
+            Rig plain (library), other (library), pedal (library);
+            with (plain, a2);
+            with (other, a2);
+            with (pedal, a2);
+            boosted (pedal);
+            auto* knob = named (other.p, "Input");
+
+            if (knob != nullptr)
+                knob->setValueNotifyingHost (0.75f);
+
+            for (int i = 0; i < 40; ++i)
+                other.run (100 + i, 0.5f);
+
+            if (knob != nullptr)
+            {
+                knob->setValueNotifyingHost (knob->getDefaultValue());
+                o->setProperty ("zeroThroughTheHost", (double) dynamic_cast<AudioParameterFloat*> (knob)->get());
+                named (pedal.p, "Input")->setValueNotifyingHost (knob->getDefaultValue());
+            }
+
+            const auto first = fromRest (plain, 1.0, 0.2f), second = fromRest (other, 1.0, 0.2f), third = fromRest (pedal, 1.0, 0.2f);
+            o->setProperty ("printPlain", printOf (first));
+            o->setProperty ("printAgain", printOf (second));
+            o->setProperty ("printBoosted", printOf (third));
+            o->setProperty ("rmsPlain", rmsOf (first, 0, first.size()));
+            o->setProperty ("rmsBoosted", rmsOf (third, 0, third.size()));
+        }
+
+        Rig fresh (library);
+        auto* input = dynamic_cast<AudioParameterFloat*> (named (fresh.p, "Input"));
+        o->setProperty ("there", input != nullptr);
+        o->setProperty ("freshSettings", fresh.p.createState()->toString (text));
+
+        if (input != nullptr)
+        {
+            const auto inputOf = [] (Rig& rig)   { return dynamic_cast<AudioParameterFloat*> (named (rig.p, "Input")); };
+            const auto setDb = [&inputOf] (Rig& rig, float db)
+            {
+                auto* p = inputOf (rig);
+                p->setValueNotifyingHost (p->convertTo0to1 (db));
+                return p->get();
+            };
+
+            o->setProperty ("first", fresh.p.getParameters()[0] == input);
+            o->setProperty ("lowest", input->range.start);
+            o->setProperty ("highest", input->range.end);
+            o->setProperty ("startsAt", input->convertFrom0to1 (named (fresh.p, "Input")->getDefaultValue()));
+            o->setProperty ("reads", input->getCurrentValueAsText());
+            o->setProperty ("unit", input->getLabel());
+
+            // +6 dB is the tone played 6 dB harder, sample for sample, with the Boost on: so the knob stands before the
+            // gate's listening, the Boost, Gain and the amp sound, and after the meter (which reads the same either way).
+            {
+                Rig up (library), harder (library), asItWas (library);
+
+                for (auto* r : { &up, &harder, &asItWas })
+                {
+                    with (*r, a2);
+                    boosted (*r);
+                }
+
+                const auto db = setDb (up, 6.0f);
+                harder.scale = Decibels::decibelsToGain (db);
+                const auto a = fromRest (up, 0.5, 0.05f);
+                const auto meterUp = up.p.readInputPeak();
+                const auto b = fromRest (harder, 0.5, 0.05f);
+                const auto meterHarder = harder.p.readInputPeak();
+                const auto c = fromRest (asItWas, 0.5, 0.05f);
+                auto farthest = 0.0, fromZero = 0.0;
+
+                for (size_t i = 0; i < a.size(); ++i)
+                {
+                    farthest = jmax (farthest, (double) std::abs (a[i] - b[i]));
+                    fromZero = jmax (fromZero, (double) std::abs (a[i] - c[i]));
+                }
+
+                o->setProperty ("sixDb", db);
+                o->setProperty ("farthestFromPlayingHarder", farthest);
+                o->setProperty ("farthestFromZeroDb", fromZero);
+                o->setProperty ("rmsAtSix", rmsOf (a, a.size() / 2, a.size()));
+                o->setProperty ("rmsAtZero", rmsOf (c, c.size() / 2, c.size()));
+                o->setProperty ("meterAtSix", meterUp);
+                o->setProperty ("meterPlayedHarder", meterHarder);
+                o->setProperty ("finite", allFinite (a) && allFinite (b) && allFinite (c));
+            }
+
+            // The gate listens after the knob: a tone 10 dB under where the gate opens is shut out at 0 dB and heard at +12.
+            {
+                Rig quiet (library);
+                with (quiet, a2);
+                std::vector<float> shut, open;
+                quiet.play (0.8, 0.0001f);
+                quiet.play (0.3, 0.0001f, &shut);
+                setDb (quiet, 12.0f);
+                quiet.play (0.8, 0.0001f);
+                quiet.play (0.3, 0.0001f, &open);
+                o->setProperty ("gateRmsAtZero", rmsOf (shut, 0, shut.size()));
+                o->setProperty ("gateRmsAtTwelve", rmsOf (open, 0, open.size()));
+            }
+
+            // With no amp sound it is a level and nothing else. And thrown from end to end while the tone is at its
+            // peak (the worst moment for a level to jump): ramped, so no step larger than the tone's own.
+            {
+                Rig clean (library);
+                with (clean, {});
+                const auto zero = fromRest (clean, 0.3, 0.2f);
+                setDb (clean, 6.0f);
+                const auto six = fromRest (clean, 0.3, 0.2f);
+                setDb (clean, -12.0f);
+                const auto low = fromRest (clean, 0.3, 0.2f);
+                const auto half = zero.size() / 2;
+                o->setProperty ("cleanSixOverZero", rmsOf (six, half, six.size()) / rmsOf (zero, half, zero.size()));
+                o->setProperty ("cleanLowOverZero", rmsOf (low, half, low.size()) / rmsOf (zero, half, zero.size()));
+
+                auto worst = 0.0;
+                auto rampSamples = 0;
+
+                for (const auto to : { 12.0f, -12.0f, 0.0f })
+                {
+                    std::vector<float> out;
+                    clean.play (0.3, 0.2f, &out);
+
+                    while (clean.n % tonePeriod != tonePeriod / 4)
+                        clean.run (1, 0.2f, &out);
+
+                    const auto at = out.size();
+                    setDb (clean, to);
+                    clean.play (0.4, 0.2f, &out);
+                    const auto steady = jmax (stepOf (out, at - 2400, at), stepOf (out, out.size() - 2400, out.size()));
+                    worst = jmax (worst, stepOf (out, at, at + 7200) / (steady + 1.0e-9));
+
+                    // how long the level took to arrive: the last sample that is not yet what it is a period later
+                    // (to a ten-thousandth of the level: the tone controls' own rounding is a hundred times smaller)
+                    auto last = at;
+                    const auto near = 1.0e-4f * (float) peakOf (out, out.size() - (size_t) tonePeriod, out.size());
+
+                    for (auto i = out.size() - (size_t) tonePeriod; i > at; --i)
+                        if (std::abs (out[i - 1] - out[i - 1 + (size_t) tonePeriod]) > near)
+                        {
+                            last = i;
+                            break;
+                        }
+
+                    rampSamples = jmax (rampSamples, (int) (last - at));
+                }
+
+                o->setProperty ("jumpAtPeakStepRatio", worst);
+                o->setProperty ("rampMs", 1000.0 * rampSamples / rate);
+            }
+
+            // Settings. An older build's (no Input in them) mean 0 dB, and are the same bytes when written again.
+            {
+                // (as the build before the knob wrote a fresh amp's, with a few knobs moved: `freshSettings` there)
+                const String before ("<?xml version=\"1.0\" encoding=\"UTF-8\"?> <LiveRoomAmp version=\"1\" amp=\"\" ampName=\"\" cab=\"\" cabName=\"\" preset=\"\" "
+                                     "gate=\"-55.00\" gateOn=\"1\" output=\"-3.00\" boostOn=\"1\" drive=\"6.50\" tight=\"3.00\" gain=\"7.30\" bass=\"5.00\" "
+                                     "middle=\"4.20\" treble=\"5.00\" presence=\"5.00\" volume=\"5.00\" cabOn=\"1\"/>");
+                const auto old = parseXML (before);
+                Rig rig (library), back (library);
+                const auto was = setDb (rig, 6.0f);
+                const auto atSix = rig.p.createState()->toString (text);
+                o->setProperty ("writtenWhenNotZero", atSix.contains (" input=\"6.00\"") && std::abs (was - 6.0f) < 1.0e-5f);
+                o->setProperty ("notWrittenAtZero", ! fresh.p.createState()->hasAttribute ("input"));
+                o->setProperty ("oldRead", old != nullptr && rig.p.setState (*old));
+                o->setProperty ("oldMeansDb", inputOf (rig)->get());
+
+                if (old != nullptr)
+                {
+                    MemoryBlock then, now;
+                    AudioProcessor::copyXmlToBinary (*old, then);
+                    rig.p.getStateInformation (now);
+                    o->setProperty ("oldSameBytes", then == now && rig.p.createState()->toString (text) == old->toString (text));
+                    o->setProperty ("oldKeptItsKnobs", approximatelyEqual (dynamic_cast<AudioParameterFloat*> (named (rig.p, "Gain"))->get(), 7.3f));
+                }
+
+                MemoryBlock a, b;
+                setDb (rig, -7.5f);
+                rig.p.getStateInformation (a);
+                back.p.setStateInformation (a.getData(), (int) a.getSize());
+                back.p.getStateInformation (b);
+                o->setProperty ("thereAndBack", a == b && std::abs (inputOf (back)->get() + 7.5f) < 1.0e-5f);
+                o->setProperty ("thereAndBackText", back.p.createState()->toString (text));
+
+                // Presets: an older one (no Input in its file) loads as 0 dB and the amp is on it, not edited; a new
+                // one carries the knob.
+                const auto statusOn = [] (Rig& r, const String& name, bool& edited)
+                {
+                    const auto list = presetFiles();
+                    int index = -1;
+                    presetStatus (r.p, list, index, edited);
+                    return index >= 0 && list.getReference (index).name == name;
+                };
+
+                const auto fileOf = [] (const String& name)
+                {
+                    for (const auto& f : presetFiles())
+                        if (f.name == name)
+                            return f.file;
+
+                    return File();
+                };
+
+                auto edited = true;
+                auto pr = new DynamicObject();
+                setDb (rig, 6.0f);
+                pr->setProperty ("oldWritten", old != nullptr && presetFolder().createDirectory() && old->writeTo (presetFolder().getChildFile ("From before.xml")));
+                pr->setProperty ("oldLoaded", loadPreset (rig.p, fileOf ("From before")));
+                pr->setProperty ("oldMeansDb", inputOf (rig)->get());
+                pr->setProperty ("oldOnItUnedited", statusOn (rig, "From before", edited) && ! edited);
+                setDb (rig, 3.0f);
+                pr->setProperty ("editedByInput", statusOn (rig, "From before", edited) && edited);
+                pr->setProperty ("saved", savePreset (rig.p, "With input"));
+                pr->setProperty ("fileHoldsIt", fileOf ("With input").loadFileAsString().contains (" input=\"3.00\""));
+                pr->setProperty ("onItUnedited", statusOn (rig, "With input", edited) && ! edited);
+                setDb (rig, 0.0f);
+                pr->setProperty ("editedBackAtZero", statusOn (rig, "With input", edited) && edited);
+                pr->setProperty ("backAtZeroNotWritten", ! rig.p.createState()->hasAttribute ("input"));
+                pr->setProperty ("loaded", loadPreset (rig.p, fileOf ("With input")));
+                pr->setProperty ("loadedDb", inputOf (rig)->get());
+                pr->setProperty ("loadedUnedited", statusOn (rig, "With input", edited) && ! edited);
+                o->setProperty ("presets", var (pr));
+            }
+        }
+
+        o->setProperty ("arrived", arrived);
+        o->setProperty ("heapCalls", (int) heapCalls.load());
+        root->setProperty ("input", var (o));
     }
 
     root->setProperty ("done", true);

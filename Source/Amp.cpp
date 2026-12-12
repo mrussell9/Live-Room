@@ -583,6 +583,11 @@ constexpr double bassHz = 150.0, middleHz = 550.0, trebleHz = 2200.0, presenceHz
 constexpr float driveDbAtTen = 20.0f;      // Boost's Drive: 0 to 10 is 0 to +20 dB of clean gain
 float tightHz (float knob)    { return 20.0f * std::pow (25.0f, knob / 10.0f); }          // Boost's Tight: 20 Hz to 500 Hz of low cut
 float volumeGain (float knob) { return knob <= 0.0f ? 0.0f : std::pow (knob / 5.0f, 2.5f); }   // Volume: 0 is silence, 5 as it comes, 10 about +15 dB
+
+// Input, as a gain. Its 0 dB is exactly 1, so that at 0 dB the amp is sample for sample the amp without the knob. The
+// knob's 0 dB is not always the number 0: set through a plugin's 0-to-1 value it comes back as 0.0000002 dB. Whatever
+// reads "0.0 dB" (and is left out of the settings as 0 dB) is 1; the knob's next step is 0.1 dB away.
+float trimOf (float db)       { return std::abs (db) < 0.005f ? 1.0f : Decibels::decibelsToGain (db); }
 }
 
 //==============================================================================
@@ -629,6 +634,7 @@ struct Processor::Impl
     std::shared_ptr<Exchange> exchange;
 
     // The parameters (owned by the processor's tree). Read on the audio thread as atomics.
+    AudioParameterFloat* input = nullptr;
     AudioParameterFloat* gate = nullptr; AudioParameterBool* gateOn = nullptr; AudioParameterFloat* output = nullptr;
     AudioParameterBool* boostOn = nullptr; AudioParameterFloat* drive = nullptr; AudioParameterFloat* tight = nullptr;
     AudioParameterFloat* gain = nullptr; AudioParameterFloat* bass = nullptr; AudioParameterFloat* middle = nullptr;
@@ -656,7 +662,7 @@ struct Processor::Impl
     Biquad boostCut, eqBass, eqMiddle, eqTreble, eqPresence;
     Eased tightNow, bassNow, middleNow, trebleNow, presenceNow;
     float easeShare = 1.0f;
-    SmoothedValue<float> boostMix, driveGain, inputGain, outputGain;
+    SmoothedValue<float> trimGain, boostMix, driveGain, inputGain, outputGain;   // (trimGain: Input; inputGain: the amp's Gain knob)
 
     float pre[pieceSize] = {}, post[pieceSize] = {}, gateNow[pieceSize] = {};
 
@@ -686,9 +692,10 @@ struct Processor::Impl
         gateReleaseShare = (float) (1.0 - std::exp (-1.0 / (0.060 * rate)));
         easeShare = (float) (1.0 - std::exp (-(double) pieceSize / (0.030 * rate)));
 
-        for (auto* s : { &boostMix, &driveGain, &inputGain, &outputGain })
+        for (auto* s : { &trimGain, &boostMix, &driveGain, &inputGain, &outputGain })
             s->reset (rate, 0.03);
 
+        trimGain.setCurrentAndTargetValue (trimOf (input->get()));
         boostMix.setCurrentAndTargetValue (boostOn->get() ? 1.0f : 0.0f);
         driveGain.setCurrentAndTargetValue (Decibels::decibelsToGain (drive->get() / 10.0f * driveDbAtTen));
         inputGain.setCurrentAndTargetValue (Decibels::decibelsToGain (knobToDb (gain->get(), gainDbAtEnds)));
@@ -773,11 +780,13 @@ struct Processor::Impl
             owner.swaps.fetch_add (1, std::memory_order_relaxed);
         }
 
-        // In: the meter, bad numbers out, the gate's listening (to the clean input), the boost pedal, Gain.
+        // In: bad numbers out, the meter, Input, the gate's listening (to the clean input, after Input), the boost
+        // pedal, Gain.
         auto inPeak = 0.0f;
         const auto threshold = Decibels::decibelsToGain (gate->get());
         const auto gating = gateOn->get();
 
+        trimGain.setTargetValue (trimOf (input->get()));
         boostMix.setTargetValue (boostOn->get() ? 1.0f : 0.0f);
         driveGain.setTargetValue (Decibels::decibelsToGain (drive->get() / 10.0f * driveDbAtTen));
         inputGain.setTargetValue (Decibels::decibelsToGain (knobToDb (gain->get(), gainDbAtEnds)));
@@ -805,8 +814,14 @@ struct Processor::Impl
             if (! std::isfinite (x))
                 x = 0.0f;
 
+            // The meter reads the instrument as the interface gives it, before Input: the page holds it against a
+            // zone that is about the interface's own level, and the knob must not move it. Then Input, ahead of
+            // everything that judges or shapes the level: the gate's listening, the Boost, Gain, the amp sound. At
+            // 0 dB it is a multiplication by exactly 1: the samples are the ones that came in.
+            inPeak = jmax (inPeak, std::abs (x));
+            x *= trimGain.getNextValue();
+
             const auto level = std::abs (x);
-            inPeak = jmax (inPeak, level);
             gateEnvelope = jmax (level, gateEnvelope * gateRelease);
 
             if (gateEnvelope > threshold)             { gateOpen = true; gateHold = gateHoldSamples; }
@@ -934,6 +949,7 @@ Processor::Processor (Library& l)
       library (l),
       impl (std::make_unique<Impl> (*this))
 {
+    auto input = level ("input", "Input", -12.0f, 12.0f, 0.0f);
     auto gate = level ("gate", "Gate", -90.0f, -20.0f, -70.0f);      auto gateOn = onOff ("gateOn", "Gate on", true);
     auto output = level ("output", "Output", -24.0f, 12.0f, 0.0f);
     auto boostOn = onOff ("boostOn", "Boost", false);                auto drive = knob ("drive", "Drive", 5.0f);
@@ -943,13 +959,15 @@ Processor::Processor (Library& l)
     auto presence = knob ("presence", "Presence", 5.0f);             auto volume = knob ("volume", "Volume", 5.0f);
     auto cabOn = onOff ("cabOn", "Cab", true);
 
+    keep (impl->input, input);
     keep (impl->gate, gate); keep (impl->gateOn, gateOn); keep (impl->output, output);
     keep (impl->boostOn, boostOn); keep (impl->drive, drive); keep (impl->tight, tight);
     keep (impl->gain, gain); keep (impl->bass, bass); keep (impl->middle, middle); keep (impl->treble, treble);
     keep (impl->presence, presence); keep (impl->volume, volume); keep (impl->cabOn, cabOn);
 
     AudioProcessorParameterGroup tree;
-    { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (gate)); v.push_back (std::move (gateOn)); v.push_back (std::move (output));
+    { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (input));
+      v.push_back (std::move (gate)); v.push_back (std::move (gateOn)); v.push_back (std::move (output));
       tree.addChild (group ("levels", "Levels", std::move (v))); }
     { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (boostOn)); v.push_back (std::move (drive)); v.push_back (std::move (tight));
       tree.addChild (group ("pedals", "Pedals", std::move (v))); }
@@ -1209,8 +1227,13 @@ String Processor::status() const
 
 //==============================================================================
 /*  The settings: small, and in a fixed order with fixed figures, so that the same settings are the same bytes.
-    <LiveRoomAmp version amp ampName cab cabName preset  gate gateOn output boostOn drive tight gain bass middle
-    treble presence volume cabOn/>. The sounds by fingerprint, with the name shown beside each. */
+    <LiveRoomAmp version amp ampName cab cabName preset  [input] gate gateOn output boostOn drive tight gain bass
+    middle treble presence volume cabOn/>. The sounds by fingerprint, with the name shown beside each.
+
+    `input` (the Input knob, added after settings were first written) is there only when it is not 0 dB. At 0 dB it
+    does nothing, and settings without it are what every build before the knob wrote: left out, those settings are
+    still the same bytes when written again (a band's file and its scenes do not change by being opened), and a
+    preset saved before the knob is not "edited" the moment it is loaded. Read back, no `input` is 0 dB. */
 std::unique_ptr<XmlElement> Processor::createState() const
 {
     auto xml = std::make_unique<XmlElement> ("LiveRoomAmp");
@@ -1223,6 +1246,9 @@ std::unique_ptr<XmlElement> Processor::createState() const
 
     for (auto* p : getParameters())
     {
+        if (p == impl->input && std::abs (impl->input->get()) < 0.005f)   // (0 dB, as it would be written: "0.00")
+            continue;
+
         if (auto* f = dynamic_cast<AudioParameterFloat*> (p))       xml->setAttribute (f->getParameterID(), String (f->get(), 2));
         else if (auto* b = dynamic_cast<AudioParameterBool*> (p))   xml->setAttribute (b->getParameterID(), b->get() ? 1 : 0);
     }
@@ -1603,6 +1629,15 @@ bool testCommand (Library& library, Processor* p, const var& command)
     {
         return savePreset (*p, command["name"].toString());
     }
+    else if (p != nullptr && action == "ampInput")
+    {
+        // (the Input knob in dB, as the page sets it; a phone sets it as any parameter, with `param`)
+        if (auto* input = dynamic_cast<AudioParameterFloat*> (p->getParameters()[0]); input != nullptr && input->getParameterID() == "input")
+        {
+            input->setValueNotifyingHost (input->convertTo0to1 (jlimit (input->range.start, input->range.end, (float) (double) command["db"])));
+            return true;
+        }
+    }
 
     return false;
 }
@@ -1654,7 +1689,11 @@ String testDescribe (Library& library, Processor* p)
         root->setProperty ("playsLite", p->playsLite());
         root->setProperty ("badBlocks", p->badBlocks());
         root->setProperty ("swaps", p->swapsDone());
-        root->setProperty ("inputPeak", p->readInputPeak());
+        for (auto* q : p->getParameters())
+            if (auto* f = dynamic_cast<AudioParameterFloat*> (q); f != nullptr && f->getParameterID() == "input")
+                root->setProperty ("input", f->get());   // (Input, in dB: at 0 it is not in `settings`)
+
+        root->setProperty ("inputPeak", p->readInputPeak());   // (as the interface gives it: before Input)
         root->setProperty ("outputPeak", p->readOutputPeak());
         root->setProperty ("preset", p->presetName());
         root->setProperty ("latency", p->getLatencySamples());

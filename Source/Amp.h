@@ -7,10 +7,15 @@
     `amp::Processor`: mono in, mono out, no MIDI, no added delay at 48 kHz. Everything built for plugins (the plugin
     list, kept settings, scenes, saved players, wet and dry takes, the phones' parameters) works on it unchanged.
 
-    The signal, in order:  input meter -> the gate listens (to the clean input) -> boost pedal (clean gain and a low
-    cut) -> Gain (the level going into the amp sound) -> the amp sound (a .nam model), its steady offset taken out
-    and its loudness evened out -> the gate closes here -> Bass, Middle, Treble, Presence (our own equaliser) ->
-    the cab (a .wav response, juce::dsp::Convolution) -> Volume -> Output -> output meter.
+    The signal, in order:  input meter -> Input (a level, -12 to +12 dB, for an instrument that comes in quiet or
+    hot) -> the gate listens (to the clean input, after Input) -> boost pedal (clean gain and a low cut) -> Gain (the
+    level going into the amp sound) -> the amp sound (a .nam model), its steady offset taken out and its loudness
+    evened out -> the gate closes here -> Bass, Middle, Treble, Presence (our own equaliser) -> the cab (a .wav
+    response, juce::dsp::Convolution) -> Volume -> Output -> output meter.
+
+    Input stands first, as the input knob of the amp plugins players know does: everything after it, the gate's
+    threshold included, is then set against the level Input has made, so a preset made on one guitar suits another
+    once Input is set for it. The input meter stays before it: it shows what the interface gives.
 
     Sounds are files (`amp::Library`): an amp sound is a .nam, a cab is a .wav, and the amp's settings name each by
     the SHA-256 of its contents, with the name people see beside it. The settings never hold the sound itself.
@@ -146,7 +151,8 @@ public:
     String presetName() const                 { return preset; }
     void setPresetName (const String& name)   { preset = name; }
 
-    /** Peaks since the last call, for the page's meters (one reader, as every meter: realtime-rules 3.1). */
+    /** Peaks since the last call, for the page's meters (one reader, as every meter: realtime-rules 3.1). The input
+        peak is the instrument as the interface gives it, before the Input knob; the output peak is what leaves. */
     float readInputPeak()    { return inputPeak.exchange (0.0f); }
     float readOutputPeak()   { return outputPeak.exchange (0.0f); }
 
@@ -243,8 +249,9 @@ File presetFolder();
     The phones' own commands for amp sounds and cabs are phase 6 (docs/nam-plan.md 2.8) and are not these.
     `testCommand`: {a: "ampAdd", file, name} adds a file to the library; {a: "ampSound", sound} and {a: "cabSound",
     sound} choose by fingerprint ("" for none); {a: "ampPreset", name} saves the settings as a preset; {a: "ampLite",
-    on} plays sounds loaded from now on at Lite. True if the amp's settings changed (the caller marks the band as
-    changed). `testDescribe`: the library, the last file added and what was said about it, and this amp as it is. */
+    on} plays sounds loaded from now on at Lite; {a: "ampInput", db} sets the Input knob in dB. True if the amp's
+    settings changed (the caller marks the band as changed). `testDescribe`: the library, the last file added and
+    what was said about it, and this amp as it is (`input`: the Input knob in dB). */
 bool testCommand (Library&, Processor*, const var& command);
 String testDescribe (Library&, Processor*);
 

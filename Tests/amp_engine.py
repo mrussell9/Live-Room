@@ -15,6 +15,9 @@
 #      the heap, put in the folder by hand: never played, silence, said
 #   9. a device that is not at 48 kHz: silent and said so; back at 48 kHz the sound is back
 #  10. what the whole amp costs at 64 samples, one and six, Full and Lite (printed; the bars are loose, the Mac is shared)
+#  11. Input: at 0 dB the amp is bit for bit what it was before it had the knob; +6 dB is the tone played 6 dB harder,
+#      sample for sample (so it stands before the gate's listening, the Boost, Gain and the amp sound, and after the
+#      meter); ramped; nothing on the heap; settings and presets from before the knob mean 0 dB and stay the same bytes
 #
 # "Nothing on the heap": every malloc, realloc and free made by the thread that is inside processBlock is counted
 # (macOS's malloc_logger hook). 0 is the rule (docs/realtime-rules.md 2).
@@ -26,6 +29,11 @@ import lr, amp_models
 
 FOLDER = lr.WORK + '/amp-engine'
 NAME = 'Neural Amp Modeler'
+# What a second of the tone through the script's first amp sound came to, from rest, in the build before the amp had
+# its Input knob (commit 46dcd1a, this Mac, the Release build): as it comes, and with the Boost on (AmpTest.cpp:
+# printOf, section 11). At 0 dB the amp must still be that amp, bit for bit. If the amp's sound is ever changed on
+# purpose, or a new compiler rounds differently, make these again from the build before that change, and say so here.
+BEFORE_INPUT = {'plain': 'd527235dddca940f', 'boosted': '552da0dd4c788158'}
 fails = []
 def check(what, ok, detail=''):
     print(('  ok    ' if ok else '  FAIL  ') + what + ((' | ' + str(detail)) if detail != '' else '')); sys.stdout.flush()
@@ -112,7 +120,7 @@ def main():
     check('the Boost\'s knobs were moved with the Boost on', k['each'][0] == 'Boost', k['each'][0]); k['each'] = k['each'][1:]
     for e in k['each']:
         check('%-9s to its top, its bottom and back: no step larger than 1.5 times the steady sound\'s' % e['name'], e['worstStepRatio'] <= 1.5, 'worst %.2f times, loudest %.3f' % (e['worstStepRatio'], e['loudest']))
-    check('thirteen settings, each a number all the way', len(k['each']) == 13 and k['eachFinite'], len(k['each']))
+    check('fourteen settings, Input the first, each a number all the way', len(k['each']) == 14 and k['each'][0]['name'] == 'Input' and k['eachFinite'], len(k['each']))
     g = r['gate']
     check('the gate shuts out a tone 10 dB under where it opens, and switched off lets it through', g['switch'] == 'Gate on' and g['rmsShut'] * 30 < g['rmsOpen'], 'rms %.2e shut, %.2e open' % (g['rmsShut'], g['rmsOpen']))
     say('     all at once: largest step %.4f (steady tone %.4f, loudest moment %.3f)' % (k['stepDuring'], steady, k['peakDuring']))
@@ -168,6 +176,40 @@ def main():
     lite = next(c for c in r['cost'] if c['what'] == 'A2 Lite with cab' and c['instances'] == 6)
     check('six amps at Full with cabs take under half a block of 64 (loose: the Mac is shared)', six['medianPercent'] < 50, '%.1f %%' % six['medianPercent'])
     check('Lite is lighter than Full', lite['medianMicros'] < six['medianMicros'], '%.0f against %.0f us' % (lite['medianMicros'], six['medianMicros']))
+
+    say('\n11. Input')
+    i = r['input']; six, twelve_down = 10 ** (6 / 20), 10 ** (-12 / 20)
+    check('the amps for this arrived', i['arrived'])
+    check('the fingerprint is the amp\'s own: the same from an amp that played other things first', i['printPlain'] == i['printAgain'], (i['printPlain'], i['printAgain']))
+    check('at 0 dB the amp is, bit for bit, what it was before it had the knob (a second through an amp sound, as it comes)', i['printPlain'] == BEFORE_INPUT['plain'], '%s, was %s; rms %.5f' % (i['printPlain'], BEFORE_INPUT['plain'], i['rmsPlain']))
+    check('and with the Boost on and its knobs and Gain moved', i['printBoosted'] == BEFORE_INPUT['boosted'], '%s, was %s; rms %.5f' % (i['printBoosted'], BEFORE_INPUT['boosted'], i['rmsBoosted']))
+    check('Input is the first setting: -12 to +12 dB, starting at 0, read as "0.0 dB"', i['there'] and i.get('first') and i['lowest'] == -12 and i['highest'] == 12 and abs(i['startsAt']) < 1e-6 and i['reads'] == '0.0 dB' and i['unit'] == 'dB',
+          {k: i.get(k) for k in ('there', 'first', 'lowest', 'highest', 'startsAt', 'reads', 'unit')})
+    if i['there']:
+        check('(the second of those amps had Input at +6 dB and then put back to 0 dB as a phone, a scene or a preset puts it: %.1e dB, not the number 0, and still exactly the amp it was)' % i['zeroThroughTheHost'],
+              abs(i['zeroThroughTheHost']) < 1e-6, i['zeroThroughTheHost'])
+        check('+6 dB is the tone played 6 dB harder, sample for sample, with the Boost on (so Input stands before the gate\'s listening, the Boost, Gain and the amp sound)',
+              abs(i['sixDb'] - 6) < 1e-5 and i['farthestFromPlayingHarder'] == 0.0 and i['finite'], 'farthest %.3g' % i['farthestFromPlayingHarder'])
+        check('and that is not the sound at 0 dB: the amp sound is driven harder', i['farthestFromZeroDb'] > 1e-3 and abs(i['rmsAtSix'] - i['rmsAtZero']) > 1e-4,
+              'rms %.5f at +6 dB, %.5f at 0 dB; farthest apart %.4f' % (i['rmsAtSix'], i['rmsAtZero'], i['farthestFromZeroDb']))
+        check('the input meter reads the instrument before Input: 0.05 at +6 dB, and %.4f only when it is played harder' % (0.05 * six),
+              abs(i['meterAtSix'] - 0.05) < 1e-4 and abs(i['meterPlayedHarder'] - 0.05 * six) < 1e-4, (i['meterAtSix'], i['meterPlayedHarder']))
+        check('the gate listens after Input: a tone 10 dB under where it opens is shut out at 0 dB and heard at +12 dB', i['gateRmsAtZero'] * 30 < i['gateRmsAtTwelve'], 'rms %.2e at 0 dB, %.2e at +12 dB' % (i['gateRmsAtZero'], i['gateRmsAtTwelve']))
+        check('with no amp sound it is a level and nothing else: +6 dB and -12 dB to a thousandth', abs(i['cleanSixOverZero'] / six - 1) < 1e-3 and abs(i['cleanLowOverZero'] / twelve_down - 1) < 1e-3,
+              '%.5f (%.5f), %.5f (%.5f)' % (i['cleanSixOverZero'], six, i['cleanLowOverZero'], twelve_down))
+        check('thrown from end to end at the tone\'s peak: no step larger than 1.5 times the steady tone\'s (it is ramped)', i['jumpAtPeakStepRatio'] <= 1.5, '%.2f times' % i['jumpAtPeakStepRatio'])
+        check('and the new level has arrived within 20 to 40 ms (a 30 ms ramp, as Output\'s)', 20 <= i['rampMs'] <= 40, '%.1f ms' % i['rampMs'])
+        check('nothing on the heap in the audio thread, from each of these amps\' first block', i['heapCalls'] == 0, i['heapCalls'])
+        check('settings: Input away from 0 dB is written (input="6.00"); at 0 dB it is left out, never touched or turned back to it',
+              i['writtenWhenNotZero'] and i['notWrittenAtZero'] and i['presets']['backAtZeroNotWritten'], i['freshSettings'][-200:])
+        check('settings from before the knob load, mean 0 dB, and keep their own knobs', i['oldRead'] and abs(i['oldMeansDb']) < 1e-6 and i.get('oldKeptItsKnobs'), (i['oldRead'], i['oldMeansDb']))
+        check('and written again they are the same bytes as before the knob', i.get('oldSameBytes') is True)
+        check('Input at -7.5 dB comes back byte for byte through another amp', i['thereAndBack'] and ' input="-7.50"' in i['thereAndBackText'], i['thereAndBackText'][-220:])
+        p = i['presets']
+        check('a preset from before the knob loads as 0 dB, and the amp is on it, not edited', p['oldWritten'] and p['oldLoaded'] and abs(p['oldMeansDb']) < 1e-6 and p['oldOnItUnedited'], p)
+        check('Input turned marks a preset edited', p['editedByInput'])
+        check('a preset saved with Input at +3 dB holds it; back at 0 dB the amp is edited; loaded, Input is +3 dB again and not edited',
+              p['saved'] and p['fileHoldsIt'] and p['onItUnedited'] and p['editedBackAtZero'] and p['loaded'] and abs(p['loadedDb'] - 3) < 1e-5 and p['loadedUnedited'], p)
 
 try:
     main()
