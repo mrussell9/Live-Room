@@ -72,6 +72,11 @@ public:
     void showPresetMenu (Rectangle<int> screenArea);
     GearSidebar::Preset presetOf (const Member&) const;
     void putEditedBack();                         // the settings the last preset was loaded over
+    // Neural Amp Modeler's presets, the band's (Design/07 A8)
+    void stepPreset (int step);                   // < and >: the next or previous of the band's presets, wrapping round
+    void saveNewPreset (const String& name = {}, bool replace = false);   // Save as a new preset... (empty: asks for the name)
+    void saveChangesToPreset (bool askFirst = true);                      // Save changes to <preset>
+    String presetQuestion;                        // (a test copy: the question asked last)
 
     std::unique_ptr<GearSidebar> sidebar;        // (the Stage sets its callbacks)
     std::unique_ptr<GearRoom> gearRoom;

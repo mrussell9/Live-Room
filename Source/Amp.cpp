@@ -1325,12 +1325,54 @@ Array<Sound> Library::sounds (bool cabs) const
 {
     Array<Sound> found;
 
-    for (const auto& s : all)
+    for (const auto& s : all)   // (in the order they were added: index.xml keeps it)
         if (s.cab == cabs)
             found.add (s);
 
-    std::sort (found.begin(), found.end(), [] (const Sound& a, const Sound& b) { return a.name.compareNatural (b.name) < 0; });
     return found;
+}
+
+StringArray headLooks()   { return { "plain", "bright", "dark", "bass" }; }
+StringArray cabLooks()    { return { "1x12", "2x12", "4x12", "4x10" }; }
+
+String lookWords (const String& look)
+{
+    if (look.containsChar ('x'))
+        return look.replace ("x", " x ");
+
+    return look.substring (0, 1).toUpperCase() + look.substring (1);
+}
+
+bool Library::rename (const String& id, const String& name)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    for (auto& s : all)
+        if (s.id == id && name.trim().isNotEmpty())
+        {
+            s.name = name.trim();
+            write();
+            ++changes;
+            return true;
+        }
+
+    return false;
+}
+
+bool Library::setLook (const String& id, const String& look)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    for (auto& s : all)
+        if (s.id == id && (s.cab ? cabLooks() : headLooks()).contains (look))
+        {
+            s.look = look;
+            write();
+            ++changes;
+            return true;
+        }
+
+    return false;
 }
 
 std::optional<Sound> Library::find (const String& id) const
@@ -1354,6 +1396,7 @@ void Library::read()
             s.name = e->getStringAttribute ("name");
             s.cab = e->getStringAttribute ("kind") == "cab";
             s.includesSpeaker = e->getBoolAttribute ("speaker");
+            s.look = e->getStringAttribute ("look");
             s.bytes = fileOf (s).getSize();
 
             if (s.id.length() == 64 && fileOf (s).existsAsFile() && ! find (s.id))
@@ -1363,7 +1406,7 @@ void Library::read()
     // A file that is in the folder and not in the index (the folder brought over without it): listed under its file's name.
     for (const auto& f : dir.findChildFiles (File::findFiles, false, "*.nam;*.wav"))
         if (const auto id = f.getFileNameWithoutExtension(); id.length() == 64 && ! find (id))
-            all.add ({ id, (f.hasFileExtension ("wav") ? "Cab " : "Amp sound ") + id.substring (0, 6), f.hasFileExtension ("wav"), false, f.getSize() });
+            all.add ({ id, (f.hasFileExtension ("wav") ? "Cab " : "Amp sound ") + id.substring (0, 6), f.hasFileExtension ("wav"), false, f.getSize(), {} });
 }
 
 void Library::write() const
@@ -1379,6 +1422,9 @@ void Library::write() const
 
         if (s.includesSpeaker)
             e->setAttribute ("speaker", 1);
+
+        if (s.look.isNotEmpty())
+            e->setAttribute ("look", s.look);
     }
 
     dir.createDirectory();
@@ -1387,8 +1433,9 @@ void Library::write() const
 
 /*  The checks and the copy. Not on the message thread in the app (it reads, builds and measures: tens of
     milliseconds), and never the audio thread. */
-static Added checkAndCopy (const File& file, const String& nameGiven, const File& dir)
+static Added checkAndCopy (const File& file, const String& nameGiven, const File& dir, bool copy = true)
 {
+    const String kHz = String::fromUTF8 ("\xc2\xa0kHz");   // (a no-break space: "48 kHz" never breaks across lines, A7)
     Added result;
     const auto isCab = file.hasFileExtension ("wav");
     result.sound.cab = isCab;
@@ -1397,13 +1444,13 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
 
     if (! (isCab || file.hasFileExtension ("nam")))
     {
-        result.error = String (pluginName) + " plays amp sound files (.nam) and cab files (.wav).";
+        result.error = "Only .nam and .wav files can be added here.";
         return result;
     }
 
     if (! file.existsAsFile() || file.getSize() > 64 * 1024 * 1024 || ! file.loadFileAsData (bytes) || bytes.isEmpty())
     {
-        result.error = "That file could not be read.";
+        result.error = "That file could not be opened. Check that it is still there, then add it again.";
         return result;
     }
 
@@ -1416,7 +1463,7 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
 
         if (loadCab (file, error) == nullptr)
         {
-            result.error = "This cab file could not be read. A cab is a .wav file.";
+            result.error = "This file is not a cab Live Room can read. It may be damaged, or not a cab. Cabs end in .wav.";
             return result;
         }
     }
@@ -1428,15 +1475,17 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
         {
             // (the words are the ux-designer's to settle with the page, as the others here)
             result.detail = loaded.error;
-            result.error = loaded.error == "channels"         ? String ("This amp sound has more than one channel. " + String (pluginName) + " plays one instrument.")
-                         : loaded.error.startsWith ("kind: ") ? String ("This kind of amp sound cannot be played live.")
-                                                              : String ("This amp sound could not be read.");
+            result.error = loaded.error == "channels"         ? String ("This amp sound is stereo. " + String (pluginName) + " takes sounds made in mono. Look for a mono version of it.")
+                         : loaded.error.startsWith ("kind: ") ? String ("This kind of amp sound cannot be played live. Choose a newer version of it if there is one, or another sound.")
+                                                              : String ("This file is not an amp sound Live Room can read. It may be damaged, or not an amp sound. Amp sounds end in .nam.");
             return result;
         }
 
         if (! sameRate (loaded.expectedRate, modelRate))
         {
-            result.error = "This amp sound was made for " + String (loaded.expectedRate / 1000.0, 1) + " kHz. " + String (pluginName) + " plays sounds made for 48 kHz.";
+            const auto rate = String (loaded.expectedRate / 1000.0, 1).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+            result.error = "This amp sound was made for " + rate + kHz + ". " + String (pluginName) + " takes sounds made for 48" + kHz
+                         + ". Look for a 48" + kHz + " version of it, or choose another.";
             return result;
         }
 
@@ -1445,13 +1494,13 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
 
         if (! finite)
         {
-            result.error = "This amp sound could not be read.";
+            result.error = "This file is not an amp sound Live Room can read. It may be damaged, or not an amp sound. Amp sounds end in .nam.";
             return result;
         }
 
         if (result.costPercent > Library::heaviestPercent)
         {
-            result.error = "This amp sound is too heavy to play live with a whole band.";
+            result.error = "This amp sound is too heavy to play live with a whole band. Choose a lighter version of it if there is one, or another sound.";
             return result;
         }
 
@@ -1463,6 +1512,12 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
 
     if (result.sound.name.isEmpty())
         result.sound.name = file.getFileNameWithoutExtension();
+
+    if (! copy)   // (checked only: Library::check)
+    {
+        result.ok = true;
+        return result;
+    }
 
     // In under its fingerprint: written beside its place and then moved there, so the name never holds half a file.
     dir.createDirectory();
@@ -1496,6 +1551,7 @@ Added Library::accept (Added added)
         {
             all.add (added.sound);
             write();
+            ++changes;
 
             if (onChange != nullptr)
                 onChange();
@@ -1517,6 +1573,21 @@ void Library::add (const File& file, const String& name, std::function<void (Add
         {
             if (weak != nullptr && done != nullptr)
                 done (weak->accept (added));
+        });
+    });
+}
+
+void Library::check (const File& file, const String& name, std::function<void (Added)> doneIn)
+{
+    // (the same checks as add, on the loader thread, with nothing copied: the answer only)
+    held->loader->add ([file, name, folder = dir, weak = WeakReference<Library> (this), done = std::move (doneIn)]
+    {
+        auto added = checkAndCopy (file, name, folder, false);
+
+        MessageManager::callAsync ([weak, done, added]
+        {
+            if (weak != nullptr && done != nullptr)
+                done (added);
         });
     });
 }
@@ -1657,6 +1728,7 @@ String testDescribe (Library& library, Processor* p)
             o->setProperty ("id", s.id);
             o->setProperty ("name", s.name);
             o->setProperty ("includesSpeaker", s.includesSpeaker);
+            o->setProperty ("look", s.look);
             o->setProperty ("bytes", s.bytes);
             list.add (var (o));
         }
@@ -1693,8 +1765,8 @@ String testDescribe (Library& library, Processor* p)
             if (auto* f = dynamic_cast<AudioParameterFloat*> (q); f != nullptr && f->getParameterID() == "input")
                 root->setProperty ("input", f->get());   // (Input, in dB: at 0 it is not in `settings`)
 
-        root->setProperty ("inputPeak", p->readInputPeak());   // (as the interface gives it: before Input)
-        root->setProperty ("outputPeak", p->readOutputPeak());
+        root->setProperty ("inputPeak", p->readInputPeak (Processor::PeakReader::test));   // (as the interface gives it: before Input)
+        root->setProperty ("outputPeak", p->readOutputPeak (Processor::PeakReader::test));   // (its own reader: the page's meters take theirs)
         root->setProperty ("preset", p->presetName());
         root->setProperty ("latency", p->getLatencySamples());
         root->setProperty ("settings", p->createState()->toString (XmlElement::TextFormat().singleLine()));

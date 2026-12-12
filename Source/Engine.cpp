@@ -4,6 +4,8 @@
 #include "SuperiorState.h"
 #include "Presets.h"
 #include "Amp.h"
+#include "AmpPage.h"
+#include "PlayerNeeds.h"
 
 String instrumentLabel (InstrumentType t)
 {
@@ -783,6 +785,24 @@ Engine::Engine()
     // Neural Amp Modeler, built in: its sound files, and the format that makes it (Amp.h)
     amps = std::make_unique<amp::Library> (dataDir.getChildFile ("Amps"));
     formatManager.addFormat (std::make_unique<amp::Format> (*amps));
+
+    // Its page (AmpPage.cpp) asks the app for a few words and to save the band when a setting changes there
+    {
+        const auto memberOf = [this] (amp::Processor& p) -> Member*
+        {
+            for (auto* m : members)
+                if (m->processor() == &p)
+                    return m;
+
+            return nullptr;
+        };
+        auto& host = amp::pageHost();
+        host.whose = [this, memberOf] (amp::Processor& p) { auto* m = memberOf (p); return m != nullptr ? needs::possessive (*this, *m) : String ("This instrument"); };
+        host.instrumentWord = [memberOf] (amp::Processor& p) { auto* m = memberOf (p); return m != nullptr && m->type == InstrumentType::bass ? String ("bass") : String ("guitar"); };
+        host.inputName = [this, memberOf] (amp::Processor& p) { auto* m = memberOf (p); return m != nullptr && m->inputChannel >= 0 ? inputName (m->inputChannel) : String ("your input"); };
+        host.recording = [this] { return ! pluginChangesAllowed(); };
+        host.changed = [this] (amp::Processor&) { touch(); };
+    }
 
     auto format = std::make_unique<VST3PluginFormat>();
     vst3 = format.get();
@@ -1922,6 +1942,18 @@ bool Engine::showPluginPage (Member& m, PluginPage page)
     JUCE_ASSERT_MESSAGE_THREAD   // (the plugin is asked for its state and handed it back: never from the audio thread)
 
     auto* p = m.processor();
+
+    // Neural Amp Modeler, built in: its page in view is its view's own state, not a setting. Nothing is read or
+    // handed over, nothing is heard, and it works during a take (Design/07 A2; docs/nam-plan.md 3.2).
+    if (auto* builtIn = dynamic_cast<amp::Processor*> (p))
+    {
+        builtIn->view = page == PluginPage::pedals ? amp::Processor::View::pedals : page == PluginPage::cab ? amp::Processor::View::cab : amp::Processor::View::amp;
+        return true;
+    }
+
+    if (page == PluginPage::cab)
+        return false;
+
     const auto wanted = p != nullptr && m.plugin ? presets::pageNumber (m.plugin->name, page == PluginPage::amp ? presets::Page::amp : presets::Page::pedals) : -1;
 
     if (wanted < 0)

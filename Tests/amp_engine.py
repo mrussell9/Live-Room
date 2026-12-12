@@ -70,9 +70,9 @@ def main():
     check('an amp sound takes the name its file carries', a['a2.nam']['name'] == 'Script A2 one', a['a2.nam']['name'])
     check('a cab takes its file\'s name', a['cab.wav']['name'] == 'cab', a['cab.wav']['name'])
     check('a sound captured with its speaker is known as one', a['speaker.nam']['includesSpeaker'] and not a['a2.nam']['includesSpeaker'])
-    for name, words in (('a1_44k.nam', '44.1 kHz'), ('heavy.nam', 'too heavy'), ('wild.nam', 'could not be read'), ('junk.nam', 'could not be read'),
+    for name, words in (('a1_44k.nam', '44.1\u00a0kHz'), ('heavy.nam', 'too heavy'), ('wild.nam', 'can read'), ('junk.nam', 'can read'),
                         ('convnet.nam', 'cannot be played live'), ('convnet_inside.nam', 'cannot be played live'),
-                        ('junk.wav', 'could not be read'), ('notes.txt', '.nam')):
+                        ('junk.wav', 'can read'), ('notes.txt', '.nam')):
         check('%s is refused, in a sentence' % name, not a[name]['ok'] and words in a[name]['error'] and not a[name]['inFolder'], a[name]['error'])
     for name in a:
         check('what is said about %s uses the amp\'s one name, if any' % name, 'Live Room Amp' not in a[name]['error'] and "Live Room's amp" not in a[name]['error'], a[name]['error'])

@@ -427,7 +427,7 @@ struct KeptSettings
 bool isSamePlugin (const PluginDescription&, const PluginDescription&);
 
 /** A page of a plugin's own window that the Stage can ask for (Engine::showPluginPage). */
-enum class PluginPage { pedals, amp };
+enum class PluginPage { pedals, amp, cab };   // (cab: the built-in amp's Cab page only; Design/07 A2)
 
 /*  The settings an instrument's plugin had just before a preset was loaded over them, when they would otherwise have
     been lost: they matched no preset, or the preset they came from had been changed (Member::edited,

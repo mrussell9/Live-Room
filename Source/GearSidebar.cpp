@@ -2,6 +2,7 @@
 #include "StageArt.h"
 #include "PluginParameters.h"
 #include "Studio/Studio.h"
+#include "AmpPage.h"
 
 namespace
 {
@@ -1245,9 +1246,44 @@ void GearSidebar::layPlayer()
     heading ("Sound");
     picture ({ margin, y, 76, 56 }, gear::itemForSound (*m));
     words ({ margin + 86, y + 8, inner - 86, 20 }, needs::soundName (*m), ui::strong(), ui::text1);
-    words ({ margin + 86, y + 28, inner - 86, 18 }, m->loading ? "Loading" : m->plugin ? m->plugin->manufacturerName
+    auto* builtIn = dynamic_cast<amp::Processor*> (m->processor());
+    const auto soundName = [this] (const amp::Processor::Chosen& c) { const auto s = engine.ampSounds().find (c.id); return s ? s->name : c.name; };
+
+    // Neural Amp Modeler: where other plugins have their maker, what is loaded ("Crunch · 2 x 12"), or that there is
+    // nothing yet, in grey: it plays, and nothing is broken (Design/07 A6, A10)
+    const auto second = builtIn == nullptr ? String()
+                      : builtIn->ampSound().id.isEmpty() ? String (engine.ampSounds().sounds (false).isEmpty() ? "No amp sound yet" : "No amp sound chosen")
+                      : soundName (builtIn->ampSound()) + (builtIn->cab().id.isNotEmpty() ? dot + soundName (builtIn->cab()) : String());
+    words ({ margin + 86, y + 28, inner - 86, 18 }, m->loading ? "Loading" : builtIn != nullptr ? second : m->plugin ? m->plugin->manufacturerName
                                                     : needs::isDirect (*m) ? needs::directLine : "No sound yet", ui::small(), ui::text3);
     y += 64;
+
+    if (builtIn != nullptr && ! m->loading && (builtIn->ampSound().missing || builtIn->cab().missing))
+    {
+        // A9: a sound the band file names that this computer does not have. The amp sound: silent, said in orange.
+        // The cab: it plays without it, said in grey. Either way the file can be found.
+        const auto ampGone = builtIn->ampSound().missing;
+        const auto text = ampGone ? whose + " " + are + " silent: the amp sound " + soundName (builtIn->ampSound()) + " is not on this computer."
+                                  : "The cab " + soundName (builtIn->cab()) + " is not on this computer. Playing without its cab until it is found.";
+        words ({ margin, y, inner, 34 }, text, ui::small(), ampGone ? amber : ui::text3, Justification::topLeft, 2);
+        y += 36;
+        const String find = "Find the file...";
+        Look link;
+        link.link = true;
+        item ("find file", { margin, y - 2, widthOf (find, ui::small()), 18 }, find, link, [this, id, ampGone] (Item&)
+        {
+            if (auto* c = engine.find (id))
+                if (auto* a = dynamic_cast<amp::Processor*> (c->processor()))
+                    amp::findMissing (*a, ! ampGone, [safe = Component::SafePointer<GearSidebar> (this)] (const String& said)
+                    {
+                        if (safe != nullptr && safe->say != nullptr && said.isNotEmpty())
+                            safe->say (said);
+                        if (safe != nullptr)
+                            safe->lay();
+                    });
+        }, "Choose the file on this computer. It is recognised by what is in it, whatever it is called.");
+        y += 24;
+    }
 
     if (m->loading)
     {
@@ -1316,6 +1352,36 @@ void GearSidebar::layPlayer()
         const auto kitDuringTake = ! engine.presetLoadAllowed (*m) || (! free && isSuperior (*m));   // (! free: a picture's pretended take too)
         Look look;
         look.enabled = ! kitDuringTake && m->processor() != nullptr;
+
+        if (builtIn != nullptr)
+        {
+            // Neural Amp Modeler (07 A8): the band's presets, with < > at the row's right to step through them, and while
+            // the row reads edited, Save as a new preset... under it
+            const auto top = y;
+            words ({ margin, y, 78, ui::controlHeight }, "Preset", ui::body(), ui::text2);
+            const auto arrows = 2 * 26 + 4;
+            item ("preset", { margin + 84, y, inner - 84 - arrows - 6, ui::controlHeight }, (preset.name.isEmpty() ? String ("No preset") : preset.name) + (preset.edited && preset.name.isNotEmpty() ? ", edited" : ""),
+                  [look] { auto l = look; l.menu = true; return l; }(),
+                  [this, id] (Item& i) { if (onPresetMenu != nullptr) onPresetMenu (id, i.getScreenBounds()); },
+                  "Everything on the amp's three pages, saved. The band's presets: every player can use them." + dot + "Click: choose another");
+            item ("preset previous", { margin + inner - arrows, top, 26, ui::controlHeight }, String::fromUTF8 ("\xe2\x80\xb9"), look,
+                  [this, id] (Item&) { if (onPresetStep != nullptr) onPresetStep (id, -1); }, "The band's preset before this one.");
+            item ("preset next", { margin + inner - 26, top, 26, ui::controlHeight }, String::fromUTF8 ("\xe2\x80\xba"), look,
+                  [this, id] (Item&) { if (onPresetStep != nullptr) onPresetStep (id, 1); }, "The band's preset after this one.");
+            y += ui::controlHeight + 6;
+
+            if (preset.edited || preset.name.isEmpty())
+            {
+                const String text = "Save as a new preset...";
+                Look link;
+                link.link = true;
+                link.enabled = m->processor() != nullptr;
+                item ("save preset", { margin + 84, y - 2, widthOf (text, ui::small()), 18 }, text, link, [this, id] (Item&) { if (onSaveNewPreset != nullptr) onSaveNewPreset (id); },
+                      "Keeps these settings under a name of their own, for every player.");
+                y += 22;
+            }
+        }
+        else
         menuRow ("preset", "Preset", (preset.name.isEmpty() ? String ("None") : preset.name) + (preset.edited && preset.name.isNotEmpty() ? ", edited" : ""), look,
                  [this, id] (Item& i) { if (onPresetMenu != nullptr) onPresetMenu (id, i.getScreenBounds()); },
                  kitDuringTake ? notWhileRecording : "A saved sound of the plugin's." + dot + "Click: choose another");
@@ -1441,7 +1507,8 @@ void GearSidebar::layPlugins()
         listed.add (d);
         const auto inUse = m->plugin && isSamePlugin (*m->plugin, d);
         const auto keeps = Engine::pluginSettingsKept (*m, d);
-        const auto sub = d.manufacturerName + (! inUse && keeps ? dot + "settings kept" : String());
+        const auto maker = amp::isAmp (d) && engine.ampSounds().sounds (false).isEmpty() ? String::fromUTF8 ("Built in \xc2\xb7 no amp sounds yet") : d.manufacturerName;   // (07 A10)
+        const auto sub = maker + (! inUse && keeps ? dot + "settings kept" : String());
         Look look;
         look.on = inUse;
         auto& row = item ("plugin " + d.name, { margin - 4, y, inner + 8, 52 }, d.name, look, [this, d] (Item&)

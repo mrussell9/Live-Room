@@ -4,6 +4,7 @@
 #include "Presets.h"
 #include "Studio/Studio.h"
 #include "SuperiorState.h"
+#include "Amp.h"
 
 bool systemReducesMotion();   // Snapshot.mm
 
@@ -60,7 +61,8 @@ void muteLetter (Graphics& g, Rectangle<int> area, bool on, bool over, bool enab
     ChannelStrip::drawLetter (g, area, m, over);
 }
 
-/** Each plugin's presets, read from disk once. */
+/** Each plugin's presets, read from disk once; Neural Amp Modeler's each time, since the band saves new ones while the
+    app runs (a few small files in one folder: docs/nam-plan.md 5a, owed to phase 5). */
 const Array<presets::Preset>& presetsOf (const String& plugin)
 {
     static std::map<String, Array<presets::Preset>> lists;
@@ -68,9 +70,13 @@ const Array<presets::Preset>& presetsOf (const String& plugin)
 
     if (found == lists.end())
         found = lists.emplace (plugin, presets::listFor (plugin)).first;
+    else if (plugin == amp::pluginName)
+        found->second = presets::listFor (plugin);
 
     return found->second;
 }
+
+amp::Processor* builtInAmp (Member* m)   { return m != nullptr ? dynamic_cast<amp::Processor*> (m->processor()) : nullptr; }
 
 var boxOf (Rectangle<int> r)
 {
@@ -1385,7 +1391,7 @@ void PlayerScreen::readPreset (bool force)
     else
     {
         const auto& list = presetsOf (m->plugin->name);
-        now.readable = ! list.isEmpty();
+        now.readable = ! list.isEmpty() || builtInAmp (m) != nullptr;   // (the amp's row shows with none yet: "No preset", 07 A8)
 
         if (now.readable && m->processor() != nullptr)
             if (const auto status = presets::statusOf (*m->processor(), list); isPositiveAndBelow (status.index, list.size()))
@@ -1462,11 +1468,39 @@ void PlayerScreen::showPresetMenu (Rectangle<int> screenArea)
         else                      menu.addSubMenu (group, items, true, nullptr, group == current);
     }
 
+    constexpr int saveChanges = putBack + 2, saveNew = putBack + 3;
+
+    if (builtInAmp (m) != nullptr)
+    {
+        // the band's presets: saved ones are every player's (07 A8, the owner's answer of 2026-12-12)
+        if (const auto back = editedWords (*m); back.isNotEmpty())   // (the menu was rebuilt from the groups: Put back goes first again)
+        {
+            PopupMenu withBack;
+            withBack.addItem (putBack, back);
+            withBack.addSeparator();
+
+            for (PopupMenu::MenuItemIterator i (menu); i.next();)
+                withBack.addItem (i.getItem());
+
+            menu = withBack;
+        }
+
+        if (groups.size() > 0)
+            menu.addSeparator();
+
+        if (preset.edited && preset.name.isNotEmpty())
+            menu.addItem (saveChanges, "Save changes to " + preset.name);
+
+        menu.addItem (saveNew, "Save as a new preset...");
+    }
+
     menu.showMenuAsync (PopupMenu::Options().withTargetScreenArea (screenArea).withMinimumWidth (screenArea.getWidth()),
                         [safe = SafePointer<PlayerScreen> (this), id = m->id] (int chosen)
     {
         if (safe == nullptr || chosen <= 0 || safe->shownId != id)   return;
         if (chosen == putBack)                                       safe->putEditedBack();
+        else if (chosen == putBack + 2)                              safe->saveChangesToPreset();
+        else if (chosen == putBack + 3)                              safe->saveNewPreset();
         else if (chosen < putBack)                                   safe->loadPreset (chosen - 1);
     });
 }
@@ -1514,6 +1548,132 @@ void PlayerScreen::loadPreset (int index)
     if (say != nullptr)
         say (! loaded ? name + " could not be loaded. The sound is as it was."
                       : name + " is loaded." + (! keeps ? String() : was.isNotEmpty() ? " Your edited " + was + " is kept, at the top of the presets." : String (" Your own settings are kept, at the top of the presets.")));
+
+    readPreset (true);
+    fill();
+}
+
+void PlayerScreen::stepPreset (int step)
+{
+    auto* m = member();
+
+    if (builtInAmp (m) == nullptr)
+        return;
+
+    readPreset (true);
+    const auto& list = presetsOf (m->plugin->name);
+
+    if (list.isEmpty())
+        return;
+
+    const auto at = preset.index < 0 ? (step > 0 ? 0 : list.size() - 1) : (preset.index + step + list.size()) % list.size();
+    loadPreset (at);
+}
+
+void PlayerScreen::saveNewPreset (const String& nameIn, bool replace)
+{
+    auto* m = member();
+    auto* a = builtInAmp (m);
+
+    if (a == nullptr)
+        return;
+
+    if (nameIn.trim().isEmpty())
+    {
+        // (A8 asks for the Preset row to become the field; a small window with the same words stands in for it)
+        auto* w = new AlertWindow ("Save as a new preset", "Everything on the amp's three pages, kept under a name of its own. Every player can use it.", MessageBoxIconType::NoIcon);
+        w->addTextEditor ("name", {}, "New preset's name");
+        w->addButton ("Save", 1, KeyPress (KeyPress::returnKey));
+        w->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+        presetQuestion = "Save as a new preset";
+        w->enterModalState (true, ModalCallbackFunction::create ([safe = SafePointer<PlayerScreen> (this), w] (int result)
+        {
+            if (safe != nullptr && result == 1 && w->getTextEditorContents ("name").trim().isNotEmpty())
+                safe->saveNewPreset (w->getTextEditorContents ("name"));
+        }), true);
+        return;
+    }
+
+    const auto name = File::createLegalFileName (nameIn.trim());
+
+    if (! replace && amp::presetFolder().getChildFile (name + ".xml").existsAsFile())
+    {
+        presetQuestion = "There is a preset called " + name + ". Replace it?";
+        AlertWindow::showOkCancelBox (MessageBoxIconType::NoIcon, "Save as a new preset", presetQuestion, "Replace", "Cancel", nullptr,
+                                      ModalCallbackFunction::create ([safe = SafePointer<PlayerScreen> (this), name] (int result)
+        {
+            if (safe != nullptr && result == 1)
+                safe->saveNewPreset (name, true);
+        }));
+        return;
+    }
+
+    const auto ok = amp::savePreset (*a, name);
+    engine.touch();
+
+    if (say != nullptr)
+        say (ok ? "Saved as " + name + ". Every player can use it." : "The preset could not be saved. The settings are as they were.");
+
+    readPreset (true);
+    fill();
+}
+
+void PlayerScreen::saveChangesToPreset (bool askFirst)
+{
+    auto* m = member();
+    auto* a = builtInAmp (m);
+
+    if (a == nullptr)
+        return;
+
+    readPreset (true);
+    const auto name = preset.name;
+
+    if (name.isEmpty())
+        return;
+
+    // Who else has it chosen now, unedited: their sound changes with the file (07 A8)
+    const auto file = amp::presetFolder().getChildFile (name + ".xml");
+    Array<Member*> others;
+    StringArray names;
+
+    for (auto* o : engine.members)
+        if (auto* oa = builtInAmp (o); oa != nullptr && o != m && oa->presetName() == name && ! amp::presetEdited (*oa, file))
+        {
+            others.add (o);
+
+            if (auto* who = engine.find (o->ownerId != 0 ? o->ownerId : o->id))
+                names.addIfNotAlreadyThere (who->name);
+        }
+
+    if (askFirst && ! others.isEmpty())
+    {
+        const auto them = names.size() == 1 ? names[0] : names.joinIntoString (", ", 0, names.size() - 1) + " and " + names[names.size() - 1];
+        presetQuestion = "Save changes to " + name + "? " + them + (names.size() == 1 ? " uses it too, and " + names[0] + "'s sound changes as well."
+                                                                                      : " use it too, and their sounds change as well.");
+        auto* w = new AlertWindow ("Save changes to " + name + "?", presetQuestion.fromFirstOccurrenceOf ("? ", false, false), MessageBoxIconType::NoIcon);
+        w->addButton ("Save for everyone", 1, KeyPress (KeyPress::returnKey));
+        w->addButton ("Save as a new preset", 2);
+        w->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+        w->enterModalState (true, ModalCallbackFunction::create ([safe = SafePointer<PlayerScreen> (this)] (int result)
+        {
+            if (safe == nullptr) return;
+            if (result == 1)        safe->saveChangesToPreset (false);
+            else if (result == 2)   safe->saveNewPreset();
+        }), true);
+        return;
+    }
+
+    auto ok = amp::savePreset (*a, name);
+
+    for (auto* o : others)
+        if (auto* oa = builtInAmp (o))
+            ok = amp::loadPreset (*oa, file) && ok;
+
+    engine.touch();
+
+    if (say != nullptr)
+        say (ok ? String ("Saved for every player.") : "The preset could not be saved. The settings are as they were.");
 
     readPreset (true);
     fill();
@@ -1653,6 +1813,10 @@ String PlayerScreen::test (const StringArray& w)
     else if (w[0] == "level")    { header->level.setValue (w[1].getDoubleValue(), sendNotificationSync); return {}; }
     else if (w[0] == "preset")   { loadPreset (w[1].getIntValue()); return {}; }
     else if (w[0] == "editedback")   { putEditedBack(); return {}; }
+    else if (w[0] == "presetstep")   { stepPreset (w[1].getIntValue()); return {}; }
+    else if (w[0] == "savepreset")   { saveNewPreset (w.joinIntoString (" ", 1)); return {}; }        // (as if typed in the name field and Save pressed)
+    else if (w[0] == "savechanges")  { saveChangesToPreset (w[1] != "now"); return {}; }             // now: as if Save for everyone was pressed
+    else if (w[0] == "presetquestion")   { File (w[1]).replaceWithText (presetQuestion); return {}; }
 
     return "unknown: screen " + w.joinIntoString (" ");
 }

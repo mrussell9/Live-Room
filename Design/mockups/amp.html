@@ -15,7 +15,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .tab{padding:0 12px;height:36px;display:flex;align-items:center;color:var(--lr-text-2)} .tab.on{color:var(--lr-text-1);background:var(--lr-bg-1)}
 .who{align-self:stretch;display:flex;align-items:center;padding:0 10px;border-left:4px solid var(--lr-id-guitar,#e2a04a);font-size:15px;font-weight:600}
 .main-a{flex:1;min-height:0;display:flex}
-.view{position:relative;flex:1;min-width:0;overflow:hidden;background:radial-gradient(ellipse at 50% 70%,#2a2622,#141210 70%)}
+.view{position:relative;flex:1;min-width:0;overflow:hidden;background:radial-gradient(ellipse at 50% 60%,#4a3d2e,#2e261d 75%)} /* one warm surface: the app samples it from the plate's edges (07 A3) */
 .side{width:320px;flex:none;background:var(--lr-bg-2);border-left:1px solid var(--lr-line);overflow:hidden;position:relative}
 .sec{border-bottom:1px solid var(--lr-line-soft);padding:9px 12px 11px} .sec h4{margin:0 0 7px;font-size:12px;font-weight:600;color:var(--lr-text-2)}
 .it{display:flex;align-items:center;gap:10px;height:44px;padding:0 6px;border-radius:3px} .it.is{background:var(--lr-sel-row);outline:1px solid var(--lr-sel)}
@@ -33,20 +33,23 @@ button{font:inherit;color:inherit;cursor:pointer}
 .strip>div{width:200px;display:flex;align-items:center;gap:8px;padding:0 8px;border:1px solid var(--lr-line);border-left:3px solid var(--c);border-radius:2px;background:var(--lr-bg-2)}
 .help{height:22px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--lr-bg-3);border-top:1px solid var(--lr-line);color:var(--lr-text-2);font-size:12px;white-space:nowrap} .help b{color:var(--lr-text-1);font-weight:500}
 /* the amp's own view */
-.astrip{position:absolute;left:0;right:0;top:0;height:48px;display:flex;align-items:center;gap:18px;padding:0 22px;background:rgba(0,0,0,.45);border-bottom:1px solid #000}
-.astrip .lab{font-size:11px;letter-spacing:.06em;color:var(--lr-text-2);text-transform:uppercase}
+.astrip{position:absolute;left:0;right:0;top:0;height:88px;display:flex;align-items:stretch;padding:0 14px;border-bottom:1px solid #2219104d} /* no fill: the warm surface shows through */
+.astrip .lab{font-size:11px;letter-spacing:.06em;color:#cdbfa9;text-transform:uppercase}
+.sk{width:140px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-right:1px solid #1e140b55;color:#f2e8d8;font-size:13px} .sk.r{border-right:0;border-left:1px solid #1e140b55}
+.vm{width:7px;margin:12px 0;border-radius:2px;background:#0006;position:relative;overflow:hidden} .vm .lv{position:absolute;left:0;right:0;bottom:0;background:var(--lr-meter-lo)} .vm .zone{position:absolute;left:0;right:0;outline:1px solid var(--lr-ok);outline-offset:-1px}
 .ameter{width:180px;height:8px;border-radius:2px;background:var(--lr-bg-0);position:relative;overflow:hidden}
 .ameter .lv{position:absolute;left:0;top:0;bottom:0;background:var(--lr-meter-lo)} .ameter .zone{position:absolute;top:0;bottom:0;outline:1px solid var(--lr-ok);outline-offset:-1px}
 .sw{width:26px;height:14px;border-radius:7px;background:var(--lr-bg-4);position:relative;display:inline-block} .sw:after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#888}
 .sw.on{background:var(--lr-mon-dim)} .sw.on:after{left:14px;background:var(--lr-mon)}
-.pages{position:absolute;left:0;right:0;top:48px;height:64px;display:flex;justify-content:center;gap:34px;padding-top:6px}
-.pg{width:64px;display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--lr-text-3);font-size:12px} .pg svg{opacity:.55}
-.pg.on{color:var(--lr-text-1)} .pg.on svg{opacity:1} .pg.on span{border-bottom:2px solid var(--lr-text-1);padding-bottom:1px}
-.chooser{position:absolute;left:50%;top:124px;transform:translateX(-50%);display:flex;align-items:center;gap:6px}
+.pages{position:absolute;left:0;right:0;top:90px;height:64px;display:flex;justify-content:center;align-items:flex-start;gap:14px;padding-top:4px}
+.pages .ar{color:#a39580;font-size:16px;margin-top:12px}
+.pg{width:72px;display:flex;flex-direction:column;align-items:center;gap:3px;color:#a39580;font-size:12px} .pg svg{opacity:.75} .pg.off svg{opacity:.3}
+.pg.on{color:#f2e8d8} .pg.on svg{opacity:1} .pg.on span{border-bottom:2px solid #f2e8d8;padding-bottom:1px}
+.chooser{position:absolute;left:50%;top:160px;transform:translateX(-50%);display:flex;align-items:center;gap:6px}
 .chooser .arr{width:30px;height:30px;border-radius:3px;background:rgba(255,255,255,.06);display:flex;align-items:center;justify-content:center;color:var(--lr-text-2);font-size:16px}
 .chooser .nm{min-width:240px;height:30px;padding:0 30px 0 12px;border-radius:3px;background:rgba(255,255,255,.08);display:flex;align-items:center;font-size:15px;font-weight:600;position:relative}
 .chooser .nm:after{content:"";position:absolute;right:11px;top:13px;border:4px solid transparent;border-top-color:var(--lr-text-2)}
-.stage{position:absolute;left:0;right:0;top:170px;bottom:0}
+.stage{position:absolute;left:0;right:0;top:206px;bottom:0}
 .note2{position:absolute;left:0;right:0;text-align:center;color:var(--lr-text-3);font-size:12px}
 .kn text{font:11px -apple-system,sans-serif;letter-spacing:.08em;fill:#f1e6d0;text-anchor:middle}
 .overlay{position:absolute;left:50%;transform:translateX(-50%);background:var(--lr-bg-2);border:1px solid #000;border-radius:6px;box-shadow:0 18px 50px #000c;padding:18px 20px}
@@ -97,14 +100,18 @@ const icon={pedals:`<svg width="40" height="40" viewBox="0 0 40 40"><rect x="11"
  cab:`<svg width="40" height="40" viewBox="0 0 40 40"><rect x="4" y="5" width="32" height="30" rx="3" fill="#1d1c1b" stroke="#ccc"/><circle cx="13" cy="20" r="6" fill="#333"/><circle cx="27" cy="20" r="6" fill="#333"/></svg>`};
 const PAGE={amp:'amp',empty:'amp',list:'amp',add:'amp',preset:'amp',missing:'amp',pedals:'pedals',cab:'cab'}[F];
 function ampView(){
- const strip=`<div class="astrip"><span class="lab">Input level</span><div class="ameter"><div class="zone" style="left:52%;width:28%"></div><div class="lv" style="width:${F=='empty'?58:64}%"></div></div>
-  <span style="width:14px"></span><svg width="34" height="34">${defs}${knob(17,17,12,3,'')}</svg><span class="lab">Gate</span><span class="sw on"></span>
-  <span class="g" style="flex:1"></span><span class="lab">Output level</span><svg width="34" height="34">${defs}${knob(17,17,12,5,'')}</svg><div class="ameter" style="width:140px"><div class="lv" style="width:70%"></div></div></div>`;
- const pages=`<div class="pages">${['pedals','amp','cab'].map(p=>`<div class="pg ${p==PAGE?'on':''}">${icon[p]}<span>${p[0].toUpperCase()+p.slice(1)}</span></div>`).join('')}</div>`;
+ // the strip (07 A3): slim meters at the outer edges, round knobs with the label above and the value under, no fill
+ const sk=(lab,val,v,extra='',cls='',dim=false)=>`<div class="sk ${cls}"><span class="lab">${lab}${extra}</span><svg width="44" height="44" style="${dim?'opacity:.45':''}">${defs}${knob(22,22,16,v,'')}</svg><span>${val}</span></div>`;
+ const strip=`<div class="astrip"><div class="vm"><div class="zone" style="top:20%;height:28%"></div><div class="lv" style="height:${F=='empty'?58:64}%"></div></div>
+  ${sk('Input level','0.0 dB',5)}${sk('Gate','-70.0 dB',3,' <span class="sw on" style="vertical-align:middle;margin-left:6px"></span>')}
+  <span class="g" style="flex:1"></span>${sk('Output level','0.0 dB',5,'','r')}<div class="vm"><div class="lv" style="height:70%"></div></div></div>`;
+ // the chain (07 A3): Pedals -> Amp -> Cab, in signal order; an off part is dimmed and says so
+ const off={pedals:PAGE!='pedals',amp:false,cab:F=='empty'};
+ const pages=`<div class="pages">${['pedals','amp','cab'].map((p,i)=>`${i?'<span class="ar">&rarr;</span>':''}<div class="pg ${p==PAGE?'on':''} ${off[p]?'off':''}">${icon[p]}<span>${p[0].toUpperCase()+p.slice(1)}${off[p]?' off':''}</span></div>`).join('')}</div>`;
  let body='';
  if(PAGE=='pedals') body=`<div class="stage" style="top:126px">${pedalSvg()}</div>`;
  if(PAGE=='cab') body=`<div class="chooser"><span class="arr">‹</span><span class="nm">2 x 12</span><span class="arr">›</span><span style="width:18px"></span><span class="sw on"></span><span style="color:var(--lr-text-2)">Cab</span></div>
-  <div class="stage">${cabSvg(false,1)}<div class="note2" style="top:470px"><span style="display:inline-flex;border:1px solid #000;border-radius:3px;overflow:hidden">${['Middle','Halfway','Edge'].map((n,i)=>`<span style="padding:4px 14px;${i==1?'background:var(--lr-lit);color:var(--lr-text-on-lit);font-weight:600':'background:var(--lr-bg-4);color:var(--lr-text-2)'}">${n}</span>`).join('')}</span><div style="margin-top:8px">Mic position. Middle: brighter. Edge: warmer.</div></div></div>`;
+  <div class="stage">${cabSvg(false,1)}<div class="note2" style="top:470px">This cab has one microphone position.</div></div>`;
  if(PAGE=='amp'){const empty=F=='empty', miss=F=='missing';
   body=`<div class="chooser"><span class="arr">‹</span><span class="nm" style="${empty?'color:var(--lr-text-2);font-weight:500':''}">${empty?'No amp sound':'Crunch'}</span><span class="arr">›</span></div>
   <div class="stage">${headSvg([6.5,5,4.5,6.5,5.5,6],empty||miss,1120,568,empty?262:miss?150:46)}

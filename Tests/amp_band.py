@@ -174,9 +174,9 @@ def main():
     got = {k: add_file(made[k]) for k in ('a2', 'a2b', 'cab', 'cab2')}
     check('two amp sounds and two cabs are accepted', all(g['ok'] for g in got.values()), {k: (g['ok'], g['error'], g.get('detail')) for k, g in got.items()})
     bad = add_file(made['junk_nam']); heavy = add_file(made['heavy']); other = add_file(made['a1_44k'])
-    check('a file that is not an amp sound is refused in a sentence', not bad['ok'] and 'could not be read' in bad['error'], bad['error'])
+    check('a file that is not an amp sound is refused in a sentence', not bad['ok'] and 'can read' in bad['error'], bad['error'])
     check('one too heavy to play live is refused in a sentence', not heavy['ok'] and 'too heavy' in heavy['error'], (heavy['error'], heavy['costPercent']))
-    check('one made for another rate is refused in a sentence', not other['ok'] and '44.1 kHz' in other['error'], other['error'])
+    check('one made for another rate is refused in a sentence', not other['ok'] and '44.1\u00a0kHz' in other['error'], other['error'])
     a = amps(G); A2, A2B, CAB, CAB2 = (got[k]['id'] for k in ('a2', 'a2b', 'cab', 'cab2'))
     check('the list holds them, by name', [s['name'] for s in a['amps']] == ['Script A2 one', 'Script A2 two'] and [s['name'] for s in a['cabs']] == ['cab', 'cab2'], ([s['name'] for s in a['amps']], [s['name'] for s in a['cabs']]))
     check('they are in the band\'s folder under their fingerprints', all(os.path.exists(lr.DATA + '/Amps/' + i + e) for i, e in ((A2, '.nam'), (A2B, '.nam'), (CAB, '.wav'), (CAB2, '.wav'))))

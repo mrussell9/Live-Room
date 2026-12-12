@@ -591,15 +591,15 @@ private:
         }
         else if (verb == "page")
         {
-            // page <instrument id> pedals|amp|<number>: Engine::showPluginPage, or the page with that number as it is
+            // page <instrument id> pedals|amp|cab|<number>: Engine::showPluginPage, or the page with that number as it is
             // (presets::showPage, for finding out which number is which page)
             auto* m = engine.find (w[1].getIntValue());
 
             if (m == nullptr || m->processor() == nullptr)
                 return "no running plugin there: " + w[1] + "\n";
 
-            if (w[2] == "pedals" || w[2] == "amp")
-                lastMove = engine.showPluginPage (*m, w[2] == "amp" ? PluginPage::amp : PluginPage::pedals) ? "shown" : "nothing";
+            if (w[2] == "pedals" || w[2] == "amp" || w[2] == "cab")
+                lastMove = engine.showPluginPage (*m, w[2] == "amp" ? PluginPage::amp : w[2] == "cab" ? PluginPage::cab : PluginPage::pedals) ? "shown" : "nothing";
             else
                 lastMove = presets::showPage (*m->processor(), w[2].getIntValue()) ? "shown" : "nothing";
         }

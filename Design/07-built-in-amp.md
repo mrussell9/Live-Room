@@ -39,36 +39,40 @@ Everything in `03-stage.md` U and T holds. The amp opens where every plugin open
 
 ## A3. The page's frame
 
-At 1440 x 900 the place is 1120 x 738. From the top:
+At 1440 x 900 the place is 1120 x 738. From the top (as built, 2026-12-12; the owner's notes on Neural DSP's strip and MixWave's chain are folded in):
 
 ```
 +------------------------------------------------------------------------------+
-| STRIP 48:  Input level [====|good|  ]   (o) Gate [on]   ...   Output level (o) [=====] |
+|| INPUT LEVEL |  GATE (on)  |                              | OUTPUT LEVEL  || |
+||    (o)      |    (o)      |                              |     (o)       || |
+||   0.0 dB    |  -70.0 dB   |                              |    0.0 dB     || |
 +------------------------------------------------------------------------------+
-| PAGES 64:              [pedal]        [head]        [cab]                     |
-|                        Pedals          Amp           Cab                      |
-+------------------------------------------------------------------------------+
-|                                                                              |
-|  THE PAGE: its chooser at the top, then the picture with our knobs on it     |
-|                                                                              |
+| CHAIN 64:        [pedal] ->  [head]  ->  [cab]                               |
+|                   Pedals      Amp         Cab         (an off tile: dimmed,  |
+|                                                        "Pedals off"/"Cab off")|
+|               < Crunch                v >     [Cab (on)] on the Cab page     |
+|  THE PAGE: the picture with our knobs on it                                  |
 +------------------------------------------------------------------------------+
 ```
 
-**The strip** stays on every page.
+**One surface.** The whole page, strip, chain, chooser and picture, is one continuous warm surface in the plate's own colour. The app samples the colour of the plate's edges (24 bands along each edge, of the part of the plate in view) and carries it out to the page's edges, so there is no seam and no grey band; the plate's own edges fade into it over 24 pt. Above the plate the colour evens out toward the top, so the key light's bright patch does not run up behind the strip. The strip has **no fill** of its own: thin dividers in a darker warm shade, labels and values in warm off-white. Overlays (the card, the list, the adding panel), pop-up menus and the sidebar stay app chrome (`--lr-bg-*`). Without the pictures (A13), plain `--lr-bg-1`.
+
+**The strip** (88 pt), on every page. In the manner of the amp plugins players know, in our own drawing: real round knobs of about 44 pt, the label above in small capitals, the live value under it. A thin arc in our lit colour shows the value (Output level's grows from 0 dB, up or down); the pointer is one short line. Controls evenly spaced, with thin separators. A slim vertical meter at each outer edge: the input's at the far left (with the good zone outlined in green), the output's at the far right. Nothing else: no preset row (it is in the sidebar), no transpose, doubler or input-mode controls, no input or output processing sections.
 
 | Control | What it does | Words |
 |---|---|---|
-| **Input level** meter | Horizontal, peak with hold, the marked good zone in green outline (where it starts and ends: plugin-host, A13). Red above the zone, latching for 2 s | Help names the input: "How loud Input 1 arrives. Turn up Input 1 on your audio interface until loud playing reaches the marked zone." Red: "Too loud: turn down Input 1 on your audio interface." |
-| **Gate** | A knob with an on/off switch above it. Before the amp, keyed from the clean input. Reads 0 to 10, like the amp's knobs | Help: "Silences hiss and hum between notes. Turn it up until the hiss stops when you are not playing." Read-out "Gate 3 · -60 dB" (the dB only in the help line) |
-| **Output level** | A knob and a meter after everything. Its one job: matching this amp to the player's other sounds | Help: "Sets this amp as loud as the other sounds Yash uses, so switching does not jump. To be heard more in the band, use In the Main mix, top right." Read-out "0.0 dB" |
+| **INPUT LEVEL** meter (far left) | Vertical, peak, the marked good zone outlined in green (where it starts and ends: plugin-host, A13; built with -18 to -6 dBFS, provisional). Red above the zone, latching for 2 s | Help names the input: "How loud Input 1 arrives. Turn up Input 1 on your audio interface until loud playing reaches the marked zone." Red: "Too loud: turn down Input 1 on your audio interface." |
+| **INPUT LEVEL** knob | Engine parameter `input`, -12 to +12 dB, 0 at the start: the instrument made louder or softer before the gate and the amp. Drawn only if the engine has it | Value "0.0 dB" |
+| **GATE** | A knob with its on/off switch beside its label; the knob dims while the gate is off. Before the amp. Reads in dB, as the strip's other knobs do | Help: "Silences hiss and hum between notes. Turn it up until the hiss stops when you are not playing." Value "-70.0 dB". Double-click: -70 dB |
+| **OUTPUT LEVEL** knob and meter (far right) | After everything. Its one job: matching this amp to the player's other sounds | Help: "Sets this amp as loud as the other sounds Yash uses, so switching does not jump. To be heard more in the band, use In the Main mix, top right." Value "0.0 dB" |
+
+**Settled 2026-12-12 (ux-designer, after the architect's review):** the words are **Input level** and **Output level** everywhere: the strip (as INPUT LEVEL, OUTPUT LEVEL), the help line, and the phones' list of the amp's knobs, which takes the parameters' display names (plugin-host renames "Input" and "Output" to them; the ids `input` and `output` stay). The labels read INPUT LEVEL and OUTPUT LEVEL, not INPUT and OUTPUT, because the sidebar beside the page has a row called Input (the interface's input, "Input 1"): the glossary keeps Input for the sidebar's choice of the interface's input and Output for where a mix plays (A12). The small capitals are the owner's direction for this strip and an exception to 02's sentence case; the amp's knob names on the plate are printed the same way.
 
 **Presets are not in the strip.** The plan puts them there, but the sidebar's Preset row already stands beside this page at every window size (it never folds, A2), and one setting gets one home (02 section 2). So **Save as a new preset...** goes in the sidebar's preset menu (A8), and the sidebar's Preset row gains ‹ › to step through presets (A8). When the amp is in its own window, the Stage behind it still shows the sidebar.
 
 **Three loudness controls, three jobs.** Volume (on the head) is the amp's own loudness as you play it; Output level matches this amp to the player's other sounds; **In the Main mix** (top right, as built) is how loud the player is in the band. Each help line points to the next. A double-click puts each back to a value that sounds the same as before it was turned (engine: A13). If plugin-host cannot keep Volume and Output level both meaning something different, Output level's knob goes and its meter stays.
 
-**The page row:** three pictures, 56 x 40, each with its word under it: **Pedals · Amp · Cab**. The page in view has a lit word and a 2 px line under it. A click turns the page. With the page focused, Left and Right turn pages too, and so do 1, 2 and 3.
-
-**The background** is the stage-artist's dark stage-like ground, the same on all three pages (plan 4.2). Without the pictures (A13), plain `--lr-bg-1`.
+**The chain** (64 pt): the three pages as a short chain in signal order, **Pedals -> Amp -> Cab**, small tiles (the pedal, this amp sound's head, this cab's look, about 56 x 40) with arrows between and our full words under them. The page in view has a lit word and a 2 pt line under it. A tile whose part is off is dimmed and says so: **Pedals off** while the Boost is off, **Cab off** while the cab is off or there is none. A click turns the page; with the page focused, Left and Right turn pages, and so do 1, 2 and 3. Turning a page changes no sound.
 
 ## A4. The three pages
 
@@ -108,6 +112,7 @@ The page's help, when the pointer is over the cab: "A cab is a recording of a sp
 - **Mic position**, under the picture: **Middle · Halfway · Edge**, as many of them as this cab has files for. Click a word, or drag the microphone: it snaps to the nearest one. The dots on the speaker show where each position is.
   - Help: "Where the microphone points at the speaker. Middle: brighter. Edge: warmer."
   - A cab with one file has no positions to choose: the microphone stands in the middle, and the line reads "This cab has one microphone position."
+  - **As built (2026-12-12):** every cab is one file (the engine has no positions yet), so the microphone always stands at Middle with that line, and no position words or drag are drawn.
 - **Cab off:** the picture is drawn at 40 %, the positions go grey, and the line under them reads "Cab off: the amp sound plays without a speaker."
 - **An amp sound that includes its speaker** (plan 2.4, `gear_type`): the cab turns off by itself and the line reads "This amp sound already includes its speaker, so the cab is off. Turn it on to add a second one." The switch still works.
 
@@ -119,7 +124,7 @@ The page's help, when the pointer is over the cab: "A cab is a recording of a sp
 |---|---|
 | Drag up or down | Turns the knob |
 | Shift-drag | Turns it finely |
-| Double-click | Back to its starting value: 5 on the tone knobs; Gate 3; Volume and Output level to the value that sounds as loud as before (A3) |
+| Double-click | Back to its starting value: 5 on the tone knobs; Gate -70 dB; Input level 0 dB; Volume and Output level to the value that sounds as loud as before (A3) |
 | Scroll | Turns it |
 | With the knob focused, Up and Down | Turn it in 0.1 steps (Shift: 1) |
 | Tab | Moves to the next knob, page after page |
@@ -217,7 +222,7 @@ This is what every player sees first in the first release. Choosing the built-in
   Save as a new preset...
 ```
 
-- **A preset holds everything on all three pages:** the amp sound, the cab and Mic position, every knob and switch.
+- **A preset holds everything on all three pages except Input level and Output level:** the amp sound, the cab and Mic position, every other knob and switch. **Input level and Output level stay with the player** (the owner, 2026-12-12: "Keep with player"): they are kept in the player's settings and scenes, loading a preset never moves them, and turning them never makes the preset read *edited*. Their help lines say so: "It stays with Yash: presets do not change it."
 - **The band's presets:** saved presets belong to the band. Every player with the amp sees them (in `<data folder>/Amp presets/`). Bundled presets, when there are any, are listed first under a grey line, "Built in", and cannot be overwritten.
 - **Save as a new preset...** turns the Preset row into a field reading "New preset's name", with **Save** and **Cancel** beside it. Return saves. A name the band has already gets "There is a preset called Crunch rhythm. Replace it?" with **[Replace]** **[Cancel]**.
 - **Edited:** the Preset row's grey "edited" after the name, as built.

@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 
 #include <JuceHeader.h>
 
@@ -60,7 +61,16 @@ struct Sound
     bool cab = false;              // a cab (.wav) and not an amp sound (.nam)
     bool includesSpeaker = false;  // an amp sound that says it was captured with its speaker: the cab is switched off for it
     int64 bytes = 0;
+    /*  How it looks (picture only, Design/07 A5 and A7): which of the rendered heads stands for an amp sound ("plain",
+        "bright", "dark", "bass") or which cab for a cab ("1x12", "2x12", "4x12", "4x10"). Empty: the default (plain,
+        2x12). The band's, kept in index.xml; it changes no sound. */
+    String look;
 };
+
+/** The looks there are, in the order the page offers them (AmpPage.cpp draws them). */
+StringArray headLooks();   // plain, bright, dark, bass
+StringArray cabLooks();    // 1x12, 2x12, 4x12, 4x10
+String lookWords (const String& look);   // "Plain", "2 x 12"
 
 /** What the loader found out about a file a player wants to add. */
 struct Added
@@ -81,7 +91,7 @@ public:
     explicit Library (const File& folder);
     ~Library();
 
-    /** Amp sounds or cabs, by name. */
+    /** Amp sounds or cabs, in the order they were added (Design/07 A5). */
     Array<Sound> sounds (bool cabs) const;
     std::optional<Sound> find (const String& id) const;
     File fileOf (const Sound&) const;
@@ -93,6 +103,19 @@ public:
         (`heaviestPercent`); a cab that is a readable .wav. `done` is called on the message thread. A file already here
         is not an error: it answers with the sound as it is known. */
     void add (const File& file, const String& name, std::function<void (Added)> done);
+
+    /** The same checks with nothing copied and nothing added (the adding panel's "Checking...", Design/07 A7): `done`
+        on the message thread with what `add` would say. A file the band has already answers ok with its fingerprint;
+        `find` tells the two apart. */
+    void check (const File& file, const String& name, std::function<void (Added)> done);
+
+    /** The band's name and look for a sound (Rename..., How it looks...). Message thread; written to index.xml at once.
+        False if there is no such sound or the name is empty. Changes no sound and no settings. */
+    bool rename (const String& id, const String& name);
+    bool setLook (const String& id, const String& look);
+
+    /** Goes up by one each time the list, a name or a look changes, for views that look again (message thread). */
+    int version() const   { return changes; }
 
     /** The same, done here and now, for a caller that may wait and has no message loop to be called back on (a
         command-line check). Tens of milliseconds: not for the message thread of the running app. */
@@ -110,6 +133,7 @@ private:
     Added accept (Added);
     File dir;
     Array<Sound> all;
+    int changes = 0;
     std::unique_ptr<LoaderHeld> held;   // (the amp's loader thread, kept running while there is a library)
     JUCE_DECLARE_WEAK_REFERENCEABLE (Library)
     JUCE_DECLARE_NON_COPYABLE (Library)
@@ -156,6 +180,13 @@ public:
     float readInputPeak()    { return inputPeak.exchange (0.0f); }
     float readOutputPeak()   { return outputPeak.exchange (0.0f); }
 
+    /** The same peaks for more than one reader on the message thread (the page's meters and a test copy's /amps):
+        the one reader above takes them, and each reader gets the highest since it last asked. Message thread only;
+        nothing changes for the audio thread. */
+    enum class PeakReader { page, test };
+    float readInputPeak (PeakReader r)    { gatherPeaks(); return std::exchange (heldIn[(size_t) r], 0.0f); }
+    float readOutputPeak (PeakReader r)   { gatherPeaks(); return std::exchange (heldOut[(size_t) r], 0.0f); }
+
     /** Blocks in which the amp sound gave numbers that are not finite and silence was sent in their place. */
     int badBlocks() const    { return bad.load(); }
 
@@ -174,8 +205,8 @@ public:
     double getTailLengthSeconds() const override             { return 0.2; }
     bool acceptsMidi() const override                        { return false; }
     bool producesMidi() const override                       { return false; }
-    AudioProcessorEditor* createEditor() override            { return nullptr; }   // (its page is phase 5: until then JUCE's list of its parameters)
-    bool hasEditor() const override                          { return false; }
+    AudioProcessorEditor* createEditor() override;            // its own page (AmpPage.cpp, Design/07)
+    bool hasEditor() const override                          { return true; }
     int getNumPrograms() override                            { return 1; }
     int getCurrentProgram() override                         { return 0; }
     void setCurrentProgram (int) override                    {}
@@ -187,6 +218,16 @@ public:
     /** The settings as XML (what the state holds), and back. `setState` loads sounds only when they differ. */
     std::unique_ptr<XmlElement> createState() const;
     bool setState (const XmlElement&);
+
+    /*  The page's own state, on the processor so that it outlives one editor (message thread only; not a setting,
+        never saved): the page in view (Design/07 A2: Engine::showPluginPage sets it, the page follows), and whether
+        the one-time line under the head has gone for this player (A4). */
+    enum class View { pedals, amp, cab };
+    View view = View::amp;
+    bool noteGone = false;
+
+    /** The library this amp plays from (the page lists it). */
+    Library& sounds() const   { return library; }
 
     struct Impl;
 
@@ -200,6 +241,16 @@ private:
     String preset;
     std::unique_ptr<Impl> impl;
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
+    std::array<float, 2> heldIn {}, heldOut {};   // (message thread: readInputPeak (PeakReader))
+
+    void gatherPeaks()
+    {
+        JUCE_ASSERT_MESSAGE_THREAD
+        const auto in = readInputPeak(), out = readOutputPeak();
+
+        for (auto& h : heldIn)  h = std::max (h, in);
+        for (auto& h : heldOut) h = std::max (h, out);
+    }
     std::atomic<int> bad { 0 }, swaps { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)

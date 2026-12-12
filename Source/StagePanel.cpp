@@ -1,4 +1,5 @@
 #include "StagePanel.h"
+#include "AmpPage.h"
 #include "PlayerScreen.h"
 #include "PluginEmbedTrial.h"
 #include "StageArt.h"
@@ -2631,6 +2632,8 @@ void StagePanel::joinSidebar()
     s.onAmpMenu = [this] (int id, Rectangle<int> at) { showAmpMenu (id, at); };
     s.onPresetMenu = [this] (int, Rectangle<int> at) { screen->showPresetMenu (at); };
     s.onEditedBack = [this] (int) { screen->putEditedBack(); };
+    s.onPresetStep = [this] (int, int step) { screen->stepPreset (step); };
+    s.onSaveNewPreset = [this] (int) { screen->saveNewPreset(); };
     s.onStandsAtMenu = [this] (int id, Rectangle<int> at) { showStandsAtMenu (id, at); };
     s.onAddInstrumentMenu = [this] (int id, Component& from) { showAttachMenu (id, &from); };
     s.onAskToRemove = [this] (int id) { screen->sidebar->settingUp() && engine.find (id) != nullptr && engine.find (id)->ownerId == 0 ? removeNow (id) : askToRemove (id, nullptr); };
@@ -3745,6 +3748,8 @@ void StagePanel::readPresets()
 
         if (found == lists.end())
             found = lists.emplace (m->plugin->name, presets::listFor (m->plugin->name)).first;
+        else if (m->plugin->name == amp::pluginName)   // (the band's amp presets change while the app runs: read each time)
+            found->second = presets::listFor (m->plugin->name);
 
         if (! found->second.isEmpty())
             if (const auto status = presets::statusOf (*m->processor(), found->second); isPositiveAndBelow (status.index, found->second.size()))
@@ -4855,6 +4860,20 @@ String StagePanel::test (const StringArray& w)
         const auto p = c.getLocalBounds().getCentre().toFloat();
         c.mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                &c, &c, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, false));
+    }
+    else if (verb == "amppage")    // amppage <id> <words>: Neural Amp Modeler's page of that instrument (AmpPage.cpp, amp::pageTest)
+    {
+        auto* m = engine.find (w[1].getIntValue());
+        auto* a = m != nullptr ? dynamic_cast<amp::Processor*> (m->processor()) : nullptr;
+
+        if (a == nullptr)
+            return "no built-in amp on that instrument: " + w[1] + "\n";
+
+        auto rest = w;
+        rest.removeRange (0, 2);
+
+        if (const auto problem = amp::pageTest (*a, rest); problem.isNotEmpty())
+            return problem + "\n";
     }
     else if (verb == "activate")   // activate <id>: a double-click on that instrument
     {

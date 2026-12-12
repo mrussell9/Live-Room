@@ -89,6 +89,17 @@ One word per thing. Use these in everything a person reads: labels, menus, help 
 | **Amp shown** | Which amp, with its pedalboard, stands in the room for an instrument ("Matches the plugin" when the plugin decides; Tone King's colours read "Red combo", "Cream combo" and so on; "No amp"). A place shows one amp: the live instrument's. The pedalboard follows the amp's plugin and no pedal is ever shown as on (2026-12-08; board 2026-12-09) | Amp in room |
 | **Preset** (caption) | Beside the plugin, in the sidebar: the plugin's preset. The header's Sound and Preset menus are gone (2026-12-11) | Plugin (as a caption) |
 | **Inspector** | The Studio's panel with the details of what is selected (I). The Stage and Mixes have none | Properties |
+| **Neural Amp Modeler** (**NAM** only where a row is too narrow) | The amp built into Live Room (Design/07 A1). Offered first to guitars and basses. Plays amp sounds and cabs the band adds. Its plugin-list line: "Built in · plays .nam amp sounds" ("Built in · no amp sounds yet" while the band has none) (2026-12-12) | Live Room Amp, "Built-in amp" as a name, "our amp" |
+| **Amp sound** | One `.nam` file: a recording of one real amp at one setting. The band's, chosen on the amp's Amp page: ‹ name ▾ ›. Empty: **No amp sound yet** (never orange) (07 A5, A6) | Model, capture, profile, tone |
+| **Cab** | One `.wav` file: a recording of a speaker cabinet through a microphone, chosen on the Cab page. **Cab off**: the amp sound plays without one. The Cab page's help says "(other apps call these IRs)", once (07 A4) | IR, impulse response, cabinet sim |
+| **Add amp sounds...**, **Add cabs...** | Adds files the player has, from a chooser or dropped on the page. Each is checked, named, given a look (**How it looks (picture only)**) and added with **Add N sounds**; Live Room keeps its own copy (07 A7) | Import, load, upload |
+| **Pedals**, **Amp**, **Cab** (the amp's pages) | Neural Amp Modeler's three pages, a short chain in signal order (Pedals -> Amp -> Cab). A part that is off reads **Pedals off** / **Cab off**. Turning a page changes no sound (07 A3) | Tabs, sections, FX |
+| **Boost** | The pedal on Neural Amp Modeler's Pedals page; knobs **Drive** and **Tight**, and a footswitch | Overdrive, TS |
+| **Gain**, **Volume**, **Presence** | On Neural Amp Modeler: how hard the guitar hits the amp; how loud the amp is, with no change to the grit; the very top of the sound | Drive (that is the Boost's), Master |
+| **Gate** | Silences hiss and hum between notes: a knob and a switch in the amp's strip, read in dB | Noise gate, threshold |
+| **Input level**, **Output level** | The amp's strip: what arrives (a meter with its good zone, and a knob that makes the instrument louder or softer before the amp) and the last level, matching this amp to the player's other sounds. Shown in small capitals in the strip. Not **Input** (the sidebar's choice of the interface's input) nor **Output** (where a mix plays) | In, Out, calibration |
+| **Find the file...** | For an amp sound or cab the band's file names but this computer does not have: the right file is known by its contents, whatever it is called (07 A9) | Relink, locate |
+| **Save as a new preset...**, **Save changes to** *name* | For the band's shared amp presets (07 A8). Saving over a preset another player is on asks first, naming them: **Save for everyone** / **Save as a new preset** / **Cancel** | Overwrite, store |
 
 Wet, Dry and MIDI are shown as plain text, never as chips that look like buttons.
 

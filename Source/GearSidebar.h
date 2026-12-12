@@ -54,6 +54,8 @@ public:
     std::function<void (int instrumentId, bool live)> onState;
     std::function<void (int instrumentId, Rectangle<int> screenArea)> onInputMenu, onAmpMenu, onPresetMenu;
     std::function<void (int instrumentId)> onEditedBack;
+    std::function<void (int instrumentId, int step)> onPresetStep;                  // Neural Amp Modeler's Preset row: < and > (Design/07 A8)
+    std::function<void (int instrumentId)> onSaveNewPreset;                         // ...and its "Save as a new preset..."
     std::function<void (int playerId, Rectangle<int> screenArea)> onStandsAtMenu;
     std::function<void (int playerId, Component&)> onAddInstrumentMenu;
     std::function<void (const String& title, const String& text, const String& button, std::function<void()> yes)> onAsk;
