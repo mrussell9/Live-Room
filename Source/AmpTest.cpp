@@ -885,8 +885,10 @@ String runOfflineTests (const File& folder, const File& report)
                 o->setProperty ("thereAndBack", a == b && std::abs (inputOf (back)->get() + 7.5f) < 1.0e-5f);
                 o->setProperty ("thereAndBackText", back.p.createState()->toString (text));
 
-                // Presets: an older one (no Input in its file) loads as 0 dB and the amp is on it, not edited; a new
-                // one carries the knob.
+                // Presets hold the sound; Input and Output level are the player's (the owner, 2026-12-12: "Keep with
+                // player"). A preset's file holds neither, loading one leaves both as the player has them (an older
+                // preset's file holds an output and may hold an input: read past), turning either never marks a
+                // preset edited, and the player's own settings (what a scene hands back) still hold both.
                 const auto statusOn = [] (Rig& r, const String& name, bool& edited)
                 {
                     const auto list = presetFiles();
@@ -904,24 +906,98 @@ String runOfflineTests (const File& folder, const File& report)
                     return File();
                 };
 
+                const auto floatOf = [] (Rig& r, const String& name)   { return dynamic_cast<AudioParameterFloat*> (named (r.p, name)); };
+                const auto setOut = [&floatOf] (Rig& r, float db)      { auto* q = floatOf (r, "Output"); q->setValueNotifyingHost (q->convertTo0to1 (db)); };
+                const auto levels = [&floatOf] (Rig& r)                { return var (Array<var> { (double) floatOf (r, "Input")->get(), (double) floatOf (r, "Output")->get() }); };
+                const auto gainOf = [&floatOf] (Rig& r)                { return (double) floatOf (r, "Gain")->get(); };
+
                 auto edited = true;
                 auto pr = new DynamicObject();
+
+                // a preset from before the knob and before this rule (output="-3.00", no input), loaded by a player at +6 and +2
                 setDb (rig, 6.0f);
+                setOut (rig, 2.0f);
                 pr->setProperty ("oldWritten", old != nullptr && presetFolder().createDirectory() && old->writeTo (presetFolder().getChildFile ("From before.xml")));
                 pr->setProperty ("oldLoaded", loadPreset (rig.p, fileOf ("From before")));
-                pr->setProperty ("oldMeansDb", inputOf (rig)->get());
+                pr->setProperty ("oldLeftLevels", levels (rig));
+                pr->setProperty ("oldBroughtGain", gainOf (rig));
                 pr->setProperty ("oldOnItUnedited", statusOn (rig, "From before", edited) && ! edited);
-                setDb (rig, 3.0f);
-                pr->setProperty ("editedByInput", statusOn (rig, "From before", edited) && edited);
-                pr->setProperty ("saved", savePreset (rig.p, "With input"));
-                pr->setProperty ("fileHoldsIt", fileOf ("With input").loadFileAsString().contains (" input=\"3.00\""));
-                pr->setProperty ("onItUnedited", statusOn (rig, "With input", edited) && ! edited);
+
+                // one that holds an input as well (saved between the knob and this rule), loaded by a player at 0 and +4
+                if (old != nullptr)
+                {
+                    XmlElement between (*old);
+                    between.setAttribute ("input", "9.00");
+                    pr->setProperty ("betweenWritten", between.writeTo (presetFolder().getChildFile ("From between.xml")));
+                }
+
                 setDb (rig, 0.0f);
-                pr->setProperty ("editedBackAtZero", statusOn (rig, "With input", edited) && edited);
+                setOut (rig, 4.0f);
                 pr->setProperty ("backAtZeroNotWritten", ! rig.p.createState()->hasAttribute ("input"));
-                pr->setProperty ("loaded", loadPreset (rig.p, fileOf ("With input")));
-                pr->setProperty ("loadedDb", inputOf (rig)->get());
-                pr->setProperty ("loadedUnedited", statusOn (rig, "With input", edited) && ! edited);
+                pr->setProperty ("betweenLoaded", loadPreset (rig.p, fileOf ("From between")));
+                pr->setProperty ("betweenLeftLevels", levels (rig));
+                pr->setProperty ("betweenOnItUnedited", statusOn (rig, "From between", edited) && ! edited);
+
+                // turning either level does not mark the preset edited; a knob of the sound does
+                setDb (rig, 3.0f);
+                setOut (rig, -1.0f);
+                pr->setProperty ("trimmedNotEdited", statusOn (rig, "From between", edited) && ! edited);
+                floatOf (rig, "Gain")->setValueNotifyingHost (0.2f);
+                pr->setProperty ("aKnobEdits", statusOn (rig, "From between", edited) && edited);
+
+                // saved at +6 and -3: the file holds neither, the amp is on it, and the player's settings hold both
+                setDb (rig, 6.0f);
+                setOut (rig, -3.0f);
+                pr->setProperty ("saved", savePreset (rig.p, "No levels"));
+                const auto written = fileOf ("No levels").loadFileAsString();
+                pr->setProperty ("fileText", written);
+                pr->setProperty ("fileHoldsNeither", written.contains (" gain=\"2.00\"") && ! written.contains ("input=") && ! written.contains ("output="));
+                pr->setProperty ("onItUnedited", statusOn (rig, "No levels", edited) && ! edited);
+                const auto own = rig.p.createState();
+                pr->setProperty ("settingsHoldBoth", own->getStringAttribute ("input") == "6.00" && own->getStringAttribute ("output") == "-3.00");
+
+                // the player moves both and a knob, then loads it: the knob comes back, the levels stay
+                setDb (rig, -2.0f);
+                setOut (rig, 4.0f);
+                floatOf (rig, "Gain")->setValueNotifyingHost (0.9f);
+                pr->setProperty ("loaded", loadPreset (rig.p, fileOf ("No levels")));
+                pr->setProperty ("loadedLeftLevels", levels (rig));
+                pr->setProperty ("loadedGain", gainOf (rig));
+                pr->setProperty ("loadedUnedited", statusOn (rig, "No levels", edited) && ! edited);
+
+                // another player, with other levels, loads the band's preset
+                Rig another (library);
+                setDb (another, -7.5f);
+                setOut (another, 1.5f);
+                pr->setProperty ("anotherLoaded", loadPreset (another.p, fileOf ("No levels")));
+                pr->setProperty ("anotherLeftLevels", levels (another));
+                pr->setProperty ("anotherGain", gainOf (another));
+                pr->setProperty ("anotherUnedited", statusOn (another, "No levels", edited) && ! edited);
+
+                // a scene (the player's own settings handed back) still puts both levels back
+                MemoryBlock scene;
+                setDb (rig, 5.5f);
+                setOut (rig, -6.0f);
+                rig.p.getStateInformation (scene);
+                setDb (rig, 0.0f);
+                setOut (rig, 0.0f);
+                rig.p.setStateInformation (scene.getData(), (int) scene.getSize());
+                pr->setProperty ("sceneLevels", levels (rig));
+
+                // "Put my edited ... back": the knobs as they were kept, the levels as the player has them now
+                MemoryBlock kept;
+                floatOf (rig, "Gain")->setValueNotifyingHost (0.35f);
+                setDb (rig, 1.0f);
+                setOut (rig, -2.0f);
+                rig.p.getStateInformation (kept);
+                pr->setProperty ("againLoaded", loadPreset (rig.p, fileOf ("No levels")));
+                setDb (rig, 4.0f);
+                setOut (rig, 3.0f);
+                pr->setProperty ("putBack", putBack (rig.p, kept));
+                pr->setProperty ("putBackGain", gainOf (rig));
+                pr->setProperty ("putBackLevels", levels (rig));
+                pr->setProperty ("putBackEdited", statusOn (rig, "No levels", edited) && edited);
+                pr->setProperty ("putBackRefusesOthers", ! putBack (rig.p, MemoryBlock ("not the amp's", 13)));
                 o->setProperty ("presets", var (pr));
             }
         }

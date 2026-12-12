@@ -105,6 +105,10 @@ def index_of(i, name): return next(p['i'] for p in params(i)['params'] if p['nam
 def value_of(i, name):
     p = params(i); at = [q['name'] for q in p['params']].index(name); return p['v'][at], p['t'][at]
 def set_param(i, name, v): lr.cmd(a='param', id=i, i=index_of(i, name), v=v, wait=0.3)
+def levels(i): return value_of(i, 'Input')[1], value_of(i, 'Output')[1]   # (as the phones read them)
+def sound_of(settings):
+    """the amp's settings without the two that are the player's and not a preset's: Input and Output level"""
+    import re; return re.sub(r' (input|output)="[^"]*"', '', settings)
 def session(): return ET.fromstring(open(lr.DATA + '/session.xml', encoding='utf-8').read())
 def saved():
     t0 = time.time(); i = next(iter(rigs())); lr.cmd(a='volume', id=i, db=-3.0); lr.cmd(a='volume', id=i, db=0.0)
@@ -217,7 +221,7 @@ def main():
     cab_sound(G, CAB)
 
     say('\n== 6. Saved, quit, launched')
-    set_param(G, 'Treble', 0.63); set_param(G, 'Boost', 1.0); set_param(G, 'Input', 0.75)
+    set_param(G, 'Treble', 0.63); set_param(G, 'Boost', 1.0); set_param(G, 'Input', 0.75); set_param(G, 'Output', 0.5)   # (+6 dB in, -6 dB out)
     was = ready(G); level_was, _, _ = level_now()
     root = saved(); m = root.find('Member'); plugin = m.find('PLUGIN')
     check('the band\'s file names the plugin by our own format', plugin is not None and plugin.get('name') == NAME and plugin.get('format') == 'Live Room', plugin.attrib if plugin is not None else None)
@@ -227,25 +231,25 @@ def main():
     check('it is not in the list of scanned plugins (so not offered to the Studio\'s tracks)', NAME not in listed)
     start_when_free(); settle(); now = ready(G, 400); tone(G); level_is, finite, _ = level_now()
     check('after a launch the guitar has %s, running' % NAME, rigs()[G].get('plugin') == NAME and not rigs()[G].get('error'), rigs()[G].get('plugin'))
-    check('the settings are the same, byte for byte, Input at +6 dB among them', now['settings'] == was['settings'] and ' input="6.00"' in now['settings'] and abs(now['input'] - 6.0) < 1e-5, (was['settings'], now['settings']))
+    check('the settings are the same, byte for byte, Input at +6 dB and Output at -6 dB among them', now['settings'] == was['settings'] and ' input="6.00"' in now['settings'] and ' output="-6.00"' in now['settings'] and abs(now['input'] - 6.0) < 1e-5, (was['settings'], now['settings']))
     check('the amp sound and the cab are loaded again', now['amp']['id'] == A2B and now['cab']['id'] == CAB and not now['amp']['missing'] and now['status'] == '', (now['amp'], now['cab'], now['status']))
     check('it sounds as it did', finite and abs(level_is - level_was) < 0.02 * level_was, 'rms %.5f, was %.5f' % (level_is, level_was))
 
     say('\n== 7. Scenes')
     lr.cmd(a='scene', n=-1, wait=1.0); first = ready(G)['settings']
-    amp_sound(G, A2); cab_sound(G, CAB2); set_param(G, 'Gain', 0.3); set_param(G, 'Boost', 0.0); set_param(G, 'Input', 0.5)
+    amp_sound(G, A2); cab_sound(G, CAB2); set_param(G, 'Gain', 0.3); set_param(G, 'Boost', 0.0); set_param(G, 'Input', 0.5); set_param(G, 'Output', 0.75)   # (0 dB in, +3 dB out)
     lr.cmd(a='scene', n=-1, wait=1.0); second = ready(G)['settings']
     check('two scenes kept, with different amp sounds, cabs and knobs', first != second and A2B in first and A2 in second and CAB2 in second)
     check('the first holds Input at +6 dB; the second, at 0 dB, does not hold it', ' input="6.00"' in first and 'input=' not in second, (first, second))
     lr.cmd(a='scene', n=0, wait=1.0); a = ready(G); swaps = a['swaps']; level_first, finite, _ = level_now()
     check('the first scene recalled: its settings byte for byte, its sounds loaded', a['settings'] == first and a['amp']['id'] == A2B and a['cab']['id'] == CAB, a['settings'])
-    check('and Input is back at +6 dB', abs(a['input'] - 6.0) < 1e-5, a['input'])
+    check('and Input is back at +6 dB, Output at -6 dB (a scene holds the player\'s levels)', abs(a['input'] - 6.0) < 1e-5 and levels(G) == ('6.0 dB', '-6.0 dB'), (a['input'], levels(G)))
     check('and it sounds as it did when kept', finite and abs(level_first - level_is) < 0.02 * level_is, 'rms %.5f, was %.5f' % (level_first, level_is))
     lr.cmd(a='scene', n=0, wait=1.0); a = ready(G)
     check('recalled again: nothing is loaded again', a['swaps'] == swaps and a['settings'] == first, (swaps, a['swaps']))
     lr.cmd(a='scene', n=1, wait=1.0); a = ready(G)
     check('the second scene recalled', a['settings'] == second and a['amp']['id'] == A2, a['settings'])
-    check('and Input is back at 0 dB (settings that do not hold it mean 0 dB)', abs(a['input']) < 1e-6, a['input'])
+    check('and Input is back at 0 dB (settings that do not hold it mean 0 dB), Output at +3 dB', abs(a['input']) < 1e-6 and levels(G) == ('0.0 dB', '3.0 dB'), (a['input'], levels(G)))
     lr.cmd(a='pretendTake', on=True, wait=0.3); lr.cmd(a='scene', n=0, wait=1.0); a = ready(G)
     check('during a take a scene that changes only the amp\'s settings, amp sound included, is recalled', a['settings'] == first, a['settings'])
     lr.cmd(a='plugin', id=G, name='', wait=0.6)
@@ -274,12 +278,20 @@ def main():
     lr.cmd(a='ampPreset', id=G, name='Test crunch', wait=0.5); p = params(G)
     check('a preset saved is the band\'s own file', os.path.exists(lr.DATA + '/Amp presets/Test crunch.xml'))
     check('the phones are told of it, and that the amp is on it, unedited', [q['name'] for q in p.get('presets', [])] == ['Test crunch'] and p.get('preset') == 0 and p.get('presetEdited') is False, (p.get('presets'), p.get('preset'), p.get('presetEdited')))
+    text = open(lr.DATA + '/Amp presets/Test crunch.xml', encoding='utf-8').read(); was = levels(G)
+    check('saved at %s in and %s out, the preset\'s file holds neither level (they are the player\'s), and holds the knobs' % was, was == ('6.0 dB', '-6.0 dB') and 'input=' not in text and 'output=' not in text and ' treble="6.30"' in text, text[-300:])
+    set_param(G, 'Input', 0.25); set_param(G, 'Output', 0.75); p = params(G); a = ready(G)
+    check('Input and Output turned from a phone (-6 dB, +3 dB): the preset is not edited, and the player\'s settings hold them', p.get('presetEdited') is False and levels(G) == ('-6.0 dB', '3.0 dB') and ' input="-6.00"' in a['settings'] and ' output="3.00"' in a['settings'], (p.get('presetEdited'), levels(G)))
     set_param(G, 'Middle', 0.9); amp_sound(G, A2); p = params(G); edited = ready(G)['settings']
     check('a knob turned and another amp sound: edited', p.get('preset') == 0 and p.get('presetEdited') is True, (p.get('preset'), p.get('presetEdited')))
     lr.cmd(a='preset', id=G, n=0, wait=1.0); a = ready(G); p = params(G)
     check('the preset loaded from a phone: its settings and its amp sound, unedited', p.get('presetEdited') is False and a['amp']['id'] == A2B and abs(value_of(G, 'Middle')[0] - 0.5) < 0.001, (p.get('presetEdited'), a['amp']))
+    check('and the preset moved neither level: still -6 dB in and +3 dB out', levels(G) == ('-6.0 dB', '3.0 dB') and params(G).get('presetEdited') is False, levels(G))
+    set_param(G, 'Input', 0.5); set_param(G, 'Output', 2 / 3)   # (the player turns both after the preset: 0 dB and 0 dB)
     q = places('editedback %d' % G); a = ready(G)
-    check('Put my edited settings back (%s): the edited ones, byte for byte, with their amp sound' % q['lastMove'], q['lastMove'] == 'back' and a['settings'] == edited and a['amp']['id'] == A2, a['settings'])
+    check('Put my edited settings back (%s): the edited sound, every knob of it byte for byte, with its amp sound' % q['lastMove'],
+          q['lastMove'] == 'back' and sound_of(a['settings']) == sound_of(edited) and abs(value_of(G, 'Middle')[0] - 0.9) < 0.001 and a['amp']['id'] == A2, a['settings'])
+    check('and Input and Output stay as the player has them now (0 dB and 0 dB), not as they were kept (-6 dB and +3 dB)', levels(G) == ('0.0 dB', '0.0 dB') and 'input=' not in a['settings'] and ' output="0.00"' in a['settings'], (levels(G), a['settings']))
 
     say('\n== 10. A sound that is not on this Mac')
     saved(); lr.stop(); time.sleep(1)

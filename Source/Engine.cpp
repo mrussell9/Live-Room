@@ -2115,7 +2115,7 @@ bool Engine::putEditedBack (Member& m, const String* editedNow)
     if (nowName)
         keepEdited (m, *nowName);   // (what is there now is edited too: kept in turn)
 
-    presets::handState (*p, back.state);   // (the plugin's own "preset changed" mark ends as the set has it)
+    presets::putBack (*p, back.state);   // (the plugin's own "preset changed" mark ends as the set has it; the built-in amp keeps the player's Input and Output level)
     syncDrumSettings (m, true);   // (Superior Drummer: its curves and hi-hat are the member's, whatever the settings held)
     touch();
     return true;

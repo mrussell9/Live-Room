@@ -66,6 +66,11 @@ bool showPage (AudioProcessor&, int number);
     the mark put right. Any other plugin's state is handed over once, as setStateInformation alone would. */
 void handState (AudioProcessor&, const MemoryBlock& state);
 
+/** An edited set put back (Engine::putEditedBack): `handState`, except for Neural Amp Modeler, built in, whose Input
+    and Output level are the player's and not part of the sound a preset replaced: they stay as they are now
+    (`amp::putBack`), and every other setting comes back as it was kept. */
+void putBack (AudioProcessor&, const MemoryBlock& state);
+
 /** A test aid (the test driver's `do engine mark`): hands the plugin its own state back with its mark that the preset
     was changed set so, and nothing else different. For finding out what each plugin does with the mark it is
     handed (Tests/plugin_page.py --star). */

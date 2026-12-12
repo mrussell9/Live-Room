@@ -282,7 +282,12 @@ private:
 
 //==============================================================================
 /** Presets: files of ours in `<data folder>/Amp presets/`, each the amp's settings with a name. `presets::listFor`,
-    `statusOf` and `load` (Source/Presets.cpp) call these for this plugin. */
+    `statusOf` and `load` (Source/Presets.cpp) call these for this plugin.
+
+    All of the settings but two: Input and Output level are the player's, not the band's preset's (the owner,
+    2026-12-12: "Keep with player"; Design/07 A8). A preset's file holds neither, loading one leaves both where the
+    player has them (whatever an older preset's file holds), and turning either never makes a preset "edited". They
+    stay in the amp's own settings (`createState`), so with the player in the band's file, scenes and kept settings. */
 struct PresetFile { String name, group; File file; };
 Array<PresetFile> presetFiles();
 /** Which of them the amp is on (-1: none), and whether a setting has been changed since. */
@@ -290,6 +295,10 @@ void presetStatus (Processor&, const Array<PresetFile>&, int& index, bool& edite
 /** Whether the amp's settings differ from that preset's file in anything but the preset's name. */
 bool presetEdited (Processor&, const File&);
 bool loadPreset (Processor&, const File&);
+/** "Put my edited ... back" (`presets::putBack`): gives the amp settings it had earlier (as `getStateInformation` gave
+    them), all but Input and Output level, which stay as the player has them now: what is put back is the sound that
+    a preset replaced, and a preset never moved these two. False, and nothing done, if they are not this amp's. */
+bool putBack (Processor&, const MemoryBlock& settings);
 /** Writes the amp's settings as a preset of that name (replacing one of the same name) and marks the amp as on it. */
 bool savePreset (Processor&, const String& name);
 /** `<data folder>/Amp presets`, beside the library's folder (set when the library is made). */

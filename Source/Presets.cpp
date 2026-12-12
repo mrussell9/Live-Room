@@ -381,6 +381,15 @@ bool showPage (AudioProcessor& processor, int number)
     return true;
 }
 
+void putBack (AudioProcessor& processor, const MemoryBlock& state)
+{
+    // Neural Amp Modeler, built in: Input and Output level are the player's and stay as they are now (Amp.h)
+    if (auto* own = dynamic_cast<amp::Processor*> (&processor); own != nullptr && amp::putBack (*own, state))
+        return;
+
+    handState (processor, state);
+}
+
 void handState (AudioProcessor& processor, const MemoryBlock& state)
 {
     processor.setStateInformation (state.getData(), (int) state.getSize());

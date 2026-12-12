@@ -1607,12 +1607,41 @@ Array<PresetFile> presetFiles()
     return found;
 }
 
-// (two sets of settings are the same when nothing but the preset's name differs)
+/*  Input and Output level are the player's, not the preset's (the owner, 2026-12-12: "Keep with player"; Design/07
+    A8). A preset is the band's: the sound, which is the amp sound, the cab and every other knob and switch. Each
+    player sets their own instrument's level into it and their own level out of it. So a preset's file holds
+    neither; loading one leaves both where the player has them (a preset saved before this rule holds an output and
+    may hold an input: they are read past); and "edited" does not look at them. They stay in the player's own
+    settings (createState, so the band's file, scenes and kept settings), which is what a scene puts back. */
+static const char* const playersOwn[] = { "input", "output" };
+
+static void withoutPlayersOwn (XmlElement& settings)
+{
+    for (auto* id : playersOwn)
+        settings.removeAttribute (id);
+}
+
+// (the settings about to be given to the amp, with Input and Output level as the amp has them now: written as
+//  createState writes them, so what setState reads back is the value that is there)
+static void withLevelsAsNow (XmlElement& settings, const Processor& p)
+{
+    const auto now = p.createState();
+
+    for (auto* id : playersOwn)
+    {
+        if (now->hasAttribute (id))   settings.setAttribute (id, now->getStringAttribute (id));
+        else                          settings.removeAttribute (id);   // (Input at 0 dB is not written: none is 0 dB)
+    }
+}
+
+// (two sets of settings are the same sound when nothing but the preset's name and the player's own levels differs)
 static bool sameSettings (const XmlElement& a, const XmlElement& b)
 {
     XmlElement x (a), y (b);
     x.removeAttribute ("preset");
     y.removeAttribute ("preset");
+    withoutPlayersOwn (x);
+    withoutPlayersOwn (y);
     return x.isEquivalentTo (&y, true);
 }
 
@@ -1644,6 +1673,18 @@ bool loadPreset (Processor& p, const File& file)
         return false;
 
     xml->setAttribute ("preset", file.getFileNameWithoutExtension());
+    withLevelsAsNow (*xml, p);
+    return p.setState (*xml);
+}
+
+bool putBack (Processor& p, const MemoryBlock& settings)
+{
+    auto xml = AudioProcessor::getXmlFromBinary (settings.getData(), (int) settings.getSize());
+
+    if (xml == nullptr || ! xml->hasTagName ("LiveRoomAmp"))
+        return false;
+
+    withLevelsAsNow (*xml, p);
     return p.setState (*xml);
 }
 
@@ -1655,7 +1696,9 @@ bool savePreset (Processor& p, const String& nameIn)
         return false;
 
     p.setPresetName (name);
-    return p.createState()->writeTo (presetDir.getChildFile (name + ".xml"));
+    auto xml = p.createState();
+    withoutPlayersOwn (*xml);
+    return xml->writeTo (presetDir.getChildFile (name + ".xml"));
 }
 
 //==============================================================================

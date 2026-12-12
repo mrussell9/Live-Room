@@ -17,7 +17,9 @@
 #  10. what the whole amp costs at 64 samples, one and six, Full and Lite (printed; the bars are loose, the Mac is shared)
 #  11. Input: at 0 dB the amp is bit for bit what it was before it had the knob; +6 dB is the tone played 6 dB harder,
 #      sample for sample (so it stands before the gate's listening, the Boost, Gain and the amp sound, and after the
-#      meter); ramped; nothing on the heap; settings and presets from before the knob mean 0 dB and stay the same bytes
+#      meter); ramped; nothing on the heap; settings from before the knob mean 0 dB and stay the same bytes. Presets
+#      keep Input and Output level with the player: a preset's file holds neither, loading one leaves both, turning
+#      either never marks it edited, a scene still puts both back, and Put my edited settings back leaves both
 #
 # "Nothing on the heap": every malloc, realloc and free made by the thread that is inside processBlock is counted
 # (macOS's malloc_logger hook). 0 is the rule (docs/realtime-rules.md 2).
@@ -205,11 +207,20 @@ def main():
         check('settings from before the knob load, mean 0 dB, and keep their own knobs', i['oldRead'] and abs(i['oldMeansDb']) < 1e-6 and i.get('oldKeptItsKnobs'), (i['oldRead'], i['oldMeansDb']))
         check('and written again they are the same bytes as before the knob', i.get('oldSameBytes') is True)
         check('Input at -7.5 dB comes back byte for byte through another amp', i['thereAndBack'] and ' input="-7.50"' in i['thereAndBackText'], i['thereAndBackText'][-220:])
-        p = i['presets']
-        check('a preset from before the knob loads as 0 dB, and the amp is on it, not edited', p['oldWritten'] and p['oldLoaded'] and abs(p['oldMeansDb']) < 1e-6 and p['oldOnItUnedited'], p)
-        check('Input turned marks a preset edited', p['editedByInput'])
-        check('a preset saved with Input at +3 dB holds it; back at 0 dB the amp is edited; loaded, Input is +3 dB again and not edited',
-              p['saved'] and p['fileHoldsIt'] and p['onItUnedited'] and p['editedBackAtZero'] and p['loaded'] and abs(p['loadedDb'] - 3) < 1e-5 and p['loadedUnedited'], p)
+        p = i['presets']; near = lambda got, want: all(abs(g - w) < 1e-4 for g, w in zip(got, want))
+        check('a preset from before the knob (output -3 dB in its file, no input), loaded by a player at +6 and +2 dB: the levels stay, its knobs arrive, not edited',
+              p['oldWritten'] and p['oldLoaded'] and near(p['oldLeftLevels'], (6, 2)) and abs(p['oldBroughtGain'] - 7.3) < 1e-4 and p['oldOnItUnedited'], (p['oldLeftLevels'], p['oldBroughtGain']))
+        check('one whose file holds an input too (+9 dB), loaded by a player at 0 and +4 dB: the levels stay, not edited',
+              p['betweenWritten'] and p['betweenLoaded'] and near(p['betweenLeftLevels'], (0, 4)) and p['betweenOnItUnedited'], p['betweenLeftLevels'])
+        check('turning Input or Output never marks a preset edited; a knob of the sound does', p['trimmedNotEdited'] and p['aKnobEdits'], (p['trimmedNotEdited'], p['aKnobEdits']))
+        check('a preset saved at +6 and -3 dB holds neither level (and holds the knobs); the amp is on it, not edited', p['saved'] and p['fileHoldsNeither'] and p['onItUnedited'], p['fileText'][-330:])
+        check('the player\'s own settings still hold both (input="6.00", output="-3.00")', p['settingsHoldBoth'])
+        check('loading it at -2 and +4 dB with a knob moved: the knob comes back, the levels stay, not edited', p['loaded'] and near(p['loadedLeftLevels'], (-2, 4)) and abs(p['loadedGain'] - 2.0) < 1e-4 and p['loadedUnedited'], (p['loadedLeftLevels'], p['loadedGain']))
+        check('another player at -7.5 and +1.5 dB loads it: the band\'s knobs, that player\'s levels, not edited', p['anotherLoaded'] and near(p['anotherLeftLevels'], (-7.5, 1.5)) and abs(p['anotherGain'] - 2.0) < 1e-4 and p['anotherUnedited'], (p['anotherLeftLevels'], p['anotherGain']))
+        check('a scene (the player\'s settings handed back) still puts both back: +5.5 and -6 dB', near(p['sceneLevels'], (5.5, -6)), p['sceneLevels'])
+        check('Put my edited settings back: the knobs as they were kept (Gain 3.5), the levels as they are now (+4 and +3 dB, not the +1 and -2 kept), and edited again',
+              p['againLoaded'] and p['putBack'] and abs(p['putBackGain'] - 3.5) < 1e-4 and near(p['putBackLevels'], (4, 3)) and p['putBackEdited'], (p['putBackGain'], p['putBackLevels']))
+        check('settings that are not the amp\'s are not put back', p['putBackRefusesOthers'])
 
 try:
     main()
