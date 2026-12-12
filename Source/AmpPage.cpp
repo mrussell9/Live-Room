@@ -658,7 +658,8 @@ void Knob::paint (Graphics& g)
         const auto size = fw * frameScale;
         g.setOpacity (dimmed);
         g.setImageResamplingQuality (Graphics::highResamplingQuality);
-        g.drawImage (film, roundToInt (c.x - frameCentre.x * frameScale), roundToInt (c.y - frameCentre.y * frameScale), roundToInt (size), roundToInt (size),
+        // (the knob stands centred on the frame as seen; placeKnobs put its foot, the table's centre, where it belongs)
+        g.drawImage (film, roundToInt (c.x - size * 0.5f), roundToInt (c.y - size * 0.5f), roundToInt (size), roundToInt (size),
                      0, frame * film.getWidth(), film.getWidth(), film.getWidth());
     }
     else
@@ -2117,7 +2118,12 @@ void Page::layout()
             if (! k->isVisible())
                 continue;
 
-            const auto c = placed.toPage (t["centre"]);
+            // (the table gives the knob's foot; the strip's frames say where the foot is in a frame, so the knob as seen,
+            //  the frame's middle, may stand above it: the Pedals page's camera looks at the pedal from in front)
+            const auto foot = centreOf (style);
+            const auto fw = (float) film (style).getWidth();
+            const auto c = fw > 0 ? placed.toPage (t["centre"]) - (foot - Point<float> (fw * 0.5f, fw * 0.5f)) * placed.scale
+                                  : placed.toPage (t["centre"]);
             const auto r = (float) (double) t["radius"] * placed.scale;
             const auto d = roundToInt (jmax (28.0f, r * 2.6f));
             k->setBounds (Rectangle<int> (d, d).withCentre (c.toInt()));
