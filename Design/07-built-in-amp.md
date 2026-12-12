@@ -1,0 +1,339 @@
+# The built-in amp: design spec
+
+Phase 3 of `docs/nam-plan.md`, with the owner's answers in its section 8a. Mockup: `Design/mockups/amp.html`, with still pictures in `Design/mockups/img/amp-*.jpg`. Rules this follows: `Design/02-direction.md` (above all **one home per setting**), `Design/03-stage.md` revisions U, T and S (the equipment room, the sidebar, the plugin beside it), and the glossary. Its proposed new words are in A12.
+
+**Status:** proposed on 2026-12-12 and reviewed by the beginner-advocate the same day (A15 lists what changed). The engine is being built by plugin-host now. **Nothing here may be drawn before the engine part behind it exists** (A13 lists what each part needs).
+
+Working name: **Live Room Amp**. The name is the owner's to choose (A14). In this spec, "the amp" means this built-in plugin, and "an amp sound" means one `.nam` file.
+
+---
+
+## A1. What it is, in one paragraph
+
+To a player, the built-in amp is a plugin like Tone King or Archetype Nolly. It is first in the plugin list for guitars and basses, it opens beside the sidebar in Gear, and it is saved with the band, in scenes and in presets. It differs in three ways:
+- **It is always installed.**
+- **Its page is ours:** three pages, Pedals, Amp and Cab, under one strip, in the manner of the Neural DSP plugins.
+- **Its sounds are files that players add themselves:** amp sounds (`.nam`) and cabs (`.wav`). The first release has no sounds of its own (8a). The empty state is therefore the first thing every player meets, and it has to teach them (A6).
+
+## A2. Where it shows
+
+Everything in `03-stage.md` U and T holds. The amp opens where every plugin opens: in Sound, to the left of the sidebar.
+
+| Way in | Opens on |
+|---|---|
+| **Open Live Room Amp** on the sidebar's Sound card, a double-click on the player in the live room, **Sound** on their card | The page the player last looked at in this run of the app, else **Amp** |
+| In the equipment room, a click on the **head** | **Amp** |
+| In the equipment room, a click on the **pedals** | **Pedals** |
+| In the equipment room, a click on the **cab** | **Cab** (new: the cab is a piece of its own; plan 3.2) |
+| In the live room, a double-click on the head, pedals or cab | The same pages. A single click opens Gear, as on every piece |
+| A phone or a scene changes the amp | Nothing moves. The page in view follows the new values, and the room shows the new head with T4's outline |
+
+- **Turning a page is silent and free.** It never marks anything edited, and it works during a take (plan 2.8). So unlike the Neural DSP plugins (U13), a click on the pedals goes straight to the Pedals page.
+- **The fold rule (U3) never applies.** The amp's page can be resized, so the sidebar always stays beside it, down to the smallest window. At 1240 x 660 the space beside the sidebar is 920 x 498: the strip and the page row keep their size, and the pictures below them scale down, keeping their shape.
+- **Own window** works as for any plugin (S5): the same view in a window of its own, 1120 x 740 at first, which can be resized. The page shows in one of the two places, never both.
+- **Hover lines in the rooms**, two sentences as in U3:
+  - "Yash's amp. Crunch, for their electric, the live one. · Click: their gear · Double-click: the amp"
+  - "Yash's cab. 2 x 12, for their electric. · Click: their gear · Double-click: the cab"
+  - "Yash's pedals. · Click: their gear · Double-click: the pedals"
+  - In the equipment room, "Click: the amp" (and the cab, the pedals), as for the other plugins there.
+
+## A3. The page's frame
+
+At 1440 x 900 the place is 1120 x 738. From the top:
+
+```
++------------------------------------------------------------------------------+
+| STRIP 48:  Input level [====|good|  ]   (o) Gate [on]   ...   Output level (o) [=====] |
++------------------------------------------------------------------------------+
+| PAGES 64:              [pedal]        [head]        [cab]                     |
+|                        Pedals          Amp           Cab                      |
++------------------------------------------------------------------------------+
+|                                                                              |
+|  THE PAGE: its chooser at the top, then the picture with our knobs on it     |
+|                                                                              |
++------------------------------------------------------------------------------+
+```
+
+**The strip** stays on every page.
+
+| Control | What it does | Words |
+|---|---|---|
+| **Input level** meter | Horizontal, peak with hold, the marked good zone in green outline (where it starts and ends: plugin-host, A13). Red above the zone, latching for 2 s | Help names the input: "How loud Input 1 arrives. Turn up Input 1 on your audio interface until loud playing reaches the marked zone." Red: "Too loud: turn down Input 1 on your audio interface." |
+| **Gate** | A knob with an on/off switch above it. Before the amp, keyed from the clean input. Reads 0 to 10, like the amp's knobs | Help: "Silences hiss and hum between notes. Turn it up until the hiss stops when you are not playing." Read-out "Gate 3 · -60 dB" (the dB only in the help line) |
+| **Output level** | A knob and a meter after everything. Its one job: matching this amp to the player's other sounds | Help: "Sets this amp as loud as the other sounds Yash uses, so switching does not jump. To be heard more in the band, use In the Main mix, top right." Read-out "0.0 dB" |
+
+**Presets are not in the strip.** The plan puts them there, but the sidebar's Preset row already stands beside this page at every window size (it never folds, A2), and one setting gets one home (02 section 2). So **Save as a new preset...** goes in the sidebar's preset menu (A8), and the sidebar's Preset row gains ‹ › to step through presets (A8). When the amp is in its own window, the Stage behind it still shows the sidebar.
+
+**Three loudness controls, three jobs.** Volume (on the head) is the amp's own loudness as you play it; Output level matches this amp to the player's other sounds; **In the Main mix** (top right, as built) is how loud the player is in the band. Each help line points to the next. A double-click puts each back to a value that sounds the same as before it was turned (engine: A13). If plugin-host cannot keep Volume and Output level both meaning something different, Output level's knob goes and its meter stays.
+
+**The page row:** three pictures, 56 x 40, each with its word under it: **Pedals · Amp · Cab**. The page in view has a lit word and a 2 px line under it. A click turns the page. With the page focused, Left and Right turn pages too, and so do 1, 2 and 3.
+
+**The background** is the stage-artist's dark stage-like ground, the same on all three pages (plan 4.2). Without the pictures (A13), plain `--lr-bg-1`.
+
+## A4. The three pages
+
+Only what the engine backs (plan 3.1). The knobs are drawn by the app on the stage-artist's pictures, at the places given in their table.
+
+### Pedals
+
+- One pedal, seen from above in the middle of a board: the **Boost**.
+- **Drive**: "How hard the Boost pushes the amp. More gives the amp more grit."
+- **Tight**: "Takes the boom out before the amp, for a tighter sound with lots of gain."
+- **The footswitch** turns the Boost on and off. Its light is green when on. Help: "Boost on" / "Boost off · Click to turn it on".
+- The pedal's name is printed on it in our words, "Boost". No maker.
+- Nothing else is on the board. No empty slots and no "coming soon": delay and reverb are a later phase (8a), and nothing is drawn that does not play.
+
+### Amp
+
+- At the top: **the chooser:** ‹ **Crunch** ▾ ›. The arrows step through the amp sounds, and a click on the name opens the list (A5).
+- Below: the head, front on, large. Under it the top of its cab, cut off by the page's foot, so that it reads as an amp standing on a cab.
+- Six knobs on the head's panel, named by the app (not printed in the picture), in this order: **Gain · Bass · Middle · Treble · Presence · Volume**.
+
+| Knob | Help (the second sentence is said in grey) |
+|---|---|
+| **Gain** | "How hard your guitar hits the amp. More gives more grit, as far as this amp sound goes." |
+| **Bass**, **Middle**, **Treble** | "More or less low (middle, high) sound. 5 changes nothing." |
+| **Presence** | "The very top of the sound: bite and air. 5 changes nothing." |
+| **Volume** | "How loud the amp is. It does not change the grit: for that, use Gain." |
+
+- **The knobs read 0 to 10**, as an amp's do. On Bass, Middle, Treble and Presence, 5 is flat. While a knob is pointed at or turned, the help line gives its value and, for the tone knobs, the change in dB: "Treble 6.5 · +2.4 dB". Gain and Volume show only their number.
+- Under the head, in grey, once per player: "This amp sound is a recording of one amp at one setting. Gain and the tone knobs work on top of it." It goes as soon as a knob is touched, and does not come back for that player.
+
+### Cab
+
+The page's help, when the pointer is over the cab: "A cab is a recording of a speaker cabinet through a microphone (other apps call these IRs)."
+
+- At the top, the chooser: ‹ **2 x 12** ▾ ›, and at the right of the same row the switch **Cab** (on/off).
+- Below, the cab front on, large, with a microphone on a short stand in front of one speaker.
+- **Mic position**, under the picture: **Middle · Halfway · Edge**, as many of them as this cab has files for. Click a word, or drag the microphone: it snaps to the nearest one. The dots on the speaker show where each position is.
+  - Help: "Where the microphone points at the speaker. Middle: brighter. Edge: warmer."
+  - A cab with one file has no positions to choose: the microphone stands in the middle, and the line reads "This cab has one microphone position."
+- **Cab off:** the picture is drawn at 40 %, the positions go grey, and the line under them reads "Cab off: the amp sound plays without a speaker."
+- **An amp sound that includes its speaker** (plan 2.4, `gear_type`): the cab turns off by itself and the line reads "This amp sound already includes its speaker, so the cab is off. Turn it on to add a second one." The switch still works.
+
+### All three pages
+
+**The knobs**
+
+| Action | Result |
+|---|---|
+| Drag up or down | Turns the knob |
+| Shift-drag | Turns it finely |
+| Double-click | Back to its starting value: 5 on the tone knobs; Gate 3; Volume and Output level to the value that sounds as loud as before (A3) |
+| Scroll | Turns it |
+| With the knob focused, Up and Down | Turn it in 0.1 steps (Shift: 1) |
+| Tab | Moves to the next knob, page after page |
+| VoiceOver | "Gain, 6.5 of 10, Amp page" |
+
+**During a take** every knob, the Boost, the Mic position and the Cab switch work, as do the choosers for amp sound and cab (they are settings changes like an amp preset: plan 2.8). If qa-tester's measurement fails and plugin-host refuses a change of sound during a take, those two choosers go grey with "Not while recording: press Stop first." **Add amp sounds...** is always grey during a take, because checking a file costs processing.
+
+## A5. Choosing an amp sound or a cab
+
+A click on the chooser's name opens **the list**. It is our own popover, drawn under the chooser and 320 wide, not a system menu, so that it can hold pictures and a button:
+
+```
+  Amp sounds                         (the band's, on this computer)
+  [head] Clean            ✓
+  [head] Crunch
+  [head] Big high gain
+  ------------------------------------------------
+  + Add amp sounds...
+```
+
+- The rows are the amp sounds the band has added, in the order they were added. Each has its small head picture (the look chosen for it) and its name. The one playing is ticked.
+- **One click chooses** and the list stays open, so several can be tried (as in T5's plugin list). Up and Down choose too. Escape, a click outside, or Return closes the list.
+- **The sounds are the band's.** A sound one player adds can be chosen by every player, and a phone shows it too. The list's grey caption says so: "Every player can use these."
+- **The row under the pointer shows "..."** at its right (as in T5). A click on it, or a right-click on the row, gives **Rename...** and **How it looks...** (the head pictures, A7). The name and the look are the band's for that sound.
+- **Remove from the list...** is *not* drawn in the first release. A scene or preset may still name the sound, and the engine has no rule for that yet (A13).
+- The cab's list is the same, with cab pictures, headed **Cabs**, ending in **+ Add cabs...**.
+- **Previous and next** (‹ ›) step through the same list without opening it, and wrap round.
+
+## A6. The empty state: a player with no sounds yet
+
+This is what every player sees first in the first release. Choosing the built-in amp works at once and is never an error. It is a guitar with no amp sound yet, said plainly.
+
+**What plays:** with no amp sound, the amp passes the guitar through its Gate, Boost and tone knobs, and through the cab if one is chosen, at an even level. It is never silent. (Engine requirement: A13. Until plugin-host confirms it, the sentence below says whatever the engine really does.)
+
+**The Amp page, empty:**
+- The plain head is drawn at 40 %, with its knobs working and in view: nothing covers them.
+- Between the chooser and the head, a card 560 wide (the head moves down to make room):
+
+> **No amp sound yet**
+> An amp sound is a small file (.nam) made by recording a real amp. Add yours here. (If it came as a .zip, open it first.)
+> Most amp sounds also need a cab (.wav), on the Cab page.
+> **[Add amp sounds...]**   or drop .nam files on this page
+> Until then you hear the guitar as it comes in, through the tone knobs.
+
+- The chooser reads ‹ **No amp sound** ▾ ›, and its list holds only **+ Add amp sounds...**.
+
+**The Cab page, empty:** the same card, headed **No cab yet**:
+
+> A cab is a small file (.wav) made by recording a real speaker through a microphone. Most amp sounds need one: without it they sound thin and fizzy.
+> **[Add cabs...]**   or drop .wav files on this page
+
+**The sidebar's Sound card** says "No amp sound yet" in grey under the name. This is not orange: it plays, and nothing is broken. The live room draws the plain head on its cab.
+
+**Where to find sounds** is not said (the owner, 2026-12-12: "We do not need to tell them where to get them just that they don't have any."). The card names no website and gives no search words.
+
+**After the first amp sound, with no cab yet:** the help line says "Add a cab too: without one most amp sounds sound thin.", and the Cab page shows its empty card.
+
+## A7. Adding amp sounds and cabs
+
+**Ways in:**
+- **+ Add amp sounds...** in the list or on the empty card. This opens the system file chooser, filtered to amp sound files (.nam), and several files can be chosen at once.
+- **+ Add cabs...** does the same for .wav files.
+- **Dropping files** anywhere on the page. While the files are dragged over it, the page shows "Drop to add 2 amp sounds", or "... 1 amp sound and 1 cab". A dropped `.nam` is an amp sound and a `.wav` is a cab. A `.zip`: "This is a .zip. Double-click it to open it, then drop the .nam and .wav files from inside." Any other file: "Only .nam and .wav files can be added here."
+
+**The adding panel.** It is shown over the page, 520 wide and centred, with one row per file.
+
+| Part | Holds |
+|---|---|
+| Title | **Add 2 amp sounds** |
+| Each row | The name, from the file name and ready to change · its state · for an amp sound, **How it looks (picture only)**: the generic heads, the plain one chosen at first |
+| States | "Checking..." (a spinner, at most a few seconds) · "Ready" · or one refusal sentence, in orange: |
+| | "This file is not an amp sound Live Room can read. It may be damaged, or not an amp sound. Amp sounds end in .nam." |
+| | "This amp sound is stereo. Live Room's amp takes sounds made in mono. Look for a mono version of it." |
+| | "This amp sound was made for 44.1 kHz. Live Room's amp takes sounds made for 48 kHz. Look for a 48 kHz version of it, or choose another." |
+| | "This amp sound is too heavy to play live with a whole band. Choose a lighter version of it if there is one, or another sound." |
+| | Every refusal says what to do next. "48 kHz" and "44.1 kHz" never break across lines (a no-break space). |
+| | "The band has this sound already, as Crunch." (the same contents under another name) |
+| Foot | "Live Room keeps its own copy, so the sound stays if you move or delete your file." · **[Cancel]** **[Add 2 sounds]** (counts only the ready ones; grey until one is ready) |
+
+- **After Add,** the first sound added starts playing for this player (they added it from their own page), and the others join the list. Under the chooser, for 4 seconds, the page says "Yash's electric now plays through Crunch." in the lit colour, and the help line says it too, with "1 more sound was added to the list."
+- **A refused file** stays in the panel with its sentence, and is left out. It is never added half-way.
+- **The same sound twice** is never added twice. If the panel had only that row, Add reads **Choose Crunch** and only chooses it.
+
+## A8. Presets and "Put my edited ... back"
+
+**The sidebar's Preset row** (T5) works as for the Neural DSP plugins: `presets::` gains a branch for this plugin (plan 2.8). For this amp the row gains **‹ ›** at its right to step through the band's presets, and while it reads *edited* a link under it, **Save as a new preset...**. The menu:
+
+```
+  Put my edited Crunch rhythm back          (only after a preset replaced an edited one, as today)
+  ------------------------------------------------
+  Clean bright
+  Crunch rhythm   ✓
+  ------------------------------------------------
+  Save changes to Crunch rhythm             (only when a preset of the band's is edited)
+  Save as a new preset...
+```
+
+- **A preset holds everything on all three pages:** the amp sound, the cab and Mic position, every knob and switch.
+- **The band's presets:** saved presets belong to the band. Every player with the amp sees them (in `<data folder>/Amp presets/`). Bundled presets, when there are any, are listed first under a grey line, "Built in", and cannot be overwritten.
+- **Save as a new preset...** turns the Preset row into a field reading "New preset's name", with **Save** and **Cancel** beside it. Return saves. A name the band has already gets "There is a preset called Crunch rhythm. Replace it?" with **[Replace]** **[Cancel]**.
+- **Edited:** the Preset row's grey "edited" after the name, as built.
+- **Save changes to Crunch rhythm** when no other player has that preset chosen now: it saves, and the help line says "Saved for every player." When another player has it chosen now, it asks first:
+  > Save changes to Crunch rhythm? John uses it too, and John's sound changes as well.
+  > **[Save for everyone]** **[Save as a new preset]** **[Cancel]**
+
+  (The owner decided on 2026-12-12 that presets are the band's: A14.5.) The app knows no one's gender, so the sentence repeats the name; for more than one player: "John and Mason use it too, and their sounds change as well."
+- **Put my edited ... back:** unchanged (glossary), because it reads and writes the amp's settings as for any plugin.
+- **No presets yet:** the row reads **No preset**, and its menu holds only **Save as a new preset...**.
+- **A preset naming a sound the band does not have** (made on another computer): it loads, and the amp is as A9 describes.
+
+## A9. A sound that is missing
+
+A band file can come from another computer without its sounds (plan 2.4). In that case the instrument is silent, as with a missing plugin, and every place says the same thing in S3.1's way:
+
+- **The sidebar's Sound card** is orange: "Yash's electric is silent: the amp sound Crunch is not on this computer." **[Find the file...]**
+  - Find the file... opens the file chooser. The right file is recognised by its contents, whatever it is called, and plays at once.
+  - Any other file: "That is not Crunch. Choose Crunch's file, or another amp sound."
+- **The Amp page:** the head at 40 %, with the same card between the chooser and the head (as in A6, nothing covers the knobs), plus **Choose another sound** (opens the list).
+- **The cab** is the same: "the cab 2 x 12 is not on this computer". Here the instrument is not silent: it plays with the cab off, and the line is grey: "Playing without its cab until it is found."
+- The help line and **1 to fix** count the missing amp sound as they count a missing plugin. The take still records the player, silent, as for a missing plugin.
+
+## A10. The sidebar and the plugin list
+
+- **The plugin list (T5):** the built-in amp is the first row under "Made for electric" (and bass). Picture: the plain head. Name **Live Room Amp**, with the grey line "Built in. Plays amp sounds you add." While the band has no amp sounds yet: "Built in. No amp sounds yet: until then, the guitar as it comes in." Never "missing on this Mac".
+- **Choosing it** works like any plugin: T6's kept settings, **Put ... back**, "The sound changed: Live Room Amp."
+- **The Sound card:** a picture of the head on its cab, as the room draws them. The name, **Live Room Amp**, and below it, in place of the maker, the amp sound and the cab: "Crunch · 2 x 12". Then **Open Live Room Amp** (**Close Live Room Amp** while it shows), **Change...** and the Preset row.
+- **How it looks (picture only)** in the instrument's row is unchanged: it is the guitar's picture. The head's look belongs to the amp sound (A5), and there is no **Amp colour** for this amp (plan 3.2).
+
+## A11. The phone, briefly
+
+The phone's plugin page (the one reached by **Edit Tone King Imperial MKII X ›** today) becomes **Edit Live Room Amp ›**. Its layout uses the same parts as the current phone pages (`Design/04-mixer-and-phone.md`):
+
+- At the top, the preset with ‹ › and EDITED, as today.
+- **Input level** (meter only), then **Gate** (on/off and a slider) and **Output level** (a slider).
+- Three tabs: **Pedals · Amp · Cab**.
+  - **Pedals:** Boost on/off, Drive, Tight.
+  - **Amp:** the amp sound as a list to pick from (names with their small head picture), then the six sliders with **Volume first**, then Gain, Bass, Middle, Treble, Presence.
+  - **Cab:** the cab as a list, Cab on/off, and Mic position as a three-way switch.
+- **Adding sounds is the computer's.** The phone's empty state reads: "No amp sounds yet. Add them on the computer: Yash's gear, Live Room Amp, Add amp sounds..."
+- A missing sound is said in the same words as on the desktop.
+
+Protocol: `amps`, `cabs`, `amp`, `cab`, `mic`, `ampSound`, `cabSound` (plan 2.8). mobile-app draws it in phase 6.
+
+## A12. Words
+
+**Proposed additions to `docs/glossary.md`:**
+
+| Use | Means | Do not use |
+|---|---|---|
+| **Live Room Amp** (working name) | The amp built into Live Room, offered first to guitars and basses. Plays amp sounds and cabs that players add | NAM, Neural Amp Modeler (except in Credits), "our amp" |
+| **Amp sound** | One `.nam` file: a recording of one real amp at one setting. The band's, chosen on the Amp page. "amp sound files (.nam)" where the file type must be named | Model, capture, profile, NAM, tone |
+| **Cab** | One `.wav` file: a recording of a speaker cabinet through a microphone. Chosen on the Cab page. **Cab off**: the amp sound plays without one | IR, impulse response, cabinet sim, speaker |
+| **Mic position** | Where the cab's microphone points at the speaker: **Middle**, **Halfway**, **Edge**, as many as the cab has files for | Mic placement, cap, cone, distance |
+| **Add amp sounds...**, **Add cabs...** | Adds files the player has. The one name for these buttons everywhere: the list, the empty cards, the phone. Live Room keeps a copy in the band's folder | Import, load, upload, "Add your own sound" |
+| **Pedals**, **Amp**, **Cab** (pages) | The built-in amp's three pages, turned by the row of pictures. Turning a page changes no sound | Tabs, sections, FX, stompbox |
+| **Boost** | The pedal on the Pedals page. Its knobs are **Drive** and **Tight**, and it has a footswitch | Overdrive, TS, clean boost |
+| **Gain** | On the built-in amp: how hard the guitar hits the amp | Drive (that is the Boost's), input |
+| **Volume** | On the built-in amp: how loud it is, with no change to the grit | Master |
+| **Presence** | The amp's knob for the very top of the sound | |
+| **Gate** | Silences hiss and hum between notes. A knob and a switch, in the strip | Noise gate, expander, threshold |
+| **Input level**, **Output level** | The strip's meter of what arrives, with its good zone, and its last level knob, which matches this amp to the player's other sounds (A3). Not **Input** (the sidebar's choice of the interface's input) and not **Output** (where a mix plays) | In, Out, Calibration, dBu |
+| **No amp sound yet**, **No cab yet** | The empty states. Never orange: the amp plays | Error, missing (for this case) |
+| **Find the file...** | For a sound the band file names but this computer does not have | Relink, locate |
+
+**Words that do not appear:** NAM, model, capture, IR, impulse response, A1, A2, Lite, Full, calibration, dBu, threshold, fingerprint and `gear_type`. Credits names Neural Amp Modeler and its licence.
+
+**One exception:** the Cab page's help says "(other apps call these IRs)", once. It is never used as the app's own name.
+
+## A13. What others must provide
+
+| Who | What | Needed for |
+|---|---|---|
+| **plugin-host** | With no amp sound, the amp passes the input through Gate, Boost, tone and cab at an even level, never silent. Or say what it does, and A6's last sentence says that | A6 |
+| | The Input level good zone (dBFS from and to), and a meter value for it | A3 |
+| | Volume and Output level each with a starting value that sounds as loud as before it was turned (loudness matched to the dry input, or to the sound's own loudness). If both cannot mean something different, say so and Output level becomes a meter only | A3 |
+| | Which other players have a preset chosen now, for the Save question | A8 |
+| | A dropped `.zip` told apart from other files | A7 |
+| | Each cab's number of Mic positions, and which is which (Middle, Halfway, Edge) | A4 |
+| | Rename and How it looks for a sound, kept for the band (the sound index) | A5 |
+| | "Remove from the list": what happens to scenes and presets naming the sound. Until there is a rule, not drawn | A5 |
+| | The checks on arrival, each with its reason, so that the panel can give its sentence (A7). A duplicate is told by its fingerprint | A7 |
+| | `presets::` for this plugin: list, status, load, save, replace, the band's folder | A8 |
+| | Whether choosing another amp sound is allowed during a take (qa-tester's measurement) | A4 |
+| | The page in view as the view's own state, with `showPluginPage` setting it | A2 |
+| **stage-artist** | Generic heads (how many is the owner's, A14), the cabs, one Boost pedal from above, the page's background and a knob in two sizes. One knob table per head, giving the six knobs' centres; every head has its six knobs in one row on its panel, so the app's words always fit. Small pictures for the list (head, cab) and the page row (pedal, head, cab: 56 x 40). The plain head is the default | A3, A4 |
+| **companion-sync, mobile-app** | A11 | Phase 6 |
+| **qa-tester** | `Tests/amp_page.py`: every page in every state of A4 to A9 at 1440 x 900 and 1240 x 660; the clicks of A2; a page turned during a take; adding refused files | Phase 5 |
+
+## A14. Open for the owner
+
+1. **The name.** "Live Room Amp" is a working name. It shows in the plugin list, on the Sound card, on the open button and on the phone.
+2. **Heads.** One look per amp sound is impossible, because players add the sounds. The proposal is **four heads**: plain, bright (a clean amp's look), dark (a high-gain look) and bass, plus **four cabs**: 1 x 12, 2 x 12, 4 x 12 and bass 4 x 10. A player picks the head for each sound they add. More heads cost more pictures.
+3. **The picture budget** (plan 4.2): 25 MB for the rooms and 12 MB for the page. The page needs each head and cab front on, large, once, plus a pedal and a background. With four heads and four cabs that should fit in 12 MB, to be confirmed by the stage-artist.
+4. **Where to find sounds. Decided by the owner, 2026-12-12:** "We do not need to tell them where to get them just that they don't have any." No website and no search words: the empty card says only that there are no amp sounds (or cabs) yet, with the Add button (A6).
+5. **Presets shared by the band. Decided by the owner, 2026-12-12:** shared by the band. A preset one player saves is every player's, and saving one another player is using now asks first (A8).
+
+## A15. The beginner-advocate's review (2026-12-12), and what changed
+
+All fifteen points were taken, point 1 then undone by the owner's decision on A14.4 (2026-12-12). A14.4 and A14.5 are now decided (A14).
+
+| # | The review said | What changed |
+|---|---|---|
+| 1 | The empty card gives no idea where to look | Search words were added, then taken out: the owner decided the app says only that there are none yet (A14.4, 2026-12-12). The A12 exception for them went too |
+| 2 | Zips | A dropped .zip gets its own sentence; the card says "(If it came as a .zip, open it first.)" (A6, A7) |
+| 3 | A cab is needed too | The empty card says so; after the first amp sound with no cab, the help line asks for a cab (A6) |
+| 4 | Refusals must say what to do | Every refusal now ends with a next step; "48 kHz" never breaks (A7) |
+| 5 | "Yash hears his guitar" | "you hear the guitar"; the Save question is built without a gendered word (A6, A8) |
+| 6 | The cards covered the knobs they said still work | The empty and missing cards sit between the chooser and the head; the knobs are in view (A6, A9, mockup) |
+| 7 | Saving a preset someone else is using | A question with Save for everyone / Save as a new preset / Cancel; otherwise "Saved for every player." (A8; presets are the band's, the owner's decision on A14.5) |
+| 8 | Rename hidden under right-click | A "..." on the row under the pointer (A5, mockup) |
+| 9 | Three loudness controls | Each has one job and its help points to the next; Output level matches this amp to the player's other sounds; double-click returns to the same loudness; Output level falls back to a meter if the engine cannot keep both (A3, A4, A13) |
+| 10 | Presets in the sidebar | Kept; the Preset row gains ‹ › and a visible Save as a new preset... while edited (A3, A8, mockup) |
+| 11 | Words | Gate reads 0 to 10 with dB in its help; the input meter names the input; the Cab help says "(other apps call these IRs)" (A3, A4) |
+| 12 | The plugin list with no sounds | Its grey line says there are none yet, and what plays until then (A10; "download" left out after A14.4) |
+| 13 | The first sound's confirmation | Said on the page under the chooser for 4 s, as well as in the help line (A7) |
+| 14 | Button names | **Add amp sounds...** and **Add cabs...** everywhere (A5 to A7, A11, A12) |
+| 15 | The phone | Volume first among the sliders (A11, mockup) |

@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Live Room: the built-in amp (Design/07-built-in-amp.md)</title><link rel="stylesheet" href="tokens.css">
+<!-- For the team. Frames: ?f=amp|pedals|cab|empty|list|add|preset|missing|phone   (&bare=1 hides this note)
+     The head, cab and pedal are drawn here in CSS as stand-ins; the stage-artist's renders replace them. No maker's name or look. -->
+<style>
+*{box-sizing:border-box} html,body{margin:0;background:#060606} body{font:13px/1.35 -apple-system,"SF Pro Text",sans-serif;color:var(--lr-text-1)}
+button{font:inherit;color:inherit;cursor:pointer}
+.mk{padding:10px 16px;color:#b4b4b4;font-size:12px;max-width:1400px} .bare .mk{display:none}
+.win{position:relative;width:1440px;height:900px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;background:var(--lr-bg-1)}
+.bar{flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--lr-bg-3);border-bottom:1px solid var(--lr-line);white-space:nowrap}
+.shell{height:36px}.tool{height:32px}.head{height:32px;background:var(--lr-bg-2)}
+.g{flex:1}
+.b{height:24px;padding:0 10px;border:1px solid var(--lr-line-ctl);border-radius:3px;background:var(--lr-bg-4);display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none}
+.b.main{background:var(--lr-lit);color:var(--lr-text-on-lit);font-weight:600}
+.tab{padding:0 12px;height:36px;display:flex;align-items:center;color:var(--lr-text-2)} .tab.on{color:var(--lr-text-1);background:var(--lr-bg-1)}
+.who{align-self:stretch;display:flex;align-items:center;padding:0 10px;border-left:4px solid var(--lr-id-guitar,#e2a04a);font-size:15px;font-weight:600}
+.main-a{flex:1;min-height:0;display:flex}
+.view{position:relative;flex:1;min-width:0;overflow:hidden;background:radial-gradient(ellipse at 50% 70%,#2a2622,#141210 70%)}
+.side{width:320px;flex:none;background:var(--lr-bg-2);border-left:1px solid var(--lr-line);overflow:hidden;position:relative}
+.sec{border-bottom:1px solid var(--lr-line-soft);padding:9px 12px 11px} .sec h4{margin:0 0 7px;font-size:12px;font-weight:600;color:var(--lr-text-2)}
+.it{display:flex;align-items:center;gap:10px;height:44px;padding:0 6px;border-radius:3px} .it.is{background:var(--lr-sel-row);outline:1px solid var(--lr-sel)}
+.it b{display:block;font-weight:500} .it small{color:var(--lr-text-3);font-size:12px} .it .r{margin-left:auto;font-size:12px;color:var(--lr-text-2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--lr-ok);display:inline-block}
+.th{width:48px;height:36px;border-radius:2px;background:#3a3a3a;flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.row{display:flex;align-items:center;gap:8px;min-height:24px;margin-top:7px} .row>label{flex:0 0 78px;color:var(--lr-text-2)}
+.sel{flex:1;height:24px;padding:0 20px 0 8px;border:1px solid var(--lr-line-ctl);border-radius:3px;background:var(--lr-bg-4);display:flex;align-items:center;position:relative;white-space:nowrap;overflow:hidden}
+.sel:after{content:"";position:absolute;right:8px;top:10px;border:3.5px solid transparent;border-top-color:var(--lr-text-3)} .sel i{font-style:normal;color:var(--lr-text-3);margin-left:6px;font-size:12px}
+.met{height:6px;border-radius:1px;background:var(--lr-bg-0);flex:1;position:relative;overflow:hidden}
+.card{display:flex;gap:10px;align-items:center} .card b{display:block;font-weight:600} .card small{color:var(--lr-text-3);font-size:12px}
+.link{color:var(--lr-text-1);text-decoration:underline;text-underline-offset:2px;font-size:12px}
+.warn{color:var(--lr-warn)} .grey{color:var(--lr-text-3)}
+.strip{height:40px;flex:none;display:flex;gap:6px;padding:5px 8px;background:var(--lr-bg-1);border-top:1px solid var(--lr-line)}
+.strip>div{width:200px;display:flex;align-items:center;gap:8px;padding:0 8px;border:1px solid var(--lr-line);border-left:3px solid var(--c);border-radius:2px;background:var(--lr-bg-2)}
+.help{height:22px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--lr-bg-3);border-top:1px solid var(--lr-line);color:var(--lr-text-2);font-size:12px;white-space:nowrap} .help b{color:var(--lr-text-1);font-weight:500}
+/* the amp's own view */
+.astrip{position:absolute;left:0;right:0;top:0;height:48px;display:flex;align-items:center;gap:18px;padding:0 22px;background:rgba(0,0,0,.45);border-bottom:1px solid #000}
+.astrip .lab{font-size:11px;letter-spacing:.06em;color:var(--lr-text-2);text-transform:uppercase}
+.ameter{width:180px;height:8px;border-radius:2px;background:var(--lr-bg-0);position:relative;overflow:hidden}
+.ameter .lv{position:absolute;left:0;top:0;bottom:0;background:var(--lr-meter-lo)} .ameter .zone{position:absolute;top:0;bottom:0;outline:1px solid var(--lr-ok);outline-offset:-1px}
+.sw{width:26px;height:14px;border-radius:7px;background:var(--lr-bg-4);position:relative;display:inline-block} .sw:after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#888}
+.sw.on{background:var(--lr-mon-dim)} .sw.on:after{left:14px;background:var(--lr-mon)}
+.pages{position:absolute;left:0;right:0;top:48px;height:64px;display:flex;justify-content:center;gap:34px;padding-top:6px}
+.pg{width:64px;display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--lr-text-3);font-size:12px} .pg svg{opacity:.55}
+.pg.on{color:var(--lr-text-1)} .pg.on svg{opacity:1} .pg.on span{border-bottom:2px solid var(--lr-text-1);padding-bottom:1px}
+.chooser{position:absolute;left:50%;top:124px;transform:translateX(-50%);display:flex;align-items:center;gap:6px}
+.chooser .arr{width:30px;height:30px;border-radius:3px;background:rgba(255,255,255,.06);display:flex;align-items:center;justify-content:center;color:var(--lr-text-2);font-size:16px}
+.chooser .nm{min-width:240px;height:30px;padding:0 30px 0 12px;border-radius:3px;background:rgba(255,255,255,.08);display:flex;align-items:center;font-size:15px;font-weight:600;position:relative}
+.chooser .nm:after{content:"";position:absolute;right:11px;top:13px;border:4px solid transparent;border-top-color:var(--lr-text-2)}
+.stage{position:absolute;left:0;right:0;top:170px;bottom:0}
+.note2{position:absolute;left:0;right:0;text-align:center;color:var(--lr-text-3);font-size:12px}
+.kn text{font:11px -apple-system,sans-serif;letter-spacing:.08em;fill:#f1e6d0;text-anchor:middle}
+.overlay{position:absolute;left:50%;transform:translateX(-50%);background:var(--lr-bg-2);border:1px solid #000;border-radius:6px;box-shadow:0 18px 50px #000c;padding:18px 20px}
+.overlay h3{margin:0 0 8px;font-size:16px}
+.pop{position:absolute;width:320px;background:var(--lr-bg-3);border:1px solid #000;border-radius:5px;box-shadow:0 12px 40px #000b;padding:6px 0;font-size:13px}
+.pop .h{padding:4px 12px 6px;color:var(--lr-text-3);font-size:12px;display:flex} .pop .h span{margin-left:auto}
+.pop .r{display:flex;align-items:center;gap:10px;height:40px;padding:0 12px} .pop .r.on{background:var(--lr-sel-fill)} .pop .r .ck{margin-left:auto;color:var(--lr-text-1)}
+.pop hr{border:0;border-top:1px solid var(--lr-line-soft);margin:6px 0}
+.pop .add{height:32px;display:flex;align-items:center;padding:0 12px;color:var(--lr-text-1)}
+.menu{position:absolute;width:300px;background:var(--lr-bg-3);border:1px solid #000;border-radius:5px;box-shadow:0 12px 40px #000b;padding:5px 0}
+.menu div{height:24px;display:flex;align-items:center;padding:0 14px} .menu hr{border:0;border-top:1px solid var(--lr-line-soft);margin:5px 0} .menu .on{background:var(--lr-sel-fill)}
+</style></head><body>
+<div class="mk"><b>The built-in amp</b> (Design/07-built-in-amp.md). Frames: <a style="color:#9cf" href="?f=amp">amp</a> · <a style="color:#9cf" href="?f=pedals">pedals</a> · <a style="color:#9cf" href="?f=cab">cab</a> · <a style="color:#9cf" href="?f=empty">empty</a> · <a style="color:#9cf" href="?f=list">list</a> · <a style="color:#9cf" href="?f=add">add</a> · <a style="color:#9cf" href="?f=preset">preset</a> · <a style="color:#9cf" href="?f=missing">missing</a> · <a style="color:#9cf" href="?f=phone">phone</a>. The head, cab and pedal are CSS stand-ins for the stage-artist's renders.</div>
+<div id="root"></div>
+<script>
+const Q=new URLSearchParams(location.search), F=Q.get('f')||'amp'; if(Q.get('bare'))document.body.classList.add('bare');
+const knob=(x,y,r,v,label,dim)=>{const a=(-135+v*27)*Math.PI/180, px=x+Math.sin(a)*r*.72, py=y-Math.cos(a)*r*.72;
+ let ticks='';for(let i=0;i<=10;i++){const t=(-135+i*27)*Math.PI/180;ticks+=`<line x1="${x+Math.sin(t)*(r+4)}" y1="${y-Math.cos(t)*(r+4)}" x2="${x+Math.sin(t)*(r+8)}" y2="${y-Math.cos(t)*(r+8)}" stroke="#d9cdb6" stroke-width="1.4"/>`}
+ return `<g class="kn" opacity="${dim?.45:1}">${ticks}<circle cx="${x}" cy="${y+3}" r="${r}" fill="#000" opacity=".5"/><circle cx="${x}" cy="${y}" r="${r}" fill="url(#kg)" stroke="#111"/><circle cx="${x}" cy="${y}" r="${r*.62}" fill="url(#kt)"/><line x1="${x}" y1="${y}" x2="${px}" y2="${py}" stroke="#f4f4f4" stroke-width="3" stroke-linecap="round"/>${label?`<text x="${x}" y="${y+r+24}">${label}</text>`:''}</g>`};
+const defs=`<defs><radialGradient id="kg" cx="40%" cy="35%"><stop offset="0" stop-color="#5a5a5a"/><stop offset="1" stop-color="#1b1b1b"/></radialGradient><radialGradient id="kt" cx="40%" cy="35%"><stop offset="0" stop-color="#3c3c3c"/><stop offset="1" stop-color="#161616"/></radialGradient>
+ <pattern id="gr" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#2a2520"/><path d="M0 6L6 0" stroke="#3a332b" stroke-width="2"/></pattern>
+ <pattern id="tol" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="#1d1c1b"/><circle cx="1" cy="1" r=".7" fill="#262524"/></pattern>
+ <radialGradient id="spk" cx="50%" cy="50%"><stop offset="0" stop-color="#3b3b3b"/><stop offset=".18" stop-color="#1a1a1a"/><stop offset=".2" stop-color="#2b2b2b"/><stop offset="1" stop-color="#0d0d0d"/></radialGradient></defs>`;
+// the head, front on: 760 x 300, panel along its top
+const headSvg=(vals,dim,w=1120,h=568,Y=46)=>{const X=(w-780)/2;let k='';['GAIN','BASS','MIDDLE','TREBLE','PRESENCE','VOLUME'].forEach((n,i)=>k+=knob(X+130+i*104,Y+92,26,vals[i],n,false));
+ return `<svg width="${w}" height="${h}" style="position:absolute;left:0;top:0;opacity:${dim?.4:1}">${defs}
+ <rect x="${X+40}" y="${Y+300}" width="700" height="300" rx="10" fill="url(#tol)" stroke="#000" stroke-width="3"/><rect x="${X+64}" y="${Y+324}" width="652" height="300" rx="6" fill="url(#gr)"/>
+ <rect x="${X}" y="${Y}" width="780" height="290" rx="12" fill="url(#tol)" stroke="#000" stroke-width="3"/>
+ <rect x="${X+22}" y="${Y+22}" width="736" height="150" rx="5" fill="#2b2925" stroke="#0a0a0a"/><rect x="${X+22}" y="${Y+22}" width="736" height="6" fill="#4a463e"/>
+ <circle cx="${X+62}" cy="${Y+92}" r="9" fill="#111" stroke="#555"/><text x="${X+62}" y="${Y+130}" style="font:10px sans-serif;fill:#a99;text-anchor:middle">IN</text>
+ <circle cx="${X+726}" cy="${Y+80}" r="8" fill="#f2e6c8"/><text x="${X+726}" y="${Y+130}" style="font:10px sans-serif;fill:#a99;text-anchor:middle">ON</text>
+ ${k}<rect x="${X+22}" y="${Y+184}" width="736" height="88" rx="4" fill="url(#gr)"/></svg>`};
+const cabSvg=(dim,mic,w=1120,h=568)=>{const X=(w-640)/2,Y=24, off=[0,52,96], cx=X+465, cy=Y+210;
+ const sp=(x,y)=>`<circle cx="${x}" cy="${y}" r="112" fill="url(#spk)" stroke="#050505" stroke-width="4"/><circle cx="${x}" cy="${y}" r="24" fill="#2e2e2e"/>`;
+ return `<svg width="${w}" height="${h}" style="position:absolute;left:0;top:0">${defs}<g opacity="${dim?.4:1}">
+ <rect x="${X}" y="${Y}" width="640" height="420" rx="14" fill="url(#tol)" stroke="#000" stroke-width="3"/><rect x="${X+26}" y="${Y+26}" width="588" height="368" rx="6" fill="url(#gr)"/>
+ <g opacity=".55">${sp(X+175,cy)}${sp(cx,cy)}</g>
+ <g transform="translate(${cx+off[mic]-6},${cy+40})"><rect x="0" y="0" width="12" height="150" fill="#8a8a8a"/><rect x="-6" y="-40" width="24" height="50" rx="10" fill="#2b2b2b" stroke="#999"/><rect x="-30" y="150" width="72" height="8" rx="3" fill="#555"/></g>
+ ${off.map((o,i)=>`<circle cx="${cx+o}" cy="${cy-14}" r="${i==mic?9:7}" fill="${i==mic?'#f2f2f2':'#0008'}" stroke="#f2f2f2" stroke-width="2"/>`).join('')}</g></svg>`};
+const pedalSvg=(w=1120,h=568)=>{const X=(w-260)/2,Y=30;return `<svg width="${w}" height="${h}" style="position:absolute;left:0;top:0">${defs}
+ <rect x="${(w-760)/2}" y="${Y+40}" width="760" height="400" rx="10" fill="#151515" stroke="#000"/><rect x="${(w-760)/2+16}" y="${Y+56}" width="728" height="368" rx="4" fill="#1e1e1e"/>
+ <rect x="${X}" y="${Y}" width="260" height="440" rx="18" fill="#3c4a52" stroke="#0b0b0b" stroke-width="3"/><rect x="${X+12}" y="${Y+12}" width="236" height="416" rx="12" fill="#465761"/>
+ ${knob(X+72,Y+92,30,6.5,'DRIVE')}${knob(X+188,Y+92,30,4,'TIGHT')}
+ <circle cx="${X+130}" cy="${Y+198}" r="7" fill="var(--lr-mon)"/><text x="${X+130}" y="${Y+270}" style="font:600 34px -apple-system,sans-serif;fill:#eef3f5;text-anchor:middle;letter-spacing:.04em">Boost</text>
+ <circle cx="${X+130}" cy="${Y+352}" r="34" fill="#9a9a9a" stroke="#222" stroke-width="3"/><circle cx="${X+130}" cy="${Y+352}" r="24" fill="#c9c9c9"/></svg>`};
+const icon={pedals:`<svg width="40" height="40" viewBox="0 0 40 40"><rect x="11" y="4" width="18" height="32" rx="4" fill="#465761" stroke="#ccc"/><circle cx="16" cy="12" r="3" fill="#222"/><circle cx="24" cy="12" r="3" fill="#222"/><circle cx="20" cy="27" r="4" fill="#bbb"/></svg>`,
+ amp:`<svg width="56" height="40" viewBox="0 0 56 40"><rect x="3" y="8" width="50" height="24" rx="3" fill="var(--hc,#1d1c1b)" stroke="#ccc"/><rect x="7" y="11" width="42" height="7" fill="#2b2925"/>${[0,1,2,3,4,5].map(i=>`<circle cx="${12+i*6.4}" cy="14.5" r="1.8" fill="#bbb"/>`).join('')}<rect x="7" y="21" width="42" height="8" fill="#3a332b"/></svg>`,
+ cab:`<svg width="40" height="40" viewBox="0 0 40 40"><rect x="4" y="5" width="32" height="30" rx="3" fill="#1d1c1b" stroke="#ccc"/><circle cx="13" cy="20" r="6" fill="#333"/><circle cx="27" cy="20" r="6" fill="#333"/></svg>`};
+const PAGE={amp:'amp',empty:'amp',list:'amp',add:'amp',preset:'amp',missing:'amp',pedals:'pedals',cab:'cab'}[F];
+function ampView(){
+ const strip=`<div class="astrip"><span class="lab">Input level</span><div class="ameter"><div class="zone" style="left:52%;width:28%"></div><div class="lv" style="width:${F=='empty'?58:64}%"></div></div>
+  <span style="width:14px"></span><svg width="34" height="34">${defs}${knob(17,17,12,3,'')}</svg><span class="lab">Gate</span><span class="sw on"></span>
+  <span class="g" style="flex:1"></span><span class="lab">Output level</span><svg width="34" height="34">${defs}${knob(17,17,12,5,'')}</svg><div class="ameter" style="width:140px"><div class="lv" style="width:70%"></div></div></div>`;
+ const pages=`<div class="pages">${['pedals','amp','cab'].map(p=>`<div class="pg ${p==PAGE?'on':''}">${icon[p]}<span>${p[0].toUpperCase()+p.slice(1)}</span></div>`).join('')}</div>`;
+ let body='';
+ if(PAGE=='pedals') body=`<div class="stage" style="top:126px">${pedalSvg()}</div>`;
+ if(PAGE=='cab') body=`<div class="chooser"><span class="arr">‹</span><span class="nm">2 x 12</span><span class="arr">›</span><span style="width:18px"></span><span class="sw on"></span><span style="color:var(--lr-text-2)">Cab</span></div>
+  <div class="stage">${cabSvg(false,1)}<div class="note2" style="top:470px"><span style="display:inline-flex;border:1px solid #000;border-radius:3px;overflow:hidden">${['Middle','Halfway','Edge'].map((n,i)=>`<span style="padding:4px 14px;${i==1?'background:var(--lr-lit);color:var(--lr-text-on-lit);font-weight:600':'background:var(--lr-bg-4);color:var(--lr-text-2)'}">${n}</span>`).join('')}</span><div style="margin-top:8px">Mic position. Middle: brighter. Edge: warmer.</div></div></div>`;
+ if(PAGE=='amp'){const empty=F=='empty', miss=F=='missing';
+  body=`<div class="chooser"><span class="arr">‹</span><span class="nm" style="${empty?'color:var(--lr-text-2);font-weight:500':''}">${empty?'No amp sound':'Crunch'}</span><span class="arr">›</span></div>
+  <div class="stage">${headSvg([6.5,5,4.5,6.5,5.5,6],empty||miss,1120,568,empty?262:miss?150:46)}
+  ${empty?`<div class="overlay" style="top:0;width:660px;padding:14px 20px"><h3 style="margin-bottom:6px">No amp sound yet</h3><div style="color:var(--lr-text-2);line-height:1.5">An amp sound is a small file (.nam) made by recording a real amp. Add yours here. (If it came as a .zip, open it first.)<br>Most amp sounds also need a cab (.wav), on the Cab page.</div>
+   <div style="display:flex;align-items:center;gap:12px;margin:12px 0 10px"><button class="b main" style="height:30px">Add amp sounds...</button><span class="grey">or drop .nam files on this page</span></div>
+   <div class="grey" style="font-size:12px">Until then you hear the guitar as it comes in, through the tone knobs.</div></div>`:''}
+  ${miss?`<div class="overlay" style="top:0;width:560px;padding:14px 20px"><h3 class="warn" style="margin-bottom:6px">Yash's electric is silent</h3><div style="color:var(--lr-text-2);line-height:1.5">The amp sound Crunch is not on this computer.</div>
+   <div style="display:flex;gap:10px;margin-top:12px"><button class="b main" style="height:30px">Find the file...</button><button class="b" style="height:30px">Choose another sound</button></div></div>`:''}
+  ${F=='amp'?`<div class="note2" style="top:8px">This amp sound is a recording of one amp at one setting. Gain and the tone knobs work on top of it.</div>`:''}</div>`;
+  if(F=='list') body+=`<div class="pop" style="left:400px;top:158px"><div class="h">Amp sounds<span>Every player can use these.</span></div>
+   ${[['Clean',0],['Crunch',1],['Big high gain',0],['Bass grit',0]].map(([n,on])=>`<div class="r ${on?'on':''}" style="${n=='Big high gain'?'background:var(--lr-bg-4)':''}"><span class="th" style="width:44px;height:30px">${icon.amp}</span>${n}${on?'<span class="ck">✓</span>':''}${n=='Big high gain'?'<span style="margin-left:auto;padding:0 8px;border-radius:3px;background:var(--lr-bg-4);color:var(--lr-text-1)">...</span>':''}</div>`).join('')}
+   <hr><div class="add">+ Add amp sounds...</div></div>`;
+  if(F=='add') body+=`<div style="position:absolute;inset:0;background:#000a"></div><div class="overlay" style="top:150px;width:540px"><h3>Add 3 amp sounds</h3>
+   ${[['Big high gain','Ready',''],['Crunch 3','Checking...',''],['Warm clean 44k','','This amp sound was made for 44.1&nbsp;kHz. Live Room\'s amp takes sounds made for 48&nbsp;kHz. Look for a 48&nbsp;kHz version of it, or choose another.']].map(([n,s,bad])=>`
+   <div style="border-top:1px solid var(--lr-line-soft);padding:10px 0"><div style="display:flex;align-items:center;gap:10px"><input value="${n}" style="flex:1;height:26px;background:var(--lr-bg-0);border:1px solid var(--lr-line);border-radius:3px;padding:0 8px;color:${bad?'var(--lr-text-3)':'var(--lr-text-1)'}"><span style="width:96px;color:${s=='Ready'?'var(--lr-ok)':'var(--lr-text-3)'}">${s}</span></div>
+   ${bad?`<div class="warn" style="margin-top:6px;font-size:12px">${bad}</div>`:`<div style="display:flex;align-items:center;gap:6px;margin-top:8px"><span class="grey" style="font-size:12px;width:170px">How it looks (picture only)</span>${['#1d1c1b','#d9d2c0','#262626','#3a2d22'].map((h,i)=>`<span class="th" style="width:52px;height:34px;--hc:${h};${i==(n=='Big high gain'?2:0)?'outline:2px solid var(--lr-sel)':''}">${icon.amp}</span>`).join('')}</div>`}</div>`).join('')}
+   <div class="grey" style="font-size:12px;border-top:1px solid var(--lr-line-soft);padding-top:10px">Live Room keeps its own copy, so the sound stays if you move or delete your file.</div>
+   <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="b">Cancel</button><button class="b main">Add 1 sound</button></div></div>`;
+ }
+ return strip+pages+body;
+}
+function side(){
+ const miss=F=='missing', empty=F=='empty';
+ const sub=empty?'<small class="grey">No amp sound yet</small>':miss?'<small class="warn">Crunch is missing</small>':'<small>Crunch · 2 x 12</small>';
+ return `<div class="sec"><h4>Instruments</h4><div class="it is"><span class="th"><svg width="30" height="30" viewBox="0 0 30 30"><path d="M20 2l2 2-7 9a6 6 0 1 1-4 3z" fill="#c98f4c" stroke="#222"/></svg></span><div><b>Electric</b><small>Live Room Amp</small></div><span class="r"><span class="dot"></span> Live</span></div>
+  <div class="it"><span class="th"><svg width="30" height="30" viewBox="0 0 30 30"><rect x="11" y="3" width="8" height="13" rx="4" fill="#888"/><rect x="14" y="16" width="2" height="11" fill="#666"/></svg></span><div><b>Mic</b><small style="color:var(--lr-warn)">No input chosen</small></div><span class="r"><span class="dot" style="background:var(--lr-warn)"></span> Live</span></div></div>
+ <div class="sec"><div class="row" style="margin:0"><label>Input</label><span class="sel">Input 1</span></div><div class="row"><label></label><div class="met"><div style="width:58%;height:100%;background:var(--lr-meter-lo)"></div></div></div>
+  <div class="row"><label>Headphones</label><span class="sel">Outputs 1-2 (stereo)</span></div></div>
+ <div class="sec"><h4>Sound</h4>
+  ${miss?`<div class="warn" style="font-size:12px;margin-bottom:8px">Yash's electric is silent: the amp sound Crunch is not on this computer. <span class="link" style="color:var(--lr-warn)">Find the file...</span></div>`:''}
+  <div class="card"><span class="th" style="width:84px;height:60px">${icon.amp}</span><div><b>Live Room Amp</b>${sub}</div></div>
+  <div style="display:flex;gap:8px;margin-top:10px"><button class="b" style="flex:1;justify-content:center">Close Live Room Amp</button><button class="b">Change...</button></div>
+  <div class="row"><label>Preset</label><span class="sel" style="min-width:0;padding-right:24px">${empty?'No preset':'Crunch rhythm<i>edited</i>'}</span>${empty?'':'<button class="b" style="padding:0 6px;flex:none">‹</button><button class="b" style="padding:0 6px;flex:none;margin-left:-4px">›</button>'}</div>${empty||F=='preset'?'':'<div class="row" style="margin-top:4px"><label></label><span class="link">Save as a new preset...</span></div>'}
+  ${F=='preset'?`<div class="row"><label></label><span class="link">Put my edited Clean bright back</span></div>`:''}</div>
+ <div class="sec"><h4>Yash</h4><div class="row" style="margin:0"><label>Name</label><span style="flex:1;height:24px;padding:0 8px;border:1px solid var(--lr-line);border-radius:3px;background:var(--lr-bg-0);display:flex;align-items:center">Yash</span></div></div>
+ ${F=='preset'?`<div class="menu" style="left:8px;top:356px"><div>Put my edited Clean bright back</div><hr><div>Clean bright</div><div class="on">Crunch rhythm &nbsp;✓</div><div>Lead</div><hr><div>Save changes to Crunch rhythm</div><div>Save as a new preset...</div></div>`:''}`;
+}
+const help={amp:'<b>Gain</b> How hard your guitar hits the amp. More gives more grit, as far as this amp sound goes. · 6.5',pedals:'<b>Boost on</b> Click the footswitch to turn it off.',cab:'<b>Mic position</b> Where the microphone points at the speaker. Middle: brighter. Edge: warmer.',
+ empty:'<b>Live Room Amp</b> No amp sound yet. Add amp sounds, or drop .nam files on this page.',list:'<b>Crunch</b> Yash\'s electric plays through Crunch. Up and Down try others.',add:'<b>Add 3 amp sounds</b> Checking each file. A file Live Room cannot play is left out, with the reason.',
+ preset:'<b>Preset</b> Everything on the three pages, saved. The band\'s presets: every player can use them.',missing:'<b>Yash\'s electric is silent</b> Its amp sound is not on this computer. Find the file...'}[F];
+function desk(){return `<div class="win">
+ <div class="bar shell"><span style="display:flex;gap:7px;margin-right:6px">${['#ff5f57','#febc2e','#28c840'].map(c=>`<i style="width:12px;height:12px;border-radius:50%;background:${c}"></i>`).join('')}</span><span class="tab on">Stage</span><span class="tab">Mixes</span><span class="tab">Studio</span><span class="g"></span><span class="grey">● Not recording</span><span style="color:var(--lr-warn)">● MacBook Air Speakers · 48 kHz</span><span class="b">0.0 dB</span></div>
+ <div class="bar tool"><span class="b">+ Add player</span><span class="b">‹</span><span class="sel" style="flex:0 0 260px">Verse</span><span class="b">120.0 bpm</span><span class="b">4/4</span><span class="b">Tap</span><span class="g"></span><span class="grey">Song</span><span class="sel" style="flex:0 0 200px">Practice</span><span class="b" style="color:#fff"><span style="color:var(--lr-rec)">●</span> Record take</span></div>
+ <div class="bar head"><span class="b">‹ Yash's gear</span><span class="who">Yash</span><span class="b">Own window</span><span class="g"></span><span class="grey">Yash's mix</span><span class="grey">In the Main mix</span><span class="b">0.0</span></div>
+ <div class="main-a"><div class="view">${ampView()}</div><div class="side">${side()}</div></div>
+ <div class="strip">${[['Yash','#e2a04a'],['John','#5aa0e8'],['Mason','#e5677f'],['Priya','#a98be8']].map(([n,c])=>`<div style="--c:${c}">${n}<span class="g" style="flex:1"></span><span class="b" style="height:20px;padding:0 6px">M</span></div>`).join('')}</div>
+ <div class="help">${help}</div></div>`}
+function phone(){return `<div style="width:390px;height:844px;margin:0 auto;background:#16181c;color:#eee;font:15px -apple-system,sans-serif;overflow:hidden;padding:14px 16px">
+ <div style="display:flex;align-items:center"><b style="letter-spacing:.14em;font-size:13px">LIVE ROOM</b><span style="margin-left:auto;border:1px solid #444;border-radius:10px;padding:6px 12px;font-size:13px">‹ Back</span></div>
+ <h2 style="margin:12px 0 0;font-size:24px">Live Room Amp</h2><div style="color:#999;font-size:13px">Yash · Electric</div>
+ <div style="display:flex;gap:8px;margin:12px 0"><span style="background:#262a31;border-radius:10px;padding:10px 14px">‹</span><span style="flex:1;background:#262a31;border-radius:10px;padding:6px 14px"><b>Crunch rhythm</b><div style="color:#6ab0f0;font-size:10px;letter-spacing:.1em">EDITED</div></span><span style="background:#262a31;border-radius:10px;padding:10px 14px">›</span></div>
+ <div style="background:#1f2228;border-radius:14px;padding:12px 14px"><div style="font-size:12px;color:#999;letter-spacing:.08em">INPUT LEVEL</div><div style="height:6px;background:#0e0f11;border-radius:3px;margin:8px 0;position:relative"><div style="position:absolute;left:52%;width:28%;top:0;bottom:0;outline:1px solid #3fbf5f"></div><div style="width:64%;height:100%;background:#36b556;border-radius:3px"></div></div>
+ <div style="display:flex;align-items:center;gap:10px;margin-top:8px"><span>Gate</span><span class="sw on"></span><div style="flex:1;height:4px;background:#0e0f11;border-radius:2px"><div style="width:30%;height:100%;background:#e0a44c"></div></div></div>
+ <div style="display:flex;align-items:center;gap:10px;margin-top:10px"><span>Output level</span><div style="flex:1;height:4px;background:#0e0f11;border-radius:2px"><div style="width:50%;height:100%;background:#e0a44c"></div></div></div></div>
+ <div style="display:flex;background:#1f2228;border-radius:10px;margin:12px 0;padding:3px">${['Pedals','Amp','Cab'].map(t=>`<span style="flex:1;text-align:center;padding:8px;border-radius:8px;${t=='Amp'?'background:#3a3f48;font-weight:600':''}">${t}</span>`).join('')}</div>
+ <div style="background:#1f2228;border-radius:14px;padding:6px 0">${['Clean','Crunch','Big high gain'].map(n=>`<div style="display:flex;align-items:center;gap:10px;padding:8px 14px">${icon.amp}<span>${n}</span>${n=='Crunch'?'<span style="margin-left:auto;color:#e0a44c">✓</span>':''}</div>`).join('')}</div>
+ <div style="background:#1f2228;border-radius:14px;padding:6px 14px;margin-top:12px">${[['Volume',6],['Gain',6.5],['Bass',5],['Middle',4.5]].map(([n,v])=>`<div style="display:flex;align-items:center;gap:12px;height:44px"><span style="width:70px">${n}</span><div style="flex:1;height:4px;background:#0e0f11;border-radius:2px;position:relative"><div style="width:${v*10}%;height:100%;background:#6ab0f0"></div><div style="position:absolute;left:calc(${v*10}% - 11px);top:-9px;width:22px;height:22px;border-radius:50%;background:#fff"></div></div><span style="width:30px;text-align:right">${v}</span></div>`).join('')}</div></div>`}
+document.getElementById('root').innerHTML=F=='phone'?phone():desk();
+</script></body></html>
