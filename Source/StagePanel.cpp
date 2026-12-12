@@ -76,7 +76,7 @@ const String addToHelp = "A microphone, an audio source or another instrument.";
 const String liveName = "Live";
 const String micLiveHelp = "A microphone is always live: it is heard whenever someone sings into it.";
 const String liveOnHelp = "The instrument being played now. To put it on standby: right-click it in their gear. M silences it.";
-const String standbyHelp = "On standby: loaded but silent." + dot + "Click: switch to this instrument";
+const String standbyName = "standby · Make live", standbyHelp = "Loaded but silent." + dot + "Click: make it live (the other goes to standby)";
 const String liveRecordingHelp = "Which instrument is live can't change while a take is recorded." + dot + "Press Stop first";
 const String alreadyLive = "Already live. To put it on standby: right-click it in their gear. To silence it: M.";
 String instrumentHelp (const String& player, const String& instrument, const String& plugin)
@@ -105,9 +105,13 @@ String noMidiHelp (InstrumentType type)
 String deviceAway (const String& device)     { return device + " not connected"; }
 const String deviceAwayHelp = "It plays again as soon as the device is back." + dot + fixIt;
 String loadingSound (const String& plugin)   { return "Loading " + plugin + "..."; }
-const String backHelp = "Click Live room, top left, to go back to the band";
+/** The help line under a player's screen, built from what the back button says (the beginner-advocate's U2, 2026-12-11). */
+String backHelp (const String& back, bool toGear, bool toStudio)
+{
+    return "Click " + back + ", top left, to go back to " + (toGear ? "the equipment room" : toStudio ? "the song" : "the band") + ", or press Escape";
+}
 const String recordsHere = "Superior Drummer's own record button does not record the band. To record the band: Record take, top right";
-const String openHelp = "Click a player: their gear. Double-click: their sound.";
+const String openHelp = "Click a player: their gear. Double-click: their sound. Drag a player to move them.";
 const String thenRight = "Click: their sound, where it can be loaded again";
 const String loadingHelp = "The plugin is being loaded; it sounds as soon as it is ready.";
 String failedHelp (const String& why)        { return why + dot + fixIt; }
@@ -2286,6 +2290,7 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
         select (0);
     };
     screen->onInstrument = [this] (int id) { chooseInstrument (id); };
+    screen->onViewChanged = [this] { if (onSelectionChanged != nullptr) onSelectionChanged (selectedId); };   // (the help line: U2)
     joinSidebar();
     screen->onOpenMix = [this] (int id, bool outputs) { outputs ? hearsLineClicked (id) : mixLinkClicked (id); };
     screen->say = [this] (const String& t) { say (t); };
@@ -2604,6 +2609,8 @@ void StagePanel::joinSidebar()
     r.onInstrument = s.onSelect = [this] (int id) { chooseInstrument (id); };
     r.onOpenPlugin = s.onOpenPlugin = [this] (int id) { if (selectedId == id) screen->showSound (true); };
     r.onChoosePlugin = [this] (int) { screen->showPluginList(); };
+    s.pluginShown = [this] { return screen->soundShows(); };
+    s.onClosePlugin = [this] { screen->stepBack(); };
     s.onDrumNotes = [this] (int id) { if (onDrumNotes != nullptr) onDrumNotes (id); };
     s.onHatPedal = [this] { if (onHatPedal != nullptr) onHatPedal(); };
     s.onMidiMonitor = [this] (Component& from) { if (onMidiMonitor != nullptr) onMidiMonitor (&from); };
@@ -2694,7 +2701,8 @@ String StagePanel::idleHelp() const
         return {};
 
     if (auto* m = engine.find (selectedId))
-        return m->processor() != nullptr && isSuperior (*m) ? words::recordsHere : words::backHelp;
+        return m->processor() != nullptr && isSuperior (*m) && screen->soundShows() ? words::recordsHere   // (Superior Drummer keeps Escape: its own line)
+             : words::backHelp (screen->backText(), screen->soundShows(), fromStudio);
 
     return words::openHelp;
 }
@@ -3115,11 +3123,18 @@ void StagePanel::chooseInstrument (int memberId)
     if (m == nullptr)
         return;
 
+    auto* owner = m->ownerId != 0 ? engine.find (m->ownerId) : m;
+    auto* was = owner != nullptr ? engine.activeInstrument (*owner) : nullptr;
+
     if (const auto why = engine.chooseLive (*m); why.isNotEmpty())
         return say (why);
 
     select (memberId);
     refresh();
+
+    // a switch is said in the sidebar, with the way back (the beginner-advocate's U2, 2026-12-11)
+    if (auto* now = owner != nullptr ? engine.activeInstrument (*owner) : nullptr; screens && was != nullptr && now == m && now != was)
+        screen->sidebar->saySwitched (now->id, was->id);
 }
 
 void StagePanel::setState (int memberId, bool makeLive)
@@ -3504,7 +3519,7 @@ void StagePanel::fillRow (ChannelStrip& strip, Member& m)
     // (a microphone is always live: its light is on, solid, as the glossary says; beginner-advocate S5, 2026-12-09)
     strip.live = m.type != InstrumentType::vocals && m.standby ? ChannelStrip::Live::hollow : ChannelStrip::Live::on;
     strip.liveEnabled = ! studio.isRecording();
-    strip.liveHelpName = words::liveName;
+    strip.liveHelpName = m.type != InstrumentType::vocals && m.standby && ! studio.isRecording() ? words::standbyName : words::liveName;
     strip.liveHelp = m.type == InstrumentType::vocals ? words::micLiveHelp
                    : studio.isRecording() ? words::liveRecordingHelp : m.standby ? words::standbyHelp : words::liveOnHelp;
     strip.plateHelp = words::instrumentHelp (player, instrument, needs::isDirect (m) ? String ("Direct") : m.plugin ? m.plugin->name : String());
@@ -4634,7 +4649,7 @@ bool StagePanel::keyPressed (const KeyPress& key)
         if (screenWanted() && ! screen->soundShows() && screen->sidebar->escape())   // (the list of plugins, or the adding)
             return true;
 
-        if (screenWanted() && screen->soundShows() && screen->openedFromGear())   // (a plugin opened in Gear: back to Gear, one level up)
+        if (screenWanted() && screen->isOpen() && ! room.dragging())   // (one level up, as the back button: the plugin, Gear, then the live room or the Studio)
         {
             screen->stepBack();
             return true;

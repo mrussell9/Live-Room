@@ -34,6 +34,7 @@ public:
     bool adding() const                          { return wanted && shownId == 0 && sidebar->adding(); }
     bool isOpen() const                          { return wanted && (shownId != 0 || adding()); }
     bool openedFromGear() const                  { return soundFromGear; }   // the plugin shows, opened from Gear: Escape and the back button go to Gear
+    String backText() const;                     // what the back button says: "Yash's gear", "Live room" or "Studio"
     void stepBack();                             // one level up: a plugin opened in Gear to Gear; else the live room (onBack)
     bool hasArrived() const                      { return wanted && progress >= 1.0f; }
     int shown() const                            { return shownId; }
@@ -45,6 +46,7 @@ public:
 
     // --- what it asks of the Stage
     std::function<void()> onBack, onArrived, onGone;
+    std::function<void()> onViewChanged;   // Gear to the plugin or back: the help line follows the back button (U2)
     std::function<void (int memberId)> onInstrument;
     std::function<void (int playerId, bool withOutputMenu)> onOpenMix;
     std::function<void (const String&)> say;

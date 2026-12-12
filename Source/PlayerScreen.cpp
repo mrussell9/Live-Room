@@ -518,7 +518,7 @@ public:
     void backLabel()
     {
         auto* p = screen.player();
-        const auto toGear = screen.soundShows() && screen.openedFromGear() && p != nullptr;
+        const auto toGear = screen.soundShows() && p != nullptr;
         const auto text = toGear ? p->name + "'s gear" : studio ? String ("Studio") : String ("Live room");
 
         if (text == backText)
@@ -741,12 +741,14 @@ bool PlayerScreen::soundShows() const
 
 void PlayerScreen::stepBack()
 {
-    if (soundShows() && soundFromGear)
+    if (soundShows())   // (the sidebar is beside the plugin: back is always to the gear, however it was opened. U2)
         return showSound (false);
 
     if (onBack != nullptr)
         onBack();
 }
+
+String PlayerScreen::backText() const   { return header->backText; }
 
 void PlayerScreen::showSound (bool yes)
 {
@@ -769,6 +771,10 @@ void PlayerScreen::showSound (bool yes)
     plugin->setMember (soundShows() ? shownId : 0);
     fill();
     resized();
+    sidebar->refresh();   // (its Open button reads Close while the plugin shows: U2)
+
+    if (onViewChanged != nullptr)
+        onViewChanged();
 }
 
 void PlayerScreen::showPluginList()

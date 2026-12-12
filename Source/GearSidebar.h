@@ -45,7 +45,11 @@ public:
     // what the Stage does for it
     std::function<void (int instrumentId)> onSelect, onOpenPlugin, onDrumNotes, onAskToRemove;
     std::function<void (int instrumentId)> onAdded;                                  // a new player, already in the band
-    std::function<void()> onHatPedal, onFinished, onCancelled;
+    std::function<void()> onHatPedal, onFinished, onCancelled, onClosePlugin;         // onClosePlugin: as the back button, while the plugin shows
+    std::function<bool()> pluginShown;                                                // the plugin is shown beside the sidebar: Open reads Close (U2)
+    /** After a switch (Engine::chooseLive made `nowId` live and put `wasId` on standby): said under the instruments, with a
+        link back, until the next press here or another player (the beginner-advocate's U2, 2026-12-11). */
+    void saySwitched (int nowId, int wasId);
     std::function<void (Component&)> onMidiMonitor;
     std::function<void (int instrumentId, bool live)> onState;
     std::function<void (int instrumentId, Rectangle<int> screenArea)> onInputMenu, onAmpMenu, onPresetMenu;
@@ -104,6 +108,8 @@ private:
     bool heard = false;                          // sound has come in from the new player since they were added
     String lookSaidFor, changedTo;              // what the sound was when lookSaid was said; the plugin the sound changed to
     int changedId = 0;                           // the instrument whose sound was changed here last, while it is shown
+    String switchSaid;                           // "Yash now plays the acoustic. The electric is on standby."
+    int switchBack = 0;                          // the instrument its link makes live again
     String wish, lookSaid, search, opened;       // opened: (a test copy) the field a warning's link opened, last
     int highlighted = -1;                        // in the plugin list, by the arrow keys
     Array<PluginDescription> listed;             // the list as it is shown

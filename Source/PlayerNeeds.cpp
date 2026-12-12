@@ -68,6 +68,7 @@ String earsReason (const Engine& engine, const Member& player)
 bool isDirect (const Member& m)   { return ! m.plugin && m.inputChannel >= 0; }
 String soundName (const Member& m)   { return m.plugin ? m.plugin->name : isDirect (m) ? String ("Direct") : String ("No plugin"); }
 const char* const directHelp = "Direct: the instrument as it comes in, with no amp or effects.";
+const char* const directLine = "As it comes in, no amp or effects";
 
 Why whatIsWrong (const Engine& engine, const Member& m)
 {

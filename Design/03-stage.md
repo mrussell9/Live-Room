@@ -54,6 +54,16 @@ The owner's decisions, relayed by the coordinator on 2026-12-11. Where they conf
 
 **U13. The pedals open the plugin as now.** Opening the plugin on its pedals page waits for plugin-host's confirmation that a host can do it. Until then, clicking the pedals opens the plugin as it does today.
 
+**Revision U2 (2026-12-11): the beginner-advocate's review of U, built.**
+- *The standby row.* It says "standby" in grey under the name, and an underlined **Make live** stands at the right where "● Live" stands on a live row. A click anywhere on the row does the same. On the live room card, the standby light's help is titled "standby · Make live".
+- *A switch is said.* After one, the sidebar says, under the instruments: "Yash now plays the acoustic. The electric is on standby." It is followed by the link **Back to the electric**. The notice stays until the next action in the sidebar, or until another player is shown. Switching is still refused during a take.
+- *Close.* While the plugin shows, the Sound card's button reads **Close Tone King Imperial MKII X** ("Close plugin" where the name does not fit) and does what the back button does.
+- *Back always goes to the gear while the plugin shows.* The sidebar is always beside the plugin, so the back button reads "‹ Yash's gear" however the plugin was opened (U8 is changed by this). Escape does the same as the back button, one level at a time: from the plugin to the gear, then from the gear to the live room (or to the Studio, when the player was opened from there).
+- *The help line follows the back button.* "Click Yash's gear, top left, to go back to the equipment room, or press Escape"; "Click Live room, top left, to go back to the band, or press Escape"; "Click Studio, top left, to go back to the song, or press Escape". While Superior Drummer is shown, the line keeps its own words about its record button.
+- *Direct* always has the grey line "As it comes in, no amp or effects" under it: on the Sound card and in the plugin list.
+- *"Keep a copy of Yash for later"* stands above "Remove Yash...".
+- *The live room's help* with nobody selected: "Click a player: their gear. Double-click: their sound. Drag a player to move them."
+
 ---
 
 ## Revision T (2026-12-10): the equipment room

@@ -150,8 +150,10 @@ try:
             say('        made in %.0f ms, shown %.0f ms after being asked; whole: %s; the picture before it: %s' % (p['makeMs'], p['showMs'], p['wholeFits'], p0['state']))
             time.sleep(1.2); picture('03-%s-1440x900' % name.split()[0].lower())
         p = plug(); b = p['bounds']
-        check('Superior Drummer stands at its own size, top left in view, cut off below: wholeFits false, scale 1 (%s in %dx%d)' % (R(b), p['area']['w'], p['area']['h']),
-              not p['wholeFits'] and p['scale'] == 1 and b['y'] == 0 and b['h'] == p['area']['h'] and b['w'] == 1190, (b, p['kept']))
+        # (the sidebar stands beside the plugin since U, 2026-12-11: at 1440 the place is 1120 wide, so Superior Drummer's
+        #  1190 is cut off at the right as well as below, and scrolls)
+        check('Superior Drummer stands at its own size, top left in view, cut off below and at the right: wholeFits false, scale 1 (%s in %dx%d)' % (R(b), p['area']['w'], p['area']['h']),
+              not p['wholeFits'] and p['scale'] == 1 and b['y'] == 0 and b['h'] == p['area']['h'] and b['w'] == min(1190, p['area']['w']), (b, p['kept']))
         pics = {x['member']: x['pixels'] for x in plug()['pictures']}
         log = plug().get('pictureLog') or ''
         say('        pictures asked for: %s' % log)
@@ -197,7 +199,7 @@ try:
     if 'back' in PARTS:
         say('\n== back to the live room, and in again')
         do('activate %d' % G2, 200); live()
-        run('do stagetab key escape', 'wait 900'); d = dump(); p = d['screen']['plugin']
+        run('do stagetab key escape', 'wait 600', 'do stagetab key escape', 'wait 900'); d = dump(); p = d['screen']['plugin']   # (the plugin, then the gear: one level each, U2)
         check('the live room: no plugin view in the window, nobody shown, the views kept hidden (%d)' % len(p['kept']), not d['screen']['visible'] and not p['live'] and not p['hostShowing'] and p['member'] == 0 and all(not k['visible'] for k in p['kept']), p)
         check('...a phone finds no plugin showing', phone_shot(G2) == 404)
         do('activate %d' % G2, 60); p0 = plug(); p = live()
@@ -326,7 +328,7 @@ try:
                 say('        NOT CHECKED: Cmd Z with the keyboard in a plugin (two picture steps could not be made: %s)' % steps)
         else:
             say('        NOT CHECKED: Command shortcuts with the keyboard in a plugin (Cmd 2 to another tab, Cmd Z once at most). A Command key sent this way reaches the app only while the copy is the app in front (not when the Mac is locked, and not behind another app: this test never brings its copy to the front by itself); run this part with the copy in front, and press Cmd 2 and Cmd Z by hand with a plugin clicked.')
-        words('keyboard', 200); words('key escape', 900); d = dump(); k = d['screen']['plugin']['keyboard']
+        words('keyboard', 200); words('key escape', 600); words('key escape', 900); d = dump(); k = d['screen']['plugin']['keyboard']
         check('Escape, which Tone King leaves alone, goes back to the live room; the keyboard is Live Room\'s (%s)' % k, not d['screen']['visible'] and k.endswith('live room'), (d['screen']['visible'], k))
         # (each of the two is a check only if the keyboard really was in the plugin just before)
         # (the view may leave for a moment after it first shows, while its place settles: asked again until it has the keyboard)

@@ -39,6 +39,8 @@ def drawn(player):   # the live room's pieces of one player: {spot kind: instrum
         if not v.get('busy'): break
         time.sleep(0.2)
     return {p['spot'].split('.')[-1]: p['member'] for p in v['pieces'] if p['owner'] == player and p['member'] and not p['house']}
+def gear(): return dump()['screen']['gear']
+def items(g): return {i['key']: i for i in g['items']}
 def levels(): return {r['id']: (r['db'], r['muted']) for r in rigs().values()}
 
 os.makedirs(SHOTS, exist_ok=True)
@@ -80,6 +82,35 @@ try:
     check('chosen in Gear, it is live and chosen', rigs()[live]['live'] and not rigs()[other]['live'] and dump()['screen']['shown'] == live, dump()['screen']['shown'])
     check('the phone sees the same live instrument', next(r for r in next(m for m in state()['members'] if m['id'] == Y)['rig'] if r['id'] == live)['live'])
     do('select 0', 900)
+
+    print('== the beginner-advocate\'s U2: what a switch says, the standby row, Close, Direct')
+    do('select %d' % live, 1200)
+    g = gear(); k = items(g)
+    check('a standby row says "standby" under its name, and Make live at the right', 'standby' in g['text'] and 'Make live' in g['text'], g['text'][:600])
+    shot('04-standby-row')
+    do('screen gear press instrument %d' % other, 900); g = gear(); k = items(g)
+    said = 'Yash now plays the %s. The %s is on standby.' % (rigs()[other]['label'].lower(), rigs()[live]['label'].lower())
+    check('a switch is said in the sidebar: %r' % said, said in g['text'] and k.get('switch back', {}).get('text') == 'Back to the %s' % rigs()[live]['label'].lower(), (g['text'][-700:], k.get('switch back')))
+    shot('05-switch-notice')
+    do('screen gear press switch back', 900); g = gear()
+    back = 'Yash now plays the %s. The %s is on standby.' % (rigs()[live]['label'].lower(), rigs()[other]['label'].lower())
+    check('...its link switches back, which is a switch too, said the other way round', rigs()[live]['live'] and not rigs()[other]['live'] and back in g['text'], g['text'][-500:])
+    do('screen gear press open', 1200); s = dump()['screen']; k = items(s['gear'])
+    check('...and the notice goes with the next action', 'now plays' not in s['gear']['text'], s['gear']['text'][-400:])
+    check('beside the plugin, the sidebar\'s button reads Close', s['view'] == 'sound' and k['open']['text'].startswith('Close '), (s['view'], k.get('open')))
+    shot('06-close-button')
+    do('screen gear press open', 900)
+    check('...and does what the back button does: the gear', dump()['screen']['view'] == 'gear')
+    do('add 1 to %d' % Y, 1500)
+    plain = max(r['id'] for r in next(m for m in state()['members'] if m['id'] == Y)['rig'])
+    lr.cmd(a='input', id=plain, ch=0, wait=0.5)
+    do('select %d' % plain, 1200); g = gear()
+    check('an instrument with an input and no plugin: Direct, with its grey line on the Sound card', 'Direct' in g['text'] and 'As it comes in, no amp or effects' in g['text'], g['text'][-900:])
+    shot('07-direct-sound-card')
+    do('screen gear press choose', 900); g = gear(); k = items(g)
+    check('...and in the plugin list, with the same line', 'As it comes in, no amp or effects' in g['text'] or any('Direct' in i.get('text', '') for i in g['items']), [i['text'] for i in g['items']][:8])
+    shot('08-direct-plugin-list')
+    do('screen gear back', 600); do('remove %d now' % plain, 900); do('select 0', 900)
 
     print('== a drummer with a microphone')
     do('add 4 to %d' % M, 1500)

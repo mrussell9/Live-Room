@@ -23,6 +23,7 @@ String shortWords (const Engine&, const Member&);
 String soundName (const Member&);
 bool isDirect (const Member&);
 extern const char* const directHelp;   // "Direct: the instrument as it comes in, with no amp or effects."
+extern const char* const directLine;                               // under "Direct": "As it comes in, no amp or effects"
 
 /** Whether a click can mend it (loading mends itself). */
 inline bool isProblem (Why w)   { return w != Why::nothing && w != Why::loading; }

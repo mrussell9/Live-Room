@@ -342,6 +342,9 @@ void GearSidebar::show (int instrumentId)
         changedId = 0;
     }
 
+    if (auto* now = player(); before != now)
+        switchSaid.clear();
+
     if (newId != 0 && (player() == nullptr || player()->id != newId))
         newId = 0;
 
@@ -804,6 +807,7 @@ GearSidebar::Item& GearSidebar::item (const String& key, Rectangle<int> area, co
         if (name.hasKeyboardFocus (true))   // (a press elsewhere ends the typing: Space and R are the band's again, not letters of the name)
             name.giveAwayKeyboardFocus();
 
+        switchSaid.clear();   // (the switch notice stays until the next action: U2)
         press (pressed);
     });
     i->setEnabled (look.enabled);
@@ -1054,8 +1058,8 @@ void GearSidebar::layPlayer()
 
             const auto title = engine.instrumentName (*c);
             const auto why = needs::shortWords (engine, *c);
-            const auto under = why.isNotEmpty() ? why : needs::soundName (*c);
-            const auto state = c->standby ? String ("standby") : String ("Live");   // (choosing a row makes it live: Engine::chooseLive)
+            const auto under = c->standby ? String ("standby") : why.isNotEmpty() ? why : needs::soundName (*c);
+            const auto state = c->standby ? String ("Make live") : String ("Live");   // (a click on the row makes it live: Engine::chooseLive; U2's link)
             const auto stateWidth = widthOf (state, ui::small());
             const auto art = stage::itemFor (*c);
             const auto wrong = needs::isProblem (needs::whatIsWrong (engine, *c)) && ! c->standby;
@@ -1079,8 +1083,12 @@ void GearSidebar::layPlayer()
                 r.removeFromLeft (10);
 
                 g.setFont (ui::small());
-                g.setColour (standby ? ui::text3 : ui::text2);
-                g.drawText (state, r.removeFromRight (stateWidth + 4), Justification::centredRight, false);
+                g.setColour (standby ? ui::text1 : ui::text2);
+                auto stateArea = r.removeFromRight (stateWidth + 4);
+                g.drawText (state, stateArea, Justification::centredRight, false);
+
+                if (standby)   // (Make live, underlined as a link: the whole row does it)
+                    g.fillRect (stateArea.getRight() - stateWidth, stateArea.getCentreY() + 7, stateWidth, 1);
 
                 if (! standby)
                 {
@@ -1171,6 +1179,24 @@ void GearSidebar::layPlayer()
             y = top + tall + 4;
         }
 
+    if (switchSaid.isNotEmpty())
+    {
+        const auto two = widthOf (switchSaid, ui::small()) > inner;
+        words ({ margin, y, inner, two ? 34 : 18 }, switchSaid, ui::small(), ui::text2, Justification::topLeft, 2);
+        y += two ? 36 : 22;
+
+        if (auto* back = engine.find (switchBack))
+        {
+            const auto text = "Back to the " + needs::instrumentWords (engine, *back);
+            Look link;
+            link.link = true;
+            link.enabled = free;
+            item ("switch back", { margin, y - 2, jmin (inner, widthOf (text, ui::small())), 18 }, text, link, [this, id = switchBack] (Item&) { if (onSelect != nullptr) onSelect (id); },
+                  "Makes it live again; the other goes to standby.");
+            y += 22;
+        }
+    }
+
     rule();
 
     const auto whose = needs::possessive (engine, *m), are = needs::isOrAre (engine, *m);
@@ -1220,7 +1246,7 @@ void GearSidebar::layPlayer()
     picture ({ margin, y, 76, 56 }, gear::itemForSound (*m));
     words ({ margin + 86, y + 8, inner - 86, 20 }, needs::soundName (*m), ui::strong(), ui::text1);
     words ({ margin + 86, y + 28, inner - 86, 18 }, m->loading ? "Loading" : m->plugin ? m->plugin->manufacturerName
-                                                    : needs::isDirect (*m) ? "As it comes in, with no amp or effects" : "No sound yet", ui::small(), ui::text3);
+                                                    : needs::isDirect (*m) ? needs::directLine : "No sound yet", ui::small(), ui::text3);
     y += 64;
 
     if (m->loading)
@@ -1249,23 +1275,31 @@ void GearSidebar::layPlayer()
             const auto again = failed && ! missing;
             main.enabled = again ? free : m->processor() != nullptr;
             const auto side = widthOf ("Change...", ui::strong()) + 18;
-            const auto byName = "Open " + m->plugin->name;
-            const auto open = widthOf (byName, ui::strong()) + 14 <= inner - side - 8 ? byName : String ("Open plugin");
+            const auto shown = pluginShown != nullptr && pluginShown();   // (beside the plugin: Close, as the back button. U2)
+            const auto byName = (shown ? "Close " : "Open ") + m->plugin->name;
+            const auto open = widthOf (byName, ui::strong()) + 14 <= inner - side - 8 ? byName : String (shown ? "Close plugin" : "Open plugin");
 
             if (! missing)
                 item (again ? "again" : "open", { margin, y, inner - side - 8, ui::largeHeight }, again ? "Load it again" : open, main, [this, id, again] (Item&)
                 {
                     if (! again)
                     {
-                        if (onOpenPlugin != nullptr)
+                        if (pluginShown != nullptr && pluginShown())
+                        {
+                            if (onClosePlugin != nullptr)
+                                onClosePlugin();
+                        }
+                        else if (onOpenPlugin != nullptr)
+                        {
                             onOpenPlugin (id);
+                        }
                     }
                     else if (auto* c = engine.find (id))
                     {
                         engine.loadPluginAgain (*c);
                         lay();
                     }
-                }, again ? m->loadError : m->plugin->name + ", with all its controls.");
+                }, again ? m->loadError : pluginShown != nullptr && pluginShown() ? String ("Back to the equipment room, as the back button.") : m->plugin->name + ", with all its controls.");
 
             item ("choose", missing ? Rectangle<int> (margin, y, inner, ui::largeHeight) : Rectangle<int> (margin + inner - side, y, side, ui::largeHeight), missing ? "Choose another..." : "Change...", other, choose,
                   "Another plugin in its place." + dot + "Click: see them");
@@ -1322,20 +1356,11 @@ void GearSidebar::layPlayer()
         y += 50;
     }
 
-    y += 4;
-    Look removing;
-    removing.enabled = free;
-    removing.danger = true;
-    const auto removeText = "Remove " + p->name + "...";
-    const auto removeWidth = jmin (inner, widthOf (removeText, ui::strong()) + 18);
-    item ("remove", { margin, y, removeWidth, ui::controlHeight }, removeText, removing, [this, playerId] (Item&) { if (onAskToRemove != nullptr) onAskToRemove (playerId); },
-          "Takes " + p->name + " out of the band. Asks first.");
-    y += ui::controlHeight + 8;
-
     // Out of the way, as a link: a copy in Add player's list (changes are kept by themselves; the owner's word of 2026-12-11)
     const auto keepText = (engine.isSaved (*p) ? "Keep a new copy of " : "Keep a copy of ") + p->name + " for later";
     Look keepLook;
     keepLook.link = true;
+    y += 2;
     item ("save", { margin, y, jmin (inner, widthOf (keepText, ui::small())), 18 }, keepText, keepLook, [this, playerId] (Item&)
     {
         if (auto* c = engine.find (playerId))
@@ -1349,6 +1374,29 @@ void GearSidebar::layPlayer()
         }
     }, "Puts " + p->name + ", with all their gear and sounds, in Add player's list, to add back later. Your changes are kept by themselves: you never need this to keep them.");
     y += 18 + 12;
+
+    Look removing;
+    removing.enabled = free;
+    removing.danger = true;
+    const auto removeText = "Remove " + p->name + "...";
+    const auto removeWidth = jmin (inner, widthOf (removeText, ui::strong()) + 18);
+    item ("remove", { margin, y, removeWidth, ui::controlHeight }, removeText, removing, [this, playerId] (Item&) { if (onAskToRemove != nullptr) onAskToRemove (playerId); },
+          "Takes " + p->name + " out of the band. Asks first.");
+    y += ui::controlHeight + 12;
+}
+
+void GearSidebar::saySwitched (int nowId, int wasId)
+{
+    auto* now = engine.find (nowId);
+    auto* was = engine.find (wasId);
+    auto* p = now != nullptr ? engine.find (now->ownerId != 0 ? now->ownerId : now->id) : nullptr;
+
+    if (now == nullptr || was == nullptr || p == nullptr)
+        return;
+
+    switchSaid = p->name + " now plays the " + needs::instrumentWords (engine, *now) + ". The " + needs::instrumentWords (engine, *was) + " is on standby.";
+    switchBack = wasId;
+    lay();
 }
 
 void GearSidebar::layPlugins()
@@ -1466,7 +1514,7 @@ void GearSidebar::layPlugins()
             g.drawText (noneName, r.removeFromTop (20), Justification::centredLeft, true);
             g.setColour (ui::text3);
             g.setFont (ui::small());
-            g.drawText (silent ? "No sound" : "As it comes in, with no amp or effects", r, Justification::centredLeft, true);
+            g.drawText (silent ? "No sound" : needs::directLine, r, Justification::centredLeft, true);
         };
         y += 50;
 

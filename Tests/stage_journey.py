@@ -81,8 +81,9 @@ try:
     for name, r in players[1:]:
         do('screen thin %d' % next(m['id'] for m in lr.get('/state')['members'] if m['name'] == name), 1200); s = live(True)
         check('the strip: %s, still Sound' % name, s['view'] == 'sound' and s['shown'] == r['id'] and s['plugin'].get('live'), (s['view'], s['shown'], s['plugin']))
+    do('key escape', 900); check('Escape from the plugin: the gear (one level up, U2)', screen()['view'] == 'gear' and screen()['open'], screen()['view'])
     do('key escape', 1200); s = screen()
-    check('Escape: the live room, no plugin left in the window', not s['open'] and not s['plugin'].get('live'), s['plugin']); shot('90-room-again')
+    check('Escape again: the live room, no plugin left in the window', not s['open'] and not s['plugin'].get('live'), s['plugin']); shot('90-room-again')
 finally:
     lr.stop()
 time.sleep(1); after = shared()

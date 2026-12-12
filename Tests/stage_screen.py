@@ -66,7 +66,7 @@ try:
     print('== the live room')
     d = dump()
     check('the app opens on the live room: no screen, no thin strip', d['screens'] and not d['screen']['open'] and not d['screen']['visible'] and d['thin'] is None and d['selected'] == 0)
-    check('its help line says what a click does', d['idleHelp'] == 'Click a player: their gear. Double-click: their sound.', d['idleHelp'])
+    check('its help line says what a click and a drag do', d['idleHelp'] == 'Click a player: their gear. Double-click: their sound. Drag a player to move them.', d['idleHelp'])
     shot('01-whole-room')
 
     print('== in')
@@ -77,14 +77,14 @@ try:
     check('...in Sound, with the sidebar beside the plugin (the owner, 2026-12-11)', s['view'] == 'sound' and s['gearShown'] and s['body']['w'] == 1440 - 320, (s['view'], s['body']))
     check('...the header has its own window, and no plugin or Preset menu (the sidebar has them)', s['sound'] == rigs()[electric]['plugin'] and s['state'] == 'plugin' and not s['presetShown'] and s['window'] != '', (s['sound'], s['state'], s['presetShown'], s['window']))
     check('...no instrument tabs: an instrument is chosen in the sidebar', s['tabs'] == [], s['tabs'])
-    check('...the back button says Live room: it was opened from the live room', s['back'] == 'Live room', s['back'])
+    check('...the back button says Yash\'s gear: the gear is beside the plugin (U2)', s['back'] == "Yash's gear", s['back'])
     p = s['plugin']
     check('the plugin\'s place was told: not at rest, whose, at rest', p['calls'] == 'member %d; rest' % electric and p['live'] and p['atRest'], p)
     fits('Yash at 1440', s)
     thin = d['thin']
     check('the thin strip has everybody, names whole, M at least 9 from the name', thin is not None and len(thin) == len(band) and not any(t['nameCut'] for t in thin) and all(t['muteGap'] >= 9 for t in thin), thin)
     check('...Yash is the one selected in it', [t['name'] for t in thin if t['selected']] == ['Yash'])
-    check('the help line says how to go back', d['idleHelp'].startswith('Click Live room, top left'), d['idleHelp'])
+    check('the help line says how to go back, from the back button\'s words', d['idleHelp'] == "Click Yash's gear, top left, to go back to the equipment room, or press Escape", d['idleHelp'])
     shot('02-yash')
 
     print('== the header does what it says')
