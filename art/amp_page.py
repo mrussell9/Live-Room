@@ -458,9 +458,16 @@ def boost(S):
 
 
 # ----------------------------------------------------------------------------- the set: a dark stage, the rooms' light
+FLOOR_TINT = (1.0, .83, .63)            # the oak's colour times this: what the 2700 K key used to add
+WALL = (.0036, .0028, .0019)            # and its sheen (it is mostly sheen, so dark) takes the same hue: WALL_TINT
+WALL_TINT = .55
+
+
 def stage(floor_light=1.0):
     """A studio floor of oiled oak boards running across, darker toward the camera; a dark back wall; behind the camera a
-    large dim card for the chrome and the panel to reflect (it lights a little too)."""
+    large dim card for the chrome and the panel to reflect (it lights a little too). The floor and the wall are a little
+    warmer in themselves than before, so under the near-white key they keep the colour they had under the old 2700 K one."""
+    wr, wg, wb = FLOOR_TINT
     floor = pbr("page_floor", (.06, .04, .025), rough=.70, spec=0.0)
     nt = floor.node_tree
     bsdf = nt.nodes["Principled BSDF"]
@@ -471,9 +478,9 @@ def stage(floor_light=1.0):
     br.offset, br.squash_frequency = .5, 1
     mp.inputs["Location"].default_value = (.43, 0, 0)
     br.inputs["Scale"].default_value, br.inputs["Mortar Size"].default_value, br.inputs["Brick Width"].default_value, br.inputs["Row Height"].default_value = 1.0, .0012, 2.3, .14
-    br.inputs["Color1"].default_value = (.070 * floor_light, .045 * floor_light, .027 * floor_light, 1)
-    br.inputs["Color2"].default_value = (.052 * floor_light, .033 * floor_light, .020 * floor_light, 1)
-    br.inputs["Mortar"].default_value = (.008, .006, .004, 1)
+    br.inputs["Color1"].default_value = (.070 * floor_light * wr, .045 * floor_light * wg, .027 * floor_light * wb, 1)
+    br.inputs["Color2"].default_value = (.052 * floor_light * wr, .033 * floor_light * wg, .020 * floor_light * wb, 1)
+    br.inputs["Mortar"].default_value = (.008 * wr, .006 * wg, .004 * wb, 1)
     br.inputs["Bias"].default_value = 0.0
     mg = new("ShaderNodeMapping")
     mg.inputs["Scale"].default_value = (3.0, 90.0, 3.0)
@@ -505,9 +512,10 @@ def stage(floor_light=1.0):
     link(inv.outputs[0], bump.inputs["Height"])
     link(bump.outputs["Normal"], bsdf.inputs["Normal"])
     RS["box"]((8, 12, .02), (0, -3.0, -.01), m=floor, name="stage_floor")
-    wall = pbr("page_wall", (.004, .0035, .003), rough=.95)
+    wall = pbr("page_wall", WALL, rough=.95)
+    wall.node_tree.nodes["Principled BSDF"].inputs["Specular Tint"].default_value = WALL_TINT
     RS["box"]((8, .05, 4), (0, 2.6, 2.0), m=wall, name="stage_back")
-    card = pbr("page_card", (0, 0, 0), emission=(1.0, .90, .80), strength=.07)
+    card = pbr("page_card", (0, 0, 0), emission=(.97, .96, .95), strength=.07)
     o = RS["box"]((4.0, .02, 2.2), (0, -8.5, 1.6), m=card, name="reflection_card")
     o.visible_camera = False
     w = bpy.data.worlds.new("page")
@@ -531,18 +539,21 @@ def area(name, loc, aim, watts, size, kelvin, spread=None):
 
 
 def kelvin_rgb(k):
-    return {2400: (1.0, .66, .38), 2700: (1.0, .72, .45), 3000: (1.0, .77, .55), 3200: (1.0, .80, .60), 4000: (1.0, .87, .74), 5000: (.96, .94, .90)}[k]
+    return {2400: (1.0, .66, .38), 2700: (1.0, .72, .45), 3000: (1.0, .77, .55), 3200: (1.0, .80, .60), 4000: (1.0, .87, .74), 4500: (1.0, .93, .86),
+            5000: (.96, .94, .90), 6500: (.95, .97, 1.0)}[k]
 
 
 def lights(target, size, key=1.0, key_at=(-1.7, -1.8, 1.7), key_size=.9, pool=1.0, rim=1.0):
-    """A warm key from the upper left, a soft cool fill from the right, two rims from behind and above that pick out the
-    top edge and the corners, and a warm pool on the back wall so the ground is a dark gradient, not flat."""
+    """A near-neutral key from the upper left, a soft cool fill from the right, two rims from behind and above that pick
+    out the top edge and the corners, and a warm pool on the back wall so the ground is a dark gradient, not flat. The
+    gear's light is near white so black reads black, silver silver and cream cream (2700 K made them gold, the owner:
+    "look kinda gold"); only the pool, which falls on the wall, stays warm."""
     t = Vector(target)
     s = max(size, .5)
-    area("key", t + Vector(key_at) * s * 1.6, t, 300 * key * s * s, key_size * s, 2700)
-    area("fill", t + Vector((2.0, -1.6, .2)) * s * 1.6, t, 22 * s * s, 2.0 * s, 4000)
+    area("key", t + Vector(key_at) * s * 1.6, t, 300 * key * s * s, key_size * s, 5000)
+    area("fill", t + Vector((2.0, -1.6, .2)) * s * 1.6, t, 22 * s * s, 2.0 * s, 6500)
     for sx in (-1, 1):
-        area("rim", t + Vector((sx * .9, 1.0, 1.25)) * s, t + Vector((0, -.05, .1)), 110 * rim * s * s, .45 * s, 3200)
+        area("rim", t + Vector((sx * .9, 1.0, 1.25)) * s, t + Vector((0, -.05, .1)), 110 * rim * s * s, .45 * s, 4500)
     area("pool", (t.x, 1.4, t.z + .4 * s), (t.x, 2.6, t.z + .05), 22 * pool * s * s, .8 * s, 2700, spread=45)
 
 
