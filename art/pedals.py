@@ -416,8 +416,10 @@ def check_places(R, SPOT, variants, rugs=(), margin=0.08):
     every plugin variant, against the riser (a visible gap of `margin`), the walls, the rugs (wholly on one rug or
     wholly off them all) and each other. Within a place, keys are the other choice to a stand, an amp and a board
     (a keyboard player stands there instead), so those pairs are not checked; a place's mic must clear everything.
-    Returns a list of failures."""
+    A room with "oneOf" (the equipment room) says itself which spots of a place never stand together: only those in the
+    same set are checked against each other there. Returns a list of failures."""
     fails = []
+    group = {sid: n for n, g in enumerate(R.get("oneOf") or []) for sid in g}
     rz = R["riser"]
     riser = rect(rz["centre"][0], rz["centre"][1], rz["size"][0], rz["size"][1], 0, margin)
     uf = R["room"]["usableFloor"]
@@ -425,8 +427,8 @@ def check_places(R, SPOT, variants, rugs=(), margin=0.08):
     rugs = [(g["id"], ccw(rect(g["centre"][0], g["centre"][1], g["size"][0], g["size"][1], g.get("turn", 0)))) for g in rugs]
     items = []                                                    # (place, kind, name, outline)
     for k, s in SPOT.items():
-        if not k.startswith("d1."):                               # the kit stands on the riser and its rug
-            items.append((s["station"], s["kind"], "spot " + k, ccw(rect(s["pos"][0], s["pos"][1], s["fp"][0], s["fp"][1], s.get("yaw", 0)))))
+        if not k.startswith("d1.") and s["kind"] != "kit":       # the kit stands on the riser and its rug
+            items.append((s["station"], s["kind"], "spot " + k, ccw(rect(s["pos"][0], s["pos"][1], s["fp"][0], s["fp"][1], s.get("yaw", 0))), k))
     for st in R["stations"]:
         stand = next((s for s in st["spots"] if s["kind"] == "stand"), None)
         if stand is None:
@@ -434,9 +436,9 @@ def check_places(R, SPOT, variants, rugs=(), margin=0.08):
         (x, y), yaw = board_pose(dict(stand, id=stand["id"]), R.get("boards", {}).get(st["id"]))
         for v in variants:
             bw, bd, _ = board_size(v)
-            items.append((st["id"], "board", "board %s at %s" % (v, st["id"]), ccw(rect(x, y, bw + 0.24, bd + 0.16, yaw))))   # with its plugs and leads round the ends
+            items.append((st["id"], "board", "board %s at %s" % (v, st["id"]), ccw(rect(x, y, bw + 0.24, bd + 0.16, yaw)), st["id"] + ".board"))   # with its plugs and leads round the ends
     other = {"keys": {"stand", "amp", "board"}, "stand": {"keys"}, "amp": {"keys"}, "board": {"keys", "board"}}
-    for i, (sa, ka, na, P) in enumerate(items):
+    for i, (sa, ka, na, P, ia) in enumerate(items):
         if overlap(P, riser):
             fails.append(na + " is within %.2f m of the riser" % margin)
         if not inside(P, room):
@@ -444,8 +446,8 @@ def check_places(R, SPOT, variants, rugs=(), margin=0.08):
         hits = [rid for rid, Q in rugs if overlap(P, Q)]
         if len(hits) > 1 or (hits and not inside(P, dict(rugs)[hits[0]])):
             fails.append("%s is cut by a rug's edge (%s)" % (na, ", ".join(hits)))
-        for sb, kb, nb, Q in items[i + 1:]:
-            if sa == sb and kb in other.get(ka, ()):
+        for sb, kb, nb, Q, ib in items[i + 1:]:
+            if sa == sb and ((ka == kb == "board" or group.get(ia, -1) != group.get(ib, -2)) if group else kb in other.get(ka, ())):
                 continue
             if overlap(P, Q):
                 fails.append("%s overlaps %s" % (na, nb))

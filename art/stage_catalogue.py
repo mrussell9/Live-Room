@@ -107,8 +107,8 @@ def depth(p):
 # ----------------------------------------------------------------------------- the app's places (Source/StagePlaces.cpp)
 def app_places():
     """The app's table of places, read from its source, so the index cannot say something else."""
-    if R["id"] == "equipment-room":       # not one of the app's places: one place of its own, nobody is seated in it
-        return [("eq", "Equipment room", "eq")], {}
+    if R["id"] == "equipment-room":       # not the app's places: the player's own, nobody is seated in them (equipment.json)
+        return [(st["id"], st["name"], st["id"]) for st in R["stations"]], {}
     src_ = open(os.path.join(REPO, "Source", "StagePlaces.cpp")).read()
     body = src_[src_.index("Plan makePlan()"):src_.index("const Plan& plan()")]
     rows = re.findall(r'\{ "(\w+)",\s*"([^"]+)",\s*(?:\{[^}]*\}|floor),\s*"(\w+)" \}', body)
@@ -751,7 +751,7 @@ def everything(place=None):
 def pilot():
     out = []
     if R["id"] == "equipment-room":
-        for b in ("guitarist", "guitarist2", "drummer"):
+        for b in ("guitarist", "guitarist2", "drummer", "guitarist3", "drummer3"):
             out += [t for t in band_items(b).items() if t not in out]
         return out
     for b in ("five", "eight", "fullest"):

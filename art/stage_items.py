@@ -75,6 +75,20 @@ def drum_kit(finish, with_throne=True):
     before = set(bpy.data.objects)
     with group("kit_centred", (0.115, 0.02, 0)):          # the model's cymbal stands reach further left than right
         RS["drum_kit"]("drums_blue")
+    # Ordinary white coated heads on every drum, both sides (owner, 2026-12-11): the model's heads are dark see-through
+    # ("Black_transp" on top, "Transparent" underneath) and the bass drum's front head and the toms' centre dots are
+    # "Black_Glossy" (0.029 grey; the rims are the darker 0.003 one and stay black). Names gain .001 on a second import.
+    coated = pbr("kit_head_coated", (0.80, 0.78, 0.72), rough=0.45, spec=0.35)
+    for o in bpy.data.objects:
+        if o not in before and o.type == "MESH":
+            for slot in o.material_slots:
+                m_ = slot.material
+                if not m_:
+                    continue
+                bsdf = m_.node_tree.nodes.get("Principled BSDF") if m_.use_nodes else None
+                grey = bsdf.inputs["Base Color"].default_value[0] if bsdf else 0.0
+                if m_.name.startswith(("Black_transp", "Transparent")) or (m_.name.startswith("Black_Glossy") and grey > 0.01):
+                    slot.material = coated
     if KIT_FINISH[finish]:
         colour, rough = KIT_FINISH[finish]
         m = pbr("kit_shell_" + finish, colour, rough=rough, clearcoat=0.6)
