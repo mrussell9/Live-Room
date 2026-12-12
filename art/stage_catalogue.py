@@ -939,15 +939,17 @@ def job_tags(gear=None):
     mine = {p: np.any([m for s, m in gear.items() if SPOTS[s][0] == p and SPOTS[s][1] != "lead"], axis=0) for p in PLACES}
     core = {p: np.any([m for s, m in gear.items() if SPOTS[s][0] == p and SPOTS[s][1] in ("stand", "keys", "mic", "kit")], axis=0) for p in PLACES}
     pts = {p: np.argwhere(m)[::7, ::-1].astype(float) for p, m in core.items()}
+    base = {p: np.any([m for s, m in gear.items() if SPOTS[s][0] == p and SPOTS[s][1] in ("stand", "amp", "board", "keys", "kit")], axis=0) for p in PLACES}
     near_y = {p: (R["riser"]["centre"][1] - R["riser"]["size"][1] / 2 if p == "d1" else min(SPOT[q["id"]]["pos"][1] for q in st["spots"])) for p, st in PLACES.items()}
     options = {}
     for p, st in PLACES.items():
         if p == "d1":
             x0, y0, z0 = 0.0, near_y[p] - 0.02, 0.1
         else:
-            k = p + (".mic" if p in ("v1", "v2") else ".stand")
-            x0, y0, z0 = SPOT[k]["pos"]
-            y0 -= 0.35
+            x0, y0, z0 = SPOT[p + ".stand"]["pos"]                # the stand for every floor place: a guitarist at v1/v2 stands there
+            y0 -= 0.35                                          # with the amp and board (from the mic it fell on the floor in front)
+        rows = np.argwhere(base[p])[:, 0] if p in base else []
+        lowest = rows.max() if len(rows) else None              # the lowest edge of the stand, amp and board (keys, kit)
         own = []
         for dx in np.arange(-0.9, 0.91, 0.1):
             for dy in np.arange(-0.9, 0.41, 0.1):
@@ -961,8 +963,9 @@ def job_tags(gear=None):
                 over_far = sum(mine[q][sl].sum() for q in PLACES if q != p and near_y[q] >= near_y[p] + 0.3) / area
                 d = {q: float(np.min(np.hypot(*(pts[q] - (cx, cy)).T))) / pt for q in PLACES}
                 rival = min(d[q] for q in PLACES if q != p)
-                cost = over_near * 8 + over_far * 1.5 + core[p][sl].mean() * 3 + mine[p][sl].mean() * 1.0 + max(0, d[p] - 12) * 0.05 + max(0, d[p] + 6 - rival) * 0.2 + 0.1 * abs(dx) + 0.1 * abs(dy)
-                own.append((cost, (cx, cy), dict(overNearer=round(over_near, 2), overFarther=round(over_far, 2), overOwn=round(float(mine[p][sl].mean()), 2), ownPt=round(d[p]), otherPt=round(rival))))
+                below = max(0.0, cy - lowest) / pt if lowest is not None else 0.0   # points the tag's centre sits below that edge
+                cost = below * 2 + over_near * 8 + over_far * 1.5 + core[p][sl].mean() * 3 + mine[p][sl].mean() * 1.0 + max(0, d[p] - 12) * 0.05 + max(0, d[p] + 6 - rival) * 0.2 + 0.1 * abs(dx) + 0.1 * abs(dy)
+                own.append((cost, (cx, cy), dict(overNearer=round(over_near, 2), overFarther=round(over_far, 2), overOwn=round(float(mine[p][sl].mean()), 2), ownPt=round(d[p]), otherPt=round(rival), belowPt=round(below))))
         options[p] = sorted(own, key=lambda o: o[0])[:120]
     chosen = {}
     for p in sorted(PLACES, key=lambda q: len(options[q])):
