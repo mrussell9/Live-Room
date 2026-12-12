@@ -252,6 +252,15 @@ Point<int> PluginScreen::wantedSize() const
     return {};
 }
 
+bool PluginScreen::shownResizable() const
+{
+    for (auto& k : kept)
+        if (k.memberId == shownId && k.editor != nullptr)
+            return k.resizable;
+
+    return true;   // (nothing shown yet: as one that fits)
+}
+
 int PluginScreen::ownScalePercent() const
 {
     const auto size = wantedSize();

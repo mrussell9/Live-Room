@@ -680,6 +680,103 @@ public:
 };
 
 //==============================================================================
+/** The gear sidebar folded to a strip at the right (U3): a chevron, "Yash's gear" written sideways, and the orange dot
+    when something of theirs needs fixing. The whole strip is the button. */
+class PlayerScreen::Fold final : public Component
+{
+public:
+    explicit Fold (PlayerScreen& s)  : screen (s)
+    {
+        setMouseCursor (MouseCursor::PointingHandCursor);
+        setWantsKeyboardFocus (false);
+    }
+
+    void fill()
+    {
+        auto* p = screen.player();
+        const auto n = p != nullptr ? p->name + "'s gear" : String ("Gear");   // (as the back button names it)
+        const auto w = p != nullptr && screen.warningOf != nullptr && screen.warningOf (p->id).isNotEmpty();
+        const auto o = screen.gearOut();
+
+        if (n != name || w != warns || o != isOut)
+        {
+            name = n; warns = w; isOut = o;
+            setTitle (name);
+            ui::setHelp (*this, name + ", folded so the plugin fits.", String (warns ? "Something here needs fixing." + dot : String()) + (isOut ? "Click: fold it again" : "Click: open it"));
+            repaint();
+        }
+    }
+
+    void paint (Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat();
+        g.fillAll (isMouseOver() ? ui::bg3 : ui::bg2);
+        g.setColour (ui::tick);
+        g.fillRect (r.withWidth (1.0f));
+
+        // a chevron at the top: pointing left (open it), right while it is out (fold it)
+        const auto cx = r.getCentreX(), cy = 22.0f;
+        Path chevron;
+        chevron.startNewSubPath (cx + (isOut ? -3.0f : 3.0f), cy - 6.0f);
+        chevron.lineTo (cx + (isOut ? 3.0f : -3.0f), cy);
+        chevron.lineTo (cx + (isOut ? -3.0f : 3.0f), cy + 6.0f);
+        g.setColour (ui::text1);
+        g.strokePath (chevron, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+
+        auto y = cy + 18.0f;
+
+        if (warns)
+        {
+            g.setColour (ui::warn);
+            g.fillEllipse (cx - 4.0f, y, 8.0f, 8.0f);
+            y += 16.0f;
+        }
+
+        // the words, sideways, reading from the bottom up as on a book's spine (as the Studio's folded effects)
+        g.setFont (ui::body());
+        const auto length = (float) GlyphArrangement::getStringWidthInt (g.getCurrentFont(), name) + 4.0f;
+        Graphics::ScopedSaveState keep (g);
+        g.addTransform (AffineTransform::rotation (-MathConstants<float>::halfPi).translated (cx - 9.0f, y + length));
+        g.setColour (ui::text1);
+        g.drawText (name, Rectangle<float> (0.0f, 0.0f, length, 18.0f), Justification::centredLeft, false);
+    }
+
+    void mouseEnter (const MouseEvent&) override   { repaint(); }
+    void mouseExit (const MouseEvent&) override    { repaint(); }
+    void mouseUp (const MouseEvent& e) override
+    {
+        if (getLocalBounds().contains (e.getPosition()))
+            screen.bringGearOut (! screen.gearOut());
+    }
+
+    PlayerScreen& screen;
+    String name;
+    bool warns = false, isOut = false;
+};
+
+/** Over the plugin while the folded sidebar is out: a shade, and the sidebar's edge; a click on it folds the sidebar. */
+class PlayerScreen::Shade final : public Component
+{
+public:
+    explicit Shade (PlayerScreen& s)  : screen (s)   { ui::setHelp (*this, "The plugin.", "Click: fold the gear away and play with it"); }
+
+    void paint (Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat();
+        g.fillAll (Colours::black.withAlpha (0.45f));
+        ColourGradient shadow (Colours::black.withAlpha (0.0f), r.getRight() - 18.0f, 0.0f, Colours::black.withAlpha (0.75f), r.getRight(), 0.0f, false);
+        g.setGradientFill (shadow);
+        g.fillRect (r.withLeft (r.getRight() - 18.0f));
+        g.setColour (ui::text3);
+        g.fillRect (r.withLeft (r.getRight() - 1.0f));
+    }
+
+    void mouseUp (const MouseEvent&) override   { screen.bringGearOut (false); }
+
+    PlayerScreen& screen;
+};
+
+//==============================================================================
 PlayerScreen::PlayerScreen (Engine& e)  : engine (e)
 {
     header = std::make_unique<Header> (*this);
@@ -694,6 +791,11 @@ PlayerScreen::PlayerScreen (Engine& e)  : engine (e)
     addChildComponent (*message);
     addChildComponent (*gearRoom);
     addChildComponent (*sidebar);
+    fold = std::make_unique<Fold> (*this);
+    shade = std::make_unique<Shade> (*this);
+    addChildComponent (*shade);
+    addChildComponent (*fold);
+    sidebar->toFront (false);   // (out over the plugin, above its shade)
     addAndMakeVisible (*header);
     addChildComponent (tallLine);
     tallLine.setFont (ui::body());
@@ -741,6 +843,9 @@ bool PlayerScreen::soundShows() const
 
 void PlayerScreen::stepBack()
 {
+    if (gearOut())   // (the folded sidebar out over the plugin: Escape folds it first, U3)
+        return bringGearOut (false);
+
     if (soundShows())   // (the sidebar is beside the plugin: back is always to the gear, however it was opened. U2)
         return showSound (false);
 
@@ -763,6 +868,8 @@ void PlayerScreen::showSound (bool yes)
 
     if (shownId == 0 || soundShows() == was)
         return;
+
+    gearIsOut = foldSaid = false;   // (a visit of its own: nothing remembered, U3)
 
     if (was)   // (the list is for choosing, and was left when the plugin was opened)
         sidebar->showPlayer();
@@ -975,6 +1082,47 @@ void PlayerScreen::setAtRest (bool now)
     plugin->setAtRest (now);
 }
 
+bool PlayerScreen::foldWanted() const
+{
+    // Only beside a plugin that cannot be resized and is wider than the place beside the sidebar (U3). Measured
+    // against that place, never against the one folding gives, so that it does not fold and unfold in turn.
+    if (! soundShows() || ! plugin->isVisible() || plugin->shownResizable())
+        return false;
+
+    const auto w = plugin->wantedSize().x;
+    return w > 0 && w > getWidth() - GearSidebar::width;
+}
+
+void PlayerScreen::bringGearOut (bool yes)
+{
+    if (! folded)
+        yes = false;
+
+    if (yes == gearIsOut)
+        return;
+
+    gearIsOut = yes;
+    resized();
+    sidebar->refresh();
+}
+
+void PlayerScreen::layFold()
+{
+    // the plugin under the sidebar is covered by its picture while the sidebar is out (its own view would stand above it)
+    const auto cover = gearOut();
+
+    if (cover != coveredForGear)
+    {
+        coveredForGear = cover;
+        cover ? plugin->cover ("gear") : plugin->uncover ("gear");
+    }
+
+    fold->setVisible (folded);
+    shade->setVisible (cover);
+    sidebar->setVisible (! folded || gearIsOut);
+    fold->fill();
+}
+
 void PlayerScreen::cover (const String& reason)
 {
     plugin->cover (reason);
@@ -1034,7 +1182,12 @@ void PlayerScreen::fill()
     auto* m = member();
     const auto gear = ! soundShows();
     gearRoom->setVisible (gear);
-    sidebar->setVisible (true);   // (beside the plugin too: the owner's word of 2026-12-11)
+    sidebar->setVisible (! folded || gearIsOut);   // (beside the plugin too: the owner's word of 2026-12-11; folded only where it would not fit, U3)
+
+    if (foldWanted() != folded)   // (the plugin's size known, or changed by its own Scale: folds or unfolds)
+        resized();
+    else
+        fold->fill();
 
     if (gear || m == nullptr)   // (the equipment room: nothing of the plugin's is in the window)
     {
@@ -1150,8 +1303,34 @@ void PlayerScreen::resized()
     auto area = getLocalBounds();
     header->setBounds (area.removeFromTop (headerHeight));
 
-    // the player's sidebar on the right, beside the equipment room or the plugin (the owner's word of 2026-12-11)
-    sidebar->setBounds (area.removeFromRight (GearSidebar::width));
+    // the player's sidebar on the right, beside the equipment room or the plugin (the owner's word of 2026-12-11);
+    // folded to a strip beside a plugin that would not fit beside it (U3), and then out over the plugin when asked
+    const auto wasFolded = folded;
+    folded = foldWanted();
+
+    if (! folded)
+        gearIsOut = false;
+
+    if (folded)
+    {
+        fold->setBounds (area.removeFromRight (foldWidth));
+        sidebar->setBounds (area.withLeft (area.getRight() - GearSidebar::width));
+        shade->setBounds (area.withRight (sidebar->getX()));
+    }
+    else
+    {
+        sidebar->setBounds (area.removeFromRight (GearSidebar::width));
+    }
+
+    layFold();
+
+    if (folded && ! wasFolded && ! foldSaid)
+    {
+        foldSaid = true;
+
+        if (onFolded != nullptr)
+            MessageManager::callAsync ([safe = SafePointer<PlayerScreen> (this)] { if (safe != nullptr && safe->folded && safe->onFolded != nullptr) safe->onFolded(); });
+    }
 
     if (! soundShows())
         gearRoom->setBounds (area);
@@ -1368,6 +1547,12 @@ var PlayerScreen::describe() const
     o->setProperty ("view", adding() ? "adding" : shownId == 0 ? "" : soundShows() ? "sound" : "gear");
     o->setProperty ("back", header->backText);
     o->setProperty ("gearShown", sidebar->isVisible());
+    o->setProperty ("gearFolded", folded);
+    o->setProperty ("gearOut", gearOut());
+    o->setProperty ("fold", fold->isVisible() ? boxOf (fold->getBounds()) : var());
+    o->setProperty ("foldName", fold->name);
+    o->setProperty ("foldWarns", fold->warns);
+    o->setProperty ("sidebarAt", boxOf (sidebar->getBounds()));
     o->setProperty ("fromGear", soundFromGear);
     o->setProperty ("gear", sidebar->describe());
     o->setProperty ("room", gearRoom->describe());
@@ -1448,6 +1633,8 @@ String PlayerScreen::test (const StringArray& w)
     if (w[0] == "press")
     {
         if (w[1] == "back")       return press (header->back);
+        if (w[1] == "fold")       { if (! fold->isVisible()) return String ("not folded"); bringGearOut (! gearOut()); return String(); }
+        if (w[1] == "shade")      { if (! shade->isVisible()) return String ("no shade"); bringGearOut (false); return String(); }
         if (w[1] == "window")     return press (header->window);
         if (w[1] == "gear")       return press (header->gearView);
         if (w[1] == "soundview")  return press (header->soundView);

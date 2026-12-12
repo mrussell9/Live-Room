@@ -141,6 +141,12 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error, Room
     // the equipment room (revision T) is one place and has no table to be held against; a live room's catalogue is not one
     if (room == Room::equipment)
     {
+        // (revision U's set lists its three places as stations of their own, eq1 to eq3, beside the room's "eq": they are
+        //  where pieces stand, and the room stays one place)
+        c->places.erase (std::remove_if (c->places.begin(), c->places.end(), [] (const Place& p)
+                                         { return p.id.startsWith ("eq") && p.id.length() == 3 && CharacterFunctions::isDigit (p.id[2]); }),
+                         c->places.end());
+
         if (c->places.size() != 1 || c->places.front().id != "eq")
         {
             error = "stage.json is not an equipment room's: its one place must be \"eq\"";
@@ -671,7 +677,11 @@ std::vector<Piece> layoutEquipment (const Catalogue& c, const Engine& engine, in
         const auto shown = s != nullptr ? shownIn (c, *s, item) : Shown();
 
         if (shown.item.isNotEmpty() && ! shown.house)
-            out.push_back ({ s->id, shown.item, place, s->order, player->id, m.id, false, {} });
+        {
+            Piece piece { s->id, shown.item, place, s->order, player->id, m.id, false, {} };
+            piece.faded = m.standby;   // (in this room too, until the three places are rendered: the coordinator's word of 2026-12-11)
+            out.push_back (piece);
+        }
 
         return shown.house ? Shown() : shown;
     };
@@ -688,7 +698,11 @@ std::vector<Piece> layoutEquipment (const Catalogue& c, const Engine& engine, in
                 put ("eq.board", both.board, *centre);
 
                 if (auto* s = c.spot ("eq.lead"))   // (the leads are the player's, and no instrument's: nothing to point at)
-                    out.push_back ({ s->id, both.leads, place, s->order, player->id, 0, false, {} });
+                {
+                    Piece leads { s->id, both.leads, place, s->order, player->id, 0, false, {} };
+                    leads.faded = centre->standby;   // (they fade with their instrument)
+                    out.push_back (leads);
+                }
             }
     }
     else if (centre->type == InstrumentType::drums)   put ("eq.kit", itemFor (*centre), *centre);

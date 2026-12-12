@@ -40,6 +40,12 @@ def drawn(player):   # the live room's pieces of one player: {spot kind: instrum
         time.sleep(0.2)
     return {p['spot'].split('.')[-1]: p['member'] for p in v['pieces'] if p['owner'] == player and p['member'] and not p['house']}
 def gear(): return dump()['screen']['gear']
+def eqroom():   # the equipment room, once its picture is made
+    for _ in range(40):
+        r = dump()['screen']['room']
+        if not r.get('busy') and r.get('drawn') is not None: return r
+        time.sleep(0.25)
+    return r
 def items(g): return {i['key']: i for i in g['items']}
 def levels(): return {r['id']: (r['db'], r['muted']) for r in rigs().values()}
 
@@ -87,10 +93,16 @@ try:
     do('select %d' % live, 1200)
     g = gear(); k = items(g)
     check('a standby row says "standby" under its name, and Make live at the right', 'standby' in g['text'] and 'Make live' in g['text'], g['text'][:600])
+    r = eqroom(); fadedIds = {p['member'] for p in r['pieces'] if any(d.startswith(p['spot'] + ' ') and d.endswith(' faded') for d in r['drawn'].split(', '))}
+    check('the equipment room: the standby instrument drawn faded, the live one not', other in fadedIds and live not in fadedIds, r['drawn'])
+    check('...and the chosen one outlined', r['outlined'] != '' and all(p['member'] == live for p in r['pieces'] if p['spot'] in r['outlined'].split(', ')), (r['outlined'], r['pieces']))
     shot('04-standby-row')
     do('screen gear press instrument %d' % other, 900); g = gear(); k = items(g)
     said = 'Yash now plays the %s. The %s is on standby.' % (rigs()[other]['label'].lower(), rigs()[live]['label'].lower())
     check('a switch is said in the sidebar: %r' % said, said in g['text'] and k.get('switch back', {}).get('text') == 'Back to the %s' % rigs()[live]['label'].lower(), (g['text'][-700:], k.get('switch back')))
+    r = eqroom(); fadedIds = {p['member'] for p in r['pieces'] if any(d.startswith(p['spot'] + ' ') and d.endswith(' faded') for d in r['drawn'].split(', '))}
+    check('after the switch the other is faded, and the newly chosen one outlined', live in fadedIds and other not in fadedIds and r['outlined'] != ''
+          and all(p['member'] == other for p in r['pieces'] if p['spot'] in r['outlined'].split(', ')), (r['drawn'], r['outlined']))
     shot('05-switch-notice')
     do('screen gear press switch back', 900); g = gear()
     back = 'Yash now plays the %s. The %s is on standby.' % (rigs()[live]['label'].lower(), rigs()[other]['label'].lower())

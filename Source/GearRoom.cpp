@@ -170,20 +170,8 @@ void GearRoom::paintPicture (Graphics& g)
         }
     };
 
-    // the chosen instrument: outlined, where it is seen (the owner's word of 2026-12-11), when the player has more than one
-    if (placed())
-    {
-        std::set<int> others;
-
-        for (auto& p : front)
-            if (p.memberId != shownId)
-                others.insert (p.memberId);
-
-        if (! others.empty())
-            for (auto& p : front)
-                if (p.memberId == shownId)
-                    ring (p.spot, true, ui::text1.withAlpha (0.85f));
-    }
+    for (auto& spot : chosenSpots())
+        ring (spot, true, ui::text1.withAlpha (0.85f));
 
     if (isPositiveAndBelow (pointed, (int) front.size()))
         ring (front[(size_t) pointed].spot, false, ui::text2);
@@ -202,6 +190,25 @@ void GearRoom::paintPicture (Graphics& g)
     for (auto& [spot, since] : lit)
         if (since > 0.0)
             ring (spot, true, Colours::white.withAlpha ((float) jlimit (0.0, 1.0, 1.0 - (now - since) / litMs)));
+}
+
+StringArray GearRoom::chosenSpots() const
+{
+    // the chosen instrument: outlined, where it is seen (the owner's word of 2026-12-11), when the player has more than one;
+    // in the three places and in the older room alike (the coordinator's word of 2026-12-11)
+    StringArray out;
+
+    if (art == nullptr)
+        return out;
+
+    const auto more = std::any_of (front.begin(), front.end(), [this] (const Piece& p) { return p.memberId != shownId; });
+
+    if (more)
+        for (auto& p : front)
+            if (p.memberId == shownId && outlineOf (p.spot) != nullptr)
+                out.add (p.spot);
+
+    return out;
 }
 
 bool GearRoom::placed() const
@@ -546,6 +553,7 @@ var GearRoom::describe() const
                 drawn.add (p.spot + " " + p.item + (p.faded ? " faded" : ""));
 
         o->setProperty ("drawn", drawn.joinIntoString (", "));
+        o->setProperty ("outlined", chosenSpots().joinIntoString (", "));
         o->setProperty ("missing", shown != nullptr ? shown->missing.joinIntoString (", ") : String());
         o->setProperty ("busy", art->busy() || resizedAt > 0.0 || fading != nullptr);
     }

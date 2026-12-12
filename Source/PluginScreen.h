@@ -80,6 +80,7 @@ public:
         for a size that matches neither (a window size the person chose in its Size menu).
         */
     Point<int> wantedSize() const override;
+    bool shownResizable() const override;   // (for PlayerScreen's folded sidebar, U3)
     int ownScalePercent() const override;
 
     /*  A plugin that cannot be resized and is larger than its place (wholeFits() false) stands with its top left

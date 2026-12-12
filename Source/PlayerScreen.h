@@ -47,6 +47,19 @@ public:
     // --- what it asks of the Stage
     std::function<void()> onBack, onArrived, onGone;
     std::function<void()> onViewChanged;   // Gear to the plugin or back: the help line follows the back button (U2)
+
+    /*  The gear sidebar folded (U3, the beginner-advocate's conditions of 2026-12-11): beside a plugin that cannot be
+        resized and is wider than the place left beside the sidebar (Superior Drummer at 1440), the sidebar folds to
+        a strip at the right that says "Yash's gear" sideways, and the plugin has the width. A click on the strip
+        brings the sidebar out over the plugin's right side (the plugin covered by its picture meanwhile, a shade
+        and an edge between them); the strip again, a click on the plugin, or Escape folds it. Every plugin that fits
+        keeps the sidebar beside it; nothing is remembered from one visit to the next. */
+    bool gearFolded() const                      { return folded; }
+    bool gearOut() const                         { return folded && gearIsOut; }
+    void bringGearOut (bool yes);
+    std::function<String (int playerId)> warningOf;   // the player's first warning in words, or nothing: the strip's orange dot
+    std::function<void()> onFolded;                   // folded for the first time on this visit: the help line says why once
+    static constexpr int foldWidth = 40;
     std::function<void (int memberId)> onInstrument;
     std::function<void (int playerId, bool withOutputMenu)> onOpenMix;
     std::function<void (const String&)> say;
@@ -76,6 +89,8 @@ private:
     class Header;
     class Message;
     class Ground;
+    class Fold;
+    class Shade;
 
     Member* member() const                       { return engine.find (shownId); }
     Member* player() const;
@@ -109,6 +124,11 @@ private:
     int presetFor = 0;
     bool soundWanted = false, soundFromGear = false;                    // the view asked for last
     bool pretendElsewhere = false;               // (a test copy: as where plugins cannot be shown here)
+    std::unique_ptr<Fold> fold;
+    std::unique_ptr<Shade> shade;
+    bool folded = false, gearIsOut = false, foldSaid = false, coveredForGear = false;
+    bool foldWanted() const;
+    void layFold();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlayerScreen)
 };

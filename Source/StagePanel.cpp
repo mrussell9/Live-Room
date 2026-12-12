@@ -2294,6 +2294,18 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     joinSidebar();
     screen->onOpenMix = [this] (int id, bool outputs) { outputs ? hearsLineClicked (id) : mixLinkClicked (id); };
     screen->say = [this] (const String& t) { say (t); };
+    screen->warningOf = [this] (int id) { return thin->warningOf != nullptr ? thin->warningOf (id) : String(); };
+    screen->onFolded = [this]   // (once a visit, U3)
+    {
+        auto* m = engine.find (selectedId);
+        auto* p = m != nullptr && m->ownerId != 0 ? engine.find (m->ownerId) : m;
+
+        if (m != nullptr && p != nullptr && m->plugin)
+        {
+            const auto gear = p->name + "'s gear";   // (as the back button and the strip name it)
+            say (gear + " is folded at the right so " + m->plugin->name + " fits. Click " + gear + " to open it.");
+        }
+    };
     screen->onArrived = [this] { resized(); };
     screen->onGone = [this] { fromStudio = false; screen->setBackToStudio (false); room.lookAgain(); };   // (what changed meanwhile is outlined once: T4)
     thin->onPlayer = [this] (int id) { openPlayerScreen (id); };
