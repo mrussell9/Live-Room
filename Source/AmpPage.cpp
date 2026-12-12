@@ -822,6 +822,7 @@ public:
     bool onCab() const      { return amp.view == Processor::View::cab; }
     bool onAmp() const      { return amp.view == Processor::View::amp; }
     bool onPedals() const   { return amp.view == Processor::View::pedals; }
+    bool pedalsFill() const { return onPedals() && Art::get().plate ("pedals")["view"].isArray(); }   // (the plate fills the page)
 
     String headLook() const
     {
@@ -2059,7 +2060,16 @@ void Page::layout()
     // The view of the plate: the whole of it on the Amp and Cab pages; on the Pedals page the board around the pedal,
     // so the pedal is larger.
     placed.box = onPedals() ? Rectangle<float> (240.0f, 150.0f, 1760.0f, 890.0f) : Rectangle<float> (0.0f, 0.0f, 2240.0f, 1136.0f);
-    placed.scale = jmin ((float) pic.getWidth() / placed.box.getWidth(), (float) pic.getHeight() * 1.12f / placed.box.getHeight());
+    placed.scale = jmin ((float) pic.getWidth() / placed.box.getWidth(), (float) pic.getHeight() * (onCab() ? 1.0f : 1.12f) / placed.box.getHeight());   // (the Cab page: all of it, the microphone stand's foot included)
+
+    // (the Pedals page, when its plate says so: the floor is the whole page, edge to edge, the strip and the chain drawn
+    //  over it; no ground, no fade: the owner, 2026-12-12, "no need to fade to that brown at the top")
+    if (pedalsFill())
+    {
+        const auto v = plate["view"];
+        placed.box = { (float) (double) v[0], (float) (double) v[1], (float) (double) v[2], (float) (double) v[3] };
+        placed.scale = jmax ((float) getWidth() / placed.box.getWidth(), (float) getHeight() / placed.box.getHeight());
+    }
 
     // the card between the chooser and the gear (A6, A9): the gear moves down to make room, its knobs in view
     auto shift = 0;
@@ -2084,6 +2094,10 @@ void Page::layout()
 
     card->setVisible (kind != CardKind::none);
     placed.origin = { (float) pic.getCentreX() - placed.box.getWidth() * placed.scale * 0.5f, (float) (pic.getY() + shift) };
+
+    if (pedalsFill())   // (centred on the page, cropping a little where the window's shape differs from the plate's)
+        placed.origin = { ((float) getWidth() - placed.box.getWidth() * placed.scale) * 0.5f,
+                          ((float) getHeight() - placed.box.getHeight() * placed.scale) * 0.5f };
 
     // knobs on the gear, at the table's places
     const auto film = [&] (const String& style) { return art.image (art.knobStyle (style)["file"].toString()); };
@@ -2211,7 +2225,7 @@ void Page::layout()
     if ((onCab() && kind == CardKind::none) || onAmp())
         lineArea = Rectangle<int> (getWidth(), 20).withY (c.getBottom());   // (under the chooser: clear of the gear and the mic stand)
     else if (onPedals())
-        lineArea = Rectangle<int> (getWidth(), 20).withY (jmin (getHeight() - 26, roundToInt (placed.toPage (Point<float> (1120.0f, 1010.0f)).y)));
+        lineArea = Rectangle<int> (getWidth(), 20).withY (jmin (getHeight() - 26, roundToInt (placed.toPage (Point<float> (1120.0f, Art::get().plate (plateKey())["boostLine"].isVoid() ? 1010.0f : (float) (double) Art::get().plate (plateKey())["boostLine"])).y)));
 
     if (list != nullptr)
         list->refill();
@@ -2253,11 +2267,13 @@ void Page::compose()
         return;
 
     Image layer (Image::ARGB, jmax (1, roundToInt (area.getWidth() * k)), jmax (1, roundToInt (area.getHeight() * k)), true);
+    Image base;
     {
         Graphics lg (layer);
         lg.setImageResamplingQuality (Graphics::highResamplingQuality);
         const auto src = placed.box;
         lg.drawImage (image, 0, 0, layer.getWidth(), layer.getHeight(), roundToInt (src.getX()), roundToInt (src.getY()), roundToInt (src.getWidth()), roundToInt (src.getHeight()));
+        base = layer.createCopy();   // (the plate alone: what the layers below add to it is kept, wall or not)
 
         const auto over = [&] (const String& file, const var& at, const var& size, bool feather)
         {
@@ -2300,11 +2316,23 @@ void Page::compose()
         }
     }
 
+    if (! pedalsFill())
     {
         // the gear only: the wall is taken away (the ground shows), the gear fading into it at its edges; the floor and
         // anything else reaching the plate's own edges fade over 24 points there
         const auto lw = (float) layer.getWidth(), lh = (float) layer.getHeight();
         Image::BitmapData data (layer, Image::BitmapData::readWrite);
+        const Image::BitmapData plateOnly (base, Image::BitmapData::readOnly);
+
+        // (a layer laid over the plate, the microphone and its stand above all, stands partly in front of the wall:
+        //  where it differs from the plate it is gear, and stays; the two renders' own small noise is let go)
+        const auto added = [&] (int x, int y)
+        {
+            const auto a = data.getPixelColour (x, y), b = plateOnly.getPixelColour (x, y);
+            const auto d = (float) (std::abs (a.getRed() - b.getRed()) + std::abs (a.getGreen() - b.getGreen()) + std::abs (a.getBlue() - b.getBlue()));
+            const auto t = jlimit (0.0f, 1.0f, (d - 18.0f) / 30.0f);
+            return t * t * (3.0f - 2.0f * t);
+        };
 
         for (int y = 0; y < layer.getHeight(); ++y)
             for (int x = 0; x < layer.getWidth(); ++x)
@@ -2315,7 +2343,7 @@ void Page::compose()
                 // (the Pedals page: the board's top fades over 72 points into the ground, so the board and the strip read as
                 //  one surface; elsewhere 24)
                 const auto top = onPedals() ? jlimit (0.0f, 1.0f, (float) y / (72.0f * k)) : 1.0f;
-                const auto a = jmin (backdrop.keepAt (px, py), jlimit (0.0f, 1.0f, edge / (24.0f * k)), top * top * (3.0f - 2.0f * top)) * dim;
+                const auto a = jmin (jmax (backdrop.keepAt (px, py), added (x, y)), jlimit (0.0f, 1.0f, edge / (24.0f * k)), top * top * (3.0f - 2.0f * top)) * dim;
 
                 if (a < 0.999f)
                     data.setPixelColour (x, y, data.getPixelColour (x, y).withMultipliedAlpha (a));
@@ -2323,6 +2351,7 @@ void Page::compose()
     }
 
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
+    g.setOpacity (pedalsFill() ? dim : 1.0f);   // (the whole-page floor dims as a whole, toward the ground)
     g.drawImage (layer, area);
 }
 
@@ -2603,6 +2632,11 @@ var Page::describe() const
 {
     auto* o = new DynamicObject();
     o->setProperty ("page", onPedals() ? "pedals" : onCab() ? "cab" : "amp");
+    o->setProperty ("fill", pedalsFill());
+    {
+        const auto a = placed.area();
+        o->setProperty ("covers", a.getX() <= 0.5f && a.getY() <= 0.5f && a.getRight() >= (float) getWidth() - 0.5f && a.getBottom() >= (float) getHeight() - 0.5f);
+    }
     o->setProperty ("plate", plateKey());
 
     // the one surface, by numbers (the owner, 2026-12-12): the colour behind INPUT LEVEL, behind the chain, beside the

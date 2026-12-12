@@ -370,7 +370,10 @@ def main():
                          ('Cab', lambda: page(G, 'page cab')), ('Pedals', lambda: page(G, 'page pedals'))):
         setup(); ready(G); time.sleep(0.5); d = dump(G); sm = d.get('samples', {})
         say('        %-17s %s  ground %s  gear %s' % (label, '  '.join('%s %s' % (k, sm.get(k)) for k in ('input', 'chain', 'chooser', 'aboveGear')), sm.get('ground'), sm.get('gear')))
-        check('%s: the four samples within 3 steps of 255' % label, spread(sm) <= 3, spread(sm))
+        if label == 'Pedals' and d.get('fill'):   # (the floor is the whole page, no flat ground: the owner, 2026-12-12)
+            check('Pedals: the floor picture covers the whole page, edge to edge', d.get('covers') is True, d.get('covers'))
+        else:
+            check('%s: the four samples within 3 steps of 255' % label, spread(sm) <= 3, spread(sm))
     lr.cmd(a='ampSound', id=G, sound=CRUNCH, wait=0.3); ready(G); page(G, 'page amp')
 
     say('\n== 11. Pictures at 1240 x 660')
