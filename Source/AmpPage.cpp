@@ -2061,6 +2061,13 @@ void Page::layout()
     // The view of the plate: the whole of it on the Amp and Cab pages; on the Pedals page the board around the pedal,
     // so the pedal is larger.
     placed.box = onPedals() ? Rectangle<float> (240.0f, 150.0f, 1760.0f, 890.0f) : Rectangle<float> (0.0f, 0.0f, 2240.0f, 1136.0f);
+
+    // (a wide cab plate: its view is the old frame, which sets the size; the wall and floor beyond it reach the page's
+    //  sides: the owner, 2026-12-12, "make the floor go all the way across")
+    const auto wideView = onCab() && plate["view"].isArray();
+
+    if (wideView)
+        placed.box = { (float) (double) plate["view"][0], (float) (double) plate["view"][1], (float) (double) plate["view"][2], (float) (double) plate["view"][3] };
     placed.scale = jmin ((float) pic.getWidth() / placed.box.getWidth(), (float) pic.getHeight() * (onCab() ? 1.0f : 1.12f) / placed.box.getHeight());   // (the Cab page: all of it, the microphone stand's foot included)
 
     // (the Pedals page, when its plate says so: the floor is the whole page, edge to edge, the strip and the chain drawn
@@ -2095,6 +2102,15 @@ void Page::layout()
 
     card->setVisible (kind != CardKind::none);
     placed.origin = { (float) pic.getCentreX() - placed.box.getWidth() * placed.scale * 0.5f, (float) (pic.getY() + shift) };
+
+    if (wideView && plate["size"].isArray())   // (the plate's own width either side of the view, as far as the page's sides)
+    {
+        const auto plateWidth = (float) (double) plate["size"][0];
+        const auto left = jmax (0.0f, placed.box.getX() - placed.origin.x / placed.scale);
+        const auto right = jmin (plateWidth, placed.box.getRight() + ((float) getWidth() - (placed.origin.x + placed.box.getWidth() * placed.scale)) / placed.scale);
+        placed.origin.x -= (placed.box.getX() - left) * placed.scale;
+        placed.box = placed.box.withLeft (left).withRight (right);
+    }
 
     if (pedalsFill())   // (centred on the page, cropping a little where the window's shape differs from the plate's)
         placed.origin = { ((float) getWidth() - placed.box.getWidth() * placed.scale) * 0.5f,
@@ -2327,6 +2343,8 @@ void Page::compose()
         // the gear only: the wall is taken away (the ground shows), the gear fading into it at its edges; the floor and
         // anything else reaching the plate's own edges fade over 24 points there
         const auto lw = (float) layer.getWidth(), lh = (float) layer.getHeight();
+        const auto atLeft = area.getX() <= 0.5f, atTop = area.getY() <= 0.5f;
+        const auto atRight = area.getRight() >= all.getRight() - 0.5f, atBottom = area.getBottom() >= all.getBottom() - 0.5f;
         Image::BitmapData data (layer, Image::BitmapData::readWrite);
         const Image::BitmapData plateOnly (base, Image::BitmapData::readOnly);
 
@@ -2345,7 +2363,9 @@ void Page::compose()
             {
                 const auto px = placed.box.getX() + ((float) x + 0.5f) * placed.box.getWidth() / lw;
                 const auto py = placed.box.getY() + ((float) y + 0.5f) * placed.box.getHeight() / lh;
-                const auto edge = jmin ((float) x, (float) y, lw - 1.0f - (float) x, lh - 1.0f - (float) y);
+                // (an edge of the plate that is at the page's own edge does not fade: the floor runs out to it)
+                const auto edge = jmin (atLeft ? 1.0e6f : (float) x, atTop ? 1.0e6f : (float) y,
+                                        atRight ? 1.0e6f : lw - 1.0f - (float) x, atBottom ? 1.0e6f : lh - 1.0f - (float) y);
                 // (the Pedals page: the board's top fades over 72 points into the ground, so the board and the strip read as
                 //  one surface; elsewhere 24)
                 const auto top = onPedals() ? jlimit (0.0f, 1.0f, (float) y / (72.0f * k)) : 1.0f;
