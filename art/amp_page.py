@@ -809,12 +809,18 @@ def job_cab(kind):
     save_table()
 
 
-BOARD = (.27, .164, .010, .008)     # the pedalboard: width, depth, the frame's rails, its middle (y; the pedal is at .005)
+BOARD = (.142, .170, .008, .013)    # the pedalboard: width, depth, the frame's rails, its middle (y; the pedal is at .005):
+# a small board, a few cm of cover round the Boost (the page shows the plate from (240, 150), 1760 x 890: oak all round)
+# the Boost's light: the key high and soft, a little left of the camera, so the board's shadow is short and soft and the
+# oak above and beside the board is even (the page takes its ground from the top rows); the rims low (from behind they
+# lit the back of the floor more than the front)
+PEDALS = dict(frame=float(os.environ.get("PEDAL_FRAME", ".64")), light=float(os.environ.get("PEDAL_LIGHT", ".65")), floor_y=float(os.environ.get("PEDAL_FLOOR_Y", "-.069")), key_x=float(os.environ.get("PEDAL_KEY_X", "-.4")), key_y=float(os.environ.get("PEDAL_KEY_Y", "-1.2")), key_z=float(os.environ.get("PEDAL_KEY_Z", "2.6")), key_size=float(os.environ.get("PEDAL_KEY_SIZE", "1.4")), key=float(os.environ.get("PEDAL_KEY", "1.6")), rim=float(os.environ.get("PEDAL_RIM", ".15")))
 
 
 def job_pedals():
     clear()
-    stage(.74)                                          # (the oak as bright as the lit boards beside a cab on the Cab page)
+    stage(PEDALS["light"])                              # (the oak as bright as the lit boards beside a cab on the Cab page)
+    bpy.data.objects["stage_floor"].location.y += PEDALS["floor_y"]     # (the planks' seams away from the rows the page samples)
     S = Shapes(RS)
     S.chrome = pbr("page_chrome", (.80, .80, .80), rough=.05, metallic=1.0)
     # the Boost on a small pedalboard standing on the Cab page's oak floor (the owner: "the pedals on a pedal board on
@@ -839,19 +845,19 @@ def job_pedals():
     with group("board", (0, 0, 0), (radians(5), 0, 0)):
         RS["box"]((bw - 2 * rail, bd - 2 * rail, .012), (0, by, .034), m=deck, name="deck")
         RS["box"]((bw - 2 * rail, bd - 2 * rail, .0015), (0, by, .04075), m=loop, name="loop_fabric")    # the deck's hook-and-loop cover
-        z0, z1 = -.012, .0455                            # the frame: from below the floor (the slant lifts its back) to just proud of the cover
+        z0, z1 = -.012, .0435                            # the frame: from below the floor (the slant lifts its back) to 2 mm proud of the cover
         for sx in (-1, 1):
-            RS["box"]((rail, bd, z1 - z0), (sx * (bw - rail) / 2, by, (z0 + z1) / 2), m=deck, bev=.0025, name="board_side")
+            RS["box"]((rail, bd, z1 - z0), (sx * (bw - rail) / 2, by, (z0 + z1) / 2), m=deck, bev=.003, name="board_side")
         for sy in (-1, 1):
-            RS["box"]((bw - 2 * rail + .001, rail, z1 - z0), (0, by + sy * (bd - rail) / 2, (z0 + z1) / 2), m=deck, bev=.0025, name="board_end")
+            RS["box"]((bw - 2 * rail + .001, rail, z1 - z0), (0, by + sy * (bd - rail) / 2, (z0 + z1) / 2), m=deck, bev=.003, name="board_end")
         with group("pedal", (0, .005, .0415)) as ped:
             p = boost(S)
             knobs = [knob(S, "pageknob%d" % i, (x, y, p["h"]), (0, 0, 0), "boost") for i, (x, y) in enumerate(p["knobs"])]
     bpy.context.view_layer.update()
     aim = (0, .005, .07)
-    camera((0, -1.10, 4.3), aim, .40)
+    camera((0, -1.10, 4.3), aim, PEDALS["frame"])
     EXPOSURE[0] = -.3
-    lights(aim, .6, pool=0.0, rim=.35)
+    lights(aim, .6, key=PEDALS["key"], pool=0.0, rim=PEDALS["rim"], key_at=(PEDALS["key_x"], PEDALS["key_y"], PEDALS["key_z"]), key_size=PEDALS["key_size"])
     setup_render()
     d = os.path.join(OUT, "pedals")
     os.makedirs(d, exist_ok=True)
