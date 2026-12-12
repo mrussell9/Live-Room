@@ -588,10 +588,15 @@ std::vector<Piece> layoutEquipment (const Catalogue& c, const Engine& engine, in
     // leads, nothing moving when another is chosen. Their first instrument in the centre (eq2), the second on the right
     // (eq3), the third on the left (eq1), then their microphone in the next free one; a kit always at the back (eq.kit).
     // What is on standby is drawn faded. A fourth is not drawn (Gear says so: GearRoom::notDrawn).
+    // A kit takes the centre (the coordinator, 2026-12-12): with a kit, nothing stands at eq2, in front of the bass drum,
+    // so the drummer's microphone goes to the left (eq1), then the right (eq3).
     if (c.spot ("eq2.stand") != nullptr)
     {
         const auto place = c.places.front().id;
-        const char* const order[] { "eq2", "eq3", "eq1" };
+        const auto instruments = engine.instrumentsOf (*player);
+        const auto hasKit = std::any_of (instruments.begin(), instruments.end(), [] (const Member* m) { return m->type == InstrumentType::drums; });
+        const std::vector<const char*> order = hasKit ? std::vector<const char*> { "eq1", "eq3" }
+                                                      : std::vector<const char*> { "eq2", "eq3", "eq1" };
         size_t next = 0;
 
         const auto put = [&] (const String& spotId, const String& item, const Member& m, int memberId) -> Shown
@@ -609,7 +614,7 @@ std::vector<Piece> layoutEquipment (const Catalogue& c, const Engine& engine, in
             return shown.house ? Shown() : shown;
         };
 
-        for (auto* m : engine.instrumentsOf (*player))
+        for (auto* m : instruments)
         {
             if (m->type == InstrumentType::drums)
             {
@@ -617,7 +622,7 @@ std::vector<Piece> layoutEquipment (const Catalogue& c, const Engine& engine, in
                 continue;
             }
 
-            if (next >= std::size (order))
+            if (next >= order.size())
                 continue;
 
             const String at = order[next++];
@@ -647,7 +652,7 @@ std::vector<Piece> layoutEquipment (const Catalogue& c, const Engine& engine, in
 
         const Member* mic = player->type == InstrumentType::vocals ? player : engine.micOf (player->id);
 
-        if (mic != nullptr && next < std::size (order))
+        if (mic != nullptr && next < order.size())
             put (String (order[next]) + ".mic", itemFor (*mic), *mic, mic->id);
 
         std::stable_sort (out.begin(), out.end(), [] (const Piece& a, const Piece& b) { return a.order < b.order; });

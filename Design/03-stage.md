@@ -20,7 +20,7 @@ The owner's decisions, relayed by the coordinator on 2026-12-11. Where they conf
 
 **U4. The equipment room: every instrument in a place of its own.** Clicking a piece no longer moves it to the middle.
 - The room has three places, eq1 (left), eq2 (centre) and eq3 (right).
-- The player's first instrument stands in the centre, the second on the right, the third on the left. The microphone takes the next free place. A kit always stands at the back (eq.kit), with the others in front.
+- The player's first instrument stands in the centre, the second on the right, the third on the left. The microphone takes the next free place. A kit always stands at the back (eq.kit), with the others in front. **A kit takes the centre** (the coordinator, 2026-12-12): a player with a kit has nothing at eq2, in front of the bass drum, so a drummer's microphone stands on the left (eq1), and anything else of theirs fills eq1, then eq3. A guitarist's places are unchanged.
 - Each instrument has its own amp, board and leads.
 - What is live is drawn at full strength. What is on standby is drawn faded, with its amp, board and leads. The instrument chosen in Gear is outlined, where it is seen.
 - Clicking a standby instrument makes it live and chooses it; this is refused during a take. Clicking a live one only chooses it. Its rows in the sidebar work the same way.
