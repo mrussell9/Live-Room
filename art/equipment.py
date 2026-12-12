@@ -423,7 +423,7 @@ def furnish(B, G, scene):
     guitar_case(RS, covering["tweed"], brass, -2.073, wall - 0.21, rnd, claim, 0)
 
     for o in bpy.data.objects:                                       # no mirror image of the big soft light in lacquer and chrome
-        if o.name.startswith(("cloudfill", "track1_3", "track1_lens3")):    # (the spot on the other instruments: straight off a headstock)
+        if o.name.startswith("cloudfill") or (o.name.startswith("track") and (o.type == "LIGHT" or "_lens" in o.name)):    # (version 2: every place has a headstock under a track: lacquer turned to the ceiling mirrors the spots)
             o.visible_glossy = False
     print("EQUIPMENT ROOM: %d pieces on the floor and the wall, %d on the shelves, none in another" % (len(taken), len(shelf)), flush=True)
     import lookdev
