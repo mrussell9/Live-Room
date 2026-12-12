@@ -440,7 +440,8 @@ def build_room():
 
     # riser, rugs, clouds with cables, gobos, drape
     r = R["riser"]
-    boxc("riser", r["centre"][0], r["centre"][1], 0.0, *r["size"], M_RISER)
+    if r["size"][2] > 0:                                    # (the equipment room has none: its kit stands on the rug)
+        boxc("riser", r["centre"][0], r["centre"][1], 0.0, *r["size"], M_RISER)
     for g in R["rugs"]:
         if g.get("image"):      # built at the origin and then placed, so the photograph follows the rug's turn
             o = boxc(g["id"], 0, 0, 0, g["size"][0], g["size"][1], 0.010, image_rug(grey("rug_" + g["id"], 0.2), os.path.join(HERE, "..", g["image"])))

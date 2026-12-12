@@ -1,8 +1,8 @@
 # The equipment room (version 2: three places and the kit) in the app's own pictures, with its clicks: a silent test copy
 # with its own data folder (Tests/lr.py; never the real app; waits while another copy runs).
 #   python3 art/app_gear.py <live room catalogue> <equipment room catalogue> <output folder>
-# A guitarist with an electric (live), an acoustic (standby) and a microphone; a drummer given a bass on its 8x10, a
-# guitar on a 4x12 stack and another on a combo, so the kit stands behind a stack (equipment.json's full3). For each:
+# A guitarist with an electric (live), an acoustic (standby) and a microphone; a drummer with the kit and a microphone
+# (the owner's rule, 2026-12-12: a drummer has only these; the kit on the rug, no riser, equipment.json version 3). For each:
 # the room as drawn (pieces, which are faded, which outlined), a picture, and a click on every piece to see what it opens.
 import json, os, shutil, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Tests"))
@@ -76,16 +76,14 @@ try:
     acoustic = L.attach(g, "Guitar", "Tone King", acoustic=True)
     vocal = L.attach(g, "Vocals")
     L.run("do stagetab live %d" % electric, "wait 500")
-    # a drummer with a bass, a guitar on a stack and a guitar on a combo
+    # a drummer: the kit and a microphone
     d, kit = L.add("Drums")
-    bass = L.attach(d, "Bass", "Darkglass")
-    stack = L.attach(d, "Guitar", "Nolly")
-    combo = L.attach(d, "Guitar", "Tone King")
+    dvocal = L.attach(d, "Vocals")
     time.sleep(3)
     state = {r["id"]: r for m in L.members() for r in m["rig"]}
     print("instruments:", {k: (v.get("label"), v.get("type"), v.get("plugin"), v.get("live")) for k, v in state.items()}, flush=True)
 
-    for name, rid, others in (("guitarist", electric, (acoustic, vocal)), ("drummer", kit, (bass, stack, combo))):
+    for name, rid, others in (("guitarist", electric, (acoustic, vocal)), ("drummer", kit, (dvocal,))):
         L.run("do stagetab select %d" % rid, "wait 2500")
         r = room()
         spots = {p["spot"]: (p["item"], p["member"]) for p in r["pieces"]}
