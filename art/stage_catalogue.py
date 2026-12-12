@@ -939,6 +939,8 @@ def job_tags(gear=None):
     mine = {p: np.any([m for s, m in gear.items() if SPOTS[s][0] == p and SPOTS[s][1] != "lead"], axis=0) for p in PLACES}
     core = {p: np.any([m for s, m in gear.items() if SPOTS[s][0] == p and SPOTS[s][1] in ("stand", "keys", "mic", "kit")], axis=0) for p in PLACES}
     pts = {p: np.argwhere(m)[::7, ::-1].astype(float) for p, m in core.items()}
+    mics = {p: np.any([m for s, m in gear.items() if SPOTS[s][0] == p and SPOTS[s][1] == "mic"], axis=0) for p in PLACES
+            if any(SPOTS[s][0] == p and SPOTS[s][1] == "mic" for s in gear)}   # a singer alone sees only the mic: keep the tag off its pole
     base = {p: np.any([m for s, m in gear.items() if SPOTS[s][0] == p and SPOTS[s][1] in ("stand", "amp", "board", "keys", "kit")], axis=0) for p in PLACES}
     near_y = {p: (R["riser"]["centre"][1] - R["riser"]["size"][1] / 2 if p == "d1" else min(SPOT[q["id"]]["pos"][1] for q in st["spots"])) for p, st in PLACES.items()}
     options = {}
@@ -964,8 +966,10 @@ def job_tags(gear=None):
                 d = {q: float(np.min(np.hypot(*(pts[q] - (cx, cy)).T))) / pt for q in PLACES}
                 rival = min(d[q] for q in PLACES if q != p)
                 below = max(0.0, cy - lowest) / pt if lowest is not None else 0.0   # points the tag's centre sits below that edge
-                cost = below * 2 + over_near * 8 + over_far * 1.5 + core[p][sl].mean() * 3 + mine[p][sl].mean() * 1.0 + max(0, d[p] - 12) * 0.05 + max(0, d[p] + 6 - rival) * 0.2 + 0.1 * abs(dx) + 0.1 * abs(dy)
-                own.append((cost, (cx, cy), dict(overNearer=round(over_near, 2), overFarther=round(over_far, 2), overOwn=round(float(mine[p][sl].mean()), 2), ownPt=round(d[p]), otherPt=round(rival), belowPt=round(below))))
+                g = int(tg["gapPt"] * pt)                       # with a gap either side, so the tag does not graze the pole
+                on_mic = bool((mics[p][sl[0], max(0, sl[1].start - g):sl[1].stop + g].mean(axis=0) >= 0.9).any()) if p in mics else False   # a pole runs top to bottom through it; a cable does not
+                cost = below * 2 + on_mic * 3 + over_near * 8 + over_far * 1.5 + core[p][sl].mean() * 3 + mine[p][sl].mean() * 1.0 + max(0, d[p] - 12) * 0.05 + max(0, d[p] + 6 - rival) * 0.2 + 0.1 * abs(dx) + 0.1 * abs(dy)
+                own.append((cost, (cx, cy), dict(overNearer=round(over_near, 2), overFarther=round(over_far, 2), overOwn=round(float(mine[p][sl].mean()), 2), ownPt=round(d[p]), otherPt=round(rival), belowPt=round(below), onMic=on_mic)))
         options[p] = sorted(own, key=lambda o: o[0])[:120]
     chosen = {}
     for p in sorted(PLACES, key=lambda q: len(options[q])):
