@@ -55,15 +55,15 @@ At 1440 x 900 the place is 1120 x 738. From the top (as built, 2026-12-12; the o
 +------------------------------------------------------------------------------+
 ```
 
-**One surface.** The whole page, strip, chain, chooser and picture, is one continuous warm surface in the plate's own colour. The app samples the colour of the plate's edges (24 bands along each edge, of the part of the plate in view) and carries it out to the page's edges, so there is no seam and no grey band; the plate's own edges fade into it over 24 pt. Above the plate the colour evens out toward the top, so the key light's bright patch does not run up behind the strip. The strip has **no fill** of its own: thin dividers in a darker warm shade, labels and values in warm off-white. Overlays (the card, the list, the adding panel), pop-up menus and the sidebar stay app chrome (`--lr-bg-*`). Without the pictures (A13), plain `--lr-bg-1`.
+**One surface** (the owner, 2026-12-12: "this is not one warm surface"; rebuilt the same day). Each plate has **one ground colour**: its own wall just above the gear, in the middle (the median of the wall 8 to 32 px above the gear's top over its middle half; on the amp plates, where the head's handle reaches the plate's top, the wall in the plate's top 48 px). The whole page is filled with it, **flat**: behind the strip, the chain, the chooser and the gear. The plate's wall is taken away (the wall is what can be reached from the plate's top and sides through smooth pixels), so only the gear, its floor and its contact shadows are drawn, and their edges fade into exactly that colour over about 12 plate px; anything that reaches the plate's own edge (the floor, the cab under the head) fades over 24 pt there. **No light, glow, vignette or column** anywhere. The strip and the chain have no fill and no band; there is one hairline under the strip, a slightly darker shade of the ground. Dimmed (no sound, a missing one, Cab off), the gear fades toward the same ground, so the surface stays one. On the Pedals page the board is the gear, all of it; its colour along its top is the ground. Checked by numbers (Tests/amp_page.py 10b): the colour behind INPUT LEVEL, behind the chain, beside the chooser and 20 pt above the gear are within 3/255 on every plate. Overlays (the card, the list, the adding panel), pop-up menus and the sidebar stay app chrome (`--lr-bg-*`). Without the pictures (A13), plain `--lr-bg-1`.
 
-**The strip** (88 pt), on every page. In the manner of the amp plugins players know, in our own drawing: real round knobs of about 44 pt, the label above in small capitals, the live value under it. A thin arc in our lit colour shows the value (Output level's grows from 0 dB, up or down); the pointer is one short line. Controls evenly spaced, with thin separators. A slim vertical meter at each outer edge: the input's at the far left (with the good zone outlined in green), the output's at the far right. Nothing else: no preset row (it is in the sidebar), no transpose, doubler or input-mode controls, no input or output processing sections.
+**The strip** (88 pt), on every page. **Line work**, in the manner of the amp plugins players know (the owner liked the line style of both references), in our own drawing, no gradients and no 3D: each knob is a flat disc a shade darker than the ground with a 1.25 pt off-white outline, one off-white pointer line, a thin (1.6 pt) arc in the lit colour from the start to the value, and eleven small tick dots outside it. **Input level and Output level have 0 dB at 12 o'clock**, with a slightly larger tick there, and their arc grows from 0 dB up or down; each half of the travel is linear in dB (Input level: -12 to 0 to +12 dB, the same both sides; Output level: -24 to 0 on the left half, 0 to +12 on the right, so a step left is finer than a step right). The label is above in small capitals, the live value under it. A thin vertical meter at each outer edge, 16 pt wide, drawn the same way (a thin off-white outline, the level a bar inside): the input's at the far left, its good zone a faint filled green band with thin green edges, the output's at the far right. Nothing else: no preset row (it is in the sidebar), no transpose, doubler or input-mode controls, no input or output processing sections. **Coaching** under the input meter, in grey: "Play something: the bar should move." until sound arrives; then "Play loud: the bar should reach the green." until it does; then nothing.
 
 | Control | What it does | Words |
 |---|---|---|
-| **INPUT LEVEL** meter (far left) | Vertical, peak, the marked good zone outlined in green (where it starts and ends: plugin-host, A13; built with -18 to -6 dBFS, provisional). Red above the zone, latching for 2 s | Help names the input: "How loud Input 1 arrives. Turn up Input 1 on your audio interface until loud playing reaches the marked zone." Red: "Too loud: turn down Input 1 on your audio interface." |
-| **INPUT LEVEL** knob | Engine parameter `input`, -12 to +12 dB, 0 at the start: the instrument made louder or softer before the gate and the amp. Drawn only if the engine has it | Value "0.0 dB" |
-| **GATE** | A knob with its on/off switch beside its label; the knob dims while the gate is off. Before the amp. Reads in dB, as the strip's other knobs do | Help: "Silences hiss and hum between notes. Turn it up until the hiss stops when you are not playing." Value "-70.0 dB". Double-click: -70 dB |
+| **INPUT LEVEL** meter (far left) | Vertical, peak, the good zone a faint green band (where it starts and ends: plugin-host, A13; built with -18 to -6 dBFS, provisional). Red above the zone, latching for 2 s. It reads before the knob | Help, titled with the input ("Input 1"): "How loud Input 1 arrives from your audio interface. Turn up Input 1 on the interface until loud playing reaches the green." Red: "Too loud: turn down Input 1 on your audio interface." |
+| **INPUT LEVEL** knob | Engine parameter `input`, -12 to +12 dB, 0 at the start: the instrument made louder or softer before the gate and the amp | Value "0.0 dB". If it is turned while the meter stays out of the green: "This knob does not move the meter. The meter shows Input 1 as your audio interface sends it: turn up Input 1 on the interface first." |
+| **GATE** | A knob with its on/off switch beside its label; the knob dims while the gate is off. Before the amp. Reads in dB, as the strip's other knobs do | Help: "Silences hiss and hum between notes. Turn it up until the hiss stops when you are not playing." Value "-70.0 dB"; at its lowest the line adds "· lets almost everything through: turn it up until the hiss stops." Double-click: -70 dB |
 | **OUTPUT LEVEL** knob and meter (far right) | After everything. Its one job: matching this amp to the player's other sounds | Help: "Sets this amp as loud as the other sounds Yash uses, so switching does not jump. To be heard more in the band, use In the Main mix, top right." Value "0.0 dB" |
 
 **Settled 2026-12-12 (ux-designer, after the architect's review):** the words are **Input level** and **Output level** everywhere: the strip (as INPUT LEVEL, OUTPUT LEVEL), the help line, and the phones' list of the amp's knobs, which takes the parameters' display names (plugin-host renames "Input" and "Output" to them; the ids `input` and `output` stay). The labels read INPUT LEVEL and OUTPUT LEVEL, not INPUT and OUTPUT, because the sidebar beside the page has a row called Input (the interface's input, "Input 1"): the glossary keeps Input for the sidebar's choice of the interface's input and Output for where a mix plays (A12). The small capitals are the owner's direction for this strip and an exception to 02's sentence case; the amp's knob names on the plate are printed the same way.
@@ -72,7 +72,9 @@ At 1440 x 900 the place is 1120 x 738. From the top (as built, 2026-12-12; the o
 
 **Three loudness controls, three jobs.** Volume (on the head) is the amp's own loudness as you play it; Output level matches this amp to the player's other sounds; **In the Main mix** (top right, as built) is how loud the player is in the band. Each help line points to the next. A double-click puts each back to a value that sounds the same as before it was turned (engine: A13). If plugin-host cannot keep Volume and Output level both meaning something different, Output level's knob goes and its meter stays.
 
-**The chain** (64 pt): the three pages as a short chain in signal order, **Pedals -> Amp -> Cab**, small tiles (the pedal, this amp sound's head, this cab's look, about 56 x 40) with arrows between and our full words under them. The page in view has a lit word and a 2 pt line under it. A tile whose part is off is dimmed and says so: **Pedals off** while the Boost is off, **Cab off** while the cab is off or there is none. A click turns the page; with the page focused, Left and Right turn pages, and so do 1, 2 and 3. Turning a page changes no sound.
+**The chain** (64 pt): the three pages as a short chain in signal order, **Pedals -> Amp -> Cab**, as **line art** (the owner, 2026-12-12: "I preferred the cartoon line work"): our own clean single-weight (1.4 pt) outline drawings of a pedal, a head and a cab (with as many speakers as this cab's look), about 56 x 40, in warm off-white on the surface, in a flat style; arrows between and our full words under them. The gear on the plates stays photoreal. The page in view is full strength with a 2 pt line under its word. A tile whose part is off is dimmed and says so: **Pedals off** while the Boost is off, **Cab off** while a cab is there and switched off, **No cab** while there is none. Every word and drawing is held to 4.5:1 against the surface behind it, on every plate (the app steps the colour lighter or darker until it is).
+
+**The chooser** (44 pt) is filled solid dark warm (`#1d1711` at 70 %, 80 % under the pointer), with the name, arrows and caret in full warm off-white, so it reads on the brightest head. A click turns the page; with the page focused, Left and Right turn pages, and so do 1, 2 and 3. Turning a page changes no sound.
 
 ## A4. The three pages
 
@@ -83,7 +85,7 @@ Only what the engine backs (plan 3.1). The knobs are drawn by the app on the sta
 - One pedal, seen from above in the middle of a board: the **Boost**.
 - **Drive**: "How hard the Boost pushes the amp. More gives the amp more grit."
 - **Tight**: "Takes the boom out before the amp, for a tighter sound with lots of gain."
-- **The footswitch** turns the Boost on and off. Its light is green when on. Help: "Boost on" / "Boost off · Click to turn it on".
+- **The footswitch** turns the Boost on and off. Its light is green when on and fully dark when off. Help: "Boost on" / "Boost off · Click to turn it on". Under the pedal, always: "Boost on", or "Boost off · click the footswitch to turn it on".
 - The pedal's name is printed on it in our words, "Boost". No maker.
 - Nothing else is on the board. No empty slots and no "coming soon": delay and reverb are a later phase (8a), and nothing is drawn that does not play.
 
@@ -95,13 +97,14 @@ Only what the engine backs (plan 3.1). The knobs are drawn by the app on the sta
 
 | Knob | Help (the second sentence is said in grey) |
 |---|---|
-| **Gain** | "How hard your guitar hits the amp. More gives more grit, as far as this amp sound goes." |
+| **Gain** | "How hard your guitar hits the amp. Each amp sound has its own amount of grit: for a much cleaner or much dirtier sound, choose another amp sound." |
 | **Bass**, **Middle**, **Treble** | "More or less low (middle, high) sound. 5 changes nothing." |
 | **Presence** | "The very top of the sound: bite and air. 5 changes nothing." |
 | **Volume** | "How loud the amp is. It does not change the grit: for that, use Gain." |
 
 - **The knobs read 0 to 10**, as an amp's do. On Bass, Middle, Treble and Presence, 5 is flat. While a knob is pointed at or turned, the help line gives its value and, for the tone knobs, the change in dB: "Treble 6.5 · +2.4 dB". Gain and Volume show only their number.
-- Under the head, in grey, once per player: "This amp sound is a recording of one amp at one setting. Gain and the tone knobs work on top of it." It goes as soon as a knob is touched, and does not come back for that player.
+- The head's lamp and toggle are not switches. Help over them: "The amp is on whenever it has an amp sound."
+- Under the chooser, in grey, once per player (for their first amp sound, before the cab's reminder): "This amp sound is a recording of one amp at one setting. Gain and the tone knobs work on top of it." It goes as soon as a knob is touched, and does not come back for that player.
 
 ### Cab
 
@@ -111,9 +114,10 @@ The page's help, when the pointer is over the cab: "A cab is a recording of a sp
 - Below, the cab front on, large, with a microphone on a short stand in front of one speaker.
 - **Mic position**, under the picture: **Middle · Halfway · Edge**, as many of them as this cab has files for. Click a word, or drag the microphone: it snaps to the nearest one. The dots on the speaker show where each position is.
   - Help: "Where the microphone points at the speaker. Middle: brighter. Edge: warmer."
-  - A cab with one file has no positions to choose: the microphone stands in the middle, and the line reads "This cab has one microphone position."
+  - A cab with one file has no positions to choose: the microphone stands in the middle, and the line reads "This cab has one microphone position." The line stands under the chooser, clear of the microphone's stand.
   - **As built (2026-12-12):** every cab is one file (the engine has no positions yet), so the microphone always stands at Middle with that line, and no position words or drag are drawn.
-- **Cab off:** the picture is drawn at 40 %, the positions go grey, and the line under them reads "Cab off: the amp sound plays without a speaker."
+- **Cab off:** the picture fades toward the ground, the positions go grey, and the line reads "Cab off: you hear the amp without its speaker cabinet. Most amp sounds sound thin and fizzy like this." The switch's help: "Click to hear the amp without the cab." (on) / "Click to hear the amp through the cab." (off).
+- **No cab:** "No cab yet: you hear the amp without a speaker cabinet, so it may sound thin and fizzy. Add a cab above."
 - **An amp sound that includes its speaker** (plan 2.4, `gear_type`): the cab turns off by itself and the line reads "This amp sound already includes its speaker, so the cab is off. Turn it on to add a second one." The switch still works.
 
 ### All three pages
@@ -193,13 +197,13 @@ This is what every player sees first in the first release. Choosing the built-in
 
 | Part | Holds |
 |---|---|
-| Title | **Add 2 amp sounds** |
-| Each row | The name, from the file name and ready to change · its state · for an amp sound, **How it looks (picture only)**: the generic heads, the plain one chosen at first |
+| Title | **Add amp sounds** (or **Add cabs**, **Add amp sounds and cabs**; the button carries the count) |
+| Each row | The name, from the file name and ready to change (a refused file's name is plain text) · its state · for an amp sound, **How it looks (picture only)**: the generic heads, the plain one chosen at first |
 | States | "Checking..." (a spinner, at most a few seconds) · "Ready" · or one refusal sentence, in orange: |
-| | "This file is not an amp sound Live Room can read. It may be damaged, or not an amp sound. Amp sounds end in .nam." |
+| | "This file is not an amp sound Live Room can read: it may be damaged. Get the file again, or choose another." (a cab: "This file is not a cab Live Room can read: ...". A wrong ending is caught before: "Only .nam and .wav files can be added here.") |
 | | "This amp sound is stereo. The built-in amp takes sounds made in mono. Look for a mono version of it." |
 | | "This amp sound was made for 44.1 kHz. The built-in amp takes sounds made for 48 kHz. Look for a 48 kHz version of it, or choose another." |
-| | "This amp sound is too heavy to play live with a whole band. Choose a lighter version of it if there is one, or another sound." |
+| | "This amp sound is too heavy to play live with a whole band. Look for a smaller version of it (often called lite or feather), or choose another sound." |
 | | Every refusal says what to do next. "48 kHz" and "44.1 kHz" never break across lines (a no-break space). |
 | | "The band has this sound already, as Crunch." (the same contents under another name) |
 | Foot | "Live Room keeps its own copy, so the sound stays if you move or delete your file." · **[Cancel]** **[Add 2 sounds]** (counts only the ready ones; grey until one is ready) |
@@ -231,7 +235,7 @@ This is what every player sees first in the first release. Choosing the built-in
   > **[Save for everyone]** **[Save as a new preset]** **[Cancel]**
 
   (The owner decided on 2026-12-12 that presets are the band's: A14.5.) The app knows no one's gender, so the sentence repeats the name; for more than one player: "John and Mason use it too, and their sounds change as well."
-- **Put my edited ... back:** unchanged (glossary), because it reads and writes the amp's settings as for any plugin.
+- **Put my edited ... back:** brings back the edited sound, every knob and switch of it with its amp sound and cab, as for any plugin; **Input level and Output level stay as the player has them now** (plugin-host, 6db8ec9). A scene still puts both back.
 - **No presets yet:** the row reads **No preset**, and its menu holds only **Save as a new preset...**.
 - **A preset naming a sound the band does not have** (made on another computer): it loads, and the amp is as A9 describes.
 
@@ -298,7 +302,7 @@ Protocol: `amps`, `cabs`, `amp`, `cab`, `mic`, `ampSound`, `cabSound` (plan 2.8)
 
 **Words that do not appear:** NAM (except as the short name, above), model, capture, IR, impulse response, A1, A2, Lite, Full, calibration, dBu, threshold, fingerprint and `gear_type`. Credits carries the notices (A10, Credits).
 
-**One exception:** the Cab page's help says "(other apps call these IRs)", once. It is never used as the app's own name.
+**Two exceptions:** the Cab page's help says "(other apps call these IRs)", once; and the too-heavy refusal says "(often called lite or feather)", because that is what the smaller files are called where players get them. Neither is ever used as the app's own word.
 
 ## A13. What others must provide
 
@@ -344,7 +348,7 @@ All fifteen points were taken, point 1 then undone by the owner's decision on A1
 | 8 | Rename hidden under right-click | A "..." on the row under the pointer (A5, mockup) |
 | 9 | Three loudness controls | Each has one job and its help points to the next; Output level matches this amp to the player's other sounds; double-click returns to the same loudness; Output level falls back to a meter if the engine cannot keep both (A3, A4, A13) |
 | 10 | Presets in the sidebar | Kept; the Preset row gains ‹ › and a visible Save as a new preset... while edited (A3, A8, mockup) |
-| 11 | Words | Gate reads 0 to 10 with dB in its help; the input meter names the input; the Cab help says "(other apps call these IRs)" (A3, A4) |
+| 11 | Words | Gate reads 0 to 10 with dB in its help; the input meter names the input; the Cab help says "(other apps call these IRs)" (A3, A4). **As built:** Gate reads in dB, as the strip's other knobs do, with a plain line at its lowest (A3); waiting on the owner's word on Gate before this row is final |
 | 12 | The plugin list with no sounds | Its grey line says there are none yet, and what plays until then (A10; "download" left out after A14.4) |
 | 13 | The first sound's confirmation | Said on the page under the chooser for 4 s, as well as in the help line (A7) |
 | 14 | Button names | **Add amp sounds...** and **Add cabs...** everywhere (A5 to A7, A11, A12) |

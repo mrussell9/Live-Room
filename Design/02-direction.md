@@ -169,6 +169,8 @@ Inter, embedded in the app; stack `Inter, -apple-system, "Helvetica Neue", sans-
 
 Sentence case everywhere ("Add player", "Song mixer"). No letter-spaced capitals; no all-caps except the single letters R M S I and the unit "dB" [Audit 3.4].
 
+**One exception (the owner's direction, 2026-12-12):** the labels of Neural Amp Modeler's page, both the strip's (INPUT LEVEL, GATE, OUTPUT LEVEL) and the knob names on its gear (GAIN, BASS, DRIVE...), are in capitals, as an amp's panel is printed (`07-built-in-amp.md` A3). Nowhere else: the help line, VoiceOver, menus, the sidebar and the phones say the same names in sentence case ("Input level", "Gain").
+
 ### 3.3 Space and size
 
 Spacing: `--lr-s1` 2, `--lr-s2` 4, `--lr-s3` 6, `--lr-s4` 8, `--lr-s5` 12, `--lr-s6` 16 px. Inside panels use 2 to 8; 12 and 16 only inside windows and empty states.

@@ -1465,7 +1465,7 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
 
         if (loadCab (file, error) == nullptr)
         {
-            result.error = "This file is not a cab Live Room can read. It may be damaged, or not a cab. Cabs end in .wav.";
+            result.error = "This file is not a cab Live Room can read: it may be damaged. Get the file again, or choose another.";
             return result;
         }
     }
@@ -1479,7 +1479,7 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
             result.detail = loaded.error;
             result.error = loaded.error == "channels"         ? String ("This amp sound is stereo. " + String (pluginName) + " takes sounds made in mono. Look for a mono version of it.")
                          : loaded.error.startsWith ("kind: ") ? String ("This kind of amp sound cannot be played live. Choose a newer version of it if there is one, or another sound.")
-                                                              : String ("This file is not an amp sound Live Room can read. It may be damaged, or not an amp sound. Amp sounds end in .nam.");
+                                                              : String ("This file is not an amp sound Live Room can read: it may be damaged. Get the file again, or choose another.");
             return result;
         }
 
@@ -1496,13 +1496,13 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
 
         if (! finite)
         {
-            result.error = "This file is not an amp sound Live Room can read. It may be damaged, or not an amp sound. Amp sounds end in .nam.";
+            result.error = "This file is not an amp sound Live Room can read: it may be damaged. Get the file again, or choose another.";
             return result;
         }
 
         if (result.costPercent > Library::heaviestPercent)
         {
-            result.error = "This amp sound is too heavy to play live with a whole band. Choose a lighter version of it if there is one, or another sound.";
+            result.error = "This amp sound is too heavy to play live with a whole band. Look for a smaller version of it (often called lite or feather), or choose another sound.";
             return result;
         }
 

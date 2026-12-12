@@ -13,6 +13,7 @@ namespace
 // tokens: warm text 1 on the darkest ground is above 10:1, text 3 above 4.5:1).
 const Colour warm1 { 0xfff2e8d8 }, warm2 { 0xffcdbfa9 }, warm3 { 0xffa39580 };
 const Colour fallbackGround { 0xff2a221b };
+const Colour chooserFill { 0xff1d1711 };   // (the chooser's buttons: a solid dark warm, at about 70 %)
 constexpr int stripHeight = 88, rowHeight = 64, chooserHeight = 44, cardWidth = 560, listWidth = 320, panelWidth = 520;
 
 const char* const zipSentence = "This is a .zip. Double-click it to open it, then drop the .nam and .wav files from inside.";
@@ -157,6 +158,169 @@ private:
     Array<std::pair<String, Image>> kept;
 };
 
+/** A plate's gear and its ground (the owner, 2026-12-12: one warm surface). The wall behind the gear is smooth and
+    the gear is not: the wall is what can be reached from the plate's top and sides through smooth pixels. The ground is
+    the wall just above the gear, in the middle; on the page the wall is replaced by it, flat, and the gear fades into it
+    at its edges. Worked out once a plate, at a quarter of its size. On the Pedals page the board is the gear, all of it. */
+struct Backdrop
+{
+    Rectangle<int> gear;    // (plate pixels: the box round everything that is not wall)
+    Rectangle<int> view;    // (plate pixels the mask covers)
+    int step = 4, w = 0, h = 0;
+    std::vector<float> keep;   // (1 on the gear, 0 on the wall, soft between; empty: keep everything)
+    Colour ground { 0xff2a221b };
+
+    float keepAt (float px, float py) const   // (plate pixels)
+    {
+        if (keep.empty())
+            return 1.0f;
+
+        const auto fx = jlimit (0.0f, (float) (w - 1), (px - (float) view.getX()) / (float) step);
+        const auto fy = jlimit (0.0f, (float) (h - 1), (py - (float) view.getY()) / (float) step);
+        const auto x0 = (int) fx, y0 = (int) fy, x1 = jmin (w - 1, x0 + 1), y1 = jmin (h - 1, y0 + 1);
+        const auto tx = fx - (float) x0, ty = fy - (float) y0;
+        const auto at = [&] (int x, int y) { return keep[(size_t) (y * w + x)]; };
+        return (at (x0, y0) * (1 - tx) + at (x1, y0) * tx) * (1 - ty) + (at (x0, y1) * (1 - tx) + at (x1, y1) * tx) * ty;
+    }
+};
+
+Backdrop backdropOf (const Image& im, Rectangle<int> view, bool wholeView)
+{
+    Backdrop b;
+    view = view.getIntersection (im.getBounds());
+    b.view = view;
+    b.gear = view;
+
+    if (! im.isValid() || view.isEmpty())
+        return b;
+
+    const Image::BitmapData data (im, Image::BitmapData::readOnly);
+    const auto median = [] (std::vector<Colour>& px, Colour otherwise)
+    {
+        if (px.empty())
+            return otherwise;
+
+        std::sort (px.begin(), px.end(), [] (Colour p, Colour q) { return p.getPerceivedBrightness() < q.getPerceivedBrightness(); });
+        return px[px.size() / 2];
+    };
+
+    if (wholeView)
+    {
+        std::vector<Colour> px;
+
+        for (int y = view.getY(); y < view.getY() + 60; y += 2)
+            for (int x = view.getX(); x < view.getRight(); x += 3)
+                px.push_back (data.getPixelColour (x, y));
+
+        b.ground = median (px, b.ground);
+        return b;
+    }
+
+    const auto step = b.step;
+    const auto w = b.w = view.getWidth() / step, h = b.h = view.getHeight() / step;
+    const auto cell = [&] (int x, int y) { return (size_t) (y * w + x); };
+    std::vector<Colour> col ((size_t) (w * h));
+    std::vector<float> lum ((size_t) (w * h));
+
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+        {
+            // (each cell is the mean of its 4 x 4 pixels: the grain of the render averages out, edges do not)
+            float r = 0, g = 0, bl = 0;
+            for (int dy = 0; dy < step; dy += 2)
+                for (int dx = 0; dx < step; dx += 2)
+                {
+                    const auto c = data.getPixelColour (view.getX() + x * step + dx, view.getY() + y * step + dy);
+                    r += c.getFloatRed(); g += c.getFloatGreen(); bl += c.getFloatBlue();
+                }
+
+            const auto c = Colour::fromFloatRGBA (r / 4, g / 4, bl / 4, 1.0f);
+            col[cell (x, y)] = c;
+            lum[cell (x, y)] = (r + g + bl) / 12.0f * 255.0f;
+        }
+
+    // the wall: smooth cells reached from the top row and the sides' upper half, never across a step of more than 2.5
+    std::vector<uint8_t> wall ((size_t) (w * h), 0);
+    std::vector<int> todo;
+    const auto seed = [&] (int x, int y) { if (! wall[cell (x, y)]) { wall[cell (x, y)] = 1; todo.push_back ((int) cell (x, y)); } };
+
+    for (int x = 0; x < w; ++x)          seed (x, 0);
+    for (int y = 0; y < h / 2; ++y)      { seed (0, y); seed (w - 1, y); }
+
+    while (! todo.empty())
+    {
+        const auto i = todo.back(); todo.pop_back();
+        const auto x = i % w, y = i / w;
+        const auto go = [&] (int nx, int ny)
+        {
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h || wall[cell (nx, ny)])
+                return;
+
+            if (std::abs (lum[cell (nx, ny)] - lum[(size_t) i]) <= 2.5f)
+            {
+                wall[cell (nx, ny)] = 1;
+                todo.push_back ((int) cell (nx, ny));
+            }
+        };
+        go (x + 1, y); go (x - 1, y); go (x, y + 1); go (x, y - 1);
+    }
+
+    // a seed on the gear itself (the handle at the plate's top) is not wall: only a wall region of real size counts
+    // (it is all one region on these plates, so nothing more is needed)
+
+    auto x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            if (! wall[cell (x, y)])
+            {
+                x0 = jmin (x0, x); y0 = jmin (y0, y); x1 = jmax (x1, x); y1 = jmax (y1, y);
+            }
+
+    if (x1 < 0)
+        return b;
+
+    b.gear = Rectangle<int> (view.getX() + x0 * step, view.getY() + y0 * step, (x1 - x0 + 1) * step, (y1 - y0 + 1) * step);
+
+    // the ground: the wall 8 to 32 px above the gear's top in its middle half; with no wall there (the head's handle
+    // reaches the plate's top), the wall in the plate's top 48 px over the middle half
+    std::vector<Colour> px;
+    const auto take = [&] (int ya, int yb)
+    {
+        for (int y = jmax (0, ya); y < jmin (h, yb); ++y)
+            for (int x = w / 4; x < w * 3 / 4; ++x)
+                if (wall[cell (x, y)])
+                    px.push_back (col[cell (x, y)]);
+    };
+
+    take (y0 - 8, y0 - 2);
+    if (px.size() < 20)
+        take (0, 12);
+
+    b.ground = median (px, b.ground);
+
+    // keep: 1 on the gear, 0 on the wall, softened over about 12 plate px so the gear's edge fades into the ground
+    b.keep.assign ((size_t) (w * h), 0.0f);
+    for (size_t i = 0; i < wall.size(); ++i)
+        b.keep[i] = wall[i] ? 0.0f : 1.0f;
+
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        auto next = b.keep;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+            {
+                float sum = 0; int n = 0;
+                for (int dy = -2; dy <= 2; ++dy)
+                    for (int dx = -2; dx <= 2; ++dx)
+                        if (x + dx >= 0 && y + dy >= 0 && x + dx < w && y + dy < h) { sum += b.keep[cell (x + dx, y + dy)]; ++n; }
+                next[cell (x, y)] = sum / (float) n;
+            }
+        b.keep.swap (next);
+    }
+
+    return b;
+}
+
 /** The ground around a plate: its own outer rows and columns, so the page continues it with no seam. */
 struct Edges
 {
@@ -247,35 +411,37 @@ var fallbackKnobs (const StringArray& names, float y, float x0, float step, floa
 
 void drawFlatKnob (Graphics& g, Rectangle<float> r, float share, Colour ground, float alpha, bool bipolar = false, float startShare = 0.0f)
 {
-    // Ours, for the strip (and for the gear when there are no pictures): a softly shaded cap in a darker shade of the
-    // ground, a thin arc in the lit colour from its start (or from 0 dB) to the value, one short pointer line.
+    // Ours, for the strip: line work, no gradient and no 3D (the owner, 2026-12-12). A flat disc a shade darker than
+    // the ground with a thin off-white outline, one off-white pointer line, a thin arc in the lit colour from the
+    // start (or from 0 dB, at 12 o'clock) to the value, and small tick dots outside it.
     constexpr float from = -MathConstants<float>::pi * 5.0f / 6.0f, to = MathConstants<float>::pi * 5.0f / 6.0f;
     const auto c = r.getCentre();
     const auto radius = jmin (r.getWidth(), r.getHeight()) * 0.5f;
-    const auto cap = radius * 0.74f;
+    const auto arcR = radius - 5.0f, disc = radius - 9.0f;
     const auto angle = from + (to - from) * jlimit (0.0f, 1.0f, share);
+    const auto at = [&] (float a, float d) { return c + Point<float> (std::sin (a), -std::cos (a)) * d; };
 
-    Path track;
-    track.addCentredArc (c.x, c.y, radius - 2.0f, radius - 2.0f, 0.0f, from, to, true);
-    g.setColour (ground.darker (0.6f).withAlpha (alpha));
-    g.strokePath (track, PathStrokeType (2.5f, PathStrokeType::curved, PathStrokeType::rounded));
+    for (int i = 0; i <= 10; ++i)   // (the tick dots; the middle one a little larger on the level knobs: 0 dB)
+    {
+        const auto a = from + (to - from) * (float) i / 10.0f;
+        const auto big = bipolar && i == 5;
+        g.setColour (warm3.withAlpha (alpha * (big ? 1.0f : 0.8f)));
+        g.fillEllipse (Rectangle<float> (big ? 2.6f : 1.6f, big ? 2.6f : 1.6f).withCentre (at (a, radius - 1.0f)));
+    }
 
     Path value;
     const auto start = bipolar ? from + (to - from) * startShare : from;
-    value.addCentredArc (c.x, c.y, radius - 2.0f, radius - 2.0f, 0.0f, jmin (start, angle), jmax (start, angle), true);
+    value.addCentredArc (c.x, c.y, arcR, arcR, 0.0f, jmin (start, angle), jmax (start, angle), true);
     g.setColour (ui::lit.withAlpha (alpha));
-    g.strokePath (value, PathStrokeType (2.5f, PathStrokeType::curved, PathStrokeType::rounded));
+    g.strokePath (value, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
 
-    g.setGradientFill (ColourGradient (ground.brighter (0.5f).withAlpha (alpha), c.x - cap * 0.5f, c.y - cap * 0.6f,
-                                       ground.darker (0.7f).withAlpha (alpha), c.x + cap * 0.4f, c.y + cap * 0.8f, true));
-    g.fillEllipse (Rectangle<float> (cap * 2.0f, cap * 2.0f).withCentre (c));
-    g.setColour (Colours::black.withAlpha (0.55f * alpha));
-    g.drawEllipse (Rectangle<float> (cap * 2.0f, cap * 2.0f).withCentre (c), 1.0f);
+    g.setColour (ground.darker (0.45f).withAlpha (alpha));
+    g.fillEllipse (Rectangle<float> (disc * 2.0f, disc * 2.0f).withCentre (c));
+    g.setColour (warm1.withAlpha (0.85f * alpha));
+    g.drawEllipse (Rectangle<float> (disc * 2.0f, disc * 2.0f).withCentre (c), 1.25f);
 
-    const auto tip = c + Point<float> (std::sin (angle), -std::cos (angle)) * (cap - 3.0f);
-    const auto inner = c + Point<float> (std::sin (angle), -std::cos (angle)) * (cap * 0.35f);
     g.setColour (warm1.withAlpha (alpha));
-    g.drawLine ({ inner, tip }, 2.0f);
+    g.drawLine ({ at (angle, disc * 0.25f), at (angle, disc - 2.5f) }, 1.6f);
 }
 
 void drawPill (Graphics& g, Rectangle<float> r, bool on, bool enabled)
@@ -341,6 +507,25 @@ public:
     float value() const        { return param != nullptr ? valueOf (*param) : 0.0f; }
     float share() const        { return param != nullptr ? param->getValue() : 0.0f; }
 
+    /** Where the knob points, 0 to 1. The strip's level knobs put 0 dB at 12 o'clock, each half of the range linear
+        (Output is -24 to +12 dB: its upper half is finer than its lower). Every other knob points as its value. */
+    float pointing() const
+    {
+        if (! bipolar || param == nullptr)
+            return share();
+
+        const auto range = param->getNormalisableRange().getRange();
+        const auto v = value();
+        return v <= 0.0f ? 0.5f * (v - range.getStart()) / -range.getStart() : 0.5f + 0.5f * v / range.getEnd();
+    }
+
+    float valueAt (float pointed) const
+    {
+        const auto range = param->getNormalisableRange().getRange();
+        pointed = jlimit (0.0f, 1.0f, pointed);
+        return pointed <= 0.5f ? range.getStart() * (1.0f - pointed * 2.0f) : range.getEnd() * (pointed - 0.5f) * 2.0f;
+    }
+
     /** What the help line and the read-out say: "Treble 6.5 · +2.4 dB"; the strip's in dB. */
     String readOut() const
     {
@@ -353,7 +538,8 @@ public:
     String line() const
     {
         if (kind == Kind::strip)
-            return name.substring (0, 1) + name.substring (1).toLowerCase() + " " + signedDb (value());
+            return name.substring (0, 1) + name.substring (1).toLowerCase() + " " + signedDb (value())
+                 + (isGate() && value() <= -69.95f ? dot + "lets almost everything through: turn it up until the hiss stops." : String());
 
         const auto v = value();
         return name + " " + String (v, 1) + (dbAtEnds > 0.0f ? dot + signedDb ((v - 5.0f) / 5.0f * dbAtEnds) : String());
@@ -362,7 +548,7 @@ public:
     void refresh()
     {
         const auto now = share();
-        setHelpWords (line(), help);
+        setHelpWords (line(), instead.isNotEmpty() ? instead : help);
 
         if (std::abs (now - drawn) > 1.0e-5f || dimmed != lastDim)
         {
@@ -379,7 +565,7 @@ public:
     {
         if (param == nullptr) return;
         grabKeyboardFocus();
-        startValue = value();
+        startValue = bipolar ? pointing() : value();
         startY = e.position.y;
         param->beginChangeGesture();
         inGesture = true;
@@ -389,9 +575,11 @@ public:
     void mouseDrag (const MouseEvent& e) override
     {
         if (param == nullptr || ! inGesture) return;
-        const auto range = param->getNormalisableRange().getRange().getLength();
+        const auto range = bipolar ? 1.0f : param->getNormalisableRange().getRange().getLength();
         const auto perPixel = range / (e.mods.isShiftDown() ? 1000.0f : 200.0f);
-        param->setValueNotifyingHost (param->convertTo0to1 (param->getNormalisableRange().snapToLegalValue (startValue + (startY - e.position.y) * perPixel)));
+        const auto wanted = startValue + (startY - e.position.y) * perPixel;
+        param->setValueNotifyingHost (param->convertTo0to1 (param->getNormalisableRange().snapToLegalValue (bipolar ? valueAt (wanted) : wanted)));
+        touched();
         refresh();
     }
 
@@ -422,6 +610,8 @@ public:
         changed (amp);
     }
 
+    bool isGate() const;
+
     bool keyPressed (const KeyPress& k) override
     {
         if (param == nullptr || (k.getKeyCode() != KeyPress::upKey && k.getKeyCode() != KeyPress::downKey))
@@ -450,6 +640,7 @@ public:
     float dimmed = 1.0f, lastDim = 1.0f;
     bool bipolar = false;
     Colour ground = fallbackGround;
+    String instead;   // (said in place of the help while it is not empty: the page sets it)
 
 private:
     float drawn = -1.0f, startValue = 0.0f, startY = 0.0f;
@@ -474,8 +665,8 @@ void Knob::paint (Graphics& g)
     {
         const auto d = jmin ((float) getWidth(), (float) getHeight());
         const auto range = param != nullptr ? param->getNormalisableRange().getRange() : Range<float> (0.0f, 1.0f);
-        drawFlatKnob (g, Rectangle<float> (d, d).withCentre (c).reduced (1.0f), share(), ground, dimmed, bipolar,
-                      bipolar ? (0.0f - range.getStart()) / range.getLength() : 0.0f);
+        ignoreUnused (range);
+        drawFlatKnob (g, Rectangle<float> (d, d).withCentre (c).reduced (1.0f), pointing(), ground, dimmed, bipolar, 0.5f);
     }
 
     if (hasKeyboardFocus (false))
@@ -564,7 +755,7 @@ public:
 
         const StringArray ampNames { "Gain", "Bass", "Middle", "Treble", "Presence", "Volume" };
         const String in = instrument (amp);
-        const StringArray ampHelp { "How hard your " + in + " hits the amp. More gives more grit, as far as this amp sound goes.",
+        const StringArray ampHelp { "How hard your " + in + " hits the amp. Each amp sound has its own amount of grit: for a much cleaner or much dirtier sound, choose another amp sound.",
                                     "More or less low sound. 5 changes nothing.", "More or less middle sound. 5 changes nothing.",
                                     "More or less high sound. 5 changes nothing.", "The very top of the sound: bite and air. 5 changes nothing.",
                                     "How loud the amp is. It does not change the grit: for that, use Gain." };
@@ -781,6 +972,17 @@ public:
     // layout
 
     Rectangle<int> stripArea() const    { return getLocalBounds().removeFromTop (stripHeight); }
+    Rectangle<int> coachArea() const    { return { 16, stripHeight + 4, 260, 18 }; }   // (under the strip's left end)
+
+    /** What the meter asks for, under the strip's left end, until loud playing has reached the green. */
+    String coachWords() const
+    {
+        const auto now = Time::getMillisecondCounter();
+
+        if (now - inZoneAt < 10000 && inZoneAt != 0)   return {};
+        if (heardAt == 0 || now - heardAt > 3000)       return "Play something: the bar should move.";
+        return "Play loud: the bar should reach the green.";
+    }
     Rectangle<int> rowArea() const      { return getLocalBounds().withTrimmedTop (stripHeight).removeFromTop (rowHeight); }
     Rectangle<int> chooserArea() const  { return getLocalBounds().withTrimmedTop (stripHeight + rowHeight).removeFromTop (chooserHeight); }
 
@@ -811,6 +1013,79 @@ public:
     void layout();
     void compose();
 
+    /** The line under the Amp page's chooser: what was just said, the cab's reminder, or the one-time line (A4, A6, A7). */
+    String ampLine() const
+    {
+        if (said.isNotEmpty())   return said;
+
+        // (the one-time line first, so a player's first amp sound shows it even with no cab yet: the chain says No cab)
+        if (amp.ampSound().id.isNotEmpty() && ! ampMissing() && ! amp.noteGone)
+            return "This amp sound is a recording of one amp at one setting. Gain and the tone knobs work on top of it.";
+
+        if (amp.ampSound().id.isNotEmpty() && ! ampMissing() && amp.cab().id.isEmpty() && isOn (amp, "cabOn") && noSounds (true))
+            return "Add a cab too: without one most amp sounds sound thin.";
+
+        if (amp.ampSound().id.isEmpty() && ! noSounds (false))
+            return "No amp sound chosen: you hear the " + instrument (amp) + " as it comes in, through the tone knobs.";
+
+        return {};
+    }
+
+    /** The colour of the page's surface behind an area (as composed), and a text colour that reads on it at 4.5:1 or
+        better (WCAG): the colour wanted if it does, else the nearest lighter or darker one that does. */
+    Colour behind (Rectangle<int> area) const
+    {
+        if (! composed.isValid())
+            return edges.average;
+
+        const auto k = (float) composed.getWidth() / (float) jmax (1, getWidth());
+        float r = 0, gr = 0, b = 0;
+        int n = 0;
+
+        for (int i = 0; i < 5; ++i)
+            for (int j = 0; j < 3; ++j)
+            {
+                const auto x = jlimit (0, composed.getWidth() - 1, roundToInt ((area.getX() + area.getWidth() * (i + 0.5f) / 5.0f) * k));
+                const auto y = jlimit (0, composed.getHeight() - 1, roundToInt ((area.getY() + area.getHeight() * (j + 0.5f) / 3.0f) * k));
+                const auto c = composed.getPixelAt (x, y);
+                r += c.getFloatRed(); gr += c.getFloatGreen(); b += c.getFloatBlue(); ++n;
+            }
+
+        return Colour::fromFloatRGBA (r / n, gr / n, b / n, 1.0f);
+    }
+
+    static float luminance (Colour c)
+    {
+        const auto lin = [] (float v) { return v <= 0.03928f ? v / 12.92f : std::pow ((v + 0.055f) / 1.055f, 2.4f); };
+        return 0.2126f * lin (c.getFloatRed()) + 0.7152f * lin (c.getFloatGreen()) + 0.0722f * lin (c.getFloatBlue());
+    }
+
+    static float contrast (Colour a, Colour b)
+    {
+        const auto x = luminance (a), y = luminance (b);
+        return (jmax (x, y) + 0.05f) / (jmin (x, y) + 0.05f);
+    }
+
+    Colour readable (Colour wanted, Rectangle<int> area) const
+    {
+        const auto bg = behind (area);
+
+        if (contrast (wanted, bg) >= 4.5f)
+            return wanted;
+
+        const auto light = luminance (bg) < 0.18f;   // (lighter text on a dark ground, darker on a light one)
+
+        for (float t = 0.1f; t <= 1.0f; t += 0.1f)
+        {
+            const auto c = wanted.interpolatedWith (light ? Colour (0xfffffaf0) : Colour (0xff120e0a), t);
+
+            if (contrast (c, bg) >= 4.5f)
+                return c;
+        }
+
+        return light ? Colour (0xfffffaf0) : Colour (0xff120e0a);
+    }
+
     //==========================================================================
     void paint (Graphics& g) override;
     void paintOverChildren (Graphics& g) override;
@@ -829,13 +1104,24 @@ public:
 
         if (in > inHold || now > inHoldUntil)   { inHold = in; inHoldUntil = now + 1500; }
         if (out > outHold || now > outHoldUntil) { outHold = out; outHoldUntil = now + 1500; }
-        if (Decibels::gainToDecibels (in, -100.0f) > zoneHighDb)   inRedUntil = now + 2000;   // (red above the zone, latching for 2 s: A3)
+        const auto inDb = Decibels::gainToDecibels (in, -100.0f);
+        if (inDb > zoneHighDb)   inRedUntil = now + 2000;   // (red above the zone, latching for 2 s: A3)
+        if (inDb > -60.0f)       heardAt = now;
+        if (inDb >= zoneLowDb)   inZoneAt = now;
 
+        // The meter is captioned by what it shows, the interface's input (the knob beside it does not move it)
         const auto red = now < inRedUntil;
-        inMeter.setHelpWords ("Input level", red ? "Too loud: turn down " + inputOf (amp) + " on your audio interface."
-                                                 : "How loud " + inputOf (amp) + " arrives. Turn up " + inputOf (amp) + " on your audio interface until loud playing reaches the marked zone.");
-        repaint (stripArea().removeFromLeft (30));
-        repaint (stripArea().removeFromRight (30));
+        inMeter.setHelpWords (inputOf (amp), red ? "Too loud: turn down " + inputOf (amp) + " on your audio interface."
+                                                 : "How loud " + inputOf (amp) + " arrives from your audio interface. Turn up " + inputOf (amp) + " on the interface until loud playing reaches the green.");
+
+        if (inputKnob != nullptr)
+            inputKnob->instead = now - inputTurnedAt < 4000 && now - inZoneAt > 3000
+                               ? "This knob does not move the meter. The meter shows " + inputOf (amp) + " as your audio interface sends it: turn up " + inputOf (amp) + " on the interface first."
+                               : String();
+
+        repaint (stripArea().removeFromLeft (40));
+        repaint (stripArea().removeFromRight (40));
+        repaint (coachArea());
 
         if (said.isNotEmpty() && now > saidUntil)
             said.clear();
@@ -929,7 +1215,7 @@ public:
     Press* nameButton = nullptr;
     Press* cabSwitch = nullptr;
     Array<Press*> tabs;
-    Control inMeter { *this }, outMeter { *this };
+    Control inMeter { *this }, outMeter { *this }, lamp { *this };
     std::unique_ptr<Card> card;
     std::unique_ptr<SoundList> list;
     std::unique_ptr<Adding> adding;
@@ -937,17 +1223,24 @@ public:
 
     Placement placed;
     Edges edges;
+    Backdrop backdrop;
+    String backdropKey;
     Image composed;
     String lastSignature, said, found, dragWords;
     uint32 saidUntil = 0;
     float inLevel = 0, outLevel = 0, inHold = 0, outHold = 0;
-    uint32 inHoldUntil = 0, outHoldUntil = 0, inRedUntil = 0;
+    uint32 inHoldUntil = 0, outHoldUntil = 0, inRedUntil = 0, inputTurnedAt = 0, heardAt = 0, inZoneAt = 0;
     int ticks = 0;
     Rectangle<int> lineArea;   // the line under the cab's picture, or under the chooser
 };
 
+bool Knob::isGate() const   { return param != nullptr && param->getParameterID() == "gate"; }
+
 void Knob::touched()
 {
+    if (this == page.inputKnob)
+        page.inputTurnedAt = Time::getMillisecondCounter();
+
     // the one-time line under the chooser goes as soon as a knob is touched, and does not come back for this player (A4)
     if (! amp.noteGone)
     {
@@ -972,6 +1265,8 @@ public:
         ui::setStyle (first, "primary");
         first.onClick = [this] { if (kind == CardKind::noAmp || kind == CardKind::noCab) page.addAsked(); else page.findAsked(); };
         second.onClick = [this] { page.toggleList(); };
+        addChildComponent (cabLink);
+        cabLink.onClick = [this] { page.show (Processor::View::cab); };
     }
 
     void set (CardKind k)
@@ -984,13 +1279,15 @@ public:
         {
             case CardKind::noAmp:
                 title = "No amp sound yet";
-                text = "An amp sound is a small file (.nam) made by recording a real amp. Add yours here. (If it came as a .zip, open it first.)\n"
-                       "Most amp sounds also need a cab (.wav), on the Cab page.";
+                text = "An amp sound is a small file (.nam) made by recording a real amp. Add yours here. (If it came as a .zip, open it first.)";
+                linkLead = "Most amp sounds also need a cab (.wav): ";
+                linkWords = "add one on the Cab page";
                 first.setButtonText ("Add amp sounds...");
                 aside = "or drop .nam files on this page";
                 foot = "Until then you hear the " + instrument (a) + " as it comes in, through the tone knobs.";
                 break;
             case CardKind::noCab:
+                linkLead.clear(); linkWords.clear();
                 title = "No cab yet";
                 text = "A cab is a small file (.wav) made by recording a real speaker through a microphone. Most amp sounds need one: without it they sound thin and fizzy.";
                 first.setButtonText ("Add cabs...");
@@ -998,6 +1295,7 @@ public:
                 foot.clear();
                 break;
             case CardKind::missingAmp:
+                linkLead.clear(); linkWords.clear();
                 title = whose (a) + " is silent";
                 text = "The amp sound " + missingName + " is not on this computer.";
                 first.setButtonText ("Find the file...");
@@ -1006,6 +1304,7 @@ public:
                 foot = page.found;
                 break;
             case CardKind::missingCab:
+                linkLead.clear(); linkWords.clear();
                 title = "The cab " + missingName + " is not on this computer";
                 text = "Playing without its cab until it is found.";
                 first.setButtonText ("Find the file...");
@@ -1022,6 +1321,8 @@ public:
         first.setTooltip (adds && recording() ? "Not while recording: press Stop first." : String());
         first.setVisible (true);
         second.setVisible (! adds);
+        cabLink.setVisible (linkWords.isNotEmpty());
+        cabLink.setButtonText (linkWords);
         resized();
         repaint();
     }
@@ -1034,7 +1335,7 @@ public:
         s.append (text, ui::body(), ui::text2);
         TextLayout t;
         t.createLayout (s, inner);
-        h += (int) std::ceil (t.getHeight()) + 12 + 30 + (foot.isNotEmpty() ? 26 : 0) + 14;
+        h += (int) std::ceil (t.getHeight()) + (linkWords.isNotEmpty() ? 22 : 0) + 12 + 30 + (foot.isNotEmpty() ? 26 : 0) + 14;
         return h;
     }
 
@@ -1044,7 +1345,10 @@ public:
         s.append (text, ui::body(), ui::text2);
         TextLayout t;
         t.createLayout (s, (float) getWidth() - 40.0f);
-        const auto y = 16 + 24 + (int) std::ceil (t.getHeight()) + 12;
+        const auto textBottom = 16 + 24 + (int) std::ceil (t.getHeight());
+        const auto leadW = GlyphArrangement::getStringWidthInt (ui::body(), linkLead);
+        cabLink.setBounds (20 + leadW, textBottom + 2, GlyphArrangement::getStringWidthInt (ui::body(), linkWords) + 4, 20);
+        const auto y = textBottom + (linkWords.isNotEmpty() ? 22 : 0) + 12;
         const auto w1 = jmax (140, GlyphArrangement::getStringWidthInt (ui::strong(), first.getButtonText()) + 28);
         first.setBounds (20, y, w1, 30);
         second.setBounds (20 + w1 + 10, y, jmax (160, GlyphArrangement::getStringWidthInt (ui::strong(), second.getButtonText()) + 28), 30);
@@ -1071,6 +1375,13 @@ public:
         t.createLayout (s, (float) getWidth() - 40.0f);
         t.draw (g, { 20.0f, 40.0f, (float) getWidth() - 40.0f, t.getHeight() });
 
+        if (linkLead.isNotEmpty())
+        {
+            g.setColour (ui::text2);
+            g.setFont (ui::body());
+            g.drawText (linkLead, 20, cabLink.getY(), cabLink.getX() - 20, cabLink.getHeight(), Justification::centredLeft);
+        }
+
         if (aside.isNotEmpty())
         {
             g.setColour (ui::text3);
@@ -1088,8 +1399,21 @@ public:
 
     Page& page;
     CardKind kind = CardKind::none;
-    String title, text, aside, foot;
+    String title, text, aside, foot, linkLead, linkWords;
     TextButton first, second;
+
+    /** A few words drawn as a link (underlined, the page's link colour): turns to the Cab page. */
+    struct Link final : public Button
+    {
+        Link() : Button ("link") { setMouseCursor (MouseCursor::PointingHandCursor); }
+        void paintButton (Graphics& g, bool over, bool) override
+        {
+            g.setColour (over ? ui::text1 : ui::text2);
+            g.setFont (ui::body());
+            g.drawText (getButtonText(), getLocalBounds().withTrimmedRight (4), Justification::centredLeft);
+            g.fillRect (0, getHeight() - 3, getWidth() - 4, 1);
+        }
+    } cabLink;
 };
 
 //==============================================================================
@@ -1410,6 +1734,7 @@ public:
         void resized() override
         {
             name.setBounds (0, 6, getWidth() - 110, 26);
+            name.setVisible (state == State::ready || state == State::checking);   // (refused, or already here: its name is plain text)
 
             for (int i = 0; i < looks.size(); ++i)
                 looks[i]->setBounds (180 + i * 58, 40, 54, 38);
@@ -1439,6 +1764,14 @@ public:
         {
             g.setColour (ui::lineSoft);
             g.fillRect (0, 0, getWidth(), 1);
+            g.setFont (ui::body());
+            if (! name.isVisible())
+            {
+                g.setColour (ui::text2);
+                g.setFont (ui::body());
+                g.drawText (name.getText(), 0, 6, getWidth() - 110, 26, Justification::centredLeft);
+            }
+
             g.setFont (ui::body());
             g.setColour (state == State::ready ? ui::ok : state == State::refused ? ui::warn : ui::text3);
             g.drawText (state == State::checking ? "Checking..." : state == State::ready ? "Ready" : state == State::already ? "Already here" : "Not added",
@@ -1529,7 +1862,7 @@ public:
             (r->cab ? cabs : sounds) += 1;
         }
 
-        title = "Add " + (sounds > 0 ? plural (sounds, "amp sound", "amp sounds") : String()) + (sounds > 0 && cabs > 0 ? " and " : "") + (cabs > 0 ? plural (cabs, "cab", "cabs") : String());
+        title = String ("Add ") + (sounds > 0 ? "amp sounds" : "") + (sounds > 0 && cabs > 0 ? " and " : "") + (cabs > 0 ? "cabs" : "");   // (the button carries the count)
         const Row* only = list.size() == 1 ? list.getFirst() : nullptr;
 
         if (ready == 0 && only != nullptr && only->state == Row::State::already)
@@ -1542,6 +1875,12 @@ public:
             // (counts only the ready ones; grey until one is ready: A7)
             add.setButtonText (ready == 0 ? String ("Add") : "Add " + plural (ready, "sound", "sounds"));
             add.setEnabled (ready > 0);
+        }
+
+        for (auto* r : list)
+        {
+            r->resized();
+            r->repaint();
         }
 
         resized();
@@ -1781,6 +2120,20 @@ void Page::layout()
     placeKnobs (ampKnobs, onAmp() ? ampTable : var(), plate["knobStyle"].toString(), onAmp(), amp.ampSound().id.isEmpty() || ampMissing() ? 0.55f : 1.0f);
     placeKnobs (pedalKnobs, onPedals() ? pedalTable : var(), "boost", onPedals(), 1.0f);
 
+    // the head's lamp and toggle: not switches of their own (A16)
+    lamp.setVisible (onAmp() && plate["on"]["at"].isArray());
+
+    if (lamp.isVisible())
+    {
+        const auto at = placed.toPage (plate["on"]["at"]);
+        const auto size = (float) (double) plate["on"]["size"][0] * placed.scale;
+        lamp.setBounds (Rectangle<float> (at.x, at.y, size * 2.0f, size).toNearestInt());
+        lamp.setHelpWords (amp.ampSound().id.isNotEmpty() && ! ampMissing() ? "On" : "Off", "The amp is on whenever it has an amp sound.");
+    }
+
+    if (lamp.getParentComponent() == nullptr)
+        addChildComponent (lamp);
+
     // the footswitch
     footswitch->setVisible (onPedals());
 
@@ -1808,8 +2161,8 @@ void Page::layout()
     column (outputKnob, strip.getRight() - 92);
     gateSwitch->setBounds (92 + 140 + 22, strip.getY() + 8, 26, 14);
     gateSwitch->setHelpWords (isOn (amp, "gateOn") ? "Gate on" : "Gate off", "Silences hiss and hum between notes." + dot + "Click to turn it " + (isOn (amp, "gateOn") ? "off" : "on"));
-    inMeter.setBounds (strip.getX() + 16, strip.getY() + 12, 10, strip.getHeight() - 24);
-    outMeter.setBounds (strip.getRight() - 26, strip.getY() + 12, 10, strip.getHeight() - 24);
+    inMeter.setBounds (strip.getX() + 14, strip.getY() + 12, 16, strip.getHeight() - 24);
+    outMeter.setBounds (strip.getRight() - 30, strip.getY() + 12, 16, strip.getHeight() - 24);
     outMeter.setHelpWords ("Output level", "How loud this amp leaves, after everything on its three pages.");
 
     if (inMeter.getParentComponent() == nullptr)
@@ -1846,7 +2199,7 @@ void Page::layout()
     nameButton->setHelpWords (cabs ? "Cab" : "Amp sound", (cabs ? "The cab " : "The amp sound ") + whose (amp) + String (" plays through.") + dot + "Click: the list");
     previous->setHelpWords ("Previous", cabs ? "The cab before this one in the list." : "The amp sound before this one in the list.");
     next->setHelpWords ("Next", cabs ? "The cab after this one in the list." : "The amp sound after this one in the list.");
-    cabSwitch->setHelpWords (isOn (amp, "cabOn") ? "Cab on" : "Cab off", isOn (amp, "cabOn") ? "Click to play the amp sound without a speaker." : "Click to play the amp sound through the cab.");
+    cabSwitch->setHelpWords (isOn (amp, "cabOn") ? "Cab on" : "Cab off", isOn (amp, "cabOn") ? "Click to hear the amp without the cab." : "Click to hear the amp through the cab.");
 
     for (auto* b : presses)
         b->repaint();
@@ -1854,10 +2207,10 @@ void Page::layout()
     // the line under the cab's picture, or under the chooser on the Amp page
     lineArea = {};
 
-    if (onCab() && kind == CardKind::none)
-        lineArea = Rectangle<int> (getWidth(), 22).withY (jmin (getHeight() - 30, roundToInt (placed.area().getBottom()) - 54));
-    else if (onAmp())
-        lineArea = Rectangle<int> (getWidth(), 20).withY (c.getBottom());
+    if ((onCab() && kind == CardKind::none) || onAmp())
+        lineArea = Rectangle<int> (getWidth(), 20).withY (c.getBottom());   // (under the chooser: clear of the gear and the mic stand)
+    else if (onPedals())
+        lineArea = Rectangle<int> (getWidth(), 20).withY (jmin (getHeight() - 26, roundToInt (placed.toPage (Point<float> (1120.0f, 1010.0f)).y)));
 
     if (list != nullptr)
         list->refill();
@@ -1868,9 +2221,10 @@ void Page::layout()
 
 void Page::compose()
 {
-    // The page's picture, drawn once for this size and state: one warm surface in the plate's own colours from edge
-    // to edge (the owner, 2026-12-12), the plate on it with no seam, and the layers over it (ON light, LED, mic).
-    // The ground's colours are read from the plate as it is drawn here, just inside its faded edge, so the two meet.
+    // The page's picture, drawn once for this size and state: one warm surface (the owner, 2026-12-12). The whole page
+    // is the one ground colour, flat, behind the strip, the chain and the chooser; the plate is drawn only around its
+    // gear and fades into exactly that colour; no light, glow or vignette over it. Dimmed (no sound, a missing one,
+    // Cab off), the plate fades toward the same colour, so the surface stays one.
     auto& art = Art::get();
     const auto plate = art.plate (plateKey());
     const auto image = art.image (plate["file"].toString());
@@ -1882,13 +2236,23 @@ void Page::compose()
     const auto all = getLocalBounds().toFloat();
     const auto area = placed.area();
     const auto dim = plateDim();
-    const auto fade = 24.0f * k;
 
-    Image layer;
-
-    if (image.isValid())
+    const auto key = plateKey() + "|" + placed.box.toString();
+    if (backdropKey != key)
     {
-        layer = Image (Image::ARGB, jmax (1, roundToInt (area.getWidth() * k)), jmax (1, roundToInt (area.getHeight() * k)), true);
+        backdrop = backdropOf (image, placed.box.toNearestInt(), onPedals());
+        backdropKey = key;
+    }
+
+    edges.average = backdrop.ground;
+    g.setColour (backdrop.ground);
+    g.fillRect (all);
+
+    if (! image.isValid())
+        return;
+
+    Image layer (Image::ARGB, jmax (1, roundToInt (area.getWidth() * k)), jmax (1, roundToInt (area.getHeight() * k)), true);
+    {
         Graphics lg (layer);
         lg.setImageResamplingQuality (Graphics::highResamplingQuality);
         const auto src = placed.box;
@@ -1911,88 +2275,51 @@ void Page::compose()
         if (onAmp() && amp.ampSound().id.isNotEmpty() && ! ampMissing())   // (lit when the amp plays; dark with no sound: A16)
             over (plate["on"]["file"].toString(), plate["on"]["at"], plate["on"]["size"], false);
 
-        if (onPedals() && isOn (amp, "boostOn"))
-            over (plate["led"]["file"].toString(), plate["led"]["at"], plate["led"]["size"], false);
+        if (onPedals())
+        {
+            if (isOn (amp, "boostOn"))
+                over (plate["led"]["file"].toString(), plate["led"]["at"], plate["led"]["size"], false);
+            else if (const auto led = plate["led"]; led["centre"].isArray())
+            {
+                // (off: the plate's own unlit LED is green-tinted; it is laid over with a dark one, fully dark)
+                const auto c = Point<float> (((float) (double) led["centre"][0] - src.getX()) * layer.getWidth() / src.getWidth(),
+                                             ((float) (double) led["centre"][1] - src.getY()) * layer.getHeight() / src.getHeight());
+                const auto r = 17.0f * layer.getWidth() / src.getWidth();
+                lg.setGradientFill (ColourGradient (Colour (0xff2a2826), c.x - r * 0.3f, c.y - r * 0.35f, Colour (0xff0b0a09), c.x + r * 0.5f, c.y + r * 0.6f, true));
+                lg.fillEllipse (Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (c));
+                lg.setColour (Colours::white.withAlpha (0.22f));
+                lg.fillEllipse (Rectangle<float> (r * 0.5f, r * 0.35f).withCentre (c.translated (-r * 0.3f, -r * 0.4f)));
+            }
+        }
 
         if (onCab())   // (one microphone position: every cab is one file, so the microphone stands in the middle: A4)
         {
             const auto mic = plate["mics"]["Middle"];
             over (mic["file"].toString(), mic["at"], mic["size"], true);
         }
-
-        edges = edgesOf (layer, layer.getBounds().reduced (roundToInt (fade) + 2));
-    }
-    else
-    {
-        edges = {};
     }
 
-    // above the plate: its top row carried up, evening out toward the top (so the key light's bright patch does not
-    // run up behind the strip); beside it, its side columns; below, its bottom row
-    g.setGradientFill (gradientOf (edges.top, { area.getX(), 0 }, { area.getRight(), 0 }));
-    g.fillRect (all);
-
-    if (area.getY() > 1.0f)
     {
-        g.setGradientFill (ColourGradient (edges.average, 0, 0, edges.average.withAlpha (0.0f), 0, area.getY(), false));
-        g.fillRect (all.withBottom (area.getY()));
-    }
-
-    if (area.getX() > 0)
-    {
-        g.setGradientFill (gradientOf (edges.left, { 0, area.getY() }, { 0, area.getBottom() }));
-        g.fillRect (Rectangle<float> (0, area.getY(), area.getX() + 1, all.getHeight() - area.getY()));
-        g.setGradientFill (gradientOf (edges.right, { 0, area.getY() }, { 0, area.getBottom() }));
-        g.fillRect (Rectangle<float> (area.getRight() - 1, area.getY(), all.getWidth() - area.getRight() + 1, all.getHeight() - area.getY()));
-    }
-
-    if (area.getBottom() < all.getBottom())
-    {
-        g.setGradientFill (gradientOf (edges.bottom, { area.getX(), 0 }, { area.getRight(), 0 }));
-        g.fillRect (all.withTop (area.getBottom() - 1));
-    }
-
-    if (layer.isValid())
-    {
-        // the plate's outer edge faded out into the ground
+        // the gear only: the wall is taken away (the ground shows), the gear fading into it at its edges; the floor and
+        // anything else reaching the plate's own edges fade over 24 points there
         const auto lw = (float) layer.getWidth(), lh = (float) layer.getHeight();
-        {
-            Image::BitmapData data (layer, Image::BitmapData::readWrite);
+        Image::BitmapData data (layer, Image::BitmapData::readWrite);
 
-            for (int y = 0; y < layer.getHeight(); ++y)
-                for (int x = 0; x < layer.getWidth(); ++x)
-                {
-                    const auto d = jmin ((float) x, (float) y, lw - 1.0f - (float) x, lh - 1.0f - (float) y);
+        for (int y = 0; y < layer.getHeight(); ++y)
+            for (int x = 0; x < layer.getWidth(); ++x)
+            {
+                const auto px = placed.box.getX() + ((float) x + 0.5f) * placed.box.getWidth() / lw;
+                const auto py = placed.box.getY() + ((float) y + 0.5f) * placed.box.getHeight() / lh;
+                const auto edge = jmin ((float) x, (float) y, lw - 1.0f - (float) x, lh - 1.0f - (float) y);
+                const auto a = jmin (backdrop.keepAt (px, py), jlimit (0.0f, 1.0f, edge / (24.0f * k))) * dim;
 
-                    if (d < fade)
-                        data.setPixelColour (x, y, data.getPixelColour (x, y).withMultipliedAlpha (d / fade));
-                    else if (x > fade && x < lw - fade - 1.0f)
-                        x = (int) (lw - fade - 1.0f);   // (the middle of a row needs nothing)
-                }
-        }
-
-        g.setImageResamplingQuality (Graphics::highResamplingQuality);
-        g.drawImage (layer, area);
+                if (a < 0.999f)
+                    data.setPixelColour (x, y, data.getPixelColour (x, y).withMultipliedAlpha (a));
+            }
     }
 
-    // drawn at 40 % (no sound, a missing one, Cab off): the whole surface veiled in its own colour, so the plate and
-    // the ground stay one surface with no seam
-    // one light over the whole surface, plate and ground alike (so it can make no seam): bright where the gear is,
-    // falling off to the page's edges, the stage-like ground of A3
-    {
-        const auto centre = area.getCentre().withY (jmin (area.getCentreY(), all.getCentreY()));
-        const auto reach = std::hypot (all.getWidth(), all.getHeight()) * 0.62f;
-        ColourGradient light (Colours::black.withAlpha (0.0f), centre, Colours::black.withAlpha (0.55f), centre.translated (reach, 0), true);
-        light.addColour (0.45, Colours::black.withAlpha (0.08f));
-        g.setGradientFill (light);
-        g.fillRect (all);
-    }
-
-    if (dim < 1.0f)
-    {
-        g.setColour (Colours::black.withAlpha ((1.0f - dim) * 0.75f));
-        g.fillRect (all);
-    }
+    g.setImageResamplingQuality (Graphics::highResamplingQuality);
+    g.drawImage (layer, area);
 }
 
 //==============================================================================
@@ -2032,17 +2359,8 @@ void Page::paint (Graphics& g)
     // under the chooser: what was just said, the cab's reminder, or the one-time line (A4, A6, A7)
     if (onAmp() && ! lineArea.isEmpty())
     {
-        String text;
-        auto colour = warm3;
-
-        if (said.isNotEmpty())                                                    { text = said; colour = ui::lit; }
-        else if (amp.ampSound().id.isNotEmpty() && ! ampMissing() && amp.cab().id.isEmpty() && isOn (amp, "cabOn") && noSounds (true))
-            text = "Add a cab too: without one most amp sounds sound thin.";
-        else if (amp.ampSound().id.isEmpty() && ! noSounds (false))               text = "No amp sound chosen: you hear the " + instrument (amp) + " as it comes in, through the tone knobs.";
-        else if (amp.ampSound().id.isNotEmpty() && ! ampMissing() && ! amp.noteGone)
-            text = "This amp sound is a recording of one amp at one setting. Gain and the tone knobs work on top of it.";
-
-        g.setColour (colour);
+        const auto text = ampLine();
+        g.setColour (said.isNotEmpty() ? ui::lit : readable (warm2, lineArea));
         g.setFont (ui::small());
         g.drawText (text, lineArea, Justification::centred);
     }
@@ -2050,27 +2368,25 @@ void Page::paint (Graphics& g)
     if (onCab() && ! lineArea.isEmpty())
     {
         const auto s = library.find (amp.ampSound().id);
-        String text = amp.cab().id.isEmpty() ? String ("No cab chosen: the amp sound plays without a speaker.")
+        String text = amp.cab().id.isEmpty() ? String ("No cab yet: you hear the amp without a speaker cabinet, so it may sound thin and fizzy. Add a cab above.")
                     : ! isOn (amp, "cabOn") ? (s && s->includesSpeaker ? String ("This amp sound already includes its speaker, so the cab is off. Turn it on to add a second one.")
-                                                                       : String ("Cab off: the amp sound plays without a speaker."))
+                                                                       : String ("Cab off: you hear the amp without its speaker cabinet. Most amp sounds sound thin and fizzy like this."))
                     : String ("This cab has one microphone position.");
 
         if (said.isNotEmpty())
             text = said;
 
-        auto r = lineArea.toFloat().withSizeKeepingCentre ((float) GlyphArrangement::getStringWidthInt (ui::small(), text) + 28.0f, 22.0f);
-        g.setColour (Colours::black.withAlpha (0.35f));
-        g.fillRoundedRectangle (r, 4.0f);
-        g.setColour (said.isNotEmpty() ? ui::lit : warm2);
+        g.setColour (said.isNotEmpty() ? ui::lit : readable (warm2, lineArea));
         g.setFont (ui::small());
-        g.drawText (text, r, Justification::centred);
+        g.drawText (text, lineArea, Justification::centred);
     }
 
-    if (onPedals() && said.isNotEmpty())
+    if (onPedals() && ! lineArea.isEmpty())
     {
-        g.setColour (ui::lit);
+        const auto text = said.isNotEmpty() ? said : isOn (amp, "boostOn") ? String ("Boost on") : String ("Boost off") + dot + "click the footswitch to turn it on";
+        g.setColour (said.isNotEmpty() ? ui::lit : readable (warm2, lineArea));
         g.setFont (ui::small());
-        g.drawText (said, rowArea().translated (0, rowHeight - 4).withHeight (20), Justification::centred);
+        g.drawText (text, lineArea, Justification::centred);
     }
 }
 
@@ -2091,13 +2407,10 @@ void Page::paintOverChildren (Graphics& g)
 void Page::paintStrip (Graphics& g)
 {
     const auto strip = stripArea();
-    const auto divider = edges.average.darker (0.55f);
+    const auto divider = edges.average.darker (0.3f);
 
-    // thin dividers in a darker shade of the same warm ground; no fill of its own
+    // no fill and no band: one hairline under the strip, a slightly darker shade of the same ground (the owner)
     g.setColour (divider);
-    g.fillRect (Rectangle<int> (1, strip.getHeight() - 28).withPosition (92 + 70, strip.getY() + 14));
-    g.fillRect (Rectangle<int> (1, strip.getHeight() - 28).withPosition (92 + 140 + 70, strip.getY() + 14));
-    g.fillRect (Rectangle<int> (1, strip.getHeight() - 28).withPosition (strip.getRight() - 92 - 70, strip.getY() + 14));
     g.fillRect (Rectangle<int> (strip.getWidth() - 32, 1).withPosition (16, strip.getBottom() - 1));
 
     const auto labelled = [&] (Knob* k, const String& label)
@@ -2135,11 +2448,12 @@ void Page::paintStrip (Graphics& g)
     // the two meters, slim and vertical at the far edges: the input with its marked zone (A3)
     const auto meter = [&] (Rectangle<int> r, float level, float hold, bool zone, bool red)
     {
-        const auto f = r.toFloat();
-        g.setColour (Colours::black.withAlpha (0.55f));
-        g.fillRoundedRectangle (f, 2.0f);
+        // (line work, to match the knobs: a thin off-white outline, the level a bar inside it)
+        const auto f = r.toFloat().reduced (0.5f);
+        g.setColour (warm1.withAlpha (0.55f));
+        g.drawRoundedRectangle (f, 2.0f, 1.0f);
         const auto share = ui::meterPosition (level);
-        const auto fill = f.reduced (2.0f).withTrimmedTop ((f.getHeight() - 4.0f) * (1.0f - share));
+        const auto fill = f.reduced (3.0f).withTrimmedTop ((f.getHeight() - 6.0f) * (1.0f - share));
         g.setColour (red ? ui::meterHi : ui::meterLo);
         g.fillRect (fill);
 
@@ -2150,48 +2464,101 @@ void Page::paintStrip (Graphics& g)
             g.fillRect (f.getX() + 2.0f, y, f.getWidth() - 4.0f, 1.0f);
         }
 
-        if (zone)
+        if (zone)   // (the good zone: a faint green band across the meter, its edges a little stronger)
         {
             const auto yOf = [&] (float db) { return f.getBottom() - 2.0f - (f.getHeight() - 4.0f) * ui::meterPosition (Decibels::decibelsToGain (db)); };
-            g.setColour (ui::ok);
-            g.drawRect (Rectangle<float> (f.getX(), yOf (zoneHighDb), f.getWidth(), yOf (zoneLowDb) - yOf (zoneHighDb)), 1.0f);
+            const auto band = Rectangle<float> (f.getX(), yOf (zoneHighDb), f.getWidth(), yOf (zoneLowDb) - yOf (zoneHighDb));
+            g.setColour (ui::ok.withAlpha (0.28f));
+            g.fillRect (band);
+            g.setColour (ui::ok.withAlpha (0.8f));
+            g.fillRect (band.withHeight (1.0f));
+            g.fillRect (band.withTop (band.getBottom() - 1.0f));
         }
     };
 
     meter (inMeter.getBounds(), inLevel, inHold, true, Time::getMillisecondCounter() < inRedUntil);
     meter (outMeter.getBounds(), outLevel, outHold, false, false);
+
+    if (const auto coach = coachWords(); coach.isNotEmpty())
+    {
+        g.setColour (readable (warm2, coachArea()));
+        g.setFont (ui::small());
+        g.drawText (coach, coachArea(), Justification::centredLeft);
+    }
 }
 
 void Page::drawTab (Graphics& g, Press& b, Processor::View v)
 {
+    // The chain, in the order the sound flows (Pedals, then Amp, then Cab): our own single-weight outline drawings of a
+    // pedal, a head and a cab in warm off-white on the surface (the owner, 2026-12-12). The page in view is full
+    // strength and underlined; a part that is off is dimmed and says so.
     const auto on = amp.view == v;
-    const auto key = v == Processor::View::pedals ? String ("pedal") : v == Processor::View::amp ? "head_" + headLook() : "cab_" + cabLook();
-    const auto im = Art::get().image (Art::get().small (key)["row"].toString());
-    const auto pic = Rectangle<float> (56, 40).withCentre ({ b.getWidth() * 0.5f, 22.0f });
+    const auto noCab = v == Processor::View::cab && amp.cab().id.isEmpty();
+    const auto off = (v == Processor::View::pedals && ! isOn (amp, "boostOn")) || (v == Processor::View::cab && (! isOn (amp, "cabOn") || noCab));
+    const auto box = Rectangle<float> (56, 40).withCentre ({ b.getWidth() * 0.5f, 22.0f });
+    const auto inkBox = Rectangle<int> (56, 40).withCentre ({ b.getX() + b.getWidth() / 2, b.getY() + 22 });
+    const auto ink = readable (warm1, inkBox).withAlpha ((on ? 1.0f : b.isMouseOver() ? 0.85f : 0.7f) * (off ? 0.45f : 1.0f));
+    const PathStrokeType line (1.4f, PathStrokeType::curved, PathStrokeType::rounded);
+    g.setColour (ink);
+    Path p;
 
-    // The row is the chain in the order the sound flows (Pedals, then Amp, then Cab); a part that is off is dimmed,
-    // so the chain also shows what plays (the owner's second reference, 2026-12-12).
-    const auto off = (v == Processor::View::pedals && ! isOn (amp, "boostOn")) || (v == Processor::View::cab && (! isOn (amp, "cabOn") || amp.cab().id.isEmpty()));
-    g.setOpacity ((on ? 1.0f : (b.isMouseOver() ? 0.85f : 0.65f)) * (off ? 0.4f : 1.0f));
+    if (v == Processor::View::pedals)
+    {
+        const auto body = Rectangle<float> (22, 34).withCentre (box.getCentre());
+        p.addRoundedRectangle (body, 4.0f);
+        p.addEllipse (Rectangle<float> (6, 6).withCentre ({ body.getX() + 6.5f, body.getY() + 8.0f }));
+        p.addEllipse (Rectangle<float> (6, 6).withCentre ({ body.getRight() - 6.5f, body.getY() + 8.0f }));
+        p.addEllipse (Rectangle<float> (8, 8).withCentre ({ body.getCentreX(), body.getBottom() - 8.0f }));
+        g.strokePath (p, line);
+        g.fillEllipse (Rectangle<float> (2.2f, 2.2f).withCentre ({ body.getCentreX(), body.getY() + 15.0f }));
+    }
+    else if (v == Processor::View::amp)
+    {
+        const auto body = Rectangle<float> (50, 22).withCentre (box.getCentre().translated (0, 2));
+        p.addRoundedRectangle (body, 3.0f);
+        p.startNewSubPath (body.getX() + 3.0f, body.getY() + 12.0f);
+        p.lineTo (body.getRight() - 3.0f, body.getY() + 12.0f);
+        p.startNewSubPath (body.getCentreX() - 9.0f, body.getY());
+        p.lineTo (body.getCentreX() - 7.0f, body.getY() - 4.0f);
+        p.lineTo (body.getCentreX() + 7.0f, body.getY() - 4.0f);
+        p.lineTo (body.getCentreX() + 9.0f, body.getY());
+        g.strokePath (p, line);
 
-    if (im.isValid())
-        g.drawImage (im, pic, RectanglePlacement::centred);
+        for (int i = 0; i < 6; ++i)
+            g.fillEllipse (Rectangle<float> (2.4f, 2.4f).withCentre ({ body.getX() + 11.0f + i * 5.6f, body.getY() + 17.0f }));
+    }
     else
     {
-        g.setColour (warm3);
-        g.drawRoundedRectangle (pic.reduced (4), 3.0f, 1.0f);
+        const auto look = cabLook();
+        const auto tall = look == "4x12" || look == "4x10";
+        const auto body = Rectangle<float> (tall ? 34.0f : 44.0f, tall ? 34.0f : 28.0f).withCentre (box.getCentre());
+        p.addRoundedRectangle (body, 3.0f);
+        const auto speakers = look == "1x12" ? 1 : look == "2x12" ? 2 : 4;
+        const auto rad = look == "4x10" ? 5.2f : speakers == 4 ? 6.0f : 8.0f;
+
+        for (int i = 0; i < speakers; ++i)
+        {
+            const auto cx = speakers == 1 ? body.getCentreX() : speakers == 2 ? body.getCentreX() + (i == 0 ? -10.0f : 10.0f) : body.getCentreX() + (i % 2 == 0 ? -8.0f : 8.0f);
+            const auto cy = speakers == 4 ? body.getCentreY() + (i < 2 ? -8.0f : 8.0f) : body.getCentreY();
+            p.addEllipse (Rectangle<float> (rad * 2.0f, rad * 2.0f).withCentre ({ cx, cy }));
+        }
+
+        g.strokePath (p, line);
     }
 
-    g.setOpacity (1.0f);
+    // ("No cab" when none is chosen; "Cab off" only for one that is there and switched off. Held to 4.5:1 against
+    //  the surface behind it, on every plate)
     const auto word = v == Processor::View::pedals ? "Pedals" : v == Processor::View::amp ? "Amp" : "Cab";
-    g.setColour ((on ? warm1 : warm3).withMultipliedAlpha (off ? 0.7f : 1.0f));
+    const auto words = noCab ? String ("No cab") : word + String (off ? " off" : "");
+    const auto label = Rectangle<int> (b.getWidth(), 14).withPosition (b.getX(), b.getY() + 44);
+    const auto text = readable (on ? warm1 : warm2, label);
+    g.setColour (text);
     g.setFont (on ? ui::strong() : ui::small());
-    g.drawText (word + String (off ? " off" : ""), 0, 44, b.getWidth(), 14, Justification::centred);
+    g.drawText (words, 0, 44, b.getWidth(), 14, Justification::centred);
 
     if (on)
     {
-        const auto w = GlyphArrangement::getStringWidthInt (ui::strong(), word) + 6;
-        g.setColour (warm1);
+        const auto w = GlyphArrangement::getStringWidthInt (ui::strong(), words) + 6;
         g.fillRect ((b.getWidth() - w) / 2, 58, w, 2);
     }
 }
@@ -2199,7 +2566,7 @@ void Page::drawTab (Graphics& g, Press& b, Processor::View v)
 void Page::drawArrow (Graphics& g, Press& b, const String& which)
 {
     const auto r = b.getLocalBounds().toFloat().reduced (1.0f);
-    g.setColour (Colours::white.withAlpha (b.isMouseOver() ? 0.12f : 0.06f));
+    g.setColour (chooserFill.withAlpha (b.isMouseOver() ? 0.8f : 0.7f));
     g.fillRoundedRectangle (r, 3.0f);
     Path p;
     const auto c = r.getCentre();
@@ -2207,23 +2574,23 @@ void Page::drawArrow (Graphics& g, Press& b, const String& which)
     p.startNewSubPath (c.x - 3.0f * s, c.y - 6.0f);
     p.lineTo (c.x + 3.0f * s, c.y);
     p.lineTo (c.x - 3.0f * s, c.y + 6.0f);
-    g.setColour (library.sounds (onCab()).isEmpty() ? warm3.withAlpha (0.5f) : warm2);
+    g.setColour (library.sounds (onCab()).isEmpty() ? warm3 : warm1);
     g.strokePath (p, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
 }
 
 void Page::drawName (Graphics& g, Press& b)
 {
     const auto r = b.getLocalBounds().toFloat().reduced (1.0f);
-    g.setColour (Colours::white.withAlpha (b.isMouseOver() || list != nullptr ? 0.14f : 0.08f));
+    g.setColour (chooserFill.withAlpha (b.isMouseOver() || list != nullptr ? 0.8f : 0.7f));
     g.fillRoundedRectangle (r, 3.0f);
     const auto none = (onCab() ? amp.cab() : amp.ampSound()).id.isEmpty();
     const auto missing = onCab() ? cabMissing() : ampMissing();
-    g.setColour (missing ? ui::warn : none ? warm2 : warm1);
+    g.setColour (missing ? ui::warn : warm1);
     g.setFont (none ? ui::font (14.0f) : ui::font (14.0f, ui::Weight::bold));
     g.drawText (b.words, r.reduced (12, 0).withTrimmedRight (18), Justification::centredLeft);
     Path caret;
     caret.addTriangle (r.getRight() - 20, r.getCentreY() - 2, r.getRight() - 12, r.getCentreY() - 2, r.getRight() - 16, r.getCentreY() + 3);
-    g.setColour (warm2);
+    g.setColour (warm1);
     g.fillPath (caret);
 }
 
@@ -2233,6 +2600,22 @@ var Page::describe() const
     auto* o = new DynamicObject();
     o->setProperty ("page", onPedals() ? "pedals" : onCab() ? "cab" : "amp");
     o->setProperty ("plate", plateKey());
+
+    // the one surface, by numbers (the owner, 2026-12-12): the colour behind INPUT LEVEL, behind the chain, beside the
+    // chooser and 20 points above the plate's gear
+    {
+        auto* samples = new DynamicObject();
+        const auto hex = [&] (Rectangle<int> r) { return behind (r).toDisplayString (false); };
+        if (inputKnob != nullptr)
+            samples->setProperty ("input", hex (Rectangle<int> (60, 10).withCentre ({ inputKnob->getBounds().getCentreX(), stripArea().getY() + 15 })));
+        samples->setProperty ("chain", hex (Rectangle<int> (20, 10).withCentre ({ (tabs[0]->getRight() + tabs[1]->getX()) / 2, tabs[0]->getY() + 52 })));
+        samples->setProperty ("chooser", hex (Rectangle<int> (30, 16).withCentre ({ previous->getX() - 60, previous->getBounds().getCentreY() })));
+        const auto gearTop = placed.toPage (Point<float> ((float) backdrop.gear.getCentreX(), (float) backdrop.gear.getY()));
+        samples->setProperty ("aboveGear", hex (Rectangle<int> (30, 6).withCentre ({ roundToInt (gearTop.x), roundToInt (gearTop.y) - 20 })));
+        samples->setProperty ("ground", backdrop.ground.toDisplayString (false));
+        samples->setProperty ("gear", backdrop.gear.toString());
+        o->setProperty ("samples", var (samples));
+    }
     o->setProperty ("art", Art::get().ok());
     o->setProperty ("dim", plateDim());
     o->setProperty ("chooser", onPedals() ? String() : nameButton->words);
@@ -2241,6 +2624,7 @@ var Page::describe() const
     o->setProperty ("cardFoot", card->isVisible() ? card->foot : String());
     o->setProperty ("cardButtons", card->isVisible() ? card->first.getButtonText() + (card->second.isVisible() ? " | " + card->second.getButtonText() : String()) : String());
     o->setProperty ("said", said);
+    o->setProperty ("line", onAmp() ? ampLine() : String());
     o->setProperty ("found", found);
     o->setProperty ("drag", dragWords);
     o->setProperty ("list", list != nullptr);

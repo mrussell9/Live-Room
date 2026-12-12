@@ -181,12 +181,12 @@ def main():
     d = settled_adding(G); a = d.get('adding') or {}
     rows = {r['name']: r for r in a.get('rows', [])}
     say('        %s' % [(r['name'], r['state'], r['sentence'][:60]) for r in a.get('rows', [])])
-    check('the panel\'s title counts them', a.get('title') == 'Add 4 amp sounds', a.get('title'))
+    check('the panel\'s title is Add amp sounds (the button carries the count)', a.get('title') == 'Add amp sounds', a.get('title'))
     check('the amp sound Live Room can play is Ready, named from its file', rows.get('a2', {}).get('state') == 'ready', rows.get('a2'))
     r44 = rows.get('a1_44k', {})
     check('44.1 kHz is refused with what to do, and "48 kHz" never breaks', r44.get('state') == 'refused' and ('44.1' + NBSP + 'kHz') in r44.get('sentence', '') and ('48' + NBSP + 'kHz version') in r44.get('sentence', ''), r44.get('sentence'))
-    check('a file that is not an amp sound is refused in A7\'s words', rows.get('junk', {}).get('state') == 'refused' and 'not an amp sound Live Room can read' in rows.get('junk', {}).get('sentence', ''), rows.get('junk'))
-    check('one too heavy is refused, with what to do next', rows.get('heavy', {}).get('state') == 'refused' and 'too heavy' in rows.get('heavy', {}).get('sentence', '') and 'lighter version' in rows.get('heavy', {}).get('sentence', ''), rows.get('heavy'))
+    check('a .nam file that cannot be read: "it may be damaged. Get the file again"', rows.get('junk', {}).get('state') == 'refused' and rows.get('junk', {}).get('sentence') == 'This file is not an amp sound Live Room can read: it may be damaged. Get the file again, or choose another.', rows.get('junk'))
+    check('one too heavy is refused, with what to do next', rows.get('heavy', {}).get('state') == 'refused' and 'too heavy' in rows.get('heavy', {}).get('sentence', '') and 'smaller version of it (often called lite or feather)' in rows.get('heavy', {}).get('sentence', ''), rows.get('heavy'))
     check('Add counts only the ready ones', a.get('button') == 'Add 1 sound' and a.get('buttonEnabled'), (a.get('button'), a.get('buttonEnabled')))
     check('nothing is in the band\'s list yet', amps(G)['amps'] == [], amps(G)['amps'])
     idx = [r['name'] for r in a.get('rows', [])].index('a2')
@@ -201,9 +201,12 @@ def main():
     check('the page says so under the chooser', 'now plays through Crunch.' in d.get('said', ''), d.get('said'))
     check('the head is the dark one, lit, at full', d.get('plate') == 'amp_dark_2x12' and d.get('dim') == 1.0 and d.get('card') == '', (d.get('plate'), d.get('dim'), d.get('card')))
     shots(G, 'amp-added')
+    time.sleep(4.5); d = dump(G)   # (what was said goes after 4 seconds; then the one-time line, for this player's first amp sound)
+    check('the one-time line shows under the chooser for the player\'s first amp sound', d.get('line') == 'This amp sound is a recording of one amp at one setting. Gain and the tone knobs work on top of it.', d.get('line'))
+    shots(G, 'one-time-line')
     CRUNCH = got['amp']['id']
     page(G, 'add ' + made['a2']); d = settled_adding(G); a = d['adding']
-    check('the same sound again is not added twice: "Choose Crunch"', a['rows'][0]['state'] == 'already' and a['rows'][0]['sentence'] == 'The band has this sound already, as Crunch.' and a['button'] == 'Choose Crunch', a)
+    check('the same sound again is not added twice: "Choose Crunch"', a['rows'][0]['state'] == 'already' and a['rows'][0]['sentence'] == 'The band has this sound already, as Crunch.' and a['button'] == 'Choose Crunch' and a['title'] == 'Add amp sounds', a)
     page(G, 'adding cancel', 300)
     check('Cancel adds nothing', len(amps(G)['amps']) == 1 and not dump(G).get('adding'))
     page(G, 'add ' + made['a2b'], 100); settled_adding(G); page(G, 'adding add', 300)
@@ -356,6 +359,19 @@ def main():
     page(G, 'find ' + away, 1200); a = until(lambda: not ready(G)['amp']['missing'] and ready(G))
     check('the right file under another name: found, and it plays', a and not a['amp']['missing'] and a['status'] == '' and os.path.exists(lr.DATA + '/Amps/' + CRUNCH + '.nam'), a and (a['amp'], a['status']))
     check('the card has gone', dump(G).get('card') == '')
+
+    say('\n== 10b. One surface, by numbers (the colour behind INPUT LEVEL, the chain, beside the chooser, 20 points above the gear)')
+    def spread(sm):
+        cs = [tuple(int(v[i:i + 2], 16) for i in (0, 2, 4)) for k, v in sm.items() if k in ('input', 'chain', 'chooser', 'aboveGear')]
+        return max(max(c[i] for c in cs) - min(c[i] for c in cs) for i in range(3))
+    two = [x for x in amps(G)['amps'] if x['name'] != 'Crunch'][0]['id']
+    for label, setup in (('Amp, dark head', lambda: (lr.cmd(a='ampSound', id=G, sound=CRUNCH, wait=0.3), page(G, 'page amp'))),
+                         ('Amp, bright head', lambda: (lr.cmd(a='ampSound', id=G, sound=two, wait=0.3), page(G, 'page amp'))),
+                         ('Cab', lambda: page(G, 'page cab')), ('Pedals', lambda: page(G, 'page pedals'))):
+        setup(); ready(G); time.sleep(0.5); d = dump(G); sm = d.get('samples', {})
+        say('        %-17s %s  ground %s  gear %s' % (label, '  '.join('%s %s' % (k, sm.get(k)) for k in ('input', 'chain', 'chooser', 'aboveGear')), sm.get('ground'), sm.get('gear')))
+        check('%s: the four samples within 3 steps of 255' % label, spread(sm) <= 3, spread(sm))
+    lr.cmd(a='ampSound', id=G, sound=CRUNCH, wait=0.3); ready(G); page(G, 'page amp')
 
     say('\n== 11. Pictures at 1240 x 660')
     run('size 1240 660', 'wait 600'); live()
