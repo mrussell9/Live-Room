@@ -4,6 +4,7 @@
 #include "PluginParameters.h"
 #include "SuperiorState.h"
 #include "DrumNotes.h"
+#include "Amp.h"
 #include "Studio/Studio.h"
 #include <csignal>
 #include <CommonCrypto/CommonDigest.h>
@@ -1256,6 +1257,23 @@ void Remote::answer (StreamingSocket& socket)
 
         replyText (socket, text.isEmpty() ? "503 Service Unavailable" : "200 OK", "application/json", text.isEmpty() ? String ("{}") : text);
     }
+    else if (method == "GET" && path == "/amps" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy: Neural Amp Modeler's sound files and one instrument's amp as it is
+        // (Amp.h, Tests/amp_band.py). The phones' own lists of amp sounds and cabs are phase 6 of docs/nam-plan.md.
+        const auto text = askMessageThread ([weak = WeakReference<Engine> (&engine), id = idIn (query)]
+        {
+            auto* target = weak.get();
+
+            if (target == nullptr)
+                return String();
+
+            auto* m = target->find (id);
+            return amp::testDescribe (target->ampSounds(), m != nullptr ? dynamic_cast<amp::Processor*> (m->processor()) : nullptr);
+        });
+
+        replyText (socket, text.isEmpty() ? "503 Service Unavailable" : "200 OK", "application/json", text.isEmpty() ? String ("{}") : text);
+    }
     else if (method == "GET" && path == "/pedals" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {
         // developer aid, only in a test copy: what the Stage's pedal calls give for one instrument (Tests/stage_pedals.py)
@@ -1994,6 +2012,14 @@ void Remote::apply (Engine& engine, const var& command)
     {
         // developer aid, only in a test copy: drives the Studio's engine (see Studio.cpp, Impl::command)
         engine.timeline.command (command);
+    }
+    else if (action == "ampAdd" || action == "ampSound" || action == "cabSound" || action == "ampPreset" || action == "ampLite")
+    {
+        // developer aid, only in a test copy (refused in the installed app): Neural Amp Modeler's sound files and
+        // the choice of one, for Tests/amp_band.py (Amp.h: testCommand)
+        if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty()
+            && amp::testCommand (engine.ampSounds(), thing != nullptr ? dynamic_cast<amp::Processor*> (thing->processor()) : nullptr, command))
+            engine.touch();
     }
     else if (action == "pedal" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {

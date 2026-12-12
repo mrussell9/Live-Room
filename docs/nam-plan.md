@@ -44,6 +44,7 @@ The trade, said plainly: we take on an amp of our own (its page, its presets, it
 | The gate, boost and tone controls | Ours | Section 3 | Plain filters and gains, written by us |
 
 - **Where the code goes:** `third_party/NeuralAmpModelerCore` and `third_party/eigen`, beside JUCE. `third_party/` is not in git, so these are downloads onto the build Mac that the owner approves, with the pinned versions written in `README.md`.
+- **Fetched 2026-12-12 (section 5a has the commands and the pins).** `README.md` cannot hold the pins, because nothing in `third_party/` is in git: they are here and in `CMakeLists.txt`, which refuses to configure without the two folders.
 - MIT and MPL-2.0 sit happily beside whichever JUCE licence the app is under. The repository has no licence file of its own today; that is outside this plan.
 
 ### 2.3 How it fits the engine: a plugin like any other
@@ -51,6 +52,7 @@ The trade, said plainly: we take on an amp of our own (its page, its presets, it
 Live Room already treats a player's sound as "a `PluginDescription`, a node in the graph, and a block of settings". The built-in amp is given the same three things, so nearly everything built for plugins works unchanged.
 
 - **A third plugin format, inside the app.** `amp::Format`, a JUCE `AudioPluginFormat` of our own named "Live Room", added to `Engine::formatManager`. It offers one plugin, Live Room Amp, whose description is put into `knownPlugins` at launch (nothing is scanned). `Engine::assignPlugin` then loads it through `createPluginInstanceAsync` like any VST3.
+- **As built (5a):** the plugin is shown as **Neural Amp Modeler** (the owner, 2026-12-12), and its description is *not* put into `knownPlugins`: `Engine::pluginChoices` adds it first for guitars and basses instead. `knownPlugins` is written to `plugins.xml` and is what the Studio's track effects are offered from; the amp as a track effect is phase 8, a decision of its own.
 - **`amp::Processor`**, an `AudioPluginInstance`: mono in, mono out, no MIDI. It goes in the player's `pluginNode`. A mono plugin output already feeds both sides of the gain node.
 - **Offered to guitars and basses only** (`pluginsFor`), first in the list because it always works. `Engine::pluginChoices` today drops everything that is not VST3; it must let the "Live Room" format through. Not offered to voices, keys or drums: NAM models amps.
 - **What then works with no new design:** the plugin list and "settings kept" (`choosePlugin`, `Member::kept`), Put *plugin* back, scenes, saved players, `loadPluginAgain`, the take rules (`pluginChangesAllowed`), the wet tap after the plugin and the dry tap before it, the phones' `/params`, `/values` and `param`.
@@ -102,12 +104,14 @@ What is known, none of it measured by us:
 - A neural model does the same work for every sample whatever is played, so its cost does not jump on loud passages. That suits a live band better than its average suggests.
 - **The rule:** bundled sounds are A2, played at Full. If Phase 0 shows that six at Full plus the drums do not leave comfortable room at 64 samples on the band's Mac, every amp plays at Lite: one rule for the whole band, decided by the engine, no quality knob for a player to get wrong.
 - **Phase 0 needs no downloaded sounds.** A model's cost depends on its shape, not on what it was trained on, so qa-tester measures with models whose weights are random numbers written by a script.
+- **Measured 2026-12-12: section 5a.** In short: one A2 Full costs about 2.7 % of a 64-sample block on one fast core, six about 18 to 33 % with their cabs; Lite is a fifth to a sixth of that. **Decision: Full**, with Lite kept as the engine's one switch for the whole band.
 
 ### 2.7 Latency
 
 - **None added at 48 kHz.** The model looks only backwards. The cab adds none. The amp reports 0 samples, so `Take::shift` and the click's delay are untouched.
 - **At any other device rate** the model, made for 48 kHz, must be resampled, and that costs a few milliseconds. First release: the amp resamples, reports that delay honestly through `getLatencySamples`, and Gear says once, in grey, "Live Room's amps are quickest at 48 kHz." The band runs at 48 kHz (read from the installed app's `audio.xml`), so this is the rare case. Core added "variable sample rate support" in v0.6.0; plugin-host finds out in Phase 0 whether that removes the need.
 - Remember the standing warning in `docs/realtime-rules.md` section 5: one player's delayed plugin delays everybody's live sound. An amp with no delay is a gain for the whole band.
+- **Found in Phase 0:** Core's "variable sample rate support" does not remove the need. Every kind of amp sound we will meet (A1 and A2 WaveNets, and the container that holds A2's two sizes) answers no to `SupportsArbitrarySampleRate()`. **As built in phase 1** there is no resampler yet: at a device rate other than 48 kHz the amp is silent and says "Neural Amp Modeler plays at 48 kHz. The audio device is at 44.1 kHz.", and a file made for another rate is refused when it is added. The resampler (and the delay it reports) is owed, and waits for the owner's answer to question 9.
 
 ### 2.8 Saving, scenes, presets, takes, phones
 
@@ -224,7 +228,109 @@ Order: 0 first. Then 1, 2, 3 and 4 side by side. 5 needs 1, 3 and 4. 6 and 7 nee
 | **7. Tidy and prove** | A simulated rehearsal: six players on the built-in amp, drums on Superior Drummer, scenes changed, takes recorded, at 64 samples on the band's interface (with the owner's OK for sound) | qa-tester, architect | The time on the interface |
 | **8. Later, each its own decision** | Delay and reverb pedals after the cab (our own processing). A pedal as a second amp sound. The amp as a Studio track effect, to play a dry track through another amp (studio-features). A graphic equaliser page | as named | Each |
 
+**Phases 0 and 1 are built (2026-12-12): section 5a.**
+
 Docs when built, not before: `docs/architecture.md` section 6 (the built-in format, the state, the files), `docs/realtime-rules.md` sections 1 and 3 (the amp's block, the loader thread, the three slots), `docs/protocol.md` (the new fields and commands), `docs/glossary.md` (the words).
+
+## 5a. Phases 0 and 1 as built (plugin-host, 2026-12-12)
+
+Not yet reviewed by the architect. Everything here ran only in test copies and in a command-line program; nothing is deployed.
+
+### What was fetched
+
+| What | From | Pin | Size |
+|---|---|---|---|
+| NeuralAmpModelerCore | `git clone --depth 1 --branch v0.6.2 https://github.com/sdatkinson/NeuralAmpModelerCore.git third_party/NeuralAmpModelerCore` | v0.6.2, commit `c52bc01c510fefeb466b674a6f4441719f690177` | 4.9 MB |
+| Eigen | `git init third_party/eigen`, then `git fetch --depth 1 https://github.com/eigen-mirror/eigen.git bc3b39870ecb690a623a3f49149a358b95c5781d` and `git checkout FETCH_HEAD` | commit `bc3b39870ecb690a623a3f49149a358b95c5781d`, the one Core's own `.gitmodules` pins | 25 MB |
+
+- **Eigen's own repository is on GitLab** (`gitlab.com/libeigen/eigen`), which is what Core pins. The owner's yes was for GitHub only, so the same commit was fetched from `github.com/eigen-mirror/eigen`, a mirror that calls itself official and that GitHub does not mark as verified. A git commit is named by a hash of its contents, and the hash fetched is the one Core pins, so the files are the ones Core pins wherever they came from. **For the owner to know and accept, or to have it fetched again from GitLab.**
+- Core's submodules were not fetched (AudioDSPTools and its own copy of Eigen are not needed). nlohmann/json 3.12.0 is inside Core's tree (`Dependencies/nlohmann/json.hpp`), as expected.
+- Licences read from the files that arrived: Core `LICENSE` is MIT, "Copyright (c) 2023 Steven Atkinson"; `json.hpp` is MIT, Niels Lohmann, 2013 - 2025; Eigen is MPL-2.0 (`COPYING.MPL2`), used unchanged. Their notices are in `Assets/software_credits.json`, shown by the Credits window under **The amp** (Design 07 A10); the spec's disclosure for the licence text is not built, the text is shown in full.
+- `CMakeLists.txt` builds Core's sources as an object library (`LiveRoomNam`; a static library loses the files that register each kind of amp sound), with `NAM_SAMPLE_FLOAT` and `NAM_ENABLE_A2_FAST`. Only `Source/Amp.cpp` sees Core's headers. `juce::juce_dsp` is linked for the cab. `./deploy.sh` will need both folders in `third_party/` on the Mac that builds.
+
+### Phase 0: the numbers
+
+This Mac: a MacBook Air, Apple M5, 10 cores (4 fast, 6 slow). **A Blender render was using about six and a half cores through every run**, so these are numbers from a busy Mac. Models have random weights (`Tests/amp_models.py`), in the published shapes. 48 kHz. A block of 64 samples lasts 1333 us.
+
+**The model alone, flat out on one thread** (`python3 Tests/amp_bench.py`: a program of its own, no app, no device, no sound; the median block of the quietest of seven two-second runs, as a range over two builds):
+
+| Amp sound | One, a block of 64 | Share of the block | Six | Share |
+|---|---|---|---|---|
+| A2 Full | 35 to 37 us | 2.6 to 2.8 % | 222 to 243 us | 17 to 18 % |
+| A2 Lite | 4.7 to 6.5 us | 0.35 to 0.5 % | 33 to 49 us | 2.5 to 3.7 % |
+| A1 Standard | 42 to 72 us | 3.2 to 5.4 % | 290 to 440 us | 22 to 33 % |
+| A1 Lite | about 35 us | 2.6 % | 188 to 217 us | 14 to 16 % |
+| A1 Feather | about 17 us | 1.2 % | 124 to 165 us | 9 to 12 % |
+| A1 Nano | 11 to 13 us | 0.8 to 1.0 % | 75 to 86 us | 5.6 to 6.5 % |
+
+- At 512 samples the cost per sample is the same.
+- **No heap call while processing**, any shape (every malloc and free on the processing thread counted through macOS's `malloc_logger`).
+- Reading a file takes 1 to 11 ms; sizing and warming it (`Reset`) up to 8 ms. Both on the loader thread.
+- The makers' figures hold roughly: Lite is as light as they say; Full is about 2.7 % where their "64 at once" implies 1.6 %.
+- `-ffast-math` made no difference that these runs could show. The app is built without it.
+- Under the address and undefined-behaviour sanitizers (`python3 Tests/amp_bench.py --asan`; Eigen's alignment warning, 2.5 item 10): clean, every shape, one, three and six at once, blocks of 64 and 512.
+
+**The whole amp** (gate, tone, the model, a cab of 2048 samples, levels), flat out inside the app's own build (`python3 Tests/amp_engine.py`, part 10; the quietest of seven runs, a range over seven runs of the test; the later runs were the slower ones, the Mac busier):
+
+| | One, a block of 64 | Six, a block of 64 |
+|---|---|---|
+| A2 Full with a cab | 35 to 64 us (2.6 to 4.8 %) | 236 to 446 us (18 to 33 %) |
+| A2 Lite with a cab | 7 to 15 us (0.5 to 1.1 %) | 44 to 92 us (3.3 to 6.9 %) |
+| A1 Standard with a cab | 69 to 88 us (5.2 to 6.6 %) | 277 to 479 us (21 to 36 %) |
+| The cab alone | 2.2 to 3.5 us (0.2 to 0.3 %); a 0.2 second cab 2 to 7 us | |
+| Gate, tone and levels alone | under 1 us | |
+
+**Paced as a device paces it** (one block, then sleep until the next is due; the thread given an audio thread's scheduling): six A2 Full took a median of 390 to 850 us of a 64-sample block (29 to 64 %), six Lite 39 to 45 us, and single blocks ran over a whole block's time in most arrangements, a single A1 Standard included. **In the engine itself** (a muted test copy on the MacBook's own speakers at 512 samples, `Tests/amp_band.py` part 12; the band's interface was not connected): three runs: six guitars with no amp sound 224 to 280 us a block; six amps at Full with cabs 2520 to 3130 us (24 to 29 % of the block), the slowest block 4.8 ms of 10.7, **no late block** in ten seconds in any run; six at Lite 1255 to 2191 us (12 to 21 %), in two runs of three barely less than Full; one amp alone 820 to 1875 us.
+
+**How to read the last paragraph.** macOS runs a thread that has slack on a slow core or at a low clock, and speeds it up as its deadline nears: one amp "costs" more than a quarter of six, and Lite as much as Full. So the share of a block seen in a running engine says little about headroom. The flat-out figures are what the amp needs; late blocks are what tells whether it fits. Both say six at Full fit. What nothing here says is how it goes **at 64 samples on the band's interface with Superior Drummer beside it on an idle Mac**: no test copy was given the interface's buffer to change (the installed app shares it), and the Mac was never idle. That is phase 7's measurement, and it should be made before the band relies on six.
+
+**Decisions from the numbers**
+
+1. **Full.** Six at Full with cabs need a fifth to a third of one fast core at 64 samples (18 to 33 % over the runs, on a Mac that was never idle and where the same measurement moved by nearly two to one from run to run). Two amps, a guitar and a bass, need 6 to 10 %. Lite stays as the engine's one switch for every amp (`amp::setQuality`; a sound holding both sizes is built at the one asked for when it is loaded). Nothing switches it by itself yet and no control is drawn for it: if phase 7 finds late blocks at Full, the rule of 2.6 is one line.
+2. **"Too heavy"** is more than **12 %** of real time for one amp, measured when the file is added (`amp::Library::heaviestPercent`): about twice what A1 Standard, the heaviest published shape, measures here (4.4 to 7.1 %). The measurement is the quietest of five short runs, made on the fast cores whatever thread asks, because a low-priority thread is kept on the slow cores, where everything costs twice as much. A made-up shape of about nine times A1 Standard's work measured 14 to 24 % and was refused.
+3. **Resampling is needed** at other device rates (2.7). Not built.
+4. **A device change costs nothing on the message thread:** models are always sized for pieces of 64 samples, whatever the device's block, so only a change of *rate* rebuilds them, and that goes through the loader thread (below).
+
+### Phase 1: what is built
+
+`Source/Amp.h`, `Source/Amp.cpp` (the amp, its files, its loader, its presets), `Source/AmpTest.cpp` (`--test-amp`). Wired in `Source/Engine.cpp/.h` (the library and the format; `pluginChoices`), `Source/Presets.cpp` (three branches), `Source/Remote.cpp` (the test copy's commands), `Source/Main.cpp` (`--test-amp`), `Source/Credits.cpp`.
+
+**The signal**, in pieces of at most 64 samples whatever the device's block: input meter, the gate listening to the clean input, Boost (a low cut "Tight" and clean gain "Drive", crossfaded in by its switch), Gain, the amp sound, a 10 Hz high-pass that takes out the model's steady offset, the sound's own loudness figure evened to -18 dB, the gate's gain (after the model: an amp with much gain would lift a half-closed input straight back up), Bass (low shelf 150 Hz, 12 dB either way), Middle (550 Hz, 10 dB), Treble (shelf 2.2 kHz, 10 dB), Presence (shelf 5.2 kHz, 8 dB), the cab (`juce::dsp::Convolution`, the kind with no delay), Volume and Output, output meter. Mono in, mono out, 0 samples of delay reported.
+
+**Parameters** (ordinary plugin parameters, so `/params`, `/values` and `param` work unchanged), in the groups the plan names: Levels (Gate, Gate on, Output), Pedals (Boost, Drive, Tight), Amp (Gain, Bass, Middle, Treble, Presence, Volume), Cab (Cab). Knobs run 0 to 10 in hundredths. **Not built: Mic position** (it needs cabs that come as sets of files; no such set exists yet, and a control the engine cannot back is not drawn).
+
+**With no amp sound chosen the instrument is heard** through the gate, Boost, tone and cab, sample for sample when they are at rest (Design 07 A6 and A13 asked for this). **A sound that is not on this Mac is silence**, with `status()` saying "The amp sound "Crunch" is not on this Mac."; a missing cab plays without the cab and says so. The plugin itself is never "missing".
+
+**Files** (2.4): `<data folder>/Amps/<sha-256>.nam` or `.wav`, with `index.xml` for the names. `amp::Library::add` checks on the loader thread and answers on the message thread with one sentence when it refuses: not a `.nam` or `.wav`; unreadable; more than one channel; made for another rate; output that is not numbers; too heavy. A file already there is the same sound under the name it has. A sound whose `gear_type` says it includes its speaker switches Cab off when a person chooses it (and on again for the next that does not), never when settings are brought back. No bundled sounds and no `Resources/amps` yet. **Adding files on the Mac has no interface yet** (phase 5); a test copy has commands for it.
+
+**Settings**: one XML element, about 580 characters, `<LiveRoomAmp version amp ampName cab cabName preset gate ... cabOn/>`, written with fixed figures so the same settings are the same bytes. Handed back unchanged, nothing is loaded again (a scene recalled twice does not dip). **Presets** are the same element in `<data folder>/Amp presets/<name>.xml`; the settings carry the preset's name, and "edited" is any difference from the file. `presets::listFor`, `statusOf` and `load` branch for this plugin. **Owed to phase 5:** the Mac's two preset rows keep their list per plugin name for the life of the window (`PlayerScreen.cpp`, `StagePanel.cpp`), so a preset saved while the app runs will not be listed there until that is dropped on a change (`amp::Library::onChange` exists for sounds; presets need the same). The phones' `/params` reads the list each time.
+
+**Real-time design** (for the architect's review against `docs/realtime-rules.md`):
+
+1. **Threads.** One loader thread for the app (`amp::Loader`, "Live Room amp loader", low priority, alive while the library is). It reads and builds models and cabs, checks added files, and frees what the audio thread has done with. Requests are made on the message thread only.
+2. **The three slots** (`Slot<T>` in `Amp.cpp`, one for the model and one for the cab's response, in an `Exchange` shared by the processor and the loader's jobs, so a job finishing after the amp has gone still has somewhere to put its result). `incoming`: the loader stores with `exchange`, deleting what it displaces (a result nobody took). The audio thread takes it at the start of a block, only if `outgoing` is empty and no swap is under way. `outgoing`: the audio thread stores the model it has stopped using; the loader empties it every 20 ms for four seconds after any request, then once a second. The audio thread never frees, never allocates, never waits.
+3. **A request overtaken is dropped**, not published: each request has a number, and the loader publishes under a mutex only if the number is still the latest. That mutex is taken by the loader and the message thread, never by the audio thread.
+4. **The swap**: 10 ms down, the pointer changed between two pieces at zero gain, 10 ms up. Measured: the sound is below half level for 5.4 ms, and no step from one sample to the next is larger than the steady sound's own. The new model starts where it rests (its offset is measured after warming, on the loader thread), so it comes in without a thump.
+5. **The cab.** JUCE's `Convolution` was read and measured, as 2.5 item 6 asks. `loadImpulseResponse (AudioBuffer&&, ...)` is wait-free, takes a buffer by move, and must be called in step with `process`: so the loader reads, trims (0.2 s at most, with a 5 ms fade) and scales the response (its energy to 1; JUCE's own normalising is 18 dB quieter and is off), hands the buffer through the cab's slot, and **the audio thread calls `loadImpulseResponse`** at the start of a block. JUCE builds the new engine on its own background thread (one `ConvolutionMessageQueue` shared by every amp), the old cab playing on meanwhile (up to a quarter of a second on the busy Mac), crosses over in 50 ms, and frees the old engine on that thread. **Measured: 0 heap calls on the processing thread** across a first cab, another cab, no cab, and Cab switched on and off. JUCE frees the old engine on the audio thread only if its queue of 256 is full, which would take 256 cab changes with its thread stalled. No three-slot swap was needed around it beyond the one that carries the buffer in.
+6. **A change of rate** (`prepareToPlay`): what is on its way is dropped, the model in use is deleted there (the audio is stopped, as for any plugin), and the loader is asked again. This differs from 2.5 item 7, which sized models on the message thread: nothing is sized there now. A change of block size alone touches nothing.
+7. **Knobs.** Gains are ramped (30 ms). Filter knobs are eased toward their value a step each piece, and the filter's coefficients are then glided to, a little each sample, across the piece: with coefficients jumped once a piece a full throw of Treble made steps four times the tone's own; glided, none (measured for every parameter: at most 1.2 times the steady sound's step).
+8. **Bad numbers.** A piece whose model output is not finite is replaced by silence and counted (`badBlocks`); the same again after the cab, where everything with a memory is cleared. Denormals are off for the block.
+9. **Meters and counters** are plain atomics (`inputPeak`, `outputPeak` read with `exchange (0)`; `bad`, `swaps`).
+10. **Known and accepted for now:** `Processor::reset()` only sets a flag the next block reads (JUCE may call it from any thread). `AudioParameterBool::get()` and `AudioParameterFloat::get()` are atomic reads. The plugin's own window is JUCE's list of parameters, made on the message thread like any editor.
+
+### The tests, and what they showed
+
+- `python3 Tests/amp_bench.py` (and `--paced`, `--asan`): phase 0, above.
+- `python3 Tests/amp_engine.py` (the amp by hand inside a test copy: no device, no window, no sound): files accepted and refused; clean with no sound; a swap, three cab changes, every parameter thrown to its ends, blocks of 1 to 4096 samples, all with 0 heap calls on the processing thread and no click; the gate; settings byte for byte; presets; a missing sound; a model whose output is not numbers; 44.1 kHz and back; the costs.
+- `python3 Tests/amp_band.py` (one muted test copy, an empty band): first in the list for guitars and basses and absent for the others; `/params` and `param`; files added and refused; heard with and without a sound; a swap while playing; saved, quit and launched with the same bytes and the same sound; not in `plugins.xml`; two scenes each way, again with nothing reloaded, and during a pretended take; No plugin and back, Tone King and Put back; a preset from a phone, edited, Put my edited settings back; a missing sound found again; a band take with its wet and dry tracks; six amps; pictures of the gear and the plugin list (looked at); the Credits text.
+
+### Not checked
+
+- Anything at 64 samples in the running engine, on the band's interface, with Superior Drummer, or on an idle Mac. Late blocks while one of six players changes amp (2.8's question for takes) at that size.
+- The thread and address sanitizers on the app itself (the benchmark alone ran under the address sanitizer).
+- Real amp sounds and real cabs: every file was made by a script. Whether -18 dB is the right loudness to even to, where Gain's and Volume's middles should sit, and how the tone controls sound are all untested by ear.
+- The Credits window's look with the new section (its text was read; no picture was taken).
+- The phones' pages with this plugin (only `/params` and the commands were read), and `docs/protocol.md` is unchanged: `amps`, `cabs`, `ampSound`, `cabSound` are phase 6. The commands in the test copy are not those.
 
 ## 6. Risks
 

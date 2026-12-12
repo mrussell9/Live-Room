@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "DrumNotesPanel.h"
+#include "Amp.h"
 
 /** The console look: flat controls with a 1 px outline that are either lit or unlit, in place of JUCE's stock
     look (Design/02-direction.md; the tokens are in MainComponent.h). A control picks a variant with
@@ -661,6 +662,18 @@ public:
             const auto words = getCommandLineParameterArray();
             const auto problem = stage::runTableTests (File (words[places + 1]), File (words[places + 2]));
             std::cout << (problem.isEmpty() ? String ("PLACES done") : "PLACES " + problem) << std::endl;
+            quit();
+            return;
+        }
+
+        // `--test-amp <folder> <report.json>`: Neural Amp Modeler, built in, run by hand with no audio device, no window,
+        // no band and no sound (Source/AmpTest.cpp, Tests/amp_engine.py). Only in a test copy.
+        if (const auto ampTest = getCommandLineParameterArray().indexOf ("--test-amp");
+            ampTest >= 0 && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+        {
+            const auto words = getCommandLineParameterArray();
+            const auto problem = amp::runOfflineTests (File (words[ampTest + 1]), File (words[ampTest + 2]));
+            std::cout << (problem.isEmpty() ? String ("AMP done") : "AMP " + problem) << std::endl;
             quit();
             return;
         }

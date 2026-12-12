@@ -45,6 +45,8 @@ target_sources(LiveRoom PRIVATE
     Source/DrumNotesPanel.cpp
     Source/Presets.cpp
     Source/SuperiorState.cpp
+    Source/Amp.cpp
+    Source/AmpTest.cpp
     Source/Studio/Project.cpp
     Source/Studio/Studio.cpp
     Source/Studio/Timeline.cpp
@@ -111,7 +113,44 @@ juce_add_binary_data(LiveRoomAssets SOURCES
     Assets/keys.png
     Assets/vocals.png
     Assets/remote.html
-    Assets/stage/credits.json)
+    Assets/stage/credits.json
+    Assets/software_credits.json)
+
+# Neural Amp Modeler, built in (docs/nam-plan.md): NeuralAmpModelerCore v0.6.2 (MIT) and the Eigen it pins (MPL-2.0,
+# header files, used unchanged), both in third_party/ (not in git; how to fetch them is in docs/nam-plan.md 5a).
+# Core's own sources are built as a library of their own, without warnings (they are not ours to tidy). Only
+# Source/Amp.cpp sees Core's headers. NAM_SAMPLE_FLOAT (samples are floats, as the engine's are) and
+# NAM_ENABLE_A2_FAST (Core's quick path for the current kind of amp sound) must be the same on both sides.
+set(LIVEROOM_NAM "${CMAKE_CURRENT_SOURCE_DIR}/third_party/NeuralAmpModelerCore")
+set(LIVEROOM_EIGEN "${CMAKE_CURRENT_SOURCE_DIR}/third_party/eigen")
+if(NOT EXISTS "${LIVEROOM_NAM}/NAM/get_dsp.h" OR NOT EXISTS "${LIVEROOM_EIGEN}/Eigen/Dense")
+    message(FATAL_ERROR "Neural Amp Modeler's sources are not in third_party/ (NeuralAmpModelerCore and eigen): see docs/nam-plan.md 5a")
+endif()
+# An OBJECT library, not a static one: Core registers each kind of amp sound from a static object in that kind's own
+# source file, and a static library would leave out every file nothing else names ("No config parser registered").
+add_library(LiveRoomNam OBJECT
+    "${LIVEROOM_NAM}/NAM/activations.cpp"
+    "${LIVEROOM_NAM}/NAM/container.cpp"
+    "${LIVEROOM_NAM}/NAM/conv1d.cpp"
+    "${LIVEROOM_NAM}/NAM/convnet.cpp"
+    "${LIVEROOM_NAM}/NAM/dsp.cpp"
+    "${LIVEROOM_NAM}/NAM/get_dsp.cpp"
+    "${LIVEROOM_NAM}/NAM/linear.cpp"
+    "${LIVEROOM_NAM}/NAM/lstm.cpp"
+    "${LIVEROOM_NAM}/NAM/nam_file.cpp"
+    "${LIVEROOM_NAM}/NAM/ring_buffer.cpp"
+    "${LIVEROOM_NAM}/NAM/sequential.cpp"
+    "${LIVEROOM_NAM}/NAM/util.cpp"
+    "${LIVEROOM_NAM}/NAM/wav.cpp"
+    "${LIVEROOM_NAM}/NAM/wavenet/a2_fast.cpp"
+    "${LIVEROOM_NAM}/NAM/wavenet/model.cpp"
+    "${LIVEROOM_NAM}/NAM/wavenet/slimmable.cpp")
+target_include_directories(LiveRoomNam SYSTEM PRIVATE "${LIVEROOM_NAM}" "${LIVEROOM_NAM}/NAM" "${LIVEROOM_NAM}/Dependencies/nlohmann" "${LIVEROOM_EIGEN}")
+target_compile_definitions(LiveRoomNam PRIVATE NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST)
+target_compile_options(LiveRoomNam PRIVATE -w)
+set_source_files_properties(Source/Amp.cpp PROPERTIES
+    COMPILE_DEFINITIONS "NAM_SAMPLE_FLOAT;NAM_ENABLE_A2_FAST"
+    COMPILE_OPTIONS "-isystem${LIVEROOM_NAM};-isystem${LIVEROOM_NAM}/NAM;-isystem${LIVEROOM_NAM}/Dependencies/nlohmann;-isystem${LIVEROOM_EIGEN}")
 
 # The live 3D room (docs/stage-photoreal-plan.md section 9; phase L0, a prototype). OFF unless asked for: the installed
 # app is built without it. ON needs Filament unpacked in third_party/filament (not in git), and even then the room
@@ -147,7 +186,9 @@ target_compile_definitions(LiveRoom PRIVATE
 
 target_link_libraries(LiveRoom PRIVATE
     LiveRoomAssets
+    LiveRoomNam
     juce::juce_audio_utils
+    juce::juce_dsp   # (the built-in amp's cab: juce::dsp::Convolution)
     "-framework CoreImage"
     "-framework ImageIO"
     sqlite3

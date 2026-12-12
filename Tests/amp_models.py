@@ -1,0 +1,115 @@
+# Amp sound files (.nam) and cab files (.wav) MADE BY THIS SCRIPT, for the checks of Live Room's own amp
+# (docs/nam-plan.md, phases 0 and 1). No amp or cab was captured and nothing is downloaded: the weights are random
+# numbers and the "cab" is a burst of decaying noise. A model's cost depends on its shape and not on what it was
+# trained on, so these cost what real ones of the same shape cost; they sound like nothing in particular.
+#
+#     python3 Tests/amp_models.py <folder>      # writes every shape and two cabs into <folder>
+#
+# The shapes are the published ones: A2 (one file holding Lite, 3 channels, and Full, 8 channels: a "slimmable
+# container"), and the older A1 Standard, Lite, Feather and Nano.
+import json, math, os, random, struct, sys
+
+A2_KERNELS = [6] * 14 + [15, 15] + [6] * 7
+A2_DILATIONS = [1, 3, 7, 17, 41, 101, 239, 1, 3, 7, 17, 41, 101, 239, 1, 13, 1, 3, 7, 17, 41, 101, 239]
+
+# How much of the network's last layer reaches the output. Trained files have 0.01 or 0.02 here and weights that
+# make a guitar's worth of sound with it; random weights make very little, so these files say more, to be heard
+# clearly in the checks (about -30 dB for a tone at -14 dB). It changes nothing about what a model costs.
+HEAD_SCALE = 0.3
+
+def _weights(rng, count, spread):
+    return [rng.gauss(0.0, spread) for _ in range(count)]
+
+def a2_submodel(rng, channels, loudness=-20.0):
+    """one A2 WaveNet (channels 3 = Lite, 8 = Full), in exactly the shape NeuralAmpModelerCore's fast path looks for"""
+    film = lambda: {'active': False, 'shift': True, 'groups': 1}
+    layer = {
+        'input_size': 1, 'condition_size': 1, 'head': {'out_channels': 1, 'kernel_size': 16, 'bias': True},
+        'channels': channels, 'kernel_sizes': A2_KERNELS, 'dilations': A2_DILATIONS,
+        'activation': [{'type': 'LeakyReLU', 'negative_slope': 0.01} for _ in A2_KERNELS],
+        'bottleneck': channels, 'head1x1': {'active': False, 'out_channels': 1, 'groups': 1},
+        'layer1x1': {'active': True, 'groups': 1}, 'groups_input': 1, 'groups_input_mixin': 1,
+        'conv_pre_film': film(), 'conv_post_film': film(), 'input_mixin_pre_film': film(), 'input_mixin_post_film': film(),
+        'activation_pre_film': film(), 'activation_post_film': film(), 'layer1x1_post_film': film(), 'head1x1_post_film': film(),
+        'gating_mode': ['none'] * len(A2_KERNELS), 'secondary_activation': [None] * len(A2_KERNELS), 'slimmable': None }
+    c = channels
+    count = c + sum(c * c * k + c for k in A2_KERNELS) + len(A2_KERNELS) * c + len(A2_KERNELS) * (c * c + c) + (16 * c + 1)
+    w = _weights(rng, count, 0.9 / math.sqrt(6 * c)) + [HEAD_SCALE]   # (the last one is the head's scale)
+    return { 'version': '0.7.0', 'metadata': {'loudness': loudness, 'gain': 0.5}, 'architecture': 'WaveNet',
+             'config': {'layers': [layer], 'head': None, 'head_scale': HEAD_SCALE}, 'weights': w, 'sample_rate': 48000 }
+
+def a2(seed=1, name='Made by a script', loudness=-20.0, gear_type='amp'):
+    """an A2 amp sound: Lite below 0.5, Full from there (as the real files are laid out)"""
+    rng = random.Random(seed)
+    return { 'version': '0.7.0', 'architecture': 'SlimmableContainer',
+             'config': {'submodels': [{'max_value': 0.5, 'model': a2_submodel(rng, 3, loudness)}, {'max_value': 1.0, 'model': a2_submodel(rng, 8, loudness)}]},
+             'weights': [], 'sample_rate': 48000,
+             'metadata': {'name': name, 'gear_type': gear_type, 'loudness': loudness, 'gain': 0.5, 'input_level_dbu': 12.0} }
+
+A1_SHAPES = {   # (channels of the first and second layer array)
+    'standard': (16, 8, [1, 2, 4, 8, 16, 32, 64, 128, 256, 512], [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]),
+    'lite':     (12, 6, [1, 2, 4, 8, 16, 32, 64], [128, 256, 512, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512]),
+    'feather':  (8, 4,  [1, 2, 4, 8, 16, 32, 64], [128, 256, 512, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512]),
+    'nano':     (4, 2,  [1, 2, 4, 8, 16, 32, 64], [128, 256, 512, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512]),
+}
+HEAVY = (48, 24, A1_SHAPES['standard'][2], A1_SHAPES['standard'][3])   # (no published shape: about nine times A1 Standard's work)
+
+def a1(shape='standard', seed=1, name='Made by a script', loudness=-20.0, sample_rate=48000, spread=0.6):
+    """an A1 WaveNet amp sound (the kind shared before 2026): two layer arrays, Tanh. spread: how large the random
+    weights are (an absurd one makes a model whose output is not numbers at all: the "wild" one)"""
+    first, second, d1, d2 = HEAVY if shape == 'heavy' else A1_SHAPES[shape]
+    rng = random.Random(seed)
+    def array(inputs, channels, head, dilations, head_bias):
+        cfg = {'input_size': inputs, 'condition_size': 1, 'head_size': head, 'channels': channels, 'kernel_size': 3,
+               'dilations': dilations, 'activation': 'Tanh', 'gated': False, 'head_bias': head_bias}
+        count = inputs * channels + len(dilations) * ((channels * channels * 3 + channels) + channels + (channels * channels + channels)) + channels * head + (head if head_bias else 0)
+        return cfg, count
+    c1, n1 = array(1, first, second, d1, False)
+    c2, n2 = array(first, second, 1, d2, True)
+    w = _weights(rng, n1, spread / math.sqrt(3 * first)) + _weights(rng, n2, spread / math.sqrt(3 * second)) + [HEAD_SCALE]
+    return { 'version': '0.5.4', 'architecture': 'WaveNet', 'config': {'layers': [c1, c2], 'head': None, 'head_scale': HEAD_SCALE},
+             'weights': w, 'sample_rate': sample_rate,
+             'metadata': {'name': name, 'gear_type': 'amp', 'loudness': loudness, 'gain': 0.5} }
+
+def write_nam(path, model):
+    with open(path, 'w') as f: json.dump(model, f)
+    return path
+
+def write_cab(path, seed=1, samples=2048, sample_rate=48000, channels=1):
+    """a made-up cab: one click and a tail of decaying noise, 24-bit. Not any real speaker."""
+    rng = random.Random(seed)
+    one = [1.0 if i == 0 else rng.uniform(-1, 1) * 0.35 * math.exp(-i / (samples / 9.0)) for i in range(samples)]
+    peak = max(abs(x) for x in one); one = [x / peak * 0.7 for x in one]
+    data = bytearray()
+    for x in one:
+        v = max(-8388607, min(8388607, int(round(x * 8388607))))
+        for _ in range(channels): data += struct.pack('<i', v)[:3]
+    with open(path, 'wb') as f:
+        f.write(b'RIFF' + struct.pack('<I', 36 + len(data)) + b'WAVE' + b'fmt ' + struct.pack('<IHHIIHH', 16, 1, channels, sample_rate, sample_rate * channels * 3, channels * 3, 24))
+        f.write(b'data' + struct.pack('<I', len(data)) + bytes(data))
+    return path
+
+def write_all(folder):
+    os.makedirs(folder, exist_ok=True)
+    made = {}
+    made['a2'] = write_nam(folder + '/a2.nam', a2(seed=1, name='Script A2 one'))
+    made['a2b'] = write_nam(folder + '/a2b.nam', a2(seed=2, name='Script A2 two', loudness=-14.0))
+    for shape in A1_SHAPES:
+        made['a1_' + shape] = write_nam(folder + '/a1_%s.nam' % shape, a1(shape, seed=3, name='Script A1 ' + shape))
+    made['a1_44k'] = write_nam(folder + '/a1_44k.nam', a1('nano', seed=4, name='Script 44.1 kHz', sample_rate=44100))
+    # for the engine's checks (Tests/amp_engine.py): one that says it was captured with its speaker, one far too heavy
+    # to play live, one whose output is not numbers, and files that are not what their names say
+    made['speaker'] = write_nam(folder + '/speaker.nam', a2(seed=5, name='Script with speaker', gear_type='amp_cab'))
+    made['heavy'] = write_nam(folder + '/heavy.nam', a1('heavy', seed=6, name='Script heavy'))
+    made['wild'] = write_nam(folder + '/wild.nam', a1('nano', seed=7, name='Script wild', spread=1.0e30))
+    for name in ('junk.nam', 'junk.wav', 'notes.txt'):
+        with open(folder + '/' + name, 'w') as f: f.write('This is not an amp sound and not a cab.\n')
+        made[name.replace('.', '_')] = folder + '/' + name
+    made['cab'] = write_cab(folder + '/cab.wav', seed=1)
+    made['cab2'] = write_cab(folder + '/cab2.wav', seed=2, samples=4096)
+    made['cab_long'] = write_cab(folder + '/cab_long.wav', seed=3, samples=24000)
+    return made
+
+if __name__ == '__main__':
+    if len(sys.argv) != 2: sys.exit(__doc__ or 'python3 Tests/amp_models.py <folder>')
+    for name, path in write_all(sys.argv[1]).items(): print(name, path, os.path.getsize(path))

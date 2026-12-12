@@ -10,6 +10,7 @@
 #include "PluginEditors.h"
 
 namespace studio { class Studio; }
+namespace amp { class Library; }
 
 enum class InstrumentType { drums, guitar, bass, keys, vocals };
 constexpr int noAmp = 3;   // the value of Member::amp that means "show no amp"
@@ -1046,6 +1047,7 @@ public:
     String describeLevels() const;       // developer aid: each member's output level and the master's
     void saveIfDirty()                   { if (dirty) save(); }
     File dataFolder() const              { return dataDir; }   // where this copy keeps its settings
+    amp::Library& ampSounds()            { return *amps; }     // the built-in amp's sound files (Amp.h)
     void save();
 
     /** A scene is a named snapshot of the whole band: who is in it, what each of them is playing,
@@ -1141,6 +1143,13 @@ private:
     bool bringStoredVelocityUpToDate (XmlElement& sessionOrLibrary, const File& itsFile);
 
     File dataDir;
+
+    /*  Neural Amp Modeler, built in (Amp.h, docs/nam-plan.md): its sound files, `<data folder>/Amps/`. Declared before
+        the format manager and the graph, so it is still here when the last amp in the graph goes. The amp is a
+        plugin of a format of our own ("Live Room") in `formatManager`; it is not in `knownPlugins` (nothing is
+        scanned for it, and that list is written to plugins.xml and offered to the Studio's tracks):
+        `pluginChoices` puts it first for guitars and basses. */
+    std::unique_ptr<amp::Library> amps;
     AudioPluginFormatManager formatManager;
     VST3PluginFormat* vst3 = nullptr;
 

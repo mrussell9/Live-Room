@@ -3,6 +3,7 @@
 #include "PluginParameters.h"
 #include "SuperiorState.h"
 #include "Presets.h"
+#include "Amp.h"
 
 String instrumentLabel (InstrumentType t)
 {
@@ -778,6 +779,10 @@ Engine::Engine()
             old.moveFileTo (dataDir);
 
     dataDir.createDirectory();
+
+    // Neural Amp Modeler, built in: its sound files, and the format that makes it (Amp.h)
+    amps = std::make_unique<amp::Library> (dataDir.getChildFile ("Amps"));
+    formatManager.addFormat (std::make_unique<amp::Format> (*amps));
 
     auto format = std::make_unique<VST3PluginFormat>();
     vst3 = format.get();
@@ -1872,6 +1877,11 @@ Array<PluginDescription> Engine::pluginChoices (InstrumentType type, int* madeFo
     const auto byName = [] (const auto& a, const auto& b) { return a.name.compareIgnoreCase (b.name) < 0; };
     std::sort (made.begin(), made.end(), byName);
     std::sort (others.begin(), others.end(), byName);
+
+    // Neural Amp Modeler, built in: first for guitars and basses, because it is always there (docs/nam-plan.md 8a).
+    // It models amps, so voices, keys and drums are not offered it.
+    if (type == InstrumentType::guitar || type == InstrumentType::bass)
+        made.insert (0, amp::description());
 
     if (madeFor != nullptr)
         *madeFor = made.size();

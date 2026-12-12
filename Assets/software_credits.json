@@ -1,0 +1,51 @@
+{
+ "note": "Software built into Live Room whose licences ask for a notice. Written by hand; read by the Credits window (Source/Credits.cpp). The versions are the ones pinned in third_party/ (README.md).",
+ "software": [
+  {
+   "what": "Runs the amp sounds",
+   "title": "NeuralAmpModelerCore 0.6.2",
+   "author": "Steven Atkinson and contributors",
+   "licence": "MIT License",
+   "licenceUrl": "https://github.com/sdatkinson/NeuralAmpModelerCore/blob/v0.6.2/LICENSE",
+   "source": "https://github.com/sdatkinson/NeuralAmpModelerCore",
+   "changed": null,
+   "notice": [
+    "MIT License",
+    "Copyright (c) 2023 Steven Atkinson",
+    "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:",
+    "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.",
+    "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+   ]
+  },
+  {
+   "what": "Reads the amp sound files",
+   "title": "JSON for Modern C++ 3.12.0",
+   "author": "Niels Lohmann",
+   "licence": "MIT License",
+   "licenceUrl": "https://github.com/nlohmann/json/blob/v3.12.0/LICENSE.MIT",
+   "source": "https://github.com/nlohmann/json",
+   "changed": null,
+   "notice": [
+    "MIT License",
+    "Copyright (c) 2013-2025 Niels Lohmann",
+    "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:",
+    "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.",
+    "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+   ]
+  },
+  {
+   "what": "The arithmetic behind the amp",
+   "title": "Eigen",
+   "author": "the Eigen authors",
+   "licence": "Mozilla Public License 2.0",
+   "licenceUrl": "https://www.mozilla.org/MPL/2.0/",
+   "source": "https://gitlab.com/libeigen/eigen",
+   "changed": null,
+   "notice": [
+    "Eigen is used unchanged, at commit bc3b39870ecb690a623a3f49149a358b95c5781d. Its source code is available at the address above.",
+    "This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/."
+   ]
+  }
+ ],
+ "title": "The amp"
+}

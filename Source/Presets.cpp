@@ -1,4 +1,5 @@
 #include "Presets.h"
+#include "Amp.h"
 
 namespace presets
 {
@@ -162,6 +163,15 @@ Array<Preset> listFor (const String& pluginName)
 {
     Array<Preset> list;
 
+    // Neural Amp Modeler, built in: its presets are files of ours, the band's own (Amp.h)
+    if (pluginName == amp::pluginName)
+    {
+        for (const auto& preset : amp::presetFiles())
+            list.add ({ preset.name, preset.group, preset.file });
+
+        return list;
+    }
+
     for (const auto& root : { File ("/Library/Audio/Presets/Neural DSP"),
                               File::getSpecialLocation (File::userHomeDirectory).getChildFile ("Library/Audio/Presets/Neural DSP") })
         if (const auto folder = root.getChildFile (pluginName); pluginName.isNotEmpty() && folder.isDirectory())
@@ -234,6 +244,20 @@ Status statusOf (AudioProcessor& processor, const Array<Preset>& list)
 {
     Status status;
 
+    // Neural Amp Modeler, built in: its settings name the preset they came from (it has no pages in its settings)
+    if (auto* own = dynamic_cast<amp::Processor*> (&processor))
+    {
+        for (int i = 0; i < list.size(); ++i)
+            if (list.getReference (i).name == own->presetName())
+            {
+                status.index = i;
+                status.edited = amp::presetEdited (*own, list.getReference (i).file);
+                break;
+            }
+
+        return status;
+    }
+
     if (list.isEmpty())
         return status;
 
@@ -261,6 +285,9 @@ Status statusOf (AudioProcessor& processor, const Array<Preset>& list)
 
 bool load (AudioProcessor& processor, const Preset& preset)
 {
+    if (auto* own = dynamic_cast<amp::Processor*> (&processor))   // Neural Amp Modeler, built in
+        return amp::loadPreset (*own, preset.file);
+
     MemoryBlock data;
 
     if (! preset.file.loadFileAsData (data))

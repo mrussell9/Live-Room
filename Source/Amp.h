@@ -1,0 +1,255 @@
+#pragma once
+
+#include <JuceHeader.h>
+
+/** Live Room's own amp (docs/nam-plan.md): the Neural Amp Modeler engine built in, shown as "Neural Amp Modeler", hosted
+    exactly like a plugin. A third plugin format inside the app (`amp::Format`, named "Live Room") offers one plugin,
+    `amp::Processor`: mono in, mono out, no MIDI, no added delay at 48 kHz. Everything built for plugins (the plugin
+    list, kept settings, scenes, saved players, wet and dry takes, the phones' parameters) works on it unchanged.
+
+    The signal, in order:  input meter -> the gate listens (to the clean input) -> boost pedal (clean gain and a low
+    cut) -> Gain (the level going into the amp sound) -> the amp sound (a .nam model), its steady offset taken out
+    and its loudness evened out -> the gate closes here -> Bass, Middle, Treble, Presence (our own equaliser) ->
+    the cab (a .wav response, juce::dsp::Convolution) -> Volume -> Output -> output meter.
+
+    Sounds are files (`amp::Library`): an amp sound is a .nam, a cab is a .wav, and the amp's settings name each by
+    the SHA-256 of its contents, with the name people see beside it. The settings never hold the sound itself.
+
+    Real-time rules (docs/realtime-rules.md; docs/nam-plan.md 2.5): a model or a cab is read, built, sized and freed
+    on the amp's loader thread only. It reaches the audio thread through one atomic pointer (`incoming`), is taken at
+    the start of a block, and the one it replaces leaves through another (`outgoing`) for the loader to free. The
+    audio thread takes no lock, allocates nothing and frees nothing. Only Amp.cpp sees NeuralAmpModelerCore.
+*/
+namespace amp
+{
+struct LoaderHeld;
+
+/*  What people see (the owner, 2026-12-12): "Neural Amp Modeler" in the plugin list, on the Sound card, on phones and
+    in anything said about it; "NAM" only where space is tight; under the name, in grey, "Built in · plays .nam amp
+    sounds" (the description's maker line, which is where the plugin list takes its grey line from). No other name
+    for it is shown anywhere. A saved band knows it by the format's name and the number, never by these words. */
+inline constexpr const char* formatName = "Live Room";
+inline constexpr const char* pluginName = "Neural Amp Modeler";
+inline constexpr const char* shortName = "NAM";
+inline constexpr const char* makerLine = "Built in \xc2\xb7 plays .nam amp sounds";   // (UTF-8)
+inline constexpr const char* pluginIdentifier = "amp";      // (the description's "file": there is none)
+inline constexpr int pluginUid = 0x4c52416d;                 // "LRAm"
+
+/** The one plugin this format offers, as Live Room describes any plugin. */
+PluginDescription description();
+bool isAmp (const PluginDescription&);
+
+/** Full or Lite, for every amp in the app (docs/nam-plan.md 2.6: one rule for the whole band, decided by the engine,
+    no control for a player). Only sounds that hold both sizes (the A2 kind) change; the others play as they are.
+    Applies to sounds loaded from now on. Message thread. */
+enum class Quality { full, lite };
+void setQuality (Quality);
+Quality quality();
+
+//==============================================================================
+/** One sound file known to Live Room. */
+struct Sound
+{
+    String id;                     // SHA-256 of the file's contents, 64 hex characters: what settings name it by
+    String name;                   // what people see
+    bool cab = false;              // a cab (.wav) and not an amp sound (.nam)
+    bool includesSpeaker = false;  // an amp sound that says it was captured with its speaker: the cab is switched off for it
+    int64 bytes = 0;
+};
+
+/** What the loader found out about a file a player wants to add. */
+struct Added
+{
+    bool ok = false;
+    String error;                  // one plain sentence when refused
+    String detail;                 // what the engine itself said, for a log or a test; never shown
+    Sound sound;
+    double costPercent = 0.0;      // an amp sound: one of it, as a share of real time on this Mac (blocks of 64 at 48 kHz)
+};
+
+/** The sound files: players' own, in `<data folder>/Amps/`, each named by its fingerprint, with `index.xml` beside them
+    for the names people gave them. Message thread only, except that the checking and copying of a new file is done on
+    the amp's loader thread (never while it would be heard, and never on the message thread: it takes a moment). */
+class Library
+{
+public:
+    explicit Library (const File& folder);
+    ~Library();
+
+    /** Amp sounds or cabs, by name. */
+    Array<Sound> sounds (bool cabs) const;
+    std::optional<Sound> find (const String& id) const;
+    File fileOf (const Sound&) const;
+    File folder() const   { return dir; }
+
+    /** Checks a file a player chose and, if it is one Live Room can play live, copies it in under its fingerprint.
+        Accepted: an amp sound Neural Amp Modeler's engine can read, mono, made for 48 kHz, and light enough
+        (`heaviestPercent`); a cab that is a readable .wav. `done` is called on the message thread. A file already here
+        is not an error: it answers with the sound as it is known. */
+    void add (const File& file, const String& name, std::function<void (Added)> done);
+
+    /** The same, done here and now, for a caller that may wait and has no message loop to be called back on (a
+        command-line check). Tens of milliseconds: not for the message thread of the running app. */
+    Added addNow (const File& file, const String& name);
+
+    /** An amp sound costing more of real time than this, alone, is refused ("too heavy to play live with a whole
+        band"). Set from phase 0's numbers (docs/nam-plan.md 2.6). */
+    static constexpr double heaviestPercent = 12.0;
+
+    std::function<void()> onChange;   // a sound was added
+
+private:
+    void read();
+    void write() const;
+    Added accept (Added);
+    File dir;
+    Array<Sound> all;
+    std::unique_ptr<LoaderHeld> held;   // (the amp's loader thread, kept running while there is a library)
+    JUCE_DECLARE_WEAK_REFERENCEABLE (Library)
+    JUCE_DECLARE_NON_COPYABLE (Library)
+};
+
+//==============================================================================
+/** The amp. Parameters are ordinary plugin parameters (groups Levels, Pedals, Amp, Cab), so the phones' /params,
+    /values and `param` reach them as they reach any plugin's. The amp sound and the cab are not parameters (a list
+    that grows cannot be one): `setAmpSound`, `setCab`. */
+class Processor final : public AudioPluginInstance
+{
+public:
+    explicit Processor (Library&);
+    ~Processor() override;
+
+    //==============================================================================
+    // Message thread.
+
+    /** Chooses the amp sound (an empty id: none, and the instrument is heard without an amp, through the tone controls
+        and the cab). A sound that is not in the library leaves the instrument silent and `status()` says so; the
+        settings keep naming it. Loading happens on the loader thread; the change is heard as a 20 ms dip. */
+    void setAmpSound (const String& id);
+    void setCab (const String& id);
+
+    struct Chosen { String id, name; bool missing = false; };
+    Chosen ampSound() const   { return amp; }
+    Chosen cab() const        { return cabChosen; }
+
+    /** What the amp is doing about its sounds, for whoever shows it: empty when all is well. */
+    String status() const;
+
+    /** True while a sound asked for has not reached the audio thread yet (loading, or no audio running). */
+    bool isLoading() const;
+
+    /** Whether the amp sound was built at its smaller size (`setQuality`; only sounds that hold two sizes have one). */
+    bool playsLite() const;
+
+    /** The preset the settings were loaded from, if any (kept in the state; `presets::statusOf` reads it). */
+    String presetName() const                 { return preset; }
+    void setPresetName (const String& name)   { preset = name; }
+
+    /** Peaks since the last call, for the page's meters (one reader, as every meter: realtime-rules 3.1). */
+    float readInputPeak()    { return inputPeak.exchange (0.0f); }
+    float readOutputPeak()   { return outputPeak.exchange (0.0f); }
+
+    /** Blocks in which the amp sound gave numbers that are not finite and silence was sent in their place. */
+    int badBlocks() const    { return bad.load(); }
+
+    /** How many times an amp sound or a cab has been taken by the audio thread (tests). */
+    int swapsDone() const    { return swaps.load(); }
+
+    //==============================================================================
+    void fillInPluginDescription (PluginDescription&) const override;
+    const String getName() const override                    { return pluginName; }
+    void prepareToPlay (double sampleRate, int blockSize) override;
+    void releaseResources() override;
+    void reset() override;
+    void processBlock (AudioBuffer<float>&, MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
+    double getTailLengthSeconds() const override             { return 0.2; }
+    bool acceptsMidi() const override                        { return false; }
+    bool producesMidi() const override                       { return false; }
+    AudioProcessorEditor* createEditor() override            { return nullptr; }   // (its page is phase 5: until then JUCE's list of its parameters)
+    bool hasEditor() const override                          { return false; }
+    int getNumPrograms() override                            { return 1; }
+    int getCurrentProgram() override                         { return 0; }
+    void setCurrentProgram (int) override                    {}
+    const String getProgramName (int) override               { return {}; }
+    void changeProgramName (int, const String&) override     {}
+    void getStateInformation (MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    /** The settings as XML (what the state holds), and back. `setState` loads sounds only when they differ. */
+    std::unique_ptr<XmlElement> createState() const;
+    bool setState (const XmlElement&);
+
+    struct Impl;
+
+private:
+    void request (bool cabToo, bool ampToo);
+    void chooseAmp (const String& id, const String& savedName, bool byPerson);
+    void chooseCab (const String& id, const String& savedName);
+
+    Library& library;
+    Chosen amp, cabChosen;
+    String preset;
+    std::unique_ptr<Impl> impl;
+    std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
+    std::atomic<int> bad { 0 }, swaps { 0 };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)
+};
+
+//==============================================================================
+/** The format: one plugin, nothing scanned, nothing on disk. */
+class Format final : public AudioPluginFormat
+{
+public:
+    explicit Format (Library& l) : library (l) {}
+
+    String getName() const override                                                    { return formatName; }
+    void findAllTypesForFile (OwnedArray<PluginDescription>&, const String&) override;
+    bool fileMightContainThisPluginType (const String& identifier) override           { return identifier == pluginIdentifier; }
+    String getNameOfPluginFromIdentifier (const String&) override                      { return pluginName; }
+    bool pluginNeedsRescanning (const PluginDescription&) override                     { return false; }
+    bool doesPluginStillExist (const PluginDescription&) override                      { return true; }
+    bool canScanForPlugins() const override                                            { return false; }
+    bool isTrivialToScan() const override                                              { return true; }
+    StringArray searchPathsForPlugins (const FileSearchPath&, bool, bool) override     { return {}; }
+    FileSearchPath getDefaultLocationsToSearch() override                              { return {}; }
+
+private:
+    void createPluginInstance (const PluginDescription&, double, int, PluginCreationCallback) override;
+    bool requiresUnblockedMessageThreadDuringCreation (const PluginDescription&) const override   { return false; }
+    Library& library;
+};
+
+//==============================================================================
+/** Presets: files of ours in `<data folder>/Amp presets/`, each the amp's settings with a name. `presets::listFor`,
+    `statusOf` and `load` (Source/Presets.cpp) call these for this plugin. */
+struct PresetFile { String name, group; File file; };
+Array<PresetFile> presetFiles();
+/** Which of them the amp is on (-1: none), and whether a setting has been changed since. */
+void presetStatus (Processor&, const Array<PresetFile>&, int& index, bool& edited);
+/** Whether the amp's settings differ from that preset's file in anything but the preset's name. */
+bool presetEdited (Processor&, const File&);
+bool loadPreset (Processor&, const File&);
+/** Writes the amp's settings as a preset of that name (replacing one of the same name) and marks the amp as on it. */
+bool savePreset (Processor&, const String& name);
+/** `<data folder>/Amp presets`, beside the library's folder (set when the library is made). */
+File presetFolder();
+
+//==============================================================================
+/*  For test copies only (Source/Remote.cpp asks for these only where LIVEROOM_DATA_DIR is set; Tests/amp_band.py).
+    The phones' own commands for amp sounds and cabs are phase 6 (docs/nam-plan.md 2.8) and are not these.
+    `testCommand`: {a: "ampAdd", file, name} adds a file to the library; {a: "ampSound", sound} and {a: "cabSound",
+    sound} choose by fingerprint ("" for none); {a: "ampPreset", name} saves the settings as a preset; {a: "ampLite",
+    on} plays sounds loaded from now on at Lite. True if the amp's settings changed (the caller marks the band as
+    changed). `testDescribe`: the library, the last file added and what was said about it, and this amp as it is. */
+bool testCommand (Library&, Processor*, const var& command);
+String testDescribe (Library&, Processor*);
+
+//==============================================================================
+/** `--test-amp <folder of sounds> <report.json>` (test copies; Tests/amp_engine.py): the amp run offline, with no audio
+    device, no window and no sound: loads, swaps under a tone, cab changes, heap calls on the processing thread, the
+    settings there and back, and what it costs. Returns a problem, or nothing. */
+String runOfflineTests (const File& sounds, const File& report);
+}

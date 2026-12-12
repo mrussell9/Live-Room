@@ -56,6 +56,43 @@ public:
         addText (closing, ui::small(), ui::text3, 18);
         y += 16;
         plain = intro + "\n\n" + plain + closing + "\n";
+
+        // Software built in whose licences ask for their notice to be shown (Assets/software_credits.json): the
+        // Neural Amp Modeler engine and what it is made with (Design/07-built-in-amp.md A10). After the room's
+        // credits, with each notice in full (the spec's disclosure for the licence text is the ux-designer's to add).
+        const auto software = JSON::parse (String::createStringFromData (BinaryData::software_credits_json, BinaryData::software_credits_jsonSize));
+
+        if (auto* list = software["software"].getArray(); list != nullptr && ! list->isEmpty())
+        {
+            const auto title = software["title"].toString();   // ("The amp": Design/07-built-in-amp.md A10)
+            addText (title, ui::heading(), ui::text1, 22);
+            plain << "\n" << title << "\n\n";
+
+            for (auto& item : *list)
+            {
+                addText (item["what"].toString(), ui::strong(), ui::text1, 18);
+                addText (item["title"].toString() + " by " + item["author"].toString(), ui::small(), ui::text2, 16);
+                auto x = 16;
+                x = addLink (item["licence"].toString(), item["licenceUrl"].toString(), x);
+                addLink ("Source", item["source"].toString(), x + 8);
+                y += 18 + 4;
+                plain << item["what"].toString() << "\n" << item["title"].toString() << " by " << item["author"].toString() << "\n"
+                      << item["licence"].toString() << " " << item["licenceUrl"].toString() << "\nSource: " << item["source"].toString() << "\n";
+
+                if (auto* notice = item["notice"].getArray())
+                    for (auto& line : *notice)
+                    {
+                        addText (line.toString(), ui::small(), ui::text3, 16);
+                        y += 4;
+                        plain << line.toString() << "\n";
+                    }
+
+                y += 8;
+                plain << "\n";
+            }
+
+            y += 8;
+        }
         setSize (520, y);
     }
 

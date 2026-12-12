@@ -1,0 +1,1611 @@
+#include "Amp.h"
+
+#include <CommonCrypto/CommonDigest.h>
+#include <pthread/qos.h>
+#include <deque>
+#include <filesystem>
+#include <mutex>
+
+// NeuralAmpModelerCore (MIT) and Eigen (MPL-2.0), in third_party/, pinned (docs/nam-plan.md 2.2). Seen by this file only.
+#include "NAM/dsp.h"       // (found as system headers: CMakeLists.txt)
+#include "NAM/get_dsp.h"
+#include "NAM/slimmable.h"
+#include "NAM/activations.h"
+
+namespace amp
+{
+namespace
+{
+//==============================================================================
+constexpr int pieceSize = 64;            // the amp works in pieces of at most this many samples, whatever the device's block
+constexpr double modelRate = 48000.0;    // amp sounds are made for this rate; at any other device rate the amp is silent and says so
+constexpr double swapFadeSeconds = 0.010;
+constexpr double loudnessTargetDb = -18.0;
+constexpr double longestCabSeconds = 0.2;
+
+std::atomic<int> qualityNow { (int) Quality::full };
+File presetDir;   // (message thread: set when the library is made)
+
+bool sameRate (double a, double b)   { return std::abs (a - b) < 0.5; }
+
+String fingerprintOf (const MemoryBlock& data)
+{
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256 (data.getData(), (CC_LONG) data.getSize(), digest);
+    return String::toHexString (digest, CC_SHA256_DIGEST_LENGTH, 0);
+}
+
+//==============================================================================
+/*  An amp sound ready to play, or one of the two things that stand where one would: nothing chosen (the instrument
+    passes clean) and a sound that cannot be played (silence). Built and freed on the loader thread; between those it
+    belongs to the audio thread. The one place NeuralAmpModelerCore is called. */
+struct Model
+{
+    enum class Kind { clean, silent, nam };
+    Kind kind = Kind::silent;
+    std::unique_ptr<nam::DSP> dsp;
+    float gain = 1.0f;       // evens out how loud amp sounds are (their own loudness figure against loudnessTargetDb)
+    double rate = modelRate;
+
+    // An amp sound may sit a little off zero (a steady offset nobody hears until it is switched on or off, when it is
+    // a thump): taken out after the model by a 10 Hz high-pass, as the NAM plugin does. It starts where the model
+    // rests, measured when the model was loaded, so a new sound comes in without a step.
+    float dcIn = 0.0f, dcOut = 0.0f;
+    static constexpr float dcKeep = 0.99869f;   // 1 - 2 pi 10 / 48000
+
+    // n <= pieceSize. No allocation, no lock: Core's process() was measured so (Tests/amp_bench.py, heap calls 0).
+    void process (float* in, float* out, int n) noexcept
+    {
+        if (kind == Kind::nam)
+        {
+            dsp->process (&in, &out, n);
+
+            for (int i = 0; i < n; ++i)
+            {
+                const auto x = out[i];
+                dcOut = x - dcIn + dcKeep * dcOut;
+                dcIn = x;
+                out[i] = dcOut;
+            }
+
+            if (! std::isfinite (dcOut))   // (a bad number must not stay in the filter: the amp answers it with silence)
+                dcIn = dcOut = 0.0f;
+        }
+        else if (kind == Kind::clean)
+        {
+            FloatVectorOperations::copy (out, in, n);
+        }
+        else
+        {
+            FloatVectorOperations::clear (out, n);
+        }
+    }
+
+    // Loader thread, once, after the model is sized and warm: where it rests with nothing played.
+    void findRest()
+    {
+        float in[pieceSize] = {}, out[pieceSize] = {};
+        float* inP = in;
+        float* outP = out;
+
+        for (int i = 0; i < 4; ++i)
+            dsp->process (&inP, &outP, pieceSize);
+
+        dcIn = std::isfinite (out[pieceSize - 1]) ? out[pieceSize - 1] : 0.0f;
+        dcOut = 0.0f;
+    }
+};
+
+struct Loaded
+{
+    std::unique_ptr<nam::DSP> dsp;
+    String error, name;
+    bool includesSpeaker = false, lite = false;   // lite: it holds two sizes and the smaller one was asked for
+    double expectedRate = modelRate;
+};
+
+/*  Reads a .nam and sizes it for pieces of pieceSize at 48 kHz, warmed up. Loader thread (or a test's own thread):
+    it reads a file, allocates and takes milliseconds. */
+Loaded loadNam (const File& file, bool lite)
+{
+    Loaded result;
+
+    try
+    {
+        nam::dspData data;
+        nam::DspLoadOptions options;
+        options.prewarm = false;   // (warmed once, below, at the size it will run at)
+        auto dsp = nam::get_dsp (std::filesystem::path (file.getFullPathName().toStdString()), data, options);
+
+        if (dsp == nullptr)
+        {
+            result.error = "unreadable";
+            return result;
+        }
+
+        if (dsp->NumInputChannels() != 1 || dsp->NumOutputChannels() != 1)
+        {
+            result.error = "channels";
+            return result;
+        }
+
+        result.expectedRate = dsp->GetExpectedSampleRate() > 0.0 ? dsp->GetExpectedSampleRate() : modelRate;
+
+        if (data.metadata.is_object())
+        {
+            if (auto found = data.metadata.find ("gear_type"); found != data.metadata.end() && found->is_string())
+                result.includesSpeaker = String (found->get<std::string>()).containsIgnoreCase ("cab");
+
+            if (auto found = data.metadata.find ("name"); found != data.metadata.end() && found->is_string())
+                result.name = String (CharPointer_UTF8 (found->get<std::string>().c_str())).trim();
+        }
+
+        if (auto* slim = dynamic_cast<nam::SlimmableModel*> (dsp.get()))
+        {
+            slim->SetSlimmableSize (lite ? 0.0 : 1.0);   // (not real-time safe, says Core: here, before it is ever played)
+            result.lite = lite;
+        }
+
+        dsp->SetPrewarmOnReset (true);
+        dsp->Reset (modelRate, pieceSize);
+        result.dsp = std::move (dsp);
+    }
+    catch (const std::exception& e)
+    {
+        result.dsp.reset();
+        result.error = String ("unreadable: ") + e.what();
+    }
+    catch (...)
+    {
+        result.dsp.reset();
+        result.error = "unreadable";
+    }
+
+    return result;
+}
+
+float loudnessGainOf (nam::DSP& dsp)
+{
+    if (! dsp.HasLoudness())
+        return 1.0f;
+
+    return jlimit (0.05f, 20.0f, (float) Decibels::decibelsToGain (loudnessTargetDb - dsp.GetLoudness()));
+}
+
+/*  What one of this model costs, as a share of real time at 48 kHz in pieces of 64: the quietest of a few short
+    runs (the Mac is never idle, and a run that was pushed aside says nothing about the model). Half a second of
+    noise goes through it on the way: `finite` says whether everything that came out was a number. */
+double costPercentOf (nam::DSP& dsp, bool& finite)
+{
+    // (measured as the audio thread would run it, on the fast cores, whatever thread asks: the loader is a low
+    //  priority thread, which macOS keeps on the slow cores, where the same sound costs twice as much)
+    auto* raised = pthread_override_qos_class_start_np (pthread_self(), QOS_CLASS_USER_INTERACTIVE, 0);
+    const ScopeGuard lower { [raised] { if (raised != nullptr) pthread_override_qos_class_end_np (raised); } };
+    finite = true;
+    float in[pieceSize], out[pieceSize];
+    float* inP = in;
+    float* outP = out;
+    Random random (7);
+    auto best = 1.0e9;
+
+    for (int run = 0; run < 5; ++run)
+    {
+        const auto blocks = 120;
+        std::vector<double> times;
+        times.reserve ((size_t) blocks);
+
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (auto& x : in)
+                x = (random.nextFloat() - 0.5f) * 0.2f;
+
+            const auto t0 = Time::getHighResolutionTicks();
+            dsp.process (&inP, &outP, pieceSize);
+            times.push_back (Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - t0));
+
+            for (auto y : out)
+                finite = finite && std::isfinite (y);
+        }
+
+        std::sort (times.begin(), times.end());
+        best = jmin (best, times[times.size() / 2]);
+    }
+
+    return 100.0 * best / (pieceSize / modelRate);
+}
+
+/*  A cab's response, read from its file: one channel, at the file's own rate (the convolution brings it to the
+    device's), no longer than longestCabSeconds, scaled so that the cab neither adds nor takes level from a broad
+    signal (its energy is 1). `none`: no cab chosen, the convolution is passed by. */
+struct CabResponse
+{
+    AudioBuffer<float> samples;
+    double rate = modelRate;
+    bool none = true;
+};
+
+std::unique_ptr<CabResponse> loadCab (const File& file, String& error)
+{
+    AudioFormatManager formats;
+    formats.registerFormat (new WavAudioFormat(), true);
+    std::unique_ptr<AudioFormatReader> reader (formats.createReaderFor (file));
+
+    if (reader == nullptr || reader->lengthInSamples <= 0 || reader->numChannels < 1 || reader->sampleRate <= 0.0)
+    {
+        error = "unreadable";
+        return nullptr;
+    }
+
+    auto cab = std::make_unique<CabResponse>();
+    cab->rate = reader->sampleRate;
+    const auto length = (int) jmin ((int64) (longestCabSeconds * reader->sampleRate), reader->lengthInSamples);
+    AudioBuffer<float> whole ((int) reader->numChannels, length);
+    reader->read (&whole, 0, length, 0, true, true);
+    cab->samples.setSize (1, length);
+    cab->samples.copyFrom (0, 0, whole, 0, 0, length);   // (the first channel: a cab file is one microphone)
+
+    if (reader->lengthInSamples > length)   // (cut short: eased out over its last 5 ms, so the cut is not a click)
+    {
+        const auto fade = jmin (length, (int) (0.005 * reader->sampleRate));
+        cab->samples.applyGainRamp (0, length - fade, fade, 1.0f, 0.0f);
+    }
+
+    auto energy = 0.0;
+    auto finite = true;
+
+    for (int i = 0; i < length; ++i)
+    {
+        const auto v = (double) cab->samples.getSample (0, i);
+        finite = finite && std::isfinite (v);
+        energy += v * v;
+    }
+
+    if (! finite || energy < 1.0e-12)
+    {
+        error = "silent";
+        return nullptr;
+    }
+
+    cab->samples.applyGain ((float) (1.0 / std::sqrt (energy)));
+    cab->none = false;
+    return cab;
+}
+
+//==============================================================================
+/*  How a model or a cab crosses threads (docs/nam-plan.md 2.5). The loader thread puts a finished one in `incoming`.
+    The audio thread, at the start of a block and only when `outgoing` is empty, takes it; what it replaces goes into
+    `outgoing`; the loader empties `outgoing` and frees it. The audio thread never frees and never waits: if the
+    loader has not emptied `outgoing` yet, the next change waits for a later block. */
+template <typename Thing>
+struct Slot
+{
+    std::atomic<Thing*> incoming { nullptr }, outgoing { nullptr };
+
+    ~Slot()
+    {
+        delete incoming.load();
+        delete outgoing.load();
+    }
+
+    void freeOutgoing()   { delete outgoing.exchange (nullptr, std::memory_order_acq_rel); }
+};
+
+/*  Shared by one amp and the loader's work for it, so that work finishing after the amp has gone has somewhere to
+    put its result (it is freed with the last holder). */
+struct Exchange
+{
+    Slot<Model> model;
+    Slot<CabResponse> cab;
+
+    // Between the loader thread and the message thread only, never the audio thread: a load that was overtaken by a
+    // later request, or by a change of the device's rate, is dropped instead of published.
+    std::mutex publishing;
+    int modelSerial = 0, cabSerial = 0;
+
+    std::atomic<int> working { 0 };          // loads asked for and not yet finished
+    std::atomic<bool> modelFailed { false }, cabFailed { false };   // the file is here and could not be read
+    std::atomic<bool> lite { false };        // the amp sound last built was built at its smaller size
+};
+
+/*  The amp's own thread, one for the app, low priority: reads and builds models and cabs, checks files a player adds,
+    and frees what the audio thread has done with. */
+class Loader final : private Thread
+{
+public:
+    Loader() : Thread ("Live Room amp loader")
+    {
+        // As the NAM plugin does: the older amp sounds cost about a third less. One switch for the whole of Core,
+        // thrown once, here, before any model is built or played (it is not safe to throw beside either).
+        static std::once_flag once;
+        std::call_once (once, [] { nam::activations::Activation::enable_fast_tanh(); });
+        startThread (Thread::Priority::low);
+    }
+
+    ~Loader() override
+    {
+        signalThreadShouldExit();
+        wake.signal();
+        stopThread (10000);
+    }
+
+    void add (std::function<void()> job)
+    {
+        {
+            const std::lock_guard<std::mutex> guard (lock);
+            jobs.push_back (std::move (job));
+        }
+
+        wake.signal();
+    }
+
+    void watch (const std::shared_ptr<Exchange>& exchange)
+    {
+        const std::lock_guard<std::mutex> guard (lock);
+        watched.push_back (exchange);
+    }
+
+    /** Called by the message thread after it has published something or asked for a load: for the next few seconds
+        the loader looks every 20 ms for what the audio thread has handed back. */
+    void expectReturns()
+    {
+        lookUntil.store (Time::getMillisecondCounter() + 4000);
+        wake.signal();
+    }
+
+    dsp::ConvolutionMessageQueue cabQueue { 256 };   // one background thread for every amp's convolution (JUCE's own)
+
+private:
+    void run() override
+    {
+        while (! threadShouldExit())
+        {
+            const auto busy = (int32) (lookUntil.load() - Time::getMillisecondCounter()) > 0;
+            wake.wait (busy ? 20 : 1000);
+
+            for (;;)
+            {
+                std::function<void()> job;
+
+                {
+                    const std::lock_guard<std::mutex> guard (lock);
+
+                    if (jobs.empty())
+                        break;
+
+                    job = std::move (jobs.front());
+                    jobs.pop_front();
+                }
+
+                job();
+                sweep();   // (between jobs too: a returned model is not kept waiting behind a slow file)
+
+                if (threadShouldExit())
+                    return;
+            }
+
+            sweep();
+        }
+    }
+
+    void sweep()
+    {
+        std::vector<std::shared_ptr<Exchange>> alive;
+
+        {
+            const std::lock_guard<std::mutex> guard (lock);
+            watched.erase (std::remove_if (watched.begin(), watched.end(), [] (const auto& w) { return w.expired(); }), watched.end());
+
+            for (auto& w : watched)
+                if (auto e = w.lock())
+                    alive.push_back (std::move (e));
+        }
+
+        for (auto& e : alive)
+        {
+            e->model.freeOutgoing();
+            e->cab.freeOutgoing();
+        }
+    }
+
+    std::mutex lock;
+    std::deque<std::function<void()>> jobs;
+    std::vector<std::weak_ptr<Exchange>> watched;
+    WaitableEvent wake;
+    std::atomic<uint32> lookUntil { 0 };
+};
+
+//==============================================================================
+// Plain filters, written here: a biquad in the transposed second form. New coefficients are not jumped to: they are
+// glided to, a little each sample, over the piece that follows (`over`), so a knob turned while a note rings makes
+// no step in the sound. The first coefficients after `fresh()` are taken at once (nothing is playing through it yet).
+struct Biquad
+{
+    float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f, z1 = 0.0f, z2 = 0.0f;
+    float to[5] = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f }, by[5] = {};
+    int over = 0, left = 0;
+    bool taken = false;
+
+    void clear()   { z1 = z2 = 0.0f; }
+    void fresh()   { taken = false; left = 0; clear(); }
+
+    // the samples the next new coefficients are glided over (the piece about to be made)
+    void glideOver (int samples)   { over = samples; }
+
+    forcedinline float tick (float x) noexcept
+    {
+        if (left > 0)
+        {
+            if (--left == 0)   { b0 = to[0]; b1 = to[1]; b2 = to[2]; a1 = to[3]; a2 = to[4]; }
+            else               { b0 += by[0]; b1 += by[1]; b2 += by[2]; a1 += by[3]; a2 += by[4]; }
+        }
+
+        const auto y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+
+    void set (double nb0, double nb1, double nb2, double na0, double na1, double na2)
+    {
+        to[0] = (float) (nb0 / na0); to[1] = (float) (nb1 / na0); to[2] = (float) (nb2 / na0);
+        to[3] = (float) (na1 / na0); to[4] = (float) (na2 / na0);
+
+        if (! taken || over < 2)
+        {
+            b0 = to[0]; b1 = to[1]; b2 = to[2]; a1 = to[3]; a2 = to[4];
+            left = 0;
+            taken = true;
+            return;
+        }
+
+        const float now[5] = { b0, b1, b2, a1, a2 };
+
+        for (int i = 0; i < 5; ++i)
+            by[i] = (to[i] - now[i]) / (float) over;
+
+        left = over;
+    }
+
+    // (the usual "cookbook" forms)
+    void peak (double rate, double hz, double q, double db)
+    {
+        const auto a = std::pow (10.0, db / 40.0), w = MathConstants<double>::twoPi * hz / rate, alpha = std::sin (w) / (2.0 * q), c = std::cos (w);
+        set (1.0 + alpha * a, -2.0 * c, 1.0 - alpha * a, 1.0 + alpha / a, -2.0 * c, 1.0 - alpha / a);
+    }
+
+    void lowShelf (double rate, double hz, double db)
+    {
+        const auto a = std::pow (10.0, db / 40.0), w = MathConstants<double>::twoPi * hz / rate, c = std::cos (w);
+        const auto beta = 2.0 * std::sqrt (a) * std::sin (w) / std::sqrt (2.0);
+        set (a * ((a + 1.0) - (a - 1.0) * c + beta), 2.0 * a * ((a - 1.0) - (a + 1.0) * c), a * ((a + 1.0) - (a - 1.0) * c - beta),
+             (a + 1.0) + (a - 1.0) * c + beta, -2.0 * ((a - 1.0) + (a + 1.0) * c), (a + 1.0) + (a - 1.0) * c - beta);
+    }
+
+    void highShelf (double rate, double hz, double db)
+    {
+        const auto a = std::pow (10.0, db / 40.0), w = MathConstants<double>::twoPi * hz / rate, c = std::cos (w);
+        const auto beta = 2.0 * std::sqrt (a) * std::sin (w) / std::sqrt (2.0);
+        set (a * ((a + 1.0) + (a - 1.0) * c + beta), -2.0 * a * ((a - 1.0) + (a + 1.0) * c), a * ((a + 1.0) + (a - 1.0) * c - beta),
+             (a + 1.0) - (a - 1.0) * c + beta, 2.0 * ((a - 1.0) - (a + 1.0) * c), (a + 1.0) - (a - 1.0) * c - beta);
+    }
+
+    void highPass (double rate, double hz)
+    {
+        const auto w = MathConstants<double>::twoPi * hz / rate, c = std::cos (w), alpha = std::sin (w) / std::sqrt (2.0);
+        set ((1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0, 1.0 + alpha, -2.0 * c, 1.0 - alpha);
+    }
+};
+
+/*  A knob's value on its way to a filter: eased toward where the knob is, a step each piece, and the filter is given
+    new coefficients only while it moves (realtime-rules 8: a filter whose coefficients are eased, never jumped). */
+struct Eased
+{
+    float now = 0.0f, used = -1.0e9f;
+
+    void snap (float target)   { now = target; used = -1.0e9f; }
+
+    // true when the filter needs new coefficients for `now`
+    bool step (float target, float share, float fine)
+    {
+        if (exactlyEqual (now, target) && exactlyEqual (used, now))
+            return false;
+
+        now += (target - now) * share;
+
+        if (std::abs (target - now) < fine)
+            now = target;
+
+        used = now;
+        return true;
+    }
+};
+
+float knobToDb (float knob, float dbAtEnds)   { return (knob - 5.0f) / 5.0f * dbAtEnds; }
+
+//==============================================================================
+// (what the knobs mean)
+constexpr float gainDbAtEnds = 20.0f;      // Gain: 0 to 10 is -20 to +20 dB into the amp sound, 5 is as it comes
+constexpr float bassDb = 12.0f, middleDb = 10.0f, trebleDb = 10.0f, presenceDb = 8.0f;
+constexpr double bassHz = 150.0, middleHz = 550.0, trebleHz = 2200.0, presenceHz = 5200.0;
+constexpr float driveDbAtTen = 20.0f;      // Boost's Drive: 0 to 10 is 0 to +20 dB of clean gain
+float tightHz (float knob)    { return 20.0f * std::pow (25.0f, knob / 10.0f); }          // Boost's Tight: 20 Hz to 500 Hz of low cut
+float volumeGain (float knob) { return knob <= 0.0f ? 0.0f : std::pow (knob / 5.0f, 2.5f); }   // Volume: 0 is silence, 5 as it comes, 10 about +15 dB
+}
+
+//==============================================================================
+void setQuality (Quality q)   { qualityNow.store ((int) q); }
+Quality quality()             { return (Quality) qualityNow.load(); }
+
+PluginDescription description()
+{
+    PluginDescription d;
+    d.name = pluginName;
+    d.descriptiveName = pluginName;
+    d.pluginFormatName = formatName;
+    d.category = "Amp";
+    d.manufacturerName = String::fromUTF8 (makerLine);
+    d.version = "1";
+    d.fileOrIdentifier = pluginIdentifier;
+    d.uniqueId = d.deprecatedUid = pluginUid;
+    d.isInstrument = false;
+    d.numInputChannels = 1;
+    d.numOutputChannels = 1;
+    return d;
+}
+
+bool isAmp (const PluginDescription& d)   { return d.pluginFormatName == formatName && d.uniqueId == pluginUid; }
+
+//==============================================================================
+struct Processor::Impl
+{
+    explicit Impl (Processor& p) : owner (p), convolution (loader->cabQueue)
+    {
+        exchange = std::make_shared<Exchange>();
+        loader->watch (exchange);
+    }
+
+    ~Impl()
+    {
+        // (message thread, with the amp out of the graph: nothing is processing)
+        delete current;
+        delete next;
+    }
+
+    Processor& owner;
+    SharedResourcePointer<Loader> loader;
+    std::shared_ptr<Exchange> exchange;
+
+    // The parameters (owned by the processor's tree). Read on the audio thread as atomics.
+    AudioParameterFloat* gate = nullptr; AudioParameterBool* gateOn = nullptr; AudioParameterFloat* output = nullptr;
+    AudioParameterBool* boostOn = nullptr; AudioParameterFloat* drive = nullptr; AudioParameterFloat* tight = nullptr;
+    AudioParameterFloat* gain = nullptr; AudioParameterFloat* bass = nullptr; AudioParameterFloat* middle = nullptr;
+    AudioParameterFloat* treble = nullptr; AudioParameterFloat* presence = nullptr; AudioParameterFloat* volume = nullptr;
+    AudioParameterBool* cabOn = nullptr;
+
+    //==========================================================================
+    // From here down: the audio thread's own, touched elsewhere only in prepare (which never runs beside a block).
+    double rate = 0.0;
+    bool prepared = false;
+    std::atomic<bool> resetAsked { false };
+
+    Model* current = nullptr;   // what plays. Null until the first one arrives: silence
+    Model* next = nullptr;      // taken from `incoming`, waiting for the fade down to end
+    enum class Swap { steady, down, up } swap = Swap::steady;
+    float swapGain = 1.0f, swapStep = 0.0f;
+
+    dsp::Convolution convolution;
+    bool cabLoaded = false;
+
+    float gateEnvelope = 0.0f, gateGain = 1.0f, gateRelease = 0.0f, gateAttackShare = 0.0f, gateReleaseShare = 0.0f;
+    int gateHold = 0, gateHoldSamples = 0;
+    bool gateOpen = true;
+
+    Biquad boostCut, eqBass, eqMiddle, eqTreble, eqPresence;
+    Eased tightNow, bassNow, middleNow, trebleNow, presenceNow;
+    float easeShare = 1.0f;
+    SmoothedValue<float> boostMix, driveGain, inputGain, outputGain;
+
+    float pre[pieceSize] = {}, post[pieceSize] = {}, gateNow[pieceSize] = {};
+
+    //==========================================================================
+    void prepare (double newRate)
+    {
+        // (a change of amp sound caught half-way, the old one still fading out: finished here, where nothing is playing)
+        if (next != nullptr)
+        {
+            delete current;
+            current = next;
+            next = nullptr;
+        }
+
+        rate = newRate;
+        swap = Swap::steady;
+        swapGain = 1.0f;
+        swapStep = (float) (1.0 / (swapFadeSeconds * rate));
+
+        gateEnvelope = 0.0f;
+        gateGain = 1.0f;
+        gateOpen = true;
+        gateHold = 0;
+        gateHoldSamples = (int) (0.05 * rate);
+        gateRelease = (float) std::exp (-1.0 / (0.010 * rate));
+        gateAttackShare = (float) (1.0 - std::exp (-1.0 / (0.001 * rate)));
+        gateReleaseShare = (float) (1.0 - std::exp (-1.0 / (0.060 * rate)));
+        easeShare = (float) (1.0 - std::exp (-(double) pieceSize / (0.030 * rate)));
+
+        for (auto* s : { &boostMix, &driveGain, &inputGain, &outputGain })
+            s->reset (rate, 0.03);
+
+        boostMix.setCurrentAndTargetValue (boostOn->get() ? 1.0f : 0.0f);
+        driveGain.setCurrentAndTargetValue (Decibels::decibelsToGain (drive->get() / 10.0f * driveDbAtTen));
+        inputGain.setCurrentAndTargetValue (Decibels::decibelsToGain (knobToDb (gain->get(), gainDbAtEnds)));
+        outputGain.setCurrentAndTargetValue (volumeGain (volume->get()) * Decibels::decibelsToGain (output->get()));
+        tightNow.snap (tight->get());
+        bassNow.snap (bass->get());
+        middleNow.snap (middle->get());
+        trebleNow.snap (treble->get());
+        presenceNow.snap (presence->get());
+        freshFilters();
+
+        convolution.prepare ({ rate, (uint32) pieceSize, 1 });   // (keeps the cab it had, brought to the new rate)
+        prepared = true;
+    }
+
+    void clearFilters()
+    {
+        for (auto* f : { &boostCut, &eqBass, &eqMiddle, &eqTreble, &eqPresence })
+            f->clear();
+    }
+
+    void freshFilters()
+    {
+        for (auto* f : { &boostCut, &eqBass, &eqMiddle, &eqTreble, &eqPresence })
+            f->fresh();
+    }
+
+    //==========================================================================
+    // The audio thread.
+
+    void takeArrivals() noexcept
+    {
+        auto& m = exchange->model;
+
+        if (swap == Swap::steady && next == nullptr
+            && m.outgoing.load (std::memory_order_acquire) == nullptr
+            && m.incoming.load (std::memory_order_acquire) != nullptr)
+        {
+            next = m.incoming.exchange (nullptr, std::memory_order_acq_rel);
+
+            if (next != nullptr)
+            {
+                swap = Swap::down;
+
+                if (current == nullptr)
+                    swapGain = 0.0f;   // (nothing is playing yet: nothing to fade out)
+            }
+        }
+
+        auto& c = exchange->cab;
+
+        if (c.outgoing.load (std::memory_order_acquire) == nullptr && c.incoming.load (std::memory_order_acquire) != nullptr)
+        {
+            if (auto* arrived = c.incoming.exchange (nullptr, std::memory_order_acq_rel))
+            {
+                // (the buffer was made on the loader thread and is moved, not copied: JUCE's own way to change a
+                //  response while playing. It builds the new engine on its background thread and crosses over to
+                //  it in 50 ms. Measured: no heap call here, --test-amp.)
+                cabLoaded = ! arrived->none;
+
+                if (cabLoaded)
+                    convolution.loadImpulseResponse (std::move (arrived->samples), arrived->rate,
+                                                     dsp::Convolution::Stereo::no, dsp::Convolution::Trim::no, dsp::Convolution::Normalise::no);
+
+                c.outgoing.store (arrived, std::memory_order_release);
+                owner.swaps.fetch_add (1, std::memory_order_relaxed);
+            }
+        }
+    }
+
+    void piece (float* io, int n) noexcept
+    {
+        // The model that was fading out has reached silence: the new one takes its place and fades in.
+        if (swap == Swap::down && swapGain <= 0.0f)
+        {
+            if (current != nullptr)
+                exchange->model.outgoing.store (current, std::memory_order_release);   // (empty: takeArrivals saw to it)
+
+            current = next;
+            next = nullptr;
+            swap = Swap::up;
+            owner.swaps.fetch_add (1, std::memory_order_relaxed);
+        }
+
+        // In: the meter, bad numbers out, the gate's listening (to the clean input), the boost pedal, Gain.
+        auto inPeak = 0.0f;
+        const auto threshold = Decibels::decibelsToGain (gate->get());
+        const auto gating = gateOn->get();
+
+        boostMix.setTargetValue (boostOn->get() ? 1.0f : 0.0f);
+        driveGain.setTargetValue (Decibels::decibelsToGain (drive->get() / 10.0f * driveDbAtTen));
+        inputGain.setTargetValue (Decibels::decibelsToGain (knobToDb (gain->get(), gainDbAtEnds)));
+
+        for (auto* f : { &boostCut, &eqBass, &eqMiddle, &eqTreble, &eqPresence })
+            f->glideOver (n);
+
+        const auto boosting = boostMix.isSmoothing() || boostMix.getTargetValue() > 0.0f;
+
+        if (! boosting)
+        {
+            boostCut.fresh();                // (out of the path: when the pedal is next switched on its low cut
+            tightNow.snap (tight->get());    //  starts where the knob is, with nothing left in it)
+            driveGain.skip (n);
+        }
+        else if (tightNow.step (tight->get(), easeShare, 0.005f))
+        {
+            boostCut.highPass (rate, tightHz (tightNow.now));
+        }
+
+        for (int i = 0; i < n; ++i)
+        {
+            auto x = io[i];
+
+            if (! std::isfinite (x))
+                x = 0.0f;
+
+            const auto level = std::abs (x);
+            inPeak = jmax (inPeak, level);
+            gateEnvelope = jmax (level, gateEnvelope * gateRelease);
+
+            if (gateEnvelope > threshold)             { gateOpen = true; gateHold = gateHoldSamples; }
+            else if (gateEnvelope < threshold * 0.5f) { if (gateHold > 0) --gateHold; else gateOpen = false; }
+
+            const auto wanted = (gateOpen || ! gating) ? 1.0f : 0.0f;
+            gateGain += (wanted - gateGain) * (wanted > gateGain ? gateAttackShare : gateReleaseShare);
+            gateNow[i] = gateGain;   // (listens to the clean input, closes after the amp sound: an amp with much gain
+                                     //  would lift a half-closed input straight back up, hiss and all)
+
+            if (boosting)
+            {
+                const auto mix = boostMix.getNextValue();
+                x += mix * (boostCut.tick (x) * driveGain.getNextValue() - x);
+            }
+
+            pre[i] = x * inputGain.getNextValue();
+        }
+
+        if (inPeak > owner.inputPeak.load (std::memory_order_relaxed))
+            owner.inputPeak.store (inPeak, std::memory_order_relaxed);
+
+        // The amp sound.
+        if (current != nullptr)   current->process (pre, post, n);
+        else                      FloatVectorOperations::clear (post, n);
+
+        auto finite = true;
+        const auto level = current != nullptr ? current->gain : 0.0f;
+
+        for (int i = 0; i < n; ++i)
+        {
+            if (swap == Swap::down)      swapGain = jmax (0.0f, swapGain - swapStep);
+            else if (swap == Swap::up)   { swapGain = jmin (1.0f, swapGain + swapStep); if (swapGain >= 1.0f) swap = Swap::steady; }
+
+            finite = finite && std::isfinite (post[i]);
+            post[i] *= level * swapGain * gateNow[i];
+        }
+
+        if (! finite)   // (an amp sound gone wrong: silence in its place, counted; realtime-rules 7)
+        {
+            FloatVectorOperations::clear (post, n);
+            owner.bad.fetch_add (1, std::memory_order_relaxed);
+        }
+
+        // Our tone controls.
+        if (bassNow.step (bass->get(), easeShare, 0.005f))           eqBass.lowShelf (rate, bassHz, knobToDb (bassNow.now, bassDb));
+        if (middleNow.step (middle->get(), easeShare, 0.005f))       eqMiddle.peak (rate, middleHz, 0.7, knobToDb (middleNow.now, middleDb));
+        if (trebleNow.step (treble->get(), easeShare, 0.005f))       eqTreble.highShelf (rate, trebleHz, knobToDb (trebleNow.now, trebleDb));
+        if (presenceNow.step (presence->get(), easeShare, 0.005f))   eqPresence.highShelf (rate, presenceHz, knobToDb (presenceNow.now, presenceDb));
+
+        for (int i = 0; i < n; ++i)
+            post[i] = eqPresence.tick (eqTreble.tick (eqMiddle.tick (eqBass.tick (post[i]))));
+
+        // The cab (JUCE's convolution; passed by, with its own crossfade, when switched off or none is chosen).
+        {
+            float* channel = post;
+            dsp::AudioBlock<float> block (&channel, 1, (size_t) n);
+            dsp::ProcessContextReplacing<float> context (block);
+            context.isBypassed = ! (cabLoaded && cabOn->get());
+            convolution.process (context);
+        }
+
+        // Volume and Output, the meter, and the last look for bad numbers (a filter that has gone wrong stays wrong:
+        // everything with a memory is cleared).
+        outputGain.setTargetValue (volumeGain (volume->get()) * Decibels::decibelsToGain (output->get()));
+        auto outPeak = 0.0f;
+        finite = true;
+
+        for (int i = 0; i < n; ++i)
+        {
+            const auto y = post[i] * outputGain.getNextValue();
+            finite = finite && std::isfinite (y);
+            outPeak = jmax (outPeak, std::abs (y));
+            io[i] = y;
+        }
+
+        if (! finite)
+        {
+            FloatVectorOperations::clear (io, n);
+            clearFilters();
+            convolution.reset();
+            owner.bad.fetch_add (1, std::memory_order_relaxed);
+        }
+        else if (outPeak > owner.outputPeak.load (std::memory_order_relaxed))
+        {
+            owner.outputPeak.store (outPeak, std::memory_order_relaxed);
+        }
+    }
+};
+
+//==============================================================================
+static std::unique_ptr<AudioProcessorParameterGroup> group (const String& id, const String& name, std::vector<std::unique_ptr<RangedAudioParameter>> parameters)
+{
+    auto g = std::make_unique<AudioProcessorParameterGroup> (id, name, " / ");
+
+    for (auto& p : parameters)
+        g->addChild (std::move (p));
+
+    return g;
+}
+
+static std::unique_ptr<AudioParameterFloat> knob (const String& id, const String& name, float initial)
+{
+    // (steps of a hundredth: the settings are written with that many figures and come back the same, byte for byte)
+    return std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> (0.0f, 10.0f, 0.01f), initial,
+                                                  AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (v, 1); }));
+}
+
+static std::unique_ptr<AudioParameterFloat> level (const String& id, const String& name, float low, float high, float initial)
+{
+    return std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> (low, high, 0.1f), initial,
+                                                  AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction ([] (float v, int) { return String (v, 1) + " dB"; }));
+}
+
+static std::unique_ptr<AudioParameterBool> onOff (const String& id, const String& name, bool initial)
+{
+    return std::make_unique<AudioParameterBool> (ParameterID { id, 1 }, name, initial);
+}
+
+template <typename Param>
+static Param* keep (Param*& into, std::unique_ptr<Param>& made)   { into = made.get(); return into; }
+
+Processor::Processor (Library& l)
+    : AudioPluginInstance (BusesProperties().withInput ("Input", AudioChannelSet::mono(), true).withOutput ("Output", AudioChannelSet::mono(), true)),
+      library (l),
+      impl (std::make_unique<Impl> (*this))
+{
+    auto gate = level ("gate", "Gate", -90.0f, -20.0f, -70.0f);      auto gateOn = onOff ("gateOn", "Gate on", true);
+    auto output = level ("output", "Output", -24.0f, 12.0f, 0.0f);
+    auto boostOn = onOff ("boostOn", "Boost", false);                auto drive = knob ("drive", "Drive", 5.0f);
+    auto tight = knob ("tight", "Tight", 3.0f);
+    auto gain = knob ("gain", "Gain", 5.0f);                         auto bass = knob ("bass", "Bass", 5.0f);
+    auto middle = knob ("middle", "Middle", 5.0f);                   auto treble = knob ("treble", "Treble", 5.0f);
+    auto presence = knob ("presence", "Presence", 5.0f);             auto volume = knob ("volume", "Volume", 5.0f);
+    auto cabOn = onOff ("cabOn", "Cab", true);
+
+    keep (impl->gate, gate); keep (impl->gateOn, gateOn); keep (impl->output, output);
+    keep (impl->boostOn, boostOn); keep (impl->drive, drive); keep (impl->tight, tight);
+    keep (impl->gain, gain); keep (impl->bass, bass); keep (impl->middle, middle); keep (impl->treble, treble);
+    keep (impl->presence, presence); keep (impl->volume, volume); keep (impl->cabOn, cabOn);
+
+    AudioProcessorParameterGroup tree;
+    { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (gate)); v.push_back (std::move (gateOn)); v.push_back (std::move (output));
+      tree.addChild (group ("levels", "Levels", std::move (v))); }
+    { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (boostOn)); v.push_back (std::move (drive)); v.push_back (std::move (tight));
+      tree.addChild (group ("pedals", "Pedals", std::move (v))); }
+    { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (gain)); v.push_back (std::move (bass)); v.push_back (std::move (middle));
+      v.push_back (std::move (treble)); v.push_back (std::move (presence)); v.push_back (std::move (volume));
+      tree.addChild (group ("amp", "Amp", std::move (v))); }
+    { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (cabOn));
+      tree.addChild (group ("cab", "Cab", std::move (v))); }
+    AudioProcessor::setParameterTree (std::move (tree));   // (AudioPluginInstance hides the name, not the function)
+
+    setLatencySamples (0);   // (the amp sound looks only backwards and the cab's convolution is the kind with no delay)
+}
+
+Processor::~Processor() = default;
+
+void Processor::fillInPluginDescription (PluginDescription& d) const   { d = description(); }
+
+bool Processor::isBusesLayoutSupported (const BusesLayout& layout) const
+{
+    return layout.getMainInputChannelSet() == AudioChannelSet::mono() && layout.getMainOutputChannelSet() == AudioChannelSet::mono();
+}
+
+//==============================================================================
+void Processor::prepareToPlay (double sampleRate, int)
+{
+    auto& e = *impl->exchange;
+    const auto rateChanged = ! sameRate (sampleRate, impl->rate);
+
+    // An amp sound is built for one rate: what is on its way for another is dropped, and what plays is asked for again.
+    // (A cab is not: the convolution brings any response to the device's rate itself.)
+    if (rateChanged)
+    {
+        const std::lock_guard<std::mutex> guard (e.publishing);
+        ++e.modelSerial;
+        delete e.model.incoming.exchange (nullptr);
+        delete e.model.outgoing.exchange (nullptr);
+        delete impl->next;
+        impl->next = nullptr;
+        delete impl->current;
+        impl->current = nullptr;
+    }
+
+    impl->prepare (sampleRate);
+
+    if (rateChanged)
+        request (false, true);
+}
+
+void Processor::releaseResources() {}
+
+void Processor::reset()   { impl->resetAsked.store (true); }
+
+void Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
+{
+    const ScopedNoDenormals noDenormals;
+    const auto channels = buffer.getNumChannels();
+    const auto samples = buffer.getNumSamples();
+
+    if (channels < 1 || samples < 1)
+        return;
+
+    if (! impl->prepared)
+    {
+        buffer.clear();
+        return;
+    }
+
+    if (impl->resetAsked.exchange (false))
+        impl->clearFilters();
+
+    impl->takeArrivals();
+    auto* io = buffer.getWritePointer (0);
+
+    for (int done = 0; done < samples; done += pieceSize)   // (a block of any length, in pieces: nothing is ever sized to it)
+        impl->piece (io + done, jmin (pieceSize, samples - done));
+
+    for (int ch = 1; ch < channels; ++ch)
+        buffer.copyFrom (ch, 0, buffer, 0, 0, samples);
+}
+
+//==============================================================================
+/*  Asks the loader for the amp sound and/or the cab the settings name. Message thread. What it builds is published
+    only if no later request (or change of rate) has overtaken it. */
+void Processor::request (bool cabToo, bool ampToo)
+{
+    auto exchange = impl->exchange;
+    auto& loader = *impl->loader;
+
+    if (ampToo)
+    {
+        const auto found = amp.id.isNotEmpty() ? library.find (amp.id) : std::optional<Sound>();
+        const auto file = found ? library.fileOf (*found) : File();
+        const auto none = amp.id.isEmpty();
+        amp.missing = ! none && ! (found && file.existsAsFile());
+        exchange->modelFailed.store (false);
+    }
+
+    // (an amp sound is built for the device's rate: before the amp knows it, prepareToPlay will ask)
+    if (ampToo && impl->prepared)
+    {
+        int serial;
+        {
+            const std::lock_guard<std::mutex> guard (exchange->publishing);
+            serial = ++exchange->modelSerial;
+        }
+
+        const auto found = library.find (amp.id);
+        const auto file = found ? library.fileOf (*found) : File();
+        const auto rate = impl->rate;
+        const auto none = amp.id.isEmpty();
+        const auto lite = quality() == Quality::lite;
+        exchange->working.fetch_add (1);
+
+        loader.add ([exchange, serial, file, rate, none, lite, missing = amp.missing]
+        {
+            auto model = std::make_unique<Model>();
+
+            if (none)
+            {
+                model->kind = Model::Kind::clean;   // (no amp sound chosen: the instrument passes through the tone controls and cab)
+            }
+            else if (! missing && sameRate (rate, modelRate))
+            {
+                auto loaded = loadNam (file, lite);
+
+                if (loaded.dsp != nullptr && sameRate (loaded.expectedRate, modelRate))
+                {
+                    exchange->lite.store (loaded.lite);
+                    model->gain = loudnessGainOf (*loaded.dsp);
+                    model->dsp = std::move (loaded.dsp);
+                    model->kind = Model::Kind::nam;
+                    model->findRest();
+                }
+                else
+                {
+                    exchange->modelFailed.store (true);
+                }
+            }
+            // (missing, unreadable, or a device that is not at 48 kHz: silence, and status() says which)
+
+            {
+                const std::lock_guard<std::mutex> guard (exchange->publishing);
+
+                if (serial == exchange->modelSerial)
+                    delete exchange->model.incoming.exchange (model.release(), std::memory_order_acq_rel);
+            }
+
+            exchange->working.fetch_sub (1);
+        });
+    }
+
+    if (cabToo)
+    {
+        int serial;
+        {
+            const std::lock_guard<std::mutex> guard (exchange->publishing);
+            serial = ++exchange->cabSerial;
+        }
+
+        const auto found = cabChosen.id.isNotEmpty() ? library.find (cabChosen.id) : std::optional<Sound>();
+        const auto file = found ? library.fileOf (*found) : File();
+        cabChosen.missing = cabChosen.id.isNotEmpty() && ! (found && file.existsAsFile());
+        exchange->cabFailed.store (false);
+        exchange->working.fetch_add (1);
+
+        loader.add ([exchange, serial, file, wanted = cabChosen.id.isNotEmpty() && ! cabChosen.missing]
+        {
+            std::unique_ptr<CabResponse> cab;
+
+            if (wanted)
+            {
+                String error;
+                cab = loadCab (file, error);
+
+                if (cab == nullptr)
+                    exchange->cabFailed.store (true);
+            }
+
+            if (cab == nullptr)
+                cab = std::make_unique<CabResponse>();   // (none: the convolution is passed by)
+
+            {
+                const std::lock_guard<std::mutex> guard (exchange->publishing);
+
+                if (serial == exchange->cabSerial)
+                    delete exchange->cab.incoming.exchange (cab.release(), std::memory_order_acq_rel);
+            }
+
+            exchange->working.fetch_sub (1);
+        });
+    }
+
+    loader.expectReturns();
+}
+
+void Processor::chooseAmp (const String& id, const String& savedName, bool byPerson)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    const auto found = library.find (id);
+    const auto before = library.find (amp.id);
+    amp.id = id;
+    amp.name = found ? found->name : (id.isEmpty() ? String() : savedName);
+
+    // A sound captured with its speaker has no use for a cab after it: the cab is switched off for it, and on again
+    // for the next sound that has none. Only when a person chooses a sound, never when settings are brought back.
+    if (byPerson && found && found->includesSpeaker != (before ? before->includesSpeaker : false))
+        impl->cabOn->setValueNotifyingHost (found->includesSpeaker ? 0.0f : 1.0f);
+
+    request (false, true);
+}
+
+void Processor::chooseCab (const String& id, const String& savedName)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    const auto found = library.find (id);
+    cabChosen.id = id;
+    cabChosen.name = found ? found->name : (id.isEmpty() ? String() : savedName);
+    request (true, false);
+}
+
+void Processor::setAmpSound (const String& id)
+{
+    // (the preset's name stays: another sound is an edit of it, as a knob turned is)
+    chooseAmp (id, {}, true);
+}
+
+void Processor::setCab (const String& id)   { chooseCab (id, {}); }
+
+bool Processor::playsLite() const   { return amp.id.isNotEmpty() && impl->exchange->lite.load(); }
+
+bool Processor::isLoading() const
+{
+    auto& e = *impl->exchange;
+    return e.working.load() > 0 || e.model.incoming.load() != nullptr || e.cab.incoming.load() != nullptr;
+}
+
+String Processor::status() const
+{
+    // (plain sentences for whoever shows them; the ux-designer settles the words with the page)
+    if (amp.missing)
+        return "The amp sound " + amp.name.quoted() + " is not on this Mac.";
+
+    if (impl->exchange->modelFailed.load())
+        return "The amp sound " + amp.name.quoted() + " could not be read.";
+
+    if (amp.id.isNotEmpty() && impl->prepared && ! sameRate (impl->rate, modelRate))
+        return String (pluginName) + " plays at 48 kHz. The audio device is at " + String (impl->rate / 1000.0, 1) + " kHz.";
+
+    if (cabChosen.missing)
+        return "The cab " + cabChosen.name.quoted() + " is not on this Mac.";
+
+    if (impl->exchange->cabFailed.load())
+        return "The cab " + cabChosen.name.quoted() + " could not be read.";
+
+    return {};
+}
+
+//==============================================================================
+/*  The settings: small, and in a fixed order with fixed figures, so that the same settings are the same bytes.
+    <LiveRoomAmp version amp ampName cab cabName preset  gate gateOn output boostOn drive tight gain bass middle
+    treble presence volume cabOn/>. The sounds by fingerprint, with the name shown beside each. */
+std::unique_ptr<XmlElement> Processor::createState() const
+{
+    auto xml = std::make_unique<XmlElement> ("LiveRoomAmp");
+    xml->setAttribute ("version", 1);
+    xml->setAttribute ("amp", amp.id);
+    xml->setAttribute ("ampName", amp.name);
+    xml->setAttribute ("cab", cabChosen.id);
+    xml->setAttribute ("cabName", cabChosen.name);
+    xml->setAttribute ("preset", preset);
+
+    for (auto* p : getParameters())
+    {
+        if (auto* f = dynamic_cast<AudioParameterFloat*> (p))       xml->setAttribute (f->getParameterID(), String (f->get(), 2));
+        else if (auto* b = dynamic_cast<AudioParameterBool*> (p))   xml->setAttribute (b->getParameterID(), b->get() ? 1 : 0);
+    }
+
+    return xml;
+}
+
+bool Processor::setState (const XmlElement& xml)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    if (! xml.hasTagName ("LiveRoomAmp"))
+        return false;
+
+    // (a setting the file does not have keeps its starting value: a preset from an earlier build still loads)
+    for (auto* p : getParameters())
+    {
+        if (auto* f = dynamic_cast<AudioParameterFloat*> (p))
+            f->setValueNotifyingHost (f->convertTo0to1 ((float) xml.getDoubleAttribute (f->getParameterID(), (double) f->convertFrom0to1 (p->getDefaultValue()))));
+        else if (auto* b = dynamic_cast<AudioParameterBool*> (p))
+            b->setValueNotifyingHost (xml.getBoolAttribute (b->getParameterID(), p->getDefaultValue() > 0.5f) ? 1.0f : 0.0f);
+    }
+
+    preset = xml.getStringAttribute ("preset");
+    const auto ampId = xml.getStringAttribute ("amp"), cabId = xml.getStringAttribute ("cab");
+    const auto ampName = xml.getStringAttribute ("ampName"), cabName = xml.getStringAttribute ("cabName");
+
+    // The sounds only when they are other ones (or one that was missing has since arrived): settings handed back
+    // unchanged are not heard. The saved name goes with a sound that is not on this Mac, so it can still be named.
+    if (ampId != amp.id || (amp.missing && library.find (ampId)))
+        chooseAmp (ampId, ampName, false);
+
+    if (cabId != cabChosen.id || (cabChosen.missing && library.find (cabId)))
+        chooseCab (cabId, cabName);
+
+    return true;
+}
+
+void Processor::getStateInformation (MemoryBlock& into)   { copyXmlToBinary (*createState(), into); }
+
+void Processor::setStateInformation (const void* data, int size)
+{
+    if (auto xml = getXmlFromBinary (data, size))
+        setState (*xml);
+}
+
+//==============================================================================
+void Format::findAllTypesForFile (OwnedArray<PluginDescription>& into, const String& identifier)
+{
+    if (identifier == pluginIdentifier)
+        into.add (new PluginDescription (description()));
+}
+
+void Format::createPluginInstance (const PluginDescription& d, double, int, PluginCreationCallback done)
+{
+    if (isAmp (d))   done (std::make_unique<Processor> (library), {});
+    else             done (nullptr, "No built-in plugin of that name");
+}
+
+//==============================================================================
+struct LoaderHeld { SharedResourcePointer<Loader> loader; };
+
+Library::Library (const File& folder) : dir (folder), held (std::make_unique<LoaderHeld>())
+{
+    presetDir = folder.getSiblingFile ("Amp presets");
+    read();
+}
+
+Library::~Library() = default;
+
+File Library::fileOf (const Sound& s) const   { return dir.getChildFile (s.id + (s.cab ? ".wav" : ".nam")); }
+
+Array<Sound> Library::sounds (bool cabs) const
+{
+    Array<Sound> found;
+
+    for (const auto& s : all)
+        if (s.cab == cabs)
+            found.add (s);
+
+    std::sort (found.begin(), found.end(), [] (const Sound& a, const Sound& b) { return a.name.compareNatural (b.name) < 0; });
+    return found;
+}
+
+std::optional<Sound> Library::find (const String& id) const
+{
+    for (const auto& s : all)
+        if (s.id == id)
+            return s;
+
+    return {};
+}
+
+void Library::read()
+{
+    all.clear();
+
+    if (auto xml = parseXML (dir.getChildFile ("index.xml")))
+        for (auto* e : xml->getChildWithTagNameIterator ("Sound"))
+        {
+            Sound s;
+            s.id = e->getStringAttribute ("id");
+            s.name = e->getStringAttribute ("name");
+            s.cab = e->getStringAttribute ("kind") == "cab";
+            s.includesSpeaker = e->getBoolAttribute ("speaker");
+            s.bytes = fileOf (s).getSize();
+
+            if (s.id.length() == 64 && fileOf (s).existsAsFile() && ! find (s.id))
+                all.add (s);
+        }
+
+    // A file that is in the folder and not in the index (the folder brought over without it): listed under its file's name.
+    for (const auto& f : dir.findChildFiles (File::findFiles, false, "*.nam;*.wav"))
+        if (const auto id = f.getFileNameWithoutExtension(); id.length() == 64 && ! find (id))
+            all.add ({ id, (f.hasFileExtension ("wav") ? "Cab " : "Amp sound ") + id.substring (0, 6), f.hasFileExtension ("wav"), false, f.getSize() });
+}
+
+void Library::write() const
+{
+    XmlElement xml ("Amps");
+
+    for (const auto& s : all)
+    {
+        auto* e = xml.createNewChildElement ("Sound");
+        e->setAttribute ("id", s.id);
+        e->setAttribute ("name", s.name);
+        e->setAttribute ("kind", s.cab ? "cab" : "amp");
+
+        if (s.includesSpeaker)
+            e->setAttribute ("speaker", 1);
+    }
+
+    dir.createDirectory();
+    xml.writeTo (dir.getChildFile ("index.xml"));
+}
+
+/*  The checks and the copy. Not on the message thread in the app (it reads, builds and measures: tens of
+    milliseconds), and never the audio thread. */
+static Added checkAndCopy (const File& file, const String& nameGiven, const File& dir)
+{
+    Added result;
+    const auto isCab = file.hasFileExtension ("wav");
+    result.sound.cab = isCab;
+    result.sound.name = nameGiven.trim();
+    MemoryBlock bytes;
+
+    if (! (isCab || file.hasFileExtension ("nam")))
+    {
+        result.error = String (pluginName) + " plays amp sound files (.nam) and cab files (.wav).";
+        return result;
+    }
+
+    if (! file.existsAsFile() || file.getSize() > 64 * 1024 * 1024 || ! file.loadFileAsData (bytes) || bytes.isEmpty())
+    {
+        result.error = "That file could not be read.";
+        return result;
+    }
+
+    result.sound.id = fingerprintOf (bytes);
+    result.sound.bytes = (int64) bytes.getSize();
+
+    if (isCab)
+    {
+        String error;
+
+        if (loadCab (file, error) == nullptr)
+        {
+            result.error = "This cab file could not be read. A cab is a .wav file.";
+            return result;
+        }
+    }
+    else
+    {
+        auto loaded = loadNam (file, quality() == Quality::lite);
+
+        if (loaded.dsp == nullptr)
+        {
+            result.detail = loaded.error;
+            result.error = loaded.error == "channels" ? String ("This amp sound has more than one channel. " + String (pluginName) + " plays one instrument.")
+                                                      : String ("This amp sound could not be read.");
+            return result;
+        }
+
+        if (! sameRate (loaded.expectedRate, modelRate))
+        {
+            result.error = "This amp sound was made for " + String (loaded.expectedRate / 1000.0, 1) + " kHz. " + String (pluginName) + " plays sounds made for 48 kHz.";
+            return result;
+        }
+
+        auto finite = true;
+        result.costPercent = costPercentOf (*loaded.dsp, finite);
+
+        if (! finite)
+        {
+            result.error = "This amp sound could not be read.";
+            return result;
+        }
+
+        if (result.costPercent > Library::heaviestPercent)
+        {
+            result.error = "This amp sound is too heavy to play live with a whole band.";
+            return result;
+        }
+
+        result.sound.includesSpeaker = loaded.includesSpeaker;
+
+        if (result.sound.name.isEmpty())
+            result.sound.name = loaded.name;
+    }
+
+    if (result.sound.name.isEmpty())
+        result.sound.name = file.getFileNameWithoutExtension();
+
+    // In under its fingerprint: written beside its place and then moved there, so the name never holds half a file.
+    dir.createDirectory();
+    const auto target = dir.getChildFile (result.sound.id + (isCab ? ".wav" : ".nam"));
+
+    if (! target.existsAsFile())
+    {
+        const auto part = target.getSiblingFile (target.getFileName() + ".part");
+
+        if (! part.replaceWithData (bytes.getData(), bytes.getSize()) || ! part.moveFileTo (target))
+        {
+            part.deleteFile();
+            result.error = "The file could not be copied into Live Room's folder.";
+            return result;
+        }
+    }
+
+    result.ok = true;
+    return result;
+}
+
+Added Library::accept (Added added)
+{
+    if (added.ok)
+    {
+        if (auto known = find (added.sound.id))
+        {
+            added.sound = *known;   // (already here: as it is known, under the name it has)
+        }
+        else
+        {
+            all.add (added.sound);
+            write();
+
+            if (onChange != nullptr)
+                onChange();
+        }
+    }
+
+    return added;
+}
+
+Added Library::addNow (const File& file, const String& name)   { return accept (checkAndCopy (file, name, dir)); }
+
+void Library::add (const File& file, const String& name, std::function<void (Added)> doneIn)
+{
+    held->loader->add ([file, name, folder = dir, weak = WeakReference<Library> (this), done = std::move (doneIn)]
+    {
+        auto added = checkAndCopy (file, name, folder);
+
+        MessageManager::callAsync ([weak, done, added]
+        {
+            if (weak != nullptr && done != nullptr)
+                done (weak->accept (added));
+        });
+    });
+}
+
+//==============================================================================
+File presetFolder()   { return presetDir; }
+
+Array<PresetFile> presetFiles()
+{
+    Array<PresetFile> found;
+
+    if (presetDir != File())
+        for (const auto& f : presetDir.findChildFiles (File::findFiles, false, "*.xml"))
+            found.add ({ f.getFileNameWithoutExtension(), "Yours", f });
+
+    std::sort (found.begin(), found.end(), [] (const PresetFile& a, const PresetFile& b) { return a.name.compareNatural (b.name) < 0; });
+    return found;
+}
+
+// (two sets of settings are the same when nothing but the preset's name differs)
+static bool sameSettings (const XmlElement& a, const XmlElement& b)
+{
+    XmlElement x (a), y (b);
+    x.removeAttribute ("preset");
+    y.removeAttribute ("preset");
+    return x.isEquivalentTo (&y, true);
+}
+
+bool presetEdited (Processor& p, const File& file)
+{
+    const auto xml = parseXML (file);
+    return xml == nullptr || ! sameSettings (*xml, *p.createState());
+}
+
+void presetStatus (Processor& p, const Array<PresetFile>& list, int& index, bool& edited)
+{
+    index = -1;
+    edited = false;
+
+    for (int i = 0; i < list.size(); ++i)
+        if (list.getReference (i).name == p.presetName() && p.presetName().isNotEmpty())
+        {
+            index = i;
+            edited = presetEdited (p, list.getReference (i).file);
+            return;
+        }
+}
+
+bool loadPreset (Processor& p, const File& file)
+{
+    auto xml = parseXML (file);
+
+    if (xml == nullptr || ! xml->hasTagName ("LiveRoomAmp"))
+        return false;
+
+    xml->setAttribute ("preset", file.getFileNameWithoutExtension());
+    return p.setState (*xml);
+}
+
+bool savePreset (Processor& p, const String& nameIn)
+{
+    const auto name = File::createLegalFileName (nameIn.trim());
+
+    if (name.isEmpty() || presetDir == File() || ! presetDir.createDirectory())
+        return false;
+
+    p.setPresetName (name);
+    return p.createState()->writeTo (presetDir.getChildFile (name + ".xml"));
+}
+
+//==============================================================================
+static var lastAdded;
+static int addsDone = 0;
+
+bool testCommand (Library& library, Processor* p, const var& command)
+{
+    const auto action = command["a"].toString();
+
+    if (action == "ampAdd")
+    {
+        library.add (File (command["file"].toString()), command["name"].toString(), [] (Added added)
+        {
+            auto o = new DynamicObject();
+            o->setProperty ("ok", added.ok);
+            o->setProperty ("error", added.error);
+            o->setProperty ("detail", added.detail);
+            o->setProperty ("id", added.sound.id);
+            o->setProperty ("name", added.sound.name);
+            o->setProperty ("cab", added.sound.cab);
+            o->setProperty ("costPercent", added.costPercent);
+            lastAdded = var (o);
+            ++addsDone;
+        });
+    }
+    else if (action == "ampLite")
+    {
+        setQuality ((bool) command["on"] ? Quality::lite : Quality::full);
+    }
+    else if (p != nullptr && action == "ampSound")
+    {
+        p->setAmpSound (command["sound"].toString());
+        return true;
+    }
+    else if (p != nullptr && action == "cabSound")
+    {
+        p->setCab (command["sound"].toString());
+        return true;
+    }
+    else if (p != nullptr && action == "ampPreset")
+    {
+        return savePreset (*p, command["name"].toString());
+    }
+
+    return false;
+}
+
+String testDescribe (Library& library, Processor* p)
+{
+    auto root = new DynamicObject();
+    const var keep (root);
+
+    for (const auto cabs : { false, true })
+    {
+        Array<var> list;
+
+        for (const auto& s : library.sounds (cabs))
+        {
+            auto o = new DynamicObject();
+            o->setProperty ("id", s.id);
+            o->setProperty ("name", s.name);
+            o->setProperty ("includesSpeaker", s.includesSpeaker);
+            o->setProperty ("bytes", s.bytes);
+            list.add (var (o));
+        }
+
+        root->setProperty (cabs ? "cabs" : "amps", list);
+    }
+
+    root->setProperty ("lastAdd", lastAdded);
+    root->setProperty ("adds", addsDone);
+    root->setProperty ("lite", quality() == Quality::lite);
+    root->setProperty ("folder", library.folder().getFullPathName());
+    root->setProperty ("presetFolder", presetFolder().getFullPathName());
+    root->setProperty ("isAmp", p != nullptr);
+
+    if (p != nullptr)
+    {
+        const auto chosen = [] (const Processor::Chosen& c)
+        {
+            auto o = new DynamicObject();
+            o->setProperty ("id", c.id);
+            o->setProperty ("name", c.name);
+            o->setProperty ("missing", c.missing);
+            return var (o);
+        };
+
+        root->setProperty ("amp", chosen (p->ampSound()));
+        root->setProperty ("cab", chosen (p->cab()));
+        root->setProperty ("status", p->status());
+        root->setProperty ("loading", p->isLoading());
+        root->setProperty ("playsLite", p->playsLite());
+        root->setProperty ("badBlocks", p->badBlocks());
+        root->setProperty ("swaps", p->swapsDone());
+        root->setProperty ("inputPeak", p->readInputPeak());
+        root->setProperty ("outputPeak", p->readOutputPeak());
+        root->setProperty ("preset", p->presetName());
+        root->setProperty ("latency", p->getLatencySamples());
+        root->setProperty ("settings", p->createState()->toString (XmlElement::TextFormat().singleLine()));
+    }
+
+    return JSON::toString (keep, true);
+}
+}
