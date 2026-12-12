@@ -689,8 +689,8 @@ def save_table():
 
 # ----------------------------------------------------------------------------- jobs
 def job_amp(look, kind):
-    global H
-    H = 1136
+    global W, H
+    W, H = 2240, 1136
     clear()
     stage()
     b, S = A.Build(A.Scene(RS)), Shapes(RS)
@@ -797,9 +797,14 @@ def flat_wall(colour, contact=.008, dark=.55):
     link(mix.outputs[0], out.inputs["Surface"])
 
 
+CAB_W = int(os.environ.get("CAB_W", "4480"))     # the cab plates twice the page's width, the old frame in the middle, so the
+# wall and the floor run right across the page (the owner: "make the floor go all the way across")
+
+
 def job_cab(kind):
-    global H
-    H = 1136
+    global W, H
+    W, H = CAB_W, 1136
+    off = (W - 2240) // 2                               # the old 2240 frame's left edge in the wide plate
     clear()
     stage(.22)
     flat_wall(CAB_WALL)
@@ -808,13 +813,18 @@ def job_cab(kind):
     finish()
     bpy.context.view_layer.update()
     mid = (0, c["front"], c["h"] * .5)
-    fw = max(c["w"] / .58, c["h"] / .84 * W / H)
-    camera((0, -7.0, c["h"] * .5), (0, c["front"], 0), fw, centre=(0, c["h"] * .5 - .03))
+    fw = max(c["w"] / .58, c["h"] / .84 * 2240 / H)     # (the old frame's width: the wide plate adds to its sides)
+    camera((0, -7.0, c["h"] * .5), (0, c["front"], 0), fw * W / 2240, centre=(0, c["h"] * .5 - .03))
     EXPOSURE[0] = 1.0
     lights(mid, max(.9, c["h"] * 1.2), key=1.3, key_at=(-.9, -2.4, 1.1), key_size=.35, pool=float(os.environ.get("CAB_POOL", CAB_POOL[kind])), pool_k=2400)
-    wash = float(os.environ.get("CAB_WASH", "160"))       # a broad soft light over the far boards, so the floor is lit right to the wall
-    if wash:
-        area("wash", (0, 1.7, 1.6), (0, 2.45, 0), wash, 3.0, 4500)
+    wash = float(os.environ.get("CAB_WASH", "160"))       # a broad soft light over the far boards, so the floor is lit right to the wall,
+    if wash:                                             # a long strip, so it is as bright out at the wide plate's ends as beside the cab
+        o = area("wash", (0, 1.7, 1.6), (0, 2.45, 0), wash * 5, 3.0, 4500)
+        o.data.shape, o.data.size, o.data.size_y = "RECTANGLE", 16.0, 3.0
+    side = float(os.environ.get("CAB_SIDE", "260"))      # and over the wide plate's outer floor, away from the cab, two more, so the boards
+    for sx in (-1, 1) if side else ():                   # out there are as bright as beside it (the key falls off toward the ends)
+        o = area("side", (sx * 4.5, 1.3, 1.4), (sx * 4.5, 1.3, 0), side, 6.0, 4500)
+        o.data.shape, o.data.size, o.data.size_y = "RECTANGLE", 6.0, 3.5
     setup_render()
     name = "cab_" + kind
     d = os.path.join(OUT, name)
@@ -831,12 +841,12 @@ def job_cab(kind):
     sx, sy, sz = c["speakers"][-1 if len(c["speakers"]) < 4 else 3]           # the lower right speaker (the only one in a 1x12)
     r = c["r"]
     spots = {"Middle": 0.0, "Halfway": .45, "Edge": .82}
-    rec = dict(file=name + "/plate.png", size=[W, H], cab=kind, speaker=dict(centre=px((sx, c["front"], sz)), radius=round(px((sx + r, c["front"], sz))[0] - px((sx, c["front"], sz))[0], 1)), mics={}, seconds=times)
+    rec = dict(file=name + "/plate.png", size=[W, H], view=[off, 0, 2240, H], cab=kind, speaker=dict(centre=px((sx, c["front"], sz)), radius=round(px((sx + r, c["front"], sz))[0] - px((sx, c["front"], sz))[0], 1)), mics={}, seconds=times)
     for word, f in spots.items():
         m = mic_stand(S, None, (sx - f * r, c["front"], sz))      # toward the cab's middle, as an engineer would move it
         bpy.context.view_layer.update()
         bx = box_of(tagged("mic"), 14)
-        bx = [max(0, bx[0] - 90), max(0, bx[1] - 60), min(W, bx[2] + 110), H]   # with its shadow, down to the frame's foot
+        bx = [max(off, bx[0] - 90), max(0, bx[1] - 60), min(off + 2240, bx[2] + 110), H]   # with its shadow, down to the frame's foot (in the old frame)
         times[word] = render(os.path.join(d, "mic_%s.png" % word.lower()), bx, soft=True)
         rec["mics"][word] = dict(file="%s/mic_%s.png" % (name, word.lower()), at=bx[:2], size=[bx[2] - bx[0], bx[3] - bx[1]], dot=px((sx - f * r, c["front"], sz)))
         for o in tagged("mic"):
@@ -848,22 +858,65 @@ def job_cab(kind):
 
 
 PEDAL_H = 1476                      # the Pedals plate is the whole page behind the strip: 1120 x 738 points at 2x
-# The Boost stands right on the oak (the owner: "Let's not worry about a pedal board, put them right on the floor"). The
-# camera looks down at it from in front, tilted, so the floor recedes toward the top of the frame, and a real depth of
-# field focused on the pedal leaves the far floor behind the page's strip and chain softly out of focus ("a strip out of
-# focus for the top pieces, not a full dark brown bar"): the same oak, blurred, no darkening.
-# The frame's width at the pedal, the oak's brightness, the planks' phase and width, the camera's elevation (degrees
-# above the floor) and distance, the f-number, where the pedal's top edge stands in the plate, the key and the rims
-PEDALS = dict(frame=float(os.environ.get("PEDAL_FRAME", ".43")), light=float(os.environ.get("PEDAL_LIGHT", ".65")), floor_y=float(os.environ.get("PEDAL_FLOOR_Y", ".381")),
-              plank=float(os.environ.get("PEDAL_PLANK", "2.0")), elev=float(os.environ.get("PEDAL_ELEV", "38")), dist=float(os.environ.get("PEDAL_DIST", "2.5")),
-              fstop=float(os.environ.get("PEDAL_FSTOP", "3.2")), top=float(os.environ.get("PEDAL_TOP", "600")),
+# The Boost stands right on the oak (the owner: "put them right on the floor"), seen straight down ("the pedal should be
+# straight down not at an angle"), upright and square to the frame. The floor behind the page's strip and chain is made
+# soft afterwards (soft_top: "a strip out of focus for the top pieces, not a full dark brown bar"): the same oak, blurred,
+# strongly at the very top and less and less down to PEDALS["sharp"], no darkening.
+# The frame's width, the oak's brightness, the planks' phase and width, where the pedal's top edge stands in the plate, the
+# blur at the top (Gaussian sigma, px) and the row where it has gone, the key and the rims
+PEDALS = dict(frame=float(os.environ.get("PEDAL_FRAME", ".43")), light=float(os.environ.get("PEDAL_LIGHT", ".65")), floor_y=float(os.environ.get("PEDAL_FLOOR_Y", ".107")),
+              plank=float(os.environ.get("PEDAL_PLANK", "2.2")), top=float(os.environ.get("PEDAL_TOP", "580")),
+              blur=float(os.environ.get("PEDAL_BLUR", "22")), sharp=float(os.environ.get("PEDAL_SHARP", "480")),
               key_x=float(os.environ.get("PEDAL_KEY_X", "-.4")), key_y=float(os.environ.get("PEDAL_KEY_Y", "-1.2")), key_z=float(os.environ.get("PEDAL_KEY_Z", "2.6")),
               key_size=float(os.environ.get("PEDAL_KEY_SIZE", "1.4")), key=float(os.environ.get("PEDAL_KEY", "1.6")), rim=float(os.environ.get("PEDAL_RIM", ".15")))
 
 
+def soft_top(path, sigma, sharp):
+    """The plate's top rows blurred, sigma px at row 0 easing (smoothly) to none at row sharp: each row taken from a stack
+    of Gaussian blurs of the whole picture at the sigma it wants."""
+    import pngio
+    im = bpy.data.images.load(path)
+    im.colorspace_settings.name = "Non-Color"
+    w, h = im.size
+    a = np.array(im.pixels[:], np.float32).reshape(h, w, im.channels)[::-1][..., :3] * 255
+    bpy.data.images.remove(im)
+
+    def gauss(img, sg):
+        if sg < .3:
+            return img
+        r = int(3 * sg + .5)
+        k = np.exp(-.5 * (np.arange(-r, r + 1) / sg) ** 2)
+        k /= k.sum()
+        out = img
+        for axis in (0, 1):
+            pad = [(0, 0)] * 3
+            pad[axis] = (r, r)
+            p = np.pad(out, pad, mode="reflect")
+            acc = np.zeros_like(out)
+            for i, kv in enumerate(k):
+                acc += kv * (p[i:i + out.shape[0]] if axis == 0 else p[:, i:i + out.shape[1]])
+            out = acc
+        return out
+
+    n = int(sharp) + int(3 * sigma) + 2                   # the rows that matter (a blur reaches 3 sigma below its row)
+    part = a[:min(h, n)]
+    levels = [0.0, sigma / 8, sigma / 4, sigma / 2, sigma * 3 / 4, sigma]
+    stack = [gauss(part, sg) for sg in levels]
+    for y in range(min(h, int(sharp))):
+        t = 1 - y / sharp
+        want = sigma * t * t * (3 - 2 * t)                 # smoothstep: strong at the top, easing to none
+        j = max(i for i, l in enumerate(levels) if l <= want)
+        if j == len(levels) - 1:
+            a[y] = stack[j][y]
+        else:
+            f = (want - levels[j]) / (levels[j + 1] - levels[j])
+            a[y] = stack[j][y] * (1 - f) + stack[j + 1][y] * f
+    pngio.write(path, np.clip(a + .5, 0, 255).astype(np.uint8))
+
+
 def job_pedals():
-    global H
-    H = PEDAL_H
+    global W, H
+    W, H = 2240, PEDAL_H
     clear()
     stage(PEDALS["light"])                              # (the oak as bright as the lit boards beside a cab on the Cab page)
     bpy.data.objects["stage_floor"].location.y += PEDALS["floor_y"]     # (the planks' phase: no seam behind the strip and chain, none behind the pedal)
@@ -877,19 +930,14 @@ def job_pedals():
         knobs = [knob(S, "pageknob%d" % i, (x, y, p["h"]), (0, 0, 0), "boost") for i, (x, y) in enumerate(p["knobs"])]
     bpy.context.view_layer.update()
     aim = Vector((0, 0, p["h"]))
-    e = radians(PEDALS["elev"])
-    cam = camera(aim + PEDALS["dist"] * Vector((0, -cos(e), sin(e))), aim, PEDALS["frame"])
+    cam = camera((0, 0, 4.3), (0, 0, 0), PEDALS["frame"])  # straight down, the pedal's knobs toward the top of the frame
+    cam.rotation_euler = (0, 0, 0)
+    bpy.context.view_layer.update()
     gear = tagged("pedal")
     top = box_of(gear, 0)[1]                             # the pedal's top edge (its jacks) moved to PEDALS["top"] in the plate
     cam.data.shift_y += (PEDALS["top"] - top) / W
     bpy.context.view_layer.update()
     bx = box_of(gear, 0)
-    focus = (Vector((0, (p["knobs"][0][1] + p["foot"][1]) / 2, p["h"])))   # between the knobs and the footswitch, on the pedal's top
-    fwd = cam.matrix_world.to_quaternion() @ Vector((0, 0, -1))
-    cam.data.dof.use_dof = True
-    cam.data.dof.focus_distance = (focus - cam.location).dot(fwd)
-    cam.data.dof.aperture_fstop = PEDALS["fstop"]
-    cam.data.dof.aperture_blades = 0
     EXPOSURE[0] = -.3
     lights(aim, .6, key=PEDALS["key"], pool=0.0, rim=PEDALS["rim"], key_at=(PEDALS["key_x"], PEDALS["key_y"], PEDALS["key_z"]), key_size=PEDALS["key_size"])
     setup_render()
@@ -900,6 +948,8 @@ def job_pedals():
             o.visible_camera = o.visible_glossy = False
     led_m = bpy.data.materials["page_led"].node_tree.nodes["Principled BSDF"]
     times = {"plate": render(os.path.join(d, "plate.png"))}
+    if os.path.exists(os.path.join(d, "plate.png")) and times["plate"]:
+        soft_top(os.path.join(d, "plate.png"), PEDALS["blur"] * SCALE, PEDALS["sharp"] * SCALE)
     lb = box_of(tagged("led_at"), 80)
     led_m.inputs["Emission"].default_value, led_m.inputs["Emission Strength"].default_value = (.12, 1.0, .25, 1), 3.0
     times["led_on"] = render(os.path.join(d, "led_on.png"), lb, bloom=True, soft=True)
