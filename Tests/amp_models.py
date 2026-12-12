@@ -6,7 +6,8 @@
 #     python3 Tests/amp_models.py <folder>      # writes every shape and two cabs into <folder>
 #
 # The shapes are the published ones: A2 (one file holding Lite, 3 channels, and Full, 8 channels: a "slimmable
-# container"), and the older A1 Standard, Lite, Feather and Nano.
+# container"), and the older A1 Standard, Lite, Feather and Nano. One more is of a kind the amp must refuse (a
+# "ConvNet": it touches the heap while it plays).
 import json, math, os, random, struct, sys
 
 A2_KERNELS = [6] * 14 + [15, 15] + [6] * 7
@@ -71,6 +72,41 @@ def a1(shape='standard', seed=1, name='Made by a script', loudness=-20.0, sample
              'weights': w, 'sample_rate': sample_rate,
              'metadata': {'name': name, 'gear_type': 'amp', 'loudness': loudness, 'gain': 0.5} }
 
+def convnet(seed=1, name='Made by a script', channels=16, dilations=(1, 2, 4, 8, 16, 32, 64, 128, 256)):
+    """the oldest kind of amp sound, a "ConvNet". NeuralAmpModelerCore still reads it, but its processing makes about
+    twenty heap calls in every block (read and measured, v0.6.2), so the amp refuses the kind: docs/realtime-rules.md 3.4"""
+    rng = random.Random(seed)
+    count, inputs = 0, 1
+    for _ in dilations:
+        count += channels * inputs * 2 + 4 * channels + 1   # (a convolution of two taps, then batch norm: mean, variance, weight, bias, eps)
+        inputs = channels
+    count += channels + 1                                    # (the head)
+    return { 'version': '0.5.4', 'architecture': 'ConvNet',
+             'config': {'channels': channels, 'dilations': list(dilations), 'batchnorm': True, 'activation': 'Tanh'},
+             'weights': [abs(rng.gauss(0.3, 0.1)) + 0.05 for _ in range(count)], 'sample_rate': 48000,
+             'metadata': {'name': name, 'gear_type': 'amp', 'loudness': -20.0, 'gain': 0.5} }
+
+def lstm(seed=1, layers=1, hidden=16):
+    """an "LSTM" amp sound (some shared files are this kind)"""
+    rng = random.Random(seed)
+    count, inputs = 0, 1
+    for _ in range(layers):
+        count += 4 * hidden * (inputs + hidden) + 4 * hidden + 2 * hidden   # (weights, biases, the starting state)
+        inputs = hidden
+    count += hidden + 1                                                      # (the head)
+    return { 'version': '0.5.4', 'architecture': 'LSTM', 'config': {'input_size': 1, 'hidden_size': hidden, 'num_layers': layers},
+             'weights': _weights(rng, count, 0.2), 'sample_rate': 48000, 'metadata': {'name': 'Script LSTM', 'loudness': -20.0} }
+
+def linear(seed=1, taps=32, bias=False):
+    """a "Linear" amp sound: one impulse response (Core plays a long one another way than a short one)"""
+    rng = random.Random(seed)
+    return { 'version': '0.5.4', 'architecture': 'Linear', 'config': {'receptive_field': taps, 'bias': bias},
+             'weights': _weights(rng, taps + (1 if bias else 0), 0.05), 'sample_rate': 48000, 'metadata': {'name': 'Script Linear'} }
+
+def sequential(models, name='Script chain'):
+    """a "Sequential" amp sound: models one after another"""
+    return { 'version': '0.7.0', 'architecture': 'Sequential', 'config': {'models': models}, 'weights': [], 'sample_rate': 48000, 'metadata': {'name': name} }
+
 def write_nam(path, model):
     with open(path, 'w') as f: json.dump(model, f)
     return path
@@ -102,6 +138,10 @@ def write_all(folder):
     made['speaker'] = write_nam(folder + '/speaker.nam', a2(seed=5, name='Script with speaker', gear_type='amp_cab'))
     made['heavy'] = write_nam(folder + '/heavy.nam', a1('heavy', seed=6, name='Script heavy'))
     made['wild'] = write_nam(folder + '/wild.nam', a1('nano', seed=7, name='Script wild', spread=1.0e30))
+    # a kind of amp sound whose processing touches the heap, and the same kind hidden inside a chain of two models
+    made['convnet'] = write_nam(folder + '/convnet.nam', convnet(seed=8, name='Script ConvNet'))
+    made['convnet_inside'] = write_nam(folder + '/convnet_inside.nam',
+                                       sequential([a1('nano', seed=9), convnet(seed=10, channels=4, dilations=(1, 2, 4))], 'Script ConvNet inside'))
     for name in ('junk.nam', 'junk.wav', 'notes.txt'):
         with open(folder + '/' + name, 'w') as f: f.write('This is not an amp sound and not a cab.\n')
         made[name.replace('.', '_')] = folder + '/' + name
@@ -109,6 +149,19 @@ def write_all(folder):
     made['cab2'] = write_cab(folder + '/cab2.wav', seed=2, samples=4096)
     made['cab_long'] = write_cab(folder + '/cab_long.wav', seed=3, samples=24000)
     return made
+
+def write_kinds(folder):
+    """one or more of every kind of amp sound NeuralAmpModelerCore reads, for Tests/amp_heap.py"""
+    os.makedirs(folder, exist_ok=True)
+    kinds = {
+        'a2': a2(seed=1), 'a1_standard': a1('standard', seed=3), 'a1_nano': a1('nano', seed=3), 'a1_heavy': a1('heavy', seed=6),
+        'lstm_1x16': lstm(seed=11), 'lstm_2x24': lstm(seed=12, layers=2, hidden=24), 'lstm_1x64': lstm(seed=13, hidden=64),
+        'linear_32': linear(seed=14), 'linear_4096': linear(seed=15, taps=4096, bias=True), 'linear_20000': linear(seed=16, taps=20000),
+        'chain_a1_a1': sequential([a1('nano', seed=17), a1('feather', seed=18)]),
+        'chain_lstm_a2': sequential([lstm(seed=19, hidden=8), a2_submodel(random.Random(20), 3)]),
+        'convnet': convnet(seed=8), 'convnet_plain': convnet(seed=21, channels=8, dilations=(1, 2, 4, 8)),
+    }
+    return {name: write_nam(folder + '/' + name + '.nam', model) for name, model in kinds.items()}
 
 if __name__ == '__main__':
     if len(sys.argv) != 2: sys.exit(__doc__ or 'python3 Tests/amp_models.py <folder>')

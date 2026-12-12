@@ -2,7 +2,8 @@
 # with no audio device, no window, no band and no sound (`--test-amp`, Source/AmpTest.cpp). The amp sounds and cabs are
 # made here by Tests/amp_models.py: random numbers, nothing downloaded, nothing captured.
 #
-#   1. files a player adds: accepted, or refused with one sentence (another rate, too heavy, not numbers, not a sound)
+#   1. files a player adds: accepted, or refused with one sentence (another rate, too heavy, not numbers, not a sound,
+#      a kind that touches the heap while it plays)
 #   2. no amp sound chosen: the instrument passes clean and undelayed; a sound chosen: heard, every sample a number
 #   3. another amp sound while a tone plays: a dip of about 20 ms and no click; nothing on the heap in the audio thread
 #   4. a cab, another cab, no cab while it plays: JUCE's own crossfade, no click; nothing on the heap
@@ -10,7 +11,8 @@
 #   6. blocks of every length
 #   7. the settings there and back byte for byte; handed back unchanged they load nothing; presets; a sound that is not
 #      on this Mac (silent, said, still named); a sound captured with its speaker switches the cab off
-#   8. an amp sound that gives numbers that are not numbers: silence in its place, counted
+#   8. an amp sound that gives numbers that are not numbers: silence in its place, counted; one of a kind that touches
+#      the heap, put in the folder by hand: never played, silence, said
 #   9. a device that is not at 48 kHz: silent and said so; back at 48 kHz the sound is back
 #  10. what the whole amp costs at 64 samples, one and six, Full and Lite (printed; the bars are loose, the Mac is shared)
 #
@@ -61,6 +63,7 @@ def main():
     check('a cab takes its file\'s name', a['cab.wav']['name'] == 'cab', a['cab.wav']['name'])
     check('a sound captured with its speaker is known as one', a['speaker.nam']['includesSpeaker'] and not a['a2.nam']['includesSpeaker'])
     for name, words in (('a1_44k.nam', '44.1 kHz'), ('heavy.nam', 'too heavy'), ('wild.nam', 'could not be read'), ('junk.nam', 'could not be read'),
+                        ('convnet.nam', 'cannot be played live'), ('convnet_inside.nam', 'cannot be played live'),
                         ('junk.wav', 'could not be read'), ('notes.txt', '.nam')):
         check('%s is refused, in a sentence' % name, not a[name]['ok'] and words in a[name]['error'] and not a[name]['inFolder'], a[name]['error'])
     for name in a:
@@ -144,6 +147,11 @@ def main():
     w = r['wild']
     check('a file put in the folder by hand is listed (no index entry)', w['listedWithoutIndex'])
     check('silence in its place, and counted', w['arrived'] and w['finite'] and w['peak'] == 0.0 and w['badBlocks'] > 0, w)
+
+    h = r['heapKind']
+    check('a kind of amp sound that touches the heap while it plays, put in the folder by hand: silent, and it says so',
+          h['arrived'] and h['peak'] == 0.0 and 'could not be read' in h['status'], h)
+    check('and nothing on the heap in the audio thread', h['heapCalls'] == 0, h['heapCalls'])
 
     say('\n9. A device that is not at 48 kHz')
     o = r['otherRate']

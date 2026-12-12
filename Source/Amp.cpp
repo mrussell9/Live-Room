@@ -104,6 +104,42 @@ struct Loaded
     double expectedRate = modelRate;
 };
 
+/*  The kinds of amp sound that play without touching the heap (realtime-rules 2, rule 1). NeuralAmpModelerCore
+    v0.6.2 has six kinds. Five were read and measured from their first block, in pieces of 1 to 64 samples, with no
+    heap call: "WaveNet" (A1, A2, with a conditioner, the kind that holds its own sizes), "LSTM", "Linear", and the
+    two that hold other models, "Sequential" and "SlimmableContainer". "ConvNet" (the oldest kind) makes about
+    twenty heap calls in every piece: it is refused. So is a kind this list does not know, a later Core's, until it
+    has been measured (docs/realtime-rules.md 3.4 says how). */
+bool kindPlaysLive (const std::string& name)
+{
+    return name == "WaveNet" || name == "LSTM" || name == "Linear" || name == "Sequential" || name == "SlimmableContainer";
+}
+
+/*  A file can hold models inside models (a container of sizes, a chain, a WaveNet's conditioner), so every
+    "architecture" in its settings is looked at. `kind`: the first one that is not allowed. */
+bool everyKindPlaysLive (const nlohmann::json& j, std::string& kind, int depth = 0)
+{
+    if (depth > 64)   // (no amp sound nests like this: a file made to trip the loader)
+    {
+        kind = "nested too deep";
+        return false;
+    }
+
+    if (j.is_object())
+        if (const auto found = j.find ("architecture"); found != j.end() && found->is_string() && ! kindPlaysLive (found->get<std::string>()))
+        {
+            kind = found->get<std::string>();
+            return false;
+        }
+
+    if (j.is_structured())
+        for (const auto& inside : j)
+            if (inside.is_structured() && ! everyKindPlaysLive (inside, kind, depth + 1))
+                return false;
+
+    return true;
+}
+
 /*  Reads a .nam and sizes it for pieces of pieceSize at 48 kHz, warmed up. Loader thread (or a test's own thread):
     it reads a file, allocates and takes milliseconds. */
 Loaded loadNam (const File& file, bool lite)
@@ -126,6 +162,14 @@ Loaded loadNam (const File& file, bool lite)
         if (dsp->NumInputChannels() != 1 || dsp->NumOutputChannels() != 1)
         {
             result.error = "channels";
+            return result;
+        }
+
+        // (a kind that would touch the heap on the audio thread is never built into something playable, whether the
+        //  file is being added or was put in the folder by hand)
+        if (std::string kind = data.architecture; ! kindPlaysLive (kind) || ! everyKindPlaysLive (data.config, kind))
+        {
+            result.error = "kind: " + String (kind);
             return result;
         }
 
@@ -166,7 +210,8 @@ Loaded loadNam (const File& file, bool lite)
 
 float loudnessGainOf (nam::DSP& dsp)
 {
-    if (! dsp.HasLoudness())
+    // (a figure that is not a number would make every sample after the model not a number: as if it had none)
+    if (! dsp.HasLoudness() || ! std::isfinite (dsp.GetLoudness()))
         return 1.0f;
 
     return jlimit (0.05f, 20.0f, (float) Decibels::decibelsToGain (loudnessTargetDb - dsp.GetLoudness()));
@@ -174,7 +219,9 @@ float loudnessGainOf (nam::DSP& dsp)
 
 /*  What one of this model costs, as a share of real time at 48 kHz in pieces of 64: the quietest of a few short
     runs (the Mac is never idle, and a run that was pushed aside says nothing about the model). Half a second of
-    noise goes through it on the way: `finite` says whether everything that came out was a number. */
+    noise goes through it on the way: `finite` says whether everything that came out was a number. A model far
+    beyond anything playable is not measured to the end: this runs on a fast core while the band may be playing, and
+    the loader has other amps' sounds to load and free behind it. */
 double costPercentOf (nam::DSP& dsp, bool& finite)
 {
     // (measured as the audio thread would run it, on the fast cores, whatever thread asks: the loader is a low
@@ -193,6 +240,7 @@ double costPercentOf (nam::DSP& dsp, bool& finite)
         const auto blocks = 120;
         std::vector<double> times;
         times.reserve ((size_t) blocks);
+        auto spent = 0.0;
 
         for (int b = 0; b < blocks; ++b)
         {
@@ -202,9 +250,14 @@ double costPercentOf (nam::DSP& dsp, bool& finite)
             const auto t0 = Time::getHighResolutionTicks();
             dsp.process (&inP, &outP, pieceSize);
             times.push_back (Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - t0));
+            spent += times.back();
 
             for (auto y : out)
                 finite = finite && std::isfinite (y);
+
+            // (a quarter of a second gone and the run not over: more than real time, ten times what is allowed)
+            if (spent > 0.25 && b + 1 < blocks)
+                return 100.0 * (spent / (b + 1)) / (pieceSize / modelRate);
         }
 
         std::sort (times.begin(), times.end());
@@ -1347,9 +1400,11 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
 
         if (loaded.dsp == nullptr)
         {
+            // (the words are the ux-designer's to settle with the page, as the others here)
             result.detail = loaded.error;
-            result.error = loaded.error == "channels" ? String ("This amp sound has more than one channel. " + String (pluginName) + " plays one instrument.")
-                                                      : String ("This amp sound could not be read.");
+            result.error = loaded.error == "channels"         ? String ("This amp sound has more than one channel. " + String (pluginName) + " plays one instrument.")
+                         : loaded.error.startsWith ("kind: ") ? String ("This kind of amp sound cannot be played live.")
+                                                              : String ("This amp sound could not be read.");
             return result;
         }
 

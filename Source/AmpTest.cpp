@@ -253,7 +253,7 @@ String runOfflineTests (const File& folder, const File& report)
     auto added = new DynamicObject();
     std::map<String, Added> got;
 
-    for (const auto& name : StringArray { "a2.nam", "a2b.nam", "a1_standard.nam", "a1_nano.nam", "a1_44k.nam", "speaker.nam", "heavy.nam", "wild.nam", "junk.nam", "cab.wav", "cab2.wav", "cab_long.wav", "junk.wav", "notes.txt" })
+    for (const auto& name : StringArray { "a2.nam", "a2b.nam", "a1_standard.nam", "a1_nano.nam", "a1_44k.nam", "speaker.nam", "heavy.nam", "wild.nam", "convnet.nam", "convnet_inside.nam", "junk.nam", "cab.wav", "cab2.wav", "cab_long.wav", "junk.wav", "notes.txt" })
     {
         const auto a = library.addNow (made.getChildFile (name), {});
         got[name] = a;
@@ -540,6 +540,27 @@ String runOfflineTests (const File& folder, const File& report)
         o->setProperty ("peak", peakOf (out, 0, out.size()));
         o->setProperty ("badBlocks", rig.p.badBlocks());
         root->setProperty ("wild", var (o));
+        library.folder().getChildFile (id + ".nam").deleteFile();
+    }
+
+    // 8b. An amp sound of a kind that touches the heap while it plays (a "ConvNet"), put in the folder past the checks:
+    //     never built into something playable. Silence, a sentence, and nothing on the heap in the audio thread.
+    {
+        const auto id = String::repeatedString ("ef", 32);
+        made.getChildFile ("convnet.nam").copyFileTo (library.folder().getChildFile (id + ".nam"));
+        Library second (library.folder());
+        Rig rig (second);
+        rig.p.setAmpSound (id);
+        const auto arrived = rig.settle (1, 0.5f);
+        std::vector<float> out;
+        heapCalls = 0;
+        rig.play (0.5, 0.5f, &out);
+        auto o = new DynamicObject();
+        o->setProperty ("arrived", arrived);
+        o->setProperty ("heapCalls", (int) heapCalls.load());
+        o->setProperty ("peak", peakOf (out, 0, out.size()));
+        o->setProperty ("status", rig.p.status());
+        root->setProperty ("heapKind", var (o));
         library.folder().getChildFile (id + ".nam").deleteFile();
     }
 

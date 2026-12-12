@@ -83,7 +83,8 @@ public:
     File folder() const   { return dir; }
 
     /** Checks a file a player chose and, if it is one Live Room can play live, copies it in under its fingerprint.
-        Accepted: an amp sound Neural Amp Modeler's engine can read, mono, made for 48 kHz, and light enough
+        Accepted: an amp sound Neural Amp Modeler's engine can read, of a kind that plays without touching the heap
+        (docs/realtime-rules.md 3.4: every kind but the oldest, "ConvNet"), mono, made for 48 kHz, and light enough
         (`heaviestPercent`); a cab that is a readable .wav. `done` is called on the message thread. A file already here
         is not an error: it answers with the sound as it is known. */
     void add (const File& file, const String& name, std::function<void (Added)> done);
