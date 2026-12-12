@@ -818,9 +818,10 @@ PEDAL_H = 1476                      # the Pedals plate is the whole page behind 
 # between them, solid end plates, rubber feet, the back raised; W, D, rail width, gap, rail thickness, back raised by
 BOARD = dict(w=.34, rails=4, rail=.032, gap=.020, t=.011, rise=.035, front=.024, plate=.010)
 # the camera's frame width, the oak's brightness, the planks' phase, the key (where, how large, how strong), the rims
-PEDALS = dict(frame=float(os.environ.get("PEDAL_FRAME", ".43")), light=float(os.environ.get("PEDAL_LIGHT", ".65")), floor_y=float(os.environ.get("PEDAL_FLOOR_Y", ".351")),
+PEDALS = dict(frame=float(os.environ.get("PEDAL_FRAME", ".43")), light=float(os.environ.get("PEDAL_LIGHT", ".65")), floor_y=float(os.environ.get("PEDAL_FLOOR_Y", ".281")),
               key_x=float(os.environ.get("PEDAL_KEY_X", "-.4")), key_y=float(os.environ.get("PEDAL_KEY_Y", "-1.2")), key_z=float(os.environ.get("PEDAL_KEY_Z", "2.6")),
               key_size=float(os.environ.get("PEDAL_KEY_SIZE", "1.4")), key=float(os.environ.get("PEDAL_KEY", "1.6")), rim=float(os.environ.get("PEDAL_RIM", ".15")),
+              plank=float(os.environ.get("PEDAL_PLANK", "1.3")),
               cables=os.environ.get("PEDAL_CABLES", "0") == "1")   # (cables: tried, read as wire hooks; left out)
 
 
@@ -875,7 +876,10 @@ def job_pedals():
     H = PEDAL_H
     clear()
     stage(PEDALS["light"])                              # (the oak as bright as the lit boards beside a cab on the Cab page)
-    bpy.data.objects["stage_floor"].location.y += PEDALS["floor_y"]     # (seams clear of the board's back edge, a lighter plank along the top)
+    bpy.data.objects["stage_floor"].location.y += PEDALS["floor_y"]     # (one seam, under the board; none in the page's strip and chain, y 0-340)
+    for n in bpy.data.materials["page_floor"].node_tree.nodes:     # wider planks here, so one spans the page's strip and chain (no seam in y 0-340)
+        if n.type == "MAPPING" and abs(n.inputs["Location"].default_value[0] - .43) < 1e-6:
+            n.inputs["Scale"].default_value[1] = 1 / PEDALS["plank"]
     S = Shapes(RS)
     S.chrome = pbr("page_chrome", (.80, .80, .80), rough=.05, metallic=1.0)
     # The Boost on a slatted pedalboard standing on the Cab page's oak floor (the owner: "the pedals on a pedal board on
