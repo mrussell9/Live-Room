@@ -164,6 +164,8 @@ try:
     do('select %d' % K, 700); do('pick unrecorded on', 600)
     n = needs()
     check('the line says what to do after Stop, without a link', n['line'].startswith("Keys are not being recorded: no plugin chosen. Press Stop, then choose a plugin.") and n['action'] == '', n)
+    mics = [t for t in n['list'] if "'s mic " in t]
+    check('...a mic is one thing: "is not being recorded", never "are" (%r)' % mics, all("'s mic is " in t for t in mics))
     check('...the sign is in the top strip, left of the clock, which is whole', n['signRight'] <= n['clockX'] and n['signY'] < 36 and n['clockWhole'], n)
     shot('10-take'); run('size 1240 660', 'wait 500'); shot('11-take-smallest')
     n = needs(); check('...at 1240 too', n['signRight'] <= n['clockX'] and n['clockWhole'] and not n['cut'], n)

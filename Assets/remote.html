@@ -1276,9 +1276,9 @@ const KINDS = [['Electric guitar', 'guitar', false], ['Acoustic guitar', 'guitar
                ['Drums', 'drums', false], ['Keys', 'keys', false], ['Vocals', 'vocals', false]];
 
 function chooseNewMember() {
-  openChoices('Add a member', [
+  openChoices('Add a player', [
     { heading: 'Saved members', rows: (band.saved || []).map(m => ({ name: m.name, sub: m.summary, go: () => post({ a: 'addSaved', uid: m.uid }) })) },
-    { heading: (band.saved || []).length ? 'New member' : '', rows: KINDS.map(([name, type, acoustic]) => ({ name, go: () => post({ a: 'addMember', type, acoustic }) })) }
+    { heading: (band.saved || []).length ? 'New player' : '', rows: KINDS.map(([name, type, acoustic]) => ({ name, go: () => post({ a: 'addMember', type, acoustic }) })) }
   ]);
 }
 
@@ -1328,7 +1328,7 @@ function showPicker() {
     app.append(line);
   }
 
-  const add = el('button', 'wide', '+ Add a member');
+  const add = el('button', 'wide', '+ Add a player');
   add.addEventListener('click', chooseNewMember);
   app.append(add);
   app.append(el('h2', '', 'The band'), recordEntry());

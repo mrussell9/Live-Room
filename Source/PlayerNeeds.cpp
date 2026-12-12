@@ -123,10 +123,17 @@ String possessive (const Engine& engine, const Member& m)
     return (player != nullptr ? player->name + "'s " : String()) + instrumentWords (engine, m);
 }
 
-bool isMany (const Engine&, const Member& m)
+bool isMany (const Engine& engine, const Member& m)
 {
-    // (a name of the player's own, "Tele", is one thing; so is a tablet)
-    return m.label.isEmpty() && ! m.source && (m.type == InstrumentType::drums || m.type == InstrumentType::keys || m.type == InstrumentType::vocals);
+    // (a name of the player's own, "Tele", is one thing; so is a tablet; and a microphone is named "mic", one thing,
+    // though its type is vocals: the word shown decides, "drums", "keys" and "vocals" being the plural ones)
+    if (m.label.isNotEmpty() || m.source)
+        return false;
+
+    if (m.type != InstrumentType::drums && m.type != InstrumentType::keys && m.type != InstrumentType::vocals)
+        return false;
+
+    return instrumentWords (engine, m).endsWithChar ('s');
 }
 
 Array<Need> of (Engine& engine, const Member& player, const Take& take)
