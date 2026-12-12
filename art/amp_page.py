@@ -543,7 +543,7 @@ def kelvin_rgb(k):
             5000: (.96, .94, .90), 6500: (.95, .97, 1.0)}[k]
 
 
-def lights(target, size, key=1.0, key_at=(-1.7, -1.8, 1.7), key_size=.9, pool=1.0, rim=1.0):
+def lights(target, size, key=1.0, key_at=(-1.7, -1.8, 1.7), key_size=.9, pool=1.0, rim=1.0, pool_k=2700):
     """A near-neutral key from the upper left, a soft cool fill from the right, two rims from behind and above that pick
     out the top edge and the corners, and a warm pool on the back wall so the ground is a dark gradient, not flat. The
     gear's light is near white so black reads black, silver silver and cream cream (2700 K made them gold, the owner:
@@ -554,7 +554,7 @@ def lights(target, size, key=1.0, key_at=(-1.7, -1.8, 1.7), key_size=.9, pool=1.
     area("fill", t + Vector((2.0, -1.6, .2)) * s * 1.6, t, 22 * s * s, 2.0 * s, 6500)
     for sx in (-1, 1):
         area("rim", t + Vector((sx * .9, 1.0, 1.25)) * s, t + Vector((0, -.05, .1)), 110 * rim * s * s, .45 * s, 4500)
-    area("pool", (t.x, 1.4, t.z + .4 * s), (t.x, 2.6, t.z + .05), 22 * pool * s * s, .8 * s, 2700, spread=45)
+    area("pool", (t.x, 1.4, t.z + .4 * s), (t.x, 2.6, t.z + .05), 22 * pool * s * s, .8 * s, pool_k, spread=45)
 
 
 def camera(loc, aim, width_m, centre=None):
@@ -760,6 +760,11 @@ def job_amp(look, kind):
     save_table()
 
 
+CAB_POOL = {"1x12": .33, "2x12": .36, "4x10": .62, "4x12": 1.13}   # the wall's warm pool on each cab's plate, so the wall just
+# above the cab (where the page takes its ground) is the amp plates' colour: the pool's bright middle sits higher or lower
+# behind the cab's top as the cab is shorter or taller
+
+
 def job_cab(kind):
     clear()
     stage(.22)
@@ -771,12 +776,14 @@ def job_cab(kind):
     fw = max(c["w"] / .58, c["h"] / .84 * W / H)
     camera((0, -7.0, c["h"] * .5), (0, c["front"], 0), fw, centre=(0, c["h"] * .5 - .03))
     EXPOSURE[0] = 1.0
-    lights(mid, max(.9, c["h"] * 1.2), key=1.3, key_at=(-.9, -2.4, 1.1), key_size=.35)
+    lights(mid, max(.9, c["h"] * 1.2), key=1.3, key_at=(-.9, -2.4, 1.1), key_size=.35, pool=float(os.environ.get("CAB_POOL", CAB_POOL[kind])), pool_k=2400)
     setup_render()
     name = "cab_" + kind
     d = os.path.join(OUT, name)
     os.makedirs(d, exist_ok=True)
     times = {"plate": render(os.path.join(d, "plate.png"))}
+    if os.environ.get("PAGE_PLATE_ONLY"):               # (for tuning the light: the plate alone)
+        return
     keep = (scene.camera, EXPOSURE[0])
     camera((0, -7.0, c["h"] * .5), (0, c["front"], 0), max(c["w"] * 1.14, c["h"] * 1.14 * 1.4), centre=(0, c["h"] * .5))
     scene.render.resolution_x, scene.render.resolution_y = 448, 320
@@ -802,11 +809,19 @@ def job_cab(kind):
     save_table()
 
 
+BOARD = (.27, .164, .010, .008)     # the pedalboard: width, depth, the frame's rails, its middle (y; the pedal is at .005)
+
+
 def job_pedals():
     clear()
-    stage()
+    stage(.74)                                          # (the oak as bright as the lit boards beside a cab on the Cab page)
     S = Shapes(RS)
     S.chrome = pbr("page_chrome", (.80, .80, .80), rough=.05, metallic=1.0)
+    # the Boost on a small pedalboard standing on the Cab page's oak floor (the owner: "the pedals on a pedal board on
+    # the floor"): a slanted deck covered in dark hook-and-loop, a dark aluminium frame round it standing a little proud
+    # of the cover, the floor showing all round (the page fades the plate's top rows into a colour taken there, so the
+    # board stops short of the frame's top). The cover's top is where it always was, so the pedal, its knobs, LED and
+    # footswitch stand exactly where they did (page.json unchanged).
     deck = pbr("page_deck", (.016, .016, .017), rough=.45, metallic=.7)
     loop = pbr("page_loop", (.030, .030, .032), rough=1.0, spec=.25, sheen=.8)
     nt = loop.node_tree
@@ -820,12 +835,15 @@ def job_pedals():
     for a, b in ((co.outputs["Object"], nz.inputs["Vector"]), (nz.outputs["Fac"], cr.inputs["Value"]), (cr.outputs[0], mul.inputs[2]),
                  (mul.outputs[0], nt.nodes["Principled BSDF"].inputs["Base Color"]), (nz.outputs["Fac"], bump.inputs["Height"]), (bump.outputs["Normal"], nt.nodes["Principled BSDF"].inputs["Normal"])):
         nt.links.new(a, b)
-    bw, bd = .44, .20
+    bw, bd, rail, by = BOARD
     with group("board", (0, 0, 0), (radians(5), 0, 0)):
-        RS["box"]((bw, bd, .012), (0, 0, .034), m=deck, bev=.003, name="deck")
+        RS["box"]((bw - 2 * rail, bd - 2 * rail, .012), (0, by, .034), m=deck, name="deck")
+        RS["box"]((bw - 2 * rail, bd - 2 * rail, .0015), (0, by, .04075), m=loop, name="loop_fabric")    # the deck's hook-and-loop cover
+        z0, z1 = -.012, .0455                            # the frame: from below the floor (the slant lifts its back) to just proud of the cover
         for sx in (-1, 1):
-            RS["box"]((.012, bd, .05), (sx * bw / 2, 0, .025), m=deck, bev=.002, name="deck_side")
-        RS["box"]((bw - .010, bd - .010, .0015), (0, 0, .04075), m=loop, name="loop_fabric")    # the deck's hook-and-loop cover
+            RS["box"]((rail, bd, z1 - z0), (sx * (bw - rail) / 2, by, (z0 + z1) / 2), m=deck, bev=.0025, name="board_side")
+        for sy in (-1, 1):
+            RS["box"]((bw - 2 * rail + .001, rail, z1 - z0), (0, by + sy * (bd - rail) / 2, (z0 + z1) / 2), m=deck, bev=.0025, name="board_end")
         with group("pedal", (0, .005, .0415)) as ped:
             p = boost(S)
             knobs = [knob(S, "pageknob%d" % i, (x, y, p["h"]), (0, 0, 0), "boost") for i, (x, y) in enumerate(p["knobs"])]
