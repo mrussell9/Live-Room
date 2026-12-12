@@ -187,7 +187,7 @@ try:
         same('No plugin for that player')
         lr.cmd(a='plugin', id=G2, name=NO, wait=0.5); settle()
         do('select none', 800)
-        same('back in the whole room, the views kept hidden')
+        same('back in the live room, the views kept hidden')
         run('do tab mixer', 'wait 500'); same('another tab')
         run('do tab stage', 'wait 400')
 

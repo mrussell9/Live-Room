@@ -250,7 +250,7 @@ try:
     b = snap(); run('do stagetab state %d live' % electric, 'wait 300'); check('State > Live on the live one: no change', not changed(b, snap()))
     # the list's word in their gear is State's other face: same rule, same one change
     run('do stagetab select %d' % electric, 'wait 400'); run('do stagetab live %d' % electric, 'wait 400')
-    at_home('Make live, in their gear', 'do stagetab screen gear press live %d' % acoustic, ['/members[%d]/rig[' % Y], ('the acoustic is live', lambda: rig(acoustic)['live'] and not rig(electric)['live']))
+    at_home('a click on a standby row, in their gear', 'do stagetab screen gear press instrument %d' % acoustic, ['/members[%d]/rig[' % Y], ('the acoustic is live', lambda: rig(acoustic)['live'] and not rig(electric)['live']))
     run('do stagetab live %d' % electric, 'wait 400')
 
     # a standby instrument's levels: still set at their one home, the Mixes tab, and only there
@@ -446,7 +446,7 @@ try:
     players = [m['player'] for m in stage()['markers']]
     for p in players[1:]:
         run('do stagetab remove %d now' % p, 'wait 400')
-    check('removing players from the whole room stays in the whole room (%s)' % stage()['selected'], stage()['selected'] == 0)   # (revision S)
+    check('removing players from the live room stays in the live room (%s)' % stage()['selected'], stage()['selected'] == 0)   # (revision S)
     kinds = [1, 2, 0, 3, 4, 1, 2]
     for n in range(1, 9):
         if n > 1:
@@ -456,12 +456,12 @@ try:
         run('do stagetab quiet', 'wait 400')
         d = stage(); ms = d['markers']
         check('%d@2200: %d markers, the band strip\'s rule %s' % (n, len(ms), strip.problems(d)), len(ms) == n and not strip.problems(d))
-    # selection after remove: the whole room (revision S)
+    # selection after remove: the live room (revision S)
     d = stage(); ms = d['markers']
     victim = ms[2]['player']
     run('do stagetab select %d' % victim, 'wait 600', 'do stagetab remove %d now' % victim, 'wait 800')
     d = stage()
-    check('removing the player shown goes back to the whole room (%s)' % d['selected'], d['selected'] == 0 and not d['screen']['visible'] and victim not in [m['player'] for m in d['markers']])
+    check('removing the player shown goes back to the live room (%s)' % d['selected'], d['selected'] == 0 and not d['screen']['visible'] and victim not in [m['player'] for m in d['markers']])
     run('do stagetab select %d' % d['markers'][0]['player'], 'wait 600')
     lone = [m['player'] for m in d['markers']]
     run('do stagetab floor', 'wait 700')

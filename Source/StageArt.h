@@ -95,8 +95,9 @@ struct Piece
     int memberId = 0;         // the instrument or microphone it is (0: the room's own gear, or a cue mixer)
     bool house = false;       // the room's own gear
     String wanted;            // the player's own item when the catalogue has no picture of it: the house item, or nothing, stands in
+    bool faded = false;       // drawn darker: an instrument on standby, in the equipment room (the owner's word of 2026-12-11)
 
-    bool operator== (const Piece& o) const   { return spot == o.spot && item == o.item && ownerId == o.ownerId && memberId == o.memberId; }
+    bool operator== (const Piece& o) const   { return spot == o.spot && item == o.item && ownerId == o.ownerId && memberId == o.memberId && faded == o.faded; }
     bool operator!= (const Piece& o) const   { return ! operator== (o); }
 };
 

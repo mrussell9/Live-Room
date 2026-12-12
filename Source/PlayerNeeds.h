@@ -17,6 +17,13 @@ enum class Fix { none, input, plugin, loadAgain, headphones, playerScreen };
 Why whatIsWrong (const Engine&, const Member&);
 /** It in the few words shown under an instrument's name ("No input chosen"). Empty: nothing is wrong. */
 String shortWords (const Engine&, const Member&);
+
+/*  The name of an instrument's sound where a plugin's name would be (the Sound card, the sidebar's rows, the player card's
+    help): the plugin's name; "Direct" for an input with no plugin (the owner's word of 2026-12-11); else "No plugin". */
+String soundName (const Member&);
+bool isDirect (const Member&);
+extern const char* const directHelp;   // "Direct: the instrument as it comes in, with no amp or effects."
+
 /** Whether a click can mend it (loading mends itself). */
 inline bool isProblem (Why w)   { return w != Why::nothing && w != Why::loading; }
 

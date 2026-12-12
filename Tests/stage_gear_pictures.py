@@ -53,14 +53,14 @@ try:
     settle(); run('do tab stage', 'size 1440 900', 'wait 900')
     do('select none', 900); wholeNow = dump()['roomView']['pieces']; before = [(p['spot'], p['item']) for p in wholeNow]
     made = json.load(open(os.environ['LIVEROOM_STAGE_ART'] + '/stage.json'))['layers'] if os.environ.get('LIVEROOM_STAGE_ART') else {}
-    def agree(name, rid, eq):   # the equipment room and the whole room show the same amp, instrument, board, kit and keys for one instrument
+    def agree(name, rid, eq):   # the equipment room and the live room show the same amp, instrument, board, kit and keys for one instrument
         for p in eq:
             kind = p['spot'].split('.')[1]
             if kind not in ('amp', 'stand', 'board', 'kit', 'keys'): continue
             there = [w for w in wholeNow if w['member'] == rid and w['spot'].split('.')[1] == kind]
-            if there: check('%s: the whole room has the same %s (%s)' % (name, kind, p['item']), there[0]['item'] == p['item'], (p['item'], there[0]['spot'], there[0]['item']))
-            elif any(p['item'] in made.get(sp, []) for sp in made if sp.endswith('.' + kind)): print('      %s: the whole room shows no %s for it (it is not shown there: %s)' % (name, kind, p['item']))
-            else: print('NOT CHECKED: %s\'s %s in the whole room (no picture of %s there)' % (name, kind, p['item']))
+            if there: check('%s: the live room has the same %s (%s)' % (name, kind, p['item']), there[0]['item'] == p['item'], (p['item'], there[0]['spot'], there[0]['item']))
+            elif any(p['item'] in made.get(sp, []) for sp in made if sp.endswith('.' + kind)): print('      %s: the live room shows no %s for it (it is not shown there: %s)' % (name, kind, p['item']))
+            else: print('NOT CHECKED: %s\'s %s in the live room (no picture of %s there)' % (name, kind, p['item']))
     for m in members():
         for r in m['rig']:
             do('select %d' % r['id'], 700); g = room(); spots = [p['spot'] for p in g['pieces']]
@@ -104,10 +104,10 @@ try:
     then = {(p['spot'], p['item']) for p in dump()['roomView']['pieces'] if p['member'] == r['id']}
     made = json.load(open(os.environ['LIVEROOM_STAGE_ART'] + '/stage.json'))['layers'] if os.environ.get('LIVEROOM_STAGE_ART') else {}
     at = next(s for s, _ in whole if s.endswith('.stand')).split('.')[0]; family = plays.split('_')[0]   # (the two rooms need not have the same one of a plugin's amps yet)
-    if stands in made.get(at + '.stand', []): check('the whole room has the new guitar', any(i == stands for _, i in then), (whole, then))
-    else: print('NOT CHECKED: the new guitar in the whole room (no picture of %s at %s yet)' % (stands, at))
+    if stands in made.get(at + '.stand', []): check('the live room has the new guitar', any(i == stands for _, i in then), (whole, then))
+    else: print('NOT CHECKED: the new guitar in the live room (no picture of %s at %s yet)' % (stands, at))
     if plays in made.get(at + '.amp', []) or any(i.startswith(family) for s, i in then if s.endswith('.amp')): check('...and the new amp', any(i.startswith(family) for s, i in then if s.endswith('.amp')), (whole, then))
-    else: print('NOT CHECKED: the new amp in the whole room (no picture of %s at %s yet)' % (plays, at))
+    else: print('NOT CHECKED: the new amp in the live room (no picture of %s at %s yet)' % (plays, at))
     run('shot %s/way-6-room.png' % SHOTS); do('select %d' % r['id'], 900)
     do('screen gear press ' + had); do('screen gear press choose'); do('screen gear press plugin ' + was, 900); settle(); do('screen gear back')
 
@@ -115,7 +115,7 @@ try:
     for w, h in ((1120, 720), (1920, 1080)):
         run('size %d %d' % (w, h), 'wait 900'); g = room(); check('%d x %d: the picture is there' % (w, h), not g['missing'] and bool(g['drawn']), g); run('shot %s/size-%d.png' % (SHOTS, w))
     run('size 1440 900', 'wait 600'); do('select none', 1500)
-    after = [(p['spot'], p['item']) for p in dump()['roomView']['pieces']]; check('the whole room is the same as before', after == before, (before, after)); run('shot %s/whole-room.png' % SHOTS)
+    after = [(p['spot'], p['item']) for p in dump()['roomView']['pieces']]; check('the live room is the same as before', after == before, (before, after)); run('shot %s/whole-room.png' % SHOTS)
 finally:
     lr.stop()
 print('%d failed' % len(fails)); sys.exit(1 if fails else 0)

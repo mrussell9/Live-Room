@@ -1,0 +1,95 @@
+# What the live room draws of each player: everything they have live, together (the owner's word of 2026-12-11), and
+# nothing on standby. Yash sings and plays two guitars: his microphone stands beside the live guitar and its amp; switching
+# guitars from his phone leaves the microphone. A drummer given a microphone shows both on the riser. The same rule from
+# Gear (chooseLive) and from the phone, and no mix level changes when the live instrument does.
+# A silent test copy with its own data folder (Tests/lr.py); never the real app. Nothing is recorded.
+#   python3 Tests/stage_live_instruments.py [picture folder]
+import json, os, shutil, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lr
+
+SHOTS = sys.argv[1] if len(sys.argv) > 1 else lr.REPO + '/build-art/handoff/live-instruments'
+DRIVE = lr.WORK + '/drive-liveinstruments'
+fails = []
+def check(what, ok, detail=''):
+    print(('ok    ' if ok else 'FAIL  ') + what + ((' | %s' % (detail,)) if detail != '' and not ok else '')); sys.stdout.flush()
+    if not ok: fails.append(what)
+def run(*lines, timeout=60):
+    done = DRIVE + '/done.txt'
+    if os.path.exists(done): os.remove(done)
+    open(DRIVE + '/run.tmp', 'w').write('\n'.join(lines) + '\n'); os.replace(DRIVE + '/run.tmp', DRIVE + '/run.txt')
+    for _ in range(timeout * 10):
+        time.sleep(0.1)
+        if not os.path.exists(DRIVE + '/run.txt') and os.path.exists(done):
+            text = open(done).read().strip()
+            if text != 'ok': print('   driver:', text)
+            return text == 'ok'
+    raise Exception('the driver did not finish: %r' % (lines,))
+def dump():
+    f = DRIVE + '/out.json'
+    if os.path.exists(f): os.remove(f)
+    run('do stagetab dump ' + f); return json.load(open(f))
+def do(line, wait=500): return run('do stagetab ' + line, 'wait %d' % wait)
+def shot(name): run('shot %s/%s.png' % (SHOTS, name))
+def state(): time.sleep(0.3); return lr.get('/state')
+def rigs(): return {r['id']: r for m in state()['members'] for r in m['rig']}
+def drawn(player):   # the live room's pieces of one player: {spot kind: instrument id}
+    for _ in range(30):
+        v = dump()['roomView']
+        if not v.get('busy'): break
+        time.sleep(0.2)
+    return {p['spot'].split('.')[-1]: p['member'] for p in v['pieces'] if p['owner'] == player and p['member'] and not p['house']}
+def levels(): return {r['id']: (r['db'], r['muted']) for r in rigs().values()}
+
+os.makedirs(SHOTS, exist_ok=True)
+lr.fresh_band()
+shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
+os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
+os.environ['LIVEROOM_PLUGIN_PLACEHOLDER'] = '1'
+NEW_ROOM = lr.REPO + '/build-art/still-catalogue'
+if os.path.exists(NEW_ROOM + '/stage.json'): os.environ.setdefault('LIVEROOM_STAGE_ART', NEW_ROOM)
+pid = lr.start(wait_for_kit=False); time.sleep(3)
+try:
+    run('do tab stage', 'size 1440 900', 'wait 900')
+    band = state()['members']; who = {m['name']: m for m in band}
+    Y = who['Yash']['id']; M = next(m['id'] for m in band if any(r.get('type') == 'Drums' for r in m['rig']))
+    guitars = [r['id'] for r in who['Yash']['rig'] if r['type'] != 'Vocals']
+    live = next(g for g in guitars if rigs()[g]['live']); other = next(g for g in guitars if g != live)
+
+    print('== Yash: his microphone and his live guitar, together')
+    d = drawn(Y)
+    check('his microphone is drawn', d.get('mic') == Y, d)
+    check('his live guitar is on the stand, with its amp', d.get('stand') == live and d.get('amp') == live, d)
+    check('his other guitar, on standby, is not drawn', other not in d.values(), d)
+    shot('01-yash-mic-and-guitar')
+
+    print('== switching guitars from his phone leaves the microphone')
+    before = levels()
+    lr.cmd(a='live', owner=Y, id=other, wait=1.5)
+    check('the other guitar is live now, and the first on standby', rigs()[other]['live'] and not rigs()[live]['live'])
+    d = drawn(Y)
+    check('the microphone is still drawn', d.get('mic') == Y, d)
+    check('the other guitar is on the stand, with its amp; the first is not drawn', d.get('stand') == other and live not in d.values(), d)
+    after = levels()
+    check('no level changed', all(before[i][0] == after[i][0] for i in before), (before, after))
+    shot('02-yash-switched')
+
+    print('== the same rule from Gear: a click on the standby guitar makes it live')
+    do('select %d' % other, 900)
+    do('screen gear press instrument %d' % live, 900)   # (Gear's row; the room's piece calls the same StagePanel::chooseInstrument)
+    check('chosen in Gear, it is live and chosen', rigs()[live]['live'] and not rigs()[other]['live'] and dump()['screen']['shown'] == live, dump()['screen']['shown'])
+    check('the phone sees the same live instrument', next(r for r in next(m for m in state()['members'] if m['id'] == Y)['rig'] if r['id'] == live)['live'])
+    do('select 0', 900)
+
+    print('== a drummer with a microphone')
+    do('add 4 to %d' % M, 1500)
+    band = state()['members']; drummer = next(m for m in band if m['id'] == M)
+    mic = next(r['id'] for r in drummer['rig'] if r['type'] == 'Vocals' and r['id'] != M)
+    do('select 0', 900)
+    d = drawn(M)
+    check('the kit and the microphone are both on the riser', d.get('kit') == M and d.get('mic') == mic, d)
+    shot('03-drummer-with-mic')
+    do('remove %d now' % mic, 900)
+finally:
+    lr.stop()
+print('%d failed' % len(fails)); sys.exit(1 if fails else 0)

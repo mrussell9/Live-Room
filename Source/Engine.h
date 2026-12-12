@@ -792,6 +792,13 @@ public:
     Array<Member*> instrumentsOf (const Member& owner) const;   // everything of theirs except microphones
     Member* activeInstrument (const Member& owner) const;
     void setActive (Member& owner, int instrumentId);   // -1 switches all of their instruments off
+    /*  The one rule for which instrument of a player is live (the owner's word of 2026-12-11: the one chosen in Gear is the
+        live one, in the live room, on the phones and in Gear). Choosing an instrument makes it live and puts the player's
+        others on standby; a microphone is not an instrument here (it stays live beside the instrument: nothing changes).
+        Mix levels are not touched (standby only mutes). Refused while the band is recorded or counted in: returns the
+        words to show, and nothing changes. Empty: done, or nothing to do. Message thread only. */
+    String chooseLive (Member& instrument);
+    static const char* const notWhileRecording;   // "Not while recording: press Stop first."
 
     /*  The plugins offered for an instrument: first those made for it (a bass gets Darkglass, a guitar Nolly
         and Tone King, a voice Mantra), then, only if the advanced option is on, the other amp and effect

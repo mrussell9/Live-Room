@@ -105,6 +105,7 @@ private:
     String listStateWords (const Member&) const;           // Player settings' list: "live" or "standby" on every row (a microphone: "live")
     bool hasState (const Member&) const;                   // whether it can be put on standby (not a microphone or audio source)
     void showStateMenu (int memberId, Rectangle<int> screenArea);
+    void chooseInstrument (int memberId);
     void setState (int memberId, bool makeLive);           // Player settings' State: the one place an instrument is put on standby
     void activate (int memberId);                          // a double-click: the plugin's window, or with none the Plugin menu in Player settings
     void showCommandMenu (int memberId, Component* target); // right-click: commands only

@@ -1,7 +1,7 @@
 # Pictures of the Stage tab (redesign stage 3b, one home per setting) for comparing with Design/mockups/stage.html, and
 # the band strip (Design/03-stage.md P3; Tests/strip.py): for 1 to 8 players at 1440 and 1 to 12 at 1240, one row under
 # the room, 168 to 240 wide, none overlapping, scrolling with counted edge buttons when they do not fit, with Player
-# settings open, a player's screen and the whole room (revision S).
+# settings open, a player's screen and the live room (revision S).
 # The photoreal room's own pictures and checks are Tests/stage_photo.py. At 1240 x 760 after the type
 # step (one point larger everywhere) nothing in the toolbar is cut or overlapping, and Record take's "Song" caption gives
 # way in its turn. Silent test copy with its own data folder (Tests/lr.py); never
@@ -89,7 +89,7 @@ def sweep(width, height, pictures, most=8):
                 run('shot %s/%s' % (OUT, pictures[n]))
             run('do stagetab select none', 'wait 700')
             d = dump()
-            check('%d@%d: the whole room again, the room is the whole width (%d of %d)' % (n, width, d['room']['w'], width), not d['screen']['open'] and d['room']['w'] == width)
+            check('%d@%d: the live room again, the room is the whole width (%d of %d)' % (n, width, d['room']['w'], width), not d['screen']['open'] and d['room']['w'] == width)
             lane_checks(d, n, width)
             if n in pictures:
                 run('shot %s/%s' % (OUT, pictures[n].replace('.png', '-closed.png')))

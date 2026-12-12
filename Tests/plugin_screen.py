@@ -116,7 +116,7 @@ try:
     check('the band: five players, each with a plugin running', all(r.get('plugin') and not r.get('error') for r in rigs().values()) and len(rigs()) == 5, {i: r.get('plugin') for i, r in rigs().items()})
     run('do tab stage', 'size 1440 900', 'wait 600')
     say('the Mac is at its lock screen: %s. The copy is silent and has no inputs.' % locked())
-    check('the whole room: no plugin anywhere in the window', not screen()['visible'] and phone_shot(G1) == 404)
+    check('the live room: no plugin anywhere in the window', not screen()['visible'] and phone_shot(G1) == 404)
 
     if 'show' in PARTS:
         say('\n== a player opened: the real plugin under the header')
@@ -195,10 +195,10 @@ try:
         check('the net was never needed', p['netCovers'] == 0, p['netCovers'])
 
     if 'back' in PARTS:
-        say('\n== back to the whole room, and in again')
+        say('\n== back to the live room, and in again')
         do('activate %d' % G2, 200); live()
         run('do stagetab key escape', 'wait 900'); d = dump(); p = d['screen']['plugin']
-        check('the whole room: no plugin view in the window, nobody shown, the views kept hidden (%d)' % len(p['kept']), not d['screen']['visible'] and not p['live'] and not p['hostShowing'] and p['member'] == 0 and all(not k['visible'] for k in p['kept']), p)
+        check('the live room: no plugin view in the window, nobody shown, the views kept hidden (%d)' % len(p['kept']), not d['screen']['visible'] and not p['live'] and not p['hostShowing'] and p['member'] == 0 and all(not k['visible'] for k in p['kept']), p)
         check('...a phone finds no plugin showing', phone_shot(G2) == 404)
         do('activate %d' % G2, 60); p0 = plug(); p = live()
         check('in again: the picture slides in (%s, not live), then the kept view (%.0f ms, not made again)' % (p0['state'], p['showMs']), p0['state'] == 'ready' and p['live'] and p['makeMs'] == 0, (p0['live'], p['makeMs']))
@@ -327,7 +327,7 @@ try:
         else:
             say('        NOT CHECKED: Command shortcuts with the keyboard in a plugin (Cmd 2 to another tab, Cmd Z once at most). A Command key sent this way reaches the app only while the copy is the app in front (not when the Mac is locked, and not behind another app: this test never brings its copy to the front by itself); run this part with the copy in front, and press Cmd 2 and Cmd Z by hand with a plugin clicked.')
         words('keyboard', 200); words('key escape', 900); d = dump(); k = d['screen']['plugin']['keyboard']
-        check('Escape, which Tone King leaves alone, goes back to the whole room; the keyboard is Live Room\'s (%s)' % k, not d['screen']['visible'] and k.endswith('live room'), (d['screen']['visible'], k))
+        check('Escape, which Tone King leaves alone, goes back to the live room; the keyboard is Live Room\'s (%s)' % k, not d['screen']['visible'] and k.endswith('live room'), (d['screen']['visible'], k))
         # (each of the two is a check only if the keyboard really was in the plugin just before)
         # (the view may leave for a moment after it first shows, while its place settles: asked again until it has the keyboard)
         do('activate %d' % G1, 200)

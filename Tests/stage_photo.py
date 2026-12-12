@@ -335,8 +335,9 @@ def pointing():
             run('shot %s/photo-1440-drag-singer.png' % OUT)
             run('mouse window drag %.1f %.1f' % (mx, my), 'wait 100', 'mouse window up %.1f %.1f' % (mx, my), 'wait 400')
             d2 = dump()
-            check('dropped back on their own place: nothing moves, and now they are selected (%s, %s, %s)' % (d2['selected'], d2['inspectorShown'], {m['name']: m.get('station') for m in d2['markers']}),
-                  d2['selected'] == singer['player'] and d2['inspectorShown'] and {m['name']: m.get('station') for m in d2['markers']}['Vocalist'] == singer['station'])
+            # (a drag only moves, never opens Gear: the owner's word of 2026-12-11)
+            check('dropped back on their own place: nothing moves, nobody is selected, Gear stays shut (%s, %s, %s)' % (d2['selected'], d2['inspectorShown'], {m['name']: m.get('station') for m in d2['markers']}),
+                  d2['selected'] == 0 and not d2['inspectorShown'] and {m['name']: m.get('station') for m in d2['markers']}['Vocalist'] == singer['station'])
         else:
             check('the new singer has a mic in the room and a front mic is free (%s, %s)' % (mic, free_v), False)
         # every item the room can ask for is one the stage-artist's catalogue makes (art/items.json): with the full

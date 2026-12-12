@@ -1,5 +1,5 @@
 # The Stage's their gear (owner's review 2026-12-08: since revision S it stands beside a
-# player's screen, which Whole room, Escape or a click on empty floor closes), the edges Tests/stage_tab.py does not reach: the Add player sheet open while it closes, Escape and a click on the floor
+# player's screen, which Live room, Escape or a click on empty floor closes), the edges Tests/stage_tab.py does not reach: the Add player sheet open while it closes, Escape and a click on the floor
 # while a name is being typed in it, removing the last player, the selection across the tabs (both ways, an instrument, the Mix
 # strip, the Studio), scenes, a restart after it was open, and the phone adding and removing players while it is closed or open.
 # Silent test copy with its own data folder (Tests/lr.py); never the real app. Nothing here records or makes sound.
@@ -69,7 +69,7 @@ try:
     d = dump()
     check('Add player: what do they play, nobody selected (%s, %s)' % (d['screen']['view'], d['selected']), d['screen']['view'] == 'adding' and d['selected'] == 0)
     run('do stagetab key escape', 'wait 900')
-    check('Escape: the whole room, nobody added', closed(dump()) and len(players()) == len(band))
+    check('Escape: the live room, nobody added', closed(dump()) and len(players()) == len(band))
     before = len(players())
     sidebar.add(run, 'Bass', 'Edge', finish=False)
     d = dump()
@@ -83,7 +83,7 @@ try:
     d = dump(); was = d['screen']['gear']['name']
     check('the name stands in their gear (%r)' % was, was == 'Yash')
     run('do stagetab key escape', 'wait 700')
-    check('Escape goes back to the whole room', closed(dump()))
+    check('Escape goes back to the live room', closed(dump()))
     check('the copy is alive after all of that', alive(pid))
 
     # --- selection across the tabs
@@ -97,7 +97,7 @@ try:
     ych = owner(Y)['rig'][0]['id']
     run('do mixertab select %d' % ych, 'wait 200', 'do tab stage', 'wait 400')
     d = dump()
-    check('Mixes: a channel selected there, then the Stage: the whole room stays the whole room (revision S) (%s)' % d['selected'], closed(d))
+    check('Mixes: a channel selected there, then the Stage: the live room stays the live room (revision S) (%s)' % d['selected'], closed(d))
     run('do stagetab select %d' % J, 'wait 600', 'do tab mixer', 'wait 300', 'do mixertab select %d' % ych, 'wait 200', 'do tab stage', 'wait 500')
     d = dump()
     check('...with a player\'s screen open: the channel chosen on Mixes is the one shown (%s)' % d['selected'], d['selected'] == ych and d['screen']['open'])
@@ -144,7 +144,7 @@ try:
     lr.cmd(a='removeMember', owner=Y, wait=1.0)
     d = dump()
     print('      (the phone removed the selected player: selected %s, panel %s)' % (d['selected'], d['screen']['open']))
-    check('the phone removes the player shown: the whole room, and the help line says who went (%r)' % d['said'], lane_ok(d) and closed(d) and d['said'] == 'Yash is not in the band now.')
+    check('the phone removes the player shown: the live room, and the help line says who went (%r)' % d['said'], lane_ok(d) and closed(d) and d['said'] == 'Yash is not in the band now.')
     check('...and the room has the full width (%d)' % d['room']['w'], d['room']['w'] == full)
 
     # --- removing the last player (on the desktop, the panel open on them)

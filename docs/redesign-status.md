@@ -104,6 +104,7 @@ Above the Mixes faders, the engine part (plan: `docs/mixes-headroom-plan.md`, al
 - A mix's output and click live on its strip and in the inspector, not in the toolbar.
 - The smallest window width is 1240.
 - The typeface is the Mac's system font for now. The design calls for Inter, which must be downloaded; that needs the owner's yes. The font is chosen in one function, `ui::font()`.
+- **The owner's changes after trying the test copy (2026-12-11)**, Design/03-stage.md revision U: outlines only where a piece is seen; a drag only moves; "Live room", not "Whole room"; in the equipment room every instrument stands in its own place (standby faded, the chosen one outlined; a fourth said in words); one rule for which instrument is live (`Engine::chooseLive`, shared by Gear, the room and the phone); the live room draws everything a player has live (their microphone beside the instrument), nothing on standby; the plugin opens beside the sidebar; Escape and the back button step back one level; the header loses its Gear / Sound switch, tabs and menus; no Stands at; "Keep a copy for later"; "Direct"; the pedals and the amp open the plugin on that page where plugin-host's `Engine::showPluginPage` can. The equipment room's three places wait for the stage-artist's new catalogue: until it is there, the room keeps T's layout.
 
 ### Still the owner's to make
 

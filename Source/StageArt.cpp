@@ -305,6 +305,8 @@ namespace
 // What a spot shows when asked for an item: the item if the catalogue has its picture there; else what stage.json says
 // may stand in for it, electric for electric, bass for bass (P16, decided 2026-12-09; the table is the catalogue's own
 // since 2026-12-10, plan 10.4); else the room's own item there, if any.
+constexpr double fadedDarkness = 0.6;   // how much darker a faded piece is drawn (0: as it is, 1: black)
+
 struct Shown { String item; bool house = false; };
 
 Shown shownIn (const Catalogue& c, const Catalogue::Spot& s, const String& item)
@@ -416,64 +418,37 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
 
     const auto wantedAt = [&] (const Catalogue::Spot& s, const Member& player) -> Wanted
     {
-        const auto instruments = engine.instrumentsOf (player);
         auto* live = engine.activeInstrument (player);
         const Member* chosen = nullptr;
         String item;
 
-        const auto first = [&instruments] (std::function<bool (const Member&)> wanted) -> const Member*
-        {
-            for (auto* m : instruments)
-                if (wanted (*m))
-                    return m;
 
-            return nullptr;
-        };
-
-        // the instrument whose amp is drawn: the live one's; with nothing live (or no amp on it), the first that has one
-        const auto rig = live != nullptr && live->usesAmp() ? live : first ([] (const Member& m) { return m.usesAmp(); });
+        // Only what the player has live is drawn: the live instrument, with its amp, and their microphone beside it (the
+        // owner's word of 2026-12-11: standby instruments are not shown in the live room; a microphone is always live).
+        const auto rig = live != nullptr && live->usesAmp() ? live : nullptr;
+        const auto liveIs = [live] (std::function<bool (const Member&)> kind) -> const Member* { return live != nullptr && kind (*live) ? live : nullptr; };
 
         if (s.kind == "kit")
         {
-            chosen = first ([] (const Member& m) { return m.type == InstrumentType::drums; });
+            chosen = liveIs ([] (const Member& m) { return m.type == InstrumentType::drums; });
         }
         else if (s.kind == "keys")
         {
-            chosen = first ([] (const Member& m) { return m.type == InstrumentType::keys; });
+            chosen = liveIs ([] (const Member& m) { return m.type == InstrumentType::keys; });
         }
         else if (s.kind == "stand")
         {
-            Array<const Member*> stringed;
-
-            for (auto* m : instruments)
-                if (stringedType (*m))
-                    stringed.add (m);
-
-            if (standsAt (s.station) == 1)
-            {
-                // one stand (the room of eight): the live guitar or bass; else the one the amp belongs to; else the first
-                chosen = live != nullptr && stringed.contains (live) ? live
-                       : rig != nullptr && stringed.contains (rig)   ? rig
-                                                                     : stringed[0];
-            }
-            else   // A: the first guitar or bass, B: the second; with three or more the live one is always drawn (on B)
-            {
-                const auto b = s.id.endsWith ("standB");
-
-                if (b && stringed.size() >= 3 && live != nullptr && stringed.indexOf (live) >= 2)
-                    chosen = live;
-                else
-                    chosen = stringed[b ? 1 : 0];
-            }
+            // one stand (the room of eight): the live guitar or bass. With two (A and B), the live one on A
+            chosen = standsAt (s.station) == 1 || ! s.id.endsWith ("standB") ? liveIs ([] (const Member& m) { return stringedType (m); }) : nullptr;
         }
         else if (s.kind == "amp")
         {
             chosen = rig;
             item = chosen != nullptr ? ampItemFor (*chosen) : String();
 
-            // a guitar or bass through a plugin the app does not know: the catalogue's plain amp, if it has one (plan 10.4)
+            // a live guitar or bass through a plugin the app does not know: the catalogue's plain amp, if it has one (plan 10.4)
             if (chosen == nullptr)
-                if (auto* other = first ([&c] (const Member& m) { return ampAskedFor (c, m).item.isNotEmpty(); }))
+                if (auto* other = liveIs ([&c] (const Member& m) { return ampAskedFor (c, m).item.isNotEmpty(); }))
                 {
                     chosen = other;
                     item = ampAskedFor (c, *other).item;
@@ -602,6 +577,76 @@ std::vector<Piece> layoutEquipment (const Catalogue& c, const Engine& engine, in
 
     if (player == nullptr || player->ownerId != 0 || c.places.empty())
         return out;
+
+    // The owner's room (2026-12-11): every instrument of the player in a place of its own, each with its amp, board and
+    // leads, nothing moving when another is chosen. Their first instrument in the centre (eq2), the second on the right
+    // (eq3), the third on the left (eq1), then their microphone in the next free one; a kit always at the back (eq.kit).
+    // What is on standby is drawn faded. A fourth is not drawn (Gear says so: GearRoom::notDrawn).
+    if (c.spot ("eq2.stand") != nullptr)
+    {
+        const auto place = c.places.front().id;
+        const char* const order[] { "eq2", "eq3", "eq1" };
+        size_t next = 0;
+
+        const auto put = [&] (const String& spotId, const String& item, const Member& m, int memberId) -> Shown
+        {
+            auto* s = c.spot (spotId);
+            const auto shown = s != nullptr ? shownIn (c, *s, item) : Shown();
+
+            if (shown.item.isNotEmpty() && ! shown.house)
+            {
+                Piece piece { s->id, shown.item, place, s->order, player->id, memberId, false, {} };
+                piece.faded = m.standby;
+                out.push_back (piece);
+            }
+
+            return shown.house ? Shown() : shown;
+        };
+
+        for (auto* m : engine.instrumentsOf (*player))
+        {
+            if (m->type == InstrumentType::drums)
+            {
+                put ("eq.kit", itemFor (*m), *m, m->id);
+                continue;
+            }
+
+            if (next >= std::size (order))
+                continue;
+
+            const String at = order[next++];
+
+            if (m->type == InstrumentType::keys)
+            {
+                put (at + ".keys", itemFor (*m), *m, m->id);
+            }
+            else if (stringedType (*m))
+            {
+                const auto stand = put (at + ".stand", itemFor (*m), *m, m->id);
+                const auto asked = ampAskedFor (c, *m);
+                const auto amp = asked.item.isNotEmpty() ? put (at + ".amp", asked.item, *m, m->id) : Shown();
+
+                if (asked.own)
+                    if (const auto both = boardAndLeads (c, *m, amp, stand, c.spot (at + ".board"), c.spot (at + ".lead")); both.board.isNotEmpty())
+                    {
+                        put (at + ".board", both.board, *m, m->id);
+                        put (at + ".lead", both.leads, *m, 0);   // (the leads fade with their instrument; nothing to point at)
+                    }
+            }
+            else
+            {
+                put (at + ".mic", itemFor (*m), *m, m->id);   // (an instrument that is a microphone: an audio source)
+            }
+        }
+
+        const Member* mic = player->type == InstrumentType::vocals ? player : engine.micOf (player->id);
+
+        if (mic != nullptr && next < std::size (order))
+            put (String (order[next]) + ".mic", itemFor (*mic), *mic, mic->id);
+
+        std::stable_sort (out.begin(), out.end(), [] (const Piece& a, const Piece& b) { return a.order < b.order; });
+        return out;
+    }
 
     const auto place = c.places.front().id;
     const auto instruments = engine.instrumentsOf (*player);
@@ -1620,9 +1665,26 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
                 CGContextRestoreGState (into.context);
             }
 
-        for (auto* sc : drawn)
-            if (sc != nullptr && sc->beauty != nullptr)
-                CGContextDrawImage (into.context, into.flipped (sc->area.toDouble()), sc->beauty);
+        for (size_t i = 0; i < drawn.size(); ++i)
+            if (auto* sc = drawn[i]; sc != nullptr && sc->beauty != nullptr)
+            {
+                const auto r = into.flipped (sc->area.toDouble());
+
+                if (! rq.pieces[i].faded)
+                {
+                    CGContextDrawImage (into.context, r, sc->beauty);
+                    continue;
+                }
+
+                // faded (on standby, in the equipment room): the piece darkened in a layer of its own, so only it is
+                CGContextBeginTransparencyLayerWithRect (into.context, r, nullptr);
+                CGContextDrawImage (into.context, r, sc->beauty);
+                CGContextSetBlendMode (into.context, kCGBlendModeSourceAtop);
+                CGContextSetRGBFillColor (into.context, 0.04, 0.04, 0.05, fadedDarkness);
+                CGContextFillRect (into.context, r);
+                CGContextEndTransparencyLayer (into.context);
+                CGContextSetBlendMode (into.context, kCGBlendModeNormal);
+            }
     }
 
     // 3. each piece's outline at this size, from its alpha; its hit mask, kept for the message thread
@@ -1630,7 +1692,25 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
     {
         Outline o;
         auto* info = cat->layer (rq.pieces[i].spot, rq.pieces[i].item);
-        const auto outlineKey = rq.pieces[i].spot + "/" + rq.pieces[i].item;
+
+        // Only where the piece itself is seen (the owner's word of 2026-12-11): what stands nearer the camera and overlaps
+        // it takes its part of the ring away. The nearer pieces that overlap are part of the outline's key.
+        std::vector<size_t> nearer;
+
+        if (info != nullptr && layers[i] != nullptr)
+        {
+            const auto mine = toPicture (info->box).getSmallestIntegerContainer().expanded ((int) std::ceil (2.0 * rq.scale) + 2);
+
+            for (size_t j = i + 1; j < rq.pieces.size(); ++j)
+                if (auto* other = cat->layer (rq.pieces[j].spot, rq.pieces[j].item); other != nullptr && layers[j] != nullptr
+                                                                                   && toPicture (other->box).getSmallestIntegerContainer().intersects (mine))
+                    nearer.push_back (j);
+        }
+
+        auto outlineKey = rq.pieces[i].spot + "/" + rq.pieces[i].item;
+
+        for (auto j : nearer)
+            outlineKey << "|" << rq.pieces[j].spot << "/" << rq.pieces[j].item;
 
         if (auto made = base->outlines.find (outlineKey); made != base->outlines.end())
         {
@@ -1644,8 +1724,20 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
             o.area = at.getSmallestIntegerContainer().expanded (pad);
             const auto aw = o.area.getWidth(), ah = o.area.getHeight();
             const auto a = alphaAt (d->beauty, at - o.area.getPosition().toDouble(), aw, ah);
-            o.thin = channelImage (ring (a, aw, ah, jmax (1, roundToInt (rq.scale)), 100), aw, ah);
-            o.thick = channelImage (ring (a, aw, ah, jmax (2, roundToInt (2.0f * rq.scale)), 100), aw, ah);
+            auto thin = ring (a, aw, ah, jmax (1, roundToInt (rq.scale)), 100);
+            auto thick = ring (a, aw, ah, jmax (2, roundToInt (2.0f * rq.scale)), 100);
+
+            for (auto j : nearer)
+            {
+                const auto cover = alphaAt (layers[j]->beauty, toPicture (cat->layer (rq.pieces[j].spot, rq.pieces[j].item)->box) - o.area.getPosition().toDouble(), aw, ah);
+
+                for (size_t k = 0; k < cover.size(); ++k)
+                    if (cover[k] > 64)
+                        thin[k] = thick[k] = 0;
+            }
+
+            o.thin = channelImage (thin, aw, ah);
+            o.thick = channelImage (thick, aw, ah);
             f->outlineBytes += channelBytes (o.thin) + channelBytes (o.thick);
             base->outlines[outlineKey] = o;
         }

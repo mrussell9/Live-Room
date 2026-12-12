@@ -63,9 +63,9 @@ try:
     Y, M = who['Yash']['id'], next(m['id'] for m in band if any(r.get('type') == 'Drums' for r in m['rig']))
     electric = next(r['id'] for r in who['Yash']['rig'] if r['live'] and r['type'] != 'Vocals'); acoustic = next(r['id'] for r in who['Yash']['rig'] if r['label'] == 'Acoustic')
 
-    print('== the whole room')
+    print('== the live room')
     d = dump()
-    check('the app opens on the whole room: no screen, no thin strip', d['screens'] and not d['screen']['open'] and not d['screen']['visible'] and d['thin'] is None and d['selected'] == 0)
+    check('the app opens on the live room: no screen, no thin strip', d['screens'] and not d['screen']['open'] and not d['screen']['visible'] and d['thin'] is None and d['selected'] == 0)
     check('its help line says what a click does', d['idleHelp'] == 'Click a player: their gear. Double-click: their sound.', d['idleHelp'])
     shot('01-whole-room')
 
@@ -74,35 +74,29 @@ try:
     d = dump(); s = d['screen']
     check('a player double-clicked: their screen is open and has arrived', s['open'] and s['arrived'] and s['shown'] == electric, s)
     check('...over the room, 40 above the bottom of the Stage, the header 32 high', s['bounds']['h'] - s['body']['h'] == 32 and s['bounds']['w'] == 1440 and s['body']['h'] == 900 - 162, (s['bounds'], s['body']))
-    check('...in Sound, with no sidebar', s['view'] == 'sound')
-    check('...the plugin is named, with its preset and its own window', s['sound'] == rigs()[electric]['plugin'] and s['state'] == 'plugin' and s['presetShown'] and s['window'] != '', (s['sound'], s['state'], s['presetShown'], s['window']))
-    check('...one tab per instrument, the shown one with its M', [t['id'] for t in s['tabs']] == [r['id'] for r in who['Yash']['rig']] and [t['muteShown'] for t in s['tabs']] == [t['shown'] for t in s['tabs']], s['tabs'])
+    check('...in Sound, with the sidebar beside the plugin (the owner, 2026-12-11)', s['view'] == 'sound' and s['gearShown'] and s['body']['w'] == 1440 - 320, (s['view'], s['body']))
+    check('...the header has its own window, and no plugin or Preset menu (the sidebar has them)', s['sound'] == rigs()[electric]['plugin'] and s['state'] == 'plugin' and not s['presetShown'] and s['window'] != '', (s['sound'], s['state'], s['presetShown'], s['window']))
+    check('...no instrument tabs: an instrument is chosen in the sidebar', s['tabs'] == [], s['tabs'])
+    check('...the back button says Live room: it was opened from the live room', s['back'] == 'Live room', s['back'])
     p = s['plugin']
     check('the plugin\'s place was told: not at rest, whose, at rest', p['calls'] == 'member %d; rest' % electric and p['live'] and p['atRest'], p)
     fits('Yash at 1440', s)
     thin = d['thin']
     check('the thin strip has everybody, names whole, M at least 9 from the name', thin is not None and len(thin) == len(band) and not any(t['nameCut'] for t in thin) and all(t['muteGap'] >= 9 for t in thin), thin)
     check('...Yash is the one selected in it', [t['name'] for t in thin if t['selected']] == ['Yash'])
-    check('the help line says how to go back', d['idleHelp'].startswith('Click Whole room, top left'), d['idleHelp'])
+    check('the help line says how to go back', d['idleHelp'].startswith('Click Live room, top left'), d['idleHelp'])
     shot('02-yash')
 
     print('== the header does what it says')
     level = rigs()[electric]['db'] if 'db' in rigs()[electric] else None
     do('screen level -7.5')
     check('the level is the instrument\'s in the Main mix (%s -> %s)' % (level, rigs()[electric].get('db')), abs(rigs()[electric].get('db', 99) + 7.5) < 0.06, rigs()[electric])
-    do('screen press mute %d' % electric)
-    check('M mutes it for everyone', rigs()[electric].get('muted') is True, rigs()[electric])
-    do('screen press tab %d' % acoustic, 700)
+    do('screen gear press instrument %d' % acoustic, 700)
     d = dump(); s = d['screen']
-    check('another tab shows that instrument and does not make it live', s['shown'] == acoustic and not rigs()[acoustic]['live'] and rigs()[electric]['live'])
-    check('...the muted one keeps its M in sight', next(t['muteShown'] for t in s['tabs'] if t['id'] == electric))
-    n = needs()
-    check('...on standby: said in grey, with Make live', n['note'] == "Yash's acoustic is on standby: nobody hears it." and n['noteAction'] == 'Make live', n)
-    fits('Yash\'s acoustic', s); shot('03-standby')
-    run('do stagetab fix note', 'wait 600')
-    check('...Make live makes it live, and the screen stays', rigs()[acoustic]['live'] and dump()['screen']['shown'] == acoustic and needs()['note'] == '', needs())
-    do('screen press tab %d' % electric); run('do stagetab fix note', 'wait 500'); do('screen press mute %d' % electric)
-    check('...and back', rigs()[electric]['live'] and not rigs()[electric]['muted'])
+    check('the acoustic chosen in the sidebar: shown, and live (one rule: Engine::chooseLive)', s['shown'] == acoustic and rigs()[acoustic]['live'] and not rigs()[electric]['live'], (s['shown'], rigs()[acoustic]['live']))
+    fits('Yash\'s acoustic', s); shot('03-acoustic')
+    do('screen gear press instrument %d' % electric, 700)
+    check('...and back', rigs()[electric]['live'] and dump()['screen']['shown'] == electric)
     do('screen thin %d' % M, 700)
     d = dump(); s = d['screen']
     check('the thin strip goes to another player, at once, still in Sound', s['arrived'] and d['selected'] == s['shown'] and s['view'] == 'sound', s)
@@ -134,7 +128,7 @@ try:
     do('popover on', 600); d = dump()
     check('over a plugin it is a window of its own', d['popover'] and d['popoverOwnWindow'], (d['popover'], d['popoverOwnWindow']))
     do('popover off', 400); do('select none', 900); do('popover on', 600); d = dump()
-    check('...in the whole room it is inside the window, as before', d['popover'] and not d['popoverOwnWindow'], (d['popover'], d['popoverOwnWindow']))
+    check('...in the live room it is inside the window, as before', d['popover'] and not d['popoverOwnWindow'], (d['popover'], d['popoverOwnWindow']))
     do('popover off', 400); do('activate %d' % electric, 900)
 
     print('== a question over the plugin')
@@ -155,7 +149,7 @@ try:
     fits('the new player', s); shot('08-no-plugin')
     do('select none', 900)
     d = dump(); n = needs()
-    check('in the whole room the line and the sign stay', n['line'] != '' and n['sign'] != '' and not d['screen']['visible'], n)
+    check('in the live room the line and the sign stay', n['line'] != '' and n['sign'] != '' and not d['screen']['visible'], n)
     check('...and the strip says why under the name', any('No plugin chosen' == r['line'] for m in d['markers'] for r in m['rows']), [r['line'] for m in d['markers'] for r in m['rows']])
     shot('09-room-left-out')
     print('        the list: %s' % n['list'])
@@ -176,14 +170,14 @@ try:
     run('size 1440 900', 'wait 300'); do('pick unrecorded off', 400)
 
     print('== keys')
-    check('Escape goes back to the whole room', run('do stagetab key escape', 'wait 700') and not dump()['screen']['visible'])
+    check('Escape goes back to the live room', run('do stagetab key escape', 'wait 700') and not dump()['screen']['visible'])
     do('activate %d' % electric, 900); do('select none', 900)
     c = dump()['screen']['plugin']['calls'].split('; ')[-4:]
     check('in and out, the plugin\'s place is told in order', c == ['member %d' % electric, 'rest', 'slide', 'member 0'], c)
 
     print('== on the other tabs')
     run('do tab mixer', 'wait 600'); shot('13-mixes'); run('do tab studio', 'wait 900'); shot('14-studio'); run('do tab stage', 'wait 500')
-    check('after the Mixes and Studio tabs the Stage is as it was: the whole room', dump()['selected'] == 0)
+    check('after the Mixes and Studio tabs the Stage is as it was: the live room', dump()['selected'] == 0)
     time.sleep(1.5)
 finally:
     lr.stop()

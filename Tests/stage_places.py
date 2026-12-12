@@ -445,8 +445,7 @@ def stage_tests():
         run('do stagetab select %d' % yash, 'wait 600', 'wait 200')   # (beside the player's screen: revision S)
         s = stage_dump()
         k = sidebar.items(s)
-        check('their gear shows Stands at: Front left', k['stands at']['text'] == 'Front left', k['stands at'])
-        check('...with its help line', k['stands at']['help'].startswith('Where Yash stands in the room. Only the picture.'), k['stands at']['help'])
+        check('their gear has no Stands at: a drag in the live room moves a player (the owner, 2026-12-11)', 'stands at' not in k, k.get('stands at'))
         check('...no note while Yash is in the room', 'Every place is taken' not in s['screen']['gear']['text'])
         run('do stagetab standsat %d' % yash)
         rows = [r.split('|') for r in stage_dump()['places']]
@@ -460,7 +459,7 @@ def stage_tests():
         check('a drummer\'s menu has one row, Drum riser', [r.split('|')[0] for r in stage_dump()['places']] == ['Drum riser'], stage_dump()['places'])
         run('do stagetab standsat %d l1' % yash)
         s = stage_dump()
-        check('choosing Back left moves Yash (a swap with John)', stations(places())['Yash'] == 'l1' and sidebar.items(s)['stands at']['text'] == 'Back left')
+        check('choosing Back left (the move a drop makes) moves Yash (a swap with John)', stations(places())['Yash'] == 'l1')
         check('...and says so, with the undo key', s['said'].startswith('Yash now stands at Back left.') and 'Cmd Z: undo' in s['said'], s['said'])
         f = DRIVE + '/window.json'
         run('do stagetab windowdump ' + f)
@@ -480,8 +479,7 @@ def stage_tests():
         lr.cmd(a='renameMember', owner=ben['id'], name='Ben', wait=0.3)
         run('do stagetab select %d' % ben['id'], 'wait 600', 'wait 200')
         s = stage_dump(); k = sidebar.items(s)
-        check('Stands at reads "Not in the room"', k['stands at']['text'] == 'Not in the room', k['stands at'])
-        check('...with "Every place is taken. Ben still plays, hears and records as normal." under it',
+        check('his gear says why he is not in the room: "Every place is taken. Ben still plays, hears and records as normal." under it',
               'Every place is taken. Ben still plays, hears and records as normal.' in s['screen']['gear']['text'])
         run('do stagetab standsat %d' % ben['id'])
         rows = [r.split('|') for r in stage_dump()['places']]

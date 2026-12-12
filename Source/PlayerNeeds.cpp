@@ -65,6 +65,10 @@ String earsReason (const Engine& engine, const Member& player)
     return name + " has no " + lowerFirst (outputs (player.mixOutput)) + ". Connect " + (isInterface (name) ? "the interface that has" : "the audio interface") + ", or";
 }
 
+bool isDirect (const Member& m)   { return ! m.plugin && m.inputChannel >= 0; }
+String soundName (const Member& m)   { return m.plugin ? m.plugin->name : isDirect (m) ? String ("Direct") : String ("No plugin"); }
+const char* const directHelp = "Direct: the instrument as it comes in, with no amp or effects.";
+
 Why whatIsWrong (const Engine& engine, const Member& m)
 {
     if (noSoundAtAll (m))                                     return Why::plugin;

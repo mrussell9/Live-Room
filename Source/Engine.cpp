@@ -1155,6 +1155,25 @@ void Engine::setActive (Member& owner, int instrumentId)
     touch();
 }
 
+const char* const Engine::notWhileRecording = "Not while recording: press Stop first.";
+
+String Engine::chooseLive (Member& m)
+{
+    auto* owner = m.ownerId != 0 ? find (m.ownerId) : &m;
+
+    if (owner == nullptr || m.type == InstrumentType::vocals)
+        return {};
+
+    if (activeInstrument (*owner) == &m)
+        return {};
+
+    if (! pluginChangesAllowed())   // (recorded or counted in: which instrument is live is fixed for the take)
+        return notWhileRecording;
+
+    setActive (*owner, m.id);
+    return {};
+}
+
 void Engine::updateStandby()
 {
     // Whatever a member isn't currently playing goes quiet (they can switch everything off); microphones never do.

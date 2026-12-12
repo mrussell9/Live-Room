@@ -64,7 +64,7 @@ try:
     players = [(m['name'], next((r for r in m['rig'] if r['live'] and r.get('plugin')), None)) for m in lr.get('/state')['members']]
     players = [(name, r) for name, r in players if r]
     print('      the band: %s' % [(n, r['plugin']) for n, r in players])
-    check('it begins in the whole room', not screen()['open']); shot('00-room')
+    check('it begins in the live room', not screen()['open']); shot('00-room')
     for i, (name, r) in enumerate(players):
         print('== %s, %s' % (name, r['plugin']))
         do('select %d' % r['id']); s = screen()
@@ -72,9 +72,9 @@ try:
         do('screen gear press open', 300); s = live(True)
         check('Open plugin: the real %s is in the window' % r['plugin'], s['view'] == 'sound' and s['plugin'].get('live') and not s['plugin'].get('placeholder'), s['plugin'])
         print('      tall: %r' % s.get('tall')); time.sleep(1.5); shot('%d2-sound' % (i + 1), True)
-        do('screen press gear', 300); s = live(False)
+        do('screen press back', 300); s = live(False)
         check('Gear: the plugin is out of the window, the gear is back', s['view'] == 'gear' and not s['plugin'].get('live'), (s['view'], s['plugin'])); shot('%d3-gear-again' % (i + 1))
-        do('screen press back', 1200); check('Whole room: back', not screen()['open'])
+        do('screen press back', 1200); check('Live room: back', not screen()['open'])
     print('== straight to the plugin, and from player to player')
     do('activate %d' % players[0][1]['id'], 300); s = live(True)
     check('a double-click: straight to the plugin', s['view'] == 'sound' and s['plugin'].get('live'), s['plugin'])
@@ -82,7 +82,7 @@ try:
         do('screen thin %d' % next(m['id'] for m in lr.get('/state')['members'] if m['name'] == name), 1200); s = live(True)
         check('the strip: %s, still Sound' % name, s['view'] == 'sound' and s['shown'] == r['id'] and s['plugin'].get('live'), (s['view'], s['shown'], s['plugin']))
     do('key escape', 1200); s = screen()
-    check('Escape: the whole room, no plugin left in the window', not s['open'] and not s['plugin'].get('live'), s['plugin']); shot('90-room-again')
+    check('Escape: the live room, no plugin left in the window', not s['open'] and not s['plugin'].get('live'), s['plugin']); shot('90-room-again')
 finally:
     lr.stop()
 time.sleep(1); after = shared()

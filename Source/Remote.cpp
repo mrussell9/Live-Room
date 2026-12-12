@@ -1855,12 +1855,14 @@ void Remote::apply (Engine& engine, const var& command)
         const auto id = (int) command["id"];
 
         // (not while a take is recorded: which instrument is live is fixed for the take, as on the Stage and in
-        // Player settings; the phone sees the state it had)
-        if (engine.studio().isRecording() || engine.studio().isCountingIn())
+        // Gear; the phone sees the state it had)
+        if (! engine.pluginChangesAllowed())
             return;
 
-        if (id < 0 || (thing != nullptr && (thing == owner || thing->ownerId == owner->id) && thing->type != InstrumentType::vocals))
-            engine.setActive (*owner, id < 0 ? -1 : id);
+        if (id < 0)
+            engine.setActive (*owner, -1);   // (everything off: the phone's own choice, as the row menu's Put on standby)
+        else if (thing != nullptr && (thing == owner || thing->ownerId == owner->id))
+            engine.chooseLive (*thing);      // (the one rule, as Gear's: Engine::chooseLive)
     }
     else if (action == "rename" && thing != nullptr)
     {

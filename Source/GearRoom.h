@@ -31,6 +31,8 @@ public:
         bool operator== (const Piece& o) const   { return spot == o.spot && item == o.item && memberId == o.memberId; }
     };
     std::vector<Piece> pieces() const;
+    bool placed() const;          // the equipment room with a place per instrument (eq1, eq2, eq3)
+    String notDrawn() const;      // the player's instruments the room has no place for, said in words
 
     std::function<void (int instrumentId)> onOpenPlugin, onChoosePlugin, onInstrument;
 

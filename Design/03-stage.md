@@ -1,10 +1,58 @@
 # Stage tab: design spec
 
-Mockups: `Design/mockups/rig-screen.html` (revision S: the still room and a player's real plugin; built by `Design/mockups/src/build_rig_screen.py`), `Design/mockups/stage-views.html` (revision R, stopped: the live room, a player's place, the pedal close-up, the move, the safe area; built by `Design/mockups/src/build_stage_views.py`) and `Design/mockups/stage.html` (revision P, the 14-place room; built by `Design/mockups/src/build_stage.py`). Revision P's frames: a, a four-piece at 1440 with a free place offered; b, eight players at 1240; c, twelve players with two not in the room and Stands at open; d, dragging; e, the empty band; f, details. The stage 3b screens (lanes, leaders) are in git history (commit 69df6a3 and later). Rules this follows: `Design/02-direction.md`, above all **one home per setting** (section 2 there). Words are the glossary's: player, instrument, channel, scene, setlist, song, take, live / standby, Player settings, place, Stands at, not in the room, Whole room.
+Mockups: `Design/mockups/rig-screen.html` (revision S: the still room and a player's real plugin; built by `Design/mockups/src/build_rig_screen.py`), `Design/mockups/stage-views.html` (revision R, stopped: the live room, a player's place, the pedal close-up, the move, the safe area; built by `Design/mockups/src/build_stage_views.py`) and `Design/mockups/stage.html` (revision P, the 14-place room; built by `Design/mockups/src/build_stage.py`). Revision P's frames: a, a four-piece at 1440 with a free place offered; b, eight players at 1240; c, twelve players with two not in the room and Stands at open; d, dragging; e, the empty band; f, details. The stage 3b screens (lanes, leaders) are in git history (commit 69df6a3 and later). Rules this follows: `Design/02-direction.md`, above all **one home per setting** (section 2 there). Words are the glossary's: player, instrument, channel, scene, setlist, song, take, live / standby, Player settings, place, Stands at, not in the room, Live room.
 
-**Read revision T first** (2026-12-10, proposed: the equipment room, where a player's gear is chosen; mockup `Design/mockups/equipment-room.html`), then revision S, which it builds on.
+**Read revision U first** (2026-12-11: the owner's changes after trying the test copy; where they and T or S disagree, U wins), then revision T (2026-12-10, proposed: the equipment room, where a player's gear is chosen; mockup `Design/mockups/equipment-room.html`), then revision S, which it builds on.
 
-**Revision S** (2026-12-10: the room is a still picture, and a player's real plugin slides in over it; mockup `Design/mockups/rig-screen.html`). It replaces revision R and the views of revision Q; S11 says what still holds. Before it: **revision R** (2026-12-10: the live 3D room, the entire rig in a player's view, and turning a pedal's real knobs), then revision Q (2026-12-09: a small room, the whole room and a view for each player). Where R and Q disagree, R wins (R15). Where Q and revision P disagree, Q wins; Q15 and Q16 say what P loses and keeps. Revision P was approved by the owner on 2026-12-08 (P15); where it and an older section disagree, P wins over the older section.
+**Revision S** (2026-12-10: the room is a still picture, and a player's real plugin slides in over it; mockup `Design/mockups/rig-screen.html`). It replaces revision R and the views of revision Q; S11 says what still holds. Before it: **revision R** (2026-12-10: the live 3D room, the entire rig in a player's view, and turning a pedal's real knobs), then revision Q (2026-12-09: a small room, the live room and a view for each player). Where R and Q disagree, R wins (R15). Where Q and revision P disagree, Q wins; Q15 and Q16 say what P loses and keeps. Revision P was approved by the owner on 2026-12-08 (P15); where it and an older section disagree, P wins over the older section.
+
+---
+
+## Revision U (2026-12-11): the owner's changes after trying the test copy
+
+The owner's decisions, relayed by the coordinator on 2026-12-11. Where they conflict with revision T or S, these win.
+
+**U1. Outlines only where the piece is seen.** A piece's outline (pointed at, changed, chosen) is drawn only where the piece itself is visible. Wherever something nearer the camera overlaps it, the outline is taken away, using that nearer piece's own shape. This holds in both rooms. (`stage::Art`, step 3: the outline's key names the nearer pieces it was cut by.)
+
+**U2. A drag only moves.** Dragging a player in the live room moves them and never opens Gear. Only a click without movement opens Gear. Undo still undoes a move.
+
+**U3. "Live room", not "Whole room".** The back button and every help text say "Live room". The equipment room is a different room, not part of this one.
+
+**U4. The equipment room: every instrument in a place of its own.** Clicking a piece no longer moves it to the middle.
+- The room has three places, eq1 (left), eq2 (centre) and eq3 (right).
+- The player's first instrument stands in the centre, the second on the right, the third on the left. The microphone takes the next free place. A kit always stands at the back (eq.kit), with the others in front.
+- Each instrument has its own amp, board and leads.
+- What is live is drawn at full strength. What is on standby is drawn faded, with its amp, board and leads. The instrument chosen in Gear is outlined, where it is seen.
+- Clicking a standby instrument makes it live and chooses it; this is refused during a take. Clicking a live one only chooses it. Its rows in the sidebar work the same way.
+- A fourth instrument (or a microphone, when three instruments fill the places) is not drawn. The room says so in one line at its foot: "Not shown in the equipment room: Acoustic. Choose it on the right." It can still be chosen in the sidebar.
+
+**U5. One rule for which instrument is live.** `Engine::chooseLive` holds the rule, written once. Gear's rows, the room's pieces, the live room's card rows and the phone's `live` command all call it.
+- Choosing an instrument makes it the player's live one, and the player's others go to standby.
+- A microphone is always live: choosing it changes nothing.
+- During a take the choice is refused with "Not while recording: press Stop first."
+- Standby only mutes, so nobody's mix levels change.
+
+**U6. The live room shows everything a player has live.** At their place a player shows their live instrument with its amp, board and leads, and their microphone beside it. A standby instrument is not drawn there; Gear says so: "Not shown in the live room: it is on standby. Only what is live is shown there."
+- Every floor place has a microphone, a stand with its amp and board, and a keyboard spot. The stage-artist checked every microphone with every stand and with every keyboard: nothing collides.
+- The drum riser has a kit and a microphone, so a singing drummer shows both.
+- What cannot be drawn: a drummer's live guitar, bass or keyboard on the riser ("the drum riser shows only a kit and a microphone"), and a keyboard and a guitar together at one floor place.
+
+**U7. The plugin beside the sidebar.** When a plugin opens from Gear, the player's sidebar stays on screen beside it, on the right.
+
+**U8. Escape and the back button step back one level.** From a plugin to Gear, then from Gear to the live room. The back button names where it goes:
+- "‹ Yash's gear" while a plugin opened from Gear is shown;
+- "‹ Live room" in Gear, or when the plugin was opened straight from the live room (a double-click);
+- "‹ Studio" when the player was opened from the Studio.
+
+**U9. The top bar is slimmer.** The Gear / Sound switch, the instrument tabs and the plugin and Preset menus are gone from it. What is left: the back button, the player's name, Own window (while a plugin shows), their mix and their Main mix level. Instruments are chosen in the room or the sidebar. The plugin and its preset are chosen in the sidebar beside the plugin.
+
+**U10. No "Stands at" in the sidebar.** Dragging a player in the live room is the way to move them, and undo still undoes a move. The sidebar still says in words why a player is not in the room.
+
+**U11. "Keep a copy for later", not "Save player".** It is a link below Remove: "Keep a copy of Yash for later". Its help: "Puts Yash, with all their gear and sounds, in Add player's list, to add back later. Your changes are kept by themselves: you never need this to keep them." Remove's confirmation says "Keep a copy first to add them back later."
+
+**U12. Direct.** An instrument with an input and no plugin has a name for its sound: **Direct**. It shows where the plugin's name would be: on the Sound card, the player card and the sidebar. Help: "Direct: the instrument as it comes in, with no amp or effects." In the plugin list the "no plugin" row is called Direct, except for drums and keys, which need a plugin to make a sound.
+
+**U13. The pedals open the plugin as now.** Opening the plugin on its pedals page waits for plugin-host's confirmation that a host can do it. Until then, clicking the pedals opens the plugin as it does today.
 
 ---
 
@@ -17,17 +65,17 @@ The owner asked for an equipment room "that happens when you click player", "the
 ### T1. Three views, one row
 
 ```
-Whole room   →   Gear (the equipment room)   →   Sound (the plugin)
+Live room   →   Gear (the equipment room)   →   Sound (the plugin)
 ```
 
 | View | Shows | How one gets there |
 |---|---|---|
-| **Whole room** | S8, unchanged | The app opens here. **‹ Whole room**, Escape |
+| **Live room** | S8, unchanged | The app opens here. **‹ Live room**, Escape |
 | **Gear** | The equipment room with this player's gear at the front, the sidebar beside it, the thin strip | Click a player: gear, tag or strip card |
 | **Sound** | Their plugin, the full width, the thin strip (S2) | Double-click a player · **Sound** on their strip card · their amp, kit, keyboard or microphone in the equipment room · **Open plugin** in the sidebar · **Sound** in the header |
 
 - The Stage's toolbar (scenes, click, tempo, song, Record take) stays above, as in S2. The mockup leaves most of it out.
-- The header (32) is the same bar in both views: **‹ Whole room**, the player's name, the switch **Gear | Sound**; at the right their mix, **In the Main mix** with its level (S14, the owner's). In both views it has the instruments' tabs with **M** inside the shown one (S3). In Sound it also has the plugin's name, **Preset** (S14) and **Own window**, which reads **Open full size** when the plugin is drawn smaller than it is.
+- The header (32) is the same bar in both views: **‹ Live room**, the player's name, the switch **Gear | Sound**; at the right their mix, **In the Main mix** with its level (S14, the owner's). In both views it has the instruments' tabs with **M** inside the shown one (S3). In Sound it also has the plugin's name, **Preset** (S14) and **Own window**, which reads **Open full size** when the plugin is drawn smaller than it is.
 - **Changing player in the strip keeps the view:** Gear stays Gear, Sound stays Sound. A player with no plugin shows Gear, and the next player with one shows Sound again.
 - **A double-click does not make the single click wait.** The first click starts the slide to Gear; a second within the system's double-click time, on the same player, goes on to Sound.
 - The slides are S2's (a picture slides, never the live plugin; a fade with Reduce Motion).
@@ -39,7 +87,7 @@ Whole room   →   Gear (the equipment room)   →   Sound (the plugin)
 | Change my sound (open my plugin) | 1 | **1 double-click**, or 1 click on **Sound** on my card |
 | Go to another player's plugin, a plugin being open | 1 | **1** |
 | Choose another preset, the plugin being open | 2 | **2** |
-| Choose another plugin, from the whole room | 3 | **3** (player, Change..., the plugin) |
+| Choose another plugin, from the live room | 3 | **3** (player, Change..., the plugin) |
 | The same, the plugin being open | 2 | **2** (its name in the header opens Gear with the list open; the plugin) |
 | Choose another guitar | not possible | **2** (player, the guitar) |
 | Add a player, the rest later | 3 | **2** (Add player, what they play). A saved player: 2 |
@@ -122,7 +170,7 @@ Built (`Engine::choosePlugin`, 0763eb7): when a person's choice replaces a plugi
 1. The sidebar asks "**What do they play?**": Electric, Acoustic, Bass, Drums, Keys, Vocals. Below: **Saved players**. [**Cancel**]
 2. A click adds them, at once and for real, and their gear appears. The sidebar is now the ordinary one, with Name first and ready to type in, and an orange bar at the top: "Choose **a plugin**, **an input** and **headphones**." Each of those words goes to its field. [**Finish later**]
    A guitar or bass without a plugin has no amp sound, and keys and drums have none at all, so for them the plugin is asked for too. Live Room never chooses it for them. A singer or an acoustic is not asked.
-3. When nothing is missing: "**Play something: the bar should move.**" Only when sound has come in: "**Sam is ready to play.**" [**Done**]. Done goes to the whole room. So does leaving early: the player stays, with S3.1's warning.
+3. When nothing is missing: "**Play something: the bar should move.**" Only when sound has come in: "**Sam is ready to play.**" [**Done**]. Done goes to the live room. So does leaving early: the player stays, with S3.1's warning.
 
 - The defaults, the place they get and the full room are S8's. A drummer gets the drum riser.
 - To take it back: **Remove Sam...**, which does not ask again while the bar is showing.
@@ -138,7 +186,7 @@ Built (`Engine::choosePlugin`, 0763eb7): when a person's choice replaces a plugi
 | **In its own window** | S5. The sidebar's button reads **Bring it to the front** |
 | **Superior Drummer does not fit** | It takes no size from Live Room. It shows at full size, cut off, under one line: "Superior Drummer is taller than this space. In its own menu, choose View, then Scale, then 90 %." The number is the largest of its own steps (50, 70, 80, 90, 100...) that fits the space without the line. When its Scale cannot be told: "then a smaller number". When no step fits: "Click Own window, above, to see all of it." The line goes as soon as it fits. The plugin remembers the Scale itself, and uses it in Ableton Live on the same Mac too |
 | **Changed from a phone or scene** | The picture and the sidebar follow, with the outline (T4) |
-| **The player is removed** | The whole room |
+| **The player is removed** | The live room |
 | **The room's pictures are missing** | The same front on a plain dark ground. The sidebar does not depend on the picture |
 
 ### T9. What others must provide
@@ -206,10 +254,10 @@ The owner tried the real plugin windows inside the Stage in a test copy and chos
 
 | Level | Shows | How one gets there |
 |---|---|---|
-| **The whole room** | The still room, a name tag on every player, the band strip | The app opens here |
+| **The live room** | The still room, a name tag on every player, the band strip | The app opens here |
 | **A player's screen** | The header, their plugin (or S6's screen), the thin strip | Click their gear, tag or strip entry |
 
-Q2's rule becomes: *a player is selected: their screen shows. Nobody is selected: the whole room.* A player who is not in the room has a screen like anyone else. While Add player is open, or a player is dragged, the whole room shows.
+Q2's rule becomes: *a player is selected: their screen shows. Nobody is selected: the live room.* A player who is not in the room has a screen like anyone else. While Add player is open, or a player is dragged, the live room shows.
 
 ### S2. The player's screen
 
@@ -263,7 +311,7 @@ Left to right, one row, 32 pt, `--lr-bg-3`:
 
 | Part | What it is | Backed by |
 |---|---|---|
-| **‹ Whole room** | A default button with a chevron. Always first, always visible: with a plugin holding the keyboard, Escape cannot be counted on | Selection |
+| **‹ Live room** | A default button with a chevron. Always first, always visible: with a plugin holding the keyboard, Escape cannot be counted on | Selection |
 | **Name** | Stripe, name | |
 | **Instruments** | One tab per instrument. The shown one is **underlined, not lit**, because showing an instrument does not switch it on. A green dot is live, a hollow one is standby with the word "standby", an orange one needs fixing. One instrument: its name and dot, no underline. **M stands inside the shown tab,** so it can only be that instrument's; a tab that is not shown has its M only while it is muted | Selection |
 | **M** | Mute for everyone, in the instrument's own tab and **not** beside the Main mix. Checked in the engine: it silences the instrument in the Main mix **and in every headphone mix**; its own track is still recorded, because that is taken before the mute. Help: "**Mute for everyone.** Nobody hears Yash's electric, in the room or in any headphones. A take still records it." | `setMuted` |
@@ -275,7 +323,7 @@ Left to right, one row, 32 pt, `--lr-bg-3`:
 | **In the Main mix**: a short fader, dB | How loud this instrument is in the Main mix. Help: "The level in the Main mix. Headphones have their own mixes." | `setGainDb` |
 | **Player settings** | Opens and closes the panel; lit whenever the panel is open. In a narrow window a person icon, never a second gear. An orange dot only for what is fixed in it (the input) | |
 
-**What gives way, in this order:** Sound and Preset, down to 84 wide (names cut with "…", whole in the help line); the words of Player settings and, unless it reads Open full size, of Own window; with three instruments or more, the word "standby" on the tabs that are not shown. **Never: Whole room, the name, M, the words "In the Main mix", the level.** Checked in the mockup: three instruments fit at 1240.
+**What gives way, in this order:** Sound and Preset, down to 84 wide (names cut with "…", whole in the help line); the words of Player settings and, unless it reads Open full size, of Own window; with three instruments or more, the word "standby" on the tabs that are not shown. **Never: Live room, the name, M, the words "In the Main mix", the level.** Checked in the mockup: three instruments fit at 1240.
 
 **One home per setting.** Plugin, Preset and Own window **leave** Player settings. The Main mix level is the exception: its home is the Mixes tab, and here it is a second control of the same value, because "turn me down a bit" is what people reach for right after changing a sound. **The owner allowed this one exception on 2026-12-10** (`Design/02-direction.md` section 2).
 
@@ -295,7 +343,7 @@ A take must not lose a player unnoticed, and with a plugin open a dot is not eno
 - **Before a take:** "... **will not be recorded:** no input chosen. Choose an input". **During one:** "... **is not being recorded:** no input chosen. **Press Stop, then choose an input.**" without a link, as the choice is grey then. Live too late: "... it went live after the take began. The next take records it."
 - **A failed or missing plugin is not "left out".** Before: "Yash's electric **will be silent in the take:** the plugin failed to load. Load it again". During: "Yash's electric **is silent in this take:** the plugin failed to load. Press Stop, then load it again." (Missing: "the plugin is not on this Mac", Choose another.) **"What they play is still kept" is said only of an instrument played over MIDI** (drums, keys). Tested in a band take with both plugins failed (4888a2c, `Tests/plugin_failed.py`): the drummer's notes were in the take. A guitarist, bassist or singer got a dry track of the right length, but what is in it could not be shown without the interface, so **for them the sentence is left out** until that is tested: "Yash's electric will be silent in the take: the plugin failed to load. Load it again".
 - **It never stops anybody.** Record take works as always and asks nothing. Who is left out is the engine's rule (`wouldRecordInBandTake`), which can be asked before a take as well as during one.
-- **In the whole room** the reason also stands under the instrument's name in the strip, as built: "No input chosen". The sentence at the top of the room during a take goes: the help line says it.
+- **In the live room** the reason also stands under the instrument's name in the strip, as built: "No input chosen". The sentence at the top of the room during a take goes: the help line says it.
 - **Grey, not orange,** in the same place and beside an orange one: a shown instrument on standby, "Yash's acoustic is on standby: nobody hears it. Make live"; a kit set to its module's own sound while Superior Drummer is shown, "You hear the drum module, not Superior Drummer."
 - **Orange, not red,** for a failed plugin: red is for recording and clipping.
 
@@ -321,7 +369,7 @@ A plugin's window is a native view: whatever Live Room paints is **under** it. I
 | Menus from the header, toolbar, strip | Windows of their own, above the plugin. Nothing to do |
 | Small panels that point at their button (scenes, phones, MIDI monitor, limiter) | Open in windows of their own while a plugin shows (patch 0002's `callOut`) |
 | A question (Remove..., Forget, unsaved) and any sheet that covers the Stage | The picture, dimmed with the rest. The plugin returns on the answer |
-| **Add player** | The screen slides away first: the sheet belongs to the whole room. **Add ends on the new player's screen**, where S3.1 says what they still need |
+| **Add player** | The screen slides away first: the sheet belongs to the live room. **Add ends on the new player's screen**, where S3.1 says what they still need |
 | Tooltips and notices | This design has none over the plugin: the help line has both. (plugin-host's rule: a tip that is needed is a desktop window) |
 | Dragging | Nothing is dragged across a player's screen |
 | The plugin makes itself another size | It is fitted to the space again and centred |
@@ -384,7 +432,7 @@ Verbs follow the instrument: Yash's electric **is**, Priya's keys **are**, Mason
 
 ### S8. The still room
 
-One picture, one camera: the whole room, head-on at eye height, as approved, holding the real band's gear at the eight places (R1's names and orders). It never moves, dims or blurs; the player's screen covers it.
+One picture, one camera: the live room, head-on at eye height, as approved, holding the real band's gear at the eight places (R1's names and orders). It never moves, dims or blurs; the player's screen covers it.
 
 | Action | Result |
 |---|---|
@@ -397,8 +445,8 @@ One picture, one camera: the whole room, head-on at eye height, as approved, hol
 | Click bare floor | Nothing |
 
 - **Selection is not drawn in the room:** a selected player's screen covers it. The player last looked at keeps the keyboard's focus ring on their tag.
-- **Tags** as P2 and Q5's whole room: stripe, name, warning dot. They never touch each other (`placeTags`, patch 0001).
-- **The strip** is at its full height (P3) in the whole room, with every instrument and warning.
+- **Tags** as P2 and Q5's live room: stripe, name, warning dot. They never touch each other (`placeTags`, patch 0001).
+- **The strip** is at its full height (P3) in the live room, with every instrument and warning.
 - **Add player, drawn** in the mockup nearly as it is built. Two changes: "Hears through" reads **Headphones** here, and Input starts at **Choose an input**, with **Choose later** as the last row of its list. Add works without choosing, and the new player's screen then says what is missing. (A single MIDI device is still chosen by itself.) As built: the free places are lit, the one the new player takes has the blue edge and their name on its pill, and the sheet says "Stands at: **Front middle right**". In a full room: "**Not in the room:** every place is taken. Sam still plays, hears and records as normal."
 - **The strip scrolls** when its entries at 168 do not fit (eight players at 1240, nine at 1440): "1 ›" at the edge, as built. The thin strip shows all nine.
 - **Players not in the room** (a ninth, or a second drummer): no gear, no tag; their entry after the strip's divider, and their screen says under Stands at "Every place is taken. Ben still plays, hears and records as normal."
@@ -410,31 +458,31 @@ One picture, one camera: the whole room, head-on at eye height, as approved, hol
 
 A plugin that has been clicked holds the keyboard. Measured: keys the Neural DSP plugins do not use come back to us; Superior Drummer keeps letters and Escape. So **nothing depends on a key while a plugin shows**: every action has a button in the header or toolbar.
 
-| Key | Whole room | A player's screen |
+| Key | Live room | A player's screen |
 |---|---|---|
 | Left / Right | Moves the focus from tag to tag, in strip order. Return opens | The player before or after, **only while Live Room has the keyboard** |
 | Tab | Through every place, free ones included | Header, plugin (one stop), Player settings, strip |
 | Return, Space on a tag | Opens their screen | |
-| Escape | A menu or drag first | A menu first, then the whole room. Works from a Neural DSP plugin, **not from Superior Drummer** |
+| Escape | A menu or drag first | A menu first, then the live room. Works from a Neural DSP plugin, **not from Superior Drummer** |
 | Space (no tag focused) | Play / Stop | Play / Stop: measured, from inside both kinds of plugin |
 | Cmd Return | | Own window, and back |
 
 - **Handed on from a plugin:** Escape, and the shell's single keys (R, K, Page Up, Page Down). **Never handed on: Delete, Return, M, arrows.** Otherwise a Backspace that a plugin had no use for would offer to remove the player.
 - **Typing in a plugin's field** stays there, Space and R included (plugin-host). With no field in use, Space reaches Live Room. Delete, Return, M and arrows are still never handed on.
-- **Superior Drummer keeps letters and Escape** when it was clicked last. That is why **Whole room** is a button that is always in sight.
+- **Superior Drummer keeps letters and Escape** when it was clicked last. That is why **Live room** is a button that is always in sight.
 
 ### S10. VoiceOver and the words
 
-- The room: one button per place (Q10's whole-room words; "Press: open their screen").
-- Opening: "Yash, Electric. Tone King Imperial MKII X." Back: "The whole room."
+- The room: one button per place (Q10's live-room words; "Press: open their screen").
+- Opening: "Yash, Electric. Tone King Imperial MKII X." Back: "The live room."
 - The header is a toolbar named "Yash". Tabs: "Electric, live, 1 of 3". The plugin is one element, named after it; what is inside is the plugin's own affair.
 - Swapping plugin and picture is not announced.
 
 | Under the pointer | Help line |
 |---|---|
-| Gear, whole room | ***Yash's electric,*** through Tone King Imperial MKII X. · Click: open it · Drag: move Yash to another place |
-| Tag, whole room | ***Yash.*** Stands at Front left. *Warning, if any.* · Click: their gear · Double-click: their sound · Drag: move |
-| Whole room | **Whole room.** Back to the whole band. · Click |
+| Gear, live room | ***Yash's electric,*** through Tone King Imperial MKII X. · Click: open it · Drag: move Yash to another place |
+| Tag, live room | ***Yash.*** Stands at Front left. *Warning, if any.* · Click: their gear · Double-click: their sound · Drag: move |
+| Live room | **Live room.** Back to the whole band. · Click |
 | An instrument's tab | ***Acoustic,*** on standby. · Click: show it here (it does not go live) |
 | Make live | **Make live.** The acoustic sounds instead of the electric. · Click |
 | Sound | **Sound.** The plugin that makes Yash's sound: Tone King Imperial MKII X. · Click: choose another |
@@ -444,7 +492,7 @@ A plugin that has been clicked holds the keyboard. Measured: keys the Neural DSP
 | Level | **In the Main mix.** How loud Yash's electric is in the Main mix. Headphones have their own mixes. · Drag |
 | M | **Mute for everyone.** Nobody hears Yash's electric, in the room or in any headphones. A take still records it. · Click |
 | A thin strip entry | ***John.*** *Warning, if any.* · Click: go to John |
-| The plugin, the bare sides | Click Whole room, top left, to go back to the band |
+| The plugin, the bare sides | Click Live room, top left, to go back to the band |
 | The same, Superior Drummer | Superior Drummer's own record button does not record the band. To record the band: Record take, top right |
 
 Words no longer used: Pedals (the tag), Show pedals, Yash's place (as a view), Heading, Close-up, the pedal controls' names of R12 on the desktop. The phone keeps its own.
@@ -454,7 +502,7 @@ Words no longer used: Pedals (the tag), Show pedals, Yash's place (as a view), H
 | From | Kept | Not kept |
 |---|---|---|
 | **R** | R1 (eight places, names, orders); the owner's words about silence (R9) | R2 to R8, R10 to R14, R16's lists for cameras, lettering and lamps |
-| **Q** | Q1's place rules and the first move by the orders; Q3's whole room, Add player, dragging, empty band, first run; Q4's "in the whole room"; Q6's order; Q10's whole room; Q12 but for the player's view | The views, the heading and hint (Q5), Q7, Q8, Stands at showing the room, a click on the board opening a window (a click on anything opens the screen) |
+| **Q** | Q1's place rules and the first move by the orders; Q3's live room, Add player, dragging, empty band, first run; Q4's "in the live room"; Q6's order; Q10's live room; Q12 but for the player's view | The views, the heading and hint (Q5), Q7, Q8, Stands at showing the room, a click on the board opening a window (a click on anything opens the screen) |
 | **P** | P2 tags, P3 full strip, P5 not in the room, P6 drag and swap, P7, P8, P10 | |
 
 **The held patches** (`build-art/handoff/ux-scene/`, never compiled). Read against this spec, not tried:
@@ -523,9 +571,9 @@ The Stage is a live 3D room drawn by an engine inside the app (`docs/stage-photo
 
 **Approved by the owner on 2026-12-10** ("Yes, build it"), with the five recommendations in R18. The same day two things were worked in: the pedals will carry the plugin's plain words, because the owner said ours do not look like the plugin's (R6), and the beginner-advocate's review (R17). **Design only: nothing here is built yet.**
 
-Mockup: `Design/mockups/stage-views.html`: (a) the whole room; (b) Yash's place with his entire rig; (c) the close-up of his Overdrive 1; (d) the busiest Nolly pedal, and the size at which the names switch from the pedal's to ours; (e) the Darkglass preamp in a 1240 x 660 window and larger; (f) states; (g) the move and its timing; (h) the safe area and the drummer's place. (b)'s picture is a stand-in cut from the approved whole room, because the prototype's own view cuts the board off; every pedal seen from close by is a plain drawing of what the art will print and colour, not the art. Revision Q's mockup is in git history.
+Mockup: `Design/mockups/stage-views.html`: (a) the live room; (b) Yash's place with his entire rig; (c) the close-up of his Overdrive 1; (d) the busiest Nolly pedal, and the size at which the names switch from the pedal's to ours; (e) the Darkglass preamp in a 1240 x 660 window and larger; (f) states; (g) the move and its timing; (h) the safe area and the drummer's place. (b)'s picture is a stand-in cut from the approved live room, because the prototype's own view cuts the board off; every pedal seen from close by is a plain drawing of what the art will print and colour, not the art. Revision Q's mockup is in git history.
 
-**Settled by the owner, not reopened:** eight places; a larger band plays on with the rest not in the room; the whole room head-on at eye height; a click on a player moves the camera to their place; a floor player's view at eye height and holding their **entire rig**; the drummer's from **behind the kit**; a click on a pedal moves the camera down to it; set views and smooth moves only; plain functional words printed on the pedals as the plugin has them, and no maker's name, model name or logo; amp and board follow the plugin.
+**Settled by the owner, not reopened:** eight places; a larger band plays on with the rest not in the room; the live room head-on at eye height; a click on a player moves the camera to their place; a floor player's view at eye height and holding their **entire rig**; the drummer's from **behind the kit**; a click on a pedal moves the camera down to it; set views and smooth moves only; plain functional words printed on the pedals as the plugin has them, and no maker's name, model name or logo; amp and board follow the plugin.
 
 ### R1. The eight places
 
@@ -542,7 +590,7 @@ Names from the art's table (`art/stage/study.json`), in strip order: **Front lef
 
 | Level | What it shows | How one gets there |
 |---|---|---|
-| **The whole room** | The band | The app opens here |
+| **The live room** | The band | The app opens here |
 | **A player's place** | One player's entire rig | Selecting them, any way (Q2) |
 | **A pedal** (the close-up) | One pedal from above, its knobs turnable, its neighbours at either side | A click on a pedal, or on the **Pedals** tag, in that player's place |
 
@@ -567,10 +615,10 @@ Q2's rule gains one line: *while a pedal of the selected player is open, the roo
 | 1440 x 900 | open, 300 | 1140 x 682 | 16, 44, 1108 x 602 | .065, .053, .014 |
 | 1920 x 1080 | open, 300 | 1620 x 862 | 16, 44, 1588 x 782 | .051, .042, .010 |
 | 2560 x 1440 | open, 300 | 2260 x 1222 | 16, 44, 2228 x 1142 | .036, .029, .007 |
-| 1240 x 660, whole room | closed | 1240 x 442 | 16, 44, 1208 x 362 | .100, .081, .013 |
-| 1440 x 900, whole room | closed | 1440 x 682 | 16, 44, 1408 x 602 | .065, .053, .011 |
+| 1240 x 660, live room | closed | 1240 x 442 | 16, 44, 1208 x 362 | .100, .081, .013 |
+| 1440 x 900, live room | closed | 1440 x 682 | 16, 44, 1408 x 602 | .065, .053, .011 |
 
-The points are the rule; the fractions are for the art's check. In a player's view Player settings is always open, so the closed rows concern only the whole room. A strip taller than 128 (a player with four instruments) makes the room area shorter: the same insets apply, and the camera widens again.
+The points are the rule; the fractions are for the art's check. In a player's view Player settings is always open, so the closed rows concern only the live room. A strip taller than 128 (a player with four instruments) makes the room area shorter: the same insets apply, and the camera widens again.
 
 **What may lie over the rig for a while:** the first-view hint (a second row, 40 to 66 from the top, up to 10 s, once per launch) and "Not being recorded" when it meets the heading (the same row). Neither ever covers the board. The other players' tags may lie over the floor, never over the viewed player's rig.
 
@@ -581,7 +629,7 @@ The points are the rule; the fractions are for the art's check. In a player's vi
 | | |
 |---|---|
 | **What moves** | One real camera. 0.45 to 0.9 s by distance, eased in and out, level horizon; the aim stays on the gear it is going to (plan 9.4) |
-| **Player to player** | Directly (it replaces Q8's way by the whole room). Never through gear |
+| **Player to player** | Directly (it replaces Q8's way by the live room). Never through gear |
 | **Down to a pedal** | The camera comes round to the player's side of the board on the way down. Seen from the room, the board runs right to left; from the player's side it runs **left to right in signal order**, guitar end first. The footswitch is nearest you, as it is for a player |
 | **Pedal to pedal** | A slide along the board, 0.3 s. From any pedal to a far one (Home, End) at most 0.5 s |
 | **Up again** | The same path back, to the same player's place |
@@ -607,9 +655,9 @@ With the whole board always in sight at a player's place, that is where it is sh
 
 1. **The Pedals tag**, always, centred under the board's near edge, 22 pt: **Pedals** turn their knobs ›. It is a button. A click goes to the first pedal in signal order that is on; if none is, to the first that has knobs. Never to the wah unless the wah is on. The same tag says when there is no sound (R9).
 2. **The pedal under the pointer answers alone.** It gets a 1.5 pt light outline, not the whole board; the pointer is a pointing hand; a small tag over it says what it is and its state: **Overdrive 1** *on*. The help line says the rest.
-3. **The pedals hint**, once per launch, the first time a player with pedals is shown: "This is Yash's place. Click a pedal to turn its knobs. Escape, or Whole room at the top left, goes back." It has **its own count**: having seen Q11's hint at a singer's place does not use it up.
+3. **The pedals hint**, once per launch, the first time a player with pedals is shown: "This is Yash's place. Click a pedal to turn its knobs. Escape, or Live room at the top left, goes back." It has **its own count**: having seen Q11's hint at a singer's place does not use it up.
 
-Also in the command menu: **Show pedals**. A lit lamp is on a lit pedal at every level. Nothing pulses or glows to attract. In the whole room a click on a board goes to its player, as Q4 has it.
+Also in the command menu: **Show pedals**. A lit lamp is on a lit pedal at every level. Nothing pulses or glows to attract. In the live room a click on a board goes to its player, as Q4 has it.
 
 **A double-click on a pedal only goes down to it.** It does not open the plugin window: the first click has already started the camera, and the window would cover what one asked to see. The window opens from its button, Cmd Return and the command menu. (A double-click on the instrument or the amp opens it, as before.)
 
@@ -709,15 +757,15 @@ Allowed while a take is recorded: it is playing, not setting up. What is heard i
 
 | Level | Heading |
 |---|---|
-| Whole room | None |
-| A player's place | [‹ Whole room] › ▌Yash · Front left |
-| A pedal | Whole room › [‹ ▌Yash · Front left] › **Overdrive 1** ▾ |
+| Live room | None |
+| A player's place | [‹ Live room] › ▌Yash · Front left |
+| A pedal | Live room › [‹ ▌Yash · Front left] › **Overdrive 1** ▾ |
 
-- **Whole room** is always the first thing at the top left and always means the same. At a pedal it is quiet text (12 pt, `--lr-text-2`, no button face; a click still goes there), so that the eye finds Yash first.
+- **Live room** is always the first thing at the top left and always means the same. At a pedal it is quiet text (12 pt, `--lr-text-2`, no button face; a click still goes there), so that the eye finds Yash first.
 - **The pedal's name is a small menu** of all the pedals in signal order, each with *on*, *off* or *on, not heard*, the open one marked. A click goes there. It is the quick way along a board of seven, and the only list of them with their names.
 - The player's warning dot stays on their part. The name is cut at 160 pt, never the place or the pedal. In a player's place the whole heading goes back, as Q5 has it.
 
-**Escape goes up one level at a time:** a menu or a drag first, then pedal, then player, then the whole room. Other ways: the player's strip entry goes from a pedal to their place (it is the one case where clicking the selected entry does something); the Stage tab and Player settings' × go to the whole room from anywhere, and the ×'s help line says so.
+**Escape goes up one level at a time:** a menu or a drag first, then pedal, then player, then the live room. Other ways: the player's strip entry goes from a pedal to their place (it is the one case where clicking the selected entry does something); the Stage tab and Player settings' × go to the live room from anywhere, and the ×'s help line says so.
 
 **The first close-up of a launch** has a hint in the bottom band, until the next click or key or for 10 s: "Drag a knob up or down to turn it. Escape goes back to Yash's place." **The wah has its own**, the first time it is opened: "Drag the pedal up towards Toe or down towards Heel."
 
@@ -733,7 +781,7 @@ One rule: **the close-up is open only while there is a real plugin behind it.** 
 | **It is changed to another plugin** (Player settings, a phone, a scene) | Amp and board change in place, in one frame, when the new models are loaded (no fade of one amp through another) | The camera goes up, so the amp and board are seen to change. At the top for 6 s: "Yash's plugin was changed to Archetype Nolly X. These are its pedals." |
 | **Its plugin is removed, or has no pedals** | No board, no tag | The camera goes up. "Yash's sound has no pedals now." |
 | **Another of their instruments goes live** | The board becomes that instrument's | The camera goes up. "Yash's bass is live now. These are its pedals." (no pedals: the line above) |
-| **The player is removed, or a scene leaves them out** | The whole room | The whole room |
+| **The player is removed, or a scene leaves them out** | The live room | The live room |
 | **One control is not found** (a plugin update) | | A grey name of ours on it, no value, and it does not turn. Help: "Live Room cannot reach this control in this version of the plugin. · Cmd Return: plugin window" |
 
 **What "Choose it again" does:** loads the same plugin once more **with the settings it had**. Today there is no such way: choosing the same plugin in Player settings' menu while it is already chosen does nothing, and going by way of No plugin starts it with default settings (read in `ChannelControls`, `assignPlugin` and `clearPlugin`, not tried). It needs a small piece of the engine (R16) before the button may be drawn. Until then the button opens Player settings' Plugin menu.
@@ -747,7 +795,7 @@ One rule: **the close-up is open only while there is a real plugin behind it.** 
 | Key | At a pedal |
 |---|---|
 | **Left / Right** | The pedal before or after, in signal order; at the ends nothing. (At a player's place: the next player, as in Q9) |
-| **Tab / Shift Tab** | Through the heading (Yash, the pedal's menu, Whole room), the plugin window button, then the controls in reading order (upper row, between, lower row, footswitches), then the message's button. A focused control looks as if pointed at, with the 1 pt `--lr-sel` edge on its label |
+| **Tab / Shift Tab** | Through the heading (Yash, the pedal's menu, Live room), the plugin window button, then the controls in reading order (upper row, between, lower row, footswitches), then the message's button. A focused control looks as if pointed at, with the 1 pt `--lr-sel` edge on its label |
 | **Up / Down** | Turn the focused knob 1%, Shift 0.1%; a switch or note: one step |
 | **Space or Return**, on a focused switch or footswitch | Press it |
 | **Backspace**, on a focused knob | The plugin's default |
@@ -806,7 +854,7 @@ Our names are the phone's words, so a knob has one name everywhere (R16 lists wh
 
 | Where | Words |
 |---|---|
-| First view of a player with pedals | "This is Yash's place. Click a pedal to turn its knobs. Escape, or Whole room at the top left, goes back." (No pedals: Q11's hint) |
+| First view of a player with pedals | "This is Yash's place. Click a pedal to turn its knobs. Escape, or Live room at the top left, goes back." (No pedals: Q11's hint) |
 | First close-up; the wah's | "Drag a knob up or down to turn it. Escape goes back to Yash's place." / "Drag the pedal up towards Toe or down towards Heel." |
 | Pointer tag; the pedal menu | **Overdrive 1** on / off / on, not heard |
 | Pedals tag | **Pedals** turn their knobs › (and R9's) |
@@ -820,17 +868,17 @@ Our names are the phone's words, so a knob has one name everywhere (R16 lists wh
 | A pedal, at its player's place | ***Overdrive 1,*** one of Yash's pedals in Tone King Imperial MKII. It is on. · Click: go down to it and turn its knobs |
 | The Pedals tag | ***Yash's pedals,*** in Tone King Imperial MKII. · Click: go down to them |
 | The tag, plugin failed | ***Tone King Imperial MKII could not be loaded.*** *the stored reason* · Click: choose it again |
-| A board in the whole room | ***Yash's pedals.*** · Click: show Yash's place |
+| A board in the live room | ***Yash's pedals.*** · Click: show Yash's place |
 | A knob | ***Drive, 50 %.*** How much grit the pedal adds. · Drag up or down: turn · Shift: fine · Double-click: the plugin's default |
 | A switch | ***Sync, Band tempo.*** What the echo keeps time with: the song's tempo. · Click: next position |
 | A footswitch | ***Overdrive 1, on.*** · Click: switch it off |
 | The tap footswitch | ***Tap tempo.*** Works only in the plugin's window for now. · Cmd Return: plugin window |
 | A neighbour | ***Compressor.*** It is off. · Click or Left: go to it |
 | The player in the heading, at a pedal | ***Yash's place.*** · Click or Escape: back up to it |
-| Whole room in the heading, at a pedal | ***Whole room.*** · Click: back to the whole band |
+| Live room in the heading, at a pedal | ***Live room.*** · Click: back to the whole band |
 | The pedal's name in the heading | ***Overdrive 1.*** · Click: all of Yash's pedals · Left and Right: the next one |
 | The pedal's bare face | ***Overdrive 1.*** · Left and Right: the other pedals · Escape: back to Yash's place |
-| Player settings' × | ***Close Player settings.*** · Click: close, and back to the whole room |
+| Player settings' × | ***Close Player settings.*** · Click: close, and back to the live room |
 
 ### R13. Everything over the room moves into one overlay
 
@@ -851,7 +899,7 @@ Every knob, switch, lamp, section switch and read-out above is a parameter confi
 | Q5, the first-view hint | New words, and a count of its own, when there are pedals (R5) |
 | Q6, a click on the selected strip entry does nothing | From a pedal it goes to the player's place |
 | Q7, 150 ms crossfades; no pedal drawn as on | A swap in one frame when loaded; lamps follow the plugin |
-| Q8, push then dissolve; by way of the whole room; the late view and "Loading Yash's place..." | A real move (R4) |
+| Q8, push then dissolve; by way of the live room; the late view and "Loading Yash's place..." | A real move (R4) |
 | Q9, Q10 | Added to by R10, R11 |
 | Q11, the pedalboard's help line; Q13's last sentence; Q14's list for the stage-artist | R12; R14; R16 |
 
@@ -862,7 +910,7 @@ Everything else in Q stands: the one rule, the states, the offers, moving player
 **stage-artist**
 1. Every place's camera holding the entire rig in R3's safe area at every row of its table, clear of other places' gear. Front left's own microphone stands behind his guitar, which is what makes his rig wide and his pedals small: moving that spot nearer the guitar would help more than any camera.
 2. The drummer's camera behind the kit, and a spot for the drummer's microphone (the study's riser has none).
-3. The whole room's camera too: in the approved picture the amps at Front left and Front right touch or cross the picture's edge.
+3. The live room's camera too: in the approved picture the amps at Front left and Front right touch or cross the picture's edge.
 4. Per pedal: a camera in the close-up's frame (R6), the board's neighbours at least a third in frame, all in focus, lit evenly from the camera's side.
 5. **The lettering,** against `art/pedal_shapes.py` as it stood on 2026-12-10 (distances in mm, y down from the far edge). All of it was laid out and checked together (R6).
    - Knob and switch names with capitals of **2.4 on Nolly's pedals, 2.5 on Tone King's, 2.3 on Darkglass's** (now 1.95), except Tone King's delay, 2.35. They are then read in every window and our names are needed only for the cryptic ones.
@@ -917,7 +965,7 @@ Everything else in Q stands: the one rule, the states, the offers, moving player
 | Finding | Now |
 |---|---|
 | Turning a knob on a pedal that is off does nothing one can hear | R7: a message with **Switch it on**. The tag goes to a pedal that is on, or has knobs; the wah has its own hint |
-| The way up one level is not the thing that looks like a button | R8: the chevron is on the player; Whole room is quiet; the ×'s help says where it goes |
+| The way up one level is not the thing that looks like a button | R8: the chevron is on the player; Live room is quiet; the ×'s help says where it goes |
 | A failed plugin is said as a technical fact | R9: "silent" first, then what to do; a version for while a take is recorded |
 | Daw, App, 1/8D | R6, R12: Band tempo; notes spelled out |
 | "Pedals *plugin*" does not say what one can do; no list of the pedals | R5, R8 |
@@ -947,21 +995,21 @@ All five recommendations were approved.
 
 *Partly replaced by revision R (R15): the views' framing, the pedalboard, the heading, the move. Its mockup is in git history.*
 
-The owner approved the new room's look on 2026-12-09 and said to start building. This revision is phase V1 of `docs/stage-photoreal-plan.md` section 8 (the architect's plan, commit 942d953), which is its basis. It designs the Stage for one small room with a **whole room** view and **a view of each player's own rig**. Nothing here is built. Where it and revision P differ, Q wins; Q16 lists what P keeps. **Revised the same day** with the owner's answers and the beginner-advocate's review (Q18 lists what changed).
+The owner approved the new room's look on 2026-12-09 and said to start building. This revision is phase V1 of `docs/stage-photoreal-plan.md` section 8 (the architect's plan, commit 942d953), which is its basis. It designs the Stage for one small room with a **live room** view and **a view of each player's own rig**. Nothing here is built. Where it and revision P differ, Q wins; Q16 lists what P keeps. **Revised the same day** with the owner's answers and the beginner-advocate's review (Q18 lists what changed).
 
-Mockup: `Design/mockups/stage-views.html` (built by `Design/mockups/src/build_stage_views.py`): (a) the whole room, (b) guitar 1's view at eye height, (c) the move as a storyboard, (d) details. The pictures are renders, reduced: `Design/mockups/img/stage-q-home.jpg` from the approved `build-art/look/fix3/home/home_a.png`; `stage-q-guitar1-eye.jpg` from the study's `build-art/study/s2/p_guitar1.png` (the owner's choice of camera for a guitarist; an older look, before the pedalboards and the slate rugs); `stage-q-guitar1.jpg` from the approved close-up `build-art/look/fix3/close/c_guitar1_amp.png`, used only in (d) to show the board's help.
+Mockup: `Design/mockups/stage-views.html` (built by `Design/mockups/src/build_stage_views.py`): (a) the live room, (b) guitar 1's view at eye height, (c) the move as a storyboard, (d) details. The pictures are renders, reduced: `Design/mockups/img/stage-q-home.jpg` from the approved `build-art/look/fix3/home/home_a.png`; `stage-q-guitar1-eye.jpg` from the study's `build-art/study/s2/p_guitar1.png` (the owner's choice of camera for a guitarist; an older look, before the pedalboards and the slate rugs); `stage-q-guitar1.jpg` from the approved close-up `build-art/look/fix3/close/c_guitar1_amp.png`, used only in (d) to show the board's help.
 
-**Decided by the owner (binding).** One small room for 5 or 6 players (how many places it has is open again: Q1). The whole room: head-on at eye height, centred on the kit on its riser, the band in a horseshoe, every player visible, nobody's gear hiding another's. Clicking a player moves the camera to that player's own view of their rig, as Superior Drummer shows the kit. Each guitar or bass player's amp and pedalboard follow their amp plugin (Nolly, Tone King, Darkglass) and swap when it changes; the board includes the after-amp pedals; no pedal is ever drawn as on (the engine cannot read that). Free places show bare floor; the house kit stays on the riser. The rugs (a Persian under the kit, matching slate-blue rugs under the two guitar places) are art, not interface: they never light, mark or offer anything.
+**Decided by the owner (binding).** One small room for 5 or 6 players (how many places it has is open again: Q1). The live room: head-on at eye height, centred on the kit on its riser, the band in a horseshoe, every player visible, nobody's gear hiding another's. Clicking a player moves the camera to that player's own view of their rig, as Superior Drummer shows the kit. Each guitar or bass player's amp and pedalboard follow their amp plugin (Nolly, Tone King, Darkglass) and swap when it changes; the board includes the after-amp pedals; no pedal is ever drawn as on (the engine cannot read that). Free places show bare floor; the house kit stays on the riser. The rugs (a Persian under the kit, matching slate-blue rugs under the two guitar places) are art, not interface: they never light, mark or offer anything.
 
 **Decided by the owner later the same day:** the band's first move into this room seats them by the orders of preference, not by the side they stood on (Q1); the trade-offs of Q12 are accepted; a guitarist's own view is at eye height (Q2). **Still open:** how many places (Q1).
 
-**Working assumptions** (the architect's recommendations, plan 8.7; to be confirmed by the owner, Q17): one click selects, moves the camera and opens Player settings, as one act; back by Whole room, Escape or Player settings' ×, never by a click on bare floor in a player's view; dragging only in the whole room, and a drop does not select; push, then dissolve; tags in the whole room, a heading in a player's view; Stands at as one list; Left and Right step between players with the camera following.
+**Working assumptions** (the architect's recommendations, plan 8.7; to be confirmed by the owner, Q17): one click selects, moves the camera and opens Player settings, as one act; back by Live room, Escape or Player settings' ×, never by a click on bare floor in a player's view; dragging only in the live room, and a drop does not select; push, then dissolve; tags in the live room, a heading in a player's view; Stands at as one list; Left and Right step between players with the camera following.
 
 ### Q1. Places
 
 **The drum riser and the floor places.** How many floor places is **open** (the owner asked why the number is limited at all; the coordinator is setting out the cost). The approved art (`art/stage/study.json`) has five, and the tables below use them, but no rule in this revision depends on the count: every rule is written for "the floor places". The riser takes a drummer and only a drummer. A floor place takes **anyone who is not a drummer** (guitarist, bassist, keyboard player, singer). A place no longer has a kind on screen: no "guitar and bass place", no "singer place".
 
-| Study id | Architect's id | Name on screen | Where, in the whole room | In the approved art |
+| Study id | Architect's id | Name on screen | Where, in the live room | In the approved art |
 |---|---|---|---|---|
 | d1 | d1 | **Drum riser** | Centre, at the back | The kit |
 | b1 | l1 | **Back left** | Left arm, beside the riser | Bass, 8x10 cab |
@@ -970,9 +1018,9 @@ Mockup: `Design/mockups/stage-views.html` (built by `Design/mockups/src/build_st
 | k1 | r1 | **Back right** | Right arm, beside the riser | Keyboard |
 | g2 | r2 | **Front right** | Right arm, at the front | Les Paul, Nolly stack, board, slate rug |
 
-Names say where a place is, never what it is for, because anyone may stand there. Left and right are **as you see the band in the whole room** (from the open end of the horseshoe); Stands at's help says so once. "Middle", not "Centre" (the pan read-out). The beginner-advocate found "Middle left" read as the middle of the left arm, so v1 is **Front middle** (the name P14 had for the front row's middle). Code ids are the architect's and the stage-artist's to settle; the names above are what a person reads.
+Names say where a place is, never what it is for, because anyone may stand there. Left and right are **as you see the band in the live room** (from the open end of the horseshoe); Stands at's help says so once. "Middle", not "Centre" (the pan read-out). The beginner-advocate found "Middle left" read as the middle of the left arm, so v1 is **Front middle** (the name P14 had for the front row's middle). Code ids are the architect's and the stage-artist's to settle; the names above are what a person reads.
 
-**More (or fewer) floor places** need no redesign: each is one row in the table, one view, one entry in each order. The strip, Stands at, the offers, tags, Tab order and VoiceOver all work from the list. **Names for added places** follow the same pattern: Back, Front or a row between ("Middle"), then left or right as seen in the whole room. If a second place joins the front row's middle, the two read **Front middle left** and **Front middle right** (the one existing place's name gains a word; its id and everything else stay).
+**More (or fewer) floor places** need no redesign: each is one row in the table, one view, one entry in each order. The strip, Stands at, the offers, tags, Tab order and VoiceOver all work from the list. **Names for added places** follow the same pattern: Back, Front or a row between ("Middle"), then left or right as seen in the live room. If a second place joins the front row's middle, the two read **Front middle left** and **Front middle right** (the one existing place's name gains a word; its id and everything else stay).
 
 **Orders of preference** (where a newcomer stands). Each covers every floor place, so nobody falls back. Chosen so that the usual band lands exactly as the approved art shows it. For the art's five; an added place is put into each order where the owner and the stage-artist place it in the room:
 
@@ -990,15 +1038,15 @@ Names say where a place is, never what it is for, because anyone may stand there
 
 ### Q2. The one rule: the view follows the selected player
 
-> A player is selected: the room shows **their view**. Nobody is selected, or the selected player is not in the room: the **whole room**. While a place is being chosen (the Add player sheet is open, the Stands at menu is open, or a player is being dragged): the whole room.
+> A player is selected: the room shows **their view**. Nobody is selected, or the selected player is not in the room: the **live room**. While a place is being chosen (the Add player sheet is open, the Stands at menu is open, or a player is being dragged): the live room.
 
-Worked out from what the Stage already holds (selection, sheet, menu, drag); nothing is saved. The app opens on the whole room with nobody selected and Player settings closed, as today.
+Worked out from what the Stage already holds (selection, sheet, menu, drag); nothing is saved. The app opens on the live room with nobody selected and Player settings closed, as today.
 
 **Every way of selecting moves the camera** to that player: their gear or tag in the room, their strip entry, Left or Right, a warning line, Add (to the newcomer), a selection carried over from the Mixes tab. One click is one act: the strip entry lights, Player settings opens and the picture starts to move in the same frame (Q8).
 
 **What fills the Stage** is unchanged from P1: the room picture above the band strip, Player settings at the right when open. Each view is fitted to the room area by P1's rule (its own safe frame shown whole, centred across, spare height shared as the view's margins are; never cropped). P1's size table is worked out again by the stage-artist once the cameras are fixed.
 
-**What a view is.** The whole room is one fixed camera (the approved `home_a`). Each place has its own fixed camera onto that place's gear. **A floor place's camera is at eye height** (owner, 2026-12-09), standing in the room a couple of metres from the player's gear and looking at it, as the study's `p_guitar1`; the riser's looks from behind the stool, over it and the kit, into the room (owner, 2026-12-10; R3). The close-ups from above (`c_guitar1_amp`, `c_bass_rig`) were look tests, not views. A place's view exists whether or not anyone stands there, and is shown only through a player. Other players' gear in frame is drawn as it is, from that view's own pictures (plan 8.2); a free neighbour is bare floor.
+**What a view is.** The live room is one fixed camera (the approved `home_a`). Each place has its own fixed camera onto that place's gear. **A floor place's camera is at eye height** (owner, 2026-12-09), standing in the room a couple of metres from the player's gear and looking at it, as the study's `p_guitar1`; the riser's looks from behind the stool, over it and the kit, into the room (owner, 2026-12-10; R3). The close-ups from above (`c_guitar1_amp`, `c_bass_rig`) were look tests, not views. A place's view exists whether or not anyone stands there, and is shown only through a player. Other players' gear in frame is drawn as it is, from that view's own pictures (plan 8.2); a free neighbour is bare floor.
 
 **The pedalboard at eye height.** No eye-height picture has a board yet (`p_guitar1` was rendered before the boards), so this is worked out, not seen: from `p_guitar1`'s camera (1.5 m up, 24 mm) the board lies about 1.6 m away, and a pedal about 7 cm wide comes out at about 30 pt in a 1440 window with Player settings open and about 20 pt at the smallest (1240 x 660, Player settings at 380), foreshortened to about two thirds in depth. That is enough to tell the pedals apart by colour, shape and count, and too small for their knobs, which is right: the board is a picture of what is in the plugin, not a control. In the close-up they were 60 to 80 pt. Requirements for the stage-artist: in its own place's view the board is wholly visible, not behind another place's gear (in `p_guitar1` the Front middle microphone stands in the right foreground), and each pedal is at least 20 pt wide at the smallest room area. To be checked on the first eye-height render with a board.
 
@@ -1006,19 +1054,19 @@ Worked out from what the Stage already holds (selection, sheet, menu, drag); not
 
 | State | The room shows | Player settings | Over the picture |
 |---|---|---|---|
-| **Whole room**, nobody selected (the app opens here) | The whole room | Closed | A name tag for every player in the room, and an **offer pill on every free place** (Q4) |
+| **Live room**, nobody selected (the app opens here) | The live room | Closed | A name tag for every player in the room, and an **offer pill on every free place** (Q4) |
 | **A player's view** | That player's view | Open on them | The heading (Q5) at the top left; tags on the other players in frame |
-| **Choosing a place: the Add player sheet** | The whole room (the camera goes back while the sheet opens) | As it was; the sheet stands to the far side (P16) | Tags; every free place that would take the new player shows its floor patch, the one they will get with the 2 pt `--lr-sel` edge and their name in the offer pill (P4, kept) |
-| **Choosing a place: Stands at's menu** | The whole room | Open, with the menu | Tags; the place under the highlighted row lights (patch and 2 pt edge), and on a swap row the other player's gear has the hover outline (P6, kept). The player's own place has the dashed edge. After a choice: the camera goes to the player at their new place. Escape or a click away: back to their view |
-| **Dragging a player** | The whole room (it only starts there) | As it was | P6's drag, kept: lit places, the floating tag with "→ Front right" or "⇄ Swap with Lee" |
-| **A player who is not in the room is selected** | The whole room, with no outline anywhere | Open on them: Stands at reads **Not in the room**, with its grey line under it | Tags of the others. No heading: there is no view of them to name |
-| **Empty band** | The whole room: the house kit on the riser, bare floor and rugs | Closed | Every place shows its offer pill, at full contrast (Q4); the strip holds "No players yet" (P9) |
+| **Choosing a place: the Add player sheet** | The live room (the camera goes back while the sheet opens) | As it was; the sheet stands to the far side (P16) | Tags; every free place that would take the new player shows its floor patch, the one they will get with the 2 pt `--lr-sel` edge and their name in the offer pill (P4, kept) |
+| **Choosing a place: Stands at's menu** | The live room | Open, with the menu | Tags; the place under the highlighted row lights (patch and 2 pt edge), and on a swap row the other player's gear has the hover outline (P6, kept). The player's own place has the dashed edge. After a choice: the camera goes to the player at their new place. Escape or a click away: back to their view |
+| **Dragging a player** | The live room (it only starts there) | As it was | P6's drag, kept: lit places, the floating tag with "→ Front right" or "⇄ Swap with Lee" |
+| **A player who is not in the room is selected** | The live room, with no outline anywhere | Open on them: Stands at reads **Not in the room**, with its grey line under it | Tags of the others. No heading: there is no view of them to name |
+| **Empty band** | The live room: the house kit on the riser, bare floor and rugs | Closed | Every place shows its offer pill, at full contrast (Q4); the strip holds "No players yet" (P9) |
 | **First run** | The same as the empty band: nothing else is shown on a first run (there is no first-run guide; `docs/stage3-plan.md`). After the first **Add**, the camera goes to the newcomer's rig: their first sight of themselves in the room | Opens on the newcomer | The first-view hint (Q5), once per launch |
 | **While a take is recorded** | Any view: moving between views is allowed (only pictures change) | As usual | "Not being recorded" at the top of the room, every view (Q5). Add player is disabled, so free places offer nothing |
 
 ### Q4. What can be clicked
 
-**In the whole room**
+**In the live room**
 
 | Action | Result |
 |---|---|
@@ -1026,7 +1074,7 @@ Worked out from what the Stage already holds (selection, sheet, menu, drag); not
 | Click a player's name tag | The same, selecting their live instrument |
 | Double-click a player's instrument, amp or pedalboard | Opens its plugin window (with no plugin: Player settings' Plugin menu, as built). The first click has started the move; the window opens over it |
 | Right-click gear or a tag | The short command menu at the pointer (Open plugin window; Drum pads..., Hi-hat pedal... for Superior Drummer; Save player or Save again; Remove...). **Changed:** it no longer selects, so the camera does not move under an open menu. Choosing a command acts on that player as today |
-| Press and drag a player's gear or tag (4 pt) | Moves them (P6). The drop moves or swaps and **does not select**: the camera stays on the whole room while the band is arranged |
+| Press and drag a player's gear or tag (4 pt) | Moves them (P6). The drop moves or swaps and **does not select**: the camera stays on the live room while the band is arranged |
 | Press and drag the drummer | No drag starts (the riser is the only place for a kit). Help line: "The drum riser is the only place for a kit." |
 | A free place, nobody selected | Its **offer pill** shows at its tag point, always: **+ Add a player here** (a floor place) or **+ Add a drummer here** (the riser, at the house kit). With no players or one, at full contrast (`--lr-bg-3` at 92%, `--lr-text-1`, 1 pt `--lr-line-soft`); with two or more, quiet (`--lr-bg-2` at 70%, `--lr-text-2`, no edge), so the band's tags stay first. Not shown while a player is selected, or while a place is being chosen (then the patches of P4 and P6 do the work) |
 | Point at a free place | Its floor patch shows with its 1 pt edge, and its pill goes to full contrast. The help line says once, on every free floor place, that anyone but a drummer can stand there |
@@ -1046,18 +1094,18 @@ The rugs are part of the floor here: a click on a free place's rug is a click on
 | Double-click any of their gear | Its plugin window (a microphone has none: nothing). On the board, the first click has already opened it |
 | Right-click their gear | The command menu, as above |
 | Click another player's gear or tag | Goes to that player (selects them; the camera moves) |
-| **The heading**, anywhere on it: the Whole room button, the name or the place | Back to the whole room; deselects; Player settings closes |
-| The **Stage** tab, while it is already the current tab (any view) | Back to the whole room, the same way. A click on a tab that is already showing has no other meaning, and "the Stage" is what one expects to see |
+| **The heading**, anywhere on it: the Live room button, the name or the place | Back to the live room; deselects; Player settings closes |
+| The **Stage** tab, while it is already the current tab (any view) | Back to the live room, the same way. A click on a tab that is already showing has no other meaning, and "the Stage" is what one expects to see |
 | Click bare floor, wall, rug or a free neighbour's floor | **Nothing.** In a close-up most of the picture is floor and gear is thin, so a near miss must not throw the user out. The help line says how to get back |
-| Press and drag anything | No drag. Help line: "Players are moved in the whole room, or with Stands at." |
+| Press and drag anything | No drag. Help line: "Players are moved in the live room, or with Stands at." |
 
 No free place is offered in a player's view.
 
-**Why a single click on the board opens the plugin** (the beginner-advocate's finding: the pedals look stompable). Recommended over keeping it to a double-click: the board's only use is the pedals, and the pedals live in the plugin window, so the one thing a person can mean by clicking a pedal is "switch it"; a single click takes them straight there. Nothing is lost: selecting the instrument comes with it, and the amp, the guitar and Player settings still select. Only in the player's own view, where the board is large and the person is clearly looking at that player's gear; in the whole room a click on the board goes to the player, like any of their gear (a second click there opens the plugin). The alternative, the double-click with a help line, leaves the most natural click doing nothing visible.
+**Why a single click on the board opens the plugin** (the beginner-advocate's finding: the pedals look stompable). Recommended over keeping it to a double-click: the board's only use is the pedals, and the pedals live in the plugin window, so the one thing a person can mean by clicking a pedal is "switch it"; a single click takes them straight there. Nothing is lost: selecting the instrument comes with it, and the amp, the guitar and Player settings still select. Only in the player's own view, where the board is large and the person is clearly looking at that player's gear; in the live room a click on the board goes to the player, like any of their gear (a second click there opens the plugin). The alternative, the double-click with a help line, leaves the most natural click doing nothing visible.
 
 **Outlines** (P1's look, per view):
 
-| | Whole room | A player's view |
+| | Live room | A player's view |
 |---|---|---|
 | Pointer over gear, a tag or a strip entry | 1 pt `--lr-text-2` round every item of that player | The same, for any player in frame (a strip entry of a player out of frame outlines nothing) |
 | The selected player | (only while choosing a place) 1 pt `--lr-sel` round their gear | No outline: the view and the heading already say who |
@@ -1068,22 +1116,22 @@ No free place is offered in a player's view.
 ### Q5. Name tags and the heading
 
 **Name tags** keep P2's look (identity stripe, name, warning dot; click selects; hover and selected states). Their positions come from each view's anchors (the stage-artist's, per view).
-- **Whole room:** every player in the room has a tag. A handful of tags fit easily; P2's floating tags and hand-set back-row rules go, unless the stage-artist's build check needs them.
+- **Live room:** every player in the room has a tag. A handful of tags fit easily; P2's floating tags and hand-set back-row rules go, unless the stage-artist's build check needs them.
 - **A player's view:** the viewed player has **no tag** (the heading names them). Every other player whose gear is in frame keeps a tag, at that view's anchor for their place, so the cab at the edge of the frame has a name. A neighbour cut off by the frame keeps their tag if their anchor is inside the frame; otherwise no tag. A click on it goes to them.
 
 **The heading** names whose view it is and is the visible way back. It sits over the picture's top left, 8 pt in from the top and left of the room area.
 
 ```
-[ ‹ Whole room ] ▌Yash  · Front left  •
+[ ‹ Live room ] ▌Yash  · Front left  •
 ```
 
-- **Whole room**: a default button (`--lr-h`, 22 pt) with a left chevron, the first thing in the heading. **The whole heading is one way back** (beginner-advocate): a click on the button, the name or the place goes to the whole room; pointing anywhere on it lights the button's hover.
+- **Live room**: a default button (`--lr-h`, 22 pt) with a left chevron, the first thing in the heading. **The whole heading is one way back** (beginner-advocate): a click on the button, the name or the place goes to the live room; pointing anywhere on it lights the button's hover.
 - Then, on one `--lr-bg-2` ground at 90% with a 1 pt `--lr-line` edge and radius `--lr-r` (as a tag, so it reads on wood and rug alike): the player's 3 pt identity stripe, their name (`--lr-fs-l`, 600, `--lr-text-1`), and the place (`--lr-fs-s`, `--lr-text-2`) after a dot.
 - The tag's warning dot ends the heading, after the place, when the player has a warning line (orange, or red for a failed plugin), as their tag would have had. Nothing else: no instrument, no live light, no meter (the strip has those).
 - 26 pt tall. The name is cut with "…" past 160 pt; the place is never cut (the longest, "Front middle", is short).
 - It changes at the start of the new view's dissolve (Q8), when the new picture begins to show, so it never labels the wrong picture for long.
 
-**The first-view hint.** The first time a player's view is shown after each launch, a pill stands 8 pt to the right of the heading, on `--lr-bg-3` at 92% with a 1 pt `--lr-line-soft` edge, `--lr-fs-s`, `--lr-text-1`, one full sentence: **"Showing Yash's place. Click Whole room, top left, or press Escape to see the whole band."** Where the heading and the hint together would come within 16 pt of the room's right edge (the room column is 860 pt at the smallest window with Player settings open), the hint stands 6 pt under the heading instead, and "Not being recorded" goes under the hint. It goes at the next click or key anywhere, or after 10 s, and does not come back until the next launch (nothing stored). No pulse: a still sentence says more and needs no Reduce motion case. The help line says the same while the pointer is on the heading.
+**The first-view hint.** The first time a player's view is shown after each launch, a pill stands 8 pt to the right of the heading, on `--lr-bg-3` at 92% with a 1 pt `--lr-line-soft` edge, `--lr-fs-s`, `--lr-text-1`, one full sentence: **"Showing Yash's place. Click Live room, top left, or press Escape to see the whole band."** Where the heading and the hint together would come within 16 pt of the room's right edge (the room column is 860 pt at the smallest window with Player settings open), the hint stands 6 pt under the heading instead, and "Not being recorded" goes under the hint. It goes at the next click or key anywhere, or after 10 s, and does not come back until the next launch (nothing stored). No pulse: a still sentence says more and needs no Reduce motion case. The help line says the same while the pointer is on the heading.
 
 **"Not being recorded"** stays one sentence at the top centre of the room (P3). In a player's view, if it would come within 8 pt of the heading, it moves down to sit 8 pt under the heading, still centred. Checked at 1240 x 660 with Player settings at 380 (room column 860 pt).
 
@@ -1092,8 +1140,8 @@ The cameras must keep the top-left 360 x 44 pt of every place's view (at the sma
 ### Q6. The band strip
 
 Unchanged from P3 (entries, widths, scrolling, heights, warning lines, the not-in-the-room divider), with three changes:
-- **Order:** across the whole room, left to right, whichever view is showing: for the art's five: Front left, Back left, Front middle, Drum riser, Back right, Front right (worked out from the home view's tag anchors, as P3 says). It never reorders when the camera moves.
-- **A click on an entry** selects that player and the camera goes straight there, from the whole room or from another player's view (no stop at the whole room). A click on the entry already selected changes nothing; it is not a way back.
+- **Order:** across the live room, left to right, whichever view is showing: for the art's five: Front left, Back left, Front middle, Drum riser, Back right, Front right (worked out from the home view's tag anchors, as P3 says). It never reorders when the camera moves.
+- **A click on an entry** selects that player and the camera goes straight there, from the live room or from another player's view (no stop at the live room). A click on the entry already selected changes nothing; it is not a way back.
 - **Warnings for players out of frame** are in the strip (and on the scroll button's dot), as P3 has them. In a player's view the tags no longer show every player's warning dot; the strip does.
 
 ### Q7. When something changes in the view you are looking at
@@ -1108,7 +1156,7 @@ Unchanged from P3 (entries, widths, scrolling, heights, warning lines, the not-i
 | **Another instrument goes live** | The amp and board become the new live instrument's; an acoustic with no amp plugin leaves bare floor |
 | An instrument is added or removed | The picture is composed again (crossfade); the view stays |
 | They move place (Stands at, an undo, a scene bringing them back) | The camera goes to their new place |
-| They are removed, or a scene leaves them out | The whole room; nobody selected |
+| They are removed, or a scene leaves them out | The live room; nobody selected |
 | They become not in the room (only by another player's swap, which needs that player selected) | Not reachable from their own view |
 | A plugin changes for **another player in frame** | Their gear swaps in this view the same way |
 
@@ -1126,9 +1174,9 @@ Push, then dissolve (plan 8.3 C), built on the plain crossfade (8.3 A), which co
 | Settle | at the end | The new view's tags appear (no fade) |
 | Late view | | If the new view is not ready when the push ends, the picture **eases back from 1.5 to 1.4 times over 400 ms and waits there**, so it is seen to be on its way rather than frozen; the dissolve starts from wherever it is. After 1 s the help line's message area says "Loading Yash's place..." Never blank, never a wrong picture, no spinner |
 
-- **Back to the whole room:** the reverse: the player's view shrinks a little while the whole room (usually kept) fades in drawn enlarged about that place, and settles.
+- **Back to the live room:** the reverse: the player's view shrinks a little while the live room (usually kept) fades in drawn enlarged about that place, and settles.
 - **Player to player, the other in frame:** a push toward their `focus` box, then the dissolve.
-- **Player to player, the other out of frame: by way of the whole room.** The view pulls back into the whole room (the reverse move, 220 ms: the player's view shrinks a little as the kept whole room fades in), then the usual push toward the other player and the dissolve. About 0.7 s in all; it shows where in the room the other stands, which is the room's point. The heading names the new player from the moment the pull-back starts, so the name is never wrong. If the whole room's picture is not kept (memory pressure, plan 8.2): a plain dissolve, with the heading changed at its start.
+- **Player to player, the other out of frame: by way of the live room.** The view pulls back into the live room (the reverse move, 220 ms: the player's view shrinks a little as the kept live room fades in), then the usual push toward the other player and the dissolve. About 0.7 s in all; it shows where in the room the other stands, which is the room's point. The heading names the new player from the moment the pull-back starts, so the name is never wrong. If the live room's picture is not kept (memory pressure, plan 8.2): a plain dissolve, with the heading changed at its start.
 - **A new click during a move** wins: the move in flight jumps to its end and the new one starts. Left or Right held down cuts from view to view (no pull-back while a key repeats).
 - **Reduce motion:** no push, no fade: the picture changes when the new view is ready.
 - **Fallback:** if two scaled pictures cannot be drawn at about 50 frames a second at 2560 x 1440 on a Retina display, the push is dropped and the plain 180 ms crossfade remains.
@@ -1136,23 +1184,23 @@ Push, then dissolve (plan 8.3 C), built on the plain crossfade (8.3 A), which co
 
 ### Q9. Keyboard
 
-| Key | Whole room | A player's view |
+| Key | Live room | A player's view |
 |---|---|---|
-| Left / Right | Each starts from the end it moves away from: **Right selects the first player from the left**, **Left the first from the right**; the camera goes to them | Previous / next player in strip order; the camera follows. A player not in the room: the whole room. At either end: stays |
+| Left / Right | Each starts from the end it moves away from: **Right selects the first player from the left**, **Left the first from the right**; the camera goes to them | Previous / next player in strip order; the camera follows. A player not in the room: the live room. At either end: stays |
 | Up / Down | (nobody selected: nothing) | Previous / next instrument of that player; the view stays |
-| Tab / Shift Tab, room focused | Through every place in strip order, free ones included (P11, as built) | The Whole room button, then the other players in frame, left to right; then on to the strip |
-| Return or Space on a focused place or button | An occupied place: select (the camera goes). A free place: Add player for it | Whole room: back. Another player: go to them |
-| Escape | A menu, sheet or drag first; then deselect a player not in the room | A menu first; then the first-view hint; then **the whole room** (deselects) |
+| Tab / Shift Tab, room focused | Through every place in strip order, free ones included (P11, as built) | The Live room button, then the other players in frame, left to right; then on to the strip |
+| Return or Space on a focused place or button | An occupied place: select (the camera goes). A free place: Add player for it | Live room: back. Another player: go to them |
+| Escape | A menu, sheet or drag first; then deselect a player not in the room | A menu first; then the first-view hint; then **the live room** (deselects) |
 | Return, M, Delete, Cmd Return | As today: make the selected instrument live, mute it for everyone, Remove..., plugin window | The same |
 
 No key moves a player between places (P11, kept).
 
 ### Q10. VoiceOver
 
-- The room is a group, "Room", whose value is the view: "Whole room" or "Yash's place, Front left".
-- A change of view is announced once: "Showing Yash's place, Front left." / "Showing the whole room."
-- **Whole room:** one button per place, in strip order (P16, kept). Occupied: "Yash, Front left. Electric, live. Acoustic, standby. Vocals, live. Warning: Vocals, no input chosen." Actions: Press (select; the room shows their place), Show menu described as "Move (Stands at)". Free floor place: "Front right, free. Anyone but a drummer can stand here. Add a player here." The riser: "Drum riser, free. A place for a drummer. Add a drummer here."
-- **A player's view:** the button "Whole room" (the heading); the first-view hint is read once after the announcement; the place itself, with the description above (Press does nothing more: they are selected; Show menu: Move); one button per other player in frame: "Lee, Front right. Go to Lee."
+- The room is a group, "Room", whose value is the view: "Live room" or "Yash's place, Front left".
+- A change of view is announced once: "Showing Yash's place, Front left." / "Showing the live room."
+- **Live room:** one button per place, in strip order (P16, kept). Occupied: "Yash, Front left. Electric, live. Acoustic, standby. Vocals, live. Warning: Vocals, no input chosen." Actions: Press (select; the room shows their place), Show menu described as "Move (Stands at)". Free floor place: "Front right, free. Anyone but a drummer can stand here. Add a player here." The riser: "Drum riser, free. A place for a drummer. Add a drummer here."
+- **A player's view:** the button "Live room" (the heading); the first-view hint is read once after the announcement; the place itself, with the description above (Press does nothing more: they are selected; Show menu: Move); one button per other player in frame: "Lee, Front right. Go to Lee."
 - The words are checked by test, as now. VoiceOver itself has still not been run.
 
 ### Q11. Every visible word
@@ -1161,11 +1209,11 @@ New or changed only; everything else is P's.
 
 | Where | Words |
 |---|---|
-| Heading | **Whole room** (button); *Name* · *Place*. The whole heading goes back to the whole room |
-| First-view hint (once per launch) | "Showing Yash's place. Click Whole room, top left, or press Escape to see the whole band." |
+| Heading | **Live room** (button); *Name* · *Place*. The whole heading goes back to the live room |
+| First-view hint (once per launch) | "Showing Yash's place. Click Live room, top left, or press Escape to see the whole band." |
 | Loading message | "Loading Yash's place..." (after 1 s, help line message area) |
 | Place names | Drum riser, Back left, Front left, Front middle, Back right, Front right (for the art's five; added places by Q1's pattern) |
-| Stands at, help | "**Stands at.** Where *Name* stands in the room. Left and right are as you see the band in the whole room. Only the picture: nothing about the sound changes. · Click: choose a place, or swap with someone" |
+| Stands at, help | "**Stands at.** Where *Name* stands in the room. Left and right are as you see the band in the live room. Only the picture: nothing about the sound changes. · Click: choose a place, or swap with someone" |
 | Offer pills | **+ Add a player here** (every floor place); **+ Add a drummer here** (the riser) |
 | Add player sheet's place line | **Stands at:** Front left · **Stands at:** Back right (the place you clicked) · Drummers stand at the drum riser, so Ben stands at the **Drum riser**. · The drum riser is for a drummer, so Ana stands at **Front middle**. · **Not in the room:** every place is taken. Ben still plays, hears and records as normal. · **Not in the room:** the drum riser is taken. Ben still plays, hears and records as normal. |
 | Stands at menu | No title. One row per floor place in strip order, "free" or "*Name* · swap" at the right, the current one ticked. A drummer's menu has one row, Drum riser. A player not in the room: then a separator, **Not in the room** (ticked, not choosable), and the grey note line as P6 ("Lee will then be not in the room. Lee still plays and records as normal." / "Nothing about the sound changes.") |
@@ -1175,25 +1223,25 @@ New or changed only; everything else is P's.
 | Amp shown, help | "Which amp stands at this place, with its pedals. Only the picture; the sound is the plugin's. The room shows the amp of the instrument that is live." |
 | Drag refusals | "The drum riser is for a drummer." · "The drum riser is the only place for a kit." |
 | Add player sheet, second button | **Add, then another** (Shift Return; help: "Adds Yash and keeps this open for the next player. The room stays on the whole band."), recommended, Q17 |
-| Stage tab (help, while current) | "Stage. · Click: the whole room" |
-| Close Player settings (help) | "Back to the whole room, with nobody selected. · Escape" (was "Gives the room the whole width. ... A click on empty floor does the same", which is no longer true in a player's view) |
+| Stage tab (help, while current) | "Stage. · Click: the live room" |
+| Close Player settings (help) | "Back to the live room, with nobody selected. · Escape" (was "Gives the room the whole width. ... A click on empty floor does the same", which is no longer true in a player's view) |
 
 **Help lines** (P13's pattern):
 
 | Under the pointer | Help line |
 |---|---|
-| Gear, whole room | ***Yash's electric.*** Stands at Front left. · Click: show Yash's place and settings · Double-click: plugin window · Drag: move to another place |
-| Tag, whole room | ***Yash.*** Stands at Front left. *Warning, if any.* · Click: show Yash's place and settings · Drag: move to another place |
+| Gear, live room | ***Yash's electric.*** Stands at Front left. · Click: show Yash's place and settings · Double-click: plugin window · Drag: move to another place |
+| Tag, live room | ***Yash.*** Stands at Front left. *Warning, if any.* · Click: show Yash's place and settings · Drag: move to another place |
 | The viewed player's instrument | ***Yash's electric,*** playing through Tone King Imperial MKII. · Click: select · Double-click: plugin window |
 | Their amp | ***Yash's amp,*** for the electric (the live one). · Click: select the electric · Double-click: plugin window |
 | Their pedalboard | ***Yash's pedals:*** a picture of the pedals in Tone King Imperial MKII. To turn them on or off, open the plugin. · Click: open the plugin window |
 | Another player's gear or tag, in a view | ***Lee's guitar.*** Front right. · Click: go to Lee |
-| Whole room button | **Whole room.** See the whole band. · Click · Escape |
-| The heading (name or place) | ***Yash, Front left.*** The room is showing Yash's place. · Click or Escape: the whole room |
-| Bare floor, a player's view | **Yash's place.** · Whole room or Escape: see the whole band |
-| Bare floor, whole room | **The room.** · Click a player to see their place (with a player not in the room selected: · Click: deselect) |
+| Live room button | **Live room.** See the whole band. · Click · Escape |
+| The heading (name or place) | ***Yash, Front left.*** The room is showing Yash's place. · Click or Escape: the live room |
+| Bare floor, a player's view | **Yash's place.** · Live room or Escape: see the whole band |
+| Bare floor, live room | **The room.** · Click a player to see their place (with a player not in the room selected: · Click: deselect) |
 | Free place | ***Front right.*** Free. Anyone but a drummer can stand here. · Click: add a player here (the riser: ***Drum riser.*** Free: a place for a drummer. · Click: add a drummer here) |
-| A press-drag in a player's view | Players are moved in the whole room, or with Stands at. |
+| A press-drag in a player's view | Players are moved in the live room, or with Stands at. |
 
 ### Q12. Everything the Stage does today
 
@@ -1203,14 +1251,14 @@ Every function of today's Stage, Player settings, band strip and Add player shee
 
 **The room**
 
-| Function | Today | Whole room (new) | A player's view (new) | What changes, and why |
+| Function | Today | Live room (new) | A player's view (new) | What changes, and why |
 |---|---|---|---|---|
 | Select a player | Click gear or tag | The same; the camera goes to their view | Click another player's gear or tag in frame, or their strip entry | The camera follows the selection (Q2) |
 | Select an instrument | Click it in the room, or its strip row | Click it: goes to the player's view with it selected | Click it, its amp or board | None |
 | Deselect, close Player settings | Player settings' ×, Escape, a click on bare floor | Bare floor still deselects (only matters for a player not in the room) | ×, Escape, the heading (button, name or place), a click on the current Stage tab. **Not** bare floor | Bare floor in a player's view is too easy to hit by mistake (Q4); more visible ways back instead |
 | Open a plugin window | Double-click the instrument; Cmd Return; the command menu; Player settings' Window | The same | The same, also on the amp; **a single click on the pedalboard** | Easier: the board looks stompable, and its only use is in the plugin (Q4) |
 | No plugin yet: double-click opens Plugin menu | Built | The same | The same | None |
-| Command menu (Open plugin window, Drum pads..., Hi-hat pedal..., Save player / Save again, Remove...) | Right-click gear, tag or strip entry; it selects the player | The same menu; **it does not select** | The same menu (the player is already selected) | So the camera does not move under an open menu. Player settings no longer opens on a right-click in the whole room |
+| Command menu (Open plugin window, Drum pads..., Hi-hat pedal..., Save player / Save again, Remove...) | Right-click gear, tag or strip entry; it selects the player | The same menu; **it does not select** | The same menu (the player is already selected) | So the camera does not move under an open menu. Player settings no longer opens on a right-click in the live room |
 | Move a player by dragging | Drag gear or tag onto a lit place | The same | **Not in a player's view** | The other places are out of frame. Stands at does it from there. One step more from a player's view |
 | Drop selects the player | Built (Player settings opens on the drop) | **A drop does not select** | (no drag) | Otherwise the camera would leave after every drop while the band is arranged |
 | The free-place offer | Point at a free place: house gear outlined and a pill "+ Add a guitarist or bassist here" | A pill on **every free place whenever nobody is selected** (quiet with two or more players, full when pointed at), with the floor patch on pointing; "+ Add a player here" (riser: "+ Add a drummer here") | None | House gear is gone, so bare floor alone could not be found after the first Add (beginner-advocate). One wording, since places have no kind |
@@ -1224,14 +1272,14 @@ Every function of today's Stage, Player settings, band strip and Add player shee
 | Standby | Not shown in the room | The same | The same | Q4 |
 | The tag's 1 s highlight when someone is seated ("now stands at") | Designed in P5; not built (P16) | The same | If it is the viewed player: the camera goes to their new place | None |
 | Pictures follow every band change (crossfade 150 ms) | Built | The same | The same | Q7 |
-| Keyboard focus on the room, Tab through places, Return / Space | Built | The same | Whole room, then the others in frame | Q9 |
+| Keyboard focus on the room, Tab through places, Return / Space | Built | The same | Live room, then the others in frame | Q9 |
 | VoiceOver: the room as a group of places | Built | The same | The view's elements | Q10 |
 
 **The band strip**
 
 | Function | Today | New | What changes |
 |---|---|---|---|
-| One entry per player in the order they stand; the not-in-the-room ones after a divider | Built | The same; order from the whole room always | None |
+| One entry per player in the order they stand; the not-in-the-room ones after a divider | Built | The same; order from the live room always | None |
 | Click an entry's header: select the player; a row: select that instrument | Built | The same, and the camera goes to them | Q6 |
 | Live light: make an instrument live | Built (refused while recording) | The same; in their view the amp swaps | None |
 | M: mute for everyone (Opt-click: all) | Built | The same | None |
@@ -1241,7 +1289,7 @@ Every function of today's Stage, Player settings, band strip and Add player shee
 | No headphones chosen: opens their mix with Hears through | Built | The same | None |
 | Muted in your mix: opens their mix | Built | The same | None |
 | No mix of their own (past the eighth player) | Built | The same | None |
-| Not in the room line: opens their settings with Stands at's menu open | Built | The same; the room shows the whole room while the menu is open | None |
+| Not in the room line: opens their settings with Stands at's menu open | Built | The same; the room shows the live room while the menu is open | None |
 | Scrolling, the "‹ 3" / "3 ›" buttons with a warning dot, scroll to the selected entry | Built | The same | None |
 | Help line per entry | Built | The same; "Click to open their settings" becomes "Click: show their place and settings" | Words |
 
@@ -1249,9 +1297,9 @@ Every function of today's Stage, Player settings, band strip and Add player shee
 
 | Function | Today | New | What changes |
 |---|---|---|---|
-| Opens when a player is selected; ×, Escape | Built | The same; × and Escape also mean the whole room | None |
+| Opens when a player is selected; ×, Escape | Built | The same; × and Escape also mean the live room | None |
 | Rename the player | Name field | The same; the heading and tag follow | None |
-| **Stands at**: move, or swap with someone | Menu of the places of their kind, "free" / "Name · swap", disabled rows with a reason, "Free places with a mic" for singers; the room lights the highlighted row | One list of the floor places (a drummer: the riser). No disabled rows and no singer part are left, since any non-drummer may stand at any floor place. The whole room shows while the menu is open; after a choice the camera goes to the new place | Simpler. Nothing lost |
+| **Stands at**: move, or swap with someone | Menu of the places of their kind, "free" / "Name · swap", disabled rows with a reason, "Free places with a mic" for singers; the room lights the highlighted row | One list of the floor places (a drummer: the riser). No disabled rows and no singer part are left, since any non-drummer may stand at any floor place. The live room shows while the menu is open; after a choice the camera goes to the new place | Simpler. Nothing lost |
 | Undo a move | Cmd Z on the Stage (Edit > Undo move *Name*), the last move only | The same. If the moved player is being viewed, the camera follows | None |
 | "*Name* now stands at *Place*. · Cmd Z: undo" | Built | The same | None |
 | Not in the room: the line and its note | Built | The same words without kinds (Q11) | Words |
@@ -1267,13 +1315,13 @@ Every function of today's Stage, Player settings, band strip and Add player shee
 | Amp shown: "The room's amp" when the sound has no amp | Built | **Removed** (owner): reads **None** | Owner's decision |
 | Not shown in the room (an instrument the place has no spot for) | Built | The same, reworded for places without kinds (Q11) | Words |
 | Save player / Save again | Built | The same | None |
-| Remove... (this instrument, or the whole player; asks; not while recording); Delete key | Built | The same. Removing the viewed player: the whole room | None |
+| Remove... (this instrument, or the whole player; asks; not while recording); Delete key | Built | The same. Removing the viewed player: the live room | None |
 
 **The Add player sheet**
 
 | Function | Today | New | What changes |
 |---|---|---|---|
-| Open it: toolbar's Add player, Shift Cmd N, File > Add player..., a free place, the empty band's button | Built | The same; the room goes to the whole room while it is open | The camera leaves a player's view while the sheet is open, and comes back to the newcomer after Add |
+| Open it: toolbar's Add player, Shift Cmd N, File > Add player..., a free place, the empty band's button | Built | The same; the room goes to the live room while it is open | The camera leaves a player's view while the sheet is open, and comes back to the newcomer after Add |
 | Saved players: add as saved; Forget (asks) | Built | The same; after adding, the camera goes to them | None |
 | New player tiles (a click picks, a double-click adds at once) | Built | The same | None |
 | Name, Input, Sound (Keys: Choose later and its sentence), Hears through, Show the code for their phone | Built | The same | None |
@@ -1287,24 +1335,24 @@ Every function of today's Stage, Player settings, band strip and Add player shee
 | Function | Today | New | What changes |
 |---|---|---|---|
 | The toolbar (Add player, scenes and setlist, Next, Update, Save as new, Click, tempo, time signature, Tap, beat lights, Song, Record take) | Built | Unchanged | None |
-| Scene recall keeps everyone's place | Built | The same; the view stays on the selected player if they are still in the band, else the whole room | None |
+| Scene recall keeps everyone's place | Built | The same; the view stays on the selected player if they are still in the band, else the live room | None |
 | The empty band: "No players yet", its sentence, Add player, "or click a place in the room", the audio device line | Built | The same; every place shows its offer pill at full contrast | More visible offers |
 | Credits (Live Room > Credits...) | Built | Unchanged; fewer house items in it | None |
 | Selection carried between the Stage and the Mixes tab | Built | The same; arriving on the Stage with a player selected shows their view (no move: a cut) | None |
-| Keys on the Stage (Left / Right, Up / Down, Return, M, Delete, Cmd Return, Escape, Tab) | Built | Q9 | Left / Right now also move the camera; Escape from a view goes to the whole room |
+| Keys on the Stage (Left / Right, Up / Down, Return, M, Delete, Cmd Return, Escape, Tab) | Built | Q9 | Left / Right now also move the camera; Escape from a view goes to the live room |
 | Reduce motion | No crossfades | No push, no fade | None |
 
-**Made harder, accepted by the owner (2026-12-09):** with a player selected, the whole room cannot be seen at the same time as their Player settings (the strip carries everyone's status meanwhile); moving a player by dragging needs the whole room first (Stands at works from anywhere); a right-click in the whole room no longer opens Player settings; in a player's view, warnings of players out of frame are only in the strip.
+**Made harder, accepted by the owner (2026-12-09):** with a player selected, the live room cannot be seen at the same time as their Player settings (the strip carries everyone's status meanwhile); moving a player by dragging needs the live room first (Stands at works from anywhere); a right-click in the live room no longer opens Player settings; in a player's view, warnings of players out of frame are only in the strip.
 
 ### Q13. Nothing drawn that the engine cannot back
 
-Every control above uses what is built: selection, `Engine::setStation` and its undo, `standAtIfFree`, `wouldStandAt`, `canSetStation`, the plugins' amp choices (`ampItemFor`), the command menu. New and Stage-only (no engine part): the view, the move, the heading, Whole room. Needs the new table first (V2): the places, `takes`, the orders, the words without kinds. Needs art first: the views, the pedalboards per plugin, the floor patches in the whole room (now required: a free place is bare floor and the patch is the only thing to point at). Pedals are never drawn on, and no control says a pedal is on or off.
+Every control above uses what is built: selection, `Engine::setStation` and its undo, `standAtIfFree`, `wouldStandAt`, `canSetStation`, the plugins' amp choices (`ampItemFor`), the command menu. New and Stage-only (no engine part): the view, the move, the heading, Live room. Needs the new table first (V2): the places, `takes`, the orders, the words without kinds. Needs art first: the views, the pedalboards per plugin, the floor patches in the live room (now required: a free place is bare floor and the patch is the only thing to point at). Pedals are never drawn on, and no control says a pedal is on or off.
 
 ### Q14. What phase V2 to V4 need from others
 
-- **stage-artist:** a camera per place (floor places at eye height, as `p_guitar1`; the riser from behind the kit, R3), keeping the heading's corner clear (Q5), the board wholly visible with pedals at least 20 pt wide at the smallest size (Q2) and few other places in frame; per view: tag anchors for the others in frame, `focus` boxes, safe frame; floor patches for every place in the whole room; the riser's tag point in front of the riser.
+- **stage-artist:** a camera per place (floor places at eye height, as `p_guitar1`; the riser from behind the kit, R3), keeping the heading's corner clear (Q5), the board wholly visible with pedals at least 20 pt wide at the smallest size (Q2) and few other places in frame; per view: tag anchors for the others in frame, `focus` boxes, safe frame; floor patches for every place in the live room; the riser's tag point in front of the riser.
 - **architect / engine (V2):** the table with the names and orders of Q1, for however many places the owner settles; `accepts` for "riser: drummers; floor: everyone else"; the words without kinds; **the migration rule changed (owner, 2026-12-09):** a band saved before places is seated by the orders of preference, not by side (Q1), so the band lands as Yash at Front left, John at Back left, Mason on the riser; `Tests/stage_places.py` part 4 must print that.
-- **qa-tester (V4):** `Tests/stage_views.py` as plan 8.5 lists it, plus: the heading against "Not being recorded" at 1240 x 660 with Player settings at 380; a right-click in the whole room does not select; a drop does not select; the drummer starts no drag; Left / Right at the ends; the first-view hint once per launch and gone at the next click or key; the heading's name and the current Stage tab go to the whole room; a single click on the board opens the plugin; the picture is never resized during a push; the late-view ease-back; offer pills on every free place with nobody selected, quiet with two or more players.
+- **qa-tester (V4):** `Tests/stage_views.py` as plan 8.5 lists it, plus: the heading against "Not being recorded" at 1240 x 660 with Player settings at 380; a right-click in the live room does not select; a drop does not select; the drummer starts no drag; Left / Right at the ends; the first-view hint once per launch and gone at the next click or key; the heading's name and the current Stage tab go to the live room; a single click on the board opens the plugin; the picture is never resized during a push; the late-view ease-back; offer pills on every free place with nobody selected, quiet with two or more players.
 - **beginner-advocate:** reviewed 2026-12-09; its findings are folded in (Q18). For the final pass: whether the quiet pills read as available, not as clutter; whether the pull-back between players out of frame helps or slows; the single click on the board.
 
 ### Q15. Removed or replaced from revision P
@@ -1336,10 +1384,10 @@ P3 (the band strip) whole but for Q6; P2's tag look and clicks; P6's swap rules,
 2. **A single click on a player's pedalboard opens the plugin window**, in their own view (Q4). *Recommended,* because the pedals look stompable and switching them is all a click on them can mean. The alternative is a double-click, with the help line saying so.
 3. **Add, then another** (Shift Return) in the Add player sheet: adds and keeps the sheet open, the room staying on the whole band, so a band can be added without a round trip through each newcomer's view. *Recommended.* It is one more button; plain Add still shows the newcomer.
 4. **Offer pills on every free place whenever nobody is selected**, quiet once two or more players are in (Q4). *Recommended* (the beginner-advocate's finding: bare floor vanishes after the first Add).
-5. **Between players who cannot see each other, the camera goes by way of the whole room** (about 0.7 s, Q8). *Recommended,* as it shows where they stand; the alternative is a plain dissolve.
-6. **A click on the Stage tab while it is showing goes to the whole room** (Q4). *Recommended.*
+5. **Between players who cannot see each other, the camera goes by way of the live room** (about 0.7 s, Q8). *Recommended,* as it shows where they stand; the alternative is a plain dissolve.
+6. **A click on the Stage tab while it is showing goes to the live room** (Q4). *Recommended.*
 7. **Front middle** for the front place left of the kit (was Middle left), and the naming pattern for added places (Q1). *Recommended.*
-8. **The remaining working assumptions** (top of this revision): one click is select + camera + Player settings; Whole room (the whole heading), Escape and × to go back, not bare floor; dragging only in the whole room and no select on drop; push then dissolve; tags and the heading; one Stands at list; Left / Right with the camera; the 1 pt outline round the selected instrument. *Recommended as written.*
+8. **The remaining working assumptions** (top of this revision): one click is select + camera + Player settings; Live room (the whole heading), Escape and × to go back, not bare floor; dragging only in the live room and no select on drop; push then dissolve; tags and the heading; one Stands at list; Left / Right with the camera; the 1 pt outline round the selected instrument. *Recommended as written.*
 
 ### Q18. What changed in this revision's second version (2026-12-09)
 
@@ -1352,8 +1400,8 @@ P3 (the band strip) whole but for Q6; P2's tag look and clicks; P6's swap rules,
 | Beginner-advocate 1 | The board: a single click opens the plugin in the player's own view; the help line says it is a picture of the plugin's pedals and how to switch them; a pointing hand (Q4, Q11) |
 | Beginner-advocate 2 | Offer pills on every free place whenever nobody is selected, quiet with two or more players; "Anyone but a drummer can stand here" on every free floor place (Q3, Q4, Q10, Q11) |
 | Beginner-advocate 3 | The whole heading goes back; the current Stage tab goes back; the first-view hint as a full sentence by the heading, no pulse (Q4, Q5, Q11) |
-| Beginner-advocate 4 | Middle left becomes Front middle; Stands at's help says left and right are as seen in the whole room (Q1, Q11) |
-| Beginner-advocate 5 | Out of frame: by way of the whole room; the heading changes at the start of the dissolve (or of the pull-back); Player settings' resize happens before the push, never during it; a late view eases back to 1.4 times and says "Loading" after 1 s (Q5, Q8) |
+| Beginner-advocate 4 | Middle left becomes Front middle; Stands at's help says left and right are as seen in the live room (Q1, Q11) |
+| Beginner-advocate 5 | Out of frame: by way of the live room; the heading changes at the start of the dissolve (or of the pull-back); Player settings' resize happens before the push, never during it; a late view eases back to 1.4 times and says "Loading" after 1 s (Q5, Q8) |
 | Beginner-advocate 6 | "a guitar rig" becomes "a guitar with its amp" (Q11, glossary) |
 | Beginner-advocate 7 | Left / Right from nobody selected worded plainly (it already started from the end each key moves away from); Add, then another (Q9, Q11, Q12) |
 
@@ -1717,7 +1765,7 @@ Built in a test copy only: the room draws from the art only with `LIVEROOM_STAGE
 - **Keyboard (P11).** The room takes the keyboard focus. Tab and Shift Tab step through every place in strip order (across the picture, nearer first; free places included); arriving by Tab lands on the first place, and past the last the focus moves on. An occupied place gets the hover outline, its strip entry lit and a 2 pt focus ring on its tag; a free place its patch and offer. Return or Space selects the player, or opens Add player for the free place. A pointer that has not moved does not undo the place Tab is on.
 - **VoiceOver (P11).** The room is a group "Room" with one button per place, in the same order, each over its tag (or its floor patch when free). Occupied: "Yash, Front left. Electric, live. Acoustic, standby. Vocals, live. Warning: Vocals, no input chosen." (each warning with its instrument) with Press (select) and Show menu, described as "Move (Stands at)"; JUCE gives the action its system name (VoiceOver says "Show menu"), so the description carries the words. Free: "Right keys, free. A place for a keyboard player. Add a player here." (a drummer, a guitarist or bassist, a singer for the other kinds) with Press (Add player). (Beginner-advocate's final pass, 2026-12-09.) The words are checked by the test; VoiceOver itself was not run.
 - **Player settings.** An instrument the place cannot show has one grey line under its Instrument field, wrapped: "Not shown in the room: there are two guitar stands, and the live guitar always has one. It plays and records as normal." (the same pattern for a kit, keyboard, guitar stand or mic). A guitar or bass whose sound has no amp reads "Amp shown: The room's amp", grey, not a menu, with "This sound has no amp" in its help (the advocate's longer value was cut off in the 280 to 380 pt row). Tone King's choices read "Red combo" and so on (beginner-advocate's final pass, 2026-12-09).
-- **Beginner-advocate's final pass (2026-12-09).** The selected player's other gear has its 1 pt outline in the selection colour at full strength (at half it was lost on the wood). While a player is dragged, every place that would take them is outlined 1 pt (text 2) round its house gear or the gear of the player they would swap with, and the place under the pointer 2 pt in the selection colour; a free front mic, which has no gear of its own, shows its name in a pill at its tag point ("Front mic 3", no plus: a move adds nobody; "+ Add a singer here" stays for pointing at a free place with nothing dragged); the one under the pointer gives way to the drag's own label ("Vocalist -> Front mic 3"), which stands at the same point. Starting a drag selects nobody: Player settings opens on the drop (or a plain click), so the room never rescales under the pointer (owner's answers, 2026-12-09). Known busy case, accepted for now: a singer can fall back to almost any place with a mic, so dragging a singer lights nearly the whole room. The outlines stay when floor patches arrive, unless the two together read as too much. A microphone row in the band strip has its live light on, solid (a mic is always live), its help saying so. Add player opened from a place stands to the far side of the window, so the lit place stays in sight (when the window is wide enough). Hears through says "No headphones chosen", and when every output is taken, "Every headphone output is in use." on its own line under it.
+- **Beginner-advocate's final pass (2026-12-09).** The selected player's other gear has its 1 pt outline in the selection colour at full strength (at half it was lost on the wood). While a player is dragged, every place that would take them is outlined 1 pt (text 2) round its house gear or the gear of the player they would swap with, and the place under the pointer 2 pt in the selection colour; a free front mic, which has no gear of its own, shows its name in a pill at its tag point ("Front mic 3", no plus: a move adds nobody; "+ Add a singer here" stays for pointing at a free place with nothing dragged); the one under the pointer gives way to the drag's own label ("Vocalist -> Front mic 3"), which stands at the same point. Starting a drag selects nobody: Player settings opens on the drop (or a plain click), so the room never rescales under the pointer (owner's answers, 2026-12-09). Known busy case, accepted for now: a singer can fall back to almost any place with a mic, so dragging a singer lights nearly the live room. The outlines stay when floor patches arrive, unless the two together read as too much. A microphone row in the band strip has its live light on, solid (a mic is always live), its help saying so. Add player opened from a place stands to the far side of the window, so the lit place stays in sight (when the window is wide enough). Hears through says "No headphones chosen", and when every output is taken, "Every headphone output is in use." on its own line under it.
 - **Keys' sound (owner, 2026-12-09).** Add player's Keys tile gives Sound: Choose later, never a drum plugin, with one grey sentence under it: "Live Room has no keyboard sound of its own yet. Choose a keyboard plugin in Player settings." The strip's "No sound chosen" takes over from there. Superior Drummer stays in the menu.
 - **The catalogue in the app (2026-12-09).** The build copies `Assets/stage/catalogue/` (the stage-artist's, in git) into the bundle as `Contents/Resources/stage/`. The room reads `LIVEROOM_STAGE_ART` first (the stage-artist's builds), then the bundle's copy; a test copy can ask for the older room with `LIVEROOM_NO_STAGE_ART=1`. Still test copies only: nothing is read without `LIVEROOM_DATA_DIR`, until the owner says yes. A catalogue whose places are not the app's table (ids, names, kinds in order, and the orders of preference) is refused, the reason goes to the log, and the room keeps its older picture; so is one with a place missing its name tag. Over the dragged player's own gear nothing is targeted, so a drop there leaves them where they are (a floor patch behind their mic stand does not count).
 - **Credits (P10).** Live Room > Credits..., after About and before Settings: the instruments and the room from `Assets/stage/credits.json` (built into the app), each with what it is, title and maker, what was changed, and links to its licence and source. Cmd C copies it all as text; Escape or Cmd W closes it.

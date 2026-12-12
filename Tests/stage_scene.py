@@ -186,7 +186,7 @@ def scene_tests():
         check('the kept boxes hold every item those spots can have', ok)
     ask(dict(do='scene', band=[EIGHT[0]]), covers)
     for size in ((1440, 682), (1240, 442)):
-        ask(dict(do='strip', view=HOME, size=size), lambda a, size=size: check('the strip\'s order from the whole room at %d x %d is R1\'s' % size, a['order'] == 'l2 l1 l3 d1 r3 r1 r4 r2', a['order']))
+        ask(dict(do='strip', view=HOME, size=size), lambda a, size=size: check('the strip\'s order from the live room at %d x %d is R1\'s' % size, a['order'] == 'l2 l1 l3 d1 r3 r1 r4 r2', a['order']))
 
 # ------------------------------------------------------------------------------------------------ 3. pointing
 def shape_tests():
@@ -206,7 +206,7 @@ def pick_tests():
     spots = {'l2': 'l2.stand', 'l3': 'l3.mic', 'd1': 'd1.kit', 'r1': 'r1.keys', 'r2': 'r2.stand'}      # (each guitar stands in front of its amp from here)
     points = [screen(HOME, size, in_room(s, [0, 0, 0.4]))[:2] for s in spots.values()]
     def room_hits(a):
-        check('in the whole room, pointing at gear meets it', [h and h['spot'] for h in a['hits'][:-1]] == list(spots.values()), [h and h['spot'] for h in a['hits']])
+        check('in the live room, pointing at gear meets it', [h and h['spot'] for h in a['hits'][:-1]] == list(spots.values()), [h and h['spot'] for h in a['hits']])
         check('...and the empty ceiling is nothing', a['hits'][-1] is None, a['hits'][-1])
     ask(dict(do='pick', band=EIGHT, view=HOME, size=size, at=points + [[720, 5]]), room_hits)
     # two things on one line of sight: the nearer

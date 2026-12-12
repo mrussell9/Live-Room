@@ -33,6 +33,8 @@ public:
     void startAdding (const String& place, bool animate);   // the equipment room with nobody's gear in it: "What do they play?"
     bool adding() const                          { return wanted && shownId == 0 && sidebar->adding(); }
     bool isOpen() const                          { return wanted && (shownId != 0 || adding()); }
+    bool openedFromGear() const                  { return soundFromGear; }   // the plugin shows, opened from Gear: Escape and the back button go to Gear
+    void stepBack();                             // one level up: a plugin opened in Gear to Gear; else the live room (onBack)
     bool hasArrived() const                      { return wanted && progress >= 1.0f; }
     int shown() const                            { return shownId; }
     void refresh();                              // the band, a plugin or a level changed: reads the engine again
@@ -103,7 +105,7 @@ private:
     double startedAt = 0.0, openingSince = 0.0;
     PresetState preset;
     int presetFor = 0;
-    bool soundWanted = false;                    // the view asked for last
+    bool soundWanted = false, soundFromGear = false;                    // the view asked for last
     bool pretendElsewhere = false;               // (a test copy: as where plugins cannot be shown here)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlayerScreen)

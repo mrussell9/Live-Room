@@ -81,7 +81,7 @@ const String liveRecordingHelp = "Which instrument is live can't change while a 
 const String alreadyLive = "Already live. To put it on standby: right-click it in their gear. To silence it: M.";
 String instrumentHelp (const String& player, const String& instrument, const String& plugin)
 {
-    return player + "'s " + instrument.toLowerCase() + (plugin.isNotEmpty() ? ", playing through " + plugin : String()) + "."
+    return player + "'s " + instrument.toLowerCase() + (plugin == "Direct" ? String (", direct: as it comes in, with no amp or effects") : plugin.isNotEmpty() ? ", playing through " + plugin : String()) + "."
          + dot + "Click: their gear" + dot + "Double-click: their sound";
 }
 const String muteName = "Mute";
@@ -105,7 +105,7 @@ String noMidiHelp (InstrumentType type)
 String deviceAway (const String& device)     { return device + " not connected"; }
 const String deviceAwayHelp = "It plays again as soon as the device is back." + dot + fixIt;
 String loadingSound (const String& plugin)   { return "Loading " + plugin + "..."; }
-const String backHelp = "Click Whole room, top left, to go back to the band";
+const String backHelp = "Click Live room, top left, to go back to the band";
 const String recordsHere = "Superior Drummer's own record button does not record the band. To record the band: Record take, top right";
 const String openHelp = "Click a player: their gear. Double-click: their sound.";
 const String thenRight = "Click: their sound, where it can be loaded again";
@@ -205,7 +205,7 @@ const String instrumentLabel = "Instrument";
 const String standsAtLabel = "Stands at";
 String standsAtHelp (const String& player)
 {
-    return "Where " + player + " stands in the room. Left and right are as you see the band in the whole room. Only the picture: nothing about the sound changes." + dot + "Click: choose a place, or swap with someone";
+    return "Where " + player + " stands in the room. Left and right are as you see the band in the live room. Only the picture: nothing about the sound changes." + dot + "Click: choose a place, or swap with someone";
 }
 const String notInRoom = "Not in the room";
 // (a drummer stands only at the riser, anyone else at any floor place: the room's places have no kinds on screen, Q1)
@@ -293,25 +293,25 @@ const String noAmpShown = "None";   // (the reason is in its help: the full line
 const String noAmpShownHelp = "This sound has no amp, so no amp stands at this place.";
 // an instrument the player's place has no spot for (P7): said only here, in Player settings
 const String notShownName = "Not shown in the room";
-String notShown (const String& why, bool standby)   { return "Not shown in the whole room: " + why + (standby ? "" : " It plays and records as normal."); }
-const String riserShows = "the drum riser shows only a kit.";
+String notShown (const String& why, bool standby)   { return "Not shown in the live room: " + why + (standby ? "" : " It plays and records as normal."); }
+const String riserShows = "the drum riser shows only a kit and a microphone.";
 const String keysOrGuitar = "a place shows a keyboard or a guitar with its amp, not both.";
-const String oneStand = "there is one guitar stand, and the live guitar has it.";
+const String onStandby = "it is on standby. Only what is live is shown there.";
 const String oneMic = "there is one microphone, and another of theirs has it.";
 const String notShownHelp = "Only the picture: it plays, is heard and records as normal.";
 const String matchesPlugin = "Matches the plugin";
 const String nowhereYet = "No headphones chosen";
 const String everyOutputInUse = "Every headphone output is in use.";
-const String savePlayer = "Save player";
-const String saveAgain = "Save again";
-const String savePlayerHelp = "Keeps this player with their instruments, plugins and settings, to add back later from Add player. Saving again replaces the saved copy.";
-String saved (const String& player)          { return "Saved " + player + ". Add them back any time from Add player."; }
+const String savePlayer = "Keep a copy for later";   // (was "Save player": changes are kept by themselves; the owner's word of 2026-12-11)
+const String saveAgain = "Keep a new copy for later";
+const String savePlayerHelp = "Puts this player, with all their gear and sounds, in Add player's list, to add back later. A new copy replaces the old one. Your changes are kept by themselves: you never need this to keep them.";
+String saved (const String& player)          { return "A copy of " + player + " is in Add player's list, to add back later."; }
 const String remove = "Remove...";
 const String removeHelp = "Removes this instrument or the whole player. Asks first.";
 String removeInstrument (const String& instrument) { return "Remove " + instrument; }
 String removePlayer (const String& player)   { return "Remove " + player + " (the whole player)"; }
 String removeTitle (const String& what)      { return "Remove " + what + "?"; }
-const String removePlayerText = "This can't be undone. Save player first to add them back later.";
+const String removePlayerText = "This can't be undone. Keep a copy first to add them back later.";
 const String removeButton = "Remove";
 
 // the empty room
@@ -2285,7 +2285,7 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
 
         select (0);
     };
-    screen->onInstrument = [this] (int id) { select (id); };
+    screen->onInstrument = [this] (int id) { chooseInstrument (id); };
     joinSidebar();
     screen->onOpenMix = [this] (int id, bool outputs) { outputs ? hearsLineClicked (id) : mixLinkClicked (id); };
     screen->say = [this] (const String& t) { say (t); };
@@ -2601,7 +2601,7 @@ void StagePanel::joinSidebar()
 {
     auto& s = *screen->sidebar;
     auto& r = *screen->gearRoom;
-    r.onInstrument = s.onSelect = [this] (int id) { select (id); };
+    r.onInstrument = s.onSelect = [this] (int id) { chooseInstrument (id); };
     r.onOpenPlugin = s.onOpenPlugin = [this] (int id) { if (selectedId == id) screen->showSound (true); };
     r.onChoosePlugin = [this] (int) { screen->showPluginList(); };
     s.onDrumNotes = [this] (int id) { if (onDrumNotes != nullptr) onDrumNotes (id); };
@@ -3106,6 +3106,22 @@ void StagePanel::showStateMenu (int memberId, Rectangle<int> screenArea)
     });
 }
 
+/** An instrument chosen in Gear (its row, or itself in the equipment room) is the live one: one rule, Engine::chooseLive,
+    the same as the phones'. Refused during a take: the words, and the one shown stays. A microphone is only shown. */
+void StagePanel::chooseInstrument (int memberId)
+{
+    auto* m = engine.find (memberId);
+
+    if (m == nullptr)
+        return;
+
+    if (const auto why = engine.chooseLive (*m); why.isNotEmpty())
+        return say (why);
+
+    select (memberId);
+    refresh();
+}
+
 void StagePanel::setState (int memberId, bool makeLive)
 {
     auto* m = engine.find (memberId);
@@ -3389,7 +3405,7 @@ std::unique_ptr<ChannelStrip> StagePanel::makeRow (int id)
     strip.readLevel = [this, id] { auto* c = engine.find (id); return c != nullptr ? c->level : 0.0f; };
     strip.onSelect = [this, id, self = made.get()] (bool doubleClick)
     {
-        select (id);
+        chooseInstrument (id);   // (a row of a player's card: what Gear shows is the live one, Engine::chooseLive)
 
         if (doubleClick)
             activate (id);
@@ -3491,7 +3507,7 @@ void StagePanel::fillRow (ChannelStrip& strip, Member& m)
     strip.liveHelpName = words::liveName;
     strip.liveHelp = m.type == InstrumentType::vocals ? words::micLiveHelp
                    : studio.isRecording() ? words::liveRecordingHelp : m.standby ? words::standbyHelp : words::liveOnHelp;
-    strip.plateHelp = words::instrumentHelp (player, instrument, m.plugin ? m.plugin->name : String());
+    strip.plateHelp = words::instrumentHelp (player, instrument, needs::isDirect (m) ? String ("Direct") : m.plugin ? m.plugin->name : String());
     strip.meterHelp = words::meterHelp (player);
 
     Array<ChannelStrip::Letter> letters;
@@ -4008,37 +4024,21 @@ String StagePanel::notShownReason (const Member& m) const
 
     const auto kind = engine.stationKind (*o);
 
+    // only what is live is drawn (the owner's word of 2026-12-11): an instrument on standby is not
+    if (m.standby)
+        return words::onStandby;
+
     switch (m.type)
     {
         case InstrumentType::drums:   return {};   // (a player with a kit is a drummer, and stands at the riser)
         case InstrumentType::keys:    return kind == stage::Kind::drum ? words::riserShows : String();
         case InstrumentType::guitar:
-        case InstrumentType::bass:
-        {
-            if (kind == stage::Kind::drum)
-                return words::riserShows;
-
-            if (kind == stage::Kind::keys)
-                return words::keysOrGuitar;
-
-            Array<Member*> stringed;
-
-            for (auto* i : engine.instrumentsOf (*o))
-                if (i->type == InstrumentType::guitar || i->type == InstrumentType::bass)
-                    stringed.add (i);
-
-            auto* live = engine.activeInstrument (*o);
-            const auto* shown = live != nullptr && stringed.contains (live) ? live : stringed.getFirst();
-            return shown == nullptr || shown->id == m.id ? String() : words::oneStand;
-        }
+        case InstrumentType::bass:    return kind == stage::Kind::drum ? words::riserShows : kind == stage::Kind::keys ? words::keysOrGuitar : String();
         case InstrumentType::vocals:
             if (m.source)
                 return {};
 
-            if (kind == stage::Kind::drum)
-                return words::riserShows;
-
-            return engine.micOf (o->id) == &m || &m == o ? String() : words::oneMic;
+            return engine.micOf (o->id) == &m || &m == o ? String() : words::oneMic;   // (the riser has a microphone too)
     }
 
     return {};
@@ -4633,6 +4633,12 @@ bool StagePanel::keyPressed (const KeyPress& key)
 
         if (screenWanted() && ! screen->soundShows() && screen->sidebar->escape())   // (the list of plugins, or the adding)
             return true;
+
+        if (screenWanted() && screen->soundShows() && screen->openedFromGear())   // (a plugin opened in Gear: back to Gear, one level up)
+        {
+            screen->stepBack();
+            return true;
+        }
 
         if (room.dragging())   // (a drag first: nothing changes)
         {

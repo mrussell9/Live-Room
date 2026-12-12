@@ -512,7 +512,8 @@ void GearSidebar::showRowMenu (int id)
 
         if (c == nullptr)                                             return;
         if (chosen == 1)                                              safe->renameInstrument (id);
-        else if (chosen == 2 && safe->onState != nullptr)             safe->onState (id, c->standby);
+        else if (chosen == 2 && c->standby && safe->onSelect != nullptr)   safe->onSelect (id);   // (made live by being chosen: Engine::chooseLive)
+        else if (chosen == 2 && safe->onState != nullptr)             safe->onState (id, false);
         else if (chosen == 3 && safe->onAskToRemove != nullptr)       safe->onAskToRemove (id);
     });
 }
@@ -967,7 +968,7 @@ void GearSidebar::layBar()
 
         if (onFinished != nullptr)
             onFinished();
-    }, ready ? "Back to the whole room." : p->name + " stays in the band. What is missing is shown in orange until it is chosen.");
+    }, ready ? "Back to the live room." : p->name + " stays in the band. What is missing is shown in orange until it is chosen.");
     y = tall + 10;
 }
 
@@ -1053,16 +1054,17 @@ void GearSidebar::layPlayer()
 
             const auto title = engine.instrumentName (*c);
             const auto why = needs::shortWords (engine, *c);
-            const auto under = why.isNotEmpty() ? why : c->plugin ? c->plugin->name : String ("No plugin");
-            const auto state = c->standby ? String ("Make live") : String ("Live");
+            const auto under = why.isNotEmpty() ? why : needs::soundName (*c);
+            const auto state = c->standby ? String ("standby") : String ("Live");   // (choosing a row makes it live: Engine::chooseLive)
             const auto stateWidth = widthOf (state, ui::small());
             const auto art = stage::itemFor (*c);
             const auto wrong = needs::isProblem (needs::whatIsWrong (engine, *c)) && ! c->standby;
             Look look;
             look.on = chosen;
-            auto& row = item ("instrument " + String (cid), box.withHeight (44).withTrimmedRight (c->standby ? stateWidth + 12 : 0), title, look,
+            auto& row = item ("instrument " + String (cid), box.withHeight (44), title, look,
                               [this, cid] (Item&) { if (onSelect != nullptr) onSelect (cid); },
-                              under + (c->standby ? ", on standby." : ", live.") + (chosen ? String() : dot + "Click: show its gear") + dot + "Right-click: rename, standby, remove");
+                              under + (c->standby ? ", on standby." : ", live.") + (chosen ? String() : c->standby ? dot + "Click: make it live (the others go to standby)" : dot + "Click: show its gear")
+                                  + dot + "Right-click: rename, standby, remove");
             row.menu = [this, cid] { showRowMenu (cid); };
             row.paintIt = [title, under, state, stateWidth, art, chosen, wrong, standby = c->standby] (Graphics& g, Rectangle<int> r, bool over)
             {
@@ -1076,11 +1078,12 @@ void GearSidebar::layPlayer()
                 gear::drawCutout (g, r.removeFromLeft (48), art);
                 r.removeFromLeft (10);
 
+                g.setFont (ui::small());
+                g.setColour (standby ? ui::text3 : ui::text2);
+                g.drawText (state, r.removeFromRight (stateWidth + 4), Justification::centredRight, false);
+
                 if (! standby)
                 {
-                    g.setFont (ui::small());
-                    g.setColour (ui::text2);
-                    g.drawText (state, r.removeFromRight (stateWidth + 4), Justification::centredRight, false);
                     g.setColour (wrong ? ui::warn : ui::mon);
                     g.fillEllipse (r.removeFromRight (12).toFloat().withSizeKeepingCentre (7.0f, 7.0f));
                 }
@@ -1093,15 +1096,6 @@ void GearSidebar::layPlayer()
                 g.drawText (under, r, Justification::centredLeft, true);
             };
             writing << under << state << (wrong ? 1 : 0) << art << "\n";
-
-            if (c->standby)
-            {
-                Look link;
-                link.link = true;
-                link.enabled = free;
-                item ("live " + String (cid), { margin + inner - stateWidth - 2, top + 12, stateWidth, 20 }, "Make live", link, [this, cid] (Item&) { if (onState != nullptr) onState (cid, true); },
-                      title + " sounds instead of what is live now.");
-            }
 
             y = top + 44;
 
@@ -1224,9 +1218,9 @@ void GearSidebar::layPlayer()
     const auto missing = failed && m->loadFailure == LoadFailure::missing;
     heading ("Sound");
     picture ({ margin, y, 76, 56 }, gear::itemForSound (*m));
-    words ({ margin + 86, y + 8, inner - 86, 20 }, m->plugin ? m->plugin->name : "No plugin", ui::strong(), ui::text1);
+    words ({ margin + 86, y + 8, inner - 86, 20 }, needs::soundName (*m), ui::strong(), ui::text1);
     words ({ margin + 86, y + 28, inner - 86, 18 }, m->loading ? "Loading" : m->plugin ? m->plugin->manufacturerName
-                                                    : m->type == InstrumentType::drums || m->type == InstrumentType::keys ? "No sound yet" : "No amp or effects: the plain sound", ui::small(), ui::text3);
+                                                    : needs::isDirect (*m) ? "As it comes in, with no amp or effects" : "No sound yet", ui::small(), ui::text3);
     y += 64;
 
     if (m->loading)
@@ -1320,14 +1314,11 @@ void GearSidebar::layPlayer()
         nameField();
     }
 
-    Look place;
-    place.enabled = free;
-    menuRow ("stands at", "Stands at", standsAtText != nullptr ? standsAtText (*p) : Engine::placeName (p->station), place, [this, playerId] (Item& i) { if (onStandsAtMenu != nullptr) onStandsAtMenu (playerId, i.getScreenBounds()); },
-             "Where " + p->name + " stands in the room. Only the picture." + dot + "Click: choose");
-
+    // (no "Stands at": a drag in the live room moves a player, with undo; the owner's word of 2026-12-11. A player with
+    //  no place keeps the note why)
     if (const auto note = standsAtNote != nullptr ? standsAtNote (*p) : String(); note.isNotEmpty())
     {
-        words ({ margin + 84, y - 2, inner - 84, 48 }, note, ui::small(), ui::text3, Justification::topLeft, 3);
+        words ({ margin, y, inner, 48 }, note, ui::small(), ui::text3, Justification::topLeft, 3);
         y += 50;
     }
 
@@ -1336,22 +1327,28 @@ void GearSidebar::layPlayer()
     removing.enabled = free;
     removing.danger = true;
     const auto removeText = "Remove " + p->name + "...";
-    const auto removeWidth = jmin (inner - 108, widthOf (removeText, ui::strong()) + 18);
-    item ("save", { margin, y, 100, ui::controlHeight }, engine.isSaved (*p) ? "Save again" : "Save player", {}, [this, playerId] (Item&)
+    const auto removeWidth = jmin (inner, widthOf (removeText, ui::strong()) + 18);
+    item ("remove", { margin, y, removeWidth, ui::controlHeight }, removeText, removing, [this, playerId] (Item&) { if (onAskToRemove != nullptr) onAskToRemove (playerId); },
+          "Takes " + p->name + " out of the band. Asks first.");
+    y += ui::controlHeight + 8;
+
+    // Out of the way, as a link: a copy in Add player's list (changes are kept by themselves; the owner's word of 2026-12-11)
+    const auto keepText = (engine.isSaved (*p) ? "Keep a new copy of " : "Keep a copy of ") + p->name + " for later";
+    Look keepLook;
+    keepLook.link = true;
+    item ("save", { margin, y, jmin (inner, widthOf (keepText, ui::small())), 18 }, keepText, keepLook, [this, playerId] (Item&)
     {
         if (auto* c = engine.find (playerId))
         {
             engine.saveMember (playerId);
 
             if (say != nullptr)
-                say (c->name + " is saved. Add player has them, with their gear and settings.");
+                say ("A copy of " + c->name + " is in Add player's list, to add back later.");
 
             lay();
         }
-    }, "Keeps " + p->name + " with all their gear, to add again later.");
-    item ("remove", { margin + inner - removeWidth, y, removeWidth, ui::controlHeight }, removeText, removing, [this, playerId] (Item&) { if (onAskToRemove != nullptr) onAskToRemove (playerId); },
-          "Takes " + p->name + " out of the band. Asks first.");
-    y += ui::controlHeight + 12;
+    }, "Puts " + p->name + ", with all their gear and sounds, in Add player's list, to add back later. Your changes are kept by themselves: you never need this to keep them.");
+    y += 18 + 12;
 }
 
 void GearSidebar::layPlugins()
@@ -1454,18 +1451,22 @@ void GearSidebar::layPlugins()
         rule();
         Look look;
         look.on = ! m->plugin;
-        auto& row = item ("no plugin", { margin - 4, y, inner + 8, 44 }, "No plugin", look, [this] (Item&) { chooseNoPlugin(); }, "No amp or effects: the plain sound." + dot + "Click: choose it");
-        row.paintIt = [on = look.on, silent = m->type == InstrumentType::drums || m->type == InstrumentType::keys] (Graphics& g, Rectangle<int> r, bool over)
+        // an amp or effect instrument without a plugin is "Direct" (the owner's word of 2026-12-11); a MIDI one has no sound
+        const auto silent = m->type == InstrumentType::drums || m->type == InstrumentType::keys;
+        const String noneName = silent ? "No plugin" : "Direct";
+        auto& row = item ("no plugin", { margin - 4, y, inner + 8, 44 }, noneName, look, [this] (Item&) { chooseNoPlugin(); },
+                          (silent ? String ("No sound.") : String (needs::directHelp)) + dot + "Click: choose it");
+        row.paintIt = [on = look.on, silent, noneName] (Graphics& g, Rectangle<int> r, bool over)
         {
             g.setColour (on ? ui::selRow : over ? ui::bg3 : Colours::transparentBlack);
             g.fillRoundedRectangle (r.toFloat(), ui::corner);
             r = r.reduced (74, 3).withRight (r.getRight() - 6);
             g.setColour (ui::text1);
             g.setFont (ui::body());
-            g.drawText ("No plugin", r.removeFromTop (20), Justification::centredLeft, true);
+            g.drawText (noneName, r.removeFromTop (20), Justification::centredLeft, true);
             g.setColour (ui::text3);
             g.setFont (ui::small());
-            g.drawText (silent ? "No sound" : "No amp or effects: the plain sound", r, Justification::centredLeft, true);
+            g.drawText (silent ? "No sound" : "As it comes in, with no amp or effects", r, Justification::centredLeft, true);
         };
         y += 50;
 

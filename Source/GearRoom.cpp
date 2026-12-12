@@ -1,3 +1,4 @@
+#include <set>
 #include "GearRoom.h"
 #include "PlayerNeeds.h"
 #include "StageArt.h"
@@ -169,12 +170,70 @@ void GearRoom::paintPicture (Graphics& g)
         }
     };
 
+    // the chosen instrument: outlined, where it is seen (the owner's word of 2026-12-11), when the player has more than one
+    if (placed())
+    {
+        std::set<int> others;
+
+        for (auto& p : front)
+            if (p.memberId != shownId)
+                others.insert (p.memberId);
+
+        if (! others.empty())
+            for (auto& p : front)
+                if (p.memberId == shownId)
+                    ring (p.spot, true, ui::text1.withAlpha (0.85f));
+    }
+
     if (isPositiveAndBelow (pointed, (int) front.size()))
         ring (front[(size_t) pointed].spot, false, ui::text2);
+
+    if (const auto note = notDrawn(); note.isNotEmpty())
+    {
+        auto r = getLocalBounds().reduced (14).removeFromBottom (26);
+        g.setFont (ui::body());
+        r = r.withWidth (jmin (r.getWidth(), GlyphArrangement::getStringWidthInt (g.getCurrentFont(), note) + 20));
+        g.setColour (ui::bg0.withAlpha (0.8f));
+        g.fillRoundedRectangle (r.toFloat(), 5.0f);
+        g.setColour (ui::text2);
+        g.drawText (note, r.reduced (10, 0), Justification::centredLeft, true);
+    }
 
     for (auto& [spot, since] : lit)
         if (since > 0.0)
             ring (spot, true, Colours::white.withAlpha ((float) jlimit (0.0, 1.0, 1.0 - (now - since) / litMs)));
+}
+
+bool GearRoom::placed() const
+{
+    return art != nullptr && art->catalogue().spot ("eq2.stand") != nullptr;
+}
+
+String GearRoom::notDrawn() const
+{
+    // the room has three places: a fourth instrument (and their microphone, with three) is not drawn, and is said (the coordinator's YES of 2026-12-11)
+    auto* m = engine.find (shownId);
+
+    if (! placed() || m == nullptr)
+        return {};
+
+    auto* o = m->ownerId != 0 ? engine.find (m->ownerId) : m;
+
+    if (o == nullptr)
+        return {};
+
+    auto list = engine.instrumentsOf (*o);
+
+    if (auto* mic = o->type == InstrumentType::vocals ? o : engine.micOf (o->id))
+        list.add (mic);
+
+    StringArray names;
+
+    for (auto* c : list)
+        if (std::none_of (front.begin(), front.end(), [c] (const Piece& p) { return p.memberId == c->id; }))
+            names.add (engine.instrumentName (*c));
+
+    return names.isEmpty() ? String() : "Not shown in the equipment room: " + names.joinIntoString (", ") + ". Choose it on the right.";
 }
 
 std::vector<GearRoom::Piece> GearRoom::pieces() const
@@ -191,7 +250,7 @@ std::vector<GearRoom::Piece> GearRoom::pieces() const
     {
         for (auto& p : stage::layoutEquipment (art->catalogue(), engine, ownerId, shownId))
             if (p.memberId != 0)   // (the leads are nothing to point at)
-                out.push_back ({ p.spot, p.item, p.memberId, p.memberId == shownId && p.spot != "eq.stand" });
+                out.push_back ({ p.spot, p.item, p.memberId, p.memberId == shownId && ! p.spot.endsWith (".stand") });
 
         return out;
     }
@@ -245,7 +304,7 @@ void GearRoom::refresh()
     const auto now = pieces();
 
     if (now == front)
-        return;
+        return ask();   // (the same pieces; one may have gone to standby or come back, which only fades it)
 
     // the old amp stays until the new one plays (T4)
     if (auto* m = engine.find (shownId); m != nullptr && m->loading)
@@ -366,12 +425,12 @@ void GearRoom::pointAt (int piece)
         const auto& p = front[(size_t) piece];
         auto* c = engine.find (p.memberId);
         const auto name = c != nullptr ? needs::possessive (engine, *c) : String();
-        const auto amp = p.spot == "eq.amp", board = p.spot == "eq.board";
+        const auto amp = p.spot.endsWith (".amp"), board = p.spot.endsWith (".board");
 
         ui::setHelp (*this, name + (amp ? " amp." : board ? " pedals." : "."), ! presses ? "Choose how it looks on the right."
-                                                         : ! p.opens ? "Click: show its gear"
+                                                         : ! p.opens ? (c != nullptr && c->standby && p.memberId != shownId ? "On standby. Click: make it live and choose it" : "Click: choose it")
                                                          : c != nullptr && c->plugin ? "Click: open " + c->plugin->name
-                                                         : String ("Click the ") + (amp ? "amp" : p.spot == "eq.kit" ? "kit" : p.spot == "eq.keys" ? "keyboard" : "microphone") + " to choose a plugin.");
+                                                         : String ("Click the ") + (amp ? "amp" : p.spot.endsWith (".kit") ? "kit" : p.spot.endsWith (".keys") ? "keyboard" : "microphone") + " to choose a plugin.");
     }
 
     repaint();
@@ -390,7 +449,15 @@ void GearRoom::click (int piece)
 
     if (p.memberId != shownId)      { if (onInstrument != nullptr) onInstrument (p.memberId); }
     else if (! p.opens)             return;
-    else if (c->plugin)             { if (onOpenPlugin != nullptr) onOpenPlugin (p.memberId); }
+    else if (c->plugin)
+    {
+        // the pedals open the plugin on its pedals page, the amp on its amp page, where the plugin has them (plugin-host's
+        // Engine::showPluginPage, the owner's word of 2026-12-11); otherwise, and during a take, on whatever page it shows
+        if (p.spot.endsWith (".board"))     engine.showPluginPage (*c, PluginPage::pedals);
+        else if (p.spot.endsWith (".amp"))  engine.showPluginPage (*c, PluginPage::amp);
+
+        if (onOpenPlugin != nullptr) onOpenPlugin (p.memberId);
+    }
     else if (onChoosePlugin != nullptr) onChoosePlugin (p.memberId);
 }
 
@@ -468,6 +535,7 @@ var GearRoom::describe() const
     o->setProperty ("pieces", list);
     o->setProperty ("help", getProperties()[ui::helpTextId]);
     o->setProperty ("plain", art == nullptr);
+    o->setProperty ("notDrawn", notDrawn());
 
     if (art != nullptr)
     {
@@ -475,7 +543,7 @@ var GearRoom::describe() const
 
         if (shown != nullptr)
             for (auto& p : shown->pieces)
-                drawn.add (p.spot + " " + p.item);
+                drawn.add (p.spot + " " + p.item + (p.faded ? " faded" : ""));
 
         o->setProperty ("drawn", drawn.joinIntoString (", "));
         o->setProperty ("missing", shown != nullptr ? shown->missing.joinIntoString (", ") : String());

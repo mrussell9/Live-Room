@@ -432,8 +432,7 @@ void RoomComponent::artMouseDrag (const MouseEvent& e)
     if (dragOwner == 0 || (! dragStarted && e.getDistanceFromDragStart() < 4))
         return;
 
-    // (nothing is selected as the drag starts: Player settings opening would rescale the room under the pointer.
-    //  The player is selected on the drop, or by a plain click; owner's answer, 2026-12-09)
+    // (nothing is selected as the drag starts, nor on the drop: only a plain click opens Gear; owner, 2026-12-11)
     dragStarted = true;
 
     dragTo (e.position);
@@ -454,9 +453,8 @@ void RoomComponent::artMouseUp (const MouseEvent& e)
         if (target.isNotEmpty() && onMoveTo != nullptr)
             onMoveTo (owner, target);
 
-        if (engine.find (owner) != nullptr)
-            pick (downMember != 0 ? downMember : owner);   // (dropped, moved or not: now they are selected)
-
+        // (a drag only moves: nothing is selected and Gear does not open, the owner's word of 2026-12-11; a click
+        //  without movement is the way to Gear)
         pointAt (e.position);
         return;
     }
