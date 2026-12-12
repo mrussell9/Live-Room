@@ -603,6 +603,17 @@ private:
             else
                 lastMove = presets::showPage (*m->processor(), w[2].getIntValue()) ? "shown" : "nothing";
         }
+        else if (verb == "mark")
+        {
+            // mark <instrument id> true|false: the plugin's own state handed back with its "preset changed" mark set so
+            // (presets::handChangedMark, for finding out what the plugin does with it)
+            auto* m = engine.find (w[1].getIntValue());
+
+            if (m == nullptr || m->processor() == nullptr)
+                return "no running plugin there: " + w[1] + "\n";
+
+            lastMove = presets::handChangedMark (*m->processor(), w[2] == "true") ? "handed" : "nothing";
+        }
         else if (verb == "arrived")
         {
             // arrived <instrument id> <file>: the state the plugin arrived with (Member::arrivedState; an empty line if

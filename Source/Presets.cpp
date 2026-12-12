@@ -79,6 +79,43 @@ struct OpenedState
         const auto block = blockFromXml (*wrapper);
         processor.setStateInformation (block.getData(), (int) block.getSize());
     }
+
+    /*  The plugin's own mark that its preset was changed (the star before the name in its preset box): where it is
+        in the settings, or nullptr if these settings have none. */
+    XmlElement* ownMark() const
+    {
+        auto* sub = model != nullptr ? model->getChildByName ("subModels") : nullptr;
+        auto* own = sub != nullptr ? sub->getChildByName ("preset") : nullptr;
+        return own != nullptr && own->hasAttribute (changedField) ? own : nullptr;
+    }
+
+    /*  store(), and the plugin's mark ends as these settings have it. What the three plugins do, measured
+        (Tests/plugin_page.py --star): handed settings that change one of their values, they set the mark themselves,
+        whatever mark was handed (a preset loaded shows as "* Autowah"; Nolly, newly made, does it at its first
+        hand-over of any kind); handed their own settings back with only the mark different, they take the mark.
+        So if the mark came out other than handed, the plugin is given its own settings once more with the mark
+        put right: a second hand-over that changes no value. Only then; a page turned costs one hand-over. */
+    void storeKeepingMark (AudioProcessor& processor)
+    {
+        const auto* mark = ownMark();
+        const auto wanted = mark != nullptr ? mark->getStringAttribute (changedField) : String();
+        store (processor);
+
+        if (mark != nullptr)
+            putMarkRight (processor, wanted);
+    }
+
+    /*  The second hand-over, made only if the plugin's mark is not the one wanted. */
+    static void putMarkRight (AudioProcessor& processor, const String& wanted)
+    {
+        OpenedState after (processor);
+
+        if (auto* now = after.ownMark(); now != nullptr && now->getStringAttribute (changedField) != wanted)
+        {
+            now->setAttribute (changedField, wanted);
+            after.store (processor);
+        }
+    }
 };
 
 /*  Copies a preset's settings over the plugin's current ones, leaving alone anything the preset doesn't
@@ -240,7 +277,15 @@ bool load (AudioProcessor& processor, const Preset& preset)
     {
         overlay (*state.model, *xml);
         state.model->setAttribute (uidField, String (preset.file.getFullPathName().hashCode64()));
-        state.store (processor);
+
+        // A preset just loaded is not a changed one. The plugin's own mark for that (the star before the name in
+        // its preset box) is in its state, not in the preset file, and the plugin sets it by itself when it is handed
+        // settings with other values: so a preset loaded by Live Room showed as "* Autowah" in Tone King while
+        // Live Room, rightly, said Autowah was not edited. Handed as not changed, and kept so (storeKeepingMark).
+        if (auto* own = state.ownMark())
+            own->setAttribute (changedField, "false");
+
+        state.storeKeepingMark (processor);
         return true;
     }
 
@@ -305,6 +350,33 @@ bool showPage (AudioProcessor& processor, int number)
         return false;
 
     state.model->setAttribute (pageField, number);
+    state.storeKeepingMark (processor);   // (a page turned leaves the plugin's "preset changed" mark as it was)
+    return true;
+}
+
+void handState (AudioProcessor& processor, const MemoryBlock& state)
+{
+    processor.setStateInformation (state.getData(), (int) state.getSize());
+
+    // (only a state that has the mark is read back from the plugin: Superior Drummer's and every other plugin's
+    // is handed over as before, once, and nothing is asked of the plugin)
+    if (const OpenedState handed (state); const auto* mark = handed.ownMark())
+        OpenedState::putMarkRight (processor, mark->getStringAttribute (changedField));
+}
+
+bool handChangedMark (AudioProcessor& processor, bool changed)
+{
+    OpenedState state (processor);
+
+    if (! state.valid())
+        return false;
+
+    auto* own = state.ownMark();
+
+    if (own == nullptr)
+        return false;
+
+    own->setAttribute (changedField, changed ? "true" : "false");
     state.store (processor);
     return true;
 }

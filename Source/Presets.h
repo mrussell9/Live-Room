@@ -59,6 +59,18 @@ int pageOf (AudioProcessor&);
 /** Hands the plugin its state again with that page in it. False, changing nothing, if the state isn't as expected. */
 bool showPage (AudioProcessor&, int number);
 
+/** Hands a plugin a whole saved state (a band opened, a scene recalled, an edited set put back): setStateInformation,
+    and for the plugins above their own mark that the preset was changed ends as the state has it. They set that
+    mark themselves when the settings handed differ from the ones they have, so a preset saved unedited came back
+    with a star before its name in the plugin's preset box; if so they are handed their own state once more with
+    the mark put right. Any other plugin's state is handed over once, as setStateInformation alone would. */
+void handState (AudioProcessor&, const MemoryBlock& state);
+
+/** A test aid (the test driver's `do engine mark`): hands the plugin its own state back with its mark that the preset
+    was changed set so, and nothing else different. For finding out what each plugin does with the mark it is
+    handed (Tests/plugin_page.py --star). */
+bool handChangedMark (AudioProcessor&, bool changed);
+
 /** Whether two states of a plugin are the same but for the page showing and the plugin's own mark that its preset
     was changed, which Archetype Nolly sets by itself whenever it is handed settings (or the same altogether).
     False if they differ in anything else, or can't be read as these plugins' states. orWhichPreset: which preset

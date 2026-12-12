@@ -2073,7 +2073,7 @@ bool Engine::putEditedBack (Member& m, const String* editedNow)
     if (nowName)
         keepEdited (m, *nowName);   // (what is there now is edited too: kept in turn)
 
-    p->setStateInformation (back.state.getData(), (int) back.state.getSize());
+    presets::handState (*p, back.state);   // (the plugin's own "preset changed" mark ends as the set has it)
     syncDrumSettings (m, true);   // (Superior Drummer: its curves and hi-hat are the member's, whatever the settings held)
     touch();
     return true;
@@ -2146,7 +2146,7 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
                 const auto bySelf = member->pendingState.isEmpty();   // (no settings given: a plugin newly chosen)
 
                 if (! bySelf)
-                    instance->setStateInformation (member->pendingState.getData(), (int) member->pendingState.getSize());
+                    presets::handState (*instance, member->pendingState);   // (the plugin's own "preset changed" mark ends as saved)
 
                 member->pendingState.reset();
                 instance->setPlayHead (&weak->transport);   // so it can follow the band's tempo and play/stop
@@ -3837,7 +3837,7 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
             // reason to hand the plugin everything again or to forget the edited set)
             if (! state.isEmpty() && ! presets::sameButPage (current, state))
             {
-                p->setStateInformation (state.getData(), (int) state.getSize());
+                presets::handState (*p, state);   // (the plugin's own "preset changed" mark ends as the scene has it)
                 syncDrumSettings (m, true);   // (Superior Drummer: its curves and hi-hat are the member's, whatever the scene held)
                 m.edited.reset();   // (other settings now: the edited set kept before a preset is from before them)
             }

@@ -12,8 +12,12 @@
 #               turned five times. Tone King's and Nolly's stays whole. Darkglass Ultimate goes silent for 62 to
 #               83 ms at each turn (it does with any settings handed to it): the owner accepted that on
 #               2026-12-11, to revisit if it bothers the band, so it is printed and not checked; that Darkglass
-#               turns is checked. Pictures go to --out and have to be looked at; the numbers are checked
-#               from /values.
+#               turns is checked; 8. the plugin's own star (its mark that the preset was changed, in its state:
+#               subModels/preset presetChanged) is not there after a preset loaded by Live Room, stays away
+#               through page turns, comes with a control turned and goes with the next preset.
+#               Pictures go to --out and have to be looked at; the numbers are checked from /values.
+#   --star      The finding-out for the star: what each plugin does with the mark at every kind of hand-over, and
+#               what a preset load sounds like (--star --heard: only that).
 #   --sound     What the player hears across a page turn, measured (nothing is heard: the copy is muted, a made-up
 #               tone stands in for the input and the Main mix is kept in memory), and late blocks with six amps.
 #   --states    What in each plugin's state changes by itself: as it arrives, handed back unchanged, a page asked
@@ -205,8 +209,17 @@ def state_of(i):
     save_now(); root = ET.parse(lr.DATA + '/session.xml').getroot()
     return {int(m.get('id')): m.get('state') for m in root.findall('Member')}[i]
 RATE, PERIOD = 48000, 200   # (the tone has a whole number of samples to a period; RATE is read from the copy)
+def model_of(state):
+    """the plugin's own settings (<appModel>) out of a state as a saved band writes it"""
+    outer = unpack(state); a = outer.find(b'<IComponent>') + 12; b = outer.find(b'</IComponent>')
+    inner = unpack(outer[a:b].decode().strip()); n = struct.unpack('<I', inner[4:8])[0]
+    return ET.fromstring(inner[8:8 + n].decode('utf-8', 'replace').rstrip('\x00'))
+def star(i):
+    """the plugin's own mark that its preset was changed (the star before the name in its preset box), as its state says it: 'true', 'false' or None"""
+    e = model_of(state_of(i)).find('subModels/preset'); return e.get('presetChanged') if e is not None else None
+OUTPUT_GAIN = 1   # (the second parameter of all three plugins: the control "turned" below)
 
-if not any(a in sys.argv for a in ('--observe', '--nolly', '--states', '--fresh', '--sound')):
+if not any(a in sys.argv for a in ('--observe', '--nolly', '--states', '--fresh', '--sound', '--star')):
     os.makedirs(OUT, exist_ok=True); before = shared(); pid = None
     try:
         f = lr.WORK + '/empty_session.xml'; os.makedirs(lr.WORK, exist_ok=True); open(f, 'w', encoding='utf-8').write(EMPTY)
@@ -227,6 +240,8 @@ if not any(a in sys.argv for a in ('--observe', '--nolly', '--states', '--fresh'
         say('\n== 1. asked for before the window is made')
         got = [engine('page %d pedals' % i) for i in (G, N, B)]
         check('the pedals page asked of all three, no window yet: shown, and their states say 1, 0, 0', got == ['shown'] * 3 and (page(G), page(N), page(B)) == (1, 0, 0), (got, page(G), page(N), page(B)))
+        marks = [star(i) for i in (G, N, B)]
+        check('none of the three, newly chosen, marks its preset as changed for that (no star before the name in its preset box)', marks == ['false'] * 3, marks)
         for name, i in (('toneking', G), ('nolly', N), ('darkglass', B)):
             do('activate %d' % i, 200); p = live(); time.sleep(1.0)
             check('%s opened: its own view is in the window (made in %.0f ms)' % (name, p.get('makeMs', -1)), p.get('live'), p.get('state'))
@@ -307,6 +322,40 @@ if not any(a in sys.argv for a in ('--observe', '--nolly', '--states', '--fresh'
                       ok and whole(a, still) and turned, (ok, a and (a['low'], a['high'], a['dips'], a['events'][:3]), p0, page(i)))
             quiet(i)
         for r in rigs().values(): lr.cmd(a='mute', id=r['id'], on=False)
+        say('\n== 8. the plugin\'s own star (its mark that the preset was changed) after presets and page turns')
+        def reads(i): v = lr.get('/values?id=%d' % i); return (star(i), v.get('preset'), v.get('presetEdited'))
+        def other(i, *not_): return next(n for n in (1, 2, 3) if n != lr.get('/values?id=%d' % i).get('preset') and n not in not_)
+        for plugin, i in ((TK, G), (NO, N), (DG, B)):
+            short = plugin.split()[0].lower(); say('   %s' % plugin)
+            a = other(i); lr.cmd(a='preset', id=i, n=a, wait=1.5); r1 = reads(i); time.sleep(2.0); r1b = reads(i)
+            check('a preset loaded by a phone: Live Room says it is not edited, and so does the plugin (no star), then and two seconds later', r1 == ('false', a, False) and r1b == r1, (r1, r1b))
+            turned = [engine('page %d %s' % (i, w)) for w in ('pedals', 'amp', 'pedals')]; r2 = reads(i)
+            check('its page turned three times: still not edited, no star', turned == ['shown'] * 3 and r2 == ('false', a, False), (turned, r2))
+            v = lr.get('/values?id=%d' % i)['v'][OUTPUT_GAIN]; lr.cmd(a='param', id=i, i=OUTPUT_GAIN, v=0.31 if abs(v - 0.31) > 0.1 else 0.62, wait=0.8); r3 = reads(i)
+            check('a control turned (Output Gain): edited, and the plugin puts its star there by itself', r3 == ('true', a, True), r3)
+            turned = [engine('page %d %s' % (i, w)) for w in ('amp', 'pedals')]; r4 = reads(i)
+            check('its page turned twice: the star of a real edit stays, as does Live Room\'s "edited"', turned == ['shown'] * 2 and r4 == ('true', a, True), (turned, r4))
+            b = other(i, a); lr.cmd(a='preset', id=i, n=b, wait=1.5); r5 = reads(i); kept5 = rigs()[i].get('edited')
+            check('another preset loaded over the edited one (what the designer did): not edited, no star, and the edited set is kept to put back', r5 == ('false', b, False) and kept5 is True, (r5, kept5))
+            do('activate %d' % i, 200); live(); time.sleep(1.0); turned = [engine('page %d %s' % (i, w)) for w in ('amp', 'pedals', 'amp')]; time.sleep(2.0); r6 = reads(i)
+            check('its page turned three times with its window in view, two seconds on: still not edited, no star', turned == ['shown'] * 3 and r6 == ('false', b, False), (turned, r6))
+            time.sleep(0.5); say('        picture, to be looked at (the preset box: the name with no star before it): %s bytes  8-%s-no-star.png' % (picture('8-%s-no-star' % short), short))
+        say('   settings handed whole (Engine, presets::handState): an edited set put back, a scene recalled, the band opened again')
+        three = (G, N, B); back = {}
+        for i in three:
+            a = lr.get('/values?id=%d' % i).get('preset'); v = lr.get('/values?id=%d' % i)['v'][OUTPUT_GAIN]
+            lr.cmd(a='param', id=i, i=OUTPUT_GAIN, v=0.31 if abs(v - 0.31) > 0.1 else 0.62, wait=0.8); lr.cmd(a='preset', id=i, n=other(i, a), wait=1.5); r1 = reads(i)
+            move = engine('editedback %d' % i); time.sleep(1.0); back[i] = (r1[0], r1[2], move, reads(i) == ('true', a, True))
+        check('a control turned, another preset loaded (no star), "Put my edited ... back": the edited set is back with the star of its real edit, on all three',
+              all(b == ('false', False, 'back', True) for b in back.values()), back)
+        for i in three: lr.cmd(a='preset', id=i, n=other(i), wait=1.5)
+        save_now(); made = len(ET.parse(lr.DATA + '/session.xml').getroot().findall('Scene')); lr.cmd(a='scene', n=-1, wait=1.0); was = {i: reads(i) for i in three}
+        for i in three: lr.cmd(a='preset', id=i, n=other(i), wait=1.5)
+        between = {i: reads(i) for i in three}; lr.cmd(a='scene', n=made, wait=2.0); now = {i: reads(i) for i in three}
+        check('the band kept as a scene with each on a preset not edited, another preset loaded on each, the scene recalled: each is on the scene\'s preset, not edited, no star',
+              all(was[i][0] == 'false' and was[i][2] is False and between[i][1] != was[i][1] and now[i] == was[i] for i in three), (was, between, now))
+        save_now(); lr.stop(); time.sleep(1.0); pid = start_when_free(); time.sleep(2); settle(); time.sleep(3.0); again = {i: reads(i) for i in three}
+        check('the copy stopped and started, the band opened again: each is on its preset, not edited, no star', all(again[i] == was[i] for i in three), (was, again))
         check('the copy is alive at the end', subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()[:1] not in ('', 'Z'))
     finally:
         lr.stop()
@@ -521,6 +570,80 @@ if '--sound' in sys.argv:
     time.sleep(0.5); after = shared()
     changed = [f for f in before if after.get(f) != before[f] and not f.endswith('/BoxState')]
     check('the plugins\' own files are as they were (%d files; BoxState is only reported)' % (len(before) - 1), changed == [], changed)
+
+if '--star' in sys.argv:
+    # The finding-out for the star: when does each plugin mark its own preset as changed? Printed at every step: the
+    # plugin's mark as its state says it, and Live Room's own reading (preset, edited). Pictures of the preset box go to --out.
+    os.makedirs(OUT, exist_ok=True)
+    try:
+        f = lr.WORK + '/empty_session.xml'; os.makedirs(lr.WORK, exist_ok=True); open(f, 'w', encoding='utf-8').write(EMPTY)
+        lr.fixture_band(f)
+        pid = start_when_free(); time.sleep(2); ids = {}
+        for kind, plugin in BAND:
+            had = set(rigs()); lr.cmd(a='addMember', type=kind, wait=0.3)
+            for _ in range(40):
+                new = [i for i in rigs() if i not in had]
+                if new: break
+                time.sleep(0.25)
+            lr.cmd(a='plugin', id=new[0], name=plugin, wait=0.5); lr.cmd(a='input', id=new[0], ch=-1, wait=0.2); ids[plugin] = new[0]
+        settle(); run('do tab stage', 'size 1440 900', 'wait 600'); say('the Mac is at its lock screen: %s' % locked())
+        def told_(what, i):
+            v = lr.get('/values?id=%d' % i); say('      %-58s the plugin\'s mark %-5s | Live Room: preset %s, edited %s, page %s' % (what, star(i), v.get('preset'), v.get('presetEdited'), v.get('page')))
+        if '--reopen' in sys.argv:
+            # the other ways settings reach a plugin, through Engine and not through presets: a scene recalled, the band opened again
+            say('\n== a scene recalled and the band opened again, each plugin on a preset that is not edited')
+            for plugin, i in ids.items(): lr.cmd(a='preset', id=i, n=1, wait=1.5); told_('%s: preset 1 loaded' % plugin.split()[0], i)
+            lr.cmd(a='scene', n=-1, wait=1.0); say('      (the band kept as a scene)')
+            for plugin, i in ids.items(): lr.cmd(a='preset', id=i, n=2, wait=1.5); told_('%s: preset 2 loaded' % plugin.split()[0], i)
+            lr.cmd(a='scene', n=0, wait=2.0)
+            for plugin, i in ids.items(): told_('%s: the scene recalled' % plugin.split()[0], i)
+            for plugin, i in ids.items(): lr.cmd(a='preset', id=i, n=2, wait=1.5); told_('%s: preset 2 loaded' % plugin.split()[0], i)
+            save_now(); lr.stop(); time.sleep(1.0); pid = start_when_free(); time.sleep(2); settle(); time.sleep(2.0)
+            for plugin, i in ids.items(): told_('%s: the band opened again' % plugin.split()[0], i)
+            ids = {}   # (nothing more in this mode)
+        for plugin, i in ([] if '--heard' in sys.argv else ids.items()):   # (--heard: only the sound part below)
+            short = plugin.split()[0].lower(); say('\n== %s' % plugin)
+            told_('as it arrives', i)
+            v = lr.get('/values?id=%d' % i)['v'][OUTPUT_GAIN]
+            lr.cmd(a='preset', id=i, n=0, wait=1.5); told_('preset 0 loaded by a phone', i)
+            run('do engine page %d pedals' % i); time.sleep(0.8); told_('pedals page asked for', i)
+            run('do engine page %d amp' % i); time.sleep(0.8); told_('amp page asked for', i)
+            lr.cmd(a='param', id=i, i=OUTPUT_GAIN, v=0.31 if abs(v - 0.31) > 0.1 else 0.62, wait=0.8); told_('Output Gain turned (phone)', i)
+            run('do engine page %d pedals' % i); time.sleep(0.8); told_('pedals page asked for', i)
+            lr.cmd(a='preset', id=i, n=1, wait=1.5); told_('preset 1 loaded by a phone over the edited one', i)
+            do('activate %d' % i, 200); live(); time.sleep(1.2); say('      picture: %s bytes  star-%s-after-load.png' % (picture('star-%s-after-load' % short), short))
+            run('do engine page %d amp' % i); time.sleep(1.5); told_('amp page asked for, window in view', i)
+            say('      picture: %s bytes  star-%s-after-page.png' % (picture('star-%s-after-page' % short), short))
+            run('do engine page %d pedals' % i); time.sleep(0.8); told_('pedals page asked for, window in view', i)
+            lr.cmd(a='preset', id=i, n=3, wait=0.2); told_('preset 3 loaded, read at once', i); time.sleep(2.0); told_('  the same, 2 s after', i)
+            # what does the plugin do with the mark it is handed?
+            run('do engine mark %d false' % i); time.sleep(0.3); told_('own state handed back, mark false (0.3 s after)', i); time.sleep(1.5); told_('  the same, 2 s after', i)
+            lr.cmd(a='preset', id=i, n=2, wait=1.5); told_('preset 2 loaded over an unedited one', i)
+            lr.cmd(a='param', id=i, i=OUTPUT_GAIN, v=0.45, wait=0.8); told_('Output Gain turned (phone)', i)
+            run('do engine mark %d false' % i); time.sleep(1.5); told_('own state handed back, mark false, nothing else', i)
+            run('do engine page %d amp' % i); time.sleep(0.8); told_('amp page asked for', i)
+            run('do engine mark %d true' % i); time.sleep(1.5); told_('own state handed back, mark true', i)
+            run('do engine mark %d false' % i); time.sleep(1.5); told_('own state handed back, mark false', i)
+            time.sleep(1.0); say('      picture: %s bytes  star-%s-handed-false.png' % (picture('star-%s-handed-false' % short), short))
+        # What a preset load costs in sound now that it may hand the settings over twice (the second time to put the mark right):
+        # a steady tone through each on its Default, and four times each: the preset it is on loaded again with nothing changed
+        # (no value changes, the plugin leaves its mark alone: one hand-over), and a control turned a little and then the
+        # preset loaded (the plugin sets its mark: two hand-overs). The control is Output Gain, so the turn itself is a small step in level.
+        st = audio(); RATE = int(st.get('deviceRate') or 48000); F = RATE / PERIOD
+        say('\n== a preset load, heard (a tone through each; nothing is heard: the copy is muted)')
+        for plugin, i in ids.items():
+            lr.cmd(a='volume', id=i, db=-24, wait=0.2); only(i); tone(i, F); lr.cmd(a='preset', id=i, n=0, wait=2.0)
+            v = lr.get('/values?id=%d' % i)['v'][OUTPUT_GAIN]; still = account(kept_while(4.0, lambda: None), PERIOD); say('   %s' % plugin); told('nothing done', still)
+            def same():
+                time.sleep(0.5)
+                for k in range(4): lr.cmd(a='preset', id=i, n=0, wait=1.2)
+            def edited():
+                time.sleep(0.5)
+                for k in range(4): lr.cmd(a='param', id=i, i=OUTPUT_GAIN, v=v + 0.01, wait=0.6); lr.cmd(a='preset', id=i, n=0, wait=0.9)
+            told('the preset it is on loaded x4', account(kept_while(6.5, same), PERIOD, still)); told_('after it', i)
+            told('a control turned, the preset loaded x4', account(kept_while(8.0, edited), PERIOD, still)); told_('after it', i); quiet(i)
+    finally:
+        lr.stop()
 
 if '--fresh' in sys.argv:
     # with no page turned at all: does the first preset a phone loads over a newly chosen plugin keep "edited settings"?
