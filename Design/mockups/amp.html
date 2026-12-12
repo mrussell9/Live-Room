@@ -114,9 +114,9 @@ const icon={pedals:`<svg width="40" height="40" viewBox="0 0 40 40"><rect x="11"
 const PAGE={amp:'amp',empty:'amp',list:'amp',add:'amp',preset:'amp',missing:'amp',pedals:'pedals',cab:'cab'}[F];
 function ampView(){
  // the strip (07 A3): slim meters at the outer edges, round knobs with the label above and the value under, no fill
- const sk=(lab,val,v,extra='',cls='',dim=false,bip=false)=>`<div class="sk ${cls}"><span class="lab">${lab}${extra}</span><svg width="44" height="44" style="${dim?'opacity:.45':''}">${lineKnob(22,22,20,v,bip)}</svg><span>${val}</span></div>`;
+ const sk=(lab,val,v,extra='',cls='',dim=false,bip=false)=>`<div class="sk ${cls}"><span class="lab">${lab}${extra}</span><svg width="44" height="44" style="${dim?'opacity:.45':''}">${lineKnob(22,22,20,v,bip)}</svg><span style="text-align:center;line-height:1.1">${val}</span></div>`;
  const strip=`<div class="astrip"><div class="vm"><div class="zone" style="top:20%;height:28%"></div><div class="lv" style="height:${F=='empty'?58:64}%"></div></div>
-  ${sk('Input level','0.0 dB',5,'','',false,true)}${sk('Gate','-70.0 dB',3,' <span class="sw on" style="vertical-align:middle;margin-left:6px"></span>')}
+  ${sk('Input level','0.0 dB',5,'','',false,true)}${sk('Gate','-70.0 dB<br><span class="sw on" style="margin-top:3px"></span>',3)}
   <span class="g" style="flex:1"></span>${sk('Output level','0.0 dB',5,'','r',false,true)}<div class="vm"><div class="lv" style="height:70%"></div></div></div><div class="coach">Play loud: the bar should reach the green.</div>`;
  // the chain (07 A3): Pedals -> Amp -> Cab, in signal order; an off part is dimmed and says so
  const off={pedals:PAGE!='pedals',amp:false,cab:F=='empty'};

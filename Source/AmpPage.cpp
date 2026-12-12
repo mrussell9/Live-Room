@@ -14,7 +14,7 @@ namespace
 const Colour warm1 { 0xfff2e8d8 }, warm2 { 0xffcdbfa9 }, warm3 { 0xffa39580 };
 const Colour fallbackGround { 0xff2a221b };
 const Colour chooserFill { 0xff1d1711 };   // (the chooser's buttons: a solid dark warm, at about 70 %)
-constexpr int stripHeight = 88, rowHeight = 64, chooserHeight = 44, cardWidth = 560, listWidth = 320, panelWidth = 520;
+constexpr int stripHeight = 96, rowHeight = 64, chooserHeight = 44, cardWidth = 560, listWidth = 320, panelWidth = 520;
 
 const char* const zipSentence = "This is a .zip. Double-click it to open it, then drop the .nam and .wav files from inside.";
 const char* const onlySentence = "Only .nam and .wav files can be added here.";
@@ -669,10 +669,10 @@ void Knob::paint (Graphics& g)
         drawFlatKnob (g, Rectangle<float> (d, d).withCentre (c).reduced (1.0f), pointing(), ground, dimmed, bipolar, 0.5f);
     }
 
-    if (hasKeyboardFocus (false))
+    if (hasKeyboardFocus (false))   // (a thin ring in our lit colour, not the system's blue: the page is warm)
     {
-        g.setColour (ui::sel.withAlpha (0.8f));
-        g.drawEllipse (getLocalBounds().toFloat().reduced (1.0f), 1.5f);
+        g.setColour (ui::lit.withAlpha (0.9f));
+        g.drawEllipse (getLocalBounds().toFloat().reduced (1.0f), 1.25f);
     }
 }
 
@@ -2146,23 +2146,24 @@ void Page::layout()
         footswitch->setHelpWords (isOn (amp, "boostOn") ? "Boost on" : "Boost off", isOn (amp, "boostOn") ? "Click to turn it off." : "Click to turn it on.");
     }
 
-    // the strip: label above, knob, value under; meters at the far edges
+    // the strip: label centred above, knob, value under, and a knob's switch (the Gate's) under its value, centred
+    // (the owner, 2026-12-12); meters at the far edges
     const auto strip = stripArea();
-    const auto knobSize = 44;
+    const auto knobSize = 40;
     const auto column = [&] (Knob* k, int centreX)
     {
         if (k == nullptr) return;
-        k->setBounds (Rectangle<int> (knobSize, knobSize).withCentre ({ centreX, strip.getY() + 24 + knobSize / 2 }));
+        k->setBounds (Rectangle<int> (knobSize, knobSize).withCentre ({ centreX, strip.getY() + 19 + knobSize / 2 }));
         k->ground = edges.average;
         k->dimmed = k == gateKnob && ! isOn (amp, "gateOn") ? 0.45f : 1.0f;
     };
     column (inputKnob, 92);
     column (gateKnob, 92 + 140);
     column (outputKnob, strip.getRight() - 92);
-    gateSwitch->setBounds (92 + 140 + 22, strip.getY() + 8, 26, 14);
+    gateSwitch->setBounds (Rectangle<int> (26, 14).withCentre ({ 92 + 140, strip.getY() + 83 }));
     gateSwitch->setHelpWords (isOn (amp, "gateOn") ? "Gate on" : "Gate off", "Silences hiss and hum between notes." + dot + "Click to turn it " + (isOn (amp, "gateOn") ? "off" : "on"));
-    inMeter.setBounds (strip.getX() + 14, strip.getY() + 12, 16, strip.getHeight() - 24);
-    outMeter.setBounds (strip.getRight() - 30, strip.getY() + 12, 16, strip.getHeight() - 24);
+    inMeter.setBounds (strip.getX() + 14, strip.getY() + 10, 16, strip.getHeight() - 20);
+    outMeter.setBounds (strip.getRight() - 30, strip.getY() + 10, 16, strip.getHeight() - 20);
     outMeter.setHelpWords ("Output level", "How loud this amp leaves, after everything on its three pages.");
 
     if (inMeter.getParentComponent() == nullptr)
@@ -2311,7 +2312,10 @@ void Page::compose()
                 const auto px = placed.box.getX() + ((float) x + 0.5f) * placed.box.getWidth() / lw;
                 const auto py = placed.box.getY() + ((float) y + 0.5f) * placed.box.getHeight() / lh;
                 const auto edge = jmin ((float) x, (float) y, lw - 1.0f - (float) x, lh - 1.0f - (float) y);
-                const auto a = jmin (backdrop.keepAt (px, py), jlimit (0.0f, 1.0f, edge / (24.0f * k))) * dim;
+                // (the Pedals page: the board's top fades over 72 points into the ground, so the board and the strip read as
+                //  one surface; elsewhere 24)
+                const auto top = onPedals() ? jlimit (0.0f, 1.0f, (float) y / (72.0f * k)) : 1.0f;
+                const auto a = jmin (backdrop.keepAt (px, py), jlimit (0.0f, 1.0f, edge / (24.0f * k)), top * top * (3.0f - 2.0f * top)) * dim;
 
                 if (a < 0.999f)
                     data.setPixelColour (x, y, data.getPixelColour (x, y).withMultipliedAlpha (a));
@@ -2420,10 +2424,10 @@ void Page::paintStrip (Graphics& g)
         g.setColour (warm2.withMultipliedAlpha (k->dimmed));
         g.setFont (ui::font (10.0f, ui::Weight::medium));
         const auto w = (int) (GlyphArrangement::getStringWidth (ui::font (10.0f, ui::Weight::medium), label) + label.length() * 0.8f);
-        g.drawText (label, Rectangle<int> (w + 4, 14).withCentre ({ k == gateKnob ? c - 14 : c, strip.getY() + 15 }), Justification::centred);
+        g.drawText (label, Rectangle<int> (w + 4, 14).withCentre ({ c, strip.getY() + 10 }), Justification::centred);
         g.setColour (warm1.withMultipliedAlpha (k->dimmed));
         g.setFont (ui::numbers (11.0f));
-        g.drawText (k->readOut(), Rectangle<int> (110, 16).withCentre ({ c, k->getBottom() + 9 }), Justification::centred);
+        g.drawText (k->readOut(), Rectangle<int> (110, 16).withCentre ({ c, k->getBottom() + 8 }), Justification::centred);
     };
 
     // the chain's arrows between the page row's three parts
