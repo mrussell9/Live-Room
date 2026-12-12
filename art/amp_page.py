@@ -57,14 +57,16 @@ def lin(h):
 
 
 A.MATS.update({
-    "page_tolex_black": A.M((.030, .030, .032), .52, tile="tolex"), "page_tolex_cream": A.M("#D9CFB8", .50, tile="tolex"),
+    "page_tolex_black": A.M((.040, .040, .043), .40, tile="tolex"), "page_tolex_cream": A.M("#D9CFB8", .50, tile="tolex"),
     "page_tolex_dark": A.M((.022, .022, .023), .58, tile="croc"), "page_tolex_grey": A.M((.075, .075, .080), .50, tile="tolex"),
-    "page_cloth_dark": A.M((1, 1, 1), .80, tile="page_black"), "page_cloth_thin": A.M((1, 1, 1), .80, tile="page_black_thin"), "page_cloth_wheat": A.M((1, 1, 1), .85, tile="page_wheat"),
+    "page_cloth_dark": A.M((1, 1, 1), .78, tile="page_sp"), "page_cloth_thin": A.M((1, 1, 1), .78, tile="page_sp_thin"),
+    "page_piping": A.M("#D6CDB6", .42, clearcoat=.2), "page_cloth_wheat": A.M((1, 1, 1), .85, tile="page_wheat"),
     "page_mesh": A.M((.045, .045, .048), .40, .7, tile="expanded"),
     "page_panel": A.M((.5, .5, .5), .35, .8), "page_panel_bright": A.M((.6, .6, .6), .3, .85), "page_panel_black": A.M((.030, .030, .032), .45, .3),
     "page_panel_bass": A.M((.11, .11, .115), .40, .5),
     "page_rail": A.M((.020, .020, .021), .50),
-    "page_jewel": A.M((.30, .03, .02), .12),
+    "page_jewel": A.M((.30, .03, .02), .12), "page_alu": A.M((.62, .62, .63), .24, .95),
+    "page_bulb": A.M((1, .5, .2), .3), "page_bulb_socket": A.M((.02, .02, .02), .4, .6), "page_jewel_glass": A.M((1, .16, .05), .04),
     "brushed_plain": A.M((.42, .42, .43), .34, .8), "brushed_bright": A.M((.62, .61, .58), .30, .85),
 })
 
@@ -79,11 +81,15 @@ def brushed(S):
         nt = m.node_tree
         b = nt.nodes["Principled BSDF"]
         co, mp, nz = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeMapping"), nt.nodes.new("ShaderNodeTexNoise")
-        mp.inputs["Scale"].default_value = (25, 25, 6000)
-        nz.inputs["Detail"].default_value, nz.inputs["Scale"].default_value = 4.0, 1.0
+        mp.inputs["Scale"].default_value = (8, 8, 9000)
+        nz.inputs["Detail"].default_value, nz.inputs["Scale"].default_value, nz.inputs["Roughness"].default_value = 8.0, 1.0, .65
         col, rr = nt.nodes.new("ShaderNodeMapRange"), nt.nodes.new("ShaderNodeMapRange")
-        col.inputs["To Min"].default_value, col.inputs["To Max"].default_value = .88, 1.10
-        rr.inputs["To Min"].default_value, rr.inputs["To Max"].default_value = rough - .06, rough + .10
+        col.inputs["To Min"].default_value, col.inputs["To Max"].default_value = .72, 1.25
+        rr.inputs["To Min"].default_value, rr.inputs["To Max"].default_value = rough - .10, rough + .14
+        bump = nt.nodes.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = .25, .00004
+        nt.links.new(nz.outputs["Fac"], bump.inputs["Height"])
+        nt.links.new(bump.outputs["Normal"], b.inputs["Normal"])
         mul = nt.nodes.new("ShaderNodeMixRGB")
         mul.blend_type, mul.inputs[0].default_value, mul.inputs[1].default_value = "MULTIPLY", 1.0, (*colour, 1)
         tg = nt.nodes.new("ShaderNodeTangent")
@@ -109,9 +115,123 @@ def tile_black(n=512, thin=False):
     return dict(size=(0.05, 0.05), height=h * 0.3, colour=c * (1 + .35 * h[..., None]), alpha=a)
 
 
+def tile_saltpepper(n=768, thin=False):
+    """Salt-and-pepper grille cloth: a fine plain weave of black threads flecked with grey and silver ones at random, so
+    it reads a little lighter than the covering, speckled rather than striped, and its weave catches the light.
+    thin: open enough that the speakers behind it show."""
+    u, v = A.grid(n)
+    threads = 96
+    x, y = u * threads + 0.08 * A.wave(u, v, 71, 1, 5), v * threads + 0.08 * A.wave(u, v, 72, 1, 5)
+    i, j = np.floor(x).astype(int) % threads, np.floor(y).astype(int) % threads
+    fx, fy = x % 1 - 0.5, y % 1 - 0.5
+    over = (i + j) % 2 == 0
+    across, along = np.where(over, fx, fy), np.where(over, fy, fx)
+    h = np.sqrt(np.clip(1 - (across / 0.50) ** 2, 0, 1)) * (0.55 + 0.45 * np.cos(along * pi))
+    rng = np.random.default_rng(73)
+    pick = rng.random((threads, threads))
+    k = lambda c: np.array(A.lin(c))
+    pal = np.where(pick[..., None] > .90, k("#8E8B85"), np.where(pick[..., None] > .66, k("#4A4844"), np.where(pick[..., None] > .33, k("#1E1D1C"), k("#141413"))))
+    c = pal[i, j] * (0.30 + 0.70 * h[..., None]) * (1 + 0.05 * A.wave(u, v, 74, 8, 60, 40)[..., None])
+    a = (0.12 + 0.62 * A.step(0.2, 0.6, h)) if thin else (0.82 + 0.18 * A.step(0.1, 0.5, h))
+    return dict(size=(0.06, 0.06), height=h * 0.45, colour=c, alpha=a)
+
+
+A.TILES["page_sp"] = tile_saltpepper
+A.TILES["page_sp_thin"] = lambda: tile_saltpepper(thin=True)
 A.TILES["page_wheat"] = tile_wheat
 A.TILES["page_black"] = tile_black
 A.TILES["page_black_thin"] = lambda: tile_black(thin=True)
+
+def finish():
+    """After building: the covering's grain deeper (it catches the light), every normal map of the page's tiles stronger."""
+    for m in bpy.data.materials:
+        if not m.use_nodes:
+            continue
+        for n in m.node_tree.nodes:
+            if n.type == "NORMAL_MAP":
+                n.inputs["Strength"].default_value = 2.6 if "tolex" in m.name or "leather" in m.name else (1.6 if "cloth" in m.name else n.inputs["Strength"].default_value)
+
+
+def special_materials():
+    """Made before the parts that use them: the jewel's faceted glass and the lamp behind it, a sharper chrome."""
+    if "amp2_page_jewel_glass" not in bpy.data.materials:
+        m = pbr("amp2_page_jewel_glass", (1.0, .16, .05), rough=.04)
+        b = m.node_tree.nodes["Principled BSDF"]
+        b.inputs["Transmission"].default_value, b.inputs["IOR"].default_value = 1.0, 1.55
+        m2 = pbr("amp2_page_bulb", (1.0, .55, .25), rough=.3)
+        m2.node_tree.nodes["Principled BSDF"].inputs["Emission"].default_value = (1.0, .42, .12, 1)
+        pbr("amp2_page_bulb_socket", (.02, .02, .02), rough=.4, metallic=.6)
+    return bpy.data.materials["amp2_page_bulb"]
+
+
+def bumped(m, scale, strength, kind="noise", detail=6.0):
+    """A fine surface on a material: noise (powder coat, fabric) or a wire mesh (the mic's head), in object space."""
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    co, mp = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (scale,) * 3
+    nt.links.new(co.outputs["Object"], mp.inputs[0])
+    if kind == "mesh":
+        t = nt.nodes.new("ShaderNodeTexBrick")
+        t.inputs["Mortar Size"].default_value, t.inputs["Brick Width"].default_value, t.inputs["Row Height"].default_value = .18, .5, .5
+        t.offset = 0.0
+        out = t.outputs["Fac"]
+    else:
+        t = nt.nodes.new("ShaderNodeTexNoise")
+        t.inputs["Detail"].default_value, t.inputs["Roughness"].default_value = detail, .6
+        out = t.outputs["Fac"]
+    nt.links.new(mp.outputs[0], t.inputs["Vector"])
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = strength
+    nt.links.new(out, bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], b.inputs["Normal"])
+    return m
+
+
+def powder(name, colour, bare=(.55, .55, .56)):
+    """Satin powder coat on cast aluminium: a fine orange-peel, the paint worn to the metal along the edges in places
+    (the bevel's normal against the face's finds the edges; a noise breaks the wear up)."""
+    m = pbr(name, colour, rough=.48, metallic=.15, spec=.5, clearcoat=.15, cc_rough=.3)
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    new, link = nt.nodes.new, nt.links.new
+    bev, geo, dot = new("ShaderNodeBevel"), new("ShaderNodeNewGeometry"), new("ShaderNodeVectorMath")
+    bev.inputs["Radius"].default_value = .0016
+    dot.operation = "DOT_PRODUCT"
+    link(bev.outputs[0], dot.inputs[0])
+    link(geo.outputs["Normal"], dot.inputs[1])
+    edge = new("ShaderNodeMapRange")
+    edge.inputs["From Min"].default_value, edge.inputs["From Max"].default_value = .995, .90
+    link(dot.outputs["Value"], edge.inputs["Value"])
+    co, nz = new("ShaderNodeTexCoord"), new("ShaderNodeTexNoise")
+    nz.inputs["Scale"].default_value, nz.inputs["Detail"].default_value = 180.0, 8.0
+    link(co.outputs["Object"], nz.inputs["Vector"])
+    chip = new("ShaderNodeMapRange")
+    chip.inputs["From Min"].default_value, chip.inputs["From Max"].default_value = .42, .62
+    link(nz.outputs["Fac"], chip.inputs["Value"])
+    wear = new("ShaderNodeMath")
+    wear.operation, wear.use_clamp = "MULTIPLY", True
+    link(edge.outputs[0], wear.inputs[0])
+    link(chip.outputs[0], wear.inputs[1])
+    mix = new("ShaderNodeMixRGB")
+    mix.inputs[1].default_value, mix.inputs[2].default_value = (*colour, 1), (*bare, 1)
+    link(wear.outputs[0], mix.inputs[0])
+    link(mix.outputs[0], b.inputs["Base Color"])
+    for inp, lo, hi in (("Metallic", .15, 1.0), ("Roughness", .48, .30)):
+        r = new("ShaderNodeMapRange")
+        r.inputs["To Min"].default_value, r.inputs["To Max"].default_value = lo, hi
+        link(wear.outputs[0], r.inputs["Value"])
+        link(r.outputs[0], b.inputs[inp])
+    peel = new("ShaderNodeTexNoise")
+    peel.inputs["Scale"].default_value, peel.inputs["Detail"].default_value = 2500.0, 3.0
+    link(co.outputs["Object"], peel.inputs["Vector"])
+    bump = new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = .08
+    link(peel.outputs["Fac"], bump.inputs["Height"])
+    link(bev.outputs[0], bump.inputs["Normal"])
+    link(bump.outputs["Normal"], b.inputs["Normal"])
+    return m
+
 
 HEADS = {     # shell, grille, panel, ink (the printed scale), knob style, corners
     "plain": dict(shell="page_tolex_black", grille="page_cloth_dark", panel="brushed_plain", ink="amp_ink_dark", knob="amp", corner="amp_black_steel", h=.265),
@@ -140,9 +260,13 @@ def knob(S, name, loc, rot, style, value=5.0):
     Rb = 9.4 * MM * s
     body = pbr("page_knob_" + style, (.80, .74, .60) if style == "cream" else (.011, .011, .012), rough=.30 if style == "cream" else .27, spec=.5, clearcoat=.35, cc_rough=.12)
     white = pbr("page_knob_line" + ("_dark" if style == "cream" else ""), (.02, .02, .02) if style == "cream" else (.86, .85, .82), rough=.45)
+    if style != "boost":                                    # the amps': a bright turned-aluminium skirt with a black line
+        skirt, sline = pbr("page_knob_skirt_alu", (.66, .66, .67), rough=.20, metallic=1.0, aniso=.5), pbr("page_knob_line_black", (.01, .01, .01), rough=.4)
+    else:
+        skirt, sline = body, white
     with group(name + "_at", loc, rot):
         with group(name, (0, 0, 0), (0, 0, turn_for(value))) as g:
-            S.lathe("knob_skirt", [(R, 0.0), (R, .0021 * s), (R * .975, .0029 * s), (Rb + .0004, .0033 * s)], body, seg=64, bottom=False)
+            S.lathe("knob_skirt", [(R, 0.0), (R, .0021 * s), (R * .975, .0029 * s), (Rb + .0004, .0033 * s)], skirt, seg=64, bottom=False)
             ribs = 40
 
             def flute(a, r, z):
@@ -153,7 +277,7 @@ def knob(S, name, loc, rot, style, value=5.0):
             S.lathe("knob_body", [(Rb + .0004, .0033 * s), (Rb, .0037 * s), (Rb, .0146 * s), (Rb * .975, .0156 * s), (Rb * .93, .0160 * s), (Rb * .4, .0162 * s), (.0001, .0162 * s)],
                     body, seg=ribs * 4, flute=flute, smooth=55, bottom=False)
             S.obj("knob_line", [(-.00055 * s, Rb * .18, .01625 * s), (.00055 * s, Rb * .18, .01625 * s), (.00055 * s, Rb * .86, .01612 * s), (-.00055 * s, Rb * .86, .01612 * s)], [(0, 1, 2, 3)], white)
-            S.obj("knob_skirt_line", [(-.0005 * s, Rb + .0007, .00318 * s), (.0005 * s, Rb + .0007, .00318 * s), (.0005 * s, R - .0006, .00245 * s), (-.0005 * s, R - .0006, .00245 * s)], [(0, 1, 2, 3)], white)
+            S.obj("knob_skirt_line", [(-.0005 * s, Rb + .0007, .00318 * s), (.0005 * s, Rb + .0007, .00318 * s), (.0005 * s, R - .0006, .00245 * s), (-.0005 * s, R - .0006, .00245 * s)], [(0, 1, 2, 3)], sline)
     return g
 
 
@@ -165,10 +289,21 @@ def turn_for(value):
 def panel_print(b, y, zc, ink):
     """Round each knob: eleven ticks and the figures 0 to 10, open at the bottom; the names are the app's, under the knob."""
     for x in KNOB_X:
-        b.scale(x, y - .00005, zc, .0168, ink, dots=11, size=.00055)
+        b.scale(x, y - .00005, zc, .0160, ink, dots=11, size=.00072, line=.0005)
         for k in (0, 2, 4, 6, 8, 10):
             a = radians(240 - 30 * k)
-            b.word(str(k), x + .0222 * cos(a), zc + .0222 * sin(a), y - .00005, 2.1, ink)
+            b.word(str(k), x + .0222 * cos(a), zc + .0222 * sin(a) - .0011, y - .00005, 2.9, ink)
+
+
+def piping(b, w, h, cz, y, r=.0016):
+    """A thin pale cord round the grille, its corners a little round."""
+    path, rr = [], .004
+    for sx, sz, a0 in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)):
+        for k in range(5):
+            a = radians(a0 + 90 * k / 4)
+            path.append((sx * (w / 2 - rr) + rr * cos(a), y, cz + sz * (h / 2 - rr) + rr * sin(a)))
+    path.append(path[0])
+    b.rod("piping", path, r, "page_piping", seg=10)
 
 
 def head(b, look):
@@ -180,7 +315,7 @@ def head(b, look):
         b.shell(w, h, d, t, d - .03, L["shell"], r=.010, edge=.009)
         b.mesh("liner", [(-iw / 2, front + .030, t), (iw / 2, front + .030, t), (iw / 2, front + .030, h - t), (-iw / 2, front + .030, h - t)], [(0, 1, 2, 3)], "baffle_black")
         y0 = front + .010                                              # the panel's face, set back in the mouth
-        b.block("panel", iw - .001, ph, y0 + .008, y0, L["panel"], cz=t + ph / 2, r=.0012, e=.0006, seg=1)
+        b.block("panel", iw - .001, ph, y0 + .008, y0, L["panel"], cz=t + ph / 2, r=.0015, e=.0018, seg=2)
         y, zc = y0 - .0002, t + ph * .60
         # a covered rail between panel and grille, the grille in a frame above it
         gz0 = t + ph + .010
@@ -188,11 +323,14 @@ def head(b, look):
         gh, gz = h - t - gz0, (gz0 + h - t) / 2
         b.see_through("grille", iw - .002, gh, 0, gz, front + .006, L["grille"], None)
         b.mesh("grille_back", [(-iw / 2, front + .012, gz0), (iw / 2, front + .012, gz0), (iw / 2, front + .012, h - t), (-iw / 2, front + .012, h - t)], [(0, 1, 2, 3)], "baffle_black")
+        piping(b, iw - .003, gh - .001, gz, front + .0050)
         panel_print(b, y, zc, L["ink"])
         b.jack(JACK_X, y, zc)
         with b.facing("lamp_at", LAMP_X, y, zc):
             b.turned("lamp_bezel", [(.0105, 0), (.0105, .0030), (.0096, .0042), (.0078, .0046)], "amp_chrome2", 32, close=False)
-            b.turned("lamp_jewel", [(.0078, .0040), (.0074, .0068), (.0058, .0092), (.0030, .0104), (.0005, .0107)], "page_jewel", 32)
+            b.turned("lamp_socket", [(.0074, .0005), (.0074, .0040)], "page_bulb_socket", 24, close=False)
+            b.turned("lamp_bulb", [(.0001, .0012), (.0030, .0016), (.0034, .0040), (.0022, .0060), (.0001, .0064)], "page_bulb", 16)
+            b.turned("lamp_jewel", [(.0080, .0040), (.0080, .0056), (.0066, .0084), (.0040, .0100), (.0001, .0105)], "page_jewel_glass", 10, smooth=1)
         b.toggle(SWITCH_X, y, zc, up=True, size=1.2)
         b.strap(.105, h + .0055, .013, "leather_black2", w=.024, h=.007)
         for sx in (-1, 1):
@@ -217,6 +355,7 @@ def cab(b, kind, look="plain"):
         yb = front + .040
         b.mesh("liner", [(-iw / 2, yb + .0005, cz - ih / 2), (iw / 2, yb + .0005, cz - ih / 2), (iw / 2, yb + .0005, cz + ih / 2), (-iw / 2, yb + .0005, cz + ih / 2)], [(0, 1, 2, 3)], "baffle_black")
         b.see_through("grille", iw - .002, ih - .002, 0, cz, front + .012, "page_cloth_thin" if L["grille"] == "page_cloth_dark" else L["grille"], None)
+        piping(b, iw - .004, ih - .004, cz, front + .0105, r=.0018)
         speakers = []
         for row in range(C["rows"]):
             for col in range(C["cols"]):
@@ -239,40 +378,45 @@ def cab(b, kind, look="plain"):
 
 
 def mic_stand(S, at, aim):
-    """A dynamic microphone on a short boom stand, as an engineer sets one on a cab: the round iron base on the floor to the
-    right and in front, a short pole, a boom to the mic's tail; the mic level with the speaker's middle, its front 3 cm off
-    the grille, pointing at the spot (aim) from 30 degrees to the right, so its body shows from the front."""
-    black = pbr("page_stand_black", (.012, .012, .013), rough=.35, metallic=.6)
-    body = pbr("page_mic_body", (.030, .030, .032), rough=.30, metallic=.55, clearcoat=.3)
-    grille = pbr("page_mic_grille", (.50, .50, .51), rough=.28, metallic=1.0)
+    """A dynamic instrument microphone on a short floor stand in front of the cab, as an engineer sets one: a round iron
+    base, a short pole, a swivel clip; the mic on the speaker's axis line as seen from above (10 degrees off), tipped
+    down 38 degrees from above so its body shows from the front, its front 3 cm off the cloth at the chosen spot."""
+    black = pbr("page_stand_black", (.014, .014, .015), rough=.38, metallic=.6)
+    body = bumped(pbr("page_mic_body", (.022, .022, .024), rough=.36, metallic=.5, clearcoat=.4, cc_rough=.1), 900, .04)
+    grille = bumped(pbr("page_mic_grille", (.58, .58, .59), rough=.30, metallic=1.0), 700, .6, kind="mesh")
+    chrome = pbr("page_chrome", (.80, .80, .80), rough=.05, metallic=1.0)
     aim = Vector(aim)
-    a, e = radians(30), radians(4)
+    a, e = radians(10), radians(38)
     d = Vector((-sin(a) * cos(e), cos(a) * cos(e), -sin(e))).normalized()      # the way the mic points
     front = aim - d * (.030 / d.y)
-    L = .166
+    L = .160
     tail = front - d * L
     rot = d.to_track_quat("Z", "Y").to_euler()
     with group("mic", (0, 0, 0)) as g:
-        base = (tail.x + .14, tail.y - .16, 0.0)
-        S.lathe("stand_base", [(.115, 0), (.115, .010), (.108, .016), (.020, .022), (.012, .026)], black, base, seg=48)
-        pole_top = tail.z + .10
-        RS["cyl"](.0095, pole_top - .02, (base[0], base[1], .02 + (pole_top - .02) / 2), m=black, seg=20)
-        RS["cyl"](.012, .03, (base[0], base[1], pole_top - .015), m=black, seg=20)              # the clutch
-        p0 = Vector((base[0], base[1], pole_top))
-        end = tail - d * .02
-        arm = end - p0
-        RS["cyl"](.0065, arm.length + .02, tuple(p0 + arm / 2), arm.to_track_quat("Z", "Y").to_euler(), black, seg=16)
-        RS["cyl"](.009, .03, tuple(end), rot, black, seg=16)                                      # the clip
-        S.lathe("mic_body", [(.0001, -.004), (.0098, -.002), (.0105, 0), (.0118, .005), (.0128, .060), (.0138, .118), (.0150, .124)], body, tuple(tail), rot, seg=36)
-        S.lathe("mic_ring", [(.0152, .124), (.0158, .128), (.0158, .136), (.0150, .140)], grille, tuple(tail), rot, seg=36)
-        S.lathe("mic_head", [(.0150, .140), (.0160, .150), (.0160, .158), (.0140, .162), (.0060, .1655), (.0001, .1660)], grille, tuple(tail), rot, seg=40)
+        clip = tail + d * .045
+        base = (clip.x + .065, clip.y - .03, 0.0)                     # beside the mic, so the pole hides none of it
+        S.lathe("stand_base", [(.105, 0), (.105, .009), (.098, .015), (.020, .021), (.012, .025)], black, base, seg=48)
+        top = clip.z - .028
+        RS["cyl"](.0095, top - .02, (base[0], base[1], .02 + (top - .02) / 2), m=black, seg=20)
+        RS["cyl"](.012, .022, (base[0], base[1], top - .02), m=black, seg=20)                    # the height clutch
+        knuckle = Vector((base[0], base[1], top + .008))
+        clip = clip + Vector((0, 0, 0))
+        RS["sphere"](.010, tuple(knuckle), m=black)
+        arm = clip - knuckle
+        RS["cyl"](.0055, arm.length, tuple(knuckle + arm / 2), arm.to_track_quat("Z", "Y").to_euler(), black, seg=14)
+        S.lathe("mic_clip", [(.0150, -.012), (.0150, .012)], black, tuple(clip), rot, seg=28, top=False, bottom=False)
+        # the mic along d: the connector end, a plain body, a bright ring, a flat-faced mesh head
+        S.lathe("mic_tail", [(.0001, -.001), (.0095, 0), (.0110, .004), (.0110, .010)], chrome, tuple(tail), rot, seg=36)
+        S.lathe("mic_body", [(.0112, .010), (.0118, .030), (.0125, .095), (.0128, .112)], body, tuple(tail), rot, seg=36)
+        S.lathe("mic_ring", [(.0132, .112), (.0136, .116), (.0136, .121), (.0132, .124)], chrome, tuple(tail), rot, seg=36)
+        S.lathe("mic_head", [(.0138, .124), (.0146, .130), (.0146, .152), (.0140, .157), (.0100, .1595), (.0001, .1600)], grille, tuple(tail), rot, seg=40)
     return g
 
 
 def boost(S):
     """The Boost on its board: a slate enclosure, two knob places, a footswitch, one LED, the word Boost. The knobs are layers."""
     w, d, h = .066, .118, .046
-    paint = pbr("boost_paint", lin("#3E4A57"), rough=.32, metallic=.35, clearcoat=.4, cc_rough=.12)
+    paint = powder("boost_paint", lin("#3E4A57"))
     edge = pbr("boost_base", lin("#20262D"), rough=.5, metallic=.3)
     S.slab("pedal_base", w, d, .0045, S.edge(.0004, .002, h - .011, 1, .0012), edge)
     S.slab("pedal_body", w, d, .0045, S.edge(.0024, h - .0106, h, 5), paint, seg=8, bottom=False)
@@ -297,7 +441,7 @@ def boost(S):
     led = (0, d / 2 - .046)
     with group("led_at", (led[0], led[1], h)):
         S.lathe("bezel", [(2.6 * MM, 0.0), (2.6 * MM, 0.0007), (2.2 * MM, 0.0011), (1.9 * MM, 0.0007)], S.chrome, seg=24, top=False)
-        S.lathe("led", [(1.95 * MM, 0.0003), (1.9 * MM, 0.0011), (1.4 * MM, 0.0019), (.6 * MM, 0.0022)], pbr("page_led", (.02, .10, .03), rough=.08, spec=.8), seg=20)
+        S.lathe("led", [(1.95 * MM, 0.0003), (1.9 * MM, 0.0011), (1.4 * MM, 0.0019), (.6 * MM, 0.0022)], pbr("page_led", (.10, .30, .14), rough=.35, spec=.6), seg=20)
     for sx in (-1, 1):
         RS["cyl"](0.0074, 0.0022, (sx * (w / 2 - .016), d / 2 + .0011, h * .5), (radians(-90), 0, 0), S.chrome, seg=6)
         RS["cyl"](0.0056, 0.005, (sx * (w / 2 - .016), d / 2 + .0030, h * .5), (radians(-90), 0, 0), S.chrome, seg=16)
@@ -305,34 +449,61 @@ def boost(S):
 
 
 # ----------------------------------------------------------------------------- the set: a dark stage, the rooms' light
-def stage():
-    floor = pbr("page_floor", (.030, .024, .019), rough=.78, spec=.06)
+def stage(floor_light=1.0):
+    """A studio floor of oiled oak boards running across, darker toward the camera; a dark back wall; behind the camera a
+    large dim card for the chrome and the panel to reflect (it lights a little too)."""
+    floor = pbr("page_floor", (.06, .04, .025), rough=.70, spec=0.0)
     nt = floor.node_tree
     bsdf = nt.nodes["Principled BSDF"]
-    co, nz, ramp = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeTexNoise"), nt.nodes.new("ShaderNodeValToRGB")
-    mp = nt.nodes.new("ShaderNodeMapping")
-    mp.inputs["Scale"].default_value = (2.0, 60.0, 2.0)                      # long boards' grain running away from the player
-    nz.inputs["Scale"].default_value, nz.inputs["Detail"].default_value = 3.0, 6.0
-    ramp.color_ramp.elements[0].color, ramp.color_ramp.elements[1].color = (.010, .008, .0065, 1), (.022, .017, .013, 1)
-    nt.links.new(co.outputs["Object"], mp.inputs[0])
-    nt.links.new(mp.outputs[0], nz.inputs["Vector"])
-    nt.links.new(nz.outputs["Fac"], ramp.inputs["Fac"])
-    # darker toward the camera, as a stage floor goes out of the light: the eye stays on the gear
-    geo, sep, fall, mul = nt.nodes.new("ShaderNodeNewGeometry"), nt.nodes.new("ShaderNodeSeparateXYZ"), nt.nodes.new("ShaderNodeMapRange"), nt.nodes.new("ShaderNodeMixRGB")
-    fall.inputs["From Min"].default_value, fall.inputs["From Max"].default_value = -1.6, -0.35
-    fall.inputs["To Min"].default_value, fall.inputs["To Max"].default_value = .18, 1.0
+    new, link = nt.nodes.new, nt.links.new
+    co, mp, br, nz = new("ShaderNodeTexCoord"), new("ShaderNodeMapping"), new("ShaderNodeTexBrick"), new("ShaderNodeTexNoise")
+    link(co.outputs["Object"], mp.inputs[0])
+    link(mp.outputs[0], br.inputs["Vector"])
+    br.offset, br.squash_frequency = .5, 1
+    mp.inputs["Location"].default_value = (.43, 0, 0)
+    br.inputs["Scale"].default_value, br.inputs["Mortar Size"].default_value, br.inputs["Brick Width"].default_value, br.inputs["Row Height"].default_value = 1.0, .0012, 2.3, .14
+    br.inputs["Color1"].default_value = (.070 * floor_light, .045 * floor_light, .027 * floor_light, 1)
+    br.inputs["Color2"].default_value = (.052 * floor_light, .033 * floor_light, .020 * floor_light, 1)
+    br.inputs["Mortar"].default_value = (.008, .006, .004, 1)
+    br.inputs["Bias"].default_value = 0.0
+    mg = new("ShaderNodeMapping")
+    mg.inputs["Scale"].default_value = (3.0, 90.0, 3.0)
+    link(co.outputs["Object"], mg.inputs[0])
+    link(mg.outputs[0], nz.inputs["Vector"])
+    nz.inputs["Scale"].default_value, nz.inputs["Detail"].default_value = 2.0, 8.0
+    grain = new("ShaderNodeMapRange")
+    grain.inputs["To Min"].default_value, grain.inputs["To Max"].default_value = .70, 1.25
+    link(nz.outputs["Fac"], grain.inputs["Value"])
+    mul1 = new("ShaderNodeMixRGB")
+    mul1.blend_type, mul1.inputs[0].default_value = "MULTIPLY", 1.0
+    link(br.outputs["Color"], mul1.inputs[1])
+    link(grain.outputs[0], mul1.inputs[2])
+    geo, sep, fall, mul = new("ShaderNodeNewGeometry"), new("ShaderNodeSeparateXYZ"), new("ShaderNodeMapRange"), new("ShaderNodeMixRGB")
+    fall.inputs["From Min"].default_value, fall.inputs["From Max"].default_value = -1.7, -0.30
+    fall.inputs["To Min"].default_value, fall.inputs["To Max"].default_value = .12, 1.0
     mul.blend_type, mul.inputs[0].default_value = "MULTIPLY", 1.0
-    nt.links.new(geo.outputs["Position"], sep.inputs[0])
-    nt.links.new(sep.outputs["Y"], fall.inputs["Value"])
-    nt.links.new(ramp.outputs["Color"], mul.inputs[1])
-    nt.links.new(fall.outputs[0], mul.inputs[2])
-    nt.links.new(mul.outputs[0], bsdf.inputs["Base Color"])
+    link(geo.outputs["Position"], sep.inputs[0])
+    link(sep.outputs["Y"], fall.inputs["Value"])
+    link(mul1.outputs[0], mul.inputs[1])
+    link(fall.outputs[0], mul.inputs[2])
+    link(mul.outputs[0], bsdf.inputs["Base Color"])
+    bump = new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = .35
+    inv = new("ShaderNodeMath")
+    inv.operation = "SUBTRACT"
+    inv.inputs[0].default_value = 1.0
+    link(br.outputs["Fac"], inv.inputs[1])
+    link(inv.outputs[0], bump.inputs["Height"])
+    link(bump.outputs["Normal"], bsdf.inputs["Normal"])
     RS["box"]((8, 12, .02), (0, -3.0, -.01), m=floor, name="stage_floor")
-    wall = pbr("page_wall", (.006, .005, .0045), rough=.9)
+    wall = pbr("page_wall", (.004, .0035, .003), rough=.95)
     RS["box"]((8, .05, 4), (0, 2.6, 2.0), m=wall, name="stage_back")
+    card = pbr("page_card", (0, 0, 0), emission=(1.0, .90, .80), strength=.07)
+    o = RS["box"]((4.0, .02, 2.2), (0, -8.5, 1.6), m=card, name="reflection_card")
+    o.visible_camera = False
     w = bpy.data.worlds.new("page")
     w.use_nodes = True
-    w.node_tree.nodes["Background"].inputs["Color"].default_value = (.004, .0035, .003, 1)
+    w.node_tree.nodes["Background"].inputs["Color"].default_value = (.003, .0027, .0024, 1)
     scene.world = w
 
 
@@ -344,23 +515,26 @@ def area(name, loc, aim, watts, size, kelvin, spread=None):
         d.spread = radians(spread)
     o = bpy.data.objects.new(name, d)
     scene.collection.objects.link(o)
+    o.visible_camera = False
     o.location = loc
     o.rotation_euler = (Vector(aim) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
     return o
 
 
 def kelvin_rgb(k):
-    return {2700: (1.0, .72, .45), 3000: (1.0, .77, .55), 3200: (1.0, .80, .60), 4000: (1.0, .87, .74), 5000: (.96, .94, .90)}[k]
+    return {2400: (1.0, .66, .38), 2700: (1.0, .72, .45), 3000: (1.0, .77, .55), 3200: (1.0, .80, .60), 4000: (1.0, .87, .74), 5000: (.96, .94, .90)}[k]
 
 
-def lights(target, size):
-    """Warm key from the upper left, a soft fill from the right, a warm pool on the back behind, a rim from above behind."""
+def lights(target, size, key=1.0, key_at=(-1.7, -1.8, 1.7), key_size=.9, pool=1.0, rim=1.0):
+    """A warm key from the upper left, a soft cool fill from the right, two rims from behind and above that pick out the
+    top edge and the corners, and a warm pool on the back wall so the ground is a dark gradient, not flat."""
     t = Vector(target)
     s = max(size, .5)
-    area("key", t + Vector((-1.7, -1.8, 1.7)) * s * 1.6, t, 300 * s * s, .9 * s, 3000)
-    area("fill", t + Vector((2.0, -1.6, .2)) * s * 1.6, t, 18 * s * s, 2.0 * s, 4000)
-    area("rim", t + Vector((.6, 1.4, 1.8)) * s * 1.4, t, 150 * s * s, 1.0 * s, 3200)
-    area("pool", (t.x - .3 * s, 1.2, 1.9 * s), (t.x, 2.6, t.z + .25 * s), 45 * s * s, 1.8 * s, 2700, spread=60)
+    area("key", t + Vector(key_at) * s * 1.6, t, 300 * key * s * s, key_size * s, 2700)
+    area("fill", t + Vector((2.0, -1.6, .2)) * s * 1.6, t, 22 * s * s, 2.0 * s, 4000)
+    for sx in (-1, 1):
+        area("rim", t + Vector((sx * .9, 1.0, 1.25)) * s, t + Vector((0, -.05, .1)), 110 * rim * s * s, .45 * s, 3200)
+    area("pool", (t.x, 1.4, t.z + .4 * s), (t.x, 2.6, t.z + .05), 22 * pool * s * s, .8 * s, 2700, spread=45)
 
 
 def camera(loc, aim, width_m, centre=None):
@@ -387,6 +561,9 @@ def camera(loc, aim, width_m, centre=None):
     return cam
 
 
+EXPOSURE = [0.0]
+
+
 def setup_render():
     r = scene.render
     r.engine = "CYCLES"
@@ -395,7 +572,7 @@ def setup_render():
     scene.cycles.use_denoising, scene.cycles.denoiser = True, "OPENIMAGEDENOISE"
     scene.cycles.max_bounces = 8
     scene.view_settings.view_transform, scene.view_settings.look = "Filmic", "Medium High Contrast"
-    scene.view_settings.exposure = 0.0
+    scene.view_settings.exposure = EXPOSURE[0]
     r.image_settings.file_format, r.image_settings.color_mode, r.image_settings.color_depth = "PNG", "RGBA", "8"
     r.film_transparent = False
     prefs = bpy.context.preferences.addons["cycles"].preferences
@@ -417,7 +594,33 @@ def px(p):
     return [round(c.x * W, 1), round((1 - c.y) * H, 1)]
 
 
-def render(path, border=None):
+def glare(on):
+    """A little bloom round what glows (only the lit-lamp pictures use it)."""
+    scene.use_nodes = True
+    nt = scene.node_tree
+    if "glare" not in nt.nodes:
+        rl, comp = nt.nodes.get("Render Layers"), nt.nodes.get("Composite")
+        g = nt.nodes.new("CompositorNodeGlare")
+        g.name, g.glare_type, g.quality, g.threshold, g.size, g.mix = "glare", "FOG_GLOW", "HIGH", 1.2, 6, -.55
+        nt.links.new(rl.outputs["Image"], g.inputs["Image"])
+        nt.links.new(g.outputs["Image"], comp.inputs["Image"])
+    scene.render.use_compositing = on
+
+
+def soften(path, edge=16):
+    """A crop's edge fades out over edge pixels, so laid on its plate it leaves no line where two renders' noise differ."""
+    im = bpy.data.images.load(path)
+    w, h = im.size
+    a = np.array(im.pixels[:], np.float32).reshape(h, w, 4)
+    rx = np.clip(np.minimum(np.arange(w), np.arange(w)[::-1]) / edge, 0, 1)
+    ry = np.clip(np.minimum(np.arange(h), np.arange(h)[::-1]) / edge, 0, 1)
+    a[..., 3] *= np.minimum(ry[:, None], rx[None, :])
+    im.pixels[:] = a.ravel()
+    im.save()
+    bpy.data.images.remove(im)
+
+
+def render(path, border=None, bloom=False, soft=False):
     if band_app_running():
         raise SystemExit("STOPPED before %s: the band's app is running." % os.path.basename(path))
     r = scene.render
@@ -427,9 +630,12 @@ def render(path, border=None):
         r.border_min_x, r.border_max_x = x0 / W, x1 / W
         r.border_min_y, r.border_max_y = 1 - y1 / H, 1 - y0 / H
         r.use_crop_to_border = True
+    glare(bloom)
     t = time.time()
     bpy.ops.render.render(write_still=False)
     bpy.data.images["Render Result"].save_render(path)
+    if soft:
+        soften(path)
     print("RENDERED %-34s %6.1f s" % (os.path.relpath(path, OUT), time.time() - t), flush=True)
     return round(time.time() - t, 1)
 
@@ -467,6 +673,7 @@ def job_amp(look, kind):
     stage()
     b, S = A.Build(A.Scene(RS)), Shapes(RS)
     brushed(S)
+    bulb = special_materials()
     c = cab(b, kind, "bright" if look == "bright" else "plain")
     lift = c["h"] + .014
     with group("head_on", (0, -.01, lift)):
@@ -480,7 +687,9 @@ def job_amp(look, kind):
     top = lift + hd["h"] + .030                          # its handle's top, then a little air
     camera((0, -7.0, zc), aim, fw, centre=(0, top - fw * H / W / 2 - .012))
     # (the camera level with the panel; the frame's foot cuts the cab)
-    lights(aim, .9)
+    finish()
+    EXPOSURE[0] = .35
+    lights(aim, .9, key=1.25, pool=.5)
     setup_render()
     name = "amp_%s_%s" % (look, kind)
     d = os.path.join(OUT, name)
@@ -488,16 +697,14 @@ def job_amp(look, kind):
     for k in knobs:
         for o in tagged(k.name):
             o.visible_camera = o.visible_glossy = False      # the knob caps are the filmstrip's; their shadows stay
-    jewel = bpy.data.materials["amp2_page_jewel"]
-    bsdf = jewel.node_tree.nodes["Principled BSDF"]
+    bsdf = bulb.node_tree.nodes["Principled BSDF"]
     lamp = tagged("lamp_at")
     times = {}
     bsdf.inputs["Emission Strength"].default_value = 0.0
     times["plate"] = render(os.path.join(d, "plate.png"))
-    lb = box_of(lamp, 70)
-    bsdf.inputs["Emission"].default_value = (1.0, .07, .02, 1)
-    bsdf.inputs["Emission Strength"].default_value = 3.0
-    times["on"] = render(os.path.join(d, "on.png"), lb)
+    lb = box_of(lamp, 80)
+    bsdf.inputs["Emission Strength"].default_value = 60.0
+    times["on"] = render(os.path.join(d, "on.png"), lb, bloom=True, soft=True)
     head_obj = [o for o in bpy.data.objects if o.name.startswith("head_on")][0]
     rec = dict(file=name + "/plate.png", size=[W, H], head=look, cab=kind,
                knobs=[dict(name=n, centre=px(k.matrix_world.translation), radius=round(abs(px(k.matrix_world @ Vector((KNOB_R[style], 0, 0)))[0] - px(k.matrix_world.translation)[0]), 1))
@@ -510,14 +717,16 @@ def job_amp(look, kind):
 
 def job_cab(kind):
     clear()
-    stage()
+    stage(.22)
     b, S = A.Build(A.Scene(RS)), Shapes(RS)
     c = cab(b, kind)
+    finish()
     bpy.context.view_layer.update()
     mid = (0, c["front"], c["h"] * .5)
     fw = max(c["w"] / .58, c["h"] / .84 * W / H)
     camera((0, -7.0, c["h"] * .5), (0, c["front"], 0), fw, centre=(0, c["h"] * .5 - .03))
-    lights(mid, max(.9, c["h"] * 1.2))
+    EXPOSURE[0] = 1.0
+    lights(mid, max(.9, c["h"] * 1.2), key=1.3, key_at=(-.9, -2.4, 1.1), key_size=.35)
     setup_render()
     name = "cab_" + kind
     d = os.path.join(OUT, name)
@@ -531,8 +740,8 @@ def job_cab(kind):
         m = mic_stand(S, None, (sx - f * r, c["front"], sz))      # toward the cab's middle, as an engineer would move it
         bpy.context.view_layer.update()
         bx = box_of(tagged("mic"), 14)
-        bx = [max(0, bx[0] - 90), max(0, bx[1] - 40), min(W, bx[2] + 90), H]   # with its shadow, down to the frame's foot
-        times[word] = render(os.path.join(d, "mic_%s.png" % word.lower()), bx)
+        bx = [max(0, bx[0] - 90), max(0, bx[1] - 60), min(W, bx[2] + 110), H]   # with its shadow, down to the frame's foot
+        times[word] = render(os.path.join(d, "mic_%s.png" % word.lower()), bx, soft=True)
         rec["mics"][word] = dict(file="%s/mic_%s.png" % (name, word.lower()), at=bx[:2], size=[bx[2] - bx[0], bx[3] - bx[1]], dot=px((sx - f * r, c["front"], sz)))
         for o in tagged("mic"):
             bpy.data.objects.remove(o, do_unlink=True)
@@ -546,21 +755,34 @@ def job_pedals():
     clear()
     stage()
     S = Shapes(RS)
-    deck = pbr("page_deck", (.018, .018, .019), rough=.42, metallic=.55)
-    bw, bd = .44, .26
+    S.chrome = pbr("page_chrome", (.80, .80, .80), rough=.05, metallic=1.0)
+    deck = pbr("page_deck", (.016, .016, .017), rough=.45, metallic=.7)
+    loop = pbr("page_loop", (.030, .030, .032), rough=1.0, spec=.25, sheen=.8)
+    nt = loop.node_tree
+    co, nz, cr = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeTexNoise"), nt.nodes.new("ShaderNodeMapRange")
+    nz.inputs["Scale"].default_value, nz.inputs["Detail"].default_value, nz.inputs["Roughness"].default_value = 700.0, 12.0, .75
+    cr.inputs["To Min"].default_value, cr.inputs["To Max"].default_value = .45, 1.5
+    mul = nt.nodes.new("ShaderNodeMixRGB")
+    mul.blend_type, mul.inputs[0].default_value, mul.inputs[1].default_value = "MULTIPLY", 1.0, (.030, .030, .032, 1)
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = .9
+    for a, b in ((co.outputs["Object"], nz.inputs["Vector"]), (nz.outputs["Fac"], cr.inputs["Value"]), (cr.outputs[0], mul.inputs[2]),
+                 (mul.outputs[0], nt.nodes["Principled BSDF"].inputs["Base Color"]), (nz.outputs["Fac"], bump.inputs["Height"]), (bump.outputs["Normal"], nt.nodes["Principled BSDF"].inputs["Normal"])):
+        nt.links.new(a, b)
+    bw, bd = .44, .20
     with group("board", (0, 0, 0), (radians(5), 0, 0)):
         RS["box"]((bw, bd, .012), (0, 0, .034), m=deck, bev=.003, name="deck")
         for sx in (-1, 1):
             RS["box"]((.012, bd, .05), (sx * bw / 2, 0, .025), m=deck, bev=.002, name="deck_side")
-        for k in range(5):                                             # the rails' slots, dark, under the deck's face
-            RS["box"]((bw - .04, .010, .002), (0, -bd / 2 + .04 + k * .055, .0405), m=pbr("page_slot", (.004, .004, .004), rough=.8), name="slot")
-        with group("pedal", (0, .005, .0405)) as ped:
+        RS["box"]((bw - .010, bd - .010, .0015), (0, 0, .04075), m=loop, name="loop_fabric")    # the deck's hook-and-loop cover
+        with group("pedal", (0, .005, .0415)) as ped:
             p = boost(S)
             knobs = [knob(S, "pageknob%d" % i, (x, y, p["h"]), (0, 0, 0), "boost") for i, (x, y) in enumerate(p["knobs"])]
     bpy.context.view_layer.update()
     aim = (0, .005, .07)
     camera((0, -1.10, 4.3), aim, .40)
-    lights(aim, .6)
+    EXPOSURE[0] = -.3
+    lights(aim, .6, pool=0.0, rim=.35)
     setup_render()
     d = os.path.join(OUT, "pedals")
     os.makedirs(d, exist_ok=True)
@@ -569,14 +791,14 @@ def job_pedals():
             o.visible_camera = o.visible_glossy = False
     led_m = bpy.data.materials["page_led"].node_tree.nodes["Principled BSDF"]
     times = {"plate": render(os.path.join(d, "plate.png"))}
-    lb = box_of(tagged("led_at"), 70)
-    led_m.inputs["Emission"].default_value, led_m.inputs["Emission Strength"].default_value = (.10, 1.0, .20, 1), 6.0
-    times["led_on"] = render(os.path.join(d, "led_on.png"), lb)
+    lb = box_of(tagged("led_at"), 80)
+    led_m.inputs["Emission"].default_value, led_m.inputs["Emission Strength"].default_value = (.12, 1.0, .25, 1), 3.0
+    times["led_on"] = render(os.path.join(d, "led_on.png"), lb, bloom=True, soft=True)
     led_m.inputs["Emission Strength"].default_value = 0.0
     fs = [o for o in bpy.data.objects if o.name.startswith("pedal_footswitch")][0]
     fb = box_of(tagged("pedal_footswitch") + tagged("footswitch_fixed"), 24)
     fs.location.z -= .0022
-    times["footswitch_down"] = render(os.path.join(d, "footswitch_down.png"), fb)
+    times["footswitch_down"] = render(os.path.join(d, "footswitch_down.png"), fb, soft=True)
     fs.location.z += .0022
     ped = [o for o in bpy.data.objects if o.name.startswith("pedal") and o.type == "EMPTY" and o.parent and o.parent.name.startswith("board")][0]
     TABLE["plates"]["pedals"] = dict(file="pedals/plate.png", size=[W, H], knobStyle="boost",
