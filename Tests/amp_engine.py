@@ -121,8 +121,8 @@ def main():
     check('nothing on the heap in the audio thread', k['heapCalls'] == 0, k['heapCalls'])
     check('the Boost\'s knobs were moved with the Boost on', k['each'][0] == 'Boost', k['each'][0]); k['each'] = k['each'][1:]
     for e in k['each']:
-        check('%-9s to its top, its bottom and back: no step larger than 1.5 times the steady sound\'s' % e['name'], e['worstStepRatio'] <= 1.5, 'worst %.2f times, loudest %.3f' % (e['worstStepRatio'], e['loudest']))
-    check('fourteen settings, Input the first, each a number all the way', len(k['each']) == 14 and k['each'][0]['name'] == 'Input' and k['eachFinite'], len(k['each']))
+        check('%-12s to its top, its bottom and back: no step larger than 1.5 times the steady sound\'s' % e['name'], e['worstStepRatio'] <= 1.5, 'worst %.2f times, loudest %.3f' % (e['worstStepRatio'], e['loudest']))
+    check('fourteen settings, Input level the first, each a number all the way', len(k['each']) == 14 and k['each'][0]['name'] == 'Input level' and k['eachFinite'], len(k['each']))
     g = r['gate']
     check('the gate shuts out a tone 10 dB under where it opens, and switched off lets it through', g['switch'] == 'Gate on' and g['rmsShut'] * 30 < g['rmsOpen'], 'rms %.2e shut, %.2e open' % (g['rmsShut'], g['rmsOpen']))
     say('     all at once: largest step %.4f (steady tone %.4f, loudest moment %.3f)' % (k['stepDuring'], steady, k['peakDuring']))

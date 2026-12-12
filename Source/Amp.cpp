@@ -949,9 +949,11 @@ Processor::Processor (Library& l)
       library (l),
       impl (std::make_unique<Impl> (*this))
 {
-    auto input = level ("input", "Input", -12.0f, 12.0f, 0.0f);
+    // (shown as "Input level" and "Output level", the page's and the glossary's words, so the phones' list says the same;
+    //  the ids are `input` and `output`)
+    auto input = level ("input", "Input level", -12.0f, 12.0f, 0.0f);
     auto gate = level ("gate", "Gate", -90.0f, -20.0f, -70.0f);      auto gateOn = onOff ("gateOn", "Gate on", true);
-    auto output = level ("output", "Output", -24.0f, 12.0f, 0.0f);
+    auto output = level ("output", "Output level", -24.0f, 12.0f, 0.0f);
     auto boostOn = onOff ("boostOn", "Boost", false);                auto drive = knob ("drive", "Drive", 5.0f);
     auto tight = knob ("tight", "Tight", 3.0f);
     auto gain = knob ("gain", "Gain", 5.0f);                         auto bass = knob ("bass", "Bass", 5.0f);

@@ -105,7 +105,7 @@ def index_of(i, name): return next(p['i'] for p in params(i)['params'] if p['nam
 def value_of(i, name):
     p = params(i); at = [q['name'] for q in p['params']].index(name); return p['v'][at], p['t'][at]
 def set_param(i, name, v): lr.cmd(a='param', id=i, i=index_of(i, name), v=v, wait=0.3)
-def levels(i): return value_of(i, 'Input')[1], value_of(i, 'Output')[1]   # (as the phones read them)
+def levels(i): return value_of(i, 'Input level')[1], value_of(i, 'Output level')[1]   # (as the phones read them)
 def sound_of(settings):
     """the amp's settings without the two that are the player's and not a preset's: Input and Output level"""
     import re; return re.sub(r' (input|output)="[^"]*"', '', settings)
@@ -158,7 +158,7 @@ def main():
     for q in p['params']: groups.setdefault(q['group'], []).append((q['name'], q['kind']))
     say('        %s' % groups)
     check('the page is named %s' % NAME, p['plugin'] == NAME, p['plugin'])
-    check('Levels: Input, Gate, Gate on, Output', [n for n, _ in groups.get('Levels', [])] == ['Input', 'Gate', 'Gate on', 'Output'], groups.get('Levels'))
+    check('Levels: Input level, Gate, Gate on, Output level', [n for n, _ in groups.get('Levels', [])] == ['Input level', 'Gate', 'Gate on', 'Output level'], groups.get('Levels'))
     check('Pedals: Boost, Drive, Tight', [n for n, _ in groups.get('Pedals', [])] == ['Boost', 'Drive', 'Tight'], groups.get('Pedals'))
     check('Amp: Gain, Bass, Middle, Treble, Presence, Volume', [n for n, _ in groups.get('Amp', [])] == ['Gain', 'Bass', 'Middle', 'Treble', 'Presence', 'Volume'], groups.get('Amp'))
     check('Cab: Cab', [n for n, _ in groups.get('Cab', [])] == ['Cab'], groups.get('Cab'))
@@ -166,11 +166,11 @@ def main():
     set_param(G, 'Bass', 0.8); v, t = value_of(G, 'Bass')
     check('`param` sets a knob, and it reads as the knob\'s own number', abs(v - 0.8) < 0.001 and t == '8.0', (v, t))
     set_param(G, 'Bass', 0.5)
-    (v, t), a = value_of(G, 'Input'), ready(G)
+    (v, t), a = value_of(G, 'Input level'), ready(G)
     check('Input starts at 0 dB, and at 0 dB the settings do not hold it (they are what they were before the knob)', abs(v - 0.5) < 0.001 and t == '0.0 dB' and abs(a['input']) < 1e-6 and 'input=' not in a['settings'], (v, t, a['settings']))
-    set_param(G, 'Input', 0.75); (v, t), a = value_of(G, 'Input'), ready(G)
+    set_param(G, 'Input level', 0.75); (v, t), a = value_of(G, 'Input level'), ready(G)
     check('`param` sets Input from a phone: +6 dB, and the settings hold it', t == '6.0 dB' and abs(a['input'] - 6.0) < 1e-5 and ' input="6.00"' in a['settings'], (t, a['input'], a['settings']))
-    lr.cmd(a='ampInput', id=G, db=-4.5, wait=0.3); (v, t), a = value_of(G, 'Input'), ready(G)
+    lr.cmd(a='ampInput', id=G, db=-4.5, wait=0.3); (v, t), a = value_of(G, 'Input level'), ready(G)
     check('the test command sets it in dB, and the phones see it', t == '-4.5 dB' and abs(a['input'] + 4.5) < 1e-5 and ' input="-4.50"' in a['settings'], (t, a['input']))
     lr.cmd(a='ampInput', id=G, db=0, wait=0.3)
 
@@ -199,7 +199,7 @@ def main():
     set_param(G, 'Gain', 0.9); louder, _, _ = level_now(); set_param(G, 'Gain', 0.5)
     check('Gain, set from a phone, changes what is heard', abs(louder - with_cab) > 0.02 * with_cab, 'rms %.5f -> %.5f' % (with_cab, louder))
     amps(G); time.sleep(0.4); meter_zero = amps(G)['inputPeak']
-    set_param(G, 'Input', 1.0); hotter, finite, _ = level_now(); amps(G); time.sleep(0.4); meter_hot = amps(G)['inputPeak']; set_param(G, 'Input', 0.5)
+    set_param(G, 'Input level', 1.0); hotter, finite, _ = level_now(); amps(G); time.sleep(0.4); meter_hot = amps(G)['inputPeak']; set_param(G, 'Input level', 0.5)
     check('Input, set from a phone, changes what is heard (+12 dB into the amp sound)', finite and abs(hotter - with_cab) > 0.02 * with_cab, 'rms %.5f -> %.5f' % (with_cab, hotter))
     check('the amp\'s input meter reads the guitar before Input: the same at 0 dB and at +12 dB', meter_zero > 0.01 and abs(meter_hot - meter_zero) < 0.02 * meter_zero, (meter_zero, meter_hot))
 
@@ -221,7 +221,7 @@ def main():
     cab_sound(G, CAB)
 
     say('\n== 6. Saved, quit, launched')
-    set_param(G, 'Treble', 0.63); set_param(G, 'Boost', 1.0); set_param(G, 'Input', 0.75); set_param(G, 'Output', 0.5)   # (+6 dB in, -6 dB out)
+    set_param(G, 'Treble', 0.63); set_param(G, 'Boost', 1.0); set_param(G, 'Input level', 0.75); set_param(G, 'Output level', 0.5)   # (+6 dB in, -6 dB out)
     was = ready(G); level_was, _, _ = level_now()
     root = saved(); m = root.find('Member'); plugin = m.find('PLUGIN')
     check('the band\'s file names the plugin by our own format', plugin is not None and plugin.get('name') == NAME and plugin.get('format') == 'Live Room', plugin.attrib if plugin is not None else None)
@@ -237,7 +237,7 @@ def main():
 
     say('\n== 7. Scenes')
     lr.cmd(a='scene', n=-1, wait=1.0); first = ready(G)['settings']
-    amp_sound(G, A2); cab_sound(G, CAB2); set_param(G, 'Gain', 0.3); set_param(G, 'Boost', 0.0); set_param(G, 'Input', 0.5); set_param(G, 'Output', 0.75)   # (0 dB in, +3 dB out)
+    amp_sound(G, A2); cab_sound(G, CAB2); set_param(G, 'Gain', 0.3); set_param(G, 'Boost', 0.0); set_param(G, 'Input level', 0.5); set_param(G, 'Output level', 0.75)   # (0 dB in, +3 dB out)
     lr.cmd(a='scene', n=-1, wait=1.0); second = ready(G)['settings']
     check('two scenes kept, with different amp sounds, cabs and knobs', first != second and A2B in first and A2 in second and CAB2 in second)
     check('the first holds Input at +6 dB; the second, at 0 dB, does not hold it', ' input="6.00"' in first and 'input=' not in second, (first, second))
@@ -280,14 +280,14 @@ def main():
     check('the phones are told of it, and that the amp is on it, unedited', [q['name'] for q in p.get('presets', [])] == ['Test crunch'] and p.get('preset') == 0 and p.get('presetEdited') is False, (p.get('presets'), p.get('preset'), p.get('presetEdited')))
     text = open(lr.DATA + '/Amp presets/Test crunch.xml', encoding='utf-8').read(); was = levels(G)
     check('saved at %s in and %s out, the preset\'s file holds neither level (they are the player\'s), and holds the knobs' % was, was == ('6.0 dB', '-6.0 dB') and 'input=' not in text and 'output=' not in text and ' treble="6.30"' in text, text[-300:])
-    set_param(G, 'Input', 0.25); set_param(G, 'Output', 0.75); p = params(G); a = ready(G)
+    set_param(G, 'Input level', 0.25); set_param(G, 'Output level', 0.75); p = params(G); a = ready(G)
     check('Input and Output turned from a phone (-6 dB, +3 dB): the preset is not edited, and the player\'s settings hold them', p.get('presetEdited') is False and levels(G) == ('-6.0 dB', '3.0 dB') and ' input="-6.00"' in a['settings'] and ' output="3.00"' in a['settings'], (p.get('presetEdited'), levels(G)))
     set_param(G, 'Middle', 0.9); amp_sound(G, A2); p = params(G); edited = ready(G)['settings']
     check('a knob turned and another amp sound: edited', p.get('preset') == 0 and p.get('presetEdited') is True, (p.get('preset'), p.get('presetEdited')))
     lr.cmd(a='preset', id=G, n=0, wait=1.0); a = ready(G); p = params(G)
     check('the preset loaded from a phone: its settings and its amp sound, unedited', p.get('presetEdited') is False and a['amp']['id'] == A2B and abs(value_of(G, 'Middle')[0] - 0.5) < 0.001, (p.get('presetEdited'), a['amp']))
     check('and the preset moved neither level: still -6 dB in and +3 dB out', levels(G) == ('-6.0 dB', '3.0 dB') and params(G).get('presetEdited') is False, levels(G))
-    set_param(G, 'Input', 0.5); set_param(G, 'Output', 2 / 3)   # (the player turns both after the preset: 0 dB and 0 dB)
+    set_param(G, 'Input level', 0.5); set_param(G, 'Output level', 2 / 3)   # (the player turns both after the preset: 0 dB and 0 dB)
     q = places('editedback %d' % G); a = ready(G)
     check('Put my edited settings back (%s): the edited sound, every knob of it byte for byte, with its amp sound' % q['lastMove'],
           q['lastMove'] == 'back' and sound_of(a['settings']) == sound_of(edited) and abs(value_of(G, 'Middle')[0] - 0.9) < 0.001 and a['amp']['id'] == A2, a['settings'])

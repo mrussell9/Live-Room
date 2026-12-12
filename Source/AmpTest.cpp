@@ -708,7 +708,7 @@ String runOfflineTests (const File& folder, const File& report)
             with (other, a2);
             with (pedal, a2);
             boosted (pedal);
-            auto* knob = named (other.p, "Input");
+            auto* knob = named (other.p, "Input level");
 
             if (knob != nullptr)
                 knob->setValueNotifyingHost (0.75f);
@@ -720,7 +720,7 @@ String runOfflineTests (const File& folder, const File& report)
             {
                 knob->setValueNotifyingHost (knob->getDefaultValue());
                 o->setProperty ("zeroThroughTheHost", (double) dynamic_cast<AudioParameterFloat*> (knob)->get());
-                named (pedal.p, "Input")->setValueNotifyingHost (knob->getDefaultValue());
+                named (pedal.p, "Input level")->setValueNotifyingHost (knob->getDefaultValue());
             }
 
             const auto first = fromRest (plain, 1.0, 0.2f), second = fromRest (other, 1.0, 0.2f), third = fromRest (pedal, 1.0, 0.2f);
@@ -732,13 +732,13 @@ String runOfflineTests (const File& folder, const File& report)
         }
 
         Rig fresh (library);
-        auto* input = dynamic_cast<AudioParameterFloat*> (named (fresh.p, "Input"));
+        auto* input = dynamic_cast<AudioParameterFloat*> (named (fresh.p, "Input level"));
         o->setProperty ("there", input != nullptr);
         o->setProperty ("freshSettings", fresh.p.createState()->toString (text));
 
         if (input != nullptr)
         {
-            const auto inputOf = [] (Rig& rig)   { return dynamic_cast<AudioParameterFloat*> (named (rig.p, "Input")); };
+            const auto inputOf = [] (Rig& rig)   { return dynamic_cast<AudioParameterFloat*> (named (rig.p, "Input level")); };
             const auto setDb = [&inputOf] (Rig& rig, float db)
             {
                 auto* p = inputOf (rig);
@@ -749,7 +749,7 @@ String runOfflineTests (const File& folder, const File& report)
             o->setProperty ("first", fresh.p.getParameters()[0] == input);
             o->setProperty ("lowest", input->range.start);
             o->setProperty ("highest", input->range.end);
-            o->setProperty ("startsAt", input->convertFrom0to1 (named (fresh.p, "Input")->getDefaultValue()));
+            o->setProperty ("startsAt", input->convertFrom0to1 (named (fresh.p, "Input level")->getDefaultValue()));
             o->setProperty ("reads", input->getCurrentValueAsText());
             o->setProperty ("unit", input->getLabel());
 
@@ -907,8 +907,8 @@ String runOfflineTests (const File& folder, const File& report)
                 };
 
                 const auto floatOf = [] (Rig& r, const String& name)   { return dynamic_cast<AudioParameterFloat*> (named (r.p, name)); };
-                const auto setOut = [&floatOf] (Rig& r, float db)      { auto* q = floatOf (r, "Output"); q->setValueNotifyingHost (q->convertTo0to1 (db)); };
-                const auto levels = [&floatOf] (Rig& r)                { return var (Array<var> { (double) floatOf (r, "Input")->get(), (double) floatOf (r, "Output")->get() }); };
+                const auto setOut = [&floatOf] (Rig& r, float db)      { auto* q = floatOf (r, "Output level"); q->setValueNotifyingHost (q->convertTo0to1 (db)); };
+                const auto levels = [&floatOf] (Rig& r)                { return var (Array<var> { (double) floatOf (r, "Input level")->get(), (double) floatOf (r, "Output level")->get() }); };
                 const auto gainOf = [&floatOf] (Rig& r)                { return (double) floatOf (r, "Gain")->get(); };
 
                 auto edited = true;
