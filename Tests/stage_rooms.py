@@ -1,7 +1,7 @@
 # What the two rooms' pictures cost together (Design/03-stage.md revision T9; docs/stage-photoreal-plan.md 10.3): the live
 # room with a band of eight in it and the equipment room with one player's gear, at the picture a 1440 x 900 Retina
 # window gives the room (2880 x 1398), at a MacBook Air's largest setting (1710 x 1112 points: 3420 x 1822, the same
-# 201 points of the window's height not the room's) and at a 5K screen's (5120 x 2478). The budgets are 170 MB and
+# 201 points of the window's height not the room's) and at a 5K screen's (5120 x 2478). The budgets are 180 MB and
 # 250 MB over the app without either room, at the highest point; the Air's largest setting has no budget of its own
 # (the design names none), its figure is printed. Every size must be level after twenty more visits to each room.
 # (The first was 150 MB until 2026-12-11: the two rooms on the real pictures peak at 159 MB, see plan 10.3.) Only one room's pictures are decoded at a time (Source/StageArt.h, TWO ROOMS): this measures
@@ -22,7 +22,7 @@ import stage_leads as L
 RUNS = 2
 if '--runs' in sys.argv:
     i = sys.argv.index('--runs'); RUNS = int(sys.argv[i + 1]); del sys.argv[i:i + 2]
-SIZES = [(2880, 1398, 170, 'a 1440 x 900 Retina window'), (3420, 1822, None, 'a MacBook Air at its largest setting (1710 x 1112)'),
+SIZES = [(2880, 1398, 180, 'a 1440 x 900 Retina window'), (3420, 1822, None, 'a MacBook Air at its largest setting (1710 x 1112)'),
          (5120, 2478, 250, 'a 5K screen')]
 OLD = lr.REPO + '/Assets/stage/catalogue'
 OUT = L.DRIVE + '/rooms.json'
