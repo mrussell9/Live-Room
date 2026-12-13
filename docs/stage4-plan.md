@@ -248,7 +248,7 @@ Each step builds in `build-drums`, runs its own tests once, and is committed on 
 
 | | Step | What is read |
 |---|---|---|
-| R1 | M1 | The removal in `StudioMix::renderTrack` (nothing else in the block may move; the ramp from `st.gainL/R` must still start right on the first block and after a flush). K1 in `tracksFor` and `addOutputTracks`; K3 in `finishRecording` and `recover` (`takeLevelFor`, `Project::takeLevel`, `levelUntouched`). No migration to read: it was dropped |
+| R1 | M1 | The removal in `StudioMix::renderTrack` (nothing else in the block may move; the ramp from `st.gainL/R` must still start right on the first block and after a flush). K1 in `tracksFor` and `addOutputTracks`; K3 in `finishRecording` and `recover` (`takeLevelFor`, `Project::takeLevel`, `levelUntouched`). No migration to read: it was dropped. **Done 2026-12-13: safe, nothing to change** (`docs/realtime-rules.md` section 3.5) |
 | R2 | M2 | A snapshot swapped while taps capture; that `setTrackMix` is the only edit let through; autosave during a take against the journal. No audio-thread code is expected to change: if audio-engine finds it must, that change is reviewed before it is committed |
 | R3 | M3, M4, M5 | That "doubled", the Song master, the solo rule and the take heard alone all reach the audio thread only as an ordinary snapshot. The master at rest gives the same samples |
 | R4 | V3, V6 | One reader for each track's peak |
@@ -280,7 +280,7 @@ Not drawn, not built:
 
 ## 7. Questions for the owner
 
-Answered 2026-12-13, except 4. Each keeps its question, so the reasoning stays on record.
+Answered 2026-12-13 (4: no objection, so it stands as built). Each keeps its question, so the reasoning stays on record.
 
 1. **A band's tracks follow the room from take to take until the Song mixer touches them (K3).** The simpler rule is "only when the track is first made", but then take 2 plays back with take 1's balance. Is K3 right?
    - **Decided (owner, 2026-12-13): yes.** At each band take a wet track picks up the player's current Main mix level and pan again, as long as its level and pan are still the ones it last took. Once the Song mixer has touched the track, its own setting wins. Built in M1.
@@ -289,6 +289,6 @@ Answered 2026-12-13, except 4. Each keeps its question, so the reasoning stays o
 3. **Record take is one rule on every tab:** with a track left armed in the Studio, R on the Stage records that track and the button says "1 track". The other way is that the Stage and Mixes always record the band.
    - **Decided (owner, 2026-12-13): the other way.** "Record from the stage should always record all armed members in the stage as a 'Full Band recording'. Added tracks from the studio should not be recorded with stage recording since they are not part of the band itself." R and Record take on the Stage, the Mixes tab and the phone always mean `recordBand()`, whatever is armed in the Studio; only the Studio's own Record take names a target and records the armed tracks. Section 1.3 is corrected; it is **M2's** to build (and step S's for the Stage and Mixes toolbars), not M1's.
 4. **Through one Main mix output a panned recording is up to 6 dB quieter.** Accept, or ask for the centre there (message-thread work, later).
-   - **Not answered yet.** Built as the plan had it: left as it is.
+   - **Accepted as it is (the owner was asked and did not object, 2026-12-13).** Built as the plan had it. `docs/architecture.md` section 3 records it as a known consequence.
 5. **After the redesign is installed, going back to an older build plays migrated songs with the player's level applied twice.** A copy of each song as it was is kept beside it. Enough?
    - **Falls away with the migration (answer 2):** nothing is migrated and no copy is kept. What is left of it: an older build plays a song recorded after M1 with the player's level applied twice, until the newer build is back (section 1.1).
