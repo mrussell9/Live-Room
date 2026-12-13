@@ -531,6 +531,8 @@ An added pedal is a `.nam` file made from a real pedal, played before the amp so
 
 **What the numbers are.** Every cost is 5a's, measured there on a busy Mac with made-up sounds. Nothing was measured for this section, nothing was downloaded, and no real pedal file has been played. Where a figure is a starting value it says so.
 
+**The owner's answers (2026-12-12), after reading section 14:** the Boost can be moved and taken off (section 2); a preset holds the board (7.3); paint comes from a set of about twelve tried paints, not any colour (section 10; `Design/07-built-in-amp.md` A17.6 has the twelve to try); and deleting a saved pedal is in the first version ("Yes, from the start"), with a warning when a board, a preset or a scene still uses it (7.5). Section 14a lists what is answered and what is still open.
+
 **Order of work.** Transpose (5c) is being wired into `Amp.cpp` now (T3). The engine part of this section starts after T3 and its review (T4) are in: both cut the same loop in `Impl::piece` and touch the same lists of settings.
 
 ### 1. The decisions in one page
@@ -544,7 +546,8 @@ An added pedal is a `.nam` file made from a real pedal, played before the amp so
 7. **Saved pedals are the band's**, like amp sounds and presets: `<data folder>/Pedals/`, each file under its fingerprint, with the look beside it. A player's board is part of the amp's settings, so it is in the band's file, scenes, kept settings, saved players and presets with no new code path.
 8. **A preset holds the board.** A pedal in front of the amp is part of the sound.
 9. **A pedal that is not on this Mac is passed by, not silence**, as a missing cab is.
-10. **Phones** switch and turn the pedals from the first build through the list they already have. Making, adding and removing pedals is the computer's.
+10. **Phones** switch and turn the pedals from the first build through the list they already have. Making, adding, removing and deleting pedals is the computer's.
+11. **A saved pedal can be deleted** (7.5). It is taken off every board that has it, at once, never during a take; presets, scenes and other stored settings that name it are left as they are and play without it, as for a pedal that is missing.
 
 The trades, said plainly. Stability over freedom: a per-player cap and a band-wide count, because one player's pedals must never cost the band a dropout. Simplicity over speed: a change to the board builds every pedal on it again (tens of milliseconds on the loader thread) rather than keeping some and tracking which. Honesty over likeness: a pedal's knobs are ours and few; the real pedal's own knobs were fixed when the file was made.
 
@@ -682,7 +685,7 @@ Reused whole from 2.5 and 5a: the loader thread, the three slots, the 10 ms down
 
 ```
 <Pedals>
-  <Pedal id="(sha-256)" name="Green Drive" colour="3E7D4A" knobs="drive,tone" knobStyle="black" light="green" cost="2.71" gear="pedal">
+  <Pedal id="(sha-256)" name="Green Drive" paint="racing-green" knobs="drive,tone" knobStyle="black" light="green" cost="2.71" gear="pedal">
     <File id="(sha-256)"/>
   </Pedal>
 </Pedals>
@@ -692,13 +695,13 @@ Reused whole from 2.5 and 5a: the loader thread, the three slots, the 10 ms down
 |---|---|
 | **Name** | Starts as the file's own name (the `name` in its metadata, which `loadNam` already reads), else the file's name on disk. Printed on the pedal |
 | **Knobs** | Which of Drive, Tone and Blend it has. Level always |
-| **Colour** | The paint, as a colour (section 10) |
+| **Paint** | One of the set of tried paints (section 10), kept by its id in the set, not as a colour: a paint tuned later in the art's table changes every pedal that has it, and its ink comes with it. A paint is never taken out of the table once pedals may have it; an id the table does not know is drawn in the table's first paint |
 | **Knob style**, **light colour** | From the short lists the art has (section 10) |
 
 - **The pedal is its file:** its id is the file's fingerprint. The same file is never two pedals ("The band has this pedal already, as Green Drive."), and Find the file... knows the right file by its contents, as for amp sounds.
 - **Everything but the file can be changed later** (name, colour, knobs, style): `Library::updatePedal`. It changes no file and no settings, and every page looks again (`version()`).
 - **Saved pedals are the band's:** every player's page lists them, in the order they were made, the Boost first.
-- **Taking a pedal off a board never deletes it.** Deleting a saved pedal is not in the first build, as Remove from the list is not built for amp sounds; both need the same answer to "who still uses it" (boards, presets, scenes) and should be built together.
+- **Taking a pedal off a board never deletes it.** Deleting a saved pedal is its own act, from the list of saved pedals: 7.5.
 - Pedals' files are the band's data and never enter the repository, as amp sounds (8a).
 
 **7.2 Where a board is kept.** In the amp's settings (5.4), so everywhere a plugin's settings already go, with no new code path: the band's file (`Engine::writeMember`), scenes, the settings an instrument keeps for a plugin it has had (`Member::kept`), saved players, "Put my edited ... back", and the dry take played through the amp again one day. A scene recalled with the same board loads nothing; with another board it is one dip.
@@ -715,6 +718,34 @@ Reused whole from 2.5 and 5a: the loader thread, the three slots, the 10 ms down
 - **Find the file...** takes the right file by its fingerprint and nothing else. The look is gone with the index: the pedal comes back under its saved name, with the knobs its settings hold, in a plain starting look, and the maker's flow opens on it for the rest.
 - A file that is there and cannot be read: "could not be read", passed by, as for a cab.
 
+**7.5 Deleting a saved pedal** (the owner, 2026-12-12: "Yes, from the start", with a warning if a board or a preset still uses it; `Design/07-built-in-amp.md` A17.7 has the sheet and its words).
+
+The ux-designer proposed: taken off every board that has it at once, never during a take, presets and scenes then showing it as missing. **That rule is used as proposed. It is safe**, for the reasons under "Why" below.
+
+- **`Library::removePedal (id)`**, message thread. It answers no, and does nothing, for the Boost (built in, not a file), for an id the library does not have, and while the band is recorded or counted in.
+- **What it does, in this order, in one call:**
+  1. **Every amp in the band that has the pedal on its board now has it taken off**, by the ordinary change of a board (section 4): one dip for each of those players, the other pedals on their boards keep their places and settings, the room goes back to the band, `shape()` goes up so a phone's card for it goes. The library knows every amp (each tells it what it plays, 3.3), so no other part of the app has to find them.
+  2. **The pedal leaves the index**, which is written at once; `version()` goes up, so every page's list drops it.
+  3. **Live Room's copy of the file is deleted by a job put at the end of the loader's queue.** Every load asked for before it, which might still read the file, has then finished; none asked for after it can name the file, because the library no longer finds the pedal and answers "not on this Mac" on the message thread before any file is opened. The player's own file is never touched.
+- **Everything stored that names the pedal is left exactly as it is:** presets, scenes, the settings an instrument keeps for a plugin it has had, saved players. When one of them is brought back the pedal is in its place on the board, **passed by**, shown as missing (7.4). Nothing is rewritten: a deletion must not go through the band's presets and scenes changing them, and because they still name the file by its contents, bringing the file back mends all of them at once.
+- **Bringing it back:** Find the file... on a missing pedal, or simply adding the same file again as a new pedal. The fingerprint is the same, so every preset and scene that named it plays with it again. Its look went with the index entry: it comes back in a plain starting look for the maker to set (7.4).
+- **It cannot be undone**, and the Studio's undo does not reach it (as it does not reach an amp sound added or a preset saved).
+- **Afterwards:** a player who had it on their board and is on a preset reads "edited" (the preset still holds the pedal, the board does not). The knob settings the pedal had on those boards are gone with it; the ones in presets and scenes are kept.
+
+**Why off every board now, and not left there.** A board is built whole from the library each time it changes (section 4). A deleted pedal left on a board would go on playing from the model already built, until that player next moved or added anything, and would then fall silent as "missing" at a moment that has nothing to do with the deletion. A sound must change when the person changes it. So it has to change now, and of the two ways (off the board, or left as a grey outline on other players' boards) off is the one that leaves nothing behind that those players did not cause. **Why it is safe on the audio thread:** nothing new happens there. The boards lose the pedal through the same hand-over as any change, the model that was playing leaves through `outgoing` and is freed by the loader, and the audio thread holds models, never files. **Why never during a take:** each of those players would be recorded with a dip and a changed sound that somebody else caused; and it keeps one rule with the page's Edit.
+
+**`Library::pedalUsers (id)`** gives three lists, for the sheet's sentence and for the warning before a knob is taken off (5.4):
+
+| List | From |
+|---|---|
+| **Boards**: the players whose board has it now, by player and instrument | The library's own count of what every amp plays (3.3) |
+| **Presets** that hold it, by name | The files in `Amp presets` (read each time: there are few, and they are small) |
+| **Scenes** that hold it, by name | The engine: scenes are the band's file, which the library cannot see. `Engine` gives the library one function for this when it makes it (it walks `Engine::scenes` and reads the board out of each amp's settings with `amp::pedalsIn (settings)`), as the page is given `recording`. With no engine (the offline check) there are no scenes |
+
+Not listed, as the ux-designer proposed: the settings an instrument keeps for a plugin it has had, and saved players. They cannot be named in a sentence a player would follow ("the Tone King settings Yash's electric kept"), and they behave as the rest: the pedal is passed by and shown missing when they come back.
+
+- **An add of the same file caught half-way by a delete** (a job for it already in the loader's queue): the library takes a new pedal into the index only if its file is there when the job reports back, so the worst is that the add has to be made again.
+
 ### 8. The phones
 
 No new command in the first build. `docs/protocol.md` section 7 has the planned fields.
@@ -722,7 +753,7 @@ No new command in the first build. `docs/protocol.md` section 7 has the planned 
 - **The list a phone already draws works as it is.** A place's parameters appear when a pedal stands in it and go when it leaves (5.3). The page files parameters by group, and a group inside a group becomes a card under its section (`Assets/remote.html`, read, not run): Pedals shows a card "Boost" and a card for each pedal under its name, with On and its knobs. `param` switches and turns them; `/values` carries them.
 - **`shape`, needed before any of this reaches a phone** (companion-sync and mobile-app, a small change): the page asks for the list again only when the plugin or the count of parameters changes. A pedal swapped for another with as many knobs changes neither, and the page would show the new pedal's values under the old one's words. `/values` and `/params` gain `shape` (the amp's `shape()`; 0 for every other plugin), and the page loads the list again when it changes.
 - **`board` in `/params`,** for the phone's own amp page (phase 6): the board in order, each entry with its name, colour, whether it is the Boost, its state (playing, missing, no room) and the parameter numbers of its switch and knobs. Until that page exists the cards are in the order of the places, the Boost first, which after a move is not the board's order. Accepted.
-- **Who may change what.** A pedal's switch and knobs: the player, from their phone, as every parameter of their sound. What is on a board and in what order, and making, changing and saving pedals: the computer only, for now (as "Adding sounds is the computer's", Design/07 A11). A later phone command to put a saved pedal on a board is its own decision.
+- **Who may change what.** A pedal's switch and knobs: the player, from their phone, as every parameter of their sound. What is on a board and in what order, and making, changing, saving and deleting pedals: the computer only, for now (as "Adding sounds is the computer's", Design/07 A11). A later phone command to put a saved pedal on a board is its own decision.
 
 ### 9. What the page must be able to ask and do
 
@@ -736,7 +767,8 @@ The screens are the ux-designer's. The engine gives the page these, all on the m
 | List saved pedals | `Library::pedals()`, `findPedal (id)`, `version()` |
 | Check a file a player chose, before the maker's flow | `Library::checkPedal (file, done)`: on the loader thread, nothing copied; the answer has ok or one refusal sentence, the name the file gives itself, what the file says it is, its cost, whether the band has it already and under what name |
 | Save a new pedal | `Library::addPedal (file, look, done)`: checks, copies in under its fingerprint, writes the index |
-| Change a saved pedal | `Library::updatePedal (id, look)`; `Library::pedalUsers (id)`: the players whose boards have it now and the presets that hold it, for the sentence before a knob is taken off |
+| Change a saved pedal | `Library::updatePedal (id, look)`; `Library::pedalUsers (id)`: the players whose boards have it now, the presets and the scenes that hold it (7.5), for the sentence before a knob is taken off |
+| Delete a saved pedal | `Library::pedalUsers (id)` for the sheet's sentence; `Library::removePedal (id)` (7.5), which answers no during a take. **"Delete from saved pedals..." is not drawn before both exist** |
 | Turn a knob, press a switch | The parameters, as the Boost's today (`setValueNotifyingHost` inside a gesture); `amp::pedalKnobWords (kind, value)` for the help line ("Level 6.5 · +3.6 dB") |
 | Bring back a missing pedal | `Library::addPedal` with the chosen file, refused unless its fingerprint is the missing one; the knobs to start from come from the board entry |
 | Try a pedal without room again | `Processor::tryBoardAgain()` |
@@ -775,7 +807,7 @@ For the ux-designer and the stage-artist. The owner's rules: gear is photoreal a
 - **One camera, straight down, with no perspective** (or a lens so long that it makes no difference), for the floor and every body. The present plate's camera has a lens; a body rendered under it in the middle of the frame is wrong at the row's ends. With no perspective one set of layers is right in every place.
 - **The Boost goes through the same pipeline** (the two-knob layout in its own fixed paint, "Boost" printed by the page), so that it stands in the row exactly as the others. The owner has approved how the Boost looks now: the new one is shown beside the old before anything else is rendered (step P2).
 - No maker's name, logo or recognisable trade dress on the enclosure, as everywhere.
-- **Colours.** The arithmetic is right for any colour. Whether the maker picks from a set of paints tried in this light or any colour at all is for the ux-designer and the owner (section 14).
+- **Colours: a set of about twelve tried paints** (the owner, 2026-12-12). The arithmetic is right for any colour; the set is so that every pedal looks like painted metal in this light and every printed name can be read. The twelve to try, with the ink for each, are in `Design/07-built-in-amp.md` A17.6; the stage-artist keeps or replaces each at P2 and the owner sees all of them rendered. The set is a table in `page.json` (id, name, colour, ink), the art's to tune; a pedal names its paint by id (7.1). The Boost keeps its own paint, which is not in the set.
 - **Size.** Greys compress well: about half a megabyte for a layout's layers and one to one and a half for a knob strip (the Boost's is 1.4 MB), so about 5 MB in all. The stage-artist states the real figure, and the owner approves it, before it goes in. `Assets/amp` is 14 MB today and is not in git.
 - **Until the layers exist, no added pedal is drawn anywhere.**
 
@@ -797,6 +829,7 @@ All in `Tests/`, in the manner of the amp's. Pedal files are made by `Tests/amp_
 - **Settings:** the starting board writes no `<Board>` and old settings come back the same bytes; a board of three there and back byte for byte, order kept; settings without `<Board>` take the pedals off; a hidden knob is at rest and not written; a pedal not in the library keeps its attributes byte for byte, is passed by, and plays once its file is added; a scene with the same board loads nothing (the count of swaps).
 - **Presets:** a preset holds the board; a switch, a knob, a move each read "edited"; an old preset puts the Boost alone back; Put my edited back brings the board back; Input level, Output level and Transpose are left as now.
 - **Parameters:** the fifteen are there; hidden ones are not automatable and at rest; a place's group has the pedal's name; `shape()` goes up on every such change; `input` first, `cabOn` last.
+- **Deleting a saved pedal** (7.5): with nothing using it, the index entry and the file are gone; with two amps holding it, both boards lose it in one dip each and keep their other pedals and settings, the room is given back, no model is left alive; settings kept aside that name it still name it byte for byte, load with it passed by, and play it again once the same file is added; the Boost and an unknown id are refused; deleted while a board that names it is being built, twenty times: nothing is read after the file has gone, nothing is left alive; `pedalUsers` names the boards and the presets.
 - **A pedal gone wrong** (output not finite): passed by, counted, the instrument still heard.
 - **44.1 kHz and back:** the board is built again, nothing left alive.
 - **Costs:** one amp with three pedals of each kind, and six such amps, flat out; the time from a board's request to its dip.
@@ -804,9 +837,9 @@ All in `Tests/`, in the manner of the amp's. Pedal files are made by `Tests/amp_
 
 **`Tests/amp_heap.py`** is about the kinds Core has and does not change: a pedal goes through `loadNam`, the one door, and is refused or played by the same list. It is run again whenever Core's pin moves.
 
-**`Tests/amp_band.py`** (one muted test copy): a pedal made and put on a board by the test commands; `/params` shows its card under its name with its knobs, an empty place shows nothing, `param` presses and turns it, `param` on a hidden parameter does nothing; `shape` changes when a pedal is swapped for one with as many knobs; heard on and off; saved, quit and launched: the same bytes, the same board playing; two scenes with different boards, each way, and the same scene twice loads nothing; during a pretended take; No plugin and back, a saved player, kept settings; a preset from a phone brings its board, "edited", Put my edited settings back; a pedal's file taken away: heard without it, the sentence, found again by its contents; a band take, wet with the pedal and dry without; six amps each with three pedals at the limit: no late block more than without them; `graphLatency` unchanged; `Pedals/index.xml` as written.
+**`Tests/amp_band.py`** (one muted test copy): a pedal made and put on a board by the test commands; `/params` shows its card under its name with its knobs, an empty place shows nothing, `param` presses and turns it, `param` on a hidden parameter does nothing; `shape` changes when a pedal is swapped for one with as many knobs; heard on and off; saved, quit and launched: the same bytes, the same board playing; two scenes with different boards, each way, and the same scene twice loads nothing; during a pretended take; No plugin and back, a saved player, kept settings; a preset from a phone brings its board, "edited", Put my edited settings back; a pedal's file taken away: heard without it, the sentence, found again by its contents; a saved pedal deleted by the test command: `pedalUsers` names the board, the preset and the scene first; the board loses it, the scene and the preset then show it missing and play without it, the same after quit and launch, and adding the file again mends both; refused during a pretended take, with nothing changed; a band take, wet with the pedal and dry without; six amps each with three pedals at the limit: no late block more than without them; `graphLatency` unchanged; `Pedals/index.xml` as written.
 
-**`Tests/amp_page.py`** (the ux-designer's page, with qa-tester): Edit; the outline with its +; a saved pedal picked; a file added through the maker's flow with the name the file gives itself; the paint's pixels are the colour times the light within a few levels, for a dark, a bright and a middle colour; the name printed; knobs where the table says, each turning its own parameter; each pedal's light and footswitch; taking off, moving, the fourth place; a full board offers no outline; "no room" in its words; a missing pedal as the outline with its name and Find the file...; Edit grey during a pretended take; a board put together by a scene while the page is open. Every picture the test writes is looked at.
+**`Tests/amp_page.py`** (the ux-designer's page, with qa-tester): Edit; the outline with its +; a saved pedal picked; a file added through the maker's flow with the name the file gives itself; the paint's pixels are the colour times the light within a few levels, for a dark, a bright and a middle colour; the name printed; knobs where the table says, each turning its own parameter; each pedal's light and footswitch; taking off, moving, the fourth place; a full board offers no outline; "no room" in its words; a missing pedal as the outline with its name and Find the file...; Delete from saved pedals... with its sentence naming a board, a preset and a scene, the boards losing the pedal, and grey during a pretended take; the twelve paints, each with its name readable; Edit grey during a pretended take; a board put together by a scene while the page is open. Every picture the test writes is looked at.
 
 **`Tests/umc_six_amps.py`** (qa-tester, on the band's interface, with the owner's OK for the time on it; step P7): six amps at 64 samples with Superior Drummer, boards filled to the band's limit, footswitches pressed and a scene that changes boards every few seconds, ten minutes: late blocks, the slowest block. It sets `bandRoom`.
 
@@ -818,7 +851,7 @@ All in `Tests/`, in the manner of the amp's. Pedal files are made by `Tests/amp_
 |---|---|---|
 | P1 | The design: Edit, the outline, picking a saved pedal, the maker's flow (name, knobs, colour, style, light), a pedal without room, a missing pedal, the words and the glossary. A new part of `Design/07-built-in-amp.md` and its mockup (layout and words only: no stand-in pedal is shown to the owner). Then the beginner-advocate's review | ux-designer, beginner-advocate |
 | P2 | The art's proof, alongside P1: the floor, the two-knob body's layers, the Boost through the new pipeline beside the present one, and one body in three colours with a name printed, put together by a small script as the page will. **The owner sees it and says yes before the other layouts are rendered** | stage-artist, then the owner |
-| P3 | The engine, after 5c's T3 and T4: the library's pedals, the checks, the cost kept, the band's count; the pool of parameters and `shape()`; the settings and presets; the `Board`, its slot, the stages, the one dip; the test commands; `--test-amp`, `amp_engine.py`, `amp_band.py`. Nothing is seen by a player: with no page and no art, only a test command can put a pedal on a board | plugin-host |
+| P3 | The engine, after 5c's T3 and T4: the library's pedals, the checks, the cost kept, the band's count, `removePedal` and `pedalUsers` (7.5); the pool of parameters and `shape()`; the settings and presets; the `Board`, its slot, the stages, the one dip; the test commands; `--test-amp`, `amp_engine.py`, `amp_band.py`. Nothing is seen by a player: with no page and no art, only a test command can put a pedal on a board | plugin-host |
 | P4 | The real-time review against `docs/realtime-rules.md` section 8; the docs brought up to date (rules 1, 3 and 3.4; `architecture.md` 6 and 8; this section's "as built") | architect |
 | P5 | `shape` and `board` in `/values` and `/params`, the page asking again on `shape`; `docs/protocol.md`; a test with two phones | companion-sync, mobile-app, qa-tester |
 | P6 | The rest of the art (four layouts, knob styles, the table), then the page: the board, Edit, the maker's flow, the cards; `Tests/amp_page.py`; the beginner-advocate's last pass | stage-artist, ux-designer (plugin-host wires), qa-tester, beginner-advocate |
@@ -829,10 +862,10 @@ P1 and P2 can start now. P3 waits for Transpose's T3 and T4. P5 must be in befor
 ### 13. Not built now
 
 - The stepped knob over several files of one pedal (5.1). The next step.
-- Deleting a saved pedal (7.1).
 - Pedals after the amp (delay, reverb: phase 8, our own processing, not files).
 - A phone putting pedals on and off a board, or making one (section 8).
-- Free words on a knob; any knob beyond the four.
+- Free words on a knob; any knob beyond the four. A free colour: paint is from the set.
+- Undoing the deletion of a saved pedal.
 - More than three added pedals for a player.
 - A pedal at any rate but 48 kHz (the amp plays only there).
 - The amp's pedals in the rooms' pictures: the room goes on showing one generic pedalboard (3.2).
@@ -843,14 +876,22 @@ P1 and P2 can start now. P3 waits for Transpose's T3 and T4. P5 must be in befor
 1. **A real pedal file is needed**, and nobody but the owner can bring one: a `.nam` made from a pedal, ideally one of the newer kind with two sizes and one older, for the listening below and for P6. Nothing is downloaded without a yes.
 2. **Hear the smaller size** (3.4). A two-size pedal file plays at its smaller size, for a fifth of the cost. If that is heard as a loss, pedals play at Full, and a band of six then has room for about five pedals between them, not eighteen.
 3. **Three added pedals for a player, four places with the Boost.** And the band's limit, 30 for now, is set by a measurement on the interface (P7), which needs time on it.
-4. **The Boost can be moved and taken off**, like any pedal. Say if it should stay where it is instead.
-5. **A preset holds the pedals** (7.3), where Input level, Output level and Transpose stay with the player. Say if the board should stay with the player too.
+4. **Answered (14a):** the Boost can be moved and taken off, like any pedal.
+5. **Answered (14a):** a preset holds the pedals (7.3); Input level, Output level and Transpose stay with the player.
 6. **Four knobs, fixed words:** Level always, and any of Drive, Tone, Blend. A knob that steps between several files of the same pedal at different settings is the next thing after this, not in the first build.
 7. **A pedal whose file is missing is passed by** and the player is heard without it, with a line saying so. Say if it should be silence, as a missing amp sound is.
-8. **Colours:** any colour, or a set of paints tried in the page's light. The pictures work either way.
+8. **Answered (14a):** paint is from a set of about twelve tried paints. Still the owner's: to see the twelve rendered at P2 before the list is final.
 9. **The pictures' look and size** (P2, about 5 MB), before the rest is rendered. And that the Pedals plate's camera loses its perspective so that one pedal picture is right in every place.
-10. **Deleting a saved pedal is not in the first build.** Say if it is wanted at once.
+10. **Answered (14a):** deleting a saved pedal is in the first version (7.5).
 11. **Edit is grey during a take.** Footswitches, knobs, scenes and presets still work.
+
+### 14a. The owner's answers (2026-12-12)
+
+- **The Boost is movable and removable** (item 4).
+- **Presets hold the board** (item 5).
+- **Paint comes from a set of about twelve tried paints** (item 8), not a free colour.
+- **Deleting a saved pedal is in the first version** (item 10): "Yes, from the start", with a warning if a player's board or a preset still uses it. The rule is 7.5: off every board at once, never during a take; presets, scenes and other stored settings keep naming it and show it as missing. The warning also names scenes.
+- **Still open:** a real pedal file (1), the smaller size by ear (2), three pedals and the time on the interface (3), the four knobs and the stepped knob next (6), a missing pedal passed by and not silence (7), the pictures' look and size and the camera (9), Edit grey during a take (11).
 
 ## 6. Risks
 
