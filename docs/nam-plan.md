@@ -559,7 +559,7 @@ The trades, said plainly. Stability over freedom: a per-player cap and a band-wi
 - **Before the gate closes.** The gate's gain is applied after the amp sound, so it also closes on whatever hiss the pedals add. Nothing new is needed.
 - **Before Gain and the amp sound**, as pedals stand before an amp. A pedal hits the amp harder or softer, and the amp sound answers as the amp would.
 - **The Boost is one stage among the others.** Before an overdrive it drives the pedal and takes the boom out before the pedal clips; after it, it lifts what goes into the amp. Both are what players do with a real boost, and both cost the engine the same. One rule for every pedal on the page (move it, take it off) is also easier for a beginner than one pedal that cannot be touched.
-- **Taking the Boost off** switches it off (`boostOn` to off) and takes it out of the order; its Drive and Tight stay as they were for when it is put back. Put back, it comes back off.
+- **Taking the Boost off** switches it off (`boostOn` to off) and takes it out of the order; its Drive and Tight stay as they were for when it is put back. Put back by a person, it comes back switched on, as every pedal a person puts on the board does (section 6; `Design/07-built-in-amp.md` A17).
 - **A pedal may be on a board once.**
 - **The takes.** The dry take is tapped before the amp, so it has no pedals in it; the wet take has them. Nothing changes.
 - **With no amp sound chosen** the pedals are heard through the tone controls and the cab, as the Boost is today.
@@ -674,7 +674,7 @@ Reused whole from 2.5 and 5a: the loader thread, the three slots, the 10 ms down
 ### 6. The footswitch and the light
 
 - Each added pedal has a switch, `p<n>On`, as the Boost has `boostOn`: an ordinary parameter, so the page, a phone, a scene and a preset all set it the same way, and it can be changed during a take.
-- **A pedal put on the board by a person comes on.** Brought by settings, it is as the settings say.
+- **A pedal put on the board by a person comes on, the Boost included.** Brought by settings, it is as the settings say.
 - **The light shows the parameter**, not the sound. A pedal that is on but missing or without room has its light dark and its line says why.
 - The chain's Pedals tile reads "Pedals off" when no pedal on the board is on (today: when the Boost is off).
 - No switch for the whole board. Not asked for; a scene does it.
@@ -819,7 +819,7 @@ All in `Tests/`, in the manner of the amp's. Pedal files are made by `Tests/amp_
 
 - **The starting board is the same bytes as before** (5c 9.2's print, at Transpose 0, the Boost off and on).
 - **Each knob, on a pedal that changes nothing** (a "Linear" file of one weight, 1): on, at rest, it is the input; Level and Drive are their dB to a thousandth; Tone leaves 200 Hz alone and moves 8 kHz by its dB at both ends; Blend at 0, 5 and 10. The same with a file that turns the signal over (weight -1): Blend at 5 does not cancel. Every knob thrown end to end under a tone: no step beyond the tone's own.
-- **Order:** two made-up pedals that distort, A then B and B then A, give different prints; so does the Boost before and after a pedal; each the same on every run.
+- **Order:** two made-up pedals that distort, A then B and B then A, give different prints; so does the Boost before and after a pedal; each the same on every run. The Boost taken off and put back by `setBoard` comes back on, with its Drive and Tight as they were.
 - **The footswitch** under a tone and under a plucked string: no step larger than the steady sound's own; 30 ms; once off and faded, the output is the same bits as with no pedal; the model is not run after its 8192 samples (a count of pieces run); on again starts from rest.
 - **The board changed under a tone:** a pedal added, taken off, swapped, moved: one dip, as deep and as short as the amp sound's (5a: below half level for 5.4 ms), no step beyond the steady sound's own. An amp sound and a board asked for together: one dip. Twenty requests in a second: the last is what plays, every model built is freed (a count of models alive), the audio thread frees none.
 - **Heap calls on the processing thread: 0**, from the first piece, with three pedals of each kind that plays live, through all of the above, in blocks of 1 to 4096 (the count the test already keeps).
