@@ -962,6 +962,484 @@ public:
             return;
         }
 
+        // `--test-mix-doubler` checks the engine's three rules for a doubled amp (docs/nam-plan.md 5e, section 5) on the
+        // two audio-thread stages themselves, silently and with no audio device: a made-up channel whose left side is
+        // a played take and whose right side is the same take 11 ms later. Each line ends in "ok" or "WRONG".
+        if (args.contains ("--test-mix-doubler"))
+        {
+            auto wrong = 0;
+            const auto says = [&wrong] (const String& what, bool right, const String& detail = {})
+            {
+                wrong += right ? 0 : 1;
+                std::cout << "MIXDOUBLER " << what << (detail.isNotEmpty() ? " (" + detail + ")" : String()) << ": " << (right ? "ok" : "WRONG") << std::endl;
+            };
+            const auto sameBits = [] (float a, float b) { return std::memcmp (&a, &b, sizeof (float)) == 0; };
+
+            constexpr int block = 512, behind = 528, fade = 1440;   // (at 48 kHz: 11 ms behind; the amp's switch and the engine's gains ramp over 30 ms)
+
+            // Made-up playing: two tones and a burst of noise at each struck note. `second` is the same, later.
+            const auto played = [] (int64 t) -> float
+            {
+                if (t < 0)
+                    return 0.0f;
+
+                auto x = (uint32) t * 2654435761u;   x ^= x >> 15;   x *= 2246822519u;   x ^= x >> 13;
+                const auto noise = (float) (x & 0xffff) / 32768.0f - 1.0f;
+                return 0.25f * std::sin ((float) t * 0.05f) + 0.15f * std::sin ((float) t * 0.0131f + 1.0f)
+                         + 0.12f * noise * std::exp (-(float) (t % 6000) / 300.0f);
+            };
+            const auto second = [&played] (int64 t) { return played (t - behind); };
+            const auto other = [] (int64 t) { return 0.2f * std::sin ((float) t * 0.031f); };
+
+            // --- 1. The gains the engine hands over (Engine::sendSides, mainSides; message thread)
+            {
+                auto untouched = true, centred = true, leftTwice = true, mutedStill = true, mainCentred = true;
+
+                for (float db = -70.0f; db <= 12.0f; db += 0.37f)
+                {
+                    const auto level = Decibels::decibelsToGain (db, -60.0f);
+
+                    for (float pan = -1.0f; pan <= 1.0f; pan += 0.125f)
+                        for (const auto oneOutput : { false, true })
+                        {
+                            float l = 0.0f, r = 0.0f, l2 = 0.0f, r2 = 0.0f;
+                            Engine::sendSides ({ db, pan, false }, oneOutput, l, r);
+                            Engine::sendSides ({ db, pan, false }, oneOutput, l2, r2, false);
+                            untouched = untouched && sameBits (l, l2) && sameBits (r, r2);
+                            Engine::mainSides (db, pan, oneOutput, l, r);
+                            Engine::mainSides (db, pan, oneOutput, l2, r2, false);
+                            untouched = untouched && sameBits (l, l2) && sameBits (r, r2);
+
+                            Engine::sendSides ({ db, pan, false }, oneOutput, l, r, true);
+
+                            if (oneOutput)   leftTwice = leftTwice && sameBits (l, 2.0f * level) && r == 0.0f;
+                            else             centred = centred && sameBits (l, level) && sameBits (r, level);
+
+                            Engine::sendSides ({ db, pan, true }, oneOutput, l, r, true);
+                            mutedStill = mutedStill && l == 0.0f && r == 0.0f;
+                            Engine::mainSides (db, pan, oneOutput, l, r, true);
+                            mainCentred = mainCentred && sameBits (l, level) && sameBits (r, level);
+                        }
+                }
+
+                says ("a channel that is not doubled is handed the gains it was, bit for bit (sends and Main mix, every pan, pair and one output)", untouched);
+                says ("doubled, in a mix on a pair: the centre whatever its pan, both sides the level's own gain bit for bit", centred);
+                says ("doubled, in a mix on one output: twice the level on the left and nothing on the right", leftTwice);
+                says ("doubled and muted in a mix: 0, 0", mutedStill);
+                says ("doubled, in the Main mix: the centre whatever its pan, on a pair and on one output", mainCentred);
+            }
+
+            // --- 2. The players' mixes (MasterProcessor). Slot 3 is the doubled amp; slot 4 the same amp with its
+            //        Doubler off (the played take on both sides); slot 5 a two-sided plugin of another maker; slots 6
+            //        and 7 the rest of a band.
+            {
+                Transport clock;
+                MasterProcessor mixes (clock);
+                mixes.prepareToPlay (48000.0, block);
+                const auto channels = MasterProcessor::firstSendChannel + maxSlots * 2;
+                AudioBuffer<float> io (channels, block), dry (4, block);   // dry: played, second, other, and what slot 3's right side carried
+                MidiBuffer midi;
+                const Member::Send stored { -7.3f, -0.6f, false };          // the channel's level and its stored pan in each of these mixes
+                const auto level = Decibels::decibelsToGain (stored.db, -60.0f);
+                float l = 0.0f, r = 0.0f;
+
+                const auto give = [&] (int mix, int slot, bool oneOutput, bool doubled)
+                {
+                    Engine::sendSides (stored, oneOutput, l, r, doubled);
+                    mixes.setSend (mix, slot, l, r);
+                };
+
+                mixes.setMix (0, true, 1.0f, false, false);   give (0, 3, false, true);    // on a pair, doubled
+                mixes.setMix (1, true, 1.0f, false, true);    give (1, 3, true, true);     // on one output, doubled, alone
+                mixes.setMix (2, true, 1.0f, false, true);    give (2, 4, true, false);    // on one output, the Doubler off, alone
+                mixes.setMix (3, true, 1.0f, false, true);    give (3, 3, true, true);     // on one output, doubled, with the band
+                mixes.setMix (4, true, 1.0f, false, true);    give (4, 4, true, false);    // on one output, the Doubler off, with the band
+                mixes.setMix (5, true, 1.0f, false, true);    give (5, 5, true, false);    // on one output, another maker's two sides
+                mixes.setMix (6, true, 1.0f, false, true);    give (6, 3, true, false);    // on one output, switched while it sounds (below)
+                mixes.setMix (7, true, 1.0f, false, true);    mixes.setSend (7, 3, level, level);   // on one output, doubled, without the rule: both takes added
+
+                for (const auto mix : { 3, 4 })
+                {
+                    mixes.setSend (mix, 6, 0.7f, 0.7f);
+                    mixes.setSend (mix, 7, 0.4f, 0.9f);
+                }
+
+                const auto out = [&io] (int mix, int side) { return io.getReadPointer (MasterProcessor::firstMixChannel + mix * 2 + side); };
+                int64 now = 0;
+                int64 ampOnAt = std::numeric_limits<int64>::max(), ampOffAt = std::numeric_limits<int64>::max();   // when the amp's own switch was thrown
+
+                // What the doubled amp's right side carries: the played take with the Doubler off, the second take with
+                // it on, and a 30 ms linear mix between them when it is switched (docs/nam-plan.md 5e, section 6).
+                const auto ampRight = [&] (int64 t)
+                {
+                    auto mix = t >= ampOnAt ? jmin (1.0f, (float) (t - ampOnAt + 1) / (float) fade) : 0.0f;
+
+                    if (t >= ampOffAt)
+                        mix = jmax (0.0f, 1.0f - (float) (t - ampOffAt + 1) / (float) fade);
+
+                    if (mix <= 0.0f)   return played (t);    // (the very samples at either end, as the amp gives them)
+                    if (mix >= 1.0f)   return second (t);
+
+                    return played (t) + mix * (second (t) - played (t));
+                };
+
+                const auto runBlock = [&]
+                {
+                    io.clear();
+
+                    for (int i = 0; i < block; ++i)
+                    {
+                        const auto t = now + i;
+                        dry.setSample (0, i, played (t));
+                        dry.setSample (1, i, second (t));
+                        dry.setSample (2, i, other (t));
+                        dry.setSample (3, i, ampRight (t));
+                        const auto send = [&io, i] (int slot, float left, float right)
+                        {
+                            io.setSample (MasterProcessor::firstSendChannel + slot * 2, i, left);
+                            io.setSample (MasterProcessor::firstSendChannel + slot * 2 + 1, i, right);
+                        };
+                        send (3, played (t), ampRight (t));
+                        send (4, played (t), played (t));
+                        send (5, played (t), other (t));
+                        send (6, 0.3f * other (t + 100), 0.3f * other (t + 100));
+                        send (7, 0.2f * played (t + 3000), 0.2f * other (t + 777));
+                    }
+
+                    mixes.processBlock (io, midi);
+                    now += block;
+                };
+
+                ampOnAt = 0;   // the Doubler is on from the start
+
+                for (int i = 0; i < 6; ++i)   // (the first block ramps every send up from nothing; the second take arrives after 11 ms)
+                    runBlock();
+
+                auto pairExact = true, aloneSame = true, differ = false, addedIsNot = false;
+                auto bandWorst = 0.0f, otherWorst = 0.0f;
+
+                for (int pass = 0; pass < 8; ++pass)
+                {
+                    runBlock();
+                    aloneSame = aloneSame && std::memcmp (out (1, 0), out (2, 0), sizeof (float) * block) == 0
+                                          && std::memcmp (out (1, 1), out (2, 1), sizeof (float) * block) == 0;
+
+                    for (int i = 0; i < block; ++i)
+                    {
+                        const auto take = dry.getSample (0, i), late = dry.getSample (1, i), another = dry.getSample (2, i);
+                        pairExact = pairExact && out (0, 0)[i] == take * level && out (0, 1)[i] == late * level;
+                        differ = differ || std::abs (take - late) > 0.05f;
+                        aloneSame = aloneSame && out (1, 0)[i] == take * level && out (1, 1)[i] == take * level;
+                        bandWorst = jmax (bandWorst, std::abs (out (3, 0)[i] - out (4, 0)[i]), std::abs (out (3, 1)[i] - out (4, 1)[i]));
+                        const float a = take * level, b = another * level;
+                        otherWorst = jmax (otherWorst, std::abs (out (5, 0)[i] - 0.5f * (a + b)), std::abs (out (5, 1)[i] - 0.5f * (a + b)));
+                        addedIsNot = addedIsNot || std::abs (out (7, 0)[i] - take * level) > 0.02f;
+                    }
+                }
+
+                says ("a mix on a pair: left the played take, right the second, each sample the take times the level (the stored pan of -0.6 not used)", pairExact && differ);
+                says ("a mix on one output, the doubled amp alone: the same samples as with the Doubler off, bit for bit", aloneSame);
+                says ("a mix on one output, with the band: the same as with the Doubler off within 1e-6", bandWorst <= 1.0e-6f, "worst " + String (bandWorst, 9));
+                says ("(without the rule the same mix would carry both takes added: the check can tell)", addedIsNot);
+                says ("a two-sided plugin of another maker in a mix on one output: both sides added and halved, as before", otherWorst <= 1.0e-7f, "worst " + String (otherWorst, 9));
+
+                // Switched while it sounds. Mix 6 is on one output and has the amp at its plain gains still.
+                // (a) The engine's gains change before the amp's own fade has begun: the two sides are the same sound,
+                //     so "both sides equally" and "the left twice" are the same sound too, through the ramp.
+                ampOnAt = ampOffAt = std::numeric_limits<int64>::max();
+
+                for (int i = 0; i < 6; ++i)
+                    runBlock();
+
+                give (6, 3, true, true);
+                auto steadyWorst = 0.0f, steadyDb = 0.0f;
+
+                for (int pass = 0; pass < 2; ++pass)
+                {
+                    runBlock();
+
+                    for (int i = 0; i < block; ++i)
+                    {
+                        const auto want = dry.getSample (0, i) * level;
+                        steadyWorst = jmax (steadyWorst, std::abs (out (6, 0)[i] - want));
+
+                        if (std::abs (want) > 0.01f)
+                            steadyDb = jmax (steadyDb, std::abs (Decibels::gainToDecibels (std::abs (out (6, 0)[i] / want))));
+                    }
+                }
+
+                says ("switched on in a mix on one output while the two sides are still the same: the level does not move", steadyWorst <= 1.0e-6f && steadyDb <= 0.01f,
+                      "worst " + String (steadyWorst, 9) + ", " + String (steadyDb, 5) + " dB");
+
+                // (b) The amp's fade and the engine's gains begin in the same block, on and then off: what a listener on
+                //     one output hears beside the played take ("the rest") is a little of the second take, faded in and
+                //     out by ramps. It never jumps, it is bounded, and it is gone when the ramps are.
+                const auto rest = [&] (int mix, int64 blocks, float& largest, float& step, float& atEnd)
+                {
+                    largest = step = 0.0f;
+                    auto last = 0.0f;
+
+                    for (int64 pass = 0; pass < blocks; ++pass)
+                    {
+                        runBlock();
+
+                        for (int i = 0; i < block; ++i)
+                        {
+                            const float take = dry.getSample (0, i) * level;
+                            const auto is = out (mix, 0)[i] - take;
+                            largest = jmax (largest, std::abs (is));
+                            step = jmax (step, std::abs (is - last));
+                            last = is;
+                        }
+                    }
+
+                    atEnd = std::abs (last);
+                };
+
+                give (6, 3, true, false);
+
+                for (int i = 0; i < 4; ++i)
+                    runBlock();
+
+                // (how far apart the two takes are, and how fast that moves, over the stretch tried)
+                auto apart = 0.0f, apartStep = 0.0f;
+
+                for (int64 t = now - block; t < now + 12 * block; ++t)
+                {
+                    apart = jmax (apart, std::abs (second (t) - played (t)));
+                    apartStep = jmax (apartStep, std::abs ((second (t) - played (t)) - (second (t - 1) - played (t - 1))));
+                }
+
+                float largest = 0.0f, step = 0.0f, atEnd = 0.0f;
+                ampOnAt = now;
+                give (6, 3, true, true);
+                rest (6, 4, largest, step, atEnd);
+                says ("switched on with the amp's own fade: no step, at most a twentieth of the second take for one block, then the played take alone",
+                      largest <= 0.05f * level * apart && step <= 0.05f * level * apartStep + 0.001f && atEnd == 0.0f,
+                      "largest " + String (largest, 5) + " of " + String (level * apart, 3) + ", step " + String (step, 5) + ", after " + String (atEnd, 9));
+
+                ampOffAt = now;
+                give (6, 3, true, false);
+                rest (6, 5, largest, step, atEnd);
+                says ("switched off with the amp's own fade: no step, at most half of the fading second take for 30 ms, then the played take alone",
+                      largest <= 0.5f * level * apart && step <= 0.5f * level * apartStep + 0.001f && atEnd <= 1.0e-7f,
+                      "largest " + String (largest, 5) + " of " + String (level * apart, 3) + ", step " + String (step, 5) + ", after " + String (atEnd, 9));
+            }
+
+            // --- 3. The volume stage (GainProcessor): the Main mix's played side
+            {
+                MidiBuffer midi;
+                float gainL = 0.0f, gainR = 0.0f;
+                Engine::mainSides (-7.3f, -0.6f, true, gainL, gainR, true);   // the Main mix on one output, the channel doubled, a pan of -0.6 stored
+                const auto gain = Decibels::decibelsToGain (-7.3f, -60.0f);
+                says ("the Main mix gains of a doubled channel: its volume on both sides, the stored pan not used", sameBits (gainL, gain) && sameBits (gainR, gain));
+
+                struct Strip
+                {
+                    GainProcessor stage;
+                    AudioBuffer<float> io { 4, block };
+                    studio::CaptureSink wet { 2, block * 64 };
+
+                    void prepare (float l, float r, bool playedSide)
+                    {
+                        stage.setPlayConfigDetails (2, 4, 48000.0, block);
+                        stage.setGain (l, r);
+                        stage.setMainPlayedSide (playedSide);
+                        stage.prepareToPlay (48000.0, block);
+                    }
+                };
+
+                AudioBuffer<float> dry (2, block);
+                int64 now = 0;
+
+                const auto run = [&] (Strip& strip, bool doublerOn)
+                {
+                    strip.io.clear();
+
+                    for (int i = 0; i < block; ++i)
+                    {
+                        dry.setSample (0, i, played (now + i));
+                        dry.setSample (1, i, second (now + i));
+                        strip.io.setSample (0, i, played (now + i));
+                        strip.io.setSample (1, i, doublerOn ? second (now + i) : played (now + i));
+                    }
+
+                    strip.stage.processBlock (strip.io, midi);
+                };
+
+                // At rest at 0 the stage is the stage it was: the right side is its own samples times its gain.
+                {
+                    Strip never, off;
+                    never.stage.setPlayConfigDetails (2, 4, 48000.0, block);   never.stage.setGain (gainL, gainR);   never.stage.prepareToPlay (48000.0, block);
+                    off.prepare (gainL, gainR, false);
+                    auto same = true, own = true;
+
+                    for (now = 0; now < 8 * block; now += block)
+                    {
+                        run (never, true);
+                        run (off, true);
+
+                        for (int ch = 0; ch < 4; ++ch)
+                            same = same && std::memcmp (never.io.getReadPointer (ch), off.io.getReadPointer (ch), sizeof (float) * block) == 0;
+
+                        for (int i = 0; i < block; ++i)
+                            own = own && off.io.getSample (0, i) == dry.getSample (0, i) * gain && off.io.getSample (1, i) == dry.getSample (1, i) * gain;
+                    }
+
+                    says ("the played side at 0: every channel the same bytes as a stage that was never told of it, the right side its own samples", same && own);
+                }
+
+                // At rest at 1: both sides the played take; the take's tap and the copy for the players' mixes keep both sides.
+                Strip on, plain;
+                on.prepare (gainL, gainR, true);
+                on.stage.wetSink.store (&on.wet);
+                float plainL = 0.0f, plainR = 0.0f;
+                Engine::mainSides (-7.3f, -0.6f, true, plainL, plainR);   // the same amp with its Doubler off, the Main mix on one output
+                plain.prepare (plainL, plainR, false);
+                auto bothPlayed = true, sameAsOff = true, sendsKeepBoth = true;
+
+                for (now = 0; now < 8 * block; now += block)
+                {
+                    run (on, true);
+                    run (plain, false);
+
+                    for (int ch = 0; ch < 2; ++ch)
+                        sameAsOff = sameAsOff && std::memcmp (on.io.getReadPointer (ch), plain.io.getReadPointer (ch), sizeof (float) * block) == 0;
+
+                    for (int i = 0; i < block; ++i)
+                    {
+                        bothPlayed = bothPlayed && on.io.getSample (0, i) == dry.getSample (0, i) * gain && sameBits (on.io.getSample (1, i), on.io.getSample (0, i));
+                        sendsKeepBoth = sendsKeepBoth && on.io.getSample (2, i) == dry.getSample (0, i) && on.io.getSample (3, i) == dry.getSample (1, i);
+                    }
+                }
+
+                on.stage.wetSink.store (nullptr);
+                AudioBuffer<float> taken;
+                const auto count = on.wet.pull (taken);
+                auto tapKeepsBoth = count == 8 * block;
+
+                for (int i = 0; i < count && tapKeepsBoth; ++i)
+                    tapKeepsBoth = taken.getSample (0, i) == played (i) && taken.getSample (1, i) == second (i);
+
+                says ("the played side at 1: both sides are the played take times the volume, bit for bit", bothPlayed);
+                says ("and the same bytes as the amp with its Doubler off", sameAsOff);
+                says ("the copy for the players' mixes is taken before it: left the played take, right the second", sendsKeepBoth);
+                says ("so is the take's tap: a recorded take keeps both sides", tapKeepsBoth, String (count) + " samples");
+
+                // Switched while it sounds: a ramp of 30 ms, never a jump, and back.
+                Strip moved;
+                moved.prepare (gainL, gainR, false);
+
+                for (now = 0; now < 4 * block; now += block)
+                    run (moved, true);
+
+                const auto ramp = [&] (bool to, float& worst, float& step, bool& arrived)
+                {
+                    moved.stage.setMainPlayedSide (to);
+                    worst = step = 0.0f;
+                    auto last = moved.io.getSample (1, block - 1);
+                    const auto from = now;
+
+                    for (int pass = 0; pass < 4; ++pass, now += block)
+                    {
+                        run (moved, true);
+                        arrived = true;
+
+                        for (int i = 0; i < block; ++i)
+                        {
+                            const auto at = jmin (1.0f, (float) (now + i - from + 1) / (float) fade);
+                            const auto k = to ? at : 1.0f - at;
+                            const auto want = (dry.getSample (1, i) + k * (dry.getSample (0, i) - dry.getSample (1, i))) * gain;
+                            worst = jmax (worst, std::abs (moved.io.getSample (1, i) - want));
+                            step = jmax (step, std::abs (moved.io.getSample (1, i) - last));
+                            last = moved.io.getSample (1, i);
+                            arrived = arrived && sameBits (moved.io.getSample (1, i), (to ? dry.getSample (0, i) : dry.getSample (1, i)) * gain)
+                                              && moved.io.getSample (0, i) == dry.getSample (0, i) * gain;
+                        }
+                    }
+                };
+
+                // (the largest step either take makes by itself, and how far apart they are: what a ramp between them may add)
+                auto ownStep = 0.0f, apart = 0.0f;
+
+                for (int64 t = 0; t < 16 * block; ++t)
+                {
+                    ownStep = jmax (ownStep, std::abs (played (t) - played (t - 1)), std::abs (second (t) - second (t - 1)));
+                    apart = jmax (apart, std::abs (second (t) - played (t)));
+                }
+
+                // (the ramp is JUCE's: 1440 additions of a float step, so it stands up to a few 1e-5 of the ramp off the
+                // exact line; times how far apart the takes are, that is a few 1e-6 of a sample: 1e-5 is allowed, -100 dB)
+                float worst = 0.0f, step = 0.0f;
+                auto arrived = false;
+                ramp (true, worst, step, arrived);
+                const auto limit = (ownStep + apart / (float) fade) * gain * 1.001f;
+                says ("the played side switched on while it sounds: the right side moves to the played take over 30 ms, no step, and is then its very samples",
+                      worst <= 1.0e-5f && step <= limit && arrived, "off the ramp by " + String (worst, 9) + ", largest step " + String (step, 5) + " of " + String (limit, 5));
+                ramp (false, worst, step, arrived);
+                says ("and switched off: back to its own samples over 30 ms, no step, then untouched again",
+                      worst <= 1.0e-5f && step <= limit && arrived, "off the ramp by " + String (worst, 9) + ", largest step " + String (step, 5) + " of " + String (limit, 5));
+
+                // --- 4. The Main mix on one output, end to end: the volume stage into the master stage, folded there
+                //        after its limiter and its own tap.
+                const auto mainMix = [&] (bool doublerOn, bool rule, AudioBuffer<float>& heard, AudioBuffer<float>& kept)
+                {
+                    Transport clock;
+                    MasterProcessor master (clock);
+                    master.prepareToPlay (48000.0, block);
+                    master.setMainMono (true);
+                    studio::CaptureSink tap (2, block * 16);
+                    master.mixSink.store (&tap);
+                    Strip strip;
+                    float l = 0.0f, r = 0.0f;
+                    Engine::mainSides (-7.3f, -0.6f, true, l, r, doublerOn && rule);
+                    strip.prepare (l, r, doublerOn && rule);
+                    AudioBuffer<float> io (MasterProcessor::firstSendChannel + maxSlots * 2, block);
+                    heard.setSize (2, 8 * block);
+
+                    for (now = 0; now < 8 * block; now += block)
+                    {
+                        run (strip, doublerOn);
+                        io.clear();
+                        io.copyFrom (0, 0, strip.io, 0, 0, block);
+                        io.copyFrom (1, 0, strip.io, 1, 0, block);
+                        master.processBlock (io, midi);
+                        heard.copyFrom (0, (int) now, io, 0, 0, block);
+                        heard.copyFrom (1, (int) now, io, 1, 0, block);
+                    }
+
+                    master.mixSink.store (nullptr);
+                    tap.pull (kept);
+                };
+
+                AudioBuffer<float> heardOn, keptOn, heardOff, keptOff, heardAdded, keptAdded;
+                mainMix (true, true, heardOn, keptOn);
+                mainMix (false, true, heardOff, keptOff);
+                mainMix (true, false, heardAdded, keptAdded);
+                const auto length = sizeof (float) * (size_t) (8 * block);
+                auto isPlayed = true, addedDiffers = false;
+
+                for (int i = 0; i < 8 * block; ++i)
+                {
+                    isPlayed = isPlayed && heardOn.getSample (0, i) == played (i) * gain && sameBits (heardOn.getSample (1, i), heardOn.getSample (0, i));
+                    addedDiffers = addedDiffers || std::abs (heardAdded.getSample (0, i) - heardOn.getSample (0, i)) > 0.02f;
+                }
+
+                says ("the Main mix on one output: the played take alone, the same samples as with the Doubler off, bit for bit",
+                      isPlayed && std::memcmp (heardOn.getReadPointer (0), heardOff.getReadPointer (0), length) == 0
+                               && std::memcmp (heardOn.getReadPointer (1), heardOff.getReadPointer (1), length) == 0);
+                says ("what the Main mix's own tap keeps has the guitar equal on both sides, as with the Doubler off",
+                      keptOn.getNumSamples() == 8 * block && std::memcmp (keptOn.getReadPointer (0), keptOn.getReadPointer (1), length) == 0
+                        && keptOff.getNumSamples() == 8 * block && std::memcmp (keptOn.getReadPointer (0), keptOff.getReadPointer (0), length) == 0
+                        && std::memcmp (keptOn.getReadPointer (1), keptOff.getReadPointer (1), length) == 0);
+                says ("(without the rule the Main mix on one output would carry both takes added: the check can tell)", addedDiffers);
+            }
+
+            std::cout << "MIXDOUBLER " << (wrong == 0 ? "ALL OK" : "WRONG: " + String (wrong)) << std::endl;
+            quit();
+            return;
+        }
+
         // `--test-midi-log` checks how the MIDI monitor words a cymbal hit followed by a choke.
         if (args.contains ("--test-midi-log"))
         {

@@ -39,6 +39,8 @@
                                     sendpan <owner> <id> <-1..1>, sendmute <owner> <id> <on|off> (a player's mix),
                                     mainoutput <code|off>, dump <file.json> (every pan, send, mute in a mix, single-output state,
                                     each mix's limiter and each channel's meter before and after the Main mix volume);
+                                    a stand-in for a doubled amp (docs/nam-plan.md 5e section 5): doubled <id> <on|off|amp>,
+                                    leftonly <id> (the channel's right side silent until it is next wired);
                                     places in the room (StagePlaces.h): station <player> <place> (Stands at), undomove,
                                     places <file.json> (each player's station, notInRoom, kind; the undo; the last notice);
                                     pieces <catalogue folder> <file.json> (the band laid out on that catalogue's spots by
@@ -527,6 +529,30 @@ private:
         {
             engine.setMainOutput (w[1] == "off" ? -1 : w[1].getIntValue());
         }
+        else if (verb == "doubled" || verb == "leftonly")
+        {
+            // A stand-in for a doubled amp (docs/nam-plan.md 5e, section 5), so that the engine's rules for one can be
+            // tried on any channel. doubled <id> <on|off|amp>: the channel is taken as doubled, or as not, whatever its
+            // plugin says (amp: as its plugin says again). Nothing else is called: the gains follow at the engine's
+            // next meter tick, as for a switch nobody announced. leftonly <id>: the right side of what reaches the
+            // channel's volume stage is taken away (silence) until it is next wired, so its two sides differ.
+            auto* m = engine.find (w[1].getIntValue());
+
+            if (m == nullptr)
+                return "no such channel: " + w[1] + "\n";
+
+            if (verb == "doubled")
+            {
+                if (w[2] == "amp")   engine.doubledForTest.erase (m->id);
+                else                 engine.doubledForTest[m->id] = w[2] == "on";
+            }
+            else if (m->gainNode != nullptr)
+            {
+                for (auto& c : engine.audioGraph().getConnections())
+                    if (c.destination.nodeID == m->gainNode->nodeID && c.destination.channelIndex == 1)
+                        engine.audioGraph().removeConnection (c);
+            }
+        }
         else if (verb == "station")
         {
             // station <player id> <place id>: Stands at (Engine::setStation); the answer goes in the places dump as lastMove
@@ -717,6 +743,7 @@ private:
         {
             auto* root = new DynamicObject();
             root->setProperty ("mainMono", engine.mainIsMono());
+            root->setProperty ("mainTwoSides", Engine::isStereoOutput (engine.mainOutput));
             root->setProperty ("mainOutput", engine.mainOutput);
             root->setProperty ("limiterDb", engine.limiterDb);
             Array<var> channels, mixes, outputs;
@@ -728,8 +755,9 @@ private:
 
             for (auto* m : engine.members)
             {
-                float left = 0.0f, right = 0.0f;
-                engine.mainGains (*m, left, right);
+                float left = 0.0f, right = 0.0f, trackLeft = 0.0f, trackRight = 0.0f;
+                engine.liveMainGains (*m, left, right);
+                engine.mainGains (*m, trackLeft, trackRight);
                 auto* o = new DynamicObject();
                 o->setProperty ("id", m->id);
                 o->setProperty ("owner", m->ownerId);
@@ -740,6 +768,11 @@ private:
                 o->setProperty ("pan", engine.pan (*m));
                 o->setProperty ("gainLeft", left);        // (what the volume stage was handed for each side)
                 o->setProperty ("gainRight", right);
+                o->setProperty ("trackGainLeft", trackLeft);     // (what its recorded tracks follow: the stored pan, doubled or not)
+                o->setProperty ("trackGainRight", trackRight);
+                o->setProperty ("doubled", engine.isDoubled (*m));
+                o->setProperty ("doubledPushed", m->doubled);    // (as the gains last pushed were worked out)
+                o->setProperty ("mainPlayedSide", m->gainNode != nullptr && static_cast<GainProcessor*> (m->gainNode->getProcessor())->mainPlaysPlayedSide());
                 o->setProperty ("muted", m->muted);
                 o->setProperty ("standby", m->standby);
                 o->setProperty ("level", m->level);          // after the Main mix volume and pan
@@ -758,6 +791,7 @@ private:
                 o->setProperty ("mixIndex", owner->mixIndex);
                 o->setProperty ("output", owner->mixOutput);
                 o->setProperty ("mono", engine.mixIsMono (*owner));
+                o->setProperty ("hearsTwoSides", engine.hearsTwoSides (*owner));
                 o->setProperty ("levelDb", owner->mixLevelDb);
                 o->setProperty ("level", owner->mixMeter);
                 o->setProperty ("limiterDb", owner->mixLimiterDb);
@@ -766,7 +800,7 @@ private:
                 const auto add = [&] (int id)
                 {
                     float left = 0.0f, right = 0.0f;
-                    Engine::sendSides (engine.sendOf (*owner, id), engine.mixIsMono (*owner), left, right);
+                    engine.sendGains (*owner, id, left, right);
                     auto* s = new DynamicObject();
                     s->setProperty ("id", id);
                     s->setProperty ("db", engine.sendDb (*owner, id));

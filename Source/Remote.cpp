@@ -1471,9 +1471,10 @@ void Remote::timerCallback()
     it is wired, as Engine::rewire does it: a stereo pair of inputs heard straight (an audio source, or drums
     playing the module's own sound), or a plugin with two or more outputs. The engine cannot tell whether a plugin's
     two outputs really differ: an amp sim on one input with no stereo effect gives the same sound on both sides and
-    is still reported as stereo here.
+    is still reported as stereo here. The built-in amp is the one plugin it can tell: its two sides differ only while
+    its Doubler is on (docs/nam-plan.md 5e, section 6).
 */
-static bool givesTwoSides (const Member& m)
+static bool givesTwoSides (const Engine& engine, const Member& m)
 {
     if (m.takesPair() && m.inputChannel >= 0 && m.inputRight >= 0 && (! m.plugin || m.hearsModule()))
         return true;
@@ -1482,6 +1483,10 @@ static bool givesTwoSides (const Member& m)
         return false;
 
     auto* p = m.processor();
+
+    if (dynamic_cast<amp::Processor*> (p) != nullptr)
+        return engine.isDoubled (m);
+
     return p != nullptr && p->getTotalNumOutputChannels() >= 2;
 }
 
@@ -1612,6 +1617,7 @@ String Remote::describeBand() const
         set (mix, "level", owner->mixMeter);
         set (mix, "available", owner->mixIndex >= 0);
         set (mix, "mono", engine.mixIsMono (*owner));          // plays from a single output: its pans are kept but not used
+        set (mix, "hearsTwoSides", engine.hearsTwoSides (*owner));   // their own mix plays from a pair; with no mix of their own, the Main mix does (read only)
         set (mix, "limiterDb", owner->mixLimiterDb);           // how hard its own limiter works now, dB of reduction (0 = idle)
         set (mix, "limiting", owner->mixTooLoud);              // "Too loud: lower Mix level" shows (the Mixes tab's rule)
 
@@ -1635,7 +1641,8 @@ String Remote::describeBand() const
             set (s, "db", engine.sendDb (*owner, m->id));
             set (s, "pan", engine.sendPan (*owner, m->id));
             set (s, "mutedHere", engine.sendMuted (*owner, m->id));   // muted in this mix only (rig[].muted is for everyone)
-            set (s, "stereo", givesTwoSides (*m));
+            set (s, "stereo", givesTwoSides (engine, *m));
+            set (s, "doubled", engine.isDoubled (*m));                 // a doubled amp: it plays on both sides and its pan is kept but not used, in every mix (read only)
             set (s, "level", m->sendLevel);                            // what the mixes are given: before the Main mix volume
             sends.add (s);
         }

@@ -65,6 +65,16 @@ public:
     */
     void setGain (float left, float right)   { gainL.store (left); gainR.store (right); }
     void setMuted (bool m)        { muted.store (m); }
+
+    /*  A doubled amp in a Main mix that plays from one output (docs/nam-plan.md 5e, 5.2): the channel's left side is
+        the played take and its right a second take, later, and the Main mix's fold to one output comes after its
+        limiter and its taps, so the two cannot be kept apart there by gains. With this on, the right side is made
+        the left, in the Main mix's path only: after the take's tap and the copy for the players' mixes, before the
+        Main mix volume and pan. A gain like the others: 0 or 1, ramped over 30 ms; at 0 and settled nothing is
+        run and the samples are not touched. Set by Engine::pushMainGain, message thread.
+    */
+    void setMainPlayedSide (bool on)   { mainPlayedSide.store (on ? 1.0f : 0.0f, std::memory_order_relaxed); }
+    bool mainPlaysPlayedSide() const   { return mainPlayedSide.load (std::memory_order_relaxed) > 0.5f; }   // (as last set: tests)
     float readPeak()              { return peak.exchange (0.0f); }       // after the Main mix volume and pan
     float readSendPeak()          { return sendPeak.exchange (0.0f); }   // what the players' mixes are given: before that volume and pan, after mute
 
@@ -103,6 +113,8 @@ private:
     SmoothedValue<float> smoothedL { 1.0f }, smoothedR { 1.0f }, gate { 1.0f };
     std::atomic<float> trimL { 1.0f }, trimR { 1.0f };
     float trimNowL = 1.0f, trimNowR = 1.0f;
+    std::atomic<float> mainPlayedSide { 0.0f };    // 0 or 1: what `playedSide` is ramped to
+    SmoothedValue<float> playedSide { 0.0f };      // the audio thread's own
 };
 
 //==============================================================================
@@ -507,6 +519,7 @@ struct Member
     Image picture;                       // optional snapshot of the plugin UI shown instead of the drawing
 
     int slot = -1;                       // which mixer slot this instrument or microphone feeds
+    bool doubled = false;                // Engine::isDoubled as the gains last pushed were worked out with it (set by Engine::updateMixer alone)
 
     // A band member's personal monitor mix (unused on the extra things they carry)
     int mixIndex = -1;                   // which of the monitor mixes is theirs, or -1
@@ -930,9 +943,36 @@ public:
     bool mainIsMono() const              { return mainOutput >= 0 && ! isStereoOutput (mainOutput); }
 
     /** The Main mix gain of each side of an instrument as it is now: its volume times its pan (centre when the
-        Main mix plays from a single output). At the centre both are exactly the volume's own gain. */
+        Main mix plays from a single output). At the centre both are exactly the volume's own gain. This is the
+        stored pan, which the instrument's recorded tracks follow whether or not it is doubled now. */
     void mainGains (const Member&, float& left, float& right) const;
-    static void mainSides (float gainDb, float pan, bool monoOutput, float& left, float& right) noexcept;
+    /** The same for the live channel, as its volume stage is handed it: the centre while the channel is doubled. */
+    void liveMainGains (const Member&, float& left, float& right) const;
+    static void mainSides (float gainDb, float pan, bool monoOutput, float& left, float& right, bool doubled = false) noexcept;
+
+    /*  A doubled channel (docs/nam-plan.md 5e, section 5): the instrument's plugin is the built-in amp and its
+        Doubler is on, so its left side is the played take and its right side a second take, a little later. Read
+        from the amp's parameter `doubler` each time it is asked. Three rules follow, all worked out on the message
+        thread (mainSides, sendSides, pushMainGain):
+          - a player's mix on one output is given the played take alone: twice the level on the left and nothing
+            on the right, which that mix's fold (both sides added and halved) makes the played take at the level;
+          - the Main mix on one output likewise: GainProcessor::setMainPlayedSide, because its fold comes after
+            its limiter and taps;
+          - its pan is not used in any mix (a pan is a balance: to the right it would be the late take alone). The
+            stored pans are kept and come back when the Doubler is off.
+        The gains follow the switch in the same turn when whoever set it calls touch() (the amp's page, a phone's
+        `param`, a scene), and at the next meter tick at the latest (updateMeters).
+    */
+    bool isDoubled (const Member&) const;
+
+    /** Whether a player hears two sides: their own mix plays from a pair of outputs; with no mix of their own, the
+        Main mix does. For an instrument, its player's answer. What the amp's page and the phones say a Doubler
+        that cannot be heard by (Design/07 A3b; /state mix.hearsTwoSides). */
+    bool hearsTwoSides (const Member& player) const;
+
+    /*  (a test copy's only: a channel taken as doubled, or as not, whatever its plugin says. Set by StudioTest's
+        `do engine doubled`; empty in the installed app.) */
+    std::map<int, bool> doubledForTest;
 
     // Recording: the full mix, plus (optionally) a separate file for every member who has a plugin.
     void startRecording();
@@ -974,8 +1014,12 @@ public:
     void setSend (Member& owner, int channelId, Member::Send);
 
     /** The gain of each side that a mix is given for one send: level times pan (centre on a single output),
-        nothing when muted in that mix. At the centre both are exactly the level's own gain. */
-    static void sendSides (const Member::Send&, bool monoOutput, float& left, float& right) noexcept;
+        nothing when muted in that mix. At the centre both are exactly the level's own gain. A doubled channel
+        (isDoubled): the centre whatever its pan, and on a single output twice the level on the left and nothing on
+        the right, so that the fold gives the played take alone. */
+    static void sendSides (const Member::Send&, bool monoOutput, float& left, float& right, bool doubled = false) noexcept;
+    /** The same as a mix is given it now, for one channel of one player's mix. */
+    void sendGains (const Member& owner, int channelId, float& left, float& right) const;
     void setMixOutput (Member& owner, int outputCode);
 
     /*  Where a mix plays from is stored as an output code: -1 is off; 0, 1, 2... is a single output

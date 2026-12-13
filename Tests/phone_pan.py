@@ -3,12 +3,15 @@
 # `mix.limiterDb`, `mix.limiting`, and in each of `mix.sends` `pan`, `mutedHere`, `stereo` and `level` (now the meter
 # before the Main mix volume). Everything is driven over /cmd and read from /state, as a phone would, except where the
 # Mac's side of a simultaneous change is needed (`do engine sendpan`, Source/Studio/StudioTest.cpp, used as it is).
+# And the two read-only fields for a doubled amp (docs/nam-plan.md 5e): `mix.hearsTwoSides` and `sends[].doubled`.
 #
 #  - each new command changes its own value and nothing else, in any mix;
 #  - the rules of `send` hold: `owner` must be a person, an unknown owner or instrument does nothing;
 #  - pan is clamped, a value that is not a number reads as the centre;
 #  - mutedHere is not the mute for everyone, and the other way round;
 #  - mono follows the mix's output; pans are kept while it is mono;
+#  - hearsTwoSides: a mix on a pair, on a single output, and no mix with the Main mix on each; doubled is true for a
+#    doubled channel in every mix and changes nothing a phone can set;
 #  - limiterDb and limiting follow the mix's own limiter, with the 3 dB rule and the 3 s hold;
 #  - sends[].level is before the Main mix volume; stereo says how the instrument is wired;
 #  - while the band is recorded both commands work, as `send` does, and the recording goes on;
@@ -198,6 +201,38 @@ try:
     check('with no output at all it is not "mono" (nothing to explain)', mix(st, B)['mono'] is False)
     lr.cmd(a='mixOutput', owner=B, code=stereo, wait=0.5); st = fresh()
     check('back on a stereo pair: not mono, pan 0.5 as it was', mix(st, B)['mono'] is False and near(send(st, B, S)['pan'], 0.5))
+    lr.cmd(a='sendPan', owner=B, id=S, pan=0)
+
+    print('--- mix.hearsTwoSides and sends[].doubled (docs/nam-plan.md 5e, sections 6 and 9.5)')
+    def engine_dump():
+        f = DRIVE + '/engine.json'
+        if os.path.exists(f): os.remove(f)
+        run('do engine dump ' + f); return json.load(open(f))
+    main_was = engine_dump()['mainOutput']
+    st = fresh()
+    check('every mix has hearsTwoSides and every send of every mix has doubled',
+          all(isinstance(p['mix'].get('hearsTwoSides'), bool) for p in st['members']) and all(isinstance(s.get('doubled'), bool) for p in st['members'] for s in p['mix']['sends']))
+    check('with no doubled amp in the band, no channel reads doubled', all(s['doubled'] is False for p in st['members'] for s in p['mix']['sends']))
+    run('do engine mainoutput %d' % stereo); st = fresh()
+    check('a mix on a stereo pair: its player hears two sides', all(mix(st, o)['hearsTwoSides'] is True for o in new), [(o, mix(st, o)['hearsTwoSides']) for o in new])
+    lr.cmd(a='mixOutput', owner=B, code=single, wait=0.5); st = fresh()
+    check('B\'s mix on a single output: B hears one side, the others still two', mix(st, B)['hearsTwoSides'] is False and mix(st, C)['hearsTwoSides'] is True and mix(st, S)['hearsTwoSides'] is True)
+    lr.cmd(a='mixOutput', owner=B, code=-1, wait=0.5); st = fresh()
+    check('B with no mix of their own hears the Main mix: on a stereo pair, two sides', mix(st, B)['hearsTwoSides'] is True and mix(st, B)['mono'] is False, mix(st, B))
+    run('do engine mainoutput %d' % single); st = fresh()
+    check('   and with the Main mix on a single output, one (mono stays false: hearsTwoSides is not its opposite)', mix(st, B)['hearsTwoSides'] is False and mix(st, B)['mono'] is False, mix(st, B))
+    check('   the players whose own mix is on a pair are not changed by where the Main mix plays', mix(st, C)['hearsTwoSides'] is True and mix(st, S)['hearsTwoSides'] is True)
+    run('do engine mainoutput %d' % main_was); lr.cmd(a='mixOutput', owner=B, code=stereo, wait=0.5)
+    # (the amp's own switch is tried in Tests/mix_doubler.py; here a channel is told to count as doubled: `do engine doubled`)
+    lr.cmd(a='sendPan', owner=B, id=S, pan=-0.6); before = snapshot(fresh())
+    run('do engine doubled %d on' % S); st = fresh(); after = snapshot(st)
+    check('a doubled channel reads doubled in every mix, and no other channel does',
+          all(send(st, o, S)['doubled'] is True for o in new) and all(s['doubled'] is False for p in st['members'] for s in p['mix']['sends'] if s['id'] != S))
+    check('   nothing a phone can set has changed: its pan is still what is stored (-0.6), for the page to show as off', changes(before, after) == [] and near(send(st, B, S)['pan'], -0.6), changes(before, after))
+    lr.cmd(a='sendPan', owner=B, id=S, pan=0.25); st = fresh()
+    check('   sendPan still stores a pan for it', near(send(st, B, S)['pan'], 0.25) and send(st, B, S)['doubled'] is True)
+    run('do engine doubled %d amp' % S); st = fresh()
+    check('no longer doubled: false again, and the pan set meanwhile is kept', send(st, B, S)['doubled'] is False and near(send(st, B, S)['pan'], 0.25))
     lr.cmd(a='sendPan', owner=B, id=S, pan=0)
 
     print('--- mix.limiterDb and mix.limiting')

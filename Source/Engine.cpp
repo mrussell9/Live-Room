@@ -340,6 +340,8 @@ void GainProcessor::prepareToPlay (double sampleRate, int)
     smoothedR.setCurrentAndTargetValue (muted.load() ? 0.0f : gainR.load());
     gate.reset (sampleRate, 0.03);
     gate.setCurrentAndTargetValue (muted.load() ? 0.0f : 1.0f);
+    playedSide.reset (sampleRate, 0.03);
+    playedSide.setCurrentAndTargetValue (mainPlayedSide.load (std::memory_order_relaxed));
 }
 
 void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
@@ -378,6 +380,32 @@ void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
 
         if (sent > sendPeak.load (std::memory_order_relaxed))
             sendPeak.store (sent, std::memory_order_relaxed);
+    }
+
+    // A doubled amp in a Main mix that plays from one output (setMainPlayedSide): from here on the right side is
+    // the left, the played take. The take's tap and the copy for the players' mixes, above, keep both sides. A gain
+    // like the others, ramped over 30 ms and moved on every sample while it is not at rest at 0; at rest at 0 (every
+    // channel that is not such an amp, always) nothing is run and no sample is touched.
+    playedSide.setTargetValue (mainPlayedSide.load (std::memory_order_relaxed));
+
+    if (playedSide.isSmoothing() || playedSide.getCurrentValue() != 0.0f)
+    {
+        if (buffer.getNumChannels() < 2)
+        {
+            playedSide.skip (n);
+        }
+        else if (playedSide.isSmoothing())
+        {
+            const auto* left = buffer.getReadPointer (0);
+            auto* right = buffer.getWritePointer (1);
+
+            for (int i = 0; i < n; ++i)
+                right[i] += playedSide.getNextValue() * (left[i] - right[i]);
+        }
+        else   // (at rest at 1: the left's own samples, bit for bit)
+        {
+            FloatVectorOperations::copy (buffer.getWritePointer (1), buffer.getReadPointer (0), n);
+        }
     }
 
     // the Main mix volume and pan: one gain for each side, each ramped (at the centre the two are the same)
@@ -791,6 +819,10 @@ Engine::Engine()
     // one took it off players' boards.
     amps->takeRunning = [this] { return ! pluginChangesAllowed(); };
     amps->bandChanged = [this] { touch(); };
+
+    // An amp's Doubler has been switched (docs/nam-plan.md 5e, section 5): the gains are worked out again in the same
+    // turn (isDoubled). Only the gains: this can come in the middle of a scene or a band being read.
+    amps->doubledChanged = [this] { updateMixer(); sendChangeMessage(); };
     amps->scenesWith = [this] (const String& pedalId)
     {
         StringArray names;
@@ -2563,11 +2595,13 @@ void Engine::setPan (Member& m, float pan)
     dirty = true;
 }
 
-void Engine::mainSides (float gainDb, float pan, bool monoOutput, float& left, float& right) noexcept
+void Engine::mainSides (float gainDb, float pan, bool monoOutput, float& left, float& right, bool doubled) noexcept
 {
-    // (a single output plays both sides added together: a pan there would only be a hidden volume, so the centre is used)
+    // (a single output plays both sides added together: a pan there would only be a hidden volume, so the centre is used.
+    //  A doubled channel is the played take on the left and a later one on the right: a pan, which is a balance, would
+    //  leave a listener with the late take alone, so the centre is used for it too)
     const auto gain = Decibels::decibelsToGain (gainDb, -60.0f);
-    panSides (monoOutput ? 0.0f : pan, left, right);
+    panSides (monoOutput || doubled ? 0.0f : pan, left, right);
     left *= gain;     // (at the centre: gain times exactly 1, which is the gain itself)
     right *= gain;
 }
@@ -2577,14 +2611,48 @@ void Engine::mainGains (const Member& m, float& left, float& right) const
     mainSides (m.gainDb, m.pan, mainIsMono(), left, right);
 }
 
+void Engine::liveMainGains (const Member& m, float& left, float& right) const
+{
+    mainSides (m.gainDb, m.pan, mainIsMono(), left, right, isDoubled (m));
+}
+
+bool Engine::isDoubled (const Member& m) const
+{
+    if (const auto forced = doubledForTest.find (m.id); forced != doubledForTest.end())   // (a test copy's only)
+        return forced->second;
+
+    // The built-in amp's switch, by its parameter's id. An amp from before it had a Doubler has no such parameter.
+    if (auto* builtIn = dynamic_cast<amp::Processor*> (m.processor()))
+        for (auto* p : builtIn->getParameters())
+            if (auto* named = dynamic_cast<AudioProcessorParameterWithID*> (p); named != nullptr && named->paramID == "doubler")
+                return p->getValue() >= 0.5f;
+
+    return false;
+}
+
+bool Engine::hearsTwoSides (const Member& player) const
+{
+    const auto* person = player.ownerId != 0 ? find (player.ownerId) : &player;
+
+    if (person != nullptr && person->mixIndex >= 0 && person->mixOutput >= 0)   // a mix of their own
+        return isStereoOutput (person->mixOutput);
+
+    return isStereoOutput (mainOutput);   // (off, -1, is not a pair)
+}
+
 void Engine::pushMainGain (Member& m)
 {
     if (m.gainNode == nullptr)
         return;
 
+    // (docs/nam-plan.md 5e, 5.2 and 5.3: a doubled channel sits in the centre, and in a Main mix on one output its
+    //  right side is made the played take before the volume, since that mix is folded only after its limiter)
+    const auto doubled = isDoubled (m);
     float left, right;
-    mainGains (m, left, right);
-    static_cast<GainProcessor*> (m.gainNode->getProcessor())->setGain (left, right);
+    mainSides (m.gainDb, m.pan, mainIsMono(), left, right, doubled);
+    auto* stage = static_cast<GainProcessor*> (m.gainNode->getProcessor());
+    stage->setGain (left, right);
+    stage->setMainPlayedSide (doubled && mainIsMono());
 }
 
 void Engine::setMuted (Member& m, bool muted)
@@ -2918,7 +2986,7 @@ void Engine::setSend (Member& owner, int channelId, Member::Send send)
     dirty = true;
 }
 
-void Engine::sendSides (const Member::Send& send, bool monoOutput, float& left, float& right) noexcept
+void Engine::sendSides (const Member::Send& send, bool monoOutput, float& left, float& right, bool doubled) noexcept
 {
     if (send.muted)   // silent in this mix alone
     {
@@ -2928,9 +2996,26 @@ void Engine::sendSides (const Member::Send& send, bool monoOutput, float& left, 
 
     // (a mix on a single output has both sides added together: its pans are kept but the centre is used)
     const auto level = Decibels::decibelsToGain (send.db, -60.0f);
-    panSides (monoOutput ? 0.0f : send.pan, left, right);
+
+    if (doubled && monoOutput)
+    {
+        // A doubled channel's two sides are two takes, and added together they sound hollow. A mix on a single
+        // output adds its two sides and halves the sum (MasterProcessor, before that mix's limiter): given the left
+        // twice and the right not at all, the half of the sum is the played take at the level, as with the Doubler off.
+        left = 2.0f * level;
+        right = 0.0f;
+        return;
+    }
+
+    panSides (monoOutput || doubled ? 0.0f : send.pan, left, right);   // (doubled: the centre, as in mainSides)
     left *= level;    // (at the centre: level times exactly 1, which is the level itself)
     right *= level;
+}
+
+void Engine::sendGains (const Member& owner, int channelId, float& left, float& right) const
+{
+    const auto* channel = channelId == studioChannelId ? nullptr : find (channelId);
+    sendSides (sendOf (owner, channelId), mixIsMono (owner), left, right, channel != nullptr && isDoubled (*channel));
 }
 
 void Engine::setMixLevelDb (Member& owner, float db)
@@ -3039,6 +3124,9 @@ void Engine::updateMixer()
     for (auto* m : members)
         m->mixIndex = (m->ownerId == 0 && next < maxMixes) ? next++ : -1;
 
+    for (auto* m : members)   // (asked once for all the gains below; updateMeters looks for a switch thrown since)
+        m->doubled = isDoubled (*m);
+
     stage->setMainMono (mainIsMono());
 
     for (auto* m : members)   // (the Main mix may have moved between a single output and a pair: a pan counts only on a pair)
@@ -3067,7 +3155,7 @@ void Engine::updateMixer()
             if (active)
                 for (auto* m : members)
                     if (m->slot == slot)
-                        sendSides (sendOf (*owner, m->id), mono, left, right);
+                        sendSides (sendOf (*owner, m->id), mono, left, right, m->doubled);
 
             if (active && slot == studioSlot)   // the Studio's recorded tracks, heard like one more instrument
                 sendSides (sendOf (*owner, studioChannelId), mono, left, right);
@@ -3454,6 +3542,19 @@ void Engine::updateMeters()
 
         if (m->sendLevel < 0.0005f)
             m->sendLevel = 0.0f;
+    }
+
+    // A Doubler switched since the gains were last pushed (docs/nam-plan.md 5e, section 5): whoever sets the switch
+    // calls touch() and the gains follow in that turn; this is for anything that did not, a tick later at most.
+    auto switched = false;
+
+    for (auto* m : members)
+        switched = switched || isDoubled (*m) != m->doubled;
+
+    if (switched)
+    {
+        updateMixer();
+        sendChangeMessage();
     }
 }
 
