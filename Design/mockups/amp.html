@@ -33,25 +33,25 @@ button{font:inherit;color:inherit;cursor:pointer}
 .strip>div{width:200px;display:flex;align-items:center;gap:8px;padding:0 8px;border:1px solid var(--lr-line);border-left:3px solid var(--c);border-radius:2px;background:var(--lr-bg-2)}
 .help{height:22px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--lr-bg-3);border-top:1px solid var(--lr-line);color:var(--lr-text-2);font-size:12px;white-space:nowrap} .help b{color:var(--lr-text-1);font-weight:500}
 /* the amp's own view */
-.astrip{position:absolute;left:0;right:0;top:0;height:88px;display:flex;align-items:stretch;padding:0 14px;border-bottom:1px solid #3d3122} /* no fill and no band: one hairline, a darker shade of the ground */
+.astrip{position:absolute;left:0;right:0;top:0;height:110px;display:flex;align-items:stretch;padding:0 14px;border-bottom:1px solid #3d3122} /* no fill and no band: one hairline, a darker shade of the ground */
 .astrip .lab{font-size:11px;letter-spacing:.06em;color:#cdbfa9;text-transform:uppercase}
 .sk{width:140px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#f2e8d8;font-size:13px}
 /* the meters: line work, 16 wide, a thin off-white outline with the level a bar inside; the good zone a faint green band */
-.vm{width:16px;margin:12px 0;border-radius:2px;border:1px solid #f2e8d88c;position:relative;overflow:hidden} .vm .lv{position:absolute;left:3px;right:3px;bottom:3px;background:var(--lr-meter-lo)} .vm .zone{position:absolute;left:0;right:0;background:#3fbf5f47;border-top:1px solid #3fbf5fcc;border-bottom:1px solid #3fbf5fcc}
-.coach{position:absolute;left:16px;top:92px;color:#cdbfa9;font-size:12px}
+.vm{width:5px;margin:14px 6px 10px;border:1px solid #f2e8d88c;position:relative;flex:none} .vm .lv{position:absolute;left:1px;right:1px;bottom:1px;background:#f2e8d8} .vm .zone{position:absolute;left:8px;width:1px;background:#3fbf5f88;border-top:2px solid #3fbf5f;border-bottom:2px solid #3fbf5f} .vm:before{content:"";position:absolute;left:-1px;top:-9px;width:5px;height:4px;border:1px solid #f2e8d855} /* slim, off-white, red only at the top: the owner, 2026-12-12 */
+.coach{position:absolute;left:40px;top:94px;color:#cdbfa9;font-size:12px}
 .ameter{width:180px;height:8px;border-radius:2px;background:var(--lr-bg-0);position:relative;overflow:hidden}
 .ameter .lv{position:absolute;left:0;top:0;bottom:0;background:var(--lr-meter-lo)} .ameter .zone{position:absolute;top:0;bottom:0;outline:1px solid var(--lr-ok);outline-offset:-1px}
 .sw{width:26px;height:14px;border-radius:7px;background:var(--lr-bg-4);position:relative;display:inline-block} .sw:after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#888}
 .sw.on{background:var(--lr-mon-dim)} .sw.on:after{left:14px;background:var(--lr-mon)}
-.pages{position:absolute;left:0;right:0;top:90px;height:64px;display:flex;justify-content:center;align-items:flex-start;gap:14px;padding-top:4px}
+.pages{position:absolute;left:422px;right:422px;top:2px;height:60px;display:flex;justify-content:center;align-items:flex-start;gap:12px;padding-top:4px} .pages .ar{display:none} /* in the strip, centred on the page's middle, no arrows (2026-12-12) */
 .pages .ar{color:#a39580;font-size:16px;margin-top:12px}
 .pg{width:72px;display:flex;flex-direction:column;align-items:center;gap:3px;color:#d9cdb6;font-size:12px} .pg svg{opacity:.75} .pg.off svg{opacity:.35}
 .pg.on{color:#f2e8d8} .pg.on svg{opacity:1} .pg.on span{border-bottom:2px solid #f2e8d8;padding-bottom:1px}
-.chooser{position:absolute;left:50%;top:160px;transform:translateX(-50%);display:flex;align-items:center;gap:6px}
+.chooser{position:absolute;left:560px;top:70px;transform:translateX(-50%);display:flex;align-items:center;gap:6px}
 .chooser .arr{width:30px;height:30px;border-radius:3px;background:#1d1711b3;display:flex;align-items:center;justify-content:center;color:#f2e8d8;font-size:16px}
 .chooser .nm{min-width:240px;height:30px;padding:0 30px 0 12px;border-radius:3px;background:#1d1711b3;color:#f2e8d8;display:flex;align-items:center;font-size:15px;font-weight:600;position:relative}
 .chooser .nm:after{content:"";position:absolute;right:11px;top:13px;border:4px solid transparent;border-top-color:var(--lr-text-2)}
-.stage{position:absolute;left:0;right:0;top:206px;bottom:0}
+.stage{position:absolute;left:0;right:0;top:132px;bottom:0}
 .note2{position:absolute;left:0;right:0;text-align:center;color:var(--lr-text-3);font-size:12px}
 .kn text{font:11px -apple-system,sans-serif;letter-spacing:.08em;fill:#f1e6d0;text-anchor:middle}
 .overlay{position:absolute;left:50%;transform:translateX(-50%);background:var(--lr-bg-2);border:1px solid #000;border-radius:6px;box-shadow:0 18px 50px #000c;padding:18px 20px}
@@ -123,9 +123,9 @@ function ampView(){
  const word=p=>p=='cab'&&F=='empty'?'No cab':p[0].toUpperCase()+p.slice(1)+(off[p]?' off':'');
  const pages=`<div class="pages">${['pedals','amp','cab'].map((p,i)=>`${i?'<span class="ar">&rarr;</span>':''}<div class="pg ${p==PAGE?'on':''} ${off[p]?'off':''}">${line[p]}<span>${word(p)}</span></div>`).join('')}</div>`;
  let body='';
- if(PAGE=='pedals') body=`<div class="stage" style="top:126px">${pedalSvg()}</div>`;
+ if(PAGE=='pedals') body=`<div class="stage" style="top:110px">${pedalSvg()}</div>`;
  if(PAGE=='cab') body=`<div class="chooser"><span class="arr">‹</span><span class="nm">2 x 12</span><span class="arr">›</span><span style="width:18px"></span><span class="sw on"></span><span style="color:var(--lr-text-2)">Cab</span></div>
-  <div class="stage">${cabSvg(false,1)}</div><div class="note2" style="top:200px">This cab has one microphone position.</div>`;
+  <div class="stage">${cabSvg(false,1)}</div><div class="note2" style="top:112px">This cab has one microphone position.</div>`;
  if(PAGE=='amp'){const empty=F=='empty', miss=F=='missing';
   body=`<div class="chooser"><span class="arr">‹</span><span class="nm" style="${empty?'color:var(--lr-text-2);font-weight:500':''}">${empty?'No amp sound':'Crunch'}</span><span class="arr">›</span></div>
   <div class="stage">${headSvg([6.5,5,4.5,6.5,5.5,6],empty||miss,1120,568,empty?262:miss?150:46)}

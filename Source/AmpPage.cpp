@@ -14,7 +14,7 @@ namespace
 const Colour warm1 { 0xfff2e8d8 }, warm2 { 0xffcdbfa9 }, warm3 { 0xffa39580 };
 const Colour fallbackGround { 0xff2a221b };
 const Colour chooserFill { 0xff1d1711 };   // (the chooser's buttons: a solid dark warm, at about 70 %)
-constexpr int stripHeight = 96, rowHeight = 64, chooserHeight = 44, cardWidth = 560, listWidth = 320, panelWidth = 520;
+constexpr int stripHeight = 110, rowHeight = 60, chooserHeight = 32, cardWidth = 560, listWidth = 320, panelWidth = 520;
 
 const char* const zipSentence = "This is a .zip. Double-click it to open it, then drop the .nam and .wav files from inside.";
 const char* const onlySentence = "Only .nam and .wav files can be added here.";
@@ -22,7 +22,7 @@ const String dot = String::fromUTF8 (" \xc2\xb7 ");
 
 /*  The Input level meter's good zone, in dB of full scale, for loud playing's peaks. Provisional: plugin-host owes
     the figures (07 A13); these are the usual advice for an amp sound at its own level. */
-constexpr float zoneLowDb = -18.0f, zoneHighDb = -6.0f;
+constexpr float zoneLowDb = -18.0f, zoneHighDb = -6.0f, clipDb = -0.1f;   // (the meters turn red only at the top)
 
 String plural (int n, const String& one, const String& many)   { return String (n) + " " + (n == 1 ? one : many); }
 
@@ -1158,7 +1158,34 @@ public:
     // layout
 
     Rectangle<int> stripArea() const    { return getLocalBounds().removeFromTop (stripHeight); }
-    Rectangle<int> coachArea() const    { return { 16, stripHeight + 4, 260, 18 }; }   // (under the strip's left end)
+    Rectangle<int> coachArea() const    { return { 40, stripHeight - 22, 300, 16 }; }   // (in the strip, under Input level and Transpose)
+
+    /** The strip's middle, between the left group (input meter, Input level, Transpose, Gate) and the right group
+        (Output level, its meter): the chain and the chooser stand here (the owner, 2026-12-12). */
+    Range<int> chainSpan() const
+    {
+        const auto left = (transposer != nullptr ? 92 + 280 : 92 + 140) + 45;   // (the Gate column's right edge)
+        const auto right = jmax (left + 200, getWidth() - 92 - 55);
+        const auto centre = getWidth() / 2;
+
+        // Centred on the page's middle, the gear's middle (the owner, 2026-12-12: "needs to be centered"), when the
+        // three pages (276 points) fit there between the groups.
+        if (chainCentred())
+        {
+            const auto half = jmin (centre - left - 4, right - centre - 4);
+            return { centre - half, centre + half };
+        }
+
+        return { left, right };   // (too narrow: in the gap between the groups, until the owner decides what gives way)
+    }
+
+    bool chainCentred() const
+    {
+        const auto left = (transposer != nullptr ? 92 + 280 : 92 + 140) + 45;
+        const auto right = getWidth() - 92 - 55;
+        const auto centre = getWidth() / 2;
+        return centre - 138 >= left + 4 && centre + 138 <= right - 4;
+    }
 
     /** What the meter asks for, under the strip's left end, until loud playing has reached the green. */
     String coachWords() const
@@ -1169,12 +1196,12 @@ public:
         if (heardAt == 0 || now - heardAt > 3000)       return "Play something: the bar should move.";
         return "Play loud: the bar should reach the green.";
     }
-    Rectangle<int> rowArea() const      { return getLocalBounds().withTrimmedTop (stripHeight).removeFromTop (rowHeight); }
-    Rectangle<int> chooserArea() const  { return getLocalBounds().withTrimmedTop (stripHeight + rowHeight).removeFromTop (chooserHeight); }
+    Rectangle<int> rowArea() const      { const auto s = chainSpan(); return { s.getStart(), 2, s.getLength(), rowHeight }; }
+    Rectangle<int> chooserArea() const  { const auto s = chainSpan(); return { s.getStart(), 2 + rowHeight + 4, s.getLength(), chooserHeight }; }
 
-    Rectangle<int> pictureArea() const
+    Rectangle<int> pictureArea() const   // (under the strip, and under the line beneath it on the Amp and Cab pages)
     {
-        return getLocalBounds().withTrimmedTop (stripHeight + rowHeight + (onPedals() ? 0 : chooserHeight + 22));
+        return getLocalBounds().withTrimmedTop (stripHeight + (onPedals() ? 0 : 22));
     }
 
     void resized() override
@@ -1291,14 +1318,18 @@ public:
         if (in > inHold || now > inHoldUntil)   { inHold = in; inHoldUntil = now + 1500; }
         if (out > outHold || now > outHoldUntil) { outHold = out; outHoldUntil = now + 1500; }
         const auto inDb = Decibels::gainToDecibels (in, -100.0f);
-        if (inDb > zoneHighDb)   inRedUntil = now + 2000;   // (red above the zone, latching for 2 s: A3)
+        // (red only at clipping, the top of the scale; the red mark holds 3 s, and a click on the meter clears it: A3)
+        if (inDb >= clipDb)                                                         inRedUntil = now + 3000;
+        if (Decibels::gainToDecibels (out, -100.0f) >= clipDb)                      outRedUntil = now + 3000;
         if (inDb > -60.0f)       heardAt = now;
         if (inDb >= zoneLowDb)   inZoneAt = now;
 
         // The meter is captioned by what it shows, the interface's input (the knob beside it does not move it)
         const auto red = now < inRedUntil;
-        inMeter.setHelpWords (inputOf (amp), red ? "Too loud: turn down " + inputOf (amp) + " on your audio interface."
-                                                 : "How loud " + inputOf (amp) + " arrives from your audio interface. Turn up " + inputOf (amp) + " on the interface until loud playing reaches the green.");
+        inMeter.setHelpWords (inputOf (amp), red ? "Too loud: it reached the top. Turn down " + inputOf (amp) + " on your audio interface. Click to clear the red mark."
+                                                 : "How loud " + inputOf (amp) + " arrives from your audio interface. Turn up " + inputOf (amp) + " on the interface until loud playing reaches the green marks.");
+        outMeter.setHelpWords ("Output level", now < outRedUntil ? "It reached the top: turn down Output level. Click to clear the red mark."
+                                                                  : "How loud this amp leaves, after everything on its three pages.");
 
         if (inputKnob != nullptr)
             inputKnob->instead = now - inputTurnedAt < 4000 && now - inZoneAt > 3000
@@ -1383,7 +1414,13 @@ public:
         return false;
     }
 
-    void mouseDown (const MouseEvent&) override   { closeList(); grabKeyboardFocus(); }
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (e.eventComponent == &inMeter)    { inRedUntil = 0;  repaint (inMeter.getBounds().expanded (4)); return; }
+        if (e.eventComponent == &outMeter)   { outRedUntil = 0; repaint (outMeter.getBounds().expanded (4)); return; }
+        closeList();
+        grabKeyboardFocus();
+    }
 
     var describe() const;
     String test (const StringArray& w);
@@ -1420,7 +1457,7 @@ public:
     String lastSignature, said, found, dragWords;
     uint32 saidUntil = 0;
     float inLevel = 0, outLevel = 0, inHold = 0, outHold = 0;
-    uint32 inHoldUntil = 0, outHoldUntil = 0, inRedUntil = 0, inputTurnedAt = 0, heardAt = 0, inZoneAt = 0;
+    uint32 inHoldUntil = 0, outHoldUntil = 0, inRedUntil = 0, outRedUntil = 0, inputTurnedAt = 0, heardAt = 0, inZoneAt = 0;
     int ticks = 0;
     Rectangle<int> lineArea;   // the line under the cab's picture, or under the chooser
 };
@@ -2396,9 +2433,10 @@ void Page::layout()
 
     gateSwitch->setBounds (Rectangle<int> (26, 14).withCentre ({ gateX, strip.getY() + 83 }));
     gateSwitch->setHelpWords (isOn (amp, "gateOn") ? "Gate on" : "Gate off", "Silences hiss and hum between notes." + dot + "Click to turn it " + (isOn (amp, "gateOn") ? "off" : "on"));
-    inMeter.setBounds (strip.getX() + 14, strip.getY() + 10, 16, strip.getHeight() - 20);
-    outMeter.setBounds (strip.getRight() - 30, strip.getY() + 10, 16, strip.getHeight() - 20);
-    outMeter.setHelpWords ("Output level", "How loud this amp leaves, after everything on its three pages.");
+    // (the meters: slim, 5 points, at the far edges, with room above for the red clip mark; the component is wider than
+    //  what is drawn so that it is easy to point at and click)
+    inMeter.setBounds (strip.getX() + 10, strip.getY() + 6, 16, strip.getHeight() - 14);
+    outMeter.setBounds (strip.getRight() - 26, strip.getY() + 6, 16, strip.getHeight() - 14);
 
     if (inMeter.getParentComponent() == nullptr)
     {
@@ -2406,22 +2444,32 @@ void Page::layout()
         addAndMakeVisible (outMeter);
         inMeter.setInterceptsMouseClicks (true, false);
         outMeter.setInterceptsMouseClicks (true, false);
+        inMeter.addMouseListener (this, false);    // (a click clears the red mark: mouseDown)
+        outMeter.addMouseListener (this, false);
     }
 
     // the page row
     const auto row = rowArea();
 
     for (int i = 0; i < 3; ++i)
-        tabs[i]->setBounds (Rectangle<int> (84, rowHeight - 4).withCentre ({ row.getCentreX() + (i - 1) * 110, row.getCentreY() }));
+        tabs[i]->setBounds (Rectangle<int> (84, rowHeight).withCentre ({ row.getCentreX() + (i - 1) * 96, row.getCentreY() }));
 
     // the chooser: < name v >, and on the Cab page the switch at the right of the same row
     const auto c = chooserArea();
     const auto shown = ! onPedals();
-    const auto nameW = jlimit (240, 360, GlyphArrangement::getStringWidthInt (ui::font (14.0f, ui::Weight::bold), nameButton->words) + 60);
-    nameButton->setBounds (Rectangle<int> (nameW, 32).withCentre (c.getCentre()));
-    previous->setBounds (nameButton->getX() - 36, nameButton->getY(), 32, 32);
-    next->setBounds (nameButton->getRight() + 4, nameButton->getY(), 32, 32);
-    cabSwitch->setBounds (next->getRight() + 24, nameButton->getY(), 80, 32);
+    // (in the strip, under the three: as wide as the name wants, within the strip's middle; on the Cab page the switch
+    //  stands at its right, so the whole row is centred)
+    // (centred: the picker's middle on the page's middle, under Amp's middle, the Cab switch hanging at its right;
+    //  not centred (too narrow): the whole row centred in the gap, as before)
+    const auto centred = chainCentred();
+    const auto room = c.getWidth() - 8 - 72 - (onCab() && ! centred ? 76 : 0);
+    const auto nameW = jlimit (jmin (160, room), jmax (160, jmin (300, room)), GlyphArrangement::getStringWidthInt (ui::font (14.0f, ui::Weight::bold), nameButton->words) + 60);
+    const auto rowW = nameW + 72 + (onCab() && ! centred ? 76 : 0);
+    const auto x0 = c.getCentreX() - rowW / 2;
+    previous->setBounds (x0, c.getY(), 32, 32);
+    nameButton->setBounds (x0 + 36, c.getY(), nameW, 32);
+    next->setBounds (nameButton->getRight() + 4, c.getY(), 32, 32);
+    cabSwitch->setBounds (next->getRight() + 12, c.getY(), 64, 32);
 
     for (auto* b : { nameButton, previous, next })
         b->setVisible (shown);
@@ -2443,7 +2491,7 @@ void Page::layout()
     lineArea = {};
 
     if ((onCab() && kind == CardKind::none) || onAmp())
-        lineArea = Rectangle<int> (getWidth(), 20).withY (c.getBottom());   // (under the chooser: clear of the gear and the mic stand)
+        lineArea = Rectangle<int> (getWidth(), 20).withY (stripHeight + 1);   // (under the strip: clear of the gear and the mic stand)
     else if (onPedals())
         lineArea = Rectangle<int> (getWidth(), 20).withY (jmin (getHeight() - 26, roundToInt (placed.toPage (Point<float> (1120.0f, Art::get().plate (plateKey())["boostLine"].isVoid() ? 1010.0f : (float) (double) Art::get().plate (plateKey())["boostLine"])).y)));
 
@@ -2683,20 +2731,7 @@ void Page::paintStrip (Graphics& g)
         g.drawText (k->readOut(), Rectangle<int> (110, 16).withCentre ({ c, k->getBottom() + 8 }), Justification::centred);
     };
 
-    // the chain's arrows between the page row's three parts
-    for (int i = 0; i < 2; ++i)
-    {
-        const auto a = tabs[i]->getBounds(), b = tabs[i + 1]->getBounds();
-        const auto c = Point<float> ((a.getRight() + b.getX()) * 0.5f, (float) a.getY() + 22.0f);
-        Path p;
-        p.startNewSubPath (c.x - 8.0f, c.y);
-        p.lineTo (c.x + 6.0f, c.y);
-        p.startNewSubPath (c.x + 2.0f, c.y - 4.0f);
-        p.lineTo (c.x + 6.0f, c.y);
-        p.lineTo (c.x + 2.0f, c.y + 4.0f);
-        g.setColour (warm3);
-        g.strokePath (p, PathStrokeType (1.3f, PathStrokeType::curved, PathStrokeType::rounded));
-    }
+    // (no arrows between Pedals, Amp and Cab: the owner, 2026-12-12)
 
     labelled (inputKnob, "INPUT LEVEL");
     labelled (gateKnob, "GATE");
@@ -2714,39 +2749,45 @@ void Page::paintStrip (Graphics& g)
     }
     labelled (outputKnob, "OUTPUT LEVEL");
 
-    // the two meters, slim and vertical at the far edges: the input with its marked zone (A3)
-    const auto meter = [&] (Rectangle<int> r, float level, float hold, bool zone, bool red)
+    // The two meters (the owner, 2026-12-12): slim (5 points), a thin outline, off-white filling it, red only at the
+    // top of the scale, with a red mark above that holds 3 s and clears on a click. One bar each: the guitar comes in
+    // mono. The input's good zone is two short green marks beside it, outside the bar (A3).
+    const auto meter = [&] (Rectangle<int> component, float level, float hold, bool zone, bool red, bool zoneOnLeft)
     {
-        // (line work, to match the knobs: a thin off-white outline, the level a bar inside it)
-        const auto f = r.toFloat().reduced (0.5f);
+        const auto f = Rectangle<float> (5.0f, (float) component.getHeight() - 8.0f).withCentre ({ component.toFloat().getCentreX(), component.toFloat().getCentreY() + 4.0f });
         g.setColour (warm1.withAlpha (0.55f));
-        g.drawRoundedRectangle (f, 2.0f, 1.0f);
+        g.drawRect (f, 0.8f);
+        const auto inside = f.reduced (1.4f);
         const auto share = ui::meterPosition (level);
-        const auto fill = f.reduced (3.0f).withTrimmedTop ((f.getHeight() - 6.0f) * (1.0f - share));
-        g.setColour (red ? ui::meterHi : ui::meterLo);
-        g.fillRect (fill);
+        g.setColour (red ? ui::meterHi : warm1);
+        g.fillRect (inside.withTrimmedTop (inside.getHeight() * (1.0f - share)));
 
         if (hold > 0.0f)
         {
-            const auto y = f.getBottom() - 2.0f - (f.getHeight() - 4.0f) * ui::meterPosition (hold);
-            g.setColour (ui::meterPeak);
-            g.fillRect (f.getX() + 2.0f, y, f.getWidth() - 4.0f, 1.0f);
+            g.setColour (red ? ui::meterHi : warm1);
+            g.fillRect (inside.getX(), inside.getBottom() - inside.getHeight() * ui::meterPosition (hold), inside.getWidth(), 1.0f);
         }
 
-        if (zone)   // (the good zone: a faint green band across the meter, its edges a little stronger)
+        // the clip mark, above the bar
+        const auto mark = Rectangle<float> (5.0f, 4.0f).withCentre ({ f.getCentreX(), f.getY() - 5.0f });
+        if (red)   { g.setColour (ui::meterHi); g.fillRect (mark); }
+        else       { g.setColour (warm1.withAlpha (0.35f)); g.drawRect (mark, 0.8f); }
+
+        if (zone)   // (the good zone: two short green marks beside the bar, at its ends, joined by a faint line)
         {
-            const auto yOf = [&] (float db) { return f.getBottom() - 2.0f - (f.getHeight() - 4.0f) * ui::meterPosition (Decibels::decibelsToGain (db)); };
-            const auto band = Rectangle<float> (f.getX(), yOf (zoneHighDb), f.getWidth(), yOf (zoneLowDb) - yOf (zoneHighDb));
-            g.setColour (ui::ok.withAlpha (0.28f));
-            g.fillRect (band);
-            g.setColour (ui::ok.withAlpha (0.8f));
-            g.fillRect (band.withHeight (1.0f));
-            g.fillRect (band.withTop (band.getBottom() - 1.0f));
+            const auto yOf = [&] (float db) { return inside.getBottom() - inside.getHeight() * ui::meterPosition (Decibels::decibelsToGain (db)); };
+            const auto x = zoneOnLeft ? f.getX() - 4.0f : f.getRight() + 2.0f;
+            g.setColour (ui::ok.withAlpha (0.45f));
+            g.fillRect (x + 0.5f, yOf (zoneHighDb), 1.0f, yOf (zoneLowDb) - yOf (zoneHighDb));
+            g.setColour (ui::ok);
+            g.fillRect (x, yOf (zoneHighDb) - 0.75f, 2.5f, 1.5f);
+            g.fillRect (x, yOf (zoneLowDb) - 0.75f, 2.5f, 1.5f);
         }
     };
 
-    meter (inMeter.getBounds(), inLevel, inHold, true, Time::getMillisecondCounter() < inRedUntil);
-    meter (outMeter.getBounds(), outLevel, outHold, false, false);
+    const auto nowMs = Time::getMillisecondCounter();
+    meter (inMeter.getBounds(), inLevel, inHold, true, nowMs < inRedUntil, false);
+    meter (outMeter.getBounds(), outLevel, outHold, false, nowMs < outRedUntil, false);
 
     if (const auto coach = coachWords(); coach.isNotEmpty())
     {
@@ -2904,6 +2945,34 @@ var Page::describe() const
     o->setProperty ("list", list != nullptr);
     o->setProperty ("noteGone", amp.noteGone);
     o->setProperty ("inputKnob", inputKnob != nullptr);
+    {
+        // the strip's layout (the owner, 2026-12-12): slim meters, the chain and the chooser in the strip, no arrows
+        auto* l = new DynamicObject();
+        const auto rect = [] (Rectangle<int> r) { Array<var> a { r.getX(), r.getY(), r.getWidth(), r.getHeight() }; return var (a); };
+        l->setProperty ("strip", stripHeight);
+        l->setProperty ("meterWidth", 5);
+        l->setProperty ("inMeter", rect (inMeter.getBounds()));
+        l->setProperty ("outMeter", rect (outMeter.getBounds()));
+        l->setProperty ("inRed", Time::getMillisecondCounter() < inRedUntil);
+        l->setProperty ("outRed", Time::getMillisecondCounter() < outRedUntil);
+        l->setProperty ("arrows", 0);
+        Array<var> t;
+        for (auto* each : tabs) t.add (rect (each->getBounds()));
+        l->setProperty ("tabs", t);
+        l->setProperty ("chooser", rect (nameButton->isVisible() ? previous->getBounds().getUnion (next->getBounds()) : Rectangle<int>()));
+        l->setProperty ("cabSwitch", rect (cabSwitch->isVisible() ? cabSwitch->getBounds() : Rectangle<int>()));
+        l->setProperty ("coach", rect (coachArea()));
+        l->setProperty ("picture", rect (pictureArea()));
+        l->setProperty ("centred", chainCentred());
+        l->setProperty ("pageCentre", getWidth() * 0.5);
+        l->setProperty ("ampTabCentre", tabs[1]->getBounds().toFloat().getCentreX());
+        l->setProperty ("tabsCentre", (tabs[0]->getBounds().toFloat().getX() + tabs[2]->getBounds().toFloat().getRight()) * 0.5f);
+        l->setProperty ("pickerCentre", nameButton->isVisible() ? (previous->getBounds().toFloat().getX() + next->getBounds().toFloat().getRight()) * 0.5f : -1.0f);
+        l->setProperty ("gearCentre", placed.area().getCentreX());
+        l->setProperty ("leftGroupRight", chainSpan().getStart());
+        l->setProperty ("rightGroupLeft", chainSpan().getEnd());
+        o->setProperty ("layout", var (l));
+    }
 
     if (transposer != nullptr)
     {
@@ -3022,6 +3091,17 @@ String Page::test (const StringArray& w)
         else if (w[2] == "wheel")    { MouseWheelDetails d { 0.0f, w[3].getFloatValue() * 0.1f, false, false, false }; k->mouseWheelMove (event (*k, c, c, {}, 0, false), d); }
         else if (w[2] == "key")      k->keyPressed (KeyPress::createFromDescription (w.joinIntoString (" ", 3)));
         else                         return "knob: drag, double, wheel or key";
+    }
+    else if (w[0] == "meterred")    // meterred in|out: as if the meter had reached the top
+    {
+        (w[1] == "out" ? outRedUntil : inRedUntil) = Time::getMillisecondCounter() + 3000;
+        repaint();
+    }
+    else if (w[0] == "meterclick")  // meterclick in|out: a click on the meter
+    {
+        auto& m = w[1] == "out" ? outMeter : inMeter;
+        const auto c = m.getLocalBounds().toFloat().getCentre();
+        mouseDown (event (m, c, c, ModifierKeys (ModifierKeys::leftButtonModifier), 1, false).getEventRelativeTo (&m));
     }
     else if (w[0] == "transpose")   // transpose minus|plus|number|double|wheel <n>|key <description>|menu <n>
     {

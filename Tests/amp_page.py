@@ -10,6 +10,7 @@
 #   4. a cab, dropped; the Cab page (one microphone position, Cab off)
 #   5. knobs move the engine's parameters: drag, Shift-drag, double-click, scroll, keys; the strip's knobs;
 #      the help line's words
+#  5c. the strip: slim meters, red at the top and cleared by a click; the chain and the chooser in the strip, no arrows
 #  5b. Transpose: in the strip between Input level and the Gate, - and +, scroll, keys, the list, double-click to 0,
 #      the number and words under it, its help line
 #   6. pages: the chain's pictures, Left and Right, 1 2 3, Engine::showPluginPage (pedals, amp, cab), during a take
@@ -289,6 +290,25 @@ def main():
     page(G, 'transpose key cursor down'); check('it stops at -12', tp().get('value') == -12)
     page(G, 'transpose key backspace'); check('Delete puts it back to 0', tp().get('value') == 0 and abs((tv() or 0) - 0.5) < 0.002, tv())
 
+    say('\n== 5c. The strip (the owner, 2026-12-12): slim white meters, red at the top; the chain and the chooser in it, no arrows')
+    page(G, 'page amp'); L = dump(G).get('layout', {}); within = lambda r: L['leftGroupRight'] <= r[0] and r[0] + r[2] <= L['rightGroupLeft']
+    check('the meters are slim (5 points) at the strip\'s two ends', L.get('meterWidth', 99) <= 6 and L['inMeter'][0] < 40 and L['outMeter'][0] > dump(G)['width'] - 40, (L.get('inMeter'), L.get('outMeter')))
+    check('Pedals, Amp and Cab stand in the strip, between the left and the right groups', all(t[1] >= 0 and t[1] + t[3] <= L['strip'] and within(t) for t in L.get('tabs', [])), L.get('tabs'))
+    check('no arrows between them', L.get('arrows') == 0)
+    for w in ('amp', 'cab'):
+        page(G, 'page ' + w); C = dump(G).get('layout', {})
+        off = {k: round(abs(C.get(k, -99) - C.get('pageCentre', 0)), 2) for k in ('ampTabCentre', 'tabsCentre', 'pickerCentre') + (('gearCentre',) if w == 'amp' else ())}
+        check('1440, the %s page: the three and the chooser centred on the page\'s middle (and the gear\'s), within 1 point' % w, C.get('centred') is True and all(v <= 1.0 for v in off.values()), off)
+    page(G, 'page amp'); L = dump(G).get('layout', {})
+    check('the chooser stands under them, in the strip', L['chooser'][1] >= max(t[1] + t[3] for t in L['tabs']) and L['chooser'][1] + L['chooser'][3] <= L['strip'] and within(L['chooser']), (L.get('chooser'), L.get('tabs')))
+    check('the coaching line is in the strip, under Input level', L['coach'][1] + L['coach'][3] <= L['strip'] and L['coach'][0] + L['coach'][2] <= L['leftGroupRight'], L.get('coach'))
+    check('the picture starts under the strip and its line', L['picture'][1] == L['strip'] + 22, L.get('picture'))
+    check('the meters are not red at the start', not L.get('inRed') and not L.get('outRed'))
+    for m in ('in', 'out'):
+        page(G, 'meterred ' + m); r1 = dump(G)['layout'][m + 'Red']; page(G, 'meterclick ' + m); r2 = dump(G)['layout'][m + 'Red']
+        check('the %sput meter at the top turns red, and a click clears it' % m, r1 is True and r2 is False, (r1, r2))
+    page(G, 'meterred in'); shots(G, 'meter-red'); page(G, 'meterclick in')
+
     say('\n== 6. Pages')
     for tab, want in (('tab0', 'pedals'), ('tab2', 'cab'), ('tab1', 'amp')):
         page(G, 'press ' + tab); check('the chain\'s %s picture turns to the %s page' % (tab, want), dump(G).get('page') == want, dump(G).get('page'))
@@ -410,6 +430,10 @@ def main():
     run('size 1240 660', 'wait 600'); live()
     for w in ('amp', 'cab', 'pedals'):
         page(G, 'page ' + w); shots(G, w + '-1240')
+        L = dump(G).get('layout', {}); within = lambda r: L['leftGroupRight'] <= r[0] and r[0] + r[2] <= L['rightGroupLeft']
+        parts = L.get('tabs', []) + ([L['chooser']] if L.get('chooser', [0, 0, 0, 0])[2] else []) + ([L['cabSwitch']] if L.get('cabSwitch', [0, 0, 0, 0])[2] else [])
+        say('        1240, %s page: centred on the middle: %s (page middle %s, Amp at %s)' % (w, L.get('centred'), L.get('pageCentre'), L.get('ampTabCentre')))
+        check('1240: on the %s page the chain, the chooser (and the Cab switch) fit between the strip\'s groups' % w, all(within(r) and r[1] + r[3] <= L['strip'] for r in parts), (L.get('leftGroupRight'), L.get('rightGroupLeft'), parts))
 
     lr.stop()
 
