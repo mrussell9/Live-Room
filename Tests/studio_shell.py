@@ -13,7 +13,9 @@
 #   - the keys, as the window gets them: M and S on the track clicked last, 0 on the selected clip, 4 and 1, T no
 #     longer the split tool, I and B, Shift M asks for a marker's name, Shift Cmd T and Option Cmd T add tracks,
 #     Option Cmd = makes tracks taller, Cmd C and Cmd V copy a clip; one row chosen as from the menu (Mute track);
-#   - the Appearance window: Player colours the tracks by player, and back.
+#   - the Appearance window: Player colours the tracks by player, and back;
+#   - with the help line hidden, a floating tip is a desktop window of its own, on the Studio and on the Stage, and closes
+#     (shown by hand: a hover needs the real pointer, which a test does not move).
 # The driver cannot open a menu: a row is reached through `command <name>` (MainComponent::testWindow), which does what
 # choosing it does, and the rows are read from the menu bar's model. The menus themselves, as macOS draws them, are not seen.
 # Pictures go to Design/build/stage4/ to be looked at.
@@ -261,6 +263,37 @@ try:
     check('back to Instrument and the first scheme: the colours as they were', colours() == c0, (c0[:4], colours()[:4]))
     window('appearance', 'close'); time.sleep(0.3)
     check('...and it closes', info()['appearance'] is False)
+
+    # ---- 7. Floating tips with the help line hidden (review R5 of docs/stage4-plan.md; Design/03-stage.md S5): each tip
+    # is a window of its own on the desktop, so a live plugin's view in the window cannot cover it. Every instrument, Lee's
+    # too, is given an input first, so the Stage has nothing missing to say (a need keeps the help line, and then there
+    # are no floating tips).
+    for i, thing in enumerate(r['id'] for m in lr.get('/state')['members'] for r in (m.get('rig') or [m])):   # (Yash's mic is in his rig)
+        lr.cmd(a='input', id=thing, ch=i, wait=0.15)
+    time.sleep(0.3)
+    def tips(*words):   # tips() | tips('show', x, y, text) | tips('hide'): the driver writes the tip's state at once
+        f = DRIVE + '/tips.json'
+        if os.path.exists(f): os.remove(f)
+        if not words:              window('tipdump', f)
+        elif words[0] == 'hide':   window('tip', 'hide', f)
+        else:                      window('tip', words[1], words[2], f, words[3])
+        return json.load(open(f))
+    check('help line shown: no floating tips', tips().get('exists') is False)
+    window('help', 'off'); time.sleep(0.3)
+    for tab in ('studio', 'stage'):
+        run('do tab ' + tab, 'wait 600')
+        t = tips('show', '700', '300', 'A tip on the ' + tab)
+        if not t.get('exists'):
+            check('%s, help line hidden: floating tips are on' % tab, False, t); continue
+        check('%s, help line hidden: the tip is shown as a desktop window with no parent' % tab,
+              t.get('visible') and t.get('onDesktop') and not t.get('hasParent'), t)
+        r, w = t.get('rect') or [0, 0, 0, 0], t.get('window') or [0, 0, 0, 0]
+        check('%s: ...at the point asked for (within the window)' % tab,
+              r[2] > 0 and w[0] <= r[0] <= w[0] + w[2] and w[1] <= r[1] <= w[1] + w[3], (r, w))
+        t = tips('hide')
+        check('%s: ...and it closes (off the desktop)' % tab, t.get('visible') is False and t.get('onDesktop') is False, t)
+    window('help', 'on'); time.sleep(0.3)
+    check('help line shown again: the floating tips are gone', tips().get('exists') is False)
 finally:
     lr.stop()
 

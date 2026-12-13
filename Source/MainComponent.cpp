@@ -2486,9 +2486,11 @@ void MainComponent::updateHelpLine()
         if (studioView != nullptr)
             studioView->drawOwnStatus = ! wanted;
 
-        // floating tips are only for when the help line is not there to say the same thing
+        // floating tips are only for when the help line is not there to say the same thing. Each is a window of its own
+        // on the desktop (no parent): drawn inside this window it would fall under a plugin's view (Design/03-stage.md S5,
+        // line 394: a tip that is needed is a desktop window)
         if (wanted)   tooltips.reset();
-        else          tooltips = std::make_unique<TooltipWindow> (this, 700);
+        else          tooltips = std::make_unique<TooltipWindow> (nullptr, 700);
 
         resized();
         repaint();
@@ -2603,7 +2605,7 @@ void MainComponent::setHelpShown (bool shouldShow)
     else if (! flag.existsAsFile())    flag.create();
 
     if (! shouldShow && tooltips == nullptr && ! helpLine.isVisible())
-        tooltips = std::make_unique<TooltipWindow> (this, 700);
+        tooltips = std::make_unique<TooltipWindow> (nullptr, 700);   // (a desktop window: see above)
 
     updateHelpLine();
     commands.commandStatusChanged();
@@ -3133,6 +3135,51 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
         root->setProperty ("mixer", mixerShown);
         root->setProperty ("appearance", appearanceWindow != nullptr);
         File (words[1]).replaceWithText (JSON::toString (var (root)));
+        return true;
+    }
+
+    if (words[0] == "help")   // help on|off: the hover-help line shown or hidden (View > Hover help); hidden, floating tips take its place
+    {
+        setHelpShown (words[1] == "on");
+        return true;
+    }
+
+    if (words[0] == "tip" || words[0] == "tipdump")
+    {
+        // tip <x> <y> <file.json> <text...>: a floating tip shown at that point of the window, as one is after a pause |
+        // tip hide <file.json> | tipdump <file.json>. Each writes, right away, whether there are floating tips and the
+        // tip window: on the desktop, parented, shown, where. (Right away: a tip shown by hand closes at the next tick of
+        // its timer when the real pointer is not over this app, as in a test it is not.)
+        const auto file = words[0] == "tipdump" ? words[1] : words[1] == "hide" ? words[2] : words[3];
+
+        if (words[0] == "tip" && tooltips != nullptr)
+        {
+            if (words[1] == "hide")   tooltips->hideTip();
+            else                      tooltips->displayTip (localPointToGlobal (Point<int> (words[1].getIntValue(), words[2].getIntValue())), words.joinIntoString (" ", 4));
+        }
+
+        auto* o = new DynamicObject();
+        o->setProperty ("exists", tooltips != nullptr);
+        o->setProperty ("helpLine", helpLine.isVisible());
+        o->setProperty ("needs", needList.size());
+
+        StringArray needWords;
+        for (auto& n : needList)
+            needWords.add (n.text());
+        o->setProperty ("needWords", needWords.joinIntoString (" | "));
+
+        if (tooltips != nullptr)
+        {
+            o->setProperty ("onDesktop", tooltips->isOnDesktop());
+            o->setProperty ("hasParent", tooltips->getParentComponent() != nullptr);
+            o->setProperty ("visible", tooltips->isVisible());
+            const auto r = tooltips->getScreenBounds();
+            o->setProperty ("rect", Array<var> { r.getX(), r.getY(), r.getWidth(), r.getHeight() });
+            const auto w = getScreenBounds();
+            o->setProperty ("window", Array<var> { w.getX(), w.getY(), w.getWidth(), w.getHeight() });
+        }
+
+        File (file).replaceWithText (JSON::toString (var (o)));
         return true;
     }
 
