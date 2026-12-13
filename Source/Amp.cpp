@@ -38,6 +38,11 @@ std::atomic<int> modelsAliveNow { 0 };
 // smallest files cost a few thousandths of a percent, which two figures would write as 0.00.
 constexpr double leastCost = 0.01;
 
+/*  How the costs in an index were measured (docs/nam-plan.md 5d 15): "2" is costPercentOf as it now is, the lowest
+    of sixteen windows of 10 ms. An index that says anything else, or nothing, holds figures made another way (the
+    first way read up to three times too high): they are not used, and each file is measured again after launch. */
+constexpr const char* costsMeasuredAs = "2";
+
 std::atomic<int> qualityNow { (int) Quality::full };
 File presetDir;   // (message thread: set when the library is made)
 
@@ -240,11 +245,22 @@ float loudnessGainOf (nam::DSP& dsp)
     return jlimit (0.05f, 20.0f, (float) Decibels::decibelsToGain (loudnessTargetDb - dsp.GetLoudness()));
 }
 
-/*  What one of this model costs, as a share of real time at 48 kHz in pieces of 64: the quietest of a few short
-    runs (the Mac is never idle, and a run that was pushed aside says nothing about the model). Half a second of
-    noise goes through it on the way: `finite` says whether everything that came out was a number. A model far
-    beyond anything playable is not measured to the end: this runs on a fast core while the band may be playing, and
-    the loader has other amps' sounds to load and free behind it. */
+/*  What one of this model costs, as a share of real time at 48 kHz in pieces of 64 (docs/nam-plan.md 5d 15, "The
+    band's room"). Noise goes through it flat out for sixteen windows, each at least 10 ms and at least 32 pieces; a
+    window's figure is its time inside `process` divided by its pieces, and THE LOWEST WINDOW is the cost. About a
+    sixth of a second for any file that can be played.
+
+    Why so long: whatever thread asks (the loader is a low-priority thread that has been asleep) is raised to the
+    fast cores here, and it takes longer than a few milliseconds to get there and for the core to come up to speed.
+    Measured for a few milliseconds, the same file read up to three times too high and differently each time. The
+    first windows are the warm-up. Why the lowest and not the middle: everything that disturbs a measurement makes
+    it longer and nothing makes it shorter, so the lowest is what the file costs on a fast core with nothing in its
+    way, on a quiet Mac and beside a band alike.
+
+    `finite` says whether everything that came out was a number. A model far beyond anything playable is not
+    measured to the end: this runs on a fast core while the band may be playing, and the loader has other amps'
+    sounds to load and free behind it. Once a quarter of a second has gone and the mean so far is over half of real
+    time, that mean is returned. */
 double costPercentOf (nam::DSP& dsp, bool& finite)
 {
     // (measured as the audio thread would run it, on the fast cores, whatever thread asks: the loader is a low
@@ -256,38 +272,40 @@ double costPercentOf (nam::DSP& dsp, bool& finite)
     float* inP = in;
     float* outP = out;
     Random random (7);
-    auto best = 1.0e9;
+    constexpr auto windows = 16, leastPieces = 32;
+    constexpr auto windowSeconds = 0.010, pieceSeconds = pieceSize / modelRate;
+    auto best = 1.0e9, spentInAll = 0.0;
+    auto piecesInAll = 0;
 
-    for (int run = 0; run < 5; ++run)
+    for (int w = 0; w < windows; ++w)
     {
-        const auto blocks = 120;
-        std::vector<double> times;
-        times.reserve ((size_t) blocks);
         auto spent = 0.0;
+        auto pieces = 0;
 
-        for (int b = 0; b < blocks; ++b)
+        while (spent < windowSeconds || pieces < leastPieces)
         {
             for (auto& x : in)
                 x = (random.nextFloat() - 0.5f) * 0.2f;
 
             const auto t0 = Time::getHighResolutionTicks();
             dsp.process (&inP, &outP, pieceSize);
-            times.push_back (Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - t0));
-            spent += times.back();
+            spent += Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - t0);
+            ++pieces;
 
             for (auto y : out)
                 finite = finite && std::isfinite (y);
 
-            // (a quarter of a second gone and the run not over: more than real time, ten times what is allowed)
-            if (spent > 0.25 && b + 1 < blocks)
-                return 100.0 * (spent / (b + 1)) / (pieceSize / modelRate);
+            // (a quarter of a second gone and slower than half of real time: four times what is allowed, at least)
+            if (const auto mean = (spentInAll + spent) / (piecesInAll + pieces); spentInAll + spent > 0.25 && mean > 0.5 * pieceSeconds)
+                return 100.0 * mean / pieceSeconds;
         }
 
-        std::sort (times.begin(), times.end());
-        best = jmin (best, times[times.size() / 2]);
+        best = jmin (best, spent / pieces);
+        spentInAll += spent;
+        piecesInAll += pieces;
     }
 
-    return 100.0 * best / (pieceSize / modelRate);
+    return 100.0 * best / pieceSeconds;
 }
 
 /*  A cab's response, read from its file: one channel, at the file's own rate (the convolution brings it to the
@@ -924,14 +942,20 @@ struct Processor::Impl
                 v->reset (rate, 0.03);
 
         // (a change of board caught half-way, as the amp sound above. The Board goes back for the loader to free: its
-        //  `outgoing` is empty, which takeArrivals saw to before it took this one. It snaps every stage.)
-        if (nextBoard != nullptr)   takeBoard();
-        else                        for (int i = 0; i < pedalPlaces; ++i) startStage (i);
+        //  `outgoing` is empty, which takeArrivals saw to before it took this one. It snaps every stage.
+        //  A board overtaken since is handed back there, not played: 5d 15.)
+        readBoard (takenSerial);   // (nothing is playing: every stage is put where the parameters are)
+
+        for (int i = 0; i < pedalPlaces; ++i)
+            startStage (i);
+
+        if (nextBoard != nullptr)
+            takeBoard();
 
         boardDip = false;
 
         trimGain.setCurrentAndTargetValue (trimOf (input->get()));
-        boostMix.setCurrentAndTargetValue (boostOn->get() ? 1.0f : 0.0f);
+        boostMix.setCurrentAndTargetValue (boostWanted ? 1.0f : 0.0f);
         driveGain.setCurrentAndTargetValue (Decibels::decibelsToGain (drive->get() / 10.0f * driveDbAtTen));
         inputGain.setCurrentAndTargetValue (Decibels::decibelsToGain (knobToDb (gain->get(), gainDbAtEnds)));
         outputGain.setCurrentAndTargetValue (volumeGain (volume->get()) * Decibels::decibelsToGain (output->get()));
@@ -962,23 +986,53 @@ struct Processor::Impl
     //==========================================================================
     // The board's stages. The audio thread (and prepare, which never runs beside a block).
 
+    /*  The board's switches and knobs, read in this one place: the parameters FIRST, the count LAST (5d 15, "The
+        hold"). The message thread counts `askedSerial` up before it writes a parameter of a new board. So if the
+        count read afterwards is still `expected`, no count-up came before that read, and none of the writes that
+        follow a count-up came before the parameters' reads either: nothing in `knobsNow` was written for a later
+        board. Read the other way round (the count, then the parameters), a count that says "nothing is on its way"
+        can be followed by a parameter of the new board: it is heard on the old board for one piece, and from the
+        next piece the hold keeps it there until the dip (measured by the review: 48 changes of board in 1000).
+
+        Nothing else on the audio thread calls get() on a parameter of the pool or on `boostOn`. */
+    struct Knobs
+    {
+        bool on = false;
+        float drive = 5.0f, tone = 5.0f, blend = 10.0f, level = 5.0f;   // (each at rest, as the parameters start)
+    };
+    Knobs knobsNow[pedalPlaces];
+    bool boostWanted = false;
+
+    bool readBoard (int expected) noexcept
+    {
+        for (int i = 0; i < pedalPlaces; ++i)
+        {
+            const auto& q = pool[i];
+            knobsNow[i] = { q.on->get(), q.drive->get(), q.tone->get(), q.blend->get(), q.level->get() };
+        }
+
+        boostWanted = boostOn->get();
+        return askedSerial.load (std::memory_order_acquire) == expected;
+    }
+
     // A stage as a new one starts: its fade where its footswitch is, its levels where its knobs are, its Tone fresh.
+    // (From knobsNow: readBoard comes first.)
     void startStage (int i) noexcept
     {
         auto& s = stages[i];
-        const auto& q = pool[i];
-        s.mix.setCurrentAndTargetValue (q.on->get() ? 1.0f : 0.0f);
+        const auto& k = knobsNow[i];
+        s.mix.setCurrentAndTargetValue (k.on ? 1.0f : 0.0f);
         s.playing = s.mix.getTargetValue() > 0.0f;
         s.restLeft = 0;   // (a model comes from the loader at rest)
-        startKnobs (s, q);
+        startKnobs (s, k);
     }
 
-    void startKnobs (Stage& s, const PlaceParameters& q) noexcept
+    void startKnobs (Stage& s, const Knobs& k) noexcept
     {
-        s.drive.setCurrentAndTargetValue (pedalGain (q.drive->get()));
-        s.level.setCurrentAndTargetValue (pedalGain (q.level->get()));
-        s.blend.setCurrentAndTargetValue (jlimit (0.0f, 1.0f, q.blend->get() * 0.1f));
-        s.toneHeld = q.tone->get();
+        s.drive.setCurrentAndTargetValue (pedalGain (k.drive));
+        s.level.setCurrentAndTargetValue (pedalGain (k.level));
+        s.blend.setCurrentAndTargetValue (jlimit (0.0f, 1.0f, k.blend * 0.1f));
+        s.toneHeld = k.tone;
         s.toneNow.snap (s.toneHeld);
         s.shelf.fresh();
     }
@@ -986,9 +1040,22 @@ struct Processor::Impl
     /*  At the bottom of a dip (the swap gain at 0), or in prepare: the Board that arrived becomes the board that
         plays. Pointers are exchanged place by place, the order is copied, every stage starts as a new one does (the
         Boost too), and the Board object, now holding the models that were playing, goes into `outgoing` for the
-        loader to free. Bounded by the three places; no lock, nothing allocated, nothing freed. */
+        loader to free. Bounded by the three places; no lock, nothing allocated, nothing freed.
+
+        A Board that a later request has overtaken is not played (5d 15): the parameters may be the later board's
+        already, and this one would be played with them, held, until the later one comes. It is handed straight
+        back with nothing exchanged and nothing snapped; the board that plays goes on playing, held, and fades in
+        again; the later board follows in a dip of its own (every count asked for arrives). */
     void takeBoard() noexcept
     {
+        if (! readBoard (nextBoard->asked))
+        {
+            exchange->board.outgoing.store (nextBoard, std::memory_order_release);   // (empty: takeArrivals saw to it)
+            nextBoard = nullptr;
+            owner.boardsPassed.fetch_add (1, std::memory_order_relaxed);
+            return;
+        }
+
         for (int i = 0; i < pedalPlaces; ++i)
         {
             std::swap (stages[i].model, nextBoard->model[i]);
@@ -1005,7 +1072,7 @@ struct Processor::Impl
             boostOnBoard = boostOnBoard || stageOrder[k] < 0;
         }
 
-        boostMix.setCurrentAndTargetValue (boostOn->get() ? 1.0f : 0.0f);
+        boostMix.setCurrentAndTargetValue (boostWanted ? 1.0f : 0.0f);
         driveGain.setCurrentAndTargetValue (Decibels::decibelsToGain (drive->get() / 10.0f * driveDbAtTen));
         tightNow.snap (tight->get());
         boostCut.fresh();
@@ -1022,13 +1089,13 @@ struct Processor::Impl
         not advanced (they start where the knobs are when it next comes on, under the fade). After the fade has
         reached 0 the model is run on silence for 8192 more samples, so that it is at rest when it is next switched
         on, and then not at all. */
-    void runStage (Stage& s, const PlaceParameters& q, int n) noexcept
+    void runStage (Stage& s, const Knobs& k, int n) noexcept
     {
         if (s.model == nullptr)   // (nothing stands here, or the pedal is passed by: missing, without room, unreadable)
             return;
 
         // (a board on its way: the footswitch and the knobs are held where they were until it is here)
-        const auto on = held ? s.mix.getTargetValue() > 0.0f : q.on->get();
+        const auto on = held ? s.mix.getTargetValue() > 0.0f : k.on;
         s.mix.setTargetValue (on ? 1.0f : 0.0f);
 
         if (! s.playing)
@@ -1047,15 +1114,15 @@ struct Processor::Impl
             }
 
             s.playing = true;   // (switched on: it comes in under its fade, its knobs where they are, its Tone fresh)
-            startKnobs (s, q);
+            startKnobs (s, k);
         }
 
         if (! held)
         {
-            s.drive.setTargetValue (pedalGain (q.drive->get()));
-            s.level.setTargetValue (pedalGain (q.level->get()));
-            s.blend.setTargetValue (jlimit (0.0f, 1.0f, q.blend->get() * 0.1f));
-            s.toneHeld = q.tone->get();
+            s.drive.setTargetValue (pedalGain (k.drive));
+            s.level.setTargetValue (pedalGain (k.level));
+            s.blend.setTargetValue (jlimit (0.0f, 1.0f, k.blend * 0.1f));
+            s.toneHeld = k.tone;
         }
 
         s.shelf.glideOver (n);
@@ -1202,10 +1269,10 @@ struct Processor::Impl
         const auto gating = gateOn->get();
 
         trimGain.setTargetValue (trimOf (input->get()));
-        held = takenSerial != askedSerial.load (std::memory_order_relaxed);
+        held = ! readBoard (takenSerial);   // (the board's switches and knobs for this piece, and whether they are held)
 
         if (! held)   // (a board on its way: the Boost's switch is held too, as the pedals' are)
-            boostMix.setTargetValue (boostOn->get() ? 1.0f : 0.0f);
+            boostMix.setTargetValue (boostWanted ? 1.0f : 0.0f);
 
         driveGain.setTargetValue (Decibels::decibelsToGain (drive->get() / 10.0f * driveDbAtTen));
         inputGain.setTargetValue (Decibels::decibelsToGain (knobToDb (gain->get(), gainDbAtEnds)));
@@ -1297,7 +1364,7 @@ struct Processor::Impl
 
             if (which >= 0)
             {
-                runStage (stages[which], pool[which], n);
+                runStage (stages[which], knobsNow[which], n);
             }
             else if (boosting)
             {
@@ -1308,6 +1375,30 @@ struct Processor::Impl
                     x += mix * (boostCut.tick (x) * driveGain.getNextValue() - x);
                     pre[i] = x;
                 }
+            }
+        }
+
+        // A last look at what the board hands to Gain (5d 15). A pedal's model is looked at, but our own Tone, Blend
+        // and Level after it are not, nor is the Boost: a model whose output is a number far beyond any sound can
+        // leave the Tone filter or the Boost's low cut holding something that is not a number, and every piece
+        // after it would then be not a number until that pedal was switched off and on. So: silence in its place,
+        // those filters cleared, counted. (The amp sound is then given silence and not something that is not a
+        // number, from which one kind of amp sound does not recover until it is loaded again.)
+        {
+            auto numbers = true;
+
+            for (int i = 0; i < n; ++i)
+                numbers = numbers && std::isfinite (pre[i]);
+
+            if (! numbers)
+            {
+                FloatVectorOperations::clear (pre, n);
+                boostCut.clear();
+
+                for (auto& s : stages)
+                    s.shelf.clear();
+
+                owner.bad.fetch_add (1, std::memory_order_relaxed);
             }
         }
 
@@ -2016,8 +2107,12 @@ void Processor::requestBoard (bool evenIfSame, bool announced)
 {
     const auto wanted = boardWanted();
 
-    // (a board is built for the device's rate: before the amp knows it, prepareToPlay will ask)
-    if (! impl->prepared || (wanted == boardAsked && ! evenIfSame))
+    // (A board is built for the device's rate: before the amp knows it, prepareToPlay will ask.
+    //  An announced count is always asked for: announceBoard and this each ask the disk whether every pedal's file is
+    //  there, and if the first said "another board" and this says "the same" (a file coming or going between the
+    //  two), the count has gone up, and with nothing asked for it the playing board's switches and knobs would be
+    //  held for good.)
+    if (! impl->prepared || (wanted == boardAsked && ! evenIfSame && ! announced))
         return;
 
     if (! announced)
@@ -2153,6 +2248,8 @@ void Processor::applyBoard (const std::vector<int>& sequence, const std::vector<
             place.room = true;   // (setBoard has seen that the band has room for it)
     }
 
+    const auto orderBefore = order;
+    const auto shapeBefore = shapeNow;
     order.clear();
 
     for (const auto s : sequence)
@@ -2202,6 +2299,12 @@ void Processor::applyBoard (const std::vector<int>& sequence, const std::vector<
     }
 
     showPlaces();
+
+    // (the order is part of what a phone is told: `board` in /params is in the board's order, so a pedal moved along
+    //  the board changes the shape even though no name and no place did. 5d 15)
+    if (order != orderBefore && shapeNow == shapeBefore)
+        ++shapeNow;
+
     requestBoard (false, announced);
 }
 
@@ -2328,7 +2431,7 @@ void Processor::tryBoardAgain()
 /*  The library's saved pedals have changed. One deleted (`removedId`) is taken off this board, by the ordinary
     change of a board. Otherwise: a pedal that was not on this Mac and now is takes the settings it was kept with;
     names are the library's; a knob a pedal no longer has goes to rest and is hidden; a file that is back is loaded. */
-void Processor::pedalsChanged (const String& removedId)
+void Processor::pedalsChanged (const String& removedId, const String& replacedId)
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
@@ -2387,9 +2490,12 @@ void Processor::pedalsChanged (const String& removedId)
         }
     }
 
+    // (A pedal whose copy has just been written again is read again by every board that has it, though the board
+    //  asked for is the same one: what plays there now was built from the copy that was lost or damaged, or nothing
+    //  was. One dip, as for any board.)
     const auto announced = announceBoard();
     showPlaces();
-    requestBoard (false, announced);
+    requestBoard (replacedId.isNotEmpty() && hasOnBoard (replacedId), announced);
 }
 
 // The board out of a set of settings: its <Board>, or none, which is the board every amp starts with.
@@ -2669,6 +2775,9 @@ void Library::read()
     all.clear();
 
     if (auto xml = parseXML (dir.getChildFile ("index.xml")))
+    {
+        const auto costsKept = xml->getStringAttribute ("measured") == costsMeasuredAs;
+
         for (auto* e : xml->getChildWithTagNameIterator ("Sound"))
         {
             Sound s;
@@ -2677,12 +2786,13 @@ void Library::read()
             s.cab = e->getStringAttribute ("kind") == "cab";
             s.includesSpeaker = e->getBoolAttribute ("speaker");
             s.look = e->getStringAttribute ("look");
-            s.cost = e->getDoubleAttribute ("cost");
+            s.cost = costsKept ? e->getDoubleAttribute ("cost") : 0.0;
             s.bytes = fileOf (s).getSize();
 
             if (s.id.length() == 64 && fileOf (s).existsAsFile() && ! find (s.id))
                 all.add (s);
         }
+    }
 
     // A file that is in the folder and not in the index (the folder brought over without it): listed under its file's name.
     for (const auto& f : dir.findChildFiles (File::findFiles, false, "*.nam;*.wav"))
@@ -2693,6 +2803,7 @@ void Library::read()
 void Library::write() const
 {
     XmlElement xml ("Amps");
+    xml.setAttribute ("measured", costsMeasuredAs);
 
     for (const auto& s : all)
     {
@@ -2959,6 +3070,9 @@ void Library::readPedals()
     allPedals.clear();
 
     if (auto xml = parseXML (pedalDir.getChildFile ("index.xml")))
+    {
+        const auto costsKept = xml->getStringAttribute ("measured") == costsMeasuredAs;
+
         for (auto* e : xml->getChildWithTagNameIterator ("Pedal"))
         {
             Pedal p;
@@ -2968,18 +3082,20 @@ void Library::readPedals()
             p.look.knobStyle = e->getStringAttribute ("knobStyle");
             p.look.light = e->getStringAttribute ("light");
             knobsInto (p.look, e->getStringAttribute ("knobs"));
-            p.cost = e->getDoubleAttribute ("cost");
+            p.cost = costsKept ? e->getDoubleAttribute ("cost") : 0.0;
             p.gear = e->getStringAttribute ("gear");
             p.bytes = pedalFile (p.id).getSize();
 
             if (p.id.length() == 64 && ! findPedal (p.id))
                 allPedals.add (p);
         }
+    }
 }
 
 void Library::writePedals() const
 {
     XmlElement xml ("Pedals");
+    xml.setAttribute ("measured", costsMeasuredAs);
 
     for (const auto& p : allPedals)
     {
@@ -3085,7 +3201,18 @@ static PedalAdded checkPedalFile (const File& file, const String& nameGiven, con
     dir.createDirectory();
     const auto target = dir.getChildFile (result.pedal.id + ".nam");
 
-    if (! target.existsAsFile())
+    // The copy is written when it is not there, and also when what is there is not this file any more (a copy that
+    // was damaged: its name is the fingerprint its bytes should have). Written beside its place and then moved
+    // there, so the name never holds half a file.
+    auto whole = false;
+
+    if (target.existsAsFile() && target.getSize() == (int64) bytes.getSize())
+    {
+        MemoryBlock there;
+        whole = target.loadFileAsData (there) && fingerprintOf (there) == result.pedal.id;
+    }
+
+    if (! whole)
     {
         const auto part = target.getSiblingFile (target.getFileName() + ".part");
 
@@ -3095,6 +3222,8 @@ static PedalAdded checkPedalFile (const File& file, const String& nameGiven, con
             result.error = "The file could not be copied into Live Room's folder.";
             return result;
         }
+
+        result.replaced = true;   // (acceptPedal: true only for a pedal the band has already)
     }
 
     result.ok = true;
@@ -3110,10 +3239,10 @@ Array<Processor*> Library::ampsNow() const
 void Library::arrived (Processor& p)   { const ScopedLock guard (ampsLock); amps.addIfNotAlreadyThere (&p); }
 void Library::gone (Processor& p)      { const ScopedLock guard (ampsLock); amps.removeAllInstancesOf (&p); }
 
-void Library::tellAmps()
+void Library::tellAmps (const String& replacedId)
 {
     for (auto* p : ampsNow())
-        p->pedalsChanged();
+        p->pedalsChanged ({}, replacedId);
 }
 
 PedalAdded Library::acceptPedal (PedalAdded added, const PedalLook& look)
@@ -3123,15 +3252,17 @@ PedalAdded Library::acceptPedal (PedalAdded added, const PedalLook& look)
 
     if (const auto known = findPedal (added.pedal.id))
     {
-        // The pedal is its file: the same file is never two pedals. (Its file may have been taken away and is now
-        // back in the folder: every board that names it plays it again.)
+        // The pedal is its file: the same file is never two pedals. (Its copy may have been taken away or damaged
+        // and has just been written again, `replaced`: every board that names it reads it again and plays it.)
         added.known = true;
         added.knownAs = known->look.name;
         added.pedal = *known;
         added.pedal.bytes = pedalFile (known->id).getSize();
-        tellAmps();
+        tellAmps (added.replaced ? known->id : String());
         return added;
     }
+
+    added.replaced = false;   // (a new pedal: nothing of the band's was replaced)
 
     // (into the index only if its file is here now: 5d 7.5)
     if (! pedalFile (added.pedal.id).existsAsFile())
@@ -3323,6 +3454,19 @@ double Library::costOf (const String& ampSoundId) const
 void Library::measureUnmeasured()
 {
     JUCE_ASSERT_MESSAGE_THREAD
+
+    // (not while the band is recorded or counted in: a measurement is a sixth of a second flat out on a fast core.
+    //  Tried again a little later.)
+    if (takeRunning != nullptr && takeRunning())
+    {
+        Timer::callAfterDelay (4000, [weak = WeakReference<Library> (this)]
+        {
+            if (weak != nullptr)
+                weak->measureUnmeasured();
+        });
+        return;
+    }
+
     String id;
     File file;
     auto pedal = false;
@@ -3530,6 +3674,7 @@ static var describePedalAdded (const PedalAdded& added)
     o->setProperty ("saysAmp", added.saysAmp);
     o->setProperty ("known", added.known);
     o->setProperty ("knownAs", added.knownAs);
+    o->setProperty ("replaced", added.replaced);
     return var (o);
 }
 
@@ -3718,6 +3863,7 @@ String testDescribe (Library& library, Processor* p)
         root->setProperty ("swaps", p->swapsDone());
         root->setProperty ("dips", p->dipsDone());
         root->setProperty ("boardsTaken", p->boardsTaken());
+        root->setProperty ("boardsPassed", p->boardsPassedBy());
         root->setProperty ("pedalPieces", p->pedalPiecesRun());
         root->setProperty ("shape", p->shape());
         root->setProperty ("roomTaken", p->roomTaken());

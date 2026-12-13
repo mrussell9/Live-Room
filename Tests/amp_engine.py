@@ -368,8 +368,9 @@ def pedals(p):
     check('its maker takes a knob off a saved pedal and renames it: on every board the knob goes to rest and is hidden, and the place has the new name',
           q['knobTakenOff'] and q['groupRenamed'] == 'Pedals / Red Fuzz II', q['groupRenamed'])
     s = q['shapes']
-    check('shape() goes up with every change of a name or of what is shown (put on, swapped, a second put on, Boost off, Boost back, knob off, knob back), and not for a move alone',
-          s[0] == 0 and s[1] > s[0] and s[2] > s[1] and s[3] > s[2] and s[4] == s[3] and s[5] > s[4] and s[6] > s[5] and s[7] > s[6] and s[8] > s[7], s)
+    # (a move alone raised nothing as first built; the review, 5d 15, has it raise: a phone's `board` is in the board's order)
+    check('shape() goes up with every change of a name, of what is shown or of the order (put on, swapped, a second put on, a move alone, Boost off, Boost back, knob off, knob back)',
+          s[0] == 0 and all(s[i + 1] > s[i] for i in range(8)), s)
     check('setBoard refuses a fourth pedal, a pedal twice, the Boost twice and a pedal the band does not have, each in a sentence, and then nothing has changed',
           'three more pedals' in q['refusedFour'] and 'already' in q['refusedTwice'] and 'already' in q['refusedBoostTwice'] and 'does not have' in q['refusedUnknown'] and q['refusedChangesNothing'],
           (q['refusedFour'], q['refusedTwice'], q['refusedBoostTwice'], q['refusedUnknown']))
@@ -423,8 +424,12 @@ def pedals(p):
               'step %.5f against %.5f; quietest %.5f of %.4f' % (c['stepDuring'], max(c['stepBefore'], c['stepAfter']), c['quietestPeak'], max(c['peakBefore'], c['peakAfter'])))
     check('after all of them no model is left alive that is not playing', p['aliveAfterChanges'] == 0, p['aliveAfterChanges'])
     t = p['twenty']
-    check('twenty boards asked for in a second: the last one plays (bit for bit a fresh amp given that board), %d were taken, each in one dip' % t['boardsTaken'],
-          t['lastPlays'] and t['order'].startswith('boost,') and len(t['order'].split(',')) == 4 and 1 <= t['boardsTaken'] <= 20 and t['dips'] == t['boardsTaken'], (t['order'], t['boardsTaken'], t['dips']))
+    # (a board that a later one overtook during its own fade is handed back unplayed, 5d 15: its dip is a dip that changes
+    #  nothing. This run plays 64 samples every 4 ms, a third of real time, so a fade of 10 ms is 30 ms of the clock and
+    #  most boards are overtaken in it; in the room it needs two changes of one board within about 30 ms.)
+    check('twenty boards asked for in a second: the last one plays (bit for bit a fresh amp given that board); %d were taken and %d handed back unplayed, each in one dip' % (t['boardsTaken'], t['boardsPassed']),
+          t['lastPlays'] and t['order'].startswith('boost,') and len(t['order'].split(',')) == 4 and 1 <= t['boardsTaken'] <= 20 and t['dips'] == t['boardsTaken'] + t['boardsPassed'],
+          (t['order'], t['boardsTaken'], t['boardsPassed'], t['dips']))
     check('and three pedals\' models are alive, no more; the audio thread freed none (nothing on the heap), every sample a number', t['alive'] == 3 and t['heapCalls'] == 0 and t['finite'] and t['badBlocks'] == 0, (t['alive'], t['heapCalls']))
 
     say('    three pedals of each kind that plays live, all on, knobs off their rest, with the Boost, an amp sound and a cab')
@@ -498,6 +503,42 @@ def pedals(p):
     check('a device at 44.1 kHz: the amp is silent and says so, the pedals\' models are freed, the board keeps its order', '44.1 kHz' in o['status'] and o['peakAt44'] == 0 and o['modelsFreedAt44'] == 2 and o['orderAt44'].count(',') == 2, (o['status'], o['modelsFreedAt44']))
     check('back at 48 kHz the board is built again and plays bit for bit as a fresh amp with that board, nothing to say', o['modelsBack'] == 0 and o['statesBack'] == 'playing playing' and o['statusBack'] == '' and o['playsAsBefore'], (o['modelsBack'], o['statesBack']))
     check('an amp with pedals and no amp sound says the rate too', '44.1 kHz' in o['statusWithPedalsOnly'], o['statusWithPedalsOnly'])
+    say('    what the real-time review asked for (docs/nam-plan.md 5d 15, P4a)')
+    v = p['review']
+    check('a pedal moved along the board: shape() goes up, though no name and no place changed; the same board again: it does not',
+          v['shapeUpOnAMove'] >= 1 and v['shapeUpOnTheSameAgain'] == 0 and v['orderAfterTheMove'].split(',')[1] == 'boost', (v['shapeUpOnAMove'], v['shapeUpOnTheSameAgain'], v['orderAfterTheMove']))
+    check('a board overtaken while its own dip fades down is handed back unplayed: when that dip is over, one dip, no board taken, one passed by',
+          v['overtakenDipsByThen'] == 1 and v['overtakenBoardsByThen'] == 0 and v['overtakenPassedByThen'] == 1, (v['overtakenDipsByThen'], v['overtakenBoardsByThen'], v['overtakenPassedByThen']))
+    check('and the board that was playing plays on as it was (a pedal at Level 10, %+.1f dB), not with the later board\'s knobs: %+.2f dB against before' % (v['loudDb'], v['overtakenLevelBetweenDb']),
+          abs(v['loudDb'] - 12.0) < 0.2 and abs(v['overtakenLevelBetweenDb']) < 0.05, (v['loudDb'], v['overtakenLevelBetweenDb']))
+    check('the later board follows in a dip of its own and plays bit for bit as a fresh amp given it: two dips, one board taken, no bad block',
+          v['overtakenDips'] == 2 and v['overtakenBoards'] == 1 and v['overtakenPassed'] == 1 and abs(v['overtakenLevelAfterDb']) < 0.05 and v['overtakenLastPlays'] and v['overtakenBadBlocks'] == 0,
+          (v['overtakenDips'], v['overtakenBoards'], v['overtakenPassed'], v['overtakenLevelAfterDb'], v['overtakenLastPlays'], v['overtakenOrder']))
+    check('a pedal whose output is numbers far beyond any sound, its Tone and Level up, the Boost after it: every sample out is a number, the amp sound is given silence, and each piece is counted (%d of %d)' % (v['hugeBadWhileOn'], v['hugePieces']),
+          v['hugeState'] == 'playing' and v['hugeFinite'] and v['hugePeakWhileOn'] < 1e-5 and v['hugeBadWhileOn'] >= v['hugePieces'] and v['hugeHeapCalls'] == 0, (v['hugeState'], v['hugeFinite'], v['hugePeakWhileOn'], v['hugeBadWhileOn'], v['hugeHeapCalls']))
+    check('switched off, the amp is at once the amp without it: no bad block after its fade, sound again, and from rest bit for bit the amp with the Boost alone',
+          v['hugeBadAfterOff'] == 0 and v['hugePeakAfterOff'] > 0.001 and v['hugeOffPlaysAsWithoutIt'], (v['hugeBadAfterOff'], v['hugePeakAfterOff'], v['hugeOffPlaysAsWithoutIt']))
+    check('both indexes say how their costs were measured (measured="2"), and read again the costs are kept (an amp sound %.2f, a pedal %.2f)' % (v['markedAmpCost'], v['markedPedalCost']),
+          v['indexesMarked'] and v['markedAmpCost'] > 0 and v['markedPedalCost'] > 0, (v['indexesMarked'], v['markedAmpCost'], v['markedPedalCost']))
+    check('an index that says nothing, or anything else: its sounds and pedals are listed as before, their costs not used (to be measured again after launch)',
+          v['unmarkedListed'] and v['unmarkedAmpCost'] == 0 and v['unmarkedPedalCost'] == 0, (v['unmarkedListed'], v['unmarkedAmpCost'], v['unmarkedPedalCost']))
+    costs = v['costsOfOneFile']
+    check('one file measured five times (deleted and added again): the highest is no more than 1.1 times the lowest', len(costs) == 5 and min(costs) > 0 and max(costs) <= 1.1 * min(costs),
+          '%s; highest over lowest %.3f' % (', '.join('%.3f' % c for c in costs), max(costs) / max(1e-9, min(costs))))
+    say('    a saved pedal whose copy in Live Room\'s folder is damaged or gone, and the same file added again')
+    whole, d, g, w = v['readdWholeLevelDb'], v['readdDamaged'], v['readdGone'], v['readdWhole']
+    check('a copy that is no longer the file (as long, other bytes) is unreadable on a board and passed by: 12 dB down', v['readdDamagedState'] == 'unreadable' and abs(v['readdDamagedLevelDb'] - (whole - 12.04)) < 0.1,
+          (v['readdDamagedState'], '%+.2f dB against %+.2f whole' % (v['readdDamagedLevelDb'], whole)))
+    for what, r, was in (('damaged', d, v['readdDamagedState']), ('gone', g, v['readdGoneState'])):
+        check('the same file added again, its copy %s: said to be the band\'s already, under its own name, and replaced; the copy is the file again' % what,
+              r['ok'] and r['known'] and r['replaced'] and r['knownAs'] == 'Unity' and r['lookKept'] and r['copyIsTheFile'], (r['ok'], r['known'], r['replaced'], r['knownAs'], r['copyIsTheFile']))
+        check('   and the board that has it reads it again in one dip and plays it, its Level where it was; an amp without it loads nothing',
+              was in ('unreadable', 'missing') and r['state'] == 'playing' and r['boards'] == 1 and r['dips'] == 1 and r['boardsOfAnAmpWithoutIt'] == 0 and abs(r['levelDb'] - whole) < 0.05 and abs(r['levelKnob'] - 10) < 1e-6,
+              ('was ' + was, r['state'], r['boards'], r['dips'], r['boardsOfAnAmpWithoutIt'], '%+.2f dB against %+.2f' % (r['levelDb'], whole)))
+    check('a copy that is gone is missing on a board', v['readdGoneState'] == 'missing', v['readdGoneState'])
+    check('added again with its copy whole: the band\'s already, nothing replaced, nothing written, no board read again, no dip',
+          w['ok'] and w['known'] and not w['replaced'] and v['readdWholeNotWritten'] and w['boards'] == 0 and w['dips'] == 0 and w['state'] == 'playing' and abs(w['levelDb'] - whole) < 0.05 and v['readdBadBlocks'] == 0,
+          (w['known'], w['replaced'], v['readdWholeNotWritten'], w['boards'], w['dips'], v['readdBadBlocks']))
     check('at the end of it all no model is left alive', p['modelsAliveAtTheEnd'] == 0, p['modelsAliveAtTheEnd'])
 
 try:

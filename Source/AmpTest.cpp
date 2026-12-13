@@ -2077,7 +2077,7 @@ String runOfflineTests (const File& folder, const File& report)
             o->setProperty ("aliveAfterChanges", aliveSoon (alive) - alive);
 
             // (twenty requests in a second: each a whole other board)
-            const auto boards = rig.p.boardsTaken(), dips = rig.p.dipsDone();
+            const auto boards = rig.p.boardsTaken(), dips = rig.p.dipsDone(), passed = rig.p.boardsPassedBy();
             heapCalls = 0;
             std::vector<float> out;
 
@@ -2096,6 +2096,7 @@ String runOfflineTests (const File& folder, const File& report)
             auto t = new DynamicObject();
             t->setProperty ("order", idsOf (rig));
             t->setProperty ("boardsTaken", rig.p.boardsTaken() - boards);
+            t->setProperty ("boardsPassed", rig.p.boardsPassedBy() - passed);
             t->setProperty ("dips", rig.p.dipsDone() - dips);
             t->setProperty ("heapCalls", (int) heapCalls.load());
             t->setProperty ("finite", allFinite (out));
@@ -2630,6 +2631,254 @@ String runOfflineTests (const File& folder, const File& report)
             settleBoard (bare);
             r->setProperty ("statusWithPedalsOnly", bare.p.status());
             o->setProperty ("otherRate", var (r));
+        }
+
+        //----------------------------------------------------------------------
+        // 13m. What the real-time review asked for (docs/nam-plan.md 5d 15, P4a).
+        {
+            auto m = new DynamicObject();
+            const auto peakNow = [] (Rig& rig, double seconds = 0.1)
+            {
+                std::vector<float> out;
+                rig.play (seconds, 0.2f, &out);
+                return (double) peakOf (out, 0, out.size());
+            };
+
+            // A pedal moved along the board changes no name and no place, and shape() goes up all the same: a phone's
+            // `board` is in the board's order.
+            {
+                Rig rig (library);
+                rig.settle (1);
+                rig.p.setBoard ({ boost, pa, pb });
+                settleBoard (rig);
+                const auto before = rig.p.shape();
+                rig.p.setBoard ({ pa, boost, pb });
+                settleBoard (rig);
+                const auto moved = rig.p.shape();
+                rig.p.setBoard ({ pa, boost, pb });
+                settleBoard (rig);
+                m->setProperty ("shapeUpOnAMove", moved - before);
+                m->setProperty ("shapeUpOnTheSameAgain", rig.p.shape() - moved);
+                m->setProperty ("orderAfterTheMove", idsOf (rig));
+            }
+
+            // A board that a later one overtakes while its own dip is fading down is not played. With no amp sound,
+            // so that the board is all there is to hear: the board that plays has Unity at Level 10 (+12 dB); the
+            // second board is asked for and, once its dip has begun, a third (Unity again, new, so at rest). The
+            // loader is kept busy by another amp meanwhile, so the third cannot be there when the first dip ends.
+            // Then: the second was handed back unplayed, the first plays on at +12 dB until the third's own dip.
+            {
+                Rig rig (library), other (library), fresh (library);
+                rig.settle (1);
+                other.settle (1);
+                fresh.settle (1);
+
+                for (auto* r : { &rig, &fresh })
+                {
+                    set (byId (r->p, "gateOn"), 0.0f);
+                    set (byId (r->p, "boostOn"), 0.0f);
+                }
+
+                rig.play (0.3, 0.2f);
+                const auto plain = peakNow (rig);
+                rig.p.setBoard ({ boost, unity });
+                set (entryOf (rig, unity).level, 10.0f);
+                settleBoard (rig, 0.2f);
+                rig.play (0.3, 0.2f);
+                const auto loud = peakNow (rig);
+                const auto dips = rig.p.dipsDone(), boards = rig.p.boardsTaken(), passed = rig.p.boardsPassedBy();
+
+                rig.p.setBoard ({ boost, pa });
+                const auto start = Time::getMillisecondCounter();
+
+                while (rig.p.dipsDone() == dips && Time::getMillisecondCounter() - start < 8000)   // (until its dip begins)
+                {
+                    rig.run (64, 0.2f);
+                    Thread::sleep (1);
+                }
+
+                for (int i = 0; i < 12; ++i)   // (the loader's next quarter of a second and more: twelve boards of three for another amp)
+                    other.p.setBoard (i % 2 == 0 ? StringArray { pa, pb, two } : StringArray { boost });
+
+                rig.run (64, 0.2f);
+                rig.run (64, 0.2f);   // (192 samples into a fade of 480)
+                rig.p.setBoard ({ boost, unity });
+                std::vector<float> out;
+                rig.play (0.04, 0.2f, &out);   // (the rest of the dip and the fade back in, with room to spare; a moment of the clock)
+                const auto between = (double) peakOf (out, out.size() - 480, out.size());
+                m->setProperty ("overtakenDipsByThen", rig.p.dipsDone() - dips);
+                m->setProperty ("overtakenBoardsByThen", rig.p.boardsTaken() - boards);
+                m->setProperty ("overtakenPassedByThen", rig.p.boardsPassedBy() - passed);
+                m->setProperty ("overtakenLevelBetweenDb", dB (between, loud));
+                m->setProperty ("loudDb", dB (loud, plain));
+                settleBoard (rig, 0.2f);
+                settleBoard (other);
+                rig.play (0.3, 0.2f);
+                m->setProperty ("overtakenDips", rig.p.dipsDone() - dips);
+                m->setProperty ("overtakenBoards", rig.p.boardsTaken() - boards);
+                m->setProperty ("overtakenPassed", rig.p.boardsPassedBy() - passed);
+                m->setProperty ("overtakenLevelAfterDb", dB (peakNow (rig), plain));
+                m->setProperty ("overtakenOrder", idsOf (rig));
+                fresh.p.setBoard ({ boost, unity });
+                settleBoard (fresh);
+                m->setProperty ("overtakenLastPlays", printOf (fromRest (rig, 0.5, 0.2f)) == printOf (fromRest (fresh, 0.5, 0.2f)));
+                m->setProperty ("overtakenBadBlocks", rig.p.badBlocks());
+            }
+
+            // A pedal whose output is numbers, but far beyond any sound (one weight of 3e38; put in the folder past
+            // the checks). Its model's piece passes the look for numbers; our Tone and Level after it, and the Boost
+            // after those, are left holding something that is not a number. The last look after the board makes it
+            // silence and clears them: counted while the pedal is on, and with the pedal off the amp is the amp
+            // without it, at once.
+            {
+                const auto hugeId = String::repeatedString ("ab", 32);
+                fileOf ("huge").copyFileTo (library.pedalFolder().getChildFile (hugeId + ".nam"));
+                const auto indexFile = library.pedalFolder().getChildFile ("index.xml");
+                const auto indexBefore = indexFile.loadFileAsString();
+                indexFile.replaceWithText (indexBefore.replace ("</Pedals>", "<Pedal id=\"" + hugeId + "\" name=\"Huge\" knobs=\"tone\" cost=\"0.05\"/></Pedals>"));
+                {
+                    Library second (library.folder());
+                    second.setRoomLimitForTest (1.0e9);
+                    Rig rig (second), plain (second);
+                    setUp (rig);
+                    setUp (plain);
+                    rig.p.setBoard ({ hugeId, boost });
+                    settleBoard (rig);
+                    auto e = entryOf (rig, hugeId);
+                    m->setProperty ("hugeState", stateOf (e));
+                    set (e.tone, 10.0f);
+                    set (e.level, 10.0f);
+                    const auto badBefore = rig.p.badBlocks();
+                    heapCalls = 0;
+                    std::vector<float> during;
+                    rig.play (0.5, 0.9f, &during);
+                    m->setProperty ("hugeFinite", allFinite (during));
+                    m->setProperty ("hugePeakWhileOn", peakOf (during, 0, during.size()));
+                    m->setProperty ("hugeBadWhileOn", rig.p.badBlocks() - badBefore);
+                    m->setProperty ("hugePieces", (int) (during.size() / 64));
+                    set (e.on, 0.0f);
+                    rig.play (0.1, 0.9f);   // (the footswitch's fade, 30 ms, and a little more)
+                    const auto badAfter = rig.p.badBlocks();
+                    std::vector<float> after;
+                    rig.play (0.5, 0.2f, &after);
+                    m->setProperty ("hugeBadAfterOff", rig.p.badBlocks() - badAfter);
+                    m->setProperty ("hugePeakAfterOff", peakOf (after, after.size() / 2, after.size()));
+                    m->setProperty ("hugeHeapCalls", (int) heapCalls.load());
+                    m->setProperty ("hugeOffPlaysAsWithoutIt", printOf (fromRest (rig, 0.5, 0.2f)) == printOf (fromRest (plain, 0.5, 0.2f)));
+                }
+                indexFile.replaceWithText (indexBefore);
+                library.pedalFolder().getChildFile (hugeId + ".nam").deleteFile();
+            }
+
+            // The index says how its costs were measured: "2". One that says anything else, or nothing, has figures
+            // made another way: they are not used (the files count as unmeasured until the loader has measured them
+            // again, which a run with no message loop never does).
+            {
+                const auto ampsIndex = library.folder().getChildFile ("index.xml"), pedalsIndex = library.pedalFolder().getChildFile ("index.xml");
+                const auto ampsText = ampsIndex.loadFileAsString(), pedalsText = pedalsIndex.loadFileAsString();
+                m->setProperty ("indexesMarked", ampsText.contains ("<Amps measured=\"2\">") && pedalsText.contains ("<Pedals measured=\"2\">"));
+                {
+                    Library same (library.folder());
+                    m->setProperty ("markedAmpCost", same.find (a2) ? same.find (a2)->cost : -1.0);
+                    m->setProperty ("markedPedalCost", same.findPedal (pa) ? same.findPedal (pa)->cost : -1.0);
+                }
+                ampsIndex.replaceWithText (ampsText.replace ("<Amps measured=\"2\">", "<Amps>"));
+                pedalsIndex.replaceWithText (pedalsText.replace ("<Pedals measured=\"2\">", "<Pedals measured=\"1\">"));
+                {
+                    Library old (library.folder());
+                    m->setProperty ("unmarkedAmpCost", old.find (a2) ? old.find (a2)->cost : -1.0);
+                    m->setProperty ("unmarkedPedalCost", old.findPedal (pa) ? old.findPedal (pa)->cost : -1.0);
+                    m->setProperty ("unmarkedListed", old.find (a2).has_value() && old.findPedal (pa).has_value() && old.findPedal (pa)->look.name == "Green Drive");
+                }
+                ampsIndex.replaceWithText (ampsText);
+                pedalsIndex.replaceWithText (pedalsText);
+            }
+
+            // What a file costs, measured five times over (deleted and added again each time; this thread is already
+            // on a fast core and hot, so this says less than Tests/amp_band.py's, which measures from the loader).
+            {
+                Array<var> costs;
+
+                for (int i = 0; i < 5; ++i)
+                {
+                    const auto oncemore = library.addPedalNow (fileOf ("measured"), look ("Measured again", ""));
+                    costs.add (oncemore.pedal.cost);
+                    library.removePedal (oncemore.pedal.id);
+                    Thread::sleep (120);
+                }
+
+                m->setProperty ("costsOfOneFile", costs);
+            }
+
+            // A saved pedal whose copy in Live Room's folder is damaged, or gone, and the same file added again: the
+            // copy is written again and every board that has the pedal reads it again, in one dip. With no amp
+            // sound, so that the board is all there is to hear: Unity at Level 10 is +12 dB while it plays.
+            {
+                Rig rig (library), without (library);
+                rig.settle (1);
+                without.settle (1);
+                set (byId (rig.p, "gateOn"), 0.0f);
+                set (byId (rig.p, "boostOn"), 0.0f);
+                const auto copy = library.pedalFile (unity);
+                const auto putOn = [&]
+                {
+                    rig.p.setBoard ({ boost });
+                    settleBoard (rig, 0.2f);
+                    rig.p.setBoard ({ boost, unity });
+                    set (entryOf (rig, unity).level, 10.0f);
+                    settleBoard (rig, 0.2f);
+                    rig.play (0.3, 0.2f);
+                };
+                const auto readdedIs = [&] (const String& name)
+                {
+                    const auto boards = rig.p.boardsTaken(), dips = rig.p.dipsDone(), others = without.p.boardsTaken();
+                    const auto readded = library.addPedalNow (fileOf ("unity"), look ("Another name", "drive"));
+                    settleBoard (rig, 0.2f);
+                    rig.play (0.3, 0.2f);
+                    without.play (0.1, 0.2f);
+                    auto a = new DynamicObject();
+                    a->setProperty ("ok", readded.ok);
+                    a->setProperty ("known", readded.known);
+                    a->setProperty ("knownAs", readded.knownAs);
+                    a->setProperty ("replaced", readded.replaced);
+                    a->setProperty ("copyIsTheFile", copy.existsAsFile() && copy.hasIdenticalContentTo (fileOf ("unity")));
+                    a->setProperty ("state", stateOf (entryOf (rig, unity)));
+                    a->setProperty ("boards", rig.p.boardsTaken() - boards);
+                    a->setProperty ("dips", rig.p.dipsDone() - dips);
+                    a->setProperty ("boardsOfAnAmpWithoutIt", without.p.boardsTaken() - others);
+                    a->setProperty ("levelDb", dB (peakNow (rig), 1.0));
+                    a->setProperty ("levelKnob", (double) valueOf (entryOf (rig, unity).level));
+                    a->setProperty ("lookKept", library.findPedal (unity).has_value() && library.findPedal (unity)->look.name == readded.knownAs && readded.knownAs != "Another name");
+                    m->setProperty (name, var (a));
+                };
+
+                putOn();
+                m->setProperty ("readdWholeLevelDb", dB (peakNow (rig), 1.0));
+
+                {
+                    // (as long as the file, so that only its fingerprint can tell)
+                    MemoryBlock junk ((size_t) copy.getSize());
+                    junk.fillWith ('x');
+                    copy.replaceWithData (junk.getData(), junk.getSize());
+                }
+                putOn();
+                m->setProperty ("readdDamagedState", stateOf (entryOf (rig, unity)));
+                m->setProperty ("readdDamagedLevelDb", dB (peakNow (rig), 1.0));
+                readdedIs ("readdDamaged");
+
+                copy.deleteFile();
+                putOn();
+                m->setProperty ("readdGoneState", stateOf (entryOf (rig, unity)));
+                readdedIs ("readdGone");
+
+                const auto written = copy.getLastModificationTime();
+                Thread::sleep (1100);
+                readdedIs ("readdWhole");
+                m->setProperty ("readdWholeNotWritten", copy.getLastModificationTime() == written);
+                m->setProperty ("readdBadBlocks", rig.p.badBlocks());
+            }
+
+            o->setProperty ("review", var (m));
         }
 
         library.setRoomLimitForTest (Library::bandRoom);

@@ -111,6 +111,7 @@ struct PedalAdded
     bool saysAmp = false;          // the file says it is an amp, or includes a speaker: the page may ask (5d 3.4)
     bool known = false;            // the band has this pedal already,
     String knownAs;                //   under this name
+    bool replaced = false;         //   and its copy in Live Room's folder was gone or damaged, and has been written again
 };
 
 /** Who holds a saved pedal (5d 7.5): for the sentence before it is deleted, or before a knob is taken off it. */
@@ -262,7 +263,7 @@ private:
     void writePedals() const;
     void measureUnmeasured();
     PedalAdded acceptPedal (PedalAdded, const PedalLook&);
-    void tellAmps();
+    void tellAmps (const String& replacedId = {});
     Added accept (Added);
     File dir, pedalDir;
     Array<Sound> all;
@@ -350,7 +351,7 @@ public:
     double roomTaken() const;
     bool hasOnBoard (const String& pedalId) const;
     /** Called by the library when a saved pedal was added, changed or deleted. */
-    void pedalsChanged (const String& removedId = {});
+    void pedalsChanged (const String& removedId = {}, const String& replacedId = {});
 
     /** True while a sound asked for has not reached the audio thread yet (loading, or no audio running). */
     bool isLoading() const;
@@ -381,9 +382,11 @@ public:
     int swapsDone() const    { return swaps.load(); }
 
     /** Tests: how many dips there have been (an amp sound and a board that arrive together are one), how many boards
-        the audio thread has taken, and in how many pieces a pedal's model was run. */
+        the audio thread has taken, how many it handed back unplayed because a later one had been asked for by then
+        (docs/nam-plan.md 5d 15), and in how many pieces a pedal's model was run. */
     int dipsDone() const         { return dips.load(); }
     int boardsTaken() const      { return boards.load(); }
+    int boardsPassedBy() const   { return boardsPassed.load(); }
     int pedalPiecesRun() const   { return pedalPieces.load(); }
 
     /** How far behind the newest sample Transpose's read tap stood at the last piece, in samples; 0 when Transpose
@@ -474,7 +477,7 @@ private:
         for (auto& h : heldIn)  h = std::max (h, in);
         for (auto& h : heldOut) h = std::max (h, out);
     }
-    std::atomic<int> bad { 0 }, swaps { 0 }, dips { 0 }, boards { 0 }, pedalPieces { 0 };
+    std::atomic<int> bad { 0 }, swaps { 0 }, dips { 0 }, boards { 0 }, boardsPassed { 0 }, pedalPieces { 0 };
     std::atomic<float> transposeTap { 0.0f };   // (audio thread writes, once a piece while Transpose runs)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)

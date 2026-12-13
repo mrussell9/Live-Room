@@ -192,6 +192,10 @@ def write_pedals(folder):
         'offset': as_pedal(one_tap(1.0, bias=0.2), 'Script offset'), 'stereo': as_pedal(one_tap(1.0, channels=2), 'Script stereo'),
         'drive_a': as_pedal(a1('nano', seed=31), 'Script drive one'), 'drive_b': as_pedal(a1('nano', seed=32), 'Script drive two'),
         'late': as_pedal(a1('nano', seed=33), 'Script late'), 'two_sizes': as_pedal(a2(seed=34), 'Script two sizes'),
+        # one weight near the largest number a sample can be: what comes out is a number, and our own Tone and Level
+        # after it make of it something that is not (docs/nam-plan.md 5d 15: the last look after the board)
+        'huge': as_pedal(one_tap(3.0e38), 'Script huge'),
+        'measured': as_pedal(a1('nano', seed=35), 'Script measured'),   # (added and deleted over and over, to see what it costs each time)
     }
     for n in (1, 2, 3):
         pedals['a1_%d' % n] = as_pedal(a1(('nano', 'feather', 'nano')[n - 1], seed=40 + n), 'Script A1 pedal %d' % n)

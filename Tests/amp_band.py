@@ -441,6 +441,16 @@ def main():
           and (gx.get('name'), gx.get('paint'), gx.get('knobs'), gx.get('knobStyle'), gx.get('light'), gx.get('gear')) == ('Green Drive', 'racing-green', 'drive,tone', 'black', 'green', 'pedal') and float(gx.get('cost')) > 0, gx.attrib)
     check('their files are in the band\'s folder, Pedals, under their fingerprints', all(os.path.exists(lr.DATA + '/Pedals/' + i + '.nam') for i in (GREEN, RED, TWO)))
     say('        what each costs alone, as a pedal plays it: %s' % {x['name']: round(x['costPercent'], 2) for x in (green, red, two)})
+    # What a file costs is measured by the loader, a low-priority thread that has been asleep, beside this copy's own
+    # engine (docs/nam-plan.md 5d 15, "The band's room"): the figure must not depend on the moment. One file made into
+    # a pedal and deleted again, six times over (a deleted pedal added again is measured again).
+    costs = []
+    for _ in range(6):
+        x = add_pedal(pmade['measured'], name='Measured'); costs.append(x['costPercent'] if x['ok'] else -1)
+        lr.cmd(a='pedalRemove', pedal=x['id'], wait=0.5)
+    check('one file measured six times by this copy\'s loader: the highest is no more than 1.15 times the lowest', min(costs) > 0 and max(costs) <= 1.15 * min(costs) and len(amps()['pedals']) == 3,
+          '%s; highest over lowest %.3f' % (', '.join('%.3f' % c for c in costs), max(costs) / max(1e-9, min(costs))))
+    check('Pedals/index.xml says how its costs were measured', ET.fromstring(open(lr.DATA + '/Pedals/index.xml', encoding='utf-8').read()).get('measured') == '2')
 
     said, a = board(G, 'boost', GREEN); shape1 = a['shape']
     check('put on the board: after the Boost, playing, switched on, its knobs at rest', said['ok'] and on_board(a) == ['boost', GREEN] and states(a) == ['playing', 'playing'] and (entry(a, GREEN)['on'], entry(a, GREEN)['drive'], entry(a, GREEN)['level']) == (1, 5, 5), (said, a['board']))
@@ -653,6 +663,9 @@ def main():
     a = [ready(i) for i in [G] + others]; room = a[0]['room']
     say('        the band\'s count with six amp sounds and eighteen pedals: %.1f (each amp sound %.2f, each pedal %s, as measured in this copy when it was added; the band\'s limit is 30)'
         % (room['used'], next(x['cost'] for x in amps()['amps'] if x['id'] == A2), ['%.2f' % x['costPercent'] for x in small]))
+    # (counted properly this is about 21: six A2 amp sounds at Full 14.5, eighteen two-size pedals at their smaller size 6. As
+    #  first built the same band counted 33 to 36, measured too quickly: 5d 15)
+    check('six amp sounds and eighteen small pedals count under the band\'s limit of 30', room['used'] < 30, room['used'])
     check('six amps, each with three pedals on its board, every pedal playing',
           all(states(x) == ['playing'] * 4 and x['badBlocks'] == 0 and x['latency'] == 0 for x in a), [states(x) for x in a])
     lr.cmd(a='bandRoom', limit=room['used'] + 0.001, wait=0.2); said, _ = board(G, S1, 'boost', S2); said, x = board(G, S1, 'boost', S2, S3)
@@ -681,7 +694,9 @@ def main():
     for i in others: lr.cmd(a='removeMember', owner=i, wait=0.3)
 
     say('\n== 13. The window')
-    run('do tab stage', 'wait 800', 'do stagetab activate %d' % G, 'wait 2000', 'shot ' + SHOT)
+    # (the whole window as the system draws it: the amp's own page is a native view, which a picture the app draws of itself leaves empty)
+    if os.path.exists(SHOT): os.remove(SHOT)
+    run('do tab stage', 'wait 800', 'do stagetab activate %d' % G, 'wait 2000', 'do stagetab screen plugin windowshot ' + SHOT, 'wait 600')
     check('a picture of the guitarist\'s gear with the amp chosen was written (to be looked at)', os.path.exists(SHOT) and os.path.getsize(SHOT) > 10000, SHOT)
     say('        ' + SHOT)
     run('do stagetab screen gear press Change...', 'wait 1200', 'shot ' + SHOT.replace('.png', '-list.png'))
