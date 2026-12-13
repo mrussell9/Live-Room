@@ -375,7 +375,8 @@ _spec.loader.exec_module(low)     # (it also writes studio-lower.html, as runnin
 
 CSS2 = r'''
 .mk-tag, .mk-tag small { font-size: 12px; }
-.st-rec { gap: 6px; padding: 0 8px 0 6px; }
+.st-songs .lr-tab { white-space: nowrap; }
+.st-rec { white-space: nowrap; gap: 6px; padding: 0 8px 0 6px; }
 .st-rec span { font: var(--lr-fw-med) var(--lr-fs-s)/1 var(--lr-font); color: var(--lr-text-1); }
 .st-rec.is-on span { color: #fff; }
 .st-sign { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 6px; font-size: var(--lr-fs-s); color: var(--lr-warn); border: 1px solid color-mix(in srgb, var(--lr-warn) 45%, transparent); border-radius: var(--lr-r); white-space: nowrap; flex: none; }
@@ -399,6 +400,9 @@ CSS2 = r'''
 .st-way .lr-btn { margin-left: auto; height: 18px; padding: 0 6px; font-size: var(--lr-fs-s); }
 .st-lzbody { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .st-lzbody .sl-strips { flex: 1; }
+.st-lzbody .lr-plate { height: 54px; min-height: 54px; box-sizing: border-box; }
+.st-lzbody .sl-folderstrip .sl-src { visibility: hidden; }
+.st-lzbody .lr-plate__name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.15; }
 .st-lzbody .sl-fxp { border-top: 0; flex: 1; height: auto !important; }
 .st-lzbody .sl-fxp__grip { display: none; }
 '''
@@ -449,7 +453,7 @@ def toolbar(mode='play', bars='17.3', time='0:33.0', insp=False, brow=False, lz=
     h.append('<span style="width:5px"></span>')
     h.append('<span class="lr-bar__group">' + tbtn('start', big=True) + tbtn('stop', big=True)
              + tbtn('play', on=mode in ('play', 'rec'), cls='lr-btn--play', big=True)
-             + '<span class="lr-btn lr-btn--l lr-btn--rec st-rec%s%s">%s<span>%s</span></span>' % (' is-on' if mode == 'rec' else '', ' is-pending' if mode == 'countin' else '', ic('rec'), target) + '</span>')
+             + '<span class="lr-btn lr-btn--l lr-btn--rec st-rec%s%s">%s<span>%s</span></span>' % (' is-on' if mode == 'rec' else '', ' is-pending' if mode == 'countin' else '', ic('rec'), target if narrow else 'Record take &middot; ' + target) + '</span>')
     if leftout and not rec:
         h.append('<span class="st-sign"><i></i>%s</span>' % leftout)
     h.append('<span style="width:3px"></span>')
@@ -463,16 +467,16 @@ def toolbar(mode='play', bars='17.3', time='0:33.0', insp=False, brow=False, lz=
     h.append(sep)
     h.append('<span class="lr-btngroup">' + ''.join(tbtn(t, on=(t == tool and not rec), dis=rec) for t in ('pointer', 'split')) + '</span>')
     h.append(sep)
-    h.append(tbtn('snap', on=True) + '<span class="lr-select" style="width:%dpx;padding-left:6px">%s</span>' % (72 if narrow else 92, 'Beat' if narrow else 'Auto &middot; beat'))
+    h.append(tbtn('snap', on=True) + '<span class="lr-select" style="width:92px;padding-left:6px">Auto &middot; beat</span>')
     h.append(tbtn('follow', on=True))
     h.append('<span class="lr-grow"></span>')
-    if not narrow:
+    if not narrow and not leftout:
         h.append('<span class="lr-btngroup">' + tbtn('minus') + tbtn('fit') + tbtn('plus') + '</span>')
         h.append(sep)
     h.append('<span class="lr-btngroup">' + tbtn('pleft', on=insp) + tbtn('pbottom', on=lz) + tbtn('pright', on=brow) + '</span>')
     h.append(sep)
     h.append('<span class="lr-btn%s">Export</span>' % dis)
-    if narrow:
+    if narrow or leftout:
         h.append(tbtn('more', cls='lr-btn--flat'))
     h.append('</div>')
     return ''.join(h)
@@ -543,7 +547,7 @@ def header(t, stopped=False, pin=False):
         if k in ('audio', 'midi', 'output'):
             r2.append('<span class="st-mini%s%s">%s%s</span>' % (' is-on' if t['takes_open'] else '', dd if not t['takes'] else '', ic('layers', 12), t['takes'] if t['takes'] else ''))
         if t['kept']:
-            r2.append('<span class="st-kept%s">%s</span>' % (' is-on' if t.get('kept_open') else '', t['kept']))
+            r2.append('<span class="st-kept%s"%s>%s %s</span>' % (' is-on' if t.get('kept_open') else '', ' style="opacity:.4"' if t['note'] else '', '&#9662;' if t.get('kept_open') else '&#9656;', t['kept']))
         if k == 'midi':
             r2.append('<span class="st-th__read">%s</span>' % t['plays'])
         else:
@@ -677,24 +681,24 @@ def lowerzone(open_=None, h=300, ctx='', body='', right=''):
 def mixer_body(h, narrow=False):
     """The same tracks as the timeline above it (the dry copies are folded there, so they are folded here)."""
     S, D, G, B, V, O, NEUT = low.S, low.D, low.G, low.B, low.V, low.O, low.NEUT
-    t = [S('Full band takes', '4 tracks', O, 'Folder', folder='open', lvl=-9, w='narrow'),
+    t = [S('Full band takes', '5 tracks', O, 'Folder', folder='open', lvl=-9),
          S('Drums', 'Mason', D, 'Wet', fx=[('NBandEQ', 1)], sends=[('Reverb', -18)], gain=-5.0, lvl=-10, child=True),
-         S('Electric', 'Yash &#183; doubled', G, 'Wet', fx=[('NBandEQ', 1)], sends=[('Reverb', -15)], gain=-8.0, lvl=-15, child=True, auto=True),
+         S('Electric', 'Yash', G, 'Wet', fx=[('NBandEQ', 1)], sends=[('Reverb', -15)], gain=-8.0, lvl=-15, child=True, auto=True),
          S('Bass', 'John', B, 'Wet', fx=[('NBandEQ', 1), ('DynamicsProcessor', 1)], gain=-4.0, lvl=-8, child=True, clip=True),
-         S('Vocals', 'Yash', V, 'Wet', cls='is-selected', fx=[('NBandEQ', 1), ('DynamicsProcessor', 1), ('ChromaVerb', 0)], sends=[('Reverb', -9)], gain=-2.5, lvl=-11, child=True),
-         S('Vocals', 'Mason', V, 'Wet', fx=[], gain=-6.0, lvl=-60, child=True, silent=True),
-         S('Electric solo', 'Yash', G, 'Dry', fx=[('Tone King Imperial', 1), ('Delay', 0)], pan=.62, gain=-2.0, lvl=-60, silent=True),
+         S('Vocals &middot; Yash', '', V, 'Wet', cls='is-selected', fx=[('NBandEQ', 1), ('DynamicsProcessor', 1), ('ChromaVerb', 0)], sends=[('Reverb', -9)], gain=-2.5, lvl=-11, child=True),
+         S('Vocals &middot; Mason', '', V, 'Wet', fx=[], gain=-6.0, lvl=-60, child=True, silent=True),
+         S('Electric solo', 'Yash', G, 'Wet', fx=[('Tone King Imperial', 1), ('Delay', 0)], pan=.62, gain=-2.0, lvl=-60, silent=True),
          S('Vocals double', 'Yash', V, 'Wet', fx=[('NBandEQ', 1)], sends=[('Reverb', -12)], pan=.72, gain=-12.0, lvl=-19, auto=True)]
     b = [S('Reverb', 'Bus', O, 'Bus', fx=[('MatrixReverb', 1)], w='out', gain=-9.0, lvl=-22),
          S('Song master', 'To Main mix', NEUT, 'Song master', st={'S': 'is-disabled'}, fx=[('PeakLimiter', 1)], w='out', gain=0.0, lvl=-7)]
     if narrow:
-        mode = dict(fx='none', sends='none', out=True, short=True)
+        mode = dict(fx='none', sends='none', out=False, short=True)
     else:
-        mode = dict(fx='open', fxrows=2, sends='closed', out=True, short=True)
+        mode = dict(fx='open', fxrows=2, sends='closed', out=False, short=True)
     return low.strips(t, b, mode, h)
 
 MIXRIGHT = ('<span class="lr-bar__label">Show</span><span class="lr-btngroup"><span class="lr-btn is-on" style="height:18px">Effects</span><span class="lr-btn" style="height:18px">Sends</span>'
-            '<span class="lr-btn is-on" style="height:18px">Output</span></span><span class="lr-sep"></span>')
+            '<span class="lr-btn" style="height:18px">Output</span></span><span class="lr-sep"></span>')
 
 # ------------------------------------------------------------------ the song
 def fades_extra(v, a, b, fin, fout, gain, top=13):
@@ -727,12 +731,12 @@ def song(v, small=False, sel='solo', dry_open=True, outputs=True):
     t.append(el)
     t.append(T('Bass', 'John &middot; wet', 'b', H, 1, clips=[(1, 49, 'Take 3', 'w-bass')], lvl=(.78, .97), clipl=True, vol=(.78, '&#8722;4.0'), takes=3, kept='Dry'))
     t.append(T('Vocals', 'Yash &middot; wet', 'v', H, 1, clips=[(5, 47, 'Take 3', 'w-vox')], lvl=(.52, .7), vol=(.8, '&#8722;2.5'), takes=3, kept='Dry'))
-    t.append(T('Vocals', 'Mason &middot; wet', 'v', S if small else H, 1, clips=[], lvl=(0, 0), vol=(.74, '&#8722;6.0'), takes=2, kept='Dry', note='Not in Take 3'))
+    t.append(T('Vocals', 'Mason &middot; wet', 'v', S if small else H, 1, clips=[], lvl=(0, 0), vol=(.74, '&#8722;6.0'), takes=2, kept='Dry', note='Not in Take 3: no input was chosen'))
     sel_clip = {'cls': 'is-sel', 'sub': 'take 2', 'extra': fades_extra(v, 37, 45, .35, .8, '&#8722;2.0 dB') + '<span class="st-clip__badge">%s3</span>' % ic('layers', 10)}
     ssel = sel == 'solo'
     eh = H if not ssel else (24 if small else 66)
     if eh < 40: sel_clip = {'cls': 'is-sel'}
-    t.append(T('Electric solo', 'Yash &middot; dry', 'g', eh, 0, clips=[(37, 45, 'Solo', 'w-solo2', sel_clip if ssel else {'sub': 'take 2'})], sel=ssel, lvl=(.0, .0), vol=(.80, '&#8722;2.0'), takes=3,
+    t.append(T('Electric solo', 'Yash &middot; wet', 'g', eh, 0, clips=[(37, 45, 'Solo', 'w-solo2', sel_clip if ssel else {'sub': 'take 2'})], sel=ssel, lvl=(.0, .0), vol=(.80, '&#8722;2.0'), takes=3, kept='Dry',
                src='Input 3 &middot; recorded in the Studio'))
     t.append(T('Vocals double', 'Yash &middot; wet', 'v', H, 0, clips=[(13, 21, 'Chorus double', 'w-dbl'), (29, 37, 'Chorus double', 'w-dbl')], lvl=(.5, .62), vol=(.66, '&#8722;12.0')))
     t.append(T('Reverb', 'bus', 'o', H, 0, 'bus', lvl=(.44, .58), vol=(.7, '&#8722;9.0')))
@@ -748,22 +752,22 @@ def inspector():
     value's one home, and is itself the home of the track's colour."""
     s = ['<div class="lr-panel st-side st-side--l st-insp"><div class="lr-panel__head">Inspector<span class="lr-key">I</span></div>']
     s.append('<div class="st-idplate" style="--lr-id:var(--lr-id-guitar)"><div class="lr-row" style="min-height:18px"><span class="st-th__name">Electric</span><span class="lr-grow"></span>'
-             '<span class="lr-lbs">%s%s%s</span></div><div class="st-sent" style="margin:3px 0 0">Yash&rsquo;s electric as he heard it, after his amp. Doubled: two sides.</div></div>' % (lb('R', 'rec'), lb('M', 'mute'), lb('S', 'solo')))
+             '<span class="lr-lbs">%s%s%s</span></div><div class="st-sent" style="margin:3px 0 0">Yash&rsquo;s electric as heard, after the amp. Doubled: what Yash played on the left, a copy just behind on the right.</div></div>' % (lb('R', 'rec'), lb('M', 'mute'), lb('S', 'solo')))
     s.append('<div class="lr-section" style="border-top:0"><div class="lr-section__title"><span class="lr-chev lr-chev--open"></span>Take 3<span class="st-count">of 3 &middot; today 20:02</span></div>'
              '<div class="st-way"><i class="is-on"></i>Wet <small>as heard &middot; playing</small></div>'
-             '<div class="st-way"><i></i>Dry <small>as played in &middot; muted</small><span class="lr-btn">Hear dry</span></div>'
-             '<div class="st-links"><span class="lr-btn">%s Take lanes</span></div></div>' % ic('layers', 10))
+             '<div class="st-way"><i></i>Dry <small>plain, before the amp &middot; muted</small></div>'
+             '<div class="st-links"><span class="lr-btn">Hear dry</span><span class="lr-btn">%s Take lanes</span></div></div>' % ic('layers', 10))
     s.append('<div class="lr-section"><div class="lr-section__title"><span class="lr-chev lr-chev--open"></span>Where it comes from</div>'
              '<div class="st-rd"><label>Player</label>Yash &middot; Electric</div>'
              '<div class="st-rd"><label>Input</label>Input 3</div>'
              '<div class="st-rd"><label>Sound</label>Neural Amp Modeler</div>'
              '<div class="st-links"><span class="lr-btn">Open on the Stage</span></div></div>')
     s.append('<div class="lr-section"><div class="lr-section__title"><span class="lr-chev lr-chev--open"></span>In the song</div>'
-             '<div class="st-rd"><label>Level</label>&#8722;8.0 dB <small>pan centre</small></div>'
+             '<div class="st-rd"><label>Level</label>&#8722;8.0 dB <small>pan doubled</small></div>'
              '<div class="st-rd"><label>Effects</label>NBandEQ</div>'
              '<div class="st-rd"><label>Plays into</label>Song master</div>'
              '<div class="st-rd"><label>Sends</label>Reverb &#8722;14.5 dB</div>'
-             '<div class="st-rd"><label>Main mix</label>Yash&rsquo;s level &#8722;3.0 dB <small>too</small></div>'
+             '<div class="st-sent">Also follows Yash&rsquo;s Main mix level: &#8722;3.0 dB <span class="lr-btn" style="height:18px;padding:0 5px;font-size:12px">Mixes &#8250;</span></div>'
              '<div class="st-links"><span class="lr-btn">Song mixer %s</span><span class="lr-btn">Effects %s</span></div></div>' % (key('X'), key('D')))
     s.append('<div class="lr-section"><div class="lr-row"><label style="flex-basis:52px">Colour</label><span class="st-sw"><i style="--c:var(--lr-id-drums)"></i><i class="is-on" style="--c:var(--lr-id-guitar)"></i><i style="--c:var(--lr-id-bass)"></i><i style="--c:var(--lr-id-keys)"></i><i style="--c:var(--lr-id-vocals)"></i><i style="--c:var(--lr-id-other)"></i></span><span class="st-mini is-on" style="margin-left:auto">Auto</span></div></div>')
     s.append('<div class="lr-section" style="border-top:1px solid var(--lr-line)"><div class="lr-section__title"><span class="lr-chev lr-chev--open"></span>Clip<span class="st-count">Take 3</span></div>'
@@ -819,8 +823,8 @@ def screen_song(w=1440, h=900):
     lanes_w = w - 240 - 268 - 10
     arr = arrange(tracks, v, lanes_w, 17.5, loop=(37, 45, True), punch=(41, 45, False), pinned=master(), scroll=(0, .9), vscroll=(0, .7 if narrow else .92), n='13 tracks')
     body = inspector() + '<div class="st-centre">' + arr + lowerzone() + '</div>'
-    hl = helpline('Doubled', 'Recorded with the Doubler: what Yash played on the left, a copy a moment behind on the right.', ['|Click the name|select', '|Double-click the name|rename'], msg=None)
-    return screen(body, toolbar('play', insp=True, narrow=narrow), hl, w=w, h=h, narrow=narrow, sid='song-%d' % w)
+    hl = helpline('Doubled', 'Recorded with the Doubler: what Yash played on the left, a copy just behind on the right.', ['|Click the name|select', '|Double-click the name|rename'], msg=None)
+    return screen(body, toolbar('play', insp=True, narrow=narrow, leftout='1 left out'), hl, w=w, h=h, narrow=narrow, sid='song-%d' % w)
 
 def screen_mixer(w=1440, h=900):
     narrow = w < 1300
@@ -832,9 +836,9 @@ def screen_mixer(w=1440, h=900):
     lz_h = 280 if narrow else 330
     lanes_w = w - 268 - 10
     arr = arrange(tracks, v, lanes_w, 17.5, loop=(37, 45, True), pinned=master(), scroll=(0, .9), vscroll=(0, .5), n='13 tracks')
-    body = '<div class="st-centre">' + arr + lowerzone('Song mixer', lz_h, '<span class="lr-t3">7 tracks, 1 bus</span>', mixer_body(lz_h - 36, narrow), '' if narrow else MIXRIGHT) + '</div>'
-    hl = helpline('Vocals level', 'How loud Yash&rsquo;s vocals play in the song. His level in the Main mix (Mixes tab) applies too.', ['|Drag|change', '&#8679;|Drag|fine', '|Double-click|0 dB', '|Click the number|type'])
-    return screen(body, toolbar('play', lz=True, narrow=narrow), hl, w=w, h=h, narrow=narrow, sid='mixer-%d' % w)
+    body = '<div class="st-centre">' + arr + lowerzone('Song mixer', lz_h, '<span class="lr-t3">7 tracks, 1 bus</span>', mixer_body(lz_h - 40, narrow), '' if narrow else MIXRIGHT) + '</div>'
+    hl = helpline('Vocals &middot; Yash level', 'How loud Yash&rsquo;s vocals play in the song. Yash&rsquo;s level on the Mixes tab changes it too.', ['|Drag|change', '&#8679;|Drag|fine', '|Double-click|0 dB', '|Click the number|type'])
+    return screen(body, toolbar('play', lz=True, narrow=narrow, leftout='1 left out'), hl, w=w, h=h, narrow=narrow, sid='mixer-%d' % w)
 
 def screen_effects(w=1440, h=900):
     narrow = w < 1300
@@ -852,7 +856,7 @@ def screen_effects(w=1440, h=900):
     fx = low.fxpanel(lz_h - 28, 'Vocals', 'Yash &middot; wet', None, (('AUNBandEQ', 1), ('AUDynamicsProcessor', 1), ('ChromaVerb', 0)), 0, view=vw)
     body = '<div class="st-centre">' + arr + lowerzone('Effects', lz_h, '', fx) + '</div>' + ('' if narrow else browser())
     hl = helpline('AUNBandEQ', 'Effect 1 of 3 on Vocals, open here.', ['|Click a folded effect|open it instead', '|Click the light|on / off', '|Name menu|move, turn off, remove', 'D||close'])
-    return screen(body, toolbar('play', lz=True, brow=not narrow, narrow=narrow), hl, w=w, h=h, narrow=narrow, sid='effects-%d' % w)
+    return screen(body, toolbar('play', lz=True, brow=not narrow, narrow=narrow, leftout='1 left out'), hl, w=w, h=h, narrow=narrow, sid='effects-%d' % w)
 
 def screen_rec(w=1440, h=900):
     narrow = w < 1300
@@ -868,29 +872,28 @@ def screen_rec(w=1440, h=900):
     t.append(rt('Electric', 'Yash &middot; wet &middot; doubled', 'g', 'w-gtr', 'Dry', lvl=(.62, .8), vol=(.72, '&#8722;8.0')))
     t.append(rt('Bass', 'John &middot; wet', 'b', 'w-bass', 'Dry', lvl=(.8, 1.0), clipl=True, vol=(.78, '&#8722;4.0')))
     t.append(rt('Vocals', 'Yash &middot; wet', 'v', 'w-vox', 'Dry', lvl=(.55, .72), vol=(.8, '&#8722;2.5')))
-    t.append(T('Vocals', 'Mason &middot; wet', 'v', H, 1, clips=[], lvl=(0, 0), dis=True, kept='Dry', note='Not being recorded: no input chosen'))
-    t.append(T('Electric solo', 'Yash &middot; dry', 'g', H, 0, clips=[(37, 45, 'Solo', 'w-solo2', {'sub': 'take 2'})], lvl=(0, 0), dis=True, takes=3, vol=(.80, '&#8722;2.0')))
+    t.append(T('Vocals', 'Mason &middot; wet', 'v', H, 1, clips=[], lvl=(0, 0), dis=True, kept='Dry', note='Not being recorded: no input chosen. After Stop, choose one on the Stage.'))
+    t.append(T('Electric solo', 'Yash &middot; wet', 'g', H, 0, clips=[(37, 45, 'Solo', 'w-solo2', {'sub': 'take 2'})], lvl=(0, 0), dis=True, takes=3, kept='Dry', vol=(.80, '&#8722;2.0')))
     t.append(T('Vocals double', 'Yash &middot; wet', 'v', H, 0, clips=[(13, 21, 'Chorus double', 'w-dbl')], lvl=(.5, .62), dis=True, vol=(.66, '&#8722;12.0')))
     t.append(T('Reverb', 'bus', 'o', H, 0, 'bus', lvl=(.44, .58), vol=(.7, '&#8722;9.0'), dis=True))
     arr = arrange(t, v, w - 268 - 10, ph, loop=(37, 45, False), pinned=master(), rec=True, every=1, tevery=4, scroll=(0, .62), vscroll=(0, 1), dis=True, n='13 tracks')
     body = '<div class="st-centre">' + arr + lowerzone() + '</div>'
     hl = helpline('1 left out', 'Mason&rsquo;s vocals are not being recorded: no input chosen. Press Stop, then choose an input on the Stage.', ['|Click|see who, and why'], right='Take 4 is saved as it records')
-    return screen(body, toolbar('rec', bars='23.3', time='0:45.0', loop=False, narrow=narrow, target='Band'), hl, rec=('Take 4', '00:45'), w=w, h=h, narrow=narrow, leftout='1 left out', sid='recording-%d' % w)
+    return screen(body, toolbar('rec', bars='23.3', time='0:45.0', loop=False, narrow=narrow, target='Band'), hl, rec=('Take 4 &middot; Band', '00:45'), w=w, h=h, narrow=narrow, leftout='1 left out', sid='recording-%d' % w)
 
 def screen_empty(w=1440, h=900):
     narrow = w < 1300
     v = View(30, 1, 8)
     first = ('<div class="st-first"><div class="st-first__in"><div class="lr-empty__title">Nothing recorded in this song yet</div>'
-             '<div class="lr-empty__text" style="max-width:420px">Record take records the whole band in one press. Each instrument is kept as heard, and as played in (or as MIDI), so its sound can still be changed later.</div>'
-             '<div class="lr-empty__actions"><span class="lr-btn lr-btn--l lr-btn--rec" style="padding:0 12px;font-size:12px">%s<span class="lr-t1">Record take</span>%s</span>'
-             '<span class="lr-btn lr-btn--l" style="padding:0 12px;font-size:12px">New track...</span></div>'
+             '<div class="lr-empty__text" style="max-width:420px">Record take records the whole band in one press. Each instrument is kept twice: as you heard it, and plain (as notes for drums and keys), so its sound can still be changed later.</div>'
+             '<div class="lr-empty__actions"><span class="lr-btn lr-btn--l lr-btn--rec" style="padding:0 12px;font-size:12px">%s<span class="lr-t1">Record take &middot; Band</span>%s</span></div>'
              '<div class="st-first__who"><span class="lr-t3">Will record:</span><span style="--lr-id:var(--lr-id-drums)"><i></i>Mason &middot; Drums</span><span style="--lr-id:var(--lr-id-guitar)"><i></i>Yash &middot; Electric</span>'
              '<span style="--lr-id:var(--lr-id-vocals)"><i></i>Yash &middot; Vocals</span><span style="--lr-id:var(--lr-id-bass)"><i></i>John &middot; Bass</span></div>'
              '<div class="st-first__who" style="margin-top:0"><span class="st-sign"><i></i>1 left out</span><span class="lr-t2">Mason&rsquo;s vocals: no input chosen</span><span class="lr-btn" style="height:20px">Choose on the Stage</span></div>'
              '<div class="lr-t3" style="font-size:12px">Click on &middot; 1 bar count-in &middot; 120 bpm &middot; Space stops</div></div></div>') % (ic('rec', 12), key('R'))
     arr = arrange([], v, w - 268 - 10, 1, every=1, tevery=4, overlay=first, stopped=True, scroll=(0, 1), vscroll=(0, 1), n='No tracks', markers=[])
     body = '<div class="st-centre">' + arr + lowerzone() + '</div>'
-    hl = helpline('Record take', 'Records the whole band from the start of the song after one bar of click: no arming needed.', ['R||record', 'Space||stop'], right='Not saved yet: recording gives it a folder')
+    hl = helpline('Record take &middot; Band', 'Records everyone in the band after one bar of click. Press R on a track to record only that track.', ['R||record', 'Space||stop'], right='Not saved yet: your first take saves the song.')
     return screen(body, toolbar('stop', bars='1.1', time='0:00.0', loop=False, songs=1, narrow=narrow, leftout='1 left out'), hl, w=w, h=h, narrow=narrow, sid='empty-%d' % w)
 
 def screen_takes(w=1440, h=900):
@@ -900,13 +903,13 @@ def screen_takes(w=1440, h=900):
         parts = []
         for a, b, used in segs:
             parts.append(clip(v, a, b, '', sym, 24, 'st-clip--take' + ('' if used else ' is-unused')))
-        head = ('<span class="st-th__name">%s</span><span class="st-th__sub">%s</span><span class="st-mini" title="Use this take throughout">All</span>'
+        head = ('<span class="st-th__name">%s</span><span class="st-th__sub">%s</span><span class="st-mini" title="Use this take throughout">Use all</span>'
                 % ('Take %d' % n, name))
         return dict(h=26, head=head, lane=''.join(parts))
     t = []
     t.append(T('Full band takes', 'folder &middot; 3 takes', 'o', 24, 0, 'folder', band='Take 3', open=False, ov=[('d', 29, 49), ('g', 29, 49), ('b', 29, 49), ('v', 29, 47)]))
-    comp = [(37, 39.5, 'Solo', 'w-solo1', {'sub': 'comp &middot; take 1'}), (39.5, 42, '2', 'w-solo2', {'sub': ''}), (42, 43.25, '3', 'w-solo3', {}), (43.25, 45, '2', 'w-solo2', {})]
-    es = T('Electric solo', 'Yash &middot; dry', 'g', 44, 0, clips=comp, sel=True, arm=True, lvl=(.68, .8), vol=(.80, '&#8722;2.0'), takes=3, takes_open=True)
+    comp = [(37, 39.5, 'Solo', 'w-solo1', {'sub': 'from takes 1, 2, 3'}), (39.5, 42, '2', 'w-solo2', {'sub': ''}), (42, 43.25, '3', 'w-solo3', {}), (43.25, 45, '2', 'w-solo2', {})]
+    es = T('Electric solo', 'Yash &middot; wet', 'g', 44, 0, kept='Dry', clips=comp, sel=True, arm=True, lvl=(.68, .8), vol=(.80, '&#8722;2.0'), takes=3, takes_open=True)
     es['subs'] = [take_lane(3, 'best ending', [(37, 42, False), (42, 43.25, True), (43.25, 45, False)], 'w-solo3'),
                   take_lane(2, '', [(37, 39.5, False), (39.5, 42, True), (42, 43.25, False), (43.25, 45, True)], 'w-solo2'),
                   take_lane(1, 'first idea', [(37, 39.5, True), (39.5, 45, False)], 'w-solo1')]
@@ -934,8 +937,8 @@ def screen_takes(w=1440, h=900):
     xf = ''.join('<i class="st-xf" style="left:%.1fpx;top:%dpx;bottom:auto;height:28px"></i>' % (v.x(b), 24 + 14) for b in (39.5, 42, 43.25))
     arr = arrange(t, v, w - 268 - 10, 40.6, loop=(37, 45, True), pinned=master(), every=1, tevery=2, scroll=(.55, .4), vscroll=(0, 1), overlay=sw + xf, n='13 tracks')
     body = '<div class="st-centre">' + arr + lowerzone() + '</div>'
-    hl = helpline('Take 3 &middot; best ending', 'Take lane of Electric solo. Using 43.1.2 to 44.3.', ['*|Drag across|use this stretch', '|Click a piece|use it', '|Double-click|use the whole take', '&#8679;|Drag|ignore snap', '&#8679;A||hide take lanes'])
-    return screen(body, toolbar('play', bars='40.3', time='1:19.2', target='1 track'), hl, w=w, h=h, sid='takes-%d' % w)
+    hl = helpline('Take 3 &middot; best ending', 'Take lane of Electric solo. Using 43.1.2 to 44.3.', ['*|Drag across|use this stretch', '|Click a piece|use it', '|Double-click|use the whole take', '&#8997;|Click|hear this take alone', '&#8679;A||hide take lanes'])
+    return screen(body, toolbar('play', bars='40.3', time='1:19.2', target='1 track', leftout='1 left out'), hl, w=w, h=h, sid='takes-%d' % w)
 
 def board_c():
     hs = []

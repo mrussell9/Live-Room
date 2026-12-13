@@ -23,12 +23,27 @@ What changed, and why:
 5. **The inspector holds no fader.** It explains the selected track in readings: what it is, which take, the ways it was kept (wet playing, dry muted, with "Hear dry"), where its sound comes from (player, input, sound, with "Open on the Stage"), what the song does with it (level, effects, plays into, sends, and the player's Main mix level that a recording follows too). It is the home of the track's colour only.
 6. **The band take records one row per instrument.** The dry copy (or MIDI, for an instrument played through a MIDI plugin) folds behind a small **Dry** / **MIDI** button on the wet track's header. A row with nothing in the chosen take says "Not in Take 3".
 7. **Record shows what it will record**: "Band" when nothing is armed (Record take), "1 track" or "3 tracks" when tracks are armed. With an instrument left out of the band take (no input chosen), an orange **1 left out** sign sits after it; during the take it sits beside the shell clock, and the row says why.
-8. **Doubled takes.** A take recorded with the Doubler on says "doubled" in its kind line, and when the Main mix plays through one output the help line says "Recorded with the Doubler: through one output both guitars play together and sound thicker." (Design/07 N4). Needs the take to remember it was doubled (studio-features, plugin-host).
+8. **Doubled takes.** A take recorded with the Doubler on says "doubled" in its kind line, and when the Main mix plays through one output the help line says "Recorded with the Doubler. Through one output the two copies play together: thicker, not wider." (Design/07 N4, reworded by the beginner review). Needs the take to remember it was doubled (studio-features, plugin-host).
 9. **Tools are Pointer and Split only.** Range, Pencil and Eraser are left out of stage 4.
 10. **The lower zone is real**: Song mixer (X), Editor (E), Effects (D). The Effects tab is the effects panel built in 3e, moved into the zone (`06-studio-lower.md` section 4).
 11. **Type is one step larger** throughout (`ui::typeStep`); the mockups use the tokens' sizes, 12 px the smallest.
 12. **The smallest window is 1240 x 660** (the 1100 px frame is gone). At that size song tabs become one menu, the time counter and zoom buttons go to the overflow, and only one side panel opens at a time.
 13. **Browser**: Effects and Song files tabs; the Finder tab and preview playback are left out.
+
+### Revision 2b (2026-12-13): the beginner-advocate's review, applied
+
+- **Record take names its target**: "● Record take · Band" / "● Record take · 2 tracks"; "● Band" / "● 2 tracks" at 1240 px, the full name in the help line. The empty song's button and the phone's Record take use the same words. The help texts are in section 15.
+- **Changing what is recorded is visible**: when the first R lights, the help line says "Record take now records only Electric solo. Turn R off to record the whole band." During a band take the R of each track being recorded lights and goes out at Stop. The shell says "● Take 4 · Band" or "● Electric solo, take 4". Stopping a recording puts the playhead back where the take began.
+- **The Main mix row in the inspector** says what it does: "Also follows Yash's Main mix level: −3.0 dB · Mixes ›", help "Changing Yash's level on the Mixes tab changes how this recording plays, in every song." Once open question 5 is built: "Recorded at Yash's Main mix level, −3.0 dB". No "he" or "his" in any text: the player's name.
+- **Song mixer strips**: the player line of a plate is never cut (Effects or Sends close first); where band-take tracks share an instrument name the plates read "Vocals · Yash" / "Vocals · Mason", on two lines when needed. Scale "+12 +6 0 −6 −12"; a dim "dB" and "peak" caption over the two read-outs; the Output section hidden by default; the folder strip named "Full band takes".
+- **Dry / MIDI is a disclosure**: "▸ Dry" / "▾ Dry", greyed on a row that is "Not in Take n". **Hear dry** swaps what plays: the kind line reads "Yash · wet · muted, dry playing", the button "▸ Dry · playing", and the inspector's button becomes **Hear wet**. Note for studio-features: S on the wet row solos what is actually heard.
+- **Plain words for dry**: "plain, before the amp" (inspector) and, in the empty song, "Each instrument is kept twice: as you heard it, and plain (as notes for drums and keys), so its sound can still be changed later."
+- **Doubled**: the plate says "Yash's electric as heard, after the amp. Doubled: what Yash played on the left, a copy just behind on the right." Its pan reads "pan doubled", in the inspector and on the Song mixer strip: like the Mixes tab, a doubled recording plays on both sides and its pan is not used (the stored pan is kept). Through one output: "Recorded with the Doubler. Through one output the two copies play together: thicker, not wider."
+- **Comping words**: the comped clip is "Solo · from takes 1, 2, 3"; each take lane has **Use all**. Option-click a take lane hears that take alone (Needs work: studio-features).
+- **Cut, copy and paste of clips** are in stage 4 as Needs work: studio-features; until built, Cmd C says "Copy is not here yet: Option-drag a clip to copy it".
+- **Rows that were not recorded say why**: during a take "Not being recorded: no input chosen. After Stop, choose one on the Stage."; after it "Not in Take 3: no input was chosen".
+- **A track recorded alone keeps its wet copy too**: "Record a player" makes wet and dry (wet and MIDI for a MIDI instrument) (`Studio::tracksFor`), so Electric solo is drawn as "Yash · wet" with its Dry copy; there is no dry-only track in the mockup.
+- **Consistent frames**: every song frame shows "1 left out" (Mason's vocals still have no input). The empty song has one button, Record take · Band, and no New track... until the first take; its save note reads "Not saved yet: your first take saves the song." "Auto · beat" stays visible at 1240 px.
 
 ### Status of every control
 
@@ -38,7 +53,7 @@ What changed, and why:
 | Shell | **1 left out** sign beside the clock during a take | Backed (`wouldRecordInBandTake`, `notChosen`) |
 | Toolbar | Song tabs, +, reopen menu; rename, close | Built |
 | Toolbar | Go to start, Stop, Play | Built (Stop's second press returns, as today) |
-| Toolbar | Record take with its target ("Band" / "n tracks") | Needs work: studio-features (one button choosing `recordBand()` or `record()`; both exist) |
+| Toolbar | Record take with its target ("Record take · Band" / "Record take · 2 tracks") | Needs work: studio-features (one button choosing `recordBand()` or `record()`; both exist) |
 | Toolbar | **1 left out** sign after Record | Backed |
 | Toolbar | Counter bars and time, tempo, time signature | Built; typing a position Backed (`locate`) |
 | Toolbar | Tap tempo | Left out |
@@ -56,7 +71,7 @@ What changed, and why:
 | Header | I input monitor | Left out |
 | Header | Solo-safe (Shift-click S) | Left out |
 | Header | Take lanes button with count | Built |
-| Header | **Dry** / **MIDI** button showing the folded copy | Needs work: studio-features (presentation; the tracks exist) |
+| Header | **▸ Dry** / **▸ MIDI** disclosure showing the folded copy; "dry playing" state | Needs work: studio-features (presentation; the tracks exist) |
 | Header | Automation button | Built |
 | Header | Level fader and typed value | Built |
 | Header | Pan | Moved to the Song mixer strip |
@@ -67,15 +82,15 @@ What changed, and why:
 | Header | "doubled" in the kind line, and the one-output help line | Needs work: studio-features, plugin-host (the take remembers the Doubler; the Engine already knows `isDoubled` and `mainIsMono`) |
 | Header | Song master pinned at the foot | Backed (every song gets one: open question 3) |
 | Clips | Move, trim, fades, gain handle, take badge, rename, duplicate, mute, split | Built |
-| Clips | Cut, copy, paste | Left out |
+| Clips | Cut, copy, paste (Cmd X / C / V) | Needs work: studio-features (`duplicateClip` exists; a clipboard does not) |
 | Takes | Take lanes, swipe comping, All, flatten | Built |
-| Takes | Listen to one take alone | Left out |
+| Takes | Hear one take alone (Option-click its lane) | Needs work: studio-features |
 | Automation | Volume and pan lanes, points, typed value | Built |
 | Automation | Read / Off, Touch, Latch | Left out |
 | Inspector | Plate with R M S and the kind sentence | Backed |
-| Inspector | Take n, wet / dry or wet / MIDI readings, Hear dry | Backed (Hear dry mutes one and unmutes the other) |
+| Inspector | Take n, wet / dry or wet / MIDI readings, Hear dry / Hear wet | Backed (it mutes one and unmutes the other) |
 | Inspector | Where it comes from: player, input, sound; Open on the Stage | Backed |
-| Inspector | In the song: level, effects, plays into, sends, Main mix level; links Song mixer X, Effects D | Backed |
+| Inspector | In the song: level and pan ("pan doubled"), effects, plays into, sends; "Also follows Yash's Main mix level" with Mixes ›; links Song mixer X, Effects D | Backed |
 | Inspector | Colour swatches and Auto | Built (the track's colour and the scheme exist) |
 | Inspector | Clip: start, length, gain, fades; Split at playhead, Remove fades | Built |
 | Inspector | Track notes | Left out |
@@ -106,7 +121,7 @@ Studio toolbar 32 px          song tabs | transport, Record take (target) [1 lef
 |           | Song master (pinned at the foot, always visible)                |           |
 |           +-----------------------------------------------------------------+           |
 |           | lower zone: 5 px divider + 22 px tab bar (Song mixer X, Editor E,|           |
-|           | Effects D); open height 270 px by default                       |           |
+|           | Effects D); open height: see the zone heights in 06 section 1  |           |
 +-----------+-----------------------------------------------------------------+-----------+
 hover-help line 22 px
 ```
@@ -121,7 +136,7 @@ hover-help line 22 px
 | Song master row | one track row, pinned | follows its own track height | Section 4.5 |
 | Scrollbars | 12 px along the bottom, 10 px at the right | | |
 | Lower zone, collapsed | 5 + 22 px | | Its tab bar is always visible, so the Song mixer is one click or one key away |
-| Lower zone, open | 270 px default, 160 px to 70% of the height | drag the 5 px divider | One occupant at a time |
+| Lower zone, open | Default the larger of 258 px and 40 % of the window (about 330 px at 900, 280 px at 660); minimum 258 px; maximum the whole Studio area (Shift X / E / D). The same numbers as `06-studio-lower.md` section 1 | drag the 5 px divider | One occupant at a time |
 | Browser (right) | 240 px wide, 200 to 360 | drag its left edge | Key B |
 
 Chrome is 36 + 32 + 22 = 90 px, plus the 50 px ruler block. Today the same things take 194 px.
@@ -140,9 +155,9 @@ Left to right. Every control is 22 px high except the four transport buttons and
 | 2 | **+** tab | New song: the tab turns into a name field; Return makes it, Escape cancels | | Cmd N |
 | 3 | **Down arrow** tab | Menu "Open a song again": every song that has no tab | | Cmd O |
 | 4 | **Go to start** | Playhead to bar 1 | | Return |
-| 5 | **Stop** (**New** as a button; today Play toggles) | Stops playing or recording. A second press returns to where play began | | Space |
+| 5 | **Stop** | Stops playing or recording. Stopping a recording puts the playhead back where the take began. Stopped already: a second press returns to where play began | | Space |
 | 6 | **Play** | Plays from the playhead | Green while running | Space |
-| 7 | **Record take** (revision 2) | Says what it will record. Nothing armed: "Band", and it records the band take (`recordBand`). Tracks armed: "1 track", "3 tracks", and it records those (`record`). Needs work: studio-features (one button choosing between the two) | Red glyph idle; blinking during count-in; filled red while recording | R |
+| 7 | **Record take** (revision 2, beginner review) | Says what it will record: "● Record take · Band" with nothing armed, and it records the band take (`recordBand`); "● Record take · 2 tracks" with tracks armed, and it records those (`record`). At 1240 px: "● Band", "● 2 tracks", the full name in the help line. The empty song's button and the phone's Record take use the same target words. Needs work: studio-features (one button choosing between the two) | Red glyph idle; blinking during count-in; filled red while recording | R |
 | 7a | **1 left out** sign (revision 2) | Orange, after Record, only when an instrument of the band would be left out of a band take (no input chosen). Click: a short list of who and why, each with "Choose on the Stage". Backed | Moves beside the shell clock during the take | |
 | 8 | **Counter: bars.beats** | Where the playhead is. Drag up or down, or double-click to type a position (**New**: typing) | Digits red while recording | |
 | 9 | **Counter: time** | Same position in minutes:seconds.tenths. Double-click to type (**New**) | | |
@@ -195,7 +210,7 @@ A header is the shared compact strip, reflowed by height. Nothing shrinks; rows 
 | Height | Rows | What is visible |
 |---|---|---|
 | **Small**, 24 px | 1 | Colour stripe · name · player and kind · R M S · meter with clip light |
-| **Medium**, 44 px (default) | 2 | Row 2 adds: take-lanes button with the number of takes · **Dry** or **MIDI** (shows the copy kept beside a band-take track) · automation button · level fader with its dB value. No pan: it is the Song mixer's |
+| **Medium**, 44 px (default) | 2 | Row 2 adds: take-lanes button with the number of takes · **▸ Dry** or **▸ MIDI** (a disclosure: shows the copy kept beside a band-take track; greyed on a "Not in Take n" row) · automation button · level fader with its dB value. No pan: it is the Song mixer's |
 | **Large**, 66 px and up | 3 | Row 3 adds one grey reading: where the sound comes from ("Input 3 · Neural Amp Modeler"). It is changed on the Stage |
 
 A MIDI track's row 2 has no fader: it plays through its player's plugin at the player's level in the Main mix, and says so ("plays through Superior Drummer 3").
@@ -215,7 +230,7 @@ Drag a header's bottom edge to set that track's height (30 to 400 px, as today).
 | **S** solo | | Yellow. Cmd-click: only this one. Opt-click: clear all. (Solo-safe left out) | S; Opt S clears all |
 | Take lanes button | Shows or hides this track's take lanes. Shows the number of takes; disabled when there is only one | Lit neutral when open | Shift A |
 | Automation button | Shows or hides the automation lane (volume first; pan from the lane's own menu) | Lit neutral when open | A |
-| **Dry** / **MIDI** (revision 2) | Shows or hides the copy kept beside this band-take track, folded under it | Lit neutral when shown | |
+| **▸ Dry** / **▸ MIDI** (revision 2b) | Shows or hides the copy kept beside this band-take track, folded under it. Reads "▸ Dry · playing" while Hear dry is on | ▾ and lit neutral when shown; greyed on a "Not in Take n" row | |
 | Level | Horizontal fader, same law as every fader. The same value as the Song mixer strip's fader (open question 1) | Drag; Shift fine; double-click 0 dB; scroll 0.5 dB | |
 | Level value | Typed dB field | Click to type | |
 | Where it comes from (large) | Grey reading: the player's input and sound. Read-only here; changed on the Stage | | |
@@ -286,8 +301,8 @@ At small track height only zones 4 to 7 exist (move and trim); fades and gain ne
 | Shift | drawing a selection box | Add to the selection |
 | Option | dragging a clip | Copy |
 | Option | clicking an automation point | Delete it |
-| Option | clicking M, S, R, I or a clip light | Apply to all |
-| Option | clicking a take lane (**New**) | Listen to that take alone (left out of stage 4) |
+| Option | clicking M, S, R or a clip light | Apply to all |
+| Option | clicking a take lane | Hear that take alone (solo it), Needs work: studio-features |
 | Cmd | clicking a header (**New**) | Add the track to the selection |
 | Cmd | clicking S | Solo only this one |
 | Cmd | scroll or pinch | Zoom the timeline at the pointer |
@@ -327,7 +342,7 @@ Open with the take-lanes button on the header, the takes badge on a clip, Shift 
 | Drag across | That stretch of this take becomes what is heard (the swipe is shown as a selection band while dragging) |
 | Click a dim piece | Use that piece |
 | Double-click | Use the whole take |
-| Option-click | Listen to the take alone (left out of stage 4) |
+| Option-click | Hear the take alone: it is soloed in place of what the comp uses, until the next click. Needs work: studio-features (take groups exist; the audition is new) |
 | Select the take's header, Delete | Delete the take (asks first) |
 
 "Flatten takes" (keep only what is heard) is in the Track menu, the track's right-click menu and the inspector's Take row. Hiding the lanes is the same button, Shift A, or Escape.
@@ -375,10 +390,10 @@ Revision 2: the inspector explains; it does not hold a second set of controls. E
 
 | Section | Contents | Status |
 |---|---|---|
-| **Plate** | Colour stripe, name (double-click to rename), R M S, one sentence on what the track is ("Yash's electric as he heard it, after his amp. Doubled: two sides.") | Backed; "Doubled" Needs work (studio-features, plugin-host) |
-| **Take** | "Take 3 of 3 · today 20:02". The ways it was kept, one row each: Wet (as heard, playing), Dry (as played in, muted) or MIDI, with **Hear dry** (swaps which one is muted). **Take lanes** opens them | Backed |
+| **Plate** | Colour stripe, name (double-click to rename), R M S, one sentence on what the track is ("Yash's electric as heard, after the amp. Doubled: what Yash played on the left, a copy just behind on the right.") | Backed; "Doubled" Needs work (studio-features, plugin-host) |
+| **Take** | "Take 3 of 3 · today 20:02". The ways it was kept, one row each: "Wet  as heard · playing", "Dry  plain, before the amp · muted" (or MIDI, "the notes played"). **Hear dry** swaps which one is muted and becomes **Hear wet**; the kind line then reads "Yash · wet · muted, dry playing". **Take lanes** opens them | Backed |
 | **Where it comes from** | Player, input, sound (the amp, or the plugin a MIDI track plays through). **Open on the Stage** | Backed |
-| **In the song** | Level and pan, effects, plays into, sends with levels, and the player's level in the Main mix ("Yash's level −3.0 dB too": a recording follows it, open question 5). Links **Song mixer X** and **Effects D** | Backed |
+| **In the song** | Level and pan ("pan doubled" for a doubled recording), effects, plays into, sends with levels, and the row "Also follows Yash's Main mix level: −3.0 dB · Mixes ›" (help: "Changing Yash's level on the Mixes tab changes how this recording plays, in every song."). Once open question 5 is built it reads "Recorded at Yash's Main mix level, −3.0 dB". Links **Song mixer X** and **Effects D** | Backed |
 | **Colour** | The palette of the current scheme, and Auto | Built |
 | **Clip** | Start and length, gain, fades. **Split at playhead**, **Remove fades**. Values are changed on the clip's own handles | Built |
 
@@ -412,9 +427,11 @@ Left out: the Finder tab, preview playback, importing files from outside the son
 |---|---|
 | **Stopped** | Play unlit. Meters empty, peak-hold lines and clip lights keep their last values until clicked |
 | **Playing** | Play green. Playhead moves; the view follows if Follow is on |
-| **Armed** | R red on those headers. Nothing else |
+| **Armed** | R red on those headers, and Record reads "Record take · 1 track". When the first R lights the help line says "Record take now records only Electric solo. Turn R off to record the whole band." |
+| **Band take recording** | The R of every track being recorded lights while the take runs and goes out at Stop: a band take arms nothing that stays armed |
 | **Count-in** | Record button and every armed R blink twice a second; the bars counter counts −1.1, −1.2...; the click sounds whatever the Click button says |
-| **Recording** (frame g) | Record filled red; counter digits red; playhead red; recording rows carry the red wash; a red clip grows on each with its waveform drawn as it arrives; the shell strip shows the red dot, "Take 4", the song, a clock, the **1 left out** sign when there is one, and Stop. A row left out says why: "Not being recorded: no input chosen" |
+| **Recording** (frame g) | Record filled red; counter digits red; playhead red; recording rows carry the red wash; a red clip grows on each with its waveform drawn as it arrives; the shell strip shows the red dot and what is recording ("● Take 4 · Band", or "● Electric solo, take 4"), the song, a clock, the **1 left out** sign when there is one, and Stop. A row left out says why: "Not being recorded: no input chosen. After Stop, choose one on the Stage." Pointing at M, a level or pan during a take: "Changes what you hear, not what is recorded." Stop puts the playhead back where the take began |
+| **After a take** | A row left out says "Not in Take 3: no input was chosen" where the reason is known, else "Not in Take 3" |
 | **Locked while recording** | Song tabs, +, reopen menu · tempo, signature, count-in · tools (the pointer still selects) · + Track · the band take chooser · arm buttons on tracks that are not recording · inputs · effects add / remove / reorder · undo and redo · Export. They are drawn disabled; pointing at one shows "Not while recording: press Space or Stop first" at the right of the help line |
 | **Still live while recording** | Stop, Space, Click, Loop, Follow, zoom and scrolling, panel toggles, track heights, M, S, level and pan (open question 6) |
 | **Punch on** | Punch button lit; punch bar bright red; red tint down the lanes; recording starts and stops at its ends |
@@ -474,7 +491,7 @@ Global keys (Space, R, K, Return, Cmd Z, Cmd 1/2/3, `?`, Cmd ,, Cmd .) are in di
 | **Clips and editing** | |
 | Cmd Z / Shift Cmd Z | Undo / redo |
 | Opt Cmd Z | Undo history |
-| Cmd X / C / V | Cut / copy / paste: left out of stage 4 (keys kept free) |
+| Cmd X / C / V | Cut / copy / paste of clips. Needs work: studio-features. Until it is built, Cmd C says "Copy is not here yet: Option-drag a clip to copy it" |
 | Cmd D | Duplicate |
 | Cmd A | Select all |
 | Delete | Delete the selection |
@@ -502,9 +519,9 @@ Changed from today: M mutes the selected track, and clip mute moves to 0; the sp
 
 ### Beginner: the first take needs no knowledge of tracks (frames i, j)
 
-1. A new song opens with panels closed (frames i, j). The middle says "Nothing recorded in this song yet", one sentence on what a take keeps, and two buttons: **Record take** (R) and **New track...**. Under them: who will be recorded (with their colours); then, when someone would be left out, the orange **1 left out** sign, who and why ("Mason's vocals: no input chosen") and **Choose on the Stage**; then what will happen: "Click on · 1 bar count-in · 120 bpm · Space stops".
+1. A new song opens with panels closed (frames i, j). The middle says "Nothing recorded in this song yet", one sentence on what a take keeps, and one button, **Record take · Band** (R); New track... is in + Track and appears here only after the first take. Under them: who will be recorded (with their colours); then, when someone would be left out, the orange **1 left out** sign, who and why ("Mason's vocals: no input chosen") and **Choose on the Stage**; then what will happen: "Click on · 1 bar count-in · 120 bpm · Space stops".
 2. If nobody is in the room, the sentence becomes "There is no one in the room yet" and the first button becomes **Go to Stage**.
-3. Press **Record take** or R. The Record button blinks, the counter counts the bar in, then everything turns red and the tracks appear on their own, one per player, with waveforms growing.
+3. Press **Record take · Band** or R. The Record button blinks, the counter counts the bar in, then everything turns red and the tracks appear on their own, one per player, with waveforms growing.
 4. Space stops. The take is "Take 1" inside the folder "Full band takes", which is left **open** this first time so the result is visible. The help line says: "Take 1 recorded. Space plays it back. R records another take."
 5. Later takes: R again. The folder's take chooser (previous / next) switches between them. No lanes, no arming, no routing needed.
 
@@ -528,10 +545,11 @@ Format: **Name**. Description. Then actions. While dragging, the description is 
 | Song tab | **Quiet 8856**. A song. Click open · Double-click rename · Drag reorder · Cross put away (it is kept) |
 | + tab | **New song**. Starts an empty song at the band's tempo. Cmd N |
 | Go to start | **Go to start**. Return |
-| Stop | **Stop**. Space. Again: back to where play began |
+| Stop | **Stop**. Space. After a recording the playhead goes back where the take began. Again: back to where play began |
 | Play | **Play**. From the playhead. Space |
-| Record | **Record**. Records the armed tracks after the count-in. R |
-| Record, nothing armed | **Record**. Nothing is armed: press R on a track, or use Record the band |
+| Record take, tracks armed | **Record take · 2 tracks**. Records only Electric solo and Vocals. Turn their R off to record the whole band. R |
+| Record take, nothing armed | **Record take · Band**. Records everyone in the band after one bar of click. Press R on a track to record only that track. R |
+| 1 left out | **1 left out**. Mason's vocals will not be recorded: no input chosen. Choose an input on the Stage. Click see who, and why |
 | Bars counter | **Position**. Bars and beats. Drag change · Double-click type |
 | Time counter | **Position**. Minutes and seconds. Double-click type |
 | Tempo | **Tempo**. The song's tempo; the click and the Stage use it too. Drag change · Shift-drag 0.1 · Double-click type · Shift T tap |
@@ -556,21 +574,23 @@ Format: **Name**. Description. Then actions. While dragging, the description is 
 | Marker | **Marker · Chorus**. Click go there · Drag move · Double-click rename · Delete remove |
 | + Track | **Add track**. A player's tracks, an empty track, a folder, a bus |
 | Track height | **Track height**. Opt Cmd = taller · Opt Cmd - shorter · Drag a header's bottom edge for one track |
-| Header | **Electric solo**. Yash's raw input. Click select · Drag move · Double-click the name rename · Drag the bottom edge height |
+| Header | **Electric solo**. Yash's electric, as heard. Click select · Drag move · Double-click the name rename · Drag the bottom edge height |
 | Kind "wet" | **Wet**. The sound as it was heard when recorded, after the player's plugin |
-| Kind "dry" | **Dry**. The raw input from the interface. Add effects to build a new sound from it. Muted to begin with, because the wet track already holds the sound |
+| Kind "dry" | **Dry**. The plain recording, before the amp. Add effects to build a new sound from it. Muted to begin with, because the wet track already holds the sound |
+| Dry / MIDI button | **Dry copy**. Shows the plain recording kept under this track. Muted, so you hear the amp. Click show or hide |
+| Hear dry (inspector) | **Hear dry**. Plays the guitar as it came in, with no amp. Hear wet brings the amp back |
 | Kind "MIDI" | **MIDI**. The notes that were played. They play the player's plugin as it is set now, so the sound can still be changed |
 | Kind "output 3/4" | **Output track**. One output pair of the drum plugin, recorded on its own |
 | Kind "bus" | **Bus**. Other tracks play into it or send to it, to share a level or an effect |
 | Song master | **Song master**. Everything in the song passes through it last, on its way to the Main mix |
 | R | **Arm**. Record this track when Record is pressed. Shift R · Opt-click all |
 | R, disabled | **Arm**. This track's player is not in the room: add them on the Stage |
+| Where I was (no I button) | Players hear themselves through their own mixes (Mixes tab) |
 | M | **Mute**. M · Opt-click all |
-| S | **Solo**. Hear only soloed tracks. S · Cmd-click only this · Shift-click solo-safe · Opt S clear all |
+| S | **Solo**. Hear only soloed tracks. S · Cmd-click only this · Opt S clear all |
 | Take lanes button | **Take lanes**. 3 takes. Shows them under the track so you can choose the best parts. Shift A |
 | Automation button | **Automation**. Shows the volume curve under the track. A |
-| Volume | **Electric solo level**. −2.0 dB. Drag change · Shift-drag fine · Double-click 0 dB · Click the number type |
-| Pan | **Electric solo pan**. R25. Drag change · Double-click centre |
+| Level | **Electric solo level**. −2.0 dB. Drag change · Shift-drag fine · Double-click 0 dB · Click the number type |
 | Meter / clip light | **Level**. Peak −6.1 dB. Click the red light to clear · Opt-click clear all |
 | Folder triangle | **Folder**. Shows or hides the tracks inside |
 | Band take chooser | **Band take**. Which take of the whole band is heard. Arrows previous / next · Menu choose, rename, delete |
@@ -581,16 +601,18 @@ Format: **Name**. Description. Then actions. While dragging, the description is 
 | Takes badge | **Takes**. 3 takes of this stretch. Click show them |
 | Empty lane, upper half | **Lane**. Drag select time · Click move the playhead |
 | Empty lane, lower half | **Lane**. Drag select clips · Double-click move the playhead |
-| Take lane | **Take 3 · best ending**. Drag across use this stretch · Click a piece use it · Double-click use the whole take |
+| Take lane | **Take 3 · best ending**. Drag across use this stretch · Click a piece use it · Double-click use the whole take · Opt-click hear this take alone |
+| Comped clip | **Solo · from takes 1, 2, 3**. What you hear, pieced together from the takes below |
+| Use all | **Use all**. Use this take for the whole stretch |
 | Automation lane | **Volume of Vocals double**. Click add a point · Drag a point move · Opt-click a point delete · Shift-drag fine |
-| Inspector effect slot | **NBandEQ**. Effect 2 of 3. Double-click open · Drag reorder · Opt-click bypass · Delete remove |
-| Inspector send | **Send to Reverb**. −14.5 dB. Drag change · Click the number type · Click the name on / off |
 | Browser effect | **NBandEQ**. Effect, built into macOS. Drag onto a track · Return add to Electric solo |
-| Browser file | **Solo take 2**. 0:16, recorded today. Drag onto a lane · Space preview |
-| Lower zone tab | **Song mixer**. Faders for this song's tracks. X |
+| Browser file | **Solo take 2**. 0:16, recorded today. Drag onto a lane |
+| Inspector Main mix row | **Also follows Yash's Main mix level**. Changing Yash's level on the Mixes tab changes how this recording plays, in every song |
+| Doubled (kind line) | **Doubled**. Recorded with the Doubler: what Yash played on the left, a copy just behind on the right. Through one output: "Recorded with the Doubler. Through one output the two copies play together: thicker, not wider." |
+| Lower zone tab | **Song mixer**. Levels of the recorded song. What the band hears live is on the Mixes tab. X |
 | Anything locked | (name). Not while recording: press Space or Stop first |
 
-Right end of the line: the last thing done ("Trimmed Solo"), then the save state ("All changes saved", "Not saved yet: recording gives it a folder"). Clicking the last-thing text opens the undo history.
+Right end of the line: the last thing done ("Trimmed Solo"), then the save state ("All changes saved", "Not saved yet: your first take saves the song."). Clicking the last-thing text opens the undo history.
 
 ---
 
@@ -643,7 +665,7 @@ Nothing the Studio does today is removed. "Menu" means the macOS menu bar.
 | "+ Track": Bus, Master track | + Track menu ("Bus", "Song master"); Track menu |
 | Status line: last action / next undo | Right end of the help line; Edit > Undo (action) and Undo history |
 | Status line: save state | Right end of the help line |
-| Status line: Mixer button (X) | Lower zone tab "Mixer"; toolbar panel button; X |
+| Status line: Mixer button (X) | Lower zone tab "Song mixer"; toolbar panel button; X |
 | Status line: HEIGHT − + | Buttons above the headers; Opt Cmd = / - |
 | Status line: WIDTH fit − + | Toolbar zoom group; Cmd = / -; Shift Z |
 | Refusals shown as status text ("Not while recording: stop first") | Right end of the help line with a red dot, and kept in Window > Messages |
@@ -793,10 +815,12 @@ Revision 2. Most of stage 4 is presentation of things the engine already does; t
 | 5 | Every song gets a Song master, pinned at the foot (if the owner agrees) | studio-features |
 | 6 | Recorded tracks keep the player's Main mix level and pan from the moment of recording (if the owner agrees, open question 5) | studio-features, audio-engine |
 | 7 | Level, M and S stay live while recording (if the owner agrees) | studio-features, audio-engine; architect to review |
-| 8 | Effects panel into the lower zone; Song mixer strips without R and I, no strip for MIDI tracks | studio-features |
+| 8 | Effects panel into the lower zone; Song mixer strips without arm or monitor buttons, no strip for MIDI tracks | studio-features |
 | 9 | Placing a song file on a lane; marker drag and click-to-go; Auto grid; typed counter | studio-features |
 
-Left out of stage 4 (not drawn): input monitoring, Range / Pencil / Eraser tools, solo-safe, automation modes, listen to one take alone, track notes, import, cut / copy / paste, browser preview and Finder tab, audio clip editor.
+| 10 | Hear one take alone (Option-click a take lane); cut, copy and paste of clips | studio-features |
+
+Left out of stage 4 (not drawn): input monitoring, Range / Pencil / Eraser tools, solo-safe, automation modes, track notes, import, browser preview and Finder tab, audio clip editor.
 
 ---
 
@@ -808,10 +832,10 @@ Revision 2. Each has a recommended answer. Settled since the first draft: the Ef
 2. **Dry and MIDI copies folded** (redesign-status decision 3). **Recommended:** folded behind a small Dry / MIDI button on the wet track, so a beginner sees one row per instrument; the expert opens the ones they want, and the inspector says what each copy is.
 3. **Every song gets a Song master** (decision 4). **Recommended:** yes, made with the song and pinned at the foot; it costs nothing when its fader sits at 0 dB.
 4. **One record button that says its target.** **Recommended:** one button, "Band" or "n tracks", rather than two buttons (Record take and Record armed). Arming a track is the act that changes it, and the label shows the change before anyone presses.
-5. **Recordings follow the player's live Main mix level and pan.** Today a recorded track plays at the player's current Main mix level and pan times its own. Turn someone down in the room tonight and last week's song changes too. **Recommended:** copy the level and pan into the new tracks when they are recorded and stop following (studio-features, audio-engine). Until that is built the inspector says it ("Yash's level −3.0 dB too").
+5. **Recordings follow the player's live Main mix level and pan.** Today a recorded track plays at the player's current Main mix level and pan times its own. Turn someone down in the room tonight and last week's song changes too. **Recommended:** copy the level and pan into the new tracks when they are recorded and stop following (studio-features, audio-engine). Until that is built the inspector says it ("Also follows Yash's Main mix level: −3.0 dB · Mixes ›"). On migration, existing songs take today's values, so nothing jumps.
 6. **What stays live while recording.** **Recommended:** level, pan, M and S stay live (they change what is heard, not what is recorded); arm, effects, tools and song changes lock. Engineering to confirm it is safe.
 7. **One side panel at a time below 1300 px.** **Recommended:** yes; at 1240 opening the browser closes the inspector.
-8. **Where "doubled" shows.** **Recommended:** the word "doubled" in the kind line always (a fact about the take), and the help sentence about one output only when the Main mix plays through one output, where the two sides are heard together.
+8. **Where "doubled" shows.** **Recommended:** the word "doubled" in the kind line always (a fact about the take), "pan doubled" where its pan would be, and the sentence "Recorded with the Doubler. Through one output the two copies play together: thicker, not wider." only when the Main mix plays through one output.
 9. **Return** is always "go to start"; renaming is by double-click or the menu, so a drummer pressing Return never lands in a text field. **Recommended:** keep.
 10. **Click in the upper half of an empty lane moves the playhead** (today double-click). **Recommended:** keep, as Pro Tools and Logic do.
 11. **Armed is a red R.** **Recommended:** keep the red R and the red Record label "n tracks"; the row turns red only while recording.

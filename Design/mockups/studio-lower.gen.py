@@ -12,7 +12,7 @@ def db(v):
 def fpos(v): return 0 if v is None else max(0, min(1, (v + 60) / 72))
 def mpos(v): return max(0, min(1, 1 + v / 60))
 
-FSCALE = '<div class="lr-scale"><span style="--at:1">12</span><span style="--at:.917">6</span><span style="--at:.833" class="is-unity">0</span><span style="--at:.75">6</span><span style="--at:.667">12</span><span style="--at:.5">24</span><span style="--at:.333">36</span><span style="--at:.167">48</span><span style="--at:0">&#8734;</span></div>'
+FSCALE = '<div class="lr-scale sl-fscale"><span style="--at:1">+12</span><span style="--at:.917">+6</span><span style="--at:.833" class="is-unity">0</span><span style="--at:.75">&#8722;6</span><span style="--at:.667">&#8722;12</span><span style="--at:.5">&#8722;24</span><span style="--at:.333">&#8722;36</span><span style="--at:.167">&#8722;48</span><span style="--at:0">&#8722;&#8734;</span></div>'
 MSCALE = '<div class="lr-scale lr-scale--right"><span style="--at:1">0</span><span style="--at:.8">12</span><span style="--at:.6">24</span><span style="--at:.4">36</span><span style="--at:.2">48</span><span style="--at:0">60</span></div>'
 MSCALE_W = '<div class="lr-scale lr-scale--right"><span style="--at:1">0</span><span style="--at:.95">3</span><span style="--at:.9">6</span><span style="--at:.8">12</span><span style="--at:.7">18</span><span style="--at:.6">24</span><span style="--at:.4">36</span><span style="--at:.2">48</span><span style="--at:0">60</span></div>'
 LB = {'I': 'mon', 'R': 'rec', 'M': 'mute', 'S': 'solo'}
@@ -128,7 +128,7 @@ def strip(s, mode, n):
     elif narrow:
         h.append('<div class="lr-strip__read"><span class="lr-field lr-field--s">%s</span></div>' % db(s['gain']))
     else:
-        h.append('<div class="lr-strip__read"><span class="lr-field lr-field--s">%s<span class="lr-field__unit">dB</span></span><span class="lr-field lr-field--s lr-field--readout%s">%s</span></div>' % (db(s['gain']), ' is-clipped' if s['clip'] else '', pkt))
+        h.append('<div class="sl-readcap"><span>dB</span><span>peak</span></div><div class="lr-strip__read"><span class="lr-field lr-field--s">%s</span><span class="lr-field lr-field--s lr-field--readout%s">%s</span></div>' % (db(s['gain']), ' is-clipped' if s['clip'] else '', pkt))
     h.append('<div class="lr-plate%s"><div class="lr-plate__name">%s</div><div class="lr-plate__sub">%s</div></div>' % (' sl-inf' if (s['child'] or isfolder) else '', s['name'], s['sub']))
     h.append('</div>')
     return ''.join(h)
@@ -223,7 +223,7 @@ sections = []
 t, b = song()
 body = sliver(SL_MIX) + DIV + '<div class="sl-zone">' + zonebar('Song mixer', '<span class="lr-t3">Song mixer &#183; 12 tracks, 2 buses</span>', MIXRIGHT(1, 0, 1, 0)) + \
     strips(t, b, dict(fx='open', fxrows=3, sends='closed', out=True, short=True), 358) + '</div>' + \
-    helpline('Lead vocals level', 'How loud this track plays in the song.', ['Drag<span>change</span>', key('&#8679;') + 'Drag<span>fine</span>', 'Double-click<span>0 dB</span>', 'Click the number<span>type a value</span>', 'Scroll<span>0.5 dB steps</span>'])
+    helpline('Lead vocals level', 'How loud Yash\'s vocals play in the song. Yash\'s level on the Mixes tab changes it too.', ['Drag<span>change</span>', key('&#8679;') + 'Drag<span>fine</span>', 'Double-click<span>0 dB</span>', 'Click the number<span>type a value</span>', 'Scroll<span>0.5 dB steps</span>'])
 sections.append(frame('a', 'Mixer tab, normal height (380 px)',
     'Opened with X (the tab is called Song mixer). Built today: strips for tracks, buses and the Song master; effects rows; output; pan; M and S; fader; dB read-out. New screen on data the engine has (Backed): the shared strip\'s scales, peak hold and latching clip light, typed values, sends as rows with any level (the song stores any dB; today\'s menu offers eight), buses and Song master pinned right, the Drums folder as a group strip. No R and no I on strips: arming lives on the track header. A MIDI track has no strip: it plays through its player\'s plugin at their level in the Main mix (Mixes tab), so its M and S are on its header only. Kick has clipped (latched red light); Drums and Electric have level automation (light above the fader); two dry tracks are muted. Lead vocals is selected.', body))
 
@@ -391,7 +391,7 @@ SL_DR = [('Drums MIDI', 'MIDI', D, [(X0, 4 * BARW, 'Take 4', True)]), ('Bass', '
 body = sliver(SL_DR) + DIV + '<div class="sl-zone">' + zonebar('Editor', ctx(D, 'Drums MIDI', 'Take 4', '%d hits &#183; bars 9 to 13' % len(hits))) + edbar(True) + dg + '</div>' + \
     helpline('Snare', 'Note 38. A hit: taller and brighter means harder.', ['Click the name<span>hear it</span>', 'Drag<span>move</span>', key('&#8997;') + 'Drag<span>copy</span>', 'Double-click empty row<span>add a hit</span>', 'Drag in Velocity<span>change how hard</span>'])
 sections.append(frame('e', 'Editor tab: drum grid (the drummer\'s MIDI)',
-    'The same editor, on a track whose player is a drummer. Rows are the pieces of Mason\'s kit by name, read from his Superior Drummer kit (General MIDI names when the kit cannot be read); the note number is at the right of each name. Only the pieces this clip plays are shown; "All drums" shows the whole kit. A hit has no length, so it is a bar whose height and brightness show how hard it was hit. Five quiet snare ghost notes are selected. Below: velocity stems, the hi-hat pedal as a curve, and cymbal chokes (filled diamond: grabbed; hollow: let go). Built today: kit names, All drums, velocity, chokes, controller lanes. Backed (new drawing of data the clip has): a hit drawn as a bar by how hard, the pedal as a filled curve.', body))
+    'The same editor, on a track whose player is a drummer. Rows are the pieces of Mason\'s kit by name, read from Mason\'s Superior Drummer kit (General MIDI names when the kit cannot be read); the note number is at the right of each name. Only the pieces this clip plays are shown; "All drums" shows the whole kit. A hit has no length, so it is a bar whose height and brightness show how hard it was hit. Five quiet snare ghost notes are selected. Below: velocity stems, the hi-hat pedal as a curve, and cymbal chokes (filled diamond: grabbed; hollow: let go). Built today: kit names, All drums, velocity, chokes, controller lanes. Backed (new drawing of data the clip has): a hit drawn as a bar by how hard, the pedal as a filled curve.', body))
 
 # ===== (f) audio clip =====
 rnd = random.Random(11)
@@ -517,7 +517,7 @@ def settings(by, chosen):
     for nm, sub, ci, clips in [('Drums', 'Mason', 0, [(0, 150), (156, 90)]), ('Bass', 'John', 2 if by != 1 else 1, [(0, 246)]), ('Electric', 'Yash', 1 if by != 1 else 2, [(40, 120), (170, 76)]), ('Keys', 'Ana', 3, [(80, 166)]), ('Lead vocals', 'Yash', 4 if by != 1 else 2, [(40, 100), (156, 90)])]:
         c = '#' + cols[ci]
         prev += '<div class="sl-prev__row" style="--lr-id:%s"><div class="sl-prev__head"><b>%s</b><span>%s</span></div><div class="sl-prev__lane">%s</div></div>' % (c, nm, sub, ''.join('<i style="left:%dpx;width:%dpx"></i>' % x for x in clips))
-    nav = ''.join('<div class="lr-list__item%s">%s</div>' % (' is-selected' if x == 'Studio' else '', x) for x in ['Audio', 'MIDI', 'Recording', 'Phones', 'Plugins', 'Appearance', 'Studio', 'Shortcuts'])
+    nav = ''.join('<div class="lr-list__item%s">%s</div>' % (' is-selected' if x == 'Appearance' else '', x) for x in ['Audio', 'MIDI', 'Recording', 'Phones', 'Plugins', 'Appearance', 'Shortcuts'])
     bg = ''.join('<span class="lr-btn%s">%s</span>' % (' is-on' if i == by else '', x) for i, x in enumerate(['Instrument', 'Player', 'Each track\'s own']))
     return ('<div class="lr-window sl-settings"><div class="lr-window__title"><span class="lr-lights"><i></i><i></i><i></i></span>Settings</div><div class="sl-settings__body"><div class="sl-settings__nav">' + nav + '</div><div class="sl-settings__page">'
             '<div class="lr-section__title sl-settings__h">Track colours</div>'
@@ -525,8 +525,8 @@ def settings(by, chosen):
             '<div class="sl-settings__hint">' + hint + '</div>' + ''.join(rows) +
             '<div class="lr-section__title sl-settings__h" style="margin-top:12px">Preview</div><div class="sl-prev">' + prev + '</div></div></div></div>')
 body = '<div class="mk-sheets"><div class="mk-col"><small>1 By instrument, scheme &#8220;Live Room&#8221; (the default)</small>' + settings(0, 0) + '</div><div class="mk-col"><small>2 By player, scheme &#8220;Colour-blind safe&#8221;: Yash\'s two tracks share a colour</small>' + settings(1, 5) + '</div></div>'
-sections.append(frame('i', 'Studio settings, as a page of the one Settings window',
-    'Cmd , then Studio. Everything the old "Studio settings" card had is here: colour tracks by instrument, by player, or each track\'s own colour, and the six schemes with their swatches. Changes apply at once; there is no Done button (close the window). New: the two "more players" swatches are shown, and a small preview of the current song in the chosen scheme. Scheme colours are the user\'s identity colours; they are the only non-grey colours in this window.', body))
+sections.append(frame('i', 'Track colours, on the Appearance page of the one Settings window',
+    'Cmd , then Appearance (revision 2b: no separate Studio page). Everything the old "Studio settings" card had is here: colour tracks by instrument, by player, or each track\'s own colour, and the six schemes with their swatches. Changes apply at once; there is no Done button (close the window). New: the two "more players" swatches are shown, and a small preview of the current song in the chosen scheme. Scheme colours are the user\'s identity colours; they are the only non-grey colours in this window.', body))
 
 # ===== (j) close-up =====
 def cu(label, inner, w=84, h=None): return '<div class="mk-cu"><div class="mk-cu__box" style="width:%dpx;%s"><div class="mk-cu__in" style="width:%dpx">%s</div></div><small>%s</small></div>' % (w * 2, ('height:%dpx' % (h * 2)) if h else '', w, inner, label)
@@ -576,6 +576,9 @@ CSS = r'''
 html, body { margin: 0; background: #060606; }
 body { padding: 20px 0 80px; }
 section { width: 1440px; margin: 0 auto 44px; }
+.sl-readcap { display: grid; grid-template-columns: 1fr auto; padding: 0 var(--lr-s1); font-size: 10.5px; line-height: 12px; color: var(--lr-text-3); }
+.sl-readcap span { text-align: center; } .sl-readcap span + span { min-width: 34px; }
+.sl-fscale span { margin-left: -4px; }
 .mk-title { width: 1440px; margin: 0 auto 26px; color: var(--lr-text-2); font-size: 12px; line-height: 1.5; }
 .mk-title h1 { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: var(--lr-text-1); }
 .mk-h { margin: 0; font-size: 13px; font-weight: 600; color: var(--lr-text-1); }
