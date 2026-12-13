@@ -24,9 +24,12 @@ public:
         from compactWidth down the scales are ticks only, the peak read-out goes and the name is cut short with an
         ellipsis); master is a mix's own strip (one shade lighter, a wider meter); panel is the same rows laid out as
         an inspector, with no fader, the name at the top; row is the compact strip of the Stage's markers and lists:
-        one 26 px line, left to right a live light, the name, a meter lying down with its clip light.
+        one 26 px line, left to right a live light, the name, a meter lying down with its clip light; folder is the
+        Studio's Song mixer strip for a folder (Design/06-studio-lower.md 2.5): no sound of its own, so no fader, pan
+        or sections: the arrow that opens and closes it, M and S, a thin meter (the loudest track inside, given by
+        readLevel) and the plate.
     */
-    enum class Size { strip, master, panel, row };
+    enum class Size { strip, master, panel, row, folder };
     static constexpr int minStripWidth = 64, maxStripWidth = 160, compactWidth = 80, masterWidth = 100, panelWidth = 264, rowHeight = 26, nameLineHeight = 17;
     bool compact() const          { return size == Size::strip && getWidth() <= compactWidth; }
 
@@ -44,6 +47,8 @@ public:
         bool enabled = true;
         bool menu = false;         // slot: it opens a menu (drawn with a small arrow)
         bool current = false;      // panel: the row that speaks of what is being edited
+        bool edge = false;         // send: its bar ends in a bright edge (brighter when pointed at), and while dragged the row
+                                   // has the selection outline and its number in bright text (the Song mixer, 06 section 5)
         String tag;                // send: "own" (Mixer and Stage inspector) on the listener's own channels
         String helpName, help;
     };
@@ -163,6 +168,35 @@ public:
     bool liveEnabled = true;             // false: drawn disabled (while a take is recorded); a click still reaches onLive, which says why
     String liveHelpName, liveHelp;
 
+    /*  THE SONG MIXER'S FORMS (Design/06-studio-lower.md 2.2 to 2.5, revisions 2b to 2d). Each is off by default, so a
+        strip that does not ask for it (every strip of the Mixes tab and the Stage) is laid out and drawn as before. */
+    bool signedScale = false;            // the fader's scale with its signs: "+12 +6 0 -6 -12 -24 ... -inf" (the meter's stays unsigned)
+    bool readoutCaptions = false;        // a dim "dB" over the level and "peak" over the peak; the level without its unit, so "-12.0" fits
+    static constexpr int readoutCaptionHeight = 12;
+    bool noteRow = true;                 // with controlRows: false leaves out the state note's 30 px (the Song mixer has no state note)
+    int controlsHeightNow() const        { return (noteRow ? noteHeight : 0) + panReadHeight + panBarHeight + panGap + buttonRowHeight; }
+
+    /** A doubled recording's pan, or a doubled channel's (glossary "doubled (pan)"): it plays on both sides, so the read-out
+        says "doubled" and the bar is drawn disabled at the stored value, which is kept. A drag, a click, the wheel or typing
+        changes nothing: the read-out flashes and onMessage says why (panDoubledHelp). */
+    bool panDoubled = false;
+    String panDoubledHelpName, panDoubledHelp;
+    static constexpr const char* panDoubledText = "doubled";
+
+    /** The folder strip's arrow (Size::folder): open shows the tracks inside after it. Option-click: every folder. */
+    bool folderOpen = true;
+    String folderHelpName, folderHelp;
+    std::function<void (bool everyFolder)> onFolder;
+    Rectangle<int> folderArrowBounds() const   { return arrowArea; }
+
+    /** A track inside an open folder: a 2 px line in this colour under its plate, so the group reads as one block (06 2.2). */
+    Colour groupLine;
+
+    /** A thin meter (Design/02-direction.md section 4: the same law and colours as every meter, no numbers): two bars of
+        `bar` px with 1 px between them, the held peak, and the clip light at its top (vertical) or right end, red once
+        latched. For the folder strip and the Studio's track headers. One level for both bars where only one is known. */
+    static void drawThinMeter (Graphics&, Rectangle<float> area, float left, float right, float peak, bool clipped, bool vertical, float bar = 3.0f);
+
     /** Call after changing the sections, the size or which parts it has: lays it out again and redraws. */
     void contentChanged();
     void setFader (float db);            // moves the fader, unless it is being dragged
@@ -213,12 +247,13 @@ public:
     static float positionOf (float db)   { return (jlimit (lowestDb, highestDb, db) - lowestDb) / (highestDb - lowestDb); }
     static float dbAt (float position)   { return lowestDb + (highestDb - lowestDb) * jlimit (0.0f, 1.0f, position); }
     static String decibels (float db, bool unit = true);    // "-4.0 dB", and the sign for nothing at all at the bottom
+    static String scaleText (int db, bool withSign);         // a fader scale's number: "12" or "+12", "6" or "-6", the sign for nothing at -60
     static bool parseDecibels (const String& typed, float& db);
 
     // --- the parts, for anything else that draws one (a grid of sends, a track header)
     static void drawLetter (Graphics&, Rectangle<int>, const Letter&, bool over);
     static void drawSlot (Graphics&, Rectangle<int>, const Row&, bool narrow, bool over);
-    static void drawSend (Graphics&, Rectangle<int>, const Row&, bool narrow, bool over);
+    static void drawSend (Graphics&, Rectangle<int>, const Row&, bool narrow, bool over, bool dragging = false);
     static void drawTag (Graphics&, Rectangle<int> area, const String& tag, Colour);    // (right-aligned in the area)
     static void drawFaderCap (Graphics&, Rectangle<float> cap, bool vertical, bool active, bool enabled = true);
 
@@ -236,7 +271,7 @@ private:
     struct Part
     {
         enum What { nothing, sectionTitle, row, letter, faderPart, meterPart, clipPart, valuePart, peakPart, platePart, livePart, linkPart,
-                    notePart, panPart, panReadPart, panCaptionPart, lightPart };
+                    notePart, panPart, panReadPart, panCaptionPart, lightPart, folderPart };
         What what = nothing;
         int a = -1, b = -1;                // section and row, or which letter
         Rectangle<int> area;
@@ -258,13 +293,17 @@ private:
     void beginTyping (const Part& what, const String& text, std::function<void (const String&)> done);
     void endTyping (bool keep);
     bool stillThere (const Part&) const;   // whether a part held from before still exists after contentChanged
-    bool faderUsable() const              { return hasFader && (! standby || standbyKeepsFader); }
+    bool faderUsable() const              { return hasFader && size != Size::folder && (! standby || standbyKeepsFader); }
+    bool panLocked() const                { return panOff || panDoubled; }   // the bar takes no change: off (one output) or doubled
+    String panLockedHelp() const          { return withPan (panDoubled ? panDoubledHelp : panOffHelp); }
+    void saidPanLocked();                 // a change was tried on a locked pan: onMessage says why, and a doubled read-out flashes
+    double panFlashUntil = 0.0;
     int sectionRowHeight() const          { return size == Size::panel ? 22 : ui::smallHeight; }
     Colour ground() const;
 
     std::vector<Part> parts;
     Rectangle<int> plateArea, levelsArea, faderArea, meterArea, clipArea, valueArea, peakArea, bodyArea, liveArea;
-    Rectangle<int> noteArea, panReadArea, panBarArea, buttonArea, lightArea, captionArea;
+    Rectangle<int> noteArea, panReadArea, panBarArea, buttonArea, lightArea, captionArea, arrowArea;
     bool panDragging = false;
     float panAtDown = 0.0f, panWheel = 0.0f;
     std::function<bool (const String&)> typedValid;
@@ -280,4 +319,74 @@ private:
     std::function<void (const String&)> typed;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChannelStrip)
+};
+
+//==============================================================================
+/** THE LEVEL ON A STUDIO TRACK HEADER (Design/05-studio.md 4.1 and 4.2): a horizontal fader with the level as a number
+    beside it, the same value as the track's Song mixer strip. The law, the cap and the gestures are the channel strip's:
+    drag (from where it is: no jump to the pointer), Shift-drag fine (a tenth), double-click for 0 dB, the wheel for half-dB
+    steps over the fader itself (a tenth with Shift), a click on the number to type one (Return accepts, Escape cancels).
+    A level above the fader's top (+12 dB, a migrated song can hold up to +24) puts the cap at the top and the true number
+    in the field.
+
+    Automated (05 section 7): the cap is drawn in the track's own colour, not amber, and the field carries a small "A", so
+    a drag reads as an offset. Disabled (setEnabled): drawn dim, takes nothing.
+
+    It knows nothing of the song: its owner calls setValue and is told through onChange; onGestureStart and onGestureEnd
+    frame one drag, one double-click, one run of the wheel or one typed value, so the owner can make each one undo step.
+*/
+class LevelFader final : public Component, private Timer
+{
+public:
+    LevelFader();
+
+    void setValue (float db);              // shows a value, unless it is being dragged or typed
+    float value() const                    { return db; }
+
+    bool automated = false;
+    Colour identity { ui::text3 };         // the track's colour: the cap's while automated
+    bool showValue = true;                 // false: the fader alone (a header column narrower than 232 px); call resized() after
+    String helpName, help;                 // what the help line says over the fader ("Vocals · Yash level", "How loud ...")
+
+    std::function<void (float db)> onChange;
+    std::function<void()> onGestureStart, onGestureEnd;
+    std::function<void (const String&)> onMessage;
+
+    static constexpr int valueWidth = 44, gap = 6, capWidth = 9;
+    Rectangle<int> faderBounds() const     { return faderArea; }
+    Rectangle<int> valueBounds() const     { return valueArea; }
+    String valueText() const;              // the number as drawn ("-5.0", "+15.0", "-inf" as the infinity sign)
+
+    void typeValue();
+    bool isTyping() const                  { return editor != nullptr; }
+    void setTypingText (const String& t)   { if (editor != nullptr) editor->setText (t, false); }
+    void endTyping (bool keep);
+    void nudge (float dbBy);               // as one wheel step would
+
+    void paint (Graphics&) override;
+    void resized() override;
+    void mouseMove (const MouseEvent&) override;
+    void mouseExit (const MouseEvent&) override;
+    void mouseDown (const MouseEvent&) override;
+    void mouseDrag (const MouseEvent&) override;
+    void mouseUp (const MouseEvent&) override;
+    void mouseDoubleClick (const MouseEvent&) override;
+    void mouseWheelMove (const MouseEvent&, const MouseWheelDetails&) override;
+    void enablementChanged() override      { repaint(); }
+
+private:
+    enum class Part { none, fader, value };
+    Part partAt (Point<int>) const;
+    void setFromUser (float);
+    void setHelp();
+    void timerCallback() override;        // a run of the wheel ends 400 ms after its last step: one gesture
+
+    Rectangle<int> faderArea, valueArea;
+    float db = 0.0f, atDown = 0.0f, travelled = 0.0f, wheel = 0.0f;
+    int lastDrag = 0;
+    Part over = Part::none, pressed = Part::none;
+    bool dragging = false, wheeling = false;
+    std::unique_ptr<TextEditor> editor;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LevelFader)
 };

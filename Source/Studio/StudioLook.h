@@ -27,6 +27,71 @@ namespace look
     constexpr int statusHeight = 24;         // the line along the bottom
     constexpr int scrollBarSize = 12;
 
+    /*  THE STUDIO OF REDESIGN STAGE 4 (Design/02-direction.md section 3, Design/05-studio.md section 1 and
+        Design/06-studio-lower.md section 1, at revision 2d). The sizes above are today's views'; each view step of
+        docs/stage4-plan.md (V1 to V10) moves onto these and the old ones go with the last of them. Colours and type
+        are the app's own tokens (ui:: in MainComponent.h, one type step up already): nothing here adds a colour of
+        its own except where a Studio part needs a name for one of them. There is no amber: a loop, an automated
+        control and a lit toggle are neutral or the track's own colour; selection is only ever a 1 px line in ui::sel,
+        a translucent band or a row highlight. */
+    namespace stage4
+    {
+        // --- the window (05 section 1)
+        constexpr int toolbarHeight = ui::toolbarHeight;          // 32: song tabs, then the transport, in one row
+        constexpr int smallestWidth = 1240, smallestHeight = 660;
+        constexpr int onePanelBelow = 1300;                      // narrower than this, the inspector and the browser take turns
+        constexpr int sidePanelWidth = 240, sidePanelMin = 200, sidePanelMax = 360;   // inspector (I, left) and browser (B, right)
+
+        // --- the track headers (05 section 4)
+        constexpr int headerWidth = 268, headerMin = 200, headerMax = 400;
+        constexpr int headerValueHidesBelow = 232;               // a narrower column shows the level without its number
+        constexpr int trackSmall = 24, trackMedium = 44, trackLarge = 66;   // one, two and three rows
+        constexpr int trackMin = 30, trackMax = 400;             // a header's bottom edge dragged
+        constexpr int folderIndent = 12;                         // each folder level indents the name; the stripe stays at the left
+        constexpr int stripe = 3;                                // the identity colour along a header, a plate, a strip's source row
+        constexpr int headerMeter = 3;                           // a header's meter: two bars this wide (ChannelStrip::drawThinMeter)
+
+        // --- the ruler block (05 section 3): bars with the loop bar on top, time with the punch bar under, markers
+        constexpr int rulerBars = 20, rulerTime = 14, rulerMarkers = 16, rulerBlock = rulerBars + rulerTime + rulerMarkers;
+        constexpr int loopBar = 6, punchBar = 4;
+
+        // --- the lower zone (06 section 1): one occupant at a time
+        constexpr int zoneDivider = 5, zoneTabBar = 22, zoneMin = 258;
+        constexpr float zoneShare = 0.4f;                        // its default height: the larger of zoneMin and this share of the window
+        constexpr int stripWidth = 84, outputStripWidth = 100;   // the Song mixer's strips (tracks and folders; buses and the Song master)
+
+        constexpr int scrollBarBottom = 12, scrollBarRight = 10;
+
+        // --- colours that have a Studio name (all of them ui:: tokens)
+        const Colour loopOn = ui::lit, loopOff = ui::tick;       // the loop bar and its edges; the band over the lanes is loopOn at 5 %
+        const Colour punchOn = ui::rec, punchOff = ui::recDim;   // the punch bar along the time row
+        const Colour timeSelection = ui::selFill;                // a stretch of time chosen, edged in ui::sel
+        const Colour selectedHeader = ui::bg4;                   // a selected header's ground (with selectionLine round it)
+
+        // --- type (ui::font and ui::numbers add the type step; these are the sizes before it)
+        inline Font trackName()     { return ui::font (13.0f, ui::Weight::bold); }     // 14: a track's name in its header
+        inline Font kindLine()      { return ui::font (11.0f); }                       // 12: "Yash · wet · doubled", in text3
+        inline Font counter()       { return ui::numbers (20.0f, ui::Weight::medium); } // 21: the toolbar's two counters only
+        inline Font readOut()       { return ui::numbers (11.0f, ui::Weight::medium); } // 12: a level's number in its field
+
+        /** The selection: a 1 px line in ui::sel just inside the area. Never a fill (02 section 3.1). */
+        inline void drawSelectionLine (Graphics& g, Rectangle<int> area)
+        {
+            g.setColour (ui::sel);
+            g.drawRect (area, 1);
+        }
+
+        /** The focused panel (02 section 7): a 1 px ui::sel line along the top edge of its bar. */
+        inline void drawFocusLine (Graphics& g, Rectangle<int> bar)
+        {
+            g.setColour (ui::sel);
+            g.fillRect (bar.withHeight (1));
+        }
+
+        /** What an automated control is drawn in, where today's is amber (05 section 7): the track's own colour. */
+        inline Colour automatedColour (Colour identity)   { return identity.isTransparent() ? ui::lit : identity.withAlpha (1.0f); }
+    }
+
     /** The colour a track is drawn in: by its instrument, by its player or its own, in the scheme chosen in the
         Studio's settings (see Project.h, COLOUR CODING). The Studio's view says which Engine holds that choice.
     */
