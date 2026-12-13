@@ -84,9 +84,42 @@ public:
     static String notChosen (const Member&);
     ValueTree bandFolder (bool createIfMissing);
 
+    // ---- the Studio's own Record take: one button that says what it will record (docs/stage4-plan.md 1.3)
+    /** What the Studio's own Record take would record if it were pressed now; while a take is being recorded,
+        what that take is recording.
+          - With no armed track that record() would record: the band, as one band take (`band`, no `tracks`).
+          - Otherwise those armed tracks, named as the song shows them, in its order: a player's dry or MIDI copy
+            armed beside their wet track (same player, same folder) is part of that track and not counted again,
+            so arming one player is "1 track".
+        `leftOut` is filled in whichever it is: every instrument in use that a band take would leave out, with the
+        reason in notChosen's words (during a band take: the ones that take is not recording, with what they
+        still lack).
+        ONLY the Studio's own Record take names a target and records armed tracks. Record take on the Stage, on
+        the Mixes tab and on a phone (bandRecord) is always recordBand(), whatever is armed here, and shows no
+        target (the owner, 2026-12-13). Message thread only.
+    */
+    struct RecordTarget
+    {
+        bool band = true;
+        StringArray tracks;                      // empty for the band
+        struct LeftOut { String uid, name, why; };   // name: "Mason's vocals"; why: "No input chosen"
+        std::vector<LeftOut> leftOut;
+        String words() const   { return band ? String ("Band") : tracks.size() == 1 ? String ("1 track") : String (tracks.size()) + " tracks"; }
+    };
+
+    RecordTarget recordTarget() const;
+    /** The Studio's own Record take: recordBand() with the band as its target, record() with armed tracks.
+        False, with message() saying why, if nothing started. */
+    bool recordTake();
+
     // ---- transport
     void play();                                 // from the current position
-    void stop();                                 // stops playing or recording; a second stop returns to where play began
+    /** Stops playing or recording. Stopping a take puts the playhead back where the take began: the top of the
+        song for a band take; for armed tracks, where the timeline started rolling for it (with punch, the start
+        of the run-up). So does a take that ends by itself (the device lost, the disk full). A punch that has run
+        its course leaves playback going: the Stop that ends that playing goes back too, unless the playhead was
+        moved by hand meanwhile. A second stop returns to where play began, as it always did. */
+    void stop();
     void record();                               // records every armed track, after the count-in if there is one
     bool isPlaying() const;
     bool isRecording() const;
@@ -136,6 +169,11 @@ public:
     String effectStatus (int effectId) const;                    // empty when it is working; else "Loading..." or what went wrong
 
     float trackLevel (int trackId) const;        // 0..1 peak since last asked, for the meters
+
+    /** Test copies only: the word "trackMix" of the test commands (`studio do=trackMix`) is passed on here, so a
+        test changes a track's level, pan, mute or solo through the same one door as the headers and the strips
+        (Arrange::setTrackMix, which puts itself here for as long as it lives). Nothing else calls it. */
+    std::function<bool (int trackId, const String& property, const var& value, bool sameGesture)> trackMixDoor;
 
     // ---- pictures of the audio
     AudioThumbnailCache& thumbnails();

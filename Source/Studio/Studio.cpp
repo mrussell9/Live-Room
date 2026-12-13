@@ -99,6 +99,7 @@ struct Studio::Impl final : private ValueTree::Listener,
     {
         stopTimer();
         cancelExport();
+        closing = true;
         halt();
         finishRecording();
         engine.onBandChanging = nullptr;
@@ -1297,6 +1298,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         }
 
         handleUpdateNowIfNeeded();
+        takeBeganAt = -1;
         playBegan = timeline.position();
         timeline.setHome (playBegan);
 
@@ -1318,7 +1320,12 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (recording != nullptr || playing)
         {
             halt();
-            finishRecording();
+            finishRecording();   // (a take being recorded: the playhead goes back where it began, see playheadBackTo)
+
+            // A take that ended earlier in this playing (a punch that had run its course) and left it going:
+            // this is the Stop that ends it.
+            if (const auto began = std::exchange (takeBeganAt, (int64) -1); began >= 0)
+                locate (began);
         }
         else
         {
@@ -1334,6 +1341,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (recording != nullptr || exporting != nullptr)
             return;
 
+        takeBeganAt = -1;   // (the playhead was put somewhere by hand: Stop leaves it where it stops)
         Timeline::Start start;
         start.pos = jmax ((int64) 0, pos);
         timeline.go (start);
@@ -1717,6 +1725,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         double sampleRate = 48000.0;
         bool band = false;                     // a take of the whole band (recordBand): it becomes a BANDTAKE
         std::map<int, bool> armedBefore;       // ...and who was armed before it, to put back
+        int64 rolledFrom = 0;                  // where the timeline started rolling for this take: the playhead goes back there when it stops
         int redoDepth = 0;                     // how much could be redone when it began (see finishRecording)
         int prepared = 0;                      // ...and how many changes recordBand made getting the tracks ready
     };
@@ -2012,8 +2021,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 continue;
 
             const auto why = notChosen (*m);   // (never empty here: playsInBandTake leaves out only what is missing something)
-            auto* holder = m->ownerId != 0 ? engine.find (m->ownerId) : m;
-            who.add ((holder != nullptr ? holder->name : m->name) + "'s " + engine.instrumentName (*m).toLowerCase() + " (" + why.toLowerCase() + ")");
+            who.add (whose (*m) + " (" + why.toLowerCase() + ")");
         }
 
         if (! anyInstrument)
@@ -2178,6 +2186,136 @@ struct Studio::Impl final : private ValueTree::Listener,
         return true;
     }
 
+    /** Who record() records: every armed track whose member is in the room. The one rule, for record() itself
+        and for what the Studio's Record take says it will record (recordTarget). Message thread only.
+    */
+    Array<ValueTree> armedToRecord (bool isBand) const
+    {
+        Array<ValueTree> armed;
+        const auto band = bandToRecord();
+
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK) && flagOf (track, ids::armed))
+                if (auto* m = memberWithUid (textOf (track, ids::member)))
+                    if (! isBand || band.contains (m))   // (a band take records who is playing: not an instrument on standby)
+                    {
+                        // (a track for one of the plugin's outputs: only while the plugin has that output, and one track for each)
+                        if (const auto pair = project.pluginOutOf (track); pair > 0)
+                        {
+                            auto taken = m->outputTap() == nullptr || pair > m->outputPairs();
+
+                            for (const auto& other : armed)
+                                taken = taken || (project.pluginOutOf (other) == pair && textOf (other, ids::member) == m->uid);
+
+                            if (taken)
+                                continue;
+                        }
+
+                        armed.add (track);
+                    }
+
+        return armed;
+    }
+
+    //==========================================================================
+    // THE STUDIO'S OWN RECORD TAKE (docs/stage4-plan.md 1.3)
+    /** These tracks as the song shows them, by name and in its order: a player's dry or MIDI copy that is among
+        them beside their wet track (same player, same folder) is part of that track, not one more.
+    */
+    StringArray namesAsShown (const Array<ValueTree>& tracks) const
+    {
+        const auto isWet = [this] (const ValueTree& t)
+        {
+            return textOf (t, ids::kind) == "audio" && textOf (t, ids::source) == "wet" && project.pluginOutOf (t) == 0 && ! project.isBus (t);
+        };
+        const auto isCopy = [this] (const ValueTree& t)
+        {
+            return project.pluginOutOf (t) == 0 && ! project.isBus (t)
+                && (textOf (t, ids::kind) == "midi" || (textOf (t, ids::kind) == "audio" && textOf (t, ids::source) == "dry"));
+        };
+
+        StringArray names;
+
+        for (const auto& track : tracks)
+        {
+            auto besideItsWet = false;
+
+            if (isCopy (track) && textOf (track, ids::member).isNotEmpty())
+                for (const auto& other : tracks)
+                    besideItsWet = besideItsWet || (isWet (other) && textOf (other, ids::member) == textOf (track, ids::member)
+                                                    && intOf (other, ids::parent) == intOf (track, ids::parent));
+
+            if (! besideItsWet)
+                names.add (textOf (track, ids::name));
+        }
+
+        return names;
+    }
+
+    /** "Mason's vocals": an instrument by its player, as it is named wherever one is left out of a take. */
+    String whose (const Member& m) const
+    {
+        auto* holder = m.ownerId != 0 ? engine.find (m.ownerId) : &m;
+        return (holder != nullptr ? holder->name : m.name) + "'s " + engine.instrumentName (m).toLowerCase();
+    }
+
+    Studio::RecordTarget recordTarget() const
+    {
+        Studio::RecordTarget target;
+        Array<ValueTree> tracks;
+
+        if (recording != nullptr)   // being recorded: what this take is recording
+        {
+            target.band = recording->band;
+
+            if (! target.band)
+                for (auto* take : recording->takes)
+                    if (const auto track = project.trackWithId (take->trackId); track.isValid())
+                        tracks.add (track);
+        }
+        else
+        {
+            tracks = armedToRecord (false);
+            target.band = tracks.isEmpty();
+        }
+
+        if (! target.band)
+            target.tracks = namesAsShown (tracks);
+
+        // Who a band take leaves out, and why: every instrument in use that is missing what plays it. While a band
+        // take is being recorded, the ones it is not recording (whatever has been chosen for them since it began:
+        // `why` is what they still lack, and empty if nothing).
+        const auto inThisTake = [this] (const Member& m)
+        {
+            for (auto* take : recording->takes)
+                if (take->memberId == m.id)
+                    return true;
+
+            return false;
+        };
+
+        for (auto* m : engine.members)
+            if (! m->standby && (recording != nullptr && recording->band ? ! inThisTake (*m) : ! playsInBandTake (*m)))
+                target.leftOut.push_back ({ m->uid, whose (*m), notChosen (*m) });
+
+        return target;
+    }
+
+    bool recordTake()
+    {
+        if (busy())
+        {
+            tell (recording != nullptr ? "Already recording." : "An export is running.");
+            return false;
+        }
+
+        if (armedToRecord (false).isEmpty())
+            return recordBand();
+
+        record();
+        return recording != nullptr;
+    }
+
     void restoreArming (const std::map<int, bool>& before)
     {
         // (a track made for the pass was not armed before it: there was no such track)
@@ -2207,30 +2345,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             return;
         }
 
-        // Who is to be recorded: every armed track whose member is in the room.
-        Array<ValueTree> armed;
-
-        const auto band = bandToRecord();
-
-        for (const auto& track : project.tree)
-            if (track.hasType (ids::TRACK) && flagOf (track, ids::armed))
-                if (auto* m = memberWithUid (textOf (track, ids::member)))
-                    if (! isBand || band.contains (m))   // (a band take records who is playing: not an instrument on standby)
-                    {
-                        // (a track for one of the plugin's outputs: only while the plugin has that output, and one track for each)
-                        if (const auto pair = project.pluginOutOf (track); pair > 0)
-                        {
-                            auto taken = m->outputTap() == nullptr || pair > m->outputPairs();
-
-                            for (const auto& other : armed)
-                                taken = taken || (project.pluginOutOf (other) == pair && textOf (other, ids::member) == m->uid);
-
-                            if (taken)
-                                continue;
-                        }
-
-                        armed.add (track);
-                    }
+        const auto armed = armedToRecord (isBand);
 
         if (armed.isEmpty() || ! giveProjectAHome())
         {
@@ -2359,6 +2474,8 @@ struct Studio::Impl final : private ValueTree::Listener,
             timeline.setHome (playBegan);
         }
 
+        rec->rolledFrom = playBegan;   // (begun while playing: where that playing began)
+        takeBeganAt = -1;
         rec->plannedStart = start.captureFrom;
         rec->serialAtStart = timeline.capturesFinished();
 
@@ -2695,6 +2812,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             journalDone = true;
             removeFinishedJournal();
             tell ("Recording stopped before anything was recorded.");
+            playheadBackTo (rec->rolledFrom);
             changed();
             return;
         }
@@ -2781,6 +2899,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         for (auto* take : rec->takes)
             lost += take->sink != nullptr ? take->sink->dropped.load() : 0;
 
+        droppedInLastTake = lost;
+
         if (lost > 0)
         {
             const String gaps = "The disk could not keep up: " + String (lost) + " samples of the recording are missing (there is silence in their place).";
@@ -2795,7 +2915,29 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (! anything || saveNow())
             removeFinishedJournal();
 
+        playheadBackTo (rec->rolledFrom);
         changed();
+    }
+
+    /** When a take stops, the playhead goes back where the take began (docs/stage4-plan.md 1.3): the top of the
+        song for a band take; for armed tracks, where the timeline started rolling for it (with punch, the start
+        of the run-up). Whatever ended it: Stop, or the take ending by itself (the device lost, the disk full,
+        someone being recorded leaving). The one take that does not stop the timeline is a punch that has run its
+        course: playback carries on, so nothing is moved under it, and the Stop that ends that playing goes back
+        instead (stop()). Message thread: a locate like any other, done once the taps have finished.
+    */
+    void playheadBackTo (int64 where)
+    {
+        if (closing)
+            return;
+
+        if (playing)
+        {
+            takeBeganAt = where;
+            return;
+        }
+
+        locate (where);
     }
 
     //==========================================================================
@@ -3287,6 +3429,31 @@ struct Studio::Impl final : private ValueTree::Listener,
             set (root, "bandFolder", (int) intOf (bandFolder (false), ids::id));
             set (root, "bandTakes", takes);
             set (root, "recordingBand", recording != nullptr && recording->band);
+
+            {
+                const auto target = recordTarget();
+                auto o = object();
+                Array<var> names, left;
+
+                for (const auto& name : target.tracks)
+                    names.add (name);
+
+                for (const auto& out : target.leftOut)
+                {
+                    auto l = object();
+                    set (l, "uid", out.uid);
+                    set (l, "name", out.name);
+                    set (l, "why", out.why);
+                    left.add (l);
+                }
+
+                set (o, "band", target.band);
+                set (o, "words", target.words());
+                set (o, "tracks", names);
+                set (o, "leftOut", left);
+                set (root, "recordTarget", o);
+                set (root, "trackMix", trackMixAnswer);
+            }
             set (root, "takeName", recordingTakeName());
             set (root, "switchMs", lastSwitchMs);
         }
@@ -3301,6 +3468,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         // how the engine is doing
         set (root, "underruns", timeline.underruns.load());
+        set (root, "dropped", droppedInLastTake);   // (of the take that ended last)
         set (root, "lateBlocks", timeline.lateBlocks.load());
         set (root, "slowestBlockMicros", timeline.slowestBlockMicros.load());
         set (root, "blocks", timeline.blocksMade.load());
@@ -3645,6 +3813,14 @@ struct Studio::Impl final : private ValueTree::Listener,
         else if (what == "closeSongTab")   owner.closeSongTab (c["name"].toString());
         else if (what == "moveSongTab")    owner.moveSongTab (c["name"].toString(), (int) c["to"]);
         else if (what == "recordBand")     owner.recordBand();
+        else if (what == "recordTake")     owner.recordTake();   // the Studio's own Record take: the band, or the armed tracks
+        else if (what == "trackMix")
+        {
+            // a track's level, pan, mute or solo through the one door the headers and strips use (Arrange::setTrackMix):
+            // {track, name: gainDb|pan|mute|solo, value, same: a later step of the same drag}
+            trackMixAnswer = owner.trackMixDoor != nullptr
+                               && owner.trackMixDoor ((int) c["track"], c["name"].toString(), c["value"], (bool) c["same"]) ? 1 : 0;
+        }
         else if (what == "click")          engine.setClick ((bool) c["on"]);
         else if (what == "setParent")      { project.beginEdit ("Move track"); project.setParent (track, project.trackWithId ((int) c["folder"])); }
         else if (what == "removeBandTake")
@@ -3727,6 +3903,10 @@ struct Studio::Impl final : private ValueTree::Listener,
 
     int describeCount = 0;
     bool playing = false, wasRolling = false;
+    int64 takeBeganAt = -1;          // a take ended and left playback going (a punch that ran its course): where the Stop that ends it puts the playhead. -1: nowhere
+    bool closing = false;            // the Studio is going: a recording still ends cleanly, and nothing is located after it
+    int trackMixAnswer = -1;         // test copies: what the one door said to the last "trackMix" (1 done, 0 refused, -1 never asked)
+    int64 droppedInLastTake = 0;     // samples the last take's taps had no room for (silence stands in their place): for the test's figures
     bool heldForBand = false;        // a project opened while the band's transport ran: silent until the next stop
     int64 blocksSeen = 0;            // to notice the audio device stopping while we think we are playing
     uint32 blocksSeenAt = 0;
@@ -3875,6 +4055,8 @@ bool Studio::renameSong (const String& newName)      { return impl->renameSong (
 void Studio::closeSongTab (const String& name)       { impl->closeSongTab (name); }
 void Studio::moveSongTab (const String& name, int toIndex)   { impl->moveSongTab (name, toIndex); }
 bool Studio::recordBand()                            { return impl->recordBand(); }
+Studio::RecordTarget Studio::recordTarget() const    { return impl->recordTarget(); }
+bool Studio::recordTake()                            { return impl->recordTake(); }
 bool Studio::isRecordingBand() const                 { return impl->recording != nullptr && impl->recording->band; }
 bool Studio::isRecordingMember (const String& uid) const     { return impl->isRecordingMember (uid); }
 bool Studio::wouldRecordInBandTake (const String& uid) const { return impl->wouldRecordInBandTake (uid); }

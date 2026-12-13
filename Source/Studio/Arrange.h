@@ -261,6 +261,23 @@ public:
     bool locked (bool tell = true);      // recording: the project may not be edited (says so in the status line, unless told not to)
     void say (const String& text);
 
+    /** THE ONE DOOR that stays open during a take (docs/stage4-plan.md 1.2): a track's level, pan, mute and solo.
+        `property` is ids::gainDb, ids::pan, ids::mute or ids::solo, of a track (for a folder: mute and solo only).
+        It is the only edit here that does not ask locked(): while a take is recorded or counted in, the headers
+        and the Song mixer's strips change these four through it and nothing else gets through. Outside a take it
+        is the same ordinary edit.
+          - What it changes is what is HEARD, never what is recorded: the recording's taps are on the players'
+            live path, before any of this. It reaches the audio thread as every edit does, as a new snapshot,
+            and the mix moves to it over a block (level and pan) or a short fade (mute and solo).
+          - Each call is one undo step. A drag (a fader held and moved) passes `sameGesture` from its second call
+            on, and the whole drag is then one step. An edit made during a band take makes that take an undo
+            step of its own, laid after it; a wet track whose level or pan was changed during its own take keeps
+            the Studio's setting (the take does not give it the player's level again).
+        Returns false, having changed nothing and begun no undo step, for a track that is not there, any other
+        property, or a value of the wrong sort. A value the track already has is done (true) with no step.
+    */
+    bool setTrackMix (int trackId, const Identifier& property, const var& value, bool sameGesture = false);
+
     /** Whether the selection could be moved by this many rows: every clip must land on a track of its own kind. */
     bool canMoveRows (int rowDelta);
 
@@ -296,6 +313,9 @@ private:
     std::vector<TrackRow> laidOut;
     bool stale = true, tracksStale = true;
     std::map<int, float> levels;
+    int gestureTrack = 0;                // setTrackMix: the track, property and undo step of the drag going on,
+    Identifier gestureProperty;          // so that its later calls join that step and no other
+    String gestureEdit;
 };
 
 //==============================================================================

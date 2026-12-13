@@ -16,10 +16,17 @@ Arrange::Arrange (Engine& e)  : engine (e), daw (e.studio()), project (e.studio(
 {
     project.tree.addListener (this);
     peaks.onProgress = [this] { changed (content); };
+
+    // (test copies: the test word "trackMix" comes through the same door as the headers and strips)
+    daw.trackMixDoor = [this] (int trackId, const String& property, const var& value, bool sameGesture)
+    {
+        return Identifier::isValidIdentifier (property) && setTrackMix (trackId, Identifier (property), value, sameGesture);
+    };
 }
 
 Arrange::~Arrange()
 {
+    daw.trackMixDoor = nullptr;
     project.tree.removeListener (this);
     cancelPendingUpdate();
 }
@@ -638,6 +645,61 @@ void Arrange::say (const String& text)
 {
     statusText = text;
     changed (status);
+}
+
+bool Arrange::setTrackMix (int trackId, const Identifier& property, const var& value, bool sameGesture)
+{
+    // (Never asks locked(): see Arrange.h. Everything that could refuse is settled before an undo step is begun,
+    //  so a refusal leaves the undo history as it was: a band take's tracks, made a moment ago, still join their take.)
+    const auto track = project.trackWithId (trackId);
+    const auto level = property == ids::gainDb, pan = property == ids::pan;
+    const auto mute = property == ids::mute, solo = property == ids::solo;
+
+    if (! track.isValid() || ! (level || pan || mute || solo))
+        return false;
+
+    if (level || pan)
+    {
+        const auto number = value.isInt() || value.isInt64() || (value.isDouble() && std::isfinite ((double) value));
+
+        if (! number || textIn (track, ids::kind) == "folder")   // (a folder has no sound of its own)
+            return false;
+
+        // (the project keeps a level and a pan within its own limits: what it is given is compared as given)
+        if (track.hasProperty (property) && exactlyEqual ((double) track.getProperty (property), pan ? jlimit (-1.0, 1.0, (double) value) : (double) value))
+            return true;
+    }
+    else
+    {
+        if (! (value.isBool() || value.isInt() || value.isInt64()))
+            return false;
+
+        if (flagIn (track, property) == (bool) value)
+            return true;
+    }
+
+    const String edit (level ? "Track volume" : pan ? "Track pan"
+                       : mute ? ((bool) value ? "Mute track" : "Unmute track") : ((bool) value ? "Solo track" : "Unsolo track"));
+
+    // A later step of the same drag joins the step the drag began, as long as that is still the open one.
+    const auto joins = sameGesture && (level || pan) && gestureTrack == trackId && gestureProperty == property
+                       && gestureEdit == edit && project.undo.getCurrentTransactionName() == edit
+                       && project.undo.getNumActionsInCurrentTransaction() > 0;
+
+    if (! joins)
+        project.beginEdit (edit);
+
+    if (! project.set (track, property, value))
+        return false;
+
+    gestureTrack = trackId;
+    gestureProperty = property;
+    gestureEdit = edit;
+
+    if (level)      say ("Volume " + look::decibels ((double) track.getProperty (ids::gainDb)));
+    else if (pan)   say ("Pan " + look::panText ((double) track.getProperty (ids::pan)));
+
+    return true;
 }
 
 //==============================================================================
