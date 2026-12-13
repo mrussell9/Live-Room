@@ -1105,6 +1105,7 @@ The path from a player's plugin to the outputs has been two-sided since pan was 
 - **During a take** both change like any knob: a 30 ms ramp, nothing loaded.
 - **Phones.** `/params` lists both in Levels (a switch and a knob) with no change to `Remote.cpp` or the page, and `param` sets them. By convention the player's own. **As for Transpose: no `./deploy.sh` from a tree that has D3 until the Mac's page has the control (D7)**, and not before D4 either.
 - **For the phones' pan:** `sends[].doubled` (new, read only, from `Engine::isDoubled`), and `sends[].stereo` made exact for this amp (true only while doubled; today's rule would say true for it always). `sendPan` still stores a pan for a doubled channel; it is used again when the Doubler is off. `docs/protocol.md` section 7.
+- **For the phone's Doubler row:** `mix.hearsTwoSides` (new, read only, one for each player, from `Engine::hearsTwoSides`), so the phone can say "Not heard in your headphones: one output" under the row while the Doubler is on and that player's mix plays from one output (`Design/07` A3b, from the beginner-advocate's review).
 
 ### 7. Real-time rules for the build
 
@@ -1183,7 +1184,7 @@ All in `Tests/`. None makes a sound.
 - A stored pan of -0.6: both sides equal while doubled, the pan back when off; `/state` says `doubled`.
 - `--test-mix` still holds bit for bit (no doubled amp: nothing changed). A two-sided plugin of another maker in a mix on one output: both sides added, as before.
 
-**9.5** `Tests/phone_pan.py` gains `doubled` (companion-sync). `Tests/amp_page.py` gains the control (ux-designer, qa-tester). `Tests/umc_six_amps.py` (P7) runs with every Doubler on.
+**9.5** `Tests/phone_pan.py` gains `doubled` and `mix.hearsTwoSides` (a mix on a pair, on one output, and no mix with the Main mix on each) (companion-sync). `Tests/amp_page.py` gains the control (ux-designer, qa-tester). `Tests/umc_six_amps.py` (P7) runs with every Doubler on.
 
 **Not covered by any of this:** how it sounds. Only the listening files, on headphones, and then a guitar in a test copy can say, and both need the owner.
 
@@ -1198,7 +1199,7 @@ All in `Tests/`. None makes a sound.
 | D3 | The amp: the stereo bus, the doubler in `Impl::piece`, the two parameters, the settings and `playersOwn`, the callback for the engine; `--test-amp`, `amp_engine.py`, `amp_band.py` | plugin-host | After P3 and its review (P4), and D2 |
 | D4 | The engine, only for two guitars apart: `Engine::isDoubled`, `hearsTwoSides`; `sendSides` and `mainSides` (5.1, 5.3); `GainProcessor`'s `mainPlayedSide` (5.2); `Tests/mix_doubler.py` | audio-engine | With D3 |
 | D5 | The real-time review of D3 and D4 against `docs/realtime-rules.md` section 8; the docs brought up to date (rules 1, 3 and 3.4; `architecture.md` 2, 3 and 6; `protocol.md`; this section's "as built") | architect | |
-| D6 | `sends[].doubled`, `stereo` exact; the phone's pan shown as off; `docs/protocol.md`; `Tests/phone_pan.py` | companion-sync, mobile-app | After D4 |
+| D6 | `sends[].doubled`, `stereo` exact, `mix.hearsTwoSides`; the phone's pan shown as off and the line under the Doubler row when the player cannot hear it; `docs/protocol.md`; `Tests/phone_pan.py` | companion-sync, mobile-app | After D4 |
 | D7 | The page's control and the Mixes tab's line; `Tests/amp_page.py`; the beginner-advocate's last pass | ux-designer (plugin-host wires), qa-tester, beginner-advocate | After D3 and D4 |
 | D8 | With P7: six amps doubled at 64 samples on the band's interface. Then the deploy, with the owner's yes | qa-tester, architect, the owner | |
 
@@ -1223,6 +1224,7 @@ D1 touches no file that is built into the app; D3 is the first change to `Amp.cp
 6. **A doubled guitar cannot be panned**: it is on both sides; its pan comes back when the Doubler is off. Recommended: accept.
 7. **Which wet guitar take may be read** for the listening files (it is only read).
 8. **No deploy between the engine part and the page's control**, as for Transpose.
+9. **The phone's name for the group these controls are in** (proposed in the design review, `Design/07` A3b): "Before and after the amp" in place of "Levels", which no longer says what Transpose and the Doubler are. Only the shown name; the id `levels` stays, so settings, scenes and presets are untouched. Recommended: yes. The tests that find the group by its shown name (`Tests/amp_band.py`) follow.
 
 ## 6. Risks
 
