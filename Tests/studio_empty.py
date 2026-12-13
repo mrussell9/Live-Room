@@ -12,8 +12,7 @@
 #   - New track... is not there before the first take; "Not saved yet: your first take saves the song.";
 #   - pressing the button records a band take through Studio::recordTake(), the empty song gives way to its tracks;
 #   - with every track removed again the song is saved, and New track... is there.
-# Its description comes from <LIVEROOM_STUDIO_TEST>/empty.json (StudioEmpty::writeForTest) until the view's
-# describeFrame lists it. Pictures at 1440 x 900 and 1240 x 660 go to Design/build/stage4/ to be looked at.
+# Its description is the frame's emptyShell (StudioEmpty::describe). Pictures at 1440 x 900 and 1240 x 660 go to Design/build/stage4/ to be looked at.
 # Not checked here: the room with no one in it (the fixture has a band), and what Choose on the Stage opens.
 #   python3 Tests/studio_empty.py
 import json, os, shutil, sys, time
@@ -51,8 +50,7 @@ def frame():
     run('dump ' + f); return json.load(open(f)).get('frame') or {}
 def empty():
     time.sleep(0.4)   # (it looks itself again four times a second)
-    f = DRIVE + '/empty.json'
-    return json.load(open(f)) if os.path.exists(f) else {}
+    return frame().get('emptyShell') or {}
 def studio(): return lr.get('/state')['studio']
 def press(rect):
     x, y = rect[0] + rect[2] // 2, rect[1] + rect[3] // 2

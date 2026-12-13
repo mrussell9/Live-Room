@@ -117,7 +117,6 @@ void StudioEmpty::visibilityChanged()
     else
         stopTimer();
 
-    writeForTest();
 }
 
 void StudioEmpty::openStage()
@@ -210,7 +209,7 @@ void StudioEmpty::refresh()
 
     newTrackButton.setVisible (recorded && ! nobody);   // (New track... is in + Track; here only once the first take is in)
 
-    resized();   // (which writes it for a test copy)
+    resized();
     repaint();
 }
 
@@ -233,7 +232,7 @@ void StudioEmpty::resized()
 
     for (int i = 0; i < (int) players.size(); ++i)
     {
-        const auto w = 10 + widthOf (rowFont(), players[(size_t) i].label) + 18;
+        const auto w = 10 + widthOf (rowFont(), players[(size_t) i].label) + 6 + 14;
 
         if (used + w > width && ! rows.back().empty())
         {
@@ -266,16 +265,16 @@ void StudioEmpty::resized()
     {
         auto rowWidth = willWidth - 14 + 14;
         for (auto i : rows[(size_t) r])
-            rowWidth += 10 + widthOf (rowFont(), players[(size_t) i].label) + 18;
-        rowWidth -= 18;
+            rowWidth += 10 + widthOf (rowFont(), players[(size_t) i].label) + 6 + 14;
+        rowWidth -= 14;
 
         auto x = left + (width - rowWidth) / 2 + willWidth;
 
         for (auto i : rows[(size_t) r])
         {
             auto& p = players[(size_t) i];
-            p.area = { x, y + r * rowHeight, 10 + widthOf (rowFont(), p.label), rowHeight };
-            x += p.area.getWidth() + 18;
+            p.area = { x, y + r * rowHeight, 10 + widthOf (rowFont(), p.label) + 6, rowHeight };   // (+6: room for the font to round)
+            x += p.area.getWidth() + 14;
         }
 
         if (r == 0)
@@ -320,7 +319,6 @@ void StudioEmpty::resized()
         newTrackButton.setBounds ((getWidth() - w) / 2, y, w, smallButtonHeight);
     }
 
-    writeForTest();
 }
 
 void StudioEmpty::paint (Graphics& g)
@@ -424,18 +422,5 @@ void StudioEmpty::describe (DynamicObject& into) const
     into.setProperty ("recordRect", inView (recordButton));
     into.setProperty ("stageRect", inView (stageButton));
     into.setProperty ("newTrackRect", inView (newTrackButton));
-}
-
-void StudioEmpty::writeForTest() const
-{
-    // (a test copy only: until the view's describeFrame lists it, what it shows goes to <LIVEROOM_STUDIO_TEST>/empty.json)
-    static const auto folder = SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_TEST", {});
-
-    if (folder.isEmpty())
-        return;
-
-    auto* o = new DynamicObject();
-    describe (*o);
-    File (folder).getChildFile ("empty.json").replaceWithText (JSON::toString (var (o)));
 }
 }
