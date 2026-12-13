@@ -701,6 +701,184 @@ public:
     String words;
 };
 
+
+//==============================================================================
+/*  Transpose (07 A3a; nam-plan 5c): the strip's stepper, - number +, in the strip's line work. It picks a value and
+    never sweeps (5c section 12: each change is heard as a held note moving), so it is not a knob: one click is one
+    half step, a click on the number opens the list of all 25, a double-click anywhere puts it back to 0. Whenever it
+    is not 0 the number stands in a filled off-white plate, so that a lowered guitar is never a mystery (5c 12). */
+String transposeNumber (int n)   { return n == 0 ? String ("0") : n > 0 ? "+" + String (n) : String::fromUTF8 ("\xe2\x88\x92") + String (-n); }
+
+String transposeWords (int n)
+{
+    const auto way = n < 0 ? String (" down") : String (" up");
+    const auto a = std::abs (n);
+    return a == 0 ? String ("as tuned") : a == 1 ? "half step" + way : a == 2 ? "whole step" + way : a == 12 ? "octave" + way : String (a) + " half steps" + way;
+}
+
+class Stepper final : public Control, private Timer
+{
+public:
+    Stepper (Page& p, Processor& a, RangedAudioParameter* r) : Control (p), amp (a), param (r)
+    {
+        setWantsKeyboardFocus (true);
+        setMouseCursor (MouseCursor::PointingHandCursor);
+    }
+
+    int value() const   { return param != nullptr ? roundToInt (valueOf (*param)) : 0; }
+
+    /** The help line: what it does, plainly, and that it adds a little delay (5c section 5). */
+    String helpName() const   { return "Transpose " + transposeNumber (value()) + (value() == 0 ? dot + "as tuned" : String()); }
+    String helpText() const
+    {
+        const auto n = value(), a = std::abs (n);
+        const auto who = whose (amp).upToFirstOccurrenceOf ("'s", false, false);
+        const auto stays = " It stays with " + who + ": presets do not change it.";
+
+        if (n == 0)
+            return "Moves your " + instrument (amp) + " up or down in half steps, before the amp: play in a lower tuning without retuning. "
+                   "At 0 it is off; otherwise it adds a few milliseconds. Click minus or plus, or the number for a list. Double-click: back to 0." + stays;
+
+        const auto amount = a == 1 ? String ("a half step") : a == 2 ? String ("a whole step") : a == 12 ? String ("an octave") : String (a) + " half steps";
+        return "You hear " + amount + (n < 0 ? " lower. Tune lower without retuning your " + instrument (amp) + "." : " higher, as with a capo.")
+             + " Adds a few milliseconds." + stays + " Double-click: back to 0.";
+    }
+
+    void refresh()
+    {
+        setHelpWords (helpName(), helpText());
+
+        if (value() != drawn)
+        {
+            drawn = value();
+            setTitle ("Transpose, " + transposeNumber (drawn).replace (String::fromUTF8 ("\xe2\x88\x92"), "minus ") + ", " + transposeWords (drawn));
+            repaint();
+            if (auto* parent = getParentComponent())   // (the words under it are the page's)
+                parent->repaint (getBounds().expanded (40, 24));
+        }
+    }
+
+    void choose (int n)
+    {
+        if (param == nullptr) return;
+        n = jlimit (-12, 12, n);
+        if (n != value())
+        {
+            setValue (*param, (float) n, true);
+            changed (amp);
+        }
+        refresh();
+    }
+
+    void openList()
+    {
+        PopupMenu m;
+        for (int n = 12; n >= -12; --n)
+            m.addItem (n + 100, transposeNumber (n) + dot + transposeWords (n), true, n == value());
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMinimumWidth (200),
+                         [safe = Component::SafePointer<Stepper> (this)] (int r) { if (safe != nullptr && r > 0) safe->choose (r - 100); });
+    }
+
+    enum class Zone { minus, number, plus };
+    Zone zoneAt (float x) const   { return x < 30.0f ? Zone::minus : x > (float) getWidth() - 30.0f ? Zone::plus : Zone::number; }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        grabKeyboardFocus();
+        stopTimer();
+        pressed = e.getNumberOfClicks() >= 2 ? -1 : (int) zoneAt (e.position.x);
+
+        if (e.getNumberOfClicks() >= 2)
+            choose (0);
+        repaint();
+    }
+
+    void mouseUp (const MouseEvent& e) override
+    {
+        const auto was = pressed;
+        pressed = -1;
+        repaint();
+
+        if (was < 0 || ! getLocalBounds().contains (e.getPosition()))
+            return;
+
+        if ((Zone) was == Zone::minus)        choose (value() - 1);
+        else if ((Zone) was == Zone::plus)    choose (value() + 1);
+        else                                  startTimer (MouseEvent::getDoubleClickTimeout() + 20);   // (the list, unless a second click comes)
+    }
+
+    void mouseDoubleClick (const MouseEvent&) override   { stopTimer(); choose (0); }
+
+    void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override
+    {
+        wheel += w.deltaY;
+        if (std::abs (wheel) >= 0.1f)
+        {
+            choose (value() + (wheel > 0.0f ? 1 : -1));
+            wheel = 0.0f;
+        }
+    }
+
+    bool keyPressed (const KeyPress& k) override
+    {
+        const auto code = k.getKeyCode();
+        if (code == KeyPress::upKey)                                       { choose (value() + 1); return true; }
+        if (code == KeyPress::downKey)                                     { choose (value() - 1); return true; }
+        if (code == KeyPress::returnKey || code == KeyPress::spaceKey)     { openList(); return true; }
+        if (code == KeyPress::deleteKey || code == KeyPress::backspaceKey || code == '0')   { choose (0); return true; }
+        return false;
+    }
+
+    void paint (Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat();
+        const auto h = r.getHeight();
+        const auto circle = [&] (float cx, bool plus, bool down)
+        {
+            const auto c = Rectangle<float> (22.0f, 22.0f).withCentre ({ cx, h * 0.5f });
+            if (down) { g.setColour (warm1.withAlpha (0.2f)); g.fillEllipse (c); }
+            g.setColour (warm1.withAlpha (isMouseOver() ? 0.95f : 0.8f));
+            g.drawEllipse (c.reduced (0.5f), 1.25f);
+            g.drawLine (cx - 5.0f, h * 0.5f, cx + 5.0f, h * 0.5f, 1.6f);
+            if (plus) g.drawLine (cx, h * 0.5f - 5.0f, cx, h * 0.5f + 5.0f, 1.6f);
+        };
+        circle (14.0f, false, pressed == (int) Zone::minus);
+        circle (r.getWidth() - 14.0f, true, pressed == (int) Zone::plus);
+
+        const auto n = value();
+        const auto box = Rectangle<float> (44.0f, 26.0f).withCentre (r.getCentre());
+
+        if (n != 0)   // (not 0: the number on a filled plate, plainly)
+        {
+            g.setColour (warm1);
+            g.fillRoundedRectangle (box, 4.0f);
+        }
+        else if (isMouseOver())
+        {
+            g.setColour (warm1.withAlpha (0.5f));
+            g.drawRoundedRectangle (box, 4.0f, 1.0f);
+        }
+
+        g.setColour (n != 0 ? Colour (0xff1d1711) : warm1);
+        g.setFont (ui::numbers (17.0f, ui::Weight::medium));
+        g.drawText (transposeNumber (n), box, Justification::centred);
+
+        if (hasKeyboardFocus (false))
+        {
+            g.setColour (ui::lit.withAlpha (0.9f));
+            g.drawRoundedRectangle (r.reduced (1.0f), 6.0f, 1.25f);
+        }
+    }
+
+    Processor& amp;
+    RangedAudioParameter* param;
+
+private:
+    void timerCallback() override   { stopTimer(); openList(); }
+    int drawn = 1000, pressed = -1;
+    float wheel = 0.0f;
+};
+
 //==============================================================================
 class SoundList;
 class Adding;
@@ -750,6 +928,12 @@ public:
         gateKnob = strip ("gate", "GATE", "Silences hiss and hum between notes. Turn it up until the hiss stops when you are not playing.", false);
         outputKnob = strip ("output", "OUTPUT LEVEL", "Sets this amp as loud as the other sounds " + whose (amp).upToFirstOccurrenceOf ("'s", false, false)
                                                       + " uses, so switching does not jump. It stays with them: presets do not change it. To be heard more in the band, use In the Main mix, top right.", true);
+
+        if (auto* t = parameter (amp, "transpose"))   // (a control the engine does not have is not drawn)
+        {
+            transposer = steppers.add (new Stepper (*this, amp, t));
+            addAndMakeVisible (transposer);
+        }
 
         gateSwitch = press ([this] (Graphics& g, Press& b) { drawPill (g, b.getLocalBounds().toFloat().reduced (0.5f), isOn (amp, "gateOn"), true); },
                             [this] { toggle ("gateOn"); });
@@ -1131,6 +1315,9 @@ public:
         for (auto* k : owned)
             k->refresh();
 
+        if (transposer != nullptr)
+            transposer->refresh();
+
         if (++ticks % 6 == 0)
             update (false);
     }
@@ -1210,6 +1397,8 @@ public:
     Knob* inputKnob = nullptr;
     Knob* gateKnob = nullptr;
     Knob* outputKnob = nullptr;
+    OwnedArray<Stepper> steppers;
+    Stepper* transposer = nullptr;
     Press* gateSwitch = nullptr;
     Press* footswitch = nullptr;
     Press* previous = nullptr;
@@ -2193,10 +2382,19 @@ void Page::layout()
         k->ground = edges.average;
         k->dimmed = k == gateKnob && ! isOn (amp, "gateOn") ? 0.45f : 1.0f;
     };
+    // (in the order the sound goes: Input level, then Transpose, then the Gate: nam-plan 5c section 1)
+    const auto gateX = transposer != nullptr ? 92 + 280 : 92 + 140;
     column (inputKnob, 92);
-    column (gateKnob, 92 + 140);
+    column (gateKnob, gateX);
     column (outputKnob, strip.getRight() - 92);
-    gateSwitch->setBounds (Rectangle<int> (26, 14).withCentre ({ 92 + 140, strip.getY() + 83 }));
+
+    if (transposer != nullptr)
+    {
+        transposer->setBounds (Rectangle<int> (120, knobSize).withCentre ({ 92 + 140, strip.getY() + 19 + knobSize / 2 }));
+        transposer->refresh();
+    }
+
+    gateSwitch->setBounds (Rectangle<int> (26, 14).withCentre ({ gateX, strip.getY() + 83 }));
     gateSwitch->setHelpWords (isOn (amp, "gateOn") ? "Gate on" : "Gate off", "Silences hiss and hum between notes." + dot + "Click to turn it " + (isOn (amp, "gateOn") ? "off" : "on"));
     inMeter.setBounds (strip.getX() + 14, strip.getY() + 10, 16, strip.getHeight() - 20);
     outMeter.setBounds (strip.getRight() - 30, strip.getY() + 10, 16, strip.getHeight() - 20);
@@ -2502,6 +2700,18 @@ void Page::paintStrip (Graphics& g)
 
     labelled (inputKnob, "INPUT LEVEL");
     labelled (gateKnob, "GATE");
+
+    if (transposer != nullptr)   // (its title centred above, its words under, as the knobs' read-outs)
+    {
+        const auto c = transposer->getBounds().getCentreX();
+        const auto n = transposer->value();
+        g.setColour (warm2);
+        g.setFont (ui::font (10.0f, ui::Weight::medium));
+        g.drawText ("TRANSPOSE", Rectangle<int> (100, 14).withCentre ({ c, strip.getY() + 10 }), Justification::centred);
+        g.setColour (warm1);
+        g.setFont (n != 0 ? ui::font (11.0f, ui::Weight::medium) : ui::font (11.0f));
+        g.drawText (transposeWords (n), Rectangle<int> (140, 16).withCentre ({ c, transposer->getBottom() + 8 }), Justification::centred);
+    }
     labelled (outputKnob, "OUTPUT LEVEL");
 
     // the two meters, slim and vertical at the far edges: the input with its marked zone (A3)
@@ -2695,6 +2905,22 @@ var Page::describe() const
     o->setProperty ("noteGone", amp.noteGone);
     o->setProperty ("inputKnob", inputKnob != nullptr);
 
+    if (transposer != nullptr)
+    {
+        auto* t = new DynamicObject();
+        t->setProperty ("value", transposer->value());
+        t->setProperty ("number", transposeNumber (transposer->value()));
+        t->setProperty ("words", transposeWords (transposer->value()));
+        t->setProperty ("helpName", transposer->helpName());
+        t->setProperty ("help", transposer->helpText());
+        t->setProperty ("x", transposer->getBounds().getCentreX());
+        t->setProperty ("y", transposer->getBounds().getCentreY());
+        t->setProperty ("left", transposer->getX());
+        t->setProperty ("gateX", gateKnob != nullptr ? gateKnob->getBounds().getCentreX() : 0);
+        t->setProperty ("inputX", inputKnob != nullptr ? inputKnob->getBounds().getCentreX() : 0);
+        o->setProperty ("transpose", var (t));
+    }
+
     if (list != nullptr)
     {
         Array<var> rows;
@@ -2796,6 +3022,34 @@ String Page::test (const StringArray& w)
         else if (w[2] == "wheel")    { MouseWheelDetails d { 0.0f, w[3].getFloatValue() * 0.1f, false, false, false }; k->mouseWheelMove (event (*k, c, c, {}, 0, false), d); }
         else if (w[2] == "key")      k->keyPressed (KeyPress::createFromDescription (w.joinIntoString (" ", 3)));
         else                         return "knob: drag, double, wheel or key";
+    }
+    else if (w[0] == "transpose")   // transpose minus|plus|number|double|wheel <n>|key <description>|menu <n>
+    {
+        if (transposer == nullptr || ! transposer->isShowing())
+            return "no Transpose in view";
+
+        auto* t = transposer;
+        const auto at = [&] (const String& z) { return Point<float> (z == "minus" ? 14.0f : z == "plus" ? (float) t->getWidth() - 14.0f : t->getWidth() * 0.5f, t->getHeight() * 0.5f); };
+        const auto click = ModifierKeys (ModifierKeys::leftButtonModifier);
+
+        if (w[1] == "minus" || w[1] == "plus")
+        {
+            t->mouseDown (event (*t, at (w[1]), at (w[1]), click, 1, false));
+            t->mouseUp (event (*t, at (w[1]), at (w[1]), {}, 1, false));
+        }
+        else if (w[1] == "double")   // (two clicks on the number, as the system sends them)
+        {
+            const auto c = at ("number");
+            t->mouseDown (event (*t, c, c, click, 1, false));
+            t->mouseUp (event (*t, c, c, {}, 1, false));
+            t->mouseDown (event (*t, c, c, click, 2, false));
+            t->mouseUp (event (*t, c, c, {}, 2, false));
+            t->mouseDoubleClick (event (*t, c, c, {}, 2, false));
+        }
+        else if (w[1] == "wheel")    { MouseWheelDetails d { 0.0f, w[2].getFloatValue() * 0.1f, false, false, false }; t->mouseWheelMove (event (*t, at ("number"), at ("number"), {}, 0, false), d); }
+        else if (w[1] == "key")      { if (! t->keyPressed (KeyPress::createFromDescription (w.joinIntoString (" ", 2)))) return "Transpose did not take that key"; }
+        else if (w[1] == "menu")     t->choose (w[2].getIntValue());
+        else                         return "transpose: minus, plus, double, wheel, key or menu";
     }
     else if (w[0] == "press")
     {

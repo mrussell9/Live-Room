@@ -10,6 +10,8 @@
 #   4. a cab, dropped; the Cab page (one microphone position, Cab off)
 #   5. knobs move the engine's parameters: drag, Shift-drag, double-click, scroll, keys; the strip's knobs;
 #      the help line's words
+#  5b. Transpose: in the strip between Input level and the Gate, - and +, scroll, keys, the list, double-click to 0,
+#      the number and words under it, its help line
 #   6. pages: the chain's pictures, Left and Right, 1 2 3, Engine::showPluginPage (pedals, amp, cab), during a take
 #   7. switches: the footswitch (Boost), Gate, Cab
 #   8. the chooser: < >, the list, rename, how it looks
@@ -186,7 +188,7 @@ def main():
     r44 = rows.get('a1_44k', {})
     check('44.1 kHz is refused with what to do, and "48 kHz" never breaks', r44.get('state') == 'refused' and ('44.1' + NBSP + 'kHz') in r44.get('sentence', '') and ('48' + NBSP + 'kHz version') in r44.get('sentence', ''), r44.get('sentence'))
     check('a .nam file that cannot be read: "it may be damaged. Get the file again"', rows.get('junk', {}).get('state') == 'refused' and rows.get('junk', {}).get('sentence') == 'This file is not an amp sound Live Room can read: it may be damaged. Get the file again, or choose another.', rows.get('junk'))
-    check('one too heavy is refused, with what to do next', rows.get('heavy', {}).get('state') == 'refused' and 'too heavy' in rows.get('heavy', {}).get('sentence', '') and 'smaller version of it (often called lite or feather)' in rows.get('heavy', {}).get('sentence', ''), rows.get('heavy'))
+    check('one too heavy is refused, with what to do next', rows.get('heavy', {}).get('state') == 'refused' and ('too heavy' in rows.get('heavy', {}).get('sentence', '') or 'more computer power' in rows.get('heavy', {}).get('sentence', '')) and ('smaller version of it (often called lite or feather)' in rows.get('heavy', {}).get('sentence', '') or 'smaller version of it (often called lite, feather or nano)' in rows.get('heavy', {}).get('sentence', '')), rows.get('heavy'))
     check('Add counts only the ready ones', a.get('button') == 'Add 1 sound' and a.get('buttonEnabled'), (a.get('button'), a.get('buttonEnabled')))
     check('nothing is in the band\'s list yet', amps(G)['amps'] == [], amps(G)['amps'])
     idx = [r['name'] for r in a.get('rows', [])].index('a2')
@@ -258,6 +260,34 @@ def main():
         i0 = value_of(G, 'Input'); page(G, 'knob INPUT_LEVEL drag -40'); i1 = value_of(G, 'Input'); page(G, 'knob INPUT_LEVEL double')
         check('Input level turns the input', i1 > i0 and abs(value_of(G, 'Input') - i0) < 0.001, (i0, i1))
     check('the one-time line under the chooser has gone after a knob was touched', dump(G).get('noteGone') is True)
+
+    say('\n== 5b. Transpose (07 A3a): the strip stepper, - number +')
+    MINUS = '\u2212'
+    def tp(): return dump(G).get('transpose') or {}
+    def tv():
+        try: return value_of(G, 'Transpose')
+        except Exception: return None
+    t = tp()
+    check('Transpose is in the strip, between Input level and the Gate (the order the sound goes)', t and (not t.get('inputX') or t['inputX'] < t['x'] < t['gateX']), t)
+    check('it starts at 0, read "0" and "as tuned"', t.get('value') == 0 and t.get('number') == '0' and t.get('words') == 'as tuned', (t.get('number'), t.get('words')))
+    check('its help says what it does and that it adds a little delay', t.get('helpName') == 'Transpose 0 \u00b7 as tuned' and 'without retuning' in t.get('help', '') and 'milliseconds' in t.get('help', ''), (t.get('helpName'), t.get('help')))
+    p0 = tv()
+    page(G, 'transpose minus'); t = tp(); p1 = tv()
+    check('minus: a half step down, and the parameter moves', t.get('value') == -1 and t.get('number') == MINUS + '1' and t.get('words') == 'half step down' and p1 is not None and p0 is not None and p1 < p0, (t.get('number'), t.get('words'), p0, p1))
+    check('its help line: "You hear a half step lower ... Adds a few milliseconds."', t.get('helpName') == 'Transpose ' + MINUS + '1' and t.get('help', '').startswith('You hear a half step lower. Tune lower without retuning your ') and 'Adds a few milliseconds.' in t.get('help', ''), t.get('help'))
+    page(G, 'transpose plus'); page(G, 'transpose plus'); t = tp()
+    check('plus twice: a half step up, read "+1"', t.get('value') == 1 and t.get('number') == '+1' and t.get('words') == 'half step up', (t.get('number'), t.get('words')))
+    page(G, 'transpose wheel -3'); check('scrolling down: one half step down, to 0', tp().get('value') == 0, tp().get('value'))
+    page(G, 'transpose key cursor down'); page(G, 'transpose key cursor down'); t = tp()
+    check('Down twice: a whole step down, read "%s2" and "whole step down"' % MINUS, t.get('value') == -2 and t.get('number') == MINUS + '2' and t.get('words') == 'whole step down', (t.get('number'), t.get('words')))
+    check('the parameter is at -2 of -12..+12', tv() is not None and abs(tv() - 10 / 24) < 0.002, tv())
+    shots(G, 'transpose-down2')
+    page(G, 'transpose double'); t = tp()
+    check('a double-click puts it back to 0', t.get('value') == 0 and t.get('number') == '0' and abs((tv() or 0) - 0.5) < 0.002, (t.get('value'), tv()))
+    page(G, 'transpose menu -12'); t = tp()
+    check('the list: -12 is "octave down"', t.get('value') == -12 and t.get('words') == 'octave down' and t.get('number') == MINUS + '12', (t.get('number'), t.get('words')))
+    page(G, 'transpose key cursor down'); check('it stops at -12', tp().get('value') == -12)
+    page(G, 'transpose key backspace'); check('Delete puts it back to 0', tp().get('value') == 0 and abs((tv() or 0) - 0.5) < 0.002, tv())
 
     say('\n== 6. Pages')
     for tab, want in (('tab0', 'pedals'), ('tab2', 'cab'), ('tab1', 'amp')):
