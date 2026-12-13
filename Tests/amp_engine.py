@@ -47,6 +47,11 @@ BEFORE_INPUT = {'plain': 'd527235dddca940f', 'boosted': '552da0dd4c788158'}
 # came to in the build before the amp had Transpose (commit 3f0071f with only this run added to AmpTest.cpp, this Mac,
 # the Release build, run twice). At Transpose 0 the amp must still be that amp, bit for bit. Made again only as above.
 BEFORE_TRANSPOSE = 'b479ae159e0831ec'
+
+# The same fixed run at Transpose -5, from the build before the amp had a pedal board (62326ba with only this run added
+# to AmpTest.cpp; twice, the same): the transposer stands before the board, and the cutting of the loop after it for
+# the board's stages may not move one bit of what it gives (docs/nam-plan.md 5c section 12, 5d section 11).
+BEFORE_BOARD_DOWN = '33dc3951897317f2'
 fails = []
 def check(what, ok, detail=''):
     print(('  ok    ' if ok else '  FAIL  ') + what + ((' | ' + str(detail)) if detail != '' else '')); sys.stdout.flush()
@@ -246,6 +251,10 @@ def main():
           t.get('printPlain') == BEFORE_TRANSPOSE, '%s, was %s; rms %.5f, peak %.3f' % (t.get('printPlain'), BEFORE_TRANSPOSE, t.get('rmsPlain', 0), t.get('peakPlain', 0)))
     check('and the same from an amp that played other things first; numbers, sound, no bad block',
           t.get('printAgain') == BEFORE_TRANSPOSE and t.get('finite') and t.get('rmsPlain', 0) > 0.01 and t.get('badBlocks') == 0 and t.get('arrived'), t.get('printAgain'))
+    check('at Transpose -5 the amp is, bit for bit, what it was before it had a pedal board (the same fixed run)',
+          t.get('printDown') == BEFORE_BOARD_DOWN, '%s, was %s; rms %.5f, its tap %.1f samples behind' % (t.get('printDown'), BEFORE_BOARD_DOWN, t.get('rmsDown', 0), t.get('downDelay', 0)))
+    check('and that fingerprint too is the amp\'s own (from an amp that played other things first), every sample a number',
+          t.get('printDownAgain') == BEFORE_BOARD_DOWN and t.get('downFinite') and t.get('rmsDown', 0) > 0.01 and t.get('downBadBlocks') == 0, t.get('printDownAgain'))
     check('Transpose is there', t.get('there') is True)
     if t.get('there'):
         check('its settings at the start hold no transpose', 'transpose=' not in t['freshSettings'] and t['notWrittenAtZero'], t['freshSettings'][-200:])

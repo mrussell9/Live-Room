@@ -1102,6 +1102,31 @@ String runOfflineTests (const File& folder, const File& report)
             o->setProperty ("settings", plain.p.createState()->toString (XmlElement::TextFormat().singleLine()));
         }
 
+        // The same fixed run at Transpose -5 (docs/nam-plan.md 5c section 12, 5d section 11): the transposer stands
+        // before the pedal board, and must come through the cutting of the loop after it untouched. fixedRun prepares
+        // the amp afresh, which starts the transposer from nothing at the shift the knob has, so the print is the
+        // amp's own here too. amp_engine.py holds what it was in the build before the board.
+        {
+            Rig down (library), other (library);
+            setUp (down);
+            setUp (other);
+
+            for (auto* r : { &down, &other })
+                if (auto* q = dynamic_cast<AudioParameterFloat*> (named (r->p, "Transpose")))
+                    q->setValueNotifyingHost (q->convertTo0to1 (-5.0f));
+
+            for (int i = 0; i < 40; ++i)
+                other.run (100 + i, 0.5f);
+
+            const auto first = fixedRun (down), second = fixedRun (other);
+            o->setProperty ("printDown", printOf (first));
+            o->setProperty ("printDownAgain", printOf (second));
+            o->setProperty ("rmsDown", rmsOf (first, 0, first.size()));
+            o->setProperty ("downFinite", allFinite (first));
+            o->setProperty ("downBadBlocks", down.p.badBlocks() + other.p.badBlocks());
+            o->setProperty ("downDelay", down.p.transposeDelay());
+        }
+
         const auto text = XmlElement::TextFormat().singleLine();
         const auto floatOf = [] (Rig& r, const String& name)   { return dynamic_cast<AudioParameterFloat*> (named (r.p, name)); };
         const auto setSt = [&floatOf] (Rig& r, int st)   // (as a phone, a scene or the page sets it: through the plugin's 0-to-1 value)
