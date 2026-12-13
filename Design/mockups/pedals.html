@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Live Room: pedals of the band's own (Design/07 A17)</title><link rel="stylesheet" href="tokens.css">
+<!-- For the team. Frames: ?f=play1|play3|play4|edit|pick|maker|refuse|isamp|noroom|change|delete|gone|take|nopedals|small   (&bare=1 hides this note)
+     LAYOUT AND WORDS ONLY. Every pedal here is a flat stand-in and must not be shown to the owner as a pedal: the page draws
+     pedals only from the stage-artist's layers (docs/nam-plan.md 5d section 10). The window, strip, chain and sidebar are amp.html's. -->
+<style>
+*{box-sizing:border-box} html,body{margin:0;background:#060606} body{font:13px/1.35 -apple-system,"SF Pro Text",sans-serif;color:var(--lr-text-1)}
+button{font:inherit;color:inherit;cursor:pointer}
+.mk{padding:10px 16px;color:#b4b4b4;font-size:12px;max-width:1400px} .bare .mk{display:none}
+.win{position:relative;width:1440px;height:900px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;background:var(--lr-bg-1)}
+.bar{flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--lr-bg-3);border-bottom:1px solid var(--lr-line);white-space:nowrap}
+.shell{height:36px}.tool{height:32px}.head{height:32px;background:var(--lr-bg-2)}
+.g{flex:1}
+.b{height:24px;padding:0 10px;border:1px solid var(--lr-line-ctl);border-radius:3px;background:var(--lr-bg-4);display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none}
+.b.main{background:var(--lr-lit);color:var(--lr-text-on-lit);font-weight:600}
+.tab{padding:0 12px;height:36px;display:flex;align-items:center;color:var(--lr-text-2)} .tab.on{color:var(--lr-text-1);background:var(--lr-bg-1)}
+.who{align-self:stretch;display:flex;align-items:center;padding:0 10px;border-left:4px solid var(--lr-id-guitar,#e2a04a);font-size:15px;font-weight:600}
+.main-a{flex:1;min-height:0;display:flex}
+.view{position:relative;flex:1;min-width:0;overflow:hidden;background:#4c3e2a} /* one warm surface, flat: the plate's own wall just above the gear (07 A3); no light, glow or vignette */
+.side{width:320px;flex:none;background:var(--lr-bg-2);border-left:1px solid var(--lr-line);overflow:hidden;position:relative}
+.sec{border-bottom:1px solid var(--lr-line-soft);padding:9px 12px 11px} .sec h4{margin:0 0 7px;font-size:12px;font-weight:600;color:var(--lr-text-2)}
+.it{display:flex;align-items:center;gap:10px;height:44px;padding:0 6px;border-radius:3px} .it.is{background:var(--lr-sel-row);outline:1px solid var(--lr-sel)}
+.it b{display:block;font-weight:500} .it small{color:var(--lr-text-3);font-size:12px} .it .r{margin-left:auto;font-size:12px;color:var(--lr-text-2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--lr-ok);display:inline-block}
+.th{width:48px;height:36px;border-radius:2px;background:#3a3a3a;flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.row{display:flex;align-items:center;gap:8px;min-height:24px;margin-top:7px} .row>label{flex:0 0 78px;color:var(--lr-text-2)}
+.sel{flex:1;height:24px;padding:0 20px 0 8px;border:1px solid var(--lr-line-ctl);border-radius:3px;background:var(--lr-bg-4);display:flex;align-items:center;position:relative;white-space:nowrap;overflow:hidden}
+.sel:after{content:"";position:absolute;right:8px;top:10px;border:3.5px solid transparent;border-top-color:var(--lr-text-3)} .sel i{font-style:normal;color:var(--lr-text-3);margin-left:6px;font-size:12px}
+.met{height:6px;border-radius:1px;background:var(--lr-bg-0);flex:1;position:relative;overflow:hidden}
+.card{display:flex;gap:10px;align-items:center} .card b{display:block;font-weight:600} .card small{color:var(--lr-text-3);font-size:12px}
+.link{color:var(--lr-text-1);text-decoration:underline;text-underline-offset:2px;font-size:12px}
+.warn{color:var(--lr-warn)} .grey{color:var(--lr-text-3)}
+.strip{height:40px;flex:none;display:flex;gap:6px;padding:5px 8px;background:var(--lr-bg-1);border-top:1px solid var(--lr-line)}
+.strip>div{width:200px;display:flex;align-items:center;gap:8px;padding:0 8px;border:1px solid var(--lr-line);border-left:3px solid var(--c);border-radius:2px;background:var(--lr-bg-2)}
+.help{height:22px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--lr-bg-3);border-top:1px solid var(--lr-line);color:var(--lr-text-2);font-size:12px;white-space:nowrap} .help b{color:var(--lr-text-1);font-weight:500}
+/* the amp's own view */
+.astrip{position:absolute;left:0;right:0;top:0;height:88px;display:flex;align-items:stretch;padding:0 14px;border-bottom:1px solid #3d3122} /* no fill and no band: one hairline, a darker shade of the ground */
+.astrip .lab{font-size:11px;letter-spacing:.06em;color:#cdbfa9;text-transform:uppercase}
+.sk{width:140px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#f2e8d8;font-size:13px}
+/* the meters: line work, 16 wide, a thin off-white outline with the level a bar inside; the good zone a faint green band */
+.vm{width:16px;margin:12px 0;border-radius:2px;border:1px solid #f2e8d88c;position:relative;overflow:hidden} .vm .lv{position:absolute;left:3px;right:3px;bottom:3px;background:var(--lr-meter-lo)} .vm .zone{position:absolute;left:0;right:0;background:#3fbf5f47;border-top:1px solid #3fbf5fcc;border-bottom:1px solid #3fbf5fcc}
+.coach{position:absolute;left:16px;top:92px;color:#cdbfa9;font-size:12px}
+.ameter{width:180px;height:8px;border-radius:2px;background:var(--lr-bg-0);position:relative;overflow:hidden}
+.ameter .lv{position:absolute;left:0;top:0;bottom:0;background:var(--lr-meter-lo)} .ameter .zone{position:absolute;top:0;bottom:0;outline:1px solid var(--lr-ok);outline-offset:-1px}
+.sw{width:26px;height:14px;border-radius:7px;background:var(--lr-bg-4);position:relative;display:inline-block} .sw:after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#888}
+.sw.on{background:var(--lr-mon-dim)} .sw.on:after{left:14px;background:var(--lr-mon)}
+.pages{position:absolute;left:0;right:0;top:90px;height:64px;display:flex;justify-content:center;align-items:flex-start;gap:14px;padding-top:4px}
+.pages .ar{color:#a39580;font-size:16px;margin-top:12px}
+.pg{width:72px;display:flex;flex-direction:column;align-items:center;gap:3px;color:#d9cdb6;font-size:12px} .pg svg{opacity:.75} .pg.off svg{opacity:.35}
+.pg.on{color:#f2e8d8} .pg.on svg{opacity:1} .pg.on span{border-bottom:2px solid #f2e8d8;padding-bottom:1px}
+.chooser{position:absolute;left:50%;top:160px;transform:translateX(-50%);display:flex;align-items:center;gap:6px}
+.chooser .arr{width:30px;height:30px;border-radius:3px;background:#1d1711b3;display:flex;align-items:center;justify-content:center;color:#f2e8d8;font-size:16px}
+.chooser .nm{min-width:240px;height:30px;padding:0 30px 0 12px;border-radius:3px;background:#1d1711b3;color:#f2e8d8;display:flex;align-items:center;font-size:15px;font-weight:600;position:relative}
+.chooser .nm:after{content:"";position:absolute;right:11px;top:13px;border:4px solid transparent;border-top-color:var(--lr-text-2)}
+.stage{position:absolute;left:0;right:0;top:206px;bottom:0}
+.note2{position:absolute;left:0;right:0;text-align:center;color:var(--lr-text-3);font-size:12px}
+.kn text{font:11px -apple-system,sans-serif;letter-spacing:.08em;fill:#f1e6d0;text-anchor:middle}
+.overlay{position:absolute;left:50%;transform:translateX(-50%);background:var(--lr-bg-2);border:1px solid #000;border-radius:6px;box-shadow:0 18px 50px #000c;padding:18px 20px}
+.overlay h3{margin:0 0 8px;font-size:16px}
+.pop{position:absolute;width:320px;background:var(--lr-bg-3);border:1px solid #000;border-radius:5px;box-shadow:0 12px 40px #000b;padding:6px 0;font-size:13px}
+.pop .h{padding:4px 12px 6px;color:var(--lr-text-3);font-size:12px;display:flex} .pop .h span{margin-left:auto}
+.pop .r{display:flex;align-items:center;gap:10px;height:40px;padding:0 12px} .pop .r.on{background:var(--lr-sel-fill)} .pop .r .ck{margin-left:auto;color:var(--lr-text-1)}
+.pop hr{border:0;border-top:1px solid var(--lr-line-soft);margin:6px 0}
+.pop .add{height:32px;display:flex;align-items:center;padding:0 12px;color:var(--lr-text-1)}
+.menu{position:absolute;width:300px;background:var(--lr-bg-3);border:1px solid #000;border-radius:5px;box-shadow:0 12px 40px #000b;padding:5px 0}
+.menu div{height:24px;display:flex;align-items:center;padding:0 14px} .menu hr{border:0;border-top:1px solid var(--lr-line-soft);margin:5px 0} .menu .on{background:var(--lr-sel-fill)}
+.mv{display:inline-flex;width:22px;height:22px;align-items:center;justify-content:center;border:1.25px solid #f2e8d8b3;border-radius:50%;font-size:14px;color:#f2e8d8}
+.small .win{width:1240px;height:660px}
+</style></head><body>
+<div class="mk"><b>Pedals of the band's own</b> (Design/07-built-in-amp.md A17). <b style="color:#f90">Layout and words only: the pedals are flat stand-ins, not to be shown as pedals; the page draws them from the rendered layers (nam-plan 5d 10).</b> Frames: <a style="color:#9cf" href="?f=play1">play1</a> · <a style="color:#9cf" href="?f=play3">play3</a> · <a style="color:#9cf" href="?f=play4">play4</a> · <a style="color:#9cf" href="?f=edit">edit</a> · <a style="color:#9cf" href="?f=pick">pick</a> · <a style="color:#9cf" href="?f=maker">maker</a> · <a style="color:#9cf" href="?f=refuse">refuse</a> · <a style="color:#9cf" href="?f=isamp">isamp</a> · <a style="color:#9cf" href="?f=noroom">noroom</a> · <a style="color:#9cf" href="?f=change">change</a> · <a style="color:#9cf" href="?f=delete">delete</a> · <a style="color:#9cf" href="?f=gone">gone</a> · <a style="color:#9cf" href="?f=take">take</a> · <a style="color:#9cf" href="?f=nopedals">nopedals</a> · <a style="color:#9cf" href="?f=small">small</a></div>
+<div id="root"></div>
+<script>
+const Q=new URLSearchParams(location.search), F=Q.get('f')||'play3'; if(Q.get('bare'))document.body.classList.add('bare'); if(F=='small')document.body.classList.add('small');
+const lineKnob=(x,y,r,v,bip)=>{const A=d=>d*Math.PI/180, at=(d,q)=>[x+Math.sin(A(d))*q,y-Math.cos(A(d))*q], ang=-150+v*30, st=bip?0:-150;
+ let dots='';for(let i=0;i<=10;i++){const[p,q]=at(-150+i*30,r+3);dots+=`<circle cx="${p}" cy="${q}" r="${bip&&i==5?1.3:.8}" fill="#cdbfa9"/>`}
+ const [a1,b1]=at(Math.min(st,ang),r-1),[a2,b2]=at(Math.max(st,ang),r-1), large=Math.abs(ang-st)>180?1:0;
+ const [p1,q1]=at(ang,(r-5)*.25),[p2,q2]=at(ang,r-7);
+ return `${dots}${ang!=st?`<path d="M${a1} ${b1}A${r-1} ${r-1} 0 ${large} 1 ${a2} ${b2}" fill="none" stroke="#d2d2d2" stroke-width="1.6" stroke-linecap="round"/>`:''}<circle cx="${x}" cy="${y}" r="${r-5}" fill="#2a2117" stroke="#f2e8d8d9" stroke-width="1.25"/><line x1="${p1}" y1="${q1}" x2="${p2}" y2="${q2}" stroke="#f2e8d8" stroke-width="1.6" stroke-linecap="round"/>`};
+// the chain's line art (07 A3): our own single-weight outline drawings in warm off-white, flat
+const line={pedals:`<svg width="56" height="40" viewBox="0 0 56 40" fill="none" stroke="#f2e8d8" stroke-width="1.4"><rect x="17" y="3" width="22" height="34" rx="4"/><circle cx="23.5" cy="11" r="3"/><circle cx="32.5" cy="11" r="3"/><circle cx="28" cy="29" r="4"/><circle cx="28" cy="18" r="1.1" fill="#f2e8d8" stroke="none"/></svg>`,
+ amp:`<svg width="56" height="40" viewBox="0 0 56 40" fill="none" stroke="#f2e8d8" stroke-width="1.4"><rect x="3" y="11" width="50" height="22" rx="3"/><path d="M6 23H50M19 11l2-4h14l2 4"/>${[0,1,2,3,4,5].map(i=>`<circle cx="${14+i*5.6}" cy="28" r="1.2" fill="#f2e8d8" stroke="none"/>`).join('')}</svg>`,
+ cab:`<svg width="56" height="40" viewBox="0 0 56 40" fill="none" stroke="#f2e8d8" stroke-width="1.4"><rect x="6" y="6" width="44" height="28" rx="3"/><circle cx="18" cy="20" r="8"/><circle cx="38" cy="20" r="8"/></svg>`};
+const icon={pedals:`<svg width="40" height="40" viewBox="0 0 40 40"><rect x="11" y="4" width="18" height="32" rx="4" fill="#465761" stroke="#ccc"/><circle cx="16" cy="12" r="3" fill="#222"/><circle cx="24" cy="12" r="3" fill="#222"/><circle cx="20" cy="27" r="4" fill="#bbb"/></svg>`,
+ amp:`<svg width="56" height="40" viewBox="0 0 56 40"><rect x="3" y="8" width="50" height="24" rx="3" fill="var(--hc,#1d1c1b)" stroke="#ccc"/><rect x="7" y="11" width="42" height="7" fill="#2b2925"/>${[0,1,2,3,4,5].map(i=>`<circle cx="${12+i*6.4}" cy="14.5" r="1.8" fill="#bbb"/>`).join('')}<rect x="7" y="21" width="42" height="8" fill="#3a332b"/></svg>`,
+ cab:`<svg width="40" height="40" viewBox="0 0 40 40"><rect x="4" y="5" width="32" height="30" rx="3" fill="#1d1c1b" stroke="#ccc"/><circle cx="13" cy="20" r="6" fill="#333"/><circle cx="27" cy="20" r="6" fill="#333"/></svg>`};
+// ---- Pedals of the band's own (07 A17). Stand-in pedals: flat, for layout only.
+const SMALL=F=='small', VW=SMALL?920:1120, PW=SMALL?141:172, PH=SMALL?255:310, GAP=SMALL?30:48, TOP=SMALL?176:246;
+const INK={light:'#f4efe6',dark:'#1d1a16'};
+const PAINTS=[['Red','#B3261E','light'],['Orange','#D9661F','dark'],['Mustard','#D6A72B','dark'],['Cream','#E8DFC8','dark'],['Mint','#8FD1B5','dark'],['Racing green','#2F5D3A','light'],
+ ['Teal','#1F7A80','light'],['Sky blue','#6FA8DC','dark'],['Navy','#1F2F5C','light'],['Purple','#5B3A86','light'],['Pink','#D9799A','dark'],['Black','#1E1E1E','light']];
+const P={boost:{name:'Boost',paint:'#6f8496',ink:'light',knobs:['Drive','Tight'],vals:[6,4]},
+ green:{name:'Green Drive',paint:'#2F5D3A',ink:'light',knobs:['Drive','Tone','Level'],vals:[6.5,5,5]},
+ fuzz:{name:'Big Fuzz',paint:'#D6A72B',ink:'dark',knobs:['Drive','Level'],vals:[8,4.5]},
+ comp:{name:'Comp',paint:'#6FA8DC',ink:'dark',knobs:['Drive','Tone','Blend','Level'],vals:[5,5.5,6,5]},
+ bass:{name:'Bass Drive',paint:'#5B3A86',ink:'light',knobs:['Drive','Blend','Level'],vals:[6,6,4.2]}};
+const BOARDS={play1:[['boost',1]],play3:[['green',1],['boost',0],['fuzz',1]],play4:[['green',1],['boost',0],['fuzz',1],['comp',1]],
+ edit:[['green',1],['boost',1]],pick:[['green',1],['boost',1]],take:[['green',1],['boost',0],['fuzz',1]],nopedals:[],
+ gone:[['boost',1],['green',1,'missing'],['fuzz',1,'noroom']],small:[['green',1],['boost',0],['fuzz',1],['comp',1]],
+ maker:[['green',1],['boost',1]],refuse:[['green',1],['boost',1]],isamp:[['green',1],['boost',1]],noroom:[['green',1],['boost',1]],change:[['green',1],['boost',1]],delete:[['green',1],['boost',1]]};
+const EDIT=['edit','pick','maker','refuse','isamp','noroom','delete','change'].includes(F);
+const board=BOARDS[F]||BOARDS.play3;
+// knob centres inside a body, by count (the art's table gives the real ones)
+const layout=n=>n==1?[[.5,.17]]:n==2?[[.3,.17],[.7,.17]]:n==3?[[.2,.16],[.5,.16],[.8,.16]]:[[.3,.12],[.7,.12],[.3,.29],[.7,.29]];
+const fk=(x,y,r,v,ink)=>{const a=(-150+v*30)*Math.PI/180;return `<circle cx="${x}" cy="${y}" r="${r}" fill="#151515" stroke="#000"/><line x1="${x}" y1="${y}" x2="${x+Math.sin(a)*r*.8}" y2="${y-Math.cos(a)*r*.8}" stroke="#eee" stroke-width="2" stroke-linecap="round"/>`};
+function pedal(x,y,id,on,st,w=PW,h=PH){const p=P[id],k=w/172,n=p.knobs.length,r=(n>=3?17:21)*k,ink=INK[p.ink];
+ if(st=='missing') return `<g><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${12*k}" fill="none" stroke="#f2e8d8" stroke-opacity=".6" stroke-width="1.4"/>
+  <text x="${x+w/2}" y="${y+h*.45}" style="font:600 ${17*k}px -apple-system,sans-serif;fill:#f2e8d8;text-anchor:middle">${p.name}</text>
+  <text x="${x+w/2}" y="${y+h*.45+22*k}" style="font:${12*k}px -apple-system,sans-serif;fill:#cdbfa9;text-anchor:middle">Not on this computer</text></g>`;
+ let g=`<g opacity="${st=='noroom'?.4:1}"><rect x="${x+4}" y="${y+8}" width="${w}" height="${h}" rx="${12*k}" fill="#000" opacity=".35"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${12*k}" fill="${p.paint}" stroke="#0b0b0b" stroke-width="2"/>`;
+ layout(n).forEach(([u,v],i)=>{const cx=x+u*w,cy=y+v*h;g+=fk(cx,cy,r,p.vals[i])+`<text x="${cx}" y="${cy+r+14*k}" style="font:${10.5*k}px -apple-system,sans-serif;letter-spacing:.06em;fill:${ink};text-anchor:middle">${p.knobs[i].toUpperCase()}</text>`});
+ const lit=on&&!st;g+=`<circle cx="${x+w/2}" cy="${y+h*.47}" r="${5*k}" fill="${lit?'#7dffb0':'#1a1a1a'}" ${lit?'style="filter:drop-shadow(0 0 4px #7dffb0)"':''}/>`;
+ g+=`<text x="${x+w/2}" y="${y+h*.64}" style="font:600 ${(p.name.length>9?17:22)*k}px -apple-system,sans-serif;fill:${ink};text-anchor:middle">${p.name}</text>`;
+ g+=`<circle cx="${x+w/2}" cy="${y+h*.84}" r="${22*k}" fill="#bdbdbd" stroke="#222" stroke-width="3"/></g>`;return g}
+const outline=(x,y,w=PW,h=PH)=>`<g><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="${F=='pick'?'#f2e8d814':'none'}" stroke="#f2e8d8" stroke-width="1.4"/><circle cx="${x+w/2}" cy="${y+h/2-10}" r="20" fill="none" stroke="#f2e8d8" stroke-width="1.4"/>
+ <path d="M${x+w/2-9} ${y+h/2-10}H${x+w/2+9}M${x+w/2} ${y+h/2-19}V${y+h/2-1}" stroke="#f2e8d8" stroke-width="1.6"/><text x="${x+w/2}" y="${y+h/2+32}" style="font:13px -apple-system,sans-serif;fill:#f2e8d8;text-anchor:middle">Add a pedal</text></g>`;
+function boardSvg(){const n=board.length, places=n+(EDIT&&n<4?1:0), gw=places*PW+(places-1)*GAP, x0=(VW-gw)/2;let s='',lines='';
+ const showOrder=EDIT||n>=2;
+ if(showOrder&&places){const jy=TOP+PH*.5;s+=`<text x="${x0-18}" y="${jy+4}" style="font:13px -apple-system,sans-serif;fill:#f2e8d8b3;text-anchor:end">Electric →</text><text x="${x0+gw+18}" y="${jy+4}" style="font:13px -apple-system,sans-serif;fill:#f2e8d8b3">→ Amp</text>`;
+  for(let i=1;i<places;i++){const cx=x0+i*(PW+GAP)-GAP/2;s+=`<path d="M${cx-4} ${jy-7}L${cx+4} ${jy}L${cx-4} ${jy+7}" fill="none" stroke="#f2e8d8b3" stroke-width="1.4"/>`}}
+ board.forEach(([id,on,st],i)=>{const x=x0+i*(PW+GAP);s+=pedal(x,TOP,id,on,st);
+  if(EDIT){s+=`<g><circle cx="${x+PW-2}" cy="${TOP+2}" r="12" fill="#1d1711cc" stroke="#f2e8d8" stroke-width="1.25"/><path d="M${x+PW-7} ${TOP-3}L${x+PW+3} ${TOP+7}M${x+PW+3} ${TOP-3}L${x+PW-7} ${TOP+7}" stroke="#f2e8d8" stroke-width="1.5"/></g>`}
+  const nm=P[id].name; let t=st=='missing'?'':st=='noroom'?'No room · passed by':on?`${nm} on`:(n==1?`${nm} off · click the footswitch to turn it on`:`${nm} off · click the footswitch`);
+  let btn=st=='missing'?'<button class="b" style="height:24px">Find the file...</button>':st=='noroom'?'<button class="b" style="height:22px;margin-left:8px">Try again</button>':'';
+  const arrows=EDIT?[i>0?'‹':'',i<n-1?'›':'']:['',''];
+  lines+=`<div style="position:absolute;left:${x-24}px;width:${PW+48}px;top:${TOP+PH+14}px;display:flex;align-items:center;justify-content:center;gap:6px;color:#f2e8d8;font-size:13px;white-space:nowrap">${arrows[0]?`<span class="mv">${arrows[0]}</span>`:''}<span style="${F=='take'&&false?'':''}">${t}</span>${btn}${arrows[1]?`<span class="mv">${arrows[1]}</span>`:''}</div>`});
+ if(EDIT&&n<4) s+=outline(x0+n*(PW+GAP),TOP);
+ if(!n&&!EDIT) lines+=`<div style="position:absolute;left:0;right:0;top:${TOP+PH/2-10}px;text-align:center;color:#cdbfa9;font-size:14px">No pedals on the board. Edit pedals, top right, adds one.</div>`;
+ if(F=='edit') lines+=`<div style="position:absolute;left:0;right:0;top:${TOP+PH+48}px;text-align:center;color:#f2e8d8;font-size:13px">Big Fuzz was taken off. <span style="text-decoration:underline">Undo</span></div>`;
+ return {svg:`<svg width="${VW}" height="${TOP+PH+60}" style="position:absolute;left:0;top:0">${s}</svg>`,lines,x0,places}}
+function ampView(){
+ const sk=(lab,val,v,extra='',dim=false,bip=false)=>`<div class="sk"><span class="lab">${lab}</span><svg width="44" height="44">${lineKnob(22,22,20,v,bip)}</svg><span style="text-align:center;line-height:1.1">${val}${extra}</span></div>`;
+ const strip=`<div class="astrip"><div class="vm"><div class="zone" style="top:20%;height:28%"></div><div class="lv" style="height:62%"></div></div>${sk('Input level','0.0 dB',5,'',false,true)}${sk('Gate','-70.0 dB',3,'<br><span class="sw on" style="margin-top:3px"></span>')}<span style="flex:1"></span>${sk('Output level','0.0 dB',5,'',false,true)}<div class="vm"><div class="lv" style="height:70%"></div></div></div>`;
+ // the chain: the Pedals tile draws one small outline per pedal on the board
+ const n=board.length, anyOn=board.some(b=>b[1]&&!b[2]);
+ const pw=n<=1?22:n==2?16:n==3?13:11, tile=`<svg width="56" height="40" viewBox="0 0 56 40" fill="none" stroke="#f2e8d8" stroke-width="1.4">${n?board.map((b,i)=>{const x=28-(n*pw+(n-1)*2)/2+i*(pw+2);return `<rect x="${x}" y="4" width="${pw}" height="32" rx="3"/><circle cx="${x+pw/2}" cy="28" r="${pw>15?4:2.6}"/>`}).join(''):'<rect x="17" y="3" width="22" height="34" rx="4" stroke-dasharray="3 3"/>'}</svg>`;
+ const pword=!n?'No pedals':anyOn?'Pedals':'Pedals off', poff=!n||!anyOn;
+ const pages=`<div class="pages"><div class="pg on ${poff?'off':''}">${tile}<span>${pword}</span></div><span class="ar">&rarr;</span><div class="pg">${line.amp}<span>Amp</span></div><span class="ar">&rarr;</span><div class="pg">${line.cab}<span>Cab</span></div></div>`;
+ const take=F=='take';
+ const edit=`<div style="position:absolute;right:40px;top:100px;display:flex;flex-direction:column;align-items:flex-end;gap:5px">
+  ${EDIT?`<button class="b" style="height:30px;padding:0 18px;background:var(--lr-lit);color:var(--lr-text-on-lit);border:0;font-weight:600">Done</button><span style="color:#cdbfa9;font-size:12px;max-width:210px;text-align:right;line-height:1.35">${board.length>=4?'The board is full: take a pedal off to add another.':'Drag a pedal to move it. The sound goes left to right.'}</span>`
+   :`<button class="b" style="height:30px;padding:0 12px;background:#1d1711b3;border:0;color:${take?'#f2e8d866':'#f2e8d8'}"><svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 11l1-3 6-6 2 2-6 6z"/></svg>Edit pedals</button>`}</div>`;
+ const coach=`<div class="coach" style="top:100px">Play something: the bar should move.</div>`;
+ const b=boardSvg();
+ let over='';
+ if(F=='pick'){const ox=b.x0+board.length*(PW+GAP);over+=`<div class="pop" style="width:340px;left:${ox-340+PW/2+60}px;top:${TOP+40}px"><div class="h">Saved pedals<span>Every player can use these.</span></div>
+  ${[['boost','Built in · on the board',1],['green','On the board',1],['fuzz','',0],['comp','No room right now',1],['bass','',0]].map(([id,why,dim],i)=>`<div class="r" style="${dim?'opacity:.45;':''}${id=='fuzz'?'background:var(--lr-bg-4)':''}"><span class="th" style="width:44px;height:30px;background:transparent"><svg width="44" height="30">${pedal(14,1,id,1,'',16,28).replace(/<text[^>]*>[^<]*<\/text>/g,'')}</svg></span>${P[id].name}<span style="margin-left:auto;color:var(--lr-text-3);font-size:12px">${why}</span>${id=='fuzz'?'<span style="margin-left:auto;padding:0 8px;border-radius:3px;background:var(--lr-bg-5,#444)">...</span>':''}</div>`).join('')}
+  <hr><div class="add">+ Add a pedal file...<span class="grey" style="margin-left:8px;font-size:12px">(.nam, a recording of a real pedal)</span></div></div>
+  <div class="menu" style="width:230px;left:${ox-340+PW/2+60+300}px;top:${TOP+40+128}px"><div>Rename...</div><div>Change how it looks...</div><hr><div style="color:var(--lr-bad)">Delete from saved pedals...</div></div>`}
+ if(['maker','refuse','isamp','noroom','change'].includes(F)) over+=maker();
+ if(F=='delete') over+=`<div style="position:absolute;inset:0;background:#000a"></div><div class="overlay" style="top:170px;width:520px"><h3>Delete Green Drive from the saved pedals?</h3>
+  <div style="color:var(--lr-text-2);line-height:1.5">It is on Yash's board and Mason's board, and in the presets Crunch rhythm and Lead, and the scene Verse.<br>It will be taken off those boards now. The presets and the scene will play without it and show it as missing.<br><br>This cannot be undone: Live Room's copy of the file is deleted. Your own file is not touched.</div>
+  <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px"><button class="b" style="outline:2px solid var(--lr-sel)">Cancel</button><button class="b" style="color:var(--lr-bad)">Delete Green Drive</button></div></div>`;
+ const over2=F=='gone'?`<div style="position:absolute;left:0;right:0;top:${TOP-34}px;text-align:center;color:#cdbfa9;font-size:12px"></div>`:'';
+ return strip+coach+pages+edit+`<div style="position:absolute;left:0;right:0;top:0;bottom:0;pointer-events:none">${b.svg}${b.lines}</div>`+over2+over;
+}
+function maker(){const change=F=='change', refuse=F=='refuse', isamp=F=='isamp', noroom=F=='noroom';
+ const title=change?'Change Green Drive':'New pedal';
+ if(refuse||isamp) return `<div style="position:absolute;inset:0;background:#000a"></div><div class="overlay" style="top:170px;width:680px"><h3>New pedal</h3>
+  <div style="color:var(--lr-text-2);margin-bottom:10px">${refuse?'Big Amp Fuzz Standard.nam':'JCM Crunch.nam'}</div>
+  ${refuse?`<div class="warn" style="line-height:1.5">This pedal is too heavy to play live with a whole band. Look for a smaller version of it (often called lite, feather or nano), or choose another.</div>
+   <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px"><button class="b">Cancel</button><button class="b main">Choose another file...</button></div>`
+  :`<div style="line-height:1.5">This file says it is an amp, not a pedal.</div>
+   <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px"><button class="b">Cancel</button><button class="b">Use it as a pedal</button><button class="b main">Add it as an amp sound instead</button></div>`}</div>`;
+ const knobs=[['Drive',1,'How hard your guitar hits the pedal. 5 changes nothing.'],['Tone',1,'Brighter or darker, after the pedal. 5 changes nothing.'],['Blend',change?0:0,'Mixes the pedal with your clean sound. 10 is the pedal alone.'],['Level',1,'Always there. How loud the pedal is when it is on. 5 changes nothing.']];
+ const prev=Object.assign({},P.green,{knobs:['Drive','Tone','Level'],vals:[5,5,5]});P.prev=prev;
+ return `<div style="position:absolute;inset:0;background:#000a"></div><div class="overlay" style="top:118px;width:720px;padding:18px 22px"><h3>${title}</h3>
+ <div style="display:flex;gap:26px;margin-top:10px">
+  <div style="flex:none;width:230px;height:400px;border-radius:4px;background:#4a3420;position:relative"><svg width="230" height="370" style="position:absolute;left:0;top:10px">${pedal(29,14,'prev',1,'')}</svg><div style="position:absolute;bottom:6px;left:0;right:0;text-align:center;color:#cdbfa9;font-size:12px">As it will look on the board.</div></div>
+  <div style="flex:1;display:grid;grid-template-columns:86px 1fr;row-gap:12px;align-items:start">
+   <label style="color:var(--lr-text-2);padding-top:5px">Name</label><input value="Green Drive" style="height:28px;background:var(--lr-bg-0);border:1px solid var(--lr-line);border-radius:3px;padding:0 8px;color:var(--lr-text-1);font:inherit">
+   <label style="color:var(--lr-text-2)">Knobs</label><div><div class="grey" style="font-size:12px;line-height:1.4;margin-bottom:6px">A pedal file is a recording of the real pedal with its knobs set one way. These knobs are Live Room's own, around that recording: they do not turn the real pedal's knobs.</div>
+    ${knobs.map(([k,on,h])=>`<div style="display:flex;gap:8px;align-items:baseline;margin-top:4px;${k=='Level'?'opacity:.75':''}"><span style="width:14px;height:14px;border:1px solid var(--lr-line-ctl);border-radius:3px;background:${on?'var(--lr-lit)':'var(--lr-bg-0)'};flex:none;position:relative;top:2px;color:var(--lr-text-on-lit);font-size:11px;line-height:13px;text-align:center">${on?'✓':''}</span><b style="width:44px;font-weight:500">${k}</b><span class="grey" style="font-size:12px">${h}</span></div>`).join('')}
+    ${change?`<div class="warn" style="font-size:12px;margin-top:8px">Yash's board and the preset Crunch rhythm use Green Drive. Their Blend goes back to 10 (the pedal alone), and the preset will read edited.</div>`:''}</div>
+   <label style="color:var(--lr-text-2);padding-top:4px">Paint</label><div style="display:flex;align-items:center;gap:12px"><div style="display:grid;grid-template-columns:repeat(6,28px);gap:6px">${PAINTS.map(([n,c])=>`<span title="${n}" style="width:28px;height:28px;border-radius:4px;background:${c};${n=='Racing green'?'outline:2px solid var(--lr-lit);outline-offset:2px':''}"></span>`).join('')}</div><span>Racing green</span></div>
+   <label style="color:var(--lr-text-2);padding-top:4px">Knobs' colour</label><div style="display:flex;gap:6px">${['Black','Cream','Metal'].map((n,i)=>`<button class="b" style="${i==0?'outline:2px solid var(--lr-lit)':''}">${n}</button>`).join('')}</div>
+   <label style="color:var(--lr-text-2);padding-top:4px">Light</label><div style="display:flex;gap:6px">${['Green','Blue','White'].map((n,i)=>`<button class="b" style="${i==0?'outline:2px solid var(--lr-lit)':''}">${n}</button>`).join('')}</div>
+  </div></div>
+ ${noroom?`<div class="grey" style="font-size:12px;line-height:1.45;margin-top:12px">No room on the board for this pedal right now: the band's amp sounds and pedals are at what this computer can play safely. You can save it now and put it on later, or use a smaller version of it (often called lite, feather or nano).</div>`:''}
+ <div style="display:flex;align-items:center;gap:8px;margin-top:14px;border-top:1px solid var(--lr-line-soft);padding-top:12px"><span class="grey" style="font-size:12px;flex:1">${change?'Changes Green Drive for every player.':'Live Room keeps its own copy, so the pedal stays if you move or delete your file. Every player can use it.'}</span><button class="b">Cancel</button><button class="b main">${change?'Save for everyone':noroom?'Save to saved pedals':'Save and put on the board'}</button></div></div>`}
+const help={play1:'<b>Edit pedals</b> Add, take off and move the pedals on Yash\'s board.',play3:'<b>Green Drive</b> on · Click the footswitch to turn it off.',play4:'<b>Tone</b> Brighter or darker, after the pedal. 5 changes nothing. · 3.0 · -4.0 dB',
+ edit:'<b>Green Drive</b> Drag to move it. · Option-arrows move · Delete takes it off',pick:'<b>Big Fuzz</b> Click to put it on Yash\'s board.',maker:'<b>New pedal</b> Name it, choose its knobs and how it looks.',refuse:'<b>New pedal</b> This file cannot be a pedal.',
+ isamp:'<b>New pedal</b> This file says it is an amp.',noroom:'<b>No room for this pedal</b> It can be saved and put on a board later.',change:'<b>Change Green Drive</b> For every player who uses it.',delete:'<b>Delete from saved pedals</b> Cannot be undone.',
+ gone:'<b>Green Drive</b> The pedal Green Drive is not on this computer. Playing without it until it is found.',take:'<b>Edit pedals</b> Not while recording: press Stop first.',nopedals:'<b>No pedals</b> The guitar goes straight to the amp.',small:'<b>Pedals</b> Green Drive on, Boost off, Big Fuzz on, Comp on.'}[F];
+
+function side(){
+ const miss=F=='missing', empty=F=='empty';
+ const sub=empty?'<small class="grey">No amp sound yet</small>':miss?'<small class="warn">Crunch is missing</small>':'<small>Crunch · 2 x 12</small>';
+ return `<div class="sec"><h4>Instruments</h4><div class="it is"><span class="th"><svg width="30" height="30" viewBox="0 0 30 30"><path d="M20 2l2 2-7 9a6 6 0 1 1-4 3z" fill="#c98f4c" stroke="#222"/></svg></span><div><b>Electric</b><small>Neural Amp Modeler</small></div><span class="r"><span class="dot"></span> Live</span></div>
+  <div class="it"><span class="th"><svg width="30" height="30" viewBox="0 0 30 30"><rect x="11" y="3" width="8" height="13" rx="4" fill="#888"/><rect x="14" y="16" width="2" height="11" fill="#666"/></svg></span><div><b>Mic</b><small style="color:var(--lr-warn)">No input chosen</small></div><span class="r"><span class="dot" style="background:var(--lr-warn)"></span> Live</span></div></div>
+ <div class="sec"><div class="row" style="margin:0"><label>Input</label><span class="sel">Input 1</span></div><div class="row"><label></label><div class="met"><div style="width:58%;height:100%;background:var(--lr-meter-lo)"></div></div></div>
+  <div class="row"><label>Headphones</label><span class="sel">Outputs 1-2 (stereo)</span></div></div>
+ <div class="sec"><h4>Sound</h4>
+  ${miss?`<div class="warn" style="font-size:12px;margin-bottom:8px">Yash's electric is silent: the amp sound Crunch is not on this computer. <span class="link" style="color:var(--lr-warn)">Find the file...</span></div>`:''}
+  <div class="card"><span class="th" style="width:84px;height:60px">${icon.amp}</span><div><b>Neural Amp Modeler</b>${sub}</div></div>
+  <div style="display:flex;gap:8px;margin-top:10px"><button class="b" style="flex:1;justify-content:center">Close Neural Amp Modeler</button><button class="b">Change...</button></div>
+  <div class="row"><label>Preset</label><span class="sel" style="min-width:0;padding-right:24px">${empty?'No preset':'Crunch rhythm<i>edited</i>'}</span>${empty?'':'<button class="b" style="padding:0 6px;flex:none">‹</button><button class="b" style="padding:0 6px;flex:none;margin-left:-4px">›</button>'}</div>${empty||F=='preset'?'':'<div class="row" style="margin-top:4px"><label></label><span class="link">Save as a new preset...</span></div>'}
+  ${F=='preset'?`<div class="row"><label></label><span class="link">Put my edited Clean bright back</span></div>`:''}</div>
+ <div class="sec"><h4>Yash</h4><div class="row" style="margin:0"><label>Name</label><span style="flex:1;height:24px;padding:0 8px;border:1px solid var(--lr-line);border-radius:3px;background:var(--lr-bg-0);display:flex;align-items:center">Yash</span></div></div>
+ ${F=='preset'?`<div class="menu" style="left:8px;top:356px"><div>Put my edited Clean bright back</div><hr><div>Clean bright</div><div class="on">Crunch rhythm &nbsp;✓</div><div>Lead</div><hr><div>Save changes to Crunch rhythm</div><div>Save as a new preset...</div></div>`:''}`;
+}
+function desk(){return `<div class="win">
+ <div class="bar shell"><span style="display:flex;gap:7px;margin-right:6px">${['#ff5f57','#febc2e','#28c840'].map(c=>`<i style="width:12px;height:12px;border-radius:50%;background:${c}"></i>`).join('')}</span><span class="tab on">Stage</span><span class="tab">Mixes</span><span class="tab">Studio</span><span class="g"></span>${F=='take'?'<span style="color:var(--lr-rec)">● Recording 0:42</span>':'<span class="grey">● Not recording</span>'}<span style="color:var(--lr-warn)">● MacBook Air Speakers · 48 kHz</span><span class="b">0.0 dB</span></div>
+ <div class="bar tool"><span class="b">+ Add player</span><span class="b">‹</span><span class="sel" style="flex:0 0 260px">Verse</span><span class="b">120.0 bpm</span><span class="b">4/4</span><span class="b">Tap</span><span class="g"></span><span class="grey">Song</span><span class="sel" style="flex:0 0 200px">Practice</span><span class="b" style="color:#fff"><span style="color:var(--lr-rec)">●</span> Record take</span></div>
+ <div class="bar head"><span class="b">‹ Yash's gear</span><span class="who">Yash</span><span class="b">Own window</span><span class="g"></span><span class="grey">Yash's mix</span><span class="grey">In the Main mix</span><span class="b">0.0</span></div>
+ <div class="main-a"><div class="view">${ampView()}</div><div class="side">${side()}</div></div>
+ <div class="strip">${[['Yash','#e2a04a'],['John','#5aa0e8'],['Mason','#e5677f'],['Priya','#a98be8']].map(([n,c])=>`<div style="--c:${c}">${n}<span class="g" style="flex:1"></span><span class="b" style="height:20px;padding:0 6px">M</span></div>`).join('')}</div>
+ <div class="help">${help}</div></div>`}
+document.getElementById('root').innerHTML=desk();
+</script></body></html>

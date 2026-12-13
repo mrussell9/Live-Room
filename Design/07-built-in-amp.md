@@ -2,7 +2,7 @@
 
 Phase 3 of `docs/nam-plan.md`, with the owner's answers in its section 8a. Mockup: `Design/mockups/amp.html`, for layout and words only: its head, cab and pedal are flat stand-ins and must not be shown to the owner (the owner, 2026-12-12: "that amp looks terrible"). There are no still pictures until the rendered gear of A16 exists. Rules this follows: `Design/02-direction.md` (above all **one home per setting**), `Design/03-stage.md` revisions U, T and S (the equipment room, the sidebar, the plugin beside it), and the glossary. Its proposed new words are in A12.
 
-**Status:** proposed on 2026-12-12 and reviewed by the beginner-advocate the same day (A15 lists what changed). Revised the same day after the owner saw the mockup: the amp has no name (A12, A14.1), and its pictures are photoreal renders (A16). The engine is being built by plugin-host now. **Nothing here may be drawn before the engine part behind it exists** (A13 lists what each part needs).
+**Status:** proposed on 2026-12-12 and reviewed by the beginner-advocate the same day (A15 lists what changed). Revised the same day after the owner saw the mockup: the amp has no name (A12, A14.1), and its pictures are photoreal renders (A16). The engine is being built by plugin-host now. **Nothing here may be drawn before the engine part behind it exists** (A13 lists what each part needs). **A17 (2026-12-12, proposed): pedals of the band's own** on the Pedals page, with its own mockup `Design/mockups/pedals.html`.
 
 **Its name is Neural Amp Modeler**, the name of what it is (the owner, 2026-12-12: "Shouldn't the plugin list just say NAM or Neural Amp Modeler or something"). It is not given a Live Room product name. It is listed like every other plugin: its name, then a grey maker line, **"Built in · plays .nam amp sounds"**. The name also helps players recognise the `.nam` files they add. **NAM** is used only where space is tight (A12). In this spec, "the amp" means this built-in plugin, and "an amp sound" means one `.nam` file.
 
@@ -88,6 +88,7 @@ Only what the engine backs (plan 3.1). The knobs are drawn by the app on the sta
 - **The footswitch** turns the Boost on and off. Its light is green when on and fully dark when off. Help: "Boost on" / "Boost off · Click to turn it on". Under the pedal, always: "Boost on", or "Boost off · click the footswitch to turn it on".
 - The pedal's name is printed on it in our words, "Boost". No maker.
 - Nothing else is on the board. No empty slots and no "coming soon": delay and reverb are a later phase (8a), and nothing is drawn that does not play.
+- **Pedals of the band's own (A17, proposed 2026-12-12)** replace this once the engine and the art for them exist: a board of up to four pedals, the Boost one of them, and **Edit pedals**. Until then the page is as above.
 
 ### Amp
 
@@ -412,3 +413,256 @@ Each cab matches every head in width or sits naturally under it (the Amp page sh
 
 **Until the renders exist** the page is not shown to the owner. The mockup's flat drawings are only for layout.
 
+
+## A17. Pedals of the band's own
+
+**Status:** proposed by the ux-designer on 2026-12-12 (step P1 of `docs/nam-plan.md` 5d). Not reviewed by the beginner-advocate yet. Nothing built. Mockup: `Design/mockups/pedals.html` (frames listed at its top). Like `amp.html` it shows layout and words only. Its pedals are flat stand-ins and **must not be shown to the owner as pedals**. A pedal is drawn only from the stage-artist's layers (5d section 10, step P2). **No part of this section is drawn in the app before those layers exist.** The Edit button comes with the art, not before (5d section 9, "The page may not").
+
+The owner's request: "let's make it so that there is an edit button on the pedals page. Once there you will see an outline of a pedal with a + in the middle where you can add a pedal (as well as a way to remove pedals). when you click in the outline you will get the ability to either pick from saved pedal or upload a pedal file. Uploading a file will take you though the process of creating a new pedal which will let the user pick the name (defaulted to the NAM name) Choose some knob types, pedal color, etc."
+
+The owner's decisions of 2026-12-12 that bind this section:
+- **The Boost is one of the board's pedals.** It can be moved, taken off and put back. A new player starts with the Boost alone, sounding exactly as today.
+- **Band presets hold the board:** its pedals, their order, on/off and knobs.
+- **Paint comes from a set of 12 tried paints,** not a free colour picker.
+- **Deleting a saved pedal is in the first version,** with a warning that names who still uses it. The plan (5d 7.1, 13) has deletion out, so the engine needs additions for it (A17.11).
+
+What this section is built on, all from 5d: a board of up to four places, the Boost plus three added pedals, in signal order. A pedal file is a `.nam` made from a real pedal. Its knobs are Level (always) plus any of Drive, Tone and Blend, with fixed words and meanings. The band shares one count of what the computer can play. A pedal that is missing is passed by. Edit is grey during a take.
+
+### A17.1 Which way the sound goes: left to right
+
+**Decision: the sound goes left to right. The guitar comes in at the left and the amp is at the right.** On a real floor the input is usually at the right, because the guitar cable comes into the board's right-hand end. We do not copy that, for three reasons:
+1. The chain just above the board reads **Pedals -> Amp -> Cab**, left to right. A board that ran the other way under it would say the opposite of the row above.
+2. A beginner reads left to right and does not know the floor convention. An expert loses nothing: the order is labelled at both ends.
+3. The plan (5d 1.1) and the phones' list already have the board in this order.
+
+At each end of the row, in line work level with the pedals' jacks: **"Electric ->"** at the left and **"-> Amp"** at the right. The left word is the instrument's own name ("Bass ->", "Acoustic ->"). Between two pedals there is a small line-work chevron on the floor (`>`). These marks are drawn only when there are two or more pedals, or in edit mode. One pedal needs no order. All of them are line work over the floor, in the strip's warm off-white at 70 %, held to 4.5:1 as the chain is (A3).
+
+### A17.2 The Pedals page in play mode (one to four pedals)
+
+```
++------------------------------------------------------------------------------+
+|| INPUT LEVEL |  GATE  |                                  | OUTPUT LEVEL  ||   |  the strip, unchanged
++------------------------------------------------------------------------------+
+| Play something...     [pedal] -> [head] -> [cab]                [Edit pedals]|  the chain row (64 pt)
+|                        Pedals     Amp       Cab                              |
+|                                                                              |
+|  Electric ->  [ Green  ]  >  [ Boost ]  >  [ Fuzz   ]  > [ Comp  ]  -> Amp   |  the board, on the floor
+|               [ Drive  ]     [       ]     [        ]    [       ]           |
+|               [  (o)   ]     [  (o)  ]     [  (o)   ]    [  (o)  ]           |
+|              Green Drive on  Boost off     Fuzz on      Comp on              |  one line under each pedal
++------------------------------------------------------------------------------+
+```
+
+- **The floor is unchanged:** the oak floor fills the page, and the strip and chain are line work over it (A3). Every pedal lies on the floor seen from straight above, built from the stage-artist's layers (5d section 10). Its paint, its name and its knob words are printed in by the page.
+- **The pedals' size and places** come from the art's table (5d section 10, "For the row"). The Boost's size today is kept: 172 x 310 pt at 1440 x 900, and 141 x 255 pt at 1240 x 660. Four pedals at that size and a gap of 48 pt (30 pt at 1240) take 832 pt of 1120 (654 of 920), so **four always fit in one row at the Boost's size**. One pedal stands in the middle, as the Boost does now. Two, three and four are centred as a group with the table's gaps. The row never scrolls and never shrinks below the 1240 size.
+- **Each pedal has its own knobs, its own footswitch and its own light.** It has 1 to 4 knobs, always in the order **Drive, Tone, Blend, Level** (5d 5.1), in the layout for that count: one knob in the middle; two side by side (as the Boost); three in a row; four as two rows of two. The knob words are printed on the paint in small capitals, as **DRIVE** and **TIGHT** are on the Boost. The knobs behave as every knob of the amp does (A4, "All three pages"). The help line gives `amp::pedalKnobWords`: "Level 6.5 · +3.6 dB", "Tone 3.0 · -4.0 dB", "Blend 7.0 · 70 % pedal".
+- **The knobs' help lines** (fixed, because the words are fixed):
+
+| Knob | Help |
+|---|---|
+| **Drive** | "How hard your guitar hits the pedal. 5 changes nothing." |
+| **Tone** | "Brighter or darker, after the pedal. 5 changes nothing." |
+| **Blend** | "Mixes the pedal with your clean sound. 10 is the pedal alone." |
+| **Level** | "How loud the pedal is when it is on. 5 changes nothing." |
+
+  The Boost keeps its own Drive and Tight and their help lines (A4). A Boost's "Drive" and an added pedal's "Drive" are both "how hard it is pushed", so the word holds.
+- **The footswitch** works as the Boost's does today: click it to switch the pedal on or off. While it is held, the pressed layer shows. The light shows the switch's position in the maker's light colour, and is dark when the pedal is off (5d section 6). Help: "Green Drive on · Click to turn it off." / "Green Drive off · Click to turn it on."
+- **One line under each pedal**, centred under it, in the place where "Boost on" is today: "*Name* on", or "*Name* off · click the footswitch". With four pedals there is about 200 pt per line, so the long form "click the footswitch to turn it on" appears only when there is one pedal, as today. A pedal that is passed by has its reason here instead (A17.8, A17.9).
+- **The chain's Pedals tile:** the line-art drawing shows **as many small pedal outlines as the board has** (1 to 4, side by side, narrower as there are more, in the same 56 x 40). The word is **Pedals** when at least one pedal is on, **Pedals off** when none is on (5d section 6; dimmed, as today), and **No pedals** when the board is empty (dimmed, like **No cab**). Hover help names them in order: "Pedals: Green Drive on, Boost off, Fuzz on." A missing pedal or one with no room does not turn the tile orange. The amp still plays, as with a missing cab.
+- **An empty board** (the Boost taken off and nothing else on it) shows the floor, and in the middle a grey line: "No pedals on the board. Edit pedals, top right, adds one." The guitar goes straight to the amp.
+- **The rooms' pictures do not change.** The live room and the equipment room go on drawing one generic pedalboard (5d 13). Their hover line "Yash's pedals." gains the count when there is more than one pedal: "Yash's pedals: 3."
+
+### A17.3 The Edit button and edit mode
+
+**Where:** at the right end of the chain row, aligned with the right edge of OUTPUT LEVEL's column, level with the chain's drawings. It is the page's only button in that row, and it is shown **only on the Pedals page**. It goes there because:
+- It costs no height. At 1240 x 660 the board already fills the space under the chain, so a row of its own would shrink every pedal.
+- It sits where the Cab page has its Cab switch, at the right of its row (A4): page-level controls live at the right.
+- It stays clear of the coaching line at the left and of the chain in the middle.
+
+**How it looks:** like the chooser (A3): solid dark warm fill (`#1d1711` at 70 %, 80 % under the pointer), 30 pt high, full warm off-white words, a small line-work pencil before them: **Edit pedals**. (The owner asked for "an edit button". **Edit pedals** is that button, with its object named, since the page also has knobs to edit.) Key: **E** while the page has focus. Help: "Edit pedals: add, take off and move the pedals on Yash's board."
+
+**In edit mode:**
+- The button becomes **Done**, filled in the lit colour (`--lr-lit`, words `--lr-text-on-lit`), the one lit button on the page. Escape, Return, E and turning the page also end edit mode. **Nothing has to be saved or cancelled:** each change is made when it is done (one `setBoard`, one 20 ms dip for that player, 5d 4.2), as a footswitch is.
+- Under Done, right-aligned and grey, at most 210 pt wide (two lines, clear of the chain's Cab tile at 1240 x 660): "Drag a pedal to move it. The sound goes left to right." When the board is full: "The board is full: take a pedal off to add another."
+- **The order marks** (A17.1) show even with one pedal.
+- **The next place** shows an **outline of a pedal with a + in the middle**. It is our line work (5d section 10), not gear: a single-weight 1.4 pt warm off-white outline with the body's corner radius and footprint, a 40 pt circle with a + in it, and "Add a pedal" under the circle, inside the outline. It stands **after the last pedal**, in the next place along the row, so a new pedal goes in last, just before the amp. **One outline, not three.** Three empty outlines beside one Boost would read as three slots the player is expected to fill. One reads as "you can add another". A full board (four pedals) shows no outline (5d 11, amp_page). Hover: the outline brightens to full strength. Help: "Add a pedal to Yash's board, before the amp."
+- **On each pedal:**
+  - **Take off** is a 24 pt round button at the pedal's top-right corner: a dark disc (`#1d1711` at 80 %) with a 1.25 pt off-white ring and a ×. Help: "Take Green Drive off the board. It stays in the saved pedals." There is no question, because it is quick to undo (below).
+  - **Move:** small line-work arrows **‹** and **›** stand either side of the line under the pedal. They are missing at the row's ends. Help: "Move Green Drive one place left (earlier in the sound)." / "... right (later, nearer the amp)."
+  - **Drag** a pedal by its body (not by a knob or its footswitch). It lifts a little, its shadow grows, and the others slide aside to show where it will land. On release the board changes once. During the drag nothing is heard to change. The pointer is an open hand over a body in edit mode.
+  - Its knobs and footswitch still work, so a player can listen while arranging.
+- **The keyboard:** with a pedal focused (Tab moves between pedals, then their knobs), **Option-Left / Option-Right** moves it, and **Delete** takes it off. VoiceOver: "Green Drive, pedal 1 of 3, on. Option-arrows move it, Delete takes it off."
+- **Right-click on a pedal**, in either mode, repeats the commands (02 section 2: never only on right-click): **Move left**, **Move right**, **Take off the board**, **Change how it looks...** (not on the Boost), **Edit pedals**.
+- **Undo:** after a take off or a move, the line under the board, centred, says for 6 s: "Green Drive was taken off. **Undo**" (or "Green Drive moved. **Undo**"). Cmd Z does the same while the page has focus. Undo puts back the board as it was, **with the pedal's knobs and switch as they were**. The page keeps those values and sets them through the parameters after `setBoard`. These are existing calls, so nothing new is asked of the engine. This is one more dip.
+- **The Boost is a pedal like the others:** it can be moved and taken off. Put back, it comes back **off** (5d 2), with its Drive and Tight as they were.
+
+**During a take:** **Edit pedals** is grey, with the help "Not while recording: press Stop first." (5d 4.13). The footswitches and knobs still work. If a take starts while edit mode is open:
+- Edit mode ends at once, and a drag in progress goes back to where it was.
+- An open list of saved pedals closes.
+- The maker (A17.5) stays open with what was typed in it. Its Save button goes grey, with "Not while recording: press Stop first." under it, until Stop.
+- **Find the file...** and **Try again** (A17.8, A17.9) are grey too, because both rebuild the board.
+
+### A17.4 Clicking the outline: saved pedals, or a pedal file
+
+A click on the outline opens **the list of saved pedals**, our own popover like the amp sounds' list (A5). It is 340 wide, hangs from the outline and opens toward the middle of the page:
+
+```
+  Saved pedals                     Every player can use these.
+  [pic] Boost              Built in · on the board
+  [pic] Green Drive
+  [pic] Big Fuzz           No room right now
+  [pic] Comp
+  ------------------------------------------------
+  + Add a pedal file...           (.nam, a recording of a real pedal)
+```
+
+- **The rows** are the band's saved pedals, in the order they were made, the Boost first (5d 7.1). Each row has its small picture (44 x 30: the same layers drawn small in its paint, 5d 10) and its name.
+- **One click puts the pedal on the board**, in the outline's place, switched on (5d section 6). The list then closes, because the place is filled. Up/Down and Return do the same. After it is added, the line under the new pedal says "Green Drive is on the board and on." for 4 s.
+- **Rows that cannot be chosen** are shown at 45 %, with the reason in grey at the right. A click shows the full sentence in the help line and changes nothing:
+  - **On the board** (5d 2: a pedal may be on a board once). The Boost row reads "Built in · on the board".
+  - **No room right now** (`Processor::canAdd`). Help line: "No room for Big Fuzz: the band's amp sounds and pedals are at what this computer can play safely. Take a pedal off a board, or use a smaller version of this pedal (often called lite, feather or nano)." (5d 3.3, word for word.)
+  - **Not on this computer** (a saved pedal whose file has gone): "Find the file..." from the row's "...".
+- **"..." on the row under the pointer** (as A5) gives **Rename...**, **Change how it looks...**, **Delete from saved pedals...** (A17.7). The Boost row has no "...": it is built in.
+- **+ Add a pedal file...** opens the system file chooser for **one** `.nam` file, then the maker (A17.5). Its grey note says what kind of file: "(.nam, a recording of a real pedal)". A pedal file is made one at a time, because each one is named and given a look. (The owner said "upload". On the computer nothing is uploaded: a file is added, as with **Add amp sounds...**.)
+- **When the band has no pedals of its own yet**, the list holds the Boost row (or nothing, if the Boost is on the board and the board is full) and, above the button, in grey: "The band has no pedals of its own yet. A pedal file (.nam) is a recording of a real pedal, made the same way as an amp sound." No website is named (A14.4).
+- **Dropping a .nam on the Pedals page** adds it as a pedal: the page opens edit mode and the maker. On this page only, a `.nam` is a pedal. On the Amp and Cab pages it stays an amp sound (A7). The words while dragging: "Drop to add Green Drive as a pedal". Several files: "One pedal at a time: drop one .nam file." Over a full board: "The board is full: take a pedal off first." During a take: "Not while recording: press Stop first."
+
+### A17.5 Adding a pedal file: the checks, then the maker
+
+**First the checks** (`Library::checkPedal`: on the loader thread, nothing copied). The maker panel opens at once, centred over the page (like A7's adding panel, 680 wide), titled **New pedal**. It shows "Checking Green Drive.nam..." with a spinner, which takes at most a few seconds. A file that fails gets **one sentence in orange**, which says what to do next, and two buttons, **[Choose another file...]** and **[Cancel]**. The words follow A7, with "pedal" for "amp sound":
+
+| Why | Sentence |
+|---|---|
+| Cannot be read | "This file is not a pedal Live Room can read: it may be damaged. Get the file again, or choose another." |
+| Stereo | "This pedal is stereo. The built-in amp takes pedals made in mono. Look for a mono version of it." |
+| 44.1 kHz | "This pedal was made for 44.1 kHz. The built-in amp takes pedals made for 48 kHz. Look for a 48 kHz version of it, or choose another." (no-break spaces, as A7) |
+| Too heavy alone, or a kind that does not play live | "This pedal is too heavy to play live with a whole band. Look for a smaller version of it (often called lite, feather or nano), or choose another." (5d 3.4. The kind that is refused, "ConvNet", is too heavy in practice, so one sentence serves both, as for amp sounds.) |
+| Already saved | Not orange: "The band has this pedal already, as Green Drive." **[Put Green Drive on the board]** **[Cancel]** |
+| It says it is an amp | Not a refusal (5d 3.4): "This file says it is an amp, not a pedal." **[Add it as an amp sound instead]** (hands the file to A7's panel on the Amp page) **[Use it as a pedal]** |
+
+**No room in the band** is not a refusal of the file. The pedal can be saved and put on a board later. The maker opens as usual with a grey line above its buttons: "No room on the board for this pedal right now: the band's amp sounds and pedals are at what this computer can play safely. You can save it now and put it on later, or use a smaller version of it (often called lite, feather or nano)." The main button then reads **Save to saved pedals**. (Backed: `checkPedal` gives the cost and `Library::room()` gives used and limit, before anything is added.)
+
+**Then the maker.** One panel, the preview on the left and the choices on the right:
+
+```
++------------------------------------------------------------------------------+
+| New pedal                                                                    |
+|                         Name     [ Green Drive                        ]      |
+|   +-------------+                                                            |
+|   |  (o)   (o)  |       Knobs    A pedal file is a recording of the real     |
+|   | DRIVE  TONE |                pedal with its knobs set one way. These     |
+|   |     *       |                knobs are Live Room's own, around that      |
+|   |             |                recording: they do not turn the real        |
+|   | Green Drive |                pedal's knobs.                              |
+|   |             |                [x] Drive  How hard your guitar hits ...    |
+|   |    (O)      |                [x] Tone   Brighter or darker, after ...    |
+|   +-------------+                [ ] Blend  Mixes the pedal with your ...    |
+|    on the floor,                 [x] Level  Always there. How loud ...       |
+|    as it will look                                                           |
+|                         Paint    (o)(o)(o)(o)(o)(o)                          |
+|                                  (o)(o)(o)(o)(o)(o)   Racing green           |
+|                         Knobs'   [Black] [Cream] [Metal]                     |
+|                         colour                                               |
+|                         Light    [Green] [Blue] [White]                      |
+|------------------------------------------------------------------------------|
+| Live Room keeps its own copy, so the pedal stays if you move or delete your  |
+| file. Every player can use it.       [Cancel]  [Save and put on the board]  |
++------------------------------------------------------------------------------+
+```
+
+- **The preview** is the pedal at the page's real size (172 x 310 pt), on a patch of the same floor, built from the same layers as the page (5d 10), so it **is** how the pedal will look. Its footswitch can be clicked to see the light. Its knobs turn, but only for the look (nothing is playing yet). Every choice changes it at once. Grey caption under it: "As it will look on the board."
+- **Name.** It starts as the file's own name (the `name` in its metadata), else the file's name without ".nam" (5d 7.1). It is printed on the pedal in the preview as it is typed, sized to the art's name box. A name too long to print even at 70 % of the size gets, under the field: "Too long to print on the pedal: shorten it." Save stays grey until then. A name the band already uses for a pedal gets "The band has a pedal called Green Drive. Choose another name." This is checked by the page against `Library::pedals()`, because two cards called the same on a phone could not be told apart. "Boost" is taken, by the built-in one.
+- **Knobs.** The honest sentence comes first, as drawn above (the plan's "Honesty over likeness", 5d section 1). Then four rows: a tick box, the word, and its help line from A17.2. **Level is ticked and cannot be unticked**, and its line starts "Always there." **Drive** and **Tone** start ticked and **Blend** unticked: most pedal files are drives, and three knobs is what a drive has. The preview's layout follows the count. The words cannot be changed. There is no field for them, and no fifth knob (5d 5.1).
+- **Paint:** the 12 paints of A17.6, as 28 pt swatches in two rows of six, each showing the paint as it will look (a small crop of the paint's light layer in that colour, not a flat dot). The chosen one has a 2 pt ring in the lit colour, and its name shows beside the rows. A paint is picked for the file at random, never the paint of the last pedal made, so two new pedals do not look alike by default. The name and knob words are printed in the ink that suits the paint, chosen by the page (5d 10). The player does not choose the ink.
+- **Knobs' colour:** **Black**, **Cream**, **Metal**: the cap styles the art has (5d 10, "two or three cap styles"). It starts at Black. If the stage-artist renders two, there are two.
+- **Light:** **Green**, **Blue**, **White**. It starts at Green (the Boost's). **Red and orange are left out on purpose:** in Live Room red means recording or overload and orange means a warning (glossary, "Fixed colour meanings"). A lit red light on the page would look like recording. To be confirmed by the owner and the beginner-advocate (A17.12).
+- **The buttons:** **[Cancel]** and **[Save and put on the board]** (or **Save to saved pedals** with no room, or when the maker was opened from a saved pedal's "..."). Return saves, Escape cancels. The foot says "Live Room keeps its own copy, so the pedal stays if you move or delete your file. Every player can use it."
+- **After Save** (`Library::addPedal`, then `setBoard`): the panel closes, edit mode stays open, the pedal stands in the place the outline was, switched on, with its knobs at their start (Drive 5, Tone 5, Blend 10, Level 5). Under it for 4 s: "Green Drive is on the board and on." The outline moves to the next place, if there is one.
+- **During a take** the maker cannot be opened (Edit is grey). See A17.3 for a take that starts while it is open.
+
+### A17.6 The 12 paints
+
+The page computes paint as colour x the paint's light + its sheen (5d 10), so any colour renders correctly. The set exists so that every pedal looks like a pedal and every printed name can be read. **These are starting values for the stage-artist to try in P2's light.** Each one is to be kept only if it looks like real paint under that light and its printed name reaches 4.5:1 in the ink the page chooses for it. Any that fail are replaced, and the owner sees all 12 before the build.
+
+| Paint | Colour (sRGB, to try) | Ink |
+|---|---|---|
+| Red | `#B3261E` | light |
+| Orange | `#D9661F` | dark |
+| Mustard | `#D6A72B` | dark |
+| Cream | `#E8DFC8` | dark |
+| Mint | `#8FD1B5` | dark |
+| Racing green | `#2F5D3A` | light |
+| Teal | `#1F7A80` | light |
+| Sky blue | `#6FA8DC` | dark |
+| Navy | `#1F2F5C` | light |
+| Purple | `#5B3A86` | light |
+| Pink | `#D9799A` | dark |
+| Black | `#1E1E1E` | light |
+
+- **The Boost keeps its own slate paint**, which is not one of the 12, so the built-in pedal stays recognisable.
+- The paints' names appear only in the maker, beside the swatches. They are not glossary words.
+- A red or orange **paint** is fine: it is the colour of a box, not a light (A17.5, Light).
+
+### A17.7 The saved pedals: rename, change how it looks, delete
+
+**The list of saved pedals (A17.4) is their one home** (02 section 2). There is no separate manager window. Its row's "..." gives:
+
+- **Rename...** turns the row's name into a field. Return keeps it, Escape leaves it. The same two checks apply as in the maker (too long to print, a name already used). It changes the name on every board and phone card at once (`Library::updatePedal`; boards and phones follow `version()` and `shape()`).
+- **Change how it looks...** opens the maker titled **Change Green Drive**, without the file part, and with **[Cancel] [Save]**. It changes the name, knobs, paint, knobs' colour and light for the whole band. **Taking a knob away from a pedal that is in use** (`Library::pedalUsers`) shows an orange line above Save before saving: "Yash's board and the preset Crunch rhythm use Green Drive. Their Blend goes back to 10 (the pedal alone), and the preset will read edited." The knob's place of no effect comes from 5d 5.1. Save then reads **Save for everyone**. Adding a knob needs no warning: it starts where it does nothing.
+- **Delete from saved pedals...** (the owner's decision: in the first version) asks first, in a small sheet:
+  > **Delete Green Drive from the saved pedals?**
+  > It is on Yash's board and Mason's board, and in the presets Crunch rhythm and Lead, and the scene Verse.
+  > It will be taken off those boards now. The presets and the scene will play without it and show it as missing.
+  > This cannot be undone: Live Room's copy of the file is deleted. Your own file is not touched.
+  > **[Cancel]** **[Delete Green Drive]**
+
+  When nothing uses it, the second and third lines become "No board, preset or scene uses it." **Delete Green Drive** is a plain button with the red-text style used by **Remove Guitarist...** (it is not the lit colour), and Cancel is the default. A long list of users is cut after six names with "and 4 more". After deleting, the help line says "Green Drive was deleted from the saved pedals." It is grey during a take, like everything in edit mode.
+- **Find the file...** (only on a row whose file is not on this computer): as A17.8.
+
+### A17.8 A pedal that is missing
+
+A board, preset or scene can name a pedal that is not on this computer (5d 7.4: a band's file brought without its Pedals folder, or a pedal deleted since). **It is passed by. The player is heard without it.** So it is shown in grey, never orange, like a missing cab (A9):
+
+- **On the board:** in its place, the **outline** of a pedal (the same line work as the edit outline, at 60 %, with no +), with **its name inside it**, and under the name, in grey, "Not on this computer". Under the outline, where the "on/off" line goes: **[Find the file...]**. Its light, knobs and footswitch are not drawn (5d 9: no light on a pedal passed by, no knob it may not have). Its settings are kept untouched, and the order marks still count it.
+- **The help line and the sidebar's Sound card**, in grey: "The pedal Green Drive is not on this computer. Playing without it until it is found." (5d 7.4, `status()`). It does not join the "to fix" count (5d 7.4).
+- **Find the file...** opens the file chooser for one `.nam`. The right file is known by its contents. Any other: "That is not Green Drive. Choose Green Drive's file." When found, the look has gone with the index, so the **maker opens on it**, titled **Green Drive is back**. Its name is filled in, its knobs are ticked as its settings have them, the paint is Cream, Black knobs, a Green light. The only button is **[Save]**: a missing pedal comes back on the board where it was, as its settings say (5d 7.4).
+- **A file that is there but cannot be read** is drawn the same way with "Could not be read" and the help "Green Drive's file could not be read. Playing without it." with **[Find the file...]** (a good copy has the same contents).
+- **In edit mode** a missing pedal can be moved and taken off like any other.
+
+### A17.9 A pedal with no room
+
+Settings can bring a pedal for which the band has no room (5d 3.3: a scene, a preset, the band's file). It stays on the board and is passed by:
+- **It is drawn** (its art exists), but at 40 % toward the floor, as an off amp is (A3, dimmed). Its light is dark. Its footswitch and knobs still work and are kept (they are only parameters).
+- **Under it,** in grey: "No room · passed by" and **[Try again]** (`Processor::tryBoardAgain`). The help line gives the full 5d 3.3 sentence. A press on **Try again** that still finds no room repeats the sentence in the help line and changes nothing.
+- **Never orange**, and never retried by itself in the middle of a song (5d 3.3).
+- **The band over its limit** (`Library::overFull()`, 5d 3.3: an amp sound chosen that takes the band past the count). On the Pedals and Amp pages of every player using the amp, a grey line under the chain: "The band's amp sounds and pedals are more than this computer is sure to play safely. If you hear clicks, take a pedal off or choose a smaller amp sound." The engine's own health line (the shell) is the audio-engine's. If it gains a place for this, the page's line goes.
+
+### A17.10 Phones
+
+The phone screens are mobile-app's (phase 6). What they show, from 5d section 8:
+- **Pedals** shows **one card per pedal**, headed with its name: **On** and its knobs, with the same words and help lines as the desktop. The Boost's card stays "Boost" with Drive and Tight.
+- **Until `board` is in `/params`** (step P5), the cards come in the order of the places, the Boost first, not in the board's order. Accepted by the plan. Once `board` is there, the cards follow the board, and a missing pedal or one with no room is a card with only its name and the same grey sentence.
+- **A phone does not add, take off, move or make pedals.** Under the last card, in grey: "Adding and moving pedals is on the computer: Yash's gear, Neural Amp Modeler, Pedals, Edit pedals."
+
+### A17.11 What others must provide
+
+| Who | What | For |
+|---|---|---|
+| **stage-artist** (P2, then P6) | The layers of 5d 10, with: the four body layouts' name box, knob word boxes and the jack height (for the order marks, A17.1); a small-picture size of 44 x 30 pt for the list and of the preview at 172 x 310 pt; the 12 paints tried and their inks (A17.6); knob caps Black, Cream, Metal; the light's glow in white for Green, Blue, White. The Boost through the same pipeline, beside the present one | A17.2, A17.5, A17.6 |
+| **plugin-host** (P3) | Everything in 5d 9's table. In particular: `checkPedal` returning the cost before adding (for the no-room line), the name the file gives itself, and what it says it is | A17.4, A17.5 |
+| **architect, then plugin-host**: **not in the plan yet** | **Deleting a saved pedal** (the owner's decision overrides 5d 7.1 and 13). Needed: `Library::removePedal (id)` (deletes the copy and the index entry on the loader thread); `Library::pedalUsers` to also list **scenes** (5d 9 lists boards and presets); the rule for boards that hold it now (proposed here: taken off every player's board at once, one dip each, never during a take; presets and scenes keep it and show it as missing, A17.8); and what the kept settings and saved players do (proposed: the same as presets, passed by as missing, not named in the warning). Until the engine has it, **Delete from saved pedals...** is not drawn | A17.7 |
+| | `Library::updatePedal` for a rename alone, without the maker | A17.7 |
+| **page (ux-designer, with plugin-host wiring)** | Undo of a board change: the board and the moved or removed pedal's parameter values before the change, restored through `setBoard` and the parameters | A17.3 |
+| **companion-sync, mobile-app** (P5, phase 6) | `shape` and `board`; the cards of A17.10 | A17.10 |
+| **qa-tester** | `Tests/amp_page.py` as 5d 11 lists, plus: the order marks only with 2+ pedals or in edit; one outline, after the last pedal; Undo brings back the knobs; the maker's name checks; the no-room maker saves without placing; Delete's sentence with users, and the boards losing the pedal; red and orange not offered as lights | A17 |
+
+### A17.12 For the owner
+
+1. **Left to right, guitar in at the left** (A17.1), against the real-floor habit of input on the right, so that the board agrees with the Pedals -> Amp -> Cab row above it.
+2. **One outline at the end, not one in every empty place** (A17.3). A new pedal goes in last, nearest the amp, and is then dragged where it is wanted.
+3. **The button reads "Edit pedals"** and sits at the right of the chain row (A17.3).
+4. **Deleting a saved pedal takes it off every board that has it now**, and presets and scenes that hold it then show it as missing (A17.7, A17.11). The alternative is to leave it on those boards as missing. That keeps each board's place, but leaves a grey outline on other players' boards that they did not cause.
+5. **No red or orange light on added pedals** (A17.5), because those colours mean recording and warnings in Live Room. Red and orange paint are offered.
+6. **The 12 paints** (A17.6), to be seen rendered at P2 before the list is final.
+7. **Drive and Tone ticked by default** for a new pedal, Blend not (A17.5).
+8. **On the Pedals page a dropped .nam is a pedal**, on the Amp page an amp sound (A17.4).
