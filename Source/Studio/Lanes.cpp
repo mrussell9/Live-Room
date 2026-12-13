@@ -7,11 +7,13 @@ namespace studio
 namespace
 {
 constexpr int padTop = 2, padBottom = 3;      // the air between a clip and the edges of its row
-constexpr int titleHeight = 16;               // the strip along the top of a clip that carries its name
+constexpr int titleHeight = 13;               // the strip along the top of a clip that carries its name (05 section 5.1)
+constexpr int handlesFrom = 30;               // a clip this tall or taller (medium height) has its name strip, fades, gain and takes badge
 constexpr int edgeGrab = 5;                   // how close to an edge the pointer must be to trim it
 constexpr int handleGrab = 7;
 
-int titleOf (Rectangle<int> clipRect)         { return clipRect.getHeight() >= 38 ? titleHeight : 0; }
+int titleOf (Rectangle<int> clipRect)         { return clipRect.getHeight() >= handlesFrom ? titleHeight : 0; }
+bool handlesOn (Rectangle<int> clipRect)      { return clipRect.getHeight() >= handlesFrom; }
 
 /** Where a fade's handle sits: on the line where the fade ends, just under the clip's title, kept inside the clip. */
 int handleX (Rectangle<int> r, double fadePixels, bool fadeIn)
@@ -36,18 +38,20 @@ Rectangle<int> Lanes::rectOf (const ClipBox& clip, const TrackRow& row) const
 
 Rectangle<int> Lanes::gainBadge (Rectangle<int> r) const
 {
-    if (r.getHeight() < 54 || r.getWidth() < 70)
+    // the clip gain handle at the top centre, under the name strip
+    if (! handlesOn (r) || r.getWidth() < 70)
         return {};
 
-    return { r.getX() + 4, r.getBottom() - 19, 52, 15 };
+    return { r.getCentreX() - 26, r.getY() + titleOf (r) + 2, 52, 14 };
 }
 
 Rectangle<int> Lanes::takesBadge (Rectangle<int> r, const ClipBox& clip) const
 {
-    if (clip.takes.size() < 2 || titleOf (r) == 0 || r.getWidth() < 64)
+    // the takes badge at the bottom left
+    if (clip.takes.size() < 2 || ! handlesOn (r) || r.getWidth() < 48)
         return {};
 
-    return { r.getRight() - 34, r.getY() + 2, 31, titleHeight - 4 };
+    return { r.getX() + 3, r.getBottom() - 15, 31, 13 };
 }
 
 //==============================================================================
@@ -115,9 +119,16 @@ void Lanes::paint (Graphics& g)
         if (y > clip.getBottom() || y + row.height < clip.getY())
             continue;
 
-        if (row.armed)
+        // a row being recorded carries the red wash (armed alone shows only in its R)
+        if (a.daw.isRecording() && (row.armed || a.liveTakes.count (row.id) != 0))
         {
-            g.setColour (ui::red.withAlpha (0.055f));
+            g.setColour (ui::rec.withAlpha (0.08f));
+            g.fillRect (clip.getX(), y, clip.getWidth(), row.height - 1);
+        }
+
+        if (row.id == dropRow)
+        {
+            g.setColour (ui::sel.withAlpha (0.08f));
             g.fillRect (clip.getX(), y, clip.getWidth(), row.height - 1);
         }
 
@@ -149,14 +160,14 @@ void Lanes::paint (Graphics& g)
         g.fillRect (x2 - 1, clip.getY(), 1, clip.getHeight());
     };
 
-    band2 (a.loopShown(), ui::sel, a.loopOn() || a.loopPreview.has_value());
+    band2 (a.loopShown(), look::stage4::loopOn, a.loopOn() || a.loopPreview.has_value());
     band2 (a.punchShown(), ui::red, a.daw.punchOn() || a.punchPreview.has_value());
 
     // markers
     for (const auto& marker : a.project.tree)
         if (marker.hasType (ids::MARKER))
         {
-            g.setColour (ui::green.withAlpha (0.35f));
+            g.setColour (ui::text3.withAlpha (0.35f));
             g.fillRect (roundToInt (a.xOf (numberIn (marker, ids::t))), clip.getY(), 1, clip.getHeight());
         }
 
@@ -192,8 +203,13 @@ void Lanes::paint (Graphics& g)
             drawClip (g, row, box, r, shown);
         }
 
+        drawHandovers (g, row, clip);
         drawLiveTake (g, row, clip);
         drawSubLanes (g, row, clip);
+        drawRowWords (g, row, clip);
+
+        if (row.id == dropRow)
+            look::stage4::drawSelectionLine (g, Rectangle<int> (clip.getX(), y, clip.getWidth(), row.height));
     }
 
     if (dragging)
@@ -236,6 +252,8 @@ void Lanes::paint (Graphics& g)
         g.setColour (ui::sel);
         g.fillRect (splitLineX, clip.getY(), 1, clip.getHeight());
     }
+
+    drawMaster (g, clip);
 
     const auto ms = Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - began) * 1000.0;
     ++stats.paints;
@@ -401,12 +419,26 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
     // its name, and how many takes lie beneath it
     const auto badge = takesBadge (r, clip);
 
-    if (r.getWidth() >= 34 && r.getHeight() >= 16)
+    if (titleH > 0 && r.getWidth() >= 34)
     {
-        auto nameArea = Rectangle<int> (r.getX() + 6, r.getY(), r.getWidth() - 10 - (badge.isEmpty() ? 0 : badge.getWidth() + 2), jmax (titleH, 15));
-        g.setColour (titleH > 0 ? titleText : ink);
-        g.setFont (ui::font (10.5f, ui::Weight::medium));
+        // the name, then the take it is in lighter type when takes lie beneath it ("take 2")
+        auto nameArea = Rectangle<int> (r.getX() + 6, r.getY(), r.getWidth() - 10, titleH);
+        const auto nameFont = ui::font (10.5f, ui::Weight::medium);
+        g.setColour (titleText);
+        g.setFont (nameFont);
         g.drawText (clip.name, nameArea, Justification::centredLeft, true);
+
+        if (clip.takes.size() > 1 && clip.pass > 0)
+        {
+            const auto used = GlyphArrangement::getStringWidthInt (nameFont, clip.name) + 6;
+
+            if (used + 30 < nameArea.getWidth())
+            {
+                g.setColour (titleText.withAlpha (0.6f));
+                g.setFont (ui::font (10.5f));
+                g.drawText ("take " + String (clip.pass), nameArea.withTrimmedLeft (used), Justification::centredLeft, true);
+            }
+        }
     }
 
     if (! badge.isEmpty())
@@ -414,17 +446,28 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
         const auto lit = shown.hoverZone == Zone::takes;
         g.setColour (ui::bg0.withAlpha (lit ? 0.85f : 0.6f));
         g.fillRoundedRectangle (badge.toFloat(), 3.0f);
-        g.setColour (ui::text.withAlpha (lit ? 1.0f : 0.9f));
+        g.setColour (ui::text1.withAlpha (lit ? 1.0f : 0.9f));
         icons::draw (g, icons::layers(), badge.toFloat().withWidth (15.0f).translated (1.0f, 0.0f), 10.0f);
         g.setFont (ui::font (9.5f, ui::Weight::bold));
-        g.drawText (String (clip.takeDepth), badge.withTrimmedLeft (14), Justification::centred, false);
+        g.drawText (String (clip.takes.size()), badge.withTrimmedLeft (14), Justification::centred, false);
     }
 
-    // clip gain: shown when it has been changed, or the clip is under the pointer or selected
+    // clip gain: the handle at the top centre, with a thin line across the clip at its level, shown on a clip under
+    // the pointer or selected (and the number alone when it has been changed)
     if (audio && ! missing)
         if (const auto pill = gainBadge (r); ! pill.isEmpty() && (shown.hovered || shown.selected || std::abs (clip.gainDb) > 0.05))
         {
             const auto lit = shown.hoverZone == Zone::gain;
+
+            if (shown.hovered || shown.selected)
+            {
+                const auto inside = r.withTrimmedTop (titleH).reduced (0, 2);
+                const auto proportion = jlimit (0.0f, 1.0f, Decibels::decibelsToGain ((float) clip.gainDb) / Decibels::decibelsToGain (12.0f));
+                const auto y = (float) inside.getBottom() - proportion * (float) inside.getHeight();
+                g.setColour ((lit ? ui::sel : Colours::white).withAlpha (0.55f));
+                g.fillRect ((float) r.getX() + 1.0f, y, (float) r.getWidth() - 2.0f, 1.0f);
+            }
+
             g.setColour (ui::bg0.withAlpha (lit ? 0.9f : 0.62f));
             g.fillRoundedRectangle (pill.toFloat(), 3.0f);
             g.setColour (lit ? ui::sel : ui::text.withAlpha (0.9f));
@@ -432,28 +475,28 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
             g.drawText (look::decibels (clip.gainDb), pill, Justification::centred, false);
         }
 
-    // fade handles, when the clip is under the pointer or selected
-    if (audio && ! missing && r.getWidth() >= 24 && (shown.hovered || shown.selected))
+    // fade handles: a square at each top corner (at the fade's end), when the clip is under the pointer or selected
+    if (audio && ! missing && handlesOn (r) && r.getWidth() >= 24 && (shown.hovered || shown.selected))
     {
-        const auto y = (float) (r.getY() + titleH) + 5.5f;
+        const auto y = (float) (r.getY() + titleH) + 4.5f;
 
         for (const auto in : { true, false })
         {
             const auto x = (float) handleX (r, (double) (in ? clip.fadeIn : clip.fadeOut) / a.samplesPerPixel(), in);
             const auto lit = shown.hoverZone == (in ? Zone::fadeIn : Zone::fadeOut);
             g.setColour (ui::bg0.withAlpha (0.7f));
-            g.fillEllipse (x - 4.5f, y - 4.5f, 9.0f, 9.0f);
+            g.fillRect (x - 4.5f, y - 4.5f, 9.0f, 9.0f);
             g.setColour (lit ? ui::sel : Colours::white);
-            g.fillEllipse (x - 3.0f, y - 3.0f, 6.0f, 6.0f);
+            g.fillRect (x - 3.0f, y - 3.0f, 6.0f, 6.0f);
         }
     }
 
-    // its outline: unmistakable when selected, a hairline on a hollow clip
+    // its outline: 1 px in the selection colour when selected, a hairline on a hollow clip
     if (shown.selected)
     {
-        g.setColour (Colours::white);
+        g.setColour (ui::sel);
 
-        if (radius > 0.0f)   g.drawRoundedRectangle (rf.reduced (0.75f), radius, 1.5f);
+        if (radius > 0.0f)   g.drawRoundedRectangle (rf.reduced (0.5f), radius, 1.0f);
         else                 g.drawRect (r, 1);
     }
     else if (hollow || missing)
@@ -905,6 +948,15 @@ bool Lanes::subLaneDown (const MouseEvent& e)
             return true;
         }
 
+        if (e.mods.isAltDown())
+        {
+            // hear this take alone, in place of the comp, until the next click
+            a.auditionTake (row.id, lane->pass);
+            a.say ("Take " + String (lane->pass) + " heard alone. Click anywhere to hear the comp again");
+            repaint();
+            return true;
+        }
+
         downPiece = 0;
 
         if (isPositiveAndBelow (lane->pass - 1, (int) row.takes.size()))
@@ -1026,7 +1078,7 @@ Lanes::Hit Lanes::hitAt (Point<int> p)
         }
         else
         {
-            if (audio && r.getWidth() >= 24 && p.y >= r.getY() + titleH && p.y < r.getY() + titleH + 13)
+            if (audio && handlesOn (r) && r.getWidth() >= 24 && p.y >= r.getY() + titleH && p.y < r.getY() + titleH + 12)
             {
                 if (std::abs (p.x - handleX (r, (double) it->fadeIn / a.samplesPerPixel(), true)) <= handleGrab)
                     hit.zone = Zone::fadeIn;
@@ -1093,7 +1145,7 @@ void Lanes::mouseMove (const MouseEvent& e)
         }
     }
 
-    const auto hit = hitAt (e.getPosition());
+    const auto hit = e.y >= getHeight() - masterHeight() ? Hit() : hitAt (e.getPosition());
     setHover (hit);
     updateCursor (hit, e.mods);
 
@@ -1135,6 +1187,25 @@ void Lanes::mouseDown (const MouseEvent& e)
     dragRows = 0;
     dragCopy = false;
     dragGain = 0.0;
+
+    // the pinned Song master's lane: a click there chooses the master (no clips live on it)
+    if (e.y >= getHeight() - masterHeight())
+    {
+        if (const auto* m = a.masterRow(); m != nullptr && a.onTrackClicked != nullptr)
+            a.onTrackClicked (m->id);
+
+        drag = Drag::none;
+        return;
+    }
+
+    // a take heard alone ends at the next click, which does nothing else
+    if (a.audition().first != 0)
+    {
+        a.endAudition();
+        a.say ("The comp is heard again");
+        repaint();
+        return;
+    }
 
     if (a.locked (false))
     {
@@ -1184,7 +1255,19 @@ void Lanes::mouseDown (const MouseEvent& e)
 
     if (hit.clipId == 0)
     {
-        // empty lane: a rubber band (shift adds to what is selected)
+        // empty lane, upper half: a click moves the playhead there, a drag does nothing (05 section 5.2, zone 9)
+        if (const auto rowIndex = a.rowAt (e.y); rowIndex >= 0 && ! a.rows()[(size_t) rowIndex].folder)
+        {
+            const auto& row = a.rows()[(size_t) rowIndex];
+
+            if (e.y - (row.y - a.scrollY) < row.laneHeight / 2)
+            {
+                drag = Drag::locate;
+                return;
+            }
+        }
+
+        // lower half (or below the rows): a box that selects clips; a click deselects (shift adds to what is selected)
         selectedBeforeBand = e.mods.isShiftDown() ? a.selected : std::set<int>();
         a.select (selectedBeforeBand);
         band = {};
@@ -1354,6 +1437,14 @@ void Lanes::mouseUp (const MouseEvent& e)
         if (pointIndex < 0)     a.addAutomationPoint (subTrack, pan, pointT, pointValue);
         else if (subMoved)      a.moveAutomationPoint (subTrack, pan, pointIndex, pointT, pointValue);
     }
+    else if (was == Drag::locate)
+    {
+        if (e.getDistanceFromDragStart() < 4)
+        {
+            a.select ({});
+            a.daw.locate (a.snapped (downSample, e.mods.isShiftDown()));
+        }
+    }
     else if (was == Drag::band)
     {
         band = {};
@@ -1396,6 +1487,9 @@ bool Lanes::cancelDrag()
 
 void Lanes::mouseDoubleClick (const MouseEvent& e)
 {
+    if (e.y >= getHeight() - masterHeight())
+        return;
+
     const auto hit = hitAt (e.getPosition());
 
     if (a.splitTool)
@@ -1425,6 +1519,9 @@ void Lanes::mouseDoubleClick (const MouseEvent& e)
 
         if (const auto* lane = row.subAt (e.y - (row.y - a.scrollY)))
         {
+            if (lane->kind == SubLane::Kind::take)
+                a.useWholeTake (row.id, lane->pass);   // double-click a take lane: that take throughout
+
             if (lane->kind != SubLane::Kind::take)
                 if (const auto index = pointAt (row, *lane, e.getPosition()); index >= 0)
                     a.removeAutomationPoint (row.id, lane->kind == SubLane::Kind::pan, index);
@@ -1628,5 +1725,256 @@ void Lanes::showLaneMenu (int64 at)
                 a.onChange (Arrange::view | Arrange::status);
         }
     });
+}
+
+//==============================================================================
+// WORDS ON A ROW, HANDOVERS, THE PINNED SONG MASTER
+String Lanes::rowWords (const TrackRow& row) const
+{
+    // during a band take: a row of someone left out says why it is not being recorded
+    if (a.daw.isRecording() && a.liveTakes.count (row.id) == 0 && ! row.folder)
+    {
+        const auto uid = textIn (row.node, ids::member);
+        const auto target = a.daw.recordTarget();
+
+        if (target.band && uid.isNotEmpty())
+            for (const auto& out : target.leftOut)
+                if (out.uid == uid)
+                {
+                    const auto why = out.why.isNotEmpty() ? out.why.substring (0, 1).toLowerCase() + out.why.substring (1) : String ("not ready");
+                    return "Not being recorded: " + why + ". After Stop, choose one on the Stage.";
+                }
+    }
+
+    // after it: a row with nothing of the chosen band take
+    if (row.notIn.isNotEmpty())
+        return "Not in " + row.notIn + (row.notInWhy.isNotEmpty() ? ": " + row.notInWhy.substring (0, 1).toLowerCase() + row.notInWhy.substring (1) : String());
+
+    return {};
+}
+
+void Lanes::drawRowWords (Graphics& g, const TrackRow& row, Rectangle<int> clipBounds)
+{
+    const auto words = rowWords (row);
+
+    if (words.isEmpty())
+        return;
+
+    const auto lane = Rectangle<int> (0, row.y - a.scrollY, getWidth(), row.laneHeight);
+
+    if (! lane.intersects (clipBounds))
+        return;
+
+    // at the left of what is in view, over the empty lane, in grey (orange while the take runs)
+    const auto font = ui::font (11.0f);
+    const auto width = jmin (getWidth() - 16, GlyphArrangement::getStringWidthInt (font, words) + 16);
+    const auto box = Rectangle<int> (8, lane.getCentreY() - 9, width, 18);
+    g.setColour (look::lanes.withAlpha (0.85f));
+    g.fillRoundedRectangle (box.toFloat(), 3.0f);
+    g.setColour (a.daw.isRecording() ? ui::warn : ui::text3);
+    g.setFont (font);
+    g.drawText (words, box.reduced (8, 0), Justification::centredLeft, true);
+}
+
+void Lanes::drawHandovers (Graphics& g, const TrackRow& row, Rectangle<int> clipBounds)
+{
+    // where one take hands over to another in what is heard (the automatic crossfade), a small cross on the seam
+    if (row.takes.size() < 2 || row.folder)
+        return;
+
+    std::vector<const ClipBox*> heard;
+
+    for (const auto& c : row.clips)
+        if (! c.mute && c.pass > 0)
+            heard.push_back (&c);
+
+    std::sort (heard.begin(), heard.end(), [] (const ClipBox* l, const ClipBox* r) { return l->start < r->start; });
+
+    for (size_t i = 0; i + 1 < heard.size(); ++i)
+    {
+        const auto* left = heard[i];
+        const auto* right = heard[i + 1];
+
+        if (left->pass == right->pass || std::abs (left->end() - right->start) > (int64) (a.samplesPerPixel() * 3.0))
+            continue;
+
+        const auto x = (float) a.xOf (right->start);
+        const auto y = (float) (row.y - a.scrollY + padTop + titleOf (rectOf (*right, row)) + 6);
+
+        if (x < (float) clipBounds.getX() - 6.0f || x > (float) clipBounds.getRight() + 6.0f)
+            continue;
+
+        g.setColour (ui::bg0.withAlpha (0.7f));
+        g.fillEllipse (x - 5.0f, y - 5.0f, 10.0f, 10.0f);
+        g.setColour (Colours::white.withAlpha (0.85f));
+        g.drawLine (x - 2.5f, y - 2.5f, x + 2.5f, y + 2.5f, 1.2f);
+        g.drawLine (x - 2.5f, y + 2.5f, x + 2.5f, y - 2.5f, 1.2f);
+    }
+}
+
+int Lanes::masterHeight()
+{
+    if (const auto* m = a.masterRow())
+        return m->height;
+
+    return 0;
+}
+
+void Lanes::drawMaster (Graphics& g, Rectangle<int> clipBounds)
+{
+    // the Song master's lane, pinned at the foot while the rows scroll above it: it holds no clips, so it is hatched
+    const auto h = masterHeight();
+
+    if (h <= 0)
+        return;
+
+    const auto lane = Rectangle<int> (0, getHeight() - h, getWidth(), h);
+
+    if (! lane.intersects (clipBounds))
+        return;
+
+    const auto area = lane.getIntersection (clipBounds);
+    g.setColour (ui::bg1);
+    g.fillRect (area);
+    {
+        Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (area);
+        g.setColour (Colours::white.withAlpha (0.035f));
+
+        for (int x = area.getX() - h - ((area.getX() - h) % 12 + 12) % 12; x < area.getRight(); x += 12)
+            g.drawLine ((float) x, (float) lane.getBottom(), (float) (x + h), (float) lane.getY(), 1.0f);
+    }
+
+    g.setColour (Colours::black.withAlpha (0.25f));
+    g.fillRect (area.getX(), lane.getY() - 6, area.getWidth(), 5);
+    g.setColour (ui::lineDark);
+    g.fillRect (area.getX(), lane.getY() - 1, area.getWidth(), 1);
+}
+
+//==============================================================================
+// DROPS FROM THE BROWSER: a song file onto an audio track, an effect onto a track
+bool Lanes::isInterestedInDragSource (const SourceDetails& details)
+{
+    const auto what = details.description.toString();
+    return what.startsWith ("songfile:") || what.startsWith ("effect:");
+}
+
+void Lanes::itemDragMove (const SourceDetails& details)
+{
+    const auto rowIndex = a.rowAt (details.localPosition.y);
+    const auto id = rowIndex >= 0 && ! a.rows()[(size_t) rowIndex].folder ? a.rows()[(size_t) rowIndex].id : -1;
+
+    if (id != dropRow)
+    {
+        dropRow = id;
+        repaint();
+    }
+}
+
+void Lanes::itemDragExit (const SourceDetails&)
+{
+    dropRow = -1;
+    repaint();
+}
+
+void Lanes::itemDropped (const SourceDetails& details)
+{
+    const auto trackId = std::exchange (dropRow, -1);
+    repaint();
+    const auto what = details.description.toString();
+
+    if (trackId <= 0)
+        return a.say ("Drop it on a track");
+
+    if (a.locked())
+        return;
+
+    if (what.startsWith ("songfile:"))
+    {
+        a.placeFile (what.fromFirstOccurrenceOf ("songfile:", false, false), trackId, a.sampleAt (details.localPosition.x));
+        return;
+    }
+
+    const auto identifier = what.fromFirstOccurrenceOf ("effect:", false, false);
+    const auto track = a.project.trackWithId (trackId);
+
+    if (textIn (track, ids::kind) != "audio")
+        return a.say ("Effects go on audio tracks. A MIDI track plays through its player's plugin");
+
+    for (const auto& choice : a.daw.effectChoices())
+        if (choice.createIdentifierString() == identifier)
+        {
+            if (! a.daw.addEffect (trackId, choice))
+                a.say ("Effects can't be changed while recording or exporting");
+            else if (const auto all = a.project.effectsOf (track); a.showEffectInPanel != nullptr && ! all.isEmpty())
+                a.showEffectInPanel (trackId, (int) numberIn (all.getLast(), ids::id));
+
+            return;
+        }
+
+    a.say ("That effect is no longer installed");
+}
+
+var Lanes::describe()
+{
+    auto* o = new DynamicObject();
+    Array<var> rows;
+
+    for (const auto& row : a.rows())
+    {
+        auto* r = new DynamicObject();
+        r->setProperty ("id", row.id);
+        r->setProperty ("name", textIn (row.node, ids::name));
+        r->setProperty ("y", row.y - a.scrollY);
+        r->setProperty ("height", row.height);
+        r->setProperty ("laneHeight", row.laneHeight);
+        r->setProperty ("words", rowWords (row));
+        r->setProperty ("recordingWash", a.daw.isRecording() && (row.armed || a.liveTakes.count (row.id) != 0));
+        Array<var> clips;
+
+        for (const auto& c : row.clips)
+        {
+            auto* d = new DynamicObject();
+            const auto rect = rectOf (c, row);
+            d->setProperty ("id", c.id);
+            d->setProperty ("x", rect.getX());
+            d->setProperty ("y", rect.getY());
+            d->setProperty ("w", rect.getWidth());
+            d->setProperty ("h", rect.getHeight());
+            d->setProperty ("title", titleOf (rect));
+            d->setProperty ("handles", handlesOn (rect));
+            d->setProperty ("pass", c.pass);
+            d->setProperty ("takes", c.takes.size());
+            d->setProperty ("mute", c.mute);
+            const auto gain = gainBadge (rect), takes = takesBadge (rect, c);
+            d->setProperty ("gainHandle", gain.isEmpty() ? var() : var (Array<var> { gain.getX(), gain.getY(), gain.getWidth(), gain.getHeight() }));
+            d->setProperty ("takesBadge", takes.isEmpty() ? var() : var (Array<var> { takes.getX(), takes.getY(), takes.getWidth(), takes.getHeight() }));
+            clips.add (var (d));
+        }
+
+        r->setProperty ("clips", clips);
+        Array<var> subs;
+
+        for (const auto& lane : row.subs)
+        {
+            auto* d = new DynamicObject();
+            d->setProperty ("kind", lane.kind == SubLane::Kind::take ? "take" : lane.kind == SubLane::Kind::pan ? "pan" : "gain");
+            d->setProperty ("pass", lane.pass);
+            d->setProperty ("y", row.y - a.scrollY + lane.y);
+            d->setProperty ("height", lane.height);
+            subs.add (var (d));
+        }
+
+        r->setProperty ("subs", subs);
+        rows.add (var (r));
+    }
+
+    o->setProperty ("rows", rows);
+    o->setProperty ("masterHeight", masterHeight());
+    o->setProperty ("height", getHeight());
+    o->setProperty ("auditionTrack", a.audition().first);
+    o->setProperty ("auditionPass", a.audition().second);
+    o->setProperty ("dropRow", dropRow);
+    return var (o);
 }
 }

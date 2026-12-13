@@ -4,8 +4,19 @@
 
 namespace studio
 {
-/** The lanes: every track's clips, drawn only where they are in view, and all the editing done with the mouse. */
-class Lanes final : public Component
+/** The lanes (Design/05-studio.md sections 5 and 6): every track's clips, drawn only where they are in view, and all
+    the editing done with the mouse. A clip: body in a dark shade of its track's colour, the waveform or notes in the
+    full colour, a 13 px name strip (dropped at small height) with "take n" after the name when takes lie beneath it.
+    Selected or under the pointer, at medium height or taller: square fade handles at the top corners, the gain handle
+    at the top centre with a line across at its level, the takes badge at the bottom left.
+    An empty lane: a click in its upper half moves the playhead (a drag there does nothing); in its lower half a drag
+    draws a box that selects clips and a click deselects. A take lane: sweep to comp, click a dim piece to use it,
+    double-click to use the whole take, Option-click to hear that take alone until the next click. A row with nothing
+    of the chosen band take says "Not in Take n" and why; during a take, a row left out says why it is not recorded.
+    The Song master's lane is pinned at the foot, hatched. A song file or an effect dragged from the browser lands on
+    the track under the pointer. */
+class Lanes final : public Component,
+                    public DragAndDropTarget
 {
 public:
     explicit Lanes (Arrange&);
@@ -24,6 +35,12 @@ public:
     void mouseMagnify (const MouseEvent&, float) override;
 
     bool cancelDrag();                   // Escape: true if there was one to cancel
+    var describe();                      // for a test copy: rows' words, the audition, the pinned master, the drop target
+
+    bool isInterestedInDragSource (const SourceDetails&) override;
+    void itemDragMove (const SourceDetails&) override;
+    void itemDragExit (const SourceDetails&) override;
+    void itemDropped (const SourceDetails&) override;
     void startRename (int clipId);
     Rectangle<int> rectOf (const ClipBox&, const TrackRow&) const;   // where a clip is drawn, in this component
 
@@ -37,7 +54,7 @@ public:
 private:
     enum class Zone { none, body, trimStart, trimEnd, fadeIn, fadeOut, gain, takes };
     struct Hit { int clipId = 0; int row = -1; Zone zone = Zone::none; };
-    enum class Drag { none, pending, move, trimStart, trimEnd, fadeIn, fadeOut, gain, band, comp, point };
+    enum class Drag { none, pending, move, trimStart, trimEnd, fadeIn, fadeOut, gain, band, comp, point, locate };
 
     Hit hitAt (Point<int>);
     void setHover (Hit);
@@ -58,6 +75,12 @@ private:
     void drawLiveTake (Graphics&, const TrackRow&, Rectangle<int> clipBounds);
     void drawSubLanes (Graphics&, const TrackRow&, Rectangle<int> clipBounds);
     void drawFolder (Graphics&, const TrackRow&, Rectangle<int> clipBounds);
+    void drawRowWords (Graphics&, const TrackRow&, Rectangle<int> clipBounds);   // "Not in Take 3: ...", "Not being recorded: ..."
+    void drawHandovers (Graphics&, const TrackRow&, Rectangle<int> clipBounds);  // a small cross where one take hands over to another
+    void drawMaster (Graphics&, Rectangle<int> clipBounds);
+    String rowWords (const TrackRow&) const;
+    int masterHeight();                  // the pinned Song master's lane (0: none)
+    int dropRow = -1;                    // the row a dragged item would land on (-1: none)
     Rectangle<int> subRect (const TrackRow&, const SubLane&) const;
     bool subLaneDown (const MouseEvent&);        // a press in a take or automation lane: true if it was one
     int pointAt (const TrackRow&, const SubLane&, Point<int>) const;   // the automation point under the pointer, or -1

@@ -1417,6 +1417,7 @@ void StudioView::describeFrame (DynamicObject& into) const
     into.setProperty ("timeline", rect (timeline.getBounds()));
     into.setProperty ("ruler", rect (ruler.getBounds() + timeline.getPosition()));
     into.setProperty ("rulerBlock", ruler.describe());   // (its rects in the timeline's coordinates: add rulerOrigin)
+    into.setProperty ("lanesInfo", const_cast<Lanes&> (lanes).describe());   // (in the lanes' own coordinates)
     into.setProperty ("rulerOrigin", rect (timeline.getBounds()));
     into.setProperty ("lanes", rect (lanes.getBounds() + timeline.getPosition()));
     into.setProperty ("acrossBar", rect (acrossBar.getBounds()));
