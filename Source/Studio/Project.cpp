@@ -1128,7 +1128,7 @@ bool Project::set (const ValueTree& nodeToChange, const Identifier& property, co
 
         // (recordedDb and recordedPan are not set here, and gainDb and pan above leave them alone: see takeLevel)
         // Only an audio track is wet or dry.
-        if (property == ids::source && ! isMidiTrack (node) && (value == var ("wet") || value == var ("dry")) && value.isString())
+        if (property == ids::source && ! isMidiTrack (node) && (value == var ("wet") || (value == var ("dry") && ! boolOf (node, ids::bus))) && value.isString())
         {
             node.setProperty (property, value.toString(), &undo);
             return true;

@@ -194,6 +194,10 @@ try:
     for who in (B, C): lr.studio('signal', member=who, mode='silence', wait=0.2)
     st, ok = band_take()
     check('take 1 recorded A, B and C', ok and len(st['bandTakes']) == 1 and None not in [band_track(st, uid[x], 'wet') for x in (A, B, C)])
+    folder_name = by_id(st, st['bandFolder'])['name']
+    names = sorted(t['name'] for t in st['tracks'] if t['parent'] == st['bandFolder'] and st['bandFolder'] != 0)
+    check('the band\'s folder is "Full band takes" and its tracks are named by the instrument alone ("%s"; the kind line says the player)' % ', '.join(names),
+          folder_name == 'Full band takes' and names and not any(' - ' in n for n in names), (folder_name, names))
     lr.cmd(a='input', id=C, ch=-1, wait=0.3)
     st, ok = band_take()
     check('take 2 recorded, without C', ok and len(st['bandTakes']) == 2)

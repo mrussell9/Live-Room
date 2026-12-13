@@ -1271,7 +1271,20 @@ struct Studio::Impl final : private ValueTree::Listener,
             // A doubled recording (docs/stage4-plan.md 1.4) plays on both sides: its pan and pan curve are not used,
             // the centre is. Worked out here, on the message thread; the audio thread only sees the centre. The
             // stored pan and its points are untouched and come back once a take that was not doubled is heard.
-            if (plan.kind == TrackPlan::Kind::wet && project.isDoubled (track))
+            // A take heard alone is centred by its own clips, not by the take the track has chosen.
+            const auto doubled = [&]
+            {
+                if (! auditioned (track))
+                    return project.isDoubled (track);
+
+                for (const auto& clip : track)
+                    if (clip.hasType (ids::CLIP) && auditionClips.count ((int) intOf (clip, ids::id)) != 0 && flagOf (clip, ids::doubled))
+                        return true;
+
+                return false;
+            };
+
+            if (plan.kind == TrackPlan::Kind::wet && doubled())
             {
                 plan.pan.fixed = 0.0f;
                 plan.pan.points.clear();
@@ -1496,6 +1509,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         const auto playsMidi = m->type == InstrumentType::drums || m->type == InstrumentType::keys || m->isInstrumentPlugin();
         auto* holder = m->ownerId != 0 ? engine.find (m->ownerId) : m;
         const auto name = (holder != nullptr ? holder->name : m->name) + " - " + engine.instrumentName (*m);
+        // (a band take's tracks are named by the instrument alone: their kind line says the player, "Yash · wet")
+        const auto trackName = forBand ? engine.instrumentName (*m) : name;
 
         auto wet = memberTrack (m->uid, "audio", "wet", forBand);
         auto second = playsMidi ? memberTrack (m->uid, "midi", {}, forBand) : memberTrack (m->uid, "audio", "dry", forBand);
@@ -1507,7 +1522,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             if (! wet.isValid())
             {
-                wet = project.addTrack (name, "audio", m->uid, "wet");
+                wet = project.addTrack (trackName, "audio", m->uid, "wet");
                 project.takeLevel (wet, mainLevelOf (*m), mainPanOf (*m));
             }
 
@@ -1515,8 +1530,8 @@ struct Studio::Impl final : private ValueTree::Listener,
             {
                 // The second track plays through the member's plugin in place of them. It starts muted, so that
                 // what was recorded is heard once (the wet track) and the member can still play along.
-                second = playsMidi ? project.addTrack (name + " (MIDI)", "midi", m->uid, {})
-                                   : project.addTrack (name + " (dry)", "audio", m->uid, "dry");
+                second = playsMidi ? project.addTrack (trackName + " (MIDI)", "midi", m->uid, {})
+                                   : project.addTrack (trackName + " (dry)", "audio", m->uid, "dry");
                 project.set (second, ids::mute, true);
             }
         }
@@ -1588,7 +1603,8 @@ struct Studio::Impl final : private ValueTree::Listener,
                 there.insert (project.pluginOutOf (track));
 
         auto* holder = m->ownerId != 0 ? engine.find (m->ownerId) : m;
-        const auto base = (holder != nullptr ? holder->name : m->name) + " - " + engine.instrumentName (*m);
+        const auto inBand = folder.isValid() && folder == bandFolder (false);   // (in the band's folder: the instrument alone, as its other tracks)
+        const auto base = inBand ? engine.instrumentName (*m) : (holder != nullptr ? holder->name : m->name) + " - " + engine.instrumentName (*m);
         auto made = 0;
         auto at = project.tree.indexOf (beside) + 1;
 
@@ -2050,13 +2066,15 @@ struct Studio::Impl final : private ValueTree::Listener,
 
     //==========================================================================
     // THE WHOLE BAND IN ONE GO
-    static constexpr const char* bandFolderName = "Full Band Live Takes";
+    static constexpr const char* bandFolderName = "Full band takes";
+    static constexpr const char* bandFolderNameBefore = "Full Band Live Takes";   // (its name until stage 4: still found)
     static constexpr const char* bandEditName = "Record band take";
 
     ValueTree bandFolder (bool createIfMissing)
     {
         for (const auto& track : project.tree)
-            if (track.hasType (ids::TRACK) && textOf (track, ids::kind) == "folder" && textOf (track, ids::name) == bandFolderName)
+            if (track.hasType (ids::TRACK) && textOf (track, ids::kind) == "folder"
+                  && (textOf (track, ids::name) == bandFolderName || textOf (track, ids::name) == bandFolderNameBefore))
                 return track;
 
         if (! createIfMissing)
@@ -3152,6 +3170,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             || ! rateMatches() || ! folder.createDirectory())
             return false;
 
+        endAudition();   // (the whole song is exported, never a take heard alone)
         handleUpdateNowIfNeeded();
         const auto snap = timeline.snapshot();
         const auto rate = device->getCurrentSampleRate();

@@ -168,12 +168,35 @@ Arrange::Grid Arrange::gridInForce() const
         return grid;
 
     const auto pixelsPerBeat = project.samplesPerBeat() / samplesPerPixel();
+    const auto& choices = gridChoices();
 
-    for (const auto [g, beats] : { std::pair { Grid::quarter, 0.25 }, std::pair { Grid::half, 0.5 }, std::pair { Grid::beat, 1.0 } })
-        if (pixelsPerBeat * beats >= 12.0)
-            return g;
+    for (auto g = choices.rbegin(); g != choices.rend(); ++g)   // (finest first)
+        if (pixelsPerBeat * gridBeats (*g) >= 12.0)
+            return *g;
 
     return Grid::bar;
+}
+
+double Arrange::gridBeats (Grid g) const
+{
+    switch (g == Grid::automatic ? gridInForce() : g)
+    {
+        case Grid::bar:        return (double) jmax (1, project.beatsPerBar());
+        case Grid::beat:       return 1.0;
+        case Grid::half:       return 0.5;
+        case Grid::quarter:    return 0.25;
+        case Grid::eighth:     return 0.125;
+        case Grid::sixteenth:  return 0.0625;
+        case Grid::automatic:  break;
+    }
+
+    return 1.0;
+}
+
+const std::vector<Arrange::Grid>& Arrange::gridChoices()
+{
+    static const std::vector<Grid> choices { Grid::bar, Grid::beat, Grid::half, Grid::quarter, Grid::eighth, Grid::sixteenth };
+    return choices;
 }
 
 int64 Arrange::snapped (int64 position, bool bypass) const
@@ -181,9 +204,7 @@ int64 Arrange::snapped (int64 position, bool bypass) const
     if (! snapOn || bypass)
         return jmax ((int64) 0, position);
 
-    const auto g = gridInForce();
-    const auto fraction = g == Grid::bar ? (double) project.beatsPerBar() : g == Grid::beat ? 1.0 : g == Grid::half ? 0.5 : 0.25;
-    return project.snapToBeat (position, fraction);
+    return project.snapToBeat (position, gridBeats (grid));
 }
 
 int64 Arrange::snapToGridBefore (int64 position, bool bypass) const
@@ -193,14 +214,25 @@ int64 Arrange::snapToGridBefore (int64 position, bool bypass) const
     if (! snapOn || bypass)
         return position;
 
-    const auto g = gridInForce();
-    const auto step = project.samplesPerBeat() * (g == Grid::bar ? (double) project.beatsPerBar() : g == Grid::beat ? 1.0 : g == Grid::half ? 0.5 : 0.25);
+    const auto step = project.samplesPerBeat() * gridBeats (grid);
     return step >= 1.0 ? (int64) std::llround (std::floor (((double) position + 0.5) / step) * step) : position;
 }
 
 String Arrange::gridName (Grid g)
 {
-    return g == Grid::automatic ? "Auto" : g == Grid::bar ? "Bar" : g == Grid::beat ? "Beat" : g == Grid::half ? "1/2 beat" : "1/4 beat";
+    // (Design/05-studio.md 5.5 names them by the beat: Bar, Beat, 1/2 beat, 1/4 beat; the finer ones the same way)
+    switch (g)
+    {
+        case Grid::automatic:  return "Auto";
+        case Grid::bar:        return "Bar";
+        case Grid::beat:       return "Beat";
+        case Grid::half:       return "1/2 beat";
+        case Grid::quarter:    return "1/4 beat";
+        case Grid::eighth:     return "1/8 beat";
+        case Grid::sixteenth:  return "1/16 beat";
+    }
+
+    return {};
 }
 
 Arrange::GridLines Arrange::gridLines() const
@@ -1882,7 +1914,8 @@ var Arrange::testDoor (const var& c)
     else if (verb == "grid")
     {
         const auto g = c["grid"].toString();
-        grid = g == "auto" ? Grid::automatic : g == "bar" ? Grid::bar : g == "half" ? Grid::half : g == "quarter" ? Grid::quarter : Grid::beat;
+        grid = g == "auto" ? Grid::automatic : g == "bar" ? Grid::bar : g == "half" ? Grid::half : g == "quarter" ? Grid::quarter
+             : g == "eighth" ? Grid::eighth : g == "sixteenth" ? Grid::sixteenth : Grid::beat;
 
         if (c.hasProperty ("snap"))
             snapOn = (bool) c["snap"];

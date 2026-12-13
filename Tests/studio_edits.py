@@ -164,6 +164,27 @@ try:
     a = arrange('endAudition')
     check('and the next click ends it (endAudition)', state()['audition'] == 0 and a['auditionTrack'] == 0)
 
+    say('--- an export started while a take is heard alone holds the whole song')
+    out = lr.WORK + '/edits-export'
+    shutil.rmtree(out, ignore_errors=True)
+    arrange('audition', track=own['id'], **{'pass': 1})
+    check('(take 1 heard alone again)', state()['audition'] == own['id'])
+    lr.studio('export', folder=out, wait=0.3, **{'from': R // 4, 'to': R // 4 + int(1.5 * R), 'stems': False})
+    for _ in range(300):
+        st = state()
+        if not st['exporting']: break
+        time.sleep(0.1)
+    wavs = sorted(f for f in os.listdir(out) if f.endswith('.wav')) if os.path.isdir(out) else []
+    size_out = None
+    if len(wavs) == 1:
+        w = wave.open(out + '/' + wavs[0], 'rb'); ch, width, frames = w.getnchannels(), w.getsampwidth(), w.readframes(w.getnframes()); w.close()
+        left = [int.from_bytes(frames[i:i + 3], 'little', signed=True) / 8388608.0 for i in range(0, len(frames), ch * width)] if width == 3 else []
+        a_, b_ = len(left) // 4, 3 * len(left) // 4
+        size_out = math.sqrt(2 * sum(v * v for v in left[a_:b_]) / max(1, b_ - a_)) if left else None
+    check('the export ended the take heard alone and holds the whole mix: take 2 with the backing track (%s dB, expected %.2f; "%s")'
+          % ('%.2f' % db(size_out) if size_out else size_out, db(both), st['exported']),
+          st['audition'] == 0 and size_out is not None and abs(db(size_out) - db(both)) < 0.5, wavs)
+
     # ---------------------------------------------------------------------------------------------------------
     say('--- cut, copy, paste')
     st = state()
@@ -245,13 +266,18 @@ try:
     say('--- the Auto grid (120 bpm: a beat is half a second)')
     arrange('grid', grid='auto', snap=True)
     seen = []
-    for pps, want in ((200, '1/4 beat'), (60, '1/2 beat'), (30, 'Beat'), (10, 'Bar'), (2, 'Bar')):
+    for pps, want in ((1500, '1/16 beat'), (400, '1/16 beat'), (200, '1/8 beat'), (100, '1/4 beat'), (60, '1/2 beat'), (30, 'Beat'), (10, 'Bar'), (2, 'Bar')):
         a = arrange('zoom', pps=pps)
         seen.append((pps, a['gridInForce']))
         check('at %d px a second Auto is %s (%s)' % (pps, want, a['gridInForce']), a['grid'] == 'Auto' and a['gridInForce'] == want)
     arrange('zoom', pps=30)
     a = arrange('rows', snapOf=int(R * 0.3))
     check('and snapping goes by it: 0.3 s snaps to the beat at 0.5 s (%s)' % a['snapped'], a['snapped'] == R // 2)
+    arrange('zoom', pps=400)
+    a = arrange('rows', snapOf=int(R * 0.29))
+    check('zoomed in to 400 px a second it snaps by 1/16 beat (1/64 notes): 0.29 s to 0.28125 s (%s)' % a['snapped'], a['snapped'] == R * 9 // 32)
+    a = arrange('grid', grid='eighth', snapOf=int(R * 0.29))
+    check('the 1/8 beat grid chosen (1/32 notes, "%s"): 0.29 s snaps to 0.3125 s (%s)' % (a['grid'], a['snapped']), a['grid'] == '1/8 beat' and a['snapped'] == R * 5 // 16)
 finally:
     lr.stop()
 

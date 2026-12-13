@@ -172,15 +172,20 @@ public:
 
     //==========================================================================
     // the grid
-    enum class Grid { bar, beat, half, quarter, automatic };
+    enum class Grid { bar, beat, half, quarter, eighth, sixteenth, automatic };   // eighth: 1/8 beat (1/32 notes); sixteenth: 1/16 beat (1/64 notes)
     bool snapOn = true;
     Grid grid = Grid::beat;
-    /** The grid snapping goes by: the one chosen, or for Auto the finest of bar, beat, 1/2 and 1/4 beat whose lines
-        are 12 px apart or more at the zoom as it is now (the bar when even those are closer). */
+    /** The grid snapping goes by: the one chosen, or for Auto the finest of gridChoices() whose lines are 12 px apart
+        or more at the zoom as it is now (the bar when even those are closer). */
     Grid gridInForce() const;
     int64 snapped (int64 position, bool bypass) const;
     int64 snapToGridBefore (int64 position, bool bypass) const;   // the grid line at or before: where a new note begins
     static String gridName (Grid);                                // "Auto" for automatic: the button shows "Auto · " + gridName (gridInForce())
+    /** One step of this grid in beats: Bar the song's beats per bar, Beat 1, then 0.5, 0.25, 0.125 and 0.0625.
+        Automatic gives the step of gridInForce(). */
+    double gridBeats (Grid) const;
+    /** The grids to choose from, coarse to fine, in menu order (not Auto): Bar, Beat, 1/2 ... 1/16 beat. */
+    static const std::vector<Grid>& gridChoices();
 
     struct GridLines { double samplesPerBeat = 24000.0; int beatsPerBar = 4, barStep = 1; bool beats = false; };
     GridLines gridLines() const;         // what is worth drawing at this zoom

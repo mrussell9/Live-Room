@@ -1,4 +1,4 @@
-# Studio: deleting a folder deletes what is in it (see the end). A track added in the Studio never goes into "Full Band Live Takes". The band's own tracks live in that folder;
+# Studio: deleting a folder deletes what is in it (see the end). A track added in the Studio never goes into "Full band takes". The band's own tracks live in that folder;
 # arming a player in the Studio makes (and arms) tracks of their own outside it, and the next band take leaves those
 # where they are. A band take leaves out a kit that no MIDI device plays, and an amp with no input chosen (no silent
 # tracks for either).

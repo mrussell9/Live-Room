@@ -58,7 +58,7 @@ public:
 
     // ---- recording the whole band in one go, from anywhere in the app
     /** Records every band member at once as one band take: makes sure each has their tracks, inside the folder
-        "Full Band Live Takes" (made if missing, kept closed), starts from the beginning of the song after the
+        "Full band takes" (made if missing, kept closed), starts from the beginning of the song after the
         count-in, and while recording nothing recorded earlier in that folder is heard. When it stops, the take is
         a BANDTAKE (Project.h) named "Take N" and is the chosen one; arming is put back as it was.
         False, with message() saying why, if it can't start.
@@ -141,7 +141,7 @@ public:
     */
     Array<ValueTree> tracksFor (int memberId);
     /** Arming is for the member's tracks outside the band's folder (made if there are none: a track added in the
-        Studio never goes into "Full Band Live Takes"); with inBandFolder, for the ones already in it. Disarming
+        Studio never goes into "Full band takes"); with inBandFolder, for the ones already in it. Disarming
         is for all of them.
     */
     void armMember (int memberId, bool armed, bool inBandFolder = false);
