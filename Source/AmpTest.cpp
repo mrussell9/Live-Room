@@ -1484,6 +1484,1159 @@ String runOfflineTests (const File& folder, const File& report)
         root->setProperty ("transpose", var (o));
     }
 
+    // 13. Pedals of the band's own (docs/nam-plan.md 5d): .nam files on the amp's board, before the amp sound. The
+    //     files are made by Tests/amp_models.py (write_pedals): no pedal was captured, nothing was downloaded.
+    {
+        auto o = new DynamicObject();
+        const auto pedalDir = made.getChildFile ("pedals");
+        const auto fileOf = [&pedalDir] (const String& name) { return pedalDir.getChildFile (name + ".nam"); };
+        const auto look = [] (const String& name, const String& knobs)
+        {
+            PedalLook l;
+            l.name = name;
+            l.drive = knobs.contains ("drive");
+            l.tone = knobs.contains ("tone");
+            l.blend = knobs.contains ("blend");
+            l.paint = "racing-green";
+            l.knobStyle = "black";
+            l.light = "green";
+            return l;
+        };
+        const auto describe = [&library] (const PedalAdded& a)
+        {
+            auto d = new DynamicObject();
+            d->setProperty ("ok", a.ok);
+            d->setProperty ("error", a.error);
+            d->setProperty ("detail", a.detail);
+            d->setProperty ("id", a.pedal.id);
+            d->setProperty ("name", a.pedal.look.name);
+            d->setProperty ("cost", a.pedal.cost);
+            d->setProperty ("gear", a.pedal.gear);
+            d->setProperty ("saysAmp", a.saysAmp);
+            d->setProperty ("known", a.known);
+            d->setProperty ("knownAs", a.knownAs);
+            d->setProperty ("inFolder", a.ok && library.pedalFile (a.pedal.id).existsAsFile());
+            d->setProperty ("inIndex", library.findPedal (a.pedal.id).has_value());
+            return var (d);
+        };
+
+        library.setRoomLimitForTest (1.0e9);   // (the room has its own part below)
+
+        // A sine of any pitch through an amp in blocks of 64; what went in and what came out, if asked for.
+        const auto sine = [] (Rig& rig, double hz, double seconds, std::vector<float>* out = nullptr, std::vector<float>* in = nullptr)
+        {
+            for (auto left = (int) (seconds * rate); left > 0;)
+            {
+                const auto n = jmin (64, left);
+                AudioBuffer<float> buffer (1, n);
+                auto* d = buffer.getWritePointer (0);
+
+                for (int i = 0; i < n; ++i, ++rig.n)
+                    d[i] = 0.2f * (float) std::sin (MathConstants<double>::twoPi * hz * (double) rig.n / rate);
+
+                if (in != nullptr)
+                    in->insert (in->end(), d, d + n);
+
+                rig.p.processBlock (buffer, rig.midi);
+
+                if (out != nullptr)
+                    out->insert (out->end(), d, d + n);
+
+                left -= n;
+            }
+        };
+        const auto levelAt = [&sine] (Rig& rig, double hz)
+        {
+            std::vector<float> out;
+            sine (rig, hz, 0.25);
+            sine (rig, hz, 0.25, &out);
+            return rmsOf (out, 0, out.size());
+        };
+        const auto dB = [] (double a, double b) { return 20.0 * std::log10 ((a + 1.0e-12) / (b + 1.0e-12)); };
+        // (plays silence, a millisecond's rest after each block, until nothing is on its way; then the fades, done)
+        const auto settleBoard = [] (Rig& rig, float level = 0.0f, std::vector<float>* kept = nullptr)
+        {
+            const auto start = Time::getMillisecondCounter();
+
+            while (rig.p.isLoading())
+            {
+                rig.run (rig.block, level, kept);
+                Thread::sleep (1);
+
+                if (Time::getMillisecondCounter() - start > 8000)
+                    return false;
+            }
+
+            rig.play (0.2, level, kept);
+            return true;
+        };
+        const auto entryOf = [] (Rig& rig, const String& id)
+        {
+            for (const auto& e : rig.p.board())
+                if (e.id == id)
+                    return e;
+
+            return Processor::BoardEntry();
+        };
+        const auto idsOf = [] (Rig& rig)
+        {
+            StringArray ids;
+
+            for (const auto& e : rig.p.board())
+                ids.add (e.boost ? String ("boost") : e.id.substring (0, 6));
+
+            return ids.joinIntoString (",");
+        };
+        const auto stateOf = [] (const Processor::BoardEntry& e)
+        {
+            using State = Processor::BoardEntry::State;
+            return String (e.state == State::playing ? "playing" : e.state == State::loading ? "loading" : e.state == State::missing ? "missing"
+                         : e.state == State::unreadable ? "unreadable" : "noRoom");
+        };
+        const auto set = [] (RangedAudioParameter* q, float value) { if (q != nullptr) q->setValueNotifyingHost (q->convertTo0to1 (value)); };
+        const auto valueOf = [] (RangedAudioParameter* q) { return q != nullptr ? q->convertFrom0to1 (q->getValue()) : -1.0f; };
+        const auto textOf = [] (Processor& p) { return p.createState()->toString (XmlElement::TextFormat().singleLine()); };
+        const auto byId = [] (Processor& p, const String& id) -> RangedAudioParameter*
+        {
+            for (auto* q : p.getParameters())
+                if (auto* r = dynamic_cast<RangedAudioParameter*> (q); r != nullptr && r->getParameterID() == id)
+                    return r;
+
+            return nullptr;
+        };
+        // (the loader frees what the audio thread hands back, a moment later: wait for the count to come down)
+        const auto aliveSoon = [] (int wanted)
+        {
+            for (int i = 0; i < 300 && modelsAlive() != wanted; ++i)
+                Thread::sleep (10);
+
+            return modelsAlive();
+        };
+
+        //----------------------------------------------------------------------
+        // 13a. Files made into pedals: accepted, or refused in a sentence, by the amp sound's own checks.
+        std::map<String, PedalAdded> pedal;
+        auto adds = new DynamicObject();
+        const auto add = [&] (const String& key, const File& file, const PedalLook& l)
+        {
+            pedal[key] = library.addPedalNow (file, l);
+            adds->setProperty (key, describe (pedal[key]));
+        };
+        add ("unity", fileOf ("unity"), look ("Unity", "drive,tone,blend"));
+        add ("flip", fileOf ("flip"), look ("Flip", "blend"));
+        add ("offset", fileOf ("offset"), look ("Offset", ""));
+        add ("a", fileOf ("drive_a"), look ("Green Drive", "drive,tone"));
+        add ("b", fileOf ("drive_b"), look ("Red Fuzz", "drive,tone"));
+        add ("two", fileOf ("two_sizes"), look ("", "blend"));   // (no name given: the file's own)
+        add ("saysAmp", made.getChildFile ("a1_nano.nam"), look ("Nano as a pedal", ""));
+        add ("convnet", made.getChildFile ("convnet.nam"), look ("ConvNet", ""));
+        add ("stereo", fileOf ("stereo"), look ("Stereo", ""));
+        add ("rate44", made.getChildFile ("a1_44k.nam"), look ("44.1", ""));
+        add ("wild", made.getChildFile ("wild.nam"), look ("Wild", ""));
+        add ("heavy", made.getChildFile ("heavy.nam"), look ("Heavy", ""));
+        add ("junk", made.getChildFile ("junk.nam"), look ("Junk", ""));
+        add ("wav", made.getChildFile ("cab.wav"), look ("A cab", ""));
+        add ("again", fileOf ("drive_a"), look ("Another name", "blend"));
+        o->setProperty ("adds", var (adds));
+        o->setProperty ("saved", library.pedals().size());
+        o->setProperty ("index", library.pedalFolder().getChildFile ("index.xml").loadFileAsString());
+        o->setProperty ("againKeepsLook", library.findPedal (pedal["a"].pedal.id)->look.name == "Green Drive" && library.findPedal (pedal["a"].pedal.id)->look.tone);
+        o->setProperty ("words", pedalKnobWords ("level", 6.5f) + " | " + pedalKnobWords ("drive", 2.5f) + " | " + pedalKnobWords ("tone", 5.0f) + " | "
+                                 + pedalKnobWords ("tone", 10.0f) + " | " + pedalKnobWords ("blend", 10.0f) + " | " + pedalKnobWords ("blend", 3.0f));
+
+        // (a file with two sizes: as a pedal it is measured, and played, at the smaller; as an amp sound here, at Full)
+        const auto twoAsAmp = library.addNow (fileOf ("two_sizes"), "Two sizes as an amp sound");
+        o->setProperty ("twoSizesAsPedal", pedal["two"].pedal.cost);
+        o->setProperty ("twoSizesAsAmp", twoAsAmp.costPercent);
+        o->setProperty ("twoSizesAmpOk", twoAsAmp.ok);
+
+        const auto unity = pedal["unity"].pedal.id, flip = pedal["flip"].pedal.id, offset = pedal["offset"].pedal.id;
+        const auto pa = pedal["a"].pedal.id, pb = pedal["b"].pedal.id, two = pedal["two"].pedal.id;
+        const String boost (boostId);
+
+        //----------------------------------------------------------------------
+        // 13b. The parameters: thirty, the pool's fifteen hidden until a pedal stands in their place.
+        {
+            Rig rig (library);
+            rig.settle (1);
+            auto q = new DynamicObject();
+            StringArray ids, shownAtStart, groups;
+
+            for (auto* p : rig.p.getParameters())
+                if (auto* r = dynamic_cast<RangedAudioParameter*> (p))
+                {
+                    ids.add (r->getParameterID());
+
+                    if (r->isAutomatable())
+                        shownAtStart.add (r->getParameterID());
+                }
+
+            const auto groupOf = [&rig] (RangedAudioParameter* r)
+            {
+                StringArray path;
+
+                for (auto* g : rig.p.getParameterTree().getGroupsForParameter (r))
+                    if (g->getName().isNotEmpty())
+                        path.add (g->getName());
+
+                return path.joinIntoString (" / ");
+            };
+            const auto shownNow = [&rig]
+            {
+                StringArray shown;
+
+                for (auto* p : rig.p.getParameters())
+                    if (auto* r = dynamic_cast<RangedAudioParameter*> (p); r != nullptr && r->isAutomatable())
+                        shown.add (r->getParameterID());
+
+                return shown.joinIntoString (",");
+            };
+
+            q->setProperty ("ids", ids.joinIntoString (","));
+            q->setProperty ("count", ids.size());
+            q->setProperty ("shownAtStart", shownAtStart.joinIntoString (","));
+            q->setProperty ("boostGroup", groupOf (byId (rig.p, "boostOn")));
+            q->setProperty ("emptyGroup", groupOf (byId (rig.p, "p1On")));
+            Array<var> shapes;
+            shapes.add (rig.p.shape());
+
+            // (a pedal put on by a person: on, at rest; Green Drive has Drive and Tone, no Blend)
+            set (byId (rig.p, "drive"), 8.0f);
+            set (byId (rig.p, "tight"), 6.0f);
+            set (byId (rig.p, "boostOn"), 1.0f);
+            const auto first = rig.p.setBoard ({ boost, pa });
+            settleBoard (rig);
+            shapes.add (rig.p.shape());
+            const auto e = entryOf (rig, pa);
+            q->setProperty ("putOnOk", first.ok);
+            q->setProperty ("place", e.place);
+            q->setProperty ("shownWithA", shownNow());
+            q->setProperty ("groupWithA", groupOf (dynamic_cast<RangedAudioParameter*> (e.on)));
+            q->setProperty ("onAtRest", String (valueOf (e.on), 0) + " " + String (valueOf (e.drive), 2) + " " + String (valueOf (e.tone), 2) + " " + String (valueOf (e.level), 2));
+            q->setProperty ("blendHiddenAtRest", e.blend == nullptr && approximatelyEqual (valueOf (byId (rig.p, "p" + String (e.place + 1) + "Blend")), 10.0f));
+            q->setProperty ("stateWithA", stateOf (e));
+
+            // (swapped for one with as many knobs: the same parameters under another name)
+            set (e.drive, 7.0f);
+            rig.p.setBoard ({ boost, pb });
+            settleBoard (rig);
+            shapes.add (rig.p.shape());
+            q->setProperty ("groupWithB", groupOf (dynamic_cast<RangedAudioParameter*> (entryOf (rig, pb).on)));
+            q->setProperty ("swappedInAtRest", String (valueOf (entryOf (rig, pb).on), 0) + " " + String (valueOf (entryOf (rig, pb).drive), 2));
+
+            // (moved: the order changes, the place and the list of parameters do not)
+            rig.p.setBoard ({ boost, pb, pa });
+            settleBoard (rig);
+            shapes.add (rig.p.shape());
+            const auto placeB = entryOf (rig, pb).place;
+            set (entryOf (rig, pb).tone, 3.0f);
+            rig.p.setBoard ({ pa, boost, pb });
+            settleBoard (rig);
+            shapes.add (rig.p.shape());
+            q->setProperty ("movedKeepsPlaceAndKnobs", entryOf (rig, pb).place == placeB && approximatelyEqual (valueOf (entryOf (rig, pb).tone), 3.0f));
+            q->setProperty ("orderAfterMove", idsOf (rig));
+
+            // (the Boost taken off: its three hidden, its switch off; put back: on, Drive and Tight as they were)
+            rig.p.setBoard ({ pa, pb });
+            settleBoard (rig);
+            shapes.add (rig.p.shape());
+            q->setProperty ("shownWithoutBoost", shownNow());
+            q->setProperty ("boostOffTheBoard", String (valueOf (byId (rig.p, "boostOn")), 0) + " " + String (valueOf (byId (rig.p, "drive")), 2) + " " + String (valueOf (byId (rig.p, "tight")), 2));
+            rig.p.setBoard ({ pa, pb, boost });
+            settleBoard (rig);
+            shapes.add (rig.p.shape());
+            q->setProperty ("boostPutBack", String (valueOf (byId (rig.p, "boostOn")), 0) + " " + String (valueOf (byId (rig.p, "drive")), 2) + " " + String (valueOf (byId (rig.p, "tight")), 2));
+            q->setProperty ("orderWithBoostLast", idsOf (rig));
+
+            // (its maker takes Tone off Red Fuzz and names it again: the knob goes to rest and is hidden, here and now)
+            auto changed = library.findPedal (pb)->look;
+            changed.tone = false;
+            changed.name = "Red Fuzz II";
+            library.updatePedal (pb, changed);
+            shapes.add (rig.p.shape());
+            q->setProperty ("knobTakenOff", entryOf (rig, pb).tone == nullptr && approximatelyEqual (valueOf (byId (rig.p, "p" + String (placeB + 1) + "Tone")), 5.0f)
+                                            && ! byId (rig.p, "p" + String (placeB + 1) + "Tone")->isAutomatable());
+            q->setProperty ("groupRenamed", groupOf (dynamic_cast<RangedAudioParameter*> (entryOf (rig, pb).on)));
+            changed.tone = true;
+            changed.name = "Red Fuzz";
+            library.updatePedal (pb, changed);
+            shapes.add (rig.p.shape());
+            q->setProperty ("shapes", shapes);
+
+            // (what setBoard refuses, with nothing changed)
+            const auto before = idsOf (rig);
+            const auto boards = rig.p.boardsTaken();
+            q->setProperty ("refusedFour", rig.p.setBoard ({ boost, pa, pb, unity, flip }).error);
+            q->setProperty ("refusedTwice", rig.p.setBoard ({ boost, pa, pa }).error);
+            q->setProperty ("refusedUnknown", rig.p.setBoard ({ boost, String::repeatedString ("9a", 32) }).error);
+            q->setProperty ("refusedBoostTwice", rig.p.setBoard ({ boost, boost }).error);
+            settleBoard (rig);
+            q->setProperty ("refusedChangesNothing", idsOf (rig) == before && rig.p.boardsTaken() == boards);
+            q->setProperty ("latency", rig.p.getLatencySamples());
+            o->setProperty ("parameters", var (q));
+        }
+
+        //----------------------------------------------------------------------
+        // 13c. Each knob, on a pedal that changes nothing (one weight, 1), with no amp sound after it: what the knobs
+        //      do is then all there is to hear. And on one that turns the signal over (one weight, -1).
+        {
+            Rig rig (library);
+            rig.settle (1);
+            set (byId (rig.p, "gateOn"), 0.0f);
+            rig.play (0.3, 0.0f);
+            auto k = new DynamicObject();
+            const auto ref200 = levelAt (rig, 200.0), ref240 = levelAt (rig, 240.0), ref8k = levelAt (rig, 8000.0);
+            rig.p.setBoard ({ boost, unity });
+            settleBoard (rig);
+            auto e = entryOf (rig, unity);
+            k->setProperty ("atRest240", dB (levelAt (rig, 240.0), ref240));
+            k->setProperty ("atRest200", dB (levelAt (rig, 200.0), ref200));
+            k->setProperty ("atRest8k", dB (levelAt (rig, 8000.0), ref8k));
+            const auto rest240 = levelAt (rig, 240.0), rest200 = levelAt (rig, 200.0), rest8k = levelAt (rig, 8000.0);
+
+            for (const auto& [name, knob] : { std::pair<const char*, RangedAudioParameter*> { "level", e.level }, { "drive", e.drive } })
+            {
+                Array<var> row;
+
+                for (const auto value : { 0.0f, 2.5f, 5.0f, 7.5f, 10.0f })
+                {
+                    set (knob, value);
+                    row.add (dB (levelAt (rig, 240.0), rest240));
+                }
+
+                set (knob, 5.0f);
+                k->setProperty (name, row);
+            }
+
+            Array<var> tone200, tone8k;
+
+            for (const auto value : { 0.0f, 5.0f, 10.0f })
+            {
+                set (e.tone, value);
+                tone200.add (dB (levelAt (rig, 200.0), rest200));
+                tone8k.add (dB (levelAt (rig, 8000.0), rest8k));
+            }
+
+            set (e.tone, 5.0f);
+            k->setProperty ("tone200", tone200);
+            k->setProperty ("tone8k", tone8k);
+
+            // (Blend, and which way up what comes out is: +1 as the input, -1 turned over)
+            const auto blendOf = [&] (const String& id, const char* levels, const char* ways)
+            {
+                rig.p.setBoard ({ boost, id });
+                settleBoard (rig);
+                const auto entry = entryOf (rig, id);
+                Array<var> row, way;
+
+                for (const auto value : { 0.0f, 5.0f, 10.0f })
+                {
+                    set (entry.blend, value);
+                    sine (rig, 240.0, 0.25);
+                    std::vector<float> out, in;
+                    sine (rig, 240.0, 0.25, &out, &in);
+                    auto xy = 0.0, xx = 0.0, yy = 0.0;
+
+                    for (size_t i = 0; i < out.size(); ++i)
+                    {
+                        xy += (double) in[i] * out[i];
+                        xx += (double) in[i] * in[i];
+                        yy += (double) out[i] * out[i];
+                    }
+
+                    row.add (dB (rmsOf (out, 0, out.size()), ref240));
+                    way.add (xy / std::sqrt (xx * yy + 1.0e-30));
+                }
+
+                set (entry.blend, 10.0f);
+                k->setProperty (levels, row);
+                k->setProperty (ways, way);
+            };
+            blendOf (unity, "blendUnity", "wayUnity");
+            blendOf (flip, "blendFlip", "wayFlip");
+
+            // (a file with an offset: none comes out)
+            rig.p.setBoard ({ boost, offset });
+            settleBoard (rig);
+            rig.play (1.0, 0.0f);
+            std::vector<float> still;
+            rig.play (0.25, 0.0f, &still);
+            k->setProperty ("offsetLeft", std::abs (std::accumulate (still.begin(), still.end(), 0.0) / (double) still.size()));
+            k->setProperty ("badBlocks", rig.p.badBlocks());
+            o->setProperty ("knobs", var (k));
+        }
+
+        //----------------------------------------------------------------------
+        // 13d. Off is "not there", bit for bit; the footswitch; a pedal that is off stops costing; the starting board
+        //      come back to is the amp as it was. Through an amp sound and a cab, the Boost on.
+        const auto setUp = [&] (Rig& rig)
+        {
+            rig.p.setAmpSound (a2);
+            rig.p.setCab (cab);
+            set (byId (rig.p, "boostOn"), 1.0f);
+            set (byId (rig.p, "drive"), 7.0f);
+            set (byId (rig.p, "tight"), 6.0f);
+            rig.settle (3);
+        };
+        {
+            Rig plain (library), other (library);
+            setUp (plain);
+            setUp (other);
+            auto f = new DynamicObject();
+            const auto alive = modelsAlive();
+            const auto x = fromRest (plain, 1.0, 0.2f);
+            other.p.setBoard ({ boost, pa });
+            settleBoard (other);
+            f->setProperty ("aliveWithAPedal", aliveSoon (alive + 1) - alive);
+            const auto on = fromRest (other, 1.0, 0.2f);
+            f->setProperty ("onIsHeard", printOf (on) != printOf (x));
+            f->setProperty ("rmsPlain", rmsOf (x, 0, x.size()));
+            f->setProperty ("rmsWithPedal", rmsOf (on, 0, on.size()));
+
+            // (switched off under the tone: the fade, then 8192 samples of silence through the model, then nothing)
+            auto e = entryOf (other, pa);
+            other.play (0.5, 0.2f);
+            const auto piecesOn = other.p.pedalPiecesRun();
+            other.play (1.0, 0.2f);
+            f->setProperty ("piecesInASecondOn", other.p.pedalPiecesRun() - piecesOn);
+            std::vector<float> out;
+            other.play (0.3, 0.2f, &out);
+            const auto at = out.size();
+            const auto piecesOff = other.p.pedalPiecesRun();
+            set (e.on, 0.0f);
+            other.play (1.0, 0.2f, &out);
+            f->setProperty ("piecesAfterOff", other.p.pedalPiecesRun() - piecesOff);
+            const auto piecesLater = other.p.pedalPiecesRun();
+            other.play (1.0, 0.2f, &out);
+            f->setProperty ("piecesASecondLater", other.p.pedalPiecesRun() - piecesLater);
+            auto heardOff = changeHeard (out, at);
+            f->setProperty ("switchedOff", var (heardOff.get()));
+            const auto off = fromRest (other, 1.0, 0.2f);
+            f->setProperty ("offIsNotThere", printOf (off) == printOf (x));
+            f->setProperty ("printPlain", printOf (x));
+            f->setProperty ("printOff", printOf (off));
+
+            // (on again under the tone, from rest)
+            out.clear();
+            other.play (0.3, 0.2f, &out);
+            const auto atOn = out.size();
+            set (e.on, 1.0f);
+            other.play (1.0, 0.2f, &out);
+            auto heardOn = changeHeard (out, atOn);
+            f->setProperty ("switchedOn", var (heardOn.get()));
+            const auto onAgain = fromRest (other, 1.0, 0.2f);
+            f->setProperty ("onAgainIsTheSame", printOf (onAgain) == printOf (on));
+
+            // (the board every amp starts with, come back to: the amp as it was, and the pedal's model freed)
+            other.p.setBoard ({ boost });
+            settleBoard (other);
+            const auto back = fromRest (other, 1.0, 0.2f);
+            f->setProperty ("startingBoardAgain", printOf (back) == printOf (x));
+            f->setProperty ("aliveBackAtStart", aliveSoon (alive) - alive);
+            f->setProperty ("writesNoBoard", ! textOf (other.p).contains ("<Board"));
+            f->setProperty ("badBlocks", plain.p.badBlocks() + other.p.badBlocks());
+            o->setProperty ("footswitch", var (f));
+        }
+
+        //----------------------------------------------------------------------
+        // 13e. The order is heard, and is the same on every run.
+        {
+            auto d = new DynamicObject();
+            const auto printWith = [&] (const StringArray& ids, bool boostOn = true)
+            {
+                Rig rig (library);
+                setUp (rig);
+                rig.p.setBoard (ids);
+                settleBoard (rig);
+
+                for (const auto& id : { pa, pb })
+                    if (const auto e = entryOf (rig, id); e.on != nullptr)
+                    {
+                        set (e.drive, 8.0f);
+                        set (e.level, 7.0f);
+                    }
+
+                if (! boostOn && byId (rig.p, "boostOn")->isAutomatable())
+                    set (byId (rig.p, "boostOn"), 0.0f);
+
+                return printOf (fromRest (rig, 0.5, 0.2f));
+            };
+            const auto ab = printWith ({ boost, pa, pb }), ba = printWith ({ boost, pb, pa });
+            d->setProperty ("abThenBaDiffer", ab != ba);
+            d->setProperty ("abAgain", printWith ({ boost, pa, pb }) == ab);
+            d->setProperty ("baAgain", printWith ({ boost, pb, pa }) == ba);
+            const auto boostFirst = printWith ({ boost, pa }), boostLast = printWith ({ pa, boost });
+            d->setProperty ("boostBeforeAndAfterDiffer", boostFirst != boostLast);
+            d->setProperty ("boostLastAgain", printWith ({ pa, boost }) == boostLast);
+            // (the Boost off the board is the Boost switched off)
+            d->setProperty ("boostOffTheBoardIsBoostOff", printWith ({ pa }) == printWith ({ boost, pa }, false));
+            d->setProperty ("prints", ab + " " + ba + " " + boostFirst + " " + boostLast);
+            o->setProperty ("order", var (d));
+        }
+
+        //----------------------------------------------------------------------
+        // 13f. Every switch and knob of two pedals thrown end to end while a tone plays: no click.
+        {
+            Rig rig (library);
+            setUp (rig);
+            rig.p.setBoard ({ boost, pa, unity });
+            settleBoard (rig);
+            Array<var> moved;
+            std::vector<float> out;
+            heapCalls = 0;
+
+            for (const auto& id : { pa, unity })
+            {
+                const auto e = entryOf (rig, id);
+
+                for (const auto& [name, q] : { std::pair<const char*, RangedAudioParameter*> { "On", e.on }, { "Drive", e.drive }, { "Tone", e.tone }, { "Blend", e.blend }, { "Level", e.level } })
+                {
+                    if (q == nullptr)
+                        continue;
+
+                    auto worst = 0.0;
+                    out.clear();
+                    rig.play (0.3, 0.2f, &out);
+
+                    for (const auto value : { 1.0f, 0.0f, 1.0f, 0.0f, q == e.on ? 1.0f : q->getDefaultValue() })
+                    {
+                        const auto at = out.size();
+                        q->setValueNotifyingHost (value);
+                        rig.play (0.45, 0.2f, &out);
+                        const auto steady = jmax (stepOf (out, at - 2400, at), stepOf (out, out.size() - 2400, out.size()));
+                        worst = jmax (worst, stepOf (out, at, at + 7200) / (steady + 1.0e-7));
+                    }
+
+                    auto m = new DynamicObject();
+                    m->setProperty ("name", (id == pa ? "Green Drive " : "Unity ") + String (name));
+                    m->setProperty ("worstStepRatio", worst);
+                    m->setProperty ("finite", allFinite (out));
+                    moved.add (var (m));
+                }
+            }
+
+            o->setProperty ("thrown", moved);
+            o->setProperty ("thrownHeapCalls", (int) heapCalls.load());
+            o->setProperty ("thrownBadBlocks", rig.p.badBlocks());
+        }
+
+        //----------------------------------------------------------------------
+        // 13g. The board changed while a tone plays: one dip each time, as an amp sound's; nothing on the heap in the
+        //      audio thread; an amp sound and a board together are one dip; of twenty requests the last plays.
+        {
+            Rig rig (library);
+            setUp (rig);
+            Array<var> changes;
+            const auto alive = modelsAlive();
+            const auto change = [&] (const String& what, const StringArray& ids, const String& ampToo = {})
+            {
+                std::vector<float> out;
+                rig.play (0.3, 0.2f, &out);
+                const auto at = out.size();
+                const auto dips = rig.p.dipsDone(), boards = rig.p.boardsTaken(), swaps = rig.p.swapsDone();
+                heapCalls = 0;
+                const auto start = Time::getMillisecondCounterHiRes();
+
+                if (ampToo.isNotEmpty())
+                    rig.p.setAmpSound (ampToo);
+
+                const auto answer = rig.p.setBoard (ids);
+                auto took = -1.0;
+
+                while (rig.p.boardsTaken() == boards && Time::getMillisecondCounterHiRes() - start < 8000.0)
+                {
+                    rig.run (64, 0.2f, &out);
+                    Thread::sleep (1);
+                }
+
+                took = Time::getMillisecondCounterHiRes() - start;
+                settleBoard (rig, 0.2f, &out);
+                rig.play (0.4, 0.2f, &out);
+                auto h = changeHeard (out, at);
+                h->setProperty ("what", what);
+                h->setProperty ("ok", answer.ok);
+                h->setProperty ("dips", rig.p.dipsDone() - dips);
+                h->setProperty ("boards", rig.p.boardsTaken() - boards);
+                h->setProperty ("swaps", rig.p.swapsDone() - swaps);
+                h->setProperty ("heapCalls", (int) heapCalls.load());
+                h->setProperty ("requestToDipMs", took);
+                h->setProperty ("order", idsOf (rig));
+                h->setProperty ("badBlocks", rig.p.badBlocks());
+                changes.add (var (h.get()));
+            };
+            change ("a pedal added", { boost, pa });
+            change ("a second added", { boost, pa, pb });
+            change ("moved", { pb, boost, pa });
+            change ("one swapped for another", { pb, boost, unity });
+            change ("one taken off", { boost, unity });
+            change ("three at once", { pa, pb, two, boost });
+            change ("the Boost taken off", { pa, pb, two });
+            change ("an amp sound and a board together", { boost, pa }, a2b);
+            change ("back to the starting board", { boost });
+            o->setProperty ("changes", changes);
+            o->setProperty ("aliveAfterChanges", aliveSoon (alive) - alive);
+
+            // (twenty requests in a second: each a whole other board)
+            const auto boards = rig.p.boardsTaken(), dips = rig.p.dipsDone();
+            heapCalls = 0;
+            std::vector<float> out;
+
+            for (int i = 0; i < 20; ++i)
+            {
+                rig.p.setBoard (i % 4 == 0 ? StringArray { boost, pa } : i % 4 == 1 ? StringArray { pb, boost, pa } : i % 4 == 2 ? StringArray { unity, pb } : StringArray { boost, two, unity, pa });
+
+                for (int b = 0; b < 12; ++b)
+                {
+                    rig.run (64, 0.2f, &out);
+                    Thread::sleep (4);
+                }
+            }
+
+            settleBoard (rig, 0.2f, &out);
+            auto t = new DynamicObject();
+            t->setProperty ("order", idsOf (rig));
+            t->setProperty ("boardsTaken", rig.p.boardsTaken() - boards);
+            t->setProperty ("dips", rig.p.dipsDone() - dips);
+            t->setProperty ("heapCalls", (int) heapCalls.load());
+            t->setProperty ("finite", allFinite (out));
+            t->setProperty ("alive", aliveSoon (alive + 3) - alive);   // (the last board has three pedals)
+            t->setProperty ("badBlocks", rig.p.badBlocks());
+            Rig fresh (library);
+            setUp (fresh);
+            fresh.p.setAmpSound (a2b);
+            fresh.p.setBoard ({ boost, two, unity, pa });
+            fresh.settle (fresh.p.swapsDone() + 1);
+            settleBoard (fresh);
+            t->setProperty ("lastPlays", printOf (fromRest (rig, 0.5, 0.2f)) == printOf (fromRest (fresh, 0.5, 0.2f)));
+            o->setProperty ("twenty", var (t));
+        }
+
+        //----------------------------------------------------------------------
+        // 13h. Three pedals of each kind that plays live, all on, their knobs off their rest, in blocks of 1 to 4096:
+        //      nothing on the heap in the audio thread. And what such a board costs, for one amp and for six.
+        {
+            Array<var> kinds;
+
+            for (const auto& kind : StringArray { "a1", "a2", "lstm", "linear", "chain" })
+            {
+                auto q = new DynamicObject();
+                StringArray ids;
+                auto costs = 0.0;
+                auto allOk = true;
+
+                for (int n = 1; n <= 3; ++n)
+                {
+                    const auto thisOne = library.addPedalNow (fileOf (kind + "_" + String (n)), look (kind + " " + String (n), "drive,tone,blend"));
+                    allOk = allOk && thisOne.ok;
+                    ids.add (thisOne.pedal.id);
+                    costs += thisOne.pedal.cost;
+                }
+
+                q->setProperty ("kind", kind);
+                q->setProperty ("added", allOk);
+                q->setProperty ("costsAddedUp", costs);
+                const auto dress = [&] (Rig& rig)
+                {
+                    rig.p.setAmpSound (a2);
+                    rig.p.setCab (cab);
+                    rig.settle (2);
+                    const auto answer = rig.p.setBoard ({ ids[0], boost, ids[1], ids[2] });
+                    settleBoard (rig);
+
+                    for (const auto& e : rig.p.board())
+                        if (! e.boost)
+                        {
+                            set (e.drive, 6.5f);
+                            set (e.tone, 7.0f);
+                            set (e.blend, 6.0f);
+                            set (e.level, 5.5f);
+                        }
+
+                    rig.play (0.3, 0.2f);
+                    return answer.ok;
+                };
+
+                {
+                    Rig rig (library);
+                    q->setProperty ("onTheBoard", dress (rig));
+                    std::vector<float> out;
+                    heapCalls = 0;
+
+                    for (int round = 0; round < 3; ++round)
+                        for (const auto size : { 1, 2, 7, 63, 64, 65, 100, 512, 1000, 4096 })
+                            rig.run (size, 0.2f, &out);
+
+                    q->setProperty ("heapCalls", (int) heapCalls.load());
+                    q->setProperty ("finite", allFinite (out));
+                    q->setProperty ("rms", rmsOf (out, 0, out.size()));
+                    q->setProperty ("badBlocks", rig.p.badBlocks());
+                    q->setProperty ("latency", rig.p.getLatencySamples());
+                    String states;
+
+                    for (const auto& e : rig.p.board())
+                        states << stateOf (e) << ' ';
+
+                    q->setProperty ("states", states.trim());
+
+                    // (from a board's request to its dip: the loader reads and sizes all three again)
+                    const auto boards = rig.p.boardsTaken();
+                    const auto start = Time::getMillisecondCounterHiRes();
+                    rig.p.setBoard ({ boost, ids[2], ids[1], ids[0] });
+
+                    while (rig.p.boardsTaken() == boards && Time::getMillisecondCounterHiRes() - start < 8000.0)
+                    {
+                        rig.run (64, 0.2f);
+                        Thread::sleep (1);
+                    }
+
+                    q->setProperty ("requestToDipMs", Time::getMillisecondCounterHiRes() - start);
+                }
+
+                for (const auto instances : { 1, 6 })
+                {
+                    OwnedArray<Rig> rigs;
+
+                    for (int i = 0; i < instances; ++i)
+                        dress (*rigs.add (new Rig (library)));
+
+                    auto best = 1.0e9, worst = 0.0;
+                    long heap = 0;
+
+                    for (int rep = 0; rep < 5; ++rep)
+                    {
+                        std::vector<double> times;
+                        heapCalls = 0;
+
+                        for (int b = 0; b < 750; ++b)
+                        {
+                            auto all = 0.0;
+
+                            for (auto* r : rigs)
+                            {
+                                r->run (64, 0.2f);
+                                all += r->lastSeconds;
+                            }
+
+                            times.push_back (all * 1.0e6);
+                        }
+
+                        heap += heapCalls.load();
+                        std::sort (times.begin(), times.end());
+                        worst = jmax (worst, times.back());
+                        best = jmin (best, times[times.size() / 2]);
+                    }
+
+                    const String key (instances == 1 ? "one" : "six");
+                    q->setProperty (key + "MedianMicros", best);
+                    q->setProperty (key + "WorstMicros", worst);
+                    q->setProperty (key + "HeapCalls", (int) heap);
+                }
+
+                kinds.add (var (q));
+
+                for (const auto& id : ids)
+                    library.removePedal (id);
+            }
+
+            o->setProperty ("kinds", kinds);
+        }
+
+        //----------------------------------------------------------------------
+        // 13i. The band's room: amp sounds are counted and always played; pedals are played while there is room.
+        {
+            auto r = new DynamicObject();
+            Rig one (library), another (library);
+            one.settle (1);
+            another.settle (1);
+            const auto empty = library.room().used;
+            one.p.setAmpSound (a2);
+            one.settle (2);
+            const auto withAmp = library.room().used;
+            set (byId (one.p, "transpose"), -2.0f);
+            const auto withTranspose = library.room().used;
+            set (byId (one.p, "transpose"), 0.0f);
+            one.p.setBoard ({ boost, pa });
+            settleBoard (one);
+            const auto withPedal = library.room().used;
+            set (entryOf (one, pa).on, 0.0f);
+            r->setProperty ("empty", empty);
+            r->setProperty ("ampSound", withAmp - empty);
+            r->setProperty ("ampSoundCost", library.find (a2)->cost);
+            r->setProperty ("transpose", withTranspose - withAmp);
+            r->setProperty ("pedal", withPedal - withAmp);
+            r->setProperty ("pedalCost", library.findPedal (pa)->cost);
+            r->setProperty ("offStillCounts", library.room().used - withAmp);
+            set (entryOf (one, pa).on, 1.0f);
+
+            // (no room for one more: put on by a person, the board does not change and the answer says why)
+            library.setRoomLimitForTest (withPedal + 0.5 * library.findPedal (pb)->cost);
+            const auto before = idsOf (one);
+            const auto boards = one.p.boardsTaken();
+            const auto can = one.p.canAdd (pb);
+            const auto refused = one.p.setBoard ({ boost, pa, pb });
+            settleBoard (one);
+            r->setProperty ("refusedOk", refused.ok);
+            r->setProperty ("refused", refused.error);
+            r->setProperty ("refusedNeeds", refused.needs);
+            r->setProperty ("refusedFree", refused.free);
+            r->setProperty ("canAddSaysTheSame", ! can.ok && can.error == refused.error);
+            r->setProperty ("refusedChangesNothing", idsOf (one) == before && one.p.boardsTaken() == boards);
+            // (one swapped for another of the same cost fits: what the one leaving takes is given back first)
+            const auto swap = one.p.setBoard ({ boost, pb });
+            settleBoard (one);
+            r->setProperty ("swapOk", swap.ok);
+            one.p.setBoard ({ boost, pa });
+            settleBoard (one);
+
+            // (brought by settings where there is no room: it stays on the board, passed by, and says so)
+            MemoryBlock settings;
+            {
+                library.setRoomLimitForTest (1.0e9);
+                Rig donor (library);
+                donor.settle (1);
+                donor.p.setBoard ({ boost, pb });
+                settleBoard (donor);
+                set (entryOf (donor, pb).drive, 7.5f);
+                donor.p.getStateInformation (settings);
+            }
+            library.setRoomLimitForTest (library.room().used + 0.5 * library.findPedal (pb)->cost);
+            another.p.setStateInformation (settings.getData(), (int) settings.getSize());
+            settleBoard (another);
+            const auto pieces = another.p.pedalPiecesRun();
+            another.play (0.5, 0.2f);
+            MemoryBlock writtenBack;
+            another.p.getStateInformation (writtenBack);
+            r->setProperty ("broughtStates", idsOf (another).replace (pb.substring (0, 6), "b") + ": " + stateOf (entryOf (another, pb)));
+            r->setProperty ("broughtStatus", another.p.status());
+            r->setProperty ("broughtIsPassedBy", another.p.pedalPiecesRun() - pieces);
+            r->setProperty ("broughtWrittenBackTheSame", writtenBack == settings);
+            r->setProperty ("broughtKnobKept", valueOf (entryOf (another, pb).drive));
+            // (room appears: nothing by itself; when asked again, it plays)
+            library.setRoomLimitForTest (1.0e9);
+            another.play (0.3, 0.2f);
+            r->setProperty ("roomAloneChangesNothing", stateOf (entryOf (another, pb)));
+            another.p.tryBoardAgain();
+            settleBoard (another);
+            const auto piecesThen = another.p.pedalPiecesRun();
+            another.play (0.5, 0.2f);
+            r->setProperty ("askedAgain", stateOf (entryOf (another, pb)));
+            r->setProperty ("askedAgainPlays", another.p.pedalPiecesRun() - piecesThen);
+            r->setProperty ("askedAgainStatus", another.p.status());
+
+            // (room once given is kept, and an amp sound is never refused: the band is then over, and says so)
+            library.setRoomLimitForTest (0.5);
+            another.p.setAmpSound (a2b);
+            another.settle (another.p.swapsDone() + 1);
+            std::vector<float> heard;
+            another.play (0.3, 0.2f, &heard);
+            r->setProperty ("overFull", library.overFull());
+            r->setProperty ("ampSoundPlaysAnyway", rmsOf (heard, 0, heard.size()));
+            r->setProperty ("roomKept", stateOf (entryOf (another, pb)) + " " + stateOf (entryOf (one, pa)));
+            library.setRoomLimitForTest (1.0e9);
+
+            // (an amp sound whose cost was never measured counts as 3)
+            const auto aside = folder.getChildFile ("unmeasured").getChildFile ("Amps");
+            aside.createDirectory();
+            library.fileOf (*library.find (a2)).copyFileTo (aside.getChildFile (a2 + ".nam"));
+            Library bare (aside);
+            r->setProperty ("unmeasuredCountsAs", bare.costOf (a2));
+            r->setProperty ("limitAtStart", bare.room().limit);
+            o->setProperty ("room", var (r));
+        }
+
+        //----------------------------------------------------------------------
+        // 13j. The settings, and presets.
+        {
+            auto s = new DynamicObject();
+            Rig one (library), rigTwo (library);
+            setUp (one);
+            rigTwo.settle (1);
+            const auto old = textOf (one.p);   // (the starting board: as settings were before boards)
+            s->setProperty ("startingBoardWritesNone", ! old.contains ("<Board") && ! old.contains ("p1On"));
+            one.p.setBoard ({ pb, boost, pa, unity });
+            settleBoard (one);
+            set (entryOf (one, pb).drive, 7.25f);
+            set (entryOf (one, pb).tone, 3.5f);
+            set (entryOf (one, pb).level, 6.0f);
+            set (entryOf (one, pa).on, 0.0f);
+            set (entryOf (one, unity).blend, 4.0f);
+            MemoryBlock a, b, c;
+            one.p.getStateInformation (a);
+            rigTwo.p.setStateInformation (a.getData(), (int) a.getSize());
+            rigTwo.p.getStateInformation (b);
+            rigTwo.settle (3);
+            settleBoard (rigTwo);
+            const auto boards = rigTwo.p.boardsTaken(), swaps = rigTwo.p.swapsDone(), dips = rigTwo.p.dipsDone();
+            rigTwo.p.setStateInformation (a.getData(), (int) a.getSize());
+            rigTwo.play (0.3, 0.2f);
+            rigTwo.p.getStateInformation (c);
+            s->setProperty ("text", textOf (one.p));
+            s->setProperty ("thereAndBack", a == b && a == c);
+            s->setProperty ("orderKept", idsOf (rigTwo) == idsOf (one));
+            s->setProperty ("handedBackLoadsNothing", rigTwo.p.boardsTaken() == boards && rigTwo.p.swapsDone() == swaps && rigTwo.p.dipsDone() == dips && ! rigTwo.p.isLoading());
+            one.p.reset();
+            rigTwo.p.reset();
+            s->setProperty ("soundsTheSame", printOf (fromRest (one, 0.5, 0.2f)) == printOf (fromRest (rigTwo, 0.5, 0.2f)));
+
+            // (a preset is the band's sound: it holds the board, and not the player's own levels and tuning)
+            auto pr = new DynamicObject();
+            int index = -2;
+            bool edited = true;
+            pr->setProperty ("saved", savePreset (one.p, "With pedals"));
+            const auto presetText = presetFolder().getChildFile ("With pedals.xml").loadFileAsString();
+            pr->setProperty ("holdsTheBoard", presetText.contains ("<Board") && presetText.contains (pb) && ! presetText.contains ("transpose=") && ! presetText.contains ("output="));
+            const auto list = presetFiles();
+            presetStatus (one.p, list, index, edited);
+            pr->setProperty ("onIt", index >= 0 && ! edited);
+            set (entryOf (one, pb).tone, 8.0f);
+            presetStatus (one.p, list, index, edited);
+            pr->setProperty ("editedAfterAPedalsKnob", index >= 0 && edited);
+            set (entryOf (one, pb).tone, 3.5f);
+            one.p.setBoard ({ boost, pb, pa, unity });
+            settleBoard (one);
+            presetStatus (one.p, list, index, edited);
+            pr->setProperty ("editedAfterAMove", index >= 0 && edited);
+            Rig three (library);
+            three.settle (1);
+            set (byId (three.p, "transpose"), -3.0f);
+            set (byId (three.p, "output"), -4.0f);
+            pr->setProperty ("loaded", loadPreset (three.p, presetFolder().getChildFile ("With pedals.xml")));
+            three.settle (3);
+            settleBoard (three);
+            pr->setProperty ("bringsItsBoard", idsOf (three) == idsOf (rigTwo));
+            pr->setProperty ("leavesThePlayersOwn", String (valueOf (byId (three.p, "transpose")), 0) + " " + String (valueOf (byId (three.p, "output")), 1));
+            presetStatus (three.p, list, index, edited);
+            pr->setProperty ("loadedIsOnIt", index >= 0 && ! edited);
+            const auto users = library.pedalUsers (pb);
+            pr->setProperty ("usersOfB", String (users.boards.size()) + " boards; presets: " + users.presets.joinIntoString (","));
+            s->setProperty ("preset", var (pr));
+
+            // (settings from before boards, given to an amp with pedals: the pedals come off, and they are written
+            //  back the same bytes)
+            const auto oldXml = parseXML (old);
+            rigTwo.p.setState (*oldXml);
+            settleBoard (rigTwo);
+            s->setProperty ("noBoardTakesThePedalsOff", idsOf (rigTwo) == "boost" && textOf (rigTwo.p) == old);
+            s->setProperty ("thenAllHidden", ! byId (rigTwo.p, "p1On")->isAutomatable() && ! byId (rigTwo.p, "p2Level")->isAutomatable() && ! byId (rigTwo.p, "p3Tone")->isAutomatable());
+
+            // (a board without the Boost: off the board and off, whatever `boostOn` says)
+            auto noBoost = one.p.createState();
+            noBoost->setAttribute ("boostOn", 1);
+            noBoost->getChildByName ("Board")->removeChildElement (noBoost->getChildByName ("Board")->getChildByName ("Boost"), true);
+            rigTwo.p.setState (*noBoost);
+            settleBoard (rigTwo);
+            s->setProperty ("noBoostInTheBoard", ! idsOf (rigTwo).contains ("boost") && valueOf (byId (rigTwo.p, "boostOn")) < 0.5f && ! byId (rigTwo.p, "boostOn")->isAutomatable()
+                                                 && textOf (rigTwo.p).contains ("boostOn=\"0\"") && ! textOf (rigTwo.p).contains ("<Boost"));
+
+            // (a knob the pedal does not have: not written; Green Drive has no Blend, Unity has every knob)
+            const auto written = one.p.createState();
+            String knobsWritten;
+
+            for (auto* e : written->getChildByName ("Board")->getChildWithTagNameIterator ("Pedal"))
+            {
+                knobsWritten << e->getStringAttribute ("name") << ":";
+
+                for (int i = 0; i < e->getNumAttributes(); ++i)
+                    knobsWritten << " " << e->getAttributeName (i);
+
+                knobsWritten << "; ";
+            }
+
+            s->setProperty ("knobsWritten", knobsWritten);
+
+            // (a pedal the band does not have: it keeps its place and its attributes byte for byte, is passed by, and
+            //  plays, as its settings say, once its file is added)
+            const auto late = library.addPedalNow (fileOf ("late"), look ("Late Bloomer", "drive,tone"));
+            Rig donor (library);
+            donor.settle (1);
+            donor.p.setBoard ({ boost, late.pedal.id, pa });
+            settleBoard (donor);
+            set (entryOf (donor, late.pedal.id).drive, 7.25f);
+            set (entryOf (donor, late.pedal.id).tone, 3.5f);
+            set (entryOf (donor, late.pedal.id).level, 6.5f);
+            MemoryBlock kept;
+            donor.p.getStateInformation (kept);
+            const auto keptText = textOf (donor.p);
+            const auto heardWith = printOf (fromRest (donor, 0.5, 0.2f));
+            const auto users2 = library.pedalUsers (late.pedal.id);
+            const auto usedBefore = library.room().used;
+            const auto alive = modelsAlive();
+            const auto dipsBefore = donor.p.dipsDone();
+            auto del = new DynamicObject();
+            del->setProperty ("usersBefore", users2.boards.size());
+            del->setProperty ("refusedBoost", ! library.removePedal (boost));
+            del->setProperty ("refusedUnknown", ! library.removePedal (String::repeatedString ("9a", 32)));
+            library.takeRunning = [] { return true; };
+            del->setProperty ("refusedDuringATake", ! library.removePedal (late.pedal.id) && library.findPedal (late.pedal.id).has_value());
+            library.takeRunning = nullptr;
+            del->setProperty ("removed", library.removePedal (late.pedal.id));
+            settleBoard (donor);
+            del->setProperty ("boardLosesIt", idsOf (donor));
+            del->setProperty ("oneDip", donor.p.dipsDone() - dipsBefore);
+            del->setProperty ("othersKeepTheirs", approximatelyEqual (valueOf (entryOf (donor, pa).level), 5.0f) && stateOf (entryOf (donor, pa)) == "playing");
+            del->setProperty ("roomGivenBack", usedBefore - library.room().used);
+            del->setProperty ("itsCost", late.pedal.cost);
+            del->setProperty ("modelFreed", alive - aliveSoon (alive - 1));
+            del->setProperty ("outOfTheIndex", ! library.findPedal (late.pedal.id) && ! library.pedalFolder().getChildFile ("index.xml").loadFileAsString().contains (late.pedal.id));
+
+            for (int i = 0; i < 200 && library.pedalFile (late.pedal.id).existsAsFile(); ++i)
+                Thread::sleep (10);
+
+            del->setProperty ("fileGone", ! library.pedalFile (late.pedal.id).existsAsFile());
+            s->setProperty ("delete", var (del));
+
+            // (the settings kept aside still name it; brought back, it is in its place, passed by)
+            Rig keeper (library);
+            keeper.settle (1);
+            keeper.p.setStateInformation (kept.getData(), (int) kept.getSize());
+            settleBoard (keeper);
+            MemoryBlock keptBack;
+            keeper.p.getStateInformation (keptBack);
+            auto m = new DynamicObject();
+            m->setProperty ("byteForByte", keptBack == kept && textOf (keeper.p) == keptText);
+            m->setProperty ("order", idsOf (keeper));
+            m->setProperty ("state", stateOf (entryOf (keeper, late.pedal.id)));
+            m->setProperty ("status", keeper.p.status());
+            m->setProperty ("knobsToStartFrom", String (entryOf (keeper, late.pedal.id).drive != nullptr ? "drive " : "") + (entryOf (keeper, late.pedal.id).tone != nullptr ? "tone " : "")
+                                                + (entryOf (keeper, late.pedal.id).blend != nullptr ? "blend" : ""));
+            m->setProperty ("hiddenWhileMissing", ! byId (keeper.p, "p" + String (entryOf (keeper, late.pedal.id).place + 1) + "On")->isAutomatable());
+            const auto passedBy = printOf (fromRest (keeper, 0.5, 0.2f));
+            Rig without (library);
+            without.settle (1);
+            without.p.setBoard ({ boost, pa });
+            settleBoard (without);
+            m->setProperty ("heardWithoutIt", passedBy == printOf (fromRest (without, 0.5, 0.2f)) && passedBy != heardWith);
+            // (the same file added again, as a new pedal: every stored thing that named it plays it again)
+            const auto lateAgain = library.addPedalNow (fileOf ("late"), look ("Late again", "drive,tone"));
+            settleBoard (keeper);
+            m->setProperty ("addedAgain", lateAgain.ok && lateAgain.pedal.id == late.pedal.id);
+            m->setProperty ("stateOnceAdded", stateOf (entryOf (keeper, late.pedal.id)));
+            m->setProperty ("knobsAsItsSettingsSay", String (valueOf (entryOf (keeper, late.pedal.id).drive), 2) + " " + String (valueOf (entryOf (keeper, late.pedal.id).tone), 2) + " "
+                                                     + String (valueOf (entryOf (keeper, late.pedal.id).level), 2) + " " + String (valueOf (entryOf (keeper, late.pedal.id).on), 0));
+            m->setProperty ("playsAgain", printOf (fromRest (keeper, 0.5, 0.2f)) == heardWith);
+            m->setProperty ("statusOnceAdded", keeper.p.status());
+            s->setProperty ("missing", var (m));
+
+            // (deleted while a board that names it is being built, twenty times over)
+            auto race = new DynamicObject();
+            const auto aliveBefore = modelsAlive();
+            auto everOnABoard = 0;
+
+            for (int i = 0; i < 20; ++i)
+            {
+                const auto made2 = library.addPedalNow (fileOf ("late"), look ("Late", "drive"));
+                without.p.setBoard ({ boost, pa, made2.pedal.id });   // (asked for, and not waited for)
+                everOnABoard += without.p.hasOnBoard (made2.pedal.id) ? 1 : 0;
+                keeper.p.setBoard ({ boost });
+                library.removePedal (made2.pedal.id);
+                without.run (64, 0.2f);
+            }
+
+            settleBoard (without);
+            settleBoard (keeper);
+            std::vector<float> after;
+            without.play (0.3, 0.2f, &after);
+
+            for (int i = 0; i < 200 && library.pedalFile (late.pedal.id).existsAsFile(); ++i)
+                Thread::sleep (10);
+
+            race->setProperty ("wasOnTheBoardEachTime", everOnABoard);
+            race->setProperty ("order", idsOf (without));
+            race->setProperty ("finite", allFinite (after) && rmsOf (after, 0, after.size()) > 1.0e-6);
+            race->setProperty ("fileGone", ! library.pedalFile (late.pedal.id).existsAsFile());
+            race->setProperty ("alive", aliveSoon (aliveBefore - 2) - aliveBefore);   // (keeper's board went back to the Boost alone: its two pedals' models are freed; the other amp's board is as it was)
+            race->setProperty ("badBlocks", without.p.badBlocks());
+            race->setProperty ("status", without.p.status());
+            s->setProperty ("deletedWhileBuilt", var (race));
+            o->setProperty ("settings", var (s));
+        }
+
+        //----------------------------------------------------------------------
+        // 13k. A pedal gone wrong (its output is not numbers; put in the folder past the checks), and one of a kind
+        //      that cannot be played: the instrument is heard without it, and it is counted or said.
+        {
+            const auto wildId = String::repeatedString ("cd", 32), heapId = String::repeatedString ("ef", 32);
+            made.getChildFile ("wild.nam").copyFileTo (library.pedalFolder().getChildFile (wildId + ".nam"));
+            made.getChildFile ("convnet.nam").copyFileTo (library.pedalFolder().getChildFile (heapId + ".nam"));
+            const auto indexFile = library.pedalFolder().getChildFile ("index.xml");
+            const auto indexBefore = indexFile.loadFileAsString();
+            indexFile.replaceWithText (indexBefore.replace ("</Pedals>", "<Pedal id=\"" + wildId + "\" name=\"Wild\" knobs=\"\"/><Pedal id=\"" + heapId + "\" name=\"Heap\" knobs=\"\"/></Pedals>"));
+            auto w = new DynamicObject();
+            {
+                Library second (library.folder());
+                second.setRoomLimitForTest (1.0e9);
+                Rig rig (second), plain (second);
+                rig.settle (1);
+                plain.settle (1);
+                const auto clean = fromRest (plain, 0.5, 0.2f);
+                rig.p.setBoard ({ boost, wildId });
+                settleBoard (rig);
+                heapCalls = 0;
+                const auto heard = fromRest (rig, 0.5, 0.2f);
+                w->setProperty ("wildListed", second.findPedal (wildId).has_value());
+                w->setProperty ("wildFinite", allFinite (heard));
+                w->setProperty ("wildHeardAsWithoutIt", printOf (heard) == printOf (clean));
+                w->setProperty ("wildBadBlocks", rig.p.badBlocks());
+                w->setProperty ("wildHeapCalls", (int) heapCalls.load());
+                rig.p.setBoard ({ boost, heapId });
+                settleBoard (rig);
+                heapCalls = 0;
+                const auto heard2 = fromRest (rig, 0.5, 0.2f);
+                w->setProperty ("heapKindState", stateOf (entryOf (rig, heapId)));
+                w->setProperty ("heapKindStatus", rig.p.status());
+                w->setProperty ("heapKindHeardAsWithoutIt", printOf (heard2) == printOf (clean));
+                w->setProperty ("heapKindHeapCalls", (int) heapCalls.load());
+            }
+            indexFile.replaceWithText (indexBefore);
+            library.pedalFolder().getChildFile (wildId + ".nam").deleteFile();
+            library.pedalFolder().getChildFile (heapId + ".nam").deleteFile();
+            o->setProperty ("goneWrong", var (w));
+        }
+
+        //----------------------------------------------------------------------
+        // 13l. A device that is not at 48 kHz, and back: the board is freed and built again.
+        {
+            Rig rig (library), fresh (library);
+            setUp (rig);
+            setUp (fresh);
+            rig.p.setBoard ({ boost, pa, unity });
+            fresh.p.setBoard ({ boost, pa, unity });
+            settleBoard (rig);
+            settleBoard (fresh);
+            auto r = new DynamicObject();
+            const auto alive = modelsAlive();
+            rig.p.prepareToPlay (44100.0, 64);
+            settleBoard (rig);
+            std::vector<float> off;
+            rig.play (0.3, 0.2f, &off);
+            r->setProperty ("status", rig.p.status());
+            r->setProperty ("peakAt44", peakOf (off, 0, off.size()));
+            r->setProperty ("modelsFreedAt44", alive - aliveSoon (alive - 2));   // (the two pedals': in the amp sound's place stands the silent one)
+            r->setProperty ("orderAt44", idsOf (rig));
+            rig.p.prepareToPlay (rate, 64);
+            rig.settle (rig.p.swapsDone() + 1);
+            settleBoard (rig);
+            r->setProperty ("modelsBack", aliveSoon (alive) - alive);
+            r->setProperty ("statesBack", stateOf (entryOf (rig, pa)) + " " + stateOf (entryOf (rig, unity)));
+            r->setProperty ("statusBack", rig.p.status());
+            r->setProperty ("playsAsBefore", printOf (fromRest (rig, 0.5, 0.2f)) == printOf (fromRest (fresh, 0.5, 0.2f)));
+
+            // (an amp with pedals and no amp sound says the rate too)
+            Rig bare (library);
+            bare.settle (1);
+            bare.p.setBoard ({ boost, pa });
+            settleBoard (bare);
+            bare.p.prepareToPlay (44100.0, 64);
+            settleBoard (bare);
+            r->setProperty ("statusWithPedalsOnly", bare.p.status());
+            o->setProperty ("otherRate", var (r));
+        }
+
+        library.setRoomLimitForTest (Library::bandRoom);
+        o->setProperty ("modelsAliveAtTheEnd", aliveSoon (0));
+        root->setProperty ("pedals", var (o));
+    }
+
     root->setProperty ("done", true);
     return report.replaceWithText (JSON::toString (keep)) ? String() : String ("the report could not be written");
 }

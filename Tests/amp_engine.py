@@ -25,7 +25,15 @@
 #      (-12 to +12 in 25 steps, discrete, last in Levels); a tone comes out moved by whole semitones, the meter is
 #      before it, the gate listens after it; no latency reported, nothing on the heap, no bad block at -5 and +7 in
 #      blocks of 64, 32 and 1 to 64; changed while a tone plays, no click; settings (not written at 0, read back,
-#      older ones mean 0 and stay the same bytes); presets leave it with the player and a scene puts it back
+#      older ones mean 0 and stay the same bytes); presets leave it with the player and a scene puts it back; the same
+#      fixed run at Transpose -5, as the build before the pedal board gave it
+#  13. Pedals of the band's own (docs/nam-plan.md 5d): files made into saved pedals or refused in a sentence, the
+#      index, the two sizes; the thirty parameters, the pool hidden, `shape`; each knob on a pedal that changes nothing
+#      and on one that turns the signal over; the footswitch (off is bit for bit no pedal, and the file is no longer
+#      run); order; knobs thrown; the board changed under a tone (one dip, no step, nothing on the heap), with an amp
+#      sound, and twenty times in a second; three pedals of every kind that plays live in blocks of 1 to 4096; what
+#      they cost, one amp and six; the band's room; settings, presets, a saved pedal deleted, one not on this Mac, one
+#      deleted while its board is built; a pedal whose output is not numbers; 44.1 kHz and back
 #
 # "Nothing on the heap": every malloc, realloc and free made by the thread that is inside processBlock is counted
 # (macOS's malloc_logger hook). 0 is the rule (docs/realtime-rules.md 2).
@@ -74,6 +82,7 @@ def heard(r, what, longest_ms, dip=None, click=1.6):
 def main():
     shutil.rmtree(FOLDER, ignore_errors=True); os.makedirs(FOLDER)
     amp_models.write_all(FOLDER + '/made')
+    amp_models.write_pedals(FOLDER + '/made/pedals')
     report = FOLDER + '/report.json'
     out = lr.once(['--test-amp', FOLDER, report], timeout=600)
     check('the copy ran the amp and reported', 'AMP done' in out and os.path.exists(report), out.strip()[-400:])
@@ -88,7 +97,7 @@ def main():
     check('an amp sound takes the name its file carries', a['a2.nam']['name'] == 'Script A2 one', a['a2.nam']['name'])
     check('a cab takes its file\'s name', a['cab.wav']['name'] == 'cab', a['cab.wav']['name'])
     check('a sound captured with its speaker is known as one', a['speaker.nam']['includesSpeaker'] and not a['a2.nam']['includesSpeaker'])
-    for name, words in (('a1_44k.nam', '44.1\u00a0kHz'), ('heavy.nam', 'too heavy'), ('wild.nam', 'can read'), ('junk.nam', 'can read'),
+    for name, words in (('a1_44k.nam', '44.1\u00a0kHz'), ('heavy.nam', 'more computer power'), ('wild.nam', 'can read'), ('junk.nam', 'can read'),
                         ('convnet.nam', 'cannot be played live'), ('convnet_inside.nam', 'cannot be played live'),
                         ('junk.wav', 'can read'), ('notes.txt', '.nam')):
         check('%s is refused, in a sentence' % name, not a[name]['ok'] and words in a[name]['error'] and not a[name]['inFolder'], a[name]['error'])
@@ -138,8 +147,8 @@ def main():
     check('the Boost\'s knobs were moved with the Boost on', k['each'][0] == 'Boost', k['each'][0]); k['each'] = k['each'][1:]
     for e in k['each']:
         check('%-12s to its top, its bottom and back: no step larger than 1.5 times the steady sound\'s' % e['name'], e['worstStepRatio'] <= 1.5, 'worst %.2f times, loudest %.3f' % (e['worstStepRatio'], e['loudest']))
-    check('fifteen settings, Input level the first, Transpose after Output level, each a number all the way',
-          len(k['each']) == 15 and k['each'][0]['name'] == 'Input level' and [e['name'] for e in k['each']][3:5] == ['Output level', 'Transpose'] and k['eachFinite'], len(k['each']))
+    check('thirty settings (the amp\'s fifteen and the pedal board\'s pool of fifteen), Input level the first, Transpose after Output level, each a number all the way',
+          len(k['each']) == 30 and k['each'][0]['name'] == 'Input level' and [e['name'] for e in k['each']][3:5] == ['Output level', 'Transpose'] and k['eachFinite'], len(k['each']))
     g = r['gate']
     check('the gate shuts out a tone 10 dB under where it opens, and switched off lets it through', g['switch'] == 'Gate on' and g['rmsShut'] * 30 < g['rmsOpen'], 'rms %.2e shut, %.2e open' % (g['rmsShut'], g['rmsOpen']))
     say('     all at once: largest step %.4f (steady tone %.4f, loudest moment %.3f)' % (k['stepDuring'], steady, k['peakDuring']))
@@ -263,7 +272,7 @@ def main():
               (t['id'], t['group'], t['index'], t['lowest'], t['highest'], t['steps'], t['discrete'], t['startsAt'], t['unit']))
           # (it can be automated, as every setting of the amp: a scene and a phone set it through the same door)
         check('it reads "-12", "-2", "0", "+2", "+12", and "+7" and "-3" are read back', t['texts'] == ['-12', '-2', '0', '+2', '+12'] and t['plusSevenRead'] == 7 and t['minusThreeRead'] == -3, t['texts'])
-        check('fifteen settings: `input` still the first, `cabOn` still the last', (t['count'], t['firstId'], t['lastId']) == (15, 'input', 'cabOn'), (t['count'], t['firstId'], t['lastId']))
+        check('thirty settings with the board\'s pool: `input` still the first, `cabOn` still the last', (t['count'], t['firstId'], t['lastId']) == (30, 'input', 'cabOn'), (t['count'], t['firstId'], t['lastId']))
         check('a phone\'s pick of the eleventh of 25 (10/24) is -2; a value between two semitones is the nearer whole one', t['pickedTen'] == -2 and t['between'] == -2, (t['pickedTen'], t['between']))
         check('back at 0 after it has been on (set through the host, no fresh start), a second from rest is section 11\'s print from before the Input knob',
               t['printAfterOn'] == BEFORE_INPUT['plain'] and t['zeroThroughTheHost'] == 0 and t['delayWhileOn'] > 16 and t['delayBackAtZero'] == 0,
@@ -313,6 +322,183 @@ def main():
               p['sceneDown'] == -2 and p['sceneNone'] == 0 and p['sceneSameBytes'], (p['sceneDown'], p['sceneNone']))
         check('Put my edited settings back: the knobs as they were kept (Gain 3.5), Transpose as it is now (+3, not the -1 kept), and edited again',
               p['againLoaded'] and p['putBack'] and abs(p['putBackGain'] - 3.5) < 1e-4 and p['putBackLeft'] == 3 and p['putBackEdited'], (p['putBackGain'], p['putBackLeft']))
+
+    say('\n13. Pedals of the band\'s own (docs/nam-plan.md 5d): .nam files on the amp\'s board, before the amp sound')
+    p = r.get('pedals')
+    check('the pedal part ran', p is not None)
+    if p is not None: pedals(p)
+
+def pedals(p):
+    a = p['adds']
+    say('    files made into pedals (made here by amp_models.write_pedals; no pedal was captured, nothing downloaded)')
+    for key in ('unity', 'flip', 'offset', 'a', 'b', 'two', 'saysAmp'):
+        check('%-7s is accepted, copied into Pedals under its fingerprint and listed' % key, a[key]['ok'] and a[key]['inFolder'] and a[key]['inIndex'] and len(a[key]['id']) == 64 and a[key]['cost'] >= 0.01, a[key]['error'] + ' ' + a[key]['detail'])
+    check('a pedal takes the name its maker gives it, or else the name its file carries', a['a']['name'] == 'Green Drive' and a['two']['name'] == 'Script two sizes', (a['a']['name'], a['two']['name']))
+    check('what the file says it is is kept ("pedal"); one that says it is an amp is accepted and the answer says so', a['a']['gear'] == 'pedal' and not a['a']['saysAmp'] and a['saysAmp']['gear'] == 'amp' and a['saysAmp']['saysAmp'], (a['a']['gear'], a['saysAmp']['gear']))
+    for key, words, what in (('convnet', 'cannot be played live', 'a ConvNet (it touches the heap while it plays)'), ('stereo', 'stereo', 'a stereo file'), ('rate44', '44.1 kHz', 'one made for 44.1 kHz'),
+                             ('wild', 'can read', 'one whose output is not numbers'), ('heavy', 'more computer power', 'the made-up heavy shape (%.1f %% alone, the bar is 12)' % a['heavy']['cost']),
+                             ('junk', 'can read', 'a file that is not a .nam at all'), ('wav', 'Only .nam', 'a .wav')):
+        check('refused as a pedal, in a sentence: %s' % what, not a[key]['ok'] and words in a[key]['error'] and not a[key]['inIndex'] and 'pedal' in a[key]['error'].lower(), a[key]['error'])
+    check('the same file is never two pedals: added again it is the pedal the band has, under the name it has, its look untouched',
+          a['again']['ok'] and a['again']['known'] and a['again']['knownAs'] == 'Green Drive' and a['again']['id'] == a['a']['id'] and p['againKeepsLook'] and p['saved'] == 7, (a['again']['knownAs'], p['saved']))
+    ix = p['index']
+    check('Pedals/index.xml: each pedal by fingerprint with its name, paint, knobs, knob style, light, cost and what the file says, and its <File>',
+          ix.count('<Pedal ') == 7 and ix.count('<File ') == 7 and 'name="Green Drive" paint="racing-green" knobs="drive,tone" knobStyle="black"' in ix and 'light="green" cost="' in ix and 'gear="pedal"' in ix and a['a']['id'] in ix, ix[:400])
+    check('a file with two sizes is measured, and played, at the smaller as a pedal, whatever the amps play at: %.2f %% as a pedal, %.2f %% as an amp sound at Full' % (p['twoSizesAsPedal'], p['twoSizesAsAmp']),
+          p['twoSizesAmpOk'] and 0.01 <= p['twoSizesAsPedal'] < 0.5 * p['twoSizesAsAmp'], (p['twoSizesAsPedal'], p['twoSizesAsAmp']))
+    check('a knob\'s value in words', p['words'] == 'Level 6.5 · +3.6 dB | Drive 2.5 · -6.0 dB into the pedal | Tone 5.0 · as the pedal is | Tone 10.0 · +10.0 dB of treble | Blend 10.0 · the pedal alone | Blend 3.0 · 30 % pedal', p['words'])
+
+    say('    the parameters')
+    q = p['parameters']; ids = q['ids'].split(',')
+    pool = ['p%d%s' % (n, k) for n in (1, 2, 3) for k in ('On', 'Drive', 'Tone', 'Blend', 'Level')]
+    check('thirty: `input` first, `cabOn` last, the Boost\'s three then the pool\'s fifteen (p1On ... p3Level) between Transpose and Gain',
+          q['count'] == 30 and ids[0] == 'input' and ids[-1] == 'cabOn' and ids[5:8] == ['boostOn', 'drive', 'tight'] and ids[8:23] == pool and ids[4] == 'transpose' and ids[23] == 'gain', q['ids'])
+    check('with the board every amp starts with, the pool is hidden (not automatable: the phones\' list leaves it out) and the amp\'s own fifteen are shown',
+          q['shownAtStart'].split(',') == [i for i in ids if i not in pool], q['shownAtStart'])
+    check('the Boost\'s three are in a group of their own, "Pedals / Boost"; an empty place is "Pedals / Pedal 1"', q['boostGroup'] == 'Pedals / Boost' and q['emptyGroup'] == 'Pedals / Pedal 1', (q['boostGroup'], q['emptyGroup']))
+    check('a pedal put on the board by a person: playing, on, its knobs at rest (5, 5, 5), in the first place, under its own name',
+          q['putOnOk'] and q['place'] == 0 and q['onAtRest'] == '1 5.00 5.00 5.00' and q['groupWithA'] == 'Pedals / Green Drive' and q['stateWithA'] == 'playing', (q['onAtRest'], q['groupWithA'], q['stateWithA']))
+    check('its switch and the knobs it has are shown (On, Drive, Tone, Level); the one it has not (Blend) stays hidden, at rest',
+          q['shownWithA'].split(',') == [i for i in ids if i not in pool or i in ('p1On', 'p1Drive', 'p1Tone', 'p1Level')] and q['blendHiddenAtRest'], q['shownWithA'])
+    check('swapped for another with as many knobs: the place has the new pedal\'s name, and the new pedal is on, at rest (not at the old one\'s Drive 7)',
+          q['groupWithB'] == 'Pedals / Red Fuzz' and q['swappedInAtRest'] == '1 5.00', (q['groupWithB'], q['swappedInAtRest']))
+    check('moved: the order changes, the pedal keeps its place and its knobs', q['movedKeepsPlaceAndKnobs'] and q['orderAfterMove'].split(',')[1] == 'boost', q['orderAfterMove'])
+    check('the Boost taken off the board: its three hidden, its switch off, Drive 8 and Tight 6 kept', q['boostOffTheBoard'] == '0 8.00 6.00' and 'boostOn' not in q['shownWithoutBoost'] and ',drive,' not in q['shownWithoutBoost'] and 'tight' not in q['shownWithoutBoost'], (q['boostOffTheBoard'], q['shownWithoutBoost']))
+    check('put back by a person, at the end of the board: it comes back on, Drive 8 and Tight 6 as they were', q['boostPutBack'] == '1 8.00 6.00' and q['orderWithBoostLast'].endswith(',boost'), (q['boostPutBack'], q['orderWithBoostLast']))
+    check('its maker takes a knob off a saved pedal and renames it: on every board the knob goes to rest and is hidden, and the place has the new name',
+          q['knobTakenOff'] and q['groupRenamed'] == 'Pedals / Red Fuzz II', q['groupRenamed'])
+    s = q['shapes']
+    check('shape() goes up with every change of a name or of what is shown (put on, swapped, a second put on, Boost off, Boost back, knob off, knob back), and not for a move alone',
+          s[0] == 0 and s[1] > s[0] and s[2] > s[1] and s[3] > s[2] and s[4] == s[3] and s[5] > s[4] and s[6] > s[5] and s[7] > s[6] and s[8] > s[7], s)
+    check('setBoard refuses a fourth pedal, a pedal twice, the Boost twice and a pedal the band does not have, each in a sentence, and then nothing has changed',
+          'three more pedals' in q['refusedFour'] and 'already' in q['refusedTwice'] and 'already' in q['refusedBoostTwice'] and 'does not have' in q['refusedUnknown'] and q['refusedChangesNothing'],
+          (q['refusedFour'], q['refusedTwice'], q['refusedBoostTwice'], q['refusedUnknown']))
+    check('no delay is reported with pedals on the board', q['latency'] == 0, q['latency'])
+
+    say('    each knob, on a pedal that changes nothing (a file of one weight, 1), no amp sound after it')
+    k = p['knobs']
+    check('on, at rest, it is the input but for the 10 Hz filter every .nam file is played through (%.4f dB at 240 Hz, %.4f at 200 Hz, %.4f at 8 kHz)' % (k['atRest240'], k['atRest200'], k['atRest8k']),
+          all(abs(k[x]) < 0.02 for x in ('atRest240', 'atRest200', 'atRest8k')), (k['atRest240'], k['atRest200'], k['atRest8k']))
+    for name in ('level', 'drive'):
+        check('%s at 0, 2.5, 5, 7.5 and 10 is -12, -6, 0, +6 and +12 dB, to a thousandth' % name.capitalize(), all(abs(x - want) < 0.001 for x, want in zip(k[name], (-12, -6, 0, 6, 12))), ['%.5f' % x for x in k[name]])
+    check('Tone leaves 200 Hz alone (%+.3f, %+.3f dB at its ends)' % (k['tone200'][0], k['tone200'][2]), all(abs(x) < 0.1 for x in k['tone200']), k['tone200'])
+    check('and moves 8 kHz by -10 and +10 dB at its ends (%+.2f, %+.2f); at 5 it is the samples that came in' % (k['tone8k'][0], k['tone8k'][2]),
+          abs(k['tone8k'][0] + 10) < 0.5 and abs(k['tone8k'][2] - 10) < 0.5 and abs(k['tone8k'][1]) < 1e-5, k['tone8k'])
+    check('Blend at 0, 5 and 10 on a pedal that changes nothing: the same level each time, the right way up', all(abs(x) < 0.02 for x in k['blendUnity']) and all(w > 0.99 for w in k['wayUnity']), (k['blendUnity'], k['wayUnity']))
+    check('on a pedal that turns the signal over (one weight, -1) Blend at 5 does not cancel: %.3f dB, and the clean side is turned over to match' % k['blendFlip'][1],
+          all(abs(x) < 0.02 for x in k['blendFlip']) and all(w < -0.99 for w in k['wayFlip']), (k['blendFlip'], k['wayFlip']))
+    check('a file with an offset (0.2 added to every sample): none comes out, and no bad block', k['offsetLeft'] < 1e-5 and k['badBlocks'] == 0, (k['offsetLeft'], k['badBlocks']))
+
+    say('    the footswitch, through an amp sound and a cab, the Boost on')
+    f = p['footswitch']
+    check('a pedal on the board is heard (rms %.4f without, %.4f with), and its model is alive' % (f['rmsPlain'], f['rmsWithPedal']), f['onIsHeard'] and f['aliveWithAPedal'] == 1, f['aliveWithAPedal'])
+    check('switched off, the amp is bit for bit the amp without the pedal (a second from rest)', f['offIsNotThere'], (f['printPlain'], f['printOff']))
+    check('on, its model runs in every piece (750 in a second); switched off it runs %d more (the 30 ms fade and 8192 samples of silence), and a second later none: off costs nothing' % f['piecesAfterOff'],
+          f['piecesInASecondOn'] == 750 and 128 <= f['piecesAfterOff'] <= 160 and f['piecesASecondLater'] == 0, (f['piecesInASecondOn'], f['piecesAfterOff'], f['piecesASecondLater']))
+    for key, what in (('switchedOff', 'switched off'), ('switchedOn', 'switched on again')):
+        h = f[key]
+        check('%s while the tone plays: every sample a number, no step larger than the sound itself makes' % what, h['finite'] and h['stepDuring'] <= 1.1 * max(h['stepBefore'], h['stepAfter']), 'step %.5f against %.5f' % (h['stepDuring'], max(h['stepBefore'], h['stepAfter'])))
+    check('on again it plays from rest as it did the first time, bit for bit', f['onAgainIsTheSame'])
+    check('the board every amp starts with, come back to: bit for bit the amp it was, the pedal\'s model freed, and its settings hold no <Board>', f['startingBoardAgain'] and f['aliveBackAtStart'] == 0 and f['writesNoBoard'] and f['badBlocks'] == 0, (f['aliveBackAtStart'], f['badBlocks']))
+
+    say('    the order')
+    d = p['order']
+    check('pedal A then B is another sound than B then A, and each is the same on every run', d['abThenBaDiffer'] and d['abAgain'] and d['baAgain'], d['prints'])
+    check('the Boost before a pedal is another sound than the Boost after it, the same on every run', d['boostBeforeAndAfterDiffer'] and d['boostLastAgain'], d['prints'])
+    check('the Boost off the board is, bit for bit, the Boost switched off', d['boostOffTheBoardIsBoostOff'])
+
+    say('    every switch and knob of two pedals thrown end to end while a tone plays')
+    for m in p['thrown']:
+        check('%-18s no step larger than 1.5 times the steady sound\'s' % m['name'], m['finite'] and m['worstStepRatio'] <= 1.5, 'worst %.2f times' % m['worstStepRatio'])
+    check('nothing on the heap in the audio thread, no bad block', p['thrownHeapCalls'] == 0 and p['thrownBadBlocks'] == 0, (p['thrownHeapCalls'], p['thrownBadBlocks']))
+
+    say('    the board changed while a tone plays')
+    for c in p['changes']:
+        both = c['what'].startswith('an amp sound')
+        check('%-34s one dip, one board taken%s, nothing on the heap in the audio thread, no bad block' % (c['what'] + ':', ' and the amp sound with it' if both else ''),
+              c['ok'] and c['dips'] == 1 and c['boards'] == 1 and c['swaps'] == (1 if both else 0) and c['heapCalls'] == 0 and c['badBlocks'] == 0 and c['finite'], (c['dips'], c['boards'], c['swaps'], c['heapCalls']))
+        # (a board alone: 1.1 times the steady sound's largest step; with an amp sound, the amp sound's own rule, 1.6, section 3)
+        check('%-34s no step larger than the sound itself makes, faded right out in between; %.0f ms from the request to the dip' % ('', c['requestToDipMs']),
+              c['stepDuring'] <= (1.6 if both else 1.1) * max(c['stepBefore'], c['stepAfter']) + 1e-6 and c['quietestPeak'] <= 0.25 * max(c['peakBefore'], c['peakAfter'], 1e-9) and c['requestToDipMs'] < 100,
+              'step %.5f against %.5f; quietest %.5f of %.4f' % (c['stepDuring'], max(c['stepBefore'], c['stepAfter']), c['quietestPeak'], max(c['peakBefore'], c['peakAfter'])))
+    check('after all of them no model is left alive that is not playing', p['aliveAfterChanges'] == 0, p['aliveAfterChanges'])
+    t = p['twenty']
+    check('twenty boards asked for in a second: the last one plays (bit for bit a fresh amp given that board), %d were taken, each in one dip' % t['boardsTaken'],
+          t['lastPlays'] and t['order'].startswith('boost,') and len(t['order'].split(',')) == 4 and 1 <= t['boardsTaken'] <= 20 and t['dips'] == t['boardsTaken'], (t['order'], t['boardsTaken'], t['dips']))
+    check('and three pedals\' models are alive, no more; the audio thread freed none (nothing on the heap), every sample a number', t['alive'] == 3 and t['heapCalls'] == 0 and t['finite'] and t['badBlocks'] == 0, (t['alive'], t['heapCalls']))
+
+    say('    three pedals of each kind that plays live, all on, knobs off their rest, with the Boost, an amp sound and a cab')
+    for x in p['kinds']:
+        check('%-6s in blocks of 1 to 4096: nothing on the heap in the audio thread, every sample a number, no bad block, no delay reported' % x['kind'],
+              x['added'] and x['onTheBoard'] and x['heapCalls'] == 0 and x['finite'] and x['rms'] > 1e-5 and x['badBlocks'] == 0 and x['latency'] == 0 and x['states'] == 'playing playing playing playing',
+              (x['heapCalls'], x['badBlocks'], x['states']))
+        check('%-6s from the request for a board of three to its dip: %.0f ms (target: under 100)' % (x['kind'], x['requestToDipMs']), x['requestToDipMs'] < 100, x['requestToDipMs'])
+        say('          one amp with these three: %5.1f us a piece of 64 (%.1f %% of its time; slowest %.0f us); six such amps %5.1f us (%.1f %%; slowest %.0f us); the three add up to %.2f in the band\'s count'
+            % (x['oneMedianMicros'], x['oneMedianMicros'] / 13.333, x['oneWorstMicros'], x['sixMedianMicros'], x['sixMedianMicros'] / 13.333, x['sixWorstMicros'], x['costsAddedUp']))
+        check('%-6s measured so: nothing on the heap' % x['kind'], x['oneHeapCalls'] == 0 and x['sixHeapCalls'] == 0, (x['oneHeapCalls'], x['sixHeapCalls']))
+
+    say('    the band\'s room')
+    m = p['room']
+    check('an amp with no amp sound counts nothing; an amp sound counts what it cost when it was added (%.2f); Transpose counts 1 while it is not 0' % m['ampSoundCost'],
+          m['empty'] == 0 and abs(m['ampSound'] - m['ampSoundCost']) < 1e-9 and m['ampSoundCost'] > 0 and m['transpose'] == 1.0, (m['empty'], m['ampSound'], m['transpose']))
+    check('a pedal on a board counts its cost (%.2f), on or off' % m['pedalCost'], abs(m['pedal'] - m['pedalCost']) < 1e-9 and abs(m['offStillCounts'] - m['pedalCost']) < 1e-9 and m['pedalCost'] > 0, (m['pedal'], m['offStillCounts']))
+    check('no room for one more, put on by a person: refused in a sentence that names it and says what to do, with what it needs (%.2f) and what is free (%.2f)' % (m['refusedNeeds'], m['refusedFree']),
+          not m['refusedOk'] and m['refused'].startswith('No room for Red Fuzz:') and 'smaller version' in m['refused'] and m['refusedNeeds'] > m['refusedFree'] >= 0, m['refused'])
+    check('canAdd says the same beforehand, and after the refusal the board has not changed and nothing was loaded', m['canAddSaysTheSame'] and m['refusedChangesNothing'])
+    check('swapped for one that costs as much, it fits: what the pedal leaving takes is given back first', m['swapOk'])
+    check('brought by settings where there is no room: it stays on the board, is passed by (its model never runs), and the amp says so', m['broughtStates'] == 'boost,b: noRoom' and m['broughtIsPassedBy'] == 0 and 'No room for the pedal "Red Fuzz"' in m['broughtStatus'], (m['broughtStates'], m['broughtIsPassedBy'], m['broughtStatus']))
+    check('and its settings are written back byte for byte, its Drive of 7.5 kept', m['broughtWrittenBackTheSame'] and abs(m['broughtKnobKept'] - 7.5) < 1e-5, m['broughtKnobKept'])
+    check('room appearing changes nothing by itself; asked again (tryBoardAgain) it plays, and the amp has nothing more to say', m['roomAloneChangesNothing'] == 'noRoom' and m['askedAgain'] == 'playing' and m['askedAgainPlays'] == 375 and m['askedAgainStatus'] == '', (m['roomAloneChangesNothing'], m['askedAgain'], m['askedAgainPlays']))
+    check('an amp sound is never refused: with the limit far under what plays it is loaded and heard, the band is over (overFull), and pedals that had room keep it', m['overFull'] and m['ampSoundPlaysAnyway'] > 1e-4 and m['roomKept'] == 'playing playing', (m['overFull'], m['ampSoundPlaysAnyway'], m['roomKept']))
+    check('a sound whose cost was never measured counts as 3; the band\'s limit starts at 30', m['unmeasuredCountsAs'] == 3.0 and m['limitAtStart'] == 30.0, (m['unmeasuredCountsAs'], m['limitAtStart']))
+
+    say('    the settings')
+    s = p['settings']
+    check('the board every amp starts with writes no <Board> and none of the pool: settings are what they were before boards', s['startingBoardWritesNone'])
+    check('a board of three with the Boost second: there and back byte for byte, the order kept', s['thereAndBack'] and s['orderKept'], s['text'][-700:])
+    check('<Board> holds the board left to right, each pedal with its switch and its own knobs, two figures',
+          '<Board><Pedal id="' in s['text'] and ' name="Red Fuzz" on="1" drive="7.25" tone="3.50" level="6.00"/><Boost/><Pedal ' in s['text'] and ' name="Green Drive" on="0" drive="5.00" tone="5.00" level="5.00"/>' in s['text']
+          and ' name="Unity" on="1" drive="5.00" tone="5.00" blend="4.00" level="5.00"/></Board>' in s['text'] and 'p1On' not in s['text'], s['text'][-700:])
+    check('a knob a pedal does not have is not written (Green Drive and Red Fuzz have no Blend, Unity has every knob)',
+          s['knobsWritten'] == 'Red Fuzz: id name on drive tone level; Green Drive: id name on drive tone level; Unity: id name on drive tone blend level; ', s['knobsWritten'])
+    check('handed back unchanged (a scene with the same board), nothing is loaded: no board taken, no swap, no dip', s['handedBackLoadsNothing'])
+    check('two amps given the same settings play the same, bit for bit', s['soundsTheSame'])
+    check('settings without <Board> take the pedals off, come back the same bytes, and every parameter of the pool is hidden again', s['noBoardTakesThePedalsOff'] and s['thenAllHidden'])
+    check('a <Board> without <Boost/>: the Boost is off the board and off, whatever boostOn said, and is written so', s['noBoostInTheBoard'])
+    pr = s['preset']
+    check('a preset holds the board, and not the player\'s own levels and tuning', pr['saved'] and pr['holdsTheBoard'] and pr['onIt'])
+    check('a pedal\'s knob turned, or a pedal moved: the preset is edited', pr['editedAfterAPedalsKnob'] and pr['editedAfterAMove'])
+    check('loaded on another amp it brings its board, leaves that player\'s Transpose (-3) and Output level (-4 dB), and is not edited', pr['loaded'] and pr['bringsItsBoard'] and pr['leavesThePlayersOwn'] == '-3 -4.0' and pr['loadedIsOnIt'], pr['leavesThePlayersOwn'])
+    check('pedalUsers names the boards and the preset that hold a pedal', pr['usersOfB'] == '3 boards; presets: With pedals', pr['usersOfB'])
+
+    say('    a saved pedal deleted')
+    d = s['delete']
+    check('refused for the Boost, for an id the band does not have, and while the band is recorded or counted in (nothing changed)', d['refusedBoost'] and d['refusedUnknown'] and d['refusedDuringATake'])
+    check('deleted while on a board: the board loses it in one dip and keeps its other pedal and that pedal\'s settings', d['usersBefore'] == 1 and d['removed'] and d['boardLosesIt'].count(',') == 1 and d['boardLosesIt'].startswith('boost,') and d['oneDip'] == 1 and d['othersKeepTheirs'], (d['boardLosesIt'], d['oneDip']))
+    check('its room goes back to the band (%.2f), its model is freed, it is out of the index and Live Room\'s copy of its file is gone' % d['itsCost'],
+          abs(d['roomGivenBack'] - d['itsCost']) < 1e-9 and d['modelFreed'] == 1 and d['outOfTheIndex'] and d['fileGone'], (d['roomGivenBack'], d['modelFreed'], d['outOfTheIndex'], d['fileGone']))
+    m = s['missing']
+    check('settings kept aside still name it, byte for byte, and brought back it is in its place on the board, passed by', m['byteForByte'] and m['order'].count(',') == 2 and m['state'] == 'missing' and m['hiddenWhileMissing'], (m['order'], m['state']))
+    check('the instrument is heard without it (bit for bit the board without that pedal), and the amp says which pedal', m['heardWithoutIt'] and m['status'] == 'The pedal "Late Bloomer" is not on this Mac. Playing without it until it is found.', m['status'])
+    check('the board entry says which knobs its settings hold, to start from when the file is found', m['knobsToStartFrom'].split() == ['drive', 'tone'], m['knobsToStartFrom'])
+    check('the same file added again as a new pedal: it plays again, with the knobs its settings hold (Drive 7.25, Tone 3.5, Level 6.5, on), bit for bit as before it was deleted',
+          m['addedAgain'] and m['stateOnceAdded'] == 'playing' and m['knobsAsItsSettingsSay'] == '7.25 3.50 6.50 1' and m['playsAgain'] and m['statusOnceAdded'] == '', (m['stateOnceAdded'], m['knobsAsItsSettingsSay']))
+    c = s['deletedWhileBuilt']
+    check('added, put on a board and deleted before the board was built, twenty times over: the board is without it, the amp plays, no bad block, nothing to say',
+          c['wasOnTheBoardEachTime'] == 20 and c['order'].count(',') == 1 and c['finite'] and c['badBlocks'] == 0 and c['status'] == '', (c['order'], c['status']))
+    check('and its file is gone, and no model is left alive that is not playing', c['fileGone'] and c['alive'] == -2, (c['fileGone'], c['alive']))
+
+    say('    a pedal gone wrong, another rate')
+    w = p['goneWrong']
+    check('a pedal whose output is not numbers (put in the folder past the checks): the instrument is heard as without it, bit for bit, every sample a number, and it is counted (%d pieces)' % w['wildBadBlocks'],
+          w['wildListed'] and w['wildFinite'] and w['wildHeardAsWithoutIt'] and w['wildBadBlocks'] > 0 and w['wildHeapCalls'] == 0, (w['wildBadBlocks'], w['wildHeapCalls']))
+    check('a pedal of a kind that touches the heap, put in the folder past the checks, is never built: passed by, said, nothing on the heap in the audio thread',
+          w['heapKindState'] == 'unreadable' and w['heapKindStatus'] == 'The pedal "Heap" could not be read. Playing without it.' and w['heapKindHeardAsWithoutIt'] and w['heapKindHeapCalls'] == 0, (w['heapKindState'], w['heapKindStatus']))
+    o = p['otherRate']
+    check('a device at 44.1 kHz: the amp is silent and says so, the pedals\' models are freed, the board keeps its order', '44.1 kHz' in o['status'] and o['peakAt44'] == 0 and o['modelsFreedAt44'] == 2 and o['orderAt44'].count(',') == 2, (o['status'], o['modelsFreedAt44']))
+    check('back at 48 kHz the board is built again and plays bit for bit as a fresh amp with that board, nothing to say', o['modelsBack'] == 0 and o['statesBack'] == 'playing playing' and o['statusBack'] == '' and o['playsAsBefore'], (o['modelsBack'], o['statesBack']))
+    check('an amp with pedals and no amp sound says the rate too', '44.1 kHz' in o['statusWithPedalsOnly'], o['statusWithPedalsOnly'])
+    check('at the end of it all no model is left alive', p['modelsAliveAtTheEnd'] == 0, p['modelsAliveAtTheEnd'])
 
 try:
     main()

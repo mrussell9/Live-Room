@@ -24,6 +24,20 @@ constexpr double swapFadeSeconds = 0.010;
 constexpr double loudnessTargetDb = -18.0;
 constexpr double longestCabSeconds = 0.2;
 
+// Pedals of the band's own (docs/nam-plan.md 5d). Starting values, to be moved by ear with a real pedal file; that
+// each knob has a place where it does nothing, and where that place is, may not move (5d 5.1).
+constexpr float pedalDbAtEnds = 12.0f;        // Level and Drive: 0 to 10 is -12 to +12 dB, 5 is exactly 1
+constexpr float pedalToneDb = 10.0f;          // Tone: a high shelf, -10 to +10 dB at the ends, 5 is the samples that came in
+constexpr double pedalToneHz = 1500.0;
+constexpr int pedalRestSamples = 8192;        // a pedal switched off is run on silence this long, then not at all (5d 4.7)
+constexpr float turnsOverBelow = -0.3f;       // a pedal whose output goes against its input this much turns the signal over (5d 4.9)
+
+std::atomic<int> modelsAliveNow { 0 };
+
+// A cost that was measured is never kept as "none" (0 in the index is "not measured yet", and counts as 3): the
+// smallest files cost a few thousandths of a percent, which two figures would write as 0.00.
+constexpr double leastCost = 0.01;
+
 std::atomic<int> qualityNow { (int) Quality::full };
 File presetDir;   // (message thread: set when the library is made)
 
@@ -42,6 +56,11 @@ String fingerprintOf (const MemoryBlock& data)
     belongs to the audio thread. The one place NeuralAmpModelerCore is called. */
 struct Model
 {
+    Model()    { modelsAliveNow.fetch_add (1, std::memory_order_relaxed); }
+    ~Model()   { modelsAliveNow.fetch_sub (1, std::memory_order_relaxed); }   // (never on the audio thread: it frees nothing)
+    Model (const Model&) = delete;
+    Model& operator= (const Model&) = delete;
+
     enum class Kind { clean, silent, nam };
     Kind kind = Kind::silent;
     std::unique_ptr<nam::DSP> dsp;
@@ -100,7 +119,7 @@ struct Model
 struct Loaded
 {
     std::unique_ptr<nam::DSP> dsp;
-    String error, name;
+    String error, name, gear;   // gear: what the file says it is (its gear_type), as written
     bool includesSpeaker = false, lite = false;   // lite: it holds two sizes and the smaller one was asked for
     double expectedRate = modelRate;
 };
@@ -179,7 +198,10 @@ Loaded loadNam (const File& file, bool lite)
         if (data.metadata.is_object())
         {
             if (auto found = data.metadata.find ("gear_type"); found != data.metadata.end() && found->is_string())
-                result.includesSpeaker = String (found->get<std::string>()).containsIgnoreCase ("cab");
+            {
+                result.gear = String (CharPointer_UTF8 (found->get<std::string>().c_str())).trim();
+                result.includesSpeaker = result.gear.containsIgnoreCase ("cab");
+            }
 
             if (auto found = data.metadata.find ("name"); found != data.metadata.end() && found->is_string())
                 result.name = String (CharPointer_UTF8 (found->get<std::string>().c_str())).trim();
@@ -326,6 +348,102 @@ std::unique_ptr<CabResponse> loadCab (const File& file, String& error)
 }
 
 //==============================================================================
+/*  Everything on one amp's board, ready to play (docs/nam-plan.md 5d 4): a model for each of the pool's places (null:
+    nothing stands there, or the pedal is missing, has no room, or could not be read) and the order of the stages,
+    left to right. One object, because the order and the models are a pair that must change on the same sample
+    (docs/realtime-rules.md 3.1). Built whole on the loader thread for every change of a board, and freed there: the
+    audio thread exchanges its pointers with the ones it plays and hands the object back, now holding the old ones. */
+struct Board
+{
+    Model* model[pedalPlaces] = {};
+    bool turnedOver[pedalPlaces] = {};     // the pedal turns the signal upside down: the clean side of its Blend is turned to match
+    int8 order[pedalPlaces + 1] = { -1 };  // -1: the Boost; 0 to pedalPlaces - 1: that place
+    int count = 1;
+    int asked = 0;                         // which request this is (Impl::askedSerial as it was asked)
+
+    Board() = default;
+    Board (const Board&) = delete;
+    Board& operator= (const Board&) = delete;
+
+    ~Board()
+    {
+        for (auto* m : model)
+            delete m;
+    }
+};
+
+/*  Whether a pedal turns the signal upside down (5d 4.9). Loader thread, the model sized and warm: 4096 samples of
+    quiet noise (-40 dB) through it, and its output held against its input. Many pedals do, and a Blend of such a
+    pedal with the clean signal would cancel. */
+bool turnsOver (nam::DSP& dsp)
+{
+    float in[pieceSize], out[pieceSize];
+    float* inP = in;
+    float* outP = out;
+    Random random (11);
+    std::vector<float> x, y;
+    x.reserve (4096);
+    y.reserve (4096);
+
+    for (int b = 0; b < 4096 / pieceSize; ++b)
+    {
+        for (auto& v : in)
+            v = (random.nextFloat() - 0.5f) * 0.0346f;   // (uniform, 0.01 rms)
+
+        dsp.process (&inP, &outP, pieceSize);
+        x.insert (x.end(), in, in + pieceSize);
+        y.insert (y.end(), out, out + pieceSize);
+    }
+
+    auto mean = 0.0;
+
+    for (auto v : y)
+        mean += v;
+
+    mean /= (double) y.size();
+    auto xy = 0.0, xx = 0.0, yy = 0.0;
+
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const auto a = (double) x[i], b = (double) y[i] - mean;
+        xy += a * b;
+        xx += a * a;
+        yy += b * b;
+    }
+
+    const auto against = xy / std::sqrt (xx * yy + 1.0e-30);
+    return std::isfinite (against) && against < (double) turnsOverBelow;
+}
+
+/*  A pedal's model, ready to play, or null if its file cannot be played. Loader thread. `loadNam` is the one door,
+    as for an amp sound (docs/realtime-rules.md 3.4); a file that holds two sizes is built at the smaller, always
+    (5d 3.4: a pedal must not sound different because another player added one). */
+Model* buildPedal (const File& file, bool& turnedOver)
+{
+    auto loaded = loadNam (file, true);
+
+    if (loaded.dsp == nullptr || ! sameRate (loaded.expectedRate, modelRate))
+        return nullptr;
+
+    auto model = std::make_unique<Model>();
+    model->gain = loudnessGainOf (*loaded.dsp);
+    turnedOver = turnsOver (*loaded.dsp);
+    model->dsp = std::move (loaded.dsp);
+    model->kind = Model::Kind::nam;
+
+    // (the noise is played out of it, so that it is handed over at rest, and where it rests is measured)
+    float in[pieceSize] = {}, out[pieceSize] = {};
+    float* inP = in;
+    float* outP = out;
+
+    for (int i = 0; i < pedalRestSamples / pieceSize; ++i)
+        model->dsp->process (&inP, &outP, pieceSize);
+
+    model->findRest();
+    return model.release();
+}
+
+//==============================================================================
 /*  How a model or a cab crosses threads (docs/nam-plan.md 2.5). The loader thread puts a finished one in `incoming`.
     The audio thread, at the start of a block and only when `outgoing` is empty, takes it; what it replaces goes into
     `outgoing`; the loader empties `outgoing` and frees it. The audio thread never frees and never waits: if the
@@ -350,14 +468,16 @@ struct Exchange
 {
     Slot<Model> model;
     Slot<CabResponse> cab;
+    Slot<Board> board;   // (kept to `exchange`, as the others: docs/realtime-rules.md 3.4)
 
     // Between the loader thread and the message thread only, never the audio thread: a load that was overtaken by a
     // later request, or by a change of the device's rate, is dropped instead of published.
     std::mutex publishing;
-    int modelSerial = 0, cabSerial = 0;
+    int modelSerial = 0, cabSerial = 0, boardSerial = 0;
 
     std::atomic<int> working { 0 };          // loads asked for and not yet finished
     std::atomic<bool> modelFailed { false }, cabFailed { false };   // the file is here and could not be read
+    std::atomic<bool> pedalFailed[pedalPlaces] = {};                // the same, for the pedal in each place
     std::atomic<bool> lite { false };        // the amp sound last built was built at its smaller size
 };
 
@@ -458,6 +578,7 @@ private:
         {
             e->model.freeOutgoing();
             e->cab.freeOutgoing();
+            e->board.freeOutgoing();
         }
     }
 
@@ -589,6 +710,39 @@ float volumeGain (float knob) { return knob <= 0.0f ? 0.0f : std::pow (knob / 5.
 // knob's 0 dB is not always the number 0: set through a plugin's 0-to-1 value it comes back as 0.0000002 dB. Whatever
 // reads "0.0 dB" (and is left out of the settings as 0 dB) is 1; the knob's next step is 0.1 dB away.
 float trimOf (float db)       { return std::abs (db) < 0.005f ? 1.0f : Decibels::decibelsToGain (db); }
+
+// A pedal's Level and Drive, as a gain: 5 is exactly 1, by the rule Input's 0 dB is (the knob's next step is 0.024 dB away).
+float pedalGain (float knob)  { return trimOf (knobToDb (knob, pedalDbAtEnds)); }
+bool toneAtRest (float knob)  { return std::abs (knob - 5.0f) < 0.005f; }
+
+/*  A parameter that can be hidden (5d 5.3): the pool's fifteen, and the Boost's three while it is off the board.
+    Hidden, it is not automatable, which is what the phones' list leaves out and `param` refuses
+    (PluginParameters.h, Remote.cpp): a phone can never switch on something that is not drawn. The flag is the
+    message thread's to set; the audio thread never reads it (a hidden parameter is put at rest, and the audio thread
+    reads parameters). */
+struct HidableKnob final : AudioParameterFloat
+{
+    using AudioParameterFloat::AudioParameterFloat;
+    bool isAutomatable() const override   { return shown.load (std::memory_order_relaxed); }
+    std::atomic<bool> shown { true };
+};
+
+struct HidableSwitch final : AudioParameterBool
+{
+    using AudioParameterBool::AudioParameterBool;
+    bool isAutomatable() const override   { return shown.load (std::memory_order_relaxed); }
+    std::atomic<bool> shown { true };
+};
+
+struct PlaceParameters
+{
+    HidableSwitch* on = nullptr;
+    HidableKnob* drive = nullptr;
+    HidableKnob* tone = nullptr;
+    HidableKnob* blend = nullptr;
+    HidableKnob* level = nullptr;
+    AudioProcessorParameterGroup* group = nullptr;
+};
 }
 
 //==============================================================================
@@ -628,6 +782,10 @@ struct Processor::Impl
         // (message thread, with the amp out of the graph: nothing is processing)
         delete current;
         delete next;
+        delete nextBoard;
+
+        for (auto& s : stages)
+            delete s.model;
     }
 
     Processor& owner;
@@ -642,6 +800,22 @@ struct Processor::Impl
     AudioParameterFloat* gain = nullptr; AudioParameterFloat* bass = nullptr; AudioParameterFloat* middle = nullptr;
     AudioParameterFloat* treble = nullptr; AudioParameterFloat* presence = nullptr; AudioParameterFloat* volume = nullptr;
     AudioParameterBool* cabOn = nullptr;
+
+    // The pool (5d 5.3): parameters for three places, whatever stands in them; and the Boost's three, which hide too.
+    PlaceParameters pool[pedalPlaces];
+    HidableSwitch* boostShown = nullptr;
+    HidableKnob* driveShown = nullptr;
+    HidableKnob* tightShown = nullptr;
+    AudioProcessorParameterGroup* boostGroup = nullptr;
+
+    bool inPool (const AudioProcessorParameter* p) const
+    {
+        for (const auto& q : pool)
+            if (p == q.on || p == q.drive || p == q.tone || p == q.blend || p == q.level)
+                return true;
+
+        return false;
+    }
 
     //==========================================================================
     // From here down: the audio thread's own, touched elsewhere only in prepare (which never runs beside a block).
@@ -667,6 +841,50 @@ struct Processor::Impl
     SmoothedValue<float> trimGain, boostMix, driveGain, inputGain, outputGain;   // (trimGain: Input; inputGain: the amp's Gain knob)
 
     float pre[pieceSize] = {}, post[pieceSize] = {}, gateNow[pieceSize] = {};
+
+    /*  The board as it plays (docs/nam-plan.md 5d 4). Every amp starts with the Boost alone, and plays that until a
+        Board arrives. A stage is one of the pool's places: its model (the audio thread's while it is here; it came
+        in a Board and leaves in one), and the memory of our own processing around it. */
+    struct Stage
+    {
+        Model* model = nullptr;
+        bool turnedOver = false;
+        SmoothedValue<float> mix, drive, blend, level;   // the footswitch's fade, and the three knobs that are levels
+        Biquad shelf;                                    // Tone
+        Eased toneNow;
+        float toneHeld = 5.0f;                           // Tone as last read (held while a board is on its way)
+        bool playing = false;                            // its fade is not at 0: the model runs and the ramps are advanced
+        int restLeft = 0;                                // samples of silence still to go through the model after the fade reached 0
+    };
+    Stage stages[pedalPlaces];
+    int8 stageOrder[pedalPlaces + 1] = { -1 };
+    int stageCount = 1;
+    bool boostOnBoard = true;
+    Board* nextBoard = nullptr;   // taken from `incoming`, waiting for the fade down to end
+
+    /*  A board on its way (5d 4.3: a change of board is heard as one dip, and as nothing before it). The message
+        thread sets the new board's parameters when it asks for the board: a pedal taken off has its switch put to
+        off, one put on has its switch on, a place may be given to another pedal. None of that may be heard on the
+        board that is still playing. So the message thread counts `askedSerial` up BEFORE it touches a parameter of
+        the board, each Board carries the count it was asked at, and while the two differ the audio thread holds
+        every stage's footswitch and knobs where they were. Every count asked for arrives (a request overtaken is
+        followed by the one that overtook it; a change of rate asks again), so the hold always ends. */
+    std::atomic<int> askedSerial { 0 };
+    int takenSerial = 0;
+    bool held = false;            // (this piece: a board is on its way)
+    float wetIn[pieceSize] = {}, wetOut[pieceSize] = {};
+
+    /*  The dip of this piece, sample by sample (1 while nothing is changing). The amp sound's output is multiplied
+        by it, as it always was. While a BOARD is being changed (`boardDip`) so is what goes into the board and what
+        comes out of it: the amp sound stays through a change of board, and it has a memory. Exchanged under a mute
+        of the amp's output alone, the old board's last sample and the new board's first would stand next to each
+        other in what the amp sound is given, a step as large as the signal, and the amp sound would go on answering
+        that step after its output had faded back in (measured with the made-up sounds, whose memory is as long as
+        their shape allows: steps up to four times the steady sound's). So the board's own signal is faded down to
+        nothing before the exchange and up from nothing after it: the old pedals wind down, the new ones start from
+        rest on a signal that grows, and the amp sound is given no step at all. The gate has listened before this. */
+    float fadeNow[pieceSize] = {};
+    bool boardDip = false;
 
     // Transpose (docs/nam-plan.md 5c): our own pitch shifter, all of it in this object (Source/AmpTranspose.h)
     Transposer transposer;
@@ -701,6 +919,17 @@ struct Processor::Impl
         for (auto* s : { &trimGain, &boostMix, &driveGain, &inputGain, &outputGain })
             s->reset (rate, 0.03);
 
+        for (auto& s : stages)
+            for (auto* v : { &s.mix, &s.drive, &s.blend, &s.level })
+                v->reset (rate, 0.03);
+
+        // (a change of board caught half-way, as the amp sound above. The Board goes back for the loader to free: its
+        //  `outgoing` is empty, which takeArrivals saw to before it took this one. It snaps every stage.)
+        if (nextBoard != nullptr)   takeBoard();
+        else                        for (int i = 0; i < pedalPlaces; ++i) startStage (i);
+
+        boardDip = false;
+
         trimGain.setCurrentAndTargetValue (trimOf (input->get()));
         boostMix.setCurrentAndTargetValue (boostOn->get() ? 1.0f : 0.0f);
         driveGain.setCurrentAndTargetValue (Decibels::decibelsToGain (drive->get() / 10.0f * driveDbAtTen));
@@ -725,6 +954,164 @@ struct Processor::Impl
     {
         for (auto* f : { &boostCut, &eqBass, &eqMiddle, &eqTreble, &eqPresence })
             f->clear();
+
+        for (auto& s : stages)
+            s.shelf.clear();
+    }
+
+    //==========================================================================
+    // The board's stages. The audio thread (and prepare, which never runs beside a block).
+
+    // A stage as a new one starts: its fade where its footswitch is, its levels where its knobs are, its Tone fresh.
+    void startStage (int i) noexcept
+    {
+        auto& s = stages[i];
+        const auto& q = pool[i];
+        s.mix.setCurrentAndTargetValue (q.on->get() ? 1.0f : 0.0f);
+        s.playing = s.mix.getTargetValue() > 0.0f;
+        s.restLeft = 0;   // (a model comes from the loader at rest)
+        startKnobs (s, q);
+    }
+
+    void startKnobs (Stage& s, const PlaceParameters& q) noexcept
+    {
+        s.drive.setCurrentAndTargetValue (pedalGain (q.drive->get()));
+        s.level.setCurrentAndTargetValue (pedalGain (q.level->get()));
+        s.blend.setCurrentAndTargetValue (jlimit (0.0f, 1.0f, q.blend->get() * 0.1f));
+        s.toneHeld = q.tone->get();
+        s.toneNow.snap (s.toneHeld);
+        s.shelf.fresh();
+    }
+
+    /*  At the bottom of a dip (the swap gain at 0), or in prepare: the Board that arrived becomes the board that
+        plays. Pointers are exchanged place by place, the order is copied, every stage starts as a new one does (the
+        Boost too), and the Board object, now holding the models that were playing, goes into `outgoing` for the
+        loader to free. Bounded by the three places; no lock, nothing allocated, nothing freed. */
+    void takeBoard() noexcept
+    {
+        for (int i = 0; i < pedalPlaces; ++i)
+        {
+            std::swap (stages[i].model, nextBoard->model[i]);
+            stages[i].turnedOver = nextBoard->turnedOver[i];
+            startStage (i);
+        }
+
+        stageCount = jlimit (0, pedalPlaces + 1, nextBoard->count);
+        boostOnBoard = false;
+
+        for (int k = 0; k < stageCount; ++k)
+        {
+            stageOrder[k] = nextBoard->order[k];
+            boostOnBoard = boostOnBoard || stageOrder[k] < 0;
+        }
+
+        boostMix.setCurrentAndTargetValue (boostOn->get() ? 1.0f : 0.0f);
+        driveGain.setCurrentAndTargetValue (Decibels::decibelsToGain (drive->get() / 10.0f * driveDbAtTen));
+        tightNow.snap (tight->get());
+        boostCut.fresh();
+
+        takenSerial = nextBoard->asked;
+        exchange->board.outgoing.store (nextBoard, std::memory_order_release);   // (empty: takeArrivals saw to it)
+        nextBoard = nullptr;
+        owner.boards.fetch_add (1, std::memory_order_relaxed);
+    }
+
+    /*  One added pedal over the piece in `pre`, in place (5d 5.1):
+            in -> Drive -> the file (its offset taken out, evened) -> Tone -> Blend with "in" -> Level -> the footswitch's fade against "in".
+        Off, and its fade at 0, it is not there: the model is not run and the samples are not touched; its ramps are
+        not advanced (they start where the knobs are when it next comes on, under the fade). After the fade has
+        reached 0 the model is run on silence for 8192 more samples, so that it is at rest when it is next switched
+        on, and then not at all. */
+    void runStage (Stage& s, const PlaceParameters& q, int n) noexcept
+    {
+        if (s.model == nullptr)   // (nothing stands here, or the pedal is passed by: missing, without room, unreadable)
+            return;
+
+        // (a board on its way: the footswitch and the knobs are held where they were until it is here)
+        const auto on = held ? s.mix.getTargetValue() > 0.0f : q.on->get();
+        s.mix.setTargetValue (on ? 1.0f : 0.0f);
+
+        if (! s.playing)
+        {
+            if (! on)
+            {
+                if (s.restLeft > 0)
+                {
+                    FloatVectorOperations::clear (wetIn, n);
+                    s.model->process (wetIn, wetOut, n);
+                    s.restLeft -= n;
+                    owner.pedalPieces.fetch_add (1, std::memory_order_relaxed);
+                }
+
+                return;
+            }
+
+            s.playing = true;   // (switched on: it comes in under its fade, its knobs where they are, its Tone fresh)
+            startKnobs (s, q);
+        }
+
+        if (! held)
+        {
+            s.drive.setTargetValue (pedalGain (q.drive->get()));
+            s.level.setTargetValue (pedalGain (q.level->get()));
+            s.blend.setTargetValue (jlimit (0.0f, 1.0f, q.blend->get() * 0.1f));
+            s.toneHeld = q.tone->get();
+        }
+
+        s.shelf.glideOver (n);
+
+        if (s.toneNow.step (s.toneHeld, easeShare, 0.005f))
+            s.shelf.highShelf (rate, pedalToneHz, knobToDb (s.toneNow.now, pedalToneDb));
+
+        // (Tone at 5 and nothing gliding: the filter is passed by, so that 5 is the samples that came in)
+        const auto flat = toneAtRest (s.toneNow.now) && s.shelf.left == 0;
+
+        if (flat)
+            s.shelf.clear();
+
+        for (int i = 0; i < n; ++i)
+            wetIn[i] = pre[i] * s.drive.getNextValue();
+
+        s.model->process (wetIn, wetOut, n);
+        owner.pedalPieces.fetch_add (1, std::memory_order_relaxed);
+        auto finite = true;
+
+        for (int i = 0; i < n; ++i)
+            finite = finite && std::isfinite (wetOut[i]);
+
+        if (! finite)   // (a pedal gone wrong: its input in its place for this piece, as if it were off, and counted)
+        {
+            s.blend.skip (n);
+            s.level.skip (n);
+            s.mix.skip (n);
+            owner.bad.fetch_add (1, std::memory_order_relaxed);
+        }
+        else
+        {
+            const auto evened = s.model->gain;
+            const auto side = s.turnedOver ? -1.0f : 1.0f;
+
+            for (int i = 0; i < n; ++i)
+            {
+                const auto in = pre[i];
+                auto y = wetOut[i] * evened;
+
+                if (! flat)
+                    y = s.shelf.tick (y);
+
+                if (const auto blend = s.blend.getNextValue(); blend < 1.0f)   // (at 10 the pedal alone, as the file was made)
+                    y = side * in + blend * (y - side * in);
+
+                y *= s.level.getNextValue();
+                pre[i] = in + s.mix.getNextValue() * (y - in);
+            }
+        }
+
+        if (! s.mix.isSmoothing() && s.mix.getTargetValue() <= 0.0f)   // (faded right out: from the next piece it is not there)
+        {
+            s.playing = false;
+            s.restLeft = pedalRestSamples;
+        }
     }
 
     void freshFilters()
@@ -738,17 +1125,27 @@ struct Processor::Impl
 
     void takeArrivals() noexcept
     {
+        // An amp sound and a board that arrive together are one dip (docs/nam-plan.md 5d 4.3): a dip is started only
+        // when nothing more is on its way for this amp (`working` is 0: every load asked for has been published or
+        // dropped), and then takes what has arrived in each slot, each only if its own `outgoing` is empty.
         auto& m = exchange->model;
+        auto& b = exchange->board;
 
-        if (swap == Swap::steady && next == nullptr
-            && m.outgoing.load (std::memory_order_acquire) == nullptr
-            && m.incoming.load (std::memory_order_acquire) != nullptr)
+        if (swap == Swap::steady && next == nullptr && nextBoard == nullptr
+            && exchange->working.load (std::memory_order_acquire) == 0)
         {
-            next = m.incoming.exchange (nullptr, std::memory_order_acq_rel);
+            if (m.outgoing.load (std::memory_order_acquire) == nullptr && m.incoming.load (std::memory_order_acquire) != nullptr)
+                next = m.incoming.exchange (nullptr, std::memory_order_acq_rel);
 
-            if (next != nullptr)
+            if (b.outgoing.load (std::memory_order_acquire) == nullptr && b.incoming.load (std::memory_order_acquire) != nullptr)
+                nextBoard = b.incoming.exchange (nullptr, std::memory_order_acq_rel);
+
+            boardDip = nextBoard != nullptr;
+
+            if (next != nullptr || nextBoard != nullptr)
             {
                 swap = Swap::down;
+                owner.dips.fetch_add (1, std::memory_order_relaxed);
 
                 if (current == nullptr)
                     swapGain = 0.0f;   // (nothing is playing yet: nothing to fade out)
@@ -778,33 +1175,47 @@ struct Processor::Impl
 
     void piece (float* io, int n) noexcept
     {
-        // The model that was fading out has reached silence: the new one takes its place and fades in.
+        // What was playing has faded to silence: the new amp sound takes the old one's place, the new board the old
+        // board's, on this same sample, and they fade in.
         if (swap == Swap::down && swapGain <= 0.0f)
         {
-            if (current != nullptr)
-                exchange->model.outgoing.store (current, std::memory_order_release);   // (empty: takeArrivals saw to it)
+            if (next != nullptr)
+            {
+                if (current != nullptr)
+                    exchange->model.outgoing.store (current, std::memory_order_release);   // (empty: takeArrivals saw to it)
 
-            current = next;
-            next = nullptr;
+                current = next;
+                next = nullptr;
+                owner.swaps.fetch_add (1, std::memory_order_relaxed);
+            }
+
+            if (nextBoard != nullptr)
+                takeBoard();
+
             swap = Swap::up;
-            owner.swaps.fetch_add (1, std::memory_order_relaxed);
         }
 
         // In: bad numbers out, the meter, Input; Transpose; then the gate's listening (to the clean input, after Input
-        // and Transpose), the boost pedal, Gain.
+        // and Transpose), the board (the boost pedal and the added pedals, in the board's order), Gain.
         auto inPeak = 0.0f;
         const auto threshold = Decibels::decibelsToGain (gate->get());
         const auto gating = gateOn->get();
 
         trimGain.setTargetValue (trimOf (input->get()));
-        boostMix.setTargetValue (boostOn->get() ? 1.0f : 0.0f);
+        held = takenSerial != askedSerial.load (std::memory_order_relaxed);
+
+        if (! held)   // (a board on its way: the Boost's switch is held too, as the pedals' are)
+            boostMix.setTargetValue (boostOn->get() ? 1.0f : 0.0f);
+
         driveGain.setTargetValue (Decibels::decibelsToGain (drive->get() / 10.0f * driveDbAtTen));
         inputGain.setTargetValue (Decibels::decibelsToGain (knobToDb (gain->get(), gainDbAtEnds)));
 
         for (auto* f : { &boostCut, &eqBass, &eqMiddle, &eqTreble, &eqPresence })
             f->glideOver (n);
 
-        const auto boosting = boostMix.isSmoothing() || boostMix.getTargetValue() > 0.0f;
+        // (off the board, the Boost is not a stage at all: it was switched off when it was taken off, and its fade is
+        //  put where its switch is when it comes back, at the bottom of that dip)
+        const auto boosting = boostOnBoard && (boostMix.isSmoothing() || boostMix.getTargetValue() > 0.0f);
 
         if (! boosting)
         {
@@ -848,10 +1259,11 @@ struct Processor::Impl
             owner.transposeTap.store (transposeTold ? (float) transposer.tapDelay() : 0.0f, std::memory_order_relaxed);
         }
 
+        // The gate listens here, to the clean instrument: before the board, so that one threshold means the same with
+        // a pedal on and off (it closes after the amp sound, on whatever hiss the pedals add as well).
         for (int i = 0; i < n; ++i)
         {
-            auto x = pre[i];
-            const auto level = std::abs (x);
+            const auto level = std::abs (pre[i]);
             gateEnvelope = jmax (level, gateEnvelope * gateRelease);
 
             if (gateEnvelope > threshold)             { gateOpen = true; gateHold = gateHoldSamples; }
@@ -861,15 +1273,55 @@ struct Processor::Impl
             gateGain += (wanted - gateGain) * (wanted > gateGain ? gateAttackShare : gateReleaseShare);
             gateNow[i] = gateGain;   // (listens to the clean input, closes after the amp sound: an amp with much gain
                                      //  would lift a half-closed input straight back up, hiss and all)
-
-            if (boosting)
-            {
-                const auto mix = boostMix.getNextValue();
-                x += mix * (boostCut.tick (x) * driveGain.getNextValue() - x);
-            }
-
-            pre[i] = x * inputGain.getNextValue();
         }
+
+        // The dip, for this piece (it was counted in the loop after the amp sound; the same numbers, a little earlier).
+        for (int i = 0; i < n; ++i)
+        {
+            if (swap == Swap::down)      swapGain = jmax (0.0f, swapGain - swapStep);
+            else if (swap == Swap::up)   { swapGain = jmin (1.0f, swapGain + swapStep); if (swapGain >= 1.0f) swap = Swap::steady; }
+
+            fadeNow[i] = swapGain;
+        }
+
+        if (boardDip)   // (a board is being changed: what goes into it fades with the dip; see fadeNow)
+            for (int i = 0; i < n; ++i)
+                pre[i] *= fadeNow[i];
+
+        // The board: its stages in order, each over the whole piece, in place. The Boost's is the arithmetic it always
+        // had, sample for sample, in a loop of its own: with the board every amp starts with (the Boost alone) the
+        // amp is bit for bit the amp it was before it had a board (--test-amp holds the prints).
+        for (int k = 0; k < stageCount; ++k)
+        {
+            const auto which = stageOrder[k];
+
+            if (which >= 0)
+            {
+                runStage (stages[which], pool[which], n);
+            }
+            else if (boosting)
+            {
+                for (int i = 0; i < n; ++i)
+                {
+                    auto x = pre[i];
+                    const auto mix = boostMix.getNextValue();
+                    x += mix * (boostCut.tick (x) * driveGain.getNextValue() - x);
+                    pre[i] = x;
+                }
+            }
+        }
+
+        if (boardDip)   // (and what comes out of it)
+        {
+            for (int i = 0; i < n; ++i)
+                pre[i] *= fadeNow[i];
+
+            boardDip = swap != Swap::steady;
+        }
+
+        // Gain.
+        for (int i = 0; i < n; ++i)
+            pre[i] = pre[i] * inputGain.getNextValue();
 
         if (inPeak > owner.inputPeak.load (std::memory_order_relaxed))
             owner.inputPeak.store (inPeak, std::memory_order_relaxed);
@@ -883,11 +1335,8 @@ struct Processor::Impl
 
         for (int i = 0; i < n; ++i)
         {
-            if (swap == Swap::down)      swapGain = jmax (0.0f, swapGain - swapStep);
-            else if (swap == Swap::up)   { swapGain = jmin (1.0f, swapGain + swapStep); if (swapGain >= 1.0f) swap = Swap::steady; }
-
             finite = finite && std::isfinite (post[i]);
-            post[i] *= level * swapGain * gateNow[i];
+            post[i] *= level * fadeNow[i] * gateNow[i];
         }
 
         if (! finite)   // (an amp sound gone wrong: silence in its place, counted; realtime-rules 7)
@@ -996,9 +1445,33 @@ static std::unique_ptr<AudioParameterBool> onOff (const String& id, const String
 template <typename Param>
 static Param* keep (Param*& into, std::unique_ptr<Param>& made)   { into = made.get(); return into; }
 
+// (a knob as `knob` makes it, that can be hidden)
+static std::unique_ptr<HidableKnob> hidableKnob (const String& id, const String& name, float initial)
+{
+    return std::make_unique<HidableKnob> (ParameterID { id, 1 }, name, NormalisableRange<float> (0.0f, 10.0f, 0.01f), initial,
+                                          AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (v, 1); }));
+}
+
+static std::unique_ptr<HidableSwitch> hidableSwitch (const String& id, const String& name, bool initial)
+{
+    return std::make_unique<HidableSwitch> (ParameterID { id, 1 }, name, initial);
+}
+
+// Where a pedal's knobs do nothing (5d 5.1), and its switch.
+constexpr float driveAtRest = 5.0f, toneAtRestValue = 5.0f, blendAtRest = 10.0f, levelAtRest = 5.0f;
+
+static void setTo (RangedAudioParameter* p, float value)
+{
+    const auto v = p->convertTo0to1 (value);
+
+    if (! approximatelyEqual (p->getValue(), v))
+        p->setValueNotifyingHost (v);
+}
+
 Processor::Processor (Library& l)
     : AudioPluginInstance (BusesProperties().withInput ("Input", AudioChannelSet::mono(), true).withOutput ("Output", AudioChannelSet::mono(), true)),
       library (l),
+      libraryAlive (&l),
       impl (std::make_unique<Impl> (*this))
 {
     // (shown as "Input level" and "Output level", the page's and the glossary's words, so the phones' list says the same;
@@ -1007,8 +1480,9 @@ Processor::Processor (Library& l)
     auto gate = level ("gate", "Gate", -90.0f, -20.0f, -70.0f);      auto gateOn = onOff ("gateOn", "Gate on", true);
     auto output = level ("output", "Output level", -24.0f, 12.0f, 0.0f);
     auto transpose = semitones ("transpose", "Transpose");   // (after `output`: `input` stays first, `cabOn` last)
-    auto boostOn = onOff ("boostOn", "Boost", false);                auto drive = knob ("drive", "Drive", 5.0f);
-    auto tight = knob ("tight", "Tight", 3.0f);
+    // (the Boost's three can be hidden: it can be taken off the board)
+    auto boostOn = hidableSwitch ("boostOn", "Boost", false);        auto drive = hidableKnob ("drive", "Drive", 5.0f);
+    auto tight = hidableKnob ("tight", "Tight", 3.0f);
     auto gain = knob ("gain", "Gain", 5.0f);                         auto bass = knob ("bass", "Bass", 5.0f);
     auto middle = knob ("middle", "Middle", 5.0f);                   auto treble = knob ("treble", "Treble", 5.0f);
     auto presence = knob ("presence", "Presence", 5.0f);             auto volume = knob ("volume", "Volume", 5.0f);
@@ -1016,7 +1490,7 @@ Processor::Processor (Library& l)
 
     keep (impl->input, input);
     keep (impl->gate, gate); keep (impl->gateOn, gateOn); keep (impl->output, output); keep (impl->transpose, transpose);
-    keep (impl->boostOn, boostOn); keep (impl->drive, drive); keep (impl->tight, tight);
+    impl->boostOn = impl->boostShown = boostOn.get(); impl->drive = impl->driveShown = drive.get(); impl->tight = impl->tightShown = tight.get();
     keep (impl->gain, gain); keep (impl->bass, bass); keep (impl->middle, middle); keep (impl->treble, treble);
     keep (impl->presence, presence); keep (impl->volume, volume); keep (impl->cabOn, cabOn);
 
@@ -1024,8 +1498,35 @@ Processor::Processor (Library& l)
     { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (input));
       v.push_back (std::move (gate)); v.push_back (std::move (gateOn)); v.push_back (std::move (output)); v.push_back (std::move (transpose));
       tree.addChild (group ("levels", "Levels", std::move (v))); }
-    { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (boostOn)); v.push_back (std::move (drive)); v.push_back (std::move (tight));
-      tree.addChild (group ("pedals", "Pedals", std::move (v))); }
+    {
+        // Pedals: the Boost in a group of its own, then the pool (docs/nam-plan.md 5d 5.3): the parameters of three
+        // places, there from the start and all hidden, whatever pedal comes to stand in each. A place's group takes
+        // its pedal's name; the parameters keep their ids (`p1On`, `p1Drive`, ...), which is what the settings of a
+        // phone's knob and an automation lane hold on to.
+        auto pedals = std::make_unique<AudioProcessorParameterGroup> ("pedals", "Pedals", " / ");
+        { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (boostOn)); v.push_back (std::move (drive)); v.push_back (std::move (tight));
+          auto g = group ("boost", "Boost", std::move (v)); impl->boostGroup = g.get(); pedals->addChild (std::move (g)); }
+
+        for (int i = 0; i < pedalPlaces; ++i)
+        {
+            const auto id = "p" + String (i + 1);
+            auto& q = impl->pool[i];
+            auto on = hidableSwitch (id + "On", "On", false);                    auto pDrive = hidableKnob (id + "Drive", "Drive", driveAtRest);
+            auto tone = hidableKnob (id + "Tone", "Tone", toneAtRestValue);      auto blend = hidableKnob (id + "Blend", "Blend", blendAtRest);
+            auto pLevel = hidableKnob (id + "Level", "Level", levelAtRest);
+            q.on = on.get(); q.drive = pDrive.get(); q.tone = tone.get(); q.blend = blend.get(); q.level = pLevel.get();
+
+            for (auto* h : { q.drive, q.tone, q.blend, q.level })
+                h->shown.store (false);
+
+            q.on->shown.store (false);
+            std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (on)); v.push_back (std::move (pDrive)); v.push_back (std::move (tone));
+            v.push_back (std::move (blend)); v.push_back (std::move (pLevel));
+            auto g = group (id, "Pedal " + String (i + 1), std::move (v)); q.group = g.get(); pedals->addChild (std::move (g));
+        }
+
+        tree.addChild (std::move (pedals));
+    }
     { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (gain)); v.push_back (std::move (bass)); v.push_back (std::move (middle));
       v.push_back (std::move (treble)); v.push_back (std::move (presence)); v.push_back (std::move (volume));
       tree.addChild (group ("amp", "Amp", std::move (v))); }
@@ -1035,10 +1536,16 @@ Processor::Processor (Library& l)
 
     // (the amp sound looks only backwards and the cab's convolution is the kind with no delay. Transpose does add a
     //  delay, one that moves with what is played, and it is NOT reported: docs/nam-plan.md 5c.6, realtime-rules 5)
+    //  A pedal on the board adds none: a .nam file looks only backwards, and our own Tone is a filter with no delay.)
     setLatencySamples (0);
+    library.arrived (*this);
 }
 
-Processor::~Processor() = default;
+Processor::~Processor()
+{
+    if (libraryAlive != nullptr)
+        library.gone (*this);
+}
 
 void Processor::fillInPluginDescription (PluginDescription& d) const   { d = description(); }
 
@@ -1065,12 +1572,31 @@ void Processor::prepareToPlay (double sampleRate, int)
         impl->next = nullptr;
         delete impl->current;
         impl->current = nullptr;
+
+        // (the board's pedals are built for one rate too: what is on its way is dropped, what plays is freed, here
+        //  where nothing is processing, and the board is asked for again below)
+        ++e.boardSerial;
+        delete e.board.incoming.exchange (nullptr);
+        delete e.board.outgoing.exchange (nullptr);
+        delete impl->nextBoard;
+        impl->nextBoard = nullptr;
+
+        for (auto& s : impl->stages)
+        {
+            delete s.model;
+            s.model = nullptr;
+        }
     }
 
     impl->prepare (sampleRate);
 
     if (rateChanged)
+    {
         request (false, true);
+
+        if (boardEverAsked || boardWanted() != boardAsked)
+            requestBoard (true);
+    }
 }
 
 void Processor::releaseResources() {}
@@ -1261,7 +1787,7 @@ bool Processor::playsLite() const   { return amp.id.isNotEmpty() && impl->exchan
 bool Processor::isLoading() const
 {
     auto& e = *impl->exchange;
-    return e.working.load() > 0 || e.model.incoming.load() != nullptr || e.cab.incoming.load() != nullptr;
+    return e.working.load() > 0 || e.model.incoming.load() != nullptr || e.cab.incoming.load() != nullptr || e.board.incoming.load() != nullptr;
 }
 
 String Processor::status() const
@@ -1273,7 +1799,12 @@ String Processor::status() const
     if (impl->exchange->modelFailed.load())
         return "The amp sound " + amp.name.quoted() + " could not be read.";
 
-    if (amp.id.isNotEmpty() && impl->prepared && ! sameRate (impl->rate, modelRate))
+    auto pedalsOnBoard = false;
+
+    for (const auto& place : places)
+        pedalsOnBoard = pedalsOnBoard || place.id.isNotEmpty();
+
+    if ((amp.id.isNotEmpty() || pedalsOnBoard) && impl->prepared && ! sameRate (impl->rate, modelRate))
         return String (pluginName) + " plays at 48 kHz. The audio device is at " + String (impl->rate / 1000.0, 1) + " kHz.";
 
     if (cabChosen.missing)
@@ -1282,7 +1813,626 @@ String Processor::status() const
     if (impl->exchange->cabFailed.load())
         return "The cab " + cabChosen.name.quoted() + " could not be read.";
 
+    // The board's pedals, left to right: one that cannot be played is passed by, and the instrument is heard
+    // without it (5d 7.4). The first that has something to say says it.
+    for (const auto& entry : board())
+    {
+        if (entry.state == BoardEntry::State::missing)
+            return "The pedal " + entry.name.quoted() + " is not on this Mac. Playing without it until it is found.";
+
+        if (entry.state == BoardEntry::State::unreadable)
+            return "The pedal " + entry.name.quoted() + " could not be read. Playing without it.";
+
+        if (entry.state == BoardEntry::State::noRoom)
+            return "No room for the pedal " + entry.name.quoted() + ": the band's amp sounds and pedals are at what this computer can play safely. Playing without it.";
+    }
+
     return {};
+}
+
+//==============================================================================
+// The board (docs/nam-plan.md 5d). Message thread, all of it: the audio thread sees a board only as the `Board` the
+// loader builds from what is asked for here, and as the parameters.
+
+bool Processor::startingBoard() const   { return order.size() == 1 && order[0] < 0; }
+
+bool Processor::hasOnBoard (const String& pedalId) const
+{
+    for (const auto& place : places)
+        if (place.id == pedalId && pedalId.isNotEmpty())
+            return true;
+
+    return false;
+}
+
+static double countedCost (double cost)   { return cost > 0.0 ? cost : Library::unmeasuredCost; }
+
+// The bar a file's cost alone must stay under (Library::heaviestPercent; moved only by a test, Amp.h).
+static std::atomic<double> heaviestNow { Library::heaviestPercent };
+void Library::setHeaviestForTest (double percent)   { heaviestNow.store (percent); }
+
+double Processor::roomTaken() const
+{
+    auto total = library.costOf (amp.id);
+
+    for (const auto& place : places)
+        if (place.id.isNotEmpty() && place.room)
+            if (const auto pedal = library.findPedal (place.id))
+                total += countedCost (pedal->cost);
+
+    if (roundToInt (impl->transpose->get()) != 0)
+        total += 1.0;   // (Transpose: for the lump its searches come in, not its average: 5d 3.3)
+
+    return total;
+}
+
+/*  What the loader is to build, as text: the order, and for each place its pedal and whether it can be played (it has
+    room and its file is here). Asked for again only when this changes, so settings handed back unchanged load
+    nothing, and a pedal whose file has arrived, or that has been given room, is loaded. Looks at the files, so it
+    also notes which pedals are missing. */
+String Processor::boardWanted()
+{
+    String wanted;
+
+    for (const auto which : order)
+    {
+        if (which < 0)
+        {
+            wanted << "boost;";
+            continue;
+        }
+
+        auto& place = places[(size_t) which];
+        place.missing = ! (library.findPedal (place.id) && library.pedalFile (place.id).existsAsFile());
+        wanted << which << ':' << place.id << ':' << (place.room && ! place.missing ? 1 : 0) << ';';
+    }
+
+    return wanted;
+}
+
+// Room for the pedals that have none yet, left to right, while the band has it. Room once given is kept (5d 3.3).
+void Processor::giveRoom()
+{
+    for (const auto which : order)
+        if (which >= 0)
+            if (auto& place = places[(size_t) which]; ! place.room)
+                if (const auto pedal = library.findPedal (place.id))
+                {
+                    const auto room = library.room();
+                    place.room = room.used + countedCost (pedal->cost) <= room.limit;
+                }
+}
+
+/*  What is shown of the pool, and under which names (5d 5.3). Hidden: every parameter of an empty place and of a
+    pedal the band does not have, the knobs a pedal does not have, the Boost's three while it is off the board. A
+    hidden parameter of the pool is put where it does nothing, and its switch to off. (The Boost's Drive and Tight
+    are left: it comes back with them as they were. Its switch is put to off by whoever takes it off.) */
+void Processor::showPlaces()
+{
+    auto changed = false;
+    const auto show = [&changed] (auto* parameter, bool shown, float rest)
+    {
+        if (parameter->shown.exchange (shown) != shown)
+            changed = true;
+
+        if (! shown)
+            setTo (parameter, rest);
+    };
+
+    for (int i = 0; i < pedalPlaces; ++i)
+    {
+        const auto& place = places[(size_t) i];
+        auto& q = impl->pool[i];
+        const auto pedal = place.id.isNotEmpty() ? library.findPedal (place.id) : std::optional<Pedal>();
+        const auto name = place.id.isNotEmpty() ? place.name : "Pedal " + String (i + 1);
+
+        if (q.group->getName() != name)
+        {
+            q.group->setName (name);
+            changed = true;
+        }
+
+        show (q.on, pedal.has_value(), 0.0f);
+        show (q.drive, pedal && pedal->look.drive, driveAtRest);
+        show (q.tone, pedal && pedal->look.tone, toneAtRestValue);
+        show (q.blend, pedal && pedal->look.blend, blendAtRest);
+        show (q.level, pedal.has_value(), levelAtRest);
+    }
+
+    const auto boost = std::find (order.begin(), order.end(), -1) != order.end();
+
+    if (impl->boostShown->shown.exchange (boost) != boost)
+        changed = true;
+
+    impl->driveShown->shown.store (boost);
+    impl->tightShown->shown.store (boost);
+
+    if (changed)
+        ++shapeNow;
+}
+
+Array<Processor::BoardEntry> Processor::board() const
+{
+    Array<BoardEntry> entries;
+    const auto loading = isLoading();
+
+    for (const auto which : order)
+    {
+        BoardEntry e;
+
+        if (which < 0)
+        {
+            e.boost = true;
+            e.id = boostId;
+            e.name = "Boost";
+            e.on = impl->boostOn;
+            e.drive = impl->drive;
+            e.tight = impl->tight;
+            entries.add (e);
+            continue;
+        }
+
+        const auto& place = places[(size_t) which];
+        const auto& q = impl->pool[which];
+        e.place = which;
+        e.id = place.id;
+        e.name = place.name;
+        e.pedal = library.findPedal (place.id);
+        e.state = ! e.pedal || place.missing                      ? BoardEntry::State::missing
+                : ! place.room                                    ? BoardEntry::State::noRoom
+                : impl->exchange->pedalFailed[which].load()       ? BoardEntry::State::unreadable
+                : loading                                         ? BoardEntry::State::loading
+                                                                  : BoardEntry::State::playing;
+        e.on = q.on;
+        e.level = q.level;
+
+        // (a pedal the band does not have: the knobs its settings hold, to start from when its file is found)
+        const auto has = [&] (bool look, const char* attribute) { return e.pedal ? look : (place.kept != nullptr && place.kept->hasAttribute (attribute)); };
+
+        if (has (e.pedal && e.pedal->look.drive, "drive"))   e.drive = q.drive;
+        if (has (e.pedal && e.pedal->look.tone, "tone"))     e.tone = q.tone;
+        if (has (e.pedal && e.pedal->look.blend, "blend"))   e.blend = q.blend;
+
+        entries.add (e);
+    }
+
+    return entries;
+}
+
+// Counted up before a parameter of the board is touched, when a board is about to be asked for: the audio thread
+// holds the footswitches and knobs of the board that is playing until the new one is there (Impl::askedSerial).
+bool Processor::announceBoard()
+{
+    if (! impl->prepared || boardWanted() == boardAsked)
+        return false;
+
+    impl->askedSerial.fetch_add (1);
+    return true;
+}
+
+/*  Asks the loader for the whole board: every pedal on it read and sized again, in one `Board`, published only if no
+    later request (or change of rate) has overtaken it. Exactly the amp sound's rule (5d 4.2). */
+void Processor::requestBoard (bool evenIfSame, bool announced)
+{
+    const auto wanted = boardWanted();
+
+    // (a board is built for the device's rate: before the amp knows it, prepareToPlay will ask)
+    if (! impl->prepared || (wanted == boardAsked && ! evenIfSame))
+        return;
+
+    if (! announced)
+        impl->askedSerial.fetch_add (1);
+
+    boardAsked = wanted;
+    boardEverAsked = true;
+    auto exchange = impl->exchange;
+    int serial;
+    {
+        const std::lock_guard<std::mutex> guard (exchange->publishing);
+        serial = ++exchange->boardSerial;
+    }
+
+    struct Wanted
+    {
+        File file[pedalPlaces];
+        int8 order[pedalPlaces + 1] = {};
+        int count = 0, asked = 0;
+    } want;
+
+    const auto rateRight = sameRate (impl->rate, modelRate);
+
+    for (const auto which : order)
+    {
+        want.order[want.count++] = (int8) which;
+
+        // (missing, without room, or a device that is not at 48 kHz: nothing is built, and the pedal is passed by)
+        if (which >= 0)
+            if (const auto& place = places[(size_t) which]; place.room && ! place.missing && rateRight)
+                want.file[which] = library.pedalFile (place.id);
+    }
+
+    for (auto& failed : exchange->pedalFailed)
+        failed.store (false);
+
+    want.asked = impl->askedSerial.load();
+    exchange->working.fetch_add (1);
+
+    impl->loader->add ([exchange, serial, want]
+    {
+        auto board = std::make_unique<Board>();
+        bool failed[pedalPlaces] = {};
+        board->count = want.count;
+        board->asked = want.asked;
+
+        for (int k = 0; k < want.count; ++k)
+            board->order[k] = want.order[k];
+
+        for (int i = 0; i < pedalPlaces; ++i)
+            if (want.file[i] != File())
+            {
+                board->model[i] = buildPedal (want.file[i], board->turnedOver[i]);
+                failed[i] = board->model[i] == nullptr;
+            }
+
+        {
+            const std::lock_guard<std::mutex> guard (exchange->publishing);
+
+            if (serial == exchange->boardSerial)
+            {
+                for (int i = 0; i < pedalPlaces; ++i)
+                    exchange->pedalFailed[i].store (failed[i]);
+
+                delete exchange->board.incoming.exchange (board.release(), std::memory_order_acq_rel);
+            }
+        }
+
+        board.reset();   // (overtaken: freed here, on the loader thread)
+        exchange->working.fetch_sub (1);
+    });
+
+    impl->loader->expectReturns();
+}
+
+/*  The board becomes this one. `sequence` is the new board left to right: -1 for the Boost, else an index into
+    `coming`. By a person (setBoard, which has checked it): a pedal that stays is not touched, one that is new comes
+    on with its knobs at rest, the Boost put back comes back on and taken off is switched off. By settings
+    (setState): every pedal is as its settings say; one the band does not have keeps the element it came in. */
+void Processor::applyBoard (const std::vector<int>& sequence, const std::vector<Coming>& coming, bool byPerson)
+{
+    const auto boostWas = std::find (order.begin(), order.end(), -1) != order.end();
+    const auto boostNow = std::find (sequence.begin(), sequence.end(), -1) != sequence.end();
+
+    // Places. A pedal that stays keeps its own: moving it changes the order, never the place, so its parameters
+    // stay its parameters (5d 5.3). A new one takes an empty place before one that is being left.
+    std::array<int, (size_t) pedalPlaces> placeOf;
+    std::array<bool, (size_t) pedalPlaces> taken {}, fresh {};
+    placeOf.fill (-1);
+
+    for (size_t k = 0; k < coming.size(); ++k)
+        for (size_t i = 0; i < places.size(); ++i)
+            if (places[i].id == coming[k].id)
+            {
+                placeOf[k] = (int) i;
+                taken[i] = true;
+            }
+
+    for (size_t k = 0; k < coming.size(); ++k)
+        if (placeOf[k] < 0)
+        {
+            auto chosen = -1;
+
+            for (size_t i = 0; i < places.size() && chosen < 0; ++i)
+                if (! taken[i] && places[i].id.isEmpty())
+                    chosen = (int) i;
+
+            for (size_t i = 0; i < places.size() && chosen < 0; ++i)
+                if (! taken[i])
+                    chosen = (int) i;
+
+            placeOf[k] = chosen;
+            taken[(size_t) chosen] = true;
+            fresh[k] = true;
+            places[(size_t) chosen] = Place();
+            places[(size_t) chosen].id = coming[k].id;
+        }
+
+    for (size_t i = 0; i < places.size(); ++i)
+        if (! taken[i])
+            places[i] = Place();
+
+    for (size_t k = 0; k < coming.size(); ++k)
+    {
+        auto& place = places[(size_t) placeOf[k]];
+        const auto found = library.findPedal (place.id);
+        place.name = found ? found->look.name : (coming[k].name.isNotEmpty() ? coming[k].name : place.name);
+
+        if (found)                                 place.kept.reset();
+        else if (coming[k].settings != nullptr)    place.kept = std::make_unique<XmlElement> (*coming[k].settings);
+
+        if (byPerson && fresh[k] && found)
+            place.room = true;   // (setBoard has seen that the band has room for it)
+    }
+
+    order.clear();
+
+    for (const auto s : sequence)
+        order.push_back (s < 0 ? -1 : placeOf[(size_t) s]);
+
+    giveRoom();   // (for pedals brought by settings, and for ones that had none: tried again whenever the board is set)
+
+    // From here the parameters: none of it may be heard on the board that is still playing.
+    const auto announced = announceBoard();
+
+    for (size_t k = 0; k < coming.size(); ++k)
+    {
+        const auto& q = impl->pool[placeOf[k]];
+        const auto found = library.findPedal (coming[k].id);
+
+        if (byPerson)
+        {
+            if (fresh[k])
+            {
+                setTo (q.drive, driveAtRest);
+                setTo (q.tone, toneAtRestValue);
+                setTo (q.blend, blendAtRest);
+                setTo (q.level, levelAtRest);
+                setTo (q.on, 1.0f);   // (a pedal put on the board by a person comes on)
+            }
+        }
+        else if (found && coming[k].settings != nullptr)
+        {
+            const auto& e = *coming[k].settings;
+            setTo (q.on, e.getBoolAttribute ("on") ? 1.0f : 0.0f);
+            setTo (q.drive, found->look.drive ? (float) e.getDoubleAttribute ("drive", driveAtRest) : driveAtRest);
+            setTo (q.tone, found->look.tone ? (float) e.getDoubleAttribute ("tone", toneAtRestValue) : toneAtRestValue);
+            setTo (q.blend, found->look.blend ? (float) e.getDoubleAttribute ("blend", blendAtRest) : blendAtRest);
+            setTo (q.level, (float) e.getDoubleAttribute ("level", levelAtRest));
+        }
+        // (a pedal the band does not have: showPlaces hides its place, which puts it at rest)
+    }
+
+    if (byPerson)
+    {
+        if (boostNow && ! boostWas)   setTo (impl->boostOn, 1.0f);   // (put back by a person: it comes back on, its Drive and Tight as they were)
+        if (boostWas && ! boostNow)   setTo (impl->boostOn, 0.0f);
+    }
+    else if (! boostNow)
+    {
+        setTo (impl->boostOn, 0.0f);   // (settings whose board has no Boost: off, whatever `boostOn` says)
+    }
+
+    showPlaces();
+    requestBoard (false, announced);
+}
+
+Processor::BoardAnswer Processor::boardAnswer (const StringArray& ids, bool apply)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    BoardAnswer answer;
+    std::vector<int> sequence;
+    std::vector<Coming> coming;
+    auto boost = false;
+
+    for (const auto& given : ids)
+    {
+        const auto id = given.trim();
+
+        if (id.isEmpty())
+            continue;
+
+        if (id == boostId)
+        {
+            if (boost)
+            {
+                answer.error = "The Boost is on this board already.";
+                return answer;
+            }
+
+            boost = true;
+            sequence.push_back (-1);
+            continue;
+        }
+
+        for (const auto& c : coming)
+            if (c.id == id)
+            {
+                answer.error = "That pedal is on this board already.";
+                return answer;
+            }
+
+        if ((int) coming.size() >= pedalPlaces)
+        {
+            answer.error = "A board holds the Boost and three more pedals. Take one off first.";
+            return answer;
+        }
+
+        const auto found = library.findPedal (id);
+
+        if (! found && ! hasOnBoard (id))
+        {
+            answer.error = "The band does not have that pedal.";
+            return answer;
+        }
+
+        sequence.push_back ((int) coming.size());
+        coming.push_back ({ id, found ? found->look.name : String(), nullptr });
+    }
+
+    // Room, for the pedals that are new on this board; what the ones leaving it take is given back first.
+    const auto room = library.room();
+    answer.free = room.limit - room.used;
+    String firstNew;
+
+    for (const auto& place : places)
+        if (place.id.isNotEmpty() && place.room)
+        {
+            auto stays = false;
+
+            for (const auto& c : coming)
+                stays = stays || c.id == place.id;
+
+            if (! stays)
+                if (const auto pedal = library.findPedal (place.id))
+                    answer.free += countedCost (pedal->cost);
+        }
+
+    for (const auto& c : coming)
+        if (! hasOnBoard (c.id))
+            if (const auto pedal = library.findPedal (c.id))
+            {
+                answer.needs += countedCost (pedal->cost);
+
+                if (firstNew.isEmpty())
+                    firstNew = pedal->look.name;
+            }
+
+    answer.free = jmax (0.0, answer.free);
+
+    if (answer.needs > answer.free)
+    {
+        answer.error = "No room for " + firstNew + ": the band's amp sounds and pedals are at what this computer can play safely. "
+                       "Take a pedal off a board, or use a smaller version of this pedal (often called lite, feather or nano).";
+        return answer;
+    }
+
+    answer.ok = true;
+
+    if (apply)
+        applyBoard (sequence, coming, true);
+
+    return answer;
+}
+
+Processor::BoardAnswer Processor::setBoard (const StringArray& ids)   { return boardAnswer (ids, true); }
+
+Processor::BoardAnswer Processor::canAdd (const String& id) const
+{
+    StringArray ids;
+
+    for (const auto which : order)
+        ids.add (which < 0 ? String (boostId) : places[(size_t) which].id);
+
+    ids.add (id);
+    return const_cast<Processor*> (this)->boardAnswer (ids, false);   // (with nothing applied it changes nothing)
+}
+
+void Processor::tryBoardAgain()
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    giveRoom();
+    const auto announced = announceBoard();
+    showPlaces();
+    requestBoard (false, announced);
+}
+
+/*  The library's saved pedals have changed. One deleted (`removedId`) is taken off this board, by the ordinary
+    change of a board. Otherwise: a pedal that was not on this Mac and now is takes the settings it was kept with;
+    names are the library's; a knob a pedal no longer has goes to rest and is hidden; a file that is back is loaded. */
+void Processor::pedalsChanged (const String& removedId)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    if (removedId.isNotEmpty())
+    {
+        if (! hasOnBoard (removedId))
+            return;
+
+        std::vector<int> sequence;
+        std::vector<Coming> coming;
+
+        for (const auto which : order)
+        {
+            if (which < 0)
+            {
+                sequence.push_back (-1);
+            }
+            else if (const auto& place = places[(size_t) which]; place.id != removedId)
+            {
+                sequence.push_back ((int) coming.size());
+                coming.push_back ({ place.id, place.name, nullptr });
+            }
+        }
+
+        applyBoard (sequence, coming, true);
+        return;
+    }
+
+    for (int i = 0; i < pedalPlaces; ++i)
+    {
+        auto& place = places[(size_t) i];
+
+        if (place.id.isEmpty())
+            continue;
+
+        if (const auto found = library.findPedal (place.id))
+        {
+            place.name = found->look.name;
+
+            if (place.kept != nullptr)   // (its place has no model yet: nothing of this is heard before the board arrives)
+            {
+                // (it has just become the band's: room is asked for it now, once. A pedal that was refused room
+                //  is not asked for again here: never by itself, 5d 3.3)
+                const auto room = library.room();
+                place.room = room.used + countedCost (found->cost) <= room.limit;
+
+                const auto& q = impl->pool[i];
+                const auto& e = *place.kept;
+                setTo (q.on, e.getBoolAttribute ("on") ? 1.0f : 0.0f);
+                setTo (q.drive, found->look.drive ? (float) e.getDoubleAttribute ("drive", driveAtRest) : driveAtRest);
+                setTo (q.tone, found->look.tone ? (float) e.getDoubleAttribute ("tone", toneAtRestValue) : toneAtRestValue);
+                setTo (q.blend, found->look.blend ? (float) e.getDoubleAttribute ("blend", blendAtRest) : blendAtRest);
+                setTo (q.level, (float) e.getDoubleAttribute ("level", levelAtRest));
+                place.kept.reset();
+            }
+        }
+    }
+
+    const auto announced = announceBoard();
+    showPlaces();
+    requestBoard (false, announced);
+}
+
+// The board out of a set of settings: its <Board>, or none, which is the board every amp starts with.
+void Processor::readBoard (const XmlElement* boardXml)
+{
+    std::vector<int> sequence;
+    std::vector<Coming> coming;
+
+    if (boardXml == nullptr)
+    {
+        sequence.push_back (-1);
+    }
+    else
+    {
+        auto boost = false;
+
+        for (auto* e : boardXml->getChildIterator())
+        {
+            if (e->hasTagName ("Boost"))
+            {
+                if (! boost)
+                    sequence.push_back (-1);
+
+                boost = true;
+            }
+            else if (e->hasTagName ("Pedal"))
+            {
+                const auto id = e->getStringAttribute ("id");
+                auto known = id.isEmpty() || (int) coming.size() >= pedalPlaces;   // (a pedal is on a board once, and three at most)
+
+                for (const auto& c : coming)
+                    known = known || c.id == id;
+
+                if (! known)
+                {
+                    sequence.push_back ((int) coming.size());
+                    coming.push_back ({ id, e->getStringAttribute ("name"), e });
+                }
+            }
+        }
+    }
+
+    applyBoard (sequence, coming, false);
 }
 
 //==============================================================================
@@ -1297,7 +2447,15 @@ String Processor::status() const
 
     `transpose` (added later still) is there only when it is not 0, on the same conditions word for word
     (docs/realtime-rules.md 3.4): this is the one place that writes it, setState gives a missing one its starting
-    value, and that starting value can never move from 0. */
+    value, and that starting value can never move from 0.
+
+    The board (docs/nam-plan.md 5d 6) is a child, <Board>, written only when the board is not the one every amp
+    starts with (the Boost alone): settings from before boards are the same bytes written again. Its children are
+    the board left to right: <Boost/>, and <Pedal id name on [drive] [tone] [blend] level/> for each added pedal,
+    with the knobs that pedal has and no others, in that order, with two figures. The pool's fifteen parameters are
+    written there and nowhere else. The Boost's switch and knobs stay the three attributes they are. A pedal the
+    band does not have is written as the element it was read from, attribute for attribute. No <Board> read back is
+    the starting board: the pedals come off. A <Board> with no <Boost/> leaves the Boost off the board, and off. */
 std::unique_ptr<XmlElement> Processor::createState() const
 {
     auto xml = std::make_unique<XmlElement> ("LiveRoomAmp");
@@ -1316,8 +2474,46 @@ std::unique_ptr<XmlElement> Processor::createState() const
         if (p == impl->transpose && roundToInt (impl->transpose->get()) == 0)
             continue;
 
+        if (impl->inPool (p))   // (the board's: in <Board>, under the pedal they are the knobs of)
+            continue;
+
         if (auto* f = dynamic_cast<AudioParameterFloat*> (p))       xml->setAttribute (f->getParameterID(), String (f->get(), 2));
         else if (auto* b = dynamic_cast<AudioParameterBool*> (p))   xml->setAttribute (b->getParameterID(), b->get() ? 1 : 0);
+    }
+
+    if (! startingBoard())
+    {
+        auto* boardXml = xml->createNewChildElement ("Board");
+
+        for (const auto which : order)
+        {
+            if (which < 0)
+            {
+                boardXml->createNewChildElement ("Boost");
+                continue;
+            }
+
+            const auto& place = places[(size_t) which];
+            const auto& q = impl->pool[which];
+            const auto found = library.findPedal (place.id);
+
+            if (! found && place.kept != nullptr)
+            {
+                boardXml->addChildElement (new XmlElement (*place.kept));
+                continue;
+            }
+
+            auto* e = boardXml->createNewChildElement ("Pedal");
+            e->setAttribute ("id", place.id);
+            e->setAttribute ("name", place.name);
+            e->setAttribute ("on", q.on->get() ? 1 : 0);
+
+            if (found && found->look.drive)   e->setAttribute ("drive", String (q.drive->get(), 2));
+            if (found && found->look.tone)    e->setAttribute ("tone", String (q.tone->get(), 2));
+            if (found && found->look.blend)   e->setAttribute ("blend", String (q.blend->get(), 2));
+
+            e->setAttribute ("level", String (q.level->get(), 2));
+        }
     }
 
     return xml;
@@ -1333,11 +2529,18 @@ bool Processor::setState (const XmlElement& xml)
     // (a setting the file does not have keeps its starting value: a preset from an earlier build still loads)
     for (auto* p : getParameters())
     {
+        if (impl->inPool (p))   // (the board's: readBoard, below, which leaves a pedal that stays as it is)
+            continue;
+
         if (auto* f = dynamic_cast<AudioParameterFloat*> (p))
             f->setValueNotifyingHost (f->convertTo0to1 ((float) xml.getDoubleAttribute (f->getParameterID(), (double) f->convertFrom0to1 (p->getDefaultValue()))));
         else if (auto* b = dynamic_cast<AudioParameterBool*> (p))
             b->setValueNotifyingHost (xml.getBoolAttribute (b->getParameterID(), p->getDefaultValue() > 0.5f) ? 1.0f : 0.0f);
     }
+
+    // The board: asked for again only when its pedals or their order are other ones (or one that was missing has
+    // arrived, or one that had no room has it now). With the amp sound below, if both change, it is one dip.
+    readBoard (xml.getChildByName ("Board"));
 
     preset = xml.getStringAttribute ("preset");
     const auto ampId = xml.getStringAttribute ("amp"), cabId = xml.getStringAttribute ("cab");
@@ -1378,10 +2581,20 @@ void Format::createPluginInstance (const PluginDescription& d, double, int, Plug
 //==============================================================================
 struct LoaderHeld { SharedResourcePointer<Loader> loader; };
 
-Library::Library (const File& folder) : dir (folder), held (std::make_unique<LoaderHeld>())
+Library::Library (const File& folder) : dir (folder), pedalDir (folder.getSiblingFile ("Pedals")), held (std::make_unique<LoaderHeld>())
 {
     presetDir = folder.getSiblingFile ("Amp presets");
     read();
+    readPedals();
+
+    // What a sound costs is in the index from the day it was added. One that has none (added before costs were
+    // kept) counts as `unmeasuredCost` until the loader has measured it: one file at a time, a little after the app
+    // has started, so that the band's own sounds are loaded first. (Never in a run with no message loop.)
+    Timer::callAfterDelay (4000, [weak = WeakReference<Library> (this)]
+    {
+        if (weak != nullptr)
+            weak->measureUnmeasured();
+    });
 }
 
 Library::~Library() = default;
@@ -1464,6 +2677,7 @@ void Library::read()
             s.cab = e->getStringAttribute ("kind") == "cab";
             s.includesSpeaker = e->getBoolAttribute ("speaker");
             s.look = e->getStringAttribute ("look");
+            s.cost = e->getDoubleAttribute ("cost");
             s.bytes = fileOf (s).getSize();
 
             if (s.id.length() == 64 && fileOf (s).existsAsFile() && ! find (s.id))
@@ -1473,7 +2687,7 @@ void Library::read()
     // A file that is in the folder and not in the index (the folder brought over without it): listed under its file's name.
     for (const auto& f : dir.findChildFiles (File::findFiles, false, "*.nam;*.wav"))
         if (const auto id = f.getFileNameWithoutExtension(); id.length() == 64 && ! find (id))
-            all.add ({ id, (f.hasFileExtension ("wav") ? "Cab " : "Amp sound ") + id.substring (0, 6), f.hasFileExtension ("wav"), false, f.getSize(), {} });
+            all.add ({ id, (f.hasFileExtension ("wav") ? "Cab " : "Amp sound ") + id.substring (0, 6), f.hasFileExtension ("wav"), false, f.getSize(), {}, 0.0 });
 }
 
 void Library::write() const
@@ -1492,6 +2706,9 @@ void Library::write() const
 
         if (s.look.isNotEmpty())
             e->setAttribute ("look", s.look);
+
+        if (s.cost > 0.0)
+            e->setAttribute ("cost", String (s.cost, 2));
     }
 
     dir.createDirectory();
@@ -1565,9 +2782,9 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
             return result;
         }
 
-        if (result.costPercent > Library::heaviestPercent)
+        if (result.costPercent > heaviestNow.load())
         {
-            result.error = "This amp sound is too heavy to play live with a whole band. Look for a smaller version of it (often called lite or feather), or choose another sound.";
+            result.error = "This amp sound needs more computer power than can be spared while the whole band plays. Look for a smaller version of it (often called lite, feather or nano), or choose another.";
             return result;
         }
 
@@ -1616,6 +2833,7 @@ Added Library::accept (Added added)
         }
         else
         {
+            added.sound.cost = added.sound.cab ? 0.0 : jmax (leastCost, added.costPercent);   // (what the band's count adds up: 5d 3.3)
             all.add (added.sound);
             write();
             ++changes;
@@ -1658,6 +2876,518 @@ void Library::check (const File& file, const String& name, std::function<void (A
         });
     });
 }
+
+//==============================================================================
+// Saved pedals (docs/nam-plan.md 5d 7): `<data folder>/Pedals/<fingerprint>.nam`, and index.xml beside them:
+//   <Pedals><Pedal id name paint knobs="drive,tone" knobStyle light cost [gear]><File id/></Pedal>...</Pedals>
+// (the <File> is the pedal's one file today; a pedal of several files, one for each step of a knob, is what it is
+//  shaped for: 5d 5.2). An entry stays when its file is taken away: the pedal is then missing, with its look kept.
+
+StringArray pedalKnobKinds()   { return { "drive", "tone", "blend", "level" }; }
+
+static String knobsOf (const PedalLook& look)
+{
+    StringArray knobs;
+
+    if (look.drive)   knobs.add ("drive");
+    if (look.tone)    knobs.add ("tone");
+    if (look.blend)   knobs.add ("blend");
+
+    return knobs.joinIntoString (",");
+}
+
+static void knobsInto (PedalLook& look, const String& text)
+{
+    const auto knobs = StringArray::fromTokens (text, ", ", "");
+    look.drive = knobs.contains ("drive");
+    look.tone = knobs.contains ("tone");
+    look.blend = knobs.contains ("blend");
+}
+
+String pedalKnobWords (const String& kind, float value)
+{
+    const auto dot = String::fromUTF8 (" \xc2\xb7 ");
+    const auto number = String (value, 1);
+    const auto db = [] (float amount) { return (amount >= 0.05f ? "+" : "") + String (std::abs (amount) < 0.05f ? 0.0f : amount, 1) + " dB"; };
+
+    if (kind == "level")   return "Level " + number + dot + db (knobToDb (value, pedalDbAtEnds));
+    if (kind == "drive")   return "Drive " + number + dot + db (knobToDb (value, pedalDbAtEnds)) + " into the pedal";
+    if (kind == "tone")    return "Tone " + number + dot + (toneAtRest (value) ? String ("as the pedal is") : db (knobToDb (value, pedalToneDb)) + " of treble");
+
+    if (kind == "blend")
+        return "Blend " + number + dot + (value > 9.995f ? String ("the pedal alone")
+                                         : value < 0.005f ? String ("your clean sound alone")
+                                                          : String (roundToInt (value * 10.0f)) + " % pedal");
+
+    return {};
+}
+
+StringArray pedalsIn (const XmlElement& settings)
+{
+    StringArray ids;
+
+    if (auto* boardXml = settings.getChildByName ("Board"))
+        for (auto* e : boardXml->getChildWithTagNameIterator ("Pedal"))
+            ids.addIfNotAlreadyThere (e->getStringAttribute ("id"));
+
+    ids.removeEmptyStrings();
+    return ids;
+}
+
+StringArray pedalsIn (const MemoryBlock& settings)
+{
+    if (settings.isEmpty())
+        return {};
+
+    const auto xml = AudioProcessor::getXmlFromBinary (settings.getData(), (int) settings.getSize());
+    return xml != nullptr && xml->hasTagName ("LiveRoomAmp") ? pedalsIn (*xml) : StringArray();
+}
+
+File Library::pedalFile (const String& id) const   { return pedalDir.getChildFile (id + ".nam"); }
+
+std::optional<Pedal> Library::findPedal (const String& id) const
+{
+    for (const auto& p : allPedals)
+        if (p.id == id)
+            return p;
+
+    return {};
+}
+
+void Library::readPedals()
+{
+    allPedals.clear();
+
+    if (auto xml = parseXML (pedalDir.getChildFile ("index.xml")))
+        for (auto* e : xml->getChildWithTagNameIterator ("Pedal"))
+        {
+            Pedal p;
+            p.id = e->getStringAttribute ("id");
+            p.look.name = e->getStringAttribute ("name");
+            p.look.paint = e->getStringAttribute ("paint");
+            p.look.knobStyle = e->getStringAttribute ("knobStyle");
+            p.look.light = e->getStringAttribute ("light");
+            knobsInto (p.look, e->getStringAttribute ("knobs"));
+            p.cost = e->getDoubleAttribute ("cost");
+            p.gear = e->getStringAttribute ("gear");
+            p.bytes = pedalFile (p.id).getSize();
+
+            if (p.id.length() == 64 && ! findPedal (p.id))
+                allPedals.add (p);
+        }
+}
+
+void Library::writePedals() const
+{
+    XmlElement xml ("Pedals");
+
+    for (const auto& p : allPedals)
+    {
+        auto* e = xml.createNewChildElement ("Pedal");
+        e->setAttribute ("id", p.id);
+        e->setAttribute ("name", p.look.name);
+        e->setAttribute ("paint", p.look.paint);
+        e->setAttribute ("knobs", knobsOf (p.look));
+        e->setAttribute ("knobStyle", p.look.knobStyle);
+        e->setAttribute ("light", p.look.light);
+
+        if (p.cost > 0.0)
+            e->setAttribute ("cost", String (p.cost, 2));
+
+        if (p.gear.isNotEmpty())
+            e->setAttribute ("gear", p.gear);
+
+        e->createNewChildElement ("File")->setAttribute ("id", p.id);
+    }
+
+    pedalDir.createDirectory();
+    xml.writeTo (pedalDir.getChildFile ("index.xml"));
+}
+
+/*  The checks an amp sound gets (checkAndCopy), for a file that is to be a pedal, and the copy. One bar for amp
+    sounds and pedals (5d 3.4): readable, mono, made for 48 kHz, a kind that plays without the heap, output that is
+    numbers, no more than `heaviestPercent` alone. Measured as a pedal plays: a file that holds two sizes at its
+    smaller, whatever the amps' quality is. Loader thread in the app; never the audio thread. */
+static PedalAdded checkPedalFile (const File& file, const String& nameGiven, const File& dir, bool copy)
+{
+    const String kHz = String::fromUTF8 ("\xc2\xa0kHz");
+    PedalAdded result;
+    result.pedal.look.name = nameGiven.trim();
+    MemoryBlock bytes;
+
+    if (! file.hasFileExtension ("nam"))
+    {
+        result.error = "Only .nam files can be made into pedals.";
+        return result;
+    }
+
+    if (! file.existsAsFile() || file.getSize() > 64 * 1024 * 1024 || ! file.loadFileAsData (bytes) || bytes.isEmpty())
+    {
+        result.error = "That file could not be opened. Check that it is still there, then add it again.";
+        return result;
+    }
+
+    result.pedal.id = fingerprintOf (bytes);
+    result.pedal.bytes = (int64) bytes.getSize();
+    auto loaded = loadNam (file, true);
+
+    if (loaded.dsp == nullptr)
+    {
+        result.detail = loaded.error;
+        result.error = loaded.error == "channels"         ? String ("This pedal file is stereo. " + String (pluginName) + " takes files made in mono. Look for a mono version of it.")
+                     : loaded.error.startsWith ("kind: ") ? String ("This kind of pedal file cannot be played live. Choose a newer version of it if there is one, or another.")
+                                                          : String ("This file is not a pedal Live Room can read: it may be damaged. Get the file again, or choose another.");
+        return result;
+    }
+
+    if (! sameRate (loaded.expectedRate, modelRate))
+    {
+        const auto rate = String (loaded.expectedRate / 1000.0, 1).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+        result.error = "This pedal was made for " + rate + kHz + ". " + String (pluginName) + " takes files made for 48" + kHz
+                     + ". Look for a 48" + kHz + " version of it, or choose another.";
+        return result;
+    }
+
+    auto finite = true;
+    result.pedal.cost = costPercentOf (*loaded.dsp, finite);
+
+    if (! finite)
+    {
+        result.error = "This file is not a pedal Live Room can read: it may be damaged. Get the file again, or choose another.";
+        return result;
+    }
+
+    if (result.pedal.cost > heaviestNow.load())
+    {
+        // (the amp sound's sentence, for a pedal: one rule, one sentence)
+        result.error = "This pedal needs more computer power than can be spared while the whole band plays. Look for a smaller version of it (often called lite, feather or nano), or choose another.";
+        return result;
+    }
+
+    // What the file says it is, kept as read. A file that says it is an amp, or includes a speaker, is not refused
+    // (the field is often empty or wrong): the answer carries it, so the page can ask (5d 3.4).
+    result.pedal.cost = jmax (leastCost, result.pedal.cost);
+    result.pedal.gear = loaded.gear;
+    result.saysAmp = loaded.includesSpeaker || (loaded.gear.containsIgnoreCase ("amp") && ! loaded.gear.equalsIgnoreCase ("preamp"));
+
+    if (result.pedal.look.name.isEmpty())
+        result.pedal.look.name = loaded.name;
+
+    if (result.pedal.look.name.isEmpty())
+        result.pedal.look.name = file.getFileNameWithoutExtension();
+
+    if (! copy)
+    {
+        result.ok = true;
+        return result;
+    }
+
+    dir.createDirectory();
+    const auto target = dir.getChildFile (result.pedal.id + ".nam");
+
+    if (! target.existsAsFile())
+    {
+        const auto part = target.getSiblingFile (target.getFileName() + ".part");
+
+        if (! part.replaceWithData (bytes.getData(), bytes.getSize()) || ! part.moveFileTo (target))
+        {
+            part.deleteFile();
+            result.error = "The file could not be copied into Live Room's folder.";
+            return result;
+        }
+    }
+
+    result.ok = true;
+    return result;
+}
+
+Array<Processor*> Library::ampsNow() const
+{
+    const ScopedLock guard (ampsLock);
+    return amps;
+}
+
+void Library::arrived (Processor& p)   { const ScopedLock guard (ampsLock); amps.addIfNotAlreadyThere (&p); }
+void Library::gone (Processor& p)      { const ScopedLock guard (ampsLock); amps.removeAllInstancesOf (&p); }
+
+void Library::tellAmps()
+{
+    for (auto* p : ampsNow())
+        p->pedalsChanged();
+}
+
+PedalAdded Library::acceptPedal (PedalAdded added, const PedalLook& look)
+{
+    if (! added.ok)
+        return added;
+
+    if (const auto known = findPedal (added.pedal.id))
+    {
+        // The pedal is its file: the same file is never two pedals. (Its file may have been taken away and is now
+        // back in the folder: every board that names it plays it again.)
+        added.known = true;
+        added.knownAs = known->look.name;
+        added.pedal = *known;
+        added.pedal.bytes = pedalFile (known->id).getSize();
+        tellAmps();
+        return added;
+    }
+
+    // (into the index only if its file is here now: 5d 7.5)
+    if (! pedalFile (added.pedal.id).existsAsFile())
+    {
+        added.ok = false;
+        added.error = "The file could not be copied into Live Room's folder.";
+        return added;
+    }
+
+    const auto name = added.pedal.look.name;   // (the name given, else the file's own, else the file's name on disk)
+    added.pedal.look = look;
+    added.pedal.look.name = name;
+    allPedals.add (added.pedal);
+    writePedals();
+    ++changes;
+
+    if (onChange != nullptr)
+        onChange();
+
+    tellAmps();   // (boards that named it while it was not on this Mac take it up, with the settings they kept for it)
+    return added;
+}
+
+PedalAdded Library::addPedalNow (const File& file, const PedalLook& look)
+{
+    return acceptPedal (checkPedalFile (file, look.name, pedalDir, true), look);
+}
+
+void Library::addPedal (const File& file, const PedalLook& look, std::function<void (PedalAdded)> done)
+{
+    addPedalTry (file, look, std::move (done), 0);
+}
+
+/*  A deletion's job (removePedal) stands at the end of the loader's queue. An add of the same file that was queued
+    before it finds the file still there, copies nothing, and reports back after the file is gone, or just before.
+    So an add that reports back for a pedal deleted since it was asked for is run once more: its second job stands
+    behind the deletion's, and copies the file in afresh. */
+void Library::addPedalTry (const File& file, const PedalLook& look, std::function<void (PedalAdded)> doneIn, int tries)
+{
+    held->loader->add ([file, look, tries, folder = pedalDir, asked = removalsDone, weak = WeakReference<Library> (this), done = std::move (doneIn)]
+    {
+        auto added = checkPedalFile (file, look.name, folder, true);
+
+        MessageManager::callAsync ([weak, done, added, file, look, tries, asked]
+        {
+            if (weak == nullptr)
+                return;
+
+            if (const auto removed = weak->removedAt.find (added.pedal.id); added.ok && tries == 0 && removed != weak->removedAt.end() && removed->second > asked)
+            {
+                weak->addPedalTry (file, look, done, 1);
+                return;
+            }
+
+            const auto result = weak->acceptPedal (added, look);
+
+            if (done != nullptr)
+                done (result);
+        });
+    });
+}
+
+void Library::checkPedal (const File& file, std::function<void (PedalAdded)> doneIn)
+{
+    held->loader->add ([file, folder = pedalDir, weak = WeakReference<Library> (this), done = std::move (doneIn)]
+    {
+        auto added = checkPedalFile (file, {}, folder, false);
+
+        MessageManager::callAsync ([weak, done, added]() mutable
+        {
+            if (weak == nullptr || done == nullptr)
+                return;
+
+            if (const auto known = weak->findPedal (added.pedal.id); added.ok && known)
+            {
+                added.known = true;
+                added.knownAs = known->look.name;
+            }
+
+            done (added);
+        });
+    });
+}
+
+bool Library::updatePedal (const String& id, const PedalLook& look)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    for (auto& p : allPedals)
+        if (p.id == id)
+        {
+            const auto name = look.name.trim().isNotEmpty() ? look.name.trim() : p.look.name;
+            p.look = look;
+            p.look.name = name;
+            writePedals();
+            ++changes;
+
+            if (onChange != nullptr)
+                onChange();
+
+            tellAmps();   // (a knob taken off goes to rest and is hidden wherever the pedal is; its name is the new one)
+            return true;
+        }
+
+    return false;
+}
+
+PedalUsers Library::pedalUsers (const String& id) const
+{
+    PedalUsers users;
+
+    for (auto* p : ampsNow())
+        if (p->hasOnBoard (id))
+            users.boards.add (p);
+
+    for (const auto& preset : presetFiles())
+        if (const auto xml = parseXML (preset.file); xml != nullptr && pedalsIn (*xml).contains (id))
+            users.presets.add (preset.name);
+
+    if (scenesWith != nullptr)
+        users.scenes = scenesWith (id);
+
+    return users;
+}
+
+bool Library::removePedal (const String& id)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    // (the Boost is no file; and never while the band is recorded or counted in: it changes boards)
+    if (id == boostId || ! findPedal (id) || (takeRunning != nullptr && takeRunning()))
+        return false;
+
+    // 1. Off every board that has it, now, by the ordinary change of a board: a deleted pedal left on a board would
+    //    go on playing from the model already built until that player next moved anything (5d 7.5, "Why").
+    auto boardsChanged = false;
+
+    for (auto* p : ampsNow())
+        if (p->hasOnBoard (id))
+        {
+            p->pedalsChanged (id);
+            boardsChanged = true;
+        }
+
+    // 2. Out of the index, written at once.
+    for (int i = allPedals.size(); --i >= 0;)
+        if (allPedals.getReference (i).id == id)
+            allPedals.remove (i);
+
+    removedAt[id] = ++removalsDone;
+    writePedals();
+    ++changes;
+
+    // 3. Live Room's copy of the file, by a job at the end of the loader's queue: every load asked for before it,
+    //    which might still read the file, has then finished; none asked for after it can name the file, because
+    //    the library no longer finds the pedal. Presets, scenes and other stored settings are left exactly as they
+    //    are: they name the file by its contents, and adding the file again mends all of them at once.
+    held->loader->add ([file = pedalFile (id)] { file.deleteFile(); });
+
+    if (onChange != nullptr)
+        onChange();
+
+    if (boardsChanged && bandChanged != nullptr)
+        bandChanged();
+
+    return true;
+}
+
+Library::Room Library::room() const
+{
+    Room r;
+    r.limit = limit_;
+
+    for (auto* p : ampsNow())
+        r.used += p->roomTaken();
+
+    return r;
+}
+
+double Library::costOf (const String& ampSoundId) const
+{
+    if (const auto found = ampSoundId.isNotEmpty() ? find (ampSoundId) : std::optional<Sound>(); found && ! found->cab)
+        return found->cost > 0.0 ? found->cost : unmeasuredCost;
+
+    return 0.0;
+}
+
+// The next sound whose cost is not known, measured on the loader thread; then the one after it.
+void Library::measureUnmeasured()
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    String id;
+    File file;
+    auto pedal = false;
+
+    for (const auto& s : all)
+        if (id.isEmpty() && ! s.cab && s.cost <= 0.0 && ! measureTried.contains (s.id))
+        {
+            id = s.id;
+            file = fileOf (s);
+        }
+
+    for (const auto& p : allPedals)
+        if (id.isEmpty() && p.cost <= 0.0 && ! measureTried.contains (p.id) && pedalFile (p.id).existsAsFile())
+        {
+            id = p.id;
+            file = pedalFile (p.id);
+            pedal = true;
+        }
+
+    if (id.isEmpty())
+        return;
+
+    measureTried.add (id);
+
+    held->loader->add ([id, file, pedal, lite = quality() == Quality::lite, weak = WeakReference<Library> (this)]
+    {
+        auto cost = 0.0;
+
+        if (auto loaded = loadNam (file, pedal || lite); loaded.dsp != nullptr && sameRate (loaded.expectedRate, modelRate))
+        {
+            auto finite = true;
+            cost = jmax (leastCost, costPercentOf (*loaded.dsp, finite));
+        }
+
+        MessageManager::callAsync ([weak, id, pedal, cost]
+        {
+            if (weak == nullptr)
+                return;
+
+            if (cost > 0.0)
+            {
+                if (pedal)
+                {
+                    for (auto& p : weak->allPedals)
+                        if (p.id == id)
+                            p.cost = cost;
+
+                    weak->writePedals();
+                }
+                else
+                {
+                    for (auto& s : weak->all)
+                        if (s.id == id)
+                            s.cost = cost;
+
+                    weak->write();
+                }
+            }
+
+            weak->measureUnmeasured();
+        });
+    });
+}
+
+int modelsAlive()   { return modelsAliveNow.load(); }
 
 //==============================================================================
 File presetFolder()   { return presetDir; }
@@ -1772,8 +3502,36 @@ bool savePreset (Processor& p, const String& nameIn)
 }
 
 //==============================================================================
-static var lastAdded;
-static int addsDone = 0;
+static var lastAdded, lastPedal, lastBoard;
+static int addsDone = 0, pedalAddsDone = 0;
+
+static PedalLook lookFrom (const var& command, PedalLook look = {})
+{
+    if (command.hasProperty ("name"))        look.name = command["name"].toString();
+    if (command.hasProperty ("knobs"))       knobsInto (look, command["knobs"].toString());
+    if (command.hasProperty ("paint"))       look.paint = command["paint"].toString();
+    if (command.hasProperty ("knobStyle"))   look.knobStyle = command["knobStyle"].toString();
+    if (command.hasProperty ("light"))       look.light = command["light"].toString();
+
+    return look;
+}
+
+static var describePedalAdded (const PedalAdded& added)
+{
+    auto o = new DynamicObject();
+    o->setProperty ("ok", added.ok);
+    o->setProperty ("error", added.error);
+    o->setProperty ("detail", added.detail);
+    o->setProperty ("id", added.pedal.id);
+    o->setProperty ("name", added.pedal.look.name);
+    o->setProperty ("knobs", knobsOf (added.pedal.look));
+    o->setProperty ("costPercent", added.pedal.cost);
+    o->setProperty ("gear", added.pedal.gear);
+    o->setProperty ("saysAmp", added.saysAmp);
+    o->setProperty ("known", added.known);
+    o->setProperty ("knownAs", added.knownAs);
+    return var (o);
+}
 
 bool testCommand (Library& library, Processor* p, const var& command)
 {
@@ -1798,6 +3556,53 @@ bool testCommand (Library& library, Processor* p, const var& command)
     else if (action == "ampLite")
     {
         setQuality ((bool) command["on"] ? Quality::lite : Quality::full);
+    }
+    else if (action == "pedalAdd")
+    {
+        library.addPedal (File (command["file"].toString()), lookFrom (command), [] (PedalAdded added)
+        {
+            lastPedal = describePedalAdded (added);
+            ++pedalAddsDone;
+        });
+    }
+    else if (action == "pedalLook")
+    {
+        const auto id = command["pedal"].toString();
+        const auto found = library.findPedal (id);
+        auto look = lookFrom (command, found ? found->look : PedalLook());
+        return found && library.updatePedal (id, look);
+    }
+    else if (action == "pedalRemove")
+    {
+        auto o = new DynamicObject();
+        lastBoard = var (o);
+        const auto users = library.pedalUsers (command["pedal"].toString());
+        o->setProperty ("boards", users.boards.size());
+        o->setProperty ("presets", users.presets.joinIntoString ("|"));
+        o->setProperty ("scenes", users.scenes.joinIntoString ("|"));
+        const auto ok = library.removePedal (command["pedal"].toString());
+        o->setProperty ("ok", ok);
+        return ok;
+    }
+    else if (action == "bandRoom")
+    {
+        library.setRoomLimitForTest ((double) command["limit"]);
+    }
+    else if (p != nullptr && action == "board")
+    {
+        const auto answer = p->setBoard (StringArray::fromTokens (command["ids"].toString(), ",", ""));
+        auto o = new DynamicObject();
+        o->setProperty ("ok", answer.ok);
+        o->setProperty ("error", answer.error);
+        o->setProperty ("needs", answer.needs);
+        o->setProperty ("free", answer.free);
+        lastBoard = var (o);
+        return answer.ok;
+    }
+    else if (p != nullptr && action == "boardAgain")
+    {
+        p->tryBoardAgain();
+        return true;
     }
     else if (p != nullptr && action == "ampSound")
     {
@@ -1843,10 +3648,47 @@ String testDescribe (Library& library, Processor* p)
             o->setProperty ("includesSpeaker", s.includesSpeaker);
             o->setProperty ("look", s.look);
             o->setProperty ("bytes", s.bytes);
+            o->setProperty ("cost", s.cost);
             list.add (var (o));
         }
 
         root->setProperty (cabs ? "cabs" : "amps", list);
+    }
+
+    {
+        Array<var> list;
+
+        for (const auto& pedal : library.pedals())
+        {
+            auto o = new DynamicObject();
+            o->setProperty ("id", pedal.id);
+            o->setProperty ("name", pedal.look.name);
+            o->setProperty ("knobs", knobsOf (pedal.look));
+            o->setProperty ("paint", pedal.look.paint);
+            o->setProperty ("knobStyle", pedal.look.knobStyle);
+            o->setProperty ("light", pedal.look.light);
+            o->setProperty ("cost", pedal.cost);
+            o->setProperty ("gear", pedal.gear);
+            o->setProperty ("fileThere", library.pedalFile (pedal.id).existsAsFile());
+            const auto users = library.pedalUsers (pedal.id);
+            o->setProperty ("boards", users.boards.size());
+            o->setProperty ("presets", users.presets.joinIntoString ("|"));
+            o->setProperty ("scenes", users.scenes.joinIntoString ("|"));
+            list.add (var (o));
+        }
+
+        root->setProperty ("pedals", list);
+        auto room = new DynamicObject();
+        const auto r = library.room();
+        room->setProperty ("used", r.used);
+        room->setProperty ("limit", r.limit);
+        room->setProperty ("overFull", library.overFull());
+        root->setProperty ("room", var (room));
+        root->setProperty ("pedalFolder", library.pedalFolder().getFullPathName());
+        root->setProperty ("lastPedal", lastPedal);
+        root->setProperty ("pedalAdds", pedalAddsDone);
+        root->setProperty ("lastBoard", lastBoard);
+        root->setProperty ("modelsAlive", modelsAlive());
     }
 
     root->setProperty ("lastAdd", lastAdded);
@@ -1874,6 +3716,38 @@ String testDescribe (Library& library, Processor* p)
         root->setProperty ("playsLite", p->playsLite());
         root->setProperty ("badBlocks", p->badBlocks());
         root->setProperty ("swaps", p->swapsDone());
+        root->setProperty ("dips", p->dipsDone());
+        root->setProperty ("boardsTaken", p->boardsTaken());
+        root->setProperty ("pedalPieces", p->pedalPiecesRun());
+        root->setProperty ("shape", p->shape());
+        root->setProperty ("roomTaken", p->roomTaken());
+
+        {
+            Array<var> list;
+            const auto valueOf = [] (RangedAudioParameter* q) { return q != nullptr ? var ((double) q->convertFrom0to1 (q->getValue())) : var(); };
+
+            for (const auto& entry : p->board())
+            {
+                using State = Processor::BoardEntry::State;
+                auto o = new DynamicObject();
+                o->setProperty ("boost", entry.boost);
+                o->setProperty ("place", entry.place);
+                o->setProperty ("id", entry.id);
+                o->setProperty ("name", entry.name);
+                o->setProperty ("state", entry.state == State::playing ? "playing" : entry.state == State::loading ? "loading"
+                                       : entry.state == State::missing ? "missing" : entry.state == State::unreadable ? "unreadable" : "noRoom");
+                o->setProperty ("on", valueOf (entry.on));
+                o->setProperty ("drive", valueOf (entry.drive));
+                o->setProperty ("tone", valueOf (entry.tone));
+                o->setProperty ("blend", valueOf (entry.blend));
+                o->setProperty ("level", valueOf (entry.level));
+                o->setProperty ("tight", valueOf (entry.tight));
+                list.add (var (o));
+            }
+
+            root->setProperty ("board", list);
+        }
+
         for (auto* q : p->getParameters())
             if (auto* f = dynamic_cast<AudioParameterFloat*> (q); f != nullptr && f->getParameterID() == "input")
                 root->setProperty ("input", f->get());   // (Input, in dB: at 0 it is not in `settings`)

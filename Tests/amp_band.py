@@ -18,8 +18,14 @@
 #      Transpose, and picking one never marks it edited
 #  10. a sound that is not on this Mac: silent, said by name, still named in the band's file; found again, it plays
 #  11. a band take: the wet track is the amp's sound, the dry track the guitar's own
+#  11b. pedals of the band's own (docs/nam-plan.md 5d), made and put on the board by the test copy's commands: the
+#      phones' cards, `param` and hidden parameters, `shape`; heard on and off; quit and launched; scenes; a take
+#      pretended; No plugin and back, a saved player; a preset and Put my edited settings back; a pedal's file taken
+#      away and found again; a saved pedal deleted (who holds it, the board, the scene and the preset after, mended by
+#      the file); a second take, wet with the pedal and dry without
 #  12. six amps in the engine: what a block takes and how many came late, Full and Lite (printed; the Mac is shared);
 #      all six with Transpose on, and switched all the while: the graph's latency as it was, no more late blocks
+#      and each with three pedals on its board, the band's room at its limit
 #  13. pictures of the guitarist's gear and of the plugin list with the amp chosen (looked at by hand: their paths are printed)
 #  14. the Credits window's text: the notices of NeuralAmpModelerCore, nlohmann/json and Eigen
 #
@@ -143,6 +149,12 @@ def steady(x): return x[PERIOD * 40:len(x) - PERIOD * 8]   # (the first and last
 def level_now(seconds=1.0):
     x = steady(kept_while(seconds)); return rms(x), all(math.isfinite(v) for v in x), max((abs(v) for v in x), default=0.0)
 def step(x): return max((abs(b - a) for a, b in zip(x, x[1:])), default=0.0)
+def alive_soon(wanted, n=100):
+    """how many models (amp sounds and pedals) are alive in the copy, once the loader has freed what was handed back"""
+    for _ in range(n):
+        if amps()['modelsAlive'] == wanted: break
+        time.sleep(0.05)
+    return amps()['modelsAlive']
 def hertz(x): return sum(1 for a, b in zip(x, x[1:]) if a < 0 <= b) * 48000.0 / max(1, len(x))   # (a tone's upward crossings of zero)
 
 def main():
@@ -170,7 +182,8 @@ def main():
     say('        %s' % groups)
     check('the page is named %s' % NAME, p['plugin'] == NAME, p['plugin'])
     check('Levels: Input level, Gate, Gate on, Output level, Transpose', [n for n, _ in groups.get('Levels', [])] == ['Input level', 'Gate', 'Gate on', 'Output level', 'Transpose'], groups.get('Levels'))
-    check('Pedals: Boost, Drive, Tight', [n for n, _ in groups.get('Pedals', [])] == ['Boost', 'Drive', 'Tight'], groups.get('Pedals'))
+    check('Pedals / Boost: Boost, Drive, Tight (the Boost\'s own group, now that a board holds more pedals; the pool of their parameters is hidden: nothing else under Pedals)',
+          [n for n, _ in groups.get('Pedals / Boost', [])] == ['Boost', 'Drive', 'Tight'] and [g for g in groups if g.startswith('Pedals')] == ['Pedals / Boost'] and len(p['params']) == 15, [g for g in groups if g.startswith('Pedals')])
     check('Amp: Gain, Bass, Middle, Treble, Presence, Volume', [n for n, _ in groups.get('Amp', [])] == ['Gain', 'Bass', 'Middle', 'Treble', 'Presence', 'Volume'], groups.get('Amp'))
     check('Cab: Cab', [n for n, _ in groups.get('Cab', [])] == ['Cab'], groups.get('Cab'))
     check('knobs are knobs, switches are switches, and Transpose is a choice', all(k == ('switch' if n in ('Gate on', 'Boost', 'Cab') else 'choice' if n == 'Transpose' else 'knob') for g in groups.values() for n, k in g), groups)
@@ -203,7 +216,7 @@ def main():
     check('two amp sounds and two cabs are accepted', all(g['ok'] for g in got.values()), {k: (g['ok'], g['error'], g.get('detail')) for k, g in got.items()})
     bad = add_file(made['junk_nam']); heavy = add_file(made['heavy']); other = add_file(made['a1_44k'])
     check('a file that is not an amp sound is refused in a sentence', not bad['ok'] and 'can read' in bad['error'], bad['error'])
-    check('one too heavy to play live is refused in a sentence', not heavy['ok'] and 'too heavy' in heavy['error'], (heavy['error'], heavy['costPercent']))
+    check('one too heavy to play live is refused in a sentence', not heavy['ok'] and 'more computer power' in heavy['error'], (heavy['error'], heavy['costPercent']))
     check('one made for another rate is refused in a sentence', not other['ok'] and '44.1\u00a0kHz' in other['error'], other['error'])
     a = amps(G); A2, A2B, CAB, CAB2 = (got[k]['id'] for k in ('a2', 'a2b', 'cab', 'cab2'))
     check('the list holds them, by name', [s['name'] for s in a['amps']] == ['Script A2 one', 'Script A2 two'] and [s['name'] for s in a['cabs']] == ['cab', 'cab2'], ([s['name'] for s in a['amps']], [s['name'] for s in a['cabs']]))
@@ -362,6 +375,7 @@ def main():
     check('the file found again (whatever it is called): the same sound, and it plays', again['ok'] and again['id'] == A2 and not a['amp']['missing'] and a['status'] == '' and level > 0.0005 and finite, (again, a['status'], level))
 
     say('\n== 11. A band take: wet and dry')
+    wet_plain = None
     lr.cmd(a='input', id=G, ch=0, wait=0.2); tone(G)
     lr.cmd(a='countIn', bars=0, wait=0.2); lr.cmd(a='bandRecord', tag=1, wait=1.0)
     band = lr.get('/state')['band']
@@ -378,12 +392,211 @@ def main():
             w = wave.open(folder + '/media/' + c.get('file')); data = w.readframes(w.getnframes()); width = w.getsampwidth(); n = w.getnchannels()
             one = [int.from_bytes(data[i:i + width], 'little', signed=True) / float(1 << (8 * width - 1)) for i in range(0, len(data), width * n)]
             return {'channels': n, 'seconds': w.getnframes() / w.getframerate(), 'rms': rms(one[4800:-4800])}
-        wet, dry = heard('wet'), heard('dry')
+        wet, dry = heard('wet'), heard('dry'); wet_plain = wet
         say('        wet %s, dry %s' % (wet, dry))
         check('the dry track is the guitar\'s own (the tone, as it went in)', dry is not None and dry['channels'] == 1 and abs(dry['rms'] - 0.1 / math.sqrt(2)) < 0.01, dry)
         check('the wet track is the amp\'s sound: heard, and not the dry one', wet is not None and wet['rms'] > 0.0003 and abs(wet['rms'] - dry['rms']) > 0.005, wet)
         check('both are as long as each other (the amp adds no delay to line up)', wet is not None and dry is not None and abs(wet['seconds'] - dry['seconds']) < 0.01)
     lr.cmd(a='input', id=G, ch=-1, wait=0.2)
+
+    say('\n== 11b. Pedals of the band\'s own (docs/nam-plan.md 5d): made and put on the board by test commands (no page yet)')
+    pmade = amp_models.write_pedals(MADE + '/pedals')
+    def add_pedal(path, **look):
+        before = amps()['pedalAdds']; lr.cmd(a='pedalAdd', file=path, wait=0.1, **look)
+        for _ in range(200):
+            a = amps()
+            if a['pedalAdds'] > before: return a['lastPedal']
+            time.sleep(0.05)
+        raise Exception('nothing was said about ' + path)
+    def board(i, *ids):
+        lr.cmd(a='board', id=i, ids=','.join(ids), wait=0.3); a = ready(i); return a['lastBoard'], a
+    def on_board(a): return ['boost' if e['boost'] else e['id'] for e in a['board']]
+    def entry(a, pid): return next((e for e in a['board'] if e['id'] == pid), {})
+    def states(a): return [e['state'] for e in a['board']]
+    def card(i, name): return [(q['name'], q['kind'], q['i']) for q in params(i)['params'] if q['group'] == 'Pedals / ' + name]
+    def saved_pedal(pid): return next((x for x in amps()['pedals'] if x['id'] == pid), None)
+    def gone(path, n=100):
+        for _ in range(n):
+            if not os.path.exists(path): return True
+            time.sleep(0.05)
+        return False
+    lr.cmd(a='volume', id=G, db=0.0, wait=0.5)   # (the take above left the guitar at -1 dB to have the band's file written)
+    amp_sound(G, A2); tone(G); plain, finite, _ = level_now(); graph_plain = audio()['graphLatency']
+    a = ready(G); shape0 = a['shape']; count0 = len(params(G)['params']); used0 = a['room']['used']
+    check('before any pedal: the board is the Boost alone, the settings hold no <Board>, the phones are shown fifteen parameters and no pedal\'s card',
+          on_board(a) == ['boost'] and '<Board' not in a['settings'] and count0 == 15 and not [q for q in params(G)['params'] if q['group'].startswith('Pedals / ') and q['group'] != 'Pedals / Boost'], (on_board(a), count0))
+    check('the band\'s room counts the guitar\'s amp sound (%.2f of %.0f)' % (a['room']['used'], a['room']['limit']), a['room']['limit'] == 30 and 0 < used0 < 12 and abs(a['roomTaken'] - used0) < 1e-9 and not a['room']['overFull'], a['room'])
+    green = add_pedal(pmade['drive_a'], name='Green Drive', knobs='drive,tone', paint='racing-green', knobStyle='black', light='green')
+    red = add_pedal(pmade['drive_b'], name='Red Fuzz', knobs='drive,tone', paint='signal-red', knobStyle='cream', light='red')
+    two = add_pedal(pmade['two_sizes'], knobs='blend')
+    check('three files are made into saved pedals', all(x['ok'] and not x['known'] for x in (green, red, two)), [(x['ok'], x['error'], x.get('detail')) for x in (green, red, two)])
+    GREEN, RED, TWO = green['id'], red['id'], two['id']
+    check('one with no name given takes the name its file carries', two['name'] == 'Script two sizes', two['name'])
+    heavy_pedal = add_pedal(made['heavy'], name='Heavy'); twice = add_pedal(pmade['drive_a'], name='Another name')
+    check('one too heavy is refused in a sentence, as an amp sound is', not heavy_pedal['ok'] and 'more computer power' in heavy_pedal['error'] and 'pedal' in heavy_pedal['error'], heavy_pedal['error'])
+    check('the same file again is the pedal the band has', twice['ok'] and twice['known'] and twice['knownAs'] == 'Green Drive' and len(amps()['pedals']) == 3, (twice['known'], twice['knownAs']))
+    ix = open(lr.DATA + '/Pedals/index.xml', encoding='utf-8').read(); root = ET.fromstring(ix); gx = next(e for e in root.findall('Pedal') if e.get('id') == GREEN)
+    check('Pedals/index.xml as written: three pedals, each with its file; Green Drive with its name, paint, knobs, knob style, light, cost and what the file says',
+          len(root.findall('Pedal')) == 3 and all(e.find('File') is not None and e.find('File').get('id') == e.get('id') for e in root.findall('Pedal'))
+          and (gx.get('name'), gx.get('paint'), gx.get('knobs'), gx.get('knobStyle'), gx.get('light'), gx.get('gear')) == ('Green Drive', 'racing-green', 'drive,tone', 'black', 'green', 'pedal') and float(gx.get('cost')) > 0, gx.attrib)
+    check('their files are in the band\'s folder, Pedals, under their fingerprints', all(os.path.exists(lr.DATA + '/Pedals/' + i + '.nam') for i in (GREEN, RED, TWO)))
+    say('        what each costs alone, as a pedal plays it: %s' % {x['name']: round(x['costPercent'], 2) for x in (green, red, two)})
+
+    said, a = board(G, 'boost', GREEN); shape1 = a['shape']
+    check('put on the board: after the Boost, playing, switched on, its knobs at rest', said['ok'] and on_board(a) == ['boost', GREEN] and states(a) == ['playing', 'playing'] and (entry(a, GREEN)['on'], entry(a, GREEN)['drive'], entry(a, GREEN)['level']) == (1, 5, 5), (said, a['board']))
+    c = card(G, 'Green Drive')
+    check('/params shows its card under its name with its knobs: On, Drive, Tone, Level (the first place of the pool: 8, 9, 10 and 12)', [(n, k) for n, k, _ in c] == [('On', 'switch'), ('Drive', 'knob'), ('Tone', 'knob'), ('Level', 'knob')] and [i for _, _, i in c] == [8, 9, 10, 12], c)
+    groups = sorted(set(q['group'] for q in params(G)['params']))
+    check('an empty place shows nothing: four parameters more than before, and no other pedal\'s group', len(params(G)['params']) == count0 + 4 and groups == ['Amp', 'Cab', 'Levels', 'Pedals / Boost', 'Pedals / Green Drive'], groups)
+    check('`shape` has gone up, and the room counts the pedal', shape1 > shape0 and abs(a['room']['used'] - used0 - green['costPercent']) < 0.011, (shape0, shape1, a['room']['used'] - used0))
+    with_pedal, finite, _ = level_now()
+    check('it is heard: another sound than without it', finite and abs(with_pedal - plain) > 0.05 * plain, 'rms %.5f with, %.5f without' % (with_pedal, plain))
+    lr.cmd(a='param', id=G, i=8, v=0.0, wait=0.6); a = ready(G); off, finite, _ = level_now(); pieces = amps(G)['pedalPieces']; time.sleep(0.5)
+    check('`param` presses its footswitch: off, heard as without it, and its file stops being played', entry(a, GREEN)['on'] == 0 and ' on="0"' in a['settings'] and finite and abs(off - plain) < 0.005 * plain and amps(G)['pedalPieces'] == pieces,
+          'rms %.5f, without %.5f' % (off, plain))
+    lr.cmd(a='param', id=G, i=8, v=1.0, wait=0.3); lr.cmd(a='param', id=G, i=9, v=0.8, wait=0.3); a = ready(G); e = entry(a, GREEN)
+    check('and turns its Drive: on again, Drive 8, the settings hold both under the pedal', e['on'] == 1 and abs(e['drive'] - 8.0) < 1e-4 and ' name="Green Drive" on="1" drive="8.00" tone="5.00" level="5.00"/>' in a['settings'], a['settings'][-260:])
+    lr.cmd(a='param', id=G, i=11, v=0.3, wait=0.3); lr.cmd(a='param', id=G, i=13, v=1.0, wait=0.3); a = ready(G)
+    check('`param` on a hidden parameter (its Blend, which it has not; the switch of an empty place) does nothing: the settings are what they were', a['settings'].endswith(' name="Green Drive" on="1" drive="8.00" tone="5.00" level="5.00"/></Board></LiveRoomAmp>'), a['settings'][-200:])
+    lr.cmd(a='pedalLook', pedal=GREEN, knobs='drive,tone,blend', wait=0.4); a = ready(G); c = card(G, 'Green Drive')
+    check('its maker gives it a Blend knob: the card has it, at rest (10: the hidden parameter was never moved), and `shape` has gone up', [n for n, _, _ in c] == ['On', 'Drive', 'Tone', 'Blend', 'Level'] and entry(a, GREEN)['blend'] == 10 and a['shape'] > shape1, (c, entry(a, GREEN)))
+    lr.cmd(a='pedalLook', pedal=GREEN, knobs='drive,tone', wait=0.4); a = ready(G); shape2 = a['shape']; count1 = len(params(G)['params'])
+    said, a = board(G, 'boost', RED)
+    check('swapped for one with as many knobs: as many parameters, `shape` another (so a phone asks again), the card under the new name (the second place of the pool: 13, 14, 15 and 17), the new pedal on and at rest',
+          said['ok'] and len(params(G)['params']) == count1 and a['shape'] > shape2 and [i for _, _, i in card(G, 'Red Fuzz')] == [13, 14, 15, 17] and not card(G, 'Green Drive') and (entry(a, RED)['on'], entry(a, RED)['drive']) == (1, 5), (shape2, a['shape'], card(G, 'Red Fuzz'), a['board']))
+    said, a = board(G, GREEN, 'boost', RED); lr.cmd(a='param', id=G, i=next(i for n, _, i in card(G, 'Green Drive') if n == 'Tone'), v=0.7, wait=0.3)
+    lr.cmd(a='param', id=G, i=next(i for n, _, i in card(G, 'Red Fuzz') if n == 'Level'), v=0.65, wait=0.3)
+    check('a second put on before the Boost: three in a row, all playing, no delay reported and the graph\'s latency what it was',
+          said['ok'] and on_board(a) == [GREEN, 'boost', RED] and states(a) == ['playing'] * 3 and a['latency'] == 0 and audio()['graphLatency'] == graph_plain and a['badBlocks'] == 0, (a['board'], audio()['graphLatency']))
+    said, a = board(G, GREEN, 'boost', RED, TWO, GREEN)
+    check('a pedal twice is refused in a sentence, and nothing changes', not said['ok'] and 'already' in said['error'] and on_board(a) == [GREEN, 'boost', RED], said)
+
+    say('        saved, quit, launched')
+    was = ready(G); level_was, _, _ = level_now(); root = saved()
+    check('the band\'s file holds the board in the guitar\'s settings, small', 0 < len(root.find('Member').get('state') or '') < 4000, len(root.find('Member').get('state') or ''))
+    lr.stop(); time.sleep(1); start_when_free(); settle(); now = ready(G, 400); tone(G); level_is, finite, _ = level_now()
+    check('after a launch: the same settings byte for byte, the same board, every pedal playing, nothing to say', now['settings'] == was['settings'] and on_board(now) == [GREEN, 'boost', RED] and states(now) == ['playing'] * 3 and now['status'] == '', (now['settings'][-300:], now['board'], now['status']))
+    check('it sounds as it did, and the saved pedals are the band\'s still, with their looks and costs', finite and abs(level_is - level_was) < 0.02 * level_was and [(x['name'], x['paint'], x['knobs']) for x in now['pedals']] == [('Green Drive', 'racing-green', 'drive,tone'), ('Red Fuzz', 'signal-red', 'drive,tone'), ('Script two sizes', '', 'blend')]
+          and all(x['cost'] > 0 and x['fileThere'] for x in now['pedals']) and abs(now['room']['used'] - was['room']['used']) < 0.011, ('rms %.5f, was %.5f' % (level_is, level_was), now['pedals'], now['room'], was['room']))
+
+    say('        scenes')
+    lr.cmd(a='scene', n=-1, wait=1.0); scene_x = ready(G)['settings']                       # (the third scene: Green Drive, the Boost, Red Fuzz)
+    board(G, 'boost', TWO); lr.cmd(a='scene', n=-1, wait=1.0); scene_y = ready(G)['settings']   # (the fourth: the Boost, the pedal of two sizes)
+    lr.cmd(a='scene', n=2, wait=1.0); a = ready(G)
+    check('a scene brings its board: byte for byte, in its order, playing', a['settings'] == scene_x and on_board(a) == [GREEN, 'boost', RED] and states(a) == ['playing'] * 3, (a['settings'][-300:], a['board']))
+    taken, swaps, dips = a['boardsTaken'], a['swaps'], a['dips']; lr.cmd(a='scene', n=2, wait=1.0); a = ready(G)
+    check('the same scene again loads nothing: no board taken, no swap, no dip', (a['boardsTaken'], a['swaps'], a['dips']) == (taken, swaps, dips) and a['settings'] == scene_x, (a['boardsTaken'] - taken, a['swaps'] - swaps, a['dips'] - dips))
+    lr.cmd(a='scene', n=3, wait=1.0); a = ready(G)
+    check('the other scene: its board, in one dip', a['settings'] == scene_y and on_board(a) == ['boost', TWO] and a['dips'] == dips + 1 and a['boardsTaken'] == taken + 1, (on_board(a), a['dips'] - dips))
+    lr.cmd(a='scene', n=0, wait=1.0); a = ready(G)
+    check('a scene kept before the band had pedals takes them off, and its settings are the bytes they were', on_board(a) == ['boost'] and a['settings'] == first and '<Board' not in a['settings'], a['settings'][-200:])
+    lr.cmd(a='pretendTake', on=True, wait=0.3); lr.cmd(a='scene', n=2, wait=1.0); a = ready(G)
+    check('during a take a scene that changes the board is recalled, as one that changes the amp sound is', a['settings'] == scene_x and states(a) == ['playing'] * 3, (a['settings'][-200:], states(a)))
+    lr.cmd(a='pedalRemove', pedal=RED, wait=0.4); a = ready(G)
+    check('during a take a saved pedal cannot be deleted: refused, and nothing has changed', a['lastBoard'].get('ok') is False and saved_pedal(RED) is not None and on_board(a) == [GREEN, 'boost', RED] and os.path.exists(lr.DATA + '/Pedals/' + RED + '.nam'), a['lastBoard'])
+    lr.cmd(a='pretendTake', on=False, wait=0.3)
+
+    say('        No plugin and back, a saved player')
+    used = ready(G)['room']['used']; r = choose(G, '')
+    check('No plugin: the settings, board and all, are kept with the guitar, and the band\'s room no longer counts this amp', NAME in (r.get('kept') or []) and amps()['room']['used'] < used - 1.0, (r.get('kept'), used, amps()['room']['used']))
+    r = choose(G, NAME); a = ready(G)
+    check('chosen again: the same settings, the board playing', a['settings'] == scene_x and states(a) == ['playing'] * 3 and abs(a['room']['used'] - used) < 0.011, (a['settings'][-200:], states(a), a['room']))
+    P = add('Guitar'); choose(P, NAME); ready(P); amp_sound(P, A2B); said, a = board(P, 'boost', TWO); lr.cmd(a='param', id=P, i=next(i for n, _, i in card(P, 'Script two sizes') if n == 'Blend'), v=0.4, wait=0.3)
+    kept_settings = ready(P)['settings']; had = set(rigs()); known = [x['uid'] for x in lr.get('/state')['saved']]
+    lr.cmd(a='removeMember', owner=P, save=True, wait=1.0); new = [x['uid'] for x in lr.get('/state')['saved'] if x['uid'] not in known]
+    check('a player with a pedal on the board is saved and leaves', said['ok'] and len(new) == 1 and P not in rigs(), new)
+    if len(new) == 1:
+        lr.cmd(a='addSaved', uid=new[0], wait=1.0); settle(); back = [i for i in rigs() if i not in had or i == P]
+        a = ready(back[0], 400) if back else {}
+        check('brought back: the same settings byte for byte, the pedal on the board and playing', bool(back) and a.get('settings') == kept_settings and on_board(a) == ['boost', TWO] and states(a) == ['playing'] * 2, (a.get('settings', '')[-200:], a.get('board')))
+        for i in back: lr.cmd(a='removeMember', owner=i, wait=0.5)
+
+    say('        a preset')
+    lr.cmd(a='ampPreset', id=G, name='Test board', wait=0.5); p = params(G); names = [q['name'] for q in p.get('presets', [])]; text = open(lr.DATA + '/Amp presets/Test board.xml', encoding='utf-8').read()
+    check('a preset saved with pedals on the board holds the board', 'Test board' in names and p.get('presetEdited') is False and '<Board>' in text and GREEN in text and RED in text and 'transpose' not in text, text[-300:])
+    said, a = board(G, 'boost', RED); lr.cmd(a='param', id=G, i=next(i for n, _, i in card(G, 'Red Fuzz') if n == 'Tone'), v=0.2, wait=0.3); edited = ready(G)['settings']
+    check('a pedal taken off and a pedal\'s knob turned from a phone: edited', params(G).get('presetEdited') is True and on_board(ready(G)) == ['boost', RED])
+    lr.cmd(a='preset', id=G, n=names.index('Test board'), wait=1.0); a = ready(G)
+    check('the preset loaded from a phone brings its board, unedited', params(G).get('presetEdited') is False and on_board(a) == [GREEN, 'boost', RED] and states(a) == ['playing'] * 3 and sound_of(a['settings']).replace('preset="Test board"', 'preset=""') == sound_of(scene_x).replace('preset="Test board"', 'preset=""').replace('preset="Test crunch"', 'preset=""'), (on_board(a), a['settings'][-300:]))
+    q = places('editedback %d' % G); a = ready(G)
+    check('Put my edited settings back (%s): the edited board and its knob, byte for byte' % q['lastMove'], q['lastMove'] == 'back' and sound_of(a['settings']) == sound_of(edited) and on_board(a) == ['boost', RED] and abs(entry(a, RED)['tone'] - 2.0) < 1e-4, a['settings'][-300:])
+
+    say('        a pedal\'s file taken away')
+    said, a = board(G, GREEN, 'boost'); with_green, _, _ = level_now(); kept_board = ready(G)['settings']
+    board(G, 'boost'); without_green, _, _ = level_now(); board(G, GREEN, 'boost'); lr.cmd(a='param', id=G, i=next(i for n, _, i in card(G, 'Green Drive') if n == 'Drive'), v=0.8, wait=0.3)
+    kept_board = ready(G)['settings']; with_green, _, _ = level_now()
+    saved(); lr.stop(); time.sleep(1)
+    os.rename(lr.DATA + '/Pedals/' + GREEN + '.nam', lr.WORK + '/amp-band-pedal-away.nam')
+    # (and Red Fuzz as an index from another Mac has it: with no cost measured here)
+    import re; ix = lr.DATA + '/Pedals/index.xml'; whole = open(ix, encoding='utf-8').read()
+    unmeasured = re.sub(r'(<Pedal id="%s"[^>]*?) cost="[^"]*"' % RED, r'\1', whole); open(ix, 'w', encoding='utf-8').write(unmeasured)
+    start_when_free(); settle(); a = ready(G, 400); tone(G); level, finite, _ = level_now()
+    for _ in range(200):
+        if (saved_pedal(RED) or {}).get('cost', 0) > 0: break
+        time.sleep(0.1)
+    check('a saved pedal with no cost in the index (as from another Mac) is measured by itself soon after the launch, and the index holds its cost again',
+          unmeasured != whole and saved_pedal(RED)['cost'] > 0 and re.search(r'<Pedal id="%s"[^>]*? cost="[0-9.]+"' % RED, open(ix, encoding='utf-8').read()) is not None, saved_pedal(RED))
+    check('the amp runs and says which pedal, by its name', rigs()[G].get('plugin') == NAME and not rigs()[G].get('error') and a['status'] == 'The pedal "Green Drive" is not on this Mac. Playing without it until it is found.', a['status'])
+    check('it is in its place on the board, shown missing; the settings still name it, byte for byte', on_board(a) == [GREEN, 'boost'] and entry(a, GREEN)['state'] == 'missing' and a['settings'] == kept_board, (a['board'], a['settings'][-200:]))
+    check('the guitar is heard without it (passed by, not silence)', finite and abs(level - without_green) < 0.02 * without_green and abs(level - with_green) > 0.05 * with_green, 'rms %.5f; without it %.5f, with it %.5f' % (level, without_green, with_green))
+    again = add_pedal(lr.WORK + '/amp-band-pedal-away.nam', name='Whatever it is called'); a = ready(G); level, finite, _ = level_now()
+    check('the file found again by its contents: the same pedal under the name it had, playing with its Drive of 8, nothing to say',
+          again['ok'] and again['known'] and again['knownAs'] == 'Green Drive' and entry(a, GREEN)['state'] == 'playing' and abs(entry(a, GREEN)['drive'] - 8.0) < 1e-4 and a['status'] == '' and abs(level - with_green) < 0.02 * with_green, (again, a['board'], a['status'], level, with_green))
+
+    say('        a saved pedal deleted')
+    lr.cmd(a='scene', n=2, wait=1.0); a = ready(G); u = saved_pedal(GREEN)
+    check('before it is deleted, pedalUsers names who holds it: one board, the preset, two scenes... as the band has them', u['boards'] == 1 and 'Test board' in u['presets'].split('|') and len([x for x in u['scenes'].split('|') if x]) >= 1, u)
+    say('        Green Drive is held by %d board, presets %s, scenes %s; Script two sizes by scenes %s' % (u['boards'], u['presets'].split('|'), u['scenes'].split('|'), saved_pedal(TWO)['scenes'].split('|')))
+    red_drive = entry(a, RED)['drive']; red_level = entry(a, RED)['level']; taken, dips, used = a['boardsTaken'], a['dips'], a['room']['used']
+    lr.cmd(a='pedalRemove', pedal=GREEN, wait=0.6); a = ready(G)
+    check('deleted: the answer names its users first (one board, the preset, the scenes)', a['lastBoard'].get('ok') is True and a['lastBoard'].get('boards') == 1 and 'Test board' in a['lastBoard'].get('presets', ''), a['lastBoard'])
+    check('the board loses it in one dip and keeps its other pedal and that pedal\'s settings; its room goes back to the band',
+          on_board(a) == ['boost', RED] and states(a) == ['playing'] * 2 and a['dips'] == dips + 1 and a['boardsTaken'] == taken + 1 and (entry(a, RED)['drive'], entry(a, RED)['level']) == (red_drive, red_level) and a['room']['used'] < used - 0.5, (a['board'], a['dips'] - dips, used, a['room']['used']))
+    check('it is out of the band\'s saved pedals and of Pedals/index.xml, and Live Room\'s copy of its file is gone', saved_pedal(GREEN) is None and GREEN not in open(lr.DATA + '/Pedals/index.xml', encoding='utf-8').read() and gone(lr.DATA + '/Pedals/' + GREEN + '.nam'))
+    check('the preset\'s file and the scene are as they were (nothing stored is rewritten)', open(lr.DATA + '/Amp presets/Test board.xml', encoding='utf-8').read() == text)
+    lr.cmd(a='scene', n=2, wait=1.0); a = ready(G); level_scene, finite, _ = level_now()
+    check('the scene that held it: brought back byte for byte, the pedal in its place, shown missing and passed by; the amp says so and plays',
+          a['settings'] == scene_x and on_board(a) == [GREEN, 'boost', RED] and states(a) == ['missing', 'playing', 'playing'] and 'Green Drive' in a['status'] and 'not on this Mac' in a['status'] and finite and level_scene > 0, (states(a), a['status']))
+    lr.cmd(a='preset', id=G, n=names.index('Test board'), wait=1.0); a = ready(G)
+    check('the preset that held it: the same', on_board(a) == [GREEN, 'boost', RED] and states(a) == ['missing', 'playing', 'playing'] and params(G).get('presetEdited') is False, (states(a), params(G).get('presetEdited')))
+    was = ready(G)['settings']; saved(); lr.stop(); time.sleep(1); start_when_free(); settle(); a = ready(G, 400); tone(G)
+    check('the same after quit and launch: the settings byte for byte, the pedal missing, the others playing', a['settings'] == was and states(a) == ['missing', 'playing', 'playing'] and saved_pedal(GREEN) is None, (states(a), a['status']))
+    mended = add_pedal(pmade['drive_a'], name='Green again', knobs='drive,tone'); a = ready(G)
+    check('the same file added again as a new pedal mends the board at once: playing, with the knobs its settings hold', mended['ok'] and not mended['known'] and mended['id'] == GREEN and states(a) == ['playing'] * 3 and a['status'] == '' and entry(a, GREEN)['name'] == 'Green again', (mended, a['board'], a['status']))
+    lr.cmd(a='scene', n=2, wait=1.0); a = ready(G); lr.cmd(a='preset', id=G, n=names.index('Test board'), wait=1.0); b = ready(G)
+    check('and the scene and the preset both play it again', states(a) == ['playing'] * 3 and states(b) == ['playing'] * 3 and b['status'] == '', (states(a), states(b)))
+
+    say('        a band take with a pedal on')
+    board(G, 'boost', RED); lr.cmd(a='param', id=G, i=next(i for n, _, i in card(G, 'Red Fuzz') if n == 'On'), v=1.0, wait=0.3)
+    lr.cmd(a='input', id=G, ch=0, wait=0.2); tone(G)
+    def clips():
+        """every audio file of every song's tracks, with what its track holds (wet, dry)"""
+        out = {}
+        for f in glob.glob(lr.DATA + '/Projects/*/project.xml'):
+            for t in ET.fromstring(open(f, encoding='utf-8').read()).findall('TRACK'):
+                if t.get('kind') == 'audio':
+                    for c in t.iter('CLIP'):
+                        if c.get('file'): out[os.path.dirname(f) + '/media/' + c.get('file')] = t.get('source')
+        return out
+    had_clips = clips()
+    lr.cmd(a='countIn', bars=0, wait=0.2); lr.cmd(a='bandRecord', tag=3, wait=1.0)
+    started = lr.get('/state')['band'].get('recordingBand') is True
+    time.sleep(2.5); lr.cmd(a='bandStop', tag=4, wait=1.5); lr.cmd(a='volume', id=G, db=-1.0, wait=1.5)
+    new_clips = {what: f for f, what in clips().items() if f not in had_clips}
+    check('a second take is written (in the day\'s song, beside the first): a wet and a dry file more', started and 'wet' in new_clips and 'dry' in new_clips, (started, new_clips))
+    if 'wet' in new_clips and 'dry' in new_clips:
+        def heard_in(source):
+            w = wave.open(new_clips[source]); data = w.readframes(w.getnframes()); width = w.getsampwidth(); n = w.getnchannels()
+            one = [int.from_bytes(data[i:i + width], 'little', signed=True) / float(1 << (8 * width - 1)) for i in range(0, len(data), width * n)]
+            return {'channels': n, 'seconds': w.getnframes() / w.getframerate(), 'rms': rms(one[4800:-4800])}
+        wet2, dry2 = heard_in('wet'), heard_in('dry')
+        say('        wet %s, dry %s (the take without a pedal: wet %s)' % (wet2, dry2, wet_plain))
+        check('the dry track is the guitar\'s own, without the pedal (the tone, as it went in)', abs(dry2['rms'] - 0.1 / math.sqrt(2)) < 0.01, dry2)
+        check('the wet track is the amp with the pedal: heard, and another sound than the take without it', wet2['rms'] > 1e-5 and wet_plain is not None and abs(wet2['rms'] - wet_plain['rms']) > 0.05 * wet_plain['rms'], (wet2, wet_plain))
+        check('both are as long as each other (a pedal adds no delay to line up)', abs(wet2['seconds'] - dry2['seconds']) < 0.01)
+    lr.cmd(a='input', id=G, ch=-1, wait=0.2); lr.cmd(a='volume', id=G, db=0.0, wait=0.5)
+    a = ready(G); check('after all of it: no bad block, no delay reported, the graph\'s latency what it was', a['badBlocks'] == 0 and a['latency'] == 0 and audio()['graphLatency'] == graph_plain, (a['badBlocks'], audio()['graphLatency'], graph_plain))
+    board(G, 'boost')
 
     say('\n== 12. Six amps in the engine')
     st = audio(); block_us = 1e6 * st['deviceBlock'] / st['deviceRate'] if st.get('deviceRate') else 0
@@ -427,6 +640,33 @@ def main():
     check('and no bad block', all(ready(i)['badBlocks'] == 0 for i in [G] + others))
     for i in [G] + others: transpose(i, 0)
     check('all six back at 0', all(ready(i)['transpose'] == 0 and 'transpose=' not in ready(i)['settings'] for i in [G] + others))
+    # Pedals (docs/nam-plan.md 5d): three on each of the six boards, and the band's limit put exactly where that stands,
+    # so the band is at its limit. No more blocks may come late than with the six amps alone.
+    # The three pedals are small ones (made-up A2 files, as the two-size pedals 5d 6 counts on). The band's limit is
+    # set aside while the boards are filled and then put exactly where the count stands, as Tests/umc_six_amps.py
+    # will set it (step P7): what a file counts is what it measured in this copy when it was added, with the copy's
+    # own engine running beside the measurement, so whether these eighteen fit under 30 is printed, not a rule here.
+    small = [add_pedal(pmade['a2_%d' % k], name='Small %d' % k) for k in (1, 2, 3)]; S1, S2, S3 = [x['id'] for x in small]
+    check('three small pedals are made', all(x['ok'] for x in small), [(x['ok'], x['error']) for x in small])
+    lr.cmd(a='bandRoom', limit=1000, wait=0.2)
+    for i in [G] + others: amp_sound(i, A2); board(i, S1, 'boost', S2, S3)
+    a = [ready(i) for i in [G] + others]; room = a[0]['room']
+    say('        the band\'s count with six amp sounds and eighteen pedals: %.1f (each amp sound %.2f, each pedal %s, as measured in this copy when it was added; the band\'s limit is 30)'
+        % (room['used'], next(x['cost'] for x in amps()['amps'] if x['id'] == A2), ['%.2f' % x['costPercent'] for x in small]))
+    check('six amps, each with three pedals on its board, every pedal playing',
+          all(states(x) == ['playing'] * 4 and x['badBlocks'] == 0 and x['latency'] == 0 for x in a), [states(x) for x in a])
+    lr.cmd(a='bandRoom', limit=room['used'] + 0.001, wait=0.2); said, _ = board(G, S1, 'boost', S2); said, x = board(G, S1, 'boost', S2, S3)
+    check('at the limit a pedal taken off can be put back (its room was given back), and the band is not over', said['ok'] and not x['room']['overFull'] and states(x) == ['playing'] * 4, (said, x['room']))
+    extra = add('Guitar'); choose(extra, NAME); ready(extra); said, x = board(extra, 'boost', RED)
+    check('and one more pedal anywhere is refused in a sentence, with nothing changed', not said['ok'] and said['error'].startswith('No room for Red Fuzz:') and on_board(x) == ['boost'], said)
+    lr.cmd(a='removeMember', owner=extra, wait=0.5)
+    six_pedals, late_pedals = measure('six amps at Full, with cabs, three pedals each')
+    check('six amps each with three pedals, at the limit: no more blocks came late than with the six amps alone', late_pedals <= late, (late, late_pedals))
+    check('no bad block, and the graph\'s latency is what it was', all(ready(i)['badBlocks'] == 0 for i in [G] + others) and audio()['graphLatency'] == graph_before, (graph_before, audio()['graphLatency']))
+    say('        (eighteen pedals took %+.0f us a block over the six amps alone; Tests/amp_engine.py measures a board of three alone)' % (six_pedals - six))
+    lr.cmd(a='bandRoom', limit=30, wait=0.2)
+    for i in [G] + others: board(i, 'boost')
+    check('all six boards back to the Boost alone, and no model left alive but the six amp sounds\'', all(on_board(ready(i)) == ['boost'] for i in [G] + others) and alive_soon(6) == 6, amps()['modelsAlive'])
     lr.cmd(a='ampLite', on=True, wait=0.2)
     for i in [G] + others: amp_sound(i, ''); amp_sound(i, A2)
     check('and now at Lite', all(ready(i)['amp']['id'] == A2 and ready(i)['playsLite'] for i in [G] + others))

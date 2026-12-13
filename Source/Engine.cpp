@@ -786,6 +786,34 @@ Engine::Engine()
     amps = std::make_unique<amp::Library> (dataDir.getChildFile ("Amps"));
     formatManager.addFormat (std::make_unique<amp::Format> (*amps));
 
+    // Its saved pedals (docs/nam-plan.md 5d 7.5): the library deletes one only while no take is running, names the
+    // scenes that hold it (scenes are the band's file, which it cannot see), and has the band saved when deleting
+    // one took it off players' boards.
+    amps->takeRunning = [this] { return ! pluginChangesAllowed(); };
+    amps->bandChanged = [this] { touch(); };
+    amps->scenesWith = [this] (const String& pedalId)
+    {
+        StringArray names;
+        const std::function<bool (const XmlElement&)> holds = [&holds, &pedalId] (const XmlElement& e)
+        {
+            if (e.hasAttribute ("state"))
+                if (MemoryBlock state; state.fromBase64Encoding (e.getStringAttribute ("state")) && amp::pedalsIn (state).contains (pedalId))
+                    return true;
+
+            for (auto* child : e.getChildIterator())
+                if (holds (*child))
+                    return true;
+
+            return false;
+        };
+
+        for (auto* scene : scenes)
+            if (scene->band != nullptr && holds (*scene->band))
+                names.add (scene->name);
+
+        return names;
+    };
+
     // Its page (AmpPage.cpp) asks the app for a few words and to save the band when a setting changes there
     {
         const auto memberOf = [this] (amp::Processor& p) -> Member*

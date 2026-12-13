@@ -163,6 +163,45 @@ def write_kinds(folder):
     }
     return {name: write_nam(folder + '/' + name + '.nam', model) for name, model in kinds.items()}
 
+# Pedals (docs/nam-plan.md 5d): files for the checks of the amp's board, MADE HERE as everything above. No pedal was
+# captured and nothing is downloaded; the owner has not given a real pedal file yet. A pedal's file is an ordinary
+# .nam file (what makes it a pedal is where the player puts it), so these are the shapes above, said to be pedals.
+def as_pedal(model, name, gear_type='pedal'):
+    model = dict(model); meta = dict(model.get('metadata', {})); meta['name'] = name
+    if gear_type is None: meta.pop('gear_type', None)
+    else: meta['gear_type'] = gear_type
+    model['metadata'] = meta
+    return model
+
+def one_tap(weight=1.0, bias=None, channels=1):
+    """a "Linear" file of one weight: what comes out is what went in, times the weight (1: a pedal that changes
+    nothing, to measure our own knobs around it; -1: one that turns the signal upside down, as many real pedals do),
+    plus a constant if given (an offset, which the amp takes out). It says nothing about its loudness, so it is
+    played as it is. channels 2: a stereo file, which the amp refuses."""
+    config = {'receptive_field': 1, 'bias': bias is not None}
+    if channels != 1: config['in_channels'] = config['out_channels'] = channels
+    return { 'version': '0.5.4', 'architecture': 'Linear', 'config': config, 'weights': [weight] + ([bias] if bias is not None else []),
+             'sample_rate': 48000, 'metadata': {} }
+
+PEDAL_KINDS = ('a1', 'a2', 'lstm', 'linear', 'chain')   # (every kind that plays live, three files of each: a board holds three)
+
+def write_pedals(folder):
+    os.makedirs(folder, exist_ok=True)
+    pedals = {
+        'unity': as_pedal(one_tap(1.0), 'Script unity'), 'flip': as_pedal(one_tap(-1.0), 'Script flip'),
+        'offset': as_pedal(one_tap(1.0, bias=0.2), 'Script offset'), 'stereo': as_pedal(one_tap(1.0, channels=2), 'Script stereo'),
+        'drive_a': as_pedal(a1('nano', seed=31), 'Script drive one'), 'drive_b': as_pedal(a1('nano', seed=32), 'Script drive two'),
+        'late': as_pedal(a1('nano', seed=33), 'Script late'), 'two_sizes': as_pedal(a2(seed=34), 'Script two sizes'),
+    }
+    for n in (1, 2, 3):
+        pedals['a1_%d' % n] = as_pedal(a1(('nano', 'feather', 'nano')[n - 1], seed=40 + n), 'Script A1 pedal %d' % n)
+        pedals['a2_%d' % n] = as_pedal(a2(seed=50 + n), 'Script A2 pedal %d' % n)
+        pedals['lstm_%d' % n] = as_pedal(lstm(seed=60 + n, hidden=(8, 12, 16)[n - 1]), 'Script LSTM pedal %d' % n)
+        pedals['linear_%d' % n] = as_pedal(linear(seed=70 + n, taps=(32, 1024, 4096)[n - 1]), 'Script Linear pedal %d' % n)
+        pedals['chain_%d' % n] = as_pedal(sequential([linear(seed=80 + n, taps=16), a1('nano', seed=90 + n)]), 'Script chain pedal %d' % n)
+    return {name: write_nam(folder + '/' + name + '.nam', model) for name, model in pedals.items()}
+
 if __name__ == '__main__':
     if len(sys.argv) != 2: sys.exit(__doc__ or 'python3 Tests/amp_models.py <folder>')
     for name, path in write_all(sys.argv[1]).items(): print(name, path, os.path.getsize(path))
+    for name, path in write_pedals(sys.argv[1] + '/pedals').items(): print('pedal', name, path, os.path.getsize(path))

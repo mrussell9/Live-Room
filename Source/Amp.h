@@ -10,8 +10,9 @@
 
     The signal, in order:  input meter -> Input (a level, -12 to +12 dB, for an instrument that comes in quiet or
     hot) -> Transpose (whole semitones, -12 to +12, our own pitch shifter: AmpTranspose.h; at 0 the samples are not
-    touched) -> the gate listens (to the clean input, after Input and Transpose) -> boost pedal (clean gain and a low cut) -> Gain (the
-    level going into the amp sound) -> the amp sound (a .nam model), its steady offset taken out and its loudness
+    touched) -> the gate listens (to the clean input, after Input and Transpose) -> the board (the boost pedal, clean
+    gain and a low cut, and up to three pedals of the band's own, each a .nam file with our own Drive, Tone, Blend
+    and Level around it, in the board's order: docs/nam-plan.md 5d) -> Gain (the level going into the amp sound) -> the amp sound (a .nam model), its steady offset taken out and its loudness
     evened out -> the gate closes here -> Bass, Middle, Treble, Presence (our own equaliser) -> the cab (a .wav
     response, juce::dsp::Convolution) -> Volume -> Output -> output meter.
 
@@ -26,10 +27,13 @@
     on the amp's loader thread only. It reaches the audio thread through one atomic pointer (`incoming`), is taken at
     the start of a block, and the one it replaces leaves through another (`outgoing`) for the loader to free. The
     audio thread takes no lock, allocates nothing and frees nothing. Only Amp.cpp sees NeuralAmpModelerCore.
+    A board's pedals cross the same way, all of them and their order in one object (`Board`), so that the order and
+    the models change on the same sample; an amp sound and a board that arrive together are one dip.
 */
 namespace amp
 {
 struct LoaderHeld;
+class Processor;
 
 /*  What people see (the owner, 2026-12-12): "Neural Amp Modeler" in the plugin list, on the Sound card, on phones and
     in anything said about it; "NAM" only where space is tight; under the name, in grey, "Built in · plays .nam amp
@@ -66,7 +70,64 @@ struct Sound
         "bright", "dark", "bass") or which cab for a cab ("1x12", "2x12", "4x12", "4x10"). Empty: the default (plain,
         2x12). The band's, kept in index.xml; it changes no sound. */
     String look;
+    /*  What one of it costs alone on this Mac, as a share of real time (pieces of 64 at 48 kHz), measured when it was
+        added and kept in index.xml: what the band's count adds up (docs/nam-plan.md 5d 3.3). 0: not measured yet (a
+        sound from before this, or a folder brought without its index); it then counts as `Library::unmeasuredCost`
+        until the loader has measured it. Cabs have none. */
+    double cost = 0.0;
 };
+
+//==============================================================================
+/*  Pedals of the band's own (docs/nam-plan.md 5d): a .nam file made from a real pedal, played on the amp's board,
+    before the amp sound. A saved pedal is the band's: its file in `<data folder>/Pedals/` under its fingerprint,
+    with its look in `index.xml` beside it. The pedal is its file: its id is the file's fingerprint. */
+inline constexpr int pedalPlaces = 3;                 // added pedals on one board (with the Boost: four in a row)
+inline constexpr const char* boostId = "boost";       // how `setBoard` and the lists name the Boost, which is no file
+
+/** What the maker of a pedal sets. Everything but the file can be changed later (`Library::updatePedal`). */
+struct PedalLook
+{
+    String name;                                      // printed on the pedal
+    bool drive = false, tone = false, blend = false;  // which knobs it has beside Level, which every pedal has
+    String paint, knobStyle, light;                   // by their ids in the art's tables (page.json); kept as given
+};
+
+struct Pedal
+{
+    String id;                     // SHA-256 of the file's contents
+    PedalLook look;
+    double cost = 0.0;             // as Sound::cost, measured as a pedal plays (at the smaller size if it has two)
+    String gear;                   // what the file says it is (its gear_type), as read; often empty or wrong
+    int64 bytes = 0;
+};
+
+/** What the loader found out about a file a player wants to make a pedal of. */
+struct PedalAdded
+{
+    bool ok = false;
+    String error;                  // one plain sentence when refused
+    String detail;                 // what the engine itself said, for a log or a test; never shown
+    Pedal pedal;                   // (its look: the name the file gives itself, else the file's name on disk, when none was given)
+    bool saysAmp = false;          // the file says it is an amp, or includes a speaker: the page may ask (5d 3.4)
+    bool known = false;            // the band has this pedal already,
+    String knownAs;                //   under this name
+};
+
+/** Who holds a saved pedal (5d 7.5): for the sentence before it is deleted, or before a knob is taken off it. */
+struct PedalUsers
+{
+    Array<Processor*> boards;      // the amps whose board has it now (the page names each player: pageHost().whose)
+    StringArray presets;           // the presets that hold it, by name
+    StringArray scenes;            // the scenes that hold it, by name (the engine's: Library::scenesWith)
+};
+
+/** The four knobs an added pedal may have, in the order they are shown and written. */
+StringArray pedalKnobKinds();      // drive, tone, blend, level
+/** A knob's value in words, for a help line: "Level 6.5 Â· +3.6 dB". `kind` is one of pedalKnobKinds(). */
+String pedalKnobWords (const String& kind, float value);
+/** The pedals a set of the amp's settings holds on its board, by id, in the board's order (the Boost is not one). */
+StringArray pedalsIn (const XmlElement& settings);
+StringArray pedalsIn (const MemoryBlock& settings);   // (as getStateInformation gives them)
 
 /** The looks there are, in the order the page offers them (AmpPage.cpp draws them). */
 StringArray headLooks();   // plain, bright, dark, bass
@@ -122,18 +183,98 @@ public:
         command-line check). Tens of milliseconds: not for the message thread of the running app. */
     Added addNow (const File& file, const String& name);
 
-    /** An amp sound costing more of real time than this, alone, is refused ("too heavy to play live with a whole
-        band"). Set from phase 0's numbers (docs/nam-plan.md 2.6). */
+    /** An amp sound or a pedal costing more of real time than this, alone, is refused ("needs more computer power
+        than can be spared while the whole band plays"). Set from phase 0's numbers (docs/nam-plan.md 2.6). */
     static constexpr double heaviestPercent = 12.0;
 
+    /** Tests only: the bar itself. A thread-sanitizer build is many times slower, and every file would measure too
+        heavy there (Tests/amp_tsan.py). Nothing in the app calls it. */
+    static void setHeaviestForTest (double percent);
+
     std::function<void()> onChange;   // a sound was added
+
+    //==============================================================================
+    // Saved pedals (docs/nam-plan.md 5d 7). Message thread, as everything here.
+
+    /** In the order they were made (the page puts the Boost before them). */
+    Array<Pedal> pedals() const   { return allPedals; }
+    std::optional<Pedal> findPedal (const String& id) const;
+    File pedalFolder() const      { return pedalDir; }
+    File pedalFile (const String& id) const;
+
+    /** The checks an amp sound gets (`add`), for a pedal, on the loader thread, with nothing copied: readable, mono,
+        made for 48 kHz, a kind that plays without the heap, output that is numbers, light enough alone. The cost is
+        what it costs as a pedal plays (a file with two sizes at its smaller). `done` on the message thread. */
+    void checkPedal (const File& file, std::function<void (PedalAdded)> done);
+    /** Checks, copies the file in under its fingerprint and writes the index. A file the band has already as a
+        pedal answers ok with `known` and changes nothing. */
+    void addPedal (const File& file, const PedalLook& look, std::function<void (PedalAdded)> done);
+    PedalAdded addPedalNow (const File& file, const PedalLook& look);   // (as addNow: for a caller with no message loop)
+
+    /** Name, knobs, paint, style, light. Changes no file and no settings; every amp that has the pedal on its board
+        looks again (a knob taken off goes to rest and is hidden there). False for an id it does not have. */
+    bool updatePedal (const String& id, const PedalLook& look);
+
+    /** Who holds it now: boards, presets, scenes. */
+    PedalUsers pedalUsers (const String& id) const;
+
+    /** Deletes a saved pedal (5d 7.5). It is taken off every board that has it, at once (the ordinary change of a
+        board: one dip for each of those players); it leaves the index; Live Room's copy of its file is deleted by a
+        job at the end of the loader's queue. Presets, scenes and other stored settings that name it are left as they
+        are and play without it. False, and nothing done, for the Boost, for an id the library does not have, and
+        while the band is recorded or counted in (`takeRunning`). It cannot be undone. */
+    bool removePedal (const String& id);
+
+    /*  The band's room (5d 3.3): every amp's amp sound, every added pedal that has a place on a board (on or off),
+        and 1 for an amp whose Transpose is not 0, as shares of a 64-sample piece on this Mac, added up. Amp sounds
+        are always played and only counted; a pedal is given room while `used` stays within `limit`, and keeps it.
+        The message thread's alone: the audio thread never sees the count. */
+    struct Room { double used = 0.0, limit = 0.0; };
+    Room room() const;
+    bool overFull() const   { const auto r = room(); return r.used > r.limit; }
+
+    /** The band's limit: a starting value, set for good only by the measurement on the band's interface (5d 3.3, P7). */
+    static constexpr double bandRoom = 30.0;
+    /** A sound whose cost has not been measured yet counts as this. */
+    static constexpr double unmeasuredCost = 3.0;
+    void setRoomLimitForTest (double limit)   { limit_ = limit; }
+
+    /** What an amp sound counts as (0 for none or for an id the library does not have). */
+    double costOf (const String& ampSoundId) const;
+
+    /*  The engine's, given when it makes the library (the offline check has none of them). `takeRunning`: the band
+        is recorded or counted in. `scenesWith (id)`: the names of the scenes that hold that pedal (scenes are the
+        band's file, which the library cannot see; `pedalsIn` reads a board out of an amp's settings). `bandChanged`:
+        boards were changed from here (a pedal deleted), so the band is to be saved. */
+    std::function<bool()> takeRunning;
+    std::function<StringArray (const String& id)> scenesWith;
+    std::function<void()> bandChanged;
+
+    /*  Every amp made from this library says so, and says when it goes (Processor's constructor and destructor): the
+        library adds up what they play, and tells them when a pedal has changed. */
+    void arrived (Processor&);
+    void gone (Processor&);
 
 private:
     void read();
     void write() const;
+    void readPedals();
+    void writePedals() const;
+    void measureUnmeasured();
+    PedalAdded acceptPedal (PedalAdded, const PedalLook&);
+    void tellAmps();
     Added accept (Added);
-    File dir;
+    File dir, pedalDir;
     Array<Sound> all;
+    Array<Pedal> allPedals;
+    Array<Processor*> amps;
+    Array<Processor*> ampsNow() const;
+    CriticalSection ampsLock;        // (amps are made and unmade on the message thread; held only against one that is not)
+    double limit_ = bandRoom;
+    std::map<String, int> removedAt; // when each pedal was last deleted, by the count below (addPedal's race with a deletion: Amp.cpp)
+    int removalsDone = 0;
+    StringArray measureTried;
+    void addPedalTry (const File&, const PedalLook&, std::function<void (PedalAdded)>, int tries);
     int changes = 0;
     std::unique_ptr<LoaderHeld> held;   // (the amp's loader thread, kept running while there is a library)
     JUCE_DECLARE_WEAK_REFERENCEABLE (Library)
@@ -166,6 +307,51 @@ public:
     /** What the amp is doing about its sounds, for whoever shows it: empty when all is well. */
     String status() const;
 
+    //==============================================================================
+    // The board (docs/nam-plan.md 5d): the Boost and up to `pedalPlaces` added pedals, left to right in the order
+    // the sound passes through them. Every amp starts with the Boost alone. Message thread.
+
+    struct BoardEntry
+    {
+        bool boost = false;
+        int place = -1;                  // an added pedal's place in the pool of parameters, 0 to pedalPlaces - 1: its
+                                         //   own for as long as it stays on the board, wherever it is moved to
+        String id, name;                 // (the Boost: boostId, "Boost")
+        enum class State { playing, loading, missing, unreadable, noRoom } state = State::playing;
+        std::optional<Pedal> pedal;      // as the library has it (none: the Boost, or a pedal that is not on this Mac)
+        // Its switch, and the knobs it has (null: it has none of that kind). The Boost: on, drive, tight.
+        RangedAudioParameter* on = nullptr;
+        RangedAudioParameter* drive = nullptr;
+        RangedAudioParameter* tone = nullptr;
+        RangedAudioParameter* blend = nullptr;
+        RangedAudioParameter* level = nullptr;
+        RangedAudioParameter* tight = nullptr;
+    };
+    Array<BoardEntry> board() const;
+
+    /** Add, take off and move in one call: the whole board, by id, left to right (`boostId` for the Boost). The answer
+        says no and why, and then nothing has changed: more than `pedalPlaces` pedals; one named twice; one the band
+        does not have (unless it is on the board already, missing); no room in the band for one that is new here
+        (`needs` and `free` then say how much). A pedal that stays keeps its place, its switch and its knobs. One put
+        on comes on with its knobs at rest; the Boost put back comes back on with its Drive and Tight as they were;
+        taken off, it is switched off. Heard as one 20 ms dip. */
+    struct BoardAnswer { bool ok = false; String error; double needs = 0.0, free = 0.0; };
+    BoardAnswer setBoard (const StringArray& ids);
+    /** What `setBoard` would say to this pedal added at the end, with nothing done. */
+    BoardAnswer canAdd (const String& id) const;
+    /** Asks again for room for pedals that were brought by settings and had none (never by itself: 5d 3.3). */
+    void tryBoardAgain();
+
+    /** Goes up whenever a place's name or what is shown of the pool of parameters changes: a phone asks for the list
+        again when it does (5d 5.3). */
+    int shape() const   { return shapeNow; }
+
+    /** What this amp takes of the band's room (Library::room adds these up). */
+    double roomTaken() const;
+    bool hasOnBoard (const String& pedalId) const;
+    /** Called by the library when a saved pedal was added, changed or deleted. */
+    void pedalsChanged (const String& removedId = {});
+
     /** True while a sound asked for has not reached the audio thread yet (loading, or no audio running). */
     bool isLoading() const;
 
@@ -193,6 +379,12 @@ public:
 
     /** How many times an amp sound or a cab has been taken by the audio thread (tests). */
     int swapsDone() const    { return swaps.load(); }
+
+    /** Tests: how many dips there have been (an amp sound and a board that arrive together are one), how many boards
+        the audio thread has taken, and in how many pieces a pedal's model was run. */
+    int dipsDone() const         { return dips.load(); }
+    int boardsTaken() const      { return boards.load(); }
+    int pedalPiecesRun() const   { return pedalPieces.load(); }
 
     /** How far behind the newest sample Transpose's read tap stood at the last piece, in samples; 0 when Transpose
         is off (tests). It moves with what is played, and none of it is reported as latency (docs/nam-plan.md 5c.6). */
@@ -241,7 +433,33 @@ private:
     void chooseAmp (const String& id, const String& savedName, bool byPerson);
     void chooseCab (const String& id, const String& savedName);
 
+    /*  The board as the message thread has it. A place is the pool's (`p1...`, `p2...`, `p3...`); `order` is the
+        board left to right, -1 for the Boost. `room`: the band's count has given it room (kept once given).
+        `kept`: a pedal the library does not have keeps the attributes its settings had, to be written back as read. */
+    struct Place
+    {
+        String id, name;
+        bool room = false, missing = false;
+        std::unique_ptr<XmlElement> kept;
+    };
+    std::array<Place, (size_t) pedalPlaces> places;
+    std::vector<int> order { -1 };
+    int shapeNow = 0;
+    String boardAsked { "boost;" };   // what the loader was last asked to build (as boardWanted words it); at first, the starting board, which needs no asking
+    bool boardEverAsked = false;
+    struct Coming { String id, name; const XmlElement* settings = nullptr; };
+    bool startingBoard() const;
+    String boardWanted();
+    void giveRoom();
+    void showPlaces();
+    bool announceBoard();
+    void requestBoard (bool evenIfSame, bool announced = false);
+    void applyBoard (const std::vector<int>& sequence, const std::vector<Coming>& coming, bool byPerson);
+    BoardAnswer boardAnswer (const StringArray& ids, bool apply);
+    void readBoard (const XmlElement* board);
+
     Library& library;
+    WeakReference<Library> libraryAlive;
     Chosen amp, cabChosen;
     String preset;
     std::unique_ptr<Impl> impl;
@@ -256,7 +474,7 @@ private:
         for (auto& h : heldIn)  h = std::max (h, in);
         for (auto& h : heldOut) h = std::max (h, out);
     }
-    std::atomic<int> bad { 0 }, swaps { 0 };
+    std::atomic<int> bad { 0 }, swaps { 0 }, dips { 0 }, boards { 0 }, pedalPieces { 0 };
     std::atomic<float> transposeTap { 0.0f };   // (audio thread writes, once a piece while Transpose runs)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)
@@ -317,7 +535,14 @@ File presetFolder();
     sound} choose by fingerprint ("" for none); {a: "ampPreset", name} saves the settings as a preset; {a: "ampLite",
     on} plays sounds loaded from now on at Lite; {a: "ampInput", db} sets the Input knob in dB. True if the amp's
     settings changed (the caller marks the band as changed). `testDescribe`: the library, the last file added and
-    what was said about it, and this amp as it is (`input`: the Input knob in dB). */
+    what was said about it, and this amp as it is (`input`: the Input knob in dB).
+
+    Pedals (docs/nam-plan.md 5d 9): {a: "pedalAdd", file, name, knobs: "drive,tone", paint, knobStyle, light} makes a
+    saved pedal of a file (`lastPedal` and `pedalAdds` in what testDescribe gives say how it went); {a: "pedalLook",
+    pedal, name, knobs, paint, knobStyle, light} changes one; {a: "pedalRemove", pedal} deletes one; {a: "board",
+    ids: "boost,<id>,..."} sets this amp's board; {a: "boardAgain"} asks again for room; {a: "bandRoom", limit} sets
+    the band's limit. `lastBoard`: what the last "board" or "pedalRemove" answered. testDescribe gains the saved
+    pedals (each with who holds it), the room, and this amp's board, shape and counts. */
 bool testCommand (Library&, Processor*, const var& command);
 String testDescribe (Library&, Processor*);
 
@@ -326,4 +551,8 @@ String testDescribe (Library&, Processor*);
     device, no window and no sound: loads, swaps under a tone, cab changes, heap calls on the processing thread, the
     settings there and back, and what it costs. Returns a problem, or nothing. */
 String runOfflineTests (const File& sounds, const File& report);
+
+/** Tests: how many models (amp sounds and pedals, built or waiting) are alive in the app. Every one is built and
+    freed on the loader thread or where the audio is stopped; a count that does not come back down is a leak. */
+int modelsAlive();
 }

@@ -2013,7 +2013,8 @@ void Remote::apply (Engine& engine, const var& command)
         // developer aid, only in a test copy: drives the Studio's engine (see Studio.cpp, Impl::command)
         engine.timeline.command (command);
     }
-    else if (action == "ampAdd" || action == "ampSound" || action == "cabSound" || action == "ampPreset" || action == "ampLite" || action == "ampInput")
+    else if (action == "ampAdd" || action == "ampSound" || action == "cabSound" || action == "ampPreset" || action == "ampLite" || action == "ampInput"
+             || action == "pedalAdd" || action == "pedalLook" || action == "pedalRemove" || action == "board" || action == "boardAgain" || action == "bandRoom")
     {
         // developer aid, only in a test copy (refused in the installed app): Neural Amp Modeler's sound files and
         // the choice of one, for Tests/amp_band.py (Amp.h: testCommand)
