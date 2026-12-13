@@ -20,6 +20,9 @@
       do <fit | fitsel | export | settings | newproject | rename | close | selectall | deselect>
       do zone <mixer|editor|effects|close> [max]    the lower zone, as X, E, D (Shift: max) and closing do
       do panel <inspector|browser> <on|off>         a side panel
+      do browser <tab effects|files | search <words> | select <row> | return | drop <x> <y>>
+                                    the browser; drop hands the selected row's drag to the target under x y (in the view),
+                                    as a drag does, with the plugin view hidden first and shown again after
       mouse zone <down|drag|up|double> <x> <y>      the lower zone (its divider is its top 5 px)
       do select <clip id> ...
       do zoom <pixels per second>   do scroll <sample> <y>   do tool <split|pointer>   do snap <on|off>
@@ -389,6 +392,48 @@ private:
                 view.setAllHeights (words[2] == "small" ? look::stage4::trackSmall : words[2] == "large" ? look::stage4::trackLarge : look::stage4::trackMedium);
             else if (verb == "panel")        // panel <inspector|browser> <on|off>
                 (words[2] == "browser" ? (void) view.showBrowser (words[3] != "off") : (void) view.showInspector (words[3] != "off"));
+            else if (verb == "browser" && words[2] == "drop")
+            {
+                const Point<int> at (words[3].getIntValue(), words[4].getIntValue());
+                const auto dragged = view.browser.dragDescription();
+                auto* under = view.getComponentAt (at);
+                DragAndDropTarget* found = nullptr;
+
+                for (auto* c = under; c != nullptr && found == nullptr; c = c->getParentComponent())
+                    found = dynamic_cast<DragAndDropTarget*> (c);
+
+                if (dragged.isEmpty())
+                    errors << "browser drop: no row chosen\n";
+                else if (found == nullptr)
+                    errors << "browser drop: nothing takes a drop there\n";
+                else
+                {
+                    auto* target = dynamic_cast<Component*> (found);
+                    const DragAndDropTarget::SourceDetails details (dragged, &view.browser, target->getLocalPoint (&view, at));
+
+                    if (view.browser.onDragStarting != nullptr)
+                        view.browser.onDragStarting();
+
+                    keyTaker = found->isInterestedInDragSource (details) ? "taken" : "refused";
+
+                    if (keyTaker == "taken")
+                    {
+                        found->itemDragEnter (details);   // (as a real drag: entered, moved over, dropped)
+                        found->itemDragMove (details);
+                        found->itemDropped (details);
+                    }
+
+                    keyTaker << ((bool) view.effects.describe()["dragging"] ? ", plugin view hidden" : ", plugin view shown");
+
+                    view.dragOperationEnded (details);
+                }
+            }
+            else if (verb == "browser")
+            {
+                StringArray rest (words);
+                rest.removeRange (0, 2);
+                view.browser.test (rest, errors);
+            }
             else if (verb == "effects")
             {
                 StringArray rest (words);

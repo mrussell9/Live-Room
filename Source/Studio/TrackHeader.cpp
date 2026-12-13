@@ -898,8 +898,14 @@ void TrackHeader::itemDragEnter (const SourceDetails& details)
 {
     dropping = true;
     repaint();
-    a.say ("Add " + details.description.toString().fromFirstOccurrenceOf ("effect:", false, false).upToFirstOccurrenceOf ("-", false, false)
-           + " to " + textIn (track, ids::name));
+    // the plugin's own name, not its identifier ("AudioUnit:Effects/aumf,...")
+    const auto identifier = details.description.toString().fromFirstOccurrenceOf ("effect:", false, false);
+    String name = "the effect";
+
+    if (const auto found = a.engine.effectNamed (identifier); found != nullptr)
+        name = found->name.startsWith ("AU") && found->manufacturerName == "Apple" ? found->name.substring (2) : found->name;
+
+    a.say ("Add " + name + " to " + textIn (track, ids::name));
 }
 
 void TrackHeader::itemDragExit (const SourceDetails&)

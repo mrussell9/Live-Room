@@ -32,6 +32,7 @@ public:
     void setOpen (bool);                          // the panel is shown or put away
     void setOnScreen (bool);                      // the Studio tab is, or is not, the one in front
     void setCovered (bool);                       // a sheet lies over the Studio
+    void setDragging (bool);                      // a drag picture is on screen (the hide-first rule): its own reason
     void tick();                                  // follows what sends no message: loading done, a window closed
 
     /** How high it stands: what the plugin needs, up to 56 % of the window, unless it was dragged; Bigger: `most`. */
@@ -72,7 +73,7 @@ private:
     int trackId = 0, told = 0;                    // (told: the effect the place was given last)
     std::map<int, int> openOn;                    // by track: the effect that was open on it last
     bool pretendTake = false;                     // (a test copy: as while a take is recorded)
-    bool isOpen = false, onScreen = true, covered = false, bigger = false;
+    bool isOpen = false, onScreen = true, covered = false, dragging = false, bigger = false;
     int dragged = 0, heightAtDown = 0;            // the height it was dragged to; 0: as the plugin needs
     mutable int needed = 0;                       // the height the last plugin asked for: kept while there is only something to say, so the tracks stay put
     String shownSignature;

@@ -231,6 +231,7 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     // the side panels
     addChildComponent (inspector);
     addChildComponent (browser);
+    browser.onDragStarting = [this] { effects.setDragging (true); };   // hide first: a plugin's view lies over any picture
     inspectorEdge = std::make_unique<PanelEdge> (*this, false);
     browserEdge = std::make_unique<PanelEdge> (*this, true);
     addChildComponent (*inspectorEdge);
@@ -1162,6 +1163,11 @@ void StudioView::closeSheet()
             safe->grabKeyboardFocus();
         }
     });
+}
+
+void StudioView::dragOperationEnded (const DragAndDropTarget::SourceDetails&)
+{
+    effects.setDragging (false);
 }
 
 void StudioView::showMixer (bool show)

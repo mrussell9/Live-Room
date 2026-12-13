@@ -417,6 +417,12 @@ void EffectsPanel::setCovered (bool now)
         now ? place->cover ("sheet") : place->uncover ("sheet");
 }
 
+void EffectsPanel::setDragging (bool now)
+{
+    if (std::exchange (dragging, now) != now && place != nullptr)
+        now ? place->cover ("drag") : place->uncover ("drag");
+}
+
 void EffectsPanel::tick()
 {
     if (isOpen && signature() != shownSignature)
@@ -780,6 +786,8 @@ var EffectsPanel::describe() const
     o->setProperty ("sentence", sentence);
     o->setProperty ("recording", recordingText);
     o->setProperty ("bigger", bigger);
+    o->setProperty ("covered", covered);
+    o->setProperty ("dragging", dragging);
     o->setProperty ("bounds", boxOf (getBounds()));
     o->setProperty ("body", boxOf (body));
     Array<var> chain, buttons;

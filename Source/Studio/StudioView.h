@@ -45,6 +45,7 @@ class PanelEdge;
 class HeaderEdge;
 
 class StudioView final : public Component,
+                         public DragAndDropContainer,       // the browser's drags (effects, song files)
                          private ChangeListener,
                          private Timer,
                          private ScrollBar::Listener
@@ -58,6 +59,7 @@ public:
     void resized() override;
     bool keyPressed (const KeyPress&) override;
     void visibilityChanged() override;
+    void dragOperationEnded (const DragAndDropTarget::SourceDetails&) override;
     void mouseDown (const MouseEvent&) override   { grabKeyboardFocus(); }
 
     // the panels that open over the view
