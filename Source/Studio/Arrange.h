@@ -172,7 +172,7 @@ public:
 
     //==========================================================================
     // the grid
-    enum class Grid { bar, beat, half, quarter, eighth, sixteenth, automatic };   // eighth: 1/8 beat (1/32 notes); sixteenth: 1/16 beat (1/64 notes)
+    enum class Grid { bar, beat, half, quarter, eighth, sixteenth, automatic };   // a beat (1/4 note), half (1/8 note) ... sixteenth: 1/16 beat (1/64 note)
     bool snapOn = true;
     Grid grid = Grid::beat;
     /** The grid snapping goes by: the one chosen, or for Auto the finest of gridChoices() whose lines are 12 px apart
@@ -180,11 +180,11 @@ public:
     Grid gridInForce() const;
     int64 snapped (int64 position, bool bypass) const;
     int64 snapToGridBefore (int64 position, bool bypass) const;   // the grid line at or before: where a new note begins
-    static String gridName (Grid);                                // "Auto" for automatic: the button shows "Auto · " + gridName (gridInForce())
+    static String gridName (Grid);                                // Bar, 1/4 note ... 1/64 note; "Auto" for automatic: the button shows "Auto · " + gridName (gridInForce())
     /** One step of this grid in beats: Bar the song's beats per bar, Beat 1, then 0.5, 0.25, 0.125 and 0.0625.
         Automatic gives the step of gridInForce(). */
     double gridBeats (Grid) const;
-    /** The grids to choose from, coarse to fine, in menu order (not Auto): Bar, Beat, 1/2 ... 1/16 beat. */
+    /** The grids to choose from, coarse to fine, in menu order (not Auto): Bar, 1/4 note, 1/8 ... 1/64 note. */
     static const std::vector<Grid>& gridChoices();
 
     struct GridLines { double samplesPerBeat = 24000.0; int beatsPerBar = 4, barStep = 1; bool beats = false; };
@@ -236,7 +236,8 @@ public:
     int selectedTrack = 0;               // the track the view has chosen (its header clicked), 0 if none: where a paste from one track goes
 
     /** One take heard alone (Option-click its take lane): Studio::auditionTake with every piece of that take. Not an
-        edit. Ends at endAudition() (the next click), at Stop, at an edit of that track and when a take starts. */
+        edit. Ends at endAudition() (the next click), at Stop, at an edit of that track and when a take starts.
+        Both tell the view (status) when they change what is heard. */
     void auditionTake (int trackId, int pass);
     void endAudition();
     std::pair<int, int> audition() const;   // (track, take) heard alone now, or (0, 0)

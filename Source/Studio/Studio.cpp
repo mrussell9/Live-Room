@@ -245,7 +245,7 @@ struct Studio::Impl final : private ValueTree::Listener,
     {
         if (recording != nullptr)
         {
-            tell ("Nothing can be undone while recording: stop first.");
+            tell ("Not while recording: press Stop first.");
             return false;
         }
 
@@ -2068,7 +2068,7 @@ struct Studio::Impl final : private ValueTree::Listener,
     // THE WHOLE BAND IN ONE GO
     static constexpr const char* bandFolderName = "Full band takes";
     static constexpr const char* bandFolderNameBefore = "Full Band Live Takes";   // (its name until stage 4: still found)
-    static constexpr const char* bandEditName = "Record band take";
+    static constexpr const char* bandEditName = "Record take";   // (a band take is a take: the words are the button's)
 
     ValueTree bandFolder (bool createIfMissing)
     {
@@ -2720,6 +2720,16 @@ struct Studio::Impl final : private ValueTree::Listener,
     template <typename AddClip>
     ValueTree layTake (const ValueTree& track, int64 from, int64 to, int64 heardFrom, int64 heardTo, int64 handles, AddClip&& add)
     {
+        // A recorded clip is named after its track ("Electric"); which take it is, its take carries. (Its file keeps
+        // its own name, "Electric 2.wav": files, the journal and recovery go by the file, never the clip's name.)
+        const auto named = [&track, this] (ValueTree clip)
+        {
+            if (clip.isValid())
+                clip.setProperty (ids::name, textOf (track, ids::name), &project.undo);
+
+            return clip;
+        };
+
         // A band take is laid whole over the earlier ones, which are left whole too (they are not cut at its
         // edges): which is heard is settled for the entire band at once, by chooseBandTake.
         if (layingBand)
@@ -2730,7 +2740,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 if (group == 0 && clip.hasType (ids::CLIP) && (int) intOf (clip, ids::pass) > 0)
                     group = (int) intOf (clip, ids::take);
 
-            auto made = add();
+            auto made = named (add());
 
             if (made.isValid())
             {
@@ -2778,7 +2788,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 project.setTakeGroup (clip, group);
         }
 
-        auto made = add();
+        auto made = named (add());
 
         if (made.isValid())
         {
@@ -2981,7 +2991,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             // exception: the folder and tracks recordBand made for this pass, if nothing has touched the project
             // since, are joined by the take, so that one undo takes back both.)
             if (! (rec->band && preparationStillOpen (rec->prepared)))
-                project.beginEdit (rec->band ? bandEditName : "Record");
+                project.beginEdit (rec->band ? bandEditName : "Record take");
 
             const ScopedValueSetter<bool> oneEdit (preparingBand, true);
 
@@ -3647,6 +3657,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         set (root, "diskFree", project.folder() != File() ? (double) project.mediaFolder().getBytesFreeOnVolume() : 0.0);
         set (root, "exporting", exporting != nullptr);
         set (root, "exported", lastExport);
+        set (root, "exportsFolder", owner.exportsFolder().getFullPathName());
         set (root, "canUndo", project.undo.canUndo());
         set (root, "undo", project.undo.getUndoDescription());
         set (root, "dirty", project.isDirty());
@@ -3776,6 +3787,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 set (c, "start", intOf (clip, ids::start));
                 set (c, "length", intOf (clip, ids::length));
                 set (c, "offset", intOf (clip, ids::offset));
+                set (c, "name", textOf (clip, ids::name));
                 set (c, "file", textOf (clip, ids::file));
                 set (c, "mute", flagOf (clip, ids::mute));
                 set (c, "take", (int) intOf (clip, ids::take));
@@ -4150,6 +4162,12 @@ Studio::~Studio() = default;
 
 Project& Studio::project()                     { return impl->project; }
 File Studio::projectsFolder() const            { return impl->projectsFolder(); }
+
+File Studio::exportsFolder() const
+{
+    const auto music = impl->engine.recordingsFolder();
+    return impl->project.folder() != File() ? music.getChildFile (File::createLegalFileName (impl->project.name())) : music;
+}
 bool Studio::newProject (const String& name)   { return impl->newProject (name); }
 bool Studio::openProject (const String& name)  { return impl->openProject (name); }
 

@@ -212,7 +212,7 @@ def refused(st0, backing, other, song, elsewhere, B):
     check('   arming another player is refused', armed(st) == armed(st0) and len(st['tracks']) == len(st0['tracks']), armed(st))
     check('   an effect is refused', by_id(st, backing)['effects'] == [], by_id(st, backing)['effects'])
     check('   a song switch is refused', st['project'] == song and st['recording'], st['project'])
-    check('   undo is refused, and says so', 'Nothing can be undone while recording' in st['notice'] and st['undo'] == st0['undo']
+    check('   undo is refused, and says so', st['notice'] == 'Not while recording: press Stop first.' and st['undo'] == st0['undo']
           and [t['id'] for t in st['tracks']] == [t['id'] for t in st0['tracks']], (st['notice'], st['undo']))
     check('   a new folder and a new tempo (the arrange view\'s own edits) are refused',
           sum(1 for t in st['tracks'] if t['kind'] == 'folder') == sum(1 for t in st0['tracks'] if t['kind'] == 'folder') and near(st['bpm'], 120.0), st['bpm'])
@@ -311,14 +311,14 @@ try:
     check('and every change was ramped: the largest step is %.6f, no larger than the tone\'s own with a ramp\'s slope (%.6f)' % (h['step'], may_step), 0 < h['step'] <= may_step)
     counters('the take', st)
     whole('A\'s take', st, by_id(st, OWN)['clips'][0], ran)
-    check('the take is the last undo step ("%s")' % st['undo'], st['undo'] == 'Record')
+    check('the take is the last undo step ("%s")' % st['undo'], st['undo'] == 'Record take')
     lr.studio('undo', wait=0.3)
     st = state()
     check('undone, the take is gone and the changes made during it stand; the next step back is the last of them ("%s")' % st['undo'],
           by_id(st, OWN)['clips'] == [] and near(by_id(st, backing)['gainDb'], -12) and st['undo'] == 'Unsolo track')
     lr.studio('redo', wait=0.3)
     st = state()
-    check('redone, the take is back', len(by_id(st, OWN)['clips']) == 1 and st['undo'] == 'Record')
+    check('redone, the take is back', len(by_id(st, OWN)['clips']) == 1 and st['undo'] == 'Record take')
 
     # ---------------------------------------------------------------------------------------------------------
     say('--- punch (6 s to 8 s): Stop puts the playhead back at the start of the run-up, 2 s')
@@ -380,7 +380,7 @@ try:
     check('and every change was ramped: the largest step is %.6f (may be %.6f)' % (h['step'], may_step), 0 < h['step'] <= may_step)
     counters('the band take', st)
     whole('A\'s part of the band take', st, by_id(st, bandA['id'])['clips'][0], ran)
-    check('the band take is the last undo step ("%s")' % st['undo'], st['undo'] == 'Record band take')
+    check('the band take is the last undo step ("%s")' % st['undo'], st['undo'] == 'Record take')
     lr.studio('undo', wait=0.3)
     st = state()
     check('undone alone: the take is gone, the folder and tracks made for it stay, the changes stand ("%s" is next)' % st['undo'],
@@ -394,10 +394,10 @@ try:
     door(backing, 'gainDb', -5.0, wait=0.1); door(backing, 'gainDb', -4.0, same=True, wait=0.1); door(backing, 'gainDb', -3.0, same=True, wait=0.1)
     answer = door_answer(backing, 'gainDb', -3.0)
     st = state()
-    check('three steps of one drag leave the level at -3 dB; the same value again is done with no new step', near(by_id(st, backing)['gainDb'], -3) and answer == 1 and st['undo'] == 'Track volume')
+    check('three steps of one drag leave the level at -3 dB; the same value again is done with no new step', near(by_id(st, backing)['gainDb'], -3) and answer == 1 and st['undo'] == 'Track level')
     lr.studio('undo', wait=0.3)
     st = state()
-    check('one undo takes the whole drag back: -6 dB, and the band take is the step before it', near(by_id(st, backing)['gainDb'], -6) and st['undo'] == 'Record band take', (by_id(st, backing)['gainDb'], st['undo']))
+    check('one undo takes the whole drag back: -6 dB, and the band take is the step before it', near(by_id(st, backing)['gainDb'], -6) and st['undo'] == 'Record take', (by_id(st, backing)['gainDb'], st['undo']))
 
     # ---------------------------------------------------------------------------------------------------------
     say('--- nothing armed: the Studio\'s Record take records the band. A wet track changed during its own take keeps the Studio\'s level')

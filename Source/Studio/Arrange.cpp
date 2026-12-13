@@ -220,16 +220,18 @@ int64 Arrange::snapToGridBefore (int64 position, bool bypass) const
 
 String Arrange::gridName (Grid g)
 {
-    // (Design/05-studio.md 5.5 names them by the beat: Bar, Beat, 1/2 beat, 1/4 beat; the finer ones the same way)
+    // Named by the note, as musicians say it (the owner: "quarter note divisions"). A song's beat is always a
+    // quarter note (a song has beats per bar only, x/4: Engine gives the plugins x/4 too), so the beat is "1/4 note".
+    // Were a song ever to have another beat (6/8), these would have to follow it.
     switch (g)
     {
         case Grid::automatic:  return "Auto";
         case Grid::bar:        return "Bar";
-        case Grid::beat:       return "Beat";
-        case Grid::half:       return "1/2 beat";
-        case Grid::quarter:    return "1/4 beat";
-        case Grid::eighth:     return "1/8 beat";
-        case Grid::sixteenth:  return "1/16 beat";
+        case Grid::beat:       return "1/4 note";
+        case Grid::half:       return "1/8 note";
+        case Grid::quarter:    return "1/16 note";
+        case Grid::eighth:     return "1/32 note";
+        case Grid::sixteenth:  return "1/64 note";
     }
 
     return {};
@@ -748,7 +750,7 @@ bool Arrange::locked (bool tell)
         return false;
 
     if (tell)
-        say ("Not while recording: stop first");
+        say ("Not while recording: press Stop first.");
 
     return true;
 }
@@ -790,7 +792,7 @@ bool Arrange::setTrackMix (int trackId, const Identifier& property, const var& v
             return true;
     }
 
-    const String edit (level ? "Track volume" : pan ? "Track pan"
+    const String edit (level ? "Track level" : pan ? "Track pan"
                        : mute ? ((bool) value ? "Mute track" : "Unmute track") : ((bool) value ? "Solo track" : "Unsolo track"));
 
     // A later step of the same drag joins the step the drag began, as long as that is still the open one.
@@ -808,7 +810,7 @@ bool Arrange::setTrackMix (int trackId, const Identifier& property, const var& v
     gestureProperty = property;
     gestureEdit = edit;
 
-    if (level)      say ("Volume " + look::decibels ((double) track.getProperty (ids::gainDb)));
+    if (level)      say ("Level " + look::decibels ((double) track.getProperty (ids::gainDb)));
     else if (pan)   say ("Pan " + look::panText ((double) track.getProperty (ids::pan)));
 
     return true;
@@ -1314,6 +1316,7 @@ void Arrange::auditionTake (int trackId, int pass)
             {
                 auditionPass = pass;
                 say ("Hearing take " + String (pass) + " alone");
+                changed (status);   // (what draws it hears of it here: the take lanes' play buttons)
             }
 
             return;
@@ -1322,8 +1325,12 @@ void Arrange::auditionTake (int trackId, int pass)
 
 void Arrange::endAudition()
 {
+    const auto was = daw.auditionedTrack() != 0;
     auditionPass = 0;
     daw.endAudition();
+
+    if (was)
+        changed (status);
 }
 
 std::pair<int, int> Arrange::audition() const
@@ -2265,7 +2272,7 @@ void Arrange::addAutomationPoint (int trackId, bool pan, int64 t, double value)
     if (! track.isValid())
         return;
 
-    project.beginEdit (pan ? "Add pan point" : "Add volume point");
+    project.beginEdit (pan ? "Add pan point" : "Add level point");
     project.addPoint (project.automation (track, pan ? "pan" : "gain", true), jmax ((int64) 0, t), value);
 }
 
@@ -2278,7 +2285,7 @@ void Arrange::moveAutomationPoint (int trackId, bool pan, int index, int64 t, do
 
     if (isPositiveAndBelow (index, lane.getNumChildren()))
     {
-        project.beginEdit (pan ? "Move pan point" : "Move volume point");
+        project.beginEdit (pan ? "Move pan point" : "Move level point");
         project.movePoint (lane.getChild (index), jmax ((int64) 0, t), value);
     }
 }
@@ -2292,7 +2299,7 @@ void Arrange::removeAutomationPoint (int trackId, bool pan, int index)
 
     if (isPositiveAndBelow (index, lane.getNumChildren()))
     {
-        project.beginEdit (pan ? "Delete pan point" : "Delete volume point");
+        project.beginEdit (pan ? "Delete pan point" : "Delete level point");
         project.removePoint (lane.getChild (index));
     }
 }

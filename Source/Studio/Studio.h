@@ -41,6 +41,11 @@ public:
     // ---- the open project (there is always one; it may be new and unsaved)
     Project& project();
     File projectsFolder() const;                 // <data folder>/Projects
+    /** Where an export goes unless another folder is chosen: Music > Live Room > the song's name (Music > Live Room
+        for a song not yet saved), where people look for their music, never the app's data folder the songs live
+        in. A test copy (LIVEROOM_DATA_DIR) uses <data folder>/Recordings in place of Music > Live Room, as the band's
+        recordings do (Engine::recordingsFolder). Not made here: the export makes it. */
+    File exportsFolder() const;
     bool newProject (const String& name);        // at the audio device's sample rate and the band's tempo
     bool openProject (const String& name);
     void saveProject();                          // also happens by itself after edits, and when recording stops

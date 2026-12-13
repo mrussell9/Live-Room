@@ -138,6 +138,8 @@ try:
     take1 = [c for c in own['clips'] if c['file'] == own['clips'][0]['file']]
     check('A\'s track holds two takes, the second over the first (take 1 heard only where take 2 is not)',
           len({c['file'] for c in own['clips']}) == 2 and take1[0]['mute'] and not any(c['mute'] for c in own['clips'] if c['file'] != take1[0]['file']), own['clips'])
+    check('each recorded clip is named after its track ("%s"); the take carries which one it is, the files keep their own names' % own['name'],
+          all(c['name'] == own['name'] for c in own['clips']) and len({c['file'] for c in own['clips']}) == 2, [(c['name'], c['file']) for c in own['clips']])
     both = math.sqrt((TONE / 4) ** 2 + (TONE / 2) ** 2)
 
     # ---------------------------------------------------------------------------------------------------------
@@ -163,6 +165,11 @@ try:
     arrange('audition', track=own['id'], **{'pass': 2})
     a = arrange('endAudition')
     check('and the next click ends it (endAudition)', state()['audition'] == 0 and a['auditionTrack'] == 0)
+
+    say('--- where an export goes')
+    ef = state()['exportsFolder']
+    check('unless another is chosen, into a folder of the song\'s name with the band\'s recordings, not the song\'s own folder (here the test copy\'s Recordings, in place of Music > Live Room: "%s")' % ef,
+          os.path.realpath(ef) == os.path.realpath(lr.DATA + '/Recordings/' + song) and '/Projects/' not in ef, ef)
 
     say('--- an export started while a take is heard alone holds the whole song')
     out = lr.WORK + '/edits-export'
@@ -266,7 +273,7 @@ try:
     say('--- the Auto grid (120 bpm: a beat is half a second)')
     arrange('grid', grid='auto', snap=True)
     seen = []
-    for pps, want in ((1500, '1/16 beat'), (400, '1/16 beat'), (200, '1/8 beat'), (100, '1/4 beat'), (60, '1/2 beat'), (30, 'Beat'), (10, 'Bar'), (2, 'Bar')):
+    for pps, want in ((1500, '1/64 note'), (400, '1/64 note'), (200, '1/32 note'), (100, '1/16 note'), (60, '1/8 note'), (30, '1/4 note'), (10, 'Bar'), (2, 'Bar')):
         a = arrange('zoom', pps=pps)
         seen.append((pps, a['gridInForce']))
         check('at %d px a second Auto is %s (%s)' % (pps, want, a['gridInForce']), a['grid'] == 'Auto' and a['gridInForce'] == want)
@@ -275,9 +282,9 @@ try:
     check('and snapping goes by it: 0.3 s snaps to the beat at 0.5 s (%s)' % a['snapped'], a['snapped'] == R // 2)
     arrange('zoom', pps=400)
     a = arrange('rows', snapOf=int(R * 0.29))
-    check('zoomed in to 400 px a second it snaps by 1/16 beat (1/64 notes): 0.29 s to 0.28125 s (%s)' % a['snapped'], a['snapped'] == R * 9 // 32)
+    check('zoomed in to 400 px a second it snaps by the 1/64 note (1/16 beat): 0.29 s to 0.28125 s (%s)' % a['snapped'], a['snapped'] == R * 9 // 32)
     a = arrange('grid', grid='eighth', snapOf=int(R * 0.29))
-    check('the 1/8 beat grid chosen (1/32 notes, "%s"): 0.29 s snaps to 0.3125 s (%s)' % (a['grid'], a['snapped']), a['grid'] == '1/8 beat' and a['snapped'] == R * 5 // 16)
+    check('the 1/32 note grid chosen (1/8 beat, "%s"): 0.29 s snaps to 0.3125 s (%s)' % (a['grid'], a['snapped']), a['grid'] == '1/32 note' and a['snapped'] == R * 5 // 16)
 finally:
     lr.stop()
 
