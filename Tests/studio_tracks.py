@@ -2,7 +2,7 @@
 # arming a player in the Studio makes (and arms) tracks of their own outside it, and the next band take leaves those
 # where they are. A band take leaves out a kit that no MIDI device plays, and an amp with no input chosen (no silent
 # tracks for either).
-# No hits are played; everyone is muted. Run: python3 Tests/studio_tracks.py
+# No hits are played; everyone is muted (the copy's output too, as the helpers make it). Run: python3 Tests/studio_tracks.py
 import lr, sys, time
 from lr import *
 fails = []
@@ -20,7 +20,18 @@ def of(member, inside=None):
 def band_take(seconds=1.5):
     cmd(a='bandRecord', wait=seconds + 1.0); cmd(a='bandStop', wait=2.5)
 
-fresh_band(); start(); quiet_band()
+# A made-up band (Tests/fixtures/studio_tracks_band.xml), never the real one: a drummer on Superior Drummer 3 and a
+# guitarist on the built-in amp with an input, both as their plugins come (no settings). The drummer's plugin description
+# is this Mac's own, from the plugin list lr.fixture_band copies; without Superior Drummer installed the test says so.
+import os, re
+fixture_band(lr.REPO + '/Tests/fixtures/studio_tracks_band.xml')
+known = open(lr.DATA + '/plugins.xml', encoding='utf-8').read() if os.path.exists(lr.DATA + '/plugins.xml') else ''
+found = [m for m in re.findall(r'<PLUGIN [^>]*/>', known) if 'Superior Drummer' in m and 'isInstrument="1"' in m]
+found.sort(key=lambda m: 'format="VST3"' not in m)   # (the VST3 if there is one)
+if not found:
+    print('skipped: Superior Drummer 3 is not in this Mac\'s plugin list'); sys.exit(0)
+write_session(session_text().replace('<!-- DRUMMER-PLUGIN -->', found[0]))
+start(); quiet_band()
 try:
     cmd(a='mute', id=lr.DRUMS, on=True); cmd(a='countIn', bars=0, wait=0.3)
 
