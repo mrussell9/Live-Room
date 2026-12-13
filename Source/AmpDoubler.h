@@ -9,39 +9,74 @@
 
     In the amp it stands after the cab and before Volume and Output level (5e section 3; not wired in yet: step D3).
 
-    The method: `second`, the second take, is the played sound read from a ring of its last 8192 samples through one
-    tap that stands `centre` behind the newest sample and drifts slowly round it (two slow sines whose rates have no
-    short common period). A distance that moves is a pitch that moves: the copy is a few cents flat while it falls
-    back and sharp while it catches up, and exactly in tune on average. That one moving tap is both things a second
-    take differs by: when it plays and how it is tuned. There is one tap and never a jump, so nothing is spliced.
+    The method (5e sections 2 and 7; what Neural DSP's doubler does, and what the owner chose by ear): `second`, the
+    second take, is the played sound read from a ring of its last 8192 samples, `D` samples behind the newest. `D` is
+    a whole number, so nothing is read between samples: outside a change `second[i]` is `played[i - D]`, the same
+    bits. Each time the player strikes a note a new `D` is drawn, Spread plus anything from 0 to 10 ms by chance, and
+    then held until the next. A distance that does not move is a pitch that does not move.
 
-    What comes out is `second[i] = played[i] + mix * (copy - played[i])`: at mix 1 the second take alone, at 0 the
-    played sound. The mix is the switch and Spread in one value (Spread / 10 when on, 0 when off), ramped over 30 ms
-    for its whole travel. Linear on purpose: the result is never louder than the louder of the two (5e section 6).
+    A struck note is looked for in `heard`, the player's sound before anything has driven it (in the amp: after
+    Transpose, before the pedal board), the same piece of time as `played`. A driven amp's level hardly moves at an
+    attack; the bare strings' does.
 
-    The played sound is taken as `const` and never written: the amp's left side stays the samples it gives today.
+    The detector, the same work for every sample: what it follows is how far `heard` has moved since the sample
+    before (the sound with its low end taken down 6 dB for each octave: a struck string begins with a burst at the
+    top, and a chord left ringing, whose level swells and falls as its strings beat, has almost nothing there).
+    `quick` follows the size of that (up in a fifth of a millisecond, down in 30 ms, so that a low note is a level
+    and not a row of humps), `slow` follows `quick` (25 ms). An attack is the sample at which `quick` first stands
+    over `attackRatio` times `slow` (and over a floor far under any playing). It is taken only at that sample: an
+    attack that begins while the last one's wait runs is not taken late, when the wait ends, because its copy would
+    then come out half at the old distance and half at the new. It is passed by, and the distance stays.
+
+    (Why not the level of `heard` as it is, which is what the plan first asked: tried against Tests/amp_doubler.py's
+    made-up playing, no ratio found both the strums and no attack in a held chord, 13 of 16 strums at the ratio that
+    kept seven held chords quiet; and of a riff whose strings are struck softly it found 16 to 36 of 49 hits, where
+    this finds 49. The cost is one subtraction and one more number kept.)
+
+    The move from the old distance to the new one is a linear crossfade between two taps, 3 ms long, moved on every
+    sample. The rules that guard it: never more than two taps (the one playing, the one faded to); a fade once begun
+    always ends; a new distance is taken only when no fade runs and the wait of 80 ms since the last one is over;
+    both distances are inside the bounds (5 to 30 ms, and inside the ring at any rate). And the tie: the fade and
+    the time to find an attack (2 ms, checked by the test) are together no longer than the nearest distance, so the
+    fade has ended before the attack's own copy comes out.
+
+    A changed Spread is taken as an attack, by the same rules, so that a turn of the knob is heard without striking
+    a note. The knob never moves a tap by any other way.
+
+    The draw is a small generator of whole numbers in the object, started from a fixed number in prepare() and
+    clear() and stepped only when a distance is drawn: the same playing gives the same bits on every run. The first
+    distance is Spread plus 5 ms.
+
+    On and off: `second[i] = played[i] + mix * (copy - played[i])`, the mix 0 or 1, ramped over 30 ms and moved on
+    every sample while the doubler runs; it runs until the mix has reached 0. Linear on purpose: the result is never
+    louder than the louder of the two. With the mix at 1 nothing is multiplied: `second[i]` is the copy. Spread has no
+    part in the mix. The copy is as loud as the played take; if the owner's ear asks for the right side 1.3 dB up
+    (5e section 12, item 4), it is one multiply where `second` is written and this paragraph changes.
+
+    The played sound is taken as `const` and never written, and so is `heard`: the amp's left side stays the samples
+    it gives today.
 
     Off, once the mix has reached 0, process() copies the piece into the ring and into `second` and does nothing
-    else: `second` is `played`, bit for bit, and the drift stands still. The ring is still written, so that switching
-    on starts from real sound.
+    else: `second` is `played`, bit for bit, `heard` is not read, the detector and the draw stand still. The ring is
+    still written, so that switching on starts from real sound. Switched on, the followers start from nothing, so
+    the first sound is an attack; the distance it starts from is the Spread of that moment plus what was last drawn.
 
     The delay this adds to what is played is none: the played sound is not delayed by a sample. The second take is
     late on purpose; that is the effect, not latency, and the amp goes on reporting 0 (5e section 7).
 
     Real-time rules (docs/realtime-rules.md 2): everything is in the object and is the audio thread's own. Nothing is
     allocated anywhere, prepare() included; no lock, no logging, no other thread. The work is the same for every
-    sample (one write, one cubic read, the drift's step, the mix): no search, so the worst piece is the average
-    piece. The drift and the mix are counted in samples, never in pieces, so the output depends on the samples only,
-    not on how they are cut into pieces.
+    sample (one write, the detector's step, one read, two while a fade runs, the mix): no search, so the worst piece
+    is the average piece. The detector, the wait, the fade and the mix are counted in samples, never in pieces, so
+    the output depends on the samples only, not on how they are cut into pieces.
 
-    The tap cannot pass the newest sample nor leave the ring: its distance is held between `nearestMs` and
-    `farthestMs` (and inside the ring at any rate), and it moves at most 0.45 % of real time, both by construction.
-
-    A sample that is not a number goes into the ring as silence and counts as silence in the mix, so while the
-    Doubler is on `second` is always a number: a model gone wrong is not kept and played back 18 ms later. (Off,
-    `second` is the copy of `played`, whatever that holds: the amp's last look is after this.) Denormals are the
-    caller's: the amp's block has them flushed (juce::ScopedNoDenormals in Processor::processBlock), and the test
-    runs the same way. Nothing here feeds back, so it makes none of its own.
+    Numbers. A sample is taken into the ring, and into the detector, only if its size is under `tooLarge`; an
+    infinity, a not-a-number and anything larger count as silence (the comparison is false for all three). So while
+    the Doubler is on `second` is always a number, and no sum here can leave a float: the largest is the
+    difference of two samples heard, a follower's step or a fade between two samples, each under 4 * tooLarge. A denormal is silence too, so that the ring never
+    holds one: every other sample is kept bit for bit. (Off, `second` is the copy of `played`, whatever that holds: the amp's last
+    look is after this.) Nothing here feeds back; the followers fall towards nothing, and the amp's block has
+    denormals flushed (juce::ScopedNoDenormals in Processor::processBlock), as the test has.
 
     Only prepare() may be called from another thread than the one that calls process(), and only while process() is
     not running. Everything else is the audio thread's, the figures for tests included.
@@ -52,51 +87,80 @@ class Doubler
 {
 public:
     //==============================================================================
-    // The plan's constants (5e section 2). Times in milliseconds; prepare() works them out for the rate.
+    // The plan's constants (5e section 2). Times in milliseconds; prepare() works them out for the rate, each to a
+    // whole number of samples.
     static constexpr int ringSize = 8192;              // a power of two; 30 ms is 5760 samples at 192 kHz
 
-    static constexpr double centreMs = 18.0;           // how far behind the second take plays. The owner's ear sets it
-                                                       // (5e D2: 12, 18 and 25 ms are rendered)
-    static constexpr double driftMs = 2.5;             // it strays this far either way
-    static constexpr double driftHz1 = 0.23, driftHz2 = 0.37;      // at these rates,
-    static constexpr double driftShare1 = 0.6, driftShare2 = 0.4;  // by these shares of driftMs
-    static constexpr double nearestMs = 9.0;           // the bound that matters: never nearer (one guitar pulled aside),
+    static constexpr double spreadLeastMs = 5.0;       // Spread, the knob: how far behind the second take plays,
+    static constexpr double spreadMostMs = 20.0;       // before what is drawn is added
+    static constexpr double spreadStartMs = 6.0;
+    static constexpr double drawnMs = 10.0;            // drawn at each attack: 0 to this, every length as likely
+    static constexpr double firstDrawnMs = 5.0;        // the drawn part before anything is drawn
+    static constexpr double nearestMs = 5.0;           // the bound: never nearer,
     static constexpr double farthestMs = 30.0;         // never further (an echo)
-    static constexpr double rampMs = 30.0;             // on, off and Spread: the mix's whole travel
+    static constexpr double fadeMs = 3.0;              // from one distance to the next
+    static constexpr double findMs = 2.0;              // an attack is found within this (the test checks it)
+    static constexpr double waitMs = 80.0;             // after a new distance, before the next is taken
+    static constexpr double rampMs = 30.0;             // on and off: the mix's whole travel
+
+    // The detector's (plugin-host's to set against the test, 5e section 7).
+    static constexpr double quickRiseMs = 0.2, quickFallMs = 30.0, slowMs = 25.0;
+    static constexpr float emphasis = 1.0f;            // what is followed: each sample less this much of the one before
+    static constexpr float attackRatio = 1.7f;         // an attack: `quick` over this many times `slow`
+    static constexpr float attackFloor = 2.0e-4f;      // and over this (74 dB under full scale, at the top of the band)
+
+    static constexpr float tooLarge = 1.0e30f;         // what is taken in is smaller than this
+    static constexpr float smallest = 1.17549435e-38f; // and no smaller than this, the smallest ordinary float: a
+                                                       // denormal is silence
 
     //==============================================================================
-    /** Clears, puts the drift at its start and snaps the mix to the switch and Spread last given to set() (off, in a
-        new object): no fade in after it. Nothing is allocated: everything is in the object. Not the audio thread's
-        (four cosines); call it where the amp prepares. */
+    /** Clears, starts the draw again and snaps the mix to the switch last given to set() (off, in a new object): no
+        fade in after it. The distance is the Spread last given plus 5 ms. Nothing is allocated: everything is in
+        the object. Not the audio thread's (three exponentials); call it where the amp prepares, after set(). */
     void prepare (double rate) noexcept
     {
         perMs = (rate > 8000.0 ? rate : 8000.0) / 1000.0;
+
+        most = whole (farthestMs);
+        if (most > ringSize - 2) most = ringSize - 2;               // (beyond 192 kHz: held at what the ring allows)
+        least = whole (nearestMs);
+        if (least > most) least = most;
+
+        fadeLength = whole (fadeMs);
+        if (fadeLength < 1) fadeLength = 1;
+        fadeStep = 1.0f / (float) fadeLength;
+        waitLength = whole (waitMs);
+        if (waitLength <= fadeLength) waitLength = fadeLength + 1;  // (an attack never finds a fade running)
+        drawnMost = whole (drawnMs);
         mixStep = (float) (1.0 / (rampMs * perMs));
 
-        const double twoPi = 6.283185307179586476925;
-        cos1 = std::cos (twoPi * driftHz1 / (perMs * 1000.0));
-        sin1 = std::sin (twoPi * driftHz1 / (perMs * 1000.0));
-        cos2 = std::cos (twoPi * driftHz2 / (perMs * 1000.0));
-        sin2 = std::sin (twoPi * driftHz2 / (perMs * 1000.0));
+        quickRise = (float) (1.0 - std::exp (-1.0 / (quickRiseMs * perMs)));
+        quickFall = (float) (1.0 - std::exp (-1.0 / (quickFallMs * perMs)));
+        slowStep = (float) (1.0 - std::exp (-1.0 / (slowMs * perMs)));
 
-        setCentre (centreMs);
+        spreadWanted = spreadIn (wantedMs);
         clear();
     }
 
-    /** The switch and Spread (0 to 10): what the mix fades to from the next sample, over 30 ms for its whole travel.
-        Audio thread, at the start of a piece (and before prepare() or clear(), which snap to it). */
-    void set (bool on, float spread) noexcept
+    /** The switch, and Spread in milliseconds (5 to 20; less is 5, more is 20, not a number is 5). The switch is
+        what the mix fades to from the next sample, over 30 ms; a changed Spread is a new distance, drawn as soon as
+        no fade runs and the wait is over. Audio thread, at the start of a piece (and before prepare() or clear(),
+        which snap to it). */
+    void set (bool on, float spreadMs) noexcept
     {
-        const float s = spread * 0.1f;
-        target = on ? (s > 1.0f ? 1.0f : s > 0.0f ? s : 0.0f) : 0.0f;       // (not a number: 0)
+        wantedOn = on;
+        wantedMs = spreadMs >= (float) spreadLeastMs ? (spreadMs <= (float) spreadMostMs ? spreadMs : (float) spreadMostMs)
+                                                      : (float) spreadLeastMs;        // (not a number: the least)
+        spreadWanted = spreadIn (wantedMs);
+        target = on ? 1.0f : 0.0f;
 
-        if (target > 0.0f)
-            running = true;
+        if (on && ! running)
+            start();
     }
 
-    /** Fills `second` from `played`, which is never written; the two may not be the same memory. Any `n` (the amp's
-        pieces are 64 at most). */
-    void process (const float* played, float* second, int n) noexcept
+    /** Fills `second` from `played`; attacks are looked for in `heard`. Neither is written; `second` may be the
+        memory of neither. Any `n` (the amp's pieces are 64 at most). */
+    void process (const float* played, const float* heard, float* second, int n) noexcept
     {
         int i = 0;
 
@@ -104,9 +168,9 @@ public:
         {
             if (! running)
             {
-                // Off: the ring keeps the sound (numbers only), `second` is `played` bit for bit.
+                // Off: the ring keeps the sound, `second` is `played` bit for bit. `heard` is not read.
                 for (int k = i; k < n; ++k)
-                    ring[(write + (std::uint32_t) (k - i)) & mask] = std::isfinite (played[k]) ? played[k] : 0.0f;
+                    ring[(write + (std::uint32_t) (k - i)) & mask] = taken (played[k]);
 
                 write += (std::uint32_t) (n - i);
                 std::memcpy (second + i, played + i, sizeof (float) * (std::size_t) (n - i));
@@ -115,36 +179,53 @@ public:
 
             for (; i < n && running; ++i)
             {
-                const float d = std::isfinite (played[i]) ? played[i] : 0.0f;
+                const float d = taken (played[i]);
                 ring[write & mask] = d;
                 ++write;
 
-                // the drift: two slow turns, a step each sample
-                const double s1 = sinA * cos1 + cosA * sin1, c1 = cosA * cos1 - sinA * sin1;
-                const double s2 = sinB * cos2 + cosB * sin2, c2 = cosB * cos2 - sinB * sin2;
-                sinA = s1; cosA = c1; sinB = s2; cosB = c2;
+                // the detector: the same work on every sample
+                const float now = taken (heard[i]);
+                const float h = std::fabs (now - emphasis * heardBefore);
+                heardBefore = now;
+                quick += (h > quick ? quickRise : quickFall) * (h - quick);
+                slow += slowStep * (quick - slow);
+                const bool over = quick > attackRatio * slow + attackFloor;
+                const bool attack = over && ! wasOver;
+                wasOver = over;
 
-                if ((++ticks & 0xffffu) == 0)       // (kept on the circle: a rounding's worth every second or so)
+                if (waitLeft > 0)
                 {
-                    const double ka = 0.5 * (3.0 - (sinA * sinA + cosA * cosA)), kb = 0.5 * (3.0 - (sinB * sinB + cosB * cosB));
-                    sinA *= ka; cosA *= ka; sinB *= kb; cosB *= kb;
+                    --waitLeft;
+                }
+                else if (fadeLeft == 0 && (attack || spreadWanted != spreadDrawnFrom))
+                {
+                    if (attack) ++attacks; else ++turns;
+                    draw();
                 }
 
-                double t = centre + depth1 * sinA + depth2 * sinB;
+                // the copy: one sample out of the ring, or two while a fade runs
+                float c = ring[(write - 1u - (std::uint32_t) distance) & mask];
 
-                if (t < least)          { t = least; ++held; }
-                else if (t > most)      { t = most; ++held; }
+                if (fadeLeft > 0)
+                {
+                    --fadeLeft;
 
-                tap = t;
-                if (t < tapLeast) tapLeast = t;
-                if (t > tapMost)  tapMost = t;
+                    if (fadeLeft > 0)
+                    {
+                        const float old = ring[(write - 1u - (std::uint32_t) distanceBefore) & mask];
+                        c = old + (float) (fadeLength - fadeLeft) * fadeStep * (c - old);
+                    }
+                }
 
-                const float c = read (t);
-
+                // on and off
                 if (mix < target)       { mix += mixStep; if (mix > target) mix = target; }
                 else if (mix > target)  { mix -= mixStep; if (mix < target) mix = target; }
 
-                if (mix > 0.0f || target > 0.0f)
+                if (mix >= 1.0f)
+                {
+                    second[i] = c;
+                }
+                else if (mix > 0.0f || target > 0.0f)
                 {
                     second[i] = d + mix * (c - d);
                 }
@@ -160,87 +241,120 @@ public:
     /** false once the mix has reached 0: `second` is then `played`. */
     bool active() const noexcept            { return running; }
 
-    /** With the amp's other memories (reset): the ring emptied, the drift back at its start; the switch and Spread
-        asked for stay, fully there. Audio thread: 32 kB set to zero, nothing else. */
+    /** With the amp's other memories (reset, and a piece the amp's last look refuses): the ring and the detector
+        emptied, the draw at its start again, the distance the Spread last given plus 5 ms; the switch asked for
+        stays, fully there. Audio thread: 32 kB set to zero, nothing else. Call set() before it. */
     void clear() noexcept
     {
         std::memset (ring, 0, sizeof (ring));
         write = 0;
-        ticks = 0;
-        sinA = sinB = 0.0;
-        cosA = cosB = 1.0;
+        seed = seedAtStart;
+        drawn = whole (firstDrawnMs);
         mix = target;
-        running = target > 0.0f;
-        tap = centre;
+        running = false;
+
+        if (wantedOn)
+            start();
+
+        attacks = turns = fades = 0;
         clearFigures();
     }
 
     //==============================================================================
     // For tests: the audio thread's own, read between pieces.
-    /** The tap's distance behind the newest sample, in samples: now, and the least and most since clearFigures(). */
-    double tapNow() const noexcept          { return tap; }
-    double leastTap() const noexcept        { return tapLeast; }
-    double mostTap() const noexcept         { return tapMost; }
-    /** Samples the tap was held at a bound: 0 unless something is wrong. */
-    long heldAtABound() const noexcept      { return held; }
+    /** How far behind the newest sample the copy is read, in samples (while a fade runs: where it is going), and the
+        least and most since clearFigures(). */
+    int distanceNow() const noexcept        { return distance; }
+    int leastDistance() const noexcept      { return distanceLeast; }
+    int mostDistance() const noexcept       { return distanceMost; }
+    /** Attacks taken, new distances taken for a turn of Spread, and fades begun (their sum), since prepare() or
+        clear(). */
+    long attacksTaken() const noexcept      { return attacks; }
+    long spreadTurnsTaken() const noexcept  { return turns; }
+    long fadesBegun() const noexcept        { return fades; }
+    bool fading() const noexcept            { return fadeLeft > 0; }
     float mixNow() const noexcept           { return mix; }
     double samplesPerMs() const noexcept    { return perMs; }
-    void clearFigures() noexcept            { tapLeast = 1.0e9; tapMost = 0.0; held = 0; }
-
-    /** For the tests and the listening files only (the owner's ear settles how far behind, 5e D2): call after
-        prepare(), before the first process(). */
-    void setCentreForTest (double ms) noexcept      { setCentre (ms); tap = centre; }
+    int fadeSamples() const noexcept        { return fadeLength; }
+    int waitSamples() const noexcept        { return waitLength; }
+    int nearestSamples() const noexcept     { return least; }
+    int farthestSamples() const noexcept    { return most; }
+    void clearFigures() noexcept            { distanceLeast = distanceMost = distance; }
 
 private:
     //==============================================================================
     static constexpr std::uint32_t mask = ringSize - 1;
+    static constexpr std::uint32_t seedAtStart = 0x2f6e2b1u;
     static_assert ((ringSize & (ringSize - 1)) == 0);
-    // (the tap's speed: at most this share of real time. 2 % is the plan's bound)
-    static_assert (driftMs * 0.001 * 6.283185307179586476925 * (driftShare1 * driftHz1 + driftShare2 * driftHz2) < 0.02);
-    static_assert (centreMs - driftMs >= nearestMs && centreMs + driftMs <= farthestMs);
+    static_assert (fadeMs + findMs <= nearestMs);                   // the tie (5e section 2)
+    static_assert (spreadLeastMs >= nearestMs && spreadMostMs + drawnMs <= farthestMs);
+    static_assert (waitMs > fadeMs && firstDrawnMs <= drawnMs);
 
-    /** Where the tap stands and how far it strays, in samples, inside the bounds whatever is asked and whatever the
-        rate: between nearestMs and farthestMs, and never further than the ring holds (beyond 192 kHz the times are
-        held at what the ring allows). */
-    void setCentre (double ms) noexcept
+    int whole (double ms) const noexcept                { return (int) (ms * perMs + 0.5); }
+    int spreadIn (float ms) const noexcept              { return bounded (whole ((double) ms)); }
+    int bounded (int samples) const noexcept            { return samples < least ? least : samples > most ? most : samples; }
+
+    static float taken (float x) noexcept
     {
-        const double ringMost = (double) (ringSize - 8);            // (the cubic reads one sample further back)
-        most = farthestMs * perMs < ringMost ? farthestMs * perMs : ringMost;
-        least = nearestMs * perMs < most - 16.0 ? nearestMs * perMs : most - 16.0;
-
-        double depth = driftMs * perMs;
-        if (depth > 0.5 * (most - least)) depth = 0.5 * (most - least);
-
-        const double c = ms * perMs;
-        centre = c < least + depth ? least + depth : c > most - depth ? most - depth : c;
-        depth1 = depth * driftShare1;
-        depth2 = depth * driftShare2;
+        const float size = std::fabs (x);
+        return size < tooLarge && size >= smallest ? x : 0.0f;
     }
 
-    /** The ring `delay` samples behind the newest, between samples by a 4-point cubic (Catmull-Rom), as the
-        transposer reads. `delay` is at least `least`, which is far more than the two samples this needs. */
-    float read (double delay) const noexcept
+    /** Running from here: the detector from nothing, no fade, no wait, and the distance the Spread of this moment
+        plus what was last drawn. (The mix is at 0 or snapped: no tap is heard to move.) */
+    void start() noexcept
     {
-        const int whole = (int) delay;
-        const float f = 1.0f - (float) (delay - (double) whole);
-        const std::uint32_t i = write - 2u - (std::uint32_t) whole;     // (the sample before the place)
-        const float a = ring[(i - 1u) & mask], b = ring[i & mask], c = ring[(i + 1u) & mask], e = ring[(i + 2u) & mask];
-        return b + 0.5f * f * (c - a + f * (2.0f * a - 5.0f * b + 4.0f * c - e + f * (3.0f * (b - c) + e - a)));
+        running = true;
+        quick = slow = heardBefore = 0.0f;
+        wasOver = false;
+        waitLeft = fadeLeft = 0;
+        spreadDrawnFrom = spreadWanted;
+        distance = distanceBefore = bounded (spreadWanted + drawn);
+        note();
+    }
+
+    /** A new distance: Spread plus 0 to 10 ms, every whole number of samples as likely as another; the fade to it
+        and the wait begin. Called only when no fade runs. */
+    void draw() noexcept
+    {
+        seed = seed * 1664525u + 1013904223u;
+        drawn = (int) (((std::uint64_t) seed * (std::uint64_t) (drawnMost + 1)) >> 32);
+        spreadDrawnFrom = spreadWanted;
+        distanceBefore = distance;
+        distance = bounded (spreadWanted + drawn);
+        fadeLeft = fadeLength;
+        waitLeft = waitLength;
+        ++fades;
+        note();
+    }
+
+    void note() noexcept
+    {
+        if (distance < distanceLeast) distanceLeast = distance;
+        if (distance > distanceMost)  distanceMost = distance;
     }
 
     //==============================================================================
     float ring[ringSize] = {};
-    std::uint32_t write = 0, ticks = 0;
+    std::uint32_t write = 0, seed = seedAtStart;
 
     double perMs = 48.0;
-    double centre = centreMs * 48.0, depth1 = 0.0, depth2 = 0.0, least = nearestMs * 48.0, most = farthestMs * 48.0;
-    double cos1 = 1.0, sin1 = 0.0, cos2 = 1.0, sin2 = 0.0;      // one sample's turn of each
-    double sinA = 0.0, cosA = 1.0, sinB = 0.0, cosB = 1.0;      // where each turn is
+    int least = 240, most = 1440, fadeLength = 144, waitLength = 3840, drawnMost = 480;
+    float fadeStep = 1.0f / 144.0f, mixStep = 1.0f / 1440.0f;
+    float quickRise = 0.1f, quickFall = 0.0007f, slowStep = 0.00083f;
 
-    float mix = 0.0f, target = 0.0f, mixStep = 1.0f / 1440.0f;
+    float wantedMs = (float) spreadStartMs;
+    bool wantedOn = false;
+    int spreadWanted = 288, spreadDrawnFrom = 288, drawn = 240;
+    int distance = 528, distanceBefore = 528, fadeLeft = 0, waitLeft = 0;
+
+    float quick = 0.0f, slow = 0.0f, heardBefore = 0.0f;
+    bool wasOver = false;
+
+    float mix = 0.0f, target = 0.0f;
     bool running = false;
 
-    double tap = centreMs * 48.0, tapLeast = 1.0e9, tapMost = 0.0;
-    long held = 0;
+    int distanceLeast = 528, distanceMost = 528;
+    long attacks = 0, turns = 0, fades = 0;
 };
 }

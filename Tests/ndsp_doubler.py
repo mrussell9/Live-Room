@@ -7,10 +7,13 @@
 #   python3 Tests/ndsp_doubler.py ["/Library/Audio/Plug-Ins/VST3/Archetype Nolly X.vst3"] [list | render <in.wav> | listen]
 #
 # Work goes to build-art/ndsp-doubler/ (not in git): results.json, and with `render` the given file's first channel
-# through the plugin's Doubler alone (every section of the plugin off; off, and Spread at 20, 11.5 and 3 ms; stereo).
-# `listen` does that for the made-up playing Tests/amp_doubler.py wrote into build-art/doubler-listen/ (0_source__*.wav)
-# and puts the results beside ours there as 5_neural_dsp__*.wav, for the owner to hear the two side by side. Nothing is
-# played, and no recording is read but those made-up files.
+# through the plugin's Doubler alone (every section of the plugin off; off, and Spread at 20, 11.5, 6, 5 and 3 ms; stereo).
+# `listen` does that for the made-up playing Tests/amp_doubler.py wrote into build-art/doubler-listen-2/
+# (<playing>__0_source__left_channel_only.wav) and puts the results beside ours there as
+# <playing>__spread_06.0ms__neural_dsp.wav, for the owner to hear the two side by side (5e step D2b). Nothing is played,
+# and no recording is read but those made-up files. (With every section of the plugin off its Doubler looks for struck
+# notes in the sound it is given, which here is already through the made-up amp: on the muted riff it then keeps one
+# distance throughout, 5e section 13. Ours is given the bare strings to listen to, as it will be in the amp.)
 import glob, json, os, shutil, subprocess, sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = REPO + '/build-art/ndsp-doubler'
@@ -41,15 +44,18 @@ def swings(v):
 if __name__ == '__main__':
     exe = build()
     if len(sys.argv) > 2 and sys.argv[2] == 'listen':
-        folder = REPO + '/build-art/doubler-listen'
-        sources = sorted(glob.glob(folder + '/0_source__*__left_channel_only.wav'))
+        folder = REPO + '/build-art/doubler-listen-2'
+        sources = sorted(glob.glob(folder + '/*__0_source__left_channel_only.wav'))
         if not sources: sys.exit('nothing to render: run python3 Tests/amp_doubler.py first')
         for src in sources:
-            if subprocess.call([exe, PLUGIN, WORK, 'render', src], stdout=subprocess.DEVNULL) != 0: sys.exit('the render failed: ' + src)
-            stem, what = os.path.basename(src)[:-4], os.path.basename(src).split('__')[1]
-            for theirs, ours in (('off', 'doubler_off'), ('spread_0', 'spread_3ms'), ('spread_50', 'spread_11ms'), ('spread_100', 'spread_20ms')):
-                shutil.copyfile('%s/%s_ndsp_doubler_%s.wav' % (WORK, stem, theirs), '%s/5_neural_dsp__%s__%s.wav' % (folder, what, ours))
-                print('%s/5_neural_dsp__%s__%s.wav' % (folder, what, ours))
+            done = subprocess.run([exe, PLUGIN, WORK, 'render', src], capture_output=True, text=True)
+            if done.returncode != 0: sys.exit('the render failed: ' + src)
+            reads = { x['at']: x.get('reads', '') for x in (json.loads(l) for l in done.stdout.splitlines() if l.startswith('{')) if x.get('kind') == 'rendered' }
+            stem, what = os.path.basename(src)[:-4], os.path.basename(src).split('__')[0]
+            for theirs, ours in (('off', '1_doubler_off__neural_dsp'), ('spread_0', 'spread_03.0ms__neural_dsp'), ('spread_5ms', 'spread_05.0ms__neural_dsp'), ('spread_6ms', 'spread_06.0ms__neural_dsp'),
+                                 ('spread_50', 'spread_11.5ms__neural_dsp'), ('spread_100', 'spread_20.0ms__neural_dsp')):
+                shutil.copyfile('%s/%s_ndsp_doubler_%s.wav' % (WORK, stem, theirs), '%s/%s__%s.wav' % (folder, what, ours))
+                print('%s/%s__%s.wav   (the plugin reads its Spread as: %s)' % (folder, what, ours, reads.get(theirs, '?') if theirs != 'off' else 'off'))
         sys.exit(0)
     if len(sys.argv) > 2 and sys.argv[2] in ('list', 'render'):
         sys.exit(subprocess.call([exe, PLUGIN, WORK] + sys.argv[2:]))

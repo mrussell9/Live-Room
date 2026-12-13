@@ -10,7 +10,7 @@
 //   ndsp_doubler <plugin.vst3> <out folder>                 one JSON line per figure on stdout
 //   ndsp_doubler <plugin.vst3> <out folder> list            lists the parameters, and what the Doubler's read as; then stops
 //   ndsp_doubler <plugin.vst3> <out folder> render <in.wav> the file's first channel through the neutral plugin with the
-//                                                           Doubler on (Spread at its ends and middle): stereo WAVs in the folder
+//                                                           Doubler on (Spread at its ends, its middle, 5 and 6 ms): stereo WAVs in the folder
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -195,12 +195,15 @@ int main (int argc, char** argv)
         const String stem = File (String (argv[4])).getFileNameWithoutExtension();
         struct C { bool on; float s; const char* name; };
         rig.p->reset(); rig.doubler (true, 1.0f); rig.doubler (false, 1.0f);   // (moved once, as below: straight after loading, the first render came out silent)
-        for (const C c : { C { false, 1.0f, "off" }, C { true, 1.0f, "spread_100" }, C { true, 0.5f, "spread_50" }, C { true, 0.0f, "spread_0" } })
+        // (Spread runs from 3 to 20 ms over the parameter's travel: 5 ms is 2/17 of the way and 6 ms 3/17; what the
+        //  plugin itself reads at each is in the line printed, for the caller to check)
+        for (const C c : { C { false, 1.0f, "off" }, C { true, 1.0f, "spread_100" }, C { true, 0.5f, "spread_50" }, C { true, 3.0f / 17.0f, "spread_6ms" }, C { true, 2.0f / 17.0f, "spread_5ms" }, C { true, 0.0f, "spread_0" } })
         {
             rig.p->reset(); rig.doubler (c.on, c.s);
             auto y = rig.run (x);
             writeWav (outDir + "/" + stem + "_ndsp_doubler_" + c.name + ".wav", y);
-            json ("rendered", c.name, "\"file\":\"" + stem + "_ndsp_doubler_" + c.name + ".wav\",\"rmsL\":" + String (rms (y.l, 0, (long) y.l.size()), 5) + ",\"rmsR\":" + String (rms (y.r, 0, (long) y.r.size()), 5));
+            json ("rendered", c.name, "\"file\":\"" + stem + "_ndsp_doubler_" + c.name + ".wav\",\"reads\":\"" + rig.spread->getText (rig.spread->getValue(), 32) + "\",\"rmsL\":" + String (rms (y.l, 0, (long) y.l.size()), 5)
+                  + ",\"rmsR\":" + String (rms (y.r, 0, (long) y.r.size()), 5));
         }
         return 0;
     }

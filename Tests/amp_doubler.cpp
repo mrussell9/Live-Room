@@ -3,6 +3,10 @@
 // signals (sines; plucked strings, chords and a muted riff by Karplus-Strong; random numbers), runs them through the
 // doubler and prints what it measures, one JSON object a line. What the figures must be is in amp_doubler.py.
 //
+// The doubler takes two sounds: `played`, the amp's finished sound, which it copies, and `heard`, the player's sound
+// before anything has driven it, in which it looks for struck notes. Here `played` is the made-up playing through a
+// made-up amp and `heard` the same playing bare, unless a test says otherwise. No recording is read.
+//
 //   amp_doubler measure               every measurement of 5e 9.1
 //   amp_doubler listen <folder>       .wav files for the owner's ears (48 kHz, 24 bit, two channels). Nothing is played
 //
@@ -84,6 +88,29 @@ std::vector<double> string (double f, int n, uint32_t seed, double keep, double 
     return out;
 }
 
+/** The same string struck softly: what sets it going has its top taken off (one high cut at `dullHz`, round the
+    string and round again) and the note comes up over `riseMs`. A made-up stand-in for flesh, a soft pick or a tone
+    knob turned down: the made-up strings above all begin with a full burst of noise, which no real string does. */
+std::vector<double> softString (double f, int n, uint32_t seed, double keep, double dullHz, double riseMs)
+{
+    Lcg rnd (seed * 2654435761u + 12345u);
+    const int n0 = (int) (FS / f);
+    std::vector<double> buf ((size_t) n0 + 1), out ((size_t) n);
+    for (auto& v : buf) v = (double) rnd.unit();
+    const double k = 1.0 - std::exp (-6.283185307179586476925 * dullHz / FS); double low = 0, most = 0;
+    for (int pass = 0; pass < 2; ++pass) for (auto& v : buf) { low += k * (v - low); if (pass == 1) v = low; }
+    for (const auto v : buf) most = std::max (most, std::fabs (v));
+    for (auto& v : buf) v *= 0.7 / most;        // (as large as a plain string's sound soon is)
+    for (int q = 0, i = 0; q < n; ++q)
+    {
+        const double a = buf[(size_t) i], b = buf[(size_t) ((i + 1) % (n0 + 1))];
+        out[(size_t) q] = a * std::min (1.0, (double) (q + 1) / (riseMs * 0.001 * FS));
+        buf[(size_t) i] = keep * 0.5 * (a + b);
+        i = (i + 1) % (n0 + 1);
+    }
+    return out;
+}
+
 Sig sine (double f, double secs, double level = 0.5, double rate = FS)
 {
     Sig x ((size_t) (secs * rate));
@@ -151,6 +178,35 @@ std::vector<double> riff()
     return x;
 }
 
+/** The riff and the chords again, every string struck softly. */
+std::vector<double> softRiff (double dullHz, double riseMs)
+{
+    std::vector<double> x; uint32_t seed = 300; long at = 0; const int step = 6000;
+    const std::vector<double>* seq[] = { &chordE5, &chordE5, &chordE5, &chordE5, &chordA5, &chordA5, &chordD5, &chordD5 };
+    for (int rep = 0; rep < 3; ++rep)
+        for (const auto* c : seq)
+            for (int h = 0; h < 2; ++h, at += step)
+                for (const double f : *c) add (x, at, softString (f, step, seed++, 0.97, dullHz, riseMs), 1.0 / 3.0, 48);
+    add (x, at, softString (82.41, (int) (2.0 * FS), seed++, 0.996, dullHz, riseMs), 0.3); add (x, at, softString (123.47, (int) (2.0 * FS), seed++, 0.996, dullHz, riseMs), 0.3);
+    return x;
+}
+std::vector<double> softChords (double dullHz, double riseMs)
+{
+    std::vector<double> x; uint32_t seed = 40; long at = 0; const long beat = (long) (0.6 * FS);
+    const std::vector<double>* seq[] = { &openE, &openA, &openD, &openG };
+    for (const auto* c : seq)
+        for (int s = 0; s < 4; ++s, at += beat)
+        {
+            const bool down = s % 2 == 0;
+            for (size_t k = 0; k < c->size(); ++k)
+            {
+                const size_t which = down ? k : c->size() - 1 - k;
+                add (x, at + (long) ((double) k * 0.012 * FS), softString ((*c)[which], (int) (s == 3 ? 2 * beat : beat + 480), seed++, 0.9975, dullHz, riseMs), (down ? 0.6 : 0.45) / (double) c->size() * 2.0, 480);
+            }
+        }
+    return x;
+}
+
 /** Something like an amp, made up here so that the listening files are not bare strings (the Doubler stands after the
     amp and the cab): the strings pushed into a soft clip, then a cab's rough shape, a low cut at 90 Hz and two high cuts
     at 4.5 kHz. Not a model of anything. `drive` 1 is nearly clean, 8 is a crunch. */
@@ -172,44 +228,91 @@ Sig throughAMadeUpAmp (const std::vector<double>& x, double drive)
 }
 
 //==============================================================================
-/** A run of the doubler over a signal: the switch and Spread changed at the given places, the signal cut into pieces by
-    `cut` (0: every length from 1 to 64 in turn; else that length), and also at every change, so that a change lands on
-    the same sample however the pieces are cut. */
+// Where the made-up playing strikes: the sample at which each hit begins.
+std::vector<long> riffHits()    { std::vector<long> h; for (int k = 0; k < 49; ++k) h.push_back ((long) k * 6000); return h; }
+std::vector<long> chordHits()   { std::vector<long> h; for (int k = 0; k < 16; ++k) h.push_back ((long) k * (long) (0.6 * FS)); return h; }
+std::vector<long> pluckHits()   { std::vector<long> h; for (int k = 0; k < 6; ++k) h.push_back ((long) (k * 1.5 * FS)); return h; }
+
+Sig bareOf (const std::vector<double>& x, size_t length) { Sig y (length, 0.0f); for (size_t i = 0; i < std::min (length, x.size()); ++i) y[i] = (float) x[i]; return y; }
+Sig repeated (const Sig& x, size_t length) { Sig y (length); for (size_t i = 0; i < length; ++i) y[i] = x[i % x.size()]; return y; }
+
+/** The made-up playing as the amp would have it: `played` is the strings through the made-up amp (what the Doubler
+    copies), `heard` is the same strings bare (what it looks for struck notes in), `hits` where each note is struck. */
+struct Playing { Sig played, heard; std::vector<long> hits; };
+Playing playing (const std::vector<double>& bare, double drive, std::vector<long> hits = {})
+{
+    Playing p; p.played = throughAMadeUpAmp (bare, drive); p.heard = bareOf (bare, p.played.size()); p.hits = std::move (hits); return p;
+}
+/** The riff, the chords and the plucks end to end: 28 s of playing. */
+std::vector<double> allThePlaying (std::vector<long>* hits = nullptr)
+{
+    std::vector<double> x; add (x, 0, riff(), 1.0);
+    if (hits != nullptr) *hits = riffHits();
+    long at = (long) x.size(); add (x, at, chords(), 1.0);
+    if (hits != nullptr) for (const long h : chordHits()) hits->push_back (at + h);
+    at = (long) x.size(); add (x, at, plucks(), 1.0);
+    if (hits != nullptr) for (const long h : pluckHits()) hits->push_back (at + h);
+    return x;
+}
+
+//==============================================================================
+/** A run of the doubler: the switch and Spread changed at the given places, the sound cut into pieces by `cut` (0: every
+    length from 1 to 64 in turn; else that length), and also at every change, so that a change lands on the same sample
+    however the pieces are cut. `loops`: the same sound that many times end to end (only the last is kept). With
+    `trace` the pieces are one sample long and the distance, and whether the second take is one tap alone at full mix,
+    are kept for every sample. An event is a new distance begun: `at` is the first sample of the piece it began in. */
 struct Change { long at; bool on; float spread; };
-struct Result { Sig second; double tapLeast = 0, tapMost = 0, tapSum = 0; long tapCount = 0, held = 0, heap = 0; double worstSpeed = 0; bool activeAtEnd = false; };
+struct Event { long at; int distance, before; bool attack; };
+struct Result
+{
+    Sig second; std::vector<Event> events; std::vector<int> dist; std::vector<unsigned char> pure;
+    int least = 0, most = 0; long attacks = 0, turns = 0, fades = 0, heap = 0; bool activeAtEnd = false;
+};
 
 long heapInAll = 0, runsInAll = 0, samplesInAll = 0;
 
-Result run (const Sig& x, const std::vector<Change>& changes, int cut, double centre = Doubler::centreMs, double rate = FS, bool speed = false)
+Result run (const Sig& played, const Sig& heard, const std::vector<Change>& changes, int cut, double rate = FS, bool trace = false, int loops = 1)
 {
     static Doubler d;       // (32 kB: not on the stack of a test's helper)
-    bool on = false; float spread = 10.0f; size_t next = 0;
+    bool on = false; float spread = (float) Doubler::spreadStartMs; size_t next = 0;
     if (! changes.empty() && changes[0].at == 0) { on = changes[0].on; spread = changes[0].spread; next = 1; }
-    d.set (on, spread); d.prepare (rate); d.setCentreForTest (centre);      // (prepare snaps to the switch: no fade in)
-    Result r; r.second.assign (x.size(), 0.0f);
+    d.set (on, spread); d.prepare (rate);       // (prepare snaps to the switch: no fade in)
+    const long size = (long) played.size();
+    Result r; r.second.assign (played.size(), 0.0f);
+    r.events.reserve ((size_t) ((double) size * loops / (0.02 * rate)) + 64);       // (so that keeping one asks for no memory)
+    if (trace) { r.dist.assign (played.size(), 0); r.pure.assign (played.size(), 0); cut = 1; }
     countingThread = pthread_self(); const long heapBefore = heapCalls.load();
-    long at = 0; int len = 0; double last = d.tapNow();
-    while (at < (long) x.size())
+    long fadesSeen = 0, attacksSeen = 0; int distanceSeen = d.distanceNow(), len = 0;
+    for (int loop = 0; loop < loops; ++loop)
     {
-        while (next < changes.size() && changes[next].at <= at) { on = changes[next].on; spread = changes[next].spread; ++next; }
-        int n = cut > 0 ? cut : (len = len % 64 + 1);
-        if (next < changes.size() && changes[next].at < at + n) n = (int) (changes[next].at - at);
-        n = (int) std::min ((long) n, (long) x.size() - at);
-        d.set (on, spread);
-        d.process (x.data() + at, r.second.data() + at, n);
-        if (d.active()) { r.tapSum += d.tapNow(); ++r.tapCount; if (speed && n == 1) r.worstSpeed = std::max (r.worstSpeed, std::fabs (d.tapNow() - last)); }
-        last = d.tapNow();
-        at += n;
+        const long base = (long) loop * size;
+        for (long at = 0; at < size;)
+        {
+            while (next < changes.size() && changes[next].at <= base + at) { on = changes[next].on; spread = changes[next].spread; ++next; }
+            int n = cut > 0 ? cut : (len = len % 64 + 1);
+            if (next < changes.size() && changes[next].at < base + at + n) n = (int) (changes[next].at - base - at);
+            n = (int) std::min ((long) n, size - at);
+            d.set (on, spread);
+            d.process (played.data() + at, heard.data() + at, r.second.data() + at, n);
+            if (d.fadesBegun() != fadesSeen)
+            {
+                if (r.events.size() < r.events.capacity()) r.events.push_back ({ base + at, d.distanceNow(), distanceSeen, d.attacksTaken() != attacksSeen });
+                fadesSeen = d.fadesBegun(); attacksSeen = d.attacksTaken();
+            }
+            distanceSeen = d.distanceNow();
+            if (trace) { r.dist[(size_t) at] = d.distanceNow(); r.pure[(size_t) at] = d.active() && ! d.fading() && d.mixNow() >= 1.0f; }
+            at += n;
+        }
     }
     r.heap = heapCalls.load() - heapBefore; countingThread = nullptr;
-    heapInAll += r.heap; ++runsInAll; samplesInAll += (long) x.size();
-    r.tapLeast = d.leastTap(); r.tapMost = d.mostTap(); r.held = d.heldAtABound(); r.activeAtEnd = d.active();
+    heapInAll += r.heap; ++runsInAll; samplesInAll += size * loops;
+    r.least = d.leastDistance(); r.most = d.mostDistance(); r.attacks = d.attacksTaken(); r.turns = d.spreadTurnsTaken(); r.fades = d.fadesBegun(); r.activeAtEnd = d.active();
     return r;
 }
 
 double rms (const Sig& y, long a, long b) { double s = 0; for (long i = a; i < b; ++i) s += (double) y[(size_t) i] * y[(size_t) i]; return std::sqrt (s / (double) std::max (1L, b - a)); }
 double db (double x) { return 20.0 * std::log10 (std::max (1.0e-12, x)); }
-float largestOf (const Sig& y, long a, long b) { float m = 0; for (long i = a; i < b; ++i) m = std::max (m, std::fabs (y[(size_t) i])); return m; }
+float largestOf (const Sig& y, long a, long b) { float m = 0; for (long i = a; i < b; ++i) if (std::isfinite (y[(size_t) i])) m = std::max (m, std::fabs (y[(size_t) i])); return m; }
 float largestStep (const Sig& y, long a, long b) { float m = 0; for (long i = a + 1; i < b; ++i) m = std::max (m, std::fabs (y[(size_t) i] - y[(size_t) i - 1])); return m; }
 double frequency (const Sig& y, long a, long b, double rate = FS)   // upward crossings of zero, with hysteresis, placed between samples
 {
@@ -229,217 +332,448 @@ double frequency (const Sig& y, long a, long b, double rate = FS)   // upward cr
 uint64_t printOf (const Sig& y) { uint64_t h = 1469598103934665603ull; for (const float v : y) { uint32_t u; std::memcpy (&u, &v, 4); for (int k = 0; k < 4; ++k) { h ^= (u >> (8 * k)) & 0xffu; h *= 1099511628211ull; } } return h; }
 bool sameBits (const Sig& a, const Sig& b, long from, long to) { return std::memcmp (a.data() + from, b.data() + from, sizeof (float) * (size_t) (to - from)) == 0; }
 
+/** The sound above `fc`: a fourth-order high cut's opposite (two second-order sections), for "what a change adds at the top". */
+Sig above (const Sig& x, double fc)
+{
+    std::vector<double> v (x.begin(), x.end());
+    for (const double q : { 0.54119610, 1.30656296 })
+    {
+        const double w = twoPi * fc / FS, cs = std::cos (w), al = std::sin (w) / (2.0 * q), a0 = 1.0 + al;
+        const double b0 = (1.0 + cs) / 2.0 / a0, b1 = -(1.0 + cs) / a0, a1 = -2.0 * cs / a0, a2 = (1.0 - al) / a0;
+        double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+        for (auto& s : v) { const double out = b0 * s + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = s; y2 = y1; y1 = out; s = out; }
+    }
+    Sig y (x.size()); for (size_t i = 0; i < y.size(); ++i) y[i] = (float) v[i];
+    return y;
+}
+double power (const Sig& y, long a, long b) { double s = 0; for (long i = a; i < b; ++i) s += (double) y[(size_t) i] * y[(size_t) i]; return s; }
+
 const int cuts[] = { 64, 32, 0 };
 const char* cutName (int c) { return c == 64 ? "64" : c == 32 ? "32" : "1 to 64"; }
+const float spreads[] = { 5.0f, 6.0f, 11.5f, 20.0f };
+Sig squareWave() { Sig s ((size_t) (10.0 * FS)); for (size_t i = 0; i < s.size(); ++i) s[i] = (i / 109) % 2 ? 1.0f : -1.0f; return s; }
+
+/** Where the second take is one tap alone at full mix (a traced run): is each sample the played take's own, `dist`
+    samples earlier, bit for bit? */
+struct Copied { long checked = 0, wrong = 0; double sumSecond = 0, sumPlayed = 0; long longestFrom = 0, longestTo = 0; };
+Copied theCopyIn (const Sig& played, const Result& r)
+{
+    Copied c; long from = 0;
+    for (long i = 0; i < (long) played.size(); ++i)
+    {
+        const bool pure = r.pure[(size_t) i] != 0;
+        if (pure)
+        {
+            // (the played take's own sample; one that is no ordinary number is silence in the copy: AmpDoubler.h, "Numbers")
+            const long j = i - r.dist[(size_t) i]; float want = j >= 0 ? played[(size_t) j] : 0.0f;
+            if (! (std::fabs (want) < Doubler::tooLarge && std::fabs (want) >= Doubler::smallest)) want = 0.0f;
+            ++c.checked; c.wrong += std::memcmp (&want, &r.second[(size_t) i], 4) != 0;
+            c.sumSecond += (double) r.second[(size_t) i] * r.second[(size_t) i]; c.sumPlayed += (double) want * want;
+        }
+        const bool same = pure && i > 0 && r.pure[(size_t) i - 1] != 0 && r.dist[(size_t) i] == r.dist[(size_t) i - 1];
+        if (! same) from = i;
+        if (pure && i + 1 - from > c.longestTo - c.longestFrom) { c.longestFrom = from; c.longestTo = i + 1; }
+    }
+    return c;
+}
 
 //==============================================================================
-/** Off is untouched: `second` is `played` bit for bit from the first piece, and again 30 ms after switching off. */
+/** Off is untouched: `second` is `played` bit for bit from the first piece, and again 30 ms after switching off; `heard`
+    may hold anything. */
 void offIsUntouched()
 {
+    const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+    Sig anything ((size_t) (4.0 * FS)); { Lcg r (17); for (auto& v : anything) { const int k = r.below (5); v = k == 0 ? nan : k == 1 ? inf : k == 2 ? -3.0e38f : r.unit(); } }
     {   // a new object, prepared and never told anything, is off
         static Doubler fresh; fresh.prepare (FS); const auto x = noise (0.1, 0.5f, 1); Sig y (x.size(), 9.0f);
-        for (long at = 0; at + 64 <= (long) x.size(); at += 64) fresh.process (x.data() + at, y.data() + at, 64);
+        for (long at = 0; at + 64 <= (long) x.size(); at += 64) fresh.process (x.data() + at, anything.data() + at, y.data() + at, 64);
         std::printf ("{\"test\":\"new\",\"same\":%d,\"active\":%d}\n", (int) sameBits (y, x, 0, (long) (x.size() / 64 * 64)), (int) fresh.active());
     }
     const auto x = noise (4.0, 0.5f, 3);
+    const Sig heard = repeated (bareOf (riff(), riff().size()), x.size());
     for (const int cut : cuts)
     {
-        const auto never = run (x, {}, cut);
-        // on at 1 s, off at 2 s: from 2 s and 30 ms (and one sample) on, the input again
-        const auto onOff = run (x, { { 48000, true, 10.0f }, { 96000, false, 10.0f } }, cut);
+        const auto never = run (x, anything, {}, cut);
+        // on at 1 s, off at 2 s: from 2 s and 30 ms on, the input again
+        const auto onOff = run (x, heard, { { 48000, true, 6.0f }, { 96000, false, 6.0f } }, cut);
         const long back = 96000 + (long) (0.030 * FS);
-        std::printf ("{\"test\":\"off\",\"cut\":\"%s\",\"neverOnSame\":%d,\"neverOnActive\":%d,\"differsWhileOn\":%d,\"sameBeforeOn\":%d,\"sameFrom30msAfterOff\":%d,\"activeAtEnd\":%d,\"heap\":%ld}\n",
-                     cutName (cut), (int) sameBits (never.second, x, 0, (long) x.size()), (int) never.activeAtEnd, (int) ! sameBits (onOff.second, x, 60000, 96000),
+        std::printf ("{\"test\":\"off\",\"cut\":\"%s\",\"neverOnSame\":%d,\"neverOnActive\":%d,\"neverOnAttacks\":%ld,\"differsWhileOn\":%d,\"sameBeforeOn\":%d,\"sameFrom30msAfterOff\":%d,\"activeAtEnd\":%d,\"heap\":%ld}\n",
+                     cutName (cut), (int) sameBits (never.second, x, 0, (long) x.size()), (int) never.activeAtEnd, never.fades, (int) ! sameBits (onOff.second, x, 60000, 96000),
                      (int) sameBits (onOff.second, x, 0, 48000), (int) sameBits (onOff.second, x, back, (long) x.size()), (int) onOff.activeAtEnd, never.heap + onOff.heap);
-        // with Spread at 0 and the switch on: the same sound as off
-        const auto zero = run (x, { { 0, true, 0.0f } }, cut);
-        std::printf ("{\"test\":\"spreadZero\",\"cut\":\"%s\",\"same\":%d,\"active\":%d}\n", cutName (cut), (int) sameBits (zero.second, x, 0, (long) x.size()), (int) zero.activeAtEnd);
     }
 }
 
-/** The tap: between 9 and 30 ms at every Spread and every time behind that is rendered, for ten minutes; its speed. */
-void theTap()
+/** The copy is the played take: between changes `second[i]` is `played[i - D]`, the same bits, on every kind of sound,
+    while the made-up riff is what is heard (so the distance changes eight times a second). */
+void theCopy()
 {
-    const Sig x ((size_t) (600.0 * FS), 0.0f);
-    for (const double centre : { 12.0, 18.0, 25.0 })
-        for (const float spread : { 10.0f, 7.0f, 4.0f })
-        {
-            const auto r = run (x, { { 0, true, spread } }, 64, centre);
-            std::printf ("{\"test\":\"tap\",\"centre\":%.0f,\"spread\":%.0f,\"minutes\":10,\"leastMs\":%.4f,\"mostMs\":%.4f,\"averageMs\":%.4f,\"held\":%ld}\n",
-                         centre, (double) spread, r.tapLeast / 48.0, r.tapMost / 48.0, r.tapSum / (double) r.tapCount / 48.0, r.held);
-        }
-    // its speed, sample by sample, for two minutes (pieces of one sample, so that every step is seen)
-    const Sig two ((size_t) (120.0 * FS), 0.0f);
-    const auto r = run (two, { { 0, true, 10.0f } }, 1, Doubler::centreMs, FS, true);
-    std::printf ("{\"test\":\"speed\",\"worstShareOfRealTime\":%.6f,\"cents\":%.3f}\n", r.worstSpeed, 1200.0 * std::log2 (1.0 + r.worstSpeed));
-    // asked for nonsense: the bounds hold
-    for (const double centre : { 0.0, 5.0, 60.0, 1.0e9 })
-    {
-        const auto b = run (Sig ((size_t) (60.0 * FS), 0.0f), { { 0, true, 10.0f } }, 64, centre);
-        std::printf ("{\"test\":\"bounds\",\"asked\":%.0f,\"leastMs\":%.4f,\"mostMs\":%.4f,\"held\":%ld}\n", centre, b.tapLeast / 48.0, b.tapMost / 48.0, b.held);
-    }
-}
-
-/** Pitch: a sine in; the second take's pitch every 100 ms against the played one, for a minute. */
-void pitch()
-{
-    for (const double f : { 110.0, 330.0, 988.0 })
-    {
-        const auto x = sine (f, 101.0);
-        const auto r = run (x, { { 0, true, 10.0f } }, 64);
-        double worst = 0, least = 1e9, most = -1e9; int n = 0;
-        for (long a = 48000; a + 4800 <= 61 * 48000L; a += 4800, ++n)
-        {
-            const double cents = 1200.0 * std::log2 (frequency (r.second, a, a + 4800) / f);
-            worst = std::max (worst, std::fabs (cents)); least = std::min (least, cents); most = std::max (most, cents);
-        }
-        const double minute = 1200.0 * std::log2 (frequency (r.second, 48000, 61 * 48000L) / frequency (x, 48000, 61 * 48000L));
-        const double whole = 1200.0 * std::log2 (frequency (r.second, 48000, (long) x.size()) / frequency (x, 48000, (long) x.size()));
-        std::printf ("{\"test\":\"pitch\",\"hz\":%.0f,\"windows\":%d,\"flattest\":%.3f,\"sharpest\":%.3f,\"worst\":%.3f,\"overAMinute\":%.4f,\"overTheDriftsTurn\":%.4f,\"levelDb\":%.3f}\n",
-                     f, n, least, most, worst, minute, whole, db (rms (r.second, 48000, (long) x.size()) / rms (x, 48000, (long) x.size())));
-    }
-}
-
-/** Level: the second take against the played one over ten seconds; no sample of the right beyond the input's largest. */
-void level()
-{
-    Sig strings; { const auto p = plucks(); strings.assign (p.size(), 0.0f); for (size_t i = 0; i < p.size(); ++i) strings[i] = (float) p[i]; strings.resize ((size_t) (10.0 * FS), 0.0f); }
-    Sig ampish = throughAMadeUpAmp (chords(), 4.0); ampish.resize ((size_t) (10.0 * FS), 0.0f);
-    // noise as wide as a guitar amp's sound is (the made-up cab's high cuts), and white noise to the top, which no cab gives
-    Sig cabNoise; { std::vector<double> n ((size_t) (10.0 * FS)); Lcg r (5); for (auto& v : n) v = 0.2 * (double) r.unit(); cabNoise = throughAMadeUpAmp (n, 0.01); cabNoise.resize ((size_t) (10.0 * FS)); }
-    const std::pair<const char*, Sig> inputs[] = { { "plucked strings", strings }, { "strummed chords through the made-up amp", ampish }, { "noise through the made-up cab", cabNoise }, { "white noise", noise (10.0, 0.5f, 7) },
-                                                    { "a full-scale square", [] { Sig s ((size_t) (10.0 * FS)); for (size_t i = 0; i < s.size(); ++i) s[i] = (i / 109) % 2 ? 1.0f : -1.0f; return s; }() } };
+    const auto riffBare = riff();
+    const size_t len = (size_t) (10.0 * FS);
+    const Sig heardRiff = repeated (bareOf (riffBare, riffBare.size()), len);
+    Sig strings; { const auto p = plucks(); strings = bareOf (p, len); }
+    Sig ampish = throughAMadeUpAmp (chords(), 4.0); ampish.resize (len, 0.0f);
+    Sig cabNoise; { std::vector<double> n (len); Lcg r (5); for (auto& v : n) v = 0.2 * (double) r.unit(); cabNoise = throughAMadeUpAmp (n, 0.01); cabNoise.resize (len); }
+    Sig riffAmped = repeated (throughAMadeUpAmp (riffBare, 8.0), len);
+    struct In { const char* what; Sig x; double hz; };
+    const In inputs[] = { { "white noise", noise (10.0, 0.5f, 7), 0 }, { "a full-scale square", squareWave(), 0 }, { "a sine at 110 Hz", sine (110.0, 10.0), 110 }, { "a sine at 330 Hz", sine (330.0, 10.0), 330 },
+                          { "a sine at 988 Hz", sine (988.0, 10.0), 988 }, { "noise through the made-up cab", cabNoise, 0 }, { "strummed chords through the made-up amp", ampish, 0 },
+                          { "bare plucked strings", strings, 0 }, { "the muted riff through the made-up amp", riffAmped, 0 } };
     for (const auto& in : inputs)
-        for (const float spread : { 10.0f, 7.0f, 4.0f, 0.5f })
+        for (const float spread : spreads)
         {
-            const auto r = run (in.second, { { 0, true, spread } }, 64);
-            const long a = 2400, b = (long) in.second.size();
-            std::printf ("{\"test\":\"level\",\"what\":\"%s\",\"spread\":%.1f,\"secondDb\":%.3f,\"largest\":%.5f,\"largestIn\":%.5f}\n",
-                         in.first, (double) spread, db (rms (r.second, a, b) / rms (in.second, a - (long) (Doubler::centreMs * 48.0), b - (long) (Doubler::centreMs * 48.0))),
-                         (double) largestOf (r.second, 0, b), (double) largestOf (in.second, 0, b));
+            const auto r = run (in.x, heardRiff, { { 0, true, spread } }, 1, FS, true);
+            const auto c = theCopyIn (in.x, r);
+            const long a = c.longestFrom, b = c.longestTo; const int D = r.dist[(size_t) a];
+            const double cents = in.hz > 0 && a - D >= 0 ? 1200.0 * std::log2 (frequency (r.second, a, b) / frequency (in.x, a - D, b - D)) : 0.0;
+            std::printf ("{\"test\":\"copy\",\"what\":\"%s\",\"spread\":%.1f,\"checked\":%ld,\"wrong\":%ld,\"samples\":%zu,\"changes\":%zu,\"largest\":%.6f,\"largestIn\":%.6f,\"betweenDb\":%.4f,\"overallDb\":%.4f,"
+                         "\"sine\":%d,\"cents\":%.4f,\"longestMs\":%.1f,\"heap\":%ld}\n",
+                         in.what, (double) spread, c.checked, c.wrong, in.x.size(), r.events.size(), (double) largestOf (r.second, 0, (long) len), (double) largestOf (in.x, 0, (long) len),
+                         db (std::sqrt (c.sumSecond / std::max (1.0e-30, c.sumPlayed))), db (rms (r.second, 1440, (long) len) / rms (in.x, 1440, (long) len)), (int) (in.hz > 0), cents, (double) (b - a) / 48.0, r.heap);
         }
 }
 
-/** The top of the second take: the cubic between samples dulls it a little, and by an amount that moves as the tap
-    moves. A sine at each pitch for 20 s: the second take's level over all of it, and its least and most in 5 ms pieces. */
-void theTop()
+/** The distance: ten minutes of the made-up playing at each Spread; every draw; and Spreads that are no Spread. */
+void theDistance()
 {
-    for (const double f : { 1000.0, 2000.0, 4000.0, 6000.0, 8000.0, 10000.0, 15000.0 })
+    const Playing p = playing (allThePlaying(), 6.0);
+    const int loops = (int) std::ceil (600.0 * FS / (double) p.played.size());
+    const auto measure = [&p] (float spread, int times, const char* test, const char* asked)
     {
-        const auto x = sine (f, 20.0);
-        const auto r = run (x, { { 0, true, 10.0f } }, 64);
-        double least = 1e9, most = -1e9;
-        for (long a = 48000; a + 240 <= (long) x.size(); a += 240) { const double v = db (rms (r.second, a, a + 240) / rms (x, a, a + 240)); least = std::min (least, v); most = std::max (most, v); }
-        std::printf ("{\"test\":\"top\",\"hz\":%.0f,\"levelDb\":%.3f,\"leastDb\":%.3f,\"mostDb\":%.3f,\"largest\":%.5f}\n", f, db (rms (r.second, 48000, (long) x.size()) / rms (x, 48000, (long) x.size())), least, most, (double) largestOf (r.second, 48000, (long) x.size()));
-    }
+        const auto r = run (p.played, p.heard, { { 0, true, spread } }, 64, FS, false, times);
+        const float s = std::isfinite (spread) ? std::min (20.0f, std::max (5.0f, spread)) : (spread > 0.0f ? 20.0f : 5.0f);
+        const int base = (int) ((double) s * 48.0 + 0.5); int fifths[5] = {}, leastDrawn = 1 << 30, mostDrawn = -(1 << 30); long outside = 0, leastGap = 1L << 60;
+        for (size_t k = 0; k < r.events.size(); ++k)
+        {
+            const int extra = r.events[k].distance - base;
+            outside += extra < 0 || extra > 480; leastDrawn = std::min (leastDrawn, extra); mostDrawn = std::max (mostDrawn, extra);
+            ++fifths[std::min (4, std::max (0, extra * 5 / 481))];
+            if (k > 0) leastGap = std::min (leastGap, r.events[k].at - r.events[k - 1].at);
+        }
+        std::printf ("{\"test\":\"%s\",\"asked\":\"%s\",\"spread\":%.1f,\"minutes\":%.2f,\"draws\":%zu,\"attacks\":%ld,\"turns\":%ld,\"leastMs\":%.4f,\"mostMs\":%.4f,\"leastDrawnMs\":%.4f,\"mostDrawnMs\":%.4f,\"outside\":%ld,"
+                     "\"fifths\":[%d,%d,%d,%d,%d],\"leastGapMs\":%.2f,\"heap\":%ld}\n", test, asked, (double) s, (double) p.played.size() * times / FS / 60.0, r.events.size(), r.attacks, r.turns,
+                     r.least / 48.0, r.most / 48.0, leastDrawn / 48.0, mostDrawn / 48.0, outside, fifths[0], fifths[1], fifths[2], fifths[3], fifths[4], (double) leastGap / 48.0, r.heap);
+    };
+    for (const float spread : spreads) measure (spread, loops, "distance", "");
+    const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+    measure (0.0f, 2, "bounds", "0"); measure (3.0f, 2, "bounds", "3"); measure (-5.0f, 2, "bounds", "-5"); measure (60.0f, 2, "bounds", "60"); measure (1.0e9f, 2, "bounds", "a thousand million");
+    measure (nan, 2, "bounds", "not a number"); measure (inf, 2, "bounds", "an infinity"); measure (-inf, 2, "bounds", "an infinity below nothing");
 }
 
-/** No click: on, off and Spread thrown end to end at 200 places chosen by a fixed seed, under a sine and a plucked string. */
+/** Which hits were found, and how late. A hit is found if an attack was taken from 1 ms before it to `window` after. */
+struct Found { int found = 0, within = 0, extra = 0; double worstMs = -1.0e9, sumMs = 0; long leastGap = 1L << 60; std::string times; };
+Found match (const std::vector<Event>& events, const std::vector<long>& hits, long window, long shift = 0)
+{
+    Found f; std::vector<char> used (events.size(), 0);
+    for (const long hit : hits)
+        for (size_t k = 0; k < events.size(); ++k)
+            if (! used[k] && events[k].attack && events[k].at >= hit + shift - 48 && events[k].at <= hit + shift + window)
+            {
+                used[k] = 1; ++f.found; const double late = (double) (events[k].at - hit) / 48.0;
+                f.within += late <= 2.0; f.worstMs = std::max (f.worstMs, late); f.sumMs += late;
+                char text[32]; std::snprintf (text, sizeof (text), "%s%.2f", f.times.empty() ? "" : ",", late); f.times += text;
+                break;
+            }
+    for (size_t k = 0; k < events.size(); ++k) { f.extra += ! used[k]; if (k > 0) f.leastGap = std::min (f.leastGap, events[k].at - events[k - 1].at); }
+    return f;
+}
+
+/** The attacks: every hit of the muted riff whatever the drive of `played`, the strums, the plucks, and how late; nothing
+    found that is not there; never two within the wait; and the same with `heard` 32 samples early and 32 late. */
+void theAttacks()
+{
+    const auto report = [] (const char* what, const char* how, const Playing& p, long window, int shift)
+    {
+        Sig heard (p.heard.size(), 0.0f);       // (`heard` early or late against `played`: the amp may be a few samples out)
+        for (long i = 0; i < (long) heard.size(); ++i) { const long j = i - shift; if (j >= 0 && j < (long) heard.size()) heard[(size_t) i] = p.heard[(size_t) j]; }
+        const auto r = run (p.played, heard, { { 0, true, 6.0f } }, 1, FS, true);
+        const auto f = match (r.events, p.hits, window, std::min (0, shift));
+        std::printf ("{\"test\":\"attacks\",\"what\":\"%s\",\"how\":\"%s\",\"hits\":%zu,\"found\":%d,\"within2ms\":%d,\"extra\":%d,\"worstMs\":%.3f,\"averageMs\":%.3f,\"leastGapMs\":%.2f,\"waitMs\":%.2f,\"times\":[%s],\"heap\":%ld}\n",
+                     what, how, p.hits.size(), f.found, f.within, f.extra, f.worstMs, f.sumMs / std::max (1, f.found), (double) f.leastGap / 48.0, Doubler::waitMs, f.times.c_str(), r.heap);
+    };
+    for (const double drive : { 1.0, 4.0, 8.0, 30.0 })
+    {
+        char how[64]; std::snprintf (how, sizeof (how), "played through the made-up amp at drive %.0f", drive);
+        report ("the muted riff", how, playing (riff(), drive, riffHits()), 96, 0);
+    }
+    report ("the muted riff", "heard 32 samples early", playing (riff(), 8.0, riffHits()), 96, -32);
+    report ("the muted riff", "heard 32 samples late", playing (riff(), 8.0, riffHits()), 96, 32);
+    report ("the muted riff", "played and heard at a tenth of the level", [] { auto p = playing (riff(), 8.0, riffHits()); for (auto& v : p.heard) v *= 0.1f; return p; }(), 96, 0);
+    report ("the muted riff", "played and heard at a hundredth of the level", [] { auto p = playing (riff(), 8.0, riffHits()); for (auto& v : p.heard) v *= 0.01f; return p; }(), 96, 0);
+    // struck softly: not what the plan asks, told so that the made-up strings' full burst of noise is not all there is
+    for (const auto& soft : { std::pair<double, double> { 3000.0, 0.5 }, { 1000.0, 1.0 }, { 500.0, 2.0 } })
+    {
+        char how[96]; std::snprintf (how, sizeof (how), "every string struck softly: dulled above %.0f Hz, coming up over %.1f ms", soft.first, soft.second);
+        report ("the muted riff", how, playing (softRiff (soft.first, soft.second), 8.0, riffHits()), 240, 0);
+        report ("the strummed chords", how, playing (softChords (soft.first, soft.second), 4.0, chordHits()), (long) (0.075 * FS), 0);
+    }
+    for (const int shift : { 0, -32, 32 })
+    {
+        const char* how = shift == 0 ? "" : shift < 0 ? "heard 32 samples early" : "heard 32 samples late";
+        report ("the strummed chords", how, playing (chords(), 4.0, chordHits()), (long) (0.075 * FS), shift);
+        report ("the six plucks", how, playing (plucks(), 1.5, pluckHits()), 96, shift);
+    }
+
+    // nothing found that is not there: what is taken after the first sound's own attack
+    const auto quiet = [] (const char* what, const Sig& x, double seconds)
+    {
+        const auto r = run (x, x, { { 0, true, 6.0f } }, 64);
+        long first = -1, after = 0; for (const auto& e : r.events) { if (first < 0) first = e.at; else ++after; }
+        std::printf ("{\"test\":\"nothing\",\"what\":\"%s\",\"seconds\":%.0f,\"first\":%ld,\"after\":%ld}\n", what, seconds, first, after);
+    };
+    for (const double hz : { 41.2, 82.41, 110.0, 440.0, 1318.5 }) { char what[48]; std::snprintf (what, sizeof (what), "a steady tone at %.0f Hz", hz); quiet (what, sine (hz, 20.0, 0.3), 20.0); }
+    {
+        const std::pair<const char*, const std::vector<double>*> held[] = { { "E", &openE }, { "A", &openA }, { "D", &openD }, { "G", &openG }, { "E5", &chordE5 }, { "A5", &chordA5 }, { "D5", &chordD5 } };
+        uint32_t seed = 700;
+        for (const auto& c : held)
+        {
+            std::vector<double> x;
+            for (size_t k = 0; k < c.second->size(); ++k) add (x, (long) ((double) k * 0.012 * FS), string ((*c.second)[k], (int) (8.0 * FS), seed++, 0.9985), 0.2);
+            char what[64]; std::snprintf (what, sizeof (what), "a chord struck once and held (%s)", c.first);
+            quiet (what, bareOf (x, (size_t) (8.0 * FS)), 8.0);
+        }
+        // a note held with the hand shaking it: its level up and down 2 dB five times a second
+        Sig shaken = sine (196.0, 10.0, 0.3); for (size_t i = 0; i < shaken.size(); ++i) shaken[i] *= (float) std::pow (10.0, 0.05 * 2.0 * std::sin (twoPi * 5.0 * (double) i / FS));
+        quiet ("a tone whose level goes up and down 2 dB five times a second", shaken, 10.0);
+    }
+    quiet ("steady noise", noise (10.0, 0.3f, 31), 10.0);
+    quiet ("steady noise far under any playing (90 dB under full scale)", noise (10.0, 3.0e-5f, 32), 10.0);
+    quiet ("silence", Sig ((size_t) (10.0 * FS), 0.0f), 10.0);
+}
+
+/** No attack is split, at Spread 5: for every attack found, the fade has ended before that attack's own copy comes out at
+    the nearer of the two distances. `margin` is how many samples before. */
+void noAttackIsSplit()
+{
+    const auto report = [] (const char* what, const Playing& p, long window)
+    {
+        static Doubler d; d.prepare (FS); const int fade = d.fadeSamples();
+        const auto r = run (p.played, p.heard, { { 0, true, 5.0f } }, 1, FS, true);
+        long least = 1L << 60, split = 0, counted = 0, late = 0;
+        for (const long hit : p.hits)
+            for (const auto& e : r.events)
+                if (e.attack && e.at >= hit - 48 && e.at <= hit + window)
+                {
+                    // the fade is over (the new tap alone) from sample e.at + fade - 1; the hit's copy begins at hit + the nearer distance
+                    const long margin = hit + std::min (e.distance, e.before) - (e.at + fade - 1);
+                    least = std::min (least, margin); split += margin < 0; ++counted; late += e.at - hit > 96;
+                    break;
+                }
+        std::printf ("{\"test\":\"split\",\"what\":\"%s\",\"hits\":%zu,\"attacks\":%ld,\"split\":%ld,\"leastMarginMs\":%.3f,\"foundLaterThan2ms\":%ld,\"fadeMs\":%.3f,\"nearestMs\":%.3f}\n",
+                     what, p.hits.size(), counted, split, (double) least / 48.0, late, fade / 48.0, r.least / 48.0);
+    };
+    {   // the riff five times over: 245 hits
+        std::vector<double> x; std::vector<long> hits; const auto one = riff();
+        for (int k = 0; k < 5; ++k) { const long at = (long) x.size(); add (x, at, one, 1.0); for (const long h : riffHits()) hits.push_back (at + h); }
+        report ("the muted riff, five times over", playing (x, 8.0, hits), 96);
+    }
+    report ("the six plucks", playing (plucks(), 1.5, pluckHits()), 96);
+    report ("the strummed chords", playing (chords(), 4.0, chordHits()), (long) (0.075 * FS));
+}
+
+/** No click. (a) Through every change of distance the playing makes. (b) On, off and Spread thrown end to end at 200
+    places chosen by a fixed seed. (c) What a change adds above 6 and 10 kHz. */
 void noClick()
 {
-    std::vector<double> p; { uint32_t seed = 9; for (int k = 0; k < 40; ++k) add (p, (long) (k * 0.5 * FS), string (k % 2 ? 110.0 : 196.0, (int) (0.75 * FS), seed++, 0.996), 0.5, 240); }
-    Sig bare (p.size()); for (size_t i = 0; i < p.size(); ++i) bare[i] = (float) p[i];
-    const std::pair<const char*, Sig> inputs[] = { { "sine 110 Hz", sine (110.0, 20.0) }, { "sine 330 Hz", sine (330.0, 20.0) }, { "sine 988 Hz", sine (988.0, 20.0) },
-                                                    { "plucked strings through the made-up amp", throughAMadeUpAmp (p, 3.0) }, { "bare plucked strings", bare } };
-    for (const auto& in : inputs)
+    std::vector<double> ring; { uint32_t seed = 9; for (int k = 0; k < 40; ++k) add (ring, (long) (k * 0.5 * FS), string (k % 2 ? 110.0 : 196.0, (int) (0.75 * FS), seed++, 0.996), 0.5, 240); }
+    std::vector<long> ringHits; for (int k = 0; k < 40; ++k) ringHits.push_back ((long) (k * 0.5 * FS));
+    struct Named { const char* what; Playing p; };
+    const Named plays[] = { { "the muted riff through the made-up amp", playing (riff(), 8.0, riffHits()) }, { "the strummed chords through the made-up amp", playing (chords(), 4.0, chordHits()) },
+                            { "the six plucks through the made-up amp", playing (plucks(), 1.5, pluckHits()) }, { "plucked strings left ringing, through the made-up amp", playing (ring, 3.0, ringHits) },
+                            { "the muted riff, bare", [] { auto p = playing (riff(), 8.0, riffHits()); p.played = p.heard; return p; }() },
+                            { "plucked strings left ringing, bare", [&] { auto p = playing (ring, 3.0, ringHits); p.played = p.heard; return p; }() } };
+    // (a) and (c)
+    for (const auto& n : plays)
     {
-        const long total = (long) in.second.size();
-        // the steady sound: the played one, and the second take left alone at Spread 10
-        const float steady = std::max (largestStep (in.second, 0, total), largestStep (run (in.second, { { 0, true, 10.0f } }, 64).second, 0, total));
+        const Sig top6 = above (n.p.played, 6000.0), top10 = above (n.p.played, 10000.0);
+        for (const float spread : spreads)
+        {
+            const auto r = run (n.p.played, n.p.heard, { { 0, true, spread } }, 1, FS, true);
+            const long total = (long) n.p.played.size();
+            static Doubler d; d.prepare (FS); const long fade = d.fadeSamples();
+            std::printf ("{\"test\":\"changes\",\"what\":\"%s\",\"spread\":%.1f,\"changes\":%zu,\"largestStep\":%.6f,\"played\":%.6f,\"ratio\":%.4f", n.what, (double) spread, r.events.size(),
+                         (double) largestStep (r.second, 0, total), (double) largestStep (n.p.played, 0, total), (double) (largestStep (r.second, 0, total) / largestStep (n.p.played, 0, total)));
+            // the sound at the top during each change against the stretch just before it; and the same two stretches of
+            // the old tap had it played on (what the sound does by itself)
+            for (int band = 0; band < 2; ++band)
+            {
+                const Sig& hp = band == 0 ? top6 : top10; const Sig hs = above (r.second, band == 0 ? 6000.0 : 10000.0);
+                // (the loudest the played sound itself is at the top, in any stretch as long as a fade: a change whose
+                //  top is 60 dB or more under that is counted apart. There the old tap is a note that has rung out, with
+                //  next to nothing at the top to compare with)
+                double loudest = 1.0e-30; for (long a = 0; a + fade <= total; a += fade / 2) loudest = std::max (loudest, power (hp, a, a + fade));
+                double sumChange = 0, sumNone = 0, worstChange = -1.0e9, worstNone = -1.0e9, quietWorst = -1.0e9; int count = 0, quiet = 0;
+                for (const auto& e : r.events)
+                {
+                    const long a = e.at, o = e.at - e.before;
+                    if (o - fade < 0 || a + fade > total) continue;
+                    const double before = power (hs, a - fade, a), during = power (hs, a, a + fade), oldBefore = power (hp, o - fade, o), oldDuring = power (hp, o, o + fade);
+                    const double under = 10.0 * std::log10 (std::max (1.0e-30, during) / loudest);
+                    if (under < -60.0 || before < 1.0e-25 || oldBefore < 1.0e-25 || oldDuring < 1.0e-25) { ++quiet; quietWorst = std::max (quietWorst, under); continue; }
+                    const double change = 10.0 * std::log10 (std::max (1.0e-30, during) / before), none = 10.0 * std::log10 (oldDuring / oldBefore);
+                    sumChange += change; sumNone += none; worstChange = std::max (worstChange, change); worstNone = std::max (worstNone, none); ++count;
+                }
+                std::printf (",\"top%d\":{\"count\":%d,\"change\":%.2f,\"changeWorst\":%.2f,\"none\":%.2f,\"noneWorst\":%.2f,\"quiet\":%d,\"quietWorstUnderTheLoudest\":%.1f}", band == 0 ? 6 : 10, count,
+                             sumChange / std::max (1, count), count ? worstChange : 0.0, sumNone / std::max (1, count), count ? worstNone : 0.0, quiet, quiet ? quietWorst : 0.0);
+            }
+            std::printf (",\"heap\":%ld}\n", r.heap);
+        }
+    }
+    // (b)
+    const Sig heardRiff = repeated (bareOf (riff(), riff().size()), (size_t) (20.0 * FS));
+    struct Thrown { const char* what; Sig played, heard; double hz; };
+    const Thrown thrown[] = { { "sine 110 Hz", sine (110.0, 20.0), heardRiff, 110 }, { "sine 330 Hz", sine (330.0, 20.0), heardRiff, 330 }, { "sine 988 Hz", sine (988.0, 20.0), heardRiff, 988 },
+                              { plays[3].what, plays[3].p.played, plays[3].p.heard, 0 }, { plays[5].what, plays[5].p.played, plays[5].p.heard, 0 },
+                              { plays[0].what, plays[0].p.played, plays[0].p.heard, 0 }, { plays[1].what, plays[1].p.played, plays[1].p.heard, 0 } };
+    for (const auto& in : thrown)
+    {
+        const long total = (long) in.played.size();
+        const float steady = largestStep (in.played, 0, total);
         for (const int cut : cuts)
         {
-            Lcg rnd (2024); std::vector<Change> changes; long at = 4800;
-            for (int k = 0; k < 200 && at < total - 4800; ++k)
+            Lcg rnd (2024); std::vector<Change> changes; long at = 4800; int count = 0;
+            for (; count < 200; ++count)
             {
-                // (end to end: on at 10, off, on at 0 then 10, Spread 10 to 0 and back, and now and then before the last ramp has ended)
+                // (on, off, and Spread from end to end; now and then before the last ramp or fade has ended)
                 const int what = rnd.below (6);
-                changes.push_back ({ at, what != 1, what == 2 || what == 4 ? 0.0f : what == 5 ? (float) rnd.below (11) : 10.0f });
+                changes.push_back ({ at % (total - 9600) + 4800, what != 1, what == 2 ? 5.0f : what == 4 ? 20.0f : what == 5 ? 5.0f + 0.01f * (float) rnd.below (1501) : (count % 2 ? 20.0f : 5.0f) });
                 at += rnd.below (4) == 0 ? 200 + rnd.below (1000) : 1500 + rnd.below (5000);
+                if (at >= total - 9600) break;
             }
-            const auto r = run (in.second, changes, cut);
+            const auto r = run (in.played, in.heard, changes, cut);
             const float worst = largestStep (r.second, 0, total);
-            std::printf ("{\"test\":\"click\",\"what\":\"%s\",\"cut\":\"%s\",\"changes\":%d,\"largestStep\":%.6f,\"steady\":%.6f,\"ratio\":%.4f,\"heap\":%ld}\n",
-                         in.first, cutName (cut), (int) changes.size(), (double) worst, (double) steady, (double) (worst / steady), r.heap);
+            // (what there is above 6 kHz in the loudest 3 ms of the second take, against the played sound's own level in 3 ms)
+            const Sig top = above (r.second, 6000.0); double loudestTop = 1.0e-30;
+            for (long a = 4800; a + 144 <= total; a += 72) loudestTop = std::max (loudestTop, power (top, a, a + 144));
+            const double own = (double) rms (in.played, 0, total);
+            std::printf ("{\"test\":\"click\",\"what\":\"%s\",\"hz\":%.0f,\"cut\":\"%s\",\"changes\":%d,\"distances\":%ld,\"largestStep\":%.6f,\"steady\":%.6f,\"ratio\":%.4f,\"topDb\":%.1f,\"heap\":%ld}\n",
+                         in.what, in.hz, cutName (cut), (int) changes.size(), r.fades, (double) worst, (double) steady, (double) (worst / steady), 10.0 * std::log10 (loudestTop / 144.0 / (own * own)), r.heap);
         }
     }
 }
 
-/** Bad and awkward input: every sample out a number, none a denormal. 10 s each, the Doubler on, and switched. */
+/** Spread turned with nothing struck: a new distance, by one fade, within the wait. */
+void spreadTurned()
+{
+    static Doubler d; d.prepare (FS); const long wait = d.waitSamples(), fade = d.fadeSamples();
+    {
+        // a steady tone (its start is the one attack); Spread to 15 at 2 s; to 5 at 4 s and to 20 ten ms later, inside the wait
+        const Sig x = sine (110.0, 6.0, 0.3);
+        const auto r = run (x, x, { { 0, true, 6.0f }, { 96000, true, 15.0f }, { 192000, true, 5.0f }, { 192480, true, 20.0f } }, 1, FS, true);
+        std::string list;
+        for (const auto& e : r.events) { char t[96]; std::snprintf (t, sizeof (t), "%s{\"at\":%ld,\"ms\":%.4f,\"attack\":%d}", list.empty() ? "" : ",", e.at, e.distance / 48.0, (int) e.attack); list += t; }
+        long fading = 0; for (long i = 96000; i < 96000 + 2 * fade; ++i) fading += ! r.pure[(size_t) i];
+        std::printf ("{\"test\":\"turn\",\"events\":[%s],\"fadingSamplesAfterTheFirstTurn\":%ld,\"fadeSamples\":%ld,\"waitSamples\":%ld,\"ratio\":%.4f}\n", list.c_str(), fading, fade, wait,
+                     (double) (largestStep (r.second, 4800, (long) x.size()) / largestStep (x, 0, (long) x.size())));
+    }
+    {
+        // the knob turned from one end to the other and back over four seconds, under ringing strings that nothing strikes anew in `heard`
+        std::vector<double> ring; { uint32_t seed = 9; for (int k = 0; k < 12; ++k) add (ring, (long) (k * 0.5 * FS), string (k % 2 ? 110.0 : 196.0, (int) (0.75 * FS), seed++, 0.996), 0.5, 240); }
+        const Sig x = throughAMadeUpAmp (ring, 3.0); const Sig silent (x.size(), 0.0f);
+        std::vector<Change> changes { { 0, true, 5.0f } };
+        for (long at = 48000; at < 48000 + 4 * 48000; at += 64) { const double t = (double) (at - 48000) / (4.0 * FS); changes.push_back ({ at, true, (float) (5.0 + 15.0 * (t < 0.5 ? 2.0 * t : 2.0 - 2.0 * t)) }); }
+        const auto r = run (x, silent, changes, 64);
+        long leastGap = 1L << 60; for (size_t k = 1; k < r.events.size(); ++k) leastGap = std::min (leastGap, r.events[k].at - r.events[k - 1].at);
+        std::printf ("{\"test\":\"turning\",\"turns\":%ld,\"attacks\":%ld,\"leastGapMs\":%.2f,\"leastMs\":%.3f,\"mostMs\":%.3f,\"ratio\":%.4f,\"heap\":%ld}\n", r.turns, r.attacks, (double) leastGap / 48.0, r.least / 48.0, r.most / 48.0,
+                     (double) (largestStep (r.second, 0, (long) x.size()) / largestStep (x, 0, (long) x.size())), r.heap);
+    }
+}
+
+/** Bad and awkward input, in `played`, in `heard` and in both: every sample out a number, none a denormal. 10 s each,
+    the Doubler on, and switched and turned throughout. */
 void numbers()
 {
     const float inf = std::numeric_limits<float>::infinity(), nan = std::numeric_limits<float>::quiet_NaN();
     const auto with = [inf, nan] (Sig s) { Lcg r (77); for (size_t i = 500; i < s.size(); i += 3000 + (size_t) r.below (9000)) s[i] = r.below (3) == 0 ? nan : r.below (2) ? inf : -inf; return s; };
     const Sig n = noise (10.0, 0.5f, 11);
-    const std::pair<const char*, Sig> inputs[] = {
-        { "silence", Sig ((size_t) (10.0 * FS), 0.0f) }, { "a steady offset", Sig ((size_t) (10.0 * FS), 0.7f) },
-        { "a full-scale square", [] { Sig s ((size_t) (10.0 * FS)); for (size_t i = 0; i < s.size(); ++i) s[i] = (i / 109) % 2 ? 1.0f : -1.0f; return s; }() },
-        { "noise", n }, { "a signal at 1e-39", [] { Sig s ((size_t) (10.0 * FS)); Lcg r (3); for (auto& v : s) { const uint32_t u = (r.next() & 0x000fffffu) | (r.below (2) ? 0x80000000u : 0u); std::memcpy (&v, &u, 4); } return s; }() },
-        { "noise with infinities and not-a-numbers", with (n) }, { "silence with infinities and not-a-numbers", with (Sig ((size_t) (10.0 * FS), 0.0f)) } };
-    for (const auto& in : inputs)
-        for (int switched = 0; switched < 2; ++switched)
-        {
-            std::vector<Change> changes { { 0, true, 10.0f } };
-            if (switched) { Lcg r (5); for (long at = 3000; at < (long) in.second.size() - 9000; at += 2000 + r.below (4000)) changes.push_back ({ at, r.below (3) != 0, (float) r.below (11) }); changes.push_back ({ (long) in.second.size() - 6000, true, 6.0f }); }
-            const auto r = run (in.second, changes, 0);
-            long notFinite = 0, denormal = 0, badIn = 0, badWhileOff = 0, denormalIn = 0; float largest = 0;
-            for (size_t i = 0; i < r.second.size(); ++i)
+    const auto huge = [&n] { Sig s = n; const float sizes[] = { 1.0e20f, 1.0e30f, 3.0e37f, 3.0e38f }; int k = 0;      // (a piece of 64 at each size and sign, a second apart)
+                             for (size_t at = 24000; at + 64 <= s.size(); at += 48000, ++k) for (size_t i = 0; i < 64; ++i) s[at + i] = (k % 2 ? -1.0f : 1.0f) * sizes[(k / 2) % 4]; return s; };
+    const Sig heardRiff = repeated (bareOf (riff(), riff().size()), n.size());
+    const std::pair<const char*, Sig> kinds[] = {
+        { "silence", Sig (n.size(), 0.0f) }, { "a steady offset", Sig (n.size(), 0.7f) }, { "a full-scale square", squareWave() }, { "noise", n },
+        { "a signal at 1e-39", [&n] { Sig s (n.size()); Lcg r (3); for (auto& v : s) { const uint32_t u = (r.next() & 0x000fffffu) | (r.below (2) ? 0x80000000u : 0u); std::memcpy (&v, &u, 4); } return s; }() },
+        { "noise with infinities and not-a-numbers", with (n) }, { "silence with infinities and not-a-numbers", with (Sig (n.size(), 0.0f)) },
+        { "noise with pieces at 1e20, 1e30, 3e37 and 3e38 of both signs", huge() } };
+    for (const auto& kind : kinds)
+        for (int where = 0; where < 3; ++where)
+            for (int switched = 0; switched < 2; ++switched)
             {
-                const float v = r.second[i];
-                badIn += ! std::isfinite (in.second[i]); denormalIn += std::fpclassify (in.second[i]) == FP_SUBNORMAL;
-                // (off, `second` is the copy of `played`, bit for bit: what is not a number there is the input's own, and the amp's last look is after it)
-                if (! std::isfinite (v)) { if (! std::isfinite (in.second[i]) && std::memcmp (&v, &in.second[i], 4) == 0 && switched) ++badWhileOff; else ++notFinite; }
-                else { denormal += std::fpclassify (v) == FP_SUBNORMAL && std::memcmp (&v, &in.second[i], 4) != 0; largest = std::max (largest, std::fabs (v)); }
+                const Sig& played = where == 1 ? n : kind.second; const Sig& heard = where == 0 ? heardRiff : kind.second;
+                std::vector<Change> changes { { 0, true, 6.0f } };
+                if (switched) { Lcg r (5); for (long at = 3000; at < (long) played.size() - 9000; at += 2000 + r.below (4000)) changes.push_back ({ at, r.below (3) != 0, 5.0f + 0.1f * (float) r.below (151) }); changes.push_back ({ (long) played.size() - 6000, true, 6.0f }); }
+                const auto r = run (played, heard, changes, 0);
+                long notFinite = 0, denormal = 0, badIn = 0, copiedWhileOff = 0, denormalIn = 0; float largest = 0, largestIn = 0, largestTaken = 0;
+                for (size_t i = 0; i < r.second.size(); ++i)
+                {
+                    const float v = r.second[i], in = played[i]; const bool own = std::memcmp (&v, &in, 4) == 0;
+                    badIn += ! std::isfinite (in) || ! std::isfinite (heard[i]); denormalIn += std::fpclassify (in) == FP_SUBNORMAL || std::fpclassify (heard[i]) == FP_SUBNORMAL;
+                    // (off, `second` is the copy of `played`, bit for bit: what is not a number there is the input's own, and the amp's last look is after it)
+                    if (! std::isfinite (v)) { if (own && switched) ++copiedWhileOff; else ++notFinite; }
+                    else { if (std::fpclassify (v) == FP_SUBNORMAL) { if (own && switched) ++copiedWhileOff; else ++denormal; } largest = std::max (largest, std::fabs (v)); }
+                    if (std::isfinite (in)) { largestIn = std::max (largestIn, std::fabs (in)); if (std::fabs (in) < Doubler::tooLarge) largestTaken = std::max (largestTaken, std::fabs (in)); }
+                }
+                std::printf ("{\"test\":\"numbers\",\"what\":\"%s\",\"where\":\"%s\",\"switched\":%d,\"notFinite\":%ld,\"denormal\":%ld,\"badIn\":%ld,\"denormalsIn\":%ld,\"copiedWhileOff\":%ld,\"largest\":%.6g,\"largestIn\":%.6g,\"largestTaken\":%.6g,"
+                             "\"distances\":%ld,\"leastMs\":%.3f,\"mostMs\":%.3f,\"heap\":%ld}\n",
+                             kind.first, where == 0 ? "played" : where == 1 ? "heard" : "played and heard", switched, notFinite, denormal, badIn, denormalIn, copiedWhileOff, (double) largest, (double) largestIn, (double) largestTaken,
+                             r.fades, r.least / 48.0, r.most / 48.0, r.heap);
             }
-            float largestIn = 0; for (const float v : in.second) if (std::isfinite (v)) largestIn = std::max (largestIn, std::fabs (v));
-            std::printf ("{\"test\":\"numbers\",\"what\":\"%s\",\"switched\":%d,\"notFinite\":%ld,\"denormal\":%ld,\"notNumbersIn\":%ld,\"denormalsIn\":%ld,\"copiedWhileOff\":%ld,\"largest\":%.6g,\"largestIn\":%.6g,\"held\":%ld,\"heap\":%ld}\n",
-                         in.first, switched, notFinite, denormal, badIn, denormalIn, badWhileOff, (double) largest, (double) largestIn, r.held, r.heap);
-        }
 }
 
-/** The same bits however the blocks are cut, through switching and turning; and the heap. */
+/** The same bits however the blocks are cut, through playing, switching and turning; the same on a second run; and
+    clear() in the middle is a fresh start. */
 void sameBitsHoweverCut()
 {
-    const auto x = noise (30.0, 0.5f, 21);
-    Lcg rnd (99); std::vector<Change> changes { { 0, false, 10.0f } };
-    for (long at = 1000; at < (long) x.size() - 20000; at += 300 + rnd.below (20000)) changes.push_back ({ at, rnd.below (4) != 0, (float) rnd.below (101) / 10.0f });
-    uint64_t prints[4] = {}; long heap = 0; int k = 0;
-    for (const int cut : { 64, 32, 0, 1 }) { const auto r = run (x, changes, cut); prints[k++] = printOf (r.second); heap += r.heap; }
-    std::printf ("{\"test\":\"cuts\",\"changes\":%d,\"print64\":\"%016llx\",\"print32\":\"%016llx\",\"print1to64\":\"%016llx\",\"print1\":\"%016llx\",\"heap\":%ld}\n",
-                 (int) changes.size(), (unsigned long long) prints[0], (unsigned long long) prints[1], (unsigned long long) prints[2], (unsigned long long) prints[3], heap);
-    // and the same on every run: a fixed start
-    const auto again = run (x, changes, 64);
+    const Playing p = playing (allThePlaying(), 6.0);
+    Lcg rnd (99); std::vector<Change> changes { { 0, false, 6.0f } };
+    for (long at = 1000; at < (long) p.played.size() - 20000; at += 300 + rnd.below (20000)) changes.push_back ({ at, rnd.below (4) != 0, 5.0f + 0.01f * (float) rnd.below (1501) });
+    uint64_t prints[4] = {}; long heap = 0, fades[4] = {}; int k = 0;
+    for (const int cut : { 64, 32, 0, 1 }) { const auto r = run (p.played, p.heard, changes, cut); fades[k] = r.fades; prints[k++] = printOf (r.second); heap += r.heap; }
+    std::printf ("{\"test\":\"cuts\",\"changes\":%d,\"distances\":[%ld,%ld,%ld,%ld],\"print64\":\"%016llx\",\"print32\":\"%016llx\",\"print1to64\":\"%016llx\",\"print1\":\"%016llx\",\"heap\":%ld}\n",
+                 (int) changes.size(), fades[0], fades[1], fades[2], fades[3], (unsigned long long) prints[0], (unsigned long long) prints[1], (unsigned long long) prints[2], (unsigned long long) prints[3], heap);
+    const auto again = run (p.played, p.heard, changes, 64);
     std::printf ("{\"test\":\"again\",\"same\":%d}\n", (int) (printOf (again.second) == prints[0]));
-    // clear() in the middle is a fresh start: what follows is what a new doubler gives
     {
-        static Doubler a, b; a.set (true, 10.0f); a.prepare (FS); b.set (true, 10.0f); b.prepare (FS);
-        Sig ya (x.size()), yb (x.size());
-        for (long at = 0; at + 64 <= 96000; at += 64) a.process (x.data() + at, ya.data() + at, 64);
-        a.clear(); const bool stillOn = a.active();
-        for (long at = 0; at + 64 <= 96000; at += 64) { a.process (x.data() + at, ya.data() + at, 64); b.process (x.data() + at, yb.data() + at, 64); }
-        std::printf ("{\"test\":\"clear\",\"activeAfter\":%d,\"sameAsFresh\":%d}\n", (int) stillOn, (int) sameBits (ya, yb, 0, 96000));
+        static Doubler a, b; a.set (true, 11.5f); a.prepare (FS); b.set (true, 11.5f); b.prepare (FS);
+        Sig ya (p.played.size()), yb (p.played.size());
+        for (long at = 0; at + 64 <= 192000; at += 64) a.process (p.played.data() + at, p.heard.data() + at, ya.data() + at, 64);
+        const long drawnBefore = a.fadesBegun();
+        a.clear(); const bool stillOn = a.active(); const int atStart = a.distanceNow();
+        for (long at = 0; at + 64 <= 192000; at += 64) { a.process (p.played.data() + at, p.heard.data() + at, ya.data() + at, 64); b.process (p.played.data() + at, p.heard.data() + at, yb.data() + at, 64); }
+        std::printf ("{\"test\":\"clear\",\"activeAfter\":%d,\"sameAsFresh\":%d,\"distancesBefore\":%ld,\"distanceAfterClearMs\":%.4f,\"sameDistancesAsFresh\":%d}\n", (int) stillOn, (int) sameBits (ya, yb, 0, 192000), drawnBefore, atStart / 48.0,
+                     (int) (a.fadesBegun() == b.fadesBegun() && a.distanceNow() == b.distanceNow()));
     }
 }
 
-/** Other rates: the times in milliseconds, and that the tap stays inside the ring. */
+/** Other rates: the times in milliseconds, whole samples at each, and the distance inside the ring. The playing is muted
+    notes eight a second, made at the rate. */
 void rates()
 {
     for (const double rate : { 44100.0, 48000.0, 96000.0, 192000.0, 384000.0 })
-        for (const double centre : { 12.0, 18.0, 25.0 })
+    {
+        const long step = (long) (0.125 * rate); const int hitsCount = 80;
+        std::vector<double> x; std::vector<long> hits;
+        for (int k = 0; k < hitsCount; ++k) { hits.push_back (k * step); for (const double f : chordE5) add (x, k * step, string (f, (int) step, (uint32_t) (900 + k), 0.97, rate), 1.0 / 3.0, (int) (0.001 * rate)); }
+        const Sig bare = bareOf (x, x.size());
+        static Doubler d; d.prepare (rate); const double perMs = d.samplesPerMs();
+        for (const float spread : { 5.0f, 20.0f })
         {
-            const auto x = sine (330.0, 30.0, 0.5, rate);
-            const auto r = run (x, { { 0, true, 10.0f } }, 64, centre, rate);
-            static Doubler d; d.prepare (rate);
+            const auto r = run (bare, bare, { { 0, true, spread } }, 1, rate, true);
+            const auto c = theCopyIn (bare, r);
+            const int base = (int) ((double) spread * perMs + 0.5); int leastDrawn = 1 << 30, mostDrawn = -(1 << 30), found = 0; double worstLate = 0;
+            for (const auto& e : r.events) { leastDrawn = std::min (leastDrawn, e.distance - base); mostDrawn = std::max (mostDrawn, e.distance - base); }
+            for (const long hit : hits) for (const auto& e : r.events) if (e.attack && e.at >= hit && e.at <= hit + (long) (0.002 * rate)) { ++found; worstLate = std::max (worstLate, (double) (e.at - hit) / perMs); break; }
             long notFinite = 0; for (const float v : r.second) notFinite += ! std::isfinite (v);
-            std::printf ("{\"test\":\"rate\",\"rate\":%.0f,\"centre\":%.0f,\"leastMs\":%.4f,\"mostMs\":%.4f,\"mostSamples\":%.1f,\"ring\":%d,\"held\":%ld,\"notFinite\":%ld,\"levelDb\":%.3f}\n",
-                         rate, centre, r.tapLeast / d.samplesPerMs(), r.tapMost / d.samplesPerMs(), r.tapMost, Doubler::ringSize, r.held, notFinite,
-                         db (rms (r.second, (long) rate, (long) x.size()) / rms (x, (long) rate, (long) x.size())));
+            std::printf ("{\"test\":\"rate\",\"rate\":%.0f,\"spread\":%.1f,\"hits\":%d,\"found\":%d,\"worstLateMs\":%.3f,\"draws\":%zu,\"leastMs\":%.4f,\"mostMs\":%.4f,\"leastDrawnMs\":%.4f,\"mostDrawnMs\":%.4f,\"mostSamples\":%d,\"ring\":%d,"
+                         "\"fadeMs\":%.4f,\"waitMs\":%.4f,\"nearestMs\":%.4f,\"farthestMs\":%.4f,\"checked\":%ld,\"wrong\":%ld,\"notFinite\":%ld,\"sampleMs\":%.5f}\n",
+                         rate, (double) spread, hitsCount, found, worstLate, r.events.size(), r.least / perMs, r.most / perMs, leastDrawn / perMs, mostDrawn / perMs, r.most, Doubler::ringSize,
+                         d.fadeSamples() / perMs, d.waitSamples() / perMs, d.nearestSamples() / perMs, d.farthestSamples() / perMs, c.checked, c.wrong, notFinite, 1.0 / perMs);
         }
+    }
     // the ramp's length at each rate: on at a known sample, when is the second take fully there
     for (const double rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
     {
-        static Doubler d; d.set (false, 10.0f); d.prepare (rate); Sig x ((size_t) rate, 0.25f), y (x.size()); long full = -1;
-        d.set (true, 10.0f);
-        for (long at = 0; at < (long) x.size(); ++at) { d.process (x.data() + at, y.data() + at, 1); if (full < 0 && d.mixNow() >= 1.0f) full = at + 1; }
+        static Doubler d; d.set (false, 6.0f); d.prepare (rate); Sig x ((size_t) rate, 0.25f), y (x.size()); long full = -1;
+        d.set (true, 6.0f);
+        for (long at = 0; at < (long) x.size(); ++at) { d.process (x.data() + at, x.data() + at, y.data() + at, 1); if (full < 0 && d.mixNow() >= 1.0f) full = at + 1; }
         std::printf ("{\"test\":\"ramp\",\"rate\":%.0f,\"ms\":%.3f}\n", rate, (double) full * 1000.0 / rate);
     }
 }
@@ -448,30 +782,31 @@ void rates()
     of the seven is that piece's time (the Mac is shared: the least is the work, the rest is the Mac). */
 void cost()
 {
-    Sig x = throughAMadeUpAmp (chords(), 4.0); x.resize ((size_t) (10.0 * FS), 0.0f);
+    Playing p = playing (chords(), 4.0); p.played.resize ((size_t) (10.0 * FS), 0.0f); p.heard.resize (p.played.size(), 0.0f);
+    const Sig& x = p.played; const Sig& h = p.heard;
     const int pieces = (int) (x.size() / 64);
     for (int on = 0; on < 2; ++on)
     {
         std::vector<double> least ((size_t) pieces, 1.0e9); Sig y (x.size()); static Doubler d;
-        double wholeRun = 1.0e12; uint64_t print = 0;
+        double wholeRun = 1.0e12; uint64_t print = 0; long distances = 0;
         for (int pass = 0; pass < 25; ++pass)
         {
-            d.set (on != 0, 10.0f); d.prepare (FS);
+            d.set (on != 0, 6.0f); d.prepare (FS);
             const auto t0 = std::chrono::steady_clock::now();
-            for (int p = 0; p < pieces; ++p) { d.set (on != 0, 10.0f); d.process (x.data() + (size_t) p * 64, y.data() + (size_t) p * 64, 64); }
+            for (int q = 0; q < pieces; ++q) { d.set (on != 0, 6.0f); d.process (x.data() + (size_t) q * 64, h.data() + (size_t) q * 64, y.data() + (size_t) q * 64, 64); }
             wholeRun = std::min (wholeRun, std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - t0).count());
-            print ^= printOf (y);       // (the work is used, so it is done)
+            print ^= printOf (y); distances = d.fadesBegun();      // (the work is used, so it is done)
         }
         for (int pass = 0; pass < 7; ++pass)
         {
-            d.set (on != 0, 10.0f); d.prepare (FS);
-            for (int p = 0; p < pieces; ++p)
+            d.set (on != 0, 6.0f); d.prepare (FS);
+            for (int q = 0; q < pieces; ++q)
             {
                 const auto t0 = std::chrono::steady_clock::now();
-                d.set (on != 0, 10.0f);
-                d.process (x.data() + (size_t) p * 64, y.data() + (size_t) p * 64, 64);
+                d.set (on != 0, 6.0f);
+                d.process (x.data() + (size_t) q * 64, h.data() + (size_t) q * 64, y.data() + (size_t) q * 64, 64);
                 const double us = std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - t0).count();
-                least[(size_t) p] = std::min (least[(size_t) p], us);
+                least[(size_t) q] = std::min (least[(size_t) q], us);
             }
         }
         double worst = 0; for (const double v : least) worst = std::max (worst, v);
@@ -480,16 +815,16 @@ void cost()
         // the plain copy of a piece into a ring, for the plan's "at off no more than the copy into the ring"
         double copy = 1.0e12; { static float ring[8192]; uint32_t w = 0;
             for (int pass = 0; pass < 25; ++pass) { const auto t0 = std::chrono::steady_clock::now();
-                for (int p = 0; p < pieces; ++p) { for (int i = 0; i < 64; ++i) ring[(w + (uint32_t) i) & 8191u] = x[(size_t) p * 64 + (size_t) i]; w += 64; std::memcpy (y.data() + (size_t) p * 64, x.data() + (size_t) p * 64, 256); __asm__ volatile ("" : : "r" (ring), "r" (y.data()) : "memory"); }
+                for (int q = 0; q < pieces; ++q) { for (int i = 0; i < 64; ++i) ring[(w + (uint32_t) i) & 8191u] = x[(size_t) q * 64 + (size_t) i]; w += 64; std::memcpy (y.data() + (size_t) q * 64, x.data() + (size_t) q * 64, 256); __asm__ volatile ("" : : "r" (ring), "r" (y.data()) : "memory"); }
                 copy = std::min (copy, std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - t0).count()); } }
-        std::printf ("{\"test\":\"cost\",\"on\":%d,\"pieces\":%d,\"averageMicros\":%.4f,\"worstMicros\":%.4f,\"tickMicros\":%.4f,\"plainCopyMicros\":%.4f,\"bytes\":%zu,\"print\":\"%016llx\"}\n",
-                     on, pieces, wholeRun / pieces, worst, tick, copy / pieces, sizeof (Doubler), (unsigned long long) print);
+        std::printf ("{\"test\":\"cost\",\"on\":%d,\"pieces\":%d,\"distances\":%ld,\"averageMicros\":%.4f,\"worstMicros\":%.4f,\"tickMicros\":%.4f,\"plainCopyMicros\":%.4f,\"bytes\":%zu,\"print\":\"%016llx\"}\n",
+                     on, pieces, distances, wholeRun / pieces, worst, tick, copy / pieces, sizeof (Doubler), (unsigned long long) print);
     }
 }
 
 //==============================================================================
 // the listening files
-void writeWav (const std::string& path, const Sig& left, const Sig& right)
+void writeWav (const std::string& path, const Sig& left, const Sig& right, int distances = 0)
 {
     FILE* f = std::fopen (path.c_str(), "wb");
     if (f == nullptr) { std::printf ("{\"test\":\"listen\",\"error\":\"could not write %s\"}\n", path.c_str()); return; }
@@ -509,46 +844,41 @@ void writeWav (const std::string& path, const Sig& left, const Sig& right)
             std::fwrite (b, 1, 3, f);
         }
     std::fclose (f);
-    std::printf ("{\"test\":\"listen\",\"file\":\"%s\",\"seconds\":%.2f,\"largest\":%.3f,\"leftDb\":%.2f,\"rightDb\":%.2f}\n", path.c_str(), (double) left.size() / FS, (double) largest,
-                 db (rms (left, 0, (long) left.size())), db (rms (right, 0, (long) right.size())));
+    std::printf ("{\"test\":\"listen\",\"file\":\"%s\",\"seconds\":%.2f,\"largest\":%.3f,\"leftDb\":%.2f,\"rightDb\":%.2f,\"distances\":%d}\n", path.c_str(), (double) left.size() / FS, (double) largest,
+                 db (rms (left, 0, (long) left.size())), db (rms (right, 0, (long) right.size())), distances);
     std::fflush (stdout);
 }
 
-/** The files are named after the question each answers, so that they sort into the order to listen in:
-      1_how_far_behind    the second take 12, 18 or 25 ms behind (two guitars apart, Spread 10), and the Doubler off
-      2_apart_or_wide     the two placings of 5e 5.5 from the same playing, the second take 18 ms behind
-      3_spread            Spread 10, 7 and 4 (two guitars apart, 18 ms)
-      4_into_one_output   the two placings with their sides added and halved: what one output would get with no rule
-      0_source            the made-up playing in the left channel alone (what `ndsp_doubler.py render` reads) */
+/** For the owner's ears (5e D2b), made-up playing only. Each file's name says what it is, so that the ones to compare
+    sort together:
+      <playing>__0_source__left_channel_only     the made-up playing in the left channel alone (what `ndsp_doubler.py listen` reads)
+      <playing>__1_doubler_off                   the plain amp on both sides
+      <playing>__spread_05.0ms__ours__right_as_loud      ours at each Spread: left the played take, right the second,
+      <playing>__spread_05.0ms__ours__right_1.3dB_up     as loud as the left, and 1.3 dB louder as Neural DSP's is
+      added_into_one_output/...                   each of those with its two sides added and halved: what a mix on one
+                                                  output would get if the engine had no rule for it (5e section 5)
+    `ndsp_doubler.py listen` puts Neural DSP's beside them as <playing>__spread_05.0ms__neural_dsp. */
 void listen (const std::string& folder)
 {
-    const std::pair<const char*, Sig> sources[] = { { "chords", throughAMadeUpAmp (chords(), 4.0) }, { "riff", throughAMadeUpAmp (riff(), 8.0) }, { "plucks", throughAMadeUpAmp (plucks(), 1.5) } };
+    struct Source { const char* name; Playing p; };
+    const Source sources[] = { { "chords", playing (chords(), 4.0) }, { "riff", playing (riff(), 8.0) }, { "plucks", playing (plucks(), 1.5) } };
+    const float up = 1.1614486f;        // 1.3 dB
     for (const auto& s : sources)
     {
-        const Sig& d = s.second; const std::string name = std::string ("__") + s.first + "__";
-        const auto secondTake = [&d] (double centre, float spread) { return run (d, { { 0, true, spread } }, 64, centre).second; };
-        // B, one guitar made wide (5e 5.5): the played take in the middle, the second take added on one side and taken
-        // away on the other (w = 1), all of it turned down 3 dB so that a side is as loud as the plain amp's
-        const auto wide = [&d] (const Sig& c, Sig& l, Sig& r) { l.resize (d.size()); r.resize (d.size()); for (size_t i = 0; i < d.size(); ++i) { l[i] = 0.70710678f * (d[i] + c[i]); r[i] = 0.70710678f * (d[i] - c[i]); } };
-        const auto added = [] (const Sig& l, const Sig& r) { Sig one (l.size()); for (size_t i = 0; i < l.size(); ++i) one[i] = 0.5f * (l[i] + r[i]); return one; };
-        Sig l, r;
-
-        writeWav (folder + "/0_source" + name + "left_channel_only.wav", d, Sig (d.size(), 0.0f));
-
-        writeWav (folder + "/1_how_far_behind" + name + "doubler_off.wav", d, d);
-        for (const double centre : { 12.0, 18.0, 25.0 })
-            writeWav (folder + "/1_how_far_behind" + name + std::to_string ((int) centre) + "ms.wav", d, secondTake (centre, 10.0f));
-
-        const Sig c = secondTake (18.0, 10.0f);
-        writeWav (folder + "/2_apart_or_wide" + name + "two_guitars_apart.wav", d, c);
-        wide (c, l, r);
-        writeWav (folder + "/2_apart_or_wide" + name + "one_wide_guitar.wav", l, r);
-
-        for (const float spread : { 10.0f, 7.0f, 4.0f })
-            writeWav (folder + "/3_spread" + name + std::to_string ((int) spread) + ".wav", d, secondTake (18.0, spread));
-
-        { const Sig one = added (d, c); writeWav (folder + "/4_into_one_output" + name + "two_guitars_apart.wav", one, one); }
-        { const Sig one = added (l, r); writeWav (folder + "/4_into_one_output" + name + "one_wide_guitar.wav", one, one); }
+        const Sig& d = s.p.played; const std::string name = folder + "/" + s.name + "__", one = folder + "/added_into_one_output/" + s.name + "__";
+        const auto added = [] (const Sig& l, const Sig& r, float gain) { Sig sum (l.size()); for (size_t i = 0; i < l.size(); ++i) sum[i] = 0.5f * (l[i] + gain * r[i]); return sum; };
+        writeWav (name + "0_source__left_channel_only.wav", d, Sig (d.size(), 0.0f));
+        writeWav (name + "1_doubler_off.wav", d, d);
+        for (const float spread : spreads)
+        {
+            const auto r = run (d, s.p.heard, { { 0, true, spread } }, 64);
+            char at[32]; std::snprintf (at, sizeof (at), "spread_%04.1fms__ours__", (double) spread);
+            Sig louder (d.size()); for (size_t i = 0; i < d.size(); ++i) louder[i] = up * r.second[i];
+            writeWav (name + at + "right_as_loud.wav", d, r.second, (int) r.events.size());
+            writeWav (name + at + "right_1.3dB_up.wav", d, louder, (int) r.events.size());
+            { const Sig sum = added (d, r.second, 1.0f); writeWav (one + at + "right_as_loud.wav", sum, sum); }
+            { const Sig sum = added (d, r.second, up); writeWav (one + at + "right_1.3dB_up.wav", sum, sum); }
+        }
     }
 }
 }
@@ -561,11 +891,12 @@ int main (int argc, char** argv)
     if (what == "listen" && argc > 2) { listen (argv[2]); return 0; }
     if (what != "measure")            { std::fprintf (stderr, "amp_doubler measure | listen <folder>\n"); return 2; }
     offIsUntouched();
-    theTap();
-    pitch();
-    level();
-    theTop();
+    theCopy();
+    theDistance();
+    theAttacks();
+    noAttackIsSplit();
     noClick();
+    spreadTurned();
     numbers();
     sameBitsHoweverCut();
     rates();

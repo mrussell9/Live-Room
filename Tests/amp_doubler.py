@@ -1,38 +1,47 @@
 # Neural Amp Modeler's Doubler alone (docs/nam-plan.md 5e, 9.1): amp::Doubler, Source/AmpDoubler.h, in a small program
 # of its own (Tests/amp_doubler.cpp) built here with clang++, as Tests/amp_transpose.py builds its own. No test copy of
 # Live Room, no audio device, NO SOUND: nothing is played. The program makes its signals (sines, noise, plucked strings,
-# strummed chords and a muted riff by Karplus-Strong, some of them through a made-up amp and cab so that they are as
-# wide as an amp's sound is), runs them through the doubler in pieces of 64, of 32 and of every length from 1 to 64,
-# and prints what it measured. This file holds what the figures must be.
+# strummed chords and a muted riff by Karplus-Strong), runs them through the doubler in pieces of 64, of 32 and of
+# every length from 1 to 64, and prints what it measured. This file holds what the figures must be.
+#
+# The doubler takes two sounds: `played`, the amp's finished sound, which it copies a little behind, and `heard`, the
+# player's sound before anything has driven it, in which it looks for struck notes. Here `played` is the made-up
+# playing through a made-up amp and `heard` the same playing bare.
 #
 #   - off is untouched: the second take is the played sound bit for bit, from the first piece and again 30 ms after
-#     switching off, and the doubler is not active; Spread 0 is the same
-#   - the tap: between 9 and 30 ms behind at every Spread and at each time the owner is to hear (12, 18, 25 ms), for
-#     ten minutes; never faster than 2 % of real time
-#   - pitch: on sines at 110, 330 and 988 Hz never more than 10 cents off, and none on average
-#   - level: the second take as loud as the played one within 0.1 dB; how large a sample of it can be; what the cubic
-#     does to the top
-#   - no click: on, off and Spread thrown end to end at 200 places
-#   - bad and awkward input: every sample out a number, none a denormal
+#     switching off, the doubler is not active and `heard` is not read
+#   - the copy is the played take: between changes of distance every sample is the played take's own, a whole number
+#     of samples earlier, bit for bit; so no louder, no duller and exactly in tune
+#   - the distance: at Spread 5, 6, 11.5 and 20 ms for ten minutes of playing, each draw between Spread and Spread
+#     plus 10 ms and spread over all of that; never nearer than 5 ms or further than 30, whatever is asked
+#   - the attacks: every hit of the muted riff, the strums and the plucks, found within 2 ms; nothing found in steady
+#     tones, held chords and steady noise; never two within the wait of 80 ms
+#   - no attack is split: the fade to the new distance has ended before the attack's own copy comes out
+#   - no click: through every change of distance, with on, off and Spread thrown end to end at 200 places; what a
+#     change adds above 6 and 10 kHz
+#   - Spread turned with nothing struck: a new distance within the wait, by one fade
+#   - bad and awkward input in `played` and in `heard`: every sample out a number, none a denormal
 #   - no heap call; the same bits however the samples are cut into pieces; clear() is a fresh start
-#   - other rates: the times are times, and the tap stays inside the ring
+#   - other rates: the times are times, whole samples at each, and the distance stays inside the ring
 #   - what a piece of 64 costs, on and off
 #
-# Two of the plan's figures are not met as written and are not checked as written; the lines say so where they are
-# printed ("NOT the plan's ..."), and the checks beside them are what the method can promise.
+# Where a figure of the plan cannot hold as it is written the line says so ("NOT the plan's ...") and the check beside
+# it is what the method can promise. Lines that begin with -- are told, not checked.
 #
-# It also writes .wav files for the owner's ears into build-art/doubler-listen/ (not in git; another folder with
-# --listen-to <folder>, none with --no-listen). They are made-up strings through a made-up amp, not a guitar and not
-# the band's: this test reads no recording at all.
+# It also writes .wav files for the owner's ears (5e step D2b) into build-art/doubler-listen-2/ (not in git; another
+# folder with --listen-to <folder>, none with --no-listen): ours at Spread 5, 6, 11.5 and 20 ms, each with the right
+# side as loud as the left and 1.3 dB louder. `python3 Tests/ndsp_doubler.py "<plugin>" listen` then puts Neural
+# DSP's beside them. They are made-up strings through a made-up amp, not a guitar and not the band's: this test reads
+# no recording at all.
 #
 #   python3 Tests/amp_doubler.py [--no-listen] [--listen-to <folder>]
-import json, os, re, subprocess, sys
+import json, math, os, re, subprocess, sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(os.environ.get('TMPDIR', '/tmp'), 'liveroom-tests')) + '/amp-doubler'
-LISTEN = REPO + '/build-art/doubler-listen'
-CENTRE, DRIFT, NEAREST, FARTHEST = 18.0, 2.5, 9.0, 30.0          # the plan's starting values, in ms (5e section 2)
-CUTS_PRINT = 'a5b78c0c6f70cc8f'      # the run of `sameBitsHoweverCut` as it came out when this was written (2026-12-12)
+LISTEN = REPO + '/build-art/doubler-listen-2'
+NEAREST, FARTHEST, DRAWN, FADE, FIND, WAIT = 5.0, 30.0, 10.0, 3.0, 2.0, 80.0          # the plan's figures, in ms (5e section 2)
+CUTS_PRINT = 'bec11cd9ecad050e'      # the run of `sameBitsHoweverCut` as it came out when this was written (2026-12-12)
 fails = []
 def check(what, ok, detail=''):
     print(('  ok    ' if ok else '  FAIL  ') + what + ((' | ' + str(detail)) if detail != '' else '')); sys.stdout.flush()
@@ -54,8 +63,15 @@ def build():
     code = re.sub(r'//[^\n]*', '', re.sub(r'/\*.*?\*/', '', text, flags=re.S))        # (without its comments)
     check('it names no JUCE, asks for no memory and takes no lock', 'juce' not in code.lower() and not re.search(r'\bnew\b|malloc|std::vector|std::unique_ptr|std::string|std::function|mutex|atomic|printf', code)
           and sorted(re.findall(r'#include <(\w+)>', code)) == ['cmath', 'cstdint', 'cstring'])
-    check('the played sound is taken as const', 'void process (const float* played, float* second, int n) noexcept' in text)
+    check('the played sound and the sound it listens to are taken as const', 'void process (const float* played, const float* heard, float* second, int n) noexcept' in text)
+    check('its only loops are over the samples of the piece (no search)', not re.search(r'\bwhile\b(?!\s*\(i < n\))', code) and len(re.findall(r'\bfor\b', code)) == 2, 'loops: %d for, %d while' % (len(re.findall(r'\bfor\b', code)), len(re.findall(r'\bwhile\b', code))))
     return out
+
+def fastest_a_fade_can_move(hz):
+    """A fade of 3 ms between two taps of a sine, as many times the sine's own largest step: the two taps can stand
+    anywhere against each other, and the fade's own slope (1/144 a sample at 48 kHz) is added to theirs."""
+    w, s = 2 * math.pi * hz / 48000.0, 1.0 / (FADE * 48.0)
+    return max(math.hypot(w + s * math.sin(p), s * (1 - math.cos(p))) for p in [k * math.pi / 1800 for k in range(3600)]) / w
 
 def main():
     args = sys.argv[1:]
@@ -71,92 +87,157 @@ def main():
     print('\nOff is untouched')
     check('a new doubler, prepared and told nothing, is off: the same bits, not active', of('new')[0]['same'] == 1 and of('new')[0]['active'] == 0)
     for r in of('off'):
-        check('pieces of %s: never switched on, the second take is the played sound bit for bit, and the doubler is not active' % r['cut'], r['neverOnSame'] == 1 and r['neverOnActive'] == 0)
+        check('pieces of %s: never switched on, the second take is the played sound bit for bit, the doubler is not active, and what it is given to listen to (not-a-numbers, infinities, 3e38) changes nothing' % r['cut'],
+              r['neverOnSame'] == 1 and r['neverOnActive'] == 0 and r['neverOnAttacks'] == 0)
         check('pieces of %s: switched on and off, the same bits before, the same bits again from 30 ms after off to the sample, not active at the end' % r['cut'],
               r['sameBeforeOn'] == 1 and r['sameFrom30msAfterOff'] == 1 and r['activeAtEnd'] == 0 and r['differsWhileOn'] == 1 and r['heap'] == 0)
-    for r in of('spreadZero'):
-        check('pieces of %s: on with Spread 0 is the played sound bit for bit, and not active' % r['cut'], r['same'] == 1 and r['active'] == 0)
 
-    print('\nThe tap (how far behind the second take plays), ten minutes each')
-    for r in of('tap'):
-        line = 'least %.2f ms, most %.2f, average %.2f' % (r['leastMs'], r['mostMs'], r['averageMs'])
-        check('%d ms behind, Spread %d: between %g and %g ms, within %g of where it stands, never held at a bound' % (r['centre'], r['spread'], NEAREST, FARTHEST, DRIFT),
-              NEAREST <= r['leastMs'] and r['mostMs'] <= FARTHEST and r['leastMs'] >= r['centre'] - DRIFT - 0.001 and r['mostMs'] <= r['centre'] + DRIFT + 0.001
-              and abs(r['averageMs'] - r['centre']) < 0.01 and r['mostMs'] - r['leastMs'] > 2 * DRIFT - 0.05 and r['held'] == 0, line)
-    s = of('speed')[0]
-    check('its speed is never more than 2 % of real time', s['worstShareOfRealTime'] <= 0.02, 'at most %.3f %% (%.2f cents), sample by sample for two minutes' % (100 * s['worstShareOfRealTime'], s['cents']))
+    print('\nThe copy is the played take (ten seconds of each sound while the made-up riff is what it listens to; every sample where one tap plays alone)')
+    kinds = []
+    for r in of('copy'):
+        if r['what'] not in kinds: kinds.append(r['what'])
+    for what in kinds:
+        these = [r for r in of('copy') if r['what'] == what]
+        check('%s, at Spread 5, 6, 11.5 and 20: every sample of the second take is the played take\'s own, a whole number of samples earlier, bit for bit' % what,
+              len(these) == 4 and all(r['wrong'] == 0 and r['checked'] > 0.95 * r['samples'] and r['changes'] >= 60 and r['heap'] == 0 for r in these),
+              '%d samples compared, %d other; %d changes of distance in each run' % (sum(r['checked'] for r in these), sum(r['wrong'] for r in these), these[0]['changes']))
+        check('   so: no sample larger than the input\'s largest, and between changes the level 0.000 dB' + (' and the pitch 0.00 cents' if these[0]['sine'] else ''),
+              all(r['largest'] <= r['largestIn'] and abs(r['betweenDb']) < 0.00005 and abs(r['cents']) < 0.005 for r in these),
+              'largest %.6f of %.6f; %+.4f dB%s; the fades between distances counted in too: %+.3f dB' % (max(r['largest'] for r in these), these[0]['largestIn'], max(these, key=lambda r: abs(r['betweenDb']))['betweenDb'],
+                 '; %+.4f cents over %.0f ms at one distance' % (max(these, key=lambda r: abs(r['cents']))['cents'], min(r['longestMs'] for r in these)) if these[0]['sine'] else '', min(r['overallDb'] for r in these)))
+
+    print('\nThe distance (ten minutes of the made-up playing at each Spread: the riff, the chords and the plucks, 22 times over)')
+    for r in of('distance'):
+        shares = [100.0 * n / max(1, r['draws']) for n in r['fifths']]
+        check('Spread %g ms: every distance between %g and %g ms, each draw between Spread and Spread plus %g ms' % (r['spread'], NEAREST, FARTHEST, DRAWN),
+              r['draws'] >= 1000 and r['outside'] == 0 and r['leastMs'] >= max(NEAREST, r['spread']) - 0.011 and r['mostMs'] <= min(FARTHEST, r['spread'] + DRAWN) + 0.011 and r['turns'] == 0 and r['heap'] == 0,
+              '%d draws in %.1f minutes, %.2f to %.2f ms' % (r['draws'], r['minutes'], r['leastMs'], r['mostMs']))
+        check('   and the draws are spread over all of it: each fifth of the 10 ms gets its share (20 %) within 3', all(abs(s - 20.0) <= 3.0 for s in shares) and r['mostDrawnMs'] - r['leastDrawnMs'] > 9.9,
+              ', '.join('%.1f %%' % s for s in shares))
     for r in of('bounds'):
-        check('asked to stand %g ms behind: it stays between %g and %g ms' % (r['asked'], NEAREST, FARTHEST), NEAREST <= r['leastMs'] and r['mostMs'] <= FARTHEST and r['held'] == 0, '%.2f to %.2f ms' % (r['leastMs'], r['mostMs']))
+        check('asked for a Spread of %s: taken as %g ms, and the distance stays between %g and %g ms' % (r['asked'], r['spread'], r['spread'], r['spread'] + DRAWN),
+              r['outside'] == 0 and r['draws'] > 100 and NEAREST <= r['leastMs'] and r['mostMs'] <= FARTHEST and r['spread'] in (5.0, 20.0), '%.2f to %.2f ms' % (r['leastMs'], r['mostMs']))
 
-    print('\nPitch (a sine in; the second take every 100 ms for a minute)')
-    for r in of('pitch'):
-        check('%d Hz: never more than 10 cents off' % r['hz'], r['worst'] <= 10.0 and r['windows'] == 600, 'flattest %.2f, sharpest +%.2f cents' % (r['flattest'], r['sharpest']))
-        # (over one minute the tap ends up to 5 ms from where it began: 5 ms in 60 s is 0.14 cents. Over the drift's
-        #  whole turn, 100 s, it is back where it began)
-        check('%d Hz: none on average' % r['hz'], abs(r['overAMinute']) <= 0.15 and abs(r['overTheDriftsTurn']) <= 0.005,
-              '%+.2f cents over a minute, %+.4f over the drift\'s whole turn (100 s); level %+.3f dB' % (r['overAMinute'], r['overTheDriftsTurn'], r['levelDb']))
+    print('\nThe attacks (what it listens to is the bare made-up playing; a hit is found if a new distance begins within 2 ms of it)')
+    gaps = []
+    for r in of('attacks'):
+        gaps.append(r['leastGapMs'])
+        line = '%d of %d found, %d within 2 ms; on average %.2f ms after the hit, at worst %.2f; %d taken that are no hit' % (r['found'], r['hits'], r['within2ms'], r['averageMs'], r['worstMs'], r['extra'])
+        how = (', ' + r['how']) if r['how'] else ''
+        if 'softly' in r['how']:
+            # (not the plan's: the made-up strings all begin with a full burst of noise, which flatters any detector)
+            told('%s%s' % (r['what'], how), line)
+        elif r['what'] == 'the strummed chords':
+            check('%s%s: at least 15 of 16 found, and nothing taken that is no strum' % (r['what'], how), r['found'] >= 15 and r['extra'] == 0, line + '; ms after each strum began: ' + ' '.join('%.2f' % t for t in r['times']))
+        else:
+            check('%s%s: every hit found within 2 ms, and nothing taken that is no hit' % (r['what'], how), r['found'] == r['hits'] == r['within2ms'] and r['extra'] == 0 and r['worstMs'] <= FIND, line)
+    for r in of('nothing'):
+        if r['what'].startswith('silence') or 'far under' in r['what']:
+            check('%s for %d s: nothing taken at all' % (r['what'], r['seconds']), r['first'] == -1 and r['after'] == 0, r['after'])
+        else:
+            allowed = 1 if r['what'] == 'steady noise' else 0
+            check('%s for %d s: its beginning is an attack, and after it %s' % (r['what'], r['seconds'], 'no more than one is taken' if allowed else 'nothing is taken'), 0 <= r['first'] < 64 and r['after'] <= allowed, '%d taken after the first' % r['after'])
+    for r in of('distance'): gaps.append(r['leastGapMs'])
+    check('never two new distances within the wait of %g ms, in any of these runs' % WAIT, min(gaps) >= WAIT, 'the nearest two: %.2f ms apart' % min(gaps))
 
-    print('\nLevel (ten seconds each; the second take against the played sound)')
-    wide_as_an_amp = ('strummed chords through the made-up amp', 'noise through the made-up cab')
-    for r in of('level'):
-        over = r['largest'] / r['largestIn']
-        if r['spread'] == 10.0:
-            if r['what'] in wide_as_an_amp or r['what'] == 'plucked strings':
-                check('%s: the second take is as loud as the played one within 0.1 dB' % r['what'], abs(r['secondDb']) <= 0.1, '%+.3f dB' % r['secondDb'])
+    print('\nNo attack is split (Spread 5: the nearest the copy can stand)')
+    for r in of('split'):
+        line = '%d attacks; the fade had ended at least %.2f ms before the attack\'s copy came out; the nearest distance drawn %.2f ms' % (r['attacks'], r['leastMarginMs'], r['nearestMs'])
+        if r['what'] == 'the strummed chords':
+            # (a strum that begins on a quiet string may be found at a later string: its first string is then heard at the old distance. 5e section 2, accepted)
+            told('%s: %d of %d strums split, %d found later than 2 ms' % (r['what'], r['split'], r['attacks'], r['foundLaterThan2ms']), line)
+        else:
+            check('%s: for every attack the fade (%.0f ms) has ended before that attack\'s own copy comes out at the nearer of the two distances' % (r['what'], r['fadeMs']),
+                  r['split'] == 0 and r['attacks'] == r['hits'] and r['leastMarginMs'] >= 0 and r['foundLaterThan2ms'] == 0, line)
+
+    print('\nNo click: through every change of distance the playing makes')
+    for r in of('changes'):
+        check('%s, Spread %g: the largest step is never more than 1.1 times the played sound\'s' % (r['what'], r['spread']), r['ratio'] <= 1.1 and r['changes'] >= 5 and r['heap'] == 0, '%.3f times, %d changes' % (r['ratio'], r['changes']))
+    print('  What a change adds at the top: the 3 ms of the fade against the 3 ms before it, beside the same two stretches had the old distance played on')
+    for band in ('top6', 'top10'):
+        hz = band[3:]
+        for what in dict.fromkeys(r['what'] for r in of('changes')):
+            these = [r[band] for r in of('changes') if r['what'] == what]
+            counted = [t for t in these if t['count']]
+            quiet = sum(t['quiet'] for t in these)
+            if counted:
+                check('%s, above %s kHz: a change is no more than 3 dB over what the sound does by itself, on average and at worst' % (what, hz),
+                      all(t['change'] <= t['none'] + 3.0 and t['changeWorst'] <= t['noneWorst'] + 3.0 for t in counted),
+                      'at Spread 5, 6, 11.5, 20: ' + '; '.join('%+.1f (worst %+.1f) against %+.1f (%+.1f)' % (t['change'], t['changeWorst'], t['none'], t['noneWorst']) if t['count'] else 'none to compare' for t in these)
+                      + ('; %d changes fell where there is next to nothing up there (60 dB or more under the sound\'s loudest), not compared' % quiet if quiet else ''))
             else:
-                check('%s: the second take is no louder, and within 1 dB' % r['what'], -1.0 <= r['secondDb'] <= 0.02, '%+.3f dB (the cubic dulls the very top: see below)' % r['secondDb'])
-        else:
-            # (the law is linear, 5e section 6: between the ends the right side carries both takes and is up to 3 dB quieter)
-            check('%s, Spread %g: the right side is no louder than the played sound, and no more than 3.2 dB quieter' % (r['what'], r['spread']), -3.2 <= r['secondDb'] <= 0.02, '%+.2f dB' % r['secondDb'])
-        if r['what'] in wide_as_an_amp:
-            check('%s, Spread %g: no sample of the right beyond 1.05 times the input\'s largest' % (r['what'], r['spread']), over <= 1.05, '%.3f times' % over)
-        else:
-            # NOT the plan's 1.05. A 4-point cubic between samples can overshoot sound that reaches the top of the band
-            # (its four weights add up to 1, but their sizes add up to as much as 1.25): bare plucked strings, white
-            # noise, a square. Sound through a cab does not reach there.
-            check('%s, Spread %g: no sample of the right beyond 1.25 times the input\'s largest (NOT the plan\'s 1.05: the cubic overshoots sound this bright)' % (r['what'], r['spread']), over <= 1.25, '%.3f times' % over)
-    print('  The top of the second take (a sine at each pitch, 20 s):')
-    for r in of('top'):
-        limit = { 1000: 0.01, 2000: 0.01, 4000: 0.02, 6000: 0.06, 8000: 0.15, 10000: 0.35, 15000: 1.3 }[r['hz']]
-        check('%5d Hz: no more than %.2f dB down, never above the played sound' % (r['hz'], limit), -limit <= r['levelDb'] <= 0.001 and r['largest'] <= 0.5001,
-              '%+.3f dB; in 5 ms pieces from %+.2f to %+.2f as the tap moves' % (r['levelDb'], r['leastDb'], r['mostDb']))
+                told('%s, above %s kHz: nothing to compare with' % (what, hz), 'at all %d changes the top is 60 dB or more under the sound\'s loudest there (%.0f dB at the nearest)' % (quiet, max(t['quietWorstUnderTheLoudest'] for t in these)))
 
-    print('\nNo click (on, off and Spread thrown end to end at 200 places)')
+    print('\nNo click: on, off and Spread thrown end to end, at places chosen by a fixed seed')
     for r in of('click'):
-        check('%s, pieces of %s: the largest step is never more than 1.1 times the steady sound\'s' % (r['what'], r['cut']), r['ratio'] <= 1.1 and r['changes'] == 200 and r['heap'] == 0, '%.3f times (%d changes)' % (r['ratio'], r['changes']))
+        if r['hz'] > 0:
+            # NOT the plan's 1.1 on a bare low tone. A 3 ms fade between two taps of a tone that stand half a turn apart
+            # moves faster than the tone itself moves, whatever the fade's shape: by arithmetic up to the figure given.
+            # It is not a click: what it leaves above 6 kHz is told beside it. Playing has no such bare low tone.
+            limit = fastest_a_fade_can_move(r['hz']) + 2.0 / (30.0 * 48.0) / (2 * math.pi * r['hz'] / 48000.0)
+            check('%s, pieces of %s: the largest step is no more than a 3 ms fade between two taps of that tone can make (%.2f times; NOT the plan\'s 1.1 below about 500 Hz)' % (r['what'], r['cut'], limit),
+                  r['ratio'] <= limit and r['changes'] == 200 and r['heap'] == 0, '%.3f times; above 6 kHz the loudest 3 ms of it is %.0f dB under the tone' % (r['ratio'], -r['topDb']))
+        else:
+            check('%s, pieces of %s: the largest step is never more than 1.1 times the played sound\'s' % (r['what'], r['cut']), r['ratio'] <= 1.1 and r['changes'] >= 100 and r['distances'] >= 50 and r['heap'] == 0,
+                  '%.3f times (%d changes of the switch and Spread, %d new distances)' % (r['ratio'], r['changes'], r['distances']))
 
-    print('\nBad and awkward input (ten seconds each, pieces of 1 to 64)')
-    for r in of('numbers'):
-        how = 'switched and turned throughout' if r['switched'] else 'on'
-        extra = ''
-        if r['notNumbersIn']: extra = '%d infinities and not-a-numbers went in' % r['notNumbersIn'] + ('; %d of them while it was off, where the second take is the played sound as it is' % r['copiedWhileOff'] if r['copiedWhileOff'] else '')
-        if r['denormalsIn']: extra = '%d denormals went in' % r['denormalsIn']
-        check('%s, %s: every sample the doubler makes is a number, none a denormal, none beyond 1.25 times the input\'s largest' % (r['what'], how),
-              r['notFinite'] == 0 and r['denormal'] == 0 and r['held'] == 0 and r['heap'] == 0 and r['largest'] <= 1.25 * r['largestIn'] + 1e-30, extra)
+    print('\nSpread turned with nothing struck')
+    t = of('turn')[0]; e = t['events']
+    check('a steady tone, Spread 6: its beginning is the one attack', len(e) == 4 and e[0]['attack'] == 1 and e[0]['at'] <= 2 and 6.0 <= e[0]['ms'] <= 16.0, e[0] if e else '')
+    if len(e) == 4:
+        check('Spread turned to 15: a new distance at once (the wait was over), between 15 and 25 ms, by one fade of 3 ms and no attack',
+              e[1]['at'] == 96000 and e[1]['attack'] == 0 and 15.0 <= e[1]['ms'] <= 25.0 and t['fadingSamplesAfterTheFirstTurn'] == t['fadeSamples'] - 1, '%.2f ms; two taps for %d samples' % (e[1]['ms'], t['fadingSamplesAfterTheFirstTurn']))
+        check('turned to 5 and, 10 ms later, to 20: the first at once, the second when the wait of 80 ms is over and not before',
+              e[2]['at'] == 192000 and 5.0 <= e[2]['ms'] <= 15.0 and 0 <= e[3]['at'] - 192000 - t['waitSamples'] <= 1 and 20.0 <= e[3]['ms'] <= 30.0 and e[2]['attack'] == e[3]['attack'] == 0,
+              '%.2f ms, then %.2f ms %.2f ms after the first' % (e[2]['ms'], e[3]['ms'], (e[3]['at'] - 192000) / 48.0))
+    t = of('turning')[0]
+    check('the knob turned from one end to the other and back over four seconds under ringing strings: a new distance each %g ms and no oftener, all inside the bounds, no step larger than 1.1 times the played sound\'s' % WAIT,
+          t['turns'] >= 45 and t['attacks'] == 0 and t['leastGapMs'] >= WAIT and NEAREST <= t['leastMs'] and t['mostMs'] <= FARTHEST and t['ratio'] <= 1.1 and t['heap'] == 0,
+          '%d new distances, %.2f to %.2f ms, the nearest two %.2f ms apart; largest step %.3f times' % (t['turns'], t['leastMs'], t['mostMs'], t['leastGapMs'], t['ratio']))
+
+    print('\nBad and awkward input (ten seconds each, pieces of 1 to 64; in what is played, in what is listened to, and in both)')
+    for what in dict.fromkeys(r['what'] for r in of('numbers')):
+        these = [r for r in of('numbers') if r['what'] == what]
+        ok = len(these) == 6 and all(r['notFinite'] == 0 and r['denormal'] == 0 and r['heap'] == 0 and r['largest'] <= (r['largestIn'] if r['switched'] else r['largestTaken']) + 1e-30
+                                      and (r['distances'] == 0 or (NEAREST <= r['leastMs'] and r['mostMs'] <= FARTHEST)) for r in these)
+        extra = []
+        if any(r['badIn'] for r in these): extra.append('%d infinities and not-a-numbers went in' % max(r['badIn'] for r in these))
+        if any(r['denormalsIn'] for r in these): extra.append('%d denormals went in' % max(r['denormalsIn'] for r in these))
+        if any(r['copiedWhileOff'] for r in these): extra.append('%d samples while it was off are the played sound as it is, which is the rule there' % max(r['copiedWhileOff'] for r in these))
+        if any(r['largestIn'] > 1e19 for r in these): extra.append('the largest sample out while on: %.3g' % max(r['largest'] for r in these if not r['switched']))
+        check('%s, on and switched and turned throughout: every sample the doubler makes is a number, none a denormal, none larger than the largest it took in' % what, ok, '; '.join(extra))
 
     print('\nThe same bits however the samples are cut')
     c = of('cuts')[0]
-    check('pieces of 64, of 32, of 1 to 64 and of 1, through %d changes of the switch and Spread: one print' % c['changes'], len({ c['print64'], c['print32'], c['print1to64'], c['print1'] }) == 1 and c['heap'] == 0, c['print64'])
+    check('28 s of the made-up playing through %d changes of the switch and Spread, in pieces of 64, of 32, of 1 to 64 and of 1: one print, and as many new distances in each' % c['changes'],
+          len({ c['print64'], c['print32'], c['print1to64'], c['print1'] }) == 1 and len(set(c['distances'])) == 1 and c['distances'][0] > 50 and c['heap'] == 0, '%s; %d new distances' % (c['print64'], c['distances'][0]))
     check('the print is the one this test was written with', c['print64'] == CUTS_PRINT, '%s (was %s)' % (c['print64'], CUTS_PRINT))
-    check('the same on a second run: a fixed start', of('again')[0]['same'] == 1)
-    check('clear() in the middle: the switch stays on, and what follows is what a new doubler gives', of('clear')[0]['activeAfter'] == 1 and of('clear')[0]['sameAsFresh'] == 1)
+    check('the same on a second run: the draw has a fixed start', of('again')[0]['same'] == 1)
+    k = of('clear')[0]
+    check('clear() in the middle: the switch stays on, the distance is Spread plus 5 ms again, and what follows is what a new doubler gives, draw for draw',
+          k['activeAfter'] == 1 and k['sameAsFresh'] == 1 and k['sameDistancesAsFresh'] == 1 and k['distancesBefore'] > 10 and abs(k['distanceAfterClearMs'] - 16.5) < 0.011, '%.2f ms after clear, at Spread 11.5' % k['distanceAfterClearMs'])
 
-    print('\nOther rates')
+    print('\nOther rates (muted notes eight a second, made at each rate)')
     for r in of('rate'):
-        inside = NEAREST <= r['leastMs'] and r['mostMs'] <= FARTHEST and r['mostSamples'] < r['ring'] - 4 and r['held'] == 0 and r['notFinite'] == 0 and abs(r['levelDb']) < 0.01
+        tick = r['sampleMs']
+        common = r['found'] == r['hits'] and r['wrong'] == 0 and r['notFinite'] == 0 and r['mostSamples'] <= r['ring'] - 2 and abs(r['fadeMs'] - FADE) <= tick and abs(r['waitMs'] - WAIT) <= tick \
+                 and abs(r['nearestMs'] - NEAREST) <= tick and r['leastMs'] >= NEAREST - tick and r['fadeMs'] + FIND <= r['nearestMs'] + tick
+        line = '%.2f to %.2f ms; the fade %.3f ms, the wait %.2f; at most %d samples back of %d; every hit found, at worst %.2f ms late; %d samples compared, %d other' % (
+               r['leastMs'], r['mostMs'], r['fadeMs'], r['waitMs'], r['mostSamples'], r['ring'], r['worstLateMs'], r['checked'], r['wrong'])
         if r['rate'] <= 192000:
-            check('%d Hz, %d ms behind: the times are the same times, inside the ring' % (r['rate'], r['centre']), inside and abs(r['mostMs'] - (r['centre'] + DRIFT)) < 0.02,
-                  '%.2f to %.2f ms; at most %.0f samples back of %d' % (r['leastMs'], r['mostMs'], r['mostSamples'], r['ring']))
+            check('%d Hz, Spread %g: the times are the same times, whole samples, inside the ring, and the copy the same bits' % (r['rate'], r['spread']),
+                  common and r['leastMs'] >= r['spread'] - tick and r['mostMs'] <= r['spread'] + DRAWN + tick and abs(r['farthestMs'] - FARTHEST) <= tick, line)
         else:
-            check('%d Hz, %d ms behind: the times are held at what the ring allows, between %g and %g ms' % (r['rate'], r['centre'], NEAREST, FARTHEST), inside,
-                  '%.2f to %.2f ms; at most %.0f samples back of %d' % (r['leastMs'], r['mostMs'], r['mostSamples'], r['ring']))
+            check('%d Hz, Spread %g: the furthest distance is held at what the ring allows (%.1f ms), never nearer than %g ms' % (r['rate'], r['spread'], r['farthestMs'], NEAREST),
+                  common and r['mostMs'] <= r['farthestMs'] + tick and r['farthestMs'] < FARTHEST, line)
     for r in of('ramp'):
         check('%d Hz: on is fully there after 30 ms' % r['rate'], abs(r['ms'] - 30.0) <= 0.05, '%.3f ms' % r['ms'])
 
     print('\nWhat it costs (a piece of 64; the average is the quickest of 25 runs of ten seconds, the worst is the slowest piece when each piece is given its quickest of seven)')
     for r in of('cost'):
         if r['on']:
-            check('on: under 1 microsecond on average and at worst', r['averageMicros'] < 1.0 and r['worstMicros'] < 1.0, 'average %.3f, worst %.3f microseconds (the clock\'s tick is %.3f)' % (r['averageMicros'], r['worstMicros'], r['tickMicros']))
+            check('on: under 1 microsecond on average and at worst', r['averageMicros'] < 1.0 and r['worstMicros'] < 1.0 and r['distances'] >= 10,
+                  'average %.3f, worst %.3f microseconds (the clock\'s tick is %.3f); %d new distances in the ten seconds' % (r['averageMicros'], r['worstMicros'], r['tickMicros'], r['distances']))
         else:
             check('off: no more than the copy into the ring (0.015 microseconds)', r['averageMicros'] <= 0.015 and r['worstMicros'] <= 0.1,
                   'average %.4f microseconds; a plain copy into a ring and across here: %.4f; the worst piece %.3f (the clock cannot tell less than %.3f)' % (r['averageMicros'], r['plainCopyMicros'], r['worstMicros'], r['tickMicros']))
@@ -168,13 +249,17 @@ def main():
 
     if listen_to is not None:
         print('\nFor the owner\'s ears (nothing is played): %s' % listen_to)
-        os.makedirs(listen_to, exist_ok=True)
+        os.makedirs(listen_to + '/added_into_one_output', exist_ok=True)
         made = subprocess.run([program, 'listen', listen_to], capture_output=True, text=True)
         files = [json.loads(l) for l in made.stdout.splitlines() if l.startswith('{')]
-        check('the files were written', made.returncode == 0 and len(files) == 36 and not any('error' in f for f in files) and all(os.path.getsize(f['file']) > 100000 for f in files if 'file' in f), '%d files' % len(files))
+        check('the files were written', made.returncode == 0 and len(files) == 54 and not any('error' in f for f in files) and all(os.path.getsize(f['file']) > 100000 for f in files if 'file' in f), '%d files' % len(files))
         check('none of them reaches full scale', all(f.get('largest', 9) < 0.99 for f in files), 'the largest sample in any: %.2f' % max(f.get('largest', 9) for f in files))
+        ours = [f for f in files if '__ours__right_as_loud' in f.get('file', '') and 'added_into' not in f['file']]
+        up = [f for f in files if '__ours__right_1.3dB_up' in f.get('file', '') and 'added_into' not in f['file']]
+        check('in ours the right side is as loud as the left within 0.1 dB, and in the other set 1.3 dB louder', len(ours) == 12 and len(up) == 12 and all(abs(f['rightDb'] - f['leftDb']) < 0.1 for f in ours) and all(abs(f['rightDb'] - f['leftDb'] - 1.3) < 0.1 for f in up),
+              'right against left: %+.2f to %+.2f dB, and %+.2f to %+.2f dB' % (min(f['rightDb'] - f['leftDb'] for f in ours), max(f['rightDb'] - f['leftDb'] for f in ours), min(f['rightDb'] - f['leftDb'] for f in up), max(f['rightDb'] - f['leftDb'] for f in up)))
         for f in files:
-            if 'file' in f: told(os.path.basename(f['file']), '%.1f s, left %.1f dB, right %.1f dB' % (f['seconds'], f['leftDb'], f['rightDb']))
+            if 'file' in f: told(f['file'][len(listen_to) + 1:], '%.1f s, left %.1f dB, right %.1f dB%s' % (f['seconds'], f['leftDb'], f['rightDb'], ', %d distances' % f['distances'] if f['distances'] else ''))
 
     print('\n' + ('ALL PASS' if not fails else 'FAILED: %d' % len(fails)))
     sys.exit(1 if fails else 0)
