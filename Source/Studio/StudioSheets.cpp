@@ -1,32 +1,98 @@
 #include "StudioSheets.h"
+#include "StudioView.h"
 
 namespace studio
 {
 void paintCard (Graphics& g, Rectangle<int> bounds)
 {
-    const auto area = bounds.toFloat().reduced (0.5f);
-    g.setColour (ui::card);
-    g.fillRoundedRectangle (area, ui::cornerLarge);
+    // a sheet (Design/06-studio-lower.md section 6): a flat panel with a 1 px line, no rounded card
+    g.setColour (ui::bg2);
+    g.fillRect (bounds);
     g.setColour (ui::lineDark);
-    g.drawRoundedRectangle (area, ui::cornerLarge, 1.0f);
+    g.drawRect (bounds, 1);
 }
 
 namespace
 {
+const String dot = String::fromUTF8 (" \xc2\xb7 ");
+constexpr int pad = 20, labelWidth = 74, rowGap = 12;
+
 String clock (double seconds)
 {
     const auto whole = (int64) jmax (0.0, seconds);
     return String (whole / 60) + ":" + String (whole % 60).paddedLeft ('0', 2);
 }
 
+void drawTitle (Graphics& g, const String& title, Rectangle<int> area)
+{
+    g.setColour (ui::text1);
+    g.setFont (ui::title());
+    g.drawText (title, area, Justification::centredLeft, true);
+}
+
+void drawRowLabel (Graphics& g, const String& label, Rectangle<int> row)
+{
+    g.setColour (ui::text3);
+    g.setFont (ui::body());
+    g.drawText (label, row.withWidth (labelWidth).withHeight (ui::controlHeight), Justification::centredLeft, false);
+}
+
+/** A refusal or failure under the thing it is about: a red dot and the words. */
+void drawProblem (Graphics& g, const String& text, Rectangle<int> area)
+{
+    g.setColour (ui::bad);
+    g.fillEllipse ((float) area.getX(), (float) area.getY() + 5.0f, 6.0f, 6.0f);
+    g.setColour (ui::dangerText);
+    g.setFont (ui::body());
+    g.drawFittedText (text, area.withTrimmedLeft (12), Justification::topLeft, 3, 1.0f);
+}
+
+/** For a test copy only: what a sheet shows, and where its buttons are in the view, in <LIVEROOM_STUDIO_TEST>/sheet.json. */
+void writeForTest (const Component& card, DynamicObject* o, std::initializer_list<const Button*> buttons)
+{
+    std::unique_ptr<DynamicObject> owned (o);
+    static const auto folder = SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_TEST", {});
+    auto* view = card.findParentComponentOfClass<StudioView>();
+
+    if (folder.isEmpty() || view == nullptr)
+        return;
+
+    Array<var> list;
+    for (const auto* b : buttons)
+    {
+        auto* d = new DynamicObject();
+        const auto r = view->getLocalArea (&card, b->getBounds());
+        d->setProperty ("text", b->getButtonText());
+        d->setProperty ("visible", b->isVisible());
+        d->setProperty ("enabled", b->isEnabled());
+        d->setProperty ("on", b->getToggleState());
+        d->setProperty ("rect", Array<var> { r.getX(), r.getY(), r.getWidth(), r.getHeight() });
+        list.add (var (d));
+    }
+
+    owned->setProperty ("buttons", list);
+    owned->setProperty ("bounds", view->getLocalArea (&card, card.getLocalBounds()).toString());
+    File (folder).getChildFile ("sheet.json").replaceWithText (JSON::toString (var (owned.release())));
+}
+
 //==============================================================================
+/** EXPORT (06 section 6.1): only what is built. Make: the mix, always, and a file for each track if wanted. Range:
+    the whole song or the loop range. Save in. States: setting up, nothing to export, exporting (bar, percent,
+    Stop), done (what was written, Show in Finder, Export again, Done), could not start. Return exports, Escape
+    cancels. Left out until built: stems without the mix, file type, normalise, tail, name, "will write". */
 class ExportCard final : public Component
 {
 public:
     ExportCard (Arrange& arrange, std::function<void()> closeIt)  : a (arrange), close (std::move (closeIt))
     {
-        for (auto* c : std::initializer_list<Component*> { &wholeButton, &loopButton, &stemsButton, &chooseButton, &cancelButton, &exportButton, &revealButton })
+        for (auto* c : std::initializer_list<Component*> { &mixButton, &stemsButton, &wholeButton, &loopButton, &chooseButton, &cancelButton, &exportButton, &revealButton })
             addAndMakeVisible (c);
+
+        mixButton.setToggleState (true, dontSendNotification);
+        mixButton.setClickingTogglesState (false);   // (always made: ticked, and a click changes nothing)
+        ui::setHelp (mixButton, "The stereo mix", "The song as it plays in the Main mix. Always made");
+        ui::setHelp (stemsButton, "A file for each track", "As well as the mix, one file for each track, each as it sounds in the mix");
+        stemsButton.onClick = [this] { refresh(); };
 
         ui::setStyle (wholeButton, "pill");
         ui::setStyle (loopButton, "pill");
@@ -39,17 +105,12 @@ public:
         loopButton.setRadioGroupId (1);
         wholeButton.setClickingTogglesState (true);
         loopButton.setClickingTogglesState (true);
-
-        const auto loop = a.loopShown();
-        const auto hasLoop = loop.second > loop.first;
-        loopButton.setEnabled (hasLoop);
-        loopButton.setTooltip (hasLoop ? "Only what lies inside the loop range" : "There is no loop range: drag in the ruler to set one");
         wholeButton.setToggleState (true, dontSendNotification);
-        wholeButton.onClick = [this] { repaint(); };
-        loopButton.onClick = [this] { repaint(); };
-        stemsButton.setTooltip ("As well as the mix, one file for each track, each as it sounds in the mix");
+        wholeButton.onClick = [this] { refresh(); };
+        loopButton.onClick = [this] { refresh(); };
+        ui::setHelp (wholeButton, "Whole song", "From the start to the end of the last clip");
 
-        // Somewhere sensible to begin with: beside the project.
+        // somewhere sensible to begin with: beside the song
         folder = a.project.folder() != File() ? a.project.folder().getChildFile ("Exports")
                                               : File::getSpecialLocation (File::userMusicDirectory).getChildFile ("Live Room");
 
@@ -61,10 +122,11 @@ public:
                 if (safe != nullptr && fc.getResult() != File())
                 {
                     safe->folder = fc.getResult();
-                    safe->repaint();
+                    safe->refresh();
                 }
             });
         };
+        ui::setHelp (chooseButton, "Choose...", "Another folder to save the files in");
 
         cancelButton.onClick = [this]
         {
@@ -74,8 +136,10 @@ public:
 
         exportButton.onClick = [this] { start(); };
         revealButton.onClick = [this] { folder.revealToUser(); };
-        revealButton.setVisible (false);
-        setSize (460, 318);
+        ui::setHelp (revealButton, "Show in Finder", "The folder the files were written to");
+        setWantsKeyboardFocus (true);
+        setSize (520, 280);
+        refresh();
     }
 
     ~ExportCard() override
@@ -83,93 +147,137 @@ public:
         stopRequested = true;
     }
 
+    void parentHierarchyChanged() override
+    {
+        if (isShowing())
+            grabKeyboardFocus();
+
+        refresh();
+    }
+
+    bool keyPressed (const KeyPress& key) override
+    {
+        if (key == KeyPress::returnKey)   { if (exportButton.isEnabled()) exportButton.triggerClick(); return true; }
+        if (key == KeyPress::escapeKey)   { cancelButton.triggerClick(); return true; }
+        return false;
+    }
+
     void resized() override
     {
-        auto area = getLocalBounds().reduced (22, 20);
-        area.removeFromTop (30);                       // the title
-        area.removeFromTop (18);                       // "Range"
-        auto row = area.removeFromTop (ui::controlHeight);
-        wholeButton.setBounds (row.removeFromLeft (132));
+        auto area = getLocalBounds().reduced (pad);
+        titleArea = area.removeFromTop (24);
+        area.removeFromTop (14);
+
+        makeRow = area.removeFromTop (ui::controlHeight);
+        auto row = makeRow.withTrimmedLeft (labelWidth);
+        mixButton.setBounds (row.removeFromLeft (150));
+        stemsButton.setBounds (row.removeFromLeft (200));
+        area.removeFromTop (rowGap);
+
+        rangeRow = area.removeFromTop (ui::controlHeight);
+        row = rangeRow.withTrimmedLeft (labelWidth);
+        wholeButton.setBounds (row.removeFromLeft (104));
         row.removeFromLeft (ui::gap);
-        loopButton.setBounds (row.removeFromLeft (112));
-        rangeArea = area.removeFromTop (22);
-        area.removeFromTop (8);
-        stemsButton.setBounds (area.removeFromTop (ui::controlHeight));
-        area.removeFromTop (10);
-        area.removeFromTop (18);                       // "Save in"
-        row = area.removeFromTop (ui::controlHeight);
-        chooseButton.setBounds (row.removeFromRight (88));
+        loopButton.setBounds (row.removeFromLeft (104));
+        rangeArea = area.removeFromTop (22).withTrimmedLeft (labelWidth);
+        area.removeFromTop (rowGap - 4);
+
+        saveRow = area.removeFromTop (ui::controlHeight);
+        row = saveRow.withTrimmedLeft (labelWidth);
+        chooseButton.setBounds (row.removeFromRight (90));
         row.removeFromRight (ui::gap);
         folderArea = row;
 
-        auto buttons = getLocalBounds().reduced (22, 20).removeFromBottom (ui::controlHeight);
-        exportButton.setBounds (buttons.removeFromRight (96));
+        auto buttons = getLocalBounds().reduced (pad).removeFromBottom (ui::controlHeight);
+        exportButton.setBounds (buttons.removeFromRight (exportButton.getButtonText() == "Export again" ? 116 : 92));
         buttons.removeFromRight (ui::gap);
         cancelButton.setBounds (buttons.removeFromRight (84));
         revealButton.setBounds (buttons.removeFromLeft (124));
-        messageArea = { 22, folderArea.getBottom() + 10, getWidth() - 44, buttons.getY() - folderArea.getBottom() - 18 };
+        messageArea = { pad + labelWidth, folderArea.getBottom() + 14, getWidth() - 2 * pad - labelWidth, buttons.getY() - folderArea.getBottom() - 22 };
     }
 
     void paint (Graphics& g) override
     {
         paintCard (g, getLocalBounds());
-        auto area = getLocalBounds().reduced (22, 20);
-        g.setColour (ui::text);
-        g.setFont (ui::title());
-        g.drawText ("Export", area.removeFromTop (24), Justification::centredLeft);
+        drawTitle (g, "Export", titleArea);
+        drawRowLabel (g, "Make", makeRow);
+        drawRowLabel (g, "Range", rangeRow);
+        drawRowLabel (g, "Save in", saveRow);
 
-        look::drawCaption (g, "Range", { 22, wholeButton.getY() - 17, 200, 12 });
-        look::drawCaption (g, "Save in", { 22, folderArea.getY() - 17, 200, 12 });
-
-        const auto range = chosenRange();
-        g.setColour (ui::dimText.brighter (0.25f));
-        g.setFont (ui::small());
-        g.drawText (range.second > range.first
-                        ? "Bar " + a.project.barsBeats (range.first) + " to " + a.project.barsBeats (range.second)
-                              + String::fromUTF8 ("  \xc2\xb7  ") + clock ((double) (range.second - range.first) / a.rate()) + " long"
-                        : String ("There is nothing on the timeline to export yet"),
-                    rangeArea.translated (1, 3), Justification::centredLeft, true);
+        g.setColour (ui::text3);
+        g.setFont (ui::body());
+        g.drawText (rangeWords(), rangeArea, Justification::centredLeft, true);
 
         g.setColour (ui::well);
-        g.fillRoundedRectangle (folderArea.toFloat(), ui::corner);
-        g.setColour (ui::line);
-        g.drawRoundedRectangle (folderArea.toFloat().reduced (0.5f), ui::corner, 1.0f);
-        g.setColour (ui::text.withAlpha (0.9f));
+        g.fillRect (folderArea);
+        g.setColour (ui::lineSoft);
+        g.drawRect (folderArea, 1);
+        g.setColour (ui::text1);
         g.setFont (ui::body());
-        auto path = folder.getFullPathName().replace (File::getSpecialLocation (File::userHomeDirectory).getFullPathName(), "~");
-
-        // too long to fit: lose folders from the front
-        while (GlyphArrangement::getStringWidth (ui::body(), path) > (float) folderArea.getWidth() - 20.0f && path.substring (2).containsChar ('/'))
-            path = String::fromUTF8 ("\xe2\x80\xa6") + path.substring (2).fromFirstOccurrenceOf ("/", true, false);
-
-        g.drawText (path, folderArea.reduced (10, 0), Justification::centredLeft, false);
+        g.drawText (shortPath(), folderArea.reduced (8, 0), Justification::centredLeft, false);
 
         if (exporting)
         {
-            const auto bar = messageArea.withHeight (22).withSizeKeepingCentre (messageArea.getWidth(), 6).toFloat();
+            auto bar = messageArea.withHeight (6).toFloat();
             g.setColour (ui::well);
-            g.fillRoundedRectangle (bar, 3.0f);
+            g.fillRect (bar);
             g.setColour (ui::lit);
-            g.fillRoundedRectangle (bar.withWidth (jmax (6.0f, bar.getWidth() * (float) progress)), 3.0f);
-            g.setColour (ui::dimText.brighter (0.25f));
-            g.setFont (ui::small());
-            g.drawText ("Rendering  " + String (roundToInt (progress * 100.0)) + "%", messageArea.withHeight (16).translated (0, 22), Justification::centredLeft);
+            g.fillRect (bar.withWidth (jmax (2.0f, bar.getWidth() * (float) progress)));
+            g.setColour (ui::text2);
+            g.setFont (ui::body());
+            g.drawText ("Exporting" + String (stemsButton.getToggleState() ? " the mix and each track" : " the mix") + dot + String (roundToInt (progress * 100.0)) + "%",
+                        messageArea.withTrimmedTop (12).withHeight (18), Justification::centredLeft, true);
         }
-        else if (result.isNotEmpty())
+        else if (result.isNotEmpty() && succeeded)
         {
-            g.setColour (succeeded ? ui::green : ui::dangerText);
+            g.setColour (ui::text1);
             g.setFont (ui::body());
             g.drawFittedText (result, messageArea, Justification::topLeft, 3, 1.0f);
         }
+        else if (result.isNotEmpty())
+        {
+            drawProblem (g, result, messageArea);
+        }
     }
 
-private:
+    // (for the off-screen pictures: each state as it is drawn)
+    void showState (int state)
+    {
+        exporting = state == 1;
+        progress = 0.42;
+        succeeded = state == 2;
+        result = state == 2 ? String ("Exported the mix and 6 tracks, each as its own file.")
+               : state == 3 ? String ("Stop recording first.") : String();
+        refresh();
+    }
+
     std::pair<int64, int64> chosenRange() const
     {
         if (loopButton.getToggleState())
             return a.loopShown();
 
         return { 0, a.project.length() };
+    }
+
+private:
+    String rangeWords() const
+    {
+        const auto range = chosenRange();
+        return range.second > range.first
+                   ? "Bar " + a.project.barsBeats (range.first) + " to " + a.project.barsBeats (range.second) + dot
+                         + clock ((double) (range.second - range.first) / a.rate()) + " long"
+                   : String ("There is nothing on the timeline to export yet");
+    }
+
+    String shortPath() const
+    {
+        // too long to fit: lose folders from the front, so the end is always readable
+        auto path = folder.getFullPathName().replace (File::getSpecialLocation (File::userHomeDirectory).getFullPathName(), "~");
+
+        while (GlyphArrangement::getStringWidth (ui::body(), path) > (float) folderArea.getWidth() - 20.0f && path.substring (2).containsChar ('/'))
+            path = String::fromUTF8 ("\xe2\x80\xa6") + path.substring (2).fromFirstOccurrenceOf ("/", true, false);
+
+        return path;
     }
 
     void start()
@@ -182,14 +290,13 @@ private:
         stopRequested = false;
         progress = 0.0;
         result.clear();
-        revealButton.setVisible (false);
         const SafePointer<ExportCard> safe (this);
 
         exporting = a.daw.exportMix (folder, range.first, range.second, stemsButton.getToggleState(),
             [safe] (double done)
             {
                 if (safe == nullptr)
-                    return false;   // the panel was closed: stop
+                    return false;   // the sheet was closed: stop
 
                 safe->progress = done;
                 safe->repaint (safe->messageArea);
@@ -210,6 +317,7 @@ private:
                     safe->result = files > 1 ? "Exported the mix and " + String (files - 1) + (files == 2 ? " track." : " tracks, each as its own file.")
                                              : String ("Exported the mix.");
                 }
+
                 safe->refresh();
             });
 
@@ -217,7 +325,7 @@ private:
         {
             succeeded = false;
             result = a.daw.isRecording() ? "Stop recording first."
-                                         : "Couldn't start the export. Check that the audio device is on and running at the project's sample rate, "
+                                         : "Couldn't start the export. Check that the audio device is on and running at the song's sample rate, "
                                            "and that the folder can be written to.";
         }
 
@@ -226,36 +334,65 @@ private:
 
     void refresh()
     {
-        for (auto* c : std::initializer_list<Component*> { &wholeButton, &stemsButton, &chooseButton, &exportButton })
+        const auto loop = a.loopShown();
+        const auto hasLoop = loop.second > loop.first;
+        const auto done = result.isNotEmpty() && succeeded;
+
+        if (! hasLoop && loopButton.getToggleState())
+            wholeButton.setToggleState (true, dontSendNotification);
+
+        for (auto* c : std::initializer_list<Component*> { &mixButton, &wholeButton, &stemsButton, &chooseButton })
             c->setEnabled (! exporting);
 
-        loopButton.setEnabled (! exporting && a.loopShown().second > a.loopShown().first);
-        cancelButton.setButtonText (exporting ? "Stop" : (result.isNotEmpty() && succeeded ? "Done" : "Cancel"));
-        exportButton.setButtonText (result.isNotEmpty() && succeeded ? "Export again" : "Export");
-        revealButton.setVisible (! exporting && succeeded && result.isNotEmpty());
+        loopButton.setEnabled (! exporting && hasLoop);
+        ui::setHelp (loopButton, "Loop range", hasLoop ? "Only what lies inside the loop range" : "There is no loop range: drag in the ruler to set one");
+        exportButton.setEnabled (! exporting && chosenRange().second > chosenRange().first);
+        ui::setHelp (exportButton, "Export", exportButton.isEnabled() ? "Writes the files. Return" : "There is nothing on the timeline to export yet");
+        cancelButton.setButtonText (exporting ? "Stop" : done ? "Done" : "Cancel");
+        exportButton.setButtonText (done ? "Export again" : "Export");
+        revealButton.setVisible (! exporting && done);
+        resized();
         repaint();
+        describeForTest();
+    }
+
+    void moved() override   { describeForTest(); }   // (placed by the view after it is made)
+
+    void describeForTest()
+    {
+        const auto done = result.isNotEmpty() && succeeded;
+        auto* o = new DynamicObject();
+        o->setProperty ("sheet", "export");
+        o->setProperty ("state", exporting ? "exporting" : done ? "done" : result.isNotEmpty() ? "failed"
+                                 : chosenRange().second > chosenRange().first ? "setting up" : "nothing to export");
+        o->setProperty ("range", rangeWords());
+        o->setProperty ("folder", folder.getFullPathName());
+        o->setProperty ("result", result);
+        writeForTest (*this, o, { &mixButton, &stemsButton, &wholeButton, &loopButton, &chooseButton, &cancelButton, &exportButton, &revealButton });
     }
 
     Arrange& a;
     std::function<void()> close;
-    ToggleButton wholeButton { "Whole project" }, loopButton { "Loop range" };
-    ToggleButton stemsButton { "Also a separate file for each track (stems)" };
+    ToggleButton mixButton { "The stereo mix" }, stemsButton { "A file for each track" };
+    TextButton wholeButton { "Whole song" }, loopButton { "Loop range" };
     TextButton chooseButton { "Choose..." }, cancelButton { "Cancel" }, exportButton { "Export" }, revealButton { "Show in Finder" };
     std::unique_ptr<FileChooser> chooser;
     File folder;
-    Rectangle<int> rangeArea, folderArea, messageArea;
+    Rectangle<int> titleArea, makeRow, rangeRow, rangeArea, saveRow, folderArea, messageArea;
     bool exporting = false, stopRequested = false, succeeded = false;
     double progress = 0.0;
     String result;
 };
 
 //==============================================================================
+/** THE NAME DIALOG (06 section 6.2): one field, Cancel and a named button. A refused name: the reason under the
+    field with a red dot, and the dialog stays open. The explanation is the field's help text. */
 class NameCard final : public Component
 {
 public:
     NameCard (const String& titleText, const String& explanationText, const String& initialText, const String& okText,
               std::function<String (const String&)> acceptIt, std::function<void()> closeIt)
-        : title (titleText), explanation (explanationText), accept (std::move (acceptIt)), close (std::move (closeIt)), okButton (okText)
+        : title (titleText), accept (std::move (acceptIt)), close (std::move (closeIt)), okButton (okText)
     {
         addAndMakeVisible (box);
         addAndMakeVisible (okButton);
@@ -267,9 +404,11 @@ public:
         box.selectAll();
         box.onReturnKey = [this] { tryIt(); };
         box.onEscapeKey = [this] { close(); };
+        box.onTextChange = [this] { if (problem.isNotEmpty()) { problem.clear(); repaint(); } };
+        ui::setHelp (box, titleText, explanationText.isNotEmpty() ? explanationText : String ("Type the name. Return ") + okText + ", Escape cancels");
         okButton.onClick = [this] { tryIt(); };
         cancelButton.onClick = [this] { close(); };
-        setSize (400, 196);
+        setSize (400, 150);
     }
 
     void visibilityChanged() override
@@ -280,12 +419,13 @@ public:
 
     void resized() override
     {
-        auto area = getLocalBounds().reduced (22, 20);
-        area.removeFromTop (30);
-        area.removeFromTop (22);
-        box.setBounds (area.removeFromTop (ui::controlHeight));
-        auto buttons = area.removeFromBottom (ui::controlHeight);
-        okButton.setBounds (buttons.removeFromRight (96));
+        auto area = getLocalBounds().reduced (pad);
+        titleArea = area.removeFromTop (24);
+        area.removeFromTop (10);
+        box.setBounds (area.removeFromTop (ui::controlHeight + 4));
+        problemArea = area.removeFromTop (24).withTrimmedTop (6);
+        auto buttons = getLocalBounds().reduced (pad).removeFromBottom (ui::controlHeight);
+        okButton.setBounds (buttons.removeFromRight (jmax (92, roundToInt (GlyphArrangement::getStringWidth (ui::body(), okButton.getButtonText())) + 32)));
         buttons.removeFromRight (ui::gap);
         cancelButton.setBounds (buttons.removeFromRight (84));
     }
@@ -293,21 +433,13 @@ public:
     void paint (Graphics& g) override
     {
         paintCard (g, getLocalBounds());
-        auto area = getLocalBounds().reduced (22, 20);
-        g.setColour (ui::text);
-        g.setFont (ui::title());
-        g.drawText (title, area.removeFromTop (24), Justification::centredLeft);
-        area.removeFromTop (6);
-        g.setColour (ui::dimText.brighter (0.25f));
-        g.setFont (ui::small());
-        g.drawText (explanation, area.removeFromTop (18), Justification::centredLeft, true);
+        drawTitle (g, title, titleArea);
 
         if (problem.isNotEmpty())
-        {
-            g.setColour (ui::dangerText);
-            g.drawText (problem, Rectangle<int> (22, box.getBottom() + 6, getWidth() - 44, 16), Justification::centredLeft, true);
-        }
+            drawProblem (g, problem, problemArea);
     }
+
+    void showProblem (const String& text)   { problem = text; repaint(); }   // (for the off-screen pictures)
 
 private:
     void tryIt()
@@ -325,16 +457,17 @@ private:
             repaint();
     }
 
-    String title, explanation, problem;
+    String title, problem;
     std::function<String (const String&)> accept;
     std::function<void()> close;
     TextEditor box;
     TextButton okButton, cancelButton { "Cancel" };
+    Rectangle<int> titleArea, problemArea;
 };
-}
 
-namespace
-{
+//==============================================================================
+/** THE CONFIRM DIALOG (06 section 6.3): the question as the title, a sentence or two (what is kept, whether Undo
+    works), Cancel and a button named for the action. Return confirms, Escape cancels. */
 class ConfirmCard final : public Component
 {
 public:
@@ -347,13 +480,34 @@ public:
         ui::setStyle (cancelButton, "ghost");
         okButton.onClick = [this] { const auto go = confirmed; close(); go(); };
         cancelButton.onClick = [this] { close(); };
-        setSize (440, 210);
+        setWantsKeyboardFocus (true);
+
+        // as tall as its words need
+        AttributedString s;
+        s.append (body, ui::body());
+        s.setWordWrap (AttributedString::byWord);
+        TextLayout layout;
+        layout.createLayout (s, (float) (440 - 2 * pad));
+        setSize (440, pad + 24 + 10 + (int) std::ceil (layout.getHeight()) + 20 + ui::controlHeight + pad);
+    }
+
+    void visibilityChanged() override
+    {
+        if (isShowing())
+            grabKeyboardFocus();
+    }
+
+    bool keyPressed (const KeyPress& key) override
+    {
+        if (key == KeyPress::returnKey)   { okButton.triggerClick(); return true; }
+        if (key == KeyPress::escapeKey)   { close(); return true; }
+        return false;
     }
 
     void resized() override
     {
-        auto buttons = getLocalBounds().reduced (22, 20).removeFromBottom (ui::controlHeight);
-        okButton.setBounds (buttons.removeFromRight (124));
+        auto buttons = getLocalBounds().reduced (pad).removeFromBottom (ui::controlHeight);
+        okButton.setBounds (buttons.removeFromRight (jmax (92, roundToInt (GlyphArrangement::getStringWidth (ui::body(), okButton.getButtonText())) + 32)));
         buttons.removeFromRight (ui::gap);
         cancelButton.setBounds (buttons.removeFromRight (84));
     }
@@ -361,14 +515,16 @@ public:
     void paint (Graphics& g) override
     {
         paintCard (g, getLocalBounds());
-        auto area = getLocalBounds().reduced (22, 20);
-        g.setColour (ui::text);
-        g.setFont (ui::title());
-        g.drawText (title, area.removeFromTop (24), Justification::centredLeft);
-        area.removeFromTop (8);
-        g.setColour (ui::dimText.brighter (0.4f));
-        g.setFont (ui::body());
-        g.drawFittedText (body, area.withTrimmedBottom (ui::controlHeight + 12), Justification::topLeft, 6, 1.0f);
+        auto area = getLocalBounds().reduced (pad);
+        drawTitle (g, title, area.removeFromTop (24));
+        area.removeFromTop (10);
+
+        AttributedString s;
+        s.append (body, ui::body(), ui::text2);
+        s.setWordWrap (AttributedString::byWord);
+        TextLayout layout;
+        layout.createLayout (s, (float) area.getWidth());
+        layout.draw (g, area.withTrimmedBottom (ui::controlHeight + 12).toFloat());
     }
 
 private:
@@ -376,7 +532,10 @@ private:
     std::function<void()> confirmed, close;
     TextButton okButton, cancelButton { "Cancel" };
 };
+}
 
+namespace
+{
 //==============================================================================
 class SettingsCard final : public Component
 {
@@ -553,8 +712,61 @@ std::unique_ptr<Component> makeConfirmCard (const String& title, const String& t
     return std::make_unique<ConfirmCard> (title, text, okText, std::move (confirmed), std::move (close));
 }
 
+namespace
+{
+/** A test copy only (LIVEROOM_SHEET_GALLERY=<folder>): each sheet and each state of Export drawn off screen, once, as
+    pictures at twice the size, for a check to look at (the name and confirm dialogs have no driver of their own). */
+void writeSheetGallery (Arrange& a, const File& folder)
+{
+    folder.createDirectory();
+    Array<var> written;
+
+    const auto picture = [&] (Component& c, const String& name)
+    {
+        const auto image = c.createComponentSnapshot (c.getLocalBounds(), true, 2.0f);
+        const auto file = folder.getChildFile (name + ".png");
+        file.deleteFile();
+        FileOutputStream out (file);
+        PNGImageFormat().writeImageToStream (image, out);
+        written.add (name);
+    };
+
+    static const char* const states[] = { "export-setting-up", "export-exporting", "export-done", "export-failed" };
+
+    for (int i = 0; i < 4; ++i)
+    {
+        ExportCard card (a, [] {});
+        card.showState (i);
+        picture (card, states[i]);
+    }
+
+    {
+        NameCard card ("Rename song", "The song's folder is renamed with it", "Quiet 8856", "Rename", [] (const String&) { return String(); }, [] {});
+        picture (card, "name");
+        card.showProblem ("There is already a song called \"Quiet 8856\". Choose another name.");
+        picture (card, "name-refused");
+    }
+
+    {
+        ConfirmCard card ("Delete the folder \"Drums\"?", "Its 3 tracks go with it, and everything recorded on them. One undo puts everything back.",
+                          "Delete folder", [] {}, [] {});
+        picture (card, "confirm");
+    }
+
+    folder.getChildFile ("sheets.json").replaceWithText (JSON::toString (var (written)));
+}
+}
+
 std::unique_ptr<Component> makeExportCard (Arrange& a, std::function<void()> close)
 {
+    static bool galleryWritten = false;
+
+    if (const auto folder = SystemStats::getEnvironmentVariable ("LIVEROOM_SHEET_GALLERY", {}); folder.isNotEmpty() && ! galleryWritten)
+    {
+        galleryWritten = true;
+        writeSheetGallery (a, File (folder));
+    }
+
     return std::make_unique<ExportCard> (a, std::move (close));
 }
 

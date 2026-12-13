@@ -2,12 +2,16 @@
 
 #include "Arrange.h"
 
-/** The panels that open over the Studio: Export, and the one that asks for a project's name. Each is a card;
-    the view dims itself and stands the card in the middle (StudioView::showSheet).
+/** The sheets that open over the Studio (Design/06-studio-lower.md section 6): Export, the name dialog, the confirm
+    dialog, and the Studio's colour settings (until they move to Settings > Appearance). Each is a flat panel with a
+    1 px line; the view places it (StudioView::showSheet). Return presses the light button, Escape cancels.
+    A test copy (LIVEROOM_STUDIO_TEST) writes what the open sheet shows to sheet.json; LIVEROOM_SHEET_GALLERY=<folder>
+    draws every sheet and state off screen once, when Export is first opened.
 */
 namespace studio
 {
-/** Export: the whole project or the loop, the mix alone or every track too, with progress and a way to stop. */
+/** Export: the mix (always) and a file for each track if wanted; the whole song or the loop range; where to save;
+    progress and Stop; what was written, Show in Finder and Export again. Only what is built. */
 std::unique_ptr<Component> makeExportCard (Arrange&, std::function<void()> close);
 
 /** The Studio's settings: what tracks are coloured by, and in which colour scheme. A change shows at once. */
@@ -23,6 +27,6 @@ std::unique_ptr<Component> makeNameCard (const String& title, const String& expl
 std::unique_ptr<Component> makeConfirmCard (const String& title, const String& text, const String& okText,
                                             std::function<void()> confirmed, std::function<void()> close);
 
-/** Card background: a raised panel with a soft shadow. */
+/** A sheet's background: a flat panel with a 1 px line. */
 void paintCard (Graphics&, Rectangle<int> bounds);
 }
