@@ -1922,9 +1922,10 @@ LevelFader::LevelFader()
 
 String LevelFader::valueText() const
 {
-    // the true number, a level above the fader's top included (docs/stage4-plan.md K7); no unit: the field says what it is
+    // the true number, a level above the fader's top included (docs/stage4-plan.md K7); no unit: the field says what it is.
+    // At the bottom, and at the song's floor (-144 dB, a player at -60 or below), "off", as the inspector says it
     if (db <= ChannelStrip::lowestDb + 0.01f)
-        return "-" + infinity;
+        return "off";
 
     const auto rounded = std::round (db * 10.0f) / 10.0f;
     const auto zero = approximatelyEqual (rounded, 0.0f);
@@ -2041,7 +2042,7 @@ void LevelFader::setHelp()
     if (part == Part::fader)
     {
         name = helpName.isNotEmpty() ? helpName : String ("Level");
-        text = dragging ? valueText() + " dB"
+        text = dragging ? (db <= ChannelStrip::lowestDb + 0.01f ? String ("off") : valueText() + " dB")
                         : (help.isNotEmpty() ? help + " " : String())
                           + (automated ? "It follows the automation curve; a drag moves the curve's level. " : String())
                           + "Drag, Shift-drag for fine, double-click for 0 dB, scroll for half-dB steps.";
@@ -2462,6 +2463,7 @@ void writeStripGallery (const File& folder)
         { "Automated", -2.5f, true, true, true },
         { "Above the top (+15 after migration)", 15.0f, false, true, true },
         { "Off", -60.0f, false, true, true },
+        { "Song floor (-144)", -144.0f, false, true, true },
         { "Column under 232 px: no number", -8.0f, false, false, true },
         { "Disabled", -4.0f, false, true, false },
     };

@@ -92,7 +92,7 @@ try:
           and win['tabs'][1]['tooltip'] == "The Main mix, and each player's own mix (Cmd-2)")
     check('View > Mixes, with its key (%s)' % view[1], view[1].startswith('Mixes |') and '2' in view[1])
     check('no menu item says "Mixer"; "Song mixer" stays (%s)' % [i for i in everything if 'ixer' in i], not any('Mixer' in i for i in everything) and any(i.startswith('Song mixer') for i in everything))
-    check('View has no Send overview, Inspector or strip width (%s)' % view, not any(i.split(' | ')[0] in ('Send overview', 'Inspector', 'Wide', 'Narrow', 'Strip width') for i in view))
+    check('View has no Send overview or strip width (the Studio\'s Inspector, key I, is allowed) (%s)' % view, not any(i.split(' | ')[0] in ('Send overview', 'Wide', 'Narrow', 'Strip width') for i in view))
 
     # --- the beginner-advocate's pass (2026-12-08): own channels read "own", the playback group is headed "Song", nothing cut
     run('do mixertab mix %d' % A, 'wait 400')

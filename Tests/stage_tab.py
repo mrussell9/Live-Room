@@ -191,8 +191,8 @@ try:
     run('do stagetab windowdump ' + w)
     view = json.load(open(w))['menus']['View']
     print('      View menu:', view)
-    check('View has no Stage: Edit, Stage: Inspector, Lock levels or Send overview (%s)' % view,
-          not any(i.split(' | ')[0] in ('Stage: Edit', 'Stage: Inspector', 'Lock levels', 'Send overview', 'Inspector') for i in view))
+    check('View has no Stage: Edit, Stage: Inspector, Lock levels or Send overview (the Studio\'s Inspector, key I, is allowed) (%s)' % view,
+          not any(i.split(' | ')[0] in ('Stage: Edit', 'Stage: Inspector', 'Lock levels', 'Send overview') for i in view))
 
     # --- the Add player sheet reaches the engine
     before_ids = {m['id'] for m in state()['members']}
