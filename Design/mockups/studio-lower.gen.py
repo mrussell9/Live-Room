@@ -223,7 +223,7 @@ sections = []
 t, b = song()
 body = sliver(SL_MIX) + DIV + '<div class="sl-zone">' + zonebar('Song mixer', '<span class="lr-t3">Song mixer &#183; 12 tracks, 2 buses</span>', MIXRIGHT(1, 0, 1, 0)) + \
     strips(t, b, dict(fx='open', fxrows=3, sends='closed', out=True, short=True), 358) + '</div>' + \
-    helpline('Lead vocals level', 'How loud Yash\'s vocals play in the song. Yash\'s level on the Mixes tab changes it too.', ['Drag<span>change</span>', key('&#8679;') + 'Drag<span>fine</span>', 'Double-click<span>0 dB</span>', 'Click the number<span>type a value</span>', 'Scroll<span>0.5 dB steps</span>'])
+    helpline('Lead vocals level', 'How loud Yash\'s vocals play in the song.', ['Drag<span>change</span>', key('&#8679;') + 'Drag<span>fine</span>', 'Double-click<span>0 dB</span>', 'Click the number<span>type a value</span>', 'Scroll<span>0.5 dB steps</span>'])
 sections.append(frame('a', 'Mixer tab, normal height (380 px)',
     'Opened with X (the tab is called Song mixer). Built today: strips for tracks, buses and the Song master; effects rows; output; pan; M and S; fader; dB read-out. New screen on data the engine has (Backed): the shared strip\'s scales, peak hold and latching clip light, typed values, sends as rows with any level (the song stores any dB; today\'s menu offers eight), buses and Song master pinned right, the Drums folder as a group strip. No R and no I on strips: arming lives on the track header. A MIDI track has no strip: it plays through its player\'s plugin at their level in the Main mix (Mixes tab), so its M and S are on its header only. Kick has clipped (latched red light); Drums and Electric have level automation (light above the fader); two dry tracks are muted. Lead vocals is selected.', body))
 

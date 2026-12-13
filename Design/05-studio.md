@@ -20,7 +20,7 @@ What changed, and why:
 2. **One home for every setting, inside the Studio too.** The shell's tabs are Stage, Mixes, Studio. Input, plugin, the live level and pan, and each player's mix belong to the Stage and the Mixes tab; the Studio shows them only as readings with a link ("Open on the Stage"). Inside the Studio: the track header owns R, M, S, name, height, take lanes and automation; the Song mixer strip owns pan, effects rows, sends and output; the effects panel (D) owns effect order and on/off. The one control on both header and strip is the track's level (open question 1).
 3. **Pan left the track header**; it is the Song mixer's. Medium headers now hold take lanes, Dry (or MIDI), automation and the level.
 4. **No I (input monitor) anywhere in the Studio.** Players already hear themselves live through their own mixes; a second way to hear an input would be a second home, and the engine has none.
-5. **The inspector holds no fader.** It explains the selected track in readings: what it is, which take, the ways it was kept (wet playing, dry muted, with "Hear dry"), where its sound comes from (player, input, sound, with "Open on the Stage"), what the song does with it (level, effects, plays into, sends, and the player's Main mix level that a recording follows too). It is the home of the track's colour only.
+5. **The inspector holds no fader.** It explains the selected track in readings: what it is, which take, the ways it was kept (wet playing, dry muted, with "Hear dry"), where its sound comes from (player, input, sound, with "Open on the Stage"), what the song does with it (level, effects, plays into, sends, and, on a wet track, the player's Main mix level it was recorded at). It is the home of the track's colour only.
 6. **The band take records one row per instrument.** The dry copy (or MIDI, for an instrument played through a MIDI plugin) folds behind a small **Dry** / **MIDI** button on the wet track's header. A row with nothing in the chosen take says "Not in Take 3".
 7. **Record shows what it will record**: "Band" when nothing is armed (Record take), "1 track" or "3 tracks" when tracks are armed. With an instrument left out of the band take (no input chosen), an orange **1 left out** sign sits after it; during the take it sits beside the shell clock, and the row says why.
 8. **Doubled takes.** A take recorded with the Doubler on says "doubled" in its kind line, and when the Main mix plays through one output the help line says "Recorded with the Doubler. Through one output the two copies play together: thicker, not wider." (Design/07 N4, reworded by the beginner review). Needs the take to remember it was doubled (studio-features, plugin-host).
@@ -34,7 +34,7 @@ What changed, and why:
 
 - **Record take names its target**: "● Record take · Band" / "● Record take · 2 tracks"; "● Band" / "● 2 tracks" at 1240 px, the full name in the help line. The empty song's button and the phone's Record take use the same words. The help texts are in section 15.
 - **Changing what is recorded is visible**: when the first R lights, the help line says "Record take now records only Electric solo. Turn R off to record the whole band." During a band take the R of each track being recorded lights and goes out at Stop. The shell says "● Take 4 · Band" or "● Electric solo, take 4". Stopping a recording puts the playhead back where the take began.
-- **The Main mix row in the inspector** says what it does: "Also follows Yash's Main mix level: −3.0 dB · Mixes ›", help "Changing Yash's level on the Mixes tab changes how this recording plays, in every song." Once open question 5 is built: "Recorded at Yash's Main mix level, −3.0 dB". No "he" or "his" in any text: the player's name.
+- **The Main mix row in the inspector**: superseded by revision 2c. A wet track reads "Recorded at Yash's Main mix level, −3.0 dB"; a dry track has no such row. No "he" or "his" in any text: the player's name.
 - **Song mixer strips**: the player line of a plate is never cut (Effects or Sends close first); where band-take tracks share an instrument name the plates read "Vocals · Yash" / "Vocals · Mason", on two lines when needed. Scale "+12 +6 0 −6 −12"; a dim "dB" and "peak" caption over the two read-outs; the Output section hidden by default; the folder strip named "Full band takes".
 - **Dry / MIDI is a disclosure**: "▸ Dry" / "▾ Dry", greyed on a row that is "Not in Take n". **Hear dry** swaps what plays: the kind line reads "Yash · wet · muted, dry playing", the button "▸ Dry · playing", and the inspector's button becomes **Hear wet**. Note for studio-features: S on the wet row solos what is actually heard.
 - **Plain words for dry**: "plain, before the amp" (inspector) and, in the empty song, "Each instrument is kept twice: as you heard it, and plain (as notes for drums and keys), so its sound can still be changed later."
@@ -44,6 +44,25 @@ What changed, and why:
 - **Rows that were not recorded say why**: during a take "Not being recorded: no input chosen. After Stop, choose one on the Stage."; after it "Not in Take 3: no input was chosen".
 - **A track recorded alone keeps its wet copy too**: "Record a player" makes wet and dry (wet and MIDI for a MIDI instrument) (`Studio::tracksFor`), so Electric solo is drawn as "Yash · wet" with its Dry copy; there is no dry-only track in the mockup.
 - **Consistent frames**: every song frame shows "1 left out" (Mason's vocals still have no input). The empty song has one button, Record take · Band, and no New track... until the first take; its save note reads "Not saved yet: your first take saves the song." "Auto · beat" stays visible at 1240 px.
+
+### Revision 2c (2026-12-13): the owner's answers
+
+The owner answered the open questions of section 18 and of `06-studio-lower.md` section 11. Every one is marked **Decided (owner, 2026-12-13)** there. What they change here:
+
+- **A recording keeps the level and pan it was made at (wet only).** The owner's words: "the 'wet' track should, the 'dry' track shouldn't". **This is the designer's reading of those words, to be corrected if it is wrong:**
+  - A **wet** track (and the wet audio of a MIDI drum or keys instrument) takes the player's Main mix level and pan at the moment it is recorded, and from then on no longer follows the live mix. Turning Yash down on the Mixes tab tonight changes what the band hears tonight, not last week's song.
+  - A **dry** track does not take the Main mix level or pan. It is the plain input, recorded at 0 dB and centre, ready to be used again later.
+  - **Existing songs:** on migration each wet track is given the player's Main mix level and pan as they are on that day, so nothing jumps.
+  - The inspector's row on a wet track becomes **"Recorded at Yash's Main mix level, −3.0 dB"** (a reading; no Mixes › link, since changing the Mixes tab no longer changes it). A dry track shows no such row. The interim row "Also follows Yash's Main mix level: −3.0 dB · Mixes ›" and its help text are removed, and so is "Yash's level on the Mixes tab changes it too." from the Song mixer fader's help.
+  - Status: **Needs work: studio-features + audio-engine.** Today every audio track of a player, dry ones included, plays at the player's Main mix volume and pan as they are now (`setMainGainOf` in `Studio.cpp`, applied in `Timeline.cpp`). The recorded values are kept with the track and used in place of the live ones; the track's own level and pan stay on top, as today.
+  - For engineering and the owner to confirm (not decided by the owner's words): (a) existing **dry** tracks today follow the mix too; under this reading they stop following on migration and play at 0 dB and centre, which changes how they sound when heard (they are muted unless Hear dry is on). (b) A **MIDI** track plays through the player's live plugin and its volume stage, so it is live by nature; under this reading it is treated like dry (it is the plain playing) and keeps following until engineering says otherwise.
+- **During a take** level, pan, M and S stay live; arming, effects, tools and song changes lock (section 12), as recommended. Engineering (studio-features, audio-engine; architect to review) confirms it is safe.
+- **The track's level in two places**: header and Song mixer strip, the one exception to one home.
+- **Dry and MIDI copies folded by default** behind the Dry / MIDI disclosure.
+- **One record button that names its target**: "Record take · Band" / "Record take · 2 tracks".
+- Every other open question takes its recommended answer, including a Song master for every song.
+
+Pictures changed by 2c: `song-1440.png`, `song-1240.png` (the inspector row) and `mixer-1440.png`, `mixer-1240.png` (the fader's help line), in `Design/previews/stage4/`.
 
 ### Status of every control
 
@@ -80,7 +99,7 @@ What changed, and why:
 | Header | Band folder take chooser (previous, menu, next) | Built |
 | Header | "Not in Take 3" on an empty row | Backed (clips carry their band take) |
 | Header | "doubled" in the kind line, and the one-output help line | Needs work: studio-features, plugin-host (the take remembers the Doubler; the Engine already knows `isDoubled` and `mainIsMono`) |
-| Header | Song master pinned at the foot | Backed (every song gets one: open question 3) |
+| Header | Song master pinned at the foot | Backed (every song gets one: decided, open question 3) |
 | Clips | Move, trim, fades, gain handle, take badge, rename, duplicate, mute, split | Built |
 | Clips | Cut, copy, paste (Cmd X / C / V) | Needs work: studio-features (`duplicateClip` exists; a clipboard does not) |
 | Takes | Take lanes, swipe comping, All, flatten | Built |
@@ -90,7 +109,8 @@ What changed, and why:
 | Inspector | Plate with R M S and the kind sentence | Backed |
 | Inspector | Take n, wet / dry or wet / MIDI readings, Hear dry / Hear wet | Backed (it mutes one and unmutes the other) |
 | Inspector | Where it comes from: player, input, sound; Open on the Stage | Backed |
-| Inspector | In the song: level and pan ("pan doubled"), effects, plays into, sends; "Also follows Yash's Main mix level" with Mixes ›; links Song mixer X, Effects D | Backed |
+| Inspector | In the song: level and pan ("pan doubled"), effects, plays into, sends; links Song mixer X, Effects D | Backed |
+| Inspector | Wet track: "Recorded at Yash's Main mix level, −3.0 dB" (no such row on a dry track) | Needs work: studio-features + audio-engine (keep the level and pan at recording; migration) |
 | Inspector | Colour swatches and Auto | Built (the track's colour and the scheme exist) |
 | Inspector | Clip: start, length, gain, fades; Split at playhead, Remove fades | Built |
 | Inspector | Track notes | Left out |
@@ -258,7 +278,7 @@ Folders nest. Each level indents the name by 12 px; the colour stripe stays at t
 
 ### 4.5 Song master
 
-Always the last track and always visible: it is pinned at the foot of the track list while the rest scrolls, as the Song mixer pins it at the right. Revision 2 recommends every song gets one (open question 3). Until then, if the song has none, the pinned row is absent and "+ Track > Song master" adds it.
+Always the last track and always visible: it is pinned at the foot of the track list while the rest scrolls, as the Song mixer pins it at the right. Every song gets one (open question 3, decided by the owner 2026-12-13): made with the song, and given to existing songs when they are opened. Until that is built, if the song has none, the pinned row is absent and "+ Track > Song master" adds it.
 
 ---
 
@@ -393,7 +413,7 @@ Revision 2: the inspector explains; it does not hold a second set of controls. E
 | **Plate** | Colour stripe, name (double-click to rename), R M S, one sentence on what the track is ("Yash's electric as heard, after the amp. Doubled: what Yash played on the left, a copy just behind on the right.") | Backed; "Doubled" Needs work (studio-features, plugin-host) |
 | **Take** | "Take 3 of 3 · today 20:02". The ways it was kept, one row each: "Wet  as heard · playing", "Dry  plain, before the amp · muted" (or MIDI, "the notes played"). **Hear dry** swaps which one is muted and becomes **Hear wet**; the kind line then reads "Yash · wet · muted, dry playing". **Take lanes** opens them | Backed |
 | **Where it comes from** | Player, input, sound (the amp, or the plugin a MIDI track plays through). **Open on the Stage** | Backed |
-| **In the song** | Level and pan ("pan doubled" for a doubled recording), effects, plays into, sends with levels, and the row "Also follows Yash's Main mix level: −3.0 dB · Mixes ›" (help: "Changing Yash's level on the Mixes tab changes how this recording plays, in every song."). Once open question 5 is built it reads "Recorded at Yash's Main mix level, −3.0 dB". Links **Song mixer X** and **Effects D** | Backed |
+| **In the song** | Level and pan ("pan doubled" for a doubled recording), effects, plays into, sends with levels, and on a wet track the reading "Recorded at Yash's Main mix level, −3.0 dB" (help below; a dry track has no such row: it was recorded plain, at 0 dB and centre). Links **Song mixer X** and **Effects D** | Backed; the recorded-at row Needs work: studio-features + audio-engine (revision 2c) |
 | **Colour** | The palette of the current scheme, and Auto | Built |
 | **Clip** | Start and length, gain, fades. **Split at playhead**, **Remove fades**. Values are changed on the clip's own handles | Built |
 
@@ -433,7 +453,7 @@ Left out: the Finder tab, preview playback, importing files from outside the son
 | **Recording** (frame g) | Record filled red; counter digits red; playhead red; recording rows carry the red wash; a red clip grows on each with its waveform drawn as it arrives; the shell strip shows the red dot and what is recording ("● Take 4 · Band", or "● Electric solo, take 4"), the song, a clock, the **1 left out** sign when there is one, and Stop. A row left out says why: "Not being recorded: no input chosen. After Stop, choose one on the Stage." Pointing at M, a level or pan during a take: "Changes what you hear, not what is recorded." Stop puts the playhead back where the take began |
 | **After a take** | A row left out says "Not in Take 3: no input was chosen" where the reason is known, else "Not in Take 3" |
 | **Locked while recording** | Song tabs, +, reopen menu · tempo, signature, count-in · tools (the pointer still selects) · + Track · the band take chooser · arm buttons on tracks that are not recording · inputs · effects add / remove / reorder · undo and redo · Export. They are drawn disabled; pointing at one shows "Not while recording: press Space or Stop first" at the right of the help line |
-| **Still live while recording** | Stop, Space, Click, Loop, Follow, zoom and scrolling, panel toggles, track heights, M, S, level and pan (open question 6) |
+| **Still live while recording** | Stop, Space, Click, Loop, Follow, zoom and scrolling, panel toggles, track heights, M, S, level and pan (open question 6, decided) |
 | **Punch on** | Punch button lit; punch bar bright red; red tint down the lanes; recording starts and stops at its ends |
 | **Loop on** | Loop button lit; loop bar light; faint tint down the lanes |
 | **Track selected** | Header one step lighter with the selection outline; its lane very slightly lighter; inspector shows it; its Song mixer strip is selected too |
@@ -471,7 +491,7 @@ Global keys (Space, R, K, Return, Cmd Z, Cmd 1/2/3, `?`, Cmd ,, Cmd .) are in di
 | B | Browser |
 | X | Song mixer in the lower zone |
 | E | Editor in the lower zone |
-| D | Effects in the lower zone (proposed; open question 2) |
+| D | Effects in the lower zone (built in 3e) |
 | ? | Hover-help line |
 | **Tools and grid** | |
 | 1, 4 | Smart pointer, Split (2, 3, 5 kept free for tools left out of stage 4) |
@@ -607,7 +627,7 @@ Format: **Name**. Description. Then actions. While dragging, the description is 
 | Automation lane | **Volume of Vocals double**. Click add a point · Drag a point move · Opt-click a point delete · Shift-drag fine |
 | Browser effect | **NBandEQ**. Effect, built into macOS. Drag onto a track · Return add to Electric solo |
 | Browser file | **Solo take 2**. 0:16, recorded today. Drag onto a lane |
-| Inspector Main mix row | **Also follows Yash's Main mix level**. Changing Yash's level on the Mixes tab changes how this recording plays, in every song |
+| Inspector Main mix row (wet track) | **Recorded at Yash's Main mix level**. Yash's level and pan when this was recorded. It stays with the recording: the Mixes tab no longer changes it |
 | Doubled (kind line) | **Doubled**. Recorded with the Doubler: what Yash played on the left, a copy just behind on the right. Through one output: "Recorded with the Doubler. Through one output the two copies play together: thicker, not wider." |
 | Lower zone tab | **Song mixer**. Levels of the recorded song. What the band hears live is on the Mixes tab. X |
 | Anything locked | (name). Not while recording: press Space or Stop first |
@@ -812,9 +832,9 @@ Revision 2. Most of stage 4 is presentation of things the engine already does; t
 | 2 | Record take choosing band take or armed tracks, with its label; the **1 left out** sign in toolbar, shell and empty song | studio-features |
 | 3 | Band folder: one row per instrument, its dry or MIDI copy folded behind Dry / MIDI; "Not in Take n" rows; Hear dry | studio-features |
 | 4 | A take remembers it was recorded doubled; kind line and one-output help line | studio-features, plugin-host |
-| 5 | Every song gets a Song master, pinned at the foot (if the owner agrees) | studio-features |
-| 6 | Recorded tracks keep the player's Main mix level and pan from the moment of recording (if the owner agrees, open question 5) | studio-features, audio-engine |
-| 7 | Level, M and S stay live while recording (if the owner agrees) | studio-features, audio-engine; architect to review |
+| 5 | Every song gets a Song master, pinned at the foot (decided, open question 3) | studio-features |
+| 6 | Wet tracks (and the wet audio of a MIDI instrument) keep the player's Main mix level and pan from the moment of recording and stop following the live mix; dry tracks are recorded at 0 dB and centre and take neither; migration gives existing wet tracks today's values; the inspector's "Recorded at ..." row (decided, open question 5; revision 2c) | studio-features, audio-engine; architect to review the migration |
+| 7 | Level, pan, M and S stay live while recording; arm, effects, tools and song changes lock (decided, open question 6) | studio-features, audio-engine; architect to review |
 | 8 | Effects panel into the lower zone; Song mixer strips without arm or monitor buttons, no strip for MIDI tracks | studio-features |
 | 9 | Placing a song file on a lane; marker drag and click-to-go; Auto grid; typed counter | studio-features |
 
@@ -826,17 +846,17 @@ Left out of stage 4 (not drawn): input monitoring, Range / Pencil / Eraser tools
 
 ## 18. Open questions for the owner
 
-Revision 2. Each has a recommended answer. Settled since the first draft: the Effects tab's key is D (built in 3e); double-click on an audio clip selects it and shows it in the inspector (no audio editor in stage 4); only Read automation, no modes, in stage 4; the smallest window is 1240, not 1100.
+Revision 2c: all answered. Each question keeps its recommendation and the owner's answer, so the reasoning stays on record. Settled before revision 2: the Effects tab's key is D (built in 3e); double-click on an audio clip selects it and shows it in the inspector (no audio editor in stage 4); only Read automation, no modes, in stage 4; the smallest window is 1240, not 1100.
 
-1. **A track's level in two places.** The one-home rule would put the level only on the Song mixer strip. Every DAW shows it on the track header too, and the Studio is mostly used with the mixer closed. **Recommended:** the level (with M and S) on both header and strip, the same value, as the one exception, like the Main mix level in a player's Stage header. Pan, effects, sends and output stay on the strip only.
-2. **Dry and MIDI copies folded** (redesign-status decision 3). **Recommended:** folded behind a small Dry / MIDI button on the wet track, so a beginner sees one row per instrument; the expert opens the ones they want, and the inspector says what each copy is.
-3. **Every song gets a Song master** (decision 4). **Recommended:** yes, made with the song and pinned at the foot; it costs nothing when its fader sits at 0 dB.
-4. **One record button that says its target.** **Recommended:** one button, "Band" or "n tracks", rather than two buttons (Record take and Record armed). Arming a track is the act that changes it, and the label shows the change before anyone presses.
-5. **Recordings follow the player's live Main mix level and pan.** Today a recorded track plays at the player's current Main mix level and pan times its own. Turn someone down in the room tonight and last week's song changes too. **Recommended:** copy the level and pan into the new tracks when they are recorded and stop following (studio-features, audio-engine). Until that is built the inspector says it ("Also follows Yash's Main mix level: −3.0 dB · Mixes ›"). On migration, existing songs take today's values, so nothing jumps.
-6. **What stays live while recording.** **Recommended:** level, pan, M and S stay live (they change what is heard, not what is recorded); arm, effects, tools and song changes lock. Engineering to confirm it is safe.
-7. **One side panel at a time below 1300 px.** **Recommended:** yes; at 1240 opening the browser closes the inspector.
-8. **Where "doubled" shows.** **Recommended:** the word "doubled" in the kind line always (a fact about the take), "pan doubled" where its pan would be, and the sentence "Recorded with the Doubler. Through one output the two copies play together: thicker, not wider." only when the Main mix plays through one output.
-9. **Return** is always "go to start"; renaming is by double-click or the menu, so a drummer pressing Return never lands in a text field. **Recommended:** keep.
-10. **Click in the upper half of an empty lane moves the playhead** (today double-click). **Recommended:** keep, as Pro Tools and Logic do.
-11. **Armed is a red R.** **Recommended:** keep the red R and the red Record label "n tracks"; the row turns red only while recording.
-12. **Header width 268 px.** With pan gone, 268 gives the level fader its length. **Recommended:** keep 268.
+1. **A track's level in two places.** The one-home rule would put the level only on the Song mixer strip. Every DAW shows it on the track header too, and the Studio is mostly used with the mixer closed. **Recommended:** the level (with M and S) on both header and strip, the same value, as the one exception, like the Main mix level in a player's Stage header. Pan, effects, sends and output stay on the strip only. **Decided (owner, 2026-12-13):** yes, header and Song mixer strip.
+2. **Dry and MIDI copies folded** (redesign-status decision 3). **Recommended:** folded behind a small Dry / MIDI button on the wet track, so a beginner sees one row per instrument; the expert opens the ones they want, and the inspector says what each copy is. **Decided (owner, 2026-12-13):** yes, folded by default.
+3. **Every song gets a Song master** (decision 4). **Recommended:** yes, made with the song and pinned at the foot; it costs nothing when its fader sits at 0 dB. **Decided (owner, 2026-12-13):** as recommended.
+4. **One record button that says its target.** **Recommended:** one button, "Band" or "n tracks", rather than two buttons (Record take and Record armed). Arming a track is the act that changes it, and the label shows the change before anyone presses. **Decided (owner, 2026-12-13):** as recommended.
+5. **Recordings follow the player's live Main mix level and pan.** Today a recorded track plays at the player's current Main mix level and pan times its own. Turn someone down in the room tonight and last week's song changes too. **Recommended:** copy the level and pan into the new tracks when they are recorded and stop following; on migration, existing songs take today's values, so nothing jumps. **Decided (owner, 2026-12-13):** "the 'wet' track should, the 'dry' track shouldn't". The designer's reading, which the owner may correct: a wet track (and the wet audio of a MIDI drum or keys instrument) takes the player's Main mix level and pan at the moment it is recorded and no longer follows the live mix; a dry track takes neither and is the plain input at 0 dB and centre, ready to be used again later; existing wet tracks are given today's values on migration. The inspector reads "Recorded at Yash's Main mix level, −3.0 dB" on wet tracks and shows no such row on dry ones; the interim "Also follows ... Mixes ›" row and the "changes it too" sentence are gone. **Needs work: studio-features + audio-engine.** Two points the answer does not settle are in revision 2c (existing dry tracks, MIDI tracks).
+6. **What stays live while recording.** **Recommended:** level, pan, M and S stay live (they change what is heard, not what is recorded); arm, effects, tools and song changes lock. Engineering to confirm it is safe. **Decided (owner, 2026-12-13):** as recommended.
+7. **One side panel at a time below 1300 px.** **Recommended:** yes; at 1240 opening the browser closes the inspector. **Decided (owner, 2026-12-13):** as recommended.
+8. **Where "doubled" shows.** **Recommended:** the word "doubled" in the kind line always (a fact about the take), "pan doubled" where its pan would be, and the sentence "Recorded with the Doubler. Through one output the two copies play together: thicker, not wider." only when the Main mix plays through one output. **Decided (owner, 2026-12-13):** as recommended.
+9. **Return** is always "go to start"; renaming is by double-click or the menu, so a drummer pressing Return never lands in a text field. **Recommended:** keep. **Decided (owner, 2026-12-13):** keep.
+10. **Click in the upper half of an empty lane moves the playhead** (today double-click). **Recommended:** keep, as Pro Tools and Logic do. **Decided (owner, 2026-12-13):** keep.
+11. **Armed is a red R.** **Recommended:** keep the red R and the red Record label "n tracks"; the row turns red only while recording. **Decided (owner, 2026-12-13):** keep.
+12. **Header width 268 px.** With pan gone, 268 gives the level fader its length. **Recommended:** keep 268. **Decided (owner, 2026-12-13):** keep 268.

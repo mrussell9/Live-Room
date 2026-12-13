@@ -28,6 +28,10 @@ Pictures: `Design/previews/stage4/mixer-1440.png`, `mixer-1240.png`, `effects-14
 
 Strip scale signed ("+12 +6 0 −6 −12"); a dim "dB" / "peak" caption over the read-outs and the value without its unit, so "−12.0" fits; Output hidden by default; the plate's player line never cut, and shared instrument names plated "Vocals · Yash" / "Vocals · Mason"; the folder strip named "Full band takes"; fader help "How loud Yash's vocals play in the song. Yash's level on the Mixes tab changes it too."; the Song mixer tab's help "Song mixer. Levels of the recorded song. What the band hears live is on the Mixes tab." and the Mixes tab's faders "What Yash hears live. The recorded song's levels are in the Studio's Song mixer."; one set of zone heights (section 1); colours on the Appearance page (section 7). A doubled recording's strip pan reads "doubled" and is not used, as in the Mixes tab.
 
+### Revision 2c (2026-12-13): the owner's answers
+
+The owner answered the open questions of section 11 and of `05-studio.md` section 18; each is marked **Decided (owner, 2026-12-13)**. Here they change one thing: a wet recording now keeps the player's Main mix level and pan it was made at and stops following the Mixes tab (a dry one takes neither; the designer's reading of the owner's words, in `05-studio.md` revision 2c). So the fader's help no longer says "Yash's level on the Mixes tab changes it too." (section 2; `mixer-1440.png` and `mixer-1240.png` re-rendered). The fader is still the track's own level, on top of the recorded one.
+
 ### Status of every control
 
 | Area | Control | Status |
@@ -148,7 +152,7 @@ Widths: 84 px (track and folder), 100 px (bus, Song master). The plate's player 
 | Pan | | Drag, Shift-drag, double-click centre. The strip is pan's one home in the Studio | "**Pan** Left or right. Double-click centre." |
 | M | Mute | Option-click: all | "**Mute** Silences this track in the song. M" |
 | S | Solo | Cmd-click: only this one. Option-click: all | "**Solo** Hear only the soloed tracks. S · ⌘ Click only this" |
-| Fader | | Drag, Shift-drag fine, double-click 0 dB, scroll 0.5 dB | "**Vocals · Yash level** How loud Yash's vocals play in the song. Yash's level on the Mixes tab changes it too." While dragging: the value |
+| Fader | | Drag, Shift-drag fine, double-click 0 dB, scroll 0.5 dB | "**Vocals · Yash level** How loud Yash's vocals play in the song." While dragging: the value |
 | Fader value | Type; Return accepts, Escape cancels | | "**Level** Click to type a value in dB." |
 | Automation light | Show this track's level automation on the timeline (same as A) | | "**Automated** The level follows a line drawn on the timeline. Moving the fader has no lasting effect while it does." |
 | Clip light | Clear | Option-click: clear all | "**Clipped** This track went over 0 dB. Click to clear · ⌥ Click clear all" |
@@ -467,12 +471,12 @@ Revision 2: the full list is the status table at the top. In short, for studio-f
 
 ## 11. Open questions for the owner
 
-Revision 2. Each has a recommended answer. Settled since the first draft: D for Effects (built in 3e); a MIDI track has no strip (it plays through its player's plugin); sends follow the fader (the engine sends after the track's level); the Song master question moved to `05-studio.md` open question 3; Narrow strips, plugin settings inside a device and export formats are left out of stage 4.
+Revision 2c: all answered. Each keeps its recommendation and the owner's answer. Settled before revision 2: D for Effects (built in 3e); a MIDI track has no strip (it plays through its player's plugin); sends follow the fader (the engine sends after the track's level); the Song master question moved to `05-studio.md` open question 3; Narrow strips, plugin settings inside a device and export formats are left out of stage 4.
 
-1. **Name at the bottom of the strip.** The shared strip puts the name plate at the bottom, by the fader, with a thin colour row at the top. **Recommended:** keep, as Pro Tools and Logic do.
-2. **Settings: a Studio page or Appearance?** **Recommended:** Appearance, as the direction says; one fewer page, and colours are appearance. Section 7 is written that way.
-3. **Fader top +12 dB** (today +6 in the Song mixer). **Recommended:** +12, the shared strip's, as Logic; the scale makes 0 dB plain.
-4. **Folder strips.** A folder's strip has M, S and a meter of the loudest track inside, no fader. **Recommended:** keep it without a fader in stage 4; a folder fader that moves its tracks together is new function for later.
-5. **Hi-hat pedal lane.** Which way up is "open" for your pedal, and does it send a steady stream? (`Tests/hat_record.py` still to be run.) **Recommended:** draw it as today until that test is run.
-6. **Default height on small windows.** **Recommended, and now written in section 1:** the larger of 258 px and 40 % of the window (about 280 px at 660, as in `mixer-1240.png`).
-7. **Song mixer and the Mixes tab.** Both are mixers. **Recommended:** keep the names exactly "Song mixer" (the recorded song's playback) and "Mixes" (who hears what live), and the inspector's reading of the player's Main mix level links to the Mixes tab, so the two never look like one thing.
+1. **Name at the bottom of the strip.** The shared strip puts the name plate at the bottom, by the fader, with a thin colour row at the top. **Recommended:** keep, as Pro Tools and Logic do. **Decided (owner, 2026-12-13):** keep.
+2. **Settings: a Studio page or Appearance?** **Recommended:** Appearance, as the direction says; one fewer page, and colours are appearance. Section 7 is written that way. **Decided (owner, 2026-12-13):** Appearance.
+3. **Fader top +12 dB** (today +6 in the Song mixer). **Recommended:** +12, the shared strip's, as Logic; the scale makes 0 dB plain. **Decided (owner, 2026-12-13):** +12 dB.
+4. **Folder strips.** A folder's strip has M, S and a meter of the loudest track inside, no fader. **Recommended:** keep it without a fader in stage 4; a folder fader that moves its tracks together is new function for later. **Decided (owner, 2026-12-13):** no folder fader in stage 4.
+5. **Hi-hat pedal lane.** Which way up is "open" for your pedal, and does it send a steady stream? (`Tests/hat_record.py` still to be run.) **Recommended:** draw it as today until that test is run. **Decided (owner, 2026-12-13):** as today until `Tests/hat_record.py` is run; the pedal's direction is still to be found by that test.
+6. **Default height on small windows.** **Recommended, and written in section 1:** the larger of 258 px and 40 % of the window (about 280 px at 660, as in `mixer-1240.png`). **Decided (owner, 2026-12-13):** as recommended.
+7. **Song mixer and the Mixes tab.** Both are mixers. **Recommended:** keep the names exactly "Song mixer" (the recorded song's playback) and "Mixes" (who hears what live), and the inspector's reading of the player's Main mix level links to the Mixes tab, so the two never look like one thing. **Decided (owner, 2026-12-13):** keep the names. The link is gone with `05-studio.md` open question 5: a wet recording now keeps the level it was made at, so the inspector reads "Recorded at Yash's Main mix level, −3.0 dB" with no Mixes › link, and the Song mixer and the Mixes tab no longer act on each other.

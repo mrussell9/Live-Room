@@ -767,7 +767,7 @@ def inspector():
              '<div class="st-rd"><label>Effects</label>NBandEQ</div>'
              '<div class="st-rd"><label>Plays into</label>Song master</div>'
              '<div class="st-rd"><label>Sends</label>Reverb &#8722;14.5 dB</div>'
-             '<div class="st-sent">Also follows Yash&rsquo;s Main mix level: &#8722;3.0 dB <span class="lr-btn" style="height:18px;padding:0 5px;font-size:12px">Mixes &#8250;</span></div>'
+             '<div class="st-sent">Recorded at Yash&rsquo;s Main mix level, &#8722;3.0 dB</div>'
              '<div class="st-links"><span class="lr-btn">Song mixer %s</span><span class="lr-btn">Effects %s</span></div></div>' % (key('X'), key('D')))
     s.append('<div class="lr-section"><div class="lr-row"><label style="flex-basis:52px">Colour</label><span class="st-sw"><i style="--c:var(--lr-id-drums)"></i><i class="is-on" style="--c:var(--lr-id-guitar)"></i><i style="--c:var(--lr-id-bass)"></i><i style="--c:var(--lr-id-keys)"></i><i style="--c:var(--lr-id-vocals)"></i><i style="--c:var(--lr-id-other)"></i></span><span class="st-mini is-on" style="margin-left:auto">Auto</span></div></div>')
     s.append('<div class="lr-section" style="border-top:1px solid var(--lr-line)"><div class="lr-section__title"><span class="lr-chev lr-chev--open"></span>Clip<span class="st-count">Take 3</span></div>'
@@ -837,7 +837,7 @@ def screen_mixer(w=1440, h=900):
     lanes_w = w - 268 - 10
     arr = arrange(tracks, v, lanes_w, 17.5, loop=(37, 45, True), pinned=master(), scroll=(0, .9), vscroll=(0, .5), n='13 tracks')
     body = '<div class="st-centre">' + arr + lowerzone('Song mixer', lz_h, '<span class="lr-t3">7 tracks, 1 bus</span>', mixer_body(lz_h - 40, narrow), '' if narrow else MIXRIGHT) + '</div>'
-    hl = helpline('Vocals &middot; Yash level', 'How loud Yash&rsquo;s vocals play in the song. Yash&rsquo;s level on the Mixes tab changes it too.', ['|Drag|change', '&#8679;|Drag|fine', '|Double-click|0 dB', '|Click the number|type'])
+    hl = helpline('Vocals &middot; Yash level', 'How loud Yash&rsquo;s vocals play in the song.', ['|Drag|change', '&#8679;|Drag|fine', '|Double-click|0 dB', '|Click the number|type'])
     return screen(body, toolbar('play', lz=True, narrow=narrow, leftout='1 left out'), hl, w=w, h=h, narrow=narrow, sid='mixer-%d' % w)
 
 def screen_effects(w=1440, h=900):
