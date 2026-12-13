@@ -1,7 +1,7 @@
 // Tests/amp_transpose.py builds and runs this: Neural Amp Modeler's Transpose (amp::Transposer, Source/AmpTranspose.h,
 // docs/nam-plan.md 5c) alone. A program of its own: no Live Room, no JUCE, no audio device, no sound. It makes its own
-// signals (sines; plucked strings, chords and a muted riff by Karplus-Strong, the very ones docs/transpose-design-check.py
-// makes, random numbers and all), runs them through the transposer and prints what it measured, one JSON row a line.
+// signals (sines; plucked strings, chords and a muted riff by Karplus-Strong, the very ones the design check made
+// (`git show ce8bf06:docs/transpose-design-check.py`; what it printed is DESIGN_CHECK in amp_transpose.py), random numbers and all), runs them through the transposer and prints what it measured, one JSON row a line.
 // What the figures must be is in amp_transpose.py.
 //
 //   amp_transpose measure               every measurement of 5c.9.1
@@ -118,7 +118,7 @@ struct Lcg
 };
 
 //==============================================================================
-// the signals, as docs/transpose-design-check.py makes them
+// the signals, as the design check made them (git show ce8bf06:docs/transpose-design-check.py)
 std::vector<double> string (double f, int n, uint32_t seed, double keep)
 {
     PyRandom rnd (seed);

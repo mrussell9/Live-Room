@@ -1,8 +1,8 @@
 # Neural Amp Modeler's Transpose alone (docs/nam-plan.md 5c.9.1): amp::Transposer, Source/AmpTranspose.h, in a small
 # program of its own (Tests/amp_transpose.cpp) built here with clang++, as Tests/amp_heap.py builds its own. No test
 # copy of Live Room, no audio device, NO SOUND: nothing is played. The program makes its signals (sines; plucked
-# strings, chords and a muted riff by Karplus-Strong, the same ones docs/transpose-design-check.py makes, random
-# numbers and all), runs them through the transposer in pieces of 1, 32, 64 and of every length from 1 to 64, and
+# strings, chords and a muted riff by Karplus-Strong, the same ones the design check made, random
+# numbers and all; the design check is no longer in docs/: `git show ce8bf06:docs/transpose-design-check.py`), runs them through the transposer in pieces of 1, 32, 64 and of every length from 1 to 64, and
 # prints what it measured. This file holds what the figures must be, and the design check's own figures (kept below
 # as that script printed them, 2026-12-12) to put beside them.
 #
@@ -35,7 +35,9 @@ def check(what, ok, detail=''):
 def told(what, detail=''):
     print('  --    ' + what + ((' | ' + str(detail)) if detail != '' else '')); sys.stdout.flush()
 
-# What docs/transpose-design-check.py printed (sine, pluck, chord, riff), 2026-12-12: the plan's figures come from it.
+# What the design check printed (sine, pluck, chord, riff), 2026-12-12: the plan's figures come from it. The check
+# itself (the method in plain Python) has left docs/ and is in git: `git show ce8bf06:docs/transpose-design-check.py`.
+# DESIGN_CHECK holds what it printed, so nothing here needs it run again.
 DESIGN_CHECK = '''
 sine   82.4 Hz -12 st:  +0.00 cents, clean  83.8 dB, delay  2.49..14.62 ms mean  8.59, splices/s  41.7, worst match 1.000, searches 59
 sine   82.4 Hz  -5 st:  +0.00 cents, clean  96.9 dB, delay  1.50..13.63 ms mean  7.54, splices/s  20.0, worst match 1.000, searches 35
@@ -307,7 +309,7 @@ if __name__ == '__main__':
     for r in by('rates'):
         check('%d Hz, sine 110 at %+d' % (r['rate'], r['st']), abs(r['cents']) <= 3.0 and r['finite'] == 1, '%+.2f cents, clean %.1f dB, nearest %.1f samples, farthest %.2f ms' % (r['cents'], r['clean'], r['nearest'], r['farthestMs']))
 
-    print('\nBeside the design check (docs/transpose-design-check.py, plain Python in doubles; the same signals, step 8 as each row says)')
+    print('\nBeside the design check (git show ce8bf06:docs/transpose-design-check.py, plain Python in doubles; what it printed is kept here; the same signals, step 8 as each row says)')
     mine = {}
     for r in measured:
         mine[(r['test'], r['what'] if r['test'] in ('chord', 'riff') else r['f'], r['st'], r['lmax'], r['attack'])] = r

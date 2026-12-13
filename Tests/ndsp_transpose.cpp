@@ -88,7 +88,7 @@ struct Rig
     void silence (double secs) { run (Sig ((size_t) (secs * FS), 0.0f)); }
 };
 
-// ---- the made-up signals (the same kinds as docs/transpose-design-check.py) ----
+// ---- the made-up signals (the same kinds as the design check's: git show ce8bf06:docs/transpose-design-check.py) ----
 static Sig karplus (double f, int n, double loop, unsigned seed)
 {
     std::mt19937 r (seed); std::uniform_real_distribution<double> u (-1, 1);

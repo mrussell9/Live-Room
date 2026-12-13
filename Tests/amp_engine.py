@@ -277,9 +277,13 @@ def main():
         check('no latency reported in any of them', all(x['latency'] == 0 for x in w), [x['latency'] for x in w])
         check('however the samples are cut into blocks, the tap stands in the same place at the end, to the last bit',
               len({x['delay'] for x in w[:3]}) == 1 and len({x['delay'] for x in w[3:]}) == 1 and all(x['delay'] > 16 for x in w), ', '.join('%.4f' % x['delay'] for x in w))
-        for key, what, most in (('changedClean', 'with no amp sound', 1.1), ('changedThroughAnAmp', 'through an amp sound', 1.6)):
+        # The click rule is the first of these two lines, with no amp sound: the shifter's own doing, limit 1.1. The second,
+        # through an amp sound, is only a coarse guard at 2.0 (docs/nam-plan.md 5c.12, "The click limit"): the made-up amp
+        # sound's own answer to a pitch that moves reaches 1.7 times with no shifter in the path at all, depending on
+        # where in the tone the change falls. If the second fails while the first passes, it is the amp sound, not the shifter.
+        for key, what, most, rule in (('changedClean', 'with no amp sound', 1.1, 'no click'), ('changedThroughAnAmp', 'through an amp sound', 2.0, 'a coarse guard, the click rule is the line above')):
             c = t[key]
-            check('changed 13 times while a tone plays (to and from 0, between shifts, across 0, -12 to +12 at once), %s: no click (no step larger than %.1f times the steady tone\'s either side)' % (what, most),
+            check('changed 13 times while a tone plays (to and from 0, between shifts, across 0, -12 to +12 at once), %s: %s (no step larger than %.1f times the steady tone\'s either side)' % (what, rule, most),
                   len(c['changes']) == 13 and c['worstStepRatio'] <= most and c['finite'] and c['badBlocks'] == 0 and c['heapCalls'] == 0,
                   'worst %.2f times (%s)' % (c['worstStepRatio'], ', '.join('%+d %.2f' % (x['to'], x['stepRatio']) for x in c['changes'])))
         check('at -2 the settings hold transpose="-2.00" after output, and come back byte for byte through another amp',
