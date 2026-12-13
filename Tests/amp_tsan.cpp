@@ -46,9 +46,10 @@ bool settle (amp::Processor& p)
 
 int threads (const File& made, double seconds)
 {
-    const auto folder = made.getSiblingFile ("tsan-library");
-    folder.deleteRecursively();
-    amp::Library library (folder);
+    // (a folder of its own: a library keeps its pedals beside its own folder, and `offline` has its library beside `made`)
+    const auto home = made.getSiblingFile ("threads");
+    home.deleteRecursively();
+    amp::Library library (home.getChildFile ("library"));
     library.setRoomLimitForTest (1.0e9);
 
     const auto a = library.addNow (made.getChildFile ("a2.nam"), "One");
