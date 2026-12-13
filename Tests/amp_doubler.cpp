@@ -1,7 +1,8 @@
 // Tests/amp_doubler.py builds and runs this: Neural Amp Modeler's Doubler (amp::Doubler, Source/AmpDoubler.h,
 // docs/nam-plan.md 5e) alone. A program of its own: no Live Room, no JUCE, no audio device, no sound. It makes its own
-// signals (sines; plucked strings, chords and a muted riff by Karplus-Strong; random numbers), runs them through the
-// doubler and prints what it measures, one JSON object a line. What the figures must be is in amp_doubler.py.
+// signals (sines; plucked strings, chords and a muted riff by Karplus-Strong; a second kind of string made of partials;
+// random numbers), runs them through the doubler and prints what it measures, one JSON object a line. What the figures
+// must be is in amp_doubler.py.
 //
 // The doubler takes two sounds: `played`, the amp's finished sound, which it copies, and `heard`, the player's sound
 // before anything has driven it, in which it looks for struck notes. Here `played` is the made-up playing through a
@@ -540,6 +541,185 @@ void theAttacks()
     quiet ("silence", Sig ((size_t) (10.0 * FS), 0.0f), 10.0);
 }
 
+//==============================================================================
+// Harder made-up playing (docs/nam-plan.md 5e section 14, step D1d). TOLD, NOT CHECKED, but for the low notes with a
+// sharp edge: the detector's constants stay free to move when a real guitar has been played through it. No recording is
+// read here either.
+
+/** The second kind of made-up string, written for the real-time review of the Doubler (5e 14) and taken from it as it
+    was: a sum of partials as a pickup sees a plucked string. Their sizes fall as one over the number, with the notches
+    of where the string is plucked and where the pickup stands; each is a little sharp of a whole multiple, as on a
+    stiff string; the high ones die sooner (`bright`: 0.3 dull, 1 middling, 3 bright). It begins at once, with no burst
+    of noise, and keeps its top far longer than the Karplus-Strong string above. `mute`: how many times sooner all of
+    it dies. Not a guitar either. */
+std::vector<double> string2 (double f0, int n, uint32_t seed, double bright, double mute = 1.0)
+{
+    Lcg r (seed * 7919u + 3u); std::vector<double> out ((size_t) n, 0.0);
+    const double pluck = 0.10 + 0.06 * (0.5 + 0.5 * (double) r.unit()), pick = 0.18 + 0.05 * (double) r.unit(), stiff = 4.0e-5 + 6.0e-5 * (0.5 + 0.5 * (double) r.unit());
+    for (int k = 1; k <= 60; ++k)
+    {
+        const double f = k * f0 * std::sqrt (1.0 + stiff * k * k); if (f > 14000.0) break;
+        const double w = twoPi * f / FS, dies = std::exp (-mute * (0.6 + 0.004 / bright * k * k) / FS);
+        double size = std::sin (k * 3.14159265 * pluck) * std::sin (k * 3.14159265 * pick) / k, turn = 0.0;
+        for (int i = 0; i < n; ++i) { out[(size_t) i] += size * std::sin (turn); turn += w; size *= dies; }
+    }
+    double most = 0; for (const double v : out) most = std::max (most, std::fabs (v));
+    for (auto& v : out) v *= 0.7 / most;
+    return out;
+}
+
+struct Piece { std::vector<double> x; std::vector<long> hits; long window = 96; };
+
+/** A muted riff of the second kind: the riff above, 48 hits, each string dying forty times sooner. */
+Piece riff2 (double bright)
+{
+    Piece p; long at = 0; const int step = 6000; uint32_t seed = 300;
+    const std::vector<double>* seq[] = { &chordE5, &chordE5, &chordE5, &chordE5, &chordA5, &chordA5, &chordD5, &chordD5 };
+    for (int rep = 0; rep < 3; ++rep)
+        for (const auto* c : seq)
+            for (int h = 0; h < 2; ++h, at += step)
+            {
+                p.hits.push_back (at);
+                for (const double f : *c) add (p.x, at, string2 (f, step, seed++, bright, 40.0), 1.0 / 3.0, 48);
+            }
+    return p;
+}
+/** Strums of the second kind: the chords above, each ringing until the next is struck, the strings `apartMs` apart. A
+    strum is found if an attack is taken from 1 ms before its first string to 75 ms after. */
+Piece strums2 (double bright, double apartMs)
+{
+    Piece p; long at = 0; const long beat = (long) (0.6 * FS); p.window = (long) (0.075 * FS); uint32_t seed = 100;
+    const std::vector<double>* seq[] = { &openE, &openA, &openD, &openG };
+    for (const auto* c : seq)
+        for (int s = 0; s < 4; ++s, at += beat)
+        {
+            p.hits.push_back (at);
+            for (size_t k = 0; k < c->size(); ++k)
+            {
+                const size_t which = s % 2 == 0 ? k : c->size() - 1 - k;
+                add (p.x, at + (long) ((double) k * apartMs * 0.001 * FS), string2 ((*c)[which], (int) (s == 3 ? 2 * beat : beat + 480), seed++, bright), (s % 2 == 0 ? 0.6 : 0.45) / (double) c->size() * 2.0, 480);
+            }
+        }
+    return p;
+}
+/** Single notes every 400 ms: each left ringing under the next two, or stopped as the next begins. Found within 10 ms. */
+Piece notes2 (double bright, bool ringingOn)
+{
+    Piece p; p.window = 480; uint32_t seed = 500;
+    const double notes[] = { 110.0, 146.83, 196.0, 164.81, 246.94, 220.0, 329.63, 196.0 };
+    for (int k = 0; k < 24; ++k)
+    {
+        const long at = (long) (k * 0.4 * FS); p.hits.push_back (at);
+        add (p.x, at, string2 (notes[k % 8], (int) ((ringingOn ? 1.2 : 0.4) * FS), seed++, bright), 0.4, 480);
+    }
+    return p;
+}
+/** Seven chords of the second kind, each struck once (its strings 12 ms apart) and held 8 s. */
+Piece held2 (double bright)
+{
+    Piece p; p.window = (long) (0.075 * FS); uint32_t seed = 900; long at = 0;
+    const std::vector<double>* held[] = { &openE, &openA, &openD, &openG, &chordE5, &chordA5, &chordD5 };
+    for (const auto* c : held)
+    {
+        p.hits.push_back (at);
+        for (size_t k = 0; k < c->size(); ++k) add (p.x, at + (long) ((double) k * 0.012 * FS), string2 ((*c)[k], (int) (8.0 * FS) - 4800, seed++, bright), 0.2, 2400);
+        at += (long) (8.0 * FS);
+    }
+    return p;
+}
+
+/** A made-up pickup and cable: one resonance at 4 kHz and 12 dB an octave above it, at half the level. The second kind
+    of string has partials to 14 kHz, which no pickup gives; hiss is added after this, where an input's hiss comes in. */
+Sig throughAMadeUpPickup (const Sig& x)
+{
+    const double w0 = twoPi * 4000.0 / FS, al = std::sin (w0) / 4.0, c = std::cos (w0), a0 = 1.0 + al;
+    const double b0 = (1.0 - c) / 2.0 / a0, b1 = (1.0 - c) / a0, a1 = -2.0 * c / a0, a2 = (1.0 - al) / a0;
+    Sig y (x.size()); double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (size_t i = 0; i < x.size(); ++i) { const double v = b0 * x[i] + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = (float) (0.5 * v); }
+    return y;
+}
+
+/** What is heard: the playing at `level`, through the made-up pickup or not, with hiss (every sample by chance between
+    plus and minus `hiss`) under it. */
+Sig heardOf (const std::vector<double>& x, double level, float hiss, bool pickup, size_t tail = 24000)
+{
+    Sig h (x.size() + tail, 0.0f);
+    for (size_t i = 0; i < x.size(); ++i) h[i] = (float) (level * x[i]);
+    if (pickup) h = throughAMadeUpPickup (h);
+    if (hiss > 0.0f) { Lcg r (77); for (auto& v : h) v += hiss * r.unit(); }
+    return h;
+}
+long takenAfterTheFirst (const Sig& x) { const auto r = run (x, x, { { 0, true, 6.0f } }, 64); return r.events.empty() ? 0 : (long) r.events.size() - 1; }
+
+void harderPlaying()
+{
+    const std::pair<const char*, double> kinds[] = { { "dull", 0.3 }, { "middling", 1.0 }, { "bright", 3.0 } };
+    const char* names[] = { "a muted riff, eight hits a second", "strums, the strings 12 ms apart", "strums, the strings 3 ms apart", "single notes, each ringing on under the next two", "single notes, each stopped as the next begins", "seven chords held 8 s each" };
+    std::vector<Piece> pieces;      // (six of each kind)
+    for (const auto& k : kinds) { pieces.push_back (riff2 (k.second)); pieces.push_back (strums2 (k.second, 12.0)); pieces.push_back (strums2 (k.second, 3.0)); pieces.push_back (notes2 (k.second, true)); pieces.push_back (notes2 (k.second, false)); pieces.push_back (held2 (k.second)); }
+
+    // the second kind of string, bare and through the made-up pickup, as it comes and at a tenth, with hiss under it
+    for (const int pickup : { 0, 1 })
+        for (const auto& lh : { std::pair<double, float> { 1.0, 0.0f }, { 1.0, 0.0003f }, { 1.0, 0.001f }, { 0.1, 0.0f }, { 0.1, 0.0003f }, { 0.1, 0.001f } })
+            for (int w = 0; w < 6; ++w)
+                for (int k = 0; k < 3; ++k)
+                {
+                    const Piece& p = pieces[(size_t) (k * 6 + w)];
+                    const Sig h = heardOf (p.x, lh.first, lh.second, pickup != 0);
+                    const auto r = run (h, h, { { 0, true, 6.0f } }, 1, FS, true);
+                    const auto f = match (r.events, p.hits, p.window);
+                    std::printf ("{\"test\":\"second\",\"what\":\"%s\",\"kind\":\"%s\",\"pickup\":%d,\"level\":%g,\"hiss\":%g,\"largest\":%.5f,\"hits\":%zu,\"found\":%d,\"within2ms\":%d,\"extra\":%d}\n",
+                                 names[w], kinds[k].first, pickup, lh.first, (double) lh.second, (double) largestOf (h, 0, (long) h.size()), p.hits.size(), f.found, f.within, f.extra);
+                }
+
+    // the level at which soft playing is lost: the test's own riff struck softly and dully, and the second kind's dull strings
+    for (const double level : { 1.0, 0.1, 0.03, 0.01, 0.003, 0.001, 0.0003 })
+    {
+        const auto tell = [level] (const char* what, const Sig& h, const std::vector<long>& hits, long window)
+        {
+            const auto r = run (h, h, { { 0, true, 6.0f } }, 1, FS, true);
+            const auto f = match (r.events, hits, window);
+            std::printf ("{\"test\":\"lost\",\"what\":\"%s\",\"level\":%g,\"largest\":%.6f,\"hits\":%zu,\"found\":%d,\"extra\":%d}\n", what, level, (double) largestOf (h, 0, (long) h.size()), hits.size(), f.found, f.extra);
+        };
+        tell ("the test's riff as it comes", heardOf (riff(), level, 0.0f, false), riffHits(), 96);
+        tell ("the test's riff, every string struck softly: dulled above 500 Hz, coming up over 2 ms", heardOf (softRiff (500.0, 2.0), level, 0.0f, false), riffHits(), 240);
+        tell ("the second kind, dull: the muted riff", heardOf (pieces[0].x, level, 0.0f, false), pieces[0].hits, pieces[0].window);
+        tell ("the second kind, dull: single notes ringing on", heardOf (pieces[3].x, level, 0.0f, false), pieces[3].hits, pieces[3].window);
+    }
+
+    // low notes with one sharp edge in each turn of the wave, 20 s each: CHECKED from 41.2 Hz up (5e 14)
+    for (const double hz : { 30.87, 36.71, 41.2, 46.25, 55.0, 61.74, 82.41, 110.0, 196.0 })
+    {
+        Sig saw ((size_t) (20.0 * FS)), click (saw.size(), 0.0f); double turn = 0;
+        for (size_t i = 0; i < saw.size(); ++i) { saw[i] = (float) (0.3 * (2.0 * turn - 1.0)); turn += hz / FS; if (turn >= 1.0) { turn -= 1.0; click[i] = 0.3f; } }
+        std::printf ("{\"test\":\"edge\",\"what\":\"a sawtooth\",\"hz\":%.2f,\"seconds\":20,\"after\":%ld}\n", hz, takenAfterTheFirst (saw));
+        std::printf ("{\"test\":\"edge\",\"what\":\"one click in each turn\",\"hz\":%.2f,\"seconds\":20,\"after\":%ld}\n", hz, takenAfterTheFirst (click));
+    }
+
+    // a chord held 8 s whose strings then end dead, each in one sample, 12 ms after one another (no hand does that; a
+    // gate or a dropout before the amp could): what is taken at the ends
+    {
+        std::vector<double> x; uint32_t seed = 900;
+        for (size_t k = 0; k < openE.size(); ++k) add (x, (long) ((double) k * 0.012 * FS), string (openE[k], (int) (8.0 * FS), seed++, 0.9975), 0.2);
+        Sig h = bareOf (x, x.size() + 48000); for (auto& v : h) v *= 0.3f;
+        const auto r = run (h, h, { { 0, true, 6.0f } }, 64);
+        long atTheEnds = 0; for (const auto& e : r.events) atTheEnds += e.at >= (long) (7.9 * FS);
+        std::printf ("{\"test\":\"dead\",\"taken\":%zu,\"atTheEnds\":%ld}\n", r.events.size(), atTheEnds);
+    }
+
+    // noise in a narrow band (a resonance on random numbers), 10 s each at a level of 0.1
+    for (const double centre : { 500.0, 2000.0, 5000.0 })
+        for (const double width : { 10.0, 50.0, 300.0 })
+        {
+            Lcg r (9); Sig x ((size_t) (10.0 * FS));
+            const double R = std::exp (-3.14159265 * width / FS), c = 2.0 * R * std::cos (twoPi * centre / FS);
+            double y1 = 0, y2 = 0, sum = 0;
+            for (auto& v : x) { const double y = (double) r.unit() + c * y1 - R * R * y2; y2 = y1; y1 = y; v = (float) y; sum += y * y; }
+            const double g = 0.1 / std::sqrt (sum / (double) x.size()); for (auto& v : x) v = (float) (v * g);
+            std::printf ("{\"test\":\"band\",\"centre\":%.0f,\"width\":%.0f,\"seconds\":10,\"after\":%ld}\n", centre, width, takenAfterTheFirst (x));
+        }
+}
+
 /** No attack is split, at Spread 5: for every attack found, the fade has ended before that attack's own copy comes out at
     the nearer of the two distances. `margin` is how many samples before. */
 void noAttackIsSplit()
@@ -894,6 +1074,7 @@ int main (int argc, char** argv)
     theCopy();
     theDistance();
     theAttacks();
+    harderPlaying();
     noAttackIsSplit();
     noClick();
     spreadTurned();

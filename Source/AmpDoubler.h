@@ -19,26 +19,47 @@
     Transpose, before the pedal board), the same piece of time as `played`. A driven amp's level hardly moves at an
     attack; the bare strings' does.
 
-    The detector, the same work for every sample: what it follows is how far `heard` has moved since the sample
-    before (the sound with its low end taken down 6 dB for each octave: a struck string begins with a burst at the
-    top, and a chord left ringing, whose level swells and falls as its strings beat, has almost nothing there).
-    `quick` follows the size of that (up in a fifth of a millisecond, down in 30 ms, so that a low note is a level
-    and not a row of humps), `slow` follows `quick` (25 ms). An attack is the sample at which `quick` first stands
-    over `attackRatio` times `slow` (and over a floor far under any playing). It is taken only at that sample: an
-    attack that begins while the last one's wait runs is not taken late, when the wait ends, because its copy would
-    then come out half at the old distance and half at the new. It is passed by, and the distance stays.
+    The detector, the same work for every sample: what it follows is how sharply `heard` bends, the difference
+    taken twice, each time between samples `apartMs` apart (two samples at 48 kHz): `now - 2 * before + beforeThat`.
+    That is the sound with its low end taken down 12 dB for each octave, most kept at 12 kHz and nothing at 24: a
+    struck string begins with a burst at the top; a chord left ringing, whose level swells and falls as its strings
+    beat, has almost nothing there; and a string that is still ringing when the next is struck has lost its top by
+    then. `quick` follows the size of that (up in a fifth of a millisecond, down in 30 ms, so that a low note is a
+    level and not a row of humps), `slow` follows `quick` (25 ms). An attack is the sample at which `quick` first
+    stands over `attackRatio` times `slow` (and over a floor far under any playing). It is taken only at that
+    sample: an attack that begins while the last one's wait runs is not taken late, when the wait ends, because its
+    copy would then come out half at the old distance and half at the new. It is passed by, and the distance stays.
+    The samples are a time apart and not a count, so the detector listens in the same band at every rate, and the
+    floor means the same playing at every rate.
+    A sound cut off dead, in one sample, is a step as well, and may be taken for an attack (the test tells it of a
+    held chord whose strings are cut one after another): a new distance where nothing was struck, no more than that.
 
-    (Why not the level of `heard` as it is, which is what the plan first asked: tried against Tests/amp_doubler.py's
-    made-up playing, no ratio found both the strums and no attack in a held chord, 13 of 16 strums at the ratio that
-    kept seven held chords quiet; and of a riff whose strings are struck softly it found 16 to 36 of 49 hits, where
-    this finds 49. The cost is one subtraction and one more number kept.)
+    (Why this and nothing simpler, all of it tried against Tests/amp_doubler.py's made-up playing, which is all
+    there is until a guitar is played through it in the room. The level of `heard` as it is, which the plan first
+    asked: no ratio found both the strums and no attack in a held chord, and of a riff struck softly it found 16 to
+    36 of 49 hits. The difference taken once, between neighbouring samples, which the Doubler was first built on
+    (6 dB an octave): every hit of the test's own strings, but of a second kind of made-up string that keeps its
+    top (5e section 14) 10, 7 and 3 of 16 strums and 22, 19 and 11 of 24 notes struck over ringing ones, because
+    what still rings holds `quick` up. The difference taken twice between neighbouring samples, which the review
+    tried: 16, 16, 7 and 24, 24, 20, but it listens where hiss is loudest and a pickup gives least, and with hiss
+    under quiet playing it lost the muted riff itself. Two samples apart finds 16, 15, 7 and 24, 24, 19, and the
+    test's own softly struck strings sooner than the first did; with hiss under the playing it finds as much as
+    the first or more wherever the playing's largest sample is a hundred times the hiss's, bare or through a
+    made-up pickup. Where it is only forty times, through the pickup, it finds fewer hits of a muted riff than the
+    first did (33 of 48 against 42) and takes four that are no hit; both have lost every strum by then. Three
+    apart, and a mix of two and three, stand hiss better still and find softly struck strings later. The test
+    tells all of it for the one that is here. The cost over the first: one more subtraction, and the last few
+    samples heard kept.)
 
     The move from the old distance to the new one is a linear crossfade between two taps, 3 ms long, moved on every
     sample. The rules that guard it: never more than two taps (the one playing, the one faded to); a fade once begun
     always ends; a new distance is taken only when no fade runs and the wait of 80 ms since the last one is over;
     both distances are inside the bounds (5 to 30 ms, and inside the ring at any rate). And the tie: the fade and
-    the time to find an attack (2 ms, checked by the test) are together no longer than the nearest distance, so the
-    fade has ended before the attack's own copy comes out.
+    the time to find an attack are together no longer than the nearest distance, so the fade has ended before the
+    attack's own copy comes out. (The 2 ms is checked by the test on its muted riff, its strums and its plucks as
+    they come, driven or not, and at a hundredth of their level. Strings struck softly with their top taken off
+    above 500 Hz are told there, not checked: all are found, most within 2 ms and the rest within 5, and a note
+    with so little attack has little to split.)
 
     A changed Spread is taken as an attack, by the same rules, so that a turn of the knob is heard without striking
     a note. The knob never moves a tap by any other way.
@@ -74,7 +95,7 @@
     Numbers. A sample is taken into the ring, and into the detector, only if its size is under `tooLarge`; an
     infinity, a not-a-number and anything larger count as silence (the comparison is false for all three). So while
     the Doubler is on `second` is always a number, and no sum here can leave a float: the largest is the
-    difference of two samples heard, a follower's step or a fade between two samples, each under 4 * tooLarge. A denormal is silence too, so that the ring never
+    twice-taken difference of three samples heard, a follower's step or a fade between two samples, each no more than 4 * tooLarge. A denormal is silence too, so that the ring never
     holds one: every other sample is kept bit for bit. (Off, `second` is the copy of `played`, whatever that holds: the amp's last
     look is after this.) Nothing here feeds back; the followers fall towards nothing, and the amp's block has
     denormals flushed (juce::ScopedNoDenormals in Processor::processBlock), as the test has.
@@ -106,9 +127,17 @@ public:
 
     // The detector's (plugin-host's to set against the test, 5e section 7).
     static constexpr double quickRiseMs = 0.2, quickFallMs = 30.0, slowMs = 25.0;
-    static constexpr float emphasis = 1.0f;            // what is followed: each sample less this much of the one before
+    static constexpr double apartMs = 1.0 / 24.0;      // what is followed: the difference taken twice, each time over
+                                                       // this long (two samples at 48 kHz; most kept at 12 kHz)
+    static constexpr int keptHeard = 32;               // the last samples heard, for that: a power of two, and more
+                                                       // than twice `apartMs` at any rate to 192 kHz
     static constexpr float attackRatio = 1.7f;         // an attack: `quick` over this many times `slow`
-    static constexpr float attackFloor = 2.0e-4f;      // and over this (74 dB under full scale, at the top of the band)
+    // and over this. What it means for playing (the test tells it): playing with any top to it is found far
+    // lower than anyone plays (every hit of the test's muted riff with its largest sample at 0.001, 60 dB under
+    // full scale); strings struck softly with nothing above 500 Hz are all found while their largest sample is
+    // over about 0.005 (45 dB under), most of them at 0.0016 (56 dB under) and none at 0.0005. The detector
+    // listens after the Input knob, so a player whose meter is in its zone is far above that.
+    static constexpr float attackFloor = 2.0e-4f;
 
     static constexpr float tooLarge = 1.0e30f;         // what is taken in is smaller than this
     static constexpr float smallest = 1.17549435e-38f; // and no smaller than this, the smallest ordinary float: a
@@ -134,6 +163,10 @@ public:
         if (waitLength <= fadeLength) waitLength = fadeLength + 1;  // (an attack never finds a fade running)
         drawnMost = whole (drawnMs);
         mixStep = (float) (1.0 / (rampMs * perMs));
+
+        apart = (std::uint32_t) whole (apartMs);
+        if (apart < 1u) apart = 1u;
+        if (apart > (std::uint32_t) (keptHeard - 1) / 2u) apart = (std::uint32_t) (keptHeard - 1) / 2u;   // (beyond 360 kHz)
 
         quickRise = (float) (1.0 - std::exp (-1.0 / (quickRiseMs * perMs)));
         quickFall = (float) (1.0 - std::exp (-1.0 / (quickFallMs * perMs)));
@@ -186,8 +219,9 @@ public:
 
                 // the detector: the same work on every sample
                 const float now = taken (heard[i]);
-                const float h = std::fabs (now - emphasis * heardBefore);
-                heardBefore = now;
+                const float h = std::fabs (now - 2.0f * before[(heardAt - apart) & keptMask] + before[(heardAt - 2u * apart) & keptMask]);
+                before[heardAt & keptMask] = now;
+                ++heardAt;
                 quick += (h > quick ? quickRise : quickFall) * (h - quick);
                 slow += slowStep * (quick - slow);
                 const bool over = quick > attackRatio * slow + attackFloor;
@@ -286,7 +320,8 @@ private:
     //==============================================================================
     static constexpr std::uint32_t mask = ringSize - 1;
     static constexpr std::uint32_t seedAtStart = 0x2f6e2b1u;
-    static_assert ((ringSize & (ringSize - 1)) == 0);
+    static constexpr std::uint32_t keptMask = keptHeard - 1;
+    static_assert ((ringSize & (ringSize - 1)) == 0 && (keptHeard & (keptHeard - 1)) == 0);
     static_assert (fadeMs + findMs <= nearestMs);                   // the tie (5e section 2)
     static_assert (spreadLeastMs >= nearestMs && spreadMostMs + drawnMs <= farthestMs);
     static_assert (waitMs > fadeMs && firstDrawnMs <= drawnMs);
@@ -306,7 +341,9 @@ private:
     void start() noexcept
     {
         running = true;
-        quick = slow = heardBefore = 0.0f;
+        quick = slow = 0.0f;
+        std::memset (before, 0, sizeof (before));
+        heardAt = 0;
         wasOver = false;
         waitLeft = fadeLeft = 0;
         spreadDrawnFrom = spreadWanted;
@@ -349,7 +386,9 @@ private:
     int spreadWanted = 288, spreadDrawnFrom = 288, drawn = 240;
     int distance = 528, distanceBefore = 528, fadeLeft = 0, waitLeft = 0;
 
-    float quick = 0.0f, slow = 0.0f, heardBefore = 0.0f;
+    float quick = 0.0f, slow = 0.0f;
+    float before[keptHeard] = {};                       // the last samples heard, newest at heardAt - 1
+    std::uint32_t heardAt = 0, apart = 2;
     bool wasOver = false;
 
     float mix = 0.0f, target = 0.0f;

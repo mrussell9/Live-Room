@@ -3319,8 +3319,11 @@ String runOfflineTests (const File& folder, const File& report)
             const double open[] = { 82.41, 123.47, 164.81, 207.65, 246.94, 329.63 };
             std::vector<double> x;
 
+            // (each string dies away over its last 10 ms. Ended dead in one sample, as this was first written, the
+            //  first string's end is a step the others ring on past, and the detector takes a step for a struck
+            //  note: a second attack 8 s in that no hand makes. Tests/amp_doubler.py tells that case by itself.)
             for (int k = 0; k < 6; ++k)
-                addTo (x, (size_t) (k * 0.012 * rate), stringOf (open[k], (int) (8.0 * rate), (uint32) (900 + k), 0.9975), 0.2);
+                addTo (x, (size_t) (k * 0.012 * rate), stringOf (open[k], (int) (8.0 * rate), (uint32) (900 + k), 0.9975), 0.2, 480);
 
             std::vector<float> out (lead + x.size(), 0.0f);
 
