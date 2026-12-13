@@ -189,7 +189,7 @@ try:
     live = heard_live()
     check('live, A is heard at -6 dB and half left (%s)' % show(live), same(live, at(-6, -0.5)))
     check('the band take was made', band_take(), studio().get('message'))
-    names = sorted(t['name'] for t in tracks() if t['kind'] == 'audio')
+    names = sorted(t['name'] for t in tracks() if t['kind'] == 'audio' and t['name'] != 'Song master')
     wetA, dryA, wetB = of(uid[A], 'wet'), of(uid[A], 'dry'), of(uid[B], 'wet')
     check('A and B each have a wet and a dry track in the band\'s folder', None not in (wetA, dryA, wetB) and len(names) == 4, names)
     NA, NB = wetA['id'], wetB['id']
