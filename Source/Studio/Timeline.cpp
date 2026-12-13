@@ -991,6 +991,39 @@ std::shared_ptr<const Snapshot> Timeline::snapshot() const
     return heldSnapshot;
 }
 
+void markNotes (Snapshot& next, const Snapshot* previous)
+{
+    static std::atomic<uint64> lastMark { 0 };   // (one count for every track of every song: a mark is never given twice)
+
+    const auto sameEvent = [] (const MidiEvent& a, const MidiEvent& b)
+    {
+        return a.t == b.t && a.bytes[0] == b.bytes[0] && a.bytes[1] == b.bytes[1] && a.bytes[2] == b.bytes[2];
+    };
+
+    for (auto& track : next.tracks)
+    {
+        track.notesMark = 0;
+
+        if (track.kind != TrackPlan::Kind::midi)
+            continue;
+
+        if (previous != nullptr)
+            for (const auto& was : previous->tracks)
+                if (was.id == track.id)
+                {
+                    if (was.kind == TrackPlan::Kind::midi && was.notesMark != 0 && was.memberId == track.memberId
+                        && was.spans == track.spans
+                        && std::equal (was.events.begin(), was.events.end(), track.events.begin(), track.events.end(), sameEvent))
+                        track.notesMark = was.notesMark;
+
+                    break;
+                }
+
+        if (track.notesMark == 0)
+            track.notesMark = ++lastMark;
+    }
+}
+
 void Timeline::retire (std::shared_ptr<void> thing)
 {
     if (thing == nullptr)
@@ -1677,9 +1710,18 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         // The track plays the plugin; what arrives live is set aside.
         outgoing.clear();
 
+        // A new snapshot ends what the plugin is holding only if it changed this member's notes: the track playing
+        // has other events or spans than it had (a clip moved, removed or muted, a note edited), or another track
+        // of this member's has taken its place. A snapshot made for anything else (a level or a pan moved on any
+        // track, a mute or a solo that leaves this track heard) leaves held notes held: the events are the same
+        // and the block carries on from b.pos in them. (A mute or a solo that silences this track is not here:
+        // then there is no track for this block, and the branch below ends its notes.)
+        const auto notesChanged = changed && midiTrack->notesMark != drivenMark;
+        drivenMark = midiTrack->notesMark;
+
         if (! midiDriven)
             endNotes (outgoing, true);
-        else if (b.flush || changed)
+        else if (b.flush || notesChanged)
             endNotes (outgoing, false);
 
         const auto& events = midiTrack->events;

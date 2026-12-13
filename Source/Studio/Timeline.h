@@ -219,6 +219,14 @@ struct TrackPlan
     std::vector<std::pair<int, float>> sends;   // slot, gain
     std::vector<MidiEvent> events; // in order of time; at the same time, note-offs first
     std::vector<std::pair<int64, int64>> spans;   // midi: where its clips are (to the end of their last note), in order
+
+    /** midi: a mark for this track's notes, which are `events` and `spans` (0: not a MIDI track). Given by `markNotes`
+        on the message thread before the snapshot is handed over. The same track has the same mark in two snapshots
+        only if it has the same events and spans in both and in every snapshot between them; no two tracks ever
+        have the same mark. A member's feed compares it (MemberFeed::processBlock), so that a new snapshot ends the
+        notes its plugin is holding only when it changed them, not when a level was moved somewhere in the song.
+    */
+    uint64 notesMark = 0;
     std::shared_ptr<TrackState> state;
 };
 
@@ -230,6 +238,12 @@ struct Snapshot
     int64 loopStart = 0, loopEnd = 0;
     double sampleRate = 48000.0;
 };
+
+/** Message thread, on a snapshot that has not been handed over yet: gives each MIDI track of `next` its `notesMark`.
+    A track keeps the mark it has in `previous` (the snapshot in use until now, or none) if it is there, a MIDI track
+    of the same member, with the same events and the same spans; otherwise it is given one never used before.
+*/
+void markNotes (Snapshot& next, const Snapshot* previous);
 
 //==============================================================================
 /** Test aids, for a copy of the app run with LIVEROOM_DATA_DIR: a signal that stands in for a member's
@@ -579,6 +593,7 @@ private:
     int64 auditionLeft = 0;
     bool midiDriven = false;
     const Snapshot* lastSnapshot = nullptr;
+    uint64 drivenMark = 0;                     // the notesMark of the track that played the plugin in the last block one did
     // what the track has left the plugin holding, to be put right when it stops, jumps or lets go
     std::array<std::bitset<128>, 16> sounding, pressed;   // notes on, and notes with pressure on them (a cymbal being choked)
     std::array<std::bitset<128>, 16> grabbed;  // cymbals grabbed and not yet let go (shapeVelocities)

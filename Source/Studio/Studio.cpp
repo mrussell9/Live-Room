@@ -1342,6 +1342,13 @@ struct Studio::Impl final : private ValueTree::Listener,
             snap->tracks.push_back (std::move (plan));
         }
 
+        // Which MIDI tracks have the notes they had (Timeline.h, notesMark): a member's feed ends the notes its plugin
+        // is holding only for a snapshot that changed them, so a level moved while a chord is held does not cut it.
+        {
+            const auto before = timeline.snapshot();
+            markNotes (*snap, before.get());
+        }
+
         timeline.setSnapshot (snap);
     }
 
