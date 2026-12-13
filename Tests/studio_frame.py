@@ -65,7 +65,7 @@ def regions(label, width, height):
     return f
 
 os.makedirs(SHOTS, exist_ok=True)
-lr.fresh_band()
+lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml')   # (the made-up band: nothing of the real band's session is read)
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 os.environ['LIVEROOM_PLUGIN_PLACEHOLDER'] = '1'
@@ -87,7 +87,7 @@ try:
     check('the zone starts closed: the divider and the bar, 27 high', z['tab'] == 'closed' and z['bounds']['h'] == 27, z)
     check('...its tabs: Song mixer, Editor, Effects', [t['name'] for t in z['tabs']] == ['Song mixer', 'Editor', 'Effects'], z['tabs'])
     check('...the Song mixer tab says what it is for', 'What the band hears live is on the Mixes tab' in z['tabs'][0]['help'], z['tabs'][0]['help'])
-    check('the corner counts the tracks', f['count'] == '5 tracks', f['count'])
+    check('the corner counts the tracks, the Song master among them', f['count'] == '6 tracks', f['count'])
     names = [b['name'] for b in f['buttons'] if b['visible']]
     check('the corner has + Track, track height and the markers; the toolbar zoom', all(n in names for n in ('Add track', 'Shorter tracks', 'Taller tracks', 'Previous marker', 'Add marker', 'Next marker', 'Zoom out', 'Fit', 'Zoom in')), names)
     corner = f['corner']
@@ -123,7 +123,7 @@ try:
     run('do deselect')
     key('d'); z = zone(); p = effects()
     check('D: the Effects tab, its panel open', z['tab'] == 'Effects' and p['open'], (z['tab'], p['open']))
-    check('...the panel\'s own grip lies under the zone\'s bar', z['occupantRect']['y'] == bottom(z['bar']) - 5, (z['occupantRect'], z['bar']))
+    check('...the panel right under the zone\'s bar (no grip of its own since V9: the zone\'s divider is the one to drag)', z['occupantRect']['y'] == bottom(z['bar']), (z['occupantRect'], z['bar']))
     run('do effects open %d %d' % (track('Lead vocals')['id'], track('Lead vocals')['effects'][0]['id']), 'wait 500'); p = effects()
     check('...an effect open in it: its plugin has the place', p['placeShown'] and p['place']['live'], p['place'])
     shot('05-effects-1440')

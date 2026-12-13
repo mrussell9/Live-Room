@@ -1,7 +1,8 @@
 # The Studio tab at 1240 x 760 with a real song in it (the type is one point larger everywhere, owner's review 2026-12-08): several
 # tracks (audio, in a folder, a bus), clips with names, a marker, a band take, the mixer pane, the settings sheet. A picture of each
 # goes to the folder given (default: Design/build/studio-fit), to be looked at: a script cannot say a word is cut. What it does check:
-# the tracks and clips are there, and the app answers and shows the Studio with them. Silent test copy, nothing is played.
+# the tracks and clips are there, and the app answers and shows the Studio with them. Silent test copy with the made-up band of
+# Tests/fixtures/stage_old_session.xml, nothing is played.
 #   python3 Tests/studio_text_fit.py [folder for pictures]
 import json, math, os, struct, sys, time, wave
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,7 +26,11 @@ def run(script, timeout=20):
     return False
 def tracks(): return get('/state')['studio']['tracks']
 
-fresh_band(); start(args=('--size', '1240', '760')); quiet_band()
+# the made-up band (nothing of the real band's session is read): it has no kit to wait for, and every player is muted
+fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml'); start(wait_for_kit=False, args=('--size', '1240', '760'))
+for m in get('/state')['members']:
+    for r in m['rig']: cmd(a='mute', id=r['id'], on=True)
+studio('new', name='Fit %d' % (time.time() % 100000), wait=1.0)
 try:
     tone = lr.WORK + '/fit-tone.wav'; w = wave.open(tone, 'wb'); w.setnchannels(1); w.setsampwidth(3); w.setframerate(SR)
     w.writeframes(b''.join(struct.pack('<i', int(8388607 * 10 ** (-24 / 20) * math.sin(2 * math.pi * 220 * i / SR) * (0.4 + 0.6 * abs(math.sin(i / 9000.0)))))[:3] for i in range(SR * 8))); w.close()
