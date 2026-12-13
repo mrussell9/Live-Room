@@ -174,6 +174,15 @@ The page polls; there is no push. `poll()` in remote.html: every 200 ms (250 ms 
 - **Who may change what.** A pedal's switch and knobs: any phone through `param`, by convention the player's own (section 3). What is on a board and in what order, and making, changing, saving and deleting pedals: the Mac only. A saved pedal deleted on the Mac is taken off every board that has it (5d 7.5): its card goes at the next `shape`. A preset holds its board, so `preset` may change a board; a pedal for which the band's computer has no room, or whose file is not on the Mac, is passed by and `board` says so.
 - **Simultaneous changes** follow the rule above: the last write stays. The Mac's page reads a phone's change at its next read and a phone reads the Mac's at its next `/values`.
 
+**Planned (2026-12-12, `docs/nam-plan.md` 5e; not built): the Doubler on Neural Amp Modeler.** A second take of what the player plays, on the other side. No new command:
+
+- **The parameters.** `/params` will list two more in the amp's Levels group, after Transpose: Doubler (a `switch`, off at the start) and Spread (a `knob`, 0 to 10, how far apart the two takes are placed). `param` sets them, as any parameter; nothing changes in `Remote.cpp` or the page for this.
+- **`sends[].doubled`** (new, read only, in every mix's row for that instrument): the channel is a doubled amp. It plays on both sides and its `pan` is kept but not used, in every mix. The page shows that pan as off, as it does for `mix.mono`, with one line (to start from: "Doubled: it plays on both sides."). `sendPan` still stores a pan for it; it is used again when the Doubler is off.
+- **`sends[].stereo`** becomes exact for this amp: true only while it is doubled.
+- **A mix on one output** (`mix.mono`): its owner hears the played take alone, the same guitar as with the Doubler off. The page has nothing to do for that; it may say so.
+- **Who may change it:** any phone through `param`, by convention the player's own (section 3). It is the player's setting: a preset neither brings nor moves it, a scene puts it back. It may be changed during a take.
+- **A phone will list it as soon as the engine has it.** As for Transpose, that is accepted only while the build is not deployed: no deploy before the Mac's amp page has the control and the engine has its rules for a mix on one output.
+
 Results: `/cmd` returns before the command runs. Commands that need an answer carry a `tag`; the phone watches `band.result.tag` (`/state`) or `result.tag` (`/drummap`).
 
 ## 8. Errors and reconnect

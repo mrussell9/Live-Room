@@ -234,6 +234,8 @@ Order: 0 first. Then 1, 2, 3 and 4 side by side. 5 needs 1, 3 and 4. 6 and 7 nee
 
 **Pedals of the band's own (`.nam` files of real pedals on the Pedals page, the owner's request of 2026-12-12) are planned and not built: section 5d.**
 
+**The Doubler (a second take of what is played, on the other side; the owner's request of 2026-12-12) is planned and not built: section 5e. It makes the amp's output two-sided, and waits for the pedal engine (5d, P3) before it touches `Amp.cpp`.**
+
 Docs when built, not before: `docs/architecture.md` section 6 (the built-in format, the state, the files), `docs/realtime-rules.md` sections 1 and 3 (the amp's block, the loader thread, the three slots), `docs/protocol.md` (the new fields and commands), `docs/glossary.md` (the words).
 
 ## 5a. Phases 0 and 1 as built (plugin-host, 2026-12-12)
@@ -986,6 +988,241 @@ P1 and P2 can start now. P3 waits for Transpose's T3 and T4. P5 must be in befor
 - **Paint comes from a set of about twelve tried paints** (item 8), not a free colour.
 - **Deleting a saved pedal is in the first version** (item 10): "Yes, from the start", with a warning if a player's board or a preset still uses it. The rule is 7.5: off every board at once, never during a take; presets, scenes and other stored settings keep naming it and show it as missing. The warning also names scenes.
 - **Still open:** a real pedal file (1), the smaller size by ear (2), three pedals and the time on the interface (3), the four knobs and the stepped knob next (6), a missing pedal passed by and not silence (7), the pictures' look and size and the camera (9), Edit grey during a take (11).
+
+## 5e. The Doubler (planned by the architect, 2026-12-12; not built)
+
+The owner asked for it in these words: "add a doubler". It goes on Neural Amp Modeler's page, in the right group of the top strip, which holds only Output level and its meter today (`Design/07-built-in-amp.md` A3 and A14.7). A doubler makes one guitar sound like two takes of the same part, one on each side. This section is the method, what stereo means through the app, the rules for the audio thread, the settings and the order of work, written before the ux-designer designs the control. **Nothing in it is built.**
+
+**What the numbers are.** Nothing was measured, run or listened to for this section. Every time and cost is a target or a starting value, and says so. What it rests on was read in the code as it stood (with plugin-host's unfinished pedal engine in the tree): `Source/Amp.h`; in `Source/Amp.cpp` the end of `Impl::piece`, the constructor's buses, `isBusesLayoutSupported` and `processBlock`; in `Source/Engine.cpp` `rewire`, `GainProcessor::processBlock`, `MasterProcessor::processBlock`, `mainSides`, `sendSides` and `updateMixer`; in `Studio.cpp` the channels of a wet take; `givesTwoSides` in `Remote.cpp`; and, for the plugins the band knows, only the names of their doubler's parameters in `Assets/remote.html` ("Doubler Active", "Doubler Spread"). The band's saved session was read, and only read: the Main mix and all three players' mixes play from pairs of outputs today. Not read: `AmpPage.cpp`, the Mixes tab.
+
+**Order of work.** plugin-host is building the pedal engine (5d, P3) in `Amp.cpp` now. **Nothing of the Doubler touches `Amp.cpp` before P3 has landed and been reviewed (P4).** The design (step DD in section 10) can start now.
+
+### 1. The decisions in one page
+
+1. **What it is.** One copy of the amp's finished sound, 12 to 25 ms behind, whose distance drifts slowly, so that its timing and its pitch stray a little as a second take's would. No second pass through the amp sound, no pitch shifter.
+2. **Where the two takes go.** The played take stays on the left, **the very samples the amp gives today**; the second take is on the right. This is the sound the word promises: two guitars, apart. (The other placing that was weighed, and what it would save, is 5.5.)
+3. **The amp's output becomes two-sided** (mono in, stereo out). Everything after the amp is two-sided already, the wet take's file included: only the amp's own output is one channel today. With the Doubler off, every byte everywhere is what it is now.
+4. **A mix that plays from one output gets the played take alone:** the plain guitar, exactly as with the Doubler off. The two takes are never added together by Live Room's own mixes. Three small rules in the engine do it (section 5); only one of them touches the audio thread.
+5. **While a channel is doubled its pan is not used** (it plays on both sides; the pan is kept and comes back), so no listener can be left with only the late take.
+6. **No delay is added to what the player plays** and the amp goes on reporting 0. The second take is late on purpose; that is the effect, not latency.
+7. **The controls:** a switch (off at the start) and one knob, **Spread**: how far apart the two takes are placed, from one guitar to fully left and right. The same two the players know from their other amp plugins.
+8. **The settings stay with the player**, like Input level, Output level and Transpose: a preset neither holds nor moves them, a scene puts them back.
+9. **Phones** switch and turn it through the list they already have. No new command.
+10. **Cost:** one delay line and one read for each sample; a target of under 1 microsecond for a 64-sample piece (under a tenth of a percent), the same for every piece. It is not counted in the band's room.
+
+The trades, said plainly. **The sound over simplicity:** two takes apart cannot be added together without sounding hollow, so the engine gets three small rules that a "wide but always safe" effect would not need (5.5). **Stability over freedom:** a doubled channel cannot be panned, and there is no knob for how far behind the second take is. **Nothing for latency:** the played take is never delayed, so the left side cannot lose its timing to this.
+
+### 2. What a doubler is here
+
+**The method.** `c`, the second take, is the amp's sound `d` read from a ring of the last 8192 samples through a tap that stands `D` behind the newest sample, with a 4-point cubic (the transposer's way). `D = centre + drift`, where the drift is slow and never repeats soon (to start from: two slow sines at rates with no short common period, 0.23 and 0.37 Hz). A delay that moves is a pitch that moves: the copy is a few cents flat while it falls back and sharp while it catches up, and on average exactly in tune. That one moving tap is both things a second take differs by: when it plays and how it is tuned.
+
+| Constant (starting values, at 48 kHz; worked out from the rate in `prepare`) | Value | Why |
+|---|---|---|
+| Ring | 8192 samples (32 kB in each amp) | 30 ms is 5760 samples at 192 kHz: memory is safe at any rate, as the transposer's is. A power of two |
+| `centre` | 18 ms | Late enough to be heard as a second player (nearer than about 10 ms the two are heard as one guitar pulled to one side, not as two); early enough that a muted riff is not heard as two hits. **Set by the owner's ear at D2**: renders at 12, 18 and 25 ms |
+| `drift` | within 2.5 ms either way | With the rates below, the pitch strays up to about 8 cents and mostly less than half of that. Two real takes differ by about as much |
+| The drift's rates | 0.23 and 0.37 Hz, 60 % and 40 % of the depth | Slow enough to be a player and not a chorus pedal |
+| **The bound that matters** | the tap never nearer than 9 ms nor further than 30 ms, and its speed always within 2 % of real time | The first keeps them two guitars and not an echo, the second keeps the copy in tune and the tap behind the newest sample by construction. The plan's; the constants above may move inside it |
+| On, off and Spread | a 30 ms ramp of one mix value | As the Boost's switch |
+
+**Weighed and not taken:**
+
+- **A second pass through the amp sound** (the copy made before the amp and played through a second model and a second cab). It doubles each player's amp: 2.7 % of a piece more at Full, 16 % for six players, which is more than half the band's room of 30 (5d 3.3) for one switch. And it buys almost nothing: the amp sound answers the same to a note played 18 ms later, so a late copy made before the amp is very nearly the late copy made after it. Refused.
+- **A pitch-shifted copy** (the transposer again, a few cents off). The transposer splices; on chords the splices are heard, and a steady few cents between two copies is the sound of a chorus pedal. The drifting tap gives the pitch difference with no splice at all.
+- **A fixed delay.** Two copies a fixed time apart are heard as an echo or a tone, not a second player.
+
+**Known weaknesses, accepted:** the two takes are the same performance, so it is a doubler and not a second guitarist (pick noise and mistakes are doubled too); the played take always comes first, so the picture leans a little to the left; on fast muted playing the second take may be heard as a flam at the longer times (the reason `centre` is the owner's to set); the cubic dulls the very top of the right side slightly.
+
+### 3. Where it sits, and the amp's output
+
+`... the gate closes -> tone -> cab -> THE DOUBLER -> Volume, Output level -> output meter`
+
+- **After the cab:** it copies the finished sound. **Before Volume and Output level:** both sides then get the same level on the same sample, and a turn of either knob is not heard 18 ms later on the right.
+- **The amp's bus:** mono in, **stereo out**, the one layout it accepts. `description()` says 2 outputs. Nothing else has to learn it: `Engine::rewire` already joins a plugin's two outputs to the two sides of the player's channel, as it does for the amp plugins the band uses today. A saved band, scene or kept set names the amp by format and number, never by its channels (`isSamePlugin`, `createIdentifierString`), so every stored thing loads as before.
+- **In the code.** `Impl::piece (left, right, n)`. After `convolution.process`: the doubler takes `post` and fills a scratch piece `second`. The last loop then does for each sample what it does today for the left (`post[i] * outputGain`, the same arithmetic, so **the left side is the same bytes with the Doubler off, on, and in the middle of a fade**) and the same gain times `second[i]` for the right. The last look for bad numbers looks at both sides and clears both; the output meter takes the louder side.
+- **The second channel arrives holding anything** (the graph's buffer): the amp writes all of it in every block.
+- **Off:** the right side is the left side, bit for bit, as `processBlock`'s copy makes it today. The ring is still written (a copy of each piece), so that switching on starts from real sound, as the transposer's is.
+- **P3 cuts the loop before Gain; this adds to the end of `piece`.** They do not meet, but it is one file and one agent: after P3, not beside it.
+- **Later after-amp effects** (delay and reverb, phase 8) will need the two-sided output too. It is made once, here.
+
+### 4. Stereo through the app
+
+The path from a player's plugin to the outputs has been two-sided since pan was built (`docs/architecture.md` sections 2 and 3). What a doubled amp means at each place:
+
+| Place | Today (the amp is one channel, copied to both sides) | With the Doubler on |
+|---|---|---|
+| The player's channel (`GainProcessor`) | Two sides, the same | Left: the played take. Right: the second take. No code changes for this |
+| Main mix volume | One gain on both sides | The same |
+| **Pan**, in the Main mix and in each player's mix | Places the guitar | **Not used while doubled** (5.3): the channel plays on both sides; the stored pan comes back when the Doubler is off |
+| A player's mix on a pair of outputs | The guitar in the middle | Two guitars, left and right. Level, mute and More me as before |
+| **A player's mix on one output** | Both sides added: the guitar | **The played take alone** (5.1): the same sound as with the Doubler off |
+| The Main mix on a pair | The guitar where it is panned | Two guitars, left and right |
+| **The Main mix on one output** | Both sides added | **The played take alone** (5.2) |
+| Limiters | | No harder: neither side is ever louder than the plain amp (the Spread law, section 6), and on one output the level is the plain amp's |
+| The wet take | A two-channel file already (`Studio.cpp`: wet is 2 channels, dry 1), both the same | The same file format; left the played take, right the second. **No project or file format changes.** `Take::shift` is unchanged (the amp reports 0) |
+| The dry take, MIDI | The bare input | Unchanged: there is no doubler in it. Whatever plays a dry take through the amp again one day carries the Doubler with the amp's other settings |
+| A Studio track playing a doubled wet take | | A two-sided track like any other; its pan is a balance, as for every two-sided track (fully left is the played take alone). The Studio does not know a take was doubled |
+| Export | | The mix and the stems carry both sides |
+| Superior Drummer, the amp plugins, microphones, sources | | Nothing changes. They never pass through this amp, and their channels were two-sided already |
+| Meters | | The channel's meters read the louder side, as they do for any two-sided channel |
+| Phones | The amp's parameters in the list; `sends[].stereo` false for it | Two more parameters in the list (section 6); `sends[].doubled` (new, read only) so the page can show the pan as off |
+
+**What is honest to say about recordings.** Inside Live Room's live mixes the two takes are never added together. A recorded doubled take is a two-sided file, and anything that later adds its two sides into one (a mix or the Main mix on one output playing the Studio's sound, a phone's speaker playing an export) gives both takes on top of each other: thicker, a little like a chorus, not hollow at these times but not the plain guitar either. That is true of every doubler, the band's other amp plugins' included, and the dry take is always beside it. Accepted; section 12, item 5.
+
+**How loud.** Each side carries one guitar at the level the plain amp had, so meters and limiters see nothing new. To the ear two different sides add up a little less than two equal ones: a doubled guitar may seem wider and slightly quieter (up to about 3 dB through speakers). Nothing makes it up automatically, because that would make a side louder than the plain amp; Output level or the mix does. For the owner's ear at D2.
+
+### 5. One output, and pan: the rules in the engine
+
+`Engine::isDoubled (const Member&)`: the member's plugin is this amp and its Doubler switch is on. Message thread. The amp tells the engine when the switch changes (one callback given through the library, as `bandChanged` is; the switch is only ever set on the message thread: the page, a phone's `param`, a scene), and the engine pushes its gains again in the same turn when the band is whole, else with the `touch()` that ends the build, and never later than the next meter tick.
+
+**5.1 A player's mix on one output.** `MasterProcessor` adds the two sides of the whole mix and halves them (`mixMono`), before that mix's limiter. For a doubled channel in such a mix `Engine::sendSides` gives **twice the level on the left and nothing on the right**: the half of the sum is then the played take at the level, the same sound as with the Doubler off. **Message thread only**: two gains, ramped by the code that ramps every send today. Alone in a mix the result is the same bits as with the Doubler off; among other channels, the same within rounding.
+
+**5.2 The Main mix on one output.** There the two sides are added after the Main mix's limiter and after the taps that keep the Main mix in stereo, so the same trick would put the guitar 6 dB up on one side of the limiter and of anything recorded from it. Instead `GainProcessor` gains one value, **`mainPlayedSide`** (an atomic, 0 or 1, ramped over 30 ms like its gains): in the Main mix's path only (after the copy for the players' mixes, before the Main mix volume), `right += k * (left - right)`. At 1 both sides are the played take and everything after it sees a plain guitar in the middle. At 0 and settled the loop is not run: a band with no doubled amp has the same bytes as today (`--test-mix`). The take's tap and the copy for the players' mixes are before it and never see it. The engine sets it to 1 when the channel is doubled and the Main mix plays from one output.
+
+**5.3 Pan is not used while doubled.** `mainSides` and `sendSides` take the centre for a doubled channel, as they do for a mix on one output, and the stored pans are kept and used again when the Doubler is off. Why: a pan here is a balance (`docs/architecture.md` section 3), and a doubled channel balanced to the right is the late take alone. A player who panned their own guitar right would hear themselves 18 ms late with nothing saying why. Message thread only. Recorded tracks keep following the stored Main mix pan as before (`TrackState::mainGainL/R`): they are not the live channel.
+
+**5.4 Why none of this clicks.** Every value is a gain that is ramped. Switching on: the amp's right side starts as the played take and fades to the second over 30 ms, and for a mix on one output "both sides equally" and "the left twice" are the same sound for as long as the two sides are the same, so the two changes need not land on the same sample. Switching off is the same backwards; if the gains go back a moment before the fade has ended, a listener on one output hears at most 30 ms of a fading second take. This is the kind of pair `docs/realtime-rules.md` 3.1 allows, because every part is ramped and no routing changes.
+
+**5.5 The other placing, weighed.** The played take in the middle of both sides and the second take added on one side and taken away on the other (`left = d + w * c`, `right = d - w * c`). Added into one, by anything, anywhere, for ever, it is the plain guitar; the played take is on both sides, so any pan is safe; rules 5.1 to 5.3 would not exist and the engine part (D4) would be nothing. Against it: it is one guitar made wide, not two guitars apart; each side alone carries both takes on top of each other; each side is louder than the plain amp unless everything is turned down to make up for it; and the left side is no longer the amp's own bytes. **The plan takes two guitars apart**, because that is what a doubler is to a player, and three small rules are a fair price. **Both are rendered for the owner at D2 from the same playing**, because the difference is one of sound; the class that makes the second take (D1) is the same for both, and only two lines of placing and the engine's rules differ. If the owner prefers the wide one, D4 falls away and section 4's rows for one output and pan read "nothing changes".
+
+**The smallest honest version**, if D4 had to wait: the amp alone (D3), with a mix on one output hearing both takes added together and the page saying so. Not recommended: D4 is small, and without it a player on one output hears a different guitar from the one the others hear. **In mono a doubler is not worth having:** the right thing for one output is the plain guitar, which is what 5.1 and 5.2 give.
+
+### 6. The parameters, the settings, the phones
+
+| | `doubler` | `doublerSpread` |
+|---|---|---|
+| Shown as (the ux-designer settles the words) | **Doubler**, a switch | **Spread**, a knob |
+| Range, start | off | 0 to 10 in hundredths, as the amp's knobs; **starts at 10** |
+| Means | A second take of what is played, on the other side | How far apart the two takes are placed. 10: the played take left, the second take right. 0: one guitar (the same sound as off). Between: the right side carries some of both |
+| Place | Group **Levels**, after `transpose`. `input` stays first and `cabOn` last | |
+| Audio thread | Both read as atomics once for each piece; together they set the target of one mix value: `spread / 10` when on, 0 when off | |
+
+- **The law:** `right = d + mix * (c - d)`, the mix ramped over 30 ms and advanced on every sample while the doubler runs. Linear on purpose: the right side is then never louder than the louder of the two takes, so no setting can push a mix into its limiter. In the middle of the knob's travel the right side is about 3 dB quieter and carries both takes; that is what "nearer together" costs, and it is the owner's to hear at D2. The left side is never touched by either control.
+- **Spread is the word the players' other amp plugins use** ("Doubler Spread", beside "Doubler Active"). What theirs does inside was not measured; D0 does that, so the owner can be told how ours differs before D2.
+- **No knob for the time behind.** It is a constant the owner sets by ear at D2. If the renders show that tight and loose playing need different times, a second knob is its own decision (section 11).
+- **The player's, like Input level, Output level and Transpose.** `playersOwn` becomes `input`, `output`, `transpose`, `doubler`, `doublerSpread`. Why not the preset's: presets are the band's and every one saved so far has no Doubler in it, so if a preset held it, picking any preset would switch the Doubler off; and whether a guitar is doubled depends on the band (one guitarist or two) and the song, not on the amp's tone. A scene holds it, as it holds everything in the amp's settings: a doubled chorus is a scene.
+- **Written only when not at the start** (`doubler` only when on, `doublerSpread` only when not 10), on the four conditions `docs/realtime-rules.md` 3.4 sets for `input`: one writer, `setState` gives a missing setting its start, **the starts can never move** (so Spread's start is settled at D2, before any settings are written with it), and this is not a general rule. Settings from before the feature are the same bytes when written again; an old scene recalled switches the Doubler off.
+- **During a take** both change like any knob: a 30 ms ramp, nothing loaded.
+- **Phones.** `/params` lists both in Levels (a switch and a knob) with no change to `Remote.cpp` or the page, and `param` sets them. By convention the player's own. **As for Transpose: no `./deploy.sh` from a tree that has D3 until the Mac's page has the control (D7)**, and not before D4 either.
+- **For the phones' pan:** `sends[].doubled` (new, read only, from `Engine::isDoubled`), and `sends[].stereo` made exact for this amp (true only while doubled; today's rule would say true for it always). `sendPan` still stores a pan for a doubled channel; it is used again when the Doubler is off. `docs/protocol.md` section 7.
+
+### 7. Real-time rules for the build
+
+`docs/realtime-rules.md` section 2 in full, and what 3.4 says of the amp. For the doubler itself, a class of its own, **`amp::Doubler` in `Source/AmpDoubler.h`**, with no JUCE in it, tested alone as the transposer is:
+
+```
+void prepare (double rate) noexcept;                        // clears; nothing is allocated: everything is in the object
+void set (bool on, float spread) noexcept;                  // audio thread, at the start of a piece
+void process (const float* played, float* second, int n) noexcept;   // n <= 64. Fills `second`; never writes `played`
+bool active() const noexcept;                               // false once the mix has reached 0
+void clear() noexcept;                                      // with the amp's other memories
+// for tests, the audio thread's own: the tap's distance now, its least and most
+```
+
+- **No memory is asked for anywhere, `prepare` included.** The ring and a handful of numbers, fixed-size members, inside `Impl`.
+- **All of it is the audio thread's own.** Shared with other threads: the two parameters, each read as an atomic once a piece. No lock, no logging, no thread.
+- **The same work for every sample:** one write, one cubic read, the drift's step, the mix. No search, so no lumps: the worst piece is the average piece. **Target, to be measured at D1:** under 1 microsecond for a piece of 64 on average and at worst (the transposer, its searches included, averages 0.4 to 2.2), and at off no more than the copy into the ring (0.015). Not counted in the band's room (5d 3.3): it is beside it like the tone controls.
+- **`played` is `const`.** The class cannot touch the left side; the amp's left is `post[i] * outputGain` as today. The print of the fixed run (5c 9.2) must hold on the left with the Doubler on.
+- **The tap cannot pass the newest sample:** its distance is clamped to 9 to 30 ms and its speed to within 2 % of real time, both by construction, whatever the knob or the rate does. There is one tap and no crossfade between taps, so the transposer's four rules have nothing to guard here.
+- **The mix is advanced on every sample while the doubler is active, and it is active until the mix has reached 0** (the rule the Input knob's review wrote down). Inactive: `second` is `played`, copied; nothing is multiplied.
+- **Block sizes:** the drift is counted in samples inside the object, never in pieces: the same bits in pieces of 1, 32, 64 and 1 to 64, and for any device block.
+- **Numbers.** The ring holds numbers only: either a sample that is not a number is written as silence, or the amp's last look clears the ring with the filters (nothing reads a sample sooner than 9 ms after it was written, and the last look is at the end of the same piece). Either way **a model gone wrong is one bad block for each piece, as now, not one for every piece until the ring has turned over.** Nothing feeds back, so it makes no denormals of its own.
+- **`reset` and `prepare`:** `prepare` clears, puts the drift at its start and snaps the mix to the switch; `reset` clears the ring on the audio thread (32 kB, bounded) and keeps the switch. A fixed start makes the test's prints the same on every run.
+- **Latency: 0 reported, and nothing hidden.** The played take is not delayed by a sample. This is not the exception Transpose needed (rules, section 5): the right side's time is the effect itself, as a delay pedal's repeats are. `setLatencySamples` stays 0; the graph's latency does not move.
+- **Other rates:** times are worked out from the rate; memory is safe at any rate; beyond 192 kHz the times are held at what the ring allows.
+- **In the engine (D4):** 5.1 and 5.3 add nothing to the audio thread. 5.2 adds one atomic, one ramp and, only while it is not 0, one multiply-add for each sample of one channel in `GainProcessor`; it stands after the send copy and before the Main mix gains, and `docs/architecture.md` section 2's order gains that one step. It is cleared nowhere special: it is a gain, not a tap.
+- **Reviewed by the architect against section 8 of the rules before it is merged** (D5).
+
+### 8. What the page must be able to ask
+
+All on the message thread. The screens and the words are the ux-designer's.
+
+| The page wants to | The engine gives |
+|---|---|
+| Draw and set the switch and the knob | The two parameters, as the Gate's (`setValueNotifyingHost` inside a gesture) |
+| Say when the player cannot hear it | `Engine::hearsTwoSides (player)`: the player's own mix plays from a pair of outputs (with no mix of their own: the Main mix does). Through the page's host, as `whose` is. Words to start from: "Yash's mix plays from one output, so Yash hears one guitar. Players on two outputs hear two." |
+| Show the output meter | `readOutputPeak` stays one figure, the louder side. Two bars, if the designer wants them, need two peaks: say so before D3 |
+| Show pan as off in the Mixes tab | `Engine::isDoubled (member)`. Words to start from, beside "One output: pan is off.": "Doubled: it plays on both sides." |
+
+**The page may not** draw the control before D3 and D4 are in, nor offer a width or time control the engine does not have.
+
+### 9. The tests
+
+All in `Tests/`. None makes a sound.
+
+**9.1 `Tests/amp_doubler.py` with `Tests/amp_doubler.cpp`** (a program of its own, including only `Source/AmpDoubler.h`; no test copy, no device), in pieces of 64, of 32 and of every length from 1 to 64:
+
+- **Off is untouched:** `second` is `played` bit for bit from the first piece, and again 30 ms after switching off; `active()` false.
+- **The tap:** between 9 and 30 ms at every Spread, for ten minutes; its speed within 2 % of real time; printed with its least, most and average.
+- **Pitch:** a sine in (110, 330, 988 Hz): the second take's pitch never more than 10 cents from the played one, and 0.0 on average over a minute.
+- **Level:** the second take as loud as the played one within 0.1 dB over ten seconds of plucked strings and noise; at every Spread no sample of the right beyond 1.05 times the input's largest.
+- **No click:** on, off and Spread thrown end to end, at 200 places chosen by a fixed seed inside pieces, under a sine and a plucked string: the largest step from one sample to the next never more than 1.1 times the steady sound's.
+- **Numbers:** silence, a steady offset, a full-scale square, noise, a signal at 1e-39, and now and then an infinity and a not-a-number: every sample out a number, none a denormal.
+- **No heap call** on the processing thread from the first piece (`malloc_logger`, as `amp_heap.cpp` counts). 0 is the rule.
+- **The same bits** however the blocks are cut. **Rates:** 44.1, 48, 96 and 192 kHz: the times in milliseconds, memory at 192.
+- **Cost:** average and worst for a piece of 64, on and off, against section 7.
+- **For the owner's ears, not played by the test:** `.wav` files in the test's work folder (never the repo), made from plucked strings and chords and, given its path, from one side of one of the band's **wet** guitar takes (the doubler stands after the amp, so a wet take is the right food; it is only read): the second take 12, 18 and 25 ms behind; Spread at 10, 7 and 4; both placings of 5.5; and each of those added into one channel, as a mix on one output without the rules would give it.
+
+**9.2 `--test-amp` (`Source/AmpTest.cpp`) and `Tests/amp_engine.py`:**
+
+- **Before `Amp.cpp` is touched,** the prints of the fixed run as they then stand (at Transpose 0 and -5, with the board). After: the left side gives the same prints with the Doubler off **and on**; off, the right side is the left bit for bit, while Volume and Output level are swept too.
+- The bus is mono in, stereo out; the description says 2; a block handed over with one channel still plays.
+- The parameters: there, in Levels after `transpose`, a switch and a knob, their starts; `input` first, `cabOn` last.
+- Settings: neither written at the start; written on and at 7 and read back; settings without them switch it off with the knob at 4 before; the same bytes there and back.
+- Presets, the tests of `6db8ec9` for the two new settings: a saved preset holds neither; loading leaves the player's; neither marks "edited"; put back leaves them; a scene puts them back.
+- On, through the whole amp: heap calls 0, `latency` 0, bad blocks 0, in blocks of 32 and 64 and pieces of 1 to 64. Switched under a tone: no step on either side. A model gone wrong: one bad block for each piece and a clean right side straight after. A change of rate and back; `reset`.
+- Cost through the whole amp, on against off.
+
+**9.3 `Tests/amp_band.py`** (one muted test copy): `/params` lists the two; `param` sets them, `/values` and the settings say so; two scenes each put it back; `preset` leaves it and `presetEdited` stays false; `graphLatency` unchanged; a band take with it off (the wet file's two sides the same), and on (they differ, and the right is the left 9 to 30 ms later by their correlation); the dry take as before; six amps doubled and switched: no late block more than without.
+
+**9.4 The engine's rules, a new `Tests/mix_doubler.py`** (audio-engine with qa-tester; one muted test copy, a steady tone in place of the input, the ear in one player's mix that `capture` already has):
+
+- A mix on a pair: left the played take, right the second.
+- A mix on one output: the same samples as with the Doubler off (alone: bit for bit; with the band: within 1e-6); the level steady within 0.01 dB while the Doubler is switched on, and no step on or off.
+- The Main mix on one output: the same; and what the Main mix's own tap keeps has the guitar equal on both sides.
+- A stored pan of -0.6: both sides equal while doubled, the pan back when off; `/state` says `doubled`.
+- `--test-mix` still holds bit for bit (no doubled amp: nothing changed). A two-sided plugin of another maker in a mix on one output: both sides added, as before.
+
+**9.5** `Tests/phone_pan.py` gains `doubled` (companion-sync). `Tests/amp_page.py` gains the control (ux-designer, qa-tester). `Tests/umc_six_amps.py` (P7) runs with every Doubler on.
+
+**Not covered by any of this:** how it sounds. Only the listening files, on headphones, and then a guitar in a test copy can say, and both need the owner.
+
+### 10. Who builds what, in order
+
+| Step | What | Who | When |
+|---|---|---|---|
+| DD | The design: the control in the strip's right group, its words and help, what it says when the player's own mix plays from one output, pan shown as off for a doubled channel (Mixes tab and phone), the glossary. `Design/07` A3 loses "no doubler"; A14.7 is answered. Then the beginner-advocate's review | ux-designer, beginner-advocate | Now |
+| D0 | What the band's own amp plugins' doubler gives, measured offline as `Tests/ndsp_transpose.py` measured Transpose (JUCE's host classes, no device, no sound, nothing installed or downloaded): is one side the untouched sound, how far behind is the other, what does Spread change, what do the two sides add up to. For the owner's comparison and the knob's meaning; nothing waits for it | plugin-host | After P3 |
+| D1 | `Source/AmpDoubler.h` with `Tests/amp_doubler.*`; its figures against section 7; the listening files | plugin-host | After P3 has landed |
+| D2 | **The owner listens, on headphones:** the placing (5.5), the time behind, Spread's start, and how each sounds added into one | plugin-host renders, **the owner** | |
+| D3 | The amp: the stereo bus, the doubler in `Impl::piece`, the two parameters, the settings and `playersOwn`, the callback for the engine; `--test-amp`, `amp_engine.py`, `amp_band.py` | plugin-host | After P3 and its review (P4), and D2 |
+| D4 | The engine, only for two guitars apart: `Engine::isDoubled`, `hearsTwoSides`; `sendSides` and `mainSides` (5.1, 5.3); `GainProcessor`'s `mainPlayedSide` (5.2); `Tests/mix_doubler.py` | audio-engine | With D3 |
+| D5 | The real-time review of D3 and D4 against `docs/realtime-rules.md` section 8; the docs brought up to date (rules 1, 3 and 3.4; `architecture.md` 2, 3 and 6; `protocol.md`; this section's "as built") | architect | |
+| D6 | `sends[].doubled`, `stereo` exact; the phone's pan shown as off; `docs/protocol.md`; `Tests/phone_pan.py` | companion-sync, mobile-app | After D4 |
+| D7 | The page's control and the Mixes tab's line; `Tests/amp_page.py`; the beginner-advocate's last pass | ux-designer (plugin-host wires), qa-tester, beginner-advocate | After D3 and D4 |
+| D8 | With P7: six amps doubled at 64 samples on the band's interface. Then the deploy, with the owner's yes | qa-tester, architect, the owner | |
+
+D1 touches no file that is built into the app; D3 is the first change to `Amp.cpp` and D4 the first to `Engine.cpp`. With the Doubler off D3 and D4 change no byte anywhere, but from D3 on a phone lists the switch: **no deploy between D3 and D7.**
+
+### 11. Not built now
+
+- A knob for how far behind the second take is (tight to loose); a choice of which side the played take is on; more than one extra take.
+- A doubled channel that can be panned (it needs each side sent to both sides of a mix: four gains a channel in the mix loop, not two).
+- Keeping the lowest notes in the middle for a doubled bass. The Doubler works on any instrument this amp plays; on a bass it is rarely wanted and nothing stops it.
+- The Studio knowing that a take was doubled (to fold it to one safely on playback).
+- Making up the loudness (section 4).
+- The Doubler for other makers' plugins: theirs is their own, and a mix on one output goes on adding their two sides.
+
+### 12. For the owner
+
+1. **Hear it before it is wired in (D2), on headphones.** Two sounds from the same playing: **two guitars apart** (the played one left, the second right), and **one guitar made wide** (5.5). Recommended: two guitars apart. It is what a doubler is; it costs three small rules in the engine.
+2. **A switch and one knob, Spread** (how far apart), as on the amp plugins the band knows. Recommended: yes to both, Spread starting fully apart. How far behind the second take plays is not a knob: pick it by ear at D2 from 12, 18 and 25 ms (recommended to start from: 18).
+3. **It stays with the player**, like Input level, Output level and Transpose: picking a preset does not switch it, a scene does. Recommended: yes.
+4. **A player whose mix plays from one output hears the plain guitar**, and the page says so; so does the Main mix on one output. Recommended: yes. (Today all three of the band's mixes and the Main mix are on pairs, so everyone hears two.)
+5. **A recorded doubled take is two-sided for good.** Played back later through one speaker it is both takes on top of each other: thicker, slightly like a chorus. Every doubler does this, and the dry take is always kept beside it. Recommended: accept.
+6. **A doubled guitar cannot be panned**: it is on both sides; its pan comes back when the Doubler is off. Recommended: accept.
+7. **Which wet guitar take may be read** for the listening files (it is only read).
+8. **No deploy between the engine part and the page's control**, as for Transpose.
 
 ## 6. Risks
 
