@@ -399,7 +399,7 @@ void StudioView::resized()
     emptyState->setBounds (area);
 
     auto left = area.removeFromLeft (headerWidth);
-    cornerArea = left.removeFromTop (look::rulerHeight);
+    cornerArea = left.removeFromTop (look::stage4::rulerBlock);
     {
         // + Track and the count; track height and the markers at the right (two rows once the ruler is tall enough)
         auto corner = cornerArea.reduced (8, 0);
@@ -429,11 +429,11 @@ void StudioView::resized()
     }
 
     headers.setBounds (left.withTrimmedBottom (look::scrollBarSize));
-    downBar.setBounds (area.removeFromRight (look::scrollBarSize).withTrimmedTop (look::rulerHeight).withTrimmedBottom (look::scrollBarSize));
+    downBar.setBounds (area.removeFromRight (look::scrollBarSize).withTrimmedTop (look::stage4::rulerBlock).withTrimmedBottom (look::scrollBarSize));
     acrossBar.setBounds (area.removeFromBottom (look::scrollBarSize));
     timeline.setBounds (area);
-    ruler.setBounds (0, 0, area.getWidth(), look::rulerHeight);
-    lanes.setBounds (0, look::rulerHeight, area.getWidth(), area.getHeight() - look::rulerHeight);
+    ruler.setBounds (0, 0, area.getWidth(), look::stage4::rulerBlock);
+    lanes.setBounds (0, look::stage4::rulerBlock, area.getWidth(), area.getHeight() - look::stage4::rulerBlock);
     arrange.viewWidth = lanes.getWidth();
     arrange.viewHeight = lanes.getHeight() - headers.masterHeight();   // (the Song master is pinned under the rows)
     headerEdge->setBounds (headers.getRight() - 2, headers.getY(), 5, headers.getHeight());
@@ -457,7 +457,7 @@ void StudioView::resized()
 int StudioView::effectsMostIn (int column) const
 {
     // the ruler and the track the panel shows always keep their room above it
-    auto keep = look::rulerHeight + look::scrollBarSize;
+    auto keep = look::stage4::rulerBlock + look::scrollBarSize;
 
     for (auto& row : const_cast<Arrange&> (arrange).rows())
         if (row.id == effects.trackShown())
@@ -856,7 +856,7 @@ void StudioView::movePlayhead()
 
     const auto whole = std::floor (x);
     const auto fraction = x - whole >= 0.5 ? 0.5f : 0.0f;
-    const Rectangle<int> bounds ((int) whole - 5, look::rulerHeight - capHeight, playheadWidth, capHeight + lanes.getHeight());
+    const Rectangle<int> bounds ((int) whole - 5, look::stage4::rulerBlock - capHeight, playheadWidth, capHeight + lanes.getHeight());
 
     if (! approximatelyEqual (fraction, playhead->fraction))
     {
@@ -1416,6 +1416,8 @@ void StudioView::describeFrame (DynamicObject& into) const
     into.setProperty ("headers", rect (headers.getBounds()));
     into.setProperty ("timeline", rect (timeline.getBounds()));
     into.setProperty ("ruler", rect (ruler.getBounds() + timeline.getPosition()));
+    into.setProperty ("rulerBlock", ruler.describe());   // (its rects in the timeline's coordinates: add rulerOrigin)
+    into.setProperty ("rulerOrigin", rect (timeline.getBounds()));
     into.setProperty ("lanes", rect (lanes.getBounds() + timeline.getPosition()));
     into.setProperty ("acrossBar", rect (acrossBar.getBounds()));
     into.setProperty ("downBar", rect (downBar.getBounds()));
