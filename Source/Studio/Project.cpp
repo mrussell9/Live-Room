@@ -245,6 +245,16 @@ int takeNextId (ValueTree& project)
     return id;
 }
 
+/*  The Song master: a bus every song has, which everything the Studio plays passes through last. At 0 dB, the centre
+    and no effects it leaves the mix exactly as it was. */
+ValueTree makeMaster (ValueTree& project)
+{
+    auto master = makeTrack (takeNextId (project), "Song master", "audio", trackColours[0], {}, "wet", 0.0, 0.0, false, false, false, defaultTrackHeight);
+    master.setProperty (ids::bus, true, nullptr);
+    master.setProperty (ids::master, true, nullptr);
+    return master;
+}
+
 /*  Makes fades fit a clip of this length: each at least zero, and together no longer than the clip.
     The fade in is kept and the fade out gives way, because the start of a clip is the part that clicks.
 */
@@ -652,6 +662,7 @@ Project::Project()
     : tree (makeProject ("Untitled", 48000.0, 120.0, 4, 0, 0, false, 1)),
       watcher (std::make_unique<Watcher> (dirty))
 {
+    giveMaster();
     tree.addListener (watcher.get());
 
     // JUCE's usual allowance is about 400 small changes, which one split of a busy midi clip could use up.
@@ -733,8 +744,9 @@ bool Project::create (const File& projectsFolder, const String& wantedName, doub
     if (newFolder == File())
         return false;
 
-    const auto fresh = makeProject (newFolder.getFileName(), sensibleRate (rate), sensibleBpm (tempo),
-                                    sensibleBeatsPerBar (beats), 0, 0, false, 1);
+    auto fresh = makeProject (newFolder.getFileName(), sensibleRate (rate), sensibleBpm (tempo),
+                              sensibleBeatsPerBar (beats), 0, 0, false, 1);
+    fresh.appendChild (makeMaster (fresh), nullptr);   // (every song has its Song master from the start)
 
     if (const auto xml = fresh.createXml(); xml == nullptr || ! xml->writeTo (newFolder.getChildFile (projectFileName)))
     {
@@ -779,8 +791,10 @@ bool Project::open (const File& folderToOpen)
     undo.clearUndoHistory();
     watcher->namesHandedOut.clear();
 
-    // If something had to be mended, the project is no longer what the file says, and wants saving.
-    dirty = mended.toXmlString() != loaded.toXmlString();
+    // If something had to be mended, the project is no longer what the file says, and wants saving. A song from
+    // before every song had a Song master is given one here (not an undo step), and so wants saving too.
+    const auto masterGiven = giveMaster();
+    dirty = masterGiven || mended.toXmlString() != loaded.toXmlString();
     return true;
 }
 
@@ -1322,7 +1336,7 @@ ValueTree Project::addTrack (const String& trackName, const String& kind, const 
 
 void Project::removeTrack (const ValueTree& trackToRemove)
 {
-    if (! (trackToRemove.hasType (ids::TRACK) && trackToRemove.getParent() == tree))
+    if (! (trackToRemove.hasType (ids::TRACK) && trackToRemove.getParent() == tree) || isMaster (trackToRemove))
         return;
 
     if (isFolder (trackToRemove))   // what is in it is let out (into the folder this one was in), not removed
@@ -1413,7 +1427,7 @@ void Project::setParent (const ValueTree& trackToPlace, const ValueTree& folderO
 {
     auto track = trackToPlace;
 
-    if (! isTrackOf (tree, track))
+    if (! isTrackOf (tree, track) || isMaster (track))   // (the Song master is never in a folder)
         return;
 
     if (isTrackOf (tree, folderOrInvalid) && isFolder (folderOrInvalid))
@@ -1597,6 +1611,29 @@ void Project::chooseBandTake (const ValueTree& bandTake)
     }
 }
 
+void Project::addLeftOut (const ValueTree& bandTake, const LeftOut& out)
+{
+    if (! (bandTake.hasType (ids::BANDTAKE) && bandTake.getParent() == tree) || out.member.isEmpty())
+        return;
+
+    ValueTree node (ids::LEFTOUT);
+    node.setProperty (ids::member, out.member, nullptr);
+    node.setProperty (ids::name, out.name, nullptr);
+    node.setProperty (ids::why, out.why, nullptr);
+    ValueTree (bandTake).appendChild (node, &undo);
+}
+
+std::vector<Project::LeftOut> Project::leftOutOf (const ValueTree& bandTake) const
+{
+    std::vector<LeftOut> found;
+
+    for (const auto& child : bandTake)
+        if (child.hasType (ids::LEFTOUT))
+            found.push_back ({ textOf (child, ids::member), textOf (child, ids::name), textOf (child, ids::why) });
+
+    return found;
+}
+
 ValueTree Project::chosenBandTake() const
 {
     // The band take that is heard: the one with the most of its own clips un-muted (the newest, if two tie).
@@ -1729,6 +1766,16 @@ ValueTree Project::masterTrack() const
             return child;
 
     return {};
+}
+
+bool Project::giveMaster()
+{
+    if (masterTrack().isValid())
+        return false;
+
+    // the last of the tracks (tracks come before the project's other children)
+    tree.addChild (makeMaster (tree), numTracks(), nullptr);
+    return true;
 }
 
 Array<ValueTree> Project::buses() const
@@ -1913,6 +1960,54 @@ bool Project::levelUntouched (const ValueTree& track) const
             return false;
 
     return true;
+}
+
+//==============================================================================
+// Copies
+namespace
+{
+bool isWetOfPlayer (const Project& p, const ValueTree& t)
+{
+    return t.hasType (ids::TRACK) && textOf (t, ids::kind) == "audio" && textOf (t, ids::source) == "wet"
+        && textOf (t, ids::member).isNotEmpty() && ! p.isBus (t) && p.pluginOutOf (t) == 0;
+}
+
+bool isCopyOfPlayer (const Project& p, const ValueTree& t)
+{
+    return t.hasType (ids::TRACK) && textOf (t, ids::member).isNotEmpty() && ! p.isBus (t) && p.pluginOutOf (t) == 0
+        && (textOf (t, ids::kind) == "midi" || (textOf (t, ids::kind) == "audio" && textOf (t, ids::source) == "dry"));
+}
+
+bool sameFolder (const ValueTree& a, const ValueTree& b)   { return smallIntOf (a, ids::parent) == smallIntOf (b, ids::parent); }
+}
+
+ValueTree Project::copyOf (const ValueTree& wetTrack) const
+{
+    if (isTrackOf (tree, wetTrack) && isWetOfPlayer (*this, wetTrack))
+        for (const auto& other : tree)
+            if (isCopyOfPlayer (*this, other) && textOf (other, ids::member) == textOf (wetTrack, ids::member) && sameFolder (other, wetTrack))
+                return other;
+
+    return {};
+}
+
+ValueTree Project::wetOf (const ValueTree& copy) const
+{
+    if (isTrackOf (tree, copy) && isCopyOfPlayer (*this, copy))
+        for (const auto& other : tree)
+            if (isWetOfPlayer (*this, other) && textOf (other, ids::member) == textOf (copy, ids::member) && sameFolder (other, copy))
+                return copyOf (other) == copy ? other : ValueTree();   // (the first wet track's copy is the first such copy)
+
+    return {};
+}
+
+void Project::showCopy (const ValueTree& wetTrack, bool show)
+{
+    if (! copyOf (wetTrack).isValid() || copyShown (wetTrack) == show)
+        return;
+
+    if (show)   ValueTree (wetTrack).setProperty (ids::showCopy, true, &undo);
+    else        ValueTree (wetTrack).removeProperty (ids::showCopy, &undo);
 }
 
 ValueTree Project::trackFor (const String& memberUid, const String& kind, const String& source) const

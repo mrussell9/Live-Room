@@ -303,7 +303,8 @@ try:
 ''' % (RATE[0], uid[A], RATE[0] * 3, uid[A]))
     lr.studio('open', name='Old song', wait=1.5)
     st = studio()
-    check('the old song opened, with its three tracks', st['project'] == 'Old song' and len(st['tracks']) == 3, (st['project'], [t['name'] for t in st['tracks']]))
+    check('the old song opened, with its three tracks (and the Song master every song is given)',
+          st['project'] == 'Old song' and len([t for t in st['tracks'] if not t['master']]) == 3, (st['project'], [t['name'] for t in st['tracks']]))
     ow, od = named('Old wet'), named('Old dry')
     check('its wet track has its own stored -4 dB and pan 0.3, and no recorded level: %s' % ((kept(ow),) if ow else None),
           ow is not None and near(ow['gainDb'], -4) and near(ow['pan'], 0.3) and 'recordedDb' not in ow and not ow['levelUntouched'])

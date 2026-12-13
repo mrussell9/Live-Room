@@ -22,11 +22,13 @@ Arrange::Arrange (Engine& e)  : engine (e), daw (e.studio()), project (e.studio(
     {
         return Identifier::isValidIdentifier (property) && setTrackMix (trackId, Identifier (property), value, sameGesture);
     };
+    daw.arrangeDoor = [this] (const var& command) { return testDoor (command); };
 }
 
 Arrange::~Arrange()
 {
     daw.trackMixDoor = nullptr;
+    daw.arrangeDoor = nullptr;
     project.tree.removeListener (this);
     cancelPendingUpdate();
 }
@@ -210,6 +212,14 @@ const std::vector<TrackRow>& Arrange::rows()
     return laidOut;
 }
 
+const TrackRow* Arrange::masterRow()
+{
+    if (stale)
+        layOut();
+
+    return laidMaster ? &*laidMaster : nullptr;
+}
+
 int Arrange::contentHeight()
 {
     const auto& all = rows();
@@ -248,6 +258,7 @@ void Arrange::layOut()
 {
     stale = false;
     laidOut.clear();
+    laidMaster.reset();
     auto anySolo = false;
 
     for (const auto& track : project.tree)
@@ -262,6 +273,10 @@ void Arrange::layOut()
     struct FolderState { bool open = true, mute = false, solo = false; int row = -1; int parent = 0; int depth = 0; bool shown = true; };
     std::map<int, FolderState> folders;
     const auto bandFolder = daw.bandFolder (false);
+    const auto bandFolderId = (int) numberIn (bandFolder, ids::id);
+    const auto chosenTake = project.chosenBandTake();
+    const auto chosenId = (int) numberIn (chosenTake, ids::id);
+    const auto leftOut = project.leftOutOf (chosenTake);
 
     for (const auto& track : project.tree)
         if (track.hasType (ids::TRACK) && textIn (track, ids::kind) == "folder")
@@ -298,7 +313,29 @@ void Arrange::layOut()
         row.dry = ! row.midi && ! row.folder && textIn (track, ids::source) == "dry";
         row.armed = flagIn (track, ids::armed);
         row.doubled = project.isDoubled (track);
-        row.audible = ! flagIn (track, ids::mute) && (! anySolo || flagIn (track, ids::solo));
+        row.master = project.isMaster (track);
+
+        // a copy (dry or MIDI) beside its wet track: soloed with it (Studio's solo rule), and while folded not a row
+        const auto wet = project.wetOf (track);
+        const auto soloedToo = wet.isValid() && flagIn (wet, ids::solo);
+
+        if (wet.isValid())
+        {
+            row.wetId = (int) numberIn (wet, ids::id);
+
+            if (! project.copyShown (wet))
+                continue;
+        }
+
+        if (const auto copy = project.copyOf (track); copy.isValid())
+        {
+            row.copyId = (int) numberIn (copy, ids::id);
+            row.copyMidi = textIn (copy, ids::kind) == "midi";
+            row.copyShown = project.copyShown (track);
+            row.copyPlaying = flagIn (track, ids::mute) && ! flagIn (copy, ids::mute);
+        }
+
+        row.audible = ! flagIn (track, ids::mute) && (! anySolo || flagIn (track, ids::solo) || soloedToo);
         row.colour = look::colourOf (track);
         row.y = y;
         row.height = jmax (smallestRow, roundToInt ((double) jmax ((int64) 8, numberIn (track, ids::height)) * heightScale));
@@ -328,7 +365,25 @@ void Arrange::layOut()
         {
             row.depth = found->second.depth + 1;
             row.folderId = found->first;
-            row.audible = ! flagIn (track, ids::mute) && ! found->second.mute && (! anySolo || flagIn (track, ids::solo) || found->second.solo);
+            row.audible = ! flagIn (track, ids::mute) && ! found->second.mute && (! anySolo || flagIn (track, ids::solo) || found->second.solo || soloedToo);
+        }
+
+        // in the band's folder, with nothing of the chosen band take: says so, and why if the take knows
+        if (chosenId != 0 && bandFolderId != 0 && project.isInside (track, bandFolder))
+        {
+            auto has = false;
+
+            for (const auto& clip : track)
+                has = has || (clip.hasType (ids::CLIP) && (int) numberIn (clip, ids::pass) == chosenId);
+
+            if (! has)
+            {
+                row.notIn = textIn (chosenTake, ids::name);
+
+                for (const auto& out : leftOut)
+                    if (out.member == textIn (track, ids::member))
+                        row.notInWhy = out.why;
+            }
         }
 
         row.laneHeight = row.height;
@@ -563,6 +618,13 @@ void Arrange::layOut()
 
                 continue;
             }
+        }
+
+        if (row.master)   // (pinned at the foot by whoever draws it: not one of the rows)
+        {
+            row.y = 0;
+            laidMaster = std::move (row);
+            continue;
         }
 
         y += row.height;
@@ -1400,6 +1462,119 @@ void Arrange::deleteBandTake (int index)
 }
 
 //==============================================================================
+// COPIES
+void Arrange::showCopy (int trackId, bool show)
+{
+    auto wet = project.trackWithId (trackId);
+
+    if (const auto other = project.wetOf (wet); other.isValid())
+        wet = other;
+
+    if (! project.copyOf (wet).isValid() || project.copyShown (wet) == show)
+        return;
+
+    project.beginEdit (show ? "Show copy" : "Fold copy");
+    project.showCopy (wet, show);
+    stale = true;
+    changed (tracks | view);
+}
+
+void Arrange::hearCopy (int trackId, bool copy)
+{
+    if (locked())
+        return;
+
+    auto wet = project.trackWithId (trackId);
+
+    if (const auto other = project.wetOf (wet); other.isValid())
+        wet = other;
+
+    const auto second = project.copyOf (wet);
+
+    if (! second.isValid())
+        return;
+
+    const auto midi = textIn (second, ids::kind) == "midi";
+
+    if (flagIn (wet, ids::mute) == copy && flagIn (second, ids::mute) == ! copy)
+        return;   // (already so)
+
+    project.beginEdit (copy ? (midi ? "Hear MIDI" : "Hear dry") : "Hear wet");
+    project.set (wet, ids::mute, copy);
+    project.set (second, ids::mute, ! copy);
+    say (copy ? (midi ? "Playing the MIDI: the wet track is muted" : "Playing dry: the wet track is muted") : "Playing wet");
+}
+
+//==============================================================================
+// TEST COPIES
+var Arrange::describeRows()
+{
+    const auto one = [] (const TrackRow& row)
+    {
+        auto* o = new DynamicObject();
+        o->setProperty ("id", row.id);
+        o->setProperty ("name", textIn (row.node, ids::name));
+        o->setProperty ("y", row.y);
+        o->setProperty ("depth", row.depth);
+        o->setProperty ("audible", row.audible);
+        o->setProperty ("doubled", row.doubled);
+        o->setProperty ("copyId", row.copyId);
+        o->setProperty ("copyShown", row.copyShown);
+        o->setProperty ("copyPlaying", row.copyPlaying);
+        o->setProperty ("wetId", row.wetId);
+        o->setProperty ("notIn", row.notIn);
+        o->setProperty ("notInWhy", row.notInWhy);
+        Array<var> clips;
+
+        for (const auto& clip : row.clips)
+            clips.add (clip.id);
+
+        o->setProperty ("clips", clips);
+        return var (o);
+    };
+
+    auto* root = new DynamicObject();
+    Array<var> list;
+
+    for (const auto& row : rows())
+        list.add (one (row));
+
+    root->setProperty ("rows", list);
+    root->setProperty ("master", masterRow() != nullptr ? one (*masterRow()) : var());
+    root->setProperty ("status", statusText);
+    Array<var> chosen;
+
+    for (const auto id : selected)
+        chosen.add (id);
+
+    root->setProperty ("selected", chosen);
+    return var (root);
+}
+
+var Arrange::testDoor (const var& c)
+{
+    const auto verb = c["verb"].toString();
+    const auto track = (int) c["track"];
+
+    if (verb == "showCopy")         showCopy (track, (bool) c["on"]);
+    else if (verb == "hearCopy")    hearCopy (track, (bool) c["on"]);
+    else if (verb == "select")
+    {
+        std::set<int> ids;
+
+        if (const auto* list = c["clips"].getArray())
+            for (const auto& id : *list)
+                ids.insert ((int) id);
+
+        select (ids);
+    }
+    else if (verb != "rows")
+        return "unknown verb " + verb;
+
+    return describeRows();
+}
+
+//==============================================================================
 // MARKERS, AND MOVING TRACKS
 Array<ValueTree> Arrange::markers() const
 {
@@ -1721,6 +1896,9 @@ void Arrange::tick()
     const auto& all = rows();
     const auto recording = daw.isRecording();
     int64 earliest = std::numeric_limits<int64>::max(), latest = 0;
+
+    if (const auto* master = masterRow())
+        levels[master->id] = jmax (daw.trackLevel (master->id), levels[master->id] * 0.82f);
 
     for (const auto& row : all)
     {

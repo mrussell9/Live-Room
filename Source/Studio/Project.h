@@ -55,6 +55,14 @@
                  One pass of "record the band": every clip recorded in it carries its id as `pass`. Choosing a
                  band take un-mutes its clips on every track and mutes the clips of every other band take
                  entirely, so the whole band changes take at once.
+          LEFTOUT  member, name ("Mason's vocals"), why ("No input chosen": Studio::notChosen's words)
+                   an instrument in use that this band take left out, and why (written by recordBand)
+
+    THE SONG MASTER  Every song has one (a bus with `master`, named "Song master"): made with the song, given to a song
+                 opened without one (not an undo step), never removed and never put in a folder.
+    COPIES       A player's wet track and their dry (or MIDI) track in the same folder are one instrument recorded two
+                 ways: the second is the wet one's COPY (copyOf, wetOf). It is folded under the wet track unless the
+                 wet track has `showCopy`. Which of the two is heard is their mutes (Hear dry / Hear wet).
 */
 namespace studio
 {
@@ -75,6 +83,7 @@ namespace ids
     STUDIO_ID (FX) STUDIO_ID (plugin) STUDIO_ID (state) STUDIO_ID (bypass)
     STUDIO_ID (bus) STUDIO_ID (master) STUDIO_ID (output) STUDIO_ID (SEND) STUDIO_ID (to)
     STUDIO_ID (pluginOut) STUDIO_ID (recordedDb) STUDIO_ID (recordedPan) STUDIO_ID (doubled)
+    STUDIO_ID (showCopy) STUDIO_ID (LEFTOUT) STUDIO_ID (why)
     #undef STUDIO_ID
 }
 
@@ -138,7 +147,7 @@ public:
     ValueTree track (int index) const;
     ValueTree trackWithId (int id) const;
     ValueTree addTrack (const String& name, const String& kind, const String& memberUid, const String& source, int atIndex = -1);
-    void removeTrack (const ValueTree& track);
+    void removeTrack (const ValueTree& track);                               // never the Song master
     void removeFolder (const ValueTree& folder);                             // the folder and every track in it; a band take left with nothing goes too
     void moveTrack (const ValueTree& track, int toIndex);
 // ---- effects: plugins on an audio track (wet or dry), in the order the sound passes through them.
@@ -161,7 +170,7 @@ public:
     bool isBus (const ValueTree& track) const;
     bool isMaster (const ValueTree& track) const;
     ValueTree addBus (const String& name, bool master);                      // invalid if a master is asked for and there is one
-    ValueTree masterTrack() const;
+    ValueTree masterTrack() const;                                           // every song has one (see THE SONG MASTER)
     Array<ValueTree> buses() const;                                          // those a track can play into or send to (not the master)
     void setOutput (const ValueTree& track, const ValueTree& busOrInvalid);  // invalid: the main mix (through the master, if there is one)
     ValueTree outputOf (const ValueTree& track) const;                       // the bus it plays into, or invalid
@@ -208,6 +217,14 @@ public:
     */
     bool levelUntouched (const ValueTree& track) const;
 
+    // ---- copies (see COPIES above). A wet track: an audio track with `source` wet that belongs to a player, is no bus
+    //      and records no output pair. Its copy: the same player's dry audio track or MIDI track in the same folder
+    //      (the first such). Both invalid when there is none.
+    ValueTree copyOf (const ValueTree& wetTrack) const;
+    ValueTree wetOf (const ValueTree& copy) const;
+    bool copyShown (const ValueTree& wetTrack) const    { return wetTrack.getProperty (ids::showCopy, false); }
+    void showCopy (const ValueTree& wetTrack, bool show);                    // undoably (absent when folded)
+
     // ---- band takes. Clips recorded in one pass of "record the band" share `pass` (an id) on each CLIP, and the
     //      project keeps a BANDTAKE child per pass: id, name ("Take 3"), start, length, when (ISO date and time).
     //      Choosing a band take makes it the one heard on every track at once (chooseTake on each of its clips).
@@ -218,6 +235,9 @@ public:
     void chooseBandTake (const ValueTree& bandTake);
     ValueTree chosenBandTake() const;                                        // the one whose clips are all heard, or invalid
     void removeBandTake (const ValueTree& bandTake);                         // and its clips (the files stay on disk)
+    struct LeftOut { String member, name, why; };
+    void addLeftOut (const ValueTree& bandTake, const LeftOut&);             // undoably, as part of the take
+    std::vector<LeftOut> leftOutOf (const ValueTree& bandTake) const;
 
     // ---- clips. Every function keeps a clip inside its file (audio) and its length above zero.
     ValueTree addAudioClip (const ValueTree& track, const String& fileName, int64 start, int64 length, int64 offset = 0);
@@ -265,6 +285,7 @@ public:
 
 private:
     int takeId();
+    bool giveMaster();                   // a Song master where there is none, not undoably; true if one was made
     File projectFolder;
     int opened = 0;
     bool dirty = false;

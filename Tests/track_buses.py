@@ -72,13 +72,13 @@ try:
     studio('set', track=a, name='solo', value=False, wait=0.2); studio('set', track=b, name='mute', value=True, wait=0.3)
 
     print('the master')
-    studio('addBus', name='Master', master=True, wait=0.4); m = track('Master')
-    check('a master is added', m['bus'] and m['master'], m)
+    m = track('Song master')   # (every song has one, from the start: docs/stage4-plan.md 1.5)
+    check('the song has its master', m['bus'] and m['master'], m)
     studio('addBus', name='Second master', master=True, wait=0.4); check('there is only ever one', not any(x['name'] == 'Second master' for x in tracks()))
     check('everything is heard through it', abs(heard() - plain) < 0.5)
     studio('set', track=m['id'], name='gainDb', value=-20, wait=0.3); check('its volume turns the whole song down', abs(heard() - (plain - 20)) < 0.7, heard() - plain)
     studio('set', track=m['id'], name='gainDb', value=0, wait=0.3)
-    studio('addEffect', track=m['id'], plugin='AUHipass', wait=0.5); e = loaded('Master')
+    studio('addEffect', track=m['id'], plugin='AUHipass', wait=0.5); e = loaded('Song master')
     if e and e[0]['loaded']: check('its effects are on everything', heard() < plain - 30, heard() - plain); studio('removeEffect', effect=e[0]['id'], wait=0.4)
 
     print('the order of effects')
@@ -91,7 +91,7 @@ try:
     print('kept')
     check('saved', saved()); time.sleep(3.0); stop(); start()
     check('the bus, the master and the routing are there after starting again',
-          track('A')['output'] == track('Group')['id'] and track('Group')['bus'] and track('Master')['master'], (track('A'), track('Group')))
+          track('A')['output'] == track('Group')['id'] and track('Group')['bus'] and track('Song master')['master'], (track('A'), track('Group')))
     check('and it sounds the same', abs(heard() - plain) < 0.5)
     studio('removeTrack', track=track('Group')['id'], wait=0.5)
     check('with its bus deleted, a track plays into the main mix again', track('A')['output'] == 0 and abs(heard() - plain) < 0.5, track('A'))

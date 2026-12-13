@@ -10,7 +10,7 @@ def check(what, ok, detail=''):
     print(('  ok    ' if ok else '  FAIL  ') + what + ('' if ok else ' | %s' % (detail,))); sys.stdout.flush()
     if not ok: fails.append(what)
 def st(): return get('/state')['studio']
-def tracks(): return [t for t in st()['tracks'] if t['kind'] != 'folder']
+def tracks(): return [t for t in st()['tracks'] if t['kind'] != 'folder' and not t.get('master')]   # (not the Song master every song has)
 def mine(inside=None):
     f = st().get('bandFolder', 0)
     return [t for t in tracks() if t.get('memberId') == lr.DRUMS and (inside is None or (f != 0 and t['parent'] == f) == inside)]

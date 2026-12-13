@@ -998,7 +998,17 @@ struct Studio::Impl final : private ValueTree::Listener,
             return false;
         };
         const auto muted = [&] (const ValueTree& track) { return flagOf (track, ids::mute) || heldAbove (track, ids::mute); };
-        const auto soloed = [&] (const ValueTree& track) { return flagOf (track, ids::solo) || heldAbove (track, ids::solo); };
+        // S on a wet track solos what is heard of that instrument (docs/stage4-plan.md, M4): its copy, dry or MIDI,
+        // is let through by the wet track's solo, so a soloed guitar with Hear dry on is heard. M stays each track's own.
+        const auto ownSolo = [&] (const ValueTree& track) { return flagOf (track, ids::solo) || heldAbove (track, ids::solo); };
+        const auto soloed = [&] (const ValueTree& track)
+        {
+            if (ownSolo (track))
+                return true;
+
+            const auto wet = project.wetOf (track);
+            return wet.isValid() && ownSolo (wet);
+        };
         auto anySolo = false;
         const auto bandFolderId = (int) intOf (bandFolder (false), ids::id);
 
@@ -1740,6 +1750,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         double sampleRate = 48000.0;
         bool band = false;                     // a take of the whole band (recordBand): it becomes a BANDTAKE
         std::map<int, bool> armedBefore;       // ...and who was armed before it, to put back
+        std::vector<Project::LeftOut> leftOut; // ...and who of the band it left out, and why (the take's LEFTOUT)
         int64 rolledFrom = 0;                  // where the timeline started rolling for this take: the playhead goes back there when it stops
         int redoDepth = 0;                     // how much could be redone when it began (see finishRecording)
         int prepared = 0;                      // ...and how many changes recordBand made getting the tracks ready
@@ -1811,6 +1822,14 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             if (take->sink != nullptr)   e->setAttribute ("file", take->file.getFileName());
             else                         e->setAttribute ("midi", take->midiFile.getFileName());
+        }
+
+        for (const auto& out : recording->leftOut)
+        {
+            auto* e = journal.createNewChildElement ("LeftOut");
+            e->setAttribute ("member", out.member);
+            e->setAttribute ("name", out.name);
+            e->setAttribute ("why", out.why);
         }
 
         journal.writeTo (journalFile());
@@ -1946,7 +1965,12 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         if (band)
         {
-            finishBandTake (start);
+            std::vector<Project::LeftOut> leftOut;
+
+            for (auto* e : journal->getChildWithTagNameIterator ("LeftOut"))
+                leftOut.push_back ({ e->getStringAttribute ("member"), e->getStringAttribute ("name"), e->getStringAttribute ("why") });
+
+            finishBandTake (start, leftOut);
 
             for (auto track : project.tree)   // (nobody is left armed by a pass that never finished)
                 if (track.hasType (ids::TRACK) && flagOf (track, ids::armed))
@@ -2215,6 +2239,14 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         recording->armedBefore = armedBefore;
         recording->prepared = prepared;
+
+        // Who this take leaves out and why, as Record take said it before it began: kept with the take, so a row
+        // with nothing in it can say "Not in Take 3: no input was chosen" for as long as the song is kept.
+        for (auto* m : engine.members)
+            if (! m->standby && ! playsInBandTake (*m))
+                recording->leftOut.push_back ({ m->uid, whose (*m), notChosen (*m) });
+
+        writeJournal (recording->plannedStart);   // (again, with them)
         return true;
     }
 
@@ -2677,12 +2709,15 @@ struct Studio::Impl final : private ValueTree::Listener,
     }
 
     /** The clips just laid for the whole band become one band take, and the one that is heard. */
-    void finishBandTake (int64 from)
+    void finishBandTake (int64 from, const std::vector<Project::LeftOut>& leftOut)
     {
         if (laidForBand.isEmpty())
             return;
 
         const auto take = project.addBandTake (from);
+
+        for (const auto& out : leftOut)
+            project.addLeftOut (take, out);
 
         for (const auto& clip : laidForBand)
             project.setPass (clip, take);
@@ -2926,7 +2961,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         if (rec->band)
         {
-            finishBandTake (from);
+            finishBandTake (from, rec->leftOut);
             restoreArming (rec->armedBefore);
         }
 
@@ -3462,6 +3497,18 @@ struct Studio::Impl final : private ValueTree::Listener,
                 set (o, "when", textOf (take, ids::when));
                 set (o, "clips", project.clipsOf (take).size());
                 set (o, "chosen", take == chosen);
+                Array<var> left;
+
+                for (const auto& out : project.leftOutOf (take))
+                {
+                    auto l = object();
+                    set (l, "member", out.member);
+                    set (l, "name", out.name);
+                    set (l, "why", out.why);
+                    left.add (l);
+                }
+
+                set (o, "leftOut", left);
                 takes.add (o);
             }
 
@@ -3494,6 +3541,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 set (o, "leftOut", left);
                 set (root, "recordTarget", o);
                 set (root, "trackMix", trackMixAnswer);
+                set (root, "arrange", arrangeAnswer);
             }
             set (root, "takeName", recordingTakeName());
             set (root, "switchMs", lastSwitchMs);
@@ -3864,6 +3912,19 @@ struct Studio::Impl final : private ValueTree::Listener,
             trackMixAnswer = owner.trackMixDoor != nullptr
                                && owner.trackMixDoor ((int) c["track"], c["name"].toString(), c["value"], (bool) c["same"]) ? 1 : 0;
         }
+        else if (what == "arrange")
+        {
+            // the arrange view's own edits and what it lays out (Arrange::testDoor, which puts itself here while it lives):
+            // {verb, ...}; its answer is the state's "arrange"
+            arrangeAnswer = owner.arrangeDoor != nullptr ? owner.arrangeDoor (c) : var ("no arrange view");
+        }
+        else if (what == "dropMaster")
+        {
+            // test copies only: the Song master taken away, not undoably, so that a test can hear the song without it
+            // (every song is given one again when it is next opened)
+            if (const auto master = project.masterTrack(); master.isValid())
+                project.tree.removeChild (master, nullptr);
+        }
         else if (what == "click")          engine.setClick ((bool) c["on"]);
         else if (what == "setParent")      { project.beginEdit ("Move track"); project.setParent (track, project.trackWithId ((int) c["folder"])); }
         else if (what == "removeBandTake")
@@ -3949,6 +4010,7 @@ struct Studio::Impl final : private ValueTree::Listener,
     int64 takeBeganAt = -1;          // a take ended and left playback going (a punch that ran its course): where the Stop that ends it puts the playhead. -1: nowhere
     bool closing = false;            // the Studio is going: a recording still ends cleanly, and nothing is located after it
     int trackMixAnswer = -1;         // test copies: what the one door said to the last "trackMix" (1 done, 0 refused, -1 never asked)
+    var arrangeAnswer;               // test copies: what the arrange view answered to the last "arrange"
     int64 droppedInLastTake = 0;     // samples the last take's taps had no room for (silence stands in their place): for the test's figures
     bool heldForBand = false;        // a project opened while the band's transport ran: silent until the next stop
     int64 blocksSeen = 0;            // to notice the audio device stopping while we think we are playing

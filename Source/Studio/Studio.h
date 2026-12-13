@@ -174,6 +174,9 @@ public:
         test changes a track's level, pan, mute or solo through the same one door as the headers and the strips
         (Arrange::setTrackMix, which puts itself here for as long as it lives). Nothing else calls it. */
     std::function<bool (int trackId, const String& property, const var& value, bool sameGesture)> trackMixDoor;
+    /** Test copies only, likewise: the word "arrange" (`studio do=arrange verb=...`) is handed to the arrange view
+        (Arrange::testDoor), and its answer is shown in the state as "arrange". Nothing else calls it. */
+    std::function<var (const var& command)> arrangeDoor;
 
     // ---- pictures of the audio
     AudioThumbnailCache& thumbnails();

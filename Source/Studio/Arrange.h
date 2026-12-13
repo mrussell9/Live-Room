@@ -70,7 +70,21 @@ struct TrackRow
     int id = 0;
     bool midi = false, dry = false, audible = true, armed = false;
     bool doubled = false;              // a clip heard on it was recorded doubled: its pan is not used ("pan doubled"; Project::isDoubled)
+    bool master = false;               // the Song master (never among rows(): see masterRow)
     Colour colour;
+
+    // a player's wet track and its copy, dry or MIDI (Project::copyOf). The copy has a row of its own only while it is
+    // shown (Project::copyShown); folded, it is left out of the rows and the wet row speaks for it.
+    int copyId = 0;                    // wet rows: the copy's track id, 0 if it has none
+    bool copyMidi = false;             // ...which is a MIDI track (the disclosure reads "MIDI", else "Dry")
+    bool copyShown = false;            // ...shown under it
+    bool copyPlaying = false;          // ...Hear dry is on: the wet track is muted and the copy is heard ("muted, dry playing")
+    int wetId = 0;                     // a copy's row: its wet track's id
+
+    // a track in the band's folder with nothing in the chosen band take: "Not in Take 3: no input was chosen"
+    String notIn;                      // the chosen take's name ("Take 3"), empty when it has something in it (or is not such a row)
+    String notInWhy;                   // why, as it was when the take was recorded (Studio::notChosen's words), or empty if not known
+
     int y = 0, height = 80, laneHeight = 80;
     std::vector<ClipBox> clips;        // what is seen: every clip except takes lying beneath another
     std::vector<ClipBox> beneath;      // those takes
@@ -170,7 +184,8 @@ public:
 
     //==========================================================================
     // the project, laid out
-    const std::vector<TrackRow>& rows();
+    const std::vector<TrackRow>& rows();  // every track shown, top to bottom: not the Song master, not a folded copy
+    const TrackRow* masterRow();          // the Song master laid out (y 0, its own height) to be pinned at the foot; nullptr if none
     int contentHeight();
     int rowAt (int yInLanes);            // the index of the row at this height in the lanes, or -1
     const ClipBox* find (int clipId, int* rowIndex = nullptr);
@@ -230,6 +245,16 @@ public:
     void chooseBandTake (int index);
     void renameBandTake (int index, const String& name);
     void deleteBandTake (int index);
+
+    // copies: a band take's (or a player's) dry or MIDI copy beside the wet track (TrackRow::copyId)
+    void showCopy (int trackId, bool show);       // unfold or fold it under its wet track (one undo step). trackId: either of the two
+    /** Hear dry (true) / Hear wet (false): which of the wet track and its copy is heard, one undo step that mutes one and
+        unmutes the other. trackId: either of the two. Not while recording. */
+    void hearCopy (int trackId, bool copy);
+
+    /** Test copies only: the word "arrange" of the test commands (Studio::arrangeDoor), {verb, ...}. Answers with what
+        the verb did and the rows as laid out. */
+    var testDoor (const var& command);
 
     // markers
     void addMarker (int64 t, const String& name);
@@ -313,6 +338,8 @@ private:
     Array<ValueTree> selectedNodes (bool withTakesBeneath);
 
     std::vector<TrackRow> laidOut;
+    std::optional<TrackRow> laidMaster;
+    var describeRows();
     bool stale = true, tracksStale = true;
     std::map<int, float> levels;
     int gestureTrack = 0;                // setTrackMix: the track, property and undo step of the drag going on,
