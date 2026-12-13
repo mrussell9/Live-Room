@@ -20,6 +20,12 @@
 #      meter); ramped; nothing on the heap; settings from before the knob mean 0 dB and stay the same bytes. Presets
 #      keep Input and Output level with the player: a preset's file holds neither, loading one leaves both, turning
 #      either never marks it edited, a scene still puts both back, and Put my edited settings back leaves both
+#  12. Transpose (docs/nam-plan.md 5c): at 0 the amp is bit for bit what it was before it had it (a fixed run through an
+#      amp sound, a cab and the Boost, in blocks of 64 and of odd lengths), also after it has been on; the parameter
+#      (-12 to +12 in 25 steps, discrete, last in Levels); a tone comes out moved by whole semitones, the meter is
+#      before it, the gate listens after it; no latency reported, nothing on the heap, no bad block at -5 and +7 in
+#      blocks of 64, 32 and 1 to 64; changed while a tone plays, no click; settings (not written at 0, read back,
+#      older ones mean 0 and stay the same bytes); presets leave it with the player and a scene puts it back
 #
 # "Nothing on the heap": every malloc, realloc and free made by the thread that is inside processBlock is counted
 # (macOS's malloc_logger hook). 0 is the rule (docs/realtime-rules.md 2).
@@ -36,6 +42,11 @@ NAME = 'Neural Amp Modeler'
 # printOf, section 11). At 0 dB the amp must still be that amp, bit for bit. If the amp's sound is ever changed on
 # purpose, or a new compiler rounds differently, make these again from the build before that change, and say so here.
 BEFORE_INPUT = {'plain': 'd527235dddca940f', 'boosted': '552da0dd4c788158'}
+# The same for Transpose: what section 12's fixed run (AmpTest.cpp: fixedRun; an amp sound, a cab, the Boost on, every
+# knob off its middle, a tone with noise over it and rests, two seconds in blocks of 64 and one in blocks of odd lengths)
+# came to in the build before the amp had Transpose (commit 3f0071f with only this run added to AmpTest.cpp, this Mac,
+# the Release build, run twice). At Transpose 0 the amp must still be that amp, bit for bit. Made again only as above.
+BEFORE_TRANSPOSE = 'b479ae159e0831ec'
 fails = []
 def check(what, ok, detail=''):
     print(('  ok    ' if ok else '  FAIL  ') + what + ((' | ' + str(detail)) if detail != '' else '')); sys.stdout.flush()
@@ -122,7 +133,8 @@ def main():
     check('the Boost\'s knobs were moved with the Boost on', k['each'][0] == 'Boost', k['each'][0]); k['each'] = k['each'][1:]
     for e in k['each']:
         check('%-12s to its top, its bottom and back: no step larger than 1.5 times the steady sound\'s' % e['name'], e['worstStepRatio'] <= 1.5, 'worst %.2f times, loudest %.3f' % (e['worstStepRatio'], e['loudest']))
-    check('fourteen settings, Input level the first, each a number all the way', len(k['each']) == 14 and k['each'][0]['name'] == 'Input level' and k['eachFinite'], len(k['each']))
+    check('fifteen settings, Input level the first, Transpose after Output level, each a number all the way',
+          len(k['each']) == 15 and k['each'][0]['name'] == 'Input level' and [e['name'] for e in k['each']][3:5] == ['Output level', 'Transpose'] and k['eachFinite'], len(k['each']))
     g = r['gate']
     check('the gate shuts out a tone 10 dB under where it opens, and switched off lets it through', g['switch'] == 'Gate on' and g['rmsShut'] * 30 < g['rmsOpen'], 'rms %.2e shut, %.2e open' % (g['rmsShut'], g['rmsOpen']))
     say('     all at once: largest step %.4f (steady tone %.4f, loudest moment %.3f)' % (k['stepDuring'], steady, k['peakDuring']))
@@ -178,6 +190,12 @@ def main():
     lite = next(c for c in r['cost'] if c['what'] == 'A2 Lite with cab' and c['instances'] == 6)
     check('six amps at Full with cabs take under half a block of 64 (loose: the Mac is shared)', six['medianPercent'] < 50, '%.1f %%' % six['medianPercent'])
     check('Lite is lighter than Full', lite['medianMicros'] < six['medianMicros'], '%.0f against %.0f us' % (lite['medianMicros'], six['medianMicros']))
+    cost = lambda what, n: next(c for c in r['cost'] if c['what'] == what and c['instances'] == n and c['block'] == 64)
+    bare, down, up = cost('no amp sound, no cab (gate, tone, levels)', 1), cost('no amp sound, no cab, Transpose -5', 1), cost('no amp sound, no cab, Transpose +7', 1)
+    say('     Transpose on a steady tone adds %.1f us a block at -5 and %.1f at +7 to an amp with no amp sound; six amps with it at -5 take %.1f us against %.1f' % (
+        down['medianMicros'] - bare['medianMicros'], up['medianMicros'] - bare['medianMicros'], cost('A2 Full with cab, Transpose -5', 6)['medianMicros'], six['medianMicros']))
+    check('Transpose adds under 1 % of a block of 64 to one amp (docs/nam-plan.md 5c.7\'s budget for -1 to -5 on average; Tests/amp_transpose.py measures it alone)',
+          max(down['medianMicros'], up['medianMicros']) - bare['medianMicros'] < 13.3, '%.2f and %.2f us' % (down['medianMicros'] - bare['medianMicros'], up['medianMicros'] - bare['medianMicros']))
 
     say('\n11. Input')
     i = r['input']; six, twelve_down = 10 ** (6 / 20), 10 ** (-12 / 20)
@@ -221,6 +239,67 @@ def main():
         check('Put my edited settings back: the knobs as they were kept (Gain 3.5), the levels as they are now (+4 and +3 dB, not the +1 and -2 kept), and edited again',
               p['againLoaded'] and p['putBack'] and abs(p['putBackGain'] - 3.5) < 1e-4 and near(p['putBackLevels'], (4, 3)) and p['putBackEdited'], (p['putBackGain'], p['putBackLevels']))
         check('settings that are not the amp\'s are not put back', p['putBackRefusesOthers'])
+
+    say('\n12. Transpose')
+    t = r.get('transpose', {})
+    check('the fixed run at Transpose 0 is, bit for bit, what it was before the amp had Transpose (three seconds through an amp sound, a cab and the Boost)',
+          t.get('printPlain') == BEFORE_TRANSPOSE, '%s, was %s; rms %.5f, peak %.3f' % (t.get('printPlain'), BEFORE_TRANSPOSE, t.get('rmsPlain', 0), t.get('peakPlain', 0)))
+    check('and the same from an amp that played other things first; numbers, sound, no bad block',
+          t.get('printAgain') == BEFORE_TRANSPOSE and t.get('finite') and t.get('rmsPlain', 0) > 0.01 and t.get('badBlocks') == 0 and t.get('arrived'), t.get('printAgain'))
+    check('Transpose is there', t.get('there') is True)
+    if t.get('there'):
+        check('its settings at the start hold no transpose', 'transpose=' not in t['freshSettings'] and t['notWrittenAtZero'], t['freshSettings'][-200:])
+        check('the parameter: `transpose`, in Levels after Output level, -12 to +12, 25 steps, discrete, 0 at the start, in semitones',
+              (t['id'], t['group'], t['afterOutput'], t['lowest'], t['highest'], t['steps'], t['discrete'], t['startsAt'], t['unit']) == ('transpose', 'Levels', True, -12, 12, 25, True, 0, 'semitones'),
+              (t['id'], t['group'], t['index'], t['lowest'], t['highest'], t['steps'], t['discrete'], t['startsAt'], t['unit']))
+          # (it can be automated, as every setting of the amp: a scene and a phone set it through the same door)
+        check('it reads "-12", "-2", "0", "+2", "+12", and "+7" and "-3" are read back', t['texts'] == ['-12', '-2', '0', '+2', '+12'] and t['plusSevenRead'] == 7 and t['minusThreeRead'] == -3, t['texts'])
+        check('fifteen settings: `input` still the first, `cabOn` still the last', (t['count'], t['firstId'], t['lastId']) == (15, 'input', 'cabOn'), (t['count'], t['firstId'], t['lastId']))
+        check('a phone\'s pick of the eleventh of 25 (10/24) is -2; a value between two semitones is the nearer whole one', t['pickedTen'] == -2 and t['between'] == -2, (t['pickedTen'], t['between']))
+        check('back at 0 after it has been on (set through the host, no fresh start), a second from rest is section 11\'s print from before the Input knob',
+              t['printAfterOn'] == BEFORE_INPUT['plain'] and t['zeroThroughTheHost'] == 0 and t['delayWhileOn'] > 16 and t['delayBackAtZero'] == 0,
+              '%s, was %s; its tap stood %.1f samples behind while on, %.1f back at 0' % (t['printAfterOn'], BEFORE_INPUT['plain'], t['delayWhileOn'], t['delayBackAtZero']))
+        want = lambda st: 240.0 * 2 ** (st / 12.0)
+        check('with no amp sound a 240 Hz tone comes out at 240 x 2^(st/12) Hz (its upward crossings in a second, within 1), as loud as it went in (within 0.1 %)',
+              [h['st'] for h in t['heard']] == [0, -12, -5, -2, -1, 2, 7, 12] and all(abs(h['hz'] - want(h['st'])) <= 1.0 and abs(h['rms'] / (0.2 / 2 ** 0.5) - 1) < 1e-3 and h['finite'] for h in t['heard']),
+              ', '.join('%+d: %d Hz (%.1f)' % (h['st'], h['hz'], want(h['st'])) for h in t['heard']))
+        check('the input meter is before it (0.2 at every shift), and no latency is reported at any (docs/nam-plan.md 5c.6)',
+              all(abs(h['meter'] - 0.2) < 1e-6 and h['latency'] == 0 for h in t['heard']), [h['latency'] for h in t['heard']])
+        check('its tap stands behind the newest sample while it is on, and nowhere at 0',
+              all((h['delay'] == 0) if h['st'] == 0 else (16 <= h['delay'] <= 1408) for h in t['heard']), ', '.join('%+d: %.1f ms' % (h['st'], h['delay'] / 48.0) for h in t['heard']))
+        check('the gate listens after it: at -5 a tone 10 dB under where the gate opens is shut out, and heard with the gate off',
+              t['gateRmsShut'] < 1e-7 and t['gateRmsOpen'] > 100 * t['gateRmsShut'] and t['gateRmsOpen'] > 1e-6, 'rms %.2e shut, %.2e open' % (t['gateRmsShut'], t['gateRmsOpen']))
+        w = t['whole']
+        check('through the whole amp (an amp sound, a cab, the Boost) at -5 and +7 in blocks of 64, of 32 and of 1 to 64: numbers, sound, no bad block',
+              [(x['st'], x['blocks']) for x in w] == [(-5, 64), (-5, 32), (-5, 0), (7, 64), (7, 32), (7, 0)] and all(x['finite'] and x['rms'] > 0.01 and x['badBlocks'] == 0 for x in w),
+              ', '.join('%.4f' % x['rms'] for x in w))
+        check('nothing on the heap in the audio thread in any of them, nor anywhere in this section', all(x['heapCalls'] == 0 for x in w) and t['heapCalls'] == 0, ([x['heapCalls'] for x in w], t['heapCalls']))
+        check('no latency reported in any of them', all(x['latency'] == 0 for x in w), [x['latency'] for x in w])
+        check('however the samples are cut into blocks, the tap stands in the same place at the end, to the last bit',
+              len({x['delay'] for x in w[:3]}) == 1 and len({x['delay'] for x in w[3:]}) == 1 and all(x['delay'] > 16 for x in w), ', '.join('%.4f' % x['delay'] for x in w))
+        for key, what, most in (('changedClean', 'with no amp sound', 1.1), ('changedThroughAnAmp', 'through an amp sound', 1.6)):
+            c = t[key]
+            check('changed 13 times while a tone plays (to and from 0, between shifts, across 0, -12 to +12 at once), %s: no click (no step larger than %.1f times the steady tone\'s either side)' % (what, most),
+                  len(c['changes']) == 13 and c['worstStepRatio'] <= most and c['finite'] and c['badBlocks'] == 0 and c['heapCalls'] == 0,
+                  'worst %.2f times (%s)' % (c['worstStepRatio'], ', '.join('%+d %.2f' % (x['to'], x['stepRatio']) for x in c['changes'])))
+        check('at -2 the settings hold transpose="-2.00" after output, and come back byte for byte through another amp',
+              t['writtenWhenNotZero'] and t['thereAndBack'] and ' output="0.00" transpose="-2.00" boostOn=' in t['thereAndBackText'], t['thereAndBackText'][-230:])
+        check('settings from before Transpose load into an amp at -5, mean 0, and keep their own knobs', t['oldRead'] and t['oldMeans'] == 0 and t.get('oldKeptItsKnobs'), (t['oldRead'], t['oldMeans']))
+        check('and written again they are the same bytes as before Transpose', t.get('oldSameBytes') is True)
+        check('set to +7 and back to 0, it is not written again', t['backAtZeroNotWritten'])
+        p = t['presets']
+        check('a preset saved at -2 holds no transpose (and holds the knobs); the amp is on it, not edited', p['saved'] and p['fileHoldsNone'] and p['onItUnedited'], p['fileText'][-330:])
+        check('the player\'s own settings still hold it (transpose="-2.00")', p['settingsHoldIt'])
+        check('picking another Transpose, or 0, never marks the preset edited', p['pickedNotEdited'] and p['atZeroNotEdited'])
+        check('a preset\'s file made by hand with transpose="-3.00", loaded by a player at +4: read past (still +4), its knobs arrive, not edited',
+              p.get('tunedWritten') and p['tunedLoaded'] and p['tunedLeft'] == 4 and abs(p['tunedBroughtGain'] - 7.3) < 1e-4 and p['tunedOnItUnedited'], (p['tunedLeft'], p['tunedBroughtGain']))
+        check('the same file loaded by a player at 0: still 0, still not written, not edited', p['anotherLoaded'] and p['anotherLeft'] == 0 and p['anotherNotWritten'] and p['anotherUnedited'], p['anotherLeft'])
+        check('loading the preset saved at -2, at +4 with a knob moved: the knob comes back, Transpose stays +4, not edited',
+              p['loaded'] and p['loadedLeft'] == 4 and abs(p['loadedGain'] - 2.0) < 1e-4 and p['loadedUnedited'], (p['loadedLeft'], p['loadedGain']))
+        check('a scene (the player\'s settings handed back) puts it back: one kept at -2 gives -2, one kept at 0 gives 0, the same bytes as kept',
+              p['sceneDown'] == -2 and p['sceneNone'] == 0 and p['sceneSameBytes'], (p['sceneDown'], p['sceneNone']))
+        check('Put my edited settings back: the knobs as they were kept (Gain 3.5), Transpose as it is now (+3, not the -1 kept), and edited again',
+              p['againLoaded'] and p['putBack'] and abs(p['putBackGain'] - 3.5) < 1e-4 and p['putBackLeft'] == 3 and p['putBackEdited'], (p['putBackGain'], p['putBackLeft']))
 
 try:
     main()

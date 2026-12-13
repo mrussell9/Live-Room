@@ -9,7 +9,8 @@
     list, kept settings, scenes, saved players, wet and dry takes, the phones' parameters) works on it unchanged.
 
     The signal, in order:  input meter -> Input (a level, -12 to +12 dB, for an instrument that comes in quiet or
-    hot) -> the gate listens (to the clean input, after Input) -> boost pedal (clean gain and a low cut) -> Gain (the
+    hot) -> Transpose (whole semitones, -12 to +12, our own pitch shifter: AmpTranspose.h; at 0 the samples are not
+    touched) -> the gate listens (to the clean input, after Input and Transpose) -> boost pedal (clean gain and a low cut) -> Gain (the
     level going into the amp sound) -> the amp sound (a .nam model), its steady offset taken out and its loudness
     evened out -> the gate closes here -> Bass, Middle, Treble, Presence (our own equaliser) -> the cab (a .wav
     response, juce::dsp::Convolution) -> Volume -> Output -> output meter.
@@ -193,6 +194,10 @@ public:
     /** How many times an amp sound or a cab has been taken by the audio thread (tests). */
     int swapsDone() const    { return swaps.load(); }
 
+    /** How far behind the newest sample Transpose's read tap stood at the last piece, in samples; 0 when Transpose
+        is off (tests). It moves with what is played, and none of it is reported as latency (docs/nam-plan.md 5c.6). */
+    float transposeDelay() const   { return transposeTap.load (std::memory_order_relaxed); }
+
     //==============================================================================
     void fillInPluginDescription (PluginDescription&) const override;
     const String getName() const override                    { return pluginName; }
@@ -252,6 +257,7 @@ private:
         for (auto& h : heldOut) h = std::max (h, out);
     }
     std::atomic<int> bad { 0 }, swaps { 0 };
+    std::atomic<float> transposeTap { 0.0f };   // (audio thread writes, once a piece while Transpose runs)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)
 };

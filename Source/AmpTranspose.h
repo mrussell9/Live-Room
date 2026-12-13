@@ -7,7 +7,7 @@
     by a pitch shifter of our own in the time domain. No library, no JUCE in this file, so that a small program can
     test it alone (Tests/amp_transpose.py builds Tests/amp_transpose.cpp round it).
 
-    NOT WIRED INTO THE AMP YET (stage T1 of 5c.8): nothing in the app includes this file.
+    In the amp it stands after Input level and before the gate's listening (Amp.cpp, Impl::piece).
 
     The method: one read tap on a ring of the input, moving at the pitch ratio r = 2^(semitones/12), which alone is
     the pitch change and is exact. Shifting down, the tap falls behind the input; when it has fallen a whole repeat
@@ -27,6 +27,11 @@
 
     At 0 semitones, once the 20 ms fade has ended, process() copies the piece into the ring and does not touch it:
     the samples are the ones that came in, bit for bit.
+
+    A sample that is not a number goes into the ring as silence (the amp takes those out before this, but the Input
+    level after that could still make an infinity of a very large one), so nothing read from the ring, and nothing a
+    search works out, is ever anything but a number. Denormals are the caller's: the amp's block has them flushed
+    (juce::ScopedNoDenormals in Processor::processBlock), and the test runs the same way.
 
     Only prepare() may be called from another thread than the one that calls process(), and only while process() is
     not running. Everything else is the audio thread's, the counts for tests included.
@@ -155,7 +160,7 @@ public:
         {
             for (; i < n; ++i)
             {
-                const float x = io[i];
+                const float x = std::isfinite (io[i]) ? io[i] : 0.0f;   // (the ring holds numbers only)
                 ring[write & mask] = x;
                 ++write;
                 tap += tapStep;
@@ -231,7 +236,7 @@ public:
 
         for (; i < n; ++i)
         {
-            ring[write & mask] = io[i];
+            ring[write & mask] = std::isfinite (io[i]) ? io[i] : 0.0f;
             ++write;
         }
     }

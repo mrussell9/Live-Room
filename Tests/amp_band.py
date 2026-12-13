@@ -3,18 +3,23 @@
 # downloaded). Sound is a made-up tone in place of the guitar's input and the Main mix kept in memory: nothing is heard.
 #
 #   1. the plugin list: first for guitars and basses, not offered to voices, keys or drums; chosen like any plugin
-#   2. the phones' /params: its knobs and switches in their groups, and one of them set with `param`
+#   2. the phones' /params: its knobs and switches in their groups, and one of them set with `param`; Transpose, a
+#      choice of 25 (docs/nam-plan.md 5c), picked as a phone picks it
 #   3. files added (the test copy's own commands, Amp.h), a file refused
-#   4. with no amp sound the guitar is heard; with one it is heard through it; every block a number
+#   4. with no amp sound the guitar is heard; with one it is heard through it; every block a number; Transpose is
+#      heard (the tone an octave down) and switched while it plays with no click
 #   5. another amp sound while it plays: a short dip, no click
 #   6. saved with the band, quit, launched: the same settings byte for byte, the same sound; the band's file names the
 #      sounds and holds none; the amp is not in the list of scanned plugins
-#   7. scenes: two kept, recalled each way; recalled again, nothing is loaded; recalled during a (pretended) take
+#   7. scenes: two kept, recalled each way; recalled again, nothing is loaded; recalled during a (pretended) take;
+#      each puts its own Transpose back (0 and -2)
 #   8. another plugin and back (No plugin; Tone King if it is installed): the amp's settings kept and put back
-#   9. presets (the band's own files), "edited", and Put my edited settings back
+#   9. presets (the band's own files), "edited", and Put my edited settings back; a preset neither holds nor moves
+#      Transpose, and picking one never marks it edited
 #  10. a sound that is not on this Mac: silent, said by name, still named in the band's file; found again, it plays
 #  11. a band take: the wet track is the amp's sound, the dry track the guitar's own
-#  12. six amps in the engine: what a block takes and how many came late, Full and Lite (printed; the Mac is shared)
+#  12. six amps in the engine: what a block takes and how many came late, Full and Lite (printed; the Mac is shared);
+#      all six with Transpose on, and switched all the while: the graph's latency as it was, no more late blocks
 #  13. pictures of the guitarist's gear and of the plugin list with the amp chosen (looked at by hand: their paths are printed)
 #  14. the Credits window's text: the notices of NeuralAmpModelerCore, nlohmann/json and Eigen
 #
@@ -106,9 +111,14 @@ def value_of(i, name):
     p = params(i); at = [q['name'] for q in p['params']].index(name); return p['v'][at], p['t'][at]
 def set_param(i, name, v): lr.cmd(a='param', id=i, i=index_of(i, name), v=v, wait=0.3)
 def levels(i): return value_of(i, 'Input level')[1], value_of(i, 'Output level')[1]   # (as the phones read them)
+def transpose(i, st): set_param(i, 'Transpose', (st + 12) / 24.0)   # (as a phone picks it: one of 25, n / 24)
+def transposed(i):
+    """Transpose as the phones read it (/params and /values, which must agree), and as the amp has it, in semitones"""
+    p = params(i); at = [q['name'] for q in p['params']].index('Transpose'); v = lr.get('/values?id=%d' % i)
+    return (p['t'][at] if v['t'][at] == p['t'][at] and abs(v['v'][at] - p['v'][at]) < 1e-6 else 'not the same'), ready(i)['transpose']
 def sound_of(settings):
-    """the amp's settings without the two that are the player's and not a preset's: Input and Output level"""
-    import re; return re.sub(r' (input|output)="[^"]*"', '', settings)
+    """the amp's settings without the three that are the player's and not a preset's: Input level, Output level, Transpose"""
+    import re; return re.sub(r' (input|output|transpose)="[^"]*"', '', settings)
 def session(): return ET.fromstring(open(lr.DATA + '/session.xml', encoding='utf-8').read())
 def saved():
     t0 = time.time(); i = next(iter(rigs())); lr.cmd(a='volume', id=i, db=-3.0); lr.cmd(a='volume', id=i, db=0.0)
@@ -133,6 +143,7 @@ def steady(x): return x[PERIOD * 40:len(x) - PERIOD * 8]   # (the first and last
 def level_now(seconds=1.0):
     x = steady(kept_while(seconds)); return rms(x), all(math.isfinite(v) for v in x), max((abs(v) for v in x), default=0.0)
 def step(x): return max((abs(b - a) for a, b in zip(x, x[1:])), default=0.0)
+def hertz(x): return sum(1 for a, b in zip(x, x[1:]) if a < 0 <= b) * 48000.0 / max(1, len(x))   # (a tone's upward crossings of zero)
 
 def main():
     shutil.rmtree(MADE, ignore_errors=True); made = amp_models.write_all(MADE)
@@ -158,11 +169,11 @@ def main():
     for q in p['params']: groups.setdefault(q['group'], []).append((q['name'], q['kind']))
     say('        %s' % groups)
     check('the page is named %s' % NAME, p['plugin'] == NAME, p['plugin'])
-    check('Levels: Input level, Gate, Gate on, Output level', [n for n, _ in groups.get('Levels', [])] == ['Input level', 'Gate', 'Gate on', 'Output level'], groups.get('Levels'))
+    check('Levels: Input level, Gate, Gate on, Output level, Transpose', [n for n, _ in groups.get('Levels', [])] == ['Input level', 'Gate', 'Gate on', 'Output level', 'Transpose'], groups.get('Levels'))
     check('Pedals: Boost, Drive, Tight', [n for n, _ in groups.get('Pedals', [])] == ['Boost', 'Drive', 'Tight'], groups.get('Pedals'))
     check('Amp: Gain, Bass, Middle, Treble, Presence, Volume', [n for n, _ in groups.get('Amp', [])] == ['Gain', 'Bass', 'Middle', 'Treble', 'Presence', 'Volume'], groups.get('Amp'))
     check('Cab: Cab', [n for n, _ in groups.get('Cab', [])] == ['Cab'], groups.get('Cab'))
-    check('knobs are knobs and switches are switches', all(k == ('switch' if n in ('Gate on', 'Boost', 'Cab') else 'knob') for g in groups.values() for n, k in g), groups)
+    check('knobs are knobs, switches are switches, and Transpose is a choice', all(k == ('switch' if n in ('Gate on', 'Boost', 'Cab') else 'choice' if n == 'Transpose' else 'knob') for g in groups.values() for n, k in g), groups)
     set_param(G, 'Bass', 0.8); v, t = value_of(G, 'Bass')
     check('`param` sets a knob, and it reads as the knob\'s own number', abs(v - 0.8) < 0.001 and t == '8.0', (v, t))
     set_param(G, 'Bass', 0.5)
@@ -173,6 +184,19 @@ def main():
     lr.cmd(a='ampInput', id=G, db=-4.5, wait=0.3); (v, t), a = value_of(G, 'Input level'), ready(G)
     check('the test command sets it in dB, and the phones see it', t == '-4.5 dB' and abs(a['input'] + 4.5) < 1e-5 and ' input="-4.50"' in a['settings'], (t, a['input']))
     lr.cmd(a='ampInput', id=G, db=0, wait=0.3)
+    q = next(x for x in params(G)['params'] if x['name'] == 'Transpose'); o = q.get('options', [])
+    check('Transpose is a choice of 25, "-12" to "+12" with "0" in the middle, in semitones, and the last of the amp\'s own list after Output level',
+          q['kind'] == 'choice' and len(o) == 25 and (o[0], o[10], o[12], o[14], o[24]) == ('-12', '-2', '0', '+2', '+12') and q['unit'] == 'semitones' and q['i'] == index_of(G, 'Output level') + 1 and abs(q['default'] - 0.5) < 1e-6, (q['i'], q['unit'], o))
+    (v, t), a = value_of(G, 'Transpose'), ready(G)
+    check('it starts at 0, and at 0 the settings do not hold it (they are what they were before it)', abs(v - 0.5) < 0.001 and t == '0' and a['transpose'] == 0 and a['transposeDelay'] == 0 and 'transpose=' not in a['settings'], (v, t, a['settings']))
+    transpose(G, -2); a = ready(G)
+    check('`param` sets it as a phone picks it (the eleventh of 25): -2, /params and /values say so, and the settings hold it after output',
+          transposed(G) == ('-2', -2) and ' transpose="-2.00" boostOn=' in a['settings'] and ' output="0.00" transpose=' in a['settings'], (transposed(G), a['settings']))
+    check('no delay is reported with it on (docs/nam-plan.md 5c.6)', a['latency'] == 0, a['latency'])
+    lr.cmd(a='param', id=G, i=q['i'], v=0.43, wait=0.3)
+    check('a value between two semitones is the nearer whole one', transposed(G) == ('-2', -2), transposed(G))
+    transpose(G, 0); a = ready(G)
+    check('back at 0 the settings do not hold it again', transposed(G) == ('0', 0) and 'transpose=' not in a['settings'], (transposed(G), a['settings']))
 
     say('\n== 3. Files added')
     got = {k: add_file(made[k]) for k in ('a2', 'a2b', 'cab', 'cab2')}
@@ -190,6 +214,24 @@ def main():
     tone(G)
     clean, finite, _ = level_now()
     check('with no amp sound the guitar is heard (never silent)', clean > 0.01 and finite, 'rms %.4f' % clean)
+    x = steady(kept_while(1.5)); was_hz = hertz(x); graph_was = audio()['graphLatency']
+    transpose(G, -12); x = steady(kept_while(1.5)); down_hz = hertz(x); a = ready(G); down = rms(x)
+    check('Transpose at -12, set from a phone, is heard: the 240 Hz tone comes out at 120 Hz, as loud',
+          abs(was_hz - 240) < 1.5 and abs(down_hz - 120) < 1.5 and abs(down - clean) < 0.02 * clean and all(math.isfinite(v) for v in x), '%.1f Hz -> %.1f Hz, rms %.4f -> %.4f' % (was_hz, down_hz, clean, down))
+    check('its tap stands behind the newest sample (not reported: the amp says 0, and the graph\'s latency is what it was)',
+          a['transposeDelay'] > 16 and a['latency'] == 0 and audio()['graphLatency'] == graph_was and a['badBlocks'] == 0, (a['transposeDelay'], a['latency'], graph_was, audio()['graphLatency']))
+    def switching():
+        time.sleep(0.8)
+        for st in (-2, 0, 7, 0, 12, -12, 1, 0, -5):
+            lr.cmd(a='param', id=G, i=index_of(G, 'Transpose'), v=(st + 12) / 24.0, wait=0.25)
+    x = kept_while(5.5, switching); body = x[PERIOD * 40:len(x) - PERIOD * 8]
+    # (the steepest a tone of this level can be at the highest of these shifts, +12: 480 Hz. Anything steeper is a click)
+    peak = max((abs(v) for v in body), default=0.0); steepest = peak * 2 * math.pi * 480 / 48000.0
+    check('switched nine times while the tone plays (to and from 0, between shifts, +12 to -12 at once): every sample a number, no click (no step larger than 1.2 times a 480 Hz tone\'s)',
+          len(body) > 48000 * 3 and all(math.isfinite(v) for v in body) and step(body) <= 1.2 * steepest, 'largest step %.5f against %.5f; loudest %.4f' % (step(body), steepest, peak))
+    check('and it is at -5 at the end, with no bad block', transposed(G) == ('-5', -5) and amps(G)['badBlocks'] == 0, transposed(G))
+    transpose(G, 0); again, finite, _ = level_now()
+    check('back at 0 the guitar is heard as before', finite and abs(again - clean) < 0.005 * clean and ready(G)['transposeDelay'] == 0, 'rms %.5f, was %.5f' % (again, clean))
     a = amp_sound(G, A2); with_amp, finite, peak = level_now()
     check('an amp sound made by the script is chosen and loaded', a['amp']['id'] == A2 and a['amp']['name'] == 'Script A2 one' and not a['amp']['missing'] and a['status'] == '', a['amp'])
     check('the guitar is heard through it: not silent, every sample a number', with_amp > 0.0005 and finite and abs(with_amp - clean) > 1e-4, 'rms %.4f (clean %.4f), peak %.4f' % (with_amp, clean, peak))
@@ -238,20 +280,25 @@ def main():
     say('\n== 7. Scenes')
     lr.cmd(a='scene', n=-1, wait=1.0); first = ready(G)['settings']
     amp_sound(G, A2); cab_sound(G, CAB2); set_param(G, 'Gain', 0.3); set_param(G, 'Boost', 0.0); set_param(G, 'Input level', 0.5); set_param(G, 'Output level', 0.75)   # (0 dB in, +3 dB out)
+    transpose(G, -2)   # (the second scene is the song played a whole step down)
     lr.cmd(a='scene', n=-1, wait=1.0); second = ready(G)['settings']
+    check('the first scene, kept at Transpose 0, does not hold it; the second holds -2', 'transpose=' not in first and ' transpose="-2.00"' in second, (first, second))
     check('two scenes kept, with different amp sounds, cabs and knobs', first != second and A2B in first and A2 in second and CAB2 in second)
     check('the first holds Input at +6 dB; the second, at 0 dB, does not hold it', ' input="6.00"' in first and 'input=' not in second, (first, second))
     lr.cmd(a='scene', n=0, wait=1.0); a = ready(G); swaps = a['swaps']; level_first, finite, _ = level_now()
     check('the first scene recalled: its settings byte for byte, its sounds loaded', a['settings'] == first and a['amp']['id'] == A2B and a['cab']['id'] == CAB, a['settings'])
     check('and Input is back at +6 dB, Output at -6 dB (a scene holds the player\'s levels)', abs(a['input'] - 6.0) < 1e-5 and levels(G) == ('6.0 dB', '-6.0 dB'), (a['input'], levels(G)))
     check('and it sounds as it did when kept', finite and abs(level_first - level_is) < 0.02 * level_is, 'rms %.5f, was %.5f' % (level_first, level_is))
+    check('and Transpose is back at 0 (settings that do not hold it mean 0)', transposed(G) == ('0', 0), transposed(G))
     lr.cmd(a='scene', n=0, wait=1.0); a = ready(G)
     check('recalled again: nothing is loaded again', a['swaps'] == swaps and a['settings'] == first, (swaps, a['swaps']))
     lr.cmd(a='scene', n=1, wait=1.0); a = ready(G)
     check('the second scene recalled', a['settings'] == second and a['amp']['id'] == A2, a['settings'])
     check('and Input is back at 0 dB (settings that do not hold it mean 0 dB), Output at +3 dB', abs(a['input']) < 1e-6 and levels(G) == ('0.0 dB', '3.0 dB'), (a['input'], levels(G)))
+    check('and Transpose is back at -2', transposed(G) == ('-2', -2), transposed(G))
     lr.cmd(a='pretendTake', on=True, wait=0.3); lr.cmd(a='scene', n=0, wait=1.0); a = ready(G)
     check('during a take a scene that changes only the amp\'s settings, amp sound included, is recalled', a['settings'] == first, a['settings'])
+    check('Transpose with it: 0 again', transposed(G) == ('0', 0), transposed(G))
     lr.cmd(a='plugin', id=G, name='', wait=0.6)
     check('during a take the amp cannot be taken away (as any plugin)', rigs()[G].get('plugin') == NAME, rigs()[G].get('plugin'))
     lr.cmd(a='pretendTake', on=False, wait=0.3)
@@ -275,11 +322,15 @@ def main():
     check('and it sounds as it did', finite and abs(back - level_first) < 0.02 * level_first, 'rms %.5f, was %.5f' % (back, level_first))
 
     say('\n== 9. Presets, edited, Put my edited settings back')
+    transpose(G, -2)   # (the player is a whole step down when the preset is saved)
     lr.cmd(a='ampPreset', id=G, name='Test crunch', wait=0.5); p = params(G)
     check('a preset saved is the band\'s own file', os.path.exists(lr.DATA + '/Amp presets/Test crunch.xml'))
     check('the phones are told of it, and that the amp is on it, unedited', [q['name'] for q in p.get('presets', [])] == ['Test crunch'] and p.get('preset') == 0 and p.get('presetEdited') is False, (p.get('presets'), p.get('preset'), p.get('presetEdited')))
     text = open(lr.DATA + '/Amp presets/Test crunch.xml', encoding='utf-8').read(); was = levels(G)
     check('saved at %s in and %s out, the preset\'s file holds neither level (they are the player\'s), and holds the knobs' % was, was == ('6.0 dB', '-6.0 dB') and 'input=' not in text and 'output=' not in text and ' treble="6.30"' in text, text[-300:])
+    check('saved at Transpose -2, the preset\'s file holds no transpose (it is the player\'s too); the player\'s settings hold it', 'transpose' not in text and ' transpose="-2.00"' in ready(G)['settings'] and transposed(G) == ('-2', -2), transposed(G))
+    transpose(G, -5); p = params(G)
+    check('another Transpose picked from a phone (-5): the preset is not edited, and the player\'s settings hold it', p.get('preset') == 0 and p.get('presetEdited') is False and transposed(G) == ('-5', -5) and ' transpose="-5.00"' in ready(G)['settings'], (p.get('presetEdited'), transposed(G)))
     set_param(G, 'Input level', 0.25); set_param(G, 'Output level', 0.75); p = params(G); a = ready(G)
     check('Input and Output turned from a phone (-6 dB, +3 dB): the preset is not edited, and the player\'s settings hold them', p.get('presetEdited') is False and levels(G) == ('-6.0 dB', '3.0 dB') and ' input="-6.00"' in a['settings'] and ' output="3.00"' in a['settings'], (p.get('presetEdited'), levels(G)))
     set_param(G, 'Middle', 0.9); amp_sound(G, A2); p = params(G); edited = ready(G)['settings']
@@ -287,11 +338,16 @@ def main():
     lr.cmd(a='preset', id=G, n=0, wait=1.0); a = ready(G); p = params(G)
     check('the preset loaded from a phone: its settings and its amp sound, unedited', p.get('presetEdited') is False and a['amp']['id'] == A2B and abs(value_of(G, 'Middle')[0] - 0.5) < 0.001, (p.get('presetEdited'), a['amp']))
     check('and the preset moved neither level: still -6 dB in and +3 dB out', levels(G) == ('-6.0 dB', '3.0 dB') and params(G).get('presetEdited') is False, levels(G))
+    check('nor Transpose: still -5', transposed(G) == ('-5', -5) and ' transpose="-5.00"' in a['settings'], transposed(G))
     set_param(G, 'Input level', 0.5); set_param(G, 'Output level', 2 / 3)   # (the player turns both after the preset: 0 dB and 0 dB)
+    transpose(G, 3)                                                         # (and picks another Transpose: +3)
     q = places('editedback %d' % G); a = ready(G)
     check('Put my edited settings back (%s): the edited sound, every knob of it byte for byte, with its amp sound' % q['lastMove'],
           q['lastMove'] == 'back' and sound_of(a['settings']) == sound_of(edited) and abs(value_of(G, 'Middle')[0] - 0.9) < 0.001 and a['amp']['id'] == A2, a['settings'])
     check('and Input and Output stay as the player has them now (0 dB and 0 dB), not as they were kept (-6 dB and +3 dB)', levels(G) == ('0.0 dB', '0.0 dB') and 'input=' not in a['settings'] and ' output="0.00"' in a['settings'], (levels(G), a['settings']))
+    check('and so does Transpose: +3 as now, not the -5 kept', transposed(G) == ('+3', 3) and ' transpose="3.00"' in a['settings'], transposed(G))
+    transpose(G, 0); p = params(G)
+    check('back at 0 the settings do not hold it, and the preset is as edited as it was', 'transpose=' not in ready(G)['settings'] and p.get('presetEdited') is True, (ready(G)['settings'], p.get('presetEdited')))
 
     say('\n== 10. A sound that is not on this Mac')
     saved(); lr.stop(); time.sleep(1)
@@ -332,8 +388,10 @@ def main():
     say('\n== 12. Six amps in the engine')
     st = audio(); block_us = 1e6 * st['deviceBlock'] / st['deviceRate'] if st.get('deviceRate') else 0
     say('        the device: %s samples at %s Hz (a block lasts %.0f us)' % (st.get('deviceBlock'), st.get('deviceRate'), block_us))
-    def measure(label, seconds=10):
-        lr.studio('resetCounters', wait=0.3); x0 = audio().get('deviceXruns', 0); time.sleep(seconds); s = audio()
+    def measure(label, seconds=10, work=None):
+        lr.studio('resetCounters', wait=0.3); x0 = audio().get('deviceXruns', 0); t0 = time.time()
+        while work is not None and time.time() - t0 < seconds - 0.5: work()
+        time.sleep(max(0.0, seconds - (time.time() - t0))); s = audio()
         mean = s.get('blockMicros', 0) / max(1, s.get('blocks', 1))
         say('        %-44s a block takes %6.1f us on average (%4.1f %% of its time), slowest %6d us; %d late, %d device overruns in %d s'
             % (label, mean, 100 * mean / block_us if block_us else 0, s.get('slowestBlockMicros', 0), s.get('lateBlocks', 0), s.get('deviceXruns', 0) - x0, seconds))
@@ -347,6 +405,28 @@ def main():
         i = add('Guitar'); choose(i, NAME); ready(i); amp_sound(i, A2); cab_sound(i, CAB); tone(i); others.append(i)
     six, late = measure('six amps at Full, with cabs')
     check('six amps were running at Full, each with its sound', all(ready(i)['amp']['id'] == A2 and ready(i)['badBlocks'] == 0 and not ready(i)['playsLite'] for i in [G] + others))
+    # Transpose on all six (docs/nam-plan.md 5c.9.3). The graph was wired afresh for each guitar added, with the first
+    # guitar's Transpose on: its latency must be what it was. Then a seventh guitar comes and goes with all six on.
+    graph_before = audio()['graphLatency']
+    for n, i in enumerate([G] + others): transpose(i, (-5, -2, -1, 7, -12, 12)[n])
+    extra = add('Guitar'); time.sleep(0.5); graph_wired = audio()['graphLatency']; lr.cmd(a='removeMember', owner=extra, wait=0.5)
+    six_down, late_down = measure('six amps at Full, with cabs, Transpose on')
+    a = [ready(i) for i in [G] + others]
+    check('six amps with Transpose on (-5, -2, -1, +7, -12, +12): each tap behind the newest sample, no bad block, no latency reported',
+          all(x['transposeDelay'] > 16 and x['badBlocks'] == 0 and x['latency'] == 0 for x in a) and [x['transpose'] for x in a] == [-5, -2, -1, 7, -12, 12], [round(x['transposeDelay'] / 48.0, 1) for x in a])
+    check('the graph\'s latency is what it was without it, also after the graph is wired afresh (a guitar added) with all six on',
+          audio()['graphLatency'] == graph_before == graph_wired, (graph_before, graph_wired, audio()['graphLatency']))
+    turn = [0]; where = {i: index_of(i, 'Transpose') for i in [G] + others}
+    def switch_all():
+        turn[0] += 1
+        for n, i in enumerate([G] + others): lr.cmd(a='param', id=i, i=where[i], v=((turn[0] * 5 + n * 7) % 25) / 24.0, wait=0.02)
+    six_switched, late_switched = measure('six amps, Transpose switched on all six all the while', work=switch_all)
+    say('        (six with Transpose on took %+.0f us a block against six without, switched %+.0f: that is the shared Mac from one ten seconds to the next,\n'
+        '         not Transpose, which Tests/amp_engine.py measures at under a microsecond a block of 64 on a tone. It was switched %d times on each)' % (six_down - six, six_switched - six, turn[0]))
+    check('switched all the while (%d times on each of six), no more blocks came late than with six amps and no Transpose' % turn[0], turn[0] >= 10 and late_switched <= late and late_down <= late, (late, late_down, late_switched))
+    check('and no bad block', all(ready(i)['badBlocks'] == 0 for i in [G] + others))
+    for i in [G] + others: transpose(i, 0)
+    check('all six back at 0', all(ready(i)['transpose'] == 0 and 'transpose=' not in ready(i)['settings'] for i in [G] + others))
     lr.cmd(a='ampLite', on=True, wait=0.2)
     for i in [G] + others: amp_sound(i, ''); amp_sound(i, A2)
     check('and now at Lite', all(ready(i)['amp']['id'] == A2 and ready(i)['playsLite'] for i in [G] + others))

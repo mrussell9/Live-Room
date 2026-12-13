@@ -1,4 +1,5 @@
 #include "Amp.h"
+#include "AmpTranspose.h"
 
 #include <CommonCrypto/CommonDigest.h>
 #include <pthread/qos.h>
@@ -636,6 +637,7 @@ struct Processor::Impl
     // The parameters (owned by the processor's tree). Read on the audio thread as atomics.
     AudioParameterFloat* input = nullptr;
     AudioParameterFloat* gate = nullptr; AudioParameterBool* gateOn = nullptr; AudioParameterFloat* output = nullptr;
+    AudioParameterFloat* transpose = nullptr;
     AudioParameterBool* boostOn = nullptr; AudioParameterFloat* drive = nullptr; AudioParameterFloat* tight = nullptr;
     AudioParameterFloat* gain = nullptr; AudioParameterFloat* bass = nullptr; AudioParameterFloat* middle = nullptr;
     AudioParameterFloat* treble = nullptr; AudioParameterFloat* presence = nullptr; AudioParameterFloat* volume = nullptr;
@@ -665,6 +667,10 @@ struct Processor::Impl
     SmoothedValue<float> trimGain, boostMix, driveGain, inputGain, outputGain;   // (trimGain: Input; inputGain: the amp's Gain knob)
 
     float pre[pieceSize] = {}, post[pieceSize] = {}, gateNow[pieceSize] = {};
+
+    // Transpose (docs/nam-plan.md 5c): our own pitch shifter, all of it in this object (Source/AmpTranspose.h)
+    Transposer transposer;
+    bool transposeTold = false;   // (the test's read-out of its delay is written only while it runs, and once after)
 
     //==========================================================================
     void prepare (double newRate)
@@ -706,6 +712,10 @@ struct Processor::Impl
         trebleNow.snap (treble->get());
         presenceNow.snap (presence->get());
         freshFilters();
+
+        transposer.prepare (rate);                                  // (nothing is allocated: realtime-rules 3.4)
+        transposer.setSemitones (roundToInt (transpose->get()));
+        transposer.clear();                                         // (as the knobs above: where it is set, with no fade)
 
         convolution.prepare ({ rate, (uint32) pieceSize, 1 });   // (keeps the cab it had, brought to the new rate)
         prepared = true;
@@ -780,8 +790,8 @@ struct Processor::Impl
             owner.swaps.fetch_add (1, std::memory_order_relaxed);
         }
 
-        // In: bad numbers out, the meter, Input, the gate's listening (to the clean input, after Input), the boost
-        // pedal, Gain.
+        // In: bad numbers out, the meter, Input; Transpose; then the gate's listening (to the clean input, after Input
+        // and Transpose), the boost pedal, Gain.
         auto inPeak = 0.0f;
         const auto threshold = Decibels::decibelsToGain (gate->get());
         const auto gating = gateOn->get();
@@ -819,8 +829,28 @@ struct Processor::Impl
             // everything that judges or shapes the level: the gate's listening, the Boost, Gain, the amp sound. At
             // 0 dB it is a multiplication by exactly 1: the samples are the ones that came in.
             inPeak = jmax (inPeak, std::abs (x));
-            x *= trimGain.getNextValue();
+            pre[i] = x * trimGain.getNextValue();
+        }
 
+        // Transpose, in place (docs/nam-plan.md 5c.1): after Input, so the delay it adds stays inside this one stage,
+        // and before the gate's listening, so the gate judges the very signal the amp sound is about to get. Read
+        // once for each piece. At 0, once its fade has ended, it copies the piece into its ring and leaves it alone:
+        // the samples are the ones that came in, and the amp is bit for bit the amp it was before it had this
+        // (--test-amp holds a print from that build). Nothing in it allocates or locks; its denormals are flushed
+        // with the rest of the block (ScopedNoDenormals in processBlock). The delay it adds is not reported as
+        // latency, on purpose (5c.6; realtime-rules 5): do not call setLatencySamples for it.
+        transposer.setSemitones (roundToInt (transpose->get()));
+        transposer.process (pre, n);
+
+        if (transposer.active() || transposeTold)
+        {
+            transposeTold = transposer.active();
+            owner.transposeTap.store (transposeTold ? (float) transposer.tapDelay() : 0.0f, std::memory_order_relaxed);
+        }
+
+        for (int i = 0; i < n; ++i)
+        {
+            auto x = pre[i];
             const auto level = std::abs (x);
             gateEnvelope = jmax (level, gateEnvelope * gateRelease);
 
@@ -936,6 +966,28 @@ static std::unique_ptr<AudioParameterFloat> level (const String& id, const Strin
                                                   AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction ([] (float v, int) { return String (v, 1) + " dB"; }));
 }
 
+/*  Transpose: whole semitones, -12 to +12 (docs/nam-plan.md 5c.2). A float with a step of 1, so that the settings,
+    which know floats and switches, keep it with no new branch; and it says it is discrete, so a phone is given a
+    list of its 25 values to pick from (Remote::describePlugin: a `choice`) and not a slider that would pass through
+    every semitone on its way. */
+struct StepParameter final : AudioParameterFloat
+{
+    using AudioParameterFloat::AudioParameterFloat;
+    bool isDiscrete() const override   { return true; }
+
+    // (AudioParameterFloat answers with the number of steps of a continuous knob whatever its range's step is)
+    int getNumSteps() const override   { return roundToInt ((range.end - range.start) / range.interval) + 1; }
+};
+
+static std::unique_ptr<AudioParameterFloat> semitones (const String& id, const String& name)
+{
+    const auto most = (float) Transposer::mostSemitones;
+    return std::make_unique<StepParameter> (ParameterID { id, 1 }, name, NormalisableRange<float> (-most, most, 1.0f), 0.0f,
+                                            AudioParameterFloatAttributes().withLabel ("semitones")
+                                                .withStringFromValueFunction ([] (float v, int) { const auto n = roundToInt (v); return (n > 0 ? "+" : "") + String (n); })
+                                                .withValueFromStringFunction ([] (const String& text) { return (float) text.trim().trimCharactersAtStart ("+").getIntValue(); }));
+}
+
 static std::unique_ptr<AudioParameterBool> onOff (const String& id, const String& name, bool initial)
 {
     return std::make_unique<AudioParameterBool> (ParameterID { id, 1 }, name, initial);
@@ -954,6 +1006,7 @@ Processor::Processor (Library& l)
     auto input = level ("input", "Input level", -12.0f, 12.0f, 0.0f);
     auto gate = level ("gate", "Gate", -90.0f, -20.0f, -70.0f);      auto gateOn = onOff ("gateOn", "Gate on", true);
     auto output = level ("output", "Output level", -24.0f, 12.0f, 0.0f);
+    auto transpose = semitones ("transpose", "Transpose");   // (after `output`: `input` stays first, `cabOn` last)
     auto boostOn = onOff ("boostOn", "Boost", false);                auto drive = knob ("drive", "Drive", 5.0f);
     auto tight = knob ("tight", "Tight", 3.0f);
     auto gain = knob ("gain", "Gain", 5.0f);                         auto bass = knob ("bass", "Bass", 5.0f);
@@ -962,14 +1015,14 @@ Processor::Processor (Library& l)
     auto cabOn = onOff ("cabOn", "Cab", true);
 
     keep (impl->input, input);
-    keep (impl->gate, gate); keep (impl->gateOn, gateOn); keep (impl->output, output);
+    keep (impl->gate, gate); keep (impl->gateOn, gateOn); keep (impl->output, output); keep (impl->transpose, transpose);
     keep (impl->boostOn, boostOn); keep (impl->drive, drive); keep (impl->tight, tight);
     keep (impl->gain, gain); keep (impl->bass, bass); keep (impl->middle, middle); keep (impl->treble, treble);
     keep (impl->presence, presence); keep (impl->volume, volume); keep (impl->cabOn, cabOn);
 
     AudioProcessorParameterGroup tree;
     { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (input));
-      v.push_back (std::move (gate)); v.push_back (std::move (gateOn)); v.push_back (std::move (output));
+      v.push_back (std::move (gate)); v.push_back (std::move (gateOn)); v.push_back (std::move (output)); v.push_back (std::move (transpose));
       tree.addChild (group ("levels", "Levels", std::move (v))); }
     { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (boostOn)); v.push_back (std::move (drive)); v.push_back (std::move (tight));
       tree.addChild (group ("pedals", "Pedals", std::move (v))); }
@@ -980,7 +1033,9 @@ Processor::Processor (Library& l)
       tree.addChild (group ("cab", "Cab", std::move (v))); }
     AudioProcessor::setParameterTree (std::move (tree));   // (AudioPluginInstance hides the name, not the function)
 
-    setLatencySamples (0);   // (the amp sound looks only backwards and the cab's convolution is the kind with no delay)
+    // (the amp sound looks only backwards and the cab's convolution is the kind with no delay. Transpose does add a
+    //  delay, one that moves with what is played, and it is NOT reported: docs/nam-plan.md 5c.6, realtime-rules 5)
+    setLatencySamples (0);
 }
 
 Processor::~Processor() = default;
@@ -1038,7 +1093,10 @@ void Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     }
 
     if (impl->resetAsked.exchange (false))
+    {
         impl->clearFilters();
+        impl->transposer.clear();
+    }
 
     impl->takeArrivals();
     auto* io = buffer.getWritePointer (0);
@@ -1229,13 +1287,17 @@ String Processor::status() const
 
 //==============================================================================
 /*  The settings: small, and in a fixed order with fixed figures, so that the same settings are the same bytes.
-    <LiveRoomAmp version amp ampName cab cabName preset  [input] gate gateOn output boostOn drive tight gain bass
-    middle treble presence volume cabOn/>. The sounds by fingerprint, with the name shown beside each.
+    <LiveRoomAmp version amp ampName cab cabName preset  [input] gate gateOn output [transpose] boostOn drive tight
+    gain bass middle treble presence volume cabOn/>. The sounds by fingerprint, with the name shown beside each.
 
     `input` (the Input knob, added after settings were first written) is there only when it is not 0 dB. At 0 dB it
     does nothing, and settings without it are what every build before the knob wrote: left out, those settings are
     still the same bytes when written again (a band's file and its scenes do not change by being opened), and a
-    preset saved before the knob is not "edited" the moment it is loaded. Read back, no `input` is 0 dB. */
+    preset saved before the knob is not "edited" the moment it is loaded. Read back, no `input` is 0 dB.
+
+    `transpose` (added later still) is there only when it is not 0, on the same conditions word for word
+    (docs/realtime-rules.md 3.4): this is the one place that writes it, setState gives a missing one its starting
+    value, and that starting value can never move from 0. */
 std::unique_ptr<XmlElement> Processor::createState() const
 {
     auto xml = std::make_unique<XmlElement> ("LiveRoomAmp");
@@ -1249,6 +1311,9 @@ std::unique_ptr<XmlElement> Processor::createState() const
     for (auto* p : getParameters())
     {
         if (p == impl->input && std::abs (impl->input->get()) < 0.005f)   // (0 dB, as it would be written: "0.00")
+            continue;
+
+        if (p == impl->transpose && roundToInt (impl->transpose->get()) == 0)
             continue;
 
         if (auto* f = dynamic_cast<AudioParameterFloat*> (p))       xml->setAttribute (f->getParameterID(), String (f->get(), 2));
@@ -1614,8 +1679,11 @@ Array<PresetFile> presetFiles()
     player sets their own instrument's level into it and their own level out of it. So a preset's file holds
     neither; loading one leaves both where the player has them (a preset saved before this rule holds an output and
     may hold an input: they are read past); and "edited" does not look at them. They stay in the player's own
-    settings (createState, so the band's file, scenes and kept settings), which is what a scene puts back. */
-static const char* const playersOwn[] = { "input", "output" };
+    settings (createState, so the band's file, scenes and kept settings), which is what a scene puts back.
+
+    Transpose is the player's in the same way (docs/nam-plan.md 5c.3): a preset is a sound, a tuning is the player's
+    for the song, and the scene carries it. */
+static const char* const playersOwn[] = { "input", "output", "transpose" };
 
 static void withoutPlayersOwn (XmlElement& settings)
 {
@@ -1632,7 +1700,7 @@ static void withLevelsAsNow (XmlElement& settings, const Processor& p)
     for (auto* id : playersOwn)
     {
         if (now->hasAttribute (id))   settings.setAttribute (id, now->getStringAttribute (id));
-        else                          settings.removeAttribute (id);   // (Input at 0 dB is not written: none is 0 dB)
+        else                          settings.removeAttribute (id);   // (Input at 0 dB and Transpose at 0 are not written: none is 0)
     }
 }
 
@@ -1810,6 +1878,13 @@ String testDescribe (Library& library, Processor* p)
             if (auto* f = dynamic_cast<AudioParameterFloat*> (q); f != nullptr && f->getParameterID() == "input")
                 root->setProperty ("input", f->get());   // (Input, in dB: at 0 it is not in `settings`)
 
+        for (auto* q : p->getParameters())
+            if (auto* f = dynamic_cast<AudioParameterFloat*> (q); f != nullptr && f->getParameterID() == "transpose")
+                root->setProperty ("transpose", roundToInt (f->get()));   // (semitones: at 0 it is not in `settings`)
+
+        // (how far behind the newest sample Transpose's tap stood at the last piece, in samples: 0 when it is off.
+        //  This delay is not in `latency` below, on purpose: docs/nam-plan.md 5c.6)
+        root->setProperty ("transposeDelay", p->transposeDelay());
         root->setProperty ("inputPeak", p->readInputPeak (Processor::PeakReader::test));   // (as the interface gives it: before Input)
         root->setProperty ("outputPeak", p->readOutputPeak (Processor::PeakReader::test));   // (its own reader: the page's meters take theirs)
         root->setProperty ("preset", p->presetName());

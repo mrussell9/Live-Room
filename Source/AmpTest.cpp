@@ -231,7 +231,7 @@ DynamicObject::Ptr changeHeard (const std::vector<float>& v, size_t at)
     return o;
 }
 
-var costOf (Library& library, const String& ampId, const String& cabId, int instances, int block)
+var costOf (Library& library, const String& ampId, const String& cabId, int instances, int block, int semitones = 0)
 {
     OwnedArray<Rig> rigs;
 
@@ -240,6 +240,11 @@ var costOf (Library& library, const String& ampId, const String& cabId, int inst
         auto* r = rigs.add (new Rig (library, block));
         r->p.setAmpSound (ampId);
         r->p.setCab (cabId);
+
+        if (semitones != 0)
+            if (auto* t = dynamic_cast<AudioParameterFloat*> (named (r->p, "Transpose")))
+                t->setValueNotifyingHost (t->convertTo0to1 ((float) semitones));
+
         r->settle (2);
     }
 
@@ -514,6 +519,8 @@ String runOfflineTests (const File& folder, const File& report)
         two.play (0.3, 0.2f);
         two.p.getStateInformation (c);
         std::vector<float> x, y;
+        one.p.reset();   // (Transpose is on in these settings, and where its tap stands depends on everything played
+        two.p.reset();   //  before: both start again from nothing, as a host does it, and are then heard alike)
         one.n = two.n = 0;
         one.play (0.5, 0.2f, &x);
         two.play (0.5, 0.2f, &y);
@@ -647,9 +654,9 @@ String runOfflineTests (const File& folder, const File& report)
     // 10. What it costs: the whole amp (gate, boost off, amp sound, tone, cab, levels), Full and Lite, and its parts.
     {
         Array<var> costs;
-        const auto measure = [&] (const String& what, const String& ampId, const String& cabId, int instances, int block)
+        const auto measure = [&] (const String& what, const String& ampId, const String& cabId, int instances, int block, int semitones = 0)
         {
-            auto c = costOf (library, ampId, cabId, instances, block);
+            auto c = costOf (library, ampId, cabId, instances, block, semitones);
             c.getDynamicObject()->setProperty ("what", what);
             costs.add (c);
         };
@@ -664,6 +671,10 @@ String runOfflineTests (const File& folder, const File& report)
         measure ("no amp sound, no cab (gate, tone, levels)", {}, {}, 1, 64);
         measure ("A1 Standard with cab", a1, cab, 1, 64);
         measure ("A1 Standard with cab", a1, cab, 6, 64);
+        measure ("no amp sound, no cab, Transpose -5", {}, {}, 1, 64, -5);   // (a steady tone: noise costs the search more, Tests/amp_transpose.py)
+        measure ("no amp sound, no cab, Transpose +7", {}, {}, 1, 64, 7);
+        measure ("A2 Full with cab, Transpose -5", a2, cab, 1, 64, -5);
+        measure ("A2 Full with cab, Transpose -5", a2, cab, 6, 64, -5);
         setQuality (Quality::lite);
         measure ("A2 Lite with cab", a2, cab, 1, 64);
         measure ("A2 Lite with cab", a2, cab, 6, 64);
@@ -1005,6 +1016,447 @@ String runOfflineTests (const File& folder, const File& report)
         o->setProperty ("arrived", arrived);
         o->setProperty ("heapCalls", (int) heapCalls.load());
         root->setProperty ("input", var (o));
+    }
+
+    // 12. Transpose (docs/nam-plan.md 5c): whole semitones, before the gate's listening, the Boost and the amp sound.
+    {
+        auto o = new DynamicObject();
+        heapCalls = 0;
+        auto arrived = true;
+
+        // An amp set as a player might have it: an amp sound, a cab, the Boost on, every knob off its middle.
+        const auto setUp = [&] (Rig& rig)
+        {
+            arrived = rig.settle (1) && arrived;
+            rig.p.setAmpSound (a2);
+            arrived = rig.settle (rig.p.swapsDone() + 1) && arrived;
+            rig.p.setCab (cab);
+            arrived = rig.settle (rig.p.swapsDone() + 1) && arrived;
+
+            const std::pair<const char*, float> knobs[] = { { "Boost", 1.0f }, { "Drive", 0.62f }, { "Tight", 0.41f }, { "Gain", 0.63f }, { "Bass", 0.41f }, { "Middle", 0.58f },
+                                                            { "Treble", 0.37f }, { "Presence", 0.66f }, { "Volume", 0.45f }, { "Gate", 0.3f }, { "Output level", 0.52f } };
+            for (const auto& k : knobs)
+                named (rig.p, k.first)->setValueNotifyingHost (k.second);
+        };
+
+        // One block of a made-up signal (a tone, noise over it, and now and then a rest that lets the gate shut):
+        // the same samples whenever `at` is the same, however they are cut into blocks.
+        const auto block = [] (Rig& rig, int samples, int64& at, std::vector<float>* kept)
+        {
+            AudioBuffer<float> buffer (1, samples);
+            auto* d = buffer.getWritePointer (0);
+
+            for (int i = 0; i < samples; ++i, ++at)
+            {
+                auto h = (uint32) at * 2654435761u;
+                h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+                const auto noise = (float) (h >> 8) / 8388608.0f - 1.0f;
+                const auto resting = (at / 12000) % 4 == 3 && (at % 12000) > 2400;
+                d[i] = resting ? 0.00002f * noise
+                               : 0.15f * (float) std::sin (MathConstants<double>::twoPi * (double) (at % tonePeriod) / tonePeriod) + 0.04f * noise;
+            }
+
+            countingThread = pthread_self();
+            rig.p.processBlock (buffer, rig.midi);
+            countingThread = nullptr;
+
+            if (kept != nullptr)
+                kept->insert (kept->end(), d, d + samples);
+        };
+
+        // The fixed run: everything the amp remembers emptied (prepared afresh, which also starts the cab's
+        // convolution from nothing, then eight seconds of silence for the amp sound's own memory), then two seconds
+        // of the signal in blocks of 64 and one in blocks of odd lengths. Its print is the amp's own: amp_engine.py
+        // holds what it was in the build before the amp had Transpose.
+        const auto fixedRun = [&block] (Rig& rig)
+        {
+            rig.p.prepareToPlay (rate, rig.block);
+            rig.play (8.0, 0.0f);
+            std::vector<float> out;
+            int64 at = 0;
+
+            while (at < 96000)
+                block (rig, 64, at, &out);
+
+            for (int k = 0; at < 144000; ++k)
+                block (rig, std::array<int, 10> { 1, 7, 63, 65, 100, 33, 512, 3, 64, 257 }[(size_t) k % 10], at, &out);
+
+            return out;
+        };
+
+        {
+            Rig plain (library), other (library);
+            setUp (plain);
+            setUp (other);
+
+            for (int i = 0; i < 40; ++i)   // (the second played other things first)
+                other.run (100 + i, 0.5f);
+
+            const auto first = fixedRun (plain), second = fixedRun (other);
+            o->setProperty ("printPlain", printOf (first));
+            o->setProperty ("printAgain", printOf (second));
+            o->setProperty ("rmsPlain", rmsOf (first, 0, first.size()));
+            o->setProperty ("peakPlain", peakOf (first, 0, first.size()));
+            o->setProperty ("finite", allFinite (first));
+            o->setProperty ("badBlocks", plain.p.badBlocks() + other.p.badBlocks());
+            o->setProperty ("settings", plain.p.createState()->toString (XmlElement::TextFormat().singleLine()));
+        }
+
+        const auto text = XmlElement::TextFormat().singleLine();
+        const auto floatOf = [] (Rig& r, const String& name)   { return dynamic_cast<AudioParameterFloat*> (named (r.p, name)); };
+        const auto setSt = [&floatOf] (Rig& r, int st)   // (as a phone, a scene or the page sets it: through the plugin's 0-to-1 value)
+        {
+            auto* q = floatOf (r, "Transpose");
+            q->setValueNotifyingHost (q->convertTo0to1 ((float) st));
+            return (double) q->get();
+        };
+        const auto stOf = [&floatOf] (Rig& r)   { return (double) floatOf (r, "Transpose")->get(); };
+
+        Rig fresh (library);
+        auto* knob = floatOf (fresh, "Transpose");
+        o->setProperty ("there", knob != nullptr);
+        o->setProperty ("freshSettings", fresh.p.createState()->toString (text));
+
+        if (knob != nullptr)
+        {
+            // The parameter.
+            {
+                auto& all = fresh.p.getParameters();
+                RangedAudioParameter* asAHostSeesIt = knob;   // (AudioParameterFloat keeps these to itself)
+                const auto groups = fresh.p.getParameterTree().getGroupsForParameter (knob);
+                Array<var> texts;
+
+                for (const auto v : { 0.0f, 10.0f / 24.0f, 0.5f, 14.0f / 24.0f, 1.0f })
+                    texts.add (asAHostSeesIt->getText (v, 40));
+
+                o->setProperty ("id", knob->getParameterID());
+                o->setProperty ("index", all.indexOf (knob));
+                o->setProperty ("afterOutput", all.indexOf (knob) > 0 && all[all.indexOf (knob) - 1]->getName (40) == "Output level");
+                o->setProperty ("group", groups.isEmpty() ? String() : groups.getLast()->getName());
+                o->setProperty ("lowest", knob->range.start);
+                o->setProperty ("highest", knob->range.end);
+                o->setProperty ("steps", asAHostSeesIt->getNumSteps());
+                o->setProperty ("discrete", knob->isDiscrete());
+                o->setProperty ("automatable", knob->isAutomatable());
+                o->setProperty ("startsAt", knob->convertFrom0to1 (asAHostSeesIt->getDefaultValue()));
+                o->setProperty ("texts", texts);
+                o->setProperty ("unit", knob->getLabel());
+                o->setProperty ("plusSevenRead", knob->convertFrom0to1 (asAHostSeesIt->getValueForText ("+7")));
+                o->setProperty ("minusThreeRead", knob->convertFrom0to1 (asAHostSeesIt->getValueForText ("-3")));
+                o->setProperty ("count", all.size());
+                o->setProperty ("firstId", dynamic_cast<AudioProcessorParameterWithID*> (all.getFirst())->getParameterID());
+                o->setProperty ("lastId", dynamic_cast<AudioProcessorParameterWithID*> (all.getLast())->getParameterID());
+
+                // a phone's pick is n / 24; a value between two semitones is the nearer whole one
+                Rig picked (library);
+                floatOf (picked, "Transpose")->setValueNotifyingHost (10.0f / 24.0f);
+                o->setProperty ("pickedTen", stOf (picked));
+                floatOf (picked, "Transpose")->setValueNotifyingHost (0.43f);
+                o->setProperty ("between", stOf (picked));
+            }
+
+            // At 0 again after it has been on, with no fresh start: the amp is bit for bit the amp it was. (The
+            // second of section 11's fingerprints, through an amp sound with no cab, which amp_engine.py holds from
+            // the build before the Input knob.)
+            {
+                Rig was (library);
+                arrived = was.settle (1) && arrived;
+                was.p.setAmpSound (a2);
+                arrived = was.settle (was.p.swapsDone() + 1) && arrived;
+                setSt (was, -5);
+
+                for (int i = 0; i < 60; ++i)
+                    was.run (100 + i, 0.5f);
+
+                o->setProperty ("delayWhileOn", was.p.transposeDelay());
+                named (was.p, "Transpose")->setValueNotifyingHost (named (was.p, "Transpose")->getDefaultValue());
+                o->setProperty ("zeroThroughTheHost", stOf (was));
+                const auto after = fromRest (was, 1.0, 0.2f);
+                o->setProperty ("printAfterOn", printOf (after));
+                o->setProperty ("delayBackAtZero", was.p.transposeDelay());
+            }
+
+            // What it does, with no amp sound (the instrument passes clean): the tone's 240 Hz is moved by whole
+            // semitones and nothing else is. Counted as the tone's upward crossings of zero in its last second.
+            {
+                Array<var> heard;
+
+                for (const int st : { 0, -12, -5, -2, -1, 2, 7, 12 })
+                {
+                    Rig clean (library);
+                    arrived = clean.settle (1) && arrived;
+                    setSt (clean, st);
+                    std::vector<float> out;
+                    clean.play (0.5, 0.2f);
+                    clean.p.readInputPeak();
+                    clean.play (1.0, 0.2f, &out);
+                    auto crossings = 0;
+
+                    for (size_t i = 1; i < out.size(); ++i)
+                        crossings += out[i - 1] < 0.0f && out[i] >= 0.0f ? 1 : 0;
+
+                    auto h = new DynamicObject();
+                    h->setProperty ("st", st);
+                    h->setProperty ("hz", crossings);
+                    h->setProperty ("rms", rmsOf (out, 0, out.size()));
+                    h->setProperty ("meter", clean.p.readInputPeak());
+                    h->setProperty ("latency", clean.p.getLatencySamples());
+                    h->setProperty ("delay", clean.p.transposeDelay());
+                    h->setProperty ("finite", allFinite (out));
+                    heard.add (var (h));
+                }
+
+                o->setProperty ("heard", heard);
+            }
+
+            // The gate listens after it, to what the amp sound is about to get: a tone 10 dB under where the gate
+            // opens is shut out at -5 as it is at 0, and heard with the gate off.
+            {
+                Rig quiet (library);
+                arrived = quiet.settle (1) && arrived;
+                quiet.p.setAmpSound (a2);
+                arrived = quiet.settle (quiet.p.swapsDone() + 1) && arrived;
+                setSt (quiet, -5);
+                std::vector<float> shut, open;
+                quiet.play (0.8, 0.0001f);
+                quiet.play (0.3, 0.0001f, &shut);
+                named (quiet.p, "Gate on")->setValueNotifyingHost (0.0f);
+                quiet.play (0.8, 0.0001f);
+                quiet.play (0.3, 0.0001f, &open);
+                o->setProperty ("gateRmsShut", rmsOf (shut, 0, shut.size()));
+                o->setProperty ("gateRmsOpen", rmsOf (open, 0, open.size()));
+            }
+
+            // Through the whole amp (an amp sound, a cab, the Boost) at -5 and +7, in blocks of 64, of 32 and of
+            // every length from 1 to 64: numbers out, sound out, no block replaced by silence, no latency reported,
+            // nothing on the heap. Each from nothing (prepared afresh, then silence), so that the three hear the same
+            // samples from the same start: where the tap stands at the end must then be the same to the last bit,
+            // however the samples were cut into blocks.
+            {
+                Array<var> whole;
+
+                for (const int st : { -5, 7 })
+                    for (const int size : { 64, 32, 0 })
+                    {
+                        Rig rig (library, size > 0 ? size : 64);
+                        setUp (rig);
+                        setSt (rig, st);
+                        rig.p.prepareToPlay (rate, rig.block);
+                        rig.play (2.0, 0.0f);
+                        std::vector<float> out;
+                        int64 at = 0;
+                        const auto before = heapCalls.load();
+
+                        for (int k = 0; at < 96000; ++k)
+                            block (rig, jmin ((int) (96000 - at), size > 0 ? size : 1 + (k * 37) % 64), at, &out);
+
+                        auto w = new DynamicObject();
+                        w->setProperty ("st", st);
+                        w->setProperty ("blocks", size);
+                        w->setProperty ("finite", allFinite (out));
+                        w->setProperty ("rms", rmsOf (out, out.size() / 2, out.size()));
+                        w->setProperty ("badBlocks", rig.p.badBlocks());
+                        w->setProperty ("latency", rig.p.getLatencySamples());
+                        w->setProperty ("delay", rig.p.transposeDelay());
+                        w->setProperty ("heapCalls", (int) (heapCalls.load() - before));
+                        whole.add (var (w));
+                    }
+
+                o->setProperty ("whole", whole);
+            }
+
+            // Changed while a tone plays, with no amp sound (the shifter's own doing) and through one: no step from one
+            // sample to the next larger than the steady sound makes on either side of the change (a click), as the
+            // amp-sound swap is tested. To and from 0, between two shifts, across 0, and the whole way at once.
+            for (const bool throughAnAmp : { false, true })
+            {
+                Rig rig (library);
+                arrived = rig.settle (1) && arrived;
+
+                if (throughAnAmp)
+                {
+                    rig.p.setAmpSound (a2);
+                    arrived = rig.settle (rig.p.swapsDone() + 1) && arrived;
+                }
+
+                std::vector<float> out;
+                rig.play (0.5, 0.2f, &out);
+                Array<var> changes;
+                auto worst = 0.0;
+                const auto before = heapCalls.load();
+
+                for (const int st : { -2, -5, 0, 7, 0, 12, -12, 1, 0, -1, -12, 12, 0 })
+                {
+                    while (rig.n % tonePeriod != (tonePeriod / 4 + 17 * changes.size()) % tonePeriod)   // (at the tone's peak, then elsewhere, inside a block)
+                        rig.run (1, 0.2f, &out);
+
+                    const auto at = out.size();
+                    setSt (rig, st);
+                    rig.play (0.45, 0.2f, &out);
+                    const auto steady = jmax (stepOf (out, at - 2400, at), stepOf (out, out.size() - 2400, out.size()));
+                    auto largest = 0.0f;
+                    size_t where = at;
+
+                    for (auto k = at; k < at + 7200; ++k)
+                        if (const auto d = std::abs (out[k] - out[k - 1]); d > largest)
+                        {
+                            largest = d;
+                            where = k;
+                        }
+
+                    const auto ratio = largest / (steady + 1.0e-9);
+                    worst = jmax (worst, ratio);
+                    auto c = new DynamicObject();
+                    c->setProperty ("to", st);
+                    c->setProperty ("stepRatio", ratio);
+                    c->setProperty ("afterMs", (double) (where - at) / rate * 1000.0);
+                    changes.add (var (c));
+                }
+
+                auto c = new DynamicObject();
+                c->setProperty ("changes", changes);
+                c->setProperty ("worstStepRatio", worst);
+                c->setProperty ("finite", allFinite (out));
+                c->setProperty ("badBlocks", rig.p.badBlocks());
+                c->setProperty ("heapCalls", (int) (heapCalls.load() - before));
+                o->setProperty (throughAnAmp ? "changedThroughAnAmp" : "changedClean", var (c));
+            }
+
+            // Settings: written only when it is not 0; an older build's (none in them) mean 0 and stay the same bytes.
+            {
+                const String before ("<?xml version=\"1.0\" encoding=\"UTF-8\"?> <LiveRoomAmp version=\"1\" amp=\"\" ampName=\"\" cab=\"\" cabName=\"\" preset=\"\" "
+                                     "gate=\"-55.00\" gateOn=\"1\" output=\"-3.00\" boostOn=\"1\" drive=\"6.50\" tight=\"3.00\" gain=\"7.30\" bass=\"5.00\" "
+                                     "middle=\"4.20\" treble=\"5.00\" presence=\"5.00\" volume=\"5.00\" cabOn=\"1\"/>");
+                const auto old = parseXML (before);
+                Rig rig (library), back (library);
+                o->setProperty ("notWrittenAtZero", ! fresh.p.createState()->hasAttribute ("transpose"));
+                const auto was = setSt (rig, -2);
+                const auto atMinusTwo = rig.p.createState()->toString (text);
+                o->setProperty ("writtenWhenNotZero", atMinusTwo.contains (" output=\"0.00\" transpose=\"-2.00\" boostOn=") && approximatelyEqual (was, -2.0));
+
+                MemoryBlock a, b;
+                rig.p.getStateInformation (a);
+                back.p.setStateInformation (a.getData(), (int) a.getSize());
+                back.p.getStateInformation (b);
+                o->setProperty ("thereAndBack", a == b && approximatelyEqual (stOf (back), -2.0));
+                o->setProperty ("thereAndBackText", back.p.createState()->toString (text));
+
+                setSt (rig, -5);
+                o->setProperty ("oldRead", old != nullptr && rig.p.setState (*old));
+                o->setProperty ("oldMeans", stOf (rig));
+
+                if (old != nullptr)
+                {
+                    MemoryBlock then, now;
+                    AudioProcessor::copyXmlToBinary (*old, then);
+                    rig.p.getStateInformation (now);
+                    o->setProperty ("oldSameBytes", then == now && rig.p.createState()->toString (text) == old->toString (text));
+                    o->setProperty ("oldKeptItsKnobs", approximatelyEqual (floatOf (rig, "Gain")->get(), 7.3f));
+                }
+
+                setSt (rig, 7);
+                setSt (rig, 0);
+                o->setProperty ("backAtZeroNotWritten", ! rig.p.createState()->hasAttribute ("transpose"));
+
+                // Presets: Transpose is the player's, as Input and Output level are (section 11 has those two).
+                const auto statusOn = [] (Rig& r, const String& name, bool& edited)
+                {
+                    const auto list = presetFiles();
+                    int index = -1;
+                    presetStatus (r.p, list, index, edited);
+                    return index >= 0 && list.getReference (index).name == name;
+                };
+
+                const auto fileOf = [] (const String& name)
+                {
+                    for (const auto& f : presetFiles())
+                        if (f.name == name)
+                            return f.file;
+
+                    return File();
+                };
+
+                const auto gainOf = [&floatOf] (Rig& r)   { return (double) floatOf (r, "Gain")->get(); };
+                auto edited = true;
+                auto pr = new DynamicObject();
+
+                // saved at -2: the file holds none, the amp is on it, and the player's own settings hold it
+                setSt (rig, -2);
+                floatOf (rig, "Gain")->setValueNotifyingHost (0.2f);
+                pr->setProperty ("saved", savePreset (rig.p, "No tuning"));
+                const auto written = fileOf ("No tuning").loadFileAsString();
+                pr->setProperty ("fileText", written);
+                pr->setProperty ("fileHoldsNone", written.contains (" gain=\"2.00\"") && ! written.contains ("transpose="));
+                pr->setProperty ("onItUnedited", statusOn (rig, "No tuning", edited) && ! edited);
+                pr->setProperty ("settingsHoldIt", rig.p.createState()->getStringAttribute ("transpose") == "-2.00");
+
+                // picking another Transpose never marks the preset edited
+                setSt (rig, -7);
+                pr->setProperty ("pickedNotEdited", statusOn (rig, "No tuning", edited) && ! edited);
+                setSt (rig, 0);
+                pr->setProperty ("atZeroNotEdited", statusOn (rig, "No tuning", edited) && ! edited);
+
+                // a preset's file that holds one (made by hand: transpose="-3.00"), loaded by a player at +4: read past
+                if (old != nullptr)
+                {
+                    XmlElement tuned (*old);
+                    tuned.setAttribute ("transpose", "-3.00");
+                    pr->setProperty ("tunedWritten", presetFolder().createDirectory() && tuned.writeTo (presetFolder().getChildFile ("With a tuning.xml")));
+                }
+
+                setSt (rig, 4);
+                pr->setProperty ("tunedLoaded", loadPreset (rig.p, fileOf ("With a tuning")));
+                pr->setProperty ("tunedLeft", stOf (rig));
+                pr->setProperty ("tunedBroughtGain", gainOf (rig));
+                pr->setProperty ("tunedOnItUnedited", statusOn (rig, "With a tuning", edited) && ! edited);
+
+                // and by a player at 0: still 0, and still not written
+                Rig another (library);
+                pr->setProperty ("anotherLoaded", loadPreset (another.p, fileOf ("With a tuning")));
+                pr->setProperty ("anotherLeft", stOf (another));
+                pr->setProperty ("anotherNotWritten", ! another.p.createState()->hasAttribute ("transpose"));
+                pr->setProperty ("anotherUnedited", statusOn (another, "With a tuning", edited) && ! edited);
+
+                // loading the one saved at -2, at +4 with a knob moved: the knob comes back, Transpose stays
+                floatOf (rig, "Gain")->setValueNotifyingHost (0.9f);
+                pr->setProperty ("loaded", loadPreset (rig.p, fileOf ("No tuning")));
+                pr->setProperty ("loadedLeft", stOf (rig));
+                pr->setProperty ("loadedGain", gainOf (rig));
+                pr->setProperty ("loadedUnedited", statusOn (rig, "No tuning", edited) && ! edited);
+
+                // a scene (the player's own settings handed back) puts it back: one kept at -2, one at 0
+                MemoryBlock sceneDown, sceneNone;
+                setSt (rig, -2);
+                rig.p.getStateInformation (sceneDown);
+                setSt (rig, 0);
+                rig.p.getStateInformation (sceneNone);
+                setSt (rig, 5);
+                rig.p.setStateInformation (sceneDown.getData(), (int) sceneDown.getSize());
+                pr->setProperty ("sceneDown", stOf (rig));
+                rig.p.setStateInformation (sceneNone.getData(), (int) sceneNone.getSize());
+                pr->setProperty ("sceneNone", stOf (rig));
+                MemoryBlock afterScene;
+                rig.p.getStateInformation (afterScene);
+                pr->setProperty ("sceneSameBytes", afterScene == sceneNone);
+
+                // "Put my edited ... back": the knobs as they were kept, Transpose as the player has it now
+                MemoryBlock kept;
+                floatOf (rig, "Gain")->setValueNotifyingHost (0.35f);
+                setSt (rig, -1);
+                rig.p.getStateInformation (kept);
+                pr->setProperty ("againLoaded", loadPreset (rig.p, fileOf ("No tuning")));
+                setSt (rig, 3);
+                pr->setProperty ("putBack", putBack (rig.p, kept));
+                pr->setProperty ("putBackGain", gainOf (rig));
+                pr->setProperty ("putBackLeft", stOf (rig));
+                pr->setProperty ("putBackEdited", statusOn (rig, "No tuning", edited) && edited);
+                o->setProperty ("presets", var (pr));
+            }
+        }
+
+        o->setProperty ("arrived", arrived);
+        o->setProperty ("heapCalls", (int) heapCalls.load());
+        root->setProperty ("transpose", var (o));
     }
 
     root->setProperty ("done", true);
