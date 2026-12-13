@@ -1852,7 +1852,7 @@ public:
         // a take that starts ends edit mode at once, a drag goes back, an open list of saved pedals closes (A17.3)
         if (recording() && (editing || pedalList != nullptr))
         {
-            dragFrom = dragTo = -1;
+            dragFrom = dragTo = dragOver = -1; dragImage = {}; dragHole = {};
             closePedalList();
             setEditing (false);
         }
@@ -2023,6 +2023,7 @@ public:
     void openDeleteSheet (const String& id);
     void closeSheet();
     void findPedal (int index, const File& chosen = {});
+    void findSavedPedal (const String& id, const File& chosen = {});   // (a saved pedal whose copy is damaged or gone: the same file again)
     Rectangle<float> dropBar() const;
     String dropWords() const;
     void dragMove (int index, Point<float> at, Point<float> grab);
@@ -2062,7 +2063,9 @@ public:
     Image boardPicture;
     int dragFrom = -1, dragTo = -1;
     Point<float> dragAt, dragGrab;
-    Image dragImage;
+    Image dragImage, dragHole;          // (the pedal as picked up; the floor where it stood, without it)
+    Rectangle<int> dragHoleAt;          // (in floor pixels)
+    int dragOver = -1;                  // (the pedal it is held over)
     std::unique_ptr<PedalList> pedalList;
     std::unique_ptr<Maker> maker;
     std::unique_ptr<Sheet> sheet;
@@ -3155,7 +3158,7 @@ public:
             {
                 r.enabled = false;
                 r.reason = "File gone";
-                r.help = pd.look.name + "'s file is gone from this computer. To use it again, delete it from Saved pedals, then add the pedal file again.";
+                r.help = pd.look.name + "'s file is gone from this computer. Find the file to use it again.";
             }
             else if (ids.contains (pd.id))
             {
@@ -3351,6 +3354,10 @@ public:
         PopupMenu menu;
         menu.addItem (1, "Rename...");
         menu.addItem (2, "Change how it looks...");
+
+        if (r.reason == "File gone")
+            menu.addItem (4, "Find the file...", ! recording());
+
         menu.addSeparator();
         menu.addItem (3, "Delete from saved pedals...", ! recording());
         menu.showMenuAsync (PopupMenu::Options().withTargetComponent (&more), [safe = SafePointer<PedalList> (this), i, id = r.id] (int chosen)
@@ -3362,6 +3369,7 @@ public:
             if (chosen == 1)        safe->startRename (i);
             else if (chosen == 2)   p.later ([pp = &p, id] { pp->closePedalList(); pp->openMakerFor (id); });
             else if (chosen == 3)   p.later ([pp = &p, id] { pp->closePedalList(); pp->openDeleteSheet (id); });
+            else if (chosen == 4)   p.later ([pp = &p, id] { pp->closePedalList(); pp->findSavedPedal (id); });
         });
     }
 
@@ -4341,7 +4349,7 @@ void Page::setEditing (bool on)
     if (! on)
     {
         closePedalList();
-        dragFrom = dragTo = -1;
+        dragFrom = dragTo = dragOver = -1; dragImage = {}; dragHole = {};
     }
 
     said.clear();
@@ -4500,7 +4508,7 @@ void Page::pedalMenu (int index)
     if (! e.boost && e.pedal)
         m.addItem (4, "Change how it looks...");
 
-    if (e.state == Processor::BoardEntry::State::missing)
+    if (e.state == Processor::BoardEntry::State::missing || e.state == Processor::BoardEntry::State::unreadable)
         m.addItem (7, "Find the file...", free);
 
     m.addSeparator();
@@ -4667,6 +4675,12 @@ void Page::findPedal (int index, const File& chosen)
         return;
 
     const auto e = all[index];
+
+    // (a pedal the band still has, whose copy could not be read or is gone: adding its file again writes the copy
+    //  and every board that has it plays it again, Amp.cpp 9cbad30)
+    if (library.findPedal (e.id))
+        return findSavedPedal (e.id, chosen);
+
     const auto picked = [safe = SafePointer<Page> (this), e] (const File& file)
     {
         if (safe == nullptr || file == File())
@@ -4692,6 +4706,59 @@ void Page::findPedal (int index, const File& chosen)
     pedalChooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [picked] (const FileChooser& fc) { picked (fc.getResult()); });
 }
 
+void Page::findSavedPedal (const String& id, const File& chosen)
+{
+    const auto pd = library.findPedal (id);
+
+    if (! pd || recording())
+        return;
+
+    const auto name = pd->look.name;
+    const auto look = pd->look;
+    const auto say = [safe = SafePointer<Page> (this), id] (const String& text)
+    {
+        if (safe == nullptr)
+            return;
+
+        for (auto& e : safe->amp.board())
+            if (e.id == id)
+                return safe->tellUnder (id, text);
+
+        safe->announce (text);
+    };
+
+    const auto picked = [safe = SafePointer<Page> (this), id, name, look, say] (const File& file)
+    {
+        if (safe == nullptr || file == File())
+            return;
+
+        // (the right file is known by its contents, whatever it is called: A17.8)
+        safe->library.checkPedal (file, [safe, id, name, look, file, say] (PedalAdded a)
+        {
+            if (safe == nullptr)
+                return;
+
+            if (! a.ok || a.pedal.id != id)
+                return say ("That is not " + name + ". Choose " + name + "'s file.");
+
+            safe->library.addPedal (file, look, [safe, name, say] (PedalAdded added)
+            {
+                if (safe == nullptr)
+                    return;
+
+                say (added.ok ? name + " is back." : added.error);
+                safe->update (true);
+            });
+        });
+    };
+
+    if (chosen != File())
+        return picked (chosen);
+
+    pedalChooser = std::make_unique<FileChooser> ("Find " + name, File::getSpecialLocation (File::userHomeDirectory), "*.nam");
+    pedalChooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [picked] (const FileChooser& fc) { picked (fc.getResult()); });
+}
+
 void Page::dragMove (int index, Point<float> at, Point<float> grab)
 {
     const auto all = spots();
@@ -4701,12 +4768,65 @@ void Page::dragMove (int index, Point<float> at, Point<float> grab)
 
     if (dragFrom < 0)
     {
+        // the picture of the pedal as it stands, without its x (the coordinator: no x on a pedal while it is dragged)
+        for (auto* b : boardPresses)
+            if ((int) b->getProperties().getWithDefault ("pedal", -1) == index && b->words == "takeoff")
+                b->setVisible (false);
+
+        {
+            // (the page's own picture is drawn at its dim level over nothing, so the snapshot is partly see-through:
+            // laid on the page's ground, it is whole, and cut to the pedal's rounded body so no floor goes with it)
+            const auto shot = createComponentSnapshot (all[index].body.toNearestInt(), true, 2.0f);
+            Image whole (Image::ARGB, shot.getWidth(), shot.getHeight(), true);
+            Graphics wg (whole);
+            Path body;
+            body.addRoundedRectangle (whole.getBounds().toFloat(), 18.0f * placed.scale * 2.0f);
+            wg.reduceClipRegion (body);
+            wg.fillAll (edges.average);
+            wg.drawImageAt (shot, 0, 0);
+            dragImage = whole;
+        }
+
+        // where it stood: the floor and the other pedals as they would be without it, in its shadow's box
+        Array<board::PedalArt> arts;
+        for (auto& sp : all)
+            if (sp.index >= 0 && sp.drawn && sp.index != index)
+                arts.add (sp.art);
+
+        const auto B = board::table();
+        dragHoleAt = Rectangle<int> ((int) B["shadow"]["at"][0] + all[index].art.dx(), (int) B["shadow"]["at"][1], 629, 988)
+                         .getIntersection ({ 0, 0, 2240, 1476 });
+        dragHole = board::compose (arts, dragHoleAt, false);
         dragFrom = index;
-        dragImage = createComponentSnapshot (all[index].body.toNearestInt(), true, 2.0f);
+
+        for (auto* k : boardKnobs)
+            if ((int) k->getProperties()["pedal"] == index)
+                k->setVisible (false);
+
+        for (auto* b : boardPresses)
+            if ((int) b->getProperties().getWithDefault ("pedal", -1) == index)
+                b->setVisible (false);
     }
 
     dragAt = at;
     dragGrab = grab;
+
+    // the pedal it is held over (its line under it is hidden)
+    {
+        const auto held = Rectangle<float> (all[dragFrom].body.getWidth(), all[dragFrom].body.getHeight()).withPosition (dragAt - dragGrab).translated (0.0f, -24.0f).getCentre();
+        dragOver = -1;
+        for (auto& sp : all)
+            if (sp.index >= 0 && sp.index != dragFrom && sp.body.contains (held))
+                dragOver = sp.index;
+
+        // (the x of the pedal under it would peek out at its edge)
+        for (auto* b : boardPresses)
+            if (b->words == "takeoff")
+            {
+                const auto i = (int) b->getProperties().getWithDefault ("pedal", -1);
+                b->setVisible (i != dragFrom && i != dragOver);
+            }
+    }
 
     // (where it would land: the place whose middle is nearest the pointer)
     auto best = dragFrom;
@@ -4768,8 +4888,12 @@ String Page::dropWords() const
 void Page::dragEnd()
 {
     const auto from = dragFrom, to = dragTo;
-    dragFrom = dragTo = -1;
+    dragFrom = dragTo = dragOver = -1;
     dragImage = {};
+    dragHole = {};
+
+    for (auto* k : boardKnobs)   k->setVisible (k->param != nullptr);
+    for (auto* b : boardPresses) b->setVisible (true);
 
     if (from >= 0 && to >= 0 && from != to)
         movePedal (from, to - from);
@@ -4788,7 +4912,11 @@ void Page::layoutBoard()
         key << s.index << ":" << s.entry.id << ":" << (int) s.entry.state << ":" << s.art.layout << ";";
 
     if (dragFrom >= 0 && key != partsKey)   // (the board changed under a drag: it goes back)
-        dragFrom = dragTo = -1;
+    {
+        dragFrom = dragTo = dragOver = -1;
+        dragImage = {};
+        dragHole = {};
+    }
 
     // The parts of each place (made again only when the board's shape changes, never under a drag): the body,
     // the knobs, the footswitch, and in edit mode the take-off button and the move arrows; a missing pedal's Find
@@ -4896,7 +5024,7 @@ void Page::layoutBoard()
                 return b;
             };
 
-            if (s.missing)
+            if (s.missing || s.unreadable)
                 link ("Find the file...", "find", [this, i] { later ([this, i] { findPedal (i); }); });
 
             if (s.missing || s.unreadable)
@@ -4971,7 +5099,7 @@ void Page::layoutBoard()
                         + (editing ? String (". Option-arrows move it, Delete takes it off.") : String()));
         body->setHelpWords (spot.name,
                             spot.missing    ? "The pedal " + spot.name + " is not on this computer. Playing without it. Find the file, or take it off the board."
-                          : spot.unreadable ? spot.name + "'s file could not be read. Playing without it. Take it off the board. To use it again, delete it from Saved pedals, then add the pedal file again."
+                          : spot.unreadable ? spot.name + "'s file could not be read. Playing without it. Find the file, or take it off the board."
                           : spot.noRoom     ? limitSentence (spot.name, true)
                           : editing         ? String ("Drag it to move it. Right-click for more.")
                                             : String ("Right-click: move it, take it off, or change how it looks."));
@@ -5004,12 +5132,13 @@ void Page::layoutBoard()
         k->frameScale = s;
         k->dimmed = spot.noRoom ? 0.4f : 1.0f;
         k->ground = edges.average;
-        k->setVisible (k->param != nullptr);
+        k->setVisible (k->param != nullptr && i != dragFrom);
     }
 
     for (auto* b : boardPresses)
     {
         const auto i = (int) b->getProperties().getWithDefault ("pedal", -1);
+        b->setVisible (dragFrom < 0 || i < 0 || (i != dragFrom && ! (i == dragOver && b->words == "takeoff")));   // (the x under a held pedal would peek out)
         b->enabled = ! (take && (b->words == "takeoff" || b->words == "left" || b->words == "right" || b->words == "find" || b->words == "take" || b->words == "again" || b->words == "outline"));
 
         if (b->words == "outline")
@@ -5045,7 +5174,7 @@ void Page::layoutBoard()
         else if (b->words == "find")
             b->setBounds (Rectangle<int> (GlyphArrangement::getStringWidthInt (ui::font (12.0f, ui::Weight::medium), "Find the file...") + 22, 24).withCentre (Point<float> (spot.body.getCentreX(), y1 + 10.0f).toInt()));
         else if (b->words == "take")
-            b->setBounds (Rectangle<int> (GlyphArrangement::getStringWidthInt (ui::small(), "Take it off") + 8, 18).withCentre (Point<float> (spot.body.getCentreX(), y1 + (spot.missing ? 34.0f : 9.0f)).toInt()));
+            b->setBounds (Rectangle<int> (GlyphArrangement::getStringWidthInt (ui::small(), "Take it off") + 8, 18).withCentre (Point<float> (spot.body.getCentreX(), y1 + (spot.missing || spot.unreadable ? 34.0f : 9.0f)).toInt()));
         else if (b->words == "again")
             b->setBounds (Rectangle<int> (GlyphArrangement::getStringWidthInt (ui::font (12.0f, ui::Weight::medium), "Try again") + 22, 24).withCentre (Point<float> (spot.body.getCentreX(), y1 + 32.0f).toInt()));
 
@@ -5162,7 +5291,7 @@ static String lineUnder (const Page::Spot& s, int count, const String& saidId, c
     if (s.index < 0)               return {};
     if (s.index == knobOver && knobWords.isNotEmpty())   return knobWords;
     if (s.noRoom)                  return "Not playing: computer at its limit";   // (before any few words: a pedal not playing says so)
-    if (s.entry.id == saidId)      return saidText;                              // ("That is not X..." under a missing one)
+    if (s.entry.id == saidId && ! ((s.missing || s.unreadable) && saidText.endsWith (" is back.")))   return saidText;   // ("That is not X..." under a missing one; "X is back." not once it has gone again)
     if (s.missing)                 return {};   // (Find the file... and Take it off stand there)
     if (s.unreadable)              return {};
     return s.name + (Page::pedalOn (s.entry) ? String (" on") : String (" off") + dot + (count == 1 ? "click the footswitch to turn it on" : "click the footswitch"));
@@ -5175,6 +5304,16 @@ void Page::paintBoard (Graphics& g)
     const auto pitch = (float) (double) board::table()["floor"]["pitch"] * s;
     const auto y1 = linesY();
     const auto pedals = amp.board().size();
+
+    // a drag: where the pedal stood, the floor without it and an empty outline, like the + outline with no +
+    if (dragFrom >= 0 && dragHole.isValid() && isPositiveAndBelow (dragFrom, all.size()))
+    {
+        const auto tl = placed.toPage (dragHoleAt.getPosition().toFloat());
+        g.drawImage (dragHole, Rectangle<float> (tl.x, tl.y, (float) dragHoleAt.getWidth() * s, (float) dragHoleAt.getHeight() * s));
+        const auto r = all[dragFrom].body.reduced (1.0f);
+        g.setColour (warm1.withAlpha (0.7f));
+        g.drawRoundedRectangle (r, 18.0f * s, 1.4f);
+    }
 
     // the order marks at the jacks' height: "Guitar ->" at the left, "-> Amp" at the right, a chevron between two
     // pedals; with two or more pedals, or in edit mode (A17.1)
@@ -5230,9 +5369,23 @@ void Page::paintBoard (Graphics& g)
             g.setColour (readable (warm2, r.toNearestInt()));
             g.setFont (ui::small());
             g.drawText (spot.missing ? "Not on this computer" : "Could not be read", Rectangle<float> (r.getWidth(), 18.0f).withCentre ({ r.getCentreX(), r.getCentreY() + 14.0f }), Justification::centred);
+
+            // (what was said about it, "That is not X..." or "X is back.", inside the outline: under it stand
+            //  Find the file... and Take it off)
+            if (spot.entry.id == saidId && saidText.isNotEmpty() && ! saidText.endsWith (" is back."))   // (not when it has gone again)
+            {
+                g.setColour (ui::lit);
+                g.drawFittedText (saidText, Rectangle<float> (r.getWidth() - 24.0f, 40.0f).withCentre ({ r.getCentreX(), r.getCentreY() + 52.0f }).toNearestInt(), Justification::centred, 2, 0.9f);
+            }
         }
 
-        // the line under it
+        // the line under it (not while it is dragged, nor while another pedal is held over it)
+        if (dragFrom >= 0 && (spot.index == dragFrom || spot.index == dragOver))
+            continue;
+
+        if (spot.missing || spot.unreadable)   // (its words are inside its outline, above)
+            continue;
+
         if (const auto text = lineUnder (spot, pedals, saidId, saidText, knobOver, knobOverWords); text.isNotEmpty())
         {
             const auto area = Rectangle<float> (pitch - (editing ? 60.0f : 8.0f), 18.0f).withCentre ({ spot.body.getCentreX(), y1 + 9.0f }).toNearestInt();
@@ -5293,14 +5446,10 @@ void Page::paintBoard (Graphics& g)
         g.drawText (first, undoLink->getX() - w, undoLink->getY(), w, 20, Justification::centredLeft);
     }
 
-    // a drag: the pedal lifted 24 pt under the pointer at 70 %, a bright upright bar in the gap where it would land,
+    // a drag: its place an empty outline (the lifted pedal is drawn in paintOverChildren), a bright upright bar in the gap where it would land,
     // and under the board what letting go does (the beginner-advocate, 2026-12-12)
     if (dragFrom >= 0 && dragImage.isValid() && isPositiveAndBelow (dragFrom, all.size()))
     {
-        const auto from = all[dragFrom].body;
-        g.setColour (edges.average.withAlpha (0.55f));
-        g.fillRoundedRectangle (from, 18.0f * s);
-
         if (const auto bar = dropBar(); ! bar.isEmpty())
         {
             g.setColour (ui::lit.withAlpha (0.35f));
@@ -5308,13 +5457,6 @@ void Page::paintBoard (Graphics& g)
             g.setColour (ui::lit);
             g.fillRoundedRectangle (bar, 3.0f);
         }
-
-        const auto at = Rectangle<float> (from.getWidth(), from.getHeight()).withPosition (dragAt - dragGrab).translated (0.0f, -24.0f);
-        g.setColour (Colours::black.withAlpha (0.3f));
-        g.fillRoundedRectangle (at.translated (8.0f, 30.0f).expanded (4.0f), 22.0f * s);
-        g.setOpacity (0.7f);
-        g.drawImage (dragImage, at);
-        g.setOpacity (1.0f);
 
         const auto words = dropWords();
         const auto area = Rectangle<int> (getWidth() - 80, 20).withPosition (40, jmin (getHeight() - 26, roundToInt (y1 + arrowsRowY() + (undo ? 40.0f : 18.0f))));
@@ -5352,6 +5494,8 @@ var Page::describeBoard() const
     o->setProperty ("tile", entries.isEmpty() ? "No pedals" : anyOn ? "Pedals" : "Pedals off");
     o->setProperty ("tileHelp", tabs[0]->getProperties()[ui::helpTextId]);
     o->setProperty ("drag", Array<var> { dragFrom, dragTo });
+    o->setProperty ("dragOver", dragOver);
+    o->setProperty ("dragHole", dragHole.isValid());
     o->setProperty ("dragLine", dragFrom >= 0 ? dropWords() : String());
     {
         const auto bar = dropBar();
@@ -5654,6 +5798,7 @@ String Page::testBoard (const StringArray& w)
     else if (c == "delete")    { const auto id = rowId (w[2].getIntValue()); if (id.isEmpty()) return "no row " + w[2]; closePedalList(); openDeleteSheet (id); }
     else if (c == "pedalfile") startMaker (File (w.joinIntoString (" ", 2)));
     else if (c == "find")      findPedal (w[2].getIntValue(), File (w.joinIntoString (" ", 3)));
+    else if (c == "findsaved") findSavedPedal (w[2], File (w.joinIntoString (" ", 3)));   // findsaved <id> <file>
     else if (c == "maker")
     {
         if (maker == nullptr)   return "the maker is not open";
@@ -6149,6 +6294,25 @@ void Page::paint (Graphics& g)
 
 void Page::paintOverChildren (Graphics& g)
 {
+    // a pedal picked up (A17.3, the coordinator after edit-drag.png): whole, 4 % larger, a large soft shadow, over
+    // everything; photoreal art does not read through itself
+    if (dragFrom >= 0 && dragImage.isValid() && onPedals())
+    {
+        const auto all = spots();
+
+        if (isPositiveAndBelow (dragFrom, all.size()))
+        {
+            const auto from = all[dragFrom].body;
+            const auto at = Rectangle<float> (from.getWidth(), from.getHeight()).withPosition (dragAt - dragGrab).translated (0.0f, -24.0f);
+            const auto big = at.withSizeKeepingCentre (at.getWidth() * 1.04f, at.getHeight() * 1.04f);
+            Path outline;
+            outline.addRoundedRectangle (big.reduced (6.0f), 20.0f * placed.scale);
+            DropShadow (Colours::black.withAlpha (0.6f), 46, { 10, 30 }).drawForPath (g, outline);
+            g.setOpacity (1.0f);   // (the shadow leaves its colour's 60 % as the context's opacity, which an image is drawn at)
+            g.drawImage (dragImage, big);
+        }
+    }
+
     if (dragWords.isNotEmpty())
     {
         g.setColour (Colours::black.withAlpha (0.55f));

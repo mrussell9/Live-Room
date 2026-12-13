@@ -559,7 +559,9 @@ def main():
     page(G, 'board drag 0 3', 300); check('a drag to the last place moves it there', names(B()) == ['Big Fuzz', 'Green Drive', 'Clean Boost', 'Boost'], names(B()))
     page(G, 'board drag 0 2 hold', 100); b = B(); shots(G, 'edit-drag')
     check('a drag: the sentence under the board, and a bar in the gap where it lands (after Clean Boost, before the Boost)', b['dragLine'] == 'Drop to put Big Fuzz between Clean Boost and Boost.' and b['dropBar'] and b['pedals'][2]['body'][0] + b['pedals'][2]['body'][2] < b['dropBar'][0] < b['pedals'][3]['body'][0], (b['dragLine'], b['dropBar']))
-    page(G, 'board drag 0 0', 300)
+    check('while dragged: no x and no buttons on the picked-up pedal, its place shown empty, the pedal it is over known (its line hidden)', b['pedals'][0]['parts'] == {} and b['dragHole'] and b['dragOver'] == 2 and 'takeoff' not in b['pedals'][2]['parts'] and 'takeoff' in b['pedals'][1]['parts'] and not any(k['visible'] for k in b['pedals'][0]['knobs']), (b['pedals'][0]['parts'], b['dragHole'], b['dragOver'], list(b['pedals'][2]['parts'])))
+    page(G, 'board drag 0 0', 300); b = B()
+    check('let go where it was: its knobs and buttons back', 'takeoff' in b['pedals'][0]['parts'] and 'takeoff' in b['pedals'][2]['parts'] and all(k['visible'] for k in b['pedals'][0]['knobs']) and not b['dragHole'], (list(b['pedals'][0]['parts']), b['dragHole']))
     page(G, 'board key 3 backspace', 300); b = B()
     check('Delete takes the focused pedal off (the Boost)', names(b) == ['Big Fuzz', 'Green Drive', 'Clean Boost'], names(b))
     page(G, 'board menu 0 5', 400); b = B()
@@ -578,7 +580,12 @@ def main():
     gone = add_pedal(pmade['a1_1'], name='Gone', knobs='drive', paint='olive', knobStyle='black', light='green')
     os.remove(lr.DATA + '/Pedals/' + gone['id'] + '.nam'); page(G, 'board listkey escape', 300); page(G, 'board press outline 0', 400)
     r = {x['name']: x for x in B()['list']['rows']}.get('Gone', {})
-    check('a saved pedal whose copy has gone: grey, "File gone", and what to do', gone['ok'] and r.get('reason') == 'File gone' and not r.get('enabled') and r.get('help') == "Gone's file is gone from this computer. To use it again, delete it from Saved pedals, then add the pedal file again.", r)
+    check('a saved pedal whose copy has gone: grey, "File gone", and what to do', gone['ok'] and r.get('reason') == 'File gone' and not r.get('enabled') and r.get('help') == "Gone's file is gone from this computer. Find the file to use it again.", r)
+    page(G, 'board listkey escape', 300); page(G, 'board findsaved %s %s' % (gone['id'], pmade['drive_b']), 800)
+    check('Find the file... for it with another file: "That is not Gone..." and still gone', dump(G).get('said') == "That is not Gone. Choose Gone's file." and not os.path.exists(lr.DATA + '/Pedals/' + gone['id'] + '.nam'), dump(G).get('said'))
+    page(G, 'board findsaved %s %s' % (gone['id'], pmade['a1_1']), 1000); page(G, 'board press outline 0', 400)
+    r = {x['name']: x for x in B()['list']['rows']}.get('Gone', {})
+    check('with its own file: "Gone is back.", the copy written again, the row no longer File gone, its look kept', dump(G).get('said') == 'Gone is back.' and os.path.getsize(lr.DATA + '/Pedals/' + gone['id'] + '.nam') == os.path.getsize(pmade['a1_1']) and r.get('reason') != 'File gone' and any(x['id'] == gone['id'] and x['name'] == 'Gone' for x in amps()['pedals']), (dump(G).get('said'), r))
     page(G, 'board rename %d Green Drive' % row_of(B(), 'Comp')); check('rename: a name the band has is refused', dump(G).get('said') == 'The band has a pedal called Green Drive. Choose another name.', dump(G).get('said'))
     page(G, 'board rename %d %s' % (row_of(B(), 'Comp'), 'A name much too long to print on any pedal at all, ever, anywhere')); check('rename: too long to print', dump(G).get('said') == 'Too long to print on the pedal: shorten it.', dump(G).get('said'))
     page(G, 'board rename %d Squeeze' % row_of(B(), 'Comp'), 300)
@@ -647,6 +654,25 @@ def main():
         if ready(G)['board'][1]['state'] == 'playing': break
         time.sleep(0.1)
     check('saved: it plays again in its place', bp(1)['state'] in ('playing', 'loading') and bp(1)['name'] == 'Green Drive' and bp(1)['drawn'], bp(1))
+    say('        a damaged copy, found again')
+    copy = lr.DATA + '/Pedals/' + bp(1)['id'] + '.nam' if 'id' in bp(1) else None
+    copy = copy or next(lr.DATA + '/Pedals/' + x['id'] + '.nam' for x in amps()['pedals'] if x['name'] == 'Green Drive')
+    board('boost')
+    with open(copy, 'w') as f: f.write('{ this is not a pedal ' + 'x' * 4000)
+    gid = os.path.basename(copy)[:-4]; board('boost', gid)
+    for _ in range(100):
+        if ready(G)['board'][1]['state'] not in ('loading', 'playing'): break
+        time.sleep(0.1)
+    gp = bp(1)
+    check('junk over its copy: "Could not be read", Find the file... and Take it off, the help as written, no stale "is back"', gp['state'] == 'unreadable' and 'find' in gp['parts'] and 'take' in gp['parts'] and gp['line'] == '' and gp['help'] == "Green Drive's file could not be read. Playing without it. Find the file, or take it off the board.", gp)
+    check('Take it off stands under Find the file...', 'find' in gp['parts'] and 'take' in gp['parts'] and gp['parts']['take']['rect'][1] >= gp['parts']['find']['rect'][1] + gp['parts']['find']['rect'][3], gp['parts'])
+    shots(G, 'unreadable-pedal')
+    page(G, 'board find 1 ' + pmade['drive_b'], 800); check('another file: "That is not Green Drive..."', bp(1)['line'] == "That is not Green Drive. Choose Green Drive's file.", bp(1)['line'])
+    page(G, 'board find 1 ' + pmade['drive_a'], 1000)
+    for _ in range(100):
+        if ready(G)['board'][1]['state'] == 'playing': break
+        time.sleep(0.1)
+    check('its own file: no maker, the copy written again, it plays in its place, "Green Drive is back."', not B().get('maker') and os.path.getsize(copy) == os.path.getsize(pmade['drive_a']) and ready(G)['board'][1]['state'] == 'playing' and bp(1)['drawn'] and bp(1)['line'] == 'Green Drive is back.', (B().get('maker'), bp(1)))
     board('boost'); used = ready(G)['room']['used']; lr.cmd(a='bandRoom', limit=used + 0.0001, wait=0.2); preset_load('Board test'); b = B()
     nr = [p for p in b['pedals'] if p['state'] == 'noRoom']
     page(G, 'board edit') if not B()['editing'] else None; b = B(); nr = [p for p in b['pedals'] if p['state'] == 'noRoom']
