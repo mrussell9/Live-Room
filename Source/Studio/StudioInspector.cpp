@@ -1,5 +1,6 @@
 #include "StudioInspector.h"
 #include "../ChannelStrip.h"
+#include <deque>
 
 namespace studio
 {
@@ -129,7 +130,7 @@ struct StudioInspector::Content final : public Component
 
     StudioInspector& owner;
     Arrange& a;
-    std::vector<Line> lines;
+    std::deque<Line> lines;   // a deque: add() hands out references that later adds must not move
     std::vector<std::unique_ptr<Component>> controls;
     std::vector<std::pair<String, String>> buttonsShown;   // (for describe: label, section)
     int over = -1;
