@@ -544,8 +544,14 @@ def pedals(p):
     check('one file measured five times (deleted and added again): what counts, the highest no more than 1.1 times the lowest', len(costs) == 5 and min(costs) > 0 and max(costs) <= 1.1 * min(costs),
           '%s; highest over lowest %.3f' % (', '.join('%.3f' % c for c in costs), max(costs) / max(1e-9, min(costs))))
     say('          as timed %s; the reference beside it %s; this Mac\'s reference after them %.3f' % (', '.join('%.3f' % c for c in timed), ', '.join('%.3f' % c for c in beside), v['referenceAfterFive']))
-    check('the reference was timed beside each (5 to 50 us a piece of 64: %.1f us), and this Mac\'s is no higher than any of them' % (min(beside) * 13.3333),
-          len(beside) == 5 and 5.0 <= min(beside) * 13.3333 <= 50.0 and v['referenceAfterFive'] <= min(beside) + 1e-12, (beside, v['referenceAfterFive']))
+    rt = v['referenceTimedOfOneFile']
+    say('          the reference\'s own lowest window in each %s' % ', '.join('%.3f' % c for c in rt))
+    check('the reference was timed beside each (5 to 50 us a piece of 64: %.1f us), and this Mac\'s is no higher than the lowest it was timed at in any of them' % (min(rt) * 13.3333),
+          len(rt) == 5 and 5.0 <= min(rt) * 13.3333 <= 50.0 and v['referenceAfterFive'] <= min(rt) + 1e-12, (rt, v['referenceAfterFive']))
+    # (5d 15c: the figure kept beside a file is the file's figure over the middle of the windows' ratios; unslowed
+    #  and steady it is the reference's own figure, a little over its lowest window)
+    check('unslowed, the figure kept beside the file is the reference\'s own to within 5 %% (%.3f to %.3f of its lowest window)' % (min(b / r for b, r in zip(beside, rt)), max(b / r for b, r in zip(beside, rt))),
+          all(0.95 <= b / r <= 1.05 for b, r in zip(beside, rt)), (beside, rt))
     say('    a saved pedal whose copy in Live Room\'s folder is damaged or gone, and the same file added again')
     whole, d, g, w = v['readdWholeLevelDb'], v['readdDamaged'], v['readdGone'], v['readdWhole']
     check('a copy that is no longer the file (as long, other bytes) is unreadable on a board and passed by: 12 dB down', v['readdDamagedState'] == 'unreadable' and abs(v['readdDamagedLevelDb'] - (whole - 12.04)) < 0.1,

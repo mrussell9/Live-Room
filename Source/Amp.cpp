@@ -41,21 +41,24 @@ std::atomic<int> modelsAliveNow { 0 };
 constexpr double leastCost = 0.01;
 
 /*  How the costs in an index were measured (docs/nam-plan.md 5d 15 and 15b): "3" is costPercentOf as it now is,
-    the lowest of sixteen windows, with the figure of the reference work from that same window kept beside it
-    (`cost` and `beside`). An index that says anything else, or nothing, holds figures made another way ("2" had
+    the lowest of sixteen windows, with the reference work's figure kept beside it (`cost` and `beside`: the
+    file's figure over the middle of the windows' own ratios, 5d 15c; as first built, the reference's figure from
+    the file's best window, which is the same number wherever the Mac's speed was steady, so the mark is the same). An index that says anything else, or nothing, holds figures made another way ("2" had
     no reference beside them, and a file added while the Mac was slowed stood at twice its cost for good; the first
     way read up to three times too high): they are not used, and each file is measured again after launch. The
     same for an index written on another model of Mac. THE REFERENCE WORK (referenceShape, below) IS NEVER CHANGED
     WITHOUT CHANGING THIS MARK. */
 constexpr const char* costsMeasuredAs = "3";
 
-/*  What a file counts (5d 15b, 5): its own figure times this Mac's reference over the reference's figure in the
-    same window, no less than leastCost. With no reference known, or none beside it, as it was timed. A reference
-    seen beside the file that is lower than the one kept is the one kept from then on (Library::lowerReference), so
-    the share is never over 1. */
+/*  What a file counts (5d 15b, 5): its own figure times this Mac's reference over the reference's figure beside
+    it, no less than leastCost and never more than the file's own figure. With no reference known, or none beside
+    it, as it was timed. */
 /*  A measured figure as it is kept: to the three decimals the index holds (a thousandth of a percent is 13 ns a
     piece) and never nothing, so that what is in memory is what is read back after a launch, to the last digit. */
 static double asKept (double percent)   { return jmax (0.001, std::round (percent * 1000.0) / 1000.0); }
+
+// The lower of two reference figures, of which either may not be known (0).
+static double lowerKnown (double a, double b)   { return a > 0.0 && b > 0.0 ? jmin (a, b) : jmax (a, b); }
 
 double countedOf (double timed, double beside, double macReference)
 {
@@ -369,9 +372,15 @@ float loudnessGainOf (nam::DSP& dsp)
     band's room"), AND WHAT THE REFERENCE WORK COST IN THE SAME WINDOW (5d 15b). Noise goes through the file flat
     out for sixteen windows; after each piece of the file the reference is given the same piece. A window lasts
     until the file has had 10 ms, or the two together 20 ms, and at least 32 pieces. A window's figure is its time
-    inside the file's `process` divided by its pieces; THE LOWEST WINDOW is the cost, and `beside` is the
-    reference's figure from that window and no other (on a core whose speed is moving, two lowest figures from
-    different windows do not belong together). A third of a second at most for any file that can be played.
+    inside the file's `process` divided by its pieces; THE LOWEST WINDOW is the cost. `beside` is what the
+    reference cost where the file cost that: THE FILE'S LOWEST FIGURE OVER THE MIDDLE OF THE SIXTEEN WINDOWS' OWN
+    RATIOS, each window's file time over its reference time (5d 15c). Not the reference's figure from the file's
+    best window, as this was first built: one window's pair is one sample of a ratio that wanders on a core whose
+    speed is moving, and the middle of sixteen is three to eight times steadier; and not two lowest figures from
+    different windows, which do not belong together. Unslowed and steady all three are the same number. `beside`
+    is worked out, so it may be lower than any figure the reference gave: `reference` is the reference's own
+    lowest window, as timed, and that alone may lower this Mac's reference (Library::lowerReference). A third of
+    a second at most for any file that can be played.
 
     Why the reference: whatever slows this thread slows both. A Mac on battery in Low Power Mode runs every thread
     but the audio thread's at half speed, and a file measured there read twice its cost; kept beside the
@@ -387,8 +396,13 @@ float loudnessGainOf (nam::DSP& dsp)
     `finite` says whether everything that came out of the file was a number. A model far beyond anything playable
     is not measured to the end: this runs on a fast core while the band may be playing, and the loader has other
     amps' sounds to load and free behind it. Once a quarter of a second of the file's own time has gone and the
-    mean so far is over half of real time, the means so far are returned. */
-struct Timed { double percent = 0.0, beside = 0.0; };
+    mean so far is over half of real time, the means so far are returned.
+
+    The windows of the last measurement on this thread are kept for a test to print (windowsOfLast). */
+struct Timed { double percent = 0.0, beside = 0.0, reference = 0.0; };
+
+struct WindowsKept { std::array<Library::Window, 16> windows; int count = 0; };
+static WindowsKept& windowsHere()   { static thread_local WindowsKept kept; return kept; }
 
 Timed costPercentOf (nam::DSP& dsp, bool& finite)
 {
@@ -406,8 +420,11 @@ Timed costPercentOf (nam::DSP& dsp, bool& finite)
     Random random (7);
     constexpr auto windows = 16, leastPieces = 32;
     constexpr auto windowSeconds = 0.010, pieceSeconds = pieceSize / modelRate;
-    auto best = 1.0e9, bestBeside = 0.0, spentInAll = 0.0, besideInAll = 0.0;
+    auto best = 1.0e9, bestReference = 1.0e9, spentInAll = 0.0, besideInAll = 0.0;
     auto piecesInAll = 0;
+    std::array<double, windows> ratios {};
+    auto& kept = windowsHere();
+    kept.count = 0;
 
     for (int w = 0; w < windows; ++w)
     {
@@ -436,21 +453,30 @@ Timed costPercentOf (nam::DSP& dsp, bool& finite)
 
             // (a quarter of a second gone and slower than half of real time: four times what is allowed, at least)
             if (const auto mean = (spentInAll + spent) / (piecesInAll + pieces); spentInAll + spent > 0.25 && mean > 0.5 * pieceSeconds)
-                return { asKept (100.0 * mean / pieceSeconds), withReference ? asKept (100.0 * (besideInAll + beside) / (piecesInAll + pieces) / pieceSeconds) : 0.0 };
+            {
+                const auto besideMean = withReference ? asKept (100.0 * (besideInAll + beside) / (piecesInAll + pieces) / pieceSeconds) : 0.0;
+                return { asKept (100.0 * mean / pieceSeconds), besideMean, besideMean };
+            }
         }
 
-        if (spent / pieces < best)
-        {
-            best = spent / pieces;
-            bestBeside = beside / pieces;
-        }
-
+        best = jmin (best, spent / pieces);
+        bestReference = jmin (bestReference, beside / pieces);
+        ratios[(size_t) w] = beside > 0.0 ? spent / beside : 0.0;
+        kept.windows[(size_t) w] = { 100.0 * spent / pieces / pieceSeconds, 100.0 * beside / pieces / pieceSeconds };
+        kept.count = w + 1;
         spentInAll += spent;
         besideInAll += beside;
         piecesInAll += pieces;
     }
 
-    return { asKept (100.0 * best / pieceSeconds), withReference ? asKept (100.0 * bestBeside / pieceSeconds) : 0.0 };
+    if (! withReference)
+        return { asKept (100.0 * best / pieceSeconds), 0.0, 0.0 };
+
+    // (the middle of sixteen: the mean of the eighth and the ninth)
+    std::sort (ratios.begin(), ratios.end());
+    const auto middle = 0.5 * (ratios[windows / 2 - 1] + ratios[windows / 2]);
+    const auto percent = asKept (100.0 * best / pieceSeconds);
+    return { percent, middle > 0.0 ? asKept (percent / middle) : 0.0, asKept (100.0 * bestReference / pieceSeconds) };
 }
 
 /*  The reference work by itself, the same way: the lowest of sixteen windows of 10 ms. A sixth of a second. Once a
@@ -3062,7 +3088,8 @@ void Library::recount()
         p.cost = countedOf (p.timed, p.beside, macReference);
 }
 
-// Kept only if it is lower than what is kept (or nothing is). True if it was.
+// Kept only if it is lower than what is kept (or nothing is). True if it was. Only ever given a figure the reference
+// work was timed at (Timed::reference, or the reference by itself), never one worked out (Timed::beside): 5d 15c.
 bool Library::lowerReference (double percent)
 {
     if (! (percent > 0.0))
@@ -3126,6 +3153,12 @@ void Library::timeReference()
 
 double Library::referenceAloneNow()   { return referencePercentAlone(); }
 
+std::vector<Library::Window> Library::windowsOfLast()
+{
+    const auto& kept = windowsHere();
+    return { kept.windows.begin(), kept.windows.begin() + kept.count };
+}
+
 Library::Measured Library::measureNow (const File& file, bool asPedal)
 {
     Measured m;
@@ -3138,8 +3171,9 @@ Library::Measured Library::measureNow (const File& file, bool asPedal)
         m.ok = finite;
         m.timed = timed.percent;
         m.beside = timed.beside;
+        m.referenceTimed = timed.reference;
 
-        if (lowerReference (timed.beside))
+        if (lowerReference (timed.reference))
             write();
 
         m.counts = countedOf (m.timed, m.beside, macReference);
@@ -3348,12 +3382,14 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
         }
 
         // (its two figures, and what it counts with the reference as it stood when the file was handed over, or as
-        //  just seen beside it if that is lower: what the bar judges. Library::accept counts it again.)
+        //  just timed beside it if that is lower, which Library::accept will then keep: what the bar judges.
+        //  Library::accept counts it again.)
         auto finite = true;
         const auto timed = costPercentOf (*loaded.dsp, finite);
         result.sound.timed = timed.percent;
         result.sound.beside = timed.beside;
-        result.costPercent = countedOf (timed.percent, timed.beside, macReference);
+        result.referenceTimed = timed.reference;
+        result.costPercent = countedOf (timed.percent, timed.beside, lowerKnown (macReference, timed.reference));
 
         if (! finite)
         {
@@ -3418,7 +3454,7 @@ Added Library::accept (Added added)
 {
     // (the reference was timed beside the file, whatever became of the file: if it is the lowest yet, it is kept,
     //  and written with the index below or, if nothing else is, by itself)
-    const auto lowered = lowerReference (added.sound.beside);
+    const auto lowered = lowerReference (added.referenceTimed);
     const auto written = added.ok && ! find (added.sound.id);
 
     if (lowered && ! written)
@@ -3707,7 +3743,8 @@ static PedalAdded checkPedalFile (const File& file, const String& nameGiven, con
     const auto timed = costPercentOf (*loaded.dsp, finite);
     result.pedal.timed = timed.percent;
     result.pedal.beside = timed.beside;
-    result.pedal.cost = countedOf (timed.percent, timed.beside, macReference);   // (as an amp sound's: checkAndCopy)
+    result.referenceTimed = timed.reference;
+    result.pedal.cost = countedOf (timed.percent, timed.beside, lowerKnown (macReference, timed.reference));   // (as an amp sound's: checkAndCopy)
 
     if (! finite)
     {
@@ -3789,7 +3826,7 @@ void Library::tellAmps (const String& replacedId)
 PedalAdded Library::acceptPedal (PedalAdded added, const PedalLook& look)
 {
     // (the reference seen beside the file, as Library::accept takes it: the one number is in the amp sounds' index)
-    if (lowerReference (added.pedal.beside))
+    if (lowerReference (added.referenceTimed))
     {
         write();
         ++changes;
@@ -4080,7 +4117,7 @@ void Library::measureUnmeasured()
 
             if (timed.percent > 0.0)
             {
-                const auto lowered = weak->lowerReference (timed.beside);
+                const auto lowered = weak->lowerReference (timed.reference);
 
                 if (pedal)
                 {
@@ -4260,6 +4297,7 @@ static var describePedalAdded (const PedalAdded& added)
     o->setProperty ("costPercent", added.pedal.cost);
     o->setProperty ("timed", added.pedal.timed);
     o->setProperty ("beside", added.pedal.beside);
+    o->setProperty ("referenceTimed", added.referenceTimed);
     o->setProperty ("gear", added.pedal.gear);
     o->setProperty ("saysAmp", added.saysAmp);
     o->setProperty ("known", added.known);
@@ -4286,6 +4324,7 @@ bool testCommand (Library& library, Processor* p, const var& command)
             o->setProperty ("costPercent", added.costPercent);
             o->setProperty ("timed", added.sound.timed);
             o->setProperty ("beside", added.sound.beside);
+            o->setProperty ("referenceTimed", added.referenceTimed);
             o->setProperty ("replaced", added.replaced);
             lastAdded = var (o);
             ++addsDone;

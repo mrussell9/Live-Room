@@ -502,17 +502,18 @@ def main():
     # engine (docs/nam-plan.md 5d 15, "The band's room"): the figure must not depend on the moment. One file made into
     # a pedal and deleted again, six times over (a deleted pedal added again is measured again).
     # (what counts, 5d 15b: the file's figure times this Mac's reference over the reference's figure beside it)
-    costs, timed, beside = [], [], []
+    costs, timed, beside, ref_timed = [], [], [], []
     for _ in range(6):
-        x = add_pedal(pmade['measured'], name='Measured'); costs.append(x['costPercent'] if x['ok'] else -1); timed.append(x.get('timed', -1)); beside.append(x.get('beside', -1))
+        x = add_pedal(pmade['measured'], name='Measured'); costs.append(x['costPercent'] if x['ok'] else -1); timed.append(x.get('timed', -1)); beside.append(x.get('beside', -1)); ref_timed.append(x.get('referenceTimed', -1))
         lr.cmd(a='pedalRemove', pedal=x['id'], wait=0.5)
     check('one file measured six times by this copy\'s loader: what counts, the highest no more than 1.15 times the lowest', min(costs) > 0 and max(costs) <= 1.15 * min(costs) and len(amps()['pedals']) == 3,
           '%s; highest over lowest %.3f' % (', '.join('%.3f' % c for c in costs), max(costs) / max(1e-9, min(costs))))
     a = amps(); mac_ref = a['reference']
     say('        as timed %s; the reference beside it %s; this Mac\'s reference %.3f (%.1f us a piece of 64) on a %s'
         % (', '.join('%.3f' % c for c in timed), ', '.join('%.3f' % c for c in beside), mac_ref, mac_ref * 13.3333, a['mac']))
-    check('the reference is timed beside every file and this Mac\'s is the lowest it has given: no higher than any of the six, and no file counts more than it was timed',
-          mac_ref > 0 and mac_ref <= min(beside) + 1e-9 and all(c <= t + 1e-9 for c, t in zip(costs, timed)), (mac_ref, min(beside)))
+    say('        the reference\'s own lowest window in each %s' % ', '.join('%.3f' % c for c in ref_timed))
+    check('the reference is timed beside every file and this Mac\'s is the lowest it has given: no higher than it was timed at in any of the six, and no file counts more than it was timed',
+          mac_ref > 0 and min(ref_timed) > 0 and mac_ref <= min(ref_timed) + 1e-9 and all(c <= t + 1e-9 for c, t in zip(costs, timed)), (mac_ref, min(ref_timed)))
     px = ET.fromstring(open(lr.DATA + '/Pedals/index.xml', encoding='utf-8').read()); ax = ET.fromstring(open(lr.DATA + '/Amps/index.xml', encoding='utf-8').read())
     check('both indexes say how their costs were measured (measured="3") and on which Mac; the amp sounds\' index holds this Mac\'s reference; a pedal\'s entry holds its figure and the reference\'s beside it',
           px.get('measured') == '3' and ax.get('measured') == '3' and px.get('mac') == a['mac'] == ax.get('mac') and abs(float(ax.get('reference')) - mac_ref) < 0.0006

@@ -1,15 +1,18 @@
-# What a file counts when the Mac is slowed while it measures (docs/nam-plan.md 5d section 15b, step P4b).
+# What a file counts when the Mac is slowed while it measures (docs/nam-plan.md 5d sections 15b and 15c, steps P4b
+# and P4c).
 #
 # A Mac on battery in Low Power Mode runs every thread but the audio thread's at half speed. A file added there read
 # twice its cost and kept it for good. Since P4b the measurement times the app's fixed reference work beside the file,
-# and what counts is the file's figure times this Mac's reference over the reference's figure beside it.
+# and what counts is the file's figure times this Mac's reference over the reference's figure beside it. Since P4c
+# the figure kept beside a file is the file's lowest window over the middle of the sixteen windows' own ratios, and
+# this Mac's reference is lowered only by a figure the reference was timed at.
 #
 # No setting of the Mac is touched here. The app's own measurement is run with no audio device, no window, no band
 # and no sound (`--test-amp` with LIVEROOM_AMP_MEASURE: Source/AmpTest.cpp, measureFiles), three times on one data
 # folder:
 #   1. as it comes: the files are added, the index written, this Mac's reference found
 #   2. held to the slow cores (`taskpolicy -b`, which acts on that one program): each file's own figure at least
-#      twice as high, what counts within 15 % of what it was; the index not written, the reference not moved
+#      twice as high, what counts within the bar of what it was; the index not written, the reference not moved
 #   3. as it comes again: how far two plain runs agree
 # and once more on a folder of its own, held from the start (a Mac that has never measured anything unslowed), then as
 # it comes: the counts come down by themselves when the reference is first timed unslowed, with no file measured again.
@@ -18,10 +21,17 @@
 # band's is read (the data folder is this test's own and empty).
 #
 # `taskpolicy -b` is not Low Power Mode: it puts the program on the slow cores, where the kinds of file do not all slow
-# by one factor (the older kind's wide shapes and the LSTMs come out about a tenth low, its nano shape and a Linear
-# about a tenth high: that is why the bar is 15 % and why three runs stood 2 to 4 points inside it and no more) and
-# where the cores' speed wanders from one measurement to the next. Low Power Mode by hand, on battery, is the
-# owner's to try.
+# by one factor. Held, the older kind's wide shapes and the LSTMs count about a tenth low and its nano shape and a
+# Linear a twentieth to a tenth high, each kind by its own amount to within a few hundredths from run to run: that,
+# and not a wandering measurement, is what the bars below leave room for. Low Power Mode slowed every kind alike;
+# by hand, on battery, it is the owner's to try.
+#
+# The bars were set from ten runs of both parts (2026-12-13, this Mac on mains), five points outside the widest seen
+# at each end (5d 15c, 4). Part 1, eleven files, ten runs: 0.861 (the smallest LSTM, 2 us a piece) to 1.113 (the
+# Linear); no file moved by more than 1.052 times from its lowest run to its highest. Part 2, the nine to eleven
+# files a held Mac lets in: 0.840 to 1.084, no file by more than 1.051 times. A file that falls outside has the
+# sixteen windows of both its measurements printed (LIVEROOM_AMP_COST_TELL=0.12 prints them for every file
+# further than that from 1; LIVEROOM_AMP_COST_KEEP=<file> keeps every run's report as the app wrote it).
 #
 #   python3 Tests/amp_cost.py
 import json, os, shutil, subprocess, sys
@@ -31,6 +41,11 @@ import lr, amp_models
 
 FOLDER = lr.WORK + '/amp-cost'
 PIECE_US = 64 / 48000 * 1e6 / 100   # (one percent of a piece of 64 at 48 kHz, in microseconds)
+# The bars (docs/nam-plan.md 5d 15c, 4): set from ten runs of both parts, five points outside the widest seen at each end.
+BAR_HELD = (0.81, 1.16)         # part 1: files known unslowed, measured held, against what they count unslowed
+BAR_ADDED_HELD = (0.79, 1.13)   # part 2: files added held from the start, once the reference has been timed unslowed
+def inside(v, bar): return bar[0] <= v <= bar[1]
+TELL = float(os.environ.get('LIVEROOM_AMP_COST_TELL', '1'))   # (a file further out than this has its windows printed, inside the bar or not)
 fails = []
 def check(what, ok, detail=''):
     print(('  ok    ' if ok else '  FAIL  ') + what + ((' | ' + str(detail)) if detail != '' else '')); sys.stdout.flush()
@@ -71,10 +86,32 @@ def run(folder, files, held=False, alone=False):
     return json.load(open(report, encoding='utf-8'))
 
 def table(title, r):
+    """each file's two measurements in this run: the one made when it was handed over, which is what the index holds
+    if this run listed it (a later run finds it listed and the index keeps the first run's), and the one made again
+    straight after it, which is this run's own figure"""
     say('    ' + title + ': this Mac\'s reference %.3f %% (%.1f us a piece of 64)' % (r['reference'], r['reference'] * PIECE_US))
+    say('      %-18s %-37s  %-48s  %s' % ('', 'the index holds (timed, beside, counts)', 'measured again (timed, beside, the reference\'s own lowest window, counts)', ''))
     for f in r['files']:
-        say('      %-18s timed %7.3f %% (%6.1f us)   the reference beside it %7.3f %% (%6.1f us)   counts %7.3f   in %.2f s'
-            % (f['file'], f['timed'], f['timed'] * PIECE_US, f['beside'], f['beside'] * PIECE_US, f['counts'], f['seconds']))
+        listed = '%7.3f %% %7.3f %%  counts %7.3f' % (f['listedTimed'], f['listedBeside'], f['listedCounts']) if 'listedTimed' in f \
+                 else 'not listed: %7.3f %% %7.3f %%' % (f.get('addedTimed', 0), f.get('addedBeside', 0))
+        say('      %-18s %-37s  %7.3f %% (%6.1f us) %7.3f %% (%6.1f us) %7.3f %%  counts %7.3f   in %.2f s'
+            % (f['file'], listed, f['timed'], f['timed'] * PIECE_US, f['beside'], f['beside'] * PIECE_US, f.get('referenceTimed', 0), f['counts'], f['seconds']))
+
+def windows(title, rows):
+    """the sixteen windows of one measurement: the file's figure, the reference's beside it, and their ratio"""
+    if not rows: say('        %s: no windows kept' % title); return
+    ratios = sorted(a / b for a, b in rows if b > 0)
+    middle = (ratios[len(ratios) // 2 - 1] + ratios[len(ratios) // 2]) / 2 if len(ratios) >= 2 and len(ratios) % 2 == 0 else (ratios[len(ratios) // 2] if ratios else 0)
+    say('        %s: the file\'s lowest window %.3f %%, the reference\'s lowest %.3f %%, the middle ratio %.4f (lowest %.4f, highest %.4f)'
+        % (title, min(a for a, _ in rows), min(b for _, b in rows), middle, ratios[0] if ratios else 0, ratios[-1] if ratios else 0))
+    say('          ' + '  '.join('%.3f/%.3f=%.3f' % (a, b, a / b if b > 0 else 0) for a, b in rows))
+
+def tell_outside(values, bar, pairs):
+    """for every file outside `bar`, or further from 1 than TELL: the windows of the measurements its figure was made from"""
+    for n, v in values.items():
+        if not inside(v, bar) or abs(v - 1.0) > TELL:
+            say('      %s stands at %.3f:' % (n, v))
+            for title, rows in pairs(n): windows(title, rows)
 
 def main():
     shutil.rmtree(FOLDER, ignore_errors=True); os.makedirs(FOLDER)
@@ -86,6 +123,7 @@ def main():
     plain = run(one, files); index_plain = open(one + '/library/index.xml', encoding='utf-8').read()
     held = run(one, files, held=True); index_held = open(one + '/library/index.xml', encoding='utf-8').read()
     again = run(one, files)
+    kept = {'plain': plain, 'held': held, 'again': again}
     table('as it comes', plain); table('held (taskpolicy -b)', held); table('as it comes again', again)
     P, H, A = ({f['file']: f for f in r['files']} for r in (plain, held, again))
     check('every file is measured and added, each time in a third of a second or less unslowed', all(P[n]['ok'] and P[n]['added'] and P[n]['seconds'] < 0.45 and A[n]['seconds'] < 0.45 for n in names),
@@ -100,11 +138,14 @@ def main():
     check('held, every file\'s own figure is at least twice what it was (%.1f to %.1f times)' % (min(slow.values()), max(slow.values())), min(slow.values()) >= 2.0,
           {n: round(v, 2) for n, v in slow.items()})
     counts = {n: H[n]['counts'] / P[n]['counts'] for n in names}
-    check('held, what every file counts is within 15 %% of what it was (%.3f to %.3f of it)' % (min(counts.values()), max(counts.values())), all(abs(v - 1.0) <= 0.15 for v in counts.values()),
+    check('held, what every file counts is %.2f to %.2f of what it was (%.3f to %.3f of it)' % (BAR_HELD + (min(counts.values()), max(counts.values()))), all(inside(v, BAR_HELD) for v in counts.values()),
           {n: round(v, 3) for n, v in counts.items()})
+    tell_outside(counts, BAR_HELD, lambda n: [('as it comes', P[n]['windows']), ('held', H[n]['windows'])])
     check('held, the reference is not moved and the index is not written: the same bytes', held['reference'] == held['referenceAtStart'] and index_held == index_plain, (held['referenceAtStart'], held['reference']))
     check('held, the files already listed keep the counts they had', all(abs(H[n]['listedCounts'] - P[n]['listedCounts']) <= 0.02 * P[n]['listedCounts'] + 1e-9 for n in names),
           [(n, P[n]['listedCounts'], H[n]['listedCounts']) for n in names])
+    # (ten runs: 0.945 to 1.049, both ends the smallest LSTM, whose own figure stands at 0.164 or at 0.171 %
+    #  through a whole measurement; every other file 0.97 to 1.01)
     steady = {n: A[n]['counts'] / P[n]['counts'] for n in names}
     check('as it comes again, what every file counts is within 10 %% of the first run (%.3f to %.3f of it)' % (min(steady.values()), max(steady.values())), all(abs(v - 1.0) <= 0.10 for v in steady.values()),
           {n: round(v, 3) for n, v in steady.items()})
@@ -113,12 +154,16 @@ def main():
     say('\n== 2. A Mac that has only ever measured while slowed, then unslowed')
     two = FOLDER + '/two'; os.makedirs(two)
     first = run(two, files, held=True); table('held from the start', first)
+    kept['first'] = first
     F = {f['file']: f for f in first['files']}
     listed_slow = {n: F[n]['listedCounts'] for n in names if F[n]['added']}
     say('      (with no reference from an unslowed moment a file counts as it was timed, or near it; a file over the bar of 12 alone is refused: %s)'
         % ', '.join('%s %s' % (n, 'added' if F[n]['added'] else 'refused') for n in names))
     index_slow = open(two + '/library/index.xml', encoding='utf-8').read()
     later = run(two, [], alone=True)   # (the next launch, unslowed: the reference timed by itself, no file measured)
+    kept['later'] = later
+    if os.environ.get('LIVEROOM_AMP_COST_KEEP'):   # (every run's report as the app wrote it, for reading afterwards)
+        json.dump(kept, open(os.environ['LIVEROOM_AMP_COST_KEEP'], 'w', encoding='utf-8'))
     index_later = open(two + '/library/index.xml', encoding='utf-8').read()
     xs, xl = ET.fromstring(index_slow), ET.fromstring(index_later)
     say('      the reference by itself, unslowed: %.3f %% where the slowed Mac had kept %.3f %%' % (later['referenceAlone'], later['referenceAtStart']))
@@ -137,12 +182,10 @@ def main():
         n = ids.get(e.get('id'))
         if n: now[n] = max(0.01, float(e.get('cost')) * min(1.0, float(xl.get('reference')) / float(e.get('beside'))))
     back = {n: now[n] / P[n]['listedCounts'] for n in now}
-    # (25 % here, not the plan's 15: each of these figures is one measurement made in the first seconds of a held
-    #  program, where part 1 has a measurement of a program that has run a while. Run three times when this was
-    #  written: 0.872 to 1.047, 0.799 to 1.109 (an LSTM at 0.799) and the run this was committed with.)
-    check('and every file added while slowed now counts within 25 %% of what it counts measured unslowed (%.3f to %.3f of it), where it stood at %.1f to %.1f times'
-          % (min(back.values()), max(back.values()), min(listed_slow[n] / P[n]['listedCounts'] for n in now), max(listed_slow[n] / P[n]['listedCounts'] for n in now)),
-          len(now) == len(listed_slow) >= 3 and all(abs(v - 1.0) <= 0.25 for v in back.values()), {n: round(v, 3) for n, v in back.items()})
+    check('and every file added while slowed now counts %.2f to %.2f of what it counts measured unslowed (%.3f to %.3f of it), where it stood at %.1f to %.1f times'
+          % (BAR_ADDED_HELD + (min(back.values()), max(back.values()), min(listed_slow[n] / P[n]['listedCounts'] for n in now), max(listed_slow[n] / P[n]['listedCounts'] for n in now))),
+          len(now) == len(listed_slow) >= 3 and all(inside(v, BAR_ADDED_HELD) for v in back.values()), {n: round(v, 3) for n, v in back.items()})
+    tell_outside(back, BAR_ADDED_HELD, lambda n: [('as it comes, when it was listed', P[n]['addedWindows']), ('held from the start, when it was listed', F[n]['addedWindows'])])
 
     say('\n' + ('ALL PASS, %d' % ok_count() if not fails else 'FAILED: %d\n  ' % len(fails) + '\n  '.join(fails)))
     return 1 if fails else 0

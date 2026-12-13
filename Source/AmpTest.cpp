@@ -317,6 +317,17 @@ static String measureFiles (const File& folder, const File& report, const String
     }
 
     Array<var> list;
+    // (the sixteen windows of the measurement just made on this thread, the file's figure and the reference's
+    //  beside it in each: for the test to print when a file falls out, 5d 15c)
+    const auto windowsNow = []
+    {
+        Array<var> rows;
+
+        for (const auto& w : Library::windowsOfLast())
+            rows.add (var (Array<var> { w.file, w.beside }));
+
+        return var (rows);
+    };
 
     for (const auto& path : files)
     {
@@ -330,10 +341,16 @@ static String measureFiles (const File& folder, const File& report, const String
         o->setProperty ("added", added.ok);
         o->setProperty ("error", added.error);
         o->setProperty ("addedCounts", added.costPercent);
+        o->setProperty ("addedTimed", added.sound.timed);                // (as just measured; if the band had it, as known)
+        o->setProperty ("addedBeside", added.sound.beside);
+        o->setProperty ("addedReferenceTimed", added.referenceTimed);   // (0: the band had it, as known)
+        o->setProperty ("addedWindows", windowsNow());
         const auto m = library.measureNow (file, false);
         o->setProperty ("ok", m.ok);
         o->setProperty ("timed", m.timed);
         o->setProperty ("beside", m.beside);
+        o->setProperty ("referenceTimed", m.referenceTimed);
+        o->setProperty ("windows", windowsNow());
         o->setProperty ("counts", m.counts);
         o->setProperty ("seconds", m.seconds);
         o->setProperty ("referenceThen", m.reference);
@@ -1677,6 +1694,23 @@ String runOfflineTests (const File& folder, const File& report)
 
             return modelsAlive();
         };
+        // (the count to compare with afterwards, taken once it has stood still for 100 ms: the loader looks every
+        //  20 ms, and a board swapped a moment ago may still hold models it is about to free. Read straight off,
+        //  the count was once one too high and the check after it failed by one: Tests/amp_engine.py, 13j.)
+        const auto aliveSteady = []
+        {
+            auto last = modelsAlive();
+
+            for (int same = 0, i = 0; same < 10 && i < 300; ++i)
+            {
+                Thread::sleep (10);
+                const auto now = modelsAlive();
+                same = now == last ? same + 1 : 0;
+                last = now;
+            }
+
+            return last;
+        };
 
         //----------------------------------------------------------------------
         // 13a. Files made into pedals: accepted, or refused in a sentence, by the amp sound's own checks.
@@ -1948,7 +1982,7 @@ String runOfflineTests (const File& folder, const File& report)
             setUp (plain);
             setUp (other);
             auto f = new DynamicObject();
-            const auto alive = modelsAlive();
+            const auto alive = aliveSteady();
             const auto x = fromRest (plain, 1.0, 0.2f);
             other.p.setBoard ({ boost, pa });
             settleBoard (other);
@@ -2092,7 +2126,7 @@ String runOfflineTests (const File& folder, const File& report)
             Rig rig (library);
             setUp (rig);
             Array<var> changes;
-            const auto alive = modelsAlive();
+            const auto alive = aliveSteady();
             const auto change = [&] (const String& what, const StringArray& ids, const String& ampToo = {})
             {
                 std::vector<float> out;
@@ -2526,7 +2560,7 @@ String runOfflineTests (const File& folder, const File& report)
             const auto heardWith = printOf (fromRest (donor, 0.5, 0.2f));
             const auto users2 = library.pedalUsers (late.pedal.id);
             const auto usedBefore = library.room().used;
-            const auto alive = modelsAlive();
+            const auto alive = aliveSteady();
             const auto dipsBefore = donor.p.dipsDone();
             auto del = new DynamicObject();
             del->setProperty ("usersBefore", users2.boards.size());
@@ -2585,7 +2619,7 @@ String runOfflineTests (const File& folder, const File& report)
 
             // (deleted while a board that names it is being built, twenty times over)
             auto race = new DynamicObject();
-            const auto aliveBefore = modelsAlive();
+            const auto aliveBefore = aliveSteady();
             auto everOnABoard = 0;
 
             for (int i = 0; i < 20; ++i)
@@ -2670,7 +2704,7 @@ String runOfflineTests (const File& folder, const File& report)
             settleBoard (rig);
             settleBoard (fresh);
             auto r = new DynamicObject();
-            const auto alive = modelsAlive();
+            const auto alive = aliveSteady();
             rig.p.prepareToPlay (44100.0, 64);
             settleBoard (rig);
             std::vector<float> off;
@@ -2941,7 +2975,7 @@ String runOfflineTests (const File& folder, const File& report)
             // What a file costs, measured five times over (deleted and added again each time; this thread is already
             // on a fast core and hot, so this says less than Tests/amp_band.py's, which measures from the loader).
             {
-                Array<var> costs, timed, beside;
+                Array<var> costs, timed, beside, referenceTimed;
 
                 for (int i = 0; i < 5; ++i)
                 {
@@ -2949,6 +2983,7 @@ String runOfflineTests (const File& folder, const File& report)
                     costs.add (oncemore.pedal.cost);   // (what counts)
                     timed.add (oncemore.pedal.timed);
                     beside.add (oncemore.pedal.beside);
+                    referenceTimed.add (oncemore.referenceTimed);   // (the reference's own lowest window: what may lower this Mac's)
                     library.removePedal (oncemore.pedal.id);
                     Thread::sleep (120);
                 }
@@ -2956,6 +2991,7 @@ String runOfflineTests (const File& folder, const File& report)
                 m->setProperty ("costsOfOneFile", costs);
                 m->setProperty ("timedOfOneFile", timed);
                 m->setProperty ("besideOfOneFile", beside);
+                m->setProperty ("referenceTimedOfOneFile", referenceTimed);
                 m->setProperty ("referenceAfterFive", library.reference());
             }
 

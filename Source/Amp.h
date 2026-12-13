@@ -79,9 +79,10 @@ struct Sound
         the bar a file must stay under alone and the page read; it moves, with nothing measured again, when this
         Mac's reference is found lower. */
     double cost = 0.0;
-    /*  As measured, and kept in index.xml (`cost` and `beside` there): the file's own figure, and the figure of the
-        app's fixed reference work in the same window of the same measurement. A Mac that is slowed while it
-        measures (Low Power Mode, a hot Mac, a slow core) is slow for both. 0: not measured. */
+    /*  As measured, and kept in index.xml (`cost` and `beside` there): the file's own figure, and what the
+        app's fixed reference work cost where the file cost that: the file's figure over the middle of the ratios
+        of the measurement's sixteen windows (5d 15c). A Mac that is slowed while it measures (Low Power Mode, a
+        hot Mac, a slow core) is slow for both. 0: not measured. */
     double timed = 0.0, beside = 0.0;
 };
 
@@ -121,6 +122,8 @@ struct PedalAdded
     bool known = false;            // the band has this pedal already,
     String knownAs;                //   under this name
     bool replaced = false;         //   and its copy in Live Room's folder was gone or damaged, and has been written again
+    double referenceTimed = 0.0;   // the reference work's own lowest figure while the file was measured: what may lower
+                                   //   this Mac's reference (Pedal::beside is worked out and may not). Not kept
 };
 
 /** Who holds a saved pedal (5d 7.5): for the sentence before it is deleted, or before a knob is taken off it. */
@@ -155,6 +158,8 @@ struct Added
                                    //   what counts (Sound::cost), which is what the bar of `heaviestPercent` judges
     bool replaced = false;         // the band has this sound already, and its copy in Live Room's folder was gone or damaged
                                    //   and has been written again (every amp that plays it has been told to read it again)
+    double referenceTimed = 0.0;   // the reference work's own lowest figure while the file was measured: what may lower
+                                   //   this Mac's reference (Sound::beside is worked out and may not). Not kept
 };
 
 /** The sound files: players' own, in `<data folder>/Amps/`, each named by its fingerprint, with `index.xml` beside them
@@ -257,7 +262,7 @@ public:
     double costOf (const String& ampSoundId) const;
 
     /*  This Mac's reference (docs/nam-plan.md 5d 15b): the lowest figure the app's fixed reference work has ever
-        given on this Mac, as a share of real time like a file's. It is timed beside every file that is measured
+        given on this Mac, as timed (never a figure worked out), as a share of real time like a file's. It is timed beside every file that is measured
         and once by itself a little after each launch; it only ever goes down; it is kept in Amps/index.xml with
         the Mac's model, and forgotten (with every file's figures) on another model. 0: not known yet, and a file
         then counts as it was timed. */
@@ -273,11 +278,16 @@ public:
         is read and measured as `add` measures it (`asPedal`: as a pedal plays it), nothing is copied or listed;
         the reference seen beside it is taken as any measurement's is (kept and written if it is the lowest yet).
         `counts` is what the file would count. */
-    struct Measured { bool ok = false; double timed = 0.0, beside = 0.0, counts = 0.0, reference = 0.0, seconds = 0.0; };
+    struct Measured { bool ok = false; double timed = 0.0, beside = 0.0, referenceTimed = 0.0, counts = 0.0, reference = 0.0, seconds = 0.0; };
     Measured measureNow (const File& file, bool asPedal);
     /** The reference work timed by itself on the calling thread, as the loader times it after launch (a sixth of
         a second). Nothing is kept: give the figure to `referenceSeen`. For the same check. */
     static double referenceAloneNow();
+    /** The sixteen windows of the last measurement made on the calling thread (`add`'s on the loader, `addNow`'s
+        and `measureNow`'s on the caller's): what the file and the reference beside it cost in each, as shares of
+        real time, in the order timed. For a check to print when a figure falls out. */
+    struct Window { double file = 0.0, beside = 0.0; };
+    static std::vector<Window> windowsOfLast();
 
     /*  The engine's, given when it makes the library (the offline check has none of them). `takeRunning`: the band
         is recorded or counted in. `scenesWith (id)`: the names of the scenes that hold that pedal (scenes are the
