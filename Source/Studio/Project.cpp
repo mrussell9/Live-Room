@@ -2213,6 +2213,23 @@ void Project::setFades (const ValueTree& clipToFade, int64 fadeIn, int64 fadeOut
     clip.setProperty (ids::fadeOut, fadeOut, &undo);
 }
 
+void Project::markDoubled (const ValueTree& clip)
+{
+    if (isClipOf (tree, clip) && ! isMidiTrack (clip.getParent()) && textOf (clip.getParent(), ids::source) == "wet"
+        && pluginOutOf (clip.getParent()) == 0 && ! isBus (clip.getParent()))
+        ValueTree (clip).setProperty (ids::doubled, true, &undo);
+}
+
+bool Project::isDoubled (const ValueTree& track) const
+{
+    if (isTrackOf (tree, track))
+        for (const auto& clip : track)
+            if (clip.hasType (ids::CLIP) && boolOf (clip, ids::doubled) && ! boolOf (clip, ids::mute))
+                return true;
+
+    return false;
+}
+
 Array<ValueTree> Project::clipsOverlapping (const ValueTree& onTrack, int64 from, int64 to) const
 {
     Array<ValueTree> found;

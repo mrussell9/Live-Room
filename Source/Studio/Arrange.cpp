@@ -297,6 +297,7 @@ void Arrange::layOut()
         row.folder = textIn (track, ids::kind) == "folder";
         row.dry = ! row.midi && ! row.folder && textIn (track, ids::source) == "dry";
         row.armed = flagIn (track, ids::armed);
+        row.doubled = project.isDoubled (track);
         row.audible = ! flagIn (track, ids::mute) && (! anySolo || flagIn (track, ids::solo));
         row.colour = look::colourOf (track);
         row.y = y;
@@ -349,6 +350,7 @@ void Arrange::layOut()
             clip.fadeOut = numberIn (node, ids::fadeOut);
             clip.gainDb = (double) node.getProperty (ids::gainDb);
             clip.mute = flagIn (node, ids::mute);
+            clip.doubled = flagIn (node, ids::doubled);
             clip.takeGroup = (int) numberIn (node, ids::take);
             clip.name = textIn (node, ids::name);
             clip.file = textIn (node, ids::file);

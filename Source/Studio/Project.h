@@ -74,7 +74,7 @@ namespace ids
     STUDIO_ID (parent) STUDIO_ID (open) STUDIO_ID (BANDTAKE) STUDIO_ID (pass) STUDIO_ID (when)
     STUDIO_ID (FX) STUDIO_ID (plugin) STUDIO_ID (state) STUDIO_ID (bypass)
     STUDIO_ID (bus) STUDIO_ID (master) STUDIO_ID (output) STUDIO_ID (SEND) STUDIO_ID (to)
-    STUDIO_ID (pluginOut) STUDIO_ID (recordedDb) STUDIO_ID (recordedPan)
+    STUDIO_ID (pluginOut) STUDIO_ID (recordedDb) STUDIO_ID (recordedPan) STUDIO_ID (doubled)
     #undef STUDIO_ID
 }
 
@@ -229,6 +229,12 @@ public:
     ValueTree splitClip (const ValueTree& clip, int64 at);                 // returns the new right-hand part (invalid if `at` is outside)
     ValueTree duplicateClip (const ValueTree& clip, int64 newStart);
     void setFades (const ValueTree& clip, int64 fadeIn, int64 fadeOut);
+    /** A take recorded with the player's Doubler on (docs/stage4-plan.md 1.4): its wet clip is marked, undoably (in the
+        take's own step), and keeps the mark through splits and copies. Dry, MIDI and output clips are never marked.
+        A TRACK is doubled while any clip heard on it (not muted) is: its pan and pan curve are then not used (the
+        snapshot is given the centre); they are kept, and come back when another take is chosen. */
+    void markDoubled (const ValueTree& clip);
+    bool isDoubled (const ValueTree& track) const;
     Array<ValueTree> clipsOverlapping (const ValueTree& track, int64 from, int64 to) const;
 
     // ---- takes

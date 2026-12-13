@@ -41,6 +41,7 @@ struct ClipBox
     int takeDepth = 1;                 // how many takes deep it is at its deepest (a take may lie under only part of it)
     int pass = 0;                      // which recording pass it came from ("Take 2"), counted within its take group; 0 if it has no rivals
     bool heard = true;                 // false for a take lying beneath another
+    bool doubled = false;              // recorded with the player's Doubler on (Project::markDoubled)
 
     int64 end() const   { return start + length; }
 };
@@ -68,6 +69,7 @@ struct TrackRow
     ValueTree node;
     int id = 0;
     bool midi = false, dry = false, audible = true, armed = false;
+    bool doubled = false;              // a clip heard on it was recorded doubled: its pan is not used ("pan doubled"; Project::isDoubled)
     Colour colour;
     int y = 0, height = 80, laneHeight = 80;
     std::vector<ClipBox> clips;        // what is seen: every clip except takes lying beneath another

@@ -851,6 +851,11 @@ struct Studio::Impl final : private ValueTree::Listener,
 
     void setEffectBypassed (int effectId, bool bypassed)
     {
+        // (not during a take or an export, like every other change to the effects: turning one off or on changes
+        //  the track's delay, which would move its clips under the take; architect's review R2 of M2)
+        if (recording != nullptr || exporting != nullptr)
+            return;
+
         project.beginEdit (bypassed ? "Turn effect off" : "Turn effect on");
         project.setEffectBypassed (project.effectWithId (effectId), bypassed);
     }
@@ -1195,6 +1200,15 @@ struct Studio::Impl final : private ValueTree::Listener,
                 }
             }
 
+            // A doubled recording (docs/stage4-plan.md 1.4) plays on both sides: its pan and pan curve are not used,
+            // the centre is. Worked out here, on the message thread; the audio thread only sees the centre. The
+            // stored pan and its points are untouched and come back once a take that was not doubled is heard.
+            if (plan.kind == TrackPlan::Kind::wet && project.isDoubled (track))
+            {
+                plan.pan.fixed = 0.0f;
+                plan.pan.points.clear();
+            }
+
             // Where two clips of a track overlap, the later one in the track's list (the newer) is the one
             // heard; the other is cut away beneath it. Only under the newer clip's own fade in and fade out are
             // both heard, the older one fading the opposite way: a crossfade. (So a punched-in take, which
@@ -1537,6 +1551,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         TrackPlan::Kind kind = TrackPlan::Kind::wet;
         int64 shift = 0;                       // how many samples (see LATENCY) the file runs ahead of the timeline
         double mainDb = 0.0, mainPan = 0.0;    // wet (and an output pair): the player's Main mix level and pan when the take began (see takeLevelFor)
+        bool doubled = false;                  // wet (the whole sound) only: the player's Doubler was on at the start, or when asked since (see doubledNow)
         File file;
         std::unique_ptr<CaptureSink> sink;
         std::unique_ptr<MidiSink> midi;
@@ -1752,6 +1767,16 @@ struct Studio::Impl final : private ValueTree::Listener,
         return bandTake || ! track.getChildWithName (ids::CLIP).isValid();
     }
 
+    /** A take that was doubled (docs/stage4-plan.md 1.4): Engine::isDoubled is asked at the start of a take, each
+        time the journal is written, and at its stop; on at any of them, the wet clip laid for that player is marked.
+        Only the wet take of the player's whole sound: dry, MIDI and output pairs never are. Message thread only. */
+    void noteDoubled (Take& take) const
+    {
+        if (take.kind == TrackPlan::Kind::wet && take.pluginOut == 0)
+            if (auto* m = engine.find (take.memberId))
+                take.doubled = take.doubled || engine.isDoubled (*m);
+    }
+
     File journalFile() const   { return project.folder().getChildFile ("recording.xml"); }
 
     /** Notes what is being recorded and where it belongs, so it can be put on the timeline if the app dies. */
@@ -1766,6 +1791,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         for (auto* take : recording->takes)
         {
+            noteDoubled (*take);
             auto* e = journal.createNewChildElement ("Take");
             e->setAttribute ("track", take->trackId);
             e->setAttribute ("shift", String (take->shift));
@@ -1778,6 +1804,9 @@ struct Studio::Impl final : private ValueTree::Listener,
             {
                 e->setAttribute ("mainDb", take->mainDb);
                 e->setAttribute ("mainPan", take->mainPan);
+
+                if (take->doubled)
+                    e->setAttribute ("doubled", 1);
             }
 
             if (take->sink != nullptr)   e->setAttribute ("file", take->file.getFileName());
@@ -1879,6 +1908,9 @@ struct Studio::Impl final : private ValueTree::Listener,
 
                 if (laid.isValid() && takesLevel)
                     project.takeLevel (track, e->getDoubleAttribute ("mainDb"), e->getDoubleAttribute ("mainPan"));
+
+                if (laid.isValid() && e->getBoolAttribute ("doubled"))
+                    project.markDoubled (laid);
             }
         }
 
@@ -2396,6 +2428,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             take->pluginOut = project.pluginOutOf (track);
             take->mainDb = mainLevelOf (*m);
             take->mainPan = mainPanOf (*m);
+            noteDoubled (*take);
 
             if (midi)
             {
@@ -2752,6 +2785,10 @@ struct Studio::Impl final : private ValueTree::Listener,
         // by then is still a take, as long as what there is of it.
         const auto finished = timeline.capturesFinished() != rec->serialAtStart;
         const auto captured = finished || timeline.isCapturing();
+
+        for (auto* take : rec->takes)   // (the Doubler asked again at the stop: switched on during the take counts)
+            noteDoubled (*take);
+
         detachTaps();
         rec->finish();
 
@@ -2868,11 +2905,15 @@ struct Studio::Impl final : private ValueTree::Listener,
                     const auto takesLevel = take->kind == TrackPlan::Kind::wet && takeLevelFor (track, madeAgain, rec->band);
                     const auto name = take->file.getFileName();
                     const auto offset = take->shift;
-                    const auto laid = layTake (track, from, from + length, heardFrom, jmin (heardTo, from + length), rec->handles,
-                                               [&] { return project.addAudioClip (track, name, from, length, offset); }).isValid();
+                    const auto clip = layTake (track, from, from + length, heardFrom, jmin (heardTo, from + length), rec->handles,
+                                               [&] { return project.addAudioClip (track, name, from, length, offset); });
+                    const auto laid = clip.isValid();
 
                     if (laid && takesLevel)
                         project.takeLevel (track, take->mainDb, take->mainPan);
+
+                    if (laid && take->doubled)
+                        project.markDoubled (clip);
 
                     anything = laid || anything;
                 }
@@ -3576,6 +3617,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             }
 
             set (t, "levelUntouched", project.levelUntouched (track));
+            set (t, "doubled", project.isDoubled (track));
             set (t, "level", trackStates.count (id) != 0 ? trackStates[id]->peak.load() : 0.0f);   // (a look: the screen's meters empty it)
 
             Array<var> clips;
@@ -3594,6 +3636,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 set (c, "mute", flagOf (clip, ids::mute));
                 set (c, "take", (int) intOf (clip, ids::take));
                 set (c, "pass", (int) intOf (clip, ids::pass));
+                set (c, "doubled", flagOf (clip, ids::doubled));
                 set (c, "fadeIn", intOf (clip, ids::fadeIn));
                 set (c, "fadeOut", intOf (clip, ids::fadeOut));
                 set (c, "notes", clip.getNumChildren());
