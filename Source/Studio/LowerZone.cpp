@@ -92,8 +92,8 @@ public:
 };
 
 //==============================================================================
-/** The zone's bar: the tabs, then (at the right) maximise and open or close. It lies in front of the occupant,
-    so the effects panel's own grip, which is under its foot, cannot be reached. */
+/** The zone's bar: the tabs, then (at the right) maximise and open or close. It lies in front of the occupant.
+    (The effects panel has no grip of its own since step V9: EffectsPanel::grip is 0.) */
 class LowerZone::Bar final : public Component
 {
 public:
@@ -257,7 +257,7 @@ int LowerZone::heightIn (int window, int whole, int mostForEffects) const
 
     if (const auto kept = heights.find (tab); kept != heights.end())
         h = kept->second;
-    else if (tab == Tab::effects)   // as high as the panel asks; its grip lies under the bar's foot
+    else if (tab == Tab::effects)   // as high as the panel asks (EffectsPanel::grip, 0 since V9, kept in the sum)
         h = closed - EffectsPanel::grip + effects.heightIn (window, jmax (0, mostForEffects - (closed - EffectsPanel::grip)));
     else
         h = defaultHeight (window);
@@ -277,7 +277,7 @@ void LowerZone::resized()
 
     mixer.setBounds (body);
     pianoRoll.setBounds (body);
-    effects.setBounds (body.withTop (body.getY() - EffectsPanel::grip));   // (its own grip under the bar)
+    effects.setBounds (body.withTop (body.getY() - EffectsPanel::grip));   // (grip 0 since V9: right under the bar)
     barStrip->toFront (false);
 }
 

@@ -202,7 +202,7 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     effects.onHeight = [this, bigger = false] () mutable
     {
         // Bigger and Smaller are the panel's own: they win over a height the zone's divider was dragged to
-        if (const auto now = (bool) effects.describe()["bigger"]; std::exchange (bigger, now) != now)
+        if (const auto now = effects.isBigger(); std::exchange (bigger, now) != now)
             zone.resetHeight (LowerZone::Tab::effects);
 
         if (effects.isVisible()) { resized(); showPanelTrack(); }
@@ -388,7 +388,8 @@ void StudioView::resized()
         title = panelArea.removeFromTop (frame::panelTitle);
         key.setBounds (title.withTrimmedRight (6).removeFromRight (18).withSizeKeepingCentre (18, ui::smallHeight));
         panel.setBounds (panelArea.withTrimmedRight (atRight ? 0 : 1).withTrimmedLeft (atRight ? 1 : 0));
-        edge.setBounds (atRight ? title.getX() - 2 : title.getRight() - 3, title.getY(), 5, panelArea.getBottom() - title.getY());
+        // (wholly inside the panel: the middle column can hold a plugin's own view, which would lie over the edge)
+        edge.setBounds (atRight ? title.getX() : title.getRight() - 5, title.getY(), 5, panelArea.getBottom() - title.getY());
     };
 
     layPanel (inspectorArea, inspector, inspectorKey, *inspectorEdge, inspectorTitle, false);

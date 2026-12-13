@@ -53,7 +53,7 @@ public:
     virtual void setEffect (std::shared_ptr<AudioProcessor>, const String& /*key*/)   {}
     virtual bool canShowEffects() const        { return false; }      // until it can, an effect opens in a window of its own
     virtual void setAtRest (bool) = 0;                // false while the screen slides or fades
-    virtual void cover (const String& reason) = 0;    // something of ours is about to be drawn over it; counted by reason
+    virtual void cover (const String& reason) = 0;    // something of ours is about to be drawn over it; a set of reasons (a reason twice is once)
     virtual void uncover (const String& reason) = 0;
 
     virtual State state() const = 0;

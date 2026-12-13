@@ -22,8 +22,8 @@ namespace studio
 
     THE PLUGIN'S VIEW (docs/architecture.md section 6). The effects panel's place lies over everything drawn in its
     rectangle. While the Effects tab is not the one showing, or the zone is closed, the panel is hidden and the Studio
-    view tells it it is closed (EffectsPanel::setOpen), so its place is taken off. The panel's own grip (its top 5 px)
-    lies under the zone's bar: the zone's divider is the one to drag.
+    view tells it it is closed (EffectsPanel::setOpen), so its place is taken off. The panel has no grip of its own
+    (EffectsPanel::grip is 0 since step V9): the zone's divider is the one to drag.
 */
 class LowerZone final : public Component
 {

@@ -24,6 +24,7 @@ public:
 
     bool available() const                        { return place != nullptr && place->canShowEffects(); }
     int trackShown() const                        { return isOpen ? trackId : 0; }
+    bool isBigger() const                         { return bigger; }
 
     void showTrack (int id);                      // another track: the effect that was open on it, or its first
     void showEffect (int id, int effectId);
@@ -35,7 +36,9 @@ public:
     void setDragging (bool);                      // a drag picture is on screen (the hide-first rule): its own reason
     void tick();                                  // follows what sends no message: loading done, a window closed
 
-    /** How high it stands: what the plugin needs, up to 56 % of the window, unless it was dragged; Bigger: `most`. */
+    /** How high it stands: its 32 px header and what the plugin needs (with the bar across under a plugin wider than its
+        place that cannot be made narrower), up to 56 % of the window; a height it was given (a test copy's "height"); Bigger:
+        `most`. The zone's divider, dragged, sets the zone's own height for this tab (LowerZone). */
     int heightIn (int windowHeight, int most) const;
     /** grip: none of its own, the zone's divider is the one to drag (06-studio-lower.md 1); kept at 0 so the zone's sums stand. */
     static constexpr int grip = 0, header = 32, folded = 30, smallest = 200;

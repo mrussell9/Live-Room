@@ -351,6 +351,10 @@ void EffectsPanel::songChanged()
 void EffectsPanel::setOpen (bool now)
 {
     isOpen = now;
+
+    if (! now)
+        tellPlace();   // (the effect is handed back while the place is still showing: no picture is taken of it, to be thrown away)
+
     setVisible (now);
     refresh();
 }
@@ -385,6 +389,13 @@ void EffectsPanel::tellPlace()
         return;
 
     const auto id = isOpen && stateNow() == State::plugin ? openId() : 0;
+
+    if (id == 0 && told != 0)   // given back before it is hidden: hiding a place that still shows an effect takes its picture
+    {
+        told = 0;
+        place->setEffect (nullptr, {});
+    }
+
     place->setVisible (id != 0);
 
     if (id != told)
@@ -584,8 +595,10 @@ void EffectsPanel::addEffect (Component* target)
 //==============================================================================
 int EffectsPanel::heightIn (int windowHeight, int most) const
 {
+    // what the plugin asks for, and the bar across under it when it is wider than its place and cannot be made narrower
+    // (else that bar would take 10 px of its height and a bar down the side would follow)
     if (place != nullptr && stateNow() == State::plugin && place->wantedSize().y > 0)
-        needed = place->wantedSize().y;
+        needed = place->wantedSize().y + (place->mostScroll().x > 0 ? barWidth : 0);
 
     const auto usual = jlimit (smallest, jmax (smallest, windowHeight * 56 / 100), grip + header + (needed > 0 ? needed : 340));
     return jmax (jmin (smallest, most), jmin (most, bigger ? most : dragged > 0 ? dragged : usual));

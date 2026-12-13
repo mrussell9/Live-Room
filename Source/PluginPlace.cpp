@@ -70,7 +70,7 @@ public:
         }
     }
 
-    void cover (const String& reason) override     { covers.add (reason); note ("cover " + reason); changed(); }
+    void cover (const String& reason) override     { covers.addIfNotAlreadyThere (reason); note ("cover " + reason); changed(); }   // (a set, as the real place's)
 
     void uncover (const String& reason) override
     {
