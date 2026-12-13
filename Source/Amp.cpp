@@ -53,6 +53,10 @@ constexpr const char* costsMeasuredAs = "3";
     same window, no less than leastCost. With no reference known, or none beside it, as it was timed. A reference
     seen beside the file that is lower than the one kept is the one kept from then on (Library::lowerReference), so
     the share is never over 1. */
+/*  A measured figure as it is kept: to the three decimals the index holds (a thousandth of a percent is 13 ns a
+    piece) and never nothing, so that what is in memory is what is read back after a launch, to the last digit. */
+static double asKept (double percent)   { return jmax (0.001, std::round (percent * 1000.0) / 1000.0); }
+
 double countedOf (double timed, double beside, double macReference)
 {
     if (timed <= 0.0)
@@ -432,7 +436,7 @@ Timed costPercentOf (nam::DSP& dsp, bool& finite)
 
             // (a quarter of a second gone and slower than half of real time: four times what is allowed, at least)
             if (const auto mean = (spentInAll + spent) / (piecesInAll + pieces); spentInAll + spent > 0.25 && mean > 0.5 * pieceSeconds)
-                return { 100.0 * mean / pieceSeconds, withReference ? 100.0 * (besideInAll + beside) / (piecesInAll + pieces) / pieceSeconds : 0.0 };
+                return { asKept (100.0 * mean / pieceSeconds), withReference ? asKept (100.0 * (besideInAll + beside) / (piecesInAll + pieces) / pieceSeconds) : 0.0 };
         }
 
         if (spent / pieces < best)
@@ -446,7 +450,7 @@ Timed costPercentOf (nam::DSP& dsp, bool& finite)
         piecesInAll += pieces;
     }
 
-    return { 100.0 * best / pieceSeconds, withReference ? 100.0 * bestBeside / pieceSeconds : 0.0 };
+    return { asKept (100.0 * best / pieceSeconds), withReference ? asKept (100.0 * bestBeside / pieceSeconds) : 0.0 };
 }
 
 /*  The reference work by itself, the same way: the lowest of sixteen windows of 10 ms. A sixth of a second. Once a
@@ -487,7 +491,7 @@ double referencePercentAlone()
         best = jmin (best, spent / pieces);
     }
 
-    return 100.0 * best / pieceSeconds;
+    return asKept (100.0 * best / pieceSeconds);
 }
 
 /*  A cab's response, read from its file: one channel, at the file's own rate (the convolution brings it to the
@@ -3061,7 +3065,12 @@ void Library::recount()
 // Kept only if it is lower than what is kept (or nothing is). True if it was.
 bool Library::lowerReference (double percent)
 {
-    if (! (percent > 0.0) || (macReference > 0.0 && percent >= macReference))
+    if (! (percent > 0.0))
+        return false;
+
+    percent = asKept (percent);
+
+    if (macReference > 0.0 && percent >= macReference)
         return false;
 
     macReference = percent;
