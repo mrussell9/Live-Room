@@ -1865,6 +1865,15 @@ void Processor::chooseCab (const String& id, const String& savedName)
     request (true, false);
 }
 
+void Processor::soundReplaced (const String& id)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    const auto ampToo = id.isNotEmpty() && amp.id == id, cabToo = id.isNotEmpty() && cabChosen.id == id;
+
+    if (ampToo || cabToo)
+        request (cabToo, ampToo);   // (what it names is the same: only the file is read again; missing and failed are looked at afresh)
+}
+
 void Processor::setAmpSound (const String& id)
 {
     // (the preset's name stays: another sound is an edit of it, as a knob turned is)
@@ -2918,7 +2927,17 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
     dir.createDirectory();
     const auto target = dir.getChildFile (result.sound.id + (isCab ? ".wav" : ".nam"));
 
-    if (! target.existsAsFile())
+    // The copy is written when it is not there, and also when what is there is not this file any more (a copy that
+    // was damaged: its name is the fingerprint its bytes should have), as a pedal's is.
+    auto whole = false;
+
+    if (target.existsAsFile() && target.getSize() == (int64) bytes.getSize())
+    {
+        MemoryBlock there;
+        whole = target.loadFileAsData (there) && fingerprintOf (there) == result.sound.id;
+    }
+
+    if (! whole)
     {
         const auto part = target.getSiblingFile (target.getFileName() + ".part");
 
@@ -2928,6 +2947,8 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
             result.error = "The file could not be copied into Live Room's folder.";
             return result;
         }
+
+        result.replaced = true;   // (accept: true only for a sound the band has already)
     }
 
     result.ok = true;
@@ -2941,9 +2962,15 @@ Added Library::accept (Added added)
         if (auto known = find (added.sound.id))
         {
             added.sound = *known;   // (already here: as it is known, under the name it has)
+
+            // Its copy was gone or damaged and is whole again: every amp that plays it reads it again, in one dip.
+            if (added.replaced)
+                for (auto* p : ampsNow())
+                    p->soundReplaced (known->id);
         }
         else
         {
+            added.replaced = false;
             added.sound.cost = added.sound.cab ? 0.0 : jmax (leastCost, added.costPercent);   // (what the band's count adds up: 5d 3.3)
             all.add (added.sound);
             write();
@@ -3694,6 +3721,7 @@ bool testCommand (Library& library, Processor* p, const var& command)
             o->setProperty ("name", added.sound.name);
             o->setProperty ("cab", added.sound.cab);
             o->setProperty ("costPercent", added.costPercent);
+            o->setProperty ("replaced", added.replaced);
             lastAdded = var (o);
             ++addsDone;
         });

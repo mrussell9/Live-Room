@@ -2878,6 +2878,131 @@ String runOfflineTests (const File& folder, const File& report)
                 m->setProperty ("readdBadBlocks", rig.p.badBlocks());
             }
 
+            // The same for an amp sound and for a cab the band has already (5d 15, asked for after it): its copy
+            // damaged, or gone, and the same file added again. The copy is written again and every amp that plays
+            // that sound reads it again, in one dip; an amp that plays another loads nothing.
+            {
+                Rig rig (library), other (library);
+                rig.p.setAmpSound (a2b);
+                rig.p.setCab (cab2);
+                other.p.setAmpSound (a1);
+                other.p.setCab (cab);
+                rig.settle (2);
+                other.settle (2);
+
+                // (a cab taken by the audio thread is not heard at once: JUCE's convolution brings a new response in
+                //  on a thread of its own and then crosses over to it. So the level is read once it stands still:
+                //  two stretches of 0.2 s running within a thousandth of a dB, for three seconds at most.)
+                const auto steady = [&] (std::vector<float>& out)
+                {
+                    auto before = -1.0;
+
+                    for (int i = 0; i < 15; ++i)
+                    {
+                        out.clear();
+                        rig.play (0.2, 0.2f, &out);
+                        const auto now = rmsOf (out, 0, out.size());
+
+                        if (std::abs (dB (now, before)) < 0.001)
+                            return true;
+
+                        before = now;
+                        Thread::sleep (5);
+                    }
+
+                    return false;
+                };
+
+                std::vector<float> wholeOut;
+                m->setProperty ("soundWholeSteady", steady (wholeOut));
+                m->setProperty ("soundWholePeak", (double) peakOf (wholeOut, 0, wholeOut.size()));
+                m->setProperty ("soundWholeStatus", rig.p.status());
+
+                const auto damage = [] (const File& copy)
+                {
+                    // (as long as the file, so that only its fingerprint can tell)
+                    MemoryBlock junk ((size_t) copy.getSize());
+                    junk.fillWith ('x');
+                    copy.replaceWithData (junk.getData(), junk.getSize());
+                };
+                const auto askAgain = [&] (bool forCab)
+                {
+                    // (as the amp finds out: its sound asked for again, as at a launch or when a scene brings it back)
+                    const auto swaps = rig.p.swapsDone();
+
+                    if (forCab) rig.p.setCab (cab2); else rig.p.setAmpSound (a2b);
+
+                    rig.settle (swaps + 1);
+                };
+                const auto readdedIs = [&] (const String& name, const String& fileName, const File& copy, const String& given)
+                {
+                    const auto source = made.getChildFile (fileName);
+                    const auto sounds = library.sounds (false).size() + library.sounds (true).size();
+                    const auto saidBefore = rig.p.status();
+                    std::vector<float> out;
+                    steady (out);
+                    const auto peakBefore = (double) peakOf (out, 0, out.size());
+                    const auto levelBefore = dB (rmsOf (out, 0, out.size()), rmsOf (wholeOut, 0, wholeOut.size()));
+                    const auto swaps = rig.p.swapsDone(), dips = rig.p.dipsDone(), others = other.p.swapsDone();
+                    const auto readded = library.addNow (source, "Another name");
+                    const auto arrived = ! readded.replaced || rig.settle (swaps + 1);
+                    const auto stood = steady (out);
+                    other.play (0.1, 0.2f);
+                    auto a = new DynamicObject();
+                    a->setProperty ("ok", readded.ok);
+                    a->setProperty ("replaced", readded.replaced);
+                    a->setProperty ("nameKept", readded.sound.name == given && readded.sound.name != "Another name");
+                    a->setProperty ("listedOnce", library.sounds (false).size() + library.sounds (true).size() == sounds);
+                    a->setProperty ("copyIsTheFile", copy.existsAsFile() && copy.hasIdenticalContentTo (source));
+                    a->setProperty ("statusBefore", saidBefore);
+                    a->setProperty ("peakBefore", peakBefore);
+                    a->setProperty ("levelBeforeDb", levelBefore);
+                    a->setProperty ("arrived", arrived && stood);
+                    a->setProperty ("status", rig.p.status());
+                    a->setProperty ("swaps", rig.p.swapsDone() - swaps);
+                    a->setProperty ("dips", rig.p.dipsDone() - dips);
+                    a->setProperty ("swapsOfAnAmpWithAnother", other.p.swapsDone() - others);
+                    a->setProperty ("peak", (double) peakOf (out, 0, out.size()));
+                    a->setProperty ("levelDb", dB (rmsOf (out, 0, out.size()), rmsOf (wholeOut, 0, wholeOut.size())));
+                    m->setProperty (name, var (a));
+                };
+
+                const auto ampCopy = library.fileOf (*library.find (a2b)), cabCopy = library.fileOf (*library.find (cab2));
+                const auto ampName = library.find (a2b)->name, cabName = library.find (cab2)->name;
+
+                damage (ampCopy);
+                askAgain (false);
+                readdedIs ("soundDamaged", "a2b.nam", ampCopy, ampName);
+
+                ampCopy.deleteFile();
+                askAgain (false);
+                readdedIs ("soundGone", "a2b.nam", ampCopy, ampName);
+
+                {
+                    const auto written = ampCopy.getLastModificationTime();
+                    Thread::sleep (1100);
+                    readdedIs ("soundWhole", "a2b.nam", ampCopy, ampName);
+                    m->setProperty ("soundWholeNotWritten", ampCopy.getLastModificationTime() == written);
+                }
+
+                damage (cabCopy);
+                askAgain (true);
+                readdedIs ("cabDamaged", "cab2.wav", cabCopy, cabName);
+
+                cabCopy.deleteFile();
+                askAgain (true);
+                readdedIs ("cabGone", "cab2.wav", cabCopy, cabName);
+
+                {
+                    const auto written = cabCopy.getLastModificationTime();
+                    Thread::sleep (1100);
+                    readdedIs ("cabWhole", "cab2.wav", cabCopy, cabName);
+                    m->setProperty ("cabWholeNotWritten", cabCopy.getLastModificationTime() == written);
+                }
+
+                m->setProperty ("soundBadBlocks", rig.p.badBlocks());
+            }
+
             o->setProperty ("review", var (m));
         }
 

@@ -143,6 +143,8 @@ struct Added
     String detail;                 // what the engine itself said, for a log or a test; never shown
     Sound sound;
     double costPercent = 0.0;      // an amp sound: one of it, as a share of real time on this Mac (blocks of 64 at 48 kHz)
+    bool replaced = false;         // the band has this sound already, and its copy in Live Room's folder was gone or damaged
+                                   //   and has been written again (every amp that plays it has been told to read it again)
 };
 
 /** The sound files: players' own, in `<data folder>/Amps/`, each named by its fingerprint, with `index.xml` beside them
@@ -307,6 +309,10 @@ public:
 
     /** What the amp is doing about its sounds, for whoever shows it: empty when all is well. */
     String status() const;
+
+    /** Called by the library when the copy of an amp sound or a cab the band has already was gone or damaged and has
+        been written again: an amp that plays it reads it again (one dip), any other does nothing. Message thread. */
+    void soundReplaced (const String& id);
 
     //==============================================================================
     // The board (docs/nam-plan.md 5d): the Boost and up to `pedalPlaces` added pedals, left to right in the order

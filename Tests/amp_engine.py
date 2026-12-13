@@ -539,6 +539,23 @@ def pedals(p):
     check('added again with its copy whole: the band\'s already, nothing replaced, nothing written, no board read again, no dip',
           w['ok'] and w['known'] and not w['replaced'] and v['readdWholeNotWritten'] and w['boards'] == 0 and w['dips'] == 0 and w['state'] == 'playing' and abs(w['levelDb'] - whole) < 0.05 and v['readdBadBlocks'] == 0,
           (w['known'], w['replaced'], v['readdWholeNotWritten'], w['boards'], w['dips'], v['readdBadBlocks']))
+    say('    an amp sound and a cab the band has already, the copy damaged or gone, and the same file added again')
+    for kind, word, d, g, w, kept in (('amp sound', 'The amp sound', v['soundDamaged'], v['soundGone'], v['soundWhole'], v['soundWholeNotWritten']), ('cab', 'The cab', v['cabDamaged'], v['cabGone'], v['cabWhole'], v['cabWholeNotWritten'])):
+        check('%s: a copy that is no longer the file (as long, other bytes) cannot be read, a copy that is gone is not on this Mac, and the amp says so%s' % (kind, '; it is silent' if kind == 'amp sound' else ''),
+              d['statusBefore'].startswith(word + ' "') and d['statusBefore'].endswith('could not be read.') and g['statusBefore'].startswith(word + ' "') and g['statusBefore'].endswith('is not on this Mac.')
+              and (kind == 'cab' or (d['peakBefore'] == 0 and g['peakBefore'] == 0)),
+              (d['statusBefore'], g['statusBefore'], 'silent' if d['peakBefore'] == 0 and g['peakBefore'] == 0 else 'heard without it: %+.2f and %+.2f dB against whole' % (d['levelBeforeDb'], g['levelBeforeDb'])))
+        for what, r in (('damaged', d), ('gone', g)):
+            check('%s, the same file added again, its copy %s: the band\'s already under its own name, listed once, and replaced; the copy is the file again' % (kind, what),
+                  r['ok'] and r['replaced'] and r['nameKept'] and r['listedOnce'] and r['copyIsTheFile'], (r['ok'], r['replaced'], r['nameKept'], r['listedOnce'], r['copyIsTheFile']))
+            # (an amp sound arrives in a dip; a cab is taken by its own crossfade, as when one is chosen, with no dip)
+            check('   and the amp that plays it reads it again, once, %s, says nothing more and sounds as it did; an amp that plays another loads nothing' % ('in one dip' if kind == 'amp sound' else 'by the cab\'s crossfade, with no dip'),
+                  r['arrived'] and r['status'] == '' and r['swaps'] == 1 and r['dips'] == (1 if kind == 'amp sound' else 0) and r['swapsOfAnAmpWithAnother'] == 0 and abs(r['levelDb']) < 0.01 and r['peak'] > 0.001,
+                  (r['status'], 'loads %d, dips %d, the other amp %d' % (r['swaps'], r['dips'], r['swapsOfAnAmpWithAnother']), '%+.4f dB against whole' % r['levelDb']))
+        check('%s added again with its copy whole: nothing replaced, nothing written, nothing read again, no dip' % kind,
+              w['ok'] and not w['replaced'] and kept and w['swaps'] == 0 and w['dips'] == 0 and w['status'] == '' and abs(w['levelDb']) < 0.01, (w['replaced'], kept, w['swaps'], w['dips']))
+    check('through all of that no bad block, and whole at the start the amp had nothing to say and a level that stood still', v['soundBadBlocks'] == 0 and v['soundWholeStatus'] == '' and v['soundWholeSteady'],
+          (v['soundBadBlocks'], v['soundWholeStatus'], v['soundWholeSteady']))
     check('at the end of it all no model is left alive', p['modelsAliveAtTheEnd'] == 0, p['modelsAliveAtTheEnd'])
 
 try:
