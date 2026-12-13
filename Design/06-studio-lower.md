@@ -30,7 +30,7 @@ Strip scale signed ("+12 +6 0 −6 −12"); a dim "dB" / "peak" caption over the
 
 ### Revision 2c (2026-12-13): the owner's answers
 
-The owner answered the open questions of section 11 and of `05-studio.md` section 18; each is marked **Decided (owner, 2026-12-13)**. Here they change one thing: a wet recording now keeps the player's Main mix level and pan it was made at and stops following the Mixes tab (a dry one takes neither; the designer's reading of the owner's words, in `05-studio.md` revision 2c). So the fader's help no longer says "Yash's level on the Mixes tab changes it too." (section 2; `mixer-1440.png` and `mixer-1240.png` re-rendered). The fader is still the track's own level, on top of the recorded one.
+The owner answered the open questions of section 11 and of `05-studio.md` section 18; each is marked **Decided (owner, 2026-12-13)**. Here they change one thing: a wet recording now keeps the player's Main mix level and pan it was made at and stops following the Mixes tab (a dry one takes neither; the designer's reading of the owner's words, in `05-studio.md` revision 2c). So the fader's help no longer says "Yash's level on the Mixes tab changes it too." (section 2; `mixer-1440.png` and `mixer-1240.png` re-rendered). The fader is the track's own level, which starts at the recorded one and is then the Studio's: one value, nothing hidden on top (corrected in revision 2d, `05-studio.md`, after the architect's ruling in `docs/stage4-plan.md` section 1.1).
 
 ### Status of every control
 

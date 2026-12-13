@@ -54,8 +54,8 @@ The owner answered the open questions of section 18 and of `06-studio-lower.md` 
   - A **dry** track does not take the Main mix level or pan. It is the plain input, recorded at 0 dB and centre, ready to be used again later.
   - **Existing songs:** on migration each wet track is given the player's Main mix level and pan as they are on that day, so nothing jumps.
   - The inspector's row on a wet track becomes **"Recorded at Yash's Main mix level, −3.0 dB"** (a reading; no Mixes › link, since changing the Mixes tab no longer changes it). A dry track shows no such row. The interim row "Also follows Yash's Main mix level: −3.0 dB · Mixes ›" and its help text are removed, and so is "Yash's level on the Mixes tab changes it too." from the Song mixer fader's help.
-  - Status: **Needs work: studio-features + audio-engine.** Today every audio track of a player, dry ones included, plays at the player's Main mix volume and pan as they are now (`setMainGainOf` in `Studio.cpp`, applied in `Timeline.cpp`). The recorded values are kept with the track and used in place of the live ones; the track's own level and pan stay on top, as today.
-  - For engineering and the owner to confirm (not decided by the owner's words): (a) existing **dry** tracks today follow the mix too; under this reading they stop following on migration and play at 0 dB and centre, which changes how they sound when heard (they are muted unless Hear dry is on). (b) A **MIDI** track plays through the player's live plugin and its volume stage, so it is live by nature; under this reading it is treated like dry (it is the plain playing) and keeps following until engineering says otherwise.
+  - Status: **Needs work: studio-features + audio-engine.** Today every audio track of a player, dry ones included, plays at the player's Main mix volume and pan as they are now (`setMainGainOf` in `Studio.cpp`, applied in `Timeline.cpp`). **Corrected in revision 2d (architect's ruling, `docs/stage4-plan.md` section 1.1):** the track's own level and pan *start at* the recorded values, and from then on are the Studio's. There is no second, hidden stage: a wet track plays at its own level and pan and nothing else, so the Song mixer fader and the header level show the true level the track plays at, and a track recorded panned left can be brought to the centre. The inspector's row "Recorded at Yash's Main mix level, −3.0 dB" stays: it reads where the fader started. (Until the Studio first changes a track's level or pan, a new band take gives it the player's values again: rule K3 of the plan.)
+  - For engineering and the owner to confirm (not decided by the owner's words; the architect's answers are in `docs/stage4-plan.md` section 1.1, K2, K6 and question 2): (a) existing **dry** tracks today follow the mix too; under this reading they stop following on migration and play at 0 dB and centre, which changes how they sound when heard (they are muted unless Hear dry is on). (b) A **MIDI** track plays through the player's live plugin and its volume stage, so it is live by nature; under this reading it is treated like dry (it is the plain playing) and keeps following until engineering says otherwise.
 - **During a take** level, pan, M and S stay live; arming, effects, tools and song changes lock (section 12), as recommended. Engineering (studio-features, audio-engine; architect to review) confirms it is safe.
 - **The track's level in two places**: header and Song mixer strip, the one exception to one home.
 - **Dry and MIDI copies folded by default** behind the Dry / MIDI disclosure.
@@ -63,6 +63,13 @@ The owner answered the open questions of section 18 and of `06-studio-lower.md` 
 - Every other open question takes its recommended answer, including a Song master for every song.
 
 Pictures changed by 2c: `song-1440.png`, `song-1240.png` (the inspector row) and `mixer-1440.png`, `mixer-1240.png` (the fader's help line), in `Design/previews/stage4/`.
+
+### Revision 2d (2026-12-13): the architect's ruling on recorded levels
+
+From `docs/stage4-plan.md` section 1.1 and section 5. Two corrections; no picture changes.
+
+- **One level, not two.** Revision 2c said the recorded level and pan are kept apart with the track's own level and pan "on top". That is wrong: the track's own level and pan **start at** the player's Main mix level and pan when it is recorded, and from then on belong to the Studio. The fader shows what the track plays at; nothing hidden is multiplied in. The inspector row "Recorded at Yash's Main mix level, −3.0 dB" stays and reads where the fader started. Corrected in the 2c bullet above and in `06-studio-lower.md` revision 2c.
+- **Dragging a time range in an empty lane is Left out** (section 5.2, zone 9, and Cmd T "at both ends"). It is the Range tool's selection and has no model behind it. A click in the upper half still moves the playhead.
 
 ### Status of every control
 
@@ -101,6 +108,7 @@ Pictures changed by 2c: `song-1440.png`, `song-1240.png` (the inspector row) and
 | Header | "doubled" in the kind line, and the one-output help line | Needs work: studio-features, plugin-host (the take remembers the Doubler; the Engine already knows `isDoubled` and `mainIsMono`) |
 | Header | Song master pinned at the foot | Backed (every song gets one: decided, open question 3) |
 | Clips | Move, trim, fades, gain handle, take badge, rename, duplicate, mute, split | Built |
+| Lanes | Drag a time range in an empty lane (5.2 zone 9; Cmd T at both ends) | Left out (revision 2d: no model behind it; it is the Range tool's selection) |
 | Clips | Cut, copy, paste (Cmd X / C / V) | Needs work: studio-features (`duplicateClip` exists; a clipboard does not) |
 | Takes | Take lanes, swipe comping, All, flatten | Built |
 | Takes | Hear one take alone (Option-click its lane) | Needs work: studio-features |
@@ -306,7 +314,7 @@ The pointer's job depends on where it is. The cursor changes and the help line n
 | 6 | Header strip | The name strip | Moves the clip (to another track of the same kind too) | Double-click: rename |
 | 7 | Body | Everything else | Moves the clip | Click selects. Double-click a MIDI clip: opens the editor (E). Double-click an audio clip: opens it in the inspector (**New**) |
 | 8 | Takes badge | Bottom-left | | Click: open the take lanes |
-| 9 | Empty lane, upper half | | Draws a time range across the tracks it crosses (**New**) | Click: playhead goes there (**New**; today double-click, which still works) |
+| 9 | Empty lane, upper half | | **Left out of stage 4** (revision 2d): drawing a time range across the tracks it crosses has no model behind it (it is the Range tool's selection). A drag here does nothing | Click: playhead goes there (**New**; today double-click, which still works) |
 | 10 | Empty lane, lower half | | Draws a box that selects clips | Click: deselect |
 
 At small track height only zones 4 to 7 exist (move and trim); fades and gain need medium height, as in other DAWs. They stay reachable in the inspector at any height.
@@ -515,7 +523,7 @@ Global keys (Space, R, K, Return, Cmd Z, Cmd 1/2/3, `?`, Cmd ,, Cmd .) are in di
 | Cmd D | Duplicate |
 | Cmd A | Select all |
 | Delete | Delete the selection |
-| Cmd T | Split at the playhead (a range: at both ends) |
+| Cmd T | Split at the playhead (a range at both ends: Left out with the range, revision 2d) |
 | 0 | Mute the selected clips |
 | Q | Quantise (MIDI) |
 | **View** | |
@@ -619,7 +627,7 @@ Format: **Name**. Description. Then actions. While dragging, the description is 
 | Clip gain handle | **Clip · Solo**. Gain −2.0 dB. Drag change · Shift-drag fine · Double-click 0 dB |
 | Clip edge | **Clip · Solo**. Start. Drag trim · Shift-drag ignore snap |
 | Takes badge | **Takes**. 3 takes of this stretch. Click show them |
-| Empty lane, upper half | **Lane**. Drag select time · Click move the playhead |
+| Empty lane, upper half | **Lane**. Click move the playhead (drag to select time: Left out of stage 4, revision 2d) |
 | Empty lane, lower half | **Lane**. Drag select clips · Double-click move the playhead |
 | Take lane | **Take 3 · best ending**. Drag across use this stretch · Click a piece use it · Double-click use the whole take · Opt-click hear this take alone |
 | Comped clip | **Solo · from takes 1, 2, 3**. What you hear, pieced together from the takes below |
@@ -840,7 +848,7 @@ Revision 2. Most of stage 4 is presentation of things the engine already does; t
 
 | 10 | Hear one take alone (Option-click a take lane); cut, copy and paste of clips | studio-features |
 
-Left out of stage 4 (not drawn): input monitoring, Range / Pencil / Eraser tools, solo-safe, automation modes, track notes, import, browser preview and Finder tab, audio clip editor.
+Left out of stage 4 (not drawn): input monitoring, Range / Pencil / Eraser tools, dragging a time range in an empty lane (5.2 zone 9), solo-safe, automation modes, track notes, import, browser preview and Finder tab, audio clip editor.
 
 ---
 
