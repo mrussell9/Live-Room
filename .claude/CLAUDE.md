@@ -14,6 +14,7 @@ A beginner-friendly, band-first DAW. A whole band plays through one computer: ea
 - The phone remote is a web page, `Assets/remote.html`, served by the desktop app over the room's Wi-Fi. `Companion/ios/` is a thin iOS wrapper around it.
 - Test build: `cmake --build build-drums` (run `cmake -S . -B build-drums` first after adding a source file to `CMakeLists.txt`).
 - Tests: `python3 Tests/<name>.py`, one at a time. Each starts and stops its own silent test copy through `Tests/lr.py`. Tests live in `Tests/` in the repo, never in a scratch folder.
+- How much to test (owner, 2026-12-13): a builder runs only the tests for what it changed, once, plus any test it adds. A reviewer reads the change and the builder's figures and reruns nothing unless a result looks wrong. Run a test several times only to set its pass mark or chase a flaky result. The full set (every test of the area, thread sanitizer, hold, heap) runs once, by qa-tester, at milestones: before a deploy, before merging into `studio`, and after an audio-thread change lands.
 - Screenshots of a test copy: set `LIVEROOM_STUDIO_TEST=<folder>` and drive `Source/Studio/StudioTest.cpp` (see `docs/architecture.md`).
 - Installed app: `./deploy.sh` builds `build/`, installs the signed `dist/Live Room.app` and starts it on port 8750 with data in `~/Library/Application Support/LiveRoom`.
 
