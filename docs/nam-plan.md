@@ -230,7 +230,7 @@ Order: 0 first. Then 1, 2, 3 and 4 side by side. 5 needs 1, 3 and 4. 6 and 7 nee
 
 **Phases 0 and 1 are built (2026-12-12): section 5a.**
 
-**Transpose (a pitch shifter before the amp, the owner's request of 2026-12-12) is planned and not built: section 5c.**
+**Transpose (a pitch shifter before the amp, the owner's request of 2026-12-12) is built in the engine and reviewed (T1, T3 and T4 of 5c.8; the owner chose the long match, 25 ms). Not done: the control on the amp's page (T5) and six transposed amps on the band's interface (T6). Section 5c; what was built and the review are its section 12.**
 
 **Pedals of the band's own (`.nam` files of real pedals on the Pedals page, the owner's request of 2026-12-12) are planned and not built: section 5d.**
 
@@ -349,11 +349,11 @@ The page itself only; the rooms' pictures (`ampItemFor` and the rest) and the ph
 - **Not built:** mic positions (every cab is one file); the rooms' amp and cab pictures; the "1 to fix" count for a missing amp sound; Remove from the list.
 - **Tests:** `Tests/amp_page.py`.
 
-## 5c. Transpose (planned by the architect, 2026-12-12; not built)
+## 5c. Transpose (planned by the architect, 2026-12-12; built in the engine and reviewed the same day: section 12)
 
-The owner asked for a Transpose control on Neural Amp Modeler, like Neural DSP's: the guitar's pitch moved by whole semitones before the amp, so a player can play songs in drop tunings without retuning. The owner said "Yes, build it" to a pitch shifter of our own: in the time domain, short windows, no third-party library, nothing downloaded. plugin-host builds from this section. Nothing in it is built.
+The owner asked for a Transpose control on Neural Amp Modeler, like Neural DSP's: the guitar's pitch moved by whole semitones before the amp, so a player can play songs in drop tunings without retuning. The owner said "Yes, build it" to a pitch shifter of our own: in the time domain, short windows, no third-party library, nothing downloaded. plugin-host built from this section (commits `3f0071f`, `62326ba`). Sections 1 to 11 are the plan as it was written; **section 12 says what was built, where it differs, and what the real-time review found.** Where the two differ, section 12 and the code are right.
 
-**What the numbers below are.** The method was written out in plain Python and run on made-up signals (sines, plucked strings made by Karplus-Strong, power chords of three of them, a riff of eight muted hits a second): `docs/transpose-design-check.py`, no audio, nothing of the app. Every figure marked "design check" comes from it. It is not the C++, it has not met a real guitar, and nobody has listened to it. `Tests/amp_transpose.py` replaces it.
+**What the numbers below are.** The method was written out in plain Python and run on made-up signals (sines, plucked strings made by Karplus-Strong, power chords of three of them, a riff of eight muted hits a second): `docs/transpose-design-check.py`, no audio, nothing of the app. Every figure marked "design check" comes from it. It is not the C++, it has not met a real guitar, and nobody has listened to it. **`Tests/amp_transpose.py` has replaced it and the script is deleted (2026-12-12):** the test makes the same signals number for number and holds the script's 72 printed rows beside its own (468 figures, all the same). The script itself is in git: `git show ce8bf06:docs/transpose-design-check.py`.
 
 ### 1. Where it sits
 
@@ -458,7 +458,7 @@ At 0: none. Otherwise the delay is not one number. It runs up from `Dmin` as a n
 
 - **No memory is asked for anywhere, `prepare` included.** The ring, the thinned copies for the search (at most 400 floats) and the fade tables are fixed-size members of `Transposer`, which lives in `Impl`.
 - **All of it is the audio thread's own.** The only thing shared is one more parameter read as an atomic. No lock, no logging, no new thread, nothing for the sanitizer to find.
-- **Bounded work.** Each sample: one write, one or two cubic reads, a few additions. A search: at most 300 jumps of 96 thinned samples and 9 of 384, about 35 000 multiply-adds, at most once in a piece. In the worst case (-12 on a sound with no repeat) a search every 96 samples.
+- **Bounded work.** Each sample: one write, one or two cubic reads, a few additions. A search: at most 300 jumps of 96 thinned samples and 9 of 384, about 35 000 multiply-adds, at most once in a piece. (As built: about 60 000, because each place needs its own window's energy as well as the product; measured inside the budget, section 12.) In the worst case (-12 on a sound with no repeat) a search every 96 samples.
 - **Budget, to be measured (9.1):** on average under 1 % of a 64-sample piece's time at -1 to -5 and under 2 % at +-12; the worst piece under 40 microseconds (3 %). One amp sound at Full is 2.7 %. If it is over: thin 8 to 1 for the first pass before anything else.
 - **Numbers.** The ring only ever holds finite samples (the scrub is before it). The correlation divides by the two windows' energy with a floor added; the quiet rule keeps it away from 0 over 0. `ScopedNoDenormals` covers the block.
 - **The mix is advanced on every sample while the transposer is active, and the transposer is active until the mix has reached 0** (the rule the Input knob's review wrote down, and why the Boost needs its `skip`).
@@ -523,6 +523,100 @@ All in `Tests/`. None makes a sound.
 3. **Bass:** fine down to a four-string's low E, not a five-string's low B. Say if a five-string matters.
 4. **A transposed wet take is not lined up with its dry take** (about 3 ms on attacks; section 6). Left as heard in the room unless the owner wants otherwise.
 
+### 12. As built, and the real-time review (T4; architect, 2026-12-12)
+
+**Verdict: safe.** No defect was found in anything that runs on the audio thread, and nothing in `Source/` has to change. Two things are asked for, neither in the audio code: one test's limit is changed (see "The click limit"), and the amp is not deployed before its page has the control (see "The phones"). Reviewed: commits `3f0071f` (`Source/AmpTranspose.h`, `Tests/amp_transpose.*`) and `62326ba` (`Amp.cpp`, `Amp.h`, `AmpTest.cpp`, `Tests/amp_engine.py`, `Tests/amp_band.py`). The owner chose the long match: `longestJumpMs` 25, the attack reset on.
+
+**What was read:** both commits; `AmpTranspose.h` whole; `Impl::prepare`, `Impl::piece`, `Processor::processBlock`, `prepareToPlay` and `reset`; the parameter, the settings and `playersOwn`; `Remote::describePlugin`; JUCE's `AudioParameterFloat` and `roundToInt`.
+
+**What was run, by the review itself, on this Mac:**
+
+| | |
+|---|---|
+| `Tests/amp_transpose.py` | ALL PASS, 72 checks. Pitch 0.00 cents; heap calls 0 in 186 555 pieces; `pinned` 0; the same bits in pieces of 1, 32, 64 and 1 to 64; the design check's 468 figures held |
+| `Tests/amp_engine.py` | ALL PASS, 179 checks. At 0 the fixed run's print is `b479ae159e0831ec`, as in the build before; heap calls 0, latency 0, bad blocks 0 at -5 and +7 through the whole amp |
+| `Tests/amp_band.py` (one muted test copy; nothing else was running, nothing was left running) | ALL PASS, 122 checks. Six amps at Full with cabs, each transposed and switched 59 times: 0 late blocks, 0 device overruns, the graph's latency 0 before and after a rewire. Its device block is 512 samples, not 64: that is T6 |
+| A fuzz of `amp::Transposer` alone, written for the review and not kept (720 million samples in pieces of 1 and of 1 to 64; device rates of 22.05, 44.1, 48, 96 and 192 kHz; the shift changed 33 million times, some runs every one to three samples; `clear` 84 000 times; sines, noise, silence, steady offsets, squares, chords, bursts, and now and then an infinity, a not-a-number and a sample of 3e38) | `pinned` 0. No tap nearer the newest sample than 16 samples at 48 kHz (the cubic needs 2). The farthest 28.3 ms. Never two searches within 64 samples. Every sample out a number, but for the few that read the 3e38 (see "Accepted") |
+
+**The figures as built** (this Mac, a fast core):
+
+- **Memory:** the object is 41 kB, all of it its own, inside `Impl`. Nothing is allocated anywhere, `prepare` and `clear` included.
+- **Cost of a 64-sample piece (1333 microseconds):** 0.015 at 0 (the copy). On: 0.4 to 2.2 on average (0.03 to 0.16 %; the plan's budget was 1 to 2 %). The worst piece, one with a search in it: 8 to 11 on strings and chords, 19 on noise (1.4 %; the budget was 40). Through the whole amp on a tone it adds 0.2 to 0.3 to an amp of 37.
+- **A search is about 60 000 multiply-adds, not 35 000:** the plan counted the product of the two windows and forgot that each place also needs its own window's energy. Accepted as measured. If T6 ever shows it matters, the energy can be kept as a running sum (half the work), or the first pass thinned 8 to 1; either changes the sums' rounding, so the design check's rows in `Tests/amp_transpose.py` would have to be made again. Not now.
+- **Delay:** as section 5. Low E ringing up to 13.6 ms (14.6 at -12), the E5 chord up to 25.8 ms, anything at most 28.3 ms; a picked chord attack out within 2.3 to 4.5 ms.
+
+**The eight places where the build differs from the plan, judged:**
+
+| # | What was built | Verdict |
+|---|---|---|
+| 1 | A change between two shifts that are not 0 waits for a crossfade that is running to end (4 ms at most; also for the 64 samples of rule 3) | **Right.** It is what keeps `setRatio` from ever running during a crossfade, so the two taps' speeds never change under them. It cannot wait for ever: the wait is looked at first on the first sample after any crossfade. 4 ms on a pick from a list is not felt |
+| 2 | The jump "at once" (step 9) is longer by however much nearer the tap stands than the new shift allows, and through that crossfade the tap that is leaving keeps its old speed | **Right, and needed: the plan's step 9 was wrong here.** A tap 16 samples behind, given +12's speed, would run 176 samples past the newest sample before its crossfade ended. With the old speed it ends about 16 samples behind at worst, and the new tap lands where +12's own jump would have put it. Checked by reading every pair of directions and by the fuzz |
+| 3 | Two searches are never nearer than 64 samples | **Right.** Without it a change of shift could search in the same piece as a search that had just failed. It can never hold back a jump that is due: after any jump shifting up there are 192 samples of crossfade, and a tap started fresh needs at least 288 samples to reach its nearest place. The fuzz found none nearer |
+| 4 | A last guard (`pin`) holds a tap 2 samples behind the newest, or at the far end, and counts it | **Keep.** It is two comparisons a sample, makes no step (a held tap moves with the input) and is 0 in every test and in the fuzz. If `pinned` is ever not 0 a rule above it is broken: treat it as a defect, not as the guard working |
+| 5 | `getNumSteps()` is overridden as well as `isDiscrete()` | **Right; the plan was wrong.** `AudioParameterFloat` answers with a continuous knob's count whatever its step, and `Remote::describePlugin` (and `PluginPedals`) ask for both. 25 |
+| 6 | A sample that is not a number goes into the ring as silence | **Right.** Input level stands between the amp's own scrub and the ring. It is what makes "the ring only holds numbers" true, and the search's sums and the taps' places depend on it |
+| 7 | `--test-amp` section 7 resets both amps before it compares their sound | **Right.** With Transpose on, where the tap stands depends on everything played before, as any effect with a memory does. Two amps with the same settings sound alike from the same start; the test now says exactly that |
+| 8 | A search is about 60 000 multiply-adds | **Accepted** (above) |
+
+**The click limit.** Two questions were under one number.
+
+- **Does the shifter make a step when the shift changes? No, and this is the click rule.** With no amp sound, 13 changes under a tone: at most 1.01 times the steady tone's own largest step (limit 1.1, `--test-amp`). Alone, at 200 places in a sine, in strings and in chords: at most 1.11 (limit 2, `Tests/amp_transpose.py`). A real click is far outside either: a 240 Hz tone's own step is 3 % of its height, so a break of a tenth of its height is 4 times. These two limits stay.
+- **Through an amp sound** twelve of the 13 changes were at most 1.07 and one, -12 to +1, was 1.54, against a limit of 1.6 that plugin-host took from the amp-sound swap's test. The shifter's output at that change is the same samples as in the run with no amp sound (it stands before the amp sound and knows nothing of it), and there it is 1.00. So the 1.54 is made after the shifter. The review tried it outside the amp: the same made-up A2 amp sound (Full, loaded as the amp loads it), the 240 Hz tone, the change made at 40 different places in the tone, and beside the shifter a tone that makes the same change of pitch by itself, with no shifter at all:
+
+| Into the amp sound (worst of 40 places) | -12 to +1 | -5 to -2 | -12 to +12 | +7 to -12 |
+|---|---|---|---|---|
+| The shifter as built (the tap's speed changes at one sample) | 1.67 | 1.28 | 1.01 | 0.99 |
+| No shifter: a tone whose pitch changes at one sample, its wave unbroken | 1.71 | 1.28 | 1.01 | 1.02 |
+| No shifter: the pitch glided over 4 ms | 1.72 | 1.27 | 1.01 | 1.00 |
+| No shifter: the pitch glided over 20 ms | 1.44 | 1.27 | 1.01 | 1.09 |
+
+  It is the amp sound's own answer to a pitch that moves, the same with no shifter in the path, and smoothing the change over 4 ms does nothing to it. The test's 1.54 was under 1.6 only because of where in the tone it happens to make that change; at other places it is 1.67.
+- **Decided: 1.6 is not the right limit for that line, and it is not a click.** The line through an amp sound becomes a coarse guard at **2.0** (the plan's own figure in 9.1), with a sentence beside it saying that the click rule is the line above it and that the amp sound's own answer to a moving pitch reaches 1.7. If it ever fails while the line with no amp sound still passes, it is the made-up amp sound, not the shifter.
+- **Decided: no crossfade between two shifts.** The tap's place is continuous, so the wave has no break, and that is all a crossfade could give. A crossfade would run two taps at two speeds from the same place: over 4 ms they drift up to half a period apart (108 samples for -12 to +1 against the tone's 200) and are added out of step, a dip where there is now only a bend. It would also bring back the hazard of deviation 2: a second tap at a faster speed needs room in front of it. And a tuning is picked between songs or comes with a scene, not while a chord rings. Where the tap does have to jump (deviation 2) it already crossfades.
+
+**The phones.** `/params` lists Transpose (Levels, a `choice` of 25, "-12" to "+12", "semitones") from this build on, with no change to `Remote.cpp` or `Assets/remote.html`, before the amp's own page has the control. **Acceptable on one condition, which section 2 already set: no `./deploy.sh` from a tree that has `62326ba` until T5 is in.** Until then a phone or a scene could lower a guitar with nothing on the Mac saying why. No deploy is planned before T5. Nothing was added to hide it meanwhile: hiding it would be code to add and take out again, and the tests need it listed.
+
+**The usual list (`docs/realtime-rules.md` 8):**
+
+- **Allocation, locks, logging, system calls:** none. Read, and measured: heap calls 0 from the first piece, alone and through the whole amp. `prepare` (cosines, 25 powers) is not on the audio thread; `clear` on the audio thread (a `reset`) is a `memset` of 32 kB, bounded.
+- **What is shared between threads:** the parameter, read once a piece (`AudioParameterFloat::get`, a lock-free atomic), and `Processor::transposeTap`, an `atomic<float>` the audio thread writes once a piece while Transpose runs and once after, read by tests only; relaxed on both sides is right, it is one value with nothing to keep in step with. Everything else in `Transposer` is the audio thread's own. `prepare` runs only where the amp's does, never beside a block (3.4's standing condition).
+- **A parameter that is not a number** (a settings file changed by hand): `roundToInt` gives 0 for it and `setSemitones` clamps to -12..12, so nothing out of range reaches `ratios`.
+- **Bad numbers:** the ring holds numbers only (deviation 6). The correlations divide by `sqrt (energy x energy + 1e-12)`, never by 0; silence and a steady value were run (the quiet rule takes silence; a steady value is a forced splice between equal samples). If the sums overflow (samples beyond 1e18) the scores are not numbers, every comparison with them is false, and the search falls through to a place inside its range: a tap's place is always a number.
+- **Denormals:** nothing in it feeds back, so it makes none of its own; `ScopedNoDenormals` in `processBlock` covers what comes in. The test runs flushed, as the amp does.
+- **Reset and prepare:** `prepare` clears and starts fully on or fully off at the shift the knob has, with no fade, as the amp's other knobs are snapped there. `reset` empties the ring on the audio thread and keeps the shift.
+- **Block sizes:** the same bits in pieces of 1, 32, 64 and 1 to 64, alone and through the amp (the tap in the same place to the last bit). A change is taken at the start of a piece, as every parameter's is.
+- **Other rates:** the constants scale between 32 and 96 kHz; beyond those they are held at the ends (at 192 kHz every time is half as long; memory is safe at any rate, every index into the ring is masked and the scratch is sized for 96 kHz). With an amp sound the amp is silent away from 48 kHz anyway; with none, the transposed instrument is heard, and 44.1 and 96 kHz are tested for pitch.
+- **Ramps:** the 20 ms mix is advanced on every sample while the transposer runs, and it runs until the mix is at 0. Loop A's and loop B's arithmetic is unchanged, which the print at 0 holds.
+- **Latency:** 0 reported, on purpose (section 6). The graph's latency is unchanged with six on.
+
+**Accepted, and why:**
+
+- **A sample beyond about 1e37 that is still a number** comes out of the cubic as a few samples that are not numbers. It is the case the Input knob's review already accepted (an interface gives samples within 1): the amp's last look makes that piece silence and counts it, and the transposer mends itself, since the sample leaves the ring after 8192 samples and no tap's place was touched.
+- **A `reset` while Transpose is on** is silence for as long as the tap stands behind (0.3 ms shifting down, up to 10 ms at +12), then the sound comes in with no fade. A reset is the host saying "from nothing"; the amp's filters do the same.
+- **The work comes in lumps.** Six players' searches can fall in the same piece: about 115 microseconds, 9 % of a 64-sample piece, on top of six amp sounds at 17 %. Rare, and inside what the block has, but only T6 on the band's interface can say so.
+- **A transposed wet take sits about 3 ms after its dry take on attacks** (section 6). Unchanged.
+
+**Not checked:** how it sounds (nobody has played a guitar through this build; the listening files were made, and the owner chose 25 ms from them); the band's interface at 64 samples with six transposed amps and Superior Drummer (T6); a thread-sanitizer run (nothing new is shared but the two atomics above); a phone in the hand; the installed app.
+
+**For plugin-host (tests and comments only; nothing in the audio code):**
+
+1. `Tests/amp_engine.py`, section 12, the line `('changedThroughAnAmp', 'through an amp sound', 1.6)`: make the limit 2.0 and say beside it what "The click limit" above says. `changedClean` stays at 1.1.
+2. `docs/transpose-design-check.py` is deleted. Its name is still in comments and one printed line: `Tests/amp_transpose.py` (lines 4, 38, 310), `Tests/amp_transpose.cpp` (3, 121), `Tests/ndsp_transpose.cpp` (91). Say there that it is in git at `ce8bf06` and that `DESIGN_CHECK` holds what it printed.
+
+**For the ux-designer (T5):**
+
+- The control picks a value; it does not sweep. Each change is safe and makes no click of the shifter's, but a held note through an amp sound is heard to move, and a drag through twelve semitones is twelve of those.
+- The page must show plainly when Transpose is not 0. That, and only that, lifts the no-deploy condition.
+- It may be changed during a take (section 3). Nothing is loaded.
+
+**For the pedal board (5d, step P3), which cuts the same loop:**
+
+- The transposer stays exactly where it is: loop A, the transposer in place on `pre`, then the gate's listening. P3 cuts only what follows the gate's listening. No stage of the board may read the piece before the transposer has written it.
+- Before the loop is cut, take a second print of 9.2's fixed run at Transpose -5 from the build as it is now, and hold it through P3 beside the print at 0 (5d section 11).
+- `reset` must go on clearing the transposer when it comes to clear the board's stages as well.
+- `playersOwn` stays `input`, `output`, `transpose`. The board is a preset's (5d 7.3) and does not join that list.
+- The band's count of what it can play (5d 3) counts averages; Transpose's lumps are beside it (5d 3, last line).
+
 ## 5d. Pedals of the band's own (planned by the architect, 2026-12-12; not built)
 
 The owner asked for players to add their own pedals to the Pedals page, and said yes to it in these words: "let's make it so that there is an edit button on the pedals page. Once there you will see an outline of a pedal with a + in the middle where you can add a pedal (as well as a way to remove pedals). when you click in the outline you will get the ability to either pick from saved pedal or upload a pedal file. Uploading a file will take you though the process of creating a new pedal which will let the user pick the name (defaulted to the NAM name) Choose some knob types, pedal color, etc."
@@ -533,7 +627,7 @@ An added pedal is a `.nam` file made from a real pedal, played before the amp so
 
 **The owner's answers (2026-12-12), after reading section 14:** the Boost can be moved and taken off (section 2); a preset holds the board (7.3); paint comes from a set of about twelve tried paints, not any colour (section 10; `Design/07-built-in-amp.md` A17.6 has the twelve to try); and deleting a saved pedal is in the first version ("Yes, from the start"), with a warning when a board, a preset or a scene still uses it (7.5). Section 14a lists what is answered and what is still open.
 
-**Order of work.** Transpose (5c) is being wired into `Amp.cpp` now (T3). The engine part of this section starts after T3 and its review (T4) are in: both cut the same loop in `Impl::piece` and touch the same lists of settings.
+**Order of work.** Transpose (5c) is in `Amp.cpp` (T3) and reviewed (T4, 5c section 12: safe), so the engine part of this section (P3) may start. Both cut the same loop in `Impl::piece` and touch the same lists of settings; what T4 asks of P3 is in 5c section 12, "For the pedal board".
 
 ### 1. The decisions in one page
 
@@ -592,7 +686,7 @@ The pedal's own Level, Drive, Tone and Blend are under a microsecond together (5
   - *brought by settings* (a scene, a preset, the band's file, a saved player): the settings are taken whole, the pedal stays on the board, is **passed by**, and is shown so with the same sentence. It is tried again when that player's board is next set, or by a press on the page; never by itself in the middle of a song.
   - Players are served in the order they ask. Loading a band, that is the band's order, each board from left to right.
 - **A file's cost is kept** in the index (`cost`), measured as the file plays (at the smaller size for a pedal that has two). It is this Mac's figure. A sound with none (added before this, or a folder brought from another Mac without its index) counts as 3 until the loader has measured it, one file at a time, when the app starts. A folder brought from a faster Mac keeps the faster Mac's figures; accepted for now.
-- **Transpose** (5c) costs up to about 2 % for a player using it. Counted as 1 while it is not 0, never refused. To be set from 5c's measurement.
+- **Transpose** (5c) is counted as 1 while it is not 0, never refused. Measured (5c section 12): 0.03 to 0.16 % of a 64-sample piece on average, but its work comes in lumps: the worst piece is 19 microseconds (1.4 %) for one amp, when a search falls in it, and six players' searches can fall in one piece (about 115 microseconds, 9 %). The 1 is for the lump, not the average. `bandRoom` must leave that much slack whatever the count says; P7 measures it with Transpose on.
 
 **3.4 A file that is too heavy, and smaller versions.**
 
@@ -817,7 +911,7 @@ All in `Tests/`, in the manner of the amp's. Pedal files are made by `Tests/amp_
 
 **`--test-amp` (`Source/AmpTest.cpp`) and `Tests/amp_engine.py`**, the amp whole, offline, a new part:
 
-- **The starting board is the same bytes as before** (5c 9.2's print, at Transpose 0, the Boost off and on).
+- **The starting board is the same bytes as before** (5c 9.2's print, at Transpose 0, the Boost off and on). **And a second print of the same fixed run at Transpose -5, taken from the build before the loop is cut** (5c section 12): the transposer stands before the board and must come through the cut untouched too.
 - **Each knob, on a pedal that changes nothing** (a "Linear" file of one weight, 1): on, at rest, it is the input; Level and Drive are their dB to a thousandth; Tone leaves 200 Hz alone and moves 8 kHz by its dB at both ends; Blend at 0, 5 and 10. The same with a file that turns the signal over (weight -1): Blend at 5 does not cancel. Every knob thrown end to end under a tone: no step beyond the tone's own.
 - **Order:** two made-up pedals that distort, A then B and B then A, give different prints; so does the Boost before and after a pedal; each the same on every run. The Boost taken off and put back by `setBoard` comes back on, with its Drive and Tight as they were.
 - **The footswitch** under a tone and under a plucked string: no step larger than the steady sound's own; 30 ms; once off and faded, the output is the same bits as with no pedal; the model is not run after its 8192 samples (a count of pieces run); on again starts from rest.
