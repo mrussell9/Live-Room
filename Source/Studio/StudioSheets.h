@@ -15,7 +15,7 @@ namespace studio
 std::unique_ptr<Component> makeExportCard (Arrange&, std::function<void()> close);
 
 /** The Studio's settings: what tracks are coloured by, and in which colour scheme. A change shows at once. */
-std::unique_ptr<Component> makeSettingsCard (Arrange&, std::function<void()> close);
+std::unique_ptr<Component> makeSettingsCard (Arrange&, std::function<void()> close);   // no `close`: the Appearance page (no Done)
 
 /** Asks for a name. `accept` is given what was typed and returns an empty string if that was fine (the card
     then closes), or what was wrong with it, which is shown.

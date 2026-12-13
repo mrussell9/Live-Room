@@ -552,16 +552,19 @@ public:
 
         instrumentButton.setTooltip ("By what the track is, going by its name: every guitar track one colour, bass another, drums, vocals, keys");
         playerButton.setTooltip ("One colour for each player");
-        ownButton.setTooltip ("Each track keeps the colour picked from its right-click menu");
+        ownButton.setTooltip ("Each track keeps the colour chosen for it in the inspector or its right-click menu");
         instrumentButton.onClick = [this] { setBy (ColourBy::instrument); };
         playerButton.onClick = [this] { setBy (ColourBy::player); };
         ownButton.onClick = [this] { setBy (ColourBy::own); };
         (by() == ColourBy::instrument ? instrumentButton : by() == ColourBy::player ? playerButton : ownButton).setToggleState (true, dontSendNotification);
 
-        addAndMakeVisible (doneButton);
+        // As a sheet it has Done; as the Appearance page of Settings (no `close`) it is a window's contents, and
+        // changes apply at once with nothing to confirm (06-studio-lower.md section 7)
+        addChildComponent (doneButton);
+        doneButton.setVisible (close != nullptr);
         ui::setStyle (doneButton, "primary");
-        doneButton.onClick = [this] { close(); };
-        setSize (520, 196 + rowHeight * (int) colourSchemes().size());
+        doneButton.onClick = [this] { if (close != nullptr) close(); };
+        setSize (620, (close != nullptr ? 196 : 140) + rowHeight * (int) colourSchemes().size());
     }
 
     void resized() override
@@ -587,7 +590,7 @@ public:
         auto area = getLocalBounds().reduced (22, 20);
         g.setColour (ui::text);
         g.setFont (ui::title());
-        g.drawText ("Studio settings", area.removeFromTop (24), Justification::centredLeft);
+        g.drawText (close != nullptr ? "Studio settings" : "Track colours in the Studio", area.removeFromTop (24), Justification::centredLeft);
 
         look::drawCaption (g, "Colour tracks by", { 22, instrumentButton.getY() - 17, 200, 12 });
         look::drawCaption (g, "Colour scheme", { 22, schemesArea.getY() - 17, 140, 12 });
@@ -597,15 +600,17 @@ public:
         g.setFont (ui::small());
         g.drawText (by() == ColourBy::instrument ? "Goes by the track's name (\"Bass\", \"Lead guitar\", \"Snare\"). Rename a track to change its colour."
                     : by() == ColourBy::player   ? "Every track of one player has that player's colour."
-                                                 : "Each track keeps the colour picked from its right-click menu. Schemes are not used.",
+                                                 : "Each track keeps the colour chosen for it in the inspector or its right-click menu. Schemes are not used.",
                     hintArea.translated (1, 3), Justification::centredLeft, true);
 
-        // what each swatch is for
-        static const char* const instruments[] = { "Drums", "Guitar", "Bass", "Keys", "Vocals", "Other" };
+        // what each swatch is for: by instrument the first six (the last two are not used, and not drawn), by player all eight
+        // in the order Project::colourOf gives them (players 1 to 5, then 6 and 7; the sixth colour is for a track with no player)
+        static const char* const instruments[] = { "Drums", "Guitar", "Bass", "Keys", "Vocals", "Other", "", "" };
+        static const char* const players[] = { "Player 1", "2", "3", "4", "5", "No player", "6", "7" };
 
-        if (by() == ColourBy::instrument)
+        if (! own)
             for (int i = 0; i < swatches; ++i)
-                look::drawCaption (g, instruments[i], swatchArea (0, i).withY (schemesArea.getY() - 17).withHeight (12), Justification::centred);
+                look::drawCaption (g, by() == ColourBy::instrument ? instruments[i] : players[i], swatchArea (0, i).withY (schemesArea.getY() - 17).withHeight (12), Justification::centred);
 
         const auto& schemes = colourSchemes();
 
@@ -631,7 +636,7 @@ public:
             g.setFont (ui::body());
             g.drawText (schemes[(size_t) i].name, row.withTrimmedLeft (12).withWidth (nameWidth - 12), Justification::centredLeft, true);
 
-            for (int s = 0; s < swatches; ++s)
+            for (int s = 0; s < (by() == ColourBy::instrument ? neutralColour + 1 : swatches); ++s)
             {
                 g.setColour (Colour (schemes[(size_t) i].colours[s]).withMultipliedAlpha (own ? 0.3f : 1.0f));
                 g.fillRoundedRectangle (swatchArea (i, s).toFloat().reduced (3.0f, 7.0f), 3.0f);
@@ -652,7 +657,7 @@ public:
     }
 
 private:
-    static constexpr int rowHeight = 32, nameWidth = 150, swatches = 6;
+    static constexpr int rowHeight = 32, nameWidth = 150, swatches = 8;
 
     ColourBy by() const   { return (ColourBy) a.engine.studioColourBy; }
 

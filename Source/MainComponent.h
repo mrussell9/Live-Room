@@ -557,6 +557,7 @@ public:
     /** `strong` is drawn bright and bold, `text` plain, `number` bright with fixed-width digits; any may be empty. */
     void set (Colour light, const String& strong, const String& text, const String& number = {}, Colour textColour = ui::text2);
     int idealWidth() const;
+    String words() const               { return (strongText + "|" + plainText + "|" + numberText); }   // (a test copy)
     void paint (Graphics&) override;
     void mouseEnter (const MouseEvent&) override   { repaint(); }
     void mouseExit (const MouseEvent&) override    { repaint(); }
@@ -674,7 +675,10 @@ private:
     void showNeeds (Rectangle<int> screenArea);   // the list "What needs fixing"
     void mend (const needs::Need&);
     void studioChanged();              // the Studio's message or its recording state changed: both are shown on every tab
-    void recordTake();                 // Record take: the whole band (Stage, Mixer) or the armed tracks (Studio); stops a recording
+    void recordTake();                 // Record take: the whole band (Stage, Mixer) or the Studio's own Record take (Studio); stops a recording
+    String recordingWords();           // the shell's "Take 4 · Band" or "Electric solo, take 4" while the Studio records
+    bool studioKey (const KeyPress&);  // the Studio's keys that are the menu bar's own (05-studio.md section 13), before the Studio's view has them
+    void showAppearance();             // Settings > Appearance: the colours of the Studio's tracks, in a window of its own
     void tabChanged();
     studio::StudioView& studioTab_();  // the Studio's view, made if it has not been yet
     bool testWindow (const StringArray& words, String& result);   // the test words every tab shares (hover, unhover, windowkey)
@@ -719,6 +723,9 @@ private:
     std::unique_ptr<CallOutBox> pinnedBox;
     Component::SafePointer<DialogWindow> drumWindow;   // see showDrumNotes
     Component::SafePointer<DialogWindow> hatWindow;    // see showHatPedal
+    Component::SafePointer<DialogWindow> appearanceWindow;   // see showAppearance
+    String takeWords;                  // recordingWords, worked out once a take is under way (it does not change while it runs)
+    bool takeWordsFixed = false;
     int ticks = 0;
     std::unique_ptr<class PluginEmbedTrial> embedTrial;   // EMBED TRIAL (PluginEmbedTrial.h): null unless a test copy asks for it
 

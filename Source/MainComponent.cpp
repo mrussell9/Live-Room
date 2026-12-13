@@ -4,6 +4,7 @@
 #include "PluginScreen.h"
 #include "Art.h"
 #include "Studio/StudioView.h"
+#include "Studio/StudioSheets.h"
 #include "MixerPanel.h"
 #include "StagePanel.h"
 #include "StageArt.h"
@@ -1934,6 +1935,8 @@ enum Commands : CommandID
     cmdPlay, cmdRecord, cmdToStart, cmdPrevMarker, cmdNextMarker, cmdLoop, cmdPunch, cmdClick, cmdTap,
     cmdPrevScene, cmdNextScene, cmdUpdateScene, cmdSaveScene,
     cmdSettings, cmdAudioSettings, cmdCredits, cmdPhones, cmdMidiMonitor, cmdHatPedal, cmdDrumNotes, cmdMinimise, cmdZoomWindow,
+    cmdCut, cmdCopy, cmdPaste, cmdPointer, cmdMuteTrack, cmdSoloTrack, cmdAddMarker, cmdInspector, cmdBrowser, cmdEditor,
+    cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole, cmdAppearance,
     firstOpenSong = 0x3000, firstCountIn = 0x3400, firstSavedPlayer = 0x3500
 };
 
@@ -1950,7 +1953,7 @@ struct CommandRow
 
 const std::vector<CommandRow>& commandRows()
 {
-    const auto cmd = ModifierKeys::commandModifier, shift = ModifierKeys::shiftModifier;
+    const auto cmd = ModifierKeys::commandModifier, shift = ModifierKeys::shiftModifier, alt = ModifierKeys::altModifier;
     static const std::vector<CommandRow> rows
     {
         { cmdNewSong,       "New song",                 "File", KeyPress ('n', cmd, 0),           false, false, "A fresh song, in a tab of its own" },
@@ -1964,39 +1967,52 @@ const std::vector<CommandRow>& commandRows()
         { cmdRedo,          "Redo",                     "Edit", KeyPress ('z', cmd | shift, 0),   true,  true,  "Put back what Undo took away" },
         { cmdDuplicate,     "Duplicate",                "Edit", KeyPress ('d', cmd, 0),           true,  true,  "A copy of the selected clips, straight after them" },
         { cmdDelete,        "Delete",                   "Edit", KeyPress (KeyPress::backspaceKey), true, true,  "Delete the selected clips" },
+        { cmdCut,           "Cut",                      "Edit", KeyPress ('x', cmd, 0),           true,  true,  "Take the selected clips out, to paste them somewhere else" },
+        { cmdCopy,          "Copy",                     "Edit", KeyPress ('c', cmd, 0),           true,  true,  "Keep a copy of the selected clips, to paste them somewhere else" },
+        { cmdPaste,         "Paste",                    "Edit", KeyPress ('v', cmd, 0),           true,  true,  "Put the cut or copied clips at the playhead" },
         { cmdSelectAll,     "Select all",               "Edit", KeyPress ('a', cmd, 0),           true,  true,  "Select every clip" },
         { cmdSplit,         "Split at playhead",        "Edit", KeyPress ('t', cmd, 0),           true,  true,  "Cut the selected clips where the playhead is" },
-        { cmdMuteClip,      "Mute clip",                "Edit", KeyPress ('m'),                   true,  true,  "Silence the selected clips, or let them sound again" },
-        { cmdSplitTool,     "Split tool",               "Edit", KeyPress ('t'),                   true,  true,  "Click a clip to cut it there" },
+        { cmdMuteClip,      "Mute clip",                "Edit", KeyPress ('0'),                   true,  false, "Silence the selected clips, or let them sound again" },
+        { cmdPointer,       "Pointer",                  "Edit", KeyPress ('1'),                   true,  false, "Select, move, trim and fade clips" },
+        { cmdSplitTool,     "Split tool",               "Edit", KeyPress ('4'),                   true,  false, "Click a clip to cut it there" },
         { cmdSnap,          "Snap",                     "Edit", KeyPress ('n'),                   true,  true,  "Moves and cuts snap to the grid" },
 
         { cmdStage,         "Stage",                    "View", KeyPress ('1', cmd, 0),           false, false, "The room: who is playing what" },
         { cmdMixer,         "Mixes",                    "View", KeyPress ('2', cmd, 0),           false, false, "The Main mix, and each player's own mix" },
         { cmdStudio,        "Studio",                   "View", KeyPress ('3', cmd, 0),           false, false, "The song: its tracks, takes and timeline" },
+        { cmdInspector,     "Inspector",                "View", KeyPress ('i'),                   true,  true,  "The panel at the left: everything about the track or clip you clicked last" },
+        { cmdBrowser,       "Browser",                  "View", KeyPress ('b'),                   true,  true,  "The panel at the right: the song's recordings, to drag onto a track" },
         { cmdSongMixer,     "Song mixer",               "View", KeyPress ('x'),                   true,  true,  "A channel strip for every track of the song" },
+        { cmdEditor,        "Editor",                   "View", KeyPress ('e'),                   true,  true,  "The notes of the MIDI clip you opened" },
         { cmdTrackEffects,  "Track effects",            "View", KeyPress ('d'),                   true,  true,  "The effects of the track you clicked last, with their own controls" },
+        { cmdMixerWhole,    "Song mixer",               "View", KeyPress ('x', shift, 0),         true,  true,  "The Song mixer, the whole height of the Studio" },
+        { cmdEditorWhole,   "Editor",                   "View", KeyPress ('e', shift, 0),         true,  true,  "The Editor, the whole height of the Studio" },
+        { cmdEffectsWhole,  "Track effects",            "View", KeyPress ('d', shift, 0),         true,  true,  "Track effects, the whole height of the Studio" },
         { cmdHelpLine,      "Hover help",               "View", KeyPress ('?'),                   false, false, "The line along the bottom that says what is under the pointer" },
         { cmdZoomIn,        "Zoom in",                  "View", KeyPress ('=', cmd, 0),           true,  true,  "" },
         { cmdZoomOut,       "Zoom out",                 "View", KeyPress ('-', cmd, 0),           true,  true,  "" },
         { cmdZoomSel,       "Zoom to selection",        "View", KeyPress ('z'),                   true,  true,  "" },
         { cmdZoomFit,       "Zoom to fit",              "View", KeyPress ('z', shift, 0),         true,  true,  "" },
-        { cmdTaller,        "Taller tracks",            "View", {},                               true,  false, "" },
-        { cmdShorter,       "Shorter tracks",           "View", {},                               true,  false, "" },
+        { cmdTaller,        "Taller tracks",            "View", KeyPress ('=', cmd | alt, 0),     true,  false, "" },
+        { cmdShorter,       "Shorter tracks",           "View", KeyPress ('-', cmd | alt, 0),     true,  false, "" },
         { cmdFollow,        "Follow playhead",          "View", KeyPress ('f'),                   true,  true,  "The view turns the page as the playhead reaches its edge" },
 
-        { cmdAudioTrack,    "New audio track",          "Track", {},                              true,  false, "" },
-        { cmdMidiTrack,     "New MIDI track",           "Track", {},                              true,  false, "" },
+        { cmdMuteTrack,     "Mute track",               "Track", KeyPress ('m'),                  true,  false, "Silence the track you clicked last, or let it sound again. Changes what you hear, not what is recorded" },
+        { cmdSoloTrack,     "Solo track",               "Track", KeyPress ('s'),                  true,  false, "Hear only the track you clicked last (and any other soloed track), or everything again" },
+        { cmdAudioTrack,    "New audio track",          "Track", KeyPress ('t', cmd | shift, 0),  true,  false, "" },
+        { cmdMidiTrack,     "New MIDI track",           "Track", KeyPress ('t', cmd | alt, 0),    true,  false, "" },
         { cmdBus,           "New bus",                  "Track", {},                              true,  false, "A track that other tracks play into, or send to" },
         { cmdFolder,        "New folder",               "Track", {},                              true,  false, "" },
         { cmdMaster,        "Add song master",          "Track", {},                              true,  false, "The last track of the song: everything passes through it" },
 
         { cmdPlay,          "Play / Stop",              "Transport", KeyPress (KeyPress::spaceKey), false, false, "Play or stop the song; stops a recording" },
-        { cmdRecord,        "Record take",              "Transport", KeyPress ('r'),              false, false, "Stage and Mixes: record the whole band as one take. Studio: record the armed tracks" },
+        { cmdRecord,        "Record take",              "Transport", KeyPress ('r'),              false, false, "Stage and Mixes: record the whole band as one take. Studio: what its Record take says, the band or the armed tracks" },
         { cmdToStart,       "Go to start",              "Transport", KeyPress (KeyPress::returnKey), true, true, "" },
         { cmdPrevMarker,    "Previous marker",          "Transport", KeyPress (','),              true,  true,  "" },
         { cmdNextMarker,    "Next marker",              "Transport", KeyPress ('.'),              true,  true,  "" },
+        { cmdAddMarker,     "Add marker...",            "Transport", KeyPress ('m', shift, 0),    true,  false, "A marker where the playhead is" },
         { cmdLoop,          "Loop",                     "Transport", KeyPress ('l'),              true,  true,  "Play the loop range round and round" },
-        { cmdPunch,         "Punch in/out",             "Transport", {},                          true,  false, "Record only inside the punch range" },
+        { cmdPunch,         "Punch in/out",             "Transport", KeyPress ('p', shift, 0),    true,  false, "Record only inside the punch range" },
         { cmdClick,         "Click",                    "Transport", KeyPress ('k'),              false, false, "A click on every beat while the song plays" },
         { cmdTap,           "Tap tempo",                "Transport", KeyPress ('t', shift, 0),    false, false, "Tap in time a few times to set the band's tempo" },
         { cmdPrevScene,     "Previous scene",           "Transport", KeyPress (KeyPress::pageUpKey), false, false, "" },
@@ -2013,6 +2029,7 @@ const std::vector<CommandRow>& commandRows()
 
         { cmdCredits,       "Credits...",               "App", {},                                false, false, "Opens the list of the free models and pictures the room is built from, with their makers and licences" },
         { cmdSettings,      "Settings...",              "App", KeyPress (',', cmd, 0),            false, false, "" },
+        { cmdAppearance,    "Appearance...",            "App", {},                                false, false, "The colours of the Studio's tracks" },
         { cmdAudioSettings, "Audio settings...",        "App", {},                                false, false, "" },
     };
 
@@ -2128,6 +2145,7 @@ MainComponent::MainComponent()
         appItems.addCommandItem (&commands, cmdCredits);   // (after About Live Room, before Settings: P10)
         appItems.addCommandItem (&commands, cmdSettings);
         appItems.addCommandItem (&commands, cmdAudioSettings);
+        appItems.addCommandItem (&commands, cmdAppearance);
         MenuBarModel::setMacMainMenu (this, &appItems);
     }
    #endif
@@ -2338,8 +2356,14 @@ void MainComponent::updateShell()
         const auto seconds = (int64) ((double) recorder.position() / recorder.project().sampleRate());
         const auto counting = recorder.isCountingIn();
         const auto blinkOff = counting && (Time::getMillisecondCounter() / 250) % 2 == 1;   // the count-in blinks twice a second
+        if (! takeWordsFixed)   // (during the count-in the playhead has not reached where the take begins: looked at again until it has)
+        {
+            takeWords = recordingWords();
+            takeWordsFixed = ! counting;
+        }
+
         recordingState.set (blinkOff ? ui::recDim : ui::rec,
-                            recorder.isRecordingBand() ? recorder.recordingTakeName() : String ("Armed tracks"),
+                            takeWords,
                             recorder.currentSong().isNotEmpty() ? recorder.currentSong() : String ("Untitled"),
                             counting ? String ("Count-in") : String (seconds / 60).paddedLeft ('0', 2) + ":" + String (seconds % 60).paddedLeft ('0', 2));
     }
@@ -2352,6 +2376,9 @@ void MainComponent::updateShell()
     {
         recordingState.set (ui::textOff, {}, "Not recording", {}, ui::text3);
     }
+
+    if (! recorder.isRecording())
+        takeWordsFixed = false;
 
     stopButton.setVisible (recording);
 
@@ -2650,6 +2677,74 @@ void MainComponent::recordTake()
     else                                             recordBand->press();              // the whole band, as one take
 }
 
+bool MainComponent::studioKey (const KeyPress& key)
+{
+    // The Studio's keys that the menu bar does itself (Design/05-studio.md section 13): M mutes the track, 0 the clips,
+    // 1 and 4 are the Pointer and Split, S solos, Shift M adds a marker, Shift P is punch, Shift and Option Cmd T new
+    // tracks, Option Cmd = and - track heights. They are looked at before the Studio's view has the key, so that the
+    // key and the menu row do one thing. Not while something is typed into, or a sheet is open: those keys are theirs.
+    if (! studioShown || studioView == nullptr || studioView->sheetOpen() || studioView->textFieldOpen())
+        return false;
+
+    const auto mods = key.getModifiers();
+
+    // T was the split tool; it moved to 4. Plain T does nothing now, and Shift T is Tap tempo, as on every tab.
+    if ((key.getKeyCode() == 't' || key.getKeyCode() == 'T') && ! mods.isCommandDown() && ! mods.isAltDown() && ! mods.isCtrlDown())
+    {
+        if (mods.isShiftDown())
+            commands.invokeDirectly (cmdTap, false);
+
+        return true;
+    }
+
+    if (const auto id = commands.getKeyMappings()->findCommandForKeyPress (key); id != 0)
+        if (auto* row = commandRow (id); row != nullptr && row->studioOnly && ! row->sentAsKey)
+            return commands.invokeDirectly (id, false);
+
+    return false;
+}
+
+String MainComponent::recordingWords()
+{
+    // What the shell says is being recorded (05-studio.md sections 1 and 12): "Take 4 · Band" for a band take; for armed
+    // tracks the one track and its take, "Electric solo, take 4", or "3 tracks". Worked out once the take is running.
+    auto& song = engine.studio();
+
+    if (song.isRecordingBand())
+    {
+        const auto take = song.recordingTakeName();
+        return (take.isNotEmpty() ? take : String ("Take")) + String::fromUTF8 (" \xc2\xb7 ") + "Band";
+    }
+
+    const auto target = song.recordTarget();
+
+    if (target.tracks.size() != 1)
+        return target.tracks.isEmpty() ? String ("Armed tracks") : String (target.tracks.size()) + " tracks";
+
+    // One track: its take is one more than the takes already lying where it records (none there: take 1)
+    const auto name = target.tracks[0];
+    auto takes = 0;
+
+    if (studioView != nullptr)
+    {
+        auto& a = studioView->arrange;
+        const auto at = song.position();
+
+        const studio::TrackRow* armed = nullptr;   // the armed track of that name; else the one armed track that is not a copy
+
+        for (const auto& row : a.rows())
+            if (row.armed && row.wetId == 0 && (armed == nullptr || row.node.getProperty (studio::ids::name).toString() == name))
+                armed = &row;
+
+        if (armed != nullptr)
+            for (const auto& clip : armed->clips)
+                if (clip.start <= at && at < clip.start + clip.length)
+                    takes = jmax (takes, clip.takes.size(), 1);
+    }
+
+    return name + ", take " + String (takes + 1);
+}
+
 bool MainComponent::takesFromPlugin (const KeyPress& key)
 {
     // Escape and the plain keys that run the band on any tab (Play, Record take, Click and the
@@ -2677,6 +2772,9 @@ bool MainComponent::keyPressed (const KeyPress& key)
 
     // The Studio has its own keys (space plays its timeline from where the playhead is); what it has no use
     // for falls through to the keys every tab shares.
+    if (studioKey (key))
+        return true;
+
     if (studioShown && studioView != nullptr && studioView->keyPressed (key))
         return true;
 
@@ -2979,6 +3077,105 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
         return true;
     }
 
+    if (words[0] == "command")   // command <menu row name>: that row of the menu bar, as if chosen there (the driver cannot open a menu)
+    {
+        const auto name = words.joinIntoString (" ", 1);
+
+        for (auto& row : commandRows())
+        {
+            ApplicationCommandInfo info (row.id);
+            getCommandInfo (row.id, info);
+
+            if (String (row.name) == name || info.shortName == name)
+            {
+                if ((info.flags & ApplicationCommandInfo::isDisabled) != 0)
+                    result = "not available now: " + name + "\n";
+                else if (! commands.invokeDirectly (row.id, false))
+                    result = "not done: " + name + "\n";
+
+                return true;
+            }
+        }
+
+        result = "no such row: " + name + "\n";
+        return true;
+    }
+
+    if (words[0] == "commandinfo")   // commandinfo <file.json>: every command as the menu bar shows it now: name, key, available, ticked
+    {
+        Array<var> list;
+
+        for (auto& row : commandRows())
+        {
+            ApplicationCommandInfo info (row.id);
+            getCommandInfo (row.id, info);
+            auto* o = new DynamicObject();
+            o->setProperty ("row", String (row.name));
+            o->setProperty ("name", info.shortName);
+            o->setProperty ("menu", String (row.menu));
+            o->setProperty ("key", row.key.isValid() ? row.key.getTextDescription() : String());
+            o->setProperty ("active", (info.flags & ApplicationCommandInfo::isDisabled) == 0);
+            o->setProperty ("ticked", (info.flags & ApplicationCommandInfo::isTicked) != 0);
+            list.add (var (o));
+        }
+
+        auto* root = new DynamicObject();
+        root->setProperty ("commands", list);
+        root->setProperty ("recording", recordingState.words());
+        root->setProperty ("stop", stopButton.isVisible());
+        root->setProperty ("sign", needsSign->isVisible() ? needsSign->getButtonText() : String());
+        root->setProperty ("signX", needsSign->getX());
+        root->setProperty ("signRight", needsSign->getRight());
+        root->setProperty ("clockX", recordingState.getX());
+        root->setProperty ("clockRight", recordingState.getRight());
+        root->setProperty ("shellY", needsSign->getY());
+        root->setProperty ("studio", studioShown);
+        root->setProperty ("mixer", mixerShown);
+        root->setProperty ("appearance", appearanceWindow != nullptr);
+        File (words[1]).replaceWithText (JSON::toString (var (root)));
+        return true;
+    }
+
+    if (words[0] == "windowshot")   // windowshot <file.png>: the whole window, shell strip included
+    {
+        const auto image = createComponentSnapshot (getLocalBounds(), true, 1.0f);
+        File (words[1]).deleteFile();
+        FileOutputStream out { File (words[1]) };
+        PNGImageFormat().writeImageToStream (image, out);
+        return true;
+    }
+
+    if (words[0] == "appearance")   // appearance open | close | shot <file.png> | click <x> <y> (in the page)
+    {
+        if (words[1] == "open")
+            showAppearance();
+        else if (words[1] == "close" && appearanceWindow != nullptr)
+            delete appearanceWindow.getComponent();
+        else if (appearanceWindow == nullptr || appearanceWindow->getContentComponent() == nullptr)
+            result = "Appearance is not open\n";
+        else if (auto* page = appearanceWindow->getContentComponent(); words[1] == "shot")
+        {
+            const auto image = page->createComponentSnapshot (page->getLocalBounds(), true, 1.0f);
+            File (words[2]).deleteFile();
+            FileOutputStream out { File (words[2]) };
+            PNGImageFormat().writeImageToStream (image, out);
+        }
+        else if (words[1] == "click")
+        {
+            const Point<float> at ((float) words[2].getIntValue(), (float) words[3].getIntValue());
+            auto* under = page->getComponentAt (at.toInt());
+            under = under != nullptr ? under : page;
+            const auto local = under->getLocalPoint (page, at);
+            const auto now = Time::getCurrentTime();
+            const auto event = [&] (ModifierKeys mods) { return MouseEvent (Desktop::getInstance().getMainMouseSource(), local, mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                                                            under, under, now, local, now, 1, false); };
+            under->mouseDown (event (ModifierKeys::leftButtonModifier));
+            under->mouseUp (event ({}));
+        }
+
+        return true;
+    }
+
     if (words[0] == "windowkey")   // windowkey <key description>: a key as the window gets it (the tab first, then the keys every tab shares)
     {
         const auto key = KeyPress::createFromDescription (words.joinIntoString (" ", 1));
@@ -2995,6 +3192,13 @@ String MainComponent::testMixer (const StringArray& words)
 
     if (words[0] == "windowdump" && testWindow (words, result))   // (reads the window as it is, without showing the Mixes tab first)
         return result;
+
+    if (words[0] == "window")   // window <verb> ...: the words every tab shares, on the tab that is showing (the Studio too)
+    {
+        StringArray rest (words);
+        rest.remove (0);
+        return testWindow (rest, result) ? result : "no such window word: " + rest[0] + "\n";
+    }
 
     if (! mixerShown)
         showMixer (true, 0);
@@ -3083,6 +3287,28 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmdTrackEffects:   ticked = studioShown && studioView != nullptr && studioView->effects.isVisible(); active = studioShown && studioView != nullptr && studioView->effects.available(); break;
         case cmdSongMixer:      ticked = studioShown && studioView != nullptr && studioView->mixer.isVisible(); break;
         case cmdClick:          ticked = engine.transport.clickOn.load(); break;
+        case cmdInspector:      ticked = studioShown && studioView != nullptr && studioView->inspectorShown(); break;
+        case cmdBrowser:        ticked = studioShown && studioView != nullptr && studioView->browserShown(); break;
+        case cmdEffectsWhole:   active = studioShown && studioView != nullptr && studioView->effects.available(); break;
+        case cmdPointer:        ticked = studioShown && studioView != nullptr && ! studioView->arrange.splitTool; break;
+        case cmdSplitTool:      ticked = studioShown && studioView != nullptr && studioView->arrange.splitTool; break;
+        case cmdSnap:           ticked = studioShown && studioView != nullptr && studioView->arrange.snapOn; break;
+        case cmdFollow:         ticked = studioShown && studioView != nullptr && studioView->arrange.follow; break;
+        case cmdPaste:          active = active && studioView != nullptr && studioView->arrange.canPaste(); break;
+        case cmdAddMarker:      active = active && ! recording; break;
+        case cmdMuteTrack:
+        case cmdSoloTrack:
+        {
+            // (ticked while the track clicked last is muted, or soloed; its name in the menu)
+            if (studioShown && studioView != nullptr)
+                if (const auto track = song.project().trackWithId (studioView->arrange.selectedTrack); track.isValid())
+                {
+                    ticked = (bool) track.getProperty (id == cmdMuteTrack ? studio::ids::mute : studio::ids::solo, false);
+                    name << ": " << track.getProperty (studio::ids::name).toString();
+                }
+
+            break;
+        }
         case cmdRecord:         name = recording ? "Stop recording" : "Record take"; break;
         case cmdMaster:         active = active && ! song.project().masterTrack().isValid(); break;
         case cmdAudioTrack:
@@ -3163,19 +3389,27 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
     }
     else if (name == "Edit")
     {
-        add ({ cmdUndo, cmdRedo, 0, cmdDuplicate, cmdDelete, cmdSelectAll, 0, cmdSplit, cmdMuteClip, 0, cmdSplitTool, cmdSnap });
+        add ({ cmdUndo, cmdRedo, 0, cmdCut, cmdCopy, cmdPaste, cmdDuplicate, cmdDelete, cmdSelectAll, 0, cmdSplit, cmdMuteClip, 0, cmdPointer, cmdSplitTool, cmdSnap });
     }
     else if (name == "View")
     {
-        add ({ cmdStage, cmdMixer, cmdStudio, 0, cmdSongMixer, cmdTrackEffects, cmdHelpLine, 0, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, 0, cmdFollow });
+        add ({ cmdStage, cmdMixer, cmdStudio, 0, cmdInspector, cmdBrowser, 0, cmdSongMixer, cmdEditor, cmdTrackEffects });
+
+        PopupMenu whole;   // the lower zone at the whole height of the Studio (Shift X, E, D)
+
+        for (const auto id : { cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole })
+            whole.addCommandItem (&commands, id);
+
+        menu.addSubMenu ("Whole height", whole, studioShown);
+        add ({ cmdHelpLine, 0, cmdZoomIn, cmdZoomOut, cmdZoomSel, cmdZoomFit, cmdTaller, cmdShorter, 0, cmdFollow });
     }
     else if (name == "Track")
     {
-        add ({ cmdAudioTrack, cmdMidiTrack, cmdBus, cmdFolder, cmdMaster });
+        add ({ cmdMuteTrack, cmdSoloTrack, 0, cmdAudioTrack, cmdMidiTrack, cmdBus, cmdFolder, cmdMaster });
     }
     else if (name == "Transport")
     {
-        add ({ cmdPlay, cmdRecord, 0, cmdToStart, cmdPrevMarker, cmdNextMarker, 0, cmdLoop, cmdPunch, cmdClick });
+        add ({ cmdPlay, cmdRecord, 0, cmdToStart, cmdPrevMarker, cmdNextMarker, cmdAddMarker, 0, cmdLoop, cmdPunch, cmdClick });
 
         PopupMenu countIn;
 
@@ -3271,6 +3505,46 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdMixer:          showMixer (true); break;
         case cmdStudio:         showStudio(); break;
         case cmdHelpLine:       setHelpShown (! helpShown); break;
+        case cmdAppearance:     showAppearance(); break;
+        case cmdMuteClip:       studioTab_().arrange.toggleMuteSelected(); break;
+        case cmdPointer:
+        case cmdSplitTool:
+        {
+            auto& a = studioTab_().arrange;
+            a.splitTool = id == cmdSplitTool;
+
+            if (a.onChange != nullptr)
+                a.onChange (studio::Arrange::view);
+
+            break;
+        }
+        case cmdMuteTrack:
+        case cmdSoloTrack:
+        {
+            // the track clicked last (its header, or a clip on it). Through the one door a take leaves open: what is heard changes, never what is recorded
+            auto& a = studioTab_().arrange;
+            const auto& property = id == cmdMuteTrack ? studio::ids::mute : studio::ids::solo;
+            const auto track = song.project().trackWithId (a.selectedTrack);
+
+            if (! track.isValid())
+                a.say (id == cmdMuteTrack ? "Click a track first: M then mutes it, and 0 mutes the selected clips."
+                                          : "Click a track first: S then solos it.");
+            else
+                a.setTrackMix (a.selectedTrack, property, ! (bool) track.getProperty (property, false));
+
+            break;
+        }
+        case cmdAddMarker:
+        {
+            auto& a = studioTab_().arrange;
+
+            if (a.locked() || a.askName == nullptr)
+                break;
+
+            const auto at = a.daw.position();
+            a.askName ("New marker", "Marker " + String (a.markers().size() + 1), [&a, at] (const String& markerName) { a.addMarker (at, markerName); });
+            break;
+        }
         case cmdTaller:         studioTab_().arrange.setHeightScale (studioTab_().arrange.heightScale * 1.25); break;
         case cmdShorter:        studioTab_().arrange.setHeightScale (studioTab_().arrange.heightScale / 1.25); break;
 
@@ -3390,10 +3664,11 @@ void MainComponent::pinPanel (const String& name)
 void MainComponent::showSettingsMenu()
 {
     // The things that are set up once, or only looked at when something is wrong, kept out of the way of playing.
-    enum { audio = 1, phones, stems, recordings, rescan, midi, wavFiles, secondBase = 100 };
+    enum { audio = 1, phones, stems, recordings, rescan, midi, wavFiles, appearance, secondBase = 100 };
 
     PopupMenu menu;
     menu.addItem (audio, "Audio settings...");
+    menu.addItem (appearance, "Appearance...");
 
     // A second audio device to listen to beside the interface: a drum module that sends its own sound over USB.
     PopupMenu secondMenu;
@@ -3423,6 +3698,7 @@ void MainComponent::showSettingsMenu()
         if (result == secondBase)      engine.setSecondInput ({});
         else if (result > secondBase)  engine.setSecondInput (secondChoices[result - secondBase - 1]);
         else if (result == audio)      showAudioSettings();
+        else if (result == appearance) showAppearance();
         else if (result == phones)     showPhones();
         else if (result == midi)       showMidi();
         else if (result == rescan)     engine.startScan();
@@ -3438,6 +3714,30 @@ void MainComponent::showSettingsMenu()
             engine.recordingsFolder().revealToUser();
         }
     });
+}
+
+void MainComponent::showAppearance()
+{
+    // Settings > Appearance (Design/06-studio-lower.md section 7): what the Studio's tracks are coloured by, and the
+    // scheme. A window of its own, kept open beside the Studio so the change is seen as it is made; no Done.
+    if (appearanceWindow != nullptr)
+    {
+        appearanceWindow->toFront (true);
+        return;
+    }
+
+    auto page = studio::makeSettingsCard (studioTab_().arrange, nullptr);
+    ui::setHelp (*page, "Appearance", "The colours of the Studio's tracks. A change shows at once and is kept");
+
+    DialogWindow::LaunchOptions options;
+    options.content.setOwned (page.release());
+    options.dialogTitle = "Appearance";
+    options.dialogBackgroundColour = ui::bg2;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.componentToCentreAround = this;
+    appearanceWindow = options.launchAsync();
 }
 
 void MainComponent::showAudioSettings()
