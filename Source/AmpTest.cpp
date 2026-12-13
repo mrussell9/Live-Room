@@ -292,8 +292,73 @@ var costOf (Library& library, const String& ampId, const String& cabId, int inst
 }
 }
 
+/*  What measuring files gives, and nothing else (docs/nam-plan.md 5d 15b; Tests/amp_cost.py): asked for with the
+    environment's LIVEROOM_AMP_MEASURE, a list of .nam files with | between them ("none": no file; with
+    LIVEROOM_AMP_MEASURE_ALONE the reference is timed by itself first, as after a launch). The library is the one in
+    `folder`, kept from one run to the next: the test runs this as it comes, then held to the slow cores
+    (`taskpolicy -b`) on the same folder, then as it comes again. Each file is added as a player adds it (the first
+    run lists it and writes the index; later runs find it there) and then measured once more for the figures of
+    this run. The thread is left as the app starts it: the measurement raises itself, as it does on the loader. */
+static String measureFiles (const File& folder, const File& report, const StringArray& files)
+{
+    auto root = new DynamicObject();
+    const var keep (root);
+    Library library (folder.getChildFile ("library"));
+    root->setProperty ("mac", Library::macModel());
+    root->setProperty ("referenceAtStart", library.reference());
+
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_AMP_MEASURE_ALONE", {}).isNotEmpty())
+    {
+        // (as the loader does a little after launch: the reference by itself, and kept if it is the lowest yet)
+        const auto alone = Library::referenceAloneNow();
+        root->setProperty ("referenceAlone", alone);
+        library.referenceSeen (alone);
+        root->setProperty ("referenceAfterAlone", library.reference());
+    }
+
+    Array<var> list;
+
+    for (const auto& path : files)
+    {
+        if (! File::isAbsolutePath (path))   // ("none": no file, the reference alone)
+            continue;
+
+        const File file (path);
+        auto o = new DynamicObject();
+        o->setProperty ("file", file.getFileName());
+        const auto added = library.addNow (file, {});
+        o->setProperty ("added", added.ok);
+        o->setProperty ("error", added.error);
+        o->setProperty ("addedCounts", added.costPercent);
+        const auto m = library.measureNow (file, false);
+        o->setProperty ("ok", m.ok);
+        o->setProperty ("timed", m.timed);
+        o->setProperty ("beside", m.beside);
+        o->setProperty ("counts", m.counts);
+        o->setProperty ("seconds", m.seconds);
+        o->setProperty ("referenceThen", m.reference);
+
+        if (const auto listed = library.find (added.sound.id))
+        {
+            o->setProperty ("listedCounts", listed->cost);
+            o->setProperty ("listedTimed", listed->timed);
+            o->setProperty ("listedBeside", listed->beside);
+        }
+
+        list.add (var (o));
+    }
+
+    root->setProperty ("files", list);
+    root->setProperty ("reference", library.reference());
+    root->setProperty ("index", library.folder().getChildFile ("index.xml").loadFileAsString());
+    return report.replaceWithText (JSON::toString (keep)) ? String() : String ("the report could not be written");
+}
+
 String runOfflineTests (const File& folder, const File& report)
 {
+    if (const auto list = SystemStats::getEnvironmentVariable ("LIVEROOM_AMP_MEASURE", {}); list.isNotEmpty())
+        return measureFiles (folder, report, StringArray::fromTokens (list, "|", ""));
+
     // (as the audio thread would run it: on the fast cores)
     pthread_set_qos_class_self_np (QOS_CLASS_USER_INTERACTIVE, 0);
     const auto previousLogger = malloc_logger;
@@ -2770,25 +2835,104 @@ String runOfflineTests (const File& folder, const File& report)
                 library.pedalFolder().getChildFile (hugeId + ".nam").deleteFile();
             }
 
-            // The index says how its costs were measured: "2". One that says anything else, or nothing, has figures
-            // made another way: they are not used (the files count as unmeasured until the loader has measured them
-            // again, which a run with no message loop never does).
+            // The index says how its costs were measured: "3" (docs/nam-plan.md 5d 15b), on which model of Mac, and
+            // what this Mac's reference is. One that says anything else, or nothing, has figures made another way,
+            // and one from another model of Mac has another Mac's: they are not used (the files count as unmeasured
+            // until the loader has measured them again, which a run with no message loop never does).
             {
                 const auto ampsIndex = library.folder().getChildFile ("index.xml"), pedalsIndex = library.pedalFolder().getChildFile ("index.xml");
                 const auto ampsText = ampsIndex.loadFileAsString(), pedalsText = pedalsIndex.loadFileAsString();
-                m->setProperty ("indexesMarked", ampsText.contains ("<Amps measured=\"2\">") && pedalsText.contains ("<Pedals measured=\"2\">"));
+                const auto mac = Library::macModel();
+                const auto ampsMark = "<Amps measured=\"3\" mac=\"" + mac + "\" reference=\"", pedalsMark = "<Pedals measured=\"3\" mac=\"" + mac + "\">";
+                m->setProperty ("mac", mac);
+                m->setProperty ("indexesMarked", ampsText.contains (ampsMark) && pedalsText.contains (pedalsMark));
+                m->setProperty ("reference", library.reference());
+                m->setProperty ("ampsRoot", ampsText.fromFirstOccurrenceOf ("<Amps", true, false).upToFirstOccurrenceOf (">", true, false));
+                const auto figuresOf = [] (const Library& from, const String& ampId, const String& pedalId)
+                {
+                    Array<var> f;
+
+                    if (const auto s = from.find (ampId))          { f.add (s->cost); f.add (s->timed); f.add (s->beside); }
+                    if (const auto p = from.findPedal (pedalId))   { f.add (p->cost); f.add (p->timed); f.add (p->beside); }
+
+                    return f;
+                };
                 {
                     Library same (library.folder());
                     m->setProperty ("markedAmpCost", same.find (a2) ? same.find (a2)->cost : -1.0);
                     m->setProperty ("markedPedalCost", same.findPedal (pa) ? same.findPedal (pa)->cost : -1.0);
+                    m->setProperty ("markedReference", same.reference());
+                    m->setProperty ("markedFigures", figuresOf (same, a2, pa));   // (what counts, as timed, beside: the sound's, the pedal's)
+
+                    // What counts is the file's figure times this Mac's reference over the reference's beside it,
+                    // for every sound and pedal there is (never more than its own figure).
+                    auto worst = 0.0;
+                    auto counted = 0;
+
+                    const auto weigh = [&] (double cost, double timed, double beside)
+                    {
+                        if (timed > 0.0 && beside > 0.0)
+                        {
+                            const auto share = jmin (1.0, same.reference() / beside);
+                            worst = jmax (worst, std::abs (cost - jmax (0.01, timed * share)));
+                            ++counted;
+                        }
+                    };
+
+                    for (const auto& s : same.sounds (false))   weigh (s.cost, s.timed, s.beside);
+                    for (const auto& p : same.pedals())         weigh (p.cost, p.timed, p.beside);
+
+                    m->setProperty ("countedBySum", worst);
+                    m->setProperty ("countedFiles", counted);
+
+                    // A lower reference lowers every count at once, with nothing measured, and writes nothing but
+                    // the one number. A higher one changes nothing and writes nothing.
+                    same.referenceSeen (same.reference() * 2.0);
+                    m->setProperty ("higherKept", same.reference());
+                    m->setProperty ("higherWroteNothing", ampsIndex.loadFileAsString() == ampsText && pedalsIndex.loadFileAsString() == pedalsText);
+                    same.referenceSeen (same.reference() * 0.5);
+                    m->setProperty ("lowerKept", same.reference());
+                    m->setProperty ("lowerFigures", figuresOf (same, a2, pa));
+                    const auto after = ampsIndex.loadFileAsString();
+                    const auto rootOf = [] (const String& text) { return text.fromFirstOccurrenceOf ("<Amps", true, false).upToFirstOccurrenceOf (">", true, false); };
+                    m->setProperty ("lowerRoot", rootOf (after));
+                    m->setProperty ("lowerWroteOnlyTheNumber", after != ampsText && after.replace (rootOf (after), rootOf (ampsText)) == ampsText
+                                                                  && rootOf (after).upToFirstOccurrenceOf ("reference=", true, false) == rootOf (ampsText).upToFirstOccurrenceOf ("reference=", true, false)
+                                                                  && pedalsIndex.loadFileAsString() == pedalsText);
+                    {
+                        Library reread (library.folder());
+                        m->setProperty ("lowerReadBack", reread.reference());
+                        m->setProperty ("lowerReadBackFigures", figuresOf (reread, a2, pa));
+                    }
+                    ampsIndex.replaceWithText (ampsText);
                 }
-                ampsIndex.replaceWithText (ampsText.replace ("<Amps measured=\"2\">", "<Amps>"));
-                pedalsIndex.replaceWithText (pedalsText.replace ("<Pedals measured=\"2\">", "<Pedals measured=\"1\">"));
+                // (the mark of the way before: "2")
+                ampsIndex.replaceWithText (ampsText.replace ("<Amps measured=\"3\"", "<Amps measured=\"2\""));
+                pedalsIndex.replaceWithText (pedalsText.replace ("<Pedals measured=\"3\"", "<Pedals measured=\"2\""));
                 {
                     Library old (library.folder());
                     m->setProperty ("unmarkedAmpCost", old.find (a2) ? old.find (a2)->cost : -1.0);
                     m->setProperty ("unmarkedPedalCost", old.findPedal (pa) ? old.findPedal (pa)->cost : -1.0);
+                    m->setProperty ("unmarkedReference", old.reference());
                     m->setProperty ("unmarkedListed", old.find (a2).has_value() && old.findPedal (pa).has_value() && old.findPedal (pa)->look.name == "Green Drive");
+                }
+                // (no mark at all)
+                ampsIndex.replaceWithText (ampsText.replace ("<Amps measured=\"3\"", "<Amps"));
+                pedalsIndex.replaceWithText (pedalsText.replace ("<Pedals measured=\"3\"", "<Pedals"));
+                {
+                    Library old (library.folder());
+                    m->setProperty ("noMarkAmpCost", old.find (a2) ? old.find (a2)->cost : -1.0);
+                    m->setProperty ("noMarkPedalCost", old.findPedal (pa) ? old.findPedal (pa)->cost : -1.0);
+                }
+                // (another model of Mac)
+                ampsIndex.replaceWithText (ampsText.replace ("mac=\"" + mac + "\"", "mac=\"Elsewhere1,1\""));
+                pedalsIndex.replaceWithText (pedalsText.replace ("mac=\"" + mac + "\"", "mac=\"Elsewhere1,1\""));
+                {
+                    Library other (library.folder());
+                    m->setProperty ("otherMacAmpCost", other.find (a2) ? other.find (a2)->cost : -1.0);
+                    m->setProperty ("otherMacPedalCost", other.findPedal (pa) ? other.findPedal (pa)->cost : -1.0);
+                    m->setProperty ("otherMacReference", other.reference());
+                    m->setProperty ("otherMacListed", other.find (a2).has_value() && other.findPedal (pa).has_value() && other.findPedal (pa)->look.name == "Green Drive");
                 }
                 ampsIndex.replaceWithText (ampsText);
                 pedalsIndex.replaceWithText (pedalsText);
@@ -2797,17 +2941,22 @@ String runOfflineTests (const File& folder, const File& report)
             // What a file costs, measured five times over (deleted and added again each time; this thread is already
             // on a fast core and hot, so this says less than Tests/amp_band.py's, which measures from the loader).
             {
-                Array<var> costs;
+                Array<var> costs, timed, beside;
 
                 for (int i = 0; i < 5; ++i)
                 {
                     const auto oncemore = library.addPedalNow (fileOf ("measured"), look ("Measured again", ""));
-                    costs.add (oncemore.pedal.cost);
+                    costs.add (oncemore.pedal.cost);   // (what counts)
+                    timed.add (oncemore.pedal.timed);
+                    beside.add (oncemore.pedal.beside);
                     library.removePedal (oncemore.pedal.id);
                     Thread::sleep (120);
                 }
 
                 m->setProperty ("costsOfOneFile", costs);
+                m->setProperty ("timedOfOneFile", timed);
+                m->setProperty ("besideOfOneFile", beside);
+                m->setProperty ("referenceAfterFive", library.reference());
             }
 
             // A saved pedal whose copy in Live Room's folder is damaged, or gone, and the same file added again: the

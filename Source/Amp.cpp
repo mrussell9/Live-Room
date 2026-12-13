@@ -4,6 +4,7 @@
 
 #include <CommonCrypto/CommonDigest.h>
 #include <pthread/qos.h>
+#include <sys/sysctl.h>
 #include <deque>
 #include <filesystem>
 #include <mutex>
@@ -39,10 +40,27 @@ std::atomic<int> modelsAliveNow { 0 };
 // smallest files cost a few thousandths of a percent, which two figures would write as 0.00.
 constexpr double leastCost = 0.01;
 
-/*  How the costs in an index were measured (docs/nam-plan.md 5d 15): "2" is costPercentOf as it now is, the lowest
-    of sixteen windows of 10 ms. An index that says anything else, or nothing, holds figures made another way (the
-    first way read up to three times too high): they are not used, and each file is measured again after launch. */
-constexpr const char* costsMeasuredAs = "2";
+/*  How the costs in an index were measured (docs/nam-plan.md 5d 15 and 15b): "3" is costPercentOf as it now is,
+    the lowest of sixteen windows, with the figure of the reference work from that same window kept beside it
+    (`cost` and `beside`). An index that says anything else, or nothing, holds figures made another way ("2" had
+    no reference beside them, and a file added while the Mac was slowed stood at twice its cost for good; the first
+    way read up to three times too high): they are not used, and each file is measured again after launch. The
+    same for an index written on another model of Mac. THE REFERENCE WORK (referenceShape, below) IS NEVER CHANGED
+    WITHOUT CHANGING THIS MARK. */
+constexpr const char* costsMeasuredAs = "3";
+
+/*  What a file counts (5d 15b, 5): its own figure times this Mac's reference over the reference's figure in the
+    same window, no less than leastCost. With no reference known, or none beside it, as it was timed. A reference
+    seen beside the file that is lower than the one kept is the one kept from then on (Library::lowerReference), so
+    the share is never over 1. */
+double countedOf (double timed, double beside, double macReference)
+{
+    if (timed <= 0.0)
+        return 0.0;
+
+    const auto share = beside > 0.0 && macReference > 0.0 ? jmin (1.0, macReference / beside) : 1.0;
+    return jmax (leastCost, timed * share);
+}
 
 std::atomic<int> qualityNow { (int) Quality::full };
 File presetDir;   // (message thread: set when the library is made)
@@ -166,9 +184,11 @@ bool everyKindPlaysLive (const nlohmann::json& j, std::string& kind, int depth =
     return true;
 }
 
-/*  Reads a .nam and sizes it for pieces of pieceSize at 48 kHz, warmed up. Loader thread (or a test's own thread):
-    it reads a file, allocates and takes milliseconds. */
-Loaded loadNam (const File& file, bool lite)
+/*  Builds a model and sizes it for pieces of pieceSize at 48 kHz, warmed up. `get (data, options)` is Core's
+    get_dsp on a file (loadNam) or on numbers made in the code (the reference work, below): everything after it is
+    one path. Loader thread (or a test's own thread): it allocates and takes milliseconds. */
+template <typename Get>
+Loaded loadNamWith (Get&& get, bool lite)
 {
     Loaded result;
 
@@ -177,7 +197,7 @@ Loaded loadNam (const File& file, bool lite)
         nam::dspData data;
         nam::DspLoadOptions options;
         options.prewarm = false;   // (warmed once, below, at the size it will run at)
-        auto dsp = nam::get_dsp (std::filesystem::path (file.getFullPathName().toStdString()), data, options);
+        auto dsp = get (data, options);
 
         if (dsp == nullptr)
         {
@@ -237,6 +257,101 @@ Loaded loadNam (const File& file, bool lite)
     return result;
 }
 
+/*  Reads a .nam (loadNamWith). It reads a file: loader thread, or a test's own. */
+Loaded loadNam (const File& file, bool lite)
+{
+    return loadNamWith ([&file] (nam::dspData& data, const nam::DspLoadOptions& options)
+                        { return nam::get_dsp (std::filesystem::path (file.getFullPathName().toStdString()), data, options); }, lite);
+}
+
+/*  THE REFERENCE WORK (docs/nam-plan.md 5d 15b, 1): what a file's time is kept beside. Two small models with their
+    numbers made here, built by Core through the path every file takes (loadNamWith) and run one after the other on
+    the piece the file was given: a WaveNet of the kind shared before 2026 in its smallest published shape ("nano":
+    4 and 2 channels) and one in the next ("feather": 8 and 4), Tanh. About 10 and 17 microseconds a piece of 64 on
+    the Mac this was written on.
+
+    Why two: held to the slow cores (`taskpolicy -b`; a program of its own, the made-up files of Tests/amp_models.py)
+    the kinds of file did not slow alike. The current kind of amp sound (A2, either size), the nano shape and an
+    LSTM slowed by one factor; the wider shapes of the older kind (feather, lite, standard) by 0.86 to 0.90 of it.
+    Beside a reference of the first sort the second counted 10 to 16 % low, beside one of the second sort the first
+    counted 11 to 13 % high. Beside one of each, each is within about 7 %. (In Low Power Mode every kind of work was
+    slowed alike, twice, and any reference would do.)
+
+    The numbers come from a generator of this file's own with a fixed start, so they are the same on every Mac and
+    in every build. NEVER CHANGED WITHOUT CHANGING costsMeasuredAs: every `beside` in every index was timed against
+    exactly this. */
+static nlohmann::json referenceShape (int first, int second, uint32 seed)
+{
+    const std::vector<int> early { 1, 2, 4, 8, 16, 32, 64 }, late { 128, 256, 512, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512 };
+    std::vector<float> weights;
+    auto state = seed;
+
+    const auto array = [&weights, &state] (int inputs, int channels, int head, const std::vector<int>& dilations, bool headBias)
+    {
+        const auto count = inputs * channels + (int) dilations.size() * ((channels * channels * 3 + channels) + channels + (channels * channels + channels))
+                         + channels * head + (headBias ? head : 0);
+        const auto size = 0.6f / std::sqrt ((float) channels);
+
+        for (int i = 0; i < count; ++i)
+        {
+            state = state * 1664525u + 1013904223u;
+            weights.push_back (size * ((float) (state >> 8) / 8388608.0f - 1.0f));
+        }
+
+        return nlohmann::json { { "input_size", inputs }, { "condition_size", 1 }, { "head_size", head }, { "channels", channels }, { "kernel_size", 3 },
+                                { "dilations", dilations }, { "activation", "Tanh" }, { "gated", false }, { "head_bias", headBias } };
+    };
+
+    auto layers = nlohmann::json::array();
+    layers.push_back (array (1, first, second, early, false));
+    layers.push_back (array (first, second, 1, late, true));
+    weights.push_back (0.3f);   // (the head's scale)
+
+    return { { "version", "0.5.4" }, { "architecture", "WaveNet" }, { "sample_rate", 48000 },
+             { "config", { { "layers", layers }, { "head", nullptr }, { "head_scale", 0.3 } } },
+             { "weights", weights }, { "metadata", { { "loudness", -20.0 }, { "gain", 0.5 } } } };
+}
+
+/*  One for each thread that measures (the loader's; a command-line check's own): a model has a memory, and two
+    threads never share one. Built the first time that thread measures. Should Core ever refuse the shapes above,
+    there is no reference: `beside` is then 0 and a file counts as it was timed. */
+struct ReferenceWork
+{
+    std::unique_ptr<nam::DSP> small, wide;
+
+    ReferenceWork()
+    {
+        const auto build = [] (int first, int second, uint32 seed)
+        {
+            const auto shape = referenceShape (first, second, seed);
+            return loadNamWith ([&shape] (nam::dspData& data, const nam::DspLoadOptions& options) { return nam::get_dsp (shape, data, options); }, false).dsp;
+        };
+
+        small = build (4, 2, 0x51ed270bu);
+        wide = build (8, 4, 0x2545f491u);
+
+        if (small == nullptr || wide == nullptr)
+        {
+            small.reset();
+            wide.reset();
+        }
+    }
+
+    bool there() const   { return small != nullptr; }
+
+    void process (float** in, float** out) noexcept
+    {
+        small->process (in, out, pieceSize);
+        wide->process (in, out, pieceSize);
+    }
+};
+
+static ReferenceWork& referenceHere()
+{
+    static thread_local ReferenceWork work;
+    return work;
+}
+
 float loudnessGainOf (nam::DSP& dsp)
 {
     // (a figure that is not a number would make every sample after the model not a number: as if it had none)
@@ -247,9 +362,16 @@ float loudnessGainOf (nam::DSP& dsp)
 }
 
 /*  What one of this model costs, as a share of real time at 48 kHz in pieces of 64 (docs/nam-plan.md 5d 15, "The
-    band's room"). Noise goes through it flat out for sixteen windows, each at least 10 ms and at least 32 pieces; a
-    window's figure is its time inside `process` divided by its pieces, and THE LOWEST WINDOW is the cost. About a
-    sixth of a second for any file that can be played.
+    band's room"), AND WHAT THE REFERENCE WORK COST IN THE SAME WINDOW (5d 15b). Noise goes through the file flat
+    out for sixteen windows; after each piece of the file the reference is given the same piece. A window lasts
+    until the file has had 10 ms, or the two together 20 ms, and at least 32 pieces. A window's figure is its time
+    inside the file's `process` divided by its pieces; THE LOWEST WINDOW is the cost, and `beside` is the
+    reference's figure from that window and no other (on a core whose speed is moving, two lowest figures from
+    different windows do not belong together). A third of a second at most for any file that can be played.
+
+    Why the reference: whatever slows this thread slows both. A Mac on battery in Low Power Mode runs every thread
+    but the audio thread's at half speed, and a file measured there read twice its cost; kept beside the
+    reference's figure, what counts is the same (countedOf).
 
     Why so long: whatever thread asks (the loader is a low-priority thread that has been asleep) is raised to the
     fast cores here, and it takes longer than a few milliseconds to get there and for the core to come up to speed.
@@ -258,39 +380,51 @@ float loudnessGainOf (nam::DSP& dsp)
     it longer and nothing makes it shorter, so the lowest is what the file costs on a fast core with nothing in its
     way, on a quiet Mac and beside a band alike.
 
-    `finite` says whether everything that came out was a number. A model far beyond anything playable is not
-    measured to the end: this runs on a fast core while the band may be playing, and the loader has other amps'
-    sounds to load and free behind it. Once a quarter of a second has gone and the mean so far is over half of real
-    time, that mean is returned. */
-double costPercentOf (nam::DSP& dsp, bool& finite)
+    `finite` says whether everything that came out of the file was a number. A model far beyond anything playable
+    is not measured to the end: this runs on a fast core while the band may be playing, and the loader has other
+    amps' sounds to load and free behind it. Once a quarter of a second of the file's own time has gone and the
+    mean so far is over half of real time, the means so far are returned. */
+struct Timed { double percent = 0.0, beside = 0.0; };
+
+Timed costPercentOf (nam::DSP& dsp, bool& finite)
 {
     // (measured as the audio thread would run it, on the fast cores, whatever thread asks: the loader is a low
     //  priority thread, which macOS keeps on the slow cores, where the same sound costs twice as much)
     auto* raised = pthread_override_qos_class_start_np (pthread_self(), QOS_CLASS_USER_INTERACTIVE, 0);
     const ScopeGuard lower { [raised] { if (raised != nullptr) pthread_override_qos_class_end_np (raised); } };
+    auto& reference = referenceHere();
+    const auto withReference = reference.there();
     finite = true;
-    float in[pieceSize], out[pieceSize];
+    float in[pieceSize], out[pieceSize], aside[pieceSize];
     float* inP = in;
     float* outP = out;
+    float* asideP = aside;
     Random random (7);
     constexpr auto windows = 16, leastPieces = 32;
     constexpr auto windowSeconds = 0.010, pieceSeconds = pieceSize / modelRate;
-    auto best = 1.0e9, spentInAll = 0.0;
+    auto best = 1.0e9, bestBeside = 0.0, spentInAll = 0.0, besideInAll = 0.0;
     auto piecesInAll = 0;
 
     for (int w = 0; w < windows; ++w)
     {
-        auto spent = 0.0;
+        auto spent = 0.0, beside = 0.0;
         auto pieces = 0;
 
-        while (spent < windowSeconds || pieces < leastPieces)
+        while ((spent < windowSeconds && spent + beside < 2.0 * windowSeconds) || pieces < leastPieces)
         {
             for (auto& x : in)
                 x = (random.nextFloat() - 0.5f) * 0.2f;
 
             const auto t0 = Time::getHighResolutionTicks();
             dsp.process (&inP, &outP, pieceSize);
-            spent += Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - t0);
+            const auto t1 = Time::getHighResolutionTicks();
+
+            if (withReference)
+                reference.process (&inP, &asideP);
+
+            const auto t2 = Time::getHighResolutionTicks();
+            spent += Time::highResolutionTicksToSeconds (t1 - t0);
+            beside += Time::highResolutionTicksToSeconds (t2 - t1);
             ++pieces;
 
             for (auto y : out)
@@ -298,12 +432,59 @@ double costPercentOf (nam::DSP& dsp, bool& finite)
 
             // (a quarter of a second gone and slower than half of real time: four times what is allowed, at least)
             if (const auto mean = (spentInAll + spent) / (piecesInAll + pieces); spentInAll + spent > 0.25 && mean > 0.5 * pieceSeconds)
-                return 100.0 * mean / pieceSeconds;
+                return { 100.0 * mean / pieceSeconds, withReference ? 100.0 * (besideInAll + beside) / (piecesInAll + pieces) / pieceSeconds : 0.0 };
+        }
+
+        if (spent / pieces < best)
+        {
+            best = spent / pieces;
+            bestBeside = beside / pieces;
+        }
+
+        spentInAll += spent;
+        besideInAll += beside;
+        piecesInAll += pieces;
+    }
+
+    return { 100.0 * best / pieceSeconds, withReference ? 100.0 * bestBeside / pieceSeconds : 0.0 };
+}
+
+/*  The reference work by itself, the same way: the lowest of sixteen windows of 10 ms. A sixth of a second. Once a
+    little after each launch (Library::timeReference), so that a Mac that was slowed when its files were measured
+    counts them rightly from the first launch in which it is not. 0 if there is no reference. */
+double referencePercentAlone()
+{
+    auto* raised = pthread_override_qos_class_start_np (pthread_self(), QOS_CLASS_USER_INTERACTIVE, 0);
+    const ScopeGuard lower { [raised] { if (raised != nullptr) pthread_override_qos_class_end_np (raised); } };
+    auto& reference = referenceHere();
+
+    if (! reference.there())
+        return 0.0;
+
+    float in[pieceSize], aside[pieceSize];
+    float* inP = in;
+    float* asideP = aside;
+    Random random (7);
+    constexpr auto pieceSeconds = pieceSize / modelRate;
+    auto best = 1.0e9;
+
+    for (int w = 0; w < 16; ++w)
+    {
+        auto spent = 0.0;
+        auto pieces = 0;
+
+        while (spent < 0.010 || pieces < 32)
+        {
+            for (auto& x : in)
+                x = (random.nextFloat() - 0.5f) * 0.2f;
+
+            const auto t0 = Time::getHighResolutionTicks();
+            reference.process (&inP, &asideP);
+            spent += Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - t0);
+            ++pieces;
         }
 
         best = jmin (best, spent / pieces);
-        spentInAll += spent;
-        piecesInAll += pieces;
     }
 
     return 100.0 * best / pieceSeconds;
@@ -2845,14 +3026,120 @@ Library::Library (const File& folder) : dir (folder), pedalDir (folder.getSiblin
     // What a sound costs is in the index from the day it was added. One that has none (added before costs were
     // kept) counts as `unmeasuredCost` until the loader has measured it: one file at a time, a little after the app
     // has started, so that the band's own sounds are loaded first. (Never in a run with no message loop.)
+    // The reference work is timed by itself first (5d 15b, 4), and then the files that have no figures.
     Timer::callAfterDelay (4000, [weak = WeakReference<Library> (this)]
     {
         if (weak != nullptr)
-            weak->measureUnmeasured();
+            weak->timeReference();
     });
 }
 
 Library::~Library() = default;
+
+String Library::macModel()
+{
+    char name[128] = {};
+    size_t size = sizeof (name) - 1;
+
+    if (sysctlbyname ("hw.model", name, &size, nullptr, 0) != 0)
+        return "unknown";
+
+    return String (CharPointer_UTF8 (name)).trim();
+}
+
+/*  What every sound and pedal counts, from its two figures and the reference as it now stands. Nothing is
+    measured; nothing is written. */
+void Library::recount()
+{
+    for (auto& s : all)
+        s.cost = s.cab ? 0.0 : countedOf (s.timed, s.beside, macReference);
+
+    for (auto& p : allPedals)
+        p.cost = countedOf (p.timed, p.beside, macReference);
+}
+
+// Kept only if it is lower than what is kept (or nothing is). True if it was.
+bool Library::lowerReference (double percent)
+{
+    if (! (percent > 0.0) || (macReference > 0.0 && percent >= macReference))
+        return false;
+
+    macReference = percent;
+    recount();
+    return true;
+}
+
+void Library::referenceSeen (double percent)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    if (! lowerReference (percent))
+        return;
+
+    write();   // (the one number: the files' own figures are as they were, in both indexes)
+    ++changes;
+
+    if (onChange != nullptr)
+        onChange();
+}
+
+/*  The reference work by itself, once a little after each launch, on the loader thread behind the band's own
+    sounds; then the files that have no figures. Not while the band is recorded or counted in: tried again a
+    little later, as measureUnmeasured is. Never in a run with no message loop. */
+void Library::timeReference()
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    if (takeRunning != nullptr && takeRunning())
+    {
+        Timer::callAfterDelay (4000, [weak = WeakReference<Library> (this)]
+        {
+            if (weak != nullptr)
+                weak->timeReference();
+        });
+        return;
+    }
+
+    held->loader->add ([weak = WeakReference<Library> (this)]
+    {
+        const auto percent = referencePercentAlone();
+
+        MessageManager::callAsync ([weak, percent]
+        {
+            if (weak == nullptr)
+                return;
+
+            weak->referenceSeen (percent);
+            weak->measureUnmeasured();
+        });
+    });
+}
+
+double Library::referenceAloneNow()   { return referencePercentAlone(); }
+
+Library::Measured Library::measureNow (const File& file, bool asPedal)
+{
+    Measured m;
+    const auto began = Time::getMillisecondCounterHiRes();
+
+    if (auto loaded = loadNam (file, asPedal || quality() == Quality::lite); loaded.dsp != nullptr && sameRate (loaded.expectedRate, modelRate))
+    {
+        auto finite = true;
+        const auto timed = costPercentOf (*loaded.dsp, finite);
+        m.ok = finite;
+        m.timed = timed.percent;
+        m.beside = timed.beside;
+
+        if (lowerReference (timed.beside))
+            write();
+
+        m.counts = countedOf (m.timed, m.beside, macReference);
+    }
+
+    m.reference = macReference;
+    m.seconds = (Time::getMillisecondCounterHiRes() - began) / 1000.0;
+    return m;
+}
 
 File Library::fileOf (const Sound& s) const   { return dir.getChildFile (s.id + (s.cab ? ".wav" : ".nam")); }
 
@@ -2925,7 +3212,10 @@ void Library::read()
 
     if (auto xml = parseXML (dir.getChildFile ("index.xml")))
     {
-        const auto costsKept = xml->getStringAttribute ("measured") == costsMeasuredAs;
+        // (figures made another way, or on another model of Mac, are not used: each file is measured again, and
+        //  the reference is this Mac's to find)
+        const auto costsKept = xml->getStringAttribute ("measured") == costsMeasuredAs && xml->getStringAttribute ("mac") == macModel();
+        macReference = costsKept ? jmax (0.0, xml->getDoubleAttribute ("reference")) : 0.0;
 
         for (auto* e : xml->getChildWithTagNameIterator ("Sound"))
         {
@@ -2935,7 +3225,9 @@ void Library::read()
             s.cab = e->getStringAttribute ("kind") == "cab";
             s.includesSpeaker = e->getBoolAttribute ("speaker");
             s.look = e->getStringAttribute ("look");
-            s.cost = costsKept ? e->getDoubleAttribute ("cost") : 0.0;
+            s.timed = costsKept && ! s.cab ? e->getDoubleAttribute ("cost") : 0.0;
+            s.beside = costsKept && ! s.cab ? e->getDoubleAttribute ("beside") : 0.0;
+            s.cost = countedOf (s.timed, s.beside, macReference);
             s.bytes = fileOf (s).getSize();
 
             if (s.id.length() == 64 && fileOf (s).existsAsFile() && ! find (s.id))
@@ -2949,10 +3241,20 @@ void Library::read()
             all.add ({ id, (f.hasFileExtension ("wav") ? "Cab " : "Amp sound ") + id.substring (0, 6), f.hasFileExtension ("wav"), false, f.getSize(), {}, 0.0 });
 }
 
+/*  Amps/index.xml: <Amps measured="3" mac="Mac17,2" reference="2.071"><Sound id name kind [speaker] [look]
+    [cost="2.47" beside="2.093"]/>...</Amps>. `cost` and `beside` are the file's two figures AS MEASURED (5d 15b, 3:
+    Sound::timed and Sound::beside); what the file counts is worked out from them and `reference` each time the
+    index is read, and is not stored. `reference` is this Mac's, for the pedals' index too. */
+static String figure (double percent)   { return String (percent, 3); }
+
 void Library::write() const
 {
     XmlElement xml ("Amps");
     xml.setAttribute ("measured", costsMeasuredAs);
+    xml.setAttribute ("mac", macModel());
+
+    if (macReference > 0.0)
+        xml.setAttribute ("reference", figure (macReference));
 
     for (const auto& s : all)
     {
@@ -2967,8 +3269,11 @@ void Library::write() const
         if (s.look.isNotEmpty())
             e->setAttribute ("look", s.look);
 
-        if (s.cost > 0.0)
-            e->setAttribute ("cost", String (s.cost, 2));
+        if (s.timed > 0.0)
+        {
+            e->setAttribute ("cost", figure (s.timed));
+            e->setAttribute ("beside", figure (s.beside));
+        }
     }
 
     dir.createDirectory();
@@ -2977,7 +3282,7 @@ void Library::write() const
 
 /*  The checks and the copy. Not on the message thread in the app (it reads, builds and measures: tens of
     milliseconds), and never the audio thread. */
-static Added checkAndCopy (const File& file, const String& nameGiven, const File& dir, bool copy = true)
+static Added checkAndCopy (const File& file, const String& nameGiven, const File& dir, double macReference, bool copy = true)
 {
     const String kHz = String::fromUTF8 ("\xc2\xa0kHz");   // (a no-break space: "48 kHz" never breaks across lines, A7)
     Added result;
@@ -3033,8 +3338,13 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
             return result;
         }
 
+        // (its two figures, and what it counts with the reference as it stood when the file was handed over, or as
+        //  just seen beside it if that is lower: what the bar judges. Library::accept counts it again.)
         auto finite = true;
-        result.costPercent = costPercentOf (*loaded.dsp, finite);
+        const auto timed = costPercentOf (*loaded.dsp, finite);
+        result.sound.timed = timed.percent;
+        result.sound.beside = timed.beside;
+        result.costPercent = countedOf (timed.percent, timed.beside, macReference);
 
         if (! finite)
         {
@@ -3097,11 +3407,26 @@ static Added checkAndCopy (const File& file, const String& nameGiven, const File
 
 Added Library::accept (Added added)
 {
+    // (the reference was timed beside the file, whatever became of the file: if it is the lowest yet, it is kept,
+    //  and written with the index below or, if nothing else is, by itself)
+    const auto lowered = lowerReference (added.sound.beside);
+    const auto written = added.ok && ! find (added.sound.id);
+
+    if (lowered && ! written)
+    {
+        write();
+        ++changes;
+
+        if (onChange != nullptr)
+            onChange();
+    }
+
     if (added.ok)
     {
         if (auto known = find (added.sound.id))
         {
             added.sound = *known;   // (already here: as it is known, under the name it has)
+            added.costPercent = known->cost;
 
             // Its copy was gone or damaged and is whole again: every amp that plays it reads it again, in one dip.
             if (added.replaced)
@@ -3111,7 +3436,8 @@ Added Library::accept (Added added)
         else
         {
             added.replaced = false;
-            added.sound.cost = added.sound.cab ? 0.0 : jmax (leastCost, added.costPercent);   // (what the band's count adds up: 5d 3.3)
+            added.sound.cost = added.sound.cab ? 0.0 : countedOf (added.sound.timed, added.sound.beside, macReference);   // (what the band's count adds up: 5d 3.3)
+            added.costPercent = added.sound.cost;
             all.add (added.sound);
             write();
             ++changes;
@@ -3140,7 +3466,7 @@ Added Library::addNow (const File& file, const String& name)
         return refused;
     }
 
-    return accept (checkAndCopy (file, name, dir));
+    return accept (checkAndCopy (file, name, dir, macReference));
 }
 
 void Library::add (const File& file, const String& name, std::function<void (Added)> doneIn)
@@ -3158,9 +3484,9 @@ void Library::add (const File& file, const String& name, std::function<void (Add
         return;
     }
 
-    held->loader->add ([file, name, folder = dir, weak = WeakReference<Library> (this), done = std::move (doneIn)]
+    held->loader->add ([file, name, folder = dir, reference = macReference, weak = WeakReference<Library> (this), done = std::move (doneIn)]
     {
-        auto added = checkAndCopy (file, name, folder);
+        auto added = checkAndCopy (file, name, folder, reference);
 
         MessageManager::callAsync ([weak, done, added]
         {
@@ -3173,9 +3499,9 @@ void Library::add (const File& file, const String& name, std::function<void (Add
 void Library::check (const File& file, const String& name, std::function<void (Added)> doneIn)
 {
     // (the same checks as add, on the loader thread, with nothing copied: the answer only)
-    held->loader->add ([file, name, folder = dir, weak = WeakReference<Library> (this), done = std::move (doneIn)]
+    held->loader->add ([file, name, folder = dir, reference = macReference, weak = WeakReference<Library> (this), done = std::move (doneIn)]
     {
-        auto added = checkAndCopy (file, name, folder, false);
+        auto added = checkAndCopy (file, name, folder, reference, false);
 
         MessageManager::callAsync ([weak, done, added]
         {
@@ -3268,7 +3594,8 @@ void Library::readPedals()
 
     if (auto xml = parseXML (pedalDir.getChildFile ("index.xml")))
     {
-        const auto costsKept = xml->getStringAttribute ("measured") == costsMeasuredAs;
+        // (as the amp sounds' index; the reference itself is kept there, and read before this)
+        const auto costsKept = xml->getStringAttribute ("measured") == costsMeasuredAs && xml->getStringAttribute ("mac") == macModel();
 
         for (auto* e : xml->getChildWithTagNameIterator ("Pedal"))
         {
@@ -3279,7 +3606,9 @@ void Library::readPedals()
             p.look.knobStyle = e->getStringAttribute ("knobStyle");
             p.look.light = e->getStringAttribute ("light");
             knobsInto (p.look, e->getStringAttribute ("knobs"));
-            p.cost = costsKept ? e->getDoubleAttribute ("cost") : 0.0;
+            p.timed = costsKept ? e->getDoubleAttribute ("cost") : 0.0;
+            p.beside = costsKept ? e->getDoubleAttribute ("beside") : 0.0;
+            p.cost = countedOf (p.timed, p.beside, macReference);
             p.gear = e->getStringAttribute ("gear");
             p.bytes = pedalFile (p.id).getSize();
 
@@ -3293,6 +3622,7 @@ void Library::writePedals() const
 {
     XmlElement xml ("Pedals");
     xml.setAttribute ("measured", costsMeasuredAs);
+    xml.setAttribute ("mac", macModel());
 
     for (const auto& p : allPedals)
     {
@@ -3304,8 +3634,11 @@ void Library::writePedals() const
         e->setAttribute ("knobStyle", p.look.knobStyle);
         e->setAttribute ("light", p.look.light);
 
-        if (p.cost > 0.0)
-            e->setAttribute ("cost", String (p.cost, 2));
+        if (p.timed > 0.0)
+        {
+            e->setAttribute ("cost", figure (p.timed));
+            e->setAttribute ("beside", figure (p.beside));
+        }
 
         if (p.gear.isNotEmpty())
             e->setAttribute ("gear", p.gear);
@@ -3321,7 +3654,7 @@ void Library::writePedals() const
     sounds and pedals (5d 3.4): readable, mono, made for 48 kHz, a kind that plays without the heap, output that is
     numbers, no more than `heaviestPercent` alone. Measured as a pedal plays: a file that holds two sizes at its
     smaller, whatever the amps' quality is. Loader thread in the app; never the audio thread. */
-static PedalAdded checkPedalFile (const File& file, const String& nameGiven, const File& dir, bool copy)
+static PedalAdded checkPedalFile (const File& file, const String& nameGiven, const File& dir, double macReference, bool copy)
 {
     const String kHz = String::fromUTF8 ("\xc2\xa0kHz");
     PedalAdded result;
@@ -3362,7 +3695,10 @@ static PedalAdded checkPedalFile (const File& file, const String& nameGiven, con
     }
 
     auto finite = true;
-    result.pedal.cost = costPercentOf (*loaded.dsp, finite);
+    const auto timed = costPercentOf (*loaded.dsp, finite);
+    result.pedal.timed = timed.percent;
+    result.pedal.beside = timed.beside;
+    result.pedal.cost = countedOf (timed.percent, timed.beside, macReference);   // (as an amp sound's: checkAndCopy)
 
     if (! finite)
     {
@@ -3379,7 +3715,6 @@ static PedalAdded checkPedalFile (const File& file, const String& nameGiven, con
 
     // What the file says it is, kept as read. A file that says it is an amp, or includes a speaker, is not refused
     // (the field is often empty or wrong): the answer carries it, so the page can ask (5d 3.4).
-    result.pedal.cost = jmax (leastCost, result.pedal.cost);
     result.pedal.gear = loaded.gear;
     result.saysAmp = loaded.includesSpeaker || (loaded.gear.containsIgnoreCase ("amp") && ! loaded.gear.equalsIgnoreCase ("preamp"));
 
@@ -3444,6 +3779,16 @@ void Library::tellAmps (const String& replacedId)
 
 PedalAdded Library::acceptPedal (PedalAdded added, const PedalLook& look)
 {
+    // (the reference seen beside the file, as Library::accept takes it: the one number is in the amp sounds' index)
+    if (lowerReference (added.pedal.beside))
+    {
+        write();
+        ++changes;
+
+        if (onChange != nullptr)
+            onChange();
+    }
+
     if (! added.ok)
         return added;
 
@@ -3470,6 +3815,7 @@ PedalAdded Library::acceptPedal (PedalAdded added, const PedalLook& look)
     }
 
     const auto name = added.pedal.look.name;   // (the name given, else the file's own, else the file's name on disk)
+    added.pedal.cost = countedOf (added.pedal.timed, added.pedal.beside, macReference);
     added.pedal.look = look;
     added.pedal.look.name = name;
     allPedals.add (added.pedal);
@@ -3492,7 +3838,7 @@ PedalAdded Library::addPedalNow (const File& file, const PedalLook& look)
         return refused;
     }
 
-    return acceptPedal (checkPedalFile (file, look.name, pedalDir, true), look);
+    return acceptPedal (checkPedalFile (file, look.name, pedalDir, macReference, true), look);
 }
 
 void Library::addPedal (const File& file, const PedalLook& look, std::function<void (PedalAdded)> done)
@@ -3519,9 +3865,9 @@ void Library::addPedal (const File& file, const PedalLook& look, std::function<v
     behind the deletion's, and copies the file in afresh. */
 void Library::addPedalTry (const File& file, const PedalLook& look, std::function<void (PedalAdded)> doneIn, int tries)
 {
-    held->loader->add ([file, look, tries, folder = pedalDir, asked = removalsDone, weak = WeakReference<Library> (this), done = std::move (doneIn)]
+    held->loader->add ([file, look, tries, folder = pedalDir, reference = macReference, asked = removalsDone, weak = WeakReference<Library> (this), done = std::move (doneIn)]
     {
-        auto added = checkPedalFile (file, look.name, folder, true);
+        auto added = checkPedalFile (file, look.name, folder, reference, true);
 
         MessageManager::callAsync ([weak, done, added, file, look, tries, asked]
         {
@@ -3544,9 +3890,9 @@ void Library::addPedalTry (const File& file, const PedalLook& look, std::functio
 
 void Library::checkPedal (const File& file, std::function<void (PedalAdded)> doneIn)
 {
-    held->loader->add ([file, folder = pedalDir, weak = WeakReference<Library> (this), done = std::move (doneIn)]
+    held->loader->add ([file, folder = pedalDir, reference = macReference, weak = WeakReference<Library> (this), done = std::move (doneIn)]
     {
-        auto added = checkPedalFile (file, {}, folder, false);
+        auto added = checkPedalFile (file, {}, folder, reference, false);
 
         MessageManager::callAsync ([weak, done, added]() mutable
         {
@@ -3689,14 +4035,14 @@ void Library::measureUnmeasured()
     auto pedal = false;
 
     for (const auto& s : all)
-        if (id.isEmpty() && ! s.cab && s.cost <= 0.0 && ! measureTried.contains (s.id))
+        if (id.isEmpty() && ! s.cab && s.timed <= 0.0 && ! measureTried.contains (s.id))
         {
             id = s.id;
             file = fileOf (s);
         }
 
     for (const auto& p : allPedals)
-        if (id.isEmpty() && p.cost <= 0.0 && ! measureTried.contains (p.id) && pedalFile (p.id).existsAsFile())
+        if (id.isEmpty() && p.timed <= 0.0 && ! measureTried.contains (p.id) && pedalFile (p.id).existsAsFile())
         {
             id = p.id;
             file = pedalFile (p.id);
@@ -3710,35 +4056,48 @@ void Library::measureUnmeasured()
 
     held->loader->add ([id, file, pedal, lite = quality() == Quality::lite, weak = WeakReference<Library> (this)]
     {
-        auto cost = 0.0;
+        Timed timed;
 
         if (auto loaded = loadNam (file, pedal || lite); loaded.dsp != nullptr && sameRate (loaded.expectedRate, modelRate))
         {
             auto finite = true;
-            cost = jmax (leastCost, costPercentOf (*loaded.dsp, finite));
+            timed = costPercentOf (*loaded.dsp, finite);
         }
 
-        MessageManager::callAsync ([weak, id, pedal, cost]
+        MessageManager::callAsync ([weak, id, pedal, timed]
         {
             if (weak == nullptr)
                 return;
 
-            if (cost > 0.0)
+            if (timed.percent > 0.0)
             {
+                const auto lowered = weak->lowerReference (timed.beside);
+
                 if (pedal)
                 {
                     for (auto& p : weak->allPedals)
                         if (p.id == id)
-                            p.cost = cost;
+                        {
+                            p.timed = timed.percent;
+                            p.beside = timed.beside;
+                        }
 
+                    weak->recount();
                     weak->writePedals();
+
+                    if (lowered)
+                        weak->write();
                 }
                 else
                 {
                     for (auto& s : weak->all)
                         if (s.id == id)
-                            s.cost = cost;
+                        {
+                            s.timed = timed.percent;
+                            s.beside = timed.beside;
+                        }
 
+                    weak->recount();
                     weak->write();
                 }
             }
@@ -3890,6 +4249,8 @@ static var describePedalAdded (const PedalAdded& added)
     o->setProperty ("name", added.pedal.look.name);
     o->setProperty ("knobs", knobsOf (added.pedal.look));
     o->setProperty ("costPercent", added.pedal.cost);
+    o->setProperty ("timed", added.pedal.timed);
+    o->setProperty ("beside", added.pedal.beside);
     o->setProperty ("gear", added.pedal.gear);
     o->setProperty ("saysAmp", added.saysAmp);
     o->setProperty ("known", added.known);
@@ -3914,6 +4275,8 @@ bool testCommand (Library& library, Processor* p, const var& command)
             o->setProperty ("name", added.sound.name);
             o->setProperty ("cab", added.sound.cab);
             o->setProperty ("costPercent", added.costPercent);
+            o->setProperty ("timed", added.sound.timed);
+            o->setProperty ("beside", added.sound.beside);
             o->setProperty ("replaced", added.replaced);
             lastAdded = var (o);
             ++addsDone;
@@ -4015,11 +4378,16 @@ String testDescribe (Library& library, Processor* p)
             o->setProperty ("look", s.look);
             o->setProperty ("bytes", s.bytes);
             o->setProperty ("cost", s.cost);
+            o->setProperty ("timed", s.timed);
+            o->setProperty ("beside", s.beside);
             list.add (var (o));
         }
 
         root->setProperty (cabs ? "cabs" : "amps", list);
     }
+
+    root->setProperty ("reference", library.reference());   // (this Mac's, 5d 15b; 0 until it has been timed)
+    root->setProperty ("mac", Library::macModel());
 
     {
         Array<var> list;
@@ -4034,6 +4402,8 @@ String testDescribe (Library& library, Processor* p)
             o->setProperty ("knobStyle", pedal.look.knobStyle);
             o->setProperty ("light", pedal.look.light);
             o->setProperty ("cost", pedal.cost);
+            o->setProperty ("timed", pedal.timed);
+            o->setProperty ("beside", pedal.beside);
             o->setProperty ("gear", pedal.gear);
             o->setProperty ("fileThere", library.pedalFile (pedal.id).existsAsFile());
             const auto users = library.pedalUsers (pedal.id);

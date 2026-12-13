@@ -519,13 +519,33 @@ def pedals(p):
           v['hugeState'] == 'playing' and v['hugeFinite'] and v['hugePeakWhileOn'] < 1e-5 and v['hugeBadWhileOn'] >= v['hugePieces'] and v['hugeHeapCalls'] == 0, (v['hugeState'], v['hugeFinite'], v['hugePeakWhileOn'], v['hugeBadWhileOn'], v['hugeHeapCalls']))
     check('switched off, the amp is at once the amp without it: no bad block after its fade, sound again, and from rest bit for bit the amp with the Boost alone',
           v['hugeBadAfterOff'] == 0 and v['hugePeakAfterOff'] > 0.001 and v['hugeOffPlaysAsWithoutIt'], (v['hugeBadAfterOff'], v['hugePeakAfterOff'], v['hugeOffPlaysAsWithoutIt']))
-    check('both indexes say how their costs were measured (measured="2"), and read again the costs are kept (an amp sound %.2f, a pedal %.2f)' % (v['markedAmpCost'], v['markedPedalCost']),
-          v['indexesMarked'] and v['markedAmpCost'] > 0 and v['markedPedalCost'] > 0, (v['indexesMarked'], v['markedAmpCost'], v['markedPedalCost']))
-    check('an index that says nothing, or anything else: its sounds and pedals are listed as before, their costs not used (to be measured again after launch)',
-          v['unmarkedListed'] and v['unmarkedAmpCost'] == 0 and v['unmarkedPedalCost'] == 0, (v['unmarkedListed'], v['unmarkedAmpCost'], v['unmarkedPedalCost']))
-    costs = v['costsOfOneFile']
-    check('one file measured five times (deleted and added again): the highest is no more than 1.1 times the lowest', len(costs) == 5 and min(costs) > 0 and max(costs) <= 1.1 * min(costs),
+    say('    what a file counts (docs/nam-plan.md 5d 15b): its figure and the reference\'s beside it, this Mac\'s reference')
+    mf = v['markedFigures']
+    check('both indexes say how their costs were measured (measured="3") and on which Mac (%s); the amp sounds\' holds this Mac\'s reference (%.3f %%)' % (v['mac'], v['reference']),
+          v['indexesMarked'] and v['reference'] > 0, v['ampsRoot'])
+    check('read again the figures are kept: an amp sound counts %.2f (timed %.3f, the reference beside it %.3f), a pedal %.2f (%.3f, %.3f)' % tuple(mf),
+          len(mf) == 6 and v['markedAmpCost'] > 0 and v['markedPedalCost'] > 0 and min(mf) > 0 and abs(v['markedReference'] - v['reference']) < 0.0006, (mf, v['markedReference'], v['reference']))
+    check('what counts is the file\'s figure times this Mac\'s reference over the reference\'s beside it, never more than its own figure: so for all %d sounds and pedals' % v['countedFiles'],
+          v['countedFiles'] >= 8 and v['countedBySum'] < 1e-9 and mf[0] <= mf[1] + 1e-12 and mf[3] <= mf[4] + 1e-12, v['countedBySum'])
+    check('a higher reference seen (twice it) changes nothing and writes nothing', v['higherKept'] == v['markedReference'] and v['higherWroteNothing'], (v['higherKept'], v['higherWroteNothing']))
+    lf = v['lowerFigures']
+    def halved(now, was): return abs(now - max(0.01, was * 0.5)) < 1e-9
+    check('a lower reference (half) lowers every count at once: %.3f and %.3f where they were %.3f and %.3f; the figures as timed are untouched' % (lf[0], lf[3], mf[0], mf[3]),
+          abs(v['lowerKept'] - v['markedReference'] * 0.5) < 1e-12 and halved(lf[0], mf[0]) and halved(lf[3], mf[3]) and lf[1:3] == mf[1:3] and lf[4:6] == mf[4:6], (v['lowerKept'], lf))
+    check('and writes nothing but the one number: the amp sounds\' index differs in `reference` alone, the pedals\' index is the same bytes', v['lowerWroteOnlyTheNumber'], v['lowerRoot'])
+    check('read back, the lower reference and its counts stand (to the three decimals written)', abs(v['lowerReadBack'] - v['lowerKept']) < 0.0006 and abs(v['lowerReadBackFigures'][0] - lf[0]) < 0.01 * max(1.0, lf[0]),
+          (v['lowerReadBack'], v['lowerReadBackFigures']))
+    check('an index marked measured="2" (figures with no reference beside them): its sounds and pedals are listed as before, their costs and its reference not used (measured again after launch)',
+          v['unmarkedListed'] and v['unmarkedAmpCost'] == 0 and v['unmarkedPedalCost'] == 0 and v['unmarkedReference'] == 0, (v['unmarkedListed'], v['unmarkedAmpCost'], v['unmarkedPedalCost'], v['unmarkedReference']))
+    check('an index that says nothing: the same', v['noMarkAmpCost'] == 0 and v['noMarkPedalCost'] == 0, (v['noMarkAmpCost'], v['noMarkPedalCost']))
+    check('an index from another model of Mac: listed, its costs and its reference not used (measured again after launch)',
+          v['otherMacListed'] and v['otherMacAmpCost'] == 0 and v['otherMacPedalCost'] == 0 and v['otherMacReference'] == 0, (v['otherMacAmpCost'], v['otherMacPedalCost'], v['otherMacReference']))
+    costs, timed, beside = v['costsOfOneFile'], v['timedOfOneFile'], v['besideOfOneFile']
+    check('one file measured five times (deleted and added again): what counts, the highest no more than 1.1 times the lowest', len(costs) == 5 and min(costs) > 0 and max(costs) <= 1.1 * min(costs),
           '%s; highest over lowest %.3f' % (', '.join('%.3f' % c for c in costs), max(costs) / max(1e-9, min(costs))))
+    say('          as timed %s; the reference beside it %s; this Mac\'s reference after them %.3f' % (', '.join('%.3f' % c for c in timed), ', '.join('%.3f' % c for c in beside), v['referenceAfterFive']))
+    check('the reference was timed beside each (5 to 50 us a piece of 64: %.1f us), and this Mac\'s is no higher than any of them' % (min(beside) * 13.3333),
+          len(beside) == 5 and 5.0 <= min(beside) * 13.3333 <= 50.0 and v['referenceAfterFive'] <= min(beside) + 1e-12, (beside, v['referenceAfterFive']))
     say('    a saved pedal whose copy in Live Room\'s folder is damaged or gone, and the same file added again')
     whole, d, g, w = v['readdWholeLevelDb'], v['readdDamaged'], v['readdGone'], v['readdWhole']
     check('a copy that is no longer the file (as long, other bytes) is unreadable on a board and passed by: 12 dB down', v['readdDamagedState'] == 'unreadable' and abs(v['readdDamagedLevelDb'] - (whole - 12.04)) < 0.1,

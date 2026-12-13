@@ -73,8 +73,16 @@ struct Sound
     /*  What one of it costs alone on this Mac, as a share of real time (pieces of 64 at 48 kHz), measured when it was
         added and kept in index.xml: what the band's count adds up (docs/nam-plan.md 5d 3.3). 0: not measured yet (a
         sound from before this, or a folder brought without its index); it then counts as `Library::unmeasuredCost`
-        until the loader has measured it. Cabs have none. */
+        until the loader has measured it. Cabs have none.
+        Since docs/nam-plan.md 5d 15b this is WHAT COUNTS, worked out from the two figures below and this Mac's
+        reference (`Library::reference`): `timed` times the reference over `beside`. It is what the band's count,
+        the bar a file must stay under alone and the page read; it moves, with nothing measured again, when this
+        Mac's reference is found lower. */
     double cost = 0.0;
+    /*  As measured, and kept in index.xml (`cost` and `beside` there): the file's own figure, and the figure of the
+        app's fixed reference work in the same window of the same measurement. A Mac that is slowed while it
+        measures (Low Power Mode, a hot Mac, a slow core) is slow for both. 0: not measured. */
+    double timed = 0.0, beside = 0.0;
 };
 
 //==============================================================================
@@ -96,7 +104,8 @@ struct Pedal
 {
     String id;                     // SHA-256 of the file's contents
     PedalLook look;
-    double cost = 0.0;             // as Sound::cost, measured as a pedal plays (at the smaller size if it has two)
+    double cost = 0.0;             // as Sound::cost (what counts), measured as a pedal plays (at the smaller size if it has two)
+    double timed = 0.0, beside = 0.0;   // as Sound's: the two figures as measured, kept in the index
     String gear;                   // what the file says it is (its gear_type), as read; often empty or wrong
     int64 bytes = 0;
 };
@@ -142,7 +151,8 @@ struct Added
     String error;                  // one plain sentence when refused
     String detail;                 // what the engine itself said, for a log or a test; never shown
     Sound sound;
-    double costPercent = 0.0;      // an amp sound: one of it, as a share of real time on this Mac (blocks of 64 at 48 kHz)
+    double costPercent = 0.0;      // an amp sound: one of it, as a share of real time on this Mac (blocks of 64 at 48 kHz):
+                                   //   what counts (Sound::cost), which is what the bar of `heaviestPercent` judges
     bool replaced = false;         // the band has this sound already, and its copy in Live Room's folder was gone or damaged
                                    //   and has been written again (every amp that plays it has been told to read it again)
 };
@@ -246,6 +256,29 @@ public:
     /** What an amp sound counts as (0 for none or for an id the library does not have). */
     double costOf (const String& ampSoundId) const;
 
+    /*  This Mac's reference (docs/nam-plan.md 5d 15b): the lowest figure the app's fixed reference work has ever
+        given on this Mac, as a share of real time like a file's. It is timed beside every file that is measured
+        and once by itself a little after each launch; it only ever goes down; it is kept in Amps/index.xml with
+        the Mac's model, and forgotten (with every file's figures) on another model. 0: not known yet, and a file
+        then counts as it was timed. */
+    double reference() const   { return macReference; }
+    /** The reference has given this figure: if it is lower than what is kept, it is kept, every file counts anew
+        at once (nothing is measured again) and the one number is written. Message thread. The library calls it;
+        a test may. */
+    void referenceSeen (double percent);
+    /** The model of this Mac as the system names it (hw.model). */
+    static String macModel();
+
+    /** What measuring a file gives, for a command-line check with no message loop (Tests/amp_cost.py): the file
+        is read and measured as `add` measures it (`asPedal`: as a pedal plays it), nothing is copied or listed;
+        the reference seen beside it is taken as any measurement's is (kept and written if it is the lowest yet).
+        `counts` is what the file would count. */
+    struct Measured { bool ok = false; double timed = 0.0, beside = 0.0, counts = 0.0, reference = 0.0, seconds = 0.0; };
+    Measured measureNow (const File& file, bool asPedal);
+    /** The reference work timed by itself on the calling thread, as the loader times it after launch (a sixth of
+        a second). Nothing is kept: give the figure to `referenceSeen`. For the same check. */
+    static double referenceAloneNow();
+
     /*  The engine's, given when it makes the library (the offline check has none of them). `takeRunning`: the band
         is recorded or counted in. `scenesWith (id)`: the names of the scenes that hold that pedal (scenes are the
         band's file, which the library cannot see; `pedalsIn` reads a board out of an amp's settings). `bandChanged`:
@@ -270,6 +303,9 @@ private:
     void readPedals();
     void writePedals() const;
     void measureUnmeasured();
+    void timeReference();
+    bool lowerReference (double percent);
+    void recount();
     PedalAdded acceptPedal (PedalAdded, const PedalLook&);
     void tellAmps (const String& replacedId = {});
     Added accept (Added);
@@ -280,6 +316,7 @@ private:
     Array<Processor*> ampsNow() const;
     CriticalSection ampsLock;        // (amps are made and unmade on the message thread; held only against one that is not)
     double limit_ = bandRoom;
+    double macReference = 0.0;       // this Mac's reference, 0 while not known (5d 15b)
     std::map<String, int> removedAt; // when each pedal was last deleted, by the count below (addPedal's race with a deletion: Amp.cpp)
     int removalsDone = 0;
     StringArray measureTried;

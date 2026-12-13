@@ -501,13 +501,22 @@ def main():
     # What a file costs is measured by the loader, a low-priority thread that has been asleep, beside this copy's own
     # engine (docs/nam-plan.md 5d 15, "The band's room"): the figure must not depend on the moment. One file made into
     # a pedal and deleted again, six times over (a deleted pedal added again is measured again).
-    costs = []
+    # (what counts, 5d 15b: the file's figure times this Mac's reference over the reference's figure beside it)
+    costs, timed, beside = [], [], []
     for _ in range(6):
-        x = add_pedal(pmade['measured'], name='Measured'); costs.append(x['costPercent'] if x['ok'] else -1)
+        x = add_pedal(pmade['measured'], name='Measured'); costs.append(x['costPercent'] if x['ok'] else -1); timed.append(x.get('timed', -1)); beside.append(x.get('beside', -1))
         lr.cmd(a='pedalRemove', pedal=x['id'], wait=0.5)
-    check('one file measured six times by this copy\'s loader: the highest is no more than 1.15 times the lowest', min(costs) > 0 and max(costs) <= 1.15 * min(costs) and len(amps()['pedals']) == 3,
+    check('one file measured six times by this copy\'s loader: what counts, the highest no more than 1.15 times the lowest', min(costs) > 0 and max(costs) <= 1.15 * min(costs) and len(amps()['pedals']) == 3,
           '%s; highest over lowest %.3f' % (', '.join('%.3f' % c for c in costs), max(costs) / max(1e-9, min(costs))))
-    check('Pedals/index.xml says how its costs were measured', ET.fromstring(open(lr.DATA + '/Pedals/index.xml', encoding='utf-8').read()).get('measured') == '2')
+    a = amps(); mac_ref = a['reference']
+    say('        as timed %s; the reference beside it %s; this Mac\'s reference %.3f (%.1f us a piece of 64) on a %s'
+        % (', '.join('%.3f' % c for c in timed), ', '.join('%.3f' % c for c in beside), mac_ref, mac_ref * 13.3333, a['mac']))
+    check('the reference is timed beside every file and this Mac\'s is the lowest it has given: no higher than any of the six, and no file counts more than it was timed',
+          mac_ref > 0 and mac_ref <= min(beside) + 1e-9 and all(c <= t + 1e-9 for c, t in zip(costs, timed)), (mac_ref, min(beside)))
+    px = ET.fromstring(open(lr.DATA + '/Pedals/index.xml', encoding='utf-8').read()); ax = ET.fromstring(open(lr.DATA + '/Amps/index.xml', encoding='utf-8').read())
+    check('both indexes say how their costs were measured (measured="3") and on which Mac; the amp sounds\' index holds this Mac\'s reference; a pedal\'s entry holds its figure and the reference\'s beside it',
+          px.get('measured') == '3' and ax.get('measured') == '3' and px.get('mac') == a['mac'] == ax.get('mac') and abs(float(ax.get('reference')) - mac_ref) < 0.0006
+          and all(float(e.get('cost')) > 0 and float(e.get('beside')) > 0 for e in px.findall('Pedal')), (px.attrib, ax.attrib))
 
     said, a = board(G, 'boost', GREEN); shape1 = a['shape']
     check('put on the board: after the Boost, playing, switched on, its knobs at rest', said['ok'] and on_board(a) == ['boost', GREEN] and states(a) == ['playing', 'playing'] and (entry(a, GREEN)['on'], entry(a, GREEN)['drive'], entry(a, GREEN)['level']) == (1, 5, 5), (said, a['board']))
@@ -596,13 +605,13 @@ def main():
     os.rename(lr.DATA + '/Pedals/' + GREEN + '.nam', lr.WORK + '/amp-band-pedal-away.nam')
     # (and Red Fuzz as an index from another Mac has it: with no cost measured here)
     import re; ix = lr.DATA + '/Pedals/index.xml'; whole = open(ix, encoding='utf-8').read()
-    unmeasured = re.sub(r'(<Pedal id="%s"[^>]*?) cost="[^"]*"' % RED, r'\1', whole); open(ix, 'w', encoding='utf-8').write(unmeasured)
+    unmeasured = re.sub(r'(<Pedal id="%s"[^>]*?) cost="[^"]*" beside="[^"]*"' % RED, r'\1', whole); open(ix, 'w', encoding='utf-8').write(unmeasured)
     start_when_free(); settle(); a = ready(G, 400); tone(G); level, finite, _ = level_now()
     for _ in range(200):
         if (saved_pedal(RED) or {}).get('cost', 0) > 0: break
         time.sleep(0.1)
     check('a saved pedal with no cost in the index (as from another Mac) is measured by itself soon after the launch, and the index holds its cost again',
-          unmeasured != whole and saved_pedal(RED)['cost'] > 0 and re.search(r'<Pedal id="%s"[^>]*? cost="[0-9.]+"' % RED, open(ix, encoding='utf-8').read()) is not None, saved_pedal(RED))
+          unmeasured != whole and saved_pedal(RED)['cost'] > 0 and re.search(r'<Pedal id="%s"[^>]*? cost="[0-9.]+" beside="[0-9.]+"' % RED, open(ix, encoding='utf-8').read()) is not None, saved_pedal(RED))
     check('the amp runs and says which pedal, by its name', rigs()[G].get('plugin') == NAME and not rigs()[G].get('error') and a['status'] == 'The pedal "Green Drive" is not on this Mac. Playing without it until it is found.', a['status'])
     check('it is in its place on the board, shown missing; the settings still name it, byte for byte', on_board(a) == [GREEN, 'boost'] and entry(a, GREEN)['state'] == 'missing' and a['settings'] == kept_board, (a['board'], a['settings'][-200:]))
     check('the guitar is heard without it (passed by, not silence)', finite and abs(level - without_green) < 0.02 * without_green and abs(level - with_green) > 0.05 * with_green, 'rms %.5f; without it %.5f, with it %.5f' % (level, without_green, with_green))
