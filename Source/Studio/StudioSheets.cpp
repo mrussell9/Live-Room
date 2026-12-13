@@ -110,9 +110,8 @@ public:
         loopButton.onClick = [this] { refresh(); };
         ui::setHelp (wholeButton, "Whole song", "From the start to the end of the last clip");
 
-        // somewhere sensible to begin with: beside the song
-        folder = a.project.folder() != File() ? a.project.folder().getChildFile ("Exports")
-                                              : File::getSpecialLocation (File::userMusicDirectory).getChildFile ("Live Room");
+        // somewhere a person will look: Music > Live Room > the song (Studio::exportsFolder; a test copy's own folder)
+        folder = a.daw.exportsFolder();
 
         chooseButton.onClick = [this]
         {
@@ -246,7 +245,7 @@ public:
         exporting = state == 1;
         progress = 0.42;
         succeeded = state == 2;
-        result = state == 2 ? String ("Exported the mix and 6 tracks, each as its own file.")
+        result = state == 2 ? String::fromUTF8 ("Saved Verse idea.wav in Music \xe2\x80\xba Live Room \xe2\x80\xba Verse idea, with 6 tracks, each as its own file.")
                : state == 3 ? String ("Stop recording first.") : String();
         refresh();
     }
@@ -267,6 +266,14 @@ private:
                    ? "Bar " + a.project.barsBeats (range.first) + " to " + a.project.barsBeats (range.second) + dot
                          + clock ((double) (range.second - range.first) / a.rate()) + " long"
                    : String ("There is nothing on the timeline to export yet");
+    }
+
+    /** A folder as a person names it: from their home on, "Music › Live Room › Verse idea". */
+    static String folderWords (const File& f)
+    {
+        const auto home = File::getSpecialLocation (File::userHomeDirectory);
+        auto path = f.isAChildOf (home) ? f.getRelativePathFrom (home) : f.getFullPathName().trimCharactersAtStart ("/");
+        return path.replace ("/", String::fromUTF8 (" \xe2\x80\xba "));
     }
 
     String shortPath() const
@@ -311,11 +318,13 @@ private:
                 safe->succeeded = ok;
                 safe->result = text.upToFirstOccurrenceOf (" (getting the plugins", false, false);   // (the timings after it are for developers)
 
-                if (ok)   // the engine lists every file; how many is enough here, since Show in Finder is beside it
+                if (ok)   // the engine lists every file ("Exported Song.wav, Guitar.wav"): the mix by name, where, and how many more
                 {
-                    const auto files = StringArray::fromTokens (safe->result, ",", {}).size();
-                    safe->result = files > 1 ? "Exported the mix and " + String (files - 1) + (files == 2 ? " track." : " tracks, each as its own file.")
-                                             : String ("Exported the mix.");
+                    const auto names = StringArray::fromTokens (safe->result.fromFirstOccurrenceOf ("Exported ", false, false), ",", {});
+                    const auto mix = names[0].trim();
+                    const auto files = names.size();
+                    safe->result = "Saved " + (mix.isNotEmpty() ? mix : String ("the mix")) + " in " + folderWords (safe->folder)
+                                 + (files > 1 ? ", with " + String (files - 1) + (files == 2 ? " track" : " tracks, each as its own file") : String()) + ".";
                 }
 
                 safe->refresh();

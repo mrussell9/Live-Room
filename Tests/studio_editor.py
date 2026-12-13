@@ -78,6 +78,10 @@ try:
     check('down the left: Clip, Track, Plays through, Selected and the typed fields', all(k in f for k in ('Clip', 'Track', 'Plays through', 'Selected', 'Pitch', 'Start', 'Length', 'Velocity')), list(f))
     check('...with nothing selected: "none", the fields empty and closed', f['Selected']['text'] == 'none' and not f['Pitch']['enabled'] and f['Pitch']['text'] == '', (f['Selected'], f['Pitch']))
     check('...the track named', f['Track']['text'] == 'Melody', f['Track'])
+    check('...a track with no player plays through nothing: the header\'s words, on two lines, not cut',
+          f['Plays through']['text'] == 'No plugin: it has no player, so it is silent' and f['Plays through']['rect'][3] >= 28, f['Plays through'])
+    hm = next(h for h in dump()['frame']['headerList']['headers'] if h['name'] == 'Melody')
+    check('...the same words as the track\'s header', hm['reading'] == f['Plays through']['text'], (hm['reading'], f['Plays through']['text']))
 
     print('== typed fields')
     run('key cmd + a', 'wait 400'); f = piano()['fields']
@@ -112,6 +116,18 @@ try:
     run('key x', 'wait 400'); check('...X still swaps the zone to the Song mixer', dump()['frame']['zone']['tab'] == 'Song mixer', dump()['frame']['zone']['tab'])
     run('key b', 'wait 300', 'do piano %d' % clip, 'wait 500', 'key cmd + a', 'wait 300')
     check('...and back in the Editor, Cmd A still selects every note', piano()['fields']['Selected']['text'] == '8 notes', piano()['fields']['Selected'])
+
+    print('== Escape in a maximised Editor (Design/06: the zone is put back first)')
+    run('key escape', 'wait 300')
+    check('Escape with notes selected: none selected, the Editor stays', piano()['fields']['Selected']['text'] == 'none' and dump()['frame']['zone']['tab'] == 'Editor',
+          (piano()['fields']['Selected'], dump()['frame']['zone']['tab']))
+    run('do zone editor max', 'wait 500'); z = dump()['frame']['zone']
+    check('...maximised', z['tab'] == 'Editor' and z['maximised'], (z['tab'], z['maximised']))
+    run('key escape', 'wait 500'); z = dump()['frame']['zone']
+    check('Escape with none selected: the zone put back, still the Editor', z['tab'] == 'Editor' and not z['maximised'], (z['tab'], z['maximised']))
+    run('key escape', 'wait 500'); z = dump()['frame']['zone']
+    check('...Escape again: the zone closes', z['tab'] == 'closed', z['tab'])
+    run('do piano %d' % clip, 'wait 500')
 
     print('== wider track headers')
     e = dump()['frame']['headerEdge']; y = e['y'] + 40

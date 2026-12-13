@@ -27,8 +27,12 @@ public:
     void tick (int64 position);
 
     void setShowTime (bool);             // false: the time counter has given way
-    static constexpr int barWidth = 70, timeWidth = 88, tempoWidth = 92, signatureWidth = 40;
-    static int widthFor (bool withTime)  { return (withTime ? barWidth + timeWidth : barWidth) + tempoWidth + signatureWidth; }
+    void setShowUnit (bool);             // false: "bpm" has given way (before the time counter does)
+    static constexpr int barWidth = 70, timeWidth = 88, tempoWidth = 92, tempoNoUnit = 62, signatureWidth = 40;
+    static int widthFor (bool withTime, bool withUnit = true)
+    {
+        return (withTime ? barWidth + timeWidth : barWidth) + (withUnit ? tempoWidth : tempoNoUnit) + signatureWidth;
+    }
 
     /** Where a typed position lands, in samples: "17" or "17.3" (bar, beat; from 1) and "1:19.2", "79.2" or
         "1:02:03" (time). -1 if the text says no position. */
@@ -47,7 +51,7 @@ private:
     Rectangle<int> barCell, timeCell, tempoCell, signatureCell;
     String barText, timeText, tempoText, signatureText;
     int state = 0;                       // 0 stopped, 1 playing, 2 recording, 3 counting in
-    bool showTime = true, swapped = false;
+    bool showTime = true, swapped = false, showUnit = true;
     Cell dragging = Cell::none;
     bool moved = false;
     double tempoAtDown = 120.0, pendingTempo = 0.0;
@@ -85,7 +89,7 @@ public:
     std::function<void (int panel)> onPanel;          // a panel button pressed: show or hide that panel
     std::function<bool (int panel)> panelOpen;
 
-    struct GiveWay { bool zoom = true, time = true, longRecord = true; };
+    struct GiveWay { bool zoom = true, time = true, longRecord = true, tempoUnit = true; };
     int widthFor (GiveWay) const;        // how wide it must be to show all it is let show
     void setGiveWay (GiveWay);
     GiveWay giveWay() const              { return given; }

@@ -82,8 +82,16 @@ try:
           (e['level'], [e[k]['visible'] for k in 'RMS']))
     check('row 2: take lanes and automation, no Dry before a band take', e['takes']['visible'] and e['automation']['visible'] and not e['copy']['visible'])
     k = header('Keys part')
-    check('a MIDI track: "Ana · MIDI", no level, row 2 says what it plays through',
-          k['kind'] == 'Ana · MIDI' and not k['level']['visible'] and k['reading'].startswith('plays through '), (k['kind'], k['reading']))
+    # (the made-up Ana has no plugin: her MIDI track is silent, and says so in the words the Editor uses)
+    check('a MIDI track: "Ana · MIDI", no level, row 2 says it is silent as she has no plugin, whole or shorter, never cut',
+          k['kind'] == 'Ana · MIDI' and not k['level']['visible'] and k['reading'] == 'Ana: no plugin, so it is silent'
+          and k['readingShown'] in ('Ana: no plugin, so it is silent', 'No plugin: silent'), (k['kind'], k['reading'], k['readingShown']))
+    lr.studio('addTrack', name='Loose notes', kind='midi', wait=0.3); set_height('Loose notes', 44)
+    n = header('Loose notes')
+    check('a MIDI track with no player: "No plugin: it has no player, so it is silent", shown whole or shorter, never cut',
+          n['reading'] == 'No plugin: it has no player, so it is silent'
+          and n['readingShown'] in ('No plugin: it has no player, so it is silent', 'No plugin: no player, silent', 'Silent: no player'), (n['reading'], n['readingShown']))
+    lr.studio('removeTrack', track=track('Loose notes')['id'], wait=0.3)
     s = header('Spare idea')
     check('a track with no player: "audio", R not usable', s['kind'] == 'audio' and not s['R']['enabled'], (s['kind'], s['R']))
     columns = {(h['R']['rect']['x'], h['M']['rect']['x'], h['S']['rect']['x']) for h in (e, k, s)}

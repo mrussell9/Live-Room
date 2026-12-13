@@ -87,7 +87,7 @@ try:
     check('the zone starts closed: the divider and the bar, 27 high', z['tab'] == 'closed' and z['bounds']['h'] == 27, z)
     check('...its tabs: Song mixer, Editor, Effects', [t['name'] for t in z['tabs']] == ['Song mixer', 'Editor', 'Effects'], z['tabs'])
     check('...the Song mixer tab says what it is for', 'What the band hears live is on the Mixes tab' in z['tabs'][0]['help'], z['tabs'][0]['help'])
-    check('the corner counts the tracks, the Song master among them', f['count'] == '6 tracks', f['count'])
+    check('the corner counts the rows in view: the five tracks, not the Song master, no copies folded', f['count'] == '5 tracks' and f.get('foldedCopies') == 0, (f['count'], f.get('foldedCopies')))
     names = [b['name'] for b in f['buttons'] if b['visible']]
     check('the corner has + Track, track height and the markers; the toolbar zoom', all(n in names for n in ('Add track', 'Shorter tracks', 'Taller tracks', 'Previous marker', 'Add marker', 'Next marker', 'Zoom out', 'Fit', 'Zoom in')), names)
     corner = f['corner']

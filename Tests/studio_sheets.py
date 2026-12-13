@@ -5,7 +5,7 @@
 # is read, only its plugin list and audio device, as lr.fixture_band does). In a new song:
 #   - Export with nothing on the timeline: "There is nothing on the timeline to export yet", Export disabled;
 #   - with one track holding a made-up tone: Make (the stereo mix, always; a file for each track), Range (Whole song,
-#     Loop range disabled with no loop, "Bar 1.1 to ... long"), Save in (the song's Exports folder), Cancel and Export;
+#     Loop range disabled with no loop, "Bar 1.1 to ... long"), Save in (Studio::exportsFolder: Music > Live Room > the song; a test copy's <data>/Recordings/<song>), Cancel and Export;
 #   - ticking "A file for each track" and pressing Export writes the mix and the track's file: the done state says so,
 #     with Show in Finder, Export again and Done, and the files are in the folder;
 #   - the name dialog (and refused), the confirm dialog and each state of Export drawn off screen
@@ -93,7 +93,8 @@ try:
           button(s, 'The stereo mix').get('on') is True and button(s, 'A file for each track').get('on') is False)
     check('Range: Whole song chosen; Loop range disabled with no loop',
           button(s, 'Whole song').get('on') is True and button(s, 'Loop range').get('enabled') is False)
-    check('Save in: the song\'s Exports folder', s.get('folder', '').endswith('/Exports'), s.get('folder'))
+    check('Save in: the Studio\'s exports folder (a test copy\'s Recordings/<song>), not an Exports folder inside the song',
+          '/Recordings/' in s.get('folder', '') and not s.get('folder', '').endswith('/Exports'), s.get('folder'))
     check('Cancel and Export, Export enabled; no Show in Finder yet',
           button(s, 'Cancel').get('visible') and button(s, 'Export').get('enabled') is True and button(s, 'Show in Finder').get('visible') is False)
     check('only what is built: no file type, normalise, tail or name controls',
@@ -117,7 +118,10 @@ try:
         if s.get('state') in ('done', 'failed'): break
         time.sleep(0.25)
     say('   after Export: %s' % {k: s.get(k) for k in ('state', 'result')})
-    check('done: "Exported the mix and 1 track."', s.get('state') == 'done' and s.get('result') == 'Exported the mix and 1 track.', s.get('result'))
+    r = s.get('result') or ''
+    check('done: "Saved <the mix>.wav in <the folder, in words>, with 1 track."', s.get('state') == 'done' and r.startswith('Saved ') and '.wav in ' in r
+          and r.endswith(', with 1 track.') and '/' not in r, r)
+    check('...into the Studio\'s exports folder, not an "Exports" folder inside the song', not s.get('folder', '').rstrip('/').endswith('/Exports'), s.get('folder'))
     check('done: Show in Finder, Export again, Done',
           button(s, 'Show in Finder').get('visible') is True and button(s, 'Export again').get('visible') is True and button(s, 'Done').get('visible') is True)
     wavs = [f for f in os.listdir(s.get('folder', '/nowhere')) if f.endswith('.wav')] if os.path.isdir(s.get('folder', '')) else []

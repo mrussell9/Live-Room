@@ -4,6 +4,9 @@
 
 namespace studio
 {
+/** One take of the track heard alone, or (if it is the one heard alone now) the chosen parts again. */
+void toggleAudition (Arrange&, int trackId, int pass);
+
 /** The lanes (Design/05-studio.md sections 5 and 6): every track's clips, drawn only where they are in view, and all
     the editing done with the mouse. A clip: body in a dark shade of its track's colour, the waveform or notes in the
     full colour, a 13 px name strip (dropped at small height) with "take n" after the name when takes lie beneath it.
@@ -58,6 +61,7 @@ private:
 
     Hit hitAt (Point<int>);
     void setHover (Hit);
+    void setLaneHelp (const String& name, const String& text);   // a take lane's hover help; empty: none
     void updateCursor (const Hit&, const ModifierKeys&);
     void showClipMenu (int clipId, int64 at);
     void showLaneMenu (int64 at);

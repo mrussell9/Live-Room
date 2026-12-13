@@ -156,7 +156,14 @@ private:
     void loadViewSettings();
     void saveViewSettings() const;
     int effectsMostIn (int column) const;   // how high the effects panel may stand with the ruler and its track in sight
-    int trackCount() const;
+    int trackCount() const;              // the rows in view (StudioView.cpp)
+    int foldedCopies() const;
+    String countWords() const;
+    void mouseMove (const MouseEvent&) override;
+    void mouseExit (const MouseEvent&) override;
+    std::pair<int, int> auditionShown;
+    bool recordingSeen = false;
+    int redoneAtSay = 0;                 // how many steps could be redone when the status line last spoke          // recording at the last tick   // the take heard alone when the headers were last painted
     bool songEmpty();                    // no track but the Song master
     String shownFolder;
     int shownOpened = 0;

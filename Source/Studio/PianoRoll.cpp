@@ -458,7 +458,8 @@ void PianoRoll::paint (Graphics& g)
         const auto x = (foldButton.isVisible() ? foldButton.getRight() : strengthButton.getRight()) + 14;
         g.setColour (ui::text3);
         g.setFont (ui::font (12.0f));
-        g.drawText (drums ? (namesFrom.endsWith ("kit") ? "Names from " + namesFrom : namesFrom) : String ("Double-click to add a note"),
+        g.drawText (drums ? (namesFrom.endsWith ("kit") ? "Names from " + namesFrom : String ("Standard drum names: your kit may name them differently"))
+                          : String ("Double-click to add a note"),
                     x, 0, jmax (0, getWidth() - x - 8), stripHeight, Justification::centredLeft, true);
     }
 
@@ -499,13 +500,11 @@ void PianoRoll::paint (Graphics& g)
             {
                 g.setColour (row % 2 == 1 ? ui::panel.darker (0.12f) : ui::panel);
                 g.fillRect (key);
-                g.setColour (ui::dimText);
-                g.setFont (ui::font (9.5f));
-                g.drawText (String (note), key.withTrimmedRight (8), Justification::centredRight, false);
+                // (the note number is in the hover help: mouseMove)
                 const auto found = names.find (note);
                 g.setColour (found != names.end() ? ui::text.withAlpha (0.92f) : ui::dimText);
                 g.setFont (ui::font (10.5f, ui::Weight::medium));
-                g.drawText (found != names.end() ? found->second : "Note " + String (note), key.withTrimmedLeft (8).withTrimmedRight (30), Justification::centredLeft, true);
+                g.drawText (found != names.end() ? found->second : "Note " + String (note), key.withTrimmedLeft (8).withTrimmedRight (6), Justification::centredLeft, true);
             }
             else
             {
@@ -768,6 +767,23 @@ void PianoRoll::mouseMove (const MouseEvent& e)
     const auto index = noteAt (e.getPosition(), &onEdge);
     setMouseCursor (index >= 0 && onEdge ? MouseCursor::RightEdgeResizeCursor
                     : velocityArea().contains (e.getPosition()) ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
+
+    // a kit's row names down the left: the note number in the hover help
+    String name, text;
+
+    if (drums && clip.isValid() && e.x < left && e.x >= infoWidth() && gridArea().withX (0).contains (e.getPosition()))
+    {
+        const auto note = noteOfRow ((e.y - gridArea().getY() + scrollY) / rowHeight);
+        const auto found = names.find (note);
+        name = found != names.end() ? found->second : "Note " + String (note);
+        text = "MIDI note " + String (note) + (namesFrom.endsWith ("kit") ? String() : String (", by the standard drum names")) + ". Click to hear it";
+    }
+
+    if (getProperties()[ui::helpNameId].toString() != name || getProperties()[ui::helpTextId].toString() != text)
+    {
+        getProperties().set (ui::helpNameId, name);
+        getProperties().set (ui::helpTextId, text);
+    }
 }
 
 void PianoRoll::mouseDown (const MouseEvent& e)
@@ -1592,9 +1608,13 @@ void PianoRoll::updateFields()
     // what plays it, and the plain words between the fields
     playsThrough.clear();
 
+    // (the same words as the track's header: TrackHeader::reading)
+    const auto uid = textIn (track, ids::member);
+    playsThrough = uid.isEmpty() ? String ("No plugin: it has no player, so it is silent") : String ("Silent: its player is not in the room");
+
     for (auto* m : a.engine.members)
-        if (m->uid == textIn (track, ids::member) && m->uid.isNotEmpty())
-            playsThrough = m->plugin.has_value() ? m->name + String::fromUTF8 (" \xc2\xb7 ") + m->plugin->name : m->name + ", no plugin";
+        if (m->uid == uid && uid.isNotEmpty())
+            playsThrough = m->plugin.has_value() ? m->name + String::fromUTF8 (" \xc2\xb7 ") + m->plugin->name : m->name + ": no plugin, so it is silent";
 
     const auto word = drums ? (chosen.size() == 1 ? "hit" : "hits") : (chosen.size() == 1 ? "note" : "notes");
     String piece;
@@ -1609,7 +1629,10 @@ void PianoRoll::updateFields()
     add ("Track", nullptr, textIn (track, ids::name));
 
     if (! drums)
-        add ("Plays through", nullptr, playsThrough.isNotEmpty() ? playsThrough : String ("no plugin: no player"));
+    {
+        add ("Plays through", nullptr, playsThrough);
+        detailRows.back().wide = GlyphArrangement::getStringWidthInt (ui::font (12.0f), playsThrough) > infoWidth() - 14 - 78;
+    }
 
     add ({});   // (a line between the clip's and the selection's)
     add ("Selected", nullptr, any ? String ((int) chosen.size()) + " " + word : String ("none"));
@@ -1652,11 +1675,12 @@ void PianoRoll::layOutDetails()
             continue;
         }
 
-        const Rectangle<int> row (8, y, infoWidth() - 14, rowH);
-        y += rowH;
+        const Rectangle<int> row (8, y, infoWidth() - 14, d.wide ? 13 + 32 : rowH);
+        y += row.getHeight();
         const auto fits = row.getBottom() <= bottom && clip.isValid();
-        d.labelArea = stacked ? row.withHeight (13) : row.withWidth (labelW);
-        d.valueArea = stacked ? row.withTrimmedTop (13).withHeight (18) : row.withTrimmedLeft (labelW + 4).withSizeKeepingCentre (row.getWidth() - labelW - 4, 19);
+        d.labelArea = stacked || d.wide ? row.withHeight (13) : row.withWidth (labelW);
+        d.valueArea = d.wide ? row.withTrimmedTop (14)
+                    : stacked ? row.withTrimmedTop (13).withHeight (18) : row.withTrimmedLeft (labelW + 4).withSizeKeepingCentre (row.getWidth() - labelW - 4, 19);
 
         if (! fits)
             d.labelArea = d.valueArea = {};
@@ -1697,7 +1721,8 @@ void PianoRoll::paintDetails (Graphics& g)
         {
             g.setColour (ui::text1);
             g.setFont (ui::font (12.0f));
-            g.drawText (d.text, d.valueArea, Justification::centredLeft, true);
+            if (d.wide)   g.drawFittedText (d.text, d.valueArea, Justification::topLeft, 2, 1.0f);
+            else          g.drawText (d.text, d.valueArea, Justification::centredLeft, true);
         }
     }
 }

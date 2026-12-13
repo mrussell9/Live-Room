@@ -113,6 +113,26 @@ try:
     check('the take lanes open under the track', len(lanes_) >= 2, solo['subs'])
     shot('03-take-lanes-1440')
     first = next(s for s in lanes_ if s['pass'] == 1)
+
+    # hearing one take alone is findable: the hover help on a take lane, and a play button at each take lane's left
+    run('mouse lanes move %d %d' % (c['x'] + c['w'] // 3, first['y'] + first['height'] // 2), 'wait 200')
+    check('the hover help over a take lane says Option-click hears it alone',
+          lanes()['help'] == 'Take 1 | Click a part to use it \u00b7 Option-click to hear this take alone', lanes()['help'])
+    h = next(x for x in dump()['frame']['headerList']['headers'] if x['name'] == 'Solo overdub')
+    tl = {t['pass']: t for t in h.get('takeLanes', [])}
+    check('each take lane has a play button at its left and Use this take at its right, in the header',
+          sorted(tl) == sorted(s['pass'] for s in lanes_) and all(t['play']['x'] < t['use']['x'] and t['play']['w'] >= 16 for t in tl.values()), tl)
+    def header_click(r):
+        o = dump()['frame']['headers']; x, y = o['x'] + r['x'] + r['w'] // 2, o['y'] + r['y'] + r['h'] // 2
+        run('mouse view down %d %d' % (x, y), 'mouse view up %d %d' % (x, y), 'wait 400')
+    header_click(tl[2]['play'])
+    l = lanes()
+    check('take 2\'s play button: take 2 heard alone', (l['auditionTrack'], l['auditionPass']) == (solo['id'], 2), (l['auditionTrack'], l['auditionPass']))
+    h = next(x for x in dump()['frame']['headerList']['headers'] if x['name'] == 'Solo overdub')
+    check('...its button shows it (a stop square)', [t['alone'] for t in h['takeLanes'] if t['pass'] == 2] == [True], h['takeLanes'])
+    shot('03b-take-alone-1440')
+    header_click(tl[2]['play'])
+    check('...clicked again: your chosen parts are heard again', lanes()['auditionTrack'] == 0, lanes()['auditionTrack'])
     x = c['x'] + c['w'] // 3
     click(x, first['y'] + first['height'] // 2, 'alt')
     l = lanes()

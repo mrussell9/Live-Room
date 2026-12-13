@@ -1,8 +1,8 @@
 # The Studio's toolbar (step V2 of docs/stage4-plan.md; Design/05-studio.md section 2): one 32 px row that never wraps;
 # Go to start, Stop, Play, Record take with what it will record and the "n left out" sign, the counters (typed), tempo,
 # signature, Loop, Punch, Click, Count-in, Pointer and Split, Snap, Grid, Follow, zoom, the three panel buttons, Export
-# and the overflow menu; what gives way at 1240 x 660 (the song tabs become one menu, the time counter hides, zoom goes
-# into the overflow, Record take says only its target).
+# and the overflow menu; what gives way at 1240 x 660 (the song tabs become one menu, "bpm" goes, zoom goes into the
+# overflow, Record take says only its target, and the time counter stays); the count-in named whole ("No count-in").
 #
 # One silent test copy with the made-up band of Tests/fixtures/stage_old_session.xml (nothing of the real band's
 # session is read: lr.fixture_band). A made-up tone stands in for Yash's and John's inputs for one band take started
@@ -122,7 +122,7 @@ try:
     run('do grid auto', 'wait 300'); g = control(bar(), 'Grid')
     check('Grid Auto: the button reads "Auto \u00b7 " and the grid in force', g['label'].startswith('Auto \u00b7 ') and len(g['label']) > 7, g['label'])
     row_fits('1440 with Grid Auto')
-    run('do grid beat', 'wait 300'); check('...back to Beat', control(bar(), 'Grid')['label'] == 'Beat', control(bar(), 'Grid')['label'])
+    run('do grid beat', 'wait 300'); check('...back to a beat, by its note name', control(bar(), 'Grid')['label'] == '1/4 note', control(bar(), 'Grid')['label'])
 
     print('== typing a position')
     c = bar()['counter']['barCell']; x, y = c['x'] + c['w'] // 2, c['y'] + c['h'] // 2
@@ -153,6 +153,7 @@ try:
 
     print('== a band take from the toolbar')
     lr.studio('countIn', bars=0)
+    run('wait 600'); check('the count-in button says "No count-in", whole', control(bar(), 'Count-in')['label'] == 'No count-in', control(bar(), 'Count-in'))
     for who in (YASH, JOHN):
         lr.cmd(a='input', id=who, ch=0, wait=0.2)
         lr.studio('signal', member=who, mode='sine', level=0.05, frequency=440, period=1, delay=0, wait=0.2)
@@ -174,16 +175,17 @@ try:
     run('size 1240 660', 'wait 800')
     f = row_fits('1240'); b = f['toolbar']; songs = dump()['songs']
     check('the song tabs have become one song menu', songs['compact'] and not songs['addShown'] and not songs['otherShown'], songs)
-    check('...the time counter hides', not b['counter']['timeShown'], b['counter'])
+    check('..."bpm" gives way first and the time counter stays', b['counter']['timeShown'] and not b['counter']['unitShown'], b['counter'])
     check('...zoom is in the overflow menu, which shows', not b['zoomShown'] and control(b, 'More')['visible'])
-    check('...Record take says its target: "Band"', control(b, 'Record take')['label'] in ('Band', 'Record take · Band'), control(b, 'Record take')['label'])
+    check('...Record take says its target: "Band" (it gives way before the time does)', control(b, 'Record take')['label'] in ('Band', 'Record take · Band'), control(b, 'Record take')['label'])
     print('   (Record take at 1240: %r)' % control(b, 'Record take')['label'])
-    c = b['counter']['barCell']; x, y = c['x'] + c['w'] // 2, c['y'] + c['h'] // 2
-    bars_text = b['counter']['bars']
-    run('mouse view down %d %d' % (x, y), 'mouse view up %d %d' % (x, y), 'wait 300')
-    check('...a click on the bars counter shows the time in its place', ':' in bar()['counter']['bars'] and ':' not in bars_text, (bars_text, bar()['counter']['bars']))
-    run('mouse view down %d %d' % (x, y), 'mouse view up %d %d' % (x, y), 'wait 300')
-    check('...another, the bars again', ':' not in bar()['counter']['bars'], bar()['counter']['bars'])
+    if not b['counter']['timeShown']:   # (only where the time counter has given way)
+        c = b['counter']['barCell']; x, y = c['x'] + c['w'] // 2, c['y'] + c['h'] // 2
+        bars_text = b['counter']['bars']
+        run('mouse view down %d %d' % (x, y), 'mouse view up %d %d' % (x, y), 'wait 300')
+        check('...a click on the bars counter shows the time in its place', ':' in bar()['counter']['bars'] and ':' not in bars_text, (bars_text, bar()['counter']['bars']))
+        run('mouse view down %d %d' % (x, y), 'mouse view up %d %d' % (x, y), 'wait 300')
+        check('...another, the bars again', ':' not in bar()['counter']['bars'], bar()['counter']['bars'])
     shot('04-toolbar-1240')
     click('Inspector'); f = row_fits('1240 with the inspector')
     shot('05-inspector-1240')

@@ -284,7 +284,11 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
 
     pianoRoll.onWheel = [this] (const MouseEvent& ev, const MouseWheelDetails& w) { wheel (ev, w, lanes); };
     pianoRoll.onMagnify = [this] (const MouseEvent& ev, float scale) { magnify (ev, scale, lanes); };
-    pianoRoll.onClose = [this] { showZone (LowerZone::Tab::none); };
+    pianoRoll.onClose = [this]   // (Escape with no note selected: a maximised zone is put back first, Design/06)
+    {
+        if (zone.maximised())   showZone (zone.showing(), true);
+        else                    showZone (LowerZone::Tab::none);
+    };
     pianoRoll.onActive = [this] { grabKeyboardFocus(); pianoActive = true; zone.setActive (true); };
     arrange.openMidiClip = [this] (int id) { openPianoRoll (id); };
 
@@ -344,20 +348,21 @@ void StudioView::resized()
     auto area = getLocalBounds();
 
     // ONE TOOLBAR ROW: the song tabs, then the transport and the rest (05 section 2). It never wraps: when it is
-    // short of room things give way, in this order: the song tabs become one song menu, the time counter hides (a click
-    // on the bars counter swaps), the zoom buttons go into the overflow menu (their keys and a pinch still zoom), and
-    // Record take says only its target ("Band").
+    // short of room things give way, in this order: the song tabs become one song menu, "bpm" goes, the zoom buttons go
+    // into the overflow menu (their keys and a pinch still zoom), Record take says only its target ("Band"), and last
+    // the time counter hides (a click on the bars counter swaps). (The time stays longest since the beginner review.)
     auto toolbar = area.removeFromTop (frame::toolbar);
     songsWidths = { songs.fullWidth(), songs.compactWidth() };
     TransportBar::GiveWay giveWay;
     auto compact = false;
 
-    for (int level = 0; level <= 4; ++level)
+    for (int level = 0; level <= 5; ++level)
     {
         compact = level >= 1;                // (05 section 2: the song tabs first, then the time counter, then zoom)
-        giveWay.time = level < 2;
-        giveWay.zoom = level < 3;
+        giveWay.tempoUnit = level < 2;       // ("bpm", zoom and the long Record take words go before the time does:
+        giveWay.zoom = level < 3;            //  the beginner review)
         giveWay.longRecord = level < 4;
+        giveWay.time = level < 5;
 
         if ((compact ? songsWidths.second : songsWidths.first) + bar.widthFor (giveWay) <= toolbar.getWidth())
             break;
@@ -501,13 +506,50 @@ bool StudioView::songEmpty()
 
 int StudioView::trackCount() const
 {
+    // the rows a person sees: tracks and folders; not the Song master, not a folded copy, not what a closed folder holds
+    return (int) const_cast<Arrange&> (arrange).rows().size();
+}
+
+int StudioView::foldedCopies() const
+{
     auto count = 0;
 
-    for (const auto& track : arrange.project.tree)
-        if (track.hasType (ids::TRACK) && textIn (track, ids::kind) != "folder")
+    for (const auto& row : const_cast<Arrange&> (arrange).rows())
+        if (row.copyId != 0 && ! row.copyShown)
             ++count;
 
     return count;
+}
+
+String StudioView::countWords() const
+{
+    const auto count = trackCount();
+    return String (count) + (count == 1 ? " track" : " tracks");
+}
+
+void StudioView::mouseMove (const MouseEvent& e)
+{
+    // the corner's count: what it counts, in the hover help
+    String name, text;
+
+    if (countArea.contains (e.getPosition()))
+    {
+        const auto copies = foldedCopies();
+        name = countWords() + (copies > 0 ? String::fromUTF8 (" \xc2\xb7 ") + String (copies) + (copies == 1 ? " copy folded" : " copies folded") : String());
+        text = "The tracks and folders in view. A folded dry or MIDI copy lies under its track and is not counted; a closed folder counts once";
+    }
+
+    if (getProperties()[ui::helpNameId].toString() != name)
+    {
+        getProperties().set (ui::helpNameId, name);
+        getProperties().set (ui::helpTextId, text);
+    }
+}
+
+void StudioView::mouseExit (const MouseEvent&)
+{
+    getProperties().remove (ui::helpNameId);
+    getProperties().remove (ui::helpTextId);
 }
 
 void StudioView::paint (Graphics& g)
@@ -517,8 +559,7 @@ void StudioView::paint (Graphics& g)
     // the corner above the track headers: the count, and the markers' caption when there is room for it
     g.setColour (ui::text3);
     g.setFont (ui::small());
-    const auto count = trackCount();
-    g.drawText (String (count) + (count == 1 ? " track" : " tracks"), countArea, Justification::centredLeft, true);
+    g.drawText (countWords(), countArea, Justification::centredLeft, true);
 
     if (! markersCaption.isEmpty())
         g.drawText ("Markers", markersCaption, Justification::centredLeft, true);
@@ -707,7 +748,16 @@ void StudioView::arrangeChanged (int what)
     }
 
     if ((what & Arrange::status) != 0)
+    {
         statusSaidAt = Time::getMillisecondCounter();
+        redoneAtSay = arrange.project.undo.getRedoDescriptions().size();
+
+        if (const auto now = arrange.audition(); now != auditionShown)   // a take heard alone, or not: the take lanes' play buttons
+        {
+            auditionShown = now;
+            headers.repaint();
+        }
+    }
 }
 
 void StudioView::holdLanes (bool asPicture)
@@ -750,6 +800,14 @@ void StudioView::timerCallback()
 
     const auto rolling = arrange.daw.isPlaying() || arrange.daw.isRecording();
 
+    if (const auto recording = arrange.daw.isRecording(); std::exchange (recordingSeen, recording) && ! recording)
+        arrange.statusText.clear();   // recording stopped: "Not while recording" and the like are over
+
+    // an undo by any way (the Edit menu, a phone) that said nothing: what was said before it ("Chorus at 5.1") is
+    // about what was undone
+    if (const auto redos = arrange.project.undo.getRedoDescriptions().size(); redos > redoneAtSay && arrange.statusText.isNotEmpty())
+        arrange.statusText.clear();
+
     if (lanes.isMouseButtonDown() || ruler.isMouseButtonDown())
         holdLanes (false);   // something is being dragged
     else if (rolling != lanesHeld && (! rolling || Time::getMillisecondCounter() - lanesChangedAt > 500))
@@ -777,7 +835,7 @@ void StudioView::timerCallback()
         const auto count = (int) arrange.selected.size();
         auto rightText = count > 0 ? String (count) + (count == 1 ? " clip selected" : " clips selected") + String::fromUTF8 ("   \xc2\xb7   ") : String();
         rightText << (arrange.project.folder() == File() ? notSavedYetWords()
-                      : arrange.project.isDirty() ? "Unsaved changes (it saves itself)" : "All changes saved");
+                      : arrange.project.isDirty() ? "Saves by itself" : "All changes saved");
 
         if (leftText != statusLeft || rightText != statusRight)
         {
@@ -1210,6 +1268,9 @@ void StudioView::showZone (LowerZone::Tab tab, bool maximise)
 
     const auto was = zone.showing();
 
+    if (tab != was)
+        arrange.statusText.clear();   // (what the tab before said, "Type where it starts...", is not about this one)
+
     if (maximise && tab != Tab::none)
     {
         if (was == tab)   // Shift and the key of the tab that shows: maximise it, or put it back
@@ -1453,7 +1514,8 @@ void StudioView::describeFrame (DynamicObject& into) const
     into.setProperty ("songs", rect (songs.getBounds()));
     into.setProperty ("transport", rect (bar.getBounds()));
     into.setProperty ("corner", rect (cornerArea));
-    into.setProperty ("count", String (trackCount()) + (trackCount() == 1 ? " track" : " tracks"));
+    into.setProperty ("count", countWords());
+    into.setProperty ("foldedCopies", foldedCopies());
     into.setProperty ("headers", rect (headers.getBounds()));
     into.setProperty ("timeline", rect (timeline.getBounds()));
     into.setProperty ("ruler", rect (ruler.getBounds() + timeline.getPosition()));

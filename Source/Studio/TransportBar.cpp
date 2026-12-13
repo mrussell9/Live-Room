@@ -5,6 +5,11 @@ namespace studio
 {
 namespace
 {
+String countInWords (int bars)
+{
+    return bars == 0 ? String ("No count-in") : "Count-in: " + String (bars) + (bars == 1 ? " bar" : " bars");
+}
+
 String tempoString (double bpm)
 {
     return String (bpm, 1);   // "120.0": always a tenth, as it can be dragged in tenths
@@ -161,12 +166,21 @@ void PositionDisplay::setShowTime (bool show)
     repaint();
 }
 
+void PositionDisplay::setShowUnit (bool show)
+{
+    if (std::exchange (showUnit, show) != show)
+    {
+        resized();
+        repaint();
+    }
+}
+
 void PositionDisplay::resized()
 {
     auto area = getLocalBounds();
     barCell = area.removeFromLeft (barWidth);
     timeCell = showTime ? area.removeFromLeft (timeWidth) : Rectangle<int>();
-    tempoCell = area.removeFromLeft (tempoWidth);
+    tempoCell = area.removeFromLeft (showUnit ? tempoWidth : tempoNoUnit);
     signatureCell = area;
 
     if (box != nullptr)
@@ -205,7 +219,7 @@ void PositionDisplay::paint (Graphics& g)
     const auto locked = state >= 2;
     draw (barCell, showsTimeInBars() ? timeText : barText, look::stage4::counter(), digits);
     draw (timeCell, timeText, look::stage4::counter(), digits);
-    draw (tempoCell, tempoText, ui::numbers (14.0f, ui::Weight::medium), locked ? ui::textOff : ui::text1, "bpm");
+    draw (tempoCell, tempoText, ui::numbers (14.0f, ui::Weight::medium), locked ? ui::textOff : ui::text1, showUnit ? "bpm" : "");
     draw (signatureCell, signatureText, ui::numbers (14.0f, ui::Weight::medium), locked ? ui::textOff : ui::text1);
 
     g.setColour (ui::lineSoft);
@@ -460,6 +474,7 @@ var PositionDisplay::describe (Point<int> offset) const
     o->setProperty ("bars", showsTimeInBars() ? timeText : barText);
     o->setProperty ("time", showTime ? timeText : String());
     o->setProperty ("timeShown", showTime);
+    o->setProperty ("unitShown", showUnit);
     o->setProperty ("tempo", tempoText);
     o->setProperty ("signature", signatureText);
     o->setProperty ("typing", box != nullptr);
@@ -681,7 +696,7 @@ void TransportBar::showCountInMenu()
     menu.addSectionHeader ("Count-in before recording");
 
     for (int bars = 0; bars <= 4; ++bars)
-        menu.addItem (bars + 1, bars == 0 ? String ("None") : String (bars) + (bars == 1 ? " bar" : " bars"), true, bars == a.daw.countInBars());
+        menu.addItem (bars + 1, countInWords (bars), true, bars == a.daw.countInBars());
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (countInButton), [this] (int result)
     {
@@ -807,12 +822,13 @@ void TransportBar::refresh()
         b->setEnabled (! recording);
 
     const auto bars = a.daw.countInBars();
-    countInButton.label = bars == 0 ? String ("None") : String (bars) + (bars == 1 ? " bar" : " bars");
+    const auto countWords = countInWords (bars);
+    const auto countChanged = std::exchange (countInButton.label, countWords) != countWords;
     const auto gridWords = a.grid == Arrange::Grid::automatic ? "Auto" + dot() + Arrange::gridName (a.gridInForce())
                                                               : Arrange::gridName (a.grid);
 
     // a new label may need a wider button: lay the bar out again (its bounds may not change, so resized() is called here)
-    if (std::exchange (gridButton.label, gridWords) != gridWords)
+    if (std::exchange (gridButton.label, gridWords) != gridWords || countChanged)
         MessageManager::callAsync ([safe = SafePointer<TransportBar> (this)]
         {
             if (safe == nullptr)
@@ -889,7 +905,7 @@ int TransportBar::widthFor (GiveWay g) const
 
 void TransportBar::setGiveWay (GiveWay g)
 {
-    const auto changed = g.zoom != given.zoom || g.time != given.time || g.longRecord != given.longRecord;
+    const auto changed = g.zoom != given.zoom || g.time != given.time || g.longRecord != given.longRecord || g.tempoUnit != given.tempoUnit;
     given = g;
 
     if (changed)
@@ -939,16 +955,20 @@ int TransportBar::layOut (GiveWay g, int width, bool apply)
     }
 
     divide (true);
-    place (display, PositionDisplay::widthFor (g.time), transportSize);
+    place (display, PositionDisplay::widthFor (g.time, g.tempoUnit), transportSize);
 
     if (apply)
+    {
         display.setShowTime (g.time);
+        display.setShowUnit (g.tempoUnit);
+    }
 
     divide (true);
     place (loopButton, 24);   x += 2;
     place (punchButton, 24);  x += 2;
     place (clickButton, 24);  x += 4;
-    place (countInButton, 62);
+    // ("Count-in: 2 bars" or "No count-in": IconButton's 9 each side, the chevron's 12, and room)
+    place (countInButton, GlyphArrangement::getStringWidthInt (ui::strong(), countInWords (a.daw.countInBars())) + 18 + 12 + 8);
     divide (true);
     place (pointerButton, 24);   x += 2;
     place (splitButton, 24);

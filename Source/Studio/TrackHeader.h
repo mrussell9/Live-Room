@@ -79,7 +79,10 @@ public:
     enum class Size { small, medium, large };
     Size size() const;
     String kindLine() const;             // "Yash · wet · doubled", "folder · 3 tracks", "to Main mix"
-    String reading() const;              // row 3, or a MIDI track's row 2: "Input 3 · Neural Amp Modeler", "plays through ..."
+    String reading() const;              // row 3, or a MIDI track's row 2: "Input 3 · Neural Amp Modeler", "Level: Mason's Main mix (Mixes tab)"
+    StringArray readings() const;        // the same, longest first, then shorter ones for a narrow header (the first is the whole sentence)
+    String through() const;              // a MIDI track's row 3: what it plays through ("Mason · Superior Drummer 3")
+    std::pair<Rectangle<int>, Rectangle<int>> takeButtons (const SubLane&) const;   // a take lane's play button and Use this take
     var describe() const;                // for a test copy
 
     ValueTree track;
@@ -120,7 +123,10 @@ private:
     LevelFader fader;
     bool levelGesture = false;           // a gesture of the level is going on: its later changes join its undo step
     std::unique_ptr<TextEditor> nameBox;
-    Rectangle<int> nameArea, kindArea, readingArea, meterArea, lightArea;
+    Rectangle<int> nameArea, kindArea, readingArea, throughArea, meterArea, lightArea;
+    mutable String shownReading;         // the wording last drawn (a test copy)
+    int takesShown = 0;                  // how many takes the take-lanes button counts
+    int helpShown = 0;                   // the hover help of a part of the header (1 the clip light, 2 the reading, 3 a take's play, 4 Use this take), 0 its own
     float shownLevel = -1.0f, shownPeak = 0.0f;
     ui::PeakHold peak;
     bool clipped = false, dropping = false, lockedShown = false;

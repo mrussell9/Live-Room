@@ -1,6 +1,7 @@
 # The browser (step V8 of docs/stage4-plan.md; Design/05-studio.md section 10), key B, the Studio's right side panel.
-#   Effects     a search field, the installed effect plugins grouped by maker, "Built into macOS" first, AU or VST3 on
-#               each row; Return (or a double-click) adds the chosen one to the selected track; a drag carries
+#   Effects     a search field; "Common" first (Reverb, Delay, EQ, Compressor: macOS's own, each with one plain line),
+#               then the installed effect plugins grouped by maker, "Built into macOS" first; AU or VST3 in the hover
+#               help, not on the row; Return (or a double-click) adds the chosen one to the selected track; a drag carries
 #               "effect:<identifier>" and lands on a track's header or lane.
 #   Song files  the recordings of the song's folder (Arrange::songFiles) by take; a drag carries "songfile:<name>" and
 #               places the recording on a lane.
@@ -76,9 +77,14 @@ try:
     rows = items(b); headers = [r['text'] for r in b['rows'] if r['header']]
     print('   (%d effects; groups %s)' % (len(rows), headers))
     check('there are effects to choose', len(rows) > 0, b['rows'][:3])
+    common = [r for _, r in rows if r['sub']]
     if 'Built into macOS' in headers:
-        check('"Built into macOS" is the first group', headers[0] == 'Built into macOS', headers)
-    check('every row says AU or VST3', all(r['side'] in ('AU', 'VST3') for _, r in rows), {r['side'] for _, r in rows})
+        check('"Common" is the first group, "Built into macOS" next', headers[:2] == ['Common', 'Built into macOS'], headers)
+        check('...Common: Reverb, Delay, EQ, Compressor (those macOS has), each with one plain line',
+              [r['text'] for r in common] == [n for n in ('Reverb', 'Delay', 'EQ', 'Compressor') if n in [r['text'] for r in common]] and len(common) >= 3
+              and all(len(r['sub']) > 10 for r in common), [(r['text'], r['sub']) for r in common])
+    check('no row says AU or VST3; the hover help does', all(r['side'] == '' for _, r in rows)
+          and all(('Audio Unit (AU)' in r['format'] or 'VST3' in r['format']) for _, r in rows), {(r['side'], r['format']) for _, r in rows[:4]})
     check('every row\'s drag is "effect:<identifier>"', all(r['drag'].startswith('effect:') and len(r['drag']) > 8 for _, r in rows))
     shot('01-effects-1440')
 
@@ -98,6 +104,7 @@ try:
     run('do browser return', 'wait 600')
     after = track('Guitar')['effects']
     check('Return adds it at the end of the selected track\'s effects', len(after) == before + 1, after)
+    check('...and the help line names it: "Added %s to Guitar"' % r['text'], dump().get('status') == 'Added %s to Guitar' % r['text'], dump().get('status'))
     lr.studio('undo', wait=0.5)
     check('...one undo step takes it away', len(track('Guitar')['effects']) == before, track('Guitar')['effects'])
 

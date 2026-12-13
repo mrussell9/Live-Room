@@ -1,5 +1,6 @@
 #include "StudioMixer.h"
 #include "TrackHeader.h"
+#include "StudioEmpty.h"
 #include "../ChannelStrip.h"
 
 namespace studio
@@ -322,6 +323,14 @@ void MixerPane::rebuild()
     const auto noTracks = std::none_of (list.begin(), list.end(), [] (const auto& s) { return s->kind == Strip::Kind::track || s->kind == Strip::Kind::folder; });
     recordButton.setVisible (noTracks);
     newTrackButton.setVisible (noTracks);
+
+    if (noTracks)   // (its target named, as the empty song's button and the toolbar's: "Record take · Band")
+    {
+        const auto words = recordTakeWords (a.daw.recordTarget());
+        recordButton.label = words;
+        ui::setHelp (recordButton, words, "Records what it names: everyone in the band, or the armed tracks. R record, Space stop");
+    }
+
     layOutStrips();
     repaint();
 }
@@ -647,9 +656,10 @@ void MixerPane::layOutStrips()
         x += width;
     }
 
-    const auto buttons = viewport.getBounds().withSizeKeepingCentre (250, 28).translated (0, 34);
-    recordButton.setBounds (buttons.withWidth (120));
-    newTrackButton.setBounds (buttons.withTrimmedLeft (130));
+    const auto recordWidth = GlyphArrangement::getStringWidthInt (ui::strong(), recordButton.label) + 40;
+    const auto buttons = viewport.getBounds().withSizeKeepingCentre (recordWidth + 130, 28).translated (0, 34);
+    recordButton.setBounds (buttons.withWidth (recordWidth));
+    newTrackButton.setBounds (buttons.withTrimmedLeft (recordWidth + 10));
 }
 
 void MixerPane::refresh()

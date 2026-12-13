@@ -152,7 +152,7 @@ private:
 
     int left = look::stage4::headerWidth;   // the track headers' width
     String playsThrough;                 // the player's plugin, or the player
-    struct Detail { String label; TextEditor* field = nullptr; String text; Rectangle<int> labelArea, valueArea; };
+    struct Detail { String label; TextEditor* field = nullptr; String text; Rectangle<int> labelArea, valueArea; bool wide = false; };   // wide: label above, two lines under it
     std::vector<Detail> detailRows;         // down the left, as laid out (rows that do not fit are left out)
     TextEditor clipField, pitchField, startField, lengthField, velocityField;
 };

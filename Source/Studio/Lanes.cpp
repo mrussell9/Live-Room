@@ -974,7 +974,7 @@ bool Lanes::subLaneDown (const MouseEvent& e)
         {
             // hear this take alone, in place of the comp, until the next click
             a.auditionTake (row.id, lane->pass);
-            a.say ("Take " + String (lane->pass) + " heard alone. Click anywhere to hear the comp again");
+            a.say ("Hearing take " + String (lane->pass) + " alone. Click anywhere to hear your chosen parts again");
             repaint();
             return true;
         }
@@ -1024,9 +1024,23 @@ int passHolding (Arrange& a, int trackId, int clipId)
     return 0;
 }
 
+void toggleAudition (Arrange& a, int trackId, int pass)
+{
+    if (a.audition() == std::make_pair (trackId, pass))
+    {
+        a.endAudition();
+        a.say ("Your chosen parts are heard again");
+    }
+    else
+    {
+        a.auditionTake (trackId, pass);
+        a.say ("Hearing take " + String (pass) + " alone. Click anywhere to hear your chosen parts again");
+    }
+}
+
 void showTakeMenu (Arrange& a, int trackId, int pass)
 {
-    enum { whole = 1, renameIt, remove, flatten, hide };
+    enum { whole = 1, renameIt, remove, flatten, hide, alone };
 
     // (Takes are numbered afresh whenever the project changes. The menu answers later, so it remembers one of
     // the take's own clips and finds the take again by that; if the clip has gone, it does nothing.)
@@ -1038,11 +1052,14 @@ void showTakeMenu (Arrange& a, int trackId, int pass)
 
     PopupMenu menu;
     menu.addSectionHeader ("Take " + String (pass));
+    const auto heard = a.audition() == std::make_pair (trackId, pass);
+    menu.addItem (alone, heard ? "Stop hearing this take alone" : "Hear this take alone");
+    menu.addSeparator();
     menu.addItem (whole, "Use this take throughout");
     menu.addItem (renameIt, "Name this take...");
     menu.addItem (remove, "Delete this take");
     menu.addSeparator();
-    menu.addItem (flatten, "Flatten: keep only what is heard");
+    menu.addItem (flatten, "Keep only what you hear (deletes the unused takes)");
     menu.addItem (hide, "Hide the take lanes");
 
     menu.showMenuAsync (PopupMenu::Options(), [&a, trackId, pieceId] (int result)
@@ -1054,6 +1071,12 @@ void showTakeMenu (Arrange& a, int trackId, int pass)
 
         if (now == 0)
             return;   // that take has gone
+
+        if (result == alone)
+        {
+            toggleAudition (a, trackId, now);
+            return;
+        }
 
         if (result == whole)           a.useWholeTake (trackId, now);
         else if (result == remove)     a.deleteTake (trackId, now);
@@ -1177,8 +1200,38 @@ void Lanes::mouseMove (const MouseEvent& e)
         const auto& row = a.rows()[(size_t) rowIndex];
 
         if (const auto* lane = row.subAt (e.y - (row.y - a.scrollY)))
+        {
             setMouseCursor (lane->kind == SubLane::Kind::take ? MouseCursor::IBeamCursor
                             : pointAt (row, *lane, e.getPosition()) >= 0 ? MouseCursor::DraggingHandCursor : MouseCursor::CrosshairCursor);
+
+            if (lane->kind == SubLane::Kind::take)
+            {
+                setLaneHelp ("Take " + String (lane->pass), String::fromUTF8 ("Click a part to use it \xc2\xb7 Option-click to hear this take alone"));
+                return;
+            }
+        }
+    }
+
+    setLaneHelp ({}, {});
+}
+
+void Lanes::setLaneHelp (const String& name, const String& text)
+{
+    // the hover help over a take lane; elsewhere the lanes have none of their own
+    auto& p = getProperties();
+
+    if (p[ui::helpNameId].toString() == name && p[ui::helpTextId].toString() == text)
+        return;
+
+    if (name.isEmpty())
+    {
+        p.remove (ui::helpNameId);
+        p.remove (ui::helpTextId);
+    }
+    else
+    {
+        p.set (ui::helpNameId, name);
+        p.set (ui::helpTextId, text);
     }
 }
 
@@ -1224,7 +1277,7 @@ void Lanes::mouseDown (const MouseEvent& e)
     if (a.audition().first != 0)
     {
         a.endAudition();
-        a.say ("The comp is heard again");
+        a.say ("Your chosen parts are heard again");
         repaint();
         return;
     }
@@ -1409,7 +1462,7 @@ void Lanes::mouseDrag (const MouseEvent& e)
                 const auto lane = subRect (row, subDown);
                 pointT = a.snapped (here, bypass);
                 pointValue = yToValue (subDown.kind, e.position.y, lane);
-                a.say ((subDown.kind == SubLane::Kind::pan ? "Pan " + look::panText (pointValue) : "Volume " + look::decibels (pointValue))
+                a.say ((subDown.kind == SubLane::Kind::pan ? "Pan " + look::panText (pointValue) : "Level " + look::decibels (pointValue))
                        + " at " + a.project.barsBeats (pointT));
             }
     }
@@ -2005,6 +2058,7 @@ var Lanes::describe()
     o->setProperty ("height", getHeight());
     o->setProperty ("auditionTrack", a.audition().first);
     o->setProperty ("auditionPass", a.audition().second);
+    o->setProperty ("help", getProperties()[ui::helpNameId].toString() + " | " + getProperties()[ui::helpTextId].toString());
     o->setProperty ("dropRow", dropRow);
     {
         const auto grid = a.gridLines();

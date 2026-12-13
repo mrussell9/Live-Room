@@ -49,6 +49,7 @@ private:
         bool header = false;
         String text, sub, side;          // the name, a dim second line (song files), at the right ("AU", "0:12")
         String drag;                     // what a drag of it carries
+        String format;                   // effects: which plugin it is and its kind ("AUDelay · Audio Unit"), for the hover help
         int choice = -1;                 // effects: which of `choices`
         int height = 22;
     };

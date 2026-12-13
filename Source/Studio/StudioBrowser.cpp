@@ -14,6 +14,23 @@ String lengthText (int64 samples, double rate)
 
 bool builtIn (const PluginDescription& d)   { return d.pluginFormatName == "AudioUnit" && d.manufacturerName == "Apple"; }
 String shownName (const PluginDescription& d)   { return builtIn (d) && d.name.startsWith ("AU") ? d.name.substring (2) : d.name; }
+
+/** The Common group: four of macOS's own effects under plain names, each with one line of what it does. The first of
+    a row's plugin names that is installed is the one. */
+struct Common { const char* name; const char* line; std::initializer_list<const char*> plugins; };
+const Common commons[] = {
+    { "Reverb",     "Makes it sound like a bigger room",   { "AUReverb2", "AUMatrixReverb" } },
+    { "Delay",      "Repeats what is played, as an echo",  { "AUDelay" } },
+    { "EQ",         "Makes it brighter, darker or fuller", { "AUNBandEQ" } },
+    { "Compressor", "Evens out the loud and quiet parts",  { "AUDynamicsProcessor" } },
+};
+
+String formatWords (const PluginDescription& d)
+{
+    const auto kind = d.pluginFormatName == "AudioUnit" ? String ("Audio Unit (AU)") : d.pluginFormatName;
+    return d.name + String::fromUTF8 (" \xc2\xb7 ") + kind + (builtIn (d) ? String (", built into macOS")
+                                                                         : d.manufacturerName.isNotEmpty() ? ", by " + d.manufacturerName : String());
+}
 }
 
 //==============================================================================
@@ -132,7 +149,7 @@ public:
         {
             const auto& row = browser.rows[(size_t) now];
             ui::setHelp (*this, row.text, browser.tab == Tab::effects
-                         ? String::fromUTF8 ("Drag onto a track to add it after its other effects \xc2\xb7 Return or double-click: add it to the chosen track")
+                         ? row.format + String::fromUTF8 (". Drag onto a track to add it after its other effects \xc2\xb7 Return or double-click: add it to the chosen track")
                          : "Drag onto a lane to place this recording there");
         }
     }
@@ -301,7 +318,44 @@ void StudioBrowser::rebuildRows()
             return true;
         };
 
-        // "Built into macOS" first, then each maker in turn
+        // Common first (four plain names), then "Built into macOS", then each maker in turn
+        {
+            auto first = true;
+
+            for (const auto& c : commons)
+            {
+                auto found = -1;
+
+                for (const auto* plugin : c.plugins)
+                    for (int i = 0; i < choices.size() && found < 0; ++i)
+                        if (builtIn (choices.getReference (i)) && choices.getReference (i).name == plugin)
+                            found = i;
+
+                auto wanted = true;
+
+                for (const auto& w : words)
+                    if (w.isNotEmpty() && ! (String (c.name).containsIgnoreCase (w) || String (c.line).containsIgnoreCase (w)
+                                             || (found >= 0 && matches (choices.getReference (found)))))
+                        wanted = false;
+
+                if (found < 0 || ! wanted)
+                    continue;
+
+                if (std::exchange (first, false))
+                    rows.push_back ({ true, "Common", {}, {}, {}, {}, -1, 26 });
+
+                const auto& d = choices.getReference (found);
+                Row r;
+                r.text = c.name;
+                r.sub = c.line;
+                r.drag = "effect:" + d.createIdentifierString();
+                r.format = formatWords (d);
+                r.choice = found;
+                r.height = 36;
+                rows.push_back (r);
+            }
+        }
+
         std::map<String, std::vector<int>> byMaker;
         std::vector<int> apple;
 
@@ -315,14 +369,14 @@ void StudioBrowser::rebuildRows()
                 return;
 
             std::sort (list_.begin(), list_.end(), [this] (int x, int y) { return shownName (choices.getReference (x)).compareNatural (shownName (choices.getReference (y))) < 0; });
-            rows.push_back ({ true, title, {}, {}, {}, -1, 26 });
+            rows.push_back ({ true, title, {}, {}, {}, {}, -1, 26 });
 
             for (const auto i : list_)
             {
                 const auto& d = choices.getReference (i);
                 Row r;
                 r.text = shownName (d);
-                r.side = d.pluginFormatName == "AudioUnit" ? String ("AU") : d.pluginFormatName;
+                r.format = formatWords (d);   // (AU or VST3 in the hover help, not on the row)
                 r.drag = "effect:" + d.createIdentifierString();
                 r.choice = i;
                 rows.push_back (r);
@@ -335,9 +389,9 @@ void StudioBrowser::rebuildRows()
             addGroup (maker, list_);
 
         if (choices.isEmpty())
-            rows.push_back ({ true, "No effect plugins are installed", {}, {}, {}, -1, 30 });
+            rows.push_back ({ true, "No effect plugins are installed", {}, {}, {}, {}, -1, 30 });
         else if (rows.empty())
-            rows.push_back ({ true, "No effect matches \"" + search.getText().trim() + "\"", {}, {}, {}, -1, 30 });
+            rows.push_back ({ true, "No effect matches \"" + search.getText().trim() + "\"", {}, {}, {}, {}, -1, 30 });
     }
     else
     {
@@ -358,7 +412,7 @@ void StudioBrowser::rebuildRows()
 
         for (const auto& take : order)
         {
-            rows.push_back ({ true, take, {}, {}, {}, -1, 26 });
+            rows.push_back ({ true, take, {}, {}, {}, {}, -1, 26 });
 
             for (const auto* f : byTake[take])
             {
@@ -373,7 +427,7 @@ void StudioBrowser::rebuildRows()
         }
 
         if (rows.empty())
-            rows.push_back ({ true, filesStale ? String() : String ("Nothing recorded in this song yet"), {}, {}, {}, -1, 30 });
+            rows.push_back ({ true, filesStale ? String() : String ("Nothing recorded in this song yet"), {}, {}, {}, {}, -1, 30 });
     }
 
     if (selected >= (int) rows.size())
@@ -409,10 +463,10 @@ void StudioBrowser::addChosen()
     if (! a.daw.addEffect (a.selectedTrack, choice))
         return a.say ("Effects can't be changed while recording or exporting");
 
-    a.say ("Added " + shownName (choice) + " to " + textIn (track, ids::name));
-
     if (const auto all = a.project.effectsOf (track); a.showEffectInPanel != nullptr && ! all.isEmpty())
         a.showEffectInPanel (a.selectedTrack, (int) numberIn (all.getLast(), ids::id));   // (the new one opens in the panel)
+
+    a.say ("Added " + rows[(size_t) selected].text + " to " + textIn (track, ids::name));   // (after the Effects tab opens, which clears the line)
 
     list->repaint();
 }
@@ -520,6 +574,7 @@ void StudioBrowser::describe (DynamicObject& into) const
         o->setProperty ("text", r.text);
         o->setProperty ("sub", r.sub);
         o->setProperty ("side", r.side);
+        o->setProperty ("format", r.format);
         o->setProperty ("drag", r.drag);
         o->setProperty ("rect", Array<var> { at.getX(), at.getY(), at.getWidth(), at.getHeight() });   // (in the view)
         all.add (var (o));
