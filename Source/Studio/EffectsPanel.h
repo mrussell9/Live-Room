@@ -37,9 +37,10 @@ public:
 
     /** How high it stands: what the plugin needs, up to 56 % of the window, unless it was dragged; Bigger: `most`. */
     int heightIn (int windowHeight, int most) const;
-    static constexpr int grip = 5, header = 32, folded = 30, smallest = 200;
+    /** grip: none of its own, the zone's divider is the one to drag (06-studio-lower.md 1); kept at 0 so the zone's sums stand. */
+    static constexpr int grip = 0, header = 32, folded = 30, smallest = 200;
 
-    std::function<void()> onClose, onHeight;      // (onHeight: it wants another height, lay the view out again)
+    std::function<void()> onHeight;               // (onHeight: it wants another height, lay the view out again)
     std::function<void (int memberId)> onOpenOnStage;
 
     void paint (Graphics&) override;
@@ -52,7 +53,6 @@ private:
     enum class State { noTrack, folder, midi, none, loading, failed, ownWindow, plugin };
     class Fold;
     class Title;
-    class Grip;
 
     ValueTree track() const;
     Array<ValueTree> effects() const;
@@ -74,15 +74,13 @@ private:
     std::map<int, int> openOn;                    // by track: the effect that was open on it last
     bool pretendTake = false;                     // (a test copy: as while a take is recorded)
     bool isOpen = false, onScreen = true, covered = false, dragging = false, bigger = false;
-    int dragged = 0, heightAtDown = 0;            // the height it was dragged to; 0: as the plugin needs
+    int dragged = 0;                              // a height it was given (a test copy's "height"); 0: as the plugin needs
     mutable int needed = 0;                       // the height the last plugin asked for: kept while there is only something to say, so the tracks stay put
     String shownSignature;
 
     OwnedArray<Fold> folds;                       // every effect but the open one, in the sound's order
     std::unique_ptr<Title> title;
-    std::unique_ptr<Grip> gripBar;
     IconButton biggerButton { "Bigger", {} }, windowButton { "Own window", {}, "Opens this effect in a window of its own" },
-               closeButton { "Close", icons::cross(), "Close the effects (D)" },
                addButton { "Add effect", icons::plus(), "Add an effect after the ones already here" },
                firstAction { "First action", {} }, secondAction { "Second action", {} };
     ScrollBar down { true }, across { false };

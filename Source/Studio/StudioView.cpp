@@ -199,7 +199,6 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     mixer.onClose = [this] { showMixer (false); };
     mixer.onRecordTake = [this] { bar.toggleRecord(); };
     mixer.onNewTrack = [this] { showAddMenu(); };
-    effects.onClose = [this] { showEffects (false); };
     effects.onHeight = [this, bigger = false] () mutable
     {
         // Bigger and Smaller are the panel's own: they win over a height the zone's divider was dragged to
@@ -398,6 +397,7 @@ void StudioView::resized()
     // THE MIDDLE COLUMN: the lower zone at the foot, the corner block and the ruler on top, headers and lanes between
     const auto* window = getTopLevelComponent();
     const auto windowHeight = window != nullptr ? window->getHeight() : getHeight();
+    pianoRoll.setLeftWidth (headerWidth);   // (its notes stand under their clip)
     zone.setBounds (area.removeFromBottom (zone.heightIn (windowHeight, area.getHeight(), effectsMostIn (area.getHeight()))));
 
     // the zone maximised leaves too little for the ruler and a scroll bar: the timeline gives way whole (nothing of the
@@ -943,12 +943,24 @@ void StudioView::magnify (const MouseEvent& e, float scale, Component&)
 // THE KEYBOARD
 bool StudioView::textFieldOpen() const
 {
-    // a clip or track being renamed, the tempo being typed, a name panel: anywhere text is being typed in the Studio
+    // a clip or track being renamed, the tempo being typed, a name panel: anywhere text is being typed in the Studio.
+    // A field that is always on screen (the browser's search, the Editor's note fields: "alwaysShown") counts only
+    // while it has the keyboard.
     std::function<bool (const Component&)> search = [&search] (const Component& c)
     {
         for (auto* child : c.getChildren())
-            if (child->isVisible() && (dynamic_cast<TextEditor*> (child) != nullptr || search (*child)))
-                return true;
+            if (child->isVisible())
+            {
+                if (auto* field = dynamic_cast<TextEditor*> (child))
+                {
+                    if (! (bool) field->getProperties()["alwaysShown"] || field->hasKeyboardFocus (true))
+                        return true;
+                }
+                else if (search (*child))
+                {
+                    return true;
+                }
+            }
 
         return false;
     };

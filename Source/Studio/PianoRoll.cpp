@@ -55,8 +55,31 @@ PianoRoll::PianoRoll (Arrange& arrange)  : a (arrange)
     line = std::make_unique<Line>();
     addChildComponent (*line);
 
-    for (auto* b : { &quantiseButton, &strengthButton, &closeButton, &foldButton })
+    for (auto* b : { &quantiseButton, &strengthButton, &foldButton })
         addAndMakeVisible (b);
+
+    // the typed fields down the left: Return or leaving the field applies it, Escape puts it back
+    for (auto* f : { &clipField, &pitchField, &startField, &lengthField, &velocityField })
+    {
+        addChildComponent (f);
+        f->getProperties().set ("alwaysShown", true);   // (the Studio's keys still work while it is not being typed in)
+        f->setFont (ui::font (12.0f));
+        f->setIndents (5, 2);
+        f->setSelectAllWhenFocused (true);
+        f->onReturnKey = [this, f] { applyField (*f); unfocusAllComponents(); };
+        f->onFocusLost = [this, f] { applyField (*f); };
+        f->onEscapeKey = [this] { updateFields(); unfocusAllComponents(); };
+    }
+
+    pitchField.setInputRestrictions (4, "0123456789#ABCDEFGabcdefg-");
+    velocityField.setInputRestrictions (3, "0123456789");
+    startField.setInputRestrictions (16, "0123456789.");
+    lengthField.setInputRestrictions (16, "0123456789.");
+    ui::setHelp (clipField, "Clip", "The clip's name. Type a new one and press Return");
+    ui::setHelp (pitchField, "Pitch", "The selected notes' pitch: a name (A#3) or a number (0 to 127). Return sets every selected note to it");
+    ui::setHelp (startField, "Start", "Where the first selected note starts: bar.beat.sixteenth. The others move with it");
+    ui::setHelp (lengthField, "Length", "How long the selected notes are: bars.beats.sixteenths. Return sets every selected note to it");
+    ui::setHelp (velocityField, "Velocity", "How hard the selected notes were played, 1 to 127. Return sets every selected note to it");
 
     foldButton.label = "All drums";
     foldButton.outlined = true;
@@ -72,10 +95,8 @@ PianoRoll::PianoRoll (Arrange& arrange)  : a (arrange)
     strengthButton.outlined = true;
     strengthButton.chevron = true;
     strengthButton.label = "100%";
-    closeButton.iconSize = 12.0f;
     quantiseButton.onClick = [this] { quantise(); };
     strengthButton.onClick = [this] { showStrengthMenu(); };
-    closeButton.onClick = [this] { if (onClose != nullptr) onClose(); };
 }
 
 //==============================================================================
@@ -167,6 +188,7 @@ void PianoRoll::refresh()
     {
         clipId = 0;
         clip = {};
+        triggerAsyncUpdate();
         repaint();
         return;
     }
@@ -252,6 +274,7 @@ void PianoRoll::refresh()
 
     selected.swapWith (still);
     selectionDirty = true;
+    triggerAsyncUpdate();   // (the fields down the left)
 
     if (! scrolledToNotes && getHeight() > 0 && ! rows.empty())
     {
@@ -281,8 +304,9 @@ void PianoRoll::setPlayhead (int64 position)
 // WHERE THINGS ARE
 Rectangle<int> PianoRoll::gridArea() const
 {
-    return { look::headerWidth, stripHeight, jmax (0, a.viewWidth),
-             jmax (rowHeight, getHeight() - stripHeight - velocityHeight - (int) eventLanes.size() * eventHeight) };
+    const auto top = stripHeight + rulerHeight;
+    return { left, top, jmax (0, a.viewWidth),
+             jmax (rowHeight, getHeight() - top - velocityHeight - (int) eventLanes.size() * eventHeight) };
 }
 
 Rectangle<int> PianoRoll::velocityArea() const
@@ -390,15 +414,15 @@ int PianoRoll::noteAt (Point<int> p, bool* onEdge) const
 // DRAWING
 void PianoRoll::resized()
 {
-    auto strip = getLocalBounds().removeFromTop (stripHeight).reduced (10, 3);
-    closeButton.setBounds (strip.removeFromRight (24));
-    strip.removeFromRight (10);
-    strengthButton.setBounds (strip.removeFromRight (70));
-    strip.removeFromRight (4);
-    quantiseButton.setBounds (strip.removeFromRight (78));
-    strip.removeFromRight (10);
-    foldButton.setBounds (strip.removeFromRight (84));
+    // the tool bar, from the left as the mockup has it: Quantise and its strength, then for a kit All drums
+    auto strip = getLocalBounds().removeFromTop (stripHeight).reduced (8, 3);
+    quantiseButton.setBounds (strip.removeFromLeft (78));
+    strip.removeFromLeft (4);
+    strengthButton.setBounds (strip.removeFromLeft (70));
+    strip.removeFromLeft (14);
+    foldButton.setBounds (strip.removeFromLeft (84));
     setScroll (scrollY);
+    layOutDetails();
 }
 
 void PianoRoll::paint (Graphics& g)
@@ -420,29 +444,25 @@ void PianoRoll::paint (Graphics& g)
     const auto clipBounds = g.getClipBounds();
     g.fillAll (ui::panel);
 
-    // the strip along the top: what is open
-    g.setColour (Colours::black.withAlpha (0.55f));
-    g.fillRect (0, 0, getWidth(), 1);
+    // the tool bar along the top (no title and no close: the zone's bar has those)
+    g.setColour (ui::bg2);
+    g.fillRect (0, 0, getWidth(), stripHeight);
+    g.setColour (ui::lineDark);
     g.fillRect (0, stripHeight - 1, getWidth(), 1);
-    look::drawCaption (g, "Piano roll", { 14, 0, 80, stripHeight });
-    g.setFont (ui::strong());
-    g.setColour (ui::text);
 
     if (! clip.isValid())
-    {
-        g.setColour (ui::dimText);
-        g.drawText ("Double-click a MIDI clip to edit its notes here.", 100, 0, 500, stripHeight, Justification::centredLeft);
         return;
-    }
 
     const auto colour = look::colourOf (track);
-    const auto title = textIn (track, ids::name) + String::fromUTF8 ("  \xc2\xb7  ") + (textIn (clip, ids::name).isNotEmpty() ? textIn (clip, ids::name) : String ("MIDI clip"));
-    g.drawText (title, 100, 0, 360, stripHeight, Justification::centredLeft, true);
-    g.setColour (ui::dimText);
-    g.setFont (ui::small());
-    g.drawText (String ((int) notes.size()) + " notes" + (namesFrom.isNotEmpty() ? String::fromUTF8 ("   \xc2\xb7   ") + namesFrom : String())
-                + String::fromUTF8 ("   \xc2\xb7   double-click to add a note"),
-                470, 0, jmax (0, (foldButton.isVisible() ? foldButton.getX() : quantiseButton.getX()) - 480), stripHeight, Justification::centredLeft, true);
+    {
+        const auto x = (foldButton.isVisible() ? foldButton.getRight() : strengthButton.getRight()) + 14;
+        g.setColour (ui::text3);
+        g.setFont (ui::font (12.0f));
+        g.drawText (drums ? (namesFrom.endsWith ("kit") ? "Names from " + namesFrom : namesFrom) : String ("Double-click to add a note"),
+                    x, 0, jmax (0, getWidth() - x - 8), stripHeight, Justification::centredLeft, true);
+    }
+
+    paintRuler (g);
 
     const auto grid = gridArea();
     const auto firstRow = jmax (0, scrollY / rowHeight), lastRow = jmin ((int) rows.size() - 1, (scrollY + grid.getHeight()) / rowHeight);
@@ -473,7 +493,7 @@ void PianoRoll::paint (Graphics& g)
             }
 
             // the key
-            const Rectangle<int> key (0, y, look::headerWidth - 1, rowHeight);
+            const Rectangle<int> key (infoWidth(), y, left - 1 - infoWidth(), rowHeight);
 
             if (drums)
             {
@@ -485,12 +505,12 @@ void PianoRoll::paint (Graphics& g)
                 const auto found = names.find (note);
                 g.setColour (found != names.end() ? ui::text.withAlpha (0.92f) : ui::dimText);
                 g.setFont (ui::font (10.5f, ui::Weight::medium));
-                g.drawText (found != names.end() ? found->second : "Note " + String (note), key.withTrimmedLeft (14).withTrimmedRight (34), Justification::centredLeft, true);
+                g.drawText (found != names.end() ? found->second : "Note " + String (note), key.withTrimmedLeft (8).withTrimmedRight (30), Justification::centredLeft, true);
             }
             else
             {
                 g.setColour (isBlackKey (note) ? Colour (0xff1a1a1a) : Colour (0xffd2d2d2));
-                g.fillRect (key.withTrimmedLeft (look::headerWidth - 70).withTrimmedBottom (1));
+                g.fillRect (key.withTrimmedLeft (jmax (0, key.getWidth() - 70)).withTrimmedBottom (1));
 
                 if (note % 12 == 0)
                 {
@@ -592,10 +612,10 @@ void PianoRoll::paint (Graphics& g)
     g.setColour (Colours::black.withAlpha (0.25f));
     g.fillRect (velocity);
     g.setColour (ui::panel);
-    g.fillRect (0, velocity.getY(), look::headerWidth - 1, getHeight() - velocity.getY());
+    g.fillRect (0, velocity.getY(), left - 1, getHeight() - velocity.getY());
     g.setColour (Colours::black.withAlpha (0.5f));
     g.fillRect (0, velocity.getY(), velocity.getRight(), 1);
-    look::drawCaption (g, "Velocity", { 14, velocity.getY(), 120, velocity.getHeight() });
+    look::drawCaption (g, "Velocity", { infoWidth() + 6, velocity.getY(), left - infoWidth() - 8, velocity.getHeight() });
 
     {
         Graphics::ScopedSaveState save (g);
@@ -639,7 +659,7 @@ void PianoRoll::paint (Graphics& g)
         g.fillRect (area);
         g.setColour (Colours::black.withAlpha (0.5f));
         g.fillRect (0, area.getY(), area.getRight(), 1);
-        look::drawCaption (g, eventLanes[(size_t) lane].name, { 14, area.getY(), look::headerWidth - 20, area.getHeight() });
+        look::drawCaption (g, eventLanes[(size_t) lane].name, { infoWidth() + 6, area.getY(), left - infoWidth() - 8, area.getHeight() });
     }
 
     {
@@ -674,6 +694,8 @@ void PianoRoll::paint (Graphics& g)
             }
         }
     }
+
+    paintDetails (g);
 }
 
 //==============================================================================
@@ -704,6 +726,7 @@ void PianoRoll::select (const Array<ValueTree>& nodes)
 {
     selected = nodes;
     selectionDirty = true;
+    triggerAsyncUpdate();
 }
 
 void PianoRoll::syncSelection()
@@ -772,7 +795,7 @@ void PianoRoll::mouseDown (const MouseEvent& e)
         return;
 
     // a key down the left: hear it
-    if (e.x < look::headerWidth && gridArea().withX (0).contains (downAt))
+    if (e.x < left && e.x >= infoWidth() && gridArea().withX (0).contains (downAt))
     {
         audition (noteOfRow ((e.y - gridArea().getY() + scrollY) / rowHeight), 100);
         return;
@@ -953,6 +976,7 @@ void PianoRoll::mouseDrag (const MouseEvent& e)
 
 void PianoRoll::mouseUp (const MouseEvent&)
 {
+    triggerAsyncUpdate();   // (whatever was chosen or changed: the fields follow)
     const auto was = std::exchange (drag, Drag::none);
     Array<Note> changed;
 
@@ -1154,6 +1178,7 @@ void PianoRoll::selectAll()
     }
 
     selectionDirty = false;
+    triggerAsyncUpdate();
     repaint();
 }
 
@@ -1332,7 +1357,430 @@ var PianoRoll::describe()
 
     root->setProperty ("notes", list);
     root->setProperty ("lanes", lanes);
+    root->setProperty ("left", left);
+    root->setProperty ("infoWidth", infoWidth());
+    root->setProperty ("rulerY", stripHeight);
+    root->setProperty ("closeButton", false);   // (the zone's bar has Close)
+    auto* fields = new DynamicObject();
+
+    for (const auto& d : detailRows)
+        if (d.label.isNotEmpty())
+        {
+            auto* f = new DynamicObject();
+            f->setProperty ("text", d.field != nullptr ? d.field->getText() : d.text);
+            f->setProperty ("typed", d.field != nullptr);
+            f->setProperty ("shown", ! d.labelArea.isEmpty());
+            f->setProperty ("enabled", d.field == nullptr || d.field->isEnabled());
+            f->setProperty ("rect", Array<var> { d.valueArea.getX(), d.valueArea.getY(), d.valueArea.getWidth(), d.valueArea.getHeight() });
+            fields->setProperty (d.label, var (f));
+        }
+
+    root->setProperty ("fields", var (fields));
     root->setProperty ("rows", rowList);
     return var (root);
+}
+
+//==============================================================================
+// THE RULER: the bar numbers over the notes (the timeline's own ruler can be far above)
+void PianoRoll::setLeftWidth (int width)
+{
+    if (std::exchange (left, jmax (120, width)) != left)
+    {
+        resized();
+        repaint();
+    }
+}
+
+void PianoRoll::paintRuler (Graphics& g)
+{
+    const Rectangle<int> area (0, stripHeight, getWidth(), rulerHeight);
+    g.setColour (ui::bg3);
+    g.fillRect (area);
+    g.setColour (ui::lineDark);
+    g.fillRect (area.withTop (area.getBottom() - 1));
+
+    const auto time = area.withLeft (left).withWidth (jmax (0, a.viewWidth));
+    Graphics::ScopedSaveState save (g);
+    g.reduceClipRegion (time);
+    const auto lines = a.gridLines();
+    const auto perBar = lines.samplesPerBeat * lines.beatsPerBar;
+
+    if (perBar <= 0.0)
+        return;
+
+    // a number every bar where they fit, else every 2, 4, 8... bars; a beat tick where beats are 6 px apart
+    const auto barPixels = perBar / a.samplesPerPixel();
+    auto step = 1;
+
+    while (barPixels * step < 30.0 && step < 1024)
+        step *= 2;
+
+    const auto beatPixels = lines.samplesPerBeat / a.samplesPerPixel();
+    auto bar = jmax ((int64) 0, (int64) std::floor (a.scrollX / perBar));
+    bar -= bar % step;
+    const auto font = ui::font (10.0f);
+    g.setFont (font);
+
+    for (; (double) bar * perBar <= a.scrollX + (double) time.getWidth() * a.samplesPerPixel(); bar += step)
+    {
+        const auto x = time.getX() + roundToInt (a.xOf ((int64) std::llround ((double) bar * perBar)));
+        g.setColour (ui::text3);
+        g.fillRect (x, area.getY() + 2, 1, rulerHeight - 3);
+        g.drawText (String (bar + 1), x + 3, area.getY(), 40, rulerHeight - 1, Justification::centredLeft, false);
+
+        if (step == 1 && beatPixels >= 6.0)
+        {
+            g.setColour (ui::text3.withAlpha (0.6f));
+
+            for (int beat = 1; beat < lines.beatsPerBar; ++beat)
+                g.fillRect (time.getX() + roundToInt (a.xOf ((int64) std::llround (((double) bar * lines.beatsPerBar + beat) * lines.samplesPerBeat))),
+                            area.getBottom() - 5, 1, 4);
+        }
+    }
+}
+
+//==============================================================================
+// THE DETAILS DOWN THE LEFT: the clip's, and the selected notes' as typed fields
+namespace
+{
+const char* const pitchNames[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+String pitchName (int note)   { return String (pitchNames[note % 12]) + String (note / 12 - 2); }   // (60 is C3, as the keyboard says)
+
+std::optional<int> parsePitch (String text)
+{
+    text = text.trim();
+
+    if (text.containsOnly ("0123456789"))
+        return text.isNotEmpty() && text.getIntValue() <= 127 ? std::optional<int> (text.getIntValue()) : std::nullopt;
+
+    const auto letter = String ("C D EF G A B").indexOf (text.substring (0, 1).toUpperCase());
+
+    if (text.isEmpty() || letter < 0 || text[0] == ' ')
+        return std::nullopt;
+
+    auto rest = text.substring (1);
+    auto pitch = letter;
+
+    if (rest.startsWith ("#"))                               { ++pitch; rest = rest.substring (1); }
+    else if (rest.startsWith ("b") && rest.length() > 1)    { --pitch; rest = rest.substring (1); }
+
+    if (rest.isEmpty() || ! rest.trimCharactersAtStart ("-").containsOnly ("0123456789"))
+        return std::nullopt;
+
+    const auto note = (rest.getIntValue() + 2) * 12 + pitch;
+    return isPositiveAndBelow (note, 128) ? std::optional<int> (note) : std::nullopt;
+}
+
+constexpr int64 ticksPerSixteenth = 240;
+}
+
+String PianoRoll::positionText (int64 songSample) const
+{
+    const auto lines = a.gridLines();
+    const auto ticks = (int64) std::llround ((double) songSample / lines.samplesPerBeat * 4.0 * ticksPerSixteenth);
+    const auto perBar = (int64) lines.beatsPerBar * 4 * ticksPerSixteenth;
+    const auto inBar = ticks % perBar;
+    const auto tick = inBar % ticksPerSixteenth;
+    return String (ticks / perBar + 1) + "." + String (inBar / (4 * ticksPerSixteenth) + 1) + "." + String ((inBar / ticksPerSixteenth) % 4 + 1)
+           + (tick != 0 ? "." + String (tick) : String());
+}
+
+String PianoRoll::lengthText (int64 samples) const
+{
+    const auto lines = a.gridLines();
+    const auto ticks = (int64) std::llround ((double) samples / lines.samplesPerBeat * 4.0 * ticksPerSixteenth);
+    const auto perBar = (int64) lines.beatsPerBar * 4 * ticksPerSixteenth;
+    const auto inBar = ticks % perBar;
+    const auto tick = inBar % ticksPerSixteenth;
+    return String (ticks / perBar) + "." + String (inBar / (4 * ticksPerSixteenth)) + "." + String ((inBar / ticksPerSixteenth) % 4)
+           + (tick != 0 ? "." + String (tick) : String());
+}
+
+namespace
+{
+std::optional<std::array<int64, 4>> partsOf (const String& text)
+{
+    auto parts = StringArray::fromTokens (text.trim(), ".", "");
+    parts.removeEmptyStrings();
+
+    if (parts.isEmpty() || parts.size() > 4)
+        return std::nullopt;
+
+    std::array<int64, 4> out { 0, 0, 0, 0 };
+
+    for (int i = 0; i < parts.size(); ++i)
+    {
+        if (! parts[i].containsOnly ("0123456789"))
+            return std::nullopt;
+
+        out[(size_t) i] = parts[i].getLargeIntValue();
+    }
+
+    return out;
+}
+}
+
+std::optional<int64> PianoRoll::parsePosition (const String& text) const
+{
+    const auto parts = partsOf (text);
+
+    if (! parts || (*parts)[0] < 1)
+        return std::nullopt;
+
+    const auto p = *parts;
+    const auto lines = a.gridLines();
+    const auto ticks = (p[0] - 1) * lines.beatsPerBar * 4 * ticksPerSixteenth + jmax ((int64) 0, p[1] - 1) * 4 * ticksPerSixteenth
+                       + jmax ((int64) 0, p[2] - 1) * ticksPerSixteenth + p[3];
+    return (int64) std::llround ((double) ticks * lines.samplesPerBeat / (4.0 * ticksPerSixteenth));
+}
+
+std::optional<int64> PianoRoll::parseLength (const String& text) const
+{
+    const auto parts = partsOf (text);
+
+    if (! parts)
+        return std::nullopt;
+
+    const auto p = *parts;
+    const auto lines = a.gridLines();
+    const auto ticks = p[0] * lines.beatsPerBar * 4 * ticksPerSixteenth + p[1] * 4 * ticksPerSixteenth + p[2] * ticksPerSixteenth + p[3];
+    return ticks > 0 ? std::optional<int64> ((int64) std::llround ((double) ticks * lines.samplesPerBeat / (4.0 * ticksPerSixteenth))) : std::nullopt;
+}
+
+void PianoRoll::handleAsyncUpdate()
+{
+    updateFields();
+}
+
+void PianoRoll::updateFields()
+{
+    syncSelection();
+    std::vector<const Note*> chosen;
+
+    for (const auto& n : notes)
+        if (n.selected)
+            chosen.push_back (&n);
+
+    const auto same = [&chosen] (auto get) { for (auto* n : chosen) if (get (*n) != get (*chosen.front())) return false; return true; };
+    const auto put = [] (TextEditor& f, const String& text)
+    {
+        if (! f.hasKeyboardFocus (false))
+            f.setText (text, false);
+    };
+    const auto any = ! chosen.empty();
+    const auto editable = any && ! a.locked (false);
+    put (clipField, textIn (clip, ids::name));
+    clipField.setEnabled (clip.isValid() && ! a.locked (false));
+
+    for (auto* f : { &pitchField, &startField, &lengthField, &velocityField })
+        f->setEnabled (editable);
+
+    if (! any)
+    {
+        for (auto* f : { &pitchField, &startField, &lengthField, &velocityField })
+            put (*f, {});
+    }
+    else
+    {
+        const auto first = std::min_element (chosen.begin(), chosen.end(), [] (const Note* l, const Note* r) { return l->t < r->t; });
+        put (pitchField, same ([] (const Note& n) { return n.note; }) ? (drums ? String (chosen.front()->note) : pitchName (chosen.front()->note)) : String ("multiple"));
+        put (startField, positionText (origin() + (*first)->t));
+        put (lengthField, same ([] (const Note& n) { return n.length; }) ? lengthText (chosen.front()->length) : String ("multiple"));
+        put (velocityField, same ([] (const Note& n) { return n.velocity; }) ? String (chosen.front()->velocity) : String ("multiple"));
+    }
+
+    // what plays it, and the plain words between the fields
+    playsThrough.clear();
+
+    for (auto* m : a.engine.members)
+        if (m->uid == textIn (track, ids::member) && m->uid.isNotEmpty())
+            playsThrough = m->plugin.has_value() ? m->name + String::fromUTF8 (" \xc2\xb7 ") + m->plugin->name : m->name + ", no plugin";
+
+    const auto word = drums ? (chosen.size() == 1 ? "hit" : "hits") : (chosen.size() == 1 ? "note" : "notes");
+    String piece;
+
+    if (drums && any && same ([] (const Note& n) { return n.note; }))
+        if (const auto found = names.find (chosen.front()->note); found != names.end())
+            piece = found->second;
+
+    detailRows.clear();
+    const auto add = [this] (const String& label, TextEditor* field = nullptr, const String& text = {}) { detailRows.push_back ({ label, field, text, {}, {} }); };
+    add ("Clip", &clipField);
+    add ("Track", nullptr, textIn (track, ids::name));
+
+    if (! drums)
+        add ("Plays through", nullptr, playsThrough.isNotEmpty() ? playsThrough : String ("no plugin: no player"));
+
+    add ({});   // (a line between the clip's and the selection's)
+    add ("Selected", nullptr, any ? String ((int) chosen.size()) + " " + word : String ("none"));
+
+    if (drums)
+    {
+        add ("Piece", nullptr, ! any ? String() : piece.isNotEmpty() ? piece : same ([] (const Note& n) { return n.note; }) ? "Note " + pitchField.getText() : String ("multiple"));
+        add ("Velocity", &velocityField);
+        add ("Start", &startField);
+        add ("Length", &lengthField);
+    }
+    else
+    {
+        add ("Pitch", &pitchField);
+        add ("Start", &startField);
+        add ("Length", &lengthField);
+        add ("Velocity", &velocityField);
+    }
+
+    layOutDetails();
+    repaint (0, stripHeight, infoWidth(), getHeight() - stripHeight);
+}
+
+void PianoRoll::layOutDetails()
+{
+    // a row each, label then value; a kit's narrow column has the label above its value. Rows that do not fit are left out.
+    const auto stacked = drums;
+    const auto rowH = stacked ? 32 : 21, labelW = 74;
+    auto y = stripHeight + 6;
+    const auto bottom = getHeight() - 4;
+    for (auto* f : { &clipField, &pitchField, &startField, &lengthField, &velocityField })
+        f->setVisible (false);
+
+    for (auto& d : detailRows)
+    {
+        if (d.label.isEmpty())   // the line
+        {
+            d.labelArea = { 8, y + 3, infoWidth() - 14, 1 };
+            y += 8;
+            continue;
+        }
+
+        const Rectangle<int> row (8, y, infoWidth() - 14, rowH);
+        y += rowH;
+        const auto fits = row.getBottom() <= bottom && clip.isValid();
+        d.labelArea = stacked ? row.withHeight (13) : row.withWidth (labelW);
+        d.valueArea = stacked ? row.withTrimmedTop (13).withHeight (18) : row.withTrimmedLeft (labelW + 4).withSizeKeepingCentre (row.getWidth() - labelW - 4, 19);
+
+        if (! fits)
+            d.labelArea = d.valueArea = {};
+
+        if (d.field != nullptr)
+        {
+            d.field->setBounds (d.valueArea.withWidth (jmin (d.valueArea.getWidth(), d.field == &clipField ? 140 : 70)));
+            d.field->setVisible (fits);
+        }
+    }
+}
+
+void PianoRoll::paintDetails (Graphics& g)
+{
+    const Rectangle<int> column (0, stripHeight, infoWidth(), getHeight() - stripHeight);
+    g.setColour (ui::bg2);
+    g.fillRect (column);
+    g.setColour (ui::lineDark);
+    g.fillRect (column.getRight() - 1, column.getY(), 1, column.getHeight());
+
+    for (const auto& d : detailRows)
+    {
+        if (d.labelArea.isEmpty())
+            continue;
+
+        if (d.label.isEmpty())
+        {
+            g.setColour (ui::lineSoft);
+            g.fillRect (d.labelArea);
+            continue;
+        }
+
+        g.setColour (ui::text3);
+        g.setFont (ui::font (11.0f));
+        g.drawText (d.label, d.labelArea, Justification::centredLeft, true);
+
+        if (d.field == nullptr)
+        {
+            g.setColour (ui::text1);
+            g.setFont (ui::font (12.0f));
+            g.drawText (d.text, d.valueArea, Justification::centredLeft, true);
+        }
+    }
+}
+
+void PianoRoll::applyField (TextEditor& f)
+{
+    const auto text = f.getText().trim();
+
+    if (! clip.isValid() || a.locked())
+        return updateFields();
+
+    if (&f == &clipField)
+    {
+        a.rename (clipId, text);
+        return updateFields();
+    }
+
+    syncSelection();
+    std::vector<Note> chosen;
+
+    for (const auto& n : notes)
+        if (n.selected)
+            chosen.push_back (n);
+
+    if (chosen.empty() || text.isEmpty() || text == "multiple")
+        return updateFields();
+
+    // each typed value is one undo step; a value that cannot be read changes nothing and says why
+    const auto edit = [&] (const String& what, auto change)
+    {
+        a.project.beginEdit (what);
+
+        for (auto n : chosen)
+        {
+            change (n);
+            a.project.moveNote (n.node, n.t, n.length, n.note, n.velocity);
+        }
+    };
+
+    if (&f == &pitchField)
+    {
+        if (const auto pitch = parsePitch (text))
+            edit ("Set pitch", [p = *pitch] (Note& n) { n.note = p; });
+        else
+            a.say ("Type a pitch as a name (A#3) or a number from 0 to 127");
+    }
+    else if (&f == &velocityField)
+    {
+        if (text.containsOnly ("0123456789") && isPositiveAndBelow (text.getIntValue() - 1, 127))
+            edit ("Set velocity", [v = text.getIntValue()] (Note& n) { n.velocity = v; });
+        else
+            a.say ("Velocity goes from 1 to 127");
+    }
+    else if (&f == &lengthField)
+    {
+        if (const auto length = parseLength (text))
+            edit ("Set length", [l = jmax ((int64) 64, *length)] (Note& n) { n.length = l; });
+        else
+            a.say ("Type a length as bars.beats.sixteenths, such as 0.1.2");
+    }
+    else if (&f == &startField)
+    {
+        const auto first = std::min_element (chosen.begin(), chosen.end(), [] (const Note& l, const Note& r) { return l.t < r.t; })->t;
+
+        if (const auto at = parsePosition (text); at && *at - origin() >= 0)
+            edit ("Move notes", [by = *at - origin() - first] (Note& n) { n.t += by; });
+        else
+            a.say (at ? String ("That is before the clip's own start") : String ("Type where it starts as bar.beat.sixteenth, such as 10.1.1"));
+    }
+
+    updateFields();
+}
+
+bool PianoRoll::typeInto (const String& field, const String& text)
+{
+    auto* f = field == "clip" ? &clipField : field == "pitch" ? &pitchField : field == "start" ? &startField
+            : field == "length" ? &lengthField : field == "velocity" ? &velocityField : nullptr;
+
+    if (f == nullptr || ! f->isVisible() || ! f->isEnabled())
+        return false;
+
+    f->setText (text, false);
+    applyField (*f);
+    return true;
 }
 }

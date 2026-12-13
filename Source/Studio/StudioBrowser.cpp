@@ -192,6 +192,7 @@ StudioBrowser::StudioBrowser (Arrange& arrange)  : a (arrange)
     filesTab.onClick = [this] { showTab (Tab::files); };
 
     addAndMakeVisible (search);
+    search.getProperties().set ("alwaysShown", true);   // (the Studio's keys still work while it is not being typed in)
     search.setTextToShowWhenEmpty ("Search effects", ui::text3);
     search.setFont (ui::font (13.0f));
     search.setIndents (8, 5);

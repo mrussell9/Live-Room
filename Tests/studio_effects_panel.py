@@ -69,7 +69,7 @@ try:
     check('...the others are folded, in the order the sound passes', [f['id'] for f in p['folds']] == [ids[0], ids[2]] and p['folds'][0]['rect']['x'] < p['body']['x'] < p['folds'][1]['rect']['x'], p['folds'])
     check('...each 30 wide', all(f['rect']['w'] == 30 for f in p['folds']))
     check('...its plugin has the place', p['placeShown'] and p['place']['effect'] == 'effect %d' % ids[1] and p['place']['live'], p['place'])
-    check('...the header has Bigger, Own window, Close', buttons(p)[:3] == ['Bigger', 'Own window', 'Close'], buttons(p))
+    check('...the header has Bigger and Own window; no Close (the zone\'s bar has it, 06 section 1)', buttons(p)[:2] == ['Bigger', 'Own window'] and 'Close' not in buttons(p), buttons(p))
     check('...and its track is marked', p['marked'] == V)
     shot('01-open')
     fx('fold %d' % ids[0]); p = panel(); check('a click on a folded one opens it instead', p['effect'] == ids[0] and [f['id'] for f in p['folds']] == ids[1:], p['folds'])
@@ -80,7 +80,7 @@ try:
     fx('take off'); check('...and not after it', panel()['recording'] == '')
 
     print('== height')
-    fx('place wants 800 360'); p = panel(); check('as high as the plugin needs', p['bounds']['h'] == 360 + 37, p['bounds'])
+    fx('place wants 800 360'); p = panel(); check('as high as the plugin needs (its 32 px header; no grip: the zone\'s divider is the one to drag)', p['bounds']['h'] == 360 + 32, p['bounds'])
     fx('place wants 800 900'); p = panel(); check('...up to 56 % of the window', p['bounds']['h'] == int(p['windowHeight'] * 56 / 100), (p['bounds'], p['windowHeight']))
     shot('02-high')
     fx('press Bigger'); p = panel(); check('Bigger: the ruler and the track keep their room', p['bigger'] and p['viewHeight'] >= min(p['rowHeight'], 160) and p['rowTop'] >= 0 and 'Smaller' in buttons(p), (p['viewHeight'], p['rowHeight'], p['rowTop']))

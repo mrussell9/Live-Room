@@ -27,6 +27,7 @@
       do select <clip id> ...
       do zoom <pixels per second>   do scroll <sample> <y>   do tool <split|pointer>   do snap <on|off>
       do take <clip id>             choose that take
+      do notefield <clip|pitch|start|length|velocity> <text>    the Editor's typed fields, then Return
       do rename <clip id> <name>
       do tab <stage|mixer|studio>
       do mixertab <words>           the Mixes tab (MixerPanel::test): mix, select, fader, scroll, key, moreme, copy, undocopy, fold,
@@ -246,7 +247,8 @@ private:
                 for (auto* child : c.getChildren())
                     if (child->isVisible())
                     {
-                        if (auto* editor = dynamic_cast<TextEditor*> (child))   return editor;
+                        if (auto* editor = dynamic_cast<TextEditor*> (child); editor != nullptr && ! (bool) editor->getProperties()["alwaysShown"])
+                            return editor;   // (not the browser's search or the Editor's note fields: those have verbs of their own)
                         if (auto* inside = find (*child))                       return inside;
                     }
 
@@ -519,6 +521,11 @@ private:
             else if (verb == "asktempo")     a.requestTempo (number (2));
             else if (verb == "piano")        view.openPianoRoll ((int) number (2));
             else if (verb == "strength")     view.pianoRoll.strength = number (2) / 100.0;
+            else if (verb == "notefield")    // notefield <clip|pitch|start|length|velocity> <text>: typed, then Return
+            {
+                if (! view.pianoRoll.typeInto (words[2], words.joinIntoString (" ", 3)))
+                    errors << "no such field shown: " << line << "\n";
+            }
             else if (verb == "grid")         // grid <auto | bar | beat | half | quarter | eighth | sixteenth | n: the menu's nth choice, from 0>
             {
                 const auto& choices = Arrange::gridChoices();

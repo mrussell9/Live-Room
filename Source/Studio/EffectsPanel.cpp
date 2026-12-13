@@ -130,57 +130,11 @@ public:
     }
 };
 
-/** The top edge: drag it for another height, double-click for the one the plugin needs. */
-class EffectsPanel::Grip final : public Component, public SettableTooltipClient
-{
-public:
-    explicit Grip (EffectsPanel& p) : panel (p)
-    {
-        setMouseCursor (MouseCursor::UpDownResizeCursor);
-        setTooltip ("Drag up or down: more or less room. Double-click: as high as the effect needs");
-        setRepaintsOnMouseActivity (true);
-    }
-
-    void paint (Graphics& g) override
-    {
-        g.fillAll (isMouseOverOrDragging() ? ui::bg5 : ui::lineDark);
-    }
-
-    void mouseDown (const MouseEvent&) override          { panel.heightAtDown = panel.getHeight(); startY = -1; }
-    void mouseDoubleClick (const MouseEvent&) override   { panel.dragged = 0; setBigger (false); }
-
-    void mouseDrag (const MouseEvent& e) override
-    {
-        if (startY < 0)
-            startY = e.getMouseDownScreenY();
-
-        if (std::abs (e.getScreenY() - startY) < 2 && panel.dragged == 0)
-            return;
-
-        panel.dragged = jmax (smallest, panel.heightAtDown + startY - e.getScreenY());
-        setBigger (false);
-    }
-
-private:
-    void setBigger (bool on)
-    {
-        panel.bigger = on;
-        panel.refresh();
-
-        if (panel.onHeight != nullptr)
-            panel.onHeight();
-    }
-
-    EffectsPanel& panel;
-    int startY = -1;
-};
-
 //==============================================================================
 EffectsPanel::EffectsPanel (Arrange& arrange)  : a (arrange), place (PluginPlace::make (arrange.engine))
 {
     setTitle ("Effects");
     title = std::make_unique<Title> (*this);
-    gripBar = std::make_unique<Grip> (*this);
 
     if (place != nullptr)
     {
@@ -209,7 +163,6 @@ EffectsPanel::EffectsPanel (Arrange& arrange)  : a (arrange), place (PluginPlace
     down.setTitle ("More of the plugin, above and below");
     across.setTitle ("More of the plugin, to the left and right");
     addChildComponent (*title);
-    addAndMakeVisible (*gripBar);
 
     for (auto* b : { &biggerButton, &windowButton, &firstAction, &secondAction })
     {
@@ -238,9 +191,6 @@ EffectsPanel::EffectsPanel (Arrange& arrange)  : a (arrange), place (PluginPlace
             refresh();
         }
     };
-    addAndMakeVisible (closeButton);
-    closeButton.iconSize = 12.0f;
-    closeButton.onClick = [this] { if (onClose != nullptr) onClose(); };
     addChildComponent (addButton);
     addButton.iconSize = 12.0f;
     addButton.onClick = [this] { addEffect (&addButton); };
@@ -680,10 +630,8 @@ void EffectsPanel::scrollBarMoved (ScrollBar*, double)
 void EffectsPanel::resized()
 {
     auto area = getLocalBounds();
-    gripBar->setBounds (area.removeFromTop (grip));
     auto bar = area.removeFromTop (header).withTrimmedBottom (1).reduced (8, 0);
     const auto put = [&bar] (Component& c, int width) { c.setBounds (bar.removeFromRight (width).withSizeKeepingCentre (width, ui::controlHeight)); bar.removeFromRight (ui::gap); };
-    put (closeButton, ui::controlHeight);
 
     if (windowButton.isVisible())
         put (windowButton, buttonWidth (windowButton));
@@ -802,7 +750,7 @@ var EffectsPanel::describe() const
         chain.add (var (x));
     }
 
-    for (auto* b : { &biggerButton, &windowButton, &closeButton, &addButton, &firstAction, &secondAction })
+    for (auto* b : { &biggerButton, &windowButton, &addButton, &firstAction, &secondAction })
         if (b->isVisible())
         {
             auto* x = new DynamicObject();
@@ -829,7 +777,7 @@ String EffectsPanel::test (const StringArray& w)
 
     if (w[0] == "press")
     {
-        for (auto* b : { &biggerButton, &windowButton, &closeButton, &addButton, &firstAction, &secondAction })
+        for (auto* b : { &biggerButton, &windowButton, &addButton, &firstAction, &secondAction })
             if (b->isVisible() && (b->label == rest || (b->label.isEmpty() && b->getName() == rest)))
             {
                 if (! b->isEnabled())
