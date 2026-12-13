@@ -20,6 +20,9 @@
 #   9. presets (A8): Save as a new preset, the list read again, < >, edited, Save changes with another player on it
 #  10. a missing sound (A9): the card, the sidebar, Find the file... (the wrong file, then the right one under another name)
 #  11. pictures of every state, at 1440 x 900 and 1240 x 660: their paths are printed, to be looked at
+#  12. the board (A17): one to four pedals drawn from the art and compared with art/pedal_proof.py (Tests/amp_board_proof.py,
+#      in Blender), footswitches, Edit pedals (take off, Undo, arrows, keys, drag), the saved pedals' list, the maker
+#      (names, Cream on Cream, already, refused, an amp file), delete, missing and found, no room, a take, the empty board
 #
 #   python3 Tests/amp_page.py [--out <folder>]
 import json, os, shutil, subprocess, sys, time
@@ -339,11 +342,11 @@ def main():
     shots(G, 'pedals-off' if b0 == 0.0 else 'pedals-on')
     page(G, 'press footswitch'); b1 = value_of(G, 'Boost')
     check('the footswitch turns the Boost on', b0 == 0.0 and b1 == 1.0, (b0, b1))
-    page(G, 'knob Drive drag -30'); check('Drive turns', value_of(G, 'Drive') > 0.5, value_of(G, 'Drive'))
-    page(G, 'knob Tight drag 20'); check('Tight turns', value_of(G, 'Tight') < 0.3, value_of(G, 'Tight'))
+    page(G, 'board knob 0 drive drag -30'); check('Drive turns', value_of(G, 'Drive') > 0.5, value_of(G, 'Drive'))
+    page(G, 'board knob 0 tight drag 20'); check('Tight turns', value_of(G, 'Tight') < 0.3, value_of(G, 'Tight'))
     shots(G, 'pedals-on')
     page(G, 'press footswitch'); check('and off', value_of(G, 'Boost') == 0.0)
-    page(G, 'knob Drive double'); page(G, 'knob Tight double')
+    page(G, 'board knob 0 drive double'); page(G, 'board knob 0 tight double')
     page(G, 'press gate'); check('the Gate switch turns the gate off', value_of(G, 'Gate on') == 0.0)
     page(G, 'page amp'); shots(G, 'gate-off'); page(G, 'press gate'); check('and on', value_of(G, 'Gate on') == 1.0)
 
@@ -445,6 +448,208 @@ def main():
         say('        1240, %s page: centred on the middle: %s (page middle %s, Amp at %s)' % (w, L.get('centred'), L.get('pageCentre'), L.get('ampTabCentre')))
         check('1240: on the %s page the chain, the chooser (and the Cab switch) fit between the strip\'s groups' % w, all(within(r) and r[1] + r[3] <= L['strip'] for r in parts), (L.get('leftGroupRight'), L.get('rightGroupLeft'), parts))
     centre_checks(G, '1240')
+
+    say('\n== 12. The board (Design/07 A17): the Boost and the band\'s own pedals, Edit pedals, the saved pedals, the maker')
+    run('size 1440 900', 'wait 600'); live(); page(G, 'page pedals')
+    pmade = amp_models.write_pedals(MADE + '/pedals')
+    def add_pedal(path, **look):
+        before = amps()['pedalAdds']; lr.cmd(a='pedalAdd', file=path, wait=0.1, **look)
+        for _ in range(200):
+            a = amps()
+            if a['pedalAdds'] > before: return a['lastPedal']
+            time.sleep(0.05)
+        raise Exception('nothing was said about ' + path)
+    def board(*ids):
+        lr.cmd(a='board', id=G, ids=','.join(ids), wait=0.3); a = ready(G); time.sleep(0.3); return a
+    def B():
+        return dump(G).get('board', {})
+    def bp(i): return B()['pedals'][i]
+    def names(b): return [p['name'] for p in b.get('pedals', [])]
+    def maker(n=100):
+        for _ in range(n):
+            m = B().get('maker') or {}
+            if m.get('stage') not in (None, 'checking', 'saving'): return m
+            time.sleep(0.1)
+        return B().get('maker') or {}
+    def row_of(b, name): return next(i for i, r in enumerate(b['list']['rows']) if r['name'] == name)
+    def preset_load(name):
+        n = [q['name'] for q in params(G).get('presets', [])].index(name); lr.cmd(a='preset', id=G, n=n, wait=1.0); time.sleep(0.5); return ready(G)
+    looks = dict(green=dict(name='Green Drive', knobs='drive,tone', paint='racing-green', knobStyle='black', light='green'),
+                 fuzz=dict(name='Big Fuzz', knobs='drive,tone,blend', paint='signal-red', knobStyle='metal', light='blue'),
+                 clean=dict(name='Clean Boost', knobs='', paint='orange', knobStyle='cream', light='green'),
+                 comp=dict(name='Comp', knobs='blend', paint='teal', knobStyle='black', light='blue'))
+    made_p = {k: add_pedal(pmade[f], **looks[k]) for k, f in (('green', 'drive_a'), ('fuzz', 'drive_b'), ('clean', 'unity'), ('comp', 'a2_1'))}
+    check('four pedal files made into saved pedals by the test copy\'s command', all(x['ok'] for x in made_p.values()), [(k, x['ok'], x['error']) for k, x in made_p.items()])
+    GREEN, FUZZ, CLEAN, COMP = (made_p[k]['id'] for k in ('green', 'fuzz', 'clean', 'comp'))
+
+    say('        one to four pedals, in play')
+    board('boost'); b = B()
+    check('the Boost alone: one pedal, no order marks, the button reads Edit pedals', names(b) == ['Boost'] and b['marks'] is False and b['button'] == 'Edit pedals' and b['buttonEnabled'], (names(b), b.get('marks'), b.get('button')))
+    p = b['pedals'][0]; on = p['on']
+    check('the Boost: layout 2, slate, its Drive and Tight on the art\'s places', p['layout'] == 2 and p['paint'] == 'slate' and p['kinds'] == ['drive', 'tight'] and len([k for k in p['knobs'] if k['visible']]) == 2, p)
+    check('its line: one pedal, the long form', p['line'] == ('Boost on' if on else 'Boost off \u00b7 click the footswitch to turn it on'), p['line'])
+    check('the tile says Pedals or Pedals off, and names them in its help', b['tile'] == ('Pedals' if on else 'Pedals off') and b['tileHelp'].startswith('Pedals: Boost '), (b['tile'], b['tileHelp']))
+    shots(G, 'board-1')
+    board('boost', GREEN); b = B(); g = b['pedals'][1]
+    check('two: the order marks and one chevron; Green Drive after the Boost, put on and on, three knobs (Level always)', b['marks'] and b['chevrons'] == 1 and names(b) == ['Boost', 'Green Drive'] and g['on'] and g['layout'] == 3 and sorted(g['kinds']) == ['drive', 'level', 'tone'], (b['marks'], b['chevrons'], g))
+    lv = next(k for k in g['knobs'] if k['kind'] == 'level')
+    check('a pedal knob\'s help line is the engine\'s words (Level 5.0 ...) and its fixed help', lv['helpName'].startswith('Level 5.0') and lv['help'] == 'How loud the pedal is when it is on. At 5 it is as loud as recorded.', (lv['helpName'], lv['help']))
+    check('the line under it: "Green Drive on"; the footswitch\'s help', g['line'] == 'Green Drive on' and g['parts']['footswitch']['helpName'] == 'Green Drive on' and g['parts']['footswitch']['help'] == 'Click to turn it off.', (g['line'], g['parts'].get('footswitch')))
+    shots(G, 'board-2')
+    board('boost', GREEN, FUZZ); shots(G, 'board-3'); b = B()
+    check('three: Big Fuzz with four knobs, Metal caps, the blue light', names(b) == ['Boost', 'Green Drive', 'Big Fuzz'] and b['pedals'][2]['layout'] == 4 and b['pedals'][2]['cap'] == 'board_metal' and b['pedals'][2]['light'] == 'blue', b['pedals'][2])
+    board('boost', GREEN, FUZZ, CLEAN); page(G, 'board knob 2 drive drag -40'); page(G, 'board knob 1 tone drag 30'); b = B()
+    check('four: the board is full (four in one row), Clean Boost with Level alone, Cream caps', names(b) == ['Boost', 'Green Drive', 'Big Fuzz', 'Clean Boost'] and b['pedals'][3]['layout'] == 1 and b['pedals'][3]['cap'] == 'board_cream' and b['chevrons'] == 3, [(p['name'], p['layout'], p['cap']) for p in b['pedals']])
+    check('the knobs turn the engine\'s parameters', abs(bp(2)['values'][bp(2)['kinds'].index('drive')] - 5.0) > 0.5 and abs(bp(1)['values'][bp(1)['kinds'].index('tone')] - 5.0) > 0.5, (bp(2)['values'], bp(1)['values']))
+    xs = [p['body'][0] for p in b['pedals']]
+    check('left to right, inside the page, none overlapping', xs == sorted(xs) and xs[0] > 0 and b['pedals'][3]['body'][0] + b['pedals'][3]['body'][2] < 1440 and all(xs[i] + b['pedals'][i]['body'][2] < xs[i + 1] for i in range(3)), [p['body'] for p in b['pedals']])
+    shots(G, 'board-4')
+
+    say('        the board against art/pedal_proof.py')
+    blender = '/Applications/Blender.app/Contents/MacOS/Blender'; rend = lr.REPO + '/build-art/pedal-proof/r'
+    if os.path.exists(blender) and os.path.exists(rend + '/page.json'):
+        spec, shot, out = OUT + '/board-proof-pedals.json', OUT + '/board-page-noprint.png', OUT + '/board-proof'
+        json.dump(B()['pedals'], open(spec, 'w')); page(G, 'board shot %s noprint' % shot, 1500); page(G, 'board shot %s' % (OUT + '/board-page-full.png'), 1500)
+        r = subprocess.run([blender, '-b', '--factory-startup', '-P', lr.REPO + '/Tests/amp_board_proof.py', '--', lr.REPO + '/Assets/amp', rend, spec, shot, out], capture_output=True, text=True, timeout=600)
+        line = next((l for l in r.stdout.splitlines() if l.startswith('PROOF {')), None)
+        res = json.loads(line[6:]) if line else {}
+        say('        %s' % (res or r.stdout[-800:] + r.stderr[-800:]))
+        check('the page\'s board is pedal_proof.py\'s, over the pedals\' bodies: at most 3/255 apart, 99.9 %% within 2', res.get('bodyMax', 99) <= 3 and res.get('bodyOver3', 1) == 0, res)
+        check('and over the whole picture (the floor\'s JPEG decoded by another library), within a few /255 on average', res.get('allMean', 99) < 1.5, res)
+        say('        pictures: %s, %s/proof.png, %s/difference_x16.png' % (shot, out, out))
+    else:
+        say('        (not compared: no Blender, or no build-art/pedal-proof/r)')
+
+    say('        footswitches, the held cue, the tile')
+    page(G, 'board press footswitch 1'); b = B()
+    check('Green Drive\'s footswitch turns it off; the line says so (short form, four pedals)', not b['pedals'][1]['on'] and b['pedals'][1]['line'] == 'Green Drive off \u00b7 click the footswitch', b['pedals'][1]['line'])
+    for i in range(4):
+        if bp(i)['on']: page(G, 'board press footswitch %d' % i)
+    check('all off: the tile reads Pedals off', B()['tile'] == 'Pedals off', B()['tile'])
+    for i in range(4): page(G, 'board press footswitch %d' % i)
+    check('all on: Pedals', B()['tile'] == 'Pedals' and all(p['on'] for p in B()['pedals']), [p['on'] for p in B()['pedals']])
+    page(G, 'board hold 2 on'); shots(G, 'board-held'); page(G, 'board hold 2 off')
+
+    say('        Edit pedals')
+    page(G, 'board edit'); b = B()
+    check('Edit pedals: the button reads Done; the board is full: its line with Saved pedals..., no outline', b['editing'] and b['button'] == 'Done' and b['savedLink'] and b['editLine'].startswith('The board is full') and 'outline' not in b, (b['button'], b['editLine'], b.get('outline')))
+    check('each pedal has its take-off button; the arrows are missing at the row\'s ends', all('takeoff' in p['parts'] for p in b['pedals']) and 'left' not in b['pedals'][0]['parts'] and 'right' in b['pedals'][0]['parts'] and 'right' not in b['pedals'][3]['parts'], [list(p['parts']) for p in b['pedals']])
+    shots(G, 'edit-full')
+    page(G, 'board saved', 300); b = B()
+    check('Saved pedals... opens the list from a full board, where a row cannot be put on', b.get('list') and b['list']['place'] is False and [r['name'] for r in b['list']['rows']] == ['Boost', 'Green Drive', 'Big Fuzz', 'Clean Boost', 'Comp'], b.get('list'))
+    page(G, 'board list %d' % row_of(b, 'Comp')); check('a click on a row says the board is full', dump(G).get('said') == 'The board is full: take a pedal off to add another.', dump(G).get('said'))
+    page(G, 'board listkey escape', 300); check('Escape closes the list', 'list' not in B())
+    page(G, 'board knob 3 level drag -30'); level_was = bp(3)['values'][0]
+    page(G, 'board press takeoff 3', 300); b = B()
+    check('x takes Clean Boost off at once: three pedals, the Undo line, one outline after the last', names(b) == ['Boost', 'Green Drive', 'Big Fuzz'] and b['undoLine'] == 'Clean Boost was taken off. Undo' and 'outline' in b and b['outline'][0] > b['pedals'][2]['body'][0], (names(b), b.get('undoLine'), b.get('outline')))
+    check('the edit line: up to four, drag, left to right', b['editLine'] == 'Up to 4 pedals. Drag one to move it. The sound goes left to right.', b['editLine'])
+    shots(G, 'edit')
+    page(G, 'board undo', 300); b = B()
+    check('Undo puts it back where it was, with its knob as it was', names(b) == ['Boost', 'Green Drive', 'Big Fuzz', 'Clean Boost'] and abs(b['pedals'][3]['values'][0] - level_was) < 0.01, (names(b), b['pedals'][3]['values'], level_was))
+    page(G, 'board press right 0', 300); b = B()
+    check('> moves the Boost one place right, nearer the amp', names(b) == ['Green Drive', 'Boost', 'Big Fuzz', 'Clean Boost'] and b['undoLine'] == 'Boost moved. Undo', (names(b), b['undoLine']))
+    page(G, 'key command + z', 300); check('Cmd Z undoes the move', names(B()) == ['Boost', 'Green Drive', 'Big Fuzz', 'Clean Boost'], names(B()))
+    page(G, 'board key 1 alt + cursor right', 300); check('Option-Right on a focused pedal moves it', names(B()) == ['Boost', 'Big Fuzz', 'Green Drive', 'Clean Boost'], names(B()))
+    page(G, 'board drag 0 3', 300); check('a drag to the last place moves it there', names(B()) == ['Big Fuzz', 'Green Drive', 'Clean Boost', 'Boost'], names(B()))
+    page(G, 'board drag 0 2 hold', 100); shots(G, 'edit-drag'); page(G, 'board drag 0 0', 300)
+    page(G, 'board key 3 backspace', 300); b = B()
+    check('Delete takes the focused pedal off (the Boost)', names(b) == ['Big Fuzz', 'Green Drive', 'Clean Boost'], names(b))
+    page(G, 'board press outline 0', 400); b = B()
+    rows = {r['name']: r for r in b['list']['rows']}
+    check('the outline opens the saved pedals: the Boost first and free, the ones on the board grey with why; with three of the band\'s own on, only the Boost fits', b['list']['place'] and b['list']['rows'][0]['name'] == 'Boost' and rows['Boost']['enabled'] and rows['Green Drive']['reason'] == 'On the board' and not rows['Green Drive']['enabled'] and rows['Comp']['reason'] == 'Only the Boost fits now' and rows['Comp']['help'] == 'A board holds the Boost and three more pedals. Take one off first.', b['list'])
+    shots(G, 'list-pedals')
+    page(G, 'board list 0', 400); b = B()
+    check('a click puts the Boost back, last, on: "Boost is on the board and on."', names(b) == ['Big Fuzz', 'Green Drive', 'Clean Boost', 'Boost'] and b['pedals'][3]['on'] and value_of(G, 'Boost') == 1.0 and b['pedals'][3]['line'] == 'Boost is on the board and on.' and 'list' not in b, (names(b), b['pedals'][3]['on'], b['pedals'][3]['line']))
+    board('boost', GREEN, FUZZ); page(G, 'board press outline 0', 400)
+    used = ready(G)['room']['used']; lr.cmd(a='bandRoom', limit=used + 0.0001, wait=0.2); page(G, 'board listkey escape', 300); page(G, 'board press outline 0', 400); b = B()
+    rows = {r['name']: r for r in b['list']['rows']}
+    check('the computer at its limit: a pedal that would not fit is grey, "Computer at its limit", and says what to do', rows['Comp']['reason'] == 'Computer at its limit' and 'cannot go on the board: this computer is at its limit' in rows['Comp']['help'], rows['Comp'])
+    page(G, 'board list %d' % row_of(b, 'Comp')); check('a click on it says the sentence and changes nothing', 'Comp cannot go on the board' in dump(G).get('said', '') and names(B()) == ['Boost', 'Green Drive', 'Big Fuzz'], dump(G).get('said'))
+    lr.cmd(a='bandRoom', limit=30, wait=0.2)
+    page(G, 'board rename %d Green Drive' % row_of(B(), 'Comp')); check('rename: a name the band has is refused', dump(G).get('said') == 'The band has a pedal called Green Drive. Choose another name.', dump(G).get('said'))
+    page(G, 'board rename %d %s' % (row_of(B(), 'Comp'), 'A name much too long to print on any pedal at all, ever, anywhere')); check('rename: too long to print', dump(G).get('said') == 'Too long to print on the pedal: shorten it.', dump(G).get('said'))
+    page(G, 'board rename %d Squeeze' % row_of(B(), 'Comp'), 300)
+    check('rename: the band\'s name for it changes', any(x['name'] == 'Squeeze' for x in amps()['pedals']), [x['name'] for x in amps()['pedals']])
+    page(G, 'board listkey escape', 300)
+
+    say('        the maker')
+    page(G, 'board pedalfile ' + pmade['a2_2'], 300); m = maker()
+    check('a pedal file: the maker, titled New pedal, named from the file, Drive and Tone ticked, Level always', m.get('stage') == 'make' and m['title'] == 'New pedal' and m['name'] == 'Script A2 pedal 2' and m['knobs'] == 'drive,tone,level' and m['levelFixed'], m)
+    check('12 paints, Black, Cream and Metal knobs, Green and Blue lights (no red, no orange, no white: the art has none)', len(m['paints']) == 12 and [c.split(' ')[0] for c in m['caps']] == ['black', 'cream', 'metal'] and m['lights'] == ['green', 'blue'], (m['paints'], m['caps'], m['lights']))
+    check('a paint at random, not the Boost\'s slate; Save and put on the board', m['paint'] in m['paints'] and m['paint'] != 'slate' and m['main'] == 'Save and put on the board' and m['mainEnabled'], (m['paint'], m['main']))
+    for nm, want in (('Green Drive', 'The band has a pedal called Green Drive. Choose another name.'), ('boost', 'The band has a pedal called Boost. Choose another name.'),
+                     ('A name much too long to print on any pedal at all, ever, anywhere', 'Too long to print on the pedal: shorten it.')):
+        page(G, 'board maker name ' + nm); m = B()['maker']
+        check('the maker\'s name check: %s' % want, m['problem'] == want and not m['mainEnabled'], (m['problem'], m['mainEnabled']))
+    page(G, 'board maker name Wah Wah'); page(G, 'board maker tick blend on'); page(G, 'board maker paint cream'); m = B()['maker']
+    check('Cream knobs are not offered on Cream paint (the stage-artist\'s note)', 'cream (not offered)' in m['caps'] and m['cap'] != 'cream' and m['note'], (m['caps'], m['note']))
+    check('Blend ticked: the preview has four knobs', m['previewLayout'] == 4 and m['knobs'] == 'drive,tone,blend,level', m)
+    check('Level cannot be unticked (the page refuses: "cannot tick level")', page(G, 'board maker tick level off') is False and B()['maker']['knobs'].endswith('level'))
+    page(G, 'board maker paint sky-blue'); page(G, 'board maker cap cream'); page(G, 'board maker light blue'); shots(G, 'maker')
+    page(G, 'board maker main', 300)
+    for _ in range(100):
+        b = B()
+        if 'maker' not in b and 'Wah Wah' in names(b): break
+        time.sleep(0.1)
+    check('Save: the pedal is on the board, last, on, and says so under it', names(b)[-1] == 'Wah Wah' and b['pedals'][-1]['on'] and b['pedals'][-1]['line'] == 'Wah Wah is on the board and on.' and b['pedals'][-1]['cap'] == 'board_cream' and b['pedals'][-1]['paint'] == 'sky-blue', (names(b), b['pedals'][-1]))
+    board('boost', GREEN)
+    page(G, 'board pedalfile ' + pmade['drive_a'], 300); m = maker()
+    check('a file the band has: "already, as Green Drive", Put Green Drive on the board', m.get('stage') == 'already' and m['sentence'] == 'The band has this pedal already, as Green Drive.' and m['main'] == 'Put Green Drive on the board', m)
+    page(G, 'board maker cancel', 300)
+    page(G, 'board pedalfile ' + made['a1_44k'], 300); m = maker()
+    check('a file refused: its sentence in orange, Choose another file...', m.get('stage') == 'refused' and '44.1' in m['sentence'] and m['main'] == 'Choose another file...', m)
+    page(G, 'board maker cancel', 300)
+    page(G, 'board pedalfile ' + made['speaker'], 300); m = maker()
+    check('a file that says it is an amp: asked, Add it as an amp sound, Use it as a pedal anyway', m.get('stage') == 'looksAmp' and m['sentence'] == 'This file looks like an amp sound, not a pedal. Amp sounds go on the Amp page.' and m['main'] == 'Add it as an amp sound' and m['other'] == 'Use it as a pedal anyway', m)
+    page(G, 'board maker other'); check('Use it as a pedal anyway: the maker', B()['maker']['stage'] == 'make')
+    page(G, 'board maker cancel', 300)
+    used = ready(G)['room']['used']; lr.cmd(a='bandRoom', limit=used + 0.0001, wait=0.2)
+    page(G, 'board pedalfile ' + pmade['a2_3'], 300); m = maker()
+    check('the computer at its limit: the maker opens, says so, and saves without placing', m.get('stage') == 'make' and m['atLimit'] and m['main'] == 'Save to saved pedals', m)
+    shots(G, 'maker-limit'); page(G, 'board maker cancel', 300); lr.cmd(a='bandRoom', limit=30, wait=0.2)
+    page(G, 'board saved', 300) if B().get('savedLink') else page(G, 'board press outline 0', 400)
+    page(G, 'board look %d' % row_of(B(), 'Green Drive'), 300); page(G, 'board maker tick drive off'); m = B()['maker']
+    check('Change how it looks: taking a knob from a pedal in use warns, and Save reads Save for everyone', m['mode'] == 'change' and m['title'] == 'Change Green Drive' and "board" in m['warning'] and 'Drive goes back to 5' in m['warning'] and m['main'] == 'Save for everyone', (m['warning'], m['main']))
+    page(G, 'board maker cancel', 300)
+
+    say('        a pedal deleted, then missing; a pedal with no room')
+    board('boost', GREEN, FUZZ); lr.cmd(a='ampPreset', id=G, name='Board test', wait=0.6)
+    page(G, 'board press outline 0', 400); page(G, 'board delete %d' % row_of(B(), 'Green Drive'), 300); s = B().get('sheet', {})
+    check('Delete...: the sheet names its board and its preset, Cancel and Delete Green Drive (red text)', s.get('title') == 'Delete Green Drive from the saved pedals?' and "'s board" in s['lines'][0] and 'Board test' in s['lines'][0] and s['buttons'] == 'Cancel | Delete Green Drive' and s['deleteStyle'] == 'danger', s)
+    check('it says it cannot be undone and that your own file is not touched', any('cannot be undone' in l and 'Your own file is not touched' in l for l in s.get('lines', [])), s.get('lines'))
+    shots(G, 'delete-sheet')
+    page(G, 'board sheet delete', 500); b = B()
+    check('deleted: off the board and out of the saved pedals, and said', names(b) == ['Boost', 'Big Fuzz'] and not any(x['id'] == GREEN for x in amps()['pedals']) and dump(G).get('said') == 'Green Drive was deleted from the saved pedals.', (names(b), dump(G).get('said')))
+    preset_load('Board test'); b = B(); gp = b['pedals'][1]
+    check('the preset that holds it brings it back missing: an outline with its name, Find the file... and Take it off, nothing orange', gp['state'] == 'missing' and not gp['drawn'] and 'find' in gp['parts'] and 'take' in gp['parts'] and gp['line'] == '' and 'not on this computer' in gp['help'], gp)
+    shots(G, 'missing-pedal')
+    page(G, 'board find 1 ' + pmade['drive_b'], 800); check('another file: "That is not Green Drive..."', bp(1)['line'] == "That is not Green Drive. Choose Green Drive's file.", bp(1)['line'])
+    page(G, 'board find 1 ' + pmade['drive_a'], 800); m = maker()
+    check('its own file: the maker "Green Drive is back", Cream, Black, Green, only Save', m.get('mode') == 'back' and m['title'] == 'Green Drive is back' and m['paint'] == 'cream' and m['cap'] == 'black' and m['light'] == 'green' and m['main'] == 'Save' and not m['cancel'] and 'cream (not offered)' in m['caps'] and m['note'] == 'Cream knobs are not offered on Cream paint: they hardly show.', m)
+    shots(G, 'maker-back'); page(G, 'board maker main', 800)
+    for _ in range(100):
+        if ready(G)['board'][1]['state'] == 'playing': break
+        time.sleep(0.1)
+    check('saved: it plays again in its place', bp(1)['state'] in ('playing', 'loading') and bp(1)['name'] == 'Green Drive' and bp(1)['drawn'], bp(1))
+    board('boost'); used = ready(G)['room']['used']; lr.cmd(a='bandRoom', limit=used + 0.0001, wait=0.2); preset_load('Board test'); b = B()
+    nr = [p for p in b['pedals'] if p['state'] == 'noRoom']
+    page(G, 'board edit') if not B()['editing'] else None; b = B(); nr = [p for p in b['pedals'] if p['state'] == 'noRoom']
+    check('in edit mode, a pedal\'s arrows stand clear of its Try again', all(p['parts']['left']['rect'][1] >= p['parts']['again']['rect'][1] + p['parts']['again']['rect'][3] for p in nr if 'left' in p['parts']), [(p['parts'].get('again'), p['parts'].get('left')) for p in nr])
+    check('settings that bring pedals with no room: drawn at 40 %, light dark, "Not playing: computer at its limit", Try again', nr and all(abs(p['dim'] - 0.4) < 1e-6 and not p['lit'] and p['line'] == 'Not playing: computer at its limit' and 'again' in p['parts'] for p in nr), [(p['name'], p['state'], p['dim'], p['line']) for p in b['pedals']])
+    shots(G, 'no-room')
+    lr.cmd(a='bandRoom', limit=30, wait=0.2); i = b['pedals'].index(nr[0]) if nr else 1; page(G, 'board press again %d' % i, 600)
+    check('Try again with room: it plays', bp(i)['state'] in ('playing', 'loading'), bp(i)['state'])
+
+    say('        during a take; the empty board')
+    page(G, 'board edit') if not B()['editing'] else None
+    lr.cmd(a='pretendTake', on=True, wait=0.3); time.sleep(0.4); b = B()
+    check('a take: edit mode ends, Edit pedals is grey and says why', not b['editing'] and not b['buttonEnabled'] and b['buttonHelp'] == 'Not while recording: press Stop first.', (b['editing'], b['buttonEnabled'], b['buttonHelp']))
+    check('the footswitches still work', page(G, 'board press footswitch 0') is True and page(G, 'board press footswitch 0') is True)
+    lr.cmd(a='pretendTake', on=False, wait=0.3)
+    board(); b = B()
+    check('an empty board: the line in the middle, the tile No pedals', b['pedals'] == [] and b['emptyLine'] == 'No pedals on the board. Press Edit pedals (top right) to add one.' and b['tile'] == 'No pedals', (b['emptyLine'], b['tile']))
+    shots(G, 'board-empty')
+    board('boost'); page(G, 'page amp')
 
     lr.stop()
 
