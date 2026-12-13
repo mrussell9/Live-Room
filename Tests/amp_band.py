@@ -27,6 +27,12 @@
 #      away and found again; a saved pedal deleted (who holds it, the board, the scene and the preset after, mended by
 #      the file); a second take, wet with the pedal and dry without; a third with the Doubler on: the wet file's
 #      right side is its left 5 to 30 ms later; no file is added during a (pretended) take
+#  11c. a take remembers that it was doubled (docs/stage4-plan.md 1.4, step M3), by the amp's own switch: the
+#      takes with the Doubler off are not marked; the take with it on is, on its wet clip alone; a take in which
+#      it is switched on half way through is; the take after it, switched off again, is not. And a drum plugin
+#      with an output for each drum (Superior Drummer 3, if it is installed, for a made-up drummer played by
+#      nothing): the tracks of its output pairs are never marked, in a take in which the drummer's whole sound is
+#      (the test copy's own switch stands in there: a drum plugin has no Doubler)
 #  12. six amps in the engine: what a block takes and how many came late, Full and Lite (printed; the Mac is shared);
 #      all six with Transpose on, and switched all the while: the graph's latency as it was, no more late blocks;
 #      the same with the Doubler on all six, switched and turned all the while
@@ -439,7 +445,8 @@ def main():
     check('the song is written', len(files) == 1, files)
     if len(files) == 1:
         project = ET.fromstring(open(files[0], encoding='utf-8').read()); folder = os.path.dirname(files[0])
-        tracks = {t.get('source'): t for t in project.findall('TRACK') if t.get('kind') == 'audio'}
+        # (a player's tracks: since docs/stage4-plan.md step M4 every song also has a Song master, an audio track of no player with no clips)
+        tracks = {t.get('source'): t for t in project.findall('TRACK') if t.get('kind') == 'audio' and t.get('member')}
         def heard(source):
             t = tracks.get(source); c = t.find('CLIP') if t is not None else None
             if c is None or not c.get('file'): return None
@@ -519,13 +526,16 @@ def main():
           px.get('measured') == '3' and ax.get('measured') == '3' and px.get('mac') == a['mac'] == ax.get('mac') and abs(float(ax.get('reference')) - mac_ref) < 0.0006
           and all(float(e.get('cost')) > 0 and float(e.get('beside')) > 0 for e in px.findall('Pedal')), (px.attrib, ax.attrib))
 
+    # (the room's count is taken again here, and the pedal's as the library lists it now: every file measured since
+    #  `used0` may have lowered this Mac's reference, and with it what everything counts, 5d 15b)
+    used_before = ready(G)['room']['used']
     said, a = board(G, 'boost', GREEN); shape1 = a['shape']
     check('put on the board: after the Boost, playing, switched on, its knobs at rest', said['ok'] and on_board(a) == ['boost', GREEN] and states(a) == ['playing', 'playing'] and (entry(a, GREEN)['on'], entry(a, GREEN)['drive'], entry(a, GREEN)['level']) == (1, 5, 5), (said, a['board']))
     c = card(G, 'Green Drive')
     check('/params shows its card under its name with its knobs: On, Drive, Tone, Level (the first place of the pool: 10, 11, 12 and 14)', [(n, k) for n, k, _ in c] == [('On', 'switch'), ('Drive', 'knob'), ('Tone', 'knob'), ('Level', 'knob')] and [i for _, _, i in c] == [10, 11, 12, 14], c)
     groups = sorted(set(q['group'] for q in params(G)['params']))
     check('an empty place shows nothing: four parameters more than before, and no other pedal\'s group', len(params(G)['params']) == count0 + 4 and groups == ['Amp', 'Cab', 'Levels', 'Pedals / Boost', 'Pedals / Green Drive'], groups)
-    check('`shape` has gone up, and the room counts the pedal', shape1 > shape0 and abs(a['room']['used'] - used0 - green['costPercent']) < 0.011, (shape0, shape1, a['room']['used'] - used0))
+    check('`shape` has gone up, and the room counts the pedal', shape1 > shape0 and abs(a['room']['used'] - used_before - saved_pedal(GREEN)['cost']) < 0.011, (shape0, shape1, a['room']['used'] - used_before, saved_pedal(GREEN)['cost'], used0))
     with_pedal, finite, _ = level_now()
     check('it is heard: another sound than without it', finite and abs(with_pedal - plain) > 0.05 * plain, 'rms %.5f with, %.5f without' % (with_pedal, plain))
     lr.cmd(a='param', id=G, i=10, v=0.0, wait=0.6); a = ready(G); off, finite, _ = level_now(); pieces = amps(G)['pedalPieces']; time.sleep(0.5)
@@ -655,6 +665,30 @@ def main():
                     for c in t.iter('CLIP'):
                         if c.get('file'): out[os.path.dirname(f) + '/media/' + c.get('file')] = t.get('source')
         return out
+    def marks():
+        """every audio clip of every saved song, by its file: (what its track holds, the output pair its track records or 0, whether the clip says doubled, its track's player)"""
+        out = {}
+        for f in glob.glob(lr.DATA + '/Projects/*/project.xml'):
+            for t in ET.fromstring(open(f, encoding='utf-8').read()).findall('TRACK'):
+                if t.get('kind') == 'audio':
+                    for c in t.iter('CLIP'):
+                        if c.get('file'): out[os.path.dirname(f) + '/media/' + c.get('file')] = (t.get('source'), int(t.get('pluginOut') or 0), c.get('doubled') == '1', t.get('member'))
+        return out
+    def song():
+        """the song as the Studio has it now (docs/stage4-plan.md 1.4: each track and each clip says whether it is doubled)"""
+        first = lr.get('/state')['studio']
+        for _ in range(60):
+            time.sleep(0.05); now = lr.get('/state')['studio']
+            if now['tick'] >= first['tick'] + 2: return now
+        return now
+    def band_tracks(st, uid, source='wet'):
+        """that player's tracks in the band's folder: the whole sound (`source`), then one for each output pair"""
+        mine = [t for t in st['tracks'] if t['member'] == uid and t['kind'] == 'audio' and st['bandFolder'] != 0 and t['parent'] == st['bandFolder']]
+        return next((t for t in mine if t['source'] == source and not t['pluginOut']), None), sorted((t for t in mine if t['pluginOut']), key=lambda t: t['pluginOut'])
+    def uid_of(i):
+        f = DRIVE + '/engine.json'
+        if os.path.exists(f): os.remove(f)
+        run('do engine dump ' + f); return next((c['uid'] for c in json.load(open(f))['channels'] if c['id'] == i), None)
     had_clips = clips()
     lr.cmd(a='countIn', bars=0, wait=0.2); lr.cmd(a='bandRecord', tag=3, wait=1.0)
     started = lr.get('/state')['band'].get('recordingBand') is True
@@ -673,6 +707,7 @@ def main():
         check('both are as long as each other (a pedal adds no delay to line up)', abs(wet2['seconds'] - dry2['seconds']) < 0.01)
 
     say('        a band take with the Doubler on (docs/nam-plan.md 5e 9.3)')
+    uidG = uid_of(G); not_marked_yet = [m[2] for m in marks().values()]
     doubler(G, True, 6); had_clips = clips()
     lr.cmd(a='countIn', bars=0, wait=0.2); lr.cmd(a='bandRecord', tag=5, wait=1.0)
     started = lr.get('/state')['band'].get('recordingBand') is True
@@ -695,7 +730,83 @@ def main():
         check('the right side is the left 5 to 30 ms later: the left\'s own samples %.2f ms earlier, to the file\'s last step' % behind, 5 <= behind <= 30 and off_by <= 2.5 * one_step, off_by)
         check('and by their correlation: of every distance from 5 to 30 ms, the one where the two agree most is that one, or a whole number of the tone\'s periods from it', n == 2 and (best - d) % PERIOD == 0, (best, d))
         check('the dry track is the guitar\'s own as before: one channel, the tone as it went in', dn == 1 and abs(rms(dry_left[4800:-4800]) - 0.1 / math.sqrt(2)) < 0.01, (dn, rms(dry_left[4800:-4800])))
+
+    say('\n== 11c. A take remembers that it was doubled (docs/stage4-plan.md 1.4, step M3): the amp\'s own switch')
+    check('the two takes recorded with the Doubler off are not marked: no clip of the saved song says doubled', len(not_marked_yet) >= 4 and not any(not_marked_yet), not_marked_yet)
+    m = marks(); st = song(); wetG, _ = band_tracks(st, uidG); dryG, _ = band_tracks(st, uidG, 'dry')
+    if 'wet' in new_clips and 'dry' in new_clips:
+        check('the take recorded through the amp with its Doubler on is marked: doubled="1" on its wet clip in the saved song, and on no other clip (not its dry clip)',
+              m[new_clips['wet']][2] and not m[new_clips['dry']][2] and [f for f, x in m.items() if x[2]] == [new_clips['wet']], [(os.path.basename(f), x) for f, x in m.items() if x[2]])
+    said = lambda t: [c['doubled'] for c in t['clips']] if t is not None else []
+    check('the Studio says so: the guitarist\'s wet track in the band\'s folder is doubled; of its clips the last, this take\'s, is doubled and those before it are not; the dry track and its clips are not',
+          wetG is not None and dryG is not None and wetG['doubled'] and len(said(wetG)) >= 3 and said(wetG)[-1] is True and not any(said(wetG)[:-1]) and not dryG['doubled'] and not any(said(dryG)),
+          (wetG and [c['doubled'] for c in wetG['clips']], dryG and [c['doubled'] for c in dryG['clips']]))
     doubler(G, False, 6)
+
+    say('        a take in which the Doubler is switched on half way through')
+    had_clips = clips(); off_at_start = doubled(G)
+    lr.cmd(a='countIn', bars=0, wait=0.2); lr.cmd(a='bandRecord', tag=7, wait=1.0)
+    started = lr.get('/state')['band'].get('recordingBand') is True
+    time.sleep(1.5); doubler(G, True, 6); on_in_the_take = doubled(G) if lr.get('/state')['band'].get('recordingBand') is True else 'the take had ended'
+    time.sleep(1.5); lr.cmd(a='bandStop', tag=8, wait=1.5); lr.cmd(a='volume', id=G, db=-1.0, wait=1.5)
+    new_clips = {what: f for f, what in clips().items() if f not in had_clips}
+    check('a fourth take is written, begun with the switch off and switched on while it ran', started and 'wet' in new_clips and 'dry' in new_clips and off_at_start[0] is False and off_at_start[2] is False
+          and on_in_the_take != 'the take had ended' and on_in_the_take[0] is True and on_in_the_take[2] is True, (started, off_at_start, on_in_the_take))
+    if 'wet' in new_clips and 'dry' in new_clips:
+        n, left, right, one_step = sides_of(new_clips['wet'])
+        # (the file itself says when: its two sides are the same samples while the switch was off and differ once it was on)
+        early = max((abs(right[i] - left[i]) for i in range(4800, 28800)), default=1.0) if n == 2 and len(left) > 96000 else 1.0
+        late = max((abs(right[i] - left[i]) for i in range(len(left) - 28800, len(left) - 4800)), default=0.0) if n == 2 and len(left) > 96000 else 0.0
+        check('its wet file begins with the two sides the same, sample for sample, and ends with them apart: the switch was thrown inside the take', early == 0.0 and late > 100 * one_step, (n, len(left), early, late))
+        m = marks(); st = song(); wetG, _ = band_tracks(st, uidG); dryG, _ = band_tracks(st, uidG, 'dry')
+        check('it is marked: doubled="1" on its wet clip in the saved song, not on its dry clip', m[new_clips['wet']][2] and not m[new_clips['dry']][2], (m[new_clips['wet']], m[new_clips['dry']]))
+        check('and in the Studio: the wet track\'s last two clips, that take\'s and the one before, are doubled and no earlier one; no dry clip is', wetG is not None and dryG is not None and said(wetG)[-2:] == [True, True]
+              and not any(said(wetG)[:-2]) and not any(said(dryG)), (wetG and [c['doubled'] for c in wetG['clips']], dryG and [c['doubled'] for c in dryG['clips']]))
+    doubler(G, False, 6)
+
+    say('        a drum plugin with an output for each drum: the tracks of its output pairs are never marked')
+    SD = 'Superior Drummer 3'
+    if any(n.strip() == SD for n in offered['Drums']):
+        D = add('Drums'); r = choose(D, SD); settle()
+        lr.cmd(a='midiInput', id=D, device='A kit that is not here (Tests/amp_band.py)', wait=0.5)   # (played by nothing: a drummer with no kit chosen is left out of a take)
+        r = rigs()[D]; uidD = uid_of(D)
+        check('a made-up drummer with Superior Drummer 3, played by nothing: the plugin runs and has more than one pair of outputs (%s channels)' % r.get('outs'),
+              r.get('plugin') == SD and not r.get('error') and r.get('outs', 0) >= 4 and uidD not in (None, uidG), (r.get('plugin'), r.get('error'), r.get('outs')))
+        had_clips = clips()
+        lr.cmd(a='countIn', bars=0, wait=0.2); lr.cmd(a='bandRecord', tag=9, wait=1.0)
+        started = lr.get('/state')['band'].get('recordingBand') is True
+        time.sleep(2.0); lr.cmd(a='bandStop', tag=10, wait=1.5); lr.cmd(a='volume', id=G, db=-1.0, wait=1.5)
+        m = marks(); new = [f for f in clips() if f not in had_clips]; st = song(); wetG, _ = band_tracks(st, uidG); wetD, outsD = band_tracks(st, uidD)
+        check('a fifth take, the amp\'s Doubler off again and the drummer in it: nothing of it is marked (the amp\'s wet clip, the drummer\'s)',
+              started and len(new) >= 3 and not any(m[f][2] for f in new) and said(wetG)[-3:] == [True, True, False] and not any(said(wetG)[:-3]) and not wetG['doubled']
+              and wetD is not None and said(wetD) == [False] and outsD == [], ([(m[f][0], m[f][1], m[f][2]) for f in new], wetD and [c['doubled'] for c in wetD['clips']]))
+        if wetD is not None:
+            lr.studio('addOutputs', track=wetD['id'], pairs=[0, 1], wait=0.8)
+            st = song(); _, outsD = band_tracks(st, uidD)
+            check('two tracks are made for the drum plugin\'s first two output pairs, in the band\'s folder beside the drummer\'s own', [t['pluginOut'] for t in outsD] == [1, 2] and all(not t['clips'] for t in outsD),
+                  [(t['name'], t['pluginOut']) for t in outsD])
+            # (a drum plugin has no Doubler: the test copy's own switch says the drummer is doubled, as Tests/studio_doubled.py
+            #  uses it. The amp's own switch is on as well, so the take has one clip marked by each.)
+            run('do engine doubled %d on' % D); doubler(G, True, 6)
+            had_clips = clips()
+            lr.cmd(a='countIn', bars=0, wait=0.2); lr.cmd(a='bandRecord', tag=11, wait=1.0)
+            started = lr.get('/state')['band'].get('recordingBand') is True
+            time.sleep(2.0); lr.cmd(a='bandStop', tag=12, wait=1.5); lr.cmd(a='volume', id=G, db=-1.0, wait=1.5)
+            m = marks(); new = [f for f in clips() if f not in had_clips]; st = song(); wetG, _ = band_tracks(st, uidG); wetD, outsD = band_tracks(st, uidD)
+            check('a sixth take, the amp doubled by its own switch and the drummer taken as doubled: the amp\'s wet clip and the drummer\'s whole sound are marked',
+                  started and wetG is not None and wetD is not None and said(wetG)[-1:] == [True] and wetG['doubled'] and said(wetD) == [False, True] and wetD['doubled'],
+                  (wetG and [c['doubled'] for c in wetG['clips']], wetD and [c['doubled'] for c in wetD['clips']]))
+            check('the tracks of the two output pairs each have their clip of that take, and neither clip is marked; neither track is doubled',
+                  len(outsD) == 2 and all(len(t['clips']) == 1 and not t['clips'][0]['doubled'] and not t['doubled'] for t in outsD), [(t['name'], [c['doubled'] for c in t['clips']], t['doubled']) for t in outsD])
+            pairs = [(os.path.basename(f), x) for f, x in m.items() if x[1] > 0]
+            check('in the saved song: the two clips on tracks that record an output pair are there and neither says doubled, while the drummer\'s own wet clip of that take does',
+                  sorted(x[1] for _, x in pairs) == [1, 2] and all(f in [os.path.basename(n) for n in new] and not x[2] and x[3] == uidD for f, x in pairs)
+                  and [x[2] for f, x in m.items() if f in new and x[3] == uidD and x[0] == 'wet' and x[1] == 0] == [True], pairs)
+            run('do engine doubled %d amp' % D); doubler(G, False, 6)
+        lr.cmd(a='removeMember', owner=D, wait=1.0); settle()
+        check('the drummer is gone again: the guitarist alone, the amp as it was', D not in rigs() and G in rigs() and ready(G)['doubler'] is False, list(rigs()))
+    else:
+        say('        Superior Drummer 3 is not offered on this Mac: not tried')
 
     say('        no file is added while the band is recorded or counted in')
     listed = (len(amps()['amps']), len(amps()['cabs']), len(amps()['pedals']))
