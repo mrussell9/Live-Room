@@ -1,4 +1,5 @@
 #include "StudioMixer.h"
+#include "TrackHeader.h"
 
 namespace studio
 {

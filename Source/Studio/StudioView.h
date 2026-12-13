@@ -5,15 +5,19 @@
 #include "SongTabs.h"
 #include "StudioMixer.h"
 #include "EffectsPanel.h"
+#include "Ruler.h"
+#include "Lanes.h"
+#include "TrackHeader.h"
 
 /** The Studio tab: Live Room's arrange view.
 
     HOW IT IS PUT TOGETHER
       SongTabs       a tab for each song the band is recording                                          (SongTabs.*)
       TransportBar   play and record, the read-out, loop, punch, click, count-in, snap   (TransportBar.*)
-      Ruler          bars and beats, the loop and punch ranges                                          (Ruler.cpp)
-      HeaderList     one TrackHeader per track, down the left                                           (TrackHeader.cpp)
-      Lanes          the clips, and every edit made with the mouse                                      (Lanes.cpp)
+      Ruler          bars and beats, the loop and punch ranges                                          (Ruler.*)
+      HeaderList     one TrackHeader per track, down the left                                           (TrackHeader.*)
+      Lanes          the clips, and every edit made with the mouse                                      (Lanes.*)
+      StudioEmpty    what a song with no tracks shows                                                   (StudioEmpty.*)
       Arrange        what those share: zoom, scroll, the grid, the selection, the edits themselves      (Arrange.*)
       PeakStore      the pictures of the recordings, read on background threads                         (Peaks.*)
       sheets         the Export and project-name panels that open over the view                         (StudioSheets.*)
@@ -25,6 +29,8 @@
 */
 namespace studio
 {
+class StudioEmpty;
+
 class StudioView final : public Component,
                          private ChangeListener,
                          private Timer,
@@ -73,7 +79,6 @@ public:
 
 private:
     class Playhead;
-    class EmptyState;
     class Sheet;
 
     void changeListenerCallback (ChangeBroadcaster*) override;
@@ -109,7 +114,7 @@ private:
                effectsButton { "Effects", {}, "The effects of the track you click: each with its own plugin (D)" },
                mixerButton { "Mixer", {}, "The song's mixer: a channel strip for every track, bus and the master (X)" };
     std::unique_ptr<Playhead> playhead;
-    std::unique_ptr<EmptyState> emptyState;
+    std::unique_ptr<StudioEmpty> emptyState;
     std::unique_ptr<Sheet> sheet;
     std::unique_ptr<VBlankAttachment> vblank;
     std::unique_ptr<Timer> testDriver;   // only in a test copy: see StudioTest.cpp
