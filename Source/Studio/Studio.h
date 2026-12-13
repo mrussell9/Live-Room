@@ -170,6 +170,15 @@ public:
 
     float trackLevel (int trackId) const;        // 0..1 peak since last asked, for the meters
 
+    /** One take heard alone (Option-click a take lane): this track is heard as if it were soloed, whatever its mute,
+        playing these clips (one take's pieces, muted or not) in place of what it plays. Not an edit, not saved,
+        nothing to undo: it reaches the audio thread as a new snapshot. It ends with endAudition(), at Stop, at any
+        edit of that track, when a take starts and when the song changes. False (nothing changed) during a take or
+        an export, or for no such track or no clips. Message thread only. */
+    bool auditionTake (int trackId, const Array<int>& clipIds);
+    void endAudition();
+    int auditionedTrack() const;                 // 0 when no take is heard alone
+
     /** Test copies only: the word "trackMix" of the test commands (`studio do=trackMix`) is passed on here, so a
         test changes a track's level, pan, mute or solo through the same one door as the headers and the strips
         (Arrange::setTrackMix, which puts itself here for as long as it lives). Nothing else calls it. */

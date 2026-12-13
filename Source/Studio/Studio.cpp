@@ -455,6 +455,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             return false;
 
         finishRecording();   // (a recording in progress ends here, and the timeline with it)
+        endAudition();
         keepOpenEffectStates();
 
         if (project.isDirty())
@@ -544,8 +545,52 @@ struct Studio::Impl final : private ValueTree::Listener,
         triggerAsyncUpdate();
     }
 
+    //==========================================================================
+    // ONE TAKE HEARD ALONE (Studio::auditionTake)
+    bool auditionTake (int trackId, const Array<int>& clipIds)
+    {
+        if (recording != nullptr || exporting != nullptr || ! project.trackWithId (trackId).isValid() || clipIds.isEmpty())
+            return false;
+
+        auditionTrack = trackId;
+        auditionClips.clear();
+
+        for (const auto id : clipIds)
+            auditionClips.insert (id);
+
+        triggerAsyncUpdate();   // (a new snapshot, as for any edit; nothing is saved and nothing is undone)
+        return true;
+    }
+
+    void endAudition()
+    {
+        if (std::exchange (auditionTrack, 0) == 0)
+            return;
+
+        auditionClips.clear();
+        triggerAsyncUpdate();
+    }
+
+    /** Any edit of the track a take is heard alone on ends that (its clips may have been moved, cut or chosen). */
+    void endAuditionIfOf (const ValueTree& changed)
+    {
+        if (auditionTrack == 0)
+            return;
+
+        for (auto node = changed; node.isValid(); node = node.getParent())
+            if (node.hasType (ids::TRACK))
+            {
+                if ((int) intOf (node, ids::id) == auditionTrack)
+                    endAudition();
+
+                return;
+            }
+    }
+
     void valueTreePropertyChanged (ValueTree& tree, const Identifier& name) override
     {
+        endAuditionIfOf (tree);
+
         if (tree == project.tree && (name == ids::bpm || name == ids::beatsPerBar) && ! ownChange && ! heldForBand)
         {
             // The project's tempo is the band's tempo.
@@ -558,8 +603,16 @@ struct Studio::Impl final : private ValueTree::Listener,
         projectEdited();
     }
 
-    void valueTreeChildAdded (ValueTree&, ValueTree&) override          { projectEdited(); }
-    void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override   { projectEdited(); }
+    void valueTreeChildAdded (ValueTree& parent, ValueTree&) override             { endAuditionIfOf (parent); projectEdited(); }
+    void valueTreeChildRemoved (ValueTree& parent, ValueTree& child, int) override
+    {
+        endAuditionIfOf (parent);
+
+        if (child.hasType (ids::TRACK) && (int) intOf (child, ids::id) == auditionTrack)
+            endAudition();
+
+        projectEdited();
+    }
     void valueTreeChildOrderChanged (ValueTree&, int, int) override     { projectEdited(); }
     void valueTreeRedirected (ValueTree&) override                      { projectEdited(); }
 
@@ -997,13 +1050,15 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             return false;
         };
-        const auto muted = [&] (const ValueTree& track) { return flagOf (track, ids::mute) || heldAbove (track, ids::mute); };
+        const auto auditioned = [this] (const ValueTree& track) { return auditionTrack != 0 && (int) intOf (track, ids::id) == auditionTrack; };
+        const auto muted = [&] (const ValueTree& track) { return ! auditioned (track) && (flagOf (track, ids::mute) || heldAbove (track, ids::mute)); };
         // S on a wet track solos what is heard of that instrument (docs/stage4-plan.md, M4): its copy, dry or MIDI,
         // is let through by the wet track's solo, so a soloed guitar with Hear dry on is heard. M stays each track's own.
         const auto ownSolo = [&] (const ValueTree& track) { return flagOf (track, ids::solo) || heldAbove (track, ids::solo); };
+        // A take heard alone (auditionTake): its track as if soloed, whatever its mute, and only that take on it.
         const auto soloed = [&] (const ValueTree& track)
         {
-            if (ownSolo (track))
+            if (ownSolo (track) || auditioned (track))
                 return true;
 
             const auto wet = project.wetOf (track);
@@ -1134,7 +1189,10 @@ struct Studio::Impl final : private ValueTree::Listener,
                             curve.points[i].first = curve.points[i - 1].first + 1;
                 }
 
-                if (! child.hasType (ids::CLIP) || flagOf (child, ids::mute))
+                if (! child.hasType (ids::CLIP))
+                    continue;
+
+                if (auditioned (track) ? auditionClips.count ((int) intOf (child, ids::id)) == 0 : flagOf (child, ids::mute))
                     continue;
 
                 const auto start = intOf (child, ids::start), end = start + intOf (child, ids::length);
@@ -1341,6 +1399,8 @@ struct Studio::Impl final : private ValueTree::Listener,
 
     void stop()
     {
+        endAudition();   // (a take heard alone ends at Stop)
+
         if (recording != nullptr || playing)
         {
             halt();
@@ -2399,6 +2459,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (recording != nullptr || exporting != nullptr)
             return;
 
+        endAudition();   // (and when a take starts)
         handleUpdateNowIfNeeded();
         auto* device = engine.deviceManager.getCurrentAudioDevice();
 
@@ -3477,6 +3538,15 @@ struct Studio::Impl final : private ValueTree::Listener,
         set (root, "loopEnd", intOf (project.tree, ids::loopEnd));
         set (root, "message", problems.joinIntoString (" ") + (problems.isEmpty() || notice.isEmpty() ? "" : " ") + notice);
         set (root, "notice", notice);
+        set (root, "audition", auditionTrack);
+        {
+            Array<var> clips;
+
+            for (const auto id : auditionClips)
+                clips.add (id);
+
+            set (root, "auditionClips", clips);
+        }
 
         {
             syncTabs();
@@ -4011,6 +4081,8 @@ struct Studio::Impl final : private ValueTree::Listener,
     bool closing = false;            // the Studio is going: a recording still ends cleanly, and nothing is located after it
     int trackMixAnswer = -1;         // test copies: what the one door said to the last "trackMix" (1 done, 0 refused, -1 never asked)
     var arrangeAnswer;               // test copies: what the arrange view answered to the last "arrange"
+    int auditionTrack = 0;           // a take heard alone on this track (0: none): its clips, in place of what it plays
+    std::set<int> auditionClips;
     int64 droppedInLastTake = 0;     // samples the last take's taps had no room for (silence stands in their place): for the test's figures
     bool heldForBand = false;        // a project opened while the band's transport ran: silent until the next stop
     int64 blocksSeen = 0;            // to notice the audio device stopping while we think we are playing
@@ -4117,6 +4189,10 @@ String Studio::effectStatus (int effectId) const                     { return im
 
 Array<ValueTree> Studio::tracksFor (int memberId)        { return impl->tracksFor (memberId); }
 void Studio::armMember (int memberId, bool armed, bool inBandFolder)   { impl->armMember (memberId, armed, inBandFolder); }
+
+bool Studio::auditionTake (int trackId, const Array<int>& clipIds)   { return impl->auditionTake (trackId, clipIds); }
+void Studio::endAudition()                                           { impl->endAudition(); }
+int Studio::auditionedTrack() const                                  { return impl->auditionTrack; }
 
 float Studio::trackLevel (int trackId) const
 {

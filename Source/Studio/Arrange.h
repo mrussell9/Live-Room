@@ -172,12 +172,15 @@ public:
 
     //==========================================================================
     // the grid
-    enum class Grid { bar, beat, half, quarter };
+    enum class Grid { bar, beat, half, quarter, automatic };
     bool snapOn = true;
     Grid grid = Grid::beat;
+    /** The grid snapping goes by: the one chosen, or for Auto the finest of bar, beat, 1/2 and 1/4 beat whose lines
+        are 12 px apart or more at the zoom as it is now (the bar when even those are closer). */
+    Grid gridInForce() const;
     int64 snapped (int64 position, bool bypass) const;
     int64 snapToGridBefore (int64 position, bool bypass) const;   // the grid line at or before: where a new note begins
-    static String gridName (Grid);
+    static String gridName (Grid);                                // "Auto" for automatic: the button shows "Auto · " + gridName (gridInForce())
 
     struct GridLines { double samplesPerBeat = 24000.0; int beatsPerBar = 4, barStep = 1; bool beats = false; };
     GridLines gridLines() const;         // what is worth drawing at this zoom
@@ -215,6 +218,23 @@ public:
     void resetGainOfSelected();
     void removeFadesOfSelected();
     void chooseTake (int clipId);
+
+    /** Cut, copy and paste of clips. The clipboard holds copies of the selected clips (in memory, with the take beneath
+        each left behind) and the song they came from; paste puts them at the playhead, the earliest at it and the rest
+        as they lay, onto the tracks they came from, or, when they came from one track, onto `selectedTrack` if it is
+        of the same kind. Pasted clips are new (new ids, a take group each, no band take). One undo step each. Not into
+        another song: the files are that song's (refused with a sentence). */
+    void copySelected();
+    void cutSelected();
+    void pasteAt (int64 position);
+    bool canPaste() const;
+    int selectedTrack = 0;               // the track the view has chosen (its header clicked), 0 if none: where a paste from one track goes
+
+    /** One take heard alone (Option-click its take lane): Studio::auditionTake with every piece of that take. Not an
+        edit. Ends at endAudition() (the next click), at Stop, at an edit of that track and when a take starts. */
+    void auditionTake (int trackId, int pass);
+    void endAudition();
+    std::pair<int, int> audition() const;   // (track, take) heard alone now, or (0, 0)
 
     // takes and comping (a take is every piece from one recording pass: see TakePass)
     std::set<int> takesOpen;             // the tracks whose take lanes are showing, by id
@@ -256,7 +276,17 @@ public:
         the verb did and the rows as laid out. */
     var testDoor (const var& command);
 
+    /** The song's own recordings (its media/ folder), read when asked for (never on a timer), by take: for each file its
+        length and where it is used (the band take, else the track it is on); a file no clip uses has neither. */
+    struct SongFile { String name; int64 length = 0; String take, track; };
+    std::vector<SongFile> songFiles() const;
+    /** Places a song file on an audio track at `start` (snapped), the whole recording, as one undo step. Not on a MIDI
+        track, a folder or a bus (refused with a sentence); false if refused. */
+    bool placeFile (const String& fileName, int trackId, int64 start);
+
     // markers
+    void moveMarker (int index, int64 t);                   // snapped, one undo step
+    void goToMarker (int index);                            // the playhead goes there
     void addMarker (int64 t, const String& name);
     void renameMarker (int index, const String& name);     // index: among the markers, in order of time
     void removeMarker (int index);
@@ -342,6 +372,10 @@ private:
     var describeRows();
     bool stale = true, tracksStale = true;
     std::map<int, float> levels;
+    struct Clipboard { Array<ValueTree> clips; Array<int> tracks; int64 earliest = 0; String song; };
+    Clipboard clipboard;
+    String songKey() const;
+    int auditionPass = 0;
     int gestureTrack = 0;                // setTrackMix: the track, property and undo step of the drag going on,
     Identifier gestureProperty;          // so that its later calls join that step and no other
     String gestureEdit;

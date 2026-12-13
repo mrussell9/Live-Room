@@ -52,7 +52,7 @@ const char* const mediaFolderName = "media";
 constexpr double minBpm = 20.0, maxBpm = 400.0;
 constexpr int maxBeatsPerBar = 32;
 constexpr double minGainDb = -144.0, maxGainDb = 24.0;
-constexpr int defaultTrackHeight = 80, minTrackHeight = 8, maxTrackHeight = 2000;
+constexpr int defaultTrackHeight = 44, minTrackHeight = 8, maxTrackHeight = 2000;
 constexpr int highestSensibleId = 1 << 30;
 
 const char* const trackColours[] = { "ff4f9df7", "fff7a64f", "ff5fd38d", "ffe5647a", "ffb58cf2", "ffe8d24a", "ff4fd3d9", "fff28cc8" };

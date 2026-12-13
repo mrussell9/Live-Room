@@ -4,7 +4,7 @@ namespace studio
 {
 namespace
 {
-constexpr int smallestRow = 30;
+constexpr int smallestRow = 24;   // (look::stage4::trackSmall)
 
 String countOf (int n, const char* one)
 {
@@ -162,12 +162,27 @@ std::pair<int64, int64> Arrange::punchShown() const
 
 //==============================================================================
 // THE GRID
+Arrange::Grid Arrange::gridInForce() const
+{
+    if (grid != Grid::automatic)
+        return grid;
+
+    const auto pixelsPerBeat = project.samplesPerBeat() / samplesPerPixel();
+
+    for (const auto [g, beats] : { std::pair { Grid::quarter, 0.25 }, std::pair { Grid::half, 0.5 }, std::pair { Grid::beat, 1.0 } })
+        if (pixelsPerBeat * beats >= 12.0)
+            return g;
+
+    return Grid::bar;
+}
+
 int64 Arrange::snapped (int64 position, bool bypass) const
 {
     if (! snapOn || bypass)
         return jmax ((int64) 0, position);
 
-    const auto fraction = grid == Grid::bar ? (double) project.beatsPerBar() : grid == Grid::beat ? 1.0 : grid == Grid::half ? 0.5 : 0.25;
+    const auto g = gridInForce();
+    const auto fraction = g == Grid::bar ? (double) project.beatsPerBar() : g == Grid::beat ? 1.0 : g == Grid::half ? 0.5 : 0.25;
     return project.snapToBeat (position, fraction);
 }
 
@@ -178,13 +193,14 @@ int64 Arrange::snapToGridBefore (int64 position, bool bypass) const
     if (! snapOn || bypass)
         return position;
 
-    const auto step = project.samplesPerBeat() * (grid == Grid::bar ? (double) project.beatsPerBar() : grid == Grid::beat ? 1.0 : grid == Grid::half ? 0.5 : 0.25);
+    const auto g = gridInForce();
+    const auto step = project.samplesPerBeat() * (g == Grid::bar ? (double) project.beatsPerBar() : g == Grid::beat ? 1.0 : g == Grid::half ? 0.5 : 0.25);
     return step >= 1.0 ? (int64) std::llround (std::floor (((double) position + 0.5) / step) * step) : position;
 }
 
 String Arrange::gridName (Grid g)
 {
-    return g == Grid::bar ? "Bar" : g == Grid::beat ? "Beat" : g == Grid::half ? "1/2 beat" : "1/4 beat";
+    return g == Grid::automatic ? "Auto" : g == Grid::bar ? "Bar" : g == Grid::beat ? "Beat" : g == Grid::half ? "1/2 beat" : "1/4 beat";
 }
 
 Arrange::GridLines Arrange::gridLines() const
@@ -1106,6 +1122,289 @@ void Arrange::chooseTake (int clipId)
     changed (selection);
 }
 
+//==============================================================================
+// CUT, COPY AND PASTE
+String Arrange::songKey() const
+{
+    // (the song's folder; an unsaved song is told apart by when it was opened)
+    return project.folder() != File() ? project.folder().getFullPathName() : "unsaved " + String (project.timesOpened());
+}
+
+void Arrange::copySelected()
+{
+    const auto nodes = selectedNodes (false);
+
+    if (nodes.isEmpty())
+    {
+        say ("Select a clip to copy it");
+        return;
+    }
+
+    clipboard = {};
+    clipboard.song = songKey();
+    clipboard.earliest = std::numeric_limits<int64>::max();
+
+    for (const auto& node : nodes)
+    {
+        clipboard.clips.add (node.createCopy());
+        clipboard.tracks.add ((int) numberIn (node.getParent(), ids::id));
+        clipboard.earliest = jmin (clipboard.earliest, numberIn (node, ids::start));
+    }
+
+    say ("Copied " + countOf (nodes.size(), "clip"));
+}
+
+void Arrange::cutSelected()
+{
+    if (locked())
+        return;
+
+    const auto count = (int) selected.size();
+
+    if (count == 0)
+    {
+        say ("Select a clip to cut it");
+        return;
+    }
+
+    copySelected();
+    const auto nodes = selectedNodes (true);   // (a clip goes with the takes beneath it, as Delete does)
+    project.beginEdit ("Cut " + countOf (count, "clip"));
+
+    for (const auto& node : nodes)
+        project.removeClip (node);
+
+    selected.clear();
+    say ("Cut " + countOf (count, "clip"));
+}
+
+bool Arrange::canPaste() const
+{
+    return ! clipboard.clips.isEmpty() && clipboard.song == songKey();
+}
+
+void Arrange::pasteAt (int64 position)
+{
+    if (locked())
+        return;
+
+    if (clipboard.clips.isEmpty())
+    {
+        say ("Nothing to paste: copy a clip first");
+        return;
+    }
+
+    if (clipboard.song != songKey())
+    {
+        say ("Clips can only be pasted into the song they were copied from");
+        return;
+    }
+
+    // where each goes: its own track, or the chosen track when they all came from one track of that kind
+    auto oneTrack = true;
+
+    for (const auto id : clipboard.tracks)
+        oneTrack = oneTrack && id == clipboard.tracks.getFirst();
+
+    const auto chosen = project.trackWithId (selectedTrack);
+    const auto midiOf = [] (const ValueTree& t) { return textIn (t, ids::kind) == "midi"; };
+    const auto clipsAreMidi = ! clipboard.clips.getFirst().hasProperty (ids::file);   // (an audio clip has its recording's file)
+    const auto useChosen = oneTrack && chosen.isValid() && textIn (chosen, ids::kind) != "folder" && ! project.isBus (chosen)
+                           && midiOf (chosen) == clipsAreMidi;
+
+    Array<std::pair<ValueTree, ValueTree>> places;   // (clip, onto)
+
+    for (int i = 0; i < clipboard.clips.size(); ++i)
+    {
+        const auto onto = useChosen ? chosen : project.trackWithId (clipboard.tracks[i]);
+
+        if (onto.isValid())
+            places.add ({ clipboard.clips[i], onto });
+    }
+
+    if (places.isEmpty())
+    {
+        say ("The tracks those clips came from are gone");
+        return;
+    }
+
+    project.beginEdit ("Paste " + countOf (places.size(), "clip"));
+    std::set<int> made;
+    position = jmax ((int64) 0, position);
+
+    for (const auto& [clip, onto] : places)
+    {
+        auto copy = clip.createCopy();
+        copy.setProperty (ids::start, position + numberIn (clip, ids::start) - clipboard.earliest, nullptr);
+        copy.setProperty (ids::mute, false, nullptr);
+        copy.removeProperty (ids::pass, nullptr);   // (no band take: it was not recorded in one)
+
+        // (a new clip of its own: new id and take group, added as one more clip on that track; Project keeps it in its file)
+        const auto isMidi = midiOf (onto);
+        auto added = isMidi ? project.addMidiClip (onto, numberIn (copy, ids::start), numberIn (copy, ids::length))
+                            : project.addAudioClip (onto, textIn (copy, ids::file), numberIn (copy, ids::start), numberIn (copy, ids::length), numberIn (copy, ids::offset));
+
+        if (! added.isValid())
+            continue;
+
+        for (const auto* property : { &ids::name, &ids::gainDb, &ids::fadeIn, &ids::fadeOut, &ids::doubled })
+            if (copy.hasProperty (*property))
+                added.setProperty (*property, copy.getProperty (*property), &project.undo);
+
+        if (isMidi)   // (how much of its own start is trimmed: its notes keep their place in it)
+            added.setProperty (ids::offset, numberIn (copy, ids::offset), &project.undo);
+
+        for (const auto& child : copy)   // (a MIDI clip's notes and the rest, in its own time)
+            added.appendChild (child.createCopy(), &project.undo);
+
+        made.insert ((int) numberIn (added, ids::id));
+    }
+
+    stale = true;
+    selected = made;
+    say ("Pasted " + countOf ((int) made.size(), "clip") + " at " + project.barsBeats (position));
+    changed (selection);
+}
+
+//==============================================================================
+// ONE TAKE HEARD ALONE
+void Arrange::auditionTake (int trackId, int pass)
+{
+    for (const auto& row : rows())
+        if (row.id == trackId && isPositiveAndBelow (pass - 1, (int) row.takes.size()))
+        {
+            Array<int> clips;
+
+            for (const auto& piece : row.takes[(size_t) pass - 1].pieces)
+                clips.add (piece.id);
+
+            if (daw.auditionTake (trackId, clips))
+            {
+                auditionPass = pass;
+                say ("Hearing take " + String (pass) + " alone");
+            }
+
+            return;
+        }
+}
+
+void Arrange::endAudition()
+{
+    auditionPass = 0;
+    daw.endAudition();
+}
+
+std::pair<int, int> Arrange::audition() const
+{
+    const auto track = daw.auditionedTrack();
+    return track != 0 ? std::make_pair (track, auditionPass) : std::make_pair (0, 0);
+}
+
+//==============================================================================
+// SONG FILES
+std::vector<Arrange::SongFile> Arrange::songFiles() const
+{
+    std::vector<SongFile> files;
+    const auto media = project.mediaFolder();
+
+    if (media == File() || ! media.isDirectory())
+        return files;
+
+    AudioFormatManager formats;
+    formats.registerBasicFormats();
+
+    for (const auto& file : media.findChildFiles (File::findFiles, false, "*.wav;*.aif;*.aiff"))
+    {
+        SongFile entry;
+        entry.name = file.getFileName();
+
+        if (std::unique_ptr<AudioFormatReader> reader { formats.createReaderFor (file) }; reader != nullptr && reader->sampleRate > 0.0)
+            entry.length = (int64) ((double) reader->lengthInSamples * rate() / reader->sampleRate);
+
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK) && entry.track.isEmpty())
+                for (const auto& clip : track)
+                    if (clip.hasType (ids::CLIP) && textIn (clip, ids::file) == entry.name)
+                    {
+                        entry.track = textIn (track, ids::name);
+
+                        for (const auto& take : project.bandTakes())
+                            if (numberIn (take, ids::id) == numberIn (clip, ids::pass) && numberIn (clip, ids::pass) != 0)
+                                entry.take = textIn (take, ids::name);
+
+                        break;
+                    }
+
+        files.push_back (entry);
+    }
+
+    // by take (oldest band take first, then the rest by name)
+    const auto order = [this] (const SongFile& f)
+    {
+        const auto takes = project.bandTakes();
+
+        for (int i = 0; i < takes.size(); ++i)
+            if (textIn (takes[i], ids::name) == f.take && f.take.isNotEmpty())
+                return i;
+
+        return takes.size();
+    };
+
+    std::stable_sort (files.begin(), files.end(), [&] (const SongFile& l, const SongFile& r)
+    {
+        return order (l) != order (r) ? order (l) < order (r) : l.name.compareNatural (r.name) < 0;
+    });
+
+    return files;
+}
+
+bool Arrange::placeFile (const String& fileName, int trackId, int64 start)
+{
+    if (locked())
+        return false;
+
+    const auto track = project.trackWithId (trackId);
+
+    if (! track.isValid() || textIn (track, ids::kind) != "audio" || project.isBus (track))
+    {
+        say ("A recording goes on an audio track");
+        return false;
+    }
+
+    const auto file = project.mediaFile (fileName);
+
+    if (fileName.isEmpty() || file == File() || ! file.existsAsFile() || file.getParentDirectory() != project.mediaFolder())
+    {
+        say ("That recording is not in this song");
+        return false;
+    }
+
+    int64 length = 0;
+
+    for (const auto& entry : songFiles())
+        if (entry.name == fileName)
+            length = entry.length;
+
+    if (length <= 0)
+    {
+        say ("That recording can't be read");
+        return false;
+    }
+
+    start = snapped (start, false);
+    project.beginEdit ("Place " + file.getFileNameWithoutExtension());
+    const auto clip = project.addAudioClip (track, fileName, start, length, 0);
+
+    if (! clip.isValid())
+        return false;
+
+    stale = true;
+    selected = { (int) numberIn (clip, ids::id) };
+    say ("Placed " + file.getFileNameWithoutExtension() + " at " + project.barsBeats (start));
+    changed (selection);
+    return true;
+}
+
 void Arrange::setLoop (int64 from, int64 to, bool on)
 {
     if (locked())
@@ -1568,10 +1867,63 @@ var Arrange::testDoor (const var& c)
 
         select (ids);
     }
+    else if (verb == "songFiles")    {}   // (the answer lists them)
+    else if (verb == "selectTrack")  selectedTrack = track;
+    else if (verb == "copy")         copySelected();
+    else if (verb == "cut")          cutSelected();
+    else if (verb == "paste")        pasteAt (c.hasProperty ("at") ? (int64) (double) c["at"] : daw.position());
+    else if (verb == "audition")     auditionTake (track, (int) c["pass"]);
+    else if (verb == "endAudition")  endAudition();
+    else if (verb == "placeFile")    placeFile (c["file"].toString(), track, (int64) (double) c["start"]);
+    else if (verb == "addMarker")    addMarker ((int64) (double) c["t"], c["name"].toString());
+    else if (verb == "moveMarker")   moveMarker ((int) c["index"], (int64) (double) c["t"]);
+    else if (verb == "goToMarker")   goToMarker ((int) c["index"]);
+    else if (verb == "zoom")         setZoom ((double) c["pps"], 0.0);
+    else if (verb == "grid")
+    {
+        const auto g = c["grid"].toString();
+        grid = g == "auto" ? Grid::automatic : g == "bar" ? Grid::bar : g == "half" ? Grid::half : g == "quarter" ? Grid::quarter : Grid::beat;
+
+        if (c.hasProperty ("snap"))
+            snapOn = (bool) c["snap"];
+
+        changed (view);
+    }
     else if (verb != "rows")
         return "unknown verb " + verb;
 
-    return describeRows();
+    auto answer = describeRows();
+    auto* o = answer.getDynamicObject();
+    o->setProperty ("gridInForce", gridName (gridInForce()));
+    o->setProperty ("grid", gridName (grid));
+    o->setProperty ("snapped", c.hasProperty ("snapOf") ? var ((double) snapped ((int64) (double) c["snapOf"], false)) : var());
+    o->setProperty ("canPaste", canPaste());
+    o->setProperty ("auditionTrack", audition().first);
+    o->setProperty ("auditionPass", audition().second);
+    Array<var> files, marks;
+
+    if (verb == "songFiles")
+        for (const auto& f : songFiles())
+        {
+            auto* e = new DynamicObject();
+            e->setProperty ("name", f.name);
+            e->setProperty ("length", f.length);
+            e->setProperty ("take", f.take);
+            e->setProperty ("track", f.track);
+            files.add (var (e));
+        }
+
+    for (const auto& m : markers())
+    {
+        auto* e = new DynamicObject();
+        e->setProperty ("name", textIn (m, ids::name));
+        e->setProperty ("t", numberIn (m, ids::t));
+        marks.add (var (e));
+    }
+
+    o->setProperty ("songFiles", files);
+    o->setProperty ("markers", marks);
+    return answer;
 }
 
 //==============================================================================
@@ -1630,6 +1982,35 @@ void Arrange::removeMarker (int index)
     {
         project.beginEdit ("Delete marker");
         project.removeMarker (all[index]);
+    }
+}
+
+void Arrange::moveMarker (int index, int64 t)
+{
+    if (locked())
+        return;
+
+    if (const auto all = markers(); isPositiveAndBelow (index, all.size()))
+    {
+        const auto to = snapped (t, false);
+
+        if (to == numberIn (all[index], ids::t))
+            return;
+
+        project.beginEdit ("Move marker");
+        project.set (all[index], ids::t, to);
+        say (textIn (all[index], ids::name) + " at " + project.barsBeats (to));
+    }
+}
+
+void Arrange::goToMarker (int index)
+{
+    if (const auto all = markers(); isPositiveAndBelow (index, all.size()))
+    {
+        const auto t = numberIn (all[index], ids::t);
+        daw.locate (t);
+        reveal (t);
+        say (textIn (all[index], ids::name));
     }
 }
 
