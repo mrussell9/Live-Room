@@ -32,6 +32,13 @@ public:
     void startRename();                  // the open song's name becomes a field
     bool typing() const                  { return box != nullptr; }
 
+    /** In a narrow window the tabs give way to one song menu (Design/05-studio.md section 2): the open song's name
+        and an arrow, and the menu holds every tab, New song, Open a song again, Rename and Put away. */
+    void setCompact (bool);
+    bool compact() const                 { return oneMenu; }
+    int fullWidth() const;               // what the tabs, + and the arrow need across
+    int compactWidth() const;            // what the one menu needs
+
     std::function<void (const String&)> say;   // a line for the Studio's status bar
     std::function<void()> wantFocus;
 
@@ -46,6 +53,8 @@ private:
     void layOut();
     void showTabMenu (int index);
     void showOtherSongs();
+    void showSongMenu();                 // the compact form's one menu
+    static int tabWidth (const String& name);
     void finish (bool keep);
 
     Engine& engine;
@@ -59,6 +68,8 @@ private:
                otherButton { "Other songs", icons::chevron(), "Songs that have no tab: open one again" };
     std::unique_ptr<TextEditor> box;     // a name being typed: a new song's, or the open one's
     bool naming = false;                 // (true: a new song. false: renaming the open one)
+    bool oneMenu = false;
+    Rectangle<int> menuArea;             // the compact form's button
     Rectangle<int> boxArea;
 };
 }

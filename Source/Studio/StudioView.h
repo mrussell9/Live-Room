@@ -126,11 +126,7 @@ private:
     void showSheet (std::unique_ptr<Component> card);
     String hintForEmptyLanes();
 
-    IconButton settingsButton { "Studio settings", icons::gear(), "How tracks are coloured" },
-               addButton { "Add track", icons::plus(), "A player's tracks, an empty track, a folder, a bus" },
-               zoomOutButton { "Zoom out", icons::minus(), "Cmd and minus, or pinch" },
-               zoomInButton { "Zoom in", icons::plus(), "Cmd and plus, or pinch" },
-               zoomFitButton { "Fit", icons::fit(), "The selection, or the whole song. Z" },
+    IconButton addButton { "Add track", icons::plus(), "A player's tracks, an empty track, a folder, a bus" },
                shorterButton { "Shorter tracks", icons::minus(), "Every track shorter. Alt Cmd scroll" },
                tallerButton { "Taller tracks", icons::plus(), "Every track taller. Alt Cmd scroll" },
                previousMarker { "Previous marker", icons::chevronLeft(), "The playhead to the marker before it. ," },
@@ -154,6 +150,7 @@ private:
     void saveViewSettings() const;
     int effectsMostIn (int column) const;   // how high the effects panel may stand with the ruler and its track in sight
     int trackCount() const;
+    bool songEmpty();                    // no track but the Song master
     String shownFolder;
     int shownOpened = 0;
     int lastTrack = 0;                   // the track clicked last: its header, or a clip on it
@@ -163,6 +160,7 @@ private:
     uint32 statusSaidAt = 0;
     String statusLeft, statusRight;
     int ticks = 0;
+    std::pair<int, int> songsWidths;     // what the song tabs needed when last laid out (full, compact)
 
     // the playhead, moved smoothly between the positions the audio engine reports
     int64 playheadAt = 0, reportedAt = -1;

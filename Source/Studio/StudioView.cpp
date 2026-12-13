@@ -12,7 +12,6 @@ namespace frame   // Design/05-studio.md section 1
     constexpr int onePanelBelow = look::stage4::onePanelBelow; // narrower than this, the inspector and the browser take turns
     constexpr int panelWidth = look::stage4::sidePanelWidth, panelMin = look::stage4::sidePanelMin, panelMax = look::stage4::sidePanelMax;
     constexpr int panelTitle = ui::controlHeight;              // 22: "Inspector", "Browser"
-    constexpr int transportWanted = 1060;                      // what today's transport bar needs across (until step V2 makes it give way)
 }
 
 constexpr int capHeight = 13;        // the playhead's cap, at the foot of the ruler
@@ -62,30 +61,20 @@ public:
 };
 
 //==============================================================================
-/** A panel open over the view: the view is dimmed and the card stands in the middle. */
+/** A panel open over the view (Design/06-studio-lower.md section 6): the card drops from just under the Studio toolbar,
+    centred across the view; the window is not dimmed and there is no shadow. A click beside the card closes it. */
 class StudioView::Sheet final : public Component
 {
 public:
     Sheet (StudioView& v, std::unique_ptr<Component> c)  : view (v), card (std::move (c))
     {
+        setOpaque (false);
         addAndMakeVisible (*card);
-    }
-
-    void paint (Graphics& g) override
-    {
-        g.fillAll (Colours::black.withAlpha (0.55f));
-        const auto shadow = card->getBounds().toFloat();
-
-        for (int i = 1; i <= 6; ++i)   // a soft shadow under the card
-        {
-            g.setColour (Colours::black.withAlpha (0.05f));
-            g.fillRoundedRectangle (shadow.expanded ((float) i * 2.0f).translated (0.0f, 4.0f), ui::cornerLarge + (float) i * 2.0f);
-        }
     }
 
     void resized() override
     {
-        card->setCentrePosition (getWidth() / 2, jmax (card->getHeight() / 2 + 20, getHeight() * 2 / 5));
+        card->setTopLeftPosition ((getWidth() - card->getWidth()) / 2, look::stage4::toolbarHeight);
     }
 
     void mouseDown (const MouseEvent& e) override
@@ -152,7 +141,21 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
 
 
     look::colourEngine() = &engine;   // (whose settings say how tracks are coloured)
-    settingsButton.onClick = [this] { showSettings(); };
+
+    // the toolbar (step V2): its panel buttons, its overflow menu, the left-out sign's way to the Stage
+    bar.onSettings = [this] { showSettings(); };
+    bar.onLayoutChanged = [this] { resized(); };
+    bar.onOpenOnStage = [this] (int id) { if (onOpenOnStage != nullptr) onOpenOnStage (id); };
+    bar.panelOpen = [this] (int which)
+    {
+        return which == TransportBar::inspectorPanel ? inspectorShown() : which == TransportBar::browserPanel ? browserShown() : zone.isOpen();
+    };
+    bar.onPanel = [this] (int which)
+    {
+        if (which == TransportBar::inspectorPanel)      showInspector (! inspectorShown());
+        else if (which == TransportBar::browserPanel)   showBrowser (! browserShown());
+        else                                            showZone (zone.isOpen() ? LowerZone::Tab::none : zone.lastShown());
+    };
 
     // the lower zone and what is in it
     addAndMakeVisible (zone);
@@ -171,6 +174,13 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     };
     effects.onOpenOnStage = [this] (int id) { if (onOpenOnStage != nullptr) onOpenOnStage (id); };
     arrange.onTrackClicked = [this] (int id) { trackClicked (id); };
+
+    // the inspector's links (it draws each only when it is given)
+    inspector.onShowMixer = [this] { showMixer (true); };
+    inspector.onOpenOnStage = [this] (int id) { if (onOpenOnStage != nullptr) onOpenOnStage (id); };
+
+    if (effects.available())
+        inspector.onShowEffects = [this] (int id) { trackClicked (id); showEffects (true); };
 
     if (effects.available())
         arrange.showEffectInPanel = [this] (int track, int effect) { openEffectInPanel (track, effect); };
@@ -193,8 +203,7 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     inspectorKey.onClick = [this] { showInspector (false); };
     browserKey.onClick = [this] { showBrowser (false); };
 
-    for (auto* b : { &settingsButton, &addButton, &zoomOutButton, &zoomInButton, &zoomFitButton, &shorterButton, &tallerButton,
-                     &previousMarker, &addMarker, &nextMarker })
+    for (auto* b : { &addButton, &shorterButton, &tallerButton, &previousMarker, &addMarker, &nextMarker })
         addAndMakeVisible (b);
 
     shorterButton.iconSize = tallerButton.iconSize = 12.0f;
@@ -207,12 +216,9 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     addButton.iconSize = 12.0f;
     addButton.onClick = [this] { showAddMenu(); };
 
-    for (auto* b : { &zoomOutButton, &zoomInButton, &zoomFitButton, &previousMarker, &addMarker, &nextMarker })
+    for (auto* b : { &previousMarker, &addMarker, &nextMarker })
         b->iconSize = 12.0f;
 
-    zoomOutButton.onClick = [this] { arrange.setZoom (arrange.pixelsPerSecond / 1.5, arrange.viewWidth * 0.5); };
-    zoomInButton.onClick = [this] { arrange.setZoom (arrange.pixelsPerSecond * 1.5, arrange.viewWidth * 0.5); };
-    zoomFitButton.onClick = [this] { arrange.zoomToSelection(); };
     previousMarker.onClick = [this] { arrange.jumpToMarker (-1); };
     nextMarker.onClick = [this] { arrange.jumpToMarker (1); };
     addMarker.onClick = [this]
@@ -269,7 +275,7 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     vblank = std::make_unique<VBlankAttachment> (this, [this] { frame(); });
     startTimerHz (30);
     headers.rebuild();
-    emptyState->setVisible (arrange.rows().empty());
+    emptyState->setVisible (songEmpty());
     loadViewSettings();
 
     testDriver = makeTestDriver (*this);
@@ -293,28 +299,29 @@ void StudioView::resized()
 {
     auto area = getLocalBounds();
 
-    // ONE TOOLBAR ROW: the song tabs, the transport, then zoom and the settings at the right
+    // ONE TOOLBAR ROW: the song tabs, then the transport and the rest (05 section 2). It never wraps: when it is
+    // short of room things give way, in this order: the zoom buttons go into the overflow menu (their keys and a pinch
+    // still zoom), the song tabs become one song menu, the time counter hides (a click on the bars counter swaps),
+    // and Record take says only its target ("Band").
     auto toolbar = area.removeFromTop (frame::toolbar);
-    settingsButton.setBounds (toolbar.removeFromRight (34).withSizeKeepingCentre (26, ui::controlHeight));
-    const auto zoomFits = getWidth() >= frame::onePanelBelow;   // (narrower: the keys and a pinch still zoom)
+    songsWidths = { songs.fullWidth(), songs.compactWidth() };
+    TransportBar::GiveWay giveWay;
+    auto compact = false;
 
-    for (auto* b : { &zoomInButton, &zoomFitButton, &zoomOutButton })
+    for (int level = 0; level <= 4; ++level)
     {
-        b->setVisible (zoomFits);
+        giveWay.zoom = level < 1;
+        compact = level >= 2;
+        giveWay.time = level < 3;
+        giveWay.longRecord = level < 4;
 
-        if (zoomFits)
-            b->setBounds (toolbar.removeFromRight (24).withSizeKeepingCentre (24, ui::controlHeight));
+        if ((compact ? songsWidths.second : songsWidths.first) + bar.widthFor (giveWay) <= toolbar.getWidth())
+            break;
     }
 
-    if (zoomFits)
-        toolbar.removeFromRight (6);
-
-    auto songsWanted = 12 + 70;
-
-    for (const auto& name : arrange.daw.songTabs())
-        songsWanted += jlimit (96, 230, GlyphArrangement::getStringWidthInt (ui::strong(), name.isNotEmpty() ? name : String ("Untitled")) + 58) + 2;
-
-    songs.setBounds (toolbar.removeFromLeft (jlimit (150, jmax (150, toolbar.getWidth() - frame::transportWanted), songsWanted)));
+    songs.setCompact (compact);
+    songs.setBounds (toolbar.removeFromLeft (jmin (toolbar.getWidth() / 2, compact ? songsWidths.second : songsWidths.first)));
+    bar.setGiveWay (giveWay);
     bar.setBounds (toolbar);
 
     // THE SIDE PANELS, each with its title bar; in a narrow window only the one opened last
@@ -414,6 +421,16 @@ int StudioView::effectsMostIn (int column) const
     return jmax (0, column - keep);
 }
 
+bool StudioView::songEmpty()
+{
+    // no tracks but the Song master (every song has one): the empty song shows (05 section 14)
+    for (const auto& row : arrange.rows())
+        if (! arrange.project.isMaster (row.node))
+            return false;
+
+    return true;
+}
+
 int StudioView::trackCount() const
 {
     auto count = 0;
@@ -505,7 +522,7 @@ String StudioView::hintForEmptyLanes()
         armed += row.armed ? 1 : 0;
     }
 
-    if (arrange.rows().empty())
+    if (songEmpty())
         return {};
 
     const auto bars = arrange.daw.countInBars();
@@ -520,7 +537,7 @@ void StudioView::visibilityChanged()
 
     if (isShowing())
     {
-        emptyState->setVisible (arrange.rows().empty());
+        emptyState->setVisible (songEmpty());
         emptyState->refresh();
         headers.rebuild();
         bar.refresh();
@@ -549,6 +566,9 @@ void StudioView::changeListenerCallback (ChangeBroadcaster*)
 
     bar.refresh();
     songs.refresh();
+
+    if (songsWidths != std::pair<int, int> (songs.fullWidth(), songs.compactWidth()))
+        resized();   // (a song added, put away, renamed or switched to: the tabs need another width)
 
     if (isShowing())
     {
@@ -623,7 +643,7 @@ void StudioView::arrangeChanged (int what)
     {
         repaint (cornerArea);   // (the count)
         headers.rebuild();
-        const auto empty = arrange.rows().empty();
+        const auto empty = songEmpty();
 
         if (empty != emptyState->isVisible())
         {
@@ -726,7 +746,7 @@ void StudioView::timerCallback()
                                : arrange.project.undo.canUndo() ? "Undo: " + arrange.project.undo.getUndoDescription() : String();
         const auto count = (int) arrange.selected.size();
         auto rightText = count > 0 ? String (count) + (count == 1 ? " clip selected" : " clips selected") + String::fromUTF8 ("   \xc2\xb7   ") : String();
-        rightText << (arrange.project.folder() == File() ? "Not saved yet: recording gives it a folder"
+        rightText << (arrange.project.folder() == File() ? notSavedYetWords()
                       : arrange.project.isDirty() ? "Unsaved changes (it saves itself)" : "All changes saved");
 
         if (leftText != statusLeft || rightText != statusRight)
@@ -962,8 +982,8 @@ bool StudioView::keyPressed (const KeyPress& key)
 
         return true;
     }
-    if (cmd && (code == '=' || code == '+'))                         { zoomInButton.onClick(); return true; }
-    if (cmd && code == '-')                                          { zoomOutButton.onClick(); return true; }
+    if (cmd && (code == '=' || code == '+'))                         { bar.zoomIn(); return true; }
+    if (cmd && code == '-')                                          { bar.zoomOut(); return true; }
     if (key == KeyPress::deleteKey || key == KeyPress::backspaceKey) { arrange.deleteSelected(); return true; }
 
     if (key == KeyPress::escapeKey)
@@ -1049,7 +1069,9 @@ void StudioView::showAddMenu()
     menu.addSeparator();
     menu.addSectionHeader ("Mixing");
     menu.addItem (newBus, "Bus (tracks play into it, or send to it)");
-    menu.addItem (newMaster, "Master track (everything passes through it)", ! arrange.project.masterTrack().isValid(), arrange.project.masterTrack().isValid());
+    // every song has its Song master (docs/stage4-plan.md 1.5): the row stays, greyed, so it is known where it went
+    const auto hasMaster = arrange.project.masterTrack().isValid();
+    menu.addItem (newMaster, hasMaster ? String ("Song master (in this song)") : String ("Song master (everything passes through it)"), ! hasMaster, false);
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (emptyState->isVisible() ? (Component*) emptyState.get() : &addButton), [this] (int result)
     {
@@ -1208,6 +1230,7 @@ void StudioView::showZone (LowerZone::Tab tab, bool maximise)
 
     resized();
     showPanelTrack();
+    bar.refresh();
     repaint();
     saveViewSettings();
 }
@@ -1223,6 +1246,7 @@ void StudioView::openEffectInPanel (int trackId, int effectId)
 void StudioView::trackClicked (int trackId)
 {
     lastTrack = trackId;
+    inspector.showTrack (trackId);
 
     if (! effects.isVisible())
         return;
@@ -1288,6 +1312,7 @@ void StudioView::showInspector (bool show)
     }
 
     resized();
+    bar.refresh();
     repaint();
     saveViewSettings();
 }
@@ -1307,6 +1332,7 @@ void StudioView::showBrowser (bool show)
     }
 
     resized();
+    bar.refresh();
     repaint();
     saveViewSettings();
 }
@@ -1395,10 +1421,23 @@ void StudioView::describeFrame (DynamicObject& into) const
     into.setProperty ("sheet", sheet != nullptr);
     Array<var> buttons;
 
-    for (auto* b : { &addButton, &shorterButton, &tallerButton, &previousMarker, &addMarker, &nextMarker, &zoomOutButton, &zoomFitButton, &zoomInButton, &settingsButton })
+    for (auto* b : { &addButton, &shorterButton, &tallerButton, &previousMarker, &addMarker, &nextMarker })
         buttons.add (button (*b));
 
+    for (auto* b : bar.zoomButtons())   // (the toolbar's: there since V2, they keep their names here)
+    {
+        auto entry = button (*dynamic_cast<const IconButton*> (b));
+        entry["rect"].getDynamicObject()->setProperty ("x", b->getX() + bar.getX());
+        entry["rect"].getDynamicObject()->setProperty ("y", b->getY() + bar.getY());
+        buttons.add (entry);
+    }
+
     into.setProperty ("buttons", buttons);
+    into.setProperty ("toolbar", bar.describe());
+
+    auto* e = new DynamicObject();
+    emptyState->describe (*e);
+    into.setProperty ("emptyShell", var (e));
 
     auto* z = new DynamicObject();
     zone.describe (*z);
