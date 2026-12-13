@@ -170,7 +170,7 @@ try:
     original = by_id(st, backing)['clips'][0]
     arrange('select', clips=[original['id']])
     a = arrange('copy')
-    check('copied: "%s", and it can be pasted here' % a['status'], a['canPaste'] and a['status'] == 'Copied 1 clip')
+    check('copied: "%s", and it can be pasted here' % a['status'], a['canPaste'] and a['status'] == 'Copied clip')
     arrange('paste', at=10 * R)
     st = state()
     clips = by_id(st, backing)['clips']
@@ -178,11 +178,11 @@ try:
     check('pasted at 10 s on the track it came from: a new clip of the same file, its own take group, no band take',
           len(clips) == 2 and new is not None and new['start'] == 10 * R and new['file'] == original['file'] and new['length'] == original['length']
           and new['take'] != original['take'] and new['pass'] == 0, clips)
-    check('one undo step ("%s")' % st['undo'], st['undo'] == 'Paste 1 clip')
+    check('one undo step ("%s")' % st['undo'], st['undo'] == 'Paste clip')
     arrange('select', clips=[new['id']])
     a = arrange('cut')
     st = state()
-    check('cut: the clip is gone and can be pasted (%s)' % st['undo'], len(by_id(st, backing)['clips']) == 1 and a['canPaste'] and st['undo'] == 'Cut 1 clip')
+    check('cut: the clip is gone and can be pasted (%s)' % st['undo'], len(by_id(st, backing)['clips']) == 1 and a['canPaste'] and st['undo'] == 'Cut clip')
     lr.studio('locate', pos=20 * R)
     arrange('paste')
     st = state()
