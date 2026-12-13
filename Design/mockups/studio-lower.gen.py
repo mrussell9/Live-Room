@@ -17,7 +17,7 @@ MSCALE = '<div class="lr-scale lr-scale--right"><span style="--at:1">0</span><sp
 MSCALE_W = '<div class="lr-scale lr-scale--right"><span style="--at:1">0</span><span style="--at:.95">3</span><span style="--at:.9">6</span><span style="--at:.8">12</span><span style="--at:.7">18</span><span style="--at:.6">24</span><span style="--at:.4">36</span><span style="--at:.2">48</span><span style="--at:0">60</span></div>'
 LB = {'I': 'mon', 'R': 'rec', 'M': 'mute', 'S': 'solo'}
 
-def S(name, sub, idc, kind, btns="IRMS", st=None, fx=(), sends=(), out="Song master", pan=.5, gain=0.0,
+def S(name, sub, idc, kind, btns="MS", st=None, fx=(), sends=(), out="Song master", pan=.5, gain=0.0,
       lvl=-18, clip=False, cls="", auto=False, child=False, w="full", inst=None, folder=None, silent=False):
     return dict(name=name, sub=sub, idc=idc, kind=kind, btns=btns, st=st or {}, fx=list(fx), sends=list(sends), out=out,
                 pan=pan, gain=gain, lvl=lvl, clip=clip, cls=cls, auto=auto, child=child, w=w, inst=inst, folder=folder, silent=silent)
@@ -143,18 +143,17 @@ def song(big=False):
         S('Kick', 'Mason', D, 'Wet &#183; out 3/4', fx=[('NBandEQ', 1), ('DynamicsProcessor', 1)], out='Drum bus', gain=-1.5, lvl=-8, child=True, clip=True),
         S('Snare', 'Mason', D, 'Wet &#183; out 5/6', fx=[('NBandEQ', 1), ('DynamicsProcessor', 0)], sends=[('Reverb', -12)], out='Drum bus', gain=-4.0, lvl=-13, child=True),
         S('Overheads', 'Mason', D, 'Wet &#183; out 7/8', fx=[('HighShelfFilter', 1)], sends=[('Reverb', -24)], out='Drum bus', gain=-8.0, lvl=-20, child=True),
-        S('Drums MIDI', 'Mason', D, 'MIDI', btns='RMS', st={'M': 'is-on'}, cls='is-muted', inst='Superior Drummer 3', gain=0.0, lvl=-60, child=True, silent=True),
         S('Bass', 'John', B, 'Wet', fx=[('NBandEQ', 1), ('DynamicsProcessor', 1)], gain=-5.0, lvl=-14),
-        S('Bass DI', 'John', B, 'Dry', btns='IRMS', st={'M': 'is-on'}, cls='is-muted', fx=[], gain=-6.0, lvl=-60, silent=True),
+        S('Bass DI', 'John', B, 'Dry', st={'M': 'is-on'}, cls='is-muted', fx=[], gain=-6.0, lvl=-60, silent=True),
         S('Electric', 'Yash', G, 'Wet', fx=[('NBandEQ', 1)], sends=[('Reverb', -15)], pan=.28, gain=-7.5, lvl=-15, auto=True),
         S('Electric DI', 'Yash', G, 'Dry', st={'M': 'is-on'}, cls='is-muted', fx=[('Tone King Imperial', 1), ('Delay', 0)], pan=.28, gain=-9.0, lvl=-60, silent=True),
         S('Keys', 'Ana', K, 'Wet', fx=[('NBandEQ', 1)], sends=[('Reverb', -20)], pan=.7, gain=-10.0, lvl=-21),
-        S('Lead vocals', 'Yash', V, 'Wet', st=({'R': 'is-on', 'I': 'is-on'} if big else {}), cls='is-selected', fx=[('NBandEQ', 1), ('DynamicsProcessor', 1), ('TDR Nova', 1), ('Valhalla Room', 0)], sends=[('Reverb', -9)], gain=-2.0, lvl=-11),
-        S('Backing vocals', 'Ana', V, 'Wet', st=({'R': 'is-on'} if big else {}), fx=[('NBandEQ', 1)], sends=[('Reverb', -9)], pan=.62, gain=-8.5, lvl=-19),
+        S('Lead vocals', 'Yash', V, 'Wet', cls='is-selected', fx=[('NBandEQ', 1), ('DynamicsProcessor', 1), ('TDR Nova', 1), ('Valhalla Room', 0)], sends=[('Reverb', -9)], gain=-2.0, lvl=-11),
+        S('Backing vocals', 'Ana', V, 'Wet', fx=[('NBandEQ', 1)], sends=[('Reverb', -9)], pan=.62, gain=-8.5, lvl=-19),
     ]
     buses = [
         S('Drum bus', 'Bus', D, 'Bus', btns='MS', fx=[('DynamicsProcessor', 1), ('NBandEQ', 1)], w='out', gain=-2.0, lvl=-8),
-        S('Reverb', 'Bus', O, 'Bus', btns='MS', st=({'S': 'is-safe'} if big else {}), fx=[('MatrixReverb', 1)], w='out', gain=-6.0, lvl=-22),
+        S('Reverb', 'Bus', O, 'Bus', btns='MS', fx=[('MatrixReverb', 1)], w='out', gain=-6.0, lvl=-22),
         S('Song master', 'To Main mix', NEUT, 'Song master', btns='MS', st={'S': 'is-disabled'}, fx=[('NBandEQ', 0), ('PeakLimiter', 1)], w='out', gain=0.0, lvl=-7),
     ]
     return t, buses
@@ -192,7 +191,7 @@ SL_MIX = [('Lead vocals', 'Wet', V, [(60, 520, 'Verse 1', False), (640, 380, 'Ch
 
 def tabs(cur):
     t = []
-    for nm, key in (('Mixer', 'X'), ('Editor', 'E'), ('Effects', 'D')):
+    for nm, key in (('Song mixer', 'X'), ('Editor', 'E'), ('Effects', 'D')):
         t.append('<div class="lr-tab%s">%s<span class="sl-tabkey">%s</span></div>' % (' is-current' if nm == cur else '', nm, key))
     return '<div class="lr-tabs lr-tabs--small">' + ''.join(t) + '</div>'
 
@@ -222,20 +221,20 @@ sections = []
 
 # ===== (a) mixer normal =====
 t, b = song()
-body = sliver(SL_MIX) + DIV + '<div class="sl-zone">' + zonebar('Mixer', '<span class="lr-t3">Song mixer &#183; 12 tracks, 2 buses</span>', MIXRIGHT(1, 0, 1, 0)) + \
+body = sliver(SL_MIX) + DIV + '<div class="sl-zone">' + zonebar('Song mixer', '<span class="lr-t3">Song mixer &#183; 12 tracks, 2 buses</span>', MIXRIGHT(1, 0, 1, 0)) + \
     strips(t, b, dict(fx='open', fxrows=3, sends='closed', out=True, short=True), 358) + '</div>' + \
     helpline('Lead vocals level', 'How loud this track plays in the song.', ['Drag<span>change</span>', key('&#8679;') + 'Drag<span>fine</span>', 'Double-click<span>0 dB</span>', 'Click the number<span>type a value</span>', 'Scroll<span>0.5 dB steps</span>'])
 sections.append(frame('a', 'Mixer tab, normal height (380 px)',
-    'Opened with X. Tracks left to right in track order; the Drums folder is a group with its own narrow strip; buses and the Song master are pinned at the right and do not scroll. Effects open, Sends closed (a count stays visible). Kick has clipped (red light latched, peak read-out red); Drums and Electric have level automation (light above the fader); three tracks are muted. Lead vocals is the selected track.', body))
+    'Opened with X (the tab is called Song mixer). Built today: strips for tracks, buses and the Song master; effects rows; output; pan; M and S; fader; dB read-out. New screen on data the engine has (Backed): the shared strip\'s scales, peak hold and latching clip light, typed values, sends as rows with any level (the song stores any dB; today\'s menu offers eight), buses and Song master pinned right, the Drums folder as a group strip. No R and no I on strips: arming lives on the track header. A MIDI track has no strip: it plays through its player\'s plugin at their level in the Main mix (Mixes tab), so its M and S are on its header only. Kick has clipped (latched red light); Drums and Electric have level automation (light above the fader); two dry tracks are muted. Lead vocals is selected.', body))
 
 # ===== (b) console =====
 t, b = song(big=True)
 toolbar_sliver = '<div class="mk-sliver mk-sliver--bar"><div class="lr-bar"><div class="lr-tabs lr-tabs--small" style="align-self:stretch"><div class="lr-tab is-current" style="height:auto">Quiet 8856</div><div class="lr-tab" style="height:auto">Harbour lights</div></div><span class="lr-sep"></span><span class="lr-btn lr-btn--l lr-btn--icon">%s</span><span class="lr-btn lr-btn--l lr-btn--icon">%s</span><span class="lr-btn lr-btn--l lr-btn--icon lr-btn--play">%s</span><span class="lr-btn lr-btn--l lr-btn--icon lr-btn--rec">%s</span><span class="lr-sep"></span><span class="lr-t1" style="font-size:20px;font-weight:500">17.1.1</span><span class="lr-t3" style="margin-left:8px">0:32.0</span><span class="lr-grow"></span><span class="lr-btn">Export</span></div></div>' % (ic('start'), ic('stop'), ic('play'), ic('rec'))
-body = toolbar_sliver + '<div class="sl-zone">' + zonebar('Mixer', '<span class="lr-t3">Song mixer &#183; 12 tracks, 2 buses &#183; full height</span>', MIXRIGHT(1, 1, 1, 0), maxed=True) + \
+body = toolbar_sliver + '<div class="sl-zone">' + zonebar('Song mixer', '<span class="lr-t3">Song mixer &#183; 12 tracks, 2 buses &#183; full height</span>', MIXRIGHT(1, 1, 1, 0), maxed=True) + \
     strips(t, b, dict(fx='open', fxrows=6, sends='open', sendrows=3, out=True), 640) + '</div>' + \
     helpline('Send to Reverb', 'How much of Snare is also sent to the Reverb bus.', ['Drag sideways<span>change</span>', key('&#8679;') + 'Drag<span>fine</span>', 'Double-click<span>type a value</span>', key('&#8997;') + 'Click<span>remove</span>', 'Click the name<span>choose another bus</span>'])
 sections.append(frame('b', 'Mixer maximised: the big console',
-    'Shift X, or the maximise button at the right of the lower-zone bar. The mixer takes the whole Studio area under the toolbar; the timeline is hidden until Shift X or Escape. Every strip section is open: source, effects (6 rows), sends (3 rows), output, pan. Lead vocals and Backing vocals are armed; Lead vocals also has input monitoring on. Reverb is solo-safe (yellow outline). The Song master cannot be soloed.', body))
+    'Shift X, or the maximise button at the right of the bar (Backed: a layout change only). The Song mixer takes the whole Studio area under the toolbar until Shift X or Escape. Every section is open: source, effects (6 rows), sends (3 rows, post-fader as the engine does them), output, pan. The Song master has M only: it cannot be soloed.', body))
 
 # ===== (c) narrow + collapsed folder =====
 def NS(*a, **k): k['w'] = 'narrow'; return S(*a, **k)
@@ -249,21 +248,20 @@ tn = [
     NS('Acoustic', '', G, 'Wet', gain=-6, lvl=-17, child=True, st={'M': 'is-implied'}, cls='is-muted'),
     NS('Acoustic DI', '', G, 'Dry', gain=-12, silent=True, child=True, st={'M': 'is-on'}, cls='is-muted'),
     NS('Keys', '', K, 'Wet', gain=-10, lvl=-21, st={'M': 'is-implied'}, cls='is-muted'),
-    NS('Keys MIDI', '', K, 'MIDI', btns='RMS', gain=0, silent=True, st={'M': 'is-on'}, cls='is-muted'),
     NS('Lead vocals', '', V, 'Wet', gain=-2, lvl=-11, cls='is-selected', st={'S': 'is-on'}),
     NS('Backing 1', '', V, 'Wet', gain=-8.5, lvl=-19, st={'M': 'is-implied'}, cls='is-muted'),
     NS('Backing 2', '', V, 'Wet', gain=-9, lvl=-20, st={'M': 'is-implied'}, cls='is-muted'),
     NS('Tambourine', '', O, 'Wet', gain=-14, lvl=-26, st={'M': 'is-implied'}, cls='is-muted', clip=True),
 ]
-bn = [S('Drum bus', '', D, 'Bus', btns='MS', w='out', gain=-2, lvl=-30, st={'M': 'is-implied'}, cls='is-muted'), S('Reverb', '', O, 'Bus', btns='MS', st={'S': 'is-safe'}, w='out', gain=-6, lvl=-24)]
+bn = [S('Drum bus', '', D, 'Bus', btns='MS', w='out', gain=-2, lvl=-30, st={'M': 'is-implied'}, cls='is-muted'), S('Reverb', '', O, 'Bus', btns='MS', w='out', gain=-6, lvl=-24)]
 for x in bn: x['w'] = 'narrow'; x['cls'] += ' lr-strip--master'
 bn.append(S('Song master', 'To Main mix', NEUT, 'Song master', btns='MS', st={'S': 'is-disabled'}, fx=[('PeakLimiter', 1)], w='out', gain=0.0, lvl=-12))
-mixc = '<div class="sl-zone">' + zonebar('Mixer', '<span class="lr-t3">Song mixer &#183; 17 tracks, 2 buses</span>', MIXRIGHT(0, 0, 0, 1)) + strips(tn, bn, dict(fx='none', sends='none', out=False, narrow=False, short=True), 236) + '</div>'
+mixc = '<div class="sl-zone">' + zonebar('Song mixer', '<span class="lr-t3">Song mixer &#183; 17 tracks, 2 buses</span>', MIXRIGHT(0, 0, 0, 1)) + strips(tn, bn, dict(fx='none', sends='none', out=False, narrow=False, short=True), 236) + '</div>'
 side = lambda nm, k: '<div class="lr-panel mk-side"><div class="lr-panel__head">%s<span class="lr-key">%s</span></div><div class="mk-side__note">Main-window designer\'s panel</div></div>' % (nm, k)
 body = '<div class="mk-cols">' + side('Inspector', 'I') + '<div class="mk-mid">' + sliver(SL_MIX) + DIV + mixc + '</div>' + side('Browser', 'B') + '</div>' + \
     helpline('Drums folder', 'Five tracks, shown as one strip. The meter is the loudest track inside.', ['Click the arrow<span>open</span>', key('M') + '<span>mute all inside</span>', key('S') + '<span>solo all inside</span>'])
 sections.append(frame('c', 'Narrow strips, a collapsed folder, zone at its minimum height (258 px)',
-    'With the inspector and browser open the lower zone is 912 px wide; Narrow (44 px strips) fits 14 strips, two buses and the Song master. The Drums folder is collapsed to one strip; Guitars is open. Electric and Lead vocals are soloed: every other strip shows the dim-blue "muted by solo" M, the folders show a dim S or M for what is inside them, Reverb is solo-safe so it keeps sounding. The Song master stays full width because it is the reference meter.', body))
+    'Narrow (44 px strips, Backed) fits 13 strips, two buses and the Song master with both side panels open at 1440 px. The Drums folder is collapsed to one strip; Guitars is open. Electric and Lead vocals are soloed: every other strip shows the dim-blue muted-by-solo M, folders show a dim S or M for what is inside them. Solo-safe is left out (it needs a stored flag: studio-features). The Song master stays full width: it is the reference meter.', body))
 
 # ---------------- editor helpers ----------------
 BARW = 280.0; X0 = 60.0; GW = 1200
@@ -275,16 +273,15 @@ def ruler(first=9, n=5):
     return ''.join(out)
 
 def edbar(drum=False):
-    tools = '<span class="lr-btngroup"><span class="lr-btn lr-btn--icon is-on">%s</span><span class="lr-btn lr-btn--icon">%s</span><span class="lr-btn lr-btn--icon">%s</span></span>' % (ic('pointer'), ic('pencil'), ic('eraser'))
+    # Only what the app has today (stage 4 restyles it): the timeline's snap and grid, Quantise and its strength,
+    # All drums / names from the kit. Pencil, eraser, scale, the hear switch and the lane chooser are left out.
     snap = '<span class="lr-btn lr-btn--icon is-on">%s</span><span class="lr-select" style="width:64px">1/16</span>' % ic('snap')
     q = '<span class="lr-btn">Quantise</span><span class="lr-select" style="width:64px">100%</span>'
     if drum:
-        mid = '<span class="lr-btn">All drums</span><span class="lr-bar__label" style="margin-left:6px">Names from</span><span class="lr-t1" style="font-size:11px">Mason\'s kit</span>'
-        lanes = '<span class="lr-bar__label">Lanes</span><span class="lr-btngroup"><span class="lr-btn is-on">Velocity</span><span class="lr-btn is-on">Hi-hat pedal</span><span class="lr-btn is-on">Chokes</span></span>'
+        mid = '<span class="lr-btn">All drums</span><span class="lr-bar__label" style="margin-left:6px">Names from</span><span class="lr-t1" style="font-size:12px">Mason\'s kit</span>'
     else:
-        mid = '<span class="lr-btn is-on">Scale</span><span class="lr-select" style="width:44px">D</span><span class="lr-select" style="width:76px">Minor</span><span class="lr-btn" style="margin-left:6px">Fold</span>'
-        lanes = '<span class="lr-bar__label">Lanes</span><span class="lr-btngroup"><span class="lr-btn is-on">Velocity</span><span class="lr-btn">Sustain</span></span>'
-    return '<div class="lr-bar sl-edbar">' + tools + '<span class="lr-sep"></span>' + snap + '<span class="lr-sep"></span>' + q + '<span class="lr-sep"></span>' + mid + '<span class="lr-sep"></span><span class="lr-btn lr-btn--icon is-on">' + ic('speaker') + '</span><span class="lr-grow"></span>' + lanes + '</div>'
+        mid = '<span class="lr-t3" style="font-size:12px">Double-click to add a note</span>'
+    return '<div class="lr-bar sl-edbar">' + snap + '<span class="lr-sep"></span>' + q + '<span class="lr-sep"></span>' + mid + '<span class="lr-grow"></span></div>'
 
 def info(rows):
     out = ['<div class="sl-info">']
@@ -297,7 +294,7 @@ def fld(v, unit='', w=70, num=True): return '<span class="lr-field lr-field--s%s
 
 # ===== (d) piano roll =====
 ROWH = 14; TOP = 72; NROWS = 18
-SCALE = {2, 4, 5, 7, 9, 10, 0}; ROOT = 2
+SCALE = {0, 2, 4, 5, 7, 9, 11}; ROOT = 0   # no scale highlight (left out): rows shaded by black keys, a line under each C, as today
 NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 def nname(n): return NAMES[n % 12] + str(n // 12 - 2)
 keys = []; rowsbg = []
@@ -337,7 +334,7 @@ SL_KEYS = [('Keys MIDI', 'MIDI', K, [(X0, 4 * BARW, 'Verse riff', True)]), ('Lea
 body = sliver(SL_KEYS) + DIV + '<div class="sl-zone">' + zonebar('Editor', ctx(K, 'Keys MIDI', 'Verse riff', '57 notes &#183; bars 9 to 13')) + edbar() + pr + '</div>' + \
     helpline('Note', 'A#3 &#183; 10.1.1 &#183; velocity 104.', ['Drag<span>move</span>', 'Right edge<span>length</span>', key('&#8997;') + 'Drag<span>copy</span>', key('&#8679;') + 'Drag<span>ignore snap</span>', 'Double-click empty row<span>add a note</span>', key('Q') + '<span>quantise</span>', key('&#9003;') + '<span>delete</span>'])
 sections.append(frame('d', 'Editor tab: piano roll (melodic MIDI clip)',
-    'Opened with E or by double-clicking a MIDI clip. The time axis is the timeline\'s own: same zoom, scroll, grid and playhead, so the notes sit directly under their clip. Left column is as wide as the track headers: clip and selected-note fields, then the keyboard (click a key to hear it). Scale highlight is on (D minor): rows outside the scale are darker, D rows carry a line. Three notes are selected inside a selection band. Brighter notes were played harder; the velocity lane shows the same as stems.', body))
+    'Built today, restyled: opened with E or by double-clicking a MIDI clip; the timeline\'s own zoom, scroll, grid and playhead; keyboard (click a key to hear it); rows shaded by black keys with a line under each C; brighter notes were played harder; velocity stems; selection band; Quantise and its strength. Backed (new screen, data exists): the typed Pitch, Start, Length and Velocity fields for the selection. Left out of stage 4: pencil and eraser tools (double-click and Cmd-click add notes, Delete removes), scale highlight, a hear switch, choosing lanes.', body))
 
 # ===== (e) drum grid =====
 PIECES = [('Crash left', 49), ('Crash right', 57), ('Ride', 51), ('Ride bell', 53), ('Hi-hat open', 46), ('Hi-hat closed', 42), ('Hi-hat pedal', 44), ('Tom 1', 48), ('Tom 2', 45), ('Floor tom', 41), ('Snare', 38), ('Snare rim', 37), ('Kick', 36)]
@@ -394,7 +391,7 @@ SL_DR = [('Drums MIDI', 'MIDI', D, [(X0, 4 * BARW, 'Take 4', True)]), ('Bass', '
 body = sliver(SL_DR) + DIV + '<div class="sl-zone">' + zonebar('Editor', ctx(D, 'Drums MIDI', 'Take 4', '%d hits &#183; bars 9 to 13' % len(hits))) + edbar(True) + dg + '</div>' + \
     helpline('Snare', 'Note 38. A hit: taller and brighter means harder.', ['Click the name<span>hear it</span>', 'Drag<span>move</span>', key('&#8997;') + 'Drag<span>copy</span>', 'Double-click empty row<span>add a hit</span>', 'Drag in Velocity<span>change how hard</span>'])
 sections.append(frame('e', 'Editor tab: drum grid (the drummer\'s MIDI)',
-    'The same editor, on a track whose player is a drummer. Rows are the pieces of Mason\'s kit by name, read from his Superior Drummer kit (General MIDI names when the kit cannot be read); the note number is at the right of each name. Only the pieces this clip plays are shown; "All drums" shows the whole kit. A hit has no length, so it is a bar whose height and brightness show how hard it was hit. Five quiet snare ghost notes are selected. Below: velocity stems, the hi-hat pedal as a curve, and cymbal chokes (filled diamond: grabbed; hollow: let go).', body))
+    'The same editor, on a track whose player is a drummer. Rows are the pieces of Mason\'s kit by name, read from his Superior Drummer kit (General MIDI names when the kit cannot be read); the note number is at the right of each name. Only the pieces this clip plays are shown; "All drums" shows the whole kit. A hit has no length, so it is a bar whose height and brightness show how hard it was hit. Five quiet snare ghost notes are selected. Below: velocity stems, the hi-hat pedal as a curve, and cymbal chokes (filled diamond: grabbed; hollow: let go). Built today: kit names, All drums, velocity, chokes, controller lanes. Backed (new drawing of data the clip has): a hit drawn as a bar by how hard, the pedal as a filled curve.', body))
 
 # ===== (f) audio clip =====
 rnd = random.Random(11)
@@ -434,71 +431,51 @@ ae = ('<div class="sl-ed"><div class="sl-ed__left sl-ed__left--wide">' + left + 
 SL_VOX = [('Lead vocals', 'Wet', V, [(X0, 4 * BARW, 'Verse 1', True)]), ('Backing vocals', 'Wet', V, [(X0 + 560, 700, 'Chorus', False)])]
 body = sliver(SL_VOX) + DIV + '<div class="sl-zone">' + zonebar('Editor', ctx(V, 'Lead vocals', 'Verse 1', 'audio &#183; bars 9 to 13 &#183; 0:08.0')) + abar + ae + '</div>' + \
     helpline('Fade in', '0.161 s.', ['Drag the corner handle<span>longer or shorter</span>', 'Double-click<span>remove</span>', 'Click the number<span>type a value</span>'])
-sections.append(frame('f', 'Editor tab: audio clip (the view itself needs building)',
+sections.append(frame('f', 'Editor tab: audio clip. Left out of stage 4 (kept here for later)',
     'Double-click an audio clip, or press E with one selected. Today an audio clip can only be edited on the timeline; this view shows the same clip larger with the same handles: clip gain (line and centre handle), fade in and fade out (corner handles), and typed fields for everything the app already stores (name, start, length, offset into the file, gain, fades, mute). Nothing here changes the recording. Reverse and Normalise do not exist in the app; they are drawn disabled and marked "later".', body))
 
-# ===== (g) effects =====
-def prm(nm, val, pos, cls=''): return '<div class="sl-param %s" style="--pos:%.2f"><span>%s</span><span class="lr-t1">%s</span></div>' % (cls, pos, nm, val)
-def dev(n, name, fmt, preset, body, w, lat='0.0 ms', off=False, extra=''):
-    return ('<div class="sl-dev%s %s" style="width:%dpx"><div class="sl-dev__head"><i class="sl-grip"></i><span class="sl-power%s"></span><span class="sl-dev__name"><span class="lr-t3">%d</span> %s</span><span class="lr-grow"></span>'
-            '<span class="lr-btn lr-btn--icon lr-btn--flat sl-zb">%s</span><span class="lr-btn lr-btn--icon lr-btn--flat sl-zb">%s</span></div>'
-            '<div class="sl-dev__sub"><span class="lr-select lr-select--s sl-preset"><span class="sl-el">%s</span></span><span class="lr-t3">%s</span></div>'
-            '<div class="sl-dev__body">%s</div><div class="sl-dev__foot"><span>%s</span><span>Delay %s</span></div></div>') % (
-        ' is-off' if off else '', extra, w, '' if off else ' is-on', n, name, ic('window', 12), ic('close', 12), preset, fmt, body, 'Off' if off else 'On', lat)
-eqcurve = '<svg class="sl-eq" width="318" height="56" viewBox="0 0 318 56"><line x1="0" y1="28" x2="318" y2="28" class="sl-eq__z"/><line x1="64" y1="0" x2="64" y2="56" class="sl-eq__g"/><line x1="159" y1="0" x2="159" y2="56" class="sl-eq__g"/><line x1="254" y1="0" x2="254" y2="56" class="sl-eq__g"/><path d="M0 50 C14 50 20 30 34 28 L96 28 C112 28 118 40 130 40 C142 40 148 28 166 28 C196 28 214 16 232 16 C250 16 262 22 318 20"/></svg>'
-eqp = '<div class="sl-params sl-params--2">' + ''.join([
-    prm('Global gain', '0.0 dB', .5), prm('Band 3 frequency', '2.8 kHz', .72),
-    prm('Band 1 type', 'High pass', .0, 'is-choice'), prm('Band 3 gain', '+3.5 dB', .65),
-    prm('Band 1 frequency', '90 Hz', .22), prm('Band 3 width', '1.2 oct', .28),
-    prm('Band 1 on', 'On', 1, 'is-choice'), prm('Band 4 type', 'High shelf', 0, 'is-choice'),
-    prm('Band 2 frequency', '310 Hz', .41), prm('Band 4 frequency', '9.0 kHz', .88),
-    prm('Band 2 gain', M + '4.0 dB', .33), prm('Band 4 gain', '+2.0 dB', .58),
-    prm('Band 2 width', '0.8 oct', .2), prm('Band 4 on', 'On', 1, 'is-choice')]) + '</div><div class="sl-more">14 of 82 settings &#183; <u>show all</u> &#183; or open its window</div>'
-dynp = '<div class="sl-params">' + ''.join([prm('Threshold', M + '22.0 dB', .45), prm('Headroom', '6.0 dB', .15), prm('Attack', '4 ms', .12), prm('Release', '80 ms', .3), prm('Expansion ratio', '1.0', 0), prm('Overall gain', '+3.0 dB', .58)]) + \
-    '</div><div class="sl-gr"><span>Reducing</span><div class="sl-gr__bar"><i style="width:38%"></i></div><span class="lr-t1">' + M + '4.6 dB</span></div>'
-roomp = '<div class="sl-params">' + ''.join([prm('Mix', '100%', 1), prm('Predelay', '18 ms', .1), prm('Decay', '1.8 s', .32), prm('High cut', '7.2 kHz', .7), prm('Depth', '60%', .6)]) + '</div><div class="sl-more">5 of 12 settings &#183; <u>show all</u></div>'
-folded = '<div class="sl-dev sl-dev--folded"><div class="sl-dev__head"><span class="sl-power is-on"></span></div><div class="sl-dev__vname"><span><span class="lr-t3">3</span>&nbsp; TDR Nova</span></div></div>'
-missing = ('<div class="sl-dev is-off" style="width:160px"><div class="sl-dev__head"><i class="sl-grip"></i><span class="sl-power"></span><span class="sl-dev__name"><span class="lr-t3">5</span> OldVerb</span><span class="lr-grow"></span><span class="lr-btn lr-btn--icon lr-btn--flat sl-zb">%s</span></div>'
-           '<div class="sl-dev__body sl-dev__msg"><span class="lr-status" style="padding:0;height:auto"><i class="lr-dot lr-dot--bad"></i><span class="lr-t1">Plugin not found</span></span><span>The sound passes through unchanged. Its settings are kept.</span><span class="lr-btn" style="align-self:flex-start">Remove</span></div><div class="sl-dev__foot"><span>Skipped</span><span></span></div></div>') % ic('close', 12)
-addslot = '<div class="sl-add"><span class="lr-btn is-on">%sAdd effect</span><span class="lr-t3">or drag one here from the browser</span></div>' % ic('plus', 12)
-endcap = '<div class="sl-end"><div class="sl-end__row"><span class="lr-t3">then</span><span class="lr-t1">Fader ' + M + '2.0 dB</span></div><div class="sl-end__row"><span class="lr-t3">to</span><span class="lr-select lr-select--s" style="width:96px">Song master</span></div></div>'
-tinfo = ('<div class="sl-ed__left sl-ed__left--wide sl-fxleft"><div class="lr-strip lr-strip--row is-selected" style="--lr-id:%s"><div class="lr-plate" style="background:none;box-shadow:none"><span class="lr-plate__name">Lead vocals</span><span class="lr-plate__sub">Yash &#183; wet</span></div></div>' % V +
-         info([('Source', '<span class="lr-t1">Recorded sound</span>'), ('Effects', '<span class="lr-t1">5 &#183; 1 off &#183; 1 missing</span>'), ('Delay', '<span class="lr-t1">1.3 ms</span><span class="lr-t3">made up for</span>'), None]) +
-         '<div class="sl-fxleft__btns"><span class="lr-btn">All off</span><span class="lr-btn">Copy chain to...</span></div></div>')
-drop = '<i class="sl-drop"></i>'
-chain = ('<div class="sl-fx">' + tinfo + '<div class="sl-chain">' + '<div class="sl-in"><span>In</span></div>' +
-         dev(1, 'NBandEQ', 'Apple &#183; AU', 'Vocal clean-up', eqcurve + eqp, 330) + drop +
-         dev(2, 'DynamicsProcessor', 'Apple &#183; AU', 'Default', dynp, 212) + folded +
-         dev(4, 'Valhalla Room', 'VST3', 'Small vocal plate', roomp, 184, lat='1.3 ms', off=True) + missing + addslot + endcap + '</div></div>')
-# picker
-def prow(nm, mk, hl=False): return '<div class="lr-list__item%s"><span class="lr-t1">%s</span><span class="lr-grow"></span><span class="lr-t3">%s</span></div>' % (' is-selected' if hl else '', nm, mk)
-types = ''.join('<div class="lr-list__item%s">%s<span class="lr-grow"></span><span class="lr-t3">%s</span></div>' % (' is-selected' if i == 0 else '', a, c) for i, (a, c) in enumerate([('All', 31), ('Recent', 6), ('EQ', 7), ('Dynamics', 5), ('Reverb', 4), ('Delay', 3), ('Modulation', 4), ('Distortion', 3), ('Pitch', 2), ('Other', 3)]))
-plist = ('<div class="lr-menu__title">EQ</div>' + prow('NBandEQ', 'Apple &#183; AU') + prow('GraphicEQ', 'Apple &#183; AU') + prow('ParametricEQ', 'Apple &#183; AU') + prow('TDR Nova', 'Tokyo Dawn Labs &#183; VST3') +
-         '<div class="lr-menu__title">Dynamics</div>' + prow('DynamicsProcessor', 'Apple &#183; AU', True) + prow('MultibandCompressor', 'Apple &#183; AU') + prow('PeakLimiter', 'Apple &#183; AU') +
-         '<div class="lr-menu__title">Reverb</div>' + prow('MatrixReverb', 'Apple &#183; AU') + prow('Valhalla Room', 'Valhalla DSP &#183; VST3'))
-picker = ('<div class="lr-popover sl-picker"><div class="sl-picker__head"><span class="lr-field is-editing" style="flex:1"><span class="lr-t3">Search effects</span></span><span class="lr-btngroup"><span class="lr-btn is-on">By type</span><span class="lr-btn">By maker</span></span></div>'
-          '<div class="sl-picker__body"><div class="sl-picker__types">' + types + '</div><div class="sl-picker__list">' + plist + '</div></div>'
-          '<div class="sl-picker__foot"><span class="lr-help__act">' + key('&#8617;') + '<span>add to Lead vocals</span></span><span class="lr-help__act">' + key('&#8997;&#8617;') + '<span>add and open its window</span></span></div></div>')
-SL_FX = [('Drums', 'Wet', D, [(X0, 1100, 'Take 4', False)]), ('Kick', 'Wet', D, [(X0, 1100, 'Take 4', False)]), ('Snare', 'Wet', D, [(X0, 1100, 'Take 4', False)]), ('Overheads', 'Wet', D, [(X0, 1100, 'Take 4', False)]), ('Bass', 'Wet', B, [(X0, 1140, 'Take 4', False)]), ('Electric', 'Wet', G, [(X0+70, 500, 'Verse', False), (660, 480, 'Chorus', False)]), ('Keys', 'Wet', K, [(X0, 700, 'Verse', False)]), ('Lead vocals', 'Wet', V, [(X0 + 140, 760, 'Verse 1', True)]), ('Backing vocals', 'Wet', V, [(X0 + 560, 640, 'Chorus', False)])]
-body = sliver(SL_FX, h=300) + DIV + '<div class="sl-zone">' + zonebar('Effects', ctx(V, 'Lead vocals', '', 'effects, in the order the sound passes through them')) + chain + '</div>' + picker + \
-    helpline('NBandEQ', 'Effect 1 on Lead vocals.', ['Click the light<span>on / off</span>', 'Drag the header<span>move earlier or later</span>', 'Double-click the header<span>fold</span>', 'Window button<span>open its own window</span>', key('&#9003;') + '<span>remove</span>'])
-sections.append(frame('g', 'Effects tab: the selected track\'s chain, and the effect picker',
-    'Opened with D, or by double-clicking an effect slot on a strip. The sound runs left to right: In, each effect as a device, then the fader and the output. Device header: drag grip, on/off light, position and name, open-window, remove; under it the preset and the plugin kind; at the bottom its state and the delay it adds (made up for automatically). Apple\'s units and any plugin can show a compact list of their settings as bars to drag; 3 is folded to its header; 4 is off (dimmed); 5 is a plugin that could not be found. The line between 1 and 2 is where a dragged effect would drop. "Add effect" has the picker open: types at the left, search at the top.', body, extra_cls='mk-frame--over'))
+# ===== (g) effects: the panel as built (3e, Source/Studio/EffectsPanel) =====
+def fxpanel(h=300, name='Lead vocals', sub='Yash &#183; wet', idc=None, fx=(('NBandEQ', 1), ('DynamicsProcessor', 1), ('ChromaVerb', 0)), open_=0, view=(560, 230), state='plugin'):
+    """The built panel: a 32 px header (the track, the open effect's light, name and menu, Bigger, Own window, Close),
+    then the track's effects left to right, the open one showing the plugin's own view and the others folded to a
+    30 px column with their light and name. The plugin's view is drawn as a plain outline: it is the maker's own."""
+    idc = idc or V
+    on, nm = fx[open_][1], fx[open_][0]
+    head = ('<div class="sl-fxp__head"><i class="sl-ctx__id" style="background:%s"></i><span class="lr-t1" style="font-weight:600">%s</span><span class="lr-t3">%s</span>'
+            '%s<span class="lr-grow"></span><span class="lr-btn">Bigger</span><span class="lr-btn">Own window</span><span class="lr-btn lr-btn--icon lr-btn--flat sl-zb">%s</span></div>') % (idc, name, sub,
+            ('<span class="lr-sep"></span><span class="sl-power%s"></span><span class="lr-t1">%s</span><span class="lr-select lr-select--s" style="width:22px;padding:0"></span>' % (' is-on' if on else '', nm)) if nm else '', ic('close', 12))
+    cols = []
+    for k, (n, lit) in enumerate(fx):
+        if k == open_:
+            if state == 'plugin':
+                body = ('<div class="sl-fxp__view" style="width:%dpx;height:%dpx"><span>%s</span><small>the plugin&rsquo;s own view, as its maker draws it</small></div>' % (view[0], view[1], n))
+            else:
+                body = state
+            cols.append('<div class="sl-fxp__open">%s</div>' % body)
+        else:
+            cols.append('<div class="sl-fxp__fold"><span class="sl-power%s"></span><span class="sl-fxp__vname"><span class="lr-t3">%d</span>&nbsp; %s</span></div>' % (' is-on' if lit else '', k + 1, n))
+    cols.append('<div class="sl-fxp__add"><span class="lr-btn">%sAdd effect</span></div>' % ic('plus', 12))
+    return '<div class="sl-fxp" style="height:%dpx"><div class="sl-fxp__grip"><i></i></div>%s<div class="sl-fxp__body">%s</div></div>' % (h, head, ''.join(cols))
 
+SL_FX = [('Drums', 'Wet', D, [(X0, 1100, 'Take 4', False)]), ('Bass', 'Wet', B, [(X0, 1140, 'Take 4', False)]), ('Electric', 'Wet', G, [(X0+70, 500, 'Verse', False), (660, 480, 'Chorus', False)]), ('Lead vocals', 'Wet', V, [(X0 + 140, 760, 'Verse 1', True)])]
+none = ('<div class="sl-fxp__msg"><b>No effects on Bass.</b><span class="lr-btn">Add effect</span></div>')
+failed = ('<div class="sl-fxp__msg"><b>ChromaVerb could not be loaded.</b><span>The track plays without it. Its settings are kept.</span><span style="display:flex;gap:6px"><span class="lr-btn">Load it again</span><span class="lr-btn">Remove it</span></span></div>')
+midi = ('<div class="sl-fxp__msg"><b>Superior Drummer 3 needs more room.</b><span>A MIDI track plays through its player&rsquo;s plugin.</span><span class="lr-btn">Open it on the Stage</span></div>')
+body = sliver(SL_FX, h=150) + DIV + '<div class="sl-zone">' + fxpanel(300) + '</div>' + \
+    helpline('NBandEQ', 'Effect 1 of 3 on Lead vocals, open here.', ['Click a folded effect<span>open it instead</span>', 'Click the light<span>on / off</span>', 'Name menu<span>Open, Turn off, Move earlier, Move later, Remove</span>', key('D') + '<span>close</span>'])
+small = ('<div class="mk-sheets" style="padding:16px 24px"><div class="mk-col" style="width:420px"><small>No effects yet</small>' + fxpanel(140, 'Bass', 'John &#183; wet', B, (('',1),), 0, state=none).replace('<div class="sl-fxp__fold"><span class="sl-power is-on"></span><span class="sl-fxp__vname"><span class="lr-t3">1</span>&nbsp; </span></div>', '') + '</div>'
+         '<div class="mk-col" style="width:420px"><small>An effect that could not be loaded</small>' + fxpanel(140, 'Lead vocals', 'Yash &#183; wet', V, (('NBandEQ', 1), ('DynamicsProcessor', 1), ('ChromaVerb', 0)), 2, state=failed) + '</div>'
+         '<div class="mk-col" style="width:420px"><small>A MIDI track (its plugin is its player&rsquo;s)</small>' + fxpanel(140, 'Drums', 'Mason &#183; MIDI', D, (('Superior Drummer 3', 1),), 0, state=midi) + '</div></div>')
+sections.append(frame('g', 'Effects tab: the panel as built (3e), restyled to the lower zone',
+    'Built (Source/Studio/EffectsPanel, 2026-12-11): a 32 px header with the track, the open effect\'s light, name and menu (Open, Turn on/off, Move earlier, Move later, Remove), Bigger, Own window and Close; the track\'s effects in the order the sound passes, the open one showing the plugin\'s own view and the others folded to a 30 px column with light and name; Add effect; a top edge to drag. The plugin is drawn here as a plain outline: in the app it is the maker\'s own window. Stage 4 changes only where it sits: it becomes the Effects tab of the lower zone (D), so its tab bar is shared with the Song mixer and the Editor. Left out: our own list of a plugin\'s settings, presets inside the panel, All off, Copy chain to, the delay each effect adds (plugin-host would need to report it per effect), dragging an effect to another track (studio-features).', body + small))
 # ===== (h) export sheet + dialogs =====
 def win(title, body, w, foot):
     return '<div class="lr-window sl-sheet" style="width:%dpx"><div class="lr-window__title">%s</div><div class="sl-sheet__body">%s</div><div class="sl-sheet__foot">%s</div></div>' % (w, title, body, foot)
 ex1 = win('Export &#8220;Quiet 8856&#8221;',
-    '<div class="lr-row"><label>Make</label><span class="lr-check is-on">The stereo mix</span><span class="lr-check is-on" style="margin-left:14px">A file for each track (stems)</span></div>'
+    '<div class="lr-row"><label>Make</label><span class="lr-t1">The mix of the song</span><span class="lr-check is-on" style="margin-left:14px">and a file for each track</span></div>'
     '<div class="lr-row"><label>Range</label><span class="lr-btngroup"><span class="lr-btn is-on">Whole song</span><span class="lr-btn">Loop range</span></span><span class="lr-t3" style="margin-left:6px">Bar 1.1 to 97.1 &#183; 3:12 long</span></div>'
-    '<div class="sl-sheet__sep"></div>'
-    '<div class="lr-row"><label>File type</label><span class="lr-select" style="width:84px">WAV</span><span class="lr-select" style="width:84px">24 bit</span><span class="lr-select" style="width:150px">48 kHz (the song\'s)</span></div>'
-    '<div class="lr-row"><label>Level</label><span class="lr-check">Normalise to</span><span class="lr-field lr-field--num is-disabled" style="width:66px">' + M + '1.0<span class="lr-field__unit">dB</span></span></div>'
-    '<div class="lr-row"><label>Tail</label><span class="lr-field lr-field--num" style="width:66px">2.0<span class="lr-field__unit">s</span></span><span class="lr-t3">extra at the end so reverb can ring out</span></div>'
-    '<div class="sl-sheet__sep"></div>'
-    '<div class="lr-row"><label>Name</label><span class="lr-field" style="width:240px">Quiet 8856</span></div>'
     '<div class="lr-row"><label>Save in</label><span class="lr-field sl-path" style="flex:1"><span class="lr-t3">~/Music/Live Room/Projects/</span>Quiet 8856/Exports</span><span class="lr-btn">Choose...</span></div>'
-    '<div class="lr-row"><label>Will write</label><span class="lr-t1">Quiet 8856.wav</span><span class="lr-t3">and 14 track files &#183; about 1.5 GB</span></div>',
+    '',
     560, '<span class="lr-grow"></span><span class="lr-btn">Cancel</span><span class="lr-btn lr-btn--default" style="min-width:76px">Export</span>')
 ex2 = win('Export &#8220;Quiet 8856&#8221;',
     '<div class="lr-row"><span class="lr-t1">Rendering track 6 of 15: Bass</span><span class="lr-grow"></span><span class="lr-t1">38%</span></div>'
@@ -521,7 +498,7 @@ body = ('<div class="mk-sheets"><div class="mk-col"><small>1 Setting up (Cmd E, 
         '<div class="mk-col"><small>2 Rendering</small>' + ex2 + '<small style="margin-top:14px">3 Done</small>' + ex3 + '<small style="margin-top:14px">4 Could not start</small>' + ex4 + '</div>'
         '<div class="mk-col"><small>5 Name dialog (new song, rename song, name a take, save song as), with a refused name</small>' + nm + '<small style="margin-top:14px">6 Confirm dialog (delete a folder, delete a take, put away an unsaved song)</small>' + cf + '</div></div>')
 sections.append(frame('h', 'Export sheet and the Studio\'s dialogs',
-    'A sheet attached under the Studio toolbar, not a floating card over a dimmed window. The app today has: mix always, stems tick box, whole song or loop range, folder, progress, Stop, result, Show in Finder, Export again. Needs building: choosing stems without the mix, file type, bit depth, sample rate, normalise, tail, name, and the list of what will be written. The path is shortened from the front, never cut at the end. Return presses the light button; Escape cancels.', body))
+    'A sheet attached under the Studio toolbar, not a floating card over a dimmed window. Everything drawn is built today and only restyled: the mix always, a tick for a file per track, whole song or loop range, folder, progress, Stop, result, Show in Finder, Export again. Left out of stage 4 (studio-features and audio-engine): stems without the mix, file type, bit depth, sample rate, normalise, tail, a chosen name, the list of what will be written. The path is shortened from the front, never cut at the end. Return presses the light button; Escape cancels.', body))
 
 # ===== (i) settings =====
 SCHEMES = [('Live Room', ['e5647a', 'f7a64f', '4f9df7', 'b58cf2', '5fd38d', '8a94a6', '4fd3d9', 'e8d24a']),
@@ -816,10 +793,24 @@ section { width: 1440px; margin: 0 auto 44px; }
 .sl-prev__lane { flex: 1; position: relative; } .sl-prev__lane i { position: absolute; top: 2px; bottom: 2px; background: color-mix(in srgb, var(--lr-id) 38%, var(--lr-bg-0)); border-top: 4px solid var(--lr-id); border-radius: 1px; }
 .lr-btn--danger-default { }
 :root { --sl-id-out: var(--lr-text-2); }
+/* the effects panel as built */
+.sl-fxp { display: flex; flex-direction: column; background: var(--lr-bg-1); border-top: 1px solid var(--lr-line); }
+.sl-fxp__grip { height: 5px; flex: none; background: var(--lr-bg-3); display: flex; justify-content: center; align-items: center; } .sl-fxp__grip i { width: 28px; height: 1px; background: var(--lr-tick); }
+.sl-fxp__head { height: 32px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 8px; background: var(--lr-bg-3); border-bottom: 1px solid var(--lr-line); font-size: var(--lr-fs-m); white-space: nowrap; }
+.sl-fxp__body { flex: 1; display: flex; min-height: 0; }
+.sl-fxp__fold { width: 30px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 8px; background: var(--lr-bg-2); border-right: 1px solid var(--lr-line); }
+.sl-fxp__vname { writing-mode: vertical-rl; font-size: var(--lr-fs-m); font-weight: 600; color: var(--lr-text-1); white-space: nowrap; }
+.sl-fxp__open { flex: 1; min-width: 0; display: flex; align-items: flex-start; justify-content: center; padding: 8px; background: var(--lr-bg-1); border-right: 1px solid var(--lr-line); overflow: hidden; }
+.sl-fxp__view { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 1px solid var(--lr-tick); border-radius: 2px; color: var(--lr-text-2); font-size: var(--lr-fs-m); }
+.sl-fxp__view small { font-size: var(--lr-fs-s); color: var(--lr-text-3); }
+.sl-fxp__add { width: 118px; flex: none; padding: 8px; }
+.sl-fxp__msg { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: var(--lr-fs-m); color: var(--lr-text-2); text-align: center; }
+.sl-fxp__msg b { color: var(--lr-text-1); font-weight: 600; }
+
 '''
 
 html = ('<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Live Room: Studio lower zone and sheets</title>\n<link rel="stylesheet" href="tokens.css">\n<style>' + CSS + '</style>\n</head>\n<body class="lr">\n' + ICONS +
-        '\n<div class="mk-title"><h1>Studio: lower zone (Mixer / Editor / Effects) and sheets</h1>Static mockups for Design/06-studio-lower.md. Each frame is 1440 px wide; the dimmed band above a lower zone is the timeline (owned by studio.html) for context only. Classes starting lr- are the shared components from tokens.css, unchanged. Classes starting sl- are new pieces proposed for tokens.css. Classes starting mk- are scaffolding.</div>\n' +
+        '\n<div class="mk-title"><h1>Studio: lower zone (Song mixer / Editor / Effects) and sheets</h1>Static mockups for Design/06-studio-lower.md, revision 2 (2026-12-13): only what the engine backs today, or what the spec marks as needing engine work, is drawn. Each frame is 1440 px wide; the dimmed band above a lower zone is the timeline (owned by studio.html) for context only. Classes starting lr- are the shared components from tokens.css, unchanged. Classes starting sl- are new pieces proposed for tokens.css. Classes starting mk- are scaffolding.</div>\n' +
         '\n'.join(sections) + '\n</body>\n</html>\n')
 open(OUT, 'w').write(html)
 print(len(html))

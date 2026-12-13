@@ -1,12 +1,70 @@
 # Studio: the lower zone and the sheets
 
-Spec for what sits under the Studio timeline (Mixer, Editor, Effects) and for the Studio's sheets and dialogs. Mockups: `Design/mockups/studio-lower.html`, frames **a** to **j** (made by `studio-lower.gen.py` beside it; edit the script, not the HTML). The Studio's main window (toolbar, track headers, timeline, inspector, browser) is in `studio.html` and is not covered here.
+Spec for what sits under the Studio timeline (Song mixer, Editor, Effects) and for the Studio's sheets and dialogs. Mockups: `Design/mockups/studio-lower.html`, frames **a** to **j** (made by `studio-lower.gen.py` beside it; edit the script, not the HTML). The Studio's main window (toolbar, track headers, timeline, inspector, browser) is in `studio.html` and is not covered here.
 
 Binding rules come from `02-direction.md`. Where this document adds something the direction does not have, it says so.
 
-**Needs building** marks anything the app cannot do today. Everything else exists in the app now and only changes its look or its place.
+**Needs building** in the first draft's sections marks anything the app could not do then; the status table of revision 2 replaces it.
 
 ---
+
+## Revision 2 (2026-12-13): what changed since the first draft
+
+Pictures: `Design/previews/stage4/mixer-1440.png`, `mixer-1240.png`, `effects-1440.png`, `effects-1240.png` (the lower zone inside the whole window). Mockup: `Design/mockups/studio-lower.html`, frames a to j, made by `studio-lower.gen.py`; `studio.html` draws its lower zone with the same code.
+
+**Where a section below disagrees with this one, this one wins.**
+
+1. **Status marks.** Every control is now one of: **Built** (in the app today), **Backed** (the engine and song file hold it; only the screen is new), **Needs work: agent**, **Left out** (not drawn). The table below gives each.
+2. **The tab is called Song mixer** (X), beside Editor (E) and Effects (D).
+3. **Song mixer strips have M and S, no R and no I.** Arming is the track header's; players hear themselves through their own mixes, so the Studio has no input monitoring. Solo-safe is left out.
+4. **A MIDI track has no strip.** It plays through its player's plugin at that player's level in the Main mix, so a fader or pan on it would back nothing (this answers the first draft's question 6).
+5. **The strip is the one home of pan, the effects rows, sends and output** inside the Studio; the header keeps only the level, M and S (`05-studio.md` open question 1). Sends follow the fader: the engine sends after the track's level (answers question 7).
+6. **The Effects tab is the effects panel built in stage 3e**, moved into the lower zone unchanged: header with the track and the open effect (light, name, menu), Bigger, Own window, close; every other effect folded to a 30 px column with its name on its side; the plugin's own view; Add effect. The first draft's device chain (preset menus, settings lists inside each device, delay read-out, All off, Copy chain to...) is left out.
+7. **The editor keeps what is built**: snap and grid, Quantise with strength, drum names from the kit and All drums, plus typed note fields (backed). Pencil, eraser, scale, the hear switch, the lane chooser and the audio clip view are left out.
+8. **Export shows only what is built**: the mix, a file for each track, whole song or loop range, where to save. File type, normalise, tail, name and the "will write" line are left out.
+9. **Type is one step larger** throughout (12 px the smallest in the mockups).
+
+### Status of every control
+
+| Area | Control | Status |
+|---|---|---|
+| Zone | Tabs Song mixer X, Editor E, Effects D; divider, resize, collapse | Built (mixer and piano roll panes and the effects panel exist; one zone holding them is studio-features' layout work) |
+| Zone | Maximise (Shift X / E / D), height remembered per tab | Needs work: studio-features (view only) |
+| Song mixer | Strip order: tracks, then buses and Song master pinned at the right | Built (pinning: view only, studio-features) |
+| Song mixer | Source row (Wet, Dry, Bus, Song master, out 3/4) and number | Backed |
+| Song mixer | Effects rows with on light, "+n more", "+" | Built (names listed today); a click on a row opens the Effects tab on it |
+| Song mixer | Sends rows: drag and type any level, "+" | Backed (the song stores any value) |
+| Song mixer | Output menu | Built |
+| Song mixer | Pan | Built |
+| Song mixer | M, S | Built |
+| Song mixer | R, I, solo-safe | Left out |
+| Song mixer | Fader with scale, meter with scale, peak hold, clip light, typed value | Built (fader and meter); scales, peak hold and typed value Backed |
+| Song mixer | Automation light | Built (the amber cap today) |
+| Song mixer | Name plate: name and player | Built |
+| Song mixer | Show Effects / Sends / Output | Needs work: studio-features (view only) |
+| Song mixer | Folder strip (M, S, meter of the loudest inside) | Needs work: studio-features (folders exist; their strip does not) |
+| Song mixer | Narrow strips | Left out of stage 4 (at 1240 the strips scroll; frame `mixer-1240`) |
+| Song mixer | Strip for a MIDI track | Left out: none (see 4 above) |
+| Song mixer | Drag an effect to another strip | Left out |
+| Editor | Piano roll: notes, velocity stems, controller lanes, quantise, strength, snap, grid | Built |
+| Editor | Drum grid: names from the kit, All drums, chokes | Built |
+| Editor | Typed note fields (pitch, start, length, velocity) | Backed |
+| Editor | Bar ruler in the editor | Needs work: studio-features (view only) |
+| Editor | Pencil, eraser, scale highlight, hear switch, lane chooser, hits drawn as bars, pedal as a curve | Left out |
+| Editor | Audio clip view | Left out (frame f kept for later) |
+| Effects | Header: track, open effect's light, name and menu (Open, Turn on / off, Move earlier / later, Remove), Bigger / Smaller, Own window, close | Built (3e) |
+| Effects | Folded effects (30 px columns), the plugin's own view, Add effect | Built (3e) |
+| Effects | States: no track chosen, no effects, opening, could not be loaded (Load it again / Remove it), in its own window, MIDI ("Open it on the Stage"), locked while recording | Built (3e) |
+| Effects | Presets, settings list inside a device, delay read-out, All off, Copy chain to..., drag to reorder | Left out |
+| Effects | Effect picker: Add effect menu by maker, "Built into macOS" | Built; search and types: Left out (the browser's Effects tab searches, `05-studio.md` section 10) |
+| Export | Mix (always), a file for each track, whole song or loop range, Save in, progress, Stop, done, Show in Finder, Export again | Built |
+| Export | Stems without the mix, file type, bit depth, sample rate, normalise, tail, name, "will write" | Left out (studio-features, audio-engine) |
+| Dialogs | Name, confirm | Built |
+| Settings | Colour tracks by, scheme table | Built |
+| Settings | Preview of the song in the scheme | Left out |
+
+---
+
 
 ## 1. The lower zone
 
@@ -18,22 +76,22 @@ A docked region under the timeline, between the inspector and the browser. One o
 | Zone bar | 22 px | Tabs at the left, what is shown in the middle, view buttons at the right |
 | Body | the rest | Mixer, Editor or Effects |
 
-**Heights.** Default 380 px. Minimum 258 px (below that the zone closes). Maximum: the whole Studio area under the toolbar ("maximised"). The height is remembered per tab, so the Mixer can be tall and the Editor short.
+**Heights.** Default 380 px (revision 2: open question 6 proposes 40 % of the window on small windows). Minimum 258 px (below that the zone closes). Maximum: the whole Studio area under the toolbar ("maximised"). The height is remembered per tab, so the Song mixer can be tall and the Editor short.
 
 **Tabs and keys.**
 
 | Tab | Key | Opens also when you |
 |---|---|---|
-| Mixer | X | (key or View menu only) |
+| Song mixer | X | (key or View menu only) |
 | Editor | E | double-click a clip on the timeline |
-| Effects | D | double-click an effect row on a strip or in the inspector |
+| Effects | D | click an effect row on a strip, or Effects in a track's right-click menu or the inspector's links |
 
 Pressing the key of the tab that is showing closes the zone. Pressing another tab's key switches. Shift with the key (Shift X, Shift E, Shift D) maximises or restores. Escape: first clears the selection inside the zone, then restores a maximised zone, then closes the zone. D for Effects is new; it is free in the direction's key map.
 
 **Zone bar, left to right.**
-1. Tabs: Mixer, Editor, Effects, each with its key in dim text.
-2. What is shown: a 3 px stripe in the track's colour, the track name, the clip name, a short count ("57 notes · bars 9 to 13"). In the Mixer: "Song mixer · 12 tracks, 2 buses".
-3. Mixer only: **Show** Effects / Sends / Output (three toggles, lit when shown) and **Narrow**.
+1. Tabs: Song mixer, Editor, Effects, each with its key in dim text.
+2. What is shown: a 3 px stripe in the track's colour, the track name, the clip name, a short count ("57 notes · bars 9 to 13"). In the Song mixer: "12 tracks, 2 buses".
+3. Song mixer only: **Show** Effects / Sends / Output (three toggles, lit when shown).
 4. Maximise (lit while maximised), Close.
 
 **Focus.** Clicking in the zone gives it the keyboard: its bar gets the 1 px selection-coloured top line the direction uses for a focused panel. Single-letter keys then act on the zone (Q quantises notes, Delete removes notes or an effect). Space, R, K and Return always stay with the transport.
@@ -44,7 +102,7 @@ Pressing the key of the tab that is showing closes the zone. Pressing another ta
 
 ---
 
-## 2. Mixer tab (frames a, b, c)
+## 2. Song mixer tab (frames a, b, c)
 
 The **Song mixer**: the playback levels of the song's tracks. It uses the shared channel strip from `tokens.css` unchanged.
 
@@ -56,12 +114,12 @@ Left to right: tracks in track order; a folder is a group (its own narrow strip,
 
 | # | Part | Size | Control and behaviour | Today |
 |---|---|---|---|---|
-| 1 | Source row | 18 px, 3 px colour stripe on top | Plain text: Wet, Dry, MIDI, Bus, Folder, Song master; "out 3/4" for a track that records one output pair of a drum plugin. Track number at the right. Not a button | Kind is shown only for MIDI. Stripe exists |
-| 2 | Effects | title 12 px + rows of 18 px | One row per effect: green light = on, dark light and dim name = off. Last row "+". If there are more effects than rows, the last row reads "+2 more". A MIDI track shows the player's instrument plugin here (grey light, cannot be removed) | Effect names listed (three at most, "+n more"); a click anywhere opens one menu |
-| 3 | Sends | title + rows of 18 px | One row per send: bus name, level, level bar. Last row "+". Tracks only; buses, MIDI tracks and the Song master have none | Text only ("send Reverb", "2 sends"); set from a menu |
+| 1 | Source row | 18 px, 3 px colour stripe on top | Plain text: Wet, Dry, Bus, Folder, Song master; "out 3/4" for a track that records one output pair of a drum plugin. Track number at the right. Not a button | Kind is shown only for MIDI. Stripe exists |
+| 2 | Effects | title 12 px + rows of 18 px | One row per effect: green light = on, dark light and dim name = off. Last row "+". If there are more effects than rows, the last row reads "+2 more". Click a row: the Effects tab opens on it | Effect names listed (three at most, "+n more"); a click anywhere opens one menu |
+| 3 | Sends | title + rows of 18 px | One row per send: bus name, level, level bar. Last row "+". Tracks only; buses and the Song master have none | Text only ("send Reverb", "2 sends"); set from a menu |
 | 4 | Output | 18 px | Small menu: Song master, or a bus. On a bus it is plain text "Song master"; on the Song master "Main mix" | Text "→ Main mix"; click for a menu |
 | 5 | Pan | 10 px bar | Drag sideways; double-click centre | Slider, same gestures |
-| 6 | Letter buttons | 17 px | I R M S on audio tracks, R M S on MIDI tracks, M S on buses and folders, M on the Song master (its S is disabled) | M and S only |
+| 6 | Letter buttons | 17 px | M S on tracks, buses and folders; M on the Song master (its S is disabled). Revision 2: no R or I (arming is the header's) | M and S only |
 | 7 | Fader, meter | the rest, at least 120 px | Fader scale at the left, meter scale at the right, clip light above the meter, automation light above the fader | Fader without scale, meter without scale, peak hold or clip light |
 | 8 | Read-outs | 18 px | Fader value (typed) and held peak (red after a clip) | Fader value only, not typed |
 | 9 | Name plate | 34 px, colour stripe on top | Name, and under it the player (or "Bus", "To Main mix"). Click selects the track; double-click renames | Name at the top |
@@ -70,7 +128,7 @@ Widths: 84 px (track), 100 px (bus, Song master), 44 px (narrow, and folder stri
 
 **Sections 2 to 5 collapse.** The Show buttons in the zone bar, or the small arrow in any section title, hide or show that section on every strip at once. A hidden section leaves a one-line title with a count ("Sends 1") so nothing is invisible. When the zone is too short for a 120 px fader, sections close automatically from the top (Effects first) and reopen when there is room.
 
-**Narrow** (frame c): 44 px. Colour stripe and number, I R / M S in two rows, fader, meter, value, name (two lines, cut if longer; the full name is in a tooltip and the help line). No effects, sends, output or pan; those are in the inspector for the selected track. The Song master stays full width.
+**Narrow** (frame c; revision 2: left out of stage 4): 44 px. Colour stripe and number, I R / M S in two rows, fader, meter, value, name (two lines, cut if longer; the full name is in a tooltip and the help line). No effects, sends, output or pan; those are in the inspector for the selected track. The Song master stays full width.
 
 **Maximised** (frame b): Shift X. Same strips, taller, every section open (six effect rows, three send rows). This is the "big console".
 
@@ -83,12 +141,10 @@ Widths: 84 px (track), 100 px (bus, Song master), 44 px (narrow, and folder stri
 | Send row | | Drag sideways: level. Shift-drag: fine. Double-click: type. Click the name: choose another bus. Option-click: remove. Scroll: 0.5 dB | "**Send to Reverb** How much of Snare is also sent to the Reverb bus. Drag sideways change · ⇧ Drag fine · Double-click type a value · ⌥ Click remove" |
 | Send "+" | Menu of buses, then "New bus..." | | "**Add send** Send a copy of this track to a bus, for a shared reverb or a group." |
 | Output | Menu: Song master, each bus, "New bus..." | | "**Output** Where this track plays into: the Song master, or a bus." |
-| Pan | | Drag, Shift-drag, double-click centre, type in the inspector | "**Pan** Left or right. Double-click centre." |
-| I | Input monitoring on/off | Option-click: all | "**Monitor input** Hear what is coming in on this track's input." |
-| R | Arm | Option-click: all | "**Arm** This track records on the next Record take. ⇧R" |
+| Pan | | Drag, Shift-drag, double-click centre. The strip is pan's one home in the Studio | "**Pan** Left or right. Double-click centre." |
 | M | Mute | Option-click: all | "**Mute** Silences this track in the song. M" |
-| S | Solo | Cmd-click: only this one. Shift-click: solo-safe. Option-click: all | "**Solo** Hear only the soloed tracks. S · ⌘ Click only this · ⇧ Click keep it sounding when others are soloed" |
-| Fader | | Drag, Shift-drag fine, double-click 0 dB, scroll 0.5 dB | "**Lead vocals level** How loud this track plays in the song." While dragging: the value |
+| S | Solo | Cmd-click: only this one. Option-click: all | "**Solo** Hear only the soloed tracks. S · ⌘ Click only this" |
+| Fader | | Drag, Shift-drag fine, double-click 0 dB, scroll 0.5 dB | "**Lead vocals level** How loud this track plays in the song. Yash's level in the Main mix (Mixes tab) applies too." While dragging: the value |
 | Fader value | Type; Return accepts, Escape cancels | | "**Level** Click to type a value in dB." |
 | Automation light | Show this track's level automation on the timeline (same as A) | | "**Automated** The level follows a line drawn on the timeline. Moving the fader has no lasting effect while it does." |
 | Clip light | Clear | Option-click: clear all | "**Clipped** This track went over 0 dB. Click to clear · ⌥ Click clear all" |
@@ -100,12 +156,12 @@ Widths: 84 px (track), 100 px (bus, Song master), 44 px (narrow, and folder stri
 
 ### 2.4 States
 
-Uses the direction's state rules without change: armed, count-in (R blinks), recording (red wash on the strip), muted (blue M, name and meter dim), muted by solo (dim blue M), soloed, solo-safe (yellow outline), folder with a soloed or muted child (dim S or M on the folder strip), selected (plate one step lighter with a selection outline; the same track is selected in the timeline, the inspector and the Effects tab), clipped.
+Uses the direction's state rules without change: armed, count-in (R blinks), recording (red wash on the strip), muted (blue M, name and meter dim), muted by solo (dim blue M), soloed, folder with a soloed or muted child (dim S or M on the folder strip), selected (plate one step lighter with a selection outline; the same track is selected in the timeline, the inspector and the Effects tab), clipped.
 
 Added here:
 - **Automated** fader or pan: a small light above the fader, lit neutral. Today the fader cap turns amber.
 - **Plugin problem** on an effect row: the row's light is red and the name is followed by the reason in the help line ("Loading...", "Plugin not found").
-- **Empty mixer:** title "No tracks yet", sentence "Tracks appear here as channel strips once the song has some.", buttons Record take · Import audio... · New track.
+- **Empty mixer:** title "No tracks yet", sentence "Tracks appear here as channel strips once the song has some.", buttons Record take · New track.
 
 ### 2.5 Folder strips
 
@@ -127,11 +183,11 @@ Tool bar, left to right:
 
 | Control | Does | Key | Today |
 |---|---|---|---|
-| Pointer / Pencil / Eraser | Pointer selects, moves, resizes. Pencil: click adds a note, drag sets its length. Eraser: click or drag removes | 1 / 3 / 5 | No tools. Cmd-click adds a note. **Pencil and eraser need building**; Cmd-click stays as a shortcut |
+| Pointer / Pencil / Eraser | Pointer selects, moves, resizes. Pencil: click adds a note, drag sets its length. Eraser: click or drag removes | 1 / 3 / 5 | No tools. Cmd-click adds a note. Revision 2: **left out**; Cmd-click and double-click add notes |
 | Snap, Grid | The timeline's snap and grid, shown again here | N | Exists (shared) |
 | Quantise | Moves the selected notes (or all) onto the grid | Q | Exists |
 | Strength | 100, 75, 50, 25% | | Exists |
-| Scale, root, kind | Rows outside the scale are darker; root rows carry a line | | **Needs building** |
+| Scale, root, kind | Rows outside the scale are darker; root rows carry a line | | Revision 2: **left out** |
 | Fold | Show only the rows that have notes | | Exists for drums only; **needs building** for other instruments |
 | Hear | Play a note when you click a key or move a note | | Always on today; the switch **needs building** |
 | Lanes | Which lanes show under the notes: Velocity, and one per controller in the clip | | Lanes exist; choosing them **needs building** |
@@ -155,7 +211,7 @@ Notes: the track's colour; brighter means played harder (exists). Selected notes
 
 All of these exist today except where the table above says otherwise.
 
-Help-line examples: "**Note** A#3 · 10.1.1 · velocity 104. Drag move · Right edge length · ⌥ Drag copy · ⇧ Drag ignore snap". "**Velocity** How hard the note was played, 1 to 127. Drag the stem." "**Quantise** Moves the selected notes onto the grid, by the Strength beside it. Q". "**Scale** Darkens the rows that are not in the chosen scale. It does not change any notes."
+Help-line examples: "**Note** A#3 · 10.1.1 · velocity 104. Drag move · Right edge length · ⌥ Drag copy · ⇧ Drag ignore snap". "**Velocity** How hard the note was played, 1 to 127. Drag the stem." "**Quantise** Moves the selected notes onto the grid, by the Strength beside it. Q".
 
 ### 3.2 Drum grid (frame e)
 
@@ -188,6 +244,8 @@ Help line: "**Clip gain** +2.0 dB. Drag up or down · Double-click 0 dB". "**Fad
 ---
 
 ## 4. Effects tab (frame g)
+
+**Revision 2: the Effects tab is the effects panel built in stage 3e** (`Design/03-stage.md` T10, `Source/Studio/EffectsPanel.*`), moved into the lower zone. As built: a 32 px header with the track and, for the open effect, its light, name and menu (Open, Turn on / off, Move earlier, Move later, Remove), Bigger / Smaller, Own window and close; every other effect folded to a 30 px column with its number and name on its side and its light; the open effect's own view, as its maker draws it; Add effect. States as built: "No track chosen"; "No effects on Bass." with Add effect; "Opening ..."; could not be loaded, with Load it again and Remove it; in its own window, with Bring it to the front and Show it here; a MIDI track's plugin, "Open it on the Stage"; while recording, "Recording. Press Stop to change effects." Frame g draws it; sections 4.1 to 4.4 below are the first draft's device chain, **left out** of stage 4 and kept for later.
 
 The selected track's effects, left to right in the order the sound passes through them. Audio tracks, buses and the Song master have effects. A MIDI track shows one fixed device: its player's instrument plugin, with "Open window" only.
 
@@ -302,7 +360,7 @@ Each track's own colour (eight named colours, used only in the third mode) is ch
 
 | Today | New home |
 |---|---|
-| Open or close with X or the Mixer button | X; Mixer tab of the lower zone; View > Mixer in lower zone |
+| Open or close with X or the Mixer button | X; Song mixer tab of the lower zone; View > Song mixer |
 | Close cross | Zone bar Close |
 | Strips in order: tracks, buses, master | Same; buses and Song master pinned right; folders added as groups |
 | Colour line and name at the top | Stripe on the source row and on the name plate; name on the plate |
@@ -355,12 +413,12 @@ Each track's own colour (eight named colours, used only in the third mode) is ch
 | Close (Escape) | Zone Close; Escape |
 | Keyboard, C labels, click a key to hear it | Same |
 | Drum rows with names and note numbers; kit names, else General MIDI, else "Note n" | Drum grid, same |
-| Alternate row shading; line under each C | Same; scale shading when Scale is on |
+| Alternate row shading; line under each C | Same |
 | Bars and beats as in the timeline; shading outside the clip | Same |
 | Notes brighter when harder; white edge when selected; ghost of the original while copying | Same; selection outline in the selection colour |
 | Click, Shift-click, band select | Same |
 | Drag to move, edge to resize, Option to copy, Shift to ignore snap | Same |
-| Double-click empty space adds a note; Cmd-click-drag draws one | Double-click; Pencil tool; Cmd-click kept |
+| Double-click empty space adds a note; Cmd-click-drag draws one | Double-click; Cmd-click kept |
 | Velocity lane: drag a stem, several together; value in the status line | Same; value in the help line and the Velocity field |
 | Choke lane: diamonds, drag, delete | Chokes lane |
 | Controller lanes (hi-hat pedal is CC 4): bars, drag, delete | Lanes; pedal drawn as a curve |
@@ -399,41 +457,18 @@ Nothing is hidden behind a mode. The difference is only what is open.
 
 ## 10. Needs building (summary)
 
-Small (drawing or gestures on data that already exists):
-- Lower zone as one tabbed region with remembered heights and maximise.
-- Shared strip in the Song mixer: scales, peak hold, clip light, typed value, R on strips, pinned buses and master, narrow mode, collapsing sections.
-- Folder strips and folder meter in the mixer.
-- Send rows: drag and type any level.
-- Effect rows on the strip acting directly (light, drag to reorder).
-- Editor: pencil and eraser tools, bar ruler, typed note fields, lane chooser, hear switch, drum hits as velocity bars, pedal lane as a curve.
-- Effects tab with device headers, fold, drag to reorder, status foot.
-- Effect picker with search, types and recent.
-- Settings > Studio page with the preview.
-- Export: name, list of what will be written.
-
-Larger (new function):
-- Input monitoring (I) on Studio tracks.
-- Audio clip editor view.
-- Scale highlight; fold for non-drum clips.
-- Compact settings list for a plugin inside the device; presets; All off; Copy chain to...; showing each effect's delay.
-- Move or copy an effect to another track by dragging.
-- Export: file type, bit depth, sample rate, normalise, tail, stems without the mix.
-
-Not planned: Reverse and Normalise for audio clips (drawn disabled).
+Revision 2: the full list is the status table at the top. In short, for studio-features: the lower zone as one tabbed region; Song mixer strips with scales, peak hold, typed values, M and S only, pinned buses and master, collapsing sections, folder strips; send levels by drag and typing; the effects panel moved into the zone; the editor's bar ruler and typed note fields. Everything else of the first draft (input monitoring, narrow strips, audio clip view, scale, pencil and eraser, device chain with presets and settings lists, effect delay, export formats) is left out of stage 4.
 
 ---
 
 ## 11. Open questions for the owner
 
-1. **Where is the name on a strip?** The brief's list starts the strip with the name plate; the direction and `tokens.css` put the name plate at the bottom, next to the fader. I kept it at the bottom (the shared component) and added a thin source row with the track's colour at the top, so a tall console shows the colour at both ends. If you want the name at the top too, say so.
-2. **Is there always a Song master?** Today a song can have no master track; tracks then play straight to the Main mix. The design always shows a Song master strip. Should every song get one automatically?
-3. **Settings: "Studio" page or "Appearance"?** The direction says track colours go to Appearance; the brief for this work says a Studio page. I drew a Studio page. One of the two documents should change.
-4. **D for the Effects tab.** New key. Agreed?
-5. **Fader top.** The shared fader goes to +12 dB; the Song mixer's goes to +6 today. Is +12 right for song tracks?
-6. **MIDI tracks' fader.** A MIDI track has a fader and pan today. Do they change the sound of the instrument plugin on playback, or should a MIDI strip show no fader?
-7. **Sends before or after the fader?** The design assumes a send follows the track's fader (turn the track down and its reverb goes down too). Is that what the engine does? Do you want a choice per send?
-8. **Hi-hat pedal lane.** Which way up is "open" for your pedal, and does it send a steady stream or only values with hits? The curve assumes a stream. (Your own test with `Tests/hat_record.py` is still to be run.)
-9. **Folder meter and folder fader.** A folder strip shows the loudest track inside. Would you rather a folder had a real fader that turns all its tracks up and down together? That is a new function.
-10. **Plugin settings inside the device.** Worth building for Apple's units first (they have no good windows of their own), others later?
-11. **Export formats.** Is WAV at 24 bit enough for now, or do you need MP3 for sending a rough mix to the band?
-12. **Mixer and timeline at once on a small screen.** At the minimum window height (660) a 380 px mixer leaves about 190 px of timeline. Should the default height be lower on small windows?
+Revision 2. Each has a recommended answer. Settled since the first draft: D for Effects (built in 3e); a MIDI track has no strip (it plays through its player's plugin); sends follow the fader (the engine sends after the track's level); the Song master question moved to `05-studio.md` open question 3; Narrow strips, plugin settings inside a device and export formats are left out of stage 4.
+
+1. **Name at the bottom of the strip.** The shared strip puts the name plate at the bottom, by the fader, with a thin colour row at the top. **Recommended:** keep, as Pro Tools and Logic do.
+2. **Settings: a Studio page or Appearance?** **Recommended:** Appearance, as the direction says; one fewer page, and colours are appearance.
+3. **Fader top +12 dB** (today +6 in the Song mixer). **Recommended:** +12, the shared strip's, as Logic; the scale makes 0 dB plain.
+4. **Folder strips.** A folder's strip has M, S and a meter of the loudest track inside, no fader. **Recommended:** keep it without a fader in stage 4; a folder fader that moves its tracks together is new function for later.
+5. **Hi-hat pedal lane.** Which way up is "open" for your pedal, and does it send a steady stream? (`Tests/hat_record.py` still to be run.) **Recommended:** draw it as today until that test is run.
+6. **Default height on small windows.** At 660 px high a 380 px zone leaves too little timeline. **Recommended:** the default height is the larger of 258 px and 40 % of the window (about 280 px at 660, as in `mixer-1240.png`).
+7. **Song mixer and the Mixes tab.** Both are mixers. **Recommended:** keep the names exactly "Song mixer" (the recorded song's playback) and "Mixes" (who hears what live), and the inspector's reading of the player's Main mix level links to the Mixes tab, so the two never look like one thing.
