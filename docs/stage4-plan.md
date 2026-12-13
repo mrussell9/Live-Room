@@ -2,6 +2,8 @@
 
 Written 2026-12-13 by the architect, from `Design/05-studio.md` and `Design/06-studio-lower.md` at revision 2b (`3604784`), the pictures in `Design/previews/stage4/` (song, mixer and takes at 1440 looked at), the owner's answers of 2026-12-13, and the code on `redesign` at `9d0ce0c`. A plan for the builders, not a build: nothing in `Source/` or `Tests/` was changed and no app copy was run. The ux-designer wrote the same answers into the two specs as revision 2c (`fbe4c62`) while this was written; where 2c and this plan differ on the level model, section 1.1 says so and why.
 
+**Changed 2026-12-13 by the owner's answers to section 7** (written in when step M1 was built): K3 stands; there is **no migration** of older songs (section 1.1); Record take on the Stage, the Mixes tab and the phones **always records the band**, and only the Studio's own Record take names a target (section 1.3). Where a section below says otherwise it has been corrected in place.
+
 **What stage 4 is.** The Studio tab rebuilt to the two specs: one toolbar row, track headers in three heights, an inspector, a browser, one lower zone (Song mixer, Editor, Effects), and the engine and song-file work that the specs mark "Needs work".
 
 **What it is not.** No phone page (stage 5), no protocol change, no new audio-thread code. One piece of audio-thread code is taken out (step M1). Nothing is installed: everything is built in `build-drums` and tried in test copies with made-up sources only.
@@ -20,41 +22,39 @@ Why not keep the recorded values apart with the track's own level "on top" (as t
 
 Rules (K1 to K8):
 
-- **K1. Made at the player's values.** A wet track, and a track of one output pair of a drum plugin, is made (`Studio::Impl::tracksFor`, `addOutputTracks`) with `gainDb` and `pan` set to its player's Main mix level and stored pan at that moment, and with the same two numbers in `recordedDb` and `recordedPan`. The stored pan is taken, never the centre the engine uses while the Main mix plays from one output or the amp is doubled.
+- **K1. Made at the player's values.** A wet track, and a track of one output pair of a drum plugin, is made (`Studio::Impl::tracksFor`, `addOutputTracks`) with `gainDb` and `pan` set to its player's Main mix level and stored pan at that moment, and with the same two numbers in `recordedDb` and `recordedPan`. The stored pan is taken, never the centre the engine uses while the Main mix plays from one output or the amp is doubled. As built: a player at the bottom of the Main mix fader (-60 dB and under, which `Engine::mainSides` plays as silence) gives the track the song's lowest level, so what was silent in the room is silent in the song too, and not a faint -60 dB.
 - **K2. A dry track is made at 0 dB, centre,** with no `recordedDb`. So is a MIDI track (its level is not used: K6).
-- **K3. Taken again at a take, until the Studio touches it.** When a take starts, the player's level and pan are read into the take (and into the journal, so a recovered take gets the same). When it stops, inside the take's own undo step, a wet or output track of that take takes them if it is **untouched**: its `gainDb` and `pan` still equal its `recordedDb` and `recordedPan`, and it has no level or pan automation. In a band take that is all; recording armed tracks (`record()`), the track must also have held no clip before this take (an overdub or a punch never moves the level of what is already on the track). A track whose level or pan was changed in the Studio is the Studio's from then on and is never moved by a take.
+- **K3. Taken again at a take, until the Studio touches it. (Decided, owner, 2026-12-13: yes.)** When a take starts, the player's level and pan are read into the take (and into the journal, so a recovered take gets the same). When it stops, inside the take's own undo step, a wet or output track of that take takes them if it is **untouched**: its `gainDb` and `pan` still equal its `recordedDb` and `recordedPan`, and it has no level or pan automation. In a band take that is all; recording armed tracks (`record()`), the track must also have held no clip before this take (an overdub or a punch never moves the level of what is already on the track). A track whose level or pan was changed in the Studio is the Studio's from then on and is never moved by a take.
+  - As built (M1): "untouched" is `Project::levelUntouched`, asked before the take's clip is laid (`Studio::Impl::takeLevelFor`), and the four values are set together by `Project::takeLevel`. A track with no `recordedDb` (a song from before, or a track made by hand for no player) has never taken a level and is never moved. A level or pan put back by hand to exactly what was taken counts as untouched again: the rule compares values, it keeps no flag.
   - Why: a band that changes its balance between takes and never opens the Song mixer hears each new take back as it was played, as today. A band that has mixed the song keeps its mix.
   - Cost: one rule to explain, and an older take chosen again plays at the newest take's level. Levels for each take were considered and left out: a level on a clip is before the track's effects, so the sound through a compressor would change.
 - **K4. Stops following.** Nothing on a timer copies a player's level into a song any more. A change on the Mixes tab, the Stage or a phone changes the live sound only.
 - **K5. A doubled recording's pan is not used** (section 1.4). The stored pan is kept.
 - **K6. A MIDI track stays live by nature.** It plays through its player's plugin and that player's volume stage, so it follows the Main mix level and pan as they are now. The inspector says so ("plays through Superior Drummer 3"). This is the one recorded thing that still moves with the room.
-- **K7. The level beyond the fader.** The file holds -144 to +24 dB; the strip's fader ends at +12. A value above +12 (possible after migration) shows the fader at its top and the true number in the read-out.
+- **K7. The level beyond the fader.** The file holds -144 to +24 dB; the strip's fader ends at +12. A value above +12 (a song file can hold one) shows the fader at its top and the true number in the read-out.
 - **K8. One reader.** `recordedDb` and `recordedPan` are read by the inspector and by K3 only. No gain is worked out from them.
 
 **Song file.**
 
 | Where | Attribute | Meaning |
 |---|---|---|
-| `PROJECT` | `format="2"` | Audio tracks play at their own level and pan alone. Absent: a song from before (migrated when opened). New songs are made with it |
 | `TRACK` (wet, output) | `recordedDb`, `recordedPan` | The player's Main mix level and pan this track last took (K1, K3) |
 | `CLIP` | `doubled` | Recorded with the Doubler on (section 1.4). Written only when true |
 | `BANDTAKE` | child `LEFTOUT` `member`, `name`, `why` | A live instrument left out of this take and the reason, in `Studio::notChosen`'s words (step M4) |
 | `TRACK` | `showCopy` | Its dry or MIDI copy is shown under it (step M4). Absent: folded |
-| `recording.xml`, each `Take` | `mainDb`, `mainPan`, `doubled` | What K3 and 1.4 need if the take is recovered after a crash |
+| `recording.xml`, each wet `Take` | `mainDb`, `mainPan` (M1); `doubled` (M3) | What K3 and 1.4 need if the take is recovered after a crash |
 
 `Project`'s reader already carries attributes it does not know (`carryOverUnknown`) and copies a `BANDTAKE` whole, so an older build keeps all of these when it saves.
 
-**Migration**, once for each song, when a song without `format` is opened (`Studio::Impl::openFolder`, message thread, before the first snapshot is built, not an undo step):
+There is no `format` attribute on `PROJECT`: it was planned as the mark a migration reads, and with no migration nothing would read it.
 
-1. `project.xml` is copied to `project.xml.before-own-levels` (written as `.part`, compared, renamed; never replaced if it exists). If the copy cannot be made the song is migrated all the same, so that it sounds as it did, and `Studio::message()` says the copy could not be kept.
-2. For every audio track (wet, dry and output) whose player is in the band now, the player's level and pan are folded into the track's own. The two linear gains come from `Engine::mainSides (gainDb, pan, false, ...)`: the stored pan, never the single-output centre. With `l` and `r` each side of the track's own pan (`panSides`) times the player's gain for that side, and `g` the larger of the two: `gainDb += 20 log10 (g)` (the player's level is in `g`), and `pan = r/l - 1` when `l >= r`, else `1 - l/r`. That is exact: `panSides` always has one side at 1, so any pair of side gains is one level and one pan. Every level automation point moves by the same number of dB. Both sides 0 (the two pans hard to opposite sides: silent today) gives the lowest level.
-3. A pure function does the arithmetic (`Project::foldMainMix (track, leftGain, rightGain)`), so it is tested by table with no engine.
-4. Wet and output tracks get `recordedDb` and `recordedPan` (the player's values folded in). By K3 such a track is "untouched" exactly when its own fader and pan were never moved, which is right.
-5. `format="2"` is set and the song saved.
+**No migration (decided, owner, 2026-12-13: "There are no old songs, I don't care").** The plan had a migration here: each older song folded once, when opened, so that it sounded as before (the player's level and pan worked into every audio track's own, a copy of the file kept as `project.xml.before-own-levels`, a `format="2"` mark, a pure function `Project::foldMainMix`). None of it is built.
 
-What is not exact, and is said in `Studio::message()` with the tracks named: a track with **pan automation** whose player's pan is not the centre takes the level and not the pan. A player who is **not in the band** when the song is opened: their tracks are left alone, which is what they play at today (a track of no one plays at its own level).
-
-**Existing dry tracks are folded too.** The owner's words give a dry track 0 dB and centre; that holds for every dry track made from now on (K2). An existing dry track plays at its player's level today, and some may be unmuted with effects built on them; "nothing jumps" is the stronger instruction, so migration folds them, visibly, into their own fader. They get no `recordedDb` and no inspector row. (Question 2 for the owner.)
+- An older song opens as its file says: every track at its own stored level and pan, and nothing more. No copy is made, no mark is written, nothing is folded.
+- So an older song whose players were not at 0 dB and the centre in the Main mix plays back with a different balance from before stage 4 (each of its tracks is louder or quieter by what its player's fader said on the day). It is put right in the Song mixer.
+- An older song's wet tracks have no `recordedDb`: the inspector shows no "Recorded at" row for them, and a take never moves them (K3). An older dry track keeps whatever level and pan its file holds.
+- Dry tracks are made at 0 dB and the centre (K2). MIDI tracks stay live (K6).
+- Tested in `Tests/track_kept_level.py` on a made-up older song: it opens, plays at its tracks' own level and pan whatever its player's fader says, a band take leaves its tracks where they were, and the saved file has gained no mark, no recorded level and no copy beside it.
 
 **What hears what afterwards** (replaces the row "A recorded audio track playing back" and the export row of `docs/architecture.md` section 3 once M1 lands):
 
@@ -72,7 +72,7 @@ Two consequences to know:
 - **An export no longer depends on which output the Main mix plays from** (open item 2 of the review of `c391ae0`): a recorded track's pan is its own and is in the file. MIDI tracks through a plugin are still centred while the Main mix is on one output.
 - **Through a single Main mix output a panned recording is quieter** (up to 6 dB at hard left or right), as a track's own pan already is today: the engine's "centre on one output" rule lived in `mainSides`, which recorded tracks no longer pass through. Left as it is (question 4).
 
-**Going back to an older build** after a song was migrated: the older build applies the player's level again on top, so such a song plays too quiet or too loud by that much. Nothing is lost; `project.xml.before-own-levels` is the song as it was.
+**Going back to an older build:** an older build applies the player's live level and pan on top of every audio track again. A song recorded after M1 has the player's level in its wet tracks already, so there it is applied twice until the build is brought forward again. Nothing in the file is lost or changed by this, and no copy is kept (there is no migration to keep one for).
 
 ### 1.2 During a take
 
@@ -85,8 +85,11 @@ Level, pan, M and S stay live. Arming, effects (add, remove, order, on/off), sen
 
 ### 1.3 One Record take, and Stop
 
-- `Studio::recordTarget()` says what Record take would record now: the band, or the armed tracks (how many, their names), and who of the band would be left out. `Studio::recordTake()` calls `recordBand()` with nothing armed and `record()` otherwise. Both are message thread only.
-- **The same rule on every tab.** R, the Studio's toolbar, the empty song's button and the Record take control on the Stage and Mixes toolbars all call `recordTake()` and show the target. (Question 3: this means R on the Stage with a track left armed in the Studio records only that track, and says so.) The phone's `bandRecord` goes on recording the band: no protocol change in stage 4.
+- `Studio::recordTarget()` says what the Studio's Record take would record now: the band, or the armed tracks (how many, their names), and who of the band would be left out. `Studio::recordTake()` calls `recordBand()` with nothing armed and `record()` otherwise. Both are message thread only.
+- **Outside the Studio, Record take always records the band (decided, owner, 2026-12-13).** The owner's words: "Record from the stage should always record all armed members in the stage as a 'Full Band recording'. Added tracks from the studio should not be recorded with stage recording since they are not part of the band itself."
+  - R and the Record take control on the **Stage** and on the **Mixes tab**, and the phone's `bandRecord`, call `recordBand()`, whatever is armed in the Studio. They show no target: it is always the band (with who is left out, as the Stage already says). A track left armed in the Studio is not recorded by them, and its arming is put back at Stop as a band take already does.
+  - Only **the Studio's own Record take** (its toolbar button and the empty song's button; R while the Studio tab is showing is that button's key) calls `recordTake()`, names its target and records the armed tracks.
+  - No protocol change in stage 4.
 - **R.** A band take arms its tracks for the pass and puts arming back at Stop, as today, so their R lights only while the take runs. A track armed by hand stays armed after Stop: that is what "Record take · 1 track" goes on meaning.
 - **Stop puts the playhead back where the take began:** 0 for a band take; for armed tracks, where the timeline started rolling for the take (with punch, the start of the run-up). Done in `finishRecording`, also when the take ends by itself (device lost, disk full). The second press of Stop is unchanged.
 
@@ -124,12 +127,12 @@ Each step builds in `build-drums`, runs its own tests once, and is committed on 
 - `CMakeLists.txt`: the new sources.
 - Tests: build; `studio_tracks`, `studio_text_fit`, `studio_effects_panel` once (nothing may have changed).
 
-**M1. Wet tracks keep their level and pan.** audio-engine. Section 1.1 whole.
-- `Project.h/.cpp`: `format`, `recordedDb`, `recordedPan`, `foldMainMix`, `set()` leaves the two recorded values to the Studio.
-- `Studio.cpp`: K1 and K2 in `tracksFor` and `addOutputTracks`; the player's values in `Take`, in the journal and in `recover`; K3 in `finishRecording`; the migration and its copy in `openFolder`; `setMainGainOf` and the 50 ms refresh go; the test describe shows `recordedDb`, `recordedPan` and `format`.
-- `Timeline.h/.cpp`: `TrackState::mainGainL/R` and their two loads and four multiplications in `StudioMix::renderTrack` go. Nothing is added.
-- `Engine.h/.cpp`: `mainGains` goes. `StudioTest.cpp`: the two `trackGain` lines that read it go (this step's only lines there; V1 starts in that file after M1 is committed).
-- Tests: `Tests/track_main_level.py` becomes `Tests/track_kept_level.py` (a track made at the player's level and pan; the player's fader moved afterwards changes the live sound and not the track; a dry track at 0 dB, centre; K3: untouched follows the next band take, touched does not, an overdub never moves; undo of the take puts the level back; a recovered take). New `Tests/song_migration.py` on a made-up song in `Tests/fixtures/`: the level heard before and after within 0.1 dB for wet, dry and output tracks, with level automation, with two pans; the copy kept; the pan-automation case said; a second open changes nothing; `foldMainMix` by table. `mixer_pan.py` and `mix_doubler.py`: the lines that expect a recorded track to follow are changed, and each is run once.
+**M1. Wet tracks keep their level and pan.** audio-engine. Section 1.1 whole. **Built 2026-12-13**, without the migration (the owner's answer 2).
+- `Project.h/.cpp`: `recordedDb`, `recordedPan`; `takesLevel`, `takeLevel` (level, pan and the two recorded values together, undoable), `hasRecordedLevel`, `recordedDb()`, `recordedPan()`, `levelUntouched`; `set()` refuses the two recorded values and leaves them alone when the level or pan is set. No `format`, no `foldMainMix`.
+- `Studio.cpp`: K1 and K2 in `tracksFor` and `addOutputTracks` (`mainLevelOf`, `mainPanOf`); the player's values in `Take` (read in `record`), in the journal and in `recover`; K3 in `finishRecording` and `recover` through `takeLevelFor`; `setMainGainOf` and the 50 ms refresh are gone; the test describe shows each track's `gainDb`, `pan`, `recordedDb`, `recordedPan` and `levelUntouched`. Nothing in `openFolder`.
+- `Timeline.h/.cpp`: `TrackState::mainGainL/R` and their two loads and four multiplications in `StudioMix::renderTrack` are gone. Nothing is added.
+- `Engine.h/.cpp`: `mainGains` is gone. `StudioTest.cpp`: the lines that read it (`trackGainLeft`, `trackGainRight`) are gone (this step's only lines there; V1 starts in that file after M1 is committed).
+- Tests: `Tests/track_main_level.py` became `Tests/track_kept_level.py`, with a band of its own and made-up songs (a track made at the player's level and pan; the player's fader moved afterwards changes the live sound and not the track; a dry track at 0 dB, centre; K3: untouched follows the next band take, touched does not, the pan alone is enough, automation, an overdub never moves; undo of the take puts the level back and redo takes it again; a take put back after a crash takes the journal's level; an older song opens at its own levels, is not moved by a take and gains no mark and no copy). No `Tests/song_migration.py`: there is no migration. `mixer_pan.py` and `mix_doubler.py`: the lines that expected a recorded track to follow are changed.
 - **Architect's real-time review** (section 4, R1) before M2 starts.
 
 **UX0. The shared parts the Studio needs.** ux-designer.
@@ -142,7 +145,7 @@ Each step builds in `build-drums`, runs its own tests once, and is committed on 
 **M2. A take: what stays live, one Record take, Stop.** audio-engine. Sections 1.2 and 1.3. After M1 and V0.
 - `Studio.h/.cpp`: `recordTarget()`, `recordTake()`; the playhead put back in `finishRecording`; the confirmation of 1.2.
 - `Arrange.h/.cpp`: `setTrackMix`; `locked()` unchanged for everything else.
-- Tests: new `Tests/studio_take.py`: during `record()` and during `recordBand()`, level, pan, mute and solo of a backing track change what the capture hears (ramped: no step larger than the tone's own), the take's files are whole (`dropped` 0, late blocks 0), arming, an effect, a song switch and undo are refused; the undo order after Stop; the target with nothing armed, with two armed, with someone left out; the playhead after Stop in the three cases; R of a band take's tracks out after Stop, an armed track still armed.
+- Tests: new `Tests/studio_take.py`: during `record()` and during `recordBand()`, level, pan, mute and solo of a backing track change what the capture hears (ramped: no step larger than the tone's own), the take's files are whole (`dropped` 0, late blocks 0), arming, an effect, a song switch and undo are refused; the undo order after Stop; the target with nothing armed, with two armed, with someone left out; the playhead after Stop in the three cases; R of a band take's tracks out after Stop, an armed track still armed; with a Studio track armed, `recordBand()` (what the Stage, the Mixes tab and the phone call) records the band and not that track, and `recordTake()` records that track.
 - **Architect's review** (R2).
 
 **V1. The frame.** studio-features (ux-designer's numbers: `05-studio.md` section 1, `06-studio-lower.md` section 1). After V0; in `StudioTest.cpp` after M1.
@@ -215,14 +218,14 @@ Each step builds in `build-drums`, runs its own tests once, and is committed on 
 - Tests: new `Tests/studio_empty.py`.
 
 **S. Shell and commands.** ux-designer. `Source/MainComponent.h/.cpp`. After V1, M2 and M5.
-- The menu bar's File, Edit, Track, Transport and View rows and the Studio's key map (`05-studio.md` section 13: M mutes the track, 0 mutes clips, 4 is Split, Cmd X / C / V, I, B, E, Shift X / E / D); the shell's recording state ("Take 4 · Band", "Electric solo, take 4") and **1 left out** beside the clock; Record take on the Stage and Mixes toolbars through `recordTake()` with its target; the colour choices on Settings > Appearance.
+- The menu bar's File, Edit, Track, Transport and View rows and the Studio's key map (`05-studio.md` section 13: M mutes the track, 0 mutes clips, 4 is Split, Cmd X / C / V, I, B, E, Shift X / E / D); the shell's recording state ("Take 4 · Band", "Electric solo, take 4") and **1 left out** beside the clock; Record take on the Stage and Mixes toolbars through `recordBand()`, always the band and with no target words (section 1.3; only the Studio's own button goes through `recordTake()`); the colour choices on Settings > Appearance.
 - Tests: new `Tests/studio_shell.py`; `stage_tab` and `mixer_tab` once (their Record take changed).
 
 ### Round 4 (the end)
 
 1. **beginner-advocate**: the built Studio from pictures of a test copy, against revision 2c. Read-only.
 2. **Fixes** by the step's owner; each reruns only its own test.
-3. **qa-tester, the full set, once:** every `Tests/studio_*.py` and `track_*.py`, `song_migration`, `nested_folders`, `plugin_effects`, `one_home`, `mixer_tab`, `mixer_shots`, `mixer_pan`, `mix_doubler`, `stage_tab`, `stage_shots`, `amp_band`; `--test-mix`; and, because M1 changed `StudioMix::renderTrack`, `track_kept_level`, `studio_take` and `track_effect_timing` under the thread sanitizer build (`build-studio-tsan` through `LIVEROOM_TEST_APP`; if that build cannot be made to run a test copy, say so and say what was run in its place). One muted test copy at a time. A simulated band session: three band takes with the balance changed between them, an overdub, a comp, an export with stems.
+3. **qa-tester, the full set, once:** every `Tests/studio_*.py` and `track_*.py`, `nested_folders`, `plugin_effects`, `one_home`, `mixer_tab`, `mixer_shots`, `mixer_pan`, `mix_doubler`, `stage_tab`, `stage_shots`, `amp_band`; `--test-mix`; and, because M1 changed `StudioMix::renderTrack`, `track_kept_level`, `studio_take` and `track_effect_timing` under the thread sanitizer build (`build-studio-tsan` through `LIVEROOM_TEST_APP`; if that build cannot be made to run a test copy, say so and say what was run in its place). One muted test copy at a time. A simulated band session: three band takes with the balance changed between them, an overdub, a comp, an export with stems.
 4. **Architect**: `docs/architecture.md` (sections 3 and 7), `docs/realtime-rules.md` (section 3's table) and `docs/redesign-status.md` brought up to what was built.
 
 ---
@@ -245,7 +248,7 @@ Each step builds in `build-drums`, runs its own tests once, and is committed on 
 
 | | Step | What is read |
 |---|---|---|
-| R1 | M1 | The removal in `StudioMix::renderTrack` (nothing else in the block may move; the ramp from `st.gainL/R` must still start right on the first block and after a flush). The migration: the fold's arithmetic, the copy, what an older build makes of the file. K3 in `finishRecording` and `recover` |
+| R1 | M1 | The removal in `StudioMix::renderTrack` (nothing else in the block may move; the ramp from `st.gainL/R` must still start right on the first block and after a flush). K1 in `tracksFor` and `addOutputTracks`; K3 in `finishRecording` and `recover` (`takeLevelFor`, `Project::takeLevel`, `levelUntouched`). No migration to read: it was dropped |
 | R2 | M2 | A snapshot swapped while taps capture; that `setTrackMix` is the only edit let through; autosave during a take against the journal. No audio-thread code is expected to change: if audio-engine finds it must, that change is reviewed before it is committed |
 | R3 | M3, M4, M5 | That "doubled", the Song master, the solo rule and the take heard alone all reach the audio thread only as an ordinary snapshot. The master at rest gives the same samples |
 | R4 | V3, V6 | One reader for each track's peak |
@@ -261,6 +264,7 @@ Not drawn, not built:
 - **Dragging a time range in an empty lane** (`05-studio.md` 5.2, zone 9, and Cmd T "at both ends"). It has no row in the status table and no model behind it (it is the Range tool's selection). The ux-designer is asked to mark it Left out, or to ask for it as a step of its own.
 - Paste into another song.
 - A level for each take (K3's cost).
+- Any migration of older songs (the owner's answer 2, section 1.1).
 - The live "played side alone" rule for a doubled recording through one output (1.4).
 - The centre for recorded tracks' pans while the Main mix plays from one output (1.1).
 - The phone: Record take's target words and anything else on the page (stage 5). `bandRecord` records the band, as now.
@@ -271,13 +275,20 @@ Not drawn, not built:
 - **Lane M is the narrow place:** five steps in a row through `Studio.cpp`. They are ordered so that what the first view steps need (M1, M2) comes first.
 - **Every picture test of the Studio changes.** The older ones (`studio_tracks`, `studio_text_fit`, `studio_effects_panel`, `one_home`'s Studio part) are brought up to date by the step that changes what they look at, not left for the end.
 - **K3 is a rule a user cannot see.** The inspector's "Recorded at" row is the only place it shows. The beginner-advocate should be asked about it by name.
-- **Migration runs on the band's real songs only after an install,** and cannot be tried on them before (their recordings are not to be read). The test song must therefore hold every case: automation, two pans, an absent player, a dry track in use, a song with no band folder.
+- **Older songs change balance** by whatever their players' Main mix faders said, since nothing is migrated (accepted by the owner: there are none to speak of).
 - **Not known until M2 is tried:** whether a snapshot swap during capture is as harmless as it reads.
 
 ## 7. Questions for the owner
 
+Answered 2026-12-13, except 4. Each keeps its question, so the reasoning stays on record.
+
 1. **A band's tracks follow the room from take to take until the Song mixer touches them (K3).** The simpler rule is "only when the track is first made", but then take 2 plays back with take 1's balance. Is K3 right?
+   - **Decided (owner, 2026-12-13): yes.** At each band take a wet track picks up the player's current Main mix level and pan again, as long as its level and pan are still the ones it last took. Once the Song mixer has touched the track, its own setting wins. Built in M1.
 2. **Existing dry tracks are given today's level too on migration,** so an unmuted one does not jump; only new dry tracks are at 0 dB, centre. The designer's reading (2c, point a) was the other way.
+   - **Decided (owner, 2026-12-13): no migration at all.** "There are no old songs, I don't care." The migration, the `.before-own-levels` copy and the fold are dropped. An older song opens with its tracks' own stored level and pan and nothing more. Dry tracks are made at 0 dB and the centre. MIDI tracks stay live. `format="2"` is not written: nothing needs it. Section 1.1 says what this means for a song from before.
 3. **Record take is one rule on every tab:** with a track left armed in the Studio, R on the Stage records that track and the button says "1 track". The other way is that the Stage and Mixes always record the band.
+   - **Decided (owner, 2026-12-13): the other way.** "Record from the stage should always record all armed members in the stage as a 'Full Band recording'. Added tracks from the studio should not be recorded with stage recording since they are not part of the band itself." R and Record take on the Stage, the Mixes tab and the phone always mean `recordBand()`, whatever is armed in the Studio; only the Studio's own Record take names a target and records the armed tracks. Section 1.3 is corrected; it is **M2's** to build (and step S's for the Stage and Mixes toolbars), not M1's.
 4. **Through one Main mix output a panned recording is up to 6 dB quieter.** Accept, or ask for the centre there (message-thread work, later).
+   - **Not answered yet.** Built as the plan had it: left as it is.
 5. **After the redesign is installed, going back to an older build plays migrated songs with the player's level applied twice.** A copy of each song as it was is kept beside it. Enough?
+   - **Falls away with the migration (answer 2):** nothing is migrated and no copy is kept. What is left of it: an older build plays a song recorded after M1 with the player's level applied twice, until the newer build is back (section 1.1).

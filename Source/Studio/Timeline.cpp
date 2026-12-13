@@ -1254,14 +1254,12 @@ bool StudioMix::renderTrack (const TrackPlan& track, const Timeline::Block& b, i
         FloatVectorOperations::copy (right, io.getReadPointer (effect.outs == 1 ? 0 : 1), n);
     }
 
-    // What was recorded was taken before the player's volume and pan in the main mix, so those are applied
-    // here: a take plays back with the balance and the placing the main mix has, like a MIDI track (which
-    // passes through the player's own volume stage). The track's own volume and pan are on top of it.
-    const auto mainGainL = st.mainGainL.load (std::memory_order_relaxed), mainGainR = st.mainGainR.load (std::memory_order_relaxed);
+    // The track's own volume and pan, and nothing else. (What was recorded was taken before the player's volume
+    // and pan in the main mix; a wet track is given those as its own when it is recorded, on the message thread,
+    // and does not follow the live mix afterwards. A MIDI track still does: it plays through the player's own
+    // volume stage.)
     float endL, endR;
     sideGains (track, b.pos + n, endL, endR);
-    endL *= mainGainL;
-    endR *= mainGainR;
 
     if (! b.rolling)
     {
@@ -1278,8 +1276,6 @@ bool StudioMix::renderTrack (const TrackPlan& track, const Timeline::Block& b, i
     else if (! st.primed || b.flush)
     {
         sideGains (track, b.pos, st.gainL, st.gainR);
-        st.gainL *= mainGainL;
-        st.gainR *= mainGainR;
         st.primed = true;
     }
 

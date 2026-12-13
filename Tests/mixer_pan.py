@@ -12,7 +12,8 @@
 #     volume; a mix that is too loud lights its own limiter and nobody else's; a mix (and the Main mix) on a single
 #     output ignores its pans and keeps them; pans and mutes are saved and loaded (session.xml, levels.xml), kept in
 #     scenes, copied by Copy mix from and put back by Undo copy, and come back with a saved player; a recorded track
-#     plays back with its player's Main mix pan.
+#     plays at its own pan and is not moved by its player's Main mix pan (docs/stage4-plan.md 1.1; the level and pan a
+#     wet track is made with: Tests/track_kept_level.py).
 #
 # Silent test copy, its own data folder (Tests/lr.py); never the real app. Set and read through `do engine ...`
 # (Source/Studio/StudioTest.cpp) and heard through the Studio's test capture ({mix: a player's id} for their mix).
@@ -294,7 +295,7 @@ try:
     run('do engine mainoutput %d' % stereo, 'wait 400'); m = heard()
     check('back on a stereo pair the Main mix pan is back: fully right (%s)' % show(m), m[0] < SILENT and is_level(m[1], TONE) and not dump()['mainMono'])
 
-    print('--- a recorded track plays back with its player\'s Main mix pan')
+    print('--- a recorded track plays at its own pan: its player\'s Main mix pan does not move it')
     lr.studio('signal', member=S, mode='off', period=1, delay=0, wait=0.3)
     clip = lr.WORK + '/pan-tone.wav'; w = wave.open(clip, 'wb'); w.setnchannels(1); w.setsampwidth(3); w.setframerate(SR)
     w.writeframes(b''.join(struct.pack('<i', int(8388607 * TONE * math.sin(2 * math.pi * 300 * i / SR)))[:3] for i in range(SR * 3))); w.close()
@@ -304,13 +305,15 @@ try:
     engine('pan %d 0' % S); time.sleep(0.3); m = heard(rolling=True)
     check('at the centre the take plays at its level on both sides (%s)' % show(m), is_level(m[0], TONE, 0.3) and is_level(m[1], TONE, 0.3))
     engine('pan %d -1' % S); time.sleep(0.3); m = heard(rolling=True)
-    check('its player fully left in the Main mix: the take plays on the left only (%s)' % show(m), is_level(m[0], TONE, 0.3) and m[1] < SILENT)
+    check('its player fully left in the Main mix: the take still plays on both sides (%s)' % show(m), is_level(m[0], TONE, 0.3) and is_level(m[1], TONE, 0.3))
     engine('pan %d 0.5' % S); time.sleep(0.3); m = heard(rolling=True)
-    check('half right: the left at half (%s)' % show(m), is_level(m[0], TONE * 0.5, 0.3) and is_level(m[1], TONE, 0.3))
+    check('its player half right: the same (%s)' % show(m), is_level(m[0], TONE, 0.3) and is_level(m[1], TONE, 0.3))
     lr.studio('set', track=t['id'], name='pan', value=-1.0, wait=0.3); engine('pan %d 1' % S); time.sleep(0.3); m = heard(rolling=True)
-    check('the track\'s own pan is on top of it: track left and player right leaves nothing (%s)' % show(m), m[0] < SILENT and m[1] < SILENT)
+    check('the track\'s own pan places it, alone: track left and its player right in the room, the take is on the left only (%s)' % show(m), is_level(m[0], TONE, 0.3) and m[1] < SILENT)
+    lr.studio('set', track=t['id'], name='pan', value=0.5, wait=0.3); m = heard(rolling=True)
+    check('the track half right: the left at half (%s)' % show(m), is_level(m[0], TONE * 0.5, 0.3) and is_level(m[1], TONE, 0.3))
     lr.studio('set', track=t['id'], name='pan', value=0.0, wait=0.3); lr.studio('set', track=t['id'], name='member', value='', wait=0.4); m = heard(rolling=True)
-    check('a track of no one is not panned by anyone (%s)' % show(m), is_level(m[0], TONE, 0.3) and is_level(m[1], TONE, 0.3))
+    check('a track of no one plays the same (%s)' % show(m), is_level(m[0], TONE, 0.3) and is_level(m[1], TONE, 0.3))
     lr.studio('set', track=t['id'], name='mute', value=True, wait=0.3)
     engine('pan %d 0' % S, 'sendpan %d %d 0' % (B, S)); tone()
 

@@ -247,7 +247,8 @@ try:
     c = channel(d, S)
     check('the Main mix (a pair): the pan kept and not used, both sides at the volume, the played side not on',
           near(c['pan'], -0.6) and near(c['gainLeft'], 1) and near(c['gainRight'], 1) and not c['mainPlayedSide'], c)
-    check('its recorded tracks would still follow the stored pan (1, 0.4)', near(c['trackGainLeft'], 1) and near(c['trackGainRight'], 0.4), c)
+    # (A recorded track no longer follows the player at all: a wet track is made with the stored pan, the -0.6 read
+    #  just above, as its own. Tests/track_kept_level.py.)
     check('no other channel\'s gains moved', all(near(send(d, o, i)['gainLeft'], 1) and near(send(d, o, i)['gainRight'], 1) for o in (S, B, C) for i in (B, C, N)))
     b = heard(B); c1 = heard(C); m = heard()
     check('doubled, B hears both sides equal (%s)' % show(b), is_level(b[0], TONE) and is_level(b[1], TONE))

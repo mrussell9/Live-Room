@@ -28,6 +28,12 @@
                                       into the mix too, as it was recorded, to be built on with effects
                                (a "midi" track always plays through its member's instrument plugin)
                  gainDb, pan (-1..1), mute, solo, armed, height
+                 recordedDb, recordedPan    a wet track with a player, and a track of one output pair of their
+                               plugin: the player's Main mix level and pan this track last took. It is made with
+                               them as its own gainDb and pan, takes them again at a take for as long as its own
+                               are still these (see levelUntouched), and plays at its own gainDb and pan alone:
+                               nothing is worked out from these two. Absent on every other track, and on a track
+                               from before they were kept, which is then never moved by a take.
           CLIP   id, name, start, length,
                  file          audio: the recording's file name inside media/
                  offset        audio: where in that file the clip begins. midi: how much of its own start is trimmed
@@ -68,7 +74,7 @@ namespace ids
     STUDIO_ID (parent) STUDIO_ID (open) STUDIO_ID (BANDTAKE) STUDIO_ID (pass) STUDIO_ID (when)
     STUDIO_ID (FX) STUDIO_ID (plugin) STUDIO_ID (state) STUDIO_ID (bypass)
     STUDIO_ID (bus) STUDIO_ID (master) STUDIO_ID (output) STUDIO_ID (SEND) STUDIO_ID (to)
-    STUDIO_ID (pluginOut)
+    STUDIO_ID (pluginOut) STUDIO_ID (recordedDb) STUDIO_ID (recordedPan)
     #undef STUDIO_ID
 }
 
@@ -121,6 +127,9 @@ public:
         or mute; a marker's name or t. Anything
         that has its own function below (a clip's start, length, offset, fades, take...) is refused here, as is
         any property the node doesn't have. Returns false if refused.
+        A track's recordedDb and recordedPan are refused too, and setting gainDb or pan leaves them as they are:
+        that is how a track whose level or pan was changed here is told from one that still has what it took
+        (takeLevel, levelUntouched).
     */
     bool set (const ValueTree& node, const Identifier& property, const var& value);
 
@@ -181,6 +190,23 @@ public:
     ValueTree addOutputTrack (const String& name, const String& memberUid, int pair, int atIndex = -1);
     Array<ValueTree> outputTracksFor (const String& memberUid) const;
     Array<ValueTree> foldersAbove (const ValueTree& track) const;            // the folder it is in, the one that is in, ... outermost last
+
+    // ---- the level a recording took. What is recorded is taken before the player's Main mix level and pan, so a
+    //      wet track (and a track of one output pair) is given them as its OWN level and pan when it is made, and
+    //      plays at its own alone from then on: a level moved on the Mixes tab, the Stage or a phone afterwards
+    //      changes the live sound and not the song. `recordedDb` and `recordedPan` keep what was taken, to be read
+    //      (the inspector's "Recorded at ...") and to tell whether the Studio has changed the track since.
+    //      A dry track, a MIDI track, a bus and a track of no one never take a level.
+    bool takesLevel (const ValueTree& track) const;                          // an audio track that is wet (or one output pair), not a bus
+    bool takeLevel (const ValueTree& track, double db, double pan);          // gainDb, pan, recordedDb and recordedPan together, undoably; false if it is not such a track
+    bool hasRecordedLevel (const ValueTree& track) const;
+    double recordedDb (const ValueTree& track) const;                        // 0 if it has none
+    double recordedPan (const ValueTree& track) const;
+    /** True while the track's own level and pan are still the ones it last took and it has no level or pan
+        automation: a take may then give it the player's level and pan again. False once either was changed in
+        the Studio, and for a track that never took any.
+    */
+    bool levelUntouched (const ValueTree& track) const;
 
     // ---- band takes. Clips recorded in one pass of "record the band" share `pass` (an id) on each CLIP, and the
     //      project keeps a BANDTAKE child per pass: id, name ("Take 3"), start, length, when (ISO date and time).

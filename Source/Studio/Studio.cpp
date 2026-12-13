@@ -1082,7 +1082,6 @@ struct Studio::Impl final : private ValueTree::Listener,
                 state = std::make_shared<TrackState>();
 
             plan.state = state;
-            setMainGainOf (track, *state);
             state->latency.store (effectLatencyOf (track));
 
             if (plan.kind != TrackPlan::Kind::midi && ! effectsHeld)
@@ -1374,6 +1373,20 @@ struct Studio::Impl final : private ValueTree::Listener,
         return {};
     }
 
+    /** A player's Main mix level and pan, as a track takes them (docs/stage4-plan.md 1.1, K1): the level and the
+        STORED pan, never the centre the engine uses while the Main mix plays from one output or the amp is doubled.
+        The bottom of the Main mix's fader is silence there (Engine::mainSides: -60 dB and under), so it is the
+        track's silence too (the project keeps it at its own lowest level).
+        Message thread only (reads Member).
+    */
+    static double mainLevelOf (const Member& m)   { return m.gainDb <= -60.0f ? -1000.0 : (double) m.gainDb; }
+    static double mainPanOf (const Member& m)     { return (double) m.pan; }
+
+    /** Makes a member's two tracks where they are missing. The wet track is made at the player's Main mix level and
+        pan as they are now, which are its own from then on (K1); the second, dry or MIDI, at 0 dB and the centre
+        (K2: the dry track is the plain input; a MIDI track's level is not used, it plays through the player's
+        own volume stage and so goes on following the Main mix).
+    */
     Array<ValueTree> tracksFor (int memberId, bool forBand = false)
     {
         auto* m = engine.find (memberId);
@@ -1394,7 +1407,10 @@ struct Studio::Impl final : private ValueTree::Listener,
                 project.beginEdit ("Add tracks for " + name);
 
             if (! wet.isValid())
+            {
                 wet = project.addTrack (name, "audio", m->uid, "wet");
+                project.takeLevel (wet, mainLevelOf (*m), mainPanOf (*m));
+            }
 
             if (! second.isValid())
             {
@@ -1490,6 +1506,8 @@ struct Studio::Impl final : private ValueTree::Listener,
             if (! track.isValid())
                 continue;
 
+            project.takeLevel (track, mainLevelOf (*m), mainPanOf (*m));   // (K1, as the member's wet track)
+
             if (project.folderOf (track) != folder)
                 project.setParent (track, folder);
 
@@ -1510,6 +1528,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         int pluginOut = 0;                     // an output pair of the member's plugin (from 1), or 0: their whole sound
         TrackPlan::Kind kind = TrackPlan::Kind::wet;
         int64 shift = 0;                       // how many samples (see LATENCY) the file runs ahead of the timeline
+        double mainDb = 0.0, mainPan = 0.0;    // wet (and an output pair): the player's Main mix level and pan when the take began (see takeLevelFor)
         File file;
         std::unique_ptr<CaptureSink> sink;
         std::unique_ptr<MidiSink> midi;
@@ -1702,6 +1721,28 @@ struct Studio::Impl final : private ValueTree::Listener,
         int prepared = 0;                      // ...and how many changes recordBand made getting the tracks ready
     };
 
+    /** Whether a take about to be laid on this wet track (or an output pair's) gives the track the player's Main
+        mix level and pan as they were when the take began (docs/stage4-plan.md 1.1, K3). Asked BEFORE the clip is
+        laid; the level is then taken with Project::takeLevel inside the take's own undo step, so undoing the take
+        puts the level back.
+          - A track made for this take (its own had gone) is made at them, like any new wet track.
+          - Otherwise only while the Studio has not changed the track's level or pan since it last took them
+            (Project::levelUntouched), and, for anything but a band take, only if the track held no clip before:
+            an overdub or a punch never moves the level of what is already on the track.
+        A track whose level or pan was changed in the Studio is the Studio's and is never moved by a take; so is a
+        track from before levels were taken (it has no recordedDb).
+    */
+    bool takeLevelFor (const ValueTree& track, bool madeForThisTake, bool bandTake) const
+    {
+        if (madeForThisTake)
+            return true;
+
+        if (! project.levelUntouched (track))
+            return false;
+
+        return bandTake || ! track.getChildWithName (ids::CLIP).isValid();
+    }
+
     File journalFile() const   { return project.folder().getChildFile ("recording.xml"); }
 
     /** Notes what is being recorded and where it belongs, so it can be put on the timeline if the app dies. */
@@ -1723,6 +1764,12 @@ struct Studio::Impl final : private ValueTree::Listener,
             e->setAttribute ("kind", take->trackKind);
             e->setAttribute ("source", take->trackSource);
             e->setAttribute ("member", take->memberUid);
+
+            if (take->kind == TrackPlan::Kind::wet)   // (what takeLevelFor needs if this take is put back after a crash)
+            {
+                e->setAttribute ("mainDb", take->mainDb);
+                e->setAttribute ("mainPan", take->mainPan);
+            }
 
             if (take->sink != nullptr)   e->setAttribute ("file", take->file.getFileName());
             else                         e->setAttribute ("midi", take->midiFile.getFileName());
@@ -1767,17 +1814,21 @@ struct Studio::Impl final : private ValueTree::Listener,
         laidForBand.clear();
 
         // The take's track, made again if it isn't in the project (it was added after the project was last saved).
-        const auto trackOf = [this] (const XmlElement& e)
+        const auto trackOf = [this] (const XmlElement& e, bool& madeAgain)
         {
             auto track = project.trackWithId (e.getIntAttribute ("track"));
+            madeAgain = false;
 
             if (! track.isValid() && e.hasAttribute ("kind"))
             {
                 track = memberTrack (e.getStringAttribute ("member"), e.getStringAttribute ("kind"), e.getStringAttribute ("source"), layingBand);
 
                 if (! track.isValid())
+                {
                     track = project.addTrack (e.getStringAttribute ("name"), e.getStringAttribute ("kind"),
                                               e.getStringAttribute ("member"), e.getStringAttribute ("source"));
+                    madeAgain = track.isValid();
+                }
             }
 
             if (track.isValid() && layingBand)   // a band take's tracks belong in the band's folder
@@ -1805,12 +1856,20 @@ struct Studio::Impl final : private ValueTree::Listener,
                 continue;
             }
 
-            if (const auto track = trackOf (*e); track.isValid() && frames > shift)
+            auto madeAgain = false;
+
+            if (const auto track = trackOf (*e, madeAgain); track.isValid() && frames > shift)
             {
+                // (the player's level and pan as the journal has them from the take's start: the same the take
+                //  would have given its track had it ended in good order. A journal from before they were kept has none.)
+                const auto takesLevel = e->hasAttribute ("mainDb") && takeLevelFor (track, madeAgain, band);
                 const auto length = frames - shift;
                 end = jmax (end, start + length);
-                layTake (track, start, start + length, start, start + length, 0,
-                         [&] { return project.addAudioClip (track, name, start, length, shift); });
+                const auto laid = layTake (track, start, start + length, start, start + length, 0,
+                                           [&] { return project.addAudioClip (track, name, start, length, shift); });
+
+                if (laid.isValid() && takesLevel)
+                    project.takeLevel (track, e->getDoubleAttribute ("mainDb"), e->getDoubleAttribute ("mainPan"));
             }
         }
 
@@ -1835,7 +1894,9 @@ struct Studio::Impl final : private ValueTree::Listener,
             if (events.empty())
                 continue;
 
-            if (const auto track = trackOf (*e); track.isValid())
+            auto madeAgain = false;
+
+            if (const auto track = trackOf (*e, madeAgain); track.isValid())
             {
                 const auto to = jmax (end, start + events.back().at - shift + (int64) (project.sampleRate() * 0.5));
                 layMidi (track, start, to, start, to, events, shift);
@@ -2218,6 +2279,8 @@ struct Studio::Impl final : private ValueTree::Listener,
             const auto midi = textOf (track, ids::kind) == "midi";
             take->kind = midi ? TrackPlan::Kind::midi : textOf (track, ids::source) == "dry" ? TrackPlan::Kind::dry : TrackPlan::Kind::wet;
             take->pluginOut = project.pluginOutOf (track);
+            take->mainDb = mainLevelOf (*m);
+            take->mainPan = mainPanOf (*m);
 
             if (midi)
             {
@@ -2652,15 +2715,22 @@ struct Studio::Impl final : private ValueTree::Listener,
                 // track has gone (removed, or undone away), it is made again; a band take's track that was
                 // moved out of the band's folder is put back in it.
                 auto track = project.trackWithId (take->trackId);
+                auto madeAgain = false;
 
                 if (! track.isValid() && take->pluginOut > 0)
+                {
                     track = project.addOutputTrack (take->trackName, take->memberUid, take->pluginOut);
+                    madeAgain = track.isValid();
+                }
 
                 if (! track.isValid())
                     track = memberTrack (take->memberUid, take->trackKind, take->trackSource, rec->band);
 
                 if (! track.isValid())
+                {
                     track = project.addTrack (take->trackName, take->trackKind, take->memberUid, take->trackSource);
+                    madeAgain = track.isValid();
+                }
 
                 if (! track.isValid())
                     continue;
@@ -2675,10 +2745,18 @@ struct Studio::Impl final : private ValueTree::Listener,
                     if (length <= 0)
                         continue;
 
+                    // (K3: a wet track the Studio has not changed takes the player's Main mix level and pan again,
+                    //  as they were when this take began; decided before the clip is laid, taken once it is)
+                    const auto takesLevel = take->kind == TrackPlan::Kind::wet && takeLevelFor (track, madeAgain, rec->band);
                     const auto name = take->file.getFileName();
                     const auto offset = take->shift;
-                    anything = layTake (track, from, from + length, heardFrom, jmin (heardTo, from + length), rec->handles,
-                                        [&] { return project.addAudioClip (track, name, from, length, offset); }).isValid() || anything;
+                    const auto laid = layTake (track, from, from + length, heardFrom, jmin (heardTo, from + length), rec->handles,
+                                               [&] { return project.addAudioClip (track, name, from, length, offset); }).isValid();
+
+                    if (laid && takesLevel)
+                        project.takeLevel (track, take->mainDb, take->mainPan);
+
+                    anything = laid || anything;
                 }
                 else if (! take->events.empty())
                 {
@@ -3032,19 +3110,6 @@ struct Studio::Impl final : private ValueTree::Listener,
         return total;
     }
 
-    /** A recorded track plays at its player's Main mix volume and pan, as they are now (a track of no one: at its own alone). */
-    void setMainGainOf (const ValueTree& track, TrackState& state)
-    {
-        auto left = 1.0f, right = 1.0f;
-
-        if (textOf (track, ids::kind) == "audio")
-            if (auto* m = memberWithUid (textOf (track, ids::member)))
-                engine.mainGains (*m, left, right);
-
-        state.mainGainL.store (left, std::memory_order_relaxed);
-        state.mainGainR.store (right, std::memory_order_relaxed);
-    }
-
     void timerCallback() override
     {
         const auto now = Time::getMillisecondCounter();
@@ -3069,13 +3134,11 @@ struct Studio::Impl final : private ValueTree::Listener,
                 }
         }
 
-        for (const auto& track : project.tree)   // (a volume moved on the Stage or a phone is followed at once)
+        // (Nothing here copies a player's Main mix volume or pan into the song: a recorded track plays at its own.)
+        for (const auto& track : project.tree)
             if (track.hasType (ids::TRACK))
                 if (const auto found = trackStates.find ((int) intOf (track, ids::id)); found != trackStates.end())
-                {
-                    setMainGainOf (track, *found->second);
                     found->second->latency.store (effectLatencyOf (track));   // (a plugin can change its own delay as it is set)
-                }
 
         if (exporting == nullptr)
             timeline.graphLatency.store (engine.audioGraph().getLatencySamples());
@@ -3335,6 +3398,16 @@ struct Studio::Impl final : private ValueTree::Listener,
             set (t, "armed", flagOf (track, ids::armed));
             set (t, "mute", flagOf (track, ids::mute));
             set (t, "solo", flagOf (track, ids::solo));
+            set (t, "gainDb", (double) track.getProperty (ids::gainDb, 0.0));
+            set (t, "pan", (double) track.getProperty (ids::pan, 0.0));
+
+            if (project.hasRecordedLevel (track))   // (the player's Main mix level and pan it last took: wet tracks only)
+            {
+                set (t, "recordedDb", project.recordedDb (track));
+                set (t, "recordedPan", project.recordedPan (track));
+            }
+
+            set (t, "levelUntouched", project.levelUntouched (track));
             set (t, "level", trackStates.count (id) != 0 ? trackStates[id]->peak.load() : 0.0f);   // (a look: the screen's meters empty it)
 
             Array<var> clips;

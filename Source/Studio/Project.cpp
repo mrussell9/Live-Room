@@ -1112,6 +1112,7 @@ bool Project::set (const ValueTree& nodeToChange, const Identifier& property, co
             return true;
         }
 
+        // (recordedDb and recordedPan are not set here, and gainDb and pan above leave them alone: see takeLevel)
         // Only an audio track is wet or dry.
         if (property == ids::source && ! isMidiTrack (node) && (value == var ("wet") || value == var ("dry")) && value.isString())
         {
@@ -1864,6 +1865,54 @@ Array<ValueTree> Project::outputTracksFor (const String& memberUid) const
             found.add (child);
 
     return found;
+}
+
+//==============================================================================
+// The level a recording took (see Project.h). Read as numbers whatever the tree holds: a project read from a file
+// holds text.
+bool Project::takesLevel (const ValueTree& track) const
+{
+    return isTrackOf (tree, track) && textOf (track, ids::kind) == "audio" && ! boolOf (track, ids::bus)
+        && sensibleSource ("audio", textOf (track, ids::source)) == "wet" && textOf (track, ids::member).isNotEmpty();
+}
+
+bool Project::takeLevel (const ValueTree& trackToSet, double db, double pan)
+{
+    if (! takesLevel (trackToSet) || ! std::isfinite (db) || ! std::isfinite (pan))
+        return false;
+
+    auto track = trackToSet;
+    const var level (jlimit (minGainDb, maxGainDb, db)), place (jlimit (-1.0, 1.0, pan));
+    track.setProperty (ids::gainDb, level, &undo);
+    track.setProperty (ids::pan, place, &undo);
+    track.setProperty (ids::recordedDb, level, &undo);
+    track.setProperty (ids::recordedPan, place, &undo);
+    return true;
+}
+
+bool Project::hasRecordedLevel (const ValueTree& track) const
+{
+    const auto missing = std::numeric_limits<double>::quiet_NaN();
+    return takesLevel (track) && std::isfinite (numberOf (track, ids::recordedDb, missing)) && std::isfinite (numberOf (track, ids::recordedPan, missing));
+}
+
+double Project::recordedDb (const ValueTree& track) const    { return hasRecordedLevel (track) ? jlimit (minGainDb, maxGainDb, numberOf (track, ids::recordedDb, 0.0)) : 0.0; }
+double Project::recordedPan (const ValueTree& track) const   { return hasRecordedLevel (track) ? jlimit (-1.0, 1.0, numberOf (track, ids::recordedPan, 0.0)) : 0.0; }
+
+bool Project::levelUntouched (const ValueTree& track) const
+{
+    if (! hasRecordedLevel (track))
+        return false;
+
+    // (far finer than any fader or typed value moves by, and wide enough for a number that has been to a file and back)
+    if (std::abs (numberOf (track, ids::gainDb, 0.0) - recordedDb (track)) > 1.0e-3 || std::abs (numberOf (track, ids::pan, 0.0) - recordedPan (track)) > 1.0e-4)
+        return false;
+
+    for (const auto& child : track)
+        if (child.hasType (ids::AUTOMATION) && child.getNumChildren() > 0)   // (a lane with no point in it changes nothing)
+            return false;
+
+    return true;
 }
 
 ValueTree Project::trackFor (const String& memberUid, const String& kind, const String& source) const

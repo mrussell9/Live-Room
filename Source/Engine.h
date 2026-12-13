@@ -942,11 +942,11 @@ public:
     void setPan (Member&, float pan);
     bool mainIsMono() const              { return mainOutput >= 0 && ! isStereoOutput (mainOutput); }
 
-    /** The Main mix gain of each side of an instrument as it is now: its volume times its pan (centre when the
-        Main mix plays from a single output). At the centre both are exactly the volume's own gain. This is the
-        stored pan, which the instrument's recorded tracks follow whether or not it is doubled now. */
-    void mainGains (const Member&, float& left, float& right) const;
-    /** The same for the live channel, as its volume stage is handed it: the centre while the channel is doubled. */
+    /** The Main mix gain of each side of an instrument's live channel as it is now, as its volume stage is handed
+        it: its volume times its pan (the centre when the Main mix plays from a single output, and while the
+        channel is doubled). At the centre both are exactly the volume's own gain.
+        (A recorded track does not follow these: a wet track is given the player's volume and stored pan as its
+        own when it is recorded, Studio.cpp, and plays at its own from then on.) */
     void liveMainGains (const Member&, float& left, float& right) const;
     static void mainSides (float gainDb, float pan, bool monoOutput, float& left, float& right, bool doubled = false) noexcept;
 

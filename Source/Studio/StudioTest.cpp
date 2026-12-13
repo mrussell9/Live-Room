@@ -755,9 +755,8 @@ private:
 
             for (auto* m : engine.members)
             {
-                float left = 0.0f, right = 0.0f, trackLeft = 0.0f, trackRight = 0.0f;
+                float left = 0.0f, right = 0.0f;
                 engine.liveMainGains (*m, left, right);
-                engine.mainGains (*m, trackLeft, trackRight);
                 auto* o = new DynamicObject();
                 o->setProperty ("id", m->id);
                 o->setProperty ("owner", m->ownerId);
@@ -768,8 +767,6 @@ private:
                 o->setProperty ("pan", engine.pan (*m));
                 o->setProperty ("gainLeft", left);        // (what the volume stage was handed for each side)
                 o->setProperty ("gainRight", right);
-                o->setProperty ("trackGainLeft", trackLeft);     // (what its recorded tracks follow: the stored pan, doubled or not)
-                o->setProperty ("trackGainRight", trackRight);
                 o->setProperty ("doubled", engine.isDoubled (*m));
                 o->setProperty ("doubledPushed", m->doubled);    // (as the gains last pushed were worked out)
                 o->setProperty ("mainPlayedSide", m->gainNode != nullptr && static_cast<GainProcessor*> (m->gainNode->getProcessor())->mainPlaysPlayedSide());

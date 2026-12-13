@@ -2606,11 +2606,6 @@ void Engine::mainSides (float gainDb, float pan, bool monoOutput, float& left, f
     right *= gain;
 }
 
-void Engine::mainGains (const Member& m, float& left, float& right) const
-{
-    mainSides (m.gainDb, m.pan, mainIsMono(), left, right);
-}
-
 void Engine::liveMainGains (const Member& m, float& left, float& right) const
 {
     mainSides (m.gainDb, m.pan, mainIsMono(), left, right, isDoubled (m));
