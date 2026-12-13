@@ -147,8 +147,8 @@ def main():
     check('the Boost\'s knobs were moved with the Boost on', k['each'][0] == 'Boost', k['each'][0]); k['each'] = k['each'][1:]
     for e in k['each']:
         check('%-12s to its top, its bottom and back: no step larger than 1.5 times the steady sound\'s' % e['name'], e['worstStepRatio'] <= 1.5, 'worst %.2f times, loudest %.3f' % (e['worstStepRatio'], e['loudest']))
-    check('thirty settings (the amp\'s fifteen and the pedal board\'s pool of fifteen), Input level the first, Transpose after Output level, each a number all the way',
-          len(k['each']) == 30 and k['each'][0]['name'] == 'Input level' and [e['name'] for e in k['each']][3:5] == ['Output level', 'Transpose'] and k['eachFinite'], len(k['each']))
+    check('thirty-two settings (the amp\'s seventeen and the pedal board\'s pool of fifteen), Input level the first, Transpose after Output level, each a number all the way',
+          len(k['each']) == 32 and k['each'][0]['name'] == 'Input level' and [e['name'] for e in k['each']][3:5] == ['Output level', 'Transpose'] and k['eachFinite'], len(k['each']))
     g = r['gate']
     check('the gate shuts out a tone 10 dB under where it opens, and switched off lets it through', g['switch'] == 'Gate on' and g['rmsShut'] * 30 < g['rmsOpen'], 'rms %.2e shut, %.2e open' % (g['rmsShut'], g['rmsOpen']))
     say('     all at once: largest step %.4f (steady tone %.4f, loudest moment %.3f)' % (k['stepDuring'], steady, k['peakDuring']))
@@ -272,7 +272,7 @@ def main():
               (t['id'], t['group'], t['index'], t['lowest'], t['highest'], t['steps'], t['discrete'], t['startsAt'], t['unit']))
           # (it can be automated, as every setting of the amp: a scene and a phone set it through the same door)
         check('it reads "-12", "-2", "0", "+2", "+12", and "+7" and "-3" are read back', t['texts'] == ['-12', '-2', '0', '+2', '+12'] and t['plusSevenRead'] == 7 and t['minusThreeRead'] == -3, t['texts'])
-        check('thirty settings with the board\'s pool: `input` still the first, `cabOn` still the last', (t['count'], t['firstId'], t['lastId']) == (30, 'input', 'cabOn'), (t['count'], t['firstId'], t['lastId']))
+        check('thirty-two settings with the board\'s pool and the Doubler\'s two: `input` still the first, `cabOn` still the last', (t['count'], t['firstId'], t['lastId']) == (32, 'input', 'cabOn'), (t['count'], t['firstId'], t['lastId']))
         check('a phone\'s pick of the eleventh of 25 (10/24) is -2; a value between two semitones is the nearer whole one', t['pickedTen'] == -2 and t['between'] == -2, (t['pickedTen'], t['between']))
         check('back at 0 after it has been on (set through the host, no fresh start), a second from rest is section 11\'s print from before the Input knob',
               t['printAfterOn'] == BEFORE_INPUT['plain'] and t['zeroThroughTheHost'] == 0 and t['delayWhileOn'] > 16 and t['delayBackAtZero'] == 0,
@@ -327,6 +327,7 @@ def main():
     p = r.get('pedals')
     check('the pedal part ran', p is not None)
     if p is not None: pedals(p)
+    doubler_part(r)
 
 def pedals(p):
     a = p['adds']
@@ -351,9 +352,9 @@ def pedals(p):
     say('    the parameters')
     q = p['parameters']; ids = q['ids'].split(',')
     pool = ['p%d%s' % (n, k) for n in (1, 2, 3) for k in ('On', 'Drive', 'Tone', 'Blend', 'Level')]
-    check('thirty: `input` first, `cabOn` last, the Boost\'s three then the pool\'s fifteen (p1On ... p3Level) between Transpose and Gain',
-          q['count'] == 30 and ids[0] == 'input' and ids[-1] == 'cabOn' and ids[5:8] == ['boostOn', 'drive', 'tight'] and ids[8:23] == pool and ids[4] == 'transpose' and ids[23] == 'gain', q['ids'])
-    check('with the board every amp starts with, the pool is hidden (not automatable: the phones\' list leaves it out) and the amp\'s own fifteen are shown',
+    check('thirty-two: `input` first, `cabOn` last, the Doubler\'s two after Transpose, then the Boost\'s three and the pool\'s fifteen (p1On ... p3Level) before Gain',
+          q['count'] == 32 and ids[0] == 'input' and ids[-1] == 'cabOn' and ids[4:7] == ['transpose', 'doubler', 'doublerSpread'] and ids[7:10] == ['boostOn', 'drive', 'tight'] and ids[10:25] == pool and ids[25] == 'gain', q['ids'])
+    check('with the board every amp starts with, the pool is hidden (not automatable: the phones\' list leaves it out) and the amp\'s own seventeen are shown',
           q['shownAtStart'].split(',') == [i for i in ids if i not in pool], q['shownAtStart'])
     check('the Boost\'s three are in a group of their own, "Pedals / Boost"; an empty place is "Pedals / Pedal 1"', q['boostGroup'] == 'Pedals / Boost' and q['emptyGroup'] == 'Pedals / Pedal 1', (q['boostGroup'], q['emptyGroup']))
     check('a pedal put on the board by a person: playing, on, its knobs at rest (5, 5, 5), in the first place, under its own name',
@@ -557,6 +558,109 @@ def pedals(p):
     check('through all of that no bad block, and whole at the start the amp had nothing to say and a level that stood still', v['soundBadBlocks'] == 0 and v['soundWholeStatus'] == '' and v['soundWholeSteady'],
           (v['soundBadBlocks'], v['soundWholeStatus'], v['soundWholeSteady']))
     check('at the end of it all no model is left alive', p['modelsAliveAtTheEnd'] == 0, p['modelsAliveAtTheEnd'])
+
+def doubler_part(r):
+    say('\n14. The Doubler (docs/nam-plan.md 5e, step D3)')
+    d = r.get('doubler')
+    check('the Doubler part ran', d is not None)
+    if d is None: return
+    check('the amps for this arrived', d['arrived'])
+    b = d['bus']
+    check('the bus: one channel in, two out, and the description says so; that layout and no other', (b['ins'], b['outs'], b['describedIns'], b['describedOuts']) == (1, 2, 1, 2) and b['monoToStereo'] and not b['monoToMono'] and not b['stereoToStereo'],
+          (b['ins'], b['outs'], b['describedIns'], b['describedOuts'], b['monoToStereo'], b['monoToMono'], b['stereoToStereo']))
+    check('a block handed over with one channel still plays, the same samples as the left of two; the second channel, handed over holding anything, is written whole; latency 0',
+          b['oneChannelPlays'] and b['secondChannelWritten'] and b['latency'] == 0, (b['oneChannelPlays'], b['secondChannelWritten'], b['latency']))
+    q = d['parameters']; ids = q['ids'].split(',')
+    check('the parameters: `doubler` and `doublerSpread`, in Levels straight after `transpose`; `input` first, `cabOn` last; thirty-two in all',
+          q['there'] and ids[4:7] == ['transpose', 'doubler', 'doublerSpread'] and q['groups'] == 'Levels,Levels,Levels' and ids[0] == 'input' and ids[-1] == 'cabOn' and q['count'] == 32, (q['groups'], ids[:8]))
+    check('shown as "Doubler", a switch, off at the start, and "Doubler spread", a knob of 5 to 20 ms that starts at 6',
+          q['names'] == 'Doubler,Doubler spread' and q['switchIsASwitch'] and q['switchAtStart'] == 0 and q['switchDefault'] == 0 and (q['knobLeast'], q['knobMost']) == (5, 20) and abs(q['knobAtStart'] - 6) < 1e-6 and abs(q['knobDefault'] - 6) < 1e-6,
+          (q['names'], q['knobLeast'], q['knobMost'], q['knobAtStart'], q['knobDefault']))
+    check('the knob reads as a time ("6 ms", "11.5 ms", "6.25 ms": hundredths), and "12 ms" and "7.5" are read back', (q['textAtStart'], q['textAtElevenAndAHalf'], q['textInHundredths'], q['knobLabel']) == ('6 ms', '11.5 ms', '6.25 ms', 'ms')
+          and abs(q['hundredths'] - 6.25) < 1e-5 and abs(q['fromText'] - 12) < 1e-5 and abs(q['fromTextBare'] - 7.5) < 1e-5, (q['textAtStart'], q['textAtElevenAndAHalf'], q['textInHundredths'], q['fromText'], q['fromTextBare']))
+    check('asked for 3 ms it gives 5, asked for 60 it gives 20; doubled() reads the switch', q['askedForThree'] == 5 and q['askedForSixty'] == 20 and q['doubledReadsTheSwitch'] and q['doubledWhenOn'], (q['askedForThree'], q['askedForSixty']))
+    t = d['told']
+    check('the engine is told when the switch changes and only then: on (1), on again with the knob turned (1), the same settings handed back (1), another amp switched on by a scene (2), off (3)',
+          (t['on'], t['onAgain'], t['sameSettings'], t['byAScene'], t['off']) == (1, 1, 1, 2, 3) and t['otherIsDoubled'] and t['offReads'], (t['on'], t['onAgain'], t['sameSettings'], t['byAScene'], t['off']))
+    s = d['settings']
+    check('the settings: neither is written at its start; on at 12 ms both are, after `output` and before `boostOn`, and come back the same bytes', s['notWrittenAtTheStart'] and s['written'] and s['thereAndBack'], s['writtenText'][-330:])
+    check('on at 6 ms only the switch is written; off at 15 ms only the knob; with Transpose they stand after it', s['onAtSix'] and s['offAtFifteen'] and s['withTranspose'], (s['onAtSix'], s['offAtFifteen'], s['withTranspose']))
+    check('settings from before the Doubler, read by an amp that had it on at 15 ms: off, 6 ms, and the same bytes written again', s['oldRead'] and s['oldSwitchesOff'] and abs(s['oldSpread'] - 6) < 1e-6 and s['oldSameBytes'], (s['oldSwitchesOff'], s['oldSpread'], s['oldSameBytes']))
+    pr = s['presets']
+    check('a preset saved with the Doubler on at 12 ms holds neither; the amp is on it, not edited, and the player\'s own settings hold both', pr['saved'] and pr['fileHoldsNeither'] and pr['onItUnedited'] and pr['settingsHoldThem'])
+    check('turning Spread or switching the Doubler off never marks the preset edited', pr['turnedNotEdited'] and pr['offNotEdited'])
+    check('a preset file that holds them (made by hand), loaded by a player who has it off at 6 ms: read past, its knobs brought, not edited, nothing written',
+          pr['handMadeWritten'] and pr['handMadeLoaded'] and pr['handMadeLeavesOff'] and abs(pr['handMadeBroughtGain'] - 7.3) < 1e-5 and pr['handMadeUnedited'], (pr['handMadeLeavesOff'], pr['handMadeBroughtGain']))
+    check('a preset loaded by a player who has it on at 12 ms: the knob comes back, the Doubler stays', pr['loaded'] and pr['loadedLeavesOn'] and abs(pr['loadedGain'] - 2) < 1e-5 and pr['loadedUnedited'], (pr['loadedLeavesOn'], pr['loadedGain']))
+    check('a scene (the player\'s own settings handed back) puts them back: on at 12 ms, then off at 6, the same bytes', pr['sceneOn'] and pr['sceneOff'] and pr['sceneSameBytes'])
+    check('"Put my edited settings back" brings the knobs as they were kept and leaves the Doubler as the player has it now', pr['againLoaded'] and pr['putBack'] and abs(pr['putBackGain'] - 3.5) < 1e-5 and pr['putBackLeaves'], (pr['putBackGain'], pr['putBackLeaves']))
+
+    say('    the left side is the amp as it was (section 12\'s fixed run, on two sides)')
+    f = d['left']; tr = r['transpose']
+    check('Doubler off: the left is, bit for bit, what the amp gave before it had a Doubler or Transpose, and the right is the left, bit for bit',
+          f['printLeftOff'] == BEFORE_TRANSPOSE and f['printLeftOff'] == tr['printPlain'] and f['rightIsLeftOff'], '%s, was %s' % (f['printLeftOff'], BEFORE_TRANSPOSE))
+    check('Doubler on at 6 ms: the left is the same bits; the right is another take, as loud within 0.1 dB, every sample a number', f['printLeftOn'] == BEFORE_TRANSPOSE and f['rightDiffersOn'] and abs(f['rightRmsOnDb']) < 0.1 and f['finite'],
+          '%s; the right %+.3f dB against the left' % (f['printLeftOn'], f['rightRmsOnDb']))
+    check('the switch and Spread thrown about all through the run (%d times): the left is the same bits still' % f['throws'], f['printLeftThrown'] == BEFORE_TRANSPOSE and f['throws'] > 200 and f['thrownFinite'], f['printLeftThrown'])
+    check('off, with Volume and Output level swept all through the run: the right is the left, bit for bit', f['sweptRightIsLeft'])
+    check('at Transpose -5: off the left is what it was before the board and the right is the left; on at 20 ms the left is the same bits',
+          f['printDownOff'] == BEFORE_BOARD_DOWN and f['printDownOn'] == BEFORE_BOARD_DOWN and f['downRightIsLeftOff'] and f['downRightDiffersOn'], '%s and %s, was %s' % (f['printDownOff'], f['printDownOn'], BEFORE_BOARD_DOWN))
+    check('with two pedals on the board, both on: heard; off the right is the left; on at 11.5 ms the left is the same bits as off',
+          f['boardSet'] and f['boardIsHeard'] and f['printBoardOn'] == f['printBoardOff'] and f['boardRightIsLeftOff'] and f['boardRightDiffersOn'], (f['printBoardOff'], f['printBoardOn']))
+    check('no bad block in any of those runs', f['badBlocks'] == 0, f['badBlocks'])
+
+    say('    the struck notes, through the whole amp (the made-up riff of Tests/amp_doubler.py in, in blocks of 16; the audio thread\'s own count)')
+    a = d['attacks']
+    for name, what, within in (('clean', 'an amp sound and a cab, the knobs as they come, Spread 6', 2.0), ('driven', 'the Boost on, Drive and Gain at 9, Spread 6', 2.0),
+                               ('pedals', 'driven, with two pedals on the board, Spread 5', 2.0), ('down5', 'driven, Transpose -5, Spread 6', 8.0), ('down12', 'driven, Transpose -12, Spread 20', 8.0)):
+        e = a[name]
+        check('%s: every hit of the riff taken (%d of %d), within %g ms, and nothing taken that is no hit' % (what, e['found'], e['hits'], within),
+              e['found'] == e['hits'] == 49 and e['extra'] == 0 and e['attacks'] == 49 and e['turns'] == 0 and e['boardOk'], 'at worst %.2f ms after the hit (a block of 16 is 0.33 ms); %d taken, %d that are no hit' % (e['worstMs'], e['attacks'], e['extra']))
+        check('   between changes the right is the left\'s own samples, that many samples earlier, bit for bit; the distance between Spread and Spread plus 10 ms',
+              e['wrong'] == 0 and e['checked'] > 100000 and e['leastMs'] >= e['spread'] - 0.011 and e['mostMs'] <= e['spread'] + 10.011 and e['finite'],
+              '%d samples compared, %d other; %.2f to %.2f ms behind' % (e['checked'], e['wrong'], e['leastMs'], e['mostMs']))
+        check('   nothing on the heap, no bad block, latency 0; and in a chord struck once and held 8 s, its beginning and nothing after it',
+              e['heapCalls'] == 0 and e['badBlocks'] == 0 and e['latency'] == 0 and e['heldAttacks'] == 1 and e['heldWrong'] == 0 and e['heldChecked'] > 100000, (e['heapCalls'], e['badBlocks'], e['latency'], 'held: %d taken' % e['heldAttacks']))
+
+    say('    switched and turned under a tone')
+    g = d['switched']
+    check('switched on under a tone: its beginning is the one struck note, and the second take stands between 6 and 16 ms behind', g['onAttacks'] == 1 and 6 - 0.011 <= g['onLeastMs'] and g['onMostMs'] <= 16.011, (g['onAttacks'], g['onLeastMs'], g['onMostMs']))
+    check('Spread turned to 15 with nothing struck: one turn counted, no struck note, the second take then 15 to 25 ms behind, the right the left\'s own samples that much earlier',
+          g['turnTurns'] == 1 and g['turnAttacks'] == 0 and 15 - 0.011 <= g['turnEndsAtMs'] <= 25.011 and g['turnWrong'] == 0 and g['turnChecked'] > 50000, (g['turnTurns'], g['turnAttacks'], '%.2f ms' % g['turnEndsAtMs'], g['turnChecked'], g['turnWrong']))
+    check('switched off: the distance reads 0, and the right is the left again, bit for bit', g['offDistanceMs'] == 0 and g['offRightIsLeftAtTheEnd'], g['offDistanceMs'])
+    # (5e 14: what holds on any sound. A fade between two taps adds its own slope, 2/144 of the largest sample, and the switch's ramp 2/1440)
+    allowed = g['stepLeft'] + g['peakLeft'] * (2 / 144.0 + 2 / 1440.0)
+    check('the switch and Spread thrown %d times under a tone, in blocks of 1 to 64: the left is, bit for bit, an amp\'s that never had a Doubler' % g['changes'], g['leftIsTheTwins'] and g['changes'] > 100, g['changes'])
+    check('   and the right makes no step larger than the played sound\'s own plus what a 3 ms fade between two taps and the switch\'s ramp can add', g['stepRight'] <= allowed * 1.0001 and g['finite'],
+          'largest step %.5f on the right, %.5f on the left; allowed %.5f' % (g['stepRight'], g['stepLeft'], allowed))
+    check('   nothing on the heap in the audio thread (blocks of 1 to 64, of 32 and of 64), every sample a number, no bad block, latency 0',
+          (g['heapCalls'], g['heapCalls32'], g['heapCalls64']) == (0, 0, 0) and g['finite32'] and g['finite64'] and g['badBlocksAtTheEnd'] == 0 and g['latency'] == 0, (g['heapCalls'], g['heapCalls32'], g['heapCalls64'], g['badBlocksAtTheEnd']))
+
+    say('    prepared and reset with the switch on; another rate; an amp sound gone wrong; a piece the last look refuses')
+    h = d['starts']
+    check('prepared with the switch on (no amp sound: no delay): the left plays from the first sample, the right is silent until the second take\'s distance has gone by, with no ramp from the played sound',
+          h['preparedLeftSilentForMs'] < 0.05 and 11.5 <= h['preparedRightSilentForMs'] <= 21.6 and h['preparedFinite'], 'the right silent for %.2f ms at Spread 11.5' % h['preparedRightSilentForMs'])
+    check('reset while it plays: the same; nothing from before the reset is heard on the right', h['resetLeftSilentForMs'] < 0.05 and 11.5 <= h['resetRightSilentForMs'] <= 21.6 and h['resetFinite'], 'the right silent for %.2f ms' % h['resetRightSilentForMs'])
+    e = h['backAtRate']
+    check('a device at 44.1 kHz: silent on both sides, every sample a number; back at 48 kHz the doubler plays again (every hit, the right the left\'s own samples)',
+          h['otherRatePeak'] == 0 and h['otherRateFinite'] and e['found'] == e['hits'] and e['extra'] == 0 and e['wrong'] == 0 and e['checked'] > 100000 and h['badBlocks'] == 0, (h['otherRatePeak'], e['found'], e['extra'], e['wrong'], e['firstWrong'], e['lastWrong'], e['wrongLeft'], e['wrongRight'], e['wrongDistance']))
+    w = d['wild']
+    check('an amp sound gone wrong with the Doubler on: one bad block for each piece (%d), silence on both sides, every sample a number' % w['pieces'], w['badBlocks'] == w['pieces'] and w['peak'] == 0 and w['finite'], (w['badBlocks'], w['peak']))
+    e = w['after']
+    check('   and straight after, with a sound that plays: no bad block, every hit taken, the right the left\'s own samples', w['badBlocksAfter'] == 0 and e['found'] == e['hits'] and e['extra'] == 0 and e['wrong'] == 0 and e['checked'] > 100000 and e['finite'],
+          (w['badBlocksAfter'], e['found'], e['wrong']))
+    l = d['lastLook']; ps, rf = l['passed'], l['refused']
+    check('a piece at 200 whose last sample is 1e38, Output level at 0 dB: not refused, and it is in the doubler\'s ring (it plays on the right 20 to 30 ms later). That is the control',
+          ps['badBlocks'] == 0 and ps['rightPeakAfter'] > 100 and ps['finiteAfter'], 'bad blocks %d; the right afterwards up to %.0f' % (ps['badBlocks'], ps['rightPeakAfter']))
+    check('the same piece with Output level at +12 dB leaves the amp as an infinity: the last look refuses it (silence on both sides, counted) and nothing of it is heard on the right afterwards',
+          rf['badBlocks'] >= 1 and rf['pieceLeftPeak'] == 0 and rf['pieceRightPeak'] == 0 and rf['rightPeakAfter'] == 0 and rf['leftPeakAfter'] == 0 and rf['finiteAfter'] and rf['playsAgain'],
+          'bad blocks %d; the right afterwards %.3g' % (rf['badBlocks'], rf['rightPeakAfter']))
+    c = d['cost']
+    say('     the whole amp, two sides, a block of 64: %.2f us with the Doubler off, %.2f on (the made-up riff through an amp sound and a cab)' % (c['offMicros'], c['onMicros']))
+    check('the Doubler adds under 2 us to a block of 64 through the whole amp (Tests/amp_doubler.py measures the class alone; loose: the Mac is shared)', c['onMicros'] - c['offMicros'] < 2.0, '%+.2f us' % (c['onMicros'] - c['offMicros']))
+    t = d['take']
+    check('no file is added while the band is recorded or counted in: an amp sound and a pedal refused in the page\'s words, nothing listed; afterwards it is taken',
+          t['soundRefused'] and t['pedalRefused'] and t['soundSays'] == t['pedalSays'] == 'Not while recording: press Stop first.' and t['nothingListed'] and t['soundAfterwards'], (t['soundSays'], t['nothingListed']))
 
 try:
     main()

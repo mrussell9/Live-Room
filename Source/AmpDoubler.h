@@ -7,7 +7,7 @@
     sound. No library, no JUCE in this file, so that a small program can test it alone (Tests/amp_doubler.py builds
     Tests/amp_doubler.cpp round it).
 
-    In the amp it stands after the cab and before Volume and Output level (5e section 3; not wired in yet: step D3).
+    In the amp it stands after the cab and before Volume and Output level (5e section 3; Amp.cpp, Impl::piece).
 
     The method (5e sections 2 and 7; what Neural DSP's doubler does, and what the owner chose by ear): `second`, the
     second take, is the played sound read from a ring of its last 8192 samples, `D` samples behind the newest. `D` is
@@ -50,8 +50,9 @@
     On and off: `second[i] = played[i] + mix * (copy - played[i])`, the mix 0 or 1, ramped over 30 ms and moved on
     every sample while the doubler runs; it runs until the mix has reached 0. Linear on purpose: the result is never
     louder than the louder of the two. With the mix at 1 nothing is multiplied: `second[i]` is the copy. Spread has no
-    part in the mix. The copy is as loud as the played take; if the owner's ear asks for the right side 1.3 dB up
-    (5e section 12, item 4), it is one multiply where `second` is written and this paragraph changes.
+    part in the mix. The copy is as loud as the played take: the owner heard it so, and with the right side 1.3 dB
+    up as Neural DSP's has it, and chose equal loudness (5e section 14, 2026-12-12). Nothing is multiplied where
+    `second` is written.
 
     The played sound is taken as `const` and never written, and so is `heard`: the amp's left side stays the samples
     it gives today.

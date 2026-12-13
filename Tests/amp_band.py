@@ -4,27 +4,32 @@
 #
 #   1. the plugin list: first for guitars and basses, not offered to voices, keys or drums; chosen like any plugin
 #   2. the phones' /params: its knobs and switches in their groups, and one of them set with `param`; Transpose, a
-#      choice of 25 (docs/nam-plan.md 5c), picked as a phone picks it
+#      choice of 25 (docs/nam-plan.md 5c), picked as a phone picks it; the Doubler's switch and its Spread in ms
+#      (docs/nam-plan.md 5e, step D3), set as a phone sets them
 #   3. files added (the test copy's own commands, Amp.h), a file refused
 #   4. with no amp sound the guitar is heard; with one it is heard through it; every block a number; Transpose is
-#      heard (the tone an octave down) and switched while it plays with no click
+#      heard (the tone an octave down) and switched while it plays with no click; the Doubler on, turned and off:
+#      how far behind its second take stands, as the amp says it, and no delay reported
 #   5. another amp sound while it plays: a short dip, no click
 #   6. saved with the band, quit, launched: the same settings byte for byte, the same sound; the band's file names the
 #      sounds and holds none; the amp is not in the list of scanned plugins
 #   7. scenes: two kept, recalled each way; recalled again, nothing is loaded; recalled during a (pretended) take;
-#      each puts its own Transpose back (0 and -2)
+#      each puts its own Transpose back (0 and -2) and its own Doubler (off; on at 12 ms)
 #   8. another plugin and back (No plugin; Tone King if it is installed): the amp's settings kept and put back
 #   9. presets (the band's own files), "edited", and Put my edited settings back; a preset neither holds nor moves
-#      Transpose, and picking one never marks it edited
+#      Transpose or the Doubler, and setting one never marks it edited
 #  10. a sound that is not on this Mac: silent, said by name, still named in the band's file; found again, it plays
-#  11. a band take: the wet track is the amp's sound, the dry track the guitar's own
+#  11. a band take: the wet track is the amp's sound, the dry track the guitar's own; with the Doubler off the wet
+#      file's two sides are the same
 #  11b. pedals of the band's own (docs/nam-plan.md 5d), made and put on the board by the test copy's commands: the
 #      phones' cards, `param` and hidden parameters, `shape`; heard on and off; quit and launched; scenes; a take
 #      pretended; No plugin and back, a saved player; a preset and Put my edited settings back; a pedal's file taken
 #      away and found again; a saved pedal deleted (who holds it, the board, the scene and the preset after, mended by
-#      the file); a second take, wet with the pedal and dry without
+#      the file); a second take, wet with the pedal and dry without; a third with the Doubler on: the wet file's
+#      right side is its left 5 to 30 ms later; no file is added during a (pretended) take
 #  12. six amps in the engine: what a block takes and how many came late, Full and Lite (printed; the Mac is shared);
-#      all six with Transpose on, and switched all the while: the graph's latency as it was, no more late blocks
+#      all six with Transpose on, and switched all the while: the graph's latency as it was, no more late blocks;
+#      the same with the Doubler on all six, switched and turned all the while
 #      and each with three pedals on its board, the band's room at its limit
 #  13. pictures of the guitarist's gear and of the plugin list with the amp chosen (looked at by hand: their paths are printed)
 #  14. the Credits window's text: the notices of NeuralAmpModelerCore, nlohmann/json and Eigen
@@ -122,9 +127,23 @@ def transposed(i):
     """Transpose as the phones read it (/params and /values, which must agree), and as the amp has it, in semitones"""
     p = params(i); at = [q['name'] for q in p['params']].index('Transpose'); v = lr.get('/values?id=%d' % i)
     return (p['t'][at] if v['t'][at] == p['t'][at] and abs(v['v'][at] - p['v'][at]) < 1e-6 else 'not the same'), ready(i)['transpose']
+def doubler(i, on, spread=None):
+    """the Doubler as a phone sets it: its switch, and Spread in ms (5 to 20: a knob from 0 to 1)"""
+    if spread is not None: set_param(i, 'Doubler spread', (spread - 5.0) / 15.0)
+    set_param(i, 'Doubler', 1.0 if on else 0.0)
+def doubled(i):
+    """the Doubler as the phones read it (/params and /values, which must agree) and as the amp has it: (switch, Spread's words, the amp's switch)"""
+    p = params(i); names = [q['name'] for q in p['params']]; v = lr.get('/values?id=%d' % i); sw, kn = names.index('Doubler'), names.index('Doubler spread')
+    same = all(v['t'][at] == p['t'][at] and abs(v['v'][at] - p['v'][at]) < 1e-6 for at in (sw, kn))
+    return (p['v'][sw] >= 0.5, p['t'][kn], ready(i)['doubler']) if same else 'not the same'
 def sound_of(settings):
-    """the amp's settings without the three that are the player's and not a preset's: Input level, Output level, Transpose"""
-    import re; return re.sub(r' (input|output|transpose)="[^"]*"', '', settings)
+    """the amp's settings without the five that are the player's and not a preset's: Input level, Output level, Transpose, the Doubler and its Spread"""
+    import re; return re.sub(r' (input|output|transpose|doubler|doublerSpread)="[^"]*"', '', settings)
+def sides_of(path):
+    """a recorded file's sides: (channels, left, right, the size of one step of its samples)"""
+    w = wave.open(path); data = w.readframes(w.getnframes()); width = w.getsampwidth(); n = w.getnchannels(); full = float(1 << (8 * width - 1))
+    side = lambda c: [int.from_bytes(data[i + c * width:i + (c + 1) * width], 'little', signed=True) / full for i in range(0, len(data) - width * n + 1, width * n)]
+    return n, side(0), side(n - 1), 1.0 / full
 def session(): return ET.fromstring(open(lr.DATA + '/session.xml', encoding='utf-8').read())
 def saved():
     t0 = time.time(); i = next(iter(rigs())); lr.cmd(a='volume', id=i, db=-3.0); lr.cmd(a='volume', id=i, db=0.0)
@@ -181,12 +200,12 @@ def main():
     for q in p['params']: groups.setdefault(q['group'], []).append((q['name'], q['kind']))
     say('        %s' % groups)
     check('the page is named %s' % NAME, p['plugin'] == NAME, p['plugin'])
-    check('Levels: Input level, Gate, Gate on, Output level, Transpose', [n for n, _ in groups.get('Levels', [])] == ['Input level', 'Gate', 'Gate on', 'Output level', 'Transpose'], groups.get('Levels'))
+    check('Levels: Input level, Gate, Gate on, Output level, Transpose, Doubler, Doubler spread', [n for n, _ in groups.get('Levels', [])] == ['Input level', 'Gate', 'Gate on', 'Output level', 'Transpose', 'Doubler', 'Doubler spread'], groups.get('Levels'))
     check('Pedals / Boost: Boost, Drive, Tight (the Boost\'s own group, now that a board holds more pedals; the pool of their parameters is hidden: nothing else under Pedals)',
-          [n for n, _ in groups.get('Pedals / Boost', [])] == ['Boost', 'Drive', 'Tight'] and [g for g in groups if g.startswith('Pedals')] == ['Pedals / Boost'] and len(p['params']) == 15, [g for g in groups if g.startswith('Pedals')])
+          [n for n, _ in groups.get('Pedals / Boost', [])] == ['Boost', 'Drive', 'Tight'] and [g for g in groups if g.startswith('Pedals')] == ['Pedals / Boost'] and len(p['params']) == 17, [g for g in groups if g.startswith('Pedals')])
     check('Amp: Gain, Bass, Middle, Treble, Presence, Volume', [n for n, _ in groups.get('Amp', [])] == ['Gain', 'Bass', 'Middle', 'Treble', 'Presence', 'Volume'], groups.get('Amp'))
     check('Cab: Cab', [n for n, _ in groups.get('Cab', [])] == ['Cab'], groups.get('Cab'))
-    check('knobs are knobs, switches are switches, and Transpose is a choice', all(k == ('switch' if n in ('Gate on', 'Boost', 'Cab') else 'choice' if n == 'Transpose' else 'knob') for g in groups.values() for n, k in g), groups)
+    check('knobs are knobs, switches are switches, and Transpose is a choice', all(k == ('switch' if n in ('Gate on', 'Boost', 'Cab', 'Doubler') else 'choice' if n == 'Transpose' else 'knob') for g in groups.values() for n, k in g), groups)
     set_param(G, 'Bass', 0.8); v, t = value_of(G, 'Bass')
     check('`param` sets a knob, and it reads as the knob\'s own number', abs(v - 0.8) < 0.001 and t == '8.0', (v, t))
     set_param(G, 'Bass', 0.5)
@@ -198,7 +217,7 @@ def main():
     check('the test command sets it in dB, and the phones see it', t == '-4.5 dB' and abs(a['input'] + 4.5) < 1e-5 and ' input="-4.50"' in a['settings'], (t, a['input']))
     lr.cmd(a='ampInput', id=G, db=0, wait=0.3)
     q = next(x for x in params(G)['params'] if x['name'] == 'Transpose'); o = q.get('options', [])
-    check('Transpose is a choice of 25, "-12" to "+12" with "0" in the middle, in semitones, and the last of the amp\'s own list after Output level',
+    check('Transpose is a choice of 25, "-12" to "+12" with "0" in the middle, in semitones, straight after Output level',
           q['kind'] == 'choice' and len(o) == 25 and (o[0], o[10], o[12], o[14], o[24]) == ('-12', '-2', '0', '+2', '+12') and q['unit'] == 'semitones' and q['i'] == index_of(G, 'Output level') + 1 and abs(q['default'] - 0.5) < 1e-6, (q['i'], q['unit'], o))
     (v, t), a = value_of(G, 'Transpose'), ready(G)
     check('it starts at 0, and at 0 the settings do not hold it (they are what they were before it)', abs(v - 0.5) < 0.001 and t == '0' and a['transpose'] == 0 and a['transposeDelay'] == 0 and 'transpose=' not in a['settings'], (v, t, a['settings']))
@@ -210,6 +229,21 @@ def main():
     check('a value between two semitones is the nearer whole one', transposed(G) == ('-2', -2), transposed(G))
     transpose(G, 0); a = ready(G)
     check('back at 0 the settings do not hold it again', transposed(G) == ('0', 0) and 'transpose=' not in a['settings'], (transposed(G), a['settings']))
+    # The Doubler (docs/nam-plan.md 5e 9.3): a switch and a knob that reads as a time, after Transpose
+    sw = next(x for x in params(G)['params'] if x['name'] == 'Doubler'); kn = next(x for x in params(G)['params'] if x['name'] == 'Doubler spread'); a = ready(G)
+    check('the Doubler is a switch, off at the start, and Doubler spread a knob in ms that starts at "6 ms"; they stand after Transpose',
+          sw['kind'] == 'switch' and sw['default'] == 0 and kn['kind'] == 'knob' and kn['unit'] == 'ms' and abs(kn['default'] - 1 / 15.0) < 1e-5 and (sw['i'], kn['i']) == (q['i'] + 1, q['i'] + 2) and doubled(G) == (False, '6 ms', False),
+          (sw, kn, doubled(G)))
+    check('at the start the settings hold neither (they are what they were before it), and the amp says it is off, with no second take behind',
+          'doubler' not in a['settings'] and a['doubler'] is False and a['doublerDistanceMs'] == 0 and a['doublerAttacks'] == 0 and a['doublerTurns'] == 0, (a['settings'], a['doublerDistanceMs']))
+    doubler(G, True, 12); a = ready(G)
+    check('`param` sets both from a phone: on, at "12 ms"; /params and /values say so, and the settings hold them after output and before boostOn',
+          doubled(G) == (True, '12 ms', True) and ' output="0.00" doubler="1" doublerSpread="12.00" boostOn=' in a['settings'], (doubled(G), a['settings']))
+    check('no delay is reported with it on (it adds none to the played take)', a['latency'] == 0, a['latency'])
+    doubler(G, True, 6); a = ready(G)
+    check('on at 6 ms the settings hold the switch alone', doubled(G) == (True, '6 ms', True) and ' doubler="1" boostOn=' in a['settings'] and 'doublerSpread' not in a['settings'], a['settings'])
+    doubler(G, False); a = ready(G)
+    check('off again the settings hold neither', doubled(G) == (False, '6 ms', False) and 'doubler' not in a['settings'], a['settings'])
 
     say('\n== 3. Files added')
     got = {k: add_file(made[k]) for k in ('a2', 'a2b', 'cab', 'cab2')}
@@ -245,6 +279,13 @@ def main():
     check('and it is at -5 at the end, with no bad block', transposed(G) == ('-5', -5) and amps(G)['badBlocks'] == 0, transposed(G))
     transpose(G, 0); again, finite, _ = level_now()
     check('back at 0 the guitar is heard as before', finite and abs(again - clean) < 0.005 * clean and ready(G)['transposeDelay'] == 0, 'rms %.5f, was %.5f' % (again, clean))
+    doubler(G, True, 8); time.sleep(0.5); a = ready(G); doubled_level, finite, _ = level_now()
+    check('the Doubler on at 8 ms while the tone plays: the second take stands 8 to 18 ms behind, the amp reports no delay, the graph\'s latency is what it was, no bad block',
+          8 - 0.011 <= a['doublerDistanceMs'] <= 18.011 and a['latency'] == 0 and audio()['graphLatency'] == graph_was and a['badBlocks'] == 0 and finite, (a['doublerDistanceMs'], a['latency'], audio()['graphLatency'], 'rms %.5f, off %.5f' % (doubled_level, clean)))
+    turns = a['doublerTurns']; doubler(G, True, 15); time.sleep(0.5); a = ready(G)
+    check('Spread turned to 15 ms with nothing struck: one turn counted, and it stands 15 to 25 ms behind', a['doublerTurns'] == turns + 1 and 15 - 0.011 <= a['doublerDistanceMs'] <= 25.011, (a['doublerTurns'] - turns, a['doublerDistanceMs']))
+    doubler(G, False, 6); time.sleep(0.3); again, finite, _ = level_now(); a = ready(G)
+    check('off again: no second take behind, and the guitar is heard as before', a['doublerDistanceMs'] == 0 and finite and abs(again - clean) < 0.005 * clean, (a['doublerDistanceMs'], 'rms %.5f, was %.5f' % (again, clean)))
     a = amp_sound(G, A2); with_amp, finite, peak = level_now()
     check('an amp sound made by the script is chosen and loaded', a['amp']['id'] == A2 and a['amp']['name'] == 'Script A2 one' and not a['amp']['missing'] and a['status'] == '', a['amp'])
     check('the guitar is heard through it: not silent, every sample a number', with_amp > 0.0005 and finite and abs(with_amp - clean) > 1e-4, 'rms %.4f (clean %.4f), peak %.4f' % (with_amp, clean, peak))
@@ -294,7 +335,9 @@ def main():
     lr.cmd(a='scene', n=-1, wait=1.0); first = ready(G)['settings']
     amp_sound(G, A2); cab_sound(G, CAB2); set_param(G, 'Gain', 0.3); set_param(G, 'Boost', 0.0); set_param(G, 'Input level', 0.5); set_param(G, 'Output level', 0.75)   # (0 dB in, +3 dB out)
     transpose(G, -2)   # (the second scene is the song played a whole step down)
+    doubler(G, True, 12)   # (and doubled)
     lr.cmd(a='scene', n=-1, wait=1.0); second = ready(G)['settings']
+    check('the first scene, kept with the Doubler off, does not hold it; the second holds it on at 12 ms, after transpose', 'doubler' not in first and ' transpose="-2.00" doubler="1" doublerSpread="12.00" boostOn=' in second, (first, second))
     check('the first scene, kept at Transpose 0, does not hold it; the second holds -2', 'transpose=' not in first and ' transpose="-2.00"' in second, (first, second))
     check('two scenes kept, with different amp sounds, cabs and knobs', first != second and A2B in first and A2 in second and CAB2 in second)
     check('the first holds Input at +6 dB; the second, at 0 dB, does not hold it', ' input="6.00"' in first and 'input=' not in second, (first, second))
@@ -303,15 +346,18 @@ def main():
     check('and Input is back at +6 dB, Output at -6 dB (a scene holds the player\'s levels)', abs(a['input'] - 6.0) < 1e-5 and levels(G) == ('6.0 dB', '-6.0 dB'), (a['input'], levels(G)))
     check('and it sounds as it did when kept', finite and abs(level_first - level_is) < 0.02 * level_is, 'rms %.5f, was %.5f' % (level_first, level_is))
     check('and Transpose is back at 0 (settings that do not hold it mean 0)', transposed(G) == ('0', 0), transposed(G))
+    check('and the Doubler is off, Spread at 6 ms (settings that do not hold them mean that)', doubled(G) == (False, '6 ms', False), doubled(G))
     lr.cmd(a='scene', n=0, wait=1.0); a = ready(G)
     check('recalled again: nothing is loaded again', a['swaps'] == swaps and a['settings'] == first, (swaps, a['swaps']))
     lr.cmd(a='scene', n=1, wait=1.0); a = ready(G)
     check('the second scene recalled', a['settings'] == second and a['amp']['id'] == A2, a['settings'])
     check('and Input is back at 0 dB (settings that do not hold it mean 0 dB), Output at +3 dB', abs(a['input']) < 1e-6 and levels(G) == ('0.0 dB', '3.0 dB'), (a['input'], levels(G)))
     check('and Transpose is back at -2', transposed(G) == ('-2', -2), transposed(G))
+    check('and the Doubler is on at 12 ms', doubled(G) == (True, '12 ms', True), doubled(G))
     lr.cmd(a='pretendTake', on=True, wait=0.3); lr.cmd(a='scene', n=0, wait=1.0); a = ready(G)
     check('during a take a scene that changes only the amp\'s settings, amp sound included, is recalled', a['settings'] == first, a['settings'])
     check('Transpose with it: 0 again', transposed(G) == ('0', 0), transposed(G))
+    check('and the Doubler: off again', doubled(G) == (False, '6 ms', False), doubled(G))
     lr.cmd(a='plugin', id=G, name='', wait=0.6)
     check('during a take the amp cannot be taken away (as any plugin)', rigs()[G].get('plugin') == NAME, rigs()[G].get('plugin'))
     lr.cmd(a='pretendTake', on=False, wait=0.3)
@@ -336,12 +382,17 @@ def main():
 
     say('\n== 9. Presets, edited, Put my edited settings back')
     transpose(G, -2)   # (the player is a whole step down when the preset is saved)
+    doubler(G, True, 9)   # (and doubled, at 9 ms)
     lr.cmd(a='ampPreset', id=G, name='Test crunch', wait=0.5); p = params(G)
     check('a preset saved is the band\'s own file', os.path.exists(lr.DATA + '/Amp presets/Test crunch.xml'))
     check('the phones are told of it, and that the amp is on it, unedited', [q['name'] for q in p.get('presets', [])] == ['Test crunch'] and p.get('preset') == 0 and p.get('presetEdited') is False, (p.get('presets'), p.get('preset'), p.get('presetEdited')))
     text = open(lr.DATA + '/Amp presets/Test crunch.xml', encoding='utf-8').read(); was = levels(G)
     check('saved at %s in and %s out, the preset\'s file holds neither level (they are the player\'s), and holds the knobs' % was, was == ('6.0 dB', '-6.0 dB') and 'input=' not in text and 'output=' not in text and ' treble="6.30"' in text, text[-300:])
     check('saved at Transpose -2, the preset\'s file holds no transpose (it is the player\'s too); the player\'s settings hold it', 'transpose' not in text and ' transpose="-2.00"' in ready(G)['settings'] and transposed(G) == ('-2', -2), transposed(G))
+    check('saved with the Doubler on at 9 ms, the preset\'s file holds neither (they are the player\'s too); the player\'s settings hold both',
+          'doubler' not in text and ' doubler="1" doublerSpread="9.00"' in ready(G)['settings'] and doubled(G) == (True, '9 ms', True), doubled(G))
+    doubler(G, True, 17); p = params(G)
+    check('Spread turned from a phone (17 ms): the preset is not edited, and the player\'s settings hold it', p.get('preset') == 0 and p.get('presetEdited') is False and ' doublerSpread="17.00"' in ready(G)['settings'], (p.get('presetEdited'), doubled(G)))
     transpose(G, -5); p = params(G)
     check('another Transpose picked from a phone (-5): the preset is not edited, and the player\'s settings hold it', p.get('preset') == 0 and p.get('presetEdited') is False and transposed(G) == ('-5', -5) and ' transpose="-5.00"' in ready(G)['settings'], (p.get('presetEdited'), transposed(G)))
     set_param(G, 'Input level', 0.25); set_param(G, 'Output level', 0.75); p = params(G); a = ready(G)
@@ -352,15 +403,18 @@ def main():
     check('the preset loaded from a phone: its settings and its amp sound, unedited', p.get('presetEdited') is False and a['amp']['id'] == A2B and abs(value_of(G, 'Middle')[0] - 0.5) < 0.001, (p.get('presetEdited'), a['amp']))
     check('and the preset moved neither level: still -6 dB in and +3 dB out', levels(G) == ('-6.0 dB', '3.0 dB') and params(G).get('presetEdited') is False, levels(G))
     check('nor Transpose: still -5', transposed(G) == ('-5', -5) and ' transpose="-5.00"' in a['settings'], transposed(G))
+    check('nor the Doubler: still on at 17 ms, and the preset unedited', doubled(G) == (True, '17 ms', True) and params(G).get('presetEdited') is False, doubled(G))
     set_param(G, 'Input level', 0.5); set_param(G, 'Output level', 2 / 3)   # (the player turns both after the preset: 0 dB and 0 dB)
     transpose(G, 3)                                                         # (and picks another Transpose: +3)
+    doubler(G, False, 7)                                                    # (and switches the Doubler off, Spread at 7 ms)
     q = places('editedback %d' % G); a = ready(G)
     check('Put my edited settings back (%s): the edited sound, every knob of it byte for byte, with its amp sound' % q['lastMove'],
           q['lastMove'] == 'back' and sound_of(a['settings']) == sound_of(edited) and abs(value_of(G, 'Middle')[0] - 0.9) < 0.001 and a['amp']['id'] == A2, a['settings'])
     check('and Input and Output stay as the player has them now (0 dB and 0 dB), not as they were kept (-6 dB and +3 dB)', levels(G) == ('0.0 dB', '0.0 dB') and 'input=' not in a['settings'] and ' output="0.00"' in a['settings'], (levels(G), a['settings']))
     check('and so does Transpose: +3 as now, not the -5 kept', transposed(G) == ('+3', 3) and ' transpose="3.00"' in a['settings'], transposed(G))
-    transpose(G, 0); p = params(G)
-    check('back at 0 the settings do not hold it, and the preset is as edited as it was', 'transpose=' not in ready(G)['settings'] and p.get('presetEdited') is True, (ready(G)['settings'], p.get('presetEdited')))
+    check('and so does the Doubler: off at 7 ms as now, not on at 17 ms as it was kept', doubled(G) == (False, '7 ms', False) and ' doublerSpread="7.00"' in a['settings'] and ' doubler=' not in a['settings'], (doubled(G), a['settings']))
+    transpose(G, 0); doubler(G, False, 6); p = params(G)
+    check('back at 0, and Spread at 6 ms, the settings hold none of them, and the preset is as edited as it was', 'transpose=' not in ready(G)['settings'] and 'doubler' not in ready(G)['settings'] and p.get('presetEdited') is True, (ready(G)['settings'], p.get('presetEdited')))
 
     say('\n== 10. A sound that is not on this Mac')
     saved(); lr.stop(); time.sleep(1)
@@ -397,6 +451,9 @@ def main():
         check('the dry track is the guitar\'s own (the tone, as it went in)', dry is not None and dry['channels'] == 1 and abs(dry['rms'] - 0.1 / math.sqrt(2)) < 0.01, dry)
         check('the wet track is the amp\'s sound: heard, and not the dry one', wet is not None and wet['rms'] > 0.0003 and abs(wet['rms'] - dry['rms']) > 0.005, wet)
         check('both are as long as each other (the amp adds no delay to line up)', wet is not None and dry is not None and abs(wet['seconds'] - dry['seconds']) < 0.01)
+        if wet is not None:
+            n, left, right, _ = sides_of(folder + '/media/' + tracks['wet'].find('CLIP').get('file'))
+            check('with the Doubler off the wet file\'s two sides are the same, sample for sample (%d channel%s)' % (n, '' if n == 1 else 's'), left == right and len(left) > 48000, n)
     lr.cmd(a='input', id=G, ch=-1, wait=0.2)
 
     say('\n== 11b. Pedals of the band\'s own (docs/nam-plan.md 5d): made and put on the board by test commands (no page yet)')
@@ -424,7 +481,7 @@ def main():
     amp_sound(G, A2); tone(G); plain, finite, _ = level_now(); graph_plain = audio()['graphLatency']
     a = ready(G); shape0 = a['shape']; count0 = len(params(G)['params']); used0 = a['room']['used']
     check('before any pedal: the board is the Boost alone, the settings hold no <Board>, the phones are shown fifteen parameters and no pedal\'s card',
-          on_board(a) == ['boost'] and '<Board' not in a['settings'] and count0 == 15 and not [q for q in params(G)['params'] if q['group'].startswith('Pedals / ') and q['group'] != 'Pedals / Boost'], (on_board(a), count0))
+          on_board(a) == ['boost'] and '<Board' not in a['settings'] and count0 == 17 and not [q for q in params(G)['params'] if q['group'].startswith('Pedals / ') and q['group'] != 'Pedals / Boost'], (on_board(a), count0))
     check('the band\'s room counts the guitar\'s amp sound (%.2f of %.0f)' % (a['room']['used'], a['room']['limit']), a['room']['limit'] == 30 and 0 < used0 < 12 and abs(a['roomTaken'] - used0) < 1e-9 and not a['room']['overFull'], a['room'])
     green = add_pedal(pmade['drive_a'], name='Green Drive', knobs='drive,tone', paint='racing-green', knobStyle='black', light='green')
     red = add_pedal(pmade['drive_b'], name='Red Fuzz', knobs='drive,tone', paint='signal-red', knobStyle='cream', light='red')
@@ -455,25 +512,25 @@ def main():
     said, a = board(G, 'boost', GREEN); shape1 = a['shape']
     check('put on the board: after the Boost, playing, switched on, its knobs at rest', said['ok'] and on_board(a) == ['boost', GREEN] and states(a) == ['playing', 'playing'] and (entry(a, GREEN)['on'], entry(a, GREEN)['drive'], entry(a, GREEN)['level']) == (1, 5, 5), (said, a['board']))
     c = card(G, 'Green Drive')
-    check('/params shows its card under its name with its knobs: On, Drive, Tone, Level (the first place of the pool: 8, 9, 10 and 12)', [(n, k) for n, k, _ in c] == [('On', 'switch'), ('Drive', 'knob'), ('Tone', 'knob'), ('Level', 'knob')] and [i for _, _, i in c] == [8, 9, 10, 12], c)
+    check('/params shows its card under its name with its knobs: On, Drive, Tone, Level (the first place of the pool: 10, 11, 12 and 14)', [(n, k) for n, k, _ in c] == [('On', 'switch'), ('Drive', 'knob'), ('Tone', 'knob'), ('Level', 'knob')] and [i for _, _, i in c] == [10, 11, 12, 14], c)
     groups = sorted(set(q['group'] for q in params(G)['params']))
     check('an empty place shows nothing: four parameters more than before, and no other pedal\'s group', len(params(G)['params']) == count0 + 4 and groups == ['Amp', 'Cab', 'Levels', 'Pedals / Boost', 'Pedals / Green Drive'], groups)
     check('`shape` has gone up, and the room counts the pedal', shape1 > shape0 and abs(a['room']['used'] - used0 - green['costPercent']) < 0.011, (shape0, shape1, a['room']['used'] - used0))
     with_pedal, finite, _ = level_now()
     check('it is heard: another sound than without it', finite and abs(with_pedal - plain) > 0.05 * plain, 'rms %.5f with, %.5f without' % (with_pedal, plain))
-    lr.cmd(a='param', id=G, i=8, v=0.0, wait=0.6); a = ready(G); off, finite, _ = level_now(); pieces = amps(G)['pedalPieces']; time.sleep(0.5)
+    lr.cmd(a='param', id=G, i=10, v=0.0, wait=0.6); a = ready(G); off, finite, _ = level_now(); pieces = amps(G)['pedalPieces']; time.sleep(0.5)
     check('`param` presses its footswitch: off, heard as without it, and its file stops being played', entry(a, GREEN)['on'] == 0 and ' on="0"' in a['settings'] and finite and abs(off - plain) < 0.005 * plain and amps(G)['pedalPieces'] == pieces,
           'rms %.5f, without %.5f' % (off, plain))
-    lr.cmd(a='param', id=G, i=8, v=1.0, wait=0.3); lr.cmd(a='param', id=G, i=9, v=0.8, wait=0.3); a = ready(G); e = entry(a, GREEN)
+    lr.cmd(a='param', id=G, i=10, v=1.0, wait=0.3); lr.cmd(a='param', id=G, i=11, v=0.8, wait=0.3); a = ready(G); e = entry(a, GREEN)
     check('and turns its Drive: on again, Drive 8, the settings hold both under the pedal', e['on'] == 1 and abs(e['drive'] - 8.0) < 1e-4 and ' name="Green Drive" on="1" drive="8.00" tone="5.00" level="5.00"/>' in a['settings'], a['settings'][-260:])
-    lr.cmd(a='param', id=G, i=11, v=0.3, wait=0.3); lr.cmd(a='param', id=G, i=13, v=1.0, wait=0.3); a = ready(G)
+    lr.cmd(a='param', id=G, i=13, v=0.3, wait=0.3); lr.cmd(a='param', id=G, i=15, v=1.0, wait=0.3); a = ready(G)
     check('`param` on a hidden parameter (its Blend, which it has not; the switch of an empty place) does nothing: the settings are what they were', a['settings'].endswith(' name="Green Drive" on="1" drive="8.00" tone="5.00" level="5.00"/></Board></LiveRoomAmp>'), a['settings'][-200:])
     lr.cmd(a='pedalLook', pedal=GREEN, knobs='drive,tone,blend', wait=0.4); a = ready(G); c = card(G, 'Green Drive')
     check('its maker gives it a Blend knob: the card has it, at rest (10: the hidden parameter was never moved), and `shape` has gone up', [n for n, _, _ in c] == ['On', 'Drive', 'Tone', 'Blend', 'Level'] and entry(a, GREEN)['blend'] == 10 and a['shape'] > shape1, (c, entry(a, GREEN)))
     lr.cmd(a='pedalLook', pedal=GREEN, knobs='drive,tone', wait=0.4); a = ready(G); shape2 = a['shape']; count1 = len(params(G)['params'])
     said, a = board(G, 'boost', RED)
-    check('swapped for one with as many knobs: as many parameters, `shape` another (so a phone asks again), the card under the new name (the second place of the pool: 13, 14, 15 and 17), the new pedal on and at rest',
-          said['ok'] and len(params(G)['params']) == count1 and a['shape'] > shape2 and [i for _, _, i in card(G, 'Red Fuzz')] == [13, 14, 15, 17] and not card(G, 'Green Drive') and (entry(a, RED)['on'], entry(a, RED)['drive']) == (1, 5), (shape2, a['shape'], card(G, 'Red Fuzz'), a['board']))
+    check('swapped for one with as many knobs: as many parameters, `shape` another (so a phone asks again), the card under the new name (the second place of the pool: 15, 16, 17 and 19), the new pedal on and at rest',
+          said['ok'] and len(params(G)['params']) == count1 and a['shape'] > shape2 and [i for _, _, i in card(G, 'Red Fuzz')] == [15, 16, 17, 19] and not card(G, 'Green Drive') and (entry(a, RED)['on'], entry(a, RED)['drive']) == (1, 5), (shape2, a['shape'], card(G, 'Red Fuzz'), a['board']))
     said, a = board(G, GREEN, 'boost', RED); lr.cmd(a='param', id=G, i=next(i for n, _, i in card(G, 'Green Drive') if n == 'Tone'), v=0.7, wait=0.3)
     lr.cmd(a='param', id=G, i=next(i for n, _, i in card(G, 'Red Fuzz') if n == 'Level'), v=0.65, wait=0.3)
     check('a second put on before the Boost: three in a row, all playing, no delay reported and the graph\'s latency what it was',
@@ -604,6 +661,40 @@ def main():
         check('the dry track is the guitar\'s own, without the pedal (the tone, as it went in)', abs(dry2['rms'] - 0.1 / math.sqrt(2)) < 0.01, dry2)
         check('the wet track is the amp with the pedal: heard, and another sound than the take without it', wet2['rms'] > 1e-5 and wet_plain is not None and abs(wet2['rms'] - wet_plain['rms']) > 0.05 * wet_plain['rms'], (wet2, wet_plain))
         check('both are as long as each other (a pedal adds no delay to line up)', abs(wet2['seconds'] - dry2['seconds']) < 0.01)
+
+    say('        a band take with the Doubler on (docs/nam-plan.md 5e 9.3)')
+    doubler(G, True, 6); had_clips = clips()
+    lr.cmd(a='countIn', bars=0, wait=0.2); lr.cmd(a='bandRecord', tag=5, wait=1.0)
+    started = lr.get('/state')['band'].get('recordingBand') is True
+    time.sleep(1.5); behind = ready(G)['doublerDistanceMs']
+    time.sleep(1.0); behind_at_the_end = ready(G)['doublerDistanceMs']; lr.cmd(a='bandStop', tag=6, wait=1.5); lr.cmd(a='volume', id=G, db=-1.0, wait=1.5)
+    new_clips = {what: f for f, what in clips().items() if f not in had_clips}
+    check('a third take is written: a wet and a dry file more', started and 'wet' in new_clips and 'dry' in new_clips, (started, new_clips))
+    if 'wet' in new_clips and 'dry' in new_clips:
+        n, left, right, one_step = sides_of(new_clips['wet']); dn, dry_left, _, _ = sides_of(new_clips['dry']); d = int(round(behind * 48.0))
+        # (the tone is steady, so the second take stands still: the amp says how far behind, and the file is read against that)
+        middle = range(len(left) - 48000 - 4800, len(left) - 4800)
+        off_by = max((abs(right[i] - left[i - d]) for i in middle), default=1.0) if n == 2 and len(left) > 72000 else 1.0
+        apart = max((abs(right[i] - left[i]) for i in middle), default=0.0) if n == 2 and len(left) > 72000 else 0.0
+        dot = lambda lag: sum(right[i] * left[i - lag] for i in middle[::7]) if n == 2 and len(left) > 72000 else 0.0   # (every seventh sample: 7 and the tone's 200 share nothing)
+        best = max(range(240, 1441), key=dot) if n == 2 and len(left) > 72000 else 0
+        say('        wet: %d channels; the amp says the second take stood %.2f ms behind (%d samples); the right against the left that much earlier: off by %.2e at most (one step of the file is %.2e); the sides apart by up to %.4f'
+            % (n, behind, d, off_by, one_step, apart))
+        check('the second take stood still through the take (a steady tone: nothing struck), 6 to 16 ms behind', behind == behind_at_the_end and 6 - 0.011 <= behind <= 16.011, (behind, behind_at_the_end))
+        check('the wet file has two sides and they differ', n == 2 and apart > 100 * one_step, (n, apart))
+        check('the right side is the left 5 to 30 ms later: the left\'s own samples %.2f ms earlier, to the file\'s last step' % behind, 5 <= behind <= 30 and off_by <= 2.5 * one_step, off_by)
+        check('and by their correlation: of every distance from 5 to 30 ms, the one where the two agree most is that one, or a whole number of the tone\'s periods from it', n == 2 and (best - d) % PERIOD == 0, (best, d))
+        check('the dry track is the guitar\'s own as before: one channel, the tone as it went in', dn == 1 and abs(rms(dry_left[4800:-4800]) - 0.1 / math.sqrt(2)) < 0.01, (dn, rms(dry_left[4800:-4800])))
+    doubler(G, False, 6)
+
+    say('        no file is added while the band is recorded or counted in')
+    listed = (len(amps()['amps']), len(amps()['cabs']), len(amps()['pedals']))
+    lr.cmd(a='pretendTake', on=True, wait=0.3)
+    no_sound = add_file(made['a2'], 'Not now'); no_pedal = add_pedal(pmade['a2_1'], name='Not now')
+    lr.cmd(a='pretendTake', on=False, wait=0.3)
+    check('an amp sound and a pedal handed over during a take are refused in the page\'s words, and nothing is listed',
+          not no_sound['ok'] and not no_pedal['ok'] and no_sound['error'] == no_pedal['error'] == 'Not while recording: press Stop first.' and (len(amps()['amps']), len(amps()['cabs']), len(amps()['pedals'])) == listed,
+          (no_sound['error'], no_pedal['error']))
     lr.cmd(a='input', id=G, ch=-1, wait=0.2); lr.cmd(a='volume', id=G, db=0.0, wait=0.5)
     a = ready(G); check('after all of it: no bad block, no delay reported, the graph\'s latency what it was', a['badBlocks'] == 0 and a['latency'] == 0 and audio()['graphLatency'] == graph_plain, (a['badBlocks'], audio()['graphLatency'], graph_plain))
     board(G, 'boost')
@@ -650,6 +741,25 @@ def main():
     check('and no bad block', all(ready(i)['badBlocks'] == 0 for i in [G] + others))
     for i in [G] + others: transpose(i, 0)
     check('all six back at 0', all(ready(i)['transpose'] == 0 and 'transpose=' not in ready(i)['settings'] for i in [G] + others))
+    # The Doubler on all six (docs/nam-plan.md 5e 9.3), and switched and turned all the while
+    for n, i in enumerate([G] + others): doubler(i, True, (5, 6, 8, 11.5, 15, 20)[n])
+    six_doubled, late_doubled = measure('six amps at Full, with cabs, the Doubler on')
+    a = [ready(i) for i in [G] + others]
+    check('six amps with the Doubler on (Spread 5, 6, 8, 11.5, 15, 20 ms): each second take between its Spread and 10 ms more behind, no bad block, no latency reported',
+          all(x['doubler'] and s - 0.011 <= x['doublerDistanceMs'] <= s + 10.011 and x['badBlocks'] == 0 and x['latency'] == 0 for x, s in zip(a, (5, 6, 8, 11.5, 15, 20))), [round(x['doublerDistanceMs'], 2) for x in a])
+    check('the graph\'s latency is what it was without it', audio()['graphLatency'] == graph_before, (graph_before, audio()['graphLatency']))
+    turn[0] = 0; where = {i: (index_of(i, 'Doubler'), index_of(i, 'Doubler spread')) for i in [G] + others}
+    def switch_doublers():
+        turn[0] += 1
+        for n, i in enumerate([G] + others):
+            lr.cmd(a='param', id=i, i=where[i][1], v=((turn[0] * 7 + n * 5) % 16) / 15.0, wait=0.01)
+            lr.cmd(a='param', id=i, i=where[i][0], v=0.0 if (turn[0] + n) % 3 == 0 else 1.0, wait=0.01)
+    six_turned, late_turned = measure('six amps, the Doubler switched and turned on all six', work=switch_doublers)
+    say('        (six with the Doubler on took %+.0f us a block against six without, switched and turned %+.0f; switched and turned %d times on each)' % (six_doubled - six, six_turned - six, turn[0]))
+    check('doubled, and switched and turned all the while (%d times on each of six), no more blocks came late than with six amps and no Doubler' % turn[0], turn[0] >= 10 and late_turned <= late and late_doubled <= late, (late, late_doubled, late_turned))
+    check('and no bad block', all(ready(i)['badBlocks'] == 0 for i in [G] + others))
+    for i in [G] + others: doubler(i, False, 6)
+    check('all six off again, their settings holding none of it', all(not ready(i)['doubler'] and 'doubler' not in ready(i)['settings'] for i in [G] + others))
     # Pedals (docs/nam-plan.md 5d): three on each of the six boards, and the band's limit put exactly where that stands,
     # so the band is at its limit. No more blocks may come late than with the six amps alone.
     # The three pedals are small ones (made-up A2 files, as the two-size pedals 5d 6 counts on). The band's limit is

@@ -91,7 +91,7 @@ int threads (const File& made, double seconds)
     // calls prepareToPlay while it is processing).
     std::thread audio ([&]
     {
-        AudioBuffer<float> buffer (1, block);
+        AudioBuffer<float> buffer (2, block);   // (two sides, as the engine hands them: the Doubler's second take is the right)
         MidiBuffer midi;
         int n = 0;
 
@@ -115,8 +115,10 @@ int threads (const File& made, double seconds)
 
                 q->processBlock (buffer, midi);
 
+                const auto* right = buffer.getReadPointer (1);
+
                 for (int i = 0; i < block; ++i)
-                    if (! std::isfinite (d[i]))
+                    if (! std::isfinite (d[i]) || ! std::isfinite (right[i]))
                         notNumbers.fetch_add (1);
             }
 
@@ -189,6 +191,10 @@ int threads (const File& made, double seconds)
 
         (void) p.board();
         (void) p.status();
+        (void) p.doubled();              // (the Doubler's switch and Spread are among the knobs thrown above; what the
+        (void) p.doublerAttacks();       //  audio thread says of it is read here as the test copy's /amps reads it)
+        (void) p.doublerTurns();
+        (void) p.doublerDistanceMs();
         (void) library.room();
         (void) library.pedalUsers (ia);
 

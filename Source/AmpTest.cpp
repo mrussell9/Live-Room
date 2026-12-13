@@ -3011,6 +3011,1028 @@ String runOfflineTests (const File& folder, const File& report)
         root->setProperty ("pedals", var (o));
     }
 
+    // 14. The Doubler (docs/nam-plan.md 5e, step D3): the amp's output is two-sided; a second take of the finished
+    //     sound on the right, the played take's own samples 5 to 30 ms later. The left side is the amp as it was.
+    {
+        auto o = new DynamicObject();
+        const auto text = XmlElement::TextFormat().singleLine();
+        auto arrived = true;
+
+        const auto set = [] (RangedAudioParameter* q, float value) { if (q != nullptr) q->setValueNotifyingHost (q->convertTo0to1 (value)); };
+        const auto byId = [] (Processor& p, const String& id) -> RangedAudioParameter*
+        {
+            for (auto* q : p.getParameters())
+                if (auto* r = dynamic_cast<RangedAudioParameter*> (q); r != nullptr && r->getParameterID() == id)
+                    return r;
+
+            return nullptr;
+        };
+        const auto valueOf = [&byId] (Processor& p, const String& id) { auto* q = byId (p, id); return q != nullptr ? (double) q->convertFrom0to1 (q->getValue()) : -1.0; };
+        const auto doubler = [&] (Rig& rig, bool on, float spread)
+        {
+            set (byId (rig.p, "doubler"), on ? 1.0f : 0.0f);
+            set (byId (rig.p, "doublerSpread"), spread);
+        };
+        const auto settled = [] (Rig& rig)   // (whatever was asked for has arrived)
+        {
+            const auto start = Time::getMillisecondCounter();
+
+            while (rig.p.isLoading())
+            {
+                rig.run (rig.block, 0.0f);
+                Thread::sleep (1);
+
+                if (Time::getMillisecondCounter() - start > 8000)
+                    return false;
+            }
+
+            rig.play (0.3, 0.0f);
+            return true;
+        };
+
+        // Two sides. The second channel is handed over holding 9, as the graph's buffer holds anything.
+        struct Two { std::vector<float> l, r; };
+        auto seconds = 0.0;   // (what the blocks handed over through `run2` took, added up)
+        const auto run2 = [&seconds] (Rig& rig, const float* in, int samples, Two* kept, int channels = 2)
+        {
+            AudioBuffer<float> buffer (channels, samples);
+            buffer.copyFrom (0, 0, in, samples);
+
+            if (channels > 1)
+                FloatVectorOperations::fill (buffer.getWritePointer (1), 9.0f, samples);
+
+            countingThread = pthread_self();
+            const auto t0 = Time::getHighResolutionTicks();
+            rig.p.processBlock (buffer, rig.midi);
+            seconds += Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - t0);
+            countingThread = nullptr;
+
+            if (kept != nullptr)
+            {
+                kept->l.insert (kept->l.end(), buffer.getReadPointer (0), buffer.getReadPointer (0) + samples);
+                const auto* r = buffer.getReadPointer (channels > 1 ? 1 : 0);
+                kept->r.insert (kept->r.end(), r, r + samples);
+            }
+        };
+        // (cut: blocks of that many samples; 0 for every length from 1 to 64, by turns)
+        const auto feed = [&run2] (Rig& rig, const std::vector<float>& x, int cut, Two* kept, const std::function<void (size_t)>& before = nullptr)
+        {
+            int k = 0;
+
+            for (size_t at = 0; at < x.size(); ++k)
+            {
+                const auto n = (int) jmin (x.size() - at, (size_t) (cut > 0 ? cut : 1 + (k * 37 + 11) % 64));
+
+                if (before != nullptr)
+                    before (at);
+
+                run2 (rig, x.data() + at, n, kept);
+                at += (size_t) n;
+            }
+        };
+        const auto sameBits = [] (const std::vector<float>& a, const std::vector<float>& b)
+        {
+            return a.size() == b.size() && (a.empty() || std::memcmp (a.data(), b.data(), a.size() * sizeof (float)) == 0);
+        };
+        const auto toneOf = [] (double secs, float level, int64 from = 0)
+        {
+            std::vector<float> x ((size_t) (secs * rate));
+
+            for (size_t i = 0; i < x.size(); ++i)
+                x[i] = level * (float) std::sin (MathConstants<double>::twoPi * (double) ((from + (int64) i) % tonePeriod) / tonePeriod);
+
+            return x;
+        };
+
+        // The made-up playing of Tests/amp_doubler.cpp (Karplus-Strong strings: no guitar, no recording): the muted
+        // riff, eight hits a second on power chords, and a chord struck once and left to ring.
+        const auto stringOf = [] (double f, int n, uint32 seed, double keepShare)
+        {
+            auto s = seed * 2654435761u + 12345u;
+            const auto unit = [&s] { s = s * 1664525u + 1013904223u; return (double) ((float) (s >> 8) / 8388608.0f - 1.0f); };
+            const auto n0 = (int) (rate / f);
+            std::vector<double> buf ((size_t) n0 + 1), out ((size_t) n);
+
+            for (auto& v : buf)
+                v = unit();
+
+            for (int k = 0, i = 0; k < n; ++k)
+            {
+                const auto a = buf[(size_t) i], b = buf[(size_t) ((i + 1) % (n0 + 1))];
+                out[(size_t) k] = a;
+                buf[(size_t) i] = keepShare * 0.5 * (a + b);
+                i = (i + 1) % (n0 + 1);
+            }
+
+            return out;
+        };
+        const auto addTo = [] (std::vector<double>& x, size_t at, const std::vector<double>& s, double gain, size_t fadeOut = 0)
+        {
+            if (x.size() < at + s.size())
+                x.resize (at + s.size(), 0.0);
+
+            for (size_t i = 0; i < s.size(); ++i)
+                x[at + i] += gain * (fadeOut > 0 && s.size() - i <= fadeOut ? (double) (s.size() - i) / (double) fadeOut : 1.0) * s[i];
+        };
+        const size_t lead = 9600;   // (silence before the playing: the switch's ramp is over before the first hit)
+        std::vector<long> riffHits;
+        const auto riff = [&] (float level)
+        {
+            const double e5[] = { 82.41, 123.47, 164.81 }, a5[] = { 110.0, 164.81, 220.0 }, d5[] = { 146.83, 220.0, 293.66 };
+            const double* seq[] = { e5, e5, e5, e5, a5, a5, d5, d5 };
+            std::vector<double> x;
+            uint32 seed = 300;
+            size_t at = 0;
+            riffHits.clear();
+
+            for (int rep = 0; rep < 3; ++rep)
+                for (const auto* c : seq)
+                    for (int h = 0; h < 2; ++h, at += 6000)
+                    {
+                        riffHits.push_back ((long) (lead + at));
+
+                        for (int k = 0; k < 3; ++k)
+                            addTo (x, at, stringOf (c[k], 6000, seed++, 0.97), 1.0 / 3.0, 48);
+                    }
+
+            riffHits.push_back ((long) (lead + at));
+            addTo (x, at, stringOf (82.41, 96000, seed++, 0.996), 0.3);
+            addTo (x, at, stringOf (123.47, 96000, seed++, 0.996), 0.3);
+            std::vector<float> out (lead + x.size() + 4800, 0.0f);
+
+            for (size_t i = 0; i < x.size(); ++i)
+                out[lead + i] = level * (float) x[i];
+
+            return out;
+        };
+        const auto heldChord = [&] (float level)
+        {
+            const double open[] = { 82.41, 123.47, 164.81, 207.65, 246.94, 329.63 };
+            std::vector<double> x;
+
+            for (int k = 0; k < 6; ++k)
+                addTo (x, (size_t) (k * 0.012 * rate), stringOf (open[k], (int) (8.0 * rate), (uint32) (900 + k), 0.9975), 0.2);
+
+            std::vector<float> out (lead + x.size(), 0.0f);
+
+            for (size_t i = 0; i < x.size(); ++i)
+                out[lead + i] = level * (float) x[i];
+
+            return out;
+        };
+
+        // An amp set as a player might have it (section 12's, knob for knob), and section 12's signal and fixed run,
+        // here on two sides: amp_engine.py holds the left side's prints from before the amp had a Doubler.
+        const auto setUp = [&] (Rig& rig)
+        {
+            arrived = rig.settle (1) && arrived;
+            rig.p.setAmpSound (a2);
+            arrived = rig.settle (rig.p.swapsDone() + 1) && arrived;
+            rig.p.setCab (cab);
+            arrived = rig.settle (rig.p.swapsDone() + 1) && arrived;
+
+            const std::pair<const char*, float> knobs[] = { { "Boost", 1.0f }, { "Drive", 0.62f }, { "Tight", 0.41f }, { "Gain", 0.63f }, { "Bass", 0.41f }, { "Middle", 0.58f },
+                                                            { "Treble", 0.37f }, { "Presence", 0.66f }, { "Volume", 0.45f }, { "Gate", 0.3f }, { "Output level", 0.52f } };
+            for (const auto& k : knobs)
+                named (rig.p, k.first)->setValueNotifyingHost (k.second);
+        };
+        const auto fixedSignal = [] (int64 from, int64 to)
+        {
+            std::vector<float> x ((size_t) (to - from));
+
+            for (auto at = from; at < to; ++at)
+            {
+                auto h = (uint32) at * 2654435761u;
+                h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+                const auto noise = (float) (h >> 8) / 8388608.0f - 1.0f;
+                const auto resting = (at / 12000) % 4 == 3 && (at % 12000) > 2400;
+                x[(size_t) (at - from)] = resting ? 0.00002f * noise
+                                                  : 0.15f * (float) std::sin (MathConstants<double>::twoPi * (double) (at % tonePeriod) / tonePeriod) + 0.04f * noise;
+            }
+
+            return x;
+        };
+        const auto fixedRun = [&] (Rig& rig, const std::function<void (size_t)>& during = nullptr)
+        {
+            rig.p.prepareToPlay (rate, rig.block);
+            rig.play (8.0, 0.0f);
+            const auto x = fixedSignal (0, 144000 + 512);
+            const int odd[] = { 1, 7, 63, 65, 100, 33, 512, 3, 64, 257 };
+            Two out;
+            int k = 0;
+
+            for (size_t at = 0; at < 144000;)   // (as section 12 cuts it: the last block is whole, so the run ends past 144000)
+            {
+                const auto n = at < 96000 ? 64 : odd[k++ % 10];
+
+                if (during != nullptr)
+                    during (at);
+
+                run2 (rig, x.data() + at, n, &out);
+                at += (size_t) n;
+            }
+
+            return out;
+        };
+
+        // 14a. The bus: one channel in, two out, the one layout; a block handed over with one channel still plays.
+        {
+            Rig rig (library);
+            auto b = new DynamicObject();
+            const auto layoutOf = [] (const AudioChannelSet& in, const AudioChannelSet& out)
+            {
+                AudioProcessor::BusesLayout l;
+                l.inputBuses.add (in);
+                l.outputBuses.add (out);
+                return l;
+            };
+            b->setProperty ("ins", rig.p.getTotalNumInputChannels());
+            b->setProperty ("outs", rig.p.getTotalNumOutputChannels());
+            b->setProperty ("describedIns", description().numInputChannels);
+            b->setProperty ("describedOuts", description().numOutputChannels);
+            b->setProperty ("monoToStereo", rig.p.checkBusesLayoutSupported (layoutOf (AudioChannelSet::mono(), AudioChannelSet::stereo())));
+            b->setProperty ("monoToMono", rig.p.checkBusesLayoutSupported (layoutOf (AudioChannelSet::mono(), AudioChannelSet::mono())));
+            b->setProperty ("stereoToStereo", rig.p.checkBusesLayoutSupported (layoutOf (AudioChannelSet::stereo(), AudioChannelSet::stereo())));
+            b->setProperty ("latency", rig.p.getLatencySamples());
+
+            Rig one (library), two (library);
+            setUp (one);
+            setUp (two);
+            const auto x = toneOf (1.0, 0.2f);
+            one.play (8.0, 0.0f);
+            two.play (8.0, 0.0f);
+            Two a, c;
+
+            for (size_t at = 0; at < x.size(); at += 64)
+            {
+                run2 (one, x.data() + at, 64, &a, 1);
+                run2 (two, x.data() + at, 64, &c, 2);
+            }
+
+            b->setProperty ("oneChannelPlays", peakOf (a.l, 0, a.l.size()) > 0.001 && sameBits (a.l, c.l));
+            b->setProperty ("secondChannelWritten", sameBits (c.l, c.r));   // (it was handed over holding 9)
+            o->setProperty ("bus", var (b));
+        }
+
+        // 14b. The parameters.
+        {
+            Rig rig (library);
+            auto q = new DynamicObject();
+            StringArray ids;
+
+            for (auto* p : rig.p.getParameters())
+                if (auto* r = dynamic_cast<RangedAudioParameter*> (p))
+                    ids.add (r->getParameterID());
+
+            auto* sw = byId (rig.p, "doubler");
+            auto* knobIs = byId (rig.p, "doublerSpread");
+            const auto groupOf = [&rig] (AudioProcessorParameter* p)
+            {
+                const auto groups = rig.p.getParameterTree().getGroupsForParameter (p);
+                return groups.isEmpty() ? String() : groups.getLast()->getName();
+            };
+            q->setProperty ("ids", ids.joinIntoString (","));
+            q->setProperty ("count", ids.size());
+            q->setProperty ("there", sw != nullptr && knobIs != nullptr);
+
+            if (sw != nullptr && knobIs != nullptr)
+            {
+                q->setProperty ("groups", groupOf (sw) + "," + groupOf (knobIs) + "," + groupOf (byId (rig.p, "transpose")));
+                q->setProperty ("names", sw->getName (40) + "," + knobIs->getName (40));
+                q->setProperty ("switchIsASwitch", sw->isBoolean() && dynamic_cast<AudioParameterBool*> (sw) != nullptr);
+                q->setProperty ("switchAtStart", (double) sw->getValue());
+                q->setProperty ("switchDefault", (double) sw->getDefaultValue());
+                q->setProperty ("knobLeast", (double) knobIs->convertFrom0to1 (0.0f));
+                q->setProperty ("knobMost", (double) knobIs->convertFrom0to1 (1.0f));
+                q->setProperty ("knobAtStart", valueOf (rig.p, "doublerSpread"));
+                q->setProperty ("knobDefault", (double) knobIs->convertFrom0to1 (knobIs->getDefaultValue()));
+                q->setProperty ("knobLabel", knobIs->getLabel());
+                q->setProperty ("textAtStart", knobIs->getText (knobIs->getValue(), 32));
+                set (knobIs, 11.5f);
+                q->setProperty ("textAtElevenAndAHalf", knobIs->getText (knobIs->getValue(), 32));
+                set (knobIs, 6.254f);
+                q->setProperty ("hundredths", valueOf (rig.p, "doublerSpread"));
+                q->setProperty ("textInHundredths", knobIs->getText (knobIs->getValue(), 32));
+                set (knobIs, 3.0f);
+                q->setProperty ("askedForThree", valueOf (rig.p, "doublerSpread"));
+                set (knobIs, 60.0f);
+                q->setProperty ("askedForSixty", valueOf (rig.p, "doublerSpread"));
+                q->setProperty ("fromText", (double) knobIs->convertFrom0to1 (knobIs->getValueForText ("12 ms")));
+                q->setProperty ("fromTextBare", (double) knobIs->convertFrom0to1 (knobIs->getValueForText ("7.5")));
+                q->setProperty ("doubledReadsTheSwitch", ! rig.p.doubled());
+                set (sw, 1.0f);
+                q->setProperty ("doubledWhenOn", rig.p.doubled());
+            }
+
+            o->setProperty ("parameters", var (q));
+        }
+
+        // 14c. The engine is told when the switch changes, and only then (message thread).
+        {
+            Rig rig (library), other (library);
+            auto t = new DynamicObject();
+            auto told = 0;
+            library.doubledChanged = [&told] { ++told; };
+            doubler (rig, true, 6.0f);
+            t->setProperty ("on", told);
+            doubler (rig, true, 9.0f);   // (the same switch again, and the knob: nothing to tell)
+            t->setProperty ("onAgain", told);
+            MemoryBlock kept;
+            rig.p.getStateInformation (kept);
+            rig.p.setStateInformation (kept.getData(), (int) kept.getSize());   // (settings handed back unchanged)
+            t->setProperty ("sameSettings", told);
+            other.p.setStateInformation (kept.getData(), (int) kept.getSize());   // (a scene switches another amp's on)
+            t->setProperty ("byAScene", told);
+            t->setProperty ("otherIsDoubled", other.p.doubled());
+            doubler (rig, false, 9.0f);
+            t->setProperty ("off", told);
+            t->setProperty ("offReads", ! rig.p.doubled());
+            library.doubledChanged = nullptr;
+            o->setProperty ("told", var (t));
+        }
+
+        // 14d. The settings: neither is written at its start; older settings (none in them) switch it off, put Spread
+        //      at 6, and stay the same bytes.
+        {
+            const String before ("<?xml version=\"1.0\" encoding=\"UTF-8\"?> <LiveRoomAmp version=\"1\" amp=\"\" ampName=\"\" cab=\"\" cabName=\"\" preset=\"\" "
+                                 "gate=\"-55.00\" gateOn=\"1\" output=\"-3.00\" boostOn=\"1\" drive=\"6.50\" tight=\"3.00\" gain=\"7.30\" bass=\"5.00\" "
+                                 "middle=\"4.20\" treble=\"5.00\" presence=\"5.00\" volume=\"5.00\" cabOn=\"1\"/>");
+            const auto old = parseXML (before);
+            Rig fresh (library), rig (library), back (library);
+            auto s = new DynamicObject();
+            const auto has = [] (Rig& r, const char* id) { return r.p.createState()->hasAttribute (id); };
+            s->setProperty ("notWrittenAtTheStart", ! has (fresh, "doubler") && ! has (fresh, "doublerSpread"));
+            doubler (rig, true, 12.0f);
+            const auto on12 = rig.p.createState()->toString (text);
+            s->setProperty ("writtenText", on12);
+            s->setProperty ("written", on12.contains (" output=\"0.00\" doubler=\"1\" doublerSpread=\"12.00\" boostOn="));
+
+            MemoryBlock a, b;
+            rig.p.getStateInformation (a);
+            back.p.setStateInformation (a.getData(), (int) a.getSize());
+            back.p.getStateInformation (b);
+            s->setProperty ("thereAndBack", a == b && back.p.doubled() && approximatelyEqual (valueOf (back.p, "doublerSpread"), 12.0));
+
+            doubler (rig, true, 6.0f);
+            s->setProperty ("onAtSix", has (rig, "doubler") && ! has (rig, "doublerSpread"));
+            doubler (rig, false, 15.0f);
+            s->setProperty ("offAtFifteen", ! has (rig, "doubler") && rig.p.createState()->getStringAttribute ("doublerSpread") == "15.00");
+
+            doubler (rig, true, 15.0f);
+            s->setProperty ("oldRead", old != nullptr && rig.p.setState (*old));
+            s->setProperty ("oldSwitchesOff", ! rig.p.doubled());
+            s->setProperty ("oldSpread", valueOf (rig.p, "doublerSpread"));
+
+            if (old != nullptr)
+            {
+                MemoryBlock then, now;
+                AudioProcessor::copyXmlToBinary (*old, then);
+                rig.p.getStateInformation (now);
+                s->setProperty ("oldSameBytes", then == now && rig.p.createState()->toString (text) == old->toString (text));
+            }
+
+            // with Transpose: the order in the settings is the order of the parameters
+            doubler (rig, true, 20.0f);
+            set (byId (rig.p, "transpose"), -2.0f);
+            s->setProperty ("withTranspose", rig.p.createState()->toString (text).contains (" transpose=\"-2.00\" doubler=\"1\" doublerSpread=\"20.00\" boostOn="));
+
+            // Presets: the Doubler and its Spread are the player's, as Input, Output level and Transpose are.
+            const auto statusOn = [] (Rig& r, const String& name, bool& edited)
+            {
+                const auto list = presetFiles();
+                int index = -1;
+                presetStatus (r.p, list, index, edited);
+                return index >= 0 && list.getReference (index).name == name;
+            };
+            const auto fileOf = [] (const String& name)
+            {
+                for (const auto& f : presetFiles())
+                    if (f.name == name)
+                        return f.file;
+
+                return File();
+            };
+            auto edited = true;
+            auto pr = new DynamicObject();
+            Rig player (library);
+            doubler (player, true, 12.0f);
+            set (byId (player.p, "gain"), 2.0f);
+            pr->setProperty ("saved", savePreset (player.p, "Kept twice"));
+            const auto written = fileOf ("Kept twice").loadFileAsString();
+            pr->setProperty ("fileHoldsNeither", written.contains (" gain=\"2.00\"") && ! written.contains ("doubler=") && ! written.contains ("doublerSpread"));
+            pr->setProperty ("onItUnedited", statusOn (player, "Kept twice", edited) && ! edited);
+            pr->setProperty ("settingsHoldThem", player.p.createState()->getStringAttribute ("doubler") == "1" && player.p.createState()->getStringAttribute ("doublerSpread") == "12.00");
+            doubler (player, true, 17.0f);
+            pr->setProperty ("turnedNotEdited", statusOn (player, "Kept twice", edited) && ! edited);
+            doubler (player, false, 6.0f);
+            pr->setProperty ("offNotEdited", statusOn (player, "Kept twice", edited) && ! edited);
+
+            // a preset's file that holds them (made by hand), loaded by a player who has it off and at 6: read past
+            if (old != nullptr)
+            {
+                XmlElement doubled (*old);
+                doubled.setAttribute ("doubler", "1");
+                doubled.setAttribute ("doublerSpread", "9.00");
+                pr->setProperty ("handMadeWritten", presetFolder().createDirectory() && doubled.writeTo (presetFolder().getChildFile ("With a doubler.xml")));
+            }
+
+            pr->setProperty ("handMadeLoaded", loadPreset (player.p, fileOf ("With a doubler")));
+            pr->setProperty ("handMadeLeavesOff", ! player.p.doubled() && approximatelyEqual (valueOf (player.p, "doublerSpread"), 6.0) && ! has (player, "doubler") && ! has (player, "doublerSpread"));
+            pr->setProperty ("handMadeBroughtGain", valueOf (player.p, "gain"));
+            pr->setProperty ("handMadeUnedited", statusOn (player, "With a doubler", edited) && ! edited);
+
+            // loaded by a player who has it on at 12, with a knob moved: the knob comes back, the Doubler stays
+            doubler (player, true, 12.0f);
+            set (byId (player.p, "gain"), 9.0f);
+            pr->setProperty ("loaded", loadPreset (player.p, fileOf ("Kept twice")));
+            pr->setProperty ("loadedLeavesOn", player.p.doubled() && approximatelyEqual (valueOf (player.p, "doublerSpread"), 12.0));
+            pr->setProperty ("loadedGain", valueOf (player.p, "gain"));
+            pr->setProperty ("loadedUnedited", statusOn (player, "Kept twice", edited) && ! edited);
+
+            // a scene (the player's own settings handed back) puts them back: one kept on at 12, one off at 6
+            MemoryBlock sceneOn, sceneOff, afterScene;
+            player.p.getStateInformation (sceneOn);
+            doubler (player, false, 6.0f);
+            player.p.getStateInformation (sceneOff);
+            doubler (player, true, 19.0f);
+            player.p.setStateInformation (sceneOn.getData(), (int) sceneOn.getSize());
+            pr->setProperty ("sceneOn", player.p.doubled() && approximatelyEqual (valueOf (player.p, "doublerSpread"), 12.0));
+            player.p.setStateInformation (sceneOff.getData(), (int) sceneOff.getSize());
+            pr->setProperty ("sceneOff", ! player.p.doubled() && approximatelyEqual (valueOf (player.p, "doublerSpread"), 6.0));
+            player.p.getStateInformation (afterScene);
+            pr->setProperty ("sceneSameBytes", afterScene == sceneOff);
+
+            // "Put my edited ... back": the knobs as they were kept, the Doubler as the player has it now
+            MemoryBlock kept;
+            set (byId (player.p, "gain"), 3.5f);
+            doubler (player, true, 8.0f);
+            player.p.getStateInformation (kept);
+            pr->setProperty ("againLoaded", loadPreset (player.p, fileOf ("Kept twice")));
+            doubler (player, false, 14.0f);
+            pr->setProperty ("putBack", putBack (player.p, kept));
+            pr->setProperty ("putBackGain", valueOf (player.p, "gain"));
+            pr->setProperty ("putBackLeaves", ! player.p.doubled() && approximatelyEqual (valueOf (player.p, "doublerSpread"), 14.0));
+            s->setProperty ("presets", var (pr));
+            o->setProperty ("settings", var (s));
+        }
+
+        // 14e. The left side is the amp as it was: the fixed run's prints, off and on; off, the right is the left.
+        {
+            auto f = new DynamicObject();
+            auto badBlocks = 0;
+            String plainPrint;
+            {
+            Rig off (library), on (library), thrown (library), swept (library);
+
+            for (auto* r : { &off, &on, &thrown, &swept })
+                setUp (*r);
+
+            doubler (on, true, 6.0f);
+            const auto plain = fixedRun (off);
+            const auto doubled = fixedRun (on);
+            f->setProperty ("printLeftOff", printOf (plain.l));
+            f->setProperty ("rightIsLeftOff", sameBits (plain.l, plain.r));
+            f->setProperty ("printLeftOn", printOf (doubled.l));
+            f->setProperty ("rightDiffersOn", ! sameBits (doubled.l, doubled.r));
+            f->setProperty ("rightRmsOnDb", 20.0 * std::log10 ((rmsOf (doubled.r, 48000, doubled.r.size()) + 1.0e-12) / (rmsOf (doubled.l, 48000, doubled.l.size()) + 1.0e-12)));
+            f->setProperty ("finite", allFinite (doubled.l) && allFinite (doubled.r));
+
+            // the switch and Spread thrown about all through the run: the left never knows
+            auto throws = 0;
+            const auto wild = fixedRun (thrown, [&] (size_t at)
+            {
+                const auto h = (uint32) (at / 64) * 2654435761u;
+
+                if ((h >> 24) < 40)   // (about one block in six)
+                {
+                    doubler (thrown, ((h >> 8) & 3u) != 0, 5.0f + 15.0f * (float) ((h >> 12) & 0xffu) / 255.0f);
+                    ++throws;
+                }
+            });
+            f->setProperty ("throws", throws);
+            f->setProperty ("printLeftThrown", printOf (wild.l));
+            f->setProperty ("thrownFinite", allFinite (wild.r));
+
+            // off, with Volume and Output level swept all through the run: the right is the left, bit for bit
+            const auto sweep = fixedRun (swept, [&] (size_t at)
+            {
+                const auto phase = (double) at / 144000.0;
+                named (swept.p, "Volume")->setValueNotifyingHost ((float) (0.5 + 0.45 * std::sin (40.0 * phase)));
+                named (swept.p, "Output level")->setValueNotifyingHost ((float) (0.5 + 0.45 * std::cos (27.0 * phase)));
+            });
+            f->setProperty ("sweptRightIsLeft", sameBits (sweep.l, sweep.r) && ! sameBits (sweep.l, plain.l));
+            plainPrint = printOf (plain.l);
+            badBlocks += off.p.badBlocks() + on.p.badBlocks() + thrown.p.badBlocks() + swept.p.badBlocks();
+            }
+
+            // at Transpose -5
+            {
+            Rig downOff (library), downOn (library);
+
+            for (auto* r : { &downOff, &downOn })
+            {
+                setUp (*r);
+                set (byId (r->p, "transpose"), -5.0f);
+            }
+
+            doubler (downOn, true, 20.0f);
+            const auto d0 = fixedRun (downOff), d1 = fixedRun (downOn);
+            f->setProperty ("printDownOff", printOf (d0.l));
+            f->setProperty ("printDownOn", printOf (d1.l));
+            f->setProperty ("downRightIsLeftOff", sameBits (d0.l, d0.r));
+            f->setProperty ("downRightDiffersOn", ! sameBits (d1.l, d1.r));
+            badBlocks += downOff.p.badBlocks() + downOn.p.badBlocks();
+            }
+
+            // with pedals on the board (two of the band's saved pedals, both on, their knobs off their rest)
+            StringArray boardIds { boostId };
+
+            for (const auto& pedal : library.pedals())
+                if (boardIds.size() < 3 && (pedal.look.name == "Green Drive" || pedal.look.name == "Unity"))
+                    boardIds.add (pedal.id);
+
+            Rig boardOff (library), boardOn (library);
+            auto boardSet = boardIds.size() == 3;
+
+            for (auto* r : { &boardOff, &boardOn })
+            {
+                setUp (*r);
+                boardSet = r->p.setBoard (boardIds).ok && boardSet;
+                arrived = settled (*r) && arrived;
+
+                for (const auto& e : r->p.board())
+                    if (! e.boost && e.place >= 0)
+                    {
+                        const auto id = "p" + String (e.place + 1);
+                        set (byId (r->p, id + "On"), 1.0f);
+                        set (byId (r->p, id + "Level"), 6.5f);
+                        set (byId (r->p, id + "Drive"), 7.0f);
+                    }
+            }
+
+            doubler (boardOn, true, 11.5f);
+            const auto b0 = fixedRun (boardOff), b1 = fixedRun (boardOn);
+            f->setProperty ("boardSet", boardSet);
+            f->setProperty ("printBoardOff", printOf (b0.l));
+            f->setProperty ("printBoardOn", printOf (b1.l));
+            f->setProperty ("boardIsHeard", printOf (b0.l) != plainPrint);
+            f->setProperty ("boardRightIsLeftOff", sameBits (b0.l, b0.r));
+            f->setProperty ("boardRightDiffersOn", ! sameBits (b1.l, b1.r));
+            f->setProperty ("badBlocks", badBlocks + boardOff.p.badBlocks() + boardOn.p.badBlocks());
+            o->setProperty ("left", var (f));
+        }
+
+        // What follows reads the right side against the left. With the Doubler on and nothing changing, the right is
+        // the left's own samples `D` samples earlier, bit for bit (one gain for both sides, standing still; a zero
+        // may differ in its sign). The audio thread says where the second take stands once a piece; in blocks of 16
+        // that is every third of a millisecond. A stretch is compared when the distance has stood for 13 blocks (a
+        // fade is 144 samples).
+        struct Read
+        {
+            Two out;
+            std::vector<int> distance;      // for each block of 16: samples behind, 0 while off
+            std::vector<long> takenAt;      // the first sample of each block in which the count of struck notes went up
+            long checked = 0, wrong = 0, firstWrong = -1, lastWrong = -1;
+            float wrongLeft = 0.0f, wrongRight = 0.0f;   // (at the first that is not the left's own sample)
+            int wrongDistance = 0;
+            int attacks = 0, turns = 0;
+            double leastMs = 1.0e9, mostMs = 0.0;
+        };
+        const auto read = [&] (Rig& rig, const std::vector<float>& x, const std::function<void (size_t)>& before = nullptr)
+        {
+            Read r;
+            const auto attacks0 = rig.p.doublerAttacks(), turns0 = rig.p.doublerTurns();
+            auto last = attacks0;
+
+            for (size_t at = 0; at + 16 <= x.size(); at += 16)
+            {
+                if (before != nullptr)
+                    before (at);
+
+                run2 (rig, x.data() + at, 16, &r.out);
+                const auto ms = (double) rig.p.doublerDistanceMs();
+                r.distance.push_back (roundToInt (ms * rate / 1000.0));
+
+                if (ms > 0.0)
+                {
+                    r.leastMs = jmin (r.leastMs, ms);
+                    r.mostMs = jmax (r.mostMs, ms);
+                }
+
+                if (const auto now = rig.p.doublerAttacks(); now != last)
+                {
+                    r.takenAt.push_back ((long) at);
+                    last = now;
+                }
+            }
+
+            r.attacks = rig.p.doublerAttacks() - attacks0;
+            r.turns = rig.p.doublerTurns() - turns0;
+
+            for (size_t b = 13; b < r.distance.size(); ++b)
+            {
+                const auto d = r.distance[b];
+                auto stood = d > 0 && b * 16 >= (size_t) d + 4800;   // (and the switch's ramp long over)
+
+                for (size_t k = b - 13; stood && k < b; ++k)
+                    stood = r.distance[k] == d;
+
+                if (! stood)
+                    continue;
+
+                for (size_t i = b * 16; i < b * 16 + 16; ++i)
+                {
+                    ++r.checked;
+
+                    // (bit for bit, but for a zero: the doubler takes a negative zero in as zero, AmpDoubler.h `taken`,
+                    //  so in silence the left can be -0 where the right is 0)
+                    if (std::memcmp (&r.out.r[i], &r.out.l[i - (size_t) d], sizeof (float)) != 0
+                        && ! (r.out.r[i] == 0.0f && r.out.l[i - (size_t) d] == 0.0f))
+                    {
+                        if (r.wrong++ == 0)
+                        {
+                            r.firstWrong = (long) i;
+                            r.wrongLeft = r.out.l[i - (size_t) d];
+                            r.wrongRight = r.out.r[i];
+                            r.wrongDistance = d;
+                        }
+
+                        r.lastWrong = (long) i;
+                    }
+                }
+            }
+
+            return r;
+        };
+        // (each hit: found if a block in which the count went up begins no earlier than a block before it and no
+        //  later than `withinMs` after it; what is left over is counted as extra)
+        const auto found = [&] (const Read& r, const std::vector<long>& hits, double withinMs, DynamicObject* into)
+        {
+            auto count = 0, extra = 0;
+            auto worst = -1.0e9;
+            std::vector<bool> used (r.takenAt.size(), false);
+
+            for (const auto hit : hits)
+                for (size_t k = 0; k < r.takenAt.size(); ++k)
+                    if (! used[k] && r.takenAt[k] >= hit - 16 && (double) (r.takenAt[k] - hit) <= withinMs * rate / 1000.0)
+                    {
+                        used[k] = true;
+                        ++count;
+                        worst = jmax (worst, (double) (r.takenAt[k] - hit) * 1000.0 / rate);
+                        break;
+                    }
+
+            for (const auto u : used)
+                extra += u ? 0 : 1;
+
+            into->setProperty ("hits", (int) hits.size());
+            into->setProperty ("found", count);
+            into->setProperty ("extra", extra);
+            into->setProperty ("attacks", r.attacks);
+            into->setProperty ("turns", r.turns);
+            into->setProperty ("worstMs", worst);
+            into->setProperty ("checked", (int) r.checked);
+            into->setProperty ("wrong", (int) r.wrong);
+            into->setProperty ("firstWrong", (int) r.firstWrong);
+            into->setProperty ("lastWrong", (int) r.lastWrong);
+            into->setProperty ("wrongLeft", String (r.wrongLeft, 12, true));
+            into->setProperty ("wrongRight", String (r.wrongRight, 12, true));
+            into->setProperty ("wrongDistance", r.wrongDistance);
+            into->setProperty ("leastMs", r.leastMs);
+            into->setProperty ("mostMs", r.mostMs);
+            into->setProperty ("finite", allFinite (r.out.l) && allFinite (r.out.r));
+        };
+
+        // 14f. The struck notes, through the whole amp: the made-up riff in, a new distance at each hit.
+        {
+            auto a = new DynamicObject();
+            const auto playing = riff (0.3f);
+            const auto chord = heldChord (0.3f);
+            const auto withSound = [&] (Rig& rig, bool driven)
+            {
+                arrived = rig.settle (1) && arrived;
+                rig.p.setAmpSound (a2);
+                arrived = rig.settle (rig.p.swapsDone() + 1) && arrived;
+                rig.p.setCab (cab);
+                arrived = rig.settle (rig.p.swapsDone() + 1) && arrived;
+
+                if (driven)
+                {
+                    set (byId (rig.p, "boostOn"), 1.0f);
+                    set (byId (rig.p, "drive"), 9.0f);
+                    set (byId (rig.p, "gain"), 9.0f);
+                }
+            };
+            const auto one = [&] (const char* name, bool driven, bool pedals, int semitones, float spread, double withinMs)
+            {
+                Rig rig (library);
+                withSound (rig, driven);
+                auto boardOk = true;
+
+                if (pedals)
+                {
+                    StringArray ids { boostId };
+
+                    for (const auto& pedal : library.pedals())
+                        if (ids.size() < 3 && (pedal.look.name == "Green Drive" || pedal.look.name == "Unity"))
+                            ids.add (pedal.id);
+
+                    boardOk = ids.size() == 3 && rig.p.setBoard (ids).ok;
+                    arrived = settled (rig) && arrived;
+
+                    for (const auto& e : rig.p.board())
+                        if (! e.boost && e.place >= 0)
+                            set (byId (rig.p, "p" + String (e.place + 1) + "On"), 1.0f);
+                }
+
+                set (byId (rig.p, "transpose"), (float) semitones);
+                doubler (rig, true, spread);
+                rig.play (1.0, 0.0f);
+                heapCalls = 0;
+                const auto r = read (rig, playing);
+                auto d = new DynamicObject();
+                found (r, riffHits, withinMs, d);
+                d->setProperty ("heapCalls", (int) heapCalls.load());
+                d->setProperty ("badBlocks", rig.p.badBlocks());
+                d->setProperty ("boardOk", boardOk);
+                d->setProperty ("spread", (double) spread);
+                d->setProperty ("latency", rig.p.getLatencySamples());
+
+                // a chord struck once and held: its beginning, and nothing after it
+                rig.play (1.0, 0.0f);
+                const auto h = read (rig, chord);
+                d->setProperty ("heldAttacks", h.attacks);
+                d->setProperty ("heldWrong", (int) h.wrong);
+                d->setProperty ("heldChecked", (int) h.checked);
+                a->setProperty (name, var (d));
+            };
+
+            one ("clean", false, false, 0, 6.0f, 2.0);
+            one ("driven", true, false, 0, 6.0f, 2.0);
+            one ("pedals", true, true, 0, 5.0f, 2.0);
+            one ("down5", true, false, -5, 6.0f, 8.0);
+            one ("down12", true, false, -12, 20.0f, 8.0);
+            o->setProperty ("attacks", var (a));
+        }
+
+        // 14g. Switched and turned under a tone; the counts; blocks of every length; nothing on the heap.
+        {
+            auto g = new DynamicObject();
+            Rig rig (library), twin (library);
+            setUp (rig);
+            setUp (twin);
+            rig.play (8.0, 0.0f);
+            twin.play (8.0, 0.0f);
+            const auto x = toneOf (12.0, 0.2f);
+
+            // Spread turned with nothing struck: one turn counted, no struck note, the distance inside the new range
+            doubler (rig, true, 6.0f);
+            const auto first = read (rig, toneOf (2.0, 0.2f));
+            g->setProperty ("onAttacks", first.attacks);   // (the tone's beginning is one)
+            g->setProperty ("onLeastMs", first.leastMs);
+            g->setProperty ("onMostMs", first.mostMs);
+            doubler (rig, true, 15.0f);
+            const auto turned = read (rig, toneOf (2.0, 0.2f));
+            g->setProperty ("turnTurns", turned.turns);
+            g->setProperty ("turnAttacks", turned.attacks);
+            g->setProperty ("turnEndsAtMs", turned.distance.empty() ? 0.0 : (double) turned.distance.back() * 1000.0 / rate);
+            g->setProperty ("turnWrong", (int) turned.wrong);
+            g->setProperty ("turnChecked", (int) turned.checked);
+            doubler (rig, false, 15.0f);
+            const auto after = read (rig, toneOf (1.0, 0.2f));
+            g->setProperty ("offDistanceMs", after.distance.empty() ? -1.0 : (double) after.distance.back());
+            g->setProperty ("offRightIsLeftAtTheEnd", sameBits (std::vector<float> (after.out.l.end() - 4800, after.out.l.end()), std::vector<float> (after.out.r.end() - 4800, after.out.r.end())));
+            twin.play (5.0, 0.2f);   // (the twin has played as long: both are at the same place in the tone)
+
+            // The switch and Spread thrown about under the tone, in blocks of every length: the left is the twin's,
+            // which never had a Doubler, bit for bit; the right makes no step larger than the played sound's own
+            // plus what a 3 ms fade between two taps and the switch's ramp can add (5e 14: by arithmetic).
+            rig.play (8.0, 0.0f);
+            twin.play (8.0, 0.0f);
+            Two mine, theirs;
+            auto changes = 0;
+            heapCalls = 0;
+            feed (rig, x, 0, &mine, [&] (size_t at)
+            {
+                const auto h = (uint32) (at + 77) * 2654435761u;
+
+                if ((h >> 24) < 6)
+                {
+                    doubler (rig, ((h >> 9) & 3u) != 0, 5.0f + 15.0f * (float) ((h >> 12) & 0xffu) / 255.0f);
+                    ++changes;
+                }
+            });
+            const auto heapMine = (int) heapCalls.load();
+            feed (twin, x, 0, &theirs);
+            auto stepLeft = 0.0, stepRight = 0.0, peakLeft = 0.0;
+
+            for (size_t i = 48000; i < mine.l.size(); ++i)
+            {
+                stepLeft = jmax (stepLeft, (double) std::abs (mine.l[i] - mine.l[i - 1]));
+                stepRight = jmax (stepRight, (double) std::abs (mine.r[i] - mine.r[i - 1]));
+                peakLeft = jmax (peakLeft, (double) std::abs (mine.l[i]));
+            }
+
+            g->setProperty ("changes", changes);
+            g->setProperty ("leftIsTheTwins", sameBits (mine.l, theirs.l));
+            g->setProperty ("stepLeft", stepLeft);
+            g->setProperty ("stepRight", stepRight);
+            g->setProperty ("peakLeft", peakLeft);
+            g->setProperty ("finite", allFinite (mine.l) && allFinite (mine.r));
+            g->setProperty ("heapCalls", heapMine);
+            g->setProperty ("badBlocks", rig.p.badBlocks());
+            g->setProperty ("latency", rig.p.getLatencySamples());
+
+            // the same run again in blocks of 32 and of 64: nothing on the heap, every sample a number
+            for (const auto cut : { 32, 64 })
+            {
+                Two out;
+                doubler (rig, true, 6.0f);
+                heapCalls = 0;
+                feed (rig, riff (0.3f), cut, &out, [&] (size_t at) { if (at % 9600 == 0) doubler (rig, (at / 9600) % 3 != 2, 5.0f + (float) ((at / 9600) % 16)); });
+                g->setProperty (cut == 32 ? "heapCalls32" : "heapCalls64", (int) heapCalls.load());
+                g->setProperty (cut == 32 ? "finite32" : "finite64", allFinite (out.l) && allFinite (out.r));
+            }
+
+            g->setProperty ("badBlocksAtTheEnd", rig.p.badBlocks());
+            o->setProperty ("switched", var (g));
+        }
+
+        // 14h. Prepared, and reset, with the switch on: the doubler is where its switch is at once (no ramp from the
+        //      played sound), and nothing from before is heard on the right. No amp sound: no delay, so the right
+        //      side is silent until the nearest distance has gone by.
+        {
+            auto h = new DynamicObject();
+            Rig rig (library);
+            arrived = rig.settle (1) && arrived;
+            doubler (rig, true, 11.5f);
+            rig.play (1.0, 0.2f);
+            const auto x = toneOf (0.5, 0.2f);
+            const auto startOf = [&] (const char* name)
+            {
+                Two out;
+                feed (rig, x, 64, &out);
+                size_t firstRight = 0, firstLeft = 0;
+
+                while (firstRight < out.r.size() && out.r[firstRight] == 0.0f) ++firstRight;
+                while (firstLeft < out.l.size() && out.l[firstLeft] == 0.0f) ++firstLeft;
+
+                h->setProperty (String (name) + "RightSilentForMs", (double) firstRight * 1000.0 / rate);
+                h->setProperty (String (name) + "LeftSilentForMs", (double) firstLeft * 1000.0 / rate);
+                h->setProperty (String (name) + "Finite", allFinite (out.r));
+            };
+
+            rig.p.prepareToPlay (rate, rig.block);
+            startOf ("prepared");
+            rig.play (1.0, 0.2f);
+            rig.p.reset();
+            startOf ("reset");
+
+            // another rate and back (the amp is silent at any rate but 48 kHz): the doubler plays again
+            Rig sound (library);
+            setUp (sound);
+            doubler (sound, true, 6.0f);
+            sound.play (1.0, 0.2f);
+            sound.p.prepareToPlay (44100.0, 64);
+            arrived = sound.settle (sound.p.swapsDone() + 1) && arrived;
+            Two other;
+            feed (sound, toneOf (0.5, 0.2f), 64, &other);
+            h->setProperty ("otherRatePeak", jmax (peakOf (other.l, 0, other.l.size()), peakOf (other.r, 0, other.r.size())));
+            h->setProperty ("otherRateFinite", allFinite (other.l) && allFinite (other.r));
+            sound.p.prepareToPlay (rate, 64);
+            arrived = sound.settle (sound.p.swapsDone() + 1) && arrived;
+            sound.play (1.0, 0.0f);
+            const auto back = read (sound, riff (0.3f));
+            auto d = new DynamicObject();
+            found (back, riffHits, 2.0, d);
+            h->setProperty ("backAtRate", var (d));
+            h->setProperty ("badBlocks", rig.p.badBlocks() + sound.p.badBlocks());
+            o->setProperty ("starts", var (h));
+        }
+
+        // 14i. An amp sound gone wrong (its output is not numbers; put in the folder past the checks): one bad block
+        //      for each piece, silence on both sides, and a clean right side straight after.
+        {
+            auto w = new DynamicObject();
+            const auto id = String::repeatedString ("c7", 32);
+            made.getChildFile ("wild.nam").copyFileTo (library.folder().getChildFile (id + ".nam"));
+            {
+                Library second (library.folder());
+                Rig rig (second);
+                arrived = rig.settle (1) && arrived;
+                rig.p.setAmpSound (a2);
+                arrived = rig.settle (rig.p.swapsDone() + 1) && arrived;
+                doubler (rig, true, 6.0f);
+                rig.play (1.0, 0.2f);
+                rig.p.setAmpSound (id);
+                arrived = rig.settle (rig.p.swapsDone() + 1) && arrived;
+                const auto bad0 = rig.p.badBlocks();
+                Two out;
+                feed (rig, toneOf (0.5, 0.2f), 64, &out);
+                w->setProperty ("pieces", (int) (out.l.size() / 64));
+                w->setProperty ("badBlocks", rig.p.badBlocks() - bad0);
+                w->setProperty ("peak", jmax (peakOf (out.l, 0, out.l.size()), peakOf (out.r, 0, out.r.size())));
+                w->setProperty ("finite", allFinite (out.l) && allFinite (out.r));
+                rig.p.setAmpSound (a2);
+                arrived = rig.settle (rig.p.swapsDone() + 1) && arrived;
+                const auto bad1 = rig.p.badBlocks();
+                rig.play (1.0, 0.0f);
+                const auto after = read (rig, riff (0.3f));
+                auto d = new DynamicObject();
+                found (after, riffHits, 2.0, d);
+                w->setProperty ("after", var (d));
+                w->setProperty ("badBlocksAfter", rig.p.badBlocks() - bad1);
+            }
+            library.folder().getChildFile (id + ".nam").deleteFile();
+            o->setProperty ("wild", var (w));
+        }
+
+        // 14j. A piece the amp's last look refuses (5e 13, item 2). No amp sound, so what is played passes as it is:
+        //      a piece at 200 whose last sample is 1e38. With Output level at 0 dB it is a number all the way and
+        //      nothing is refused: the piece is in the doubler's ring and plays on the right a moment later (that
+        //      is the control: it shows the ring took it). At +12 dB that last sample leaves the amp as an infinity:
+        //      the last look refuses the piece, and nothing of it may be heard on the right afterwards.
+        {
+            auto l = new DynamicObject();
+            const auto run = [&] (float outputDb, const char* name)
+            {
+                Rig rig (library);
+                arrived = rig.settle (1) && arrived;
+                set (byId (rig.p, "gateOn"), 0.0f);
+                set (byId (rig.p, "output"), outputDb);
+                doubler (rig, true, 20.0f);
+                rig.play (1.0, 0.2f);
+                const auto bad0 = rig.p.badBlocks();
+                auto piece = toneOf (64.0 / rate, 200.0f);
+                piece.resize (64);
+                piece[63] = 1.0e38f;
+                Two in, after;
+                run2 (rig, piece.data(), 64, &in);
+                feed (rig, std::vector<float> (4800, 0.0f), 64, &after);
+                Two later;
+                feed (rig, toneOf (0.5, 0.2f), 64, &later);
+                auto d = new DynamicObject();
+                d->setProperty ("badBlocks", rig.p.badBlocks() - bad0);
+                d->setProperty ("pieceLeftPeak", peakOf (in.l, 0, in.l.size()));
+                d->setProperty ("pieceRightPeak", peakOf (in.r, 0, in.r.size()));
+                d->setProperty ("rightPeakAfter", peakOf (after.r, 0, after.r.size()));
+                d->setProperty ("leftPeakAfter", peakOf (after.l, 0, after.l.size()));
+                d->setProperty ("finiteAfter", allFinite (after.l) && allFinite (after.r) && allFinite (later.l) && allFinite (later.r));
+                d->setProperty ("playsAgain", peakOf (later.r, 2400, later.r.size()) > 0.01);
+                l->setProperty (name, var (d));
+            };
+
+            run (0.0f, "passed");
+            run (12.0f, "refused");
+            o->setProperty ("lastLook", var (l));
+        }
+
+        // 14k. What it costs through the whole amp, on against off (blocks of 64, two sides; the quickest of five
+        //      stretches of four seconds each way, by turns).
+        {
+            auto c = new DynamicObject();
+            Rig rig (library);
+            setUp (rig);
+            const auto x = riff (0.3f);
+            auto quickest = std::array<double, 2> { 1.0e9, 1.0e9 };
+
+            for (int turn = 0; turn < 10; ++turn)
+            {
+                doubler (rig, turn % 2 == 1, 6.0f);
+                rig.play (0.5, 0.2f);
+                seconds = 0.0;
+                feed (rig, std::vector<float> (x.begin(), x.begin() + 192000), 64, nullptr);
+                quickest[(size_t) (turn % 2)] = jmin (quickest[(size_t) (turn % 2)], seconds / 3000.0 * 1.0e6);
+            }
+
+            c->setProperty ("offMicros", quickest[0]);
+            c->setProperty ("onMicros", quickest[1]);
+            o->setProperty ("cost", var (c));
+        }
+
+        // 14l. No file is added while the band is recorded or counted in (5d 15, asked for by the review).
+        {
+            auto t = new DynamicObject();
+            const auto sounds = library.sounds (false).size() + library.sounds (true).size(), pedals = library.pedals().size();
+            PedalLook look;
+            look.name = "Not now";
+            library.takeRunning = [] { return true; };
+            const auto sound = library.addNow (made.getChildFile ("a2.nam"), "Not now");
+            const auto pedal = library.addPedalNow (made.getChildFile ("pedals").getChildFile ("drive_b.nam"), look);
+            library.takeRunning = nullptr;
+            t->setProperty ("soundRefused", ! sound.ok);
+            t->setProperty ("soundSays", sound.error);
+            t->setProperty ("pedalRefused", ! pedal.ok && ! pedal.known);
+            t->setProperty ("pedalSays", pedal.error);
+            t->setProperty ("nothingListed", library.sounds (false).size() + library.sounds (true).size() == sounds && library.pedals().size() == pedals);
+            t->setProperty ("soundAfterwards", library.addNow (made.getChildFile ("a2.nam"), "Not now").ok);
+            o->setProperty ("take", var (t));
+        }
+
+        o->setProperty ("arrived", arrived);
+        root->setProperty ("doubler", var (o));
+    }
+
     root->setProperty ("done", true);
     return report.replaceWithText (JSON::toString (keep)) ? String() : String ("the report could not be written");
 }

@@ -166,7 +166,8 @@ public:
         Accepted: an amp sound Neural Amp Modeler's engine can read, of a kind that plays without touching the heap
         (docs/realtime-rules.md 3.4: every kind but the oldest, "ConvNet"), mono, made for 48 kHz, and light enough
         (`heaviestPercent`); a cab that is a readable .wav. `done` is called on the message thread. A file already here
-        is not an error: it answers with the sound as it is known. */
+        is not an error: it answers with the sound as it is known. Refused, with the sentence the page uses, while
+        the band is recorded or counted in (`takeRunning`); `addNow`, `addPedal` and `addPedalNow` the same. */
     void add (const File& file, const String& name, std::function<void (Added)> done);
 
     /** The same checks with nothing copied and nothing added (the adding panel's "Checking...", Design/07 A7): `done`
@@ -253,6 +254,11 @@ public:
     std::function<StringArray (const String& id)> scenesWith;
     std::function<void()> bandChanged;
 
+    /*  The engine's too (docs/nam-plan.md 5e 5): called on the message thread whenever an amp's Doubler switch has
+        changed, so that the engine can push its gains again (a doubled channel is not panned, and a mix on one
+        output takes its played take alone). `Processor::doubled()` says which way. */
+    std::function<void()> doubledChanged;
+
     /*  Every amp made from this library says so, and says when it goes (Processor's constructor and destructor): the
         library adds up what they play, and tells them when a pedal has changed. */
     void arrived (Processor&);
@@ -309,6 +315,10 @@ public:
 
     /** What the amp is doing about its sounds, for whoever shows it: empty when all is well. */
     String status() const;
+
+    /** The Doubler's switch (docs/nam-plan.md 5e): on, the amp's right side is a second take of the left, 5 to 30 ms
+        behind, and the two sides are two guitars. Message thread (the engine's `isDoubled`). */
+    bool doubled() const;
 
     /** Called by the library when the copy of an amp sound or a cab the band has already was gone or damaged and has
         been written again: an amp that plays it reads it again (one dip), any other does nothing. Message thread. */
@@ -399,6 +409,13 @@ public:
         is off (tests). It moves with what is played, and none of it is reported as latency (docs/nam-plan.md 5c.6). */
     float transposeDelay() const   { return transposeTap.load (std::memory_order_relaxed); }
 
+    /** The Doubler, for a test copy's /amps and for the first guitar in the room (docs/nam-plan.md 5e 14): how many
+        struck notes it has taken since the amp was made, how many turns of Spread, and how far behind the second
+        take stands now, in ms (0 while the Doubler is off). The audio thread's figures, written once a piece. */
+    int doublerAttacks() const        { return doublerAttacksNow.load (std::memory_order_relaxed); }
+    int doublerTurns() const          { return doublerTurnsNow.load (std::memory_order_relaxed); }
+    float doublerDistanceMs() const   { return doublerDistanceNow.load (std::memory_order_relaxed); }
+
     //==============================================================================
     void fillInPluginDescription (PluginDescription&) const override;
     const String getName() const override                    { return pluginName; }
@@ -485,6 +502,8 @@ private:
     }
     std::atomic<int> bad { 0 }, swaps { 0 }, dips { 0 }, boards { 0 }, boardsPassed { 0 }, pedalPieces { 0 };
     std::atomic<float> transposeTap { 0.0f };   // (audio thread writes, once a piece while Transpose runs)
+    std::atomic<int> doublerAttacksNow { 0 }, doublerTurnsNow { 0 };   // (audio thread writes, once a piece while the Doubler runs)
+    std::atomic<float> doublerDistanceNow { 0.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)
 };

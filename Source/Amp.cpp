@@ -1,5 +1,6 @@
 #include "Amp.h"
 #include "AmpTranspose.h"
+#include "AmpDoubler.h"
 
 #include <CommonCrypto/CommonDigest.h>
 #include <pthread/qos.h>
@@ -780,14 +781,14 @@ PluginDescription description()
     d.uniqueId = d.deprecatedUid = pluginUid;
     d.isInstrument = false;
     d.numInputChannels = 1;
-    d.numOutputChannels = 1;
+    d.numOutputChannels = 2;   // (two sides since the Doubler, docs/nam-plan.md 5e 3; the same on both while it is off)
     return d;
 }
 
 bool isAmp (const PluginDescription& d)   { return d.pluginFormatName == formatName && d.uniqueId == pluginUid; }
 
 //==============================================================================
-struct Processor::Impl
+struct Processor::Impl final : AudioProcessorParameter::Listener
 {
     explicit Impl (Processor& p) : owner (p), convolution (loader->cabQueue)
     {
@@ -795,7 +796,7 @@ struct Processor::Impl
         loader->watch (exchange);
     }
 
-    ~Impl()
+    ~Impl() override
     {
         // (message thread, with the amp out of the graph: nothing is processing)
         delete current;
@@ -814,6 +815,7 @@ struct Processor::Impl
     AudioParameterFloat* input = nullptr;
     AudioParameterFloat* gate = nullptr; AudioParameterBool* gateOn = nullptr; AudioParameterFloat* output = nullptr;
     AudioParameterFloat* transpose = nullptr;
+    AudioParameterBool* doublerOn = nullptr; AudioParameterFloat* doublerSpread = nullptr;
     AudioParameterBool* boostOn = nullptr; AudioParameterFloat* drive = nullptr; AudioParameterFloat* tight = nullptr;
     AudioParameterFloat* gain = nullptr; AudioParameterFloat* bass = nullptr; AudioParameterFloat* middle = nullptr;
     AudioParameterFloat* treble = nullptr; AudioParameterFloat* presence = nullptr; AudioParameterFloat* volume = nullptr;
@@ -825,6 +827,30 @@ struct Processor::Impl
     HidableKnob* driveShown = nullptr;
     HidableKnob* tightShown = nullptr;
     AudioProcessorParameterGroup* boostGroup = nullptr;
+
+    /*  The Doubler's switch has been set (docs/nam-plan.md 5e 5): the engine is told when it is not what the engine
+        was last told, on the message thread, where the switch is only ever set (the page, a phone's `param`, a
+        scene). Set from any other thread nothing is told from here, and nothing is posted: posting is not for the
+        audio thread. The engine looks at Processor::doubled() on its own timer as well. */
+    bool doubledTold = false;   // what the engine was last told (message thread)
+
+    void parameterValueChanged (int, float value) override
+    {
+        const auto on = value > 0.5f;
+
+        if (MessageManager::existsAndIsCurrentThread())
+        {
+            if (on != doubledTold)
+            {
+                doubledTold = on;
+
+                if (owner.libraryAlive != nullptr && owner.library.doubledChanged != nullptr)
+                    owner.library.doubledChanged();
+            }
+        }
+    }
+
+    void parameterGestureChanged (int, bool) override {}
 
     bool inPool (const AudioProcessorParameter* p) const
     {
@@ -908,6 +934,44 @@ struct Processor::Impl
     Transposer transposer;
     bool transposeTold = false;   // (the test's read-out of its delay is written only while it runs, and once after)
 
+    /*  The Doubler (docs/nam-plan.md 5e): a second take of the finished sound for the right side, all of it in this
+        object (Source/AmpDoubler.h: a ring of 8192 samples and a handful of numbers; nothing is allocated).
+        `heard` is the player's sound after Transpose and before the board, the same piece of time as what the
+        doubler copies: it looks for struck notes there. `secondTake` is what it fills. `spare` is the right side
+        of a block that was handed over with one channel. The counts are the class's own, added up here so that a
+        clear() does not take them back to nothing, and given to other threads through the owner's atomics. */
+    Doubler doubler;
+    float heard[pieceSize] = {}, secondTake[pieceSize] = {}, spare[pieceSize] = {};
+    long doublerAttacksSeen = 0, doublerTurnsSeen = 0;
+    int doublerAttacksTotal = 0, doublerTurnsTotal = 0;
+    bool doublerTold = false;
+
+    void tellOfDoubler() noexcept
+    {
+        if (! (doubler.active() || doublerTold))
+            return;
+
+        const auto attacks = doubler.attacksTaken(), turns = doubler.spreadTurnsTaken();
+
+        if (attacks > doublerAttacksSeen)   doublerAttacksTotal += (int) (attacks - doublerAttacksSeen);
+        if (turns > doublerTurnsSeen)       doublerTurnsTotal += (int) (turns - doublerTurnsSeen);
+
+        doublerAttacksSeen = attacks;   // (back at nothing after a clear(): counted on from there)
+        doublerTurnsSeen = turns;
+        doublerTold = doubler.active();
+        owner.doublerAttacksNow.store (doublerAttacksTotal, std::memory_order_relaxed);
+        owner.doublerTurnsNow.store (doublerTurnsTotal, std::memory_order_relaxed);
+        owner.doublerDistanceNow.store (doublerTold ? (float) ((double) doubler.distanceNow() / doubler.samplesPerMs()) : 0.0f, std::memory_order_relaxed);
+    }
+
+    // (everything in the amp that remembers sound, cleared where nothing of it may be heard again: reset, and the
+    //  last look's refusal. `set` first: clear() puts the doubler where its switch is, with no fade.)
+    void clearDoubler() noexcept
+    {
+        doubler.set (doublerOn->get(), doublerSpread->get());
+        doubler.clear();
+    }
+
     //==========================================================================
     void prepare (double newRate)
     {
@@ -969,6 +1033,9 @@ struct Processor::Impl
         transposer.prepare (rate);                                  // (nothing is allocated: realtime-rules 3.4)
         transposer.setSemitones (roundToInt (transpose->get()));
         transposer.clear();                                         // (as the knobs above: where it is set, with no fade)
+
+        doubler.set (doublerOn->get(), doublerSpread->get());       // (before prepare, which puts it where its switch is: 5e 14)
+        doubler.prepare (rate);                                     // (nothing is allocated; clears)
 
         convolution.prepare ({ rate, (uint32) pieceSize, 1 });   // (keeps the cab it had, brought to the new rate)
         prepared = true;
@@ -1240,7 +1307,7 @@ struct Processor::Impl
         }
     }
 
-    void piece (float* io, int n) noexcept
+    void piece (float* io, float* right, int n) noexcept
     {
         // What was playing has faded to silence: the new amp sound takes the old one's place, the new board the old
         // board's, on this same sample, and they fade in.
@@ -1325,6 +1392,11 @@ struct Processor::Impl
             transposeTold = transposer.active();
             owner.transposeTap.store (transposeTold ? (float) transposer.tapDelay() : 0.0f, std::memory_order_relaxed);
         }
+
+        // What the Doubler listens to (docs/nam-plan.md 5e 7): the player's sound here, after Transpose and before
+        // the board. Copied in every piece, whether the Doubler is on or not: it may be switched on later in this
+        // same piece, and it reads this from its first sample.
+        std::memcpy (heard, pre, (size_t) n * sizeof (float));
 
         // The gate listens here, to the clean instrument: before the board, so that one threshold means the same with
         // a pedal on and off (it closes after the amp sound, on whatever hiss the pedals add as well).
@@ -1454,25 +1526,42 @@ struct Processor::Impl
             convolution.process (context);
         }
 
+        // The Doubler (docs/nam-plan.md 5e 3): after the cab, it copies the finished sound; before Volume and Output
+        // level, so that both sides get the same gain on the same sample. Its switch and Spread are read once for
+        // each piece. It is called in every piece, on or off: off, it keeps its ring (so that switching on starts
+        // from real sound) and `secondTake` is `post`, bit for bit. It takes `post` as const: the left side below is
+        // the arithmetic it always was, the same bytes with the Doubler off, on and in the middle of a fade
+        // (--test-amp holds the prints). The copy is as loud as the played take (the owner's ear, 5e 14).
+        doubler.set (doublerOn->get(), doublerSpread->get());
+        doubler.process (post, heard, secondTake, n);
+        tellOfDoubler();
+
         // Volume and Output, the meter, and the last look for bad numbers (a filter that has gone wrong stays wrong:
-        // everything with a memory is cleared).
+        // everything with a memory is cleared). One gain for both sides on each sample; the meter takes the louder.
         outputGain.setTargetValue (volumeGain (volume->get()) * Decibels::decibelsToGain (output->get()));
         auto outPeak = 0.0f;
         finite = true;
 
         for (int i = 0; i < n; ++i)
         {
-            const auto y = post[i] * outputGain.getNextValue();
-            finite = finite && std::isfinite (y);
-            outPeak = jmax (outPeak, std::abs (y));
+            const auto g = outputGain.getNextValue();
+            const auto y = post[i] * g;
+            const auto z = secondTake[i] * g;
+            finite = finite && std::isfinite (y) && std::isfinite (z);
+            outPeak = jmax (outPeak, std::abs (y), std::abs (z));
             io[i] = y;
+            right[i] = z;
         }
 
         if (! finite)
         {
+            // (both sides; and the doubler's ring with the filters: it has this piece in it already, and the
+            //  numbers of a refused piece would otherwise play on the right a moment later: 5e 13 and 14)
             FloatVectorOperations::clear (io, n);
+            FloatVectorOperations::clear (right, n);
             clearFilters();
             convolution.reset();
+            clearDoubler();
             owner.bad.fetch_add (1, std::memory_order_relaxed);
         }
         else if (outPeak > owner.outputPeak.load (std::memory_order_relaxed))
@@ -1528,6 +1617,28 @@ static std::unique_ptr<AudioParameterFloat> semitones (const String& id, const S
                                                 .withValueFromStringFunction ([] (const String& text) { return (float) text.trim().trimCharactersAtStart ("+").getIntValue(); }));
 }
 
+/*  The Doubler's Spread (docs/nam-plan.md 5e 6): a time, how far behind the second take plays, 5 to 20 ms in
+    hundredths, 6 at the start. THE START CAN NEVER MOVE: the settings leave Spread out when it is 6. Its text is the
+    time ("6 ms", "11.5 ms"). Asked for less than 5 or more than 20 it gives the nearer end, as any knob does. */
+constexpr float spreadAtStart = (float) Doubler::spreadStartMs;
+
+static std::unique_ptr<AudioParameterFloat> spreadKnob (const String& id, const String& name)
+{
+    const auto words = [] (float v, int)
+    {
+        auto text = String (v, 2);
+
+        if (text.containsChar ('.'))
+            text = text.trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+
+        return text + " ms";
+    };
+
+    return std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> ((float) Doubler::spreadLeastMs, (float) Doubler::spreadMostMs, 0.01f), spreadAtStart,
+                                                  AudioParameterFloatAttributes().withLabel ("ms").withStringFromValueFunction (words)
+                                                      .withValueFromStringFunction ([] (const String& text) { return text.trim().upToFirstOccurrenceOf ("ms", false, true).trim().getFloatValue(); }));
+}
+
 static std::unique_ptr<AudioParameterBool> onOff (const String& id, const String& name, bool initial)
 {
     return std::make_unique<AudioParameterBool> (ParameterID { id, 1 }, name, initial);
@@ -1560,7 +1671,7 @@ static void setTo (RangedAudioParameter* p, float value)
 }
 
 Processor::Processor (Library& l)
-    : AudioPluginInstance (BusesProperties().withInput ("Input", AudioChannelSet::mono(), true).withOutput ("Output", AudioChannelSet::mono(), true)),
+    : AudioPluginInstance (BusesProperties().withInput ("Input", AudioChannelSet::mono(), true).withOutput ("Output", AudioChannelSet::stereo(), true)),
       library (l),
       libraryAlive (&l),
       impl (std::make_unique<Impl> (*this))
@@ -1571,6 +1682,9 @@ Processor::Processor (Library& l)
     auto gate = level ("gate", "Gate", -90.0f, -20.0f, -70.0f);      auto gateOn = onOff ("gateOn", "Gate on", true);
     auto output = level ("output", "Output level", -24.0f, 12.0f, 0.0f);
     auto transpose = semitones ("transpose", "Transpose");   // (after `output`: `input` stays first, `cabOn` last)
+    // (the Doubler, docs/nam-plan.md 5e 6: after `transpose`. Shown as "Doubler" and "Doubler spread", which is what
+    //  a phone's list says; the page has its own words for the knob)
+    auto doublerOn = onOff ("doubler", "Doubler", false);            auto doublerSpread = spreadKnob ("doublerSpread", "Doubler spread");
     // (the Boost's three can be hidden: it can be taken off the board)
     auto boostOn = hidableSwitch ("boostOn", "Boost", false);        auto drive = hidableKnob ("drive", "Drive", 5.0f);
     auto tight = hidableKnob ("tight", "Tight", 3.0f);
@@ -1581,6 +1695,8 @@ Processor::Processor (Library& l)
 
     keep (impl->input, input);
     keep (impl->gate, gate); keep (impl->gateOn, gateOn); keep (impl->output, output); keep (impl->transpose, transpose);
+    keep (impl->doublerOn, doublerOn); keep (impl->doublerSpread, doublerSpread);
+    impl->doublerOn->addListener (impl.get());
     impl->boostOn = impl->boostShown = boostOn.get(); impl->drive = impl->driveShown = drive.get(); impl->tight = impl->tightShown = tight.get();
     keep (impl->gain, gain); keep (impl->bass, bass); keep (impl->middle, middle); keep (impl->treble, treble);
     keep (impl->presence, presence); keep (impl->volume, volume); keep (impl->cabOn, cabOn);
@@ -1588,6 +1704,7 @@ Processor::Processor (Library& l)
     AudioProcessorParameterGroup tree;
     { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (input));
       v.push_back (std::move (gate)); v.push_back (std::move (gateOn)); v.push_back (std::move (output)); v.push_back (std::move (transpose));
+      v.push_back (std::move (doublerOn)); v.push_back (std::move (doublerSpread));
       tree.addChild (group ("levels", "Levels", std::move (v))); }
     {
         // Pedals: the Boost in a group of its own, then the pool (docs/nam-plan.md 5d 5.3): the parameters of three
@@ -1627,23 +1744,29 @@ Processor::Processor (Library& l)
 
     // (the amp sound looks only backwards and the cab's convolution is the kind with no delay. Transpose does add a
     //  delay, one that moves with what is played, and it is NOT reported: docs/nam-plan.md 5c.6, realtime-rules 5)
-    //  A pedal on the board adds none: a .nam file looks only backwards, and our own Tone is a filter with no delay.)
+    //  A pedal on the board adds none: a .nam file looks only backwards, and our own Tone is a filter with no delay.
+    //  The Doubler adds none to the played take; the right side's time is the effect itself: 5e 7.)
     setLatencySamples (0);
     library.arrived (*this);
 }
 
 Processor::~Processor()
 {
+    impl->doublerOn->removeListener (impl.get());
+
     if (libraryAlive != nullptr)
         library.gone (*this);
 }
 
 void Processor::fillInPluginDescription (PluginDescription& d) const   { d = description(); }
 
+// (mono in, stereo out, the one layout: docs/nam-plan.md 5e 3. With the Doubler off the two sides are the same.)
 bool Processor::isBusesLayoutSupported (const BusesLayout& layout) const
 {
-    return layout.getMainInputChannelSet() == AudioChannelSet::mono() && layout.getMainOutputChannelSet() == AudioChannelSet::mono();
+    return layout.getMainInputChannelSet() == AudioChannelSet::mono() && layout.getMainOutputChannelSet() == AudioChannelSet::stereo();
 }
+
+bool Processor::doubled() const   { return impl->doublerOn->get(); }
 
 //==============================================================================
 void Processor::prepareToPlay (double sampleRate, int)
@@ -1713,15 +1836,21 @@ void Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     {
         impl->clearFilters();
         impl->transposer.clear();
+        impl->clearDoubler();
     }
 
     impl->takeArrivals();
     auto* io = buffer.getWritePointer (0);
 
-    for (int done = 0; done < samples; done += pieceSize)   // (a block of any length, in pieces: nothing is ever sized to it)
-        impl->piece (io + done, jmin (pieceSize, samples - done));
+    // The right side: the second channel, which arrives holding anything and is written whole in every block
+    // (the same samples as the left while the Doubler is off). A block handed over with one channel still plays:
+    // the right side then goes to a piece of the amp's own and is not heard.
+    auto* right = channels > 1 ? buffer.getWritePointer (1) : nullptr;
 
-    for (int ch = 1; ch < channels; ++ch)
+    for (int done = 0; done < samples; done += pieceSize)   // (a block of any length, in pieces: nothing is ever sized to it)
+        impl->piece (io + done, right != nullptr ? right + done : impl->spare, jmin (pieceSize, samples - done));
+
+    for (int ch = 2; ch < channels; ++ch)
         buffer.copyFrom (ch, 0, buffer, 0, 0, samples);
 }
 
@@ -2552,7 +2681,8 @@ void Processor::readBoard (const XmlElement* boardXml)
 
 //==============================================================================
 /*  The settings: small, and in a fixed order with fixed figures, so that the same settings are the same bytes.
-    <LiveRoomAmp version amp ampName cab cabName preset  [input] gate gateOn output [transpose] boostOn drive tight
+    <LiveRoomAmp version amp ampName cab cabName preset  [input] gate gateOn output [transpose] [doubler]
+    [doublerSpread] boostOn drive tight
     gain bass middle treble presence volume cabOn/>. The sounds by fingerprint, with the name shown beside each.
 
     `input` (the Input knob, added after settings were first written) is there only when it is not 0 dB. At 0 dB it
@@ -2563,6 +2693,10 @@ void Processor::readBoard (const XmlElement* boardXml)
     `transpose` (added later still) is there only when it is not 0, on the same conditions word for word
     (docs/realtime-rules.md 3.4): this is the one place that writes it, setState gives a missing one its starting
     value, and that starting value can never move from 0.
+
+    `doubler` and `doublerSpread` (docs/nam-plan.md 5e 6) the same again: `doubler` is there only when it is on, and
+    `doublerSpread` only when it is not 6 ms. Their starting values, off and 6 ms, can never move. Settings from
+    before the Doubler are the same bytes written again, and read back they switch it off and put Spread at 6.
 
     The board (docs/nam-plan.md 5d 6) is a child, <Board>, written only when the board is not the one every amp
     starts with (the Boost alone): settings from before boards are the same bytes written again. Its children are
@@ -2587,6 +2721,12 @@ std::unique_ptr<XmlElement> Processor::createState() const
             continue;
 
         if (p == impl->transpose && roundToInt (impl->transpose->get()) == 0)
+            continue;
+
+        if (p == impl->doublerOn && ! impl->doublerOn->get())
+            continue;
+
+        if (p == impl->doublerSpread && std::abs (impl->doublerSpread->get() - spreadAtStart) < 0.005f)   // (6 ms, as it would be written: "6.00")
             continue;
 
         if (impl->inPool (p))   // (the board's: in <Board>, under the pedal they are the knobs of)
@@ -2984,10 +3124,40 @@ Added Library::accept (Added added)
     return added;
 }
 
-Added Library::addNow (const File& file, const String& name)   { return accept (checkAndCopy (file, name, dir)); }
+/*  No file is added while the band is recorded or counted in (docs/nam-plan.md 5d 15, asked for by the review):
+    adding one can bring a pedal to the boards that named it while it was missing, or have a sound whose copy was
+    damaged read again by every amp that plays it, and each of those is a dip in somebody's take. The page keeps
+    out of a take already; this is the engine saying so itself, as removePedal does. It is asked when the file is
+    handed over: a take that begins in the moment the file is being checked is not looked for again. */
+static const char* const notInATake = "Not while recording: press Stop first.";
+
+Added Library::addNow (const File& file, const String& name)
+{
+    if (takeRunning != nullptr && takeRunning())
+    {
+        Added refused;
+        refused.error = notInATake;
+        return refused;
+    }
+
+    return accept (checkAndCopy (file, name, dir));
+}
 
 void Library::add (const File& file, const String& name, std::function<void (Added)> doneIn)
 {
+    if (takeRunning != nullptr && takeRunning())
+    {
+        MessageManager::callAsync ([done = std::move (doneIn)]
+        {
+            Added refused;
+            refused.error = notInATake;
+
+            if (done != nullptr)
+                done (refused);
+        });
+        return;
+    }
+
     held->loader->add ([file, name, folder = dir, weak = WeakReference<Library> (this), done = std::move (doneIn)]
     {
         auto added = checkAndCopy (file, name, folder);
@@ -3315,11 +3485,31 @@ PedalAdded Library::acceptPedal (PedalAdded added, const PedalLook& look)
 
 PedalAdded Library::addPedalNow (const File& file, const PedalLook& look)
 {
+    if (takeRunning != nullptr && takeRunning())   // (as an amp sound: Library::addNow)
+    {
+        PedalAdded refused;
+        refused.error = notInATake;
+        return refused;
+    }
+
     return acceptPedal (checkPedalFile (file, look.name, pedalDir, true), look);
 }
 
 void Library::addPedal (const File& file, const PedalLook& look, std::function<void (PedalAdded)> done)
 {
+    if (takeRunning != nullptr && takeRunning())
+    {
+        MessageManager::callAsync ([call = std::move (done)]
+        {
+            PedalAdded refused;
+            refused.error = notInATake;
+
+            if (call != nullptr)
+                call (refused);
+        });
+        return;
+    }
+
     addPedalTry (file, look, std::move (done), 0);
 }
 
@@ -3583,8 +3773,11 @@ Array<PresetFile> presetFiles()
     settings (createState, so the band's file, scenes and kept settings), which is what a scene puts back.
 
     Transpose is the player's in the same way (docs/nam-plan.md 5c.3): a preset is a sound, a tuning is the player's
-    for the song, and the scene carries it. */
-static const char* const playersOwn[] = { "input", "output", "transpose" };
+    for the song, and the scene carries it.
+
+    And so are the Doubler and its Spread (docs/nam-plan.md 5e 6): whether a guitar is doubled depends on the band
+    and the song, not on the amp's tone, and no preset saved before it has one. */
+static const char* const playersOwn[] = { "input", "output", "transpose", "doubler", "doublerSpread" };
 
 static void withoutPlayersOwn (XmlElement& settings)
 {
@@ -3601,7 +3794,7 @@ static void withLevelsAsNow (XmlElement& settings, const Processor& p)
     for (auto* id : playersOwn)
     {
         if (now->hasAttribute (id))   settings.setAttribute (id, now->getStringAttribute (id));
-        else                          settings.removeAttribute (id);   // (Input at 0 dB and Transpose at 0 are not written: none is 0)
+        else                          settings.removeAttribute (id);   // (Input at 0 dB, Transpose at 0, the Doubler off and Spread at 6 ms are not written: none is the start)
     }
 }
 
@@ -3933,6 +4126,13 @@ String testDescribe (Library& library, Processor* p)
         // (how far behind the newest sample Transpose's tap stood at the last piece, in samples: 0 when it is off.
         //  This delay is not in `latency` below, on purpose: docs/nam-plan.md 5c.6)
         root->setProperty ("transposeDelay", p->transposeDelay());
+
+        // (the Doubler, for the first guitar in the room, docs/nam-plan.md 5e 14: struck notes taken and turns of
+        //  Spread taken since the amp was made, and how far behind the second take stands now, 0 while it is off)
+        root->setProperty ("doubler", p->doubled());
+        root->setProperty ("doublerAttacks", p->doublerAttacks());
+        root->setProperty ("doublerTurns", p->doublerTurns());
+        root->setProperty ("doublerDistanceMs", p->doublerDistanceMs());
         root->setProperty ("inputPeak", p->readInputPeak (Processor::PeakReader::test));   // (as the interface gives it: before Input)
         root->setProperty ("outputPeak", p->readOutputPeak (Processor::PeakReader::test));   // (its own reader: the page's meters take theirs)
         root->setProperty ("preset", p->presetName());
