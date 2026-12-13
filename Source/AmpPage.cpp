@@ -584,33 +584,45 @@ struct PedalArt
     }
 };
 
-/** Which kind of knob stands at each of a layout's places: a kind whose word the place has (the art names them)
-    first, then the others in the order Drive, Tone, Blend, Level, Tight. */
+/** Which kind of knob stands at each of a layout's places, in reading order (top row left to right, then the next):
+    Drive first; Level at the top row's right (on a pedal of two knobs, the right; of one, its only place), as on the
+    classic drive pedal; then Tone, Blend and Tight in the places left. The art's own names for its places are not
+    used: it puts Level first (the beginner-advocate, 2026-12-12). */
 StringArray positionsFor (const StringArray& kindsHad, int layout)
 {
     const auto places = layoutOf (layout)["knobs"];
-    StringArray out, left;
-    const StringArray order { "drive", "tone", "blend", "level", "tight" };
+    const auto n = places.size();
+    Array<int> reading;
 
-    for (auto& k : order)
-        if (kindsHad.contains (k))
-            left.add (k);
+    for (int i = 0; i < n; ++i)
+        reading.add (i);
 
-    for (int i = 0; i < places.size(); ++i)
+    std::sort (reading.begin(), reading.end(), [&] (int a, int b)
+    {
+        const auto pa = pointOf (places[a]["centre"]), pb = pointOf (places[b]["centre"]);
+        return std::abs (pa.y - pb.y) > 20.0f ? pa.y < pb.y : pa.x < pb.x;
+    });
+
+    StringArray out;
+    for (int i = 0; i < n; ++i)
         out.add ({});
 
-    for (int i = 0; i < places.size(); ++i)
-        if (const auto word = places[i]["name"].toString().toLowerCase(); left.contains (word))
-        {
-            out.set (i, word);
-            left.removeString (word);
-        }
+    if (n == 0)
+        return out;
 
-    for (int i = 0; i < places.size() && ! left.isEmpty(); ++i)
-        if (out[i].isEmpty())
+    if (kindsHad.contains ("level"))
+        out.set (reading[jmin (1, n - 1)], "level");
+
+    auto next = 0;
+
+    for (auto& k : StringArray { "drive", "tone", "blend", "tight" })
+        if (kindsHad.contains (k))
         {
-            out.set (i, left[0]);
-            left.remove (0);
+            while (next < n && out[reading[next]].isNotEmpty())
+                ++next;
+
+            if (next < n)
+                out.set (reading[next], k);
         }
 
     return out;
@@ -630,6 +642,10 @@ Font printFont (float capPx, bool name)
 }
 
 float nameCap (const String& name)   { return name.length() <= 8 ? 24.0f : 20.0f; }
+
+/** The knobs' words: twice the art's 9.2 px (they were 3 to 4 pt on screen at 1440; the beginner-advocate), as big as
+    the space between a knob's ticks (radius 54) and what is below allows. */
+constexpr float wordCap = 19.0f;
 
 /** How much of its full size the name can be printed at within the name box (1 or less); below 0.7 it is too long
     to print (A17.5). */
@@ -675,7 +691,7 @@ Image printCover (const PedalArt& p)
         for (int i = 0; i < L["knobs"].size() && i < p.kinds.size(); ++i)
         {
             const auto c = pointOf (L["knobs"][i]["centre"]);
-            line (p.kinds[i].toUpperCase(), printFont (9.2f, false), { c.x, c.y + 76.6f }, 9.2f, 0.0f);
+            line (p.kinds[i].toUpperCase(), printFont (wordCap, false), { c.x, c.y + 80.0f }, wordCap, 120.0f);
         }
 
     if (p.name.isNotEmpty())
@@ -1592,6 +1608,7 @@ public:
     void announce (const String& text)
     {
         said = text;
+        saidBoard.clear();
         saidUntil = Time::getMillisecondCounter() + 4000;
         update (true);
     }
@@ -1802,6 +1819,36 @@ public:
         for (auto* k : boardKnobs)
             k->refresh();
 
+        // "X was deleted from the saved pedals." goes once a preset or the board changes (the beginner-advocate)
+        if (said.isNotEmpty() && saidBoard.isNotEmpty() && saidBoard != boardKey())
+        {
+            said.clear();
+            saidBoard.clear();
+            repaint();
+        }
+
+        // a knob pointed at or turned: its name and value in the line under its pedal ("Drive 6.5"; the words printed
+        // on the pedal are small at the art's size)
+        {
+            auto index = -1;
+            String words;
+
+            for (auto* k : boardKnobs)
+                if (k->isVisible() && (k->isMouseOverOrDragging() || k == pointedForTest))
+                {
+                    index = (int) k->getProperties()["pedal"];
+                    const auto kind = k->getProperties()["kind"].toString();
+                    words = kind.substring (0, 1).toUpperCase() + kind.substring (1) + " " + String (k->value(), 1);
+                }
+
+            if (index != knobOver || words != knobOverWords)
+            {
+                knobOver = index;
+                knobOverWords = words;
+                repaint();
+            }
+        }
+
         // a take that starts ends edit mode at once, a drag goes back, an open list of saved pedals closes (A17.3)
         if (recording() && (editing || pedalList != nullptr))
         {
@@ -1958,6 +2005,12 @@ public:
     void takeOff (int index);
     void undoNow();
     void putOn (const String& id);
+    /** Three of the band's own pedals on the board and the Boost off it: only the Boost fits (the engine's rule). */
+    bool onlyBoostFits() const
+    {
+        const auto ids = boardIds();
+        return ! ids.contains (boostId) && ids.size() >= pedalPlaces;
+    }
     void tellUnder (const String& id, const String& text)   { saidId = id; saidText = text; saidUnderUntil = Time::getMillisecondCounter() + 4000; update (true); }
     void pedalMenu (int index);
     void openPedalList (int fromOutline);
@@ -1970,6 +2023,8 @@ public:
     void openDeleteSheet (const String& id);
     void closeSheet();
     void findPedal (int index, const File& chosen = {});
+    Rectangle<float> dropBar() const;
+    String dropWords() const;
     void dragMove (int index, Point<float> at, Point<float> grab);
     void dragEnd();
     void layoutBoard();
@@ -1985,6 +2040,20 @@ public:
     struct Kept { StringArray ids; std::map<String, std::array<float, 6>> values; String words; uint32 until = 0; };
     std::optional<Kept> undo;
     String saidId, saidText;          // (a few words under one pedal for 4 s)
+    String saidBoard;                 // (the board and preset when "X was deleted..." was said: it goes when they change)
+    int knobOver = -1;
+    Component* pointedForTest = nullptr;   // (the test copy's "board pointat": a knob taken as pointed at)                // (the pedal whose knob is pointed at or turned, and its words: "Drive 6.5")
+    String knobOverWords;
+    /** How far under the pedals' line the edit arrows stand: one row for the whole board, below Find the file...,
+        Take it off and Try again when any pedal has them (the beginner-advocate: aligned with the neighbours'). */
+    float arrowsRowY() const
+    {
+        for (auto& e : amp.board())
+            if (e.state != Processor::BoardEntry::State::playing && e.state != Processor::BoardEntry::State::loading)
+                return 60.0f;
+        return 36.0f;
+    }
+    String boardKey() const   { return boardIds().joinIntoString (",") + "|" + amp.presetName(); }
     uint32 saidUnderUntil = 0;
     OwnedArray<Knob> boardKnobs;
     OwnedArray<Press> boardPresses;
@@ -2840,6 +2909,15 @@ String limitSentence (const String& name, bool onBoard)
            " Or use a smaller version of this pedal (often called lite, feather or nano).";
 }
 
+/** The maker's short lines for the four knobs, one line each beside the ticks (the beginner-advocate, 2026-12-12). */
+String makerKnobLine (const String& kind)
+{
+    if (kind == "drive")   return "How hard your guitar hits it. 5 is as recorded.";
+    if (kind == "tone")    return "Brighter or darker. At 5 it sounds as recorded.";
+    if (kind == "blend")   return "0 is your clean guitar only, 10 the pedal only.";
+    return "Always there. How loud it is when it is on.";
+}
+
 /** The four knobs' help lines (A17.2), fixed because their words are. */
 String knobHelp (const String& kind)
 {
@@ -3073,7 +3151,13 @@ public:
             r.name = pd.look.name;
             r.art = restArt (pd.look, true);
 
-            if (ids.contains (pd.id))
+            if (! page.library.pedalFile (pd.id).existsAsFile())
+            {
+                r.enabled = false;
+                r.reason = "File gone";
+                r.help = pd.look.name + "'s file is gone from this computer. To use it again, delete it from Saved pedals, then add the pedal file again.";
+            }
+            else if (ids.contains (pd.id))
             {
                 r.enabled = false;
                 r.reason = "On the board";
@@ -3086,8 +3170,10 @@ public:
                 if (! a.ok)
                 {
                     r.enabled = false;
-                    r.reason = a.needs > 0.0 ? String ("Computer at its limit") : ownOn >= pedalPlaces ? String ("Only the Boost fits now") : String ("Not now");
-                    r.help = a.needs > 0.0 ? limitSentence (pd.look.name, false) : a.error;
+                    r.reason = a.needs > 0.0 ? String ("Computer at its limit") : ownOn >= pedalPlaces ? String ("Three added already") : a.error;
+                    r.help = a.needs > 0.0 ? limitSentence (pd.look.name, false)
+                           : ownOn >= pedalPlaces ? pd.look.name + " can't go on: a board holds the Boost and three more pedals, and three are on it. Take one off first, or put the Boost back."
+                                                  : a.error;
                 }
             }
 
@@ -3143,7 +3229,7 @@ public:
             {
                 g.setColour (ui::text3);
                 g.setFont (ui::small());
-                g.drawText (each.reason, getWidth() - 160, row.getY(), 148, row.getHeight(), Justification::centredRight);
+                g.drawFittedText (each.reason, getWidth() - 160, row.getY(), 148, row.getHeight(), Justification::centredRight, 2, 0.9f);
             }
         }
 
@@ -3464,7 +3550,8 @@ public:
         }
 
         ticks[3]->setToggleState (true, dontSendNotification);
-        ticks[3]->setEnabled (false);   // (Level is always there: A17.5)
+        ticks[3]->setClickingTogglesState (false);   // (Level is always there, drawn ticked at full strength: A17.5)
+        ticks[3]->setTooltip ("Always there. How loud it is when it is on.");
 
         const auto paints = board::table()["paints"];
 
@@ -3791,11 +3878,11 @@ public:
     Rectangle<int> box() const
     {
         const auto making = stage == Stage::make || stage == Stage::saving;
-        const auto h = making ? 520 + (tip ? 18 : 0) + (atLimit || warning().isNotEmpty() ? 34 : 0) : 200;
+        const auto h = making ? 520 + (tip || mode == Mode::back ? 18 : 0) + (atLimit || warning().isNotEmpty() ? 34 : 0) : 200;
         return Rectangle<int> (jmin (680, getWidth() - 20), jmin (h, getHeight() - 16)).withCentre (getLocalBounds().getCentre());
     }
 
-    int top() const   { return box().getY() + 46 + (tip ? 18 : 0); }
+    int top() const   { return box().getY() + 46 + (tip || mode == Mode::back ? 18 : 0); }   // (room for the tip or the found-again note)
 
     void resized() override
     {
@@ -3835,7 +3922,13 @@ public:
         g.setFont (ui::font (15.0f, ui::Weight::bold));
         g.drawText (title, b.withHeight (46).reduced (20, 0).toNearestInt(), Justification::centredLeft);
 
-        if (tip)
+        if (mode == Mode::back)
+        {
+            g.setColour (ui::text3);
+            g.setFont (ui::small());
+            g.drawText (backNote, Rectangle<float> (b.getX() + 20, b.getY() + 38, b.getWidth() - 40, 18).toNearestInt(), Justification::centredLeft);
+        }
+        else if (tip)
         {
             g.setColour (ui::text3);
             g.setFont (ui::small());
@@ -3893,7 +3986,7 @@ public:
         {
             g.setColour (ui::text3);
             g.setFont (ui::small());
-            g.drawText ((i == 3 ? String ("Always there. ") : String()) + knobHelp (kinds[i]), Rectangle<float> (x + 154, t + 156 + (float) i * 24, w - 84, 22).toNearestInt(), Justification::centredLeft, true);
+            g.drawText (makerKnobLine (kinds[i]), Rectangle<float> (x + 154, t + 156 + (float) i * 24, w - 84, 22).toNearestInt(), Justification::centredLeft, true);
         }
 
         label ("Paint", t + 263);
@@ -3938,6 +4031,7 @@ public:
     Stage stage = Stage::checking;
     File file;
     String id, title, sentence, knownId, knownName, note, previewKey;
+    const String backNote { "Live Room found the sound, but not how the pedal looked. Choose its look again, or press Save to keep this one." };
     String paintId { "cream" }, cap { "black" }, light { "green" };
     PedalLook was;
     bool atLimit = false, previewOn = true, tip = false, placing = true;
@@ -3979,8 +4073,10 @@ public:
             if (! users.scenes.isEmpty())  kept.add (users.scenes.size() == 1 ? "the scene" : "the scenes");
             const auto keptWords = nameList (kept);
             lines.add ((boards.isEmpty() ? String() : "It will be taken off " + String (boards.size() == 1 ? "that board" : "those boards") + " now. ")
-                       + (kept.isEmpty() ? String() : keptWords.substring (0, 1).toUpperCase() + keptWords.substring (1) + (kept.size() == 1 && users.presets.size() + users.scenes.size() == 1 ? " is" : " are")
-                                                      + " not changed: they will play without it and show it as missing."));
+                       + (kept.isEmpty() ? String()
+                          : users.presets.size() + users.scenes.size() == 1   // (one: "it", by its name; the beginner-advocate)
+                              ? keptWords.substring (0, 1).toUpperCase() + keptWords.substring (1) + " is not changed: it will play without " + name + " and show it as missing."
+                              : keptWords.substring (0, 1).toUpperCase() + keptWords.substring (1) + " are not changed: they will play without it and show it as missing."));
             if (! boards.isEmpty())
                 lines.add ("To take it off only your board, use " + String::fromUTF8 ("\xc3\x97") + " on the board instead.");
         }
@@ -4010,7 +4106,7 @@ public:
             return;
         }
 
-        page.later ([pp = &page, n = name] { pp->closeSheet(); pp->announce (n + " was deleted from the saved pedals."); });
+        page.later ([pp = &page, n = name] { pp->closeSheet(); pp->announce (n + " was deleted from the saved pedals."); pp->saidBoard = pp->boardKey(); });
     }
 
     bool keyPressed (const KeyPress& k) override
@@ -4430,7 +4526,7 @@ void Page::openPedalList (int fromOutline)
     closeList();
     closePedalList();
     const auto room = amp.board().size() < pedalPlaces + 1;
-    pedalList = std::make_unique<PedalList> (*this, room && fromOutline >= 0);
+    pedalList = std::make_unique<PedalList> (*this, room);   // (from the outline or Saved pedals..., a board with room can take one)
     addAndMakeVisible (*pedalList);
 
     // (it hangs from the outline and opens toward the middle; from Saved pedals... under the line that has the link)
@@ -4627,6 +4723,48 @@ void Page::dragMove (int index, Point<float> at, Point<float> grab)
     repaint();
 }
 
+/** Where a dragged pedal would land, as an upright bar in the gap between two pedals (or beyond the end). */
+Rectangle<float> Page::dropBar() const
+{
+    const auto all = spots();
+
+    if (! isPositiveAndBelow (dragFrom, all.size()) || ! isPositiveAndBelow (dragTo, all.size()) || dragTo == dragFrom)
+        return {};
+
+    const auto& t = all[dragTo].body;
+    const auto gap = all.size() > 1 ? std::abs (all[1].body.getX() - all[0].body.getRight()) : 40.0f;
+    const auto x = dragTo > dragFrom ? (dragTo + 1 < all.size() ? (t.getRight() + all[dragTo + 1].body.getX()) * 0.5f : t.getRight() + gap * 0.5f)
+                                     : (dragTo > 0 ? (all[dragTo - 1].body.getRight() + t.getX()) * 0.5f : t.getX() - gap * 0.5f);
+    return Rectangle<float> (6.0f, t.getHeight() + 20.0f).withCentre ({ x, t.getCentreY() });
+}
+
+/** What letting go does: "Drop to put Big Fuzz between Green Drive and Boost." */
+String Page::dropWords() const
+{
+    const auto all = spots();
+
+    if (! isPositiveAndBelow (dragFrom, all.size()))
+        return {};
+
+    const auto name = all[dragFrom].name;
+
+    if (! isPositiveAndBelow (dragTo, all.size()) || dragTo == dragFrom)
+        return "Drop to leave " + name + " where it is.";
+
+    StringArray names;
+    for (auto& sp : all)
+        if (sp.index >= 0)
+            names.add (sp.name);
+
+    names.remove (dragFrom);
+    names.insert (dragTo, name);
+    const auto before = dragTo > 0 ? names[dragTo - 1] : String(), after = dragTo + 1 < names.size() ? names[dragTo + 1] : String();
+
+    if (before.isEmpty())   return "Drop to put " + name + " first, before " + after + ".";
+    if (after.isEmpty())    return "Drop to put " + name + " last, after " + before + ".";
+    return "Drop to put " + name + " between " + before + " and " + after + ".";
+}
+
 void Page::dragEnd()
 {
     const auto from = dragFrom, to = dragTo;
@@ -4660,6 +4798,7 @@ void Page::layoutBoard()
         partsKey = key;
         bodies.clear();
         boardKnobs.clear();
+        pointedForTest = nullptr;
         boardPresses.clear();
 
         for (auto& s : all)
@@ -4679,11 +4818,20 @@ void Page::layoutBoard()
                     g.drawLine (c.getCentreX() - 9.0f, c.getCentreY(), c.getCentreX() + 9.0f, c.getCentreY(), 1.6f);
                     g.drawLine (c.getCentreX(), c.getCentreY() - 9.0f, c.getCentreX(), c.getCentreY() + 9.0f, 1.6f);
                     g.setFont (ui::font (12.0f, ui::Weight::medium));
-                    g.drawText ("Add a pedal", Rectangle<float> (r.getWidth(), 20.0f).withCentre ({ r.getCentreX(), c.getBottom() + 18.0f }), Justification::centred);
-                }, [this] { later ([this] { openPedalList (1); }); }));
+                    g.drawText (onlyBoostFits() ? "Put the Boost back" : "Add a pedal", Rectangle<float> (r.getWidth(), 20.0f).withCentre ({ r.getCentreX(), c.getBottom() + 18.0f }), Justification::centred);
+                }, [this] { later ([this] { if (onlyBoostFits()) putOn (boostId); else openPedalList (1); }); }));
                 outline->words = "outline";
-                outline->setTitle ("Add a pedal");
-                outline->setHelpWords ("Add a pedal", "Add a pedal to " + playerWord() + "'s board, before the amp.");
+
+                if (onlyBoostFits())
+                {
+                    outline->setTitle ("Put the Boost back");
+                    outline->setHelpWords ("Put the Boost back", "Only the Boost fits in this place.");
+                }
+                else
+                {
+                    outline->setTitle ("Add a pedal");
+                    outline->setHelpWords ("Add a pedal", "Add a pedal to " + playerWord() + "'s board, before the amp.");
+                }
                 addAndMakeVisible (outline);
                 continue;
             }
@@ -4823,7 +4971,7 @@ void Page::layoutBoard()
                         + (editing ? String (". Option-arrows move it, Delete takes it off.") : String()));
         body->setHelpWords (spot.name,
                             spot.missing    ? "The pedal " + spot.name + " is not on this computer. Playing without it. Find the file, or take it off the board."
-                          : spot.unreadable ? spot.name + "'s file could not be read. Playing without it. Take it off the board, or delete it from the saved pedals and add its file again."
+                          : spot.unreadable ? spot.name + "'s file could not be read. Playing without it. Take it off the board. To use it again, delete it from Saved pedals, then add the pedal file again."
                           : spot.noRoom     ? limitSentence (spot.name, true)
                           : editing         ? String ("Drag it to move it. Right-click for more.")
                                             : String ("Right-click: move it, take it off, or change how it looks."));
@@ -4891,9 +5039,9 @@ void Page::layoutBoard()
         else if (b->words == "takeoff")
             b->setBounds (Rectangle<int> (24, 24).withCentre (Point<float> (spot.body.getRight() - 4.0f, spot.body.getY() + 4.0f).toInt()));
         else if (b->words == "left")
-            b->setBounds (Rectangle<int> (22, 22).withCentre (Point<float> (spot.body.getCentreX() - 17.0f, y1 + (spot.missing ? 60.0f : spot.noRoom ? 58.0f : 36.0f)).toInt()));
+            b->setBounds (Rectangle<int> (22, 22).withCentre (Point<float> (spot.body.getCentreX() - 17.0f, y1 + arrowsRowY()).toInt()));
         else if (b->words == "right")
-            b->setBounds (Rectangle<int> (22, 22).withCentre (Point<float> (spot.body.getCentreX() + 17.0f, y1 + (spot.missing ? 60.0f : spot.noRoom ? 58.0f : 36.0f)).toInt()));
+            b->setBounds (Rectangle<int> (22, 22).withCentre (Point<float> (spot.body.getCentreX() + 17.0f, y1 + arrowsRowY()).toInt()));
         else if (b->words == "find")
             b->setBounds (Rectangle<int> (GlyphArrangement::getStringWidthInt (ui::font (12.0f, ui::Weight::medium), "Find the file...") + 22, 24).withCentre (Point<float> (spot.body.getCentreX(), y1 + 10.0f).toInt()));
         else if (b->words == "take")
@@ -4925,7 +5073,7 @@ void Page::layoutBoard()
     {
         const auto first = undo->words + " ";
         const auto w1 = GlyphArrangement::getStringWidthInt (ui::small(), first), w2 = GlyphArrangement::getStringWidthInt (ui::small(), "Undo") + 6;
-        const auto y = jmin (getHeight() - 26, roundToInt (y1 + 52.0f));
+        const auto y = jmin (getHeight() - 26, roundToInt (y1 + arrowsRowY() + 18.0f));
         undoLink->setBounds (getWidth() / 2 - (w1 + w2) / 2 + w1, y, w2, 20);
     }
 
@@ -5009,9 +5157,10 @@ void Page::drawFootswitch (Graphics& g, Press& b, int layout)
 }
 
 /** The words of the line under one pedal (A17.2, A17.8, A17.9). */
-static String lineUnder (const Page::Spot& s, int count, const String& saidId, const String& saidText)
+static String lineUnder (const Page::Spot& s, int count, const String& saidId, const String& saidText, int knobOver = -1, const String& knobWords = {})
 {
     if (s.index < 0)               return {};
+    if (s.index == knobOver && knobWords.isNotEmpty())   return knobWords;
     if (s.noRoom)                  return "Not playing: computer at its limit";   // (before any few words: a pedal not playing says so)
     if (s.entry.id == saidId)      return saidText;                              // ("That is not X..." under a missing one)
     if (s.missing)                 return {};   // (Find the file... and Take it off stand there)
@@ -5084,7 +5233,7 @@ void Page::paintBoard (Graphics& g)
         }
 
         // the line under it
-        if (const auto text = lineUnder (spot, pedals, saidId, saidText); text.isNotEmpty())
+        if (const auto text = lineUnder (spot, pedals, saidId, saidText, knobOver, knobOverWords); text.isNotEmpty())
         {
             const auto area = Rectangle<float> (pitch - (editing ? 60.0f : 8.0f), 18.0f).withCentre ({ spot.body.getCentreX(), y1 + 9.0f }).toNearestInt();
             g.setColour (spot.entry.id == saidId ? ui::lit : readable (warm2, area));
@@ -5131,7 +5280,7 @@ void Page::paintBoard (Graphics& g)
         const auto area = Rectangle<int> (getWidth(), 20).withCentre (c.toInt());
         g.setColour (readable (warm2, area));
         g.setFont (ui::body());
-        g.drawText ("No pedals on the board. Press Edit pedals (top right) to add one.", area, Justification::centred);
+        g.drawText ("No pedals on the board. Press Edit pedals, above, to add one.", area, Justification::centred);
     }
 
     // the Undo line, under the board, for 6 s
@@ -5144,25 +5293,34 @@ void Page::paintBoard (Graphics& g)
         g.drawText (first, undoLink->getX() - w, undoLink->getY(), w, 20, Justification::centredLeft);
     }
 
-    // a drag: the pedal lifted under the pointer, the place it would land outlined in the lit colour
+    // a drag: the pedal lifted 24 pt under the pointer at 70 %, a bright upright bar in the gap where it would land,
+    // and under the board what letting go does (the beginner-advocate, 2026-12-12)
     if (dragFrom >= 0 && dragImage.isValid() && isPositiveAndBelow (dragFrom, all.size()))
     {
         const auto from = all[dragFrom].body;
         g.setColour (edges.average.withAlpha (0.55f));
         g.fillRoundedRectangle (from, 18.0f * s);
 
-        if (isPositiveAndBelow (dragTo, all.size()) && dragTo != dragFrom)
+        if (const auto bar = dropBar(); ! bar.isEmpty())
         {
-            g.setColour (ui::lit.withAlpha (0.9f));
-            g.drawRoundedRectangle (all[dragTo].body.expanded (4.0f), 20.0f * s, 2.0f);
+            g.setColour (ui::lit.withAlpha (0.35f));
+            g.fillRoundedRectangle (bar.expanded (4.0f, 4.0f), 6.0f);
+            g.setColour (ui::lit);
+            g.fillRoundedRectangle (bar, 3.0f);
         }
 
-        const auto at = Rectangle<float> (from.getWidth(), from.getHeight()).withPosition (dragAt - dragGrab).translated (0.0f, -6.0f);
-        g.setColour (Colours::black.withAlpha (0.35f));
-        g.fillRoundedRectangle (at.translated (6.0f, 14.0f).expanded (4.0f), 22.0f * s);
-        g.setOpacity (0.95f);
+        const auto at = Rectangle<float> (from.getWidth(), from.getHeight()).withPosition (dragAt - dragGrab).translated (0.0f, -24.0f);
+        g.setColour (Colours::black.withAlpha (0.3f));
+        g.fillRoundedRectangle (at.translated (8.0f, 30.0f).expanded (4.0f), 22.0f * s);
+        g.setOpacity (0.7f);
         g.drawImage (dragImage, at);
         g.setOpacity (1.0f);
+
+        const auto words = dropWords();
+        const auto area = Rectangle<int> (getWidth() - 80, 20).withPosition (40, jmin (getHeight() - 26, roundToInt (y1 + arrowsRowY() + (undo ? 40.0f : 18.0f))));
+        g.setColour (readable (warm1, area));
+        g.setFont (ui::small());
+        g.drawFittedText (words, area, Justification::centred, 1, 0.85f);
     }
 }
 
@@ -5187,13 +5345,18 @@ var Page::describeBoard() const
     o->setProperty ("savedLink", savedLink->isVisible());
     o->setProperty ("undoLine", undo ? undo->words + " Undo" : String());
     o->setProperty ("overFull", library.overFull());
-    o->setProperty ("emptyLine", all.isEmpty() ? String ("No pedals on the board. Press Edit pedals (top right) to add one.") : String());
+    o->setProperty ("emptyLine", all.isEmpty() ? String ("No pedals on the board. Press Edit pedals, above, to add one.") : String());
     const auto marks = all.size() >= 2 || (editing && ! all.isEmpty());
     o->setProperty ("marks", marks);
     o->setProperty ("chevrons", marks ? all.size() - 1 : 0);
     o->setProperty ("tile", entries.isEmpty() ? "No pedals" : anyOn ? "Pedals" : "Pedals off");
     o->setProperty ("tileHelp", tabs[0]->getProperties()[ui::helpTextId]);
     o->setProperty ("drag", Array<var> { dragFrom, dragTo });
+    o->setProperty ("dragLine", dragFrom >= 0 ? dropWords() : String());
+    {
+        const auto bar = dropBar();
+        o->setProperty ("dropBar", bar.isEmpty() ? var() : rect (bar.toNearestInt()));
+    }
     o->setProperty ("scale", placed.scale);
     {
         auto* r = new DynamicObject();
@@ -5214,6 +5377,7 @@ var Page::describeBoard() const
                 {
                     o->setProperty ("outline", rect (b->getBounds()));
                     o->setProperty ("outlineHelp", b->getProperties()[ui::helpTextId]);
+                    o->setProperty ("outlineTitle", b->getTitle());
                 }
             continue;
         }
@@ -5238,7 +5402,7 @@ var Page::describeBoard() const
         for (auto v : s.art.values) values.add (v);
         p->setProperty ("values", values);
         p->setProperty ("body", rect (s.body.toNearestInt()));
-        p->setProperty ("line", lineUnder (s, entries.size(), saidId, saidText));
+        p->setProperty ("line", lineUnder (s, entries.size(), saidId, saidText, knobOver, knobOverWords));
 
         if (auto* b = bodies[s.index])
         {
@@ -5325,7 +5489,9 @@ var Page::describeBoard() const
         m->setProperty ("note", k.note);
         const auto l = k.look();
         m->setProperty ("knobs", String (l.drive ? "drive," : "") + (l.tone ? "tone," : "") + (l.blend ? "blend," : "") + "level");
-        m->setProperty ("levelFixed", ! k.ticks[3]->isEnabled() && k.ticks[3]->getToggleState());
+        m->setProperty ("knobLines", StringArray { makerKnobLine ("drive"), makerKnobLine ("tone"), makerKnobLine ("blend"), makerKnobLine ("level") }.joinIntoString (" | "));
+        m->setProperty ("backNote", k.mode == Maker::Mode::back ? k.backNote : String());
+        m->setProperty ("levelFixed", ! k.ticks[3]->getClickingTogglesState() && k.ticks[3]->isEnabled() && k.ticks[3]->getToggleState());
         m->setProperty ("paint", k.paintId);
         m->setProperty ("cap", k.cap);
         m->setProperty ("light", k.light);
@@ -5428,6 +5594,14 @@ String Page::testBoard (const StringArray& w)
         else if (w[4] == "double")   k->mouseDoubleClick (ev (mid, {}, 2, false));
         else                         return "board knob: drag or double";
     }
+    else if (c == "pointat")
+    {
+        pointedForTest = nullptr;
+        for (auto* each : boardKnobs)
+            if ((int) each->getProperties()["pedal"] == w[2].getIntValue() && each->getProperties()["kind"].toString() == w[3] && each->isVisible())
+                pointedForTest = each;
+        timerCallback();
+    }
     else if (c == "drag")
     {
         const auto all = spots();
@@ -5485,7 +5659,7 @@ String Page::testBoard (const StringArray& w)
         if (maker == nullptr)   return "the maker is not open";
         auto& m = *maker;
         if (w[2] == "name")         m.nameField.setText (w.joinIntoString (" ", 3), true);
-        else if (w[2] == "tick")    { const auto at = StringArray { "drive", "tone", "blend", "level" }.indexOf (w[3]); if (at < 0 || ! m.ticks[at]->isEnabled()) return "cannot tick " + w[3]; m.ticks[at]->setToggleState (w[4] == "on", sendNotification); }
+        else if (w[2] == "tick")    { const auto at = StringArray { "drive", "tone", "blend", "level" }.indexOf (w[3]); if (at < 0 || ! m.ticks[at]->getClickingTogglesState()) return "cannot tick " + w[3]; m.ticks[at]->setToggleState (w[4] == "on", sendNotification); }
         else if (w[2] == "paint")   { m.paintId = w[3]; m.changedLook(); }
         else if (w[2] == "cap")     { for (auto* ch : m.caps) if (ch->value == w[3]) { if (! ch->enabled) return "not offered: " + w[3]; m.cap = w[3]; } m.changedLook(); }
         else if (w[2] == "light")   { auto ok = false; for (auto* ch : m.lights) ok = ok || ch->value == w[3]; if (! ok) return "not offered: " + w[3]; m.light = w[3]; m.changedLook(); }
