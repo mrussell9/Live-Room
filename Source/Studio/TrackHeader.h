@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Arrange.h"
+#include "../ChannelStrip.h"
 
 namespace studio
 {
@@ -33,12 +34,28 @@ private:
 };
 
 //==============================================================================
-/** One track's header: name, whose it is, what kind, record, mute, solo, volume, pan and a meter. */
+class HeaderList;
+
+/** One track's header (Design/05-studio.md section 4), reflowed by its height; nothing shrinks, rows appear:
+      Small (under 44 px)   colour stripe · name · player and kind · R M S · meter with clip light
+      Medium (44 to 65)     row 2 adds: take lanes with their count · the Dry / MIDI disclosure · automation · the level
+                            (LevelFader: drag, Shift fine, double-click 0 dB, wheel, the number typed; hidden under 232 px)
+      Large (66 and over)   row 3 adds a grey reading of where the sound comes from ("Input 3 · Neural Amp Modeler")
+    A MIDI track has no level: it plays through its player's plugin, and row 2 says so. A folder is one row: its triangle,
+    name, M and S, and on the band's folder the take chooser. The Song master (pinned at the foot by HeaderList) has M,
+    its level and its meter.
+
+    The level, M and S go through Arrange::setTrackMix, the one door that stays open during a take (docs/stage4-plan.md
+    1.2): each drag, double-click, run of the wheel or typed value of the level is one undo step. R, the name, the height,
+    the menu and moving the track are locked while recording. The meter shows the level Arrange::tick keeps (one reader).
+*/
 class TrackHeader final : public Component,
-                          public SettableTooltipClient
+                          public SettableTooltipClient,
+                          public DragAndDropTarget
 {
 public:
-    TrackHeader (Arrange&, const ValueTree& track);
+    TrackHeader (Arrange&, HeaderList&, const ValueTree& track);
+    ~TrackHeader() override;
 
     void paint (Graphics&) override;
     void resized() override;
@@ -46,46 +63,73 @@ public:
     void mouseDrag (const MouseEvent&) override;
     void mouseUp (const MouseEvent&) override;
     void mouseMove (const MouseEvent&) override;
+    void mouseExit (const MouseEvent&) override;
     void mouseDoubleClick (const MouseEvent&) override;
     bool reordering = false;             // being dragged up or down the list
     void refresh();                      // after the track or the band changed
-    void tick();                         // redraws the meter if the level changed
+    void tick();                         // follows the meter, the clip light and an automated level
+    void clearClip();
+
+    // an effect dragged from the browser ("effect:<identifier>") lands on this track
+    bool isInterestedInDragSource (const SourceDetails&) override;
+    void itemDragEnter (const SourceDetails&) override;
+    void itemDragExit (const SourceDetails&) override;
+    void itemDropped (const SourceDetails&) override;
+
+    enum class Size { small, medium, large };
+    Size size() const;
+    String kindLine() const;             // "Yash · wet · doubled", "folder · 3 tracks", "to Main mix"
+    String reading() const;              // row 3, or a MIDI track's row 2: "Input 3 · Neural Amp Modeler", "plays through ..."
+    var describe() const;                // for a test copy
 
     ValueTree track;
-    int mainHeight = 80;                 // the part beside the clips; lanes open beneath it make the header taller
+    int mainHeight = 44;                 // the part beside the clips; lanes open beneath it make the header taller
+    int indent = 0;                      // a track inside a folder: its name stands in, the stripe stays at the left
 
 private:
+    class Letter;
     Member* member() const;
-    String subtitle() const;
+    const TrackRow* row() const;
+    int id() const                       { return (int) numberIn (track, ids::id); }
+    bool isFolder() const                { return textIn (track, ids::kind) == "folder"; }
+    bool isMidi() const                  { return textIn (track, ids::kind) == "midi"; }
+    bool isMaster() const                { return a.project.isMaster (track); }
+    bool isBus() const                   { return a.project.isBus (track) && ! isMaster(); }
+    bool isBandFolder() const;
+    bool hasEffects() const;             // an audio track (wet or dry): its sound can pass through plugins of its own
+    bool hasLevel() const                { return ! isFolder() && ! isMidi(); }
+    bool canArm() const                  { return ! isFolder() && ! a.project.isBus (track); }
     void showMenu();
-    void setOnTrack (const Identifier& property, const var& value, const String& what);
+    void showEffectsMenu();
+    void showBandTakeMenu();
+    void showAutomationMenu();
+    void rename();
+    void setMix (const Identifier& property, const var& value, bool sameGesture = false);
+    void toggleForAll (const Identifier& property, bool on, bool onlyThis);   // Opt-click: every track; Cmd-click S: only this one
 
     Arrange& a;
-    Label name;
-    IconButton armButton { "R", {} }, muteButton { "M", {} }, soloButton { "S", {} };
-    IconButton openButton { "Open", icons::chevronRight(), "Show or hide the tracks inside (double-click the folder does the same)" },
+    HeaderList& list;
+    std::unique_ptr<Letter> armButton, muteButton, soloButton;
+    IconButton openButton { "Folder", icons::chevron(), "Shows or hides the tracks inside" },
                previousTake { "Previous take", icons::chevronLeft(), "The band take before this one" },
                nextTake { "Next take", icons::chevronRight(), "The band take after this one" },
-               takeChooser { "Band take", {}, "Which take of the whole band is heard: choose, rename or delete" };
-    bool isFolder() const                { return textIn (track, ids::kind) == "folder"; }
-    bool isBandFolder() const;
-    void showBandTakeMenu();
-    IconButton takesButton { "Takes", icons::layers(), "Show this track's takes as lanes: sweep across a take to make that stretch the one that is heard" },
-               autoButton { "Automation", icons::curve(), "Show the volume or pan curve under the clips" };
-    IconButton effectsButton { "FX", {}, "Effects on this track: add a plugin, open it, turn it off or remove it" };
-    bool hasEffects() const;             // an audio track (wet or dry): its sound can pass through plugins of its own
-    void showEffectsMenu();
-    const TrackRow* row() const;
-    void showAutomationMenu();
-    bool lockedShown = false;            // its controls are disabled because a recording is going on
-    MiniSlider volume { -60.0, 6.0, 0.0, false }, pan { -1.0, 1.0, 0.0, true };
-    Rectangle<int> meterArea, badgeArea, subtitleArea;
-    float shownLevel = -1.0f;
+               takeChooser { "Band take", {}, "Which take of the whole band is heard. Arrows previous / next · Menu choose, rename, delete" },
+               takesButton { "Take lanes", icons::layers(), "Shows them under the track so you can choose the best parts. Shift A" },
+               copyButton { "Dry copy", {}, "Shows the plain recording kept under this track. Muted, so you hear the amp. Click show or hide" },
+               autoButton { "Automation", icons::curve(), "Shows the volume curve under the track. A" };
+    LevelFader fader;
+    bool levelGesture = false;           // a gesture of the level is going on: its later changes join its undo step
+    std::unique_ptr<TextEditor> nameBox;
+    Rectangle<int> nameArea, kindArea, readingArea, meterArea, lightArea;
+    float shownLevel = -1.0f, shownPeak = 0.0f;
+    ui::PeakHold peak;
+    bool clipped = false, dropping = false, lockedShown = false;
     bool resizing = false;
     int heightAtDown = 0;
 };
 
-/** The column of headers, scrolled up and down with the lanes. */
+/** The column of headers, scrolled up and down with the lanes, and the Song master's header pinned at its foot
+    (05 section 4.5: always visible while the rest scrolls). */
 class HeaderList final : public Component
 {
 public:
@@ -99,11 +143,22 @@ public:
     void refresh();                      // something about them changed
     void layOut();                       // rows moved (scrolling, heights)
     void tick();
+    void clearClips();                   // every clip light (Opt-click on one)
+
+    int masterHeight() const;            // the pinned row's height (0: no Song master)
+    void setChosen (int trackId);        // the track chosen last (its header is drawn selected)
+    int chosen() const                   { return chosenTrack; }
+    var describe() const;
 
     std::function<void (const MouseEvent&, const MouseWheelDetails&)> onWheel;
+    std::function<void()> onShowMixer;                   // the track menu's "In the Song mixer"
+    std::function<void (int trackId)> onShowEffects;     // ... "Effects"
+    std::function<void (int memberId)> onOpenOnStage;    // ... "Open on the Stage"
 
 private:
     Arrange& a;
     OwnedArray<TrackHeader> headers;
+    std::unique_ptr<TrackHeader> master;
+    int chosenTrack = 0;
 };
 }

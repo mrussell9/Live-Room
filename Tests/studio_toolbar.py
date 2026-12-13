@@ -119,6 +119,10 @@ try:
     click('Split tool'); check('Split: the split tool, lit; the pointer not', dump()['splitTool'] and control(bar(), 'Split tool')['on'] and not control(bar(), 'Smart pointer')['on'])
     click('Smart pointer'); check('Pointer: back to the smart pointer', not dump()['splitTool'] and control(bar(), 'Smart pointer')['on'])
     snap = dump()['snap']; click('Snap'); check('Snap switches snap', dump()['snap'] != snap); click('Snap')
+    run('do grid auto', 'wait 300'); g = control(bar(), 'Grid')
+    check('Grid Auto: the button reads "Auto \u00b7 " and the grid in force', g['label'].startswith('Auto \u00b7 ') and len(g['label']) > 7, g['label'])
+    row_fits('1440 with Grid Auto')
+    run('do grid beat', 'wait 300'); check('...back to Beat', control(bar(), 'Grid')['label'] == 'Beat', control(bar(), 'Grid')['label'])
 
     print('== typing a position')
     c = bar()['counter']['barCell']; x, y = c['x'] + c['w'] // 2, c['y'] + c['h'] // 2

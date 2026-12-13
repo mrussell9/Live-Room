@@ -695,9 +695,12 @@ void TransportBar::showCountInMenu()
 
 void TransportBar::showGridMenu()
 {
-    // (Auto, which follows the zoom, comes with step M5 of docs/stage4-plan.md: it is not drawn before)
+    // Auto follows the zoom: the finest grid whose lines stand far enough apart (Arrange::gridInForce)
     PopupMenu menu;
     menu.addSectionHeader ("Grid");
+    menu.addItem ((int) Arrange::Grid::automatic + 1, "Auto (follows the zoom, now " + Arrange::gridName (a.gridInForce()) + ")", true,
+                  a.grid == Arrange::Grid::automatic);
+    menu.addSeparator();
 
     for (const auto g : { Arrange::Grid::bar, Arrange::Grid::beat, Arrange::Grid::half, Arrange::Grid::quarter })
         menu.addItem ((int) g + 1, Arrange::gridName (g), true, g == a.grid);
@@ -804,7 +807,11 @@ void TransportBar::refresh()
 
     const auto bars = a.daw.countInBars();
     countInButton.label = bars == 0 ? String ("None") : String (bars) + (bars == 1 ? " bar" : " bars");
-    gridButton.label = Arrange::gridName (a.grid);
+    const auto gridWords = a.grid == Arrange::Grid::automatic ? "Auto" + dot() + Arrange::gridName (a.gridInForce())
+                                                              : Arrange::gridName (a.grid);
+
+    if (std::exchange (gridButton.label, gridWords) != gridWords && onLayoutChanged != nullptr)
+        MessageManager::callAsync ([safe = SafePointer<TransportBar> (this)] { if (safe != nullptr && safe->onLayoutChanged != nullptr) safe->onLayoutChanged(); });
 
     // Record take: what it would record now, or what it records
     const auto target = a.daw.recordTarget();
@@ -936,7 +943,8 @@ int TransportBar::layOut (GiveWay g, int width, bool apply)
     place (splitButton, 24);
     divide (true);
     place (snapButton, 24);   x += 4;
-    place (gridButton, 84);   x += 4;
+    // (wide enough for "Auto · 1/4 beat": the label, the chevron and the button's insets)
+    place (gridButton, jlimit (84, 136, GlyphArrangement::getStringWidthInt (ui::strong(), gridButton.label) + 18 + 12 + 8));   x += 4;
     place (followButton, 24);
 
     placeRight (overflowButton, 22);   right -= 4;

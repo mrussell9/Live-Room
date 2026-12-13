@@ -102,42 +102,68 @@ void MiniSlider::mouseDoubleClick (const MouseEvent&)
 }
 
 //==============================================================================
-TrackHeader::TrackHeader (Arrange& arrange, const ValueTree& t)  : track (t), a (arrange)
+namespace
 {
-    addAndMakeVisible (name);
-    name.setFont (ui::heading());
-    name.setEditable (false, true, false);
-    name.setMinimumHorizontalScale (1.0f);
-    name.setBorderSize ({ 0, 0, 0, 0 });
-    name.setInterceptsMouseClicks (true, true);
-    name.addMouseListener (this, false);   // so a right-click on the name opens the track's menu too
-    name.onTextChange = [this]
-    {
-        if (name.getText().trim().isNotEmpty())
-            setOnTrack (ids::name, name.getText().trim(), "Rename track");
-        else
-            refresh();
-    };
+const String dotWords = String::fromUTF8 (" \xc2\xb7 ");
+constexpr int letterWidth = 20, letterHeight = 18, letterGap = 2, meterColumn = 14, rowOne = 22;
+}
 
-    for (auto* b : { &armButton, &muteButton, &soloButton })
+/** R, M or S: unlit, lit in its colour, or dim when the state comes from elsewhere (muted by another's solo, a folder
+    with a track inside muted). The letters sit in the same columns on every header. */
+class TrackHeader::Letter final : public Button
+{
+public:
+    Letter (const String& letter, Colour litColour, Colour dimColour)  : Button (letter), lit (litColour), dim (dimColour)
     {
-        addAndMakeVisible (b);
-        b->label = b->getName();
-        b->outlined = true;
+        setWantsKeyboardFocus (false);
+        setMouseClickGrabsKeyboardFocus (false);
     }
 
-    armButton.lit = ui::red;
-    armButton.litText = Colours::white;
-    muteButton.lit = look::mutedLit;
-    soloButton.lit = ui::solo;
-    soloButton.litText = ui::textOnLit;
-    muteButton.litText = Colours::white;
-    armButton.setTooltip ("Record this player when Record is pressed");
-    muteButton.setTooltip ("Mute this track");
-    soloButton.setTooltip ("Solo: hear only the soloed tracks");
+    Colour lit, dim;
+    bool implied = false;
+    std::function<void (const ModifierKeys&)> onPress;
 
-    armButton.onClick = [this]
+    void clicked (const ModifierKeys& mods) override
     {
+        if (onPress != nullptr)
+            onPress (mods);
+    }
+
+    void paintButton (Graphics& g, bool over, bool) override
+    {
+        const auto area = getLocalBounds().toFloat().reduced (0.5f);
+        const auto on = getToggleState();
+        const auto enabled = isEnabled();
+        g.setColour (on ? (over && enabled ? lit.brighter (0.12f) : lit) : implied ? dim : ! enabled ? ui::bg3 : over ? ui::bg5 : ui::bg4);
+        g.fillRoundedRectangle (area, ui::corner);
+        g.setColour (ui::lineCtl);
+        g.drawRoundedRectangle (area, ui::corner, 1.0f);
+        g.setColour (on ? (lit.getPerceivedBrightness() > 0.62f ? ui::textOnLit : Colours::white)
+                     : implied ? lit.brighter (0.7f) : ! enabled ? ui::textOff : over ? ui::text1 : ui::text2);
+        g.setFont (ui::font (11.0f, ui::Weight::bold));
+        g.drawText (getName(), getLocalBounds(), Justification::centred, false);
+    }
+};
+
+//==============================================================================
+TrackHeader::TrackHeader (Arrange& arrange, HeaderList& owner, const ValueTree& t)  : track (t), a (arrange), list (owner)
+{
+    armButton = std::make_unique<Letter> ("R", ui::rec, ui::recDim);
+    muteButton = std::make_unique<Letter> ("M", ui::mute, ui::muteDim);
+    soloButton = std::make_unique<Letter> ("S", ui::solo, ui::soloDim);
+
+    for (auto* b : { armButton.get(), muteButton.get(), soloButton.get() })
+        addAndMakeVisible (b);
+
+    ui::setHelp (*armButton, "Arm", "Record this track when Record take is pressed");
+    ui::setHelp (*muteButton, "Mute", "M · Opt-click all");
+    ui::setHelp (*soloButton, "Solo", "Hear only soloed tracks. S · Cmd-click only this · Opt-click clear all");
+
+    armButton->onPress = [this] (const ModifierKeys&)
+    {
+        if (a.locked())
+            return;
+
         if (auto* m = member())
             a.daw.armMember (m->id, ! flagIn (track, ids::armed),   // a player's tracks are recorded together
                              a.project.folderOf (track).isValid() && a.project.folderOf (track) == a.daw.bandFolder (false));
@@ -145,122 +171,76 @@ TrackHeader::TrackHeader (Arrange& arrange, const ValueTree& t)  : track (t), a 
             a.say ("This track's player is not in the room: add them on the Stage to record them");
     };
 
-    muteButton.onClick = [this] { const auto on = ! flagIn (track, ids::mute); setOnTrack (ids::mute, on, on ? "Mute track" : "Unmute track"); };
-    soloButton.onClick = [this] { const auto on = ! flagIn (track, ids::solo); setOnTrack (ids::solo, on, on ? "Solo track" : "Unsolo track"); };
-
-    for (auto* b : { &takesButton, &autoButton })
+    muteButton->onPress = [this] (const ModifierKeys& mods)
     {
-        addAndMakeVisible (b);
-        b->iconSize = 12.0f;
-        b->quiet = true;
-    }
+        const auto on = ! flagIn (track, ids::mute);
 
-    // a folder's own controls: the triangle that opens it and, on the band's folder, which take is heard
-    for (auto* b : { &openButton, &previousTake, &nextTake, &takeChooser })
+        if (mods.isAltDown())   toggleForAll (ids::mute, on, false);
+        else                    setMix (ids::mute, on);
+    };
+
+    soloButton->onPress = [this] (const ModifierKeys& mods)
+    {
+        const auto on = ! flagIn (track, ids::solo);
+
+        if (mods.isAltDown())          toggleForAll (ids::solo, false, false);   // clears every solo
+        else if (mods.isCommandDown()) toggleForAll (ids::solo, true, true);     // only this one
+        else                           setMix (ids::solo, on);
+    };
+
+    for (auto* b : { &openButton, &previousTake, &nextTake, &takeChooser, &takesButton, &copyButton, &autoButton })
     {
         addChildComponent (b);
-        b->iconSize = 12.0f;
+        b->iconSize = 11.0f;
     }
 
     takeChooser.outlined = true;
     takeChooser.chevron = true;
-    openButton.onClick = [this] { a.setFolderOpen ((int) numberIn (track, ids::id), ! flagIn (track, ids::open)); };
+    copyButton.outlined = true;
+    takesButton.outlined = true;
+    autoButton.outlined = true;
+    openButton.onClick = [this] { a.setFolderOpen (id(), ! flagIn (track, ids::open)); };
     previousTake.onClick = [this] { a.chooseBandTake (jmax (0, (a.chosenBandTake() < 0 ? a.bandTakes().size() : a.chosenBandTake()) - 1)); };
     nextTake.onClick = [this] { a.chooseBandTake (jmin (a.bandTakes().size() - 1, a.chosenBandTake() + 1)); };
     takeChooser.onClick = [this] { showBandTakeMenu(); };
-
-    addAndMakeVisible (effectsButton);
-    effectsButton.label = "FX";
-    effectsButton.quiet = true;
-    effectsButton.onClick = [this] { showEffectsMenu(); };
-
-    takesButton.onClick = [this] { a.showTakes ((int) numberIn (track, ids::id), a.takesOpen.count ((int) numberIn (track, ids::id)) == 0); };
+    takesButton.onClick = [this] { a.showTakes (id(), a.takesOpen.count (id()) == 0); };
     autoButton.onClick = [this] { showAutomationMenu(); };
+    copyButton.onClick = [this]
+    {
+        if (const auto* r = row(); r != nullptr && r->copyId != 0)
+            a.showCopy (id(), ! r->copyShown);
+    };
 
-    addAndMakeVisible (volume);
-    volume.skew = 2.0;
-    volume.setTooltip ("Track volume (double-click for 0 dB)");
-    volume.onDragStart = [this] { a.project.beginEdit ("Track volume"); };
-    volume.onDrag = [this] { a.project.set (track, ids::gainDb, volume.value); a.say ("Volume " + look::decibels (volume.value)); };
-
-    addAndMakeVisible (pan);
-    pan.setTooltip ("Pan (double-click for the middle)");
-    pan.onDragStart = [this] { a.project.beginEdit ("Track pan"); };
-    pan.onDrag = [this] { a.project.set (track, ids::pan, pan.value); a.say ("Pan " + look::panText (pan.value)); };
+    addChildComponent (fader);
+    fader.onGestureStart = [this] { levelGesture = false; };
+    fader.onChange = [this] (float db) { setMix (ids::gainDb, (double) db, std::exchange (levelGesture, true)); };
+    fader.onMessage = [this] (const String& text) { a.say (text); };
 
     refresh();
 }
+
+TrackHeader::~TrackHeader() = default;
 
 bool TrackHeader::isBandFolder() const
 {
     return isFolder() && a.daw.bandFolder (false) == track;
 }
 
-void TrackHeader::showBandTakeMenu()
+bool TrackHeader::hasEffects() const
 {
-    enum { renameIt = 1000, remove };
-    const auto takes = a.bandTakes();
-    const auto chosen = a.chosenBandTake();
-    Array<int> takeIds;   // (the menu answers later: by then the list may have changed, so it holds ids, not places in the list)
-    PopupMenu menu;
-    menu.addSectionHeader ("Takes of the whole band");
-
-    for (int i = 0; i < takes.size(); ++i)
-    {
-        takeIds.add ((int) numberIn (takes[i], ids::id));
-        menu.addItem (i + 1, textIn (takes[i], ids::name), true, i == chosen);
-    }
-
-    if (takes.isEmpty())
-        menu.addItem (-1, "None yet: press Record take", false);
-
-    menu.addSeparator();
-    menu.addItem (renameIt, "Rename this take...", chosen >= 0);
-    menu.addItem (remove, "Delete this take", chosen >= 0);
-
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (takeChooser), [&arrange = a, takeIds, chosenId = chosen >= 0 ? takeIds[chosen] : 0] (int result)
-    {
-        if (result == remove)
-        {
-            arrange.deleteBandTake (arrange.bandTakeWithId (chosenId));
-        }
-        else if (result == renameIt && arrange.askName != nullptr)
-        {
-            if (const auto index = arrange.bandTakeWithId (chosenId); index >= 0)
-                arrange.askName ("Rename band take", textIn (arrange.bandTakes()[index], ids::name),
-                                 [&arrange, chosenId] (const String& name) { arrange.renameBandTake (arrange.bandTakeWithId (chosenId), name); });
-        }
-        else if (result > 0 && result <= takeIds.size())
-        {
-            arrange.chooseBandTake (arrange.bandTakeWithId (takeIds[result - 1]));
-        }
-    });
+    return textIn (track, ids::kind) == "audio";
 }
 
 const TrackRow* TrackHeader::row() const
 {
+    if (isMaster())
+        return a.masterRow();
+
     for (const auto& r : a.rows())
         if (r.node == track)
             return &r;
 
     return nullptr;
-}
-
-void TrackHeader::showAutomationMenu()
-{
-    const auto id = (int) numberIn (track, ids::id);
-    const auto bits = a.automationOpen[id];
-    PopupMenu menu;
-    menu.addSectionHeader ("Automation lanes");
-    menu.addItem (1, "Volume", true, (bits & 1) != 0);
-    menu.addItem (2, "Pan", true, (bits & 2) != 0);
-
-    // (the header may be gone by the time the menu answers: only the arrange state and the track's id are kept)
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (autoButton), [&arrange = a, id, bits] (int result)
-    {
-        if (result > 0)
-            arrange.showAutomation (id, result == 2, (bits & result) == 0);
-    });
 }
 
 Member* TrackHeader::member() const
@@ -275,80 +255,145 @@ Member* TrackHeader::member() const
     return nullptr;
 }
 
-void TrackHeader::setOnTrack (const Identifier& property, const var& value, const String& what)
+TrackHeader::Size TrackHeader::size() const
 {
-    a.project.beginEdit (what);
-    a.project.set (track, property, value);
+    return mainHeight >= look::stage4::trackLarge ? Size::large : mainHeight >= look::stage4::trackMedium ? Size::medium : Size::small;
 }
 
-String TrackHeader::subtitle() const
+void TrackHeader::setMix (const Identifier& property, const var& value, bool sameGesture)
 {
-    const auto midi = textIn (track, ids::kind) == "midi";
+    if (! a.setTrackMix (id(), property, value, sameGesture))
+        a.say ("That can't be changed on this track");
+}
+
+void TrackHeader::toggleForAll (const Identifier& property, bool on, bool onlyThis)
+{
+    // every track (and folder) at once; during a take through the one door, one step each
+    Array<ValueTree> all;
+
+    for (const auto& t : a.project.tree)
+        if (t.hasType (ids::TRACK) && (property != ids::solo || ! a.project.isMaster (t)))
+            all.add (t);
+
+    const auto valueFor = [&] (const ValueTree& t) { return onlyThis ? t == track : on; };
+
+    if (a.daw.isRecording())
+    {
+        for (const auto& t : all)
+            a.setTrackMix ((int) numberIn (t, ids::id), property, valueFor (t));
+
+        return;
+    }
+
+    a.project.beginEdit (property == ids::mute ? (on ? "Mute all" : "Unmute all") : onlyThis ? "Solo only this" : "Clear solos");
+
+    for (const auto& t : all)
+        if (flagIn (t, property) != valueFor (t))
+            a.project.set (t, property, valueFor (t));
+}
+
+String TrackHeader::kindLine() const
+{
+    if (isMaster())   return "to Main mix";
+    if (isBus())      return "bus";
+
+    if (isFolder())
+    {
+        if (isBandFolder())
+            return {};
+
+        const auto inside = a.project.tracksIn (track).size();
+        return "folder" + dotWords + String (inside) + (inside == 1 ? " track" : " tracks");
+    }
+
+    const auto midi = isMidi();
     const auto dry = ! midi && textIn (track, ids::source) == "dry";
+    const auto uid = textIn (track, ids::member);
     const auto* m = member();
 
-    if (a.project.isMaster (track))   return "Everything passes through it";
-    if (a.project.isBus (track))      return "Bus: tracks play into it";
+    if (midi && uid.isNotEmpty() && m == nullptr)
+        return "silent: its player is not in the room";
 
-    if (textIn (track, ids::member).isEmpty())
-        return midi ? "MIDI track" : "Audio track";
+    String who;
 
-    if (m == nullptr)
-        return midi ? "Silent: its player is not in the room" : dry ? "Bare input, as it came from the interface" : "Sound as it was recorded";
+    if (m != nullptr)
+    {
+        const auto* holder = m->ownerId != 0 ? a.engine.find (m->ownerId) : m;
+        who = holder != nullptr ? holder->name : m->name;
+    }
 
-    const auto* holder = m->ownerId != 0 ? a.engine.find (m->ownerId) : m;
-    const auto player = holder != nullptr ? holder->name : m->name;
+    const auto pair = a.project.pluginOutOf (track);
+    const auto kind = midi ? String ("MIDI") : dry ? String ("dry") : pair > 0 ? "output " + String (pair * 2 - 1) + "/" + String (pair * 2)
+                    : uid.isEmpty() ? String ("audio") : String ("wet");
+    auto line = who.isNotEmpty() ? who + dotWords + kind : kind;
 
-    if (midi)
-        return "Plays " + player + "'s " + (m->type == InstrumentType::drums ? "kit" : "instrument") + " as it is set now";
+    if (const auto* r = row())
+    {
+        if (r->doubled)
+            line << dotWords << "doubled";
 
-    if (dry)
-        return player + "'s bare input, as it came from the interface";
+        if (r->copyPlaying)
+            line << dotWords << "muted, " << (r->copyMidi ? "MIDI" : "dry") << " playing";
+    }
 
-    if (const auto pair = a.project.pluginOutOf (track); pair > 0)
-        return "Output " + String (pair * 2 - 1) + "/" + String (pair * 2) + " of " + player + "'s plugin, on its own";
+    return line;
+}
 
-    return player + "'s sound as it was recorded";
+String TrackHeader::reading() const
+{
+    const auto* m = member();
+    const auto sound = m != nullptr && m->plugin.has_value() ? m->plugin->name : String();
+
+    if (isMidi())
+        return textIn (track, ids::member).isEmpty() ? String ("plays through no plugin: it has no player")
+                                                     : "plays through " + (sound.isNotEmpty() ? sound : String ("its player's plugin"));
+
+    if (m == nullptr || isFolder() || a.project.isBus (track))
+        return {};
+
+    const auto input = m->inputChannel >= 0 ? a.engine.inputName (m->inputChannel) + (m->inputRight >= 0 ? " and " + a.engine.inputName (m->inputRight) : String())
+                     : m->midiInput.isNotEmpty() ? "MIDI" + dotWords + m->midiInput : String ("no input chosen");
+    return sound.isNotEmpty() ? input + dotWords + sound : input;
 }
 
 void TrackHeader::refresh()
 {
-    const auto midi = textIn (track, ids::kind) == "midi";
-    const auto dry = ! midi && textIn (track, ids::source) == "dry";
+    const auto* r = row();
     const auto muted = flagIn (track, ids::mute);
-
-    if (! name.isBeingEdited())
-        name.setText (textIn (track, ids::name), dontSendNotification);
-
-    name.setColour (Label::textColourId, muted ? ui::dimText : ui::text);
-    armButton.setToggleState (flagIn (track, ids::armed), dontSendNotification);
-    muteButton.setToggleState (muted, dontSendNotification);
-    soloButton.setToggleState (flagIn (track, ids::solo), dontSendNotification);
-    armButton.setEnabled (! a.locked (false) && textIn (track, ids::member).isNotEmpty());
-    volume.setValue ((double) track.getProperty (ids::gainDb));
-    pan.setValue ((double) track.getProperty (ids::pan));
-
-    // While a recording is going on nothing about a track may be changed: its controls are shown disabled.
     lockedShown = a.locked (false);
+    const auto recording = a.daw.isRecording();
 
-    effectsButton.setVisible (hasEffects());
-    effectsButton.setToggleState (hasEffects() && ! a.project.effectsOf (track).isEmpty(), dontSendNotification);
+    armButton->setToggleState (flagIn (track, ids::armed), dontSendNotification);
+    muteButton->setToggleState (muted, dontSendNotification);
+    soloButton->setToggleState (flagIn (track, ids::solo), dontSendNotification);
 
-    for (auto* c : std::initializer_list<Component*> { &armButton, &muteButton, &soloButton, &volume, &pan, &takesButton, &autoButton, &effectsButton, &previousTake, &nextTake, &takeChooser })
-    {
-        c->setEnabled (! lockedShown);
-        c->setAlpha (lockedShown ? 0.45f : 1.0f);
-    }
+    // dim: muted by someone else's solo, or (a folder) a track inside muted or soloed
+    auto insideMuted = false, insideSoloed = false;
 
-    name.setEditable (false, ! lockedShown, false);
+    if (isFolder())
+        for (const auto& t : a.project.tracksIn (track))
+        {
+            if (a.project.wetOf (t).isValid())
+                continue;   // (a Dry or MIDI copy is muted to begin with: that is not a track muted by hand)
 
-    // a folder: a triangle, a name, mute and solo for everything inside; and on the band's, which take is heard
+            insideMuted = insideMuted || flagIn (t, ids::mute);
+            insideSoloed = insideSoloed || flagIn (t, ids::solo);
+        }
+
+    muteButton->implied = ! muted && ((r != nullptr && ! r->audible && ! isFolder()) || insideMuted);
+    soloButton->implied = ! flagIn (track, ids::solo) && insideSoloed;
+
+    // R: only for a track with a player in the room; locked through a take (05 section 12)
+    armButton->setVisible (canArm() && ! isMaster());
+    armButton->setEnabled (! lockedShown && member() != nullptr);
+    ui::setHelp (*armButton, "Arm", member() == nullptr ? String ("This track's player is not in the room: add them on the Stage")
+                                                       : String ("Record this track when Record take is pressed. Shift R"));
+    soloButton->setVisible (! isMaster());
+
+    // a folder: its triangle and, on the band's, which take is heard
     const auto folder = isFolder(), band = isBandFolder();
     openButton.setVisible (folder);
     openButton.icon = ! track.hasProperty (ids::open) || flagIn (track, ids::open) ? icons::chevron() : icons::chevronRight();
-
-    for (auto* c : std::initializer_list<Component*> { &armButton, &volume, &pan, &autoButton })
-        c->setVisible (! folder);
 
     for (auto* c : std::initializer_list<Component*> { &previousTake, &nextTake, &takeChooser })
         c->setVisible (band);
@@ -357,138 +402,164 @@ void TrackHeader::refresh()
     {
         const auto takes = a.bandTakes();
         const auto chosen = a.chosenBandTake();
-        takeChooser.label = takes.isEmpty() ? String ("No takes yet") : chosen >= 0 ? textIn (takes[chosen], ids::name) + " of " + String (takes.size())
-                                                                                   : String (takes.size()) + (takes.size() == 1 ? " take" : " takes");
+        takeChooser.label = takes.isEmpty() ? String ("No takes yet") : chosen >= 0 ? textIn (takes[chosen], ids::name) : String (takes.size()) + " takes";
         previousTake.setEnabled (! lockedShown && takes.size() > 1 && chosen != 0);
         nextTake.setEnabled (! lockedShown && takes.size() > 1 && chosen < takes.size() - 1);
+        takeChooser.setEnabled (! lockedShown);
     }
 
-    const auto id = (int) numberIn (track, ids::id);
-    const auto* r = row();
-    takesButton.setVisible (! folder && r != nullptr && ! r->takes.empty());
-    takesButton.setToggleState (a.takesOpen.count (id) != 0, dontSendNotification);
-    const auto found = a.automationOpen.find (id);
-    autoButton.setToggleState (found != a.automationOpen.end() && found->second != 0, dontSendNotification);
+    // row 2: take lanes, the folded copy, automation, the level
+    const auto takeCount = r != nullptr ? (int) r->takes.size() : 0;
+    const auto canTake = ! folder && ! a.project.isBus (track);
+    takesButton.label = takeCount > 0 ? String (takeCount) : String();
+    takesButton.setEnabled (takeCount > 1 && ! lockedShown);
+    takesButton.setToggleState (a.takesOpen.count (id()) != 0, dontSendNotification);
+    ui::setHelp (takesButton, "Take lanes", takeCount > 1 ? String (takeCount) + " takes. Shows them under the track so you can choose the best parts. Shift A"
+                                                          : String ("Only one take so far: record over it to have more to choose from"));
+    takesButton.setVisible (canTake && size() != Size::small);
 
-    // The full story of what kind of track this is, for anyone who rests the pointer on it.
-    const auto story = midi ? "MIDI: the notes that were played. They play the instrument's plugin as it is set now, so the kit or sound can still be changed. "
-                              "Muted to begin with, because the wet track already holds the sound as it was recorded."
-                     : dry  ? "Dry: the bare input, straight from the interface, with nothing on it. Add effects (FX) to build a new sound from it. "
-                              "Muted to begin with, because the wet track already holds the sound as it was recorded."
-                     : a.project.isMaster (track) ? "Master: every audio track and bus in the song passes through it last. Its volume and effects are on the whole song."
-                     : a.project.isBus (track)    ? "Bus: other tracks play into it (their Output) or send a share of their sound to it (their Sends), so they can share a volume or an effect."
-                            : "Wet: the sound as it was recorded, after the player's plugin. It plays straight into the mix.";
-    name.setTooltip (story);
-    setTooltip (story);
+    const auto hasCopy = r != nullptr && r->copyId != 0;
+    copyButton.setVisible (hasCopy && size() != Size::small);
+
+    if (hasCopy)
+    {
+        const auto word = r->copyMidi ? String ("MIDI") : String ("Dry");
+        copyButton.label = String::fromUTF8 (r->copyShown ? "\xe2\x96\xbe " : "\xe2\x96\xb8 ") + word + (r->copyPlaying ? dotWords + "playing" : String());
+        copyButton.setToggleState (r->copyShown, dontSendNotification);
+        copyButton.setEnabled (r->notIn.isEmpty());
+        ui::setHelp (copyButton, r->copyMidi ? "MIDI copy" : "Dry copy",
+                     r->notIn.isNotEmpty() ? "Nothing of " + r->notIn + " on this row, so nothing to show"
+                     : r->copyMidi ? String ("Shows the notes kept under this track. Muted, so you hear the sound as it was played. Click show or hide")
+                                   : String ("Shows the plain recording kept under this track. Muted, so you hear the amp. Click show or hide"));
+    }
+
+    const auto found = a.automationOpen.find (id());
+    autoButton.setToggleState (found != a.automationOpen.end() && found->second != 0, dontSendNotification);
+    autoButton.setVisible (! folder && size() != Size::small);
+    autoButton.setEnabled (! lockedShown);
+
+    fader.setVisible (hasLevel() && size() != Size::small);
+    fader.setValue ((float) (double) track.getProperty (ids::gainDb));
+    fader.identity = look::colourOf (track);
+    fader.helpName = textIn (track, ids::name) + " level";
+    fader.help = "Drag change · Shift-drag fine · Double-click 0 dB · Click the number type"
+                 + String (recording ? ". Changes what you hear, not what is recorded" : "");
+
+    for (auto* c : std::initializer_list<Component*> { &openButton, &takeChooser })
+        c->setEnabled (! lockedShown || c == &openButton);
+
+    const auto tip = isMaster() ? "Everything in the song passes through it last, on its way to the Main mix"
+                   : isBus() ? "Other tracks play into it or send to it, to share a level or an effect"
+                   : isMidi() ? "The notes that were played. They play the player's plugin as it is set now, so the sound can still be changed"
+                   : textIn (track, ids::source) == "dry" ? "The plain recording, before the amp. Add effects to build a new sound from it"
+                   : folder ? "Shows or hides the tracks inside. Double-click the folder does the same"
+                   : "The sound as it was heard when recorded, after the player's plugin";
+    ui::setHelp (*this, textIn (track, ids::name), String (tip) + ". Click select · Drag move · Double-click the name rename · Drag the bottom edge height");
+    resized();
     repaint();
 }
 
 void TrackHeader::resized()
 {
     const auto w = getWidth(), h = jmin (getHeight(), mainHeight);
-    const auto left = 14, right = w - 20;
+    const auto small = size() == Size::small || isFolder();
+    const auto rowY = small ? (jmin (h, isFolder() ? 28 : h) - letterHeight) / 2 : (rowOne - letterHeight) / 2 + 1;
+    const auto left = 8 + indent;
+
+    // the meter at the far right; S, M, R in fixed columns before it
+    meterArea = isFolder() ? Rectangle<int>() : Rectangle<int> (w - meterColumn + 3, 3, 8, h - 6);
+    lightArea = meterArea.withHeight (6).expanded (2, 2);
+    const auto sX = w - meterColumn - 2 - letterWidth;
+    soloButton->setBounds (sX, rowY, letterWidth, letterHeight);
+    muteButton->setBounds (sX - letterWidth - letterGap, rowY, letterWidth, letterHeight);
+    armButton->setBounds (sX - 2 * (letterWidth + letterGap), rowY, letterWidth, letterHeight);
+    const auto lettersX = sX - 2 * (letterWidth + letterGap) - 6;
+
+    auto x = left;
 
     if (isFolder())
     {
-        // one line: triangle, name, mute, solo; the band's take chooser on a second line when there is room
-        const auto twoLines = isBandFolder() && h >= 60;
-        const auto y = twoLines ? 6 : (h - 22) / 2;
-        openButton.setBounds (8, y, 22, 22);
-        soloButton.setBounds (right - 24, y, 24, 22);
-        muteButton.setBounds (right - 52, y, 24, 22);
-        name.setBounds (34, y + 2, muteButton.getX() - 40 - (isBandFolder() && ! twoLines ? 124 : 0), 18);
-        meterArea = {};
-        badgeArea = {};
-        subtitleArea = {};
-
-        auto chooser = twoLines ? Rectangle<int> (34, h - 9 - 24, right - 34, 24) : Rectangle<int> (name.getRight() + 4, y - 1, 120, 24);
-        previousTake.setBounds (chooser.removeFromLeft (twoLines ? 24 : 0));
-        nextTake.setBounds (chooser.removeFromRight (twoLines ? 24 : 0));
-        takeChooser.setBounds (chooser.reduced (twoLines ? 4 : 0, 0));
-        return;
+        openButton.setBounds (x - 4, rowY, 18, letterHeight);
+        x += 16;
     }
 
-    meterArea = { w - 12, 7, 5, jmax (4, h - 15) };
-    const auto compact = h < 50;        // one line: name, then the three buttons
-    const auto roomy = h >= 72;         // room for the line that says what the track is
+    nameArea = { x, rowY, jmax (0, lettersX - x), letterHeight };
 
-    badgeArea = { right - 36, compact ? (h - 15) / 2 : (roomy ? 9 : 6), 36, 15 };
-    subtitleArea = roomy ? Rectangle<int> (left, 27, right - left, 14) : Rectangle<int>();
-
-    if (compact)
+    if (isBandFolder())
     {
-        const auto y = (h - 20) / 2;
-        name.setBounds (left, y, 84, 20);
-        auto x = left + 88;
+        // the take chooser on the folder's second row: previous, the menu, next
+        const auto y2 = rowY + letterHeight + 6;
+        const auto chooserRight = w - meterColumn - 2;
+        previousTake.setBounds (x, y2, 18, ui::controlHeight);
+        takeChooser.setBounds (x + 20, y2, jmax (60, chooserRight - x - 40), ui::controlHeight);
+        nextTake.setBounds (takeChooser.getRight() + 2, y2, 18, ui::controlHeight);
+    }
 
-        for (auto* b : { &armButton, &muteButton, &soloButton })
+    kindArea = nameArea;   // (the kind line runs on after the name's own width, in paint)
+    readingArea = {};
+
+    if (! small)
+    {
+        // row 2
+        auto rowTwo = Rectangle<int> (left, rowOne + 1, w - meterColumn - 4 - left, letterHeight);
+
+        if (takesButton.isVisible())
+            takesButton.setBounds (rowTwo.removeFromLeft (takesButton.label.isNotEmpty() ? 26 + 6 * takesButton.label.length() + 12 : 24)), rowTwo.removeFromLeft (3);
+
+        if (copyButton.isVisible())
         {
-            b->setBounds (x, y, 22, 20);
-            x += 25;
+            const auto wanted = GlyphArrangement::getStringWidthInt (ui::strong(), copyButton.label) + 14;
+            copyButton.setBounds (rowTwo.removeFromLeft (jmin (wanted, rowTwo.getWidth() / 2))), rowTwo.removeFromLeft (3);
         }
 
-        volume.setVisible (false);
-        pan.setVisible (false);
-        takesButton.setBounds ({});
-        autoButton.setBounds ({});
-        effectsButton.setBounds ({});
-        return;
+        if (autoButton.isVisible())
+            autoButton.setBounds (rowTwo.removeFromLeft (24)), rowTwo.removeFromLeft (6);
+
+        if (fader.isVisible())
+        {
+            fader.showValue = getWidth() >= look::stage4::headerValueHidesBelow;
+            fader.setBounds (rowTwo.withHeight (letterHeight));
+            fader.resized();
+        }
+        else if (isMidi())
+        {
+            readingArea = rowTwo;
+        }
+
+        // row 3: where the sound comes from
+        if (size() == Size::large && ! isMidi())
+            readingArea = { left, rowOne + letterHeight + 6, w - meterColumn - 4 - left, 16 };
     }
 
-    // the two small switches for the lanes beneath the clips sit before the kind badge
-    const auto effectsWidth = hasEffects() ? 28 : 0;
-    auto switches = Rectangle<int> (badgeArea.getX() - 50 - effectsWidth, badgeArea.getY() - 2, 46 + effectsWidth, 19);
-    autoButton.setBounds (switches.removeFromRight (22));
-    takesButton.setBounds (switches.removeFromRight (22));
-    effectsButton.setBounds (switches.removeFromRight (effectsWidth).withTrimmedRight (hasEffects() ? 2 : 0));
-    name.setBounds (left, roomy ? 7 : 4, badgeArea.getX() - left - 6 - 48 - effectsWidth, 18);
-    const auto y = h - 9 - 22;
-    auto x = left;
-
-    for (auto* b : { &armButton, &muteButton, &soloButton })
-    {
-        b->setBounds (x, y, 24, 22);
-        x += 28;
-    }
-
-    volume.setVisible (true);
-    pan.setVisible (true);
-    pan.setBounds (right - 46, y, 46, 22);
-    volume.setBounds (x + 6, y, pan.getX() - x - 14, 22);
+    if (nameBox != nullptr)
+        nameBox->setBounds (nameArea.withWidth (jmax (90, jmin (nameArea.getWidth(), 200))));
 }
 
 void TrackHeader::paint (Graphics& g)
 {
-    const auto h = getHeight();
-    const auto midi = textIn (track, ids::kind) == "midi";
-    const auto dry = ! midi && textIn (track, ids::source) == "dry";
+    const auto h = getHeight(), w = getWidth();
     const auto muted = flagIn (track, ids::mute);
     const auto colour = look::colourOf (track);
+    const auto chosen = list.chosen() == id() && id() != 0;
+    const auto* r = row();
 
-    g.fillAll (a.panelTrack != 0 && a.panelTrack == (int) numberIn (track, ids::id) ? ui::selRow : ui::panel);   // (marked: its effects are in the panel)
+    g.fillAll (chosen ? look::stage4::selectedHeader : a.panelTrack != 0 && a.panelTrack == id() ? ui::selRow : ui::bg2);
 
     if (isFolder())
     {
-        // a folder's header: a touch lighter than a track's, with a light edge on the band's
-        g.setColour (Colours::white.withAlpha (0.03f));
+        g.setColour (Colours::white.withAlpha (0.025f));
         g.fillRect (getLocalBounds());
-        g.setColour ((isBandFolder() ? ui::lit : ui::dimText).withMultipliedAlpha (muted ? 0.45f : 1.0f));
-        g.fillRect (0, 0, 4, h - 1);
-        g.setColour (Colours::black.withAlpha (0.5f));
-        g.fillRect (0, h - 1, getWidth(), 1);
-        return;
     }
 
-    // the lanes open beneath the clips, each named here
-    if (const auto* r = row())
+    // the take or automation lanes open beneath, each named here
+    if (r != nullptr)
         for (const auto& lane : r->subs)
         {
             g.setColour (Colours::black.withAlpha (0.22f));
-            g.fillRect (4, lane.y, getWidth() - 4, lane.height);
-            g.setColour (Colours::black.withAlpha (0.35f));
-            g.fillRect (4, lane.y, getWidth() - 4, 1);
-            const auto area = Rectangle<int> (26, lane.y, getWidth() - 44, lane.height);
-            g.setFont (ui::font (10.5f, ui::Weight::medium));
+            g.fillRect (look::stage4::stripe, lane.y, w - look::stage4::stripe, lane.height);
+            g.setColour (ui::lineDark);
+            g.fillRect (look::stage4::stripe, lane.y, w - look::stage4::stripe, 1);
+            auto area = Rectangle<int> (8 + indent + 12, lane.y, w - meterColumn - 8 - indent - 12, lane.height);
 
             if (lane.kind == SubLane::Kind::take && isPositiveAndBelow (lane.pass - 1, (int) r->takes.size()))
             {
@@ -498,151 +569,205 @@ void TrackHeader::paint (Graphics& g)
                 for (const auto& piece : take.pieces)
                     heard = heard || piece.heard;
 
-                g.setColour (heard ? colour.interpolatedWith (Colours::white, 0.3f) : ui::dimText);
-                icons::draw (g, icons::layers(), Rectangle<float> (10.0f, (float) lane.y, 12.0f, (float) lane.height), 10.0f);
-                g.setColour (heard ? ui::text.withAlpha (0.92f) : ui::dimText);
-                g.drawText ("Take " + String (take.number) + (take.name.isNotEmpty() ? String::fromUTF8 ("  \xc2\xb7  ") + take.name : String()),
-                            area, Justification::centredLeft, true);
+                // "Take 3  best ending"  ...  [Use all]
+                const auto useAll = area.removeFromRight (58).withSizeKeepingCentre (56, jmin (18, lane.height - 4));
+                g.setColour (ui::bg4);
+                g.fillRoundedRectangle (useAll.toFloat().reduced (0.5f), ui::corner);
+                g.setColour (ui::lineCtl);
+                g.drawRoundedRectangle (useAll.toFloat().reduced (0.5f), ui::corner, 1.0f);
+                g.setColour (ui::text2);
+                g.setFont (ui::strong());
+                g.drawText ("Use all", useAll, Justification::centred, false);
+
+                const auto title = "Take " + String (take.number);
+                g.setFont (ui::strong());
+                g.setColour (heard ? ui::text1 : ui::text3);
+                const auto titleWidth = GlyphArrangement::getStringWidthInt (ui::strong(), title) + 6;
+                g.drawText (title, area.removeFromLeft (titleWidth), Justification::centredLeft, false);
+
+                if (take.name.isNotEmpty())
+                {
+                    g.setColour (ui::text3);
+                    g.setFont (ui::small());
+                    g.drawText (take.name, area.withTrimmedRight (4), Justification::centredLeft, true);
+                }
             }
             else if (lane.kind != SubLane::Kind::take)
             {
                 const auto isPan = lane.kind == SubLane::Kind::pan;
                 const auto now = a.automatedValue (track, isPan, a.daw.position());
-                g.setColour (ui::dimText.brighter (0.3f));
-                icons::draw (g, icons::curve(), Rectangle<float> (10.0f, (float) lane.y, 12.0f, (float) lane.height), 10.0f);
+                g.setColour (ui::text2);
+                g.setFont (ui::strong());
                 g.drawText (isPan ? "Pan" : "Volume", area, Justification::centredLeft, true);
-                g.setColour (a.hasAutomation (track, isPan) ? ui::sel : ui::dimText);
+                g.setColour (a.hasAutomation (track, isPan) ? ui::text1 : ui::text3);
+                g.setFont (look::stage4::readOut());
                 g.drawText (isPan ? look::panText (now) : look::decibels (now), area, Justification::centredRight, true);
             }
         }
 
-    if (flagIn (track, ids::armed))
+    // a track being recorded: the red wash (armed alone is only the red R)
+    if (a.daw.isRecording() && flagIn (track, ids::armed))
     {
-        g.setColour (ui::red.withAlpha (0.07f));
-        g.fillRect (getLocalBounds());
+        g.setColour (ui::rec.withAlpha (0.12f));
+        g.fillRect (0, 0, w, jmin (h, mainHeight));
     }
 
-    g.setColour (colour.withMultipliedAlpha (muted ? 0.45f : 1.0f));
-    g.fillRect (0, 0, 4, h - 1);
-    g.setColour (Colours::black.withAlpha (0.5f));
-    g.fillRect (0, h - 1, getWidth(), 1);
+    // the colour stripe, at the far left whatever the indent
+    g.setColour ((isFolder() ? (isBandFolder() ? ui::text2 : ui::text3) : colour).withMultipliedAlpha (muted ? 0.45f : 1.0f));
+    g.fillRect (0, 0, look::stage4::stripe, h - 1);
+    g.setColour (ui::lineDark);
+    g.fillRect (0, h - 1, w, 1);
 
-    // what kind of track: WET is a filled chip (a finished sound), DRY and MIDI are hollow (raw material: the bare input, the notes)
-    const auto chip = badgeArea.toFloat().reduced (0.5f);
-    const auto word = a.project.isMaster (track) ? "Main" : a.project.isBus (track) ? "Bus" : midi ? "MIDI" : dry ? "Dry" : a.project.pluginOutOf (track) > 0 ? "Out" : "Wet";
-
-    if (! midi && ! dry)
+    // the name, then the player and kind in grey
+    if (nameBox == nullptr && ! nameArea.isEmpty())
     {
-        g.setColour (colour.withAlpha (muted ? 0.14f : 0.26f));
-        g.fillRoundedRectangle (chip, ui::corner);
-    }
-    else
-    {
-        g.setColour (colour.withAlpha (muted ? 0.35f : 0.7f));
-        g.drawRoundedRectangle (chip, ui::corner, 1.0f);
-    }
+        const auto name = textIn (track, ids::name);
+        const auto nameFont = look::stage4::trackName();
+        const auto nameWidth = jmin (nameArea.getWidth(), GlyphArrangement::getStringWidthInt (nameFont, name) + 1);
+        const auto notIn = r != nullptr && r->notIn.isNotEmpty();
+        g.setColour (muted || notIn ? ui::text3 : ui::text1);
+        g.setFont (nameFont);
+        g.drawText (name, nameArea.withWidth (nameWidth), Justification::centredLeft, true);
 
-    g.setColour (colour.interpolatedWith (Colours::white, 0.45f).withMultipliedAlpha (muted ? 0.6f : 1.0f));
-    g.setFont (ui::caption());
-    g.drawText (word, badgeArea, Justification::centred, false);
-
-    if (! subtitleArea.isEmpty())
-    {
-        const auto silent = member() == nullptr && textIn (track, ids::member).isNotEmpty() && midi;
-        g.setColour (silent ? ui::warn : ui::dimText);
-        g.setFont (ui::small());
-        g.drawText (subtitle(), subtitleArea, Justification::centredLeft, true);
-    }
-
-    // the meter
-    shownLevel = a.levelOf ((int) numberIn (track, ids::id));
-    const auto bar = meterArea.toFloat();
-    const auto level = meterPosition (shownLevel);
-    g.setColour (ui::well);
-    g.fillRect (bar);
-
-    const auto zone = [&] (float from, float to, Colour c)
-    {
-        to = jmin (to, level);
-
-        if (to > from)
+        if (const auto kind = kindLine(); kind.isNotEmpty() && nameArea.getWidth() - nameWidth > 24)
         {
-            g.setColour (c);
-            g.fillRect (bar.withTop (bar.getBottom() - bar.getHeight() * to).withBottom (bar.getBottom() - bar.getHeight() * from));
+            const auto silent = kind.startsWith ("silent");
+            g.setColour (silent ? ui::warn : ui::text3);
+            g.setFont (look::stage4::kindLine());
+            g.drawText (kind, nameArea.withTrimmedLeft (nameWidth + 6).translated (0, 1), Justification::centredLeft, true);
         }
-    };
+    }
 
-    zone (0.0f, 0.8f, ui::meterLo);
-    zone (0.8f, 0.95f, ui::meterMid);
-    zone (0.95f, 1.0f, ui::meterHi);
+    if (! readingArea.isEmpty())
+    {
+        g.setColour (ui::text3);
+        g.setFont (look::stage4::kindLine());
+        g.drawText (reading(), readingArea, Justification::centredLeft, true);
+    }
+
+    // the meter: two thin bars and the clip light at their top
+    if (! meterArea.isEmpty())
+    {
+        shownLevel = meterPosition (a.levelOf (id()));
+        ChannelStrip::drawThinMeter (g, meterArea.toFloat(), shownLevel, shownLevel, shownPeak, clipped, true, look::stage4::headerMeter);
+    }
+
+    if (chosen || dropping)
+        look::stage4::drawSelectionLine (g, getLocalBounds().withTrimmedLeft (look::stage4::stripe));
 }
 
 void TrackHeader::tick()
 {
-    if (isFolder())
+    if (meterArea.isEmpty())
         return;
 
-    const auto level = a.levelOf ((int) numberIn (track, ids::id));
+    const auto gain = a.levelOf (id());
+    const auto position = meterPosition (gain);
+    const auto held = peak.update (position);
 
-    if (std::abs (meterPosition (level) - meterPosition (shownLevel)) > 0.004f)
-        repaint (meterArea);
-
-    // With automation, the fader and pan show the value at the playhead and move with it.
-    const auto position = a.daw.position();
-
-    for (const auto isPan : { false, true })
+    if (gain >= 1.0f && ! clipped)
     {
-        auto& slider = isPan ? pan : volume;
-        const auto automatedNow = a.hasAutomation (track, isPan);
-
-        if (automatedNow != slider.automated)
-        {
-            slider.automated = automatedNow;
-            slider.repaint();
-        }
-
-        if (automatedNow)
-        {
-            const auto before = slider.value;
-            slider.setValue (a.automatedValue (track, isPan, position));
-
-            if (! approximatelyEqual (before, slider.value))
-                if (const auto* r = row())
-                    for (const auto& lane : r->subs)
-                        if (lane.kind == (isPan ? SubLane::Kind::pan : SubLane::Kind::gain))
-                            repaint (0, lane.y, getWidth(), lane.height);   // the read-out beside the lane
-        }
+        clipped = true;
+        repaint (meterArea.expanded (2));
     }
+
+    if (std::abs (position - shownLevel) > 0.004f || std::abs (held - shownPeak) > 0.004f)
+    {
+        shownPeak = held;
+        repaint (meterArea.expanded (2));
+    }
+
+    // automated: the level shows the value at the playhead and moves with it, in the track's colour
+    if (fader.isVisible())
+    {
+        const auto automated = a.hasAutomation (track, false);
+
+        if (automated != fader.automated)
+        {
+            fader.automated = automated;
+            fader.repaint();
+        }
+
+        if (automated)
+            fader.setValue ((float) a.automatedValue (track, false, a.daw.position()));
+    }
+
+    if (const auto* r = row())
+        for (const auto& lane : r->subs)
+            if (lane.kind != SubLane::Kind::take && a.hasAutomation (track, lane.kind == SubLane::Kind::pan))
+                repaint (0, lane.y, getWidth(), lane.height);   // the value beside the lane
 }
 
+void TrackHeader::clearClip()
+{
+    if (std::exchange (clipped, false))
+        repaint (meterArea.expanded (2));
+}
+
+//==============================================================================
 void TrackHeader::mouseMove (const MouseEvent& e)
 {
-    setMouseCursor (e.eventComponent == this && e.y >= getHeight() - 5 ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
+    setMouseCursor (e.eventComponent == this && e.y >= getHeight() - 4 && ! isFolder() ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
+
+    if (e.eventComponent == this && lightArea.expanded (2).contains (e.getPosition()))
+        ui::setHelp (*this, "Level", "Click the red light to clear · Opt-click clear all");
+    else if (e.eventComponent == this && kindArea.contains (e.getPosition()) && ! isFolder())
+        refresh();   // (the header's own help again)
+}
+
+void TrackHeader::mouseExit (const MouseEvent&)
+{
+    setMouseCursor (MouseCursor::NormalCursor);
 }
 
 void TrackHeader::mouseDown (const MouseEvent& e)
 {
-    if (a.onTrackClicked != nullptr)
-        a.onTrackClicked ((int) numberIn (track, ids::id));
-
-    if (a.locked())   // (no menu, no resizing, no dragging to another place)
+    if (e.eventComponent != this)
         return;
 
-    if (e.mods.isPopupMenu())
+    if (a.onTrackClicked != nullptr && ! isMaster())
+        a.onTrackClicked (id());
+
+    list.setChosen (id());
+
+    // the clip light: a click clears it, Opt-click every one
+    if (lightArea.expanded (2).contains (e.getPosition()))
     {
-        // on a take's name: that take's menu
-        if (const auto* r = row(); r != nullptr && e.eventComponent == this)
-            if (const auto* lane = r->subAt (e.y); lane != nullptr && lane->kind == SubLane::Kind::take)
+        if (e.mods.isAltDown())   list.clearClips();
+        else                      clearClip();
+
+        return;
+    }
+
+    if (a.locked())   // (no menu, no resizing, no dragging to another place, no take chosen)
+        return;
+
+    if (const auto* r = row())
+        if (const auto* lane = r->subAt (e.y); lane != nullptr && lane->kind == SubLane::Kind::take)
+        {
+            if (e.mods.isPopupMenu())
             {
                 showTakeMenu (a, r->id, lane->pass);
                 return;
             }
 
+            // "Use all" at the lane's right end
+            const auto useAll = Rectangle<int> (getWidth() - meterColumn - 58, lane->y, 58, lane->height);
+
+            if (useAll.contains (e.getPosition()))
+            {
+                a.useWholeTake (r->id, lane->pass);
+                return;
+            }
+        }
+
+    if (e.mods.isPopupMenu())
+    {
         showMenu();
         return;
     }
 
-    if (e.eventComponent == this && e.y >= getHeight() - 5)
+    if (e.y >= getHeight() - 4 && ! isFolder())
     {
         // the bottom edge: drag it to make the track taller or shorter
         resizing = true;
@@ -653,12 +778,13 @@ void TrackHeader::mouseDown (const MouseEvent& e)
 
 void TrackHeader::mouseDrag (const MouseEvent& e)
 {
-    if (a.locked (false))
+    if (e.eventComponent != this || a.locked (false) || isMaster())
         return;
 
     if (resizing)
     {
-        a.project.set (track, ids::height, jlimit (30.0, 400.0, (double) (heightAtDown + e.getDistanceFromDragStartY()) / a.heightScale));
+        a.project.set (track, ids::height, jlimit ((double) look::stage4::trackMin, (double) look::stage4::trackMax,
+                                                   (double) (heightAtDown + e.getDistanceFromDragStartY()) / a.heightScale));
         return;
     }
 
@@ -701,31 +827,239 @@ void TrackHeader::mouseUp (const MouseEvent&)
         getParentComponent()->repaint();
 
         if (line >= 0)
-            a.dropTrack ((int) numberIn (track, ids::id), line, a.dropInto);
+            a.dropTrack (id(), line, a.dropInto);
     }
 }
 
 void TrackHeader::mouseDoubleClick (const MouseEvent& e)
 {
-    if (isFolder() && e.eventComponent == this)
+    if (e.eventComponent != this)
+        return;
+
+    if (isFolder() && ! nameArea.contains (e.getPosition()))
     {
-        a.setFolderOpen ((int) numberIn (track, ids::id), ! flagIn (track, ids::open));
+        a.setFolderOpen (id(), ! flagIn (track, ids::open));
         return;
     }
 
     if (a.locked())
         return;
 
-    if (e.eventComponent == this && e.y >= getHeight() - 5)
-    {
-        a.project.beginEdit ("Resize track");
-        a.project.set (track, ids::height, 80);
-    }
+    if (nameArea.contains (e.getPosition()))
+        rename();
 }
 
-bool TrackHeader::hasEffects() const
+void TrackHeader::rename()
 {
-    return textIn (track, ids::kind) == "audio";
+    if (a.locked())
+        return;
+
+    nameBox = std::make_unique<TextEditor>();
+    addAndMakeVisible (*nameBox);
+    nameBox->setFont (look::stage4::trackName());
+    nameBox->setText (textIn (track, ids::name), false);
+    nameBox->setIndents (2, 0);
+    resized();
+    nameBox->selectAll();
+    nameBox->grabKeyboardFocus();
+
+    const auto done = [this] (bool keep)
+    {
+        if (nameBox == nullptr)
+            return;
+
+        const auto field = std::move (nameBox);   // (so that losing focus as it goes doesn't come back here)
+        const auto text = field->getText().trim();
+
+        if (keep && text.isNotEmpty() && text != textIn (track, ids::name) && ! a.locked())
+        {
+            a.project.beginEdit ("Rename track");
+            a.project.set (track, ids::name, text);
+        }
+
+        repaint();
+
+        if (a.wantFocus != nullptr)
+            a.wantFocus();
+    };
+
+    nameBox->onReturnKey = [done] { done (true); };
+    nameBox->onEscapeKey = [done] { done (false); };
+    nameBox->onFocusLost = [done] { done (true); };
+}
+
+//==============================================================================
+bool TrackHeader::isInterestedInDragSource (const SourceDetails& details)
+{
+    return hasEffects() && details.description.toString().startsWith ("effect:");
+}
+
+void TrackHeader::itemDragEnter (const SourceDetails& details)
+{
+    dropping = true;
+    repaint();
+    a.say ("Add " + details.description.toString().fromFirstOccurrenceOf ("effect:", false, false).upToFirstOccurrenceOf ("-", false, false)
+           + " to " + textIn (track, ids::name));
+}
+
+void TrackHeader::itemDragExit (const SourceDetails&)
+{
+    dropping = false;
+    repaint();
+}
+
+void TrackHeader::itemDropped (const SourceDetails& details)
+{
+    dropping = false;
+    repaint();
+    const auto identifier = details.description.toString().fromFirstOccurrenceOf ("effect:", false, false);
+
+    for (const auto& choice : a.daw.effectChoices())
+        if (choice.createIdentifierString() == identifier)
+        {
+            if (! a.daw.addEffect (id(), choice))
+                a.say ("Effects can't be changed while recording or exporting");
+            else if (const auto all = a.project.effectsOf (track); a.showEffectInPanel != nullptr && ! all.isEmpty())
+                a.showEffectInPanel (id(), (int) numberIn (all.getLast(), ids::id));
+
+            return;
+        }
+
+    a.say ("That effect is no longer installed");
+}
+
+//==============================================================================
+void TrackHeader::showBandTakeMenu()
+{
+    enum { renameIt = 1000, remove };
+    const auto takes = a.bandTakes();
+    const auto chosen = a.chosenBandTake();
+    Array<int> takeIds;   // (the menu answers later: by then the list may have changed, so it holds ids, not places in the list)
+    PopupMenu menu;
+    menu.addSectionHeader ("Takes of the whole band");
+
+    for (int i = 0; i < takes.size(); ++i)
+    {
+        takeIds.add ((int) numberIn (takes[i], ids::id));
+        menu.addItem (i + 1, textIn (takes[i], ids::name), true, i == chosen);
+    }
+
+    if (takes.isEmpty())
+        menu.addItem (-1, "None yet: press Record take", false);
+
+    menu.addSeparator();
+    menu.addItem (renameIt, "Rename this take...", chosen >= 0);
+    menu.addItem (remove, "Delete this take", chosen >= 0);
+
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (takeChooser), [&arrange = a, takeIds, chosenId = chosen >= 0 ? takeIds[chosen] : 0] (int result)
+    {
+        if (result == remove)
+        {
+            arrange.deleteBandTake (arrange.bandTakeWithId (chosenId));
+        }
+        else if (result == renameIt && arrange.askName != nullptr)
+        {
+            if (const auto index = arrange.bandTakeWithId (chosenId); index >= 0)
+                arrange.askName ("Rename band take", textIn (arrange.bandTakes()[index], ids::name),
+                                 [&arrange, chosenId] (const String& name) { arrange.renameBandTake (arrange.bandTakeWithId (chosenId), name); });
+        }
+        else if (result > 0 && result <= takeIds.size())
+        {
+            arrange.chooseBandTake (arrange.bandTakeWithId (takeIds[result - 1]));
+        }
+    });
+}
+
+void TrackHeader::showAutomationMenu()
+{
+    const auto trackId = id();
+    const auto bits = a.automationOpen[trackId];
+
+    // the volume lane first, as the button's one click; the menu when one is open already (pan from here too)
+    if (bits == 0)
+    {
+        a.showAutomation (trackId, false, true);
+        return;
+    }
+
+    PopupMenu menu;
+    menu.addSectionHeader ("Automation lanes");
+    menu.addItem (1, "Volume", true, (bits & 1) != 0);
+    menu.addItem (2, "Pan", true, (bits & 2) != 0);
+    menu.addSeparator();
+    menu.addItem (3, "Hide automation");
+
+    // (the header may be gone by the time the menu answers: only the arrange state and the track's id are kept)
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (autoButton), [&arrange = a, trackId, bits] (int result)
+    {
+        if (result == 3)
+        {
+            arrange.showAutomation (trackId, false, false);
+            arrange.showAutomation (trackId, true, false);
+        }
+        else if (result > 0)
+        {
+            arrange.showAutomation (trackId, result == 2, (bits & result) == 0);
+        }
+    });
+}
+
+var TrackHeader::describe() const
+{
+    const auto rect = [this] (Rectangle<int> r)
+    {
+        auto* o = new DynamicObject();
+        o->setProperty ("x", r.getX() + getX());
+        o->setProperty ("y", r.getY() + getY());
+        o->setProperty ("w", r.getWidth());
+        o->setProperty ("h", r.getHeight());
+        return var (o);
+    };
+    const auto button = [&rect] (const Button& b, const String& label)
+    {
+        auto* o = new DynamicObject();
+        o->setProperty ("visible", b.isVisible());
+        o->setProperty ("enabled", b.isEnabled());
+        o->setProperty ("on", b.getToggleState());
+        o->setProperty ("label", label);
+        o->setProperty ("help", b.getProperties()[ui::helpTextId].toString());
+        o->setProperty ("rect", rect (b.getBounds()));
+        return var (o);
+    };
+
+    auto* o = new DynamicObject();
+    o->setProperty ("id", id());
+    o->setProperty ("name", textIn (track, ids::name));
+    o->setProperty ("kind", kindLine());
+    o->setProperty ("reading", readingArea.isEmpty() ? String() : reading());
+    o->setProperty ("size", size() == Size::small ? "small" : size() == Size::medium ? "medium" : "large");
+    o->setProperty ("rect", rect (getLocalBounds()));
+    o->setProperty ("nameRect", rect (nameArea));
+    o->setProperty ("meter", rect (meterArea));
+    o->setProperty ("clipped", clipped);
+    o->setProperty ("chosen", list.chosen() == id());
+    o->setProperty ("R", button (*armButton, "R"));
+    o->setProperty ("M", button (*muteButton, "M"));
+    o->setProperty ("S", button (*soloButton, "S"));
+    o->setProperty ("Mimplied", muteButton->implied);
+    o->setProperty ("takes", button (takesButton, takesButton.label));
+    o->setProperty ("copy", button (copyButton, copyButton.label));
+    o->setProperty ("automation", button (autoButton, {}));
+    o->setProperty ("chooser", button (takeChooser, takeChooser.label));
+    o->setProperty ("open", button (openButton, {}));
+
+    auto* l = new DynamicObject();
+    l->setProperty ("visible", fader.isVisible());
+    l->setProperty ("enabled", fader.isEnabled());
+    l->setProperty ("value", fader.value());
+    l->setProperty ("text", fader.valueText());
+    l->setProperty ("showValue", fader.showValue);
+    l->setProperty ("automated", fader.automated);
+    l->setProperty ("rect", rect (fader.getBounds()));
+    l->setProperty ("fader", rect (fader.faderBounds() + fader.getPosition()));
+    l->setProperty ("valueRect", rect (fader.valueBounds() + fader.getPosition()));
+    o->setProperty ("level", var (l));
+    return var (o);
 }
 
 namespace
@@ -914,12 +1248,12 @@ void showRoutingMenu (Arrange& a, const ValueTree& track, Component* target)
 void TrackHeader::showEffectsMenu()
 {
     if (hasEffects())
-        studio::showEffectsMenu (a, track, effectsButton.isShowing() && ! effectsButton.getBounds().isEmpty() ? (Component*) &effectsButton : this);
+        studio::showEffectsMenu (a, track, this);
 }
 
 void TrackHeader::showMenu()
 {
-    enum { renameIt = 1, moveUp, moveDown, remove, effectsIt, firstColour = 10, pluginOutsInUse = 500, firstPluginOut = 600,
+    enum { renameIt = 1, moveUp, moveDown, remove, effectsIt, inMixer, onStage, firstColour = 10, pluginOutsInUse = 500, firstPluginOut = 600,
            firstOutput = 1000, firstSend = 2000, sendLevels = 8 };
     static const double sendDb[sendLevels] = { 0.0, -3.0, -6.0, -9.0, -12.0, -18.0, -24.0, -30.0 };
     const auto index = a.project.tree.indexOf (track);
@@ -928,6 +1262,10 @@ void TrackHeader::showMenu()
     for (int i = 0; i < numElementsInArray (colourNames); ++i)
         colours.addItem (firstColour + i, colourNames[i], true, ownColourOf (track) == Colour::fromString (colourValues[i]));
 
+    if (a.locked())
+        return;
+
+    const auto memberId = member() != nullptr ? member()->id : 0;
     PopupMenu menu;
     menu.addSectionHeader (textIn (track, ids::name));
     menu.addItem (renameIt, "Rename...");
@@ -937,10 +1275,15 @@ void TrackHeader::showMenu()
         menu.addItem (-1, a.engine.studioColourBy == (int) ColourBy::instrument ? "Colour: by instrument (Studio settings)" : "Colour: by player (Studio settings)", false);
     menu.addSeparator();
     if (hasEffects())
-    {
         menu.addItem (effectsIt, "Effects...");
-        menu.addSeparator();
-    }
+
+    if (list.onShowMixer != nullptr)
+        menu.addItem (inMixer, "Show in the Song mixer");
+
+    if (memberId != 0 && list.onOpenOnStage != nullptr)
+        menu.addItem (onStage, "Open on the Stage");
+
+    menu.addSeparator();
 
     // Where the track plays into, and what it sends to (see Project.h, buses). A bus or the master has neither.
     const auto buses = a.project.buses();
@@ -1021,12 +1364,12 @@ void TrackHeader::showMenu()
     menu.addItem (moveUp, "Move up", index > 0);
     menu.addItem (moveDown, "Move down", index >= 0 && index < a.project.numTracks() - 1);
     menu.addSeparator();
-    menu.addItem (remove, isFolder() ? "Delete folder..." : "Delete track");
+    menu.addItem (remove, isFolder() ? "Delete folder..." : "Delete track", ! isMaster());
 
     // The headers are rebuilt whenever the list of tracks changes, so this one may be gone by the time the menu
     // answers. The answer works on the track, not on the header; only Rename needs the header, and checks for it.
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this),
-                        [safe = SafePointer<TrackHeader> (this), &arrange = a, node = track, index, buses] (int result)
+                        [safe = SafePointer<TrackHeader> (this), &arrange = a, &owner = list, node = track, index, buses, memberId] (int result)
     {
         if (! node.getParent().isValid())
             return;   // the track itself has gone
@@ -1057,12 +1400,24 @@ void TrackHeader::showMenu()
         if (result == renameIt)
         {
             if (safe != nullptr)
-                safe->name.showEditor();
+                safe->rename();
         }
         else if (result == effectsIt)
         {
-            if (safe != nullptr)
+            if (owner.onShowEffects != nullptr)
+                owner.onShowEffects ((int) numberIn (node, ids::id));
+            else if (safe != nullptr)
                 safe->showEffectsMenu();
+        }
+        else if (result == inMixer)
+        {
+            if (owner.onShowMixer != nullptr)
+                owner.onShowMixer();
+        }
+        else if (result == onStage)
+        {
+            if (owner.onOpenOnStage != nullptr)
+                owner.onOpenOnStage (memberId);
         }
         else if (result == moveUp || result == moveDown)
         {
@@ -1133,11 +1488,21 @@ HeaderList::HeaderList (Arrange& arrange)  : a (arrange)
 
 void HeaderList::paint (Graphics& g)
 {
-    g.fillAll (ui::panel);
+    g.fillAll (ui::bg1);
 }
 
 void HeaderList::paintOverChildren (Graphics& g)
 {
+    // the pinned master's top edge: a line and a shade, so the rows scroll under it
+    if (master != nullptr && master->isVisible())
+    {
+        g.setColour (ui::lineDark);
+        g.fillRect (0, master->getY() - 1, getWidth(), 1);
+        g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.0f), 0.0f, (float) master->getY() - 6.0f,
+                                           Colours::black.withAlpha (0.25f), 0.0f, (float) master->getY(), false));
+        g.fillRect (0, master->getY() - 6, getWidth(), 5);
+    }
+
     if (a.dropLine < 0)
         return;
 
@@ -1151,7 +1516,7 @@ void HeaderList::paintOverChildren (Graphics& g)
         inside = rows[(size_t) a.dropLine - 1].depth > 0 || (rows[(size_t) a.dropLine - 1].folder && rows[(size_t) a.dropLine - 1].open);
 
     g.setColour (ui::sel);
-    g.fillRect (inside ? 16 : 0, y - 1, getWidth() - (inside ? 16 : 0), 3);
+    g.fillRect (inside ? look::stage4::folderIndent : 0, y - 1, getWidth() - (inside ? look::stage4::folderIndent : 0), 3);
 }
 
 void HeaderList::rebuild()
@@ -1167,7 +1532,17 @@ void HeaderList::rebuild()
         headers.clear();
 
         for (const auto& row : rows)
-            addAndMakeVisible (headers.add (new TrackHeader (a, row.node)));
+            addAndMakeVisible (headers.add (new TrackHeader (a, *this, row.node)));
+    }
+
+    const auto* m = a.masterRow();
+
+    if (m == nullptr)
+        master.reset();
+    else if (master == nullptr || master->track != m->node)
+    {
+        master = std::make_unique<TrackHeader> (a, *this, m->node);
+        addAndMakeVisible (*master);
     }
 
     refresh();
@@ -1178,6 +1553,17 @@ void HeaderList::refresh()
 {
     for (auto* header : headers)
         header->refresh();
+
+    if (master != nullptr)
+        master->refresh();
+}
+
+int HeaderList::masterHeight() const
+{
+    if (const auto* m = const_cast<Arrange&> (a).masterRow())
+        return m->height;
+
+    return 0;
 }
 
 void HeaderList::layOut()
@@ -1186,11 +1572,23 @@ void HeaderList::layOut()
 
     for (int i = 0; i < headers.size() && i < (int) rows.size(); ++i)
     {
-        const auto indent = rows[(size_t) i].depth * 14;   // a track inside a folder stands in from the edge
-        headers[i]->mainHeight = rows[(size_t) i].laneHeight;
-        headers[i]->setBounds (indent, rows[(size_t) i].y - a.scrollY, getWidth() - indent, rows[(size_t) i].height);
+        const auto& row = rows[(size_t) i];
+        headers[i]->mainHeight = row.laneHeight;
+        headers[i]->indent = row.depth * look::stage4::folderIndent;   // the name stands in; the stripe stays at the edge
+        headers[i]->setBounds (0, row.y - a.scrollY, getWidth(), row.height);
         headers[i]->resized();
     }
+
+    if (master != nullptr)
+    {
+        const auto h = masterHeight();
+        master->mainHeight = h;
+        master->setBounds (0, getHeight() - h, getWidth(), h);
+        master->resized();
+        master->toFront (false);
+    }
+
+    repaint();
 }
 
 void HeaderList::tick()
@@ -1198,6 +1596,39 @@ void HeaderList::tick()
     for (auto* header : headers)
         if (header->getBottom() > 0 && header->getY() < getHeight())
             header->tick();
+
+    if (master != nullptr)
+        master->tick();
+}
+
+void HeaderList::clearClips()
+{
+    for (auto* header : headers)
+        header->clearClip();
+
+    if (master != nullptr)
+        master->clearClip();
+}
+
+void HeaderList::setChosen (int trackId)
+{
+    if (std::exchange (chosenTrack, trackId) != trackId)
+        repaint(), refresh();
+}
+
+var HeaderList::describe() const
+{
+    Array<var> all;
+
+    for (auto* header : headers)
+        all.add (header->describe());
+
+    auto* o = new DynamicObject();
+    o->setProperty ("headers", all);
+    o->setProperty ("master", master != nullptr ? master->describe() : var());
+    o->setProperty ("width", getWidth());
+    o->setProperty ("chosen", chosenTrack);
+    return var (o);
 }
 
 void HeaderList::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& wheel)

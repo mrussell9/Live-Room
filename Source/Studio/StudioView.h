@@ -42,6 +42,7 @@ namespace studio
 {
 class StudioEmpty;
 class PanelEdge;
+class HeaderEdge;
 
 class StudioView final : public Component,
                          private ChangeListener,
@@ -124,11 +125,11 @@ public:
 private:
     void projectSwitched();
     void showSheet (std::unique_ptr<Component> card);
-    String hintForEmptyLanes();
 
     IconButton addButton { "Add track", icons::plus(), "A player's tracks, an empty track, a folder, a bus" },
                shorterButton { "Shorter tracks", icons::minus(), "Every track shorter. Alt Cmd scroll" },
                tallerButton { "Taller tracks", icons::plus(), "Every track taller. Alt Cmd scroll" },
+               heightsButton { "Track height", icons::layers(), "Small, Medium or Large for every track" },
                previousMarker { "Previous marker", icons::chevronLeft(), "The playhead to the marker before it. ," },
                addMarker { "Add marker", icons::plus(), "A marker where the playhead is" },
                nextMarker { "Next marker", icons::chevronRight(), "The playhead to the marker after it. ." },
@@ -140,9 +141,13 @@ private:
     std::unique_ptr<VBlankAttachment> vblank;
     std::unique_ptr<Timer> testDriver;   // only in a test copy: see StudioTest.cpp
     friend class PanelEdge;
+    friend class HeaderEdge;
 
     Rectangle<int> cornerArea, countArea, markersCaption, inspectorTitle, browserTitle, inspectorArea, browserArea;
     std::unique_ptr<PanelEdge> inspectorEdge, browserEdge;
+    std::unique_ptr<HeaderEdge> headerEdge;   // the right edge of the header column: dragged, 200 to 400 px
+    int headerWidth = look::stage4::headerWidth;
+    void showHeightsMenu();
     bool inspectorOpen = false, browserOpen = false, browserLast = false;   // (browserLast: of the two, the browser was opened last)
     int inspectorWidth = look::stage4::sidePanelWidth, browserWidth = look::stage4::sidePanelWidth;
     bool readingView = false;
@@ -155,6 +160,9 @@ private:
     int shownOpened = 0;
     int lastTrack = 0;                   // the track clicked last: its header, or a clip on it
     void trackClicked (int trackId);
+public:
+    void setAllHeights (int height);      // Small (24), Medium (44) or Large (66) for every track, one undo step
+private:
     void showPanelTrack();               // scrolls so that the track stands above the panel
     bool settingBars = false, fitWhenSized = true;
     uint32 statusSaidAt = 0;

@@ -385,6 +385,8 @@ private:
             else if (verb == "zone")         // zone <mixer|editor|effects|close> [max]: as its keys do
                 view.showZone (words[2] == "mixer" ? LowerZone::Tab::mixer : words[2] == "editor" ? LowerZone::Tab::editor
                                  : words[2] == "effects" ? LowerZone::Tab::effects : LowerZone::Tab::none, words[3] == "max");
+            else if (verb == "heights")      // heights <small|medium|large>: the corner's menu
+                view.setAllHeights (words[2] == "small" ? look::stage4::trackSmall : words[2] == "large" ? look::stage4::trackLarge : look::stage4::trackMedium);
             else if (verb == "panel")        // panel <inspector|browser> <on|off>
                 (words[2] == "browser" ? (void) view.showBrowser (words[3] != "off") : (void) view.showInspector (words[3] != "off"));
             else if (verb == "effects")
@@ -472,7 +474,7 @@ private:
             else if (verb == "asktempo")     a.requestTempo (number (2));
             else if (verb == "piano")        view.openPianoRoll ((int) number (2));
             else if (verb == "strength")     view.pianoRoll.strength = number (2) / 100.0;
-            else if (verb == "grid")         { a.grid = words[2] == "bar" ? Arrange::Grid::bar : words[2] == "half" ? Arrange::Grid::half : words[2] == "quarter" ? Arrange::Grid::quarter : Arrange::Grid::beat; a.onChange (Arrange::view); }
+            else if (verb == "grid")         { a.grid = words[2] == "auto" ? Arrange::Grid::automatic : words[2] == "bar" ? Arrange::Grid::bar : words[2] == "half" ? Arrange::Grid::half : words[2] == "quarter" ? Arrange::Grid::quarter : Arrange::Grid::beat; a.onChange (Arrange::view); }
             else if (verb == "takes")        a.showTakes ((int) number (2), words[3] != "off");
             else if (verb == "automation")   a.showAutomation ((int) number (2), words[3] == "pan", words[4] != "off");
             else if (verb == "usetake")      a.useWholeTake ((int) number (2), (int) number (3));

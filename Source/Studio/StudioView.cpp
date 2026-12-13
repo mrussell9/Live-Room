@@ -89,6 +89,40 @@ private:
 };
 
 //==============================================================================
+/** The right edge of the column of track headers: dragged, the column is made wider or narrower (200 to 400 px);
+    double-clicked, back to 268. */
+class HeaderEdge final : public Component
+{
+public:
+    explicit HeaderEdge (StudioView& v)  : view (v)
+    {
+        setMouseCursor (MouseCursor::LeftRightResizeCursor);
+        getProperties().set (ui::helpNameId, "Track headers");
+        getProperties().set (ui::helpTextId, "Drag the edge to make them wider or narrower. Double-click the usual width");
+    }
+
+    void mouseDown (const MouseEvent&) override         { widthAtDown = view.headerWidth; }
+    void mouseDrag (const MouseEvent& e) override
+    {
+        view.headerWidth = jlimit (look::stage4::headerMin, look::stage4::headerMax, widthAtDown + e.getDistanceFromDragStartX());
+        view.resized();
+        view.repaint();
+    }
+    void mouseUp (const MouseEvent&) override           { view.saveViewSettings(); }
+    void mouseDoubleClick (const MouseEvent&) override
+    {
+        view.headerWidth = look::stage4::headerWidth;
+        view.resized();
+        view.repaint();
+        view.saveViewSettings();
+    }
+
+private:
+    StudioView& view;
+    int widthAtDown = 0;
+};
+
+//==============================================================================
 /** The inner edge of a side panel: dragged, the panel is made wider or narrower (200 to 360 px). */
 class PanelEdge final : public Component
 {
@@ -182,6 +216,13 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     if (effects.available())
         inspector.onShowEffects = [this] (int id) { trackClicked (id); showEffects (true); };
 
+    // the same links from a track's own menu
+    headers.onShowMixer = inspector.onShowMixer;
+    headers.onOpenOnStage = inspector.onOpenOnStage;
+    headers.onShowEffects = inspector.onShowEffects;
+    headerEdge = std::make_unique<HeaderEdge> (*this);
+    addAndMakeVisible (*headerEdge);
+
     if (effects.available())
         arrange.showEffectInPanel = [this] (int track, int effect) { openEffectInPanel (track, effect); };
 
@@ -203,10 +244,11 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     inspectorKey.onClick = [this] { showInspector (false); };
     browserKey.onClick = [this] { showBrowser (false); };
 
-    for (auto* b : { &addButton, &shorterButton, &tallerButton, &previousMarker, &addMarker, &nextMarker })
+    for (auto* b : { &addButton, &shorterButton, &tallerButton, &heightsButton, &previousMarker, &addMarker, &nextMarker })
         addAndMakeVisible (b);
 
-    shorterButton.iconSize = tallerButton.iconSize = 12.0f;
+    shorterButton.iconSize = tallerButton.iconSize = heightsButton.iconSize = 12.0f;
+    heightsButton.onClick = [this] { showHeightsMenu(); };
     shorterButton.onClick = [this] { arrange.setHeightScale (arrange.heightScale / 1.25); };
     tallerButton.onClick = [this] { arrange.setHeightScale (arrange.heightScale * 1.25); };
 
@@ -300,9 +342,9 @@ void StudioView::resized()
     auto area = getLocalBounds();
 
     // ONE TOOLBAR ROW: the song tabs, then the transport and the rest (05 section 2). It never wraps: when it is
-    // short of room things give way, in this order: the zoom buttons go into the overflow menu (their keys and a pinch
-    // still zoom), the song tabs become one song menu, the time counter hides (a click on the bars counter swaps),
-    // and Record take says only its target ("Band").
+    // short of room things give way, in this order: the song tabs become one song menu, the time counter hides (a click
+    // on the bars counter swaps), the zoom buttons go into the overflow menu (their keys and a pinch still zoom), and
+    // Record take says only its target ("Band").
     auto toolbar = area.removeFromTop (frame::toolbar);
     songsWidths = { songs.fullWidth(), songs.compactWidth() };
     TransportBar::GiveWay giveWay;
@@ -310,9 +352,9 @@ void StudioView::resized()
 
     for (int level = 0; level <= 4; ++level)
     {
-        giveWay.zoom = level < 1;
-        compact = level >= 2;
-        giveWay.time = level < 3;
+        compact = level >= 1;                // (05 section 2: the song tabs first, then the time counter, then zoom)
+        giveWay.time = level < 2;
+        giveWay.zoom = level < 3;
         giveWay.longRecord = level < 4;
 
         if ((compact ? songsWidths.second : songsWidths.first) + bar.widthFor (giveWay) <= toolbar.getWidth())
@@ -356,7 +398,7 @@ void StudioView::resized()
     zone.setBounds (area.removeFromBottom (zone.heightIn (windowHeight, area.getHeight(), effectsMostIn (area.getHeight()))));
     emptyState->setBounds (area);
 
-    auto left = area.removeFromLeft (look::headerWidth);
+    auto left = area.removeFromLeft (headerWidth);
     cornerArea = left.removeFromTop (look::rulerHeight);
     {
         // + Track and the count; track height and the markers at the right (two rows once the ruler is tall enough)
@@ -365,6 +407,7 @@ void StudioView::resized()
         auto top = twoRows ? corner.removeFromTop (corner.getHeight() / 2) : corner;
         auto markers = twoRows ? corner : Rectangle<int>();
         addButton.setBounds (top.removeFromLeft (78).withSizeKeepingCentre (78, ui::controlHeight));
+        heightsButton.setBounds (top.removeFromRight (20).withSizeKeepingCentre (20, ui::smallHeight));
         tallerButton.setBounds (top.removeFromRight (20).withSizeKeepingCentre (20, ui::smallHeight));
         shorterButton.setBounds (top.removeFromRight (20).withSizeKeepingCentre (20, ui::smallHeight));
 
@@ -392,7 +435,9 @@ void StudioView::resized()
     ruler.setBounds (0, 0, area.getWidth(), look::rulerHeight);
     lanes.setBounds (0, look::rulerHeight, area.getWidth(), area.getHeight() - look::rulerHeight);
     arrange.viewWidth = lanes.getWidth();
-    arrange.viewHeight = lanes.getHeight();
+    arrange.viewHeight = lanes.getHeight() - headers.masterHeight();   // (the Song master is pinned under the rows)
+    headerEdge->setBounds (headers.getRight() - 2, headers.getY(), 5, headers.getHeight());
+    headerEdge->toFront (false);
 
     if (sheet != nullptr)
         sheet->setBounds (getLocalBounds());
@@ -488,46 +533,6 @@ void StudioView::paintOverChildren (Graphics& g)
     // a hairline between the headers and the lanes
     g.setColour (Colours::black.withAlpha (0.6f));
     g.fillRect (cornerArea.getRight() - 1, cornerArea.getY(), 1, zone.getY() - cornerArea.getY());
-
-    // tracks but nothing on them yet: say what to do next
-    if (const auto hint = hintForEmptyLanes(); hint.isNotEmpty())
-    {
-        const auto area = timeline.getBounds().withTrimmedTop (look::rulerHeight);
-
-        if (g.getClipBounds().intersects (area))
-        {
-            g.setColour (ui::dimText.brighter (0.3f));
-            g.setFont (ui::font (13.0f));
-            g.drawText (hint, area.withTrimmedTop (jmin (area.getHeight() - 30, arrange.contentHeight() + 24)).withHeight (24), Justification::centred, true);
-        }
-    }
-}
-
-String StudioView::hintForEmptyLanes()
-{
-    if (arrange.daw.isRecording())
-        return {};
-
-    auto armed = 0;
-
-    for (const auto& row : arrange.rows())
-    {
-        if (! row.clips.empty())
-            return {};
-
-        for (const auto& track : row.inside)   // (a closed folder's tracks count too)
-            if (! track.clips.empty())
-                return {};
-
-        armed += row.armed ? 1 : 0;
-    }
-
-    if (songEmpty())
-        return {};
-
-    const auto bars = arrange.daw.countInBars();
-    return armed > 0 ? "Ready. Press Record (R)" + (bars > 0 ? ": " + String (bars) + (bars == 1 ? " bar" : " bars") + " of count-in, then play." : String (" and play."))
-                     : String ("Arm a player with the R on their track, then press Record.");
 }
 
 //==============================================================================
@@ -965,6 +970,9 @@ bool StudioView::keyPressed (const KeyPress& key)
     if (cmd && letter ('d'))                                         { arrange.duplicateSelected(); return true; }
     if (cmd && letter ('t'))                                         { arrange.splitSelectedAt (arrange.snapped (arrange.daw.position(), true)); return true; }
     if (cmd && letter ('a'))                                         { arrange.selectAll(); return true; }
+    if (cmd && ! shift && letter ('x'))                              { arrange.cutSelected(); return true; }
+    if (cmd && ! shift && letter ('c'))                              { arrange.copySelected(); return true; }
+    if (cmd && ! shift && letter ('v'))                              { arrange.pasteAt (arrange.daw.position()); return true; }
     if (cmd && letter ('e'))                                         { showExport(); return true; }
 
     // the lower zone: X, E, D show or close its tabs, with Shift they maximise and restore (06 section 1)
@@ -1247,6 +1255,8 @@ void StudioView::trackClicked (int trackId)
 {
     lastTrack = trackId;
     inspector.showTrack (trackId);
+    headers.setChosen (trackId);
+    arrange.selectedTrack = trackId;   // (where a paste from one track goes)
 
     if (! effects.isVisible())
         return;
@@ -1346,6 +1356,7 @@ void StudioView::loadViewSettings()
         return;
 
     inspectorWidth = jlimit (frame::panelMin, frame::panelMax, xml->getIntAttribute ("inspectorWidth", frame::panelWidth));
+    headerWidth = jlimit (look::stage4::headerMin, look::stage4::headerMax, xml->getIntAttribute ("headerWidth", look::stage4::headerWidth));
     browserWidth = jlimit (frame::panelMin, frame::panelMax, xml->getIntAttribute ("browserWidth", frame::panelWidth));
     inspectorOpen = xml->getBoolAttribute ("inspector", false);
     browserOpen = xml->getBoolAttribute ("browser", false);
@@ -1366,6 +1377,7 @@ void StudioView::saveViewSettings() const
     XmlElement xml ("StudioView");
     xml.setAttribute ("inspector", inspectorOpen);
     xml.setAttribute ("inspectorWidth", inspectorWidth);
+    xml.setAttribute ("headerWidth", headerWidth);
     xml.setAttribute ("browser", browserOpen);
     xml.setAttribute ("browserWidth", browserWidth);
     xml.setAttribute ("browserLast", browserLast);
@@ -1415,13 +1427,15 @@ void StudioView::describeFrame (DynamicObject& into) const
     into.setProperty ("inspectorBody", shown (inspector));
     into.setProperty ("browserBody", shown (browser));
     into.setProperty ("inspectorWidth", inspectorWidth);
+    into.setProperty ("headerList", headers.describe());
+    into.setProperty ("headerEdge", rect (headerEdge->getBounds()));
     into.setProperty ("browserWidth", browserWidth);
     into.setProperty ("inspectorEdge", shown (*inspectorEdge));
     into.setProperty ("browserEdge", shown (*browserEdge));
     into.setProperty ("sheet", sheet != nullptr);
     Array<var> buttons;
 
-    for (auto* b : { &addButton, &shorterButton, &tallerButton, &previousMarker, &addMarker, &nextMarker })
+    for (auto* b : { &addButton, &shorterButton, &tallerButton, &heightsButton, &previousMarker, &addMarker, &nextMarker })
         buttons.add (button (*b));
 
     for (auto* b : bar.zoomButtons())   // (the toolbar's: there since V2, they keep their names here)
@@ -1450,5 +1464,34 @@ void StudioView::describeFrame (DynamicObject& into) const
     auto* b = new DynamicObject();
     browser.describe (*b);
     into.setProperty ("browserShell", var (b));
+}
+
+void StudioView::showHeightsMenu()
+{
+    using namespace look::stage4;
+    PopupMenu menu;
+    menu.addSectionHeader ("Every track");
+    menu.addItem (1, "Small: the name and R M S");
+    menu.addItem (2, "Medium: with take lanes and the level");
+    menu.addItem (3, "Large: with where the sound comes from");
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (heightsButton), [safe = SafePointer<StudioView> (this)] (int result)
+    {
+        if (safe != nullptr && result > 0)
+            safe->setAllHeights (result == 1 ? trackSmall : result == 2 ? trackMedium : trackLarge);
+    });
+}
+
+void StudioView::setAllHeights (int height)
+{
+    if (arrange.locked())
+        return;
+
+    arrange.project.beginEdit ("Track height");
+
+    for (const auto& t : arrange.project.tree)
+        if (t.hasType (ids::TRACK) && textIn (t, ids::kind) != "folder")
+            arrange.project.set (t, ids::height, height);
+
+    arrange.setHeightScale (1.0);
 }
 }
