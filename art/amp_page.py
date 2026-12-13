@@ -250,7 +250,8 @@ CABS = {      # width, height, depth, speakers (columns, rows, radius), open bac
 HEAD_W, HEAD_D, PANEL_H = .66, .25, .092
 KNOB_X = [-.185 + k * .066 for k in range(6)]          # Gain, Bass, Middle, Treble, Presence, Volume
 JACK_X, LAMP_X, SWITCH_X = -.262, .222, .272
-KNOB_R = {"amp": 12.5 * MM, "cream": 12.5 * MM, "boost": 9.0 * MM}
+KNOB_R = {"amp": 12.5 * MM, "cream": 12.5 * MM, "boost": 9.0 * MM, "board": 9.0 * MM, "board_cream": 9.0 * MM, "board_metal": 9.0 * MM}
+BOARD_CAP = ["board"]                                   # the cap board_scene puts on its knobs (knobs:board_cream ...)
 
 
 # ----------------------------------------------------------------------------- the knob (each a group of its own: it turns)
@@ -260,9 +261,16 @@ def knob(S, name, loc, rot, style, value=5.0):
     R = KNOB_R[style]
     s = R / (12.5 * MM)
     Rb = 9.4 * MM * s
-    body = pbr("page_knob_" + style, (.80, .74, .60) if style == "cream" else (.011, .011, .012), rough=.30 if style == "cream" else .27, spec=.5, clearcoat=.35, cc_rough=.12)
-    white = pbr("page_knob_line" + ("_dark" if style == "cream" else ""), (.02, .02, .02) if style == "cream" else (.86, .85, .82), rough=.45)
-    if style != "boost":                                    # the amps': a bright turned-aluminium skirt with a black line
+    light_cap = style in ("cream", "board_cream", "board_metal")
+    if style == "board_metal":                              # a turned aluminium cap
+        body = pbr("page_knob_board_metal", (.62, .62, .63), rough=.38, metallic=1.0, aniso=.3)
+    elif style == "board_cream":                            # cream, darker than the amps' (straight down, it takes the key full on)
+        body = pbr("page_knob_board_cream", (.46, .39, .27), rough=.34, spec=.5, clearcoat=.35, cc_rough=.12)
+    else:
+        body = pbr("page_knob_" + ("cream" if style == "board_cream" else "boost" if style == "board" else style), (.80, .74, .60) if light_cap else (.011, .011, .012),
+                   rough=.30 if light_cap else .27, spec=.5, clearcoat=.35, cc_rough=.12)
+    white = pbr("page_knob_line" + ("_dark" if light_cap else ""), (.02, .02, .02) if light_cap else (.86, .85, .82), rough=.45)
+    if style not in ("boost", "board", "board_cream", "board_metal"):                                    # the amps': a bright turned-aluminium skirt with a black line
         skirt, sline = pbr("page_knob_skirt_alu", (.66, .66, .67), rough=.20, metallic=1.0, aniso=.5), pbr("page_knob_line_black", (.01, .01, .01), rough=.4)
     else:
         skirt, sline = body, white
@@ -647,8 +655,9 @@ def render(path, border=None, bloom=False, soft=False):
     r.use_border = border is not None
     if border:
         x0, y0, x1, y1 = border
-        r.border_min_x, r.border_max_x = x0 / W, x1 / W
-        r.border_min_y, r.border_max_y = 1 - y1 / H, 1 - y0 / H
+        e = .25                                         # a quarter pixel in: Blender's rounding then keeps every row and column
+        r.border_min_x, r.border_max_x = (x0 + e) / W, (x1 + e) / W
+        r.border_min_y, r.border_max_y = 1 - (y1 - e) / H, 1 - (y0 - e) / H
         r.use_crop_to_border = True
     glare(bloom)
     t = time.time()
@@ -988,13 +997,32 @@ LAYOUTS = {   # knob centres, the light, the footswitch, the name's middle, metr
     1: dict(knobs=[(0, .037)], led=(0, .013), foot=(0, -.035), name=(0, -.010), words=["Level"]),
     2: dict(knobs=[(-.0165, .037), (.0165, .037)], led=(0, .013), foot=(0, -.035), name=(0, -.010), words=["Drive", "Tight"]),
     3: dict(knobs=[(-.0188, .041), (.0188, .041), (0, .019)], led=(0, .044), foot=(0, -.035), name=(0, -.013), words=["Level", "Drive", "Tone"]),
-    4: dict(knobs=[(-.0188, .041), (.0188, .041), (-.0188, .019), (.0188, .019)], led=(0, .030), foot=(0, -.035), name=(0, -.009), words=["Level", "Drive", "Tone", "Blend"]),
+    4: dict(knobs=[(-.0188, .0445), (.0188, .0445), (-.0188, .0145), (.0188, .0145)], led=(0, .0295), foot=(0, -.035), name=(0, -.013), words=["Level", "Drive", "Tone", "Blend"]),
 }
 BODY = dict(w=.066, d=.118, h=.046)
 BOARD_CY = float(os.environ.get("BOARD_CY", ".0321"))     # the camera's middle above the row: the row's middle at plate y ~905
 BOARD_EXPOSURE = float(os.environ.get("BOARD_EXPOSURE", "-0.2"))   # the body layers' exposure in the Standard view
 BOARD_HEADROOM = 4.0                                       # the paint layers hold linear light / 4: the page multiplies by 4 again
 BOARD_PITCH = 440                                          # px between pedals' middles in the row
+
+
+# The paints a player picks from (albedo as sRGB; Slate is the Boost's). The ink of the print: dark on a paint whose linear
+# luminance is over INK_SWITCH, light under it. sheen: how glossy the finish is, x the sheen layer (the red's satin finish
+# keeps the white sheen from turning it coral).
+PAINTS = [("slate", "Slate", "#3E4A57", 1.0), ("signal-red", "Signal red", "#9E1018", .45), ("orange", "Orange", "#B04815", 1.0),
+          ("mustard", "Mustard", "#A8851C", 1.0), ("cream", "Cream", "#B8AD93", 1.0), ("olive", "Olive", "#4C5A29", 1.0),
+          ("racing-green", "Racing green", "#1B4434", 1.0), ("teal", "Teal", "#1A6060", 1.0), ("sky-blue", "Sky blue", "#42719A", 1.0),
+          ("purple", "Purple", "#4C2F68", 1.0), ("pink", "Pink", "#A5536E", 1.0), ("black", "Black", "#1E1E20", 1.0)]
+INK_LIGHT, INK_DARK, INK_SWITCH = "#EDE9E0", "#1E1E1E", .20
+LIGHT_COLOURS = [("green", [.35, 1.0, .45]), ("red", [1.0, .25, .15]), ("amber", [1.0, .65, .15]), ("blue", [.35, .6, 1.0])]
+
+
+def paint_table():
+    def lum(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in c]
+        return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+    return [dict(id=i, name=n, hex=h, ink=INK_DARK if lum(h) > INK_SWITCH else INK_LIGHT, sheen=k) for i, n, h, k in PAINTS]
 
 
 def board_box(pb):
@@ -1019,7 +1047,7 @@ def player_body(S, n):
     S.footswitch(L["foot"][0], L["foot"][1], h)
     with group("led_at", (L["led"][0], L["led"][1], h)):
         S.lathe("bezel", [(2.6 * MM, 0.0), (2.6 * MM, 0.0007), (2.2 * MM, 0.0011), (1.9 * MM, 0.0007)], S.chrome, seg=24, top=False)
-        S.lathe("led", [(1.95 * MM, 0.0003), (1.9 * MM, 0.0011), (1.4 * MM, 0.0019), (.6 * MM, 0.0022)], pbr("player_led", (.16, .16, .16), rough=.35, spec=.6), seg=20)
+        S.lathe("led", [(1.95 * MM, 0.0003), (1.9 * MM, 0.0011), (1.4 * MM, 0.0019), (.6 * MM, 0.0022)], pbr("player_led", (.22, .22, .22), rough=.35, spec=.6), seg=20)
     for sx in (-1, 1):
         RS["cyl"](0.0074, 0.0022, (sx * (w / 2 - .016), d / 2 + .0011, h * .5), (radians(-90), 0, 0), S.chrome, seg=6)
         RS["cyl"](0.0056, 0.005, (sx * (w / 2 - .016), d / 2 + .0030, h * .5), (radians(-90), 0, 0), S.chrome, seg=16)
@@ -1063,7 +1091,7 @@ def board_scene(n, where=(0, 0)):
     S.chrome = pbr("page_chrome", (.80, .80, .80), rough=.05, metallic=1.0)
     with group("pedal", (where[0], where[1], 0)) as ped:
         p = player_body(S, n)
-        knobs = [knob(S, "pageknob%d" % i, (x, y, p["h"]), (0, 0, 0), "boost") for i, (x, y) in enumerate(p["knobs"])]
+        knobs = [knob(S, "pageknob%d" % i, (x, y, p["h"]), (0, 0, 0), BOARD_CAP[0]) for i, (x, y) in enumerate(p["knobs"])]
     cam = camera((0, BOARD_CY, 4.3), (0, BOARD_CY, 0), PEDALS["frame"])
     cam.rotation_euler = (0, 0, 0)
     cam.data.type, cam.data.ortho_scale = "ORTHO", PEDALS["frame"]
@@ -1298,13 +1326,14 @@ def job_board_print(n, name, tag):
 def job_knobs(style):
     """101 frames of one knob, 0 to 10, from the page's camera in the page's light, on a transparent ground; the plate's
     panel and everything else as holdouts, so the cap's own reflections and the light on it are as in the plate."""
-    if style == "board":                                  # the board's knob strip: the Boost's black cap, straight down
+    if style.startswith("board"):                         # the board's knob strips (black, cream, metal caps), straight down
+        BOARD_CAP[0] = style
         board_scene(3)
     elif style == "boost":
         job_pedals_scene()
     else:
         job_amp_scene("bright" if style == "cream" else "plain")
-    k = [o for o in bpy.data.objects if o.name.startswith("pageknob2" if style not in ("boost", "board") else "pageknob0") and o.type == "EMPTY" and not o.name.endswith("_at") and "_at" not in o.name][0]
+    k = [o for o in bpy.data.objects if o.name.startswith("pageknob0" if style == "boost" or style.startswith("board") else "pageknob2") and o.type == "EMPTY" and not o.name.endswith("_at") and "_at" not in o.name][0]
     mine = set(tagged(k.name))
     for o in mine:
         o.visible_camera = o.visible_glossy = True
@@ -1316,7 +1345,7 @@ def job_knobs(style):
     c = px(k.matrix_world.translation)
     half = 56                                           # 112 x 112 frames, round the knob's foot
     bx = [int(c[0]) - half, int(c[1]) - half, int(c[0]) + half, int(c[1]) + half]
-    if style in ("boost", "board"):                      # a square round the knob as seen
+    if style == "boost" or style.startswith("board"):    # a square round the knob as seen
         seen = box_of(list(mine), 6)                     # its foot: a square round the knob as seen
         half = (max(seen[2] - seen[0], seen[3] - seen[1]) + 1) // 2
         mx, my = (seen[0] + seen[2]) // 2, (seen[1] + seen[3]) // 2
@@ -1475,6 +1504,8 @@ def job_pack(ship):
         frames = [load("knobs_%s/%03d.png" % (style, f)) for f in range(101)]
         out["knobs"][style] = dict(file=png(np.concatenate(frames, 0), "knob_%s.png" % style), frames=101, size=k["size"], centre=k["centre"],
                                    layout="frames stacked top to bottom, frame 0 (the knob at 0) first", turn=k["turn"])
+    if "board" in TABLE:
+        out["board"] = pack_board(load, jpeg, png)
     for f in sorted(os.listdir(OUT)):
         if f.startswith("thumb_") and f.endswith(".png"):
             a, key = load(f), f[6:-4]
@@ -1483,6 +1514,66 @@ def job_pack(ship):
     json.dump(out, open(os.path.join(ship, "page.json"), "w"), indent=1)
     total = sum(os.path.getsize(os.path.join(ship, f)) for f in os.listdir(ship))
     print("PACKED %d files, %.2f MB" % (len(os.listdir(ship)), total / 1e6), flush=True)
+
+
+def pack_board(load, jpeg, png):
+    """The board's files: the floor (JPEG); one shadow for every layout (the same casting); for each layout one RGBA picture
+    of the paint (R the paint's light, G its sheen, B the scales' print, A the paint's cover) and its metal (RGBA), each cut
+    to what is not empty; one pressed footswitch and one glow if every layout's are the same (they are: same parts)."""
+    import pngio
+    B = TABLE["board"]
+    out = {"note": "Pixels in the floor's own (2240 x 1476, x right, y down). A layer's 'at' is where its top left goes for a "
+                   "pedal in the row's middle place (x 1120); for another place add (place - 1120) to every x. Draw every "
+                   "pedal's shadow before any body. See art/amp_page.py pack_board and the compositing rules.",
+           "paints": paint_table(), "ink_switch": INK_SWITCH, "lights": {k: v for k, v in LIGHT_COLOURS},
+           "boost": dict(layout=2, paint="slate", name="Boost", words=False, light="green")}
+    F = B["floor"]
+    out["floor"] = dict(file=jpeg(load(F["file"]), "board_floor.jpg"), size=F["size"], row=F["row"], places=F["places"], pitch=BOARD_PITCH)
+
+    def cut(a, keep, at):
+        ys, xs = np.nonzero(keep)
+        y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+        return a[y0:y1, x0:x1], [int(at[0] + x0), int(at[1] + y0)], [int(x1 - x0), int(y1 - y0)]
+
+    lays = sorted(k for k in B if k.startswith("body"))
+    def same(nm, ch):
+        arr = [load(B[k]["layers"][nm] if nm in B[k]["layers"] else B[k]["footswitch"]["down"])[..., ch] for k in lays]
+        return all(x.shape == arr[0].shape and np.abs(x.astype(int) - arr[0].astype(int)).max() <= 3 for x in arr), arr
+    sh = load(B["body3"]["layers"]["shadow"])[..., 0]
+    a, at, size = cut(sh, sh < 255, B["body3"]["at"])
+    out["shadow"] = dict(file=png(a, "board_shadow.png"), at=at, size=size, use="multiply the floor by it (255 = no change)")
+    ok_fs, fs = same("down", slice(0, 4))
+    ok_gl, gl = same("glow", 0)
+    print("BOARD shared pressed footswitch:", ok_fs, " shared glow:", ok_gl, flush=True)
+    if ok_fs:
+        out["footswitch_down"] = png(fs[0], "board_footswitch_down.png")
+    if ok_gl:
+        a, at, size = cut(gl[0], gl[0] > 0, B["body3"]["led"]["at"])
+        out["glow"] = dict(file=png(a, "board_glow.png"), offset=[at[0] - B["body3"]["led"]["at"][0], at[1] - B["body3"]["led"]["at"][1]], size=size)
+    out["layouts"] = {}
+    for k in lays:
+        n = k[4:]
+        L = B[k]
+        light, sheen, prnt, metal = (load(L["layers"][nm]) for nm in ("light", "sheen", "print", "metal"))
+        cover = light[..., 3]
+        pr = prnt[..., 0] if prnt.ndim == 3 else prnt
+        lost = int(((pr > 0) & (cover == 0)).sum())
+        rgba = np.dstack([light[..., 0], sheen[..., 0], np.where(cover > 0, pr, 0), cover])
+        a, at, size = cut(rgba, cover > 0, L["at"])
+        body = dict(file=png(a, "board_body%s.png" % n), at=at, size=size, channels="R paint light, G paint sheen, B print cover, A paint cover")
+        m, mat, msize = cut(metal, metal[..., 3] > 0, L["at"])
+        rec = dict(paint=body, metal=dict(file=png(m, "board_body%s_metal.png" % n), at=mat, size=msize), foot=L["foot"],
+                   knobs=L["knobs"], led=dict(centre=L["led"]["centre"], glow_at=L["led"]["at"]),
+                   footswitch=dict(centre=L["footswitch"]["centre"], at=L["footswitch"]["at"], size=L["footswitch"]["size"]),
+                   name=L["name"], words=LAYOUTS[int(n)]["words"], exposure=L["exposure"], headroom=L["headroom"])
+        if not ok_fs:
+            rec["footswitch"]["down"] = png(fs[lays.index(k)], "board_body%s_footswitch_down.png" % n)
+        if not ok_gl:
+            a, gat, gsize = cut(gl[lays.index(k)], gl[lays.index(k)] > 0, L["led"]["at"])
+            rec["led"]["glow"] = dict(file=png(a, "board_body%s_glow.png" % n), at=gat, size=gsize)
+        out["layouts"][n] = rec
+        print("BOARD layout %s: paint %s at %s, metal %s at %s, print pixels outside the paint: %d" % (n, size, at, msize, mat, lost), flush=True)
+    return out
 
 
 started = time.time()

@@ -1,13 +1,21 @@
-"""The Pedals page's board, put together from the layers art/amp_page.py renders (board_floor, board_body:<n>, board_print,
-knobs:board), with the page's own arithmetic, for the owner to judge before the full set is rendered (docs/nam-plan.md 5d,
-step P2). Build tool, not shipped.
+"""The Pedals page's board, put together from the SHIPPED files (page.json "board", written by art/amp_page.py pack) with
+exactly the arithmetic the page is to use, as a contact sheet to look at before the set goes into the app. Build tool, not
+shipped. The names and knobs' words are covers rendered by amp_page.py board_print (the page sets its own type).
 
-    Blender -b --factory-startup -P art/pedal_proof.py -- <render folder> <out folder>
+    Blender -b --factory-startup -P art/pedal_proof.py -- <ship folder> <render folder> <out folder>
 
-For each pedal, left to right: the floor times its shadow; the paint, colour x the paint's light + the paint's sheen, with
-the print (scales, name, knobs' words) put into the colour first in a light or dark ink by the paint's brightness; the
-metal; the knobs at their values; the light's glow (white x the light's colour) when on. The paint's sum is done in linear
-light (the layers are sRGB: decoded, colour x light + sheen, encoded again); everything else on the 8-bit values.
+The rules (as the page must follow them), for a pedal of layout n at place x (the row's middles: floor.places), dx = x - 1120:
+ 1. The floor (board_floor.jpg) as it is.
+ 2. Every pedal's shadow first: floor x shadow/255 over its box (shadow.at + dx), before any body is drawn.
+ 3. Then each pedal, in any order:
+    a. the colour C: the paint's hex, with the ink (paint's ink) put in where the cover q = max(B of the body picture,
+       the name and words' cover) is: C = paint x (1 - q) + ink x q, on the 8-bit values;
+    b. in linear light: P = enc(dec(C) x dec(R) x 4 + dec(G) x 4 x paint.sheen), dec = sRGB to linear (a 256-entry
+       table), enc = linear to sRGB with clipping at 1 (a 4096-entry table over 0..1), 4 = headroom;
+    c. P laid over the floor with A as alpha (straight, not premultiplied);
+    d. the metal over it (RGBA, straight alpha); when the footswitch is held, footswitch_down over it at footswitch.at;
+    e. each knob: the strip's frame round(value x 10), its centre on the knob's centre, straight alpha;
+    f. when the pedal is on: led.glow (grey) x the light's colour, ADDED, clipped at 255, at led.glow.at.
 """
 import bpy, sys, os, json
 import numpy as np
@@ -15,166 +23,142 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pngio
 
 argv = sys.argv[sys.argv.index("--") + 1:]
-SRC, DST = os.path.abspath(argv[0]), os.path.abspath(argv[1])
+SHIP, REND, DST = (os.path.abspath(a) for a in argv[:3])
 os.makedirs(DST, exist_ok=True)
-T = json.load(open(os.path.join(SRC, "page.json")))
+P = json.load(open(os.path.join(SHIP, "page.json")))
+B, K = P["board"], P["knobs"]
+RT = json.load(open(os.path.join(REND, "page.json")))["board"]
+PAINT = {p["id"]: p for p in B["paints"]}
 
-# The paints proposed (albedo as sRGB: what the paint is, in the page's colour); "Slate" is the Boost's own
-PAINTS = {
-    "Slate": "#3E4A57", "Signal red": "#8A1717", "Orange": "#B04815", "Mustard": "#A8851C",
-    "Cream": "#B8AD93", "Olive": "#4C5A29", "Racing green": "#1B4434", "Teal": "#1A6060",
-    "Sky blue": "#42719A", "Purple": "#4C2F68", "Pink": "#A5536E", "Black": "#1E1E20",
-}
-INK_LIGHT, INK_DARK = "#EDE9E0", "#1E1E1E"
-LIGHTS = {"green": (.35, 1.0, .45), "red": (1.0, .25, .15), "amber": (1.0, .65, .15), "blue": (.35, .6, 1.0)}
-
-
-def rgb(h):
-    return np.array([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)], np.float32)
-
-
-def lum(c):
-    lin = np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
-    return float(lin @ np.array([.2126, .7152, .0722]))
-
-
-def ink_for(c):
-    return rgb(INK_DARK) if lum(c) > .20 else rgb(INK_LIGHT)
-
-
-def dec(x):
-    """8-bit sRGB values (0..1) to linear: the page does this with a 256-entry table."""
-    return np.where(x <= .04045, x / 12.92, ((x + .055) / 1.055) ** 2.4)
+DEC = np.array([c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in np.arange(256) / 255], np.float32)
+_e = np.arange(4096) / 4095
+ENC = np.round(np.where(_e <= .0031308, _e * 12.92, 1.055 * np.power(_e, 1 / 2.4) - .055) * 255).astype(np.uint8)
 
 
 def enc(x):
-    """Linear to sRGB (0..1): the page does this with a table of 4096."""
-    x = np.clip(x, 0, 1)
-    return np.where(x <= .0031308, x * 12.92, 1.055 * np.power(x, 1 / 2.4) - .055)
+    return ENC[np.round(np.clip(x, 0, 1) * 4095).astype(np.int32)]
 
 
-def load(p):
-    im = bpy.data.images.load(os.path.join(SRC, p))
+def hexv(h):
+    return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], np.float32)
+
+
+def load(path):
+    im = bpy.data.images.load(path)
     im.colorspace_settings.name = "Non-Color"
     w, h = im.size
     a = np.array(im.pixels[:], np.float32).reshape(h, w, im.channels)[::-1]
     bpy.data.images.remove(im)
-    return a
+    return np.round(a * 255).astype(np.int32)
 
 
-def jpeg_or_png(path, a):
-    pngio.write(path, np.clip(a * 255 + .5, 0, 255).astype(np.uint8))
-
-
-FLOOR = load(T["board"]["floor"]["file"])[..., :3]
 CACHE = {}
 
 
-def layer(n, nm):
-    k = (n, nm)
-    if k not in CACHE:
-        CACHE[k] = load("board/body%d/%s.png" % (n, nm))
-    return CACHE[k]
+def ship(name):
+    if name not in CACHE:
+        CACHE[name] = load(os.path.join(SHIP, name))
+    return CACHE[name]
 
 
-def knob_frame(value):
-    f = int(round(value * 10))
-    return load("knobs_board/%03d.png" % f)
+def over(img, lay, x, y):
+    h, w = lay.shape[:2]
+    a = lay[..., 3:].astype(np.float32) / 255
+    img[y:y + h, x:x + w] = img[y:y + h, x:x + w] * (1 - a) + lay[..., :3] * a
 
 
 def shadow(img, n, dx):
-    """A pedal's shadow on the floor. Every pedal's shadow goes down before any body: the boxes are wider than the gaps."""
-    B = T["board"]["body%d" % n]
-    x0, y0 = B["at"][0] + dx, B["at"][1]
-    w, h = B["size"]
-    img[y0:y0 + h, x0:x0 + w] *= layer(n, "shadow")[..., :1]
-    return img
+    S = B["shadow"]
+    s = ship(S["file"])[..., :1].astype(np.float32) / 255
+    x, y = S["at"][0] + dx, S["at"][1]
+    img[y:y + S["size"][1], x:x + S["size"][0]] *= s
 
 
-def pedal(img, n, dx, colour, name_tag=None, values=None, on=False, light="green", own_shadow=True):
-    """One pedal of layout n laid on img with its middle dx px from the row's middle place."""
-    B = T["board"]["body%d" % n]
-    x0, y0 = B["at"][0] + dx, B["at"][1]
-    w, h = B["size"]
-    sl = (slice(y0, y0 + h), slice(x0, x0 + w))
-    c = rgb(colour)
-    if own_shadow:
-        shadow(img, n, dx)
-    cover = layer(n, "print")[..., 0]
-    if name_tag:
-        cover = np.maximum(cover, load("board/body%d/name_%s.png" % (n, name_tag))[..., 0])
-    C = c[None, None, :] * (1 - cover[..., None]) + ink_for(c)[None, None, :] * cover[..., None]
-    L, S = layer(n, "light"), layer(n, "sheen")
-    k = B.get("headroom", 1.0)                       # the layers hold linear light / headroom
-    paint = enc(dec(C) * dec(L[..., :3]) * k + dec(S[..., :3]) * k)     # in linear light: decoded, summed, encoded again
-    a = L[..., 3:]
-    img[sl] = img[sl] * (1 - a) + paint * a
-    M = layer(n, "metal")
-    img[sl] = img[sl] * (1 - M[..., 3:]) + M[..., :3] * M[..., 3:]
-    kn = T["knobs"]["board"]
-    for i, k in enumerate(B["knobs"]):
-        v = (values or [5] * 4)[i]
-        fr = knob_frame(v)
-        kx, ky = int(round(k["centre"][0] - kn["centre"][0])) + dx, int(round(k["centre"][1] - kn["centre"][1]))
-        fh, fw = fr.shape[:2]
-        s2 = (slice(ky, ky + fh), slice(kx, kx + fw))
-        img[s2] = img[s2] * (1 - fr[..., 3:]) + fr[..., :3] * fr[..., 3:]
+def pedal(img, n, dx, paint, name=None, values=None, on=False, light="green", cap="board", held=False):
+    L = B["layouts"][str(n)]
+    pt = PAINT[paint]
+    body = ship(L["paint"]["file"])
+    x0, y0 = L["paint"]["at"][0] + dx, L["paint"]["at"][1]
+    h, w = body.shape[:2]
+    q = body[..., 2].astype(np.float32) / 255
+    if name:                                          # the name and words' cover, rendered in the body's render box
+        nc = load(os.path.join(REND, "board", "body%d" % n, "name_%s.png" % name))[..., 0].astype(np.float32) / 255
+        rb = RT["body%d" % n]["at"]
+        ox, oy = L["paint"]["at"][0] - rb[0], L["paint"]["at"][1] - rb[1]
+        q = np.maximum(q, nc[oy:oy + h, ox:ox + w])
+    C = hexv(pt["hex"])[None, None, :] * (1 - q[..., None]) + hexv(pt["ink"])[None, None, :] * q[..., None]
+    C = np.round(C).astype(np.int32)
+    hr = L["headroom"]
+    lin = DEC[C] * DEC[body[..., :1]] * hr + DEC[body[..., 1:2]] * hr * pt["sheen"]
+    over(img, np.dstack([enc(lin), body[..., 3]]), x0, y0)
+    over(img, ship(L["metal"]["file"]), L["metal"]["at"][0] + dx, L["metal"]["at"][1])
+    if held:
+        fs = L["footswitch"]
+        over(img, ship(fs.get("down") or B["footswitch_down"]), fs["at"][0] + dx, fs["at"][1])
+    kn = K[cap]
+    strip = ship(kn["file"])
+    fh = kn["size"][1]
+    for i, k in enumerate(L["knobs"]):
+        f = int(round((values or [5] * 4)[i] * 10))
+        fr = strip[f * fh:(f + 1) * fh]
+        over(img, fr, int(round(k["centre"][0] - kn["centre"][0])) + dx, int(round(k["centre"][1] - kn["centre"][1])))
     if on:
-        G = load("board/body%d/glow.png" % n)[..., :1]
-        lx, ly = B["led"]["at"][0] + dx, B["led"]["at"][1]
-        gh, gw = G.shape[:2]
-        s3 = (slice(ly, ly + gh), slice(lx, lx + gw))
-        img[s3] = np.clip(img[s3] + G * np.array(LIGHTS[light])[None, None, :], 0, 1)
+        if "glow" in B:                               # one glow for every layout, placed by its offset from led.glow_at
+            G = B["glow"]
+            x, y = L["led"]["glow_at"][0] + G["offset"][0] + dx, L["led"]["glow_at"][1] + G["offset"][1]
+        else:                                         # each layout's own
+            G = L["led"]["glow"]
+            x, y = G["at"][0] + dx, G["at"][1]
+        g = ship(G["file"])[..., :1].astype(np.float32)
+        gh, gw = g.shape[:2]
+        img[y:y + gh, x:x + gw] = np.minimum(img[y:y + gh, x:x + gw] + g * np.array(B["lights"][light])[None, None, :], 255)
+
+
+def floor():
+    return ship(B["floor"]["file"])[..., :3].astype(np.float32)
+
+
+def row(pedals):
+    img = floor()
+    places = B["floor"]["places"][str(len(pedals))]
+    for p, x in zip(pedals, places):
+        shadow(img, p[0], int(round(x - 1120)))
+    for p, x in zip(pedals, places):
+        pedal(img, p[0], int(round(x - 1120)), *p[1:2], **p[2])
     return img
 
 
-def crop(img, n, dx, pad=30):
-    B = T["board"]["body%d" % n]
-    x0, y0 = B["at"][0] + dx - pad, B["at"][1] - pad
-    return img[y0:y0 + B["size"][1] + 2 * pad, x0:x0 + B["size"][0] + 2 * pad]
+def save(name, img):
+    pngio.write(os.path.join(DST, name), np.clip(np.round(img), 0, 255).astype(np.uint8))
 
 
-jobs = argv[2:] or ["boost", "paints", "four", "all12"]
-if "boost" in jobs:
-    new = pedal(FLOOR.copy(), 2, 0, PAINTS["Slate"], "boost", values=[5, 5], on=True)
-    jpeg_or_png(os.path.join(DST, "boost_new_page.png"), new)
-    old = load("../old_pedals.jpg")[..., :3] if os.path.exists(os.path.join(SRC, "../old_pedals.jpg")) else None
-    if old is not None:
-        B = T["board"]["body2"]
-        y0, y1 = B["at"][1] - 30, B["at"][1] + B["size"][1] + 30
-        ob = [946, 580, 1294, 1230]                  # the old Boost's box in pedals.jpg; the new one's foot
-        nf = B["foot"]
-        cy_old, cy_new = (ob[1] + ob[3]) // 2, (nf[1] + nf[3]) // 2
-        hh = (y1 - y0) // 2
-        a = old[cy_old - hh:cy_old + hh, 1120 - 330:1120 + 330]
-        b = new[cy_new - hh:cy_new + hh, 1120 - 330:1120 + 330]
-        gap = np.ones((a.shape[0], 12, 3), np.float32)
-        jpeg_or_png(os.path.join(DST, "boost_old_new.png"), np.concatenate([a, gap, b], 1))
-if "paints" in jobs:
-    outs = []
-    for nm in ("Signal red", "Cream", "Teal"):
-        img = pedal(FLOOR.copy(), 3, 0, PAINTS[nm], "green", values=[6, 3, 5], on=nm == "Signal red")
-        outs.append(crop(img, 3, 0))
-    gap = np.ones((outs[0].shape[0], 12, 3), np.float32)
-    jpeg_or_png(os.path.join(DST, "one_body_three_paints.png"), np.concatenate([outs[0], gap, outs[1], gap, outs[2]], 1))
-if "four" in jobs:
-    img = FLOOR.copy()
-    places = T["board"]["floor"]["places"]["4"]
-    row = [(2, "Slate", "boost", [5, 5], True, "green"), (3, "Mustard", "green", [7, 4, 6], True, "red"),
-           (3, "Racing green", "fuzz", [8, 6, 3], False, "green"), (3, "Purple", "echo", [4, 5, 7], True, "blue")]
-    for (n, paint, tag, vals, on, lc), x in zip(row, places):
-        shadow(img, n, int(round(x - 1120)))
-    for (n, paint, tag, vals, on, lc), x in zip(row, places):
-        img = pedal(img, n, int(round(x - 1120)), PAINTS[paint], tag, values=vals, on=on, light=lc, own_shadow=False)
-    jpeg_or_png(os.path.join(DST, "four_on_the_floor.png"), img)
-if "all12" in jobs:
+jobs = argv[3:] or ["four", "paints", "boost", "held"]
+if "four" in jobs:   # the four layouts, the three caps, lights on and off
+    save("four_layouts.png", row([(1, "orange", dict(name="l1", values=[6], on=True, light="amber", cap="board_cream")),
+                                  (2, "slate", dict(name="boost", values=[5, 5], on=True, light="green")),
+                                  (3, "signal-red", dict(name="l3", values=[7, 4, 6], on=False, cap="board_metal")),
+                                  (4, "sky-blue", dict(name="l4", values=[3, 5, 7, 6], on=True, light="blue", cap="board"))]))
+if "paints" in jobs:  # every paint on layout 3, cut round the body
     cells = []
-    for nm, h in PAINTS.items():
-        img = pedal(FLOOR.copy(), 3, 0, h, "green", values=[5, 5, 5])
-        cells.append(crop(img, 3, 0, pad=10))
-    ch, cw = cells[0].shape[:2]
-    rows = []
-    for i in range(0, 12, 6):
-        rows.append(np.concatenate(cells[i:i + 6], 1))
-    jpeg_or_png(os.path.join(DST, "twelve_paints.png"), np.concatenate(rows, 0))
+    L = B["layouts"]["3"]
+    for i, p in enumerate(B["paints"]):
+        img = floor()
+        shadow(img, 3, 0)
+        pedal(img, 3, 0, p["id"], name="l3", values=[5, 5, 5], on=i % 3 == 0, light=list(B["lights"])[i % 4], cap=["board", "board_cream", "board_metal"][i % 3])
+        f = L["foot"]
+        cells.append(img[f[1] - 40:f[3] + 40, f[0] - 40:f[2] + 40])
+    save("twelve_paints.png", np.concatenate([np.concatenate(cells[i:i + 6], 1) for i in (0, 6)], 0))
+if "boost" in jobs:   # the shipped old Boost plate beside the new one
+    img = row([(2, "slate", dict(name="boost", values=[5, 5], on=True, light="green"))])
+    old = load(os.path.join(SHIP, "pedals.jpg"))[..., :3].astype(np.float32) if os.path.exists(os.path.join(SHIP, "pedals.jpg")) else None
+    f = B["layouts"]["2"]["foot"]
+    cy = (f[1] + f[3]) // 2
+    b = img[cy - 420:cy + 420, 1120 - 330:1120 + 330]
+    if old is not None:
+        a = old[905 - 420:905 + 420, 1120 - 330:1120 + 330]
+        save("boost_old_new.png", np.concatenate([a, np.full((a.shape[0], 12, 3), 255.0), b], 1))
+if "held" in jobs:    # one pedal with its footswitch held
+    img = row([(3, "teal", dict(name="l3", values=[5, 5, 5], held=True, on=True, light="red"))])
+    f = B["layouts"]["3"]["foot"]
+    save("held.png", img[f[1] - 60:f[3] + 60, f[0] - 80:f[2] + 80])
 print("PROOF DONE", jobs)
