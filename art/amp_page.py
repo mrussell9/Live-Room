@@ -976,14 +976,335 @@ def job_pedals():
     save_table()
 
 
+# ----------------------------------------------------------------------------- the board's pedals as layers (docs/nam-plan.md 5d, 10)
+# Players' own pedals (and the Boost) are drawn by the page from layers rendered once: one enclosure, the Boost's size, in a
+# layout of 1 to 4 knobs; the page paints it (colour x the paint's light + its sheen, the name and the knobs' words printed
+# into the colour first), lays the metal, the knobs, the light's glow and the pressed footswitch over it, and darkens the
+# floor under it by its shadow. One camera straight down with no perspective (orthographic), so one set of layers is right
+# in every place along the row. The paint's light and sheen are linear light encoded as sRGB (encode(), BOARD_EXPOSURE), so
+# the page's sum in linear light (decode, colour x light + sheen, encode) is what Blender renders for that paint (checked:
+# board_truth); the floor, the shadow, the metal, the glow and the knobs keep the Pedals plate's Filmic look.
+LAYOUTS = {   # knob centres, the light, the footswitch, the name's middle, metres from the body's middle (y toward the far end)
+    1: dict(knobs=[(0, .037)], led=(0, .013), foot=(0, -.035), name=(0, -.010), words=["Level"]),
+    2: dict(knobs=[(-.0165, .037), (.0165, .037)], led=(0, .013), foot=(0, -.035), name=(0, -.010), words=["Drive", "Tight"]),
+    3: dict(knobs=[(-.0188, .041), (.0188, .041), (0, .019)], led=(0, .044), foot=(0, -.035), name=(0, -.013), words=["Level", "Drive", "Tone"]),
+    4: dict(knobs=[(-.0188, .041), (.0188, .041), (-.0188, .019), (.0188, .019)], led=(0, .030), foot=(0, -.035), name=(0, -.009), words=["Level", "Drive", "Tone", "Blend"]),
+}
+BODY = dict(w=.066, d=.118, h=.046)
+BOARD_CY = float(os.environ.get("BOARD_CY", ".0321"))     # the camera's middle above the row: the row's middle at plate y ~905
+BOARD_EXPOSURE = float(os.environ.get("BOARD_EXPOSURE", "-0.2"))   # the body layers' exposure in the Standard view
+BOARD_HEADROOM = 4.0                                       # the paint layers hold linear light / 4: the page multiplies by 4 again
+BOARD_PITCH = 440                                          # px between pedals' middles in the row
+
+
+def board_box(pb):
+    """A body's layers' box round its foot pb: room for its shadow, which falls up the frame and to the right."""
+    return [pb[0] - 130, pb[1] - 260, pb[2] + 170, pb[3] + 110]
+
+
+def player_body(S, n):
+    """The enclosure of layout n: the Boost's casting in a white reference paint (base 1.0: a paint of albedo c is then
+    exactly c x this), the jacks, the screws, the light, the footswitch. No print: the page prints."""
+    w, d, h = BODY["w"], BODY["d"], BODY["h"]
+    L = LAYOUTS[n]
+    paint = powder("player_paint", (1.0, 1.0, 1.0), bare=(1.0, 1.0, 1.0))
+    for nd in paint.node_tree.nodes:                      # no metal in the reference paint: its gloss is then not tinted
+        if nd.type == "MAP_RANGE" and abs(nd.inputs["To Min"].default_value - .15) < 1e-6:
+            nd.inputs["To Min"].default_value = 0.0
+    S.slab("pedal_base", w, d, .0045, S.edge(.0004, .002, h - .011, 1, .0012), paint)
+    S.slab("pedal_body", w, d, .0045, S.edge(.0024, h - .0106, h, 5), paint, seg=8, bottom=False)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            RS["cyl"](.005, .002, (sx * (w / 2 - .010), sy * (d / 2 - .010), .001), m=S.black, seg=12)
+    S.footswitch(L["foot"][0], L["foot"][1], h)
+    with group("led_at", (L["led"][0], L["led"][1], h)):
+        S.lathe("bezel", [(2.6 * MM, 0.0), (2.6 * MM, 0.0007), (2.2 * MM, 0.0011), (1.9 * MM, 0.0007)], S.chrome, seg=24, top=False)
+        S.lathe("led", [(1.95 * MM, 0.0003), (1.9 * MM, 0.0011), (1.4 * MM, 0.0019), (.6 * MM, 0.0022)], pbr("player_led", (.16, .16, .16), rough=.35, spec=.6), seg=20)
+    for sx in (-1, 1):
+        RS["cyl"](0.0074, 0.0022, (sx * (w / 2 - .016), d / 2 + .0011, h * .5), (radians(-90), 0, 0), S.chrome, seg=6)
+        RS["cyl"](0.0056, 0.005, (sx * (w / 2 - .016), d / 2 + .0030, h * .5), (radians(-90), 0, 0), S.chrome, seg=16)
+    return dict(w=w, d=d, h=h, paint=paint, **L)
+
+
+def player_print(S, n, name=None, words=False, ticks=True):
+    """What the page prints on a body of layout n, as one mesh: the knobs' scales (ticks), and for the proof the name and
+    the knobs' words (the page sets these in its own type)."""
+    L = LAYOUTS[n]
+    h = BODY["h"]
+    S.begin_print(dict(id="player%d" % n, size=(BODY["w"], BODY["d"])))
+    ang = lambda t: radians(240 - 300 * t)
+    for i, (x, y) in enumerate(L["knobs"]):
+        S.of = "scale"
+        if ticks:
+            for j in range(11):
+                a = ang(j / 10)
+                S.stroke([(x + .0112 * cos(a), y + .0112 * sin(a)), (x + .0122 * cos(a), y + .0122 * sin(a))], .00028)
+        S.of = "pedal"
+        if words and n != 2:
+            S.text(L["words"][i].upper(), x, y - .0145, 2.3, spaced=1.12)
+    if name:
+        S.text(name, L["name"][0], L["name"][1], 6.0 if len(name) <= 8 else 5.0, spaced=1.08, widest=56)
+    S.end_print("#FFFFFF", h)
+    o = [x for x in bpy.data.objects if x.name.startswith("pedal_print")][-1]
+    return o
+
+
+def board_scene(n, where=(0, 0)):
+    """The Pedals floor (as the plate's), one body of layout n at where, the camera straight down and orthographic."""
+    global W, H
+    W, H = 2240, PEDAL_H
+    clear()
+    stage(PEDALS["light"])
+    bpy.data.objects["stage_floor"].location.y += PEDALS["floor_y"]
+    for nd in bpy.data.materials["page_floor"].node_tree.nodes:
+        if nd.type == "MAPPING" and abs(nd.inputs["Location"].default_value[0] - .43) < 1e-6:
+            nd.inputs["Scale"].default_value[1] = 1 / PEDALS["plank"]
+    S = Shapes(RS)
+    S.chrome = pbr("page_chrome", (.80, .80, .80), rough=.05, metallic=1.0)
+    with group("pedal", (where[0], where[1], 0)) as ped:
+        p = player_body(S, n)
+        knobs = [knob(S, "pageknob%d" % i, (x, y, p["h"]), (0, 0, 0), "boost") for i, (x, y) in enumerate(p["knobs"])]
+    cam = camera((0, BOARD_CY, 4.3), (0, BOARD_CY, 0), PEDALS["frame"])
+    cam.rotation_euler = (0, 0, 0)
+    cam.data.type, cam.data.ortho_scale = "ORTHO", PEDALS["frame"]
+    bpy.context.view_layer.update()
+    EXPOSURE[0] = -.3
+    lights(Vector((0, 0, BODY["h"])), .6, key=PEDALS["key"], pool=0.0, rim=PEDALS["rim"], key_at=(PEDALS["key_x"], PEDALS["key_y"], PEDALS["key_z"]), key_size=PEDALS["key_size"])
+    setup_render()
+    return S, p, ped, knobs
+
+
+def standard_view(on):
+    v = scene.view_settings
+    if on:
+        v.view_transform, v.look, v.exposure = "Standard", "None", BOARD_EXPOSURE
+    else:
+        v.view_transform, v.look, v.exposure = "Filmic", "Medium High Contrast", EXPOSURE[0]
+
+
+def encode(x):
+    """Linear to the Standard view's 8-bit sRGB at the body layers' exposure."""
+    x = np.clip(x * 2 ** BOARD_EXPOSURE, 0, 1)
+    return np.where(x <= .0031308, x * 12.92, 1.055 * np.power(x, 1 / 2.4) - .055)
+
+
+def load_any(path, linear=False):
+    im = bpy.data.images.load(path)
+    im.colorspace_settings.name = "Linear" if linear else "Non-Color"
+    w, h = im.size
+    a = np.array(im.pixels[:], np.float32).reshape(h, w, im.channels)[::-1]
+    bpy.data.images.remove(im)
+    return a
+
+
+def paint_passes(d, border):
+    """The paint's light (the white reference's diffuse: direct + indirect, times its colour) and its sheen (glossy, both,
+    times their colour), with the paint's cover, as linear EXR through the compositor; returned as straight 8-bit layers."""
+    vl = bpy.context.view_layer
+    vl.use_pass_diffuse_direct = vl.use_pass_diffuse_indirect = vl.use_pass_diffuse_color = True
+    vl.use_pass_glossy_direct = vl.use_pass_glossy_indirect = vl.use_pass_glossy_color = True
+    scene.use_nodes = True
+    nt = scene.node_tree
+    for nd in list(nt.nodes):
+        if nd.name.startswith("pp_"):
+            nt.nodes.remove(nd)
+    rl = nt.nodes.get("Render Layers")
+    def comb(a, b, c, name):
+        add = nt.nodes.new("CompositorNodeMixRGB"); add.name = "pp_add_" + name; add.blend_type = "ADD"; add.inputs[0].default_value = 1
+        mul = nt.nodes.new("CompositorNodeMixRGB"); mul.name = "pp_mul_" + name; mul.blend_type = "MULTIPLY"; mul.inputs[0].default_value = 1
+        nt.links.new(rl.outputs[a], add.inputs[1]); nt.links.new(rl.outputs[b], add.inputs[2])
+        nt.links.new(add.outputs[0], mul.inputs[1]); nt.links.new(rl.outputs[c], mul.inputs[2])
+        return mul.outputs[0]
+    fo = nt.nodes.new("CompositorNodeOutputFile")
+    fo.name, fo.base_path = "pp_out", os.path.join(d, "passes")
+    fo.format.file_format, fo.format.color_depth, fo.format.color_mode = "OPEN_EXR", "32", "RGB"
+    fo.file_slots.clear()
+    for nm in ("light", "sheen", "cover"):
+        fo.file_slots.new(nm)
+    nt.links.new(comb("DiffDir", "DiffInd", "DiffCol", "l"), fo.inputs["light"])
+    nt.links.new(comb("GlossDir", "GlossInd", "GlossCol", "s"), fo.inputs["sheen"])
+    nt.links.new(rl.outputs["Alpha"], fo.inputs["cover"])
+    render(os.path.join(d, "_combined.png"), border, bloom=True)     # (bloom: the compositor on, so the file output runs)
+    for nd in list(nt.nodes):
+        if nd.name.startswith("pp_"):
+            nt.nodes.remove(nd)
+    fr = scene.frame_current
+    get = lambda nm: load_any(os.path.join(d, "passes", "%s%04d.exr" % (nm, fr)), linear=True)[..., :3]
+    light, sheen, cover = get("light"), get("sheen"), get("cover")[..., 0]
+    a = np.clip(cover, 0, 1)
+    k = np.where(a > 1e-4, 1 / np.maximum(a, 1e-4), 0)[..., None]
+    out = {}
+    for nm, v in (("light", light), ("sheen", sheen)):
+        g = encode((v * k).mean(-1) / BOARD_HEADROOM)     # (greys: the reference is white; a quarter as bright, so white paint does not clip)
+        rgba = np.dstack([g, g, g, a])
+        out[nm] = np.clip(rgba * 255 + .5, 0, 255).astype(np.uint8)
+    return out
+
+
+def job_board_floor():
+    """The Pedals floor with no pedal on it, straight down, orthographic, the top band soft (as pedals.jpg)."""
+    S, p, ped, knobs = board_scene(3)
+    for o in tagged("pedal"):
+        o.hide_render = True
+    d = os.path.join(OUT, "board")
+    os.makedirs(d, exist_ok=True)
+    t = render(os.path.join(d, "floor.png"))
+    if t:
+        soft_top(os.path.join(d, "floor.png"), PEDALS["blur"] * SCALE, PEDALS["sharp"] * SCALE)
+    TABLE.setdefault("board", {})["floor"] = dict(file="board/floor.png", size=[W, H], view=[0, 0, W, H], row=round(px((0, 0, 0))[1], 1),
+                                                   places={str(k): [round(1120 + (i - (k - 1) / 2) * BOARD_PITCH, 1) for i in range(k)] for k in (1, 2, 3, 4)})
+    save_table()
+
+
+def job_board_body(n):
+    """The layers of layout n, at the row's middle place, each the same box: shadow (a grey to multiply the floor by), the
+    metal (RGBA), the paint's light and sheen (greys with the paint's cover), the scales' print (cover), the light's glow
+    (white, to add), the metal with the footswitch pressed (its own box)."""
+    import pngio
+    n = int(n)
+    S, p, ped, knobs = board_scene(n)
+    d = os.path.join(OUT, "board", "body%d" % n)
+    os.makedirs(d, exist_ok=True)
+    body = tagged("pedal")
+    pb = box_of(body, 0)
+    box = board_box(pb)                                  # with the shadow (it falls up the frame, the key being low in front)
+    knob_objs = [o for k in knobs for o in tagged(k.name)]
+    paint = [o for o in body if o.active_material and o.active_material.name == "player_paint"]
+    rest = [o for o in body if o not in paint and o not in knob_objs]
+    floor = [bpy.data.objects["stage_floor"]]
+    times = {}
+    # the shadow: the floor with the body there, over the floor without it (Filmic, as the floor)
+    for o in body:
+        o.visible_camera = False
+    times["shadow"] = render(os.path.join(d, "_with.png"), box)
+    for o in body:
+        o.hide_render = True
+    render(os.path.join(d, "_without.png"), box)
+    for o in body:
+        o.hide_render, o.visible_camera = False, True
+    if times["shadow"]:
+        a, b = load_any(os.path.join(d, "_with.png"))[..., :3], load_any(os.path.join(d, "_without.png"))[..., :3]
+        r = np.clip(a.mean(-1) / np.maximum(b.mean(-1), 1e-3), 0, 1)
+        hh, ww = r.shape                                 # to 1 at the box's edges over 60 px, so no edge shows on the floor
+        e = np.minimum(np.minimum(np.arange(hh), np.arange(hh)[::-1])[:, None], np.minimum(np.arange(ww), np.arange(ww)[::-1])[None, :])
+        f = np.clip(e / 60.0, 0, 1)
+        f = f * f * (3 - 2 * f)
+        r = 1 - (1 - r) * f
+        pngio.write(os.path.join(d, "shadow.png"), np.clip(r * 255 + .5, 0, 255).astype(np.uint8))
+    # the body's layers: the floor and the knobs not seen (they still light and shade), Standard view, transparent
+    for o in floor + knob_objs:
+        o.visible_camera = False
+    scene.render.film_transparent = True                 # (the metal, glow and pressed layers in the floor's Filmic view, as the
+    for o in paint:                                      # old Boost: they are only laid over; the paint's are encoded by encode())
+        o.is_holdout = True
+    times["metal"] = render(os.path.join(d, "metal.png"), box)
+    fs = [o for o in bpy.data.objects if o.name.startswith("pedal_footswitch")][0]
+    fb = box_of(tagged("pedal_footswitch") + tagged("footswitch_fixed"), 24)
+    fs.location.z -= .0022
+    times["pressed"] = render(os.path.join(d, "metal_pressed.png"), fb)
+    fs.location.z += .0022
+    led = bpy.data.materials["player_led"].node_tree.nodes["Principled BSDF"]
+    lb = box_of(tagged("led_at"), 70)
+    render(os.path.join(d, "_led_off.png"), lb, bloom=True)
+    led.inputs["Emission"].default_value, led.inputs["Emission Strength"].default_value = (1, 1, 1, 1), 3.0
+    times["glow"] = render(os.path.join(d, "_led_on.png"), lb, bloom=True)
+    led.inputs["Emission Strength"].default_value = 0.0
+    if times["glow"]:
+        on, off = load_any(os.path.join(d, "_led_on.png")), load_any(os.path.join(d, "_led_off.png"))
+        g = np.clip(on[..., :3] * on[..., 3:] - off[..., :3] * off[..., 3:], 0, 1).max(-1)   # white: one grey, added
+        pngio.write(os.path.join(d, "glow.png"), np.clip(g * 255 + .5, 0, 255).astype(np.uint8))
+    for o in paint:
+        o.is_holdout = False
+    for o in rest:
+        o.is_holdout = True
+    lay = paint_passes(d, box)
+    for nm, v in lay.items():
+        pngio.write(os.path.join(d, nm + ".png"), v)
+    for o in rest:
+        o.is_holdout = False
+    # the scales' print, as a cover (the page fills it with the ink)
+    pr = player_print(S, n)
+    pr.parent = ped
+    for o in bpy.data.objects:
+        if o.type in ("MESH", "CURVE") and o is not pr:
+            o.hide_render = True
+    scene.render.use_compositing = False
+    if render(os.path.join(d, "_print.png"), box):
+        a = load_any(os.path.join(d, "_print.png"))[..., 3]
+        pngio.write(os.path.join(d, "print.png"), np.clip(a * 255 + .5, 0, 255).astype(np.uint8))
+    for o in bpy.data.objects:
+        o.hide_render = False
+    bpy.data.objects.remove(pr, do_unlink=True)
+    scene.render.film_transparent = False
+    standard_view(False)
+    for o in floor + knob_objs:
+        o.visible_camera = True
+    c = lambda xy: px(ped.matrix_world @ Vector((xy[0], xy[1], p["h"])))
+    TABLE.setdefault("board", {})["body%d" % n] = dict(
+        at=box[:2], size=[box[2] - box[0], box[3] - box[1]], foot=pb,
+        layers=dict(shadow="board/body%d/shadow.png" % n, metal="board/body%d/metal.png" % n, light="board/body%d/light.png" % n,
+                    sheen="board/body%d/sheen.png" % n, print="board/body%d/print.png" % n, glow="board/body%d/glow.png" % n),
+        knobs=[dict(name=wd, centre=c(xy), radius=round(abs(px(ped.matrix_world @ Vector((xy[0] + KNOB_R["boost"], xy[1], p["h"])))[0] - c(xy)[0]), 1))
+               for wd, xy in zip(p["words"], p["knobs"])],
+        led=dict(at=lb[:2], size=[lb[2] - lb[0], lb[3] - lb[1]], centre=c(p["led"])),
+        footswitch=dict(down="board/body%d/metal_pressed.png" % n, at=fb[:2], size=[fb[2] - fb[0], fb[3] - fb[1]], centre=c(p["foot"])),
+        name=dict(centre=c(p["name"]), width=round(56 * MM * W / PEDALS["frame"], 1)),
+        exposure=BOARD_EXPOSURE, headroom=BOARD_HEADROOM, seconds=times)
+    save_table()
+
+
+def job_board_truth(n, hexc):
+    """For the proof's check: the body of layout n actually painted hexc (no print), Standard view, as the body layers."""
+    n = int(n)
+    S, p, ped, knobs = board_scene(n)
+    d = os.path.join(OUT, "board", "body%d" % n)
+    pb = box_of(tagged("pedal"), 0)
+    box = board_box(pb)
+    pnt = bpy.data.materials["player_paint"]
+    for nd in pnt.node_tree.nodes:
+        if nd.type == "MIX_RGB":
+            nd.inputs[1].default_value = nd.inputs[2].default_value = (*lin("#" + hexc), 1)
+    for o in [bpy.data.objects["stage_floor"]] + [o for k in knobs for o in tagged(k.name)]:
+        o.visible_camera = False
+    scene.render.film_transparent = True
+    standard_view(True)
+    render(os.path.join(d, "truth_%s.png" % hexc), box)
+
+
+def job_board_print(n, name, tag):
+    """For the proof only: a pedal's name and knobs' words as a cover, in the layout's box (the page sets these itself)."""
+    import pngio
+    n = int(n)
+    S, p, ped, knobs = board_scene(n)
+    d = os.path.join(OUT, "board", "body%d" % n)
+    os.makedirs(d, exist_ok=True)
+    pb = box_of(tagged("pedal"), 0)
+    box = board_box(pb)
+    pr = player_print(S, n, name=name.replace("_", " "), words=True, ticks=False)
+    pr.parent = ped
+    for o in bpy.data.objects:
+        if o.type in ("MESH", "CURVE") and o is not pr:
+            o.hide_render = True
+    scene.render.film_transparent = True
+    standard_view(True)
+    if render(os.path.join(d, "_name.png"), box):
+        a = load_any(os.path.join(d, "_name.png"))[..., 3]
+        pngio.write(os.path.join(d, "name_%s.png" % tag), np.clip(a * 255 + .5, 0, 255).astype(np.uint8))
+
+
+
+
+
 def job_knobs(style):
     """101 frames of one knob, 0 to 10, from the page's camera in the page's light, on a transparent ground; the plate's
     panel and everything else as holdouts, so the cap's own reflections and the light on it are as in the plate."""
-    if style == "boost":
+    if style == "board":                                  # the board's knob strip: the Boost's black cap, straight down
+        board_scene(3)
+    elif style == "boost":
         job_pedals_scene()
     else:
         job_amp_scene("bright" if style == "cream" else "plain")
-    k = [o for o in bpy.data.objects if o.name.startswith("pageknob2" if style != "boost" else "pageknob0") and o.type == "EMPTY" and not o.name.endswith("_at") and "_at" not in o.name][0]
+    k = [o for o in bpy.data.objects if o.name.startswith("pageknob2" if style not in ("boost", "board") else "pageknob0") and o.type == "EMPTY" and not o.name.endswith("_at") and "_at" not in o.name][0]
     mine = set(tagged(k.name))
     for o in mine:
         o.visible_camera = o.visible_glossy = True
@@ -995,7 +1316,7 @@ def job_knobs(style):
     c = px(k.matrix_world.translation)
     half = 56                                           # 112 x 112 frames, round the knob's foot
     bx = [int(c[0]) - half, int(c[1]) - half, int(c[0]) + half, int(c[1]) + half]
-    if style == "boost":                                 # the Boost's camera looks at the knob from in front, its cap above
+    if style in ("boost", "board"):                      # a square round the knob as seen
         seen = box_of(list(mine), 6)                     # its foot: a square round the knob as seen
         half = (max(seen[2] - seen[0], seen[3] - seen[1]) + 1) // 2
         mx, my = (seen[0] + seen[2]) // 2, (seen[1] + seen[3]) // 2
@@ -1167,5 +1488,7 @@ def job_pack(ship):
 started = time.time()
 for j in JOBS:
     name, *args = j.split(":")
-    {"amp": job_amp, "cab": job_cab, "pedals": job_pedals, "knobs": job_knobs, "preview": job_preview, "pack": job_pack}[name](*args)
+    {"amp": job_amp, "cab": job_cab, "pedals": job_pedals, "knobs": job_knobs, "preview": job_preview, "pack": job_pack,
+     "board_floor": job_board_floor, "board_body": job_board_body, "board_print": job_board_print,
+     "board_truth": job_board_truth}[name](*args)
 print("DONE in %.1f s" % (time.time() - started))
