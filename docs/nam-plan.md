@@ -619,11 +619,11 @@ All in `Tests/`. None makes a sound.
 - `playersOwn` stays `input`, `output`, `transpose`. The board is a preset's (5d 7.3) and does not join that list.
 - The band's count of what it can play (5d 3) counts averages; Transpose's lumps are beside it (5d 3, last line).
 
-## 5d. Pedals of the band's own (planned by the architect, 2026-12-12; not built)
+## 5d. Pedals of the band's own (planned by the architect, 2026-12-12; the engine built, P3, and reviewed, P4: section 15; no page, no art in the app, nothing a player can reach)
 
 The owner asked for players to add their own pedals to the Pedals page, and said yes to it in these words: "let's make it so that there is an edit button on the pedals page. Once there you will see an outline of a pedal with a + in the middle where you can add a pedal (as well as a way to remove pedals). when you click in the outline you will get the ability to either pick from saved pedal or upload a pedal file. Uploading a file will take you though the process of creating a new pedal which will let the user pick the name (defaulted to the NAM name) Choose some knob types, pedal color, etc."
 
-An added pedal is a `.nam` file made from a real pedal, played before the amp sound. This section is the engine, the data and the limits, written before the ux-designer designs the screens. **Nothing in it is built.** It takes back section 3.1's "No pedal as a second NAM model yet" and phase 8's "A pedal as a second amp sound".
+An added pedal is a `.nam` file made from a real pedal, played before the amp sound. This section is the engine, the data and the limits, written before the ux-designer designs the screens. **Sections 1 to 14 are the plan as it was written, before anything was built; section 15 says what was built, where it differs, and what the review asks for.** It takes back section 3.1's "No pedal as a second NAM model yet" and phase 8's "A pedal as a second amp sound".
 
 **What the numbers are.** Every cost is 5a's, measured there on a busy Mac with made-up sounds. Nothing was measured for this section, nothing was downloaded, and no real pedal file has been played. Where a figure is a starting value it says so.
 
@@ -687,7 +687,7 @@ The pedal's own Level, Drive, Tone and Blend are under a microsecond together (5
   - *put on by a person* (the page's Edit): the board does not change, and the answer says why. Words to start from: "No room for Green Drive: the band's amp sounds and pedals are at what this computer can play safely. Take a pedal off a board, or use a smaller version of this pedal (often called lite, feather or nano)."
   - *brought by settings* (a scene, a preset, the band's file, a saved player): the settings are taken whole, the pedal stays on the board, is **passed by**, and is shown so with the same sentence. It is tried again when that player's board is next set, or by a press on the page; never by itself in the middle of a song.
   - Players are served in the order they ask. Loading a band, that is the band's order, each board from left to right.
-- **A file's cost is kept** in the index (`cost`), measured as the file plays (at the smaller size for a pedal that has two). It is this Mac's figure. A sound with none (added before this, or a folder brought from another Mac without its index) counts as 3 until the loader has measured it, one file at a time, when the app starts. A folder brought from a faster Mac keeps the faster Mac's figures; accepted for now.
+- **A file's cost is kept** in the index (`cost`), measured as the file plays (at the smaller size for a pedal that has two). **How it is measured was decided by the review (section 15, "The band's room"): as first built, the same file read up to three times too high, and differently each time.** It is this Mac's figure. A sound with none (added before this, or a folder brought from another Mac without its index) counts as 3 until the loader has measured it, one file at a time, when the app starts. A folder brought from a faster Mac keeps the faster Mac's figures; accepted for now.
 - **Transpose** (5c) is counted as 1 while it is not 0, never refused. Measured (5c section 12): 0.03 to 0.16 % of a 64-sample piece on average, but its work comes in lumps: the worst piece is 19 microseconds (1.4 %) for one amp, when a search falls in it, and six players' searches can fall in one piece (about 115 microseconds, 9 %). The 1 is for the lump, not the average. `bandRoom` must leave that much slack whatever the count says; P7 measures it with Transpose on.
 
 **3.4 A file that is too heavy, and smaller versions.**
@@ -745,7 +745,7 @@ Reused whole from 2.5 and 5a: the loader thread, the three slots, the 10 ms down
 | Shown or hidden | A small subclass of the float and the switch parameter answers `isAutomatable()` from a flag the message thread sets. Hidden: every parameter of an empty place, the knobs a pedal does not have, and the Boost's three while it is off the board. The phones' list leaves out what is not automatable and `param` refuses it (`PluginParameters.h`, `Remote.cpp`, both as built), so a phone can never switch on something that is not drawn |
 | A hidden parameter is at rest | When a knob or a place is hidden its parameter is put to where it does nothing (5.1) and its switch to off. The audio thread therefore needs no list of which knobs a pedal has: it reads the parameters |
 | A place is the pedal's while it stays on the board | Moving a pedal along the board changes the order, not its place, so its knobs, its switch and a phone's controls stay with it and nothing has to be copied between parameters while it plays |
-| `shape()` | A number on the amp that goes up whenever a group's name or what is shown changes. The phones ask again for the list when it changes (section 8) |
+| `shape()` | A number on the amp that goes up whenever a group's name or what is shown changes. The phones ask again for the list when it changes (section 8). **To be added before P5 (section 15): it also goes up when the board's order changes**, because `board` in `/params` is in that order |
 
 **5.4 The settings.** The amp's one element gains one child, written **only when the board is not the board every amp starts with** (the Boost alone, no added pedal):
 
@@ -948,10 +948,11 @@ All in `Tests/`, in the manner of the amp's. Pedal files are made by `Tests/amp_
 | P1 | The design: Edit, the outline, picking a saved pedal, the maker's flow (name, knobs, colour, style, light), a pedal without room, a missing pedal, the words and the glossary. A new part of `Design/07-built-in-amp.md` and its mockup (layout and words only: no stand-in pedal is shown to the owner). Then the beginner-advocate's review | ux-designer, beginner-advocate |
 | P2 | The art's proof, alongside P1: the floor, the two-knob body's layers, the Boost through the new pipeline beside the present one, and one body in three colours with a name printed, put together by a small script as the page will. **The owner sees it and says yes before the other layouts are rendered** | stage-artist, then the owner |
 | P3 | The engine, after 5c's T3 and T4: the library's pedals, the checks, the cost kept, the band's count, `removePedal` and `pedalUsers` (7.5); the pool of parameters and `shape()`; the settings and presets; the `Board`, its slot, the stages, the one dip; the test commands; `--test-amp`, `amp_engine.py`, `amp_band.py`. Nothing is seen by a player: with no page and no art, only a test command can put a pedal on a board | plugin-host |
-| P4 | The real-time review against `docs/realtime-rules.md` section 8; the docs brought up to date (rules 1, 3 and 3.4; `architecture.md` 6 and 8; this section's "as built") | architect |
-| P5 | `shape` and `board` in `/values` and `/params`, the page asking again on `shape`; `docs/protocol.md`; a test with two phones | companion-sync, mobile-app, qa-tester |
+| P4 | The real-time review against `docs/realtime-rules.md` section 8; the docs brought up to date (rules 1, 3 and 3.4; `architecture.md` 6 and 8; this section's "as built"). **Done 2026-12-12: section 15** | architect |
+| P4a | What the review asks for (section 15, "For plugin-host"): the hold read the right way round, a board that was overtaken not played, an announced count always asked for; what a file costs measured over a sixth of a second; `shape()` up on a change of order. Then the architect reads that change. **Before P5 reaches a phone, before P6, and before any deploy from a tree that has `c12f89a`** | plugin-host, architect |
+| P5 | `shape` and `board` in `/values` and `/params`, the page asking again on `shape`, `param` carrying the `shape` it was drawn from (section 15, "For the phones"); `docs/protocol.md`; a test with two phones | companion-sync, mobile-app, qa-tester |
 | P6 | The rest of the art (four layouts, knob styles, the table), then the page: the board, Edit, the maker's flow, the cards; `Tests/amp_page.py`; the beginner-advocate's last pass | stage-artist, ux-designer (plugin-host wires), qa-tester, beginner-advocate |
-| P7 | The band's measurement on the interface; `bandRoom` set from it. Then the deploy, with the owner's yes | qa-tester, architect, the owner |
+| P7 | The band's measurement on the interface; `bandRoom` set from it (what it must confirm: section 15, "The band's room"). Then the deploy, with the owner's yes | qa-tester, architect, the owner |
 
 P1 and P2 can start now. P3 waits for Transpose's T3 and T4. P5 must be in before P6 reaches a phone. P3 alone changes nothing a player can see or hear (the starting board is the same bytes), so it does not hold up a deploy made for something else.
 
@@ -971,7 +972,7 @@ P1 and P2 can start now. P3 waits for Transpose's T3 and T4. P5 must be in befor
 
 1. **A real pedal file is needed**, and nobody but the owner can bring one: a `.nam` made from a pedal, ideally one of the newer kind with two sizes and one older, for the listening below and for P6. Nothing is downloaded without a yes.
 2. **Hear the smaller size** (3.4). A two-size pedal file plays at its smaller size, for a fifth of the cost. If that is heard as a loss, pedals play at Full, and a band of six then has room for about five pedals between them, not eighteen.
-3. **Three added pedals for a player, four places with the Boost.** And the band's limit, 30 for now, is set by a measurement on the interface (P7), which needs time on it.
+3. **Three added pedals for a player, four places with the Boost.** And the band's limit, 30 for now, is set by a measurement on the interface (P7), which needs time on it. (After the review, section 15: 30 stays until then. What a file counts was being measured too quickly and came out up to three times too high for small pedals; measured properly, six players' amp sounds and three small pedals each count 21 to 29 of the 30.)
 4. **Answered (14a):** the Boost can be moved and taken off, like any pedal.
 5. **Answered (14a):** a preset holds the pedals (7.3); Input level, Output level and Transpose stay with the player.
 6. **Four knobs, fixed words:** Level always, and any of Drive, Tone, Blend. A knob that steps between several files of the same pedal at different settings is the next thing after this, not in the first build.
@@ -988,6 +989,138 @@ P1 and P2 can start now. P3 waits for Transpose's T3 and T4. P5 must be in befor
 - **Paint comes from a set of about twelve tried paints** (item 8), not a free colour.
 - **Deleting a saved pedal is in the first version** (item 10): "Yes, from the start", with a warning if a player's board or a preset still uses it. The rule is 7.5: off every board at once, never during a take; presets, scenes and other stored settings keep naming it and show it as missing. The warning also names scenes.
 - **Still open:** a real pedal file (1), the smaller size by ear (2), three pedals and the time on the interface (3), the four knobs and the stepped knob next (6), a missing pedal passed by and not silence (7), the pictures' look and size and the camera (9), Edit grey during a take (11).
+
+### 15. As built, and the real-time review (P4; architect, 2026-12-12)
+
+**Verdict: safe on the audio thread.** Nothing in it allocates, locks, waits, logs or frees; no change of a board, a footswitch or a knob makes a click; the starting board is the same bytes as before. **Not right yet in two places, neither of them a danger to the band, both to be changed before a player can reach a pedal:** the hold of a playing board's switches and knobs is read the wrong way round, so about one change of board in twenty is heard on the old board first; and what a file counts in the band's room is measured too quickly, so it reads up to three times too high and differently each time. Nothing in `Source/` was changed by the review. Reviewed: `c12f89a` (the engine), `6443c97` (the print at Transpose -5 before the loop was cut), `4f7f545` (the sanitizer test's own folder).
+
+**What was read:** the three commits; `Source/Amp.cpp` and `Amp.h` whole; the engine's and the remote's few lines; `Tests/amp_tsan.cpp` and `amp_tsan.py`; `AmpTest.cpp` section 13's board changes; `Remote::describePlugin`, `param` and `PluginParameters.h` for the phones.
+
+**What was run, by the review itself, on this Mac (M5, four fast cores and six slow):**
+
+| | |
+|---|---|
+| `Tests/amp_engine.py` | ALL PASS, 331. The prints: Transpose 0 `b479ae159e0831ec`, Transpose -5 `33dc3951897317f2`, plain and boosted as before the Input knob. Heap calls 0 with three pedals of each kind that plays live, in blocks of 1 to 4096. A board of three from the request to its dip: 15 to 25 ms. On, a pedal's model runs in 750 pieces a second; switched off, in 151 more; then in none |
+| `Tests/amp_tsan.py --threads-only --seconds 60` | No report. 82 rounds, 86 604 blocks, 67 dips, 65 boards taken, every board settled, every sample a number. The offline tests under the sanitizer (22 minutes) were not run again; plugin-host's run had no report |
+| `Tests/amp_band.py` (one muted test copy; none was running before, none was left) | ALL PASS, 186. Six amps at Full with cabs and three pedals each (the limit lifted for it): 0 late blocks, 0 device overruns, the graph's latency 0; eighteen pedals added 146 microseconds to a block of 512 samples. Its device block is 512 samples, not 64: that is P7. In this copy the A2 amp sound was measured at 3.73 (2.40 offline) and an A1 Nano pedal at 1.83 (0.80), so the six amps and eighteen small pedals counted 36.1 against the limit of 30: "The band's room", below |
+| A program written for the review and not kept: the hold | Below, "The hold" |
+| A program written for the review and not kept: what a file costs, measured two ways from a thread that has been asleep | Below, "The band's room" |
+
+**The three new things on the audio thread, judged:**
+
+1. **The board's input and output are faded with the dip: right, keep it.** The amp sound stays through a change of board and has a memory; the old board's last sample next to the new board's first is a step in what it is given, and it goes on answering that step after its output is back. Faded to nothing on both sides of the board, the old pedals wind down, the new ones start from rest on a signal that grows, and the amp sound is given no step. The gate listens before the fade, so the dip does not close it. A dip that brings only an amp sound does not fade the board (the prints hold that nothing else moved). Run: nine kinds of change under a tone, the largest step 1.13 times the steady sound's own (an amp sound and a board together), most of them 1.00.
+2. **The hold (`askedSerial`): the idea is right, the reading is the wrong way round, and one path can leave it on for good.** Below.
+3. **An amp sound waits for `working` to be 0, so that it and a board are one dip: right, and it cannot stall.** `working` is this amp's own loads. Each is counted up on the message thread before its job is queued and down on the loader after the job has published or dropped what it built (publish first, count second, so the audio thread that reads 0 sees every arrival). Other amps' loads and the library's own jobs do not count; they only stand in the loader's queue, as before. So a swap waits for this amp's last load and no longer. It is put off only while loads for the same amp keep being asked for faster than they are built (a preset pressed over and over): the old sound plays on, and the last one asked for is what arrives, which is better than a dip for each. Two things to know: a cab's load counts too (a fraction of a second at most), and an amp sound and a board asked for in one call would be two dips if the loader finished the first before the message thread had asked for the second (milliseconds against microseconds: not seen).
+
+**The hold: what is wrong, measured, and the change.**
+
+- *What it is for.* A place of the pool means one pedal on the old board and may mean another on the new one, and a pedal taken off has its switch put to off. None of that may be heard on the board that is still playing for the tens of milliseconds the new one takes to build. The message thread counts `askedSerial` up before it writes any of it; the audio thread holds the switches and knobs while that count is not the count of the board it plays.
+- *The defect.* `piece` reads the count first and the parameters afterwards (each stage reads its own, after the stages before it have run their models). Between the two reads the message thread can count up and write. The audio thread then gives the old board a new board's switch or knob for one piece, and from the next piece the hold keeps it there: the ramp runs to its end.
+- *Measured.* One thread inside `processBlock` without a pause; the old board `Boost, Unity` with Unity's Level at 10 (12 dB on a pedal that changes nothing), changed 1000 times for a board of three other pedals. **In 48 of the 1000 the level fell before the dip began, by the whole 12 dB.** With the change below: 0 in 1300, the level before the dip within 0.002 % of steady. (A device calls the amp for a small part of each block, so in the room it would be rarer than one in twenty; it would still happen.) It is never a click: every one of these is a ramp or a snap at the bottom of a dip. It is a wrong sound for up to the time a board takes to build, which with six boards in the loader's queue is a few tenths of a second.
+- *The same at the bottom of the dip (by reading; not reproduced).* `takeBoard` snaps each stage to the parameters. If a later board has been asked for since the arriving one, those parameters may be the later board's, and the arriving board is played with them, held, until the later one comes.
+- *And one path that never ends it.* `announceBoard` and `requestBoard` each call `boardWanted()`, which asks the disk whether each pedal's file is there. If the first says "another board" and the second "the same" (a file coming or going between two calls), the count has gone up and nothing is asked for: every footswitch and knob of that board is dead until the board is next changed, and nothing says so. Not seen, and unlikely, but the cure is four words.
+
+**For plugin-host (P4a). Required, in `Source/Amp.cpp`; tried together in a copy outside the repository, where the hold's test went from 48 in 1000 to 0 in 1300. The offline tests were not run on that copy: run them all.**
+
+1. **Read the board's parameters in one place, the parameters first and the count last.** In `Impl`:
+   ```
+   struct Knobs { bool on = false; float drive = 5.0f, tone = 5.0f, blend = 10.0f, level = 5.0f; };
+   Knobs knobsNow[pedalPlaces];
+   bool boostWanted = false;
+
+   bool readBoard (int expected) noexcept
+   {
+       for (int i = 0; i < pedalPlaces; ++i)
+       {
+           const auto& q = pool[i];
+           knobsNow[i] = { q.on->get(), q.drive->get(), q.tone->get(), q.blend->get(), q.level->get() };
+       }
+
+       boostWanted = boostOn->get();
+       return askedSerial.load (std::memory_order_acquire) == expected;
+   }
+   ```
+   `piece`: `held = ! readBoard (takenSerial);` in place of the load of `askedSerial`, and the Boost's fade takes `boostWanted`. `runStage (Stage&, const Knobs&, int)`, `startStage` and `startKnobs` take their values from `knobsNow`, never from the pool. Nothing on the audio thread calls `get()` on a parameter of the pool or on `boostOn` anywhere else. Why it is enough: if the count read last is still the playing board's, no count-up came before that read, so none of the writes that follow a count-up came before the parameters' reads either.
+2. **A board that was overtaken is not played.** `takeBoard` begins with `if (! readBoard (nextBoard->asked))`: then `exchange->board.outgoing.store (nextBoard, std::memory_order_release); nextBoard = nullptr; return;` with nothing exchanged, nothing snapped and `takenSerial` left alone. The board that plays goes on, held; the later board follows in its own dip. Otherwise it goes on as now, from `knobsNow` and `boostWanted`. In `prepare`: `readBoard (takenSerial)`, every stage started, then `takeBoard()` if one is waiting.
+3. **An announced count is always asked for.** `requestBoard`: `if (! impl->prepared || (wanted == boardAsked && ! evenIfSame && ! announced)) return;`.
+4. **What a file costs: measured over a sixth of a second.** "The band's room", below. `costPercentOf` only.
+5. **`shape()` goes up when the board's order changes** (`applyBoard`: compare `order` before and after), as well as on a name or on what is shown. Needed by P5, whose `board` is in that order.
+6. **Tests.** The hold cannot be held by a one-thread test, and the sanitizer sees nothing in it (every value is an atomic). Keep the review's two-thread check as a third part of `Tests/amp_tsan.cpp` or a small program beside it, built without the sanitizer: the old board with a pedal at Level 10, the board changed a thousand times, the level before `dipsDone()` moves never under 0.9 of steady. And `--test-amp`: a board asked for while another is fading in is not taken with the later one's knobs.
+
+**Asked for, not required (each a few lines):**
+
+- **A last look at what the board hands to Gain.** A pedal's model is looked at for numbers that are not finite, but our own Tone, Blend and Level after it are not, and neither is the Boost. A model whose output is a number beyond about 1e36 can leave the Tone filter or the Boost's low cut holding something that is not a number: every piece after it is then not a number, the amp sound's check makes it silence and counts it, and nothing clears those filters (`clearFilters` runs only when the amp's last look fails, and the amp sound's check has already made the piece silence). It mends only when that pedal is switched off and on, its Tone is at 5, or the board changes. It also hands the amp sound something that is not a number, and an `LSTM` amp sound does not recover from that until it is loaded again. One loop over the piece after the board: if it is not all numbers, make it silence, clear `boostCut` and every stage's `shelf`, count it. The files' check already refuses output that is not numbers, so this needs a file made to do it.
+- **No measuring while the band is recorded or counted in.** `measureUnmeasured` asks `takeRunning` first and tries again four seconds later.
+- **The index says how its costs were measured** (`measured="2"` on `<Amps>` and `<Pedals>`). An index that says anything else has its costs measured again after launch. Without it, a figure once written is never looked at again, however it was made.
+
+**The deviations from the plan, judged:**
+
+| What was built | Verdict |
+|---|---|
+| A `.nam` in `Pedals/` with no entry in the index is left alone: not listed, not played, not deleted (7.1 said it would be listed as a pedal) | **Accepted; the plan was wrong.** A pedal is its file and its look, and without the index there is no look: no name, and above all no list of knobs, so listing it would mean drawing a pedal the engine has to make up. A board that names it shows it as not on this Mac (7.4), and adding the same file again takes it up without copying. What it costs: a player who brought the folder without its index has to find their own copy of the file; Live Room's copy, under a 64-letter name, is not something to send them to. If that ever happens to the band, the cure is for Find the file... to look in `Pedals/` first |
+| A pedal the band does not have (no entry in the index) has every parameter of its place hidden and at rest; its settings are kept as the element they were read from | **Right.** Nothing a phone does can then change settings for a pedal that is not there, and they are written back byte for byte. A pedal the band has but cannot play now (its file gone, or no room) keeps its parameters shown: a phone has a card whose controls do nothing until `board` tells it why (for P5, below) |
+| Costs that are missing are measured by the loader starting four seconds after launch, one file at a time | **Accepted, with the measuring changed (below) and one thing asked for (not during a take).** After the first deploy of a build that keeps costs, every amp sound the band already has is measured once: about a sixth of a second each on a fast core, a few seconds in all, while Superior Drummer and the amps are still loading. That is why the figure must not depend on what the Mac is doing |
+| Moving a pedal along the board does not raise `shape()` | **Right for what phones show today** (cards by place, and a move changes no place). **Not enough for P5:** `board` in `/params` is in the board's order, so a move has to tell the phone. Item 5 above |
+| `Library::setHeaviestForTest` | **Accepted.** A sanitizer build is many times slower and every file would be refused as too heavy. Loader and message thread only, never the audio thread; called by `Tests/amp_tsan.cpp` alone and by no command a phone or a test copy's remote can send. It must stay so: nothing in `Remote.cpp` may reach it |
+| The Boost's switch is held with the pedals'; its Drive and Tight are not | **Accepted.** They mean the same on both boards and are ramped. Through `setState` (a scene, a preset) the Boost's switch too is written before the count goes up, with every other parameter outside the pool, so it reaches the old board some tens of milliseconds before the dip, as the amp's knobs do (accepted in 5a) |
+
+**The usual list (`docs/realtime-rules.md` 8):**
+
+- **Allocation, locks, logging, system calls:** none on the audio thread. Read, and measured: heap calls 0 from the first piece with three pedals of every kind, in blocks of 1 to 4096 and through nine changes of board.
+- **What is shared between threads:** the parameters (atomics, read once a piece); `askedSerial`; the three slots of `Slot<Board>`; `working`; the counts for tests (`dips`, `boards`, `pedalPieces`, relaxed, one writer). `takenSerial`, `held`, `boardDip`, the stages and their models are the audio thread's own, touched elsewhere only in `prepare`, which never runs beside a block (3.4's standing condition; the sanitizer test pauses its audio thread for it, as a host does).
+- **The hand-over:** `exchange` only, acquire and release. The audio thread takes a `Board` only when `outgoing` is empty and it alone fills `outgoing`, so the store at the bottom of the dip never overwrites one. Twenty boards asked for in a second: 14 taken, the last plays bit for bit as a fresh amp given that board, no model left alive.
+- **Freeing:** never on the audio thread. A board's models leave inside the `Board` they came in; `~Board`, `~Impl` and a change of rate free on the loader or where the audio is stopped.
+- **Denormals:** `ScopedNoDenormals` covers the block, the pedals' models and filters included, and a model resting on silence.
+- **Reset and prepare:** `reset` clears the stages' Tone filters with the amp's and the transposer; `prepare` snaps every stage and finishes a change caught half-way; a change of rate frees the board where nothing plays and asks for it again with a new count.
+- **Block sizes:** every ramp and the dip are counted in samples. The exchange happens at the first piece after the fade has reached 0, so a dip is up to 63 samples longer in some blocks than in others. Tone's easing is a step a piece, as the amp's tone knobs.
+- **The footswitch:** 30 ms against the pedal's own input; off and faded, the stage is skipped whole, the model run on silence for 8192 samples and then not at all; on again it starts under the fade with its knobs snapped and its Tone fresh.
+- **Bad numbers:** a model's piece that is not all numbers is replaced by the pedal's input and counted; see "asked for" above for what follows the model.
+- **Latency:** none added, 0 reported.
+
+**The band's room: the decision.**
+
+- **What was found.** `costPercentOf` runs five times 120 pieces and takes the lowest of the five medians. For a light file that is a few milliseconds in all. The loader is a low-priority thread that has been asleep; raised to the fast cores, it takes longer than that to get there and for the core to come up to speed. So the figure depends on what the thread and the Mac were doing in the moment before. Measured by the review, from a low-priority thread woken from sleep, ten to twelve times for each row (percent of a 64-sample piece, lowest to highest):
+
+| File | As built | Sixteen windows of 10 ms, the lowest |
+|---|---|---|
+| A2 at Full | 2.48 to 4.12 (most often 3.8) | 2.41 to 2.49 |
+| A2 at its smaller size, as a pedal plays it | 0.77 to 0.96 | 0.334 to 0.336 |
+| An A1 Nano as a pedal | 1.83 to 2.23 | 0.79 to 0.81 |
+| The same Nano beside four threads playing as an audio thread does | 0.83 to 2.19 | 0.82 to 0.89 |
+| A2 at Full beside those four | 2.89 to 3.37 | 2.45 to 2.49 |
+
+This is what plugin-host saw (2.40 offline against 3.49 in a test copy; one pedal at 0.79 and at 1.56; six amp sounds and 18 small pedals counting 33). The offline test reads low only because its thread is already hot. The "too heavy alone" bar of 12 is judged on the same figure, so a file near it can be refused on one try and taken on the next.
+- **Decided: keep measuring, and measure for long enough.** Each file is measured once, when it is added or first found without a figure, over sixteen windows, each at least 10 ms and at least 32 pieces; a window's figure is its time inside `process` divided by its pieces; **the lowest window is the file's cost**. About a sixth of a second for any file that can be played. The first windows are the warm-up (a separate warm-up changed nothing). The lowest and not the middle, because everything that disturbs a measurement makes it longer and none makes it shorter: the lowest is what the file costs on a fast core with nothing in its way, and it is the same on a quiet Mac and beside a band to within a few percent. The cut-off for a file far beyond anything playable stays: once a quarter of a second has gone and the mean so far is over half of real time, that mean is returned.
+- **Why not the other ways.** *The middle of several runs* does not help: every run of a few milliseconds is cold in the same way. *A quiet thread* cannot be had on a Mac with a band playing through it. *A fixed table by kind and size* would be the same every time by construction and was the fallback, but it needs a formula for each kind Core has and for each new one, it is wrong for a shape nobody tabled, and the measurement turns out to be repeatable to a few percent once it is given time. *A higher limit* would have kept figures that are wrong by a different amount for each file.
+- **The limit stays 30 until P7.** It was worked out in these very units (5a's, a hot fast core). Counted properly: six A2 amp sounds at Full are 14.5; with three two-size pedals each 20.5; with three A1 Nano pedals each 28.9. Offline, six amps counting 30.9 (A2 at Full, three A1 pedals and a cab each) took 34 % of a 64-sample piece on average and 41 % in the slowest piece: a point of the count is a little over a percent of the piece.
+- **A figure, once kept, stays.** It is this Mac's, in the index. It is never measured again by itself (a pedal must not lose its room because the Mac was busy one evening). Deleting a pedal and adding it again measures again; that now gives the same figure to a few percent.
+- **No deploy from a tree that has `c12f89a` until item 4 is in.** The first launch of such a build measures every amp sound the band has and writes the figures into the band's own index for good.
+- **What P7 must confirm**, at 64 samples on the band's interface with Superior Drummer playing (the figures in 1, 2, 4 and 5 are the architect's starting values):
+  1. **The figure repeats.** Each of the band's own amp sounds and pedals measured ten times while six players' amps play: highest over lowest no more than 1.1. (A test command that measures again without keeping.)
+  2. **The count is honest.** The time the six amps take in each block against their count: the share of the piece for each point, written down. If it is over 1.5, `bandRoom` comes down in proportion.
+  3. **No late block in ten minutes at the limit:** boards filled to `bandRoom`, Transpose on for all six (its searches come in lumps, 5c), footswitches pressed, a scene that changes every board every few seconds (the loader building eighteen pedals beside the audio), and a file added every half minute (a sixth of a second flat out on a fast core at the highest priority, beside the audio thread).
+  4. **The slowest block at the limit is under 70 % of the block's time.** The rest is for what macOS does to any thread now and then.
+  5. **`bandRoom` is then eight tenths of the highest count that passes 3 and 4.** If that is under 21 (six A2 at Full and three two-size pedals each), the owner chooses between fewer pedals and amp sounds at Lite.
+
+**For the phones (P5): what a phone may rely on, and what it may not.**
+
+- **`i` names a parameter of the amp, and for the pool that is a place, never a pedal.** The amp's thirty parameters are fixed when it is made; `p1On` to `p3Level` keep their `i` whatever stands on the board.
+- **A place is a pedal's only while that pedal stays on the board in one sitting.** Moving it keeps its place. But settings that bring a board to an amp that does not have those pedals (the app started, a band opened, a preset or scene with other pedals) give out places in the board's order: the same pedal can be `p2` this evening and `p1` tomorrow. **A phone keeps nothing about a pedal by `i` or by place beyond the `shape` it was read under.** What says which pedal a place holds is the group's name in the `/params` of that `shape`, and `board` once it is there.
+- **Cards come in the pool's order** (the Boost, then places 1 to 3), which is not the board's order after a move or a load. The board's order is `board`'s alone.
+- **`shape` goes up whenever `/params` would say anything else:** a name, which parameters are listed, and (item 5 above) the order. On a `/values` whose `shape` is not the list's, the phone draws none of those values, asks for `/params`, and draws again.
+- **`param` should carry the `shape` its list was read under, and the desktop should do nothing when that is not the amp's `shape` now.** Without it, a knob turned on a list that is a moment old lands on whichever pedal now stands in that place. Both sides are on the message thread, so the check is exact. A `param` with no `shape` works as today (every other plugin; older pages).
+- **A hidden parameter is refused, as built** (`param` does nothing for one that is not automatable).
+- **A pedal the band does not have has no card.** One that is passed by for lack of room or because its file has gone has a card whose controls do nothing: `board`'s `state` is what lets a phone say so and grey it. Until `board` is there, that card looks alive.
+- **For a moment `/values` is ahead of the sound.** While a board is being built (tens of milliseconds, more with several in the queue) the parameters are already the new board's and the sound is still the old one's, held. Nothing for a phone to do.
+
+**Accepted, and why:**
+
+- The three in the table above (the Boost's knobs; `setState`'s order; the two dips that need a stalled message thread).
+- **A dip that changes nothing.** With item 2, a board overtaken in the 10 ms of its own fade is handed back at the bottom of the dip and the old board fades in again, then the later board has its own dip. It needs two changes of one board within a build's length.
+- **Loads wait behind the loader's other work.** One thread loads, checks and measures for every amp; a measurement is now a sixth of a second. A scene recalled while a file is being measured waits that long for its sounds. Adding a file is not allowed during a take.
+- **`measureUnmeasured` writes the index once for each file it measures.** A few small writes on the message thread shortly after launch, once in the life of a data folder.
+
+**Not checked:** 64 samples on the band's interface with six amps, full boards and Superior Drummer (P7); a real pedal file, by ear or otherwise; the changes asked for, beyond the hold's test on a copy; the offline tests under the sanitizer (not run again); `Tests/amp_heap.py`, `amp_transpose.py` and `amp_page.py` (not run again: nothing they test was touched); a phone; the installed app.
 
 ## 5e. The Doubler (planned by the architect, 2026-12-12; not built)
 
