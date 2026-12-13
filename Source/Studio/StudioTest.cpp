@@ -18,6 +18,9 @@
       dump <file.json>              where everything is: zoom, scroll, each row and clip with its rectangle in the lanes
       stats <file.json> [reset]     how long drawing has been taking
       do <fit | fitsel | export | settings | newproject | rename | close | selectall | deselect>
+      do zone <mixer|editor|effects|close> [max]    the lower zone, as X, E, D (Shift: max) and closing do
+      do panel <inspector|browser> <on|off>         a side panel
+      mouse zone <down|drag|up|double> <x> <y>      the lower zone (its divider is its top 5 px)
       do select <clip id> ...
       do zoom <pixels per second>   do scroll <sample> <y>   do tool <split|pointer>   do snap <on|off>
       do take <clip id>             choose that take
@@ -136,6 +139,7 @@ private:
         if (name == "headers")   return &view.headers;
         if (name == "piano")     return &view.pianoRoll;
         if (name == "songs")     return &view.songs;
+        if (name == "zone")      return &view.zone;
 
         if (name == "recordband" && view.getParentComponent() != nullptr)
             if (auto* control = view.getParentComponent()->findChildWithID ("recordBand"))
@@ -378,6 +382,11 @@ private:
             else if (verb == "export")       view.showExport();
             else if (verb == "settings")     view.showSettings();
             else if (verb == "mixer")        view.showMixer (true);
+            else if (verb == "zone")         // zone <mixer|editor|effects|close> [max]: as its keys do
+                view.showZone (words[2] == "mixer" ? LowerZone::Tab::mixer : words[2] == "editor" ? LowerZone::Tab::editor
+                                 : words[2] == "effects" ? LowerZone::Tab::effects : LowerZone::Tab::none, words[3] == "max");
+            else if (verb == "panel")        // panel <inspector|browser> <on|off>
+                (words[2] == "browser" ? (void) view.showBrowser (words[3] != "off") : (void) view.showInspector (words[3] != "off"));
             else if (verb == "effects")
             {
                 StringArray rest (words);
@@ -975,6 +984,11 @@ private:
 
         root->setProperty ("rows", rows);
         root->setProperty ("piano", view.pianoRoll.isVisible() ? view.pianoRoll.describe() : var());
+
+        // the frame (step V1): every part describes itself; this only calls them
+        auto* frame = new DynamicObject();
+        view.describeFrame (*frame);
+        root->setProperty ("frame", var (frame));
         return var (root);
     }
 

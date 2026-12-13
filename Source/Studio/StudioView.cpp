@@ -6,6 +6,15 @@ namespace studio
 {
 namespace
 {
+namespace frame   // Design/05-studio.md section 1
+{
+    constexpr int toolbar = look::stage4::toolbarHeight;       // 32: the song tabs, then the transport, in one row
+    constexpr int onePanelBelow = look::stage4::onePanelBelow; // narrower than this, the inspector and the browser take turns
+    constexpr int panelWidth = look::stage4::sidePanelWidth, panelMin = look::stage4::sidePanelMin, panelMax = look::stage4::sidePanelMax;
+    constexpr int panelTitle = ui::controlHeight;              // 22: "Inspector", "Browser"
+    constexpr int transportWanted = 1060;                      // what today's transport bar needs across (until step V2 makes it give way)
+}
+
 constexpr int capHeight = 13;        // the playhead's cap, at the foot of the ruler
 constexpr int playheadWidth = 11;
 
@@ -91,6 +100,39 @@ private:
 };
 
 //==============================================================================
+/** The inner edge of a side panel: dragged, the panel is made wider or narrower (200 to 360 px). */
+class PanelEdge final : public Component
+{
+public:
+    PanelEdge (StudioView& v, bool right)  : view (v), atRight (right)
+    {
+        setMouseCursor (MouseCursor::LeftRightResizeCursor);
+        getProperties().set (ui::helpNameId, atRight ? "Browser" : "Inspector");
+        getProperties().set (ui::helpTextId, "Drag the edge to make it wider or narrower");
+    }
+
+    void mouseDown (const MouseEvent&) override
+    {
+        widthAtDown = atRight ? view.browserWidth : view.inspectorWidth;
+    }
+
+    void mouseDrag (const MouseEvent& e) override
+    {
+        const auto width = jlimit (frame::panelMin, frame::panelMax, widthAtDown + (atRight ? -1 : 1) * e.getDistanceFromDragStartX());
+        (atRight ? view.browserWidth : view.inspectorWidth) = width;
+        view.resized();
+        view.repaint();
+    }
+
+    void mouseUp (const MouseEvent&) override   { view.saveViewSettings(); }
+
+private:
+    StudioView& view;
+    const bool atRight;
+    int widthAtDown = 0;
+};
+
+//==============================================================================
 StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
 {
     setWantsKeyboardFocus (true);
@@ -112,28 +154,47 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     look::colourEngine() = &engine;   // (whose settings say how tracks are coloured)
     settingsButton.onClick = [this] { showSettings(); };
 
-    addChildComponent (mixer);
+    // the lower zone and what is in it
+    addAndMakeVisible (zone);
+    zone.onShow = [this] (LowerZone::Tab t, bool maximise) { showZone (t, maximise); };
+    zone.onLayout = [this] { resized(); showPanelTrack(); repaint(); };
+    zone.onChanged = [this] { saveViewSettings(); };
     mixer.onClose = [this] { showMixer (false); };
-    addAndMakeVisible (mixerButton);
-    mixerButton.label = "Mixer";
-    mixerButton.outlined = true;
-    mixerButton.onClick = [this] { showMixer (! mixer.isVisible()); };
-
-    addChildComponent (effects);
-    addChildComponent (effectsButton);
-    effectsButton.label = "Effects";
-    effectsButton.outlined = true;
-    effectsButton.onClick = [this] { showEffects (! effects.isVisible()); };
-    effectsButton.setVisible (effects.available());
     effects.onClose = [this] { showEffects (false); };
-    effects.onHeight = [this] { if (effects.isVisible()) { resized(); showPanelTrack(); } };
+    effects.onHeight = [this, bigger = false] () mutable
+    {
+        // Bigger and Smaller are the panel's own: they win over a height the zone's divider was dragged to
+        if (const auto now = (bool) effects.describe()["bigger"]; std::exchange (bigger, now) != now)
+            zone.resetHeight (LowerZone::Tab::effects);
+
+        if (effects.isVisible()) { resized(); showPanelTrack(); }
+    };
     effects.onOpenOnStage = [this] (int id) { if (onOpenOnStage != nullptr) onOpenOnStage (id); };
     arrange.onTrackClicked = [this] (int id) { trackClicked (id); };
 
     if (effects.available())
         arrange.showEffectInPanel = [this] (int track, int effect) { openEffectInPanel (track, effect); };
 
-    for (auto* b : { &settingsButton, &addButton, &zoomOutButton, &zoomInButton, &zoomFitButton, &shorterButton, &tallerButton })
+    // the side panels
+    addChildComponent (inspector);
+    addChildComponent (browser);
+    inspectorEdge = std::make_unique<PanelEdge> (*this, false);
+    browserEdge = std::make_unique<PanelEdge> (*this, true);
+    addChildComponent (*inspectorEdge);
+    addChildComponent (*browserEdge);
+
+    for (auto* b : { &inspectorKey, &browserKey })
+    {
+        addChildComponent (b);
+        b->label = b == &inspectorKey ? "I" : "B";
+        b->outlined = true;
+    }
+
+    inspectorKey.onClick = [this] { showInspector (false); };
+    browserKey.onClick = [this] { showBrowser (false); };
+
+    for (auto* b : { &settingsButton, &addButton, &zoomOutButton, &zoomInButton, &zoomFitButton, &shorterButton, &tallerButton,
+                     &previousMarker, &addMarker, &nextMarker })
         addAndMakeVisible (b);
 
     shorterButton.iconSize = tallerButton.iconSize = 12.0f;
@@ -142,15 +203,26 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
 
     addButton.label = "Track";
     addButton.outlined = true;
+    addButton.chevron = true;
     addButton.iconSize = 12.0f;
     addButton.onClick = [this] { showAddMenu(); };
 
-    for (auto* b : { &zoomOutButton, &zoomInButton, &zoomFitButton })
+    for (auto* b : { &zoomOutButton, &zoomInButton, &zoomFitButton, &previousMarker, &addMarker, &nextMarker })
         b->iconSize = 12.0f;
 
     zoomOutButton.onClick = [this] { arrange.setZoom (arrange.pixelsPerSecond / 1.5, arrange.viewWidth * 0.5); };
     zoomInButton.onClick = [this] { arrange.setZoom (arrange.pixelsPerSecond * 1.5, arrange.viewWidth * 0.5); };
     zoomFitButton.onClick = [this] { arrange.zoomToSelection(); };
+    previousMarker.onClick = [this] { arrange.jumpToMarker (-1); };
+    nextMarker.onClick = [this] { arrange.jumpToMarker (1); };
+    addMarker.onClick = [this]
+    {
+        if (arrange.locked() || arrange.askName == nullptr)
+            return;
+
+        const auto at = arrange.daw.position();
+        arrange.askName ("New marker", "Marker " + String (arrange.markers().size() + 1), [this, at] (const String& name) { arrange.addMarker (at, name); });
+    };
 
     for (auto* s : { &acrossBar, &downBar })
     {
@@ -160,11 +232,10 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
         s->addListener (this);
     }
 
-    addChildComponent (pianoRoll);
     pianoRoll.onWheel = [this] (const MouseEvent& ev, const MouseWheelDetails& w) { wheel (ev, w, lanes); };
     pianoRoll.onMagnify = [this] (const MouseEvent& ev, float scale) { magnify (ev, scale, lanes); };
-    pianoRoll.onClose = [this] { openPianoRoll (0); };
-    pianoRoll.onActive = [this] { grabKeyboardFocus(); pianoActive = true; };
+    pianoRoll.onClose = [this] { showZone (LowerZone::Tab::none); };
+    pianoRoll.onActive = [this] { grabKeyboardFocus(); pianoActive = true; zone.setActive (true); };
     arrange.openMidiClip = [this] (int id) { openPianoRoll (id); };
 
     emptyState = std::make_unique<StudioEmpty> (arrange);
@@ -180,7 +251,7 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     lanes.onMagnify = [this] (const MouseEvent& ev, float scale) { magnify (ev, scale, lanes); };
 
     arrange.onChange = [this] (int what) { arrangeChanged (what); };
-    arrange.wantFocus = [this] { grabKeyboardFocus(); pianoActive = false; };
+    arrange.wantFocus = [this] { grabKeyboardFocus(); pianoActive = false; zone.setActive (false); };
     arrange.askConfirm = [this] (const String& title, const String& text, const String& okText, std::function<void()> go)
     {
         showSheet (makeConfirmCard (title, text, okText, std::move (go), [this] { closeSheet(); }));
@@ -199,6 +270,7 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     startTimerHz (30);
     headers.rebuild();
     emptyState->setVisible (arrange.rows().empty());
+    loadViewSettings();
 
     testDriver = makeTestDriver (*this);
 }
@@ -220,55 +292,93 @@ StudioView::~StudioView()
 void StudioView::resized()
 {
     auto area = getLocalBounds();
-    songs.setBounds (area.removeFromTop (SongTabs::height));
-    bar.setBounds (area.removeFromTop (look::barHeight));
-    statusArea = area.removeFromBottom (look::statusHeight);
 
-    auto zoom = statusArea.withTrimmedRight (10);
-    zoomInButton.setBounds (zoom.removeFromRight (24).withSizeKeepingCentre (24, 20));
-    zoomOutButton.setBounds (zoom.removeFromRight (24).withSizeKeepingCentre (24, 20));
-    zoomFitButton.setBounds (zoom.removeFromRight (24).withSizeKeepingCentre (24, 20));
-    widthCaption = zoom.removeFromRight (44);
-    tallerButton.setBounds (zoom.removeFromRight (24).withSizeKeepingCentre (24, 20));
-    shorterButton.setBounds (zoom.removeFromRight (24).withSizeKeepingCentre (24, 20));
-    heightCaption = zoom.removeFromRight (48);
-    zoom.removeFromRight (10);
-    mixerButton.setBounds (zoom.removeFromRight (58).withSizeKeepingCentre (58, 18));
+    // ONE TOOLBAR ROW: the song tabs, the transport, then zoom and the settings at the right
+    auto toolbar = area.removeFromTop (frame::toolbar);
+    settingsButton.setBounds (toolbar.removeFromRight (34).withSizeKeepingCentre (26, ui::controlHeight));
+    const auto zoomFits = getWidth() >= frame::onePanelBelow;   // (narrower: the keys and a pinch still zoom)
 
-    if (effectsButton.isVisible())
+    for (auto* b : { &zoomInButton, &zoomFitButton, &zoomOutButton })
     {
-        zoom.removeFromRight (6);
-        effectsButton.setBounds (zoom.removeFromRight (62).withSizeKeepingCentre (62, 18));
+        b->setVisible (zoomFits);
+
+        if (zoomFits)
+            b->setBounds (toolbar.removeFromRight (24).withSizeKeepingCentre (24, ui::controlHeight));
     }
 
-    statusRightEdge = zoom.getRight() - 6;
+    if (zoomFits)
+        toolbar.removeFromRight (6);
 
+    auto songsWanted = 12 + 70;
+
+    for (const auto& name : arrange.daw.songTabs())
+        songsWanted += jlimit (96, 230, GlyphArrangement::getStringWidthInt (ui::strong(), name.isNotEmpty() ? name : String ("Untitled")) + 58) + 2;
+
+    songs.setBounds (toolbar.removeFromLeft (jlimit (150, jmax (150, toolbar.getWidth() - frame::transportWanted), songsWanted)));
+    bar.setBounds (toolbar);
+
+    // THE SIDE PANELS, each with its title bar; in a narrow window only the one opened last
+    const auto showInspectorNow = inspectorShown(), showBrowserNow = browserShown();
+    inspectorArea = showInspectorNow ? area.removeFromLeft (jmin (inspectorWidth, area.getWidth() / 3)) : Rectangle<int>();
+    browserArea = showBrowserNow ? area.removeFromRight (jmin (browserWidth, area.getWidth() / 3)) : Rectangle<int>();
+
+    const auto layPanel = [] (Rectangle<int> panelArea, Component& panel, IconButton& key, PanelEdge& edge, Rectangle<int>& title, bool atRight)
+    {
+        panel.setVisible (! panelArea.isEmpty());
+        key.setVisible (! panelArea.isEmpty());
+        edge.setVisible (! panelArea.isEmpty());
+
+        if (panelArea.isEmpty())
+        {
+            title = {};
+            return;
+        }
+
+        title = panelArea.removeFromTop (frame::panelTitle);
+        key.setBounds (title.withTrimmedRight (6).removeFromRight (18).withSizeKeepingCentre (18, ui::smallHeight));
+        panel.setBounds (panelArea.withTrimmedRight (atRight ? 0 : 1).withTrimmedLeft (atRight ? 1 : 0));
+        edge.setBounds (atRight ? title.getX() - 2 : title.getRight() - 3, title.getY(), 5, panelArea.getBottom() - title.getY());
+    };
+
+    layPanel (inspectorArea, inspector, inspectorKey, *inspectorEdge, inspectorTitle, false);
+    layPanel (browserArea, browser, browserKey, *browserEdge, browserTitle, true);
+
+    // THE MIDDLE COLUMN: the lower zone at the foot, the corner block and the ruler on top, headers and lanes between
+    const auto* window = getTopLevelComponent();
+    const auto windowHeight = window != nullptr ? window->getHeight() : getHeight();
+    zone.setBounds (area.removeFromBottom (zone.heightIn (windowHeight, area.getHeight(), effectsMostIn (area.getHeight()))));
     emptyState->setBounds (area);
-
-    if (mixer.isVisible())       // the song's mixer takes the lower part, under the tracks
-        mixer.setBounds (area.removeFromBottom (jlimit (220, MixerPane::preferredHeight, area.getHeight() * 50 / 100)));
-
-    if (pianoRoll.isVisible())   // the piano roll takes the lower part, under the tracks
-        pianoRoll.setBounds (area.removeFromBottom (jlimit (220, 460, area.getHeight() * 46 / 100)));
-
-    if (effects.isVisible())     // a track's effects, under the tracks: the ruler and that track always keep their room
-    {
-        auto keep = look::rulerHeight + look::scrollBarSize;
-
-        for (auto& row : arrange.rows())
-            if (row.id == effects.trackShown())
-                keep += jmin (row.height, 160);
-
-        auto* window = getTopLevelComponent();
-        effects.setBounds (area.removeFromBottom (effects.heightIn (window != nullptr ? window->getHeight() : getHeight(), jmax (0, area.getHeight() - keep))));
-    }
 
     auto left = area.removeFromLeft (look::headerWidth);
     cornerArea = left.removeFromTop (look::rulerHeight);
-    addButton.setBounds (cornerArea.withTrimmedRight (10).removeFromRight (74).withSizeKeepingCentre (74, 22));
-    settingsButton.setBounds (cornerArea.withTrimmedRight (10 + 74 + 6).removeFromRight (26).withSizeKeepingCentre (26, 22));
-    headers.setBounds (left.withTrimmedBottom (look::scrollBarSize));
+    {
+        // + Track and the count; track height and the markers at the right (two rows once the ruler is tall enough)
+        auto corner = cornerArea.reduced (8, 0);
+        const auto twoRows = corner.getHeight() >= 44;
+        auto top = twoRows ? corner.removeFromTop (corner.getHeight() / 2) : corner;
+        auto markers = twoRows ? corner : Rectangle<int>();
+        addButton.setBounds (top.removeFromLeft (78).withSizeKeepingCentre (78, ui::controlHeight));
+        tallerButton.setBounds (top.removeFromRight (20).withSizeKeepingCentre (20, ui::smallHeight));
+        shorterButton.setBounds (top.removeFromRight (20).withSizeKeepingCentre (20, ui::smallHeight));
 
+        if (! twoRows)
+        {
+            top.removeFromRight (8);
+            markers = top;
+        }
+
+        nextMarker.setBounds (markers.removeFromRight (18).withSizeKeepingCentre (18, ui::smallHeight));
+        addMarker.setBounds (markers.removeFromRight (18).withSizeKeepingCentre (18, ui::smallHeight));
+        previousMarker.setBounds (markers.removeFromRight (18).withSizeKeepingCentre (18, ui::smallHeight));
+        markersCaption = twoRows ? markers : Rectangle<int>();
+
+        if (! twoRows)
+            top.setRight (previousMarker.getX() - 4);
+
+        countArea = top.withTrimmedLeft (8);
+    }
+
+    headers.setBounds (left.withTrimmedBottom (look::scrollBarSize));
     downBar.setBounds (area.removeFromRight (look::scrollBarSize).withTrimmedTop (look::rulerHeight).withTrimmedBottom (look::scrollBarSize));
     acrossBar.setBounds (area.removeFromBottom (look::scrollBarSize));
     timeline.setBounds (area);
@@ -292,25 +402,65 @@ void StudioView::resized()
     movePlayhead();
 }
 
+int StudioView::effectsMostIn (int column) const
+{
+    // the ruler and the track the panel shows always keep their room above it
+    auto keep = look::rulerHeight + look::scrollBarSize;
+
+    for (auto& row : const_cast<Arrange&> (arrange).rows())
+        if (row.id == effects.trackShown())
+            keep += jmin (row.height, 160);
+
+    return jmax (0, column - keep);
+}
+
+int StudioView::trackCount() const
+{
+    auto count = 0;
+
+    for (const auto& track : arrange.project.tree)
+        if (track.hasType (ids::TRACK) && textIn (track, ids::kind) != "folder")
+            ++count;
+
+    return count;
+}
+
 void StudioView::paint (Graphics& g)
 {
     g.fillAll (ui::panel);
 
-    // the corner above the track headers
-    look::drawCaption (g, "Tracks", cornerArea.withTrimmedLeft (14));
+    // the corner above the track headers: the count, and the markers' caption when there is room for it
+    g.setColour (ui::text3);
+    g.setFont (ui::small());
+    const auto count = trackCount();
+    g.drawText (String (count) + (count == 1 ? " track" : " tracks"), countArea, Justification::centredLeft, true);
+
+    if (! markersCaption.isEmpty())
+        g.drawText ("Markers", markersCaption, Justification::centredLeft, true);
+
     g.setColour (Colours::black.withAlpha (0.55f));
     g.fillRect (cornerArea.getX(), cornerArea.getBottom() - 1, cornerArea.getWidth(), 1);
 
-    // the line along the bottom: what was just done (or what undo would take back), and where things stand
-    g.setColour (Colours::black.withAlpha (0.55f));
-    g.fillRect (statusArea.getX(), statusArea.getY(), statusArea.getWidth(), 1);
-    g.setFont (ui::small());
-    g.setColour (drawOwnStatus ? ui::text2 : Colours::transparentBlack);
-    g.drawText (statusLeft, statusArea.withTrimmedLeft (14).withWidth (getWidth() / 2), Justification::centredLeft, true);
-    g.setColour (drawOwnStatus ? ui::text3 : Colours::transparentBlack);
-    g.drawText (statusRight, statusArea.withRight (statusRightEdge).withTrimmedLeft (getWidth() / 2), Justification::centredRight, true);
-    look::drawCaption (g, "Width", widthCaption, Justification::centredRight);
-    look::drawCaption (g, "Height", heightCaption, Justification::centredRight);
+    // the side panels' ground and title bars
+    const auto drawPanel = [&g] (Rectangle<int> panelArea, Rectangle<int> title, const String& name, bool atRight)
+    {
+        if (panelArea.isEmpty())
+            return;
+
+        g.setColour (ui::bg2);
+        g.fillRect (panelArea);
+        g.setColour (ui::bg3);
+        g.fillRect (title);
+        g.setColour (ui::lineDark);
+        g.fillRect (title.getX(), title.getBottom() - 1, title.getWidth(), 1);
+        g.fillRect (atRight ? panelArea.getX() : panelArea.getRight() - 1, panelArea.getY(), 1, panelArea.getHeight());
+        g.setColour (ui::text2);
+        g.setFont (ui::strong());
+        g.drawText (name, title.withTrimmedLeft (10), Justification::centredLeft, true);
+    };
+
+    drawPanel (inspectorArea, inspectorTitle, "Inspector", false);
+    drawPanel (browserArea, browserTitle, "Browser", true);
 }
 
 void StudioView::paintOverChildren (Graphics& g)
@@ -320,8 +470,7 @@ void StudioView::paintOverChildren (Graphics& g)
 
     // a hairline between the headers and the lanes
     g.setColour (Colours::black.withAlpha (0.6f));
-    g.fillRect (look::headerWidth - 1, cornerArea.getY(), 1,
-                (mixer.isVisible() ? mixer.getY() : effects.isVisible() ? effects.getY() : statusArea.getY()) - cornerArea.getY());
+    g.fillRect (cornerArea.getRight() - 1, cornerArea.getY(), 1, zone.getY() - cornerArea.getY());
 
     // tracks but nothing on them yet: say what to do next
     if (const auto hint = hintForEmptyLanes(); hint.isNotEmpty())
@@ -405,7 +554,7 @@ void StudioView::changeListenerCallback (ChangeBroadcaster*)
     {
         emptyState->refresh();
         headers.refresh();
-        repaint (statusArea);
+        repaint (cornerArea);
     }
 }
 
@@ -424,8 +573,8 @@ void StudioView::projectSwitched()
     arrange.liveStart = -1;
     lanes.cancelDrag();
 
-    if (pianoRoll.isVisible())
-        openPianoRoll (0);
+    if (pianoRoll.shownClip() != 0)
+        openPianoRoll (0);   // (the Editor tab stays, with no clip in it)
 
     showEffects (false);
     effects.songChanged();
@@ -461,8 +610,18 @@ void StudioView::arrangeChanged (int what)
         arrange.panelTrack = effects.trackShown();
     }
 
+    if ((what & (Arrange::tracks | Arrange::content | Arrange::selection)) != 0)
+    {
+        if (inspector.isVisible())   inspector.refresh();
+        if (browser.isVisible())     browser.refresh();
+    }
+
+    if ((what & (Arrange::tracks | Arrange::content)) != 0)
+        zone.refresh();
+
     if ((what & Arrange::tracks) != 0)
     {
+        repaint (cornerArea);   // (the count)
         headers.rebuild();
         const auto empty = arrange.rows().empty();
 
@@ -534,6 +693,10 @@ void StudioView::timerCallback()
         mixer.tick();
 
     effects.tick();
+    zone.tick();
+
+    if (inspector.isVisible())   inspector.tick();
+    if (browser.isVisible())     browser.tick();
 
     const auto rolling = arrange.daw.isPlaying() || arrange.daw.isRecording();
 
@@ -571,7 +734,6 @@ void StudioView::timerCallback()
             songs.repaint();   // (the saved light on the open song's tab)
             statusLeft = leftText;
             statusRight = rightText;
-            repaint (statusArea);
 
             if (onStatus != nullptr)
                 onStatus (statusLeft, statusRight);
@@ -637,19 +799,14 @@ void StudioView::frame()
 
 void StudioView::openPianoRoll (int clipId)
 {
-    if (clipId != 0)
-        showEffects (false);
-
-    if (clipId != 0 && mixer.isVisible())   // (they share the lower part of the view)
-    {
-        mixer.setVisible (false);
-        mixerButton.setToggleState (false, dontSendNotification);
-    }
-
-    pianoRoll.setVisible (clipId != 0);
-    pianoActive = clipId != 0;
-    resized();
     pianoRoll.open (clipId);
+
+    if (clipId != 0 && zone.showing() != LowerZone::Tab::editor)
+        showZone (LowerZone::Tab::editor);
+
+    pianoActive = clipId != 0;
+    zone.refresh();   // (no clip: the tab says how to open one)
+    resized();
 
     if (clipId != 0)
         arrange.select ({ clipId });
@@ -789,8 +946,22 @@ bool StudioView::keyPressed (const KeyPress& key)
     if (cmd && letter ('t'))                                         { arrange.splitSelectedAt (arrange.snapped (arrange.daw.position(), true)); return true; }
     if (cmd && letter ('a'))                                         { arrange.selectAll(); return true; }
     if (cmd && letter ('e'))                                         { showExport(); return true; }
-    if (! cmd && ! shift && ! mods.isAltDown() && letter ('x'))      { showMixer (! mixer.isVisible()); return true; }
-    if (! cmd && ! shift && ! mods.isAltDown() && ! mods.isCtrlDown() && letter ('d') && effects.available())   { showEffects (! effects.isVisible()); return true; }
+
+    // the lower zone: X, E, D show or close its tabs, with Shift they maximise and restore (06 section 1)
+    if (! cmd && ! mods.isAltDown() && ! mods.isCtrlDown() && (letter ('x') || letter ('e') || (letter ('d') && effects.available())))
+    {
+        showZone (letter ('x') ? LowerZone::Tab::mixer : letter ('e') ? LowerZone::Tab::editor : LowerZone::Tab::effects, shift);
+        return true;
+    }
+
+    // the side panels: I the inspector, B the browser
+    if (! cmd && ! shift && ! mods.isAltDown() && ! mods.isCtrlDown() && (letter ('i') || letter ('b')))
+    {
+        if (letter ('i'))   showInspector (! inspectorShown());
+        else                showBrowser (! browserShown());
+
+        return true;
+    }
     if (cmd && (code == '=' || code == '+'))                         { zoomInButton.onClick(); return true; }
     if (cmd && code == '-')                                          { zoomOutButton.onClick(); return true; }
     if (key == KeyPress::deleteKey || key == KeyPress::backspaceKey) { arrange.deleteSelected(); return true; }
@@ -800,18 +971,23 @@ bool StudioView::keyPressed (const KeyPress& key)
         if (lanes.cancelDrag())
             return true;
 
+        // one step at a time: the split tool, the selection, a maximised zone, then the zone itself
         if (arrange.splitTool)
         {
             arrange.splitTool = false;
             arrangeChanged (Arrange::view);
         }
-        else if (arrange.selected.empty() && effects.isVisible())
-        {
-            showEffects (false);
-        }
-        else
+        else if (! arrange.selected.empty())
         {
             arrange.select ({});
+        }
+        else if (zone.maximised())
+        {
+            showZone (zone.showing(), true);
+        }
+        else if (zone.isOpen())
+        {
+            showZone (LowerZone::Tab::none);
         }
 
         return true;
@@ -941,37 +1117,70 @@ void StudioView::closeSheet()
 
 void StudioView::showMixer (bool show)
 {
-    if (show == mixer.isVisible())
-        return;
-
-    if (show)
-        showEffects (false);
-
-    if (show && pianoRoll.isVisible())
-        openPianoRoll (0);   // (they share the lower part of the view)
-
-    mixer.setVisible (show);
-    mixerButton.setToggleState (show, dontSendNotification);
-
-    if (show)
-        mixer.refresh();
-
-    resized();
-    repaint();
+    if (show != (zone.showing() == LowerZone::Tab::mixer))
+        showZone (show ? LowerZone::Tab::mixer : LowerZone::Tab::none);
 }
 
 void StudioView::showEffects (bool show)
 {
-    if (show == effects.isVisible() || (show && ! effects.available()))
+    if (show && ! effects.available())
         return;
 
-    if (show)
+    if (show != (zone.showing() == LowerZone::Tab::effects))
+        showZone (show ? LowerZone::Tab::effects : LowerZone::Tab::none);
+}
+
+void StudioView::showZone (LowerZone::Tab tab, bool maximise)
+{
+    using Tab = LowerZone::Tab;
+
+    if (! zone.offers (tab))
+        return;
+
+    const auto was = zone.showing();
+
+    if (maximise && tab != Tab::none)
     {
-        showMixer (false);
+        if (was == tab)   // Shift and the key of the tab that shows: maximise it, or put it back
+        {
+            zone.setMaximised (! zone.maximised());
+            resized();
+            showPanelTrack();
+            repaint();
+            return;
+        }
+    }
+    else if (tab == was)
+    {
+        tab = Tab::none;   // the key of the tab that shows closes the zone
+    }
 
-        if (pianoRoll.isVisible())
-            openPianoRoll (0);
+    // The effects panel's plugin lies over whatever is drawn in its rectangle: it is put away before anything
+    // else takes the zone, and only shown once it is the one there.
+    if (was == Tab::effects && tab != Tab::effects)
+    {
+        effects.setOpen (false);
+        arrange.panelTrack = 0;
+        headers.repaint();
+    }
 
+    if (was == Tab::editor && tab != Tab::editor)
+        pianoActive = false;
+
+    zone.setShowing (tab);
+    zone.setMaximised (maximise && tab != Tab::none);
+
+    if (tab == Tab::mixer)
+        mixer.refresh();
+
+    if (tab == Tab::editor)
+    {
+        pianoRoll.refresh();
+        pianoRoll.setPlayhead (playheadAt);
+    }
+
+    if (tab == Tab::effects)
+    {
         // the track clicked last; else the first with effects, or the first there is
         auto track = lastTrack;
 
@@ -990,16 +1199,17 @@ void StudioView::showEffects (bool show)
         }
 
         effects.showTrack (track);
+        resized();   // (its place has its bounds before it is told it is open)
+        effects.setOpen (true);
+        effects.setOnScreen (isVisible());
+        arrange.panelTrack = effects.trackShown();
+        headers.repaint();
     }
 
-    effects.setOpen (show);
-    effects.setOnScreen (isVisible());
-    effectsButton.setToggleState (show, dontSendNotification);
-    arrange.panelTrack = effects.trackShown();
     resized();
     showPanelTrack();
-    headers.repaint();
     repaint();
+    saveViewSettings();
 }
 
 void StudioView::openEffectInPanel (int trackId, int effectId)
@@ -1049,5 +1259,157 @@ void StudioView::showSettings()
 void StudioView::showExport()
 {
     showSheet (makeExportCard (arrange, [this] { closeSheet(); }));
+}
+
+//==============================================================================
+// THE SIDE PANELS, AND WHAT THE VIEW KEEPS BETWEEN RUNS
+bool StudioView::inspectorShown() const
+{
+    return inspectorOpen && (! browserOpen || ! browserLast || getWidth() >= frame::onePanelBelow);
+}
+
+bool StudioView::browserShown() const
+{
+    return browserOpen && (! inspectorOpen || browserLast || getWidth() >= frame::onePanelBelow);
+}
+
+void StudioView::showInspector (bool show)
+{
+    inspectorOpen = show;
+
+    if (show)
+    {
+        browserLast = false;
+
+        if (getWidth() < frame::onePanelBelow)
+            browserOpen = false;   // (one at a time in a narrow window)
+
+        inspector.refresh();
+    }
+
+    resized();
+    repaint();
+    saveViewSettings();
+}
+
+void StudioView::showBrowser (bool show)
+{
+    browserOpen = show;
+
+    if (show)
+    {
+        browserLast = true;
+
+        if (getWidth() < frame::onePanelBelow)
+            inspectorOpen = false;
+
+        browser.refresh();
+    }
+
+    resized();
+    repaint();
+    saveViewSettings();
+}
+
+void StudioView::loadViewSettings()
+{
+    const ScopedValueSetter<bool> reading (readingView, true);   // (nothing is written back while it is read)
+    const auto xml = parseXML (engine.dataFolder().getChildFile ("studio-view.xml"));
+
+    if (xml == nullptr)
+        return;
+
+    inspectorWidth = jlimit (frame::panelMin, frame::panelMax, xml->getIntAttribute ("inspectorWidth", frame::panelWidth));
+    browserWidth = jlimit (frame::panelMin, frame::panelMax, xml->getIntAttribute ("browserWidth", frame::panelWidth));
+    inspectorOpen = xml->getBoolAttribute ("inspector", false);
+    browserOpen = xml->getBoolAttribute ("browser", false);
+    browserLast = xml->getBoolAttribute ("browserLast", false);
+    zone.readFrom (*xml);
+
+    // The Song mixer and the Editor open again as they were. The Effects tab does not: a plugin's own view is not
+    // made at launch without being asked for; D opens it (its tab is the zone's last one).
+    if (const auto tab = LowerZone::savedTab (*xml); tab == "mixer")   showZone (LowerZone::Tab::mixer);
+    else if (tab == "editor")                                          showZone (LowerZone::Tab::editor);
+}
+
+void StudioView::saveViewSettings() const
+{
+    if (readingView)
+        return;
+
+    XmlElement xml ("StudioView");
+    xml.setAttribute ("inspector", inspectorOpen);
+    xml.setAttribute ("inspectorWidth", inspectorWidth);
+    xml.setAttribute ("browser", browserOpen);
+    xml.setAttribute ("browserWidth", browserWidth);
+    xml.setAttribute ("browserLast", browserLast);
+    zone.writeTo (xml);
+    xml.writeTo (engine.dataFolder().getChildFile ("studio-view.xml"));
+}
+
+void StudioView::describeFrame (DynamicObject& into) const
+{
+    const auto rect = [] (Rectangle<int> r)
+    {
+        auto* o = new DynamicObject();
+        o->setProperty ("x", r.getX());
+        o->setProperty ("y", r.getY());
+        o->setProperty ("w", r.getWidth());
+        o->setProperty ("h", r.getHeight());
+        return var (o);
+    };
+
+    const auto shown = [&rect] (const Component& c) { return c.isVisible() ? rect (c.getBounds()) : var(); };
+    const auto button = [&rect] (const IconButton& b)
+    {
+        auto* o = new DynamicObject();
+        o->setProperty ("name", b.getName());
+        o->setProperty ("help", const_cast<IconButton&> (b).getTooltip());
+        o->setProperty ("visible", b.isVisible());
+        o->setProperty ("rect", rect (b.getBounds()));
+        return var (o);
+    };
+
+    into.setProperty ("size", rect (getLocalBounds()));
+    into.setProperty ("songs", rect (songs.getBounds()));
+    into.setProperty ("transport", rect (bar.getBounds()));
+    into.setProperty ("corner", rect (cornerArea));
+    into.setProperty ("count", String (trackCount()) + (trackCount() == 1 ? " track" : " tracks"));
+    into.setProperty ("headers", rect (headers.getBounds()));
+    into.setProperty ("timeline", rect (timeline.getBounds()));
+    into.setProperty ("ruler", rect (ruler.getBounds() + timeline.getPosition()));
+    into.setProperty ("lanes", rect (lanes.getBounds() + timeline.getPosition()));
+    into.setProperty ("acrossBar", rect (acrossBar.getBounds()));
+    into.setProperty ("downBar", rect (downBar.getBounds()));
+    into.setProperty ("empty", emptyState->isVisible());
+    into.setProperty ("inspectorOpen", inspectorOpen);
+    into.setProperty ("browserOpen", browserOpen);
+    into.setProperty ("inspector", inspectorShown() ? rect (inspectorArea) : var());
+    into.setProperty ("browser", browserShown() ? rect (browserArea) : var());
+    into.setProperty ("inspectorBody", shown (inspector));
+    into.setProperty ("browserBody", shown (browser));
+    into.setProperty ("inspectorWidth", inspectorWidth);
+    into.setProperty ("browserWidth", browserWidth);
+    into.setProperty ("inspectorEdge", shown (*inspectorEdge));
+    into.setProperty ("browserEdge", shown (*browserEdge));
+    into.setProperty ("sheet", sheet != nullptr);
+    Array<var> buttons;
+
+    for (auto* b : { &addButton, &shorterButton, &tallerButton, &previousMarker, &addMarker, &nextMarker, &zoomOutButton, &zoomFitButton, &zoomInButton, &settingsButton })
+        buttons.add (button (*b));
+
+    into.setProperty ("buttons", buttons);
+
+    auto* z = new DynamicObject();
+    zone.describe (*z);
+    into.setProperty ("zone", var (z));
+
+    auto* i = new DynamicObject();
+    inspector.describe (*i);
+    into.setProperty ("inspectorShell", var (i));
+
+    auto* b = new DynamicObject();
+    browser.describe (*b);
+    into.setProperty ("browserShell", var (b));
 }
 }

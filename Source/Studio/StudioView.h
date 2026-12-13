@@ -1,19 +1,30 @@
 #pragma once
 
 #include "TransportBar.h"
-#include "PianoRoll.h"
 #include "SongTabs.h"
-#include "StudioMixer.h"
-#include "EffectsPanel.h"
+#include "LowerZone.h"
+#include "StudioInspector.h"
+#include "StudioBrowser.h"
 #include "Ruler.h"
 #include "Lanes.h"
 #include "TrackHeader.h"
 
 /** The Studio tab: Live Room's arrange view.
 
+    THE FRAME (step V1 of docs/stage4-plan.md; Design/05-studio.md section 1, 06-studio-lower.md section 1)
+      one toolbar row      the song tabs, then the transport, then zoom and the Studio's settings
+      inspector (I)        a side panel at the left, 240 px wide (200 to 360, its right edge dragged)
+      browser (B)          a side panel at the right, the same; under 1300 px only one of the two shows
+      the middle column    the corner block (+ Track, the count, track height, markers) over the headers; the
+                           ruler and lanes; under them the lower zone (LowerZone: Song mixer X, Editor E, Effects D)
+      What is open, how wide and how high is the view's own, kept in <data>/studio-view.xml (never in the song).
+      What was the status line along the bottom is said by the app's help line (onStatus).
+
     HOW IT IS PUT TOGETHER
       SongTabs       a tab for each song the band is recording                                          (SongTabs.*)
       TransportBar   play and record, the read-out, loop, punch, click, count-in, snap   (TransportBar.*)
+      LowerZone      the song's mixer, the piano roll and a track's effects, one at a time              (LowerZone.*)
+      StudioInspector, StudioBrowser   the side panels                       (StudioInspector.*, StudioBrowser.*)
       Ruler          bars and beats, the loop and punch ranges                                          (Ruler.*)
       HeaderList     one TrackHeader per track, down the left                                           (TrackHeader.*)
       Lanes          the clips, and every edit made with the mouse                                      (Lanes.*)
@@ -30,6 +41,7 @@
 namespace studio
 {
 class StudioEmpty;
+class PanelEdge;
 
 class StudioView final : public Component,
                          private ChangeListener,
@@ -63,13 +75,23 @@ public:
     Ruler ruler { arrange };
     Lanes lanes { arrange };
     HeaderList headers { arrange };
-    PianoRoll pianoRoll { arrange };     // the pane under the lanes, while a MIDI clip is open in it
-    void openPianoRoll (int clipId);     // 0 closes it
-    MixerPane mixer { arrange };         // the song's mixer, in the same place (one or the other)
+    LowerZone zone { arrange };          // under the lanes: one of the three below at a time
+    PianoRoll& pianoRoll { zone.pianoRoll };   // the Editor tab, while a MIDI clip is open in it
+    void openPianoRoll (int clipId);     // 0: the editor shows no clip
+    MixerPane& mixer { zone.mixer };     // the Song mixer tab
     void showMixer (bool);
-    EffectsPanel effects { arrange };    // a track's effects, in the same place again
+    EffectsPanel& effects { zone.effects };    // the Effects tab: a track's effects
     void showEffects (bool);             // (nothing where the panel cannot show a plugin)
     void openEffectInPanel (int trackId, int effectId);
+    void showZone (LowerZone::Tab, bool maximise = false);   // as its key does: X, E, D (Shift: maximise); none closes it
+
+    StudioInspector inspector { arrange };
+    StudioBrowser browser { arrange };
+    void showInspector (bool);
+    void showBrowser (bool);
+    bool inspectorShown() const;         // open, and not given way to the browser in a narrow window
+    bool browserShown() const;
+    void describeFrame (DynamicObject&) const;   // where every part of the frame is, for a test copy
     std::function<void (int memberId)> onOpenOnStage;   // a MIDI track's plugin is its player's
     ScrollBar acrossBar { false }, downBar { true };
     int64 shownPosition() const                   { return playheadAt; }
@@ -97,30 +119,41 @@ public:
     /** Adds an empty track: "audio", "midi", "bus", "folder" or "master". */
     void addTrack (const String& kind);
     std::function<void (const String& left, const String& right)> onStatus;   // the app's help line shows these
-    bool drawOwnStatus = true;           // false while the app's help line shows them instead
+    bool drawOwnStatus = true;           // (read by nothing since V1: the Studio has no status line of its own; the help line says it)
 
 private:
     void projectSwitched();
     void showSheet (std::unique_ptr<Component> card);
     String hintForEmptyLanes();
 
-    IconButton settingsButton { "Studio settings", icons::gear(), "Studio settings: how tracks are coloured" },
-               addButton { "Add", icons::plus(), "Record a player, or add an empty track" },
-               zoomOutButton { "Zoom out", icons::minus(), "Zoom out (Cmd and minus, or pinch)" },
-               zoomInButton { "Zoom in", icons::plus(), "Zoom in (Cmd and plus, or pinch)" },
-               zoomFitButton { "Fit", icons::fit(), "Zoom to the selection, or to everything (Z)" },
-               shorterButton { "Shorter", icons::minus(), "Shorter tracks (Alt-Cmd-scroll)" },
-               tallerButton { "Taller", icons::plus(), "Taller tracks (Alt-Cmd-scroll)" },
-               effectsButton { "Effects", {}, "The effects of the track you click: each with its own plugin (D)" },
-               mixerButton { "Mixer", {}, "The song's mixer: a channel strip for every track, bus and the master (X)" };
+    IconButton settingsButton { "Studio settings", icons::gear(), "How tracks are coloured" },
+               addButton { "Add track", icons::plus(), "A player's tracks, an empty track, a folder, a bus" },
+               zoomOutButton { "Zoom out", icons::minus(), "Cmd and minus, or pinch" },
+               zoomInButton { "Zoom in", icons::plus(), "Cmd and plus, or pinch" },
+               zoomFitButton { "Fit", icons::fit(), "The selection, or the whole song. Z" },
+               shorterButton { "Shorter tracks", icons::minus(), "Every track shorter. Alt Cmd scroll" },
+               tallerButton { "Taller tracks", icons::plus(), "Every track taller. Alt Cmd scroll" },
+               previousMarker { "Previous marker", icons::chevronLeft(), "The playhead to the marker before it. ," },
+               addMarker { "Add marker", icons::plus(), "A marker where the playhead is" },
+               nextMarker { "Next marker", icons::chevronRight(), "The playhead to the marker after it. ." },
+               inspectorKey { "Close the inspector", {}, "I" },
+               browserKey { "Close the browser", {}, "B" };
     std::unique_ptr<Playhead> playhead;
     std::unique_ptr<StudioEmpty> emptyState;
     std::unique_ptr<Sheet> sheet;
     std::unique_ptr<VBlankAttachment> vblank;
     std::unique_ptr<Timer> testDriver;   // only in a test copy: see StudioTest.cpp
+    friend class PanelEdge;
 
-    Rectangle<int> cornerArea, statusArea, widthCaption, heightCaption;
-    int statusRightEdge = 0;
+    Rectangle<int> cornerArea, countArea, markersCaption, inspectorTitle, browserTitle, inspectorArea, browserArea;
+    std::unique_ptr<PanelEdge> inspectorEdge, browserEdge;
+    bool inspectorOpen = false, browserOpen = false, browserLast = false;   // (browserLast: of the two, the browser was opened last)
+    int inspectorWidth = look::stage4::sidePanelWidth, browserWidth = look::stage4::sidePanelWidth;
+    bool readingView = false;
+    void loadViewSettings();
+    void saveViewSettings() const;
+    int effectsMostIn (int column) const;   // how high the effects panel may stand with the ruler and its track in sight
+    int trackCount() const;
     String shownFolder;
     int shownOpened = 0;
     int lastTrack = 0;                   // the track clicked last: its header, or a clip on it
