@@ -1509,8 +1509,10 @@ struct Studio::Impl final : private ValueTree::Listener,
         const auto playsMidi = m->type == InstrumentType::drums || m->type == InstrumentType::keys || m->isInstrumentPlugin();
         auto* holder = m->ownerId != 0 ? engine.find (m->ownerId) : m;
         const auto name = (holder != nullptr ? holder->name : m->name) + " - " + engine.instrumentName (*m);
-        // (a band take's tracks are named by the instrument alone: their kind line says the player, "Yash · wet")
-        const auto trackName = forBand ? engine.instrumentName (*m) : name;
+        // (a player's tracks are named by the instrument alone, in the band's folder or not: the header's kind line says
+        //  the player, "Yash · wet", and the mixer's plate adds "· Yash" where two names are the same. The undo step
+        //  keeps the player's name. Files, the journal and recovery go by the player's uid and the file, never this.)
+        const auto trackName = engine.instrumentName (*m);
 
         auto wet = memberTrack (m->uid, "audio", "wet", forBand);
         auto second = playsMidi ? memberTrack (m->uid, "midi", {}, forBand) : memberTrack (m->uid, "audio", "dry", forBand);
@@ -1603,8 +1605,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 there.insert (project.pluginOutOf (track));
 
         auto* holder = m->ownerId != 0 ? engine.find (m->ownerId) : m;
-        const auto inBand = folder.isValid() && folder == bandFolder (false);   // (in the band's folder: the instrument alone, as its other tracks)
-        const auto base = inBand ? engine.instrumentName (*m) : (holder != nullptr ? holder->name : m->name) + " - " + engine.instrumentName (*m);
+        const auto base = engine.instrumentName (*m);   // (the instrument alone, as the player's other tracks)
         auto made = 0;
         auto at = project.tree.indexOf (beside) + 1;
 
