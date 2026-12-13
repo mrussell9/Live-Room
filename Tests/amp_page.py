@@ -10,8 +10,9 @@
 #   4. a cab, dropped; the Cab page (one microphone position, Cab off)
 #   5. knobs move the engine's parameters: drag, Shift-drag, double-click, scroll, keys; the strip's knobs;
 #      the help line's words
-#  5c. the strip: slim meters, red at the top and cleared by a click; the chain and the chooser in the strip, no arrows
-#  5b. Transpose: in the strip between Input level and the Gate, - and +, scroll, keys, the list, double-click to 0,
+#  5c. the strip: slim meters, red at the top and cleared by a click; the chain and the chooser in the strip, no arrows,
+#      on the page's middle within 1 point on all three pages at 1440 and at 1240
+#  5b. Transpose: in the strip between Input level and the Gate (closed-up columns), - and +, scroll, keys, the list, double-click to 0,
 #      the number and words under it, its help line
 #   6. pages: the chain's pictures, Left and Right, 1 2 3, Engine::showPluginPage (pedals, amp, cab), during a take
 #   7. switches: the footswitch (Boost), Gate, Cab
@@ -135,6 +136,15 @@ def until(fn, n=100):
 def sidebar_text():
     s = json.dumps(stage()['screen'])
     return s
+
+def centre_checks(G, size):
+    # the owner, 2026-12-12: the three and the chooser on the page's middle (the gear's) at every window size
+    for w in ('amp', 'cab', 'pedals'):
+        page(G, 'page ' + w); C = dump(G).get('layout', {})
+        keys = ('ampTabCentre', 'tabsCentre') + (('pickerCentre',) if w != 'pedals' else ()) + (('gearCentre',) if w == 'amp' else ())
+        off = {k: round(abs(C.get(k, -99) - C.get('pageCentre', 0)), 2) for k in keys}
+        check('%s, the %s page: the three%s centred on the page\'s middle%s, within 1 point' % (size, w, '' if w == 'pedals' else ' and the chooser', ' (and the gear\'s)' if w == 'amp' else ''), C.get('centred') is True and all(v <= 1.0 for v in off.values()), off)
+    page(G, 'page amp')
 
 def main():
     os.makedirs(OUT, exist_ok=True)
@@ -269,7 +279,8 @@ def main():
         try: return value_of(G, 'Transpose')
         except Exception: return None
     t = tp()
-    check('Transpose is in the strip, between Input level and the Gate (the order the sound goes)', t and (not t.get('inputX') or t['inputX'] < t['x'] < t['gateX']), t)
+    check('Transpose is in the strip, between Input level and the Gate (the order the sound goes), all three at the left', t and t.get('inputX', 0) < t['x'] < t['gateX'] < dump(G)['width'] / 2 < t.get('outputX', 0), t)
+    check('the left group is closed up: 100-point columns, the stepper no wider than its column', t and t['x'] - t['inputX'] == 100 and t['gateX'] - t['x'] == 100 and t.get('width', 999) <= 104, (t.get('inputX'), t.get('x'), t.get('gateX'), t.get('width')))
     check('it starts at 0, read "0" and "as tuned"', t.get('value') == 0 and t.get('number') == '0' and t.get('words') == 'as tuned', (t.get('number'), t.get('words')))
     check('its help says what it does and that it adds a little delay', t.get('helpName') == 'Transpose 0 \u00b7 as tuned' and 'without retuning' in t.get('help', '') and 'milliseconds' in t.get('help', ''), (t.get('helpName'), t.get('help')))
     p0 = tv()
@@ -295,13 +306,12 @@ def main():
     check('the meters are slim (5 points) at the strip\'s two ends', L.get('meterWidth', 99) <= 6 and L['inMeter'][0] < 40 and L['outMeter'][0] > dump(G)['width'] - 40, (L.get('inMeter'), L.get('outMeter')))
     check('Pedals, Amp and Cab stand in the strip, between the left and the right groups', all(t[1] >= 0 and t[1] + t[3] <= L['strip'] and within(t) for t in L.get('tabs', [])), L.get('tabs'))
     check('no arrows between them', L.get('arrows') == 0)
-    for w in ('amp', 'cab'):
-        page(G, 'page ' + w); C = dump(G).get('layout', {})
-        off = {k: round(abs(C.get(k, -99) - C.get('pageCentre', 0)), 2) for k in ('ampTabCentre', 'tabsCentre', 'pickerCentre') + (('gearCentre',) if w == 'amp' else ())}
-        check('1440, the %s page: the three and the chooser centred on the page\'s middle (and the gear\'s), within 1 point' % w, C.get('centred') is True and all(v <= 1.0 for v in off.values()), off)
+    centre_checks(G, '1440')
     page(G, 'page amp'); L = dump(G).get('layout', {})
     check('the chooser stands under them, in the strip', L['chooser'][1] >= max(t[1] + t[3] for t in L['tabs']) and L['chooser'][1] + L['chooser'][3] <= L['strip'] and within(L['chooser']), (L.get('chooser'), L.get('tabs')))
     check('the coaching line is in the strip, under Input level', L['coach'][1] + L['coach'][3] <= L['strip'] and L['coach'][0] + L['coach'][2] <= L['leftGroupRight'], L.get('coach'))
+    check('the coaching line is wide enough for its longer sentence and stops short of the Gate\'s switch', L['coach'][2] >= L.get('coachNeeds', 999) and L['coach'][0] + L['coach'][2] < L['gateSwitch'][0], (L.get('coach'), L.get('coachNeeds'), L.get('gateSwitch')))
+    check('Output level stands as far in from the right edge as Input level from the left', L.get('outputX') == dump(G)['width'] - dump(G)['transpose']['inputX'], (L.get('outputX'), dump(G)['transpose'].get('inputX')))
     check('the picture starts under the strip and its line', L['picture'][1] == L['strip'] + 22, L.get('picture'))
     check('the meters are not red at the start', not L.get('inRed') and not L.get('outRed'))
     for m in ('in', 'out'):
@@ -434,6 +444,7 @@ def main():
         parts = L.get('tabs', []) + ([L['chooser']] if L.get('chooser', [0, 0, 0, 0])[2] else []) + ([L['cabSwitch']] if L.get('cabSwitch', [0, 0, 0, 0])[2] else [])
         say('        1240, %s page: centred on the middle: %s (page middle %s, Amp at %s)' % (w, L.get('centred'), L.get('pageCentre'), L.get('ampTabCentre')))
         check('1240: on the %s page the chain, the chooser (and the Cab switch) fit between the strip\'s groups' % w, all(within(r) and r[1] + r[3] <= L['strip'] for r in parts), (L.get('leftGroupRight'), L.get('rightGroupLeft'), parts))
+    centre_checks(G, '1240')
 
     lr.stop()
 

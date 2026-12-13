@@ -1158,14 +1158,25 @@ public:
     // layout
 
     Rectangle<int> stripArea() const    { return getLocalBounds().removeFromTop (stripHeight); }
-    Rectangle<int> coachArea() const    { return { 40, stripHeight - 22, 300, 16 }; }   // (in the strip, under Input level and Transpose)
+    Rectangle<int> coachArea() const    { return { 40, stripHeight - 22, gateX() - 13 - 6 - 40, 16 }; }   // (in the strip, under Input level and Transpose, short of the Gate's switch)
 
     /** The strip's middle, between the left group (input meter, Input level, Transpose, Gate) and the right group
         (Output level, its meter): the chain and the chooser stand here (the owner, 2026-12-12). */
+    // The strip's two groups (the owner, 2026-12-12): at the left, in the order the sound goes, the input meter, Input
+    // level, Transpose and the Gate, closed up to 100-point columns so that the chain stands on the page's middle at
+    // every window size; at the right Output level and its meter, mirroring Input level and its meter.
+    static constexpr int edgeColumn = 70, columnStep = 100;
+    int inputX() const          { return edgeColumn; }
+    int transposeX() const      { return edgeColumn + columnStep; }
+    int gateX() const           { return transposer != nullptr ? edgeColumn + 2 * columnStep : edgeColumn + columnStep; }
+    int outputX() const         { return getWidth() - edgeColumn; }
+    int leftGroupEnd() const    { return gateX() + 40; }      // (the Gate's read-out's right edge, with a little air)
+    int rightGroupStart() const { return outputX() - 45; }    // (Output level's label's left edge)
+
     Range<int> chainSpan() const
     {
-        const auto left = (transposer != nullptr ? 92 + 280 : 92 + 140) + 45;   // (the Gate column's right edge)
-        const auto right = jmax (left + 200, getWidth() - 92 - 55);
+        const auto left = leftGroupEnd();
+        const auto right = jmax (left + 200, rightGroupStart());
         const auto centre = getWidth() / 2;
 
         // Centred on the page's middle, the gear's middle (the owner, 2026-12-12: "needs to be centered"), when the
@@ -1176,13 +1187,13 @@ public:
             return { centre - half, centre + half };
         }
 
-        return { left, right };   // (too narrow: in the gap between the groups, until the owner decides what gives way)
+        return { left, right };   // (narrower than any window the page is meant for: in the gap, so that nothing overlaps)
     }
 
-    bool chainCentred() const
+    bool chainCentred() const   // (true from 904 points of page: every window the app allows, 1240 x 660 included)
     {
-        const auto left = (transposer != nullptr ? 92 + 280 : 92 + 140) + 45;
-        const auto right = getWidth() - 92 - 55;
+        const auto left = leftGroupEnd();
+        const auto right = rightGroupStart();
         const auto centre = getWidth() / 2;
         return centre - 138 >= left + 4 && centre + 138 <= right - 4;
     }
@@ -2419,15 +2430,16 @@ void Page::layout()
         k->ground = edges.average;
         k->dimmed = k == gateKnob && ! isOn (amp, "gateOn") ? 0.45f : 1.0f;
     };
-    // (in the order the sound goes: Input level, then Transpose, then the Gate: nam-plan 5c section 1)
-    const auto gateX = transposer != nullptr ? 92 + 280 : 92 + 140;
-    column (inputKnob, 92);
+    // (Input level, Transpose and the Gate at the left in the order the sound goes, closed up; Output level at the right,
+    //  as far in from its edge as Input level is from its own: the owner, 2026-12-12)
+    const auto gateX = this->gateX();
+    column (inputKnob, inputX());
     column (gateKnob, gateX);
-    column (outputKnob, strip.getRight() - 92);
+    column (outputKnob, outputX());
 
     if (transposer != nullptr)
     {
-        transposer->setBounds (Rectangle<int> (120, knobSize).withCentre ({ 92 + 140, strip.getY() + 19 + knobSize / 2 }));
+        transposer->setBounds (Rectangle<int> (104, knobSize).withCentre ({ transposeX(), strip.getY() + 19 + knobSize / 2 }));
         transposer->refresh();
     }
 
@@ -2462,8 +2474,14 @@ void Page::layout()
     // (centred: the picker's middle on the page's middle, under Amp's middle, the Cab switch hanging at its right;
     //  not centred (too narrow): the whole row centred in the gap, as before)
     const auto centred = chainCentred();
-    const auto room = c.getWidth() - 8 - 72 - (onCab() && ! centred ? 76 : 0);
-    const auto nameW = jlimit (jmin (160, room), jmax (160, jmin (300, room)), GlyphArrangement::getStringWidthInt (ui::font (14.0f, ui::Weight::bold), nameButton->words) + 60);
+    // (centred: the picker's left half must stay clear of the left group, its right half and the Cab switch clear of
+    //  the right group; not centred: the whole row within the gap)
+    const auto switchW = onCab() ? 76 : 0;
+    const auto room = centred ? jmin (2 * (getWidth() / 2 - leftGroupEnd() - 4), 2 * (rightGroupStart() - 4 - switchW - getWidth() / 2)) - 72
+                              : c.getWidth() - 8 - 72 - switchW;
+    // (below 160 the name takes what room there is, at least 100, and its words shorten)
+    const auto nameW = room < 160 ? jmax (100, room)
+                                  : jlimit (160, jmin (300, room), GlyphArrangement::getStringWidthInt (ui::font (14.0f, ui::Weight::bold), nameButton->words) + 60);
     const auto rowW = nameW + 72 + (onCab() && ! centred ? 76 : 0);
     const auto x0 = c.getCentreX() - rowW / 2;
     previous->setBounds (x0, c.getY(), 32, 32);
@@ -2789,7 +2807,7 @@ void Page::paintStrip (Graphics& g)
     meter (inMeter.getBounds(), inLevel, inHold, true, nowMs < inRedUntil, false);
     meter (outMeter.getBounds(), outLevel, outHold, false, nowMs < outRedUntil, false);
 
-    if (const auto coach = coachWords(); coach.isNotEmpty())
+    if (const auto coach = coachWords(); coach.isNotEmpty())   // (coachArea() is wide enough for the longer one: describe() "coachNeeds")
     {
         g.setColour (readable (warm2, coachArea()));
         g.setFont (ui::small());
@@ -2962,6 +2980,10 @@ var Page::describe() const
         l->setProperty ("chooser", rect (nameButton->isVisible() ? previous->getBounds().getUnion (next->getBounds()) : Rectangle<int>()));
         l->setProperty ("cabSwitch", rect (cabSwitch->isVisible() ? cabSwitch->getBounds() : Rectangle<int>()));
         l->setProperty ("coach", rect (coachArea()));
+        l->setProperty ("coachNeeds", jmax (GlyphArrangement::getStringWidthInt (ui::small(), "Play something: the bar should move."),
+                                            GlyphArrangement::getStringWidthInt (ui::small(), "Play loud: the bar should reach the green.")));
+        l->setProperty ("gateSwitch", rect (gateSwitch->getBounds()));
+        l->setProperty ("outputX", outputKnob != nullptr ? outputKnob->getBounds().getCentreX() : 0);
         l->setProperty ("picture", rect (pictureArea()));
         l->setProperty ("centred", chainCentred());
         l->setProperty ("pageCentre", getWidth() * 0.5);
@@ -2969,8 +2991,8 @@ var Page::describe() const
         l->setProperty ("tabsCentre", (tabs[0]->getBounds().toFloat().getX() + tabs[2]->getBounds().toFloat().getRight()) * 0.5f);
         l->setProperty ("pickerCentre", nameButton->isVisible() ? (previous->getBounds().toFloat().getX() + next->getBounds().toFloat().getRight()) * 0.5f : -1.0f);
         l->setProperty ("gearCentre", placed.area().getCentreX());
-        l->setProperty ("leftGroupRight", chainSpan().getStart());
-        l->setProperty ("rightGroupLeft", chainSpan().getEnd());
+        l->setProperty ("leftGroupRight", leftGroupEnd());
+        l->setProperty ("rightGroupLeft", rightGroupStart());
         o->setProperty ("layout", var (l));
     }
 
@@ -2987,6 +3009,8 @@ var Page::describe() const
         t->setProperty ("left", transposer->getX());
         t->setProperty ("gateX", gateKnob != nullptr ? gateKnob->getBounds().getCentreX() : 0);
         t->setProperty ("inputX", inputKnob != nullptr ? inputKnob->getBounds().getCentreX() : 0);
+        t->setProperty ("outputX", outputKnob != nullptr ? outputKnob->getBounds().getCentreX() : 0);
+        t->setProperty ("width", transposer->getWidth());
         o->setProperty ("transpose", var (t));
     }
 
