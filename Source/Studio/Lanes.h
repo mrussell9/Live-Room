@@ -69,6 +69,9 @@ private:
 
     struct Shown { bool selected = false, hovered = false, ghost = false; Zone hoverZone = Zone::none; };
     void drawGrid (Graphics&, Rectangle<int> area);
+    /** A row with nothing in the chosen band take ("Not in Take n") shows no clips in its main lane, only the words;
+        the other takes stay in its take lanes. */
+    static bool hidesClips (const TrackRow& row)   { return row.notIn.isNotEmpty(); }
     void drawClip (Graphics&, const TrackRow&, const ClipBox&, Rectangle<int>, Shown);
     void drawWave (Graphics&, const ClipBox&, Rectangle<int> body, Colour, Rectangle<int> clipBounds);
     void drawNotes (Graphics&, const ClipBox&, Rectangle<int> body, Colour, Rectangle<int> clipBounds);

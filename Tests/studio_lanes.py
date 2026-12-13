@@ -82,6 +82,7 @@ try:
     notin = [r for r in l['rows'] if r['words'].startswith('Not in Take 2')]
     check('after it, John\'s row says "Not in Take 2" and why', len(notin) >= 1 and ':' in notin[0]['words'], [(r['name'], r['words']) for r in l['rows']])
     check('...no row carries the wash', not any(r['recordingWash'] for r in l['rows']))
+    check('...and that row shows no clips of the other takes, only the words', len(notin) >= 1 and notin[0]['clipsShown'] == 0, notin[:1])
     shot('02-not-in-take-1440')
 
     print('== a track recorded over twice: take lanes')
@@ -97,6 +98,12 @@ try:
     c = max(solo['clips'], key=lambda c: c['w'])
     print('   (overdub clip: %s)' % c)
     check('medium height: a 13 px name strip and handles', c['title'] == 13 and c['handles'], c)
+    run('do deselect', 'mouse lanes move 5 5', 'wait 300')
+    c = next(x for x in row('Solo overdub')['clips'] if x['id'] == c['id'])
+    check('...no takes badge on a clip neither chosen nor under the pointer', not c['badgeShown'], c)
+    click(c['x'] + c['w'] - 20, c['y'] + c['h'] // 2 + 2)   # clear of the gain handle and the badge
+    c = next(x for x in row('Solo overdub')['clips'] if x['id'] == c['id'])
+    check('...chosen, it shows the takes badge', c['badgeShown'], c)
     check('...the takes badge at the bottom left', c['takesBadge'] is not None and c['takesBadge'][0] - c['x'] <= 4 and c['takesBadge'][1] + c['takesBadge'][3] >= c['y'] + c['h'] - 3, c)
     check('...the gain handle at the top centre', c['gainHandle'] is not None and abs(c['gainHandle'][0] + c['gainHandle'][2] // 2 - (c['x'] + c['w'] // 2)) <= 1 and c['gainHandle'][1] <= c['y'] + 16, c)
 

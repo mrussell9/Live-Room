@@ -329,8 +329,7 @@ void PianoRoll::setScroll (int y)
 int64 PianoRoll::gridStep() const
 {
     const auto beat = a.project.samplesPerBeat();
-    return (int64) std::llround (a.grid == Arrange::Grid::bar ? beat * a.project.beatsPerBar() : a.grid == Arrange::Grid::beat ? beat
-                                 : a.grid == Arrange::Grid::half ? beat * 0.5 : beat * 0.25);
+    return (int64) std::llround (beat * a.gridBeats (a.grid));
 }
 
 Rectangle<float> PianoRoll::rectOf (const Note& n) const

@@ -702,7 +702,7 @@ void TransportBar::showGridMenu()
                   a.grid == Arrange::Grid::automatic);
     menu.addSeparator();
 
-    for (const auto g : { Arrange::Grid::bar, Arrange::Grid::beat, Arrange::Grid::half, Arrange::Grid::quarter })
+    for (const auto g : Arrange::gridChoices())
         menu.addItem ((int) g + 1, Arrange::gridName (g), true, g == a.grid);
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (gridButton), [this] (int result)
@@ -761,7 +761,8 @@ void TransportBar::showOverflow()
     { PopupMenu::Item item ("Zoom to fit"); item.itemID = fitItem; item.shortcutKeyDescription = "Shift Z"; menu.addItem (item); }
     { PopupMenu::Item item ("Zoom in"); item.itemID = zoomInItem; item.shortcutKeyDescription = "Cmd ="; menu.addItem (item); }
     menu.addSeparator();
-    menu.addItem (coloursItem, "How tracks are coloured...", onSettings != nullptr);
+    if (onSettings != nullptr)   // (the Studio leaves it unset: the colours are in Settings > Appearance)
+        menu.addItem (coloursItem, "How tracks are coloured...");
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (overflowButton), [this] (int result)
     {
@@ -810,8 +811,18 @@ void TransportBar::refresh()
     const auto gridWords = a.grid == Arrange::Grid::automatic ? "Auto" + dot() + Arrange::gridName (a.gridInForce())
                                                               : Arrange::gridName (a.grid);
 
-    if (std::exchange (gridButton.label, gridWords) != gridWords && onLayoutChanged != nullptr)
-        MessageManager::callAsync ([safe = SafePointer<TransportBar> (this)] { if (safe != nullptr && safe->onLayoutChanged != nullptr) safe->onLayoutChanged(); });
+    // a new label may need a wider button: lay the bar out again (its bounds may not change, so resized() is called here)
+    if (std::exchange (gridButton.label, gridWords) != gridWords)
+        MessageManager::callAsync ([safe = SafePointer<TransportBar> (this)]
+        {
+            if (safe == nullptr)
+                return;
+
+            safe->resized();
+
+            if (safe->onLayoutChanged != nullptr)
+                safe->onLayoutChanged();
+        });
 
     // Record take: what it would record now, or what it records
     const auto target = a.daw.recordTarget();
@@ -944,7 +955,7 @@ int TransportBar::layOut (GiveWay g, int width, bool apply)
     divide (true);
     place (snapButton, 24);   x += 4;
     // (wide enough for "Auto · 1/4 beat": the label, the chevron and the button's insets)
-    place (gridButton, jlimit (84, 136, GlyphArrangement::getStringWidthInt (ui::strong(), gridButton.label) + 18 + 12 + 8));   x += 4;
+    place (gridButton, jlimit (84, 176, GlyphArrangement::getStringWidthInt (ui::strong(), gridButton.label) + 18 + 12 + 8));   x += 4;
     place (followButton, 24);
 
     placeRight (overflowButton, 22);   right -= 4;

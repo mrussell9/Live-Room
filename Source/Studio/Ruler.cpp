@@ -83,14 +83,48 @@ void Ruler::paintBars (Graphics& g, Rectangle<int> clip)
         g.drawText (text, x + 4, row.getY() + 5, width + 2, row.getHeight() - 5, Justification::centredLeft, false);
         drawnText.push_back ({ text, { x + 4, row.getY() + 5, width, row.getHeight() - 5 } });
 
-        // the beats' ticks between, when there is room
+        // the beats' ticks between, when there is room, and "5.2", "5.3" where a beat is wide enough for its number;
+        // then the grid's lines below the beat, shorter and fainter the finer they are
         if (step == 1 && pixelsPerBeat >= 8.0)
+        {
+            const auto beatFont = ui::font (10.0f);
+            const auto labels = pixelsPerBeat >= (double) GlyphArrangement::getStringWidthInt (beatFont, String (bar + 1) + ".4") + 14.0
+                                && pixelsPerBeat >= (double) (width + 12);
+
             for (int beat = 1; beat < grid.beatsPerBar; ++beat)
             {
                 const auto bx = roundToInt (a.xOf ((int64) std::llround (((double) bar * grid.beatsPerBar + beat) * grid.samplesPerBeat)));
-                g.setColour (ui::lineCtl);
-                g.fillRect (bx, row.getBottom() - 4, 1, 4);
+                g.setColour (ui::text3.withMultipliedAlpha (0.85f));
+                g.fillRect (bx, row.getBottom() - 5, 1, 5);
+
+                if (labels)
+                {
+                    const auto beatText = String (bar + 1) + "." + String (beat + 1);
+                    const auto beatWidth = GlyphArrangement::getStringWidthInt (beatFont, beatText);
+                    g.setColour (ui::text3);
+                    g.setFont (beatFont);
+                    g.drawText (beatText, bx + 3, row.getY() + 6, beatWidth + 2, row.getHeight() - 6, Justification::centredLeft, false);
+                    drawnText.push_back ({ beatText, { bx + 3, row.getY() + 6, beatWidth, row.getHeight() - 6 } });
+                    g.setFont (font);
+                }
             }
+
+            const auto levels = subdivisionLevels (a, pixelsPerBeat);
+
+            for (int k = 1; k <= levels; ++k)
+            {
+                const auto parts = 1 << k;
+                g.setColour (ui::text3.withMultipliedAlpha (jmax (0.3f, 0.75f - 0.15f * (float) k)));
+
+                for (int beat = 0; beat < grid.beatsPerBar; ++beat)
+                    for (int j = 1; j < parts; j += 2)
+                    {
+                        const auto bx = roundToInt (a.xOf ((int64) std::llround (((double) bar * grid.beatsPerBar + beat + (double) j / parts) * grid.samplesPerBeat)));
+                        const auto tick = jmax (2, 5 - k);   // 4, 3, 2, 2 px under the beat's 5
+                        g.fillRect (bx, row.getBottom() - tick, 1, tick);
+                    }
+            }
+        }
     }
 
     // the loop bar along the top 6 px, a short leg at each end: lit while on, grey while off

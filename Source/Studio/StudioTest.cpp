@@ -474,7 +474,16 @@ private:
             else if (verb == "asktempo")     a.requestTempo (number (2));
             else if (verb == "piano")        view.openPianoRoll ((int) number (2));
             else if (verb == "strength")     view.pianoRoll.strength = number (2) / 100.0;
-            else if (verb == "grid")         { a.grid = words[2] == "auto" ? Arrange::Grid::automatic : words[2] == "bar" ? Arrange::Grid::bar : words[2] == "half" ? Arrange::Grid::half : words[2] == "quarter" ? Arrange::Grid::quarter : Arrange::Grid::beat; a.onChange (Arrange::view); }
+            else if (verb == "grid")         // grid <auto | bar | beat | half | quarter | eighth | sixteenth | n: the menu's nth choice, from 0>
+            {
+                const auto& choices = Arrange::gridChoices();
+                const auto w = words[2];
+                a.grid = w == "auto" ? Arrange::Grid::automatic : w == "bar" ? Arrange::Grid::bar : w == "half" ? Arrange::Grid::half
+                       : w == "quarter" ? Arrange::Grid::quarter : w == "eighth" ? Arrange::Grid::eighth : w == "sixteenth" ? Arrange::Grid::sixteenth
+                       : w.containsOnly ("0123456789") && w.isNotEmpty() && w.getIntValue() < (int) choices.size() ? choices[(size_t) w.getIntValue()]
+                       : Arrange::Grid::beat;
+                a.onChange (Arrange::view);
+            }
             else if (verb == "takes")        a.showTakes ((int) number (2), words[3] != "off");
             else if (verb == "automation")   a.showAutomation ((int) number (2), words[3] == "pan", words[4] != "off");
             else if (verb == "usetake")      a.useWholeTake ((int) number (2), (int) number (3));

@@ -1,4 +1,5 @@
 #include "Lanes.h"
+#include "Ruler.h"
 
 #include <unordered_set>
 
@@ -188,6 +189,9 @@ void Lanes::paint (Graphics& g)
         {
             const auto isSelected = a.selected.count (box.id) != 0;
 
+            if (hidesClips (row))   // "Not in Take n": the other takes stay in the take lanes, not here
+                break;
+
             if (dragging && isSelected && ! (drag == Drag::move && dragCopy))
                 continue;
 
@@ -271,19 +275,37 @@ void Lanes::drawGrid (Graphics& g, Rectangle<int> area)
     auto bar = jmax ((int64) 0, (int64) std::floor (first / perBar));
     bar -= bar % grid.barStep;
 
+    // the bar strongest, then the beat, then each halving of the beat down to the grid in force, fainter the finer
+    const auto levels = grid.beats && grid.barStep == 1 ? subdivisionLevels (a, grid.samplesPerBeat / a.samplesPerPixel()) : 0;
+    const auto line = [&] (double beats)
+    {
+        g.fillRect (roundToInt (a.xOf ((int64) std::llround (beats * grid.samplesPerBeat))), area.getY(), 1, area.getHeight());
+    };
+
     for (; (double) bar * perBar <= last; bar += grid.barStep)
     {
-        g.setColour (look::gridBar);
-        g.fillRect (roundToInt (a.xOf ((int64) std::llround ((double) bar * perBar))), area.getY(), 1, area.getHeight());
+        const auto barBeat = (double) bar * grid.beatsPerBar;
+
+        for (int k = levels; k >= 1; --k)   // (the finest first, so a coarser line is drawn over it)
+        {
+            const auto parts = 1 << k;
+            g.setColour (gridLineColour (k + 1));
+
+            for (int beat = 0; beat < grid.beatsPerBar; ++beat)
+                for (int j = 1; j < parts; j += 2)
+                    line (barBeat + beat + (double) j / parts);
+        }
 
         if (grid.beats && grid.barStep == 1)
         {
-            g.setColour (look::gridBeat);
+            g.setColour (gridLineColour (1));
 
             for (int beat = 1; beat < grid.beatsPerBar; ++beat)
-                g.fillRect (roundToInt (a.xOf ((int64) std::llround (((double) bar * grid.beatsPerBar + beat) * grid.samplesPerBeat))),
-                            area.getY(), 1, area.getHeight());
+                line (barBeat + beat);
         }
+
+        g.setColour (gridLineColour (0));
+        line (barBeat);
     }
 }
 
@@ -441,7 +463,7 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
         }
     }
 
-    if (! badge.isEmpty())
+    if (! badge.isEmpty() && (shown.hovered || shown.selected))   // like the fade and gain handles (05 section 5)
     {
         const auto lit = shown.hoverZone == Zone::takes;
         g.setColour (ui::bg0.withAlpha (lit ? 0.85f : 0.6f));
@@ -1056,7 +1078,7 @@ Lanes::Hit Lanes::hitAt (Point<int> p)
 
     const auto& row = a.rows()[(size_t) hit.row];
 
-    for (auto it = row.clips.rbegin(); it != row.clips.rend(); ++it)   // later clips are drawn on top
+    for (auto it = row.clips.rbegin(); it != row.clips.rend() && ! hidesClips (row); ++it)   // later clips are drawn on top
     {
         const auto r = rectOf (*it, row);
 
@@ -1765,13 +1787,20 @@ void Lanes::drawRowWords (Graphics& g, const TrackRow& row, Rectangle<int> clipB
     if (! lane.intersects (clipBounds))
         return;
 
-    // at the left of what is in view, over the empty lane, in grey (orange while the take runs)
+    // at the left of what is in view: dim, alone on the empty lane after the take; in orange, on a backing so it
+    // reads over the clips still shown, while the take runs
     const auto font = ui::font (11.0f);
     const auto width = jmin (getWidth() - 16, GlyphArrangement::getStringWidthInt (font, words) + 16);
     const auto box = Rectangle<int> (8, lane.getCentreY() - 9, width, 18);
-    g.setColour (look::lanes.withAlpha (0.85f));
-    g.fillRoundedRectangle (box.toFloat(), 3.0f);
-    g.setColour (a.daw.isRecording() ? ui::warn : ui::text3);
+    const auto empty = hidesClips (row) || row.clips.empty();
+
+    if (! empty)
+    {
+        g.setColour (look::lanes.withAlpha (0.85f));
+        g.fillRoundedRectangle (box.toFloat(), 3.0f);
+    }
+
+    g.setColour (a.daw.isRecording() ? ui::warn : ui::text3.withAlpha (0.8f));
     g.setFont (font);
     g.drawText (words, box.reduced (8, 0), Justification::centredLeft, true);
 }
@@ -1779,7 +1808,7 @@ void Lanes::drawRowWords (Graphics& g, const TrackRow& row, Rectangle<int> clipB
 void Lanes::drawHandovers (Graphics& g, const TrackRow& row, Rectangle<int> clipBounds)
 {
     // where one take hands over to another in what is heard (the automatic crossfade), a small cross on the seam
-    if (row.takes.size() < 2 || row.folder)
+    if (row.takes.size() < 2 || row.folder || hidesClips (row))
         return;
 
     std::vector<const ClipBox*> heard;
@@ -1929,6 +1958,7 @@ var Lanes::describe()
         r->setProperty ("height", row.height);
         r->setProperty ("laneHeight", row.laneHeight);
         r->setProperty ("words", rowWords (row));
+        r->setProperty ("clipsShown", hidesClips (row) ? 0 : (int) row.clips.size());
         r->setProperty ("recordingWash", a.daw.isRecording() && (row.armed || a.liveTakes.count (row.id) != 0));
         Array<var> clips;
 
@@ -1949,6 +1979,7 @@ var Lanes::describe()
             const auto gain = gainBadge (rect), takes = takesBadge (rect, c);
             d->setProperty ("gainHandle", gain.isEmpty() ? var() : var (Array<var> { gain.getX(), gain.getY(), gain.getWidth(), gain.getHeight() }));
             d->setProperty ("takesBadge", takes.isEmpty() ? var() : var (Array<var> { takes.getX(), takes.getY(), takes.getWidth(), takes.getHeight() }));
+            d->setProperty ("badgeShown", ! takes.isEmpty() && ! hidesClips (row) && (a.selected.count (c.id) != 0 || hover.clipId == c.id));
             clips.add (var (d));
         }
 
@@ -1975,6 +2006,17 @@ var Lanes::describe()
     o->setProperty ("auditionTrack", a.audition().first);
     o->setProperty ("auditionPass", a.audition().second);
     o->setProperty ("dropRow", dropRow);
+    {
+        const auto grid = a.gridLines();
+        o->setProperty ("gridLevels", grid.beats && grid.barStep == 1 ? subdivisionLevels (a, grid.samplesPerBeat / a.samplesPerPixel()) : 0);
+        o->setProperty ("gridInForce", Arrange::gridName (a.gridInForce()));
+        Array<var> names;
+
+        for (const auto choice : Arrange::gridChoices())
+            names.add (Arrange::gridName (choice));
+
+        o->setProperty ("gridChoices", names);
+    }
     return var (o);
 }
 }

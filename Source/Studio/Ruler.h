@@ -4,6 +4,27 @@
 
 namespace studio
 {
+/** The grid's lines below the beat, drawn the same in the ruler and the lanes: halvings of the beat down to the grid
+    in force (Auto: down to what it has picked at this zoom), each only while its lines stand 6 px apart or more.
+    0: none; 1: the 1/2 beat; 2: the 1/4 beat; and so on. */
+inline int subdivisionLevels (const Arrange& a, double pixelsPerBeat)
+{
+    const auto finest = a.gridBeats (a.gridInForce());
+    int levels = 0;
+
+    for (double step = 0.5; step >= finest - 1.0e-9 && pixelsPerBeat * step >= 6.0 && levels < 6; step *= 0.5)
+        ++levels;
+
+    return levels;
+}
+
+/** A grid line's colour down the lanes, fainter the finer it is: 0 the bar, 1 the beat, 2 the 1/2 beat, 3 the 1/4 ... */
+inline Colour gridLineColour (int level)
+{
+    static constexpr uint8 alpha[] = { 0x28, 0x19, 0x13, 0x0d, 0x09, 0x07, 0x06, 0x06 };
+    return Colours::white.withAlpha (alpha[jlimit (0, 7, level)]);
+}
+
 /** The ruler block (Design/05-studio.md section 3): three rows, each with one job, so nothing hides behind a modifier.
       Bars     20 px  bar numbers and ticks; the loop bar on its top 6 px, with a short leg at each end.
                       Click: the playhead. Drag in empty ruler: draw the loop. Drag an end: resize. Drag the middle:
