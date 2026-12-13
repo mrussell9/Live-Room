@@ -127,6 +127,12 @@ try:
     run('do effects open %d %d' % (track('Lead vocals')['id'], track('Lead vocals')['effects'][0]['id']), 'wait 500'); p = effects()
     check('...an effect open in it: its plugin has the place', p['placeShown'] and p['place']['live'], p['place'])
     shot('05-effects-1440')
+    run('do effects press Bigger', 'wait 500'); f = frame(); p = effects()
+    print('   (Bigger: %s; zone %s, lanes %s, tracks seen %s px)' % (p.get('bigger'), f['zone']['bounds'], f['lanes'], f.get('tracksHeight')))
+    check('Bigger: the tracks keep at least a medium track\'s height (44 px) above the Song master, under the ruler',
+          p.get('bigger') is True and f.get('tracksHeight', 0) >= 44 and f['lanes']['y'] >= 32 + 50, (p.get('bigger'), f.get('tracksHeight'), f['lanes']))
+    shot('05b-effects-bigger-1440')
+    run('do effects press Smaller', 'wait 500')
     key('x'); p = effects()
     check('X while Effects shows: the mixer takes the zone, the plugin is put away first', zone()['tab'] == 'Song mixer' and not p['open'] and not p['place']['effect'], (p['open'], p['place']['effect']))
     key('shift + d'); z = zone(); p = effects()
@@ -182,6 +188,25 @@ try:
     run('size 1440 900', 'wait 700'); key('b'); f = frame()
     check('wide again: B opens the browser beside the inspector', f['inspector'] and f['browser'], (f['inspector'], f['browser']))
     key('x'); shot('09-both-mixer-1440')
+
+    print('== Bigger with many tracks and folders, in a short window (the view lane saw the tracks left 0 px high)')
+    for name in ('Kick', 'Snare', 'Overheads', 'Room mic', 'Keys left', 'Keys right', 'Backing vocals', 'Tambourine'):
+        lr.studio('addTrack', name=name, kind='audio', source='wet', wait=0.2)
+    for folder, inside in (('Drums', ('Kick', 'Snare', 'Overheads', 'Room mic')), ('Keys', ('Keys left', 'Keys right'))):
+        lr.studio('addFolder', name=folder, wait=0.3)
+        for t in inside: lr.studio('setParent', track=track(t)['id'], folder=track(folder)['id'], wait=0.15)
+    print('   (%d tracks)' % len(tracks()))
+    for size, heights in (((1240, 660), 'medium'), ((1240, 660), 'large'), ((1440, 900), 'large')):
+        run('size %d %d' % size, 'do heights %s' % heights, 'wait 600')
+        key('d')
+        if not effects()['open']: key('d')
+        run('do effects open %d %d' % (track('Lead vocals')['id'], track('Lead vocals')['effects'][0]['id']), 'wait 500')
+        if not effects().get('bigger'): run('do effects press Bigger', 'wait 500')
+        f = frame(); p = effects()
+        print('   (%dx%d, %s tracks: Bigger %s, zone %s, lanes %s, tracks seen %s px)' % (size[0], size[1], heights, p.get('bigger'), f['zone']['bounds'], f['lanes'], f.get('tracksHeight')))
+        check('%dx%d, %s tracks, Bigger: at least a medium track seen above the Song master' % (size[0], size[1], heights), p.get('bigger') is True and f.get('tracksHeight', 0) >= 44, f.get('tracksHeight'))
+        shot('10-bigger-%d-%s' % (size[0], heights))
+        run('do effects press Smaller', 'wait 300'); key('d')
 finally:
     lr.stop()
 print('%d failed' % len(fails)); sys.exit(1 if fails else 0)

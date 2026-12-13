@@ -475,13 +475,16 @@ void StudioView::resized()
 
 int StudioView::effectsMostIn (int column) const
 {
-    // the ruler and the track the panel shows always keep their room above it
-    auto keep = look::stage4::rulerBlock + look::scrollBarSize;
+    // the smallest timeline the design gives keeps its room above it, Bigger included: the ruler, one track (the one
+    // the panel shows, at its height up to 160 px; never less than a medium track), the pinned Song master and the
+    // scroll bar. Without the Song master's row counted the tracks were left 0 px high
+    auto track = look::stage4::trackMedium;
 
     for (auto& row : const_cast<Arrange&> (arrange).rows())
         if (row.id == effects.trackShown())
-            keep += jmin (row.height, 160);
+            track = jmax (track, jmin (row.height, 160));
 
+    const auto keep = look::stage4::rulerBlock + track + headers.masterHeight() + look::scrollBarSize;
     return jmax (0, column - keep);
 }
 
@@ -1459,6 +1462,7 @@ void StudioView::describeFrame (DynamicObject& into) const
     into.setProperty ("songMixerOrigin", rect (getLocalArea (&mixer, mixer.getLocalBounds())));
     into.setProperty ("rulerOrigin", rect (timeline.getBounds()));
     into.setProperty ("lanes", rect (lanes.getBounds() + timeline.getPosition()));
+    into.setProperty ("tracksHeight", arrange.viewHeight);   // the lanes less the pinned Song master: where the tracks are seen
     into.setProperty ("acrossBar", rect (acrossBar.getBounds()));
     into.setProperty ("downBar", rect (downBar.getBounds()));
     into.setProperty ("empty", emptyState->isVisible());
