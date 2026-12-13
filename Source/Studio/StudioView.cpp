@@ -177,7 +177,7 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     look::colourEngine() = &engine;   // (whose settings say how tracks are coloured)
 
     // the toolbar (step V2): its panel buttons, its overflow menu, the left-out sign's way to the Stage
-    bar.onSettings = [this] { showSettings(); };
+    // (no bar.onSettings: the track colours live in Settings > Appearance only, Design/06-studio-lower.md section 7)
     bar.onLayoutChanged = [this] { resized(); };
     bar.onOpenOnStage = [this] (int id) { if (onOpenOnStage != nullptr) onOpenOnStage (id); };
     bar.panelOpen = [this] (int which)
@@ -197,6 +197,8 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     zone.onLayout = [this] { resized(); showPanelTrack(); repaint(); };
     zone.onChanged = [this] { saveViewSettings(); };
     mixer.onClose = [this] { showMixer (false); };
+    mixer.onRecordTake = [this] { bar.toggleRecord(); };
+    mixer.onNewTrack = [this] { showAddMenu(); };
     effects.onClose = [this] { showEffects (false); };
     effects.onHeight = [this, bigger = false] () mutable
     {
@@ -1038,12 +1040,11 @@ bool StudioView::keyPressed (const KeyPress& key)
     if (letter ('r'))   { bar.toggleRecord(); return true; }
     if (letter ('l'))   { bar.toggleLoop(); return true; }
     if (letter ('k'))   { bar.toggleClick(); return true; }
-    if (letter ('m'))   { arrange.toggleMuteSelected(); return true; }
     if (letter ('z'))   { if (shift) arrange.zoomToFit(); else arrange.zoomToSelection(); return true; }
 
-    if (letter ('n') || letter ('t') || letter ('f'))
+    if (letter ('n') || letter ('f'))   // (Mute clip is 0 and the Split tool 4, in MainComponent::studioKey)
     {
-        auto& what = letter ('n') ? arrange.snapOn : letter ('t') ? arrange.splitTool : arrange.follow;
+        auto& what = letter ('n') ? arrange.snapOn : arrange.follow;
         what = ! what;
         arrangeChanged (Arrange::view);
         return true;
@@ -1418,6 +1419,8 @@ void StudioView::describeFrame (DynamicObject& into) const
     into.setProperty ("ruler", rect (ruler.getBounds() + timeline.getPosition()));
     into.setProperty ("rulerBlock", ruler.describe());   // (its rects in the timeline's coordinates: add rulerOrigin)
     into.setProperty ("lanesInfo", const_cast<Lanes&> (lanes).describe());   // (in the lanes' own coordinates)
+    into.setProperty ("songMixer", mixer.isShowing() ? const_cast<MixerPane&> (mixer).describe() : var());   // (in its own: add songMixerOrigin)
+    into.setProperty ("songMixerOrigin", rect (getLocalArea (&mixer, mixer.getLocalBounds())));
     into.setProperty ("rulerOrigin", rect (timeline.getBounds()));
     into.setProperty ("lanes", rect (lanes.getBounds() + timeline.getPosition()));
     into.setProperty ("acrossBar", rect (acrossBar.getBounds()));
