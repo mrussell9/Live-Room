@@ -149,7 +149,7 @@ Decisions, with the reasons:
 - **The microphone has steps, not a slide.** A position between two measured ones cannot be made honestly from two files. Three measured positions give three places to snap to. A cab with one file has a fixed microphone and no control.
 - **A separate graphic equaliser page is left out.** Four tone knobs on the amp are enough for the first release.
 - **No delay or reverb in the first release.** This is the real gap beside the Neural DSP plugins, which have both after the amp, and a player's sound is one plugin, so nothing else can add them. They are our own processing, not NAM, and come as two pedals after the cab in a later phase (Phase 8). The owner may want them sooner (section 8).
-- **No pedal as a second NAM model yet.** A captured overdrive before the amp is a second model for that player and doubles their cost. Later, if Phase 0's numbers allow.
+- **No pedal as a second NAM model yet.** A captured overdrive before the amp is a second model for that player and doubles their cost. Later, if Phase 0's numbers allow. **Taken back on 2026-12-12:** the owner asked for players' own pedals; section 5d is the plan, with a limit for each player and a count for the whole band.
 - **No calibration settings.** The NAM plugin has input calibration in dBu. Here the Input meter's good zone and one sentence do that job: "Turn up this input on your audio interface until loud playing reaches the marked zone."
 
 ### 3.2 The room
@@ -226,11 +226,13 @@ Order: 0 first. Then 1, 2, 3 and 4 side by side. 5 needs 1, 3 and 4. 6 and 7 nee
 | **5. The page and the room** | The amp's view built to the spec; `ampItemFor`, `boardItemFor`, `itemForSound`; pedals and amp clicks; **Add an amp sound...** and **Add a cab...** (a file chosen, or dropped on the page) | ux-designer builds the view, plugin-host wires it, qa-tester (`Tests/amp_page.py`, `stage_gear`), beginner-advocate | Trying it in a test copy; then the deploy |
 | **6. Phones** | `amps`, `cabs`, `ampSound`, `cabSound` in the protocol; the phone's amp page | companion-sync, mobile-app, qa-tester | Nothing new |
 | **7. Tidy and prove** | A simulated rehearsal: six players on the built-in amp, drums on Superior Drummer, scenes changed, takes recorded, at 64 samples on the band's interface (with the owner's OK for sound) | qa-tester, architect | The time on the interface |
-| **8. Later, each its own decision** | Delay and reverb pedals after the cab (our own processing). A pedal as a second amp sound. The amp as a Studio track effect, to play a dry track through another amp (studio-features). A graphic equaliser page | as named | Each |
+| **8. Later, each its own decision** | Delay and reverb pedals after the cab (our own processing). A pedal as a second amp sound (now planned: section 5d). The amp as a Studio track effect, to play a dry track through another amp (studio-features). A graphic equaliser page | as named | Each |
 
 **Phases 0 and 1 are built (2026-12-12): section 5a.**
 
 **Transpose (a pitch shifter before the amp, the owner's request of 2026-12-12) is planned and not built: section 5c.**
+
+**Pedals of the band's own (`.nam` files of real pedals on the Pedals page, the owner's request of 2026-12-12) are planned and not built: section 5d.**
 
 Docs when built, not before: `docs/architecture.md` section 6 (the built-in format, the state, the files), `docs/realtime-rules.md` sections 1 and 3 (the amp's block, the loader thread, the three slots), `docs/protocol.md` (the new fields and commands), `docs/glossary.md` (the words).
 
@@ -520,6 +522,335 @@ All in `Tests/`. None makes a sound.
 2. **The delay is small on attacks and larger on ringing low notes** (section 5). That is the nature of doing this without a library and without a long window. If a guitar and a test copy show that it is felt, the answer is `Lmax` and the attack detector, not a different place in the chain.
 3. **Bass:** fine down to a four-string's low E, not a five-string's low B. Say if a five-string matters.
 4. **A transposed wet take is not lined up with its dry take** (about 3 ms on attacks; section 6). Left as heard in the room unless the owner wants otherwise.
+
+## 5d. Pedals of the band's own (planned by the architect, 2026-12-12; not built)
+
+The owner asked for players to add their own pedals to the Pedals page, and said yes to it in these words: "let's make it so that there is an edit button on the pedals page. Once there you will see an outline of a pedal with a + in the middle where you can add a pedal (as well as a way to remove pedals). when you click in the outline you will get the ability to either pick from saved pedal or upload a pedal file. Uploading a file will take you though the process of creating a new pedal which will let the user pick the name (defaulted to the NAM name) Choose some knob types, pedal color, etc."
+
+An added pedal is a `.nam` file made from a real pedal, played before the amp sound. This section is the engine, the data and the limits, written before the ux-designer designs the screens. **Nothing in it is built.** It takes back section 3.1's "No pedal as a second NAM model yet" and phase 8's "A pedal as a second amp sound".
+
+**What the numbers are.** Every cost is 5a's, measured there on a busy Mac with made-up sounds. Nothing was measured for this section, nothing was downloaded, and no real pedal file has been played. Where a figure is a starting value it says so.
+
+**Order of work.** Transpose (5c) is being wired into `Amp.cpp` now (T3). The engine part of this section starts after T3 and its review (T4) are in: both cut the same loop in `Impl::piece` and touch the same lists of settings.
+
+### 1. The decisions in one page
+
+1. **The board.** A player's amp has a board of up to four pedals in a row, left to right in the order the sound passes through them: the Boost and up to **three** added pedals. The board sits where the Boost sits today: after the gate listens, before Gain.
+2. **The Boost is one of the pedals.** It can be moved along the board, taken off and put back (it is always first in the list of saved pedals, marked as built in). A band that never opens Edit has the board it has today, the Boost alone, and the amp is the same bytes as before.
+3. **Room is limited for the whole band, and the engine keeps the count.** Each added pedal costs about what an amp sound costs. The band has one figure for all amp sounds and pedals together (starting value 30 % of a 64-sample piece, 3.3); amp sounds are always played, pedals are played while there is room. A pedal that does not fit is not put on the board, and the page says what to do.
+4. **A pedal file that holds two sizes plays at the smaller one, always** (3.4). That is a fifth of the cost. To be confirmed by the owner's ear.
+5. **Changing the board while playing is the 20 ms dip the amp sound already has.** Everything on a board is built on the loader thread and handed over whole. A footswitch is a 30 ms fade, never a dip.
+6. **The knobs: one fixed rule.** Every added pedal has **Level**. Its maker may add any of **Drive**, **Tone** and **Blend**. Those four are everything, each is real processing of ours around the file, and each has one fixed meaning. No other knob can be put on a pedal and no knob can be given another word (section 5).
+7. **Saved pedals are the band's**, like amp sounds and presets: `<data folder>/Pedals/`, each file under its fingerprint, with the look beside it. A player's board is part of the amp's settings, so it is in the band's file, scenes, kept settings, saved players and presets with no new code path.
+8. **A preset holds the board.** A pedal in front of the amp is part of the sound.
+9. **A pedal that is not on this Mac is passed by, not silence**, as a missing cab is.
+10. **Phones** switch and turn the pedals from the first build through the list they already have. Making, adding and removing pedals is the computer's.
+
+The trades, said plainly. Stability over freedom: a per-player cap and a band-wide count, because one player's pedals must never cost the band a dropout. Simplicity over speed: a change to the board builds every pedal on it again (tens of milliseconds on the loader thread) rather than keeping some and tracking which. Honesty over likeness: a pedal's knobs are ours and few; the real pedal's own knobs were fixed when the file was made.
+
+### 2. Where the pedals sit
+
+`bad numbers out -> input meter -> Input level -> Transpose -> the gate listens -> THE BOARD (the Boost and the added pedals, in the board's order) -> Gain -> amp sound -> the gate closes -> tone -> cab -> Volume, Output level`
+
+- **After the gate listens.** The gate must judge the clean guitar. A compressor or an overdrive in front of it would lift the hiss toward the threshold and make one threshold mean different things with a pedal on and off.
+- **Before the gate closes.** The gate's gain is applied after the amp sound, so it also closes on whatever hiss the pedals add. Nothing new is needed.
+- **Before Gain and the amp sound**, as pedals stand before an amp. A pedal hits the amp harder or softer, and the amp sound answers as the amp would.
+- **The Boost is one stage among the others.** Before an overdrive it drives the pedal and takes the boom out before the pedal clips; after it, it lifts what goes into the amp. Both are what players do with a real boost, and both cost the engine the same. One rule for every pedal on the page (move it, take it off) is also easier for a beginner than one pedal that cannot be touched.
+- **Taking the Boost off** switches it off (`boostOn` to off) and takes it out of the order; its Drive and Tight stay as they were for when it is put back. Put back, it comes back off.
+- **A pedal may be on a board once.**
+- **The takes.** The dry take is tapped before the amp, so it has no pedals in it; the wet take has them. Nothing changes.
+- **With no amp sound chosen** the pedals are heard through the tone controls and the cab, as the Boost is today.
+- **In the code.** After T3, `Impl::piece` has loop A (scrub, meter, Input level), the transposer, and loop B (the gate's listening, the Boost, Gain). Loop B is cut in three: the gate's listening; then the board's stages in order, each over the whole piece; then Gain. The Boost's stage is its present arithmetic, sample for sample, moved into a loop of its own. **With the board as it starts (the Boost alone) the output is the same bytes as before:** the print that 5c 9.2 writes into `--test-amp` must still hold.
+
+### 3. How many
+
+**3.1 What a pedal costs** (5a, the model alone, flat out on one fast core, a piece of 64 samples; a pedal is a model and a few multiplications):
+
+| The file's kind | One pedal | Three |
+|---|---|---|
+| A2, played at its smaller size (3.4) | 0.35 to 0.5 % | about 1.5 % |
+| A2 at Full, if the owner prefers it | 2.6 to 2.8 % | about 8 % |
+| A1 Standard | 3.2 to 5.4 % | 10 to 16 % |
+| A1 Lite, Feather, Nano | 2.6, 1.2, 0.8 to 1.0 % | 8, 4, 3 % |
+
+The pedal's own Level, Drive, Tone and Blend are under a microsecond together (5a: "Gate, tone and levels alone: under 1 us").
+
+**3.2 For each player: three added pedals**, four places with the Boost. Four pedals before the amp is what the amp plugins players know have; four fit the page in one row at the Boost's size (section 10); and the phone's list stays short. The engine has three places for added pedals, fixed when the amp is made (5.3).
+
+**3.3 For the band: one count.**
+
+- **What is counted:** every amp in the band's graph: its amp sound, and every added pedal on its board, **on or off**. A footswitch pressed in the middle of a song must never be the thing that makes the band drop out, so a pedal has its room from the moment it is on the board.
+- **The figure:** each file's cost as measured on this Mac when it was added (`costPercentOf`, the share of a 64-sample piece on a fast core), added up. **The band's limit is 30, a starting value.** Why 30: six A2 amp sounds at Full are about 17, three two-size pedals each for all six players are about 9 more, so a whole band on current files fits with room to spare; and 30 % of the piece for the models leaves 70 % for Superior Drummer, the cabs, the mixes and the slack macOS needs. It is one constant (`amp::Library::bandRoom`), and **it is set for good only by the measurement of step P7** (six amps with pedals up to the limit, 64 samples, the band's interface, Superior Drummer beside them, no late block in ten minutes). 5a's warning stands: nothing has yet been measured at 64 samples on the interface.
+- **Amp sounds are always played.** They are counted, never refused: an instrument without its amp sound is silent. **Pedals are played while there is room.** A band of six on the older, heavier amp sounds (six A1 Standard: 19 to 32) has little or no room for pedals; the page then says to use smaller versions.
+- **Who keeps the count:** `amp::Library` (there is one for the app, and every amp already holds it). Each `amp::Processor` tells it what it plays whenever that changes, and when it goes away. Message thread only. The audio thread knows nothing of it: a pedal that was given no room is simply never built.
+- **Room once given is kept.** A pedal that is playing is not taken away because somebody else changed something. A player who chooses a heavier amp sound may take the band over the limit; that is allowed, and `Library::overFull()` says so for the engine's health line (the words and the place are the ux-designer's).
+- **A pedal with no room:**
+  - *put on by a person* (the page's Edit): the board does not change, and the answer says why. Words to start from: "No room for Green Drive: the band's amp sounds and pedals are at what this computer can play safely. Take a pedal off a board, or use a smaller version of this pedal (often called lite, feather or nano)."
+  - *brought by settings* (a scene, a preset, the band's file, a saved player): the settings are taken whole, the pedal stays on the board, is **passed by**, and is shown so with the same sentence. It is tried again when that player's board is next set, or by a press on the page; never by itself in the middle of a song.
+  - Players are served in the order they ask. Loading a band, that is the band's order, each board from left to right.
+- **A file's cost is kept** in the index (`cost`), measured as the file plays (at the smaller size for a pedal that has two). It is this Mac's figure. A sound with none (added before this, or a folder brought from another Mac without its index) counts as 3 until the loader has measured it, one file at a time, when the app starts. A folder brought from a faster Mac keeps the faster Mac's figures; accepted for now.
+- **Transpose** (5c) costs up to about 2 % for a player using it. Counted as 1 while it is not 0, never refused. To be set from 5c's measurement.
+
+**3.4 A file that is too heavy, and smaller versions.**
+
+- **The checks on arrival are the amp sound's, unchanged** (`checkAndCopy`, `loadNam`): readable, mono, made for 48 kHz, a kind that plays without the heap (`kindPlaysLive`: "ConvNet" and any kind not yet measured are refused), output that is numbers, and no more than 12 % alone (`heaviestPercent`). One bar for amp sounds and pedals: one rule, one sentence. Words to start from: "This pedal is too heavy to play live with a whole band. Look for a smaller version of it (often called lite, feather or nano), or choose another."
+- **The smaller-version advice applies to pedals more than to amps.** A pedal is a simpler thing than an amp, small versions of pedal files are common, and it is the amp sound after it that does most of the tone. It is said in both refusals: too heavy alone, and no room in the band.
+- **Two sizes in one file (the A2 kind): the pedal plays at the smaller, always.** Not "the larger when there is room": a pedal must not sound different because another player added one. This is separate from `amp::setQuality`, which stays the one switch for amp sounds. The trade: some of the file's accuracy, not yet heard by anyone, for a fifth of the cost. **For the owner's ear** once a real two-size pedal file is at hand (section 14).
+- **What the file says it is** (its `gear_type`) is read and kept. A file that says it is an amp, or includes a speaker, is not refused as a pedal (the field is often empty or wrong), but the check's answer carries it so the page can ask "This file says it is an amp. Add it to the amp sounds instead?"
+
+### 4. Changing the board while a player plays
+
+Reused whole from 2.5 and 5a: the loader thread, the three slots, the 10 ms down and 10 ms up. What is added:
+
+1. **One more slot in the `Exchange`: `Slot<Board>`.** A `Board` is everything on one board, ready to play: a `Model` for each of the three places (null: empty, missing or without room), and the order of the stages (the Boost and the places, left to right; up to four entries). Built on the loader thread, freed on the loader thread.
+2. **Every change builds the whole board again.** Add, take off, move, another pedal in a place: the message thread asks, the loader reads and sizes every pedal on the new board (`loadNam`, `Reset (48000, 64)` with warming, where it rests, its loudness figure, 4.8) and publishes one `Board`, under the `publishing` mutex, only if no later request has overtaken it. Exactly the amp sound's rule. A pedal that stays is built again too. That costs loader time (5a: 1 to 11 ms to read and up to 8 ms to size a file, so up to about 60 ms for three, more on the slow cores) and nothing else; it buys a hand-over with no "keep the one you have" for the audio thread to get wrong. **Measured in the tests: from the request to the dip, a board of three, target under 100 ms.** If a scene that changes a board proves too slow in a song, the loader may keep the last files' bytes; not before it is measured.
+3. **On the audio thread** (`takeArrivals`, at the start of a block): when the swap is steady, nothing is held, and **nothing more is on its way** (`working` is 0: one more atomic read), it takes what is in `incoming` of the model's slot and of the board's slot, each only if its `outgoing` is empty, and starts one dip. So a preset that brings another amp sound and another board is **one** dip, not two.
+4. **At the bottom of the dip** (`piece`, the swap gain at 0): the amp sound is changed as now; the arrived `Board`'s models and order are exchanged with the ones in use, place by place; each stage's own memory is put where a new stage starts (its fade snapped to its footswitch, its levels snapped, its Tone filter fresh); and the `Board` object, now carrying the old models, goes into `outgoing` for the loader to free. Pointer exchanges and a few stores, bounded by three places. No lock, no allocation, no free. Only `exchange`, as 3.4 of the rules demands of these slots.
+5. **The order is part of the `Board`, never an atomic of its own.** A new order with an old set of pedals, for even one block, is a wrong sound: the order and the models are a pair that must switch on the same sample (`docs/realtime-rules.md` 3.1).
+6. **The footswitch** (4.7) and every knob are parameters, read as atomics once a piece and ramped. They never dip and never load anything.
+7. **On and off is a 30 ms fade** between the pedal's input and its output, `x + mix * (pedal (x) - x)`, as the Boost's. While a pedal is off and its fade has reached 0, its model is not run and the samples are not touched: off is exactly "not there". After the fade reaches 0 the model is run on silence for 8192 more samples (170 ms) and then stopped, so that it is at rest when it is next switched on and comes in under the fade from where a new one starts. (8192 is longer than the published A1 shape looks back, about 4100 samples, worked out from its layers, not measured; plugin-host confirms it for A2.) So **a pedal that is off costs nothing after a fifth of a second**: the count of 3.3 is the worst case, what runs is usually less, and the fanless Mac stays cooler.
+8. **Level.** A pedal's model gets the same evening as an amp sound (`loudnessGainOf`, its own loudness figure against -18 dB), so that two pedals of different makers come out near each other and the pedal's Level knob starts from a known place. A file with no figure plays as it is. Whether -18 dB is right is as unheard for pedals as it is for amp sounds (5a, "Not checked").
+9. **Which way up.** Many pedals turn the signal upside down, and a Blend of such a pedal with the clean signal would cancel. On the loader thread, after warming, 4096 samples of quiet noise (-40 dB) go through the model; if the output goes against the input (their correlation below -0.3, a starting value) the model is marked, and the **clean side of the Blend** is turned over to match. The pedal's own output is never turned over: with Blend at 10 a pedal is the file as it was made.
+10. **Bad numbers.** A piece in which a pedal's output is not finite is replaced by the pedal's input, as if it were off, and counted with the amp's bad blocks. The checks after the amp sound and at the end stay as the net.
+11. **A change of rate** (`prepareToPlay`) drops what is on its way, frees the board there (the audio is stopped) and asks for it again, as for the amp sound.
+12. **Delay: none.** A pedal's model looks only backwards. The amp goes on reporting 0.
+13. **During a take.** A scene or preset that changes the board is a change of settings like an amp preset that brings another amp sound, and is allowed on the same condition (2.8: late blocks measured with six players). **Adding a file is not** (checking and measuring it costs processing), as for amp sounds. The page's Edit is grey during a take ("Not while recording: press Stop first."): nobody rebuilds a board in the middle of a take, and footswitches and knobs still work.
+
+### 5. The knobs
+
+**5.1 The rule.** A file freezes the real pedal's knobs where they stood. Live Room does not draw a control the engine cannot back. So a pedal's knobs are **ours**, around the file, and there are four kinds:
+
+| Knob | What it is | Range, and where it starts | Where it does nothing |
+|---|---|---|---|
+| **Level** (on every pedal) | A level after everything else in the pedal: how loud the pedal is when on, so how hard it hits what comes next | 0 to 10; -12 to +12 dB, linear in dB; starts at 5 | 5: exactly 1 |
+| **Drive** | A level into the file: how hard the guitar hits the pedal. A file answers this as the real pedal answers a hotter or quieter guitar, within about the range it was made at; that is why it stops at 12 dB either way | 0 to 10; -12 to +12 dB; starts at 5 | 5: exactly 1 |
+| **Tone** | Our own filter after the file: a high shelf at 1.5 kHz, darker to the left, brighter to the right. Not the real pedal's tone circuit | 0 to 10; -10 to +10 dB at the ends; starts at 5 | 5: the samples that came in (as the amp's tone knobs at 5) |
+| **Blend** | The pedal's sound mixed with the clean signal that went into it. For a bass that keeps its clean low end under an overdrive, and for a squeezed sound beside the played one | 0 to 10; 0 is all clean, 10 is all pedal; starts at 10 | 10: the pedal alone |
+
+- **Level is always there.** It is the one knob every pedal needs, to set it against the sound with the pedal off. The maker chooses which of the other three the pedal has. A pedal has one to four knobs, shown in this order: Drive, Tone, Blend, Level.
+- **The words are fixed.** A Drive knob may not be relabelled "Fuzz", nor a Level "Volume": the saved pedals are the band's, another player must be able to trust a knob he did not make, and the phone, the help line and the glossary then say one thing. The ux-designer settles the four words and their help lines; the four meanings are this table's. Help lines should say what is true, for instance for Tone: "Brighter or darker, after the pedal. 5 changes nothing."
+- **Ranges and the shelf's frequency are starting values** for plugin-host to move by ear with a real pedal file, writing down what moved. That each knob has a place where it does nothing, and where that place is, are the plan's and may not move (5.4).
+- **Inside one pedal:** `in -> Drive -> the file (its offset taken out, evened: 4.8) -> Tone -> Blend with "in" -> Level -> the footswitch's fade against "in"`.
+- **The stepped knob over several files of one pedal: out for now.** It is the most honest knob of all (the real pedal's own Drive at three settings, each a file), and it is the next step after this. It is left out of the first build because it adds a second dimension to everything here: several files to a pedal in the index, the count, the missing card and Find the file...; a dip at every step, from a phone too; and a maker's flow with several files to name and order. The index is shaped so that it can come (7.1: a pedal's files are a list of one).
+- **Not offered:** a low cut before the file (the Boost's Tight does it: put the Boost in front), a gate (the amp's gate covers the pedals), anything that would need the real pedal's circuit.
+
+**5.2 What the audio thread does for a knob.** Level, Drive and Blend are ramped over 30 ms and advanced on every sample of every piece while the pedal's stage is running, and skipped whole (`skip (n)`) while it is not, as `driveGain` is today. Tone is eased and its coefficients glided as the amp's tone knobs are (5a, item 7). 0 dB is exactly 1 by the rule `trimOf` already is.
+
+**5.3 The parameters: a fixed pool.** A plugin's parameters are fixed when it is made, and a board is not. So the amp is made with parameters for three places, whatever stands in them:
+
+| | |
+|---|---|
+| For each place `n` = 1, 2, 3 | `p<n>On` (a switch, shown as "On"), `p<n>Drive`, `p<n>Tone`, `p<n>Blend`, `p<n>Level` (0 to 10 in hundredths, as every knob of the amp) |
+| Where | In the Pedals group, after the Boost's three. Fifteen more; `input` stays first and `cabOn` last |
+| Groups | The Boost's three move into a group of their own inside Pedals ("Pedals / Boost"; their ids do not change), and each place is a group named after the pedal standing in it ("Pedals / Green Drive"). JUCE lets a group be renamed (`AudioProcessorParameterGroup::setName`), on the message thread |
+| Shown or hidden | A small subclass of the float and the switch parameter answers `isAutomatable()` from a flag the message thread sets. Hidden: every parameter of an empty place, the knobs a pedal does not have, and the Boost's three while it is off the board. The phones' list leaves out what is not automatable and `param` refuses it (`PluginParameters.h`, `Remote.cpp`, both as built), so a phone can never switch on something that is not drawn |
+| A hidden parameter is at rest | When a knob or a place is hidden its parameter is put to where it does nothing (5.1) and its switch to off. The audio thread therefore needs no list of which knobs a pedal has: it reads the parameters |
+| A place is the pedal's while it stays on the board | Moving a pedal along the board changes the order, not its place, so its knobs, its switch and a phone's controls stay with it and nothing has to be copied between parameters while it plays |
+| `shape()` | A number on the amp that goes up whenever a group's name or what is shown changes. The phones ask again for the list when it changes (section 8) |
+
+**5.4 The settings.** The amp's one element gains one child, written **only when the board is not the board every amp starts with** (the Boost alone, no added pedal):
+
+```
+<LiveRoomAmp version="1" amp="..." ... boostOn="1" drive="5.00" tight="3.00" ... cabOn="1">
+  <Board>
+    <Pedal id="(sha-256)" name="Green Drive" on="1" drive="6.50" tone="5.00" level="5.00"/>
+    <Boost/>
+    <Pedal id="(sha-256)" name="Bass Drive" on="0" blend="6.00" level="4.20"/>
+  </Board>
+</LiveRoomAmp>
+```
+
+- Children in the board's order. A pedal by its fingerprint with the name beside it (to name it when it is missing), its switch, and its own knobs only, in the fixed order, with two figures: the same board is the same bytes. The Boost's switch and knobs stay the three attributes they are.
+- **Why only when it is not the starting board:** settings written before this have no `<Board>` and must be the same bytes when written again (scene recall compares bytes). The four conditions `docs/realtime-rules.md` 3.4 sets for `input` bind `<Board>` word for word: `createState` is the only writer; `setState` gives settings with no `<Board>` the starting board, **taking off whatever is on it** (an old scene recalled puts the board back to the Boost alone); **the starting board can never be anything else**; and this is not a general rule.
+- `createState` writes parameters by walking them: it must pass over the fifteen of the pool (they are written inside `<Pedal>`). `setState` reads them from there.
+- **Settings handed back unchanged load nothing** (as now): the board is asked for again only when its pedals or their order differ, or one that was missing has arrived.
+- **A pedal that is not in the library** keeps its place: the attributes read are kept and written back as they were read, so a band's file opened on a Mac without the pedal and saved again loses nothing.
+- **A board without the Boost:** settings whose `<Board>` has no `<Boost/>` leave the Boost off, whatever `boostOn` says.
+- **A pedal whose maker later takes a knob off:** that knob is at rest wherever the pedal is used, and settings that held a value for it read "edited" against their preset. Accepted; the page says before the change where the pedal is in use (section 9).
+
+### 6. The footswitch and the light
+
+- Each added pedal has a switch, `p<n>On`, as the Boost has `boostOn`: an ordinary parameter, so the page, a phone, a scene and a preset all set it the same way, and it can be changed during a take.
+- **A pedal put on the board by a person comes on.** Brought by settings, it is as the settings say.
+- **The light shows the parameter**, not the sound. A pedal that is on but missing or without room has its light dark and its line says why.
+- The chain's Pedals tile reads "Pedals off" when no pedal on the board is on (today: when the Boost is off).
+- No switch for the whole board. Not asked for; a scene does it.
+
+### 7. Saved pedals and their data
+
+**7.1 The library.** `<data folder>/Pedals/<sha-256>.nam` with `index.xml`, beside `Amps` and `Amp presets`, kept by the same `amp::Library` (one loader thread, one `version()`). A folder of its own, so that a pedal's file found without its index is listed as a pedal and not as an amp sound. A file may be both an amp sound and a pedal: two copies, one in each folder, nothing shared.
+
+```
+<Pedals>
+  <Pedal id="(sha-256)" name="Green Drive" colour="3E7D4A" knobs="drive,tone" knobStyle="black" light="green" cost="2.71" gear="pedal">
+    <File id="(sha-256)"/>
+  </Pedal>
+</Pedals>
+```
+
+| What the maker sets | |
+|---|---|
+| **Name** | Starts as the file's own name (the `name` in its metadata, which `loadNam` already reads), else the file's name on disk. Printed on the pedal |
+| **Knobs** | Which of Drive, Tone and Blend it has. Level always |
+| **Colour** | The paint, as a colour (section 10) |
+| **Knob style**, **light colour** | From the short lists the art has (section 10) |
+
+- **The pedal is its file:** its id is the file's fingerprint. The same file is never two pedals ("The band has this pedal already, as Green Drive."), and Find the file... knows the right file by its contents, as for amp sounds.
+- **Everything but the file can be changed later** (name, colour, knobs, style): `Library::updatePedal`. It changes no file and no settings, and every page looks again (`version()`).
+- **Saved pedals are the band's:** every player's page lists them, in the order they were made, the Boost first.
+- **Taking a pedal off a board never deletes it.** Deleting a saved pedal is not in the first build, as Remove from the list is not built for amp sounds; both need the same answer to "who still uses it" (boards, presets, scenes) and should be built together.
+- Pedals' files are the band's data and never enter the repository, as amp sounds (8a).
+
+**7.2 Where a board is kept.** In the amp's settings (5.4), so everywhere a plugin's settings already go, with no new code path: the band's file (`Engine::writeMember`), scenes, the settings an instrument keeps for a plugin it has had (`Member::kept`), saved players, "Put my edited ... back", and the dry take played through the amp again one day. A scene recalled with the same board loads nothing; with another board it is one dip.
+
+**7.3 Presets hold the board.** A preset is the band's and holds the sound: which pedals, their order, their switches and knobs, with the amp sound, the cab and the amp's knobs. Input level, Output level and Transpose stay the player's (`playersOwn` is unchanged). So:
+- A footswitch pressed, a pedal's knob turned, a pedal added, taken off or moved: the preset reads "edited", as the Boost's switch makes it today.
+- A preset saved before this has no board in it: loading it puts the board back to the Boost alone. That is what a preset is.
+- A preset loaded by a player for whom its pedals have no room: the pedals are passed by and shown so (3.3). The preset does not read "edited" for that: the settings are what the preset says.
+- A preset naming a pedal the band does not have: 7.4.
+
+**7.4 A pedal that is not on this Mac** (a band's file brought without its `Pedals` folder).
+- **It is passed by; the instrument is heard without it.** As a missing cab, not as a missing amp sound: a guitar through its amp without one of its pedals is a different sound, not a broken instrument. `status()` gains: "The pedal "Green Drive" is not on this Mac. Playing without it until it is found." It does not make the instrument one of the "to fix" count.
+- It keeps its place on the board, with its name, and its settings are kept untouched (5.4). The page draws it as the empty outline with its name, never as a made-up pedal.
+- **Find the file...** takes the right file by its fingerprint and nothing else. The look is gone with the index: the pedal comes back under its saved name, with the knobs its settings hold, in a plain starting look, and the maker's flow opens on it for the rest.
+- A file that is there and cannot be read: "could not be read", passed by, as for a cab.
+
+### 8. The phones
+
+No new command in the first build. `docs/protocol.md` section 7 has the planned fields.
+
+- **The list a phone already draws works as it is.** A place's parameters appear when a pedal stands in it and go when it leaves (5.3). The page files parameters by group, and a group inside a group becomes a card under its section (`Assets/remote.html`, read, not run): Pedals shows a card "Boost" and a card for each pedal under its name, with On and its knobs. `param` switches and turns them; `/values` carries them.
+- **`shape`, needed before any of this reaches a phone** (companion-sync and mobile-app, a small change): the page asks for the list again only when the plugin or the count of parameters changes. A pedal swapped for another with as many knobs changes neither, and the page would show the new pedal's values under the old one's words. `/values` and `/params` gain `shape` (the amp's `shape()`; 0 for every other plugin), and the page loads the list again when it changes.
+- **`board` in `/params`,** for the phone's own amp page (phase 6): the board in order, each entry with its name, colour, whether it is the Boost, its state (playing, missing, no room) and the parameter numbers of its switch and knobs. Until that page exists the cards are in the order of the places, the Boost first, which after a move is not the board's order. Accepted.
+- **Who may change what.** A pedal's switch and knobs: the player, from their phone, as every parameter of their sound. What is on a board and in what order, and making, changing and saving pedals: the computer only, for now (as "Adding sounds is the computer's", Design/07 A11). A later phone command to put a saved pedal on a board is its own decision.
+
+### 9. What the page must be able to ask and do
+
+The screens are the ux-designer's. The engine gives the page these, all on the message thread:
+
+| The page wants to | The engine gives |
+|---|---|
+| Draw the board | `Processor::board()`: the entries in order; for each, whether it is the Boost, its place, its id and name, its look from the library, its state (playing, loading, not on this Mac, could not be read, no room), and its parameters (the switch, and the knobs it has) |
+| Change the board | `Processor::setBoard (ids in order)` for add, take off and move in one call; the answer says no and why (the board is full; no room in the band, with what it needs and what is free; already on the board). Nothing changes on a no |
+| Know before offering | `Processor::canAdd (id)`, the same answer with nothing done; `Library::room()`: used and limit |
+| List saved pedals | `Library::pedals()`, `findPedal (id)`, `version()` |
+| Check a file a player chose, before the maker's flow | `Library::checkPedal (file, done)`: on the loader thread, nothing copied; the answer has ok or one refusal sentence, the name the file gives itself, what the file says it is, its cost, whether the band has it already and under what name |
+| Save a new pedal | `Library::addPedal (file, look, done)`: checks, copies in under its fingerprint, writes the index |
+| Change a saved pedal | `Library::updatePedal (id, look)`; `Library::pedalUsers (id)`: the players whose boards have it now and the presets that hold it, for the sentence before a knob is taken off |
+| Turn a knob, press a switch | The parameters, as the Boost's today (`setValueNotifyingHost` inside a gesture); `amp::pedalKnobWords (kind, value)` for the help line ("Level 6.5 · +3.6 dB") |
+| Bring back a missing pedal | `Library::addPedal` with the chosen file, refused unless its fingerprint is the missing one; the knobs to start from come from the board entry |
+| Try a pedal without room again | `Processor::tryBoardAgain()` |
+| Grey Edit during a take | `Engine::pluginChangesAllowed()`, as built |
+| Tests | `amp::testCommand` gains `pedalAdd` (file, name, knobs, colour), `board` (ids), `pedalLook`, `bandRoom` (sets the limit, a test copy only); `testDescribe` gains the board, the saved pedals and the room |
+
+**The page may not:** draw an added pedal before the art of section 10 is in the app (the Edit control comes with the art, not before); draw a knob a pedal does not have; show a pedal that is passed by with its light on.
+
+### 10. The pictures: what is rendered and what the page puts together
+
+For the ux-designer and the stage-artist. The owner's rules: gear is photoreal and never a stand-in, and a made pedal must look as good as the Boost.
+
+**The problem.** Today the Boost is painted into the Pedals plate (`pedals.jpg`), with its light and its pressed footswitch as layers and its knobs as a filmstrip. A board is one to four pedals in a row, in any colour, with any name. None of that can be one picture.
+
+**Rendered once by the stage-artist** (Blender, the Pedals plate's light and oak floor):
+
+| Picture | What it is |
+|---|---|
+| **The floor** | The Pedals plate with no pedal on it |
+| **The body, in four layouts** (one, two, three and four knobs) of one enclosure, the Boost's size | Each as layers of the same size: **the metal** (everything that is not paint: jacks, screws, the footswitch up, the light's lens dark, the knobs' shadows on the body; with its own cut-out); **the paint's light** (what a white-painted body sends back, as greys, with the cut-out of the painted area); **the paint's sheen** (its highlights alone, as greys); **the shadow** it casts on the floor; **the light's glow**, rendered white; **the footswitch pressed** |
+| **Knob filmstrips** | 101 frames, the Boost's size, two or three cap styles (the present black one, a cream, a metal). Shared by every pedal |
+| **A table** in `page.json` | For each layout: the knobs' centres and radius, the boxes for the name and for each knob's word, the light's centre, the footswitch's box, the body's foot. For the row: where one, two, three and four pedals stand |
+
+**Put together by the page, each time it draws:**
+
+- The floor; then for each pedal, left to right: its shadow (darkening the floor), its paint, its metal, its knobs at their values, its glow if on, its footswitch pressed while it is held.
+- **The paint:** `the maker's colour x the paint's light + the paint's sheen`. Paint of one colour is exactly that in a render, so the result is what Blender would have rendered in that colour, not a tint laid over a grey pedal: the shading, the knobs' shadows and the white highlights are all right on any colour. (For the stage-artist, in Blender's words: the diffuse passes without their colour, and the glossy passes.) (What it leaves out: the pedal's colour reflected in the floor. Not seen at this size.)
+- **The name and the knobs' words are printed into the colour before the light is applied**, in a light or a dark ink chosen by how bright the paint is. They then sit in the same light and under the same sheen as the paint, and read as print on the pedal, not as text laid over a picture.
+- **The glow** in the maker's light colour (the white glow times the colour).
+- **The empty place** in Edit ("an outline of a pedal with a + in the middle") is the page's own line work, the single-weight outline the owner liked for the chain, at a body's footprint on the floor. It is a control, not gear, so it is drawn, not rendered.
+- **A missing pedal** is that outline with its name.
+- **Small pictures** (the list of saved pedals) are the same layers drawn small. None is rendered per colour.
+
+**Rules for the art:**
+
+- **One camera, straight down, with no perspective** (or a lens so long that it makes no difference), for the floor and every body. The present plate's camera has a lens; a body rendered under it in the middle of the frame is wrong at the row's ends. With no perspective one set of layers is right in every place.
+- **The Boost goes through the same pipeline** (the two-knob layout in its own fixed paint, "Boost" printed by the page), so that it stands in the row exactly as the others. The owner has approved how the Boost looks now: the new one is shown beside the old before anything else is rendered (step P2).
+- No maker's name, logo or recognisable trade dress on the enclosure, as everywhere.
+- **Colours.** The arithmetic is right for any colour. Whether the maker picks from a set of paints tried in this light or any colour at all is for the ux-designer and the owner (section 14).
+- **Size.** Greys compress well: about half a megabyte for a layout's layers and one to one and a half for a knob strip (the Boost's is 1.4 MB), so about 5 MB in all. The stage-artist states the real figure, and the owner approves it, before it goes in. `Assets/amp` is 14 MB today and is not in git.
+- **Until the layers exist, no added pedal is drawn anywhere.**
+
+### 11. The tests
+
+All in `Tests/`, in the manner of the amp's. Pedal files are made by `Tests/amp_models.py`, as the amp sounds are; none is downloaded. None makes a sound, except P7 with the owner's OK.
+
+**`--test-amp` (`Source/AmpTest.cpp`) and `Tests/amp_engine.py`**, the amp whole, offline, a new part:
+
+- **The starting board is the same bytes as before** (5c 9.2's print, at Transpose 0, the Boost off and on).
+- **Each knob, on a pedal that changes nothing** (a "Linear" file of one weight, 1): on, at rest, it is the input; Level and Drive are their dB to a thousandth; Tone leaves 200 Hz alone and moves 8 kHz by its dB at both ends; Blend at 0, 5 and 10. The same with a file that turns the signal over (weight -1): Blend at 5 does not cancel. Every knob thrown end to end under a tone: no step beyond the tone's own.
+- **Order:** two made-up pedals that distort, A then B and B then A, give different prints; so does the Boost before and after a pedal; each the same on every run.
+- **The footswitch** under a tone and under a plucked string: no step larger than the steady sound's own; 30 ms; once off and faded, the output is the same bits as with no pedal; the model is not run after its 8192 samples (a count of pieces run); on again starts from rest.
+- **The board changed under a tone:** a pedal added, taken off, swapped, moved: one dip, as deep and as short as the amp sound's (5a: below half level for 5.4 ms), no step beyond the steady sound's own. An amp sound and a board asked for together: one dip. Twenty requests in a second: the last is what plays, every model built is freed (a count of models alive), the audio thread frees none.
+- **Heap calls on the processing thread: 0**, from the first piece, with three pedals of each kind that plays live, through all of the above, in blocks of 1 to 4096 (the count the test already keeps).
+- **Refused as pedals:** a ConvNet, stereo, 44.1 kHz, output that is not numbers, the made-up heavy shape; each with its sentence.
+- **Room:** with the limit set low, the pedal that does not fit is refused by `setBoard` and passed by when settings bring it; `status()` says so; an amp sound is never refused and `overFull()` then says so; room freed and tried again, it plays; two and six amps on one library count together; an amp taken away gives its room back.
+- **Two sizes:** a pedal from a two-size file is built at the smaller while the amp sound from the same file is at Full; both costs printed.
+- **Settings:** the starting board writes no `<Board>` and old settings come back the same bytes; a board of three there and back byte for byte, order kept; settings without `<Board>` take the pedals off; a hidden knob is at rest and not written; a pedal not in the library keeps its attributes byte for byte, is passed by, and plays once its file is added; a scene with the same board loads nothing (the count of swaps).
+- **Presets:** a preset holds the board; a switch, a knob, a move each read "edited"; an old preset puts the Boost alone back; Put my edited back brings the board back; Input level, Output level and Transpose are left as now.
+- **Parameters:** the fifteen are there; hidden ones are not automatable and at rest; a place's group has the pedal's name; `shape()` goes up on every such change; `input` first, `cabOn` last.
+- **A pedal gone wrong** (output not finite): passed by, counted, the instrument still heard.
+- **44.1 kHz and back:** the board is built again, nothing left alive.
+- **Costs:** one amp with three pedals of each kind, and six such amps, flat out; the time from a board's request to its dip.
+- **The thread sanitizer** on `amp::runOfflineTests` with the board's changes in it (the processing thread against the loader), as the review of `f55fcbb` did.
+
+**`Tests/amp_heap.py`** is about the kinds Core has and does not change: a pedal goes through `loadNam`, the one door, and is refused or played by the same list. It is run again whenever Core's pin moves.
+
+**`Tests/amp_band.py`** (one muted test copy): a pedal made and put on a board by the test commands; `/params` shows its card under its name with its knobs, an empty place shows nothing, `param` presses and turns it, `param` on a hidden parameter does nothing; `shape` changes when a pedal is swapped for one with as many knobs; heard on and off; saved, quit and launched: the same bytes, the same board playing; two scenes with different boards, each way, and the same scene twice loads nothing; during a pretended take; No plugin and back, a saved player, kept settings; a preset from a phone brings its board, "edited", Put my edited settings back; a pedal's file taken away: heard without it, the sentence, found again by its contents; a band take, wet with the pedal and dry without; six amps each with three pedals at the limit: no late block more than without them; `graphLatency` unchanged; `Pedals/index.xml` as written.
+
+**`Tests/amp_page.py`** (the ux-designer's page, with qa-tester): Edit; the outline with its +; a saved pedal picked; a file added through the maker's flow with the name the file gives itself; the paint's pixels are the colour times the light within a few levels, for a dark, a bright and a middle colour; the name printed; knobs where the table says, each turning its own parameter; each pedal's light and footswitch; taking off, moving, the fourth place; a full board offers no outline; "no room" in its words; a missing pedal as the outline with its name and Find the file...; Edit grey during a pretended take; a board put together by a scene while the page is open. Every picture the test writes is looked at.
+
+**`Tests/umc_six_amps.py`** (qa-tester, on the band's interface, with the owner's OK for the time on it; step P7): six amps at 64 samples with Superior Drummer, boards filled to the band's limit, footswitches pressed and a scene that changes boards every few seconds, ten minutes: late blocks, the slowest block. It sets `bandRoom`.
+
+**Not covered by any of it:** how a real pedal file sounds through this, where Level and Tone should sit, and the smaller size against the larger. Those need a real pedal file and the owner's ears (section 14).
+
+### 12. Who builds what, in order
+
+| Step | What | Who |
+|---|---|---|
+| P1 | The design: Edit, the outline, picking a saved pedal, the maker's flow (name, knobs, colour, style, light), a pedal without room, a missing pedal, the words and the glossary. A new part of `Design/07-built-in-amp.md` and its mockup (layout and words only: no stand-in pedal is shown to the owner). Then the beginner-advocate's review | ux-designer, beginner-advocate |
+| P2 | The art's proof, alongside P1: the floor, the two-knob body's layers, the Boost through the new pipeline beside the present one, and one body in three colours with a name printed, put together by a small script as the page will. **The owner sees it and says yes before the other layouts are rendered** | stage-artist, then the owner |
+| P3 | The engine, after 5c's T3 and T4: the library's pedals, the checks, the cost kept, the band's count; the pool of parameters and `shape()`; the settings and presets; the `Board`, its slot, the stages, the one dip; the test commands; `--test-amp`, `amp_engine.py`, `amp_band.py`. Nothing is seen by a player: with no page and no art, only a test command can put a pedal on a board | plugin-host |
+| P4 | The real-time review against `docs/realtime-rules.md` section 8; the docs brought up to date (rules 1, 3 and 3.4; `architecture.md` 6 and 8; this section's "as built") | architect |
+| P5 | `shape` and `board` in `/values` and `/params`, the page asking again on `shape`; `docs/protocol.md`; a test with two phones | companion-sync, mobile-app, qa-tester |
+| P6 | The rest of the art (four layouts, knob styles, the table), then the page: the board, Edit, the maker's flow, the cards; `Tests/amp_page.py`; the beginner-advocate's last pass | stage-artist, ux-designer (plugin-host wires), qa-tester, beginner-advocate |
+| P7 | The band's measurement on the interface; `bandRoom` set from it. Then the deploy, with the owner's yes | qa-tester, architect, the owner |
+
+P1 and P2 can start now. P3 waits for Transpose's T3 and T4. P5 must be in before P6 reaches a phone. P3 alone changes nothing a player can see or hear (the starting board is the same bytes), so it does not hold up a deploy made for something else.
+
+### 13. Not built now
+
+- The stepped knob over several files of one pedal (5.1). The next step.
+- Deleting a saved pedal (7.1).
+- Pedals after the amp (delay, reverb: phase 8, our own processing, not files).
+- A phone putting pedals on and off a board, or making one (section 8).
+- Free words on a knob; any knob beyond the four.
+- More than three added pedals for a player.
+- A pedal at any rate but 48 kHz (the amp plays only there).
+- The amp's pedals in the rooms' pictures: the room goes on showing one generic pedalboard (3.2).
+- Sharing a pedal between bands or Macs other than by copying the data folder.
+
+### 14. For the owner
+
+1. **A real pedal file is needed**, and nobody but the owner can bring one: a `.nam` made from a pedal, ideally one of the newer kind with two sizes and one older, for the listening below and for P6. Nothing is downloaded without a yes.
+2. **Hear the smaller size** (3.4). A two-size pedal file plays at its smaller size, for a fifth of the cost. If that is heard as a loss, pedals play at Full, and a band of six then has room for about five pedals between them, not eighteen.
+3. **Three added pedals for a player, four places with the Boost.** And the band's limit, 30 for now, is set by a measurement on the interface (P7), which needs time on it.
+4. **The Boost can be moved and taken off**, like any pedal. Say if it should stay where it is instead.
+5. **A preset holds the pedals** (7.3), where Input level, Output level and Transpose stay with the player. Say if the board should stay with the player too.
+6. **Four knobs, fixed words:** Level always, and any of Drive, Tone, Blend. A knob that steps between several files of the same pedal at different settings is the next thing after this, not in the first build.
+7. **A pedal whose file is missing is passed by** and the player is heard without it, with a line saying so. Say if it should be silence, as a missing amp sound is.
+8. **Colours:** any colour, or a set of paints tried in the page's light. The pictures work either way.
+9. **The pictures' look and size** (P2, about 5 MB), before the rest is rendered. And that the Pedals plate's camera loses its perspective so that one pedal picture is right in every place.
+10. **Deleting a saved pedal is not in the first build.** Say if it is wanted at once.
+11. **Edit is grey during a take.** Footswitches, knobs, scenes and presets still work.
 
 ## 6. Risks
 
