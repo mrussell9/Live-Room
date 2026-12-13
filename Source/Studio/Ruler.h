@@ -18,12 +18,8 @@ inline int subdivisionLevels (const Arrange& a, double pixelsPerBeat)
     return levels;
 }
 
-/** A grid line's colour down the lanes, fainter the finer it is: 0 the bar, 1 the beat, 2 the 1/2 beat, 3 the 1/4 ... */
-inline Colour gridLineColour (int level)
-{
-    static constexpr uint8 alpha[] = { 0x28, 0x19, 0x13, 0x0d, 0x09, 0x07, 0x06, 0x06 };
-    return Colours::white.withAlpha (alpha[jlimit (0, 7, level)]);
-}
+/** A grid line's colour down the lanes: the scale is StudioLook's (look::gridLine). */
+inline Colour gridLineColour (int level)   { return look::gridLine (level); }
 
 /** The ruler block (Design/05-studio.md section 3): three rows, each with one job, so nothing hides behind a modifier.
       Bars     20 px  bar numbers and ticks; the loop bar on its top 6 px, with a short leg at each end.

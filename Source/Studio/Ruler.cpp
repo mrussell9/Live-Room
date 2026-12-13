@@ -95,7 +95,7 @@ void Ruler::paintBars (Graphics& g, Rectangle<int> clip)
             {
                 const auto bx = roundToInt (a.xOf ((int64) std::llround (((double) bar * grid.beatsPerBar + beat) * grid.samplesPerBeat)));
                 g.setColour (ui::text3.withMultipliedAlpha (0.85f));
-                g.fillRect (bx, row.getBottom() - 5, 1, 5);
+                g.fillRect (bx, row.getBottom() - 6, 1, 6);
 
                 if (labels)
                 {
@@ -114,13 +114,13 @@ void Ruler::paintBars (Graphics& g, Rectangle<int> clip)
             for (int k = 1; k <= levels; ++k)
             {
                 const auto parts = 1 << k;
-                g.setColour (ui::text3.withMultipliedAlpha (jmax (0.3f, 0.75f - 0.15f * (float) k)));
+                g.setColour (ui::text3.withMultipliedAlpha (jmax (0.45f, 0.8f - 0.1f * (float) k)));
 
                 for (int beat = 0; beat < grid.beatsPerBar; ++beat)
                     for (int j = 1; j < parts; j += 2)
                     {
                         const auto bx = roundToInt (a.xOf ((int64) std::llround (((double) bar * grid.beatsPerBar + beat + (double) j / parts) * grid.samplesPerBeat)));
-                        const auto tick = jmax (2, 5 - k);   // 4, 3, 2, 2 px under the beat's 5
+                        const auto tick = look::gridTickHeight (k);   // 4, 3, 2, 2 px under the beat's 6
                         g.fillRect (bx, row.getBottom() - tick, 1, tick);
                     }
             }

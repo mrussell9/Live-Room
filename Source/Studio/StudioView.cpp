@@ -398,6 +398,14 @@ void StudioView::resized()
     const auto* window = getTopLevelComponent();
     const auto windowHeight = window != nullptr ? window->getHeight() : getHeight();
     zone.setBounds (area.removeFromBottom (zone.heightIn (windowHeight, area.getHeight(), effectsMostIn (area.getHeight()))));
+
+    // the zone maximised leaves too little for the ruler and a scroll bar: the timeline gives way whole (nothing of the
+    // corner block is drawn over the zone's tab bar), and comes back when the zone is put back
+    const auto middleShown = area.getHeight() >= look::stage4::rulerBlock + look::scrollBarSize;
+
+    if (! middleShown)
+        area = area.withHeight (0);
+
     emptyState->setBounds (area);
 
     auto left = area.removeFromLeft (headerWidth);
@@ -428,14 +436,22 @@ void StudioView::resized()
             top.setRight (previousMarker.getX() - 4);
 
         countArea = top.withTrimmedLeft (8);
+
+        if (! middleShown)
+        {
+            for (auto* c : std::initializer_list<Component*> { &addButton, &heightsButton, &tallerButton, &shorterButton, &nextMarker, &addMarker, &previousMarker })
+                c->setBounds ({});
+
+            countArea = markersCaption = {};
+        }
     }
 
     headers.setBounds (left.withTrimmedBottom (look::scrollBarSize));
     downBar.setBounds (area.removeFromRight (look::scrollBarSize).withTrimmedTop (look::stage4::rulerBlock).withTrimmedBottom (look::scrollBarSize));
     acrossBar.setBounds (area.removeFromBottom (look::scrollBarSize));
     timeline.setBounds (area);
-    ruler.setBounds (0, 0, area.getWidth(), look::stage4::rulerBlock);
-    lanes.setBounds (0, look::stage4::rulerBlock, area.getWidth(), area.getHeight() - look::stage4::rulerBlock);
+    ruler.setBounds (0, 0, area.getWidth(), jmin (look::stage4::rulerBlock, area.getHeight()));
+    lanes.setBounds (0, look::stage4::rulerBlock, area.getWidth(), jmax (0, area.getHeight() - look::stage4::rulerBlock));
     arrange.viewWidth = lanes.getWidth();
     arrange.viewHeight = lanes.getHeight() - headers.masterHeight();   // (the Song master is pinned under the rows)
     headerEdge->setBounds (headers.getRight() - 2, headers.getY(), 5, headers.getHeight());
@@ -503,7 +519,9 @@ void StudioView::paint (Graphics& g)
         g.drawText ("Markers", markersCaption, Justification::centredLeft, true);
 
     g.setColour (Colours::black.withAlpha (0.55f));
-    g.fillRect (cornerArea.getX(), cornerArea.getBottom() - 1, cornerArea.getWidth(), 1);
+
+    if (! cornerArea.isEmpty())
+        g.fillRect (cornerArea.getX(), cornerArea.getBottom() - 1, cornerArea.getWidth(), 1);
 
     // the side panels' ground and title bars
     const auto drawPanel = [&g] (Rectangle<int> panelArea, Rectangle<int> title, const String& name, bool atRight)

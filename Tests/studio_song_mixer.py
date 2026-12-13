@@ -94,6 +94,11 @@ try:
     check('the plates name the player where two share a name: "Vocals \u00b7 Yash", "Vocals \u00b7 John"',
           strip(m, 'Vocals \u00b7 Yash') is not None and strip(m, 'Vocals \u00b7 John') is not None, [k[1] for k in kinds])
     check('...no name cut', not any(s['nameCut'] for s in m['strips']), [(s['name'], s['nameCut']) for s in m['strips']])
+    check('a plate that names the player already says the kind under it ("wet"), not the player again; Room says "Yash"',
+          strip(m, 'Vocals \u00b7 Yash')['sub'] == 'wet' and strip(m, 'Vocals \u00b7 John')['sub'] == 'wet' and strip(m, 'Room')['sub'] == 'Yash',
+          [(s['name'], s['sub']) for s in m['strips']])
+    letterYs = set(s['letters'][0]['rect'][1] for s in m['strips'] if s['letters'])
+    check('the folder strip\'s M and S stand in line with every other strip\'s', len(letterYs) == 1, [(s['name'], s['letters'][0]['rect'][1]) for s in m['strips'] if s['letters']])
     check('widths: 84 for tracks and folders, 100 for the bus and the Song master',
           all(s['w'] == (100 if s['kind'] in ('bus', 'master') else 84) for s in m['strips']), [(s['name'], s['w']) for s in m['strips']])
     tops = set(s['faderTop'] for s in m['strips'] if s['kind'] != 'folder')

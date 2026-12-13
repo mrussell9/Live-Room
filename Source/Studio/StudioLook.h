@@ -16,8 +16,20 @@ inline String textIn (const ValueTree& v, const Identifier& property)    { retur
 namespace look
 {
     const Colour lanes     { 0xff121212 };   // behind the clips: a little darker than the window, so clips stand forward
-    const Colour gridBar   { 0x16ffffff };   // a line at every bar
-    const Colour gridBeat  { 0x09ffffff };   // and a fainter one at every beat
+    /** THE GRID'S STRENGTHS, one scale for the lanes, the ruler's ticks and the piano roll: 0 the bar, 1 the beat,
+        2 the 1/2 beat, 3 the 1/4, and so on, each a step fainter. Chosen to be seen on an ordinary screen over the
+        lanes' #121212 at the finest step drawn (1/16 beat), with the bar clearly strongest (the owner's ask, 2026-12-13). */
+    inline Colour gridLine (int level)
+    {
+        static constexpr uint8 alpha[] = { 0x4c, 0x30, 0x24, 0x1c, 0x16, 0x12, 0x10, 0x10 };
+        return Colours::white.withAlpha (alpha[jlimit (0, 7, level)]);
+    }
+
+    /** The ruler's tick for a grid line below the beat: its height, the beat's being 6 px (1: the 1/2 beat ...). */
+    inline int gridTickHeight (int level)   { return jmax (2, 5 - level); }
+
+    const Colour gridBar   = gridLine (0);   // a line at every bar
+    const Colour gridBeat  = gridLine (1);   // and a fainter one at every beat
     const Colour playhead  { 0xfff2f2f2 };
     const Colour mutedLit  { 0xff3f7fe8 };   // a lit Mute button: blue, everywhere in the app
 

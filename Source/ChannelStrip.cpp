@@ -607,9 +607,12 @@ void ChannelStrip::layout()
         if (readoutCaptions)
             read.removeFromTop (readoutCaptionHeight);   // (the captions are drawn over the two fields, in the room left above them)
 
-        const auto longest = controlRows ? area.getHeight() : 500;
-        levelsArea = area.removeFromBottom (jlimit (jmin (80, area.getHeight()), jmax (jmin (80, area.getHeight()), longest), area.getHeight() - (controlRows ? controlsHeightNow() : 26)));
-        auto buttons = area.removeFromBottom (jmin (controlRows ? buttonRowHeight : 26, area.getHeight()));
+        // (a folder strip keeps the same room as a track strip beside it, its pan rows included though it has none, so
+        // its M and S and its meter stand in line with theirs)
+        const auto likeTrack = controlRows || folder;
+        const auto longest = likeTrack ? area.getHeight() : 500;
+        levelsArea = area.removeFromBottom (jlimit (jmin (80, area.getHeight()), jmax (jmin (80, area.getHeight()), longest), area.getHeight() - (likeTrack ? controlsHeightNow() : 26)));
+        auto buttons = area.removeFromBottom (jmin (likeTrack ? buttonRowHeight : 26, area.getHeight()));
         noteArea = panReadArea = panBarArea = lightArea = captionArea = {};
         buttonArea = buttons;
 
@@ -943,12 +946,31 @@ void ChannelStrip::paint (Graphics& g)
                 const auto y = yOf (positionOf ((float) db));
                 g.setColour (db == 0 ? ui::text1 : ui::tick);
                 g.fillRect (Rectangle<float> ((float) faderArea.getX() - (db == 0 ? 6.0f : 5.0f), y, db == 0 ? 4.0f : 3.0f, 1.0f));
+            }
 
-                if (! narrow)
+            // the numbers, most wanted first; one that would touch a number already drawn is left out (on a short fader
+            // +6 and -6 crowd 0: the tick stays, the number goes). 0, +12 and -12 are always there, then the lower ones
+            if (! narrow)
+            {
+                Array<Rectangle<float>> drawn;
+
+                for (const auto db : { 0, 12, -12, -24, -36, -48, -60, 6, -6 })
                 {
+                    const auto y = yOf (positionOf ((float) db));
+                    const auto box = Rectangle<float> ((float) faderArea.getX() - 7.0f - labelWidth, y - 6.0f, labelWidth, 12.0f);
+                    const auto ink = box.withSizeKeepingCentre (box.getWidth(), 12.0f);   // (the digits and 2 px or more of air each side: closer reads as one smudge)
+                    auto clear = true;
+
+                    for (const auto& other : drawn)
+                        clear = clear && ! other.intersects (ink);
+
+                    if (! clear && db != 0 && db != 12 && db != -12)
+                        continue;
+
+                    drawn.add (ink);
                     g.setColour (db == 0 ? ui::text1 : ui::text3);
                     g.setFont (db == 0 ? ui::numbers (10.0f, ui::Weight::bold) : ui::scale());
-                    g.drawText (scaleText (db, signedScale), Rectangle<float> ((float) faderArea.getX() - 7.0f - labelWidth, y - 6.0f, labelWidth, 12.0f), Justification::centredRight, false);
+                    g.drawText (scaleText (db, signedScale), box, Justification::centredRight, false);
                 }
             }
 

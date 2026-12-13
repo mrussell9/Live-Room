@@ -198,7 +198,25 @@ inline void drawMeterScale (Graphics& g, Rectangle<float> area, bool vertical, b
             const auto y = area.getBottom() - area.getHeight() * at;
             g.fillRect (ticksAtLeft ? area.getX() : area.getRight() - 3.0f, y - 0.5f, 3.0f, 1.0f);
 
-            if (numbers)
+            // a number that would stand closer than 12 px to a more wanted one is left out (0, then the lower ones, then
+            // 12, 18 and 6), so a short meter's top does not read as one smudge; its tick stays
+            const auto crowded = [&]
+            {
+                const auto yOf = [&] (int other) { return area.getBottom() - area.getHeight() * (1.0f - (float) other / 60.0f); };
+
+                for (const auto before : { 0, 60, 48, 36, 24, 12, 18, 6 })
+                {
+                    if (before == db)
+                        return false;
+
+                    if (std::abs (yOf (before) - y) < 12.0f)
+                        return true;
+                }
+
+                return false;
+            };
+
+            if (numbers && ! crowded())
             {
                 g.setColour (text3);
                 g.drawText (String (db), ticksAtLeft ? Rectangle<float> (area.getX() + 5.0f, y - 6.0f, area.getWidth() - 5.0f, 12.0f)

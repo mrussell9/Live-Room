@@ -346,7 +346,10 @@ void MixerPane::fill (Strip& s)
     v.name = name;
     v.subLead = {};
     v.subName = s.kind == Strip::Kind::master ? String ("to Main mix") : s.kind == Strip::Kind::bus ? String ("bus")
-              : s.kind == Strip::Kind::folder ? String ("folder") : player;
+              : s.kind == Strip::Kind::folder ? String ("folder")
+              : player.isNotEmpty() && name.containsIgnoreCase (player)   // ("Vocals · Yash": the player is named already; the kind instead, 06 2.2)
+                  ? (textIn (track, ids::source) == "dry" ? String ("dry") : String ("wet"))
+              : player;
     v.selected = a.selectedTrack == s.id;
     v.quiet = flagIn (track, ids::mute) || (row != nullptr && ! row->audible);
     v.wash = a.daw.isRecording() && a.liveTakes.count (s.id) != 0 ? ui::rec.withAlpha (0.10f) : Colour();
