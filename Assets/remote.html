@@ -1556,7 +1556,8 @@ function showPerson(p) {
 
     const warn = el('div', 'note');
     updaters.push(() => {
-      const m = (person() || { mix: {} }).mix, shared = m.sharers || [];
+      // (Live Room names the Main mix "the main mix" among the players; the Mac's Mixes tab writes it "Main mix")
+      const m = (person() || { mix: {} }).mix, shared = (m.sharers || []).map(n => n === 'the main mix' ? 'the Main mix' : n);
       warn.textContent = m.output < 0 ? 'Choose the output your headphones or monitor are plugged into.'
                        : shared.length ? 'Shared with ' + shared.join(', ') + ': you will hear both mixes added together.' : '';
       warn.className = 'note' + (m.output >= 0 && shared.length ? ' bad' : '');
@@ -5471,7 +5472,7 @@ const pedalWhy = state => state === 'missing' ? 'Not playing: not on this comput
 
 function pedalState(card, box, controls) {
   const why = el('div', 'why'), at = card.at;
-  box.append(why);
+  controls.before(why);   // under its name, above the dimmed knobs of a pedal at the computer's limit
   updaters.push(() => {
     const state = (vals && vals.states && vals.states[at]) || card.entry.state;
     why.textContent = pedalWhy(state);

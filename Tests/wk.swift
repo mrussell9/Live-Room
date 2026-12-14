@@ -16,6 +16,11 @@ let helpers = """
 window.__errors = [];
 window.addEventListener('error', e => window.__errors.push(String(e.message) + ' @' + e.lineno));
 window.addEventListener('unhandledrejection', e => window.__errors.push('promise: ' + (e.reason && e.reason.message || e.reason)));
+// console.error is an error of the page too; console.warn is kept apart (window.__warn)
+window.__warn = [];
+(() => { const ce = console.error, cw = console.warn;
+  console.error = function (...a) { window.__errors.push('console.error: ' + a.map(String).join(' ')); ce.apply(console, a); };
+  console.warn = function (...a) { window.__warn.push(a.map(String).join(' ')); cw.apply(console, a); }; })();
 // one finger, as pointer events: down at the first point, through the rest, up (a single point is a tap)
 window.__touch = async function (points, pause) {
   const fire = (node, type, x, y) => node.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1 }));
